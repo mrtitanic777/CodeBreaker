@@ -13,6 +13,7 @@
 #include "source/le_writer.hpp"
 #include "symbols/driver_services.hpp"
 #include "verify/lanes/driver.hpp"
+#include "symbols/knowledge_tables.hpp"
 
 namespace cb::engine {
 
@@ -150,7 +151,7 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::win64_lane() {
     verify::lanes::Win64Lane::Services services{i.decompiler(), i.builder(), std::move(*tools), nullptr, verify::lane_common::store_of(i.cache()), nullptr};
     // how many arguments an import takes, as the Windows SDK declares it (a varargs function: the ones before the dots)
     services.import_argc = [&kb](std::string_view name) -> std::optional<int> {
-        const symbols::prototypes::Prototype* p = kb.prototype("win64", name);
+        const symbols::prototypes::Prototype* p = symbols::prototype(kb, "win64", name);
         if (p == nullptr) return std::nullopt;
         int n = 0;
         for (const symbols::prototypes::Parameter& parameter : p->parameters) {
@@ -162,7 +163,7 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::win64_lane() {
     services.content_sha = [&corpus](const stdfs::path& p) { return corpus.sha(p); };
     // what an import returns, as the Windows SDK declares it (a pointer or handle is answered with one)
     services.import_returns = [&kb](std::string_view name) -> std::optional<std::string> {
-        const symbols::prototypes::Prototype* p = kb.prototype("win64", name);
+        const symbols::prototypes::Prototype* p = symbols::prototype(kb, "win64", name);
         if (p == nullptr) return std::nullopt;
         return p->returns;
     };

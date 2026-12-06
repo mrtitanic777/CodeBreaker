@@ -16,9 +16,10 @@
 // NMOS runs 6502exact.sla and `Variant::Cmos` 65sc02.sla (the 65C02 without the bit instructions the Lynx's 65SC02 lacks): the descriptions built with
 // EXACT, whose stack, decimal mode and flags are the chip's; 6502.sla and 65c02.sla, built without it, are the decompiler's and the disassembler's, unchanged.
 //
-// The 6502, Z80, ARM, Allegrex and Emotion Engine lanes (Atari 2600, 5200, 7800, NES, Lynx; Master System, SG-1000, MSX, ColecoVision, ZX Spectrum, Amstrad CPC; the GBA,
-// DS, 3DS, Vita, 3DO; the PSP; the PlayStation 2) run only here (run()). The 68000, PlayStation, N64, SuperH, PowerPC and AArch64 families' call() uses the emulator by
-// default and CB_PCODE_EMU=0 (or force(false)) their own cores: each still has something the emulator does not (see the audit notes, item 35d).
+// The 6502, Z80, 68000, ARM, MIPS (the PlayStation's R3000A, the N64's R4300i, the PSP's Allegrex, the PlayStation 2's Emotion Engine) lanes (Atari 2600, 5200, 7800, NES, Lynx;
+// Master System, SG-1000, MSX, ColecoVision, ZX Spectrum, Amstrad CPC; the Genesis, Sega CD, Neo Geo, Jaguar, CD-i; the GBA, DS, 3DS, Vita, 3DO; the PlayStation, N64, PSP,
+// PlayStation 2) run only here (run()). The SuperH, PowerPC and AArch64 families' call() uses the emulator by default and CB_PCODE_EMU=0 (or force(false)) their own cores:
+// each still has something the emulator does not (see the audit notes, item 35d).
 #pragma once
 
 #include <memory>
@@ -96,19 +97,17 @@ private:
 
 // The same for the 68000 lanes (emulate::m68k::Bus), on 68020.sla (a superset of the 68000). Every data access goes through the Bus's read/write (the
 // device ranges and their log are the bus's), the 16 MB of bus memory is what instructions are decoded from, a page at a time current from the last run.
-// The call is made as JSR makes it; TRAP, CHK, TRAPV and STOP end the run with the fault the own core gives.
+// The call is made as JSR makes it; TRAP, CHK, TRAPV and STOP end the run with the fault the 68000 raises. A MOVE to the CCR, and ANDI, ORI and EORI to it, change the
+// five condition codes only (68020.sla: the system byte is the status register's own).
 emulate::m68k::RunResult run(emulate::m68k::Bus& bus, std::uint32_t entry, const emulate::m68k::RunOptions& options = {});
-emulate::m68k::RunResult call(emulate::m68k::Bus& bus, std::uint32_t entry, const emulate::m68k::RunOptions& options = {});
 
-// The PlayStation's R3000A (emulate::mips::Bus), on mips32le.sla: the adapter carries the BIOS calls, the load delay slot, the faults, coprocessor 0 and the
-// GTE (the own core's). A branch in a branch's delay slot, which the description cannot decode, is run one instruction at a time.
+// The PlayStation's R3000A (emulate::mips::Bus), on mips32leexact.sla (mips32le with the chip's division by zero): the adapter carries the BIOS calls, the load delay
+// slot, the faults, coprocessor 0 and the GTE (mips.hpp's). A branch in a branch's delay slot, which the description cannot decode, is run one instruction at a time.
 emulate::mips::RunResult run(emulate::mips::Bus& bus, std::uint32_t entry, const emulate::mips::RunOptions& options = {});
-emulate::mips::RunResult call(emulate::mips::Bus& bus, std::uint32_t entry, const emulate::mips::RunOptions& options = {});
 
-// The Nintendo 64's R4300i (emulate::r4300::Bus), on mips64be.sla: the adapter carries the integer machine, loads and stores, branches (likely ones too),
-// faults, coprocessor 0 and the FPU.
+// The Nintendo 64's R4300i (emulate::r4300::Bus), on mips64beexact.sla (mips64be with the chip's division by zero and LL/SC's link bit): the adapter carries the integer
+// machine, loads and stores, branches (likely ones too), faults, coprocessor 0 with the TLB and ERET, and the FPU's control registers and rounding.
 emulate::r4300::RunResult run(emulate::r4300::Bus& bus, std::uint32_t entry, const emulate::r4300::RunOptions& options = {});
-emulate::r4300::RunResult call(emulate::r4300::Bus& bus, std::uint32_t entry, const emulate::r4300::RunOptions& options = {});
 
 // The ARM lanes' CPU (emulate::arm::Bus: the Game Boy Advance and the DS's ARM7 on ARM4t_le.sla, the DS's ARM9, the 3DS, the Vita, the 3DO): ARM and Thumb state, the BIOS
 // calls and bus errors are carried by the adapter.

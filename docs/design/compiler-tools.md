@@ -173,7 +173,7 @@ built.
 
 ### Proof
 
-With `CB_WLINK_CAPTURE=<folder>` set (`src/core/wlink_capture`), every `wlink` run saves what it needs to be replayed:
+With `CB_WLINK_CAPTURE=<folder>` set (`src/build/capture`), every `wlink` run saves what it needs to be replayed:
 
 - its arguments and its link scripts;
 - every object and library it reads (found as `wlink` finds them), and the environment it reads;

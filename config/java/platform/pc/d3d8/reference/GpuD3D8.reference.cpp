@@ -6,16 +6,16 @@
 // Immediate geometry goes up with each draw (DrawPrimitiveUP); display lists get managed vertex buffers, which survive a device
 // Reset. A draw call takes at most kChunk vertices (Direct3D 8's cards guarantee 65535 primitives, not more), so a big list is
 // a few buffers. The device's state is cached here, so a draw sets only what changed since the one before.
-#define J2X_WITH_GDI   // (windows.h's GDI types, which stdafx.h keeps out of the game's files)
+#define CBJ_WITH_GDI   // (windows.h's GDI types, which stdafx.h keeps out of the game's files)
 #include "stdafx.h"
 #include "GpuD3D8.h"
 #include "GpuFixed.h"
 #include "Direct3D8.h"
-#include "Common.h"     // DbgPrintF / J2X_UNHANDLED
+#include "Common.h"     // DbgPrintF / CBJ_UNHANDLED
 #include <vector>
 #include <string.h>
 
-namespace j2xgl {
+namespace cbj_gl {
 namespace gpu {
 
 using namespace d3d8;
@@ -248,7 +248,7 @@ static bool s_saidGen = false;
 static bool _prepare(Plan& p, const RenderState& rs, const Constants& c, const Bindings& b) {
 	fixed::plan(p, rs, c, b, g_w, g_h);
 	if (p.skip) return false;
-	if (p.partialGen && !s_saidGen) { s_saidGen = true; J2X_UNHANDLED("texture coordinate generation on s or t alone on Direct3D 8 (those get 0)", 0); }
+	if (p.partialGen && !s_saidGen) { s_saidGen = true; CBJ_UNHANDLED("texture coordinate generation on s or t alone on Direct3D 8 (those get 0)", 0); }
 	_scene();
 	_apply(p, rs, b);
 	return true;
@@ -262,7 +262,7 @@ bool attachD3D8(IDirect3DDevice8* device, int w, int h) {
 	if (w > 0) g_w = w;
 	if (h > 0) g_h = h;
 	forgetState();
-	DbgPrintF("[J2X] Direct3D 8: fixed-function pipeline ready\n");
+	DbgPrintF("[CodeBreaker] Direct3D 8: fixed-function pipeline ready\n");
 	return true;
 }
 void resizedD3D8(int w, int h) {
@@ -420,7 +420,7 @@ Texture createTexture(int w, int h, int levels) {
 	if (!g_dev || w <= 0 || h <= 0) return 0;
 	IDirect3DTexture8* tex = 0;
 	if (FAILED(g_dev->CreateTexture((UINT)w, (UINT)h, (UINT)levels, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &tex)) || !tex) {
-		DbgPrintF("[J2X] Direct3D 8: a %dx%d texture could not be made\n", w, h);
+		DbgPrintF("[CodeBreaker] Direct3D 8: a %dx%d texture could not be made\n", w, h);
 		return 0;
 	}
 	TextureObject* t = new TextureObject;
@@ -481,4 +481,4 @@ bool readFrame(std::vector<unsigned int>& argb, int& w, int& h) {
 }
 
 }  // namespace gpu
-}  // namespace j2xgl
+}  // namespace cbj_gl

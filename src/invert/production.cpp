@@ -12,6 +12,7 @@
 #include "toolchain/msc6.hpp"
 #include "toolchain/watcom.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
 #include "core/process.hpp"
@@ -218,7 +219,7 @@ struct ProductionState {
     // Every text through Microsoft C 6.0a on the executive; nullopt when it cannot be (no executive, or a pass the executive cannot carry): the caller then
     // uses the DOS runner for everything. A text the compiler refuses is an answer (no code).
     std::optional<std::vector<std::optional<Bytes>>> compile_msc6_native(std::span<const std::string> texts, std::string_view flags) {
-        if (native_msc6_off || !fs::get_env("CB_INVERT_MSC6_NATIVE") || native_hopeless.contains(std::string(flags)) || !mc6_native_possible()) return std::nullopt;
+        if (native_msc6_off || !env::flag("CB_INVERT_MSC6_NATIVE") || native_hopeless.contains(std::string(flags)) || !mc6_native_possible()) return std::nullopt;
         try {
             open_executive();
             exact::toolchain::Toolchain* tc = nullptr;
@@ -230,7 +231,7 @@ struct ProductionState {
                     context.runner = pass_runner.get();
                     context.cache = cache.get();
                     context.tags = &native_tags;
-                    msc6_native = std::make_unique<exact::toolchain::Toolchain>(exact::toolchain::parse_profile(fs::get_env("CB_INVERT_MSC6_PROFILE") ? fs::read_text(fs::from_text(*fs::get_env("CB_INVERT_MSC6_PROFILE"))) : std::string(kMsc6Profile)), std::nullopt, context);
+                    msc6_native = std::make_unique<exact::toolchain::Toolchain>(exact::toolchain::parse_profile(env::get("CB_INVERT_MSC6_PROFILE") ? fs::read_text(fs::from_text(*env::get("CB_INVERT_MSC6_PROFILE"))) : std::string(kMsc6Profile)), std::nullopt, context);
                 }
                 tc = msc6_native.get();
             }
@@ -243,7 +244,7 @@ struct ProductionState {
                 options.switches = std::string(flags);
                 const exact::modules::CompileResult made = tc->compile(latin1, options);
                 const std::optional<Bytes>& object = made.object;
-                if (!object) fs::get_env("CB_INVERT_DEBUG") ? log::warn(std::format("Microsoft C 6 on the DOS executive said: {}", made.console)) : void();
+                if (!object) env::flag("CB_INVERT_DEBUG") ? log::warn(std::format("Microsoft C 6 on the DOS executive said: {}", made.console)) : void();
                 std::optional<Bytes> code;
                 if (object) {
                     try {
@@ -312,7 +313,7 @@ struct ProductionState {
         spec.argv.push_back("one.c");
         spec.cwd = work;
         const std::string bin = fs::to_text(cl.parent_path());
-        spec.env["PATH"] = bin + ";" + fs::get_env("PATH").value_or("");
+        spec.env["PATH"] = bin + ";" + env::get("PATH").value_or("");
         spec.env["INCLUDE"] = fs::to_text(cl.parent_path().parent_path() / "INCLUDE");
         spec.err = process::Capture::Merge;
         spec.timeout = std::chrono::seconds(300);

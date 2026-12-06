@@ -26,7 +26,7 @@ int Implicit::a()
 	// body Implicit.a/0
 }
 
-bool Implicit::j2xInitStarted = false;
+bool Implicit::cbjInitStarted = false;
 
 void Implicit::initStatics()
 {

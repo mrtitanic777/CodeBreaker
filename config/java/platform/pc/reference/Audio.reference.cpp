@@ -18,7 +18,7 @@ namespace {
 const int RATE = 44100;
 
 // a decoded sound: interleaved stereo float samples at its own rate
-typedef std::vector<float, J2xAtomicAllocator<float> > Samples;   // decoded stereo samples
+typedef std::vector<float, CbjAtomicAllocator<float> > Samples;   // decoded stereo samples
 
 struct Clip {
 	Samples data;
@@ -72,8 +72,8 @@ std::map<std::string, Source> g_sources;                     // by source name
 float g_lx = 0, g_ly = 0, g_lz = 0, g_fx = 0, g_fy = 0, g_fz = -1, g_ux = 0, g_uy = 1, g_uz = 0;
 float g_master = 1.0F;
 
-// J2X_AUDIO_DUMP=FILE.wav (environment): also write everything the mixer plays to a 16-bit WAV -- what the
-// game sounds like, checked without a person listening (tests, CI). J2X_AUDIO_LOG=1: one line per sound.
+// CBJ_AUDIO_DUMP=FILE.wav (environment): also write everything the mixer plays to a 16-bit WAV -- what the
+// game sounds like, checked without a person listening (tests, CI). CBJ_AUDIO_LOG=1: one line per sound.
 FILE* g_dump = 0;
 unsigned g_dumped = 0;
 bool g_log = false;
@@ -173,7 +173,7 @@ void spatial(const Source& s, float* gl, float* gr) {
 }
 
 void mix(void*, Uint8* bytes, int len) {
-	j2xAttachThread();                                       // SDL's audio thread reads the clips: the collector scans its stack
+	cbjAttachThread();                                       // SDL's audio thread reads the clips: the collector scans its stack
 	float* out = (float*)bytes;
 	int frames = len / (int)(2 * sizeof(float));
 	std::memset(bytes, 0, (size_t)len);
@@ -256,16 +256,16 @@ void openDevice() {
 		std::fprintf(stderr, "[audio] no audio device: %s\n", SDL_GetError());
 		return;
 	}
-	const char* dump = std::getenv("J2X_AUDIO_DUMP");
+	const char* dump = std::getenv("CBJ_AUDIO_DUMP");
 	if (dump && *dump && (g_dump = std::fopen(dump, "wb")) != 0) dumpHeader(0);
-	g_log = std::getenv("J2X_AUDIO_LOG") != 0;
+	g_log = std::getenv("CBJ_AUDIO_LOG") != 0;
 	static bool registered = false;
 	if (!registered) { registered = true; std::atexit(closeDevice); }
 	SDL_PauseAudioDevice(g_dev, 0);
 }
 
 std::string pathOf(URL* url, const std::string& identifier) {
-	return url && !url->j2xResourcePath().empty() ? url->j2xResourcePath() : identifier;
+	return url && !url->cbjResourcePath().empty() ? url->cbjResourcePath() : identifier;
 }
 
 void makeSource(const std::string& name, URL* url, const std::string& id, bool loop, bool streaming,

@@ -564,15 +564,15 @@ void emit_xlast(const Mapping& mapping, const stdfs::path& out_path, std::string
 std::vector<stdfs::path> emit_code(const Mapping& mapping, const stdfs::path& out_dir, std::string_view delivery) {
     std::vector<std::string> h = {
         "// Achievements.h -- CodeBreaker-emitted achievement ids + unlock seam. See ACHIEVEMENTS.md.",
-        "#ifndef J2X_ACHIEVEMENTS_H",
-        "#define J2X_ACHIEVEMENTS_H",
+        "#ifndef CBJ_ACHIEVEMENTS_H",
+        "#define CBJ_ACHIEVEMENTS_H",
         "",
         "// Platform achievement ids (match the title config / XLAST project).",
     };
     for (const Entry& x : mapping.entries) h.push_back(std::format("#define {:<28} {}", const_name(x.key), x.platform_id));
     for (const char* line : {"", "// Unlock an achievement for a signed-in user. On hardware this writes to the profile over",
                              "// the online service (queues offline); off-hardware it is a no-op returning true.",
-                             "bool Achievement_Unlock(int userIndex, int achievementId);", "", "#endif // J2X_ACHIEVEMENTS_H", ""}) {
+                             "bool Achievement_Unlock(int userIndex, int achievementId);", "", "#endif // CBJ_ACHIEVEMENTS_H", ""}) {
         h.emplace_back(line);
     }
 
@@ -601,7 +601,7 @@ std::vector<stdfs::path> emit_code(const Mapping& mapping, const stdfs::path& ou
             c.emplace_back(line);
         }
     } else {
-        c.push_back(std::format("    // J2X-STUB[achievements-local]: {} delivery -- track locally, no online write.", delivery));
+        c.push_back(std::format("    // CBJ-STUB[achievements-local]: {} delivery -- track locally, no online write.", delivery));
         c.emplace_back("    (void)userIndex; (void)achievementId; return true;");
     }
     c.emplace_back("}");

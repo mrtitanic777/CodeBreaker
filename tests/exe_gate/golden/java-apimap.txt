@@ -6,7 +6,7 @@ exit: 0
   csharp       [language] C# / .NET.  dialects: cs7, cs8, cs9, cs10, cs11, cs12
   direct3d9    [api] Direct3D 9 + D3DX (the Xbox 360 realization of OpenGL).
   glu          [api] OpenGL Utility library (GLU).
-  java         [language] Java SE (source language of the Minecraft corpus).  dialects: java5, java6, java7, java8, java11, java17, java21
+  java         [language] Java SE (source language of the converted program).  dialects: java5, java6, java7, java8, java11, java17, java21
   javax.swing  [api] Java AWT/Swing desktop UI (mostly dead on console).
   lwjgl        [api] LWJGL input/display (Keyboard/Mouse/Display).
   opengl       [api] OpenGL 1.x fixed-function pipeline (as exposed by LWJGL).

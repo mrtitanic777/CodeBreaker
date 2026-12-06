@@ -11,6 +11,7 @@
 #include "build/x86asm/x86asm.hpp"
 #include "core/cli.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/io.hpp"
 #include "core/log.hpp"
@@ -33,7 +34,7 @@ bool is_file(const stdfs::path& p) {
 }
 
 std::map<std::string, std::string> tool_environment(const Tools& tools) {
-    const std::string path = fs::get_env("PATH").value_or("");
+    const std::string path = env::get("PATH").value_or("");
     return {{"WATCOM", fs::to_text(tools.watcom)}, {"PATH", fs::to_text(tools.watcom / "binnt64") + ";" + path}};
 }
 

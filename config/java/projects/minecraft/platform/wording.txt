@@ -1,0 +1,105 @@
+// A null or other box gives a null collection. FIXED BUG boxed-collection-copy: Game's SoundPool added
+// A null or other box gives a null collection. FIXED BUG boxed-collection-copy: Minecraft's SoundPool added
+
+// and GameApplet's local fwd-decl does too) -> no C4099 struct/class mismatch.
+// and MinecraftApplet's local fwd-decl does too) -> no C4099 struct/class mismatch.
+
+// frame via the title's .map file; skip the first 1-2 (operator new / _Allocate) to find the game caller.
+// frame via MinecraftBeta.map; skip the first 1-2 (operator new / _Allocate) to find the game caller.
+
+// TIGHT title CODE bounds from the title's .map file (.text ends ~0x82587020). Keeping HI just past the
+// TIGHT title CODE bounds from MinecraftBeta.map (.text ends ~0x82587020). Keeping HI just past the
+
+	DbgPrint("[HEAP] watchdog started (stack-scan backtrace; map the '<- ...' addrs via the title's .map file)\n");
+	DbgPrint("[HEAP] watchdog started (stack-scan backtrace; map the '<- ...' addrs via MinecraftBeta.map)\n");
+
+// (the title's .map file) or the .pdb -- find the address in the map's "Address" column.
+// (MinecraftBeta.map) or the .pdb -- find the address in the map's "Address" column.
+
+	std::string g_title = "Game";
+	std::string g_title = "Minecraft";
+
+	inline void setDisplayConfiguration(float, float, float) {}   // gamma, brightness, contrast: the screen keeps its own (Alpha 1.1's Game)
+	inline void setDisplayConfiguration(float, float, float) {}   // gamma, brightness, contrast: the screen keeps its own (Alpha 1.1's Minecraft)
+
+// DataInput.h / DataOutput.h (../GameAlpha/), modernized for the NEW converter's call shapes:
+// DataInput.h / DataOutput.h (../MinecraftAlpha/), modernized for the NEW converter's call shapes:
+
+// "button held across a menu close re-fires as a fresh press" bug -- Game.cpp:878-883).
+// "button held across a menu close re-fires as a fresh press" bug -- Minecraft.cpp:878-883).
+
+// EXTERNAL linkage (NOT in the anon namespace below): set true by Game::displayGuiScreen only when a
+// EXTERNAL linkage (NOT in the anon namespace below): set true by Minecraft::displayGuiScreen only when a
+
+		// Triggers -> mouse buttons. STANDARD Game click semantics (Beta and later): mouse button 0 =
+		// Triggers -> mouse buttons. STANDARD Minecraft click semantics (Beta and later): mouse button 0 =
+
+		// START -> open the in-game pause menu. FIXED BUG start-no-pause-menu: Game::runTick opens the pause
+		// START -> open the in-game pause menu. FIXED BUG start-no-pause-menu: Minecraft::runTick opens the pause
+
+		// menu from a keyboard EVENT (getEventKey()==KEY_ESCAPE at Game.cpp), NOT the key STATE -- so the old
+		// menu from a keyboard EVENT (getEventKey()==KEY_ESCAPE at Minecraft.cpp), NOT the key STATE -- so the old
+
+		// keybind's key EVENT (same edge pattern as START->ESCAPE). Game::runTick opens GuiChat when
+		// keybind's key EVENT (same edge pattern as START->ESCAPE). Minecraft::runTick opens GuiChat when
+
+		// key event so Game's existing handler flips gameSettings->thirdPersonView; edge-triggered
+		// key event so Minecraft's existing handler flips gameSettings->thirdPersonView; edge-triggered
+
+		// LB/RB -> hotbar scroll (Game::runTick reads getEventDWheel -> changeCurrentItem, where +1
+		// LB/RB -> hotbar scroll (Minecraft::runTick reads getEventDWheel -> changeCurrentItem, where +1
+
+		// Game::displayGuiScreen) use a FREE analog cursor on the LEFT stick + D-pad nudge, and
+		// Minecraft::displayGuiScreen) use a FREE analog cursor on the LEFT stick + D-pad nudge, and
+
+// port's proven inline XInput mapping (Game.cpp:847-884, EntityPlayerSP.cpp:132-152,
+// port's proven inline XInput mapping (Minecraft.cpp:847-884, EntityPlayerSP.cpp:132-152,
+
+// the game loop body (Game::run, before runTick()). poll() reads XINPUT_STATE(user 0) once, then
+// the game loop body (Minecraft::run, before runTick()). poll() reads XINPUT_STATE(user 0) once, then
+
+	// Called ONCE per render frame from the platform layer (Game::run, before runTick()).
+	// Called ONCE per render frame from the platform layer (Minecraft::run, before runTick()).
+
+	// lifecycle (called by Game::startGame / shutdown). No-ops on console: poll() owns the device.
+	// lifecycle (called by Minecraft::startGame / shutdown). No-ops on console: poll() owns the device.
+
+// the synthesized button-event queue used by GuiScreen::handleMouseInput and Game::runTick.
+// the synthesized button-event queue used by GuiScreen::handleMouseInput and Minecraft::runTick.
+
+// Game::displayGuiScreen. Gates the LEFT-stick free cursor + Pointer.png icon to those screens.
+// Minecraft::displayGuiScreen. Gates the LEFT-stick free cursor + Pointer.png icon to those screens.
+
+// the user finishes. Pattern ported from Game.Client GuiNameLevel.
+// the user finishes. Pattern ported from Minecraft.Client GuiNameLevel.
+
+	wcscpy(data.szDisplayName, L"Game");     // shown in the console's memory/save UI
+	wcscpy(data.szDisplayName, L"Minecraft");     // shown in the console's memory/save UI
+
+	// Game usernames don't allow spaces; gamertags can ("Major Nelson"). Map space -> '_' and
+	// Minecraft usernames don't allow spaces; gamertags can ("Major Nelson"). Map space -> '_' and
+
+// in through stdafx.h -> xtl.h). Used to drive the Game username from the console gamertag so
+// in through stdafx.h -> xtl.h). Used to drive the Minecraft username from the console gamertag so
+
+// This is NOT part of the decompiled program source -- it is an external Java
+// This is NOT part of the decompiled Minecraft source -- it is an external Java
+
+Programs use these for entity/tile-entity registry lookups.
+Minecraft uses these for entity/tile-entity registry lookups.
+
+WRONG format for the game's chunks.
+WRONG format for Minecraft chunks.
+
+Only the game's own asset/skin downloader
+Only the minecraft.net asset/skin downloader
+
+NOT the game's online stats sync
+NOT the minecraft.net stats sync
+
+so a standard PC server sees garbage.
+so a standard Minecraft (PC) server sees garbage.
+
+source language of the converted program
+source language of the Minecraft corpus
+

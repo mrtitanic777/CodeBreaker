@@ -5,6 +5,7 @@
 #include <format>
 #include <iterator>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
 #include "core/process.hpp"
@@ -500,7 +501,7 @@ BuildResult build_period(const Locations& where, const stdfs::path& srcdir_in, c
     const std::map<std::string, std::string> env = {
         {"INCLUDE", text::join(include, ";")},
         {"LIB", text::join(libs, ";")},
-        {"PATH", fs::to_text(tc.cl.parent_path()) + ";" + fs::get_env("PATH").value_or("")}};
+        {"PATH", fs::to_text(tc.cl.parent_path()) + ";" + env::get("PATH").value_or("")}};
 
     // start from nothing: the previous outputs go
     std::error_code ec;
@@ -567,7 +568,7 @@ std::optional<OpenWatcomTools> openwatcom_tools(const toolchain::watcom::OpenWat
     const stdfs::path root = ow.root();
     t.env["WATCOM"] = fs::to_text(root);
     t.env["INCLUDE"] = fs::to_text(root / "h" / "nt") + ";" + fs::to_text(root / "h");
-    t.env["PATH"] = fs::to_text(t.wcc386.parent_path()) + ";" + fs::get_env("PATH").value_or("");
+    t.env["PATH"] = fs::to_text(t.wcc386.parent_path()) + ";" + env::get("PATH").value_or("");
     return t;
 }
 

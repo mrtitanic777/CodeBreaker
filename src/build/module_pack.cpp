@@ -7,6 +7,7 @@
 
 #include "build/module_internal.hpp"
 #include "toolchain/msc6.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 
 namespace cb::build::module::internal {
@@ -61,7 +62,7 @@ Packed pack_holes(const std::vector<HoleSpec>& holes, const OrderedMap<std::stri
 void note_assembled(Built& b, const std::string& name, std::map<std::string, std::string>& stems, const std::string& stem) {
     stems[name] = stem;
     const auto origin = b.origins.find(name);
-    if (origin != b.origins.end() && origin->second.language == analyze::origin::Language::Assembly) {
+    if (origin != b.origins.end() && origin->second.language == decompile::origin::Language::Assembly) {
         std::vector<std::string> evidence(origin->second.evidence.begin(),
                                           origin->second.evidence.begin() + static_cast<std::ptrdiff_t>(std::min<std::size_t>(2, origin->second.evidence.size())));
         b.assembled.insert_or_assign(name, "written in assembly: " + text::join(evidence, "; "));
@@ -126,7 +127,7 @@ std::optional<std::vector<std::string>> frame_pieces(Built& b, Piece& piece, std
     // selectors of all that loads after it. The link moves far ones out of a segment only past 64K. CB_ASIDE=1 brings it back.)
     std::set<std::string> aside;
     Packed packed = place(aside);
-    while (!packed.no_room_near.empty() && elsewhere && env_is_set("CB_ASIDE")) {
+    while (!packed.no_room_near.empty() && elsewhere && env::flag("CB_ASIDE")) {
         std::vector<std::string> placed_far;
         for (const auto& [n, bytes] : size) {
             if (!near.contains(n) && !aside.contains(n) &&

@@ -1652,9 +1652,9 @@ void Method::jump(const std::string& kind, const std::string& label, const std::
     if (way == g.ways.size()) g.ways.push_back(Way{kind, label});
     const std::string id = std::to_string(g.id);
     out.push_back(ind + "{");
-    if (!value.empty()) out.push_back(ind + "\tj2x_value" + id + " = " + value + ";");
-    out.push_back(ind + "\tj2x_way" + id + " = " + std::to_string(way + 1) + ";");
-    out.push_back(ind + "\tgoto j2x_done" + id + ";");
+    if (!value.empty()) out.push_back(ind + "\tcbj_value" + id + " = " + value + ";");
+    out.push_back(ind + "\tcbj_way" + id + " = " + std::to_string(way + 1) + ";");
+    out.push_back(ind + "\tgoto cbj_done" + id + ";");
     out.push_back(ind + "}");
 }
 
@@ -1674,23 +1674,23 @@ void Method::guarded(const std::function<void(Strs&, const std::string&)>& inner
     const std::vector<Way> ways = std::move(guards.back().ways);
     guards.pop_back();
     const std::string in = ind + "\t";
-    const std::string thrown = "j2x_thrown" + id;
+    const std::string thrown = "cbj_thrown" + id;
     out.push_back(ind + "{");
-    if (!ways.empty()) out.push_back(in + "int j2x_way" + id + " = 0;");
+    if (!ways.empty()) out.push_back(in + "int cbj_way" + id + " = 0;");
     if (ret != "void" && std::any_of(ways.begin(), ways.end(), [](const Way& w) { return w.kind == "Return"; }))
-        out.push_back(in + ret + " j2x_value" + id + "{};");
+        out.push_back(in + ret + " cbj_value" + id + "{};");
     out.push_back(in + "std::exception_ptr " + thrown + ";");
     out.push_back(in + "try {");
     out.insert(out.end(), body.begin(), body.end());
     out.push_back(in + "} catch (...) {");
     out.push_back(in + "\t" + thrown + " = std::current_exception();");
     out.push_back(in + "}");
-    if (!ways.empty()) out.push_back(in + "j2x_done" + id + ":;");
+    if (!ways.empty()) out.push_back(in + "cbj_done" + id + ":;");
     after(out, in, thrown);
     for (std::size_t w = 0; w < ways.size(); ++w) {
-        out.push_back(in + "if (j2x_way" + id + " == " + std::to_string(w + 1) + ") {");
+        out.push_back(in + "if (cbj_way" + id + " == " + std::to_string(w + 1) + ") {");
         const bool value = ways[w].kind == "Return" && ret != "void";
-        jump(ways[w].kind, ways[w].label, value ? "j2x_value" + id : std::string(), out, in + "\t");
+        jump(ways[w].kind, ways[w].label, value ? "cbj_value" + id : std::string(), out, in + "\t");
         out.push_back(in + "}");
     }
     out.push_back(ind + "}");
@@ -1731,7 +1731,7 @@ void Method::try_(const NodeP& s, Strs& out, const std::string& ind) {
         temps++;
         Strs f;
         block(fin, f, ind + "\t");
-        out.push_back(ind + "\tjrt::Finally j2x_fin" + std::to_string(temps) + "([&] {");
+        out.push_back(ind + "\tjrt::Finally cbj_fin" + std::to_string(temps) + "([&] {");
         for (auto& x : f) out.push_back("\t" + x);
         out.push_back(ind + "\t});");
         try_catch(s, out, ind + "\t");
@@ -1769,7 +1769,7 @@ void Method::resources_from(const NodeP& s, std::size_t at, Strs& out, const std
     } else {
         E v = expr(node(r, "expr"));
         temps++;
-        n = "j2x_res" + std::to_string(temps);
+        n = "cbj_res" + std::to_string(temps);
         out.push_back(inner + "auto " + n + " = " + v.first + ";");
     }
     guarded([&](Strs& o, const std::string& i) { resources_from(s, at + 1, o, i); },
@@ -1789,7 +1789,7 @@ void Method::try_catch(const NodeP& s, Strs& out, const std::string& ind) {
     out.push_back(ind + "try {");
     try_body(s, out, ind);
     temps++;
-    std::string t = "j2x_t" + std::to_string(temps);
+    std::string t = "cbj_t" + std::to_string(temps);
     out.push_back(ind + "} catch (jrt::JavaThrow& " + t + ") {");
     bool first = true;
     for (auto& c : catches) {
@@ -1851,7 +1851,7 @@ std::string Method::sequenced(const NodeP& e) {
         E v = expr(n);
         if (v.second == "void" || v.second == "nullptr_t") return std::string();
         temps++;
-        std::string name = "j2xo" + std::to_string(temps);
+        std::string name = "cbj_o" + std::to_string(temps);
         pending.push_back(v.second + " " + name + "{};");
         parts.push_back(name + " = " + v.first);
         subst[n] = E(name, v.second);
@@ -2177,7 +2177,7 @@ E Method::x_assign(const NodeP& e) {
     TypeP held = type(tg);
     const char* number = held && tkind(held) == "class" ? box(tname(held)) : nullptr;
     if (!number) throw Decline("compound assignment to a box");
-    const std::string old = "j2x_old" + std::to_string(++temps);
+    const std::string old = "cbj_old" + std::to_string(++temps);
     const E step = update(E(old, number), number, true);
     return E("jrt::box_update<" + std::string(number) + ">(" + place_code.first + ", [&](" + number + "& " + old + ") { " + step.first + "; })", place_type);
 }

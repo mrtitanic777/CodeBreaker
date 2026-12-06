@@ -13,14 +13,14 @@ namespace cb::java::decompiler::helpers_internal {
 // stat.getExprents() where the original goes on to use it: a null list is its NullPointerException.
 inline std::vector<Exprent*>& exprents_of(Statement* stat) {
     auto& e = stat->get_exprents();
-    if (!e) throw std::runtime_error("NullPointerException: statement has no expressions");
+    if (!e) throw std::runtime_error("a value is missing: statement has no expressions");
     return *e;
 }
 
 // A pointer the original dereferences: null is its NullPointerException.
 template <class T>
 inline T* nn(T* p) {
-    if (!p) throw std::runtime_error("NullPointerException");
+    if (!p) throw std::runtime_error("a value is missing");
     return p;
 }
 
@@ -30,7 +30,7 @@ inline std::vector<Exprent*> empty_list() { return {}; }
 // The i-th element of a vector (the original's List.get: std::out_of_range past the end).
 template <class V>
 inline decltype(auto) at(V&& v, int i) {
-    if (i < 0 || static_cast<std::size_t>(i) >= v.size()) throw std::out_of_range("IndexOutOfBoundsException");
+    if (i < 0 || static_cast<std::size_t>(i) >= v.size()) throw std::out_of_range("index out of range");
     return v[static_cast<std::size_t>(i)];
 }
 

@@ -137,5 +137,5 @@ CB_TEST("java.console.ports.the_runnable_entry_starts_the_game_up_and_runs_it", 
     CB_CHECK(cpt_has(entry, "new Game(NULL, SCREEN_WIDTH, SCREEN_HEIGHT, false)"));   // a reference becomes NULL, ints the screen size, a bool false
     CB_CHECK(cpt_has(entry, "_game->run();"));
     CB_CHECK(!cpt_has(entry, "MinecraftImpl"));
-    CB_CHECK(cpt_has(entry, "j2x_initAll();") && cpt_has(entry, "Display::create();"));
+    CB_CHECK(cpt_has(entry, "cbj_initAll();") && cpt_has(entry, "Display::create();"));
 });

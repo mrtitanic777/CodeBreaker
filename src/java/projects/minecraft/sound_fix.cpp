@@ -33,7 +33,7 @@ const Regex& sfx_site() {
 }
 
 constexpr std::string_view kSfxNote =
-    "   // J2X sfx-bypass: console OGG pool is empty; drop the null-guard and route the sound name to the XACT bridge "
+    "   // CBJ sfx-bypass: console OGG pool is empty; drop the null-guard and route the sound name to the XACT bridge "
     "(newSource identifier == cue). [generator: sound_fix]";
 
 // Fail loud: a soundPoolSounds SFX guard still gated on `!= NULL` after the pass ran (a future decompile whose guard
@@ -61,7 +61,7 @@ const Regex& music_site() {
 }
 
 constexpr std::string_view kMusicNote =
-    "   // J2X music-bypass: console music pool is empty; run the play() path unconditionally so the XACT playlist "
+    "   // CBJ music-bypass: console music pool is empty; run the play() path unconditionally so the XACT playlist "
     "starts, keeping only the SoundPoolEntry deref (backgroundMusic) guarded. [generator: sound_fix]";
 
 // Fail loud, music: a soundPoolMusic guard still gated on `!= NULL` immediately after the declaration.

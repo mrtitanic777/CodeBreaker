@@ -165,8 +165,8 @@ CB_TEST("java.runtime.ns_stub_text", [] {
     CB_CHECK(rt_has(text, "// Stands in for the external Java type Widget.\n"));
     CB_CHECK(rt_has(text, "#include <string>\n#include \"Gadget.h\"\nclass Panel;\n\nnamespace Widget {\n"));
     CB_CHECK(rt_has(text, "\tconst int WIDE = 7;\n"));
-    CB_CHECK(rt_has(text, "\tinline void open(...) {}   // J2X-STUB[Widget]: no-op placeholder -- verify not load-bearing\n"));
-    CB_CHECK(rt_has(text, "\tinline int count(...) { return 0; }   // J2X-STUB[Widget]: returns default -- verify\n"));
+    CB_CHECK(rt_has(text, "\tinline void open(...) {}   // CBJ-STUB[Widget]: no-op placeholder -- verify not load-bearing\n"));
+    CB_CHECK(rt_has(text, "\tinline int count(...) { return 0; }   // CBJ-STUB[Widget]: returns default -- verify\n"));
     CB_CHECK(text.ends_with("}\n#endif // WIDGET_H\n"));
 });
 
@@ -188,7 +188,7 @@ CB_TEST("java.runtime.class_stub_text_and_members", [] {
     spec.trailer = {"inline Thing* shared() { static Thing t; return &t; }"};
     const std::string text = runtime::class_stub(spec);
     CB_CHECK(rt_has(text, "#include <string>\n#include \"JavaString.h\"\n#include \"Base.h\"\n\nclass Thing : public Base {\npublic:\n\tThing(...) {}\n"));
-    CB_CHECK(rt_has(text, "\tvirtual void close(...) {}   // J2X-STUB[Thing]"));
+    CB_CHECK(rt_has(text, "\tvirtual void close(...) {}   // CBJ-STUB[Thing]"));
     // a Java String comes back as JavaString
     CB_CHECK(rt_has(text, "\tvirtual JavaString label(...) { return JavaString(); }"));
     CB_CHECK(rt_has(text, "\tvirtual int size(...) { return 0; }"));
@@ -223,15 +223,15 @@ CB_TEST("java.runtime.platform_and_standard_applied", [] {
     const auto& r = rt_runtime();
     // no platform: the generic stdafx.h and the host file layer; the C library's clocks replace the Windows timers
     const auto plain = r.generate_files();
-    CB_CHECK(plain.contains("j2x_host_io.cpp"));
+    CB_CHECK(plain.contains("cbj_host_io.cpp"));
     CB_CHECK(!plain.contains("stdafx.cpp"));
     CB_CHECK(rt_has(plain.at("JavaRT.h"), "return (long long)time(0) * 1000LL;"));
     // the 360 keeps its Windows-style timers, takes stdafx.cpp for the precompiled header, and has no host file layer
     const auto x360 = r.generate_files({.platform = "xbox360"});
     CB_CHECK(x360.contains("stdafx.cpp"));
-    CB_CHECK(!x360.contains("j2x_host_io.cpp"));
+    CB_CHECK(!x360.contains("cbj_host_io.cpp"));
     // a desktop PC build is given the host file layer too
-    CB_CHECK(r.generate_files({.platform = "pc_opengl"}).contains("j2x_host_io.cpp"));
+    CB_CHECK(r.generate_files({.platform = "pc_opengl"}).contains("cbj_host_io.cpp"));
     // a console that is not the 360 says so in every stub's banner and swaps in its own clock
     const auto ps3 = r.generate_files({.platform = "ps3"});
     CB_CHECK(rt_has(ps3.at("Keyboard.h"), "platform layer"));

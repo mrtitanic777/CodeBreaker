@@ -12,8 +12,8 @@
 		void print(unsigned v) { std::fprintf(_f, "%u", v); }
 		void print(long v) { std::fprintf(_f, "%ld", v); }
 		void print(long long v) { std::fprintf(_f, "%lld", v); }
-		void print(float v) { std::fputs(j2xNumberText(v, true).c_str(), _f); }
-		void print(double v) { std::fputs(j2xNumberText(v, false).c_str(), _f); }
+		void print(float v) { std::fputs(cbjNumberText(v, true).c_str(), _f); }
+		void print(double v) { std::fputs(cbjNumberText(v, false).c_str(), _f); }
 		void print(const char* v) { std::fputs(v ? v : "null", _f); }
 		void print(const std::string& v) { std::fputs(v.c_str(), _f); }
 		template<class T> void print(const T& v) { std::ostringstream o; o << v; std::fputs(o.str().c_str(), _f); }

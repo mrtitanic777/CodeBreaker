@@ -18,6 +18,7 @@
 #include <stdexcept>
 
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 
@@ -30,7 +31,7 @@ namespace sym = cb::emulate::symbolic;
 namespace {
 
 sfs::path sh_find_exe() {
-    if (auto env = cb::fs::get_env("CB_PCODECHECK"); env && !env->empty()) return *env;
+    if (auto env = cb::env::get("CB_PCODECHECK"); env && !env->empty()) return *env;
     // (the one build puts pcodecheck.exe beside the test program)
     const sfs::path beside = cb::fs::executable_path().parent_path() / "pcodecheck.exe";
     return sfs::exists(beside) ? beside : sfs::path();

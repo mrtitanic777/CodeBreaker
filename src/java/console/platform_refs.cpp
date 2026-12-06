@@ -227,7 +227,7 @@ const ir::JClass* detect_runnable_game_class(std::span<const ir::JClass> classes
         if (c.method("run") == nullptr) continue;
         const ir::JClass* shell = &c;
         if (c.is_abstract) {
-            // an abstract shell (Alpha 1.0's Minecraft) is made as its one concrete subclass (MinecraftAppletImpl)
+            // an abstract shell is made as its one concrete subclass
             shell = nullptr;
             for (const ir::JClass& sub : classes) {
                 if (sub.is_abstract || sub.is_interface || !sub.parent || *sub.parent != c.name) continue;
@@ -254,7 +254,7 @@ std::string generate_entry_point(std::string_view main_class) {
 #include "JavaRT.h"
 #include "Common.h"       // DbgPrintF -- the boot-trace sink that surfaces on the 360/emulator
 #include "Display.h"      // the Direct3D 9 device owner -- created FIRST (see below)
-#include "j2x_init.h"     // generated: void j2x_initAll();
+#include "cbj_init.h"     // generated: void cbj_initAll();
 #include "HeapTrack.h"    // heap-leak watchdog -- start()s the monitor that prints the PASS/FAIL verdict
 #include "@MAIN@.h"
 
@@ -268,21 +268,21 @@ void __cdecl main() {
     Display::create();
     // Start the heap-leak watchdog's monitor thread NOW (its operator new/delete hooks already track
     // every allocation; this launches the 2.5s reporter that prints "[HEAP] LEAK VERDICT: PASS/FAIL").
-    // Compiles to a no-op when J2X_HEAPTRACK=0. This is what surfaces the leak result on the emulator.
+    // Compiles to a no-op when CBJ_HEAPTRACK=0. This is what surfaces the leak result on the emulator.
     HeapTrack::start();
     // Boot trace via DbgPrintF (mirrors through HostPathDevice::ResolvePath, the channel that
     // always surfaces on this console/emulator). Brackets the two transitions that black-screen
     // a launch: did static init finish, and did the game's own main() get control.
-    DbgPrintF("[J2X] entry: device up; running ordered static init\n");
+    DbgPrintF("[CodeBreaker] entry: device up; running ordered static init\n");
     // Ordered static init: every class's Java static{} blocks + static field initializers,
     // in dependency order (prevents the static-init-order null-vtable crash class).
-    j2x_initAll();
-    DbgPrintF("[J2X] static init done; calling game main\n");
+    cbj_initAll();
+    DbgPrintF("[CodeBreaker] static init done; calling game main\n");
 
     // Hand off to the game's own entry point. No command-line args on console.
     JArray<JavaString> args(0);   // Java String[] -> JArray<JavaString> (JavaString is a value type)
     @MAIN@::main(args);
-    DbgPrintF("[J2X] game main returned (exited)\n");
+    DbgPrintF("[CodeBreaker] game main returned (exited)\n");
 }
 )cpp";
     return refs_fill(std::string(kTemplate), {{"@MAIN@", main_class}});
@@ -297,17 +297,17 @@ std::string generate_pc_entry_point(std::string_view main_class) {
 #include "JavaRT.h"
 #include "Common.h"
 #include "Thread.h"
-#include "j2x_init.h"
+#include "cbj_init.h"
 #include "@MAIN@.h"
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 #include <string>
 #ifdef _WIN32
 #include <direct.h>
-#define j2x_chdir _chdir
+#define cbj_chdir _chdir
 #else
 #include <unistd.h>
-#define j2x_chdir chdir
+#define cbj_chdir chdir
 #endif
 
 int main(int argc, char** argv) {
@@ -315,15 +315,15 @@ int main(int argc, char** argv) {
     char* base = SDL_GetBasePath();
     if (base) {
         std::string content = std::string(base) + "Content";
-        if (j2x_chdir(content.c_str()) != 0) j2x_chdir(base);
+        if (cbj_chdir(content.c_str()) != 0) cbj_chdir(base);
         SDL_free(base);
     }
-    DbgPrintF("[J2X] running ordered static init\n");
-    j2x_initAll();
+    DbgPrintF("[CodeBreaker] running ordered static init\n");
+    cbj_initAll();
     JArray<JavaString> args(argc > 1 ? argc - 1 : 0);
     for (int i = 1; i < argc; ++i) args[i - 1] = JavaString(argv[i]);
     @MAIN@::main(args);
-    j2xThreadsWait();
+    cbjThreadsWait();
     return 0;
 }
 )cpp";
@@ -369,7 +369,7 @@ std::string generate_runnable_entry_point(const ir::JClass& cls) {
 #include "JavaRT.h"
 #include "Common.h"       // DbgPrintF -- boot-trace sink that surfaces on the 360/emulator
 #include "Display.h"      // the Direct3D 9 device owner -- created FIRST (device race, see below)
-#include "j2x_init.h"     // generated: void j2x_initAll();
+#include "cbj_init.h"     // generated: void cbj_initAll();
 #include "HeapTrack.h"    // heap-leak watchdog -- prints the PASS/FAIL verdict
 #include "@NAME@.h"
 
@@ -380,13 +380,13 @@ void __cdecl main() {
     // (the "already active D3D device" assertion). The shell's own later Display.create() no-ops.
     Display::create();
     HeapTrack::start();
-    DbgPrintF("[J2X] entry: device up; running ordered static init\n");
-    j2x_initAll();
-    DbgPrintF("[J2X] static init done; constructing @NAME@\n");
+    DbgPrintF("[CodeBreaker] entry: device up; running ordered static init\n");
+    cbj_initAll();
+    DbgPrintF("[CodeBreaker] static init done; constructing @NAME@\n");
     @NAME@* _game = new @NAME@(@ARGS@);
-    DbgPrintF("[J2X] running game shell (Runnable.run)\n");
+    DbgPrintF("[CodeBreaker] running game shell (Runnable.run)\n");
     _game->run();
-    DbgPrintF("[J2X] game run() returned (exited)\n");
+    DbgPrintF("[CodeBreaker] game run() returned (exited)\n");
 }
 )cpp";
     return refs_fill(std::string(kTemplate), {{"@NAME@", cls.name}, {"@ARGS@", runnable_ctor_args(cls)}});
@@ -403,17 +403,17 @@ std::string generate_pc_runnable_entry_point(const ir::JClass& cls, std::span<co
 #include "JavaRT.h"
 #include "Common.h"
 #include "Thread.h"
-#include "j2x_init.h"
+#include "cbj_init.h"
 #include "@NAME@.h"
 @CANVAS@#define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 #include <string>
 #ifdef _WIN32
 #include <direct.h>
-#define j2x_chdir _chdir
+#define cbj_chdir _chdir
 #else
 #include <unistd.h>
-#define j2x_chdir chdir
+#define cbj_chdir chdir
 #endif
 
 // the window the shell is made with (the applet's size), unless the platform's Common.h says otherwise
@@ -429,22 +429,22 @@ int main(int, char**) {
     char* base = SDL_GetBasePath();
     if (base) {
         std::string content = std::string(base) + "Content";
-        if (j2x_chdir(content.c_str()) != 0) j2x_chdir(base);
+        if (cbj_chdir(content.c_str()) != 0) cbj_chdir(base);
         SDL_free(base);
     }
-    DbgPrintF("[J2X] running ordered static init\n");
-    j2x_initAll();
-    DbgPrintF("[J2X] constructing @NAME@\n");
+    DbgPrintF("[CodeBreaker] running ordered static init\n");
+    cbj_initAll();
+    DbgPrintF("[CodeBreaker] constructing @NAME@\n");
     @NAME@* _game = new @NAME@(@ARGS@);
 @SESSION@    _game->run();
-    j2xThreadsWait();
+    cbjThreadsWait();
     return 0;
 }
 )cpp";
-    // The launcher's part: it hands the game a player (Alpha's applet reads --username/--session into a Session; a shell
+    // The launcher's part: it hands the game a player (an applet reads --username/--session into a Session; a shell
     // built without the applet has none, and the first world dies making the player from it). A shell with a `session`
     // field of a class type (its own or inherited) gets one for "Player" when nothing set it, through that class's constructor of
-    // Strings: (username, session id) as the launcher passes them, or Indev's (username). FIXED BUG null-session (Alpha 1.0.x crashed in
+    // Strings: (username, session id) as the launcher passes them, or just (username). FIXED BUG null-session (an early version crashed in
     // EntityPlayerSP's constructor, reading the null session's username).
     std::string session_type;
     const auto is_session = [](const ir::Field& f) {
@@ -468,7 +468,7 @@ int main(int, char**) {
     }
     const std::string session = session_type.empty() ? std::string()
         : "    if (_game->session == NULL) _game->session = new " + session_type + "(" + session_args + ");   // (the launcher's player)\n";
-    // on PC the shell is drawn in a canvas that is the SDL window (its size, its place on the screen: the AWT mouse Indev looks
+    // on PC the shell is drawn in a canvas that is the SDL window (its size, its place on the screen: the AWT mouse a game looks
     // around with needs one), not in none
     const std::string args = runnable_ctor_args(cls, true);
     const bool canvas = args.find("new Canvas()") != std::string::npos;
@@ -477,20 +477,56 @@ int main(int, char**) {
     return refs_fill(std::string(kTemplate), {{"@NAME@", cls.name}, {"@ARGS@", args}, {"@CANVAS@", includes}, {"@SESSION@", session}});
 }
 
-Audit audit_references(const stdfs::path& reference_dir) {
-    Audit out;
-    if (!refs_is_dir(reference_dir)) return out;
-    std::set<std::string> cpps;
-    for (const std::string& name : refs_names_in(reference_dir)) {
-        if (auto base = refs_strip_suffix(name, ".reference.h")) out.complete.insert(std::string(*base));
-        if (!name.ends_with(".ext.reference.cpp")) {
-            if (auto base = refs_strip_suffix(name, ".reference.cpp")) cpps.insert(std::string(*base));
-        }
+namespace {
+
+// The companion files of a `companions` folder, by file name; none for a folder that is missing.
+std::map<std::string, stdfs::path> companion_files(const stdfs::path& companions) {
+    std::map<std::string, stdfs::path> out;
+    if (!refs_is_dir(companions)) return out;
+    for (const std::string& name : refs_names_in(companions)) out.emplace(name, companions);
+    return out;
+}
+
+// The folder of a project's platform layer that stands where `dir` stands in the generic one (the part of `dir` below its `platform` folder), for
+// each project; none for a folder outside a `platform` folder.
+std::vector<stdfs::path> refs_counterparts(const stdfs::path& dir, std::span<const stdfs::path> projects) {
+    std::vector<stdfs::path> out;
+    stdfs::path root = dir;
+    while (!root.empty() && root.filename() != "platform" && root.has_parent_path() && root.parent_path() != root) root = root.parent_path();
+    if (root.filename() != "platform") return out;
+    const stdfs::path below = dir.lexically_relative(root);
+    for (const stdfs::path& project : projects) out.push_back(project / below);
+    return out;
+}
+
+}  // namespace
+
+std::vector<Layer> layers_of(const stdfs::path& reference_dir, const EmitOptions& options) {
+    std::vector<Layer> out;
+    for (const stdfs::path& dir : refs_counterparts(reference_dir, options.projects)) out.push_back({dir, {}});
+    for (const Layer& layer : options.layers) {
+        out.push_back(layer);
+        for (const stdfs::path& dir : refs_counterparts(layer.dir, options.projects)) out.push_back({dir, layer.only});
     }
-    // A base whose header ships as a COMPANION (e.g. Textures.h) is already covered -> not an orphan.
-    std::set<std::string> companion_headers;
-    for (const std::string& name : refs_names_in(reference_dir.parent_path() / "companions")) {
-        if (auto base = refs_strip_suffix(name, ".h")) companion_headers.insert(std::string(*base));
+    return out;
+}
+
+Audit audit_references(const stdfs::path& reference_dir, std::span<const stdfs::path> projects) {
+    Audit out;
+    std::vector<stdfs::path> dirs = {reference_dir};
+    for (const stdfs::path& dir : refs_counterparts(reference_dir, projects)) dirs.push_back(dir);
+    std::set<std::string> cpps;
+    std::set<std::string> companion_headers;   // a base whose header ships as a COMPANION (e.g. Textures.h) is already covered -> not an orphan
+    for (const stdfs::path& dir : dirs) {
+        for (const std::string& name : refs_names_in(dir)) {
+            if (auto base = refs_strip_suffix(name, ".reference.h")) out.complete.insert(std::string(*base));
+            if (!name.ends_with(".ext.reference.cpp")) {
+                if (auto base = refs_strip_suffix(name, ".reference.cpp")) cpps.insert(std::string(*base));
+            }
+        }
+        for (const auto& [name, from] : companion_files(dir.parent_path() / "companions")) {
+            if (auto base = refs_strip_suffix(name, ".h")) companion_headers.insert(std::string(*base));
+        }
     }
     for (const std::string& base : cpps) {   // sorted
         if (!out.complete.contains(base) && base != "Main" && !companion_headers.contains(base)) out.orphans.push_back(base);
@@ -601,7 +637,8 @@ Emitted emit_references(const stdfs::path& out_dir, const stdfs::path& reference
     }
 
     std::set<std::string> collisions;
-    for (const auto& [base, from] : reference_sources(reference_dir, options.layers)) {   // sorted
+    const std::vector<Layer> layers = layers_of(reference_dir, options);
+    for (const auto& [base, from] : reference_sources(reference_dir, layers)) {   // sorted
         if (reference_skip().contains(base)) continue;   // keep the converter stub
         if (refs_collides(game, base)) {                  // the game defines its own: its converted class wins
             collisions.insert(base);
@@ -609,7 +646,8 @@ Emitted emit_references(const stdfs::path& out_dir, const stdfs::path& reference
         }
         for (const char* ext : {"h", "cpp"}) {
             const stdfs::path out_file = out_dir / (base + "." + ext);
-            const auto content = refs_read_reference(from / (base + ".reference." + ext));
+            auto content = refs_read_reference(from / (base + ".reference." + ext));
+            if (content) content = options.wording.apply(std::move(*content));
             if (!content) {
                 // A layer's header-only reference over a base with a .cpp (GL13 over the PC's OpenGL GL13): no stale .cpp is left.
                 if (refs_is_file(out_file) && refs_head_has(out_file, "PLATFORM REFERENCE")) {
@@ -628,7 +666,7 @@ Emitted emit_references(const stdfs::path& out_dir, const stdfs::path& reference
                 if (repl == base) continue;
                 const std::string guard = text::upper(repl) + "_H";
                 refs_write(out_dir, repl + ".h",
-                           std::format("// J2X: {0}.h is provided by the hand-written {1} platform reference.\n"
+                           std::format("// CBJ: {0}.h is provided by the hand-written {1} platform reference.\n"
                                        "#ifndef {2}\n#define {2}\n#include \"{1}.h\"\n#endif // {2}\n",
                                        repl, base, guard));
                 files_written.push_back(repl + ".h (-> " + base + ".h)");
@@ -637,18 +675,15 @@ Emitted emit_references(const stdfs::path& out_dir, const stdfs::path& reference
         result.bases.insert(base);
     }
 
-    // COMPANIONS: game-agnostic platform files a reference .cpp links against but that aren't themselves references
-    // (Common.h, Textures.h/.cpp, Tesselator.h/.cpp). Bundled in config/java/platform/companions/ and emitted verbatim so the
-    // platform layer is SELF-CONTAINED -- no hand-copying from the Alpha tree.
+    // COMPANIONS: platform files a reference .cpp links against but that aren't themselves references (Common.h, and the classes a
+    // program family's references expect: a project's own companions). Bundled in config/java/platform/companions/ and the chosen project's
+    // platform/companions/ folders, and emitted verbatim so the platform layer is SELF-CONTAINED.
     std::vector<stdfs::path> companion_dirs = {reference_dir.parent_path() / "companions"};
-    for (const Layer& layer : options.layers) {
+    for (const Layer& layer : layers) {
         if (layer.only.empty()) companion_dirs.push_back(layer.dir.parent_path() / "companions");
     }
     for (const stdfs::path& companions : companion_dirs) {
-        if (!refs_is_dir(companions)) continue;
-        std::vector<std::string> names = refs_names_in(companions);
-        std::sort(names.begin(), names.end());
-        for (const std::string& fn : names) {
+        for (const auto& [fn, from] : companion_files(companions)) {   // (by file name)
             const auto cpp_base = refs_strip_suffix(fn, ".cpp");
             const auto h_base = refs_strip_suffix(fn, ".h");
             if (!cpp_base && !h_base) continue;
@@ -658,9 +693,9 @@ Emitted emit_references(const stdfs::path& out_dir, const stdfs::path& reference
                 collisions.insert(base);
                 continue;
             }
-            const auto content = refs_read(companions / fn);
+            const auto content = refs_read(from / fn);
             if (!content) continue;
-            refs_write(out_dir, fn, refs_companion_banner(fn) + *content);
+            refs_write(out_dir, fn, refs_companion_banner(fn) + options.wording.apply(*content));
             files_written.push_back(fn);
             result.bases.insert(base);
         }
@@ -669,25 +704,29 @@ Emitted emit_references(const stdfs::path& out_dir, const stdfs::path& reference
     // Extension .cpp companions (X.ext.reference.cpp -> X.ext.cpp): extra out-of-line definitions bolted onto a
     // companion class -- Textures.ext defines genId/deleteId/uploadRGBA/uploadSubRGBA (declared in Textures.h) that the
     // GL11->D3D9 emulator forwards to. No .h of its own. Without it: LNK2019.
-    std::vector<std::string> ref_names = refs_names_in(reference_dir);
-    std::sort(ref_names.begin(), ref_names.end());
-    for (const std::string& fn : ref_names) {
-        const auto stripped = refs_strip_suffix(fn, ".reference.cpp");
-        if (!stripped || !stripped->ends_with(".ext")) continue;   // e.g. 'Textures.ext'
-        const std::string base(*stripped);
-        if (refs_collides(game, base)) {                    // Textures.ext collides with a game-defined Textures
-            collisions.insert(base);
-            continue;
+    std::vector<stdfs::path> base_dirs = {reference_dir};   // (the folder and the chosen projects' counterparts of it)
+    for (const stdfs::path& dir : refs_counterparts(reference_dir, options.projects)) base_dirs.push_back(dir);
+    for (const stdfs::path& base_dir : base_dirs) {
+        std::vector<std::string> ref_names = refs_names_in(base_dir);
+        std::sort(ref_names.begin(), ref_names.end());
+        for (const std::string& fn : ref_names) {
+            const auto stripped = refs_strip_suffix(fn, ".reference.cpp");
+            if (!stripped || !stripped->ends_with(".ext")) continue;   // e.g. 'Textures.ext'
+            const std::string base(*stripped);
+            if (refs_collides(game, base)) {                    // Textures.ext collides with a game-defined Textures
+                collisions.insert(base);
+                continue;
+            }
+            const auto content = refs_read(base_dir / fn);
+            if (!content) continue;
+            refs_write(out_dir, base + ".cpp", refs_banner(base, "cpp", platform) + options.wording.apply(*content));
+            files_written.push_back(base + ".cpp");
+            result.bases.insert(base);
         }
-        const auto content = refs_read(reference_dir / fn);
-        if (!content) continue;
-        refs_write(out_dir, base + ".cpp", refs_banner(base, "cpp", platform) + *content);
-        files_written.push_back(base + ".cpp");
-        result.bases.insert(base);
     }
 
     // Main.cpp: the entry point. Detection-driven -- if the game has a detected main class, GENERATE a generic entry
-    // that calls <main_class>::main(...) (no game hardcoding). Only fall back to the Beta-specific Main.reference.cpp
+    // that calls <main_class>::main(...) (no game hardcoding). Only fall back to the platform layer's own Main.reference.cpp
     // when NO main class was detected (and the game doesn't define Main).
     if (!refs_collides(game, "Main")) {
         if (options.main_class && !options.main_class->empty()) {
@@ -697,15 +736,22 @@ Emitted emit_references(const stdfs::path& out_dir, const stdfs::path& reference
             files_written.push_back("Main.cpp (generic entry -> " + *options.main_class + "::main)");
             result.bases.insert("Main");
         } else if (options.runnable_game != nullptr) {
-            // No static main, but a concrete Runnable game shell (Indev's Minecraft): construct it and run() it.
+            // No static main, but a concrete Runnable game shell: construct it and run() it.
             refs_write(out_dir, "Main.cpp", platform == Platform::PcOpenGl ? generate_pc_runnable_entry_point(*options.runnable_game, options.classes)
                                                                            : generate_runnable_entry_point(*options.runnable_game));
             files_written.push_back("Main.cpp (generic entry -> new " + options.runnable_game->name + "().run())");
             result.bases.insert("Main");
-        } else if (const auto main_ref = refs_read(reference_dir / "Main.reference.cpp")) {
-            refs_write(out_dir, "Main.cpp", refs_banner("Main", "cpp", platform) + *main_ref);
-            files_written.push_back("Main.cpp");
-            result.bases.insert("Main");
+        } else {
+            // the platform layer's own entry file (a project's `Main.reference.cpp` over the generic one's), when it has one
+            std::optional<std::string> main_ref;
+            for (const stdfs::path& dir : base_dirs) {
+                if (auto text = refs_read(dir / "Main.reference.cpp")) main_ref = std::move(text);
+            }
+            if (main_ref) {
+                refs_write(out_dir, "Main.cpp", refs_banner("Main", "cpp", platform) + options.wording.apply(*main_ref));
+                files_written.push_back("Main.cpp");
+                result.bases.insert("Main");
+            }
         }
     }
 

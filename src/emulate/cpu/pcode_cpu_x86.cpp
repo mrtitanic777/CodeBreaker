@@ -36,6 +36,7 @@
 
 #include "base/config.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/unicorn_api.hpp"
 #include "decompile/engine/pcode_emulator.hh"
@@ -72,7 +73,7 @@ constexpr int kErrInsnInvalid = 10;
 constexpr int kErrException = 21;
 
 std::filesystem::path languages() {
-    if (const std::optional<std::string> env = cb::fs::get_env("CB_LANGUAGES_DIR"); env && !env->empty()) return cb::fs::from_text(*env);
+    if (const auto env = cb::env::path("CB_LANGUAGES_DIR")) return *env;
     return config::current().checkout_root() / "src" / "decompile" / "engine" / "languages";
 }
 

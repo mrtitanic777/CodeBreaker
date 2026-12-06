@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <functional>
 
-#include <windows.h>
+#include "platform/platform.h"
 
 // Host input behind XAM's controller functions (kernel/xam_input.cpp).
 //
@@ -86,7 +86,9 @@ namespace input
     // Enter (START: Done), Tab, Page Up / Down and Home keep working as buttons.
     void SetTextInput(std::function<bool()> active, std::function<void(char16_t)> type);
 
-    // Game window thread: keyboard/mouse messages and focus changes. Returns true if the message was consumed.
-    bool HandleWindowMessage(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
-    void SetWindow(HWND hwnd);
+    // Game window thread: the window's keyboard, mouse and focus events (platform::window). Returns true if the
+    // event was consumed.
+    bool HandleWindowEvent(const platform::window::Event& event);
+    // The game window is open: the keyboard and mouse are a controller from now on.
+    void WindowOpened();
 }

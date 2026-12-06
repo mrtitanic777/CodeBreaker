@@ -8,7 +8,7 @@
 //     BlockContainer flag bugs).
 //
 // Every body, constructor and initialiser is written from the typed IR by the translator's back end, reached through
-// `BodySource`; what it declines is an explicit, ledgered J2X-GAP, never a guess.
+// `BodySource`; what it declines is an explicit, ledgered CBJ-GAP, never a guess.
 //
 //     source::Options options;  options.cpp_std = header::CppStd::of_year(2011);  options.bodies = &back_end;
 //     const source::Rendered cpp = source::render_source(cls, resolver, options);
@@ -39,7 +39,7 @@ struct CtorBody {
 };
 
 // The translator's back end, asked per member. Each answer is nullopt when the back end declined (the output then says so:
-// a J2X-GAP that throws if it runs). An answer is lines of C++, without indentation.
+// a CBJ-GAP that throws if it runs). An answer is lines of C++, without indentation.
 class BodySource {
 public:
     virtual ~BodySource() = default;
@@ -50,7 +50,7 @@ public:
     virtual std::optional<std::vector<std::string>> array_items(const ir::JClass& cls, const ir::Field& field) = 0;
     // `this->f = init;` for each instance field initialiser and instance `{}` block, in source order.
     virtual std::optional<std::vector<std::string>> instance_inits(const ir::JClass& cls) = 0;
-    // A constructor of `cls` (nullptr: the implicit one). `two_phase`: the form that becomes `j2xInit(...)`.
+    // A constructor of `cls` (nullptr: the implicit one). `two_phase`: the form that becomes `cbjInit(...)`.
     virtual std::optional<CtorBody> ctor(const ir::JClass& cls, const ir::Method* ctor, bool two_phase) = 0;
     // The C++ arguments of an enum constant's constructor call.
     virtual std::optional<std::vector<std::string>> enum_args(const ir::JClass& cls, const ir::EnumConst& constant) = 0;
@@ -66,10 +66,10 @@ public:
 struct Options {
     std::optional<header::CppStd> cpp_std;   // none: C++03 in the banner and no standard-specific rewrites
     std::string platform_label;              // for the banner; empty reads "unknown"
-    // Classes built in two phases: `C::C()` zeroes the fields and each Java constructor becomes `C* C::j2xInit(params)`.
+    // Classes built in two phases: `C::C()` zeroes the fields and each Java constructor becomes `C* C::cbjInit(params)`.
     std::set<std::string, std::less<>> two_phase;
     ledger::Ledger* ledger = nullptr;        // where the rules that fired and the gaps are recorded; none: not recorded
-    BodySource* bodies = nullptr;            // none: every body is a J2X-GAP
+    BodySource* bodies = nullptr;            // none: every body is a CBJ-GAP
 };
 
 struct Rendered {

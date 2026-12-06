@@ -9,6 +9,7 @@
 #include <random>
 #include <string>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "decompile/a64.hpp"
@@ -220,7 +221,7 @@ bool is_flow(da::Op op) {
 void compare_random(bool single, const char* title) {
     std::mt19937_64 rng(single ? 20261201 : 20261202);
     const unsigned scale = [] {
-        const auto given = fs::get_env("CB_PCODE_EXHAUSTIVE");
+        const auto given = env::get("CB_PCODE_EXHAUSTIVE");
         return given && !given->empty() && *given != "0" ? static_cast<unsigned>(std::strtoul(given->c_str(), nullptr, 10)) : 1u;
     }();
     const std::vector<Word> words = draw_words(rng, single ? 24 * scale : 10 * scale, single ? 3000000 : 1500000);
@@ -245,7 +246,7 @@ void compare_random(bool single, const char* title) {
             code.push_back(0xD65F03C0u);
         }
         const Case c = make_case(rng, code);
-        if (cb::fs::get_env("CB_A64_TRACE")) { std::fprintf(stderr, "word %08X\n", code[0]); }
+        if (cb::env::flag("CB_A64_TRACE")) { std::fprintf(stderr, "word %08X\n", code[0]); }
         const std::uint64_t steps = single ? 1 : 40;
         const Outcome run[2] = {play(c, false, steps), play(c, true, steps)};
         ++runs;

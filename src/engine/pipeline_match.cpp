@@ -24,6 +24,7 @@
 #include <nlohmann/json.hpp>
 #include "symbols/mask.hpp"
 #include "verify/authored/repair.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/log.hpp"
@@ -243,7 +244,7 @@ std::vector<std::pair<std::string, MatchVerdict>> match_run(World& world, const 
         return va == m.va.end() ? originals.end() : originals.find(static_cast<std::uint64_t>(va->second));
     };
 
-    const std::string path_now = fs::get_env("PATH").value_or("");
+    const std::string path_now = env::get("PATH").value_or("");
     const std::map<std::string, std::string> env = {{"PATH", fs::to_text(cl.parent_path()) + ";" + path_now},
                                                     {"INCLUDE", fs::to_text(cl.parent_path().parent_path() / "INCLUDE")}};
     std::vector<std::string> switches;
@@ -654,7 +655,7 @@ namespace {
 class RepairCl final : public rp::Compiler {
 public:
     explicit RepairCl(stdfs::path cl) : cl_(std::move(cl)) {
-        const std::string path_now = fs::get_env("PATH").value_or("");
+        const std::string path_now = env::get("PATH").value_or("");
         env_ = {{"PATH", fs::to_text(cl_.parent_path()) + ";" + path_now}, {"INCLUDE", fs::to_text(cl_.parent_path().parent_path() / "INCLUDE")}};
     }
 

@@ -4,6 +4,7 @@
 #include <format>
 #include <string>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "emulate/unicorn_uc.hpp"
@@ -124,8 +125,8 @@ CB_TEST("emulate.pcode_cpu.x86_probe_unicorn_lock", [] {
                 plain.resize(16, 0);
                 Bytes locked = plain;
                 locked.insert(locked.begin(), 0xF0);
-                if (const auto skip = fs::get_env("CB_X86_LOCK_SKIP"); skip && (map == 1) && (" " + *skip + " ").find(std::format(" {:02x}:{} ", op, mod3)) != std::string::npos) continue;
-                if (fs::get_env("CB_X86_LOCK_TRACE")) std::fprintf(stderr, "[%d %d %02x]\n", map, mod3, op);
+                if (const auto skip = env::get("CB_X86_LOCK_SKIP"); skip && (map == 1) && (" " + *skip + " ").find(std::format(" {:02x}:{} ", op, mod3)) != std::string::npos) continue;
+                if (env::flag("CB_X86_LOCK_TRACE")) std::fprintf(stderr, "[%d %d %02x]\n", map, mod3, op);
                 const int a = run(plain), b = run(locked);
                 if (b == 10 && a != 10) std::printf(" %02x", op);
             }

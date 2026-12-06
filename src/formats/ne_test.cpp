@@ -179,8 +179,8 @@ void put_header(io::ByteWriter& out, std::string_view name, std::uint16_t flags,
 
 // A Windows 1.x boot image as Setup writes it (the layout read from WIN100.BIN and WIN100.OVL): the MZ header's e_lfanew finds the first
 // module, each header's CRC field the next one's paragraph. A segment loaded at start is in the resident file, one loaded on demand in the
-// overlay, each at its paragraph there; the non-resident names are in the overlay. A segment's length holds its minimum allocation (the data
-// padded to it) and its minimum allocation something else.
+// overlay, each at its paragraph there; the non-resident names are in the overlay. A preloaded discardable segment's length holds its
+// minimum allocation (the data padded to it) and its minimum allocation the paragraph of its copy in the overlay; any other keeps its own.
 CB_TEST("formats.ne.a_boot_image_chain_finds_every_module_and_each_stands_alone", [] {
     io::ByteWriter resident;
     resident.zeros(0x40);
@@ -213,18 +213,41 @@ CB_TEST("formats.ne.a_boot_image_chain_finds_every_module_and_each_stands_alone"
     CB_CHECK_EQ(ne::boot_module_file_name(modules[1].second), "FONTS.FON");
     CB_CHECK_EQ(modules[0].second.nonresident_names().at(0).name, "mouse");
 
-    // standing alone: the code from the overlay, a minimum allocation of the segment's length, no link to a next header
+    // standing alone: the code from the overlay, its own minimum allocation (a segment loaded on demand keeps it), no link to a next header
     const ne::Module alone = ne::Module::open(modules[0].second.standalone());
     const auto segs = alone.segments();
     CB_CHECK_EQ(segs.size(), std::size_t{1});
     CB_CHECK_EQ(segs[0].length, std::uint32_t{4});
-    CB_CHECK_EQ(segs[0].min_alloc, std::uint32_t{4});
+    CB_CHECK_EQ(segs[0].min_alloc, std::uint32_t{0x999});
     CB_CHECK_EQ(alone.data()[segs[0].file_offset], std::uint8_t{0xCB});
     CB_CHECK_EQ(alone.header().crc, std::uint32_t{0});
     CB_CHECK_EQ(alone.nonresident_names().at(0).name, "mouse");
     CB_CHECK_EQ(ne::Module::open(modules[1].second.standalone()).module_name(), "FONTS");
 
     CB_CHECK(ne::boot_image_chain(testdata("lz32.dll")).empty());   // a PE: its e_lfanew finds no NE header
+
+    // made again from the modules standing alone (fuse_boot_image): the same chain and code, the stub's size the new file's, and the
+    // record after the last module kept
+    io::ByteWriter with_tail;
+    with_tail.bytes(bin);
+    with_tail.zeros(0x180 - with_tail.size());
+    with_tail.bytes(Bytes{0x00, 0x00, 0xFF, 0xFF});
+    Bytes bin2 = with_tail.take();
+    bin2[0x108] = 0x18;   // (FONTS links to it)
+    const ne::BootImage again = ne::fuse_boot_image(bin2, ovl, {modules[0].second.standalone(), modules[1].second.standalone()});
+    const auto chain2 = ne::boot_image_chain(again.resident);
+    CB_CHECK_EQ(chain2.size(), std::size_t{2});
+    CB_CHECK_EQ(chain2[1].second, "FONTS");
+    const auto modules2 = ne::open_boot_image(again.resident, again.overlay);
+    const auto segs2 = modules2.at(0).second.segments();
+    CB_CHECK_EQ(segs2.at(0).min_alloc, std::uint32_t{0x999});
+    CB_CHECK_EQ(modules2[0].second.data()[segs2[0].file_offset], std::uint8_t{0xCB});
+    CB_CHECK(segs2[0].file_offset >= again.resident.size());   // (loaded on demand: in the overlay)
+    CB_CHECK_EQ(modules2[0].second.nonresident_names().at(0).name, "mouse");
+    CB_CHECK_EQ(modules2[1].second.nonresident_names().at(0).name, "fonts");
+    CB_CHECK_EQ(std::uint32_t{again.resident[2]} | std::uint32_t{again.resident[3]} << 8, std::uint32_t(again.resident.size() % 512));
+    const std::size_t tail = std::size_t{again.resident[chain2[1].first + 8]} << 4;
+    CB_CHECK_EQ(again.resident.at(tail + 2), std::uint8_t{0xFF});
 });
 
 CB_TEST("formats.ne.flag_2000h_is_32_bit_code_only_from_windows_3_on", [] {

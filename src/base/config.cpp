@@ -16,6 +16,7 @@
 #include <sstream>
 
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 
@@ -189,7 +190,7 @@ std::map<std::string, std::string> Config::found_on_host() const {
 }
 
 Config::Source Config::source(std::string_view key) const {
-    if (auto env = fs::get_env("CB_" + text::upper(key)); env && !env->empty()) return Source::Environment;
+    if (auto env = env::family("CB_", text::upper(key)); env && !env->empty()) return Source::Environment;
     if (file_.contains(key)) return Source::SettingsFile;
     if (work_.contains(key)) return Source::WorkFolder;
     if (attached_.contains(key)) return Source::Attached;
@@ -201,7 +202,7 @@ Config::Source Config::source(std::string_view key) const {
 }
 
 Value Config::value(std::string_view key) const {
-    if (auto env = fs::get_env("CB_" + text::upper(key)); env && !env->empty()) return *env;
+    if (auto env = env::family("CB_", text::upper(key)); env && !env->empty()) return *env;
     if (auto it = file_.find(key); it != file_.end()) return it->second;
     if (auto it = work_.find(key); it != work_.end()) return it->second;
     if (auto it = attached_.find(key); it != attached_.end()) return it->second;
@@ -363,7 +364,7 @@ stdfs::path Config::main_checkout() const {
 }
 
 stdfs::path find_checkout() {
-    if (auto env = fs::get_env("CB_CHECKOUT_ROOT"); env && !env->empty()) return fs::from_text(*env);
+    if (const auto env = env::path("CB_CHECKOUT_ROOT")) return *env;
     if (const stdfs::path exe = running_executable(); !exe.empty())
         if (auto c = checkout_at_or_above(exe.parent_path())) return *c;
     std::error_code ec;
@@ -377,13 +378,13 @@ const Config& current() {
     static Config config;
     std::call_once(once, [] {
         config = Config::load(find_checkout());
-        if (!fs::get_env("CB_NO_HOST_SCAN").has_value()) config.look_on_host();
+        if (!env::flag("CB_NO_HOST_SCAN")) config.look_on_host();
     });
     return config;
 }
 
 std::optional<stdfs::path> xbox360_games(const Config& config) {
-    if (const std::optional<std::string> env = fs::get_env("CB_GAMES"); env && !env->empty()) return fs::from_text(*env);
+    if (const auto env = env::path("CB_GAMES")) return *env;
     return config.path("xbox360_games");
 }
 

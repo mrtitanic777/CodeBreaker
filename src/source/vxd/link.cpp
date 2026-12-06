@@ -6,6 +6,7 @@
 
 #include "core/cli.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
 #include "core/process.hpp"
@@ -72,7 +73,7 @@ LinkFn link_260(stdfs::path msvc20_folder, stdfs::path stage_folder, std::uint32
             std::error_code ec;
             if (!stdfs::exists(stage / file, ec)) stdfs::copy_file(msvc20 / file, stage / file, ec);
         }
-        const std::string path_now = fs::get_env("PATH").value_or("");
+        const std::string path_now = env::get("PATH").value_or("");
         const std::map<std::string, std::string> env = {{"PATH", fs::to_text(stage) + ";" + path_now}};   // the self-spawn and the DLLs
         return run_linker(stage / "LINK.EXE", {"/VXD", "/NOD", std::format("/ALIGN:0x{:x}", align), "/OUT:m.vxd", "/DEF:m.def", "m.obj"}, object, def_text, work, env,
                           "link260");

@@ -87,10 +87,10 @@ CB_TEST("build.source_form.written_folder", [] {
     CB_CHECK(sf_has(link, "import _GlobalLock KERNEL.18"));
     CB_CHECK(sf_has(link, "option start='_ReadHeader'"));
     const std::string mk = fs::read_text(s / "makefile");
-    CB_CHECK(sf_has(mk, "wlink libpath $(%WATCOM)\\lib286\\win @m.lnk"));
-    CB_CHECK(sf_has(mk, "wcc -zq -nt=CODE3 -i=. -fo=s03\\ReadHeader.obj s03\\ReadHeader.c"));
+    CB_CHECK(sf_has(mk, "codebreaker link libpath $(%WATCOM)\\lib286\\win @m.lnk"));
+    CB_CHECK(sf_has(mk, "codebreaker compile --target i86 -zq -nt=CODE3 -i=. -fo=s03\\ReadHeader.obj s03\\ReadHeader.c"));
     CB_CHECK(sf_has(mk, "wasm -q -zcm -fo=asm\\frame03_01.obj asm\\frame03_01.asm"));
-    CB_CHECK(sf_has(mk, "wcc -zq -nc=XCODE -fo=data.obj data.c"));
+    CB_CHECK(sf_has(mk, "codebreaker compile --target i86 -zq -nc=XCODE -fo=data.obj data.c"));
     CB_CHECK(!sf_has(mk, "C:/") && !sf_has(mk, "C:\\"));
 });
 

@@ -35,7 +35,7 @@ CB_TEST("java.pipeline.prune_cuts_unreached_keeps_reachable_and_linkcritical", [
     t.write("Audio.h", "struct Audio{};\n");
     t.write("Audio.cpp", "#include \"Audio.h\"\n");
     t.write("Socket.h", "struct Socket{};\n");
-    t.write("HeapTrack.cpp", "// J2X-ALWAYS-LINK\nvoid* operator new(unsigned){return 0;}\n");
+    t.write("HeapTrack.cpp", "// CBJ-ALWAYS-LINK\nvoid* operator new(unsigned){return 0;}\n");
     t.write("stdafx.h", "// pch\n");
     const auto dropped = pln::prune_unreferenced(t.dir.path(), {"Level"});
     CB_CHECK(pln_has(dropped, "Audio.h"));
@@ -56,7 +56,7 @@ CB_TEST("java.pipeline.prune_overlay_written_files_are_roots", [] {
     t.write("Level.cpp", "#include \"Level.h\"\nvoid f(){}\n");
     t.write("stdafx.h", "// pch\n");
     t.write("Kernel.cpp", "#include \"KernelConfig.h\"\nvoid Kernel_Boot(){}\n");
-    t.write("KernelConfig.h", "#define J2X_KERNEL 1\n");
+    t.write("KernelConfig.h", "#define CBJ_KERNEL 1\n");
     t.write("UdpSocket.h", "struct UdpSocket{};\n");
     t.write("Orphan.h", "struct Orphan{};\n");
     const std::vector<std::string> applied = {"Kernel.cpp", "KernelConfig.h", "UdpSocket.h"};
@@ -97,12 +97,12 @@ CB_TEST("java.pipeline.prune_a_cross_named_implementation_is_kept_by_its_symbols
     PlnTree t;
     t.write("Level.h", "#include \"FileInputStream.h\"\nstruct Level{};\n");
     t.write("Level.cpp", "#include \"Level.h\"\nvoid f(){ FileInputStream* s = new FileInputStream(0);"
-                         " InputStream* r = J2X_getResourceAsStream(\"x\"); }\n");
+                         " InputStream* r = CBJ_getResourceAsStream(\"x\"); }\n");
     t.write("FileInputStream.h", "struct FileInputStream { FileInputStream(void*); };\n");
     t.write("FileIO.h", "struct FileIO{};\n");
     t.write("FileIO.cpp", "#include \"FileIO.h\"\n"
                           "FileInputStream::FileInputStream(void*) {}\n"
-                          "InputStream* J2X_getResourceAsStream(const char* n) { return 0; }\n");
+                          "InputStream* CBJ_getResourceAsStream(const char* n) { return 0; }\n");
     t.write("Audio.h", "struct Audio{};\n");
     t.write("Audio.cpp", "#include \"Audio.h\"\nvoid Audio::play() {}\n");
     const auto dropped = pln::prune_unreferenced(t.dir.path(), {"Level"});

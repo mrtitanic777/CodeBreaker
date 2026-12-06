@@ -39,7 +39,7 @@ struct MarkerSite {
     std::uint32_t line = 0;   // 1-based
 };
 
-// Every `J2X-DEBUG[tag]` marker in the .cpp and .h files directly inside out_dir (files in name order, the first
+// Every `CBJ-DEBUG[tag]` marker in the .cpp and .h files directly inside out_dir (files in name order, the first
 // marker on each line): the full, greppable catalogue of debug facilities and (once instrumented) call sites.
 std::map<std::string, std::vector<MarkerSite>> scan_debug_markers(const std::filesystem::path& out_dir);
 

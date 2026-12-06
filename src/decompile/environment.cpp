@@ -16,6 +16,7 @@
 #include "core/text.hpp"
 #include "formats/powerpc_image.hpp"
 #include "symbols/name_data.hpp"
+#include "symbols/knowledge_tables.hpp"
 
 namespace cb::decompile::environment {
 
@@ -157,7 +158,11 @@ std::optional<api::Win16Exports::Found> CorpusModules::find(std::string_view mod
     const auto code_of = [&](const formats::ne::Segment& s) -> Bytes {
         if (s.file_offset >= file.size()) return {};
         const ByteView part = file.subspan(s.file_offset, std::min<std::uint64_t>(s.length, file.size() - s.file_offset));
-        return Bytes(part.begin(), part.end());
+        Bytes code(part.begin(), part.end());
+        // (memory past the file's bytes is zeros when loaded, and a linker leaves trailing zeros out of the file: Windows 1.01 GDI's
+        // GetTextMetrics ends its segment with `retf 6` whose last byte, 00, is not in the file -- read short, it had no return)
+        if (s.min_alloc > code.size()) code.resize(std::min<std::size_t>(s.min_alloc, 0x10000), 0);
+        return code;
     };
     // (a thunk that puts a word of its own under the return address and goes on: what its callers push is what the body removes less
     // what it added -- Win95 USER.471, lstrcmpi, read as its body's `retf 0Ah` gave the C two arguments too many)
@@ -290,7 +295,7 @@ struct CorpusEnvironment::Impl {
         }
         std::optional<dsc::Declared> declared(std::string_view name) override {
             if (owner_.s.knowledge == nullptr) return std::nullopt;
-            return dsc::declared_of(owner_.s.knowledge->prototype("win64", name));
+            return dsc::declared_of(symbols::prototype(*owner_.s.knowledge, "win64", name));
         }
         std::optional<std::string> import_name(std::string_view module, std::uint32_t ordinal) override {
             return owner_.s.ordinals.identifier(module, ordinal);
@@ -461,10 +466,10 @@ struct KnowledgeParts {
     knowledge::Knowledge* base;
 
     KnowledgeParts(const base::Corpus& corpus, knowledge::Knowledge& kb)
-        : win32(kb.win32_memory()),
-          win16(kb.win16_memory(win16_scope(corpus))),
+        : win32(symbols::win32_memory(kb)),
+          win16(symbols::win16_memory(kb, win16_scope(corpus))),
           modules(std::make_shared<CorpusModules>(corpus)),
-          ordinals(*modules, shipped_tables(kb), [&kb](std::string_view name) { return kb.spelling(name); }),
+          ordinals(*modules, shipped_tables(kb), [&kb](std::string_view name) { return symbols::spelling(kb, name); }),
           drivers(driver_table(kb)),
           base(&kb) {}
 };

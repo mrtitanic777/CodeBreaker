@@ -1,4 +1,4 @@
-// build/replay/x86cc_replay.hpp -- the proof of x86cc: every wcc / wcc386 run CodeBreaker made, as core/wlink_capture saved it
+// build/replay/x86cc_replay.hpp -- the proof of x86cc: every wcc / wcc386 run CodeBreaker made, as build/capture saved it
 // (<corpus>/<id>/case.json with "program", out/, <corpus>/blobs/<sha1>), compiled again in-process and compared with what
 // the program wrote.
 //

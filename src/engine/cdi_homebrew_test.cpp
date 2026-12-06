@@ -4,6 +4,7 @@
 // functions are judged: each agrees with itself, and with its first byte turned over some function does something else. Skipped when not on this machine.
 #include <iostream>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "engine/machine_cdi.hpp"
@@ -16,7 +17,7 @@ namespace stdfs = std::filesystem;
 
 CB_TEST("engine.cdi.homebrew.superquartet", [] {
     stdfs::path root = cb::testing::beside_checkout("homebrew-samples");
-    if (const auto env = fs::get_env("CB_HOMEBREW_SAMPLES"); env && !env->empty()) root = fs::from_text(*env);
+    if (const auto env = env::path("CB_HOMEBREW_SAMPLES")) root = *env;
     const stdfs::path file = root / "cdi" / "CDI_FROG";
     cb::testing::require(file, "a homebrew sample");
     engine::register_cdi_lane();

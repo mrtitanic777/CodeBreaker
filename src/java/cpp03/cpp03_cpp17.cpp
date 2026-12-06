@@ -106,8 +106,8 @@ void Writer17::write_foreach(const ir::ForEach& s, Lines& out, std::string_view 
     }
     if (coll.ctype.starts_with("JArray<")) {
         const int n = ++temps_;
-        const std::string arr = std::format("j2x_a{}", n);
-        const std::string idx = std::format("j2x_i{}", n);
+        const std::string arr = std::format("cbj_a{}", n);
+        const std::string idx = std::format("cbj_i{}", n);
         out.push_back(std::string(ind) + "{");
         out.push_back(std::format("{}\t{} {} = {};", ind, coll.ctype, arr, coll.code));
         out.push_back(std::format("{}\tfor (int {} = 0; {} < {}.length; {}++) {{", ind, idx, idx, arr, idx));

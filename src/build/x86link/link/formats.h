@@ -110,6 +110,7 @@ struct fmt_os2fam_data {
     seg_flags_struct        *seg_flags;
     unsigned_32             heapsize;
     unsigned                segment_shift;
+    unsigned                resource_shift;         // CodeBreaker: see OPTION RESALIGNMENT (0: segment_shift's)
     seg_flags_type          flags;              // in LOADOS2.H
     boolbit                 chk_seg_relocs : 1;
     boolbit                 toggle_relocs  : 1;
@@ -120,6 +121,8 @@ struct fmt_os2fam_data {
     boolbit                 mixed1632      : 1;
     boolbit                 selector_fixups : 1;    // CodeBreaker: see OPTION SELECTORFIXUPS
     boolbit                 stub_verbatim : 1;      // CodeBreaker: see OPTION STUBVERBATIM
+    boolbit                 entry_offsets : 1;      // CodeBreaker: see OPTION ENTRYOFFSETS
+    boolbit                 real_mode : 1;          // CodeBreaker: see OPTION REALMODE
 };
 
 // linker specific OS/2 data

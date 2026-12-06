@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "core/ordered_map.hpp"
+#include "knowledge/header_folders.hpp"
 
 namespace cb::symbols::prototypes {
 
@@ -57,16 +58,8 @@ struct Prototype {
 // {name: prototype} in the order the headers declare them (the first declaration of a name is kept).
 using PrototypeMap = OrderedMap<std::string, Prototype>;
 
-// The header folders, the compiler's first (it is the one whose declarations are kept), then Microsoft's.
-struct HeaderFolders {
-    std::vector<std::filesystem::path> w32;
-    std::vector<std::filesystem::path> w16;
-    std::vector<std::filesystem::path> w64;
-
-    // The folders of OpenWatcom (`openwatcom_root`, may be empty) and of the period SDK and DDK (`reference_root`)
-    // that exist, and the newest Windows SDK's um and shared folders when one is installed (w64).
-    static HeaderFolders standard(const std::filesystem::path& openwatcom_root, const std::filesystem::path& reference_root);
-};
+// The header folders (the knowledge base keeps them; the reader here takes them as they are).
+using HeaderFolders = knowledge::HeaderFolders;
 
 // What the headers declare.
 struct Headers {
@@ -89,11 +82,6 @@ std::string stamp64(const HeaderFolders& folders);
 Headers read_headers(const HeaderFolders& folders);
 // The Win64 folders' declarations.
 PrototypeMap read_headers64(const HeaderFolders& folders);
-
-// The newest Windows SDK's include folders on this computer (`<kit>/Include/<version>/um` and `shared`): the WindowsSdkDir
-// environment's kit, else the standard place; empty when none is installed.
-std::vector<std::filesystem::path> windows_sdk_include();
-
 // The declarations, found by name.
 class PrototypeTable {
 public:

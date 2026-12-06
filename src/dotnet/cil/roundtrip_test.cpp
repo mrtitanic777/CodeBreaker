@@ -12,6 +12,7 @@
 #include <sstream>
 #include <unordered_map>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "dotnet/decompiler/decompiler_settings.hpp"
@@ -441,10 +442,10 @@ CB_TEST("translate.cil.round_trip_wip_dump", [] {
     NoReferences resolver;
     const dd::typesystem::DecompilerTypeSystem ts(module, resolver);
     std::string text;
-    const auto repeat = cb::fs::get_env("CB_CIL_RT_REPEAT");
+    const auto repeat = cb::env::get("CB_CIL_RT_REPEAT");
     const Totals t = round_trip(ts, std::stoi(steps), &text, {}, repeat ? std::stoi(*repeat) : 1);
     std::ofstream(std::filesystem::path(out), std::ios::binary) << text;
-    if (const auto stats = cb::fs::get_env("CB_CIL_RT_STATS")) {
+    if (const auto stats = cb::env::get("CB_CIL_RT_STATS")) {
         std::ofstream s{std::filesystem::path(*stats), std::ios::binary};
         s << std::format("methods {} errors {} round_tripped {} refused {} text_differs {} deep_differs {} index_differs {} functions {} instructions {} nodes {} labels_uniquified {}"
                          " arena_bytes {} max_arena_bytes {} max_nodes {} sizeof_node {} sizeof_type {} sizeof_sym {} pipeline_ms {:.0f} lower_ms {:.0f} lift_ms {:.0f}\n",

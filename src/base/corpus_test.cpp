@@ -2,6 +2,7 @@
 
 #include <atomic>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 
@@ -203,10 +204,10 @@ CB_TEST("base.corpus.products_and_selection", [] {
     CB_CHECK(c.root() == t.win98);
     CB_CHECK_EQ(c.candidates("only98.dll").size(), 1u);
     CB_CHECK(c.candidates("only95.dll").empty());
-    CB_CHECK_EQ(fs::get_env("CB_CORPUS_NAME").value_or(""), "win98");   // the workers it starts see it
+    CB_CHECK_EQ(env::get("CB_CORPUS_NAME").value_or(""), "win98");   // the workers it starts see it
     CB_CHECK_EQ(c.use(std::nullopt), "win98");
     CB_CHECK_EQ(c.current(), "win95");
-    CB_CHECK(!fs::get_env("CB_CORPUS_NAME").has_value());
+    CB_CHECK(!env::get("CB_CORPUS_NAME").has_value());
 });
 
 CB_TEST("base.corpus.selected_is_for_the_length_of_a_scope", [] {
@@ -216,17 +217,17 @@ CB_TEST("base.corpus.selected_is_for_the_length_of_a_scope", [] {
     {
         Corpus::Selected scope(c, "win98");
         CB_CHECK_EQ(c.current(), "win98");
-        CB_CHECK_EQ(fs::get_env("CB_CORPUS_NAME").value_or(""), "win98");
+        CB_CHECK_EQ(env::get("CB_CORPUS_NAME").value_or(""), "win98");
     }
     CB_CHECK_EQ(c.current(), "win95");
-    CB_CHECK(!fs::get_env("CB_CORPUS_NAME").has_value());
+    CB_CHECK(!env::get("CB_CORPUS_NAME").has_value());
     // a selection made by the environment before the scope stands again after it
     fs::ScopedEnv outside("CB_CORPUS_NAME", "win98");
     {
         Corpus::Selected scope(c, "win95");
         CB_CHECK_EQ(c.current(), "win95");
     }
-    CB_CHECK_EQ(fs::get_env("CB_CORPUS_NAME").value_or(""), "win98");
+    CB_CHECK_EQ(env::get("CB_CORPUS_NAME").value_or(""), "win98");
     CB_CHECK_EQ(c.current(), "win98");
     CB_CHECK_THROWS_AS(UsageError, Corpus::Selected(c, "nonsense"));
 });

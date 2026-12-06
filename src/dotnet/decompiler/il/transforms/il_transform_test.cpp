@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <fstream>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "dotnet/decompiler/decompiler_settings.hpp"
@@ -21,7 +22,7 @@ public:
 
 std::string dump_after(const typesystem::DecompilerTypeSystem& ts, int count) {
     const DecompilerSettings settings;
-    const bool trace = fs::get_env("CB_DN_IL_TRACE").has_value();
+    const bool trace = env::flag("CB_DN_IL_TRACE");
     return il::dump_il_ast(ts, [&](il::ILFunction* function) {
         if (trace) std::fprintf(stderr, "%s\n", function->name.c_str());
         auto all = il::transforms::get_il_transforms();

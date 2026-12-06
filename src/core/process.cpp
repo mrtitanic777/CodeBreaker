@@ -47,6 +47,27 @@ std::vector<InProcess>& in_process_hooks() {
 
 void add_in_process(InProcess hook) { in_process_hooks().push_back(std::move(hook)); }
 
+namespace {
+std::vector<Watch>& watches() {
+    static std::vector<Watch> list;
+    return list;
+}
+}  // namespace
+
+void add_watch(Watch watch) { watches().push_back(std::move(watch)); }
+
+std::vector<std::shared_ptr<void>> watch_before(const ProcessSpec& spec) {
+    std::vector<std::shared_ptr<void>> notes;
+    for (const Watch& w : watches()) notes.push_back(w.before ? w.before(spec) : nullptr);
+    return notes;
+}
+
+void watch_after(const std::vector<std::shared_ptr<void>>& notes, const ProcessSpec& spec, const ProcessResult& result) {
+    for (std::size_t i = 0; i < notes.size() && i < watches().size(); ++i) {
+        if (notes[i] && watches()[i].after) watches()[i].after(notes[i], spec, result);
+    }
+}
+
 std::optional<ProcessResult> run_in_process(const ProcessSpec& spec) {
     if (spec.argv.empty()) return std::nullopt;
     std::optional<ProcessResult> r;

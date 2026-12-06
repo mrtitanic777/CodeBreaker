@@ -12,7 +12,7 @@ namespace {
 constexpr std::string_view kHelper = R"cpp(
 // (CodeBreaker: Minecraft's memory line in gigabytes when there are that many; the JVM's heap was megabytes)
 #include <cstdio>
-static JavaString j2xMemorySize(long long bytes) {
+static JavaString cbjMemorySize(long long bytes) {
 	char text[32];
 	const long long mb = bytes / 1024LL / 1024LL;
 	if (mb < 1024LL) std::snprintf(text, sizeof text, "%lldMB", mb);
@@ -36,8 +36,8 @@ std::string size_text(long long bytes) {
 std::string rewrite(std::string_view text_in) {
     static const std::regex kMegabytes(R"(([A-Za-z_][\w>\-\.]*(?:\(\))?) / 1024LL / 1024LL \+ "MB)");
     std::string text(text_in);
-    if (text.find("j2xMemorySize(") != std::string::npos || !std::regex_search(text, kMegabytes)) return text;
-    text = std::regex_replace(text, kMegabytes, "j2xMemorySize($1) + \"");
+    if (text.find("cbjMemorySize(") != std::string::npos || !std::regex_search(text, kMegabytes)) return text;
+    text = std::regex_replace(text, kMegabytes, "cbjMemorySize($1) + \"");
     // the helper after the last #include (the file's own types, JavaString among them, are declared by then)
     std::size_t at = 0;
     for (std::size_t pos = text.find("#include"); pos != std::string::npos; pos = text.find("#include", pos + 1))

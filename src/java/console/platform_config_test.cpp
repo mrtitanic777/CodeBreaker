@@ -73,8 +73,8 @@ CB_TEST("java.console.platform_config.emit_writes_the_four_files", [] {
     CB_CHECK_EQ(fs::read_text(written[2]), conf_golden("stub_memory", "Kernel.cpp"));
     CB_CHECK_EQ(fs::read_text(written[3]), conf_golden("stub_memory", "PLATFORM_CHOICES.md"));
     // a function that degrades to a no-op says so, so the master audit finds it
-    CB_CHECK(conf_has(fs::read_text(written[2]), "J2X-STUB[kernel-keyboard]"));
-    CB_CHECK(conf_has(fs::read_text(written[2]), "J2X-STUB[kernel-storage]"));
+    CB_CHECK(conf_has(fs::read_text(written[2]), "CBJ-STUB[kernel-keyboard]"));
+    CB_CHECK(conf_has(fs::read_text(written[2]), "CBJ-STUB[kernel-storage]"));
 });
 
 CB_TEST("java.console.platform_config.json_is_the_golden_file", [] {

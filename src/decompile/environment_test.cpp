@@ -17,6 +17,7 @@
 #include "base/config.hpp"
 #include "store/converted.hpp"
 #include "toolchain/watcom.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "formats/detect.hpp"
@@ -288,7 +289,7 @@ CB_TEST("decompile.environment.proof_decompile_as_recorded", [] {
         return std::nullopt;
     };
     base::Corpus corpus(main.products(), probes);
-    const std::string where = fs::get_env("CB_PROOF_WORK").value_or(fs::to_text(stdfs::temp_directory_path() / "cb-proof"));
+    const std::string where = env::get("CB_PROOF_WORK").value_or(fs::to_text(stdfs::temp_directory_path() / "cb-proof"));
     fs::make_dirs(fs::from_text(where));
     const stdfs::path reference = [&] {
         try {
@@ -298,7 +299,7 @@ CB_TEST("decompile.environment.proof_decompile_as_recorded", [] {
         }
     }();
     knowledge::Store store(fs::from_text(where) / "knowledge.sqlite", knowledge::DataFolders::under(main.checkout_root()));
-    knowledge::Knowledge kb(store, symbols::prototypes::HeaderFolders::standard(toolchain::watcom::OpenWatcom::from_settings(main.text("openwatcom")).root(), reference));
+    knowledge::Knowledge kb(store, knowledge::HeaderFolders::standard(toolchain::watcom::OpenWatcom::from_settings(main.text("openwatcom")).root(), reference));
     const translate::native_l2::Library library = translate::native_l2::Library::builtin();
     const std::unique_ptr<CorpusEnvironment> environment = CorpusEnvironment::over_knowledge(corpus, library, kb);
     decompiler::Context context;

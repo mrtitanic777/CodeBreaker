@@ -6,6 +6,7 @@
 #include <format>
 #include <set>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
@@ -150,7 +151,7 @@ std::optional<stdfs::path> find_go() {
         return stdfs::is_regular_file(p, ec);
     };
     const std::string exe = fs::program_file("go");
-    if (const auto env = fs::get_env("CB_GO"); env && is_file(fs::from_text(*env))) return fs::from_text(*env);
+    if (const auto env = env::get("CB_GO"); env && is_file(fs::from_text(*env))) return fs::from_text(*env);
     if (const auto found = tools::on_path("go")) return found;
     for (const char* home : {"C:/Program Files/Go/bin", "/usr/local/go/bin", "/usr/lib/go/bin"}) {
         if (is_file(fs::from_text(home) / exe)) return fs::from_text(home) / exe;
@@ -178,7 +179,7 @@ Built build(const Package& package, const stdfs::path& out, const BuildOptions& 
     for (const stdfs::directory_entry& e : stdfs::directory_iterator(package.runtime_dir)) {
         if (e.path().extension() == ".go") fs::write_text(out / package.runtime_package / e.path().filename(), fs::read_text(e.path()));
     }
-    const auto keep = fs::get_env("CB_GO_KEEP");
+    const auto keep = env::get("CB_GO_KEEP");
     if (keep) {
         fs::make_dirs(fs::from_text(*keep));
         fs::write_text(fs::from_text(*keep) / "program.go", package.text);

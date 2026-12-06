@@ -4,6 +4,7 @@
 #include <format>
 #include <optional>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
@@ -33,7 +34,7 @@ Outcome co_run(Job& job, std::span<ir::Node* const> units) {
     for (const backends::objc_l2::File& f : files) fs::write_text(folder / fs::from_text(f.path), f.text);
     const auto runtime = backends::objc_l2::find_runtime();
     fs::write_text(folder / "Foundation" / "Foundation.h", backends::objc_l2::stub_foundation_header());
-    const std::string path_with_runtime = runtime ? fs::to_text(*runtime / "bin") + ";" + fs::get_env("PATH").value_or("") : std::string();
+    const std::string path_with_runtime = runtime ? fs::to_text(*runtime / "bin") + ";" + env::get("PATH").value_or("") : std::string();
     process::ProcessSpec spec;
     spec.argv = {fs::to_text(*clang), "-x", "objective-c", "-fwrapv", "-w", "-fobjc-runtime=gnustep-2.0", "-I" + fs::to_text(folder)};
     if (runtime) {

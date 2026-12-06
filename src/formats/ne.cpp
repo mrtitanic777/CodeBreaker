@@ -407,6 +407,130 @@ std::vector<std::pair<std::string, Module>> open_boot_image(ByteView resident, B
     return out;
 }
 
+namespace {
+
+void pad_paragraph(Bytes& b) { b.resize((b.size() + 15) & ~std::size_t{15}, 0); }
+void put16(Bytes& b, std::uint64_t at, std::uint64_t v) {
+    if (v > 0xFFFF) throw FormatError(kReader, at, "boot image is too large for 16-bit paragraph numbers");
+    b.at(at) = static_cast<std::uint8_t>(v);
+    b.at(at + 1) = static_cast<std::uint8_t>(v >> 8);
+}
+void put32(Bytes& b, std::uint64_t at, std::uint32_t v) {
+    put16(b, at, v & 0xFFFF);
+    put16(b, at + 2, v >> 16);
+}
+
+}  // namespace
+
+BootImage fuse_boot_image(ByteView resident, ByteView overlay, const std::vector<Bytes>& modules) {
+    const auto chain = boot_image_chain(resident);
+    if (chain.empty()) throw FormatError(kReader, 0, "not a Windows 1.x boot image: no chain of module headers");
+    BootImage image;
+    const std::uint64_t first = chain.front().first;
+    image.resident.assign(resident.begin(), resident.begin() + static_cast<std::ptrdiff_t>(first));
+    const std::uint64_t head = std::min<std::uint64_t>(std::uint64_t{u16(resident, first + 0x2C)} << 4, overlay.size());
+    image.overlay.assign(overlay.begin(), overlay.begin() + static_cast<std::ptrdiff_t>(head));
+    std::vector<std::uint64_t> headers;
+    for (const Bytes& file : modules) {
+        const Module m = Module::open(file);
+        const Header& h = m.header();
+        const ByteView d = m.data();
+        const std::uint64_t o = m.ne_offset();
+        Bytes hd(d.begin() + static_cast<std::ptrdiff_t>(o), d.begin() + static_cast<std::ptrdiff_t>(m.tables_end()));
+        const std::uint64_t at = image.resident.size();
+        headers.push_back(at);
+        image.resident.insert(image.resident.end(), hd.begin(), hd.end());   // (in place: written again once its offsets are known)
+        pad_paragraph(image.resident);
+        put16(hd, 0x32, 4);
+        put32(hd, 0x2C, static_cast<std::uint32_t>(image.overlay.size() >> 4));
+        const ByteView nonresident = clamped(d, h.nonresident_offset, h.nonresident_size);
+        image.overlay.insert(image.overlay.end(), nonresident.begin(), nonresident.end());
+        pad_paragraph(image.overlay);
+        // segments
+        const std::uint64_t table = h.segment_table;
+        const auto segs = m.segments();
+        const bool program = (h.flags & 0x8000) == 0;
+        const auto bytes_of = [&](const Segment& s, std::uint32_t grow) {
+            Bytes b;
+            if (!s.file_offset) return b;
+            const ByteView data = clamped(d, s.file_offset, s.length);
+            b.assign(data.begin(), data.end());
+            if (grow > b.size()) b.resize(grow, 0);
+            if (s.flags & kRelocInfo) {
+                const std::uint64_t end = s.file_offset + s.length;
+                const ByteView relocs = clamped(d, end, 2 + 8 * std::uint64_t{u16(d, end)});
+                b.insert(b.end(), relocs.begin(), relocs.end());
+            }
+            return b;
+        };
+        std::vector<std::uint16_t> flags(segs.size());
+        for (std::size_t i = 0; i < segs.size(); ++i) {
+            flags[i] = segs[i].flags;
+            if (program && segs[i].is_data() && (flags[i] & kPreload)) flags[i] |= 0xF000;
+            put16(hd, table + 8 * i + 4, flags[i]);
+        }
+        const auto discardable = [&](std::size_t i) { return (flags[i] & (kPreload | kDiscardable)) == (kPreload | kDiscardable); };
+        // (a copy's length is the module's own minimum allocation, when that is more)
+        const auto grown = [&](std::size_t i) { return discardable(i) && segs[i].min_alloc > segs[i].length && segs[i].min_alloc <= 0xFFFF ? segs[i].min_alloc : 0u; };
+        for (std::size_t i = 0; i < segs.size(); ++i) {
+            if (!(flags[i] & kPreload)) continue;
+            if (const std::uint32_t g = grown(i)) put16(hd, table + 8 * i + 2, g);
+            const Bytes b = bytes_of(segs[i], grown(i));
+            put16(hd, table + 8 * i, b.empty() ? 0 : image.resident.size() >> 4);
+            image.resident.insert(image.resident.end(), b.begin(), b.end());
+            pad_paragraph(image.resident);
+        }
+        for (std::size_t i = 0; i < segs.size(); ++i) {
+            if ((flags[i] & kPreload) && !discardable(i)) continue;
+            const Bytes b = bytes_of(segs[i], grown(i));
+            put16(hd, table + 8 * i + ((flags[i] & kPreload) ? 6 : 0), b.empty() ? 0 : image.overlay.size() >> 4);
+            image.overlay.insert(image.overlay.end(), b.begin(), b.end());
+            pad_paragraph(image.overlay);
+        }
+        // resources
+        if (h.resource_table != h.resident_names_table) {
+            const std::uint64_t rt = h.resource_table;
+            const unsigned shift = u16(hd, rt);
+            std::vector<std::uint64_t> entries;
+            for (std::uint64_t p = rt + 2; u16(hd, p) != 0;) {
+                const std::uint16_t count = u16(hd, p + 2);
+                p += 8;
+                for (std::uint16_t k = 0; k < count; ++k, p += 12) entries.push_back(p);
+            }
+            std::vector<Bytes> data;
+            for (const std::uint64_t e : entries) {
+                const ByteView b = clamped(d, std::uint64_t{u16(hd, e)} << shift, std::uint64_t{u16(hd, e + 2)} << shift);
+                data.emplace_back(b.begin(), b.end());
+                put16(hd, e + 2, (data.back().size() + 15) >> 4);   // (in paragraphs, as the image's alignment is)
+            }
+            put16(hd, rt, 4);
+            const auto put_at = [&](Bytes& into, std::uint64_t field, const Bytes& b) {
+                put16(hd, field, into.size() >> 4);
+                into.insert(into.end(), b.begin(), b.end());
+                pad_paragraph(into);
+            };
+            for (std::size_t k = 0; k < entries.size(); ++k)
+                if (u16(hd, entries[k] + 4) & kPreload) put_at(image.resident, entries[k], data[k]);
+            for (std::size_t k = 0; k < entries.size(); ++k) put_at(image.overlay, entries[k] + ((u16(hd, entries[k] + 4) & kPreload) ? 8 : 0), data[k]);
+        }
+        std::copy(hd.begin(), hd.end(), image.resident.begin() + static_cast<std::ptrdiff_t>(at));
+    }
+    // the record that ends the chain, after the last module
+    const std::uint64_t last = chain.back().first, end = std::uint64_t{u16(resident, last + 8)} << 4;
+    if (end > last && end < resident.size()) {
+        headers.push_back(image.resident.size());
+        image.resident.insert(image.resident.end(), resident.begin() + static_cast<std::ptrdiff_t>(end), resident.end());
+    } else {
+        headers.push_back(0);
+    }
+    for (std::size_t k = 0; k + 1 < headers.size(); ++k) put32(image.resident, headers[k] + 8, static_cast<std::uint32_t>(headers[k + 1] >> 4));
+    // the stub's size (WIN.COM reads it)
+    const std::size_t size = image.resident.size();
+    put16(image.resident, 2, size % 512);
+    put16(image.resident, 4, (size + 511) / 512);
+    return image;
+}
+
 bool is_32bit_code(const Header& header, const Segment& segment) {
     if (segment.is_data() || (segment.flags & 0x2000) == 0) return false;
     return header.linker_version >= 5 && header.expected_windows_version.value_or(0) >= 0x0300;
@@ -505,9 +629,10 @@ Bytes Module::standalone() const {
         if (auto count = (s.flags & kRelocInfo) ? try_get<std::uint16_t>(d, end) : std::nullopt) end += 2 + 8 * std::uint64_t{*count};
         const ByteView blob = clamped(d, s.file_offset, end - s.file_offset);
         out.patch_u16(0x40 + h.segment_table + 8 * i, place(out, blob, shift));
-        // A boot image keeps something else in a segment's minimum allocation, and in its length what the module's own minimum
-        // allocation was (the data padded with zeros to it): a segment of the standalone file is allocated its length.
-        if (overlay_at_) out.patch_u16(0x40 + h.segment_table + 8 * i + 6, u16(d, o + h.segment_table + 8 * i + 2));
+        // A boot image keeps, in a preloaded discardable segment's minimum allocation, the paragraph of its copy in the overlay (to load
+        // it again after a discard), and in its length what the module's own minimum allocation was (the data padded with zeros to it):
+        // such a segment of the standalone file is allocated its length. Any other keeps its own minimum allocation.
+        if (overlay_at_ && (s.flags & (kPreload | kDiscardable)) == (kPreload | kDiscardable)) out.patch_u16(0x40 + h.segment_table + 8 * i + 6, u16(d, o + h.segment_table + 8 * i + 2));
     }
     if (overlay_at_) out.patch_u32(0x40 + 0x08, 0);   // (a boot image's CRC field links to the next module's header)
     if (h.resource_table != h.resident_names_table) {

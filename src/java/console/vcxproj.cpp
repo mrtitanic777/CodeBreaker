@@ -406,7 +406,7 @@ constexpr std::string_view kDeployTarget =
 // An ItemDefinitionGroup with no Condition applies to all configurations: emit one of those (regenerated each run,
 // so repeating is harmless) AND fill any per-configuration block that exists. Returns the number of those filled.
 std::size_t stamp_title_id(std::string& text, const std::string& tid) {
-    text = drop_elements(std::move(text), "<ItemDefinitionGroup Label=\"J2XTitleId\">", "</ItemDefinitionGroup>");   // ours, from a previous run
+    text = drop_elements(std::move(text), "<ItemDefinitionGroup Label=\"CBJTitleId\">", "</ItemDefinitionGroup>");   // ours, from a previous run
     // <TitleID> + white space only + </TitleID>  ->  <TitleID>0xNNNNNNNN</TitleID>
     std::size_t filled = 0;
     std::string out;
@@ -437,7 +437,7 @@ std::size_t stamp_title_id(std::string& text, const std::string& tid) {
     out.append(text, pos, std::string::npos);
     text = std::move(out);
 
-    const std::string shared = "  <ItemDefinitionGroup Label=\"J2XTitleId\">\n    <ImageXex>\n      <TitleID>0x" + tid +
+    const std::string shared = "  <ItemDefinitionGroup Label=\"CBJTitleId\">\n    <ImageXex>\n      <TitleID>0x" + tid +
                                "</TitleID>\n    </ImageXex>\n  </ItemDefinitionGroup>\n";
     const std::size_t group = text.find("<ItemDefinitionGroup");
     if (group != std::string::npos) {

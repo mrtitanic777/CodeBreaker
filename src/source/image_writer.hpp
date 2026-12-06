@@ -332,6 +332,8 @@ struct Written {
     std::optional<std::filesystem::path> built;    // where the rebuilt image was kept
     std::optional<std::filesystem::path> config;   // a linker configuration written beside the source (NES)
     std::optional<Bytes> built_image;              // the rebuilt block, for a writer whose caller wants it (Spectrum, MSX)
+    std::optional<std::filesystem::path> masm_source;   // an x86 writer asked for MASM: the source in it, beside `source` (NASM)
+    std::string masm_note;                         // ... and how far it was checked (source/x86_dialect)
 };
 
 // Write the source to <folder>/<name> (line ends as they are) and begin the result.

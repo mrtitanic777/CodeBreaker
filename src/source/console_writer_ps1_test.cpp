@@ -7,6 +7,7 @@
 #include "source/console_writer.hpp"
 
 #include "source/dialect.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
@@ -95,7 +96,7 @@ std::string golden(std::string_view name) {
 }
 
 void check_golden(std::string_view name, const std::string& actual) {
-    if (fs::get_env("CB_UPDATE_GOLDEN")) fs::write_file(testing::data_path("source/testdata/writers/" + std::string(name)), as_bytes(actual));
+    if (env::flag("CB_UPDATE_GOLDEN")) fs::write_file(testing::data_path("source/testdata/writers/" + std::string(name)), as_bytes(actual));
     CB_CHECK_EQ(actual, golden(name));
 }
 

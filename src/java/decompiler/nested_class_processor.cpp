@@ -274,7 +274,7 @@ void NestedClassProcessor::compute_local_vars_and_definitions(ClassNode* node) {
 
                                 if (nested_class_node->type != ClassNode::CLASS_MEMBER) {
                                     const std::vector<VarFieldPair*>* mask_ptr = map_var_masks.get(refclname)->get(constr->get_string_descriptor());
-                                    if (mask_ptr == nullptr) throw std::runtime_error("NullPointerException");
+                                    if (mask_ptr == nullptr) throw std::runtime_error("a value is missing");
                                     const std::vector<VarFieldPair*> mask = *mask_ptr;
 
                                     if (!map_var_field_pairs.contains_key(refclname)) map_var_field_pairs.put(refclname, FieldMasks());

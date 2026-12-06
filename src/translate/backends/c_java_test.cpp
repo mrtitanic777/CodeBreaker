@@ -24,6 +24,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/process.hpp"
@@ -321,7 +322,7 @@ CB_TEST("translate.c_java.exceptions.a_program_built_by_gcc_catches_them_every_t
     const std::optional<std::filesystem::path> gcc = gcc_here();
     if (!gcc) throw cb::testing::Skipped("needs gcc");
     cb::fs::ScopedTempDir dir("cb-c-java-gcc");
-    const cb::fs::ScopedEnv path("PATH", cb::fs::to_text(gcc->parent_path()) + kPathSeparator + cb::fs::get_env("PATH").value_or(""));   // (its own DLLs)
+    const cb::fs::ScopedEnv path("PATH", cb::fs::to_text(gcc->parent_path()) + kPathSeparator + cb::env::get("PATH").value_or(""));   // (its own DLLs)
     const std::filesystem::path runtime = cb::testing::data_path("../config/translate/runtime/c");
     const std::string exe = cb::fs::to_text(dir.path() / "program.exe");
     cb::process::ProcessSpec build;

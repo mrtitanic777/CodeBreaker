@@ -6,6 +6,7 @@
 
 #include "base/cache.hpp"
 #include "build/module_internal.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/process.hpp"
 #include "core/regex.hpp"
@@ -38,14 +39,14 @@ std::string_view after_brace(std::string_view text) {
     return at == std::string_view::npos ? text : text.substr(at + 1);
 }
 
-std::optional<std::string> env_value(const char* name) { return fs::get_env(name); }
+std::optional<std::string> env_value(const char* name) { return env::get(name); }
 
 bool env_is_set(const char* name) {
-    const std::optional<std::string> v = fs::get_env(name);
+    const std::optional<std::string> v = env::get(name);
     return v && !v->empty();
 }
 
-std::string env_text(const char* name) { return fs::get_env(name).value_or(""); }
+std::string env_text(const char* name) { return env::get(name).value_or(""); }
 
 std::string quote_symbol(std::string_view symbol) { return "'" + std::string(symbol) + "'"; }
 

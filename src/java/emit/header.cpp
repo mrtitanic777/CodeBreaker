@@ -50,9 +50,9 @@ std::string render_constant_enum(const ir::JClass& cls, const Options& options) 
     for (std::size_t i = 0; i < cls.enum_consts.size(); ++i) {
         out.push_back(std::format("\tstatic const int {} = {};", naming::enum_member(cls.enum_consts[i].name), i));
     }
-    // EnumX.values().length -> EnumX::_J2X_COUNT (the member value IS its ordinal, 0-based, so `EnumX::MEMBER.ordinal()`
+    // EnumX.values().length -> EnumX::_CBJ_COUNT (the member value IS its ordinal, 0-based, so `EnumX::MEMBER.ordinal()`
     // is the identity -- handled by the back end).
-    out.push_back(std::format("\tstatic const int _J2X_COUNT = {};", cls.enum_consts.size()));
+    out.push_back(std::format("\tstatic const int _CBJ_COUNT = {};", cls.enum_consts.size()));
     out.push_back("};");
     out.push_back("");
     out.push_back("#endif // " + guard);
@@ -96,10 +96,10 @@ std::string render_typed_enum(const ir::JClass& cls, const types::TypeResolver& 
         if (!m.is_ctor) out.push_back("\t" + method_decl(cls, m, resolver));
     }
     out.push_back("\tint ordinal();");
-    out.push_back(std::format("\tstatic JArray<{}* > _j2x_values;", cls.name));   // backing table (defined in the .cpp)
+    out.push_back(std::format("\tstatic JArray<{}* > _cbj_values;", cls.name));   // backing table (defined in the .cpp)
     out.push_back(std::format("\tstatic JArray<{}* >& values();", cls.name));
     out.push_back("\tstatic void initStatics();");
-    out.push_back("\tstatic bool j2xInitStarted;   // initStatics() has begun: Java's class-initialisation state");
+    out.push_back("\tstatic bool cbjInitStarted;   // initStatics() has begun: Java's class-initialisation state");
     out.push_back("};");
     out.push_back("");
     out.push_back("#endif // " + guard);
@@ -117,10 +117,10 @@ void add_constructors(Lines& out, const ir::JClass& cls, const types::TypeResolv
     const std::vector<const ir::Method*> ctors = cls.constructors();
     const bool two_phase = options.two_phase.contains(cls.name);
     if (two_phase) {
-        // two-phase: C() only zeroes the fields; each Java constructor is j2xInit(...)
+        // two-phase: C() only zeroes the fields; each Java constructor is cbjInit(...)
         out.push_back(std::format("\t{}();", cls.name));
-        for (const ir::Method* m : ctors) out.push_back(std::format("\t{}* j2xInit({});", cls.name, ownership::params_str(*m, resolver)));
-        if (ctors.empty()) out.push_back(std::format("\t{}* j2xInit();", cls.name));
+        for (const ir::Method* m : ctors) out.push_back(std::format("\t{}* cbjInit({});", cls.name, ownership::params_str(*m, resolver)));
+        if (ctors.empty()) out.push_back(std::format("\t{}* cbjInit();", cls.name));
     } else {
         for (const ir::Method* m : ctors) out.push_back("\t" + method_decl(cls, *m, resolver));
     }
@@ -189,12 +189,12 @@ std::string render_class(const ir::JClass& cls, const types::TypeResolver& resol
     }
 
     // Ordered static init: deferred static field initializers and Java static{} blocks run here, called in dependency
-    // order by the generated driver j2x_initAll(). Always declared (empty when nothing is deferred) so the driver can
+    // order by the generated driver cbj_initAll(). Always declared (empty when nothing is deferred) so the driver can
     // call it on any concrete class.
     if (!cls.is_interface) {
         out.push_back("");
         out.push_back("\tstatic void initStatics();");
-        out.push_back("\tstatic bool j2xInitStarted;   // initStatics() has begun: Java's class-initialisation state");
+        out.push_back("\tstatic bool cbjInitStarted;   // initStatics() has begun: Java's class-initialisation state");
     }
 
     // the ancestors' other overloads of a name this class declares stay callable on it, as in Java

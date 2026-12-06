@@ -7,6 +7,7 @@
 #include <format>
 #include <optional>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
 #include "core/testing.hpp"
@@ -43,7 +44,7 @@ CB_TEST("build.x86asm.corpus_replays_like_nasm", [] {
     // the cases: CB_X86ASM_CORPUS's folder, else the gate's own (test-inputs/x86asm/gate: 234 runs, a few seconds; the
     // 6,236 MASM runs beside it, x86asm/masm, are named by the variable when wanted -- they take minutes)
     std::optional<std::filesystem::path> root;
-    if (const auto env = fs::get_env("CB_X86ASM_CORPUS"); env && !env->empty()) root = fs::from_text(*env);
+    if (const auto env = env::get("CB_X86ASM_CORPUS"); env && !env->empty()) root = fs::from_text(*env);
     else if (const auto local = cb::testing::local_input("x86asm/gate"); std::filesystem::is_directory(local)) root = local;
     if (!root) throw cb::testing::Skipped("needs the cases (test-inputs/x86asm/gate, or CB_X86ASM_CORPUS)");
     std::size_t same = 0, total = 0;

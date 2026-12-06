@@ -110,7 +110,7 @@ Lines delegated_body(Dialect dialect, Context& ctx, const ir::Node& cls_node, Wr
         const std::string name = tw->name(need_sym(p->sym, "parameter").name);
         const auto declared = tw->vars.find(name);
         if (declared == tw->vars.end()) throw Decline("delegate parameter " + name + " not declared");
-        const std::string temp = std::format("j2xD{}_{}", depth, name);
+        const std::string temp = std::format("cbjD{}_{}", depth, name);
         const Code arg = w.expr(call.args[i]);
         const std::string local = detail::strip_const_ref(declared->second);
         lines.push_back(std::format("\t{} {} = {};", local, temp, unbox(coerce(arg.code, local), arg.ctype, local)));
@@ -150,7 +150,7 @@ CtorParts ctor_parts(Dialect dialect, Context& ctx, const ir::Node& cls_node, co
         w->two_phase = true;
         w->ret = cls->name.value_or("None") + "*";
         if (first != nullptr && ctor_impl::kind_starts(*first, "this")) {
-            out.push_back(std::format("{}::j2xInit({});", cls->name.value_or("None"), args ? *args : std::string()));
+            out.push_back(std::format("{}::cbjInit({});", cls->name.value_or("None"), args ? *args : std::string()));
             args = std::nullopt;
         }
     } else if (first != nullptr && ctor_impl::kind_starts(*first, "this")) {

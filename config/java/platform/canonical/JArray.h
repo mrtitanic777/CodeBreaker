@@ -9,7 +9,7 @@
 // allocation, a small header (the reference count and the capacity) followed by the elements, and the
 // handle points at the first element, so `a[i]` stays a bounds check plus a plain indexed load. The last
 // reference to go frees the block (and destroys its elements, so an array of arrays releases its rows).
-// J2X-BUGFIX array-never-freed: the handle used to be non-owning and nothing freed `new T[n]`, so every
+// CBJ-BUGFIX array-never-freed: the handle used to be non-owning and nothing freed `new T[n]`, so every
 // temporary array leaked (Indev's World::updateLight allocates an int[8192] per call: a 32-bit build ran
 // out of address space generating a level).
 //
@@ -24,68 +24,68 @@
 
 #if defined(_XBOX)
 #include <xtl.h>
-#define J2X_ARRAY_REF(c)    InterlockedIncrement(c)
-#define J2X_ARRAY_UNREF(c)  InterlockedDecrementRelease(c)
-#define J2X_ARRAY_ACQUIRE() __lwsync()
+#define CBJ_ARRAY_REF(c)    InterlockedIncrement(c)
+#define CBJ_ARRAY_UNREF(c)  InterlockedDecrementRelease(c)
+#define CBJ_ARRAY_ACQUIRE() __lwsync()
 #elif defined(_MSC_VER)
 #include <intrin.h>
-#define J2X_ARRAY_REF(c)    _InterlockedIncrement(c)
-#define J2X_ARRAY_UNREF(c)  _InterlockedDecrement(c)      // a full barrier
-#define J2X_ARRAY_ACQUIRE() ((void)0)
+#define CBJ_ARRAY_REF(c)    _InterlockedIncrement(c)
+#define CBJ_ARRAY_UNREF(c)  _InterlockedDecrement(c)      // a full barrier
+#define CBJ_ARRAY_ACQUIRE() ((void)0)
 #else
-#define J2X_ARRAY_REF(c)    __atomic_add_fetch(c, 1, __ATOMIC_RELAXED)
-#define J2X_ARRAY_UNREF(c)  __atomic_sub_fetch(c, 1, __ATOMIC_ACQ_REL)
-#define J2X_ARRAY_ACQUIRE() ((void)0)
+#define CBJ_ARRAY_REF(c)    __atomic_add_fetch(c, 1, __ATOMIC_RELAXED)
+#define CBJ_ARRAY_UNREF(c)  __atomic_sub_fetch(c, 1, __ATOMIC_ACQ_REL)
+#define CBJ_ARRAY_ACQUIRE() ((void)0)
 #endif
 #if __cplusplus >= 201103L || (defined(_MSC_VER) && _MSC_VER >= 1900)
-#define J2X_ARRAY_MOVES 1
+#define CBJ_ARRAY_MOVES 1
 #endif
 
-// The runtime's heap hooks. A platform with a garbage collector (the PC's J2xGc.cpp, which replaces operator new) fills them in
+// The runtime's heap hooks. A platform with a garbage collector (the PC's CbjGc.cpp, which replaces operator new) fills them in
 // when its heap starts; while they are null (the Xbox 360, the converter's syntax gate) the heap is plain operator new and
 // nothing collects. docs/design/java-runtime.md.
-struct J2xHeapHooks {
+struct CbjHeapHooks {
 	void* (*allocAtomic)(std::size_t n);         // a block that holds no pointers: the collector never scans it
 	void (*collect)();                           // System.gc()
 	void (*attachThread)();                      // the calling thread may hold references: scan its stack from now on
 	void (*threadStarting)(int delta);           // +1 before a thread is created, -1 once it has attached (no collection between)
 };
-inline J2xHeapHooks& j2xHeapHooks() { static J2xHeapHooks h = { 0, 0, 0, 0 }; return h; }
-inline void* j2xAllocAtomic(std::size_t n) {
-	J2xHeapHooks& h = j2xHeapHooks();
+inline CbjHeapHooks& cbjHeapHooks() { static CbjHeapHooks h = { 0, 0, 0, 0 }; return h; }
+inline void* cbjAllocAtomic(std::size_t n) {
+	CbjHeapHooks& h = cbjHeapHooks();
 	return h.allocAtomic ? h.allocAtomic(n) : ::operator new(n);
 }
-inline void j2xAttachThread() { J2xHeapHooks& h = j2xHeapHooks(); if (h.attachThread) h.attachThread(); }
-inline void j2xThreadStarting(int delta) { J2xHeapHooks& h = j2xHeapHooks(); if (h.threadStarting) h.threadStarting(delta); }
-inline void j2xCollect() { J2xHeapHooks& h = j2xHeapHooks(); if (h.collect) h.collect(); }
+inline void cbjAttachThread() { CbjHeapHooks& h = cbjHeapHooks(); if (h.attachThread) h.attachThread(); }
+inline void cbjThreadStarting(int delta) { CbjHeapHooks& h = cbjHeapHooks(); if (h.threadStarting) h.threadStarting(delta); }
+inline void cbjCollect() { CbjHeapHooks& h = cbjHeapHooks(); if (h.collect) h.collect(); }
 
 // A type whose values hold no pointers: an array of it is allocated atomic (chunk data, light maps, pixels, vertices are never
 // scanned, so their numbers are never taken for pointers).
-template<class T> struct J2xNoPointers { enum { value = 0 }; };
-#define J2X_NO_POINTERS(T) template<> struct J2xNoPointers<T> { enum { value = 1 }; };
-J2X_NO_POINTERS(bool) J2X_NO_POINTERS(char) J2X_NO_POINTERS(signed char) J2X_NO_POINTERS(unsigned char)
-J2X_NO_POINTERS(short) J2X_NO_POINTERS(unsigned short) J2X_NO_POINTERS(int) J2X_NO_POINTERS(unsigned int)
-J2X_NO_POINTERS(long) J2X_NO_POINTERS(unsigned long) J2X_NO_POINTERS(long long) J2X_NO_POINTERS(unsigned long long)
-J2X_NO_POINTERS(float) J2X_NO_POINTERS(double)
-#undef J2X_NO_POINTERS
+template<class T> struct CbjNoPointers { enum { value = 0 }; };
+#define CBJ_NO_POINTERS(T) template<> struct CbjNoPointers<T> { enum { value = 1 }; };
+CBJ_NO_POINTERS(bool) CBJ_NO_POINTERS(char) CBJ_NO_POINTERS(signed char) CBJ_NO_POINTERS(unsigned char)
+CBJ_NO_POINTERS(short) CBJ_NO_POINTERS(unsigned short) CBJ_NO_POINTERS(int) CBJ_NO_POINTERS(unsigned int)
+CBJ_NO_POINTERS(long) CBJ_NO_POINTERS(unsigned long) CBJ_NO_POINTERS(long long) CBJ_NO_POINTERS(unsigned long long)
+CBJ_NO_POINTERS(float) CBJ_NO_POINTERS(double)
+#undef CBJ_NO_POINTERS
 
 // An STL allocator for containers of pointer-free values (decoded audio samples, pixel and vertex buffers): atomic blocks.
-template<class T> struct J2xAtomicAllocator {
+template<class T> struct CbjAtomicAllocator {
 	typedef T value_type; typedef T* pointer; typedef const T* const_pointer;
 	typedef T& reference; typedef const T& const_reference;
 	typedef std::size_t size_type; typedef std::ptrdiff_t difference_type;
-	template<class U> struct rebind { typedef J2xAtomicAllocator<U> other; };
-	J2xAtomicAllocator() {}
-	template<class U> J2xAtomicAllocator(const J2xAtomicAllocator<U>&) {}
+	template<class U> struct rebind { typedef CbjAtomicAllocator<U> other; };
+	CbjAtomicAllocator() {}
+	template<class U> CbjAtomicAllocator(const CbjAtomicAllocator<U>&) {}
 	pointer address(reference x) const { return &x; }
 	const_pointer address(const_reference x) const { return &x; }
-	pointer allocate(size_type n, const void* = 0) { return (pointer)j2xAllocAtomic(n * sizeof(T)); }
+	pointer allocate(size_type n, const void* = 0) { return (pointer)cbjAllocAtomic(n * sizeof(T)); }
 	void deallocate(pointer p, size_type) { ::operator delete((void*)p); }
 	void construct(pointer p, const T& v) { new ((void*)p) T(v); }
 	void destroy(pointer p) { p->~T(); }
 	size_type max_size() const { return (size_type)-1 / sizeof(T); }
-	template<class U> bool operator==(const J2xAtomicAllocator<U>&) const { return true; }
-	template<class U> bool operator!=(const J2xAtomicAllocator<U>&) const { return false; }
+	template<class U> bool operator==(const CbjAtomicAllocator<U>&) const { return true; }
+	template<class U> bool operator!=(const CbjAtomicAllocator<U>&) const { return false; }
 };
 
 struct JObject;                                  // (int[])o unboxes through the ctor below (JavaRT.h)
@@ -104,26 +104,26 @@ class JArray {
 	static T* _alloc(int n) {                    // a block of n value-initialized elements, plus the spare one
 		const int cap = n + 1;
 		const std::size_t bytes = sizeof(JArrayBlock) + sizeof(T) * (std::size_t)cap;
-		JArrayBlock* b = (JArrayBlock*)(J2xNoPointers<T>::value ? j2xAllocAtomic(bytes) : ::operator new(bytes));
+		JArrayBlock* b = (JArrayBlock*)(CbjNoPointers<T>::value ? cbjAllocAtomic(bytes) : ::operator new(bytes));
 		b->refs = 1;
 		b->cap = cap;
 		T* buf = (T*)(b + 1);
 		for (int i = 0; i < cap; ++i) new (buf + i) T();
 		return buf;
 	}
-	static void _ref(T* buf) { if (buf) J2X_ARRAY_REF(&_block(buf)->refs); }
+	static void _ref(T* buf) { if (buf) CBJ_ARRAY_REF(&_block(buf)->refs); }
 	static void _unref(T* buf) {
 		if (!buf) return;
 		JArrayBlock* b = _block(buf);
-		if (J2X_ARRAY_UNREF(&b->refs) != 0) return;
-		J2X_ARRAY_ACQUIRE();
+		if (CBJ_ARRAY_UNREF(&b->refs) != 0) return;
+		CBJ_ARRAY_ACQUIRE();
 		for (int i = b->cap; i-- > 0; ) buf[i].~T();
 		::operator delete(b);
 	}
 public:
 	int length;                                  // Java: arr.length
 	JArray() : _buf(0), length(0) {}             // Java `null`
-	// `new T[n]`. J2X-BUGFIX empty-array-not-null: n == 0 allocates too, so `arr != null` holds for it
+	// `new T[n]`. CBJ-BUGFIX empty-array-not-null: n == 0 allocates too, so `arr != null` holds for it
 	// (NibbleArray.isValid() of a 0-length array was false; found by the behavioural judge).
 	explicit JArray(int n) : _buf(n >= 0 ? _alloc(n) : 0), length(n > 0 ? n : 0) {}
 	// A new array holding a copy of n elements at buf (a null buf is Java `null`).
@@ -153,7 +153,7 @@ public:
 		_unref(old);
 		return *this;
 	}
-#ifdef J2X_ARRAY_MOVES
+#ifdef CBJ_ARRAY_MOVES
 	JArray(JArray&& o) noexcept : _buf(o._buf), length(o.length) { o._buf = 0; o.length = 0; }
 	JArray& operator=(JArray&& o) noexcept {
 		if (this != &o) {
@@ -178,12 +178,12 @@ public:
 
 // Multi-dimensional `new T[a][b]` / `new T[a][b][c]` -> nested JArray construction. C++ has no
 // jagged-new in one expression; these build the rectangular nesting (each inner row its own JArray).
-template<class T> JArray<JArray<T> > j2x_newarr2(int a, int b) {
+template<class T> JArray<JArray<T> > cbj_newarr2(int a, int b) {
 	JArray<JArray<T> > r(a);
 	for (int i = 0; i < a; ++i) r[i] = JArray<T>(b);
 	return r;
 }
-template<class T> JArray<JArray<JArray<T> > > j2x_newarr3(int a, int b, int c) {
+template<class T> JArray<JArray<JArray<T> > > cbj_newarr3(int a, int b, int c) {
 	JArray<JArray<JArray<T> > > r(a);
 	for (int i = 0; i < a; ++i) {
 		r[i] = JArray<JArray<T> >(b);

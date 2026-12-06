@@ -10,6 +10,7 @@
 
 #include "base/config.hpp"
 #include "core/cpu_time.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "decompile/engine/pcode_emulator.hh"
 #include "core/testing.hpp"
@@ -300,7 +301,7 @@ void compare_random(const char* title, int bits, bool single) {
     std::mt19937 rng(20261122 + bits);
     const bool wide = bits == 64;
     unsigned total = single ? 20000u : 2000u;
-    if (const auto given = fs::get_env("CB_PCODE_EXHAUSTIVE"); given && !given->empty() && *given != "0") total = static_cast<unsigned>(std::strtoul(given->c_str(), nullptr, 10));
+    if (const auto given = env::get("CB_PCODE_EXHAUSTIVE"); given && !given->empty() && *given != "0") total = static_cast<unsigned>(std::strtoul(given->c_str(), nullptr, 10));
     std::map<std::string, unsigned> by_kind, flag_kind, flag_other;   // (flag_other: the differences that are not AF alone)
     std::map<std::string, u64> flag_bits;
     std::map<std::string, std::string> example, flag_example;
@@ -364,7 +365,7 @@ void compare_random(const char* title, int bits, bool single) {
             ++excused_runs;
             continue;
         }
-        if (const auto dir = fs::get_env("CB_X86_SAVE_DIR"); dir && !dir->empty()) {   // (the scenario kept, for CB_X86_REPLAY)
+        if (const auto dir = env::get("CB_X86_SAVE_DIR"); dir && !dir->empty()) {   // (the scenario kept, for CB_X86_REPLAY)
             Bytes blob;
             const auto put64 = [&](u64 v) {
                 for (int k = 0; k < 8; ++k) blob.push_back(static_cast<std::uint8_t>(v >> (8 * k)));
@@ -389,7 +390,7 @@ void compare_random(const char* title, int bits, bool single) {
             else if (!single)
                 std::printf("  repeatable %s: code %s\n", key.c_str(), hex_of(s.code, 40).c_str());
         }
-        if (const auto show = fs::get_env("CB_X86_SHOW"); show && !show->empty() && key.find(*show) != std::string::npos && !flags_only) {
+        if (const auto show = env::get("CB_X86_SHOW"); show && !show->empty() && key.find(*show) != std::string::npos && !flags_only) {
             std::printf("SHOW %s code %s\n  start:", key.c_str(), hex_of(s.code, 96).c_str());
             for (std::size_t i = 0; i < s.regs.size(); ++i) std::printf(" %s=%llX", wide ? kRegs64[i] : kRegs16[i], static_cast<unsigned long long>(s.regs[i]));
             std::printf(" flags=%llX\n  unicorn: fault %d ip %llX", static_cast<unsigned long long>(s.flags), a.fault, static_cast<unsigned long long>(a.ip));
@@ -443,7 +444,7 @@ CB_TEST("emulate.pcode_cpu.x86_64_two_byte_opcodes_run_as_unicorn_does", [] {
     pc::x86_stats().clear();
     unsigned runs = 0;
     const unsigned rounds = [] {
-        const auto given = fs::get_env("CB_PCODE_EXHAUSTIVE");
+        const auto given = env::get("CB_PCODE_EXHAUSTIVE");
         return given && !given->empty() && *given != "0" ? static_cast<unsigned>(std::strtoul(given->c_str(), nullptr, 10)) : 4u;
     }();
     for (const unsigned prefix : {0x00u, 0x66u, 0xF3u, 0xF2u})
@@ -508,7 +509,7 @@ void report_stats(const char* lane) {
 CB_TEST("emulate.pcode_cpu.the_playstation_4_lane_runs_homebrew_the_same_on_both_engines", [] {
     const VexLikeUnicorn vex;
     pc::x86_stats().clear();
-    pc::x86_stats().count_tail = fs::get_env("CB_X86_COUNT_TAIL").value_or("") == "1";   // (a hook on every instruction Unicorn runs: not for the timing)
+    pc::x86_stats().count_tail = env::flag("CB_X86_COUNT_TAIL");   // (a hook on every instruction Unicorn runs: not for the timing)
     emulate::pcode_compare::compare_homebrew("ps4", "ps4", ".elf", orbis_offset);
     report_stats("ps4");
 });
@@ -516,7 +517,7 @@ CB_TEST("emulate.pcode_cpu.the_playstation_4_lane_runs_homebrew_the_same_on_both
 CB_TEST("emulate.pcode_cpu.the_playstation_5_lane_runs_homebrew_the_same_on_both_engines", [] {
     const VexLikeUnicorn vex;
     pc::x86_stats().clear();
-    pc::x86_stats().count_tail = fs::get_env("CB_X86_COUNT_TAIL").value_or("") == "1";   // (a hook on every instruction Unicorn runs: not for the timing)
+    pc::x86_stats().count_tail = env::flag("CB_X86_COUNT_TAIL");   // (a hook on every instruction Unicorn runs: not for the timing)
     emulate::pcode_compare::compare_homebrew("ps5", "ps5", ".elf", orbis_offset);
     report_stats("ps5");
 });
@@ -526,7 +527,7 @@ CB_TEST("emulate.pcode_cpu.the_playstation_5_lane_runs_homebrew_the_same_on_both
 CB_TEST("emulate.pcode_cpu.the_xbox_one_lane_runs_homebrew_the_same_on_both_engines", [] {
     const VexLikeUnicorn vex;
     pc::x86_stats().clear();
-    pc::x86_stats().count_tail = fs::get_env("CB_X86_COUNT_TAIL").value_or("") == "1";   // (a hook on every instruction Unicorn runs: not for the timing)
+    pc::x86_stats().count_tail = env::flag("CB_X86_COUNT_TAIL");   // (a hook on every instruction Unicorn runs: not for the timing)
     emulate::pcode_compare::compare_homebrew("xboxone", "xboxone", ".msixbundle", [](const std::filesystem::path&, std::uint32_t) -> std::size_t { return SIZE_MAX; });
     report_stats("xboxone");
 });
@@ -842,7 +843,7 @@ std::string lockstep_difference(const Scenario& s) {
 void lockstep_programs(const char* title, int bits) {
     std::mt19937 rng(424242 + bits);
     unsigned total = 1500;
-    if (const auto given = fs::get_env("CB_PCODE_EXHAUSTIVE"); given && !given->empty() && *given != "0") total = static_cast<unsigned>(std::strtoul(given->c_str(), nullptr, 10));
+    if (const auto given = env::get("CB_PCODE_EXHAUSTIVE"); given && !given->empty() && *given != "0") total = static_cast<unsigned>(std::strtoul(given->c_str(), nullptr, 10));
     pc::x86_stats().clear();
     unsigned different = 0, shown = 0;
     for (unsigned n = 0; n < total; ++n) {
@@ -870,7 +871,7 @@ CB_TEST("emulate.pcode_cpu.x86_64_rex_w_opcodes_run_as_unicorn_does", [] {
     pc::x86_stats().clear();
     unsigned runs = 0;
     const unsigned rounds = [] {
-        const auto given = fs::get_env("CB_PCODE_EXHAUSTIVE");
+        const auto given = env::get("CB_PCODE_EXHAUSTIVE");
         return given && !given->empty() && *given != "0" ? static_cast<unsigned>(std::strtoul(given->c_str(), nullptr, 10)) : 4u;
     }();
     for (const bool two_byte : {false, true})

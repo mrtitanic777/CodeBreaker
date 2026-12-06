@@ -19,6 +19,7 @@
 #include <set>
 #include <thread>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
 #include "ui/mcp_impl.hpp"
@@ -635,7 +636,7 @@ int Server::serve_stdio() {
 }
 
 std::string token(const sfs::path& state) {
-    if (const std::optional<std::string> env = fs::get_env("CB_MCP_TOKEN"); env && !env->empty()) return *env;
+    if (const std::optional<std::string> env = env::get("CB_MCP_TOKEN"); env && !env->empty()) return *env;
     const sfs::path file = state / "mcp" / "http_token.txt";
     std::error_code ec;
     if (!sfs::is_regular_file(file, ec)) {

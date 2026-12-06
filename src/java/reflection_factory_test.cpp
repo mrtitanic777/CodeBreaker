@@ -102,13 +102,13 @@ CB_TEST("java.reflection_factory.abstract_classes_are_left_out", [] {
 });
 
 CB_TEST("java.reflection_factory.registrars_match_lines", [] {
-    CB_CHECK(Registrars{}.matches_line("\tregisterEntity(j2xClassOf(typeid(Pig)), 1);"));
+    CB_CHECK(Registrars{}.matches_line("\tregisterEntity(cbjClassOf(typeid(Pig)), 1);"));
     CB_CHECK(Registrars{}.matches_line("x.register (y)"));
     CB_CHECK(!Registrars{}.matches_line("unregister(y)"));          // the name must start with register
     CB_CHECK(!Registrars{}.matches_line("registerX = 1;"));         // and be called
     CB_CHECK(!Registrars{}.matches_line("addMapping(a)"));
     const Registrars named{{"addMapping"}};
-    CB_CHECK(named.matches_line("  addMapping(j2xClassOf(typeid(Pig)))"));
+    CB_CHECK(named.matches_line("  addMapping(cbjClassOf(typeid(Pig)))"));
     CB_CHECK(named.matches_line("table.addMapping (x)"));
     CB_CHECK(!named.matches_line("addMappingX(x)"));                // whole identifiers only
     CB_CHECK(!named.matches_line("xaddMapping(x)"));
@@ -127,16 +127,16 @@ CB_TEST("java.reflection_factory.a_class_without_the_constructor_is_left_out", [
     CB_CHECK(header_has_constructor("class E {\n\texplicit E(World* w);\n};", "E", 1));
     CB_CHECK(header_has_constructor("class M {\n\tM(JMap<int, int> m);\n};", "M", 1));   // a comma inside a template argument
     const std::string text = "void Packet::initStatics() {\n"
-                             "\taddIdClassMapping(10, j2xClassOf(typeid(Packet10Flying)));\n"
-                             "\taddIdClassMapping(11, j2xClassOf(typeid(Packet11PlayerPosition)));\n}\n"
+                             "\taddIdClassMapping(10, cbjClassOf(typeid(Packet10Flying)));\n"
+                             "\taddIdClassMapping(11, cbjClassOf(typeid(Packet11PlayerPosition)));\n}\n"
                              "Packet* Packet::getNewPacket(Class* var1) {\n\treturn (Packet*)var1->newInstance();\n}\n";
-    // the two-phase init counts, ahead of the X() every two-phase class has (Beta 1.6's EntityPig(World) -> j2xInit(World*))
-    const std::string pig = "class EntityPig : public EntityAnimal {\npublic:\n\tEntityPig();\n\tEntityPig* j2xInit(World* var1);\n};";
+    // the two-phase init counts, ahead of the X() every two-phase class has (Beta 1.6's EntityPig(World) -> cbjInit(World*))
+    const std::string pig = "class EntityPig : public EntityAnimal {\npublic:\n\tEntityPig();\n\tEntityPig* cbjInit(World* var1);\n};";
     CB_CHECK(header_construction(pig, "EntityPig", 1) == Construction::TwoPhase);
     CB_CHECK(header_construction(pig, "EntityPig", 0) == Construction::New);
     CB_CHECK(header_construction(pig, "EntityPig", 2) == Construction::None);
     CB_CHECK(!header_has_two_phase_init(pig, "EntityPi", 1));
-    const std::string living = "class EntityLiving : public Entity {\npublic:\n\tEntityLiving();\n\tEntityLiving* j2xInit(World* var1);\n\tvirtual int getMaxHealth() = 0;\n};";
+    const std::string living = "class EntityLiving : public Entity {\npublic:\n\tEntityLiving();\n\tEntityLiving* cbjInit(World* var1);\n\tvirtual int getMaxHealth() = 0;\n};";
     CB_CHECK(header_construction(living, "EntityLiving", 1) == Construction::None);   // abstract
     const Constructible only_flying = [](const std::string& cls, std::size_t argc) {
         return cls == "Packet10Flying" && argc == 0 ? Construction::New : Construction::None;
@@ -147,7 +147,7 @@ CB_TEST("java.reflection_factory.a_class_without_the_constructor_is_left_out", [
     CB_CHECK(r.text.find("// Packet11PlayerPosition: no constructor of 0 argument(s)") != std::string::npos);
     const Constructible two_phase = [](const std::string&, std::size_t) { return Construction::TwoPhase; };
     const ProcessResult t = process(text, "Packet", Registrars{{"addIdClassMapping"}}, two_phase);
-    CB_CHECK(t.text.find("return (new Packet10Flying())->j2xInit();") != std::string::npos);
+    CB_CHECK(t.text.find("return (new Packet10Flying())->cbjInit();") != std::string::npos);
 });
 
 CB_TEST("java.reflection_factory.process_details", [] {
@@ -165,7 +165,7 @@ CB_TEST("java.reflection_factory.process_details", [] {
     CB_CHECK(!no_table.factory.has_value());
 
     // a no-arg registry: the factory goes after the last include, the site calls it
-    const std::string text = "#include <a>\n#include \"b.h\"\nint x;\nvoid t() { add(Class(typeid(Foo))); add(j2xClassOf(typeid(Bar))); }\nBase* g() { return (Base*)p[i]->newInstance(); }\n";
+    const std::string text = "#include <a>\n#include \"b.h\"\nint x;\nvoid t() { add(Class(typeid(Foo))); add(cbjClassOf(typeid(Bar))); }\nBase* g() { return (Base*)p[i]->newInstance(); }\n";
     auto r = process(text, "Reg", reg);
     CB_CHECK_EQ(r.sites, std::size_t{1});
     CB_CHECK(r.factory.has_value());
@@ -186,7 +186,7 @@ CB_TEST("java.reflection_factory.header", [] {
     CB_CHECK(h.find("class Class; class Entity; class TileEntity; class World;\n") != std::string::npos);
     CB_CHECK(h.find("Entity* EntityList_createByReflection(Class* c, World* a0);\nTileEntity* TileEntity_createByReflection(Class* c);\n") != std::string::npos);
     CB_CHECK_EQ(h.find("EntityList_createByReflection(Class* c, World* a0);", h.find("EntityList_createByReflection(Class* c, World* a0);") + 1), std::string::npos);
-    CB_CHECK(h.ends_with("#endif // J2X_REFLECTION_FACTORY_H\n"));
+    CB_CHECK(h.ends_with("#endif // CBJ_REFLECTION_FACTORY_H\n"));
 });
 
 CB_TEST("java.reflection_factory.reuse_choices", [] {
@@ -204,17 +204,17 @@ CB_TEST("java.reflection_factory.reuse_choices", [] {
     // receivers: this->field, indexing, chains
     CB_CHECK_EQ(reuse("(TileEntity*)this->a[i]->b->newInstance()", factories).first, "(TileEntity*)T_createByReflection(this->a[i]->b)");
     // a null-checked receiver (Beta's SpawnerAnimals): the whole checked expression is the receiver
-    CB_CHECK_EQ(reuse("(EntityLiving*)j2xNN<NullPointerException>(var15)->entityClass->getConstructor((JArrayInit<Class* >(), j2xClassOf(typeid(World)))).newInstance((JArrayInit<JObject >(), var0))", factories).first,
-                "(EntityLiving*)E_createByReflection(j2xNN<NullPointerException>(var15)->entityClass, (World*)var0)");
+    CB_CHECK_EQ(reuse("(EntityLiving*)cbjNN<NullPointerException>(var15)->entityClass->getConstructor((JArrayInit<Class* >(), cbjClassOf(typeid(World)))).newInstance((JArrayInit<JObject >(), var0))", factories).first,
+                "(EntityLiving*)E_createByReflection(cbjNN<NullPointerException>(var15)->entityClass, (World*)var0)");
     // an arrow inside an argument does not split it
-    CB_CHECK_EQ(reuse("(Entity*)r->getConstructor((JArrayInit<Class* >(), j2xClassOf(typeid(World)))).newInstance((JArrayInit<JObject >(), a->b, c))", factories).first,
+    CB_CHECK_EQ(reuse("(Entity*)r->getConstructor((JArrayInit<Class* >(), cbjClassOf(typeid(World)))).newInstance((JArrayInit<JObject >(), a->b, c))", factories).first,
                 "(Entity*)E_createByReflection(r, (World*)a->b)");
 });
 
 CB_TEST("java.reflection_factory.resolved_review_tags", [] {
     const std::vector<FactoryRef> factories = {{"T_createByReflection", "T", {}}};
-    auto r = reuse("// J2X-REVIEW[reflection-unsupported]\nx = (T*)v->newInstance();\n// J2X-REVIEW[reflection-unsupported]\ny = 1;\n", factories);
-    CB_CHECK_EQ(r.first, "x = (T*)T_createByReflection(v);\n// J2X-REVIEW[reflection-unsupported]\ny = 1;\n");   // only the resolved one goes
+    auto r = reuse("// CBJ-REVIEW[reflection-unsupported]\nx = (T*)v->newInstance();\n// CBJ-REVIEW[reflection-unsupported]\ny = 1;\n", factories);
+    CB_CHECK_EQ(r.first, "x = (T*)T_createByReflection(v);\n// CBJ-REVIEW[reflection-unsupported]\ny = 1;\n");   // only the resolved one goes
 });
 
 CB_TEST("java.reflection_factory.run_errors", [] {

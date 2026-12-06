@@ -8,6 +8,7 @@
 #include <map>
 #include <set>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
 #include "core/tools.hpp"
@@ -1143,7 +1144,7 @@ std::vector<File> files(std::span<ir::Node* const> units) {
 }
 
 std::optional<std::filesystem::path> find_scalac() {
-    if (const auto env = fs::get_env("CB_SCALAC")) {
+    if (const auto env = env::get("CB_SCALAC")) {
         const std::filesystem::path p = fs::from_text(*env);
         if (std::filesystem::is_regular_file(p)) return p;
     }

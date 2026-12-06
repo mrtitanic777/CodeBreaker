@@ -26,6 +26,7 @@ Learn how to use CodeBreaker.
 | [Exact rebuilds](guides/exact-rebuilds.md) | Rebuilding an old program byte for byte |
 | [MCP server](guides/mcp.md) | Using CodeBreaker with an AI assistant |
 | [Linux](guides/linux.md) | Building the experimental Linux version |
+| [Environment variables](reference/environment.md) | Every environment variable CodeBreaker reads, what it changes, and the one on/off rule |
 
 ## Windows 95
 

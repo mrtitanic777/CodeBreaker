@@ -11,6 +11,7 @@
 
 #include "base/config.hpp"
 #include "core/arena.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/process.hpp"
 #include "translate/backends/toolfind.hpp"
@@ -167,7 +168,7 @@ CB_TEST("translate.d_l2.floating_point_text_follows_the_sources_rules", [] {
     }
     cb::process::ProcessSpec go;
     go.argv = {cb::fs::to_text(dir / "app.exe")};
-    go.env["PATH"] = cb::fs::to_text(ldc->parent_path()) + ";" + cb::fs::get_env("PATH").value_or("");
+    go.env["PATH"] = cb::fs::to_text(ldc->parent_path()) + ";" + cb::env::get("PATH").value_or("");
     const cb::process::ProcessResult ran = cb::process::run(go);
     std::string out(cb::as_text(ran.out));
     out.erase(std::remove(out.begin(), out.end(), '\r'), out.end());

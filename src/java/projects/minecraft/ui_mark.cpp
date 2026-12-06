@@ -163,12 +163,12 @@ Result mark(const stdfs::path& src_dir, bool dry_run, const std::vector<std::str
             const std::size_t semi = tail.find(';');
             if (brace == std::string::npos || (semi != std::string::npos && semi < brace)) continue;
             result.marked[def->cls].push_back({file, i + 1, def->method});
-            if (line.find("J2X-UI[") != std::string_view::npos) {
+            if (line.find("CBJ-UI[") != std::string_view::npos) {
                 ++result.skipped;
                 continue;
             }
             changed = true;
-            if (!dry_run) lines[i] = std::string(text::rtrim(line)) + std::format("  // J2X-UI[{}::{}]", def->cls, def->method);
+            if (!dry_run) lines[i] = std::string(text::rtrim(line)) + std::format("  // CBJ-UI[{}::{}]", def->cls, def->method);
         }
         if (changed && !dry_run) textutil::write_text(path, text::join(lines, "\n"));
     }
@@ -181,7 +181,7 @@ std::string render_index(const Result& result) {
     std::vector<std::string> L = {
         "# UI_INDEX.md -- catalogue of every UI function",
         "",
-        "Every UI method carries a greppable `// J2X-UI[Class::method]` marker; `grep -rn \"J2X-UI\" .` lists them all. "
+        "Every UI method carries a greppable `// CBJ-UI[Class::method]` marker; `grep -rn \"CBJ-UI\" .` lists them all. "
         "Regenerate after each UI merge.",
         "",
         std::format("- UI classes: **{}**   UI methods marked: **{}**", result.classes.size(), total),

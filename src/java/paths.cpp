@@ -3,6 +3,7 @@
 #include <string>
 
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 
 namespace cb::java {
@@ -10,7 +11,7 @@ namespace cb::java {
 namespace stdfs = std::filesystem;
 
 JavaData JavaData::locate() {
-    if (auto env = fs::get_env("CB_CHECKOUT_ROOT"); env && !env->empty()) {
+    if (auto env = env::get("CB_CHECKOUT_ROOT"); env && !env->empty()) {
         stdfs::path root = fs::from_text(*env) / "config" / "java";
         std::error_code ec;
         if (stdfs::is_directory(root, ec)) return JavaData(root);

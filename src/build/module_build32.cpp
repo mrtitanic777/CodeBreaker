@@ -10,6 +10,7 @@
 
 #include "build/l2cc/measure.hpp"
 #include "build/module_internal.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include <nlohmann/json.hpp>
 
@@ -60,7 +61,7 @@ void measure_through_l2_32(const std::string& module, const ct::Compilable32& m,
     const std::string text = l2cc::report(module, measured);
     fs::write_text(folder / "l2cc.txt", text);
     std::fputs(text.c_str(), stderr);
-    if (measured.differing.empty() && env_text("CB_L2CC_KEEP") != "1") {
+    if (measured.differing.empty() && !env::flag("CB_L2CC_KEEP")) {
         std::error_code ec;
         stdfs::remove_all(scratch, ec);
     }
@@ -156,7 +157,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
     }
     const functions::Compiled compiled = builder.compile_all(cc, cflags, header, texts, placed, folder);
     const std::map<std::string, std::string>& stems = compiled.stems;
-    if (env_text("CB_L2CC_MEASURE") == "1") measure_through_l2_32(b.name, m, builder, stems, header, env, folder, relocated_words);
+    if (env::flag("CB_L2CC_MEASURE")) measure_through_l2_32(b.name, m, builder, stems, header, env, folder, relocated_words);
     b.rejected = compiled.dropped;
     std::vector<std::string> objects;
     for (const std::string& n : placed) {

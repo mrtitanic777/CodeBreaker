@@ -208,11 +208,11 @@ int32_t Zoo_pick(int32_t k) {
 int32_t Zoo_sumTo(int32_t n) {
 	int32_t s = 0;
 	{
-		jarray* j2x_a1 = jrt_array_of(sizeof(int32_t), 4, (int32_t[]){1, 2, 3, n});
+		jarray* cbj_a1 = jrt_array_of(sizeof(int32_t), 4, (int32_t[]){1, 2, 3, n});
 		{
-			int32_t j2x_i2 = 0;
-			for (; j2x_i2 < JLEN(j2x_a1); j2x_i2++) {
-				int32_t i = JA(int32_t, j2x_a1, j2x_i2);
+			int32_t cbj_i2 = 0;
+			for (; cbj_i2 < JLEN(cbj_a1); cbj_i2++) {
+				int32_t i = JA(int32_t, cbj_a1, cbj_i2);
 				s += i;
 			}
 		}
@@ -225,9 +225,9 @@ void Zoo_main(jarray* args) {
 	jrt_List_add_O(zoo, (jobject*)Zoo_Dog_new(jrt_lit(&lit_2, u"rex", 3)));
 	jrt_List_add_O(zoo, (jobject*)Zoo_Cat_new(jrt_lit(&lit_3, u"tom", 3)));
 	{
-		jobject* volatile j2x_it3 = jrt_List_iterator_(zoo);
-		for (; jrt_Iterator_hasNext_(j2x_it3); ) {
-			jobject* volatile a = jrt_Iterator_next_(j2x_it3);
+		jobject* volatile cbj_it3 = jrt_List_iterator_(zoo);
+		for (; jrt_Iterator_hasNext_(cbj_it3); ) {
+			jobject* volatile a = jrt_Iterator_next_(cbj_it3);
 			jrt_PrintStream_println_Str(jrt_System_out, Zoo_Animal_greet_i((jobject*)a));
 		}
 	}

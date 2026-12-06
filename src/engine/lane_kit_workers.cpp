@@ -11,6 +11,7 @@
 #include <thread>
 
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
 #include "core/parallel.hpp"
@@ -36,7 +37,7 @@ int kit_judge_share(const jobs::Args& args) {
     std::vector<std::string> names;
     for (std::int64_t n = in.integer(); n > 0; --n) names.push_back(in.text());
     const auto t0 = std::chrono::steady_clock::now();
-    const bool trace = fs::get_env("CB_LANE_KIT_TRACE").has_value();
+    const bool trace = env::flag("CB_LANE_KIT_TRACE");
     const auto since = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); };
     LaneKit kit(config::Config::load(fs::from_text(checkout)));
     const std::shared_ptr<const verify::lanes::Kind> lane = kit.lane_named(lane_name);

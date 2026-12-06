@@ -35,6 +35,46 @@ std::vector<ir::JClass> parsed(std::initializer_list<const char*> sources) {
     return out;
 }
 
+// The manifest of the Minecraft project, as the project set reads it from the lane's projects folder.
+std::filesystem::path real_projects() { return cb::testing::data_path("../config/java/projects"); }
+
+std::vector<ir::JClass> manifest_classes(std::initializer_list<const char*> sources) { return parsed(sources); }
+
+CB_TEST("java.minecraft.package.reads_the_real_manifest", [] {
+    const pr::ProjectSet set(real_projects());
+    CB_CHECK_EQ(set.manifests().size(), std::size_t{1});
+    const pr::Manifest& m = set.manifests()[0];
+    CB_CHECK_EQ(m.name, "minecraft");
+    CB_CHECK((m.packages == std::vector<std::string>{"net.minecraft", "com.mojang"}));
+    CB_CHECK((m.classes == std::vector<std::string>{"Minecraft", "MinecraftApplet", "MinecraftServer", "RubyDung"}));
+    CB_CHECK((m.options == std::vector<std::string>{"edition", "mc_version"}));
+    CB_CHECK((m.profile_prefixes == std::vector<std::string>{"minecraft_"}));
+    CB_CHECK(m.description.starts_with("Minecraft, RubyDung to release"));
+});
+
+CB_TEST("java.minecraft.package.the_manifest_claims_the_program", [] {
+    const pr::ProjectSet set(real_projects());
+    const pr::Manifest& m = set.manifests()[0];
+    CB_CHECK(pr::matches(m, manifest_classes({"package net.minecraft.src;\npublic class Block { }"})));
+    CB_CHECK(pr::matches(m, manifest_classes({"package a;\npublic class A { }", "package com.mojang.nbt;\npublic class B { }"})));
+    CB_CHECK(pr::matches(m, manifest_classes({"public class RubyDung { }"})));   // by name, in no package
+    CB_CHECK(!pr::matches(m, manifest_classes({"package org.apache;\npublic class Block { }"})));
+    const auto mc = manifest_classes({"package net.minecraft.src;\npublic class Block { }"});
+    const auto other = manifest_classes({"package org.apache;\npublic class Thing { }"});
+    CB_CHECK_EQ(set.choose(other), "generic");
+    CB_CHECK_EQ(set.choose(mc), "minecraft");                                      // by the program's marks
+    CB_CHECK_EQ(set.choose(other, "", {{"edition", "alpha"}}), "minecraft");       // by a claimed option
+    CB_CHECK_EQ(set.choose(other, "", {{"mc_version", "1.2"}}), "minecraft");
+    CB_CHECK_EQ(set.for_profile("minecraft_alpha").value_or("-"), "minecraft");
+    CB_CHECK(!set.for_profile("minecraft"));   // the prefix is `minecraft_`
+});
+
+CB_TEST("java.minecraft.package.the_project_has_a_platform_layer_of_its_own", [] {
+    const mc::Minecraft m({}, "layer");
+    CB_CHECK(m.platform_folder() == std::filesystem::path("layer"));
+    CB_CHECK(cb::java::projects::Project().platform_folder().empty());   // the generic project has none
+});
+
 CB_TEST("java.minecraft.package.registers_the_seven_era_profiles", [] {
     cb::java::profiles::ProfileSet set;
     mc::register_profiles(set);
@@ -65,23 +105,23 @@ CB_TEST("java.minecraft.package.the_project_carries_its_data", [] {
 CB_TEST("java.minecraft.package.profile_for_follows_edition_then_version_then_source", [] {
     const mc::Minecraft m;
     const std::vector<ir::JClass> none;
-    CB_CHECK_EQ(m.profile_for("alpha", "", none).value(), "minecraft_alpha");
-    CB_CHECK_EQ(m.profile_for("", "b1.6.6", none).value(), "minecraft_beta");
-    CB_CHECK_EQ(m.profile_for("", "", parsed({"package com.mojang.rubydung;\npublic class RubyDung { }"})).value(), "minecraft_rubydung");
+    CB_CHECK_EQ(m.profile_for({{"edition", "alpha"}}, none).value(), "minecraft_alpha");
+    CB_CHECK_EQ(m.profile_for({{"mc_version", "b1.6.6"}}, none).value(), "minecraft_beta");
+    CB_CHECK_EQ(m.profile_for({}, parsed({"package com.mojang.rubydung;\npublic class RubyDung { }"})).value(), "minecraft_rubydung");
     // nothing decides: the default profile
-    CB_CHECK_EQ(m.profile_for("", "", none).value(), std::string(mc::kDefaultProfile));
-    CB_CHECK_THROWS_AS(cb::UsageError, (void)m.profile_for("pocket", "", none));
+    CB_CHECK_EQ(m.profile_for({}, none).value(), std::string(mc::kDefaultProfile));
+    CB_CHECK_THROWS_AS(cb::UsageError, (void)m.profile_for({{"edition", "pocket"}}, none));
 });
 
 CB_TEST("java.minecraft.package.the_console_fixes_run_only_on_the_console", [] {
     mc::Minecraft m;
     cb::Arena arena;
     const std::vector<cb::translate::ir::Node*> units;
-    const pr::Patched other = m.ir_patches(arena, units, "pc");
+    const mc::Fixes other = mc::fixes_of(m.ir_patches(arena, units, "pc"));
     CB_CHECK(!other.sound && other.applet && !other.render);   // (the applet ping is gone on every platform: no applet anywhere)
-    const pr::Patched none = m.ir_patches(arena, units, std::nullopt);
+    const mc::Fixes none = mc::fixes_of(m.ir_patches(arena, units, std::nullopt));
     CB_CHECK(!none.sound && none.applet && !none.render);
-    const pr::Patched console = m.ir_patches(arena, units, "xbox360");
+    const mc::Fixes console = mc::fixes_of(m.ir_patches(arena, units, "xbox360"));
     CB_CHECK(console.sound && console.applet && console.render);
     CB_CHECK_EQ(console.sound->sites, std::size_t{0});
 
@@ -100,7 +140,7 @@ CB_TEST("java.minecraft.package.after_construction_tags_key_presses", [] {
     CB_CHECK(out.lines.empty());   // not the console: untouched
     m.after_construction(tmp.path(), "xbox360", out.sink());
     CB_CHECK(out.has("[keybind] tagged 1 keyboard key-press site(s)"));
-    CB_CHECK(cb::fs::read_text(tmp.path() / "Minecraft.cpp").find("J2X-KEYBIND[KEY_F1=") != std::string::npos);
+    CB_CHECK(cb::fs::read_text(tmp.path() / "Minecraft.cpp").find("CBJ-KEYBIND[KEY_F1=") != std::string::npos);
     CB_CHECK(std::filesystem::exists(tmp.path() / "KEYBIND_INDEX.md"));
 });
 
@@ -119,13 +159,15 @@ CB_TEST("java.minecraft.package.after_emit_on_a_clean_tree_says_nothing_but_the_
 CB_TEST("java.minecraft.package.after_emit_reports_the_fixes_that_ran", [] {
     cb::fs::ScopedTempDir tmp("cbmcpkg");
     mc::Minecraft m;
+    mc::Fixes fixes;
+    fixes.sound = cb::java::projects::minecraft::sound_fix::Report{};
+    fixes.sound->sites = 3;
+    fixes.sound->files = {{"SoundManager.cpp", 2, 1}};
+    fixes.render = cb::java::projects::minecraft::render_fix::Report{};
+    fixes.render->update = 1;
+    fixes.render->hurt = 2;
     pr::Patched patched;
-    patched.sound = cb::java::projects::minecraft::sound_fix::Report{};
-    patched.sound->sites = 3;
-    patched.sound->files = {{"SoundManager.cpp", 2, 1}};
-    patched.render = cb::java::projects::minecraft::render_fix::Report{};
-    patched.render->update = 1;
-    patched.render->hurt = 2;
+    patched.detail = fixes;
     Lines out;
     m.after_emit(tmp.path(), "xbox360", patched, out.sink());
     CB_CHECK(out.has("[sound] SFX+music bypass: 3 site(s) routed to the XACT bridge across 1 file(s)"));

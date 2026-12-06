@@ -45,6 +45,30 @@
 
 namespace cb::translate::ir {
 struct Node;
+// (the kinds of node translate_from_l2 reads, one function each)
+struct Lit;
+struct SizeOf;
+struct Length;
+struct Name;
+struct Unary;
+struct AddressOf;
+struct MethodRef;
+struct Await;
+struct OptionalUnwrap;
+struct OptionalChain;
+struct ThrowExpr;
+struct Intrinsic;
+struct Cond;
+struct StackAlloc;
+struct Destructure;
+struct PatternMatch;
+struct BlockExpr;
+struct Call;
+struct New;
+struct NewArray;
+struct Assign;
+struct Cast;
+struct Binary;
 }
 namespace cb::dotnet::decompiler {
 class DecompilerSettings;
@@ -292,6 +316,39 @@ private:
     // the kind's translation below; nothing for a kind not read from L2 (the ILAst visitor translates it) or a node whose operands are
     // no longer the instruction's.
     std::optional<TranslatedExpression> translate_from_l2(const translate::ir::Node& node, ILInstruction& inst, TranslationContext context);
+    // (one function per kind of node; L2Read is the node with its instruction and what reads its operands)
+    struct L2Read;
+    std::optional<TranslatedExpression> l2_lit(const L2Read& r, const translate::ir::Lit* lit);
+    std::optional<TranslatedExpression> l2_default(const L2Read& r);
+    std::optional<TranslatedExpression> l2_size_of(const L2Read& r, const translate::ir::SizeOf* size_of);
+    std::optional<TranslatedExpression> l2_length(const L2Read& r, const translate::ir::Length* length);
+    std::optional<TranslatedExpression> l2_name(const L2Read& r, const translate::ir::Name* name);
+    std::optional<TranslatedExpression> l2_bit_not(const L2Read& r, const translate::ir::Unary* unary);
+    std::optional<TranslatedExpression> l2_unary_address(const L2Read& r, const translate::ir::Unary* unary);
+    std::optional<TranslatedExpression> l2_unary(const L2Read& r, const translate::ir::Unary* unary);
+    std::optional<TranslatedExpression> l2_address_of(const L2Read& r, const translate::ir::AddressOf* address);
+    std::optional<TranslatedExpression> l2_method_ref(const L2Read& r, const translate::ir::MethodRef* ref);
+    std::optional<TranslatedExpression> l2_await(const L2Read& r, const translate::ir::Await* awaited);
+    std::optional<TranslatedExpression> l2_optional_unwrap(const L2Read& r, const translate::ir::OptionalUnwrap* unwrap);
+    std::optional<TranslatedExpression> l2_optional_chain(const L2Read& r, const translate::ir::OptionalChain* rewrap);
+    std::optional<TranslatedExpression> l2_throw(const L2Read& r, const translate::ir::ThrowExpr* thrown);
+    std::optional<TranslatedExpression> l2_intrinsic(const L2Read& r, const translate::ir::Intrinsic* intrinsic);
+    std::optional<TranslatedExpression> l2_dynamic(const L2Read& r, const translate::ir::Intrinsic* intrinsic);
+    std::optional<TranslatedExpression> l2_cond(const L2Read& r, const translate::ir::Cond* cond);
+    std::optional<TranslatedExpression> l2_switch_expression(const L2Read& r);
+    std::optional<TranslatedExpression> l2_empty(const L2Read& r);
+    std::optional<TranslatedExpression> l2_stack_alloc(const L2Read& r, const translate::ir::StackAlloc* alloc);
+    std::optional<TranslatedExpression> l2_destructure(const L2Read& r, const translate::ir::Destructure* destructure);
+    std::optional<TranslatedExpression> l2_pattern_match(const L2Read& r, const translate::ir::PatternMatch* match);
+    std::optional<TranslatedExpression> l2_block(const L2Read& r, const translate::ir::BlockExpr* block);
+    std::optional<TranslatedExpression> l2_lambda(const L2Read& r);
+    std::optional<TranslatedExpression> l2_call(const L2Read& r, const translate::ir::Call* call);
+    std::optional<TranslatedExpression> l2_new_object(const L2Read& r, const translate::ir::New* new_object);
+    std::optional<TranslatedExpression> l2_new_array(const L2Read& r, const translate::ir::NewArray* new_array);
+    std::optional<TranslatedExpression> l2_compound_assign(const L2Read& r, const translate::ir::Assign* assign);
+    std::optional<TranslatedExpression> l2_assign(const L2Read& r, const translate::ir::Assign* assign);
+    std::optional<TranslatedExpression> l2_cast(const L2Read& r, const translate::ir::Cast* cast);
+    std::optional<TranslatedExpression> l2_binary(const L2Read& r, const translate::ir::Binary* binary);
     // Each kind's translation from its facts (instruction_facts.hpp), which its visitor reads from the instruction and translate_from_l2 from
     // the node.
     TranslatedExpression translate_st_loc(const StLocFacts& inst);

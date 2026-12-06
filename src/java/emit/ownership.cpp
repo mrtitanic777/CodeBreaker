@@ -291,7 +291,7 @@ bool owns_heap(const ir::JClass& cls, const types::TypeResolver& resolver) {
 
 namespace {
 
-// Pre-generics Minecraft returns RAW containers (`ArrayList`, no <T>), so the element type is NOT on the return
+// Pre-generics programs return RAW containers (`ArrayList`, no <T>), so the element type is NOT on the return
 // signature -- it comes from the `new T` adds and the caller's `JList<T*>` declaration. So the gate is just "returns a
 // container type"; ownership is proven by every add being a fresh allocation.
 bool returns_container(const std::optional<ir::JType>& rt) {

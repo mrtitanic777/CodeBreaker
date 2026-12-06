@@ -78,7 +78,7 @@ struct FormatProbes {
         boot_image_modules;
 };
 
-// The probes of the real readers (cb::formats): the lane by formats::detect, a boot image's modules by formats::ne (each named for
+// The probes of the real readers (cb::formats; defined in formats/standard_probes.cpp, because base cannot reach up to the readers): the lane by formats::detect, a boot image's modules by formats::ne (each named for
 // its kind: kernel.exe, display.drv, fonts.fon). What every corpus over real files is made with.
 FormatProbes standard_probes();
 

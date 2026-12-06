@@ -44,7 +44,7 @@
 #include <string_view>
 #include <vector>
 
-#include "core16_types.hpp"
+#include "core/core16_types.hpp"
 #include "store/function_store.hpp"
 #include "source/authorship.hpp"
 #include "translate/backends/module_file.hpp"

@@ -39,7 +39,7 @@
 
 #include "analyze/dos_functions.hpp"
 #include "core/bytes.hpp"
-#include "core16_types.hpp"
+#include "core/core16_types.hpp"
 #include "formats/dos.hpp"
 #include "formats/le.hpp"
 #include "formats/ne.hpp"
@@ -54,7 +54,7 @@ namespace cb::decompile::describe {
 
 using core16::FunctionNotes;
 using core16::SegOff;
-// The address spaces (selectors, imports, LE objects) are core16's (core16_types.hpp); the decompiler lays modules out by them.
+// The address spaces (selectors, imports, LE objects) are core16's (core/core16_types.hpp); the decompiler lays modules out by them.
 using core16::Va;
 using core16::kFirstSelector, core16::kExternSelector, core16::kImportSelector, core16::kLeBase, core16::kLeStride, core16::kLeSlots;
 using core16::selector, core16::address, core16::le_address, core16::where;
@@ -336,6 +336,16 @@ struct Return {
 };
 // How the function at `off` returns, from its own nearest return instruction (`want` asks for one kind).
 Return returns(const Code16& code, std::int64_t off, std::int64_t limit = 600, std::optional<Distance> want = std::nullopt);
+// Windows 1.x's frame helper (USER's and GDI's FARFRAME): the places in a code segment that call it, each `call helper / db locals, arguments`
+// at the start of a function. frame_helper_calls_as_enter writes each as what it does in the function -- `enter N, 0 / nop`, N the bytes the
+// helper puts below BP (DS, the locals, SI, DI, the argument count and its own return) -- so the decompiler reads a frame, not the two bytes
+// as an instruction. How the function returns (far, twice the second byte) is returns()'s.
+std::vector<std::int64_t> frame_helper_calls(ByteView code);
+void frame_helper_calls_as_enter(Bytes& code);
+// Does the function at `off` start by calling Windows 1.x's far frame helper, the one with the Windows prologue (`mov ax, ds / nop`, then
+// `inc bp / push bp / mov bp, sp / push ds / mov ds, ax`)? Read in the original's bytes (`images` has the call made `enter`). Such a
+// function loads its module's DS as an export's prologue does: its C is `__export` (Windows 1.01 USER's GetFocus, called by MSDOS).
+bool framed_by_windows_prologue(ByteView original, std::int64_t off);
 
 // Is ins[k] a return that is a jump (the instructions straight before it push exactly what it takes off)?
 bool jump_by_return(const std::vector<Insn>& ins, std::size_t k, const std::set<std::int64_t>& targets = {});
@@ -347,6 +357,8 @@ std::map<SegOff, Remover> callers_say(const NeDescription& d);
 // Bytes of arguments a thunk's caller has removed, for a thunk that puts more arguments under its return address and
 // jumps on; nullopt when it is not such a thunk.
 std::optional<std::int64_t> forwards(const NeDescription& d, std::int64_t seg, std::int64_t off, Distance kind);
+// A near entry to a far function of its own segment (`lea bx, [x] / jmp h`, h: `pop ax / push cs / push ax / jmp bx`).
+bool enters_far(const Code16& code, std::int64_t off);
 // Bytes of arguments a function takes off the stack itself at its start, or nullopt.
 std::optional<std::int64_t> popped_by_hand(const Code16& code, std::int64_t off, Distance kind);
 // The bytes of arguments a function reads through BP, or nullopt when it keeps no such frame.

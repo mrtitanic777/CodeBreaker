@@ -17,6 +17,7 @@
 #include "platforms/decoder.hpp"
 #include "symbols/api_arguments.hpp"
 #include "symbols/runtime_library.hpp"
+#include "symbols/knowledge_tables.hpp"
 
 namespace cb::engine {
 
@@ -91,7 +92,11 @@ public:
                 own.segment_bytes[g.index] = Bytes(bytes.begin(), bytes.end());
             }
             const std::optional<std::int64_t> forwarded = decompile::describe::forwards(own, entry->segment, entry->offset, decompile::describe::Distance::Far);
-            const decompile::describe::Code16 code16{Bytes(code.begin(), code.end())};
+            // (memory past the file's bytes is zeros when loaded, and a linker leaves trailing zeros out of the file: Windows 1.01 GDI's
+            // GetTextMetrics ends its segment with `retf 6` whose last byte, 00, is not in the file -- read short, it had no return)
+            Bytes loaded(code.begin(), code.end());
+            if (segment->min_alloc > loaded.size()) loaded.resize(std::min<std::size_t>(segment->min_alloc, 0x10000), 0);
+            const decompile::describe::Code16 code16{std::move(loaded)};
             const decompile::describe::Return ret = decompile::describe::returns(code16, entry->offset);
             aa::ExportReturn r;
             if (forwarded && *forwarded >= 0) r.forwarded = static_cast<std::uint32_t>(*forwarded);
@@ -158,14 +163,14 @@ struct ArgumentSizes::Impl {
     std::map<stdfs::path, std::vector<std::uint64_t>> stubs;
 
     aa::Win32Memory& m32() {
-        if (!memory32) memory32 = kb.win32_memory();
+        if (!memory32) memory32 = symbols::win32_memory(kb);
         return *memory32;
     }
     aa::Win16Memory& m16() {
         if (!memory16) {
             // One table per product, and per way of reading it: USER.171 is not the same function in every Windows.
             const std::string scope = corpus.current() + ":" + kit_lower(fs::to_text(corpus.root()));
-            memory16 = kb.win16_memory(scope);
+            memory16 = symbols::win16_memory(kb, scope);
         }
         return *memory16;
     }

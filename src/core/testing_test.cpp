@@ -48,3 +48,13 @@ CB_TEST("core.testing.a_bare_skip_is_missing", [] {
     CB_CHECK(kind == ct::SkipKind::Missing);
     CB_CHECK_EQ(reason, std::string("needs a tool"));
 });
+
+CB_TEST("core.testing.required_inputs_name_the_skips_that_fail", [] {
+    const auto required = ct::required_inputs(" a JDK ,, the .NET SDK,");
+    CB_CHECK_EQ(required.size(), std::size_t(2));
+    CB_CHECK(ct::skip_is_required("needs a JDK (java and javac)", required));
+    CB_CHECK(ct::skip_is_required("Needs THE .net sdk", required));
+    CB_CHECK(!ct::skip_is_required("needs clang", required));
+    CB_CHECK(ct::required_inputs("").empty());
+    CB_CHECK(!ct::skip_is_required("needs a JDK", ct::required_inputs("")));
+});

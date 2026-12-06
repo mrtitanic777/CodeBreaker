@@ -27,6 +27,7 @@
 #include "base/config.hpp"
 #include "core/arena.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/testing.hpp"
@@ -271,7 +272,7 @@ CB_TEST("source.driver_writer.the_drivers_named_in_the_environment_come_back", [
     const std::optional<std::string> out = cb::testing::opt_in("CB_DRIVER_WRITER_OUT", "the folder to write the driver sources under");
     auto options = drw_options();
     if (!options) throw cb::testing::Skipped("needs OpenWatcom (wasm and wlink)");
-    if (const auto probes = fs::get_env("CB_DRIVER_WRITER_PROBES")) options->probes = fs::from_text(*probes);   // (a file that keeps what was probed: warm)
+    if (const auto probes = env::get("CB_DRIVER_WRITER_PROBES")) options->probes = fs::from_text(*probes);   // (a file that keeps what was probed: warm)
     for (const std::string_view file : text::split(*files, ';')) {
         const std::filesystem::path path = fs::from_text(file);
         const auto begun = std::chrono::steady_clock::now();

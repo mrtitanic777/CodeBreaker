@@ -55,9 +55,9 @@ struct Writer {
         const std::string why = bodies() != nullptr ? bodies()->last_decline() : std::string();
         src_note(options.ledger, cls, Category::Stubbed,
                  "untranslated " + what + ": the back end declined it" + (why.empty() ? std::string() : " (" + why + ")") +
-                     " -- the body throws UnsupportedOperationException (J2X-GAP)",
+                     " -- the body throws UnsupportedOperationException (CBJ-GAP)",
                  Severity::High, "untranslated", line);
-        return {"// J2X-GAP: " + what + " was not translated (see the ledger)", "throw new UnsupportedOperationException();"};
+        return {"// CBJ-GAP: " + what + " was not translated (see the ledger)", "throw new UnsupportedOperationException();"};
     }
 
     Lines init_list() const;
@@ -113,7 +113,7 @@ std::optional<std::string> src_detect_self_singleton(std::string_view class_name
 
 // Java initialises a class LAZILY on first static access, so a self-singleton getter called mid-init (StatList's
 // func_25157_c -> CraftingManager::getInstance(), whose instance is built in a LATER-ordered initStatics()) returned NULL and
-// crashed. A linear j2x_initAll cannot reproduce lazy init for a true cycle; emulate it: a `X::s_foo = new X(...)` singleton
+// crashed. A linear cbj_initAll cannot reproduce lazy init for a true cycle; emulate it: a `X::s_foo = new X(...)` singleton
 // makes its pure getter (`return s_foo;`) build on demand, and initStatics() is idempotent. This guard is put before the
 // return of a method that is a PURE getter of the singleton -- one statement, `return field;` -- and never touches a method
 // that does other work.
@@ -131,7 +131,7 @@ Lines src_inject_lazy_singleton(Lines lines, std::string_view class_name, std::s
     if (statement == std::format("return {};", field) || statement == std::format("return {}::{};", class_name, field)) {
         const std::string indent = lines[i].substr(0, lines[i].size() - std::string(text::ltrim(lines[i])).size());
         lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(i),
-                     std::format("{}if ({} == NULL) initStatics();   // J2X: lazy singleton (Java <clinit> on static access)", indent, field));
+                     std::format("{}if ({} == NULL) initStatics();   // CBJ: lazy singleton (Java <clinit> on static access)", indent, field));
     }
     return lines;
 }
@@ -240,7 +240,7 @@ std::vector<std::string> referenced_types(const ir::JClass& cls, const types::Ty
         if (body_text[i] >= 'A' && body_text[i] <= 'Z') names.insert(std::string(body_text.substr(i, j - i)));
         i = j;
     }
-    if (body_text.find("j2xClassOf") != std::string_view::npos || body_text.find("typeid") != std::string_view::npos) {
+    if (body_text.find("cbjClassOf") != std::string_view::npos || body_text.find("typeid") != std::string_view::npos) {
         names.insert("Class");   // `.class` / getClass() needs Class.h
     }
     // The transitive CLOSURE: the statement translator emits arbitrarily deep chains, so a .cpp needs the FULL definition of every
@@ -337,7 +337,7 @@ std::pair<Lines, Lines> Writer::statics() const {
             // initialiser it ran before every initStatics() (Beta 1.8's mineshaft loot, new StructurePieceTreasure(Item.ingotIron.
             // shiftedIndex, ...), read the null Item and the game died before its window opened). FIXED BUG static-array-items-eager.
             // The array itself is made now (null elements) and filled through the field: a JArray owns its elements, so one made
-            // over a separate buffer would hold a copy of the nulls (Beta 1.8's mineshaft loot read null forever). J2X-BUGFIX
+            // over a separate buffer would hold a copy of the nulls (Beta 1.8's mineshaft loot read null forever). CBJ-BUGFIX
             // static-array-items-copied.
             if (!items->empty() && std::ranges::any_of(*items, [&](const std::string& it) { return is_deferrable_static_init(it, elem); })) {
                 defs.push_back(std::format("{} {}::{}({});", ft, cls.name, name, items->size()));   // the array, its elements zero now
@@ -390,9 +390,9 @@ Lines Writer::ctor(const ir::Method& m) const {
     return out;
 }
 
-// A two-phase class (twophase.hpp): `C::C()` zeroes the fields and each Java constructor becomes `C* C::j2xInit(params)` -- the
-// parent's j2xInit (Java's super(...)), the instance initialisers, the body, `return this`. this(args) is a call to the other
-// j2xInit, which does the parent and the initialisers.
+// A two-phase class (twophase.hpp): `C::C()` zeroes the fields and each Java constructor becomes `C* C::cbjInit(params)` -- the
+// parent's cbjInit (Java's super(...)), the instance initialisers, the body, `return this`. this(args) is a call to the other
+// cbjInit, which does the parent and the initialisers.
 Lines Writer::two_phase_ctors() const {
     const bool parent_two_phase = cls.parent && is_two_phase(*cls.parent);
     const Lines items = init_list();
@@ -405,12 +405,12 @@ Lines Writer::two_phase_ctors() const {
         const std::string params = m != nullptr ? ownership::params_str(*m, resolver) : std::string();
         std::optional<CtorBody> tree;
         if (bodies() != nullptr) tree = bodies()->ctor(cls, m, true);
-        out.push_back(std::format("{}* {}::j2xInit({})", cls.name, cls.name, params));
+        out.push_back(std::format("{}* {}::cbjInit({})", cls.name, cls.name, params));
         out.emplace_back("{");
         if (tree) {
             Lines lines;
             if (tree->call != CtorCall::This && parent_two_phase) {
-                lines.push_back(std::format("{}::j2xInit({});", *cls.parent, tree->super_args.value_or("")));   // super(...), or Java's implicit one
+                lines.push_back(std::format("{}::cbjInit({});", *cls.parent, tree->super_args.value_or("")));   // super(...), or Java's implicit one
             }
             if (tree->call != CtorCall::This) src_append(lines, instance_init_lines());
             src_append(lines, tree->lines);
@@ -422,7 +422,7 @@ Lines Writer::two_phase_ctors() const {
         }
     }
     src_note(options.ledger, cls, Category::Rule,
-             "two-phase construction: constructors are j2xInit(...) so their virtual calls reach the override, as in Java", Severity::Low,
+             "two-phase construction: constructors are cbjInit(...) so their virtual calls reach the override, as in Java", Severity::Low,
              "two-phase-ctor");
     out.pop_back();
     return out;
@@ -485,12 +485,12 @@ Lines Writer::mi_forward(const ir::Method& interface_method, const std::string& 
 
 // The .cpp of a typed enum: the static const/instance definitions, the constructor(s), destructor and methods through the
 // normal renderers, and an initStatics() that builds the singleton instance table (in constructor-body dependency order via
-// j2x_initAll), assigns ordinals and fills values().
+// cbj_initAll), assigns ordinals and fills values().
 Lines Writer::typed_enum_source() const {
     Lines body;
     for (const ir::EnumConst& ec : cls.enum_consts) body.push_back(std::format("{}* {}::{};", cls.name, cls.name, naming::enum_member(ec.name)));
     for (const ir::Field* f : cls.static_fields()) body.push_back(std::format("{} {}::{};", resolver.field_type(f->type), cls.name, f->name));
-    body.push_back(std::format("JArray<{}* > {}::_j2x_values;", cls.name, cls.name));
+    body.push_back(std::format("JArray<{}* > {}::_cbj_values;", cls.name, cls.name));
     body.emplace_back();
 
     for (const ir::Method* m : cls.constructors()) {
@@ -505,7 +505,7 @@ Lines Writer::typed_enum_source() const {
         body.emplace_back();
     }
     src_append(body, {std::format("int {}::ordinal()", cls.name), "{", "\treturn this->__ordinal;", "}", ""});
-    src_append(body, {std::format("JArray<{}* >& {}::values()", cls.name, cls.name), "{", "\treturn _j2x_values;", "}", ""});
+    src_append(body, {std::format("JArray<{}* >& {}::values()", cls.name, cls.name), "{", "\treturn _cbj_values;", "}", ""});
 
     // initStatics(): construct each singleton, set its ordinal, run the real static initialisers, fill values()
     Lines init;
@@ -529,10 +529,10 @@ Lines Writer::typed_enum_source() const {
         else init.push_back(std::format("{} = {};", f->name, *value));
     }
     src_append(init, static_block_lines());
-    init.push_back(std::format("_j2x_values = JArray<{}* >({});", cls.name, cls.enum_consts.size()));
-    for (std::size_t i = 0; i < cls.enum_consts.size(); ++i) init.push_back(std::format("_j2x_values[{}] = {};", i, naming::enum_member(cls.enum_consts[i].name)));
-    src_append(body, {std::format("bool {}::j2xInitStarted = false;", cls.name), "", std::format("void {}::initStatics()", cls.name), "{",
-                      "\tif (j2xInitStarted) return;   // once: a class that reads this enum's constants may have initialised it first", "\tj2xInitStarted = true;"});
+    init.push_back(std::format("_cbj_values = JArray<{}* >({});", cls.name, cls.enum_consts.size()));
+    for (std::size_t i = 0; i < cls.enum_consts.size(); ++i) init.push_back(std::format("_cbj_values[{}] = {};", i, naming::enum_member(cls.enum_consts[i].name)));
+    src_append(body, {std::format("bool {}::cbjInitStarted = false;", cls.name), "", std::format("void {}::initStatics()", cls.name), "{",
+                      "\tif (cbjInitStarted) return;   // once: a class that reads this enum's constants may have initialised it first", "\tcbjInitStarted = true;"});
     src_append(body, src_indented(init));
     src_append(body, {"}", ""});
 
@@ -652,7 +652,7 @@ Rendered render_source(const ir::JClass& cls, const types::TypeResolver& resolve
     }
 
     // ORDERED STATIC INIT: the deferred static field initialisers and the Java static{} blocks are run by a single
-    // `void <Class>::initStatics()`, which the generated driver (j2x_init.cpp / j2x_initAll()) calls in dependency order -- NOT by
+    // `void <Class>::initStatics()`, which the generated driver (cbj_init.cpp / cbj_initAll()) calls in dependency order -- NOT by
     // a file-local trigger, whose cross-translation-unit order is undefined (the static-init-order crash class: Block initialising
     // before Material -> a null vtable). The static field DEFINITIONS above are zero-initialised; initStatics() assigns the values.
     Lines eager_body = static_init_lines;           // the deferred static FIELD initialisers first
@@ -674,7 +674,7 @@ Rendered render_source(const ir::JClass& cls, const types::TypeResolver& resolve
                     if (other == cls.name || !data.known.contains(other) || data.interfaces.contains(other)) continue;
                     if (data.enums.contains(other) && !data.typed_enums.contains(other)) continue;   // (a constant-only enum has no initStatics)
                     if (!triggered.insert(other).second) continue;
-                    init_body.push_back(std::format("{}::initStatics();   // J2X: Java initialises {} on first use", other, other));
+                    init_body.push_back(std::format("{}::initStatics();   // CBJ: Java initialises {} on first use", other, other));
                 }
             }
             init_body.push_back(line);
@@ -685,19 +685,19 @@ Rendered render_source(const ir::JClass& cls, const types::TypeResolver& resolve
     // initStatics() is ALWAYS written (empty when nothing is deferred), so the driver can call it on any class without a
     // header/source mismatch; header.cpp declares it for every concrete class to match.
     result.has_init_statics = !init_body.empty();
-    src_append(body, {std::format("bool {}::j2xInitStarted = false;", cls.name), "", std::format("void {}::initStatics()", cls.name), "{"});
+    src_append(body, {std::format("bool {}::cbjInitStarted = false;", cls.name), "", std::format("void {}::initStatics()", cls.name), "{"});
     if (!init_body.empty()) {   // once, and started on entry: a nested call during a cycle returns, as the JVM's class init does
-        body.push_back("\tif (j2xInitStarted) return;");
-        body.push_back("\tj2xInitStarted = true;");
+        body.push_back("\tif (cbjInitStarted) return;");
+        body.push_back("\tcbjInitStarted = true;");
     }
     if (singleton_field && !init_body.empty()) {   // idempotent: a lazy getter may have already built the singleton
-        body.push_back(std::format("\tif ({} != NULL) return;   // J2X: idempotent (may be lazily inited via a singleton getter)", *singleton_field));
+        body.push_back(std::format("\tif ({} != NULL) return;   // CBJ: idempotent (may be lazily inited via a singleton getter)", *singleton_field));
     }
     src_append(body, src_indented(init_body));
     src_append(body, {"}", ""});
     if (!init_body.empty()) {
         src_note(options.ledger, cls, Category::Risk,
-                 "static field inits + static{} blocks deferred into initStatics(), run in dependency order by j2x_initAll() (kills the "
+                 "static field inits + static{} blocks deferred into initStatics(), run in dependency order by cbj_initAll() (kills the "
                  "static-init-order crash class)",
                  Severity::Med, "static-init-ordered");
     }

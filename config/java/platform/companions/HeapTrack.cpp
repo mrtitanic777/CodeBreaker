@@ -1,6 +1,6 @@
 // HeapTrack.cpp -- global heap-leak watchdog (PLATFORM COMPANION). See HeapTrack.h.
 //
-// J2X-ALWAYS-LINK: this file overrides global operator new/delete, so it is needed at LINK time even
+// CBJ-ALWAYS-LINK: this file overrides global operator new/delete, so it is needed at LINK time even
 // though no other file #includes it. The dead-subsystem prune (pipeline._prune_unreferenced) keys off
 // this marker to treat the file as a reachability ROOT and never cut it.
 //
@@ -12,16 +12,16 @@
 // The scan stops at the next 64KB boundary (>= the 64KB-aligned stack base) so it can never over-read.
 // A monitor thread reports every 2.5s: live bytes, leak RATE, and the top callstacks. The tracker uses
 // malloc/free + static tables + Interlocked ONLY (never new) -> no recursion. Map each printed 0x........
-// frame via MinecraftBeta.map; skip the first 1-2 (operator new / _Allocate) to find the game caller.
+// frame via the title's .map file; skip the first 1-2 (operator new / _Allocate) to find the game caller.
 #include "stdafx.h"
 #include "HeapTrack.h"
 #include <cstdlib>
 #include <new>
 
 // TOGGLE: heap-leak watchdog. Default OFF -- this is a DIAGNOSTIC, opt in for a leak hunt and turn it
-// back off to measure anything. Override from the build (add J2X_HEAPTRACK=1 to the vcxproj
+// back off to measure anything. Override from the build (add CBJ_HEAPTRACK=1 to the vcxproj
 // PreprocessorDefinitions) or edit here. Reports via DbgPrint (cheap kernel channel, NO filesystem I/O)
-// -- independent of J2X_DEBUG_LOG. 0 compiles it out entirely (no new/delete override).
+// -- independent of CBJ_DEBUG_LOG. 0 compiles it out entirely (no new/delete override).
 //
 // WHY OFF BY DEFAULT: it replaces global operator new/delete with a tagging allocator (16-byte header +
 // a conservative stack scan per allocation >= HT_MINTRACE). A Beta session logs ~350,000 allocations AND
@@ -30,12 +30,12 @@
 // "dropped us to 8 fps". Leaving it on makes every perf number meaningless: you cannot tell the game's
 // cost from the microscope's. It also cannot be trusted as a baseline for a hang, since the extra header
 // per allocation changes the fragmentation it is trying to measure.
-#ifndef J2X_HEAPTRACK
-#define J2X_HEAPTRACK 0
+#ifndef CBJ_HEAPTRACK
+#define CBJ_HEAPTRACK 0
 #endif
 
 #ifndef HT_CODE_LO
-// TIGHT title CODE bounds from MinecraftBeta.map (.text ends ~0x82587020). Keeping HI just past the
+// TIGHT title CODE bounds from the title's .map file (.text ends ~0x82587020). Keeping HI just past the
 // last function EXCLUDES the RTTI/static-field data that lives right above code (0x82590000, 0x8266xxxx)
 // -- those were the noise words the scan mistook for return addresses and burned backtrace slots on.
 #define HT_CODE_LO 0x82110000u
@@ -55,7 +55,7 @@
 #define HT_SKIP_LO 0x82110000u
 #define HT_SKIP_HI 0x82116000u
 
-#if J2X_HEAPTRACK
+#if CBJ_HEAPTRACK
 
 extern "C" unsigned long __cdecl DbgPrint(const char* Format, ...);
 
@@ -220,7 +220,7 @@ void start() {
 	if (InterlockedExchange(&g_started, 1) != 0) return;
 	HANDLE t = CreateThread(NULL, 0, _monitor, NULL, 0, NULL);
 	if (t) CloseHandle(t);
-	DbgPrint("[HEAP] watchdog started (stack-scan backtrace; map the '<- ...' addrs via MinecraftBeta.map)\n");
+	DbgPrint("[HEAP] watchdog started (stack-scan backtrace; map the '<- ...' addrs via the title's .map file)\n");
 }
 
 } // namespace HeapTrack

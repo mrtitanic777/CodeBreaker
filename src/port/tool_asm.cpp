@@ -67,10 +67,6 @@ std::uint64_t new_size_of_scalar(const std::string& base) {
     return it == kSizes.end() ? 1 : it->second;
 }
 
-bool is_identifier_text(std::string_view s) {
-    return !s.empty() && std::all_of(s.begin(), s.end(), [](unsigned char c) { return std::isalnum(c) || c == '_'; });
-}
-
 std::string stars(std::size_t n) { return std::string(n, '*'); }
 
 }  // namespace

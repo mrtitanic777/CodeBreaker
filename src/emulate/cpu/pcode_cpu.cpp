@@ -18,6 +18,7 @@
 
 #include "base/config.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "decompile/engine/pcode_emulator.hh"
 #include "decompile/m6502.hpp"
@@ -32,7 +33,7 @@ namespace {
 std::atomic<int> g_force{-1};   // -1: the environment; 0 / 1: forced
 
 std::filesystem::path languages() {
-    if (const std::optional<std::string> env = cb::fs::get_env("CB_LANGUAGES_DIR"); env && !env->empty()) return cb::fs::from_text(*env);
+    if (const auto env = cb::env::path("CB_LANGUAGES_DIR")) return *env;
     return config::current().checkout_root() / "src" / "decompile" / "engine" / "languages";
 }
 
@@ -58,8 +59,7 @@ sl::Emulator& emulator_for(m::Variant variant) { return emulator_named(variant =
 
 bool enabled() {
     if (const int f = g_force.load(); f >= 0) return f == 1;
-    const std::optional<std::string> env = cb::fs::get_env("CB_PCODE_EMU");
-    return !(env && (*env == "0" || *env == "false" || *env == "no"));
+    return cb::env::flag("CB_PCODE_EMU", true);
 }
 
 void force(std::optional<bool> on) { g_force = on ? (*on ? 1 : 0) : -1; }

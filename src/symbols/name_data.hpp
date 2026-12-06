@@ -18,7 +18,7 @@
 
 #include "base/corpus.hpp"
 #include "core/bytes.hpp"
-#include "core16_types.hpp"
+#include "core/core16_types.hpp"
 #include "formats/ne.hpp"
 #include "formats/pe_functions.hpp"
 #include "platforms/decoder.hpp"
@@ -54,6 +54,8 @@ struct ImportName {
 struct ModuleNames {
     std::vector<FunctionName> functions;   // in address order
     std::vector<ImportName> imports;
+    // (16-bit) the module's automatic data segment's variables a symbol file names, in address order (key "segment:offset"; no proposal)
+    std::vector<FunctionName> data;
 };
 
 // The address a person writes: "segment:offset" (decimal segment, hex offset) of a 16-bit module, or the address in hex; nullopt for anything else.

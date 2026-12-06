@@ -27,6 +27,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/testing.hpp"
@@ -186,7 +187,7 @@ CB_TEST("translate.csharp.lower.cases_give_the_reviewed_documents_and_refusals",
     std::size_t refusals = 0;
     // CB_UPDATE_CASES=FILE writes what each case lowers to now ({name: {l2, refused}}) instead of comparing, to be read through and merged
     // into csharp_cases.json when the lowering changes on purpose
-    const auto update = cb::fs::get_env("CB_UPDATE_CASES");
+    const auto update = cb::env::get("CB_UPDATE_CASES");
     Json updated = Json::object();
     for (const Json& c : cases) {
         const std::string name = c.at("name").get<std::string>();

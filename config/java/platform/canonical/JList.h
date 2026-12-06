@@ -37,7 +37,7 @@ public:
 	template<class U> JList(const std::set<U>& s) : _null(false) {
 		for (typename std::set<U>::const_iterator i = s.begin(); i != s.end(); ++i) this->push_back((T)*i);
 	}
-	Iterator* iterator() const { return j2xIter(*this); }   // .iterator() on a chained/foreign receiver
+	Iterator* iterator() const { return cbjIter(*this); }   // .iterator() on a chained/foreign receiver
 	void add(const T& v) { this->push_back(v); }
 	void add(int i, const T& v) { this->insert(this->begin() + i, v); }
 	template<class C> void addAll(const C& o) { this->insert(this->end(), o.begin(), o.end()); }  // any container (vector/set/list)
@@ -95,8 +95,8 @@ public:
 };
 // What Java's null is as a value of type V -- what Map.get gives for a missing key: V() for most (a null
 // pointer, a null JavaString, a null JObject), but a default JList/JMap/JSet is an EMPTY one, not null.
-template<class V> struct J2xNull { static V get() { return V(); } };
-template<class T> struct J2xNull<JList<T> > { static JList<T> get() { return JList<T>(0LL); } };
+template<class V> struct CbjNull { static V get() { return V(); } };
+template<class T> struct CbjNull<JList<T> > { static JList<T> get() { return JList<T>(0LL); } };
 
 // Java String-concatenation of a List calls AbstractCollection.toString() -> "[a, b, c]". Provide a
 // stream op so `JCat() + list` compiles (used only in exception-message paths on the port).
@@ -107,30 +107,30 @@ template<class T> inline std::ostream& operator<<(std::ostream& o, const JList<T
 	return o << ']';
 }
 
-// J2X no-GC caller-frees cleanup: a builder method (e.g. Level.getCubes) returns a fresh container of
+// CBJ no-GC caller-frees cleanup: a builder method (e.g. Level.getCubes) returns a fresh container of
 // heap objects the CALLER now owns. Java GC reclaimed them; on the 360 the caller must delete them. The
 // converter drops one of these RAII guards right after such a call -- its destructor frees every element
 // at scope exit, so it is correct across early returns, breaks, and (were they enabled) exceptions. Only
 // emitted when the elements are used transiently (iterated, never stored), so the delete cannot dangle.
-template<class C> struct J2X_ScopedFreeElems {
+template<class C> struct CBJ_ScopedFreeElems {
 	C& _c;
-	explicit J2X_ScopedFreeElems(C& c) : _c(c) {}
-	~J2X_ScopedFreeElems() { for (int _i = 0; _i < (int)_c.size(); ++_i) delete _c[_i]; }
+	explicit CBJ_ScopedFreeElems(C& c) : _c(c) {}
+	~CBJ_ScopedFreeElems() { for (int _i = 0; _i < (int)_c.size(); ++_i) delete _c[_i]; }
 private:
-	J2X_ScopedFreeElems(const J2X_ScopedFreeElems&);
-	J2X_ScopedFreeElems& operator=(const J2X_ScopedFreeElems&);
+	CBJ_ScopedFreeElems(const CBJ_ScopedFreeElems&);
+	CBJ_ScopedFreeElems& operator=(const CBJ_ScopedFreeElems&);
 };
 
-// J2X no-GC caller-frees cleanup for a single heap SCALAR: a builder returns `new X(...)` used inline as
+// CBJ no-GC caller-frees cleanup for a single heap SCALAR: a builder returns `new X(...)` used inline as
 // a call argument (Level.getCubes(bb.expand(...))). The converter hoists it into a temp and hands the
 // temp here so its destructor frees it at scope exit -- emitted only when the receiving method provably
 // just reads the argument (never stores/returns it), so the delete cannot dangle.
-template<class T> struct J2X_ScopedDelete {
+template<class T> struct CBJ_ScopedDelete {
 	T* _p;
-	explicit J2X_ScopedDelete(T* p) : _p(p) {}
-	~J2X_ScopedDelete() { delete _p; }
+	explicit CBJ_ScopedDelete(T* p) : _p(p) {}
+	~CBJ_ScopedDelete() { delete _p; }
 private:
-	J2X_ScopedDelete(const J2X_ScopedDelete&);
-	J2X_ScopedDelete& operator=(const J2X_ScopedDelete&);
+	CBJ_ScopedDelete(const CBJ_ScopedDelete&);
+	CBJ_ScopedDelete& operator=(const CBJ_ScopedDelete&);
 };
 #endif // JLIST_H

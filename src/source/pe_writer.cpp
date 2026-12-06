@@ -12,7 +12,7 @@
 #include "core/regex.hpp"
 #include "core/text.hpp"
 #include "formats/pe_functions.hpp"
-#include "source/assembly.hpp"
+#include "build/assembly.hpp"
 #include "source/image_writer.hpp"
 #include "source/pe64_writer.hpp"
 
@@ -143,10 +143,14 @@ std::uint32_t u32_at(ByteView data, std::size_t at) {
 std::string_view usage() {
     return R"(pe_writer -- a 32-bit Windows program as assembly source that builds back into it, byte for byte.
 
-    pe-source <program> [--out DIR] [--stub SOURCE.ASM] [--keep-stub]
+    pe-source <program> [--out DIR] [--stub SOURCE.ASM] [--keep-stub] [--dialect nasm|masm]
 
 A 64-bit program (an x64 PE32+) is written by source/pe64_writer instead: one NASM source, `bits 64`,
 the same way; its stub is kept as bytes and its relocated places are still numbers.
+
+--dialect masm writes the source in MASM too (ml, ml64 for a 64-bit program), beside the NASM one, as
+<name>.masm.asm: one segment per section, the same instructions, any that MASM would not give back as
+the original's bytes written as `db` (source/x86_dialect). NASM is the default; its output does not change.
 
 The whole file is one NASM source assembled flat (-f bin): one section for the headers and one
 for every section of the image, each placed at its file offset (start=) and at its address
@@ -516,7 +520,7 @@ flat_rounds::Source<Va> Image::source(const std::set<Va>& raw, bool mark_all) {
         out.append("");
         if (const auto gap = gaps.find(s.nasm_name); gap != gaps.end()) {
             out.append(std::format("section gap_{} start=0x{:x} vstart=0 align=1", text::trim(s.nasm_name, "."), gap->second.first));
-            for (const std::string& x : assembly::data_lines(bytes(gap->second.first, gap->second.second))) out.append(indented(x));
+            for (const std::string& x : build::assembly::data_lines(bytes(gap->second.first, gap->second.second))) out.append(indented(x));
             out.append("");
         }
         if (!s.stored) {
@@ -563,7 +567,7 @@ flat_rounds::Source<Va> Image::source(const std::set<Va>& raw, bool mark_all) {
         out.part("tail", "after the sections", std::nullopt, tail_);
         out.append("");
         out.append(std::format("section tail start=0x{:x} vstart=0 align=1", data().size() - tail_));
-        for (const std::string& x : assembly::data_lines(bytes(data().size() - tail_, data().size()))) out.append(indented(x));
+        for (const std::string& x : build::assembly::data_lines(bytes(data().size() - tail_, data().size()))) out.append(indented(x));
     }
     out.append("");
     assembly_ = out;
@@ -609,7 +613,7 @@ void Image::write_data(l2::Assembly& out, Va from, Va to, bool header) const {
         if (c > pos) {
             const std::optional<std::size_t> o = offset(pos);
             if (!o) throw FormatError(kReader, pos, "bytes to write lie outside the file's stored part");
-            for (const std::string& x : assembly::data_lines(bytes(*o, *o + (c - pos)))) out.append(indented(x));
+            for (const std::string& x : build::assembly::data_lines(bytes(*o, *o + (c - pos)))) out.append(indented(x));
             pos = c;
         }
         if (c == to) break;
@@ -686,6 +690,7 @@ flat_rounds::FlatReport Result::report() const {
     r.same = same;
     r.built = image.has_value();
     r.source = source;
+    r.masm = masm;
     return r;
 }
 
@@ -704,8 +709,9 @@ Result reconstruct(const std::filesystem::path& program, const std::filesystem::
     if (stub && stub->empty()) stub.reset();
     image.set_stub(stub);
 
-    const flat_rounds::FlatResult<Va> fr = flat_rounds::flat<Va>(image.pe().data(), image, outdir, name, {.say = say});
+    const flat_rounds::FlatResult<Va> fr = flat_rounds::flat<Va>(image.pe().data(), image, outdir, name, {.say = say, .dialect = options.dialect});
     Result r;
+    r.masm = fr.masm;
     r.source = fr.source;
     r.image = fr.image;
     r.same = fr.same;
@@ -728,12 +734,12 @@ static bool is_pe64(const std::filesystem::path& program) {
 
 int command(std::span<const std::string> args, const Environment& env, const std::function<void(std::string_view)>& say) {
     std::vector<std::string> programs;
-    std::optional<std::string> out, stub;
+    std::optional<std::string> out, stub, dialect_word;
     bool keep_stub = false;
     for (std::size_t i = 0; i < args.size(); ++i) {
-        if (args[i] == "--out" || args[i] == "--stub") {
+        if (args[i] == "--out" || args[i] == "--stub" || args[i] == "--dialect") {
             if (i + 1 >= args.size()) throw UsageError(args[i] + " needs a value");
-            std::optional<std::string>& slot = args[i] == "--out" ? out : stub;
+            std::optional<std::string>& slot = args[i] == "--out" ? out : args[i] == "--stub" ? stub : dialect_word;
             slot = args[++i];
         } else if (args[i] == "--keep-stub") {
             keep_stub = true;
@@ -747,8 +753,10 @@ int command(std::span<const std::string> args, const Environment& env, const std
     }
     const std::filesystem::path program = fs::from_text(programs.front());
     const std::filesystem::path outdir = out ? fs::from_text(*out) : env.state / "pe_source" / text::lower(fs::to_text(program.stem()));
+    const x86_dialect::Dialect dialect = dialect_word ? x86_dialect::parse(*dialect_word).value_or(x86_dialect::Dialect::Nasm) : x86_dialect::Dialect::Nasm;
+    if (dialect_word && !x86_dialect::parse(*dialect_word)) throw UsageError("--dialect takes " + std::string(x86_dialect::choices()) + ", not " + *dialect_word);
     if (is_pe64(program)) {
-        const image_writer::Written r = pe64_writer::reconstruct(program, outdir, {.name = text::lower(fs::to_text(program.filename())), .kind = {}});
+        const image_writer::Written r = pe64_writer::reconstruct(program, outdir, {.name = text::lower(fs::to_text(program.filename())), .kind = {}, .dialect = dialect});
         if (r.source.empty()) {
             say(std::format("{}: {}", fs::to_text(program.filename()), r.notes.empty() ? "no source written" : r.notes.front()));
             return 1;
@@ -756,9 +764,10 @@ int command(std::span<const std::string> args, const Environment& env, const std
         say(std::format("{}: 64-bit (x64) program, {} functions, {} of {} bytes as instructions\nsource  {}\nrebuilt {}", fs::to_text(program.filename()),
                         r.functions.size(), r.code_bytes, r.image_bytes, fs::to_text(r.source),
                         r.same ? "the original, byte for byte" : r.linked ? "but NOT the original byte for byte" : "no: the source does not assemble"));
+        if (r.masm_source) say(std::format("masm    {} ({})", fs::to_text(*r.masm_source), r.masm_note));
         return r.same ? 0 : 1;
     }
-    Options options{.stub = SearchStub{}, .find_stub = env.find_stub, .say = say};
+    Options options{.stub = SearchStub{}, .find_stub = env.find_stub, .say = say, .dialect = dialect};
     if (keep_stub) options.stub = KeepStub{};
     else if (stub) options.stub = std::filesystem::absolute(fs::from_text(*stub));
     const flat_rounds::ReportText report = flat_rounds::report(program, reconstruct(program, outdir, options).report());

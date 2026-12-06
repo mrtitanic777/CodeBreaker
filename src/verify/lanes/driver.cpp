@@ -8,6 +8,7 @@
 #include "base/cache.hpp"
 #include "core/crypto.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/io.hpp"
 #include "core/log.hpp"
@@ -553,7 +554,7 @@ Profile DriverLane::profile(const stdfs::path&) const {
 stdfs::path DriverLane::source_folder(const stdfs::path& module_path) const {
     const std::string name = text::lower(fs::to_text(module_path.stem()));
     std::vector<stdfs::path> roots;
-    if (const auto env = fs::get_env("CB_DRIVER_SOURCES"); env && !env->empty()) roots.push_back(fs::from_text(*env));
+    if (const auto env = env::get("CB_DRIVER_SOURCES"); env && !env->empty()) roots.push_back(fs::from_text(*env));
     if (spec_.source_tree) roots.push_back(*spec_.source_tree);
     for (const stdfs::path& root : roots) {
         std::error_code ec;
@@ -564,7 +565,7 @@ stdfs::path DriverLane::source_folder(const stdfs::path& module_path) const {
 
 std::unique_ptr<Prepared> DriverLane::prepare(const stdfs::path& module_path, const stdfs::path& work) const {
     auto m = std::make_unique<PreparedDriver>();
-    const auto sources_named = fs::get_env("CB_DRIVER_SOURCES");
+    const auto sources_named = env::get("CB_DRIVER_SOURCES");
     if (sources_named && !sources_named->empty()) m->source = source_folder(module_path);
     std::string text;
     if (!m->source.empty()) {

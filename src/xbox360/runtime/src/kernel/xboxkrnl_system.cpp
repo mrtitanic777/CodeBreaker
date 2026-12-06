@@ -3,8 +3,8 @@
 #include "kernel/kernel.h"
 #include "vfs.h"
 
-#include <windows.h>
-#include <bcrypt.h>
+#include "crypto/crypto.h"
+#include "platform/platform.h"
 
 #include <cstdlib>
 
@@ -97,25 +97,21 @@ GUEST_IMPORT(ObDeleteSymbolicLink)
 GUEST_IMPORT(XeCryptSha)
 {
     auto& mem = guest::g_memory;
-    BCRYPT_HASH_HANDLE hash = nullptr;
-    if (!BCRYPT_SUCCESS(BCryptCreateHash(BCRYPT_SHA1_ALG_HANDLE, &hash, nullptr, 0, nullptr, 0, 0)))
-        Fatal("XeCryptSha: unable to create a SHA-1 hash");
+    crypto::Sha1 hash;
     const uint32_t inputs[3][2] = { { ctx.r3.u32, ctx.r4.u32 }, { ctx.r5.u32, ctx.r6.u32 }, { ctx.r7.u32, ctx.r8.u32 } };
     for (const auto& [address, size] : inputs)
         if (address && size)
-            BCryptHashData(hash, mem.Translate(address), size, 0);
-    uint8_t digest[20];
-    BCryptFinishHash(hash, digest, sizeof(digest), 0);
-    BCryptDestroyHash(hash);
+            hash.Update(mem.Translate(address), size);
+    const auto digest = hash.Final();
     if (ctx.r9.u32)
-        memcpy(mem.Translate(ctx.r9.u32), digest, std::min<uint32_t>(ctx.r10.u32, sizeof(digest)));
+        memcpy(mem.Translate(ctx.r9.u32), digest.data(), std::min<uint32_t>(ctx.r10.u32, uint32_t(digest.size())));
 }
 
 // VOID XeCryptRandom(PBYTE Buffer, DWORD Size)
 GUEST_IMPORT(XeCryptRandom)
 {
     if (ctx.r3.u32 && ctx.r4.u32)
-        BCryptGenRandom(nullptr, guest::g_memory.Translate(ctx.r3.u32), ctx.r4.u32, BCRYPT_USE_SYSTEM_PREFERRED_RNG);
+        platform::RandomBytes(guest::g_memory.Translate(ctx.r3.u32), ctx.r4.u32);
 }
 
 // DWORD XamGetExecutionId(PXEX_EXECUTION_ID* ExecutionId): points at the execution info in the title's XEX header.

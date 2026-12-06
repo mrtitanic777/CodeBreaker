@@ -11,6 +11,7 @@
 #include "exact/real_projects.hpp"
 #include "exact/run.hpp"
 #include "invert/draft_model.hpp"
+#include "core/env.hpp"
 
 using namespace cb;
 using namespace cb::exact;
@@ -80,7 +81,7 @@ CB_TEST("exact.command.proof", [] {
     std::vector<std::string> args;
     for (const std::string_view piece : text::split(*proof, ';')) args.emplace_back(piece);
     // CB_EXACT_PROOF_STATE: the state folder to run in (its compile cache and beam history are kept): a second run is warm
-    const std::optional<std::string> kept = fs::get_env("CB_EXACT_PROOF_STATE");
+    const std::optional<std::string> kept = env::get("CB_EXACT_PROOF_STATE");
     Surrounding s;
     std::optional<fs::ScopedEnv> state_env;
     if (kept && !kept->empty()) state_env.emplace("CB_STATE", *kept);

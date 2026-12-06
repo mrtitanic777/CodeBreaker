@@ -40,12 +40,12 @@ int Single::get()
 	// body Single.get/0
 }
 
-bool Single::j2xInitStarted = false;
+bool Single::cbjInitStarted = false;
 
 void Single::initStatics()
 {
-	if (j2xInitStarted) return;
-	j2xInitStarted = true;
+	if (cbjInitStarted) return;
+	cbjInitStarted = true;
 	Single::s_instance = INIT(new Single());
 	Single::s_other = INIT(new Foo());
 }

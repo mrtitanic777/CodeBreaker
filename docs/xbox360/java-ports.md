@@ -29,7 +29,7 @@ The converter turns the game's Java into C++03 that still calls LWJGL-style clas
 |---|---|
 | `canonical/` | The Java runtime classes (`JArray`, `JavaString`, `JList`, `File`, the streams, `Thread`, `Random` ...). One definition each, for every platform. |
 | `reference/` | The Xbox 360 layer: files named `<Name>.reference.h` and `.cpp`. Each replaces the no-op stub of the same name. |
-| `companions/` | Game-independent code copied as it is: `Common.h`, `Textures`, `Tesselator`, `XactAudio`, `HeapTrack`, `ThreadPool.h`, `J2xPool.h`. |
+| `companions/` | Game-independent code copied as it is: `Common.h`, `Textures`, `Tesselator`, `XactAudio`, `HeapTrack`, `ThreadPool.h`, `CbjPool.h`. |
 | `pc/` | The PC variants: SDL2 and OpenGL, and one folder for each Direct3D API. |
 
 Which class replaces which, and what it does on the console:
@@ -64,7 +64,7 @@ The game starts in this order:
 flowchart LR
     A["main()"] --> B["Display::create()<br>Direct3D device"]
     B --> C["HeapTrack::start()"]
-    C --> D["j2x_initAll()<br>static initialisers in order"]
+    C --> D["cbj_initAll()<br>static initialisers in order"]
     D --> E["the game's main or run()"]
 ```
 
@@ -72,13 +72,13 @@ flowchart LR
   Created late, it loses that race and trips an "already active D3D device" assertion.
   - The game's own later `Display.create()` does nothing, and `setDisplayMode` is ignored once the device exists.
 - **Static initialisers run from one generated call.** C++ gives no order across files, and a skipped initialiser leaves a null
-  registry that is used at the first block. `j2x_initAll()` runs every class's `static {}` blocks in dependency order. If a boot
+  registry that is used at the first block. `cbj_initAll()` runs every class's `static {}` blocks in dependency order. If a boot
   crash traces to a null static, fix the order there.
-- **Debug output** goes through `DbgPrintF`, which exists only in builds with `J2X_DEBUG` (Debug and CodeAnalysis).
+- **Debug output** goes through `DbgPrintF`, which exists only in builds with `CBJ_DEBUG` (Debug and CodeAnalysis).
   - Call it only for sparse one-shot events such as boot checkpoints and caught errors: per-tick calls once flooded the log to
     several gigabytes and crashed the host.
   - `java debug` writes one switchable debug file (`Debug.h`, `Debug.cpp`, `DEBUG.md`).
-  - `HeapTrack` is off by default because it distorts timings. Turn it on (`J2X_HEAPTRACK=1`) to hunt a leak.
+  - `HeapTrack` is off by default because it distorts timings. Turn it on (`CBJ_HEAPTRACK=1`) to hunt a leak.
 
 ## Build
 
@@ -93,7 +93,7 @@ The project has six configurations:
 
 | Configuration | Notes |
 |---|---|
-| `Debug`, `CodeAnalysis` | Retail-linked, with `NDEBUG` and `J2X_DEBUG`. `CodeAnalysis` adds static analysis. See below the table |
+| `Debug`, `CodeAnalysis` | Retail-linked, with `NDEBUG` and `CBJ_DEBUG`. `CodeAnalysis` adds static analysis. See below the table |
 | `Profile`, `Profile_FastCap` | Call-attributed profiling (`Callcap`, `Fastcap`) with the instrumented libraries |
 | `Release`, `Release_LTCG` | Optimised. The second also does link-time code generation |
 
@@ -104,7 +104,7 @@ are still debuggable.
 
 Rules from this:
 
-- Turning application debugging on must never pull in the debug system libraries (it is a separate switch, `J2X_DEBUG`).
+- Turning application debugging on must never pull in the debug system libraries (it is a separate switch, `CBJ_DEBUG`).
 - A retail-linked build must not set call-attributed profiling, whose hooks only the instrumented libraries resolve.
 - Exceptions are on (`/EHsc`) in every configuration, and RTTI is on in Debug, Release and Release_LTCG: the converted code uses
   `typeid`.
@@ -134,7 +134,7 @@ shim over render states.
   - immediate mode, vertex arrays and display lists, and selection mode;
   - texture sub-images, mip levels and `glReadPixels`.
 
-  A call it cannot honour reports itself once (`J2X_UNHANDLED`) instead of doing nothing.
+  A call it cannot honour reports itself once (`CBJ_UNHANDLED`) instead of doing nothing.
 - **Shaders.** `GpuShaders.reference.h` holds fixed-function GL as HLSL: the vertex stage (transform, texture matrices, lighting,
   flat-shading values, texture-coordinate generation) and the fragment stage (texture environments, alpha test, fog).
   - The Direct3D 9 backend wraps them in shader model 3.
@@ -273,7 +273,7 @@ translation. `java report` has 21 rules; these are the ones that cost the most.
 |---|---|---|
 | Uninitialised array (`new T[n]`) | Garbage in a per-block table made air opaque: sky light blew up, world generation took minutes, the player spawned buried | Always `new T[n]()`. Rule `uninit-array` |
 | Dropped `this(...)` delegation | Every block got id 0, so chunks generated empty | C++03 has no delegating constructors: replicate the body. Rule `ctor-stub` |
-| Static initialisers across files | A block captured a null `Material*` and crashed in world generation | `j2x_initAll()`. Rule `static-init-order` |
+| Static initialisers across files | A block captured a null `Material*` and crashed in world generation | `cbj_initAll()`. Rule `static-init-order` |
 | Virtual call in a constructor | The base's version ran, so the wrong opacity was recorded | Rule `virtual-call-in-ctor` |
 | Null where Java threw | A null `Block*` for an unregistered id, the commonest crash | Guard it. Rules `null-deref-getter`, `null-deref-field` |
 | Index past a fixed array | A chunk's `y` of 128 or more wrote past a 32,768-byte array and corrupted the heap, with a crash much later | Bounds-check hot-path fixed arrays. **No rule checks this yet** |
@@ -281,7 +281,7 @@ translation. `java report` has 21 rules; these are the ones that cost the most.
 | `map[key]` on read | Reading inserts a default where Java's `get` returns null | Rule `map-read-insert` |
 | `throw` | Under the emulator a `throw` did not unwind, so the code after it still ran | Rule `throw-fallthrough` |
 | Raw cast over serialised bytes | Saves byte-swapped | Byte-at-a-time codecs. Rule `endianness` |
-| A silent no-op | A feature missing with no sign | `J2X_UNHANDLED` reports once; `J2X_NOOP(reason)` marks a reviewed no-op. Rule `silent-dispatch` |
+| A silent no-op | A feature missing with no sign | `CBJ_UNHANDLED` reports once; `CBJ_NOOP(reason)` marks a reviewed no-op. Rule `silent-dispatch` |
 
 To find where a heap is being corrupted, the first port poked the real process heap with a `malloc` and `free` around each phase.
 

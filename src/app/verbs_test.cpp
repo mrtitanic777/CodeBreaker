@@ -202,6 +202,7 @@ CB_TEST("app.verbs.build_looks_at_the_folder", [] {
     CB_CHECK(routed("build", {"--module", "lz32.dll"}) == Route{step("build", {"lz32.dll"})});
     CB_CHECK(routed("build", {"--disc", "tree", "o.iso"}) == Route{step("disc", {"tree", "o.iso"})});
     CB_CHECK(routed("build", {"--floppy"}) == Route{step("boot-floppy", {})});
+    CB_CHECK(routed("build", {"--boot-image", "WIN100.BIN", "out"}) == Route{step("boot-image", {"WIN100.BIN", "out"})});
     CB_CHECK(routed("build", {"--resources", "lz32.dll"}) == Route{step("resources", {"lz32.dll"})});
     CB_CHECK_THROWS_AS(UsageError, (void)routed("build", {"empty"}));
     CB_CHECK(!route("build", Words{}, fake_probe()).has_value());

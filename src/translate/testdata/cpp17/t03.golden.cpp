@@ -184,8 +184,8 @@ int32_t Calc::guarded(int32_t var1) {
 	ref<Calc> var2 = (var1 > 0 ? nullptr : jrt::self(this));
 	try {
 		return jrt::nn(jrt::nn(var2)->cells)->length + var1;
-	} catch (jrt::JavaThrow& j2x_t1) {
-		if (auto var3 = jrt::as<Exception>(j2x_t1.t)) {
+	} catch (jrt::JavaThrow& cbj_t1) {
+		if (auto var3 = jrt::as<Exception>(cbj_t1.t)) {
 			return -7;
 		} else {
 			throw;
@@ -198,8 +198,8 @@ int32_t Calc::cleanup(int32_t var1) {
 	try {
 		try {
 			var2 = jrt::div<int32_t>(100, (var1 & 3));
-		} catch (jrt::JavaThrow& j2x_t1) {
-			if (auto var3 = jrt::as<ArithmeticException>(j2x_t1.t)) {
+		} catch (jrt::JavaThrow& cbj_t1) {
+			if (auto var3 = jrt::as<ArithmeticException>(cbj_t1.t)) {
 				var2 = -1;
 			} else {
 				throw;
@@ -246,13 +246,13 @@ int32_t Calc::sum(ref<Array<int32_t>> var0) {
 
 int32_t Calc::sums(int32_t var0) {
 	clinit_();
-	int32_t j2xo1{};
-	int32_t j2xo2{};
-	int32_t j2xo3{};
-	int32_t j2xo4{};
-	int32_t j2xo5{};
-	int32_t j2xo6{};
-	return (j2xo5 = (j2xo3 = (j2xo1 = Calc::sum(jrt::array_of<int32_t>({})), j2xo2 = Calc::sum(jrt::array_of<int32_t>({var0})), j2xo1 + j2xo2), j2xo4 = Calc::sum(jrt::array_of<int32_t>({var0, 2, 3})), j2xo3 + j2xo4), j2xo6 = Calc::sum(jrt::array_of<int32_t>({var0, var0})), j2xo5 + j2xo6);
+	int32_t cbj_o1{};
+	int32_t cbj_o2{};
+	int32_t cbj_o3{};
+	int32_t cbj_o4{};
+	int32_t cbj_o5{};
+	int32_t cbj_o6{};
+	return (cbj_o5 = (cbj_o3 = (cbj_o1 = Calc::sum(jrt::array_of<int32_t>({})), cbj_o2 = Calc::sum(jrt::array_of<int32_t>({var0})), cbj_o1 + cbj_o2), cbj_o4 = Calc::sum(jrt::array_of<int32_t>({var0, 2, 3})), cbj_o3 + cbj_o4), cbj_o6 = Calc::sum(jrt::array_of<int32_t>({var0, var0})), cbj_o5 + cbj_o6);
 }
 
 int32_t Calc::tabled(int32_t var0) {

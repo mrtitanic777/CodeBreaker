@@ -6,6 +6,7 @@
 #include "settings.h"
 #include "xex.h"
 #include "xui/package.h"
+#include "../../tables/locale.h"
 
 #include <windows.h>
 
@@ -259,19 +260,19 @@ GUEST_IMPORT(XGetAudioFlags)
 
 namespace
 {
-    // XAM's online language (xam 0x81A815D8, 61 rows) and country (0x81A81848, 237 rows) tables: 8-byte rows indexed
-    // by the online value, with a pointer to the code ("en", "US") at +4. Read from the user's xam.xex.
-    std::string OnlineCode(uint32_t table, uint32_t rows, uint32_t index)
+    // The code ("en", "US") of an online language or country (tables/locale.h, XAM's tables written down).
+    std::string OnlineLanguageCode(uint32_t index)
     {
-        const xex::HostImage& xam = kernel::XamImage();
-        const uint8_t* row = index < rows ? xam.At(table + index * 8, 8) : nullptr;
-        if (row == nullptr)
-            Fatal("XAM online code table {:08X}: no row {}", table, index);
-        uint32_t address = uint32_t(row[4]) << 24 | row[5] << 16 | row[6] << 8 | row[7];
-        std::string code;
-        for (const uint8_t* c; (c = xam.At(address, 2)) != nullptr && (c[0] | c[1]) != 0; address += 2)
-            code.push_back(char(c[1]));
-        return code;
+        if (index >= std::size(tables::kOnlineLanguages))
+            Fatal("Online language {}: outside XAM's table", index);
+        return tables::kOnlineLanguages[index].code;
+    }
+
+    std::string OnlineCountryCode(uint32_t index)
+    {
+        if (index >= std::size(tables::kOnlineCountries))
+            Fatal("Online country {}: outside XAM's table", index);
+        return tables::kOnlineCountries[index].code;
     }
 
     // StringCchCatW: appends to the terminated string in a buffer of cch characters.
@@ -297,11 +298,11 @@ GUEST_IMPORT(XamProfileGetLiveLegalLocale)
     const uint32_t locale = Locale(0x2B);
     const uint32_t country = locale < std::size(kOnlineCountryOfLocale) ? kOnlineCountryOfLocale[locale] : 0;
     const uint32_t language = OnlineLanguage(Settings().language);
-    uint32_t result = CopyWide(buffer, cch, OnlineCode(0x81A815D8, 61, language).c_str());
+    uint32_t result = CopyWide(buffer, cch, OnlineLanguageCode(language).c_str());
     if (int32_t(result) >= 0)
     {
         AppendWide(buffer, cch, "-");
-        std::string countryCode = OnlineCode(0x81A81848, 237, country);
+        std::string countryCode = OnlineCountryCode(country);
         if (countryCode.size() > 6)
         {
             countryCode.resize(6);
@@ -314,21 +315,20 @@ GUEST_IMPORT(XamProfileGetLiveLegalLocale)
 }
 
 // BYTE XamGetLanguageFromOnlineLanguage(BYTE OnlineLanguage) / BYTE XamGetLocaleFromOnlineCountry(BYTE OnlineCountry):
-// byte 1 of the online language row / byte 2 of the online country row in XAM's tables (no bounds check in XAM).
+// the console language of the online language row / the console locale of the online country row in XAM's tables
+// (no bounds check in XAM).
 GUEST_IMPORT(XamGetLanguageFromOnlineLanguage)
 {
-    const uint8_t* row = ctx.r3.u8 < 61 ? kernel::XamImage().At(0x81A815D8 + ctx.r3.u8 * 8, 8) : nullptr;
-    if (row == nullptr)
+    if (ctx.r3.u8 >= std::size(tables::kOnlineLanguages))
         Fatal("XamGetLanguageFromOnlineLanguage({}): outside XAM's table", ctx.r3.u8);
-    ctx.r3.u64 = row[1];
+    ctx.r3.u64 = tables::kOnlineLanguages[ctx.r3.u8].language;
 }
 
 GUEST_IMPORT(XamGetLocaleFromOnlineCountry)
 {
-    const uint8_t* row = ctx.r3.u8 < 237 ? kernel::XamImage().At(0x81A81848 + ctx.r3.u8 * 8, 8) : nullptr;
-    if (row == nullptr)
+    if (ctx.r3.u8 >= std::size(tables::kOnlineCountries))
         Fatal("XamGetLocaleFromOnlineCountry({}): outside XAM's table", ctx.r3.u8);
-    ctx.r3.u64 = row[2];
+    ctx.r3.u64 = tables::kOnlineCountries[ctx.r3.u8].locale;
 }
 
 // HRESULT XamLogLocalizationEtx(DWORD EventId, LPCWSTR Text): XAM 17559 (0x81699918 -> 0x81699428 / 0x81699548)
@@ -620,7 +620,8 @@ GUEST_IMPORT(XamLookupCommonStringByIndex)
 // Equal characters, or a 0 on either side: String1's character minus String2's. Otherwise each character's sort
 // weight from XAM's tables (0x20-0xF7 at 0x8161A3E0, 0x391-0x451 0x8161A590, 0x2010-0x2312 0x8161A718, 0x2500-0x266F
 // 0x8161AD20, 0x3000-0x30FE 0x8161B000, 0x4E00-0x9FA0 0x8161B200, 0xFF01-0xFFE5 0x81625548; a missing or 0 weight is
-// the character + 0x10000), and the difference of the weights.
+// the character + 0x10000), and the difference of the weights. The weights come from the user's xam.xex when its module
+// image is there; without it every weight is missing (code-point order).
 GUEST_IMPORT(XamUniSortCmpString)
 {
     auto& mem = guest::g_memory;
@@ -635,10 +636,9 @@ GUEST_IMPORT(XamUniSortCmpString)
         for (const auto& r : kRanges)
             if (c >= r.first && c <= r.last)
             {
-                const uint8_t* p = xam.At(r.table + (c - r.first) * 2, 2);
-                if (p == nullptr)
-                    Fatal("XamUniSortCmpString: XAM sort table {:08X} lies outside xam.xex", r.table);
-                w = uint32_t(p[0]) << 8 | p[1];
+                // Without xam.xex's module image: no weights, code-point order.
+                if (const uint8_t* p = xam.At(r.table + (c - r.first) * 2, 2))
+                    w = uint32_t(p[0]) << 8 | p[1];
                 break;
             }
         return w ? int64_t(w) : int64_t(c) + 0x10000;
@@ -668,43 +668,53 @@ GUEST_IMPORT(XamUniSortCmpString)
 }
 
 // ---- Language / locale / country strings --------------------------------------------------------------------------
-// XAM's own tables in xam.xex (17559), 8-byte entries with a UTF-16 string pointer at +4:
-//   0x81A815D8 (61 entries): [0] Xbox LIVE language, [1] XC_LANGUAGE ("en", "ja", ...);
-//   0x81A81848 (237 entries, indexed by Xbox LIVE country): [0] country, [2] XC_LOCALE ("US", "GB", ...).
+// XAM's own tables (17559; tables/locale.h), rows of bytes and a code:
+//   the languages (61 rows): [0] Xbox LIVE language, [1] XC_LANGUAGE ("en", "ja", ...);
+//   the countries (237 rows, indexed by Xbox LIVE country): [0] its key, [1] a second key, [2] XC_LOCALE ("US", ...).
 // The strings are copied as StringCchCopyW / StringCchCatW do (XAM 0x81698C98 / 0x81699668): Count characters
 // including the terminator; a string that does not fit is cut and STRSAFE_E_INSUFFICIENT_BUFFER returned.
 namespace
 {
-    constexpr uint32_t kLanguageTable = 0x81A815D8, kLanguageEntries = 0x1E8 / 8;
-    constexpr uint32_t kCountryTable = 0x81A81848, kCountryEntries = 0x768 / 8;
     constexpr uint32_t kHresultNotFound = 0x80070490, kHresultBadArgument = 0x80070057,
                        kHresultInsufficientBuffer = 0x8007007A;
 
-    // The table entry whose byte `key` equals value, or 0.
-    uint32_t FindEntry(uint32_t table, uint32_t entries, uint32_t key, uint32_t value)
+    // A row of one of the two tables: which table, which row.
+    struct Row
     {
-        const xex::HostImage& xam = kernel::XamImage();
-        for (uint32_t i = 0; i < entries; i++)
-            if (const uint8_t* e = xam.At(table + i * 8, 8); e && e[key] == (value & 0xFF))
-                return table + i * 8;
-        return 0;
+        bool country = false;
+        int index = -1; // -1: none
+    };
+
+    uint8_t RowByte(Row row, uint32_t key)
+    {
+        if (row.country)
+        {
+            const tables::OnlineCountry& c = tables::kOnlineCountries[row.index];
+            return key == 0 ? c.key : key == 1 ? c.second : key == 2 ? c.locale : 0;
+        }
+        const tables::OnlineLanguage& l = tables::kOnlineLanguages[row.index];
+        return key == 0 ? l.online : key == 1 ? l.language : 0;
     }
 
-    std::u16string XamString(uint32_t entry)
+    // The first row whose byte `key` equals value.
+    Row FindEntry(bool country, uint32_t key, uint32_t value)
     {
-        const xex::HostImage& xam = kernel::XamImage();
-        const uint8_t* p = xam.At(entry + 4, 4);
-        uint32_t address = p ? uint32_t(p[0]) << 24 | p[1] << 16 | p[2] << 8 | p[3] : 0;
-        std::u16string s;
-        while (address)
-        {
-            const uint8_t* c = xam.At(address, 2);
-            if (!c || (c[0] == 0 && c[1] == 0) || s.size() > 64)
-                break;
-            s += char16_t(c[0] << 8 | c[1]);
-            address += 2;
-        }
-        return s;
+        const int rows = int(country ? std::size(tables::kOnlineCountries) : std::size(tables::kOnlineLanguages));
+        for (int i = 0; i < rows; i++)
+            if (RowByte({ country, i }, key) == (value & 0xFF))
+                return { country, i };
+        return {};
+    }
+
+    Row CountryRow(uint32_t country)
+    {
+        return { true, country < std::size(tables::kOnlineCountries) ? int(country) : -1 };
+    }
+
+    std::u16string XamString(Row row)
+    {
+        const char* code = row.country ? tables::kOnlineCountries[row.index].code : tables::kOnlineLanguages[row.index].code;
+        return std::u16string(code, code + std::strlen(code));
     }
 
     // StringCchCopyW (append = false) / StringCchCatW into the guest buffer of `count` characters.
@@ -726,52 +736,50 @@ namespace
         return i < text.size() ? kHresultInsufficientBuffer : 0;
     }
 
-    // The string of an entry found by key, copied (or kHresultNotFound).
-    uint32_t TableString(uint32_t entry, uint32_t buffer, uint32_t count, bool append = false)
+    // The string of a row found by key, copied (or kHresultNotFound).
+    uint32_t TableString(Row row, uint32_t buffer, uint32_t count, bool append = false)
     {
         if (count > 0x7FFFFFFF)
             return kHresultBadArgument;
-        return entry ? CopyWide(buffer, count, XamString(entry), append) : kHresultNotFound;
+        return row.index >= 0 ? CopyWide(buffer, count, XamString(row), append) : kHresultNotFound;
     }
 }
 
 // HRESULT XamGetLanguageString(DWORD Language, DWORD Count, LPWSTR Buffer): "en", "ja", ... (XC_LANGUAGE)
 GUEST_IMPORT(XamGetLanguageString)
 {
-    ctx.r3.u64 = TableString(FindEntry(kLanguageTable, kLanguageEntries, 1, ctx.r3.u32), ctx.r5.u32, ctx.r4.u32);
+    ctx.r3.u64 = TableString(FindEntry(false, 1, ctx.r3.u32), ctx.r5.u32, ctx.r4.u32);
 }
 
 // HRESULT XamGetLocaleString(DWORD Locale, DWORD Count, LPWSTR Buffer): "US", "GB", ... (XC_LOCALE)
 GUEST_IMPORT(XamGetLocaleString)
 {
-    ctx.r3.u64 = TableString(FindEntry(kCountryTable, kCountryEntries, 2, ctx.r3.u32), ctx.r5.u32, ctx.r4.u32);
+    ctx.r3.u64 = TableString(FindEntry(true, 2, ctx.r3.u32), ctx.r5.u32, ctx.r4.u32);
 }
 
 // HRESULT XamGetOnlineCountryString(BYTE Country, DWORD Count, LPWSTR Buffer): the Xbox LIVE country's code (the
 // table is indexed by it).
 GUEST_IMPORT(XamGetOnlineCountryString)
 {
-    const uint32_t country = ctx.r3.u32 & 0xFF;
-    ctx.r3.u64 = TableString(country < kCountryEntries ? kCountryTable + country * 8 : 0, ctx.r5.u32, ctx.r4.u32);
+    ctx.r3.u64 = TableString(CountryRow(ctx.r3.u32 & 0xFF), ctx.r5.u32, ctx.r4.u32);
 }
 
 // BYTE XamGetOnlineCountryFromLocale(DWORD Locale): the Xbox LIVE country of an XC_LOCALE (0 if none).
 GUEST_IMPORT(XamGetOnlineCountryFromLocale)
 {
-    const uint32_t entry = FindEntry(kCountryTable, kCountryEntries, 2, ctx.r3.u32);
-    const uint8_t* e = entry ? kernel::XamImage().At(entry, 1) : nullptr;
-    ctx.r3.u64 = e ? e[0] : 0;
+    const Row row = FindEntry(true, 2, ctx.r3.u32);
+    ctx.r3.u64 = row.index >= 0 ? RowByte(row, 0) : 0;
 }
 
 // HRESULT XamGetLanguageLocaleString(DWORD Language, DWORD Locale, DWORD Count, LPWSTR Buffer): "en-US".
 GUEST_IMPORT(XamGetLanguageLocaleString)
 {
     const uint32_t language = ctx.r3.u32, locale = ctx.r4.u32, count = ctx.r5.u32, buffer = ctx.r6.u32;
-    uint32_t hr = TableString(FindEntry(kLanguageTable, kLanguageEntries, 1, language), buffer, count);
+    uint32_t hr = TableString(FindEntry(false, 1, language), buffer, count);
     if (int32_t(hr) >= 0)
         hr = CopyWide(buffer, count, u"-", true);
     if (int32_t(hr) >= 0)
-        hr = TableString(FindEntry(kCountryTable, kCountryEntries, 2, locale), buffer, count, true);
+        hr = TableString(FindEntry(true, 2, locale), buffer, count, true);
     ctx.r3.u64 = hr;
 }
 
@@ -780,11 +788,11 @@ GUEST_IMPORT(XamGetLanguageLocaleString)
 GUEST_IMPORT(XamGetOnlineLanguageAndCountryString)
 {
     const uint32_t language = ctx.r3.u32, country = ctx.r4.u32 & 0xFF, count = ctx.r5.u32, buffer = ctx.r6.u32;
-    uint32_t hr = TableString(FindEntry(kLanguageTable, kLanguageEntries, 0, language), buffer, count);
+    uint32_t hr = TableString(FindEntry(false, 0, language), buffer, count);
     if (int32_t(hr) >= 0)
         hr = CopyWide(buffer, count, u"-", true);
     if (int32_t(hr) >= 0)
-        hr = TableString(country < kCountryEntries ? kCountryTable + country * 8 : 0, buffer, count, true);
+        hr = TableString(CountryRow(country), buffer, count, true);
     ctx.r3.u64 = hr;
 }
 

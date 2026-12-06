@@ -10,6 +10,7 @@
 #include <map>
 #include <set>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
 #include "translate/backends/toolfind.hpp"
@@ -1132,7 +1133,7 @@ std::optional<std::filesystem::path> find_ldc() {
         std::error_code ec;
         return stdfs::is_regular_file(p, ec);
     };
-    if (const auto env = fs::get_env("CB_LDC2"); env && is_file(fs::from_text(*env))) return fs::from_text(*env);
+    if (const auto env = env::get("CB_LDC2"); env && is_file(fs::from_text(*env))) return fs::from_text(*env);
     if (const auto own = toolfind::windows_toolchain_program("ldc/bin/ldc2.exe")) return *own;
     return toolfind::on_path("ldc2");
 }

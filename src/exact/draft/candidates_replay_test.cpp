@@ -23,6 +23,7 @@
 #include <sstream>
 
 #include "core/crypto.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
@@ -423,7 +424,7 @@ ReplayResult replay_text(const std::string& input, const std::string& out) { ret
 
 // Every case of the corpus in `dir`, compared; what differs is reported and counted.
 std::size_t replay_corpus(const std::filesystem::path& dir) {
-    const auto filter_env = fs::get_env("CB_CANDIDATES_REPLAY_FILTER");
+    const auto filter_env = env::get("CB_CANDIDATES_REPLAY_FILTER");
     const auto read_lines = [&](const char* name) {
         std::ifstream in(dir / name, std::ios::binary);
         Strings lines;
@@ -555,7 +556,7 @@ std::size_t replay_corpus(const std::filesystem::path& dir) {
         } catch (const std::exception&) {
             threw = true;
         }
-        if (const auto dump = fs::get_env("CB_CANDIDATES_REPLAY_DUMP"); dump && *dump == std::to_string(n)) fs::write_text(dir / ("mine_" + *dump + ".json"), result.json);
+        if (const auto dump = env::get("CB_CANDIDATES_REPLAY_DUMP"); dump && *dump == std::to_string(n)) fs::write_text(dir / ("mine_" + *dump + ".json"), result.json);
         const std::string& want = expected[n];
         ++checked[op];
         const auto crc_form = [](const std::string& b) { return std::format("{{\"crc\":{},\"len\":{}}}", replay_crc32(b), b.size()); };

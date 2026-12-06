@@ -6,6 +6,7 @@
 #include <iostream>
 #include <map>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "engine/machine_switch.hpp"
@@ -15,7 +16,7 @@ namespace {
 
 std::optional<std::filesystem::path> sample(std::string_view relative) {
     std::filesystem::path root = cb::testing::beside_checkout("homebrew-samples");
-    if (const auto env = fs::get_env("CB_HOMEBREW_SAMPLES"); env && !env->empty()) root = fs::from_text(*env);
+    if (const auto env = env::path("CB_HOMEBREW_SAMPLES")) root = *env;
     const std::filesystem::path file = root / "switch" / std::string(relative);
     if (!std::filesystem::is_regular_file(file)) return std::nullopt;
     return file;
@@ -48,7 +49,7 @@ void judge(std::string_view relative) {
               << std::chrono::duration_cast<std::chrono::seconds>(written - start).count() << " s, runs " << std::chrono::duration_cast<std::chrono::seconds>(done - written).count() << " s);";
     for (const auto& [end, c] : ends) std::cout << " " << end << " " << c << ",";
     std::cout << "\n";
-    if (const auto keep = fs::get_env("CB_SWITCH_KEEP"); keep && !keep->empty()) {
+    if (const auto keep = env::get("CB_SWITCH_KEEP"); keep && !keep->empty()) {
         fs::make_dirs(fs::from_text(*keep));
         fs::write_file(fs::from_text(*keep) / (std::string(relative) + ".s"), fs::read_file(w.source));
     }

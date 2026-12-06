@@ -30,7 +30,7 @@ const std::vector<Pattern>& patterns() {
         {"XNetStartup", "XNet", Requirement, "network", Severity::Compat, std::nullopt,
          "Talking to a PC/Java server needs XNet security bypassed",
          "XNetStartup(XNET_STARTUP_BYPASS_SECURITY) + insecure setsockopt -- otherwise XNet encrypts all traffic "
-         "and refuses non-Xbox peers, so a standard Minecraft (PC) server sees garbage."},
+         "and refuses non-Xbox peers, so a standard PC server sees garbage."},
         {"XPhysicalAlloc", "XPhysical", Requirement, "video", Severity::Correctness, std::nullopt,
          "GPU resources should come from physical memory",
          "The SDK exposes XPhysicalAlloc/XPhysicalFree. The GPU reads physical (not paged) memory; allocating "

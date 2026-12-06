@@ -202,11 +202,11 @@ FixtureMain* FixtureMain_new(void) {
 void FixtureMain_main(jarray* args) {
 	jarray* ds = jrt_array_of(sizeof(double), 7, (double[]){0.0, 0.5, -0.5, 1.999, -1.001, 12345.678, -98765.4321});
 	{
-		jarray* j2x_a1 = ds;
+		jarray* cbj_a1 = ds;
 		{
-			int32_t j2x_i2 = 0;
-			for (; j2x_i2 < JLEN(j2x_a1); j2x_i2++) {
-				double d = JA(double, j2x_a1, j2x_i2);
+			int32_t cbj_i2 = 0;
+			for (; cbj_i2 < JLEN(cbj_a1); cbj_i2++) {
+				double d = JA(double, cbj_a1, cbj_i2);
 				double jrt_o1 = 0;
 				int32_t jrt_o2 = 0;
 				float jrt_o3 = 0;
@@ -225,11 +225,11 @@ void FixtureMain_main(jarray* args) {
 	AxisAlignedBB* box = AxisAlignedBB_new((double)(0), (double)(0), (double)(0), (double)(1), (double)(1), (double)(1));
 	jarray* others = jrt_array_of(sizeof(jobject*), 4, (jobject*[]){(jobject*)AxisAlignedBB_new(0.5, 0.5, 0.5, (double)(2), (double)(2), (double)(2)), (jobject*)AxisAlignedBB_new((double)(1), (double)(0), (double)(0), (double)(2), (double)(1), (double)(1)), (jobject*)AxisAlignedBB_new((double)(-1), (double)(-1), (double)(-1), 0.01, 0.01, 0.01), (jobject*)AxisAlignedBB_new(0.2, (double)(3), 0.2, 0.8, (double)(4), 0.8)});
 	{
-		jarray* j2x_a3 = others;
+		jarray* cbj_a3 = others;
 		{
-			int32_t j2x_i4 = 0;
-			for (; j2x_i4 < JLEN(j2x_a3); j2x_i4++) {
-				AxisAlignedBB* o = (AxisAlignedBB*)jrt_cast((jobject*)JA(jobject*, j2x_a3, j2x_i4), &AxisAlignedBB_class);
+			int32_t cbj_i4 = 0;
+			for (; cbj_i4 < JLEN(cbj_a3); cbj_i4++) {
+				AxisAlignedBB* o = (AxisAlignedBB*)jrt_cast((jobject*)JA(jobject*, cbj_a3, cbj_i4), &AxisAlignedBB_class);
 				jrt_PrintStream_println_Str(jrt_System_out, jrt_concat(2, jrt_lit(&lit_11, u"intersects ", 11), jrt_str_Z(AxisAlignedBB_intersectsWith_v((jobject*)box, o))));
 			}
 		}

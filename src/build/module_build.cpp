@@ -8,6 +8,7 @@
 #include "base/cache.hpp"
 #include "build/module_internal.hpp"
 #include "build/source_form.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
 #include "core/parallel.hpp"
@@ -48,7 +49,7 @@ Built ModuleBuilder::build(std::string_view module, const BuildOptions& options)
     const std::shared_ptr<decompile::c_text::Module16>& m16 = prepared.win16;
     const std::shared_ptr<decompile::c_text::Compilable32>& m32 = prepared.win32;
     if (*b.kind == "ne" ? !m16 : !m32) throw UsageError(std::format("{}: the module was not made ready for a build", b.name));
-    if (m16 && !gated && !env_is_set("CB_NO_GATE")) {
+    if (m16 && !gated && !env::flag("CB_NO_GATE")) {
         // every C function's verdict already known (kept by the gate): the ones that differ go to assembly now, and the module is built once instead of twice
         if (auto known = gate_known(path, *m16)) {
             b.gated = *known;
@@ -78,7 +79,7 @@ Built ModuleBuilder::build(std::string_view module, const BuildOptions& options)
     stdfs::copy_file(*image, *b.image, stdfs::copy_options::overwrite_existing);
     if (*b.kind == "ne") {
         whole_file_image(path, *b.image);
-        if ((!gated || from_cache || options.gate) && !env_is_set("CB_NO_GATE")) {
+        if ((!gated || from_cache || options.gate) && !env::flag("CB_NO_GATE")) {
             // (built with the kept verdicts: only a C function not among them is run now)
             std::set<std::string> c_functions = b.placed_c;
             c_functions.insert(b.moved_c.begin(), b.moved_c.end());
@@ -151,7 +152,7 @@ std::vector<std::pair<std::string, Built>> ModuleBuilder::build_many(const std::
     // (the gate and the judge run Unicorn and the tracer: builds side by side in one process would share them, so each module gets a process of its own when
     // processes can be started; else one at a time, unless CB_BUILD_THREADS asks for threads)
     const bool as_processes = static_cast<bool>(s.build_apart);
-    const std::size_t procs = env_is_set("CB_BUILD_THREADS") || as_processes ? std::max<std::size_t>(1, std::min<std::size_t>(static_cast<std::size_t>(jobs), modules.size())) : 1;
+    const std::size_t procs = env::flag("CB_BUILD_THREADS") || as_processes ? std::max<std::size_t>(1, std::min<std::size_t>(static_cast<std::size_t>(jobs), modules.size())) : 1;
     std::vector<std::pair<std::string, Built>> out;
     BuildOptions options;
     options.call = call;

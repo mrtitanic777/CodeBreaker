@@ -33,7 +33,7 @@ int MiChild::count(int a)
 	return MiBase::count(a);
 }
 
-bool MiChild::j2xInitStarted = false;
+bool MiChild::cbjInitStarted = false;
 
 void MiChild::initStatics()
 {

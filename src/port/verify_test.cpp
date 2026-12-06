@@ -8,6 +8,7 @@
 
 #include "core/cli.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
@@ -22,7 +23,7 @@ using cb::Bytes;
 // The port in these tests is cmd.exe: a program every machine this runs on has, whose behaviour with `/c ...` is the
 // command's own. (`cmd` of a case is its command line.)
 stdfs::path cmd_exe() {
-    const std::optional<std::string> spec = cb::fs::get_env("ComSpec");
+    const std::optional<std::string> spec = cb::env::get("ComSpec");
     return spec ? cb::fs::from_text(*spec) : stdfs::path("C:/Windows/System32/cmd.exe");
 }
 

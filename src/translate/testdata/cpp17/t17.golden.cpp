@@ -107,15 +107,15 @@ Modern::Modern() {
 int32_t Modern::area(ref<Modern_Shape> s) {
 	ref<Modern_Sq> q{};
 	if (jrt::isa<Modern_Sq>(s) && (q = jrt::cast<Modern_Sq>(s)) != nullptr) {
-		int32_t j2xo1{};
-		int32_t j2xo2{};
-		return (j2xo1 = jrt::nn(q)->side(), j2xo2 = jrt::nn(q)->side(), j2xo1 * j2xo2);
+		int32_t cbj_o1{};
+		int32_t cbj_o2{};
+		return (cbj_o1 = jrt::nn(q)->side(), cbj_o2 = jrt::nn(q)->side(), cbj_o1 * cbj_o2);
 	}
 	ref<Modern_Circ> c{};
 	if (jrt::isa<Modern_Circ>(s) && (c = jrt::cast<Modern_Circ>(s)) != nullptr) {
-		int32_t j2xo3{};
-		int32_t j2xo4{};
-		return (j2xo3 = 3 * jrt::nn(c)->r(), j2xo4 = jrt::nn(c)->r(), j2xo3 * j2xo4);
+		int32_t cbj_o3{};
+		int32_t cbj_o4{};
+		return (cbj_o3 = 3 * jrt::nn(c)->r(), cbj_o4 = jrt::nn(c)->r(), cbj_o3 * cbj_o4);
 	}
 	return 0;
 }
@@ -177,27 +177,27 @@ void Modern::main(ref<Array<ref<String>>> args) {
 	ref<Integer> v = jrt::cast<Integer>(v_in);
 	return jrt::box(jrt::unbox<int32_t>(v) * 2);
 });
-	int32_t j2xo1{};
-	ref<Integer> j2xo2{};
-	int32_t j2xo3{};
-	jrt::nn(jrt::System::out_())->println((j2xo1 = Modern::sum(xs), j2xo2 = jrt::cast<Integer>(jrt::nn(twice)->apply(jrt::box(21))), j2xo3 = Modern::squares(10), jrt::concat(j2xo1, jrt::lit(u" "), j2xo2, jrt::lit(u" "), j2xo3)));
-	ref<Modern_Point> j2xo4{};
-	int32_t j2xo5{};
-	ref<Modern_Point> j2xo6{};
-	ref<Modern_Point> j2xo7{};
-	bool j2xo8{};
-	jrt::nn(jrt::System::out_())->println((j2xo4 = std::make_shared<Modern_Point>(3, 4), j2xo5 = jrt::nn(std::make_shared<Modern_Point>(3, 4))->dist2(), j2xo8 = (j2xo6 = std::make_shared<Modern_Point>(1, 2), j2xo7 = std::make_shared<Modern_Point>(1, 2), jrt::nn(j2xo6)->equals(j2xo7)), jrt::concat(j2xo4, jrt::lit(u" "), j2xo5, jrt::lit(u" "), j2xo8)));
-	int32_t j2xo9{};
-	int32_t j2xo10{};
-	ref<String> j2xo11{};
-	ref<String> j2xo12{};
-	jrt::nn(jrt::System::out_())->println((j2xo9 = Modern::area(std::make_shared<Modern_Sq>(4)), j2xo10 = Modern::area(std::make_shared<Modern_Circ>(2)), j2xo11 = Modern::name((Modern_Color::clinit_(), Modern_Color::BLUE)), j2xo12 = Modern::words(jrt::lit(u"b")), jrt::concat(j2xo9, jrt::lit(u" "), j2xo10, jrt::lit(u" "), j2xo11, jrt::lit(u" "), j2xo12)));
-	ref<Stream> j2xo13{};
-	ref<Collector> j2xo14{};
-	jrt::nn(jrt::System::out_())->println((j2xo13 = jrt::nn(jrt::nn(jrt::nn(xs)->stream())->filter(jrt::fn<Predicate>([=](ref<Object> v_in) -> bool {
+	int32_t cbj_o1{};
+	ref<Integer> cbj_o2{};
+	int32_t cbj_o3{};
+	jrt::nn(jrt::System::out_())->println((cbj_o1 = Modern::sum(xs), cbj_o2 = jrt::cast<Integer>(jrt::nn(twice)->apply(jrt::box(21))), cbj_o3 = Modern::squares(10), jrt::concat(cbj_o1, jrt::lit(u" "), cbj_o2, jrt::lit(u" "), cbj_o3)));
+	ref<Modern_Point> cbj_o4{};
+	int32_t cbj_o5{};
+	ref<Modern_Point> cbj_o6{};
+	ref<Modern_Point> cbj_o7{};
+	bool cbj_o8{};
+	jrt::nn(jrt::System::out_())->println((cbj_o4 = std::make_shared<Modern_Point>(3, 4), cbj_o5 = jrt::nn(std::make_shared<Modern_Point>(3, 4))->dist2(), cbj_o8 = (cbj_o6 = std::make_shared<Modern_Point>(1, 2), cbj_o7 = std::make_shared<Modern_Point>(1, 2), jrt::nn(cbj_o6)->equals(cbj_o7)), jrt::concat(cbj_o4, jrt::lit(u" "), cbj_o5, jrt::lit(u" "), cbj_o8)));
+	int32_t cbj_o9{};
+	int32_t cbj_o10{};
+	ref<String> cbj_o11{};
+	ref<String> cbj_o12{};
+	jrt::nn(jrt::System::out_())->println((cbj_o9 = Modern::area(std::make_shared<Modern_Sq>(4)), cbj_o10 = Modern::area(std::make_shared<Modern_Circ>(2)), cbj_o11 = Modern::name((Modern_Color::clinit_(), Modern_Color::BLUE)), cbj_o12 = Modern::words(jrt::lit(u"b")), jrt::concat(cbj_o9, jrt::lit(u" "), cbj_o10, jrt::lit(u" "), cbj_o11, jrt::lit(u" "), cbj_o12)));
+	ref<Stream> cbj_o13{};
+	ref<Collector> cbj_o14{};
+	jrt::nn(jrt::System::out_())->println((cbj_o13 = jrt::nn(jrt::nn(jrt::nn(xs)->stream())->filter(jrt::fn<Predicate>([=](ref<Object> v_in) -> bool {
 	ref<Integer> v = jrt::cast<Integer>(v_in);
 	return jrt::unbox<int32_t>(v) % 2 == 0;
-})))->map(jrt::fn<Function>([=](ref<Object> a0) -> ref<Object> { return jrt::String::valueOf(a0); })), j2xo14 = jrt::Collectors::joining(jrt::lit(u",")), jrt::cast<String>(jrt::nn(j2xo13)->collect(j2xo14))));
+})))->map(jrt::fn<Function>([=](ref<Object> a0) -> ref<Object> { return jrt::String::valueOf(a0); })), cbj_o14 = jrt::Collectors::joining(jrt::lit(u",")), jrt::cast<String>(jrt::nn(cbj_o13)->collect(cbj_o14))));
 	ref<Map> m = jrt::make<HashMap>();
 	for (ref<String> w : jrt::in(jrt::nn(jrt::lit(u"x y x z y x"))->split(jrt::lit(u" ")))) {
 		jrt::cast<Integer>(jrt::nn(m)->merge(w, jrt::box(1), jrt::fn<BiFunction>([=](ref<Object> a0, ref<Object> a1) -> ref<Object> { return jrt::box(jrt::Integer_::sum(jrt::unbox<int32_t>(a0), jrt::unbox<int32_t>(a1))); })));

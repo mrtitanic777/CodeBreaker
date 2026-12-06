@@ -204,5 +204,5 @@ CB_TEST("translate.judge.cpp_with_a_host_build", [] {
     CB_CHECK_EQ(r.err, std::string("err"));
     CB_CHECK(contains(harness_seen, "#include \"Hello.h\""));
     CB_CHECK(contains(harness_seen, "Hello::main(JArray<JavaString >());"));
-    CB_CHECK(contains(harness_seen, "j2x_initAll();"));
+    CB_CHECK(contains(harness_seen, "cbj_initAll();"));
 });

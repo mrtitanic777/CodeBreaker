@@ -6,6 +6,7 @@
 #include <iostream>
 #include <map>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "engine/machine_ps2.hpp"
@@ -18,13 +19,13 @@ namespace {
 
 std::filesystem::path samples(const char* console) {
     std::filesystem::path root = cb::testing::beside_checkout("homebrew-samples");
-    if (const auto env = fs::get_env("CB_HOMEBREW_SAMPLES"); env && !env->empty()) root = fs::from_text(*env);
+    if (const auto env = env::path("CB_HOMEBREW_SAMPLES")) root = *env;
     return root / console;
 }
 
 void judge(const verify::lanes::ImageLaneSpec& spec, const std::filesystem::path& file) {
     std::size_t limit = 150;
-    if (const auto env = fs::get_env("CB_PS2_PSP_FUNCTIONS"); env && !env->empty()) limit = static_cast<std::size_t>(std::stoul(*env));
+    if (const auto env = env::get("CB_PS2_PSP_FUNCTIONS"); env && !env->empty()) limit = static_cast<std::size_t>(std::stoul(*env));
     fs::ScopedTempDir dir("cb_ps2_psp_homebrew");
     const verify::lanes::Written w = spec.writer(file, dir.path());
     std::size_t same = 0, runs = 0, seen = 0;
@@ -45,7 +46,7 @@ void judge(const verify::lanes::ImageLaneSpec& spec, const std::filesystem::path
               << " of " << runs << " runs the same;";
     for (const auto& [end, count] : ends) std::cout << " " << end << " " << count << ",";
     std::cout << "\n";
-    if (const auto keep = fs::get_env("CB_PS2_PSP_KEEP"); keep && !keep->empty()) {
+    if (const auto keep = env::get("CB_PS2_PSP_KEEP"); keep && !keep->empty()) {
         fs::make_dirs(fs::from_text(*keep));
         fs::write_file(fs::from_text(*keep) / (file.parent_path().filename().string() + "_" + file.filename().string() + ".s"), fs::read_file(w.source));
     }
@@ -62,7 +63,7 @@ void each(const char* console, const verify::lanes::ImageLaneSpec& spec, bool (*
         if (entry.is_regular_file() && probe(entry.path())) {
             // (a 3 MB stripped module (DOSBox) is written and built in about 3 s now; the assembler's per-reference copy of every label was what took twenty
             // minutes. Anything beyond 8 MB is still left to CB_PS2_PSP_ALL.)
-            if (entry.file_size() > 8000000 && !fs::get_env("CB_PS2_PSP_ALL")) continue;
+            if (entry.file_size() > 8000000 && !env::flag("CB_PS2_PSP_ALL")) continue;
             judge(spec, entry.path());
         }
 }

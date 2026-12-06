@@ -10,6 +10,7 @@
 
 #include "build/tool_folder_scope.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
@@ -90,7 +91,7 @@ std::optional<std::string> environment_value(const std::map<std::string, std::st
     for (const auto& [k, v] : environment) {
         if (text::lower(k) == wanted) value = v;
     }
-    if (!value) value = fs::get_env(name);
+    if (!value) value = env::inherited(name);
     return value;
 }
 
@@ -156,7 +157,7 @@ void install(const char* choice, std::vector<std::pair<std::string, RunFn>> prog
         for (const auto& [name, f] : programs)
             if (program == name) fn = &f;
         if (fn == nullptr) return std::nullopt;
-        if (const auto pick = fs::get_env(choice); pick && *pick == "exe") return std::nullopt;
+        if (const auto pick = env::get(choice); pick && *pick == "exe") return std::nullopt;
         const auto started = std::chrono::steady_clock::now();
         const Run r = (*fn)(std::vector<std::string>(spec.argv.begin() + 1, spec.argv.end()),
                             spec.cwd ? *spec.cwd : stdfs::current_path(), spec.env);

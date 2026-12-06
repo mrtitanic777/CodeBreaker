@@ -26,6 +26,7 @@
 
 #include "core/bytes.hpp"
 #include "source/image_writer.hpp"
+#include "source/x86_dialect.hpp"
 
 namespace cb::source::x64_writer {
 
@@ -49,6 +50,7 @@ struct Image {
     std::string first_entry_name = "start";           // what the first entry is called when it has no name of its own
 };
 
-image_writer::Written write(const Image& image, const std::filesystem::path& folder);
+// `dialect`: MASM (ml64) writes the source in it too, beside the NASM one (Written::masm_source); the rounds are NASM's either way.
+image_writer::Written write(const Image& image, const std::filesystem::path& folder, x86_dialect::Dialect dialect = x86_dialect::Dialect::Nasm);
 
 }  // namespace cb::source::x64_writer

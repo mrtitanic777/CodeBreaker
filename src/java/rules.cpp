@@ -471,7 +471,7 @@ Findings rule_static_init_order(const FileInput& f, const Context&) {
             out.push_back(finding(line_at(f.text, m.start()), Category::Risk, Severity::Med, "static-init-order",
                                   std::format("eager static init `{} = ...` runs in UNDEFINED cross-translation-unit order (it constructs a "
                                               "class or reads another class's statics) -- the static-init-order crash class. Defer it "
-                                              "into initStatics() (run in dependency order by j2x_initAll).",
+                                              "into initStatics() (run in dependency order by cbj_initAll).",
                                               m.group(1)),
                                   clipped(strip(m.whole()), 160)));
         }
@@ -763,11 +763,11 @@ Findings rule_side_effect_in_branch(const FileInput& f, const Context&) {
         // (3) a call/construction that IS the returned value (`return f(x);`) is not a side-effecting STATEMENT -- it just computes
         // the result. Blank the return expressions before the impure test so only a real separate side effect still flags.
         const std::string body_side = return_statement.replace_all(body, " ");
-        if (contains(body, "return") && impure.test(body_side) && !contains(body, "J2X-REVIEW")) {
+        if (contains(body, "return") && impure.test(body_side) && !contains(body, "CBJ-REVIEW")) {
             std::string header(t.substr(m.start(), k - m.start()));
             std::replace(header.begin(), header.end(), '\n', ' ');
             out.push_back(finding(line_at(t, m.start()), Category::Risk, Severity::Low, "side-effect-in-branch",
-                                  "J2X-REVIEW[side-effect-in-branch]: a guarded branch runs an impure statement AND returns -- confirm the "
+                                  "CBJ-REVIEW[side-effect-in-branch]: a guarded branch runs an impure statement AND returns -- confirm the "
                                   "side effect still executes ONLY under this guard (it must never be collapsed/hoisted into an "
                                   "unconditional prelude; the RenderPig class).",
                                   clipped(header, 120)));
@@ -790,9 +790,9 @@ Findings rule_debug_bypass(const FileInput& f, const Context&) {
         const size_t le = f.text.find('\n', m.start());
         const Text line_text = f.text.substr(line_start, (le == kNone ? f.text.size() : le) - line_start);
         // skip lines already routed/annotated
-        if (contains(line_text, "DBG_") || contains(line_text, "J2X-REVIEW") || contains(line_text, "Debug_Printf")) return true;
+        if (contains(line_text, "DBG_") || contains(line_text, "CBJ-REVIEW") || contains(line_text, "Debug_Printf")) return true;
         out.push_back(finding(line_at(f.text, m.start()), Category::Risk, Severity::Low, "debug-bypass",
-                              "J2X-REVIEW[debug-bypass]: raw debug output not routed through Debug.h -- convert to a DBG_* macro so the "
+                              "CBJ-REVIEW[debug-bypass]: raw debug output not routed through Debug.h -- convert to a DBG_* macro so the "
                               "master DEBUG_ENABLED switch governs it (else it stays hot in retail and spams the console).",
                               clipped(strip(line_text), 120)));
         return true;
@@ -923,7 +923,7 @@ Findings rule_leak_dtor_member(const FileInput& f, const Context&) {
             dtor_body = dtor_body.value_or("") + std::string(fn.body);
         } else if (contains_phrase(fn.signature, ctor_phrase)) {
             // the constructor's own locals (`T* v = NULL;` first, `v = new ...` later: the back end's ordered-operand temporaries
-            // j2xoN, a decompiler local) are not members
+            // cbj_oN, a decompiler local) are not members
             std::set<std::string, std::less<>> locals;
             local_pointer.for_each_match(fn.body, [&](const RegexMatch& m) {
                 locals.emplace(m.group(1));
@@ -1162,11 +1162,11 @@ Findings rule_silent_dispatch(const FileInput& f, const Context&) {
         const size_t elseifs = count_else_if_branches(region, var);
         if (elseifs < 1) continue;   // a lone `if` (e.g. `if (rc==A || rc==B)`): not a multi-branch DISPATCH; nothing to fall through
         const size_t branches = elseifs + 1;
-        if (contains(region, "J2X_UNHANDLED") || contains(region, "J2X_NOOP")) continue;   // reports the gap, or explicitly blessed
+        if (contains(region, "CBJ_UNHANDLED") || contains(region, "CBJ_NOOP")) continue;   // reports the gap, or explicitly blessed
         if (terminal_else.test(region)) continue;   // has a terminal else (assume it handles/reports)
         out.push_back(finding(static_cast<std::uint32_t>(i + 1), Category::Risk, Severity::High, "silent-dispatch",
                               std::format("enum dispatch on '{}' ({} cases) falls through SILENTLY on an unhandled value -- the fog-bug class. "
-                                          "End the chain with J2X_UNHANDLED(\"<fn>\", {}), or J2X_NOOP(\"why\") if the silent fall-through is "
+                                          "End the chain with CBJ_UNHANDLED(\"<fn>\", {}), or CBJ_NOOP(\"why\") if the silent fall-through is "
                                           "deliberate.",
                                           var, branches, var),
                               clipped(strip(ln), 160)));

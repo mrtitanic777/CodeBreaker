@@ -12,8 +12,8 @@
 //        PlayRegion(offset,length), LoopRegion(...) } -- miniFormat packs tag/channels/rate/align/bits.
 //   XSB  magic 'KBDS' ... a trailing table of null-terminated CUE NAMES (the sound-event names).
 //
-// What the game plays comes in as a SoundDemand (the sound events and step-sound families its source mentions); the
-// Minecraft project module that scans the source produces it. Three kinds of work live here:
+// What the game plays comes in as a SoundDemand (the sound events and sound families its source mentions); the
+// project module that scans the source produces it. Three kinds of work live here:
 //   * read:   parse_xwb / parse_xsb / dump, and the coverage diff of the cues the game needs against a bank's cues;
 //   * author: the .xap project XACTBLD compiles, its build script, and a direct PCM .xwb writer that needs no XDK;
 //   * source: match each needed cue to the original .ogg files, write the ffmpeg script that decodes them, and run it
@@ -104,7 +104,11 @@ std::string dump(const std::filesystem::path& path);
 // The sounds the converted game plays, as its source mentions them.
 struct SoundDemand {
     std::vector<std::string> sounds;        // sound events: "random.click", "step.grass" (playSound arguments)
-    std::vector<std::string> step_sounds;   // step-sound families: "stone", "grass" (StepSound("stone"))
+    std::vector<std::string> families;      // sound families a program names once and plays in several ways: "stone", "grass"
+    std::vector<std::string> family_prefixes;   // the ways: "step", "dig" -- each family asks for the event <prefix>.<family> (cue <prefix>_<family>)
+    // A way with no samples of its own that plays another's: {"dig", "step"} -- an event "dig.x" with no files takes those of "step.x".
+    std::vector<std::pair<std::string, std::string>> shared_samples;
+    std::string program;                    // the program's name, for the remark in the decode script (for example "Game"); empty: none is named
 };
 
 // Java sound EVENT ('step.grass', 'random.click') -> XACT cue base name ('step_grass', 'random_click'): runs of dots
@@ -112,7 +116,7 @@ struct SoundDemand {
 std::string cue_name(std::string_view event);
 
 // The XACT cues the converted game will request, each with the events that ask for it (in sorted order): one per
-// sound event, plus step_<family> and dig_<family> for every step-sound family. This is the demand side; diff it
+// sound event, plus <prefix>_<family> for every sound family and way of playing it. This is the demand side; diff it
 // against a bank's authored cues to find the silent-audio gaps.
 using Needed = std::map<std::string, std::vector<std::string>>;
 Needed needed_cues(const SoundDemand& demand);
@@ -194,13 +198,14 @@ struct Matched {
 };
 
 struct Match {
+    std::string program;               // the demand's program name (the decode script's remark)
     std::map<std::string, Matched> matched;                    // cue -> its source
     std::map<std::string, std::vector<std::string>> missing;   // cue -> events, with no source file
     std::size_t index_keys = 0;
 };
 
-// Map each needed cue to the original .ogg files that supply it. Handles two early-Minecraft quirks: `dig.*` reuses
-// the `step.*` samples (no separate dig oggs), and multi-word leaf names are stored with an underscore
+// Map each needed cue to the original .ogg files that supply it. Handles two quirks of early games: a way of playing a family that has no
+// samples of its own takes another's (the demand's shared_samples), and multi-word leaf names are stored with an underscore
 // (door_close.ogg) rather than in a subfolder.
 Match match_sources(const SoundDemand& demand, const std::filesystem::path& resources_dir);
 
@@ -224,7 +229,8 @@ void clean_audio_intermediates(const std::filesystem::path& out_dir);
 // (calm1/2/3) to match XactAudio's playlist, in the Music category. Writes music_convert.bat (ogg -> wav), music.xap and
 // music_banks.bat. Returns the tracks found (empty, and nothing written, when none is).
 std::vector<std::string> build_music(const std::filesystem::path& out_dir, const std::filesystem::path& resources_dir,
-                                     const std::vector<std::string>& tracks = {"calm1", "calm2", "calm3"});
+                                     const std::vector<std::string>& tracks = {"calm1", "calm2", "calm3"},
+                                     const std::string& program = {});
 
 // ---- running the build --------------------------------------------------------------------------------------
 

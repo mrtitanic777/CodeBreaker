@@ -11,6 +11,7 @@
 #include <windows.h>
 #endif
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "dotnet/decompiler/metadata/universal_assembly_resolver.hpp"
 #include "dotnet/decompiler/util/dotnet_path.hpp"
@@ -26,7 +27,7 @@ namespace path = util::path;
 // An environment variable's value ("" when it is not set).
 std::string get_environment_variable(const char* name) {
     std::string result;
-    if (const auto value = fs::get_env(name)) result = *value;
+    if (const auto value = env::get(name)) result = *value;
     return result;
 }
 
@@ -72,7 +73,7 @@ std::string reference_assemblies_path() {
     return path::combine(program_files, "Reference Assemblies\\Microsoft\\Framework");
 }
 
-std::string framework_path() { return path::combine(get_environment_variable("windir"), "Microsoft.NET\\Framework"); }
+std::string framework_path() { return path::combine(get_environment_variable("WINDIR"), "Microsoft.NET\\Framework"); }
 
 std::optional<std::string> find_xml_documentation(const std::string& assembly_file_name, metadata::TargetRuntime runtime) {
     const std::string reference_assemblies = reference_assemblies_path();

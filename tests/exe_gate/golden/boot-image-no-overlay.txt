@@ -1,0 +1,5 @@
+exit: 2
+--- stdout
+--- files
+--- stderr (not compared)
+codebreaker: boot-image: no overlay (.OVL) beside '<repo>/src/formats/testdata/choice.com'

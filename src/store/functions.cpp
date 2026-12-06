@@ -1,5 +1,6 @@
 #include "store/functions.hpp"
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
 
@@ -12,12 +13,12 @@ bool is_set(const std::optional<std::filesystem::path>& path) { return path && !
 }  // namespace
 
 std::filesystem::path default_path(const std::filesystem::path& state) {
-    if (const auto env = fs::get_env("CB_FUNCTIONS_DB"); env && !env->empty()) return fs::from_text(*env);
+    if (const auto env = env::path("CB_FUNCTIONS_DB")) return *env;
     return state / "functions.sqlite";
 }
 
 std::filesystem::path databases_folder(const std::filesystem::path& state, const std::optional<std::filesystem::path>& path, std::optional<bool> own) {
-    const auto env = fs::get_env("CB_FUNCTIONS_DB");
+    const auto env = env::get("CB_FUNCTIONS_DB");
     const bool has_own = own.value_or(is_set(path) || (env && !env->empty()));
     if (!has_own) return state / "db";
     const std::filesystem::path index = std::filesystem::absolute(is_set(path) ? *path : default_path(state)).lexically_normal();

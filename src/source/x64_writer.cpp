@@ -434,7 +434,7 @@ bool nasm_label(const std::string& name) {
 
 }  // namespace
 
-iw::Written write(const Image& image, const std::filesystem::path& folder) {
+iw::Written write(const Image& image, const std::filesystem::path& folder, x86_dialect::Dialect dialect) {
     fs::make_dirs(folder);
     const Flow flow(image);
     std::vector<std::uint32_t> entries = image.entries;
@@ -491,8 +491,15 @@ iw::Written write(const Image& image, const std::filesystem::path& folder) {
     r.image_bytes = image.file.size();
     for (const auto& [at, insn] : code) r.code_bytes += insn.size;
     flat_rounds::FlatOptions options;
+    options.dialect = dialect;
     flat_rounds::FlatResult<std::uint32_t> flat = flat_rounds::flat(image.file, source, folder, image.name, options);
     r.source = flat.source;
+    if (flat.masm) {
+        r.masm_source = flat.masm->source;
+        r.masm_note = flat.masm->verified ? "checked: x86asm's MASM mode gives back every instruction as NASM did" : "not checked as a whole";
+        if (flat.masm->as_bytes) r.masm_note += std::format("; {} instructions as bytes", flat.masm->as_bytes);
+        if (!flat.masm->note.empty()) r.masm_note += "; " + flat.masm->note;
+    }
     r.linked = flat.image.has_value();
     r.same = flat.same;
     r.built = flat.image;

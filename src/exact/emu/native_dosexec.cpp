@@ -2,22 +2,20 @@
 
 #include "core/dynlib.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
 
 namespace cb::exact::emu::native_dosexec {
 
 bool switched_off() {
-    const auto v = fs::get_env("CB_NATIVE_DOSEXEC");
-    if (!v) return false;
-    const std::string s = text::lower(text::trim(*v));
-    return s == "0" || s == "off" || s == "no" || s == "false";
+    return !env::flag("CB_NATIVE_DOSEXEC", true);
 }
 
 dos::Limits limits_from_environment(double fast_limit) {
     dos::Limits l;
     l.fast_limit = fast_limit;
-    if (const auto v = fs::get_env("DOSRUN_DPMI_LIMIT")) {
+    if (const auto v = env::get("DOSRUN_DPMI_LIMIT")) {
         try {
             std::size_t used = 0;
             const double seconds = std::stod(*v, &used);
@@ -25,16 +23,16 @@ dos::Limits limits_from_environment(double fast_limit) {
         } catch (const std::exception&) {   // not a number: the default stands
         }
     }
-    if (const auto v = fs::get_env("DOSRUN_DRIVE"))
+    if (const auto v = env::get("DOSRUN_DRIVE"))
         if (const auto drive = text::parse_int<int>(text::trim(*v), 10)) l.drive = *drive;
-    if (const auto v = fs::get_env("DOSRUN_DEBUG")) l.debug = !v->empty();
+    l.debug = env::flag("DOSRUN_DEBUG");
     return l;
 }
 
 Places locate(const config::Config& config) {
     Places p;
     const std::filesystem::path root = config.checkout_root();
-    if (const auto env = fs::get_env("CB_UNICORN_DLL"); env && !env->empty()) {
+    if (const auto env = env::get("CB_UNICORN_DLL"); env && !env->empty()) {
         p.unicorn = fs::from_text(*env);
         return p;
     }

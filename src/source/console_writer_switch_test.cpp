@@ -4,7 +4,7 @@
 #include "formats/nro.hpp"
 #include "source/console_writer.hpp"
 
-#include "build/a64_asm.hpp"
+#include "source/a64_asm.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "formats/nro_test_image.hpp"
@@ -100,7 +100,7 @@ CB_TEST("source.console_writer.switch.an_edited_source_builds_a_different_progra
     const std::size_t at = text.find("add x9, x9, #1");
     CB_CHECK(at != std::string::npos);
     text.replace(at, 14, "add x9, x9, #2");
-    const Bytes edited = build::a64_asm::build(text, dir.path() / "out").data;
+    const Bytes edited = source::a64_asm::build(text, dir.path() / "out").data;
     CB_CHECK_EQ(edited.size(), formats::nro::test_image::nro_bytes().size());
     CB_CHECK(edited != formats::nro::test_image::nro_bytes());
 });

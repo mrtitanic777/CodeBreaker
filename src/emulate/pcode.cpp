@@ -5,6 +5,7 @@
 #include <format>
 
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
 
@@ -197,7 +198,7 @@ const Lifted* Lifter::lift(ByteView code, std::uint64_t offset) {
 PcodeConfig PcodeConfig::from_environment(const std::filesystem::path& decompiler_bin,
                                           const std::filesystem::path& languages) {
     PcodeConfig c;
-    const std::optional<std::string> env = fs::get_env("CB_PCODECHECK");
+    const std::optional<std::string> env = env::get("CB_PCODECHECK");
     c.exe = (env && !env->empty()) ? std::filesystem::path(*env) : decompiler_bin / fs::program_file("pcodecheck");
     c.languages = languages;
     return c;

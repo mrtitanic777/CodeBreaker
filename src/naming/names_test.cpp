@@ -7,7 +7,7 @@
 // Namer; the .SYM files of a name are tried in the order of their paths; a damaged .SYM or CodeView block gives no names.
 #include "naming/names.hpp"
 
-#include "analyze/function_evidence.hpp"
+#include "engine/analysis/function_evidence.hpp"
 #include "knowledge/store.hpp"
 #include "store/knowledge_bodies.hpp"
 #include "store/knowledge_proposals.hpp"
@@ -391,7 +391,8 @@ CB_TEST("naming.names.debug_symbols_are_used_only_for_the_build_they_are_of", []
     CB_CHECK_EQ(debug.at(at(2, 0x100)).source, "LZEXPAND.SYM");
     CB_CHECK_EQ(debug.at(at(2, 0x180)).name, "Other");
     CB_CHECK(debug.contains(at(2, 0)));   // (the exports are named too; the export table is the better source, see own_names)
-    CB_CHECK(!debug.contains(at(4, 0x40)));   // segment 4: LZSTART sits at 4:0000 in the module too, but one is not two: not enough to show it is the build's
+    // segment 4: one export is not enough by itself, but segment 2 shows the file is the build's, and LZSTART sits at 4:0000 in the module too
+    CB_CHECK(debug.contains(at(4, 0x40)));
     // the file names the object each segment came from: only where the segment is named after one, and it is not a plain segment
     const auto& files = namer.source_files(w.lz16);
     CB_CHECK_EQ(files.at(at(2, 0x100)), "lzcode");
@@ -400,6 +401,30 @@ CB_TEST("naming.names.debug_symbols_are_used_only_for_the_build_they_are_of", []
     const auto own = namer.own_names(w.lz16);
     CB_CHECK(own.at(at(2, 0)) == (nm::NameSource{"LZINIT", "export"}));
     CB_CHECK(own.at(at(2, 0x100)) == (nm::NameSource{"Helper", "debug symbols (LZEXPAND.SYM)"}));
+    // a segment an export of which is elsewhere in the module names nothing, though the file is the build's
+    w.put_reference("LZEXPAND.SYM", sym_file({{2, "_LZCODE", {{0x0, "LZINIT"}, {0x2EE, "LZSEEK"}, {0x3D6, "LZREAD"}, {0x100, "_Helper"}}, false},
+                                              {4, "_TEXT", {{0x10, "LZSTART"}, {0x40, "_Stub"}}, false}}));
+    cb::naming::names::Namer moved(w.services());
+    CB_CHECK(moved.debug_names(w.lz16).contains(at(2, 0x100)));
+    CB_CHECK(!moved.debug_names(w.lz16).contains(at(4, 0x40)));
+});
+
+CB_TEST("naming.names.the_symbols_of_the_data_segment_name_its_variables", [] {
+    World w;
+    // lzexpand.dll's automatic data segment is its segment 12; the file is the build's (segment 2's exports agree), so its variables are named
+    w.put_reference("LZEXPAND.SYM", sym_file({{2, "_LZCODE", {{0x0, "LZINIT"}, {0x2EE, "LZSEEK"}, {0x3D6, "LZREAD"}, {0x100, "_Helper"}}, false},
+                                              {12, "DGROUP", {{0x10, "_cbBuffer"}, {0x12, "_hBuffer"}}, false}}));
+    cb::naming::names::Namer namer(w.services());
+    const nm::ModuleNames got = namer.of_module(w.lz16);
+    CB_CHECK_EQ(got.data.size(), 2U);
+    CB_CHECK_EQ(got.data[0].key, "12:0010");
+    CB_CHECK_EQ(got.data[0].name, "cbBuffer");
+    CB_CHECK_EQ(got.data[0].source, "debug symbols (LZEXPAND.SYM)");
+    CB_CHECK_EQ(got.data[1].name, "hBuffer");
+    for (const nm::FunctionName& f : got.functions) CB_CHECK(f.name != "Helper" || f.key == "2:0100");   // (a function's symbol is no variable)
+    // no symbol file: no variables
+    World bare;
+    CB_CHECK(cb::naming::names::Namer(bare.services()).of_module(bare.lz16).data.empty());
 });
 
 CB_TEST("naming.names.symbols_of_another_build_name_nothing", [] {
@@ -747,7 +772,7 @@ CB_TEST("naming.names.the_command_refuses_what_it_cannot_do", [] {
 
 namespace {
 
-// The knowledge base's body store and proposal store over a folder of their own, and the real facts of a module (analyze/function_evidence).
+// The knowledge base's body store and proposal store over a folder of their own, and the real facts of a module (engine/analysis/function_evidence).
 struct ProposingWorld {
     World w;
     cb::knowledge::Store kb{w.dir.path() / "db" / "knowledge.v2.sqlite", cb::knowledge::DataFolders::under(stdfs::path(CB_SOURCE_DIR).parent_path())};
@@ -764,9 +789,9 @@ struct ProposingWorld {
     }
     static std::vector<cb::symbols::FunctionEvidence> evidence(const stdfs::path& module) {
         static const cb::fs::ScopedTempDir state("names-evidence");   // (the 16-bit description's work files go under it)
-        cb::analyze::report::Environment environment;
+        cb::engine::analysis::report::Environment environment;
         environment.state = state.path();
-        return cb::analyze::function_evidence::of_module(module, environment);
+        return cb::engine::analysis::function_evidence::of_module(module, environment);
     }
     cb::naming::proposals::Proposals::Services proposing(cb::naming::names::Namer& namer) {
         return {namer, proposals, *w.corpus, [](const stdfs::path& module) { return evidence(module); }};

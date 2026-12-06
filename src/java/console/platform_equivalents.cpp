@@ -62,7 +62,7 @@ constexpr Equiv kFileio[] = {
     {"DataInputStream", "(pure big-endian byte codec -- no XDK)", "(none)", Status::Real, "", {}},
 };
 constexpr Equiv kCompression[] = {
-    {"Inflater", "NO XDK zlib -- bundled puff.c (Inflate.cpp: zlibInflate/rawInflate)", "(bundled)", Status::Real, "XMemDecompress (xcompress.lib) is LZX, NOT zlib -- WRONG format for Minecraft chunks. Use puff.", {}},
+    {"Inflater", "NO XDK zlib -- bundled puff.c (Inflate.cpp: zlibInflate/rawInflate)", "(bundled)", Status::Real, "XMemDecompress (xcompress.lib) is LZX, NOT zlib -- WRONG format for the game's chunks. Use puff.", {}},
     {"InflaterInputStream", "puff.c zlibInflate over the wrapped stream", "(bundled)", Status::Stub, "", {}},
     {"GZIPInputStream", "puff.c gzipInflate (Inflate.cpp)", "(bundled)", Status::Stub, "level.dat/player.dat/chunk NBT read path -- still a no-op, so world load reads empty NBT.", {}},
     {"GZIPOutputStream", "gzipDeflateStored (Inflate.cpp -- valid gzip via STORED blocks)", "(bundled)", Status::Stub, "level.dat/player.dat write path -- no-op, so world never persists.", {}},
@@ -72,7 +72,7 @@ constexpr Equiv kNetwork[] = {
     {"Socket", "XNetStartup(BYPASS_SECURITY) + socket/connect/send/recv (Winsock)", "xnet.lib", Status::Real, "Socket.reference: real XNet TCP; setsockopt 0x5801/0x5802 to talk to a PC (insecure) server.", {}},
     {"InetAddress", "XNetDnsLookup / XNetGetTitleXnAddr", "xnet.lib", Status::Real, "", {}},
     {"URL", "XHttpOpen / XHttpConnect / XHttpSendRequest / XHttpReceiveResponse", "xhttp.lib", Status::Stub, "LIVE: NetClientHandler online-mode auth (joinserver) -> openStream NULL -> online-mode servers reject login.", {}},
-    {"HttpURLConnection", "XHttp*", "xhttp.lib", Status::Dead, "Only the minecraft.net asset/skin downloader -- dead offline.", {}},
+    {"HttpURLConnection", "XHttp*", "xhttp.lib", Status::Dead, "Only the game's own asset/skin downloader -- dead offline.", {}},
 };
 constexpr Equiv kMemory[] = {
     {"Runtime", "GlobalMemoryStatus (MEMORYSTATUS) / MmQueryStatistics", "xboxkrnl.exe", Status::Real, "freeMemory/totalMemory/maxMemory -> physical pool. Replaces the diagnostic operator-new counters.", {}},
@@ -82,7 +82,7 @@ constexpr Equiv kConcurrency[] = {
 };
 constexpr Equiv kUser[] = {
     {"Session", "XamUserGetName / XamUserGetSigninState (gamertag)", "xam.lib", Status::Real, "Session username seeded from the signed-in gamertag (XboxUser).", {}},
-    {"StatFileWriter", "XUserWriteAchievements (achievement unlock) -- NOT the minecraft.net stats sync", "xam.lib", Status::Stub, "Local stats accumulate; the online sync is dead. Achievements go via the XLAST/SPA seam.", {}},
+    {"StatFileWriter", "XUserWriteAchievements (achievement unlock) -- NOT the game's online stats sync", "xam.lib", Status::Stub, "Local stats accumulate; the online sync is dead. Achievements go via the XLAST/SPA seam.", {}},
 };
 constexpr Equiv kImage[] = {
     {"BufferedImage", "D3DXCreateTextureFromFileInMemoryEx / D3DXLoadSurfaceFromMemory", "d3dx9.lib", Status::Real, "Real ARGB int buffer; texture pixel ops + screenshots. getRaster()->empty (dead skin decode).", {}},

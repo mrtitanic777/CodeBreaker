@@ -27,6 +27,7 @@ namespace cb::formats::ne {
 inline constexpr std::uint16_t kPreload = 0x0040;    // segment / resource flag: loaded at start (else on demand)
 inline constexpr std::uint16_t kRelocInfo = 0x0100;  // segment flag: relocation records follow its data
 inline constexpr std::uint16_t kSegmentData = 0x0001;
+inline constexpr std::uint16_t kDiscardable = 0x1000;  // segment / resource flag: may be thrown away and loaded again
 
 // The header's fields. Offsets ending in _tab are relative to the start of the NE header.
 struct Header {
@@ -181,6 +182,20 @@ bool is_32bit_code(const Header& header, const Segment& segment);
 // The same from files; `overlay` defaults to the file of the same name ending .OVL beside `resident`.
 std::vector<std::pair<std::string, Module>> open_boot_image_files(const std::filesystem::path& resident,
                                                                   const std::optional<std::filesystem::path>& overlay = std::nullopt);
+
+// A Windows 1.x boot image: what WIN100.BIN and WIN100.OVL hold.
+struct BootImage {
+    Bytes resident, overlay;
+};
+
+// The boot image of `modules` (one-file NE executables, in the order of the chain), laid out as Setup lays one out -- the inverse of
+// open_boot_image. Each module's header follows the one before it in the resident file (its alignment 4, its CRC field the next header's
+// paragraph), then the module's preloaded segments and resources; the overlay holds, module by module, the non-resident names, the
+// demand-loaded segments, a copy of each preloaded discardable segment (its paragraph where the minimum allocation was, its length raised to
+// that allocation) and of every resource (a preloaded one's paragraph in its handle). A program's preloaded data is made discardable (the
+// MS-DOS Executive's). What is no module's comes from the original image `resident` + `overlay`: the loader's stub before the first header,
+// the overlay's head (the path Setup wrote it to) and the record that ends the chain.
+BootImage fuse_boot_image(ByteView resident, ByteView overlay, const std::vector<Bytes>& modules);
 
 // The predefined resource type's name ("CURSOR" ... "VERSION"), or nullptr.
 const char* resource_type_name(std::uint16_t id);

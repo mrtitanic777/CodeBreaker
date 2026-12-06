@@ -17,6 +17,7 @@
 #include <nlohmann/json.hpp>
 
 #include "core/crypto.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/testing.hpp"
@@ -478,7 +479,7 @@ CB_TEST("xna.port.build_fixes_and_builds_again", [] {
     const stdfs::path util = p.root() / "build" / "port" / "src" / "Tetris" / "Util.cs";
     const stdfs::path bin = p.dir.path() / "bin";
     write_fake_dotnet(bin, util);
-    const std::string old_path = cb::fs::get_env("PATH").value_or("");
+    const std::string old_path = cb::env::get("PATH").value_or("");
     cfs::ScopedEnv path("PATH", bin.string() + ";" + old_path);
     const cb::store::converted::Project project(p.root());
     const port::BuildResult r = port::build(project, p.tools, p.hooks);
@@ -508,7 +509,7 @@ CB_TEST("xna.port.build_that_cannot_be_fixed_lists_the_errors", [] {
                     "echo C:\\p\\B.cs(2,2): error CS0103: The name 'y' does not exist [x.csproj]\r\n"
                     "echo C:\\p\\B.cs(3,3): error CS0246: The type 'Z' was not found [x.csproj]\r\n"
                     "exit /b 1\r\n");
-    cfs::ScopedEnv path("PATH", bin.string() + ";" + cb::fs::get_env("PATH").value_or(""));
+    cfs::ScopedEnv path("PATH", bin.string() + ";" + cb::env::get("PATH").value_or(""));
     const cb::store::converted::Project project(p.root());
     const port::BuildResult r = port::build(project, p.tools, p.hooks);
     CB_CHECK(!r.ok && !r.exe);
@@ -529,7 +530,7 @@ CB_TEST("xna.port.main_prints_what_happened", [] {
     PortProject p;
     const stdfs::path bin = p.dir.path() / "bin";
     cfs::write_text(bin / "dotnet.cmd", "@echo off\r\necho C:\\p\\A.cs(1,1): error CS0103: The name 'x' does not exist [x.csproj]\r\nexit /b 1\r\n");
-    cfs::ScopedEnv path("PATH", bin.string() + ";" + cb::fs::get_env("PATH").value_or(""));
+    cfs::ScopedEnv path("PATH", bin.string() + ";" + cb::env::get("PATH").value_or(""));
     const cb::store::converted::Store store(p.dir.path() / "Converted");
     {
         cb::testing::CapturedStd cap;

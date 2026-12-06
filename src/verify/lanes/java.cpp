@@ -122,7 +122,7 @@ std::optional<stdfs::path> JavaLane::precompile(const stdfs::path& cxx, const st
     if (compiler != "g++" && !compiler.ends_with("-g++") && !compiler.starts_with("g++-")) return std::nullopt;
     const stdfs::path folder = work / "pch";
     fs::make_dirs(folder);
-    const stdfs::path head = folder / "j2x_pch.h";
+    const stdfs::path head = folder / "cbj_pch.h";
     java::textutil::write_text(head, "#include \"stdafx.h\"\n#include \"JavaRT.h\"\n");
     process::ProcessSpec spec;
     spec.argv = {fs::to_text(cxx)};

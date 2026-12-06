@@ -799,7 +799,7 @@ bool ClassWriter::method_to_java(ClassNode* node, const StructMethod* mt, TextBu
                 throws_exceptions = true;
                 buffer.append(" throws ");
 
-                if (attr_exc == nullptr) throw std::runtime_error("NullPointerException");
+                if (attr_exc == nullptr) throw std::runtime_error("a value is missing");
                 for (std::size_t i = 0; i < attr_exc->throws_exceptions().size(); ++i) {
                     if (i > 0) buffer.append(", ");
                     if (descriptor && !descriptor->exceptions.empty()) {

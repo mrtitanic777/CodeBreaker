@@ -9,8 +9,8 @@
 #include <string>
 #include <vector>
 
-#include "analyze/function_evidence.hpp"
-#include "analyze/origin.hpp"
+#include "engine/analysis/function_evidence.hpp"
+#include "decompile/origin.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
@@ -45,13 +45,13 @@ public:
     NameFacts(const config::Config& config, std::shared_ptr<base::Corpus> corpus) : config_(config), corpus_(std::move(corpus)) {}
 
     std::vector<symbols::FunctionEvidence> evidence(const stdfs::path& module) {
-        analyze::report::Environment e;
+        engine::analysis::report::Environment e;
         base::Corpus& corpus = *corpus_;
         e.retail = [&corpus](std::string_view name) -> std::optional<stdfs::path> { return corpus.retail(name); };
         e.sha = [&corpus](const stdfs::path& path) { return corpus.sha(path); };
         e.state = config_.state();
         e.knowledge = &kit().decompiler().context().environment->knowledge();
-        return analyze::function_evidence::of_module(module, e);
+        return engine::analysis::function_evidence::of_module(module, e);
     }
 
     std::map<std::uint64_t, std::string> decompile(const stdfs::path& module, std::span<const std::uint64_t> starts) {
@@ -155,7 +155,7 @@ std::vector<cli::Command> state_commands(const config::Config& config, const std
     }
 
     // origin <module> [--list]
-    out.push_back(analyze::origin::command(analyze::origin::Environment{
+    out.push_back(decompile::origin::command(decompile::origin::Environment{
         .retail = [corpus](std::string_view name) { return corpus->retail(name); }, .scratch = config.state() / "origin", .knowledge = nullptr}));
 
     // driver-services [--generate] [FILE ...]

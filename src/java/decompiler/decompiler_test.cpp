@@ -1,7 +1,7 @@
-// Tests of the whole decompiler: a jar decompiled with RetroMCP's options gives, class for class, the text the original Fernflower gives. The golden
+// Tests of the whole decompiler: a jar decompiled with the original tool's options gives, class for class, the text the original Fernflower gives. The golden
 // (testdata/java/gradle-wrapper) is the original's own output: fernflower-ordered.jar (testdata/oracle/README.txt) run as
 //     java -cp fernflower-ordered.jar de.fernflower.main.decompiler.ConsoleDecompiler -nco=1 -rbr=0 -asc=1 -ovr=0 -dgs=1 -ind=<tab> <jar> <out>
-// and its .java entries unpacked. RetroMCP's own jar (585 classes; the build the golden was made of, work/fernflower-src/retromcp.jar) is checked the
+// and its .java entries unpacked. The original tool's own jar (585 classes; the build the golden was made of, work/fernflower-src/workspace_tool.jar) is checked the
 // same way when its golden is in work/fernflower-src/golden.
 #include "java/decompiler/decompiler.hpp"
 
@@ -14,7 +14,7 @@
 namespace cb::java::decompiler {
 namespace {
 
-DecompileRequest retromcp_request(const std::filesystem::path& jar) {
+DecompileRequest workspace_tool_request(const std::filesystem::path& jar) {
     DecompileRequest req;
     req.sources.push_back(jar);
     req.options = {{"nco", "1"}, {"rbr", "0"}, {"asc", "1"}, {"ovr", "0"}, {"dgs", "1"}, {"ind", "\t"}, {"nls", "0"}};   // (the goldens were written on Windows: CRLF)
@@ -43,7 +43,7 @@ int check_against(const DecompileResult& res, const std::filesystem::path& golde
 }
 
 CB_TEST("java.decompiler.decompile.a_jar_decompiles_as_the_original_decompiles_it", [] {
-    const DecompileResult res = decompile(retromcp_request(testing::data_path("java/decompiler/testdata/jar/gradle-wrapper.jar")));
+    const DecompileResult res = decompile(workspace_tool_request(testing::data_path("java/decompiler/testdata/jar/gradle-wrapper.jar")));
     int total = 0;
     const int same = check_against(res, testing::data_path("java/decompiler/testdata/java/gradle-wrapper"), total);
     CB_CHECK_EQ(total, 31);
@@ -52,11 +52,11 @@ CB_TEST("java.decompiler.decompile.a_jar_decompiles_as_the_original_decompiles_i
     CB_CHECK(res.java_texts().size() == 31u);
 });
 
-CB_TEST("java.decompiler.decompile.retromcp_jar_as_the_original", [] {
-    const std::filesystem::path golden = testing::data_path("../work/fernflower-src/golden/retromcp");
+CB_TEST("java.decompiler.decompile.workspace_tool_jar_as_the_original", [] {
+    const std::filesystem::path golden = testing::data_path("../work/fernflower-src/golden/workspace_tool");
     std::error_code ec;
-    if (!std::filesystem::is_directory(golden, ec)) throw cb::testing::Skipped("needs the big golden in work/fernflower-src/golden/retromcp (made as the small one)");
-    const DecompileResult res = decompile(retromcp_request(testing::data_path("../work/fernflower-src/retromcp.jar")));   // (the jar the golden was made of)
+    if (!std::filesystem::is_directory(golden, ec)) throw cb::testing::Skipped("needs the big golden in work/fernflower-src/golden/workspace_tool (made as the small one)");
+    const DecompileResult res = decompile(workspace_tool_request(testing::data_path("../work/fernflower-src/workspace_tool.jar")));   // (the jar the golden was made of)
     int total = 0;
     const int same = check_against(res, golden, total);
     CB_CHECK_EQ(total, 585);

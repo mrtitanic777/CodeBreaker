@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <format>
 
-#include "analyze/origin.hpp"
+#include "decompile/origin.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
@@ -13,9 +13,10 @@
 #include "formats/pe.hpp"
 #include "formats/pe_functions.hpp"
 #include "naming/workbench.hpp"
-#include "source/assembly.hpp"
+#include "build/assembly.hpp"
 #include "verify/lanes/win16.hpp"
 #include "verify/lanes/win32.hpp"
+#include "symbols/knowledge_tables.hpp"
 
 namespace cb::engine {
 
@@ -170,11 +171,11 @@ build::module::Services LaneKit::module_services() {
     {
         std::lock_guard hold(i.lock);
         if (!i.prober_) {
-            source::assembly::Tools t;
+            build::assembly::Tools t;
             t.wasm = ow.tool("wasm");
             t.wlink = ow.tool("wlink");
             t.env = ow.environment(toolchain::watcom::Target::Win32);
-            i.prober_ = std::make_unique<source::assembly::Prober>(t, config.state() / "assembly_probes.json");
+            i.prober_ = std::make_unique<build::assembly::Prober>(t, config.state() / "assembly_probes.json");
         }
     }
 
@@ -219,7 +220,7 @@ build::module::Services LaneKit::module_services() {
     };
     s.origins16 = [&env, work = scratch() / "origin16"](const stdfs::path& file, const std::map<std::int64_t, std::string>& by_va) {
         const formats::ne::Module ne = formats::ne::Module::open_file(file);
-        const analyze::origin::Result r = analyze::origin::module16(ne, work / fs::to_text(file.filename()), env.knowledge(), &by_va);
+        const decompile::origin::Result r = decompile::origin::module16(ne, work / fs::to_text(file.filename()), env.knowledge(), &by_va);
         return r.functions;
     };
     s.functions32 = [](const stdfs::path& file) {
@@ -236,7 +237,7 @@ build::module::Services LaneKit::module_services() {
             emulate::emulator::Environment tracer_env;
             tracer_env.resolve = [&corpus](std::string_view name) { return corpus.resolve(name); };
             tracer_env.prototype = [&kb](std::string_view name) -> std::optional<symbols::prototypes::Prototype> {
-                const symbols::prototypes::Prototype* p = kb.prototype("win32", name);
+                const symbols::prototypes::Prototype* p = symbols::prototype(kb, "win32", name);
                 return p != nullptr ? std::optional<symbols::prototypes::Prototype>(*p) : std::nullopt;
             };
             emulate::emulator::Tracer tracer(std::move(tracer_env));
@@ -318,15 +319,38 @@ build::module::Services LaneKit::module_services() {
                 }
                 if (f.source != "export") continue;
                 // (by the headers' spelling: a 16-bit export's name is in capitals, LZSEEK for LZSeek)
-                const symbols::prototypes::Prototype* p = kb.prototype("win16", f.name);
-                if (p == nullptr) p = kb.prototype("win16", kb.spelling(f.name));
+                const symbols::prototypes::Prototype* p = symbols::prototype(kb, "win16", f.name);
+                if (p == nullptr) p = symbols::prototype(kb, "win16", symbols::spelling(kb, f.name));
                 if (p != nullptr) {
                     std::vector<std::pair<std::string, std::string>> params;
                     for (const symbols::prototypes::Parameter& a : p->parameters) params.emplace_back(a.type, a.name);
+                    std::string header = p->header;
+                    // the 16-bit headers (OpenWatcom's, the Windows 1 SDK's) leave most parameters unnamed: the Windows SDK's declaration of
+                    // the same function names them, where it has as many (its ANSI form for one of text: LoadString, LoadStringA); the 16-bit
+                    // types stay, they say the words
+                    if (std::ranges::any_of(params, [](const auto& a) { return a.second.empty(); })) {
+                        const std::string proper = symbols::spelling(kb, f.name);
+                        const symbols::prototypes::Prototype* sdk_proto = symbols::prototype(kb, "win64", proper);
+                        if (sdk_proto == nullptr) sdk_proto = symbols::prototype(kb, "win64", proper + "A");
+                        if (sdk_proto != nullptr && sdk_proto->parameters.size() == params.size()) {
+                            bool filled = false;
+                            for (std::size_t k = 0; k < params.size(); ++k)
+                                if (params[k].second.empty() && text::is_identifier(sdk_proto->parameters[k].name)) {
+                                    params[k].second = sdk_proto->parameters[k].name;
+                                    filled = true;
+                                }
+                            if (filled) header += " (names: " + sdk_proto->header + ")";
+                        }
+                    }
                     out.parameters[f.name] = std::move(params);
-                    out.headers[f.name] = p->header;
+                    out.headers[f.name] = header;
                 }
             }
+            for (const symbols::names::FunctionName& g : named.data)
+                if (text::is_identifier(g.name)) {
+                    out.globals[text::lower(g.key)] = g.name;
+                    out.sources[text::lower(g.key)] = g.source;
+                }
             for (const symbols::names::ImportName& i : named.imports)
                 if (i.ordinal && text::is_identifier(i.name)) {
                     out.imports[{text::upper(i.module), *i.ordinal}] = i.name;

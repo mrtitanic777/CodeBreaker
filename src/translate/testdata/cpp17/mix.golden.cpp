@@ -132,9 +132,9 @@ Mix::Mix() {
 
 int32_t Mix::fib(int32_t n) {
 	clinit_();
-	int32_t j2xo1{};
-	int32_t j2xo2{};
-	return (n < 2 ? n : (j2xo1 = Mix::fib(n - 1), j2xo2 = Mix::fib(n - 2), j2xo1 + j2xo2));
+	int32_t cbj_o1{};
+	int32_t cbj_o2{};
+	return (n < 2 ? n : (cbj_o1 = Mix::fib(n - 1), cbj_o2 = Mix::fib(n - 2), cbj_o1 + cbj_o2));
 }
 
 int32_t Mix::sw(int32_t k) {
@@ -163,11 +163,11 @@ int32_t Mix::sw(int32_t k) {
 ref<String> Mix::name(ref<String> s) {
 	clinit_();
 	{
-		ref<String> j2x_s2 = (s);
+		ref<String> cbj_s2 = (s);
 		{
-			if (jrt::nn(jrt::lit(u"a"))->equals(j2x_s2)) {
+			if (jrt::nn(jrt::lit(u"a"))->equals(cbj_s2)) {
 				return jrt::lit(u"alpha");
-			} else if (jrt::nn(jrt::lit(u"b"))->equals(j2x_s2)) {
+			} else if (jrt::nn(jrt::lit(u"b"))->equals(cbj_s2)) {
 				return jrt::lit(u"beta");
 			} else {
 				return jrt::lit(u"other");
@@ -210,19 +210,19 @@ void Mix::main(ref<Array<ref<String>>> args) {
 	clinit_();
 	auto m = std::make_shared<Mix>();
 	auto in = [&] { auto o_ = std::make_shared<Mix_Inner>(); o_->outer_ = jrt::nonnull(m); o_->ctor_(3); return o_; }();
-	int32_t j2xo1{};
-	int32_t j2xo2{};
-	int32_t j2xo3{};
-	int32_t j2xo4{};
-	int32_t j2xo5{};
-	ref<String> j2xo6{};
-	ref<String> j2xo7{};
-	jrt::nn(jrt::System::out_())->println((j2xo1 = jrt::nn(in)->get(), j2xo2 = Mix::fib(10), j2xo3 = Mix::sw(1), j2xo4 = Mix::sw(3), j2xo5 = Mix::sw(9), j2xo6 = Mix::name(jrt::lit(u"b")), j2xo7 = Mix::name(jrt::lit(u"z")), jrt::concat(j2xo1, jrt::lit(u" "), j2xo2, jrt::lit(u" "), j2xo3, j2xo4, j2xo5, jrt::lit(u" "), j2xo6, j2xo7)));
+	int32_t cbj_o1{};
+	int32_t cbj_o2{};
+	int32_t cbj_o3{};
+	int32_t cbj_o4{};
+	int32_t cbj_o5{};
+	ref<String> cbj_o6{};
+	ref<String> cbj_o7{};
+	jrt::nn(jrt::System::out_())->println((cbj_o1 = jrt::nn(in)->get(), cbj_o2 = Mix::fib(10), cbj_o3 = Mix::sw(1), cbj_o4 = Mix::sw(3), cbj_o5 = Mix::sw(9), cbj_o6 = Mix::name(jrt::lit(u"b")), cbj_o7 = Mix::name(jrt::lit(u"z")), jrt::concat(cbj_o1, jrt::lit(u" "), cbj_o2, jrt::lit(u" "), cbj_o3, cbj_o4, cbj_o5, jrt::lit(u" "), cbj_o6, cbj_o7)));
 	for (ref<Mix_Color> c : jrt::in(Mix_Color::values())) {
-		ref<Mix_Color> j2xo8{};
-		int32_t j2xo9{};
-		int32_t j2xo10{};
-		jrt::nn(jrt::System::out_())->println((j2xo8 = c, j2xo9 = jrt::nn(c)->weight(), j2xo10 = jrt::nn(c)->ordinal(), jrt::concat(j2xo8, jrt::lit(u":"), j2xo9, jrt::lit(u":"), j2xo10)));
+		ref<Mix_Color> cbj_o8{};
+		int32_t cbj_o9{};
+		int32_t cbj_o10{};
+		jrt::nn(jrt::System::out_())->println((cbj_o8 = c, cbj_o9 = jrt::nn(c)->weight(), cbj_o10 = jrt::nn(c)->ordinal(), jrt::concat(cbj_o8, jrt::lit(u":"), cbj_o9, jrt::lit(u":"), cbj_o10)));
 	}
 	ref<Mix_Shape> s = [&] { auto o_ = std::make_shared<Mix_anon1>();  o_->ctor_(); return o_; }();
 	jrt::nn(jrt::System::out_())->println(jrt::nn(s)->area());
@@ -235,18 +235,18 @@ void Mix::main(ref<Array<ref<String>>> args) {
 	}
 	jrt::nn(jrt::System::out_())->println(jrt::concat(sum, jrt::lit(u" "), Mix::mix(INT64_C(1234567), 5, 7.9, u'x', (int8_t)(3)), jrt::lit(u" "), Mix::label, Mix::counter, Mix::total));
 	auto b = std::make_shared<Mix_Box>(jrt::lit(u"boxed"));
-	int32_t j2xo11{};
-	ref<String> j2xo12{};
-	jrt::nn(jrt::System::out_())->println((j2xo11 = jrt::nn(jrt::cast<String>(jrt::nn(b)->get()))->length(), j2xo12 = jrt::cast<String>(jrt::nn(b)->get()), jrt::concat(j2xo11, j2xo12)));
+	int32_t cbj_o11{};
+	ref<String> cbj_o12{};
+	jrt::nn(jrt::System::out_())->println((cbj_o11 = jrt::nn(jrt::cast<String>(jrt::nn(b)->get()))->length(), cbj_o12 = jrt::cast<String>(jrt::nn(b)->get()), jrt::concat(cbj_o11, cbj_o12)));
 	for (int32_t i = 0; i < 4; i++) {
 		try {
 			try {
 				Mix::thrower(i);
 				jrt::nn(jrt::System::out_())->println(jrt::concat(jrt::lit(u"ok "), i));
-			} catch (jrt::JavaThrow& j2x_t13) {
-				if (auto e = jrt::as<IllegalStateException>(j2x_t13.t)) {
+			} catch (jrt::JavaThrow& cbj_t13) {
+				if (auto e = jrt::as<IllegalStateException>(cbj_t13.t)) {
 					jrt::nn(jrt::System::out_())->println(jrt::concat(jrt::lit(u"ise "), jrt::nn(e)->getMessage()));
-				} else if (auto e = jrt::as<Exception>(j2x_t13.t)) {
+				} else if (auto e = jrt::as<Exception>(cbj_t13.t)) {
 					jrt::nn(jrt::System::out_())->println(jrt::concat(jrt::lit(u"ex "), jrt::nn(e)->getMessage()));
 				} else {
 					throw;
@@ -266,10 +266,10 @@ void Mix::main(ref<Array<ref<String>>> args) {
 });
 	ref<BiFunction> add = jrt::fn<BiFunction>([=](ref<Object> a0, ref<Object> a1) -> ref<Object> { return jrt::box(jrt::Integer_::sum(jrt::unbox<int32_t>(a0), jrt::unbox<int32_t>(a1))); });
 	ref<Supplier> sup = jrt::fn<Supplier>([=]() -> ref<Object> { return jrt::concat(Mix::label, Mix::counter); });
-	ref<Integer> j2xo14{};
-	ref<Integer> j2xo15{};
-	ref<String> j2xo16{};
-	jrt::nn(jrt::System::out_())->println((j2xo14 = jrt::cast<Integer>(jrt::nn(twice)->apply(jrt::box(21))), j2xo15 = jrt::cast<Integer>(jrt::nn(add)->apply(jrt::box(3), jrt::box(4))), j2xo16 = jrt::cast<String>(jrt::nn(sup)->get()), jrt::concat(j2xo14, jrt::lit(u" "), j2xo15, jrt::lit(u" "), j2xo16)));
+	ref<Integer> cbj_o14{};
+	ref<Integer> cbj_o15{};
+	ref<String> cbj_o16{};
+	jrt::nn(jrt::System::out_())->println((cbj_o14 = jrt::cast<Integer>(jrt::nn(twice)->apply(jrt::box(21))), cbj_o15 = jrt::cast<Integer>(jrt::nn(add)->apply(jrt::box(3), jrt::box(4))), cbj_o16 = jrt::cast<String>(jrt::nn(sup)->get()), jrt::concat(cbj_o14, jrt::lit(u" "), cbj_o15, jrt::lit(u" "), cbj_o16)));
 	auto sb = jrt::make<StringBuilder>();
 	for (int32_t i = 0; i < 5; i++) {
 		{

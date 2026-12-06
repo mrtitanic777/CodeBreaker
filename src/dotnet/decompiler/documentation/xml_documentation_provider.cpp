@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <stdexcept>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "dotnet/decompiler/documentation/id_string_provider.hpp"
 #include "dotnet/decompiler/documentation/xml_doc_loader.hpp"
@@ -122,9 +123,9 @@ std::string replace_all(std::string text, const std::string& what, const std::st
 
 std::string program_files_x86() {
     std::string result;
-    if (const auto value = fs::get_env("ProgramFiles(x86)")) result = *value;
+    if (const auto value = env::get("ProgramFiles(x86)")) result = *value;
     if (result.empty()) {
-        if (const auto value = fs::get_env("ProgramFiles")) result = *value;
+        if (const auto value = env::get("ProgramFiles")) result = *value;
     }
     return result;
 }

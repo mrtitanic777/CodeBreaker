@@ -6,6 +6,7 @@
 #include <iostream>
 
 #include "base/config.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/process.hpp"
 #include "java/jar.hpp"
@@ -59,7 +60,7 @@ std::string kt_text(std::vector<kir::Node*>& units) {
 
 void kt_golden(const std::string& name, std::vector<kir::Node*> units) {
     const std::string got = kt_text(units);
-    if (const auto out = cb::fs::get_env("CB_KOTLIN_OUT")) cb::fs::write_text(cb::fs::from_text(*out) / (name + ".kt.txt"), got);
+    if (const auto out = cb::env::get("CB_KOTLIN_OUT")) cb::fs::write_text(cb::fs::from_text(*out) / (name + ".kt.txt"), got);
     const stdfs::path golden = kt_data("kotlin/" + name + ".kt.txt");
     CB_CHECK(stdfs::exists(golden));
     if (!stdfs::exists(golden)) return;
@@ -69,7 +70,7 @@ void kt_golden(const std::string& name, std::vector<kir::Node*> units) {
 // The restated L2 of a C# program of the corpus, frozen once (CB_KOTLIN_FREEZE=1 makes it with the .NET SDK) so the tests need no SDK.
 std::vector<kir::Node*> kt_frozen(cb::Arena& arena, const std::string& name, const char* source) {
     const stdfs::path frozen = kt_data("kotlin/" + name + ".l2.json");
-    if (cb::fs::get_env("CB_KOTLIN_FREEZE") == std::optional<std::string>("1")) {
+    if (cb::env::flag("CB_KOTLIN_FREEZE")) {
         const auto sdk = cb::translate::dotnet::Sdk::find();
         const cb::config::Config config = cb::config::Config::load(cb::testing::data_path(".."));
         const cb::translate::frontends::csharp::Frontend frontend(*sdk, config.checkout_root() / "config" / "translate" / "frontends" / "csharp" / "CsTreeDump.cs", config.state());

@@ -5,12 +5,7 @@
 #include "live/titleserver.h"
 #include "log.h"
 #include "memory.h"
-
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <winsock2.h>
-#include <ws2tcpip.h>
+#include "platform/platform.h"
 
 #include <algorithm>
 #include <atomic>
@@ -40,11 +35,8 @@ namespace kernel::titleserver
         std::map<uint16_t, std::pair<uint32_t, uint16_t>> g_bridges; // loopback port -> (address, port)
         Injector g_injector;
 
-        void StartWinsock()
-        {
-            static std::once_flag once;
-            std::call_once(once, [] { WSADATA data; ::WSAStartup(MAKEWORD(2, 2), &data); });
-        }
+        namespace net = platform::net;
+        constexpr uint32_t kLoopback = 0x7F000001;
 
         // The service ids the title has (listed once, kept for 20 s).
         bool KnownService(uint32_t user, uint32_t title, uint32_t serviceId)
@@ -167,7 +159,7 @@ namespace kernel::titleserver
         // The PC's end of a title server stream: bytes the guest's socket sends go to the server, the server's go to it.
         struct Bridge
         {
-            SOCKET socket = INVALID_SOCKET;
+            net::Socket socket = net::kNoSocket;
             uint32_t user = 0, stream = 0;
             std::mutex mutex;
             std::condition_variable wake;
@@ -192,7 +184,7 @@ namespace kernel::titleserver
                     size_t at = 0;
                     while (at < data.size())
                     {
-                        const int n = ::send(b->socket, reinterpret_cast<const char*>(data.data() + at), int(data.size() - at), 0);
+                        const int n = net::Send(b->socket, data.data() + at, data.size() - at);
                         if (n <= 0)
                         {
                             at = data.size();
@@ -209,7 +201,7 @@ namespace kernel::titleserver
                     break;
             }
             lock.unlock();
-            ::shutdown(b->socket, SD_SEND); // what the server sent has been delivered (or the guest is gone)
+            net::Shutdown(b->socket, 1); // what the server sent has been delivered (or the guest is gone)
         }
 
         void Reader(std::shared_ptr<Bridge> b)
@@ -217,7 +209,7 @@ namespace kernel::titleserver
             std::vector<uint8_t> buffer(64 * 1024);
             for (;;)
             {
-                const int n = ::recv(b->socket, reinterpret_cast<char*>(buffer.data()), int(buffer.size()), 0);
+                const int n = net::Receive(b->socket, buffer.data(), buffer.size());
                 if (n <= 0)
                     break;
                 std::string error;
@@ -245,19 +237,16 @@ namespace kernel::titleserver
         const auto service = ServiceOf(address);
         if (!service)
             return kWsaEAddrNotAvail;
-        StartWinsock();
-        SOCKET listener = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-        if (listener == INVALID_SOCKET)
-            return ::WSAGetLastError();
-        sockaddr_in local = {};
-        local.sin_family = AF_INET;
-        local.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        int length = sizeof(local);
-        if (::bind(listener, reinterpret_cast<sockaddr*>(&local), sizeof(local)) != 0 || ::listen(listener, 1) != 0 ||
-            ::getsockname(listener, reinterpret_cast<sockaddr*>(&local), &length) != 0)
+        const net::Socket listener = net::OpenTcp();
+        if (listener == net::kNoSocket)
+            return net::LastError();
+        uint32_t localAddress = 0;
+        uint16_t localPort = 0;
+        if (!net::Bind(listener, kLoopback, 0) || !net::Listen(listener, 1) ||
+            !net::LocalAddress(listener, localAddress, localPort))
         {
-            const int error = ::WSAGetLastError();
-            ::closesocket(listener);
+            const int error = net::LastError();
+            net::Close(listener);
             return error;
         }
         auto bridge = std::make_shared<Bridge>();
@@ -292,40 +281,36 @@ namespace kernel::titleserver
         if (!stream)
         {
             Log("Title servers: stream to service {} failed: {}", *service, error);
-            ::closesocket(listener);
+            net::Close(listener);
             return error == "timed out" ? kWsaETimedOut : kWsaEConnRefused;
         }
         bridge->stream = stream;
-        bridgePort = ntohs(local.sin_port);
+        bridgePort = localPort;
         {
             std::lock_guard lock(g_mutex);
             g_bridges[bridgePort] = { address, port };
         }
         std::thread([bridge, listener, bridgePort = bridgePort] {
             // The guest's connect() follows at once: wait for it (5 s), then bridge the two.
-            fd_set readable;
-            FD_ZERO(&readable);
-            FD_SET(listener, &readable);
-            timeval timeout = { 5, 0 };
-            SOCKET accepted = INVALID_SOCKET;
-            if (::select(0, &readable, nullptr, nullptr, &timeout) > 0)
-                accepted = ::accept(listener, nullptr, nullptr);
-            ::closesocket(listener);
-            if (accepted == INVALID_SOCKET)
+            net::Socket accepted = net::kNoSocket;
+            if (net::Readable(listener, 5000))
+                accepted = net::Accept(listener, nullptr, nullptr);
+            net::Close(listener);
+            if (accepted == net::kNoSocket)
             {
                 live::ts::Close(bridge->user, bridge->stream);
                 std::lock_guard lock(g_mutex);
                 g_bridges.erase(bridgePort);
                 return;
             }
-            int on = 1;
-            ::setsockopt(accepted, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&on), sizeof(on));
+            constexpr int kNoDelay = 1; // TCP_NODELAY
+            net::SetOption(accepted, net::kIpProtoTcp, kNoDelay, 1);
             bridge->socket = accepted;
             std::thread(Writer, bridge).detach();
             Reader(bridge);
             // both ends are done once the writer has shut its side; give it a moment, then close
             std::this_thread::sleep_for(std::chrono::milliseconds(200));
-            ::closesocket(accepted);
+            net::Close(accepted);
             std::lock_guard lock(g_mutex);
             g_bridges.erase(bridgePort);
         }).detach();

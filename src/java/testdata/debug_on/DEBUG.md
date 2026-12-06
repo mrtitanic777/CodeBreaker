@@ -25,4 +25,4 @@ never a line per event -- so the console stays readable and a real leak stands o
 
 Do **not** add raw `printf` / `OutputDebugString` debug code elsewhere; route it through a `DBG_*`
 macro so the master switch governs it. The converter flags stray debug output as
-`J2X-REVIEW[debug-bypass]`.
+`CBJ-REVIEW[debug-bypass]`.

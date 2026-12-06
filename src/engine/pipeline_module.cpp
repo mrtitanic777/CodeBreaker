@@ -8,7 +8,7 @@
 #include "analyze/classes.hpp"
 #include "analyze/conventions.hpp"
 #include "analyze/globals.hpp"
-#include "analyze/report.hpp"
+#include "engine/analysis/report.hpp"
 #include "analyze/strings.hpp"
 #include "analyze/structures.hpp"
 #include "core/fs.hpp"
@@ -31,6 +31,7 @@
 #include "source/placement.hpp"
 #include "source/readable.hpp"
 #include "naming/workbench.hpp"
+#include "symbols/knowledge_tables.hpp"
 
 namespace cb::engine::pipeline {
 
@@ -187,7 +188,7 @@ struct ModuleRun {
         if (!sdk_) {
             const symbols::prototypes::HeaderFolders folders = symbols::prototypes::HeaderFolders::standard(
                 toolchain::watcom::OpenWatcom::from_settings(world.config().text("openwatcom")).root(), world.corpus().reference());
-            sdk_ = std::make_shared<source::readable::Sdk>(source::readable::Sdk::read(folders, world.kit().knowledge().prototypes()));
+            sdk_ = std::make_shared<source::readable::Sdk>(source::readable::Sdk::read(folders, symbols::prototypes_of(world.kit().knowledge())));
         }
         return sdk_;
     }
@@ -246,8 +247,8 @@ struct ModuleRun {
         }
 
         // the module as the analyses see it: its strings, its globals, its classes
-        const analyze::report::Environment analysis_environment = [this] {
-            analyze::report::Environment e;
+        const engine::analysis::report::Environment analysis_environment = [this] {
+            engine::analysis::report::Environment e;
             e.state = world.config().state();
             e.knowledge = &world.kit().decompiler().context().environment->knowledge();
             return e;
@@ -255,7 +256,7 @@ struct ModuleRun {
         std::shared_ptr<analyze::Image> image;
         if (kind == "pe" || kind == "ne") {
             try {
-                image = analyze::report::load_image(path, analysis_environment);
+                image = engine::analysis::report::load_image(path, analysis_environment);
             } catch (const Error&) {   // a module the analyses cannot read gets no strings, no note on its globals, no classes
             }
         }

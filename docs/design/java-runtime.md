@@ -2,7 +2,7 @@
 
 # Memory in converted Java programs
 
-How a converted Java program frees its objects. The collector described here is `config/java/platform/pc/companions/J2xGc.cpp`; the
+How a converted Java program frees its objects. The collector described here is `config/java/platform/pc/companions/CbjGc.cpp`; the
 runtime headers it works with are in `config/java/platform/canonical`. For using the Java tools, see the [Java guide](../guides/java.md).
 
 ## At a glance
@@ -69,7 +69,7 @@ Two things stay as they were:
   and hands them out from its own cache with no lock and no atomic operation. A free clears the block's bit with one atomic AND.
   Freed blocks are reused before the heap grows.
 - **Pointer-free blocks.** A `JArray` of a scalar type (int, byte, float and so on), the NIO buffers' bytes and the decoded audio are
-  allocated atomic (`j2xAllocAtomic`, `J2xAtomicAllocator`).
+  allocated atomic (`cbjAllocAtomic`, `CbjAtomicAllocator`).
   - So chunk data, light maps and vertex, pixel and sample buffers are never scanned.
   - Their numbers cannot be taken for pointers, and marking skips most of the heap's bytes.
 - **When.** A collection runs in the allocating thread when the live bytes have grown by half since the last one, and by at least
@@ -92,9 +92,9 @@ Environment variables:
 
 | Variable | Effect |
 |---|---|
-| `J2X_GC=0` | Never collect; the heap only grows |
-| `J2X_GC_LOG=1` | Print each collection to stderr: the pause, the live bytes before and after, what reached them, what the heap holds from the OS |
-| `J2X_GC_LOG=2` | Also print where the process's private memory is, at each collection and each new high |
+| `CBJ_GC=0` | Never collect; the heap only grows |
+| `CBJ_GC_LOG=1` | Print each collection to stderr: the pause, the live bytes before and after, what reached them, what the heap holds from the OS |
+| `CBJ_GC_LOG=2` | Also print where the process's private memory is, at each collection and each new high |
 
 ## What must hold for it to be right
 

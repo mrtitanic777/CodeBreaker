@@ -1,7 +1,7 @@
 // cb-unity: alone
 // The Nintendo Switch lane: registered, a small NRO comes back identical, its kernel call is named, and an edited program's functions are run beside the original's in the
 // AArch64 interpreter over the process's memory.
-#include "build/a64_asm.hpp"
+#include "source/a64_asm.hpp"
 #include "source/processors.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"

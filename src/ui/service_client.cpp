@@ -6,6 +6,7 @@
 #include <nlohmann/json.hpp>
 #include <thread>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/log.hpp"
@@ -37,7 +38,7 @@ std::optional<std::string> read_all(const std::filesystem::path& file) {
 }  // namespace
 
 Mode mode_of_environment() {
-    const std::string v = text::lower(text::trim(fs::get_env("CB_SERVICE").value_or("")));
+    const std::string v = text::lower(text::trim(env::get("CB_SERVICE").value_or("")));
     if (v == "0" || v == "off" || v == "no" || v == "false")
         return Mode::Off;
     if (v == "1" || v == "on" || v == "yes" || v == "true")

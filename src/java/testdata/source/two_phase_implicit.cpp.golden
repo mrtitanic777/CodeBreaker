@@ -12,9 +12,9 @@ TwoPhImplicit::TwoPhImplicit()
 {
 }
 
-TwoPhImplicit* TwoPhImplicit::j2xInit()
+TwoPhImplicit* TwoPhImplicit::cbjInit()
 {
-	TwoParent::j2xInit();
+	TwoParent::cbjInit();
 	// inst TwoPhImplicit
 	// implicit ctorp
 	return this;
@@ -24,7 +24,7 @@ TwoPhImplicit::~TwoPhImplicit()
 {
 }
 
-bool TwoPhImplicit::j2xInitStarted = false;
+bool TwoPhImplicit::cbjInitStarted = false;
 
 void TwoPhImplicit::initStatics()
 {

@@ -31,7 +31,7 @@
 
 namespace cb::java::overlays {
 
-// Stable per-project overlay key: the output folder's own name (e.g. "MinecraftBeta"). A relative "." names the
+// Stable per-project overlay key: the output folder's own name (e.g. "GameBeta"). A relative "." names the
 // current directory's folder. Empty when out_dir is empty.
 std::string project_key(const std::filesystem::path& out_dir);
 

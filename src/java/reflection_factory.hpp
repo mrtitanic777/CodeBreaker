@@ -7,7 +7,7 @@
 //
 // C++ has no `newInstance`, so the converter stubs it to NULL (the classic TileEntity-load / Packet-parse /
 // entity-spawn crash). But the registration table lists EVERY concrete class, so the factory is fully recoverable:
-// this pass reads the `addMapping(j2xClassOf(typeid(X)), ...)` / `addIdClassMapping(..., j2xClassOf(typeid(X)))`
+// this pass reads the `addMapping(cbjClassOf(typeid(X)), ...)` / `addIdClassMapping(..., cbjClassOf(typeid(X)))`
 // table out of the emitted .cpp, generates a `<Registry>_createByReflection(Class* c[, Arg* a0 ...])` that switches
 // the Class* to a real `new X(args)`, and rewrites the reflection call site to invoke it. NULL stub -> working
 // factory.
@@ -57,7 +57,7 @@ struct ProcessResult {
 };
 
 // How a class is built from `argc` arguments: not at all (Java's newInstance() / getConstructor(...) throw), by its constructor
-// (`new X(a0)`), or in two phases (`(new X())->j2xInit(a0)`: the constructor the emitter split so virtual calls in it dispatch).
+// (`new X(a0)`), or in two phases (`(new X())->cbjInit(a0)`: the constructor the emitter split so virtual calls in it dispatch).
 enum class Construction { None, New, TwoPhase };
 using Constructible = std::function<Construction(const std::string& cls, std::size_t argc)>;   // unset: every class by `new`
 
@@ -69,7 +69,7 @@ ProcessResult process(std::string_view text, std::string_view registry, const Re
 // Whether a generated header `header_text` of class `cls` declares a constructor of `argc` parameters (none declared: only the
 // implicit no-argument one).
 bool header_has_constructor(std::string_view header_text, std::string_view cls, std::size_t argc);
-// Whether it declares the two-phase `cls* j2xInit(...)` of `argc` parameters.
+// Whether it declares the two-phase `cls* cbjInit(...)` of `argc` parameters.
 bool header_has_two_phase_init(std::string_view header_text, std::string_view cls, std::size_t argc);
 // How the class of that header is built from `argc` arguments (the two-phase init first: such a class also has `X()`).
 Construction header_construction(std::string_view header_text, std::string_view cls, std::size_t argc);

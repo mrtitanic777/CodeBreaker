@@ -9,14 +9,12 @@
 #include "log.h"
 #include "settings.h"
 
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#include <bcrypt.h>
+#include "crypto/crypto.h"
+#include "platform/platform.h"
 
 #include <algorithm>
 #include <cctype>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -29,17 +27,10 @@ namespace
         return std::vector<uint8_t>((std::istreambuf_iterator<char>(in)), {});
     }
 
-    void HmacSha1(const std::vector<uint8_t>& key, std::initializer_list<std::pair<const uint8_t*, size_t>> parts,
-                  uint8_t out[20])
+    void HmacSha1(const std::vector<uint8_t>& key, crypto::Parts parts, uint8_t out[20])
     {
-        BCRYPT_HASH_HANDLE hash = nullptr;
-        if (BCryptCreateHash(BCRYPT_HMAC_SHA1_ALG_HANDLE, &hash, nullptr, 0, const_cast<PUCHAR>(key.data()),
-                             ULONG(key.size()), 0) != 0)
-            Fatal("console keyvault: no HMAC-SHA1");
-        for (const auto& [data, size] : parts)
-            BCryptHashData(hash, const_cast<PUCHAR>(data), ULONG(size), 0);
-        BCryptFinishHash(hash, out, 20, 0);
-        BCryptDestroyHash(hash);
+        const auto digest = crypto::HmacSha1(key, parts);
+        std::memcpy(out, digest.data(), 20);
     }
 
     void Rc4(const uint8_t* key, size_t keySize, uint8_t* data, size_t size)
@@ -112,7 +103,7 @@ namespace
             Fatal("console_flash {}: keyvault at {:#x}, {:#x} bytes: not a keyvault this runtime reads", flashPath,
                   offset, size);
         std::vector<uint8_t> kv(flash.begin() + offset, flash.begin() + offset + size);
-        SecureZeroMemory(flash.data(), flash.size());
+        crypto::Wipe(flash.data(), flash.size());
         const std::vector<uint8_t> cpu = CpuKey(cpuKeySetting);
         uint8_t digest[20];
         HmacSha1(cpu, { { kv.data(), 0x10 } }, digest);

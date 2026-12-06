@@ -5,6 +5,7 @@
 #include <iostream>
 #include <map>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "engine/machine_nds.hpp"
@@ -14,7 +15,7 @@ namespace {
 
 std::optional<std::filesystem::path> sample(std::string_view relative) {
     std::filesystem::path root = cb::testing::beside_checkout("homebrew-samples");
-    if (const auto env = fs::get_env("CB_HOMEBREW_SAMPLES"); env && !env->empty()) root = fs::from_text(*env);
+    if (const auto env = env::path("CB_HOMEBREW_SAMPLES")) root = *env;
     const std::filesystem::path file = root / "nds" / std::string(relative);
     if (!std::filesystem::is_regular_file(file)) return std::nullopt;
     return file;
@@ -43,7 +44,7 @@ void judge(std::string_view relative) {
               << " runs the same;";
     for (const auto& [end, count] : ends) std::cout << " " << end << " " << count << ",";
     std::cout << "\n";
-    if (const auto keep = fs::get_env("CB_NDS_KEEP"); keep && !keep->empty()) {   // (look at what was written)
+    if (const auto keep = env::get("CB_NDS_KEEP"); keep && !keep->empty()) {   // (look at what was written)
         fs::make_dirs(fs::from_text(*keep));
         fs::write_file(fs::from_text(*keep) / (std::string(relative) + ".s"), fs::read_file(w.source));
     }

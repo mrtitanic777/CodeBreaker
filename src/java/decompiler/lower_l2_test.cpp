@@ -13,6 +13,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/process.hpp"
@@ -176,7 +177,7 @@ std::size_t ll_compare(const LlJdk& jdk, const std::string& name, const std::vec
         ++differ;
         std::fprintf(stderr, "%s %s:\n", name.c_str(), path.c_str());
         for (const std::string& d : diffs) std::fprintf(stderr, "    %s\n", d.c_str());
-        if (const auto out = cb::fs::get_env("CB_LOWER_L2_OUT")) {
+        if (const auto out = cb::env::get("CB_LOWER_L2_OUT")) {
             cb::fs::make_dirs(stdfs::path(*out) / name);
             cb::json::save(stdfs::path(*out) / name / (cb::fs::to_text(cb::fs::from_text(path).filename()) + ".ours.json"), ours);
             cb::json::save(stdfs::path(*out) / name / (cb::fs::to_text(cb::fs::from_text(path).filename()) + ".javac.json"), it->second);

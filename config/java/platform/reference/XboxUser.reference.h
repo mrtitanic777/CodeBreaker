@@ -3,7 +3,7 @@
 #include "JavaString.h"
 // ================================ Xbox 360 profile helpers ====================================
 // Reads the signed-in profile on user/controller index 0 via the XDK XUser* APIs (xbox.h, pulled
-// in through stdafx.h -> xtl.h). Used to drive the Minecraft username from the console gamertag so
+// in through stdafx.h -> xtl.h). Used to drive the Game username from the console gamertag so
 // the player has a stable identity online (instead of a random "Player###"). See the verified
 // signatures in docs/platform/XboxUser.reference.* :
 //   XUSER_SIGNIN_STATE XUserGetSigninState(DWORD userIndex);

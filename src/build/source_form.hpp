@@ -7,7 +7,7 @@
 // probes. The source form holds only what the image is made from -- each object's source as it was when that object was made
 // (the build compiles some functions more than once), the header, the definition and resource files, the DOS stub carried from
 // the original -- and a `makefile` for wmake that makes each object with the tool and the options the build used, and links them
-// with wlink. No path in it is absolute: the libraries are found under %WATCOM%.
+// with `codebreaker link` (x86link, the linker the build used). No path in it is absolute: the libraries are found under %WATCOM%.
 //
 // The names a person reads replace the build's placeholders where they are known and free: an import the module calls by number
 // (`KERNEL_18`) by the name its exporting module gives it (`GlobalLock`), an internal function (`sub_3_0488`) by the name the

@@ -348,6 +348,10 @@ static void WriteOS2Data(Link& link,  unsigned_32 stub_len, os2_exe_header *exe_
         if( group->totalsize == 0 )
             continue;   // DANGER DANGER DANGER <--!!!
         segrec.info = group->segflags;
+        // CodeBreaker: a module for a real-mode loader (OPTION REALMODE: Windows 1 or 2) has no protected-mode privilege level in its
+        // segments' flags: Windows 1's loader takes those bits for its own (a demand-loaded segment with them never loads: SOUND.DRV)
+        if( (link.FmtData.type & MK_WIN_NE) && link.FmtData.u.os2fam.real_mode )
+            segrec.info = static_cast<decltype( segrec.info )>( segrec.info & ~SEG_PMODE_DPL_3 );
         // write segment
         segrec.min = __ROUND_UP_SIZE_EVEN( group->totalsize );
         segrec.size = __ROUND_UP_SIZE_EVEN( group->size );
@@ -441,6 +445,10 @@ static void addExeResRecord(Link& link,  ResTable *restab, FullTypeRecord *type,
     exe_res = static_cast<FullResourceRecord *>( MemAllocSafe(link,  sizeof( FullResourceRecord ) ) );
     exe_res->Info.offset = exe_offset;
     exe_res->Info.length = exe_length;
+    // Windows 1 and 2 keep a discard priority in a resource's top four bits (RNDISCARD, 0xF000), and their RC wrote all four
+    // for DISCARDABLE; a later RC writes the one bit Windows 3 reads.
+    if( (link.FmtData.type & MK_WIN_NE) && link.FmtData.u.os2fam.real_mode && (mem_flags & 0x1000) )
+        mem_flags |= 0xF000;
     exe_res->Info.flags = mem_flags;
     exe_res->Info.reserved = 0;
     exe_res->Info.name = findResOrTypeName( restab, name );
@@ -505,7 +513,7 @@ static void WriteResTable(Link& link,  ResTable *restab )
     FullTypeRecord      *exe_type;
     FullResourceRecord  *exe_res;
 
-    WriteLoadU16(link,  link.FmtData.u.os2fam.segment_shift );
+    WriteLoadU16(link,  link.FmtData.u.os2fam.resource_shift ? link.FmtData.u.os2fam.resource_shift : link.FmtData.u.os2fam.segment_shift );
     for( exe_type = restab->Dir.Head; exe_type != nullptr; exe_type = exe_type->Next ) {
         WriteLoad(link,  &(exe_type->Info), sizeof( resource_type_record ) );
         for( exe_res = exe_type->Head; exe_res != nullptr; exe_res = exe_res->Next ) {
@@ -532,7 +540,8 @@ static void CopyResData(Link& link,  FILE *res_fp, size_t len )
 static void WriteOS2Resources(Link& link,  FILE *res_fp, WResDir inRes, ResTable *outRes )
 /****************************************************************************/
 {
-    const int           shift_count = link.FmtData.u.os2fam.segment_shift;
+    // (CodeBreaker: in units of their own alignment, when OPTION RESALIGNMENT gives one; the first one at a boundary of the file's)
+    const int           shift_count = link.FmtData.u.os2fam.resource_shift ? link.FmtData.u.os2fam.resource_shift : link.FmtData.u.os2fam.segment_shift;
     const int           align = 1 << shift_count;
     int                 outRes_off;
     WResDirWindow       wind;
@@ -542,6 +551,7 @@ static void WriteOS2Resources(Link& link,  FILE *res_fp, WResDir inRes, ResTable
 
     if( inRes == nullptr )
         return;
+    NullAlign(link,  1 << link.FmtData.u.os2fam.segment_shift );
     outRes_off = NullAlign(link,  align ) >> shift_count;
     /* walk through the WRes directory */
     exe_type = nullptr;

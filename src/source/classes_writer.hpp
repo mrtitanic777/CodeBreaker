@@ -37,7 +37,7 @@
 #include <vector>
 
 #include "core/bytes.hpp"
-#include "core16_types.hpp"
+#include "core/core16_types.hpp"
 #include "formats/pe.hpp"
 #include "symbols/ordinals.hpp"
 

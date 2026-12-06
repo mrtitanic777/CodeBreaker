@@ -72,9 +72,9 @@ CB_TEST("java.platforms.stdafx_spot_checks", [] {
     CB_CHECK(x360.starts_with("// stdafx.h -- precompiled header for Xbox 360 (C++03)\n"));
     CB_CHECK(x360.find("#include <xtl.h>") != std::string::npos);
     CB_CHECK(x360.find("extern IDirect3DDevice9* g_pd3dDevice;") != std::string::npos);
-    CB_CHECK(x360.find("j2x_wider") == std::string::npos);       // the host min/max overloads are not for the console
+    CB_CHECK(x360.find("cbj_wider") == std::string::npos);       // the host min/max overloads are not for the console
     const std::string gl = generate_stdafx("pc_opengl");
-    CB_CHECK(gl.find("j2x_wider") != std::string::npos);
+    CB_CHECK(gl.find("cbj_wider") != std::string::npos);
     CB_CHECK(gl.find("#define NOGDI") != std::string::npos);    // GDI's Rectangle() would hide java.awt.Rectangle
     const std::string generic = generate_stdafx("generic");
     CB_CHECK(generic.starts_with("// stdafx.h -- precompiled header for generic\n#pragma once\n"));

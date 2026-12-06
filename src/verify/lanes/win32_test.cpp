@@ -31,6 +31,7 @@
 
 #include "core/crypto.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/testing.hpp"
@@ -366,7 +367,7 @@ CB_TEST("verify.win32.the_kind", [] {
 namespace {
 
 stdfs::path w32sh_pcodecheck() {
-    if (auto env = cb::fs::get_env("CB_PCODECHECK"); env && !env->empty()) return *env;
+    if (auto env = cb::env::get("CB_PCODECHECK"); env && !env->empty()) return *env;
     // (the one build puts pcodecheck.exe beside the test program)
     const stdfs::path beside = cb::fs::executable_path().parent_path() / "pcodecheck.exe";
     return stdfs::exists(beside) ? beside : stdfs::path();

@@ -15,7 +15,7 @@
 //
 // What it cannot lower it leaves as it was, and the back end declines that method as before (an honest gap, never a
 // guess). The tree is rewritten in place; the nodes it makes (temporaries, loops, tests) are made in the arena it is given,
-// and the names of the temporaries are `j2x_<stem><n>`, numbered in the order they are made across one run.
+// and the names of the temporaries are `cbj_<stem><n>`, numbered in the order they are made across one run.
 #pragma once
 
 #include <cstddef>

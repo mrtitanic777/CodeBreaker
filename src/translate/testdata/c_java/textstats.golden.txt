@@ -74,11 +74,11 @@ int32_t TextStats_vowels(jstring* s) {
 	TextStats_clinit();
 	int32_t n = 0;
 	{
-		jarray* j2x_a1 = jrt_String_toCharArray_(jrt_String_toLowerCase_(s));
+		jarray* cbj_a1 = jrt_String_toCharArray_(jrt_String_toLowerCase_(s));
 		{
-			int32_t j2x_i2 = 0;
-			for (; j2x_i2 < JLEN(j2x_a1); j2x_i2++) {
-				char16_t c = JA(char16_t, j2x_a1, j2x_i2);
+			int32_t cbj_i2 = 0;
+			for (; cbj_i2 < JLEN(cbj_a1); cbj_i2++) {
+				char16_t c = JA(char16_t, cbj_a1, cbj_i2);
 				switch (c) {
 				case u'a':
 				{
@@ -246,11 +246,11 @@ jstring* TextStats_caesar(jstring* s, int32_t k) {
 	jrt_StringBuilder* sb = jrt_StringBuilder_new_();
 	int32_t shift = jrt_Math_floorMod_II(k, 26);
 	{
-		jarray* j2x_a3 = jrt_String_toCharArray_(s);
+		jarray* cbj_a3 = jrt_String_toCharArray_(s);
 		{
-			int32_t j2x_i4 = 0;
-			for (; j2x_i4 < JLEN(j2x_a3); j2x_i4++) {
-				char16_t c = JA(char16_t, j2x_a3, j2x_i4);
+			int32_t cbj_i4 = 0;
+			for (; cbj_i4 < JLEN(cbj_a3); cbj_i4++) {
+				char16_t c = JA(char16_t, cbj_a3, cbj_i4);
 				if (jrt_Character_isUpperCase_C(c)) {
 					jrt_StringBuilder_append_C(sb, (char16_t)((u'A' + (c - u'A' + shift) % 26)));
 				} else if (jrt_Character_isLowerCase_C(c)) {
@@ -269,11 +269,11 @@ void TextStats_main(jarray* args) {
 	jarray* lines = jrt_String_split_Str(TextStats_POEM, jrt_lit(&lit_2, u"\n", 1));
 	jrt_PrintStream_println_Str(jrt_System_out, jrt_concat(4, jrt_str_I(JLEN(lines)), jrt_lit(&lit_3, u" lines, ", 8), jrt_str_I(TextStats_vowels(TextStats_POEM)), jrt_lit(&lit_4, u" vowels", 7)));
 	{
-		jarray* j2x_a5 = lines;
+		jarray* cbj_a5 = lines;
 		{
-			int32_t j2x_i6 = 0;
-			for (; j2x_i6 < JLEN(j2x_a5); j2x_i6++) {
-				jstring* line = JA(jstring*, j2x_a5, j2x_i6);
+			int32_t cbj_i6 = 0;
+			for (; cbj_i6 < JLEN(cbj_a5); cbj_i6++) {
+				jstring* line = JA(jstring*, cbj_a5, cbj_i6);
 				jrt_PrintStream_println_Str(jrt_System_out, jrt_concat(3, jrt_str_I(jrt_String_length_(line)), jrt_lit(&lit_5, u": ", 2), jrt_str_O((jobject*)TextStats_reverseWords(line))));
 			}
 		}

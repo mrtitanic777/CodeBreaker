@@ -1,4 +1,4 @@
-// emulate/cpu/pcode_cpu_m68k.cpp -- the lanes' 68000 (Genesis, Sega CD, Neo Geo, Jaguar, CD-i) on the one p-code emulator: emulate::m68k::run's call, on
+// emulate/cpu/pcode_cpu_m68k.cpp -- the lanes' 68000 (Genesis, Sega CD, Neo Geo, Jaguar, CD-i) on the one p-code emulator: the run of emulate::m68k's Bus, on
 // the description languages/68020.sla (the 68000's instruction set is its subset).
 #include <algorithm>
 #include <cstring>
@@ -80,7 +80,7 @@ m::RunResult run(m::Bus& bus, std::uint32_t entry, const m::RunOptions& options)
         bus.write(static_cast<std::uint32_t>(addr), size, static_cast<std::uint32_t>(value));
         // what the program wrote is what instructions are read from from now on (a function can run what it, or its caller, put in RAM)
         const std::uint32_t at = static_cast<std::uint32_t>(addr) & m::kAddressMask;
-        // (the own core decodes an instruction when it first reaches it and keeps it: bytes of an instruction that has run, or may overlap one, are not
+        // (the 68000 run decodes an instruction when it first reaches it and keeps it: bytes of an instruction that has run, or may overlap one, are not
         // changed under it here either)
         if (at + size <= memory.size()) {
             bool decoded = false;
@@ -95,7 +95,7 @@ m::RunResult run(m::Bus& bus, std::uint32_t entry, const m::RunOptions& options)
         }
         return true;
     });
-    // what the description leaves to the machine: an exception (TRAP #n, CHK, TRAPV) and STOP end the run, as the own core's do
+    // what the description leaves to the machine: an exception (TRAP #n, CHK, TRAPV) and STOP end the run, as the 68000 does
     std::optional<m::Fault::Kind> raised;
     std::uint32_t current = 0;   // the instruction being run
     emu.onUserOp([&](sl::Emulator&, const std::string& name, const std::vector<std::uint64_t>&, std::uint64_t&) {
@@ -171,7 +171,7 @@ m::RunResult run(m::Bus& bus, std::uint32_t entry, const m::RunOptions& options)
             for (std::size_t i = 0; i < sizeof window && at + i < memory.size(); ++i) window[i] = memory[at + i];
             std::uint8_t kind = decompile::m68k::decode(ByteView(window, sizeof window), 0, pc).has_value() ? 1 : 0;
             if (kind == 1 && long_branch) kind = 4;
-            if (kind == 1) {   // (the description loads SR and halts for STOP, and does nothing for ILLEGAL; the own core ends the run with the registers as they were)
+            if (kind == 1) {   // (the description loads SR and halts for STOP, and does nothing for ILLEGAL; the run ends with the registers as they were)
                 emu.length(pc);   // (decoding first: it drops what a changed page made stale, which text() does not)
                 const std::string text = emu.text(pc);
                 if (text.rfind("stop", 0) == 0) kind = 2;
@@ -232,7 +232,5 @@ m::RunResult run(m::Bus& bus, std::uint32_t entry, const m::RunOptions& options)
     out.io.assign(bus.log().begin() + static_cast<std::ptrdiff_t>(log_start), bus.log().end());
     return out;
 }
-
-m::RunResult call(m::Bus& bus, std::uint32_t entry, const m::RunOptions& options) { return enabled() ? pcode_cpu::run(bus, entry, options) : m::run(bus, entry, options); }
 
 }  // namespace cb::emulate::pcode_cpu

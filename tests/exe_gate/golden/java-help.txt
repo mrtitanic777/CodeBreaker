@@ -13,7 +13,7 @@ Transpile:
 Judge and report:
   report         the conversion report (crash-class findings) of an emitted tree
   worklist       compile every .cpp of an emitted tree with the host compiler and write the failure worklist, worst last
-  bugfix-ledger  catalog every FIXED BUG / J2X-BUGFIX marker of the converter's sources into BUGFIX_LEDGER.md
+  bugfix-ledger  catalog every FIXED BUG / CBJ-BUGFIX marker of the converter's sources into BUGFIX_LEDGER.md
   apimap         query the API-mapping registry: languages, subsystems, list, resolve, coverage
 
 Console port:
@@ -33,8 +33,8 @@ Rewrites of an emitted tree:
   controller-nav     inject console menu navigation (D-pad) into GuiScreen
   render-fix         the two console render fixes: a chunk-rebuild budget per frame and the hurt-camera NaN guard
   applet-ping        neutralise the applet host ping in setLevel so the world is set unconditionally on console
-  ui-mark            tag every UI function with a greppable J2X-UI marker and an index
-  keybind-mark       tag every hardcoded keyboard key press with a greppable J2X-KEYBIND marker and KEYBIND_INDEX.md
+  ui-mark            tag every UI function with a greppable CBJ-UI marker and an index
+  keybind-mark       tag every hardcoded keyboard key press with a greppable CBJ-KEYBIND marker and KEYBIND_INDEX.md
   scan-project       from one folder of a decompiled game, find its jar, sound resources, Java source and language file
 
 Run 'codebreaker java <command> --help' for a command's arguments and options.

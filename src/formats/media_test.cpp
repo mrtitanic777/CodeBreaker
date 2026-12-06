@@ -245,9 +245,9 @@ CB_TEST("formats.media.windows_1_boot_image_is_a_bundle_of_modules", [] {
     CB_CHECK_EQ(files[9].path, std::string("USER.EXE"));
     CB_CHECK_EQ(files[9].size, 68688u);
     CB_CHECK_EQ(files[11].path, std::string("MSDOS.EXE"));
-    CB_CHECK_EQ(sig(v->read(files[0])), std::string("30895/78b3884d"));
+    CB_CHECK_EQ(sig(v->read(files[0])), std::string("30895/6f2a1a48"));
     CB_CHECK_EQ(sig(v->read(files[1])), std::string("1234/c37a489b"));
-    CB_CHECK_EQ(sig(v->read(files[10])), std::string("192/8da964b2"));
+    CB_CHECK_EQ(sig(v->read(files[10])), std::string("192/1384f98b"));
     Bytes kernel = v->read(files[0]);
     CB_CHECK(kernel.size() > 2 && kernel[0] == 'M' && kernel[1] == 'Z');   // an ordinary one-file executable
     media::Entry gone;

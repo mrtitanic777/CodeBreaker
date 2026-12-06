@@ -6,6 +6,7 @@
 #include <random>
 #include <string>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "decompile/sh2.hpp"
@@ -55,7 +56,7 @@ void compare_random_programs(sh2::Variant variant, const char* title) {
     std::map<std::string, std::string> example;
     unsigned runs = 0, different = 0;
     const unsigned total = [] {
-        const auto given = fs::get_env("CB_PCODE_EXHAUSTIVE");
+        const auto given = env::get("CB_PCODE_EXHAUSTIVE");
         return given && !given->empty() && *given != "0" ? static_cast<unsigned>(std::strtoul(given->c_str(), nullptr, 10)) : 6000u;
     }();
     for (unsigned n = 0; n < 2 * total; ++n) {

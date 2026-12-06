@@ -19,17 +19,17 @@ public:
 	bool isNull() const { return _null && this->empty(); }
 	V put(const K& k, const V& v) {                      // Java returns the PREVIOUS value (or null)
 		_it it = this->find(k);
-		if (it == this->end()) { this->insert(std::make_pair(k, v)); return J2xNull<V>::get(); }
+		if (it == this->end()) { this->insert(std::make_pair(k, v)); return CbjNull<V>::get(); }
 		V old = it->second; it->second = v; return old;
 	}
 	V get(const K& k) const {                            // no insert (unlike operator[]); null if absent
 		_cit it = this->find(k);
-		return it == this->end() ? J2xNull<V>::get() : it->second;
+		return it == this->end() ? CbjNull<V>::get() : it->second;
 	}
 	bool containsKey(const K& k) const { return this->find(k) != this->end(); }
 	V remove(const K& k) {                               // Java returns the removed value (or null)
 		_it it = this->find(k);
-		if (it == this->end()) return J2xNull<V>::get();
+		if (it == this->end()) return CbjNull<V>::get();
 		V old = it->second; this->erase(it); return old;
 	}
 	bool isEmpty() const { return this->empty(); }
@@ -53,5 +53,5 @@ public:
 	template<class U> bool equals(const U&) const { return false; }   // non-map argument
 	int hashCode() const { int h = 0; for (typename std::map<K, V>::const_iterator i = this->begin(); i != this->end(); ++i) h += (int)(size_t)&i->second; return h; }
 };
-template<class K, class V> struct J2xNull<JMap<K, V> > { static JMap<K, V> get() { return JMap<K, V>(0LL); } };
+template<class K, class V> struct CbjNull<JMap<K, V> > { static JMap<K, V> get() { return JMap<K, V>(0LL); } };
 #endif // JMAP_H

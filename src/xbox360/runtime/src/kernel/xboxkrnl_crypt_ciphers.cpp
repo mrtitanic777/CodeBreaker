@@ -2,7 +2,7 @@
 //
 // MD5 runs over a guest XECRYPT_MD5_STATE (0x54 bytes: byte count, four state words, 64-byte buffer, big-endian
 // words like the SHA state in xboxkrnl_crypt.cpp; HMAC-MD5 = inner then outer state) and is checked once against
-// Windows' MD5. The block ciphers use Windows' implementations; their guest states hold:
+// RFC 1321's test suite. The block ciphers are crypto/crypto.h's; their guest states hold:
 //   XECRYPT_DES_STATE (0x80): the 8-byte key at +0 (the rest zero); XECRYPT_DES3_STATE (0x180): three of them.
 //   XECRYPT_AES_STATE (0x160): the AES-128 encryption round keys (11 x 16 bytes, FIPS-197 key expansion; the first is
 //   the key) and the equivalent inverse cipher's round keys (InvMixColumns applied, last round first) at +0xB0.
@@ -12,8 +12,7 @@
 
 #include "kernel/kernel.h"
 
-#include <windows.h>
-#include <bcrypt.h>
+#include "crypto/crypto.h"
 
 #include <algorithm>
 #include <array>
@@ -55,62 +54,6 @@ namespace
         std::memcpy(mem.Translate(address + 0x14), s.buffer, 64);
     }
 
-    uint32_t Rol(uint32_t v, int n) { return (v << n) | (v >> (32 - n)); }
-
-    void Md5Block(uint32_t h[4], const uint8_t block[64])
-    {
-        // K[i] = floor(|sin(i + 1)| * 2^32) (RFC 1321 3.4).
-        static const std::array<uint32_t, 64> k = [] {
-            std::array<uint32_t, 64> t{};
-            for (int i = 0; i < 64; i++)
-                t[i] = uint32_t(std::fabs(std::sin(double(i + 1))) * 4294967296.0);
-            return t;
-        }();
-        static const int r[64] = { 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
-                                   5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
-                                   4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
-                                   6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21 };
-        uint32_t m[16];
-        for (int i = 0; i < 16; i++)
-            m[i] = uint32_t(block[i * 4]) | uint32_t(block[i * 4 + 1]) << 8 | uint32_t(block[i * 4 + 2]) << 16 |
-                   uint32_t(block[i * 4 + 3]) << 24;
-        uint32_t a = h[0], b = h[1], c = h[2], d = h[3];
-        for (int i = 0; i < 64; i++)
-        {
-            uint32_t f;
-            int g;
-            if (i < 16)
-            {
-                f = (b & c) | (~b & d);
-                g = i;
-            }
-            else if (i < 32)
-            {
-                f = (d & b) | (~d & c);
-                g = (5 * i + 1) % 16;
-            }
-            else if (i < 48)
-            {
-                f = b ^ c ^ d;
-                g = (3 * i + 5) % 16;
-            }
-            else
-            {
-                f = c ^ (b | ~d);
-                g = (7 * i) % 16;
-            }
-            const uint32_t t = d;
-            d = c;
-            c = b;
-            b = b + Rol(a + f + k[i] + m[g], r[i]);
-            a = t;
-        }
-        h[0] += a;
-        h[1] += b;
-        h[2] += c;
-        h[3] += d;
-    }
-
     void Md5Update(Md5State& s, const uint8_t* data, size_t size)
     {
         size_t used = s.count % 64;
@@ -124,7 +67,7 @@ namespace
             size -= take;
             if (used == 64)
             {
-                Md5Block(s.h, s.buffer);
+                crypto::Md5Block(s.h, s.buffer);
                 used = 0;
             }
         }
@@ -138,41 +81,16 @@ namespace
         if (used > 56)
         {
             std::memset(s.buffer + used, 0, 64 - used);
-            Md5Block(s.h, s.buffer);
+            crypto::Md5Block(s.h, s.buffer);
             used = 0;
         }
         std::memset(s.buffer + used, 0, 56 - used);
         for (int i = 0; i < 8; i++)
             s.buffer[56 + i] = uint8_t(bits >> (8 * i)); // little-endian length
-        Md5Block(s.h, s.buffer);
+        crypto::Md5Block(s.h, s.buffer);
         for (int i = 0; i < 4; i++)
             for (int j = 0; j < 4; j++)
                 digest[i * 4 + j] = uint8_t(s.h[i] >> (8 * j));
-    }
-
-    // Once: the incremental MD5 against Windows' on a 3-block message in uneven pieces.
-    void CheckMd5()
-    {
-        static const bool ok = [] {
-            uint8_t message[150];
-            for (int i = 0; i < 150; i++)
-                message[i] = uint8_t(i * 11 + 5);
-            Md5State s;
-            Md5Update(s, message, 3);
-            Md5Update(s, message + 3, 64);
-            Md5Update(s, message + 67, 83);
-            uint8_t mine[16], reference[16];
-            Md5Final(s, mine);
-            BCRYPT_HASH_HANDLE hash = nullptr;
-            if (!BCRYPT_SUCCESS(BCryptCreateHash(BCRYPT_MD5_ALG_HANDLE, &hash, nullptr, 0, nullptr, 0, 0)))
-                return false;
-            BCryptHashData(hash, message, sizeof(message), 0);
-            BCryptFinishHash(hash, reference, 16, 0);
-            BCryptDestroyHash(hash);
-            return std::memcmp(mine, reference, 16) == 0;
-        }();
-        if (!ok)
-            Fatal("kernel crypto: the incremental MD5 does not match Windows' MD5");
     }
 
     void Md5FromGuest(Md5State& s, uint32_t address, uint32_t size)
@@ -189,7 +107,6 @@ namespace
 
     void HmacMd5Init(Md5State& inner, Md5State& outer, uint32_t key, uint32_t keySize)
     {
-        CheckMd5();
         uint8_t k[64] = {};
         if (keySize > 64)
         {
@@ -211,43 +128,11 @@ namespace
         Md5Update(outer, opad, 64);
     }
 
-    // ---- Block ciphers through Windows ------------------------------------------------------------------------
-
-    // One ECB operation on whole blocks.
-    void Ecb(BCRYPT_ALG_HANDLE algorithm, const uint8_t* key, ULONG keySize, const uint8_t* in, uint8_t* out, ULONG size,
-             bool encrypt)
-    {
-        BCRYPT_KEY_HANDLE handle = nullptr;
-        NTSTATUS status = BCryptGenerateSymmetricKey(algorithm, &handle, nullptr, 0, const_cast<PUCHAR>(key), keySize, 0);
-        if (!BCRYPT_SUCCESS(status))
-            Fatal("kernel crypto: BCryptGenerateSymmetricKey failed ({:08X})", uint32_t(status));
-        std::vector<uint8_t> buffer(in, in + size);
-        ULONG done = 0;
-        status = encrypt ? BCryptEncrypt(handle, buffer.data(), size, nullptr, nullptr, 0, out, size, &done, 0)
-                         : BCryptDecrypt(handle, buffer.data(), size, nullptr, nullptr, 0, out, size, &done, 0);
-        BCryptDestroyKey(handle);
-        if (!BCRYPT_SUCCESS(status) || done != size)
-            Fatal("kernel crypto: block cipher operation failed ({:08X})", uint32_t(status));
-    }
-
-    BCRYPT_ALG_HANDLE EcbAlgorithm(const wchar_t* name)
-    {
-        BCRYPT_ALG_HANDLE algorithm = nullptr;
-        if (!BCRYPT_SUCCESS(BCryptOpenAlgorithmProvider(&algorithm, name, nullptr, 0)) ||
-            !BCRYPT_SUCCESS(BCryptSetProperty(algorithm, BCRYPT_CHAINING_MODE,
-                                              reinterpret_cast<PUCHAR>(const_cast<wchar_t*>(BCRYPT_CHAIN_MODE_ECB)),
-                                              sizeof(BCRYPT_CHAIN_MODE_ECB), 0)))
-            Fatal("kernel crypto: cannot open {} in ECB mode", std::string(name, name + wcslen(name)));
-        return algorithm;
-    }
-
-    BCRYPT_ALG_HANDLE Des() { static const BCRYPT_ALG_HANDLE a = EcbAlgorithm(BCRYPT_DES_ALGORITHM); return a; }
-    BCRYPT_ALG_HANDLE Des3() { static const BCRYPT_ALG_HANDLE a = EcbAlgorithm(BCRYPT_3DES_ALGORITHM); return a; }
-    BCRYPT_ALG_HANDLE Aes() { static const BCRYPT_ALG_HANDLE a = EcbAlgorithm(BCRYPT_AES_ALGORITHM); return a; }
-
-    // CBC over whole blocks with `block` = 8 or 16: encrypt chains the previous ciphertext into each input.
-    void Cbc(BCRYPT_ALG_HANDLE algorithm, const uint8_t* key, ULONG keySize, size_t block, uint32_t in, uint32_t size,
-             uint32_t out, uint32_t feed, bool encrypt, const char* name)
+    // CBC over whole blocks with `block` = 8 or 16: encrypt chains the previous ciphertext into each input. `cipher`
+    // has Encrypt and Decrypt of one block.
+    template <typename Cipher>
+    void Cbc(const Cipher& cipher, size_t block, uint32_t in, uint32_t size, uint32_t out, uint32_t feed, bool encrypt,
+             const char* name)
     {
         auto& mem = guest::g_memory;
         if (size % block)
@@ -261,12 +146,12 @@ namespace
             {
                 for (size_t i = 0; i < block; i++)
                     buffer[i] ^= chain[i];
-                Ecb(algorithm, key, keySize, buffer, result, ULONG(block), true);
+                cipher.Encrypt(buffer, result);
                 std::memcpy(chain, result, block);
             }
             else
             {
-                Ecb(algorithm, key, keySize, buffer, result, ULONG(block), false);
+                cipher.Decrypt(buffer, result);
                 for (size_t i = 0; i < block; i++)
                     result[i] ^= chain[i];
                 std::memcpy(chain, buffer, block);
@@ -358,7 +243,6 @@ namespace
 // VOID XeCryptMd5Init(PXECRYPT_MD5_STATE State)
 GUEST_IMPORT(XeCryptMd5Init)
 {
-    CheckMd5();
     StoreMd5(ctx.r3.u32, Md5State{});
 }
 
@@ -383,7 +267,6 @@ GUEST_IMPORT(XeCryptMd5Final)
 // VOID XeCryptMd5(Input1, Size1, Input2, Size2, Input3, Size3, PBYTE Out, DWORD OutSize)
 GUEST_IMPORT(XeCryptMd5)
 {
-    CheckMd5();
     Md5State s;
     Md5FromGuest(s, ctx.r3.u32, ctx.r4.u32);
     Md5FromGuest(s, ctx.r5.u32, ctx.r6.u32);
@@ -450,7 +333,11 @@ GUEST_IMPORT(XeCryptDesEcb)
 {
     auto& mem = guest::g_memory;
     uint8_t block[8];
-    Ecb(Des(), mem.Translate(ctx.r3.u32), 8, mem.Translate(ctx.r4.u32), block, 8, ctx.r6.u32 != 0);
+    const crypto::Des des(mem.Translate(ctx.r3.u32));
+    if (ctx.r6.u32)
+        des.Encrypt(mem.Translate(ctx.r4.u32), block);
+    else
+        des.Decrypt(mem.Translate(ctx.r4.u32), block);
     std::memcpy(mem.Translate(ctx.r5.u32), block, 8);
 }
 
@@ -471,7 +358,8 @@ GUEST_IMPORT(XeCryptDes3Cbc)
     uint8_t key[24];
     for (uint32_t i = 0; i < 3; i++)
         std::memcpy(key + i * 8, mem.Translate(ctx.r3.u32 + i * 0x80), 8);
-    Cbc(Des3(), key, 24, 8, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, ctx.r7.u32, ctx.r8.u32 != 0, "XeCryptDes3Cbc");
+    Cbc(crypto::Des3(crypto::Bytes(key, 24)), 8, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, ctx.r7.u32, ctx.r8.u32 != 0,
+        "XeCryptDes3Cbc");
 }
 
 // ---- AES-128 ------------------------------------------------------------------------------------------------------
@@ -493,7 +381,8 @@ GUEST_IMPORT(XeCryptAesCbc)
     auto& mem = guest::g_memory;
     uint8_t key[16];
     std::memcpy(key, mem.Translate(ctx.r3.u32), 16);
-    Cbc(Aes(), key, 16, 16, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, ctx.r7.u32, ctx.r8.u32 != 0, "XeCryptAesCbc");
+    Cbc(crypto::Aes(crypto::Bytes(key, 16)), 16, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, ctx.r7.u32, ctx.r8.u32 != 0,
+        "XeCryptAesCbc");
 }
 
 // ---- Big numbers --------------------------------------------------------------------------------------------------
@@ -517,7 +406,7 @@ GUEST_IMPORT(XeCryptBnQwNeRsaPubCrypt)
     if (cqw == 0 || cqw > 64)
         Fatal("XeCryptBnQwNeRsaPubCrypt: a key of {} qwords", cqw);
     const uint32_t bytes = cqw * 8;
-    // Big-endian byte strings for Windows: the most significant qword first.
+    // Big-endian byte strings: the most significant qword first.
     std::vector<uint8_t> modulus(bytes), value(bytes);
     for (uint32_t i = 0; i < cqw; i++)
         for (uint32_t b = 0; b < 8; b++)
@@ -534,26 +423,10 @@ GUEST_IMPORT(XeCryptBnQwNeRsaPubCrypt)
     const uint8_t* eStart = e;
     while (eStart < e + 3 && *eStart == 0)
         eStart++;
-    const ULONG eSize = ULONG(e + 4 - eStart);
-    std::vector<uint8_t> blob(sizeof(BCRYPT_RSAKEY_BLOB) + eSize + bytes);
-    auto* header = reinterpret_cast<BCRYPT_RSAKEY_BLOB*>(blob.data());
-    header->Magic = BCRYPT_RSAPUBLIC_MAGIC;
-    header->BitLength = bytes * 8;
-    header->cbPublicExp = eSize;
-    header->cbModulus = bytes;
-    std::memcpy(blob.data() + sizeof(BCRYPT_RSAKEY_BLOB), eStart, eSize);
-    std::memcpy(blob.data() + sizeof(BCRYPT_RSAKEY_BLOB) + eSize, modulus.data(), bytes);
-    BCRYPT_KEY_HANDLE handle = nullptr;
-    NTSTATUS status = BCryptImportKeyPair(BCRYPT_RSA_ALG_HANDLE, nullptr, BCRYPT_RSAPUBLIC_BLOB, &handle, blob.data(),
-                                          ULONG(blob.size()), 0);
-    if (!BCRYPT_SUCCESS(status))
-        Fatal("XeCryptBnQwNeRsaPubCrypt: Windows refused the {}-bit key ({:08X})", bytes * 8, uint32_t(status));
-    std::vector<uint8_t> result(bytes);
-    ULONG done = 0;
-    status = BCryptEncrypt(handle, value.data(), bytes, nullptr, nullptr, 0, result.data(), bytes, &done, BCRYPT_PAD_NONE);
-    BCryptDestroyKey(handle);
-    if (!BCRYPT_SUCCESS(status) || done != bytes)
-        Fatal("XeCryptBnQwNeRsaPubCrypt: the RSA operation failed ({:08X})", uint32_t(status));
+    if ((modulus.back() & 1) == 0)
+        Fatal("XeCryptBnQwNeRsaPubCrypt: an even modulus (not an RSA key)");
+    const std::vector<uint8_t> result =
+        crypto::ModExp(value, crypto::Bytes(eStart, size_t(e + 4 - eStart)), modulus);
     for (uint32_t i = 0; i < cqw; i++)
         for (uint32_t b = 0; b < 8; b++)
             mem.Write8(output + i * 8 + b, result[(cqw - 1 - i) * 8 + b]);

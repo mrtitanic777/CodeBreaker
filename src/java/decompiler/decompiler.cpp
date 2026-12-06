@@ -245,7 +245,7 @@ DecompileResult decompile_here(const DecompileRequest& request) {
     Fernflower fernflower(saver, request.options, logger);
     DecompilerContext::current().class_written = request.on_class_written;
     try {
-        // the libraries first, then the sources (ConsoleDecompiler's order, and RetroMCP's): a class a library also has is the source's
+        // the libraries first, then the sources (ConsoleDecompiler's order, and the original tool's): a class a library also has is the source's
         for (const std::filesystem::path& library : request.libraries) {
             if (std::filesystem::exists(library)) fernflower.add_space(library, false);
             else result.log.push_back("warn: missing '" + library.string() + "', ignored");

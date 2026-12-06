@@ -22,12 +22,14 @@
 
 #include "core/bytes.hpp"
 #include "source/image_writer.hpp"
+#include "source/x86_dialect.hpp"
 
 namespace cb::source::pe64_writer {
 
 struct Options {
     std::string name;   // the source is <name>.asm (default: the file name's stem)
     std::string kind;   // what the program is, for the source's head (default: "64-bit Windows program")
+    x86_dialect::Dialect dialect = x86_dialect::Dialect::Nasm;   // MASM (ml64) is also written, beside the NASM source
 };
 
 // `file` is the PE32+ file's bytes; `file_name` is what the head says it was written from.

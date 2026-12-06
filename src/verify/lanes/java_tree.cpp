@@ -1,0 +1,45 @@
+#include "verify/lanes/java_tree.hpp"
+
+#include <utility>
+
+#include "core/error.hpp"
+#include "store/verdicts.hpp"
+
+namespace cb::verify::lanes {
+
+Dialect dialect_of(Backend backend) {
+    return backend == Backend::Cpp17 ? Dialect{"C++17", "c++17"} : Dialect{"C++03", "c++03"};
+}
+
+std::vector<std::string> JavaTreeLane::prepare(const std::filesystem::path& src, const std::filesystem::path& work, Backend backend) {
+    const Dialect dialect = dialect_of(backend);
+    lane_ = std::make_unique<JavaLane>(tools_, converter_for_(dialect.label),
+                                                      JavaLane::Options{.standard = std::string(dialect.standard)});
+    prepared_ = lane_->prepare(src, work);
+    built_ = lane_->build(*prepared_, src, work);
+    return built_.items;
+}
+
+LaneResult JavaTreeLane::judge(const std::string& cls) {
+    if (!built_.judge) throw UsageError("javajudge: judge() before prepare()");
+    const store::Judgement judged = built_.judge(cls);
+    LaneResult out;
+    out.reason = judged.reason;
+    out.detail = judged.detail;
+    if (judged.verdict == store::Verdict::NoCompile) out.verdict = LaneVerdict::NoCompile;
+    else if (judged.verdict == store::Verdict::Divergent) out.verdict = LaneVerdict::Divergent;
+    else if (store::is_good(judged.verdict)) out.verdict = LaneVerdict::Good;
+    return out;
+}
+
+std::size_t JavaTreeLane::gaps(const std::string& cls) {
+    if (!prepared_) return 0;
+    const auto text = prepared_->texts.find(cls);
+    if (text == prepared_->texts.end()) return 0;
+    std::size_t count = 0;
+    constexpr std::string_view kGap = "CBJ-GAP:";
+    for (std::size_t at = text->second.find(kGap); at != std::string::npos; at = text->second.find(kGap, at + kGap.size())) ++count;
+    return count;
+}
+
+}  // namespace cb::verify::lanes

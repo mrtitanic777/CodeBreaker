@@ -118,16 +118,16 @@ void Zoo::main(ref<Array<ref<String>>> args) {
 	for (ref<Zoo_Animal> a : jrt::each<Zoo_Animal>(zoo)) {
 		jrt::nn(jrt::System::out_())->println(jrt::nn(a)->greet());
 	}
-	int32_t j2xo1{};
-	int32_t j2xo2{};
-	ref<Zoo_Pair> j2xo3{};
-	int32_t j2xo4{};
-	jrt::nn(jrt::System::out_())->println((j2xo1 = Zoo_Base::made, j2xo2 = jrt::nn((jrt::cast<Zoo_Dog>(jrt::cast<Zoo_Animal>(jrt::nn(zoo)->get(0)))))->barks, j2xo3 = std::make_shared<Zoo_Pair>(jrt::lit(u"x"), 2), j2xo4 = Zoo::sumTo(4), jrt::concat(j2xo1, jrt::lit(u" "), j2xo2, jrt::lit(u" "), j2xo3, jrt::lit(u" "), j2xo4)));
+	int32_t cbj_o1{};
+	int32_t cbj_o2{};
+	ref<Zoo_Pair> cbj_o3{};
+	int32_t cbj_o4{};
+	jrt::nn(jrt::System::out_())->println((cbj_o1 = Zoo_Base::made, cbj_o2 = jrt::nn((jrt::cast<Zoo_Dog>(jrt::cast<Zoo_Animal>(jrt::nn(zoo)->get(0)))))->barks, cbj_o3 = std::make_shared<Zoo_Pair>(jrt::lit(u"x"), 2), cbj_o4 = Zoo::sumTo(4), jrt::concat(cbj_o1, jrt::lit(u" "), cbj_o2, jrt::lit(u" "), cbj_o3, jrt::lit(u" "), cbj_o4)));
 	try {
 		try {
 			Zoo::pick(-2);
-		} catch (jrt::JavaThrow& j2x_t5) {
-			if (auto e = jrt::as<Zoo_Empty>(j2x_t5.t)) {
+		} catch (jrt::JavaThrow& cbj_t5) {
+			if (auto e = jrt::as<Zoo_Empty>(cbj_t5.t)) {
 				jrt::nn(jrt::System::out_())->println(jrt::concat(jrt::lit(u"caught "), jrt::nn(e)->getMessage()));
 			} else {
 				throw;
@@ -155,9 +155,9 @@ void Zoo::main(ref<Array<ref<String>>> args) {
 }
 
 ref<String> Zoo_Animal::greet() {
-	ref<String> j2xo1{};
-	ref<String> j2xo2{};
-	return (j2xo1 = this->name(), j2xo2 = this->sound(), jrt::concat(j2xo1, jrt::lit(u" says "), j2xo2));
+	ref<String> cbj_o1{};
+	ref<String> cbj_o2{};
+	return (cbj_o1 = this->name(), cbj_o2 = this->sound(), jrt::concat(cbj_o1, jrt::lit(u" says "), cbj_o2));
 }
 
 void Zoo_Base::ctor_(ref<String> n) {

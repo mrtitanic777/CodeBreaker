@@ -133,7 +133,7 @@ const std::set<std::string, std::less<>>& bit_operators() {
     return s;
 }
 const std::map<std::string, std::string, std::less<>>& saturating_casts() {
-    static const std::map<std::string, std::string, std::less<>> m = {{"int", "j2xToInt"}, {"long long", "j2xToLong"}};
+    static const std::map<std::string, std::string, std::less<>> m = {{"int", "cbjToInt"}, {"long long", "cbjToLong"}};
     return m;
 }
 const std::set<std::string, std::less<>>& reflection_types() {

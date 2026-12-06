@@ -22,6 +22,7 @@
 #include <string_view>
 #include <vector>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 
@@ -139,7 +140,7 @@ CB_TEST("app.layers.includes_point_down_except_the_listed_ones", [] {
     const stdfs::path src = stdfs::path(CB_SOURCE_DIR);
     const stdfs::path baseline = src.parent_path() / "tools" / "sdk" / "layer_baseline.txt";
     const std::set<std::string> now = upward_includes(src);
-    if (cb::fs::get_env("CB_LAYERS_UPDATE").value_or("") == "1") {
+    if (cb::env::flag("CB_LAYERS_UPDATE")) {
         std::ofstream out(baseline, std::ios::binary);
         out << "# Upward includes still in the tree (app.layers test, docs/sdk/README.md rule 3). This list only shrinks.\n";
         for (const std::string& line : now) out << line << "\n";

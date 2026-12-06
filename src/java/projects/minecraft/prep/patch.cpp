@@ -278,12 +278,12 @@ struct PatchFile {
                 continue;
             }
             if (line.compare(0, 4, "+++ ") == 0) {
-                if (!patch_file) throw std::runtime_error("NullPointerException: '+++' line before any '---' in '" + name + "' at " + std::to_string(i));
+                if (!patch_file) throw std::runtime_error("a value is missing: '+++' line before any '---' in '" + name + "' at " + std::to_string(i));
                 patch_file->patched_path = line.substr(4);
                 patch_file->has_patched_path = true;
                 continue;
             }
-            if (!patch_file) throw std::runtime_error("NullPointerException: patch line before any '---' in '" + name + "' at " + std::to_string(i));
+            if (!patch_file) throw std::runtime_error("a value is missing: patch line before any '---' in '" + name + "' at " + std::to_string(i));
 
             switch (line[0]) {
                 case '@': {
@@ -310,7 +310,7 @@ struct PatchFile {
                 case ' ':
                 case '+':
                 case '-': {
-                    if (!patch) throw std::runtime_error("NullPointerException: hunk line before any hunk header in '" + name + "' at " + std::to_string(i));
+                    if (!patch) throw std::runtime_error("a value is missing: hunk line before any hunk header in '" + name + "' at " + std::to_string(i));
                     const Operation op = line[0] == ' ' ? Operation::EQUAL : line[0] == '+' ? Operation::INSERT : Operation::DELETE;
                     patch->diffs.push_back({op, line.substr(1)});
                     break;
@@ -340,7 +340,7 @@ public:
     }
 
     const std::u16string& get_word_for_char(char16_t ch) const {
-        if (ch >= char_to_word_.size()) throw std::runtime_error("ArrayIndexOutOfBoundsException: word char " + std::to_string(ch));
+        if (ch >= char_to_word_.size()) throw std::runtime_error("array index out of range: word char " + std::to_string(ch));
         return char_to_word_[ch];
     }
 
@@ -516,7 +516,7 @@ private:
     std::optional<std::vector<std::u16string>> wm_lines_;
 
     static void check_sublist(int from, int to, std::size_t size) {
-        if (from < 0 || to > static_cast<int>(size) || from > to) throw std::runtime_error("IndexOutOfBoundsException: [" + std::to_string(from) + "," + std::to_string(to) + ") of " + std::to_string(size));
+        if (from < 0 || to > static_cast<int>(size) || from > to) throw std::runtime_error("index out of range: [" + std::to_string(from) + "," + std::to_string(to) + ") of " + std::to_string(size));
     }
 
     void lines_to_chars() {
@@ -563,7 +563,7 @@ private:
 
         // update the lineModeText
         if (lm_text_) {
-            if (loc + patch->length1 > static_cast<int>(lm_text_->size())) throw std::runtime_error("StringIndexOutOfBoundsException");
+            if (loc + patch->length1 > static_cast<int>(lm_text_->size())) throw std::runtime_error("string index out of range");
             *lm_text_ = lm_text_->substr(0, loc) + patch->lm_patched + lm_text_->substr(loc + patch->length1);
         }
 

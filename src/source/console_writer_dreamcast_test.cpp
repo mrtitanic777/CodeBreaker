@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <iostream>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "knowledge/package.hpp"
@@ -22,7 +23,7 @@ namespace {
 bool has(const std::string& text, std::string_view part) { return text.find(part) != std::string::npos; }
 
 void keep(const cb::source::image_writer::Written& r, std::string_view name) {
-    const auto folder = cb::fs::get_env("CB_SH2_KEEP");
+    const auto folder = cb::env::get("CB_SH2_KEEP");
     if (!folder || folder->empty()) return;
     cb::fs::make_dirs(cb::fs::from_text(*folder));
     cb::fs::write_file(cb::fs::from_text(*folder) / (std::string(name) + ".s"), cb::fs::read_file(r.source));

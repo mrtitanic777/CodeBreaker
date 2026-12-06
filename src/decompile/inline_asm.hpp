@@ -3,7 +3,7 @@
 //     auto text = inline_asm::whole_body(name, code, start, end, fixups, name_at, seg, "int2");
 //     if (text.ok()) use(text.value()); else say(text.error().what());   // why it cannot be said this way
 //
-// A function analyze/origin finds holding an _asm block (INT n, IN/OUT, CLI/STI, the carry -- inside the BP frame
+// A function decompile/origin finds holding an _asm block (INT n, IN/OUT, CLI/STI, the carry -- inside the BP frame
 // C 8 gives every function with one) was written as C with assembly in it. Its first form is the whole body as the
 // block: the instructions between the frame C 8 makes and the return it makes, written back in the inline
 // assembler's words. C 8 then builds the frame round them -- `push bp / mov bp, sp` or `enter n, 0`, `leave`, the

@@ -13,6 +13,7 @@
 #include "cb/judge.h"
 #include "cb/l2.h"
 #include "cb/translate.h"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 
@@ -37,9 +38,9 @@ class EngSession {
 public:
     EngSession()
         : state_("cb-sdk-eng"),
-          keep_{{"CB_CHECKOUT_ROOT", cb::fs::get_env("CB_CHECKOUT_ROOT")}, {"CB_STATE", cb::fs::get_env("CB_STATE")},
-                {"CB_KNOWLEDGE_DB", cb::fs::get_env("CB_KNOWLEDGE_DB")},   {"CB_LANGUAGES_DIR", cb::fs::get_env("CB_LANGUAGES_DIR")},
-                {"CB_DECOMPILER_BIN", cb::fs::get_env("CB_DECOMPILER_BIN")}, {"CB_THIRD_PARTY_BIN", cb::fs::get_env("CB_THIRD_PARTY_BIN")}} {
+          keep_{{"CB_CHECKOUT_ROOT", cb::env::get("CB_CHECKOUT_ROOT")}, {"CB_STATE", cb::env::get("CB_STATE")},
+                {"CB_KNOWLEDGE_DB", cb::env::get("CB_KNOWLEDGE_DB")},   {"CB_LANGUAGES_DIR", cb::env::get("CB_LANGUAGES_DIR")},
+                {"CB_DECOMPILER_BIN", cb::env::get("CB_DECOMPILER_BIN")}, {"CB_THIRD_PARTY_BIN", cb::env::get("CB_THIRD_PARTY_BIN")}} {
         const std::string root = cb::fs::to_text(stdfs::path(CB_SOURCE_DIR).parent_path());
         const std::string state = cb::fs::to_text(state_.path());
         cb_init_options o = CB_INIT_OPTIONS_INIT;

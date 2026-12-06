@@ -52,7 +52,7 @@ CB_TEST("java.finalize.cases_match_golden", [] {
 CB_TEST("java.finalize.discarded_new_keeps_the_blank_lines", [] {
     // the blank lines that follow a rewritten statement are kept
     const std::string got = cb::java::finalize::finalize_emitted("new Foo();\n\n\nint x;\n");
-    CB_CHECK_EQ(got, "delete new Foo();  // J2X-BUGFIX discarded-new-leak\n\n\nint x;\n");
+    CB_CHECK_EQ(got, "delete new Foo();  // CBJ-BUGFIX discarded-new-leak\n\n\nint x;\n");
 });
 
 CB_TEST("java.prune.tree_passes_match_golden", [] {

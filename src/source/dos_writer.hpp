@@ -37,7 +37,7 @@
 #include "build/pklite.hpp"
 #include "analyze/dos_functions.hpp"
 #include "toolchain/watcom.hpp"
-#include "source/assembly.hpp"
+#include "build/assembly.hpp"
 #include "source/dos_program.hpp"
 #include "source/stub.hpp"
 
@@ -69,7 +69,7 @@ struct WindowsBuild {
 using BuildWindows = std::function<WindowsBuild(const std::filesystem::path& program, const std::filesystem::path& outdir)>;
 
 struct Options {
-    assembly::Tools tools;                        // OpenWatcom's assembler and linker
+    build::assembly::Tools tools;                        // OpenWatcom's assembler and linker
     std::filesystem::path probes;                 // the file what has been probed is kept in (<state>/assembly_probes.json)
     Log log;                                      // a round's account, when given
     WriteVxd write_vxd;                           // a driver+vxd file needs it (UsageError without)

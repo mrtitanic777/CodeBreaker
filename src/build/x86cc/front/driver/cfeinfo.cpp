@@ -526,6 +526,13 @@ static call_class_target getCallClassTarget( FrontRun& front, SYM_HANDLE sym_han
                   || inf == &CdeclInfo( front ) ) {
                     cclass_target |= FECALL_X86_PROLOG_FAT_WINDOWS;
                 }
+                /*
+                 * CodeBreaker: below the 386 (Windows 1.x and 2.x, real mode) a __stdcall function gets the whole Windows frame too, as MSC's -Gw
+                 * gave every far function: KERNEL walks the frames marked with `inc bp` and takes the word below the saved BP as the frame's DS
+                 */
+                if( inf == &StdcallInfo( front ) && GetCpu( front.cvars.ProcRevision ) < CPU_386 ) {
+                    cclass_target |= FECALL_X86_PROLOG_FAT_WINDOWS;
+                }
             }
   #endif
             if( sym.mods & FLAG_FARSS ) {

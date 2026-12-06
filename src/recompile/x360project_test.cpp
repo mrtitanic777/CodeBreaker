@@ -4,6 +4,7 @@
 #include <map>
 
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
@@ -361,7 +362,7 @@ CB_TEST("recompile.x360project.check_runs_the_title_and_reads_its_log", [] {
     // a stale log is not mistaken for this run's
     fs::write_text(dir.path() / "assets" / "t.log", "GPU: frame 999\n");
     // the "title": a program that exits at once, writing nothing
-    stdfs::copy_file(stdfs::path(fs::get_env("SystemRoot").value_or("C:\\Windows")) / "System32" / "whoami.exe", dir.path() / "build" / "t.exe");
+    stdfs::copy_file(stdfs::path(env::get("SystemRoot").value_or("C:\\Windows")) / "System32" / "whoami.exe", dir.path() / "build" / "t.exe");
     const CheckResult r = check(dir.path(), "t", 30);
     CB_CHECK_EQ(r.frames, 0u);
     CB_CHECK(r.exit.has_value());

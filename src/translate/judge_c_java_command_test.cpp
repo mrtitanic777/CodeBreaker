@@ -1,7 +1,7 @@
 // cb-unity: alone (test helpers named for this module)
 // Tests of `judge-c-java`: the command's shape and, where the machine has a JDK and clang, the round trip with a Host made from the production
-// pieces (the Java lane's converter, clang reading its C++ back, j2x, the Java back end, javac and the JVM) on the Java lane's fixture classes.
-// The round trip gives `equivalent`, tier `idiomatic`, no notes, and the Java in testdata/j2x_RoundTripped.java.txt for them.
+// pieces (the Java lane's converter, clang reading its C++ back, java_library, the Java back end, javac and the JVM) on the Java lane's fixture classes.
+// The round trip gives `equivalent`, tier `idiomatic`, no notes, and the Java in testdata/java_library_RoundTripped.java.txt for them.
 #include "translate/judge_c_java_command.hpp"
 
 #include <algorithm>
@@ -64,7 +64,7 @@ CB_TEST("translate.judge_c_java.the_roundtrip_command_gives_the_expected_verdict
     CB_CHECK(v.verdict == cb::translate::judge_native_jvm::Kind::Equivalent);
     CB_CHECK_EQ(v.tier.value_or(""), std::string("idiomatic"));
     CB_CHECK(v.notes.empty());
-    std::string golden = cb::fs::read_text(cb::testing::data_path("translate/frontends/clang/testdata/j2x_RoundTripped.java.txt"));
+    std::string golden = cb::fs::read_text(cb::testing::data_path("translate/frontends/clang/testdata/java_library_RoundTripped.java.txt"));
     std::string wrote = v.java.value_or("");
     golden.erase(std::remove(golden.begin(), golden.end(), '\r'), golden.end());
     wrote.erase(std::remove(wrote.begin(), wrote.end(), '\r'), wrote.end());

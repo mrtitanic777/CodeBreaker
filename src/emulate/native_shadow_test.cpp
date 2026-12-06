@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "emulate/pcode.hpp"
@@ -148,7 +149,7 @@ CB_TEST("emulate.native_shadow.decode_run_refuses_tables_that_lie", [] {
 namespace {
 
 sfs::path find_pcodecheck() {
-    if (auto env = fs::get_env("CB_PCODECHECK"); env && !env->empty()) return *env;
+    if (auto env = env::get("CB_PCODECHECK"); env && !env->empty()) return *env;
     // (the one build puts pcodecheck.exe beside the test program)
     const sfs::path beside = cb::fs::executable_path().parent_path() / "pcodecheck.exe";
     return sfs::exists(beside) ? beside : sfs::path();

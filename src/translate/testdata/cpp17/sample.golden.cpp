@@ -113,10 +113,10 @@ FixtureMain::FixtureMain() {
 void FixtureMain::main(ref<Array<ref<String>>> args) {
 	ref<Array<double>> ds = jrt::array_of<double>({0.0, 0.5, -0.5, 1.999, -1.001, 12345.678, -98765.4321});
 	for (double d : jrt::in(ds)) {
-		double j2xo1{};
-		int32_t j2xo2{};
-		float j2xo3{};
-		jrt::nn(jrt::System::out_())->println((j2xo1 = d, j2xo2 = MathHelper::floor_double(d), j2xo3 = MathHelper::sqrt_float((float)(jrt::Math::abs(d))), jrt::concat(jrt::lit(u"floor("), j2xo1, jrt::lit(u")="), j2xo2, jrt::lit(u" sqrt="), j2xo3)));
+		double cbj_o1{};
+		int32_t cbj_o2{};
+		float cbj_o3{};
+		jrt::nn(jrt::System::out_())->println((cbj_o1 = d, cbj_o2 = MathHelper::floor_double(d), cbj_o3 = MathHelper::sqrt_float((float)(jrt::Math::abs(d))), jrt::concat(jrt::lit(u"floor("), cbj_o1, jrt::lit(u")="), cbj_o2, jrt::lit(u" sqrt="), cbj_o3)));
 	}
 	auto a = std::make_shared<Vec3D>(1.0, 2.0, 3.0);
 	auto b = std::make_shared<Vec3D>(4.5, -2.0, 0.25);

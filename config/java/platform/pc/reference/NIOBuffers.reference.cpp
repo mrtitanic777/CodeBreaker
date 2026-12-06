@@ -33,7 +33,7 @@ ShortBuffer* ByteBuffer::asShortBuffer() {
 // ------------------------------------------------------------------------------
 // INTEGRATION with the converted GLAllocation.cpp
 // ------------------------------------------------------------------------------
-// The converter emitted (j2xv7/GLAllocation.cpp) a LOCAL shim because the central stub had no real
+// The converter emitted (cbj_v7/GLAllocation.cpp) a LOCAL shim because the central stub had no real
 // allocateDirect:
 //     static ByteBuffer* _bb_allocateDirect(int) { return new ByteBuffer(); }   // <-- no bytes!
 //     ...

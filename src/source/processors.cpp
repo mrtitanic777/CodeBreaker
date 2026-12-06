@@ -18,6 +18,7 @@
 #include "build/asm_text.hpp"
 #include "base/config.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/parallel.hpp"
 #include "core/text.hpp"
@@ -181,7 +182,7 @@ std::vector<Processor> make_table() {
 }  // namespace
 
 std::filesystem::path languages() {
-    if (const std::optional<std::string> env = cb::fs::get_env("CB_LANGUAGES_DIR"); env && !env->empty()) return cb::fs::from_text(*env);
+    if (const auto env = cb::env::path("CB_LANGUAGES_DIR")) return *env;
     return config::current().checkout_root() / "src" / "decompile" / "engine" / "languages";
 }
 

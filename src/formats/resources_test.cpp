@@ -720,5 +720,19 @@ CB_TEST("formats.resources.entries_of_a_32bit_module", [] {
     CB_CHECK(kind_of(Bytes{'M', 'Z'}) == ExecutableKind::Other);
 });
 
+// Windows 1.01's SCRIPT.FON keeps "Mar" in its font directory's alignment: the directory itself ends at its last face name.
+CB_TEST("formats.resources.a_font_directory_is_as_long_as_its_entries", [] {
+    Bytes dir{1, 0, 1, 0};                  // one font, ordinal 1
+    dir.resize(dir.size() + 113, 0);        // its header
+    dir.push_back(0);                       // no device name
+    for (char c : std::string("Script")) dir.push_back(static_cast<std::uint8_t>(c));
+    dir.push_back(0);
+    CB_CHECK_EQ(font_directory_size(dir).value_or(0), dir.size());
+    Bytes padded = dir;
+    for (char c : std::string("Mar")) padded.push_back(static_cast<std::uint8_t>(c));
+    CB_CHECK_EQ(font_directory_size(padded).value_or(0), dir.size());
+    CB_CHECK(!font_directory_size(ByteView(dir).first(100)).has_value());
+});
+
 }  // namespace
 }  // namespace cb::formats::resources

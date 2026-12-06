@@ -7,8 +7,8 @@
 #include "kernel/profile_store.h"
 #include "settings.h"
 
-#include <windows.h>
-#include <bcrypt.h>
+#include "crypto/crypto.h"
+#include "platform/platform.h"
 
 #include <algorithm>
 #include <array>
@@ -49,14 +49,12 @@ namespace
 
     void Sha1(const std::initializer_list<std::pair<const void*, size_t>> parts, uint8_t digest[20])
     {
-        BCRYPT_HASH_HANDLE hash = nullptr;
-        if (!BCRYPT_SUCCESS(BCryptCreateHash(BCRYPT_SHA1_ALG_HANDLE, &hash, nullptr, 0, nullptr, 0, 0)))
-            Fatal("kernel crypto: unable to create a SHA-1 hash");
+        crypto::Sha1 hash;
         for (const auto& [data, size] : parts)
             if (size)
-                BCryptHashData(hash, static_cast<PUCHAR>(const_cast<void*>(data)), ULONG(size), 0);
-        BCryptFinishHash(hash, digest, 20, 0);
-        BCryptDestroyHash(hash);
+                hash.Update(data, size);
+        const auto result = hash.Final();
+        std::memcpy(digest, result.data(), 20);
     }
 
     uint64_t LoadBe64(const uint8_t* p)
@@ -232,7 +230,7 @@ GUEST_IMPORT(XeCryptBnQwBeSigVerify)
         n[i] = LoadBe64(key + 0x10 + i * 8);
         sig[i] = LoadBe64(mem.Translate(sigAddress) + i * 8);
     }
-    BOOL valid = FALSE;
+    bool valid = false;
     if (Less(sig, n))
     {
         uint64_t inverse = 1; // n^-1 mod 2^64 by Newton's iteration (n is odd)
@@ -742,7 +740,7 @@ GUEST_IMPORT(XeKeysObfuscate)
     }
     // The confounder (random) and the data at out + 16, the checksum over both at out.
     uint8_t confounder[8];
-    BCryptGenRandom(nullptr, confounder, 8, BCRYPT_USE_SYSTEM_PREFERRED_RNG);
+    platform::RandomBytes(confounder, 8);
     std::memmove(mem.Translate(out + kObfuscateHeader), mem.Translate(input), size);
     std::memcpy(mem.Translate(out + 16), confounder, 8);
     uint8_t digest[20], rc4Key[16];
@@ -883,20 +881,15 @@ GUEST_IMPORT(XeKeysExSaveKeyVault)
 GUEST_IMPORT(XeCryptHmacMd5)
 {
     auto& mem = guest::g_memory;
-    BCRYPT_HASH_HANDLE hash = nullptr;
-    if (BCryptCreateHash(BCRYPT_HMAC_MD5_ALG_HANDLE, &hash, nullptr, 0,
-                         ctx.r4.u32 ? mem.Translate(ctx.r3.u32) : nullptr, ctx.r4.u32, 0) != 0)
-        Fatal("XeCryptHmacMd5: no HMAC-MD5");
-    const uint32_t inputs[3][2] = { { ctx.r5.u32, ctx.r6.u32 }, { ctx.r7.u32, ctx.r8.u32 }, { ctx.r9.u32, ctx.r10.u32 } };
-    for (const auto& [address, size] : inputs)
-        if (address && size)
-            BCryptHashData(hash, mem.Translate(address), size, 0);
-    uint8_t digest[16];
-    BCryptFinishHash(hash, digest, 16, 0);
-    BCryptDestroyHash(hash);
+    auto piece = [&](uint32_t address, uint32_t size) {
+        return std::pair<const void*, size_t>(address && size ? mem.Translate(address) : nullptr, address ? size : 0);
+    };
+    const auto digest = crypto::HmacMd5(crypto::Bytes(ctx.r4.u32 ? mem.Translate(ctx.r3.u32) : nullptr, ctx.r4.u32),
+                                        { piece(ctx.r5.u32, ctx.r6.u32), piece(ctx.r7.u32, ctx.r8.u32),
+                                          piece(ctx.r9.u32, ctx.r10.u32) });
     const uint32_t out = kernel::StackArg32(ctx, 8), outSize = std::min<uint32_t>(kernel::StackArg32(ctx, 9), 16);
     if (out)
-        std::memcpy(mem.Translate(out), digest, outSize);
+        std::memcpy(mem.Translate(out), digest.data(), outSize);
 }
 
 // VOID XeCryptRc4Key(PXECRYPT_RC4_STATE State, const BYTE* Key, DWORD KeySize) and

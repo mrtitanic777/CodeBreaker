@@ -22,10 +22,10 @@ CB_TEST("java.minecraft.memory_text.the_megabyte_texts_call_the_helper_defined_o
                            "\tvar16 = (JCat() + \"Free memory: \" + var13 * 100LL / var7 + \"% of \" + var7 / 1024LL / 1024LL + \"MB\");\n"
                            "\tvar16 = (JCat() + \"Allocated memory: \" + var9 * 100LL / var7 + \"% (\" + var9 / 1024LL / 1024LL + \"MB)\");\n}\n";
     const std::string out = memory_text::rewrite(in);
-    CB_CHECK(out.find("+ j2xMemorySize(var7) + \"\");") != std::string::npos);
-    CB_CHECK(out.find("+ j2xMemorySize(var9) + \")\");") != std::string::npos);
+    CB_CHECK(out.find("+ cbjMemorySize(var7) + \"\");") != std::string::npos);
+    CB_CHECK(out.find("+ cbjMemorySize(var9) + \")\");") != std::string::npos);
     CB_CHECK(out.find("/ 1024LL / 1024LL + \"MB") == std::string::npos);
-    const std::size_t helper = out.find("static JavaString j2xMemorySize(long long bytes)");
+    const std::size_t helper = out.find("static JavaString cbjMemorySize(long long bytes)");
     CB_CHECK(helper != std::string::npos && helper > out.find("#include \"GuiMainMenu.h\""));   // after the includes
     CB_CHECK_EQ(memory_text::rewrite(out), out);                                                  // idempotent
     CB_CHECK_EQ(memory_text::rewrite("int x = y / 1024LL;\n"), "int x = y / 1024LL;\n");        // nothing to change

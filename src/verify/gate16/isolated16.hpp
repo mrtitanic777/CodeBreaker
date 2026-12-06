@@ -31,7 +31,7 @@
 #include <vector>
 
 #include "core/ordered_map.hpp"
-#include "core16_types.hpp"
+#include "core/core16_types.hpp"
 #include "emulate/pcode.hpp"
 #include "emulate/windows16.hpp"
 #include "knowledge/value.hpp"

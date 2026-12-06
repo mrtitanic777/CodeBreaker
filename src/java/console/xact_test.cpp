@@ -6,6 +6,7 @@
 #include "core/error.hpp"
 #include "core/io.hpp"
 #include "java/console/test_support.hpp"
+#include "core/env.hpp"
 
 namespace {
 
@@ -35,7 +36,7 @@ std::string xwb_text(const xact::Xwb& w) {
 }
 
 xact::SoundDemand demand() {
-    return {{"mob.pig", "random bow", "random.click", "random.door.close", "step.grass"}, {"grass", "stone"}};
+    return {{"mob.pig", "random bow", "random.click", "random.door.close", "step.grass"}, {"grass", "stone"}, {"step", "dig"}, {{"dig", "step"}}, "Minecraft"};
 }
 
 // The files below `root` as "== path\ncontent" blocks (a folder's files by name, then its folders), with `from` written `to`.
@@ -157,7 +158,7 @@ CB_TEST("java.console.xact.cue_names", [] {
     xact::SoundDemand shuffled = demand();
     std::reverse(shuffled.sounds.begin(), shuffled.sounds.end());
     shuffled.sounds.push_back("step.grass");
-    std::reverse(shuffled.step_sounds.begin(), shuffled.step_sounds.end());
+    std::reverse(shuffled.families.begin(), shuffled.families.end());
     CB_CHECK(xact::needed_cues(shuffled) == xact::needed_cues(demand()));
     CB_CHECK_EQ(xact::needed_cues(demand()).at("step_grass").size(), std::size_t{1});   // "step.grass" asked for twice: once
     CB_CHECK(xact::needed_cues({}).empty());
@@ -190,12 +191,12 @@ CB_TEST("java.console.xact.dig_reuses_the_step_samples", [] {
     fs::ScopedTempDir tmp("cbxact");
     fs::write_text(tmp.path() / "newsound" / "step" / "stone1.ogg", "");
     fs::write_text(tmp.path() / "newsound" / "dig" / "grass1.ogg", "");   // a real dig sample is preferred
-    const xact::Match m = xact::match_sources({{}, {"stone", "grass", "wood"}}, tmp.path());
+    const xact::Match m = xact::match_sources({{}, {"stone", "grass", "wood"}, {"step", "dig"}, {{"dig", "step"}}, {}}, tmp.path());
     CB_CHECK_EQ(m.matched.at("dig_stone").files.front(), "newsound/step/stone1.ogg");
     CB_CHECK_EQ(m.matched.at("dig_grass").files.front(), "newsound/dig/grass1.ogg");
     CB_CHECK_EQ(m.matched.at("dig_stone").event, "dig.stone");
     CB_CHECK(m.missing.contains("dig_wood") && m.missing.contains("step_wood") && m.missing.contains("step_grass"));
-    CB_CHECK(!xact::match_sources({{}, {"x"}}, tmp.path() / "nowhere").matched.size());   // no resources: nothing matched, nothing thrown
+    CB_CHECK(!xact::match_sources({{}, {"x"}, {"step", "dig"}, {{"dig", "step"}}, {}}, tmp.path() / "nowhere").matched.size());   // no resources: nothing matched, nothing thrown
 });
 
 // ---- authoring --------------------------------------------------------------------------------------------------
@@ -241,7 +242,7 @@ CB_TEST("java.console.xact.music_and_build_match_the_original", [] {
     const std::string res_text = res.u8string();
     const stdfs::path mdir = tmp.path() / "music_out";
     fs::make_dirs(mdir);
-    const std::vector<std::string> found = xact::build_music(mdir, res);
+    const std::vector<std::string> found = xact::build_music(mdir, res, {"calm1", "calm2", "calm3"}, "Minecraft");
     const stdfs::path none = tmp.path() / "nomusic";
     fs::make_dirs(none);
     const std::vector<std::string> found_none = xact::build_music(none, test::data("xact/wav"));
@@ -436,7 +437,7 @@ CB_TEST("java.console.xact.run_build_runs_the_scripts", [] {
     fs::make_dirs(out);
     // a stand-in ffmpeg on PATH, and an XDK whose xactbld3.exe only has to exist (the script does not call it)
     fs::write_text(tmp.path() / "bin" / "ffmpeg.cmd", "@echo off\r\n");
-    const std::string original_path = fs::get_env("PATH").value_or("");
+    const std::string original_path = env::get("PATH").value_or("");
     fs::ScopedEnv path("PATH", fs::to_text(tmp.path() / "bin") + ";" + original_path);
     fs::ScopedEnv no_xedk("XEDK", std::nullopt);
     fs::write_text(tmp.path() / "xdk" / "bin" / "win32" / "xactbld3.exe", "");
@@ -449,7 +450,7 @@ CB_TEST("java.console.xact.run_build_runs_the_scripts", [] {
     CB_CHECK(stdfs::exists(out / "converted.txt"));
     CB_CHECK_EQ(r.lines[1], "[audio] build_banks.bat -> exit 3");
     CB_CHECK(r.lines[2].find("XEDK=" + fs::to_text(tmp.path() / "xdk")) != std::string::npos);        // the child got XEDK from sdk_root
-    CB_CHECK(!fs::get_env("XEDK").has_value());                                                          // and our own environment did not
+    CB_CHECK(!env::get("XEDK").has_value());                                                          // and our own environment did not
     // an XEDK the environment already has is not replaced
     fs::ScopedEnv own_xedk("XEDK", fs::to_text(tmp.path() / "xdk"));
     const xact::RunResult again = xact::run_build(out, tmp.path() / "other", {}, std::vector<std::string>{"build_banks.bat"});

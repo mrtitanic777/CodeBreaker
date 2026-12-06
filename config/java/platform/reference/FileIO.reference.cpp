@@ -21,7 +21,7 @@ void FileInputStream::_load(const char* p) {
 	if (h == INVALID_HANDLE_VALUE) return;                  // _data stays NULL -> read() == -1 (EOF)
 	DWORD sz = GetFileSize(h, NULL);
 	if (sz != 0 && sz != ((DWORD)0xFFFFFFFF)) {
-		_data = new unsigned char[sz]();   // J2X-BUGFIX uninit-array: zero-fill so a short ReadFile leaves no garbage tail
+		_data = new unsigned char[sz]();   // CBJ-BUGFIX uninit-array: zero-fill so a short ReadFile leaves no garbage tail
 		DWORD r = 0; ReadFile(h, _data, sz, &r, NULL); _size = (int)r;
 	}
 	CloseHandle(h);
@@ -54,7 +54,7 @@ static std::string toContentPath(const char* name) {
 	return out;
 }
 
-InputStream* J2X_getResourceAsStream(const char* name) {
+InputStream* CBJ_getResourceAsStream(const char* name) {
 	if (!name || !name[0]) return 0;
 	std::string path = toContentPath(name);
 	FileInputStream* in = new FileInputStream(path);
@@ -93,7 +93,7 @@ static std::string intToBase36(int v) {
 	return s;
 }
 
-std::string J2X_chunkPath(const std::string& saveDirMount, int x, int z) {
+std::string CBJ_chunkPath(const std::string& saveDirMount, int x, int z) {
 	std::string p = saveDirMount;                            // e.g. "Save:"
 	if (!p.empty() && p[p.size() - 1] != ':' && p[p.size() - 1] != '\\') p += '\\';
 	p += intToBase36(x & 63); p += '\\';

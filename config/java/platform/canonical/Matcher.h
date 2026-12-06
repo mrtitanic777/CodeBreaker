@@ -1,18 +1,18 @@
 #ifndef MATCHER_H
 #define MATCHER_H
-// java.util.regex.Matcher over J2xRegex (Regex.h). Was a stub whose matches() was always false, so every
+// java.util.regex.Matcher over CbjRegex (Regex.h). Was a stub whose matches() was always false, so every
 // JsonNumber failed to construct and chunk-file names never parsed.
 #include "JavaString.h"
 #include "Regex.h"
 
 class Matcher {
-	J2xRegex _re;
+	CbjRegex _re;
 	JavaString _s;
 	std::vector<int> _g;
 	int _from;
 	bool _hit;
 public:
-	Matcher(const J2xRegex& re, const JavaString& s) : _re(re), _s(s), _from(0), _hit(false) {}
+	Matcher(const CbjRegex& re, const JavaString& s) : _re(re), _s(s), _from(0), _hit(false) {}
 	bool matches() { _hit = _re.matchAll(_s, _g); return _hit; }
 	bool lookingAt() { _hit = _re.prefix(_s, _g) >= 0; return _hit; }
 	bool find() {

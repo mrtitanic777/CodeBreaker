@@ -128,17 +128,17 @@ GUEST_IMPORT(XamGetDefaultImage)
     {
         image.loaded = true;
         const xex::HostImage& xam = kernel::XamImage();
+        // Without xam.xex's module image: no section, E_UNEXPECTED as for a missing picture.
         const auto section = xam.resources.find(image.section);
-        if (section == xam.resources.end())
-            Fatal("XamGetDefaultImage({}): xam.xex has no section \"{}\"", index, image.section);
-        const uint8_t* bytes = xam.At(section->second.first, section->second.second);
-        if (!bytes)
+        const uint8_t* bytes =
+            section == xam.resources.end() ? nullptr : xam.At(section->second.first, section->second.second);
+        if (section != xam.resources.end() && !bytes)
             Fatal("XamGetDefaultImage({}): section \"{}\" is outside xam.xex's image", index, image.section);
         xui::Package package;
         std::string error;
-        if (!package.Load(std::vector<uint8_t>(bytes, bytes + section->second.second), error))
+        if (bytes && !package.Load(std::vector<uint8_t>(bytes, bytes + section->second.second), error))
             Fatal("XamGetDefaultImage({}): section \"{}\": {}", index, image.section, error);
-        if (const xui::Package::Entry* entry = package.Find(image.resource))
+        if (const xui::Package::Entry* entry = bytes ? package.Find(image.resource) : nullptr)
         {
             image.address = KernelPool().Allocate(uint32_t(entry->size));
             if (image.address == 0)

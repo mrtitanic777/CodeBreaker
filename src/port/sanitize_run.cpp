@@ -9,6 +9,7 @@
 #include <nlohmann/json.hpp>
 
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/log.hpp"
@@ -148,7 +149,7 @@ std::vector<std::string> sanitize_loop(const SanitizeSetup& setup, const Sanitiz
             break;
         }
         std::map<std::string, std::string> env = {{"ASAN_OPTIONS", "detect_leaks=0"}};
-        env["PATH"] = (runtime ? fs::to_text(*runtime) + ";" : std::string()) + fs::get_env("PATH").value_or("");
+        env["PATH"] = (runtime ? fs::to_text(*runtime) + ";" : std::string()) + env::get("PATH").value_or("");
         std::vector<sanitize::Report> reports;
         for (const verify::CaseConsole& c : verify::run_cases(config, base, exe, env, *setup.services)) reports.push_back({c.name, c.console});
         const std::vector<sanitize::Mended> done = hooks.mend(reports);

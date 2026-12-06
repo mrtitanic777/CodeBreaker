@@ -29,9 +29,9 @@ std::string pick_with(std::string_view body) { return "void Minecraft::pick(floa
 CB_TEST("java.minecraft.raycast.templates_are_the_proven_ones", [] {
     // Byte-for-byte the text of the templates (size and FNV-1a recorded).
     CB_CHECK_EQ(raycast_pick_body().size(), std::size_t{2326});
-    CB_CHECK_EQ(fnv1a(raycast_pick_body()), 0x25fcbd581db271f6ULL);
+    CB_CHECK_EQ(fnv1a(raycast_pick_body()), 0x0d6a9316fb543569ULL);
     CB_CHECK_EQ(empty_pick_helper().size(), std::size_t{193});
-    CB_CHECK_EQ(fnv1a(empty_pick_helper()), 0xf5df1e1908fbc5deULL);
+    CB_CHECK_EQ(fnv1a(empty_pick_helper()), 0xed6a272b8869f703ULL);
     // what the game relies on: the same HitResult constructor and early outs
     CB_CHECK(raycast_pick_body().find("this->hitResult = new HitResult(bx, by, bz, 0, face);") != std::string_view::npos);
     CB_CHECK(raycast_pick_body().find("if (this->player == NULL || this->level == NULL) { return; }") != std::string_view::npos);

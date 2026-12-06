@@ -1,0 +1,5 @@
+exit: 0
+--- stdout
+--- files
+hello.txt 35 e1a0a4a26d3eacde63509dca88c46ee8133a46e0731f82fccf5ab1e65386e942
+--- stderr (not compared)

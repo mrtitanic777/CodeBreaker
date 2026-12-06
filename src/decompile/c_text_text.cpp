@@ -5,6 +5,7 @@
 #include <format>
 
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
 #include "decompile/c_text_internal.hpp"
@@ -64,9 +65,9 @@ const OrderedMap<std::string, std::string>& intrinsics16() {
 
 Policy Policy::from_environment() {
     Policy p;
-    p.selector_structs = fs::get_env("CB_SELECTOR_STRUCTS").value_or("") != "0";
-    p.code_data = fs::get_env("CB_CODE_DATA").value_or("") != "0";
-    p.prototypes = fs::get_env("CB_PROTOTYPES").value_or("1") != "0";
+    p.selector_structs = env::flag("CB_SELECTOR_STRUCTS", true);
+    p.code_data = env::flag("CB_CODE_DATA", true);
+    p.prototypes = env::flag("CB_PROTOTYPES", true);
     return p;
 }
 

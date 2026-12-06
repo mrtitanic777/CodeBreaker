@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <iostream>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "engine/machine_dreamcast.hpp"
@@ -21,7 +22,7 @@ namespace t = dreamcast_test;
 
 std::optional<std::filesystem::path> sample(std::string_view relative) {
     std::filesystem::path root = cb::testing::beside_checkout("homebrew-samples");
-    if (const auto env = fs::get_env("CB_HOMEBREW_SAMPLES"); env && !env->empty()) root = fs::from_text(*env);
+    if (const auto env = env::path("CB_HOMEBREW_SAMPLES")) root = *env;
     const std::filesystem::path file = root / std::string(relative);
     if (!std::filesystem::is_regular_file(file)) return std::nullopt;
     return file;
@@ -42,7 +43,7 @@ void rebuilds_and_is_judged(std::string_view relative, std::size_t functions_at_
     std::cout << relative << ": " << program.size() << " bytes" << (scrambled ? " (scrambled in the release)" : "") << ", " << w.functions.size()
               << " functions" << (w.same ? ", identical" : ", DIFFERENT") << "\n";
     for (const std::string& note : w.notes) std::cout << "  note: " << note.substr(0, 300) << "\n";
-    if (const auto keep = fs::get_env("CB_SH2_KEEP"); keep && !keep->empty()) {
+    if (const auto keep = env::get("CB_SH2_KEEP"); keep && !keep->empty()) {
         fs::make_dirs(fs::from_text(*keep));
         fs::write_file(fs::from_text(*keep) / "dreamcast-homebrew.s", fs::read_file(w.source));
     }

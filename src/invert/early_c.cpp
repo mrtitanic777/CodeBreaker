@@ -6,6 +6,7 @@
 #include <limits>
 
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
 #include "invert/early_c_model.hpp"
@@ -131,13 +132,11 @@ Recovered recover_with(bool structured, ByteView code, std::uint32_t base,
 
 Options Options::from_environment() {
     Options o;
-    auto set = [](std::string_view name) { return fs::get_env(name).value_or("") == "1"; };
-    auto present = [](std::string_view name) { return !fs::get_env(name).value_or("").empty(); };
-    o.far_pointers = set("MC2INV_FAR");
-    o.dead_registers = set("MC2INV_DEADREGS");
-    o.unsigned_compares = set("MC2INV_UNSIGNED");
-    o.caller_cleans = present("MASM_CRET");
-    o.uncapped_structures = present("CFG_NOCAP");
+    o.far_pointers = env::flag("MC2INV_FAR");
+    o.dead_registers = env::flag("MC2INV_DEADREGS");
+    o.unsigned_compares = env::flag("MC2INV_UNSIGNED");
+    o.caller_cleans = env::flag("MASM_CRET");
+    o.uncapped_structures = env::flag("CFG_NOCAP");
     return o;
 }
 

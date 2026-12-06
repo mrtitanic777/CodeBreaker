@@ -8,6 +8,7 @@
 
 #include "core/crypto.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/testing.hpp"
@@ -56,7 +57,7 @@ stdfs::path trt_source() { return cb::testing::data_path("java/testdata/source")
 // to review by its diff; the checks are then skipped.
 CB_TEST("java.transpile.convert_matches_golden", [] {
     Json golden = cb::json::load(cb::testing::data_path("java/testdata/convert.golden.json"));
-    const bool regold = cb::fs::get_env("CB_REGOLD_CONVERT").has_value();
+    const bool regold = cb::env::flag("CB_REGOLD_CONVERT");
     TrWorld world;
     for (Json& config : golden) {
         const std::string name = config["name"].get<std::string>();
@@ -236,8 +237,7 @@ TrEditionRun tr_convert_files(TrWorld& world, const std::map<std::string, std::s
     options.overlays_root = tmp.path();
     options.write_report = false;
     options.emit_debug = false;
-    options.edition = edition;
-    options.mc_version = version;
+    options.project_options = {{"edition", edition}, {"mc_version", version}};
     TrEditionRun run;
     options.progress = [&run](std::string_view line) { run.logs.emplace_back(line); };
     run.summary = trn::convert(tmp.path() / "java", tmp.path() / "out", options, world.services);

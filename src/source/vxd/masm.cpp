@@ -9,6 +9,7 @@
 #include "build/x86asm/x86asm.hpp"
 #include "core/cli.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/io.hpp"
 #include "core/log.hpp"
@@ -322,7 +323,7 @@ Assembled assemble_with_ml(const Toolchain& tools, std::string_view masm_text) {
                          work.path(), work.path() / "m.obj", std::chrono::seconds(masm_text.size() > kLargeSource ? 600 : 180), "ml");
 }
 
-bool force_period_ml() { return fs::get_env("CB_FORCE_ML").has_value(); }
+bool force_period_ml() { return env::flag("CB_FORCE_ML"); }
 
 }  // namespace
 

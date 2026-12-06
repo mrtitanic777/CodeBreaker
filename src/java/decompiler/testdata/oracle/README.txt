@@ -1,6 +1,6 @@
 The reference the Java decompiler port is checked against: the original Fernflower, built from its source, dumping what each layer holds.
 
-1. Fernflower's source as RetroMCP uses it: github.com/Lassebq/Fernflower, branch master (package de.fernflower).
+1. Fernflower's source as the original tool uses it: github.com/Lassebq/Fernflower, branch master (package de.fernflower).
 2. Its identity-hashed collections made insertion-ordered. Where the original keeps blocks, statements, edges or variable nodes in a HashSet or
    HashMap and iterates it, the order is the JVM's identity hash codes, which change with the JVM and with everything hashed before; no other
    program can reproduce it, and it is not behaviour of the decompiler. In a copy of the source, every `new HashSet<T>` / `new HashMap<T, ...>`

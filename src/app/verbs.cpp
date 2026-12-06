@@ -72,6 +72,7 @@ constexpr Mode kModes[] = {
     {"build", "--driver",        "driver-build",      std::nullopt},
     {"build", "--resources",     "resources",         std::nullopt},
     {"build", "--floppy",        "boot-floppy",       std::nullopt},
+    {"build", "--boot-image",    "boot-image",        std::nullopt},
     {"build", "--nasm",          "nasm",              std::nullopt},
     {"build", "--disc",          "disc",              std::nullopt},
     {"build", "--xenon",         "xenon-recompile",   std::nullopt},
@@ -109,6 +110,7 @@ constexpr Mode kModes[] = {
     {"xbox", "crypto",           "crypto",            std::nullopt},
     {"xbox", "config",           "xenon-config",      std::nullopt},
     {"xbox", "image",            "x360-image",        std::nullopt},
+    {"xbox", "sdk-import",       "x360-sdk-import",   std::nullopt},
     {"xbox", "match",            "xdk-match",         std::nullopt},
     // cache: the clean-up command it takes in
     {"cache", "--tidy",          "tidy-state",        std::nullopt},

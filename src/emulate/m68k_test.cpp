@@ -15,6 +15,7 @@
 //    instruction) is an InternalError; hand-made instructions are not a thing a Cpu is asked to run.
 //  - A Bus over memory takes any size; an image that does not fit is a UsageError.
 #include "emulate/m68k.hpp"
+#include "emulate/cpu/pcode_cpu.hpp"
 
 #include <array>
 #include <format>
@@ -68,7 +69,7 @@ struct Machine {
         for (const std::string& l : lines) a.line(l);
         a.line("RTS");
         a.load(bus);
-        return m::run(bus, kCode, options);
+        return cb::emulate::pcode_cpu::run(bus, kCode, options);
     }
 };
 
@@ -531,7 +532,7 @@ CB_TEST("emulate.m68k.dbf_loop", [] {
     const std::uint32_t loop = a.here();
     a.line("ADDQ.L #3,D0").line(std::format("DBF D1,${:X}", loop)).line("RTS");
     a.load(mc.bus);
-    const m::RunResult r = m::run(mc.bus, kCode, mc.options);
+    const m::RunResult r = cb::emulate::pcode_cpu::run(mc.bus, kCode, mc.options);
     CB_CHECK(r.end == m::End::Return);
     CHECK_U(r.d[0], 15);
     CHECK_U(r.d[1] & 0xFFFF, 0xFFFF);
@@ -562,7 +563,7 @@ CB_TEST("emulate.m68k.branches_jsr_rts_jmp", [] {
     Asm sub(0x1100);
     sub.line("MOVEQ #7,D1").line("RTS");
     sub.load(mc.bus);
-    const m::RunResult r = m::run(mc.bus, kCode, mc.options);
+    const m::RunResult r = cb::emulate::pcode_cpu::run(mc.bus, kCode, mc.options);
     CB_CHECK(r.end == m::End::Return);
     CHECK_U(r.d[0], 1);
     CHECK_U(r.d[1], 7);
@@ -578,7 +579,7 @@ CB_TEST("emulate.m68k.branches_jsr_rts_jmp", [] {
     Asm tail(0x1020);
     tail.line("MOVEQ #6,D2").line("RTS");
     tail.load(m2.bus);
-    const m::RunResult r2 = m::run(m2.bus, kCode, m2.options);
+    const m::RunResult r2 = cb::emulate::pcode_cpu::run(m2.bus, kCode, m2.options);
     CB_CHECK(r2.end == m::End::Return);
     CHECK_U(r2.d[1], 5);
     CHECK_U(r2.d[2], 6);
@@ -593,7 +594,7 @@ CB_TEST("emulate.m68k.rtr_and_rte_restore_the_status", [] {
     Asm a;
     a.line("PEA $1010").line("MOVE.W #$001F,-(A7)").line("RTR");
     a.load(mc.bus);
-    const m::RunResult r = m::run(mc.bus, kCode, mc.options);
+    const m::RunResult r = cb::emulate::pcode_cpu::run(mc.bus, kCode, mc.options);
     CB_CHECK(r.end == m::End::Return);
     CHECK_U(r.a[4], 1);
     CHECK_U(ccr(r), 0x1F);   // RTR restored the condition codes, only those
@@ -603,7 +604,7 @@ CB_TEST("emulate.m68k.rtr_and_rte_restore_the_status", [] {
     Asm b;
     b.line("PEA $1010").line("MOVE.W #$2015,-(A7)").line("RTE");
     b.load(m2.bus);
-    const m::RunResult r2 = m::run(m2.bus, kCode, m2.options);
+    const m::RunResult r2 = cb::emulate::pcode_cpu::run(m2.bus, kCode, m2.options);
     CB_CHECK(r2.end == m::End::Return);
     CHECK_U(r2.sr, 0x2015);   // RTE restored the whole status register (through the bits the CPU has)
 });
@@ -646,7 +647,7 @@ CB_TEST("emulate.m68k.bytes_that_are_no_instruction_stop_the_run", [] {
     Asm a;
     a.line("MOVEQ #1,D0").words({0xA000});   // a line-A opcode
     a.load(mc.bus);
-    const m::RunResult r = m::run(mc.bus, kCode, mc.options);
+    const m::RunResult r = cb::emulate::pcode_cpu::run(mc.bus, kCode, mc.options);
     CB_CHECK(r.end == m::End::Stopped);
     CB_CHECK_EQ(r.exit(), std::string("stopped: no instruction at 001002"));
     CHECK_U(r.steps, 1);
@@ -675,7 +676,7 @@ CB_TEST("emulate.m68k.run_hits_the_step_limit", [] {
     a.line("BRA $1000");
     a.load(mc.bus);
     mc.options.max_steps = 10;
-    const m::RunResult r = m::run(mc.bus, kCode, mc.options);
+    const m::RunResult r = cb::emulate::pcode_cpu::run(mc.bus, kCode, mc.options);
     CB_CHECK(r.end == m::End::Limit);
     CB_CHECK_EQ(r.exit(), std::string("limit"));
     CHECK_U(r.steps, 10);
@@ -702,27 +703,9 @@ CB_TEST("emulate.m68k.devices_are_called_and_logged_in_order", [] {
     CHECK_U(r.io[1].value, 0x8F02);
     CB_CHECK_EQ(r.io[2].text(), std::string("r1"));
     // a second run on the same bus reports only its own accesses
-    const m::RunResult again = m::run(mc.bus, kCode, mc.options);
+    const m::RunResult again = cb::emulate::pcode_cpu::run(mc.bus, kCode, mc.options);
     CB_CHECK_EQ(again.io.size(), std::size_t{3});
     CB_CHECK_EQ(mc.bus.log().size(), std::size_t{6});
-});
-
-CB_TEST("emulate.m68k.code_is_decoded_once_per_address", [] {
-    m::Bus bus(0x10000);
-    Asm a;
-    a.line("MOVEQ #1,D0");
-    a.load(bus);
-    m::Cpu cpu(bus);
-    cpu.pc = kCode;
-    CB_CHECK(!cpu.step());
-    CHECK_U(cpu.d[0], 1);
-    Asm b;
-    b.line("MOVEQ #2,D0");
-    b.load(bus);
-    cpu.pc = kCode;
-    CB_CHECK(!cpu.step());
-    CHECK_U(cpu.d[0], 1);   // the instruction as first decoded (a function is run as it was loaded)
-    CHECK_U(cpu.steps, 2);
 });
 
 CB_TEST("emulate.m68k.record_is_the_run_record", [] {
@@ -751,28 +734,4 @@ CB_TEST("emulate.m68k.record_is_the_run_record", [] {
     CB_CHECK_EQ(order[8], std::string("A0"));
     CB_CHECK_EQ(order.back(), std::string("SR"));
     CB_CHECK(std::any_cast<m::RunResult>(&rec.raw) != nullptr);
-});
-
-// ---- every opcode word of the decoder is either run or stopped, never crashes -----------------------------------------
-
-CB_TEST("emulate.m68k.every_opcode_word_steps_without_crashing", [] {
-    // Each of the 65,536 opcode words, with extension words of a recognisable value, on a bus whose registers point into
-    // memory: the step ends (ran, or a Fault), and never throws.
-    m::Bus bus(0x4000);
-    for (std::uint32_t w = 0; w < 0x10000; ++w) {
-        bus.memory()[0x1000] = static_cast<std::uint8_t>(w >> 8);
-        bus.memory()[0x1001] = static_cast<std::uint8_t>(w);
-        for (unsigned i = 2; i < 10; i += 2) {
-            bus.memory()[0x1000 + i] = 0x00;
-            bus.memory()[0x1000 + i + 1] = 0x10;
-        }
-        m::Cpu cpu(bus);
-        cpu.pc = 0x1000;
-        for (unsigned i = 0; i < 8; ++i) {
-            cpu.a[i] = 0x2000 + 0x100 * i;
-            cpu.d[i] = 3 + i;
-        }
-        cpu.a[7] = 0x3000;
-        (void)cpu.step();
-    }
 });

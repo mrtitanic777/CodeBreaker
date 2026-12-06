@@ -84,6 +84,42 @@ CB_TEST("build.module.name_function_offsets_beside_selectors_names_the_function_
     CB_CHECK_EQ(name_function_offsets_beside_selectors(selector + "  axStack_1c[3] = 0x1587;\n", lookup), selector + "  axStack_1c[3] = (uint2)(uint4)(void __far *)&BEAR306;\n");
     const std::string other = "  a = 0x1588;\n" + selector + "  b = 0x1588;\n  c = ((uint2)((uint4)(void __far *)&sub_11_0000 >> 16));\n";
     CB_CHECK_EQ(name_function_offsets_beside_selectors(other, lookup), other);
+    // Windows 1.01 CLOCK: the SDK's WORD and DWORD, into a place written through a pointer
+    const std::string sdk = "  *(WORD *)((BYTE *)(p) + 0x4) = ((WORD)((DWORD)(void __far *)&sub_10_009C >> 16));";
+    CB_CHECK_EQ(name_function_offsets_beside_selectors("  *(WORD *)((BYTE *)(p) + 0x2) = 0x1587;\n" + sdk, lookup),
+                "  *(WORD *)((BYTE *)(p) + 0x2) = (WORD)(DWORD)(void __far *)&BEAR306;\n" + sdk);
+    // Windows 1.01 CARDFILE: a function at offset 0 of its segment, as a plain 0
+    const auto at_zero = [](const std::string& anchor, std::uint64_t offset) -> std::optional<std::string> {
+        if (anchor == "INDEXWNDPROC" && offset == 0) return "INDEXWNDPROC";
+        return std::nullopt;
+    };
+    // Windows 1.01 GDI: the two as arguments, the offset first (and an offset that is no function there: unchanged)
+    CB_CHECK_EQ(name_function_offsets_beside_selectors("  KERNEL_67(0,((WORD)((DWORD)(void __far *)&INDEXWNDPROC >> 16)),8,0,a5);", at_zero),
+                "  KERNEL_67((WORD)(DWORD)(void __far *)&INDEXWNDPROC,((WORD)((DWORD)(void __far *)&INDEXWNDPROC >> 16)),8,0,a5);");
+    CB_CHECK_EQ(name_function_offsets_beside_selectors("  f(a,0x10,((WORD)((DWORD)(void __far *)&INDEXWNDPROC >> 16)));", at_zero),
+                "  f(a,0x10,((WORD)((DWORD)(void __far *)&INDEXWNDPROC >> 16)));");
+    const std::string cls = "      a1[2] = ((WORD)((DWORD)(void __far *)&INDEXWNDPROC >> 16));";
+    CB_CHECK_EQ(name_function_offsets_beside_selectors("      a1[1] = 0;\n" + cls, at_zero), "      a1[1] = (WORD)(DWORD)(void __far *)&INDEXWNDPROC;\n" + cls);
+});
+
+CB_TEST("build.module.name_segment_function_pointers_names_the_function_at_that_offset", [] {
+    const auto lookup = [](std::string_view anchor, std::uint64_t offset) -> std::optional<std::string> {
+        if (anchor.empty() && offset == 0) return "ABOUT";
+        if (anchor.empty() && offset == 0x36) return "CLOCKWNDPROC";
+        if (anchor == "FNOPEN" && offset == 0x720) return "FNSAVE";
+        return std::nullopt;
+    };
+    // Windows 1.01 CARDFILE: another function's segment
+    CB_CHECK_EQ(name_segment_function_pointers("x = KERNEL_51(MK_FP(((WORD)((DWORD)(void __far *)&FNOPEN >> 16)), 0x720),param_1);", lookup),
+                "x = KERNEL_51((void __far *)&FNSAVE,param_1);");
+    const std::string elsewhere = "KERNEL_51(MK_FP(((WORD)((DWORD)(void __far *)&FNOPEN >> 16)), 0x721),a)";
+    CB_CHECK_EQ(name_segment_function_pointers(elsewhere, lookup), elsewhere);
+    CB_CHECK_EQ(name_segment_function_pointers("x = KERNEL_51(MK_FP(codebreaker_cs(), 0),a5);", lookup), "x = KERNEL_51((void __far *)&ABOUT,a5);");
+    CB_CHECK_EQ(name_segment_function_pointers("f(MK_FP(codebreaker_cs(), 0x36), MK_FP(codebreaker_cs(), 0))", lookup),
+                "f((void __far *)&CLOCKWNDPROC, (void __far *)&ABOUT)");
+    // no function there, or not a number: unchanged
+    for (const std::string same : {"f(MK_FP(codebreaker_cs(), 0x37))", "f(MK_FP(codebreaker_cs(), n))", "f(MK_FP(codebreaker_cs(), ", ""})
+        CB_CHECK_EQ(name_segment_function_pointers(same, lookup), same);
 });
 
 CB_TEST("build.module.kept_as_asm_reads_module_function_and_reason", [] {
@@ -496,4 +532,18 @@ CB_TEST("build.module.loads_own_ds_before_says_the_caller_had_its_own_data_in_ds
     // mov ax, imm(own) / mov ax, 5 / mov ds, ax / call: AX was not the own data any more
     const std::vector<desc::Insn> other = desc::decode16(ByteView(Bytes{0xB8, 0x00, 0x00, 0xB8, 0x05, 0x00, 0x8E, 0xD8, 0xE8, 0x00, 0x00, 0xCB}), 0, false);
     CB_CHECK(!loads_own_ds_before(other, 4, {0}));
+});
+
+CB_TEST("build.module.read_segments_where_used_reads_ds_and_ss_at_each_use", [] {
+    // Windows 1.01 WRITE: the class name's segment for CreateWindow, after a call that may move the data segment
+    CB_CHECK_EQ(read_segments_where_used("{\n  int unaff_DS = codebreaker_ds();\n  f();\n  g(0x31a,unaff_DS);\n}"),
+                "{\n  f();\n  g(0x31a,((int)codebreaker_ds()));\n}");
+    CB_CHECK_EQ(read_segments_where_used("{\n  WORD unaff_SS = codebreaker_ss();\n  h(MK_FP(unaff_SS, 4));\n}"),
+                "{\n  h(MK_FP(((WORD)codebreaker_ss()), 4));\n}");
+    // another value put in it, or its address taken: as it was
+    for (const std::string same : {std::string("{\n  int unaff_DS = codebreaker_ds();\n  unaff_DS = 0;\n  g(unaff_DS);\n}"),
+                                   std::string("{\n  int unaff_DS = codebreaker_ds();\n  p(&unaff_DS);\n}"),
+                                   std::string("{\n  int unaff_DS = codebreaker_ds();\n  unaff_DS += 2;\n}")})
+        CB_CHECK_EQ(read_segments_where_used(same), same);
+    CB_CHECK_EQ(read_segments_where_used("{\n  int x = unaff_DS == 3;\n}"), "{\n  int x = unaff_DS == 3;\n}");
 });

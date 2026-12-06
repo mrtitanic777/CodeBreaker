@@ -15,6 +15,7 @@
 #include <random>
 
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/log.hpp"
@@ -130,7 +131,7 @@ int serve_main(const Environment& environment, const cli::Args& args) {
     const std::shared_ptr<base::Corpus> corpus = environment.corpus ? environment.corpus : mcp::standard_corpus(config);
     service::Environment service_environment = mcp::standard_environment(config, *corpus);
     if (!environment.launcher.empty()) service_environment.launcher = environment.launcher;
-    else if (const std::optional<std::string> launcher = fs::get_env("CB_MCP_LAUNCHER"); launcher && !launcher->empty()) service_environment.launcher = {*launcher};
+    else if (const std::optional<std::string> launcher = env::get("CB_MCP_LAUNCHER"); launcher && !launcher->empty()) service_environment.launcher = {*launcher};
     service_environment.run_command = serve_runner(service_environment.launcher.empty() ? std::vector<std::string>{service::this_program_path()}
                                                                                          : service_environment.launcher,
                                                    service_environment.root);

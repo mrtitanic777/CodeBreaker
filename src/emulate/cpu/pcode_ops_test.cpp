@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "base/config.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "emulate/cpu/pcode_ops.hpp"
@@ -24,7 +25,7 @@ using Emu = decompile::sleigh::Emulator;
 using Bytes = std::vector<std::uint8_t>;
 
 std::filesystem::path languages_dir() {
-    if (const std::optional<std::string> env = fs::get_env("CB_LANGUAGES_DIR"); env && !env->empty()) return fs::from_text(*env);
+    if (const auto env = env::path("CB_LANGUAGES_DIR")) return *env;
     return config::current().checkout_root() / "src" / "decompile" / "engine" / "languages";
 }
 

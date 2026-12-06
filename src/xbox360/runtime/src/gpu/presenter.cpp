@@ -6,10 +6,9 @@
 #include "input.h"
 #include "live/client.h"
 #include "log.h"
+#include "platform/platform.h"
 #include "settings.h"
 #include "transition/transition.h"
-
-#include <windows.h>
 
 #include <cstdlib>
 #include <d3d12.h>
@@ -20,8 +19,10 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstring>
 #include <mutex>
+#include <string>
 #include <thread>
 
 using Microsoft::WRL::ComPtr;
@@ -68,16 +69,51 @@ float4 PixelMain(Interpolants i) : SV_Target
             uint64_t doneValue = 0;        // written when doneFence reaches this
         };
 
+        namespace window = platform::window;
+
+        // A flag threads wait for, set until Reset.
+        class Signal
+        {
+        public:
+            void Set()
+            {
+                {
+                    std::lock_guard lock(mutex_);
+                    set_ = true;
+                }
+                changed_.notify_all();
+            }
+            void Reset()
+            {
+                std::lock_guard lock(mutex_);
+                set_ = false;
+            }
+            bool IsSet()
+            {
+                std::lock_guard lock(mutex_);
+                return set_;
+            }
+            bool WaitFor(std::chrono::milliseconds timeout)
+            {
+                std::unique_lock lock(mutex_);
+                return changed_.wait_for(lock, timeout, [this] { return set_; });
+            }
+
+        private:
+            std::mutex mutex_;
+            std::condition_variable changed_;
+            bool set_ = false;
+        };
+
         std::atomic<bool> g_active = false;
         // FadeToBlack: the picture's brightness goes from 1 to 0 in g_fadeMs from g_fadeStart (steady clock, ns);
-        // -1: no fade. It stays black until ClearFade. g_fadeDone (manual reset) is set once black is on the screen.
+        // -1: no fade. It stays black until ClearFade. g_fadeDone is set once black is on the screen.
         std::atomic<int64_t> g_fadeStart = -1;
         std::atomic<int64_t> g_fadeMs = 0;
-        HANDLE g_fadeDone = nullptr;
-        HANDLE g_firstPresent = nullptr; // set after the window's first Present (WaitForWindow)
+        Signal g_fadeDone;
+        Signal g_firstPresent; // set after the window's first Present (WaitForWindow)
         std::mutex g_outputMutex;
-        Output g_outputs[kOutputs];
-        HANDLE g_frameEvent = nullptr;
+        Output g_outputs[kOutputs]; // a new one wakes the window's thread (window::Wake)
 
         // Signalled by the window's queue after each draw.
         ID3D12Fence* ReadFence()
@@ -102,94 +138,67 @@ float4 PixelMain(Interpolants i) : SV_Target
             void Run(uint32_t width, uint32_t height)
             {
                 CreateWindowAndDevice(width, height);
-                MSG msg;
                 for (;;)
                 {
-                    while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE))
-                    {
-                        TranslateMessage(&msg);
-                        DispatchMessageW(&msg);
-                    }
+                    window::Pump();
                     if (resizePending_)
                         Resize();
                     // While fading, a frame per vblank (Present waits for it); else only new frames and repaints.
-                    const bool fading = g_fadeStart >= 0 && WaitForSingleObject(g_fadeDone, 0) != WAIT_OBJECT_0;
+                    const bool fading = g_fadeStart >= 0 && !g_fadeDone.IsSet();
                     if (TakePending() || redrawPending_ || fading)
                         Draw();
                     redrawPending_ = false;
-                    MsgWaitForMultipleObjects(1, &g_frameEvent, FALSE, fading ? 0 : INFINITE, QS_ALLINPUT);
+                    window::Wait(fading ? 0 : -1);
                 }
             }
 
-            static LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
+        private:
+            bool OnEvent(const window::Event& e)
             {
-                auto* self = reinterpret_cast<Presenter*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+                using window::EventType;
+                namespace key = window::key;
                 // F11 (or Alt+Enter) switches between the window and borderless full screen (not a key of the
                 // game's keyboard controller).
-                const bool repeat = (lParam & (1 << 30)) != 0;
-                if (self && !self->hosted_ && !repeat && ((message == WM_KEYDOWN && wParam == VK_F11) ||
-                                        (message == WM_SYSKEYDOWN && wParam == VK_RETURN && (lParam & (1 << 29)))))
+                if (e.type == EventType::kKey && e.down && !e.repeat && !window::Hosted() &&
+                    ((e.key == key::kF11 && !e.system) || (e.key == key::kReturn && e.system && e.alt)))
                 {
-                    self->ToggleFullscreen();
-                    return 0;
+                    ToggleFullscreen();
+                    return true;
                 }
-                if ((message == WM_KEYUP || message == WM_SYSKEYUP) && (wParam == VK_F11 || wParam == VK_RETURN) &&
-                    self && self->swallowKeyUp_)
+                if (e.type == EventType::kKey && !e.down && (e.key == key::kF11 || e.key == key::kReturn) &&
+                    swallowKeyUp_)
                 {
-                    self->swallowKeyUp_ = false;
-                    return 0;
+                    swallowKeyUp_ = false;
+                    return true;
                 }
-                if (input::HandleWindowMessage(hwnd, message, wParam, lParam))
-                    return message == WM_SETCURSOR ? TRUE : 0;
-                switch (message)
+                if (input::HandleWindowEvent(e))
+                    return true;
+                switch (e.type)
                 {
-                case WM_SIZE:
-                    if (self && wParam != SIZE_MINIMIZED)
-                        self->resizePending_ = true;
-                    return 0;
-                case WM_PAINT:
-                    if (self)
-                        self->redrawPending_ = true;
-                    ValidateRect(hwnd, nullptr);
-                    return 0;
-                case WM_CLOSE:
+                case EventType::kResized:
+                    resizePending_ = true;
+                    return true;
+                case EventType::kPaint:
+                    redrawPending_ = true;
+                    return true;
+                case EventType::kClose:
                     Log("Window closed");
                     live::SignOutAllForExit(); // the player quits: party seats are given up at once
                     kernel::stfs_mount::WaitForAllWrites(); // content packages still being written back
                     logging::Flush();
                     logging::EndProcess(logging::kEndConsoleOff);
+                    return true;
+                default:
+                    return false;
                 }
-                return DefWindowProcW(hwnd, message, wParam, lParam);
             }
 
-            bool hosted_ = false; // a child of the dashboard's window (NATIVE_DASH_HOST_WINDOW)
-
-        private:
             // Borderless full screen on the window's monitor; the windowed size and place come back after.
             void ToggleFullscreen()
             {
                 swallowKeyUp_ = true;
-                if (!fullscreen_)
-                {
-                    windowed_.length = sizeof(windowed_);
-                    GetWindowPlacement(hwnd_, &windowed_);
-                    MONITORINFO monitor{ sizeof(monitor) };
-                    GetMonitorInfoW(MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST), &monitor);
-                    SetWindowLongPtrW(hwnd_, GWL_STYLE, WS_POPUP | WS_VISIBLE);
-                    SetWindowPos(hwnd_, HWND_TOP, monitor.rcMonitor.left, monitor.rcMonitor.top,
-                                 monitor.rcMonitor.right - monitor.rcMonitor.left,
-                                 monitor.rcMonitor.bottom - monitor.rcMonitor.top, SWP_FRAMECHANGED | SWP_NOOWNERZORDER);
-                    fullscreen_ = true;
-                }
-                else
-                {
-                    SetWindowLongPtrW(hwnd_, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
-                    SetWindowPlacement(hwnd_, &windowed_);
-                    SetWindowPos(hwnd_, nullptr, 0, 0, 0, 0,
-                                 SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER);
-                    fullscreen_ = false;
-                }
-                Log("Presenter: {}", fullscreen_ ? "full screen" : "windowed");
+                window::SetFullscreen(!window::Fullscreen());
+                Log("Presenter: {}", window::Fullscreen() ? "full screen" : "windowed");
             }
 
             struct FrameContext
@@ -200,50 +209,30 @@ float4 PixelMain(Interpolants i) : SV_Target
 
             void CreateWindowAndDevice(uint32_t width, uint32_t height)
             {
-                WNDCLASSEXW wc{ sizeof(wc) };
-                wc.lpfnWndProc = WindowProc;
-                wc.hInstance = GetModuleHandleW(nullptr);
-                wc.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512)) /* IDC_ARROW */;
-                // The program's icon (its resource 1) in the title bar and task bar.
-                wc.hIcon = LoadIconW(wc.hInstance, MAKEINTRESOURCEW(1));
-                wc.hIconSm = static_cast<HICON>(LoadImageW(wc.hInstance, MAKEINTRESOURCEW(1), IMAGE_ICON,
-                    GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0));
-                // Black from the start: nothing else shows before the first frame.
-                wc.hbrBackground = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
-                wc.lpszClassName = L"CodeBreakerX360";
-                RegisterClassExW(&wc);
                 // Started by a dashboard that shows the title in its own window (NATIVE_DASH_HOST_WINDOW = that
                 // window's handle, Native Dashboard's games.h): a child filling it, as the console has one screen.
-                HWND host = nullptr;
+                window::Options options;
+                options.width = width;
+                options.height = height;
                 const char* hostText = std::getenv("NATIVE_DASH_HOST_WINDOW");
                 if (hostText && *hostText)
-                    host = reinterpret_cast<HWND>(uintptr_t(std::strtoull(hostText, nullptr, 10)));
-                if (host && !IsWindow(host))
-                {
+                    options.parent = std::strtoull(hostText, nullptr, 10);
+                options.title = options.parent ? "Xbox 360 title" : "Xbox 360 Dashboard";
+                std::string error;
+                if (!window::Open(options, [this](const window::Event& e) { return OnEvent(e); }, error))
+                    Fatal("Presenter: cannot create the window ({})", error);
+                if (!error.empty())
+                    Log("Input: {}; mouse look unavailable", error);
+                if (options.parent && !window::Hosted())
                     Log("Presenter: NATIVE_DASH_HOST_WINDOW {} is not a window: a window of its own", hostText);
-                    host = nullptr;
-                }
-                if (host)
+                if (window::Hosted())
                 {
-                    RECT client;
-                    GetClientRect(host, &client);
-                    hosted_ = true;
-                    hwnd_ = CreateWindowExW(0, wc.lpszClassName, L"Xbox 360 title", WS_CHILD | WS_CLIPSIBLINGS, 0, 0,
-                        client.right, client.bottom, host, nullptr, wc.hInstance, nullptr);
-                    Log("Presenter: inside the dashboard's window ({}x{})", client.right, client.bottom);
+                    uint32_t hostWidth = 0, hostHeight = 0;
+                    window::ClientSize(hostWidth, hostHeight);
+                    Log("Presenter: inside the dashboard's window ({}x{})", hostWidth, hostHeight);
                 }
-                else
-                {
-                    RECT rect{ 0, 0, LONG(width), LONG(height) };
-                    AdjustWindowRect(&rect, WS_OVERLAPPEDWINDOW, FALSE);
-                    hwnd_ = CreateWindowExW(0, wc.lpszClassName, L"Xbox 360 Dashboard", WS_OVERLAPPEDWINDOW,
-                        CW_USEDEFAULT, CW_USEDEFAULT, rect.right - rect.left, rect.bottom - rect.top, nullptr, nullptr,
-                        wc.hInstance, nullptr);
-                }
-                if (!hwnd_)
-                    Fatal("Presenter: cannot create the window (error {})", GetLastError());
-                SetWindowLongPtrW(hwnd_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
-                input::SetWindow(hwnd_);
+                input::WindowOpened();
+                const HWND hwnd = static_cast<HWND>(window::NativeHandle()); // Direct3D 12 is the Windows backend
 
                 ComPtr<IDXGIFactory4> factory;
                 CheckHr(CreateDXGIFactory2(0, IID_PPV_ARGS(&factory)), "CreateDXGIFactory2");
@@ -261,10 +250,10 @@ float4 PixelMain(Interpolants i) : SV_Target
                 sc.BufferCount = kBackBufferCount;
                 sc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
                 ComPtr<IDXGISwapChain1> swapChain;
-                CheckHr(factory->CreateSwapChainForHwnd(queue_.Get(), hwnd_, &sc, nullptr, nullptr, &swapChain),
+                CheckHr(factory->CreateSwapChainForHwnd(queue_.Get(), hwnd, &sc, nullptr, nullptr, &swapChain),
                     "CreateSwapChainForHwnd");
                 CheckHr(swapChain.As(&swapChain_), "IDXGISwapChain3");
-                factory->MakeWindowAssociation(hwnd_, DXGI_MWA_NO_ALT_ENTER);
+                factory->MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
 
                 D3D12_DESCRIPTOR_HEAP_DESC rtvDesc{ D3D12_DESCRIPTOR_HEAP_TYPE_RTV, kBackBufferCount };
                 CheckHr(device_->CreateDescriptorHeap(&rtvDesc, IID_PPV_ARGS(&rtvHeap_)), "presenter RTV heap");
@@ -283,9 +272,7 @@ float4 PixelMain(Interpolants i) : SV_Target
                 list_->Close();
                 CreatePipeline();
 
-                ShowWindow(hwnd_, hosted_ ? SW_SHOW : SW_SHOWDEFAULT);
-                if (hosted_)
-                    SetFocus(hwnd_); // the keyboard (the dashboard's window forwards it while active)
+                window::Show();
                 redrawPending_ = true; // a black frame until the title's first one
                 Log("Presenter: window {}x{}", width, height);
                 if (Settings().fullscreen)
@@ -357,14 +344,14 @@ float4 PixelMain(Interpolants i) : SV_Target
             void Resize()
             {
                 resizePending_ = false;
-                RECT client;
-                GetClientRect(hwnd_, &client);
-                if (client.right <= 0 || client.bottom <= 0)
+                uint32_t clientWidth = 0, clientHeight = 0;
+                window::ClientSize(clientWidth, clientHeight);
+                if (clientWidth == 0 || clientHeight == 0)
                     return;
                 WaitForFence(fence_, fenceValue_); // the back buffers must be idle (rare: window resizes only)
                 for (auto& b : backBuffers_)
                     b.Reset();
-                CheckHr(swapChain_->ResizeBuffers(kBackBufferCount, UINT(client.right), UINT(client.bottom), kFormat, 0),
+                CheckHr(swapChain_->ResizeBuffers(kBackBufferCount, clientWidth, clientHeight, kFormat, 0),
                     "ResizeBuffers");
                 CreateBackBufferViews();
                 redrawPending_ = true;
@@ -421,13 +408,13 @@ float4 PixelMain(Interpolants i) : SV_Target
 
             void Draw()
             {
-                RECT client;
-                GetClientRect(hwnd_, &client);
-                const float windowW = float(client.right), windowH = float(client.bottom);
+                uint32_t clientWidth = 0, clientHeight = 0;
+                window::ClientSize(clientWidth, clientHeight);
+                const float windowW = float(clientWidth), windowH = float(clientHeight);
                 if (windowW <= 0 || windowH <= 0)
                 {
                     if (g_fadeStart >= 0)
-                        SetEvent(g_fadeDone); // minimized: nothing to fade
+                        g_fadeDone.Set(); // minimized: nothing to fade
                     return;
                 }
                 FrameContext& frame = frames_[frameIndex_];
@@ -451,7 +438,7 @@ float4 PixelMain(Interpolants i) : SV_Target
                     const float scale = std::min(windowW / float(shownWidth_), windowH / float(shownHeight_));
                     const float w = float(shownWidth_) * scale, h = float(shownHeight_) * scale;
                     D3D12_VIEWPORT viewport{ (windowW - w) / 2, (windowH - h) / 2, w, h, 0, 1 };
-                    D3D12_RECT scissor{ 0, 0, client.right, client.bottom };
+                    D3D12_RECT scissor{ 0, 0, LONG(clientWidth), LONG(clientHeight) };
                     list_->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
                     list_->SetGraphicsRootSignature(rootSignature_.Get());
                     ID3D12DescriptorHeap* heaps[] = { srvHeap_.Get() };
@@ -480,8 +467,7 @@ float4 PixelMain(Interpolants i) : SV_Target
                 if (FAILED(hr))
                     Fatal("Presenter: Present failed (HRESULT {:08X}, device removed reason {:08X})", uint32_t(hr),
                         uint32_t(device_->GetDeviceRemovedReason()));
-                if (g_firstPresent)
-                    SetEvent(g_firstPresent);
+                g_firstPresent.Set();
                 // A process that started this one covers the screen until its boot animation is ready
                 // (native/x360/system/transition).
                 if (texture)
@@ -489,7 +475,7 @@ float4 PixelMain(Interpolants i) : SV_Target
                 // The fade is done once a black frame is on the screen (the second Present after it returns).
                 blackPresents_ = brightness == 0.0f ? blackPresents_ + 1 : 0;
                 if (blackPresents_ == 2)
-                    SetEvent(g_fadeDone);
+                    g_fadeDone.Set();
             }
 
             static float Brightness()
@@ -503,7 +489,6 @@ float4 PixelMain(Interpolants i) : SV_Target
                 return 1.0f - t * t * (3.0f - 2.0f * t); // smooth start and end
             }
 
-            HWND hwnd_ = nullptr;
             int blackPresents_ = 0;
             ID3D12Device* device_ = nullptr;
             ComPtr<ID3D12CommandQueue> queue_;
@@ -528,9 +513,7 @@ float4 PixelMain(Interpolants i) : SV_Target
             ID3D12Resource* srvResource_[kOutputs] = {};
             bool resizePending_ = false;
             bool redrawPending_ = false;
-            bool fullscreen_ = false;
             bool swallowKeyUp_ = false;
-            WINDOWPLACEMENT windowed_{};
         };
     }
 
@@ -542,9 +525,6 @@ float4 PixelMain(Interpolants i) : SV_Target
             Log("Presenter: headless (CB_HEADLESS=1)");
             return;
         }
-        g_frameEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-        g_fadeDone = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-        g_firstPresent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
         g_active = true;
         std::thread([width, height] { Presenter().Run(width, height); }).detach();
     }
@@ -556,24 +536,24 @@ float4 PixelMain(Interpolants i) : SV_Target
 
     void WaitForWindow(std::chrono::milliseconds timeout)
     {
-        if (!g_active || !g_firstPresent)
+        if (!g_active)
             return;
         const auto start = std::chrono::steady_clock::now();
-        const DWORD result = WaitForSingleObject(g_firstPresent, DWORD(timeout.count()));
+        const bool ready = g_firstPresent.WaitFor(timeout);
         Log("Presenter: window ready after {} ms{}", std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::steady_clock::now() - start).count(), result == WAIT_OBJECT_0 ? "" : " (timed out)");
+            std::chrono::steady_clock::now() - start).count(), ready ? "" : " (timed out)");
     }
 
     void FadeToBlack(std::chrono::milliseconds duration)
     {
         if (!g_active)
             return;
-        ResetEvent(g_fadeDone);
+        g_fadeDone.Reset();
         g_fadeMs = std::max<int64_t>(duration.count(), 1);
         g_fadeStart = std::chrono::duration_cast<std::chrono::nanoseconds>(
             std::chrono::steady_clock::now().time_since_epoch()).count();
-        SetEvent(g_frameEvent);
-        if (WaitForSingleObject(g_fadeDone, DWORD(duration.count()) + 2000) != WAIT_OBJECT_0)
+        window::Wake();
+        if (!g_fadeDone.WaitFor(duration + std::chrono::milliseconds(2000)))
             Log("Presenter: the fade to black did not reach the screen in time");
     }
 
@@ -582,7 +562,7 @@ float4 PixelMain(Interpolants i) : SV_Target
         if (!g_active)
             return;
         g_fadeStart = -1;
-        SetEvent(g_frameEvent);
+        window::Wake();
     }
 
     GuestOutput AcquireGuestOutput(uint32_t width, uint32_t height)
@@ -628,6 +608,6 @@ float4 PixelMain(Interpolants i) : SV_Target
             o.doneValue = value;
         }
         if (g_active)
-            SetEvent(g_frameEvent);
+            window::Wake();
     }
 }

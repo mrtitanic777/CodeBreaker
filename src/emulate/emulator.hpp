@@ -35,7 +35,7 @@
 #include <vector>
 
 #include "core/bytes.hpp"
-#include "core16_types.hpp"
+#include "core/core16_types.hpp"
 #include "emulate/native_shadow.hpp"
 #include "emulate/native_trace.hpp"
 #include "emulate/run.hpp"

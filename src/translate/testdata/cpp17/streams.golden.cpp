@@ -81,9 +81,9 @@ int64_t Streams::countEven(int32_t n) {
 }
 
 ref<String> Streams::joined(int32_t n) {
-	ref<Stream> j2xo1{};
-	ref<Collector> j2xo2{};
-	return (j2xo1 = jrt::nn(jrt::IntStream::range(0, jrt::Math::abs(n) % 12))->mapToObj(jrt::fn<IntFunction>([=](int32_t a0) -> ref<Object> { return jrt::Integer_::toString(a0); })), j2xo2 = jrt::Collectors::joining(jrt::lit(u","), jrt::lit(u"["), jrt::lit(u"]")), jrt::cast<String>(jrt::nn(j2xo1)->collect(j2xo2)));
+	ref<Stream> cbj_o1{};
+	ref<Collector> cbj_o2{};
+	return (cbj_o1 = jrt::nn(jrt::IntStream::range(0, jrt::Math::abs(n) % 12))->mapToObj(jrt::fn<IntFunction>([=](int32_t a0) -> ref<Object> { return jrt::Integer_::toString(a0); })), cbj_o2 = jrt::Collectors::joining(jrt::lit(u","), jrt::lit(u"["), jrt::lit(u"]")), jrt::cast<String>(jrt::nn(cbj_o1)->collect(cbj_o2)));
 }
 
 int32_t Streams::applyTwice(int32_t a, int32_t b) {
@@ -92,12 +92,12 @@ int32_t Streams::applyTwice(int32_t a, int32_t b) {
 }
 
 ref<String> Streams::upperWords(ref<String> s) {
-	ref<Stream> j2xo1{};
-	ref<Collector> j2xo2{};
-	return (j2xo1 = jrt::nn(jrt::nn(jrt::Arrays::stream(jrt::nn(s)->split(jrt::lit(u" "))))->filter(jrt::fn<Predicate>([=](ref<Object> w_in) -> bool {
+	ref<Stream> cbj_o1{};
+	ref<Collector> cbj_o2{};
+	return (cbj_o1 = jrt::nn(jrt::nn(jrt::Arrays::stream(jrt::nn(s)->split(jrt::lit(u" "))))->filter(jrt::fn<Predicate>([=](ref<Object> w_in) -> bool {
 	ref<String> w = jrt::cast<String>(w_in);
 	return !jrt::nn(w)->isEmpty();
-})))->map(jrt::fn<Function>([=](ref<Object> a0) -> ref<Object> { return jrt::nn(jrt::cast<String>(a0))->toUpperCase(); })), j2xo2 = jrt::Collectors::joining(jrt::lit(u"-")), jrt::cast<String>(jrt::nn(j2xo1)->collect(j2xo2)));
+})))->map(jrt::fn<Function>([=](ref<Object> a0) -> ref<Object> { return jrt::nn(jrt::cast<String>(a0))->toUpperCase(); })), cbj_o2 = jrt::Collectors::joining(jrt::lit(u"-")), jrt::cast<String>(jrt::nn(cbj_o1)->collect(cbj_o2)));
 }
 
 int32_t Streams::firstOver(int32_t limit) {
@@ -146,55 +146,55 @@ ref<List> Streams::people() {
 }
 
 void Streams::main(ref<Array<ref<String>>> args) {
-	int32_t j2xo1{};
-	int64_t j2xo2{};
-	ref<String> j2xo3{};
-	jrt::nn(jrt::System::out_())->println((j2xo1 = Streams::sumOfSquares(10), j2xo2 = Streams::countEven(11), j2xo3 = Streams::joined(5), jrt::concat(j2xo1, jrt::lit(u" "), j2xo2, jrt::lit(u" "), j2xo3)));
+	int32_t cbj_o1{};
+	int64_t cbj_o2{};
+	ref<String> cbj_o3{};
+	jrt::nn(jrt::System::out_())->println((cbj_o1 = Streams::sumOfSquares(10), cbj_o2 = Streams::countEven(11), cbj_o3 = Streams::joined(5), jrt::concat(cbj_o1, jrt::lit(u" "), cbj_o2, jrt::lit(u" "), cbj_o3)));
 	ref<List> ps = Streams::people();
-	ref<Stream> j2xo4{};
-	ref<Stream> j2xo5{};
-	ref<Collector> j2xo6{};
-	ref<List> names = (j2xo5 = jrt::nn(jrt::nn((j2xo4 = jrt::nn(ps)->stream(), jrt::nn(j2xo4)->filter(jrt::fn<Predicate>([=](ref<Object> p_in) -> bool {
+	ref<Stream> cbj_o4{};
+	ref<Stream> cbj_o5{};
+	ref<Collector> cbj_o6{};
+	ref<List> names = (cbj_o5 = jrt::nn(jrt::nn((cbj_o4 = jrt::nn(ps)->stream(), jrt::nn(cbj_o4)->filter(jrt::fn<Predicate>([=](ref<Object> p_in) -> bool {
 	ref<Streams_Person> p = jrt::cast<Streams_Person>(p_in);
 	return jrt::nn(p)->age() > 30;
-}))))->map(jrt::fn<Function>([=](ref<Object> a0) -> ref<Object> { return jrt::nn(jrt::cast<Streams_Person>(a0))->name(); })))->sorted(), j2xo6 = jrt::Collectors::toList(), jrt::cast<List>(jrt::nn(j2xo5)->collect(j2xo6)));
+}))))->map(jrt::fn<Function>([=](ref<Object> a0) -> ref<Object> { return jrt::nn(jrt::cast<Streams_Person>(a0))->name(); })))->sorted(), cbj_o6 = jrt::Collectors::toList(), jrt::cast<List>(jrt::nn(cbj_o5)->collect(cbj_o6)));
 	jrt::nn(jrt::System::out_())->println(names);
 	jrt::nn(ps)->sort(jrt::nn(jrt::Comparator::comparingInt(jrt::fn<ToIntFunction>([=](ref<Object> a0) -> int32_t { return jrt::nn(jrt::cast<Streams_Person>(a0))->age(); })))->thenComparing(jrt::fn<Function>([=](ref<Object> a0) -> ref<Object> { return jrt::nn(jrt::cast<Streams_Person>(a0))->name(); })));
 	for (ref<Streams_Person> p : jrt::each<Streams_Person>(ps)) {
-		ref<String> j2xo7{};
-		int32_t j2xo8{};
-		jrt::nn(jrt::System::out_())->print((j2xo7 = jrt::nn(p)->name(), j2xo8 = jrt::nn(p)->age(), jrt::concat(j2xo7, jrt::lit(u":"), j2xo8, jrt::lit(u" "))));
+		ref<String> cbj_o7{};
+		int32_t cbj_o8{};
+		jrt::nn(jrt::System::out_())->print((cbj_o7 = jrt::nn(p)->name(), cbj_o8 = jrt::nn(p)->age(), jrt::concat(cbj_o7, jrt::lit(u":"), cbj_o8, jrt::lit(u" "))));
 	}
 	jrt::nn(jrt::System::out_())->println();
-	ref<Stream> j2xo9{};
-	ref<Collector> j2xo10{};
-	ref<Map> byAge = (j2xo9 = jrt::nn(ps)->stream(), j2xo10 = jrt::Collectors::groupingBy(jrt::fn<Function>([=](ref<Object> a0) -> ref<Object> { return jrt::box(jrt::nn(jrt::cast<Streams_Person>(a0))->age()); })), jrt::cast<Map>(jrt::nn(j2xo9)->collect(j2xo10)));
-	int32_t j2xo11{};
-	bool j2xo12{};
-	int32_t j2xo13{};
-	jrt::nn(jrt::System::out_())->println((j2xo11 = jrt::nn(jrt::cast<List>(jrt::nn(byAge)->get(jrt::box(36))))->size(), j2xo12 = jrt::nn(byAge)->containsKey(jrt::box(21)), j2xo13 = jrt::nn(byAge)->size(), jrt::concat(j2xo11, jrt::lit(u" "), j2xo12, jrt::lit(u" "), j2xo13)));
-	ref<Stream> j2xo14{};
-	ref<Comparator> j2xo15{};
-	ref<Optional> oldest = (j2xo14 = jrt::nn(ps)->stream(), j2xo15 = jrt::Comparator::comparingInt(jrt::fn<ToIntFunction>([=](ref<Object> a0) -> int32_t { return jrt::nn(jrt::cast<Streams_Person>(a0))->age(); })), jrt::nn(j2xo14)->max(j2xo15));
+	ref<Stream> cbj_o9{};
+	ref<Collector> cbj_o10{};
+	ref<Map> byAge = (cbj_o9 = jrt::nn(ps)->stream(), cbj_o10 = jrt::Collectors::groupingBy(jrt::fn<Function>([=](ref<Object> a0) -> ref<Object> { return jrt::box(jrt::nn(jrt::cast<Streams_Person>(a0))->age()); })), jrt::cast<Map>(jrt::nn(cbj_o9)->collect(cbj_o10)));
+	int32_t cbj_o11{};
+	bool cbj_o12{};
+	int32_t cbj_o13{};
+	jrt::nn(jrt::System::out_())->println((cbj_o11 = jrt::nn(jrt::cast<List>(jrt::nn(byAge)->get(jrt::box(36))))->size(), cbj_o12 = jrt::nn(byAge)->containsKey(jrt::box(21)), cbj_o13 = jrt::nn(byAge)->size(), jrt::concat(cbj_o11, jrt::lit(u" "), cbj_o12, jrt::lit(u" "), cbj_o13)));
+	ref<Stream> cbj_o14{};
+	ref<Comparator> cbj_o15{};
+	ref<Optional> oldest = (cbj_o14 = jrt::nn(ps)->stream(), cbj_o15 = jrt::Comparator::comparingInt(jrt::fn<ToIntFunction>([=](ref<Object> a0) -> int32_t { return jrt::nn(jrt::cast<Streams_Person>(a0))->age(); })), jrt::nn(cbj_o14)->max(cbj_o15));
 	jrt::nn(jrt::System::out_())->println(jrt::cast<String>(jrt::nn(jrt::nn(oldest)->map(jrt::fn<Function>([=](ref<Object> a0) -> ref<Object> { return jrt::nn(jrt::cast<Streams_Person>(a0))->name(); })))->orElse(jrt::lit(u"nobody"))));
 	int32_t total = jrt::nn(jrt::nn(jrt::nn(ps)->stream())->mapToInt(jrt::fn<ToIntFunction>([=](ref<Object> a0) -> int32_t { return jrt::nn(jrt::cast<Streams_Person>(a0))->age(); })))->sum();
 	jrt::nn(jrt::System::out_())->println(jrt::concat(jrt::lit(u"total age "), total, jrt::lit(u" avg "), jrt::nn(jrt::nn(jrt::nn(jrt::nn(ps)->stream())->mapToInt(jrt::fn<ToIntFunction>([=](ref<Object> a0) -> int32_t { return jrt::nn(jrt::cast<Streams_Person>(a0))->age(); })))->average())->getAsDouble()));
 	jrt::nn(jrt::System::out_())->println(Streams::upperWords(jrt::lit(u"the quick  brown fox")));
-	int32_t j2xo16{};
-	int32_t j2xo17{};
-	int32_t j2xo18{};
-	jrt::nn(jrt::System::out_())->println((j2xo16 = Streams::firstOver(1000), j2xo17 = Streams::composed(30), j2xo18 = Streams::counter(7), jrt::concat(j2xo16, jrt::lit(u" "), j2xo17, jrt::lit(u" "), j2xo18)));
+	int32_t cbj_o16{};
+	int32_t cbj_o17{};
+	int32_t cbj_o18{};
+	jrt::nn(jrt::System::out_())->println((cbj_o16 = Streams::firstOver(1000), cbj_o17 = Streams::composed(30), cbj_o18 = Streams::counter(7), jrt::concat(cbj_o16, jrt::lit(u" "), cbj_o17, jrt::lit(u" "), cbj_o18)));
 	ref<List> nums = jrt::Arrays::asList(jrt::box(5), jrt::box(3), jrt::box(8), jrt::box(1), jrt::box(9), jrt::box(2));
-	ref<Integer> j2xo19{};
-	bool j2xo20{};
-	bool j2xo21{};
-	jrt::nn(jrt::System::out_())->println((j2xo19 = jrt::cast<Integer>(jrt::nn(jrt::nn(nums)->stream())->reduce(jrt::box(0), jrt::fn<BinaryOperator>([=](ref<Object> a0, ref<Object> a1) -> ref<Object> { return jrt::box(jrt::Integer_::sum(jrt::unbox<int32_t>(a0), jrt::unbox<int32_t>(a1))); }))), j2xo20 = jrt::nn(jrt::nn(nums)->stream())->anyMatch(jrt::fn<Predicate>([=](ref<Object> v_in) -> bool {
+	ref<Integer> cbj_o19{};
+	bool cbj_o20{};
+	bool cbj_o21{};
+	jrt::nn(jrt::System::out_())->println((cbj_o19 = jrt::cast<Integer>(jrt::nn(jrt::nn(nums)->stream())->reduce(jrt::box(0), jrt::fn<BinaryOperator>([=](ref<Object> a0, ref<Object> a1) -> ref<Object> { return jrt::box(jrt::Integer_::sum(jrt::unbox<int32_t>(a0), jrt::unbox<int32_t>(a1))); }))), cbj_o20 = jrt::nn(jrt::nn(nums)->stream())->anyMatch(jrt::fn<Predicate>([=](ref<Object> v_in) -> bool {
 	ref<Integer> v = jrt::cast<Integer>(v_in);
 	return jrt::unbox<int32_t>(v) > 8;
-})), j2xo21 = jrt::nn(jrt::nn(nums)->stream())->allMatch(jrt::fn<Predicate>([=](ref<Object> v_in) -> bool {
+})), cbj_o21 = jrt::nn(jrt::nn(nums)->stream())->allMatch(jrt::fn<Predicate>([=](ref<Object> v_in) -> bool {
 	ref<Integer> v = jrt::cast<Integer>(v_in);
 	return jrt::unbox<int32_t>(v) > 0;
-})), jrt::concat(j2xo19, jrt::lit(u" "), j2xo20, jrt::lit(u" "), j2xo21)));
+})), jrt::concat(cbj_o19, jrt::lit(u" "), cbj_o20, jrt::lit(u" "), cbj_o21)));
 	auto sb = jrt::make<StringBuilder>();
 	jrt::nn(nums)->forEach(jrt::fn<Consumer>([=](ref<Object> v_in) -> void {
 	ref<Integer> v = jrt::cast<Integer>(v_in);

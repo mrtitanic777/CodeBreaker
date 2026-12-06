@@ -2,6 +2,7 @@
 // in test-inputs/homebrew-samples (or where CB_HOMEBREW_SAMPLES says). Each is written as source and built again; the rebuilt cartridge must be
 // the original, byte for byte. A program that is not on this machine is skipped.
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "source/console_writer.hpp"
@@ -11,7 +12,7 @@ namespace {
 
 std::optional<std::filesystem::path> sample(std::string_view relative) {
     std::filesystem::path root = cb::testing::beside_checkout("homebrew-samples");
-    if (const auto env = fs::get_env("CB_HOMEBREW_SAMPLES"); env && !env->empty()) root = fs::from_text(*env);
+    if (const auto env = env::path("CB_HOMEBREW_SAMPLES")) root = *env;
     const std::filesystem::path file = root / std::string(relative);
     if (!std::filesystem::is_regular_file(file)) return std::nullopt;
     return file;
@@ -37,8 +38,8 @@ void rebuild(std::string_view relative, std::size_t functions_at_least, Writer&&
 // Every proof over these programs skips one that is not here, so a corpus that moved would pass in silence: its absence is a failure, except
 // on CI (which has no copy) or when CB_HOMEBREW_SAMPLES=none says to go without it.
 CB_TEST("source.writers.homebrew.samples_are_here", [] {
-    const auto env = fs::get_env("CB_HOMEBREW_SAMPLES");
-    if (fs::get_env("GITHUB_ACTIONS") || (env && *env == "none")) throw cb::testing::Skipped("no homebrew corpus is expected here (GITHUB_ACTIONS, or CB_HOMEBREW_SAMPLES=none)");
+    const auto env = env::get("CB_HOMEBREW_SAMPLES");
+    if (env::flag("GITHUB_ACTIONS") || (env && *env == "none")) throw cb::testing::Skipped("no homebrew corpus is expected here (GITHUB_ACTIONS, or CB_HOMEBREW_SAMPLES=none)");
     CB_CHECK(sample("sms-peterlemon/HelloWorld.sms").has_value());
 });
 

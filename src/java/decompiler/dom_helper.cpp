@@ -666,7 +666,7 @@ Statement* DomHelper::find_general_statement(Statement* stat, bool forceall, Ext
             const int postid = posts[i];
 
             if (postid != headid) {
-                if (set_ext_posts == nullptr) throw std::runtime_error("NullPointerException: no extended postdominators");
+                if (set_ext_posts == nullptr) throw std::runtime_error("a value is missing: no extended postdominators");
                 if (!set_ext_posts->contains(postid)) continue;
             }
 

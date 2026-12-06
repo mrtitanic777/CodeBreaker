@@ -7,7 +7,7 @@
 //
 // Each round writes the source (every instruction the assembler is known to turn back into its bytes as its mnemonic, the others as
 // bytes), assembles and links it, and compares the load module with the original's. An instruction that came back differently is
-// found itself (assembly::culprits) and goes back to bytes; so does one the assembler rejects. Where the linker cannot be told a
+// found itself (build::assembly::culprits) and goes back to bytes; so does one the assembler rejects. Where the linker cannot be told a
 // stack that lies inside the program, or an entry before its first byte, the four header words are set from the original after linking
 // (said in `remarks`). Kinds of file: MZ programs (unpacked first when the file stores them packed -- the rebuilt program is the
 // unpacked one), .COM files, and device drivers that are plain images.
@@ -26,7 +26,7 @@
 #include <vector>
 
 #include "formats/dos.hpp"
-#include "source/assembly.hpp"
+#include "build/assembly.hpp"
 #include "source/dos_image.hpp"
 
 namespace cb::source::dos_program {
@@ -46,8 +46,8 @@ struct LoadModule {
 LoadModule read_load_module(const std::filesystem::path& built, bool is_mz);
 
 struct DosProgramOptions {
-    assembly::Tools tools;
-    assembly::Prober* prober = nullptr;                          // what assembles back (shared between runs)
+    build::assembly::Tools tools;
+    build::assembly::Prober* prober = nullptr;                          // what assembles back (shared between runs)
     std::function<void(const std::string&)> log;                 // a round's account, when given
     int max_rounds = kMaxRounds;
 };

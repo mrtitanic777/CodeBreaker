@@ -1,0 +1,15 @@
+# What ilspycmd 11.0 writes (`ilspycmd -t <type> <assembly>`, line ends as LF) for a few small types of the .NET Framework 4.x assemblies found in
+# place under %WINDIR%\Microsoft.NET\Framework64\v4.0.30319. Neither the assemblies nor their decompiled text are kept here: only the SHA-256 and the
+# length of the text. The test dotnet.decompiler.csharp.framework_types_match_ilspycmd compares the port's text with them, but only for the very
+# build of an assembly this was recorded from (its SHA-256 below); another build of the framework (a Windows update) skips the comparison.
+#
+# assembly <file> <sha256 of the file>
+# type <file> <type's reflection name> <sha256 of ilspycmd's text> <its length in bytes>
+assembly mscorlib.dll c7d93dde7d295c9c40c6b92c13b4e602369c05d81368d811b6418234f6ab22ef
+assembly System.dll 09787b4f38f4f020c6b8a3894146085d4df7b8ae337577ed42d9acf1419660e8
+assembly System.Xml.dll fd5bac1dbe02bc0e91eabdbaefb102f44c1a391269b856d97c39cef9851cb983
+type mscorlib.dll System.Collections.Generic.KeyValuePair`2 e7ae51b54284ee567f37b137de88097a430428c84d03907b0968e97f687f5ed7 2230
+type mscorlib.dll System.Nullable`1 d4fc44324d7fa5ff213352c6e98447ba4138e49bf76cfafd8f614fdc47412651 7239
+type System.dll System.ComponentModel.CancelEventArgs 5a8a1c5ab1416693baeb39ae3a851c58a778d059acd7ffe43820d1d884f7a180 1483
+type System.Xml.dll System.Xml.XmlNodeChangedEventArgs b0356591faef3dcc871bc0827d50bea54e452632f295a8b9a142413e47a76f21 4770
+type System.Xml.dll System.Xml.XmlNodeType f25f5b3306ae4315b000ce8c94f5b4b81608f70e95a7def9f00a48cd5075b578 2651
