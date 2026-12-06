@@ -156,6 +156,7 @@ CB_TEST("recompile.driver.the_comments_are_codebreakers_disassembler", [] {
     CB_CHECK(blr.decoded && blr.mnemonic == "blr" && blr.ends_flow);
     CB_CHECK(decode(kDriverBase, 0x4E800420).ends_flow);                              // bctr
     CB_CHECK(decode(kDriverBase, 0x48000010).ends_flow);                              // b
+    CB_CHECK(!decode(kDriverBase, 0x48000004).ends_flow);                             // b to the next instruction goes on there (xam 0x81722138)
     CB_CHECK(!decode(kDriverBase, 0x48000011).ends_flow);                             // bl goes on after the call
     CB_CHECK(!decode(kDriverBase, 0x4D820020).ends_flow);                             // beqlr goes on when not taken
     const emt::Word stwu = decode(kDriverBase, 0x9421FF40);

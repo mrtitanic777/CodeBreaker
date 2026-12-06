@@ -82,5 +82,7 @@ typedef struct target_proc_def {
         unsigned                sp_align : 1;
         unsigned                has_fd_temps : 1;
         unsigned                never_sp_frame : 1;
+        unsigned                helper_frame : 1;       /* CodeBreaker: framed by the -zfh helper (x86proc.cpp, GenHelperProlog) */
+        type_length             helper_pushed;          /* the bytes it saved below the helper's words */
         name                    *tls_index;
 } target_proc_def;

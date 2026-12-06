@@ -1,7 +1,7 @@
 // recompile/command.hpp -- the Xbox 360 recompiler's three commands, complete.
 //
 //     recompile <image or .xex> [--all] [--at ADDR --size N] [-o PATH] [--limit N] [-j N] [--check] [--runtime FOLDER]
-//     recompile-project <title> [-o <folder>] [--name N] [--title-files <dir>] [--build] [--check [seconds]] [--runtime x360] [--translator xenonrecomp|pcode]
+//     recompile-project <title> [-o <folder>] [--name N] [--title-files <dir>] [--build] [--check [seconds]] [--runtime x360]
 //     xenon-recompile <config.toml>
 //
 //     table.set("recompile", command::recompile_runner({.config = config}));
@@ -9,12 +9,13 @@
 //     table.set("xenon-recompile", command::xenon_recompile_runner({.config = config}));
 //
 // `recompile` runs the p-code translator (recompile/pcode_emit, driver, standalone) on the Xenon's SLEIGH description: one function (`--at`,
-// recompile/standalone) or the whole program as `recompile-project --translator pcode` writes it (`--all`, recompile/driver); `--check` compiles
-// the output with clang-cl (the Visual Studio install) against the runtime's ppc_context.h. `recompile-project` is project::run_command, and `xenon-recompile`
-// xenon::xenon_recompile_command, each with everything it was given as a hook made from the configuration: images read through
-// cb::formats (an .xex through its basefile, written by the xex engine), the Xenon vector decoder, the Converted folder of the project
-// (setting converted), the title finder over the Xbox containers, XenonRecomp's tool chain (settings visual_studio, ppc_binutils; built
-// on demand) and clang-cl (the same install) for `--check`.
+// recompile/standalone) or the whole program as `recompile-project` writes it (`--all`, recompile/driver); `--check` compiles
+// the output with clang-cl (the Visual Studio install) against the runtime's ppc_context.h. `recompile-project` is project::run_command, with
+// everything it is given as a hook made from the configuration: images read through cb::formats (an .xex through its basefile, written by
+// the xex engine), the Xenon vector decoder, the Converted folder of the project (setting converted), the title finder over the Xbox
+// containers, and clang-cl (the same install) for `--check`. `xenon-recompile` writes a module again from its configuration in
+// XenonRecomp's TOML (recompile/title_config: the Dashboard's modules, with their relocatable code, mid-assembly hooks and patches)
+// through the same recompiler, into its out_directory_path.
 #pragma once
 
 #include <filesystem>

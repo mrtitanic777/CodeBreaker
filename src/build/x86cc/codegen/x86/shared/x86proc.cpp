@@ -836,12 +836,97 @@ bool    EpilogIsLeaveOnly( BackRun& back )
     return( HW_CEqual( to_pop, HW_EMPTY ) );
 }
 
+#if _TARGET & _TARG_8086
+/*
+ * CodeBreaker (-zfh=<symbol>): every function framed by Windows 1.x's frame helper, as the Microsoft C of the time framed them. The
+ * function starts `call helper / db locals, arguments` (words); the helper makes the frame -- `inc bp / push bp / mov bp, sp / push ds /
+ * mov ds, ax` for a far one (its `mov ax, ds / nop` an export the loader patches to load the library's DS), `push bp / mov bp, sp` for a
+ * near one -- puts the locals below it, saves SI and DI, pushes the bytes of arguments, and calls the rest of the function, which ends
+ * with a near `ret`; the helper takes the frame down, removes the arguments and returns. Windows 1.01 USER's functions framed so run on
+ * USER's DS whoever calls them, through the patched prologue: a copy of the prologue in each function, not patched, ran on the caller's.
+ */
+static bool HelperFramed( BackRun& back )
+{
+    const char *helper = static_cast<const char *>(FEAuxInfo( *back.front, NULL, FEINF_FRAME_HELPER ));
+    if( helper == NULL || *helper == '\0' )
+        return( false );
+    if( RoutineIsInterrupt( back.data.CurrProc->state.attr ) || RoutineIsFar16( back.data.CurrProc->state.attr ) )
+        return( false );
+    if( back.data.CurrProc->state.attr & ROUTINE_NEVER_RETURNS_ABORTS )
+        return( false );
+    return( true );
+}
+
+static void GenHelperProlog( BackRun& back, hw_reg_set to_push )
+{
+    instruction *ins;
+    type_length size;
+    type_length parms;
+    byte        counts[2];
+
+    if( back.data.BlockByBlock ) {
+        FEMessage( *back.front, FEMSG_ERROR, const_cast<char *>("a function too big to compile whole cannot be framed by the helper (-zfh)") );
+    }
+    for( ins = back.data.HeadBlock->ins.head.next; ins->head.opcode != OP_BLOCK; ins = ins->head.next ) {
+        if( DoesSomething( ins ) )
+            break;
+        if( ins->head.opcode == OP_MOV && ins->head.state == OPERANDS_NEED_WORK ) {
+            /* (a local made by a push would lie below the helper's words, where the frame does not put it) */
+            FEMessage( *back.front, FEMSG_ERROR, const_cast<char *>("a local made by a push cannot be framed by the helper (-zfh)") );
+            break;
+        }
+    }
+    back.data.CurrProc->targ.helper_frame = true;
+    HW_CTurnOn( back.data.CurrProc->state.used, HW_xBP );
+    back.data.CurrProc->targ.base_adjust = RoutineIsLong( back.data.CurrProc->state.attr ) ? WORD_SIZE : 0;   /* the DS the far helper saves */
+    back.data.CurrProc->parms.base += WORD_SIZE + back.data.CurrProc->targ.base_adjust;
+    size = RoundUp( back.data.CurrProc->locals.size, WORD_SIZE );
+    back.data.CurrProc->locals.size = size;
+    parms = ( back.data.CurrProc->state.attr & ROUTINE_REMOVES_PARMS ) ? back.data.CurrProc->parms.size : 0;
+    if( size / WORD_SIZE > 0xFF || WordsCount( parms ) > 0xFF ) {
+        FEMessage( *back.front, FEMSG_ERROR, const_cast<char *>("more than 255 words of locals or arguments for the frame helper (-zfh)") );
+    }
+    DoCall( back, RTLabel( back, RT_FRAME_HELPER ), true, false, false );
+    counts[0] = static_cast<byte>( size / WORD_SIZE );
+    counts[1] = static_cast<byte>( WordsCount( parms ) );
+    CodeBytes( back, counts, 2 );
+    /* (SI and DI the helper saves; the others the function saves, below the helper's words) */
+    HW_CTurnOff( to_push, HW_SI );
+    HW_CTurnOff( to_push, HW_DI );
+    HW_CTurnOff( to_push, HW_xBP );
+    back.data.CurrProc->targ.helper_pushed = Push( back, to_push );
+}
+
+static void GenHelperEpilog( BackRun& back )
+{
+    hw_reg_set  to_pop;
+
+    to_pop = SaveRegs( back );
+    HW_CTurnOff( to_pop, HW_FLTS );
+    HW_CTurnOff( to_pop, HW_SI );
+    HW_CTurnOff( to_pop, HW_DI );
+    HW_CTurnOff( to_pop, HW_xBP );
+    /* SP back to what the function saved: below the DS, the locals, SI, DI, the bytes of arguments and the return into the helper */
+    GenLeaSP( back, -static_cast<int>( back.data.CurrProc->targ.base_adjust + back.data.CurrProc->locals.size + 4 * WORD_SIZE
+                                       + back.data.CurrProc->targ.helper_pushed ) );
+    Pop( back, to_pop );
+    GenReturn( back, 0, false );
+}
+#endif
+
 static  void    DoEpilog( BackRun& back )
 /******************************/
 {
     hw_reg_set  to_pop;
     bool    is_long;
     type_length size;
+
+#if _TARGET & _TARG_8086
+    if( back.data.CurrProc->targ.helper_frame ) {
+        GenHelperEpilog( back );
+        return;
+    }
+#endif
 
     if( RoutineIsInterrupt( back.data.CurrProc->state.attr ) ) {
         PopAll(back);
@@ -1104,6 +1189,11 @@ void    GenProlog( BackRun& back )
             back.data.CurrProc->targ.base_adjust = 0;
             MoveParms(back);
         } else {
+#if _TARGET & _TARG_8086
+            if( HelperFramed( back ) ) {
+                GenHelperProlog( back, to_push );
+            } else
+#endif
             if( ChainFrame( back ) ) {
                 back.data.CurrProc->targ.base_adjust = 0;
                 if( NeedBPProlog(back) ) {

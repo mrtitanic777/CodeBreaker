@@ -801,7 +801,12 @@ static void addDefaultImports( FrontRun& front )
         CM_NULL         = 0x00
     } check_mask;
 
-    if( HasAnyMain( front ) ) {
+    /*
+     * CodeBreaker: under -zl (no library names in the object) no start-up either -- a program's own WinMain, rebuilt from its original, has
+     * the original's start-up beside it, and a reference to the library's (_wstart_) pulled OpenWatcom's Windows 3 start-up into the link,
+     * with imports Windows 1.01 has not (Notepad: DialogBoxIndirect, GetKBCodePage)
+     */
+    if( front.cvars.CompFlags.emit_library_names && HasAnyMain( front ) ) {
         check_mask control;
 
         if( front.cvars.CompFlags.bd_switch_used ) {
@@ -1054,6 +1059,8 @@ CGPOINTER FEAuxInfo( FrontRun& front, CGPOINTER req_handle, aux_class request )
         return( req_handle );
     case FEINF_PROEPI_DATA_SIZE:
         return( reinterpret_cast<CGPOINTER>(static_cast<pointer_uint>(front.cvars.ProEpiDataSize)) );
+    case FEINF_FRAME_HELPER:
+        return( reinterpret_cast<CGPOINTER>(front.cvars.FrameHelper) );
     case FEINF_DBG_PREDEF_SYM:
         return( front.cvars.SymDFAbbr );
     case FEINF_P5_CHIP_BUG_SYM:

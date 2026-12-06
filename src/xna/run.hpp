@@ -87,8 +87,10 @@ struct Cleaned {
 Cleaned deobfuscated(const std::filesystem::path& assembly, const Tools& tools);
 
 // ILSpy over one assembly: a project of C# (C# 11: newer syntax puts a constructor's assignments into field initialisers, where one
-// field may not set another) in `out_dir`. ToolError when it fails.
-void decompile(const std::filesystem::path& assembly, const std::filesystem::path& out_dir, const Tools& tools);
+// field may not set another) in `out_dir`. `references`: a folder of the assemblies it uses that do not lie beside it (ilspycmd -r: those
+// unpacked from a Costura-packed program, xna/buildable.hpp). ToolError when it fails.
+void decompile(const std::filesystem::path& assembly, const std::filesystem::path& out_dir, const Tools& tools,
+               const std::optional<std::filesystem::path>& references = std::nullopt);
 
 // What was made of one assembly of the game's own.
 struct AssemblyReport {

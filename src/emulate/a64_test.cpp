@@ -1,5 +1,5 @@
 // cb-unity: alone
-// The AArch64 interpreter: flags, the data-processing groups, bitfields, multiplies, every addressing form of loads and stores, exclusives, branches, conditional select,
+// The AArch64 lane on the p-code core (cpu/pcode_cpu_a64): flags, the data-processing groups, bitfields, multiplies, every addressing form of loads and stores, exclusives, branches, conditional select,
 // scalar floating point, system registers, kernel calls, and the stops (what is not run says why). Programs are written in the assembler's own syntax.
 #include "emulate/a64.hpp"
 
@@ -7,6 +7,7 @@
 #include <bit>
 #include <string>
 
+#include "emulate/cpu/pcode_cpu_a64.hpp"
 #include "source/processors.hpp"
 #include "core/testing.hpp"
 
@@ -28,7 +29,7 @@ struct Rig {
         memory = std::make_unique<Memory>(regions);
         memory->map_writable(kData, 0x10000);
         if (options.sp == 0) options.sp = kData + 0x8000;
-        result = emulate::a64::run(*memory, kCode, options);
+        result = emulate::pcode_cpu::run(*memory, kCode, options);
         return result;
     }
     std::uint64_t x(unsigned n) const { return result.regs.x[n]; }
@@ -646,6 +647,143 @@ copy:
     CB_CHECK_EQ(m.result.exit(), "return");
     CB_CHECK_EQ(m.x(4), 0x0F0E0D0C0B0A0908ull);
     CB_CHECK_EQ(m.x(5), 0x3F3E3D3C3B3A3938ull);
+});
+
+// What a refused data access leaves: the accesses before it stay, the ones after it and the write-back do not. (0x10FFF8 is the last 8 bytes of the 64 KB of data.)
+CB_TEST("emulate.a64.a_refused_access_leaves_what_came_before_it", [] {
+    const std::string at_the_end = R"(
+        .word 0xd2a00214   ; movz x20, #0x10, lsl #16
+        add x20, x20, #0x10, LSL #12            ; 0x110000: one past the data
+        sub x20, x20, #0x8                        ; 0x10fff8
+        .word 0xd2822221   ; mov x1, #0x1111
+        .word 0xd2844442   ; mov x2, #0x2222
+        .word 0xd28000e3   ; mov x3, #7
+        .word 0xd2800104   ; mov x4, #8
+)";
+    std::uint64_t v = 0;
+    {   // stp: the first store lands, the second is refused, the write-back is not made
+        Rig m;
+        m.run(at_the_end + R"(
+        stp x1, x2, [x20], #0x10
+)");
+        CB_CHECK_EQ(m.result.exit(), "stopped: data abort: write at 0x110000");
+        CB_CHECK(m.memory->read(kData + 0xFFF8, 8, v));
+        CB_CHECK_EQ(v, 0x1111u);
+        CB_CHECK_EQ(m.x(20), kData + 0xFFF8);
+    }
+    {   // ldp: the first register is loaded, the second is not
+        Rig m;
+        m.run(at_the_end + R"(
+        ldp x3, x4, [x20]
+)");
+        CB_CHECK_EQ(m.result.exit(), "stopped: data abort: read at 0x110000");
+        CB_CHECK_EQ(m.x(3), 0u);
+        CB_CHECK_EQ(m.x(4), 8u);
+    }
+    {   // a load with pre-index: nothing changes, the base included
+        Rig m;
+        m.run(at_the_end + R"(
+        ldr x3, [x20, #0x8]!
+)");
+        CB_CHECK_EQ(m.result.exit(), "stopped: data abort: read at 0x110000");
+        CB_CHECK_EQ(m.x(3), 7u);
+        CB_CHECK_EQ(m.x(20), kData + 0xFFF8);
+    }
+    {   // a structure store: the bytes before the refused one are stored
+        Rig m;
+        m.run(at_the_end + R"(
+        movi v0.16b, #0x11
+        st1 {v0.16b}, [x20]
+)");
+        CB_CHECK_EQ(m.result.exit(), "stopped: data abort: simd access at 0x110000");
+        CB_CHECK(m.memory->read(kData + 0xFFF8, 8, v));
+        CB_CHECK_EQ(v, 0x1111111111111111ull);
+    }
+    {   // a 16-byte store is one access: none of it lands
+        Rig m;
+        m.run(at_the_end + R"(
+        movi v0.16b, #0x11
+        str q0, [x20]
+)");
+        CB_CHECK(m.result.exit().starts_with("stopped: data abort: write"));
+        CB_CHECK(m.memory->read(kData + 0xFFF8, 8, v));
+        CB_CHECK_EQ(v, 0u);
+    }
+    {   // a single structure load: the registers before the refused one are loaded
+        Rig m;
+        m.run(at_the_end + R"(
+        add x20, x20, #0x4
+        movi v0.16b, #0xff
+        movi v1.16b, #0x7
+        .word 0x0d609280   ; ld2 {v0.s, v1.s}[1], [x20]
+)");
+        CB_CHECK_EQ(m.result.exit(), "stopped: data abort: simd access at 0x110000");
+        CB_CHECK_EQ(m.result.regs.v[0].lo, 0x00000000FFFFFFFFull);
+        CB_CHECK_EQ(m.result.regs.v[1].lo, 0x0707070707070707ull);
+    }
+});
+
+// The exclusive pairs: the first access lands or loads, the second is refused (0x110000 is one past the data).
+CB_TEST("emulate.a64.a_refused_exclusive_pair_leaves_what_came_before_it", [] {
+    const std::string at_the_end = R"(
+        .word 0xd2a00214   ; movz x20, #0x10, lsl #16
+        add x20, x20, #0x10, LSL #12            ; 0x110000: one past the data
+        sub x20, x20, #0x8                        ; 0x10fff8
+        .word 0xd2822221   ; mov x1, #0x1111
+        .word 0xd2844442   ; mov x2, #0x2222
+        .word 0xd28000e5   ; mov x5, #7
+        .word 0xd2800106   ; mov x6, #8
+        .word 0xd28000a9   ; mov x9, #5
+)";
+    std::uint64_t v = 0;
+    {   // ldxp: the first register is loaded, the second is not
+        Rig m;
+        m.run(at_the_end + "        .word 0xc87f1a85   ; ldxp x5, x6, [x20]");
+        CB_CHECK_EQ(m.result.exit(), "stopped: data abort: read at 0x110000");
+        CB_CHECK_EQ(m.x(5), 0u);
+        CB_CHECK_EQ(m.x(6), 8u);
+    }
+    {   // stxp with the monitor held: the first store lands, the second is refused, the status register is not written
+        Rig m;
+        m.run(at_the_end + R"(
+        .word 0xc85f7e87   ; ldxr x7, [x20]
+        .word 0xc8290a81   ; stxp w9, x1, x2, [x20]
+)");
+        CB_CHECK_EQ(m.result.exit(), "stopped: data abort: write at 0x110000");
+        CB_CHECK(m.memory->read(kData + 0xFFF8, 8, v));
+        CB_CHECK_EQ(v, 0x1111u);
+        CB_CHECK_EQ(m.x(9), 5u);
+    }
+    {   // stxp without the monitor: nothing is stored, the status register says so, and nothing is refused
+        Rig m;
+        m.run(at_the_end + "        .word 0xc8290a81   ; stxp w9, x1, x2, [x20]");
+        CB_CHECK_EQ(m.result.exit(), "return");
+        CB_CHECK(m.memory->read(kData + 0xFFF8, 8, v));
+        CB_CHECK_EQ(v, 0u);
+        CB_CHECK_EQ(m.x(9), 1u);
+    }
+});
+
+CB_TEST("emulate.a64.the_registers_are_given_before_each_instruction", [] {
+    Rig m;
+    RunOptions options;
+    std::vector<std::uint64_t> pcs, x1s;
+    options.on_instruction = [&](const Registers& r) {
+        pcs.push_back(r.pc);
+        x1s.push_back(r.x[1]);
+    };
+    m.run(R"(
+        .word 0xd2800021   ; mov x1, #1
+        add x1, x1, #0x4
+        .word 0xd28000e2   ; mov x2, #7
+    )", options);
+    CB_CHECK_EQ(m.result.exit(), "return");
+    CB_CHECK_EQ(pcs.size(), 4u);   // (three instructions and the ret)
+    CB_CHECK_EQ(pcs[0], kCode);
+    CB_CHECK_EQ(pcs[3], kCode + 12);
+    CB_CHECK_EQ(x1s[1], 1u);
+    CB_CHECK_EQ(x1s[2], 5u);
+    CB_CHECK_EQ(x1s[3], 5u);
 });
 
 }  // namespace cb::emulate::a64

@@ -15,6 +15,7 @@
 #include "core/fs.hpp"
 #include "core/log.hpp"
 #include "decompile/decompiler.hpp"
+#include "decompile/environment.hpp"
 #include "coverage/ledger.hpp"
 #include "engine/engine.hpp"
 #include "engine/facts.hpp"
@@ -51,6 +52,15 @@ public:
         e.sha = [&corpus](const stdfs::path& path) { return corpus.sha(path); };
         e.state = config_.state();
         e.knowledge = &kit().decompiler().context().environment->knowledge();
+        // (a 16-bit import by its number named as the corpus's module of that name exports it -- without it WRITE's 553 unnamed functions called
+        // KERNEL!#91, USER!#5, and no rule could name one)
+        e.export_name = [this](std::string_view name, std::uint32_t ordinal) -> std::optional<std::string> {
+            if (!modules_) modules_ = std::make_unique<decompile::environment::CorpusModules>(*corpus_);
+            const auto table = modules_->table(name);
+            if (!table) return std::nullopt;
+            const auto found = table->names.find(ordinal);
+            return found == table->names.end() ? std::nullopt : std::optional<std::string>(found->second);
+        };
         return engine::analysis::function_evidence::of_module(module, e);
     }
 
@@ -74,6 +84,7 @@ public:
     }
 
 private:
+    std::unique_ptr<decompile::environment::CorpusModules> modules_;
     engine::LaneKit& kit() {
         if (!kit_) kit_ = std::make_unique<engine::LaneKit>(config_, corpus_);
         return *kit_;

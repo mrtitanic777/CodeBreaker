@@ -1,6 +1,7 @@
 // cb-unity: alone (file-local names that other files in a batch also use)
-// emulate/cpu/pcode_cpu_ppc.cpp -- the PowerPC lanes' (the GameCube, Wii and Wii U's Gekko family, the PlayStation 3) function runs on the one p-code emulator:
-// emulate::powerpc::run's call, on the description languages/ppc_64_isa_altivec_be.sla (or ppc_64_xenon_be.sla for VMX128).
+// emulate/cpu/pcode_cpu_ppc.cpp -- the PowerPC lanes' (the GameCube, Wii and Wii U's Gekko family, the PlayStation 3, the Xbox 360) processor, on the one p-code emulator: run() (a function from an
+// entry point), step() and run_steps() (instructions on a Machine as it stands), on the description languages/ppc_64_isa_altivec_be.sla (or ppc_64_xenon_be.sla for VMX128).
+// ("The interpreter" below is the processor model the lanes' results were first made with, whose behaviour this adapter keeps; its code is gone.)
 //
 // The machine stays the interpreter's: a Machine holds the memory (pages made on first touch, the shared image and the fill under them, the devices and their log, the record of
 // what was written) and every data access of the program goes through Machine::read and Machine::write. The registers, the program counter and the instruction fetch are the
@@ -115,8 +116,8 @@ struct Entry {
     std::uint8_t post = 0;
 };
 
-// Whether the interpreter (emulate/powerpc) has an instruction for the word, as its step() dispatches it. The tests compare this with the interpreter itself for every opcode.
-bool interpreter_handles(std::uint32_t w, bool paired) {
+// Whether the processor model has an instruction for the word (the others stop the run with `unsupported`).
+bool runs_in_user_mode(std::uint32_t w, bool paired) {
     const unsigned op = w >> 26;
     const unsigned xo10 = (w >> 1) & 0x3FF, xo5 = (w >> 1) & 31, xo9 = xo10 & 0x1FF;
     switch (op) {
@@ -211,7 +212,7 @@ Entry entry_of(std::uint32_t w, bool paired) {
             default: break;
         }
     }
-    if (!interpreter_handles(w, paired)) {
+    if (!runs_in_user_mode(w, paired)) {
         e.kind = (!paired && is_vector_word(w)) ? Kind::Plain : Kind::Stop;
         if (e.kind == Kind::Plain && op == 31 && xo10 == 167) e.kind = Kind::StoreHalfElement;
         if (e.kind == Kind::Plain && op == 4) e.post |= kCompareSet;
@@ -341,26 +342,17 @@ Canonical learn_canonical(sl::Emulator& emu, std::uint32_t key) {
 
 }  // namespace
 
-pw::RunResult run(po::Flavor flavor, std::span<const pw::Region> regions, std::uint32_t entry, std::span<const std::uint64_t> args, const pw::RunOptions& options) {
+namespace {
+
+// The run loop on the Machine `m` as it stands: instructions run from m.pc until the return address, a stop, or `options.max_steps` instructions. `forced` is the first
+// instruction's word where it is not the one in memory at m.pc. `resume` starts the emulator's vector registers, vector status and reservation from the Machine's (a run starts
+// them from zero); the Machine has them again when the loop ends.
+pw::RunResult drive(po::Flavor flavor, pw::Machine& m, std::shared_ptr<pw::Machine> owner, const pw::RunOptions& options, std::optional<std::uint32_t> forced, bool resume) {
     Core& core = core_of(flavor);
     sl::Emulator& emu = *core.emu;
     const po::Regs& regs = core.regs;
     ++core.run;
 
-    auto machine = std::make_shared<pw::Machine>(regions, options.shared);
-    pw::Machine& m = *machine;
-    if (options.fill != pw::Fill::None) m.set_under(pw::fill_image(options.fill));
-    m.paired_singles = options.paired_singles;
-    m.gqr = options.gqr;
-    m.set_devices(options.devices);
-    for (std::size_t i = 0; i < args.size() && i < 8; ++i) m.r[3 + i] = args[i];
-    for (std::size_t i = 0; i < options.fargs.size() && i < 13; ++i) m.f[1 + i] = pw::to_bits(options.fargs[i]);
-    for (unsigned i = 14; i < 32; ++i) m.r[i] = pw::kSavedRegisterBase + i;
-    m.r[1] = pw::kEntryStackPointer;
-    m.r[13] = options.r13.value_or(0x7E000000);
-    m.r[2] = options.r2.value_or(0);
-    m.lr = pw::kReturnAddress;
-    m.pc = entry;
     const auto saved_at_entry = [&] {
         std::array<std::uint64_t, 19> s;
         for (unsigned i = 14; i < 32; ++i) s[i - 14] = m.r[i];
@@ -408,7 +400,27 @@ pw::RunResult run(po::Flavor flavor, std::span<const pw::Region> regions, std::u
         core.vector.vscr = 0;
         for (const sl::Emulator::RegRef& r : regs.vr_wide) emu.writeRegWide(r, zero.data());
     }
+    if (resume) {
+        for (unsigned i = 0; i < 32; ++i) emu.writeRegWide(regs.vr[i], m.vr[i].data());
+        for (std::size_t i = 0; i < regs.vr_wide.size() && 32 + i < m.vr.size(); ++i) emu.writeRegWide(regs.vr_wide[i], m.vr[32 + i].data());
+        core.vector.vscr = m.vscr;
+        emu.setReg(regs.vrsave, m.vrsave);
+        if (m.reserve) {
+            emu.setReg(regs.reserve, 1);
+            emu.setReg(regs.reserve_address, *m.reserve);
+            emu.setReg(regs.reserve_length, 4);
+        }
+    }
     to_emulator();
+    // What a run leaves besides the scalar registers: the vector registers and status, and the reservation (read once, at the end).
+    const auto vectors_to_machine = [&]() {
+        for (unsigned i = 0; i < 32; ++i) emu.readRegWide(regs.vr[i], m.vr[i].data());
+        for (std::size_t i = 0; i < regs.vr_wide.size() && 32 + i < m.vr.size(); ++i) emu.readRegWide(regs.vr_wide[i], m.vr[32 + i].data());
+        m.vscr = core.vector.vscr;
+        m.vrsave = static_cast<std::uint32_t>(emu.reg(regs.vrsave));
+        if ((emu.reg(regs.reserve) & 1) != 0) m.reserve = static_cast<std::uint32_t>(emu.reg(regs.reserve_address));
+        else m.reserve.reset();
+    };
 
     // A page of code is read from the Machine the first time an instruction is fetched from it in a run (and handed to the emulator when it differs from what the
     // emulator holds); what the program writes to a page already read is written to the emulator too.
@@ -476,6 +488,7 @@ pw::RunResult run(po::Flavor flavor, std::span<const pw::Region> regions, std::u
     std::vector<bool> seen;
     if (span.hi > span.lo) seen.assign((span.hi - span.lo) / 4 + 1, false);
     std::optional<std::uint32_t> last, linked;   // the last instruction; where a call from it went
+    std::optional<std::uint32_t> first_word = forced, forced_at;   // the word given for the first instruction; where it was put
 
     const auto call_out = [&](std::string name) {   // a function outside what was given: record the call, return through lr
         pw::Call call;
@@ -583,7 +596,17 @@ pw::RunResult run(po::Flavor flavor, std::span<const pw::Region> regions, std::u
             }
             if (pc & 3) throw pw::Fault(pw::StopReason::Alignment);
             m.pc = pc;
-            const std::uint32_t w = static_cast<std::uint32_t>(m.read(pc, 4));
+            std::uint32_t w;
+            if (first_word) {   // the word given stands in the emulator's memory for the one instruction
+                w = *first_word;
+                first_word.reset();
+                load_page(pc);
+                const std::uint8_t bytes[4] = {static_cast<std::uint8_t>(w >> 24), static_cast<std::uint8_t>(w >> 16), static_cast<std::uint8_t>(w >> 8), static_cast<std::uint8_t>(w)};
+                emu.write(pc, bytes, 4);
+                forced_at = pc;
+            } else {
+                w = static_cast<std::uint32_t>(m.read(pc, 4));
+            }
             if (w == 0) {
                 if (options.absent && options.absent->contains(pc) && linked == pc && last && static_cast<std::uint32_t>(emu.reg(regs.lr)) == *last + 4) {
                     // Called, and nothing is there: code outside what was given (a partial image calls into the rest of its title). A call out, like one to `externs`.
@@ -897,7 +920,13 @@ pw::RunResult run(po::Flavor flavor, std::span<const pw::Region> regions, std::u
         out.exit = pw::Exit::Exception;
         out.stopped = fault.reason();
     }
+    if (forced_at) {   // (the emulator holds the Machine's word at the address again: the next run compares pages with what it kept)
+        std::array<std::uint8_t, 4> bytes{};
+        if (const pw::Page* p = m.peek(*forced_at)) std::memcpy(bytes.data(), p->data() + (*forced_at & (kPpcPage - 1)), 4);
+        emu.write(*forced_at, bytes.data(), 4);
+    }
     to_machine();
+    vectors_to_machine();
     out.ret = m.r[3];
     out.fret = m.f[1];
     out.steps = count;
@@ -906,28 +935,65 @@ pw::RunResult run(po::Flavor flavor, std::span<const pw::Region> regions, std::u
         if (bytes.first != bytes.second) out.writes.push_back({address, bytes.first, bytes.second});
     }
     out.saved = saved_at_entry() == entry_saved;
-    out.machine = std::move(machine);
+    out.machine = std::move(owner);
     if (tracker) out.branches = std::move(tracker->events);
     return out;
 }
 
-bool ppc_interpreter_handles(std::uint32_t word, bool paired) { return interpreter_handles(word, paired); }
+}  // namespace
+
+pw::RunResult run(po::Flavor flavor, std::span<const pw::Region> regions, std::uint32_t entry, std::span<const std::uint64_t> args, const pw::RunOptions& options) {
+    auto machine = std::make_shared<pw::Machine>(regions, options.shared);
+    pw::Machine& m = *machine;
+    if (options.fill != pw::Fill::None) m.set_under(pw::fill_image(options.fill));
+    m.paired_singles = options.paired_singles;
+    m.gqr = options.gqr;
+    m.set_devices(options.devices);
+    for (std::size_t i = 0; i < args.size() && i < 8; ++i) m.r[3 + i] = args[i];
+    for (std::size_t i = 0; i < options.fargs.size() && i < 13; ++i) m.f[1 + i] = pw::to_bits(options.fargs[i]);
+    for (unsigned i = 14; i < 32; ++i) m.r[i] = pw::kSavedRegisterBase + i;   // values a function must hand back unchanged
+    m.r[1] = pw::kEntryStackPointer;
+    m.r[13] = options.r13.value_or(0x7E000000);   // per-thread data pointer of these targets (Nintendo: the small data area)
+    m.r[2] = options.r2.value_or(0);
+    m.lr = pw::kReturnAddress;
+    m.pc = entry;
+    return drive(flavor, m, std::move(machine), options, std::nullopt, false);
+}
+
+namespace {
+
+// What stepping a Machine runs with: its own kind (paired singles) and no limit but the count.
+pw::RunOptions stepping(const pw::Machine& m, std::uint64_t count) {
+    pw::RunOptions options;
+    options.paired_singles = m.paired_singles;
+    options.max_steps = count;
+    return options;
+}
+
+// A step that ended on a stop throws it, as the run it is part of would have ended.
+void rethrow(const pw::RunResult& r) {
+    if (r.exit == pw::Exit::Exception) throw pw::Fault(r.stopped.value_or(pw::StopReason::Unsupported));
+}
+
+}  // namespace
+
+void step(po::Flavor flavor, pw::Machine& m, std::uint32_t word) {
+    rethrow(drive(flavor, m, nullptr, stepping(m, 1), word, true));
+}
+
+std::uint64_t run_steps(po::Flavor flavor, pw::Machine& m, std::uint64_t count) {
+    const pw::RunResult r = drive(flavor, m, nullptr, stepping(m, count), std::nullopt, true);
+    rethrow(r);
+    return r.steps;
+}
 
 PpcProbe ppc_probe(po::Flavor flavor) {
     Core& core = core_of(flavor);
     return {*core.emu, core.regs, core.vector, core.binding};
 }
 
-pw::RunResult call(po::Flavor flavor, std::span<const pw::Region> regions, std::uint32_t entry, std::span<const std::uint64_t> args, const pw::RunOptions& options) {
-    return enabled() ? pcode_cpu::run(flavor, regions, entry, args, options) : pw::run(regions, entry, args, options);
-}
-
 pw::RunResult run(std::span<const pw::Region> regions, std::uint32_t entry, std::span<const std::uint64_t> args, const pw::RunOptions& options) {
     return run(po::Flavor::AltiVec, regions, entry, args, options);
-}
-
-pw::RunResult call(std::span<const pw::Region> regions, std::uint32_t entry, std::span<const std::uint64_t> args, const pw::RunOptions& options) {
-    return enabled() ? pcode_cpu::run(regions, entry, args, options) : pw::run(regions, entry, args, options);
 }
 
 }  // namespace cb::emulate::pcode_cpu

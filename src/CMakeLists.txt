@@ -212,7 +212,7 @@ set_property(GLOBAL PROPERTY CB_AREAS "")
 # area's library never takes their sources; each is added below with add_subdirectory or compiled by its own rules.
 set(CB_ENGINE_DIRS
   decompile/engine exact/emu/dosexec translate/support translate/frontends/python/pyfront formats/xex
-  recompile/xenonrecomp app/memcap third_party build/x86link build/x86cc build/owide build/replay)
+  app/memcap third_party build/x86link build/x86cc build/owide build/replay)
 # The L2 hub (app/layers_test.cpp, area_of): the typed tree, its index, rewriting helpers and desugaring, and its documents, the library facade every caller writes C and C++17
 # through (native_l2), the C and C++17 back ends on the tree and the Java object model they share. It lives in translate/ but is
 # its own library, cb_l2, a layer below everything that emits into it (the decompiler included), so translate's library is not
@@ -354,9 +354,6 @@ add_executable(format_check EXCLUDE_FROM_ALL formats/format_check_main.cpp)   # 
 cb_apply_flags(format_check)
 target_link_libraries(format_check PRIVATE cb_formats cb_core)
 
-# XenonRecomp and XenonAnalyse (recompile/xenonrecomp, CodeBreaker's fork) as libraries: cb::recompile::xenon_engine calls
-# their mains in-process. Their own build (its third-party libraries, its flags); the programs build on request only.
-add_subdirectory(recompile/xenonrecomp "${CMAKE_BINARY_DIR}/xenonrecomp")
 # The linker (build/x86link: began as OpenWatcom's wlink, from its own source; Windows: its file layer is Win32)
 if(WIN32)
   add_subdirectory(build/x86link "${CMAKE_BINARY_DIR}/wlink")
@@ -405,7 +402,6 @@ add_executable(x86link_replay EXCLUDE_FROM_ALL build/replay/x86link_replay_main.
 cb_apply_flags(x86link_replay)
 target_link_libraries(x86link_replay PRIVATE cb_build_replay)
 cb_area(recompile)
-target_link_libraries(cb_recompile PRIVATE LibXenonRecomp LibXenonAnalyseMain)
 
 # The recompiler's own pieces (the p-code translator, disassembler, the title project) and the source writers (placement, assembly,
 # the NE assembly tools).

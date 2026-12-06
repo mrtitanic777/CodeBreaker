@@ -349,6 +349,7 @@ struct CvarsState {
     nested_parm_lists *NestedParms;
     STR_HANDLE StringHash[STRING_HASH_SIZE];   /* string literals */
     char *TextSegName;   /* name of the text segment */
+    char *FrameHelper;   /* CodeBreaker (-zfh): the helper that frames every function, NULL for none */
     char *DataSegName;   /* name of the data segment */
     char *CodeClassName;   /* name of the code class */
     char *ModuleName;   /* name of module */

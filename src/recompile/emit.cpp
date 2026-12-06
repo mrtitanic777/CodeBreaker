@@ -1,7 +1,10 @@
 // recompile/emit.cpp -- see emit.hpp.
 #include "recompile/emit.hpp"
 
+#include <algorithm>
 #include <array>
+#include <cctype>
+#include <climits>
 #include <format>
 #include <set>
 #include <string_view>
@@ -16,7 +19,6 @@ constexpr std::int32_t branch_offset(std::uint32_t w) { return static_cast<std::
 constexpr std::int32_t cond_offset(std::uint32_t w) { return static_cast<std::int32_t>(((w & 0xFFFC) ^ 0x8000) - 0x8000); }           // bc
 constexpr std::uint32_t kOpB = 0x12, kOpBc = 0x10;
 
-std::string label(std::uint64_t address) { return std::format("loc_{:X}", address); }
 // (the log shows a word as memory holds it, as XenonRecomp's did)
 constexpr std::uint32_t swapped(std::uint32_t w) { return (w >> 24) | ((w >> 8) & 0xFF00) | ((w << 8) & 0xFF0000) | (w << 24); }
 
@@ -59,11 +61,15 @@ class Writer {
 public:
     Writer(const Function& fn, const Program& program) : fn_(fn), program_(program) {}
 
+    // the word the translator declined, when write() gave nullopt
+    std::uint32_t declined() const { return declined_; }
+
     std::optional<std::string> write() {
         const std::uint64_t end = std::uint64_t(fn_.base) + fn_.size;
 
         // every branch target in the function, and every case of a switch table, is a label
         std::set<std::uint64_t> labels;
+        std::string declarations;   // the hooks' (extern void Name(PPCRegister& r3, ...);), before the function
         for (std::size_t i = 0; i < fn_.words.size(); ++i) {
             const std::uint64_t at = fn_.base + 4 * i;
             const std::uint32_t w = fn_.words[i].word;
@@ -73,6 +79,12 @@ public:
             }
             if (const auto t = program_.switch_tables.find(static_cast<std::uint32_t>(at)); t != program_.switch_tables.end()) {
                 labels.insert(t->second.labels.begin(), t->second.labels.end());
+            }
+            if (const auto h = program_.hooks.find(static_cast<std::uint32_t>(at)); h != program_.hooks.end()) {
+                declarations += hook_declaration(h->second);
+                for (const std::uint32_t to : {h->second.jump_address, h->second.jump_address_on_true, h->second.jump_address_on_false}) {
+                    if (to != 0) labels.insert(to);
+                }
             }
         }
 
@@ -89,6 +101,9 @@ public:
             }
             const Word& word = fn_.words[i];
             last = &word;
+            const auto hook = program_.hooks.find(at);
+            const MidAsmHook* hook_here = hook != program_.hooks.end() ? &hook->second : nullptr;
+            if (hook_here != nullptr && !hook_here->after_instruction) body += hook_call(*hook_here);
             if (!word.decoded) {
                 body += "\t// " + word.operands + "\n";
                 if (word.word != 0 && program_.warn) program_.warn(std::format("Unable to decode instruction {:X} at {:X}", swapped(word.word), at));
@@ -101,10 +116,21 @@ public:
             body += std::format("\t// {} {}\n", word.mnemonic, word.operands);
             const std::uint32_t next = i + 1 < fn_.words.size() ? fn_.words[i + 1].word : fn_.word_after;
             const std::optional<Translated> t = program_.translate ? program_.translate(at, word.word, next, names_) : std::nullopt;
-            if (!t) return std::nullopt;
+            if (!t) {
+                declined_ = at;
+                return std::nullopt;
+            }
             if (t->fpu) flush_mode(body, false);
             else if (t->vmx) flush_mode(body, true);
-            body += t->text;
+            if (program_.relocatable) {
+                std::string text = t->text;
+                relocate_return_address(word.word, at, text);
+                relocate_immediate(word.word, text);
+                body += text;
+            } else {
+                body += t->text;
+            }
+            if (hook_here != nullptr && hook_here->after_instruction) body += hook_call(*hook_here);
         }
 
         // A function that ends on an instruction the processor can step past (a call, a conditional branch) runs on into the
@@ -112,26 +138,162 @@ public:
         if (last != nullptr && last->decoded && !last->ends_flow) {
             if (const auto next = program_.functions.find(static_cast<std::uint32_t>(end)); next != program_.functions.end()) {
                 body += std::format("\t// falls through to {}\n", next->second);
-                body += std::format("\t{}(ctx, base);\n", next->second);
+                if (program_.relocatable) body += std::format("\t(PPC_LOOKUP_FUNC(base, {}))(ctx, base);\n", reloc(end));
+                else body += std::format("\t{}(ctx, base);\n", next->second);
                 body += "\treturn;\n";
             }
         }
         body += "}\n\n";
 
-        std::string out = std::format("__attribute__((alias(\"__imp__{0}\"))) PPC_WEAK_FUNC({0});\n", fn_.name);
+        std::string out = declarations;
+        out += std::format("__attribute__((alias(\"__imp__{0}\"))) PPC_WEAK_FUNC({0});\n", fn_.name);
         out += std::format("PPC_FUNC_IMPL(__imp__{}) {{\n", fn_.name);
         out += "\tPPC_FUNC_PROLOGUE();\n";
         out += locals_.declarations();
+        if (!reloc_.empty()) out += "\tPPC_RELOC_PROLOGUE();\n";
         out += body;
+        if (program_.relocatable) {
+            out += "//@R";
+            for (const std::uint32_t v : reloc_) out += std::format(" {:X}", v);
+            out += "\n";
+        }
         return out;
     }
 
 private:
     const Function& fn_;
     const Program& program_;
+    std::uint32_t declined_ = 0;
     Locals locals_;
     Csr csr_ = Csr::Unknown;
     const SwitchTable* pending_ = nullptr;   // the switch table of the next bctr
+    std::vector<std::uint32_t> reloc_;       // relocatable code: the function's values, PPC_RI(k) / PPC_RL(k) reading the k-th
+
+    std::string label(std::uint64_t address) const {
+        return std::format("loc_{:X}", program_.relocatable ? address - fn_.base : address);
+    }
+
+    // relocatable code: the value as the k-th relocation value (an int where it fits one, else a long long)
+    std::string reloc(std::int64_t value) {
+        const std::size_t k = reloc_.size();
+        reloc_.push_back(static_cast<std::uint32_t>(value));
+        return std::format("PPC_R{}({})", value >= INT32_MIN && value <= INT32_MAX ? 'I' : 'L', k);
+    }
+
+    // relocatable code: a call's return address (bl, bcl, bclrl, bcctrl set LR to the next instruction) as a relocation value
+    void relocate_return_address(std::uint32_t w, std::uint32_t at, std::string& text) {
+        if (!links(w) || (op(w) != kOpB && op(w) != kOpBc && op(w) != 19)) return;
+        const std::size_t from = text.find("ctx.lr = ");
+        if (from == std::string::npos) return;
+        const std::size_t value = from + 9;
+        const std::size_t end = text.find(';', value);
+        if (end == std::string::npos) return;
+        const std::string_view literal(text.data() + value, end - value);
+        if (literal.empty() || !std::ranges::all_of(literal, [](char c) { return std::isxdigit(static_cast<unsigned char>(c)) || c == 'x' || c == 'u' || c == 'l'; })) return;
+        text.replace(value, end - value, reloc(std::int64_t{at} + 4));
+    }
+
+    // relocatable code: the instruction's immediate that may depend on the layout, where its text writes it once
+    // (XenonRecomp's rule: addi off a register above r1, addis/lis, ori, oris, a D- or DS-form offset off a register other than r1;
+    // zero stays). Not found or found twice: the constant stays, and the function shares only with identical code.
+    void relocate_immediate(std::uint32_t w, std::string& text) {
+        const std::uint32_t o = op(w), ra = (w >> 16) & 31;
+        std::int64_t value = 0;
+        if (o == 14 && ra > 1) value = static_cast<std::int16_t>(w & 0xFFFF);
+        else if (o == 15 && ra != 1) value = static_cast<std::int32_t>((w & 0xFFFF) << 16);
+        else if (o == 24) value = w & 0xFFFF;
+        else if (o == 25) value = static_cast<std::int64_t>(w & 0xFFFF) << 16;
+        else if (((o >= 32 && o <= 55) || o == 58 || o == 62) && ra != 1) value = static_cast<std::int16_t>(w & ((o == 58 || o == 62) ? 0xFFFC : 0xFFFF));
+        else return;
+        if (value == 0) return;
+        const auto word_char = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '.'; };
+        // The value in each form the translator writes a constant in (decimal, with or without its suffix; UINT64_C(0x..) and
+        // uint32_t(0x..u) past 0x7FFFFFFF; a negative one also as `- N`, x - N being x + PPC_RI(k) of the value -N), each occurrence
+        // a token. Every occurrence takes the same relocation value: an update form's offset is both the access's and the update's,
+        // one value in XenonRecomp's list.
+        const std::uint64_t bits = static_cast<std::uint64_t>(value);
+        struct Form {
+            std::string literal;
+            bool minus = false;   // `- N`: replaced by `+ PPC_RI(k)`
+        };
+        std::vector<Form> forms;
+        for (const char* suffix : {"ull", "u", ""}) forms.push_back({std::format("{}{}", value, suffix)});
+        forms.push_back({std::format("UINT64_C(0x{:X})", bits)});
+        forms.push_back({std::format("uint32_t(0x{:X}u)", static_cast<std::uint32_t>(bits))});
+        if (value < 0) {
+            for (const char* suffix : {"ull", "u", ""}) forms.push_back({std::format("- {}{}", -value, suffix), true});
+            forms.push_back({std::format("- UINT64_C(0x{:X})", static_cast<std::uint64_t>(-value)), true});
+            forms.push_back({std::format("- uint32_t(0x{:X}u)", static_cast<std::uint32_t>(-value)), true});
+        }
+        struct Match {
+            std::size_t at, size;
+            bool minus;
+        };
+        std::vector<Match> matches;
+        const auto taken = [&](std::size_t at, std::size_t size) {
+            return std::ranges::any_of(matches, [&](const Match& m) { return at < m.at + m.size && m.at < at + size; });
+        };
+        for (const Form& f : forms) {
+            const bool digit_first = std::isdigit(static_cast<unsigned char>(f.literal.front())) != 0;
+            for (std::size_t at = text.find(f.literal); at != std::string::npos; at = text.find(f.literal, at + 1)) {
+                const bool in_reloc = at >= 7 && (text.compare(at - 7, 7, "PPC_RI(") == 0 || text.compare(at - 7, 7, "PPC_RL(") == 0);
+                const char prev = at > 0 ? text[at - 1] : ' ';
+                // (a decimal after a minus, `-8` or `x - 8`, is the negative of another value; after a word character, part of a name)
+                const bool before = word_char(prev) || in_reloc || (digit_first && (prev == '-' || (prev == ' ' && at >= 2 && text[at - 2] == '-')));
+                const bool after = at + f.literal.size() < text.size() && word_char(text[at + f.literal.size()]);
+                if (!before && !after && !taken(at, f.literal.size())) matches.push_back({at, f.literal.size(), f.minus});
+            }
+        }
+        if (matches.empty()) return;
+        const std::string k = reloc(value);
+        std::ranges::sort(matches, [](const Match& a, const Match& b) { return a.at > b.at; });
+        for (const Match& m : matches) text.replace(m.at, m.size, m.minus ? "+ " + k : k);
+    }
+
+    // a hook's register as the function names it
+    std::string hook_register(const std::string& reg) {
+        if (reg == "ctr") return names_.ctr();
+        if (reg == "xer") return names_.xer();
+        if (reg == "reserved") return names_.reserved();
+        if (reg == "fpscr") return "ctx.fpscr";
+        if (reg.size() > 2 && reg.starts_with("cr")) return cr(static_cast<std::size_t>(std::atoi(reg.c_str() + 2)));
+        const std::size_t n = static_cast<std::size_t>(std::atoi(reg.c_str() + 1));
+        if (reg[0] == 'r') return r(n);
+        if (reg[0] == 'f') return f(n);
+        return v(n);
+    }
+    static std::string hook_declaration(const MidAsmHook& h) {
+        std::string out = std::format("extern {} {}(", h.returns_bool() ? "bool" : "void", h.name);
+        for (std::size_t i = 0; i < h.registers.size(); ++i) {
+            const std::string& reg = h.registers[i];
+            if (i != 0) out += ", ";
+            if (reg == "ctr") out += "PPCRegister& ctr";
+            else if (reg == "xer") out += "PPCXERRegister& xer";
+            else if (reg == "fpscr") out += "PPCFPSCRRegister& fpscr";
+            else if (reg.starts_with("cr")) out += "PPCCRRegister& " + reg;
+            else if (reg[0] == 'v') out += "PPCVRegister& " + reg;
+            else out += "PPCRegister& " + reg;
+        }
+        return out + ");\n\n";
+    }
+    std::string hook_call(const MidAsmHook& h) {
+        std::string call = h.name + "(";
+        for (std::size_t i = 0; i < h.registers.size(); ++i) call += (i != 0 ? ", " : "") + hook_register(h.registers[i]);
+        call += ")";
+        if (h.returns_bool()) {
+            std::string out = std::format("\tif ({}) {{\n", call);
+            if (h.return_on_true) out += "\t\treturn;\n";
+            else if (h.jump_address_on_true != 0) out += std::format("\t\tgoto {};\n", label(h.jump_address_on_true));
+            out += "\t}\n\telse {\n";
+            if (h.return_on_false) out += "\t\treturn;\n";
+            else if (h.jump_address_on_false != 0) out += std::format("\t\tgoto {};\n", label(h.jump_address_on_false));
+            return out + "\t}\n";
+        }
+        std::string out = std::format("\t{};\n", call);
+        if (h.ret) out += "\treturn;\n";
+        else if (h.jump_address != 0) out += std::format("\tgoto {};\n", label(h.jump_address));
+        return out;
+    }
 
     const Registers& regs() const { return fn_.registers; }
 
@@ -207,12 +369,14 @@ private:
                 if (!regs().skip_lr && name.starts_with("__savegprlr")) return std::format("\tPPC_STORE_U32({}.u32 - 8, {}.u32);\n", r(1), r(12));
                 return {};
             }
+            if (program_.relocatable) return std::format("\t(PPC_LOOKUP_FUNC(base, {}))(ctx, base);\n", reloc(address));
             return std::format("\t{}(ctx, base);\n", name);
         }
         // No function is known there: through the indirect-call table, so the call happens if the runtime has one at the address
         // and fails loudly if it has none.
         if (program_.warn) program_.warn(std::format("WARNING: {:X} branches to {:X}, where no function is known", fn_.base, address));
-        return std::format("\tPPC_CALL_INDIRECT_FUNC(0x{:X}u); // no function known at {:X}\n", address, address);
+        return std::format("\tPPC_CALL_INDIRECT_FUNC({}); // no function known at {:X}\n",
+                           program_.relocatable ? reloc(address) : std::format("0x{:X}u", address), address);
     }
 
     bool inside(std::uint64_t address) const { return address >= fn_.base && address < std::uint64_t(fn_.base) + fn_.size; }
@@ -275,9 +439,11 @@ public:
 
 }  // namespace
 
-std::optional<std::string> write_function(const Function& fn, const Program& program) {
+std::optional<std::string> write_function(const Function& fn, const Program& program, std::uint32_t* declined) {
     Writer writer(fn, program);
-    return writer.write();
+    std::optional<std::string> text = writer.write();
+    if (!text && declined != nullptr) *declined = writer.declined();
+    return text;
 }
 
 std::vector<File> write_files(const Settings& settings, const Layout& layout, std::size_t count, const std::function<std::string(std::size_t)>& function,

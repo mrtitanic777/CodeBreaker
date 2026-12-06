@@ -14,6 +14,7 @@
 #include "engine/machine_gekko.hpp"
 #include "decompile/ppc.hpp"
 #include "emulate/powerpc.hpp"
+#include "emulate/cpu/pcode_cpu.hpp"
 #include "formats/ppc_program.hpp"
 
 namespace cb::engine {
@@ -40,7 +41,7 @@ void unsupported_report(const std::filesystem::path& file, const verify::lanes::
         emulate::powerpc::RunOptions options;
         options.paired_singles = true;
         options.shared = image;
-        const auto run = emulate::powerpc::run({}, address, {}, options);
+        const auto run = emulate::pcode_cpu::run({}, address, {}, options);
         if (run.exit_text() != "exception:unsupported") continue;
         const std::uint32_t w = static_cast<std::uint32_t>(run.machine->read(run.pc, 4));
         const auto insn = decompile::ppc::decode_word(w, run.pc);

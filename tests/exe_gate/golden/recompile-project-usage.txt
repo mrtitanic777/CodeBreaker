@@ -1,8 +1,8 @@
 exit: 2
 --- stdout
-codebreaker recompile-project <title> [-o <folder>] [--name N] [--title-files <dir>] [--build] [--check [seconds]] [--runtime x360] [--translator xenonrecomp|pcode]
+codebreaker recompile-project <title> [-o <folder>] [--name N] [--title-files <dir>] [--build] [--check [seconds]] [--runtime x360]
 
-x360 (the default and only runtime): XenonRecomp's C++ for the Xbox 360 runtime, in
+x360 (the default and only runtime): the title as C++ for the Xbox 360 runtime (the one recompiler), in
 the binary's project folder (Converted/<name>/) unless -o names another. <title> is a .xex, or
 the title as it comes: a LIVE/CON package, a disc image, a Games-on-Demand folder, a
 folder of its files, or a folder holding one; its files are unpacked into the project's assets/.
@@ -10,7 +10,7 @@ Building uses CodeBreaker's own Xbox 360 runtime (src/xbox360/runtime); the sett
 names another (the folder with x360.cmake).
 --build builds the program (4 compiles at a time); --check builds it and runs it headless for
 the seconds given (default 60), reporting frames presented, unimplemented imports and any stop.
---translator pcode: every instruction the p-code translator can write (recompile/pcode_emit, from the
-Xenon's SLEIGH description) is its, the rest XenonRecomp's (docs/xbox360/recompiler.md, step 3).
+Every instruction is written by the p-code translator (recompile/pcode_emit, from the Xenon's SLEIGH description;
+docs/xbox360/recompiler.md). XenonRecomp, the translator before it, was retired on <date>.
 --- files
 --- stderr (not compared)

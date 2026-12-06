@@ -148,6 +148,8 @@ PICK( RT_SCAN2,       "__SCN2",      OP_SELECT,  static_cast<type_class_def>(0),
 PICK( RT_SCAN4,       "__SCN4",      OP_SELECT,  static_cast<type_class_def>(0),    RL_DX_AX, RL_,      RL_ )
 PICK( RT_EPIHOOK,     "__EPI",       OP_CALL,    static_cast<type_class_def>(0),    RL_,      RL_,      RL_ )
 PICK( RT_PROHOOK,     "__PRO",       OP_CALL,    static_cast<type_class_def>(0),    RL_,      RL_,      RL_ )
+/* CodeBreaker: the frame helper of -zfh (its name is the option's: i86rtrtn.cpp, AskRTName) */
+PICK( RT_FRAME_HELPER, "__FRAME",    OP_CALL,    static_cast<type_class_def>(0),    RL_,      RL_,      RL_ )
 
 PICK( RT_DP5DIV,      "IF@DP5DIV",   OP_P5DIV,   FD,   RL_8,     RL_,      RL_8 )
 PICK( RT_P5DIV,       "IF@P5DIV",    OP_P5DIV,   FS,   RL_DX_AX, RL_CX_BX, RL_DX_AX )

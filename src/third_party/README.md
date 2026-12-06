@@ -8,6 +8,7 @@ that needs each piece, its version and its licence:
 | nlohmann/json | `nlohmann/json.hpp` | 3.10.5 | MIT | `cb/core/json` (the one JSON library; `cb::Json` = `ordered_json`). Moved here from `native/x360/system/live/third_party` (now `src/recompile/x360/system/live`) on 2026-11-11; the x360 live client reads it from here. |
 | Unicorn (prebuilt DLL) | `bin/unicorn.dll`, headers `include/unicorn/` | 2.1.4 (library reports 2.1) | GPL-2.0 (the project's `COPYING` at tag 2.1.4; the C headers say LGPL-2). Licence files, authors, source and written offer: `unicorn/` | `cb/core/unicorn_api` -> `cb/emulate` |
 | Capstone (prebuilt DLL) | `bin/capstone.dll`, headers `include/capstone/` | 5.0.7 | BSD-3-Clause, with code under the LLVM Release License (`bin/capstone-LICENSE.txt`, `bin/capstone-LICENSE_LLVM.txt`, `bin/capstone-CREDITS.txt`) | `cb/core/capstone_api` -> `cb/decompile`, `cb/analyze` |
+| SIMDe | `simde/` | 0.8.4 | MIT (`simde/COPYING`) | the runtime's `ppc_context.h` (src/xbox360/runtime/ppc_shared) and every program the Xbox 360 recompiler writes. Came with XenonRecomp (its `thirdparty/simde`); moved here when XenonRecomp was retired on 2026-12-05 |
 | Z3 (prebuilt DLL) | `bin/libz3.dll`, headers `include/z3/` (the C headers only, not `z3++.h`) | 5.3.2 | MIT, Microsoft Corporation (`bin/z3-LICENSE.txt`) | `cb/core/z3_api` -> `cb/verify` |
 
 ## The prebuilt DLLs

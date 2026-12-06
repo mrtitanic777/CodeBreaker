@@ -121,6 +121,12 @@ namespace {
 const char  *AskRTName( BackRun& back, rt_class rtindex )
 /****************************************/
 {
+    if( rtindex == RT_FRAME_HELPER ) {
+        const char *helper = static_cast<const char *>(FEAuxInfo( *back.front, NULL, FEINF_FRAME_HELPER ));
+        if( helper != NULL && *helper != '\0' ) {
+            return( helper );
+        }
+    }
     return( RTInfo[rtindex].name );
 }
 

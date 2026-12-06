@@ -12,6 +12,7 @@
 #include "core/log.hpp"
 #include "core/text.hpp"
 #include "formats/detect.hpp"
+#include "formats/pe.hpp"
 
 namespace cb::app::verbs {
 
@@ -231,6 +232,16 @@ std::optional<Route> route_extract(std::span<const std::string> args, const Prob
 }
 
 // ---- the other verbs
+
+// Is the file a .NET program? (Unreadable: no.)
+bool is_dotnet(const std::string& path) {
+    try {
+        return formats::pe::is_dotnet_file(fs::from_text(path));
+    } catch (const std::exception&) {
+        return false;
+    }
+}
+
 std::optional<Route> route_convert(std::span<const std::string> args, const Probe& probe) {
     std::vector<std::string> rest(args.begin(), args.end());
     const bool check = has(rest, "--check");
@@ -257,7 +268,9 @@ std::optional<Route> route_convert(std::span<const std::string> args, const Prob
         rest = without(rest, "--check");
         const std::vector<std::string> in = inputs_of(rest);
         if (in.empty()) return one("convert", std::move(rest));
-        if (probe(in.front()) == Kind::Xex) return one("recompile", {in.front(), "--all", "--check"});
+        const Kind kind = probe(in.front());
+        if (kind == Kind::Xex) return one("recompile", {in.front(), "--all", "--check"});
+        if (kind == Kind::Pe && is_dotnet(in.front())) return one("convert", std::move(rest));   // convert builds a .NET program's C# itself
         Route r = one("convert", rest);
         if (!has(rest, "--to")) r.push_back(Step{"measure", {in.front()}}); // the pipeline proves a translation itself; a program is judged here
         return r;

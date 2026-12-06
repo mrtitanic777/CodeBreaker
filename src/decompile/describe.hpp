@@ -341,6 +341,8 @@ Return returns(const Code16& code, std::int64_t off, std::int64_t limit = 600, s
 // helper puts below BP (DS, the locals, SI, DI, the argument count and its own return) -- so the decompiler reads a frame, not the two bytes
 // as an instruction. How the function returns (far, twice the second byte) is returns()'s.
 std::vector<std::int64_t> frame_helper_calls(ByteView code);
+// Is the code at `at` of a code segment Windows 1.x's frame helper itself (near or far)?
+bool is_frame_helper(ByteView code, std::int64_t at);
 void frame_helper_calls_as_enter(Bytes& code);
 // Does the function at `off` start by calling Windows 1.x's far frame helper, the one with the Windows prologue (`mov ax, ds / nop`, then
 // `inc bp / push bp / mov bp, sp / push ds / mov ds, ax`)? Read in the original's bytes (`images` has the call made `enter`). Such a

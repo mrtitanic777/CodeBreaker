@@ -44,7 +44,7 @@ export again, by hand, from what the export is known to do.
 
 ```text
 your game (default.xex)
-  -> codebreaker recompile-project            CodeBreaker: XenonRecomp or the p-code translator
+  -> codebreaker recompile-project            CodeBreaker: the p-code translator
        Converted/<name>/src/ppc_*.cpp          the game's code as C++
        Converted/<name>/src/module_info.cpp    describes the game's image to the runtime
        Converted/<name>/CMakeLists.txt         include(${xbox360_runtime}/x360.cmake); x360_title(...)
@@ -68,7 +68,7 @@ version 1 as it stands.
 | Item | What it must be |
 |---|---|
 | File | `<runtime>/x360.cmake`. Its absence is what `x360project::runtime_problem` reports today |
-| Inputs set before `include` | `X360_RUNTIME_DIR` (the runtime's folder) and `X360_CODEBREAKER` (CodeBreaker's checkout: the runtime may read XenonRecomp's `ppc_context.h`, the XEX reader and `config/knowledge/xbox360/ordinals.json` from it) |
+| Inputs set before `include` | `X360_RUNTIME_DIR` (the runtime's folder) and `X360_CODEBREAKER` (CodeBreaker's checkout: the runtime reads SIMDe from its `src/third_party/simde`, and may read the XEX reader and `config/knowledge/xbox360/ordinals.json` from it). `ppc_context.h` is the runtime's own `ppc_shared/ppc_context.h` (in CodeBreaker, `src/xbox360/runtime/ppc_shared`) |
 | Function | `x360_title(<target> <library dir> <module_info.cpp>)` |
 | `<library dir>` | `src/ppc/` with the translator's `ppc_*.cpp`, `ppc_config.h`, `ppc_context.h` and `ppc_func_mapping.cpp` |
 | Extra modules | `src/modules/<key>/ppc/` (same files) and `src/modules/<key>/module_info.cpp`, one per extra PowerPC module the game ships (`HostLoader.dll`, `tier0_360.dll`). Their fixed symbols carry the suffix `_<key>` |

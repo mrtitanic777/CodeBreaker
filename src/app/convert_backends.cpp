@@ -57,6 +57,7 @@
 #include "source/pe_writer.hpp"
 #include "translate/translate_file.hpp"
 #include "verify/lanes/image_lane.hpp"
+#include "xna/buildable.hpp"
 #include "xna/run.hpp"
 
 namespace cb::app::convert {
@@ -363,12 +364,22 @@ Route cv_upx_route(Route inner) {
     return route;
 }
 
-// A .NET program: its C#, as ILSpy writes it (a project: .csproj and a .cs file per class), after de4dot when an obfuscator was over it.
+// A .NET program: its C#, as ILSpy writes it (a project: .csproj and a .cs file per class), after de4dot when an obfuscator was over it. The
+// assemblies a Costura-packed program carries are unpacked first and given to ILSpy (they lie in references/ beside the project), the project
+// is made to build (xna/buildable.hpp), and the Building stage builds it with the .NET SDK and sets its types beside the original's.
 Route cv_dotnet_route() {
     Route route;
     route.name = "dotnet";
     route.stages = {State::Opening, State::Decompiling};
-    route.run = [](Reporter& r, const stdfs::path& input, const stdfs::path& work) {
+    auto program = std::make_shared<stdfs::path>();   // the assembly decompiled, for the Building stage
+    route.build = [program](Reporter& r, const stdfs::path& out) {
+        if (program->empty()) return;
+        r.count(0, 1, "building the C# with the .NET SDK");
+        const xna::buildable::Built built = xna::buildable::build(out, *program, out.parent_path() / (fs::to_text(out.filename()) + ".build"));
+        r.note(xna::buildable::summary(built));
+        r.count(1, 1, xna::buildable::summary(built));
+    };
+    route.run = [program](Reporter& r, const stdfs::path& input, const stdfs::path& work) {
         const config::Config& config = config::current();
         r.enter(State::Opening);
         xna::run::Tools tools;
@@ -387,7 +398,10 @@ Route cv_dotnet_route() {
         r.count(0, 1, "ILSpy");
         const xna::run::Cleaned cleaned = xna::run::deobfuscated(input, tools);
         r.check();
-        xna::run::decompile(cleaned.path, work, tools);
+        const stdfs::path references = work / xna::buildable::kReferencesFolder;
+        const std::vector<stdfs::path> packed = xna::buildable::unpack_costura(cleaned.path, references);
+        if (!packed.empty()) r.count(0, 1, std::format("{} assemblies unpacked from Costura", packed.size()));
+        xna::run::decompile(cleaned.path, work, tools, packed.empty() ? std::nullopt : std::optional<stdfs::path>(references));
         r.check();
         std::size_t files = 0;
         std::error_code ec;
@@ -395,6 +409,11 @@ Route cv_dotnet_route() {
             if (cv_lower(fs::to_text(it->path().extension())) == ".cs") ++files;
         if (files == 0) throw NotConvertible("ILSpy wrote no C# for this .NET program.");
         r.count(1, 1, std::format("{} C# files{}", files, cleaned.obfuscator ? " (cleaned of " + *cleaned.obfuscator + " first)" : ""));
+        const xna::buildable::Changes changes = xna::buildable::make_buildable(work, cleaned.path);
+        if (changes.stream_resources + changes.references_added + changes.hint_paths > 0 || changes.sdk_renamed)
+            r.note(std::format("Made to build: {} assemblies unpacked from Costura, {} stream resources as files, {} references added.", packed.size(),
+                               changes.stream_resources, changes.references_added));
+        *program = cleaned.path;
     };
     return route;
 }
@@ -614,6 +633,7 @@ Plan cv_plan(const stdfs::path& input) {
             case formats::detect::Lane::Pe: {
                 // (.NET first: its code is the CLR's, whatever processor the header names)
                 const bool dotnet = formats::pe::is_dotnet_file(input);
+                if (dotnet) plan.language = "Written for .NET: it comes back as C#, a project as ILSpy writes it, built with the .NET SDK.";
                 Route route = dotnet ? cv_dotnet_route() : cv_is_pe64(input) ? cv_pe64_route() : cv_mz_route(CvMz::Pe, "pe", cv_code_bytes(input) <= kCvWholeFileCode);
                 if (!dotnet && cv_upx_packed(input)) {
                     plan.what += ", packed by UPX";

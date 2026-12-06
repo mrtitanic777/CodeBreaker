@@ -11,13 +11,13 @@ using ExportNames = std::unordered_map<std::uint32_t, std::string_view>;
 #define XE_EXPORT(MODULE, ORDINAL, NAME, TYPE) {(ORDINAL), #NAME}
 const ExportNames& xam_names() {
     static const ExportNames names = {
-#include "recompile/xenonrecomp/XenonUtils/xbox/xam_table.inc"
+#include "recompile/import_tables/xam_table.inc"
     };
     return names;
 }
 const ExportNames& kernel_names() {
     static const ExportNames names = {
-#include "recompile/xenonrecomp/XenonUtils/xbox/xboxkrnl_table.inc"
+#include "recompile/import_tables/xboxkrnl_table.inc"
     };
     return names;
 }

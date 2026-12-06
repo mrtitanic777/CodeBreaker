@@ -13,6 +13,7 @@
 #include "formats/pe.hpp"
 #include "formats/pe_functions.hpp"
 #include "naming/workbench.hpp"
+#include "build/x86cc/x86cc.hpp"
 #include "build/assembly.hpp"
 #include "verify/lanes/win16.hpp"
 #include "verify/lanes/win32.hpp"
@@ -298,6 +299,9 @@ build::module::Services LaneKit::module_services() {
         emulate::pcode::LifterSet* lifters = i.lifters();
         std::string text = "gate16 checker, emulators, explorers; compiler ";
         text += base::cache::tool_id(i.openwatcom().tool("wcc"));
+        // (and the compiler built into the program, which is the one that compiles: an edit to x86cc changes what the C compiles to, and wcc.exe
+        // never changes -- verdicts on objects the edited compiler no longer makes were served)
+        text += " x86cc " + std::string(build::x86cc::identity());
         for (const std::string& flag : build::functions::cflags16()) text += " " + flag;
         text += " sizes " + sizes.win16_table_text();
         text += lifters != nullptr ? " lifter " + base::cache::tool_id(lifters->config().exe) : " no lifter";
