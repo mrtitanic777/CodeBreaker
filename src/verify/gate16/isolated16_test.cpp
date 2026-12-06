@@ -259,6 +259,11 @@ CB_TEST("verify.isolated16.what_a_difference_says", [] {
     CB_CHECK_EQ(gate_difference(a, c).value(), "returns: original byte 12, ours 3413");
     c.result_kind = GatePrint::ResultKind::DataSelector;
     CB_CHECK(gate_difference(a, c).has_value());
+    // (the original's own DS left in AX by its prologue: no result, ours anything)
+    a.result_kind = GatePrint::ResultKind::DataSelector;
+    c.result_kind = GatePrint::ResultKind::Number;
+    c.result = 5;
+    CB_CHECK(!gate_difference(a, c).has_value());
     // the stack and the registers
     a = b;
     c = b;

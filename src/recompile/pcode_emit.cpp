@@ -584,9 +584,11 @@ private:
         if (op.op == Op::CBranch && !to_address) return std::format("if ({}) goto {};", in(1), label());
         if (op.op == Op::Branch) return recompiler_text(names_.jump(target(op.inputs[0])));
         if (op.op == Op::CBranch) {
-            const std::string jump = recompiler_text(names_.jump(target(op.inputs[0])));
+            // (the writer's text asked for once: asking again would warn twice of a branch to no known function)
+            const std::string written = names_.jump(target(op.inputs[0]));
+            const std::string jump = recompiler_text(written);
             if (!jump.empty() && jump.find('\n') == std::string::npos) return std::format("if ({}) {}", condition(in(1)), jump);   // (one line: no block)
-            return std::format("if ({}) {{\n{}}}", condition(in(1)), recompiler_text(names_.jump(target(op.inputs[0])), 1));
+            return std::format("if ({}) {{\n{}}}", condition(in(1)), recompiler_text(written, 1));
         }
         if (op.op == Op::Call) return recompiler_text(names_.call(target(op.inputs[0])));
         if (op.op == Op::CallInd) return recompiler_text(names_.call_indirect(std::format("uint32_t({})", in(0))));
@@ -1196,7 +1198,7 @@ private:
             "fusedMultiplySubtractSingle", "fusedNegativeMultiplyAddSingle", "fusedNegativeMultiplySubtractSingle", "loadWordAndReserve",
             "loadDoublewordAndReserve", "storeWordConditional", "storeDoublewordConditional", "dataCacheBlockClearToZero", "moveFromFPSCR", "moveToFPSCR",
             // no effect a title sees (XenonRecomp writes them as nothing too)
-            "sync", "enforceInOrderExecutionIO", "dataCacheBlockTouch", "dataCacheBlockTouchForStore", "dataCacheBlockFlush", "dataCacheBlockStore",
+            "sync", "enforceInOrderExecutionIO", "dataCacheBlockTouch", "DataCacheBlockTouch2" /* dcbt with a TH hint */, "dataCacheBlockTouchForStore", "dataCacheBlockFlush", "dataCacheBlockStore",
             "instructionCacheBlockInvalidate", "trapWord", "trapDoubleWord", "trapDoubleWordImmediate", "dataStreamStop", "dataStreamStopAll",
             "dataStreamTouch", "dataStreamTouchSoon", "dataStreamTouchForStore", "dataStreamTouchForStoreTransient",
             "instructionSynchronize"};   // (isync, which XenonRecomp did not write: Terraria's RuntimeHost.xex has one)

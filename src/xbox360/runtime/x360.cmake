@@ -3,11 +3,11 @@
 #   include(<CodeBreaker>/src/xbox360/runtime/x360.cmake)
 #   x360_title(<target> <recompiled library dir> <module_info.cpp>)
 #
-# X360_CODEBREAKER (CodeBreaker's folder: XenonRecomp, the XEX reader and the console's export names are read from it) is the
+# X360_CODEBREAKER (CodeBreaker's folder: SIMDe, the XEX reader and the console's export names are read from it) is the
 # checkout this file is in unless set. X360_BUILD_ROOT (default <CodeBreaker>/build/x360-runtime) holds the shared runtime builds.
 # X360_CONTRACT is the runtime contract version this runtime follows (docs/xbox360/runtime.md, 1.5).
 #
-# The library dir holds XenonRecomp's output for the title (ppc_*.cpp, ppc_config.h, ppc_context.h,
+# The library dir holds the recompiler's output for the title (ppc_*.cpp, ppc_config.h, ppc_context.h,
 # ppc_func_mapping.cpp); module_info.cpp describes it to the runtime (modules.h: g_titleModule). The program is the
 # runtime (src: kernel, XAM, GPU, audio, input, file system; system: the system UI and its formats) with the
 # title linked in. Clang is required (clang-cl on Windows): the generated code uses its builtins.
@@ -28,10 +28,11 @@ if (NOT X360_BUILD_ROOT)
     set(X360_BUILD_ROOT "${X360_CODEBREAKER}/build/x360-runtime")
 endif()
 set(X360_PPC_SHARED "${X360_RUNTIME}/ppc_shared")
-if (NOT X360_CODEBREAKER OR NOT EXISTS "${X360_CODEBREAKER}/src/recompile/xenonrecomp")
+if (NOT X360_CODEBREAKER OR NOT EXISTS "${X360_CODEBREAKER}/src/third_party/simde")
     message(FATAL_ERROR "X360_CODEBREAKER must name CodeBreaker's folder (it is \"${X360_CODEBREAKER}\").")
 endif()
-set(X360_XENON "${X360_CODEBREAKER}/src/recompile/xenonrecomp")
+# SIMDe, the headers ppc_context.h (ppc_shared) is written on
+set(X360_SIMDE "${X360_CODEBREAKER}/src/third_party/simde")
 # CPU level of the build: haswell (x86-64-v3) by default; x86-64-v2 for older CPUs.
 set(X360_MARCH "haswell" CACHE STRING "-march of the build (haswell or x86-64-v2)")
 
@@ -49,11 +50,11 @@ function(x360_title target library_dir module_info)
     # the recompiled title: its generated code first, the shared indirect-call table force-included before it
     file(GLOB title_sources CONFIGURE_DEPENDS "${library_dir}/ppc_*.cpp")
     if (NOT title_sources)
-        message(FATAL_ERROR "${library_dir} has no recompiled code (ppc_*.cpp): run XenonRecomp first.")
+        message(FATAL_ERROR "${library_dir} has no recompiled code (ppc_*.cpp): convert it with recompile-project first.")
     endif()
     add_library(${target}_title STATIC ${title_sources} "${module_info}")
     target_include_directories(${target}_title PRIVATE "${library_dir}" "${X360_PPC_SHARED}" "${X360_RUNTIME}/src"
-        "${X360_XENON}/thirdparty/simde" "${settings_dir}")
+        "${X360_SIMDE}" "${settings_dir}")
     target_compile_options(${target}_title PRIVATE "/FI${X360_PPC_SHARED}/ppc_lookup.h" -fno-strict-aliasing
         -march=${X360_MARCH} /fp:strict -Wno-unused-label -Wno-unused-variable)
 
@@ -72,7 +73,7 @@ function(x360_title target library_dir module_info)
         file(GLOB module_sources CONFIGURE_DEPENDS "${module_dir}/ppc/ppc_*.cpp")
         add_library(${target}_mod_${module_key} STATIC ${module_sources} "${module_dir}/module_info.cpp")
         target_include_directories(${target}_mod_${module_key} PRIVATE "${module_dir}/ppc" "${X360_PPC_SHARED}" "${X360_RUNTIME}/src"
-            "${X360_XENON}/thirdparty/simde" "${settings_dir}")
+            "${X360_SIMDE}" "${settings_dir}")
         target_compile_options(${target}_mod_${module_key} PRIVATE "/FI${X360_PPC_SHARED}/ppc_lookup.h" -fno-strict-aliasing
             -march=${X360_MARCH} /fp:strict -Wno-unused-label -Wno-unused-variable)
         list(APPEND module_libraries ${target}_mod_${module_key})
@@ -128,7 +129,7 @@ namespace kernel
     add_executable(${target} "${stubs}" "${linked}")
     add_dependencies(${target} ${target}_runtime)
     target_include_directories(${target} PRIVATE "${X360_RUNTIME}/src" "${X360_PPC_SHARED}" "${settings_dir}"
-        "${X360_XENON}/XenonUtils" "${X360_XENON}/../.." "${X360_XENON}/thirdparty/simde")
+        "${X360_CODEBREAKER}/src" "${X360_SIMDE}")
     # the whole library: objects nothing names directly (static registrations) must still be linked
     target_link_options(${target} PRIVATE "/WHOLEARCHIVE:${runtime_lib}")
     target_link_libraries(${target} PRIVATE ${target}_title ${module_libraries} "${runtime_lib}" winmm xinput bcrypt d3d12 dxgi d3dcompiler ole32 ws2_32)
@@ -177,7 +178,7 @@ namespace kernel
     set_target_properties(${target}_module PROPERTIES OUTPUT_NAME "${target}.title")
     add_dependencies(${target}_module ${target}_runtime)
     target_include_directories(${target}_module PRIVATE "${X360_RUNTIME}/src" "${X360_PPC_SHARED}" "${settings_dir}"
-        "${X360_XENON}/XenonUtils" "${X360_XENON}/../.." "${X360_XENON}/thirdparty/simde")
+        "${X360_CODEBREAKER}/src" "${X360_SIMDE}")
     target_link_options(${target}_module PRIVATE "/WHOLEARCHIVE:${runtime_lib}" /DEBUG)
     target_link_libraries(${target}_module PRIVATE ${target}_title ${module_libraries} "${runtime_lib}" winmm xinput bcrypt d3d12 dxgi d3dcompiler ole32 ws2_32)
     target_compile_options(${target}_module PRIVATE -fno-strict-aliasing -march=${X360_MARCH} /fp:strict /Z7)

@@ -9,9 +9,8 @@
 //
 //     <folder>/
 //       CMakeLists.txt        x360_title(<name> ...) from the runtime's x360.cmake (the setting xbox360_runtime)
-//       src/                  the title's XenonRecomp configuration, its switch tables (the finder's, with XenonAnalyse's),
-//                             and default.xex in basic form; with --translator pcode no configuration, and the finder's tables
-//                             alone (the one recompiler, recompile/driver, reads the title itself)
+//       src/                  the title's recompile configuration (<name>.toml, what `xenon-recompile` reads again), its switch
+//                             tables (the finder's), and default.xex in basic form
 //       src/ppc/              the C++ (one statement per guest instruction), regenerated: only changed files are
 //                             rewritten, so a rebuild recompiles only those
 //       src/module_info.cpp   the title described to the runtime (modules.h: g_titleModule), with its image: the fields, imports
@@ -22,14 +21,14 @@
 //                             the program, loaded by XexLoadImage by name
 //       assets/               the title folder the program runs: its files (--title-files), no XEX; it is the title's game: device
 //       build/                the CMake build: build/<name>.exe
-//       reports/recompile.log what XenonRecomp said
+//       reports/recompile.log what the recompiler said
 //       Build-<name>.bat      configures and builds with clang-cl and Ninja
 //       Play-<name>.bat       runs it
 //
 // The program is the Xbox 360 runtime with the title linked in; run it as `build/<name>.exe assets` (or from assets/).
 //
-// What XenonRecomp's tool chain does (finding it, building it, the configuration it reads, the switch tables) is given as a
-// `Recompiler`: recompile/xenon, config and discover own that knowledge.
+// What the recompiler's tool chain does (the program it writes, the configuration, the switch tables) is given as a `Recompiler`:
+// recompile/driver, config and discover own that knowledge.
 #pragma once
 
 #include <chrono>
@@ -43,20 +42,16 @@
 #include <vector>
 
 #include "formats/x360_module_image.hpp"
-#include "recompile/xenon_engine.hpp"
 #include "core/ordered_map.hpp"
 
 namespace cb::recompile::x360project {
 
 struct Recompiler {
-    xenon_engine::Tool analyse = xenon_engine::analyse;   // XenonAnalyse, in-process (a test hands its own)
-    xenon_engine::Tool recomp = xenon_engine::recomp;     // XenonRecomp, in-process
-    std::filesystem::path source;           // XenonRecomp's source folder (XenonUtils/ppc_context.h is read from it)
     std::filesystem::path visual_studio;    // the Visual Studio folder the Build script loads vcvars64 from
     std::filesystem::path runtime;          // the Xbox 360 runtime's folder (the setting xbox360_runtime); empty when it is not set
-    std::filesystem::path codebreaker;      // CodeBreaker's folder: the runtime builds its XEX reader and XenonRecomp's headers
+    std::filesystem::path codebreaker;      // CodeBreaker's folder: the runtime is built from it
 
-    // `xex` as an unencrypted XEX with basic compression, the form XenonRecomp reads.
+    // `xex` as an unencrypted XEX with basic compression, the form the project keeps.
     std::function<void(const std::filesystem::path& xex, const std::filesystem::path& out)> write_basic;
     // The module image of `xex` (formats/x360_module_image.hpp): what the program carries instead of the XEX.
     std::function<formats::x360image::ModuleImage(const std::filesystem::path& xex)> module_image;
@@ -64,17 +59,16 @@ struct Recompiler {
         std::size_t found = 0;              // the tables the finder located by itself
         std::size_t added = 0;              // those XenonAnalyse's output added
     };
-    // Writes the switch tables file; `analysed` is XenonAnalyse's output when it made one.
+    // Writes the switch tables file (`analysed`: a table file of XenonAnalyse's form whose tables are added, none here).
     std::function<SwitchTables(const std::filesystem::path& file, const std::filesystem::path& basic, const std::optional<std::string>& analysed)>
         write_switch_tables;
-    // The XenonRecomp configuration (TOML) for the image.
+    // The recompile configuration (TOML) for the image.
     std::function<std::string(const std::filesystem::path& basic, std::string_view out_dir, std::string_view switch_tables, std::string_view file_path)>
         make_config;
     // The address of __savegprlr_14 in the image, 0 when it has none.
     std::function<std::uint32_t(const std::filesystem::path& basic)> savegprlr_14_address;
-    // The one recompiler (recompile/driver, `--translator pcode`): the program's files of a module in basic form written into `out`,
-    // with the switch tables of the file `switch_tables` and the symbol suffix (empty for the title). -> what it had to say. Unset: the
-    // configuration is written and XenonRecomp writes the files from it.
+    // The one recompiler (recompile/driver): the program's files of a module in basic form written into `out`, with the switch tables of
+    // the file `switch_tables` and the symbol suffix (empty for the title). -> what it had to say.
     using WriteProgram = std::function<std::string(const std::filesystem::path& basic, const std::filesystem::path& switch_tables,
                                                    const std::filesystem::path& out, const std::string& suffix)>;
     WriteProgram write_program;

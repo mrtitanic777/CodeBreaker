@@ -1,6 +1,6 @@
 // cb-unity: alone (file-local helpers named for what they do here)
 // recompile/pcode_emit_vmx.cpp -- see pcode_emit_vmx.hpp. Each form follows XenonRecomp's translation of the instruction
-// (src/recompile/xenonrecomp/XenonRecomp/recompiler.cpp), with the description's operands in the description's order.
+// (its recompiler.cpp, before XenonRecomp was retired on 2026-12-06), with the description's operands in the description's order.
 #include "recompile/pcode_emit_vmx.hpp"
 
 #include <cstdio>
@@ -187,6 +187,21 @@ const std::map<std::string, Form, std::less<>>& forms() {
         t["vectorRotateLeftIntegerHalfWord"] = Form{2, false, [](const Args& a, const std::string&) {
             return std::optional<std::string>("[&] { PPCVRegister x = " + P(a[0].value) + ", y = " + P(a[1].value) +
                                               ", d; for (int i = 0; i < 8; i++) d.u16[i] = uint16_t((x.u16[i] << (y.u16[i] & 0xF)) | (x.u16[i] >> ((16 - (y.u16[i] & 0xF)) & 0xF))); "
+                                              "return __builtin_bit_cast(__uint128_t, d); }()");
+        }};
+        t["vectorRotateLeftIntegerWord"] = Form{2, false, [](const Args& a, const std::string&) {   // vrlw, vrlw128
+            return std::optional<std::string>("[&] { PPCVRegister x = " + P(a[0].value) + ", y = " + P(a[1].value) +
+                                              ", d; for (int i = 0; i < 4; i++) d.u32[i] = __builtin_rotateleft32(x.u32[i], y.u32[i] & 0x1F); "
+                                              "return __builtin_bit_cast(__uint128_t, d); }()");
+        }};
+        t["vectorRotateLeftIntegerByte"] = Form{2, false, [](const Args& a, const std::string&) {   // vrlb
+            return std::optional<std::string>("[&] { PPCVRegister x = " + P(a[0].value) + ", y = " + P(a[1].value) +
+                                              ", d; for (int i = 0; i < 16; i++) d.u8[i] = __builtin_rotateleft8(x.u8[i], y.u8[i] & 0x7); "
+                                              "return __builtin_bit_cast(__uint128_t, d); }()");
+        }};
+        t["vectorSubtractCarryoutUnsignedWord"] = Form{2, false, [](const Args& a, const std::string&) {   // vsubcuw: 1 where no borrow
+            return std::optional<std::string>("[&] { PPCVRegister x = " + P(a[0].value) + ", y = " + P(a[1].value) +
+                                              ", d; for (int i = 0; i < 4; i++) d.u32[i] = x.u32[i] >= y.u32[i] ? 1u : 0u; "
                                               "return __builtin_bit_cast(__uint128_t, d); }()");
         }};
         t["vectorShiftLeft"] = Form{2, false, [](const Args& a, const std::string&) {   // vsl: the whole vector by vB's low 3 bits
@@ -399,6 +414,17 @@ const std::map<std::string, Form, std::less<>>& forms() {
             return std::optional<std::string>("{ const uint32_t e = " + ea32(a[0].value) + "; const PPCVRegister s = " + P(a[1].value) +
                                               "; for (size_t i = 0; i < (e & 0xF); i++) PPC_STORE_U8(e - i - 1, s.u8[i]); }");
         }, true};
+        // the VMX128 left/right forms with the least-recently-used hint (lvlxl128, stvrxl128 ...): the same bytes moved (the hint is the
+        // cache's)
+        for (const char* base : {"loadVectorLeftIndexed", "loadVectorRightIndexed", "storeVectorLeftIndexed", "storeVectorRightIndexed"}) {
+            t[std::string(base) + "LRU"] = t.at(base);
+        }
+        // vaddcuw: each word lane's carry out of the unsigned add
+        t["vectorAddCarryoutUnsignedWord"] = Form{2, false, [](const Args& a, const std::string&) {
+            return std::optional<std::string>("[&] { PPCVRegister x = " + P(a[0].value) + ", y = " + P(a[1].value) +
+                                              ", d; for (int i = 0; i < 4; i++) d.u32[i] = uint32_t((uint64_t(x.u32[i]) + y.u32[i]) >> 32); "
+                                              "return __builtin_bit_cast(__uint128_t, d); }()");
+        }};
         return t;
     }();
     return table;

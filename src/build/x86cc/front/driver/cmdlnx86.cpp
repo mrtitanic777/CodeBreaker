@@ -579,6 +579,11 @@ static void SetGenSwitches( FrontRun& front, OPT_STORAGE *data )
     if( data->nt ) {
         SetStringOption( front, &front.cvars.TextSegName, &(data->nt_value) );
     }
+#if _CPU == 8086
+    if( data->zfh ) {
+        SetStringOption( front, &front.cvars.FrameHelper, &(data->zfh_value) );
+    }
+#endif
     if( data->oc ) {
         front.cvars.GenSwitches |= CGSW_GEN_NO_CALL_RET_TRANSFORM;
     }

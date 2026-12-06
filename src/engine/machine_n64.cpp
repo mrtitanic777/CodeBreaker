@@ -8,7 +8,7 @@
 #include "core/error.hpp"
 #include "emulate/r4300.hpp"
 #include "emulate/rdp.hpp"
-#include "emulate/rsp.hpp"
+#include "emulate/cpu/pcode_cpu_rsp.hpp"
 #include "engine/lane_kit_shared.hpp"
 #include "engine/lane_registry.hpp"
 #include "engine/machine_lanes.hpp"
@@ -66,14 +66,14 @@ vl::Effects effects(const stdfs::path& path, std::uint32_t entry, const vl::Stat
     }
     emulate::r4300::Bus bus(ram, rom.data);
     // The RSP and the RDP's command interface: SP_STATUS cleared of its halt bit runs the microcode in IMEM from SP_PC to its BREAK
-    // (emulate/rsp), and every display list handed over by a write to DPC_END (by the microcode, or by the CPU itself) is read as its
+    // (emulate/cpu/pcode_cpu_rsp), and every display list handed over by a write to DPC_END (by the microcode, or by the CPU itself) is read as its
     // commands (emulate/rdp), which are compared.
-    emulate::rsp::Rsp rsp(bus.sp_memory(), bus.rdram());
+    emulate::pcode_cpu::rsp::Rsp rsp(bus.sp_memory(), bus.rdram());
     std::uint32_t sp_pc = 0;
     std::vector<std::string> rdp;
     std::vector<std::string> rsp_runs;
     rsp.on_dpc = [&](std::uint32_t start, std::uint32_t end, bool xbus) {
-        const ByteView memory = xbus ? ByteView(bus.sp_memory()).first(emulate::rsp::kMemSize) : ByteView(bus.rdram());
+        const ByteView memory = xbus ? ByteView(bus.sp_memory()).first(emulate::pcode_cpu::rsp::kMemSize) : ByteView(bus.rdram());
         for (const emulate::rdp::Command& c : emulate::rdp::commands(memory, xbus ? start & 0xFFF : start, xbus ? end & 0xFFF : end))
             if (rdp.size() < kListsShown) rdp.push_back(c.text());
     };
@@ -81,11 +81,11 @@ vl::Effects effects(const stdfs::path& path, std::uint32_t entry, const vl::Stat
             [&](std::uint32_t a, unsigned, std::uint64_t v) {
                 const unsigned reg = (a >> 2) & 7;
                 rsp.set_cop0(reg, static_cast<std::uint32_t>(v));
-                if (reg == 4 && !(rsp.status() & emulate::rsp::kHalt)) {   // the CPU started the RSP
-                    const emulate::rsp::RunResult r = rsp.run(sp_pc, kRspSteps);
+                if (reg == 4 && !(rsp.status() & emulate::pcode_cpu::rsp::kHalt)) {   // the CPU started the RSP
+                    const emulate::pcode_cpu::rsp::RunResult r = emulate::pcode_cpu::run(rsp, sp_pc, kRspSteps);
                     rsp_runs.push_back(std::format("{:03x} {} {}", sp_pc, r.steps, r.broke ? std::string("break") : r.fault.value_or("")));
                     sp_pc = rsp.pc();
-                    rsp.set_status(rsp.status() | emulate::rsp::kHalt);
+                    rsp.set_status(rsp.status() | emulate::pcode_cpu::rsp::kHalt);
                 }
             });
     bus.map(0x04080000, 0x04080007, [&](std::uint32_t, unsigned) -> std::uint64_t { return sp_pc; },

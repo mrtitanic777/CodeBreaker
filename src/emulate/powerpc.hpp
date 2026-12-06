@@ -1,6 +1,6 @@
-// emulate/powerpc.hpp -- run a PowerPC function and record what it did.
+// emulate/powerpc.hpp -- the PowerPC machine (memory, registers, the run's options and result) and the record of what a function did. The processor is the p-code core's (emulate/cpu/pcode_cpu_ppc.hpp).
 //
-//     powerpc::RunResult r = powerpc::run(regions, entry, args, options);
+//     powerpc::RunResult r = pcode_cpu::run(regions, entry, args, options);   // emulate/cpu/pcode_cpu.hpp
 //     r.exit_text()   "ret" | "exception:<why>" | "none" (the step limit was reached)
 //     r.ret           r3 on return
 //     r.calls         the calls that left the code given, in order, each with r3..r10
@@ -9,14 +9,12 @@
 //     r.saved         whether r14-r31 and the stack pointer came back as they went in
 //     cb::emulate::Run record = powerpc::record(r);       // the one run record the judge compares
 //
-// The emulator library used for x86 cannot run 64-bit PowerPC code (its one selectable 64-bit processor model faults on
-// the first instruction fetch), so this is an interpreter of our own: the 64-bit PowerPC user instruction set with
-// integer, branch, condition-register and floating-point instructions, as compilers for 32-bit-address PowerPC targets
-// use it -- 64-bit registers and arithmetic, effective addresses cut to 32 bits, big-endian memory.
+// The processor runs on the p-code emulator (pcode_cpu_ppc.cpp): the 64-bit PowerPC user instruction set with integer, branch, condition-register, floating-point and (for the
+// Cell and the Xenon) vector instructions, as compilers for 32-bit-address PowerPC targets use it -- 64-bit registers and arithmetic, effective addresses cut to 32 bits,
+// big-endian memory. What it does not do, it says so: anything privileged ends the run "exception:unsupported". Floating point is the manual's (powerpc_fpu.hpp): the rounding modes,
+// the status register and its exceptions, with the record form's CR1.
 //
-// What it does not do, and says so: vector instructions (the run ends "exception:unsupported"), and anything privileged. Floating point is the manual's (powerpc_fpu.hpp): the rounding modes, the status register and its exceptions, with the record form's CR1.
-//
-// Nintendo's PowerPC 750 family (the GameCube's Gekko, the Wii's Broadway, the Wii U's Espresso) runs the same interpreter with `paired_singles`
+// Nintendo's PowerPC 750 family (the GameCube's Gekko, the Wii's Broadway, the Wii U's Espresso) runs the same core with `paired_singles`
 // set: opcode 4 and the psq loads and stores are then Gekko's paired-single instructions (they stay unsupported for the Xbox 360, where opcode 4
 // is VMX128), the second half of each floating register is kept in `ps1`, the quantization registers are `gqr`, and the memory-mapped
 // hardware registers named in `devices` are not memory: an access to one is logged (`io`) and a read answers with how many times that
@@ -165,6 +163,11 @@ public:
     std::uint32_t pc = 0;
     std::optional<std::uint32_t> reserve;   // the address lwarx/ldarx reserved
 
+    // -- the vector registers (the Cell's 32 AltiVec, the Xenon's 128 VMX128), as the emulator keeps them. A run starts them from zero and leaves them here; stepping one instruction
+    // (pcode_cpu_ppc.hpp) starts from these.
+    std::array<std::array<std::uint8_t, 16>, 128> vr{};
+    std::uint32_t vscr = 0, vrsave = 0;
+
     // -- Nintendo's PowerPC 750 family (see the top of this file)
     bool paired_singles = false;
     std::array<std::uint64_t, 32> ps1{};   // the second half of each paired-single register, as 64 raw bits (a single held as a double)
@@ -220,9 +223,6 @@ private:
     Page* rw_page_ = nullptr;
     const Page* ro_page_ = nullptr;
 };
-
-// Execute one instruction word at m.pc and set m.pc for the next. Throws Fault.
-void step(Machine& m, std::uint32_t word);
 
 // ---- running a function ------------------------------------------------------------------------------------------
 
@@ -323,19 +323,9 @@ struct RunResult {
     std::string exit_text() const;         // "ret" | "exception:<why>" | "none"
 };
 
-// Run the function at `entry`. `regions` are placed in memory; `args` go in r3..r10 (at most 8). With `options.branches`
-// the conditional branches inside the span are logged (at most 4096). The step limit counts instructions run, not calls
-// answered by `externs`.
-RunResult run(std::span<const Region> regions, std::uint32_t entry, std::span<const std::uint64_t> args = {},
-              const RunOptions& options = {});
-
 // The run as the one run record: r3 and f1 (raw bits) the results, each call out with its eight argument registers, the
 // bytes it left changed (outside the stack), r14-r31 and the stack pointer as they went in and came out, the addresses of
 // `span` that ran. The RunResult is the record's `raw`.
 cb::emulate::Run record(const RunResult& result);
-
-// run + record: the platform's runner (platforms/xbox360).
-cb::emulate::Run recorded(std::span<const Region> regions, std::uint32_t entry, std::span<const std::uint64_t> args = {},
-                          const RunOptions& options = {});
 
 }  // namespace cb::emulate::powerpc

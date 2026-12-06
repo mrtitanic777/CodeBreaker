@@ -2,9 +2,6 @@
 // each test is skipped when it or the xex program is not on this machine), against the recorded output for the same program
 // (testdata/xenon_tools_goldens.txt): the size and SHA-1 of every file the three commands write.
 //
-// `switch-tables` also runs XenonAnalyse from the built XenonRecomp tree (src/recompile/xenonrecomp/build under the checkout the configuration names; the main
-// checkout's when the tests run in a worktree); it is skipped when that is not built, so no test builds XenonRecomp.
-//
 // A missing .xex is an error.
 #include "recompile/xenon_tools.hpp"
 
@@ -23,7 +20,7 @@ using namespace cb;
 namespace stdfs = std::filesystem;
 namespace xt = cb::recompile::xenon_tools;
 
-// The configuration of a test: a state folder of its own, XenonRecomp from the main checkout. The test is skipped when the title is not on this machine.
+// The configuration of a test: a state folder of its own. The test is skipped when the title is not on this machine.
 struct Setup {
     fs::ScopedTempDir dir{"cb-xenon-tools"};
     std::optional<fs::ScopedEnv> state;
@@ -106,14 +103,14 @@ CB_TEST("recompile.xenon_tools.xenon_config_writes_the_recorded_output", [] {
     CB_CHECK(text_written.find("switch_table_file_path = \"switch_tables.toml\"") != std::string::npos);
 });
 
-CB_TEST("recompile.xenon_tools.switch_tables_write_the_finders_and_xenon_analyses_and_the_config_reads_them", [] {
+CB_TEST("recompile.xenon_tools.switch_tables_write_the_finders_and_the_config_reads_them", [] {
     Setup s;
     if (!s.ok) return;
     const std::string w = forward(fs::to_text(s.dir.path()));
     CB_CHECK_EQ(run_one(xt::xex_basic_command(s.environment), {fs::to_text(*s.xex), w + "/basic/default.xex"}), "exit=0\n");
     CB_CHECK_EQ(run_one(xt::switch_tables_command(s.environment), {w + "/basic/default.xex", w + "/basic/switch_tables.toml"}), "exit=0\n");
     CB_CHECK_EQ(described(s.dir.path() / "basic" / "switch_tables.toml"), golden_file("switch_tables", "basic/switch_tables.toml"));
-    CB_CHECK_EQ(described(s.dir.path() / "basic" / "switch_tables.analysed.toml"), golden_file("switch_tables", "basic/switch_tables.analysed.toml"));
+    CB_CHECK(!stdfs::exists(s.dir.path() / "basic" / "switch_tables.analysed.toml"));   // (XenonAnalyse's, retired: the finder's alone)
     // a configuration made next to those tables is another (its functions come from them)
     CB_CHECK_EQ(run_one(xt::xenon_config_command(s.environment),
                         {w + "/basic/default.xex", w + "/cfg2.toml", "--out-dir", "ppc.new", "--switch-tables", "switch_tables.toml", "--file-path", "default.xex"}),

@@ -14,7 +14,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if (NOT X360_SETTINGS_DIR)
     message(FATAL_ERROR "X360_SETTINGS_DIR is required (the folder holding x360_ppc_settings.h)")
 endif()
-if (NOT X360_CODEBREAKER OR NOT EXISTS "${X360_CODEBREAKER}/src/recompile/xenonrecomp")
+if (NOT X360_CODEBREAKER OR NOT EXISTS "${X360_CODEBREAKER}/src/third_party/simde")
     message(FATAL_ERROR "X360_CODEBREAKER must name CodeBreaker's folder (it is \"${X360_CODEBREAKER}\").")
 endif()
 set(X360_MARCH "haswell" CACHE STRING "-march of the build")
@@ -22,7 +22,8 @@ set(X360_MARCH "haswell" CACHE STRING "-march of the build")
 get_filename_component(X360_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 set(X360_RUNTIME "${X360_ROOT}")
 set(X360_PPC_SHARED "${X360_RUNTIME}/ppc_shared")
-set(X360_XENON "${X360_CODEBREAKER}/src/recompile/xenonrecomp")
+# SIMDe, the headers ppc_context.h (ppc_shared) is written on
+set(X360_SIMDE "${X360_CODEBREAKER}/src/third_party/simde")
 # the system UI, LIVE client, package, controller and transition libraries
 set(X360_LIBRARIES "${X360_ROOT}/system")
 
@@ -48,7 +49,7 @@ add_custom_command(OUTPUT "${ordinal_names}"
 add_library(x360_runtime STATIC ${runtime_sources} "${ordinal_names}" ${X360_XUI_SOURCES} ${X360_LIVE_SOURCES} ${X360_STFS_SOURCES}
     ${X360_GUIDE_SOURCES} ${X360_TRANSITION_SOURCES} ${X360_PADS_SOURCES})
 target_include_directories(x360_runtime PRIVATE "${X360_RUNTIME}/src" "${X360_PPC_SHARED}" "${X360_SETTINGS_DIR}"
-    "${X360_XENON}/XenonUtils" "${X360_XENON}/thirdparty/simde" "${X360_XUI_INCLUDE_DIR}" ${X360_LIVE_INCLUDE_DIRS}
+    "${X360_SIMDE}" "${X360_XUI_INCLUDE_DIR}" ${X360_LIVE_INCLUDE_DIRS}
     "${X360_STFS_INCLUDE_DIR}" "${X360_GUIDE_INCLUDE_DIR}" "${X360_TRANSITION_INCLUDE_DIR}" "${X360_PADS_INCLUDE_DIR}")
 target_compile_options(x360_runtime PRIVATE -fno-strict-aliasing -march=${X360_MARCH} /fp:strict /Z7)
 target_compile_definitions(x360_runtime PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)

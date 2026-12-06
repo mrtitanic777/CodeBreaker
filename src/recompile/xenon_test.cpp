@@ -1,12 +1,13 @@
-// Tests of recompile/xenon. The module runs programs (clang-cl, the PowerPC binutils, vswhere) and XenonRecomp in-process,
-// so the tests hand it stand-ins through Config::runner and Config::recomp: they play those programs, log what they were
-// asked to run and in what environment, and write the files they would write. What is checked is what the module does with
-// them: the arguments and environment it passes, how it reads their output, and what it leaves on disk. (One test runs
-// the real cmd.exe on a real batch file, the only program of the module that is always there.)
+// Tests of recompile/xenon. The module runs programs (clang-cl, the PowerPC binutils, vswhere), so the tests hand it stand-ins through
+// Config::runner: they play those programs, log what they were asked to run and in what environment, and write the files they would
+// write. What is checked is what the module does with them: the arguments and environment it passes, how it reads their output, and
+// what it leaves on disk. (One test runs the real cmd.exe on a real batch file, the only program of the module that is always there.)
+// The instruction tests are written by a stand-in translator here; the real one writes them in x360_real_test.
 
 #include "recompile/xenon.hpp"
 
 #include <chrono>
+#include <format>
 #include <fstream>
 
 #include "core/error.hpp"
@@ -14,9 +15,9 @@
 #include "core/testing.hpp"
 #include "core/text.hpp"
 #include "core/tools.hpp"
-#include "recompile/xenon_engine.hpp"
 
 using namespace cb;
+using namespace cb::recompile;
 using namespace cb::recompile::xenon;
 using cb::process::ProcessResult;
 using cb::process::ProcessSpec;
@@ -88,8 +89,27 @@ struct FakeTools {
             fs::write_text(fs::from_text(o), text);
             return result(0);
         }
+        if (name == "powerpc-none-elf-objcopy") {
+            // -O binary -j .text <object> <out>: the code. What the fake assembler put in the object says which: a word the stand-in
+            // translator declines (DECLINE), else li r3, 1; then blr
+            log.push_back("powerpc-none-elf-objcopy " + text::join(a, "|"));
+            const std::string object = text_of(a.at(a.size() - 2));
+            const std::uint32_t first = has(object, "DECLINE") ? 0x7C0007ECu : 0x38600001u;
+            Bytes code;
+            for (const std::uint32_t w : {first, 0x4E800020u}) {
+                for (int s = 24; s >= 0; s -= 8) code.push_back(static_cast<std::uint8_t>(w >> s));
+            }
+            fs::write_file(fs::from_text(a.back()), code);
+            return result(0);
+        }
         if (name == "powerpc-none-elf-objdump") {
-            return result(0, "\nfile format elf32-powerpc\n\nDisassembly of section .text:\n" + text_of(a.back()));
+            // the listing: each label of the source at the start of the code (the code is one function)
+            std::string listing = "\nfile format elf32-powerpc\n\nDisassembly of section .text:\n\n";
+            const std::string source = text_of(a.back());
+            for (const std::string_view line : text::lines(source)) {
+                if (line.ends_with(':')) listing += "00100000 <" + std::string(line.substr(0, line.size() - 1)) + ">:\n";
+            }
+            return result(0, listing);
         }
         return result(99, "", "fake: unknown program " + program + "\n");
     }
@@ -110,60 +130,9 @@ private:
         }
         return result(0, out);
     }
-
-    static std::map<std::string, std::string> parse_toml(const std::string& toml) {
-        std::map<std::string, std::string> m;
-        for (const std::string_view raw : text::lines(toml)) {
-            const auto eq = raw.find('=');
-            if (eq == std::string_view::npos) continue;
-            std::string k(text::trim(raw.substr(0, eq))), v(text::trim(raw.substr(eq + 1)));
-            if (v.size() >= 2 && v.front() == '"' && v.back() == '"') v = v.substr(1, v.size() - 2);
-            m[k] = v;
-        }
-        return m;
-    }
-
-public:
-    // XenonRecomp (the engine's seam): its arguments -> what it printed and its exit code, the files written as it would
-    cb::recompile::xenon_engine::Run recomp(const std::vector<std::string>& a) {
-        log.push_back("xenonrecomp " + text::join(a, "|"));
-        if (!a.empty() && a[0].ends_with(".toml")) {
-            const stdfs::path cfg = fs::from_text(a[0]);
-            auto m = parse_toml(fs::read_text(cfg));
-            const stdfs::path out = cfg.parent_path() / fs::from_text(m["out_directory_path"]);
-            fs::make_dirs(out);
-            std::string o = "Recompiling functions 1/3\nnote: absolute=" + std::string(cfg.is_absolute() ? "yes" : "no") + " arg=" +
-                            cfg.filename().string() + " arg2=" +
-                            (a.size() > 1 ? stdfs::path(a[1]).filename().string() : std::string("-")) + "\nRecompiling functions 3/3\n";
-            if (!m["fake_files"].empty()) {
-                for (const std::string_view f : text::split(m["fake_files"], ',')) {
-                    fs::write_text(out / std::string(f), "// fake " + std::string(f) + " tag=" + m["fake_tag"] + "\n");
-                }
-            }
-            const int n = m.contains("fake_warn") ? std::stoi(m["fake_warn"]) : 0;
-            for (int i = 1; i <= n; ++i) o += "warning: line " + std::to_string(i) + " of the recompile\n";
-            return {m.contains("fake_exit") ? std::stoi(m["fake_exit"]) : 0, o + (m["fake_stderr"].empty() ? "" : m["fake_stderr"] + "\n")};
-        }
-        // XenonRecomp <objs> <out>: the .dis files recompiled
-        const stdfs::path objs = fs::from_text(a.at(0)), out = fs::from_text(a.at(1));
-        std::vector<stdfs::path> dis;
-        for (const auto& e : stdfs::directory_iterator(objs)) {
-            if (e.path().extension() == ".dis") dis.push_back(e.path());
-        }
-        std::sort(dis.begin(), dis.end());
-        std::string o = "dirmode " + std::to_string(dis.size()) + " files\n";
-        for (const auto& d : dis) {
-            const std::string text = fs::read_text(d), stem = d.stem().string();
-            if (has(text, "NOIN")) o += "warning: has unimplemented thing\n";
-            else if (has(text, "UNIMPL")) o += "warning: instruction 'foo' has unimplemented encoding in " + stem + " at 0x100000\n";
-            else fs::write_text(out / (stem + ".cpp"), "// " + stem + "\n");
-        }
-        return {0, o + "other line without the marker\n"};
-    }
 };
 
-// A scratch world: a checkout with XenonRecomp's context header, a Visual Studio with a clang-cl and a vcvars64.bat, a
-// folder of binutils, and the fake programs (and XenonRecomp) to run.
+// A scratch world: a checkout, a Visual Studio with a clang-cl and a vcvars64.bat, a folder of binutils, and the fake programs to run.
 struct World {
     fs::ScopedTempDir dir{"cb-xenon"};
     stdfs::path root = dir.path() / "r";
@@ -175,12 +144,8 @@ struct World {
     World() {
         fs::write_text(vs / "VC" / "Tools" / "Llvm" / "x64" / "bin" / "clang-cl.exe", "");
         fs::write_text(vs / "VC" / "Auxiliary" / "Build" / "vcvars64.bat", "@echo off\r\nset FAKEVAR=fromvcvars\r\nset FAKEEQ=a=b=c\r\n");
-        fs::write_text(binutils / "powerpc-none-elf-as.exe", "");
-        fs::write_text(binutils / "powerpc-none-elf-objdump.exe", "");
-        fs::write_text(source() / "XenonUtils" / "ppc_context.h", "h");
+        for (const char* tool : {"as", "objdump", "objcopy"}) fs::write_text(binutils / std::format("powerpc-none-elf-{}.exe", tool), "");
     }
-
-    stdfs::path source() const { return root / "src" / "recompile" / "xenonrecomp"; }
 
     Config config() {
         Config c;
@@ -189,25 +154,44 @@ struct World {
         c.visual_studio = vs;
         c.ppc_binutils = binutils;
         c.runner = [this](const ProcessSpec& spec) { return tools(spec); };
-        c.recomp = [this](const std::vector<std::string>& args) { return tools.recomp(args); };
         return c;
     }
 };
 
-// a configuration `work/<name>` for the fake XenonRecomp (the lines after the first three say what it should do)
-stdfs::path write_config(const World& w, std::string_view extra, std::string_view name = "cfg.toml") {
-    const stdfs::path cfg = w.dir.path() / "work" / name;
-    fs::write_text(cfg, "[main]\nfile_path = \"x.xex\"\nout_directory_path = \"out/ppc\"\n" + std::string(extra));
-    return cfg;
+// The stand-in translator: every word a comment, but 0x7C0007EC (dcbz128), which it declines; and its decoder: every word an
+// instruction, blr ending the flow.
+emit::Translator stand_in_translator() {
+    return [](std::uint32_t, std::uint32_t word, std::uint32_t, const emit::Names&) -> std::optional<emit::Translated> {
+        if (word == 0x7C0007ECu) return std::nullopt;
+        return emit::Translated{std::format("\t// translated {:08X}\n", word)};
+    };
+}
+driver::WordDecoder stand_in_decoder() {
+    return [](std::uint32_t, std::uint32_t word) {
+        emit::Word w;
+        w.word = word;
+        w.decoded = true;
+        w.mnemonic = word == 0x4E800020u ? "blr" : "w";
+        w.ends_flow = word == 0x4E800020u;
+        return w;
+    };
+}
+
+// a test as Xenia writes one: its label, its inputs, an instruction, its results
+std::string test_source(std::string_view label, std::string_view instruction = "li r3, 1") {
+    return std::format("# a test\n{}:\n  #_ REGISTER_IN r4 7\n  #_ REGISTER_IN v3 [00000001, 00000002, 00000003, 00000004]\n  {}\n  blr\n"
+                       "  #_ REGISTER_OUT r3 1\n  #_ REGISTER_OUT cr 0\n  #_ REGISTER_OUT v3 [00000001, 00000002, 00000003, 00000004]\n",
+                       label, instruction);
 }
 
 }  // namespace
 
 CB_TEST("recompile.xenon.locations_come_from_the_checkout", [] {
     const Xenon x(Config{.checkout_root = "C:/co", .state_dir = "C:/co/state"});
-    CB_CHECK_EQ(fs::to_text(x.source_dir()), "C:/co/src/recompile/xenonrecomp");
-    CB_CHECK_EQ(fs::to_text(x.tests_dir()), "C:/co/src/recompile/xenonrecomp/ppc_tests");
-    CB_CHECK_EQ(fs::to_text(x.context_header()), "C:/co/src/recompile/xenonrecomp/XenonUtils/ppc_context.h");
+    CB_CHECK_EQ(fs::to_text(x.tests_dir()), "C:/co/src/recompile/ppc_tests");
+    CB_CHECK_EQ(fs::to_text(x.context_header()), "C:/co/src/xbox360/runtime/ppc_shared/ppc_context.h");
+    CB_CHECK_EQ(fs::to_text(x.simde_dir()), "C:/co/src/third_party/simde");
+    CB_CHECK_EQ(fs::to_text(x.sla()), "C:/co/src/decompile/engine/languages/ppc_64_xenonexact_be.sla");
     CB_CHECK_EQ(skipped_instruction_tests().size(), 2u);
     CB_CHECK_EQ(skipped_instruction_tests()[0], "ppc_testing_native_thunks");
     CB_CHECK_EQ(skipped_instruction_tests()[1], "seq_jumptable_constants");
@@ -244,7 +228,7 @@ CB_TEST("recompile.xenon.msvc_env_is_what_vcvars_sets_and_is_read_once", [] {
     CB_CHECK_EQ(env.at("Path"), "C:\\Windows");
     CB_CHECK(!env.contains(""));                 // (the hidden per-drive entries start with '=')
     // the batch file the module wrote puts the quoted path in a call and asks for the environment as UTF-8
-    const std::string script = fs::read_text(w.state / "xenonrecomp" / "msvc_env.cmd");
+    const std::string script = fs::read_text(w.state / "xenon" / "msvc_env.cmd");
     CB_CHECK(has(script, "chcp 65001 >nul"));
     CB_CHECK(has(script, "call \"" + (w.vs / "VC" / "Auxiliary" / "Build" / "vcvars64.bat").string() + "\" >nul && set"));
     // read once: the batch file may go and the answer is the same object, with no second run
@@ -274,106 +258,42 @@ CB_TEST("recompile.xenon.msvc_env_through_the_real_cmd", [] {
     CB_CHECK(env.contains("SystemRoot") || env.contains("SYSTEMROOT") || env.contains("windir"));
 });
 
-CB_TEST("recompile.xenon.recompile_is_given_the_configuration_by_its_full_path", [] {
-    World w;
-    Xenon x(w.config());
-    const stdfs::path cfg = write_config(w, "fake_warn = 2\nfake_files = a.cpp\n");
-    const std::string out = x.recompile(cfg);
-    CB_CHECK(has(out, "Recompiling functions 1/3"));                // its output, whole
-    CB_CHECK(has(out, "note: absolute=yes arg=cfg.toml "));         // the configuration by its full path (nothing depends on the working folder)
-    CB_CHECK(has(out, "arg2=ppc_context.h"));                       // given the context header
-    CB_CHECK(has(out, "warning: line 2 of the recompile"));
-    CB_CHECK(stdfs::exists(w.dir.path() / "work" / "out" / "ppc" / "a.cpp"));
-    // a failure carries the end of its output
-    const stdfs::path bad = write_config(w, "fake_exit = 3\nfake_stderr = it broke\n", "bad.toml");
-    try {
-        (void)x.recompile(bad);
-        CB_CHECK(false);
-    } catch (const ToolError& e) {
-        CB_CHECK_EQ(e.tool(), "XenonRecomp");
-        CB_CHECK_EQ(e.tool_exit_code(), 3u);
-        CB_CHECK(has(e.output(), "it broke"));
-    }
-});
+CB_TEST("recompile.xenon.sync_written_changes_only_what_changed", [] {
+    fs::ScopedTempDir dir("cb-xenon-sync");
+    const stdfs::path fresh = dir.path() / "fresh", out = dir.path() / "out" / "ppc";
+    fs::write_text(fresh / "a.cpp", "// a 1\n");
+    fs::write_text(fresh / "b.cpp", "// b 1\n");
 
-CB_TEST("recompile.xenon.recompile_synced_changes_only_what_changed", [] {
-    World w;
-    Xenon x(w.config());
-    const stdfs::path out = w.dir.path() / "work" / "out" / "ppc";
-    const stdfs::path cfg = write_config(w, "fake_tag = 1\nfake_files = a.cpp,b.cpp\nfake_warn = 2\n");
-    std::vector<std::string> shown;
-    const auto report = [&](std::string_view line) { shown.emplace_back(line); };
-
-    // the first run writes both files; the temporary configuration and folder are gone afterwards
-    SyncResult r = x.recompile_synced(cfg, report);
+    // the first sync writes both files, into a folder it makes
+    SyncResult r = sync_written(fresh, out);
     CB_CHECK_EQ(r.generated, 2u);
     CB_CHECK_EQ(r.changed, 2u);
     CB_CHECK(r.stale.empty());
-    CB_CHECK_EQ(r.log.size(), 3u);                                  // its note and the two warnings, not the progress lines
-    CB_CHECK(has(r.log[0], "note: absolute=yes arg=_recompile_tmp.toml"));   // run on the temporary copy beside the configuration
-    CB_CHECK(!stdfs::exists(w.dir.path() / "work" / "_recompile_tmp.toml"));
-    CB_CHECK_EQ(fs::read_text(out / "a.cpp"), "// fake a.cpp tag=1\n");
-    CB_CHECK_EQ(shown.size(), 4u);                                  // the three lines and the summary
-    CB_CHECK_EQ(shown.back(), "2 files generated, 2 changed, 0 stale removed; 3 warning lines");
-    std::size_t entries = 0;
-    for (const auto& e : stdfs::directory_iterator(out.parent_path())) {
-        (void)e;
-        ++entries;
-    }
-    CB_CHECK_EQ(entries, 1u);                                       // only ppc/: the scratch folder is gone
+    CB_CHECK_EQ(fs::read_text(out / "a.cpp"), "// a 1\n");
 
     // the same output again: nothing changed, and the files keep their times
     cb::fs::set_last_write_time(out / "a.cpp", stdfs::file_time_type::clock::now() - std::chrono::hours(5));
     const auto before = cb::fs::last_write_time(out / "a.cpp");
-    r = x.recompile_synced(cfg);
+    r = sync_written(fresh, out);
     CB_CHECK_EQ(r.generated, 2u);
     CB_CHECK_EQ(r.changed, 0u);
     CB_CHECK(cb::fs::last_write_time(out / "a.cpp") == before);
 
-    // every file's content changes
-    const stdfs::path cfg2 = write_config(w, "fake_tag = 2\nfake_files = a.cpp,b.cpp\n");
-    r = x.recompile_synced(cfg2);
-    CB_CHECK_EQ(r.changed, 2u);
-    CB_CHECK_EQ(fs::read_text(out / "b.cpp"), "// fake b.cpp tag=2\n");
+    // a file whose content changes (the same size: compared by content, not size)
+    fs::write_text(fresh / "b.cpp", "// b 2\n");
+    r = sync_written(fresh, out);
+    CB_CHECK_EQ(r.changed, 1u);
+    CB_CHECK_EQ(fs::read_text(out / "b.cpp"), "// b 2\n");
 
-    // a recompile that makes fewer files removes the ones it no longer makes
+    // a run that makes fewer files removes the ones it no longer makes, sorted; a folder in the output is left
     fs::write_text(out / "zz_old.cpp", "x");
-    const stdfs::path cfg3 = write_config(w, "fake_tag = 2\nfake_files = a.cpp\n");
-    shown.clear();
-    r = x.recompile_synced(cfg3, report);
+    fs::make_dirs(out / "sub");
+    stdfs::remove(fresh / "b.cpp");
+    r = sync_written(fresh, out);
     CB_CHECK_EQ(r.generated, 1u);
-    CB_CHECK_EQ(r.stale.size(), 2u);
-    CB_CHECK_EQ(r.stale[0], "b.cpp");
-    CB_CHECK_EQ(r.stale[1], "zz_old.cpp");                          // sorted
+    CB_CHECK(r.stale == (std::vector<std::string>{"b.cpp", "sub", "zz_old.cpp"}));
     CB_CHECK(!stdfs::exists(out / "b.cpp") && !stdfs::exists(out / "zz_old.cpp"));
-    CB_CHECK_EQ(shown.back(), "1 files generated, 0 changed, 2 stale removed: b.cpp zz_old.cpp; 1 warning lines");
-});
-
-CB_TEST("recompile.xenon.recompile_synced_failures", [] {
-    World w;
-    Xenon x(w.config());
-    const stdfs::path out = w.dir.path() / "work" / "out" / "ppc";
-    // XenonRecomp fails: a ToolError with the end of what it printed; the output folder is untouched
-    {
-        const stdfs::path cfg = write_config(w, "fake_files = a.cpp\nfake_exit = 7\nfake_stderr = boom\n");
-        try {
-            (void)x.recompile_synced(cfg);
-            CB_CHECK(false);
-        } catch (const ToolError& e) {
-            CB_CHECK_EQ(e.tool_exit_code(), 7u);
-            CB_CHECK(has(e.output(), "boom"));
-        }
-        CB_CHECK(!stdfs::exists(out / "a.cpp"));
-        CB_CHECK(!stdfs::exists(w.dir.path() / "work" / "_recompile_tmp.toml"));
-    }
-    // a configuration without out_directory_path
-    {
-        const stdfs::path cfg = w.dir.path() / "work" / "none.toml";
-        fs::write_text(cfg, "[main]\nfile_path = \"x\"\n");
-        CB_CHECK_THROWS_AS(ParseError, (void)x.recompile_synced(cfg));
-    }
-    // a configuration that is not there
-    CB_CHECK_THROWS_AS(IoError, (void)x.recompile_synced(w.dir.path() / "work" / "missing.toml"));
+    CB_CHECK(stdfs::is_directory(out / "sub"));
 });
 
 CB_TEST("recompile.xenon.out_directory_path_of_a_configuration", [] {
@@ -388,44 +308,59 @@ CB_TEST("recompile.xenon.out_directory_path_of_a_configuration", [] {
     CB_CHECK(!out_directory_path("out_directory_path = \"open").has_value());
 });
 
-CB_TEST("recompile.xenon.instruction_tests_assemble_recompile_build_and_run", [] {
+CB_TEST("recompile.xenon.instruction_tests_assemble_write_build_and_run", [] {
     World w;
     Xenon x(w.config());
     const stdfs::path tests = x.tests_dir();
-    fs::write_text(tests / "basic" / "add.s", "ADD\n");
-    fs::write_text(tests / "basic" / "sub.s", "SUB\n");
+    fs::write_text(tests / "basic" / "add.s", test_source("test_add_1"));
+    fs::write_text(tests / "basic" / "sub.s", test_source("test_sub_1"));
     fs::write_text(tests / "basic" / "ppc_testing_native_thunks.s", "THUNKS\n");     // never run
-    fs::write_text(tests / "vmx" / "v1.s", "UNIMPL\n");                              // XenonRecomp does not implement it
+    fs::write_text(tests / "vmx" / "v1.s", test_source("test_v1_1", "DECLINE"));    // the translator declines its instruction
     fs::write_text(tests / "vmx" / "notes.txt", "not a test");
     const stdfs::path work = w.dir.path() / "work 2";
-    fs::write_text(work / "mismatch.txt", "add rA: 1 != 2\nsub mismatch\n\n   \nadd again\n");
+    fs::write_text(work / "mismatch.txt", "test_add_1 ctx.r3.u64 EXPECTED 1 ACTUAL 2\ntest_sub_1 mismatch\n\n   \ntest_add_1 again\n");
 
     InstructionTestOptions opt;
     opt.work = work;
     opt.march = "skylake";
-    const InstructionTestResult r = x.instruction_tests(opt);
-    CB_CHECK_EQ(r.tested, 2u);                                                       // add and sub; v1 is skipped, the thunk test never ran
+    const InstructionTestResult r = x.instruction_tests(stand_in_translator(), stand_in_decoder(), opt);
+    CB_CHECK_EQ(r.tested, 2u);                                                       // add and sub; v1 is left out, the thunk test never ran
     CB_CHECK(r.skipped == std::vector<std::string>{"v1"});
-    CB_CHECK(r.mismatches == (std::vector<std::string>{"add rA: 1 != 2", "sub mismatch", "add again"}));   // blank lines dropped
-    CB_CHECK(r.failed == (std::vector<std::string>{"add", "sub"}));                  // sorted, once each
+    CB_CHECK(r.mismatches == (std::vector<std::string>{"test_add_1 ctx.r3.u64 EXPECTED 1 ACTUAL 2", "test_sub_1 mismatch", "test_add_1 again"}));
+    CB_CHECK(r.failed == (std::vector<std::string>{"test_add_1", "test_sub_1"}));    // sorted, once each
 
-    // what was assembled and recompiled: the listing without objdump's four header lines
-    CB_CHECK_EQ(fs::read_text(work / "src" / "bin" / "add.dis"), "ADD\n");
-    CB_CHECK(!stdfs::exists(work / "src" / "bin" / "v1.dis"));                       // the skipped one is taken out and recompiled without it
-    CB_CHECK(stdfs::exists(work / "out" / "add.cpp") && !stdfs::exists(work / "out" / "v1.cpp"));
+    // what was written: each test's functions in its own file, and main.cpp that sets the inputs, calls the function, checks the results
+    CB_CHECK(stdfs::exists(work / "bin" / "add.text"));
+    const std::string add = fs::read_text(work / "out" / "add.cpp");
+    CB_CHECK(has(add, "#include <ppc_context.h>"));
+    CB_CHECK(has(add, "PPC_EXTERN_FUNC(add_0);"));
+    CB_CHECK(has(add, "// translated 38600001"));
+    CB_CHECK(!stdfs::exists(work / "out" / "v1.cpp"));
+    const std::string main = fs::read_text(work / "out" / "main.cpp");
+    CB_CHECK(has(main, "void test_add_1(uint8_t* base) {"));
+    CB_CHECK(has(main, "\tctx.r4.u64 = 7;\n"));
+    CB_CHECK(has(main, "\tctx.v3.u32[3] = 0x00000001;\n\tctx.v3.u32[2] = 0x00000002;\n"));   // the first word the most significant
+    CB_CHECK(has(main, "\tadd_0(ctx, base);\n\tPPC_CHECK_VALUE_U(test_add_1, ctx.r3.u64, 1);\n"));
+    CB_CHECK(has(main, "PPC_CHECK_VALUE_U(test_add_1, ctx.v3.u32[0], 0x00000004);"));
+    CB_CHECK(!has(main, "ctx.cr"));                                                  // the condition register is not compared
+    CB_CHECK(!has(main, "test_v1_1"));
+    CB_CHECK(has(main, "\ttest_add_1(base);\n\ttest_sub_1(base);\n\treturn 0;\n}\n"));
     const std::string log = w.tools.joined();
     CB_CHECK(has(log, "powerpc-none-elf-as -a32|-be|-mregnames|-mpower7|-maltivec|-mvsx|-mvmx128|-R|-o"));
-    CB_CHECK(has(log, "clang-cl /nologo|/std:c++20|/O1|/fp:strict|-fno-strict-aliasing|-march=skylake|-Wno-everything|/DFMT_HEADER_ONLY|/I"));
+    CB_CHECK(has(log, "powerpc-none-elf-objcopy -O|binary|-j|.text|"));
+    CB_CHECK(has(log, "clang-cl /nologo|/std:c++20|/O1|/fp:strict|-fno-strict-aliasing|-march=skylake|-Wno-everything|/I"));
+    CB_CHECK(has(log, "|/I" + x.simde_dir().string() + "|"));                        // the runtime's header and SIMDe
     CB_CHECK(has(log, "FAKEVAR=fromvcvars CWD=work 2"));                             // built in the vcvars environment, in the work folder
-    CB_CHECK(has(log, "|/Fo" + work.string() + "\\|"));                              // the objects go to the work folder
+    CB_CHECK(has(log, "|/Fo" + work.string() + "\\|"));                            // the objects go to the work folder
 
     // only the named tests
     InstructionTestOptions only;
     only.work = work;
     only.names = {"add", "nonexistent"};
-    const InstructionTestResult one = x.instruction_tests(only);
+    const InstructionTestResult one = x.instruction_tests(stand_in_translator(), stand_in_decoder(), only);
     CB_CHECK_EQ(one.tested, 1u);
     CB_CHECK(one.skipped.empty());
+    CB_CHECK(!stdfs::exists(work / "out" / "sub.cpp"));                              // (the output folder starts empty)
 });
 
 CB_TEST("recompile.xenon.instruction_tests_report_why_they_cannot_run", [] {
@@ -434,28 +369,31 @@ CB_TEST("recompile.xenon.instruction_tests_report_why_they_cannot_run", [] {
     const stdfs::path work = w.dir.path() / "work";
     InstructionTestOptions opt;
     opt.work = work;
+    const auto run = [&](Xenon& on, const InstructionTestOptions& o) { return on.instruction_tests(stand_in_translator(), stand_in_decoder(), o); };
     // no binutils configured, or none there
     {
         Config c = w.config();
         c.ppc_binutils.reset();
-        CB_CHECK_THROWS_AS(ToolError, (void)Xenon(c).instruction_tests(opt));
+        Xenon none(c);
+        CB_CHECK_THROWS_AS(ToolError, (void)run(none, opt));
         c.ppc_binutils = w.dir.path() / "none";
-        CB_CHECK_THROWS_AS(ToolError, (void)Xenon(c).instruction_tests(opt));
+        Xenon missing(c);
+        CB_CHECK_THROWS_AS(ToolError, (void)run(missing, opt));
     }
     // the assembler rejects a test
     fs::write_text(x.tests_dir() / "bad" / "bad1.s", "BAD\n");
     try {
-        (void)x.instruction_tests(opt);
+        (void)run(x, opt);
         CB_CHECK(false);
     } catch (const ToolError& e) {
         CB_CHECK(has(e.what(), "assembling bad1 failed: Error: bad instruction in bad1.s"));
     }
     stdfs::remove_all(x.tests_dir() / "bad");
     // the build of the tests fails
-    fs::write_text(x.tests_dir() / "ok" / "ok1.s", "OK\n");
+    fs::write_text(x.tests_dir() / "ok" / "ok1.s", test_source("test_ok_1"));
     w.tools.cc_fail = true;
     try {
-        (void)x.instruction_tests(opt);
+        (void)run(x, opt);
         CB_CHECK(false);
     } catch (const ToolError& e) {
         CB_CHECK_EQ(e.tool_exit_code(), 2u);
@@ -464,23 +402,8 @@ CB_TEST("recompile.xenon.instruction_tests_report_why_they_cannot_run", [] {
     }
     w.tools.cc_fail = false;
     // no mismatch file, no options: the default work folder is under the state folder
-    const InstructionTestResult plain = x.instruction_tests();
+    const InstructionTestResult plain = run(x, {});
     CB_CHECK_EQ(plain.tested, 1u);
     CB_CHECK(plain.mismatches.empty() && plain.failed.empty());     // (stderr of the test program is not a result)
-    CB_CHECK(stdfs::exists(w.state / "xenonrecomp" / "ppc_tests" / "out" / "ok1.cpp"));
-});
-
-CB_TEST("recompile.xenon.the_command_takes_one_configuration", [] {
-    World w;
-    Xenon x(w.config());
-    const stdfs::path cfg = write_config(w, "fake_files = a.cpp\n");
-    CB_CHECK_THROWS_AS(UsageError, xenon_recompile_command(x, std::span<const std::string>()));
-    const std::vector<std::string> two = {"a", "b"};
-    CB_CHECK_THROWS_AS(UsageError, xenon_recompile_command(x, two));
-    testing::CapturedStd captured;
-    const std::vector<std::string> one = {fs::to_text(cfg)};
-    xenon_recompile_command(x, one);
-    const std::string printed = captured.out();
-    CB_CHECK(has(printed, "note: absolute=yes arg=_recompile_tmp.toml"));
-    CB_CHECK(has(printed, "1 files generated, 1 changed, 0 stale removed; 1 warning lines"));
+    CB_CHECK(stdfs::exists(w.state / "ppc_tests" / "out" / "ok1.cpp"));
 });

@@ -162,6 +162,26 @@ struct Ctx16 {
         flags.push_back(std::format("-nt=CODE{}", seg));
         return flags;
     }
+    // The functions the original framed by Windows 1.x's frame helper (`call helper / db locals, arguments` at their start), each with the
+    // switch that frames its C by the same helper (x86cc's -zfh: its link symbol). The far helper's `mov ax, ds / nop` is an export the
+    // loader patches to load the library's DS: Windows 1.01 USER's functions framed by USER_FARFRAME (1:889F, its export 300), compiled
+    // with prologues of their own, ran on their callers' DS, and Windows hung at the MS-DOS Executive's hourglass.
+    functions::ExtraFlags helper_framed() const {
+        functions::ExtraFlags out;
+        std::map<std::uint32_t, std::vector<std::int64_t>> calls;   // segment -> the places that call its helper
+        for (const auto& [place, name] : at) {
+            const auto sg = segs.find(place.seg);
+            if (sg == segs.end() || sg->second.is_data()) continue;
+            auto known = calls.find(place.seg);
+            if (known == calls.end()) known = calls.emplace(place.seg, decompile::describe::frame_helper_calls(segment_bytes(sg->second))).first;
+            if (!std::binary_search(known->second.begin(), known->second.end(), static_cast<std::int64_t>(place.off))) continue;
+            const ByteView code = segment_bytes(sg->second);
+            const std::int64_t helper = (static_cast<std::int64_t>(place.off) + 3 + static_cast<std::int16_t>(code[place.off + 1] | (code[place.off + 2] << 8))) & 0xFFFF;
+            const auto h = at.find(Place{place.seg, static_cast<std::uint32_t>(helper)});
+            if (h != at.end()) out[name] = {"-zfh=_" + h->second};
+        }
+        return out;
+    }
     ByteView segment_bytes(const formats::ne::Segment& s) const {
         const ByteView file = ne.data();
         const std::size_t from = std::min<std::size_t>(s.file_offset, file.size());
@@ -339,7 +359,7 @@ void compile_functions(Ctx16& c) {
     std::vector<functions::Group> groups;
     for (const auto& [seg, names] : c.by_segment) groups.push_back({c.flags_for(seg), names, c.folder / std::format("s{:02d}", seg)});
     const std::vector<functions::Compiled> compiled =
-        c.builder().compile_groups(c.cc, c.mheader, functions::Texts(c.texts.begin(), c.texts.end()), groups);
+        c.builder().compile_groups(c.cc, c.mheader, functions::Texts(c.texts.begin(), c.texts.end()), groups, std::nullopt, c.helper_framed());
     std::size_t i = 0;
     for (const auto& [seg, names] : c.by_segment) {
         const functions::Compiled& done = compiled[i++];
@@ -667,7 +687,10 @@ void decide_resident(Ctx16& c, bool self_loading) {
         // in their places and went after the frame, Setup could no longer start the program after its Welcome page: "There is not enough memory to
         // run Setup". (At C63Ch it still could; C778h -- the same build with sub_1_3514's C made 300 bytes longer, nothing else -- could not.) So a
         // function with no room in the frame stays as its instructions. (CB_FIXED_GROWS=1: let them grow, as before)
-        if (!s.is_data() && !(s.flags & 0x0010) && !env::flag("CB_FIXED_GROWS")) {
+        // Not for Windows 1.x and 2.x (LINK 4), which run in real mode: there every segment is below 640 KB, fixed or moveable, and a fixed one
+        // grown costs the memory a moveable one grown would -- Windows 1.01 USER's segment 1 grows 88ECh to 8E1Eh with 58 more functions from C.
+        const bool real_mode = c.ne.header().linker_version < 5;
+        if (!s.is_data() && !(s.flags & 0x0010) && !real_mode && !env::flag("CB_FIXED_GROWS")) {
             const std::int64_t current = b.resident_limit.contains(n) ? b.resident_limit.at(n) : static_cast<std::int64_t>(s.length);
             b.resident_limit[n] = std::min<std::int64_t>(current, s.length);
         }
@@ -1073,6 +1096,10 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         }
         lines.push_back(std::format("segment 'CODE{}' {}", seg, text::join(opts, " ")));
     }
+    // The runtime's code (_TEXT, class CODE: the long multiply and divide C calls) is fixed for a real-mode loader: the build reaches its
+    // segments by number, never through the entry table, and Windows 1 moves a moveable segment under a far call made that way (USER's
+    // MSTOTICS calling __U4D hung at the MS-DOS Executive)
+    if (c.ne.header().linker_version < 5) lines.push_back("segment class 'CODE' fixed preload");
     if (const auto auto_seg = c.segs.find(c.autodata); auto_seg != c.segs.end()) {   // the data segment, loaded as the original's
         const std::uint32_t flags = auto_seg->second.flags;
         std::vector<std::string> how;

@@ -1,5 +1,5 @@
 // cb-unity: alone (file-local names that other files in a batch also use)
-// emulate/sh4_test.cpp -- the SH-4 variant of the interpreter: little-endian memory, the FPU (single and double operations, pair moves, FIPR,
+// emulate/sh4_test.cpp -- the SH-4 on the p-code core (emulate/cpu/pcode_cpu_sh.cpp): little-endian memory, the FPU (single and double operations, pair moves, FIPR,
 // FTRV, FMAC, FSCA, FLOAT/FTRC), register banks, SR's RB, RTE through SPC and SSR, shifts, the store queue, the on-chip registers and the cache
 // operations as logged state. Programs are assembled from GNU as source with CodeBreaker's own SH-4 assembler.
 #include <bit>
@@ -8,6 +8,7 @@
 
 #include "core/testing.hpp"
 #include "emulate/sh2.hpp"
+#include "emulate/cpu/pcode_cpu.hpp"
 #include "source/dialect.hpp"
 #include "source/risc_source.hpp"
 
@@ -28,7 +29,7 @@ sh::RunResult go(sh::Bus& bus, const std::string& source, sh::RunOptions options
     const Bytes code = cb::source::risc_source::assemble("sh4", cb::source::dialect::find("gas-sh4").parse(".org 0x0C010000\n" + source), {});
     bus.load(kCode, code);
     options.sp = 0x8C0F0000;
-    return sh::run(bus, kCode, options);
+    return cb::emulate::pcode_cpu::run(bus, kCode, options);
 }
 
 float as_float(std::uint32_t b) { return std::bit_cast<float>(b); }

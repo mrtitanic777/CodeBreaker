@@ -657,6 +657,9 @@ no .NET are needed. Its C# is ilspycmd 11.0's, byte for byte, on what follows.
 - **System.Private.Xml:** 6.8 MB of C#.
 - **System.Private.CoreLib:** 958,000 ILAst lines, 2.4 s against ILSpy's 4.5 s.
 - **Microsoft.Xna.Framework 3.1:** its C# differs from ilspycmd's in the order of two `using` lines (being fixed).
+- **J-Runner with Extras 3.4.0 r8** (Octal450/J-Runner-with-Extras; WinForms, .NET Framework 4.5.2, its libraries packed by Costura.Fody):
+  `codebreaker convert JRunner.exe --check` from the program alone: 6 packed assemblies unpacked and given to the decompiler, 263 C# files,
+  its WAV resources written as files, the project built with the .NET SDK, 262 of the original's 262 types defined again (2026-12-06).
 
 ### XNA games (Xbox 360 Indie Games)
 

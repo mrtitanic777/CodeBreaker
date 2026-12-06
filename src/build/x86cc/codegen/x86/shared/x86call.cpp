@@ -397,6 +397,8 @@ void    InitTargProc( BackRun& back )
     back.data.CurrProc->targ.sp_align = false;
     back.data.CurrProc->targ.has_fd_temps = false;
     back.data.CurrProc->targ.never_sp_frame = false;
+    back.data.CurrProc->targ.helper_frame = false;
+    back.data.CurrProc->targ.helper_pushed = 0;
     back.data.CurrProc->targ.tls_index = NULL;
 }
 

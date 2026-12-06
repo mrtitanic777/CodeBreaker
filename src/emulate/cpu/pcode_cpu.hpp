@@ -16,10 +16,10 @@
 // NMOS runs 6502exact.sla and `Variant::Cmos` 65sc02.sla (the 65C02 without the bit instructions the Lynx's 65SC02 lacks): the descriptions built with
 // EXACT, whose stack, decimal mode and flags are the chip's; 6502.sla and 65c02.sla, built without it, are the decompiler's and the disassembler's, unchanged.
 //
-// The 6502, Z80, 68000, ARM, MIPS (the PlayStation's R3000A, the N64's R4300i, the PSP's Allegrex, the PlayStation 2's Emotion Engine) lanes (Atari 2600, 5200, 7800, NES, Lynx;
-// Master System, SG-1000, MSX, ColecoVision, ZX Spectrum, Amstrad CPC; the Genesis, Sega CD, Neo Geo, Jaguar, CD-i; the GBA, DS, 3DS, Vita, 3DO; the PlayStation, N64, PSP,
-// PlayStation 2) run only here (run()). The SuperH, PowerPC and AArch64 families' call() uses the emulator by default and CB_PCODE_EMU=0 (or force(false)) their own cores:
-// each still has something the emulator does not (see the audit notes, item 35d).
+// The 6502, Z80, 68000, ARM, MIPS, SuperH (the PlayStation's R3000A, the N64's R4300i, the PSP's Allegrex, the PlayStation 2's Emotion Engine) and PowerPC (the GameCube, Wii, Wii U, PlayStation 3)
+// lanes (Atari 2600, 5200, 7800, NES, Lynx; Master System, SG-1000, MSX, ColecoVision, ZX Spectrum, Amstrad CPC; the Genesis, Sega CD, Neo Geo, Jaguar, CD-i; the GBA, DS, 3DS, Vita, 3DO;
+// the PlayStation, N64, PSP, PlayStation 2; the Saturn, 32X, Dreamcast) run only here (run()). The AArch64 family's call() uses the emulator by default and CB_PCODE_EMU=0 (or force(false)) their own
+// cores: each still has something the emulator does not (see the audit notes, item 35d).
 #pragma once
 
 #include <memory>
@@ -114,17 +114,14 @@ emulate::r4300::RunResult run(emulate::r4300::Bus& bus, std::uint32_t entry, con
 emulate::arm::RunResult run(emulate::arm::Bus& bus, std::uint32_t entry, const emulate::arm::RunOptions& options = {});
 
 // The SuperH lanes' SH-2 (the Saturn, the 32X; emulate::sh2::Bus) on sh-2.sla and SH-4 (the Dreamcast) on SuperH4_le.sla: a delayed branch and its slot are one step of
-// the emulator, the faults, the on-chip registers and the bus's devices are the adapter's and the bus's; what the descriptions leave out (the SH-4's FPU, banks and
-// cache instructions) runs as the own core runs it.
+// the emulator, the faults, the on-chip registers and the bus's devices are the adapter's and the bus's; what the descriptions leave out (the SH-4's FPU, banks, system
+// registers and cache instructions; MAC.W and MAC.L; a delayed branch whose slot the emulator cannot run) the adapter carries (pcode_cpu_sh_own.hpp).
 emulate::sh2::RunResult run(emulate::sh2::Bus& bus, std::uint32_t entry, const emulate::sh2::RunOptions& options = {});
-emulate::sh2::RunResult call(emulate::sh2::Bus& bus, std::uint32_t entry, const emulate::sh2::RunOptions& options = {});
 
 // The PowerPC lanes' (the GameCube, Wii, Wii U, PlayStation 3) function runs, on ppc_64_isa_altivec_be.sla (engine/pcode_cpu_ppc.cpp): every instruction runs on the emulator, the
 // description's where it has one, the adapter's on the emulator's registers where it has none (paired singles, the special registers, the floating arithmetic); the Machine is the
-// memory. The lane judge's runs (calls out, a path, a branch log, absent code, a shadow) are made there too. call() is run() where the emulator is on, else the interpreter's run.
+// memory. The lane judge's runs (calls out, a path, a branch log, absent code, a shadow) are made there too.
 emulate::powerpc::RunResult run(std::span<const emulate::powerpc::Region> regions, std::uint32_t entry, std::span<const std::uint64_t> args = {},
                                 const emulate::powerpc::RunOptions& options = {});
-emulate::powerpc::RunResult call(std::span<const emulate::powerpc::Region> regions, std::uint32_t entry, std::span<const std::uint64_t> args = {},
-                                 const emulate::powerpc::RunOptions& options = {});
 
 }  // namespace cb::emulate::pcode_cpu

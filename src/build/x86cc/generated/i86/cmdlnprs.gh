@@ -24,6 +24,7 @@ struct opt_storage {
     int          p_sharp_value;
     unsigned     oe_value;
     OPT_STRING   *nt_value;
+    OPT_STRING   *zfh_value;
     OPT_STRING   *nm_value;
     OPT_STRING   *nd_value;
     OPT_STRING   *nc_value;
@@ -87,6 +88,7 @@ struct opt_storage {
     bool      zg : 1;
     bool      zmsc : 1;
     bool      zfw : 1;
+    bool      zfh : 1;
     bool      zev : 1;
     bool      zc : 1;
     bool      zam : 1;

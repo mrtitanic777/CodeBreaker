@@ -138,6 +138,11 @@ CB_TEST("recompile.pcode_emit.the_user_operations_are_the_runtimes", [] {
     // a vector operation: XenonRecomp's SIMDe form on the context's vectors, flagged for the VMX flush mode
     const std::optional<pe::Statements> v = pe_translator().instruction(0x82000000, 0x140000D0, 0x60000000, n);   // vmaddfp128 v0,v0,v0,v0
     CB_CHECK(v.has_value() && v->vmx && v->text.find("simde_mm_add_ps(simde_mm_mul_ps(") != std::string::npos);
+    // the forms the Dashboard's modules use (PlayReady 17559, xam 17559)
+    CB_CHECK(text(0x10204980).find(">> 32)") != std::string::npos);                         // vaddcuw v1,v0,v9: each lane's carry
+    CB_CHECK(text(0x10055F0B).find("PPC_STORE_U8(e + i, s.u8[15 - i])") != std::string::npos);   // stvlxl128 v64,r5,r11: stvlx128's bytes
+    CB_CHECK(text(0x1BBEE875).find("__builtin_rotateleft32(") != std::string::npos);        // vrlw128 v61,v62,v61
+    CB_CHECK(text(0x7E005A2C).find("(declined)") == std::string::npos);                     // dcbt r0,r11,0x10 (Dashboard 1888): a hint
 });
 
 CB_TEST("recompile.pcode_emit.a_store_before_eieio_goes_to_memory_mapped_io", [] {

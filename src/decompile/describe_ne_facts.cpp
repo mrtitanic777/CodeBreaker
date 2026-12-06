@@ -657,6 +657,46 @@ std::map<SegOff, Remover> callers_say(const NeDescription& d) {
     return out;
 }
 
+// Bytes of arguments the function at `place` removes, as its callers show it where its own instructions do not (a near entry that
+// makes its return address far and jumps on through a table: USER's 1:2512, SendMessage's, `pop ax / push cs / push ax` and on to
+// the window's procedure, which removes them). Each direct call pushes its arguments just before it (other instructions between,
+// the pushed CS of a far call not among them) and leaves them to the callee -- no `add sp` after. Only when two calls at least
+// all push the same; none otherwise. (Unknown, the gate took off nothing for it: the caller's `ret` then took a pushed 0 for
+// its return address, and 11 of USER's functions "differed" from their C.)
+static std::optional<std::int64_t> callers_push(const NeDescription& d, SegOff place) {
+    std::vector<std::int64_t> seen;
+    for (const auto& [seg, image] : d.images) {
+        if (image.empty()) continue;
+        const std::vector<Insn> ins = d.relocated(seg).decode(0, d.relocated(seg).size(), true);   // (with detail: what each instruction writes)
+        const std::set<std::int64_t> targets = jump_targets(ins);
+        for (std::size_t k = 0; k + 1 < ins.size(); ++k) {
+            const Insn& i = ins[k];
+            if (!is_direct_call(i) || direct_call_target(i, seg) != std::optional<SegOff>(place)) continue;
+            const Insn& nxt = ins[k + 1];
+            if (nxt.mn == "add" && nxt.op_str.starts_with("sp, ")) return std::nullopt;   // the caller takes them off
+            std::int64_t pushed = 0;
+            for (std::ptrdiff_t q = static_cast<std::ptrdiff_t>(k) - 1; q >= 0; --q) {
+                const Insn& p = ins[static_cast<std::size_t>(q)];
+                if (p.mn == "push") {
+                    if (!(q == static_cast<std::ptrdiff_t>(k) - 1 && p.op_str == "cs")) pushed += push_bytes(p);
+                    if (targets.count(p.address)) break;
+                    continue;
+                }
+                if (p.in_group(kGroupCall) || p.in_group(kGroupJump) || eq_any(p.mn, {"ret", "retf", "pop", "leave", "enter"}) || targets.count(p.address)) break;
+                if (!p.regs_ok || writes_sp(p)) break;
+            }
+            seen.push_back(pushed);
+        }
+    }
+    // (a count read back from a call stops at a jump target or other code between the pushes and can come short -- SendMessage's 8 callers
+    // in USER: the most of them agree, and that is the count, when they are more than half)
+    std::map<std::int64_t, std::size_t> votes;
+    for (const std::int64_t s : seen) ++votes[s];
+    const auto best = std::max_element(votes.begin(), votes.end(), [](const auto& a, const auto& b) { return a.second < b.second; });
+    if (seen.size() < 2 || best->second < 2 || 2 * best->second <= seen.size()) return std::nullopt;
+    return best->first;
+}
+
 // Bytes of arguments a thunk's caller has removed, for a thunk that puts more arguments under its return address and jumps
 // on: `pop bx / pop dx` (the return address), `push`es (the words it adds), `push dx / push bx`, then `jmp` / `ljmp` to the
 // function that does the work (USER's 1:0110 adds a 0 and goes to BeginPaint's body at 1:75C8). What the target removes, less
@@ -1482,6 +1522,8 @@ std::string model_line(const NeDescription& d, Va va, const std::string& name, D
     kd = kind.value_or(dflt);
     const std::int64_t hand = popped_by_hand(code, off, kd).value_or(0);
     if (hand && pop >= 0) pop += hand;
+    if (pop < 0)
+        if (const auto by_callers = callers_push(d, w)) pop = *by_callers;
     std::string conv = pop == 0 ? "__cdecl16" : "__stdcall16";
     // (the policy's fastcall off turns it off. A far one only without the Windows prolog: under /Gw, which loads DS through AX,
     // C 8 says "illegal far _fastcall function" -- without it, as in SUWIN, a far _fastcall takes AX, DX, BX as a near one

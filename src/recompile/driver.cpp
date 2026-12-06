@@ -3,12 +3,15 @@
 
 #include <algorithm>
 #include <format>
+#include <memory>
+#include <mutex>
 #include <map>
 #include <optional>
 #include <set>
 #include <string_view>
 
 #include "core/error.hpp"
+#include "core/parallel.hpp"
 
 namespace cb::recompile::driver {
 namespace {
@@ -41,6 +44,8 @@ discover::Helpers helpers_of(const config::Addresses& a) {
     return h;
 }
 
+Written write_program_with(const config::Title& title, disassemble::Disassembler& dis, const Options& options, const Workers& make, std::size_t threads);
+
 }  // namespace
 
 // The register settings, as config::kRegisterSettings gives them.
@@ -69,7 +74,9 @@ WordDecoder sleigh_words(const pcode_emit::Translator& translator) {
         if (w.decoded) {
             w.mnemonic = i.mnemonic;
             w.operands = i.operands;
-            w.ends_flow = (word & 0xFC000003) == 0x48000000 || word == 0x4E800020 || word == 0x4E800420;
+            // (b to the next instruction does not: it goes on there, into the next function when it is the last word, as
+            // the writer's fall-through writes it; the translator alone takes it for the next instruction of the same one)
+            w.ends_flow = ((word & 0xFC000003) == 0x48000000 && word != 0x48000004) || word == 0x4E800020 || word == 0x4E800420;
         } else {
             w.operands = std::format(".long 0x{:08X}", word);
         }
@@ -98,7 +105,22 @@ discover::Memory loaded_memory(const config::Title& title) {
 
 Written write_program(const config::Title& title, disassemble::Disassembler& dis, const Options& options, const emit::Translator& translate,
                       const WordDecoder& decode) {
+    // one thread: the translator and decoder handed in may share a reader
+    return write_program_with(title, dis, options, [&] { return Worker{translate, decode, {}}; }, 1);
+}
+
+Written write_program(const config::Title& title, disassemble::Disassembler& dis, const Options& options, const Workers& make) {
+    return write_program_with(title, dis, options, make, static_cast<std::size_t>(parallel::workers()));
+}
+
+namespace {
+
+Written write_program_with(const config::Title& title, disassemble::Disassembler& dis, const Options& options, const Workers& make, std::size_t threads) {
     Written out;
+    // the workers: the first one (the function list's decoder too) made here, the others as a thread first needs one
+    std::vector<std::unique_ptr<Worker>> made;
+    made.push_back(std::make_unique<Worker>(make()));
+    const WordDecoder& decode = made.front()->decode;
     const discover::Memory memory = loaded_memory(title);
 
     // the configuration, as data
@@ -108,8 +130,8 @@ Written write_program(const config::Title& title, disassemble::Disassembler& dis
         case_tables.insert_or_assign(e.base, e.labels);
         tables.emplace(e.base, &e);
     }
-    const config::Configuration facts = config::configure(title, dis, case_tables);
-    const emit::Settings settings = register_settings();
+    const config::Configuration facts = options.facts ? *options.facts : config::configure(title, dis, case_tables);
+    const emit::Settings settings = options.settings ? *options.settings : register_settings();
 
     // the function list
     discover::Symbols imports;
@@ -123,6 +145,7 @@ Written write_program(const config::Title& title, disassemble::Disassembler& dis
     list.symbol_suffix = options.symbol_suffix;
     list.function_suffix = options.suffix_function_names ? options.symbol_suffix : std::string();
     list.non_volatile_as_local = settings.non_volatile_as_local;
+    list.invalid_words = options.invalid_words;
     list.decodes = [&decode](std::uint32_t word) { return decode(0, word).decoded; };
     discover::FunctionList found = discover::function_list(memory, std::move(imports), list);
     out.log = std::move(found.log);
@@ -153,8 +176,8 @@ Written write_program(const config::Title& title, disassemble::Disassembler& dis
     }
     program.setjmp = address_of(facts.addresses, "setjmp_address");
     program.longjmp = address_of(facts.addresses, "longjmp_address");
-    program.translate = translate;
-    program.warn = [&out](const std::string& line) { out.log.push_back(line); };
+    program.hooks = options.hooks;
+    program.relocatable = options.relocatable;
 
     emit::Layout layout;
     layout.image_base = memory.base;
@@ -175,7 +198,49 @@ Written write_program(const config::Title& title, disassemble::Disassembler& dis
 
     const std::vector<discover::ListedFunction>& functions = found.functions;
     out.functions = count;
-    const auto write = [&](std::size_t i) {
+    // each function's text, warnings and declined word, by its index: the log and the error in function order, whatever thread wrote it
+    std::vector<std::string> texts(count);
+    std::vector<std::vector<std::string>> warnings(count);
+    std::vector<std::string> declined_by(count);
+    // the workers free for a function, each with its own copy of the program (its translator; its warnings into the function's)
+    struct Slot {
+        Worker* worker;
+        emit::Program program;
+        std::vector<std::string>* warnings = nullptr;
+    };
+    std::vector<std::unique_ptr<Slot>> slots, free;
+    std::mutex lock;
+    const auto slot_for = [&](Worker* w) {
+        auto s = std::make_unique<Slot>(Slot{w, program});
+        s->program.translate = w->translate;
+        s->program.warn = [s = s.get()](const std::string& line) { s->warnings->push_back(line); };
+        return s;
+    };
+    free.push_back(slot_for(made.front().get()));
+    const auto take = [&]() -> Slot* {
+        {
+            std::lock_guard g(lock);
+            if (!free.empty()) {
+                slots.push_back(std::move(free.back()));
+                free.pop_back();
+                return slots.back().get();
+            }
+        }
+        auto w = std::make_unique<Worker>(make());   // (outside the lock: a translator reads its description)
+        std::lock_guard g(lock);
+        made.push_back(std::move(w));
+        slots.push_back(slot_for(made.back().get()));
+        return slots.back().get();
+    };
+    const auto give_back = [&](Slot* s) {
+        std::lock_guard g(lock);
+        const auto it = std::find_if(slots.begin(), slots.end(), [s](const auto& p) { return p.get() == s; });
+        free.push_back(std::move(*it));
+        slots.erase(it);
+    };
+    const auto write = [&](std::size_t i, Slot& slot) {
+        const WordDecoder& decode = slot.worker->decode;
+        slot.warnings = &warnings[i];
         const discover::ListedFunction& listed = functions[i];
         emit::Function fn;
         fn.base = listed.base;
@@ -195,12 +260,52 @@ Written write_program(const config::Title& title, disassemble::Disassembler& dis
         fn.registers.reserved_as_local = settings.reserved_as_local;
         fn.registers.skip_lr = settings.skip_lr;
         fn.registers.skip_msr = settings.skip_msr;
-        std::optional<std::string> text = emit::write_function(fn, program);
-        if (!text) throw ToolError("recompile", 0, "", std::format("the instruction translator declines a word of {} (0x{:X})", fn.name, fn.base));
-        return std::move(*text);
+        std::uint32_t declined = 0;
+        std::optional<std::string> text = emit::write_function(fn, slot.program, &declined);
+        if (!text) {
+            // every function is written before the error, so that it names each word the translator declines, not the first
+            const emit::Word& word = fn.words[(declined - fn.base) / 4];
+            declined_by[i] = std::format("{} (0x{:X}): {:08X} at {:X} ({} {})", fn.name, fn.base, memory.word(declined), declined, word.mnemonic,
+                                         word.operands);
+            return;
+        }
+        texts[i] = std::move(*text);
     };
-    out.files = emit::write_files(settings, layout, count, write);
+    const auto write_one = [&](std::size_t i) {
+        Slot* slot = take();
+        try {
+            write(i, *slot);
+        } catch (...) {
+            give_back(slot);
+            throw;
+        }
+        give_back(slot);
+    };
+    if (threads <= 1 || count < 2) {
+        for (std::size_t i = 0; i < count; ++i) write_one(i);
+    } else {
+        parallel::ThreadPool pool(std::min(threads, count) - 1);   // (the calling thread writes too)
+        parallel::parallel_for(pool, count, write_one);
+    }
+    for (const std::unique_ptr<Worker>& w : made) {
+        if (w->finish) w->finish();
+    }
+    std::vector<std::string> declines;   // the functions with a word the translator declines, and the word
+    for (std::size_t i = 0; i < count; ++i) {
+        for (std::string& line : warnings[i]) out.log.push_back(std::move(line));
+        if (!declined_by[i].empty()) declines.push_back(std::move(declined_by[i]));
+    }
+    out.files = emit::write_files(settings, layout, count, [&](std::size_t i) { return std::move(texts[i]); });
+    if (!declines.empty()) {
+        std::string shown;
+        for (std::size_t i = 0; i < declines.size() && i < 20; ++i) shown += (i ? "; " : "") + declines[i];
+        if (declines.size() > 20) shown += std::format("; and {} more", declines.size() - 20);
+        throw ToolError("recompile", 0, "",
+                        std::format("the instruction translator declines a word of {} function{}: {}", declines.size(), declines.size() == 1 ? "" : "s", shown));
+    }
     return out;
 }
+
+}  // namespace
 
 }  // namespace cb::recompile::driver

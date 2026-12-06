@@ -288,7 +288,6 @@ Read only by tests and test harnesses: opt-in proofs, golden updates, sample fol
 
 | Variable | Type | Meaning |
 | --- | --- | --- |
-| `CB_A64_TRACE` | flag | ARM64 tests: print each instruction word *(tests)* |
 | `CB_ANALYZE_COMMAND_OUT` | path | Analyze command proof: the report file *(tests)* |
 | `CB_ANALYZE_COMMAND_PROOF` | text | Analyze command proof run (opt-in) *(tests)* |
 | `CB_ANALYZE_COMMAND_RUN` | text | Analyze command proof: --run value *(tests)* |
@@ -467,6 +466,7 @@ Read only by tests and test harnesses: opt-in proofs, golden updates, sample fol
 | `GITHUB_ACTIONS` | flag | Set by GitHub's runners; tests that need a corpus are not expected there *(tests)* |
 | `JRT_GC_STRESS` | flag | Programs translated from Java: collect garbage at every allocation (the translator tests set it to catch a block freed too early) *(tests)* |
 | `LIVE_VOICE_TONE` | number | Game runtime: a test tone (Hz) sent as LIVE voice *(game runtime)* |
+| `PPC_SOFT_FMA` | flag | A recompiled title computes fused multiply-adds in software even where the processor has FMA3 (the runtime's ppc_context.h; tests) *(game runtime)* |
 
 ## These are the system's own
 

@@ -5,7 +5,7 @@
 // (recompile.x360.*) that the instructions compute what the console computes. This pins what is standalone's own.
 //
 // Where a test compiles the output it needs clang-cl (the Visual Studio install, as the projects use) and the runtime's context header
-// (src/recompile/xenonrecomp/XenonUtils/ppc_context.h): without clang-cl it says SKIP and passes the rest.
+// (src/xbox360/runtime/ppc_shared/ppc_context.h): without clang-cl it says SKIP and passes the rest.
 #include "recompile/standalone.hpp"
 
 #include <filesystem>
@@ -48,7 +48,7 @@ const rc::pcode_emit::Translator& sa_translator() {
 rc::emit::Translator sa_translate() { return rc::xenon::pcode_translator(sa_translator(), std::make_shared<rc::xenon::Translation>()); }
 rc::driver::WordDecoder sa_decode() { return rc::driver::sleigh_words(sa_translator()); }
 
-std::filesystem::path sa_context_header() { return config::current().checkout_root() / "src" / "recompile" / "xenonrecomp" / "XenonUtils" / "ppc_context.h"; }
+std::filesystem::path sa_context_header() { return config::current().checkout_root() / "src" / "xbox360" / "runtime" / "ppc_shared" / "ppc_context.h"; }
 
 
 }  // namespace
@@ -169,7 +169,7 @@ CB_TEST("recompile.standalone.the_output_compiles_against_the_runtimes_context_h
     sa::Compiler compiler;
     try {
         rc::xenon::Xenon tool(xc);
-        compiler = {tool.clang_cl(), tool.msvc_env(), tool.source_dir() / "thirdparty" / "simde"};
+        compiler = {tool.clang_cl(), tool.msvc_env(), tool.simde_dir()};
     } catch (const ToolError& e) {
         throw testing::Skipped(std::string("needs clang-cl (Visual Studio) and the XenonRecomp sources: ") + e.what());
     }

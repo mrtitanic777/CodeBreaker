@@ -36,12 +36,10 @@ struct Unicorn {
 
 inline int x_reg(unsigned i) { return i <= 28 ? UC_ARM64_REG_X0 + static_cast<int>(i) : i == 29 ? UC_ARM64_REG_X29 : UC_ARM64_REG_X30; }
 
-// Run `word` on Unicorn from `in`; false (and `why`) if Unicorn faults (an instruction its CPU lacks). Registers and flags only: no data memory is mapped.
-inline bool run_unicorn(Unicorn& e, u32 word, const ea::Registers& in, ea::Registers& out, std::string& why) {
+namespace detail {
+
+inline void load_state(Unicorn& e, const ea::Registers& in, bool with_sp) {
     const auto& u = emu::unicorn::api();
-    std::uint8_t code[4];
-    for (unsigned i = 0; i < 4; ++i) code[i] = static_cast<std::uint8_t>(word >> (8 * i));
-    u.uc_mem_write(e.uc, kCode, code, 4);
     for (unsigned i = 0; i < 31; ++i) u.uc_reg_write(e.uc, x_reg(i), &in.x[i]);
     for (unsigned i = 0; i < 32; ++i) {
         std::uint8_t b[16];
@@ -49,16 +47,16 @@ inline bool run_unicorn(Unicorn& e, u32 word, const ea::Registers& in, ea::Regis
         std::memcpy(b + 8, &in.v[i].hi, 8);
         u.uc_reg_write(e.uc, UC_ARM64_REG_Q0 + static_cast<int>(i), b);
     }
-    u64 nzcv = in.nzcv, zero = 0, pc = kCode;
+    u64 nzcv = in.nzcv, zero = 0, pc = kCode, sp = in.sp;
     u.uc_reg_write(e.uc, UC_ARM64_REG_NZCV, &nzcv);
     u.uc_reg_write(e.uc, UC_ARM64_REG_FPCR, &zero);
     u.uc_reg_write(e.uc, UC_ARM64_REG_FPSR, &zero);
+    if (with_sp) u.uc_reg_write(e.uc, UC_ARM64_REG_SP, &sp);
     u.uc_reg_write(e.uc, UC_ARM64_REG_PC, &pc);
-    const uc_err err = u.uc_emu_start(e.uc, kCode, kCode + 4, 0, 1);
-    if (err != UC_ERR_OK) {
-        why = u.uc_strerror(err);
-        return false;
-    }
+}
+
+inline void store_state(Unicorn& e, const ea::Registers& in, ea::Registers& out, bool with_sp) {
+    const auto& u = emu::unicorn::api();
     out = in;
     for (unsigned i = 0; i < 31; ++i) u.uc_reg_read(e.uc, x_reg(i), &out.x[i]);
     for (unsigned i = 0; i < 32; ++i) {
@@ -67,9 +65,50 @@ inline bool run_unicorn(Unicorn& e, u32 word, const ea::Registers& in, ea::Regis
         std::memcpy(&out.v[i].lo, b, 8);
         std::memcpy(&out.v[i].hi, b + 8, 8);
     }
-    u64 n = 0;
+    u64 n = 0, sp = 0;
     u.uc_reg_read(e.uc, UC_ARM64_REG_NZCV, &n);
     out.nzcv = static_cast<u32>(n) & 0xF0000000u;
+    if (with_sp) {
+        u.uc_reg_read(e.uc, UC_ARM64_REG_SP, &sp);
+        out.sp = sp;
+    }
+}
+
+}  // namespace detail
+
+// Run `word` on Unicorn from `in`; false (and `why`) if Unicorn faults (an instruction its CPU lacks). Registers and flags only: no data memory is mapped.
+inline bool run_unicorn(Unicorn& e, u32 word, const ea::Registers& in, ea::Registers& out, std::string& why) {
+    const auto& u = emu::unicorn::api();
+    std::uint8_t code[4];
+    for (unsigned i = 0; i < 4; ++i) code[i] = static_cast<std::uint8_t>(word >> (8 * i));
+    u.uc_mem_write(e.uc, kCode, code, 4);
+    detail::load_state(e, in, false);
+    const uc_err err = u.uc_emu_start(e.uc, kCode, kCode + 4, 0, 1);
+    if (err != UC_ERR_OK) {
+        why = u.uc_strerror(err);
+        return false;
+    }
+    detail::store_state(e, in, out, false);
+    return true;
+}
+
+// The first `count` words of `words` run in order on Unicorn (a Unicorn made with data = true; the code page is zeroed first, as the lane's code region is), with the data window
+// `data` written first and read back after. False (and `why`) if Unicorn faults.
+inline bool run_unicorn_program(Unicorn& e, const std::vector<u32>& words, std::size_t count, const ea::Registers& in, std::vector<std::uint8_t>& data, ea::Registers& out, std::string& why) {
+    const auto& u = emu::unicorn::api();
+    std::vector<std::uint8_t> page(0x1000, 0);
+    for (std::size_t i = 0; i < words.size() && 4 * i + 4 <= page.size(); ++i)
+        for (unsigned k = 0; k < 4; ++k) page[4 * i + k] = static_cast<std::uint8_t>(words[i] >> (8 * k));
+    u.uc_mem_write(e.uc, kCode, page.data(), page.size());
+    u.uc_mem_write(e.uc, kData, data.data(), data.size());
+    detail::load_state(e, in, true);
+    const uc_err err = u.uc_emu_start(e.uc, kCode, kCode + 4 * count, 0, 0);
+    if (err != UC_ERR_OK) {
+        why = u.uc_strerror(err);
+        return false;
+    }
+    detail::store_state(e, in, out, true);
+    u.uc_mem_read(e.uc, kData, data.data(), data.size());
     return true;
 }
 

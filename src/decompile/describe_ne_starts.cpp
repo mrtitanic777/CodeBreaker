@@ -52,7 +52,16 @@ bool bytes_at(ByteView code, std::int64_t o, const std::uint8_t* p, std::size_t 
     return std::equal(p, p + n, code.begin() + o);
 }
 
+std::optional<Distance> frame_helper_return(ByteView bytes, std::int64_t at);
+
 bool is_prologue(ByteView code, std::int64_t o) {
+    // a call to Windows 1.x's frame helper, which makes the frame (USER's 1:4324, after FOPENICON's `ret`, reached only through a near
+    // entry stub's `lea bx, [4324h]`: taken for FOPENICON's tail, it was lost when FOPENICON was rebuilt from C)
+    if (o >= 0 && o + 5 <= static_cast<std::int64_t>(code.size()) && code[static_cast<std::size_t>(o)] == 0xE8) {
+        const auto at = static_cast<std::size_t>(o);
+        const std::int64_t helper = (o + 3 + static_cast<std::int16_t>(code[at + 1] | (code[at + 2] << 8))) & 0xFFFF;
+        if (frame_helper_return(code, helper)) return true;
+    }
     for (int k = 0; k < 4; ++k)
         if (bytes_at(code, o, kPrologueBytes[k], kPrologueLength[k])) return true;
     const std::int64_t n = static_cast<std::int64_t>(code.size());
@@ -164,6 +173,8 @@ std::optional<Distance> frame_helper_return(ByteView bytes, std::int64_t at) {
 }
 
 }  // namespace
+
+bool is_frame_helper(ByteView code, std::int64_t at) { return frame_helper_return(code, at).has_value(); }
 
 std::vector<std::int64_t> frame_helper_calls(ByteView code) {
     std::vector<std::int64_t> out;
@@ -313,6 +324,27 @@ Return returns(const Code16& code, std::int64_t off, std::int64_t limit, std::op
     return {std::nullopt, -1};
 }
 
+// The far functions near entry stubs name: `lea r16, [f]` and a jump to a helper that makes the near return address far (`pop r / push cs /
+// push r / jmp ...`): f is a far function of the segment, called near through the stub (Windows 1.01 USER's 1:8793 for 1:4324).
+static std::vector<std::int64_t> near_entry_stub_targets(ByteView code) {
+    std::vector<std::int64_t> out;
+    const std::int64_t n = static_cast<std::int64_t>(code.size());
+    const auto u8 = [&](std::int64_t p) { return code[static_cast<std::size_t>(p)]; };
+    for (std::int64_t p = 0; p + 6 <= n; ++p) {
+        if (u8(p) != 0x8D || (u8(p + 1) & 0xC7) != 0x06) continue;   // lea r16, [disp16]
+        std::int64_t helper;
+        if (u8(p + 4) == 0xEB) helper = (p + 6 + static_cast<std::int8_t>(u8(p + 5))) & 0xFFFF;
+        else if (p + 7 <= n && u8(p + 4) == 0xE9) helper = (p + 7 + static_cast<std::int16_t>(u8(p + 5) | (u8(p + 6) << 8))) & 0xFFFF;
+        else continue;
+        if (helper + 3 > n) continue;
+        const std::uint8_t pop = u8(helper);
+        if (pop < 0x58 || pop > 0x5F || u8(helper + 1) != 0x0E || u8(helper + 2) != pop - 8) continue;   // pop r / push cs / push r
+        const std::int64_t target = u8(p + 2) | (u8(p + 3) << 8);
+        if (target < n) out.push_back(target);
+    }
+    return out;
+}
+
 // Every function start that can be established.
 std::map<SegOff, Distance> find_functions(const formats::ne::Module& m) {
     const std::vector<Segment> seglist = m.segments();
@@ -342,6 +374,7 @@ std::map<SegOff, Distance> find_functions(const formats::ne::Module& m) {
         const ByteView stored = stored_bytes(m, s);
         for (std::int64_t off : near_call_targets(stored)) out.try_emplace(SegOff{s.index, static_cast<std::uint32_t>(off)}, Distance::Near);
         for (const SegOff& place : far_pointer_targets(m, s, stored, segs)) out.try_emplace(place, Distance::Far);
+        for (std::int64_t off : near_entry_stub_targets(stored)) out.try_emplace(SegOff{s.index, static_cast<std::uint32_t>(off)}, Distance::Far);
         // a function nothing visibly reaches (through a table, a pointer computed or kept in data): its entry sequence
         // right after another function's end. Taken for that one's tail, it was erased with it when that one was rebuilt
         // from C (USER had 95)

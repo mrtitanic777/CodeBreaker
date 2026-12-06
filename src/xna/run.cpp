@@ -130,8 +130,14 @@ Cleaned deobfuscated(const std::filesystem::path& assembly, const Tools& tools) 
     return {out, name};
 }
 
-void decompile(const std::filesystem::path& assembly, const std::filesystem::path& out_dir, const Tools& tools) {
-    const std::vector<std::string> args = {"-p", "-lv", "CSharp11_0", "-o", fs::to_text(out_dir), fs::to_text(assembly)};
+void decompile(const std::filesystem::path& assembly, const std::filesystem::path& out_dir, const Tools& tools,
+               const std::optional<std::filesystem::path>& references) {
+    std::vector<std::string> args = {"-p", "-lv", "CSharp11_0", "-o", fs::to_text(out_dir)};
+    if (references) {
+        args.push_back("-r");
+        args.push_back(fs::to_text(*references));
+    }
+    args.push_back(fs::to_text(assembly));
     const std::optional<stdfs::path> external = find_ilspycmd(tools);
     if (!external) {
         // the built-in decompiler (ILSpy ported: the same project ilspycmd writes)

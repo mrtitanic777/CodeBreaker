@@ -112,7 +112,7 @@ std::vector<emit::File> runtime_files(std::string_view context_header) {
 CompileCheck check_compiles(const std::filesystem::path& folder, std::span<const std::string> files, const Compiler& compiler, unsigned jobs) {
     std::error_code ec;
     if (!std::filesystem::is_regular_file(compiler.program, ec)) return {std::nullopt, "no C++ compiler (clang-cl, from the Visual Studio install)"};
-    if (!std::filesystem::is_directory(compiler.simde, ec)) return {std::nullopt, "the SIMDe headers are not in the tree (src/recompile/xenonrecomp/thirdparty/simde)"};
+    if (!std::filesystem::is_directory(compiler.simde, ec)) return {std::nullopt, "the SIMDe headers are not in the tree (src/third_party/simde)"};
     fs::ScopedTempDir objects("cb-recompile");
     const std::vector<std::string> names(files.begin(), files.end());
     parallel::ThreadPool threads(std::max(1u, jobs));
