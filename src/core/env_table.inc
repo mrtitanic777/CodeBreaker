@@ -292,7 +292,6 @@
 {"CB_PCODE_FILES", N, X, "p-code compare tests: how many programs to run (default 16)", "tests"},
 {"CB_PCODE_FUNCTIONS", N, X, "p-code compare tests: how many functions of each program (default 20)", "tests"},
 {"CB_PCODE_EMIT_DUMP", F, X, "Pcode emit tests: print the emitted C", "tests"},
-{"CB_A64_TRACE", F, X, "ARM64 tests: print each instruction word", "tests"},
 {"CB_X86_COUNT_TAIL", F, X, "x86 tests: count each instruction Unicorn runs (slow)", "tests"},
 {"CB_X86_SAVE_DIR", P, X, "x86 tests: keep each scenario in this folder", "tests"},
 {"CB_X86_SHOW", T, X, "x86 tests: show the scenarios whose key contains this", "tests"},

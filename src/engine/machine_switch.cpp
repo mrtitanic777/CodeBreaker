@@ -168,7 +168,7 @@ vl::Effects effects(const stdfs::path& path, std::uint32_t entry, const vl::Stat
     options.tpidr_el0 = kTlsData;
     for (unsigned i = 0; i < 4; ++i) options.x[i] = static_cast<std::uint64_t>(at(state, std::format("a{}", i).c_str()));
     options.x19 = static_cast<std::uint64_t>(at(state, "s0"));
-    const ea::RunResult run = emulate::pcode_cpu::call(memory, loaded->base + entry, options);
+    const ea::RunResult run = emulate::pcode_cpu::run(memory, loaded->base + entry, options);
 
     std::map<std::uint64_t, std::uint8_t> was(before.begin(), before.end());
     std::vector<std::string> changed;

@@ -1,16 +1,26 @@
-// emulate/rsp.cpp -- the RSP interpreter (rsp.hpp). The vector unit follows the behaviour the N64 emulation community has published from
-// tests on consoles (n64brew's RSP pages, ares's and cen64's sources): the accumulator's lanes, the clamps, the flags and the divide tables.
-
-#include "emulate/rsp.hpp"
+// emulate/cpu/pcode_cpu_rsp.cpp -- the Nintendo 64's RSP on the one p-code emulator (pcode_cpu_rsp.hpp), the scalar unit on languages/mips32be.sla.
+//
+// What the description runs: the shifts, adds, subtracts, logic, compares, LUI and the loads and stores of the RSP's scalar unit, from IMEM as the emulator's
+// code memory (a word is put there the way the RSP reads it: ADD, SUB and ADDI, which the RSP does not trap, as ADDU, SUBU and ADDIU; LWU as LW; the fields the
+// description needs clear cleared), with the loads and stores served from DMEM by the memory hooks (a byte at a time, wrapping inside 4 KB, any alignment).
+// What the adapter runs: the program counter (12 bits, IMEM), the branches and their delay slots (a branch in a delay slot is taken after the instruction at
+// the first one's target, as the RSP does), BREAK, coprocessor 0 (the DMA and the RDP's registers), and the vector unit, with its loads and stores. An
+// instruction the RSP has no instruction for (multiply, divide, LL/SC, the 64-bit and floating-point ones, a trap) ends the run as a fault.
+#include "emulate/cpu/pcode_cpu_rsp.hpp"
 
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <cstring>
 #include <format>
 
 #include "core/error.hpp"
+#include "decompile/engine/pcode_emulator.hh"
+#include "emulate/cpu/pcode_cpu_internal.hpp"
 
-namespace cb::emulate::rsp {
+namespace cb::emulate::pcode_cpu::rsp {
+
+namespace sl = cb::decompile::sleigh;
 
 namespace {
 
@@ -130,19 +140,10 @@ void Rsp::set_byte(unsigned reg, unsigned b, std::uint8_t value) {
     lane = (b & 1) ? static_cast<std::uint16_t>((lane & 0xFF00) | value) : static_cast<std::uint16_t>((lane & 0x00FF) | (value << 8));
 }
 
-std::uint32_t Rsp::load(std::uint32_t a, unsigned size, bool sign) const {
+std::uint32_t Rsp::load(std::uint32_t a, unsigned size) const {
     std::uint32_t v = 0;
     for (unsigned i = 0; i < size; ++i) v = (v << 8) | dmem(a + i);
-    if (sign && size < 4) {
-        const unsigned bits = 32 - 8 * size;
-        v = static_cast<std::uint32_t>(static_cast<std::int32_t>(v << bits) >> bits);
-    }
     return v;
-}
-
-std::uint32_t Rsp::fetch(std::uint32_t pc) const {
-    const std::size_t at = kMemSize + (pc & 0xFFC);
-    return static_cast<std::uint32_t>(sp_[at]) << 24 | static_cast<std::uint32_t>(sp_[at + 1]) << 16 | static_cast<std::uint32_t>(sp_[at + 2]) << 8 | sp_[at + 3];
 }
 
 void Rsp::store(std::uint32_t a, unsigned size, std::uint32_t v) {
@@ -160,7 +161,10 @@ void Rsp::dma(bool to_rdram, std::uint32_t length) {
             const std::uint32_t d = dram + i;
             if (d >= rdram_.size()) continue;
             if (to_rdram) rdram_[d] = sp_[m];
-            else sp_[m] = rdram_[d];
+            else {
+                sp_[m] = rdram_[d];
+                if (m & 0x1000) imem_written_ = true;
+            }
         }
         mem = (mem & 0x1000) | ((mem + row8) & 0xFFF);
         dram += row8 + skip;
@@ -216,155 +220,6 @@ void Rsp::set_cop0(unsigned reg, std::uint32_t v) {
             break;
         default: break;
     }
-}
-
-void Rsp::branch(bool taken, std::uint32_t target) {
-    if (taken) next_ = target & 0xFFC;
-}
-
-RunResult Rsp::run(std::uint32_t pc, std::uint64_t max_steps) {
-    pc_ = pc & 0xFFC;
-    next_.reset();
-    in_delay_ = false;
-    status_ &= ~(kHalt | kBroke);
-    RunResult result;
-    while (result.steps < max_steps) {
-        const std::uint32_t word = fetch(pc_);
-        const std::uint32_t at = pc_;
-        ++result.steps;
-        if (!execute(word)) {
-            if (status_ & kBroke) {
-                result.broke = true;
-            } else if (!(status_ & kHalt)) {
-                result.fault = std::format("not an RSP instruction 0x{:08X} at 0x{:03X}", word, at);
-            } else {
-                result.fault = "halted by a write to SP_STATUS";
-            }
-            return result;
-        }
-    }
-    result.fault = "step limit";
-    return result;
-}
-
-bool Rsp::step() {
-    if (status_ & kHalt) return false;
-    return execute(fetch(pc_));
-}
-
-bool Rsp::execute(std::uint32_t w) {
-    // where the next instruction is: a branch taken in the previous instruction goes after this one (its delay slot)
-    const bool delay = next_.has_value();
-    const std::uint32_t target = delay ? *next_ : 0;
-    next_.reset();
-    const std::uint32_t pc = pc_;
-    pc_ = (pc_ + 4) & 0xFFC;
-
-    const unsigned op = w >> 26, rs = (w >> 21) & 31, rt = (w >> 16) & 31, rd = (w >> 11) & 31, sa = (w >> 6) & 31, fn = w & 63;
-    const std::uint32_t imm = w & 0xFFFF;
-    const std::uint32_t simm = static_cast<std::uint32_t>(static_cast<std::int32_t>(static_cast<std::int16_t>(imm)));
-    std::uint32_t* const d = &r_[rd];
-    const std::uint32_t s = r_[rs], t = r_[rt];
-    const std::uint32_t branch_to = pc + 4 + (simm << 2);
-    bool ok = true;
-    switch (op) {
-        case 0x00:   // SPECIAL
-            switch (fn) {
-                case 0x00: *d = t << sa; break;
-                case 0x02: *d = t >> sa; break;
-                case 0x03: *d = static_cast<std::uint32_t>(static_cast<std::int32_t>(t) >> sa); break;
-                case 0x04: *d = t << (s & 31); break;
-                case 0x06: *d = t >> (s & 31); break;
-                case 0x07: *d = static_cast<std::uint32_t>(static_cast<std::int32_t>(t) >> (s & 31)); break;
-                case 0x08: branch(true, s); break;
-                case 0x09: *d = (pc + 8) & 0xFFC; branch(true, s); break;
-                case 0x0D: status_ |= kHalt | kBroke; ok = false; break;   // BREAK: the task is done
-                case 0x20: case 0x21: *d = s + t; break;
-                case 0x22: case 0x23: *d = s - t; break;
-                case 0x24: *d = s & t; break;
-                case 0x25: *d = s | t; break;
-                case 0x26: *d = s ^ t; break;
-                case 0x27: *d = ~(s | t); break;
-                case 0x2A: *d = static_cast<std::int32_t>(s) < static_cast<std::int32_t>(t) ? 1 : 0; break;
-                case 0x2B: *d = s < t ? 1 : 0; break;
-                default: ok = false; break;
-            }
-            break;
-        case 0x01: {   // REGIMM
-            const bool lt = static_cast<std::int32_t>(s) < 0;
-            switch (rt) {
-                case 0x00: branch(lt, branch_to); break;
-                case 0x01: branch(!lt, branch_to); break;
-                case 0x10: r_[31] = (pc + 8) & 0xFFC; branch(lt, branch_to); break;
-                case 0x11: r_[31] = (pc + 8) & 0xFFC; branch(!lt, branch_to); break;
-                default: ok = false; break;
-            }
-            break;
-        }
-        case 0x02: branch(true, (w & 0x3FF) << 2); break;
-        case 0x03: r_[31] = (pc + 8) & 0xFFC; branch(true, (w & 0x3FF) << 2); break;
-        case 0x04: branch(s == t, branch_to); break;
-        case 0x05: branch(s != t, branch_to); break;
-        case 0x06: branch(static_cast<std::int32_t>(s) <= 0, branch_to); break;
-        case 0x07: branch(static_cast<std::int32_t>(s) > 0, branch_to); break;
-        case 0x08: case 0x09: r_[rt] = s + simm; break;
-        case 0x0A: r_[rt] = static_cast<std::int32_t>(s) < static_cast<std::int32_t>(simm) ? 1 : 0; break;
-        case 0x0B: r_[rt] = s < simm ? 1 : 0; break;
-        case 0x0C: r_[rt] = s & imm; break;
-        case 0x0D: r_[rt] = s | imm; break;
-        case 0x0E: r_[rt] = s ^ imm; break;
-        case 0x0F: r_[rt] = imm << 16; break;
-        case 0x10:   // COP0
-            if (rs == 0) r_[rt] = cop0(rd);
-            else if (rs == 4) {
-                set_cop0(rd, t);
-                if (rd == 4 && (status_ & kHalt)) ok = false;   // the RSP halted itself
-            } else ok = false;
-            break;
-        case 0x12:   // COP2
-            if (rs & 0x10) {
-                vector_op(w);
-            } else {
-                const unsigned e = (w >> 7) & 15;
-                switch (rs) {
-                    case 0: r_[rt] = static_cast<std::uint32_t>(static_cast<std::int32_t>(static_cast<std::int16_t>((byte(rd, e) << 8) | byte(rd, e + 1)))); break;
-                    case 4:
-                        set_byte(rd, e, static_cast<std::uint8_t>(t >> 8));
-                        if (e + 1 < 16) set_byte(rd, e + 1, static_cast<std::uint8_t>(t));
-                        break;
-                    case 2: {
-                        std::uint32_t v = 0;
-                        if (rd == 0) v = vco_;
-                        else if (rd == 1) v = vcc_;
-                        else v = vce_;
-                        r_[rt] = rd == 2 ? v : static_cast<std::uint32_t>(static_cast<std::int32_t>(static_cast<std::int16_t>(v)));
-                        break;
-                    }
-                    case 6:
-                        if (rd == 0) vco_ = static_cast<std::uint16_t>(t);
-                        else if (rd == 1) vcc_ = static_cast<std::uint16_t>(t);
-                        else vce_ = static_cast<std::uint8_t>(t);
-                        break;
-                    default: ok = false; break;
-                }
-            }
-            break;
-        case 0x20: r_[rt] = load(s + simm, 1, true); break;
-        case 0x21: r_[rt] = load(s + simm, 2, true); break;
-        case 0x23: case 0x27: r_[rt] = load(s + simm, 4, false); break;   // (LWU is LW on 32 bits)
-        case 0x24: r_[rt] = load(s + simm, 1, false); break;
-        case 0x25: r_[rt] = load(s + simm, 2, false); break;
-        case 0x28: store(s + simm, 1, t); break;
-        case 0x29: store(s + simm, 2, t); break;
-        case 0x2B: store(s + simm, 4, t); break;
-        case 0x32: vector_load(w); break;
-        case 0x3A: vector_store(w); break;
-        default: ok = false; break;
-    }
-    r_[0] = 0;
-    if (delay) pc_ = target;
-    if (!ok) pc_ = pc;   // (stopped at the instruction)
-    return ok;
 }
 
 void Rsp::vector_op(std::uint32_t w) {
@@ -642,12 +497,12 @@ void Rsp::vector_op(std::uint32_t w) {
     v_[vd] = out;
 }
 
-void Rsp::vector_load(std::uint32_t w) {
-    const unsigned base = (w >> 21) & 31, vt = (w >> 16) & 31, op = (w >> 11) & 31, e = (w >> 7) & 15;
+void Rsp::vector_load(std::uint32_t w, std::uint32_t base_value) {
+    const unsigned vt = (w >> 16) & 31, op = (w >> 11) & 31, e = (w >> 7) & 15;
     static constexpr std::array<unsigned, 12> kSizes = {1, 2, 4, 8, 16, 16, 8, 8, 16, 16, 16, 16};
     if (op >= kSizes.size()) return;
     const std::int32_t offset = static_cast<std::int32_t>(w << 25) >> 25;
-    std::uint32_t addr = r_[base] + static_cast<std::uint32_t>(offset * static_cast<std::int32_t>(kSizes[op]));
+    std::uint32_t addr = base_value + static_cast<std::uint32_t>(offset * static_cast<std::int32_t>(kSizes[op]));
     switch (op) {
         case 0: case 1: case 2: case 3:   // LBV LSV LLV LDV
             for (unsigned i = 0; i < kSizes[op] && e + i < 16; ++i) set_byte(vt, e + i, dmem(addr + i));
@@ -716,12 +571,12 @@ void Rsp::vector_load(std::uint32_t w) {
     }
 }
 
-void Rsp::vector_store(std::uint32_t w) {
-    const unsigned base = (w >> 21) & 31, vt = (w >> 16) & 31, op = (w >> 11) & 31, e = (w >> 7) & 15;
+void Rsp::vector_store(std::uint32_t w, std::uint32_t base_value) {
+    const unsigned vt = (w >> 16) & 31, op = (w >> 11) & 31, e = (w >> 7) & 15;
     static constexpr std::array<unsigned, 12> kSizes = {1, 2, 4, 8, 16, 16, 8, 8, 16, 16, 16, 16};
     if (op >= kSizes.size()) return;
     const std::int32_t offset = static_cast<std::int32_t>(w << 25) >> 25;
-    std::uint32_t addr = r_[base] + static_cast<std::uint32_t>(offset * static_cast<std::int32_t>(kSizes[op]));
+    std::uint32_t addr = base_value + static_cast<std::uint32_t>(offset * static_cast<std::int32_t>(kSizes[op]));
     switch (op) {
         case 0: case 1: case 2: case 3:   // SBV SSV SLV SDV
             for (unsigned i = 0; i < kSizes[op]; ++i) set_dmem(addr + i, byte(vt, e + i));
@@ -782,4 +637,241 @@ void Rsp::vector_store(std::uint32_t w) {
     }
 }
 
-}  // namespace cb::emulate::rsp
+namespace {
+
+constexpr const char* kNames[32] = {"zero", "at", "v0", "v1", "a0", "a1", "a2", "a3", "t0", "t1", "t2", "t3", "t4", "t5", "t6", "t7",
+                                    "s0",   "s1", "s2", "s3", "s4", "s5", "s6", "s7", "t8", "t9", "k0", "k1", "gp", "sp", "s8", "ra"};
+
+// The word the description runs for an instruction of the RSP's scalar unit that the description executes, or nothing for one the adapter makes itself (a
+// branch, BREAK, coprocessor 0 and 2, the vector loads and stores) or the RSP does not have.
+std::optional<std::uint32_t> scalar_word(std::uint32_t w) {
+    constexpr std::uint32_t kRs = 31u << 21, kSa = 31u << 6;
+    switch (w >> 26) {
+        case 0x00:
+            switch (w & 63) {
+                case 0x00: case 0x02: case 0x03: return w & ~kRs;                                        // SLL SRL SRA (rs is 0 in the description)
+                case 0x04: case 0x06: case 0x07: case 0x24: case 0x25: case 0x26: case 0x27: case 0x2A: case 0x2B:
+                    return w & ~kSa;                                                                      // SLLV SRLV SRAV AND OR XOR NOR SLT SLTU
+                case 0x20: case 0x21: return (w & ~(kSa | 63u)) | 0x21u;                                 // ADD as ADDU
+                case 0x22: case 0x23: return (w & ~(kSa | 63u)) | 0x23u;                                 // SUB as SUBU
+                default: return std::nullopt;
+            }
+        case 0x08: return (w & 0x03FFFFFFu) | (0x09u << 26);                                             // ADDI as ADDIU
+        case 0x09: case 0x0A: case 0x0B: case 0x0C: case 0x0D: case 0x0E: return w;
+        case 0x0F: return w & ~kRs;                                                                      // LUI
+        case 0x20: case 0x21: case 0x23: case 0x24: case 0x25: case 0x28: case 0x29: case 0x2B: return w;
+        case 0x27: return (w & 0x03FFFFFFu) | (0x23u << 26);                                             // LWU is LW on 32 bits
+        default: return std::nullopt;
+    }
+}
+
+std::int32_t sext(std::uint32_t v, unsigned bits) { return static_cast<std::int32_t>(v << (32 - bits)) >> (32 - bits); }
+
+}  // namespace
+
+// One run: the emulator with the RSP's scalar registers in it, and the instruction-at-a-time loop of the RSP's pc.
+struct Rsp::Runner {
+    Rsp& s;
+    sl::Emulator& emu;
+    const std::array<sl::Emulator::RegRef, 32>& refs;
+    bool refused = false;   // the description asked for an operation of the machine that the RSP does not have
+
+    std::uint32_t reg(unsigned i) const { return static_cast<std::uint32_t>(emu.reg(refs[i])); }
+    void set_reg(unsigned i, std::uint32_t v) {
+        if (i != 0) emu.setReg(refs[i], v);
+    }
+
+    // IMEM as the emulator's code memory: every word that is not what is there already.
+    void put_imem() {
+        std::array<std::uint8_t, kMemSize> image;
+        emu.read(0, image.data(), image.size());
+        for (std::uint32_t at = 0; at < kMemSize; at += 4) {
+            const std::uint32_t raw = static_cast<std::uint32_t>(s.sp_[kMemSize + at]) << 24 | static_cast<std::uint32_t>(s.sp_[kMemSize + at + 1]) << 16 |
+                                      static_cast<std::uint32_t>(s.sp_[kMemSize + at + 2]) << 8 | s.sp_[kMemSize + at + 3];
+            const std::uint32_t w = scalar_word(raw).value_or(raw);
+            const std::uint8_t bytes[4] = {static_cast<std::uint8_t>(w >> 24), static_cast<std::uint8_t>(w >> 16), static_cast<std::uint8_t>(w >> 8), static_cast<std::uint8_t>(w)};
+            if (std::memcmp(image.data() + at, bytes, 4) != 0) emu.write(at, bytes, 4);
+        }
+        s.imem_written_ = false;
+    }
+
+    std::uint32_t fetch(std::uint32_t pc) const {
+        const std::size_t at = kMemSize + (pc & 0xFFC);
+        return static_cast<std::uint32_t>(s.sp_[at]) << 24 | static_cast<std::uint32_t>(s.sp_[at + 1]) << 16 | static_cast<std::uint32_t>(s.sp_[at + 2]) << 8 | s.sp_[at + 3];
+    }
+
+    // One instruction, with the delay slot's bookkeeping; false when the run ends at it (BREAK, a halt, an instruction the RSP does not have).
+    bool execute(std::uint32_t w) {
+        // where the next instruction is: a branch taken in the previous instruction goes after this one (its delay slot)
+        const bool delay = s.next_.has_value();
+        const std::uint32_t target = delay ? *s.next_ : 0;
+        s.next_.reset();
+        const std::uint32_t pc = s.pc_;
+        s.pc_ = (pc + 4) & 0xFFC;
+        bool ok = true;
+        if (scalar_word(w)) {
+            emu.setPc(pc);
+            ok = emu.step() == sl::Emulator::Status::Ok && !refused;
+            emu.setReg(refs[0], 0);
+        } else {
+            ok = make(w, pc);
+        }
+        if (delay) s.pc_ = target;
+        if (!ok) s.pc_ = pc;   // (stopped at the instruction)
+        return ok;
+    }
+
+    // The instructions the adapter makes.
+    bool make(std::uint32_t w, std::uint32_t pc) {
+        const unsigned op = w >> 26, rs = (w >> 21) & 31, rt = (w >> 16) & 31, rd = (w >> 11) & 31;
+        const std::uint32_t simm = static_cast<std::uint32_t>(sext(w & 0xFFFF, 16));
+        const std::uint32_t branch_to = pc + 4 + (simm << 2);
+        const auto branch = [&](bool taken, std::uint32_t to) {
+            if (taken) s.next_ = to & 0xFFC;
+        };
+        const std::uint32_t link = (pc + 8) & 0xFFC;
+        switch (op) {
+            case 0x00:   // SPECIAL
+                switch (w & 63) {
+                    case 0x08: branch(true, reg(rs)); return true;                                  // JR
+                    case 0x09: {                                                                    // JALR (the target is read before the link is written)
+                        const std::uint32_t to = reg(rs);
+                        set_reg(rd, link);
+                        branch(true, to);
+                        return true;
+                    }
+                    case 0x0D: s.status_ |= kHalt | kBroke; return false;                          // BREAK: the task is done
+                    default: return false;
+                }
+            case 0x01: {   // REGIMM
+                const bool lt = static_cast<std::int32_t>(reg(rs)) < 0;
+                switch (rt) {
+                    case 0x00: branch(lt, branch_to); return true;
+                    case 0x01: branch(!lt, branch_to); return true;
+                    case 0x10: set_reg(31, link); branch(lt, branch_to); return true;
+                    case 0x11: set_reg(31, link); branch(!lt, branch_to); return true;
+                    default: return false;
+                }
+            }
+            case 0x02: branch(true, (w & 0x3FF) << 2); return true;
+            case 0x03: set_reg(31, link); branch(true, (w & 0x3FF) << 2); return true;
+            case 0x04: branch(reg(rs) == reg(rt), branch_to); return true;
+            case 0x05: branch(reg(rs) != reg(rt), branch_to); return true;
+            case 0x06: branch(static_cast<std::int32_t>(reg(rs)) <= 0, branch_to); return true;
+            case 0x07: branch(static_cast<std::int32_t>(reg(rs)) > 0, branch_to); return true;
+            case 0x10:   // COP0: the SP's and the RDP's registers
+                if (rs == 0) {
+                    set_reg(rt, s.cop0(rd));
+                    return true;
+                }
+                if (rs != 4) return false;
+                s.set_cop0(rd, reg(rt));
+                if (s.imem_written_) put_imem();
+                return !(rd == 4 && (s.status_ & kHalt));   // (the RSP halted itself)
+            case 0x12:   // COP2
+                if (rs & 0x10) {
+                    s.vector_op(w);
+                    return true;
+                }
+                return move_to_or_from_vector(w);
+            case 0x32: s.vector_load(w, reg(rs)); return true;
+            case 0x3A: s.vector_store(w, reg(rs)); return true;
+            default: return false;
+        }
+    }
+
+    // MFC2 MTC2 CFC2 CTC2.
+    bool move_to_or_from_vector(std::uint32_t w) {
+        const unsigned rs = (w >> 21) & 31, rt = (w >> 16) & 31, rd = (w >> 11) & 31, e = (w >> 7) & 15;
+        switch (rs) {
+            case 0: set_reg(rt, static_cast<std::uint32_t>(sext(static_cast<std::uint32_t>((s.byte(rd, e) << 8) | s.byte(rd, e + 1)), 16))); return true;
+            case 4: {
+                const std::uint32_t t = reg(rt);
+                s.set_byte(rd, e, static_cast<std::uint8_t>(t >> 8));
+                if (e + 1 < 16) s.set_byte(rd, e + 1, static_cast<std::uint8_t>(t));
+                return true;
+            }
+            case 2: {
+                const std::uint32_t v = rd == 0 ? s.vco_ : rd == 1 ? s.vcc_ : s.vce_;
+                set_reg(rt, rd == 2 ? v : static_cast<std::uint32_t>(sext(v, 16)));
+                return true;
+            }
+            case 6: {
+                const std::uint32_t t = reg(rt);
+                if (rd == 0) s.vco_ = static_cast<std::uint16_t>(t);
+                else if (rd == 1) s.vcc_ = static_cast<std::uint16_t>(t);
+                else s.vce_ = static_cast<std::uint8_t>(t);
+                return true;
+            }
+            default: return false;
+        }
+    }
+};
+
+}  // namespace cb::emulate::pcode_cpu::rsp
+
+namespace cb::emulate::pcode_cpu {
+
+namespace sl = cb::decompile::sleigh;
+
+rsp::RunResult run(rsp::Rsp& sp, std::uint32_t pc, std::uint64_t max_steps) {
+    sl::Emulator& emu = emulator_named("mips32be.sla");
+    emu.clearStops();
+    const auto& refs = reg_refs(emu, rsp::kNames);
+    rsp::Rsp::Runner runner{sp, emu, refs};
+    // The loads and stores of the scalar unit are DMEM's; an operation of the machine the description makes that the RSP has no instruction for is refused.
+    emu.onRead([&](std::string_view space, std::uint64_t addr, unsigned size, std::uint64_t& value) {
+        if (!is_ram(space)) return false;
+        value = sp.load(static_cast<std::uint32_t>(addr), size);
+        return true;
+    });
+    emu.onWrite([&](std::string_view space, std::uint64_t addr, unsigned size, std::uint64_t value) {
+        if (!is_ram(space)) return false;
+        sp.store(static_cast<std::uint32_t>(addr), size, static_cast<std::uint32_t>(value));
+        return true;
+    });
+    emu.onUserOp([&](sl::Emulator&, const std::string& name, const std::vector<std::uint64_t>&, std::uint64_t&) {
+        if (!std::ranges::equal(name, std::string_view("setisamode"), [](char a, char b) { return (a | 32) == b; })) runner.refused = true;   // (SetISAMode marks each jump's mode: there is one)
+        return true;
+    });
+    struct Unhook {
+        sl::Emulator& e;
+        ~Unhook() {
+            e.onRead({});
+            e.onWrite({});
+            e.onUserOp({});
+        }
+    } unhook{emu};
+
+    runner.put_imem();
+    for (unsigned i = 1; i < 32; ++i) emu.setReg(refs[i], sp.r_[i]);
+    emu.setReg(refs[0], 0);
+
+    sp.pc_ = pc & 0xFFC;
+    sp.next_.reset();
+    sp.status_ &= ~(rsp::kHalt | rsp::kBroke);
+    rsp::RunResult result;
+    const auto finish = [&] {
+        for (unsigned i = 1; i < 32; ++i) sp.r_[i] = runner.reg(i);
+        return result;
+    };
+    while (result.steps < max_steps) {
+        const std::uint32_t word = runner.fetch(sp.pc_);
+        const std::uint32_t at = sp.pc_;
+        ++result.steps;
+        if (!runner.execute(word)) {
+            if (sp.status_ & rsp::kBroke) {
+                result.broke = true;
+            } else if (!(sp.status_ & rsp::kHalt)) {
+                result.fault = std::format("not an RSP instruction 0x{:08X} at 0x{:03X}", word, at);
+            } else {
+                result.fault = "halted by a write to SP_STATUS";
+            }
+            return finish();
+        }
+    }
+    result.fault = "step limit";
+    return finish();
+}
+
+}  // namespace cb::emulate::pcode_cpu

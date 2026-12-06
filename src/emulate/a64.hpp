@@ -1,15 +1,16 @@
-// emulate/a64.hpp -- AArch64 (A64) as an interpreter, to run functions of Nintendo Switch programs (small, deterministic, and it logs what a function does to the system).
+// emulate/a64.hpp -- the AArch64 (A64) machine of the Nintendo Switch lane: the address space, the registers and the Horizon kernel calls a function of a Switch program runs against
+// (small, deterministic, and it logs what a function does to the system). The instructions run on the p-code core (cpu/pcode_cpu_a64.hpp: AARCH64.sla, one emulator).
 //
 //     a64::Memory memory(regions);                       // the program's loaded pieces, shared between runs; writes go to private pages
 //     memory.map_writable(0x100000, 0x10000);            // stack, heap, thread-local storage
-//     a64::RunResult r = a64::run(memory, entry, options);   // call the function as `bl` would, run to its `ret`
+//     a64::RunResult r = pcode_cpu::run(memory, entry, options);   // call the function as `bl` would, run to its `ret`
 //
 // Every instruction of decompile/a64 the table says how to run: the integer data processing (immediate, shifted and extended register, flags, bitfields, multiplies and divides,
 // the bit and byte reversals), the branches, the loads and stores of every addressing form (pairs, exclusive, ordered), the scalar floating point of half (moves and conversions),
 // single and double precision (arithmetic, fused multiply-add, compares, conversions to and from integers and fixed point, rounding), the system register moves (nzcv, fpcr, fpsr,
-// tpidr_el0, tpidrro_el0, the counter), and the vector forms listed in a64_simd. Timing is not modelled. What is not run stops the run with its reason: an instruction without
-// semantics here ("simd: ..."), an access to an address no region holds or a write to one that is read-only ("data abort"), `brk`, `hlt` and `udf`, a system register that is not
-// modelled. `svc` calls the run's handler: it logs the Horizon kernel call (by number), and the default handler answers success (r0 = 0) after setting up what a homebrew
+// tpidr_el0, tpidrro_el0, the counter), and the Advanced SIMD forms. Timing is not modelled. What is not run stops the run with its reason: an instruction without semantics ("not
+// run"), an access to an address no region holds or a write to one that is read-only ("data abort"), `brk`, `hlt` and `udf`, a system register that is not modelled. `svc` calls
+// the run's handler: it logs the Horizon kernel call (by number), and the default handler answers success (r0 = 0) after setting up what a homebrew
 // program asks of the kernel first (the heap size, the main thread handle, the system tick); ExitProcess, ExitThread and Break end the run.
 #pragma once
 
@@ -114,11 +115,8 @@ public:
     SvcHandler svc;
     std::vector<SvcCall> calls;        // the kernel calls so far
 
-    // Execute the instruction at pc. nullopt: it ran. A string: why the run cannot go on.
-    std::optional<std::string> step();
-
-    // The exclusive monitor (a load-exclusive sets it to its address, a store-exclusive to that address succeeds once, clrex clears it): the one engine/pcode_cpu_a64 keeps
-    // when it runs the exclusives on the description and the rest here.
+    // The exclusive monitor (a load-exclusive sets it to its address, a store-exclusive to that address succeeds once, clrex clears it): the one cpu/pcode_cpu_a64 keeps when it
+    // runs the exclusives on the description and the rest itself.
     bool monitor_set() const { return monitor_set_; }
     std::uint64_t monitor_address() const { return monitor_; }
     void set_monitor(bool set, std::uint64_t address) {
@@ -139,7 +137,7 @@ struct RunOptions {
     std::uint64_t tpidr_el0 = 0, tpidrro_el0 = 0;
     std::uint64_t max_steps = kMaxSteps;
     SvcHandler svc;                        // default: Horizon (see horizon_svc)
-    std::function<void(const Registers&)> on_instruction;
+    std::function<void(const Registers&)> on_instruction;   // called with the registers before each instruction runs
 };
 
 enum class End : std::uint8_t { Return, Stopped, Limit };
@@ -152,9 +150,6 @@ struct RunResult {
     std::vector<SvcCall> calls;
     std::string exit() const;              // "return" | "stopped: <why>" | "limit"
 };
-
-// Call the function at `entry` as `bl` would and run it until it returns (ret to kReturnAddress), stops or takes `max_steps` instructions.
-RunResult run(Memory& memory, std::uint64_t entry, const RunOptions& options = {});
 
 // The Horizon kernel's calls by number ("SendSyncRequest" for 0x21; empty for a number not named).
 std::string_view svc_name(std::uint32_t number);

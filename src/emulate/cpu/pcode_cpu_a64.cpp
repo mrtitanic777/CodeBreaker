@@ -19,6 +19,7 @@
 #include "decompile/a64.hpp"
 #include "decompile/engine/pcode_emulator.hh"
 #include "emulate/cpu/pcode_cpu_internal.hpp"
+#include "emulate/cpu/pcode_cpu_a64_abort.hpp"
 #include "emulate/cpu/pcode_cpu_a64_fp.hpp"
 #include "emulate/cpu/pcode_cpu_a64_stops.hpp"
 #include "emulate/cpu/pcode_cpu_a64_vec.hpp"
@@ -41,7 +42,7 @@ constexpr u64 kProbeCode = 0x100000;
 
 // Where an instruction runs: on the emulator (the description, with the lane library's operations behind its named ones), or in this file (what the lane keeps as its own semantics:
 // the kernel call, the system registers, the stops, the instructions that change nothing).
-enum class Kind : std::uint8_t { Emu, Nop, Clrex, DcZva, Svc, Mrs, Msr, Stop, Fp, Unpredictable, SubCarry, RoundConvert, FixedConvert, Fused, StorePair, VecNative, SignedDivide, CasPair };
+enum class Kind : std::uint8_t { Emu, Nop, Clrex, DcZva, Svc, Mrs, Msr, Stop, Fp, Unpredictable, SubCarry, RoundConvert, FixedConvert, Fused, StorePair, VecNative, SignedDivide, CasPair, ArmFloat };
 
 // What is done around the emulator's step where the description makes the result differently from the manual and the own core: WSignExtend: a sign-extending load into a W
 // register is zero extended to 32 bits (the description extends to 64); ResultInRn: SRHADD puts its result in Rn, not Rd; SourceInRd: the scalar SQSHRN and SQSHRUN read their
@@ -60,6 +61,7 @@ struct Route {
     std::uint8_t dest_bytes = 16;   // the width of the vector register(s) the instruction writes first (a scalar or 64-bit result zeroes the rest of the register: the description does not always)
     std::uint8_t dest_regs = 0;     // how many registers from Rd (0: it writes none, or all of them)
     std::int8_t nan_form = -1;      // a floating-point lane operation whose NaN lanes are the lane's, not the description's (a64fp::host_lanes' form), or -1
+    std::int8_t arm_shape = -1;     // Kind::ArmFloat: the form of a64fp::arm_float_lanes
     bool v_rt2 = false;          // ... and Rt2
     std::uint8_t element = 0;    // the bytes of one element of a data access made of several in ascending order (a pair, a structure, a compare-and-swap pair); 0: one access
     std::uint8_t partial = 0;    // what a load leaves of the elements before a failing one: 1: the first register of a pair, 2: the first vector register of a pair, 3: the registers of a structure
@@ -246,7 +248,7 @@ Route make_route(u32 w, const std::string& description_text, bool everything) {
             break;
         case da::Op::SimdTwoMisc: case da::Op::SimdScalarTwoMisc:   // (the rounding and the float-to-integer conversions: the emulator's cast gives 0, its rounding is not the lane's)
             r.v = true;
-            if ((insn->mnemonic.starts_with("frint") && insn->mnemonic.size() == 6) ||
+            if ((insn->mnemonic.starts_with("frint") && insn->mnemonic.size() == 6) || insn->mnemonic == "fsqrt" ||
                 (insn->mnemonic.starts_with("fcvt") && insn->mnemonic.size() == 6 && std::string_view("nmapz").find(insn->mnemonic[4]) != std::string_view::npos &&
                  (insn->mnemonic[5] == 's' || insn->mnemonic[5] == 'u')))
                 r.kind = Kind::RoundConvert;
@@ -264,6 +266,11 @@ Route make_route(u32 w, const std::string& description_text, bool everything) {
             if (insn->mnemonic == "fmla" || insn->mnemonic == "fmls") r.kind = Kind::Fused;
             else if (insn->mnemonic == "fadd" || insn->mnemonic == "fsub" || insn->mnemonic == "fmul" || insn->mnemonic == "fdiv" || insn->mnemonic == "fabd")
                 r.nan_form = insn->op == da::Op::SimdThree ? 0 : insn->op == da::Op::SimdByElem ? 1 : 3;
+            if (insn->op == da::Op::SimdThree && bits(21, 1) != 0) {   // (the maximum, minimum and pairwise forms of singles and doubles: Arm's NaN rules)
+                const std::string_view mn = insn->mnemonic;
+                if (mn == "fmax" || mn == "fmin" || mn == "fmaxnm" || mn == "fminnm") r.kind = Kind::ArmFloat, r.arm_shape = 0;
+                else if (mn == "fmaxp" || mn == "fminp" || mn == "fmaxnmp" || mn == "fminnmp" || mn == "faddp") r.kind = Kind::ArmFloat, r.arm_shape = 1;
+            }
             if (a64vec::takes(insn->mnemonic, false, false, insn->op != da::Op::SimdThree)) r.kind = Kind::VecNative;   // (SMAXP, SQRDMULH by element)
             if (insn->op == da::Op::SimdThree && insn->mnemonic == "srhadd") r.fix = Fix::ResultInRn;
             destination_of(description_text, r);
@@ -277,6 +284,11 @@ Route make_route(u32 w, const std::string& description_text, bool everything) {
         case da::Op::SimdTable: case da::Op::SimdAcross: case da::Op::SimdCopy:
         case da::Op::SimdScalarPair: case da::Op::SimdScalarCopy:
             r.v = true;
+            if (bits(29, 1) != 0 && (insn->op == da::Op::SimdAcross || insn->op == da::Op::SimdScalarPair)) {   // (the floating-point reductions of singles and doubles: Arm's NaN rules)
+                const std::string_view mn = insn->mnemonic;
+                if (insn->op == da::Op::SimdAcross && (mn == "fmaxv" || mn == "fminv" || mn == "fmaxnmv" || mn == "fminnmv")) r.kind = Kind::ArmFloat, r.arm_shape = 3;
+                if (insn->op == da::Op::SimdScalarPair && (mn == "faddp" || mn == "fmaxp" || mn == "fminp" || mn == "fmaxnmp" || mn == "fminnmp")) r.kind = Kind::ArmFloat, r.arm_shape = 2;
+            }
             destination_of(description_text, r);   // (the description does not always zero what a 64-bit or scalar result leaves of the register)
             break;
         default: break;
@@ -373,42 +385,34 @@ void reset_a64_share() {
     g_share = {};
 }
 
-A64End run_a64(ea::Cpu& cpu, u64 max_steps, bool description_only) {
+A64End run_a64(ea::Cpu& cpu, u64 max_steps, bool description_only, const std::function<void(const ea::Registers&)>& on_instruction) {
     sl::Emulator& emu = emulator_named("AARCH64.sla");
     const Refs& R = refs_of(emu);
     ea::Memory& memory = cpu.memory();
     ea::Registers& regs = cpu.regs;
 
-    // The data accesses of the instruction being run: the lowest address reached, the lowest one Memory did not answer (and whether it was a store), and, for an instruction that
-    // stores in more than one access, what each store replaced (so a failing instruction leaves only the stores before the failing element, as the architecture's order has it).
+    // The data accesses of the instruction being run: whether Memory refused one, and, for an instruction that stores in more than one access, what each store replaced (so a
+    // failing instruction is made again from the memory it found, and leaves only the stores before the failing element, as the architecture's order has it).
     struct Stored {
-        u64 addr, value, before;
+        u64 addr, before;
         unsigned size;
     };
-    bool failed = false, fail_is_store = false, journal_on = false;
-    u64 lowest = ~u64{0}, fail_lowest = ~u64{0};
+    bool failed = false, journal_on = false;
     std::vector<Stored> journal;
     emu.onRead([&](std::string_view space, u64 addr, unsigned size, u64& value) {
         if (!is_ram(space)) return false;
-        lowest = std::min(lowest, addr);
         if (!memory.read(addr, size, value)) {
             failed = true;
             value = 0;
-            if (addr < fail_lowest) fail_lowest = addr, fail_is_store = false;
         }
         return true;
     });
     emu.onWrite([&](std::string_view space, u64 addr, unsigned size, u64 value) {
         if (!is_ram(space)) return false;
-        lowest = std::min(lowest, addr);
         u64 before = 0;
         if (journal_on) memory.read(addr, size, before);
-        if (!memory.write(addr, size, value)) {
-            failed = true;
-            if (addr < fail_lowest) fail_lowest = addr, fail_is_store = true;
-        } else if (journal_on) {
-            journal.push_back({addr, value, before, size});
-        }
+        if (!memory.write(addr, size, value)) failed = true;
+        else if (journal_on) journal.push_back({addr, before, size});
         return true;
     });
     // the exclusive monitor is the own core's (the description leaves it to the machine); the other operations (the barriers, hints) change nothing
@@ -482,8 +486,8 @@ A64End run_a64(ea::Cpu& cpu, u64 max_steps, bool description_only) {
     };
 
     A64End end;
-    u64 emu_steps = 0, adapter_steps = 0, own_steps = 0;
-    std::map<std::string, u64> own_counts;   // (what the own core was handed, by mnemonic: the data aborts)
+    u64 emu_steps = 0, adapter_steps = 0, replayed_steps = 0;
+    std::map<std::string, u64> replayed_counts;   // (the instructions made again after a refused access, by mnemonic)
     const auto hex = [](u64 v) { return std::format("{:#x}", v); };
     while (true) {
         if (regs.pc == ea::kReturnAddress) {
@@ -494,6 +498,10 @@ A64End run_a64(ea::Cpu& cpu, u64 max_steps, bool description_only) {
             end.end = ea::End::Limit;
             break;
         }
+        if (on_instruction) {   // (the registers as the instruction finds them)
+            ensure_cpu();
+            on_instruction(regs);
+        }
         const u64 pc = regs.pc;
         std::uint8_t code[4];
         if (!memory.read_bytes(pc, 4, code)) {
@@ -502,9 +510,10 @@ A64End run_a64(ea::Cpu& cpu, u64 max_steps, bool description_only) {
             break;
         }
         const u32 word = static_cast<u32>(code[0]) | static_cast<u32>(code[1]) << 8 | static_cast<u32>(code[2]) << 16 | static_cast<u32>(code[3]) << 24;
+        const bool default_nan = ((regs.fpcr >> 25) & 1) != 0;   // (FPCR.DN: every NaN result is the default NaN)
         const Route* route = &route_for(word, emu, description_only);
         const unsigned rd = word & 31, rn = (word >> 5) & 31, rt2 = (word >> 10) & 31, rs = (word >> 16) & 31;
-        bool replay = false;   // a data access nothing answers: the own core makes the abort and its partial effects
+        bool replay = false;   // a data access nothing answers: the instruction is made again access by access, for the abort and its partial effects
         switch (route->kind) {
             case Kind::Nop:
                 regs.pc += 4;
@@ -608,7 +617,7 @@ A64End run_a64(ea::Cpu& cpu, u64 max_steps, bool description_only) {
                 (void)group;
                 switch (route->op) {
                     case da::Op::Fp1Src: case da::Op::Fp2Src: case da::Op::Fp3Src:
-                        write_v(emu, R.q[rd], {a64fp::scalar_result(word, emu.reg(R.q[rn]), emu.reg(R.q[rs]), emu.reg(R.q[ra])), 0});
+                        write_v(emu, R.q[rd], {a64fp::scalar_result(word, emu.reg(R.q[rn]), emu.reg(R.q[rs]), emu.reg(R.q[ra]), default_nan), 0});
                         break;
                     default: {   // (the conversions between the files)
                         u64 out = 0;
@@ -634,7 +643,7 @@ A64End run_a64(ea::Cpu& cpu, u64 max_steps, bool description_only) {
                 std::memcpy(in, &src.lo, 8);
                 std::memcpy(in + 8, &src.hi, 8);
                 std::size_t bytes = 0;
-                if (!a64fp::round_convert(word, route->mnemonic, route->op == da::Op::SimdScalarTwoMisc, in, out, bytes)) {
+                if (!a64fp::round_convert(word, route->mnemonic, route->op == da::Op::SimdScalarTwoMisc, in, out, bytes, default_nan)) {
                     end.end = ea::End::Stopped;
                     end.reason = "round_convert refused " + std::string(route->mnemonic);
                     break;
@@ -651,7 +660,7 @@ A64End run_a64(ea::Cpu& cpu, u64 max_steps, bool description_only) {
                 ++adapter_steps;
                 continue;
             }
-            case Kind::FixedConvert: case Kind::Fused: case Kind::VecNative: {
+            case Kind::FixedConvert: case Kind::Fused: case Kind::VecNative: case Kind::ArmFloat: {
                 ensure_emu(true);
                 ea::V128 vn, vm, vd;
                 read_v(emu, R.q[rn], vn);
@@ -668,7 +677,8 @@ A64End run_a64(ea::Cpu& cpu, u64 max_steps, bool description_only) {
                 const bool scalar = route->op == da::Op::SimdScalarShift || route->op == da::Op::SimdScalarByElem;
                 const bool ok = route->kind == Kind::FixedConvert ? a64fp::fixed_convert(word, route->mnemonic, scalar, n16, out, bytes)
                               : route->kind == Kind::VecNative    ? a64vec::run(word, route->mnemonic, n16, m16, d16, out, bytes)
-                                                                  : a64fp::fused_lanes(word, route->mnemonic, route->op == da::Op::SimdThree ? 0 : scalar ? 2 : 1, n16, m16, d16, out, bytes);
+                              : route->kind == Kind::ArmFloat     ? a64fp::arm_float_lanes(word, route->mnemonic, route->arm_shape, n16, m16, out, bytes, default_nan)
+                                                                  : a64fp::fused_lanes(word, route->mnemonic, route->op == da::Op::SimdThree ? 0 : scalar ? 2 : 1, n16, m16, d16, out, bytes, default_nan);
                 if (!ok) {
                     end.end = ea::End::Stopped;
                     end.reason = "the lane refused " + std::string(route->mnemonic);
@@ -831,7 +841,7 @@ A64End run_a64(ea::Cpu& cpu, u64 max_steps, bool description_only) {
                     g_cpu = false;
                     continue;
                 }
-                replay = true;   // (a data access nothing answers: the own core makes the abort)
+                replay = true;   // (a data access nothing answers)
                 break;
             }
             case Kind::Emu: {
@@ -884,9 +894,12 @@ A64End run_a64(ea::Cpu& cpu, u64 max_steps, bool description_only) {
                 emu.setPc(pc);
                 pcode_ops::set_a64_word(word);
                 failed = false;
+                journal.clear();
+                journal_on = route->multi_store || (route->mem && route->v);
                 const sl::Emulator::Status status = emu.step();
+                journal_on = false;
                 if (route->nan_check && status == sl::Emulator::Status::Ok && !failed && a64fp::is_nan_result((word >> 22) & 3, emu.reg(R.q[rd])))   // (a NaN result: the lane's, not the description's)
-                    write_v(emu, R.q[rd], {a64fp::scalar_result(word, fn, fm, 0), 0});
+                    write_v(emu, R.q[rd], {a64fp::scalar_result(word, fn, fm, 0, default_nan), 0});
                 if (route->nan_form >= 0 && status == sl::Emulator::Status::Ok && !failed) {   // a NaN lane in the result: the lane's host arithmetic gives the whole result
                     ea::V128 result;
                     read_v(emu, R.q[rd], result);
@@ -901,7 +914,7 @@ A64End run_a64(ea::Cpu& cpu, u64 max_steps, bool description_only) {
                         std::memcpy(m16, &lane_m.lo, 8);
                         std::memcpy(m16 + 8, &lane_m.hi, 8);
                         std::size_t bytes = 0;
-                        if (a64fp::host_lanes(word, route->mnemonic, route->nan_form, n16, m16, out, bytes)) {
+                        if (a64fp::host_lanes(word, route->mnemonic, route->nan_form, n16, m16, out, bytes, default_nan)) {
                             ea::V128 fixed;
                             std::memcpy(&fixed.lo, out, 8);
                             std::memcpy(&fixed.hi, out + 8, 8);
@@ -939,20 +952,28 @@ A64End run_a64(ea::Cpu& cpu, u64 max_steps, bool description_only) {
                     else emu.setReg(saved[i].ref, saved[i].lo);
                 }
                 emu.setReg(R.xzr, 0);
+                for (auto it = journal.rbegin(); it != journal.rend(); ++it) memory.write(it->addr, it->size, it->before);   // (the stores made before the refusal are put back)
+                if (!failed) {   // (the description stopped for another reason: the instruction is not run)
+                    end.end = ea::End::Stopped;
+                    end.reason = "the description does not run it at " + hex(pc);
+                    break;
+                }
                 replay = true;
                 break;
             }
         }
         if (!replay) break;   // (a stop)
-        if (description_only) {   // (a test of the description and the operations behind it: nothing is handed to the own core)
+        if (description_only) {   // (a test of the description and the operations behind it: no instruction is made again)
             end.end = ea::End::Stopped;
             end.reason = "the description does not run it";
             break;
         }
         ensure_cpu();
-        ++own_steps;
-        ++own_counts[std::string(route->mnemonic)];
-        const std::optional<std::string> why = cpu.step();
+        ++replayed_steps;
+        ++replayed_counts[std::string(route->mnemonic)];
+        ++cpu.steps;
+        const std::optional<da::Insn> insn = da::decode_word(word, pc);
+        const std::optional<std::string> why = insn && a64abort::handles(insn->op) ? a64abort::run(cpu, *insn) : std::optional<std::string>("not a memory instruction at " + hex(pc));
         g_emu = false;
         v_emu = false;
         if (why) {
@@ -965,9 +986,9 @@ A64End run_a64(ea::Cpu& cpu, u64 max_steps, bool description_only) {
     {
         const std::lock_guard guard(g_share_lock);
         g_share.emulator += emu_steps;
-        g_share.own_core += own_steps;
+        g_share.replayed += replayed_steps;
         g_share.adapter += adapter_steps;
-        for (const auto& [name, n] : own_counts) g_share.own_core_by_mnemonic[name] += n;
+        for (const auto& [name, n] : replayed_counts) g_share.replayed_by_mnemonic[name] += n;
         for (const auto& [name, n] : emu.unimplementedOps()) g_share.unimplemented[name] = std::max(g_share.unimplemented[name], n);
     }
     return end;
@@ -986,17 +1007,13 @@ ea::RunResult run(ea::Memory& memory, u64 entry, const ea::RunOptions& options) 
     cpu.regs.tpidrro_el0 = options.tpidrro_el0;
     cpu.svc = options.svc ? options.svc : ea::SvcHandler(ea::horizon_svc);
     ea::RunResult out;
-    const A64End end = run_a64(cpu, options.max_steps);
+    const A64End end = run_a64(cpu, options.max_steps, false, options.on_instruction);
     out.end = end.end;
     out.reason = end.reason;
     out.regs = cpu.regs;
     out.steps = cpu.steps;
     out.calls = std::move(cpu.calls);
     return out;
-}
-
-ea::RunResult call(ea::Memory& memory, u64 entry, const ea::RunOptions& options) {
-    return enabled() && !options.on_instruction ? pcode_cpu::run(memory, entry, options) : ea::run(memory, entry, options);   // (a trace of every instruction is the own core's)
 }
 
 }  // namespace cb::emulate::pcode_cpu

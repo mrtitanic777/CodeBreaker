@@ -1,7 +1,8 @@
-// emulate/sh2_test.cpp -- the SH-2 interpreter: expected values worked out by hand from the SH7604 manual (the carry and overflow of ADDC
+// emulate/sh2_test.cpp -- the SH-2 on the p-code core (emulate/cpu/pcode_cpu_sh.cpp): expected values worked out by hand from the SH7604 manual (the carry and overflow of ADDC
 // ADDV SUBC, the long and the 64-bit multiplies, MAC.W and its saturation, the 16-step unsigned division, the divide unit on the chip),
 // delay slots (the slot runs, a slot that cannot is refused), addressing, faults, and the device log.
 #include "emulate/sh2.hpp"
+#include "emulate/cpu/pcode_cpu.hpp"
 
 #include <format>
 
@@ -24,7 +25,7 @@ struct Machine {
         const Bytes code = cb::source::sh2_test::assemble(std::string(".org 0x06000000\n") + std::string(body));
         bus.load(kCode, code);
     }
-    sh2::RunResult run(const sh2::RunOptions& options = {}) { return sh2::run(bus, kCode, options); }
+    sh2::RunResult run(const sh2::RunOptions& options = {}) { return cb::emulate::pcode_cpu::run(bus, kCode, options); }
 };
 
 sh2::RunOptions args(std::uint32_t r4, std::uint32_t r5 = 0, std::uint32_t r6 = 0, std::uint32_t r7 = 0) {
@@ -341,7 +342,7 @@ CB_TEST("emulate.sh2.faults_and_limits", [] {
     // a function that is entered where there is no RAM
     Machine m;
     m.load("rts\nnop");
-    CB_CHECK_EQ(sh2::run(m.bus, 0x07000000).exit(), std::string("stopped: bus error at 07000000"));
+    CB_CHECK_EQ(cb::emulate::pcode_cpu::run(m.bus, 0x07000000).exit(), std::string("stopped: bus error at 07000000"));
     // the run starts as a call does: PR is the return address, SP and the arguments are set
     sh2::RunOptions o = args(11, 22, 33, 44);
     o.s[0] = 55;

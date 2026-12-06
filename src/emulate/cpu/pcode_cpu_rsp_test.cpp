@@ -1,6 +1,6 @@
-// Tests of the RSP interpreter (emulate/rsp) on small microcode assembled by decompile/mips (Variant::Rsp): the scalar unit and its delay
+// Tests of the RSP on the p-code emulator (emulate/cpu/pcode_cpu_rsp) on small microcode assembled by decompile/mips (Variant::Rsp): the scalar unit and its delay
 // slots, a vector load / multiply-accumulate / store, the flags, the divide unit, the DMA and the RDP's hand-off, and how a run ends.
-#include "emulate/rsp.hpp"
+#include "emulate/cpu/pcode_cpu_rsp.hpp"
 
 #include <string>
 #include <vector>
@@ -8,10 +8,10 @@
 #include "core/testing.hpp"
 #include "decompile/mips.hpp"
 
-namespace cb::emulate::rsp {
+namespace cb::emulate::pcode_cpu::rsp {
 namespace {
 
-namespace m = decompile::mips;
+namespace m = cb::decompile::mips;
 
 // SP memory (DMEM, IMEM) with `lines` assembled into IMEM from its start, and an RDRAM of 64 KB.
 struct Machine {
@@ -43,7 +43,7 @@ CB_TEST("emulate.rsp.scalar_code_its_delay_slots_and_break", [] {
                 "sw $t1, 0x100($zero)",       // (the delay slot runs each time)
                 "break"});
     Rsp sp(mc.sp, mc.rdram);
-    const RunResult r = sp.run(0);
+    const RunResult r = run(sp, 0);
     CB_CHECK(r.broke);
     CB_CHECK(!r.fault);
     CB_CHECK_EQ(sp.gpr(9), 15u);
@@ -67,7 +67,7 @@ CB_TEST("emulate.rsp.vectors_load_multiply_accumulate_and_store", [] {
         mc.put16(16 + i * 2, static_cast<std::uint16_t>(i == 7 ? 0xFFFF : 3));   // 3 3 3 3 3 3 3 -1
     }
     Rsp sp(mc.sp, mc.rdram);
-    CB_CHECK(sp.run(0).broke);
+    CB_CHECK(run(sp, 0).broke);
     for (unsigned i = 0; i < 8; ++i) CB_CHECK_EQ(mc.dmem16(32 + i * 2), (i + 1) * 3);
     // VADDC: only 8 + 0xFFFF carries out of 16 bits; VLT then clears VCO, so the read of VCO after VLT is 0
     CB_CHECK_EQ(sp.gpr(8), 0u);
@@ -86,7 +86,7 @@ CB_TEST("emulate.rsp.fractions_clamp_and_the_accumulator_keeps_48_bits", [] {
     mc.put16(0, 0x4000);   // 0.5
     mc.put16(2, 0x8000);   // -1.0: -1 * -1 = 1.0 does not fit a signed fraction
     Rsp sp(mc.sp, mc.rdram);
-    CB_CHECK(sp.run(0).broke);
+    CB_CHECK(run(sp, 0).broke);
     CB_CHECK_EQ(sp.vr(2)[0], 0x2000);   // 0.25
     CB_CHECK_EQ(sp.vr(2)[1], 0x7FFF);   // clamped
     CB_CHECK_EQ(sp.vr(3)[0], 0x4000);   // 0.5
@@ -105,7 +105,7 @@ CB_TEST("emulate.rsp.the_divide_unit", [] {
     mc.put16(0, 2);
     mc.put16(2, 0);
     Rsp sp(mc.sp, mc.rdram);
-    CB_CHECK(sp.run(0).broke);
+    CB_CHECK(run(sp, 0).broke);
     // the result is about 2^31 / x: 1/2 is 0x3FFFE000 (the table's first entry saturates), its low half in lane 0, its high half in lane 1
     CB_CHECK_EQ(sp.vr(2)[0], 0xE000);
     CB_CHECK_EQ(sp.vr(2)[1], 0x3FFF);
@@ -141,7 +141,7 @@ CB_TEST("emulate.rsp.dma_and_the_rdp_hand_off", [] {
         lists.push_back(end);
         xbus = x;
     };
-    CB_CHECK(sp.run(0).broke);
+    CB_CHECK(run(sp, 0).broke);
     CB_CHECK_EQ(mc.sp[0x200], 0xA0);
     CB_CHECK_EQ(mc.sp[0x20F], 0xAF);
     CB_CHECK_EQ(mc.rdram[0x2000], 0xA0);
@@ -153,15 +153,15 @@ CB_TEST("emulate.rsp.dma_and_the_rdp_hand_off", [] {
 CB_TEST("emulate.rsp.a_run_ends_at_a_fault_or_the_step_limit", [] {
     Machine spin({"j 0x04001000", "nop"});
     Rsp a(spin.sp, spin.rdram);
-    const RunResult r = a.run(0, 1000);
+    const RunResult r = run(a, 0, 1000);
     CB_CHECK(!r.broke);
     CB_CHECK_EQ(*r.fault, std::string("step limit"));
     Machine bad({"nop"});
     bad.sp[kMemSize + 4] = 0x00;   // mult $zero, $zero ... : not an RSP instruction
     bad.sp[kMemSize + 7] = 0x18;
     Rsp b(bad.sp, bad.rdram);
-    const RunResult f = b.run(0);
+    const RunResult f = run(b, 0);
     CB_CHECK(f.fault && f.fault->starts_with("not an RSP instruction"));
 });
 
-}  // namespace cb::emulate::rsp
+}  // namespace cb::emulate::pcode_cpu::rsp

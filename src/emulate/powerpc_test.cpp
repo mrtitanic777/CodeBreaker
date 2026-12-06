@@ -12,6 +12,7 @@
 //  - Stop is cb::emulate::powerpc::Fault carrying a StopReason; a Machine that cannot hold its regions throws it from the
 //    constructor.
 #include "emulate/powerpc.hpp"
+#include "emulate/cpu/pcode_cpu_ppc.hpp"
 
 #include <bit>
 #include <cmath>
@@ -19,6 +20,7 @@
 #include "core/testing.hpp"
 
 namespace p = cb::emulate::powerpc;
+namespace po = cb::emulate::pcode_ops_ppc;
 using cb::Bytes;
 
 namespace {
@@ -50,14 +52,14 @@ constexpr std::uint32_t kBase = 0x10000000;
 struct One {
     p::Machine m;
     One() { m.pc = kBase; }
-    void run(std::uint32_t w) { p::step(m, w); }
+    void run(std::uint32_t w) { cb::emulate::pcode_cpu::step(po::Flavor::AltiVec, m, w); }
 };
 
 p::RunResult run_words(std::initializer_list<std::uint32_t> words, std::initializer_list<std::uint64_t> args = {},
                        const p::RunOptions& o = {}) {
     const p::Region r = code(kBase, words);
     const std::vector<std::uint64_t> a(args);
-    return p::run(std::span<const p::Region>(&r, 1), kBase, a, o);
+    return cb::emulate::pcode_cpu::run(std::span<const p::Region>(&r, 1), kBase, a, o);
 }
 
 }  // namespace
@@ -445,7 +447,7 @@ CB_TEST("emulate.powerpc.faults", [] {
         }
     };
     CB_CHECK(stops(0x44000002, p::StopReason::Syscall));                // sc
-    CB_CHECK(stops(0x10000000, p::StopReason::Unsupported));            // a vector instruction
+    CB_CHECK(stops(0x7C000124, p::StopReason::Unsupported));            // mtmsr r0: privileged
     CB_CHECK(stops(D(3, 31, 0, 0), p::StopReason::Trap));               // twi 31,r0,0: always
     One a;
     a.run(D(3, 0, 0, 0));                                                // twi 0: never
@@ -490,9 +492,11 @@ CB_TEST("emulate.powerpc.run_stops_with_a_reason", [] {
     CB_CHECK_EQ(sc.exit_text(), "exception:syscall");
     const auto aligned = run_words({LI(3, 0x1001), MTCTR(3), 0x4E800420});     // bctr to an odd address (the low bits drop)
     CB_CHECK_EQ(aligned.exit_text(), "exception:invalid");
-    const auto vector = run_words({0x10000000});
-    CB_CHECK_EQ(vector.exit_text(), "exception:unsupported");
-    CB_CHECK(vector.stopped == p::StopReason::Unsupported);
+    const auto privileged = run_words({0x7C000124});                          // mtmsr r0
+    CB_CHECK_EQ(privileged.exit_text(), "exception:unsupported");
+    CB_CHECK(privileged.stopped == p::StopReason::Unsupported);
+    const auto vector = run_words({0x10000000});                               // vaddubm v0,v0,v0 runs, then off the end into zeros
+    CB_CHECK_EQ(vector.exit_text(), "exception:invalid");
 });
 
 CB_TEST("emulate.powerpc.run_registers_at_entry_and_saved", [] {
@@ -648,7 +652,7 @@ CB_TEST("emulate.powerpc.record", [] {
     const p::Region r = code(kBase, {D(15, 4, 0, 0x6000), LI(5, 0x55), D(38, 5, 4, 3), X(31, 12, 8, 0, 339), B(0x10010000 - (kBase + 16), true),
                                      X(31, 12, 8, 0, 467), kBlr});
     const std::vector<std::uint64_t> args{11};
-    const cb::emulate::Run run = p::recorded(std::span<const p::Region>(&r, 1), kBase, args, o);
+    const cb::emulate::Run run = p::record(cb::emulate::pcode_cpu::run(std::span<const p::Region>(&r, 1), kBase, args, o));
     CB_CHECK_EQ(run.ended(), "ret");
     CB_CHECK(run.endian == cb::emulate::Endian::Big);
     CB_CHECK(!run.truncated);
@@ -671,5 +675,5 @@ CB_TEST("emulate.powerpc.record", [] {
     CB_CHECK_EQ(std::any_cast<const p::RunResult&>(run.raw).steps, 7u);
     // a function that does not hand r14 back is not kept
     const p::Region bad = code(kBase, {LI(14, 1), kBlr});
-    CB_CHECK(!p::recorded(std::span<const p::Region>(&bad, 1), kBase).kept());
+    CB_CHECK(!p::record(cb::emulate::pcode_cpu::run(std::span<const p::Region>(&bad, 1), kBase)).kept());
 });

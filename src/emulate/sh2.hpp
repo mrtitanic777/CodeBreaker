@@ -5,9 +5,7 @@
 //     bus.add_ram(0x06000000, 0x100000);               // a region; the machine says where its memory is (the Saturn's, the 32X's)
 //     bus.load(0x06004000, program);                   // the program as it lies in memory
 //     bus.map(0x05FE0000, 0x05FEFFFF, read, write);    // a device range: every access is logged, the callbacks answer
-//     sh2::Cpu cpu(bus);
-//     cpu.step();                                      // one instruction (a delayed branch and its delay slot are one step)
-//     sh2::RunResult r = sh2::run(bus, entry, {.a = {1, 2, 3, 4}});   // call a function as JSR would: run to its RTS
+//     sh2::RunResult r = emulate::pcode_cpu::run(bus, entry, {.a = {1, 2, 3, 4}});   // call a function as JSR would: run to its RTS (cpu/pcode_cpu.hpp)
 //
 // Every instruction decompile/sh2 decodes, run as the SH7604 runs it:
 //
@@ -195,66 +193,7 @@ struct Fault {
     std::string text() const;
 };
 
-class Cpu {
-public:
-    explicit Cpu(Bus& bus);
-
-    std::array<std::uint32_t, 16> r{};
-    std::uint32_t pc = 0;                      // the instruction about to run
-    std::uint32_t pr = 0, gbr = 0, vbr = 0;
-    std::uint32_t mach = 0, macl = 0;
-    std::uint32_t sr = 0xF0;                   // interrupts masked, as a reset leaves it
-    std::uint64_t steps = 0;                   // instructions executed (a delay slot counts)
-
-    // The SH-4's (Variant::Sh4); sr then starts as a reset leaves it, 0x700000F0.
-    std::uint32_t ssr = 0, spc = 0, sgr = 0, dbr = 0;
-    std::array<std::uint32_t, 8> bank{};       // R0-R7 of the register bank SR.RB does not select (r0_bank..r7_bank to LDC and STC)
-    std::uint32_t fpscr = 0, fpul = 0;
-    std::array<std::array<std::uint32_t, 16>, 2> fp{};   // the two banks of floats: fp[FPSCR.FR] is FR0-FR15, the other XF0-XF15 (bit patterns)
-
-    bool sh4() const { return sh4_; }
-    std::uint32_t fr(unsigned n) const { return fp[(fpscr & fpscr::FR) != 0 ? 1 : 0][n & 15]; }
-    std::uint32_t xf(unsigned n) const { return fp[(fpscr & fpscr::FR) != 0 ? 0 : 1][n & 15]; }
-    // Write SR as LDC does: the bits the SH-4 keeps, with R0-R7 swapped with the other bank when RB changes.
-    void set_sr(std::uint32_t value);
-    bool t() const { return (sr & sr::T) != 0; }
-
-    // Execute the instruction at pc (with its delay slot when it has one). nullopt: it ran. A Fault: it did not finish.
-    std::optional<Fault> step();
-
-    Bus& bus() { return *bus_; }
-
-private:
-    // What an instruction does to the flow: nothing, a branch (taken now), or a branch after the delay slot.
-    struct Flow {
-        bool taken = false;
-        bool delayed = false;
-        std::uint32_t target = 0;
-        bool restore_sr = false;   // RTE (SH-4): SR comes back from SSR after the delay slot, which runs in the handler's register bank
-        std::uint32_t new_sr = 0;
-    };
-    std::optional<Fault> execute(std::uint16_t word, std::uint32_t at, bool in_slot, Flow& flow);
-    std::optional<Fault> load(std::uint32_t at, std::uint32_t address, unsigned size, std::uint32_t& value);
-    std::optional<Fault> store(std::uint32_t at, std::uint32_t address, unsigned size, std::uint32_t value);
-    void div1(unsigned rm, unsigned rn);
-    std::optional<Fault> mac_w(std::uint32_t at, unsigned rm, unsigned rn);
-    std::optional<Fault> mac_l(std::uint32_t at, unsigned rm, unsigned rn);
-    void set_t(bool v) { sr = v ? (sr | sr::T) : (sr & ~sr::T); }
-
-    // The SH-4's instructions (emulate/sh4.cpp): handled = false leaves the word to the SH-2's code.
-    struct Sh4Outcome {
-        bool handled = false;
-        std::optional<Fault> fault;
-    };
-    Sh4Outcome execute_sh4(std::uint16_t word, std::uint32_t at, bool in_slot, Flow& flow);
-    std::optional<Fault> sh4_fpu(std::uint16_t word, std::uint32_t at);
-    std::optional<Fault> sh4_fmov(std::uint16_t word, std::uint32_t at);
-
-    Bus* bus_;
-    bool sh4_ = false;
-};
-
-// What run() starts from: r4-r7 (the arguments), r8-r14 (callee-saved), the stack pointer, and GBR and VBR.
+// What pcode_cpu::run starts from: r4-r7 (the arguments), r8-r14 (callee-saved), the stack pointer, and GBR and VBR.
 struct RunOptions {
     std::uint64_t max_steps = kMaxSteps;
     std::array<std::uint32_t, 4> a{};     // r4-r7
@@ -280,9 +219,5 @@ struct RunResult {
     std::vector<BusAccess> io;                    // the device and chip accesses of this run, in order
     std::string exit() const;                     // "return" | "stopped: <why>" | "limit"
 };
-
-// Call the function at `entry` as JSR would (PR = kReturnAddress) and run it until it returns, stops, or takes `max_steps` instructions.
-// What the function wrote is in the bus's memory.
-RunResult run(Bus& bus, std::uint32_t entry, const RunOptions& options = {});
 
 }  // namespace cb::emulate::sh2

@@ -288,7 +288,6 @@ Read only by tests and test harnesses: opt-in proofs, golden updates, sample fol
 
 | Variable | Type | Meaning |
 | --- | --- | --- |
-| `CB_A64_TRACE` | flag | ARM64 tests: print each instruction word *(tests)* |
 | `CB_ANALYZE_COMMAND_OUT` | path | Analyze command proof: the report file *(tests)* |
 | `CB_ANALYZE_COMMAND_PROOF` | text | Analyze command proof run (opt-in) *(tests)* |
 | `CB_ANALYZE_COMMAND_RUN` | text | Analyze command proof: --run value *(tests)* |

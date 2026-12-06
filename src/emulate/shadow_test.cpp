@@ -11,6 +11,7 @@
 //  - a user operation, an instruction without a decoding or an operation without a symbolic meaning say so in `lost` in their own words
 //; only whether `lost` is empty is read by the explorer.
 #include "emulate/shadow.hpp"
+#include "emulate/cpu/pcode_cpu.hpp"
 
 #include <cstdlib>
 #include <filesystem>
@@ -142,7 +143,7 @@ ShadowRun sh_run_with(pcode::Lifter& lifter, std::initializer_list<std::uint32_t
     options.shadow = &shadow;
     options.externs = externs;
     ShadowRun out;
-    out.result = powerpc::run(regions, kBase, args, options);
+    out.result = emulate::pcode_cpu::run(regions, kBase, args, options);
     out.shadow = shadow.shared_run();
     return out;
 }
@@ -310,7 +311,7 @@ CB_TEST("emulate.shadow.a_call_out_returns_a_new_input", [] {
         options.externs = &externs;
         options.stub_ret = returned;
         const powerpc::Region r = sh_code(kBase, after_the_call);
-        const powerpc::RunResult result = powerpc::run(std::span<const powerpc::Region>(&r, 1), kBase, {}, options);
+        const powerpc::RunResult result = emulate::pcode_cpu::run(std::span<const powerpc::Region>(&r, 1), kBase, {}, options);
         CB_CHECK_EQ(result.calls.size(), 1u);
         CB_CHECK_EQ(result.ret, returned == 0 ? 0u : 5u);
         const ns::Run& s = shadow.run();

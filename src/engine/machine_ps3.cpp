@@ -77,7 +77,7 @@ vl::Effects effects(const stdfs::path& path, std::uint32_t entry, const vl::Stat
     const std::array<std::uint64_t, 5> args = {static_cast<std::uint32_t>(at(state, "r3")), static_cast<std::uint32_t>(at(state, "r4")), static_cast<std::uint32_t>(at(state, "r5")),
                                                static_cast<std::uint32_t>(at(state, "r6")), static_cast<std::uint32_t>(at(state, "r7"))};
     const std::uint32_t address = static_cast<std::uint32_t>(loaded->program.address_of(entry).value_or(entry));
-    const pw::RunResult run = emulate::pcode_cpu::call({}, address, args, options);
+    const pw::RunResult run = emulate::pcode_cpu::run({}, address, args, options);
     const pw::Machine& m = *run.machine;
     std::vector<std::string> changed;
     for (const pw::ByteWrite& w : run.writes) {

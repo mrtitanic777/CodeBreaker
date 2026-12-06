@@ -1,11 +1,11 @@
-// emulate/cpu/pcode_cpu_sh.cpp -- the SuperH lanes' SH-2 (the Saturn, the 32X) and SH-4 (the Dreamcast) on the one p-code emulator: emulate::sh2::run's call, on the descriptions
+// emulate/cpu/pcode_cpu_sh.cpp -- the SuperH lanes' SH-2 (the Saturn, the 32X) and SH-4 (the Dreamcast) on the one p-code emulator: emulate::pcode_cpu::run, on the descriptions
 // languages/sh-2.sla and SuperH4_le.sla.
 //
-// Carried here: a delayed branch and its slot as one step of the emulator (counted as the own core counts them, two), the faults (an odd pc, an address nothing
+// Carried here: a delayed branch and its slot as one step of the emulator (counted as two), the faults (an odd pc, an address nothing
 // answers, a word or longword access that is not aligned, a word that is no instruction, a branch or a PC reader in a delay slot, TRAPA and SLEEP), the bus's
-// memory, devices and on-chip registers (every data access is the bus's), the BIOS stubs the bus enters, and the registers as the own core hands them back. The
+// memory, devices and on-chip registers (every data access is the bus's), the BIOS stubs the bus enters, and the registers as the run record gives them. The
 // instructions the descriptions leave out or do not carry the machine's state for (the SH-4's FPU, register banks, status register moves and cache instructions;
-// MAC.W and MAC.L's saturation) and a delay slot the own core refuses run as the own core runs them, on the registers as they stand.
+// MAC.W and MAC.L's saturation) and a delay slot the emulator must not run run in pcode_cpu_sh_own.cpp, on the registers as they stand.
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -17,6 +17,7 @@
 #include "decompile/sh2.hpp"
 #include "emulate/cpu/pcode_cpu.hpp"
 #include "emulate/cpu/pcode_cpu_internal.hpp"
+#include "emulate/cpu/pcode_cpu_sh_own.hpp"
 
 namespace cb::emulate::pcode_cpu {
 
@@ -55,7 +56,7 @@ struct ShWord {
     bool sysload = false;     // LDC.L / LDS.L: loads a system register from memory
     bool links = false;       // BSR, BSRF, JSR: set PR
     bool touches_memory = false;   // an operand is a memory access: a fault leaves the status (the T bit) as it was
-    bool own = false;         // run by the own core: the description does not carry what it needs (see the file's head)
+    bool own = false;         // run by the adapter: the description does not carry what it needs (see the file's head)
     std::uint8_t trap_code = 0;
 };
 
@@ -129,10 +130,8 @@ sh::RunResult run(sh::Bus& bus, std::uint32_t entry, const sh::RunOptions& optio
     ++mir.run;
     const std::vector<ShWord>& words = sh_words(bus.variant());
 
-    // The state only the own core carries (the SH-4's banks, FPU and system registers) lives in this CPU, which also runs what is left to the own core.
-    sh::Cpu scratch(bus);
-    scratch.gbr = options.gbr;
-    scratch.vbr = options.vbr;
+    // The state only the adapter carries (the SH-4's banks, FPU and system registers) lives in this record, which also runs what the description leaves out.
+    ShOwn scratch(bus);
     if (sh4) {
         scratch.fpscr = options.fpscr & sh::fpscr::kMask;
         for (std::size_t i = 0; i < options.fa.size(); ++i) scratch.fp[(scratch.fpscr & sh::fpscr::FR) != 0 ? 1 : 0][4 + i] = options.fa[i];
@@ -253,10 +252,9 @@ sh::RunResult run(sh::Bus& bus, std::uint32_t entry, const sh::RunOptions& optio
     set_sr(sh4 ? 0x700000F0u : 0xF0u);
     emu.setPc(entry);
 
-    // The own core's view of the registers, for what it runs: and back.
-    const auto to_scratch = [&](std::uint32_t pc) {
+    // The adapter's view of the registers, for what it runs: and back.
+    const auto to_scratch = [&]() {
         for (unsigned i = 0; i < 16; ++i) scratch.r[i] = static_cast<std::uint32_t>(emu.reg(mir.r[i]));
-        scratch.pc = pc;
         scratch.pr = static_cast<std::uint32_t>(emu.reg(mir.pr));
         scratch.gbr = static_cast<std::uint32_t>(emu.reg(mir.gbr));
         scratch.vbr = static_cast<std::uint32_t>(emu.reg(mir.vbr));
@@ -272,7 +270,6 @@ sh::RunResult run(sh::Bus& bus, std::uint32_t entry, const sh::RunOptions& optio
         emu.setReg(mir.mach, scratch.mach);
         emu.setReg(mir.macl, scratch.macl);
         set_sr(scratch.sr);
-        emu.setPc(scratch.pc);
     };
 
     sh::RunResult out;
@@ -281,6 +278,44 @@ sh::RunResult run(sh::Bus& bus, std::uint32_t entry, const sh::RunOptions& optio
     const auto stop = [&](const sh::Fault& fault) {
         out.end = sh::End::Stopped;
         out.fault = fault;
+    };
+    // One step of the emulator: a data access that fails leaves the registers it would have changed as they were (the description has written back by then; a
+    // delayed branch's slot is the one that accesses memory, so its registers are the ones to keep). `at` is where the step starts.
+    const auto guarded_step = [&](std::uint16_t first_word, std::uint16_t slot_word, const ShWord& slot_kind, bool links, std::uint32_t restore_pc) -> std::optional<sh::Fault> {
+        const std::uint32_t at = static_cast<std::uint32_t>(emu.pc());
+        const unsigned n = first_word >> 8 & 15, m = first_word >> 4 & 15, n2 = slot_word >> 8 & 15, m2 = slot_word >> 4 & 15;
+        const std::uint32_t before_n = static_cast<std::uint32_t>(emu.reg(mir.r[n])), before_m = static_cast<std::uint32_t>(emu.reg(mir.r[m])),
+                            before_n2 = static_cast<std::uint32_t>(emu.reg(mir.r[n2])), before_m2 = static_cast<std::uint32_t>(emu.reg(mir.r[m2])),
+                            before_r0 = static_cast<std::uint32_t>(emu.reg(mir.r[0])), before_sp = static_cast<std::uint32_t>(emu.reg(mir.r[15]));
+        std::uint32_t before_sys[6] = {};
+        if (slot_kind.touches_memory) before_sys[0] = get_sr();
+        if (slot_kind.sysload) {   // (LDC.L and LDS.L load a system register from memory)
+            before_sys[1] = static_cast<std::uint32_t>(emu.reg(mir.gbr));
+            before_sys[2] = static_cast<std::uint32_t>(emu.reg(mir.vbr));
+            before_sys[3] = static_cast<std::uint32_t>(emu.reg(mir.mach));
+            before_sys[4] = static_cast<std::uint32_t>(emu.reg(mir.macl));
+            before_sys[5] = static_cast<std::uint32_t>(emu.reg(mir.pr));
+        }
+        hook_fault.reset();
+        const sl::Emulator::Status status = emu.step();
+        if (status != sl::Emulator::Status::Ok) return sh::Fault{sh::Fault::Kind::NoInstruction, at, 0, 0};
+        if (!hook_fault) return std::nullopt;
+        emu.setReg(mir.r[n], before_n);
+        emu.setReg(mir.r[m], before_m);
+        emu.setReg(mir.r[n2], before_n2);
+        emu.setReg(mir.r[m2], before_m2);
+        emu.setReg(mir.r[0], before_r0);
+        emu.setReg(mir.r[15], before_sp);
+        if (slot_kind.touches_memory) set_sr(before_sys[0]);
+        if (slot_kind.sysload) {
+            emu.setReg(mir.gbr, before_sys[1]);
+            emu.setReg(mir.vbr, before_sys[2]);
+            emu.setReg(mir.mach, before_sys[3]);
+            emu.setReg(mir.macl, before_sys[4]);
+            emu.setReg(mir.pr, links ? at + 4 : before_sys[5]);   // (a branch that links has set PR before its slot ran)
+        }
+        emu.setPc(restore_pc);
+        return *hook_fault;
     };
     while (steps < options.max_steps) {
         const std::uint32_t pc = static_cast<std::uint32_t>(emu.pc());
@@ -300,7 +335,7 @@ sh::RunResult run(sh::Bus& bus, std::uint32_t entry, const sh::RunOptions& optio
         load_page(pc);
         const std::uint16_t word = static_cast<std::uint16_t>(bus.peek(pc, 2));
         const ShWord& w = words[word];
-        // a delayed branch whose slot the own core refuses (or whose slot is no memory): the own core runs both, with the faults it gives
+        // a delayed branch whose slot the emulator must not run (or whose slot is no memory): the adapter makes the branch and gives the faults
         bool own = w.valid && w.own;
         if (w.valid && w.delayed) {
             const std::uint32_t slot = pc + 2;
@@ -311,7 +346,7 @@ sh::RunResult run(sh::Bus& bus, std::uint32_t entry, const sh::RunOptions& optio
                 if (!s.valid || s.slot_bad || s.own) own = true;
             }
         }
-        if (!own && bus.has_enter_hooks()) {   // (what the own core runs enters the bus's stubs itself)
+        if (bus.has_enter_hooks()) {
             std::array<std::uint32_t, 16> regs{};
             for (unsigned i = 0; i < 16; ++i) regs[i] = static_cast<std::uint32_t>(emu.reg(mir.r[i]));
             bus.enter(pc, regs);
@@ -328,59 +363,71 @@ sh::RunResult run(sh::Bus& bus, std::uint32_t entry, const sh::RunOptions& optio
             stop({sh::Fault::Kind::Trap, pc, 0, w.trap_code});
             break;
         }
-        if (own) {
-            to_scratch(pc);
-            const std::uint64_t before = scratch.steps;
-            const std::optional<sh::Fault> fault = scratch.step();
-            steps += scratch.steps - before;
+        if (own && !w.delayed) {   // one word the adapter carries
+            to_scratch();
+            const std::optional<sh::Fault> fault = scratch.execute(word, pc);
             from_scratch();
             if (fault) {
                 stop(*fault);
                 break;
             }
+            emu.setPc(pc + 2);
+            ++steps;
             continue;
         }
-        // an access that fails leaves the registers it would have changed as they were: the description has written back by then
-        // (a delayed branch's slot is the one that accesses memory: its registers are the ones to keep)
-        const std::uint16_t slot_word = w.delayed ? static_cast<std::uint16_t>(bus.peek(pc + 2, 2)) : word;
-        const unsigned n = word >> 8 & 15, m = word >> 4 & 15, n2 = slot_word >> 8 & 15, m2 = slot_word >> 4 & 15;
-        const std::uint32_t before_n = static_cast<std::uint32_t>(emu.reg(mir.r[n])), before_m = static_cast<std::uint32_t>(emu.reg(mir.r[m])),
-                            before_n2 = static_cast<std::uint32_t>(emu.reg(mir.r[n2])), before_m2 = static_cast<std::uint32_t>(emu.reg(mir.r[m2])),
-                            before_r0 = static_cast<std::uint32_t>(emu.reg(mir.r[0])), before_sp = static_cast<std::uint32_t>(emu.reg(mir.r[15]));
-        const ShWord& slot_kind = words[slot_word];
-        std::uint32_t before_sys[6] = {};
-        if (slot_kind.touches_memory) before_sys[0] = get_sr();
-        if (slot_kind.sysload) {   // (LDC.L and LDS.L load a system register from memory)
-            before_sys[1] = static_cast<std::uint32_t>(emu.reg(mir.gbr));
-            before_sys[2] = static_cast<std::uint32_t>(emu.reg(mir.vbr));
-            before_sys[3] = static_cast<std::uint32_t>(emu.reg(mir.mach));
-            before_sys[4] = static_cast<std::uint32_t>(emu.reg(mir.macl));
-            before_sys[5] = static_cast<std::uint32_t>(emu.reg(mir.pr));
-        }
-        hook_fault.reset();
-        const sl::Emulator::Status status = emu.step();
-        if (status != sl::Emulator::Status::Ok) {
-            stop({sh::Fault::Kind::NoInstruction, pc, 0, 0});
-            break;
-        }
-        if (hook_fault) {
-            emu.setReg(mir.r[n], before_n);
-            emu.setReg(mir.r[m], before_m);
-            emu.setReg(mir.r[n2], before_n2);
-            emu.setReg(mir.r[m2], before_m2);
-            emu.setReg(mir.r[0], before_r0);
-            emu.setReg(mir.r[15], before_sp);
-            if (slot_kind.touches_memory) set_sr(before_sys[0]);
-            if (slot_kind.sysload) {
-                emu.setReg(mir.gbr, before_sys[1]);
-                emu.setReg(mir.vbr, before_sys[2]);
-                emu.setReg(mir.mach, before_sys[3]);
-                emu.setReg(mir.macl, before_sys[4]);
-                emu.setReg(mir.pr, w.links ? pc + 4 : before_sys[5]);   // (a branch that links has set PR before its slot ran)
+        if (own) {   // a delayed branch the adapter makes, and its slot: the adapter's, or the emulator's one word
+            to_scratch();
+            ShOwn::Flow flow;
+            const std::optional<sh::Fault> branch_fault = scratch.branch(word, pc, flow);
+            from_scratch();
+            if (branch_fault) {
+                stop(*branch_fault);
+                break;
             }
-            emu.setPc(pc);
+            ++steps;
+            const std::uint32_t slot = pc + 2;
+            if (!bus.is_ram(slot)) {
+                stop({sh::Fault::Kind::BusError, slot, slot, 0});
+                break;
+            }
+            const std::uint16_t slot_word = static_cast<std::uint16_t>(bus.peek(slot, 2));
+            const ShWord& s = words[slot_word];
+            if (!s.valid) {
+                stop({sh::Fault::Kind::NoInstruction, slot, 0, 0});
+                break;
+            }
+            if (s.slot_bad) {
+                stop({sh::Fault::Kind::IllegalSlot, slot, 0, 0});
+                break;
+            }
+            std::optional<sh::Fault> slot_fault;
+            current_pc = slot;
+            if (s.own) {
+                to_scratch();
+                slot_fault = scratch.execute(slot_word, slot);
+                from_scratch();
+            } else {
+                emu.setPc(slot);
+                slot_fault = guarded_step(slot_word, slot_word, s, false, pc);
+            }
+            if (slot_fault) {
+                stop(*slot_fault);
+                break;
+            }
+            ++steps;
+            if (flow.restore_sr) {
+                to_scratch();
+                scratch.set_sr(flow.new_sr);
+                from_scratch();
+            }
+            emu.setPc(flow.taken ? flow.target : pc + 4);
+            continue;
+        }
+        // the description's: an access that fails leaves the registers it would have changed as they were
+        const std::uint16_t slot_word = w.delayed ? static_cast<std::uint16_t>(bus.peek(pc + 2, 2)) : word;
+        if (const std::optional<sh::Fault> fault = guarded_step(word, slot_word, words[slot_word], w.links, pc)) {
             if (w.delayed) ++steps;   // (the branch itself ran)
-            stop(*hook_fault);
+            stop(*fault);
             break;
         }
         steps += w.delayed ? 2 : 1;
@@ -399,10 +446,6 @@ sh::RunResult run(sh::Bus& bus, std::uint32_t entry, const sh::RunOptions& optio
     out.steps = steps;
     out.io.assign(bus.log().begin() + static_cast<std::ptrdiff_t>(log_start), bus.log().end());
     return out;
-}
-
-sh::RunResult call(sh::Bus& bus, std::uint32_t entry, const sh::RunOptions& options) {
-    return enabled() ? pcode_cpu::run(bus, entry, options) : sh::run(bus, entry, options);
 }
 
 }  // namespace cb::emulate::pcode_cpu
