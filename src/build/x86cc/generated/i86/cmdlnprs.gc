@@ -88,6 +88,13 @@ bool OPT_PROCESS( FrontRun& front, OPT_STORAGE *data )
 		data->zfw = true;
 		return( false );
 	    }
+	    /* CodeBreaker: -zfh=<symbol>, every function framed by that helper (Windows 1.x's FARFRAME/NEARFRAME) */
+	    if( OPT_RECOG_LOWER( front, 'h' ) ) {
+		if( OPT_GET_ID( front, &(data->zfh_value) ) ) {
+		    data->zfh = true;
+		}
+		return( false );
+	    }
 	    if( OPT_RECOG_LOWER( front, 'f' ) ) {
 		data->fs_peg = OPT_ENUM_fs_peg_zff;
 		return( false );
@@ -874,6 +881,7 @@ void OPT_FINI( FrontRun& front, OPT_STORAGE *data )
     OPT_CLEAN_STRING( front, &(data->u_value) );
     OPT_CLEAN_STRING( front, &(data->rod_value) );
     OPT_CLEAN_STRING( front, &(data->nt_value) );
+    OPT_CLEAN_STRING( front, &(data->zfh_value) );
     OPT_CLEAN_STRING( front, &(data->nm_value) );
     OPT_CLEAN_STRING( front, &(data->nd_value) );
     OPT_CLEAN_STRING( front, &(data->nc_value) );

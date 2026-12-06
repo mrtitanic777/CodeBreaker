@@ -1054,6 +1054,8 @@ CGPOINTER FEAuxInfo( FrontRun& front, CGPOINTER req_handle, aux_class request )
         return( req_handle );
     case FEINF_PROEPI_DATA_SIZE:
         return( reinterpret_cast<CGPOINTER>(static_cast<pointer_uint>(front.cvars.ProEpiDataSize)) );
+    case FEINF_FRAME_HELPER:
+        return( reinterpret_cast<CGPOINTER>(front.cvars.FrameHelper) );
     case FEINF_DBG_PREDEF_SYM:
         return( front.cvars.SymDFAbbr );
     case FEINF_P5_CHIP_BUG_SYM:

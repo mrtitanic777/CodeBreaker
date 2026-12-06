@@ -364,6 +364,9 @@ SourceForm write(const Input& in) {
         // (a C piece was compiled in its own folder, beside a copy of m.h; here there is one m.h, found through -i)
         functions::MadeObject how = *p.made;
         if (c && written.find('/') != std::string::npos) how.flags.push_back("-i=.");
+        // (the frame helper a function's C is framed by is a symbol the sources rename: -zfh=_sub_1_885C is -zfh=_TEXT_NEARFRAME)
+        for (std::string& f : how.flags)
+            if (f.starts_with("-zfh=")) f = rename_identifiers(f, form.renamed);
         r.command = sf_command_of(how, r.object, sf_backslashed(source));
         rules.push_back(std::move(r));
     }

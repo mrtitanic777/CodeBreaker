@@ -11,6 +11,7 @@
 #include "core/fs.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
+#include "decompile/describe.hpp"
 #include "formats/ne.hpp"
 #include "jobs/pool.hpp"
 
@@ -341,6 +342,20 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
     if (!s.chain) {
         base_orig.callees = callees_of(s.tables.place);
         base_ours.callees = callees_of(s.ours);
+        // (Windows 1.x's frame helper runs for real, on both sides: a function framed by it begins `call helper / db locals, arguments`, and
+        // the helper calls the function's body -- answered as a call, the body never ran: USER's 35 functions framed by TEXT_NEARFRAME, 1:885C,
+        // "differed" from C that made its own frame; their C is now framed by the same helper, x86cc's -zfh)
+        const auto run_helpers = [](w16::Callees& callees, const formats::ne::Module& m) {
+            const std::vector<formats::ne::Segment> segs = m.segments();
+            for (auto it = callees.begin(); it != callees.end();) {
+                const formats::ne::Segment* cs = it->first.seg >= 1 && it->first.seg <= segs.size() ? &segs[it->first.seg - 1] : nullptr;
+                const bool helper = cs != nullptr && !cs->is_data() && cs->file_offset != 0 && cs->file_offset + cs->length <= m.data().size() &&
+                                    decompile::describe::is_frame_helper(m.data().subspan(cs->file_offset, cs->length), it->first.off);
+                it = helper ? callees.erase(it) : std::next(it);
+            }
+        };
+        run_helpers(base_orig.callees, nef);
+        run_helpers(base_ours.callees, formats::ne::Module::open_file(s.image));
     }
     base_orig.insn_cap = base_ours.insn_cap = s.chain ? 200000 : 20000;
     base_orig.data_end = base_ours.data_end = data_end;

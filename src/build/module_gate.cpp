@@ -24,7 +24,7 @@ std::map<std::string, std::string> gate_keys(const Services& services, const std
     const std::string module_key = base::cache::key({fs::read_file(module)});
     // (everything else the verdicts depend on -- the compiler and its options, what each Windows call removes, the branch-guided inputs the checker
     // runs, the explorers, the emulators -- is the gate's stamp)
-    const std::string tools = base::cache::key({services.gate_stamp ? services.gate_stamp() : std::string(), "build/module gate16 cb 1", env::flag("CB_FILL") ? "structures filled" : "",
+    const std::string tools = base::cache::key({services.gate_stamp ? services.gate_stamp() : std::string(), "build/module gate16 cb 3", env::flag("CB_FILL") ? "structures filled" : "",
                                                                                    env::get("CB_SEQ").has_value() ? "message sequences " + *env::get("CB_SEQ") : ""});
     const std::string header = base::cache::key({m.made.header()});
     // (and the description's lines for the function and for each it calls: the checker answers a call as the description says the callee does --

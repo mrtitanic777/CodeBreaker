@@ -196,6 +196,7 @@ void InitGlobalVars( FrontRun& front )
     front.cvars.NestedParms             = NULL;
 
     front.cvars.TextSegName             = NULL;     /* name of the text segment */
+    front.cvars.FrameHelper             = NULL;     /* CodeBreaker (-zfh) */
     front.cvars.DataSegName             = NULL;     /* name of the data segment */
     front.cvars.CodeClassName           = NULL;     /* name of the code class */
     front.cvars.ModuleName              = NULL;     /* name of module */
