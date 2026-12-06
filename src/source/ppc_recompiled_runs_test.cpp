@@ -67,7 +67,7 @@ std::optional<RrTools> rr_tools(std::string& why) {
         xenon->msvc_env();
         const stdfs::path header = xenon->context_header();
         if (!stdfs::is_regular_file(header, ec)) {
-            why = "the runtime's ppc_context.h is not in the tree (src/recompile/xenonrecomp/XenonUtils)";
+            why = "the runtime's ppc_context.h is not in the tree (src/xbox360/runtime/ppc_shared)";
             return std::nullopt;
         }
         RrTools tools{*folder / "cl.exe", xenon, xc.checkout_root / "src" / "decompile" / "engine" / "languages" / "ppc_64_xenonexact_be.sla",
@@ -123,7 +123,7 @@ std::vector<std::string> rr_run(const RrTools& tools, const std::string& harness
     cb::process::ProcessSpec build;
     const stdfs::path exe = dir.path() / "t.exe";
     build.argv = {cb::fs::to_text(tools.xenon->clang_cl()), "/nologo", "/std:c++20", "/O1", "-fno-strict-aliasing", "-Wno-everything",
-                  "/I" + cb::fs::to_text(dir.path()), "/I" + cb::fs::to_text(tools.xenon->source_dir() / "thirdparty" / "simde"),
+                  "/I" + cb::fs::to_text(dir.path()), "/I" + cb::fs::to_text(tools.xenon->simde_dir()),
                   "/Fe" + cb::fs::to_text(exe), "/Fo" + cb::fs::to_text(dir.path()) + "/", cb::fs::to_text(dir.path() / "t.cpp")};
     build.env = tools.xenon->msvc_env();
     build.timeout = std::chrono::minutes(10);

@@ -37,7 +37,7 @@ def main():
     text = run(exe, w, "xex_basic", ["xex-basic", XEX, "{w}/basic/default.xex"], ["basic/default.xex"])
     text += run(exe, w, "xenon_config", ["xenon-config", "{w}/basic/default.xex", "{w}/cfg.toml", "--out-dir", "ppc", "--file-path", "default.xex"], ["cfg.toml"])
     text += run(exe, w, "switch_tables", ["switch-tables", "{w}/basic/default.xex", "{w}/basic/switch_tables.toml"],
-                ["basic/switch_tables.toml", "basic/switch_tables.analysed.toml"])
+                ["basic/switch_tables.toml"])
     text += run(exe, w, "xenon_config_with_tables", ["xenon-config", "{w}/basic/default.xex", "{w}/cfg2.toml", "--out-dir", "ppc.new", "--switch-tables", "switch_tables.toml",
                                                     "--file-path", "default.xex"], ["cfg2.toml"])
     open(os.path.join(HERE, "xenon_tools_goldens.txt"), "w", newline="\n").write(text)

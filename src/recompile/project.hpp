@@ -1,10 +1,10 @@
 // recompile/project.hpp -- `codebreaker recompile-project`: a recompiled Xbox 360 title as a PC project that builds.
 //
 //     codebreaker recompile-project <title> [-o <folder>] [--name N] [--title-files <dir>] [--build] [--check [seconds]]
-//                                           [--runtime x360] [--translator xenonrecomp|pcode]
+//                                           [--runtime x360]
 //
 // `run_command` hands a title to recompile/x360project (C++ on CodeBreaker's Xbox 360 runtime), unpacking a package, disc image or
-// folder first. XenonRecomp writes the C++ unless `--translator pcode` asks for the one recompiler (recompile/driver). What lies
+// folder first. The one recompiler (recompile/driver, the p-code translator) writes the C++. What lies
 // outside this module -- finding a title in a package or disc, the toolchain, the one recompiler's program writer -- is given as
 // `CommandHooks`. (The rexglue project form this module also made was removed: docs/xbox360/README.md, step 1.)
 #pragma once
@@ -37,17 +37,15 @@ struct TitleFiles {
 };
 
 struct CommandHooks {
-    x360project::Recompiler recompiler;                                  // XenonRecomp's tool chain and the writers of the project
+    x360project::Recompiler recompiler;                                  // the recompiler's tool chain and the writers of the project
     std::function<std::optional<TitleFiles>(const std::filesystem::path&)> locate_title;
     store::converted::Store store;                                        // the projects' folders
-    std::filesystem::path pcode_sla;                                      // the Xenon's description, for --translator pcode
-    // --translator pcode: the one recompiler's program writer (recompile/driver), counting what the p-code translator did into the
-    // Translation it is given
+    // the one recompiler's program writer (recompile/driver), counting what the p-code translator did into the Translation it is given
     std::function<x360project::Recompiler::WriteProgram(std::shared_ptr<xenon::Translation>)> pcode_program;
 };
 
 // `codebreaker recompile-project <title> [-o <folder>] [--name N] [--title-files <dir>] [--build] [--check [seconds]]
-// [--runtime x360] [--translator xenonrecomp|pcode]`. `say` gets each line of output. -> the exit code (2: usage, 1: no title found or
+// [--runtime x360]`. `say` gets each line of output. -> the exit code (2: usage, 1: no title found or
 // the build failed). UsageError for a flag without its value.
 int run_command(const CommandHooks& hooks, std::span<const std::string> args, const std::function<void(std::string_view)>& say);
 

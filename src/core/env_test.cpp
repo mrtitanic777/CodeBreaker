@@ -26,7 +26,7 @@ struct EnvTestSource {
 };
 
 bool env_test_skipped_folder(const std::string& name) {
-    return name == "third_party" || name == "testdata" || name == "xenonrecomp" || name == ".git" || name == "node_modules";
+    return name == "third_party" || name == "testdata" || name == ".git" || name == "node_modules";
 }
 
 bool env_test_source_extension(const stdfs::path& p) {

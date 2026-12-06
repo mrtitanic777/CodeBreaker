@@ -65,7 +65,7 @@ The full form, with every option:
 
 ```text
 codebreaker recompile-project <title> [-o <folder>] [--name N] [--title-files <dir>] [--build] [--check [seconds]]
-                              [--runtime x360] [--translator xenonrecomp|pcode]
+                              [--runtime x360]
 ```
 
 | Option | What it does |
@@ -76,7 +76,6 @@ codebreaker recompile-project <title> [-o <folder>] [--name N] [--title-files <d
 | `--build` | Builds the program (needs the runtime) |
 | `--check [seconds]` | Builds it, then runs it headless for the seconds given (default 60). It reports what it saw: see below |
 | `--runtime x360` | The only runtime. It is the default |
-| `--translator xenonrecomp\|pcode` | Which translator writes the instructions. `xenonrecomp` is the default. `pcode` is the one recompiler ([Recompiler](recompiler.md)), off by default |
 
 `--check` reports the frames the title presented, the imports it called that the runtime does not implement, and what stopped it.
 It is the triage for a title nobody has tuned. It exits 0 when the title built, presented frames for the whole run, called
@@ -86,8 +85,11 @@ The project holds:
 
 - `CMakeLists.txt`, `Build-<name>.bat` and `Play-<name>.bat`;
 - `src/ppc/` (the translated functions), and `src/modules/<key>/` for each further module the title ships;
-- `assets/` (the title's files), and `reports/` (`recompile.log`, `build.log`, `modules.txt`, and with `pcode` also
-  `pcode_written.txt` and `pcode_declined.txt`).
+- `assets/` (the title's files), and `reports/` (`recompile.log`, `build.log`, `modules.txt`, `pcode_written.txt` and
+  `pcode_declined.txt`).
+
+Every instruction is written by the p-code translator, the one recompiler ([Recompiler](recompiler.md)). `--translator` is gone:
+`--translator pcode` is accepted and says pcode is the one translator, and any other value is refused.
 
 Two related commands:
 
@@ -95,15 +97,21 @@ Two related commands:
   `--at ADDR [--size N]` one function. It always uses the p-code translator.
   - `--check` compiles the output with clang-cl against the runtime's `ppc_context.h`.
   - `--runtime FOLDER` writes the runtime's three headers into a folder.
-- **`codebreaker xenon-recompile <config.toml>`** runs XenonRecomp on a configuration and brings its output folder up to date. The
-  Dashboard's modules are built with it. It reads `--help` as a file name.
+- **`codebreaker xenon-recompile <config.toml>`** runs the one recompiler on a configuration in XenonRecomp's TOML form
+  (`recompile/title_config`) and brings its output folder up to date. The Dashboard's modules are built with it.
+  - It writes relocatable code (`relocatable_code = true`), the register settings (`skip_lr`, `skip_msr`, `*_as_local`),
+    mid-assembly hooks (`[[midasm_hook]]`), patch files (`patch_file_path`, kept at `patched_file_path` when named) and
+    `invalid_instructions`. A key or table the form does not have is refused.
+  - It prints "N functions; X files generated, Y changed, Z stale removed; W warning lines".
+  - It writes on one thread, so it is slower than XenonRecomp was: 21 to 37 s against 4.8 s for the Dashboard's `dash` module.
+  - It reads `--help` as a file name.
 
 ## How it works, in short
 
-Two tools were merged, each doing what it does best: XenonRecomp translates, and CodeBreaker's analysis tells it what it cannot
-find alone.
+CodeBreaker's analysis finds the facts about a title, and the p-code translator writes the C++. Until 2026-12-06 XenonRecomp
+translated and the analysis told it what it could not find alone. The p-code translator kept XenonRecomp's output form.
 
-### XenonRecomp translates
+### The translator
 
 - Each instruction becomes one C++ statement on a `PPCContext`.
 - Guest memory is one flat big-endian 4 GB space.
@@ -112,7 +120,7 @@ find alone.
 - The runtime calls each function as `__imp__sub_X`, with a weak `sub_X` in front, so a host function named `sub_X` replaces it.
 - `midasm_hook` tables in a title's configuration put host code at single instructions.
 
-### CodeBreaker's analysis configures it
+### CodeBreaker's analysis
 
 - **Every function that `.pdata` leaves out, sized:** call targets, code addresses stored in data, addresses the code builds
   (`lis` plus `addi` or `ori`), and leaf functions that start right after another ends (`recompile/discover`).
@@ -129,21 +137,23 @@ find alone.
     runtime loads it by name.
   - A module that fails to translate is left out and reported in `reports/modules.txt`.
   - Resource-only stubs and .NET images are skipped.
-- **XEX files.** The runtime reads any XEX (encrypted or not, basic or LZX) through CodeBreaker's one XEX reader. XenonRecomp
-  itself reads only unencrypted, basic-compressed files. `codebreaker xex` rewrites any XEX that way ([XEX files](xex.md)).
+- **XEX files.** The runtime reads any XEX (encrypted or not, basic or LZX) through CodeBreaker's one XEX reader.
+  `codebreaker xex` rewrites any XEX into the unencrypted, basic-compressed form a recompile project keeps ([XEX files](xex.md)).
 
 ## Checking the translation
 
 Three checks, from the smallest to the whole game.
 
 - **Xenia's PowerPC instruction tests** (inputs and the results measured on the console, in
-  `src/recompile/xenonrecomp/ppc_tests`) run through each translator. Each test is assembled with the PowerPC binutils,
-  translated, built and run.
+  `src/recompile/ppc_tests`) run through the one translator. Each test is assembled with the PowerPC binutils, translated, built
+  and run.
   - CodeBreaker's own tests sit beside them (`ppc_tests/own`: divides, `frsqrte`, `rldimi`, the Dashboard's VMX code).
   - On 2026-11-28: 162 test files, 0 mismatches through XenonRecomp and through the p-code translator (5,087 instructions
     written by p-code).
-  - Eight tests were left out for XenonRecomp because it does not implement their instructions (`lvexx`, `mulhdu`, `rlwnm`,
-    `subfme`, `td`, `tdi`, `tw`, `twi`). The slow test runs them with `CB_SLOW_TESTS=1`.
+  - Eight tests were left out for XenonRecomp because it did not implement their instructions (`lvexx`, `mulhdu`, `rlwnm`,
+    `subfme`, `td`, `tdi`, `tw`, `twi`). They are no longer left out by name: only `ppc_testing_native_thunks` and
+    `seq_jumptable_constants` are. A test the translator cannot write is left out and named in the run's output.
+  - The slow test (`recompile.x360.xenias_instruction_tests_through_the_one_recompiler`) runs them with `CB_SLOW_TESTS=1`.
 - **The whole title.** `recompile-project <title> --check 120` is the real test: it builds the title and runs it for two
   minutes. The slow regression tier runs it for Minecraft and Up, and for Tetris when its package is configured.
 - **When two translations disagree**, swap function bodies between them in bulk and bisect. A fault that survives swapping every

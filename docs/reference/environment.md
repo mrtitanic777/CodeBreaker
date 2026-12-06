@@ -466,6 +466,7 @@ Read only by tests and test harnesses: opt-in proofs, golden updates, sample fol
 | `GITHUB_ACTIONS` | flag | Set by GitHub's runners; tests that need a corpus are not expected there *(tests)* |
 | `JRT_GC_STRESS` | flag | Programs translated from Java: collect garbage at every allocation (the translator tests set it to catch a block freed too early) *(tests)* |
 | `LIVE_VOICE_TONE` | number | Game runtime: a test tone (Hz) sent as LIVE voice *(game runtime)* |
+| `PPC_SOFT_FMA` | flag | A recompiled title computes fused multiply-adds in software even where the processor has FMA3 (the runtime's ppc_context.h; tests) *(game runtime)* |
 
 ## These are the system's own
 

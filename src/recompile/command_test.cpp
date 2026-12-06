@@ -1,17 +1,17 @@
 // Tests of the Xbox 360 recompiler's commands (recompile/command.hpp) on a real Xbox 360 program (LoganMinecraftTest.xex under
-// C:/Nexia360/Games: each test is skipped when it, the xex program, or -- for the Xbox 360 runtime -- the built XenonRecomp is not on this
-// machine), against the recorded output on the same program (testdata/command/):
+// C:/Nexia360/Games: each test is skipped when it or the xex program is not on this machine), against the recorded output on the same
+// program (testdata/command/):
 //
 //   recompile --at 0x82060088 --size 0x100        at_82060088.cpp: the p-code translator's function
 //   recompile --all --limit 20                    the 20 functions' files (ppc_config.h, ppc_context.h, ppc_recomp_shared.h,
 //                                                 ppc_func_mapping.cpp, ppc_recomp.0.cpp), by SHA-1
 //   recompile-project (the Xbox 360 runtime)      x360_manifest.txt: every file of the project less the machine's paths (the Build script and
-//                                                 the CMakeLists name folders of this machine) and the XenonRecomp log
-//   xenon-recompile <config.toml>                 "38 files generated ... 12 warning lines" of the same configuration
+//                                                 the CMakeLists name folders of this machine) and the recompile log
+//   xenon-recompile <config.toml>                 "N files generated ..." of the same configuration: the same program again
 //
 // The default path's project was also compared file by file with the reference run (the 47 files of the Xbox 360 one): identical but for the
 // line ends (LF here) and the provenance comment line of three files (CMakeLists.txt, src/logan.toml, src/module_info.cpp name the module that
-// wrote them). `recompile` writes what `recompile-project --translator pcode` writes (docs/xbox360/README.md, step 1).
+// wrote them). `recompile` writes what `recompile-project` writes (docs/xbox360/README.md, step 1).
 //
 // `--at` with an address outside the code is a usage error.
 #include "recompile/command.hpp"
@@ -142,7 +142,7 @@ CB_TEST("recompile.command.misuse", [] {
 });
 
 CB_TEST("recompile.command.the_xbox_360_project_matches_the_golden", [] {
-    // the program is XenonRecomp's, linked in (recompile/xenon_engine)
+    // the program is the one recompiler's (recompile/driver)
     const std::filesystem::path checkout = config::find_checkout();
     RcSetup setup(checkout);
     if (!setup.ok) return;
@@ -151,15 +151,13 @@ CB_TEST("recompile.command.the_xbox_360_project_matches_the_golden", [] {
     CB_CHECK_EQ(r.code, 0);
     std::filesystem::path preferred = out;
     const std::string dir = preferred.make_preferred().string();   // (the command writes paths as the platform does)
-    CB_CHECK(r.out.starts_with("logan: 5861 functions, 91 switch tables, 0 unimplemented instructions\n  -> " + dir));
+    CB_CHECK(r.out.starts_with("logan: 5861 functions, 91 switch tables, 0 unimplemented instructions\n  p-code wrote 595237 instructions\n  -> " + dir));
     CB_CHECK_EQ(rc_manifest(out, {"ppc.new", "reports/", "Build-", "CMakeLists.txt"}), rc_golden("x360_manifest.txt"));
-    // XenonRecomp again on the title's configuration: its warnings, and the files it generated
+    // the title's configuration written again by `xenon-recompile` (into its out_directory_path): the same recompiler, so the same
+    // files, nothing changed
     const RcRun again = rc_run(rcmd::xenon_recompile, setup.environment, {fs::to_text(out / "src" / "logan.toml")});
     CB_CHECK_EQ(again.code, 0);
-    CB_CHECK(again.out.ends_with("27 files generated, 27 changed, 0 stale removed; 12 warning lines\n"));
-    // and the same synced into a folder that has them: nothing changed
-    const RcRun third = rc_run(rcmd::xenon_recompile, setup.environment, {fs::to_text(out / "src" / "logan.toml")});
-    CB_CHECK(third.out.ends_with("27 files generated, 0 changed, 0 stale removed; 12 warning lines\n"));
+    CB_CHECK(again.out.ends_with("27 files generated, 0 changed, 0 stale removed; 12 warning lines\n"));
 });
 
 CB_TEST("recompile.command.xenon_recompile_misuse", [] {

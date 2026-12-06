@@ -69,7 +69,9 @@ WordDecoder sleigh_words(const pcode_emit::Translator& translator) {
         if (w.decoded) {
             w.mnemonic = i.mnemonic;
             w.operands = i.operands;
-            w.ends_flow = (word & 0xFC000003) == 0x48000000 || word == 0x4E800020 || word == 0x4E800420;
+            // (b to the next instruction does not: it goes on there, into the next function when it is the last word, as
+            // the writer's fall-through writes it; the translator alone takes it for the next instruction of the same one)
+            w.ends_flow = ((word & 0xFC000003) == 0x48000000 && word != 0x48000004) || word == 0x4E800020 || word == 0x4E800420;
         } else {
             w.operands = std::format(".long 0x{:08X}", word);
         }
@@ -108,8 +110,8 @@ Written write_program(const config::Title& title, disassemble::Disassembler& dis
         case_tables.insert_or_assign(e.base, e.labels);
         tables.emplace(e.base, &e);
     }
-    const config::Configuration facts = config::configure(title, dis, case_tables);
-    const emit::Settings settings = register_settings();
+    const config::Configuration facts = options.facts ? *options.facts : config::configure(title, dis, case_tables);
+    const emit::Settings settings = options.settings ? *options.settings : register_settings();
 
     // the function list
     discover::Symbols imports;
@@ -123,6 +125,7 @@ Written write_program(const config::Title& title, disassemble::Disassembler& dis
     list.symbol_suffix = options.symbol_suffix;
     list.function_suffix = options.suffix_function_names ? options.symbol_suffix : std::string();
     list.non_volatile_as_local = settings.non_volatile_as_local;
+    list.invalid_words = options.invalid_words;
     list.decodes = [&decode](std::uint32_t word) { return decode(0, word).decoded; };
     discover::FunctionList found = discover::function_list(memory, std::move(imports), list);
     out.log = std::move(found.log);
@@ -154,6 +157,8 @@ Written write_program(const config::Title& title, disassemble::Disassembler& dis
     program.setjmp = address_of(facts.addresses, "setjmp_address");
     program.longjmp = address_of(facts.addresses, "longjmp_address");
     program.translate = translate;
+    program.hooks = options.hooks;
+    program.relocatable = options.relocatable;
     program.warn = [&out](const std::string& line) { out.log.push_back(line); };
 
     emit::Layout layout;
@@ -175,6 +180,7 @@ Written write_program(const config::Title& title, disassemble::Disassembler& dis
 
     const std::vector<discover::ListedFunction>& functions = found.functions;
     out.functions = count;
+    std::vector<std::string> declines;   // the functions with a word the translator declines, and the word
     const auto write = [&](std::size_t i) {
         const discover::ListedFunction& listed = functions[i];
         emit::Function fn;
@@ -195,11 +201,25 @@ Written write_program(const config::Title& title, disassemble::Disassembler& dis
         fn.registers.reserved_as_local = settings.reserved_as_local;
         fn.registers.skip_lr = settings.skip_lr;
         fn.registers.skip_msr = settings.skip_msr;
-        std::optional<std::string> text = emit::write_function(fn, program);
-        if (!text) throw ToolError("recompile", 0, "", std::format("the instruction translator declines a word of {} (0x{:X})", fn.name, fn.base));
+        std::uint32_t declined = 0;
+        std::optional<std::string> text = emit::write_function(fn, program, &declined);
+        if (!text) {
+            // every function is written before the error, so that it names each word the translator declines, not the first
+            const emit::Word& word = fn.words[(declined - fn.base) / 4];
+            declines.push_back(std::format("{} (0x{:X}): {:08X} at {:X} ({} {})", fn.name, fn.base, memory.word(declined), declined, word.mnemonic,
+                                           word.operands));
+            return std::string();
+        }
         return std::move(*text);
     };
     out.files = emit::write_files(settings, layout, count, write);
+    if (!declines.empty()) {
+        std::string shown;
+        for (std::size_t i = 0; i < declines.size() && i < 20; ++i) shown += (i ? "; " : "") + declines[i];
+        if (declines.size() > 20) shown += std::format("; and {} more", declines.size() - 20);
+        throw ToolError("recompile", 0, "",
+                        std::format("the instruction translator declines a word of {} function{}: {}", declines.size(), declines.size() == 1 ? "" : "s", shown));
+    }
     return out;
 }
 

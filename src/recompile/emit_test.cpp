@@ -118,3 +118,95 @@ CB_TEST("recompile.emit.the_program_is_its_headers_its_function_table_and_256_fu
     CB_CHECK(files[4].text.starts_with("#include \"ppc_recomp_shared.h\"\n\n// f0\n") && files[4].text.ends_with("// f255\n"));
     CB_CHECK(files[5].name == "ppc_recomp.1.cpp" && files[5].text.ends_with("// f299\n"));
 });
+
+CB_TEST("recompile.emit.relocatable_code_names_no_address", [] {
+    em::Program p = program();
+    p.relocatable = true;
+    const auto base = p.translate;
+    p.translate = [base](std::uint32_t address, std::uint32_t w, std::uint32_t next, const em::Names& n) -> std::optional<em::Translated> {
+        if (w == 0x3D608200) return em::Translated{"\tctx.r11.u64 = -2113929216;\n"};          // lis r11,0x8200
+        if (w == 0x396BFFF8) return em::Translated{"\tctx.r11.u64 = ctx.r11.u64 - 8;\n"};      // addi r11,r11,-8
+        if (w == 0x806B0010) return em::Translated{"\tctx.r3.u64 = PPC_LOAD_U32(ctx.r11.u32 + 16);\n"};   // lwz r3,16(r11)
+        if ((w >> 26) == 0x12 && (w & 1)) {
+            em::Translated t = *base(address, w, next, n);
+            t.text = std::format("\tctx.lr = 0x{:X};\n", address + 4) + t.text;
+            return t;
+        }
+        return base(address, w, next, n);
+    };
+    em::Function fn;
+    fn.base = 0x82000000;
+    fn.size = 0x14;
+    fn.name = "sub_82000000";
+    fn.words = {word(0x3D608200, "lis"), word(0x396BFFF8, "addi"), word(0x806B0010, "lwz"), word(0x48000FF5, "bl"), word(0x4BFFFFF0, "b", true)};
+    const std::optional<std::string> text = em::write_function(fn, p);
+    CB_CHECK(text.has_value());
+    if (!text) return;
+    const std::string& t = *text;
+    CB_CHECK(t.find("\tPPC_FUNC_PROLOGUE();\n\tPPC_RELOC_PROLOGUE();\n") != std::string::npos);
+    CB_CHECK(t.find("\tctx.r11.u64 = PPC_RI(0);\n") != std::string::npos);
+    CB_CHECK(t.find("\tctx.r11.u64 = ctx.r11.u64 + PPC_RI(1);\n") != std::string::npos);
+    CB_CHECK(t.find("PPC_LOAD_U32(ctx.r11.u32 + PPC_RI(2))") != std::string::npos);
+    CB_CHECK(t.find("\tctx.lr = PPC_RL(4);\n\t(PPC_LOOKUP_FUNC(base, PPC_RL(3)))(ctx, base);\n") != std::string::npos);
+    CB_CHECK(t.find("loc_0:\n") != std::string::npos);            // a label is its offset in the function
+    CB_CHECK(t.find("\tgoto loc_0;\n") != std::string::npos);
+    CB_CHECK(t.ends_with("}\n\n//@R 82000000 FFFFFFF8 10 82001000 82000010\n"));
+});
+
+CB_TEST("recompile.emit.a_relocated_value_in_every_form_the_translator_writes", [] {
+    em::Program p = program();
+    p.relocatable = true;
+    const auto base = p.translate;
+    p.translate = [base](std::uint32_t address, std::uint32_t w, std::uint32_t next, const em::Names& n) -> std::optional<em::Translated> {
+        if (w == 0x656B8007) return em::Translated{"\tctx.r11.u64 = ctx.r11.u64 | UINT64_C(0x80070000);\n"};   // oris r11,r11,0x8007
+        if (w == 0x852A0088) return em::Translated{"\tctx.r9.u64 = PPC_LOAD_U32(ctx.r10.u64 + 136ull);\n\tctx.r10.u64 = ctx.r10.u64 + 136ull;\n"};   // lwzu r9,136(r10)
+        if (w == 0x386A0008) return em::Translated{"\tctx.r3.u64 = ctx.r10.u64 - 8ull;\n"};   // addi r3,r10,8 written as no translator does: not the value
+        if (w == 0x3D4A8000) return em::Translated{"\tctx.r10.u64 = ctx.r10.u64 - UINT64_C(0x80000000);\n"};   // subis r10,r10,0x8000
+        return base(address, w, next, n);
+    };
+    em::Function fn;
+    fn.base = 0x82000000;
+    fn.size = 0x14;
+    fn.name = "sub_82000000";
+    fn.words = {word(0x656B8007, "oris"), word(0x852A0088, "lwzu"), word(0x386A0008, "addi"), word(0x3D4A8000, "subis"), word(0x4E800020, "blr", true)};
+    const std::optional<std::string> text = em::write_function(fn, p);
+    CB_CHECK(text.has_value());
+    if (!text) return;
+    const std::string& t = *text;
+    CB_CHECK(t.find("\tctx.r11.u64 = ctx.r11.u64 | PPC_RL(0);\n") != std::string::npos);
+    // the update form's offset is the access's and the update's: one value
+    CB_CHECK(t.find("PPC_LOAD_U32(ctx.r10.u64 + PPC_RI(1));\n\tctx.r10.u64 = ctx.r10.u64 + PPC_RI(1);\n") != std::string::npos);
+    CB_CHECK(t.find("\tctx.r3.u64 = ctx.r10.u64 - 8ull;\n") != std::string::npos);
+    CB_CHECK(t.find("\tctx.r10.u64 = ctx.r10.u64 + PPC_RI(2);\n") != std::string::npos);   // x - 0x80000000 is x + the value
+    CB_CHECK(t.ends_with("}\n\n//@R 80070000 88 80000000\n"));
+});
+
+CB_TEST("recompile.emit.a_mid_assembly_hook_calls_the_runtime", [] {
+    em::Program p = program();
+    p.hooks[0x82000004] = {"Before", {"r3", "ctr", "cr6", "f1", "v5"}};
+    em::MidAsmHook cond{"Choose", {"r31"}};
+    cond.jump_address_on_true = 0x82000000;
+    cond.return_on_false = true;
+    p.hooks[0x82000008] = cond;
+    em::MidAsmHook after{"After", {}};
+    after.after_instruction = true;
+    after.ret = true;
+    p.hooks[0x8200000C] = after;
+    em::Function fn;
+    fn.base = 0x82000000;
+    fn.size = 0x10;
+    fn.name = "sub_82000000";
+    fn.words = {word(0x60000000, "nop"), word(0x60000000, "nop"), word(0x60000000, "nop"), word(0x60000000, "nop")};
+    fn.registers.cr_as_local = true;
+    const std::optional<std::string> text = em::write_function(fn, p);
+    CB_CHECK(text.has_value());
+    if (!text) return;
+    const std::string& t = *text;
+    CB_CHECK(t.starts_with("extern void Before(PPCRegister& r3, PPCRegister& ctr, PPCCRRegister& cr6, PPCRegister& f1, PPCVRegister& v5);\n\n"
+                           "extern bool Choose(PPCRegister& r31);\n\nextern void After();\n\n"));
+    CB_CHECK(t.find("\tBefore(ctx.r3, ctx.ctr, cr6, ctx.f1, ctx.v5);\n\t// nop x\n") != std::string::npos);
+    CB_CHECK(t.find("\tif (Choose(ctx.r31)) {\n\t\tgoto loc_82000000;\n\t}\n\telse {\n\t\treturn;\n\t}\n") != std::string::npos);
+    CB_CHECK(t.find("loc_82000000:\n") != std::string::npos);   // a hook's jump target is a label
+    CB_CHECK(t.find("\t// nop x\n\tctx.r14.u64 = 0;\n\tAfter();\n\treturn;\n") != std::string::npos);
+    CB_CHECK(t.find("\tPPCCRRegister cr6{};\n") != std::string::npos);
+});

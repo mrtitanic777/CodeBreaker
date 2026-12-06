@@ -67,7 +67,7 @@ std::vector<emit::File> runtime_files(std::string_view context_header);
 struct Compiler {
     std::filesystem::path program;                      // clang-cl.exe
     std::map<std::string, std::string> environment;     // what vcvars sets: the standard library's headers and the SDK
-    std::filesystem::path simde;                        // the SIMDe headers ppc_context.h includes (xenonrecomp/thirdparty/simde)
+    std::filesystem::path simde;                        // the SIMDe headers ppc_context.h includes (src/third_party/simde)
 };
 
 struct CompileCheck {

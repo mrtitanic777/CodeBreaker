@@ -8,12 +8,13 @@
 // runtime has them, a bctr with a switch table is a switch), the flush mode the floating-point and vector instructions need,
 // the fall-through into the next function, and the locals the function's registers became.
 //
-// What it writes is what XenonRecomp's Recompiler::Recompile(const Function&) writes for the same function with the same
-// translator (byte for byte: the proof of this step is a title's generated files unchanged). Its input is plain data, the
-// `Program` and `Function` below: today XenonRecomp's analysis fills them (src/recompile/xenonrecomp, its adapter); CodeBreaker's
-// own analysis (recompile/discover, recompile/switches) fills them next, and XenonRecomp goes.
+// It began as XenonRecomp's Recompiler::Recompile(const Function&), byte for byte on the same translator; XenonRecomp was retired on
+// 2026-12-06. Its input is plain data, the `Program` and `Function` below, which CodeBreaker's own analysis (recompile/discover,
+// recompile/switches) fills through recompile/driver.
 //
-// Not covered, and so left to XenonRecomp: relocatable code (the Dashboard's modules) and mid-assembly hooks.
+// Relocatable code (the Dashboard's system modules: one function's text shared by several versions of a module loaded at other
+// addresses) and mid-assembly hooks (a call into the runtime at an address, a title's or a module's `[[midasm_hook]]`) are the
+// writer's too: see Program.
 #pragma once
 
 #include <cstdint>
@@ -68,6 +69,18 @@ struct Translated {
 };
 using Translator = std::function<std::optional<Translated>(std::uint32_t address, std::uint32_t word, std::uint32_t next_word, const Names&)>;
 
+// A call into the runtime at one address of the code (a configuration's `[[midasm_hook]]`): the function `name` with the registers
+// named (r3, f1, v5, cr6, ctr, xer, reserved, fpscr), before the instruction there (or after it), then a return or a jump; a hook
+// with a return or a jump on true or false returns a bool.
+struct MidAsmHook {
+    std::string name;
+    std::vector<std::string> registers;
+    bool ret = false, return_on_true = false, return_on_false = false, after_instruction = false;
+    std::uint32_t jump_address = 0, jump_address_on_true = 0, jump_address_on_false = 0;   // 0: none
+
+    bool returns_bool() const { return return_on_true || return_on_false || jump_address_on_true != 0 || jump_address_on_false != 0; }
+};
+
 // What every function of the program shares.
 struct Program {
     std::map<std::uint32_t, std::string> functions;          // every function's entry -> its name
@@ -75,6 +88,13 @@ struct Program {
     std::uint32_t setjmp = 0, longjmp = 0;                  // 0: none
     Translator translate;
     std::function<void(const std::string&)> warn;            // a line for the log (a branch to no known function ...)
+    std::map<std::uint32_t, MidAsmHook> hooks;               // by address
+    // Relocatable code: no address in a function's text. Labels are loc_<offset in the function>; a call is through the runtime's
+    // table (PPC_LOOKUP_FUNC); every immediate that may depend on the layout (lis/addis, ori/oris, addi and D-form offsets off a
+    // register other than r1, a call's return address) is PPC_RI(k) or PPC_RL(k), the k-th of the values the line `//@R v0 v1 ...`
+    // after the function lists, which PPC_RELOC_PROLOGUE() makes readable. Functions with one text then share one host function
+    // across versions of a module, each version with its own values.
+    bool relocatable = false;
 };
 
 // One function.
@@ -87,8 +107,9 @@ struct Function {
     Registers registers;
 };
 
-// The function as C++, or nullopt when the translator declines one of its words (the caller then writes it another way).
-std::optional<std::string> write_function(const Function& fn, const Program& program);
+// The function as C++, or nullopt when the translator declines one of its words (the caller then writes it another way);
+// `declined`, when given, is then the address of that word.
+std::optional<std::string> write_function(const Function& fn, const Program& program, std::uint32_t* declined = nullptr);
 
 // The register settings, which the runtime's ppc_config.h must match (they change PPCContext's layout).
 struct Settings {

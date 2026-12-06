@@ -11,9 +11,9 @@ design, the steps in order with their state, and what is decided and what is sti
 |---|---|
 | What works today | XEX, STFS and disc tools, shaders to HLSL, and a recompiler that turns a game into a C++ project |
 | What is the plan | One engine in `src/xbox360` behind `xbox360::Title`, with one command group, `codebreaker xbox` |
-| How far along | Steps 1, 3 and 7 are done (2026-11-30). Steps 2, 4 and 6 are not, and step 5 is partly done |
+| How far along | Steps 1, 3 and 7 are done (2026-11-30), and step 6 (2026-12-06). Steps 2 and 4 are not, and step 5 is partly done |
 | What a game needs to run | A separate runtime, named by the setting `xbox360_runtime`. It is not in the downloads |
-| The biggest open item | XenonRecomp stays until the owner has run the Dashboard on the new recompiler |
+| The biggest open item | The owner building and running the Dashboard on the one recompiler, and the speed of `xenon-recompile` |
 
 **Jump to:** [What there is now](#what-there-is-now) · [The one design](#the-one-design) · [The steps](#the-steps) ·
 [Decided and open](#decided-and-open) · [Status](#status)
@@ -35,7 +35,7 @@ the console's files to a program that runs on a PC:
 | Packages, discs, drives, images, UI, media | `src/formats/xbox` without `crypto` | 8,650 lines in 52 files | STFS, GoD, FATX, GDF, XUR, XZP, XPR, effects, Bink and more. Some also serve the original Xbox |
 | Console cryptography | `src/formats/xbox/crypto` | 9,200 lines in 77 files | Its own arithmetic and ciphers, beside the XEX engine's |
 | The recompiler | `src/recompile/*.cpp` and `*.hpp` | 8,663 lines in 36 files | Finds functions and switch tables, the p-code translator, the driver |
-| XenonRecomp and XenonAnalyse | `src/recompile/xenonrecomp` | 1,042 files, 15.6 MB | The default translator (a fork, see below) |
+| What stays of XenonRecomp | `src/xbox360/runtime/ppc_shared`, `src/third_party/simde`, `src/recompile/import_tables`, `src/recompile/ppc_tests` | | `ppc_context.h`, SIMDe, Xenia's export tables and the instruction tests (see below) |
 | Shaders | `src/decompile/xenos*`, `xbox_effect*` | 1,934 lines in 6 files | Xenos microcode and effects to HLSL |
 | The runtime, system libraries, LIVE server | Not in CodeBreaker: the folder the setting `xbox360_runtime` names | | What a converted game runs on. Removed from the repository on 2026-12-03 (step 7) |
 
@@ -44,8 +44,11 @@ The executables' code is `src/formats/xex` (a library of its own), `formats/xex.
 rexglue (a second runtime and its code generator) and CodeBreaker's older per-instruction translator were removed on 2026-11-30
 (step 1). Nothing played on them.
 
-The fork of XenonRecomp is hedge-dev's, under the MIT licence, with our changes listed in
-`src/recompile/xenonrecomp/CHANGES.md`.
+The fork of XenonRecomp (hedge-dev's, under the MIT licence), XenonAnalyse and binutils' PowerPC decoder were retired on
+2026-12-06, and `src/recompile/xenonrecomp` was deleted with its `CHANGES.md`. The runtime's `ppc_context.h` moved to
+`src/xbox360/runtime/ppc_shared`, with the MIT notice beside it as `LICENSE-XenonRecomp.md`. SIMDe moved to
+`src/third_party/simde`, Xenia's export tables to `src/recompile/import_tables` (Xenia's licence beside them), and the instruction
+tests to `src/recompile/ppc_tests`.
 
 ### The same work done more than once
 
@@ -53,12 +56,12 @@ Each item is a place where the engine still has more than one piece of code for 
 
 | Job | The pieces | Note |
 |---|---|---|
-| PowerPC instruction decoders | Binutils' (in XenonRecomp), Capstone with `decompile/vmx128`, and SLEIGH | — |
-| Translators to C++ | XenonRecomp and the p-code translator | — |
-| Switch-table finders | XenonAnalyse and `recompile/switches` | — |
-| XEX readers | `formats/xex/src` and XenonRecomp's XenonUtils | The runtime already uses the first |
-| LZX decoders | `formats/lzx`, `formats/xex/src/compress`, and libmspack inside XenonRecomp | — |
-| AES and SHA-1 | `formats/xex/src/crypto` and XenonRecomp's copies | `formats/xbox/crypto` is still to be compared with them |
+| PowerPC instruction decoders | Capstone with `decompile/vmx128` (the analysis), and SLEIGH (the translator) | Binutils' left with XenonRecomp |
+| Translators to C++ | The p-code translator | One since 2026-12-06 |
+| Switch-table finders | `recompile/switches` | One since 2026-12-06 |
+| XEX readers | `formats/xex/src` | XenonRecomp's XenonUtils are gone |
+| LZX decoders | `formats/lzx` and `formats/xex/src/compress` | libmspack left with XenonRecomp |
+| AES and SHA-1 | `formats/xex/src/crypto` and `formats/xbox/crypto` | XenonRecomp's copies are gone |
 | STFS code | `formats/xbox/stfs` and the runtime's own | Check each caller before anything merges, because the runtime's also mounts and writes packages |
 
 ## The one design
@@ -117,7 +120,7 @@ machine, so every step is proven on those two.
 | 3 | No private signing keys in the source | Done 2026-11-30 |
 | 4 | The engine's home: `src/xbox360` behind `xbox360::Title` | Not done |
 | 5 | One command group, `codebreaker xbox` | Partly: five tools are under it |
-| 6 | The one translator becomes the default, and XenonRecomp retires | Not done |
+| 6 | The one translator becomes the default, and XenonRecomp retires | Done 2026-12-06 |
 | 7 | The runtime's setting | Done 2026-11-30 |
 
 Steps 1 to 5 do not depend on the Dashboard changing. Steps 1 and 2 remove the most, so they came first.
@@ -139,12 +142,17 @@ Steps 1 to 5 do not depend on the Dashboard changing. Steps 1 and 2 remove the m
    list. Today `xbox` takes `xex`, `edit`, `crypto`, `config` and `match`.
    - `recompile`, `recompile-project` and `xenon-recompile` are still separate, and `xenon-recompile --help` is read as a file name.
    - **Proof:** the exe gate.
-6. **The one translator becomes the default, and XenonRecomp retires** (the rest of [Recompiler](recompiler.md), step 4).
-   - Still needed: relocatable code and mid-assembly hooks for the Dashboard's modules, their switch tables without XenonAnalyse,
-     the instruction tests on the one translator, and a speed comparison on a quiet machine.
-   - `ppc_context.h` and the export tables move out of the fork first.
-   - **Proof:** Minecraft, Up and the Dashboard build and run the same.
-   - The owner's rule stands: XenonRecomp is deleted only after the owner has run the Dashboard on the new recompiler.
+6. **The one translator becomes the default, and XenonRecomp retires** ([Recompiler](recompiler.md), step 4). Done 2026-12-06.
+   - `xenon-recompile` runs the one recompiler, with relocatable code, mid-assembly hooks, patch files and
+     `invalid_instructions`. The switch tables are `recompile/switches`' alone, and the instruction tests run through the one
+     translator.
+   - `ppc_context.h`, SIMDe, the export tables and the instruction tests moved out of the fork before it was deleted.
+   - **Proof:** the archived Dashboard's 52 linked modules, `dash_1888` and `xam_17559` regenerated by both recompilers give the
+     same functions, bodies and files, apart from one function in `title_zune` that XenonRecomp took from `.reloc`.
+   - The old rule was that XenonRecomp is deleted only after the owner has run the Dashboard on the new recompiler. On 2026-12-05
+     the owner said to add the Dashboard's forms and retire it. The owner's build and run of the Dashboard is still to be done.
+   - Open: `xenon-recompile` is 4 to 8 times slower than XenonRecomp was (21 to 37 s against 4.8 s for `dash`), because it writes on
+     one thread.
 7. **The runtime's setting.** Design point 5.
    - **Proof with the setting:** a converted game builds and runs, and the slow regression and the gate pass.
    - **Proof without it:** a fresh clone and an unpacked release ZIP do everything else.
@@ -163,24 +171,28 @@ Steps 1 to 5 do not depend on the Dashboard changing. Steps 1 and 2 remove the m
 - The six system libraries the runtime needs come from a local folder through a setting.
 - The runtime, its LIVE server and its notes leave the repository once they have a separate backup. Release ZIPs already leave
   them out.
-- XenonRecomp stays until the owner has run the Dashboard on the new recompiler.
+- XenonRecomp retired on 2026-12-06, at the owner's word of 2026-12-05, before the owner has run the Dashboard on the one
+  recompiler.
 
 ### Open
 
 - Cleaning old history in the repository. Nothing in history changes until the owner says so.
+- The owner building and running the Dashboard on the one recompiler's output.
 
 ## Status
 
-State on 2026-11-30:
+State on 2026-12-06:
 
 - **Step 1 is done.** `recompile` writes one function (`--at`) or the whole program (`--all`, as
-  `recompile-project --translator pcode` writes it), and `--check` compiles it with clang-cl against the runtime's `ppc_context.h`. The change removed 1,168
+  `recompile-project` writes it), and `--check` compiles it with clang-cl against the runtime's `ppc_context.h`. The change removed 1,168
   files (17.4 MB).
   - `recompile.*` and `source.*` unit tests passed, apart from two `source.readable.*` tests that fail the same way without the
     change.
   - The exe gate's `recompile-function`, `recompile-missing` and `xenon-recompile-missing` cases pass.
-  - Xenia's instruction tests give 0 mismatches through XenonRecomp and through the p-code translator.
+  - Xenia's instruction tests gave 0 mismatches through XenonRecomp and through the p-code translator.
   - Minecraft's and Up's generated files (180 and 128) are byte-identical before and after, on both translators.
+- **Step 6 is done** (2026-12-06). XenonRecomp, XenonAnalyse and binutils' decoder are retired, and `xenon-recompile` runs the
+  one recompiler. See [Recompiler](recompiler.md), step 4, for the Dashboard comparison.
 - **Step 3 is done.** The devkit private key is out of the source, and the keys that open XEX files stay.
 - **Step 7 is done.** Without `xbox360_runtime`, or with a wrong folder, a title is still converted, and `--build` and `--check`
   say what is missing.
@@ -192,5 +204,5 @@ State on 2026-11-30:
     the repository. Their home is the runtime's own folder; Git history keeps the old copy.
 
 > [!WARNING]
-> Not verified: nobody has played the titles on the p-code translation with a controller, and the speed comparison with
-> XenonRecomp on a quiet machine is still to be done ([Recompiler](recompiler.md)).
+> Not verified: nobody has played the titles on the p-code translation with a controller, the owner has not built and run the
+> Dashboard on the one recompiler, and the speed comparison on a quiet machine is still to be done ([Recompiler](recompiler.md)).

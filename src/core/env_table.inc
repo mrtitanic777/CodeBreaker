@@ -145,6 +145,7 @@
 {"CB_XUI_EXTRA", T, X, "XUI tests: extra scene files to load (CB_ or MC_ prefix)", "runtime"},
 {"CB_XUI_PICTURE", T, X, "XUI tests: a picture to compare (CB_ or MC_ prefix)", "runtime"},
 {"CB_XUI_ERA", T, X, "XUI tests: the dashboard era to test (CB_ or MC_ prefix)", "runtime"},
+{"PPC_SOFT_FMA", F, X, "A recompiled title computes fused multiply-adds in software even where the processor has FMA3 (the runtime's ppc_context.h; tests)", "runtime"},
 {"CB_XUI_ASSETS", P, X, "XUI tests: the folder of dashboard assets (CB_ or MC_ prefix)", "runtime"},
 {"CB_INPUT_SCRIPT", T, R, "Game runtime: a script of pad input to play (frame:button lines)", "runtime"},
 {"CB_INPUT_SCRIPT_GAME", T, R, "Game runtime: the pad script for the game started from the dashboard", "runtime"},

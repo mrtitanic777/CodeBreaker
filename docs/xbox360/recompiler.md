@@ -10,10 +10,10 @@ each one proved, the latest results, and what is left. For how to run it on a ga
 | Question | Answer |
 |---|---|
 | What it does | Translates a whole Xbox 360 program ahead of time into C++ that a PC runs as native code |
-| The default translator | XenonRecomp. The p-code translator is off by default (`--translator pcode`) |
+| The default translator | The p-code translator, the only one. XenonRecomp was retired on 2026-12-06 |
 | The plan | One decoder (SLEIGH), one analysis (ours), one translator (from p-code) |
-| Steps done | 1, 2, 3 and 5. Step 4 is partly done. Steps 6 and 7 are not started |
-| The biggest limit | XenonRecomp can retire only after the owner has run the Dashboard on the new recompiler |
+| Steps done | 1 to 5. Steps 6 and 7 are not started |
+| The biggest limit | `xenon-recompile` is 4 to 8 times slower than XenonRecomp was, and the owner has not yet built and run the Dashboard on its output |
 
 **Jump to:** [What there is](#what-there-is) · [The one design](#the-one-design) · [The steps](#the-steps) ·
 [Latest results](#latest-results) · [What is left](#what-is-left) · [Limits](#limits)
@@ -25,31 +25,40 @@ A recompiler translates a whole program ahead of time, so a PC can run it as nat
 
 | Piece | Where | What it does |
 |---|---|---|
-| XenonRecomp | `src/recompile/xenonrecomp/XenonRecomp` | The default translator. One C++ statement per instruction, from a TOML configuration |
-| XenonAnalyse | `src/recompile/xenonrecomp/XenonAnalyse` | Finds switch tables by matching fixed instruction sequences. Still runs on the default path |
 | CodeBreaker's analysis | `src/recompile/discover`, `function_list`, `switches`, `config` | Finds every function, the save and restore runs, `setjmp` and `longjmp`, and the switch tables |
-| The p-code translator | `src/recompile/pcode_emit`, `pcode_emit_vmx`, `emit`, `driver`, `standalone` | Writes C++ from the instructions' p-code. Behind `--translator pcode` it writes every instruction of the two test titles |
+| The p-code translator | `src/recompile/pcode_emit`, `pcode_emit_vmx`, `emit`, `driver`, `standalone` | Writes C++ from the instructions' p-code. The only translator: `recompile`, `recompile-project` and `xenon-recompile` all use it |
+| A title's configuration | `src/recompile/title_config` | Reads a configuration in XenonRecomp's TOML form for `xenon-recompile` |
+| The instruction tests | `src/recompile/ppc_tests` | Xenia's PowerPC instruction tests and ours, run through the one translator |
+| Xenia's export tables | `src/recompile/import_tables` | `xam_table.inc` and `xboxkrnl_table.inc`, read by `recompile/import_names`, with Xenia's licence beside them |
 | The runtime | The folder the setting `xbox360_runtime` names | Runs the result. Not in the downloads ([Xbox 360 engine](README.md)) |
 
-XenonRecomp is hedge-dev's, under the MIT licence, with our changes in `CHANGES.md`. It translates each instruction into one C++
-statement on a `PPCContext`. It decodes with its own copy of binutils' `ppc-dis.c`.
+XenonRecomp (hedge-dev's, under the MIT licence), XenonAnalyse and binutils' PowerPC decoder were retired on 2026-12-06, and
+`src/recompile/xenonrecomp` was deleted with its `CHANGES.md`. What stays of it moved:
+
+- the runtime's `ppc_context.h` to `src/xbox360/runtime/ppc_shared`, with the MIT licence beside it as `LICENSE-XenonRecomp.md`;
+- SIMDe to `src/third_party/simde`;
+- Xenia's export tables to `src/recompile/import_tables`;
+- the PowerPC instruction tests, Xenia's and ours, to `src/recompile/ppc_tests`.
 
 The shared core already holds the Xbox 360's CPU as a description. `ppc_64_xenon_be.slaspec` is the Power ISA with AltiVec and
 VMX128. The decompiler lifts from it, `sleigh_reader` reads instructions from it, and the one p-code emulator runs it.
 
-The result is some duplication. Three PowerPC decoders still read the same instructions (binutils' in XenonRecomp, Capstone with
-`decompile/vmx128` in the analysis, and SLEIGH), and two translators write the same C++ form.
+Two PowerPC decoders are left: SLEIGH, which the translator reads every word with, and Capstone with `decompile/vmx128` in the
+analysis. One translator writes the C++.
 
-### What the translators share
+### What the translators shared
 
-- **The output form.** Both write `void sub_X(PPCContext& ctx, uint8_t* base)`, one statement per instruction. Memory goes
-  through `PPC_LOAD_*` and `PPC_STORE_*`, calls by name, and indirect calls through one table.
+Until 2026-12-06 there were two translators, XenonRecomp and the p-code translator. The p-code translator kept XenonRecomp's
+output form, so the runtime did not change when XenonRecomp retired:
+
+- **The output form.** `void sub_X(PPCContext& ctx, uint8_t* base)`, one statement per instruction. Memory goes through
+  `PPC_LOAD_*` and `PPC_STORE_*`, calls by name, and indirect calls through one table.
   - The runtime depends only on this form: the layout of `PPCContext` (`ppc_context.h`, set by `ppc_config.h`), the macros, the
     `__imp__sub_X` and weak `sub_X` hook pair, and the function mappings.
 - **The facts about a title.** The functions and their sizes, the switch tables, the save and restore helpers,
   `setjmp` and `longjmp`, and the register settings. CodeBreaker's analysis decides all of them.
-- **The instruction semantics.** These exist three times: XenonRecomp's `switch` on instruction kinds, the SLEIGH description
-  with the emulator's operations, and the p-code translator's own tables. Xenia's instruction tests check them.
+- **The instruction semantics.** These now exist twice: the SLEIGH description with the emulator's operations, and the p-code
+  translator's own tables. Xenia's instruction tests check them.
 
 ## The one design
 
@@ -64,10 +73,9 @@ title (XEX, package, disc)                      formats/xex, recompile/title
   -> program = generated C++ + console runtime
 ```
 
-1. **One decoder: SLEIGH.** The recompiler reads instructions the way the decompiler and the emulator do. Binutils' decoder and
-   Capstone for PowerPC retire from this lane.
-2. **One analysis: ours.** `discover`, `switches` and `config` decide every fact. XenonAnalyse retires once `switches` finds
-   every table it adds.
+1. **One decoder: SLEIGH.** The recompiler reads instructions the way the decompiler and the emulator do. Binutils' decoder
+   retired on 2026-12-06. Capstone for PowerPC is still used by the analysis.
+2. **One analysis: ours.** `discover`, `switches` and `config` decide every fact. XenonAnalyse retired on 2026-12-06.
 3. **One translator, from p-code.** Each instruction's p-code (its varnodes in the register, unique, constant and ram spaces) is
    written as C++ on the context:
    - a register varnode is the context field SLEIGH's register maps to (a table from the description's register names to
@@ -93,9 +101,8 @@ title (XEX, package, disc)                      formats/xex, recompile/title
    - The first one is not chosen yet.
 
 What does not change: the `recompile-project` command and its project layout, the runtime's switches, and the interface of
-`xenon-recompile` (a configuration in, `ppc/` out). The Dashboard (the owner's own Xbox 360 shell program) builds its seven
-modules with that command. So it is served by the one translator once that is proven, and the Dashboard need not change at the
-same time.
+`xenon-recompile` (a configuration in, `ppc/` out). The Dashboard (the owner's own Xbox 360 shell program) builds its
+modules with that command (52 linked into it, and versioned ones such as `xam_17559` and `dash_1888`). Since 2026-12-06 the one translator serves it, and the Dashboard's configurations did not change.
 
 ## The steps
 
@@ -112,7 +119,7 @@ the title built, presented frames for the whole run, called no unimplemented imp
 | 1 | The p-code of one instruction, as data | Done 2026-11-28 |
 | 2 | The p-code translator, beside XenonRecomp | Done 2026-11-28 |
 | 3 | The titles on the new translator, behind a switch | Done 2026-11-28 |
-| 4 | The new translator is the default; XenonRecomp retires | Partly: the driver is done, the default is not set |
+| 4 | The new translator is the default; XenonRecomp retires | Done 2026-12-06 |
 | 5 | rexglue and the older translator retire | Done 2026-11-30 |
 | 6 | On L2 | Not started |
 | 7 | A second CPU | Not started |
@@ -246,17 +253,57 @@ The p-code source is still 4% to 5% larger: the instructions with a branch insid
 vector operations' load and store wrappers remain. `--check` reports each build's time and CPU time and the CPU time the
 program took in its run, read from the job object, so the 60-frames-a-second cap does not hide it.
 
-Left in step 4:
+**The Dashboard's modules** (2026-12-06). `xenon-recompile <config.toml>` now runs the one recompiler. `recompile/title_config`
+reads the configuration in XenonRecomp's TOML form, and the one recompiler writes everything the Dashboard's modules use:
 
-- **Make `--translator pcode` the default,** after a timing run on a quiet machine, several runs each, under the never-slower rule,
-  and a person playing each title.
-- **The Dashboard's modules.** `xenon-recompile` is still XenonRecomp's. The one recompiler has no relocatable code and no
-  mid-assembly hooks yet, and the Dashboard's switch tables need checking without XenonAnalyse.
-- **The instruction tests** still go through XenonRecomp's test recompiler, with the p-code translator asked through the fork's
-  hooks.
-- **Retire XenonRecomp, XenonAnalyse and binutils' decoder,** once the owner has built and run the Dashboard on the new
-  recompiler. Xenia's export tables (which `recompile/import_names` reads) and the runtime's `ppc_context.h` move out of the fork
-  first.
+- **Relocatable code** (`relocatable_code = true`): labels `loc_<offset>`, calls through `PPC_LOOKUP_FUNC`, relocated immediates
+  and return addresses as `PPC_RI(k)` and `PPC_RL(k)`, and a `//@R` line of values after each function, the form the Dashboard's
+  `unify_module.py` reads.
+- **The register settings:** `skip_lr`, `skip_msr` and the `*_as_local` settings.
+- **Mid-assembly hooks** (`[[midasm_hook]]`): `registers`, `return`, `return_on_true` and `return_on_false`, `jump_address`,
+  `jump_address_on_true` and `jump_address_on_false`, and `after_instruction`.
+- **Patch files:** `patch_file_path`, applied with `formats/xex`'s patcher, and the patched module kept at `patched_file_path`
+  when it is named.
+- **`invalid_instructions`.**
+
+A key or table the form does not have is refused. The command prints "N functions; X files generated, Y changed, Z stale
+removed; W warning lines".
+
+The rest of the retirement:
+
+- `recompile-project --translator` is gone. `--translator pcode` is accepted and says pcode is the one translator; any other value
+  is refused.
+- The switch tables are the finder's alone (`recompile/switches`). `switch-tables` no longer writes `<out>.analysed.toml`.
+- The instruction tests run through the one translator only.
+
+**Proof, 2026-12-06:** the archived Dashboard's modules regenerated by both recompilers and compared.
+
+| Modules | What was compared | Result |
+|---|---|---|
+| All 52 the Dashboard links (`bootanim`, `dash`, 50 system modules) | Function tables, bodies and files | The same, except `title_zune`: 70,093 entries agree |
+| `dash_1888` (the 2.0.1888 dashboard; two mid-assembly hooks, one `return`, one `jump_address_on_true`) | Table entries, bodies, files, hooks | 13,333 table entries, 12,971 bodies and 55 files the same, the hooks called at the same places |
+| `xam_17559` (relocatable, 8 hooks) | Functions, labels, lookups, hook calls, relocated values | 21,247 functions with the same labels, lookups and hook calls. Relocated values: 370,920 in both, the same in every function |
+
+In `title_zune` XenonRecomp has one extra function, 0x92896D48. It took a word of `.reloc` (a relocation entry) for a pointer to
+code. The one recompiler does not read `.reloc` as data.
+
+The comparison found these faults in the one recompiler. Each is fixed and has a test:
+
+- **Words that are no Xenon instruction** (POWER's `rlmi`, the PowerPC 440's `mullhwu` and `machhwsu`: data read as code) are now a
+  trap, as XenonRecomp wrote them.
+- **Instructions it declined** are written now: `vaddcuw`, `vsubcuw`, `vrlw` and `vrlw128`, `vrlb`, the VMX128 load and store
+  left and right forms with the LRU hint (`stvlxl128` and the others), and `dcbt` with a TH hint.
+- **A `b` to the next instruction as a function's last word** (8 in xam) was written as a jump to the next instruction of the same
+  function. It now runs on into the next function, as on the console. This affected every program the one recompiler writes.
+- **A warning about a branch to no known function** was printed twice.
+
+Not done: the owner building and running the Dashboard on this output. The old rule was that XenonRecomp is deleted only after the
+owner has run the Dashboard on the new recompiler. On 2026-12-05 the owner said to do both: add the Dashboard's forms and retire
+XenonRecomp. The build and run on the Dashboard is still to be done by the owner.
+
+**Speed.** `xenon-recompile` on the Dashboard's `dash` module takes 21 to 37 s (by the machine's load), against XenonRecomp's
+4.8 s, and on all 52 linked modules (three at a time) 1 min 10 s to 3 min 47 s, against 29 s. The writer runs on one thread, and the SLEIGH reader holds a lock for each instruction, so making
+it parallel needs one translator per thread. That is not done yet.
 
 ### Step 5: rexglue and the older translator retire
 
@@ -290,6 +337,10 @@ A second CPU's description, register table and runtime. The CPU is chosen with t
 
 | What | Result | Date |
 |---|---|---|
+| The Dashboard's 52 linked modules, both recompilers | The same function tables, bodies and files, except one extra function of XenonRecomp's in `title_zune`; 70,093 entries agree | 2026-12-06 |
+| `dash_1888`, both recompilers | 13,333 table entries, 12,971 bodies and 55 files the same; hooks at the same places | 2026-12-06 |
+| `xam_17559`, both recompilers | 21,247 functions, the same labels, lookups and hook calls; relocated values: 370,920 in both, 0 functions different | 2026-12-06 |
+| `xenon-recompile` time, `dash` and all 52 modules | 21 to 37 s and 1 min 10 s to 3 min 47 s (XenonRecomp: 4.8 s and 29 s) | 2026-12-06 |
 | Minecraft, Up with `--translator pcode` | Every instruction by p-code, 6,600 frames in 120 s, no stop | 2026-11-28 |
 | Both titles, generated files, default path and p-code path | Byte-identical to the baseline | 2026-11-30 |
 | Xenia's instruction tests, both translators | 0 mismatches, 5,087 instructions by p-code (162 test files when counted on 2026-11-28) | 2026-11-30 |
@@ -298,19 +349,21 @@ A second CPU's description, register table and runtime. The CPU is chosen with t
 
 ## What is left
 
-- **Step 4's last parts**, listed above. The Dashboard and the owner's go-ahead decide when XenonRecomp can be deleted.
-- **Speed.** The never-slower rule is not yet shown on a quiet machine: CPU time a frame and clean build time each need several
-  runs.
+- **The Dashboard on the one recompiler.** The owner building and running it on `xenon-recompile`'s output.
+- **The speed of `xenon-recompile`.** It is 4 to 8 times slower than XenonRecomp was (step 4). It needs one translator per thread.
+- **Speed of the titles.** The never-slower rule is not yet shown on a quiet machine: CPU time a frame and clean build time each
+  need several runs.
 - **A person playing** each title on the p-code translation.
 - **Step 6 and step 7.**
-- **The instruction tests** should run through the one translator alone, not through XenonRecomp's test recompiler.
 
 ## Limits
 
-- The p-code translator is off by default. XenonRecomp is the default translator, and XenonAnalyse still runs on that path.
-- `xenon-recompile` is XenonRecomp's. Relocatable code and mid-assembly hooks exist only there.
-- Eight of Xenia's tests are left out for XenonRecomp, which does not implement their instructions. The description may cover
-  them; that has not been checked.
+- `xenon-recompile` writes on one thread: 21 to 37 s for the Dashboard's `dash` module and 1 min 10 s to 3 min 47 s for all 52 linked modules,
+  against XenonRecomp's 4.8 s and 29 s.
+- The one recompiler does not read `.reloc` as data, so a code pointer XenonRecomp found only there (one function in
+  `title_zune`) is not a function root.
+- Eight of Xenia's tests were left out for XenonRecomp, which did not implement their instructions. They are no longer left out by
+  name; a test the translator cannot write is left out and named in the run's output.
 - A title is only as good as its runtime. Nothing here makes a title play by itself.
 
 The full record, as of 3.0.0: [RECOMPILER.md](https://github.com/mrtitanic777/CodeBreaker/blob/v3.0.0/docs/RECOMPILER.md).

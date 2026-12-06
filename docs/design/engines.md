@@ -43,14 +43,14 @@ The table names the one engine for each job, where it lives, and what is not yet
 | C back end | `translate/backends/c` on `translate::ir` | `src/translate/backends/c` | `c_java` is still a separate pair back end |
 | C++17 back end | `translate/backends/cpp17_tree` | `src/translate/backends/cpp17_tree` | `cpp03`, `csharp_cpp17` are separate |
 | C# back end | ILSpy's builders and writer | `src/dotnet/decompiler/csharp` | None: the old writer is deleted |
-| Emulate | The p-code emulator on SLEIGH descriptions | `src/decompile/engine/pcode_emulator.cc`, `src/emulate/cpu` | AArch64, PowerPC, SuperH and the RSP are still hand-written (AArch64 and SuperH in part) |
+| Emulate | The p-code emulator on SLEIGH descriptions | `src/decompile/engine/pcode_emulator.cc`, `src/emulate/cpu` | None: every listed core runs on it. The adapters carry what SLEIGH lacks (the SH-4's FPU and banks, the RSP's vector unit, DMA and COP0) |
 | Assemble, any processor | SLEIGH's assembler plus a dialect layer | `sleigh_assembler.cc`, `src/source/dialect`, `config/dialects` | x86 is x86asm; `build/a64_asm` and `build/mips_asm` stay as directive layers |
 | Assemble x86 | x86asm (NASM 3.02 with a MASM mode) | `src/build/x86asm` | OpenWatcom's `wasm` is still started |
 | Write a console's source | `source/console_writer` and one description per platform | `config/platforms/<name>.json` | Four machines keep a descriptor in `src/platforms` |
 | Compile C for x86 | x86cc: OpenWatcom's `wcc` and `wcc386`, in the program | `src/build/x86cc` | x64 stays with MSVC |
 | Link x86 | x86link: OpenWatcom's `wlink`, in the program | `src/build/x86link` | None |
 | Run DOS tools and programs | The DOS executive, in the program | `src/exact/emu/dosexec` | None: DOSBox-X is gone |
-| Recompile Xbox 360 | XenonRecomp is the default; the p-code translator is opt-in | `src/recompile` | See [Xbox 360 recompiler](../xbox360/recompiler.md) |
+| Recompile Xbox 360 | The p-code translator | `src/recompile` | `xenon-recompile` writes on one thread, 4 to 8 times slower than XenonRecomp was. See [Xbox 360 recompiler](../xbox360/recompiler.md) |
 
 The front doors follow the same rule. `codebreaker disassemble`, `assemble`, `compile`, `link` and `decompile` each pick the
 engine behind them by what the input is, never by a different command (`src/app/role_commands.cpp`).
@@ -68,7 +68,8 @@ child to crash. These are built in:
 - **The .NET decompiler** replaced `ilspycmd`. The `ilspycmd` setting still runs a program it names, for comparison.
 - **Fernflower and the Minecraft preparation** replaced the original Minecraft tooling. `codebreaker java fernflower <jar> <dir>` runs the decompiler on
   any jar.
-- **XenonRecomp and the XEX engine** are libraries of the program, not started as `XenonRecomp.exe` or `xex.exe`.
+- **The XEX engine** is a library of the program, not started as `xex.exe`. XenonRecomp, once a library here too, was retired on
+  2026-12-06.
 
 ### How the replacement was checked
 
@@ -107,10 +108,10 @@ Each item is proved by identical output on its existing tests before the old cod
 | Item | What | State |
 |---|---|---|
 | 1 | One translator hub | Step 1 done; step 2 not done |
-| 2 | One emulator | Eleven lanes done; the hand-written cores remain |
+| 2 | One emulator | Done for every listed core; the translated-block cache's speed target is open |
 | 3 | One assembler | Done for the listed processors |
 | 4 | One decompiler core for bytecode | Done for .NET; open on the Java side |
-| 5 | One recompiler | Started; not the default |
+| 5 | One recompiler | The p-code translator is the one translator (2026-12-06); L2 is open |
 | 6 | The compiler middle on L2 | Started; nothing uses it by default |
 | 7 | One source writer for every console | Done 2026-11-28 |
 | 8 to 16 | Detection, readers, compiler models, tables | See the table under item 8 |
@@ -140,6 +141,8 @@ hand-written interpreter. On 2026-11-21 it was 1.1 to 2.7 times slower on the 68
 
 Done 2026-11-27: the Z80, Game Boy (SM83), 6502, 6809, 65C816, HuC6280, CP1610, 8048, F8, TLCS-900/H and V810 lanes run only on it.
 Done 2026-12-04 and 2026-12-05: the ARM, Allegrex, Emotion Engine, 68000, PlayStation (R3000A) and N64 (R4300i) lanes run only on it.
+Done 2026-12-06: the SuperH (SH-2, SH-4), AArch64, PowerPC and N64 RSP cores run only on it; their interpreters are retired. The
+RSP's scalar unit runs on `mips32be.sla`, and its vector unit, DMA and COP0 are in the adapter.
 
 Where an old core had behaviour SLEIGH's description lacked, a second description (`z80exact.sla`, `tlcs900exact.sla`,
 `v810exact.sla`, `mips32leexact.sla`, `mips64beexact.sla`, built with `EXACT`) carries it. A core was deleted only after random programs and the whole homebrew corpus ran
@@ -147,8 +150,7 @@ the same on both (for example 400,000 random Z80 instructions and 2,151 edited Z
 
 Still open:
 
-- AArch64, PowerPC, SuperH (both in part) and the RSP are still hand-written.
-- The RSP has no SLEIGH description yet.
+- The RSP's vector unit has no SLEIGH description; the adapter runs it.
 - Unicorn stays the x86 oracle unless the p-code emulator matches it.
 
 ### Item 3: one assembler
@@ -173,9 +175,10 @@ ILAst and transforms) and each lowers into `translate::ir`. The text halves beco
 
 `recompile/x360` and XenonRecomp become one static recompiler on the p-code and L2 core. `rexglue` was removed 2026-11-30.
 
-Done so far: the p-code translator beside XenonRecomp (`recompile-project --translator pcode`, off by default), with 0 mismatches
-on the instruction tests. By the 3.0.0 notes it writes every instruction of Minecraft and Up, and both present 6,600 frames in a
-120-second check. The design and its steps: [Xbox 360 recompiler](../xbox360/recompiler.md).
+Done so far: the p-code translator is the one translator. XenonRecomp, XenonAnalyse and binutils' PowerPC decoder were retired on
+2026-12-06, and `xenon-recompile` runs the p-code translator for the Dashboard's modules. It writes every instruction of Minecraft
+and Up, and both present 6,600 frames in a 120-second check. Open: L2 (step 6), and `xenon-recompile`'s speed on one thread. The
+design and its steps: [Xbox 360 recompiler](../xbox360/recompiler.md).
 
 ### Item 6: the compiler middle on L2
 
@@ -214,8 +217,8 @@ State as of 2026-11-30. The old notes stop at 2026-11-28. Items 10, 11 and 16 ha
 completion is not recorded.
 
 - **Open for the rule:** the decompiler still runs as `decompiler.exe`; `wasm`, `wrc` and `wmake` are still started; `javac` stays.
-- **Open in the items:** item 1 step 2 (one back end per target), item 2 (the hand-written emulators above, and the translated-block
-  cache's speed target on each lane), item 4's Java side, items 5 and 6 (started, not the default), items 8 to 16 as the table says.
+- **Open in the items:** item 1 step 2 (one back end per target), item 2 (the translated-block cache's speed target on each
+  lane), item 4's Java side, item 5 (L2) and item 6 (started, not the default), items 8 to 16 as the table says.
 - **Not taken:** the old plan's idea of a CodeBreaker-written C compiler instead of porting OpenWatcom's front end and generator.
   x86cc is OpenWatcom's own source, so every build's bytes stay as they were.
 

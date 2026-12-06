@@ -24,6 +24,7 @@
 #include "recompile/import_names.hpp"
 #include "recompile/standalone.hpp"
 #include "recompile/title.hpp"
+#include "recompile/title_config.hpp"
 #include "recompile/xenon.hpp"
 
 namespace cb::recompile::command {
@@ -78,11 +79,10 @@ std::vector<std::uint32_t> exported_functions(const stdfs::path& basic, const pi
     return out;
 }
 
-// XenonRecomp's tool chain for a title's project.
+// The recompiler's tool chain for a title's project.
 x360project::Recompiler make_recompiler(const Environment& environment, xenon::Xenon& tool) {
     const cb::config::Config& config = environment.config;
     x360project::Recompiler r;
-    r.source = tool.source_dir();
     try {
         r.visual_studio = tool.visual_studio();
     } catch (const ToolError&) {   // the Build script names it; a title can still be recompiled without
@@ -213,25 +213,33 @@ rcfg::Title driver_title(const stdfs::path& basic, const pi::Image& image) {
     return title;
 }
 
-// The one recompiler's program writer for `recompile-project --translator pcode`: the p-code translator on `sla`, counting into `counted`.
+// A module (`basic`, any form of .xex) as the one recompiler writes it, into `out`: the p-code translator on `sla`, counting into
+// `counted`, with the switch tables of the file `switch_tables` (none when empty). -> what it had to say, a line each.
+std::vector<std::string> write_module(const Environment& environment, const stdfs::path& sla, const stdfs::path& context_header,
+                                      const std::shared_ptr<xenon::Translation>& counted, const stdfs::path& basic, const stdfs::path& switch_tables,
+                                      const stdfs::path& out, const std::string& suffix, bool suffix_function_names) {
+    const pi::Image image = read_image(basic, environment);
+    const rcfg::Title title = driver_title(basic, image);
+    disassemble::Disassembler dis(vector_decoder());
+    driver::Options options;
+    if (!switch_tables.empty()) options.switches = rcfg::parse_switch_entries(fs::read_text(switch_tables), fs::to_text(switch_tables));
+    options.context_header = text::replace_all(fs::read_text(context_header), "\r\n", "\n");   // (as a text-mode read gives it)
+    options.symbol_suffix = suffix;
+    options.suffix_function_names = suffix_function_names;
+    const pcode_emit::Translator translator(sla);
+    driver::Written written = driver::write_program(title, dis, options, xenon::pcode_translator(translator, counted), driver::sleigh_words(translator));
+    for (const emit::File& f : written.files) fs::write_text(out / fs::from_text(f.name), f.text);
+    return std::move(written.log);
+}
+
+// The one recompiler's program writer for `recompile-project`: the p-code translator on `sla`, counting into `counted`.
 x360project::Recompiler::WriteProgram pcode_program(const Environment& environment, stdfs::path sla, stdfs::path context_header,
                                                     std::shared_ptr<xenon::Translation> counted) {
     return [&environment, sla = std::move(sla), context_header = std::move(context_header), counted = std::move(counted)](
                const stdfs::path& basic, const stdfs::path& switch_tables, const stdfs::path& out, const std::string& suffix) {
-        const pi::Image image = read_image(basic, environment);
-        const rcfg::Title title = driver_title(basic, image);
-        disassemble::Disassembler dis(vector_decoder());
-        driver::Options options;
-        options.switches = rcfg::parse_switch_entries(fs::read_text(switch_tables), fs::to_text(switch_tables));
-        options.context_header = text::replace_all(fs::read_text(context_header), "\r\n", "\n");   // (as a text-mode read gives it)
-        options.symbol_suffix = suffix;
-        options.suffix_function_names = !suffix.empty();
-        const pcode_emit::Translator translator(sla);
-        const driver::Written written = driver::write_program(title, dis, options, xenon::pcode_translator(translator, counted),
-                                                              driver::sleigh_words(translator));
-        for (const emit::File& f : written.files) fs::write_text(out / fs::from_text(f.name), f.text);
         std::string log;
-        for (const std::string& line : written.log) log += line + "\n";
+        for (const std::string& line : write_module(environment, sla, context_header, counted, basic, switch_tables, out, suffix, !suffix.empty()))
+            log += line + "\n";
         return log;
     };
 }
@@ -248,7 +256,7 @@ disassemble::VectorDecoder vector_decoder() {
 namespace {
 
 // What `recompile` needs of the one recompiler besides the image: the Xenon's SLEIGH description, and the runtime's context header
-// (XenonRecomp's ppc_context.h) the output is written against and checked with.
+// (ppc_context.h) the output is written against and checked with.
 struct PcodeKit {
     stdfs::path sla;
     stdfs::path context_header;
@@ -256,7 +264,8 @@ struct PcodeKit {
 
 PcodeKit pcode_kit(const cb::config::Config& config, const xenon::Xenon& tool) {
     PcodeKit kit;
-    kit.sla = config.checkout_root() / "src" / "decompile" / "engine" / "languages" / "ppc_64_xenonexact_be.sla";
+    (void)config;
+    kit.sla = tool.sla();
     kit.context_header = tool.context_header();
     return kit;
 }
@@ -267,7 +276,7 @@ std::string context_header_text(const PcodeKit& kit) { return text::replace_all(
 // Whether the files of `folder` compile with clang-cl, as the runtime's projects do (the Visual Studio install, its environment).
 standalone::CompileCheck compile_check(xenon::Xenon& tool, const stdfs::path& folder, std::span<const std::string> files, unsigned jobs) {
     try {
-        const standalone::Compiler compiler{tool.clang_cl(), tool.msvc_env(), tool.source_dir() / "thirdparty" / "simde"};
+        const standalone::Compiler compiler{tool.clang_cl(), tool.msvc_env(), tool.simde_dir()};
         return standalone::check_compiles(folder, files, compiler, jobs);
     } catch (const ToolError& e) {   // (no Visual Studio, or no clang-cl in it: nothing to check with)
         return {std::nullopt, e.what()};
@@ -311,7 +320,7 @@ int recompile_function(const cli::Args& a, const pi::Image& image, const PcodeKi
     return report_check(compile_check(tool, dir.path(), std::vector<std::string>{"f.cpp"}, 1));
 }
 
-// `codebreaker recompile <image> --all`: the program, as `recompile-project --translator pcode` writes it (recompile/driver).
+// `codebreaker recompile <image> --all`: the program, as `recompile-project` writes it (recompile/driver).
 int recompile_program(const cli::Args& a, const stdfs::path& binary, const pi::Image& image, const Environment& environment, const PcodeKit& kit,
                       xenon::Xenon& tool, const std::optional<stdfs::path>& folder) {
     const cb::config::Config& config = environment.config;
@@ -398,8 +407,7 @@ int recompile_project(std::span<const std::string> args, const Environment& envi
     xenon::Xenon tool(xenon_config(config));
     project::CommandHooks hooks{.recompiler = {}, .locate_title = {}, .store = store::converted::Store(converted_root(config))};
     hooks.recompiler = make_recompiler(environment, tool);
-    hooks.pcode_sla = config.checkout_root() / "src" / "decompile" / "engine" / "languages" / "ppc_64_xenonexact_be.sla";
-    hooks.pcode_program = [&environment, sla = hooks.pcode_sla, header = tool.context_header()](std::shared_ptr<xenon::Translation> counted) {
+    hooks.pcode_program = [&environment, sla = tool.sla(), header = tool.context_header()](std::shared_ptr<xenon::Translation> counted) {
         return pcode_program(environment, sla, header, std::move(counted));
     };
     hooks.locate_title = [](const stdfs::path& path) -> std::optional<project::TitleFiles> {
@@ -416,6 +424,60 @@ int recompile_project(std::span<const std::string> args, const Environment& envi
     return project::run_command(hooks, args, [](std::string_view line) { out("{}\n", line); });
 }
 
+namespace {
+
+// `codebreaker xenon-recompile <config.toml>`: a title configuration in XenonRecomp's TOML (recompile/title_config: the Dashboard's
+// modules) through the one recompiler, into a fresh folder, then into its out_directory_path only the files that changed.
+void recompile_config(const stdfs::path& toml, const Environment& environment, xenon::Xenon& tool) {
+    const title_config::TitleConfig c = title_config::read(toml);
+    fs::make_dirs(c.out_directory.parent_path());
+    fs::ScopedTempDir tmp("recompile", c.out_directory.parent_path());
+    // a patched module: the patch applied first (kept at patched_file_path when the configuration names one)
+    stdfs::path module = c.file;
+    if (c.patch || c.patched) {
+        const Bytes bytes = title_config::module_bytes(c);
+        if (c.patched) {
+            module = *c.patched;
+        } else {
+            module = tmp.path() / "patched.xex";
+            fs::write_file(module, bytes);
+        }
+    }
+    const pi::Image image = read_image(module, environment);
+    const rcfg::Title title = driver_title(module, image);
+    std::vector<rcfg::SwitchEntry> switches;
+    if (c.switch_tables) switches = rcfg::parse_switch_entries(fs::read_text(*c.switch_tables), fs::to_text(*c.switch_tables));
+    const PcodeKit kit = pcode_kit(environment.config, tool);
+    const driver::Options options = title_config::options(c, std::move(switches), context_header_text(kit));
+    const pcode_emit::Translator translator(kit.sla);
+    disassemble::Disassembler dis(vector_decoder());
+    const auto counted = std::make_shared<xenon::Translation>();
+    const driver::Written written = [&] {
+        try {
+            return driver::write_program(title, dis, options, xenon::pcode_translator(translator, counted), driver::sleigh_words(translator));
+        } catch (const ToolError& e) {
+            // why the translator declined (the instruction and its reason), with the word the driver names
+            std::string why;
+            for (const auto& [what, n] : counted->declined_by) why += std::format("; {}", what);
+            throw Error(e.what() + why);
+        }
+    }();
+    const stdfs::path fresh = tmp.path() / "ppc";
+    fs::make_dirs(fresh);
+    for (const emit::File& f : written.files) fs::write_text(fresh / fs::from_text(f.name), f.text);
+    const xenon::SyncResult result = xenon::sync_written(fresh, c.out_directory);
+    // the log: the analysis's counts, then the warnings (only those counted, as XenonRecomp counted its warning lines)
+    std::size_t warnings = 0;
+    for (const std::string& line : written.log) {
+        out("{}\n", line);
+        if (!line.starts_with("analysis: ")) ++warnings;
+    }
+    out("{} functions; {} files generated, {} changed, {} stale removed{}; {} warning lines\n", written.functions, result.generated, result.changed,
+        result.stale.size(), result.stale.empty() ? std::string() : ": " + text::join(result.stale, " "), warnings);
+}
+
+}  // namespace
+
 int xenon_recompile(std::span<const std::string> args, const Environment& environment) {
     xenon::Xenon tool(xenon_config(environment.config));
     if (args.size() != 1) {
@@ -423,7 +485,7 @@ int xenon_recompile(std::span<const std::string> args, const Environment& enviro
         return kExitUsage;
     }
     try {
-        xenon::xenon_recompile_command(tool, args);
+        recompile_config(fs::from_text(args[0]), environment, tool);
     } catch (const UsageError& e) {
         out("{}\n", e.what());
         return kExitUsage;

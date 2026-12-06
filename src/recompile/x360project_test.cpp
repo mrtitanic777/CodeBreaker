@@ -17,34 +17,28 @@ namespace {
 
 bool has(std::string_view haystack, std::string_view needle) { return haystack.find(needle) != std::string_view::npos; }
 
-// XenonRecomp's tool chain stood in for in-process: the "analyser" writes its second argument, the "recompiler" writes the
-// configuration's ppc.new/ folder (two functions, one code file) and says two instructions are unimplemented. What it does
-// is plain data a test changes.
+// The one recompiler stood in for in-process: it writes the module's program into the folder it is given (two functions, one code
+// file) and says two instructions are unimplemented. What it does is plain data a test changes.
 struct Fake {
     fs::ScopedTempDir dir{"cbx360"};
     Recompiler rc;
-    int analysed = 0;                                   // XenonAnalyse runs
-    std::map<std::string, std::string> files = {        // what XenonRecomp writes into ppc.new/
+    std::vector<std::string> suffixes;                  // the suffix of each module it wrote
+    std::map<std::string, std::string> files = {        // what it writes
         {"ppc_func_mapping.cpp", "{ 0x82000000, a },\r\n{ 0x82000010, b },\r\n"},
         {"ppc_recomp.0.cpp", "// code\r\n"}};
     std::string printed = "unimplemented bctr\r\nunimplemented sc\r\n";
-    int exit_code = 0;
-    std::string refuse;                                 // a configuration naming this file is refused (exit 4)
+    int exit_code = 0;                                  // not 0: it fails, saying what it printed
+    std::string refuse;                                 // a module of this file name is refused
 
     Fake() {
-        rc.analyse = [this](const std::vector<std::string>& args) {
-            ++analysed;
-            fs::write_text(fs::from_text(args.at(1)), "# analysed \r\n");
-            return cb::recompile::xenon_engine::Run{0, ""};
+        rc.write_program = [this](const stdfs::path& basic, const stdfs::path& tables, const stdfs::path& out, const std::string& suffix) {
+            suffixes.push_back(suffix);
+            if (!stdfs::exists(tables)) throw IoError(tables, 2, "no switch tables");
+            if (!refuse.empty() && basic.filename() == refuse) throw ToolError("recompile", 4, "", "the instruction translator declines a word");
+            if (exit_code != 0) throw ToolError("recompile", static_cast<std::uint32_t>(exit_code), printed, printed);
+            for (const auto& [name, text] : files) fs::write_text(out / name, text);
+            return printed;
         };
-        rc.recomp = [this](const std::vector<std::string>& args) {
-            const stdfs::path cfg = fs::from_text(args.at(0));
-            if (!refuse.empty() && has(fs::read_text(cfg), refuse)) return cb::recompile::xenon_engine::Run{4, "cannot translate\r\n"};
-            if (exit_code != 0) return cb::recompile::xenon_engine::Run{exit_code, printed};
-            for (const auto& [name, text] : files) fs::write_text(cfg.parent_path() / "ppc.new" / name, text);
-            return cb::recompile::xenon_engine::Run{0, printed};
-        };
-        rc.source = dir.path() / "XenonRecomp";
         rc.visual_studio = "C:/VS/Community";
         rc.runtime = "C:/runtime";
         rc.codebreaker = "C:/cb";
@@ -63,7 +57,7 @@ struct Fake {
             return m;
         };
         rc.write_switch_tables = [](const stdfs::path& file, const stdfs::path&, const std::optional<std::string>& analysed) {
-            fs::write_text(file, analysed ? "[analysed]\n" : "[none]\n");
+            fs::write_text(file, analysed ? "[analysed]\n" : "[finder]\n");
             return Recompiler::SwitchTables{5, analysed ? 2u : 0u};
         };
         rc.make_config = [](const stdfs::path&, std::string_view out_dir, std::string_view tables, std::string_view file_path) {
@@ -124,14 +118,15 @@ CB_TEST("recompile.x360project.scaffold_writes_the_project", [] {
     CB_CHECK_EQ(info.name, "pac_man_c_e");
     CB_CHECK(info.dir == out);
     CB_CHECK_EQ(info.functions, 2u);
-    CB_CHECK_EQ(info.switches, 7u);          // found and added
+    CB_CHECK_EQ(info.switches, 5u);          // the finder's
     CB_CHECK_EQ(info.unimplemented, 2u);
-    CB_CHECK_EQ(fake.analysed, 1);         // XenonAnalyse once, for the title
+    CB_CHECK(fake.suffixes == std::vector<std::string>{""});   // the title, with no suffix
 
     const stdfs::path src = out / "src";
     CB_CHECK_EQ(fs::read_text(src / "default.xex"), "XEX2 fake");
-    CB_CHECK_EQ(fs::read_text(src / "switch_tables.toml"), "[analysed]\n");   // the analyser's output was handed over
-    CB_CHECK_EQ(fs::read_text(src / "pac_man_c_e.toml"), "out = \"ppc.new\"\ntables = \"switch_tables.toml\"\nfile = \"default.xex\"\n");
+    CB_CHECK_EQ(fs::read_text(src / "switch_tables.toml"), "[finder]\n");     // the finder's alone
+    // the configuration `xenon-recompile` reads to write it again
+    CB_CHECK_EQ(fs::read_text(src / "pac_man_c_e.toml"), "out = \"ppc\"\ntables = \"switch_tables.toml\"\nfile = \"default.xex\"\n");
     CB_CHECK(stdfs::exists(src / "ppc" / "ppc_func_mapping.cpp"));
     CB_CHECK(stdfs::exists(src / "ppc" / "ppc_recomp.0.cpp"));
     CB_CHECK(!stdfs::exists(src / "ppc.new"));
@@ -244,6 +239,7 @@ CB_TEST("recompile.x360project.the_other_modules_of_a_title_are_translated_and_l
     CB_CHECK(has(config, "[main]\nsymbol_suffix = \"_bin_tier0_360_dll\"\nsuffix_function_names = true\n"));
     CB_CHECK(has(config, "file = \"image.xex\""));
     CB_CHECK(!has(fs::read_text(out / "src" / "pac_man_c_e.toml"), "symbol_suffix"));
+    CB_CHECK(fake.suffixes == (std::vector<std::string>{"", "_bin_tier0_360_dll"}));
 
     const std::string module_cpp = fs::read_text(module / "module_info.cpp");
     CB_CHECK(has(module_cpp, "extern PPCFuncMapping PPCFuncMappings_bin_tier0_360_dll[];"));
@@ -259,7 +255,7 @@ CB_TEST("recompile.x360project.the_other_modules_of_a_title_are_translated_and_l
     CB_CHECK_EQ(fs::read_text(module / "image.bin"), "IMAGE of XEX2 program");
     CB_CHECK(has(module_cpp, "#embed \"image.bin\"\n"));
     CB_CHECK_EQ(fs::read_text(out / "assets" / "bin" / "data.xex"), "XEX2 resources");
-    CB_CHECK(has(fs::read_text(out / "reports" / "modules.txt"), "module bin/Tier0_360.dll: 2 functions, 7 switch tables\n"));
+    CB_CHECK(has(fs::read_text(out / "reports" / "modules.txt"), "module bin/Tier0_360.dll: 2 functions, 5 switch tables\n"));
     CB_CHECK(has(fs::read_text(out / "reports" / "modules.txt"), "module bin/data.xex: not a PowerPC program"));
 });
 
@@ -268,7 +264,7 @@ CB_TEST("recompile.x360project.a_module_that_fails_to_translate_is_left_out_not_
     const stdfs::path title = fake.dir.path() / "title files";
     fs::write_text(title / "engine.dll", "XEX2 program");
     fake.rc.has_native_code = [](const stdfs::path&) { return true; };
-    // the recompiler works for the title (a config naming default.xex) and fails for the module (image.xex)
+    // the recompiler works for the title (default.xex) and fails for the module (image.xex)
     fake.refuse = "image.xex";
     const ScaffoldInfo info = scaffold(fake.rc, fake.xex(), fake.dir.path() / "project", {}, title);
     CB_CHECK_EQ(info.modules, 0u);
@@ -312,10 +308,15 @@ CB_TEST("recompile.x360project.a_failed_recompile_is_a_tool_error_with_its_log",
         CB_CHECK(has(e.output(), "cannot read config"));
     }
     CB_CHECK(has(fs::read_text(fake.dir.path() / "project" / "reports" / "recompile.log"), "cannot read config"));
-    // exit 0 but nothing written is a failure too
+    // no failure but nothing written is a failure too
     fake.exit_code = 0;
     fake.files.clear();
     CB_CHECK_THROWS_AS(ToolError, (void)scaffold(fake.rc, fake.xex(), fake.dir.path() / "project"));
+    // a stale XenonAnalyse table file from before it was retired goes
+    fake.files = {{"ppc_func_mapping.cpp", "{ 0x82000000, a },\r\n"}};
+    fs::write_text(fake.dir.path() / "project" / "src" / "switch_tables.analysed.toml", "old");
+    (void)scaffold(fake.rc, fake.xex(), fake.dir.path() / "project");
+    CB_CHECK(!stdfs::exists(fake.dir.path() / "project" / "src" / "switch_tables.analysed.toml"));
 });
 
 CB_TEST("recompile.x360project.build_reports_errors_first", [] {

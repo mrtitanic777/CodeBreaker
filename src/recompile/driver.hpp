@@ -9,13 +9,15 @@
 // (config::kRegisterSettings), the function list (recompile/discover's port of XenonRecomp's analysis), then each function by the
 // function writer (recompile/emit) and the instruction translator it is handed, and the program's files.
 //
-// A word the translator declines is an error (ToolError): nothing else writes instructions. Relocatable code and mid-assembly hooks
-// (the Dashboard's modules, a title's hooks file) are not this path's; they stay with XenonRecomp (`xenon-recompile`).
+// A word the translator declines is an error (ToolError): nothing else writes instructions. A title configuration in XenonRecomp's
+// TOML (recompile/title_config: the Dashboard's modules, `xenon-recompile`) brings its own facts, register settings, mid-assembly hooks
+// and relocatable code through Options.
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -41,6 +43,12 @@ struct Options {
     std::string symbol_suffix;                   // on the fixed symbols (_xstart, the helpers, PPCFuncMappings): one module of several
     bool suffix_function_names = false;          // ... and on sub_<address> (modules that share a load address)
     std::optional<std::size_t> limit;            // only the first N functions (`recompile --limit`); the project paths never set it
+    std::optional<emit::Settings> settings;      // the register settings; default: register_settings() (the runtime's)
+    std::optional<config::Configuration> facts;  // the helpers, setjmp/longjmp and extra functions as a configuration states them;
+                                                 // default: config::configure finds them
+    std::map<std::uint32_t, emit::MidAsmHook> hooks;   // mid-assembly hooks, by address
+    bool relocatable = false;                    // relocatable code (emit::Program::relocatable)
+    std::map<std::uint32_t, std::uint32_t> invalid_words;   // a word in the code that is no instruction -> the bytes to step over
 };
 
 struct Written {

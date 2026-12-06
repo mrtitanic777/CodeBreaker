@@ -1,22 +1,16 @@
-// recompile/xenon_tools.hpp -- the four commands the Xbox 360 projects of other tools run to prepare a title for XenonRecomp and a port:
+// recompile/xenon_tools.hpp -- the four commands the Xbox 360 projects of other tools run to prepare a title for the recompiler and a port:
 //
-//     xex-basic <file.xex> <out.xex>                    the unencrypted, basic-compressed form XenonRecomp reads
+//     xex-basic <file.xex> <out.xex>                    the unencrypted, basic-compressed form (what a recompile project keeps)
 //     x360-image <file.xex> <out.x3m>                   a module image file (formats/x360_module_image.hpp): a system module's
 //                                                       (xam.xex, huduiskin.xex), for the data the runtime reads from it
 //     xenon-config <basic.xex> <out.toml> [--out-dir D] [--switch-tables F] [--file-path F]
-//                                                       the XenonRecomp configuration of a module (config.hpp's `make`)
-//     switch-tables <basic.xex> <out.toml>              its switch tables: the finder's (switches.hpp), with XenonAnalyse's added for
-//                                                       the `bctr` the finder leaves unresolved (without them such a switch is an
-//                                                       indirect call into the middle of its function)
+//                                                       the recompile configuration of a module (config.hpp's `make`: what
+//                                                       `xenon-recompile` reads)
+//     switch-tables <basic.xex> <out.toml>              its switch tables: the finder's (switches.hpp), which walks back from every
+//                                                       `bctr`
 //
 // They are what the Dashboard's game-preparation scripts and the like run as commands of the program. Each writes its output whole or not at
-// all (to `<out>.part`, then renamed), its folder made. The state folder comes from the settings,
-// XenonRecomp's own tools from the same Xenon the other recompile commands use: `switch-tables` builds XenonAnalyse the first time (src/recompile/xenonrecomp)
-// and runs it into `<out>.analysed.toml`; where it cannot be built or run, the note
-//
-//     NOTE XenonAnalyse did not run (<why>); switch tables from the finder alone
-//
-// goes to stderr and the tables are the finder's.
+// all (to `<out>.part`, then renamed), its folder made. The state folder comes from the settings.
 #pragma once
 
 #include <vector>
