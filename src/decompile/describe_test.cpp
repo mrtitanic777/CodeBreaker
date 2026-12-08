@@ -253,6 +253,16 @@ CB_TEST("decompile.describe.a_frame_helper_call_is_read_as_the_frame_it_makes", 
     CB_CHECK(dsc::frame_helper_calls(Bytes{0xE8, 0x00, 0x00, 0x90, 0x90, 0xC3}).empty());   // a call to anything else stays
 });
 
+CB_TEST("decompile.describe.long_shift_is_the_runtime_s_long_shift", [] {
+    // WRITE's _LSHL (1:03BA): a far frame, then `xor ch, ch / jcxz / shl ax, 1 / rcl dx, 1 / loop`; _LSHR shifts the other way
+    CB_CHECK(dsc::long_shift(Bytes{0x45, 0x55, 0x8B, 0xEC, 0x1E, 0x32, 0xED, 0xE3, 0x06, 0xD1, 0xE0, 0xD1, 0xD2, 0xE2, 0xFA}, 0));
+    CB_CHECK(dsc::long_shift(Bytes{0x45, 0x55, 0x8B, 0xEC, 0x1E, 0x32, 0xED, 0xE3, 0x06, 0xD1, 0xEA, 0xD1, 0xD8, 0xE2, 0xFA}, 0));
+    CB_CHECK(dsc::long_shift(Bytes{0x32, 0xED, 0xE3, 0x06, 0xD1, 0xFA, 0xD1, 0xD8, 0xE2, 0xFA}, 0));   // bare (Microsoft's _aNlshr)
+    CB_CHECK(!dsc::long_shift(Bytes{0x32, 0xED, 0xE3, 0x06, 0xD1, 0xE0, 0x90, 0x90, 0xE2, 0xFA}, 0));   // a word shifted: not a long
+    CB_CHECK(!dsc::long_shift(Bytes{0x32, 0xED}, 0));
+    CB_CHECK(!dsc::long_shift(Bytes{0x32, 0xED, 0xE3, 0x06, 0xD1, 0xE0, 0xD1, 0xD2, 0xE2, 0xFA}, 40));   // past the end
+});
+
 CB_TEST("decompile.describe.prologues_and_windows_far_prologue", [] {
     // ret / padding / push bp, mov bp, sp: a function standing after an end
     const dsc::Code16 code = code_of({0xC3, 0x90, 0xCC, 0x55, 0x8B, 0xEC, 0x5D, 0xC3});
@@ -300,6 +310,10 @@ CB_TEST("decompile.describe.the_small_readers", [] {
     CB_CHECK(dsc::enters_far(near_to_far, 0));
     CB_CHECK(!dsc::enters_far(near_to_far, 6));   // (the helper itself)
     CB_CHECK(!dsc::enters_far(code_of({0x8D, 0x1E, 0x10, 0x00, 0xEB, 0x00, 0x58, 0x1E, 0x50, 0xFF, 0xE3}), 0));   // push ds: no
+    // pop ax / push cs / push ax / pop bx / pop dx / ...: a near door straight into the far function after it (USER's 1:5239 into MIN)
+    CB_CHECK(dsc::falls_into_far(code_of({0x58, 0x0E, 0x50, 0x5B, 0x5A, 0xCB}), 0));
+    CB_CHECK(!dsc::falls_into_far(near_to_far, 6));   // (the helper that goes on with `jmp bx`)
+    CB_CHECK(!dsc::falls_into_far(code_of({0x58, 0x1E, 0x50, 0x5B, 0xCB}), 0));   // push ds: no
     // push ax / push bx / mov ax, ds / add ax, 8 / mov ds, ax / xor si, si / pop bx / pop ax / ret: moves DS:SI on
     const dsc::Code16 helper = code_of({0x50, 0x53, 0x8C, 0xD8, 0x05, 0x08, 0x00, 0x8E, 0xD8, 0x31, 0xF6, 0x5B, 0x58, 0xC3});
     CB_CHECK(dsc::register_helper(helper, 0));

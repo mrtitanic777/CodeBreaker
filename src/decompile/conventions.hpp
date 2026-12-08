@@ -26,7 +26,8 @@
 namespace cb::decompile::conventions {
 
 // What a model is called, apart from where it is (near or far, 16 or 32 bits).
-enum class Convention : std::uint8_t { Cdecl, Stdcall, Fastcall, Thiscall, Regcall, Interrupt, InterruptKeepDs };
+// LongShift: the C runtime's long shifts (_LSHL, _aNulshr ...), the long in DX:AX and the count in CL.
+enum class Convention : std::uint8_t { Cdecl, Stdcall, Fastcall, Thiscall, Regcall, Interrupt, InterruptKeepDs, LongShift };
 // Flat: no suffix (32-bit and other machines); Near and Far: the 16-bit models ("__cdecl16near", "__stdcall16far").
 enum class Distance : std::uint8_t { Flat, Near, Far };
 

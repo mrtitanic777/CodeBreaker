@@ -252,6 +252,7 @@
 {"CB_ASM_ONLY", T, R, "Module build experiment: 'all' rebuilds every function from its own instructions; a comma list, those named"},
 {"CB_ASM_SEGMENTS", T, R, "Module build experiment: rebuild the functions of these segments from their instructions (1,3)"},
 {"CB_FORCE_C", T, R, "Module build experiment: these functions are C whatever the source file says"},
+{"CB_DIVERGE", T, R, "Module build (build --diverge sets it): these functions run beside the original whatever verdict is kept; each input one differs on is written to diverge/NAME.txt beside the image"},
 {"CB_FIXED_GROWS", F, R, "Module build: let a function with no room in its frame grow, as before"},
 {"CB_FN_PTR_STORES", F, R, "Module build: keep stores of function pointers (on by default; 0 turns it off)"},
 {"CB_ASIDE", F, R, "Module build: bring back the older far-segment placement"},

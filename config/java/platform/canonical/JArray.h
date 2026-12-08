@@ -174,6 +174,8 @@ public:
 	operator const T*() const { return _buf; }
 	T* data() { return _buf; }
 	const T* data() const { return _buf; }
+	// a.clone(): a new array of the same elements (shallow: an array of arrays shares its rows); null stays null
+	JArray clone() const { return _buf ? JArray(_buf, length) : JArray(); }
 };
 
 // Multi-dimensional `new T[a][b]` / `new T[a][b][c]` -> nested JArray construction. C++ has no

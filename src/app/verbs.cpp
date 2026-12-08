@@ -112,6 +112,7 @@ constexpr Mode kModes[] = {
     {"xbox", "config",           "xenon-config",      std::nullopt},
     {"xbox", "image",            "x360-image",        std::nullopt},
     {"xbox", "sdk-import",       "x360-sdk-import",   std::nullopt},
+    {"xbox", "nand",             "x360-nand",         std::nullopt},
     {"xbox", "match",            "xdk-match",         std::nullopt},
     // cache: the clean-up command it takes in
     {"cache", "--tidy",          "tidy-state",        std::nullopt},

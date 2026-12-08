@@ -218,4 +218,128 @@ int name(Json& doc, const ImportNames& imports, const structs16::ParamTypes* typ
     return static_cast<int>(renames.size());
 }
 
+std::string sdk_variable_type(std::string_view sdk_type) {
+    std::string t;   // (without the words that do not change the type: FAR, const, NEAR)
+    std::size_t at = 0;
+    while (at < sdk_type.size()) {
+        const std::size_t end = std::min(sdk_type.find(' ', at), sdk_type.size());
+        const std::string_view w = sdk_type.substr(at, end - at);
+        at = end + 1;
+        if (w.empty() || w == "const" || w == "CONST" || w == "FAR" || w == "far" || w == "NEAR" || w == "near") continue;
+        if (!t.empty()) return {};   // (two words: not one of the names)
+        t = std::string(w);
+    }
+    if (t == "BOOL" || t == "HFILE" || t == "GLOBALHANDLE" || t == "LOCALHANDLE" || t == "ATOM") return t;
+    if (t.size() < 3 || t[0] != 'H') return {};
+    for (const char c : t)
+        if (c < 'A' || c > 'Z') return {};
+    return t;   // HWND, HDC, HANDLE, HMENU, HBRUSH ...
+}
+
+namespace {
+
+bool l16_signed_type(std::string_view t) { return t == "BOOL" || t == "HFILE"; }
+
+// A type of one word: "i16" (signed), "u16" or "" for another.
+std::string l16_word(const Json& type) {
+    if (!type.is_object()) return {};
+    const std::string kind = type.value("kind", "");
+    if (kind == "i16" || kind == "u16") return kind;
+    if (kind == "class" && type.value("name", "") == "xunknown2") return "u16";
+    return {};
+}
+
+// Every use of `var` the same code whether it is signed or not (see types()).
+bool l16_bits_only(const Json& doc, const std::string& var) {
+    bool ok = true;
+    std::function<void(const Json&, const Json*, const std::string&)> visit = [&](const Json& n, const Json* parent, const std::string& key) {
+        if (!ok) return;
+        if (n.is_array()) {
+            for (const Json& v : n) visit(v, parent, key);
+            return;
+        }
+        if (!n.is_object()) return;
+        if (n.value("node", "") == "Name" && l16_variable(n) == var) {
+            const std::string p = parent != nullptr ? parent->value("node", "") : std::string();
+            const std::string op = parent != nullptr ? parent->value("op", "") : std::string();
+            bool safe = false;
+            if (p == "Assign") safe = key == "target" || (key == "value" && parent->contains("target") && !l16_word((*parent)["target"].value("type", Json())).empty());
+            else if (p == "Call") safe = key == "args";
+            else if (p == "Binary") safe = op == "==" || op == "!=";
+            else if (p == "Unary") safe = op == "!";
+            else if (p == "If" || p == "While" || p == "DoWhile" || p == "For") safe = key == "cond";
+            else if (p == "Cast") safe = !l16_word(parent->value("type", Json())).empty();
+            else if (p == "Return") safe = true;   // (a function's result of a word: its own declaration says how it is read)
+            else if (p == "Local" || p == "Param") safe = true;
+            if (!safe) ok = false;
+            return;
+        }
+        for (const auto& [k, v] : n.items()) visit(v, &n, k);
+    };
+    visit(doc, nullptr, "");
+    return ok;
+}
+
+}  // namespace
+
+std::map<std::string, std::string> types(const Json& original, const ResultTypes& results, const structs16::ParamTypes* params) {
+    Json doc = original;   // (the walks take a mutable tree; nothing is changed)
+    // each variable of one word, and whether the decompiler made it signed
+    std::map<std::string, std::string> word;   // {variable: "i16" | "u16"}
+    l16_walk(doc, [&](Json& n) {
+        const std::string node = n.value("node", "");
+        if (node != "Local" && node != "Param") return;
+        const auto sym = n.find("sym");
+        if (sym == n.end() || !sym->is_object()) return;
+        const std::string kind = sym->value("kind", ""), nm = sym->value("name", "");
+        if ((kind == "local" && l16_placeholder(nm)) || (kind == "param" && l16_numbered_param(nm)))
+            if (const std::string w = l16_word(n.value("type", Json())); !w.empty()) word[nm] = w;
+    });
+    if (word.empty()) return {};
+    // what each holds: the result types of the Windows functions assigned to it ("?" for anything else but a number)
+    std::map<std::string, std::set<std::string>> holds;
+    l16_walk(doc, [&](Json& n) {
+        if (n.value("node", "") != "Assign" || !n.contains("target") || !n.contains("value")) return;
+        const std::string target = l16_variable(n["target"]);
+        if (!word.contains(target)) return;
+        const Json& v = l16_bare(n["value"]);
+        if (v.value("node", "") == "Lit") return;
+        std::string type;
+        if (v.value("node", "") == "Call" && v.contains("target"))
+            if (const auto r = results.find(v["target"].value("sym", Json::object()).value("name", "")); r != results.end()) type = sdk_variable_type(r->second);
+        holds[target].insert(type.empty() ? std::string("?") : type);
+    });
+    // what each is passed as: the prototype's type at every pass ("" for a pass at a type that is not one of the names)
+    std::map<std::string, std::set<std::string>> passed;
+    if (params != nullptr)
+        l16_walk(doc, [&](Json& n) {
+            if (n.value("node", "") != "Call" || !n.contains("args") || !n["args"].is_array()) return;
+            const auto sig = params->find(n.value("target", Json::object()).value("sym", Json::object()).value("name", ""));
+            if (sig == params->end() || sig->second.size() != n["args"].size()) return;
+            for (std::size_t i = 0; i < n["args"].size(); ++i) {
+                const std::string v = l16_variable(l16_bare(n["args"][i]));
+                if (word.contains(v)) passed[v].insert(sdk_variable_type(sig->second[i]));
+            }
+        });
+    std::map<std::string, std::string> typed;
+    for (const auto& [v, w] : word) {
+        std::set<std::string> said;
+        bool unknown = false;
+        if (const auto h = holds.find(v); h != holds.end())
+            for (const std::string& t : h->second) {
+                if (t == "?") unknown = true;
+                else said.insert(t);
+            }
+        const auto p = passed.find(v);
+        if (p != passed.end()) said.insert(p->second.begin(), p->second.end());
+        // (one type said, and by a pass where something else is assigned to it too)
+        if (said.size() != 1 || said.begin()->empty() || (unknown && p == passed.end())) continue;
+        const std::string& t = *said.begin();
+        const bool now_signed = w == "i16";
+        if (now_signed != l16_signed_type(t) && !l16_bits_only(doc, v)) continue;
+        typed[v] = t;
+    }
+    return typed;
+}
+
 }  // namespace cb::decompile::locals16

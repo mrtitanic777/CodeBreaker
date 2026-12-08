@@ -848,6 +848,11 @@ void write_source_form(Ctx16& c, const std::map<std::string, asm16::Import>& imp
         if (line.starts_with("option stub=")) in.carried.emplace_back(line.substr(12));
     in.documents = {base + ".def", base + "_public.h"};
     in.locals = c.m.local_names;
+    in.local_types = c.m.local_types;
+    in.import_sdk = c.m.import_sdk;
+    // the SDK's structures, as OpenWatcom's 16-bit windows.h declares them
+    if (const stdfs::path h = c.services.open_watcom.root() / "h" / "win" / "win16.h"; stdfs::is_regular_file(h))
+        in.sdk_structures = source_form::sdk_structures(fs::read_text(h));
     in.pascal_imports = c.m.pascal_imports;
     const source_form::SourceForm form = source_form::write(in);
     // RECOVERY.md: where each function's form and each name came from (the build's own record of the module, module.l2.json)
@@ -882,6 +887,9 @@ void write_source_form(Ctx16& c, const std::map<std::string, asm16::Import>& imp
     b.source_missing = form.missing;
     b.source_named_parameters = form.named_parameters;
     b.source_named_locals = form.named_locals;
+    b.source_typed_variables = form.typed_variables;
+    b.source_sdk_imports = form.sdk_imports;
+    b.source_structured_locals = form.structured_locals;
     b.source_renamed_imports = 0;
     b.source_renamed_functions = 0;
     b.source_renamed_globals = 0;

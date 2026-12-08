@@ -361,6 +361,7 @@ std::map<SegOff, Remover> callers_say(const NeDescription& d);
 std::optional<std::int64_t> forwards(const NeDescription& d, std::int64_t seg, std::int64_t off, Distance kind);
 // A near entry to a far function of its own segment (`lea bx, [x] / jmp h`, h: `pop ax / push cs / push ax / jmp bx`).
 bool enters_far(const Code16& code, std::int64_t off);
+bool falls_into_far(const Code16& code, std::int64_t off);
 // Bytes of arguments a function takes off the stack itself at its start, or nullopt.
 std::optional<std::int64_t> popped_by_hand(const Code16& code, std::int64_t off, Distance kind);
 // The bytes of arguments a function reads through BP, or nullopt when it keeps no such frame.
@@ -411,6 +412,8 @@ bool register_helper(const Code16& code, std::int64_t off, std::optional<std::in
 std::set<SegOff> callers_read_ax(const NeDescription& d, const std::set<SegOff>& places);
 // Whether the function at `off` takes arguments in AX, DX or BX (Microsoft C's _fastcall).
 bool register_arguments(const Code16& code, std::int64_t off);
+// Whether the function at `off` is one of the C runtime's long shifts (DX:AX shifted CL places: _LSHL, _aNulshr).
+bool long_shift(ByteView code, std::int64_t off);
 // The description line for a function at `va`.
 std::string model_line(const NeDescription& d, Va va, const std::string& name, Distance dflt = Distance::Near);
 

@@ -888,9 +888,11 @@ static void segment_stores(Nodes& nodes, const std::string& reg) {
             if (lv.text.find(store) != std::string::npos || made.count(store)) break;
             if (reg == "ds") {
                 // DS is the segment of a far pointer whose offset word is the one below it (Windows 1.01 WRITE: a class's menu and class
-                // names, set again after each clearing of the class): the store goes after each write of that offset.
-                const re::Regex& OFF = re::rx("(?<![\\w.])" + re::escape(a.name) + "(?:\\s*\\+\\s*0x" + pyx(atb - 2) + "\\)|\\[" +
-                                              std::to_string((atb - 2) / std::max<int64_t>(elem, 1)) + "\\]$)");
+                // names, set again after each clearing of the class): the store goes after each write of that offset -- the element
+                // written whole or through a cast, `(*(xunknown1 * *)&frame.aiStack_64[29])` (GDI's REALSTRETCHBLT: the far pointer it
+                // hands its callbacks, which without the segment read their source bitmap at offset 0 of some other segment).
+                const re::Regex& OFF = re::rx("(?<![\\w.])" + re::escape(local_text(a.name)) + "(?:\\s*\\+\\s*0x" + pyx(atb - 2) + "\\)|\\[" +
+                                              std::to_string((atb - 2) / std::max<int64_t>(elem, 1)) + "\\]\\)*$)");
                 bool after_offset = false;
                 for (auto& np : nodes) {
                     const X& e = np.e;

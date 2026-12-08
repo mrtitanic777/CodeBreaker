@@ -1,6 +1,7 @@
 #ifndef JAVART_H
 #define JAVART_H
 // CodeBreaker runtime prelude -- shims for Java stdlib statics. #included by every .cpp.
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -50,6 +51,10 @@ inline int cbjToInt(float v) {
 inline int cbjToInt(double v) {
 	return v != v ? 0 : v >= 2147483647.0 ? 2147483647 : v <= -2147483648.0 ? (-2147483647 - 1) : (int)v;
 }
+// Java's integer / and %: MIN_VALUE / -1 is MIN_VALUE and MIN_VALUE % -1 is 0, where x86 traps (T is int or long long; the
+// converter names it: cbjDiv<int>(a, b)). A divisor of 0 stays C++'s.
+template<class T> inline T cbjDiv(T a, T b) { return b == (T)-1 ? (T)(0 - (unsigned long long)a) : a / b; }
+template<class T> inline T cbjRem(T a, T b) { return b == (T)-1 ? (T)0 : a % b; }
 template<class T> inline long long cbjToLong(const T& v) { return (long long)v; }
 inline long long cbjToLong(float v) {
 	return v != v ? 0 : v >= 9223372036854775807.0f ? 9223372036854775807LL
@@ -505,6 +510,17 @@ namespace String {
 	inline JavaString valueOf(bool v) { return JavaString(v ? "true" : "false"); }
 	inline JavaString valueOf(const char* v) { return JavaString(v ? v : ""); }
 	inline JavaString valueOf(const std::string& v) { return JavaString(v); }
+	// String.join(sep, parts): the parts with sep between them, a null part "null"
+	inline JavaString join(const std::string& sep, const JArray<JavaString>& parts) {
+		std::string s;
+		for (int i = 0; i < parts.length; ++i) { if (i) s += sep; s += parts[i].isNull() ? std::string("null") : (const std::string&)parts[i]; }
+		return JavaString(s);
+	}
+	inline JavaString join(const std::string& sep, const JList<JavaString>& parts) {
+		std::string s;
+		for (int i = 0; i < parts.size(); ++i) { if (i) s += sep; s += parts.get(i).isNull() ? std::string("null") : (const std::string&)parts.get(i); }
+		return JavaString(s);
+	}
 	// java.util.Formatter's common forms: %[index$][flags][width][.precision]conversion with s S d x X o f e E g c b n %, flags - 0 + space
 	// (',' read and ignored). FIXED BUG format-noop: String.format returned the pattern itself -- Beta's achievement hint read
 	// "Press '%1$s' to open your inventory.". C++03, so the Xbox 360 build takes it as well.
@@ -633,7 +649,45 @@ namespace Boolean {
 }
 
 // java.util.Arrays (stubs: length isn't recoverable generically here)
+// An array element as Arrays.toString writes it: numbers as Java prints them, a char as itself, null as "null".
+inline std::string cbjItemText(int v) { std::ostringstream o; o << v; return o.str(); }
+inline std::string cbjItemText(short v) { std::ostringstream o; o << v; return o.str(); }
+inline std::string cbjItemText(signed char v) { std::ostringstream o; o << (int)v; return o.str(); }
+inline std::string cbjItemText(long long v) { std::ostringstream o; o << v; return o.str(); }
+inline std::string cbjItemText(unsigned char v) { return std::string(1, (char)v); }
+inline std::string cbjItemText(bool v) { return v ? "true" : "false"; }
+inline std::string cbjItemText(float v) { return cbjNumberText(v, true); }
+inline std::string cbjItemText(double v) { return cbjNumberText(v, false); }
+inline std::string cbjItemText(const JavaString& v) { return v.isNull() ? std::string("null") : (const std::string&)v; }
+
+// java.util.Arrays. On an array (a JArray) these do what Java's do; the generic forms below them stay for what is no array here
+// (a sort of objects, whose order is their compareTo, is one of them).
 namespace Arrays {
+	template<class T, class V> inline void fill(JArray<T> a, V v) { for (int i = 0; i < a.length; ++i) a[i] = (T)v; }
+	template<class T, class V> inline void fill(JArray<T> a, int from, int to, V v) { for (int i = from; i < to && i < a.length; ++i) a[i] = (T)v; }
+	// Arrays.copyOf(a, n): a new array of n elements, the first min(n, a.length) a's, the rest each type's default
+	template<class T> inline JArray<T> copyOf(const JArray<T>& a, int n) {
+		JArray<T> r(n);
+		for (int i = 0; i < n && i < a.length; ++i) r[i] = a[i];
+		return r;
+	}
+	template<class T> inline JArray<T> copyOfRange(const JArray<T>& a, int from, int to) {
+		JArray<T> r(to - from);
+		for (int i = from; i < to && i < a.length; ++i) r[i - from] = a[i];
+		return r;
+	}
+	// a primitive array sorts ascending (an object array's order is its elements' compareTo: the generic form)
+#define CBJ_ARRAYS_SORT(T) 	inline void sort(JArray<T> a) { std::sort(a.data(), a.data() + a.length); } 	inline void sort(JArray<T> a, int from, int to) { std::sort(a.data() + from, a.data() + to); }
+	CBJ_ARRAYS_SORT(int) CBJ_ARRAYS_SORT(short) CBJ_ARRAYS_SORT(signed char) CBJ_ARRAYS_SORT(unsigned char)
+	CBJ_ARRAYS_SORT(long long) CBJ_ARRAYS_SORT(float) CBJ_ARRAYS_SORT(double)
+#undef CBJ_ARRAYS_SORT
+	// Arrays.toString(a): "[1, 2, 3]", a null array "null"
+	template<class T> inline JavaString toString(const JArray<T>& a) {
+		if (a.data() == 0) return JavaString("null");
+		std::string s = "[";
+		for (int i = 0; i < a.length; ++i) { if (i) s += ", "; s += cbjItemText(a[i]); }
+		return JavaString(s + "]");
+	}
 	template<class A, class V> inline void fill(A, V) {}
 	template<class A, class V> inline void fill(A, int, int, V) {}
 	template<class A> inline void sort(A) {}

@@ -996,6 +996,13 @@ template <class T, class U> int compare_to(const T& a, const U& b) {
 
 namespace sys {
 
+// System.Object's statics: ReferenceEquals compares what two references point at (null is equal to null).
+struct Object {
+    template <class T> static const void* address(const Ref<T>& r) { return r.get(); }
+    static const void* address(std::nullptr_t) { return nullptr; }
+    template <class A, class B> static bool ReferenceEquals(const A& a, const B& b) { return address(a) == address(b); }
+};
+
 struct Console {
     static void WriteLine() { std::fputc('\n', stdout); }
     template <class T> static void WriteLine(const T& x) {
@@ -1087,11 +1094,11 @@ struct StringStatics {
         return String(std::move(out));
     }
     template <class... A> static String Format(const String& fmt, const A&... args) {
-        auto boxed = std::make_shared<Array<Ref<Object>>>();
+        auto boxed = std::make_shared<Array<Ref<cs::Object>>>();
         (boxed->items.push_back(box(args)), ...);
         return Format(fmt, boxed);
     }
-    static String Format(const String& fmt, const Ref<Array<Ref<Object>>>& args) {
+    static String Format(const String& fmt, const Ref<Array<Ref<cs::Object>>>& args) {
         const std::u16string& f = fmt.chars();
         std::u16string out;
         for (std::size_t i = 0; i < f.size(); ++i) {

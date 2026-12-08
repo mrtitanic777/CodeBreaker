@@ -107,6 +107,11 @@ uint2 codebreaker_entry_sp(void);
 #pragma aux codebreaker_fastcall "_*" parm caller [ax] [dx] [bx] modify [ax bx cx dx es];
 #define __fastcall16near __near
 #define __fastcall16far __far
+/* The C runtime's long shifts (_LSHL, _LSHR, _aNulshr: describe's long_shift): the long in DX:AX
+   shifted CL places, the result in DX:AX; CX is spent counting. */
+#pragma aux codebreaker_lshift "_*" parm caller [dx ax] [cl] value [dx ax] modify [cx];
+#define __lshift16near __near
+#define __lshift16far __far
 #endif
 #define CONCAT11(a,b) ((uint2)(((uint2)(uint1)(a) << 8) | (uint1)(b)))
 #define CONCAT22(a,b) ((uint4)(((uint4)(uint2)(a) << 16) | (uint2)(b)))

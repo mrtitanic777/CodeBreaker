@@ -20,7 +20,7 @@ using ir::Access;
 
 bool is_modifier(std::string_view token) {
     static constexpr std::string_view kModifiers[] = {"public", "protected", "private", "static",    "final",    "abstract",
-                                                      "native", "synchronized", "transient", "volatile", "strictfp"};
+                                                      "native", "synchronized", "transient", "volatile", "strictfp", "default"};
     return std::find(std::begin(kModifiers), std::end(kModifiers), token) != std::end(kModifiers);
 }
 
@@ -235,6 +235,7 @@ struct Modifiers {
 Modifiers split_modifiers(const std::vector<std::string_view>& tokens) {
     Modifiers m;
     for (std::string_view t : tokens) {
+        if (t.starts_with('@')) continue;   // an annotation (`@Override String name()`) says nothing the C++ needs
         if (!is_modifier(t)) {
             m.rest.push_back(t);
         } else if (t == "public") {
@@ -308,15 +309,17 @@ bool looks_like_method(std::string_view decl) {
 
 // One member of a class body, as the walk finds it.
 struct Member {
-    enum class Kind { Decl, Method, StaticInit, InstInit } kind = Kind::Decl;
+    enum class Kind { Decl, Method, StaticInit, InstInit, Type } kind = Kind::Decl;
     std::string_view text;    // the declaration, the method header, or the block's inner text
     std::string_view inner;   // the method body text (Method only)
     std::uint32_t line = 0;   // the line of the declaration / method header / block body
     std::uint32_t body_line = 0;   // the line of the method body (Method only)
+    std::size_t at = 0;            // where the declaration starts in the whole (blanked) source (Type only)
 };
 
 bool contains_type_keyword(const std::vector<std::string_view>& tokens) {
-    return std::any_of(tokens.begin(), tokens.end(), [](std::string_view t) { return t == "class" || t == "interface" || t == "enum"; });
+    // (`record` is a type's word since Java 16: `record Point(int x, int y) { .. }` declares one, and no type may be named so)
+    return std::any_of(tokens.begin(), tokens.end(), [](std::string_view t) { return t == "class" || t == "interface" || t == "enum" || t == "record"; });
 }
 
 // A member's own first line is where its first non-blank character is (the text since the previous member ended also
@@ -380,8 +383,9 @@ std::vector<Member> walk_members(std::string_view body, std::size_t body_offset,
             const std::vector<std::string_view> tokens = text::split_ws(header);
             const bool only_modifiers = std::all_of(tokens.begin(), tokens.end(), is_modifier);
             const bool has_static = std::find(tokens.begin(), tokens.end(), "static") != tokens.end();
-            if (contains_type_keyword(tokens)) {
-                // an inner type: skipped
+            if (contains_type_keyword(tokens)) {   // a member type: read on its own (parse_source_all), not as a member
+                out.push_back({Member::Kind::Type, header, inner, lines.line_of(body_offset + first_non_blank(body, start)), 0,
+                               body_offset + first_non_blank(body, start)});
             } else if (has_static && only_modifiers) {
                 out.push_back({Member::Kind::StaticInit, inner, {}, lines.line_of(body_offset + i + 1), 0});   // static { ... }
             } else if (header.empty()) {
@@ -430,6 +434,8 @@ void add_members(ir::JClass& cls, const std::vector<Member>& members, const std:
                 (item.kind == Member::Kind::StaticInit ? cls.static_inits : cls.inst_inits).push_back(std::move(block));
                 break;
             }
+            case Member::Kind::Type:   // (a member type is a class of its own)
+                break;
             case Member::Kind::Method: {
                 ir::Method m = parse_signature(item.text, cls.name);
                 m.line = item.line;
@@ -444,7 +450,7 @@ void add_members(ir::JClass& cls, const std::vector<Member>& members, const std:
 
 // An enum: its constants (up to the first top-level `;`), then ordinary members. Bodies are captured so typed-enum
 // constructors and methods translate; a constant-only enum ignores them (header-only int constants).
-void parse_enum_body(ir::JClass& cls, std::string_view body, std::size_t body_offset, const LineIndex& lines,
+std::vector<Member> parse_enum_body(ir::JClass& cls, std::string_view body, std::size_t body_offset, const LineIndex& lines,
                      const std::vector<std::string_view>& src_lines) {
     const std::size_t semi = top_level_index(body, ';');
     const std::string_view consts_part = semi != std::string_view::npos ? body.substr(0, semi) : body;
@@ -460,9 +466,10 @@ void parse_enum_body(ir::JClass& cls, std::string_view body, std::size_t body_of
         }
         if (!c.name.empty()) cls.enum_consts.push_back(std::move(c));
     }
-    if (semi != std::string_view::npos) {
-        add_members(cls, walk_members(body.substr(semi + 1), body_offset + semi + 1, lines), src_lines);
-    }
+    if (semi == std::string_view::npos) return {};
+    std::vector<Member> members = walk_members(body.substr(semi + 1), body_offset + semi + 1, lines);
+    add_members(cls, members, src_lines);
+    return members;
 }
 
 }  // namespace
@@ -486,21 +493,23 @@ ir::JType parse_type(std::string_view text_in) {
     return t;
 }
 
-ir::JClass parse_source(std::string_view src, const std::optional<std::filesystem::path>& source_path) {
-    static const Regex package_re(R"(\bpackage\s+([\w.]+)\s*;)");
+namespace {
+
+// The type declared at or after `from` in the blanked source: its header, then its members. A member type it holds is read
+// the same way and appended to `nested` (when given), with the types nested in it, outermost first.
+ir::JClass parse_decl_at(const std::string& blanked, std::size_t from, const LineIndex& lines, const std::vector<std::string_view>& src_lines,
+                         const std::optional<std::filesystem::path>& source_path, std::vector<ir::JClass>* nested) {
     static const Regex type_decl(
-        R"((?<mods>(?:\b(?:public|final|abstract|strictfp)\b\s+)*)(?<kind>class|interface|enum)\s+(?<name>\w+)(?<rest>[^{]*)\{)");
+        R"((?<mods>(?:\b(?:public|private|protected|static|final|abstract|strictfp)\b\s+)*)(?<kind>class|interface|enum)\s+(?<name>\w+)(?<rest>[^{]*)\{)");
     static const Regex extends_re(R"(\bextends\s+([\w.]+))");
     static const Regex implements_re(R"(\bimplements\s+([\w.,\s]+))");
 
-    const std::string blanked = blank_comments(src);
-    const std::optional<RegexMatch> decl = type_decl.search(blanked);
+    const std::optional<RegexMatch> decl = type_decl.search(blanked, from);
     if (!decl) {
         throw ParseError(source_path ? fs::to_text(*source_path) : "", 0, 0, "no type declaration found");
     }
 
     ir::JClass cls;
-    if (const auto pkg = package_re.search(blanked)) cls.package = std::string(pkg->group(1));
     const std::string_view kind = decl->named("kind").value_or("");
     cls.name = std::string(decl->named("name").value_or(""));
     const std::string_view rest = decl->named("rest").value_or("");
@@ -520,14 +529,61 @@ ir::JClass parse_source(std::string_view src, const std::optional<std::filesyste
     const std::size_t body_offset = open_brace + 1;
     const std::string_view body = close - 1 > body_offset ? std::string_view(blanked).substr(body_offset, close - 1 - body_offset) : std::string_view();
 
-    const LineIndex lines(blanked);
-    const std::vector<std::string_view> src_lines = text::split(src, '\n');
+    std::vector<Member> members;
     if (cls.is_enum) {
-        parse_enum_body(cls, body, body_offset, lines, src_lines);
+        members = parse_enum_body(cls, body, body_offset, lines, src_lines);
     } else {
-        add_members(cls, walk_members(body, body_offset, lines), src_lines);
+        members = walk_members(body, body_offset, lines);
+        add_members(cls, members, src_lines);
+    }
+    if (nested != nullptr) {
+        for (const Member& m : members) {
+            if (m.kind != Member::Kind::Type) continue;
+            // (a record is no class, interface or enum to the reader: it is left out, and the back end declines it)
+            const std::vector<std::string_view> words = text::split_ws(m.text);
+            if (std::ranges::find(words, std::string_view("record")) != words.end()) continue;
+            ir::JClass inner = parse_decl_at(blanked, m.at, lines, src_lines, source_path, nested);   // (its own member types first)
+            nested->push_back(std::move(inner));
+        }
     }
     return cls;
+}
+
+std::string package_of(const std::string& blanked) {
+    static const Regex package_re(R"(\bpackage\s+([\w.]+)\s*;)");
+    const auto pkg = package_re.search(blanked);
+    return pkg ? std::string(pkg->group(1)) : std::string();
+}
+
+}  // namespace
+
+ir::JClass parse_source(std::string_view src, const std::optional<std::filesystem::path>& source_path) {
+    const std::string blanked = blank_comments(src);
+    const LineIndex lines(blanked);
+    const std::vector<std::string_view> src_lines = text::split(src, '\n');
+    ir::JClass cls = parse_decl_at(blanked, 0, lines, src_lines, source_path, nullptr);
+    if (const std::string pkg = package_of(blanked); !pkg.empty()) cls.package = pkg;
+    return cls;
+}
+
+std::vector<ir::JClass> parse_source_all(std::string_view src, const std::optional<std::filesystem::path>& source_path) {
+    const std::string blanked = blank_comments(src);
+    const LineIndex lines(blanked);
+    const std::vector<std::string_view> src_lines = text::split(src, '\n');
+    std::vector<ir::JClass> nested;
+    std::vector<ir::JClass> out;
+    out.push_back(parse_decl_at(blanked, 0, lines, src_lines, source_path, &nested));
+    for (ir::JClass& c : nested) out.push_back(std::move(c));
+    const std::string pkg = package_of(blanked);
+    for (ir::JClass& c : out) {
+        if (!pkg.empty()) c.package = pkg;
+    }
+    return out;
+}
+
+std::vector<ir::JClass> parse_file_all(const std::filesystem::path& path) {
+    const std::string src = textutil::read_text(path);
+    return parse_source_all(src, path);
 }
 
 ir::JClass parse_file(const std::filesystem::path& path) {

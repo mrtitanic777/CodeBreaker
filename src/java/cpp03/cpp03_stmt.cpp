@@ -415,6 +415,12 @@ void Writer::try_catch(const ir::Try& s, Lines& out, std::string_view ind) {
         const auto* c = ir::get<ir::Catch>(node);
         if (c->types.size() != 1) throw Decline("multi-catch");
         const std::string ct = ctype(c->types[0]);
+        // an exception neither the program nor the runtime has (ArithmeticException: a division by zero does not throw here)
+        // would not compile, and its catch would never run: declined
+        if (const std::string caught = c->types[0] ? c->types[0]->simple() : std::string();
+            !caught.empty() && caught != "Throwable" && ctx_.parsed_class(caught) == nullptr && ctx_.runtime_header(caught).empty() &&
+            !typemap::runtime_headers().contains(caught) && !ctx_.runtime.files().empty())
+            throw Decline("catch of " + caught + ", which the runtime does not have");
         const std::string nm = name(need_sym(c->sym, "catch variable").name);
         if (vars.contains(nm)) throw Decline("shadowed catch variable");
         vars[nm] = ct;

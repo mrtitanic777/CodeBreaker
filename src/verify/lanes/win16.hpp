@@ -151,9 +151,12 @@ emulate::windows16::ProbeOptions win16_judge_base();
 // One Windows call as text (lane_common::call): its name, and its arguments when their size is known. An argument is written as what it IS rather
 // than its bit pattern wherever the two builds would legitimately differ: the data or stack selector, an address in the stack, one of the function's
 // own inputs (above 0xFF: a small one is as likely a constant), the selector of one of the module's code segments (`segs`: selector -> the original's
-// segment it holds -- a build orders its segments its own way), and a far pointer into one of them as what it points at.
+// segment it holds -- a build orders its segments its own way), and a far pointer into one of them as what it points at. `pointer`, when given,
+// names a far pointer (its offset word, the selector word after it) as one of the module's own functions -- a callback, sitting elsewhere in a build --
+// or answers nullopt.
+using PointerName = std::function<std::optional<std::string>(std::int64_t offset, std::int64_t selector)>;
 std::string win16_call_text(const emulate::ImportHit& hit, std::span<const std::int64_t> inputs, const emulate::windows16::EntryRegisters& entry,
-                            const std::map<std::uint16_t, std::string>& segs);
+                            const std::map<std::uint16_t, std::string>& segs, const PointerName& pointer = {});
 
 // What one run of one function did, in a form two builds can be compared on. `ran`: the record of this very run, made already (by the path explorer);
 // else the run is made in `runner`.

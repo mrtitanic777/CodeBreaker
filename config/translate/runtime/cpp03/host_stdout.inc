@@ -16,6 +16,7 @@
 		void print(double v) { std::fputs(cbjNumberText(v, false).c_str(), _f); }
 		void print(const char* v) { std::fputs(v ? v : "null", _f); }
 		void print(const std::string& v) { std::fputs(v.c_str(), _f); }
+		void print(StringBuilder* v) { print(v ? v->toString() : JavaString("null")); }   // println(sb.reverse()): its text, not its address
 		template<class T> void print(const T& v) { std::ostringstream o; o << v; std::fputs(o.str().c_str(), _f); }
 		template<class T> void println(const T& v) { print(v); std::fputc('\n', _f); }
 		void println() { std::fputc('\n', _f); }

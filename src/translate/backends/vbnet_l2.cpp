@@ -118,6 +118,12 @@ private:
     std::vector<std::string> loops_;      // "While", "For" or "Do": what Exit and Continue name
     bool in_cond_ = false;
     const Cls* owner_ = nullptr;
+    // The routine's variables: a Java scope (the routine, a block, a for, a for-each, a catch, a lambda) maps each of its names to
+    // the name written; the VB blocks open at each depth hold the names declared in them (and in the blocks closed inside them).
+    // Java scopes a for loop's variable to the loop, VB's While needs it declared before, in the enclosing block: a name already
+    // there (VB compares names without case) is written with _2, _3 ... (a second `for (int i ...)` in one method)
+    std::vector<std::map<std::string, std::string>> scopes_;
+    std::vector<std::set<std::string>> vb_blocks_;
 
     void line(const std::string& s) {
         body_.append(static_cast<std::size_t>(depth_) * 4, ' ');
@@ -366,7 +372,7 @@ private:
     Ex expr_of(ir::Node*, const ir::Name& n) {
         switch (n.sym->kind) {
             case ir::SymKind::Local:
-            case ir::SymKind::Param: return {local_name(n.sym->name), kAtom};
+            case ir::SymKind::Param: return {var(n.sym->name), kAtom};
             case ir::SymKind::Field: return {field_name(n.sym->name), kAtom};
             default: decline("the name " + n.sym->name + " (" + std::string(ir::to_text(n.sym->kind)) + ") has no VB.NET form (" + where_ + ")");
         }
@@ -607,10 +613,11 @@ private:
     }
 
     Ex expr_of(ir::Node*, const ir::Lambda& l) {
+        const Scope scope(scopes_);
         std::string params;
         for (std::size_t i = 0; i < l.params.size(); ++i) {
             const auto* p = ir::get<ir::Param>(l.params[i]);
-            params += (i ? ", " : "") + local_name(p->sym->name) + " As " + ty(p->type ? p->type : p->sym->type);
+            params += (i ? ", " : "") + declare(p->sym->name) + " As " + ty(p->type ? p->type : p->sym->type);
         }
         const bool value = l.ret && !std::holds_alternative<ir::VoidType>(l.ret->body);
         if (const auto* blk = ir::get<ir::Block>(l.body)) {
@@ -743,6 +750,7 @@ private:
     }
 
     void stmt_of(ir::Node*, const ir::Block& b) {
+        const Scope scope(scopes_);
         for (ir::Node* x : b.stmts) stmt(x);
     }
     void stmt_of(ir::Node*, const ir::Empty&) {}
@@ -750,14 +758,14 @@ private:
         if (c.text && c.text->find('\n') == std::string::npos) line("' " + *c.text);
     }
     void stmt_of(ir::Node*, const ir::Local& l) {
-        const std::string n = local_name(l.sym->name);
         const std::string type = ty(l.type ? l.type : l.sym->type);
         if (l.init != nullptr) {
-            const Ex v = expr(l.init);
+            const Ex v = expr(l.init);   // (before the name is declared: `int x = x0;` reads the outer one)
             flush_pre();
+            const std::string n = declare(l.sym->name);
             line("Dim " + n + " As " + type + " = " + v.code);
         } else {
-            line("Dim " + n + " As " + type);
+            line("Dim " + declare(l.sym->name) + " As " + type);
         }
     }
     void stmt_of(ir::Node*, const ir::ExprStmt& e) {
@@ -846,6 +854,7 @@ private:
             return std::any_of(v.begin(), v.end(), [](const ir::Node* x) { return has_continue(x); });
         }();
         if (cont) decline("a for loop whose body continues (" + where_ + "): the update would be skipped in the While loop VB needs");
+        const Scope scope(scopes_);
         for (ir::Node* i : f.init) stmt(ir::is<ir::Local>(i) ? i : wrap_expr(i));
         const std::string c = f.cond != nullptr ? cond_text(f.cond) : "True";
         line("While " + c);
@@ -869,7 +878,11 @@ private:
         if (local == nullptr) decline("a for-each variable of an unknown form");
         const Ex it = expr(f.iterable);
         flush_pre();
-        line("For Each " + local_name(local->sym->name) + " As " + ty(local->type ? local->type : local->sym->type) + " In " + it.code);
+        const Scope scope(scopes_);
+        ++depth_;   // (the variable is the loop's own: VB scopes it to the For Each)
+        const std::string v = declare(local->sym->name);
+        --depth_;
+        line("For Each " + v + " As " + ty(local->type ? local->type : local->sym->type) + " In " + it.code);
         loops_.push_back("For");
         ++depth_;
         stmt(f.body);
@@ -919,7 +932,10 @@ private:
         for (const ir::Node* c : t.catches) {
             const auto* ca = ir::get<ir::Catch>(c);
             for (const ir::TypeP& type : ca->types) {
-                const std::string v = ca->sym ? local_name(ca->sym->name) : "ex_" + std::to_string(++temps_);
+                const Scope scope(scopes_);
+                ++depth_;   // (the variable is the catch's own)
+                const std::string v = ca->sym ? declare(ca->sym->name) : "ex_" + std::to_string(++temps_);
+                --depth_;
                 std::string head = "Catch " + v + " As " + ty(type);
                 if (ca->filter != nullptr) head += " When " + expr(ca->filter).code;
                 line(head);
@@ -1020,7 +1036,43 @@ private:
         temps_ = 0;
         loops_.clear();
         in_cond_ = false;
+        scopes_.assign(1, {});
+        vb_blocks_.clear();
     }
+
+    // A variable declared here: its written name, unique among those its VB block and the blocks around it can see.
+    std::string declare(const std::string& n) {
+        const std::size_t at = static_cast<std::size_t>(std::max(depth_, 0));
+        while (vb_blocks_.size() > at + 1) {   // (blocks deeper than here have closed: their names stay in the block around them)
+            vb_blocks_[vb_blocks_.size() - 2].merge(vb_blocks_.back());
+            vb_blocks_.pop_back();
+        }
+        vb_blocks_.resize(at + 1);
+        const auto taken = [&](const std::string& v) {
+            const std::string low = text::lower(v);
+            return used_.contains(v) || std::any_of(vb_blocks_.begin(), vb_blocks_.end(), [&](const std::set<std::string>& b) { return b.contains(low); });
+        };
+        const std::string base = local_name(n);
+        std::string v = base;
+        for (int k = 2; taken(v); ++k) v = base + "_" + std::to_string(k);
+        vb_blocks_.back().insert(text::lower(v));
+        used_.insert(v);
+        if (scopes_.empty()) scopes_.emplace_back();
+        scopes_.back()[n] = v;
+        return v;
+    }
+    // A variable's written name where it is used.
+    std::string var(const std::string& n) {
+        for (auto it = scopes_.rbegin(); it != scopes_.rend(); ++it) {
+            if (const auto f = it->find(n); f != it->end()) return f->second;
+        }
+        return local_name(n);
+    }
+    struct Scope {
+        std::vector<std::map<std::string, std::string>>& scopes;
+        explicit Scope(std::vector<std::map<std::string, std::string>>& s) : scopes(s) { scopes.emplace_back(); }
+        ~Scope() { scopes.pop_back(); }
+    };
 
     bool overrides_ancestor(const Cls& k, const std::string& name, std::size_t arity) const {
         for (std::string b = k.base_q; !b.empty();) {
@@ -1062,7 +1114,7 @@ private:
             if (msym && i < msym->refs.size() && msym->refs[i] != ir::PassMode::ByValue) mode = "ByRef ";
             if (has_mod(p->mods, "ref") || has_mod(p->mods, "out")) mode = "ByRef ";
             if (has_mod(p->mods, "params")) mode = "ParamArray ";
-            out += (i ? ", " : "") + mode + local_name(p->sym->name) + " As " + ty(p->type ? p->type : p->sym->type);
+            out += (i ? ", " : "") + mode + declare(p->sym->name) + " As " + ty(p->type ? p->type : p->sym->type);
         }
         return "(" + out + ")";
     }

@@ -56,15 +56,17 @@ inline constexpr std::uint32_t kSegmentStride = 0x10000;
 inline constexpr std::uint32_t kStackBase = 0x900000;       // the stack segment
 inline constexpr std::uint32_t kSentinelBase = 0xA00000;    // the import-sentinel segment: a far call here is a call to Windows
 inline constexpr std::uint32_t kScratchBase = 0xB00000;     // the segment every selector the run does not name points at
-inline constexpr unsigned kGdtSlots = 512;                  // a dense GDT: every selector index is present, so loads and far returns never #GP
+inline constexpr unsigned kGdtSlots = 8192;                 // a full GDT (and LDT): every selector value is present, as every value was a paragraph in real mode
+inline constexpr unsigned kHeapTop = 512;                   // the far-heap blocks' GDT indices count down from here
 inline constexpr unsigned kStackSlot = 101;                 // the stack's GDT index, the sentinel's the next: the same whatever the module
 inline constexpr unsigned kModuleSlot = 300;                // the module's segment n is at GDT index kModuleSlot + n - 1
-inline constexpr unsigned kHeapSlots = 24;                  // GDT indices kept at the top for far-heap blocks
+inline constexpr unsigned kHeapSlots = 24;                  // GDT indices below kHeapTop kept for far-heap blocks
 inline constexpr std::uint32_t kImportStride = 0x10;        // the size of an import's place in the sentinel segment
 inline constexpr std::uint16_t kEntryAx = 0x7E57;           // AX as a function is entered: a function that sets no result hands it back
 inline constexpr std::uint16_t kNearReturn = 0xFFEE;        // where a near function entered by the tracer returns to
 inline constexpr std::uint16_t kFarReturn = 0xFFF0;         // the offset in the sentinel segment a far function returns to
 inline constexpr std::uint32_t kLdtAddress = 0x1F00000;     // a recorded call's LDT
+inline constexpr std::uint32_t kScratchLdtAddress = 0x11000; // a run's own LDT: every index onto the scratch segment
 inline constexpr std::uint32_t kForeignBase = 0x2000000;    // the recorded segments' copies, a window each
 inline constexpr std::uint32_t kSnapshotBase = 0x10000000;  // a recorded call's whole memory
 inline constexpr std::uint32_t kOwnBase = 0x8000000;        // the module's own code as the recorded memory's selectors name it
@@ -257,6 +259,7 @@ enum class Ending : std::uint8_t {
     Truncated,      // the instruction cap or the governor stopped it
     BadOrdinal,     // the ordinal is not in the entry table: nothing ran (the record has the module and the ordinal only)
     Faulted,        // Unicorn stopped it, a limit was passed, or an interrupt ended it: `fault_text` says why
+    Exited,         // it called what never returns (FatalExit, DOS's terminate): the program ends there, and so does the run
 };
 
 struct Layout {

@@ -37,6 +37,7 @@ Set them the same way in the runs you compare.
 | `CB_CPP_TEXT` | flag | Write a C++ program through the C++ text writer instead of L2 |
 | `CB_C_FROM_L2` | flag | Decompiler policy: write the C from L2 instead of the engine's text |
 | `CB_DEVICE_SELECTOR` | text | Game runtime: which storage device the title's device selector picks *(game runtime)* |
+| `CB_DIVERGE` | text | Module build (build --diverge sets it): these functions run beside the original whatever verdict is kept; each input one differs on is written to diverge/NAME.txt beside the image |
 | `CB_DX_SHARED` | flag | Describe: let functions that share a body share its description (on by default; 0 turns it off) |
 | `CB_DX_UNSPECIFIED` | flag | Describe: guess what DX holds across a call that does not say (on by default; 0 turns it off) |
 | `CB_FASTCALL` | flag | Describe: recognise the fastcall convention (on by default; 0 turns it off) |

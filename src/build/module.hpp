@@ -181,6 +181,9 @@ struct Built {
     // making was not noted, and what checking it found ("" = wmake links the same image; nullopt = not checked)
     std::optional<std::filesystem::path> source_form;
     std::size_t source_renamed_imports = 0, source_renamed_functions = 0, source_renamed_globals = 0, source_named_parameters = 0, source_named_locals = 0;
+    std::size_t source_structured_locals = 0; // local byte arrays the source form declares as the SDK's structures (source_form::structure_locals)
+    std::size_t source_sdk_imports = 0;       // imports the source form declares with the SDK's types (source_form::sdk_import_declarations)
+    std::size_t source_typed_variables = 0;   // variables the source form declares with the SDK's types (locals16::types)
     std::vector<std::string> source_missing;
     std::optional<std::string> source_check;
 

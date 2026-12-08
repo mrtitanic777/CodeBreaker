@@ -461,6 +461,7 @@ public:
 /// But it will revert to the trivial model if it can't find a suitable switch variable.
 class JumpBasicOverride : public JumpBasic {
   set<Address> adset;		///< Absolute address table (manually specified)
+  int4 tablecount;		///< CodeBreaker: how many entries the manual table has, duplicates counted
   vector<uintb> values;		///< Normalized switch variable values associated with addresses
   vector<Address> addrtable;	///< Address associated with each value
   uintb startingvalue;		///< Possible start for guessing values that match addresses

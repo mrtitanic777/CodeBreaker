@@ -151,6 +151,7 @@ struct ModuleFacts {
     std::shared_ptr<const globals16::Arrays> ds_arrays;  // ... and its arrays (g_0010[i])
     std::shared_ptr<const structs16::Structs> structs;   // the structures behind its tables of handles (structs16.hpp)
     std::shared_ptr<const structs16::ParamTypes> param_types;   // the SDK's parameter types of the imports called by prototype (locals16)
+    std::shared_ptr<const std::map<std::string, std::string>> result_types;   // {import symbol: the SDK's result type} (locals16::types)
     std::int64_t ds_size = 0;                            // the data segment's size
     std::shared_ptr<const std::map<std::string, std::string>> import_names;   // {import symbol (KERNEL_18): its real name}, for naming locals
     std::shared_ptr<const calls16::Signatures> pascal_calls;  // the imports the module calls in the SDK's argument order (calls16.hpp)
@@ -181,6 +182,7 @@ struct ModuleFacts {
     std::map<std::string, std::string> selector_imports; // import -> "segment" | "offset"
     std::optional<NamesUsed> names;
     std::map<std::string, std::string> local_names;      // 16-bit: {placeholder local: the name it is given in the source form} (locals16)
+    std::map<std::string, std::string> local_types;      // 16-bit: {variable: the SDK type it is declared with in the source form} (locals16)
     std::set<std::string> pascal_misfits;                // 16-bit: imports of pascal_calls a call of this function did not fit (calls16)
     std::set<std::string> constants_named;               // 16-bit: the SDK's constants its calls are written with (m.h defines them)
     std::set<std::int64_t> data_bytes_named;             // 16-bit: the data segment's bytes its far addresses are written as (g_01e0; m.h defines them)
@@ -309,7 +311,10 @@ struct Module16 {
     bool bios_data = false;                                  // reads the BIOS data through selector 0040h
     std::map<Va, SegOff> where;                              // function address -> (segment, offset)
     std::map<std::string, std::map<std::string, std::string>> local_names;   // {function: {placeholder local: its name}} (locals16)
+    std::map<std::string, std::map<std::string, std::string>> local_types;   // {function: {variable: its SDK type}} (locals16::types)
     std::set<std::string> pascal_imports;                    // imports declared __pascal and called in the SDK's order (calls16): the symbol is NAME
+    // {import declared __pascal: (the SDK's result type, its parameters' types)}: the source form declares them so (build/source_form)
+    std::map<std::string, std::pair<std::string, std::vector<std::string>>> import_sdk;
     std::map<std::string, std::uint32_t> constants;         // the SDK's constants the calls are written with, and their values (m.h defines them)
 };
 Module16 compilable16(Services& services, const std::filesystem::path& module, const std::optional<std::filesystem::path>& outdir,

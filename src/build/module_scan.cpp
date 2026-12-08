@@ -2,6 +2,7 @@
 // be rebuilt from C: C has no way to say what the original does with a register, with DS or with a pointer to code.
 
 #include <algorithm>
+#include <cctype>
 #include <map>
 #include <set>
 
@@ -153,6 +154,84 @@ std::optional<std::uint32_t> resident_limit_of(ByteView code) {
     return std::nullopt;
 }
 
+// Whether a body's C reads the AX (and DX) it came with only to hand it back as its result: every statement that names in_AX or in_DX, or a
+// variable made from them, sets one of those or returns it, or declares it. USER's LEFTRIGHTCLMPAINT (`for (..) in_AX = TOPBOTPAINT(..);
+// return in_AX;` -- a loop that may not run, so AX goes back as it came), sub_1_350D (`iVar1 = MAKELONG(in_AX,in_DX)`, then only set and
+// returned), sub_12_2111 (`in_AX = MAKEWORD((char)a1,(char)((WORD)in_AX >> 8))`: AH carried through). Their callers are compiled code that
+// never reads such a result: they pass it nothing.
+bool ax_only_handed_back(std::string_view body) {
+    std::vector<std::string> pieces;   // the statements, cut at ; { and }
+    std::string piece;
+    for (const char c : body) {
+        if (c == ';' || c == '{' || c == '}') {
+            pieces.push_back(std::string(text::trim(piece)));
+            piece.clear();
+        } else {
+            piece += c == '\n' || c == '\r' || c == '\t' ? ' ' : c;
+        }
+    }
+    pieces.push_back(std::string(text::trim(piece)));
+    const auto ident = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; };
+    const auto names = [&](const std::string& s, const std::string& n) {
+        for (std::size_t at = s.find(n); at != std::string::npos; at = s.find(n, at + 1)) {
+            const bool before = at == 0 || !ident(s[at - 1]), after = at + n.size() >= s.size() || !ident(s[at + n.size()]);
+            if (before && after) return true;
+        }
+        return false;
+    };
+    const auto assigned = [&](const std::string& s) -> std::string {   // the variable a plain `v = ...` sets, or ""
+        std::size_t k = 0;
+        while (k < s.size() && ident(s[k])) ++k;
+        std::size_t e = k;
+        while (e < s.size() && s[e] == ' ') ++e;
+        if (k == 0 || e + 1 >= s.size() || s[e] != '=' || s[e + 1] == '=') return "";
+        return s.substr(0, k);
+    };
+    // (a call that is not one of the macros that put words together: `in_AX = f(in_AX)` passes AX to f)
+    const auto calls_with = [&](const std::string& s) {
+        static const std::set<std::string, std::less<>> kJoins = {"MAKEWORD", "MAKELONG", "LOWORD", "HIWORD", "LOBYTE", "HIBYTE", "CONCAT11", "CONCAT22"};
+        const std::size_t eq = s.find('=');
+        for (std::size_t p = s.find('(', eq); p != std::string::npos; p = s.find('(', p + 1)) {
+            std::size_t b = p;
+            while (b > 0 && ident(s[b - 1])) --b;
+            if (b < p && !kJoins.contains(std::string_view(s).substr(b, p - b))) return true;
+        }
+        return false;
+    };
+    std::set<std::string> flows = {"in_AX", "in_DX"};
+    bool any = false;
+    std::set<std::string> locals;   // (only a local the body declares carries them on: a store to a global is a use)
+    for (const std::string& s : pieces) {
+        const std::size_t last = s.find_last_of(" *");
+        if (last != std::string::npos && s.find('(') == std::string::npos && s.find('=') == std::string::npos && last + 1 < s.size()) locals.insert(s.substr(last + 1));
+    }
+    for (bool grew = true; grew;) {   // the variables made from them
+        grew = false;
+        for (const std::string& s : pieces) {
+            const std::string v = assigned(s);
+            if (v.empty() || flows.contains(v) || !locals.contains(v)) continue;
+            if (std::any_of(flows.begin(), flows.end(), [&](const std::string& f) { return names(s, f); })) grew = flows.insert(v).second || grew;
+        }
+    }
+    for (const std::string& s : pieces) {
+        const bool mentions = std::any_of(flows.begin(), flows.end(), [&](const std::string& f) { return names(s, f); });
+        if (!mentions) continue;
+        if (names(s, "in_AX") || names(s, "in_DX")) any = true;
+        if (const std::string v = assigned(s); flows.contains(v)) {
+            const std::string rhs = s.substr(s.find('=') + 1);
+            const bool reads = std::any_of(flows.begin(), flows.end(), [&](const std::string& f) { return names(rhs, f); });
+            if (!reads || !calls_with(s)) continue;
+            return false;
+        }
+        if (s.starts_with("return ") && flows.contains(std::string(text::trim(s.substr(7))))) continue;
+        // a declaration: `type name` or `type *name`, the name one of them
+        const std::size_t last = s.find_last_of(" *");
+        if (last != std::string::npos && flows.contains(s.substr(last + 1)) && s.find('(') == std::string::npos && s.find('=') == std::string::npos) continue;
+        return false;
+    }
+    return any;
+}
+
 // Functions whose C cannot say what the original passes or returns in a register.
 //  - It sets a register just before calling one that reads that register as it comes in (USER's CallMsgFilter, sub_1_80CD: `mov bx, 6` /
 //    `mov bx, -1`, then the hook caller sub_1_800A, which takes the hook type in BX; the C passed no BX, the caller looked up a hook record
@@ -179,7 +258,8 @@ std::map<std::string, std::string> registers_c_cannot_carry(const formats::ne::M
         const auto text = texts.find(name);
         const std::string_view body = text == texts.end() ? std::string_view() : after_brace(text->second);
         register_in.for_each_match(body, [&](const RegexMatch& m) {
-            regs.insert(whole_register().find(text::lower(m.group(1)))->second);
+            const std::string whole = whole_register().find(text::lower(m.group(1)))->second;
+            if (!((whole == "a" || whole == "d") && ax_only_handed_back(body))) regs.insert(whole);   // ("a", "d": AX, DX by the whole register)
             return true;
         });
         if (!regs.empty()) takes[place.off].push_back({place.seg, name, regs});

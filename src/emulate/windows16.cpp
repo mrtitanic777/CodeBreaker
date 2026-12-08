@@ -34,6 +34,10 @@ constexpr std::size_t kWindow = 0x10000;               // a segment's window, an
 constexpr std::int64_t kBranchCap = 4096;              // conditional jumps kept per run (the 32-bit recorder's cap)
 constexpr std::uint32_t kLimit = 0xFFFF;
 
+// What a program never comes back from: FatalExit, KERNEL's first export in every Windows (it writes its message and ends the task).
+// DOS's terminate (int 21h or DOS3Call, AH = 4Ch) is told by AH where it is called.
+bool never_returns(std::string_view api) { return api == "KERNEL.@1" || api == "KERNEL.FATALEXIT"; }
+
 // ---- registers ------------------------------------------------------------------------------------------------------------------
 struct RegIds {
     int cs, ds, ss, es, esp, eip, eax, ebx, ecx, edx, esi, edi, ebp, gdtr, ldtr;
@@ -101,6 +105,7 @@ struct Loaded {
     std::vector<Bytes> images;                         // each segment as the loader leaves it, relocated (trailing zeros of the window dropped)
     std::unordered_map<std::uint32_t, ImportHit> imports;   // by place in the sentinel segment (slot * kImportStride)
     Bytes gdt;                                         // the whole descriptor table
+    bool real_mode = false;                            // a module for real-mode Windows (1.x, 2.x: LINK 4): every selector value loads
 
     explicit Loaded(formats::ne::Module m) : module(std::move(m)) {}
 
@@ -224,14 +229,24 @@ std::shared_ptr<const Loaded> load_module(const std::filesystem::path& path) {
     // The module's segments sit high in the GDT, past every selector a plain number given as an input names (20h, 60h, 100h ...): at
     // index n those numbers were selectors of the module's own code, and a function handed one as a far pointer read its own
     // instructions -- which differ between the original and a rebuild.
-    if (kModuleSlot - 1 + n > kGdtSlots - kHeapSlots)   // (the top indices are the heaps')
+    if (kModuleSlot - 1 + n > kHeapTop - kHeapSlots)   // (the indices below kHeapTop are the heaps')
         throw UnsupportedError("NE segments", 0, std::format("{} segments: more than the GDT holds", n));
     // The GDT: a dense table. Real segments occupy their places; every other index up to kGdtSlots is a present descriptor onto the
     // scratch segment, for Win16 code routinely `pop ds` / `pop es` / `retf`s to selectors nobody assigned (a caller's saved DS, a
     // movable segment's selector, a null argument); with a sparse table those loads raise #GP and abort the trace.
-    m.gdt.assign(static_cast<std::size_t>(kGdtSlots) * 8, 0);
-    const std::array<std::uint8_t, 8> scratch = descriptor(kScratchBase, kLimit, false);
-    for (unsigned i = 1; i < kGdtSlots; ++i) put_descriptor(m.gdt, i, scratch);
+    // A module for real-mode Windows (Windows 1.x and 2.x, linked by LINK 4) has every selector value present, in the GDT and the LDT
+    // (lay_out): there `mov es, ax` loaded whatever AX held. One for protected mode has the dense table of kHeapTop indices, past which
+    // a load faults as it does under Windows 3.x and 95.
+    // (and one rebuilt for it by today's linker: no LINK 4 in its header, and an expected Windows version below 3.0 -- 0 in the rebuilt
+    // PAINT and USER of Windows 1.01; a protected-mode DLL's says 3.0 or later)
+    const auto& h = m.module.header();
+    m.real_mode = h.linker_version < 5 || h.expected_windows_version.value_or(0) < 0x0300;
+    m.gdt.assign(static_cast<std::size_t>(m.real_mode ? kGdtSlots : kHeapTop) * 8, 0);
+    // (DPL 3: a selector of any RPL loads; marked accessed already, or loading one writes the descriptor -- the GDT's or LDT's bytes
+    // changed as data, on one side only when only one side loads it)
+    std::array<std::uint8_t, 8> scratch = m.real_mode ? descriptor(kScratchBase, kLimit, false, 3) : descriptor(kScratchBase, kLimit, false);
+    if (m.real_mode) scratch[5] |= 1;
+    for (unsigned i = 1; i < m.gdt.size() / 8; ++i) put_descriptor(m.gdt, i, scratch);
     // The stack and the import-sentinel segments are at the same selectors whatever the module's segment count: a build with another
     // number of segments had another stack selector, and a word equal to one side's SS (a loop counter at 170h) was "SS" there and a
     // number on the other.
@@ -317,6 +332,17 @@ void lay_out(Uc& machine, const Loaded& m) {
     machine.mem_map(kGdtAddress, (m.gdt.size() + emulator::kPage - 1) / emulator::kPage * emulator::kPage);
     machine.mem_write(kGdtAddress, m.gdt);
     machine.reg_write_descriptor(regs().gdtr, {0, kGdtAddress, static_cast<std::uint32_t>(m.gdt.size() - 1), 0});
+    if (!m.real_mode) return;
+    // And an LDT as full: Windows 1.01 runs in real mode, where `mov es, ax` loads whatever AX holds -- a C that loads a far pointer's
+    // selector before a guard the original tested first (CONTROL's sub_8_0FEE given FFFCh) faulted here and ran there. A recorded
+    // call's LDT replaces this one.
+    Bytes ldt(static_cast<std::size_t>(kGdtSlots) * 8, 0);
+    std::array<std::uint8_t, 8> scratch = descriptor(kScratchBase, kLimit, false, 3);
+    scratch[5] |= 1;   // (accessed: loading one writes nothing)
+    for (unsigned i = 0; i < kGdtSlots; ++i) put_descriptor(ldt, i, scratch);
+    machine.mem_map(kScratchLdtAddress, ldt.size());
+    machine.mem_write(kScratchLdtAddress, ldt);
+    machine.reg_write_descriptor(regs().ldtr, {0, kScratchLdtAddress, static_cast<std::uint32_t>(ldt.size() - 1), 0x82});
 }
 
 // ---- the 16-bit branch log ----------------------------------------------------------------------------------------------------------
@@ -691,7 +717,7 @@ std::uint32_t selector_base(Uc& machine, std::uint32_t selector_value) {
 std::uint16_t Heaps::alloc_heap(std::uint32_t size) {
     // Take a GDT index near the top (the table was padded with scratch there; overwrite with a real data descriptor onto a fresh window)
     // and map that window.
-    const unsigned index = kGdtSlots - 8 - made_;
+    const unsigned index = kHeapTop - 8 - made_;
     const std::uint32_t base = kHeapBase + made_ * kHeapStride;
     ++made_;
     map_if_free(machine_, base, (static_cast<std::uint64_t>(size) + 0xFFF) / 0x1000 * 0x1000);
@@ -708,6 +734,7 @@ std::string Trace16::exit_text() const {
         case Ending::Truncated: return "truncated";
         case Ending::BadOrdinal: return "bad-ordinal";
         case Ending::Faulted: return "exception: " + fault_text;
+        case Ending::Exited: return "exit";
     }
     return "ret";
 }
@@ -997,7 +1024,7 @@ public:
             // Neither returned nor stopped by a hook: emu_start's own instruction count ran out -- just short of the cap, the skipped
             // calls counting too. That is a run cut off, as much as one the hook stops: "stopped" made a long loop in each build look
             // like an ending.
-            rec_.ending = rec_.observed.returned ? Ending::Returned : Ending::Truncated;
+            rec_.ending = rec_.observed.returned ? Ending::Returned : exited_ ? Ending::Exited : Ending::Truncated;
             if (rec_.observed.limit_fault) {
                 rec_.ending = Ending::Faulted;
                 rec_.fault_text = "past the end of a segment";
@@ -1196,6 +1223,17 @@ private:
         ImportHit hit;
         if (const auto it = mod_->imports.find(slot); it != mod_->imports.end()) hit = it->second;
         else hit.slot = slot;
+        if (never_returns(hit.api) || (hit.api == "KERNEL.@102" && ((uc_.reg_read(r.eax) >> 8) & 0xFF) == 0x4C)) {   // (the program ends in it: what came after is no behaviour, and its arguments are no stack to unwind)
+            hit.args_stack = std::vector<std::int64_t>();
+            for (std::uint32_t k = 0; k < 12; ++k) hit.args_stack.push_back(word_at(uc_, kStackBase + ((spn + 4 + 2 * k) & 0xFFFF)));
+            hit.n = n;
+            hit.ret_ip = ip;
+            hit.ret_cs = cs;
+            rec_.imports_hit.push_back(std::move(hit));
+            exited_ = true;
+            uc_.emu_stop();
+            return;
+        }
         hit.args_stack = args_stack;
         hit.n = n;
         hit.ret_ip = ip;
@@ -1268,6 +1306,16 @@ private:
     // So it is answered as that import is, recorded as that call. Any other interrupt, or a processor exception, ends the run.
     void interrupt(std::int64_t number, std::int64_t n) {
         const RegIds& r = regs();
+        if (number == 0x21 && ((uc_.reg_read(r.eax) >> 8) & 0xFF) == 0x4C) {   // DOS's terminate: the program ends here
+            ImportHit hit;
+            hit.api = "KERNEL.@102";
+            hit.n = n;
+            hit.interrupt = 0x21;
+            rec_.imports_hit.push_back(std::move(hit));
+            exited_ = true;
+            uc_.emu_stop();
+            return;
+        }
         if (number == 0x21 && stub_) {
             ImportHit hit;
             hit.api = "KERNEL.@102";
@@ -1343,6 +1391,7 @@ private:
     std::uint32_t seg_ = 0, offset_ = 0, cs_base_ = 0;
     std::uint16_t ds_sel_ = 0;
     std::uint32_t entry_sp_ = 0;
+    bool exited_ = false;   // a call that never returns ended the run
     std::vector<std::pair<std::uint32_t, std::uint16_t>> arg_places_;   // where each argument word is pushed, its value
     std::set<std::uint16_t> known_;                                     // the recorded selectors that name something here
     std::map<std::uint16_t, std::uint64_t> code_bases_;                 // the recorded system's code: selector -> linear base

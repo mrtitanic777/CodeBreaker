@@ -83,7 +83,15 @@ OrderedMap<std::string, std::string> ModuleBuilder::gate(const stdfs::path& modu
     const std::map<std::string, std::string> keys = internal::gate_keys(services_, module, names, m);
     OrderedMap<std::string, std::string> differ;
     std::vector<std::string> run;
+    // (a function build --diverge names is run whatever is kept for it: what is asked for is how it differs, which a kept verdict does not say)
+    std::set<std::string> diverge;
+    if (const std::optional<std::string> asked = env::get("CB_DIVERGE"))
+        for (std::string_view n : text::split(*asked, ',')) diverge.emplace(n);
     for (const std::string& n : names) {
+        if (diverge.contains(n)) {
+            run.push_back(n);
+            continue;
+        }
         const std::optional<Bytes> had = services_.cache != nullptr ? services_.cache->get("gate16", keys.at(n)) : std::nullopt;
         if (!had) {
             run.push_back(n);

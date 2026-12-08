@@ -109,6 +109,9 @@ std::string Built::report() const {
     if (source_form) {
         std::string line = std::format("  source      {}: {} imports, {} functions, {} globals, {} parameters and {} locals named", fs::to_text(*source_form),
                                        source_renamed_imports, source_renamed_functions, source_renamed_globals, source_named_parameters, source_named_locals);
+        if (source_typed_variables > 0) line += std::format("; {} variables typed by the SDK", source_typed_variables);
+        if (source_structured_locals > 0) line += std::format("; {} locals declared as the SDK's structures", source_structured_locals);
+        if (source_sdk_imports > 0) line += std::format("; {} imports declared by the SDK", source_sdk_imports);
         if (!source_missing.empty()) line += std::format("; {} objects NOT in it (their making was not noted: {})", source_missing.size(), first_of(source_missing, 4));
         if (source_check) line += source_check->empty() ? "; wmake makes the same image" : "; wmake: " + *source_check;
         out.push_back(line);

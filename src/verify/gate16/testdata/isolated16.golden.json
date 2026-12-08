@@ -194,12 +194,12 @@
    [
     "f0",
     "divergent",
-    "args 0 0 0 0: calls: original ['f6()'], ours ['f1(0,0,0,0,1e0)', 'api KERNEL.@88']"
+    "args 0 0 0 0: calls: original ['f6()'], ours ['api KERNEL.@88', 'api KERNEL.@74']"
    ],
    [
     "f1",
     "divergent",
-    "args 0 0 0 0: calls: original ['f2(0)', 'api KERNEL.@88'], ours ['api KERNEL.@84(2,0,0,0)', 'api KERNEL.@84(0,0,0,0)']"
+    "args 0 0 0 0: calls: original ['api KERNEL.@88', 'api KERNEL.@74'], ours ['api KERNEL.@84(2,0,0,0)', 'api KERNEL.@84(0,0,0,0)']"
    ],
    [
     "f2",
@@ -290,12 +290,12 @@
    [
     "f0",
     "divergent",
-    "args 0 0 0 0: calls: original ['f6()'], ours ['f1(0,0,0,0,1e0)', 'api KERNEL.@88']"
+    "args 0 0 0 0: calls: original ['f6()'], ours ['api KERNEL.@88', 'api KERNEL.@74']"
    ],
    [
     "f1",
     "divergent",
-    "args 0 0 0 0: calls: original ['f2(0)', 'api KERNEL.@88'], ours ['api KERNEL.@84(2,0,0,0)', 'api KERNEL.@84(0,0,0,0)']"
+    "args 0 0 0 0: calls: original ['api KERNEL.@88', 'api KERNEL.@74'], ours ['api KERNEL.@84(2,0,0,0)', 'api KERNEL.@84(0,0,0,0)']"
    ],
    [
     "f2",
