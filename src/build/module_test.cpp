@@ -503,6 +503,23 @@ CB_TEST("build.module.build_many_gives_each_module_its_own_error", [] {
     for (const auto& [name, b] : made) CB_CHECK(!b.linked());
 });
 
+CB_TEST("build.module.ax_only_handed_back_is_no_register_argument", [] {
+    using namespace internal;
+    // USER's LEFTRIGHTCLMPAINT: AX goes back as it came when the loop does not run
+    CB_CHECK(ax_only_handed_back("\n  int2 in_AX;\n  for (; a2 < a1; a2 = a2 + 1) {\n    in_AX = sub_12_1FD8(0,a2);\n  }\n  return in_AX;\n}"));
+    // sub_1_350D: DX:AX made a long, then only set and returned; sub_12_2111: AH carried through; sub_1_0FE9: two returns
+    CB_CHECK(ax_only_handed_back("\n  WORD in_AX;\n  WORD in_DX;\n  LONG iVar1;\n  iVar1 = MAKELONG(in_AX,in_DX);\n  if (a1->f_e != 0) {\n    "
+                                 "iVar1 = SENDMESSAGE(0,0,0,0xf,(int)a1);\n  }\n  return iVar1;\n}"));
+    CB_CHECK(ax_only_handed_back("\n  int in_AX;\n  for (;p != 0;p = *p) {\n    in_AX = MAKEWORD((char)a1,(char)((WORD)in_AX >> 8));\n  }\n  return in_AX;\n}"));
+    CB_CHECK(ax_only_handed_back("\n  int in_AX;\n  while( true ) {\n    if (p == 0) {\n      return in_AX;\n    }\n    in_AX = GDI_69(1);\n  }\n  return in_AX;\n}"));
+    // AX passed on to a call, or made a value used elsewhere: an argument
+    CB_CHECK(!ax_only_handed_back("\n  int in_AX;\n  in_AX = f(in_AX);\n  return in_AX;\n}"));
+    CB_CHECK(!ax_only_handed_back("\n  WORD in_AX;\n  WORD in_DX;\n  LONG v;\n  v = MAKELONG(in_AX,in_DX);\n  g(v);\n  return v;\n}"));
+    // AX read as a value: an argument
+    CB_CHECK(!ax_only_handed_back("\n  int2 in_AX;\n  g = in_AX + 1;\n  return in_AX;\n}"));
+    CB_CHECK(!ax_only_handed_back("\n  int2 in_AX;\n  if (in_AX == 0) return 1;\n  return 0;\n}"));
+});
+
 CB_TEST("build.module.leaves_ds_is_a_ds_load_that_nothing_puts_back", [] {
     using namespace internal;
     namespace desc = decompile::describe;

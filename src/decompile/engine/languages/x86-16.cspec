@@ -245,6 +245,83 @@
       <register name="DF"/>
     </unaffected>
   </prototype>
+  <!-- The C runtime's long shifts (Microsoft's _aNlshl / _aNulshr, the Windows runtime's _LSHL /
+       _LSHR): the long in DX:AX shifted CL places, the result in DX:AX, nothing on the stack.
+       Without this model a call to one read as one taking nothing, and the value and the count
+       set before it were lost (WRITE's sub_15_09E4 passed 0 where the original passed the high
+       word of `a1 << 7`). -->
+  <prototype name="__lshift16near" extrapop="2" stackshift="2">
+    <input>
+      <pentry minsize="1" maxsize="2">
+        <register name="AX"/>
+      </pentry>
+      <pentry minsize="1" maxsize="2">
+        <register name="DX"/>
+      </pentry>
+      <pentry minsize="3" maxsize="4">
+        <addr space="join" piece1="DX" piece2="AX"/>
+      </pentry>
+      <pentry minsize="1" maxsize="1">
+        <register name="CL"/>
+      </pentry>
+    </input>
+    <output>
+        <pentry minsize="1" maxsize="2">
+          <register name="AX"/>
+        </pentry>
+        <pentry minsize="3" maxsize="4">
+          <addr space="join" piece1="DX" piece2="AX"/>
+        </pentry>
+    </output>
+    <unaffected>
+      <register name="SP"/>
+      <register name="BP"/>
+      <register name="BX"/>
+      <register name="SI"/>
+      <register name="DI"/>
+      <register name="DS"/>
+      <register name="ES"/>
+      <register name="CS"/>
+      <register name="SS"/>
+      <register name="DF"/>
+    </unaffected>
+  </prototype>
+  <prototype name="__lshift16far" extrapop="4" stackshift="4">
+    <input>
+      <pentry minsize="1" maxsize="2">
+        <register name="AX"/>
+      </pentry>
+      <pentry minsize="1" maxsize="2">
+        <register name="DX"/>
+      </pentry>
+      <pentry minsize="3" maxsize="4">
+        <addr space="join" piece1="DX" piece2="AX"/>
+      </pentry>
+      <pentry minsize="1" maxsize="1">
+        <register name="CL"/>
+      </pentry>
+    </input>
+    <output>
+        <pentry minsize="1" maxsize="2">
+          <register name="AX"/>
+        </pentry>
+        <pentry minsize="3" maxsize="4">
+          <addr space="join" piece1="DX" piece2="AX"/>
+        </pentry>
+    </output>
+    <unaffected>
+      <register name="SP"/>
+      <register name="BP"/>
+      <register name="BX"/>
+      <register name="SI"/>
+      <register name="DI"/>
+      <register name="DS"/>
+      <register name="ES"/>
+      <register name="CS"/>
+      <register name="SS"/>
+      <register name="DF"/>
+    </unaffected>
+  </prototype>
   <!-- A software interrupt (DOS INT 21h, DPMI INT 31h, the BIOS ...) takes its arguments in
        registers and returns results in them. The language says INT n is `loc = swi(n); call [loc]`
        with nothing known of the handler; the fixup below makes `loc` a constant per vector,

@@ -71,6 +71,37 @@ bool origin_has_rep(const Insn& ins) {
     return false;
 }
 
+// Whether a register pushed just before `from` is popped back into itself a few instructions before a return, on the way the code runs from
+// there (on through conditional jumps, along unconditional short ones): a register kept for the caller, not an argument taken from it.
+bool origin_restored_before_return(const Code16& code, std::int64_t from, const std::string& reg) {
+    std::int64_t at = from;
+    std::set<std::int64_t> seen;
+    for (int steps = 0; steps < 120 && at < code.size() && seen.insert(at).second;) {
+        const std::vector<Insn> run = code.decode(at, std::min<std::int64_t>(code.size(), at + 0x100), true);
+        if (run.empty()) return false;
+        bool jumped = false;
+        for (std::size_t k = 0; k < run.size() && steps < 120; ++k, ++steps) {
+            const Insn& i = run[k];
+            if (i.mn == "pop" && i.op_str == reg) {
+                for (std::size_t q = k + 1; q < run.size() && q < k + 5; ++q) {
+                    if (run[q].mn == "ret" || run[q].mn == "retf") return true;
+                    if (run[q].op_str.find(reg) != std::string::npos || run[q].op_str.find(reg.substr(0, 1) + "l") != std::string::npos) break;
+                }
+                return false;
+            }
+            if (origin_one_of(i.mn, {"ret", "retf", "iret", "ljmp"})) return false;
+            if (i.mn == "jmp") {
+                if (i.operands.empty() || i.operands[0].kind != dsc::OperandKind::Immediate) return false;
+                at = i.operands[0].imm & 0xFFFF;
+                jumped = true;
+                break;
+            }
+        }
+        if (!jumped) return false;
+    }
+    return false;
+}
+
 // The names of the C compiler's own helpers: a call to one is noted (o.compiler)
 bool origin_is_compiler_helper(std::string_view target) {
     static const char* const kHelpers[] = {"chkstk",   "__aFlmul",  "__aFldiv",  "__aFuldiv", "__aFlrem",   "__aFulrem",   "__aFlshl",   "__aFlshr",    "__aFulshr", "__aNlmul",
@@ -250,10 +281,35 @@ void judge(Origin& o, const Code16& code, std::int64_t start, std::int64_t end, 
             }
         }
     }
+    // Microsoft C's switch: `cmp ax, n / ja default / add ax, ax / xchg bx, ax / jmp cs:[bx + table]`, its table of n + 1 offsets in the
+    // code -- read as instructions, data (TERMINAL's sub_2_2827: "argument in SI" at 29CF, inside its table at 29CD); and the XCHG reads no
+    // BX of the caller's, only puts the index there.
+    std::set<std::int64_t> switch_xchg;              // the XCHG of a switch
+    std::vector<std::pair<std::int64_t, std::int64_t>> switch_tables;   // [from, to) in the code
+    for (std::size_t k = 1; k < body.size(); ++k) {
+        const Insn& j = body[k];
+        if (j.mn != "jmp" || j.operands.empty() || j.operands[0].kind != OperandKind::Memory || j.operands[0].segment != X86_REG_CS ||
+            j.operands[0].base != X86_REG_BX || j.operands[0].index != X86_REG_INVALID)
+            continue;
+        const Insn& x = body[k - 1];
+        if (x.mn == "xchg" && (x.op_str == "bx, ax" || x.op_str == "ax, bx")) switch_xchg.insert(x.address);
+        for (std::size_t q = k >= 6 ? k - 6 : 0; q < k; ++q) {
+            const Insn& c = body[q];
+            if (c.mn == "cmp" && c.operands.size() == 2 && c.operands[0].kind == OperandKind::Register && c.operands[0].reg == X86_REG_AX &&
+                c.operands[1].kind == OperandKind::Immediate && c.operands[1].imm >= 0 && c.operands[1].imm < 0x400) {
+                const std::int64_t table = j.operands[0].disp & 0xFFFF;
+                switch_tables.emplace_back(table, table + 2 * (c.operands[1].imm + 1));
+            }
+        }
+    }
+    auto in_switch_table = [&](std::int64_t a) {
+        return std::any_of(switch_tables.begin(), switch_tables.end(), [&](const auto& t) { return t.first <= a && a < t.second; });
+    };
     for (const Insn& ins : body) {
+        if (in_switch_table(ins.address)) continue;
         const std::string& mn = ins.mn;
         const std::vector<dsc::Operand>& ops = ins.operands;
-        const Regs rg = origin_regs_of(ins);
+        const Regs rg = switch_xchg.contains(ins.address) ? Regs{{}, origin_regs_of(ins).written} : origin_regs_of(ins);
         auto names_of = [](std::span<const std::uint16_t> regs) {
             std::set<std::string> s;
             for (const std::uint16_t r : regs) s.insert(dsc::register_name16(r));
@@ -336,19 +392,29 @@ void judge(Origin& o, const Code16& code, std::int64_t start, std::int64_t end, 
                 if (a == "ax" && b == "dx") add("swaps AX and DX (" + at4 + ")");
             }
         }
+        // AX given back as it came with a bit set, right before the return (`or ax, 1 / retf 2`: USER's VALIDATEWINDOW says "not zero"): a
+        // result made of whatever the caller left, not an argument it passes -- the gate judges whether its callers' C gives the same answer
+        const std::size_t here = static_cast<std::size_t>(&ins - body.data());
+        const bool or_result = mn == "or" && ops.size() == 2 && ops[0].kind == OperandKind::Register && ops[0].reg == X86_REG_AX &&
+                               ops[1].kind == OperandKind::Immediate && ops[1].imm != 0 && here + 1 < body.size() &&
+                               origin_one_of(body[here + 1].mn, {"ret", "retf"}) && !written.contains("ax");
+        if (or_result) add("gives back its caller's AX with bits set (" + at4 + " or ax, " + ins.op_str.substr(ins.op_str.find(',') + 2) + ")");
         // registers read before written (arguments in registers)
-        for (const std::uint16_t r : rg.read) {
+        for (const std::uint16_t r : or_result ? std::span<const std::uint16_t>{} : rg.read) {
             const std::string nm = dsc::register_name16(r);
             if (origin_one_of(nm, {"ax", "bx", "cx", "dx", "si", "di", "al", "ah", "bl", "bh", "cl", "ch", "dl", "dh", "es"}) && !written.contains(nm.substr(0, 1) + "x") &&
                 !written.contains(nm) && !origin_one_of(mn, {"push", "xor", "sub"}) && !(prologue_ax && nm == "ax") && nm != "es") {
                 add("argument in " + origin_upper(nm) + " (" + at4 + ")");
             }
         }
-        // BX, CX or DX pushed before the function set it: what its caller put there, kept (a C prologue saves SI, DI, DS)
+        // BX, CX or DX pushed before the function set it: what its caller put there, kept (a C prologue saves SI, DI, DS). Popped back right
+        // before a return, it is kept for the caller, not taken from it (USER's VALIDATEWINDOW: `push cx / push bx .. pop bx / pop cx / retf 2`):
+        // hand-written still, but its callers pass it nothing in a register.
         if (mn == "push" && origin_one_of(ins.op_str, {"bx", "cx", "dx"})) {
             const std::string& r = ins.op_str;
             if (!written.contains(r) && !written.contains("e" + r) && !written.contains(r.substr(0, 1) + "l") && !written.contains(r.substr(0, 1) + "h")) {
-                add("argument in " + origin_upper(r) + " (" + at4 + " push)");
+                if (origin_restored_before_return(code, ins.address + ins.size, r)) add("keeps " + origin_upper(r) + " for its caller (" + at4 + " push)");
+                else add("argument in " + origin_upper(r) + " (" + at4 + " push)");
             }
         }
         // SI or DI pushed, as it came, right after a segment register: a far pointer made of it to pass on

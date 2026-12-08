@@ -110,6 +110,8 @@ std::string TypeResolver::cpp_type(const ir::JType& t, Use use) const {
 
     // Generics: std::vector<Elem(*)>, std::map<...>, etc.
     if (t.is_generic()) {
+        // the runtime's Iterator is no template (it hands out boxed JObjects): Iterator<String> is the raw Iterator*
+        if (base_cpp(t.name) == "Iterator") return cpp_type(ir::JType{t.name}, use);
         std::string out = base_cpp(t.name) + "<";
         bool first = true;
         for (const ir::JType& a : t.args) {

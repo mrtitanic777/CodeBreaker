@@ -398,7 +398,7 @@ w16::ProbeOptions win16_run_options(const w16::ProbeOptions& base, const Win16Ta
 }
 
 std::string win16_call_text(const emulate::ImportHit& hit, std::span<const std::int64_t> inputs, const w16::EntryRegisters& entry,
-                            const std::map<std::uint16_t, std::string>& segs) {
+                            const std::map<std::uint16_t, std::string>& segs, const PointerName& pointer) {
     const std::string name = hit.api.empty() ? "?" : hit.api;
     if (!hit.arg_bytes) return lane_common::call(name);
     const std::size_t count = std::min<std::size_t>(hit.args_stack.size(), static_cast<std::size_t>(*hit.arg_bytes) / 2);
@@ -410,7 +410,11 @@ std::string win16_call_text(const emulate::ImportHit& hit, std::span<const std::
         for (const auto& [place, bytes] : hit.pointed)
             if (place == i) pointed = &bytes;
         const auto in_segs = [&](std::int64_t selector) { return segs.find(static_cast<std::uint16_t>(selector & ~std::int64_t{3})); };
-        if (w == entry.ds) {
+        // (where the next two words name a function too, they are the pointer, and this word before its offset only looks like one)
+        const bool later = pointer && i + 2 < count && pointer(hit.args_stack[i + 1], hit.args_stack[i + 2]).has_value();
+        if (const std::optional<std::string> named = pointer && next && !later ? pointer(w, *next) : std::nullopt) {
+            out.push_back("&" + *named);
+        } else if (w == entry.ds) {
             out.push_back("DS");
         } else if (!segs.empty() && in_segs(w) != segs.end()) {
             out.push_back(in_segs(w)->second);
@@ -418,8 +422,10 @@ std::string win16_call_text(const emulate::ImportHit& hit, std::span<const std::
             out.push_back("&" + w16_hex(*pointed));   // (a far pointer into a code segment: what is there)
         } else if (w == entry.ss) {
             out.push_back("SS");
-        } else if (next && *next == entry.ss) {
-            out.push_back("stack");   // offset part of a far pointer into the stack
+        } else if ((next && *next == entry.ss) || (next && *next == entry.ds && 0xE000 <= w && w < 0xFFF0)) {
+            // offset part of a far pointer into the stack: SS's, or DS's where a program's stack is in its data segment (SS = DS, as Windows runs an
+            // application: CALENDAR's DlgFnOpen passes a local's address with DS, FED7 in the original and FECD in its C, whose frame is its own)
+            out.push_back("stack");
         } else {
             lane_common::ArgumentContext context;
             context.inputs.assign(inputs.begin(), inputs.end());

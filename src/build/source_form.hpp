@@ -28,6 +28,17 @@
 
 namespace cb::build::source_form {
 
+// A structure the SDK's 16-bit header declares (`typedef struct tagRECT { int left; ... } RECT;`), as its bytes lie (packed).
+struct SdkField {
+    std::string type, name;
+    int offset = 0, size = 0, count = 1;   // count: the elements of an array field (size: all of them)
+};
+struct SdkStructure {
+    std::string name;
+    int size = 0;
+    std::vector<SdkField> fields;
+};
+
 struct Input {
     std::filesystem::path build_folder;   // where the build linked m.dll
     std::string module;                   // the original's file name ("ver.dll")
@@ -40,6 +51,12 @@ struct Input {
     std::map<std::string, std::vector<std::pair<std::string, std::string>>> parameters;
     // a function's locals by what they hold (decompile/locals16: {function: {placeholder: name}})
     std::map<std::string, std::map<std::string, std::string>> locals;
+    // a function's variables by their SDK types (decompile/locals16::types: {function: {variable: HWND}})
+    std::map<std::string, std::map<std::string, std::string>> local_types;
+    // an import declared __pascal by the SDK's types ({build symbol: (result type, parameters' types)}: decompile Module16::import_sdk)
+    std::map<std::string, std::pair<std::string, std::vector<std::string>>> import_sdk;
+    // the SDK's structures (sdk_structures of the 16-bit windows.h): a local byte array of one is declared so (structure_locals)
+    std::map<std::string, SdkStructure> sdk_structures;
     // the imports declared __pascal (decompile/calls16): their link symbol is the written name in capitals
     std::set<std::string> pascal_imports;
     // the resources: the script, its compiled form the link binds, the files the script reads (relative to the build folder)
@@ -57,8 +74,47 @@ struct SourceForm {
     std::size_t named_parameters = 0;             // a<N> placeholders given the SDK's parameter name
     std::map<std::string, std::map<std::string, std::string>> parameters_named;   // function -> {a<N>: name}
     std::size_t named_locals = 0;                 // placeholder locals given the name of what they hold
+    std::size_t structured_locals = 0;            // local byte arrays declared as the SDK's structures (structure_locals)
+    std::size_t sdk_imports = 0;                  // imports declared with the SDK's types (in m.h)
+    std::size_t typed_variables = 0;              // variables declared with the SDK's type of what they hold or are passed as
+    std::set<std::string> sdk_types;              // ... those types (m.h defines them)
     std::vector<std::string> missing;             // objects the link uses whose making the build did not note
 };
+
+// The declarations `<type of a word> <variable>;` of the variables `types` names, each line's type made the SDK's ({variable: HWND});
+// how many. `used` gathers the types written; `retyped` the variables ({variable: type}).
+std::size_t retype_declarations(std::string& text, const std::map<std::string, std::string>& types, std::set<std::string>* used,
+                                std::map<std::string, std::string>* retyped = nullptr);
+// The prototype of `function` in a header (`int f(int a1, int a2);`), each parameter `types` names declared with its type (a parameter
+// retyped in the function's own text is so in its prototype, which the definition must agree with); how many.
+std::size_t retype_prototype(std::string& header, std::string_view function, const std::map<std::string, std::string>& types);
+// The header's declarations `extern <type> __far __pascal <import>(<types>);` of the imports `sdk` names, each type the SDK's where it is
+// one name of as many words as the declaration's (a handle, an int: one; a DWORD, a LONG: two; LPSTR, LPRECT: a far pointer); how many
+// declarations changed. `used` gathers the SDK's names written. The build declares every result as two words: one the SDK declares void
+// is so where nothing reads it (not in `read`: valued_calls), one of two words by the SDK's name; one of a word stays two words (the
+// compiler keeps a value in DX across a call of one word: other code).
+std::size_t sdk_import_declarations(std::string& header, const std::map<std::string, std::pair<std::string, std::vector<std::string>>>& sdk,
+                                    std::set<std::string>* used, const std::set<std::string>* read = nullptr);
+// The functions of `symbols` a C text calls other than as a statement of its own (its result read), added to `read`. The decompiler
+// writes each statement on a line of its own.
+void valued_calls(std::string_view text, const std::set<std::string>& symbols, std::set<std::string>& read);
+// The structures of a header's text whose every field has a size this knows (a word type, a far pointer, another such structure).
+std::map<std::string, SdkStructure> sdk_structures(std::string_view header);
+// The definition the source form's header writes of one (`typedef _Packed struct tagRECT { int left; ... } RECT;`); `used` gathers
+// the SDK's type names its fields are written with.
+std::string sdk_structure_definition(const SdkStructure& s, const std::map<std::string, SdkStructure>& structures, std::set<std::string>* used);
+
+// A function's local byte arrays declared as the SDK's structures they are (`BYTE axStack_e [8];` -> `RECT axStack_e;`): an array
+// passed to Windows functions only where the prototype's parameter is a far pointer to one structure (LPRECT), of that structure's
+// size, its every other use a read or write of one of the structure's fields, at the field's offset and of its size
+// (`(*(int *)((BYTE *)axStack_e + 0x4))` -> `axStack_e.right`, a field of the other signedness read through a cast of it). The
+// passes become `&axStack_e`. `params`: {import as written: its prototype's parameter types}; `typed` gathers {variable: structure}.
+std::size_t structure_locals(std::string& text, const std::map<std::string, SdkStructure>& structures,
+                             const std::map<std::string, std::vector<std::string>>& params, std::map<std::string, std::string>* typed);
+
+// The header's definitions of the SDK's types (HWND as a WORD, BOOL as an int), where windows.h is not included; "" for none.
+// `structures`: the definitions of the SDK's structures written, in an order each is defined before one that holds it.
+std::string sdk_type_definitions(const std::set<std::string>& types, const std::vector<std::string>& structures = {});
 
 // Write the source form into <build folder>/source (made afresh).
 SourceForm write(const Input& in);

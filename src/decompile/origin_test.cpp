@@ -89,6 +89,30 @@ CB_TEST("decompile.origin.what_c_never_emits", [] {
     CB_CHECK(!origin_has(g3, "32-bit register"));
 });
 
+CB_TEST("decompile.origin.a_register_kept_for_the_caller_is_no_argument", [] {
+    // push cx ; push bx ; mov bx,sp ; mov bx,ss:[bx+8] ; pop bx ; pop cx ; xor ax,ax ; retf 2 (USER's VALIDATEWINDOW, cut short)
+    const Origin kept = origin_judged({0x51, 0x53, 0x8B, 0xDC, 0x36, 0x8B, 0x5F, 0x08, 0x5B, 0x59, 0x33, 0xC0, 0xCA, 0x02, 0x00});
+    CB_CHECK(kept.language == Language::Assembly);
+    CB_CHECK(origin_has(kept, "keeps CX for its caller (0000 push)"));
+    CB_CHECK(!origin_has(kept, "argument in CX"));
+    // push cx ; pop cx ; or ax,1 ; retf 2: the caller's AX given back with a bit set, no argument
+    const Origin nonzero = origin_judged({0x51, 0x59, 0x0D, 0x01, 0x00, 0xCA, 0x02, 0x00});
+    CB_CHECK(origin_has(nonzero, "gives back its caller's AX with bits set (0002 or ax, 1)"));
+    CB_CHECK(!origin_has(nonzero, "argument in AX"));
+    // push bx ; call near ; pop cx ; ret: BX passed on, not popped back into itself
+    const Origin passed = origin_judged({0x53, 0xE8, 0x10, 0x00, 0x59, 0xC3});
+    CB_CHECK(origin_has(passed, "argument in BX (0000 push)"));
+});
+
+CB_TEST("decompile.origin.a_switch_takes_no_register_and_its_table_is_no_code", [] {
+    // push bp ; mov bp,sp ; mov ax,[bp+4] ; cmp ax,2 ; ja 13 ; add ax,ax ; xchg bx,ax ; jmp cs:[bx+15h] ; pop bp ; ret ; then the table of
+    // three offsets, 048Bh each -- `mov ax, [si]` read as code (TERMINAL's sub_2_2827)
+    const Origin sw = origin_judged({0x55, 0x8B, 0xEC, 0x8B, 0x46, 0x04, 0x3D, 0x02, 0x00, 0x77, 0x08, 0x03, 0xC0, 0x93, 0x2E, 0xFF, 0xA7, 0x15, 0x00,
+                                     0x5D, 0xC3, 0x8B, 0x04, 0x8B, 0x04, 0x8B, 0x04});
+    CB_CHECK(!origin_has(sw, "argument in"));
+    CB_CHECK(sw.language != Language::Assembly);
+});
+
 CB_TEST("decompile.origin.a_call_passed_on_and_a_jump_stub_are_assembly", [] {
     const Origin pass = origin_judged({0xE8, 0x10, 0x00, 0xC3});   // call near ; ret
     CB_CHECK(pass.language == Language::Assembly);

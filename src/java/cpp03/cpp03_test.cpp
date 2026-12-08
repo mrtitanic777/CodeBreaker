@@ -25,6 +25,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/testing.hpp"
@@ -275,13 +276,60 @@ std::size_t c3_compare(const C3Program& p, const std::string& mode, const C3Run&
     return bad;
 }
 
+// A mode's lines of expected.txt as the run answers them: the desugar count, the answers in order, the summary lines (the
+// ones the old lines had).
+// JSON as expected.txt spells it (Python's json.dumps: ", " and ": " between items, ASCII only).
+std::string c3_json_text(const Json& v) {
+    if (v.is_array()) {
+        std::string out = "[";
+        for (std::size_t i = 0; i < v.size(); ++i) out += (i ? ", " : "") + c3_json_text(v[i]);
+        return out + "]";
+    }
+    if (v.is_object()) {
+        std::string out = "{";
+        bool first = true;
+        for (const auto& [k, x] : v.items()) {
+            out += (first ? "" : ", ") + Json(k).dump(-1, ' ', true) + ": " + c3_json_text(x);
+            first = false;
+        }
+        return out + "}";
+    }
+    return v.dump(-1, ' ', true);
+}
+
+std::vector<std::string> c3_lines(const C3Program& p, const std::string& mode, const C3Run& run, const C3Expected& had) {
+    const std::string tag = p.name + "|" + mode + "|";
+    const auto line = [](const std::string& key, const Json& value) { return key + "\t" + c3_json_text(value); };
+    std::vector<std::string> out;
+    if (had.desugar) out.push_back(line(tag + "desugar", Json(run.desugared)));
+    for (const auto& [key, value] : run.answers) out.push_back(line(key, value));
+    if (had.counts) out.push_back(line(tag + "counts", run.counts));
+    if (had.ledger) out.push_back(line(tag + "ledger", run.ledger));
+    return out;
+}
+
+// CB_REGOLD=1 rewrites each program's expected.txt from what the back end answers now (after a deliberate change to
+// what it writes); each mode's lines take the place of its old ones.
 void c3_check_program(const std::filesystem::path& dir) {
     const C3Program p = c3_load(dir);
+    const bool regold = cb::env::flag("CB_REGOLD");
+    std::vector<std::string> rewritten = p.expected;
     for (const std::string& mode : p.modes) {
         if (mode == "plain") continue;   // (the C back end's)
         const C3Run run = c3_run(p, mode);
-        CB_CHECK_EQ(c3_compare(p, mode, run, c3_expected(p, mode)), std::size_t(0));
+        const C3Expected want = c3_expected(p, mode);
+        if (regold) {
+            const std::string tag = p.name + "|" + mode + "|";
+            const auto first = std::find_if(rewritten.begin(), rewritten.end(), [&](const std::string& l) { return l.starts_with(tag); });
+            const std::size_t at = static_cast<std::size_t>(first - rewritten.begin());
+            std::erase_if(rewritten, [&](const std::string& l) { return l.starts_with(tag); });
+            const std::vector<std::string> lines = c3_lines(p, mode, run, want);
+            rewritten.insert(rewritten.begin() + static_cast<std::ptrdiff_t>(std::min(at, rewritten.size())), lines.begin(), lines.end());
+            continue;
+        }
+        CB_CHECK_EQ(c3_compare(p, mode, run, want), std::size_t(0));
     }
+    if (regold) cb::fs::write_text(dir / "expected.txt", cb::text::join(rewritten, "\n") + "\n");
 }
 
 }  // namespace

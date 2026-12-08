@@ -128,6 +128,28 @@ const std::map<std::string, std::string, std::less<>>& math_functions() {
     return table;
 }
 
+namespace {
+std::string_view literal_digits(std::string_view code) {   // "35LL" -> "35"; "" when no integer literal
+    while (!code.empty() && (code.back() == 'L' || code.back() == 'l')) code.remove_suffix(1);
+    if (code.empty() || code.size() > 18) return {};
+    for (const char c : code)
+        if (c < '0' || c > '9') return {};
+    return code;
+}
+}  // namespace
+
+bool positive_literal(std::string_view code) {
+    const std::string_view digits = literal_digits(code);
+    return !digits.empty() && digits.find_first_not_of('0') != std::string_view::npos;
+}
+
+std::string shift_count(std::string_view code, int mask) {
+    const std::string_view digits = literal_digits(code);
+    if (digits.empty()) return "((" + std::string(code) + ") & " + std::to_string(mask) + ")";
+    const long long n = std::stoll(std::string(digits));
+    return n <= mask ? std::string(code) : std::to_string(n & mask);
+}
+
 const std::set<std::string, std::less<>>& bit_operators() {
     static const std::set<std::string, std::less<>> s = {"<<", ">>", "&", "|", "^"};
     return s;

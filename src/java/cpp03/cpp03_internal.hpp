@@ -55,6 +55,10 @@ std::string format_value(const ir::LitValue& value);       // for a Decline's me
 std::string percent_d(std::int64_t value);
 // The code points of UTF-8 text (a byte that is no valid UTF-8 reads as itself).
 std::vector<std::uint32_t> code_points(std::string_view s);
+// An integer literal's digits, with an optional L/LL suffix, that are no zero: a divisor that cannot be 0 or -1.
+bool positive_literal(std::string_view code);
+// A shift's count as Java takes it, mod 32 (mask 31) or mod 64 (mask 63): a literal folded, anything else masked.
+std::string shift_count(std::string_view code, int mask);
 
 // ---- tables (each built once)
 const std::unordered_set<std::string_view>& cpp_keywords();

@@ -71,4 +71,40 @@ CB_TEST("decompile.locals16.named_by_the_handle_type_it_is_passed_as", [] {
     CB_CHECK(!plan.contains("a1"));
 });
 
+CB_TEST("decompile.locals16.typed_by_the_sdk", [] {
+    CB_CHECK_EQ(l16::sdk_variable_type("HWND"), std::string("HWND"));
+    CB_CHECK_EQ(l16::sdk_variable_type("BOOL"), std::string("BOOL"));
+    CB_CHECK_EQ(l16::sdk_variable_type("LPSTR"), std::string());
+    CB_CHECK_EQ(l16::sdk_variable_type("WORD"), std::string());
+    CB_CHECK_EQ(l16::sdk_variable_type("const HANDLE"), std::string("HANDLE"));
+    const auto local = [](const std::string& n, const char* kind) { return Json{{"node", "Local"}, {"sym", {{"kind", "local"}, {"name", n}}}, {"type", {{"kind", kind}}}}; };
+    const auto cmp = [](const char* op, const Json& l, const Json& r) { return Json{{"node", "Binary"}, {"op", op}, {"left", l}, {"right", r}}; };
+    Json f = {{"node", "MethodDecl"},
+              {"params", Json::array({{{"node", "Param"}, {"sym", {{"kind", "param"}, {"name", "a1"}}}, {"type", {{"kind", "i16"}}}}})},
+              {"body",
+               Json::array({local("iVar1", "i16"), local("iVar2", "i16"), local("iVar3", "i16"), local("iVar4", "u16"), local("iVar5", "i32"),
+                            // iVar1: GetDC's, passed to ReleaseDC, tested for 0 -- an HDC
+                            l16_assign(l16_name("iVar1"), l16_call("USER_66", Json::array({l16_name("a1")}))),
+                            {{"node", "If"}, {"cond", cmp("==", l16_name("iVar1"), l16_lit(0))}, {"then", Json::array()}},
+                            {{"node", "ExprStmt"}, {"expr", l16_call("USER_68", Json::array({l16_name("a1"), l16_name("iVar1")}))}},
+                            // iVar2: GetDC's, but compared for order -- signed code: it keeps its type
+                            l16_assign(l16_name("iVar2"), l16_call("USER_66", Json::array({l16_name("a1")}))),
+                            {{"node", "If"}, {"cond", cmp("<", l16_name("iVar2"), l16_lit(0))}, {"then", Json::array()}},
+                            // iVar3: GetDC's and GlobalAlloc's -- two types
+                            l16_assign(l16_name("iVar3"), l16_call("USER_66", Json::array({l16_name("a1")}))),
+                            l16_assign(l16_name("iVar3"), l16_call("KERNEL_15", Json::array())),
+                            // iVar4: a word already, GlobalAlloc's (and a number)
+                            l16_assign(l16_name("iVar4"), l16_lit(0)),
+                            l16_assign(l16_name("iVar4"), l16_call("KERNEL_15", Json::array())),
+                            // iVar5: two words -- not one of these
+                            l16_assign(l16_name("iVar5"), l16_call("KERNEL_15", Json::array()))})}};
+    const l16::ResultTypes results = {{"USER_66", "HDC"}, {"KERNEL_15", "HANDLE"}};
+    const cb::decompile::structs16::ParamTypes params = {{"USER_66", {"HWND"}}, {"USER_68", {"HWND", "HDC"}}};
+    const auto typed = l16::types(f, results, &params);
+    CB_CHECK_EQ(typed.size(), std::size_t(3));
+    CB_CHECK_EQ(typed.at("iVar1"), std::string("HDC"));
+    CB_CHECK_EQ(typed.at("iVar4"), std::string("HANDLE"));
+    CB_CHECK_EQ(typed.at("a1"), std::string("HWND"));   // (passed as a window to both)
+});
+
 }  // namespace

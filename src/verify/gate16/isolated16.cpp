@@ -1,6 +1,7 @@
 #include "verify/gate16/isolated16.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <format>
 #include <mutex>
@@ -24,6 +25,14 @@ namespace stdfs = std::filesystem;
 using lanes::Vector16;
 
 using Places = std::map<std::pair<std::uint32_t, std::uint32_t>, std::string>;   // (segment, offset) -> the module's function there
+
+// The module's own function a far pointer (offset, selector) names, if it names one.
+std::optional<std::string> iso_place(std::int64_t offset, std::int64_t selector, const Places& places) {
+    const std::int64_t segment = (selector >> 3) - static_cast<std::int64_t>(w16::kModuleSlot) + 1;
+    if (places.empty() || segment < 1 || offset < 0) return std::nullopt;
+    const auto it = places.find({static_cast<std::uint32_t>(segment), static_cast<std::uint32_t>(offset)});
+    return it != places.end() ? std::optional<std::string>(it->second) : std::nullopt;
+}
 
 // An argument word as what it is, where two builds legitimately differ in its bits.
 std::string iso_word(std::int64_t w, const w16::EntryRegisters& entry, std::optional<std::int64_t> next, const Places& places) {
@@ -142,18 +151,33 @@ GatePrint gate_print(const emulate::Run& r, bool wide, std::size_t data_length, 
     GatePrint out;
     out.exit = t.exit_text();
     if (out.exit.find("exception") != std::string::npos || out.exit.find("fault") != std::string::npos) out.exit = "fault";
+    // (the calls in the order they were made, the module's own and Windows' together, by the instruction each was made at: listed one kind and then
+    // the other, a run cut off by the cap compared its Windows calls from where its own calls ended -- CONTROL's sub_6_06EA, whose loop made more calls
+    // to its own functions in the original before the cap, "called" USER where the original called sub_9_02C1)
+    std::vector<std::pair<std::int64_t, std::string>> made;
     for (const w16::CalleeCall& c : t.calls_out) {
         std::vector<std::string> words;
-        for (std::size_t i = 0; i < c.args.size(); ++i)
-            words.push_back(iso_word(c.args[i], entry, i + 1 < c.args.size() ? std::optional<std::int64_t>(c.args[i + 1]) : std::nullopt, places));
-        out.calls.push_back(std::format("{}({})", c.name, text::join(words, ",")));
+        for (std::size_t i = 0; i < c.args.size(); ++i) {
+            // (where the next two words name one of its functions too, they are the pointer -- offset, selector -- and this word with the offset after it
+            // only looks like one: MakeProcInstance's hInstance 0 before the procedure's offset is "segment 14's first function" when that offset happens
+            // to be segment 14's selector)
+            const bool later = i + 2 < c.args.size() && iso_place(c.args[i + 1], c.args[i + 2], places).has_value();
+            const std::optional<std::int64_t> next = i + 1 < c.args.size() && !later ? std::optional<std::int64_t>(c.args[i + 1]) : std::nullopt;
+            words.push_back(iso_word(c.args[i], entry, next, places));
+        }
+        made.emplace_back(c.n, std::format("{}({})", c.name, text::join(words, ",")));
     }
-    for (const emulate::ImportHit& h : t.imports_hit) out.calls.push_back("api " + lanes::win16_call_text(h, {}, entry, {}));
+    // (a callback passed to Windows -- MakeProcInstance's procedure, an enumeration's -- is the function it names, as one passed to the module's own)
+    const lanes::PointerName callback = [&places](std::int64_t offset, std::int64_t selector) { return iso_place(offset, selector, places); };
+    for (const emulate::ImportHit& h : t.imports_hit) made.emplace_back(h.n, "api " + lanes::win16_call_text(h, {}, entry, {}, callback));
+    std::stable_sort(made.begin(), made.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
+    for (auto& [n, call] : made) out.calls.push_back(std::move(call));
     const std::optional<std::uint32_t> ds = t.layout.data_base;
     // (and what it leaves anywhere else but its stack: a caller's buffer reached through a far pointer, a block it was given -- the same place on both
     // sides, the module's own segments sitting at the same bases. The data segment alone hid a function filling a RECT wrongly)
     std::map<std::int64_t, std::uint8_t> state, before, far, far_before;
-    const std::uint64_t gdt_low = w16::kGdtAddress, gdt_high = static_cast<std::uint64_t>(w16::kGdtAddress) + w16::kGdtSlots * 8;
+    // (the GDT and the LDT after it: a descriptor's accessed bit is the CPU's, not the function's)
+    const std::uint64_t gdt_low = w16::kGdtAddress, gdt_high = static_cast<std::uint64_t>(w16::kScratchLdtAddress) + w16::kGdtSlots * 8;
     for (const emulate::MemoryWrite& w : r.writes) {
         std::map<std::int64_t, std::uint8_t>* into = nullptr;
         std::map<std::int64_t, std::uint8_t>* at = nullptr;
@@ -178,6 +202,28 @@ GatePrint gate_print(const emulate::Run& r, bool wide, std::size_t data_length, 
             (*into)[k] = static_cast<std::uint8_t>(w.value >> (8 * i));
         }
     }
+    // (a far pointer to one of the module's own functions it stored -- offset, then selector -- is the function it names: the function sits elsewhere
+    // in a rebuild. PAINT's RegisterPaletteClass puts PALETTEWNDPROC, 2:0DCF in the original, into the class it registers, and its C "differed")
+    const auto code_pointers = [&](std::map<std::int64_t, std::uint8_t>& written, std::int64_t kind) {
+        std::vector<std::int64_t> at;
+        for (const auto& kv : written) {
+            const std::int64_t k = kv.first;
+            const auto byte = [&](std::int64_t i) -> std::optional<std::int64_t> {
+                const auto it = written.find(k + i);
+                return it == written.end() ? std::nullopt : std::optional<std::int64_t>(it->second);
+            };
+            const auto b0 = byte(0), b1 = byte(1), b2 = byte(2), b3 = byte(3);
+            if (!b1 || !b2 || !b3) continue;
+            if (const auto name = iso_place(*b0 | (*b1 << 8), *b2 | (*b3 << 8), places)) {
+                out.code_pointers[k * 2 + kind] = *name;
+                at.push_back(k);
+            }
+        }
+        for (const std::int64_t k : at)
+            for (std::int64_t i = 0; i < 4; ++i) written.erase(k + i);
+    };
+    code_pointers(state, 0);
+    code_pointers(far, 1);
     for (const auto& [k, x] : state) {
         const auto was = before.find(k);
         if (was == before.end() || was->second != x) out.data[k] = x;
@@ -218,6 +264,14 @@ std::optional<std::string> gate_difference(const GatePrint& a, const GatePrint& 
         std::size_t i = 0;
         while (i < a.calls.size() && i < b.calls.size() && a.calls[i] == b.calls[i]) ++i;
         return std::format("calls: original {}, ours {}", iso_list(a.calls, i), iso_list(b.calls, i));
+    }
+    if (a.code_pointers != b.code_pointers) {
+        const auto show = [](const std::map<std::int64_t, std::string>& m) {
+            std::vector<std::string> out;
+            for (const auto& [k, n] : m) out.push_back(std::format("{}{:04x}=&{}", k & 1 ? "" : "DS:", k >> 1, n));
+            return text::join(out, ", ");
+        };
+        return std::format("stores pointers to functions: original [{}], ours [{}]", show(a.code_pointers), show(b.code_pointers));
     }
     for (const auto& [what, x, y] : {std::tuple{"leaves in the data segment", &a.data, &b.data}, std::tuple{"leaves through a far pointer", &a.far, &b.far}}) {
         if (*x == *y) continue;
@@ -288,6 +342,67 @@ struct IsoShare {
     const std::optional<std::vector<Vector16>>& given;
     bool chain = false;
 };
+
+// The functions CB_DIVERGE names (build --diverge): each input they differ on is written out whole, both sides beside each other.
+bool diverge_asked(const std::string& name) {
+    const std::optional<std::string> asked = env::get("CB_DIVERGE");
+    if (!asked) return false;
+    for (std::string_view n : text::split(*asked, ','))
+        if (n == name) return true;
+    return false;
+}
+
+// One side of a run as the divergence report shows it: how it ended (and where, for a fault), its result, its calls, what it left in the data
+// segment, and the last places it ran, by segment and offset.
+std::string diverge_side(std::string_view title, const emulate::Run& r, const GatePrint& p) {
+    std::string out = std::format("--- {} ---\n", title);
+    const auto trace = std::any_cast<std::shared_ptr<const w16::Trace16>>(&r.raw);
+    const w16::Trace16* t = trace != nullptr ? trace->get() : nullptr;
+    const auto place = [&](std::uint64_t at) {
+        if (t != nullptr) {
+            const std::vector<std::uint32_t>& bases = t->layout.segment_bases;
+            for (std::size_t i = 0; i < bases.size(); ++i)
+                if (at >= bases[i] && at < static_cast<std::uint64_t>(bases[i]) + 0x10000) return std::format("{}:{:04X}", i + 1, at - bases[i]);
+        }
+        return std::format("@{:X}", at);
+    };
+    out += std::format("ends     {}", p.exit);
+    if (t != nullptr && t->fault) {
+        out += std::format(" at {:04X}:{:04X}", t->fault->cs, t->fault->eip);
+        if (t->fault->insn) out += " (" + *t->fault->insn + ")";
+        out += " bytes " + t->fault->bytes;
+    }
+    if (t != nullptr && !t->fault_text.empty()) out += " -- " + t->fault_text;
+    out += "\n";
+    static constexpr std::array<const char*, 5> kKinds = {"absent", "number", "DS", "none", "byte"};
+    out += std::format("result   {} {:#x}", kKinds[static_cast<std::size_t>(p.result_kind)], p.result);
+    if (p.pop) out += std::format(", removes {}", *p.pop);
+    if (p.kept) out += std::format(", keeps SI {} DI {} DS {}", (*p.kept)[0], (*p.kept)[1], (*p.kept)[2]);
+    out += "\n";
+    out += std::format("calls    {}\n", p.calls.empty() ? std::string("(none)") : text::join(p.calls, "\n         "));
+    std::string data;
+    for (const auto& [off, byte] : p.data) data += std::format(" {:04X}={:02X}", off, byte);
+    out += std::format("data    {}\n", data.empty() ? std::string(" (unchanged)") : data);
+    if (!p.far.empty()) out += std::format("far      {} bytes written outside the data segment and stack\n", p.far.size());
+    std::string path;
+    const std::size_t from = r.path.size() > 40 ? r.path.size() - 40 : 0;
+    for (std::size_t i = from; i < r.path.size(); ++i) path += " " + place(r.path[i]);
+    out += std::format("last ran{}{}\n", from > 0 ? " ..." : "", path);
+    return out;
+}
+
+// Writes `name`'s divergence on one input beside the image, diverge/<name>.txt (one file a function: the first input it differs on).
+void diverge_write(const stdfs::path& image, const std::string& name, const std::string& input, const std::string& difference, const emulate::Run& orig,
+                   const GatePrint& po, const emulate::Run& ours, const GatePrint& pu) {
+    const stdfs::path folder = image.parent_path() / "diverge";
+    std::error_code ec;
+    stdfs::create_directories(folder, ec);
+    const stdfs::path file = folder / (name + ".txt");
+    std::string text = std::format("{}: {}\n{}\n\n", name, input, difference);
+    text += diverge_side("the original", orig, po) + "\n" + diverge_side("ours (its C)", ours, pu);
+    fs::write_text(file, text);
+    std::fputs(std::format("{}: how it differs is in {}\n", name, fs::to_text(file)).c_str(), stderr);
+}
 
 std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector<std::string>& names) {
     std::vector<Isolated16Answer> answers;
@@ -423,6 +538,9 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
         std::shared_ptr<concolic::Exploration<Vector16>> exploration;
         std::vector<std::pair<Vector16, emulate::Run>> explored_runs;
 
+        // (build --diverge: the two runs of the input judged last, kept to be written out when they differ)
+        const bool diverging = diverge_asked(name);
+        emulate::Run last_orig, last_ours;
         const auto original_run = [&](const Vector16& input, const Bytes& dimg, const emulate::Run* ran) -> Original {
             Vector16 v = input;
             v.context = side_context(input.context, true);
@@ -431,6 +549,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             emulate::Run r;
             if (ran != nullptr) r = *ran;
             else r = runner.recorded(s.original, lanes::win16_run_options(base_orig, original_target, v, side));
+            if (diverging) last_orig = r;
             Original out;
             out.print = gate_print(r, wide, data.size(), places_orig);
             out.trail = jumps.trail(span, r.path);
@@ -442,6 +561,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             lanes::Win16Side side;
             side.data_image = !dimg.empty() ? dimg : data;
             const emulate::Run r = runner.recorded(s.image, lanes::win16_run_options(base_ours, ours_target, v, side));
+            if (diverging) last_ours = r;
             return gate_print(r, wide, data.size(), places_ours);
         };
 
@@ -477,11 +597,16 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
                 if (!std::equal(x.begin(), x.end(), y.begin(), y.begin() + static_cast<std::ptrdiff_t>(std::min(x.size(), y.size()))) || y.size() < x.size()) {
                     std::vector<std::string> x2(x.begin(), x.begin() + static_cast<std::ptrdiff_t>(std::min<std::size_t>(2, x.size())));
                     std::vector<std::string> y2(y.begin(), y.begin() + static_cast<std::ptrdiff_t>(std::min<std::size_t>(2, y.size())));
-                    return Isolated16Answer{name, store::Verdict::Divergent, std::format("{}: calls: original {}, ours {}", gate_input_text(v), iso_list(x2, 0), iso_list(y2, 0))};
+                    const std::string calls_differ = std::format("{}: calls: original {}, ours {}", gate_input_text(v), iso_list(x2, 0), iso_list(y2, 0));
+                    if (diverging) diverge_write(s.image, name, gate_input_text(v), calls_differ, last_orig, fa.print, last_ours, fb);
+                    return Isolated16Answer{name, store::Verdict::Divergent, calls_differ};
                 }
                 return std::nullopt;
             }
-            if (const std::optional<std::string> d = gate_difference(fa.print, fb)) return Isolated16Answer{name, store::Verdict::Divergent, gate_input_text(v) + ": " + *d};
+            if (const std::optional<std::string> d = gate_difference(fa.print, fb)) {
+                if (diverging) diverge_write(s.image, name, gate_input_text(v), *d, last_orig, fa.print, last_ours, fb);
+                return Isolated16Answer{name, store::Verdict::Divergent, gate_input_text(v) + ": " + *d};
+            }
             return std::nullopt;
         };
 

@@ -298,6 +298,13 @@ Code Writer::write_binary(const ir::Node& e, const ir::Binary& b) {
         const auto* rb = ir::get<ir::Binary>(b.right);
         if (rb != nullptr && rb->op != b.op) rc = "(" + rc + ")";
     }
+    const std::string_view kind = kind_of(e);
+    const bool integral = kind == "i32" || kind == "i64";
+    if (integral && (b.op == "<<" || b.op == ">>" || b.op == ">>>"))
+        rc = detail::shift_count(rc, kind == "i32" ? 31 : 63);   // Java takes the count mod 32 (64): `1 << 32` is 1, C++'s is undefined
+    if (integral && (b.op == "/" || b.op == "%") && !detail::positive_literal(rc))
+        // Java's MIN_VALUE / -1 is MIN_VALUE (and % -1 is 0); x86 traps on it: the runtime's cbjDiv / cbjRem answer as Java does
+        return {std::format("{}<{}>({}, {})", b.op == "/" ? "cbjDiv" : "cbjRem", kind == "i32" ? "int" : "long long", l.code, r.code), ctype(e.type)};
     if (b.op == ">>>") {
         const std::string_view k = kind_of(e);
         // static_cast, not a C cast: the converter's finalize pass turns `(int)(...)` into the saturating float->int helper, and a
@@ -343,6 +350,9 @@ Code Writer::write_assign(const ir::Assign& e) {
         return {std::format("{} = static_cast<{}>(static_cast<{}>({}) >> ({}))", t.code, narrow, wide, t.code, v.code), t.ctype};
     }
     if (*e.op == "%" && (kind_of(target_type) == "f32" || kind_of(target_type) == "f64")) throw Decline("floating %=");
+    const std::string_view k = kind_of(target_type);
+    if ((k == "i32" || k == "i64") && (*e.op == "<<" || *e.op == ">>"))   // the count mod 32 (64), as Java takes it
+        return {t.code + " " + *e.op + "= " + detail::shift_count(v.code, k == "i32" ? 31 : 63), t.ctype};
     return {t.code + " " + *e.op + "= " + v.code, t.ctype};
 }
 

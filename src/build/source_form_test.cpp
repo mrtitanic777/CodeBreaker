@@ -12,6 +12,80 @@ namespace sf = cb::build::source_form;
 
 bool sf_has(std::string_view text, std::string_view part) { return text.find(part) != std::string_view::npos; }
 
+CB_TEST("build.source_form.retype_declarations", [] {
+    std::string c = "int sub_1_0000(a1)\r\nint a1;\r\n{\r\n  int iVar1;\r\n  WORD iVar2;\r\n  int *piVar3;\r\n  iVar1 = 0;\r\n}\r\n";
+    std::set<std::string> used;
+    CB_CHECK_EQ(sf::retype_declarations(c, {{"a1", "HWND"}, {"iVar1", "HDC"}, {"piVar3", "HANDLE"}}, &used), std::size_t(2));
+    CB_CHECK_EQ(c, std::string("int sub_1_0000(a1)\r\nHWND a1;\r\n{\r\n  HDC iVar1;\r\n  WORD iVar2;\r\n  int *piVar3;\r\n  iVar1 = 0;\r\n}\r\n"));
+    CB_CHECK(used == (std::set<std::string>{"HDC", "HWND"}));
+    std::string imports = "extern DWORD __far __pascal USER_66(WORD);\r\nextern DWORD __far __pascal USER_42(WORD, void __far *, int, DWORD);\r\n"
+                          "extern DWORD __far __pascal GDI_1(WORD);\r\n";
+    std::set<std::string> sdk_used;
+    CB_CHECK_EQ(sf::sdk_import_declarations(imports, {{"USER_66", {"HDC", {"HWND"}}},
+                                                      {"USER_42", {"VOID", {"HWND", "LPSTR", "char FAR *", "LONG"}}}}, &sdk_used),
+                std::size_t(2));
+    // (a result of one word stays the build's two: the compiler would keep a value in DX across the call)
+    CB_CHECK_EQ(imports, std::string("extern DWORD __far __pascal USER_66(HWND);\r\nextern void __far __pascal USER_42(HWND, LPSTR, int, LONG);\r\n"
+                                     "extern DWORD __far __pascal GDI_1(WORD);\r\n"));
+    CB_CHECK(sdk_used == (std::set<std::string>{"HWND", "LPSTR"}));
+    std::set<std::string> valued;
+    sf::valued_calls("{\r\n  USER_42(a);\r\n  x = USER_66(b);\r\n  if (c) {\r\n    GDI_1(c);\r\n  }\r\n  return GDI_2(d);\r\n}\r\n",
+                     {"USER_42", "USER_66", "GDI_1", "GDI_2"}, valued);
+    CB_CHECK(valued == (std::set<std::string>{"GDI_2", "USER_66"}));
+    std::string read_void = "extern DWORD __far __pascal USER_42(WORD);\r\n";
+    CB_CHECK_EQ(sf::sdk_import_declarations(read_void, {{"USER_42", {"void", {"HWND"}}}}, nullptr, &valued), std::size_t(1));
+    CB_CHECK_EQ(read_void, std::string("extern void __far __pascal USER_42(HWND);\r\n"));
+    const std::set<std::string> read_42 = {"USER_42"};
+    read_void = "extern DWORD __far __pascal USER_42(WORD);\r\n";
+    sf::sdk_import_declarations(read_void, {{"USER_42", {"void", {"HWND"}}}}, nullptr, &read_42);
+    CB_CHECK_EQ(read_void, std::string("extern DWORD __far __pascal USER_42(HWND);\r\n"));
+    // the SDK's structures, and a byte array declared as one
+    const auto structures = sf::sdk_structures("typedef struct tagRECT {\n  int left; /* x */\n  int top;\n  int right;\n  int bottom;\n} RECT;\n"
+                                               "typedef struct tagPAINTSTRUCT { HDC hdc; BOOL fErase; RECT rcPaint; BOOL fRestore; BOOL fIncUpdate; "
+                                               "BYTE rgbReserved[16]; } PAINTSTRUCT;\ntypedef struct tagX { int (*f)(void); } X;\n");
+    CB_CHECK_EQ(structures.size(), std::size_t(2));
+    CB_CHECK_EQ(structures.at("RECT").size, 8);
+    CB_CHECK_EQ(structures.at("PAINTSTRUCT").size, 32);
+    CB_CHECK_EQ(structures.at("PAINTSTRUCT").fields[2].offset, 4);
+    std::set<std::string> struct_used;
+    CB_CHECK_EQ(sf::sdk_structure_definition(structures.at("PAINTSTRUCT"), structures, &struct_used),
+                std::string("typedef _Packed struct tagPAINTSTRUCT { HDC hdc; BOOL fErase; RECT rcPaint; BOOL fRestore; BOOL fIncUpdate; "
+                            "BYTE rgbReserved[16]; } PAINTSTRUCT;"));
+    CB_CHECK(struct_used == (std::set<std::string>{"BOOL", "HDC"}));
+    const std::map<std::string, std::vector<std::string>> import_params = {{"GetClientRect", {"HWND", "LPRECT"}},
+                                                                           {"BeginPaint", {"HWND", "LPPAINTSTRUCT"}}};
+    std::string fn = "{\r\n  BYTE axStack_a [8];\r\n  BYTE axStack_2a [32];\r\n  BYTE axStack_e [8];\r\n"
+                     "  GetClientRect(h,axStack_a);\r\n  x = (*(int *)((BYTE *)axStack_a + 0x4)) - (*(WORD *)axStack_a);\r\n"
+                     "  (*(int *)((BYTE *)axStack_a + 0x6)) = 0;\r\n  BeginPaint(h, axStack_2a);\r\n  y = (*(int *)((BYTE *)axStack_2a + 0xa));\r\n"
+                     "  GetClientRect(h,axStack_e);\r\n  z = axStack_e[1];\r\n}\r\n";
+    std::map<std::string, std::string> structured;
+    CB_CHECK_EQ(sf::structure_locals(fn, structures, import_params, &structured), std::size_t(2));
+    CB_CHECK_EQ(fn, std::string("{\r\n  RECT axStack_a;\r\n  PAINTSTRUCT axStack_2a;\r\n  BYTE axStack_e [8];\r\n"
+                                "  GetClientRect(h,&axStack_a);\r\n  x = axStack_a.right - (WORD)axStack_a.left;\r\n"
+                                "  axStack_a.bottom = 0;\r\n  BeginPaint(h, &axStack_2a);\r\n  y = axStack_2a.rcPaint.bottom;\r\n"
+                                "  GetClientRect(h,axStack_e);\r\n  z = axStack_e[1];\r\n}\r\n"));
+    CB_CHECK(structured == (std::map<std::string, std::string>{{"axStack_a", "RECT"}, {"axStack_2a", "PAINTSTRUCT"}}));
+    // (an array longer than the structure: the union keeps the frame's bytes)
+    std::string longer = "{\r\n  BYTE axStack_c [10];\r\n  GetClientRect(h,axStack_c);\r\n  x = (*(int *)((BYTE *)axStack_c + 0x2));\r\n}\r\n";
+    CB_CHECK_EQ(sf::structure_locals(longer, structures, import_params, nullptr), std::size_t(1));
+    CB_CHECK_EQ(longer, std::string("{\r\n  union { RECT rc; BYTE frame[10]; } axStack_c;\r\n  GetClientRect(h,&axStack_c.rc);\r\n  x = axStack_c.rc.top;\r\n}\r\n"));
+    // (a member of the frame's structure, passed by its address, its address as a number)
+    std::string framed = "{\r\n  _Packed struct {\r\n  int aiStack_e [2];\r\n  } codebreaker_frame;\r\n  ClientToScreen(h,&codebreaker_frame.aiStack_e[0]);\r\n"
+                         "  x = codebreaker_frame.aiStack_e[1];\r\n  sub_1_0000((int)codebreaker_frame.aiStack_e,((int)codebreaker_ss()));\r\n}\r\n";
+    const std::map<std::string, std::vector<std::string>> point_params = {{"ClientToScreen", {"HWND", "LPPOINT"}}};
+    const auto with_point = sf::sdk_structures("typedef struct tagPOINT { int x; int y; } POINT;");
+    CB_CHECK_EQ(sf::structure_locals(framed, with_point, point_params, nullptr), std::size_t(1));
+    CB_CHECK_EQ(framed, std::string("{\r\n  _Packed struct {\r\n  POINT aiStack_e;\r\n  } codebreaker_frame;\r\n  ClientToScreen(h,&codebreaker_frame.aiStack_e);\r\n"
+                                    "  x = codebreaker_frame.aiStack_e.y;\r\n  sub_1_0000((int)&codebreaker_frame.aiStack_e,((int)codebreaker_ss()));\r\n}\r\n"));
+    std::string h = "int __export F(int a1, int a2);\r\nint G(int a1);\r\nx = F(a1, a2);\r\nint FF(int a1);\r\n";
+    CB_CHECK_EQ(sf::retype_prototype(h, "F", {{"a2", "HWND"}}), std::size_t(1));
+    CB_CHECK_EQ(h, std::string("int __export F(int a1, HWND a2);\r\nint G(int a1);\r\nx = F(a1, a2);\r\nint FF(int a1);\r\n"));
+    CB_CHECK_EQ(sf::sdk_type_definitions({"BOOL", "HWND"}),
+                std::string("#ifndef _INC_WINDOWS\n/* the SDK's types the functions and the imports are declared with (windows.h's own, where it is included; a\n"
+                            "   pointer to a structure the SDK declares is a far pointer to nothing here) */\n"
+                            "typedef int BOOL;\ntypedef WORD HWND;\n#endif\n"));
+});
+
 CB_TEST("build.source_form.rename_identifiers", [] {
     const std::map<std::string, std::string> names = {{"KERNEL_18", "GlobalLock"}, {"sub_3_0488", "ReadHeader"}};
     // C: the name itself; the assembler and the linker: its decorated form

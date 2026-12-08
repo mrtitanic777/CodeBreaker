@@ -34,6 +34,40 @@ std::set<std::int64_t> jump_targets(const std::vector<Insn>& ins) {
     return t;
 }
 
+// A function's instructions decoded in a line, put right where one of its jumps lands inside a decoded instruction: data among the code -- a
+// switch's table of offsets after its last case -- read as instructions swallows the start of what follows it. The code is decoded again from
+// where the jump lands, and what lay between the last jump or return before it and there, reached by no jump, is left out: bytes nothing runs.
+// WRITE's sub_70_0000 keeps its table at 70:00EF and its return at 70:00FD, which `add [bp+di+2EDh], al` at 00FC swallowed: no return was seen
+// to carry its DX:AX, and its callers' C read one word of it.
+std::vector<Insn> decode_resynced(const Code16& code, std::int64_t start, std::int64_t end) {
+    std::vector<Insn> ins = code.decode(start, end, true);
+    for (int round = 0; round < 16; ++round) {
+        std::set<std::int64_t> starts;
+        for (const Insn& i : ins) starts.insert(i.address);
+        std::optional<std::int64_t> inside;
+        for (const std::int64_t t : jump_targets(ins))
+            if (t > start && t < end && !starts.contains(t)) {
+                for (const Insn& i : ins)
+                    if (i.address < t && t < i.end()) {
+                        inside = t;
+                        break;
+                    }
+                if (inside) break;
+            }
+        if (!inside) break;
+        const std::set<std::int64_t> targets = jump_targets(ins);
+        std::vector<Insn> kept;
+        for (const Insn& i : ins)
+            if (i.end() <= *inside) kept.push_back(i);
+        // (back to the last jump or return: what follows it up to here is reached by no jump, and is the data)
+        while (!kept.empty() && !ends_flow(kept.back().mn) && !targets.contains(kept.back().address)) kept.pop_back();
+        std::vector<Insn> tail = code.decode(*inside, end, true);
+        kept.insert(kept.end(), std::make_move_iterator(tail.begin()), std::make_move_iterator(tail.end()));
+        ins = std::move(kept);
+    }
+    return ins;
+}
+
 // Bytes a push puts on the 16-bit stack (2, or 4 for a 32-bit one), 0 for anything else.
 std::int64_t push_bytes(const Insn& i) {
     if (i.mn != "push") return 0;
@@ -244,7 +278,7 @@ std::optional<std::int64_t> args_read(const Code16& code, std::int64_t start, st
 // (results() keeps that where a caller reads AX after all), and `passes` is emptied.
 std::int64_t result_bytes(const Code16& code, std::int64_t start, std::int64_t end, std::vector<PassOn>* passes,
                           std::vector<std::int64_t>* voided) {
-    const std::vector<Insn> ins = code.decode(start, end, true);
+    const std::vector<Insn> ins = decode_resynced(code, start, end);
     const std::int64_t N = static_cast<std::int64_t>(ins.size());
     auto insn = [&](std::int64_t q) -> const Insn& { return ins[static_cast<std::size_t>(q)]; };
     // (Windows' own prologue loads DS seventh or eighth: `mov ax, ds` or `push ds; pop ax`, `nop`, `inc bp; push bp; mov bp,
@@ -459,9 +493,22 @@ std::vector<std::string> jump_tables(const NeDescription& d) {
             if (back.empty()) continue;
             std::optional<std::int64_t> bound;
             bool doubled = false;
+            // (the index doubled in another register and moved into this one: Microsoft C's `add ax, ax / xchg bx, ax` -- TERMINAL's
+            // sub_2_2827 read 6 of its 11 places, the last four cases lost)
+            std::set<std::string> index = {reg};
             for (std::ptrdiff_t k = static_cast<std::ptrdiff_t>(back.size()) - 1; k >= 0; --k) {
                 const Insn& i = back[static_cast<std::size_t>(k)];
-                if (((i.mn == "shl" || i.mn == "sal") && i.op_str == reg + ", 1") || (i.mn == "add" && i.op_str == reg + ", " + reg)) doubled = true;
+                if (i.mn == "xchg" || i.mn == "mov") {
+                    const std::size_t cm = i.op_str.find(", ");
+                    if (cm != std::string::npos) {
+                        const std::string a = i.op_str.substr(0, cm), b = i.op_str.substr(cm + 2);
+                        if (index.contains(a) && b.size() == 2 && std::isalpha(static_cast<unsigned char>(b[0])) && b[1] == 'x') index.insert(b);
+                        else if (i.mn == "xchg" && index.contains(b) && a.size() == 2 && a[1] == 'x') index.insert(a);
+                    }
+                }
+                for (const std::string& r : index) {
+                    if (((i.mn == "shl" || i.mn == "sal") && i.op_str == r + ", 1") || (i.mn == "add" && i.op_str == r + ", " + r)) doubled = true;
+                }
                 // index <= bound (1) or < bound (0)
                 const int inclusive = i.mn == "ja" || i.mn == "jbe" ? 1 : i.mn == "jae" || i.mn == "jb" ? 0 : -1;
                 if (inclusive >= 0 && k > 0 && back[static_cast<std::size_t>(k) - 1].mn == "cmp") {
@@ -547,6 +594,55 @@ std::int64_t pushed_before(const std::vector<Insn>& ins, std::size_t j, const st
     return pushed;
 }
 
+// The bytes pushed for the call through a pointer ins[j]: the pushes back to a call, a return, a pop or anything else that moves SP,
+// across the joins of a choice made among them -- Microsoft C computes `c ? x : y` in registers between two pushes, `test / je / mov /
+// jmp / mov` -- where every jump into the join is one made among those pushes. GDI's SCANOUT pushes the display driver's Output fourteen
+// words, two of them chosen so, and the count stopped at the last join: six, and the C called Output with six.
+std::int64_t pushed_through_joins(const std::vector<Insn>& ins, std::size_t j, const std::set<std::int64_t>& targets, std::int64_t prologue) {
+    std::map<std::int64_t, std::vector<std::int64_t>> sources;   // a target: the jumps to it
+    for (const Insn& i : ins)
+        if (i.in_group(kGroupJump) && i.imm_first()) sources[i.first_imm() & 0xFFFF].push_back(i.address);
+    const std::int64_t at = ins[j].address;
+    std::int64_t pushed = 0;
+    struct Crossed { std::int64_t at, first_jump, pushed; };   // a join crossed: where, its earliest jump, the count with its push
+    std::vector<Crossed> crossed;
+    std::int64_t stop = -1;   // where the count stopped
+    for (std::ptrdiff_t q = static_cast<std::ptrdiff_t>(j) - 1; q >= 0; --q) {
+        const Insn& p = ins[static_cast<std::size_t>(q)];
+        const bool target = targets.count(p.address) != 0;
+        bool inner_join = false;   // a join every jump to which is an earlier instruction (a forward jump, of a choice among the pushes)
+        if (target && p.address != prologue) {
+            const std::vector<std::int64_t>& from = sources[p.address];
+            inner_join = !from.empty() && std::all_of(from.begin(), from.end(), [&](std::int64_t f) { return f < p.address; });
+        }
+        if (inner_join) {
+            const std::vector<std::int64_t>& from = sources[p.address];
+            crossed.push_back({p.address, *std::min_element(from.begin(), from.end()), pushed + (p.mn == "push" ? (p.first_size() == 4 ? 4 : 2) : 0)});
+        }
+        if (p.mn == "push") {
+            pushed += p.first_size() == 4 ? 4 : 2;
+            if (target && !inner_join) { stop = p.address - 1; break; }
+            continue;
+        }
+        const bool forward_inside = p.in_group(kGroupJump) && p.imm_first() && (p.first_imm() & 0xFFFF) > p.address &&
+                                    (p.first_imm() & 0xFFFF) < at && p.mn != "loop";
+        if (p.in_group(kGroupCall) || (p.in_group(kGroupJump) && !forward_inside) || eq_any(p.mn, {"ret", "retf", "pop", "leave", "enter"}) ||
+            (target && !inner_join) || !p.regs_ok || writes_sp(p)) {
+            stop = p.address;
+            break;
+        }
+    }
+    // Each join's jumps must lie among what was counted; where one's do not, the count ends at the latest join it can end at -- a push at a
+    // join counted as the first (GDI's SCANOUT: its first push is where two earlier tests jump).
+    auto inside = [&](std::size_t n, std::int64_t from) {
+        return std::all_of(crossed.begin(), crossed.begin() + static_cast<std::ptrdiff_t>(n), [&](const Crossed& c) { return c.first_jump >= from; });
+    };
+    if (inside(crossed.size(), stop + 1)) return pushed;
+    for (std::size_t k = crossed.size(); k-- > 0;)
+        if (inside(k, crossed[k].at)) return crossed[k].pushed;
+    return crossed.empty() ? pushed : crossed.front().pushed;
+}
+
 }  // namespace
 
 // `O` lines: for each call through a pointer (a driver's dispatch table, a callback), the words the code pushed for it just
@@ -610,17 +706,7 @@ std::vector<std::string> call_overrides(const NeDescription& d) {
                     }
                     continue;
                 }
-                std::int64_t pushed = 0;
-                for (std::ptrdiff_t q = static_cast<std::ptrdiff_t>(j) - 1; q >= 0; --q) {
-                    const Insn& p = ins[static_cast<std::size_t>(q)];
-                    if (p.mn == "push") {
-                        pushed += p.first_size() == 4 ? 4 : 2;
-                        if (targets.count(p.address)) break;
-                        continue;
-                    }
-                    if (p.in_group(kGroupCall) || p.in_group(kGroupJump) || eq_any(p.mn, {"ret", "retf", "pop", "leave", "enter"}) || targets.count(p.address)) break;
-                    if (!p.regs_ok || writes_sp(p)) break;
-                }
+                const std::int64_t pushed = pushed_through_joins(ins, j, targets, prologue);
                 if (!pushed) continue;
                 const bool is_far = i.mn == "lcall" || (i.mn == "call" && contains(i.op_str, "dword"));
                 const bool caller_pops = j + 1 < ins.size() && ins[j + 1].mn == "add" && ins[j + 1].op_str.starts_with("sp,");
@@ -858,6 +944,24 @@ std::optional<std::int64_t> forwards(const NeDescription& d, std::int64_t seg, s
     const std::int64_t pop = returns(d.loaded(tseg), toff, 600, made_far ? Distance::Far : kind).pops;
     if (pop < 0) return std::nullopt;   // (none met)
     return std::max<std::int64_t>(0, pop - 2 * added + 2 * taken);
+}
+
+// Is the function at `off` one of the C runtime's long shifts: the long in DX:AX shifted CL places a bit at a time, `xor ch, ch /
+// jcxz / shl ax, 1 / rcl dx, 1 / loop` (or `shr dx, 1` / `sar dx, 1` then `rcr ax, 1`) -- Microsoft's _aNlshl and _aNulshr bare,
+// the Windows runtime's _LSHL and _LSHR inside a far frame (`inc bp / push bp / mov bp, sp / push ds`).
+bool long_shift(ByteView code, std::int64_t off) {
+    if (off < 0 || static_cast<std::size_t>(off) >= code.size()) return false;
+    ByteView at = code.subspan(static_cast<std::size_t>(off));
+    auto take = [&](std::initializer_list<int> p) {
+        if (at.size() < p.size() || !std::equal(p.begin(), p.end(), at.begin())) return false;
+        at = at.subspan(p.size());
+        return true;
+    };
+    take({0x45, 0x55, 0x8B, 0xEC, 0x1E});
+    if (!take({0x32, 0xED}) || at.size() < 2 || at[0] != 0xE3) return false;   // xor ch, ch / jcxz
+    at = at.subspan(2);
+    if (!(take({0xD1, 0xE0, 0xD1, 0xD2}) || take({0xD1, 0xEA, 0xD1, 0xD8}) || take({0xD1, 0xFA, 0xD1, 0xD8}))) return false;
+    return take({0xE2, 0xFA});   // loop
 }
 
 // Does the function at `off` take arguments in AX, DX or BX (Microsoft C's _fastcall): its straight-line start (to the
@@ -1490,11 +1594,34 @@ bool enters_far(const Code16& code, std::int64_t off) {
     return back != nullptr && back->mn == "push" && back->op_str == pop->op_str;
 }
 
+// A near entry that runs straight on into the far function after it: `pop ax / push cs / push ax` makes the near return address
+// far, and the next byte is the far function (Windows 1.01 USER's 1:5239, MIN's near door at 1:523C, which takes its two words
+// off by hand and ends in `retf`). Its callers call it near and push what the far one takes.
+bool falls_into_far(const Code16& code, std::int64_t off) {
+    const Insn* pop = code.one(off);
+    if (pop == nullptr || pop->mn != "pop" || !eq_any(pop->op_str, {"ax", "bx", "cx", "dx"})) return false;
+    const Insn* cs = code.one(pop->end());
+    if (cs == nullptr || cs->mn != "push" || cs->op_str != "cs") return false;
+    const Insn* back = code.one(cs->end());
+    if (back == nullptr || back->mn != "push" || back->op_str != pop->op_str) return false;
+    const Insn* next = code.one(back->end());   // (the helper of enters_far goes on with `jmp bx`: not this)
+    return next != nullptr && !(next->mn == "jmp" && !is_hex_lit(next->op_str));
+}
+
 // The description line for a function at `va`.
 std::string model_line(const NeDescription& d, Va va, const std::string& name, Distance dflt) {
     const SegOff w = where(va);
     const std::int64_t seg = w.seg, off = w.off;
     const Code16& code = d.loaded(seg);
+    if (falls_into_far(code, off)) {   // (what the far one takes and gives, called near)
+        std::string line = model_line(d, va + 3, name, Distance::Far);
+        const std::size_t tab1 = line.find('\t'), tab2 = line.find('\t', tab1 + 1);
+        line.replace(tab1 + 1, tab2 - tab1 - 1, hx(va));
+        const std::string far = "far";
+        if (const std::size_t at = line.find(far, line.find('\t', line.find('\t', line.find('\t', tab1 + 1) + 1) + 1)); at != std::string::npos)
+            line.replace(at, far.size(), std::string(distance_name(Distance::Near)));
+        return line;
+    }
     if (d.far_called.contains(w)) dflt = Distance::Far;   // (found later, called far: see describe16)
     // How the original calls it is the evidence (an export, a far fix-up: far); the nearest return of that kind then says what it
     // removes. With no such evidence, its own nearest return says both.
@@ -1529,6 +1656,7 @@ std::string model_line(const NeDescription& d, Va va, const std::string& name, D
     // C 8 says "illegal far _fastcall function" -- without it, as in SUWIN, a far _fastcall takes AX, DX, BX as a near one
     // does: measured, `retf` / `retf n`)
     if (d.policy.fastcall && (kd == Distance::Near || !windows_far_prologue(code.bytes(), off)) && register_arguments(code, off)) conv = "__fastcall16";
+    if (long_shift(code.bytes(), off)) conv = "__lshift16", pop = 0;
     // what it returns, as its instructions show (where it runs to: the next function's start)
     std::int64_t result;
     if (const auto got = d.results.find(va); got != d.results.end()) {
@@ -1551,6 +1679,7 @@ std::string model_line(const NeDescription& d, Va va, const std::string& name, D
             result = std::max(result, got_size ? got_size : 2);
         }
     }
+    if (conv == "__lshift16") result = 4;   // (a long, in DX:AX)
     return std::format("F\t{}\t{}\t{}\t{}{}{}", hx(va), name, pop, conv, distance_name(kind.value_or(dflt)),
                        result ? "\t" + std::to_string(result) : std::string());
 }

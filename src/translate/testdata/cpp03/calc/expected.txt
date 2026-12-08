@@ -18,7 +18,7 @@ calc|03|15|body|Calc.mix	["long long var3 = var0 ^ (cbjToLong(var2) << 3);", "wh
 calc|03|16|body|Calc.wrap	["return (float)fmod((double)(var0), (double)(3.5F)) + (float)(floor((double)var0));"]
 calc|03|17|body|Calc.label	["JavaString var2 = (var1 < 0 ? JavaString() : JavaString(((JCat() + this->name + \":\" + var1))._s));", "return (var2 == NULL ? JavaString(\"none\") : JavaString(((JCat() + var2 + (unsigned char)((65 + (var1 & 7)))))._s));"]
 calc|03|18|body|Calc.guarded	["Calc* var2 = (var1 > 0 ? NULL : this);", "try {", "\treturn cbjNN<NullPointerException>(var2)->cells.length + var1;", "} catch (Exception*) {", "\treturn -7;", "}"]
-calc|03|19|body|Calc.cleanup	["int var2 = 0;", "try {", "\ttry {", "\t\tvar2 = 100 / (var1 & 3);", "\t} catch (ArithmeticException*) {", "\t\tvar2 = -1;", "\t}", "} catch (...) {", "\tCalc::s_total += 1;", "\tthrow;", "}", "{", "\tCalc::s_total += 1;", "}", "return var2 + Calc::s_total;"]
+calc|03|19|body|Calc.cleanup	null
 calc|03|20|body|Calc.search	["int var2 = 0;", "for (int var3 = 0; var3 < 5; ++var3) {", "\t{", "\t\tfor (int var4 = 0; var4 < 5; ++var4) {", "\t\t\tif(var3 * var4 == (var1 & 15)) {", "\t\t\t\tvar2 = var3 * 10 + var4;", "\t\t\t\tgoto label9_brk;", "\t\t\t}", "\t\t\tif(var4 > var3) {", "\t\t\t\tgoto label9_cont;", "\t\t\t}", "\t\t}", "\t}", "\tlabel9_cont:;", "}", "label9_brk:;", "return var2;"]
 calc|03|21|body|Calc.sum	["int var1 = 0;", "for (int var2 = 0; var2 < var0.length; ++var2) {", "\tvar1 += var0[var2];", "}", "return var1;"]
 calc|03|22|body|Calc.sums	["int cbj_o1 = 0;", "int cbj_o2 = 0;", "int cbj_o3 = 0;", "int cbj_o4 = 0;", "int cbj_o5 = 0;", "int cbj_o6 = 0;", "return (cbj_o5 = (cbj_o3 = (cbj_o1 = Calc::sum(JArray<int >()), cbj_o2 = Calc::sum((JArrayInit<int >(), var0)), cbj_o1 + cbj_o2), cbj_o4 = Calc::sum((JArrayInit<int >(), var0, 2, 3)), cbj_o3 + cbj_o4), cbj_o6 = Calc::sum((JArrayInit<int >(), var0, var0)), cbj_o5 + cbj_o6);"]
@@ -63,7 +63,7 @@ calc|03|60|array_items|NoSuchClass	null
 calc|03|61|enum_args|NoSuchClass	null
 calc|03|62|instance_inits|NoSuchClass	null
 calc|03|63|static_blocks|NoSuchClass	null
-calc|03|counts	[14, 12, {"ctor not found": 5, "not found": 1}, {}, ["Base", "Calc", "CalcMain", "Sub"]]
+calc|03|counts	[13, 12, {"ctor not found": 5, "catch": 1, "not found": 1}, {"catch of ArithmeticException, which the runtime does not have": 1}, ["Base", "Calc", "CalcMain", "Sub"]]
 calc|03|ledger	[]
 calc|17|0|ctor|Base.False	["super", null, ["this->size = var1 * this->scale;"]]
 calc|17|1|ctor|Base.True	["super", null, ["this->size = var1 * this->scale;"]]
@@ -84,7 +84,7 @@ calc|17|15|body|Calc.mix	["long long var3 = var0 ^ (cbjToLong(var2) << 3);", "wh
 calc|17|16|body|Calc.wrap	["return (float)fmod((double)(var0), (double)(3.5F)) + (float)(floor((double)var0));"]
 calc|17|17|body|Calc.label	["JavaString var2 = (var1 < 0 ? JavaString() : JavaString(((JCat() + this->name + \":\" + var1))._s));", "return (var2 == __null ? JavaString(\"none\") : JavaString(((JCat() + var2 + (unsigned char)((65 + (var1 & 7)))))._s));"]
 calc|17|18|body|Calc.guarded	["Calc* var2 = (var1 > 0 ? __null : this);", "try {", "\treturn cbjNN<NullPointerException>(var2)->cells.length + var1;", "} catch (Exception*) {", "\treturn -7;", "}"]
-calc|17|19|body|Calc.cleanup	["int var2 = 0;", "try {", "\ttry {", "\t\tvar2 = 100 / (var1 & 3);", "\t} catch (ArithmeticException*) {", "\t\tvar2 = -1;", "\t}", "} catch (...) {", "\tCalc::s_total += 1;", "\tthrow;", "}", "{", "\tCalc::s_total += 1;", "}", "return var2 + Calc::s_total;"]
+calc|17|19|body|Calc.cleanup	null
 calc|17|20|body|Calc.search	["int var2 = 0;", "for (int var3 = 0; var3 < 5; ++var3) {", "\t{", "\t\tfor (int var4 = 0; var4 < 5; ++var4) {", "\t\t\tif(var3 * var4 == (var1 & 15)) {", "\t\t\t\tvar2 = var3 * 10 + var4;", "\t\t\t\tgoto label9_brk;", "\t\t\t}", "\t\t\tif(var4 > var3) {", "\t\t\t\tgoto label9_cont;", "\t\t\t}", "\t\t}", "\t}", "\tlabel9_cont:;", "}", "label9_brk:;", "return var2;"]
 calc|17|21|body|Calc.sum	["int var1 = 0;", "for (int var2 = 0; var2 < var0.length; ++var2) {", "\tvar1 += var0[var2];", "}", "return var1;"]
 calc|17|22|body|Calc.sums	["int cbj_o1 = 0;", "int cbj_o2 = 0;", "int cbj_o3 = 0;", "int cbj_o4 = 0;", "int cbj_o5 = 0;", "int cbj_o6 = 0;", "return (cbj_o5 = (cbj_o3 = (cbj_o1 = Calc::sum(JArray<int >()), cbj_o2 = Calc::sum((JArrayInit<int >(), var0)), cbj_o1 + cbj_o2), cbj_o4 = Calc::sum((JArrayInit<int >(), var0, 2, 3)), cbj_o3 + cbj_o4), cbj_o6 = Calc::sum((JArrayInit<int >(), var0, var0)), cbj_o5 + cbj_o6);"]
@@ -129,5 +129,5 @@ calc|17|60|array_items|NoSuchClass	null
 calc|17|61|enum_args|NoSuchClass	null
 calc|17|62|instance_inits|NoSuchClass	null
 calc|17|63|static_blocks|NoSuchClass	null
-calc|17|counts	[14, 12, {"ctor not found": 5, "not found": 1}, {}, ["Base", "Calc", "CalcMain", "Sub"]]
+calc|17|counts	[13, 12, {"ctor not found": 5, "catch": 1, "not found": 1}, {"catch of ArithmeticException, which the runtime does not have": 1}, ["Base", "Calc", "CalcMain", "Sub"]]
 calc|17|ledger	[]

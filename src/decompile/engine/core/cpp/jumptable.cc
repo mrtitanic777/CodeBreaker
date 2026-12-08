@@ -1816,6 +1816,7 @@ JumpBasicOverride::JumpBasicOverride(JumpTable *jt)
   startingvalue = 0;
   hash = 0;
   istrivial = false;
+  tablecount = 0;
 }
 
 /// \param adtable is the list of externally provided addresses, which will be deduped
@@ -1824,6 +1825,7 @@ void JumpBasicOverride::setAddresses(const vector<Address> &adtable)
 {
   for(int4 i=0;i<adtable.size();++i)
     adset.insert(adtable[i]);
+  tablecount = adtable.size();
 }
 
 /// \brief Return the PcodeOp (within the PathMeld set) that takes the given Varnode as input
@@ -1883,7 +1885,9 @@ int4 JumpBasicOverride::trialNorm(Funcdata *fd,Varnode *trialvn,uint4 tolerance)
   uint4 total = 0;
   uint4 miss = 0;
   set<Address> alreadyseen;
-  while(total < adset.size()) {
+  // CodeBreaker: on past the last new address while the table's entries last -- a table that ends in a place it named before
+  // (CONTROL's sub_3_03EC: 8 and 9 both to 3:051D) lost its last values, and the switch sent 9 to the default case
+  while(total < adset.size() || (values.size() < (size_t)tablecount && miss == 0)) {
     try {
       addr = emul.emulatePath(val,pathMeld,startop,trialvn);
     } catch(LowlevelError &err) { // Something went wrong with emulation
@@ -2060,6 +2064,7 @@ JumpModel *JumpBasicOverride::clone(JumpTable *jt) const
   res->values = values;
   res->addrtable = addrtable;
   res->startingvalue = startingvalue;
+  res->tablecount = tablecount;
   res->normaddress = normaddress;
   res->hash = hash;
   return res;

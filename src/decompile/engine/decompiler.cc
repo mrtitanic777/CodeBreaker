@@ -863,6 +863,21 @@ void setUp(Analysis& a, const Description& d) {
     if (f.model == "inline") { fd->getFuncProto().setInline(true); return; }
     if (x86_32) { applyX86Proto(m, fd, f.name, f.pop, f.model == "__thiscall" || f.model == "__fastcall",
                                 f.model == "__fastcall"); return; }
+    if (f.model.rfind("__lshift16", 0) == 0 && m.hasModel(f.model)) {
+      // a C runtime long shift: (long in DX:AX, count in CL) -> long in DX:AX, and nothing else
+      PrototypePieces pieces;
+      pieces.model = m.getModel(f.model);
+      pieces.name = f.name;
+      pieces.outtype = m.types->getBase(4, TYPE_INT);
+      pieces.firstVarArgSlot = -1;
+      pieces.intypes = {m.types->getBase(4, TYPE_INT), m.types->getBase(1, TYPE_UINT)};
+      pieces.innames = {"value", "count"};
+      FuncProto& fp = fd->getFuncProto();
+      fp.setPieces(pieces);
+      fp.setInputLock(true);
+      fp.setOutputLock(true);
+      return;
+    }
     if (!f.model.empty() && m.hasModel(f.model)) {
       FuncProto& fp = fd->getFuncProto();
       const int ret_addr = f.model.find("far") != std::string::npos ? 4 : 2;

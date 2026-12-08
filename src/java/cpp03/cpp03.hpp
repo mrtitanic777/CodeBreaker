@@ -394,6 +394,8 @@ public:
 private:
     // (the class, the method) of the IR member matching the converter's parsed one (method null: none)
     const ir::Node* find_class(std::string_view name) const;
+    void index_member_types(const ir::ClassDecl& outer);
+    void decline_interface_bodies(const ir::ClassDecl& cls);
     const ir::Node* find_method(const ir::Node& cls, const jir::Method& parsed) const;
     const ir::Node* find_ctor(const ir::Node& cls, const jir::Method* parsed) const;
     void count(OrderedMap<std::string, std::size_t>& into, const std::string& key) {

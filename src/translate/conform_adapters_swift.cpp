@@ -31,8 +31,10 @@ Outcome cs_run(Job& job, std::span<ir::Node* const> units) {
     const stdfs::path folder = job.work / "swift";
     fs::make_dirs(folder);
     for (const backends::swift_l2::File& f : files) fs::write_text(folder / fs::from_text(f.path), f.text);
-    // swiftc links with the MSVC linker: it is run where Visual Studio's environment is set
-    fs::write_text(folder / "build.cmd", "@echo off\r\ncall \"" + fs::to_text(env->vcvars) + "\" >nul 2>&1\r\n\"" + fs::to_text(env->swiftc) + "\" -sdk \"" + fs::to_text(env->sdk) + "\" -Onone main.swift -o Program.exe\r\n");
+    // swiftc links with the MSVC linker: it is run where Visual Studio's environment is set. The standard library is linked in
+    // (-static-stdlib): the program then needs none of the Swift runtime's DLLs, which a toolchain unpacked without its runtime
+    // package lacks (swiftSwiftOnoneSupport.dll: every program stopped at load with 0xC0000135)
+    fs::write_text(folder / "build.cmd", "@echo off\r\ncall \"" + fs::to_text(env->vcvars) + "\" >nul 2>&1\r\n\"" + fs::to_text(env->swiftc) + "\" -sdk \"" + fs::to_text(env->sdk) + "\" -Onone -static-stdlib main.swift -o Program.exe\r\n");
     process::ProcessSpec spec;
     spec.argv = {"cmd.exe", "/c", fs::to_text(folder / "build.cmd")};
     spec.cwd = folder;

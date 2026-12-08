@@ -165,6 +165,9 @@ CB_TEST("decompile.conventions.names_round_trip", [] {
     CB_CHECK_EQ(name_of(Convention::Thiscall, Distance::Far), "__thiscall");   // no near/far form
     CB_CHECK_EQ(name_of(Convention::Interrupt), "__int16");
     CB_CHECK_EQ(name_of(Convention::InterruptKeepDs), "__int16keepds");
+    CB_CHECK_EQ(name_of(Convention::LongShift, Distance::Far), "__lshift16far");
+    CB_CHECK(parse("__lshift16near") == (Parsed{Convention::LongShift, Distance::Near}));
+    CB_CHECK(mentions("LONG __lshift16far sub_1_03BA();", Convention::LongShift));
     CB_CHECK(parse("__stdcall16far") == (Parsed{Convention::Stdcall, Distance::Far}));
     CB_CHECK(parse("__regcall") == (Parsed{Convention::Regcall, Distance::Flat}));
     CB_CHECK(!parse("__cdecl16").has_value());

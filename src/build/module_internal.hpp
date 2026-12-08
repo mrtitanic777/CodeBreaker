@@ -138,6 +138,8 @@ bool leaves_ds(const std::vector<decompile::describe::Insn>& ins, const std::set
 bool loads_own_ds_before(const std::vector<decompile::describe::Insn>& ins, std::size_t k, const std::set<std::int64_t>& own_data_loads);
 // Where a self-loading KERNEL cuts its own code segment after start-up: GlobalReAlloc of CS to `mov cx, size`.
 std::optional<std::uint32_t> resident_limit_of(ByteView code);
+// Whether a body's C reads the AX it came with only to hand it back as its result (a loop that may not run: no argument).
+bool ax_only_handed_back(std::string_view body);
 // Functions whose C cannot say what the original passes or returns in a register: {name: why}.
 std::map<std::string, std::string> registers_c_cannot_carry(const formats::ne::Module& ne, const Segments& segs, const Places& at,
                                                             const std::map<std::string, std::string>& texts);

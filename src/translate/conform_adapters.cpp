@@ -287,6 +287,12 @@ Outcome ca_java_cpp03(Job& job) {
         for (const auto& [reason, count] : done.declined) why.push_back(std::format("{} x{}", reason, count));
         return {Verdict::Refused, "declined: " + ca_join(why)};
     }
+    {   // a part the writer itself could not write (a CBJ-GAP: the body throws) is a refusal too, with the ledger's reason
+        std::vector<std::string> why;
+        for (const java::ledger::Event& e : done.ledger.events())
+            if (e.rule == "untranslated") why.push_back(e.message);
+        if (!why.empty()) return {Verdict::Refused, "declined: " + ca_join(why)};
+    }
     {   // the console runtime's System.out writes nothing: the copy this program is built with prints (runtime/cpp03/host_stdout.inc)
         const stdfs::path header = out / "JavaRT.h";
         std::string text = fs::read_text(header);
@@ -299,7 +305,12 @@ Outcome ca_java_cpp03(Job& job) {
         text.replace(begin, to + last.size() - begin, text::replace_all(fs::read_text(job.config_root() / "translate" / "runtime" / "cpp03" / "host_stdout.inc"), "\r\n", "\n"));
         fs::write_text(header, text);
     }
-    fs::write_text(out / "conform_driver.cpp", "#include \"stdafx.h\"\n#include \"JavaRT.h\"\n#include \"" + job.program.main + ".h\"\nint main() {\n    " + job.program.main + "::main(JArray<JavaString>(0));\n    return 0;\n}\n");
+    // the classes' static initialisers run first, as the converter's own start-up does (cbj_init.cpp: cbj_initAll, in dependency
+    // order): without it a static whose initialiser is no constant read as zero (`static int b = a * 2;` printed 0)
+    const bool init_all = ca_file(out / "cbj_init.h");
+    fs::write_text(out / "conform_driver.cpp", "#include \"stdafx.h\"\n#include \"JavaRT.h\"\n" + std::string(init_all ? "#include \"cbj_init.h\"\n" : "") +
+                                                   "#include \"" + job.program.main + ".h\"\nint main() {\n" + (init_all ? "    cbj_initAll();\n" : "") + "    " +
+                                                   job.program.main + "::main(JArray<JavaString>(0));\n    return 0;\n}\n");
     std::vector<std::string> argv = {fs::to_text(cxx->exe), "-std=c++03", "-w", "-O0", "-iquote", fs::to_text(out), "-o", fs::to_text(out / "program.exe")};
     for (const stdfs::directory_entry& e : stdfs::directory_iterator(out))
         if (e.path().extension() == ".cpp") argv.push_back(fs::to_text(e.path()));

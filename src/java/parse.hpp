@@ -17,6 +17,8 @@
 #include <optional>
 #include <string_view>
 
+#include <vector>
+
 #include "java/ir.hpp"
 
 namespace cb::java::parse {
@@ -31,5 +33,10 @@ ir::JClass parse_source(std::string_view source, const std::optional<std::filesy
 
 // The same for a file (read as UTF-8, bad bytes replaced, line ends normalised). IoError when it cannot be read.
 ir::JClass parse_file(const std::filesystem::path& path);
+
+// The top-level type and every member type it holds (a nested class, interface or enum, at any depth), each a class of its
+// own under its simple name; a record among them is left out. The top-level type comes first.
+std::vector<ir::JClass> parse_source_all(std::string_view source, const std::optional<std::filesystem::path>& source_path = std::nullopt);
+std::vector<ir::JClass> parse_file_all(const std::filesystem::path& path);
 
 }  // namespace cb::java::parse

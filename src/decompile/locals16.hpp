@@ -22,6 +22,7 @@
 
 #include <map>
 #include <string>
+#include <string_view>
 
 #include "core/json_fwd.hpp"
 #include "decompile/structs16.hpp"
@@ -40,5 +41,23 @@ std::string result_name(std::string_view function);
 std::map<std::string, std::string> plan(const Json& doc, const ImportNames& imports, const structs16::ParamTypes* params = nullptr);
 // The plan applied to the document; how many.
 int name(Json& doc, const ImportNames& imports, const structs16::ParamTypes* params = nullptr);
+
+// {import symbol (USER_66): the SDK header's result type (HDC)}
+using ResultTypes = std::map<std::string, std::string>;
+
+// The SDK's handle types a variable is declared with (HWND, HDC, HANDLE, GLOBALHANDLE, ATOM: a word; BOOL, HFILE: an int), else "".
+// The plain spelling, without FAR or const; "" for any other type (a pointer, a DWORD, a WORD the SDK does not name).
+std::string sdk_variable_type(std::string_view sdk_type);
+
+// {variable: SDK type} for the function's locals and parameters of one word (nothing changed), by the same evidence as plan():
+//
+//   what it holds        every value assigned to it, but a number, is the result of Windows functions of one handle type (GetDC: HDC)
+//   what it is passed as every pass of it to a Windows function called by its prototype is at that type
+//
+// The two must not disagree. A variable the decompiler made signed (int) and the type is a word (unsigned) is typed only where every
+// use of it is the same code either way: assigned, assigned to a word, passed, returned, compared for (in)equality, tested, cast to a
+// word -- never compared for order, divided, shifted or widened. The source form writes the declarations so (build/source_form), where
+// the image wmake links from it is checked to be the same.
+std::map<std::string, std::string> types(const Json& doc, const ResultTypes& results, const structs16::ParamTypes* params = nullptr);
 
 }  // namespace cb::decompile::locals16

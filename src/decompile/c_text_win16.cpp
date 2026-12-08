@@ -177,6 +177,7 @@ struct Item16 {
     std::shared_ptr<const globals16::Arrays> ds_arrays;   // ... and its arrays
     std::shared_ptr<const structs16::Structs> structs;    // ... and the structures behind its tables
     std::shared_ptr<const structs16::ParamTypes> param_types;   // the SDK's parameter types of the imports called by prototype
+    std::shared_ptr<const std::map<std::string, std::string>> result_types;   // the SDK's result types of the imports
     std::int64_t ds_size = 0;
     std::shared_ptr<const std::map<std::string, std::string>> import_names;   // {import symbol: its real name}
     std::shared_ptr<const calls16::Signatures> pascal_calls;                  // the imports called in the SDK's order
@@ -216,6 +217,7 @@ Written16 w16_write(Services& services, const SegmentImages& images, const std::
     facts.ds_arrays = item.ds_arrays;
     facts.structs = item.structs;
     facts.param_types = item.param_types;
+    facts.result_types = item.result_types;
     facts.ds_size = item.ds_size;
     facts.import_names = item.import_names;
     facts.pascal_calls = item.pascal_calls;
@@ -313,6 +315,7 @@ struct Compile16 {
     std::shared_ptr<const calls16::Signatures> sdk_declared;
     std::shared_ptr<const std::set<std::string>> called_inside;
     std::shared_ptr<const structs16::ParamTypes> param_types;
+    std::shared_ptr<const std::map<std::string, std::string>> result_types;
     std::shared_ptr<const structs16::Structs> structs;
     std::shared_ptr<const calls16::ConstantName> constant_names;
     std::shared_ptr<const std::function<std::optional<std::string>(std::string_view, std::int64_t)>> result_names;
@@ -502,6 +505,12 @@ void Compile16::decide_imports() {
             }
         param_types = std::make_shared<const structs16::ParamTypes>(std::move(params));
     }
+    {   // (the result types the SDK declares the imports with, whatever order they are called in: locals16::types)
+        std::map<std::string, std::string> results;
+        for (const auto& [symbol, declared] : d.import_declared)
+            if (!declared.returns.empty()) results.emplace(symbol, declared.returns);
+        result_types = std::make_shared<const std::map<std::string, std::string>>(std::move(results));
+    }
 }
 
 // The structures behind the data segment's tables of handles, and the names the calls are written with.
@@ -552,6 +561,7 @@ void Compile16::make_items() {
         item.ds_arrays = ds_arrays;
         item.structs = structs;
         item.param_types = param_types;
+        item.result_types = result_types;
         item.ds_size = ds_size;
         item.import_names = import_names;
         item.pascal_calls = pascal_calls;
@@ -794,6 +804,7 @@ void Compile16::collect_texts() {
         selector_structs.insert(selector_structs.end(), found.selector_decls.begin(), found.selector_decls.end());
         m.made.add(name, body, static_cast<std::uint64_t>(va));
         if (!found.local_names.empty()) m.local_names[name] = found.local_names;
+        if (!found.local_types.empty()) m.local_types[name] = found.local_types;
         data_bytes.insert(found.data_bytes_named.begin(), found.data_bytes_named.end());
         for (const std::string& c : found.constants_named)
             if (const auto v = d.constant_value ? d.constant_value(c) : std::nullopt) m.constants[c] = *v;
@@ -919,6 +930,11 @@ void Compile16::declare_imports() {
         if (const auto sig = pascal_calls->find(nm); sig != pascal_calls->end()) {   // (called the SDK's way: calls16)
             decls.push_back(calls16::declaration(nm, sig->second));
             m.pascal_imports.insert(nm);
+            if (const auto declared = d.import_declared.find(nm); declared != d.import_declared.end()) {
+                std::vector<std::string> types;
+                for (const auto& [type, pname] : declared->second.parameters) types.push_back(type);
+                m.import_sdk[nm] = {declared->second.returns, std::move(types)};
+            }
         } else {
             decls.push_back("extern uint4 __far __stdcall " + nm + "();");
         }
@@ -956,6 +972,8 @@ void Compile16::declare_functions() {
     }
     for (const std::string& n : order_now)
         if (headings.at(n)->fastcall) decls.push_back("#ifdef __WATCOMC__\n#pragma aux (codebreaker_fastcall) " + n + ";\n#endif");
+        else if (conventions::mentions(headings.at(n)->declaration, conventions::Convention::LongShift))
+            decls.push_back("#ifdef __WATCOMC__\n#pragma aux (codebreaker_lshift) " + n + ";\n#endif");
 }
 
 // The helpers the code calls, which the module defines.

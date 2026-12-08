@@ -242,6 +242,14 @@ CB_TEST("verify.isolated16.what_a_difference_says", [] {
     CB_CHECK_EQ(gate_difference(a, c).value(), "leaves in the data segment: original [0006=2, 0008=none], ours [0006=3, 0008=4]");
     a.data.clear();
     c.data.clear();
+    // a far pointer to one of the module's own functions is the function it names (where it sits differs in a rebuild)
+    a.code_pointers = {{0x10 * 2, "WNDPROC"}};
+    c.code_pointers = {{0x10 * 2, "WNDPROC"}};
+    CB_CHECK(!gate_difference(a, c).has_value());
+    c.code_pointers = {{0x10 * 2, "OTHER"}};
+    CB_CHECK_EQ(gate_difference(a, c).value(), "stores pointers to functions: original [DS:0010=&WNDPROC], ours [DS:0010=&OTHER]");
+    a.code_pointers.clear();
+    c.code_pointers.clear();
     a.far = {{0x5000, std::uint8_t{7}}};
     CB_CHECK_EQ(gate_difference(a, c).value(), "leaves through a far pointer: original [5000=7], ours [5000=none]");
     a.far.clear();

@@ -214,6 +214,7 @@ cli::Command ModuleBuilder::command() const {
          cli::Option{"--out", "", "where the build goes (default: the module's project folder, build)", cli::Arg::Value, "DIR"},
          cli::Option{"--no-run", "", "do not call the built module's exports in the emulator", cli::Arg::Flag},
          cli::Option{"--check-source", "", "make the module's source form with OpenWatcom's wmake, alone, and compare the image", cli::Arg::Flag},
+         cli::Option{"--diverge", "", "these functions (the build's names, comma-separated) as C whatever is kept for them, run beside the original again; each input one differs on is written whole, both sides, to diverge/NAME.txt beside the image", cli::Arg::Value, "NAMES"},
          cli::Option{"--engine", "", "accepted, as the old command line had it; the direct path is the one taken", cli::Arg::Flag},
          cli::Option{"--no-engine", "", "accepted, as the old command line had it; the direct path is the one taken", cli::Arg::Flag}},
         [this](const cli::Args& args) {
@@ -221,6 +222,13 @@ cli::Command ModuleBuilder::command() const {
             const std::vector<std::string> names = args.values("module");
             const std::optional<std::string> out = args.value("out");
             const bool call = !args.flag("no-run");
+            // (--diverge: what CB_FORCE_C and CB_DIVERGE ask, for this command alone)
+            std::optional<fs::ScopedEnv> force_c, diverge;
+            if (const std::optional<std::string> d = args.value("diverge")) {
+                const std::optional<std::string> forced = env::get("CB_FORCE_C");
+                force_c.emplace("CB_FORCE_C", forced && !forced->empty() ? *forced + "," + *d : *d);
+                diverge.emplace("CB_DIVERGE", *d);
+            }
             std::map<std::string, std::optional<stdfs::path>> where_of;
             std::map<std::string, stdfs::path> originals;
             for (const std::string& name : names) {

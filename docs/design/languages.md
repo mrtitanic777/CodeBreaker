@@ -416,21 +416,20 @@ is written as it is. The emitter writes out what F# does differently.
 
 ## Scoreboard
 
-A full run of `codebreaker translate conform` on the 73-program corpus, from the 2026-11-29 build (the notes of 3.0.0). The back ends
-have not been measured again since. "Wired from" is the source languages whose programs the back end takes in the suite. A program a
+A full run of `codebreaker translate conform` on the 73-program corpus, measured 2026-12-07 (d8a22136b). "Wired from" is the source languages whose programs the back end takes in the suite. A program a
 back end is not wired for is not a failure. Counts are programs.
 
 | Back end | Wired from | Programs | Agree | Refused | Wrong | Do not compile |
 |---|---|---:|---:|---:|---:|---:|
 | C | Java, C# | 50 | 33 | 17 | 0 | 0 |
-| C++03 | Java | 30 | 8 | 0 | 6 | 16 |
-| C++17 | Java, C#, Python | 60 | 56 | 3 | 0 | 1 |
+| C++03 | Java | 30 | 16 | 14 | 0 | 0 |
+| C++17 | Java, C#, Python | 60 | 57 | 3 | 0 | 0 |
 | C# | Java, C# | 50 | 48 | 2 | 0 | 0 |
 | Java | C, C# | 33 | 15 | 18 | 0 | 0 |
 | Go | Java, C, C# | 63 | 26 | 37 | 0 | 0 |
 | Rust | Java, C, C# | 63 | 30 | 33 | 0 | 0 |
 | Pascal | Java, C#, C | 63 | 8 | 55 | 0 | 0 |
-| VB.NET | Java, C#, C | 63 | 12 | 49 | 0 | 2 |
+| VB.NET | Java, C#, C | 63 | 14 | 49 | 0 | 0 |
 | VB6 | C#, C | 33 | skipped: no VB6 compiler here | — | — | — |
 | F# | C#, C | 33 | 10 | 23 | 0 | 0 |
 | Kotlin | Java, C# | 50 | 24 | 26 | 0 | 0 |
@@ -444,14 +443,18 @@ back end is not wired for is not a failure. Counts are programs.
 
 The programs column is the sum of the four counts.
 
-A `wrong` or a program that does not compile is a defect to fix, not a gap.
+A `wrong` or a program that does not compile is a defect to fix, not a gap. There are none: every back end agrees or refuses
+with its reason.
 
-- **C++03 has most of them** (6 wrong, 16 that do not compile). It is the Xbox 360 lane's writer, run on the Java lane's own
-  converter with the program's frozen L2. Those are that lane's own findings, left alone.
-- **An earlier run** of the suite (2026-11-29, 55 programs, 3 wrong and 11 that did not compile) traced them to static initialisers,
-  an abstract call, integer overflow, nested and inner classes, `java.util.function` types, enums in a switch, records, generics,
-  `String.join`, `Arrays.copyOf` and `Array.clone()`.
-- **Others:** C++17 has one program that does not compile and VB.NET two.
+- **C++03** is the Xbox 360 lane's writer, run on the Java lane's own converter with the program's frozen L2. On 2026-11-29 it had 6
+  wrong and 16 that did not compile. The converter now declines what it cannot write (a member type it has no form for, a generic
+  method, a runtime static it lacks, a body it could not translate), and its runtime does what Java does (`Arrays`, `String.join`,
+  `clone()`, `s += number`, `MIN_VALUE / -1`, shift counts, static initialisers before `main`). A static member type (a nested static
+  class, interface or enum) is a class of its own; most of its refusals are lambdas, generics, records, inner classes and an
+  interface's default methods.
+- **Swift** printed nothing on 2026-12-07 until its programs linked the standard library in: the restored toolchain lacks the
+  runtime's DLLs.
+- **C++17** (`System.Object`) and **VB.NET** (two loops declaring the same name) had the last programs that did not compile.
 
 ### Fixed because the suite found it
 

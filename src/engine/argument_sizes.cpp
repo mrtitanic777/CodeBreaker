@@ -9,6 +9,7 @@
 #include "build/flat_thunk.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
+#include "core/text.hpp"
 #include "decompile/describe.hpp"
 #include "formats/ne.hpp"
 #include "formats/pe.hpp"
@@ -136,12 +137,43 @@ private:
                 found = nullptr;
             }
         }
+        if (!found) {
+            // (else a module of the product whose own name is the one asked for, whatever its file is called: Windows 1.01's display
+            // drivers are CGA.DRV, EGAHIRES.DRV, ..., each module DISPLAY, and its USER's DISPLAY.102 -- SetCursor, `retf 4` -- was read as
+            // removing nothing: the gate's run of every function that calls it unwound into the wrong return address)
+            for (const auto& [path, own] : named_modules()) {
+                if (own != name) continue;
+                try {
+                    found = std::make_shared<formats::ne::Module>(formats::ne::Module::open_file(path));
+                    file_of_[name] = kit_lower(fs::to_text(path.filename()));
+                    break;
+                } catch (const Error&) {
+                    found = nullptr;
+                }
+            }
+        }
         return modules_[name] = found;
+    }
+
+    // Each 16-bit module of the product, by path, with the name it gives itself (capitals), read once.
+    const std::vector<std::pair<stdfs::path, std::string>>& named_modules() {
+        if (named_) return *named_;
+        named_.emplace();
+        for (const base::Corpus::Executable& e : corpus_.executables()) {
+            if (e.lane != base::Lane::Ne) continue;
+            try {
+                const std::vector<formats::ne::Name> names = formats::ne::Module::open_file(e.path).resident_names();
+                if (!names.empty()) named_->emplace_back(e.path, text::upper(names.front().name));
+            } catch (const Error&) {   // (not a module that reads: not one to find)
+            }
+        }
+        return *named_;
     }
 
     base::Corpus& corpus_;
     std::map<std::string, std::shared_ptr<const formats::ne::Module>> modules_;
     std::map<std::string, std::string> file_of_;
+    std::optional<std::vector<std::pair<stdfs::path, std::string>>> named_;
 };
 
 }  // namespace
@@ -169,7 +201,9 @@ struct ArgumentSizes::Impl {
     aa::Win16Memory& m16() {
         if (!memory16) {
             // One table per product, and per way of reading it: USER.171 is not the same function in every Windows.
-            const std::string scope = corpus.current() + ":" + kit_lower(fs::to_text(corpus.root()));
+            // (and per way of finding the module that answers: "2" finds a driver by the name it gives itself, and what the first way could
+            // not find -- every DISPLAY export of Windows 1.01, whose display drivers are CGA.DRV, EGAHIRES.DRV, ... -- is not kept as unknown)
+            const std::string scope = "2:" + corpus.current() + ":" + kit_lower(fs::to_text(corpus.root()));
             memory16 = symbols::win16_memory(kb, scope);
         }
         return *memory16;

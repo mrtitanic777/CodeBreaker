@@ -480,8 +480,8 @@ CB_TEST("emulate.windows16.heap_blocks_are_distinct_selectors_over_real_windows"
     Heaps heaps(*machine);
     const std::uint16_t a = heaps.alloc_heap(), b = heaps.alloc_heap(0x2000);
     CB_CHECK(a != b);
-    CB_CHECK_EQ(a, selector(kGdtSlots - 8));
-    CB_CHECK_EQ(b, selector(kGdtSlots - 9));
+    CB_CHECK_EQ(a, selector(kHeapTop - 8));
+    CB_CHECK_EQ(b, selector(kHeapTop - 9));
     CB_CHECK_EQ(heaps.blocks().at(a).base, kHeapBase);
     CB_CHECK_EQ(heaps.blocks().at(b).base, kHeapBase + kHeapStride);
     CB_CHECK_EQ(heaps.blocks().at(b).size, 0x2000u);

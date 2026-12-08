@@ -122,7 +122,19 @@ std::vector<ir::JClass> Conversion::parse_all() {
     std::vector<ir::JClass> classes;
     for (const stdfs::path& path : paths) {
         try {
-            classes.push_back(parse::parse_file(path));
+            // a file's member types are classes of their own (a nested class whose simple name another class has already is
+            // left out: the outputs are named by simple name; the back end declines what uses it)
+            std::vector<ir::JClass> file = parse::parse_file_all(path);
+            for (std::size_t i = 0; i < file.size(); ++i) {
+                ir::JClass& c = file[i];
+                const bool taken = std::ranges::any_of(classes, [&](const ir::JClass& had) { return had.name == c.name; });
+                if (i > 0 && taken) {   // (the top-level type, first, is kept as it always was)
+                    summary_.ledger.add(fs::to_text(path.filename()), Category::Error, "member type " + c.name + " has the simple name of another class: not written",
+                                        {.severity = Severity::High, .source = "pipeline", .rule = "untranslated"});
+                    continue;
+                }
+                classes.push_back(std::move(c));
+            }
         } catch (const Error& e) {   // one bad file does not abort the conversion
             const std::string name = fs::to_text(path.filename());
             say(std::format("[parse] FAIL {}: {}", name, e.what()));

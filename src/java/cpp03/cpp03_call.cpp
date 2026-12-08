@@ -13,6 +13,24 @@ namespace ownership = cb::java::emit::ownership;
 namespace typemap = cb::java::typemap;
 using detail::class_type;
 
+namespace {
+
+// Whether the runtime prelude's `namespace holder { .. }` (JavaRT.h: Arrays, String, Integer ..) declares `name`. nullopt when
+// the prelude holds no such namespace (or none is loaded): then nothing is known either way.
+std::optional<bool> prelude_declares(std::string_view prelude, std::string_view holder, std::string_view name) {
+    const std::string open = "\nnamespace " + std::string(holder) + " {";
+    const std::size_t at = prelude.find(open);
+    if (at == std::string_view::npos) return std::nullopt;
+    const std::size_t end = prelude.find("\n}", at + open.size());
+    const std::string_view block = prelude.substr(at, end == std::string_view::npos ? std::string_view::npos : end - at);
+    const std::string call = std::string(name) + "(";
+    for (std::size_t p = block.find(call); p != std::string_view::npos; p = block.find(call, p + 1))
+        if (p > 0 && (block[p - 1] == ' ' || block[p - 1] == '\t' || block[p - 1] == '*' || block[p - 1] == '&')) return true;
+    return false;
+}
+
+}  // namespace
+
 Code Writer::write_call(const ir::Node& e, const ir::Call& c) {
     const ir::SymP& s = c.sym;
     if (!s || s->kind != ir::SymKind::Method)
@@ -72,6 +90,11 @@ Code Writer::write_call(const ir::Node& e, const ir::Call& c) {
             const std::string holder = (tt && tt->kind() == "class") ? tt->simple() : owner;
             if (!typemap::runtime_headers().contains(holder) && !typemap::javart_statics().contains(holder))
                 throw Decline("library static call " + holder + "." + s->name);
+            // a static the prelude's own namespace for the class does not have (String.join, before the runtime had it) would not
+            // compile: declined, as a class the runtime lacks is
+            if (typemap::javart_statics().contains(holder))
+                if (const auto declared = prelude_declares(ctx_.runtime_header("JavaRT"), holder, method_name); declared && !*declared)
+                    throw Decline("library static call " + holder + "." + s->name + " (the runtime has none)");
             return {holder + "::" + method_name + "(" + arg_text + ")", ret_t};   // as written: ARBVertexBufferObject::
         }
         return {owner + "::" + method_name + "(" + arg_text + ")", ret_t};

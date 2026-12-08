@@ -273,6 +273,18 @@ public:
 	JavaString operator+(char v) const { return JavaString((const std::string&)*this + std::string(1, v)); }
 	// a Java char (unsigned char) appends the character, not its number (it would promote to operator+(int))
 	JavaString operator+(unsigned char v) const { return JavaString((const std::string&)*this + std::string(1, (char)v)); }
+	// Java `s += <primitive>` appends the value's text, as `s = s + v` does: std::string's own += would take an int as a
+	// character code (`acc += i` appended '\0'..'\4' where Java appends "01234"). The string forms stay std::string's.
+	using std::string::operator+=;
+	JavaString& operator+=(int v) { return *this = *this + v; }
+	JavaString& operator+=(long v) { return *this = *this + v; }
+	JavaString& operator+=(long long v) { return *this = *this + v; }
+	JavaString& operator+=(unsigned v) { return *this = *this + v; }
+	JavaString& operator+=(double v) { return *this = *this + v; }
+	JavaString& operator+=(float v) { return *this = *this + v; }
+	JavaString& operator+=(signed char v) { return *this = *this + v; }
+	JavaString& operator+=(char v) { push_back(v); return *this; }
+	JavaString& operator+=(unsigned char v) { push_back((char)v); return *this; }
 	// NOTE: deliberately NO operator+(bool)/(const char*)/(std::string) -- a `const char*` literal converts
 	// to bool, which would make `s + "literal"` ambiguous against the free std::operator+(string,const char*).
 	// String concatenation with a bool is handled by the JCat lowering (which has its own bool overload).

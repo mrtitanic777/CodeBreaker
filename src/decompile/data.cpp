@@ -791,6 +791,12 @@ Data data16(const ne::Module& module, const Names16& names, const std::set<std::
     std::vector<std::uint32_t> cut_offsets;
     for (const auto& [offset, name] : cuts)
         cut_offsets.push_back(offset);
+    // (what the file does not hold -- the zeros past its bytes, up to the segment's size -- is left uninitialized, after the rest: the
+    // original's file holds 0x8F6 of PAINT's 0x1166, and written out as zeros they made the rebuilt PAINT 2 KB longer. From a word, as
+    // the compiler's uninitialized data starts on one; not where an export cuts the segment past it)
+    const std::uint32_t bss = (static_cast<std::uint32_t>(blob.size()) + 1) & ~1u;
+    const bool tail = bss + 2 <= size && (cut_offsets.empty() || cut_offsets.back() < bss);
+    if (tail) cut_offsets.push_back(bss);
     d.pieces = cut_at(cut_pieces(blob, size, fixups.pointers), cut_offsets);
     for (const auto& [offset, name] : cuts)
         d.cuts[offset] = identifier(name);
@@ -799,6 +805,11 @@ Data data16(const ne::Module& module, const Names16& names, const std::set<std::
     std::uint32_t start = 0;
     cut_offsets.push_back(size);
     for (const std::uint32_t at : cut_offsets) {
+        if (tail && start == bss) {
+            parts.push_back(std::format("/* the segment's last 0x{:x} bytes: none in the file, zero when it loads */\nBYTE codebreaker_data_zeros[0x{:x}];", at - start, at - start));
+            start = at;
+            continue;
+        }
         std::vector<Piece> part;
         for (const Piece& piece : d.pieces) {
             if (start <= offset_of(piece) && offset_of(piece) < at)

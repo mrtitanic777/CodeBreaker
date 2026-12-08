@@ -1,6 +1,6 @@
 modernlib|03|desugar	5
-modernlib|03|0|body|Library.filter	["JList<JObject> out = JList<JObject>();", "for (Iterator<JObject> cbj_it1 = xs.iterator(); cbj_it1.hasNext(); ) {", "\tJObject x = cbj_it1.next();", "\tif(keep.test(x)) {", "\t\tout.add(x);", "\t}", "}", "return out;"]
-modernlib|03|1|body|Library.map	["JList<JObject> out = JList<JObject>();", "for (Iterator<JObject> cbj_it2 = xs.iterator(); cbj_it2.hasNext(); ) {", "\tJObject x = cbj_it2.next();", "\tout.add(f.apply(x));", "}", "return out;"]
+modernlib|03|0|body|Library.filter	["JList<JObject> out = JList<JObject>();", "for (Iterator* cbj_it1 = xs.iterator(); cbj_it1->hasNext(); ) {", "\tJObject x = cbj_it1->next();", "\tif(keep.test(x)) {", "\t\tout.add(x);", "\t}", "}", "return out;"]
+modernlib|03|1|body|Library.map	["JList<JObject> out = JList<JObject>();", "for (Iterator* cbj_it2 = xs.iterator(); cbj_it2->hasNext(); ) {", "\tJObject x = cbj_it2->next();", "\tout.add(f.apply(x));", "}", "return out;"]
 modernlib|03|2|body|Library.category	null
 modernlib|03|3|body|Library.findPair	["int found = -1;", "for (int r = 0; r < grid.length; r++) {", "\t{", "\t\tfor (int c = 0; c < grid[r].length; c++) {", "\t\t\tif(grid[r][c] < 0) {", "\t\t\t\tgoto outer_cont;", "\t\t\t}", "\t\t\tif(grid[r][c] == target) {", "\t\t\t\tfound = r * 10 + c;", "\t\t\t\tgoto outer_brk;", "\t\t\t}", "\t\t}", "\t}", "\touter_cont:;", "}", "outer_brk:;", "return found;"]
 modernlib|03|4|body|Library.parse	["{", "\tint cbjFin1 = 0;", "\tint cbjRet1;", "\ttry {", "\t\ttry {", "\t\t\tcbjRet1 = Integer::parseInt(s);", "\t\t\tcbjFin1 = 1; goto cbjFinally1;", "\t\t} catch (NumberFormatException*) {", "\t\t\tcbjRet1 = -1;", "\t\t\tcbjFin1 = 1; goto cbjFinally1;", "\t\t}", "\t} catch (...) {", "\t\tSystem::out.println(JavaString(((JCat() + \"parsed \" + s))._s));", "\t\tthrow;", "\t}", "\tcbjFinally1:;", "\t{", "\t\tSystem::out.println(JavaString(((JCat() + \"parsed \" + s))._s));", "\t}", "\treturn cbjRet1;", "}"]
@@ -19,7 +19,7 @@ modernlib|03|16|array_items|NoSuchClass	null
 modernlib|03|17|enum_args|NoSuchClass	null
 modernlib|03|18|instance_inits|NoSuchClass	null
 modernlib|03|19|static_blocks|NoSuchClass	null
-modernlib|03|counts	[4, 2, {"switch": 1, "expression": 1, "not found": 1, "ctor not found": 1}, {"switch on a string": 1, "expression Lambda": 1}, ["Library"]]
+modernlib|03|counts	[4, 2, {"switch": 1, "method": 1, "not found": 1, "ctor not found": 1}, {"switch on a string": 1, "method Priced.price not found": 1}, ["Book", "Genre", "Item", "Ledger", "Library", "Magazine", "Priced"]]
 modernlib|03|ledger	[]
 modernlib|17|0|body|Library.filter	["JList<JObject> out = JList<JObject>();", "for (JObject x : xs) {", "\tif(keep.test(x)) {", "\t\tout.add(x);", "\t}", "}", "return out;"]
 modernlib|17|1|body|Library.map	["JList<JObject> out = JList<JObject>();", "for (JObject x : xs) {", "\tout.add(f.apply(x));", "}", "return out;"]
@@ -41,5 +41,5 @@ modernlib|17|16|array_items|NoSuchClass	null
 modernlib|17|17|enum_args|NoSuchClass	null
 modernlib|17|18|instance_inits|NoSuchClass	null
 modernlib|17|19|static_blocks|NoSuchClass	null
-modernlib|17|counts	[4, 2, {"switch": 1, "expression": 1, "not found": 1, "ctor not found": 1}, {"switch on a string": 1, "expression Lambda": 1}, ["Library"]]
+modernlib|17|counts	[4, 2, {"switch": 1, "method": 1, "not found": 1, "ctor not found": 1}, {"switch on a string": 1, "method Priced.price not found": 1}, ["Book", "Genre", "Item", "Ledger", "Library", "Magazine", "Priced"]]
 modernlib|17|ledger	[]

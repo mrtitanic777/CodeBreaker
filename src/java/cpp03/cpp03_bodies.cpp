@@ -74,6 +74,8 @@ Bodies::Bodies(Context& ctx, Arena& arena, std::span<ir::Node* const> units, Dia
             const auto* c = ir::get<ir::ClassDecl>(type);
             if (c == nullptr) throw Decline("a unit holding something that is no class");
             decls_.emplace(c->name.value_or("None"), type);   // the first class of a name wins
+            decline_interface_bodies(*c);
+            index_member_types(*c);
         }
     }
     std::set<std::string, std::less<>> qualified;
@@ -82,6 +84,48 @@ Bodies::Bodies(Context& ctx, Arena& arena, std::span<ir::Node* const> units, Dia
         if (q && !q->empty()) qualified.insert(*q);
     }
     ctx_.set_program_classes(std::move(qualified));
+}
+
+// A class's member types: a static one (a static class, an interface, an enum) is a class of its own here, under its simple
+// name, as the converter's parser reads it (parse_source_all). What C++03 has no form for is declined, not dropped: an inner
+// class (it holds its outer instance), a generic class (no template is written for it), a record.
+void Bodies::index_member_types(const ir::ClassDecl& outer) {
+    const bool outer_interface = outer.kind && *outer.kind == "interface";
+    for (const ir::Node* member : outer.members) {
+        const auto* nested = ir::get<ir::ClassDecl>(member);
+        if (nested == nullptr) continue;
+        const std::string kind = nested->kind.value_or("class");
+        const bool is_static = kind == "interface" || kind == "enum" || outer_interface || std::ranges::find(nested->mods, "static") != nested->mods.end();
+        std::string why;
+        if (kind == "record") why = "a record";
+        else if (!nested->typeparams.empty() || !nested->tparams.empty()) why = "a generic class";
+        else if (!is_static) why = "an inner class (it holds its outer instance)";
+        if (!why.empty()) {
+            count(declined_, "a member type");
+            count(reasons_, "a member type (" + nested->name.value_or("?") + "): " + why + ", which C++03 does not write");
+            continue;
+        }
+        decls_.emplace(nested->name.value_or("None"), member);
+        decline_interface_bodies(*nested);
+        index_member_types(*nested);
+    }
+}
+
+// An interface is written as a header of pure virtuals: a method with a body there (a default or a static method) has no
+// place, and the program would not link. Declined, one each.
+void Bodies::decline_interface_bodies(const ir::ClassDecl& cls) {
+    if (!cls.kind || *cls.kind != "interface") return;
+    for (const ir::Node* member : cls.members) {
+        const auto* m = ir::get<ir::MethodDecl>(member);
+        if (m == nullptr) continue;
+        const bool has_body = std::visit([](const auto& b) {
+            if constexpr (std::is_same_v<std::decay_t<decltype(b)>, ir::Node*>) return b != nullptr;
+            else return !b.empty();
+        }, m->body);
+        if (!has_body) continue;
+        count(declined_, "an interface method");
+        count(reasons_, "an interface method with a body (" + cls.name.value_or("?") + "." + m->name.value_or("?") + "): an interface is written as pure virtuals");
+    }
 }
 
 std::vector<std::string> Bodies::class_names() const {
@@ -263,6 +307,12 @@ std::optional<std::vector<std::string>> Bodies::body(const jir::JClass& cls, con
     if (m == nullptr) {
         count(declined_, "not found");
         last_decline_ = "the method is not in the lowered units";
+        return std::nullopt;
+    }
+    if (const auto* md = ir::get<ir::MethodDecl>(m); md != nullptr && !md->tparams.empty()) {
+        // a generic method (`static <T> T identity(T x)`): the converter's class model has no template for it
+        count(declined_, "generic");
+        count(reasons_, "a generic method (" + method.name + "): no template is written for its type parameters");
         return std::nullopt;
     }
     Lines lines;
