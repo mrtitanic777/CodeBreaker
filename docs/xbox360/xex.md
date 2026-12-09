@@ -45,8 +45,8 @@ tools\build_native.cmd cb
 There is no separate `xex.exe` and no setting for one. `codebreaker xex <command>` runs its command line in the same process.
 
 The parsing and the basefile (`xex_file`, `basefile`, LZX decoding, the crypto) are the reader, `src/formats/xex/reader.cmake`.
-It is compiled into `cb_xex` and into the recompiled-game runtime (the setting `xbox360_runtime`), whose loader has no parser of
-its own.
+It is compiled into `cb_xex`. The recompiled-game runtime has no XEX reader: CodeBreaker writes each module's image into the
+project's source (runtime contract 3, [Runtime](runtime.md)).
 
 `test_lzxenc` and `test_sign` in `src/formats/xex/tools` are byte-identity harnesses to run by hand. They need sample files kept
 outside the repository (`src/formats/xex/_re/`, which Git ignores).
@@ -78,12 +78,15 @@ address.
 The `remove-limits` options: `a` all, `m` media, `r` region, `z` media ID, `b` bounding path, `d` device ID, `l` minimum library
 version.
 
-Every write produces the canonical file, checked against retail games, homebrew and console system files.
+Writes were compared with retail games, homebrew and console system files, and the byte tests pass. `special` is the exception
+(see Known gaps).
 
 ## Signing devkit files
 
 CodeBreaker comes with **no private key**. Reading any XEX needs only public keys, and the long-public AES keys that open
-encrypted files stay in the program.
+encrypted files stay in the program. Two more groups of long-published key bytes are kept in the runtime so packages and
+profiles open: the PIRS package public key (`kernel/xboxkrnl_crypt.cpp`) and the profile account-file keys
+(`kernel/profile_store.cpp`). No private signing key ships.
 
 To change a devkit file so that its signature matches again, put your own key in a file named `devkit_private.key` in the `keys`
 folder of CodeBreaker's own folder (in a download, beside `bin`).
@@ -106,7 +109,7 @@ Without the key:
   hashes of the result verify on a console has not been shown.
 - **`remove-limits`: `i`, `y`, `v`, `k` and `c`** (console, date, key vault, revocation) are not mapped. No sample carries those
   limits, so there is nothing to check against. They are ignored, not guessed.
-- **`patch`** is exact across the 18-sample delta corpus and a retail title update (0 of 35,127,296 bytes differ). It writes the
+- **`patch`** is exact across the 18-sample delta corpus and a retail title update (0 of 35,127,296 bytes differ; measured by the author, needs game files). It writes the
   patched image plain, not in the input's encryption and compression, so compare basefiles, not the wrappers.
 
 ## Notes on the format

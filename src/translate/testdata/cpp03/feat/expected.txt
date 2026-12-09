@@ -95,210 +95,217 @@ feat|03|92|field_init|Mod.field	null
 feat|03|93|array_items|Mod.field	null
 feat|03|94|instance_inits|Mod	[]
 feat|03|95|static_blocks|Mod	[]
-feat|03|96|body|Ops.shifts	null
-feat|03|97|body|Ops.shiftField	null
-feat|03|98|body|Ops.fmods	["float c = (float)fmod((double)(a), (double)(2.5F));", "double d = fmod(b, 3.0);", "return c + (float)d;"]
-feat|03|99|body|Ops.fmodAssign	null
-feat|03|100|body|Ops.casts	["int i = cbjToInt(d) + cbjToInt(l) + cbjToInt(f) + c + b;", "long long j = cbjToLong(d) + cbjToLong(f);", "signed char bb = (signed char)i;", "unsigned char cc = (unsigned char)((i + 1));", "short ss = (short)l;", "float ff = (float)d;", "double dd = (double)l;", "return i + cbjToInt(j) + bb + cc + ss + cbjToInt(ff) + cbjToInt(dd);"]
-feat|03|101|body|Ops.ternaries	["JavaString r = (a > 0 ? JavaString(s) : JavaString());", "JObject q = (a > 1 ? ob : (JObject)(s));", "double m = (a > 2 ? (double)(1) : 2.5);", "JObject z = (a > 3 ? NULL : NULL);", "return (r == NULL ? JavaString(\"none\") : JavaString(((JCat() + r + ((a > 4 ? 'x' : 'y'))))._s));"]
-feat|03|102|body|Ops.arrays	["JArray<int > a = JArray<int >(n);", "JArray<int > b = (JArrayInit<int >(), 1, 2, 3);", "JArray<JArray<int > > c = (JArrayInit<JArray<int > >(), (JArrayInit<int >(), 1, 2), (JArrayInit<int >(), 3));", "JArray<JArray<int > > d = cbj_newarr2<int >(n, n);", "JArray<JavaString > e = JArray<JavaString >(n);", "JArray<Ops* > f = (JArrayInit<Ops* >(), new Ops(), NULL);", "JArray<JArray<JArray<long long > > > g = cbj_newarr3<long long >(2, 3, 4);", "JArray<JArray<int > > h = JArray<JArray<int > >(2);", "a[0] = b[1] + c[1][0] + d[0][0] + e.length + f.length + cbjToInt(g[0][0][0]) + h.length;", "a[n - 1]++;", "--a[0];", "return a[0] + a.length + this->cells.length + this->grid[1][2] + this->jag.length;"]
-feat|03|103|body|Ops.loops	["int s = 0;", "for (int i = 0, j = n; i < j; i++, j--) {", "\ts += i * j;", "}", "int k;", "for (k = 0; k < 3; k++) {", "\ts += k;", "}", "for (; ; ) {", "\tif(s > 10) {", "\t\tbreak;", "\t}", "\ts++;", "}", "while(s < 100) {", "\ts += 7;", "\tif(s % 2 == 0) {", "\t\tcontinue;", "\t}", "\ts++;", "}", "do {", "\ts--;", "} while(s > 50);", "for (int a = 0; a < 5; a++) {", "\t{", "\t\tfor (int b = 0; b < 5; b++) {", "\t\t\tif(a * b == n) {", "\t\t\t\ts += 1;", "\t\t\t\tgoto outer_brk;", "\t\t\t}", "\t\t\tif(b > a) {", "\t\t\t\tgoto outer_cont;", "\t\t\t}", "\t\t}", "\t}", "\touter_cont:;", "}", "outer_brk:;", "{", "\ts++;", "\tif(s > 0) {", "\t\tgoto lbl_brk;", "\t}", "\ts--;", "}", "lbl_brk:;", "int w = 0;", "while(w < 3) {", "\t{", "\t\tw++;", "\t\tif(w == 2) {", "\t\t\tgoto wl_cont;", "\t\t}", "\t}", "\twl_cont:;", "}", "do {", "\tw--;", "\tif(w == 1) {", "\t\tgoto dl_brk;", "\t}", "} while(w > 0);", "dl_brk:;", "return s;"]
-feat|03|104|body|Ops.switches	["int r = 0;", "switch(v & 3) {", "case 0:", "{", "\tr = 1;", "}", "case 1:", "{", "\tr += 2;", "\tbreak;", "}", "case 2:", "{", "\t{", "\t\tr = 3;", "\t\tbreak;", "\t}", "}", "default:", "{", "\tr = -1;", "}", "}", "switch(ch) {", "case 'b':", "{", "\tr++;", "\tbreak;", "}", "case 'b':", "{", "}", "case 'c':", "{", "\tr += 2;", "\tbreak;", "}", "}", "switch(v) {", "default:", "{", "\tbreak;", "}", "}", "return r;"]
-feat|03|105|body|Ops.strSwitch	null
-feat|03|106|body|Ops.strSwitch2	["int r = 0;", "{", "\tJavaString cbj_s35 = (s);", "\t{", "\t\tif(JavaString(\"x\").equals(cbj_s35)) {", "\t\t\tr = 1;", "\t\t\tgoto cbj_sw34_brk;", "\t\t} else if(JavaString(\"y\").equals(cbj_s35)) {", "\t\t\tr = 2;", "\t\t\tgoto cbj_sw34_brk;", "\t\t} else {", "\t\t\tr = 3;", "\t\t}", "\t}", "\tcbj_sw34_brk:;", "}", "return r;"]
-feat|03|107|body|Ops.strSwitch3	null
-feat|03|108|body|Ops.order	["JArray<int > p = JArray<int >(10);", "int cbj_o1 = 0;", "int cbj_o2 = 0;", "(cbj_o1 = i, cbj_o2 = i++, p[cbj_o1] = cbj_o2);", "int cbj_o3 = 0;", "int cbj_o4 = 0;", "int a = (cbj_o3 = i++, cbj_o4 = i++, Ops::f(cbj_o3, cbj_o4));", "int cbj_o5 = 0;", "int cbj_o6 = 0;", "int b = (cbj_o5 = Ops::g(), cbj_o6 = Ops::g(), Ops::f(cbj_o5, cbj_o6));", "int cbj_o7 = 0;", "int cbj_o8 = 0;", "int c = (cbj_o7 = Ops::g(), cbj_o8 = Ops::g() * i, cbj_o7 + cbj_o8);", "Ops::s_total += Ops::f(Ops::s_total++, 1);", "int cbj_o9 = 0;", "int cbj_o10 = 0;", "(cbj_o9 = i, cbj_o10 = i = 3, this->cells[cbj_o9] = cbj_o10);", "int cbj_o11 = 0;", "int cbj_o12 = 0;", "JavaString s = (cbj_o11 = Ops::g(), cbj_o12 = Ops::g(), (JCat() + \"b\" + cbj_o11 + cbj_o12));", "return a + b + c + p[0];"]
-feat|03|109|body|Ops.g	["return Ops::s_cnt++;"]
-feat|03|110|body|Ops.f	["return a - b;"]
-feat|03|111|body|Ops.strs	["JavaString r = (JCat() + \"b\" + i + l + c + d + b + o + s + NULL);", "r += i;", "r += \"x\";", "s = (JCat() + s + 1);", "return (JCat() + r + s.length() + s.charAt(0) + s.substring(1) + s.equals(\"q\") + s.indexOf('x'));"]
-feat|03|112|body|Ops.boxes	null
-feat|03|113|body|Ops.objs	null
-feat|03|114|body|Ops.maths	["return ::sin(x) + ::abs(n) + floor(x) + pow(x, 2) + javaMathSqrt(x) + 3.141592653589793 + max(n, 3) + min(x, 1.0) + javaMathRound(x) + ::atan2(x, x) + javaMathRandom() + javaMathSignum(x) + ceil(x);"]
-feat|03|115|body|Ops.lib	["System::out.println(\"hi\");", "System::err.println(n);", "int m = Integer::MAX_VALUE + Integer::parseInt(\"3\");", "long long cbj_o1 = 0;", "long long cbj_o2 = 0;", "long long t = (cbj_o1 = System::currentTimeMillis(), cbj_o2 = System::nanoTime(), cbj_o1 + cbj_o2);", "StringBuilder* sb = new StringBuilder();", "sb->append(n)->append(\"x\")->append('c');", "JList<JavaString> list = JList<JavaString>();", "list.add(\"b\");", "JMap<JavaString, int> map = JMap<JavaString, int>();", "map.put(\"b\", 1);", "Iterator* it = list.iterator();", "while(it->hasNext()) {", "\tJavaString s = it->next();", "}", "JavaString f = String::format(\"%d %s\", (JArrayInit<JObject >(), n, \"x\"));", "JList<int> asl = Arrays::asList((JArrayInit<JObject >(), 1, 2, 3));", "File* file = new File(JavaString(((JCat() + \"b/\" + n))._s));", "file->delete_();", "Random* rnd = new Random(5LL);", "rnd->nextInt(10);", "Thread* th = new Thread();", "unsigned char ch = Character::toUpperCase('b');", "JavaString vs = String::valueOf(n);", "double pi = 3.141592653589793;", "JArray<int > copy = JArray<int >(3);", "System::arraycopy(this->cells, 0, copy, 0, 3);", "System::exit(0);"]
-feat|03|116|body|Ops.refl	["// CBJ-REVIEW[reflection-unsupported]: newInstance() has no C++ equivalent -- the runtime stub returns NULL. Replace with a hand-written factory (a class-keyed switch / registry), then null-check the result.", "JObject x = Class::forName(n).newInstance();", "return x;"]
-feat|03|117|body|Ops.sync	["/* CBJ-REVIEW[synchronized-dropped]: was synchronized((this)) -- add a lock if this state is touched by another thread (network/pool) */ {", "\tOps::s_total++;", "}"]
-feat|03|118|body|Ops.anon	null
-feat|03|119|body|Ops.lam	null
-feat|03|120|body|Ops.local	null
-feat|03|121|body|Ops.tries	null
-feat|03|122|body|Ops.tryLoop	["int r = 0;", "for (int i = 0; i < n; i++) {", "\t{", "\t\tint cbjFin1 = 0;", "\t\tint cbjRet1;", "\t\ttry {", "\t\t\t{", "\t\t\t\tif(i == 2) {", "\t\t\t\t\tcbjFin1 = 3; goto cbjFinally1;", "\t\t\t\t}", "\t\t\t\tif(i == 4) {", "\t\t\t\t\tcbjFin1 = 2; goto cbjFinally1;", "\t\t\t\t}", "\t\t\t\tr += i;", "\t\t\t}", "\t\t} catch (...) {", "\t\t\tr++;", "\t\t\tthrow;", "\t\t}", "\t\tcbjFinally1:;", "\t\t{", "\t\t\tr++;", "\t\t}", "\t\tif (cbjFin1 == 1) return cbjRet1;", "\t\tif (cbjFin1 == 2) break;", "\t\tif (cbjFin1 == 3) continue;", "\t}", "}", "return r;"]
-feat|03|123|body|Ops.tryInner	null
-feat|03|124|body|Ops.tryRes	null
-feat|03|125|body|Ops.thrower	["if(n < 0) {", "\tthrow new IllegalArgumentException(\"neg\");", "}"]
-feat|03|126|body|Ops.tryNpe	["try {", "\treturn cbjNN<NullPointerException>(o)->cells.length + cbjNN<NullPointerException>(cbjNN<NullPointerException>(o)->next)->cells[0] + cbjNN<NullPointerException>(cbjNN<NullPointerException>(cbjNN<NullPointerException>(o)->next)->next)->grid.length;", "} catch (NullPointerException*) {", "\treturn -1;", "}"]
-feat|03|127|body|Ops.tryLabelled	null
-feat|03|128|body|Ops.tryVoid	["{", "\tint cbjFin1 = 0;", "\ttry {", "\t\t{", "\t\t\tOps::s_total++;", "\t\t\tif(Ops::s_total > 3) {", "\t\t\t\tcbjFin1 = 1; goto cbjFinally1;", "\t\t\t}", "\t\t}", "\t} catch (...) {", "\t\tOps::s_total--;", "\t\tthrow;", "\t}", "\tcbjFinally1:;", "\t{", "\t\tOps::s_total--;", "\t}", "\tif (cbjFin1 == 1) return;", "}"]
-feat|03|129|body|Ops.tryThrow	["{", "\tint cbjFin1 = 0;", "\tint cbjRet1;", "\ttry {", "\t\ttry {", "\t\t\tif(a > 1) {", "\t\t\t\tthrow new RuntimeException(\"x\");", "\t\t\t}", "\t\t\tcbjRet1 = 1;", "\t\t\tcbjFin1 = 1; goto cbjFinally1;", "\t\t} catch (RuntimeException*) {", "\t\t\tcbjRet1 = 2;", "\t\t\tcbjFin1 = 1; goto cbjFinally1;", "\t\t}", "\t} catch (...) {", "\t\tOps::s_total++;", "\t\tthrow;", "\t}", "\tcbjFinally1:;", "\t{", "\t\tOps::s_total++;", "\t}", "\treturn cbjRet1;", "}"]
-feat|03|130|body|Ops.nested	["return o->next->cells[2] + this->next->grid[1][1] + this->next->next->next->cells.length + o->names.length;"]
-feat|03|131|body|Ops.chain	["return this;"]
-feat|03|132|body|Ops.callChain	["int cbj_o1 = 0;", "int cbj_o2 = 0;", "return (cbj_o1 = this->chain()->chain()->cells[0], cbj_o2 = this->chain()->next->cells[1], cbj_o1 + cbj_o2);"]
-feat|03|133|body|Ops.unaries	["int r = -a + +a + ~a;", "r = cbjToInt(-b);", "return (c ? r : (!c ? 1 : 0));"]
-feat|03|134|body|Ops.cmp	["return a == b || a != c && s == NULL || o != NULL && s != \"q\" && a < b && a >= c;"]
-feat|03|135|body|Ops.compound	null
-feat|03|136|ctor0|Ops.False	["super", null, []]
-feat|03|137|ctor0|Ops.True	["super", null, []]
-feat|03|138|field_init|Ops.total	null
-feat|03|139|array_items|Ops.total	null
-feat|03|140|field_init|Ops.big	"(-9223372036854775807LL - 1)"
-feat|03|141|array_items|Ops.big	null
-feat|03|142|field_init|Ops.small	"(-2147483647 - 1)"
-feat|03|143|array_items|Ops.small	null
-feat|03|144|field_init|Ops.f1	"1.5F"
-feat|03|145|array_items|Ops.f1	null
-feat|03|146|field_init|Ops.d1	"10000000000.0"
-feat|03|147|array_items|Ops.d1	null
-feat|03|148|field_init|Ops.d2	"0.1"
-feat|03|149|array_items|Ops.d2	null
-feat|03|150|field_init|Ops.d3	"1.0e-05"
-feat|03|151|array_items|Ops.d3	null
-feat|03|152|field_init|Ops.f2	"3.0e-07F"
-feat|03|153|array_items|Ops.f2	null
-feat|03|154|field_init|Ops.d4	"100.0"
-feat|03|155|array_items|Ops.d4	null
-feat|03|156|field_init|Ops.c1	"'b'"
-feat|03|157|array_items|Ops.c1	null
-feat|03|158|field_init|Ops.c2	"(unsigned char)10"
-feat|03|159|array_items|Ops.c2	null
-feat|03|160|field_init|Ops.c3	"(unsigned char)39"
-feat|03|161|array_items|Ops.c3	null
-feat|03|162|field_init|Ops.c4	"(unsigned char)92"
-feat|03|163|array_items|Ops.c4	null
-feat|03|164|field_init|Ops.c5	"'A'"
-feat|03|165|array_items|Ops.c5	null
-feat|03|166|field_init|Ops.c6	"65535"
-feat|03|167|array_items|Ops.c6	null
-feat|03|168|field_init|Ops.c7	"(unsigned char)(200)"
-feat|03|169|array_items|Ops.c7	null
-feat|03|170|field_init|Ops.s1	"\"he sbid \\\"hi\\\"\\n\\t\\\\ B A ? \\r end\""
-feat|03|171|array_items|Ops.s1	null
-feat|03|172|field_init|Ops.b1	"(signed char)(200)"
-feat|03|173|array_items|Ops.b1	null
-feat|03|174|field_init|Ops.sh	"12345"
-feat|03|175|array_items|Ops.sh	null
-feat|03|176|field_init|Ops.flag	"true"
-feat|03|177|array_items|Ops.flag	null
-feat|03|178|field_init|Ops.cnt	null
-feat|03|179|array_items|Ops.cnt	null
-feat|03|180|field_init|Ops.cells	"JArray<int >(8)"
-feat|03|181|array_items|Ops.cells	null
-feat|03|182|field_init|Ops.grid	"cbj_newarr2<int >(3, 4)"
-feat|03|183|array_items|Ops.grid	null
-feat|03|184|field_init|Ops.jag	"JArray<JArray<int > >(3)"
-feat|03|185|array_items|Ops.jag	null
-feat|03|186|field_init|Ops.names	"(JArrayInit<JavaString >(), \"b\", \"b\")"
-feat|03|187|array_items|Ops.names	["\"b\"", "\"b\""]
-feat|03|188|field_init|Ops.longs	null
-feat|03|189|array_items|Ops.longs	null
-feat|03|190|field_init|Ops.cube	"cbj_newarr3<double >(2, 2, 2)"
-feat|03|191|array_items|Ops.cube	null
-feat|03|192|field_init|Ops.o	null
-feat|03|193|array_items|Ops.o	null
-feat|03|194|field_init|Ops.boxed	"5"
-feat|03|195|array_items|Ops.boxed	null
-feat|03|196|field_init|Ops.next	null
-feat|03|197|array_items|Ops.next	null
-feat|03|198|instance_inits|Ops	["this->cells = JArray<int >(8);", "this->grid = cbj_newarr2<int >(3, 4);", "this->jag = JArray<JArray<int > >(3);", "this->names = (JArrayInit<JavaString >(), \"b\", \"b\");", "this->cube = cbj_newarr3<double >(2, 2, 2);", "this->boxed = 5;"]
-feat|03|199|static_blocks|Ops	[]
-feat|03|200|ctor|Own.False	["super", null, ["this->bb = new Box(0, 0);"]]
-feat|03|201|ctor|Own.True	["super", null, ["this->bb = new Box(0, 0);"]]
-feat|03|202|body|Own.setPos	["this->bb = new Box(a, b);"]
-feat|03|203|body|Own.reset	["this->bb = Box::create(1);", "this->bb = Box::make(2);", "this->bb = new Box(3, 4);", "int q = 0;"]
-feat|03|204|body|Own.twice	["this->bb = new Box(1, 1);", "this->bb = new Box(2, 2);"]
-feat|03|205|body|Own.other	["this->bb = b;"]
-feat|03|206|body|Own.cubes	["JList<Box*> out = JList<Box*>();", "out.add(new Box(1, 2));", "return out;"]
-feat|03|207|body|Own.grow	["return new Box(d, d);"]
-feat|03|208|body|Own.use	["JList<Box*> c = this->cubes(area);", "CBJ_ScopedFreeElems<JList<Box*> > _cbj_free_c(c);   // CBJ no-gc-return-leak: free the heap elements cubes() handed back (caller-frees; Java GC'd them)", "int n = c.size();", "c.get(0).touch();", "int h = c.get(0).x;", "Box* _cbj_arg_1 = this->grow(1);", "CBJ_ScopedDelete<Box > _cbj_argd_1(_cbj_arg_1);   // CBJ no-gc-arg-leak: free the heap Box that grow() returned (take() only reads it)", "sink->take(_cbj_arg_1);", "sink->keep(this->grow(2));", "{ Box _cbj_leak0(5, 6); _cbj_leak0.touch(); }", "if (this->list[0] != NULL) { this->list[0]->touch(); }", "if (this->list[n] != NULL) { this->list[n]->touch(); }", "return n + h;"]
-feat|03|209|body|Own.use2	["JList<Box*> c = this->cubes(area);", "Box* first = c.get(0);", "return first->x;"]
-feat|03|210|body|Own.leakTemp	["(new Sink())->run();", "{ Box _cbj_leak0(1, 2); _cbj_leak0.touch(); }", "Thread* t = new Thread();", "{ Sink _cbj_leak1; _cbj_leak1.keep(NULL); }"]
-feat|03|211|ctor0|Own.False	["super", null, ["this->bb = new Box(0, 0);"]]
-feat|03|212|ctor0|Own.True	["super", null, ["this->bb = new Box(0, 0);"]]
-feat|03|213|field_init|Own.bb	null
-feat|03|214|array_items|Own.bb	null
-feat|03|215|field_init|Own.list	null
-feat|03|216|array_items|Own.list	null
-feat|03|217|field_init|Own.held	"JList<Box*>()"
-feat|03|218|array_items|Own.held	null
-feat|03|219|instance_inits|Own	["this->held = JList<Box*>();"]
-feat|03|220|static_blocks|Own	[]
-feat|03|221|ctor|Shape0.False	["super", "", ["{", "\tint cbjD0_s = 1;", "\t{", "\t\tint cbjD1_s = cbjD0_s;", "\t\tint cbjD1_k = 3;", "\t\tthis->size = cbjD1_s * cbjD1_k;", "\t\tthis->scale += cbjD1_k;", "\t}", "}"]]
-feat|03|222|ctor|Shape0.True	["this", null, ["Shape0::cbjInit(1);"]]
-feat|03|223|ctor|Shape0.False	["super", "", ["{", "\tint cbjD0_s = s;", "\tint cbjD0_k = 3;", "\tthis->size = cbjD0_s * cbjD0_k;", "\tthis->scale += cbjD0_k;", "}"]]
-feat|03|224|ctor|Shape0.True	["this", null, ["Shape0::cbjInit(s, 3);"]]
-feat|03|225|ctor|Shape0.False	["super", "", ["this->size = s * k;", "this->scale += k;"]]
-feat|03|226|ctor|Shape0.True	["super", "", ["this->size = s * k;", "this->scale += k;"]]
-feat|03|227|body|Shape0.area	["return this->size * this->scale;"]
-feat|03|228|body|Shape0.describe	["return (JCat() + this->label + \":\" + this->size);"]
-feat|03|229|body|Shape0.make	["return new Shape0(n);"]
-feat|03|230|ctor0|Shape0.False	["super", "", ["{", "\tint cbjD0_s = 1;", "\t{", "\t\tint cbjD1_s = cbjD0_s;", "\t\tint cbjD1_k = 3;", "\t\tthis->size = cbjD1_s * cbjD1_k;", "\t\tthis->scale += cbjD1_k;", "\t}", "}"]]
-feat|03|231|ctor0|Shape0.True	["this", null, ["Shape0::cbjInit(1);"]]
-feat|03|232|field_init|Shape0.size	null
-feat|03|233|array_items|Shape0.size	null
-feat|03|234|field_init|Shape0.scale	"2"
-feat|03|235|array_items|Shape0.scale	null
-feat|03|236|field_init|Shape0.label	"\"s\""
-feat|03|237|array_items|Shape0.label	null
-feat|03|238|field_init|Shape0.count	null
-feat|03|239|array_items|Shape0.count	null
-feat|03|240|instance_inits|Shape0	["this->scale = 2;", "this->label = \"s\";", "Shape0::s_count++;"]
-feat|03|241|static_blocks|Shape0	[]
-feat|03|242|body|Sink.take	["int q = b->x;"]
-feat|03|243|body|Sink.keep	["this->held = b;"]
-feat|03|244|body|Sink.run	[]
-feat|03|245|ctor0|Sink.False	["super", null, []]
-feat|03|246|ctor0|Sink.True	["super", null, []]
-feat|03|247|field_init|Sink.held	null
-feat|03|248|array_items|Sink.held	null
-feat|03|249|instance_inits|Sink	[]
-feat|03|250|static_blocks|Sink	[]
-feat|03|251|ctor|Tool.False	["super", null, ["this->lvl = l;", "this->nm = n;"]]
-feat|03|252|ctor|Tool.True	["super", null, ["this->lvl = l;", "this->nm = n;"]]
-feat|03|253|body|Tool.level	["return this->lvl;"]
-feat|03|254|body|Tool.pick	["return Tool::values()[i];"]
-feat|03|255|ctor0|Tool.False	null
-feat|03|256|ctor0|Tool.True	null
-feat|03|257|field_init|Tool.lvl	null
-feat|03|258|array_items|Tool.lvl	null
-feat|03|259|field_init|Tool.nm	null
-feat|03|260|array_items|Tool.nm	null
-feat|03|261|enum_args|Tool.WOOD	["1", "\"w\""]
-feat|03|262|enum_args|Tool.STONE	["2", "\"s\""]
-feat|03|263|instance_inits|Tool	[]
-feat|03|264|static_blocks|Tool	[]
-feat|03|265|body|Use.run	["int cbj_o1 = 0;", "int cbj_o2 = 0;", "int cbj_o3 = 0;", "int cbj_o4 = 0;", "int cbj_o5 = 0;", "int cbj_o6 = 0;", "int r = (cbj_o5 = (cbj_o3 = (cbj_o1 = Kind::_CBJ_COUNT, cbj_o2 = (kk), cbj_o1 + cbj_o2), cbj_o4 = Tool::WOOD->level(), cbj_o3 + cbj_o4), cbj_o6 = Tool::pick(1)->level(), cbj_o5 + cbj_o6);", "switch(kk) {", "case Kind::A:", "{", "\tr++;", "\tbreak;", "}", "case Kind::B:", "{", "\tr += 2;", "\tbreak;", "}", "default:", "{", "\tr--;", "}", "}", "int other = Kind::NULL_;", "if(kk == other || kk == Kind::TRUE_) {", "\tr++;", "}", "{", "\tJArray<Tool* > cbj_a36 = Tool::values();", "\tfor (int cbj_i37 = 0; cbj_i37 < cbj_a36.length; cbj_i37++) {", "\t\tTool* tt = cbj_a36[cbj_i37];", "\t\tr += tt->level();", "\t}", "}", "return r + Use::s_table[1] + Use::s_t2[1][1] + Use::s_strs.length + Use::s_kinds.length;"]
-feat|03|266|ctor0|Use.False	["super", null, []]
-feat|03|267|ctor0|Use.True	["super", null, []]
-feat|03|268|field_init|Use.k	"Kind::A"
-feat|03|269|array_items|Use.k	null
-feat|03|270|field_init|Use.t	"Tool::WOOD"
-feat|03|271|array_items|Use.t	null
-feat|03|272|field_init|Use.table	"(JArrayInit<int >(), 1, 2, 3)"
-feat|03|273|array_items|Use.table	["1", "2", "3"]
-feat|03|274|field_init|Use.t2	"(JArrayInit<JArray<int > >(), (JArrayInit<int >(), 1), (JArrayInit<int >(), 2, 3))"
-feat|03|275|array_items|Use.t2	["(JArrayInit<int >(), 1)", "(JArrayInit<int >(), 2, 3)"]
-feat|03|276|field_init|Use.strs	"(JArrayInit<JavaString >(), \"b\", NULL)"
-feat|03|277|array_items|Use.strs	["\"b\"", "JavaString()"]
-feat|03|278|field_init|Use.kinds	"(JArrayInit<int >(), Kind::A, Kind::B)"
-feat|03|279|array_items|Use.kinds	["Kind::A", "Kind::B"]
-feat|03|280|field_init|Use.legs	"4"
-feat|03|281|array_items|Use.legs	null
-feat|03|282|instance_inits|Use	["this->legs = 4;", "this->legs++;"]
-feat|03|283|static_blocks|Use	[["Use::s_table[0] = 9;"]]
-feat|03|284|body|Walker.walk	null
-feat|03|285|ctor0|Walker.False	null
-feat|03|286|ctor0|Walker.True	null
-feat|03|287|instance_inits|Walker	[]
-feat|03|288|static_blocks|Walker	[]
-feat|03|289|body|NoSuchClass	null
-feat|03|290|field_init|nofield	null
-feat|03|291|array_items|nofield	null
-feat|03|292|enum_args|noconst	null
-feat|03|293|ctor|NoSuchClass	null
-feat|03|294|field_init|NoSuchClass	null
-feat|03|295|array_items|NoSuchClass	null
-feat|03|296|enum_args|NoSuchClass	null
-feat|03|297|instance_inits|NoSuchClass	null
-feat|03|298|static_blocks|NoSuchClass	null
-feat|03|counts	[80, 42, {"no": 2, "ctor not found": 7, ">>>=": 1, "static": 2, "floating": 1, "switch": 2, "instanceof": 1, "Object": 1, "anonymous": 1, "expression": 1, "statement": 1, "catch": 1, "a": 2, "try-with-resources": 1, "not found": 1}, {"no body": 2, ">>>=": 1, "static field through an instance": 2, "floating %=": 1, "switch on a string": 2, "instanceof String": 1, "Object method toString": 1, "anonymous or inner class": 1, "expression Lambda": 1, "statement LocalClass": 1, "catch of ArithmeticException, which the runtime does not have": 1, "a finally with jumps inside another": 1, "try-with-resources": 1, "a labelled jump out of a finally": 1}, ["Animal", "Box", "Circle0", "Color", "Dog", "Empty1", "Kind", "Marked", "Mod", "Ops", "Own", "Shape0", "Sink", "Tool", "Use", "Walker"]]
+feat|03|96|ctor0|Color.False	["super", null, []]
+feat|03|97|ctor0|Color.True	["super", null, []]
+feat|03|98|enum_args|Color.RED	[]
+feat|03|99|enum_args|Color.GREEN	[]
+feat|03|100|enum_args|Color.BLUE	[]
+feat|03|101|instance_inits|Color	[]
+feat|03|102|static_blocks|Color	[]
+feat|03|103|body|Ops.shifts	null
+feat|03|104|body|Ops.shiftField	null
+feat|03|105|body|Ops.fmods	["float c = (float)fmod((double)(a), (double)(2.5F));", "double d = fmod(b, 3.0);", "return c + (float)d;"]
+feat|03|106|body|Ops.fmodAssign	null
+feat|03|107|body|Ops.casts	["int i = cbjToInt(d) + cbjToInt(l) + cbjToInt(f) + c + b;", "long long j = cbjToLong(d) + cbjToLong(f);", "signed char bb = (signed char)i;", "unsigned char cc = (unsigned char)((i + 1));", "short ss = (short)l;", "float ff = (float)d;", "double dd = (double)l;", "return i + cbjToInt(j) + bb + cc + ss + cbjToInt(ff) + cbjToInt(dd);"]
+feat|03|108|body|Ops.ternaries	["JavaString r = (a > 0 ? JavaString(s) : JavaString());", "JObject q = (a > 1 ? ob : (JObject)(s));", "double m = (a > 2 ? (double)(1) : 2.5);", "JObject z = (a > 3 ? NULL : NULL);", "return (r == NULL ? JavaString(\"none\") : JavaString(((JCat() + r + ((a > 4 ? 'x' : 'y'))))._s));"]
+feat|03|109|body|Ops.arrays	["JArray<int > a = JArray<int >(n);", "JArray<int > b = (JArrayInit<int >(), 1, 2, 3);", "JArray<JArray<int > > c = (JArrayInit<JArray<int > >(), (JArrayInit<int >(), 1, 2), (JArrayInit<int >(), 3));", "JArray<JArray<int > > d = cbj_newarr2<int >(n, n);", "JArray<JavaString > e = JArray<JavaString >(n);", "JArray<Ops* > f = (JArrayInit<Ops* >(), new Ops(), NULL);", "JArray<JArray<JArray<long long > > > g = cbj_newarr3<long long >(2, 3, 4);", "JArray<JArray<int > > h = JArray<JArray<int > >(2);", "a[0] = b[1] + c[1][0] + d[0][0] + e.length + f.length + cbjToInt(g[0][0][0]) + h.length;", "a[n - 1]++;", "--a[0];", "return a[0] + a.length + this->cells.length + this->grid[1][2] + this->jag.length;"]
+feat|03|110|body|Ops.loops	["int s = 0;", "for (int i = 0, j = n; i < j; i++, j--) {", "\ts += i * j;", "}", "int k;", "for (k = 0; k < 3; k++) {", "\ts += k;", "}", "for (; ; ) {", "\tif(s > 10) {", "\t\tbreak;", "\t}", "\ts++;", "}", "while(s < 100) {", "\ts += 7;", "\tif(s % 2 == 0) {", "\t\tcontinue;", "\t}", "\ts++;", "}", "do {", "\ts--;", "} while(s > 50);", "for (int a = 0; a < 5; a++) {", "\t{", "\t\tfor (int b = 0; b < 5; b++) {", "\t\t\tif(a * b == n) {", "\t\t\t\ts += 1;", "\t\t\t\tgoto outer_brk;", "\t\t\t}", "\t\t\tif(b > a) {", "\t\t\t\tgoto outer_cont;", "\t\t\t}", "\t\t}", "\t}", "\touter_cont:;", "}", "outer_brk:;", "{", "\ts++;", "\tif(s > 0) {", "\t\tgoto lbl_brk;", "\t}", "\ts--;", "}", "lbl_brk:;", "int w = 0;", "while(w < 3) {", "\t{", "\t\tw++;", "\t\tif(w == 2) {", "\t\t\tgoto wl_cont;", "\t\t}", "\t}", "\twl_cont:;", "}", "do {", "\tw--;", "\tif(w == 1) {", "\t\tgoto dl_brk;", "\t}", "} while(w > 0);", "dl_brk:;", "return s;"]
+feat|03|111|body|Ops.switches	["int r = 0;", "switch(v & 3) {", "case 0:", "{", "\tr = 1;", "}", "case 1:", "{", "\tr += 2;", "\tbreak;", "}", "case 2:", "{", "\t{", "\t\tr = 3;", "\t\tbreak;", "\t}", "}", "default:", "{", "\tr = -1;", "}", "}", "switch(ch) {", "case 'b':", "{", "\tr++;", "\tbreak;", "}", "case 'b':", "{", "}", "case 'c':", "{", "\tr += 2;", "\tbreak;", "}", "}", "switch(v) {", "default:", "{", "\tbreak;", "}", "}", "return r;"]
+feat|03|112|body|Ops.strSwitch	null
+feat|03|113|body|Ops.strSwitch2	["int r = 0;", "{", "\tJavaString cbj_s35 = (s);", "\t{", "\t\tif(JavaString(\"x\").equals(cbj_s35)) {", "\t\t\tr = 1;", "\t\t\tgoto cbj_sw34_brk;", "\t\t} else if(JavaString(\"y\").equals(cbj_s35)) {", "\t\t\tr = 2;", "\t\t\tgoto cbj_sw34_brk;", "\t\t} else {", "\t\t\tr = 3;", "\t\t}", "\t}", "\tcbj_sw34_brk:;", "}", "return r;"]
+feat|03|114|body|Ops.strSwitch3	null
+feat|03|115|body|Ops.order	["JArray<int > p = JArray<int >(10);", "int cbj_o1 = 0;", "int cbj_o2 = 0;", "(cbj_o1 = i, cbj_o2 = i++, p[cbj_o1] = cbj_o2);", "int cbj_o3 = 0;", "int cbj_o4 = 0;", "int a = (cbj_o3 = i++, cbj_o4 = i++, Ops::f(cbj_o3, cbj_o4));", "int cbj_o5 = 0;", "int cbj_o6 = 0;", "int b = (cbj_o5 = Ops::g(), cbj_o6 = Ops::g(), Ops::f(cbj_o5, cbj_o6));", "int cbj_o7 = 0;", "int cbj_o8 = 0;", "int c = (cbj_o7 = Ops::g(), cbj_o8 = Ops::g() * i, cbj_o7 + cbj_o8);", "Ops::s_total += Ops::f(Ops::s_total++, 1);", "int cbj_o9 = 0;", "int cbj_o10 = 0;", "(cbj_o9 = i, cbj_o10 = i = 3, this->cells[cbj_o9] = cbj_o10);", "int cbj_o11 = 0;", "int cbj_o12 = 0;", "JavaString s = (cbj_o11 = Ops::g(), cbj_o12 = Ops::g(), (JCat() + \"b\" + cbj_o11 + cbj_o12));", "return a + b + c + p[0];"]
+feat|03|116|body|Ops.g	["return Ops::s_cnt++;"]
+feat|03|117|body|Ops.f	["return a - b;"]
+feat|03|118|body|Ops.strs	["JavaString r = (JCat() + \"b\" + i + l + c + d + b + o + s + NULL);", "r += i;", "r += \"x\";", "s = (JCat() + s + 1);", "return (JCat() + r + s.length() + s.charAt(0) + s.substring(1) + s.equals(\"q\") + s.indexOf('x'));"]
+feat|03|119|body|Ops.boxes	null
+feat|03|120|body|Ops.objs	null
+feat|03|121|body|Ops.maths	["return ::sin(x) + ::abs(n) + floor(x) + pow(x, 2) + javaMathSqrt(x) + 3.141592653589793 + max(n, 3) + min(x, 1.0) + javaMathRound(x) + ::atan2(x, x) + javaMathRandom() + javaMathSignum(x) + ceil(x);"]
+feat|03|122|body|Ops.lib	["System::out.println(\"hi\");", "System::err.println(n);", "int m = Integer::MAX_VALUE + Integer::parseInt(\"3\");", "long long cbj_o1 = 0;", "long long cbj_o2 = 0;", "long long t = (cbj_o1 = System::currentTimeMillis(), cbj_o2 = System::nanoTime(), cbj_o1 + cbj_o2);", "StringBuilder* sb = new StringBuilder();", "sb->append(n)->append(\"x\")->append('c');", "JList<JavaString> list = JList<JavaString>();", "list.add(\"b\");", "JMap<JavaString, int> map = JMap<JavaString, int>();", "map.put(\"b\", 1);", "Iterator* it = list.iterator();", "while(it->hasNext()) {", "\tJavaString s = it->next();", "}", "JavaString f = String::format(\"%d %s\", (JArrayInit<JObject >(), n, \"x\"));", "JList<int> asl = Arrays::asList((JArrayInit<JObject >(), 1, 2, 3));", "File* file = new File(JavaString(((JCat() + \"b/\" + n))._s));", "file->delete_();", "Random* rnd = new Random(5LL);", "rnd->nextInt(10);", "Thread* th = new Thread();", "unsigned char ch = Character::toUpperCase('b');", "JavaString vs = String::valueOf(n);", "double pi = 3.141592653589793;", "JArray<int > copy = JArray<int >(3);", "System::arraycopy(this->cells, 0, copy, 0, 3);", "System::exit(0);"]
+feat|03|123|body|Ops.refl	["// CBJ-REVIEW[reflection-unsupported]: newInstance() has no C++ equivalent -- the runtime stub returns NULL. Replace with a hand-written factory (a class-keyed switch / registry), then null-check the result.", "JObject x = Class::forName(n).newInstance();", "return x;"]
+feat|03|124|body|Ops.sync	["/* CBJ-REVIEW[synchronized-dropped]: was synchronized((this)) -- add a lock if this state is touched by another thread (network/pool) */ {", "\tOps::s_total++;", "}"]
+feat|03|125|body|Ops.anon	null
+feat|03|126|body|Ops.lam	["struct cbjLambda1 : public Runnable {", "\tvoid run() {", "\t\tOps::s_total++;", "\t}", "};", "return new cbjLambda1();"]
+feat|03|127|body|Ops.local	["struct Loc {", "};", "return new Loc();"]
+feat|03|128|body|Ops.tries	null
+feat|03|129|body|Ops.tryLoop	["int r = 0;", "for (int i = 0; i < n; i++) {", "\t{", "\t\tint cbjFin1 = 0;", "\t\tint cbjRet1;", "\t\ttry {", "\t\t\t{", "\t\t\t\tif(i == 2) {", "\t\t\t\t\tcbjFin1 = 3; goto cbjFinally1;", "\t\t\t\t}", "\t\t\t\tif(i == 4) {", "\t\t\t\t\tcbjFin1 = 2; goto cbjFinally1;", "\t\t\t\t}", "\t\t\t\tr += i;", "\t\t\t}", "\t\t} catch (...) {", "\t\t\tr++;", "\t\t\tthrow;", "\t\t}", "\t\tcbjFinally1:;", "\t\t{", "\t\t\tr++;", "\t\t}", "\t\tif (cbjFin1 == 1) return cbjRet1;", "\t\tif (cbjFin1 == 2) break;", "\t\tif (cbjFin1 == 3) continue;", "\t}", "}", "return r;"]
+feat|03|130|body|Ops.tryInner	null
+feat|03|131|body|Ops.tryRes	null
+feat|03|132|body|Ops.thrower	["if(n < 0) {", "\tthrow new IllegalArgumentException(\"neg\");", "}"]
+feat|03|133|body|Ops.tryNpe	["try {", "\treturn cbjNN<NullPointerException>(o)->cells.length + cbjNN<NullPointerException>(cbjNN<NullPointerException>(o)->next)->cells[0] + cbjNN<NullPointerException>(cbjNN<NullPointerException>(cbjNN<NullPointerException>(o)->next)->next)->grid.length;", "} catch (NullPointerException*) {", "\treturn -1;", "}"]
+feat|03|134|body|Ops.tryLabelled	null
+feat|03|135|body|Ops.tryVoid	["{", "\tint cbjFin1 = 0;", "\ttry {", "\t\t{", "\t\t\tOps::s_total++;", "\t\t\tif(Ops::s_total > 3) {", "\t\t\t\tcbjFin1 = 1; goto cbjFinally1;", "\t\t\t}", "\t\t}", "\t} catch (...) {", "\t\tOps::s_total--;", "\t\tthrow;", "\t}", "\tcbjFinally1:;", "\t{", "\t\tOps::s_total--;", "\t}", "\tif (cbjFin1 == 1) return;", "}"]
+feat|03|136|body|Ops.tryThrow	["{", "\tint cbjFin1 = 0;", "\tint cbjRet1;", "\ttry {", "\t\ttry {", "\t\t\tif(a > 1) {", "\t\t\t\tthrow new RuntimeException(\"x\");", "\t\t\t}", "\t\t\tcbjRet1 = 1;", "\t\t\tcbjFin1 = 1; goto cbjFinally1;", "\t\t} catch (RuntimeException*) {", "\t\t\tcbjRet1 = 2;", "\t\t\tcbjFin1 = 1; goto cbjFinally1;", "\t\t}", "\t} catch (...) {", "\t\tOps::s_total++;", "\t\tthrow;", "\t}", "\tcbjFinally1:;", "\t{", "\t\tOps::s_total++;", "\t}", "\treturn cbjRet1;", "}"]
+feat|03|137|body|Ops.nested	["return o->next->cells[2] + this->next->grid[1][1] + this->next->next->next->cells.length + o->names.length;"]
+feat|03|138|body|Ops.chain	["return this;"]
+feat|03|139|body|Ops.callChain	["int cbj_o1 = 0;", "int cbj_o2 = 0;", "return (cbj_o1 = this->chain()->chain()->cells[0], cbj_o2 = this->chain()->next->cells[1], cbj_o1 + cbj_o2);"]
+feat|03|140|body|Ops.unaries	["int r = -a + +a + ~a;", "r = cbjToInt(-b);", "return (c ? r : (!c ? 1 : 0));"]
+feat|03|141|body|Ops.cmp	["return a == b || a != c && s == NULL || o != NULL && s != \"q\" && a < b && a >= c;"]
+feat|03|142|body|Ops.compound	null
+feat|03|143|ctor0|Ops.False	["super", null, []]
+feat|03|144|ctor0|Ops.True	["super", null, []]
+feat|03|145|field_init|Ops.total	null
+feat|03|146|array_items|Ops.total	null
+feat|03|147|field_init|Ops.big	"(-9223372036854775807LL - 1)"
+feat|03|148|array_items|Ops.big	null
+feat|03|149|field_init|Ops.small	"(-2147483647 - 1)"
+feat|03|150|array_items|Ops.small	null
+feat|03|151|field_init|Ops.f1	"1.5F"
+feat|03|152|array_items|Ops.f1	null
+feat|03|153|field_init|Ops.d1	"10000000000.0"
+feat|03|154|array_items|Ops.d1	null
+feat|03|155|field_init|Ops.d2	"0.1"
+feat|03|156|array_items|Ops.d2	null
+feat|03|157|field_init|Ops.d3	"1.0e-05"
+feat|03|158|array_items|Ops.d3	null
+feat|03|159|field_init|Ops.f2	"3.0e-07F"
+feat|03|160|array_items|Ops.f2	null
+feat|03|161|field_init|Ops.d4	"100.0"
+feat|03|162|array_items|Ops.d4	null
+feat|03|163|field_init|Ops.c1	"'b'"
+feat|03|164|array_items|Ops.c1	null
+feat|03|165|field_init|Ops.c2	"(unsigned char)10"
+feat|03|166|array_items|Ops.c2	null
+feat|03|167|field_init|Ops.c3	"(unsigned char)39"
+feat|03|168|array_items|Ops.c3	null
+feat|03|169|field_init|Ops.c4	"(unsigned char)92"
+feat|03|170|array_items|Ops.c4	null
+feat|03|171|field_init|Ops.c5	"'A'"
+feat|03|172|array_items|Ops.c5	null
+feat|03|173|field_init|Ops.c6	"65535"
+feat|03|174|array_items|Ops.c6	null
+feat|03|175|field_init|Ops.c7	"(unsigned char)(200)"
+feat|03|176|array_items|Ops.c7	null
+feat|03|177|field_init|Ops.s1	"\"he sbid \\\"hi\\\"\\n\\t\\\\ B A ? \\r end\""
+feat|03|178|array_items|Ops.s1	null
+feat|03|179|field_init|Ops.b1	"(signed char)(200)"
+feat|03|180|array_items|Ops.b1	null
+feat|03|181|field_init|Ops.sh	"12345"
+feat|03|182|array_items|Ops.sh	null
+feat|03|183|field_init|Ops.flag	"true"
+feat|03|184|array_items|Ops.flag	null
+feat|03|185|field_init|Ops.cnt	null
+feat|03|186|array_items|Ops.cnt	null
+feat|03|187|field_init|Ops.cells	"JArray<int >(8)"
+feat|03|188|array_items|Ops.cells	null
+feat|03|189|field_init|Ops.grid	"cbj_newarr2<int >(3, 4)"
+feat|03|190|array_items|Ops.grid	null
+feat|03|191|field_init|Ops.jag	"JArray<JArray<int > >(3)"
+feat|03|192|array_items|Ops.jag	null
+feat|03|193|field_init|Ops.names	"(JArrayInit<JavaString >(), \"b\", \"b\")"
+feat|03|194|array_items|Ops.names	["\"b\"", "\"b\""]
+feat|03|195|field_init|Ops.longs	null
+feat|03|196|array_items|Ops.longs	null
+feat|03|197|field_init|Ops.cube	"cbj_newarr3<double >(2, 2, 2)"
+feat|03|198|array_items|Ops.cube	null
+feat|03|199|field_init|Ops.o	null
+feat|03|200|array_items|Ops.o	null
+feat|03|201|field_init|Ops.boxed	"5"
+feat|03|202|array_items|Ops.boxed	null
+feat|03|203|field_init|Ops.next	null
+feat|03|204|array_items|Ops.next	null
+feat|03|205|instance_inits|Ops	["this->cells = JArray<int >(8);", "this->grid = cbj_newarr2<int >(3, 4);", "this->jag = JArray<JArray<int > >(3);", "this->names = (JArrayInit<JavaString >(), \"b\", \"b\");", "this->cube = cbj_newarr3<double >(2, 2, 2);", "this->boxed = 5;"]
+feat|03|206|static_blocks|Ops	[]
+feat|03|207|ctor|Own.False	["super", null, ["this->bb = new Box(0, 0);"]]
+feat|03|208|ctor|Own.True	["super", null, ["this->bb = new Box(0, 0);"]]
+feat|03|209|body|Own.setPos	["this->bb = new Box(a, b);"]
+feat|03|210|body|Own.reset	["this->bb = Box::create(1);", "this->bb = Box::make(2);", "this->bb = new Box(3, 4);", "int q = 0;"]
+feat|03|211|body|Own.twice	["this->bb = new Box(1, 1);", "this->bb = new Box(2, 2);"]
+feat|03|212|body|Own.other	["this->bb = b;"]
+feat|03|213|body|Own.cubes	["JList<Box*> out = JList<Box*>();", "out.add(new Box(1, 2));", "return out;"]
+feat|03|214|body|Own.grow	["return new Box(d, d);"]
+feat|03|215|body|Own.use	["JList<Box*> c = this->cubes(area);", "CBJ_ScopedFreeElems<JList<Box*> > _cbj_free_c(c);   // CBJ no-gc-return-leak: free the heap elements cubes() handed back (caller-frees; Java GC'd them)", "int n = c.size();", "c.get(0).touch();", "int h = c.get(0).x;", "Box* _cbj_arg_1 = this->grow(1);", "CBJ_ScopedDelete<Box > _cbj_argd_1(_cbj_arg_1);   // CBJ no-gc-arg-leak: free the heap Box that grow() returned (take() only reads it)", "sink->take(_cbj_arg_1);", "sink->keep(this->grow(2));", "{ Box _cbj_leak0(5, 6); _cbj_leak0.touch(); }", "if (this->list[0] != NULL) { this->list[0]->touch(); }", "if (this->list[n] != NULL) { this->list[n]->touch(); }", "return n + h;"]
+feat|03|216|body|Own.use2	["JList<Box*> c = this->cubes(area);", "Box* first = c.get(0);", "return first->x;"]
+feat|03|217|body|Own.leakTemp	["(new Sink())->run();", "{ Box _cbj_leak0(1, 2); _cbj_leak0.touch(); }", "Thread* t = new Thread();", "{ Sink _cbj_leak1; _cbj_leak1.keep(NULL); }"]
+feat|03|218|ctor0|Own.False	["super", null, ["this->bb = new Box(0, 0);"]]
+feat|03|219|ctor0|Own.True	["super", null, ["this->bb = new Box(0, 0);"]]
+feat|03|220|field_init|Own.bb	null
+feat|03|221|array_items|Own.bb	null
+feat|03|222|field_init|Own.list	null
+feat|03|223|array_items|Own.list	null
+feat|03|224|field_init|Own.held	"JList<Box*>()"
+feat|03|225|array_items|Own.held	null
+feat|03|226|instance_inits|Own	["this->held = JList<Box*>();"]
+feat|03|227|static_blocks|Own	[]
+feat|03|228|ctor|Shape0.False	["super", "", ["{", "\tint cbjD0_s = 1;", "\t{", "\t\tint cbjD1_s = cbjD0_s;", "\t\tint cbjD1_k = 3;", "\t\tthis->size = cbjD1_s * cbjD1_k;", "\t\tthis->scale += cbjD1_k;", "\t}", "}"]]
+feat|03|229|ctor|Shape0.True	["this", null, ["Shape0::cbjInit(1);"]]
+feat|03|230|ctor|Shape0.False	["super", "", ["{", "\tint cbjD0_s = s;", "\tint cbjD0_k = 3;", "\tthis->size = cbjD0_s * cbjD0_k;", "\tthis->scale += cbjD0_k;", "}"]]
+feat|03|231|ctor|Shape0.True	["this", null, ["Shape0::cbjInit(s, 3);"]]
+feat|03|232|ctor|Shape0.False	["super", "", ["this->size = s * k;", "this->scale += k;"]]
+feat|03|233|ctor|Shape0.True	["super", "", ["this->size = s * k;", "this->scale += k;"]]
+feat|03|234|body|Shape0.area	["return this->size * this->scale;"]
+feat|03|235|body|Shape0.describe	["return (JCat() + this->label + \":\" + this->size);"]
+feat|03|236|body|Shape0.make	["return new Shape0(n);"]
+feat|03|237|ctor0|Shape0.False	["super", "", ["{", "\tint cbjD0_s = 1;", "\t{", "\t\tint cbjD1_s = cbjD0_s;", "\t\tint cbjD1_k = 3;", "\t\tthis->size = cbjD1_s * cbjD1_k;", "\t\tthis->scale += cbjD1_k;", "\t}", "}"]]
+feat|03|238|ctor0|Shape0.True	["this", null, ["Shape0::cbjInit(1);"]]
+feat|03|239|field_init|Shape0.size	null
+feat|03|240|array_items|Shape0.size	null
+feat|03|241|field_init|Shape0.scale	"2"
+feat|03|242|array_items|Shape0.scale	null
+feat|03|243|field_init|Shape0.label	"\"s\""
+feat|03|244|array_items|Shape0.label	null
+feat|03|245|field_init|Shape0.count	null
+feat|03|246|array_items|Shape0.count	null
+feat|03|247|instance_inits|Shape0	["this->scale = 2;", "this->label = \"s\";", "Shape0::s_count++;"]
+feat|03|248|static_blocks|Shape0	[]
+feat|03|249|body|Sink.take	["int q = b->x;"]
+feat|03|250|body|Sink.keep	["this->held = b;"]
+feat|03|251|body|Sink.run	[]
+feat|03|252|ctor0|Sink.False	["super", null, []]
+feat|03|253|ctor0|Sink.True	["super", null, []]
+feat|03|254|field_init|Sink.held	null
+feat|03|255|array_items|Sink.held	null
+feat|03|256|instance_inits|Sink	[]
+feat|03|257|static_blocks|Sink	[]
+feat|03|258|ctor|Tool.False	["super", null, ["this->lvl = l;", "this->nm = n;"]]
+feat|03|259|ctor|Tool.True	["super", null, ["this->lvl = l;", "this->nm = n;"]]
+feat|03|260|body|Tool.level	["return this->lvl;"]
+feat|03|261|body|Tool.pick	["return Tool::values()[i];"]
+feat|03|262|ctor0|Tool.False	null
+feat|03|263|ctor0|Tool.True	null
+feat|03|264|field_init|Tool.lvl	null
+feat|03|265|array_items|Tool.lvl	null
+feat|03|266|field_init|Tool.nm	null
+feat|03|267|array_items|Tool.nm	null
+feat|03|268|enum_args|Tool.WOOD	["1", "\"w\""]
+feat|03|269|enum_args|Tool.STONE	["2", "\"s\""]
+feat|03|270|instance_inits|Tool	[]
+feat|03|271|static_blocks|Tool	[]
+feat|03|272|body|Use.run	["int cbj_o1 = 0;", "int cbj_o2 = 0;", "int cbj_o3 = 0;", "int cbj_o4 = 0;", "int cbj_o5 = 0;", "int cbj_o6 = 0;", "int r = (cbj_o5 = (cbj_o3 = (cbj_o1 = Kind::values().length, cbj_o2 = kk->ordinal(), cbj_o1 + cbj_o2), cbj_o4 = Tool::WOOD->level(), cbj_o3 + cbj_o4), cbj_o6 = Tool::pick(1)->level(), cbj_o5 + cbj_o6);", "switch(kk->ordinal()) {", "case 0:   // A", "{", "\tr++;", "\tbreak;", "}", "case 1:   // B", "{", "\tr += 2;", "\tbreak;", "}", "default:", "{", "\tr--;", "}", "}", "Kind* other = Kind::NULL_;", "if(kk == other || kk == Kind::TRUE_) {", "\tr++;", "}", "{", "\tJArray<Tool* > cbj_a36 = Tool::values();", "\tfor (int cbj_i37 = 0; cbj_i37 < cbj_a36.length; cbj_i37++) {", "\t\tTool* tt = cbj_a36[cbj_i37];", "\t\tr += tt->level();", "\t}", "}", "return r + Use::s_table[1] + Use::s_t2[1][1] + Use::s_strs.length + Use::s_kinds.length;"]
+feat|03|273|ctor0|Use.False	["super", null, []]
+feat|03|274|ctor0|Use.True	["super", null, []]
+feat|03|275|field_init|Use.k	"Kind::A"
+feat|03|276|array_items|Use.k	null
+feat|03|277|field_init|Use.t	"Tool::WOOD"
+feat|03|278|array_items|Use.t	null
+feat|03|279|field_init|Use.table	"(JArrayInit<int >(), 1, 2, 3)"
+feat|03|280|array_items|Use.table	["1", "2", "3"]
+feat|03|281|field_init|Use.t2	"(JArrayInit<JArray<int > >(), (JArrayInit<int >(), 1), (JArrayInit<int >(), 2, 3))"
+feat|03|282|array_items|Use.t2	["(JArrayInit<int >(), 1)", "(JArrayInit<int >(), 2, 3)"]
+feat|03|283|field_init|Use.strs	"(JArrayInit<JavaString >(), \"b\", NULL)"
+feat|03|284|array_items|Use.strs	["\"b\"", "JavaString()"]
+feat|03|285|field_init|Use.kinds	"(JArrayInit<Kind* >(), Kind::A, Kind::B)"
+feat|03|286|array_items|Use.kinds	["Kind::A", "Kind::B"]
+feat|03|287|field_init|Use.legs	"4"
+feat|03|288|array_items|Use.legs	null
+feat|03|289|instance_inits|Use	["this->legs = 4;", "this->legs++;"]
+feat|03|290|static_blocks|Use	[["Use::s_table[0] = 9;"]]
+feat|03|291|body|Walker.walk	null
+feat|03|292|ctor0|Walker.False	null
+feat|03|293|ctor0|Walker.True	null
+feat|03|294|instance_inits|Walker	[]
+feat|03|295|static_blocks|Walker	[]
+feat|03|296|body|NoSuchClass	null
+feat|03|297|field_init|nofield	null
+feat|03|298|array_items|nofield	null
+feat|03|299|enum_args|noconst	null
+feat|03|300|ctor|NoSuchClass	null
+feat|03|301|field_init|NoSuchClass	null
+feat|03|302|array_items|NoSuchClass	null
+feat|03|303|enum_args|NoSuchClass	null
+feat|03|304|instance_inits|NoSuchClass	null
+feat|03|305|static_blocks|NoSuchClass	null
+feat|03|counts	[82, 44, {"no": 2, "ctor not found": 7, ">>>=": 1, "static": 2, "floating": 1, "switch": 2, "instanceof": 1, "Object": 2, "an": 1, "a": 2, "try-with-resources": 1, "not found": 1}, {"no body": 2, ">>>=": 1, "static field through an instance": 2, "floating %=": 1, "switch on a string": 2, "instanceof String": 1, "Object method toString": 1, "an anonymous class method run that overrides nothing": 1, "Object method hashCode": 1, "a finally with jumps inside another": 1, "try-with-resources": 1, "a labelled jump out of a finally": 1}, ["Animal", "Box", "Circle0", "Color", "Dog", "Empty1", "Kind", "Marked", "Mod", "Ops", "Own", "Shape0", "Sink", "Tool", "Use", "Walker"]]
 feat|03|ledger	[["Ops.cpp", 227, "RISK", "HIGH", "emit", "reflection-unsupported", "reflection newInstance() has no C++ equivalent -- stub returns NULL; needs a hand-written factory (CBJ-REVIEW[reflection-unsupported])", ""], ["Own.cpp", 16, "RULE", "MED", "emit", "leak-temp-stackified", "leak fixed: throwaway `(new Box(...))->touch(...)` -> scoped stack object (Java GC temp leaked every call)", ""], ["Own.cpp", 16, "RISK", "MED", "emit", "null-deref-guard", "null-deref guard inserted before list-indexed call (an unregistered/NULL slot would be a virtual call through NULL -- undefined behaviour in C++)", ""], ["Own.cpp", 16, "RISK", "MED", "emit", "null-deref-guard", "null-deref guard inserted before list-indexed call (an unregistered/NULL slot would be a virtual call through NULL -- undefined behaviour in C++)", ""], ["Own.cpp", 35, "RULE", "MED", "emit", "leak-temp-stackified", "leak fixed: throwaway `(new Box(...))->touch(...)` -> scoped stack object (Java GC temp leaked every call)", ""], ["Own.cpp", 35, "RULE", "MED", "emit", "leak-temp-stackified", "leak fixed: throwaway `(new Sink(...))->keep(...)` -> scoped stack object (Java GC temp leaked every call)", ""]]
 feat|17|0|body|Animal.name	null
 feat|17|1|body|Animal.walk	["return this->legs * n;"]
@@ -396,208 +403,215 @@ feat|17|92|field_init|Mod.field	null
 feat|17|93|array_items|Mod.field	null
 feat|17|94|instance_inits|Mod	[]
 feat|17|95|static_blocks|Mod	[]
-feat|17|96|body|Ops.shifts	null
-feat|17|97|body|Ops.shiftField	null
-feat|17|98|body|Ops.fmods	["float c = (float)fmod((double)(a), (double)(2.5F));", "double d = fmod(b, 3.0);", "return c + (float)d;"]
-feat|17|99|body|Ops.fmodAssign	null
-feat|17|100|body|Ops.casts	["int i = cbjToInt(d) + cbjToInt(l) + cbjToInt(f) + c + b;", "long long j = cbjToLong(d) + cbjToLong(f);", "signed char bb = (signed char)i;", "unsigned char cc = (unsigned char)((i + 1));", "short ss = (short)l;", "float ff = (float)d;", "double dd = (double)l;", "return i + cbjToInt(j) + bb + cc + ss + cbjToInt(ff) + cbjToInt(dd);"]
-feat|17|101|body|Ops.ternaries	["JavaString r = (a > 0 ? JavaString(s) : JavaString());", "JObject q = (a > 1 ? ob : (JObject)(s));", "double m = (a > 2 ? (double)(1) : 2.5);", "JObject z = (a > 3 ? __null : __null);", "return (r == __null ? JavaString(\"none\") : JavaString(((JCat() + r + ((a > 4 ? 'x' : 'y'))))._s));"]
-feat|17|102|body|Ops.arrays	["JArray<int > a = JArray<int >(n);", "JArray<int > b = (JArrayInit<int >(), 1, 2, 3);", "JArray<JArray<int > > c = (JArrayInit<JArray<int > >(), (JArrayInit<int >(), 1, 2), (JArrayInit<int >(), 3));", "JArray<JArray<int > > d = cbj_newarr2<int >(n, n);", "JArray<JavaString > e = JArray<JavaString >(n);", "JArray<Ops* > f = (JArrayInit<Ops* >(), new Ops(), __null);", "JArray<JArray<JArray<long long > > > g = cbj_newarr3<long long >(2, 3, 4);", "JArray<JArray<int > > h = JArray<JArray<int > >(2);", "a[0] = b[1] + c[1][0] + d[0][0] + e.length + f.length + cbjToInt(g[0][0][0]) + h.length;", "a[n - 1]++;", "--a[0];", "return a[0] + a.length + this->cells.length + this->grid[1][2] + this->jag.length;"]
-feat|17|103|body|Ops.loops	["int s = 0;", "for (int i = 0, j = n; i < j; i++, j--) {", "\ts += i * j;", "}", "int k;", "for (k = 0; k < 3; k++) {", "\ts += k;", "}", "for (; ; ) {", "\tif(s > 10) {", "\t\tbreak;", "\t}", "\ts++;", "}", "while(s < 100) {", "\ts += 7;", "\tif(s % 2 == 0) {", "\t\tcontinue;", "\t}", "\ts++;", "}", "do {", "\ts--;", "} while(s > 50);", "for (int a = 0; a < 5; a++) {", "\t{", "\t\tfor (int b = 0; b < 5; b++) {", "\t\t\tif(a * b == n) {", "\t\t\t\ts += 1;", "\t\t\t\tgoto outer_brk;", "\t\t\t}", "\t\t\tif(b > a) {", "\t\t\t\tgoto outer_cont;", "\t\t\t}", "\t\t}", "\t}", "\touter_cont:;", "}", "outer_brk:;", "{", "\ts++;", "\tif(s > 0) {", "\t\tgoto lbl_brk;", "\t}", "\ts--;", "}", "lbl_brk:;", "int w = 0;", "while(w < 3) {", "\t{", "\t\tw++;", "\t\tif(w == 2) {", "\t\t\tgoto wl_cont;", "\t\t}", "\t}", "\twl_cont:;", "}", "do {", "\tw--;", "\tif(w == 1) {", "\t\tgoto dl_brk;", "\t}", "} while(w > 0);", "dl_brk:;", "return s;"]
-feat|17|104|body|Ops.switches	["int r = 0;", "switch(v & 3) {", "case 0:", "{", "\tr = 1;", "}", "case 1:", "{", "\tr += 2;", "\tbreak;", "}", "case 2:", "{", "\t{", "\t\tr = 3;", "\t\tbreak;", "\t}", "}", "default:", "{", "\tr = -1;", "}", "}", "switch(ch) {", "case 'b':", "{", "\tr++;", "\tbreak;", "}", "case 'b':", "{", "}", "case 'c':", "{", "\tr += 2;", "\tbreak;", "}", "}", "switch(v) {", "default:", "{", "\tbreak;", "}", "}", "return r;"]
-feat|17|105|body|Ops.strSwitch	null
-feat|17|106|body|Ops.strSwitch2	["int r = 0;", "{", "\tJavaString cbj_s2 = (s);", "\t{", "\t\tif(JavaString(\"x\").equals(cbj_s2)) {", "\t\t\tr = 1;", "\t\t\tgoto cbj_sw1_brk;", "\t\t} else if(JavaString(\"y\").equals(cbj_s2)) {", "\t\t\tr = 2;", "\t\t\tgoto cbj_sw1_brk;", "\t\t} else {", "\t\t\tr = 3;", "\t\t}", "\t}", "\tcbj_sw1_brk:;", "}", "return r;"]
-feat|17|107|body|Ops.strSwitch3	null
-feat|17|108|body|Ops.order	["JArray<int > p = JArray<int >(10);", "int cbj_o1 = 0;", "int cbj_o2 = 0;", "(cbj_o1 = i, cbj_o2 = i++, p[cbj_o1] = cbj_o2);", "int cbj_o3 = 0;", "int cbj_o4 = 0;", "int a = (cbj_o3 = i++, cbj_o4 = i++, Ops::f(cbj_o3, cbj_o4));", "int cbj_o5 = 0;", "int cbj_o6 = 0;", "int b = (cbj_o5 = Ops::g(), cbj_o6 = Ops::g(), Ops::f(cbj_o5, cbj_o6));", "int cbj_o7 = 0;", "int cbj_o8 = 0;", "int c = (cbj_o7 = Ops::g(), cbj_o8 = Ops::g() * i, cbj_o7 + cbj_o8);", "Ops::s_total += Ops::f(Ops::s_total++, 1);", "int cbj_o9 = 0;", "int cbj_o10 = 0;", "(cbj_o9 = i, cbj_o10 = i = 3, this->cells[cbj_o9] = cbj_o10);", "int cbj_o11 = 0;", "int cbj_o12 = 0;", "JavaString s = (cbj_o11 = Ops::g(), cbj_o12 = Ops::g(), (JCat() + \"b\" + cbj_o11 + cbj_o12));", "return a + b + c + p[0];"]
-feat|17|109|body|Ops.g	["return Ops::s_cnt++;"]
-feat|17|110|body|Ops.f	["return a - b;"]
-feat|17|111|body|Ops.strs	["JavaString r = (JCat() + \"b\" + i + l + c + d + b + o + s + __null);", "r += i;", "r += \"x\";", "s = (JCat() + s + 1);", "return (JCat() + r + s.length() + s.charAt(0) + s.substring(1) + s.equals(\"q\") + s.indexOf('x'));"]
-feat|17|112|body|Ops.boxes	null
-feat|17|113|body|Ops.objs	null
-feat|17|114|body|Ops.maths	["return ::sin(x) + ::abs(n) + floor(x) + pow(x, 2) + javaMathSqrt(x) + 3.141592653589793 + max(n, 3) + min(x, 1.0) + javaMathRound(x) + ::atan2(x, x) + javaMathRandom() + javaMathSignum(x) + ceil(x);"]
-feat|17|115|body|Ops.lib	["System::out.println(\"hi\");", "System::err.println(n);", "int m = Integer::MAX_VALUE + Integer::parseInt(\"3\");", "long long cbj_o1 = 0;", "long long cbj_o2 = 0;", "long long t = (cbj_o1 = System::currentTimeMillis(), cbj_o2 = System::nanoTime(), cbj_o1 + cbj_o2);", "auto* sb = new StringBuilder();", "sb->append(n)->append(\"x\")->append('c');", "JList<JavaString> list = JList<JavaString>();", "list.add(\"b\");", "JMap<JavaString, int> map = JMap<JavaString, int>();", "map.put(\"b\", 1);", "Iterator* it = list.iterator();", "while(it->hasNext()) {", "\tJavaString s = it->next();", "}", "JavaString f = String::format(\"%d %s\", (JArrayInit<JObject >(), n, \"x\"));", "JList<int> asl = Arrays::asList((JArrayInit<JObject >(), 1, 2, 3));", "auto* file = new File(JavaString(((JCat() + \"b/\" + n))._s));", "file->delete_();", "auto* rnd = new Random(5LL);", "rnd->nextInt(10);", "auto* th = new Thread();", "unsigned char ch = Character::toUpperCase('b');", "JavaString vs = String::valueOf(n);", "double pi = 3.141592653589793;", "JArray<int > copy = JArray<int >(3);", "System::arraycopy(this->cells, 0, copy, 0, 3);", "System::exit(0);"]
-feat|17|116|body|Ops.refl	["// CBJ-REVIEW[reflection-unsupported]: newInstance() has no C++ equivalent -- the runtime stub returns __null. Replace with a hand-written factory (a class-keyed switch / registry), then null-check the result.", "JObject x = Class::forName(n).newInstance();", "return x;"]
-feat|17|117|body|Ops.sync	["/* CBJ-REVIEW[synchronized-dropped]: was synchronized((this)) -- add a lock if this state is touched by another thread (network/pool) */ {", "\tOps::s_total++;", "}"]
-feat|17|118|body|Ops.anon	null
-feat|17|119|body|Ops.lam	null
-feat|17|120|body|Ops.local	null
-feat|17|121|body|Ops.tries	null
-feat|17|122|body|Ops.tryLoop	["int r = 0;", "for (int i = 0; i < n; i++) {", "\t{", "\t\tint cbjFin1 = 0;", "\t\tint cbjRet1;", "\t\ttry {", "\t\t\t{", "\t\t\t\tif(i == 2) {", "\t\t\t\t\tcbjFin1 = 3; goto cbjFinally1;", "\t\t\t\t}", "\t\t\t\tif(i == 4) {", "\t\t\t\t\tcbjFin1 = 2; goto cbjFinally1;", "\t\t\t\t}", "\t\t\t\tr += i;", "\t\t\t}", "\t\t} catch (...) {", "\t\t\tr++;", "\t\t\tthrow;", "\t\t}", "\t\tcbjFinally1:;", "\t\t{", "\t\t\tr++;", "\t\t}", "\t\tif (cbjFin1 == 1) return cbjRet1;", "\t\tif (cbjFin1 == 2) break;", "\t\tif (cbjFin1 == 3) continue;", "\t}", "}", "return r;"]
-feat|17|123|body|Ops.tryInner	null
-feat|17|124|body|Ops.tryRes	null
-feat|17|125|body|Ops.thrower	["if(n < 0) {", "\tthrow new IllegalArgumentException(\"neg\");", "}"]
-feat|17|126|body|Ops.tryNpe	["try {", "\treturn cbjNN<NullPointerException>(o)->cells.length + cbjNN<NullPointerException>(cbjNN<NullPointerException>(o)->next)->cells[0] + cbjNN<NullPointerException>(cbjNN<NullPointerException>(cbjNN<NullPointerException>(o)->next)->next)->grid.length;", "} catch (NullPointerException*) {", "\treturn -1;", "}"]
-feat|17|127|body|Ops.tryLabelled	null
-feat|17|128|body|Ops.tryVoid	["{", "\tint cbjFin1 = 0;", "\ttry {", "\t\t{", "\t\t\tOps::s_total++;", "\t\t\tif(Ops::s_total > 3) {", "\t\t\t\tcbjFin1 = 1; goto cbjFinally1;", "\t\t\t}", "\t\t}", "\t} catch (...) {", "\t\tOps::s_total--;", "\t\tthrow;", "\t}", "\tcbjFinally1:;", "\t{", "\t\tOps::s_total--;", "\t}", "\tif (cbjFin1 == 1) return;", "}"]
-feat|17|129|body|Ops.tryThrow	["{", "\tint cbjFin1 = 0;", "\tint cbjRet1;", "\ttry {", "\t\ttry {", "\t\t\tif(a > 1) {", "\t\t\t\tthrow new RuntimeException(\"x\");", "\t\t\t}", "\t\t\tcbjRet1 = 1;", "\t\t\tcbjFin1 = 1; goto cbjFinally1;", "\t\t} catch (RuntimeException*) {", "\t\t\tcbjRet1 = 2;", "\t\t\tcbjFin1 = 1; goto cbjFinally1;", "\t\t}", "\t} catch (...) {", "\t\tOps::s_total++;", "\t\tthrow;", "\t}", "\tcbjFinally1:;", "\t{", "\t\tOps::s_total++;", "\t}", "\treturn cbjRet1;", "}"]
-feat|17|130|body|Ops.nested	["return o->next->cells[2] + this->next->grid[1][1] + this->next->next->next->cells.length + o->names.length;"]
-feat|17|131|body|Ops.chain	["return this;"]
-feat|17|132|body|Ops.callChain	["int cbj_o1 = 0;", "int cbj_o2 = 0;", "return (cbj_o1 = this->chain()->chain()->cells[0], cbj_o2 = this->chain()->next->cells[1], cbj_o1 + cbj_o2);"]
-feat|17|133|body|Ops.unaries	["int r = -a + +a + ~a;", "r = cbjToInt(-b);", "return (c ? r : (!c ? 1 : 0));"]
-feat|17|134|body|Ops.cmp	["return a == b || a != c && s == __null || o != __null && s != \"q\" && a < b && a >= c;"]
-feat|17|135|body|Ops.compound	null
-feat|17|136|ctor0|Ops.False	["super", null, []]
-feat|17|137|ctor0|Ops.True	["super", null, []]
-feat|17|138|field_init|Ops.total	null
-feat|17|139|array_items|Ops.total	null
-feat|17|140|field_init|Ops.big	"(-9223372036854775807LL - 1)"
-feat|17|141|array_items|Ops.big	null
-feat|17|142|field_init|Ops.small	"(-2147483647 - 1)"
-feat|17|143|array_items|Ops.small	null
-feat|17|144|field_init|Ops.f1	"1.5F"
-feat|17|145|array_items|Ops.f1	null
-feat|17|146|field_init|Ops.d1	"10000000000.0"
-feat|17|147|array_items|Ops.d1	null
-feat|17|148|field_init|Ops.d2	"0.1"
-feat|17|149|array_items|Ops.d2	null
-feat|17|150|field_init|Ops.d3	"1.0e-05"
-feat|17|151|array_items|Ops.d3	null
-feat|17|152|field_init|Ops.f2	"3.0e-07F"
-feat|17|153|array_items|Ops.f2	null
-feat|17|154|field_init|Ops.d4	"100.0"
-feat|17|155|array_items|Ops.d4	null
-feat|17|156|field_init|Ops.c1	"'b'"
-feat|17|157|array_items|Ops.c1	null
-feat|17|158|field_init|Ops.c2	"(unsigned char)10"
-feat|17|159|array_items|Ops.c2	null
-feat|17|160|field_init|Ops.c3	"(unsigned char)39"
-feat|17|161|array_items|Ops.c3	null
-feat|17|162|field_init|Ops.c4	"(unsigned char)92"
-feat|17|163|array_items|Ops.c4	null
-feat|17|164|field_init|Ops.c5	"'A'"
-feat|17|165|array_items|Ops.c5	null
-feat|17|166|field_init|Ops.c6	"65535"
-feat|17|167|array_items|Ops.c6	null
-feat|17|168|field_init|Ops.c7	"(unsigned char)(200)"
-feat|17|169|array_items|Ops.c7	null
-feat|17|170|field_init|Ops.s1	"\"he sbid \\\"hi\\\"\\n\\t\\\\ B A ? \\r end\""
-feat|17|171|array_items|Ops.s1	null
-feat|17|172|field_init|Ops.b1	"(signed char)(200)"
-feat|17|173|array_items|Ops.b1	null
-feat|17|174|field_init|Ops.sh	"12345"
-feat|17|175|array_items|Ops.sh	null
-feat|17|176|field_init|Ops.flag	"true"
-feat|17|177|array_items|Ops.flag	null
-feat|17|178|field_init|Ops.cnt	null
-feat|17|179|array_items|Ops.cnt	null
-feat|17|180|field_init|Ops.cells	"JArray<int >(8)"
-feat|17|181|array_items|Ops.cells	null
-feat|17|182|field_init|Ops.grid	"cbj_newarr2<int >(3, 4)"
-feat|17|183|array_items|Ops.grid	null
-feat|17|184|field_init|Ops.jag	"JArray<JArray<int > >(3)"
-feat|17|185|array_items|Ops.jag	null
-feat|17|186|field_init|Ops.names	"(JArrayInit<JavaString >(), \"b\", \"b\")"
-feat|17|187|array_items|Ops.names	["\"b\"", "\"b\""]
-feat|17|188|field_init|Ops.longs	null
-feat|17|189|array_items|Ops.longs	null
-feat|17|190|field_init|Ops.cube	"cbj_newarr3<double >(2, 2, 2)"
-feat|17|191|array_items|Ops.cube	null
-feat|17|192|field_init|Ops.o	null
-feat|17|193|array_items|Ops.o	null
-feat|17|194|field_init|Ops.boxed	"5"
-feat|17|195|array_items|Ops.boxed	null
-feat|17|196|field_init|Ops.next	null
-feat|17|197|array_items|Ops.next	null
-feat|17|198|instance_inits|Ops	["this->cells = JArray<int >(8);", "this->grid = cbj_newarr2<int >(3, 4);", "this->jag = JArray<JArray<int > >(3);", "this->names = (JArrayInit<JavaString >(), \"b\", \"b\");", "this->cube = cbj_newarr3<double >(2, 2, 2);", "this->boxed = 5;"]
-feat|17|199|static_blocks|Ops	[]
-feat|17|200|ctor|Own.False	["super", null, ["this->bb = new Box(0, 0);"]]
-feat|17|201|ctor|Own.True	["super", null, ["this->bb = new Box(0, 0);"]]
-feat|17|202|body|Own.setPos	["this->bb = new Box(a, b);"]
-feat|17|203|body|Own.reset	["this->bb = Box::create(1);", "this->bb = Box::make(2);", "this->bb = new Box(3, 4);", "int q = 0;"]
-feat|17|204|body|Own.twice	["this->bb = new Box(1, 1);", "this->bb = new Box(2, 2);"]
-feat|17|205|body|Own.other	["this->bb = b;"]
-feat|17|206|body|Own.cubes	["JList<Box*> out = JList<Box*>();", "out.add(new Box(1, 2));", "return out;"]
-feat|17|207|body|Own.grow	["return new Box(d, d);"]
-feat|17|208|body|Own.use	["JList<Box*> c = this->cubes(area);", "CBJ_ScopedFreeElems<JList<Box*> > _cbj_free_c(c);   // CBJ no-gc-return-leak: free the heap elements cubes() handed back (caller-frees; Java GC'd them)", "int n = c.size();", "c.get(0).touch();", "int h = c.get(0).x;", "Box* _cbj_arg_1 = this->grow(1);", "CBJ_ScopedDelete<Box > _cbj_argd_1(_cbj_arg_1);   // CBJ no-gc-arg-leak: free the heap Box that grow() returned (take() only reads it)", "sink->take(_cbj_arg_1);", "sink->keep(this->grow(2));", "{ Box _cbj_leak0(5, 6); _cbj_leak0.touch(); }", "if (this->list[0] != __null) { this->list[0]->touch(); }", "if (this->list[n] != __null) { this->list[n]->touch(); }", "return n + h;"]
-feat|17|209|body|Own.use2	["JList<Box*> c = this->cubes(area);", "Box* first = c.get(0);", "return first->x;"]
-feat|17|210|body|Own.leakTemp	["(new Sink())->run();", "{ Box _cbj_leak0(1, 2); _cbj_leak0.touch(); }", "auto* t = new Thread();", "{ Sink _cbj_leak1; _cbj_leak1.keep(__null); }"]
-feat|17|211|ctor0|Own.False	["super", null, ["this->bb = new Box(0, 0);"]]
-feat|17|212|ctor0|Own.True	["super", null, ["this->bb = new Box(0, 0);"]]
-feat|17|213|field_init|Own.bb	null
-feat|17|214|array_items|Own.bb	null
-feat|17|215|field_init|Own.list	null
-feat|17|216|array_items|Own.list	null
-feat|17|217|field_init|Own.held	"JList<Box*>()"
-feat|17|218|array_items|Own.held	null
-feat|17|219|instance_inits|Own	["this->held = JList<Box*>();"]
-feat|17|220|static_blocks|Own	[]
-feat|17|221|ctor|Shape0.False	["super", "", ["{", "\tint cbjD0_s = 1;", "\t{", "\t\tint cbjD1_s = cbjD0_s;", "\t\tint cbjD1_k = 3;", "\t\tthis->size = cbjD1_s * cbjD1_k;", "\t\tthis->scale += cbjD1_k;", "\t}", "}"]]
-feat|17|222|ctor|Shape0.True	["this", null, ["Shape0::cbjInit(1);"]]
-feat|17|223|ctor|Shape0.False	["super", "", ["{", "\tint cbjD0_s = s;", "\tint cbjD0_k = 3;", "\tthis->size = cbjD0_s * cbjD0_k;", "\tthis->scale += cbjD0_k;", "}"]]
-feat|17|224|ctor|Shape0.True	["this", null, ["Shape0::cbjInit(s, 3);"]]
-feat|17|225|ctor|Shape0.False	["super", "", ["this->size = s * k;", "this->scale += k;"]]
-feat|17|226|ctor|Shape0.True	["super", "", ["this->size = s * k;", "this->scale += k;"]]
-feat|17|227|body|Shape0.area	["return this->size * this->scale;"]
-feat|17|228|body|Shape0.describe	["return (JCat() + this->label + \":\" + this->size);"]
-feat|17|229|body|Shape0.make	["return new Shape0(n);"]
-feat|17|230|ctor0|Shape0.False	["super", "", ["{", "\tint cbjD0_s = 1;", "\t{", "\t\tint cbjD1_s = cbjD0_s;", "\t\tint cbjD1_k = 3;", "\t\tthis->size = cbjD1_s * cbjD1_k;", "\t\tthis->scale += cbjD1_k;", "\t}", "}"]]
-feat|17|231|ctor0|Shape0.True	["this", null, ["Shape0::cbjInit(1);"]]
-feat|17|232|field_init|Shape0.size	null
-feat|17|233|array_items|Shape0.size	null
-feat|17|234|field_init|Shape0.scale	"2"
-feat|17|235|array_items|Shape0.scale	null
-feat|17|236|field_init|Shape0.label	"\"s\""
-feat|17|237|array_items|Shape0.label	null
-feat|17|238|field_init|Shape0.count	null
-feat|17|239|array_items|Shape0.count	null
-feat|17|240|instance_inits|Shape0	["this->scale = 2;", "this->label = \"s\";", "Shape0::s_count++;"]
-feat|17|241|static_blocks|Shape0	[]
-feat|17|242|body|Sink.take	["int q = b->x;"]
-feat|17|243|body|Sink.keep	["this->held = b;"]
-feat|17|244|body|Sink.run	[]
-feat|17|245|ctor0|Sink.False	["super", null, []]
-feat|17|246|ctor0|Sink.True	["super", null, []]
-feat|17|247|field_init|Sink.held	null
-feat|17|248|array_items|Sink.held	null
-feat|17|249|instance_inits|Sink	[]
-feat|17|250|static_blocks|Sink	[]
-feat|17|251|ctor|Tool.False	["super", null, ["this->lvl = l;", "this->nm = n;"]]
-feat|17|252|ctor|Tool.True	["super", null, ["this->lvl = l;", "this->nm = n;"]]
-feat|17|253|body|Tool.level	["return this->lvl;"]
-feat|17|254|body|Tool.pick	["return Tool::values()[i];"]
-feat|17|255|ctor0|Tool.False	null
-feat|17|256|ctor0|Tool.True	null
-feat|17|257|field_init|Tool.lvl	null
-feat|17|258|array_items|Tool.lvl	null
-feat|17|259|field_init|Tool.nm	null
-feat|17|260|array_items|Tool.nm	null
-feat|17|261|enum_args|Tool.WOOD	["1", "\"w\""]
-feat|17|262|enum_args|Tool.STONE	["2", "\"s\""]
-feat|17|263|instance_inits|Tool	[]
-feat|17|264|static_blocks|Tool	[]
-feat|17|265|body|Use.run	["int cbj_o1 = 0;", "int cbj_o2 = 0;", "int cbj_o3 = 0;", "int cbj_o4 = 0;", "int cbj_o5 = 0;", "int cbj_o6 = 0;", "int r = (cbj_o5 = (cbj_o3 = (cbj_o1 = Kind::_CBJ_COUNT, cbj_o2 = (kk), cbj_o1 + cbj_o2), cbj_o4 = Tool::WOOD->level(), cbj_o3 + cbj_o4), cbj_o6 = Tool::pick(1)->level(), cbj_o5 + cbj_o6);", "switch(kk) {", "case Kind::A:", "{", "\tr++;", "\tbreak;", "}", "case Kind::B:", "{", "\tr += 2;", "\tbreak;", "}", "default:", "{", "\tr--;", "}", "}", "int other = Kind::NULL_;", "if(kk == other || kk == Kind::TRUE_) {", "\tr++;", "}", "{", "\tJArray<Tool* > cbj_a7 = Tool::values();", "\tfor (int cbj_i7 = 0; cbj_i7 < cbj_a7.length; cbj_i7++) {", "\t\tTool* tt = cbj_a7[cbj_i7];", "\t\tr += tt->level();", "\t}", "}", "return r + Use::s_table[1] + Use::s_t2[1][1] + Use::s_strs.length + Use::s_kinds.length;"]
-feat|17|266|ctor0|Use.False	["super", null, []]
-feat|17|267|ctor0|Use.True	["super", null, []]
-feat|17|268|field_init|Use.k	"Kind::A"
-feat|17|269|array_items|Use.k	null
-feat|17|270|field_init|Use.t	"Tool::WOOD"
-feat|17|271|array_items|Use.t	null
-feat|17|272|field_init|Use.table	"(JArrayInit<int >(), 1, 2, 3)"
-feat|17|273|array_items|Use.table	["1", "2", "3"]
-feat|17|274|field_init|Use.t2	"(JArrayInit<JArray<int > >(), (JArrayInit<int >(), 1), (JArrayInit<int >(), 2, 3))"
-feat|17|275|array_items|Use.t2	["(JArrayInit<int >(), 1)", "(JArrayInit<int >(), 2, 3)"]
-feat|17|276|field_init|Use.strs	"(JArrayInit<JavaString >(), \"b\", __null)"
-feat|17|277|array_items|Use.strs	["\"b\"", "JavaString()"]
-feat|17|278|field_init|Use.kinds	"(JArrayInit<int >(), Kind::A, Kind::B)"
-feat|17|279|array_items|Use.kinds	["Kind::A", "Kind::B"]
-feat|17|280|field_init|Use.legs	"4"
-feat|17|281|array_items|Use.legs	null
-feat|17|282|instance_inits|Use	["this->legs = 4;", "this->legs++;"]
-feat|17|283|static_blocks|Use	[["Use::s_table[0] = 9;"]]
-feat|17|284|body|Walker.walk	null
-feat|17|285|ctor0|Walker.False	null
-feat|17|286|ctor0|Walker.True	null
-feat|17|287|instance_inits|Walker	[]
-feat|17|288|static_blocks|Walker	[]
-feat|17|289|body|NoSuchClass	null
-feat|17|290|field_init|nofield	null
-feat|17|291|array_items|nofield	null
-feat|17|292|enum_args|noconst	null
-feat|17|293|ctor|NoSuchClass	null
-feat|17|294|field_init|NoSuchClass	null
-feat|17|295|array_items|NoSuchClass	null
-feat|17|296|enum_args|NoSuchClass	null
-feat|17|297|instance_inits|NoSuchClass	null
-feat|17|298|static_blocks|NoSuchClass	null
-feat|17|counts	[74, 42, {"no": 2, "ctor not found": 7, "a": 4, "switch": 4, "for-each": 2, ">>>=": 1, "static": 2, "floating": 1, "instanceof": 1, "Object": 1, "anonymous": 1, "expression": 1, "statement": 1, "catch": 1, "try-with-resources": 1, "not found": 1}, {"no body": 2, "a yield inside a nested statement": 2, "switch on a string": 4, "for-each over JSet<int>": 1, "for-each over JList": 1, ">>>=": 1, "static field through an instance": 2, "floating %=": 1, "instanceof String": 1, "Object method toString": 1, "anonymous or inner class": 1, "expression Lambda": 1, "statement LocalClass": 1, "catch of ArithmeticException, which the runtime does not have": 1, "a finally with jumps inside another": 1, "try-with-resources": 1, "a labelled jump out of a finally": 1}, ["Animal", "Box", "Circle0", "Color", "Dog", "Empty1", "Kind", "Marked", "Mod", "Ops", "Own", "Shape0", "Sink", "Tool", "Use", "Walker"]]
+feat|17|96|ctor0|Color.False	["super", null, []]
+feat|17|97|ctor0|Color.True	["super", null, []]
+feat|17|98|enum_args|Color.RED	[]
+feat|17|99|enum_args|Color.GREEN	[]
+feat|17|100|enum_args|Color.BLUE	[]
+feat|17|101|instance_inits|Color	[]
+feat|17|102|static_blocks|Color	[]
+feat|17|103|body|Ops.shifts	null
+feat|17|104|body|Ops.shiftField	null
+feat|17|105|body|Ops.fmods	["float c = (float)fmod((double)(a), (double)(2.5F));", "double d = fmod(b, 3.0);", "return c + (float)d;"]
+feat|17|106|body|Ops.fmodAssign	null
+feat|17|107|body|Ops.casts	["int i = cbjToInt(d) + cbjToInt(l) + cbjToInt(f) + c + b;", "long long j = cbjToLong(d) + cbjToLong(f);", "signed char bb = (signed char)i;", "unsigned char cc = (unsigned char)((i + 1));", "short ss = (short)l;", "float ff = (float)d;", "double dd = (double)l;", "return i + cbjToInt(j) + bb + cc + ss + cbjToInt(ff) + cbjToInt(dd);"]
+feat|17|108|body|Ops.ternaries	["JavaString r = (a > 0 ? JavaString(s) : JavaString());", "JObject q = (a > 1 ? ob : (JObject)(s));", "double m = (a > 2 ? (double)(1) : 2.5);", "JObject z = (a > 3 ? __null : __null);", "return (r == __null ? JavaString(\"none\") : JavaString(((JCat() + r + ((a > 4 ? 'x' : 'y'))))._s));"]
+feat|17|109|body|Ops.arrays	["JArray<int > a = JArray<int >(n);", "JArray<int > b = (JArrayInit<int >(), 1, 2, 3);", "JArray<JArray<int > > c = (JArrayInit<JArray<int > >(), (JArrayInit<int >(), 1, 2), (JArrayInit<int >(), 3));", "JArray<JArray<int > > d = cbj_newarr2<int >(n, n);", "JArray<JavaString > e = JArray<JavaString >(n);", "JArray<Ops* > f = (JArrayInit<Ops* >(), new Ops(), __null);", "JArray<JArray<JArray<long long > > > g = cbj_newarr3<long long >(2, 3, 4);", "JArray<JArray<int > > h = JArray<JArray<int > >(2);", "a[0] = b[1] + c[1][0] + d[0][0] + e.length + f.length + cbjToInt(g[0][0][0]) + h.length;", "a[n - 1]++;", "--a[0];", "return a[0] + a.length + this->cells.length + this->grid[1][2] + this->jag.length;"]
+feat|17|110|body|Ops.loops	["int s = 0;", "for (int i = 0, j = n; i < j; i++, j--) {", "\ts += i * j;", "}", "int k;", "for (k = 0; k < 3; k++) {", "\ts += k;", "}", "for (; ; ) {", "\tif(s > 10) {", "\t\tbreak;", "\t}", "\ts++;", "}", "while(s < 100) {", "\ts += 7;", "\tif(s % 2 == 0) {", "\t\tcontinue;", "\t}", "\ts++;", "}", "do {", "\ts--;", "} while(s > 50);", "for (int a = 0; a < 5; a++) {", "\t{", "\t\tfor (int b = 0; b < 5; b++) {", "\t\t\tif(a * b == n) {", "\t\t\t\ts += 1;", "\t\t\t\tgoto outer_brk;", "\t\t\t}", "\t\t\tif(b > a) {", "\t\t\t\tgoto outer_cont;", "\t\t\t}", "\t\t}", "\t}", "\touter_cont:;", "}", "outer_brk:;", "{", "\ts++;", "\tif(s > 0) {", "\t\tgoto lbl_brk;", "\t}", "\ts--;", "}", "lbl_brk:;", "int w = 0;", "while(w < 3) {", "\t{", "\t\tw++;", "\t\tif(w == 2) {", "\t\t\tgoto wl_cont;", "\t\t}", "\t}", "\twl_cont:;", "}", "do {", "\tw--;", "\tif(w == 1) {", "\t\tgoto dl_brk;", "\t}", "} while(w > 0);", "dl_brk:;", "return s;"]
+feat|17|111|body|Ops.switches	["int r = 0;", "switch(v & 3) {", "case 0:", "{", "\tr = 1;", "}", "case 1:", "{", "\tr += 2;", "\tbreak;", "}", "case 2:", "{", "\t{", "\t\tr = 3;", "\t\tbreak;", "\t}", "}", "default:", "{", "\tr = -1;", "}", "}", "switch(ch) {", "case 'b':", "{", "\tr++;", "\tbreak;", "}", "case 'b':", "{", "}", "case 'c':", "{", "\tr += 2;", "\tbreak;", "}", "}", "switch(v) {", "default:", "{", "\tbreak;", "}", "}", "return r;"]
+feat|17|112|body|Ops.strSwitch	null
+feat|17|113|body|Ops.strSwitch2	["int r = 0;", "{", "\tJavaString cbj_s2 = (s);", "\t{", "\t\tif(JavaString(\"x\").equals(cbj_s2)) {", "\t\t\tr = 1;", "\t\t\tgoto cbj_sw1_brk;", "\t\t} else if(JavaString(\"y\").equals(cbj_s2)) {", "\t\t\tr = 2;", "\t\t\tgoto cbj_sw1_brk;", "\t\t} else {", "\t\t\tr = 3;", "\t\t}", "\t}", "\tcbj_sw1_brk:;", "}", "return r;"]
+feat|17|114|body|Ops.strSwitch3	null
+feat|17|115|body|Ops.order	["JArray<int > p = JArray<int >(10);", "int cbj_o1 = 0;", "int cbj_o2 = 0;", "(cbj_o1 = i, cbj_o2 = i++, p[cbj_o1] = cbj_o2);", "int cbj_o3 = 0;", "int cbj_o4 = 0;", "int a = (cbj_o3 = i++, cbj_o4 = i++, Ops::f(cbj_o3, cbj_o4));", "int cbj_o5 = 0;", "int cbj_o6 = 0;", "int b = (cbj_o5 = Ops::g(), cbj_o6 = Ops::g(), Ops::f(cbj_o5, cbj_o6));", "int cbj_o7 = 0;", "int cbj_o8 = 0;", "int c = (cbj_o7 = Ops::g(), cbj_o8 = Ops::g() * i, cbj_o7 + cbj_o8);", "Ops::s_total += Ops::f(Ops::s_total++, 1);", "int cbj_o9 = 0;", "int cbj_o10 = 0;", "(cbj_o9 = i, cbj_o10 = i = 3, this->cells[cbj_o9] = cbj_o10);", "int cbj_o11 = 0;", "int cbj_o12 = 0;", "JavaString s = (cbj_o11 = Ops::g(), cbj_o12 = Ops::g(), (JCat() + \"b\" + cbj_o11 + cbj_o12));", "return a + b + c + p[0];"]
+feat|17|116|body|Ops.g	["return Ops::s_cnt++;"]
+feat|17|117|body|Ops.f	["return a - b;"]
+feat|17|118|body|Ops.strs	["JavaString r = (JCat() + \"b\" + i + l + c + d + b + o + s + __null);", "r += i;", "r += \"x\";", "s = (JCat() + s + 1);", "return (JCat() + r + s.length() + s.charAt(0) + s.substring(1) + s.equals(\"q\") + s.indexOf('x'));"]
+feat|17|119|body|Ops.boxes	null
+feat|17|120|body|Ops.objs	null
+feat|17|121|body|Ops.maths	["return ::sin(x) + ::abs(n) + floor(x) + pow(x, 2) + javaMathSqrt(x) + 3.141592653589793 + max(n, 3) + min(x, 1.0) + javaMathRound(x) + ::atan2(x, x) + javaMathRandom() + javaMathSignum(x) + ceil(x);"]
+feat|17|122|body|Ops.lib	["System::out.println(\"hi\");", "System::err.println(n);", "int m = Integer::MAX_VALUE + Integer::parseInt(\"3\");", "long long cbj_o1 = 0;", "long long cbj_o2 = 0;", "long long t = (cbj_o1 = System::currentTimeMillis(), cbj_o2 = System::nanoTime(), cbj_o1 + cbj_o2);", "auto* sb = new StringBuilder();", "sb->append(n)->append(\"x\")->append('c');", "JList<JavaString> list = JList<JavaString>();", "list.add(\"b\");", "JMap<JavaString, int> map = JMap<JavaString, int>();", "map.put(\"b\", 1);", "Iterator* it = list.iterator();", "while(it->hasNext()) {", "\tJavaString s = it->next();", "}", "JavaString f = String::format(\"%d %s\", (JArrayInit<JObject >(), n, \"x\"));", "JList<int> asl = Arrays::asList((JArrayInit<JObject >(), 1, 2, 3));", "auto* file = new File(JavaString(((JCat() + \"b/\" + n))._s));", "file->delete_();", "auto* rnd = new Random(5LL);", "rnd->nextInt(10);", "auto* th = new Thread();", "unsigned char ch = Character::toUpperCase('b');", "JavaString vs = String::valueOf(n);", "double pi = 3.141592653589793;", "JArray<int > copy = JArray<int >(3);", "System::arraycopy(this->cells, 0, copy, 0, 3);", "System::exit(0);"]
+feat|17|123|body|Ops.refl	["// CBJ-REVIEW[reflection-unsupported]: newInstance() has no C++ equivalent -- the runtime stub returns __null. Replace with a hand-written factory (a class-keyed switch / registry), then null-check the result.", "JObject x = Class::forName(n).newInstance();", "return x;"]
+feat|17|124|body|Ops.sync	["/* CBJ-REVIEW[synchronized-dropped]: was synchronized((this)) -- add a lock if this state is touched by another thread (network/pool) */ {", "\tOps::s_total++;", "}"]
+feat|17|125|body|Ops.anon	null
+feat|17|126|body|Ops.lam	["struct cbjLambda1 : public Runnable {", "\tvoid run() {", "\t\tOps::s_total++;", "\t}", "};", "return new cbjLambda1();"]
+feat|17|127|body|Ops.local	["struct Loc {", "};", "return new Loc();"]
+feat|17|128|body|Ops.tries	null
+feat|17|129|body|Ops.tryLoop	["int r = 0;", "for (int i = 0; i < n; i++) {", "\t{", "\t\tint cbjFin1 = 0;", "\t\tint cbjRet1;", "\t\ttry {", "\t\t\t{", "\t\t\t\tif(i == 2) {", "\t\t\t\t\tcbjFin1 = 3; goto cbjFinally1;", "\t\t\t\t}", "\t\t\t\tif(i == 4) {", "\t\t\t\t\tcbjFin1 = 2; goto cbjFinally1;", "\t\t\t\t}", "\t\t\t\tr += i;", "\t\t\t}", "\t\t} catch (...) {", "\t\t\tr++;", "\t\t\tthrow;", "\t\t}", "\t\tcbjFinally1:;", "\t\t{", "\t\t\tr++;", "\t\t}", "\t\tif (cbjFin1 == 1) return cbjRet1;", "\t\tif (cbjFin1 == 2) break;", "\t\tif (cbjFin1 == 3) continue;", "\t}", "}", "return r;"]
+feat|17|130|body|Ops.tryInner	null
+feat|17|131|body|Ops.tryRes	null
+feat|17|132|body|Ops.thrower	["if(n < 0) {", "\tthrow new IllegalArgumentException(\"neg\");", "}"]
+feat|17|133|body|Ops.tryNpe	["try {", "\treturn cbjNN<NullPointerException>(o)->cells.length + cbjNN<NullPointerException>(cbjNN<NullPointerException>(o)->next)->cells[0] + cbjNN<NullPointerException>(cbjNN<NullPointerException>(cbjNN<NullPointerException>(o)->next)->next)->grid.length;", "} catch (NullPointerException*) {", "\treturn -1;", "}"]
+feat|17|134|body|Ops.tryLabelled	null
+feat|17|135|body|Ops.tryVoid	["{", "\tint cbjFin1 = 0;", "\ttry {", "\t\t{", "\t\t\tOps::s_total++;", "\t\t\tif(Ops::s_total > 3) {", "\t\t\t\tcbjFin1 = 1; goto cbjFinally1;", "\t\t\t}", "\t\t}", "\t} catch (...) {", "\t\tOps::s_total--;", "\t\tthrow;", "\t}", "\tcbjFinally1:;", "\t{", "\t\tOps::s_total--;", "\t}", "\tif (cbjFin1 == 1) return;", "}"]
+feat|17|136|body|Ops.tryThrow	["{", "\tint cbjFin1 = 0;", "\tint cbjRet1;", "\ttry {", "\t\ttry {", "\t\t\tif(a > 1) {", "\t\t\t\tthrow new RuntimeException(\"x\");", "\t\t\t}", "\t\t\tcbjRet1 = 1;", "\t\t\tcbjFin1 = 1; goto cbjFinally1;", "\t\t} catch (RuntimeException*) {", "\t\t\tcbjRet1 = 2;", "\t\t\tcbjFin1 = 1; goto cbjFinally1;", "\t\t}", "\t} catch (...) {", "\t\tOps::s_total++;", "\t\tthrow;", "\t}", "\tcbjFinally1:;", "\t{", "\t\tOps::s_total++;", "\t}", "\treturn cbjRet1;", "}"]
+feat|17|137|body|Ops.nested	["return o->next->cells[2] + this->next->grid[1][1] + this->next->next->next->cells.length + o->names.length;"]
+feat|17|138|body|Ops.chain	["return this;"]
+feat|17|139|body|Ops.callChain	["int cbj_o1 = 0;", "int cbj_o2 = 0;", "return (cbj_o1 = this->chain()->chain()->cells[0], cbj_o2 = this->chain()->next->cells[1], cbj_o1 + cbj_o2);"]
+feat|17|140|body|Ops.unaries	["int r = -a + +a + ~a;", "r = cbjToInt(-b);", "return (c ? r : (!c ? 1 : 0));"]
+feat|17|141|body|Ops.cmp	["return a == b || a != c && s == __null || o != __null && s != \"q\" && a < b && a >= c;"]
+feat|17|142|body|Ops.compound	null
+feat|17|143|ctor0|Ops.False	["super", null, []]
+feat|17|144|ctor0|Ops.True	["super", null, []]
+feat|17|145|field_init|Ops.total	null
+feat|17|146|array_items|Ops.total	null
+feat|17|147|field_init|Ops.big	"(-9223372036854775807LL - 1)"
+feat|17|148|array_items|Ops.big	null
+feat|17|149|field_init|Ops.small	"(-2147483647 - 1)"
+feat|17|150|array_items|Ops.small	null
+feat|17|151|field_init|Ops.f1	"1.5F"
+feat|17|152|array_items|Ops.f1	null
+feat|17|153|field_init|Ops.d1	"10000000000.0"
+feat|17|154|array_items|Ops.d1	null
+feat|17|155|field_init|Ops.d2	"0.1"
+feat|17|156|array_items|Ops.d2	null
+feat|17|157|field_init|Ops.d3	"1.0e-05"
+feat|17|158|array_items|Ops.d3	null
+feat|17|159|field_init|Ops.f2	"3.0e-07F"
+feat|17|160|array_items|Ops.f2	null
+feat|17|161|field_init|Ops.d4	"100.0"
+feat|17|162|array_items|Ops.d4	null
+feat|17|163|field_init|Ops.c1	"'b'"
+feat|17|164|array_items|Ops.c1	null
+feat|17|165|field_init|Ops.c2	"(unsigned char)10"
+feat|17|166|array_items|Ops.c2	null
+feat|17|167|field_init|Ops.c3	"(unsigned char)39"
+feat|17|168|array_items|Ops.c3	null
+feat|17|169|field_init|Ops.c4	"(unsigned char)92"
+feat|17|170|array_items|Ops.c4	null
+feat|17|171|field_init|Ops.c5	"'A'"
+feat|17|172|array_items|Ops.c5	null
+feat|17|173|field_init|Ops.c6	"65535"
+feat|17|174|array_items|Ops.c6	null
+feat|17|175|field_init|Ops.c7	"(unsigned char)(200)"
+feat|17|176|array_items|Ops.c7	null
+feat|17|177|field_init|Ops.s1	"\"he sbid \\\"hi\\\"\\n\\t\\\\ B A ? \\r end\""
+feat|17|178|array_items|Ops.s1	null
+feat|17|179|field_init|Ops.b1	"(signed char)(200)"
+feat|17|180|array_items|Ops.b1	null
+feat|17|181|field_init|Ops.sh	"12345"
+feat|17|182|array_items|Ops.sh	null
+feat|17|183|field_init|Ops.flag	"true"
+feat|17|184|array_items|Ops.flag	null
+feat|17|185|field_init|Ops.cnt	null
+feat|17|186|array_items|Ops.cnt	null
+feat|17|187|field_init|Ops.cells	"JArray<int >(8)"
+feat|17|188|array_items|Ops.cells	null
+feat|17|189|field_init|Ops.grid	"cbj_newarr2<int >(3, 4)"
+feat|17|190|array_items|Ops.grid	null
+feat|17|191|field_init|Ops.jag	"JArray<JArray<int > >(3)"
+feat|17|192|array_items|Ops.jag	null
+feat|17|193|field_init|Ops.names	"(JArrayInit<JavaString >(), \"b\", \"b\")"
+feat|17|194|array_items|Ops.names	["\"b\"", "\"b\""]
+feat|17|195|field_init|Ops.longs	null
+feat|17|196|array_items|Ops.longs	null
+feat|17|197|field_init|Ops.cube	"cbj_newarr3<double >(2, 2, 2)"
+feat|17|198|array_items|Ops.cube	null
+feat|17|199|field_init|Ops.o	null
+feat|17|200|array_items|Ops.o	null
+feat|17|201|field_init|Ops.boxed	"5"
+feat|17|202|array_items|Ops.boxed	null
+feat|17|203|field_init|Ops.next	null
+feat|17|204|array_items|Ops.next	null
+feat|17|205|instance_inits|Ops	["this->cells = JArray<int >(8);", "this->grid = cbj_newarr2<int >(3, 4);", "this->jag = JArray<JArray<int > >(3);", "this->names = (JArrayInit<JavaString >(), \"b\", \"b\");", "this->cube = cbj_newarr3<double >(2, 2, 2);", "this->boxed = 5;"]
+feat|17|206|static_blocks|Ops	[]
+feat|17|207|ctor|Own.False	["super", null, ["this->bb = new Box(0, 0);"]]
+feat|17|208|ctor|Own.True	["super", null, ["this->bb = new Box(0, 0);"]]
+feat|17|209|body|Own.setPos	["this->bb = new Box(a, b);"]
+feat|17|210|body|Own.reset	["this->bb = Box::create(1);", "this->bb = Box::make(2);", "this->bb = new Box(3, 4);", "int q = 0;"]
+feat|17|211|body|Own.twice	["this->bb = new Box(1, 1);", "this->bb = new Box(2, 2);"]
+feat|17|212|body|Own.other	["this->bb = b;"]
+feat|17|213|body|Own.cubes	["JList<Box*> out = JList<Box*>();", "out.add(new Box(1, 2));", "return out;"]
+feat|17|214|body|Own.grow	["return new Box(d, d);"]
+feat|17|215|body|Own.use	["JList<Box*> c = this->cubes(area);", "CBJ_ScopedFreeElems<JList<Box*> > _cbj_free_c(c);   // CBJ no-gc-return-leak: free the heap elements cubes() handed back (caller-frees; Java GC'd them)", "int n = c.size();", "c.get(0).touch();", "int h = c.get(0).x;", "Box* _cbj_arg_1 = this->grow(1);", "CBJ_ScopedDelete<Box > _cbj_argd_1(_cbj_arg_1);   // CBJ no-gc-arg-leak: free the heap Box that grow() returned (take() only reads it)", "sink->take(_cbj_arg_1);", "sink->keep(this->grow(2));", "{ Box _cbj_leak0(5, 6); _cbj_leak0.touch(); }", "if (this->list[0] != __null) { this->list[0]->touch(); }", "if (this->list[n] != __null) { this->list[n]->touch(); }", "return n + h;"]
+feat|17|216|body|Own.use2	["JList<Box*> c = this->cubes(area);", "Box* first = c.get(0);", "return first->x;"]
+feat|17|217|body|Own.leakTemp	["(new Sink())->run();", "{ Box _cbj_leak0(1, 2); _cbj_leak0.touch(); }", "auto* t = new Thread();", "{ Sink _cbj_leak1; _cbj_leak1.keep(__null); }"]
+feat|17|218|ctor0|Own.False	["super", null, ["this->bb = new Box(0, 0);"]]
+feat|17|219|ctor0|Own.True	["super", null, ["this->bb = new Box(0, 0);"]]
+feat|17|220|field_init|Own.bb	null
+feat|17|221|array_items|Own.bb	null
+feat|17|222|field_init|Own.list	null
+feat|17|223|array_items|Own.list	null
+feat|17|224|field_init|Own.held	"JList<Box*>()"
+feat|17|225|array_items|Own.held	null
+feat|17|226|instance_inits|Own	["this->held = JList<Box*>();"]
+feat|17|227|static_blocks|Own	[]
+feat|17|228|ctor|Shape0.False	["super", "", ["{", "\tint cbjD0_s = 1;", "\t{", "\t\tint cbjD1_s = cbjD0_s;", "\t\tint cbjD1_k = 3;", "\t\tthis->size = cbjD1_s * cbjD1_k;", "\t\tthis->scale += cbjD1_k;", "\t}", "}"]]
+feat|17|229|ctor|Shape0.True	["this", null, ["Shape0::cbjInit(1);"]]
+feat|17|230|ctor|Shape0.False	["super", "", ["{", "\tint cbjD0_s = s;", "\tint cbjD0_k = 3;", "\tthis->size = cbjD0_s * cbjD0_k;", "\tthis->scale += cbjD0_k;", "}"]]
+feat|17|231|ctor|Shape0.True	["this", null, ["Shape0::cbjInit(s, 3);"]]
+feat|17|232|ctor|Shape0.False	["super", "", ["this->size = s * k;", "this->scale += k;"]]
+feat|17|233|ctor|Shape0.True	["super", "", ["this->size = s * k;", "this->scale += k;"]]
+feat|17|234|body|Shape0.area	["return this->size * this->scale;"]
+feat|17|235|body|Shape0.describe	["return (JCat() + this->label + \":\" + this->size);"]
+feat|17|236|body|Shape0.make	["return new Shape0(n);"]
+feat|17|237|ctor0|Shape0.False	["super", "", ["{", "\tint cbjD0_s = 1;", "\t{", "\t\tint cbjD1_s = cbjD0_s;", "\t\tint cbjD1_k = 3;", "\t\tthis->size = cbjD1_s * cbjD1_k;", "\t\tthis->scale += cbjD1_k;", "\t}", "}"]]
+feat|17|238|ctor0|Shape0.True	["this", null, ["Shape0::cbjInit(1);"]]
+feat|17|239|field_init|Shape0.size	null
+feat|17|240|array_items|Shape0.size	null
+feat|17|241|field_init|Shape0.scale	"2"
+feat|17|242|array_items|Shape0.scale	null
+feat|17|243|field_init|Shape0.label	"\"s\""
+feat|17|244|array_items|Shape0.label	null
+feat|17|245|field_init|Shape0.count	null
+feat|17|246|array_items|Shape0.count	null
+feat|17|247|instance_inits|Shape0	["this->scale = 2;", "this->label = \"s\";", "Shape0::s_count++;"]
+feat|17|248|static_blocks|Shape0	[]
+feat|17|249|body|Sink.take	["int q = b->x;"]
+feat|17|250|body|Sink.keep	["this->held = b;"]
+feat|17|251|body|Sink.run	[]
+feat|17|252|ctor0|Sink.False	["super", null, []]
+feat|17|253|ctor0|Sink.True	["super", null, []]
+feat|17|254|field_init|Sink.held	null
+feat|17|255|array_items|Sink.held	null
+feat|17|256|instance_inits|Sink	[]
+feat|17|257|static_blocks|Sink	[]
+feat|17|258|ctor|Tool.False	["super", null, ["this->lvl = l;", "this->nm = n;"]]
+feat|17|259|ctor|Tool.True	["super", null, ["this->lvl = l;", "this->nm = n;"]]
+feat|17|260|body|Tool.level	["return this->lvl;"]
+feat|17|261|body|Tool.pick	["return Tool::values()[i];"]
+feat|17|262|ctor0|Tool.False	null
+feat|17|263|ctor0|Tool.True	null
+feat|17|264|field_init|Tool.lvl	null
+feat|17|265|array_items|Tool.lvl	null
+feat|17|266|field_init|Tool.nm	null
+feat|17|267|array_items|Tool.nm	null
+feat|17|268|enum_args|Tool.WOOD	["1", "\"w\""]
+feat|17|269|enum_args|Tool.STONE	["2", "\"s\""]
+feat|17|270|instance_inits|Tool	[]
+feat|17|271|static_blocks|Tool	[]
+feat|17|272|body|Use.run	["int cbj_o1 = 0;", "int cbj_o2 = 0;", "int cbj_o3 = 0;", "int cbj_o4 = 0;", "int cbj_o5 = 0;", "int cbj_o6 = 0;", "int r = (cbj_o5 = (cbj_o3 = (cbj_o1 = Kind::values().length, cbj_o2 = kk->ordinal(), cbj_o1 + cbj_o2), cbj_o4 = Tool::WOOD->level(), cbj_o3 + cbj_o4), cbj_o6 = Tool::pick(1)->level(), cbj_o5 + cbj_o6);", "switch(kk->ordinal()) {", "case 0:   // A", "{", "\tr++;", "\tbreak;", "}", "case 1:   // B", "{", "\tr += 2;", "\tbreak;", "}", "default:", "{", "\tr--;", "}", "}", "Kind* other = Kind::NULL_;", "if(kk == other || kk == Kind::TRUE_) {", "\tr++;", "}", "{", "\tJArray<Tool* > cbj_a7 = Tool::values();", "\tfor (int cbj_i7 = 0; cbj_i7 < cbj_a7.length; cbj_i7++) {", "\t\tTool* tt = cbj_a7[cbj_i7];", "\t\tr += tt->level();", "\t}", "}", "return r + Use::s_table[1] + Use::s_t2[1][1] + Use::s_strs.length + Use::s_kinds.length;"]
+feat|17|273|ctor0|Use.False	["super", null, []]
+feat|17|274|ctor0|Use.True	["super", null, []]
+feat|17|275|field_init|Use.k	"Kind::A"
+feat|17|276|array_items|Use.k	null
+feat|17|277|field_init|Use.t	"Tool::WOOD"
+feat|17|278|array_items|Use.t	null
+feat|17|279|field_init|Use.table	"(JArrayInit<int >(), 1, 2, 3)"
+feat|17|280|array_items|Use.table	["1", "2", "3"]
+feat|17|281|field_init|Use.t2	"(JArrayInit<JArray<int > >(), (JArrayInit<int >(), 1), (JArrayInit<int >(), 2, 3))"
+feat|17|282|array_items|Use.t2	["(JArrayInit<int >(), 1)", "(JArrayInit<int >(), 2, 3)"]
+feat|17|283|field_init|Use.strs	"(JArrayInit<JavaString >(), \"b\", __null)"
+feat|17|284|array_items|Use.strs	["\"b\"", "JavaString()"]
+feat|17|285|field_init|Use.kinds	"(JArrayInit<Kind* >(), Kind::A, Kind::B)"
+feat|17|286|array_items|Use.kinds	["Kind::A", "Kind::B"]
+feat|17|287|field_init|Use.legs	"4"
+feat|17|288|array_items|Use.legs	null
+feat|17|289|instance_inits|Use	["this->legs = 4;", "this->legs++;"]
+feat|17|290|static_blocks|Use	[["Use::s_table[0] = 9;"]]
+feat|17|291|body|Walker.walk	null
+feat|17|292|ctor0|Walker.False	null
+feat|17|293|ctor0|Walker.True	null
+feat|17|294|instance_inits|Walker	[]
+feat|17|295|static_blocks|Walker	[]
+feat|17|296|body|NoSuchClass	null
+feat|17|297|field_init|nofield	null
+feat|17|298|array_items|nofield	null
+feat|17|299|enum_args|noconst	null
+feat|17|300|ctor|NoSuchClass	null
+feat|17|301|field_init|NoSuchClass	null
+feat|17|302|array_items|NoSuchClass	null
+feat|17|303|enum_args|NoSuchClass	null
+feat|17|304|instance_inits|NoSuchClass	null
+feat|17|305|static_blocks|NoSuchClass	null
+feat|17|counts	[76, 44, {"no": 2, "ctor not found": 7, "a": 4, "switch": 4, "for-each": 2, ">>>=": 1, "static": 2, "floating": 1, "instanceof": 1, "Object": 2, "an": 1, "try-with-resources": 1, "not found": 1}, {"no body": 2, "a yield inside a nested statement": 2, "switch on a string": 4, "for-each over JSet<int>": 1, "for-each over JList": 1, ">>>=": 1, "static field through an instance": 2, "floating %=": 1, "instanceof String": 1, "Object method toString": 1, "an anonymous class method run that overrides nothing": 1, "Object method hashCode": 1, "a finally with jumps inside another": 1, "try-with-resources": 1, "a labelled jump out of a finally": 1}, ["Animal", "Box", "Circle0", "Color", "Dog", "Empty1", "Kind", "Marked", "Mod", "Ops", "Own", "Shape0", "Sink", "Tool", "Use", "Walker"]]
 feat|17|ledger	[["Ops.cpp", 227, "RISK", "HIGH", "emit", "reflection-unsupported", "reflection newInstance() has no C++ equivalent -- stub returns NULL; needs a hand-written factory (CBJ-REVIEW[reflection-unsupported])", ""], ["Own.cpp", 16, "RULE", "MED", "emit", "leak-temp-stackified", "leak fixed: throwaway `(new Box(...))->touch(...)` -> scoped stack object (Java GC temp leaked every call)", ""], ["Own.cpp", 16, "RISK", "MED", "emit", "null-deref-guard", "null-deref guard inserted before list-indexed call (an unregistered/NULL slot would be a virtual call through NULL -- undefined behaviour in C++)", ""], ["Own.cpp", 16, "RISK", "MED", "emit", "null-deref-guard", "null-deref guard inserted before list-indexed call (an unregistered/NULL slot would be a virtual call through NULL -- undefined behaviour in C++)", ""], ["Own.cpp", 35, "RULE", "MED", "emit", "leak-temp-stackified", "leak fixed: throwaway `(new Box(...))->touch(...)` -> scoped stack object (Java GC temp leaked every call)", ""], ["Own.cpp", 35, "RULE", "MED", "emit", "leak-temp-stackified", "leak fixed: throwaway `(new Sink(...))->keep(...)` -> scoped stack object (Java GC temp leaked every call)", ""]]

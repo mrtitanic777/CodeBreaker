@@ -51,16 +51,9 @@
 #define __str( m )      #m
 #define __xstr( l )     __str( l )
 
-#ifdef DEVBUILD
-    #define __location " (" __FILE__ "," __xstr(__LINE__) ")"
-    #define DbgVerify( cond, msg )  if( !(cond) ) LnkFatal( msg __location )
-    #define DbgDefault( msg )       default: LnkFatal( msg __location )
-    #define DbgAssert( cond )       if( !(cond) ) LnkFatal( #cond __location )
-#else
     #define DbgVerify( cond, msg )
     #define DbgDefault( msg )
     #define DbgAssert( cond )
-#endif
 
 #if defined( __UNIX__ )
 
@@ -80,11 +73,7 @@
 
 typedef int             f_handle;
 
-#if defined( USE_VIRTMEM )
-typedef unsigned_32     virt_mem;
-#else
 typedef char            *virt_mem;
-#endif
 typedef unsigned_32     virt_mem_size;
 
 typedef union {

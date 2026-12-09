@@ -28,10 +28,6 @@ std::unique_ptr<core16::Uc> open_x86_emulator(int bits);
 // open_x86_emulator() or emulate::unicorn_uc::open_x86(), by enabled() (CB_PCODE_EMU=0 gives Unicorn): the emulator is on by default, about as fast as Unicorn on the lanes' runs.
 std::unique_ptr<core16::Uc> open_x86(int bits);
 
-// Whether `uc` is the emulator's engine, and whether its run has gone to Unicorn.
-bool is_emulator_engine(const core16::Uc& uc);
-bool ran_on_unicorn(const core16::Uc& uc);
-
 // A hook on the SYSCALL instruction: the instruction is the hook's (as on Unicorn, RCX, R11 and RIP are left as they are, RIP past the instruction). The hook is removed when the
 // returned object goes, which must be before `uc` does.
 std::shared_ptr<void> hook_syscall(core16::Uc& uc, std::function<void(core16::Uc&)> hook);

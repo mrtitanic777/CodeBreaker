@@ -395,7 +395,8 @@ using namespace ghidra;
 
 namespace {
 
-struct Fact { uint64_t va; std::string name; int pop; std::string model; int result = -1; std::vector<std::string> args; };   // result: bytes it returns in AX (DX:AX), when known
+struct Fact { uint64_t va; std::string name; int pop; std::string model; int result = -1; std::vector<std::string> args;
+              bool result_float = false; };   // result_float: `4f`/`8f`, a float or double in ST0 (32-bit x86)   // result: bytes it returns in AX (DX:AX), when known
 struct Span { uint64_t va; std::vector<uint8_t> data; };
 // A function's prototype as the describer knows it (`P <hexVA> <result> <args> [noreturn]`),
 // for processors whose code does not state it (PowerPC: the arguments are in r3.., nothing in
@@ -526,8 +527,12 @@ class Machine : public SleighArchitecture {
 //
 // `self`: the function takes its first argument in ECX (a C++ member function's object) and
 // removes the rest itself -- said by the describer, which saw ECX read before it is written.
+//
+// `float_result` 4 or 8: it returns a float or a double on the x87 stack (ST0) -- its callers read
+// ST0 after the call, and as a four-byte EAX result every such read was an `extraout_ST0` nobody
+// set. (Ten bytes would not fit the model's output: it became a hidden pointer to the result.)
 void applyX86Proto(Machine& m, Funcdata* fd, const std::string& name, int pop, bool self = false,
-                   bool second = false) {
+                   bool second = false, int float_result = 0) {
   if (pop < 0) return;
   FuncProto& fp = fd->getFuncProto();
   PrototypePieces pieces;
@@ -537,7 +542,8 @@ void applyX86Proto(Machine& m, Funcdata* fd, const std::string& name, int pop, b
   // Every x86 function leaves a value in EAX and callers are free to use it; declaring the
   // result keeps it. Left to itself the analysis calls a function `void` whenever it does not
   // see the value used, and the function then returns nothing.
-  pieces.outtype = m.types->getBase(4, TYPE_INT);
+  pieces.outtype = float_result == 4 || float_result == 8 ? m.types->getBase(float_result, TYPE_FLOAT)
+                                                        : m.types->getBase(4, TYPE_INT);
   pieces.firstVarArgSlot = -1;
   if (self) {
     pieces.intypes.push_back(m.types->getBase(4, TYPE_INT));
@@ -862,7 +868,7 @@ void setUp(Analysis& a, const Description& d) {
   auto applyModel = [&](Funcdata* fd, const Fact& f) {
     if (f.model == "inline") { fd->getFuncProto().setInline(true); return; }
     if (x86_32) { applyX86Proto(m, fd, f.name, f.pop, f.model == "__thiscall" || f.model == "__fastcall",
-                                f.model == "__fastcall"); return; }
+                                f.model == "__fastcall", f.result_float ? f.result : 0); return; }
     if (f.model.rfind("__lshift16", 0) == 0 && m.hasModel(f.model)) {
       // a C runtime long shift: (long in DX:AX, count in CL) -> long in DX:AX, and nothing else
       PrototypePieces pieces;
@@ -982,6 +988,10 @@ void setUp(Analysis& a, const Description& d) {
     applyModel(fd, f);
     auto p = d.protos.find(f.va);
     if (p != d.protos.end() && f.model != "inline") applyProto(m, fd, f.name, p->second);
+    // a function the compiler's specification replaces calls of (x86win.cspec: _EH_prolog3 builds the
+    // caller's frame, _SEH_epilog4 tears it down): every call of it is that fixup's p-code
+    if (const int4 fixup = m.pcodeinjectlib->getCallFixupForTarget(f.name); fixup >= 0)
+      fd->getFuncProto().setInjectId(fixup);
     if (f.model != "inline" && (d.only.empty() || d.only.count(f.va))) a.todo.push_back({fd, f});
   }
   // each register's value on entry, as a variable of every function's own (its local scope, over
@@ -2544,7 +2554,10 @@ int main(int argc, char** argv) {
       } else if (f.size() >= 3 && (f[0] == "F" || f[0] == "I" || f[0] == "X")) {
         Fact x{strtoull(f[1].c_str(), nullptr, 16), f[2], f.size() > 3 ? atoi(f[3].c_str()) : -1,
                f.size() > 4 ? f[4] : std::string()};
-        if (f.size() > 5 && !f[5].empty()) x.result = atoi(f[5].c_str());
+        if (f.size() > 5 && !f[5].empty()) {
+          x.result = atoi(f[5].c_str());
+          x.result_float = f[5].back() == 'f';
+        }
         if (f.size() > 6 && !f[6].empty()) {        // (a cdecl function: its arguments' sizes, `4,2,2`)
           std::stringstream as(f[6]);
           std::string a;

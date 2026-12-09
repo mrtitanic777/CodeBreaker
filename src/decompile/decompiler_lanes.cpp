@@ -463,6 +463,39 @@ std::string lanes_x64_library(describe::PeDescription& d, const std::map<Va, Lib
     return out;
 }
 
+// The compiler's frame helpers of a 32-bit module (_EH_prolog3, _SEH_prolog4, _alloca_probe_16 and the like) named in its description as the
+// library names them. The engine models a call of one by its name (x86win.cspec's callfixups): unnamed, `call _EH_prolog3` was a call like any
+// other, the frame it builds was unknown and every local of the caller read `unaff_EBP + -0x14` -- 892 of Bejeweled Twist's functions.
+void lanes_x86_frame_helpers(describe::PeDescription& d, const std::map<Va, LibraryFunction>& identified) {
+    static const std::set<std::string> helpers = {
+        "_EH_prolog", "_EH_prolog3", "_EH_prolog3_GS", "_EH_prolog3_catch", "_EH_prolog3_catch_GS", "_EH_epilog3", "_EH_epilog3_GS",
+        "_EH_epilog3_catch", "_EH_epilog3_catch_GS", "_EH_prolog3_align", "_EH_prolog3_GS_align", "_EH_prolog3_catch_align",
+        "_EH_prolog3_catch_GS_align", "_EH_epilog3_align", "_EH_epilog3_GS_align", "_SEH_prolog", "_SEH_prolog4", "_SEH_prolog4_GS",
+        "_SEH_epilog", "_SEH_epilog4", "_SEH_epilog4_GS", "__alloca_probe", "__alloca_probe_8", "__alloca_probe_16", "__chkstk",
+        "__RTC_CheckEsp", "__security_check_cookie", "_ftol", "_ftol2", "_ftol2_sse"};
+    std::map<std::string, std::string> renamed;   // "F\t<va>\t" -> the helper's name
+    for (const auto& [va, what] : identified) {
+        std::string name = what.name;
+        if (!helpers.contains(name) && helpers.contains("_" + name)) name = "_" + name;   // (_alloca_probe_16 is __alloca_probe_16 to the engine)
+        if (!helpers.contains(name) || !d.names.contains(va)) continue;
+        renamed.emplace("F\t" + hex(static_cast<std::int64_t>(va)) + "\t", name);
+        d.names[va] = name;
+    }
+    if (renamed.empty()) return;
+    std::vector<std::string> lines;
+    const std::string described = fs::read_text(d.path);
+    for (const std::string_view l : text::lines(described)) {
+        std::string line(l);
+        if (line.starts_with("F\t"))
+            if (const auto at = renamed.find(line.substr(0, line.find('\t', 2) + 1)); at != renamed.end()) {
+                const std::size_t name_end = line.find('\t', at->first.size());
+                line = at->first + at->second + (name_end == std::string::npos ? std::string() : line.substr(name_end));
+            }
+        lines.push_back(std::move(line));
+    }
+    fs::write_text(d.path, text::join(lines, "\n") + "\n");
+}
+
 // The two functions Microsoft C's start-up code calls around the library's own: its CRT0.ASM is
 //     call _cinit / call _setargv / call _setenvp / ... / call main / ... / call exit
 // so in a program whose start-up calls _setargv and _setenvp, the function it calls just before them is _cinit (the library's,
@@ -684,6 +717,7 @@ describe::PeDescription Decompiler::describe_module(const std::filesystem::path&
     describe::PeDescription description;
     if (image.header().machine != kMachinePowerPc) {
         description = describe::describe32(module, image, starts, outdir, context_.environment->knowledge());
+        if (image.header().machine == kMachineX86) lanes_x86_frame_helpers(description, context_.environment->pe_library(module));
     } else {
         describe::PowerPcFacts ppc = context_.environment->powerpc_facts(module);
         std::map<Va, std::string> names;
@@ -1001,7 +1035,9 @@ bool Decompiler::as_c_x86_cpp(AsCParts& p, const std::filesystem::path& module, 
     std::set<Va> library_c;
     for (const auto& [va, what] : identified) {
         static const std::set<std::string> compiler_helpers = {"_allmul", "_alldiv", "_allrem", "_allshl", "_allshr", "_aullrem", "_aulldiv", "_aullshr", "_alldvrm", "_aulldvrm", "_chkstk", "_alloca_probe", "_ftol2", "_ftol2_sse", "_ftol", "_CIpow", "_CIsqrt", "_CIsin", "_CIcos", "_CIexp", "_CIlog", "_CIatan", "_CIatan2", "_CIfmod"};
-        const bool family = what.library.starts_with("Universal CRT") || what.library.starts_with("Visual C++ 14") || what.library.find(": C runtime") != std::string::npos;
+        // (": C runtime" the older libraries, " C runtime (" those learned by name and version, "Visual C++ 2005 (8.0) C runtime (LIBCMT.LIB)")
+        const bool family = what.library.starts_with("Universal CRT") || what.library.starts_with("Visual C++ 14") || what.library.find(": C runtime") != std::string::npos ||
+                            what.library.find(" C runtime (") != std::string::npos;
         if (!family || what.library.find("C++ library") != std::string::npos || what.name.empty() || what.name[0] == '?' || compiler_helpers.contains(what.name) || what.name.find("@std@@") != std::string::npos) continue;
         library_c.insert(va);
         if (const auto at = raw_out.by_va.find(va + 2); at != raw_out.by_va.end())   // (`mov edi, edi` before the frame: the carve starts a second function there)

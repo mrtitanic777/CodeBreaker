@@ -45,9 +45,9 @@ instructions, and records the reason in the module's `module.l2.json`.
 
 | Shape | Why C cannot do it | Where it is handled |
 |---|---|---|
-| Fault-range table: three words (start, end, resume) naming instructions inside a function | the instructions must sit where the table says; KERNEL's `IsBadStringPtr` chain is one | `src/analyze/origin.cpp` (calls it assembly) |
+| Fault-range table: three words (start, end, resume) naming instructions inside a function | the instructions must sit where the table says; KERNEL's `IsBadStringPtr` chain is one | `src/decompile/origin.cpp` (calls it assembly) |
 | "DS keeper": `push ds`, call, `pop ds` without loading DS; the callee may change DS | C cannot promise to keep DS | `src/build/module_scan.cpp` |
-| Hand-popped arguments, call-and-return stubs, argument-inserting thunks | the stack layout is not a C function's | `src/analyze/origin.cpp`, `src/decompile/describe_ne_facts.cpp` |
+| Hand-popped arguments, call-and-return stubs, argument-inserting thunks | the stack layout is not a C function's | `src/decompile/origin.cpp`, `src/decompile/describe_ne_facts.cpp` |
 | Reads ES as entered; passes the caller's CS | no C expression for either | `src/build/module_build16.cpp` (`module_scan.cpp` for an ES result a callee leaves) |
 | Leaves a result in a register the callers read (AX, DX, ES, flags) that the C does not set | the C returns something else | `src/build/module_build16.cpp` |
 | Reads a variable nothing sets (a register live in at entry) | the C reads an undefined value | `src/build/module_build16.cpp` |

@@ -2,8 +2,8 @@
 
 # The .NET decompiler and Java to C#
 
-CodeBreaker turns a .NET program back into C# with its own port of ILSpy's decompiler engine, and writes C# for Java (and other
-languages) with the same back end. This page covers the port, how the port reaches [L2](l2.md) (the shared program tree), and Java to
+CodeBreaker turns a .NET program back into C# with its own C++ port of ILSpy's decompiler engine, and writes C# for Java (and other
+languages) with the same back end. (Java is decompiled by CodeBreaker's C++ port of Fernflower.) This page covers the port, how the port reaches [L2](l2.md) (the shared program tree), and Java to
 C# through the one C# back end.
 
 ## At a glance
@@ -11,7 +11,7 @@ C# through the one C# back end.
 | Question | Answer |
 |---|---|
 | What decompiles a .NET program? | A C++20 port of ILSpy 11.0's engine, inside the program; no .NET and no `ilspycmd` needed |
-| How is it proved? | The C# it writes is the C# `ilspycmd` 11.0 writes, byte for byte, on every test assembly |
+| How is it proved? | The C# it writes is the C# `ilspycmd` 11.0 writes, byte for byte, on 117 of the 121 inputs of the stage 14 check (2026-11-27); the other four are known differences |
 | How does it reach L2? | Stages 13 and 14: the ILAst is lowered into L2, and ILSpy's builders read L2 |
 | How does Java become C#? | Stage 15: Java lowered into L2, a rule set restates it as .NET, ILSpy's writer writes it |
 | Biggest open item | Stage 15, step 4 is not finished (raw generic types, some methods Fernflower cannot decompile) |
@@ -407,7 +407,7 @@ fixtures and 8 kits agree with the JVM (2026-11-28).
 
 ## Status
 
-State as of 2026-11-30. The .NET decompiler is done through stage 14 and is what Convert and the XNA lane use. The wide-corpus proofs
+Measured 2026-11-26 to 2026-11-29 and not re-run since. The .NET decompiler is done through stage 14 and is what Convert and the XNA lane use. The wide-corpus proofs
 above are dated results from outside the repository.
 
 **Limits and open work.**

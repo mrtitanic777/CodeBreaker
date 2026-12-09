@@ -1,7 +1,7 @@
 shapes|03|desugar	8
 shapes|03|0|body|Shapes.classify	["if(area < 10) {", "\treturn Size::SMALL;", "}", "if(area < 100) {", "\treturn Size::MEDIUM;", "}", "return Size::LARGE;"]
 shapes|03|1|body|Shapes.sizeWord	null
-shapes|03|2|body|Shapes.sides	["Square* sq;", "if((o).is<Square>() && (sq = (Square*)o) != NULL) {", "\treturn 4 + sq->side() * 0;", "}", "Rect* r;", "int cbj_o1 = 0;", "int cbj_o2 = 0;", "if(((o).is<Rect>() && (r = (Rect*)o) != NULL) && (cbj_o1 = r->w(), cbj_o2 = r->h(), cbj_o1 != cbj_o2)) {", "\treturn 4;", "}", "if((o).is<Circle>()) {", "\treturn 0;", "}", "return -1;"]
+shapes|03|2|body|Shapes.sides	["Square* sq;", "if((o).is<Square>() && (sq = (Square*)o) != NULL) {", "\treturn 4 + sq->side_() * 0;", "}", "Rect* r;", "int cbj_o1 = 0;", "int cbj_o2 = 0;", "if(((o).is<Rect>() && (r = (Rect*)o) != NULL) && (cbj_o1 = r->w_(), cbj_o2 = r->h_(), cbj_o1 != cbj_o2)) {", "\treturn 4;", "}", "if((o).is<Circle>()) {", "\treturn 0;", "}", "return -1;"]
 shapes|03|3|body|Shapes.rectArea	["Rect* r = new Rect(::abs(w) % 1000, ::abs(h) % 1000);", "return cbjToInt(r->area());"]
 shapes|03|4|body|Shapes.sameRect	["Rect* cbj_o1 = NULL;", "Rect* cbj_o2 = NULL;", "return (cbj_o1 = new Rect(a & 15, b & 15), cbj_o2 = new Rect(b & 15, a & 15), cbj_o1->equals(cbj_o2));"]
 shapes|03|5|body|Shapes.rectText	["return (new Rect(a & 255, b & 255))->toString();"]
@@ -13,21 +13,80 @@ shapes|03|10|ctor0|Shapes.False	["super", null, []]
 shapes|03|11|ctor0|Shapes.True	["super", null, []]
 shapes|03|12|instance_inits|Shapes	[]
 shapes|03|13|static_blocks|Shapes	[]
-shapes|03|14|body|NoSuchClass	null
-shapes|03|15|field_init|nofield	null
-shapes|03|16|array_items|nofield	null
-shapes|03|17|enum_args|noconst	null
-shapes|03|18|ctor|NoSuchClass	null
-shapes|03|19|field_init|NoSuchClass	null
-shapes|03|20|array_items|NoSuchClass	null
-shapes|03|21|enum_args|NoSuchClass	null
-shapes|03|22|instance_inits|NoSuchClass	null
-shapes|03|23|static_blocks|NoSuchClass	null
-shapes|03|counts	[8, 2, {"an interface method": 1, "a member type": 3, "method": 1, "library": 1, "not found": 1, "ctor not found": 1}, {"an interface method with a body (Shape.describe): an interface is written as pure virtuals": 1, "a member type (Circle): a record, which C++03 does not write": 1, "a member type (Rect): a record, which C++03 does not write": 1, "a member type (Square): a record, which C++03 does not write": 1, "method Size.values not found": 1, "library static call List.of": 1}, ["Shape", "Shapes", "Size"]]
+shapes|03|14|body|Shape.area	null
+shapes|03|15|body|Shape.describe	["JavaString cbj_o1 = JavaString();", "JavaString cbj_o2 = JavaString();", "return (cbj_o1 = this->name(), cbj_o2 = String::format(\"%.2f\", (JArrayInit<JObject >(), this->area())), (JCat() + cbj_o1 + \" with area \" + cbj_o2));"]
+shapes|03|16|body|Shape.name	null
+shapes|03|17|ctor0|Shape.False	null
+shapes|03|18|ctor0|Shape.True	null
+shapes|03|19|instance_inits|Shape	[]
+shapes|03|20|static_blocks|Shape	[]
+shapes|03|21|body|Circle.area	["return 3.141592653589793 * this->r * this->r;"]
+shapes|03|22|body|Circle.name	["return \"circle\";"]
+shapes|03|23|ctor|Circle.False	["super", null, ["this->r = r;"]]
+shapes|03|24|ctor|Circle.True	["super", null, ["this->r = r;"]]
+shapes|03|25|body|Circle.r	["return this->r;"]
+shapes|03|26|body|Circle.toString	["return (JCat() + \"Circle[\" + \"r=\" + this->r + \"]\");"]
+shapes|03|27|body|Circle.hashCode	null
+shapes|03|28|body|Circle.equals	null
+shapes|03|29|ctor0|Circle.False	null
+shapes|03|30|ctor0|Circle.True	null
+shapes|03|31|field_init|Circle.r	null
+shapes|03|32|array_items|Circle.r	null
+shapes|03|33|instance_inits|Circle	[]
+shapes|03|34|static_blocks|Circle	[]
+shapes|03|35|ctor|Rect.False	["super", null, ["if(w < 0 || h < 0) {", "\tthrow new IllegalArgumentException(\"negative side\");", "}", "this->w = w;", "this->h = h;"]]
+shapes|03|36|ctor|Rect.True	["super", null, ["if(w < 0 || h < 0) {", "\tthrow new IllegalArgumentException(\"negative side\");", "}", "this->w = w;", "this->h = h;"]]
+shapes|03|37|body|Rect.area	["return this->w * this->h;"]
+shapes|03|38|body|Rect.name	["return \"rect\";"]
+shapes|03|39|body|Rect.w	["return this->w;"]
+shapes|03|40|body|Rect.h	["return this->h;"]
+shapes|03|41|body|Rect.toString	["return (JCat() + \"Rect[\" + \"w=\" + this->w + \", h=\" + this->h + \"]\");"]
+shapes|03|42|body|Rect.hashCode	["int h = 0;", "h = 31 * h + Integer::hashCode(this->w);", "h = 31 * h + Integer::hashCode(this->h);", "return h;"]
+shapes|03|43|body|Rect.equals	["if(!((o).is<Rect>())) {", "\treturn false;", "}", "Rect* that = (Rect*)o;", "return this->w == that->w && this->h == that->h;"]
+shapes|03|44|ctor0|Rect.False	null
+shapes|03|45|ctor0|Rect.True	null
+shapes|03|46|field_init|Rect.w	null
+shapes|03|47|array_items|Rect.w	null
+shapes|03|48|field_init|Rect.h	null
+shapes|03|49|array_items|Rect.h	null
+shapes|03|50|instance_inits|Rect	[]
+shapes|03|51|static_blocks|Rect	[]
+shapes|03|52|body|Square.area	["return this->side * this->side;"]
+shapes|03|53|body|Square.name	["return \"square\";"]
+shapes|03|54|ctor|Square.False	["super", null, ["this->side = side;"]]
+shapes|03|55|ctor|Square.True	["super", null, ["this->side = side;"]]
+shapes|03|56|body|Square.side	["return this->side;"]
+shapes|03|57|body|Square.toString	["return (JCat() + \"Square[\" + \"side=\" + this->side + \"]\");"]
+shapes|03|58|body|Square.hashCode	["int h = 0;", "h = 31 * h + Integer::hashCode(this->side);", "return h;"]
+shapes|03|59|body|Square.equals	["if(!((o).is<Square>())) {", "\treturn false;", "}", "Square* that = (Square*)o;", "return this->side == that->side;"]
+shapes|03|60|ctor0|Square.False	null
+shapes|03|61|ctor0|Square.True	null
+shapes|03|62|field_init|Square.side	null
+shapes|03|63|array_items|Square.side	null
+shapes|03|64|instance_inits|Square	[]
+shapes|03|65|static_blocks|Square	[]
+shapes|03|66|ctor0|Size.False	["super", null, []]
+shapes|03|67|ctor0|Size.True	["super", null, []]
+shapes|03|68|enum_args|Size.SMALL	[]
+shapes|03|69|enum_args|Size.MEDIUM	[]
+shapes|03|70|enum_args|Size.LARGE	[]
+shapes|03|71|instance_inits|Size	[]
+shapes|03|72|static_blocks|Size	[]
+shapes|03|73|body|NoSuchClass	null
+shapes|03|74|field_init|nofield	null
+shapes|03|75|array_items|nofield	null
+shapes|03|76|enum_args|noconst	null
+shapes|03|77|ctor|NoSuchClass	null
+shapes|03|78|field_init|NoSuchClass	null
+shapes|03|79|array_items|NoSuchClass	null
+shapes|03|80|enum_args|NoSuchClass	null
+shapes|03|81|instance_inits|NoSuchClass	null
+shapes|03|82|static_blocks|NoSuchClass	null
+shapes|03|counts	[26, 10, {"Math.floorMod": 1, "library": 3, "no": 2, "ctor not found": 9, "not found": 1}, {"Math.floorMod": 1, "library static call List.of": 1, "no body": 2, "library static call Double.hashCode (the runtime has none)": 1, "library static call Double.compare (the runtime has none)": 1}, ["Circle", "Rect", "Shape", "Shapes", "Size", "Square"]]
 shapes|03|ledger	[]
 shapes|17|0|body|Shapes.classify	["if(area < 10) {", "\treturn Size::SMALL;", "}", "if(area < 100) {", "\treturn Size::MEDIUM;", "}", "return Size::LARGE;"]
 shapes|17|1|body|Shapes.sizeWord	null
-shapes|17|2|body|Shapes.sides	["Square* sq;", "if((o).is<Square>() && (sq = (Square*)o) != nullptr) {", "\treturn 4 + sq->side() * 0;", "}", "Rect* r;", "int cbj_o1 = 0;", "int cbj_o2 = 0;", "if(((o).is<Rect>() && (r = (Rect*)o) != nullptr) && (cbj_o1 = r->w(), cbj_o2 = r->h(), cbj_o1 != cbj_o2)) {", "\treturn 4;", "}", "if((o).is<Circle>()) {", "\treturn 0;", "}", "return -1;"]
+shapes|17|2|body|Shapes.sides	["Square* sq;", "if((o).is<Square>() && (sq = (Square*)o) != nullptr) {", "\treturn 4 + sq->side_() * 0;", "}", "Rect* r;", "int cbj_o1 = 0;", "int cbj_o2 = 0;", "if(((o).is<Rect>() && (r = (Rect*)o) != nullptr) && (cbj_o1 = r->w_(), cbj_o2 = r->h_(), cbj_o1 != cbj_o2)) {", "\treturn 4;", "}", "if((o).is<Circle>()) {", "\treturn 0;", "}", "return -1;"]
 shapes|17|3|body|Shapes.rectArea	["auto* r = new Rect(::abs(w) % 1000, ::abs(h) % 1000);", "return cbjToInt(r->area());"]
 shapes|17|4|body|Shapes.sameRect	["Rect* cbj_o1 = __null;", "Rect* cbj_o2 = __null;", "return (cbj_o1 = new Rect(a & 15, b & 15), cbj_o2 = new Rect(b & 15, a & 15), cbj_o1->equals(cbj_o2));"]
 shapes|17|5|body|Shapes.rectText	["return (new Rect(a & 255, b & 255))->toString();"]
@@ -39,15 +98,74 @@ shapes|17|10|ctor0|Shapes.False	["super", null, []]
 shapes|17|11|ctor0|Shapes.True	["super", null, []]
 shapes|17|12|instance_inits|Shapes	[]
 shapes|17|13|static_blocks|Shapes	[]
-shapes|17|14|body|NoSuchClass	null
-shapes|17|15|field_init|nofield	null
-shapes|17|16|array_items|nofield	null
-shapes|17|17|enum_args|noconst	null
-shapes|17|18|ctor|NoSuchClass	null
-shapes|17|19|field_init|NoSuchClass	null
-shapes|17|20|array_items|NoSuchClass	null
-shapes|17|21|enum_args|NoSuchClass	null
-shapes|17|22|instance_inits|NoSuchClass	null
-shapes|17|23|static_blocks|NoSuchClass	null
-shapes|17|counts	[7, 2, {"an interface method": 1, "a member type": 3, "method": 1, "switch": 1, "library": 1, "not found": 1, "ctor not found": 1}, {"an interface method with a body (Shape.describe): an interface is written as pure virtuals": 1, "a member type (Circle): a record, which C++03 does not write": 1, "a member type (Rect): a record, which C++03 does not write": 1, "a member type (Square): a record, which C++03 does not write": 1, "method Size.values not found": 1, "switch on a string": 1, "library static call List.of": 1}, ["Shape", "Shapes", "Size"]]
+shapes|17|14|body|Shape.area	null
+shapes|17|15|body|Shape.describe	["JavaString cbj_o1 = JavaString();", "JavaString cbj_o2 = JavaString();", "return (cbj_o1 = this->name(), cbj_o2 = String::format(\"%.2f\", (JArrayInit<JObject >(), this->area())), (JCat() + cbj_o1 + \" with area \" + cbj_o2));"]
+shapes|17|16|body|Shape.name	null
+shapes|17|17|ctor0|Shape.False	null
+shapes|17|18|ctor0|Shape.True	null
+shapes|17|19|instance_inits|Shape	[]
+shapes|17|20|static_blocks|Shape	[]
+shapes|17|21|body|Circle.area	["return 3.141592653589793 * this->r * this->r;"]
+shapes|17|22|body|Circle.name	["return \"circle\";"]
+shapes|17|23|ctor|Circle.False	["super", null, ["this->r = r;"]]
+shapes|17|24|ctor|Circle.True	["super", null, ["this->r = r;"]]
+shapes|17|25|body|Circle.r	["return this->r;"]
+shapes|17|26|body|Circle.toString	["return (JCat() + \"Circle[\" + \"r=\" + this->r + \"]\");"]
+shapes|17|27|body|Circle.hashCode	null
+shapes|17|28|body|Circle.equals	null
+shapes|17|29|ctor0|Circle.False	null
+shapes|17|30|ctor0|Circle.True	null
+shapes|17|31|field_init|Circle.r	null
+shapes|17|32|array_items|Circle.r	null
+shapes|17|33|instance_inits|Circle	[]
+shapes|17|34|static_blocks|Circle	[]
+shapes|17|35|ctor|Rect.False	["super", null, ["if(w < 0 || h < 0) {", "\tthrow new IllegalArgumentException(\"negative side\");", "}", "this->w = w;", "this->h = h;"]]
+shapes|17|36|ctor|Rect.True	["super", null, ["if(w < 0 || h < 0) {", "\tthrow new IllegalArgumentException(\"negative side\");", "}", "this->w = w;", "this->h = h;"]]
+shapes|17|37|body|Rect.area	["return this->w * this->h;"]
+shapes|17|38|body|Rect.name	["return \"rect\";"]
+shapes|17|39|body|Rect.w	["return this->w;"]
+shapes|17|40|body|Rect.h	["return this->h;"]
+shapes|17|41|body|Rect.toString	["return (JCat() + \"Rect[\" + \"w=\" + this->w + \", h=\" + this->h + \"]\");"]
+shapes|17|42|body|Rect.hashCode	["int h = 0;", "h = 31 * h + Integer::hashCode(this->w);", "h = 31 * h + Integer::hashCode(this->h);", "return h;"]
+shapes|17|43|body|Rect.equals	["if(!((o).is<Rect>())) {", "\treturn false;", "}", "auto* that = (Rect*)o;", "return this->w == that->w && this->h == that->h;"]
+shapes|17|44|ctor0|Rect.False	null
+shapes|17|45|ctor0|Rect.True	null
+shapes|17|46|field_init|Rect.w	null
+shapes|17|47|array_items|Rect.w	null
+shapes|17|48|field_init|Rect.h	null
+shapes|17|49|array_items|Rect.h	null
+shapes|17|50|instance_inits|Rect	[]
+shapes|17|51|static_blocks|Rect	[]
+shapes|17|52|body|Square.area	["return this->side * this->side;"]
+shapes|17|53|body|Square.name	["return \"square\";"]
+shapes|17|54|ctor|Square.False	["super", null, ["this->side = side;"]]
+shapes|17|55|ctor|Square.True	["super", null, ["this->side = side;"]]
+shapes|17|56|body|Square.side	["return this->side;"]
+shapes|17|57|body|Square.toString	["return (JCat() + \"Square[\" + \"side=\" + this->side + \"]\");"]
+shapes|17|58|body|Square.hashCode	["int h = 0;", "h = 31 * h + Integer::hashCode(this->side);", "return h;"]
+shapes|17|59|body|Square.equals	["if(!((o).is<Square>())) {", "\treturn false;", "}", "auto* that = (Square*)o;", "return this->side == that->side;"]
+shapes|17|60|ctor0|Square.False	null
+shapes|17|61|ctor0|Square.True	null
+shapes|17|62|field_init|Square.side	null
+shapes|17|63|array_items|Square.side	null
+shapes|17|64|instance_inits|Square	[]
+shapes|17|65|static_blocks|Square	[]
+shapes|17|66|ctor0|Size.False	["super", null, []]
+shapes|17|67|ctor0|Size.True	["super", null, []]
+shapes|17|68|enum_args|Size.SMALL	[]
+shapes|17|69|enum_args|Size.MEDIUM	[]
+shapes|17|70|enum_args|Size.LARGE	[]
+shapes|17|71|instance_inits|Size	[]
+shapes|17|72|static_blocks|Size	[]
+shapes|17|73|body|NoSuchClass	null
+shapes|17|74|field_init|nofield	null
+shapes|17|75|array_items|nofield	null
+shapes|17|76|enum_args|noconst	null
+shapes|17|77|ctor|NoSuchClass	null
+shapes|17|78|field_init|NoSuchClass	null
+shapes|17|79|array_items|NoSuchClass	null
+shapes|17|80|enum_args|NoSuchClass	null
+shapes|17|81|instance_inits|NoSuchClass	null
+shapes|17|82|static_blocks|NoSuchClass	null
+shapes|17|counts	[25, 10, {"Math.floorMod": 1, "switch": 1, "library": 3, "no": 2, "ctor not found": 9, "not found": 1}, {"Math.floorMod": 1, "switch on a string": 1, "library static call List.of": 1, "no body": 2, "library static call Double.hashCode (the runtime has none)": 1, "library static call Double.compare (the runtime has none)": 1}, ["Circle", "Rect", "Shape", "Shapes", "Size", "Square"]]
 shapes|17|ledger	[]

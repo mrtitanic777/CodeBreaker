@@ -128,15 +128,4 @@ const Table& arm32_table() {
 
 Binding bind_arm32(Emu& emu, Arm32Context* context) { return bind(emu, arm32_table(), context); }
 
-std::vector<std::string> arm32_unserved(Emu& emu) {
-    std::vector<std::string> out;
-    for (std::size_t i = 0, n = emu.userOpCount(); i < n; ++i) {
-        const std::string& name = emu.userOpName(i);
-        if (arm32_table().find(name)) continue;
-        if (name.rfind("coprocessor", 0) == 0 || name.rfind("software", 0) == 0 || name.rfind("coproc_", 0) == 0) continue;
-        out.push_back(name);
-    }
-    return out;
-}
-
 }  // namespace cb::emulate::pcode_ops

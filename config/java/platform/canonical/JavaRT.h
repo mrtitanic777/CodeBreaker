@@ -55,6 +55,9 @@ inline int cbjToInt(double v) {
 // converter names it: cbjDiv<int>(a, b)). A divisor of 0 stays C++'s.
 template<class T> inline T cbjDiv(T a, T b) { return b == (T)-1 ? (T)(0 - (unsigned long long)a) : a / b; }
 template<class T> inline T cbjRem(T a, T b) { return b == (T)-1 ? (T)0 : a % b; }
+// ... and inside a try that catches it, a divisor of 0 throws Java's ArithmeticException (E, complete where it is used).
+template<class E, class T> inline T cbjDivZ(T a, T b) { if (b == 0) throw new E(); return cbjDiv<T>(a, b); }
+template<class E, class T> inline T cbjRemZ(T a, T b) { if (b == 0) throw new E(); return cbjRem<T>(a, b); }
 template<class T> inline long long cbjToLong(const T& v) { return (long long)v; }
 inline long long cbjToLong(float v) {
 	return v != v ? 0 : v >= 9223372036854775807.0f ? 9223372036854775807LL
@@ -217,6 +220,23 @@ inline const cbjValueOps* _cbjValueOf(const std::type_info* ti) {   // read-only
 	return _cbjValueOfName(ti->name());
 }
 
+// Comparable.compareTo on a boxed object: each class that defines compareTo registers it (cbj_rtti.cpp), so a generic
+// `<T extends Comparable<T>>` erased to Object still orders program objects by their own compareTo (JObject::compareTo).
+typedef int (*cbjCmpFn)(void* self, const JObject& other);
+inline std::map<std::string, cbjCmpFn>& _cbjCompareOps() {
+	static std::map<std::string, cbjCmpFn> m; return m;
+}
+inline void cbjRegisterCompare(const char* cls, cbjCmpFn cmp) { _cbjCompareOps()[cls] = cmp; }
+inline cbjCmpFn _cbjCompareOfName(const std::string& cls) {
+	std::map<std::string, cbjCmpFn>::iterator v = _cbjCompareOps().find(cls);
+	if (v != _cbjCompareOps().end()) return v->second;
+	std::map<std::string, std::vector<std::string> >::iterator b = _cbjBases().find(cls);
+	if (b == _cbjBases().end()) return 0;
+	for (std::size_t k = 0; k < b->second.size(); ++k)          // inherited from a base
+		if (cbjCmpFn f = _cbjCompareOfName(b->second[k])) return f;
+	return 0;
+}
+
 // Integer.valueOf(i): an int that remembers it is a boxed Integer. It is an int everywhere an int is wanted (an enum promotes to
 // int: arithmetic, comparisons, int variables and parameters), but it boxes into a JObject as an Integer, 0 included -- a plain int
 // 0 boxes to null (null is spelled NULL, an int 0). FIXED BUG integer-zero-null: Beta's DataWatcher maps Byte.class to
@@ -305,6 +325,17 @@ struct JObject {
 		return kind == o.kind && i == o.i && p == o.p && (kind != 4 || s == o.s);
 	}
 	bool equals(const JavaString& o) const { return kind == 4 && s == o; }
+
+	// Comparable.compareTo on a boxed value, as each boxed class defines it: String and Character by their chars' difference,
+	// Integer / Long / Boolean / Double as -1, 0 or 1; an object by its own registered compareTo.
+	int compareTo(const JObject& o) const {
+		if (kind == 4) return s.compareTo(o.s);
+		if (kind == 2) return (int)(i - o.i);
+		if (kind == 8 || o.kind == 8) { double a = doubleValue(), b = o.doubleValue(); return a < b ? -1 : (a > b ? 1 : 0); }
+		if (kind == 5 && p && ti)
+			if (cbjCmpFn f = _cbjCompareOfName(ti->name())) return f(p, o);
+		return i < o.i ? -1 : (i > o.i ? 1 : 0);
+	}
 	template<class T> bool equals(T* q) const { return kind == 5 && p == (void*)q; }
 	// null compare (Object x == null -> x == 0, since NULL is 0). operator==(int) is an exact
 	// match for the int 0, so it wins over the operator int() user-conversion path -> no ambiguity
@@ -477,6 +508,14 @@ namespace Integer {
 	inline std::string toString(int v, int) { std::ostringstream o; o << v; return o.str(); }  // radix ignored (stub)
 	inline std::string toBinaryString(int) { return std::string(); }
 	inline std::string toHexString(int) { return std::string(); }
+	inline int hashCode(int v) { return v; }
+}
+// java.util.Objects: null-safe equals and hashCode (what a record's equals and hashCode call).
+namespace Objects {
+	inline int hashCode(const JavaString& s) { return s.isNull() ? 0 : s.hashCode(); }
+	template<class T> inline int hashCode(T* p) { return p ? p->hashCode() : 0; }
+	inline bool equals(const JavaString& a, const JavaString& b) { return a.isNull() ? b.isNull() : !b.isNull() && a == b; }
+	template<class T> inline bool equals(T* a, T* b) { return a == b || (a != 0 && b != 0 && a->equals(b)); }
 }
 namespace Long {
 	const long long MAX_VALUE = 9223372036854775807LL;
@@ -700,5 +739,12 @@ namespace Arrays {
 // translator wraps the receiver (cbjNN<NullPointerException>(p)->f), so C++ throws Java's exception
 // to that catch instead of crashing. E is complete where it is used (the .cpp includes it).
 template<class E, class T> inline T* cbjNN(T* p) { if (!p) throw new E(); return p; }
+// An object of the program's as Java prints it: its toString(), or "null".
+template<class T> inline JavaString cbjStr(T* p) { return p ? JavaString(p->toString()) : JavaString("null"); }
+// An element where Java would throw ArrayIndexOutOfBoundsException and a catch is waiting for it (E): checked, and thrown.
+template<class E, class T> inline T& cbjAt(const JArray<T>& a, int i) {
+	if (i < 0 || i >= a.length) throw new E();
+	return const_cast<JArray<T>&>(a)[i];
+}
 
 #endif // JAVART_H

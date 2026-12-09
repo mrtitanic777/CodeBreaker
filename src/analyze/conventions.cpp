@@ -141,9 +141,36 @@ std::unordered_map<Va, std::size_t> index_of(const Function& fn) {
     return index;
 }
 
+// The scratch registers (EAX, ECX, EDX) a call of each function may change: those its own code writes, or all three when it
+// calls anything itself. A call of one that leaves ECX alone does not end the caller's use of it -- Visual C++'s _EH_prolog3
+// and _SEH_prolog4 build the caller's frame and never touch ECX, and a method that starts with one still has its object there
+// after it (Bejeweled Twist: 771 methods were read as taking nothing, `this` an unset `in_ECX`).
+using Clobbers = std::unordered_map<Va, std::set<std::string>>;
+Clobbers scratch_clobbers(Image& image) {
+    Clobbers out;
+    for (const Va start : std::vector<Va>(image.functions())) {
+        const Function& fn = image.function(start);
+        std::set<std::string> regs;
+        std::set<Va> own;
+        for (const Instruction& ins : fn.insns) own.insert(ins.addr);
+        const auto scratch = [&](std::string_view r) { if (r == "eax" || r == "ecx" || r == "edx") regs.insert(std::string(r)); };
+        for (const Instruction& ins : fn.insns) {
+            // (a call, or a jump out of the function or through a register: what runs next is not known)
+            if (ins.flow == Flow::Call || ((ins.flow == Flow::Jump || ins.flow == Flow::CondJump) && (!ins.target || !own.contains(*ins.target)))) {
+                regs = {"eax", "ecx", "edx"};
+                break;
+            }
+            for (const std::string& r : ins.writes) scratch(fam(r));
+            if (ins.mnemonic == "pop" && !ins.operands.empty() && is_register(ins.operands[0])) scratch(fam(ins.operands[0].reg));
+        }
+        if (!fn.insns.empty()) out.emplace(start, std::move(regs));
+    }
+    return out;
+}
+
 // The registers the function reads before writing them, along every path from its start (a bounded search: the budget
 // counts instructions followed).
-std::set<std::string> register_inputs(const Function& fn, const std::unordered_map<Va, std::size_t>& index) {
+std::set<std::string> register_inputs(const Function& fn, const std::unordered_map<Va, std::size_t>& index, const Clobbers& clobbers) {
     std::set<std::string> found;
     std::set<std::pair<std::size_t, std::set<std::string>>> seen;
     struct Path {
@@ -173,7 +200,10 @@ std::set<std::string> register_inputs(const Function& fn, const std::unordered_m
                     if (is_input(r) && !written.contains(r)) found.insert(r);
             }
             if (ins.flow == Flow::Call) {
-                written.insert({"eax", "ecx", "edx"});
+                const auto callee = ins.target ? clobbers.find(*ins.target) : clobbers.end();
+                // (EAX and EDX are what it returns, read after it as its result; only ECX can come through a call unchanged)
+                written.insert({"eax", "edx"});
+                if (callee == clobbers.end() || callee->second.contains("ecx")) written.insert("ecx");
             } else if (ins.flow == Flow::Return) {
                 break;
             }
@@ -210,6 +240,7 @@ struct ReturnKind {
     std::int64_t value = 0;
     bool wide = false;   // edx is written too
     bool flt = false;    // a float instruction was the last thing to touch the stack top, and it left a value
+    std::int64_t float_bytes = 8;   // what that instruction leaves: 4 when it loads a float from memory, else a double
 };
 
 // Every return of the function: the bytes it pops, and what it leaves.
@@ -227,13 +258,19 @@ void returns_of(const Function& fn, std::vector<std::int64_t>& pops, std::vector
             const Instruction& before = fn.insns[static_cast<std::size_t>(j)];
             const std::string& mn = before.mnemonic;
             if (mn[0] == 'f' && float_left < 0 && mn != "fwait" && mn != "fnclex" && mn != "fldcw" && mn != "fnstcw" && mn != "fstcw")
+            {
                 float_left = !(starts(mn, "fstp") || starts(mn, "fistp") || mn == "fcompp" || mn == "fucompp");
+                if (mn == "fld" && !before.operands.empty() && is_memory(before.operands[0]) && before.operands[0].size == 4) k.float_bytes = 4;
+            }
             if (before.writes.contains("edx") && before.flow != Flow::Call && mn != "pop" && mn != "cdq" && mn != "cwd") k.wide = true;
             if (before.flow == Flow::Call) {
                 k.sets = Sets::Call;
                 break;
             }
             if (before.writes.contains("eax") && mn != "pop") {
+                // (EAX written before the value left on the float stack: working, not the result -- `idiv ecx ... fild; fdiv;
+                // fld; ret`)
+                if (float_left > 0) break;
                 const auto& ops = before.operands;
                 if ((mn == "xor" || mn == "sub") && ops.size() == 2 && same_operand(ops[0], ops[1])) {
                     k.sets = Sets::Constant;
@@ -477,6 +514,7 @@ Facts functions(Image& image, const call_graph::Graph& graph) {
         }
     }
 
+    const Clobbers clobbers = scratch_clobbers(image);
     Facts facts;
     for (const Va start : std::vector<Va>(image.functions())) {
         const Function& fn = image.function(start);
@@ -500,7 +538,7 @@ Facts functions(Image& image, const call_graph::Graph& graph) {
         const Frame frame = frame_of(fn);
         const std::int64_t first = image.bits() == 32 ? 2 * word : (far ? 6 : 4);
         fact.arg_slots = argument_slots(fn, frame.framed, first, word);
-        std::set<std::string> registers = register_inputs(fn, index);
+        std::set<std::string> registers = register_inputs(fn, index, clobbers);
         std::vector<const Instruction*> real;   // the instructions that are not padding
         for (const Instruction& ins : fn.insns)
             if (ins.mnemonic != "nop" && ins.mnemonic != "int3") real.push_back(&ins);
@@ -625,6 +663,7 @@ Facts functions(Image& image, const call_graph::Graph& graph) {
         fact.callers_ignore = use == uses.end() ? 0 : use->second.second;
         std::size_t constants = 0, sets = 0, explicit_values = 0;
         bool only_flags = true, any_float = false, any_wide = false;
+        std::int64_t float_bytes = 4;
         for (const ReturnKind& k : returns) {
             if (k.sets == Sets::Constant) {
                 ++constants;
@@ -633,10 +672,14 @@ Facts functions(Image& image, const call_graph::Graph& graph) {
             if (k.sets != Sets::Unknown) ++sets;
             if (k.sets != Sets::Unknown && k.sets != Sets::Call) ++explicit_values;
             any_float = any_float || k.flt;
+            if (k.flt) float_bytes = std::max(float_bytes, k.float_bytes);
             any_wide = any_wide || k.wide;
         }
         const bool wide_result = image.bits() == 16 && any_wide;
-        if (any_float && explicit_values == 0) fact.result = ResultKind::Float;
+        if (any_float && explicit_values == 0) {
+            fact.result = ResultKind::Float;
+            fact.float_bytes = float_bytes;
+        }
         else if (fact.callers_use != 0) fact.result = wide_result ? ResultKind::Wide : ResultKind::Value;
         else if (fact.callers_ignore >= 2 && explicit_values == 0) fact.result = ResultKind::None;
         else if (!returns.empty() && constants == returns.size() && only_flags) fact.result = ResultKind::Flag;

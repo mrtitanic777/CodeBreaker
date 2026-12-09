@@ -291,7 +291,9 @@ const jir::Method* Context::parsed_ctor(std::string_view simple, std::span<const
     for (const ir::TypeP& p : params) want.push_back(param_key(jtype(p)));
     for (const jir::Method* m : c->constructors()) {
         std::vector<std::string> got;
-        for (const jir::Param& p : m->params) got.push_back(param_key(p.type));
+        for (const jir::Param& p : m->params) {
+            if (p.name != "cbj_outer") got.push_back(param_key(p.type));   // (an inner class's enclosing instance: not in the tree)
+        }
         if (got == want) return m;
     }
     return nullptr;
@@ -352,7 +354,25 @@ Writer::Writer(Context& ctx, const ir::Node& cls, const ir::Node* method, const 
 std::string Writer::ctype(const ir::TypeP& type, Use use) const {
     const jir::JType jt = jtype(type);
     if (!jt.is_array() && r_.data().values.contains(jt.name)) throw Decline("value type " + jt.name);
+    if (!jt.is_array() && local_classes_.contains(jt.name)) return jt.name + "*";   // a local class: an object like any other
     return r_.cpp_type(jt, use);
+}
+
+std::optional<std::string> Writer::enclosing(std::string_view outer) const {
+    if (cname_ == outer) return self_;
+    const jir::JClass* here = ctx_.parsed_class(cname_);
+    if (here != nullptr && here->outer && *here->outer == outer) return self_ + "->cbj_outer";
+    return std::nullopt;
+}
+
+bool Writer::caught(std::string_view name) const {
+    static const std::map<std::string, std::vector<std::string>, std::less<>> kAncestors = {
+        {"ArithmeticException", {"ArithmeticException", "RuntimeException", "Exception", "Throwable"}},
+        {"ArrayIndexOutOfBoundsException", {"ArrayIndexOutOfBoundsException", "IndexOutOfBoundsException", "RuntimeException", "Exception", "Throwable"}},
+    };
+    const auto it = kAncestors.find(name);
+    if (it == kAncestors.end()) return false;
+    return std::ranges::any_of(caught_, [&](const std::string& c) { return std::ranges::find(it->second, c) != it->second.end(); });
 }
 
 std::string Writer::name(std::string_view n) const {

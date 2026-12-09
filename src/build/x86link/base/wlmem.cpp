@@ -35,9 +35,6 @@
 #if defined( __WATCOMC__ )
     #include <malloc.h>     /* necessary for __(n/f)memneed */
 #endif
-#if defined( __QNX__ )
-    #include <sys/seginfo.h>
-#endif
 #include "build/x86link/link/linkstd.h"
 #include "build/x86link/link/link.hpp"   /* CodeBreaker: the link's state */
 #include "build/x86link/symbols/library.h"
@@ -46,35 +43,9 @@
 #include "build/x86link/base/objcache.h"
 #include "memfuncs.h"
 #include "trmem.h"
-#ifdef TRMEM
-    #include "build/x86link/driver/ideentry.h"
-#endif
 
 
-#if defined( __QNX__ )
-unsigned LastChanceSeg;
-#endif
 
-#ifdef TRMEM
-
-void    *TrHdl;
-
-static void PrintLine( void *bogus, const char *buff, size_t len )
-{
-    /* unused parameters */ (void)bogus; (void)len;
-
-    WriteStdOutWithNL( const_cast<char *>( buff ) );
-}
-
-static void PrintAllMem( void )
-/*****************************/
-{
-    if( _trmem_prt_list( TrHdl ) == 0 ) {
-        _trmem_prt_usage( TrHdl );
-    }
-}
-
-#endif  /* TRMEM */
 
 static bool CacheRelease(Link& link)
 /******************************/
@@ -85,24 +56,12 @@ static bool CacheRelease(Link& link)
 void LnkMemInit( void )
 /*********************/
 {
-#if defined( __QNX__ )
-    /* allocate some memory we can give back to the system if it runs low */
-    LastChanceSeg = qnx_segment_alloc( 65000 );
-#endif
-#ifdef TRMEM
-    TrHdl = _trmem_open( malloc, free, realloc, strdup,
-            nullptr, PrintLine, _TRMEM_DEF );
-#endif
 }
 
 
 void LnkMemFini( void )
 /*********************/
 {
-#ifdef TRMEM
-    PrintAllMem();
-    _trmem_close( TrHdl );
-#endif
 }
 
 static void *check_nomem(Link& link,  void *ptr )
@@ -113,20 +72,12 @@ static void *check_nomem(Link& link,  void *ptr )
     return( ptr );
 }
 
-#ifdef TRMEM
-static void *doAlloc( size_t size, _trmem_who who )
-#else
 static void *doAlloc(Link& link,  size_t size )
-#endif
 {
     void    *ptr;
 
     for( ;; ) {
-#ifdef TRMEM
-        ptr = _trmem_alloc( size, who, TrHdl );
-#else
         ptr = malloc( size );
-#endif
         if( ptr != nullptr
           || !FreeUpMemory(link,  false ) ) {
             break;
@@ -141,11 +92,7 @@ void *MemAlloc(Link& link,  size_t size )
 {
     void    *ptr;
 
-#ifdef TRMEM
-    ptr = doAlloc( size, _TRMEM_WHO( 1 ) );
-#else
     ptr = doAlloc(link,  size );
-#endif
     if( ptr != nullptr )
         memset( ptr, 0, size );
     return( ptr );
@@ -157,29 +104,17 @@ void *MemAllocSafe(Link& link,  size_t size )
 {
     void            *ptr;
 
-#ifdef TRMEM
-    ptr = check_nomem( doAlloc( size, _TRMEM_WHO( 1 ) ) );
-#else
     ptr = check_nomem(link,  doAlloc(link,  size ) );
-#endif
     return( memset( ptr, 0, size ) );
 }
 
-#ifdef TRMEM
-static char *doStrdup( const char *str, _trmem_who who )
-#else
 static char *doStrdup(Link& link,  const char *str )
-#endif
 /**************************************/
 {
     char            *ptr;
 
     for( ;; ) {
-#ifdef TRMEM
-        ptr = _trmem_strdup( str, who, TrHdl );
-#else
         ptr = strdup( str );
-#endif
         if( ptr != nullptr
           || !FreeUpMemory(link,  false ) ) {
             break;
@@ -192,18 +127,10 @@ TRMEMAPI( MemStrdupSafe )
 char *MemStrdupSafe(Link& link,  const char *str )
 /************************************/
 {
-#ifdef TRMEM
-    return( static_cast<char *>( check_nomem( doStrdup( str, _TRMEM_WHO( 3 ) ) ) ) );
-#else
     return( static_cast<char *>( check_nomem(link,  doStrdup(link,  str ) ) ) );
-#endif
 }
 
-#ifdef TRMEM
-static void *doRealloc( void *src, size_t size, _trmem_who who )
-#else
 static void *doRealloc(Link& link,  void *src, size_t size )
-#endif
 /***********************************************
  * reallocate a block of memory.
  * Notes for MemRealloc
@@ -214,11 +141,7 @@ static void *doRealloc(Link& link,  void *src, size_t size )
     void    *ptr;
 
     for( ;; ) {
-#ifdef TRMEM
-        ptr = _trmem_realloc( src, size, who, TrHdl );
-#else
         ptr = realloc( src, size );
-#endif
         if( ptr != nullptr
           || !FreeUpMemory(link,  true ) ) {
             break;
@@ -231,33 +154,21 @@ TRMEMAPI( MemRealloc )
 void *MemRealloc(Link& link,  void *src, size_t size )
 /****************************************/
 {
-#ifdef TRMEM
-    return( doRealloc( src, size, _TRMEM_WHO( 4 ) ) );
-#else
     return( doRealloc(link,  src, size ) );
-#endif
 }
 
 TRMEMAPI( MemReallocSafe )
 void *MemReallocSafe(Link& link,  void *src, size_t size )
 /********************************************/
 {
-#ifdef TRMEM
-    return( check_nomem( doRealloc( src, size, _TRMEM_WHO( 4 ) ) ) );
-#else
     return( check_nomem(link,  doRealloc(link,  src, size ) ) );
-#endif
 }
 
 TRMEMAPI( MemFree )
 void MemFree( void *p )
 /************************/
 {
-#ifdef TRMEM
-    _trmem_free( p, _TRMEM_WHO( 6 ), TrHdl );
-#else
     free( p );
-#endif
 }
 
 TRMEMAPI( MemToStringSafe )
@@ -266,11 +177,7 @@ char *MemToStringSafe(Link& link,  const void *mem, size_t size )
 {
     char            *ptr;
 
-#ifdef TRMEM
-    ptr = static_cast<char *>( check_nomem( doAlloc( size + 1, _TRMEM_WHO( 1 ) ) ) );
-#else
     ptr = static_cast<char *>( check_nomem(link,  doAlloc(link,  size + 1 ) ) );
-#endif
     memcpy( ptr, mem, size );
     ptr[size] = '\0';
     return( ptr );
@@ -279,26 +186,9 @@ char *MemToStringSafe(Link& link,  const void *mem, size_t size )
 int ValidateMem( void )
 /*********************/
 {
-#ifdef TRMEM
-    return( _trmem_validate_all( TrHdl ) );
-#else
     return( true );
-#endif
 }
 
-#ifdef DEVBUILD
-void DbgZapAlloc( void *tgt, size_t size )
-/****************************************/
-{
-    memset( tgt, 0xA5, size );
-}
-
-void DbgZapFreed( void *tgt, size_t size )
-/****************************************/
-{
-    memset( tgt, 0xBD, size );
-}
-#endif
 
 bool FreeUpMemory(Link& link,  bool skip )
 /*****************************
@@ -307,18 +197,6 @@ bool FreeUpMemory(Link& link,  bool skip )
  */
 {
     if( !skip ) {
-#if defined( __QNX__ )
-        if( LastChanceSeg != (unsigned)-1 ) {
-            /*
-             * If we're low on memory, the system is low on memory. Give
-             * something back to the OS so it can do it's job, and don't
-             * ever ask it for anything more.
-             */
-            qnx_segment_free( LastChanceSeg );
-            LastChanceSeg = -1;
-            _heapenable( 0 );
-        }
-#endif
         if( PermShrink() ) {
             return( true );
         }

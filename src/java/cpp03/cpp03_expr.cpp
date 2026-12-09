@@ -51,7 +51,7 @@ bool Writer::handles(const ir::Node* e) const {
     return ir::is<ir::Paren>(e) || ir::is<ir::Lit>(e) || ir::is<ir::Name>(e) || ir::is<ir::This>(e) || ir::is<ir::Select>(e) ||
            ir::is<ir::Length>(e) || ir::is<ir::Index>(e) || ir::is<ir::Unary>(e) || ir::is<ir::Binary>(e) || ir::is<ir::Concat>(e) ||
            ir::is<ir::Assign>(e) || ir::is<ir::Cond>(e) || ir::is<ir::Cast>(e) || ir::is<ir::InstanceOf>(e) || ir::is<ir::Call>(e) ||
-           ir::is<ir::ClassLit>(e) || ir::is<ir::New>(e) || ir::is<ir::NewArray>(e);
+           ir::is<ir::ClassLit>(e) || ir::is<ir::New>(e) || ir::is<ir::NewArray>(e) || ir::is<ir::Lambda>(e) || ir::is<ir::MethodRef>(e);
 }
 
 Code Writer::dispatch(const ir::Node* e) {
@@ -62,10 +62,20 @@ Code Writer::dispatch(const ir::Node* e) {
     if (const auto* x = ir::get<ir::Lit>(e)) return write_lit(*e, *x);
     if (const auto* x = ir::get<ir::Name>(e)) return write_name(*x);
     if (const auto* x = ir::get<ir::This>(e)) {
+        // Outer.this, said or implied (an inner class using its enclosing object's members): its cbj_outer
+        const std::string of = e->type ? e->type->simple() : cname_;
+        if (of != cname_ && ctx_.parsed_class(of) != nullptr) {
+            if (const auto outer = enclosing(of)) return {*outer, of + "*"};
+            throw Decline("the enclosing " + of + " of " + cname_);
+        }
         if (x->qualifier) throw Decline("qualified this");
-        return {"this", cname_ + "*"};
+        return {self_, cname_ + "*"};
     }
-    if (const auto* x = ir::get<ir::Select>(e)) return write_select(*e, *x);
+    if (const auto* x = ir::get<ir::Select>(e)) {
+        const bool assigned = lvalue_;
+        const Code c = write_select(*e, *x);
+        return assigned || !x->sym || !ctx_.is_game(x->sym->owner) ? c : erased(c, x->sym->type, e->type);
+    }
     if (const auto* x = ir::get<ir::Length>(e)) return write_length(*x);
     if (const auto* x = ir::get<ir::Index>(e)) return write_index(*e, *x);
     if (const auto* x = ir::get<ir::Unary>(e)) return write_unary(*e, *x);
@@ -75,11 +85,27 @@ Code Writer::dispatch(const ir::Node* e) {
     if (const auto* x = ir::get<ir::Cond>(e)) return write_cond(*e, *x);
     if (const auto* x = ir::get<ir::Cast>(e)) return write_cast(*e, *x);
     if (const auto* x = ir::get<ir::InstanceOf>(e)) return write_instance_of(*x);
-    if (const auto* x = ir::get<ir::Call>(e)) return write_call(*e, *x);
+    if (const auto* x = ir::get<ir::Call>(e)) return x->sym && ctx_.is_game(x->sym->owner) ? erased(write_call(*e, *x), x->sym->ret, e->type) : write_call(*e, *x);
     if (const auto* x = ir::get<ir::ClassLit>(e)) return write_class_lit(*x);
     if (const auto* x = ir::get<ir::New>(e)) return write_new(*e, *x);
     if (const auto* x = ir::get<ir::NewArray>(e)) return write_new_array(*e, *x);
+    if (const auto* x = ir::get<ir::Lambda>(e)) return write_lambda(*e, *x);
+    if (const auto* x = ir::get<ir::MethodRef>(e)) return write_method_ref(*e, *x);
     throw Decline("expression " + std::string(ir::kind_name(*e)));
+}
+
+// A generic's member is written erased, as Java compiles it: a `T` is a JObject. Where the tree says what it is here (Box<String>'s
+// get() is a String), the box is opened to that type, as the cast javac inserts does.
+Code Writer::erased(Code c, const ir::TypeP& declared, const ir::TypeP& actual) {
+    if (!declared || declared->kind() != "typevar" || !actual || c.ctype != "JObject") return c;
+    const std::string_view k = actual->kind();
+    if (k == "typevar" || k == "wildcard" || k == "null" || k == "void") return c;
+    const std::string target = ctype(actual);
+    if (target == "JObject") return c;
+    if (const std::string opened = unbox(c.code, "JObject", target); opened != c.code) return {opened, target};
+    if (is_pointer(target)) return {"((" + target + ")(" + c.code + "))", target};
+    if (target == "JavaString") return {"JavaString(" + c.code + ")", target};
+    throw Decline("a generic's " + target + " out of its box");
 }
 
 Code Writer::expr(const ir::Suite& e) { return expr(detail::single(e)); }
@@ -232,7 +258,8 @@ Code Writer::write_select(const ir::Node& e, const ir::Select& sel) {
     }
     if (s.is_static) throw Decline("static field through an instance");
     Code receiver;
-    if (ir::is<ir::This>(sel.obj) || ir::is<ir::Super>(sel.obj)) receiver = {"this", cname_ + "*"};   // super.field is this object's own
+    if (ir::is<ir::Super>(sel.obj)) receiver = {self_, cname_ + "*"};   // super.field is this object's own
+    else if (ir::is<ir::This>(sel.obj)) receiver = expr(sel.obj);   // this, or Outer.this (an inner class's cbj_outer)
     else receiver = expr(sel.obj);
     const std::optional<std::string> base = pointee_class(receiver.ctype);
     std::optional<std::string> ct;
@@ -275,6 +302,9 @@ Code Writer::write_index(const ir::Node& node, const ir::Index& e) {
     // with -1 (Indev's flood fill never cleared its 255 markers: a world with block 255 in it, and a crash at spawn), and `int v = b[i]`
     // or `b[i] < 0` differ for every byte >= 128. As an assignment's target it stays the plain element.
     if (!target && kind_of(node) == "i8" && element == "unsigned char") return {"((signed char)" + a.code + "[" + i.code + "])", "signed char"};
+    // inside a try that catches it, an index out of range throws Java's ArrayIndexOutOfBoundsException (cbjAt checks it)
+    if (caught("ArrayIndexOutOfBoundsException") && a.ctype.starts_with("JArray<"))
+        return {"cbjAt<ArrayIndexOutOfBoundsException>(" + a.code + ", " + i.code + ")", element};
     return {a.code + "[" + i.code + "]", element};
 }
 
@@ -304,7 +334,13 @@ Code Writer::write_binary(const ir::Node& e, const ir::Binary& b) {
         rc = detail::shift_count(rc, kind == "i32" ? 31 : 63);   // Java takes the count mod 32 (64): `1 << 32` is 1, C++'s is undefined
     if (integral && (b.op == "/" || b.op == "%") && !detail::positive_literal(rc))
         // Java's MIN_VALUE / -1 is MIN_VALUE (and % -1 is 0); x86 traps on it: the runtime's cbjDiv / cbjRem answer as Java does
-        return {std::format("{}<{}>({}, {})", b.op == "/" ? "cbjDiv" : "cbjRem", kind == "i32" ? "int" : "long long", l.code, r.code), ctype(e.type)};
+    {
+        const std::string t = kind == "i32" ? "int" : "long long";
+        // inside a try that catches it, a division by zero throws Java's ArithmeticException (cbjDivZ), as the JVM does
+        if (caught("ArithmeticException"))
+            return {std::format("{}<ArithmeticException, {}>({}, {})", b.op == "/" ? "cbjDivZ" : "cbjRemZ", t, l.code, r.code), ctype(e.type)};
+        return {std::format("{}<{}>({}, {})", b.op == "/" ? "cbjDiv" : "cbjRem", t, l.code, r.code), ctype(e.type)};
+    }
     if (b.op == ">>>") {
         const std::string_view k = kind_of(e);
         // static_cast, not a C cast: the converter's finalize pass turns `(int)(...)` into the saturating float->int helper, and a
@@ -326,9 +362,19 @@ Code Writer::write_binary(const ir::Node& e, const ir::Binary& b) {
     return {lc + " " + b.op + " " + rc, ctype(e.type)};
 }
 
+std::string Writer::printable(const ir::Node* a, bool as_arg) {
+    const Code c = expr(a);
+    const std::optional<std::string> cls = pointee_class(c.ctype);
+    if (as_arg && c.ctype == "JCat") return "JavaString((" + c.code + ")._s)";   // (as arg() writes one)
+    if (!cls) return c.code;
+    // an object of the program's that has a toString() (its own or inherited, a record's, an enum's) prints as Java prints it
+    if (r_.data().typed_enums.contains(*cls) || ctx_.parsed_method(*cls, "toString", {}) != nullptr) return "cbjStr(" + c.code + ")";
+    return c.code;
+}
+
 Code Writer::write_concat(const ir::Concat& e) {
     std::vector<std::string> parts;
-    for (const ir::Node* p : e.parts) parts.push_back(expr(p).code);
+    for (const ir::Node* p : e.parts) parts.push_back(printable(p));
     return {"(JCat() + " + text::join(parts, " + ") + ")", "JCat"};
 }
 
@@ -436,13 +482,29 @@ Code Writer::write_class_lit(const ir::ClassLit& e) {
 }
 
 Code Writer::write_new(const ir::Node& e, const ir::New& n) {
-    if (n.body != nullptr || n.outer != nullptr) throw Decline("anonymous or inner class");
+    if (n.body != nullptr) return write_anonymous(e, n);
     const jir::JType jt = jtype(e.type);
     if (r_.data().values.contains(jt.name)) throw Decline("value type " + jt.name);
     std::vector<std::string> parts;
+    // an inner class is made with its enclosing instance: `outer.new Inner()`, or the one enclosing the code here
+    if (const jir::JClass* made = ctx_.parsed_class(jt.name); made != nullptr && made->outer) {
+        if (n.outer != nullptr) {
+            parts.push_back(expr(n.outer).code);
+        } else if (const auto outer = enclosing(*made->outer)) {
+            parts.push_back(*outer);
+        } else {
+            throw Decline("an inner " + jt.name + " without its enclosing " + *made->outer);
+        }
+    } else if (n.outer != nullptr) {
+        throw Decline("anonymous or inner class");
+    }
     for (const ir::Node* a : unmarked(n.args)) parts.push_back(arg(a));
     const std::string args = detail::join_commas(parts);
     const auto* cls = class_type(e.type);
+    if (local_classes_.contains(jt.name)) {
+        if (!parts.empty()) throw Decline("a local class made with arguments");
+        return {std::format("new {}()", jt.name), jt.name + "*"};
+    }
     if (cls != nullptr && ctx_.is_game(cls->name)) {
         if (r_.extends_value_container(jt.name))   // a container subclass IS the container value
             return {std::format("(*(new {}({})))", jt.name, args), jt.name};

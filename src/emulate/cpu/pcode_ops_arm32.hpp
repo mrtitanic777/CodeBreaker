@@ -24,8 +24,4 @@ const Table& arm32_table();
 // Bind arm32_table() to `emu` (an ARM*.sla emulator) with `context`: the operations of the description it serves now run by number.
 Binding bind_arm32(Emu& emu, Arm32Context* context);
 
-// The operations of the description that are named for the architecture and that arm32_table() does not serve (the coprocessor, software-interrupt, barrier, mode and
-// hint operations are not listed: the adapter owns them).
-std::vector<std::string> arm32_unserved(Emu& emu);
-
 }  // namespace cb::emulate::pcode_ops

@@ -203,6 +203,7 @@ unverified both times, with the program database's rows identical but for their 
 
 ## Limits
 
+- C++ output names data members `f_<offset>` and virtual functions `vf<slot>`; naming does not reach them yet.
 - Parameter, local and struct-field names are not done. They need the decompiler to carry a name per variable through a
   verdict-neutral rename.
 - Names are stored per body for the NE and PE lanes (Win16 and Win32, and Xbox 360 PE). DOS, the 8- and 16-bit consoles and the

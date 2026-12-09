@@ -7,6 +7,7 @@
 #include "core/fs.hpp"
 #include "core/io.hpp"
 #include "core/log.hpp"
+#include "formats/pe.hpp"
 #include "formats/powerpc_image.hpp"
 #include "formats/xex.hpp"
 
@@ -40,6 +41,13 @@ constexpr std::string_view kXdkUsage =
 }  // namespace
 
 cpp_classes::Classes classes_of(const std::filesystem::path& program, const Environment& environment) {
+    // a 32-bit x86 Windows program is read by its own reader (refs are addresses, little-endian)
+    if (!formats::xex::probe(program)) {
+        const Bytes data = fs::read_file(program);
+        if (const std::optional<formats::pe::Image> pe = formats::pe::Image::try_parse(data);
+            pe && pe->header().machine == formats::pe::kMachineI386)
+            return cpp_classes::x86::find_classes(*pe);
+    }
     const pi::Image image = read_program(program, environment.config);
     cpp_classes::Image view;
     for (const pi::Section& s : image.sections()) view.sections.push_back({s.name, s.va, s.size});
@@ -143,9 +151,9 @@ std::vector<xdk_libraries::Signature> signatures_of(const std::filesystem::path&
 cli::Command classes_command(const Environment& environment) {
     cli::Command c;
     c.name = "classes";
-    c.summary = "a PowerPC program's C++ classes from its run-time type information: bases, virtual functions";
+    c.summary = "a program's C++ classes from its run-time type information: bases, virtual functions (Xbox 360, 32-bit Windows)";
     c.area = "Xbox 360";
-    c.params = {cli::Positional{"program", "an .xex or a PowerPC image"},
+    c.params = {cli::Positional{"program", "an .xex, a PowerPC image or a 32-bit x86 Windows program"},
                 cli::Option{"--output", "-o", "write the classes as JSON to this file", cli::Arg::Value, "FILE"}};
     c.handler = [environment](const cli::Args& a) {
         const std::filesystem::path program = fs::from_text(a.required("program"));

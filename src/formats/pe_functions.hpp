@@ -26,6 +26,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
+#include <set>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -106,8 +108,9 @@ struct CodeSection {
 class PeCarve {
 public:
     // Reads and carves the module. FormatError / TruncatedError when it is not a PE image; UnsupportedError for PE32+.
-    static PeCarve open(const std::filesystem::path& file);
-    static PeCarve from_image(pe::Image image);
+    // `also`: more starts something outside the code vouches for (a C++ class's virtual table holds them), followed like an export.
+    static PeCarve open(const std::filesystem::path& file, const std::set<Va>& also = {});
+    static PeCarve from_image(pe::Image image, const std::set<Va>& also = {});
     PeCarve(PeCarve&&) noexcept;
     PeCarve& operator=(PeCarve&&) noexcept;
     ~PeCarve();
@@ -172,9 +175,14 @@ private:
 // One PeCarve per module file, kept: carving sweeps the whole module, and several callers want the same one.
 class CarveCache {
 public:
+    // `also`: the starts each module's carve is given besides its own (PeCarve::from_image), read from its image; none by default.
+    using Also = std::function<std::set<Va>(const pe::Image&)>;
+    CarveCache() = default;
+    explicit CarveCache(Also also) : also_(std::move(also)) {}
     std::shared_ptr<const PeCarve> get(const std::filesystem::path& file);
 
 private:
+    Also also_;
     std::mutex mutex_;
     std::map<std::string, std::shared_ptr<const PeCarve>> kept_;
 };

@@ -12,7 +12,7 @@ reference. A program of your own can open a binary, disassemble, decompile, judg
 |---|---|
 | The version | **0.3.0**. Before 1.0 a minor release may still change what an earlier 0.x had |
 | What it is | A C interface (`include/cb`) over one DLL, `cbsdk.dll`, with C++ wrappers in `cb.hpp` |
-| What it offers | 80 functions, all named `cb_<noun>_<verb>`: open, disassemble, decompile, judge, emulate, translate |
+| What it offers | Functions, all named `cb_<noun>_<verb>`: open, disassemble, decompile, judge, emulate, translate |
 | How you get it | Build it once from the download: it holds headers, samples and source, not a built `cbsdk.dll` |
 | The second job | Its [rules](#the-rules) apply to the whole code base, and tests enforce them |
 | The biggest limit | Decompiling writes C only, and L2 lifting and analysis cover limited file kinds (see [Status](#status)) |
@@ -146,7 +146,7 @@ there you run the samples by hand.
 
 The [reference](reference/README.md) has a page for every header and every function, made from the headers' comments: the
 prototype, parameters, errors, ownership, thread safety, the version it appeared in, and the samples and tests that call it.
-There are 80 functions, all named `cb_<noun>_<verb>`.
+Every function is named `cb_<noun>_<verb>`; the reference's index lists them all.
 
 | Header | What it does |
 |---|---|
@@ -158,24 +158,8 @@ There are 80 functions, all named `cb_<noun>_<verb>`.
 | [`l2.h`](reference/l2_h.md) | L2, the one intermediate form, as a tree to walk |
 | [`translate.h`](reference/translate_h.md) | One language to another through L2, proved by running both |
 | [`emulate.h`](reference/emulate_h.md) | A CPU from its description |
+| [`version.h`](reference/version_h.md) | The SDK's version, as macros only |
 | [`cb.hpp`](reference/cb_hpp.md) | C++20 wrappers for all of the above |
-
-<details>
-<summary>The main calls of each header (9 headers)</summary>
-
-| Header | Main calls |
-|---|---|
-| `cb.h` | `cb_init`, `cb_shutdown`, `cb_last_error`, `cb_version`, `cb_string_free`, `cb_cancel_*`, `cb_work` |
-| `binary.h` | `cb_binary_open`, `cb_binary_open_memory`, `_format`, `_arch`, `_sections`, `_imports`, `_exports`, `_resources`, `_symbols`, `_analyze`, `_function_find`, `_function_at` |
-| `disasm.h` | `cb_arch_list`, `cb_arch_find`, `cb_disasm` |
-| `decompile.h` | `cb_function_decompile`, `cb_module_decompile`, `cb_decompiler_check` |
-| `judge.h` | `cb_module_judge`, `cb_function_verdict` |
-| `l2.h` | `cb_l2_open_function`, `cb_l2_read`, `cb_l2_write`, `cb_l2_root`, `cb_l2_node_*` |
-| `translate.h` | `cb_language_list`, `cb_translate_path_list`, `cb_file_translate`, `cb_translation_*` |
-| `emulate.h` | `cb_cpu_create`, `_load`, `_run`, `_step`, `_reg_get`, `_reg_set`, `_trace`, `_watch_writes` |
-| `cb.hpp` | `cb::sdk::Session`, `Binary`, `Cpu`, `L2Doc` |
-
-</details>
 
 One processor description (a SLEIGH `.sla`) serves the disassembler, the decompiler and the emulator, so a new processor is added
 once and works in all three. `cb_binary_arch` names the processor a file's code is for, and `cb_disasm` takes the same name.
@@ -204,6 +188,8 @@ These rules are for the SDK and for the code base. Code and tests cite them by n
    | 4 | `engine` |
    | 5 | `app`, `ui`, `sdk` |
 
+   The table lists only the areas `app.layers` checks; an area not in it (such as `xbox360` or `third_party`) is not checked yet.
+
    Test harnesses (`*_main.cpp`) and test-image helpers (`*_test_image.hpp`) count as tests and sit above every layer.
 4. **Data, not code, where it's data.** Tables (NIDs, opcodes, formats, compiler versions, platform descriptions) live in `config/`
    as text and are embedded at build time.
@@ -228,12 +214,13 @@ versioning: a minor release only adds, and a major release may remove, with the 
 
 What keeps these promises:
 
-- **The gate builds every sample against the installed SDK** (not the source tree) and runs it against 20 recorded outputs in
+- **The gate builds every sample against the installed SDK** (not the source tree) and runs it against the recorded outputs in
   `tests/sdk/golden`. A sample that rots is a failing test. It runs in `tools\gate.cmd` (skip it with `--no-sdk`).
 - **The reference cannot go stale.** `sdk.reference.is_current` fails when `docs/sdk/reference` is not what the headers say.
   Regenerate it with `tools\sdk\reference.cmd`, or run the test with `CB_SDK_REFERENCE_UPDATE=1`.
 - **An ABI check.** `sdk.abi.no_name_of_a_release_is_gone` fails when a name in `tools/sdk/abi_baseline.txt` has left the headers.
-  - The baseline has the 43 names of 0.1 and 0.2. The 37 names added in 0.3 are not in it yet.
+  - The baseline lists every exported name, with a section for each SDK version (0.1, 0.2, 0.3). A release that adds names adds its
+    section (see [releasing](../development/releasing.md)).
   - The check works only for names that are in it, not for changed signatures.
 - **The layering tests** (`app.layers.*`, rules 2 and 3) run with every gate.
 - **Speed.** The SDK may not add measurable cost. `cb_sdk_bench` (built on request, `cb_sdk_bench <checkout> <state>`) times each
@@ -296,5 +283,4 @@ python tools/sdk/inventory.py src work/sdk-inventory/facts.json
   platform. It follows the same rules.
 - **SDK 1.0**, and the `codebreaker` program itself rebuilt as a client of the SDK where that is no slower: the first and biggest
   sample.
-- **Smaller:** stopping a native decompile at once when a `cb_cancel` token asks; analysis of LE, DOS and x64 PE files; the 0.3
-  names in the ABI baseline.
+- **Smaller:** stopping a native decompile at once when a `cb_cancel` token asks; analysis of LE, DOS and x64 PE files.

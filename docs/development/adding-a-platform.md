@@ -75,7 +75,7 @@ names, over `source/image_writer`'s `CodeModel` and `Listing`. A platform that s
 code; only a new shape or a new processor adds code. See [Source writer](source-writer.md).
 
 The code lives in the area libraries `cb_formats`, `cb_platforms`, `cb_decompile`, `cb_build`, `cb_emulate`, `cb_source`, `cb_engine` and
-`cb_verify`. `CMakeLists.txt` globs each area, so a new file in an existing area needs no CMake edit.
+`cb_verify`. `src/CMakeLists.txt` globs each area, so a new file in an existing area needs no CMake edit.
 
 `source/image_writer.hpp` holds the machinery a writer shares:
 
@@ -269,7 +269,7 @@ also the Odyssey 2's) and the one p-code emulator. **New** means the platform wr
 | 12 | `engine/lane_list.cpp` | `register_chf_lane();` and its include | edit |
 | 13 | tests: `platforms/chf_test.cpp`, `source/console_writer_chf_test.cpp`, `engine/machine_chf_test.cpp` | descriptor, writer, lane | new |
 
-`CMakeLists.txt` needs no change. The three shared files a new lane edits are the processor table (only for a new processor), the loader
+`src/CMakeLists.txt` needs no change. The three shared files a new lane edits are the processor table (only for a new processor), the loader
 table and the lane list.
 
 For `codebreaker check game.chf` the flow is:
@@ -304,7 +304,7 @@ engine (see [Source writer](source-writer.md)). Particular cases the other lanes
 ## Tests
 
 Tests are in the tree (`core/testing.hpp`): `CB_TEST("area.module.case", [] { CB_CHECK(...); })` in a `<name>_test.cpp` beside the
-code. `cb_area(<dir>)` in `CMakeLists.txt` globs each area into the library `cb_<dir>` and links every `*_test.cpp` into the one `cb_tests`
+code. `cb_area(<dir>)` in `src/CMakeLists.txt` globs each area into the library `cb_<dir>` and links every `*_test.cpp` into the one `cb_tests`
 program, so a new test file needs no CMake edit. Run a module by name from the repository root:
 
 ```powershell

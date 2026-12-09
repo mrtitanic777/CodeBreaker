@@ -201,6 +201,10 @@ using cpp_classes::BaseClass;
 // locator pointer is the word before it). Empty for an image that is not x86 or has none.
 Classes find_classes(const formats::pe::Image& image);
 
+// The functions the classes' virtual tables hold: functions whether or not anything calls them directly (the starts the
+// analyses and carves add to the ones they find). Empty for an image that is not x86 or has no run-time type information.
+std::set<std::uint32_t> table_slots(const formats::pe::Image& image);
+
 }  // namespace x86
 
 }  // namespace cb::symbols::cpp_classes

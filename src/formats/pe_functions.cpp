@@ -122,7 +122,7 @@ const CodeSection* section_holding(std::span<const CodeSection> sections, Va va)
 // the extents start-to-next-start. `detail`: read call targets from Capstone's operand detail (and keep the lists of
 // decoded addresses and call targets); without it only the functions are wanted and the target is read off the operand text.
 Carved carve_sections(std::span<const CodeSection> sections, const std::map<Va, std::string>& exports,
-                      std::optional<Va> entry, bool detail) {
+                      std::optional<Va> entry, bool detail, const std::set<Va>& also = {}) {
     Decoder decoder(detail);
     std::unordered_set<Va> decoded, called;
 
@@ -147,6 +147,8 @@ Carved carve_sections(std::span<const CodeSection> sections, const std::map<Va, 
     std::set<Va> starts;
     for (const auto& [va, name] : exports) starts.insert(va);
     if (entry) starts.insert(*entry);
+    for (Va a : also)
+        if (section_holding(sections, a) != nullptr) starts.insert(a);
     for (Va t : called)
         if (section_holding(sections, t) != nullptr) starts.insert(t);
     for (const CodeSection& s : sections) {
@@ -165,7 +167,7 @@ Carved carve_sections(std::span<const CodeSection> sections, const std::map<Va, 
     for (Va s : starts)
         if (!decoded.contains(s)) pending.push_back(s);
     for (Va start : pending) {
-        if (!(exports.contains(start) || called.contains(start) || (entry && start == *entry))) continue;
+        if (!(exports.contains(start) || called.contains(start) || also.contains(start) || (entry && start == *entry))) continue;
         const CodeSection* sec = section_holding(sections, start);
         if (sec == nullptr) continue;
         const std::size_t off = start - sec->va;
@@ -261,9 +263,9 @@ PeCarve::PeCarve(PeCarve&&) noexcept = default;
 PeCarve& PeCarve::operator=(PeCarve&&) noexcept = default;
 PeCarve::~PeCarve() = default;
 
-PeCarve PeCarve::open(const std::filesystem::path& file) { return from_image(pe::Image::open(file)); }
+PeCarve PeCarve::open(const std::filesystem::path& file, const std::set<Va>& also) { return from_image(pe::Image::open(file), also); }
 
-PeCarve PeCarve::from_image(pe::Image image) {
+PeCarve PeCarve::from_image(pe::Image image, const std::set<Va>& also) {
     require_pe32(image);
     PeCarve c;
     c.image_ = std::make_unique<pe::Image>(std::move(image));   // sections point into the image's bytes: it stays put
@@ -275,7 +277,7 @@ PeCarve PeCarve::from_image(pe::Image image) {
         c.imports_.insert_or_assign(static_cast<Va>(i.slot_va), ImportName{i.dll, i.name});
     }
     c.exports_ = exports_of(img);
-    Carved carved = carve_sections(c.sections_, c.exports_, entry_of(img), true);
+    Carved carved = carve_sections(c.sections_, c.exports_, entry_of(img), true, also);
     c.addresses_ = std::move(carved.addresses);
     c.call_targets_ = std::move(carved.targets);
     for (Function& f : carved.functions) {
@@ -436,7 +438,9 @@ std::shared_ptr<const PeCarve> CarveCache::get(const std::filesystem::path& file
         std::lock_guard lock(mutex_);
         if (auto it = kept_.find(key); it != kept_.end()) return it->second;
     }
-    auto carve = std::make_shared<const PeCarve>(PeCarve::open(file));
+    pe::Image image = pe::Image::open(file);
+    const std::set<Va> also = also_ ? also_(image) : std::set<Va>{};
+    auto carve = std::make_shared<const PeCarve>(PeCarve::from_image(std::move(image), also));
     std::lock_guard lock(mutex_);
     return kept_.emplace(key, std::move(carve)).first->second;
 }

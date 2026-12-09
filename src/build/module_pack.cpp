@@ -4,6 +4,7 @@
 #include <format>
 #include <map>
 #include <set>
+#include <string>
 
 #include "build/module_internal.hpp"
 #include "toolchain/msc6.hpp"
@@ -82,6 +83,60 @@ void note_assembled(Built& b, const std::string& name, std::map<std::string, std
         }
     }
     b.rejected.erase(name);
+}
+
+// Whether a frame of segment `seg` may leave out its filler: yes, unless CB_TIGHT_FRAME is off or names other segments.
+static bool tight_frame(std::uint32_t seg) {
+    const std::string v = env::text("CB_TIGHT_FRAME");
+    if (env::is_off(v)) return false;
+    if (v.empty() || v == "on") return true;
+    const std::string list = "," + v + ",";
+    return list.find("," + std::to_string(seg) + ",") != std::string::npos;
+}
+
+// Whether the assembly of a frame holds no number for a place in its segment, so that a piece may move up into the room a
+// function rebuilt from C leaves: every byte of it is an instruction followed as code (or a jump table's entry, written as
+// its label), and every jump, call or CS read that leaves its piece is a near call or jump to a function the assembler writes by name. PAINT's
+// segment 32, the C library's start-up, is bytes never followed: `mov dx, 0580h / int 21h` sets the divide-by-zero
+// handler at CS:0580 by number, and a `jmp` there crosses pieces -- packed tight, PAINT hung before its window showed.
+static bool moves_whole(const asm16::Function& f) {
+    const std::vector<asm16::Hole>& holes = f.holes();
+    const auto in_hole = [&](std::uint32_t at) {
+        return std::any_of(holes.begin(), holes.end(), [&](const asm16::Hole& h) { return h.start <= at && at < h.end; });
+    };
+    const auto piece_of = [&](std::uint32_t at) {   // the hole before it, as the piece's mark
+        std::uint32_t mark = 0;
+        for (const asm16::Hole& h : holes) {
+            if (h.end <= at) mark = h.end;
+        }
+        return mark;
+    };
+    std::set<std::uint32_t> starts;
+    for (const asm16::PublicSymbol& p : f.publics()) starts.insert(p.offset);
+    for (const asm16::Hole& h : holes) starts.insert(h.start);
+    std::vector<bool> known(f.end() > f.start() ? f.end() - f.start() : 0, false);
+    const auto mark = [&](std::uint32_t at, std::uint32_t n) {
+        for (std::uint32_t k = 0; k < n; ++k) {
+            if (at + k >= f.start() && at + k < f.end()) known[at + k - f.start()] = true;
+        }
+    };
+    for (const auto& [at, i] : f.insns()) {
+        mark(at, static_cast<std::uint32_t>(i.bytes.size()));
+        if (i.target && piece_of(*i.target) != piece_of(at) &&
+            !(starts.contains(*i.target) && !i.bytes.empty() && (i.bytes[0] == 0xE8 || i.bytes[0] == 0xE9)))
+            return false;   // (a short jump keeps its bytes: GDI's DMBITBLT `jmp short` 0CE over DMENUMDFONTS' place)
+    }
+    for (const auto& [at, d] : f.calls()) mark(at, d.size);
+    for (const auto& [at, d] : f.symbolic()) mark(at, d.size);
+    for (const std::uint32_t t : f.tables()) mark(t, 2);
+    for (const auto& [at, h] : f.raw_hole_calls()) mark(at, 3);
+    for (const auto& [at, t] : f.cs_labels()) {
+        if (piece_of(t) != piece_of(at)) return false;
+    }
+    for (std::uint32_t at = f.start(); at < f.end(); ++at) {
+        if (!known[at - f.start()] && !in_hole(at)) return false;
+    }
+    return true;
 }
 
 // The frame of a segment with assembly in it, in the order the linker is to lay it out: its pieces at the original's places, and in the
@@ -201,7 +256,9 @@ std::optional<std::vector<std::string>> frame_pieces(Built& b, Piece& piece, std
             out.push_back(cstem.at(name));
             pos += pad + size.at(name);
         }
-        if (bin.hi > bin.used) out.push_back(write_filler(assembler, seg, std::format("fill{:02d}_{:04x}", seg, bin.used), bin.hi - bin.used));
+        // (no filler where the assembly can move up into the room left: see moves_whole)
+        if (bin.hi > bin.used && !(tight_frame(seg) && moves_whole(f)))
+            out.push_back(write_filler(assembler, seg, std::format("fill{:02d}_{:04x}", seg, bin.used), bin.hi - bin.used));
         at = bin.hi;
     }
     out.insert(out.end(), after.begin(), after.end());

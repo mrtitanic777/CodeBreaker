@@ -91,18 +91,7 @@ inline void ForEachInRingSafe( void *hdr, Fn &&fn )
     }
 }
 
-#ifdef DEVBUILD
-void verifyNotInRing( RingNode *ring, RingNode *elt )
-{
-    ForEachInRing( ring, [elt]( RingNode *curr ) {
-        if( curr == elt ) {
-            LnkFatal( "trying to insert element twice into a ring" );
-        }
-    } );
-}
-#else
 #define verifyNotInRing( h, r )
-#endif
 
 } // namespace
 

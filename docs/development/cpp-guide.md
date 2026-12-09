@@ -25,7 +25,7 @@ sections by number, so keep the numbers when you edit the page.
 
 ## 1. Language, compilers and flags
 
-- The language is **C++20**. Code must build with MSVC, clang-cl and GCC (MinGW-w64). GitHub builds all three.
+- The language is **C++20**. Code must build with MSVC, clang-cl and GCC (MinGW-w64). GitHub builds all three on Windows, and GCC on Ubuntu.
 - MSVC builds with `/W4 /WX`, so its warnings are errors. Fix warnings instead of hiding them. A `#pragma warning` that's really
   needed has a comment saying why.
 - Programs use the static C++ runtime. `src/CMakeLists.txt` sets the flags for each compiler (`CB_FLAGS_STRICT`).
@@ -272,6 +272,7 @@ improve in the way you intended. Changes to the Windows 95 build also need the b
   `// cb-unity: alone`.
 - `tools\build_codebreaker_exe.cmd` builds the program as `build\codebreaker.exe`. `tools\build_native.cmd` also builds the engines.
 - Libraries from other projects are in `src/third_party`, whose README lists their versions and licences.
+- Tools to install and the first build are in [Contributing](../../CONTRIBUTING.md#setting-up).
 
 Delete extra build folders when you've finished with them. Each one can be several gigabytes.
 
@@ -289,7 +290,7 @@ Most were made on 2026-11-11, when CodeBreaker moved to C++. The numbers are cit
 7. **The code is C++20.**
 8. **The source is in `src`**, and its namespace is `cb`.
 
-The program doesn't use Python. A few development scripts in `tools` and one SDK sample do.
+The program doesn't use Python. The Python files that remain are test inputs, one-time generators and the SDK's Python sample.
 
 ## Review checklist
 

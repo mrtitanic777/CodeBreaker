@@ -54,12 +54,25 @@ Code Writer::write_call(const ir::Node& e, const ir::Call& c) {
         const Code recv = expr(c.target);
         if (recv.ctype == "int") return {"(" + recv.code + ")", "int"};   // a constant-only enum is its ordinal
     }
+    if (s->owner && *s->owner == "java.lang.Enum" && target_value) {   // java.lang.Enum's own, on a typed enum (a class here)
+        const Code recv = expr(c.target);
+        if (is_pointer(recv.ctype)) {
+            const std::string via = checked(recv.code, recv.ctype) + "->";
+            if ((s->name == "name" || s->name == "toString") && args.empty()) return {via + s->name + "()", "JavaString"};
+            if (s->name == "ordinal" && args.empty()) return {via + "ordinal()", "int"};
+            if (s->name == "compareTo" && args.size() == 1) return {via + "compareTo(" + expr(args[0]).code + ")", "int"};
+        }
+    }
+    if (s->name == "valueOf" && args.size() == 1 && ir::is<ir::TypeName>(c.target) && r_.data().typed_enums.contains(owner))
+        return {owner + "::valueOf(" + arg(args[0]) + ")", owner + "*"};   // the enum's own, by name
     if (s->owner && *s->owner == "java.lang.Object") return object_method(c);
     if (s->name == "values" && args.empty() && ir::is<ir::TypeName>(c.target) && r_.data().typed_enums.contains(owner))
         return {owner + "::values()", ctype(e.type)};   // the enum's own table
     std::string arg_text;
     if (s->varargs) {
         arg_text = varargs(c, args, owner);
+    } else if (owner == "PrintStream" && (s->name == "print" || s->name == "println") && args.size() == 1) {
+        arg_text = printable(args[0], true);   // println(point): the record's toString(), as Java prints it
     } else {
         std::vector<std::string> parts;
         for (const ir::Node* a : args) parts.push_back(arg(a));
@@ -73,12 +86,19 @@ Code Writer::write_call(const ir::Node& e, const ir::Call& c) {
         if (parsed == nullptr) throw Decline("method " + owner + "." + s->name + " not found");
         ret_t = ownership::return_cpp_type(*parsed, r_);
         method_name = r_.renamed_method(owner, s->name);
+    } else if (local_classes_.contains(owner)) {   // a local class's own method, as the tree types it
+        ret_t = ctype(s->ret, cb::java::types::Use::Return);
+        method_name = name(s->name);
+    } else if (typemap::functional_types().contains(owner)) {
+        ret_t = ctype(e.type, cb::java::types::Use::Return);   // Function<int, int>::apply is int: the type argument, not Object
+        method_name = name(s->name);
     } else {
         ret_t = library_return(owner, s->name, s->ret);
         method_name = name(s->name);   // File.delete() -> delete_(), as the runtime has it
     }
     const ir::Node* t = c.target;
-    if (t == nullptr) return {"this->" + method_name + "(" + arg_text + ")", ret_t};
+    if (t == nullptr && s->is_static && game && lambda_depth_ > 0) return {owner + "::" + method_name + "(" + arg_text + ")", ret_t};
+    if (t == nullptr) return {self_ + "->" + method_name + "(" + arg_text + ")", ret_t};
     if (ir::is<ir::TypeName>(t)) {
         if (!game) {
             if (s->owner && *s->owner == "java.lang.Math") {
@@ -101,9 +121,10 @@ Code Writer::write_call(const ir::Node& e, const ir::Call& c) {
     }
     if (ir::is<ir::Super>(t)) {
         if (!parent_ || parent_->empty()) throw Decline("super call without a parent");
-        return {*parent_ + "::" + method_name + "(" + arg_text + ")", ret_t};
+        const std::string via = self_ == "this" ? "" : self_ + "->";   // in a lambda: the enclosing object's
+        return {via + *parent_ + "::" + method_name + "(" + arg_text + ")", ret_t};
     }
-    if (ir::is<ir::This>(t)) return {"this->" + method_name + "(" + arg_text + ")", ret_t};
+    if (ir::is<ir::This>(t)) return {expr(t).code + "->" + method_name + "(" + arg_text + ")", ret_t};   // Outer.this: its cbj_outer
     Code recv = expr(t);
     if (recv.ctype == "const char*") {
         recv.code = "JavaString(" + recv.code + ")";
@@ -117,7 +138,7 @@ Code Writer::object_method(const ir::Call& c) {
     const ir::Sym& s = *c.sym;
     const ir::Node* t = c.target;
     Code recv;
-    if (t == nullptr || ir::is<ir::This>(t)) recv = {"this", cname_ + "*"};
+    if (t == nullptr || ir::is<ir::This>(t)) recv = {self_, cname_ + "*"};
     else recv = expr(t);
     const std::vector<const ir::Node*> args = unmarked(c.args);
     if (s.name == "getClass" && args.empty()) {

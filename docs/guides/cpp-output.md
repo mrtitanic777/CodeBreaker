@@ -40,7 +40,9 @@ The output folder holds a `.cpp` (and a `_c.c` companion when one is needed).
 
 - **The `Language:` line** says what was found and what it came back as, for example "Written in C++ (MSVC)".
 - **For a C++ program** it adds how many functions were written as C++, how many of them were kept as C and how many raw.
-- **To see the evidence,** `codebreaker describe` and `codebreaker triage` show the detected language.
+- **To see the evidence,** `codebreaker inspect FILE --classes` lists the C++ classes found from run-time type information, and
+  `inspect FILE --library` lists what the compiler's runtime supplied. In an MCP client, the `describe` and `triage` tools show the
+  platform and lane.
 - **Packed programs:** a UPX-packed program is unpacked first (`codebreaker unpack`). A packed 64-bit program that is not UPX is
   refused with the reason.
 
@@ -57,8 +59,8 @@ These switches change the route.
 | `CB_CPP_L2_TRACE=1` | What each function became (more values show library calls and "no way to write") |
 | `CB_NATIVE_CPP_KEEP=<dir>` | The native C++ test keeps the C++ it wrote |
 
-`CB_CPP_CHECK_KEEP` also writes two files: `raw_reasons.txt` (why a function is kept as the decompiler's text) and
-`moved_reasons.txt` (the compiler's first error for each function that left C++).
+`CB_CPP_CHECK_KEEP` also writes `raw_reasons.txt` (why a function is kept as the decompiler's text), `moved_reasons.txt` (the
+compiler's first error for each function that left C++) and `declined.txt` (what the writer declined).
 
 The compiler's verdict is kept, so an unchanged program is not compiled again.
 
@@ -75,11 +77,15 @@ The way back is: the decompiler's typed tree for each function, then a class mod
 | `new`, `delete`, `dynamic_cast`, virtual calls | Named from the runtime's calls and the tables; `cb_vcall<R>(object, slot, ...)` where the class is not known |
 | `try` and `catch`, `throw` | From the unwinding tables (x86 FH3, x64 FH4): the handlers' funclets become the catch blocks |
 | `std::string`, `std::vector` | Identified by signature and written as the library's own calls (`config/symbols/runtime_signatures.json`, `std_calls.txt`) |
-| The C runtime on x86 | Identified by signature, not decompiled (9,142 32-bit rows) and called by name |
+| The C runtime on x86 | Identified by signature, not decompiled, and called by name (`config/symbols/runtime_signatures.json`) |
 | Processor vector instructions | Inline functions over the `<immintrin.h>` intrinsics; unknown 16 and 32-byte values are `cb_bytes<N>` |
 | Strings and globals | Read from the image |
 
 An optimised build inlines base constructors, which then come back as `ctor_<rva>` methods.
+
+Class names come from run-time type information. Names of data members, virtual functions and most other functions do not:
+members are `f_<offset>`, virtual functions `vf<slot>`, unnamed functions `sub_<address>`. The output compiles and, for the small
+test programs, behaves the same, but it reads like decompiled code, not like the author's source.
 
 ### The three tiers
 
@@ -109,7 +115,7 @@ built by `build.cmd` for x64 and x86, at `/O2` and `/Od`.
 
 ## Results
 
-Latest, from the 3.0.0 notes (2026-11-29 build):
+Latest, from the 3.0.0 notes (2026-11-29 build; not measured again since):
 
 - **Test programs:** zoo, catches and strings, built without optimisation, compile as C++ and print what the originals print on x64
   and x86. zoo and catches also do at `/O2`.

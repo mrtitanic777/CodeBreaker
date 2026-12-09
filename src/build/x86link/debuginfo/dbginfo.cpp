@@ -92,12 +92,6 @@ struct DbgInfoState {
     unsigned_32                         dbiSize = 0;
     std::array<uint_8, sizeof( master_dbg_header )> master{};    // rest depend on .obj files.
     snamelist                           *dbiSourceLang = nullptr;   // list of source languages
-#ifdef DEVBUILD
-    struct {
-        offset   sizeadded;
-        offset   sizegenned;
-    } traceInfo{};
-#endif
 };
 
 DbgInfoState &dbgInfoState()
@@ -142,9 +136,6 @@ void ODBIInit(Link& link,  section *sect )
     st.dbiSourceLang->next = nullptr;
     sect->dbg_info = PermAlloc( link, sizeof( debug_info ) );
     std::memset( sect->dbg_info, 0, sizeof( debug_info ) );  //assumes NULL == 0
-#ifdef DEVBUILD
-    st.traceInfo = {};
-#endif
 }
 
 void ODBIInitModule(Link& link,  mod_entry *mod )
@@ -212,9 +203,6 @@ static void DoAddLocal( dbi_section *dbi, offset length )
         dbi->size = 0;
     }
     dbi->size += length;
-#ifdef DEVBUILD
-    dbgInfoState().traceInfo.sizeadded += length;
-#endif
 }
 
 void ODBIAddLocal(Link& link,  seg_leader *seg, offset length )
@@ -265,9 +253,6 @@ static void DoGenLocal( dbi_section *dsect, dbi_section *dlink, demanddata *dmod
     }
     dsect->curr.u.vm_ptr += length;
     dmod->size += length;
-#ifdef DEVBUILD
-    dbgInfoState().traceInfo.sizegenned += length;
-#endif
 }
 
 void ODBIGenLocal(Link& link,  segdata *sdata )
@@ -926,9 +911,4 @@ void ODBIWrite(Link& link)
     if( st.master[MASTER_OBJ_MAJOR] == 0 )
         st.master[MASTER_OBJ_MAJOR] = 1;
     WriteLoad(link,  st.master.data(), st.master.size() );
-#ifdef DEVBUILD
-    if( st.traceInfo.sizeadded != st.traceInfo.sizegenned ) {
-        LnkMsg( WRN+MSG_INTERNAL, "s", "size mismatch in watcom dbi" );
-    }
-#endif
 }

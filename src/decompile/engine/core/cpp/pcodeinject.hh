@@ -145,6 +145,7 @@ public:
   string getName(void) const { return name; }		///< Return the name of the injection
   int4 getType(void) const { return type; }		///< Return the type of injection (CALLFIXUP_TYPE, CALLOTHERFIXUP_TYPE, etc.)
   virtual string getSource(void) const=0;		///< Return a string describing the \e source of the injection (.cspec, prototype model, etc.)
+  virtual const vector<string> *getTargets(void) const { return (const vector<string> *)0; }	///< The functions a call-fixup replaces calls of, by name (CodeBreaker)
 };
 
 /// \brief A snippet of p-code that can be executed outside of normal analysis
@@ -226,6 +227,7 @@ public:
   int4 getPayloadId(int4 type,const string &nm) const;		///< Map name and type to the payload id
   InjectPayload *getPayload(int4 id) const { return injection[id]; }	///< Get the InjectPayload by id
   string getCallFixupName(int4 injectid) const;			///< Get the call-fixup name associated with an id
+  int4 getCallFixupForTarget(const string &symbol) const;	///< The call-fixup whose \<target> names the function, or -1 (CodeBreaker)
   string getCallOtherTarget(int4 injectid) const;		///< Get the callother-fixup name associated with an id
   string getCallMechanismName(int4 injectid) const;		///< Get the call mechanism name associated with an id
   int4 decodeInject(const string &src,const string &suffix,int4 tp,Decoder &decoder);

@@ -136,7 +136,7 @@ CB_TEST("xbox.nand360.pico_reads_a_dump_from_the_virtual_programmer", [] {
     Pico pico(*rig.wire.first);
     pico.open();
     CB_CHECK_EQ(pico.version(), 5u);
-    const Target t = pico.detect();
+    const auto t = pico.detect();
     CB_CHECK(t.found && !t.emmc);
     CB_CHECK_EQ(t.config.total_data_bytes, std::uint64_t{16} << 20);
     CB_CHECK(rig.sim.smc_stopped);
@@ -152,7 +152,7 @@ CB_TEST("xbox.nand360.pico_emmc_dumps_48_mb_of_sectors", [] {
     Rig rig(sectors, {.version = 5, .emmc = true});
     Pico pico(*rig.wire.first);
     pico.open();
-    const Target t = pico.detect();
+    const auto t = pico.detect();
     CB_CHECK(t.emmc && t.found);
     const Bytes dump = pico.read_dump(t);
     CB_CHECK_EQ(dump.size(), std::size_t{50331648});
@@ -165,7 +165,7 @@ CB_TEST("xbox.nand360.pico_writes_and_erases_only_with_consent", [] {
     Rig rig(image, {});
     Pico pico(*rig.wire.first);
     pico.open();
-    const Target t = pico.detect();
+    const auto t = pico.detect();
     CB_CHECK_THROWS_AS(UsageError, WriteConsent::from_flag(false));
     CB_CHECK_EQ(rig.sim.writes + rig.sim.erases, std::size_t{0});
     // a changed block written page by page (not from page 0), then streamed from page 0

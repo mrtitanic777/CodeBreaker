@@ -3,11 +3,11 @@
 # Tested software
 
 Every real program put through a CodeBreaker lane: where it came from, its licence, and what came out. Hand-written test programs
-(`tests/data/`) are not listed. [Platforms](platforms.md) says what each platform is; this page says how far real programs got.
+(`tests/`) are not listed. [Platforms](platforms.md) says what each platform is; this page says how far real programs got.
 
 ## At a glance
 
-| Family | Listed | Result |
+| Family | Listed | Result (assembly rebuilt to the original's bytes unless stated) |
 |---|---|---|
 | [Z80 machines and the Game Boy](#z80-machines-and-the-game-boy) | 12 rows | All identical; 10 also verified |
 | [6502 family](#6502-family) | 15 rows | All real programs identical; the Atari 7800 has none yet |
@@ -17,13 +17,14 @@ Every real program put through a CodeBreaker lane: where it came from, its licen
 | [ARM consoles](#arm-consoles) | 41 Game Boy Advance programs (4,075 functions); 3 `.3dsx` files (14,249 functions) | All identical |
 | [SuperH and PowerPC consoles](#superh-and-powerpc-consoles) | 3 Sega 32X and Saturn programs (1,460 functions) | Identical, 100% verified |
 | [x86-64 consoles](#x86-64-consoles) | 8 rows | All identical |
-| [Windows and DOS](#windows-and-dos) | 363 NE, 636 PE, 223 VxD and 92 DOS modules | Windows 95 boots from rebuilt modules |
-| [Xbox 360 titles](#xbox-360-titles) | 14 titles | 4 play, 10 run |
-| [.NET, XNA, Java and the translator](#net-xna-java-and-the-translator) | 112 ILSpy test programs; 2 XNA games | C# identical to ilspycmd 11 on all 112 |
+| [Windows and DOS](#windows-and-dos) | The Windows 95 files; counts in [Windows 95](../windows95/README.md) | Rebuilt modules take Windows 95 to the desktop; most of their code is assembly |
+| [Xbox 360 titles](#xbox-360-titles) | See [Xbox 360 games](../xbox360/games.md#how-titles-run) | Ran on the retired translator (2026-11-18); none on the p-code translator yet |
+| [.NET, XNA, Java and the translator](#net-xna-java-and-the-translator) | 112 ILSpy test programs; 2 XNA games | Same C# as ilspycmd 11 on all 112 (the port is faithful) |
 
 > [!NOTE]
-> Numbers are from the day each program was downloaded or last checked (2026-10-23 to 2026-11-30). "Identical" means the rebuild is the
-> original, byte for byte. Edited source is judged function by function in the platform's model.
+> Numbers are from the day each program was downloaded or last checked (2026-10-23 to 2026-11-30). "Identical" means the assembly
+> source CodeBreaker writes assembles back to the original's bytes. It shows the disassembly is complete; it is not the author's
+> source (see [Platforms](platforms.md#how-a-platform-is-checked)). Edited source is judged function by function in the platform's model.
 
 **Jump to:** [How to add an entry](#how-to-add-an-entry) · [Z80 machines and the Game Boy](#z80-machines-and-the-game-boy) ·
 [6502 family](#6502-family) · [68000 machines](#68000-machines) · [MIPS consoles](#mips-consoles) · [ARM consoles](#arm-consoles) ·
@@ -50,16 +51,15 @@ The words used in the Result columns:
 
 | Word | Meaning |
 |---|---|
-| identical | The source written from the program assembles or compiles back into it, byte for byte ("rebuilds identical") |
-| verified | `check` judged every function equivalent |
+| identical | The assembly source CodeBreaker writes assembles back to the original's bytes ("rebuilds identical"). It shows the disassembly is complete; it is not the author's source |
+| verified | `check` judged every function equivalent. For an identical rebuild this is true by definition and adds nothing; the "diverge" figures show the judge can see a change |
 | diverge | A copy with a function's first instruction changed was run beside the original and the difference was found |
 | runs equal | The original's and the rebuild's functions were run from the same states in the platform's interpreter and showed the same |
-| plays, runs, stops at | Recompiled Xbox 360 titles: seen playing; runs headless for a minute; the first thing the runtime does not do yet |
 
 - **verified:** for an identical rebuild that is the rebuild itself. Edited source is judged function by function in the platform's model.
 - **diverge:** a sign the judge has teeth. "11 of 12 diverge" means 11 of 12 judged functions.
 
-Unless a row says otherwise, a console program was written back as source and built again with CodeBreaker's own assembler; nothing
+Unless a row says otherwise, a console program was written back as assembly source and built again with CodeBreaker's own assembler; nothing
 downloaded was run directly on the PC. Numbers are from the day each program was downloaded or last checked (2026-10-23 to
 2026-11-30).
 
@@ -476,7 +476,7 @@ No retail game, firmware, key or decrypted file is used: encrypted formats are r
 
 - **hello_world-eboot.bin:** OpenOrbis's `create-fself` puts the imports by NID in a fake SELF.
 - **Judging a folder:** `codebreaker corpus reach FOLDER --judge` over the same files (`--max-size 20000` for the 13 MB package): every
-  function is verified, because the rebuild is the original.
+  function is identical by construction; the judge runs the copy with its first byte turned over only to show it can see a change.
 - **Counts:** PS4: 12,029 functions of five programs and OELFs in `ps4/fself`, 185 of ftpsrv-ps4; PS5: 953 of three payloads; Xbox One /
   Series: 8,771 of the package's executable, 1 min 16 s.
 - **Console by file name:** a plain payload ELF does not say which console it is for (one ELF serves both), so the console is told by the
@@ -488,12 +488,12 @@ No retail game, firmware, key or decrypted file is used: encrypted formats are r
 
 ### Windows 95 corpus
 
-The Windows 95 files (kept outside the repository) go through the native decompiler in every class: 363 NE, 636 PE, 223 VxD and 92 DOS
-modules. See [Windows 95](../windows95/README.md).
+The Windows 95 files (kept outside the repository) go through the native decompiler in every class. Counts, dates and what stays assembly
+are in [Windows 95](../windows95/README.md) and [its drivers](../windows95/vxd.md).
 
 - **Rebuilt and running:** the 15 MINI.CAB modules (KRNL386, USER, GDI ...) boot together to Setup's wizard and install Windows to the
   desktop (2026-10-30). The 7 Setup programs are rebuilt too.
-- **Drivers:** 212 of 215 VxDs build, and 40 boot-set VxDs load in the running system.
+- **Drivers:** all 222 re-assemble byte for byte (audit of 2026-11-27); 13 booted rebuilt (below, 2026-10-28), the rest never booted rebuilt.
 - **Booting an installed Windows 95 (2026-10-28):** VMM32.VXD, DOSMGR, IFSMGR, SHELL, VDMAD, VFAT, VMPOLL, VPICD, VTD, VTDAPI and VXDLDR, each
   loaded and started, boot it to the desktop. DRVSPACX and VDHCP rebuilt too but not loaded on that machine.
 
@@ -619,36 +619,19 @@ that comes back is `upx -d`'s, byte for byte.
 
 ## Xbox 360 titles
 
-The owner's own copies, converted and checked in October 2026 with `convert TITLE --project --check`. Newer results, from
-2026-11-18, are in [Xbox 360 games](../xbox360/games.md#how-titles-play).
-
-| Title | Kind | Result |
-|---|---|---|
-| Tetris Splash | XBLA | Plays |
-| Minecraft: Xbox 360 Edition (TU0) | Disc | Plays |
-| Disney·Pixar Up | Disc | Plays |
-| PAC-MAN Championship Edition | XBLA | Plays (untuned: the first title through one command) |
-| Ms. Pac-Man | XBLA | Runs (its default.xex is a renamed LIVE package) |
-| GALAGA | XBLA | Runs, menu seen |
-| DIG-DUG | XBLA | Runs |
-| Bomberman LIVE | XBLA | Runs |
-| UNO Rush | XBLA | Runs |
-| Doritos Crash Course | XBLA | Runs (needed small system blocks from the kernel pool) |
-| Ecco the Dolphin | XBLA (Sega Vintage Collection) | Runs (needed listen / accept / recv) |
-| Zuma | XBLA | Runs (needed the XEX load address for a 2005 basefile) |
-| Trials HD | XBLA | Runs, slowly (CPU-bound, about 12 frames/s) |
-| TRON | XBLA (Digital Eclipse emulation) | Runs (needed tessellation and achievement strings) |
+Games that ran (2026-11-18) used XenonRecomp, retired 2026-12-06; no game has been run from the p-code translator's output yet. The
+titles, what each did and what it needed are in [Xbox 360 games](../xbox360/games.md#how-titles-run).
 
 ## .NET, XNA, Java and the translator
 
 ### .NET (since 2026-11-27)
 
-The .NET lane's decompiler is CodeBreaker's own port of ILSpy 11 (`src/dotnet/decompiler`, with ilspycmd's command line); no ilspycmd and
-no .NET are needed. Its C# is ilspycmd 11.0's, byte for byte, on what follows.
+The .NET lane's decompiler is CodeBreaker's C++ port of ILSpy 11 (`src/dotnet/decompiler`, with ilspycmd's command line); no ilspycmd and
+no .NET are needed. Its C# is ilspycmd 11.0's, byte for byte, on what follows. That shows the port is faithful; the C# is the decompiler's reading, not the author's source.
 
 | Program | Platform | Result |
 |---|---|---|
-| ILSpy's own test suite (TestCases/Pretty: 112 programs built with Roslyn 4, .NET 9) | .NET 9 (C# 1-13) | C# identical to ilspycmd 11 on all 112 |
+| ILSpy's own test suite (TestCases/Pretty: 112 programs built with Roslyn 4, .NET 9) | .NET 9 (C# 1-13) | Same C# as ilspycmd 11 on all 112 (the port is faithful) |
 | System.Linq, System.Text.Json, System.Private.Xml (.NET 9, ReadyToRun x64); System.Core, Microsoft.VisualBasic (.NET Framework 4) | .NET 9, .NET Framework 4 | C# identical to ilspycmd 11 |
 | System.Private.CoreLib 9, mscorlib 2.0 and 4.0, System.Windows.Forms 4, Microsoft.Xna.Framework 3.1 | .NET 9, .NET Framework 2 and 4, XNA 3.1 | Metadata, IL text, type system and ILAst identical to ILSpy's |
 | ISymWrapper, CustomMarshalers (.NET Framework 4, C++/CLI mixed mode, x64); an ARM64 build | .NET Framework 4, .NET 9 | C# identical to ilspycmd 11 |

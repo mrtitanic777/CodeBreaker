@@ -104,7 +104,7 @@ or leaves out because the field cannot need it.
 
 1. Write `config/formats/<name>.fmt`. The build embeds it (`src/formats/embed.cmake` embeds the folder) and `format_gen` writes its reader;
    there is no list to edit.
-2. Check it: `format_check --gen FILES...` reads every file through every generated reader and through the engine, and compares the two
+2. Check it. Build the checker with `cmake --build build --target format_check`, then `buildormat_check --gen FILES...` reads every file through every generated reader and through the engine, and compares the two
    (the same error class, or the same values at the same paths).
    - `formats.format_gen.agrees_with_engine` runs it on the test data and on cut and damaged copies of it.
    - `formats.format_gen.typed_members` and `formats.format_gen.streamed_elements_are_the_kept_ones` pin the typed members and the streaming.

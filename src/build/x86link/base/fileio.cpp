@@ -262,18 +262,6 @@ size_t QWrite(Link& link,  f_handle file, const void *buffer, size_t len, const 
     if( len == 0 )
         return( 0 );
 
-#ifdef DEVBUILD
-    {
-        unsigned long pos = QPos(file);
-
-        if( pos <= SpyWrite
-          && SpyWrite <= pos + len
-          && file == link.Root->outfile->handle ) {
-            DEBUG((DBG_ALWAYS, "About to write to %s (handle %d) %d bytes at position %d:", name, file, len, pos));
-            PrintMemDump( buffer, len, DUMP_BYTE );
-        }
-    }
-#endif
 
     CheckBreak(link);
     h = posix_write( file, buffer, len );

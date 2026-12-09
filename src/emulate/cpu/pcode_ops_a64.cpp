@@ -45,16 +45,8 @@ struct OpContext {
     std::string_view name;
 };
 
-std::atomic<bool> g_counting{false};   // count how often each operation is called, on every thread
-std::mutex g_count_lock;
-std::map<std::string, std::uint64_t> g_counts;
-
 void note(void* context) {
     if (t_trace != nullptr) t_trace->push_back(static_cast<const OpContext*>(context)->name);
-    if (g_counting.load(std::memory_order_relaxed)) {
-        const std::lock_guard guard(g_count_lock);
-        ++g_counts[std::string(static_cast<const OpContext*>(context)->name)];
-    }
 }
 
 // the call's lanes: the length of the result in bytes, and the lane width (the constant at `k`, or the whole operand for a scalar form)
@@ -1054,19 +1046,6 @@ Binding bind_a64(Emu& emu) {
 std::map<std::string, std::set<std::string>> a64_recorded_shapes() { return t_shapes; }
 
 void trace_a64(std::vector<std::string_view>* into) { t_trace = into; }
-
-void count_a64_operations(bool on) {
-    if (on) {
-        const std::lock_guard guard(g_count_lock);
-        g_counts.clear();
-    }
-    g_counting = on;
-}
-
-std::map<std::string, std::uint64_t> a64_operation_counts() {
-    const std::lock_guard guard(g_count_lock);
-    return g_counts;
-}
 
 void set_a64_word(std::uint32_t word) { t_word = word; }
 

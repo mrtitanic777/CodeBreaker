@@ -127,6 +127,7 @@ public:
     // What the calling-convention analysis says of the functions of a PE module, by address.
     struct Conventions {
         std::set<Va> thiscall, fastcall;
+        std::map<Va, std::int64_t> floats;   // functions that return a float (4) or double (8) on the x87 stack (ST0), not in EAX
     };
     virtual Conventions conventions(const std::filesystem::path& module) { (void)module; return {}; }
     // Bytes of arguments the function at `rva` of a PE module removes (read from its returns); nullopt when not found.
@@ -137,6 +138,9 @@ public:
     // Readable names for the module's C++ methods, by address: a virtual table's slot function is <Class>__vf_<slot>
     // (analyze::classes). Empty by default; where a module's virtual tables are found, its methods are named so over sub_<address>.
     virtual std::map<Va, std::string> class_method_names(const std::filesystem::path& module) { (void)module; return {}; }
+    // The names the namer recovers for a module's functions that nothing in the module itself names -- an accepted proposal, a body named in
+    // another module -- by address: a qualified C++ name (Sexy::Widget::Draw) or a C name. Empty by default.
+    virtual std::map<Va, std::string> recovered_names(const std::filesystem::path& module) { (void)module; return {}; }
 };
 class NoKnowledge : public Knowledge {};
 

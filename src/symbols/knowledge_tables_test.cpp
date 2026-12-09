@@ -91,7 +91,7 @@ CB_TEST("symbols.knowledge_tables.signatures_of_the_real_files", [] {
     TestKnowledge t;
     const auto rows16 = symbols::signatures(*t.kb, "ne");
     CB_CHECK_EQ(rows16.size(), std::size_t{10292});
-    CB_CHECK_EQ(symbols::signatures(*t.kb, "pe").size(), std::size_t{9143});
+    CB_CHECK_EQ(symbols::signatures(*t.kb, "pe").size(), std::size_t{10712});
     // a signature matches its own leading bytes (the code of the first 16-bit row, as far as the mask allows)
     const auto& first = rows16.front();
     const Bytes lead = crypto::from_hex(first.lead_hex);

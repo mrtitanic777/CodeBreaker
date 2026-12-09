@@ -16,7 +16,6 @@ namespace cb::emulate::powerpc {
 namespace {
 
 constexpr std::uint64_t kM64 = ~std::uint64_t{0};
-constexpr std::uint64_t kQuietNan = 0x7FF8000000000000ull;   // a quiet NaN
 constexpr std::uint64_t kM32 = 0xFFFFFFFFull;
 
 // The D-form loads and stores by opcode, as the branch log reads them.
@@ -85,24 +84,10 @@ std::uint64_t rotl64(std::uint64_t v, unsigned n) {
     return n ? std::rotl(v, static_cast<int>(n)) : v;
 }
 
-std::uint64_t rotl32(std::uint64_t v, unsigned n) {
-    const std::uint64_t r = std::rotl(static_cast<std::uint32_t>(v), static_cast<int>(n & 31));
-    return r | (r << 32);
-}
-
 std::uint64_t sign_extend(std::uint64_t v, unsigned bits) { return static_cast<std::uint64_t>(cb::sext(v, bits)); }
 
 double to_double(std::uint64_t bits) { return std::bit_cast<double>(bits); }
 std::uint64_t to_bits(double x) { return std::bit_cast<std::uint64_t>(x); }
-
-double round_to_single(double x) { return static_cast<double>(static_cast<float>(x)); }
-
-double arithmetic_nan(double result, std::span<const double> operands) {
-    if (!std::isnan(result)) return result;
-    for (const double x : operands)
-        if (std::isnan(x)) return to_double(to_bits(x) | 0x0008000000000000ull);   // (quieted, its sign and payload kept)
-    return to_double(kQuietNan);
-}
 
 // ---- Machine -------------------------------------------------------------------------------------------------------
 

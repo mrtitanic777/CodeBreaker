@@ -5,6 +5,7 @@
 // Target: unknown / C++03
 
 #include "GapEn.h"
+#include "IllegalArgumentException.h"
 #include "UnsupportedOperationException.h"
 
 GapEn* GapEn::GAPC;
@@ -32,6 +33,29 @@ JArray<GapEn* >& GapEn::values()
 	return _cbj_values;
 }
 
+JavaString GapEn::name()
+{
+	return this->__name;
+}
+
+JavaString GapEn::toString()
+{
+	return this->__name;
+}
+
+int GapEn::compareTo(GapEn* other)
+{
+	return this->__ordinal - other->__ordinal;
+}
+
+GapEn* GapEn::valueOf(const JavaString& name)
+{
+	for (int i = 0; i < _cbj_values.length; ++i) {
+		if (_cbj_values[i]->__name == name) return _cbj_values[i];
+	}
+	throw new IllegalArgumentException();
+}
+
 bool GapEn::cbjInitStarted = false;
 
 void GapEn::initStatics()
@@ -42,6 +66,7 @@ void GapEn::initStatics()
 	throw new UnsupportedOperationException();
 	D = new GapEn(1, "D");
 	D->__ordinal = 1;
+	D->__name = "D";
 	// CBJ-GAP: static field GapEn.fx was not translated (see the ledger)
 	throw new UnsupportedOperationException();
 	_cbj_values = JArray<GapEn* >(2);

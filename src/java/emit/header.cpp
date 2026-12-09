@@ -81,6 +81,7 @@ std::string render_typed_enum(const ir::JClass& cls, const types::TypeResolver& 
     out.push_back(std::format("\tvirtual ~{}();", cls.name));
     out.push_back("");
     out.push_back("\tint __ordinal;   // Java enum ordinal (0-based, declaration order)");
+    out.push_back("\tJavaString __name;   // Java enum name() (the constant's own name)");
     for (const ir::Field* f : cls.instance_fields()) {
         out.push_back(std::format("\t{} {};", field_type_of(cls, *f, resolver, options), f->name));   // bare instance name
     }
@@ -96,6 +97,12 @@ std::string render_typed_enum(const ir::JClass& cls, const types::TypeResolver& 
         if (!m.is_ctor) out.push_back("\t" + method_decl(cls, m, resolver));
     }
     out.push_back("\tint ordinal();");
+    // java.lang.Enum's own: name(), toString() (unless the enum has its own), compareTo() by order, valueOf() by name
+    out.push_back("\tJavaString name();");
+    if (std::none_of(cls.methods.begin(), cls.methods.end(), [](const ir::Method& m) { return m.name == "toString" && m.params.empty(); }))
+        out.push_back("\tvirtual JavaString toString();");
+    out.push_back(std::format("\tint compareTo({}* other);", cls.name));
+    out.push_back(std::format("\tstatic {}* valueOf(const JavaString& name);", cls.name));
     out.push_back(std::format("\tstatic JArray<{}* > _cbj_values;", cls.name));   // backing table (defined in the .cpp)
     out.push_back(std::format("\tstatic JArray<{}* >& values();", cls.name));
     out.push_back("\tstatic void initStatics();");
@@ -292,8 +299,8 @@ Dependencies collect_dependencies(const ir::JClass& cls, const types::TypeResolv
             for (const ir::JType& a : t.args) self(self, a);   // generic element types still need declarations
             return;
         }
-        // a user type with its own X.h
-        if (resolver.is_value(t) && !t.is_array()) {
+        // a user type with its own X.h; a functional interface is the runtime's template (Functional.h), never forward declared
+        if ((resolver.is_value(t) && !t.is_array()) || typemap::functional_types().contains(t.name)) {
             deps.includes.insert(t.name);   // by value: the full definition
         } else {
             deps.forward_decls.insert(t.name);   // a pointer: forward declare

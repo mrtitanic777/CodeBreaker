@@ -1,5 +1,5 @@
 t17|03|desugar	7
-t17|03|0|body|Modern.area	["Sq* q;", "if((dynamic_cast<Sq*>(s) != NULL) && (q = (Sq*)s) != NULL) {", "\tint cbj_o1 = 0;", "\tint cbj_o2 = 0;", "\treturn (cbj_o1 = q->side(), cbj_o2 = q->side(), cbj_o1 * cbj_o2);", "}", "Circ* c;", "if((dynamic_cast<Circ*>(s) != NULL) && (c = (Circ*)s) != NULL) {", "\tint cbj_o3 = 0;", "\tint cbj_o4 = 0;", "\treturn (cbj_o3 = 3 * c->r(), cbj_o4 = c->r(), cbj_o3 * cbj_o4);", "}", "return 0;"]
+t17|03|0|body|Modern.area	["Sq* q;", "if((dynamic_cast<Sq*>(s) != NULL) && (q = (Sq*)s) != NULL) {", "\tint cbj_o1 = 0;", "\tint cbj_o2 = 0;", "\treturn (cbj_o1 = q->side_(), cbj_o2 = q->side_(), cbj_o1 * cbj_o2);", "}", "Circ* c;", "if((dynamic_cast<Circ*>(s) != NULL) && (c = (Circ*)s) != NULL) {", "\tint cbj_o3 = 0;", "\tint cbj_o4 = 0;", "\treturn (cbj_o3 = 3 * c->r_(), cbj_o4 = c->r_(), cbj_o3 * cbj_o4);", "}", "return 0;"]
 t17|03|1|body|Modern.name	["{", "\tJavaString cbj_sw1;", "\tswitch(c) {", "\tcase Color::RED:", "\t{", "\t\t{", "\t\t\tcbj_sw1 = \"r\";", "\t\t\tgoto cbj_sw2_brk;", "\t\t}", "\t}", "\tcase Color::GREEN:", "\t{", "\t\t{", "\t\t\tcbj_sw1 = \"g\";", "\t\t\tgoto cbj_sw2_brk;", "\t\t}", "\t}", "\tdefault:", "\t{", "\t\t{", "\t\t\tJavaString b = \"b\";", "\t\t\t{", "\t\t\t\tcbj_sw1 = (JCat() + b + b);", "\t\t\t\tgoto cbj_sw2_brk;", "\t\t\t}", "\t\t}", "\t}", "\t}", "\tcbj_sw2_brk:;", "\treturn cbj_sw1;", "}"]
 t17|03|2|body|Modern.sum	["int s = 0;", "for (Iterator* cbj_it3 = xs.iterator(); cbj_it3->hasNext(); ) {", "\tint v = (cbj_it3->next()).intValue();", "\ts += v;", "}", "return s;"]
 t17|03|3|body|Modern.squares	null
@@ -9,19 +9,70 @@ t17|03|6|ctor0|Modern.False	["super", null, []]
 t17|03|7|ctor0|Modern.True	["super", null, []]
 t17|03|8|instance_inits|Modern	[]
 t17|03|9|static_blocks|Modern	[]
-t17|03|10|body|NoSuchClass	null
-t17|03|11|field_init|nofield	null
-t17|03|12|array_items|nofield	null
-t17|03|13|enum_args|noconst	null
-t17|03|14|ctor|NoSuchClass	null
-t17|03|15|field_init|NoSuchClass	null
-t17|03|16|array_items|NoSuchClass	null
-t17|03|17|enum_args|NoSuchClass	null
-t17|03|18|instance_inits|NoSuchClass	null
-t17|03|19|static_blocks|NoSuchClass	null
-t17|03|counts	[4, 2, {"a member type": 3, "expression": 2, "not found": 1, "ctor not found": 1}, {"a member type (Point): a record, which C++03 does not write": 1, "a member type (Sq): a record, which C++03 does not write": 1, "a member type (Circ): a record, which C++03 does not write": 1, "expression Lambda": 2}, ["Color", "Modern", "Shape"]]
+t17|03|10|body|Point.dist2	["return this->x * this->x + this->y * this->y;"]
+t17|03|11|ctor|Point.False	["super", null, ["this->x = x;", "this->y = y;"]]
+t17|03|12|ctor|Point.True	["super", null, ["this->x = x;", "this->y = y;"]]
+t17|03|13|body|Point.x	["return this->x;"]
+t17|03|14|body|Point.y	["return this->y;"]
+t17|03|15|body|Point.toString	["return (JCat() + \"Point[\" + \"x=\" + this->x + \", y=\" + this->y + \"]\");"]
+t17|03|16|body|Point.hashCode	["int h = 0;", "h = 31 * h + Integer::hashCode(this->x);", "h = 31 * h + Integer::hashCode(this->y);", "return h;"]
+t17|03|17|body|Point.equals	["if(!((o).is<Point>())) {", "\treturn false;", "}", "Point* that = (Point*)o;", "return this->x == that->x && this->y == that->y;"]
+t17|03|18|ctor0|Point.False	null
+t17|03|19|ctor0|Point.True	null
+t17|03|20|field_init|Point.x	null
+t17|03|21|array_items|Point.x	null
+t17|03|22|field_init|Point.y	null
+t17|03|23|array_items|Point.y	null
+t17|03|24|instance_inits|Point	[]
+t17|03|25|static_blocks|Point	[]
+t17|03|26|ctor0|Shape.False	null
+t17|03|27|ctor0|Shape.True	null
+t17|03|28|instance_inits|Shape	[]
+t17|03|29|static_blocks|Shape	[]
+t17|03|30|ctor|Sq.False	["super", null, ["this->side = side;"]]
+t17|03|31|ctor|Sq.True	["super", null, ["this->side = side;"]]
+t17|03|32|body|Sq.side	["return this->side;"]
+t17|03|33|body|Sq.toString	["return (JCat() + \"Sq[\" + \"side=\" + this->side + \"]\");"]
+t17|03|34|body|Sq.hashCode	["int h = 0;", "h = 31 * h + Integer::hashCode(this->side);", "return h;"]
+t17|03|35|body|Sq.equals	["if(!((o).is<Sq>())) {", "\treturn false;", "}", "Sq* that = (Sq*)o;", "return this->side == that->side;"]
+t17|03|36|ctor0|Sq.False	null
+t17|03|37|ctor0|Sq.True	null
+t17|03|38|field_init|Sq.side	null
+t17|03|39|array_items|Sq.side	null
+t17|03|40|instance_inits|Sq	[]
+t17|03|41|static_blocks|Sq	[]
+t17|03|42|ctor|Circ.False	["super", null, ["this->r = r;"]]
+t17|03|43|ctor|Circ.True	["super", null, ["this->r = r;"]]
+t17|03|44|body|Circ.r	["return this->r;"]
+t17|03|45|body|Circ.toString	["return (JCat() + \"Circ[\" + \"r=\" + this->r + \"]\");"]
+t17|03|46|body|Circ.hashCode	["int h = 0;", "h = 31 * h + Integer::hashCode(this->r);", "return h;"]
+t17|03|47|body|Circ.equals	["if(!((o).is<Circ>())) {", "\treturn false;", "}", "Circ* that = (Circ*)o;", "return this->r == that->r;"]
+t17|03|48|ctor0|Circ.False	null
+t17|03|49|ctor0|Circ.True	null
+t17|03|50|field_init|Circ.r	null
+t17|03|51|array_items|Circ.r	null
+t17|03|52|instance_inits|Circ	[]
+t17|03|53|static_blocks|Circ	[]
+t17|03|54|ctor0|Color.False	["super", null, []]
+t17|03|55|ctor0|Color.True	["super", null, []]
+t17|03|56|enum_args|Color.RED	[]
+t17|03|57|enum_args|Color.GREEN	[]
+t17|03|58|enum_args|Color.BLUE	[]
+t17|03|59|instance_inits|Color	[]
+t17|03|60|static_blocks|Color	[]
+t17|03|61|body|NoSuchClass	null
+t17|03|62|field_init|nofield	null
+t17|03|63|array_items|nofield	null
+t17|03|64|enum_args|noconst	null
+t17|03|65|ctor|NoSuchClass	null
+t17|03|66|field_init|NoSuchClass	null
+t17|03|67|array_items|NoSuchClass	null
+t17|03|68|enum_args|NoSuchClass	null
+t17|03|69|instance_inits|NoSuchClass	null
+t17|03|70|static_blocks|NoSuchClass	null
+t17|03|counts	[18, 10, {"library": 2, "ctor not found": 9, "not found": 1}, {"library static call IntStream.rangeClosed": 1, "library static call Collectors.joining": 1}, ["Circ", "Color", "Modern", "Point", "Shape", "Sq"]]
 t17|03|ledger	[]
-t17|17|0|body|Modern.area	["Sq* q;", "if((dynamic_cast<Sq*>(s) != __null) && (q = (Sq*)s) != nullptr) {", "\tint cbj_o1 = 0;", "\tint cbj_o2 = 0;", "\treturn (cbj_o1 = q->side(), cbj_o2 = q->side(), cbj_o1 * cbj_o2);", "}", "Circ* c;", "if((dynamic_cast<Circ*>(s) != __null) && (c = (Circ*)s) != nullptr) {", "\tint cbj_o3 = 0;", "\tint cbj_o4 = 0;", "\treturn (cbj_o3 = 3 * c->r(), cbj_o4 = c->r(), cbj_o3 * cbj_o4);", "}", "return 0;"]
+t17|17|0|body|Modern.area	["Sq* q;", "if((dynamic_cast<Sq*>(s) != __null) && (q = (Sq*)s) != nullptr) {", "\tint cbj_o1 = 0;", "\tint cbj_o2 = 0;", "\treturn (cbj_o1 = q->side_(), cbj_o2 = q->side_(), cbj_o1 * cbj_o2);", "}", "Circ* c;", "if((dynamic_cast<Circ*>(s) != __null) && (c = (Circ*)s) != nullptr) {", "\tint cbj_o3 = 0;", "\tint cbj_o4 = 0;", "\treturn (cbj_o3 = 3 * c->r_(), cbj_o4 = c->r_(), cbj_o3 * cbj_o4);", "}", "return 0;"]
 t17|17|1|body|Modern.name	null
 t17|17|2|body|Modern.sum	["int s = 0;", "for (int v : xs) {", "\ts += v;", "}", "return s;"]
 t17|17|3|body|Modern.squares	null
@@ -31,15 +82,66 @@ t17|17|6|ctor0|Modern.False	["super", null, []]
 t17|17|7|ctor0|Modern.True	["super", null, []]
 t17|17|8|instance_inits|Modern	[]
 t17|17|9|static_blocks|Modern	[]
-t17|17|10|body|NoSuchClass	null
-t17|17|11|field_init|nofield	null
-t17|17|12|array_items|nofield	null
-t17|17|13|enum_args|noconst	null
-t17|17|14|ctor|NoSuchClass	null
-t17|17|15|field_init|NoSuchClass	null
-t17|17|16|array_items|NoSuchClass	null
-t17|17|17|enum_args|NoSuchClass	null
-t17|17|18|instance_inits|NoSuchClass	null
-t17|17|19|static_blocks|NoSuchClass	null
-t17|17|counts	[2, 2, {"a member type": 3, "a": 1, "expression": 2, "switch": 1, "not found": 1, "ctor not found": 1}, {"a member type (Point): a record, which C++03 does not write": 1, "a member type (Sq): a record, which C++03 does not write": 1, "a member type (Circ): a record, which C++03 does not write": 1, "a yield inside a nested statement": 1, "expression Lambda": 2, "switch on a string": 1}, ["Color", "Modern", "Shape"]]
+t17|17|10|body|Point.dist2	["return this->x * this->x + this->y * this->y;"]
+t17|17|11|ctor|Point.False	["super", null, ["this->x = x;", "this->y = y;"]]
+t17|17|12|ctor|Point.True	["super", null, ["this->x = x;", "this->y = y;"]]
+t17|17|13|body|Point.x	["return this->x;"]
+t17|17|14|body|Point.y	["return this->y;"]
+t17|17|15|body|Point.toString	["return (JCat() + \"Point[\" + \"x=\" + this->x + \", y=\" + this->y + \"]\");"]
+t17|17|16|body|Point.hashCode	["int h = 0;", "h = 31 * h + Integer::hashCode(this->x);", "h = 31 * h + Integer::hashCode(this->y);", "return h;"]
+t17|17|17|body|Point.equals	["if(!((o).is<Point>())) {", "\treturn false;", "}", "auto* that = (Point*)o;", "return this->x == that->x && this->y == that->y;"]
+t17|17|18|ctor0|Point.False	null
+t17|17|19|ctor0|Point.True	null
+t17|17|20|field_init|Point.x	null
+t17|17|21|array_items|Point.x	null
+t17|17|22|field_init|Point.y	null
+t17|17|23|array_items|Point.y	null
+t17|17|24|instance_inits|Point	[]
+t17|17|25|static_blocks|Point	[]
+t17|17|26|ctor0|Shape.False	null
+t17|17|27|ctor0|Shape.True	null
+t17|17|28|instance_inits|Shape	[]
+t17|17|29|static_blocks|Shape	[]
+t17|17|30|ctor|Sq.False	["super", null, ["this->side = side;"]]
+t17|17|31|ctor|Sq.True	["super", null, ["this->side = side;"]]
+t17|17|32|body|Sq.side	["return this->side;"]
+t17|17|33|body|Sq.toString	["return (JCat() + \"Sq[\" + \"side=\" + this->side + \"]\");"]
+t17|17|34|body|Sq.hashCode	["int h = 0;", "h = 31 * h + Integer::hashCode(this->side);", "return h;"]
+t17|17|35|body|Sq.equals	["if(!((o).is<Sq>())) {", "\treturn false;", "}", "auto* that = (Sq*)o;", "return this->side == that->side;"]
+t17|17|36|ctor0|Sq.False	null
+t17|17|37|ctor0|Sq.True	null
+t17|17|38|field_init|Sq.side	null
+t17|17|39|array_items|Sq.side	null
+t17|17|40|instance_inits|Sq	[]
+t17|17|41|static_blocks|Sq	[]
+t17|17|42|ctor|Circ.False	["super", null, ["this->r = r;"]]
+t17|17|43|ctor|Circ.True	["super", null, ["this->r = r;"]]
+t17|17|44|body|Circ.r	["return this->r;"]
+t17|17|45|body|Circ.toString	["return (JCat() + \"Circ[\" + \"r=\" + this->r + \"]\");"]
+t17|17|46|body|Circ.hashCode	["int h = 0;", "h = 31 * h + Integer::hashCode(this->r);", "return h;"]
+t17|17|47|body|Circ.equals	["if(!((o).is<Circ>())) {", "\treturn false;", "}", "auto* that = (Circ*)o;", "return this->r == that->r;"]
+t17|17|48|ctor0|Circ.False	null
+t17|17|49|ctor0|Circ.True	null
+t17|17|50|field_init|Circ.r	null
+t17|17|51|array_items|Circ.r	null
+t17|17|52|instance_inits|Circ	[]
+t17|17|53|static_blocks|Circ	[]
+t17|17|54|ctor0|Color.False	["super", null, []]
+t17|17|55|ctor0|Color.True	["super", null, []]
+t17|17|56|enum_args|Color.RED	[]
+t17|17|57|enum_args|Color.GREEN	[]
+t17|17|58|enum_args|Color.BLUE	[]
+t17|17|59|instance_inits|Color	[]
+t17|17|60|static_blocks|Color	[]
+t17|17|61|body|NoSuchClass	null
+t17|17|62|field_init|nofield	null
+t17|17|63|array_items|nofield	null
+t17|17|64|enum_args|noconst	null
+t17|17|65|ctor|NoSuchClass	null
+t17|17|66|field_init|NoSuchClass	null
+t17|17|67|array_items|NoSuchClass	null
+t17|17|68|enum_args|NoSuchClass	null
+t17|17|69|instance_inits|NoSuchClass	null
+t17|17|70|static_blocks|NoSuchClass	null
+t17|17|counts	[16, 10, {"a": 1, "library": 2, "switch": 1, "ctor not found": 9, "not found": 1}, {"a yield inside a nested statement": 1, "library static call IntStream.rangeClosed": 1, "switch on a string": 1, "library static call Collectors.joining": 1}, ["Circ", "Color", "Modern", "Point", "Shape", "Sq"]]
 t17|17|ledger	[]

@@ -565,7 +565,6 @@ public:
         syscall_ = std::move(hook);
         if (twin_) syscall_guard_ = syscall_ ? add_unicorn_syscall_hook(*twin_, syscall_) : nullptr;
     }
-    bool on_twin() const { return twin_ != nullptr; }
     // A vector register (the 128 bits of XMM0..15), as the machine has it now.
     Bytes read_xmm(unsigned index) {
         if (twin_) return read_unicorn_xmm(*twin_, index);
@@ -1670,13 +1669,6 @@ std::unique_ptr<core16::Uc> open_x86_emulator(int bits) {
 std::unique_ptr<core16::Uc> open_x86(int bits) {
     if (enabled() && (bits == 16 || bits == 64)) return open_x86_emulator(bits);
     return uu::open_x86(bits);
-}
-
-bool is_emulator_engine(const core16::Uc& uc) { return dynamic_cast<const PcodeUc*>(&uc) != nullptr; }
-
-bool ran_on_unicorn(const core16::Uc& uc) {
-    const auto* mine = dynamic_cast<const PcodeUc*>(&uc);
-    return mine != nullptr && mine->on_twin();
 }
 
 std::shared_ptr<void> hook_syscall(core16::Uc& uc, std::function<void(core16::Uc&)> hook) {

@@ -58,6 +58,13 @@ public:
     virtual std::optional<std::vector<std::vector<std::string>>> static_blocks(const ir::JClass& cls) = 0;
     // The body of a method.
     virtual std::optional<std::vector<std::string>> body(const ir::JClass& cls, const ir::Method& method) = 0;
+    // The body of a method an enum constant declares in a body of its own (`ADD { int apply(..) {..} }`). None: a gap.
+    virtual std::optional<std::vector<std::string>> constant_body(const ir::JClass& cls, const ir::EnumConst& constant, const ir::Method& method) {
+        (void)cls;
+        (void)constant;
+        (void)method;
+        return std::nullopt;
+    }
     // Why the last answer was nullopt, in the back end's words ("" when it does not say): the ledger's gap names it, so the
     // work list says what to teach the translator.
     virtual std::string last_decline() const { return {}; }

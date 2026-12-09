@@ -21,7 +21,7 @@ change what the judge decides unless that is the point of the change.
 
 You need Windows 10 or 11 (x64), Git, CMake and Ninja, and a C++20 compiler: MSVC (Visual Studio 2022 or 2026),
 Clang (`clang-cl`) or GCC (MinGW-w64). The Java lane needs JDK 21.
-The program does not need Python (a few development scripts in `tools` and one SDK sample do).
+The program does not need Python. The Python files that remain are test inputs, one-time generators and the SDK's Python sample.
 
 ```bash
 tools\build_native.cmd
@@ -44,7 +44,7 @@ CodeBreaker's changes to OpenWatcom are on the `codebreaker` branch of
 - **C++ only, idiomatic and typed.** CodeBreaker is C++20 in `src`, with no Python in the program (the window is Win32 with Direct2D, in `src/app/window_*`).
   New code uses the portable layer in `src/core` (`cb::fs`, `cb::process`, `cb::dynlib`,
   ...), not the Windows API directly, so it can build on Linux too.
-- **Every compiler.** Code must compile with MSVC (warnings are errors), clang-cl and GCC. CI builds all three.
+- **Every compiler.** Code must compile with MSVC (warnings are errors), clang-cl and GCC. CI builds all three on Windows, and GCC on Linux.
 - **Tests beside the code.** A change comes with `*_test.cpp` tests next to the code it changes; inputs go in a
   `testdata/` folder beside them. Tests that need a file that is not in the repository skip themselves without it.
 - **Comments say what the code does and why,** not its history.

@@ -25,9 +25,11 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 
+#include "analyze/conventions.hpp"
 #include "base/corpus.hpp"
 #include "decompile/decompiler.hpp"
 #include "formats/ne.hpp"
@@ -112,5 +114,11 @@ private:
 symbols::ordinals::ShippedTables shipped_tables(knowledge::Knowledge& knowledge);
 // The driver kit's services of the base ("vxd": device, service_table, driver, message).
 symbols::driver_services::Table driver_table(knowledge::Knowledge& knowledge);
+// The methods a 32-bit C++ program's classes' tables hold (by its run-time type information): functions whether or not anything
+// calls them directly -- the starts the analyses add to the ones they find (analyze::image::load_pe).
+std::set<std::int64_t> table_methods(const formats::pe::Image& pe);
+// What the description says of each function's convention, from the analysis's facts: takes `this` in ECX, takes two arguments
+// in ECX and EDX, returns a float in ST0.
+describe::Knowledge::Conventions conventions_of(const analyze::conventions::Facts& facts);
 
 }  // namespace cb::decompile::environment

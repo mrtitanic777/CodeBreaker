@@ -880,11 +880,6 @@ static void ProcLxdata(Link& link,  bool islidata )
         obj_offset = MGET_LE_U16_UN( link.ObjBuff );
         link.ObjBuff += sizeof( unsigned_16 );
     }
-#ifdef DEVBUILD
-    if( stricmp( snode->entry->u.leader->segname.u.ptr, "_BSS" ) == 0 ) {
-        LnkMsg( ERR+LOC_REC+MSG_INTERNAL, "s", "Initialized BSS found" );
-    }
-#endif
     GetObject(link,  snode->entry, obj_offset, islidata );
 }
 

@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -51,8 +52,10 @@ std::string auto_name(ImageKind kind, Va image_base, Va va);
 // The recipe of a 32-bit module's Image (without the function starts discovery adds). UnsupportedError for a module of
 // another machine.
 ImageSpec pe_spec(const formats::pe::Image& pe);
-// The Image of a module, with its functions discovered and named.
-Image load_pe(const formats::pe::Image& pe);
+// The Image of a module, with its functions discovered and named. `entered`: more of its functions' starts, known from elsewhere
+// (the methods its classes' tables hold: a method nothing calls directly is no call's target, and was read as the end of the
+// function before it).
+Image load_pe(const formats::pe::Image& pe, const std::set<Va>& entered = {});
 
 // ---- NE ---------------------------------------------------------------------------------------------------------------
 

@@ -18,7 +18,7 @@ header of a Games-on-Demand title. It holds a small file system in 4 KB blocks, 
 **Jump to:** [Package kinds](#package-kinds) · [What uses it](#what-uses-it) · [The format](#the-format) · [Packing](#packing) ·
 [Re-signing](#re-signing) · [Limits](#limits)
 
-The code was not copied from another tool.
+The code follows the public format notes. Files that came from other projects are listed in `NOTICE` (`src/formats/xbox` holds code from iso2god-rs and xVerter).
 
 ## Package kinds
 

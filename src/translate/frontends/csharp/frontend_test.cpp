@@ -66,6 +66,12 @@ struct CsfWork {
 
 std::vector<stdfs::path> csf_corpus_files() { return cs::sources(csf_corpus()); }
 
+// The JDK's bin folder: JAVA_HOME's (as CI's setup-java sets it), else the usual install of JDK 21.
+stdfs::path csf_jdk_bin() {
+    if (const auto home = cb::env::get("JAVA_HOME"); home && !home->empty()) return stdfs::path(*home) / "bin";
+    return "C:/Program Files/Java/jdk-21/bin";
+}
+
 }  // namespace
 
 CB_TEST("translate.csharp.frontend.sources_lists_cs_files_sorted", [] {
@@ -245,7 +251,7 @@ CB_TEST("translate.csharp.pairs.a_refused_construct_is_a_refused_verdict", [] {
 // The programs are the kit's Java corpus, judged equivalent with these line counts.
 CB_TEST("translate.csharp.pairs.java_programs_round_trip_to_equivalent", [] {
     const dn::Sdk* sdk = csf_installed();
-    const stdfs::path jdk = "C:/Program Files/Java/jdk-21/bin";
+    const stdfs::path jdk = csf_jdk_bin();
     const std::string javac = cb::env::get("CB_JAVAC").value_or((jdk / "javac.exe").string());
     const std::string java = cb::env::get("CB_JAVA").value_or((jdk / "java.exe").string());
     std::error_code ec;
@@ -279,7 +285,7 @@ CB_TEST("translate.csharp.pairs.java_programs_round_trip_to_equivalent", [] {
 // and fixtures agree; modern is printed (its raw collections from the bytecode do not build in C# yet: a raw Iterator over a map's entries).
 CB_TEST("translate.csharp.pairs.decompiled_java_programs_round_trip_to_equivalent", [] {
     const dn::Sdk* sdk = csf_installed();
-    const stdfs::path jdk = "C:/Program Files/Java/jdk-21/bin";
+    const stdfs::path jdk = csf_jdk_bin();
     const std::string javac = cb::env::get("CB_JAVAC").value_or((jdk / "javac.exe").string());
     const std::string java = cb::env::get("CB_JAVA").value_or((jdk / "java.exe").string());
     std::error_code ec;
@@ -313,7 +319,7 @@ CB_TEST("translate.csharp.pairs.decompiled_java_programs_round_trip_to_equivalen
 // with no inferred type), methods Fernflower cannot decompile (CollectionKit, LibraryKit, TryKit), and what the source route refuses too.
 CB_TEST("translate.csharp.pairs.decompiled_kits_round_trip", [] {
     const dn::Sdk* sdk = csf_installed();
-    const stdfs::path jdk = "C:/Program Files/Java/jdk-21/bin";
+    const stdfs::path jdk = csf_jdk_bin();
     const std::string javac = cb::env::get("CB_JAVAC").value_or((jdk / "javac.exe").string());
     const std::string java = cb::env::get("CB_JAVA").value_or((jdk / "java.exe").string());
     std::error_code ec;

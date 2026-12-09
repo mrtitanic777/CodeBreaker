@@ -333,17 +333,6 @@ static bool CompInfoSym( void *info, void *sym )
     return( static_cast<comdat_info *>( info )->sym == static_cast<symbol *>( sym ) );
 }
 
-#ifdef DEVBUILD
-static bool CheckSameComdat( void *info, void *sym )
-/**************************************************/
-{
-    if( static_cast<symbol *>( sym ) == static_cast<comdat_info *>( info )->sym ) {
-        LnkMsg( ERR+LOC_REC+MSG_INTERNAL, "s", "duplicate comdat found" );
-        LnkMsg( ERR+MSG_INTERNAL, "s", static_cast<symbol *>( sym )->name );
-    }
-    return( false );
-}
-#endif
 
 #define ST_COMDAT (ST_CREATE_REFERENCE | ST_NOALIAS)
 
@@ -442,9 +431,6 @@ void ProcComdat(Link& link)
         info->flags = static_cast<sym_info>( (attr & CDAT_SELECT_MASK) << CDAT_SELECT_SHIFT );
         info->flags |= SYM_DEAD;        // assume redefined
         RingAppend( &info->pieces, piece );
-#ifdef DEVBUILD
-        RingLookup( cdat_list, CheckSameComdat, sym );
-#endif
         RingAppend( &cdat_list, info );
         if( IS_SYM_COMDAT( sym ) ) {
             CheckComdatSym(link,  sym, info->flags & ~SYM_DEAD );

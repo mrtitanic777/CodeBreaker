@@ -6,6 +6,7 @@
 
 #include "TypedEn.h"
 #include "Foo.h"
+#include "IllegalArgumentException.h"
 
 TypedEn* TypedEn::A;
 TypedEn* TypedEn::B;
@@ -45,6 +46,29 @@ JArray<TypedEn* >& TypedEn::values()
 	return _cbj_values;
 }
 
+JavaString TypedEn::name()
+{
+	return this->__name;
+}
+
+JavaString TypedEn::toString()
+{
+	return this->__name;
+}
+
+int TypedEn::compareTo(TypedEn* other)
+{
+	return this->__ordinal - other->__ordinal;
+}
+
+TypedEn* TypedEn::valueOf(const JavaString& name)
+{
+	for (int i = 0; i < _cbj_values.length; ++i) {
+		if (_cbj_values[i]->__name == name) return _cbj_values[i];
+	}
+	throw new IllegalArgumentException();
+}
+
 bool TypedEn::cbjInitStarted = false;
 
 void TypedEn::initStatics()
@@ -53,10 +77,13 @@ void TypedEn::initStatics()
 	cbjInitStarted = true;
 	A = new TypedEn(1, "A");
 	A->__ordinal = 0;
+	A->__name = "A";
 	B = new TypedEn(1, "B");
 	B->__ordinal = 1;
+	B->__name = "B";
 	NULL_ = new TypedEn(4, "NULL");
 	NULL_->__ordinal = 2;
+	NULL_->__name = "NULL";
 	COUNT = INIT(0);
 	fx = INIT(new Foo());
 	// static block 0

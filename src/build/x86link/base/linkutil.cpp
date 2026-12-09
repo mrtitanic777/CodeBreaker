@@ -525,11 +525,7 @@ void InitEnvVars(Link& link)
 /**********************/
 {
     if( link.ExePath == nullptr ) {
-#if defined( __QNX__ )
-        const char  *path_list = "/usr/watcom";
-#else
         const char  *path_list = GetEnvString( "PATH" );
-#endif
         link.ExePath = CopyPathList(link,  path_list );
     }
     if( link.LibPath == nullptr ) {

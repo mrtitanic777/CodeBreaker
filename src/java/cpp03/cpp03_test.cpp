@@ -30,6 +30,7 @@
 #include "core/json.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
+#include "java/corpus.hpp"
 #include "java/parse.hpp"
 #include "translate/l2.hpp"
 
@@ -66,6 +67,8 @@ cb::java::typemap::NameSet c3_names(const Json& v) {
     return out;
 }
 
+const cb::java::runtime::Runtime& c3_runtime();
+
 C3Program c3_load(const std::filesystem::path& dir) {
     C3Program p;
     const Json info = cb::json::load(dir / "case.json");
@@ -75,7 +78,8 @@ C3Program c3_load(const std::filesystem::path& dir) {
     std::vector<std::filesystem::path> sources;
     for (const auto& e : std::filesystem::directory_iterator(dir / "src")) sources.push_back(e.path());
     std::sort(sources.begin(), sources.end());   // (the files were copied with their position as a prefix)
-    for (const auto& s : sources) p.classes.push_back(cb::java::parse::parse_file(s));
+    for (const auto& s : sources)
+        for (jir::JClass& c : cb::java::parse::parse_file_all(s)) p.classes.push_back(std::move(c));   // member types too, as the converter parses
     const Json cfg = cb::json::load(dir / "cfg.json");
     jtypes::ResolverData& d = p.data;
     for (const auto& [cls, env] : cfg.at("members").items()) {
@@ -100,6 +104,18 @@ C3Program c3_load(const std::filesystem::path& dir) {
         for (const Json& x : v) d.own_catalog.retained_params[k].insert(x.get<std::size_t>());
     }
     d.own_catalog.corpus_methods = c3_names(oc.at("corpus_methods"));
+    // The program's own classes as the converter resolves them today (cfg.json recorded an older parse that skipped member
+    // types and records); the library entries stay as recorded.
+    const jtypes::TypeResolver built = cb::java::corpus::build_resolver(p.classes, {.runtime = &c3_runtime()});
+    const jtypes::ResolverData& b = built.data();
+    for (const jir::JClass& c : p.classes) {
+        if (const auto it = b.members.find(c.name); it != b.members.end()) d.members[c.name] = it->second;
+    }
+    d.known.insert(b.known.begin(), b.known.end());
+    d.interfaces.insert(b.interfaces.begin(), b.interfaces.end());
+    d.enums.insert(b.enums.begin(), b.enums.end());
+    d.typed_enums.insert(b.typed_enums.begin(), b.typed_enums.end());
+    for (const auto& [cls, names] : b.method_renames) d.method_renames[cls] = names;
     for (std::size_t i = 0; i < info.at("units").get<std::size_t>(); ++i)
         p.units.push_back(cb::json::load(dir / "units" / (std::to_string(i) + ".json")));
     const std::string expected_text = cb::fs::read_text(dir / "expected.txt");

@@ -11,6 +11,7 @@
 #include "core/text.hpp"
 #include "java/console/platform_equivalents.hpp"
 #include "java/emit/std_transforms.hpp"
+#include "java/typemap.hpp"
 #include "java/platforms.hpp"
 #include "java/runtime_data.hpp"
 #include "java/runtime_texts.hpp"
@@ -150,7 +151,8 @@ constexpr auto kExceptions = std::to_array<std::pair<std::string_view, std::stri
     {"FileNotFoundException", "IOException"}, {"EOFException", "IOException"}, {"SocketException", "IOException"},
     {"UnknownHostException", "IOException"}, {"ConnectException", "SocketException"}, {"BindException", "SocketException"},
     {"NumberFormatException", "IllegalArgumentException"}, {"NullPointerException", "RuntimeException"},
-    {"ArrayIndexOutOfBoundsException", "RuntimeException"}, {"IndexOutOfBoundsException", "RuntimeException"},
+    {"ArrayIndexOutOfBoundsException", "IndexOutOfBoundsException"}, {"IndexOutOfBoundsException", "RuntimeException"},
+    {"ArithmeticException", "RuntimeException"},
     {"ClassCastException", "RuntimeException"}, {"NoSuchElementException", "RuntimeException"},
     {"UnsupportedOperationException", "RuntimeException"}, {"ConcurrentModificationException", "RuntimeException"},
     {"OutOfMemoryError", "Error"}, {"NoSuchMethodException", "Exception"}, {"CloneNotSupportedException", "Exception"},
@@ -224,13 +226,27 @@ std::string class_stub(const ClassStub& spec) {
         // A method that returns a Java String must return JavaString, not std::string -- else the caller's
         // `.startsWith()/.substring()/.trim()` (Java String methods) do not compile.
         const bool is_string = m.type == "std::string";
+        const bool held = m.value.starts_with("_cbj_");   // a member the stub keeps (an exception's message), not a default
         lines.push_back(std::format("\tvirtual {} {}(...) {{ return {}; }}", is_string ? "JavaString" : m.type, m.name,
-                                    is_string ? "JavaString()" : m.value) + default_marker(spec.name));
+                                    is_string && !held ? "JavaString()" : m.value) + (held ? std::string() : default_marker(spec.name)));
     }
     for (const std::string& line : spec.extra) lines.push_back("\t" + line);
     lines.emplace_back("};");
     append(lines, spec.trailer);
     return finish(std::move(lines), spec.name);
+}
+
+ClassStub exception_stub(std::string_view name, std::string_view base) {
+    const std::string n(name);
+    const std::string b(base);
+    return {.name = n,
+            .ctors = false,
+            .bases = {b},
+            .includes = {b},
+            .extra = {n + "() {}", n + "(const JavaString& message) : " + b + "(message) {}",
+                      n + "(const JavaString& message, Throwable* cause) : " + b + "(message, cause) {}",
+                      n + "(Throwable* cause) : " + b + "(cause) {}",
+                      n + "(const JavaString& message, Throwable* cause, bool, bool) : " + b + "(message, cause) {}"}};
 }
 
 std::string buffer_stub(std::string_view name) {
@@ -306,6 +322,9 @@ void Runtime::build_base() {
     // `#include "Iterator.h"` (typemap::runtime_headers()), so it gets a thin alias header.
     put_file("Iterator.h", "#ifndef ITERATOR_H\n#define ITERATOR_H\n#include \"JIterator.h\"\n#endif\n");
     put_file("GL11.h", verbatim::kGl11Header);
+    // java.util.function's interfaces all live in Functional.h; a header names each by its own name (Function.h): an alias
+    add_canonical("Functional.h");
+    for (const std::string& name : typemap::functional_types()) put_file(name + ".h", "#include \"Functional.h\"\n");
 }
 
 void Runtime::build_repeated_stubs() {
@@ -329,7 +348,7 @@ void Runtime::build_repeated_stubs() {
     // layout managers (`new BorderLayout()` passed to setLayout): no-op stubs
     for (const std::string_view name : kLayouts) add_class_stub(std::string(name) + ".h", {.name = std::string(name)});
     for (const auto& [name, base] : kExceptions) {
-        add_class_stub(std::string(name) + ".h", {.name = std::string(name), .bases = {std::string(base)}, .includes = {std::string(base)}});
+        add_class_stub(std::string(name) + ".h", exception_stub(name, base));
     }
 }
 

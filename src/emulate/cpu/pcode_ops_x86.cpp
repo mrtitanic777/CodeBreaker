@@ -1119,10 +1119,4 @@ Context make_context(const Emu& emu) {
 
 pcode_ops::Binding bind(Emu& emu, Context& context) { return pcode_ops::bind(emu, table(), &context); }
 
-std::vector<std::string> served_names() {
-    std::vector<std::string> names;
-    for (const pcode_ops::Entry& e : table().entries()) names.emplace_back(e.name);
-    return names;
-}
-
 }  // namespace cb::emulate::pcode_ops_x86

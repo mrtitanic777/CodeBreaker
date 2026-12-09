@@ -525,15 +525,6 @@ orl_return DeclareSegment( Link& link, orl_sec_handle sec )
         sdata->iscode = true;
     } else if( flags & ORL_SEC_FLAG_UNINITIALIZED_DATA ) {
         sdata->isuninit = true;
-#ifdef DEVBUILD
-    } else {
-        const std::string_view sv( name );
-
-        if( sv.size() >= 3
-          && strnicmp( name + sv.size() - 3, "bss", 3 ) == 0 ) {
-            LnkMsg( ERR+MSG_INTERNAL, "s", "Initialized BSS found" );
-        }
-#endif
     }
     numlines = ORLSecGetNumLines( sec );
     if( numlines > 0 ) {

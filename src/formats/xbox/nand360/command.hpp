@@ -10,7 +10,7 @@
 //   x360-nand simulate  --image F --port COMn [--emmc] [--version N] [--seconds N]   a virtual PicoFlasher on a serial port
 //   x360-nand pico ports | version | config | read <out> | write <file> | erase     the real PicoFlasher (writes need --confirm-write)
 //
-// Attaching the virtual programmer: see docs/xbox360/nand-tool.md (a virtual COM pair such as com0com; one end for `simulate`, one for `pico`).
+// Attaching the virtual programmer: see docs/xbox360/nand.md (a virtual COM pair such as com0com; one end for `simulate`, one for `pico`).
 #pragma once
 
 #include "core/cli.hpp"

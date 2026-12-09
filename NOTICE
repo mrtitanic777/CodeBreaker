@@ -42,35 +42,27 @@ Third-party code compiled into CodeBreaker's programs, each under its own licenc
   - src/formats/xex/src/patch.cpp
                                the XEX delta-patch algorithm as documented by Xenia (BSD-3-Clause, Ben Vanik;
                                src/formats/xex/LICENSE-Xenia.txt)
-  - src/recompile/xenonrecomp
-                               XenonRecomp by hedge-dev and contributors, with the changes the Xbox 360 ports made
-                               to it (MIT; src/recompile/xenonrecomp/LICENSE.md), with what it carries:
-                               - thirdparty/disasm: the PowerPC disassembler from GNU binutils' libopcodes
-                                 (GPL-2.0-or-later, the Free Software Foundation; thirdparty/disasm/COPYING). It is
-                                 statically linked into codebreaker.exe, cb_lane_worker.exe, cb_observe_worker.exe
-                                 and cbsdk.dll; its complete source is that folder.
-                               - thirdparty/libmspack: libmspack's LZX decoder, mspack/lzxd.c, the only libmspack
-                                 file compiled (LGPL-2.1, Stuart Caie; thirdparty/libmspack/libmspack/COPYING.LIB).
-                                 It is statically linked into the same four programs. Its source and the whole
-                                 build (CMake) are in every download, so the library can be changed and the
-                                 programs relinked with it.
-                                 thirdparty/libmspack/cabextract is source only and is not built (GPL-2.0-or-later;
-                                 its COPYING).
-                               - XenonUtils/xex_patcher.cpp: code from Xenia (BSD-3-Clause, Ben Vanik;
-                                 XenonUtils/LICENSE-Xenia.txt); XenonUtils/elf.h from Linux (GPL-2.0 WITH
-                                 Linux-syscall-note, a header)
-                               - fmt (MIT), SIMDe (MIT), tiny-AES-c (Unlicense), toml++ (MIT; not in the shipped
-                                 programs), TinySHA1 (Saurav Mohapatra; licence in its header), xxHash
-                                 (BSD-2-Clause, Yann Collet). xxHash's cli/ folder is source only and is not built
-                                 (GPL-2.0-or-later; cli/COPYING).
-                               - ppc_tests/xenia: Xenia's PowerPC instruction tests (BSD-3-Clause, Ben Vanik and
-                                 the Xenia contributors; ppc_tests/xenia/LICENSE)
+  - src/xbox360/runtime/ppc_shared
+                               ppc_context.h, ppc_config.h and ppc_lookup.h, from XenonRecomp by hedge-dev and
+                               contributors (MIT; src/xbox360/runtime/ppc_shared/LICENSE-XenonRecomp.md), with changes
+                               made for the Xbox 360 ports. The same licence covers code ported from it:
+                               src/recompile/pcode_emit_vmx.cpp (follows its translation of each vector instruction),
+                               src/recompile/emit.* (began as its function writer) and src/recompile/function_list.*
+                               (its analysis, ported). src/recompile/title_config.* reads its TOML form. XenonRecomp
+                               itself was retired on 2026-12-06 and is no longer in the repository.
+  - src/third_party/simde      SIMDe 0.8.4 (MIT; src/third_party/simde/COPYING)
+  - src/recompile/import_tables
+                               the Xbox 360 import tables, from Xenia (BSD-3-Clause, Ben Vanik and the Xenia
+                               contributors; src/recompile/import_tables/LICENSE-Xenia.txt)
+  - src/recompile/ppc_tests/xenia
+                               Xenia's PowerPC instruction tests (BSD-3-Clause, Ben Vanik and the Xenia
+                               contributors; src/recompile/ppc_tests/xenia/LICENSE).
   - src/recompile/switches.cpp the switch-table scanner of the Xbox 360 ports (by the same author as the
                                ports' runtime)
   - src/xbox360/runtime        the Xbox 360 runtime of the ports (kernel, XAM, GPU, audio, input, the system UI
-                               and its formats), the owner's and the runtime's co-author's own code. Its authors read
-                               Xenia, Xenia Canary, Nexia360 and rexglue (each BSD-3-Clause) for behaviour and
-                               layouts, and each file names what it followed; Xenia's licence is
+                               and its formats). Its authors read Xenia, Xenia Canary, Nexia360 and rexglue (each
+                               BSD-3-Clause) for behaviour and layouts. Many files name what they followed; 200 of
+                               267 do not. Authorship before 2026-12-04 is not recorded. Xenia's licence is
                                src/xbox360/runtime/LICENSE-Xenia.txt. It carries:
                                - src/audio/wmapro_tables.inc: the WMA Pro codebooks, generated from FFmpeg's
                                  libavcodec/wmaprodata.h (LGPL-2.1-or-later; src/audio/COPYING.LGPL-2.1). A data
@@ -82,6 +74,9 @@ Third-party code compiled into CodeBreaker's programs, each under its own licenc
                                Foundation License 2; src/translate/support/LICENSE-CPython.txt)
   - src/third_party/nlohmann   nlohmann/json (MIT, in its header)
   - src/third_party/sqlite     SQLite (public domain)
+  - src/third_party/zlib       zlib (zlib licence; src/third_party/zlib/LICENSE)
+The versions, licences and hashes of everything in src/third_party are in the one table in
+src/third_party/README.md.
 
 Data shipped in config/:
   - config/nids/vita.nids      from VitaSDK's vita-headers database (MIT, Copyright 2017 vitasdk;

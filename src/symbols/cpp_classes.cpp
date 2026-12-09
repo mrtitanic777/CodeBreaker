@@ -783,6 +783,13 @@ Classes find_classes(const formats::pe::Image& image) {
     return out;
 }
 
+std::set<std::uint32_t> table_slots(const formats::pe::Image& image) {
+    std::set<std::uint32_t> out;
+    for (const auto& [key, cls] : find_classes(image).classes)
+        for (const VTable& t : cls.vtables) out.insert(t.slots.begin(), t.slots.end());
+    return out;
+}
+
 }  // namespace x86
 
 

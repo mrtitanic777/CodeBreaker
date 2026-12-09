@@ -145,9 +145,15 @@ ImageSpec pe_spec(const formats::pe::Image& pe) {
     return spec;
 }
 
-Image load_pe(const formats::pe::Image& pe) {
+Image load_pe(const formats::pe::Image& pe, const std::set<Va>& entered_too) {
     const Va base = static_cast<Va>(pe.header().image_base);
     ImageSpec spec = pe_spec(pe);
+    for (const Va va : entered_too)
+        if (const Span* s = span_at(spec, va); s != nullptr && s->executable) {
+            spec.roots.push_back(va);
+            spec.function_names.try_emplace(va, auto_name(ImageKind::Pe, base, va));
+            spec.functions.emplace_back(va, va);   // (its limit is set again below)
+        }
     // The targets of the direct calls a linear sweep of the code sees are real entry points (the sweep reads a table
     // or padding as instructions now and then; a target outside the code is dropped).
     std::set<Va> starts;
@@ -218,7 +224,7 @@ Image load_pe(const formats::pe::Image& pe) {
             ++it;
         }
     }
-    if (dropped || !found.empty()) {
+    if (dropped || !found.empty() || !entered_too.empty()) {
         for (Va va : found) {
             starts.insert(va);
             spec.function_names.try_emplace(va, auto_name(ImageKind::Pe, base, va));

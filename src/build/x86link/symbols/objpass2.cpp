@@ -123,9 +123,6 @@ bool LoadObj(Link& link,  segdata *seg )
     link.CurrRec.seg = seg;
     if( leader->group == nullptr ) {
         link.CurrRec.addr = leader->seg_addr;
-#ifdef DEVBUILD
-        LnkMsg( WRN+MSG_INTERNAL, "s", "null leader group found" );
-#endif
     } else {
         link.CurrRec.addr = leader->group->addr;
         link.CurrRec.addr.off += SEG_GROUP_DELTA( leader );

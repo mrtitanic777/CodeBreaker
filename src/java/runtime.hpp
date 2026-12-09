@@ -75,6 +75,8 @@ struct ClassStub {
 // The header text of a stub, as it is emitted (with its banner naming the external library).
 std::string ns_stub(const NsStub& spec);
 std::string class_stub(const ClassStub& spec);
+// A Java exception type that keeps its message and cause: its constructors forward to `base`'s (Throwable's hold them).
+ClassStub exception_stub(std::string_view name, std::string_view base);
 // The NIO buffers (FloatBuffer, IntBuffer, ByteBuffer): real classes whose methods chain, so `.clear().put()` compiles.
 std::string buffer_stub(std::string_view name);
 

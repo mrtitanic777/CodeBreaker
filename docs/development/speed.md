@@ -105,7 +105,7 @@ that did not scale with the work, because the translated code was dropped again 
 - Every run put its hooks on and took them off. Every run that had to go one instruction at a time stopped the engine, added the
   instruction hook, flushed, and started again. In msacm32.dll 40% of the runs were such runs.
 
-The fix is in `src/emulate/native_trace`:
+The fix is in `src/emulate/native_trace.cpp`:
 
 1. `HookHost`, kept by each machine: hooks stay on the engine between runs while the runs ask for the same set. Plain runs fell from
    4-5 ms to 0.15-0.6 ms.
@@ -141,7 +141,7 @@ another module's file.
 
 ### Things measured while the code moved from Python to C++
 
-Measured 2026-11-10 to 2026-11-13, still true:
+Measured 2026-11-10 to 2026-11-13. The Python program is gone, so the comparisons with it cannot be repeated:
 
 - The system heap was about a quarter of the typed ports' CPU. A per-thread free-list allocator for small blocks (16-byte classes
   up to 1 KiB) cut one port's CPU from 52 to 39 s. It lives in `src/app/allocator_main.cpp`, and only in the programs, never in a

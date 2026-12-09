@@ -13,7 +13,7 @@ them and `codebreaker java <tool> --help` gives each one's options.
 | What comes out | A C++ project for the PC (CMake) or for Xbox 360 (Visual Studio), built when the tools are there |
 | The main command | `codebreaker java port INPUT` |
 | What you need | A JDK 11 or newer, and a C++ compiler. An Xbox 360 build also needs the Xbox 360 SDK |
-| How well it works | All 87 Indev, Alpha and Beta Minecraft versions ran on all seven PC graphics options (2026-11-27) |
+| How well it works | All 87 Indev, Alpha and Beta Minecraft versions ran on all seven PC graphics options (2026-11-27), by a harness that is not in the repository |
 | The biggest limit | No converted Xbox 360 program is recorded as run on a console |
 
 **Jump to:** [What it does](#what-it-does) · [What you need](#what-you-need) · [Converting a program](#converting-a-program) ·
@@ -27,7 +27,7 @@ Pick the row that matches what you have:
 |---|---|---|
 | A jar, a decompiled game folder, a Java source folder or a Minecraft workspace | `java port INPUT` | A C++ project for the PC (CMake) or for Xbox 360 (Visual Studio), built when the tools are there |
 | Java source and a target platform | `java convert SRC OUT` | C++03 files (`.h` and `.cpp`) with a conversion report |
-| `.class` files or a `.jar` of any program | `java fernflower SOURCE OUT` | Java source, from CodeBreaker's own Fernflower |
+| `.class` files or a `.jar` of any program | `java fernflower SOURCE OUT` | Java source, from CodeBreaker's C++ port of Fernflower (the same text the original writes) |
 | A Minecraft version id | `java decompile VERSION WORKSPACE` | The version's Java source, downloaded, remapped, decompiled and patched |
 | Java source | `convert FILE --to LANG` | C, C++17, C#, Go or Rust, proved by running both ([Translator](../design/translator.md)) |
 
@@ -92,7 +92,8 @@ The result goes to `<input folder>\<input name>-converted` unless `--out` says o
 Windows has Direct3D 7 and 8 for 32-bit programs only. So a `d3d7` or `d3d8` program needs a 32-bit MinGW-w64 (found on `PATH` or in
 `msys64\mingw32`) or Visual Studio's Win32 platform.
 
-Converted C++ is C++03 by default (`--cpp-std` changes it). `java convert` works on source only; give it a decompiled source tree.
+`java port` writes C++03. `java convert` writes C++03 by default and takes `--cpp-std` for another standard. It works on source only;
+give it a decompiled source tree.
 Its `--edition` forces the Minecraft profile (rubydung, indev, infdev, alpha, beta, release) when it cannot be told from the code.
 
 ## After a conversion
@@ -119,7 +120,7 @@ Its `--edition` forces the Minecraft profile (rubydung, indev, infdev, alpha, be
 ## Minecraft
 
 All 87 Indev, Alpha and Beta versions (Indev of 2009-12-23 to Beta 1.9-pre5) converted from scratch, built and played off-screen on
-all seven PC graphics options (2026-11-27). The runs were made by a harness that is not in the repository.
+all seven PC graphics options (2026-11-27). The runs were made, with scripted menu clicks, by a harness that is not in the repository.
 
 Convert one version in two steps:
 

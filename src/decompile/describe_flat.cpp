@@ -238,6 +238,25 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
         } catch (const std::exception& e) {
             log::warn(std::format("describe32: {}: class names not found ({}); methods are named sub_<address>", module.filename().string(), e.what()));
         }
+        // A name the namer recovered (Sexy::Widget::Draw) takes the place of a default -- sub_<address>, or a table slot's <Class>__vf_<n> -- as
+        // <Class>__<method> (Widget__Draw): a C name the decompiler can print, which the C++ writer reads back as the class's method.
+        std::set<std::string> taken;
+        for (const auto& [va, name] : out.names) taken.insert(name);
+        for (const auto& [va, given] : knowledge.recovered_names(module)) {
+            const auto at = out.names.find(va);
+            if (at == out.names.end() || !(at->second.starts_with("sub_") || at->second.find("__vf_") != std::string::npos)) continue;
+            std::vector<std::string> parts;
+            for (std::string_view p : text::split(given, "::")) parts.emplace_back(p);
+            if (parts.empty()) continue;
+            std::string name = parts.size() >= 2 ? parts[parts.size() - 2] + "__" + parts.back() : parts.back();
+            name = text::sanitize_identifier(name);
+            if (name.empty()) continue;
+            if (taken.contains(name)) name += "_" + hx(va - static_cast<Va>(header.image_base));   // (an overload, or the same name twice)
+            if (taken.contains(name)) continue;
+            taken.erase(at->second);
+            taken.insert(name);
+            at->second = std::move(name);
+        }
     } else {   // PowerPC: what run-time type information names
         for (Va va : functions) {
             const auto own = ppc ? ppc->names.find(va) : std::map<Va, std::string>::const_iterator{};
@@ -295,7 +314,10 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
         std::optional<std::int64_t> pop;
         if (x86 && !x64) pop = knowledge.pe_function_pop(module, static_cast<std::uint32_t>(va - static_cast<Va>(header.image_base)));
         const char* convention = conventions.thiscall.contains(va) && pop ? "\t__thiscall" : conventions.fastcall.contains(va) && pop ? "\t__fastcall" : "";
-        lines.push_back(std::format("F\t{}\t{}\t{}{}", hx(va), out.names.at(va), pop ? *pop : -1, convention));
+        // (a float result, `4f` or `8f`: in ST0 -- its callers read the x87 stack after the call, not EAX)
+        const auto flt = conventions.floats.find(va);
+        const std::string result = flt != conventions.floats.end() && pop ? std::format("{}\t{}f", *convention ? "" : "\t", flt->second) : "";
+        lines.push_back(std::format("F\t{}\t{}\t{}{}{}", hx(va), out.names.at(va), pop ? *pop : -1, convention, result));
     }
     // An import by number is called by its real name when the module that exports it (or that module's definition file) gives
     // it one that is a C name nothing else here already has; how many bytes of arguments it takes is read from the export with

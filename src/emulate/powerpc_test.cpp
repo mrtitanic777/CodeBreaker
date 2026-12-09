@@ -13,6 +13,7 @@
 //    constructor.
 #include "emulate/powerpc.hpp"
 #include "emulate/cpu/pcode_cpu_ppc.hpp"
+#include "emulate/cpu/pcode_cpu.hpp"
 
 #include <bit>
 #include <cmath>
@@ -71,12 +72,9 @@ CB_TEST("emulate.powerpc.helpers", [] {
     CB_CHECK_EQ(p::mask(60, 3), 0xF00000000000000Full);   // wraps when mb > me
     CB_CHECK_EQ(p::rotl64(0x8000000000000001ull, 1), 3u);
     CB_CHECK_EQ(p::rotl64(5, 64), 5u);
-    CB_CHECK_EQ(p::rotl32(0x80000001ull, 1), 0x0000000300000003ull);   // the word's result in both halves
     CB_CHECK_EQ(p::sign_extend(0x8000, 16), 0xFFFFFFFFFFFF8000ull);
     CB_CHECK_EQ(p::sign_extend(0x7FFF, 16), 0x7FFFu);
     CB_CHECK_EQ(p::to_bits(1.0), 0x3FF0000000000000ull);
-    CB_CHECK_EQ(p::to_bits(p::round_to_single(0.1)), p::to_bits(static_cast<double>(0.1f)));
-    CB_CHECK(std::isinf(p::round_to_single(1e300)));
 });
 
 CB_TEST("emulate.powerpc.add_and_immediates", [] {

@@ -12,7 +12,7 @@
 //   - c2's block moves: a loop's block is left where it is, a block a conditional jump leads to over one other changes places with it
 //     (hooks at two places of codemove)
 //
-// Run under the XENIX emulator (exact/emu/xenix). The object is a Version 7 a.out (exact/aout).
+// Run under the XENIX emulator (exact/emu/xenix). The object is a Version 7 a.out.
 //
 //     toolchain::Toolchains toolchains(locations, &runner, &cache);
 //     xenix_c::register_plugin(toolchains);

@@ -75,12 +75,51 @@ public:
         std::optional<formats::ne::Entry> entry;
         for (const formats::ne::Entry& e : ne->entries())
             if (e.ordinal == ordinal && e.kind != formats::ne::Entry::Kind::Unused) entry = e;
+        if (!entry || entry->segment == 0) return found;
+        found.what = read_return(*ne, segments, entry->segment, entry->offset);
+        // (an export that is only a far jump to the module's own code -- Windows 1.01 USER's MessageBeep, `jmp far` to its body -- removes
+        // what the code it jumps to removes: read as itself, a far jump that leaves, it removed nothing, and the gate's stub of it left the
+        // word its callers pushed on the stack)
+        if (found.what && !found.what->far_return && !found.what->forwarded) {
+            if (const auto to = far_jump_target(*ne, segments, ne->entries(), entry->segment, entry->offset))
+                if (auto there = read_return(*ne, segments, to->first, to->second); there && there->far_return) found.what = there;
+        }
+        return found;
+    }
+
+private:
+    // Where the far jump at seg:off goes, when it is the first instruction there and a relocation names a place in this module.
+    static std::optional<std::pair<std::uint8_t, std::uint16_t>> far_jump_target(const formats::ne::Module& ne,
+                                                                                const std::vector<formats::ne::Segment>& segments,
+                                                                                const std::vector<formats::ne::Entry>& entries,
+                                                                                std::uint8_t seg, std::uint16_t off) {
         const formats::ne::Segment* segment = nullptr;
-        if (entry && entry->segment != 0)
-            for (const formats::ne::Segment& s : segments)
-                if (s.index == entry->segment) segment = &s;
+        for (const formats::ne::Segment& s : segments)
+            if (s.index == seg) segment = &s;
+        if (segment == nullptr || segment->is_data() || segment->file_offset == 0) return std::nullopt;
+        const ByteView data = ne.data();
+        const std::size_t at = static_cast<std::size_t>(segment->file_offset) + off;
+        if (at >= data.size() || data[at] != 0xEA) return std::nullopt;
+        for (const formats::ne::Relocation& r : ne.relocations(*segment)) {
+            if (r.offset != off + 1 && r.offset != off + 3) continue;
+            const auto* in = std::get_if<formats::ne::InternalRef>(&r.target);
+            if (in == nullptr) return std::nullopt;
+            if (in->segment != 0xFF) return std::pair{in->segment, in->entry};
+            for (const formats::ne::Entry& e : entries)
+                if (e.ordinal == in->entry && e.kind != formats::ne::Entry::Kind::Unused) return std::pair{e.segment, e.offset};
+            return std::nullopt;
+        }
+        return std::nullopt;
+    }
+
+    // How the code at seg:off returns, read from the module's own bytes; nullopt for a place that is not code in the file.
+    static std::optional<aa::ExportReturn> read_return(const formats::ne::Module& ne, const std::vector<formats::ne::Segment>& segments,
+                                                       std::uint8_t seg, std::uint16_t off) {
+        const formats::ne::Segment* segment = nullptr;
+        for (const formats::ne::Segment& s : segments)
+            if (s.index == seg) segment = &s;
         if (segment != nullptr && !segment->is_data() && segment->file_offset != 0) {
-            const ByteView data = ne->data();
+            const ByteView data = ne.data();
             const ByteView code = data.subspan(std::min<std::size_t>(segment->file_offset, data.size()),
                                                std::min<std::size_t>(segment->length, data.size() - std::min<std::size_t>(segment->file_offset, data.size())));
             // (a thunk that puts a word of its own under the return address and goes on: what its callers push is what the body removes less
@@ -92,23 +131,25 @@ public:
                 const ByteView bytes = data.subspan(from, std::min<std::size_t>(g.length, data.size() - from));
                 own.segment_bytes[g.index] = Bytes(bytes.begin(), bytes.end());
             }
-            const std::optional<std::int64_t> forwarded = decompile::describe::forwards(own, entry->segment, entry->offset, decompile::describe::Distance::Far);
+            const std::optional<std::int64_t> forwarded = decompile::describe::forwards(own, seg, off, decompile::describe::Distance::Far);
             // (memory past the file's bytes is zeros when loaded, and a linker leaves trailing zeros out of the file: Windows 1.01 GDI's
             // GetTextMetrics ends its segment with `retf 6` whose last byte, 00, is not in the file -- read short, it had no return)
             Bytes loaded(code.begin(), code.end());
             if (segment->min_alloc > loaded.size()) loaded.resize(std::min<std::size_t>(segment->min_alloc, 0x10000), 0);
             const decompile::describe::Code16 code16{std::move(loaded)};
-            const decompile::describe::Return ret = decompile::describe::returns(code16, entry->offset);
+            const decompile::describe::Return ret = decompile::describe::returns(code16, off);
             aa::ExportReturn r;
             if (forwarded && *forwarded >= 0) r.forwarded = static_cast<std::uint32_t>(*forwarded);
             r.far_return = ret.kind && *ret.kind == decompile::describe::Distance::Far;
             r.pop = ret.pops;
-            found.what = r;
+            // (and what it takes off by hand before its return: Windows 1.01 USER's IsWindow pops its return address, its handle into BX,
+            // and pushes the return address back -- its `retf` removes nothing more, and the gate's stub left the handle on the stack)
+            if (r.far_return && r.pop >= 0) r.pop += decompile::describe::popped_by_hand(code16, off, decompile::describe::Distance::Far).value_or(0);
+            return r;
         }
-        return found;
+        return std::nullopt;
     }
 
-private:
     // (a driver exports under its interface's name, not its file's: Setup's display driver is VGA.DRV, module DISPLAY)
     std::shared_ptr<const formats::ne::Module> module_named(std::string_view name_in) {
         const std::string name(name_in);
@@ -203,7 +244,9 @@ struct ArgumentSizes::Impl {
             // One table per product, and per way of reading it: USER.171 is not the same function in every Windows.
             // (and per way of finding the module that answers: "2" finds a driver by the name it gives itself, and what the first way could
             // not find -- every DISPLAY export of Windows 1.01, whose display drivers are CGA.DRV, EGAHIRES.DRV, ... -- is not kept as unknown)
-            const std::string scope = "2:" + corpus.current() + ":" + kit_lower(fs::to_text(corpus.root()));
+            // (and "3": an export that takes its arguments off by hand or is a far jump to its body -- Windows 1.01 USER's IsWindow and
+            // MessageBeep -- is read again, no longer as removing none)
+            const std::string scope = "3:" + corpus.current() + ":" + kit_lower(fs::to_text(corpus.root()));
             memory16 = symbols::win16_memory(kb, scope);
         }
         return *memory16;

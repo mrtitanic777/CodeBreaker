@@ -1051,23 +1051,6 @@ bool ProcModule(Link& link) {
 }
 #endif
 
-#ifdef DEVBUILD
-bool ProcXDbg() {
-    if (reader().get(Sep::equals, Want::include_dot)) {
-        if (reader().text().size() > 6) return false;
-        const std::string value = reader().str();
-        Debug = strtoul(value.c_str(), nullptr, 0);
-        DEBUG((DBG_BASE, "debugging info type = %x", Debug));
-        return true;
-    }
-    return false;
-}
-
-bool ProcIntDbg(Link& link) {
-    link.LinkState |= LS_INTERNAL_DEBUG;
-    return true;
-}
-#endif
 
 constexpr Entry OrderSegOpts[] = {
     {"SEGAddr", ProcOrdSegSegAdr, MK_ALL},
@@ -1494,10 +1477,6 @@ constexpr Entry Directives[] = {
 #endif
 #if defined(_OS2) || defined(_EXE) || defined(_QNX)
     {"NEWsegment", ProcNewSegment, (MK_NE | MK_DOS | MK_QNX)},
-#endif
-#ifdef DEVBUILD
-    {"Xdbg", ProcXDbg, MK_ALL},
-    {"INTDBG", ProcIntDbg, MK_ALL},
 #endif
 };
 

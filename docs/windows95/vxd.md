@@ -13,7 +13,7 @@ A VxD is a ring 0 driver: it runs inside Windows 95's kernel layer. The drivers 
 | Question | Answer |
 |---|---|
 | Do the drivers rebuild? | All 222 re-assemble to the original bytes from their kit-macro source (903 of 903 objects), per the audit of 2026-11-27 |
-| Do they boot? | 13 of 222 (12 drivers and VMM) were rebuilt and booted to the desktop on 2026-10-28; the other 209 never booted rebuilt |
+| Do they boot? | 13 of 222 (12 drivers and VMM) were rebuilt and booted to the desktop on 2026-10-28 (not repeated since); the other 209 never booted rebuilt |
 | How is it tested? | `codebreaker vxd boot` puts rebuilt drivers into a copy of an installed Windows 95 disk and boots it in QEMU |
 | Biggest limit | Routines are named `sub_<object>_<offset>` unless a symbol file named them, and 9% of code lines are `db` |
 

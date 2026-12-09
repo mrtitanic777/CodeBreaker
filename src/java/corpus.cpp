@@ -687,11 +687,22 @@ NameSet compute_this_escapes(std::span<const ir::JClass> classes) {
 types::TypeResolver build_resolver(std::span<const ir::JClass> classes, const ResolverInputs& inputs) {
     types::ResolverData data = inputs.profile != nullptr ? types::ResolverData::for_profile(*inputs.profile) : types::ResolverData{};
     if (inputs.value_types) data.values = *inputs.value_types;
+    // A constant-only enum is an int, unless the program asks it for its constants by name (`Color.values()`, `Color.valueOf(s)`):
+    // then it is a class, whose constants know their names and order.
+    std::string program_text;
+    for (const ir::JClass& c : classes) {
+        for (const ir::Method& m : c.methods) {
+            for (const ir::SourceLine& line : m.body) (program_text += line.text) += '\n';
+        }
+    }
+    const auto asked_by_name = [&](const std::string& name) {
+        return program_text.find(name + ".values()") != std::string::npos || program_text.find(name + ".valueOf(") != std::string::npos;
+    };
     for (const ir::JClass& c : classes) {
         data.known.insert(c.name);
         if (c.is_enum) {
             data.enums.insert(c.name);
-            if (c.is_typed_enum()) data.typed_enums.insert(c.name);
+            if (c.is_typed_enum() || asked_by_name(c.name)) data.typed_enums.insert(c.name);
         }
         if (c.is_interface) data.interfaces.insert(c.name);
     }

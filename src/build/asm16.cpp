@@ -997,10 +997,41 @@ std::string Function::write(const Good& good_in, std::optional<std::pair<std::ui
             flush();
             out.push_back("        " + mnemonic(at));
             at += static_cast<std::uint32_t>(ins_.at(at).bytes.size());
+        } else if (const auto other = ins_.find(at); other != ins_.end() && !split.contains(at) && other->second.target &&
+                                                        !inside(*other->second.target) && !other->second.bytes.empty() &&
+                                                        (other->second.bytes[0] == 0xE8 || other->second.bytes[0] == 0xE9) &&
+                                                        std::any_of(publics_.begin(), publics_.end(), [&](const PublicSymbol& p) { return p.offset == *other->second.target; })) {
+            // a near call or jump to the start of a function another piece of this segment writes: by that function's name.
+            // As bytes the call held only while nothing between moved -- PAINT's `push cs / call 1445`, _SelectFontFaceItem
+            // from _DispatchMenuCommand, called the wrong place once a function rebuilt from C left no filler
+            flush();
+            const std::uint32_t t = *other->second.target;
+            const auto p = std::find_if(publics_.begin(), publics_.end(), [&](const PublicSymbol& q) { return q.offset == t; });
+            out.push_back("        " + transfer_text(other->second.bytes[0] == 0xE8, p->symbol));
+            at += static_cast<std::uint32_t>(other->second.bytes.size());
         } else if (ins_.contains(at) && !split.contains(at)) {
             flush();
             const Insn& i = ins_.at(at);
-            out.push_back(std::format("        db   {} ; {} {}", pad_right(db_bytes(i.bytes), 40), i.mnemonic, i.operands));
+            // (a place in this segment it reads through CS -- a switch's table, `jmp word ptr cs:[bx + 0A34h]` -- is the label written
+            // there, not its number: the instruction then holds wherever the table goes. The two bytes of the number, found once past
+            // the opcode; the list's last pass turns a label no piece defines back into its number)
+            std::optional<std::size_t> word_at;
+            std::uint32_t t = 0;
+            if (const auto cs = cs_labels_.find(at); cs != cs_labels_.end() && cs->second <= 0xFFFF) {
+                t = cs->second;
+                std::vector<std::size_t> found;
+                for (std::size_t k = 1; k + 1 < i.bytes.size(); ++k)
+                    if (i.bytes[k] == (t & 0xFF) && i.bytes[k + 1] == ((t >> 8) & 0xFF)) found.push_back(k);
+                if (found.size() == 1) word_at = found[0];
+            }
+            if (word_at) {
+                const ByteView all(i.bytes);
+                out.push_back(std::format("        db   {} ; {} {}", pad_right(db_bytes(all.subspan(0, *word_at)), 40), i.mnemonic, i.operands));
+                out.push_back(std::format("        dw   L_{:04X}", t));
+                if (*word_at + 2 < i.bytes.size()) out.push_back("        db   " + db_bytes(all.subspan(*word_at + 2)));
+            } else {
+                out.push_back(std::format("        db   {} ; {} {}", pad_right(db_bytes(i.bytes), 40), i.mnemonic, i.operands));
+            }
             at += static_cast<std::uint32_t>(i.bytes.size());
         } else if (const auto h = raw_hole_calls_.find(at); h != raw_hole_calls_.end()) {
             flush();

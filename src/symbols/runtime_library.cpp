@@ -6,6 +6,7 @@
 #include <cstring>
 #include <set>
 
+#include "core/bytes_read.hpp"
 #include "symbols/mask.hpp"
 #include "core/crypto.hpp"
 #include "core/error.hpp"
@@ -482,11 +483,6 @@ std::size_t find_last(ByteView haystack, std::string_view needle, std::size_t fr
     return std::string_view::npos;
 }
 
-std::uint32_t u32_at(ByteView b, std::size_t at) {
-    return static_cast<std::uint32_t>(b[at]) | (static_cast<std::uint32_t>(b[at + 1]) << 8) |
-           (static_cast<std::uint32_t>(b[at + 2]) << 16) | (static_cast<std::uint32_t>(b[at + 3]) << 24);
-}
-
 }  // namespace
 
 std::vector<ToolRecord> tool_block(ByteView file, std::size_t header_offset) {
@@ -494,16 +490,16 @@ std::vector<ToolRecord> tool_block(ByteView file, std::size_t header_offset) {
     constexpr std::uint32_t kStart = 0x536E6144;      // "DanS": where the block starts
     const std::size_t at = find_last(file, "Rich", kStubEnd, header_offset);
     if (at == std::string_view::npos || at + 8 > file.size()) return {};
-    const std::uint32_t key = u32_at(file, at + 4);
+    const std::uint32_t key = endian::le32(file, at + 4);
     constexpr std::size_t kPadding = 16;   // the start mark and three zero words, then the records
     std::size_t start = at;
     while (start >= kStubEnd + 4) {
         start -= 4;
-        if ((u32_at(file, start) ^ key) != kStart) continue;
+        if ((endian::le32(file, start) ^ key) != kStart) continue;
         std::vector<ToolRecord> out;
         for (std::size_t p = start + kPadding; p + 8 <= at; p += 8) {
-            const std::uint32_t id = u32_at(file, p) ^ key;
-            out.push_back({id >> 16, id & 0xFFFF, u32_at(file, p + 4) ^ key});
+            const std::uint32_t id = endian::le32(file, p) ^ key;
+            out.push_back({id >> 16, id & 0xFFFF, endian::le32(file, p + 4) ^ key});
         }
         return out;
     }
@@ -681,13 +677,28 @@ Learned learn(std::span<const LearnSource> sources, platforms::DecoderSet& decod
                           : library.machine == libraries::Machine::X86_64 ? Bits::X64
                                                                           : Bits::X32;
         std::size_t added = 0;
+        const libraries::Function* before = nullptr;
         for (const libraries::Function& f : library.functions) {
+            // (two labels on the same code -- ftol2.asm's _ftol2_sse and _ftol2_pentium4, _CIacos and _CIacos_pentium4 -- are one function: it is
+            // known by the shorter name, and the two do not make its signature one that two functions share)
+            const libraries::Function* alias = before != nullptr && before->at == f.at && before->code == f.code && before->mask == f.mask ? before : nullptr;
+            before = &f;
             const std::optional<Signature> sig = signature(f.code, f.mask);
             std::size_t lead = 0;
             while (lead < kLead && lead < f.code.size() && !(lead < f.mask.size() && f.mask[lead] != 0)) ++lead;
             if (!sig || lead == 0) continue;
             const LearnKey key{bits, sig->size, sig->mask_text, sig->digest};
             const std::string name = bits == Bits::X64 ? f.name : c_name(f.name);   // (x64 decorates a C name with no underscore)
+            if (alias != nullptr) {
+                const std::string first = bits == Bits::X64 ? alias->name : c_name(alias->name);
+                if (name.size() < first.size() || (name.size() == first.size() && name < first)) {
+                    names[key].erase(first);
+                    names[key].insert(name);
+                    for (auto& [k, row] : all)
+                        if (k == key && row.row.name == first) row.row.name = name;
+                }
+                continue;
+            }
             names[key].insert(name);
             const bool templates = source.what.find("C++ library templates") != std::string::npos;
             const std::string callee = templates && !f.calls.empty() ? (bits == Bits::X64 ? f.calls.front().second : c_name(f.calls.front().second)) : std::string();
