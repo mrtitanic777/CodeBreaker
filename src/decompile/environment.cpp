@@ -15,6 +15,7 @@
 #include "core/fs.hpp"
 #include "core/text.hpp"
 #include "formats/powerpc_image.hpp"
+#include "symbols/cpp_classes.hpp"
 #include "symbols/name_data.hpp"
 #include "symbols/knowledge_tables.hpp"
 
@@ -232,6 +233,24 @@ std::optional<symbols::ordinals::ModuleExports::Table> CorpusModules::table(std:
 
 // ---- the base's tables ------------------------------------------------------------------------------------------------------------
 
+// (Without them a method reached only through its table was the end of the function before it, and had no convention: 712 of
+// Bejeweled Twist's methods read their object as an unset `in_ECX`.)
+std::set<std::int64_t> table_methods(const formats::pe::Image& pe) {
+    std::set<std::int64_t> out;
+    for (const std::uint32_t slot : symbols::cpp_classes::x86::table_slots(pe)) out.insert(static_cast<std::int64_t>(slot));
+    return out;
+}
+
+describe::Knowledge::Conventions conventions_of(const analyze::conventions::Facts& facts) {
+    describe::Knowledge::Conventions out;
+    for (const auto& [va, fact] : facts) {
+        if (fact.convention == "thiscall") out.thiscall.insert(va);
+        if (fact.convention == "fastcall") out.fastcall.insert(va);
+        if (fact.result == analyze::conventions::ResultKind::Float) out.floats.emplace(va, fact.float_bytes);
+    }
+    return out;
+}
+
 symbols::ordinals::ShippedTables shipped_tables(knowledge::Knowledge& knowledge) {
     symbols::ordinals::ShippedTables out;
     for (const auto& [module, entry] : knowledge.table("windows", "ordinal_names")) {
@@ -271,7 +290,8 @@ struct Analysis {
     analyze::call_graph::Graph graph;
     analyze::conventions::Facts facts;
     explicit Analysis(const formats::pe::Image& pe)
-        : image(analyze::image::load_pe(pe)), graph(analyze::call_graph::build(image)), facts(analyze::conventions::functions(image, graph)) {}
+        : image(analyze::image::load_pe(pe, table_methods(pe))), graph(analyze::call_graph::build(image)),
+          facts(analyze::conventions::functions(image, graph)) {}
 };
 
 }  // namespace
@@ -309,14 +329,8 @@ struct CorpusEnvironment::Impl {
             return out;
         }
         Conventions conventions(const std::filesystem::path& module) override {
-            Conventions out;
             std::lock_guard hold(owner_.analysis_lock);
-            Analysis& a = owner_.analysis_of(module);
-            for (const auto& [va, fact] : a.facts) {
-                if (fact.convention == "thiscall") out.thiscall.insert(va);
-                if (fact.convention == "fastcall") out.fastcall.insert(va);
-            }
-            return out;
+            return conventions_of(owner_.analysis_of(module).facts);
         }
         std::optional<std::int64_t> pe_function_pop(const std::filesystem::path& module, std::uint32_t rva) override {
             std::lock_guard hold(owner_.args_lock);

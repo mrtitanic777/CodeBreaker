@@ -253,9 +253,24 @@ void write_init_driver(const stdfs::path& out_dir, const NameSet& init_classes, 
         rtti.push_back(std::format("static int cbjHash_{}(void* s) {{ return {}; }}", c.name,
                                    hash_code ? std::format("(({}*)s)->hashCode()", c.name) : "(int)(std::size_t)s"));
     }
+    // Comparable: each concrete class with its own compareTo, so an erased `<T extends Comparable<T>>` orders it (JObject::compareTo)
+    std::vector<std::string> comparable;
+    for (const ir::JClass& c : classes) {
+        if (c.is_interface || c.is_abstract) continue;
+        for (const ir::Method& m : c.methods) {
+            if (m.is_ctor || m.is_static || m.is_abstract || m.name != "compareTo" || m.params.size() != 1) continue;
+            const ir::JType& t = m.params[0].type;
+            if (t.is_array() || (t.name != "Object" && !names.contains(t.name))) continue;
+            comparable.push_back(c.name);
+            rtti.push_back(std::format("static int cbjCmp_{}(void* s, const JObject& o) {{ return (({}*)s)->compareTo({}); }}", c.name, c.name,
+                                       t.name == "Object" ? std::string("o") : std::format("o.as<{}>()", t.name)));
+            break;
+        }
+    }
     for (const char* line : {"", "void cbjRegisterRtti()", "{"}) rtti.emplace_back(line);
     for (const auto& [derived, base] : edges) rtti.push_back(std::format("\tcbjRegisterBase(typeid({}).name(), typeid({}).name());", derived, base));
     for (const std::string& n : valued) rtti.push_back(std::format("\tcbjRegisterValue(typeid({}).name(), cbjEq_{}, cbjHash_{});", n, n, n));
+    for (const std::string& n : comparable) rtti.push_back(std::format("\tcbjRegisterCompare(typeid({}).name(), cbjCmp_{});", n, n));
     for (const char* line : {"}", ""}) rtti.emplace_back(line);
     // FIXED BUG classreg-multithread-race: every class is materialised into _cbjClassReg AT BOOT, before the multiplayer network reader
     // and writer threads start, so cbjClassOf never lazily push_backs the shared registry during play. That keeps it READ-ONLY under

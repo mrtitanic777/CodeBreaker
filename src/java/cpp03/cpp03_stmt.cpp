@@ -1,6 +1,7 @@
 // java/cpp03/cpp03_stmt.cpp -- the C++03 back end's statements: blocks, locals, loops, switch, try / catch / finally (see
 // cpp03.hpp). Each writes lines of C++ into `out`, indented by `ind` (a run of tabs).
 
+#include <algorithm>
 #include <format>
 
 #include "core/text.hpp"
@@ -107,12 +108,15 @@ void Writer::stmt(const ir::Node* s, Lines& out, std::string_view ind) {
         subst_ = saved_subst;
     };
     Lines decls;
+    ++stmt_depth_;
     try {
         write_statement(s, sub, ind);
     } catch (...) {
+        --stmt_depth_;
         restore(decls);
         throw;
     }
+    --stmt_depth_;
     restore(decls);
     for (const std::string& d : decls) out.push_back(std::string(ind) + d);   // the statement's ordered-operand temporaries
     out.insert(out.end(), sub.begin(), sub.end());
@@ -134,6 +138,8 @@ void Writer::write_statement(const ir::Node* s, Lines& out, std::string_view ind
         emit("}");
     } else if (const auto* lo = ir::get<ir::Local>(s)) {
         write_local(*lo, out, ind);
+    } else if (const auto* lc = ir::get<ir::LocalClass>(s)) {
+        write_local_class(*lc, out, ind);
     } else if (const auto* es = ir::get<ir::ExprStmt>(s)) {
         review(es->expr, out, ind);
         hoist_owned_args(es->expr, out, ind);
@@ -288,11 +294,25 @@ void Writer::write_switch(const ir::Switch& s, Lines& out, std::string_view ind)
     if (const auto* p = ir::get<ir::Paren>(selector)) selector = p->x;
     const auto [x, xt] = expr(selector);
     if (detail::has(xt, "JavaString")) throw Decline("switch on a string");
-    out.push_back(std::format("{}switch({}) {{", ind, x));
+    // a typed enum is a class here: the switch is over its constants' order, each label the order of its constant
+    const std::optional<std::string> enum_class = pointee_class(xt);
+    const jir::JClass* typed_enum = enum_class && r_.data().typed_enums.contains(*enum_class) ? ctx_.parsed_class(*enum_class) : nullptr;
+    out.push_back(std::format("{}switch({}) {{", ind, typed_enum != nullptr ? checked(x, xt) + "->ordinal()" : x));
     for (const ir::Node* node : s.cases) {
         const auto* c = ir::get<ir::Case>(node);
         if (c == nullptr) throw Decline("a switch holding something that is no case");
-        for (const ir::Node* label : c->labels) out.push_back(std::format("{}case {}:", ind, expr(label).code));
+        for (const ir::Node* label : c->labels) {
+            if (typed_enum == nullptr) {
+                out.push_back(std::format("{}case {}:", ind, expr(label).code));
+                continue;
+            }
+            const auto* sel = ir::get<ir::Select>(label);
+            const auto& consts = typed_enum->enum_consts;
+            const auto at = sel != nullptr && sel->sym ? std::ranges::find_if(consts, [&](const jir::EnumConst& k) { return k.name == sel->sym->name; })
+                                                       : consts.end();
+            if (at == consts.end()) throw Decline("a case of " + *enum_class + " that is none of its constants");
+            out.push_back(std::format("{}case {}:   // {}", ind, at - consts.begin(), at->name));
+        }
         if (c->is_default) out.push_back(std::string(ind) + "default:");
         out.push_back(std::string(ind) + "{");
         for (const ir::Node* b : c->body) stmt(b, out, std::string(ind) + "\t");
@@ -404,13 +424,21 @@ void Writer::try_catch(const ir::Try& s, Lines& out, std::string_view ind) {
     }
     out.push_back(std::string(ind) + "try {");
     npe_ += npe_here;
+    const std::size_t caught_before = caught_.size();
+    for (const ir::Node* node : s.catches) {
+        for (const ir::TypeP& t : ir::get<ir::Catch>(node)->types) {
+            if (t) caught_.push_back(t->simple());
+        }
+    }
     try {
         block(s.body, out, ind);
     } catch (...) {
         npe_ -= npe_here;
+        caught_.resize(caught_before);
         throw;
     }
     npe_ -= npe_here;
+    caught_.resize(caught_before);
     for (const ir::Node* node : s.catches) {
         const auto* c = ir::get<ir::Catch>(node);
         if (c->types.size() != 1) throw Decline("multi-catch");

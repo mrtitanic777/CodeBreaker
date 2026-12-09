@@ -12,10 +12,9 @@ __pycache__/
 !/keys/README.txt
 *.key
 # native build output (src/build is source: the build area). The engines inside src that are built by
-# their own tools keep their output beside them: XenonRecomp's (built on demand), the Xbox 360 runtime's tests.
+# their own tools keep their output beside them: the Xbox 360 runtime's tests.
 src/*/build/
 !src/build/
-src/recompile/xenonrecomp/build/
 *.obj
 *.o
 
@@ -32,8 +31,6 @@ src/*/*.log
 
 # old native build trees
 src/*/build.*/
-# the Java engine's Gradle state
-src/recompile/xenonrecomp/thirdparty/fmt/support/.gradle/
 # test inputs of src are data (objects, binaries), never build output
 !src/**/testdata/**
 src/**/testdata/**/__pycache__/

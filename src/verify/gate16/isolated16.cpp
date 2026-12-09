@@ -188,6 +188,12 @@ GatePrint gate_print(const emulate::Run& r, bool wide, std::size_t data_length, 
             base = *ds;
         } else if (w16::kStackBase <= w.address && w.address < static_cast<std::uint64_t>(w16::kStackBase) + 0x10000) {
             continue;   // (its frame, its arguments)
+        } else if (ds && *ds + std::max<std::uint64_t>(data_length, 0xE000) <= w.address && w.address < static_cast<std::uint64_t>(*ds) + 0x10000) {
+            // (its frame seen through DS: an application's stack is in its data segment, SS == DS, so `lea ax, [bp-6]` handed on is a near
+            // pointer its callee writes through DS. The run's stack is a segment of its own, from FFF0h down, and the place written is past the
+            // data, where each build's frame puts the local -- WRITE's DialogCharFormats cleared 0FFA2h in the original and 0FF9Ch in its C, whose
+            // frame saves SI and DI before its locals)
+            continue;
         } else if (gdt_low <= w.address && w.address < gdt_high) {
             // (the processor marking a descriptor accessed as a selector is loaded -- `lds si, p` sets a bit at GDT+400h for selector 400h -- is not the
             // function's doing: GDI's sub_9_1110 loads DS before a loop that does not run; its C loads nothing)

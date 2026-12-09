@@ -37,7 +37,7 @@ Two other jobs are also under way:
 | Simple steps for adding a platform | Working. Platforms are still built into CodeBreaker, not loaded as plug-ins | [Adding a platform](adding-a-platform.md) |
 | SDK for other programs | Working and still growing | [SDK](../sdk/README.md) |
 | Clear names that don't change how a program behaves | Functions work. Parameters and local names are still missing | [Names](../guides/naming.md) |
-| Linux support | Experimental, and not tested with 3.0.0 | [Linux](../guides/linux.md) |
+| Linux support | Experimental. GitHub builds and tests every change on Ubuntu 24.04. Releases are Windows only | [Linux](../guides/linux.md) |
 | Every games console | Many work, with limits | [Platforms](../guides/platforms.md) |
 | C# from .NET programs, without needing .NET or ILSpy | Working | [.NET](../design/dotnet.md) |
 
@@ -79,7 +79,7 @@ why. The [language scoreboard](../design/languages.md#scoreboard) shows each lan
 
 ### Linux
 
-Everything that makes sense on Linux should work as it does on Windows, with GitHub building and testing it there. The app's window needs
+Everything that makes sense on Linux should work as it does on Windows. GitHub already builds and tests it there. The app's window needs
 Windows.
 
 ## How work gets finished

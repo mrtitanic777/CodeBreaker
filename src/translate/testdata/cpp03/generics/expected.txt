@@ -1,13 +1,13 @@
 generics|03|desugar	4
 generics|03|0|body|Generics.max	["JObject best = xs.get(0);", "for (Iterator* cbj_it1 = xs.iterator(); cbj_it1->hasNext(); ) {", "\tJObject x = cbj_it1->next();", "\tif(x.compareTo(best) > 0) {", "\t\tbest = x;", "\t}", "}", "return best;"]
-generics|03|1|body|Generics.countMatching	["int n = 0;", "for (Iterator* cbj_it2 = xs.iterator(); cbj_it2->hasNext(); ) {", "\tJObject x = cbj_it2->next();", "\tif(p.test(x)) {", "\t\tn++;", "\t}", "}", "return n;"]
-generics|03|2|body|Generics.boxed	null
-generics|03|3|body|Generics.pairText	["Pair<int, JavaString> p = Pair<int, JavaString>(a, b);", "JavaString cbj_o1 = JavaString();", "JObject cbj_o2 = JObject();", "return (cbj_o1 = p.swap().toString(), cbj_o2 = p.first(), (JCat() + cbj_o1 + cbj_o2));"]
-generics|03|4|body|Generics.maxOf	["JList<int> xs = JList<int>();", "xs.add(a);", "xs.add(b);", "xs.add(a ^ b);", "return Generics::max(xs);"]
+generics|03|1|body|Generics.countMatching	["int n = 0;", "for (Iterator* cbj_it2 = xs.iterator(); cbj_it2->hasNext(); ) {", "\tJObject x = cbj_it2->next();", "\tif(p->test(x)) {", "\t\tn++;", "\t}", "}", "return n;"]
+generics|03|2|body|Generics.boxed	["Box* b = new Box(v);", "b->set((b->get()).intValue() + 1);", "struct cbjLambda1 : public Function<int, JavaString> {", "\tJavaString apply(int x) {", "\t\treturn (JCat() + \"n\" + x);", "\t}", "};", "Box* s = b->map(new cbjLambda1());", "int cbj_o1 = 0;", "int cbj_o2 = 0;", "return (cbj_o1 = JavaString(s->get()).length(), cbj_o2 = (b->get()).intValue(), cbj_o1 + cbj_o2);"]
+generics|03|3|body|Generics.pairText	["Pair* p = new Pair(a, b);", "JavaString cbj_o1 = JavaString();", "int cbj_o2 = 0;", "return (cbj_o1 = p->swap()->toString(), cbj_o2 = (p->first_()).intValue(), (JCat() + cbj_o1 + cbj_o2));"]
+generics|03|4|body|Generics.maxOf	["JList<int> xs = JList<int>();", "xs.add(a);", "xs.add(b);", "xs.add(a ^ b);", "return (Generics::max(xs)).intValue();"]
 generics|03|5|body|Generics.maxWord	null
-generics|03|6|body|Generics.stackSum	["Stack<int> st = Stack<int>();", "for (int i = 0; i < n % 40; i++) {", "\tst.push(i * i);", "}", "int sum = 0;", "for (Iterator* cbj_it3 = st.iterator(); cbj_it3->hasNext(); ) {", "\tint v = (cbj_it3->next()).intValue();", "\tsum = sum * 3 + v;", "}", "return sum;"]
-generics|03|7|body|Generics.visit	null
-generics|03|8|body|Generics.hits	null
+generics|03|6|body|Generics.stackSum	["Stack* st = new Stack();", "for (int i = 0; i < n % 40; i++) {", "\tst->push(i * i);", "}", "int sum = 0;", "for (Iterator* cbj_it3 = st->iterator(); cbj_it3->hasNext(); ) {", "\tint v = (cbj_it3->next()).intValue();", "\tsum = sum * 3 + v;", "}", "return sum;"]
+generics|03|7|body|Generics.visit	["struct cbjAnon1 : public Visitor {", "\tJObject visitNumber(int k) {", "\t\treturn (JCat() + \"#\" + k);", "\t}", "\tJObject visitText(const JavaString& s) {", "\t\treturn (JCat() + \"'\" + s + \"'\");", "\t}", "};", "Visitor* v = new cbjAnon1();", "return (n % 2 == 0 ? JavaString(v->visitNumber(n)) : JavaString(v->visitText(JavaString(((JCat() + \"t\" + n))._s))));"]
+generics|03|8|body|Generics.hits	["Counter* a = new Counter(this);", "Counter* b = new Counter(this);", "for (int i = 0; i < n % 30; i++) {", "\ta->hit();", "\tif(i % 3 == 0) {", "\t\tb->hit();", "\t}", "}", "return a->count * 100 + b->count + this->total * 10000;"]
 generics|03|9|body|Generics.innerHits	["return (new Generics())->hits(n);"]
 generics|03|10|body|Generics.main	null
 generics|03|11|ctor0|Generics.False	["super", null, []]
@@ -16,27 +16,81 @@ generics|03|13|field_init|Generics.total	null
 generics|03|14|array_items|Generics.total	null
 generics|03|15|instance_inits|Generics	[]
 generics|03|16|static_blocks|Generics	[]
-generics|03|17|body|NoSuchClass	null
-generics|03|18|field_init|nofield	null
-generics|03|19|array_items|nofield	null
-generics|03|20|enum_args|noconst	null
-generics|03|21|ctor|NoSuchClass	null
-generics|03|22|field_init|NoSuchClass	null
-generics|03|23|array_items|NoSuchClass	null
-generics|03|24|enum_args|NoSuchClass	null
-generics|03|25|instance_inits|NoSuchClass	null
-generics|03|26|static_blocks|NoSuchClass	null
-generics|03|counts	[6, 2, {"a member type": 5, "expression": 1, "library": 2, "anonymous": 2, "not found": 1, "ctor not found": 1}, {"a member type (Box): a generic class, which C++03 does not write": 1, "a member type (Pair): a record, which C++03 does not write": 1, "a member type (Visitor): a generic class, which C++03 does not write": 1, "a member type (Stack): a generic class, which C++03 does not write": 1, "a member type (Counter): an inner class (it holds its outer instance), which C++03 does not write": 1, "expression Lambda": 1, "library static call List.of": 2, "anonymous or inner class": 2}, ["Generics"]]
+generics|03|17|ctor|Box.False	["super", null, ["this->value = value;"]]
+generics|03|18|ctor|Box.True	["super", null, ["this->value = value;"]]
+generics|03|19|body|Box.get	["return this->value;"]
+generics|03|20|body|Box.set	["this->value = v;"]
+generics|03|21|body|Box.map	["return new Box(f->apply(this->value));"]
+generics|03|22|ctor0|Box.False	null
+generics|03|23|ctor0|Box.True	null
+generics|03|24|field_init|Box.value	null
+generics|03|25|array_items|Box.value	null
+generics|03|26|instance_inits|Box	[]
+generics|03|27|static_blocks|Box	[]
+generics|03|28|body|Pair.swap	["return new Pair(this->second, this->first);"]
+generics|03|29|ctor|Pair.False	["super", null, ["this->first = first;", "this->second = second;"]]
+generics|03|30|ctor|Pair.True	["super", null, ["this->first = first;", "this->second = second;"]]
+generics|03|31|body|Pair.first	["return this->first;"]
+generics|03|32|body|Pair.second	["return this->second;"]
+generics|03|33|body|Pair.toString	["return (JCat() + \"Pair[\" + \"first=\" + this->first + \", second=\" + this->second + \"]\");"]
+generics|03|34|body|Pair.hashCode	["int h = 0;", "h = 31 * h + Objects::hashCode(this->first);", "h = 31 * h + Objects::hashCode(this->second);", "return h;"]
+generics|03|35|body|Pair.equals	["if(!((o).is<Pair>())) {", "\treturn false;", "}", "Pair* that = (Pair*)o;", "return Objects::equals(this->first, that->first) && Objects::equals(this->second, that->second);"]
+generics|03|36|ctor0|Pair.False	null
+generics|03|37|ctor0|Pair.True	null
+generics|03|38|field_init|Pair.first	null
+generics|03|39|array_items|Pair.first	null
+generics|03|40|field_init|Pair.second	null
+generics|03|41|array_items|Pair.second	null
+generics|03|42|instance_inits|Pair	[]
+generics|03|43|static_blocks|Pair	[]
+generics|03|44|body|Visitor.visitNumber	null
+generics|03|45|body|Visitor.visitText	null
+generics|03|46|ctor0|Visitor.False	null
+generics|03|47|ctor0|Visitor.True	null
+generics|03|48|instance_inits|Visitor	[]
+generics|03|49|static_blocks|Visitor	[]
+generics|03|50|body|Stack.push	["this->items.add(t);"]
+generics|03|51|body|Stack.pop	["if(this->items.isEmpty()) {", "\tthrow new NoSuchElementException(\"empty stack\");", "}", "return this->items.remove(this->items.size() - 1);"]
+generics|03|52|body|Stack.isEmpty	["return this->items.isEmpty();"]
+generics|03|53|body|Stack.iterator	null
+generics|03|54|ctor0|Stack.False	["super", null, []]
+generics|03|55|ctor0|Stack.True	["super", null, []]
+generics|03|56|field_init|Stack.items	"JList<JObject>()"
+generics|03|57|array_items|Stack.items	null
+generics|03|58|instance_inits|Stack	["this->items = JList<JObject>();"]
+generics|03|59|static_blocks|Stack	[]
+generics|03|60|body|Counter.hit	["this->count++;", "this->cbj_outer->total++;"]
+generics|03|61|ctor|Counter.False	["super", null, ["this->cbj_outer = cbj_outer;"]]
+generics|03|62|ctor|Counter.True	["super", null, ["this->cbj_outer = cbj_outer;"]]
+generics|03|63|ctor0|Counter.False	["super", null, ["this->cbj_outer = cbj_outer;"]]
+generics|03|64|ctor0|Counter.True	["super", null, ["this->cbj_outer = cbj_outer;"]]
+generics|03|65|field_init|Counter.count	null
+generics|03|66|array_items|Counter.count	null
+generics|03|67|field_init|Counter.cbj_outer	null
+generics|03|68|array_items|Counter.cbj_outer	null
+generics|03|69|instance_inits|Counter	[]
+generics|03|70|static_blocks|Counter	[]
+generics|03|71|body|NoSuchClass	null
+generics|03|72|field_init|nofield	null
+generics|03|73|array_items|nofield	null
+generics|03|74|enum_args|noconst	null
+generics|03|75|ctor|NoSuchClass	null
+generics|03|76|field_init|NoSuchClass	null
+generics|03|77|array_items|NoSuchClass	null
+generics|03|78|enum_args|NoSuchClass	null
+generics|03|79|instance_inits|NoSuchClass	null
+generics|03|80|static_blocks|NoSuchClass	null
+generics|03|counts	[22, 12, {"library": 2, "ctor not found": 7, "no": 2, "an": 1, "not found": 1}, {"library static call List.of": 2, "no body": 2, "an anonymous class of the library's generic Iterator": 1}, ["Box", "Counter", "Generics", "Pair", "Stack", "Visitor"]]
 generics|03|ledger	[]
 generics|17|0|body|Generics.max	["JObject best = xs.get(0);", "for (JObject x : xs) {", "\tif(x.compareTo(best) > 0) {", "\t\tbest = x;", "\t}", "}", "return best;"]
-generics|17|1|body|Generics.countMatching	["int n = 0;", "for (JObject x : xs) {", "\tif(p.test(x)) {", "\t\tn++;", "\t}", "}", "return n;"]
-generics|17|2|body|Generics.boxed	null
-generics|17|3|body|Generics.pairText	["Pair<int, JavaString> p = Pair<int, JavaString>(a, b);", "JavaString cbj_o1 = JavaString();", "JObject cbj_o2 = JObject();", "return (cbj_o1 = p.swap().toString(), cbj_o2 = p.first(), (JCat() + cbj_o1 + cbj_o2));"]
-generics|17|4|body|Generics.maxOf	["JList<int> xs = JList<int>();", "xs.add(a);", "xs.add(b);", "xs.add(a ^ b);", "return Generics::max(xs);"]
+generics|17|1|body|Generics.countMatching	["int n = 0;", "for (JObject x : xs) {", "\tif(p->test(x)) {", "\t\tn++;", "\t}", "}", "return n;"]
+generics|17|2|body|Generics.boxed	["auto* b = new Box(v);", "b->set((b->get()).intValue() + 1);", "struct cbjLambda1 : public Function<int, JavaString> {", "\tJavaString apply(int x) {", "\t\treturn (JCat() + \"n\" + x);", "\t}", "};", "Box* s = b->map(new cbjLambda1());", "int cbj_o1 = 0;", "int cbj_o2 = 0;", "return (cbj_o1 = JavaString(s->get()).length(), cbj_o2 = (b->get()).intValue(), cbj_o1 + cbj_o2);"]
+generics|17|3|body|Generics.pairText	["auto* p = new Pair(a, b);", "JavaString cbj_o1 = JavaString();", "int cbj_o2 = 0;", "return (cbj_o1 = p->swap()->toString(), cbj_o2 = (p->first_()).intValue(), (JCat() + cbj_o1 + cbj_o2));"]
+generics|17|4|body|Generics.maxOf	["JList<int> xs = JList<int>();", "xs.add(a);", "xs.add(b);", "xs.add(a ^ b);", "return (Generics::max(xs)).intValue();"]
 generics|17|5|body|Generics.maxWord	null
 generics|17|6|body|Generics.stackSum	null
-generics|17|7|body|Generics.visit	null
-generics|17|8|body|Generics.hits	null
+generics|17|7|body|Generics.visit	["struct cbjAnon1 : public Visitor {", "\tJObject visitNumber(int k) {", "\t\treturn (JCat() + \"#\" + k);", "\t}", "\tJObject visitText(const JavaString& s) {", "\t\treturn (JCat() + \"'\" + s + \"'\");", "\t}", "};", "Visitor* v = new cbjAnon1();", "return (n % 2 == 0 ? JavaString(v->visitNumber(n)) : JavaString(v->visitText(JavaString(((JCat() + \"t\" + n))._s))));"]
+generics|17|8|body|Generics.hits	["auto* a = new Counter(this);", "auto* b = new Counter(this);", "for (int i = 0; i < n % 30; i++) {", "\ta->hit();", "\tif(i % 3 == 0) {", "\t\tb->hit();", "\t}", "}", "return a->count * 100 + b->count + this->total * 10000;"]
 generics|17|9|body|Generics.innerHits	["return (new Generics())->hits(n);"]
 generics|17|10|body|Generics.main	null
 generics|17|11|ctor0|Generics.False	["super", null, []]
@@ -45,15 +99,69 @@ generics|17|13|field_init|Generics.total	null
 generics|17|14|array_items|Generics.total	null
 generics|17|15|instance_inits|Generics	[]
 generics|17|16|static_blocks|Generics	[]
-generics|17|17|body|NoSuchClass	null
-generics|17|18|field_init|nofield	null
-generics|17|19|array_items|nofield	null
-generics|17|20|enum_args|noconst	null
-generics|17|21|ctor|NoSuchClass	null
-generics|17|22|field_init|NoSuchClass	null
-generics|17|23|array_items|NoSuchClass	null
-generics|17|24|enum_args|NoSuchClass	null
-generics|17|25|instance_inits|NoSuchClass	null
-generics|17|26|static_blocks|NoSuchClass	null
-generics|17|counts	[5, 2, {"a member type": 5, "expression": 1, "library": 1, "for-each": 2, "anonymous": 2, "not found": 1, "ctor not found": 1}, {"a member type (Box): a generic class, which C++03 does not write": 1, "a member type (Pair): a record, which C++03 does not write": 1, "a member type (Visitor): a generic class, which C++03 does not write": 1, "a member type (Stack): a generic class, which C++03 does not write": 1, "a member type (Counter): an inner class (it holds its outer instance), which C++03 does not write": 1, "expression Lambda": 1, "library static call List.of": 1, "for-each over Stack<int>": 1, "anonymous or inner class": 2, "for-each over Stack<JavaString>": 1}, ["Generics"]]
+generics|17|17|ctor|Box.False	["super", null, ["this->value = value;"]]
+generics|17|18|ctor|Box.True	["super", null, ["this->value = value;"]]
+generics|17|19|body|Box.get	["return this->value;"]
+generics|17|20|body|Box.set	["this->value = v;"]
+generics|17|21|body|Box.map	["return new Box(f->apply(this->value));"]
+generics|17|22|ctor0|Box.False	null
+generics|17|23|ctor0|Box.True	null
+generics|17|24|field_init|Box.value	null
+generics|17|25|array_items|Box.value	null
+generics|17|26|instance_inits|Box	[]
+generics|17|27|static_blocks|Box	[]
+generics|17|28|body|Pair.swap	["return new Pair(this->second, this->first);"]
+generics|17|29|ctor|Pair.False	["super", null, ["this->first = first;", "this->second = second;"]]
+generics|17|30|ctor|Pair.True	["super", null, ["this->first = first;", "this->second = second;"]]
+generics|17|31|body|Pair.first	["return this->first;"]
+generics|17|32|body|Pair.second	["return this->second;"]
+generics|17|33|body|Pair.toString	["return (JCat() + \"Pair[\" + \"first=\" + this->first + \", second=\" + this->second + \"]\");"]
+generics|17|34|body|Pair.hashCode	["int h = 0;", "h = 31 * h + Objects::hashCode(this->first);", "h = 31 * h + Objects::hashCode(this->second);", "return h;"]
+generics|17|35|body|Pair.equals	["if(!((o).is<Pair>())) {", "\treturn false;", "}", "auto* that = (Pair*)o;", "return Objects::equals(this->first, that->first) && Objects::equals(this->second, that->second);"]
+generics|17|36|ctor0|Pair.False	null
+generics|17|37|ctor0|Pair.True	null
+generics|17|38|field_init|Pair.first	null
+generics|17|39|array_items|Pair.first	null
+generics|17|40|field_init|Pair.second	null
+generics|17|41|array_items|Pair.second	null
+generics|17|42|instance_inits|Pair	[]
+generics|17|43|static_blocks|Pair	[]
+generics|17|44|body|Visitor.visitNumber	null
+generics|17|45|body|Visitor.visitText	null
+generics|17|46|ctor0|Visitor.False	null
+generics|17|47|ctor0|Visitor.True	null
+generics|17|48|instance_inits|Visitor	[]
+generics|17|49|static_blocks|Visitor	[]
+generics|17|50|body|Stack.push	["this->items.add(t);"]
+generics|17|51|body|Stack.pop	["if(this->items.isEmpty()) {", "\tthrow new NoSuchElementException(\"empty stack\");", "}", "return this->items.remove(this->items.size() - 1);"]
+generics|17|52|body|Stack.isEmpty	["return this->items.isEmpty();"]
+generics|17|53|body|Stack.iterator	null
+generics|17|54|ctor0|Stack.False	["super", null, []]
+generics|17|55|ctor0|Stack.True	["super", null, []]
+generics|17|56|field_init|Stack.items	"JList<JObject>()"
+generics|17|57|array_items|Stack.items	null
+generics|17|58|instance_inits|Stack	["this->items = JList<JObject>();"]
+generics|17|59|static_blocks|Stack	[]
+generics|17|60|body|Counter.hit	["this->count++;", "this->cbj_outer->total++;"]
+generics|17|61|ctor|Counter.False	["super", null, ["this->cbj_outer = cbj_outer;"]]
+generics|17|62|ctor|Counter.True	["super", null, ["this->cbj_outer = cbj_outer;"]]
+generics|17|63|ctor0|Counter.False	["super", null, ["this->cbj_outer = cbj_outer;"]]
+generics|17|64|ctor0|Counter.True	["super", null, ["this->cbj_outer = cbj_outer;"]]
+generics|17|65|field_init|Counter.count	null
+generics|17|66|array_items|Counter.count	null
+generics|17|67|field_init|Counter.cbj_outer	null
+generics|17|68|array_items|Counter.cbj_outer	null
+generics|17|69|instance_inits|Counter	[]
+generics|17|70|static_blocks|Counter	[]
+generics|17|71|body|NoSuchClass	null
+generics|17|72|field_init|nofield	null
+generics|17|73|array_items|nofield	null
+generics|17|74|enum_args|noconst	null
+generics|17|75|ctor|NoSuchClass	null
+generics|17|76|field_init|NoSuchClass	null
+generics|17|77|array_items|NoSuchClass	null
+generics|17|78|enum_args|NoSuchClass	null
+generics|17|79|instance_inits|NoSuchClass	null
+generics|17|80|static_blocks|NoSuchClass	null
+generics|17|counts	[21, 12, {"library": 1, "for-each": 2, "ctor not found": 7, "no": 2, "an": 1, "not found": 1}, {"library static call List.of": 1, "for-each over Stack*": 2, "no body": 2, "an anonymous class of the library's generic Iterator": 1}, ["Box", "Counter", "Generics", "Pair", "Stack", "Visitor"]]
 generics|17|ledger	[]

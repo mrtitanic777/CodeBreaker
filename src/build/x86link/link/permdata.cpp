@@ -1058,18 +1058,6 @@ void CleanPermData(Link& link)
 {
     PermState &st = perm_state();
 
-#ifdef DEVBUILD
-    if( (link.LinkFlags & LF_INC_LINK_FLAG) == 0 ) {
-        CarveVerifyAllGone( link.CarveLeader, "seg_leader" );
-        CarveVerifyAllGone( link.CarveModEntry, "mod_entry" );
-        CarveVerifyAllGone( link.CarveDLLInfo, "dll_sym_info" );
-        CarveVerifyAllGone( link.CarveExportInfo, "entry_export" );
-        CarveVerifyAllGone( link.CarveSymbol, "symbol" );
-        CarveVerifyAllGone( link.CarveSegData, "segdata" );
-        CarveVerifyAllGone( link.CarveClass, "class_entry" );
-        CarveVerifyAllGone( link.CarveGroup, "group_entry" );
-    }
-#endif
     if( link.LinkState & LS_LINK_ERROR ) {
         QDelete(link,  link.IncFileName );
     }

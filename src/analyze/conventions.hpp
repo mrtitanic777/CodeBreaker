@@ -66,6 +66,7 @@ struct Fact {
     std::int64_t locals = 0;
     std::vector<std::string> saved;                  // callee-saved registers it pushes
     std::optional<ResultKind> result;
+    std::int64_t float_bytes = 0;                    // result Float: 4 (a float) or 8 (a double), by the last load before its returns
     std::int64_t callers_use = 0, callers_ignore = 0;   // what the callers do with a result: the evidence for `result`
     std::int64_t loops = 0;                          // branches back to or before themselves
     std::vector<std::string> string_ops;             // copy fill scan compare load, sorted

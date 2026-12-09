@@ -116,7 +116,7 @@ CB_TEST("java.types.generics_and_raw_containers", [] {
     CB_CHECK_EQ(r.field_type(ty("List", 0, {ty("ItemStack")})), "JList<ItemStack*>");
     CB_CHECK_EQ(r.field_type(ty("List", 0, {ty("int")})), "JList<int>");
     CB_CHECK_EQ(r.field_type(ty("HashMap", 0, {ty("String"), ty("Item")})), "JMap<JavaString, Item*>");
-    CB_CHECK_EQ(r.field_type(ty("List", 0, {ty("List", 0, {ty("Block")})})), "JList<JList<Block*>>");
+    CB_CHECK_EQ(r.field_type(ty("List", 0, {ty("List", 0, {ty("Block")})})), "JList<JList<Block*> >");
     CB_CHECK_EQ(r.field_type(ty("List")), "JList<JObject>");
     CB_CHECK_EQ(r.field_type(ty("HashMap")), "JMap<JObject, JObject>");
     CB_CHECK_EQ(r.field_type(ty("TreeMap")), "JMap<JObject, JObject>");

@@ -96,7 +96,7 @@ Each target language has one emitter, plus one **rule set** per source language.
   which runtime holds the rest.
 
 Back ends and rule sets are registered in `src/translate/registry.cpp` and `src/translate/backends/registration.cpp`. A route exists
-only when a front end for the source and a back end for the target are both registered, so no table of pairs exists anywhere.
+only when a front end for the source and a back end for the target are both registered, so no hand-kept table of pairs exists. A file-level path also needs a runner in `translate_file.cpp`.
 
 | Target | Emitter | Takes (rule sets) |
 |---|---|---|
@@ -106,7 +106,8 @@ only when a front end for the source and a back end for the target are both regi
 | C# | ILSpy's syntax builder over L2 (`dotnet/decompiler/csharp`) | C#, Java, C |
 | Java | `backends/java` (C and C++); `backends/java_l2` | C, C#, Python |
 | Go, Rust | `go_emit`, `rust_emit` | Java, C, C# |
-| Pascal, VB.NET, Objective-C, Swift, D, Fortran, Ada, Zig | One `*_l2` emitter each | Java, C#, C |
+| Pascal, VB.NET, Objective-C, Swift, D | One `*_l2` emitter each | Java, C#, C |
+| Fortran, Ada, Zig | `proc_l2`: one emitter with a dialect each | Java, C#, C |
 | Kotlin, Scala | `kotlin_l2`, `scala_l2` | Java, C# |
 | F#, VB6 | `fsharp_l2`, `vb6_l2` | C#, C |
 
@@ -449,18 +450,18 @@ A target is supported when a path joins the source to it and its tools are prese
 - **Only success:** `Agrees`. A translation that does not agree is never handed over: the conversion fails and leaves nothing.
 - **Declined:** a construct a front end or back end declines is "cannot translate yet", with the construct named.
 - **Listing:** `codebreaker convert FILE --languages` lists the languages for a file with the reason for each it cannot write.
-- **Wired in 3.0.0:** eighteen pairs end to end. C to C#, Java, Go and Rust; C# to C, C++17, C#, Java, Go and Rust; Java to C, C++17,
+- **Wired (checked 2026-12-08 with `convert FILE --languages`):** eighteen pairs end to end. C to C#, Java, Go and Rust; C# to C, C++17, C#, Java, Go and Rust; Java to C, C++17,
   C#, Go and Rust; Python to C, C++17 and Java.
 
 ## Limits
 
 - **Pairs are partial.** Most back ends write the part of a language they can prove, and refuse the rest. The
   [scoreboard](languages.md#scoreboard) says how much.
-- **The C++03 path** (the Xbox 360 lane's writer) is the weakest: in the 2026-11-29 conformance run 8 of its 30 programs agreed, 6
-  were wrong and 16 did not compile. It was left alone because it belongs to the Java lane.
+- **The C++03 path** (the Xbox 360 lane's writer) belongs to the Java lane and writes with the Java front end's types. Its results are
+  in the [scoreboard](languages.md#scoreboard).
 - **A dynamic language** (Python) is translated only through the proved typed subset. `eval`, `exec` and runtime code loading would
   need an interpreter in the output and are not translated.
-- **The L2 core library `cb_l2` is gone** (removed in 3.0.0); its back ends run in the program on the typed tree.
+- **The old Python-valued `cb_l2` is gone.** The library named `cb_l2` today is the typed tree with the C and C++17 back ends.
 - **What is not measured again.** The Java, C and C# to C++ results in this page are dated; only the conformance suite is rerun, and
   the scoreboard says when it was last run.
 - **Needs toolchains** that are not in the repository: [not in the repository](../development/not-in-repo.md).

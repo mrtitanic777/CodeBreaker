@@ -25,8 +25,8 @@ const StrList kAwtVoid = {"setFocusable", "setSize", "repaint", "requestFocus", 
     "paint", "update", "doLayout", "invalidate", "revalidate", "pack"};
 
 // The methods every exception stub answers.
-const std::vector<Function> kExceptionMethods = {{"getMessage", "std::string", "std::string()"},
-    {"getLocalizedMessage", "std::string", "std::string()"}, {"toString", "std::string", "std::string()"}};
+const std::vector<Function> kExceptionMethods = {{"getMessage", "std::string", "_cbj_message"},
+    {"getLocalizedMessage", "std::string", "_cbj_message"}, {"toString", "std::string", "std::string()"}, {"getCause", "Throwable*", "_cbj_cause"}};
 
 }  // namespace
 
@@ -658,11 +658,11 @@ void Runtime::build_stubs() {
     add_canonical("InflaterInputStream.h");
     add_canonical("DeflaterOutputStream.h");
     add_canonical("ByteArrayInputStream.h");
-    add_class_stub("DataFormatException.h", {.name = "DataFormatException", .bases = {"Exception"}, .includes = {"Exception"}});
-    add_class_stub("NoSuchAlgorithmException.h", {.name = "NoSuchAlgorithmException", .bases = {"Exception"}, .includes = {"Exception"}});
+    add_class_stub("DataFormatException.h", exception_stub("DataFormatException", "Exception"));
+    add_class_stub("NoSuchAlgorithmException.h", exception_stub("NoSuchAlgorithmException", "Exception"));
     // javax.crypto, as early Alpha's multiplayer invite code uses it (a PBE cipher over the server address): no cipher -- the stream
     // reads nothing, so the code is "not valid", which the game handles (it catches and answers false)
-    add_class_stub("GeneralSecurityException.h", {.name = "GeneralSecurityException", .bases = {"Exception"}, .includes = {"Exception"}});
+    add_class_stub("GeneralSecurityException.h", exception_stub("GeneralSecurityException", "Exception"));
     add_class_stub("Cipher.h", {.name = "Cipher", .void_methods = {"init"}, .extra = {"static Cipher* getInstance(...) { return new Cipher(); }"}});
     add_class_stub("SecretKey.h", {.name = "SecretKey"});
     add_class_stub("SecretKeyFactory.h", {
@@ -699,7 +699,16 @@ void Runtime::build_stubs() {
         .forward_decls = {"Graphics"}});
     add_class_stub("LibraryLWJGLOpenAL.h", {.name = "LibraryLWJGLOpenAL"});
     add_class_stub("LibraryJavaSound.h", {.name = "LibraryJavaSound"});   // (early Indev registers it with SoundSystemConfig.addLibrary)
-    add_class_stub("Throwable.h", {.name = "Throwable", .void_methods = {"printStackTrace"}, .ret_methods = kExceptionMethods});
+    add_class_stub("Throwable.h", {.name = "Throwable",
+                                   .void_methods = {"printStackTrace"},
+                                   .ret_methods = kExceptionMethods,
+                                   .ctors = false,
+                                   .extra = {"JavaString _cbj_message;   // getMessage(): what the constructor was given",
+                                             "Throwable* _cbj_cause;", "Throwable() : _cbj_cause(0) {}",
+                                             "Throwable(const JavaString& message) : _cbj_message(message), _cbj_cause(0) {}",
+                                             "Throwable(const JavaString& message, Throwable* cause) : _cbj_message(message), _cbj_cause(cause) {}",
+                                             "Throwable(Throwable* cause) : _cbj_message(cause ? cause->getMessage() : JavaString()), _cbj_cause(cause) {}",
+                                             "Throwable(const JavaString& message, Throwable* cause, bool, bool) : _cbj_message(message), _cbj_cause(cause) {}"}});
     add_class_stub("URI.h", {
         .name = "URI",
         .ctors = false,

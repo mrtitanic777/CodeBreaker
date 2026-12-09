@@ -11,8 +11,8 @@ what stays assembly, and what is left to do. Related pages: [lessons from the 16
 
 | Question | Answer | When |
 |---|---|---|
-| What boots? | 22 rebuilt modules take Windows 95 from Setup to the desktop (`regress install`) | PASS on 2026-11-30, one run |
-| How much is C? | 808 of 8,727 functions (9%) of those 22 are built from C | Records of 2026-11-23 |
+| What boots? | 22 rebuilt modules take Windows 95 from Setup to the desktop (`regress install`) | PASS on 2026-11-30, one run. Not rerun since the 16-bit gate changes of 2026-12-05 to 12-07 |
+| How much is C? | 808 of 8,727 functions (9%) of those 22 are built from C | Records of 2026-11-23 (the build of 2026-11-30 has 812 C functions in the 15) |
 | How much is assembly? | 4,433 (51%) are called hand-written (a heuristic); 3,486 (40%) are compiled code shipped as instructions | Records of 2026-11-23 |
 | What has no C at all? | Setup's seven programs (3,174 compiled functions, all built as assembly) | Records of 2026-11-23 |
 | What about the rest? | About 1,150 more modules are in the tree as older decompiler output; none is rebuilt or run | Audit of 2026-11-27 |
@@ -40,14 +40,15 @@ Each run uses a fresh CD and a fresh copy of the prepared disk.
 
 | Gate | What is rebuilt | Pass means | Last recorded result |
 |---|---|---|---|
-| `regress all15` | the 15 modules of Setup's MINI.CAB | Setup's License Agreement page is on the screen | PASS, last run 2026-11-29 (5 min 2 s, one run) |
+| `regress all15` | the 15 modules of Setup's MINI.CAB | Setup's License Agreement page is on the screen | PASS on 2026-11-29 (5 min 2 s, one run, from the author's notes; no log in this checkout). The `regress setup` of 2026-11-30 also booted the 15 to the License page (57 s) |
 | `regress setup` | the 15, plus Setup's seven 16-bit programs | the same | PASS on 2026-11-30 (one run) |
-| `regress install` | all 22: Setup's wizard, the copy, FIX95CPU's disk, the restart, Windows finishing its setup | the desktop is on the screen | PASS on 2026-11-30 (one run; its boot part took 10 min) |
-| `vxd boot` | 12 drivers and `VMM32.VXD` | the desktop | PASS on 2026-10-28 ([drivers](vxd.md)) |
+| `regress install` | all 22: Setup's wizard, the copy, FIX95CPU's disk, the restart, Windows finishing its setup | the desktop is on the screen | PASS on 2026-11-30 (one run; its boot part took 10 min 6 s). Not rerun since the 16-bit gate changes of 2026-12-05 to 12-07 |
+| `vxd boot` | 12 drivers and `VMM32.VXD` | the desktop | PASS on 2026-10-28 ([drivers](vxd.md)); not repeated since |
 
 - **Released 1.0.0 (2026-11-14):** gated with two runs of each: all15 2 of 2, setup 2 of 2, install 2 of 2.
 - **The regression's rule is two runs.** Later work used one run per change to save machine time.
-- **The 2026-11-30 runs** (Setup and install) were release checks, made about 1:15 AM, before that day's later changes to 3.0.0.
+- **The 2026-11-30 runs** (Setup and install) were release checks, made between 12:11 AM and 12:51 AM, before that day's release commit.
+- **Not rerun since the 16-bit gate changes of 2026-12-05 to 12-07** (27dec56be, ca6ead34f and others). No `regress` result after 2026-11-30 is recorded.
 
 The screenshots below are from 2026-11-14.
 
@@ -113,7 +114,7 @@ The totals, all of 2026-11-23:
 | setup7 | 4,956 | 0 | 1,782 (36%) | 3,174 (102 with no C compiled) |
 | install (22) | 8,727 | 808 (9%) | 4,433 (51%) | 3,486 (40%) |
 
-Of all15's 808 C functions, 138 (17%) have a real name.
+Of all15's 808 C functions, 138 (17%) have a real name (as of 2026-11-23).
 
 <details>
 <summary>Per-module table, 22 modules, 2026-11-23</summary>
@@ -211,7 +212,7 @@ afterwards still read "shell" in it.
 | `raw-compiles` | 130 | function bodies; every `.c` compiles with OpenWatcom as it stands |
 | `raw-no-compile` | 488 | function bodies; at least one file does not compile |
 | `shell` | 303 | a `.c` of globals and cross-reference comments only, no function body |
-| `vendored-original` | 21 | `msdos/`: the real MS-DOS 6.0 source rebased to 7.10, not a reconstruction |
+| `vendored-original` | 21 | `msdos/`: MS-DOS source rebased to 7.10, not a reconstruction. Its origin and licence are not stated here |
 | `no-source` | 6 | comm/ras, drivers/_root, print/HPVRES, shell/MORICONS, vmm32/_root, vnet/_root |
 | **all** | **1,172** | 1,126 map to a corpus binary |
 
@@ -253,8 +254,8 @@ engine's output, not patching them, is the fix.
 
 ### How well the engine's C behaves, by function store
 
-`design/codebreaker/functions.sqlite`, judged 2026-11-20 and 21, 1,149 modules, on the current verifier profile. These are verdicts
-on the engine's candidates, not on the tree's committed C.
+`design/codebreaker/functions.sqlite` (in the Windows95 repository, not in this one), judged 2026-11-20 and 21, 1,149 modules, on the
+verifier profile of that date. These are verdicts on the engine's candidates, not on the tree's committed C.
 
 > [!WARNING]
 > An older verifier passed 41% of bodies it should have rejected (found 2026-10-12), so older "verified" numbers are void.
@@ -282,9 +283,10 @@ For the boot modules, verified of judged:
 The two small ones: LZEXPAND 54 of 92, VER 30 of 62.
 
 - **Against the original:** whole-export runs (the ledger `BEHAVIOR.csv`, 2026-10, Win16 modules only) tested 4,414 exports and
-  found 174 equivalent (3.9%). No PE module was tested.
+  found 174 equivalent (3.9%). No PE module was tested. This is an October figure from the old verifier: treat it as void, like the
+  other numbers from before the fix of 2026-10-12.
 - **Tree C:** nothing outside the 22 modules has been run by building the tree's own C.
-- **Drivers:** the 222 drivers re-assemble byte for byte (903 of 903 objects) and 13 of them booted rebuilt: see [drivers](vxd.md).
+- **Drivers:** the 222 drivers re-assemble byte for byte (903 of 903 objects) and 13 of them booted rebuilt on 2026-10-28: see [drivers](vxd.md).
 
 ## Which modules stay assembly, and why
 
@@ -293,7 +295,7 @@ The rule: hand-written assembly stays assembly. Reasons differ, and it matters w
 | What | How many | Why it is assembly |
 |---|---:|---|
 | Windows 95's 222 drivers | 222 modules | written in assembly with the driver kit's macros: the right language |
-| MS-DOS 6.0 source | 21 modules | the real source, vendored |
+| MS-DOS source | 21 modules | the source as vendored in the Windows95 repository; its origin and licence are not stated here |
 | The real-mode boot chain (IO.SYS, COMMAND.COM and others) | — | annotated assembly in the Windows95 repository's `design/recon/` |
 | Boot-set functions the `origin` check calls hand-written | 4,433 of 8,727 | a classification by instruction shapes, not a recovered fact (see the note below) |
 | GDI's flat-thunk segments (36 and 38) | — | 32-bit assembly written by the thunk compiler: correct as assembly |
@@ -437,7 +439,7 @@ Totals the TSV reproduces:
 
 ## Limits
 
-- The 22 modules boot; the other 1,150 are in the tree as older decompiler output (most not self-contained, mostly unnamed) and are
+- The 22 modules boot (2026-11-30, one run each; not rerun since the 16-bit gate changes of 2026-12-05 to 12-07); the other 1,150 are in the tree as older decompiler output (most not self-contained, mostly unnamed) and are
   not rebuilt or run as part of anything.
 - Setup's seven programs have no C at all. 3,486 of the 22 modules' 8,727 functions (40%) are compiled code shipped as instructions.
 - The "hand assembly" count (4,433) is a heuristic.

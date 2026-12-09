@@ -3,7 +3,8 @@
 # The Ghidra fork
 
 Where the decompiler core in `src/decompile/engine` came from, and every change we made to it. This page is for provenance,
-licensing and rebasing onto a newer Ghidra; how the decompiler works is in [Decompiler](decompiler.md).
+licensing, the record of how its SLEIGH descriptions were checked, and rebasing onto a newer Ghidra; how the decompiler works is in
+[Decompiler](decompiler.md).
 
 ## At a glance
 
@@ -16,7 +17,7 @@ licensing and rebasing onto a newer Ghidra; how the decompiler works is in [Deco
 | Can IDs change? | No. Change IDs (`C1`, `L5`) are cited from the code and stay stable |
 
 **Jump to:** [Upstream and licence](#upstream-and-licence) · [Core changes](#changes-to-the-core) ·
-[Language file changes](#changes-to-the-language-files) · [Rebasing](#rebasing-onto-a-newer-upstream)
+[Language file changes](#changes-to-the-language-files) · [SLEIGH checks](#checking-the-sleigh-descriptions) · [Rebasing](#rebasing-onto-a-newer-upstream)
 
 ## Upstream and licence
 
@@ -29,9 +30,9 @@ Upstream is https://github.com/NationalSecurityAgency/ghidra, under the Apache L
 
 | Part | Upstream path | Base | State now |
 |---|---|---|---|
-| `core/cpp` | `Ghidra/Features/Decompiler/src/decompile/cpp` | **master `f0774b72f2` (2026-09-01), version 12.2-DEV**, cpp tree `c35e0406` | 236 files |
+| `core/cpp` | `Ghidra/Features/Decompiler/src/decompile/cpp` | **master `f0774b72f2` (2026-09-01), version 12.2-DEV**, cpp tree `c35e0406` | 200 files (the Ghidra-GUI protocol, console and BFD files, never built, removed 2026-12-08) |
 | zlib | `.../decompile/zlib` | Same commit, unchanged since 12.1 | Not vendored here: the engine links our `src/third_party/zlib` |
-| `languages/` | `Ghidra/Processors/{x86,PowerPC}/data/languages`, later more processors | **Release `Ghidra_12.1.3_build`** | 36 compiled `.sla` files; counts below are not redone |
+| `languages/` | `Ghidra/Processors/{x86,PowerPC}/data/languages`, later more processors | **Release `Ghidra_12.1.3_build`** | 38 compiled `.sla` files (2026-12-08); counts below are not redone |
 
 ### How the base was found
 
@@ -51,7 +52,7 @@ directory since 12.0 by how many files were byte-identical to ours, line endings
 > SLEIGH compiler. That works because the `.sla` format (`slaformat.cc/.hh`) did not change between the two. A rebase must check it
 > again and should recompile the `.sla` files with our compiler.
 
-On 2026-11-30, 31 files in `core/cpp` have a `CodeBreaker` comment. C1, C23 and C24 also change files whose comment does not say so
+On 2026-12-08, 30 files in `core/cpp` have a `CodeBreaker` comment. C1, C23 and C24 also change files whose comment does not say so
 (`action.cc`, `context.cc`, `semantics.cc`, `slgh_compile.cc/.hh`). Each C entry below names its files; **unnumbered changes** found
 in the source are listed after the C entries.
 
@@ -339,7 +340,7 @@ languages added or fixed since were committed without IDs: the `*exact` variants
 - **Files:** `src/x86/*.slaspec, *.sinc` (12.1.3's, now in the tree) and `x86.sla` built from them.
 - **What:** fixes found by checking the 16-bit corpus's instructions against Unicorn. `packflags` sets FLAGS bit 1 (`pushf` pushed 0);
   `AAD`/`AAM` set SF ZF PF from AL; `IRET`/`IRETD` unpack the flags they pop; `SHR`/`SHRD` set OF correctly.
-- **See:** [Decompiler](decompiler.md), "Checking the SLEIGH descriptions".
+- **See:** [Checking the SLEIGH descriptions](#checking-the-sleigh-descriptions), below.
 
 **L6: PowerPC description fixes**
 
@@ -427,6 +428,76 @@ languages added or fixed since were committed without IDs: the `*exact` variants
   16-bit push's stack pointer to ESP.
 - **Copies from the release:** `x86.ldefs`, `x86.opinion` and `x86gcc.cspec` differ from the base commit only because they are the
   12.1.3 release's copies. Master later added Swift and raised the x86 language version 4.8 to 4.9.
+
+## Checking the SLEIGH descriptions
+
+Every instruction the decompiler reads becomes p-code through a SLEIGH description. If a description is wrong, every later
+analysis is built on the wrong meaning, so descriptions were checked against a real processor's emulator (2026-10-18 to 2026-10-28).
+
+### The tools
+
+- **`pcodecheck.exe`** (`src/decompile/engine/pcodecheck.cc`, built beside `codebreaker.exe`) runs one instruction's p-code with the
+  core's own emulator from a given state (registers, flags, memory) and prints what it left. Cases come on stdin.
+  - Modes: `x86-16-real` (`segment() = base * 16 + offset`, as `x86-16-real.pspec` says), `x86-32-flat`, `ppc-be-64`, `6502`, each
+    also with `-lift` (the p-code, for the judge's path explorer) and `asm`.
+  - An operation the emulator has no meaning for (`in`, `out`, `int`, privileged ones) makes a case *untested*.
+- **A Python harness** took every distinct instruction form the corpus uses (mnemonic, operand kinds and sizes, prefixes).
+  - It tried up to 3 encodings of each, from 8 random states each.
+  - It ran each in Unicorn and through the p-code, and compared registers, flags (except those Intel leaves undefined), bytes
+    written and the next instruction.
+- **`sleigh.exe`** (target `sleigh`, built on request into `build`) is the core's own SLEIGH compiler:
+  `sleigh [options] x.slaspec [x.sla]` (`-a` scans a folder, `-y` writes the XML debug form).
+  - Unchanged, it compiles 12.1.3's `x86.slaspec` byte for byte to the `.sla` the decompiler shipped with.
+  - That became true once it could read a 64-bit constant on Windows (C10).
+
+### Results
+
+<details>
+<summary>Check runs, 4 rows, 2026-10-18 to 2026-10-28</summary>
+
+| Run (date) | Forms | Agree | Differ on purpose | Untested | Spec bugs fixed |
+|---|---:|---:|---:|---:|---|
+| x86-16, 16-bit corpus modules (2026-10-18) | 476 | 399 (395 before) | 9 | 68 | 4 (L5) |
+| x86-16, USER GDI KRNL386 VGA KEYBOARD of MINI.CAB (2026-10-28) | 470 | 393 | 10 | 67 | 1 (L9) |
+| x86-32 flat, KERNEL32 and GDI32 (2026-10-18) | 277 | 247 | 1 | 29 | 0 |
+| PowerPC, the Xbox 360 SDK's instructions (2026-10-19) | 279 | 233 (226 before) | 4 | 42 | 3 (L6) |
+
+</details>
+
+The 6502 description was checked against the chip's documentation: 151 instructions, all agree after the L8 fixes.
+
+### Description bugs the checks found
+
+The bugs are entries L5, L6, L9 and L10 above (`pushf`, `iret`, `aad`/`aam`, `shr`/`shrd`, the direct far `call`, `mtxer`/`mfxer`, `stwcx.`/`stdcx.`,
+`fctid`/`fctiw`, `lwarx`/`ldarx`).
+
+### Left on purpose
+
+The x86 items (AF, far `call`/`jmp`/`retf`, the address-size prefix) are under "Left on purpose in the x86 description" above. Also:
+
+- **Untested in 32-bit** besides `in`/`out`/`int`: what needs descriptor tables and a segment register's push.
+- **PowerPC differences:** `divwo.` (Unicorn keeps OV set after a division that does not overflow: a reference bug), `fctid` on an
+  exact tie (the processor rounds to even, p-code `round` away from zero), and accesses that wrap past 0xffffffff.
+- **PowerPC untested:** VMX vector ops, cache hints, `sync`, traps, `mtmsrd`, the time base.
+- **PowerPC reference:** Unicorn's PowerPC cannot have its machine state register set, so the reference ran in 32-bit mode with
+  floating point off. 64-bit and floating-point forms ran on CodeBreaker's own interpreter.
+
+### What exists today
+
+The Python scripts (`tools/sleigh_verify.py`, `sleigh_verify_ppc.py`, `sleigh_verify_6502.py`) and their reports are gone. The results
+above are kept with their dates and were not re-run for this page. What runs now:
+
+| What | How |
+|---|---|
+| x86 description against Unicorn, random instructions and programs | `build\cb_tests.exe --filter emulate.pcode_cpu.x86` |
+| The p-code emulator against Unicorn on a binary, after every instruction | `build\pcode_emucheck.exe unicorn <x86.sla> <16\|32> <binary> <steps>` (target `pcode_emucheck`, built on request) |
+| The translator never faults on any word of any description | `--filter emulate.pcode_translator` |
+| PowerPC lanes against the interpreter; PowerPC vector operations against a second model | `--filter emulate.pcode_cpu.ppc`, `--filter emulate.pcode_ops_ppc` |
+| VMX128's decode table and its generated `vmx128.sinc` | `--filter decompile.vmx128` |
+| The assembler as the reader's inverse on real code | `build\sleigh_asmcheck.exe <file.sla> <binary> <offset> <base> <count>` |
+
+`pcodecheck.exe` is still built and used (the judge's path explorer lifts through it), but nothing drives its run-one-instruction
+mode over a corpus any more.
 
 ## Rebasing onto a newer upstream
 

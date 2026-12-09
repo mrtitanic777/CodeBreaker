@@ -72,6 +72,13 @@ const NameSet& boxed_value_types() {
     return kSet;
 }
 
+const NameSet& functional_types() {
+    static const NameSet kSet = {
+        "BiConsumer", "BiFunction", "BiPredicate", "BinaryOperator", "Consumer", "Function", "IntBinaryOperator", "IntConsumer",
+        "IntFunction", "IntPredicate", "IntSupplier", "IntUnaryOperator", "Predicate", "Supplier", "ToIntFunction", "UnaryOperator"};
+    return kSet;
+}
+
 const NameSet& runtime_static_holders() {
     static const NameSet kSet = {
         "ARBMultitexture", "ARBOcclusionQuery", "ARBVertexBufferObject", "BufferUtils", "ByteOrder", "Charset", "Collections",
@@ -86,7 +93,7 @@ const NameSet& runtime_headers() {
         // (early Indev's level dialog and LWJGL context, early Alpha's multiplayer invite cipher)
         "JFileChooser", "JDialog", "Window", "FileNameExtensionFilter", "PixelFormat", "ContextAttribs", "Cipher", "CipherInputStream", "SecretKey",
         "SecretKeyFactory", "PBEKeySpec", "PBEParameterSpec", "GeneralSecurityException",
-        "ArrayIndexOutOfBoundsException", "BigInteger", "BindException", "BorderLayout", "BufferStrategy",
+        "ArithmeticException", "ArrayIndexOutOfBoundsException", "BigInteger", "BindException", "BorderLayout", "BufferStrategy",
         "BufferUtils", "BufferedImage", "BufferedInputStream", "BufferedOutputStream", "BufferedReader",
         "ByteArrayInputStream", "ByteArrayOutputStream", "ByteBuffer", "ByteOrder", "Calendar", "Canvas",
         "CardLayout", "Charset", "Class", "ClassCastException", "ClassNotFoundException", "Clipboard",
@@ -122,7 +129,7 @@ const NameSet& runtime_headers() {
 
 const NameSet& javart_statics() {
     static const NameSet kSet = {
-        "Arrays", "Boolean", "Byte", "Character", "Double", "Float", "Integer", "Long", "Short", "String",
+        "Arrays", "Boolean", "Byte", "Character", "Double", "Float", "Integer", "Long", "Objects", "Short", "String",
         "System"};
     return kSet;
 }

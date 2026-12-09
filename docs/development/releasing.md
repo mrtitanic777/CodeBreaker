@@ -33,7 +33,7 @@ tools\gate.cmd --full
 
 This builds CodeBreaker and runs every unit test, command case, SDK sample and screenshot check. Read the result at the end of the log, and
 compare any failures with `tests/exe_gate/known_failures.txt`. **Push only after you've read the passing result.** Then wait
-for GitHub's MSVC, Clang and GCC builds to finish.
+for all of GitHub's builds (MSVC, Clang, GCC and Linux) to finish.
 
 If the Windows 95 build has changed since it last passed, also start Windows 95 from the rebuilt modules. That build uses the code in
 `src/build`, `src/decompile`, `src/emulate/windows16*`, `src/verify/gate16*` and `config/build`, along with OpenWatcom.
@@ -79,7 +79,6 @@ This makes `build\release\CodeBreaker-X.Y.Z-win64.zip` from the **committed** so
 
 - the source, the `keys` folder or a program is missing
 - the package contains a `.key` file, or anything except the README in `keys`
-- the package contains the Xbox 360 runtime or its documents
 - the packaged program doesn't start
 
 Before you publish:

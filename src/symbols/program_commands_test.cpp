@@ -60,6 +60,18 @@ CB_TEST("symbols.program_commands.a_program_with_no_type_information_has_no_clas
     CB_CHECK(pc::classes_of(*program, env).classes.empty());
 });
 
+CB_TEST("symbols.program_commands.classes_of_a_32_bit_windows_program", [] {
+    // (decompile/testdata/native_cpp/zoo.cpp: Animal, Dog : Animal, Bird : Animal, Duck : Bird, Swimmer)
+    pc::Environment env;
+    env.config = config::Config::load(testing::data_path(".."));
+    const auto classes = pc::classes_of(testing::data_path("decompile/testdata/native_cpp/zoo_x86_O2.exe"), env);
+    for (const char* d : {".?AVAnimal@@", ".?AVDog@@", ".?AVBird@@", ".?AVDuck@@"}) CB_CHECK(classes.classes.contains(d));
+    CB_CHECK_EQ(classes.classes.find(".?AVDuck@@")->vtables.size(), std::size_t{2});
+    const std::string printed = testing::run_command(pc::classes_command(env), {fs::to_text(testing::data_path("decompile/testdata/native_cpp/zoo_x86_O2.exe"))});
+    CB_CHECK(printed.starts_with("zoo_x86_O2.exe: "));
+    CB_CHECK(printed.find("Duck") != std::string::npos);
+});
+
 CB_TEST("symbols.program_commands.classes_misuse_and_junk", [] {
     fs::ScopedTempDir dir{"cb-program-commands"};
     pc::Environment env;

@@ -33,7 +33,7 @@ Set them the same way in the runs you compare.
 | `CB_CALLER_RESULTS` | flag | Describe: take a callee's result from how its callers use it (on by default; 0 turns it off) |
 | `CB_CODE_DATA` | flag | Keep data read through CS inside its code segment in 16-bit C (on by default; 0 moves every such segment's code into the data) |
 | `CB_CONTINUE_UNIMPLEMENTED` | flag | Game runtime: go on after a call that is not implemented instead of stopping *(game runtime)* |
-| `CB_CPP_CHECK` | flag | Compile the decompiled C++ and keep only the functions that compile (on by default; 0 keeps them all raw) |
+| `CB_CPP_CHECK` | flag | Compile the decompiled C++ and move the functions that do not compile down a tier (on by default; 0 runs no compiler and moves nothing) |
 | `CB_CPP_TEXT` | flag | Write a C++ program through the C++ text writer instead of L2 |
 | `CB_C_FROM_L2` | flag | Decompiler policy: write the C from L2 instead of the engine's text |
 | `CB_DEVICE_SELECTOR` | text | Game runtime: which storage device the title's device selector picks *(game runtime)* |
@@ -70,7 +70,7 @@ Set them the same way in the runs you compare.
 | `CB_MEMORY_MB` | number | Decompiler engine: memory it may use, in MB (default 1536); a function that needs more is left undecompiled *(decompiler engine)* |
 | `CB_MIN_FREE_GB` | number | Smallest free disk space, in GB, a build waits for before it starts (overrides the setting) |
 | `CB_MOUSE_SENSITIVITY` | number | Game runtime: mouse sensitivity for the pad's right stick *(game runtime)* |
-| `CB_NATIVE_DOSEXEC` | flag | Run DOS programs on CodeBreaker's own DOS executive (on by default; 0 uses DOSBox) |
+| `CB_NATIVE_DOSEXEC` | flag | Run DOS programs on CodeBreaker's own DOS executive (on by default; 0 switches it off and the tools that need it say so; for tests of the fallback) |
 | `CB_NET_PORT_OFFSET` | number | Move the title's network ports up by this number (to run two copies on one computer) *(game runtime)* |
 | `CB_NO_CACHE` | flag | Do not read or write the build cache (results are the same, only slower; set it to rule the cache out) |
 | `CB_NO_CALL_OVERRIDES` | flag | Describe: ignore the recorded per-call overrides (set it to compare with and without them) |
@@ -85,8 +85,8 @@ Set them the same way in the runs you compare.
 | `CB_NO_RENDER` | flag | Game runtime: do not draw (the GPU commands are still read) *(game runtime)* |
 | `CB_PCODE_BLOCKS` | flag | The p-code emulator runs a block of instructions at a time (on by default; 0 steps one at a time) *(decompiler engine)* |
 | `CB_PCODE_EMU` | flag | Run the 6502 family on CodeBreaker's own p-code emulator (on by default; 0 or no uses the older per-chip emulators) |
-| `CB_PCODE_EXCEPT` | text | Xenon recompile: do not translate these PowerPC mnemonics (comma-separated) |
-| `CB_PCODE_ONLY` | text | Xenon recompile: translate only these PowerPC mnemonics (comma-separated); the p-code compare tests: the one function at this hex address |
+| `CB_PCODE_EXCEPT` | text | Xbox 360 recompile (xenon-recompile): do not translate these PowerPC mnemonics (comma-separated) |
+| `CB_PCODE_ONLY` | text | Xbox 360 recompile (xenon-recompile): translate only these PowerPC mnemonics (comma-separated); the p-code compare tests: the one function at this hex address |
 | `CB_PLAIN` | flag | Verify lanes: judge plainly, with no searches |
 | `CB_PORT_RULES` | text | Which port rewrite rules are on: a list of rule names, '-name' drops one (all are on by default) |
 | `CB_PROTOTYPES` | flag | Write function prototypes at the top of 16-bit C (on by default; 0 leaves them out) |
@@ -97,6 +97,7 @@ Set them the same way in the runs you compare.
 | `CB_STAGE_TAG` | text | Exact toolchains: a tag added to the names of staged build files |
 | `CB_STRUCTS` | flag | The decompiler engine recovers structures from memory accesses (0 turns it off) *(decompiler engine)* |
 | `CB_THREADS` | number | Decompiler engine: how many functions it works on at once (default 1) *(decompiler engine)* |
+| `CB_TIGHT_FRAME` | text | Module build: where a function rebuilt from C leaves room, the assembly after it moves up (on, the default), keeps its place (off), or moves up only in these segments (numbers, comma-separated) |
 | `CB_WCC` | text | Set to exe: run the real wcc.exe / wcc386.exe instead of CodeBreaker's own compiler |
 | `CB_WLINK` | text | Set to exe: run the real wlink.exe instead of CodeBreaker's own linker |
 | `CB_X360_CONVERTED` | path | XAM's own modules, recompiled: the dashboard's SystemUpdate/converted folder (Xbox 360 recompile tests) *(tests)* |
@@ -177,7 +178,6 @@ A tool, a folder or a file CodeBreaker would otherwise look for itself.
 | `REVOLUTION_SDK_ROOT` | path | The Wii (Revolution) SDK folder |
 | `RVL_ROOT` | path | The Wii (Revolution) SDK folder (the older name of REVOLUTION_SDK_ROOT) |
 | `SCE_PS3_ROOT` | path | The PlayStation 3 SDK folder (read when a game's SDK headers are needed) |
-| `SLEIGHHOME` | path | The folder of processor descriptions of the engine's stand-alone test programs *(decompiler engine)* |
 | `WT_DATA_ROOT` | path | A last-resort folder of corpus files, tried after CB_CORPUS_ROOT and the sibling corpus folder (an older name, still read) |
 | `XEDK` | path | The Xbox 360 SDK folder (read when a game's SDK headers are needed) |
 
@@ -188,7 +188,7 @@ The output is the same.
 | Variable | Type | Meaning |
 | --- | --- | --- |
 | `CB_ASYNC_SHADERS` | flag | Translate shaders on a background thread (on by default; 0 turns it off) *(game runtime)* |
-| `CB_BUILD_JOBS` | number | How many compile jobs a recompiled title's build runs at once (set for the build by CodeBreaker) |
+| `CB_BUILD_JOBS` | number | How many compile jobs a build runs at once: a recompiled title's build (set by CodeBreaker), and tools/build_linux.sh (default 8) |
 | `CB_BUILD_THREADS` | flag | Module build: build the modules on threads, not one process at a time |
 | `CB_DXC` | flag | Compile shaders with DXC (on by default; 0 uses the older compiler) *(game runtime)* |
 | `CB_GATE_JOBS` | number | How many gate cases run at once (default 8) *(helper program)* |

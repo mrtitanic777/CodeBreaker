@@ -31,21 +31,6 @@
 #pragma once   /* CodeBreaker: each header once (the directive layer includes them as C++ headers) */
 
 
-#if defined( USE_VIRTMEM )
-
-extern void ReadInfo( virt_mem, void *, virt_mem_size );
-extern void PutInfo( virt_mem, const void *, virt_mem_size );
-extern void CopyInfo( virt_mem, virt_mem, size_t );
-extern void WriteInfoLoad( virt_mem, virt_mem_size );
-extern void PutInfoNulls( virt_mem, virt_mem_size );
-extern bool CompareInfo( virt_mem, const void *, virt_mem_size );
-
-#define GET32INFO( v, b ) ReadInfo( v, &(b), sizeof( unsigned_32 ) )
-#define GET16INFO( v, b ) ReadInfo( v, &(b), sizeof( unsigned_16 ) )
-#define PUT32INFO( v, b ) PutInfo( v, &(b), sizeof( unsigned_32 ) )
-#define PUT16INFO( v, b ) PutInfo( v, &(b), sizeof( unsigned_16 ) )
-
-#else
 
 #define ReadInfo( v, b, l ) memcpy( b, v, l )
 #define PutInfo( v, b, l ) memcpy( v, b, l )
@@ -59,7 +44,6 @@ extern bool CompareInfo( virt_mem, const void *, virt_mem_size );
 #define PUT32INFO( v, b ) *((unsigned_32 *)(v)) = b
 #define PUT16INFO( v, b ) *((unsigned_16 *)(v)) = b
 
-#endif
 
 extern void     VirtMemInit( void );
 extern virt_mem AllocStg(Link& link,  virt_mem_size );

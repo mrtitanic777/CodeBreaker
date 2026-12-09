@@ -109,8 +109,8 @@ All done. The types, scanner, expressions and labels; the tables and the encoder
 directives, driver and `bin` format (the flat-image writers and the floppy); the preprocessor, MASM mode and the `obj` and `coff`
 formats (the Win16 idioms and VxD builds); and the removal of `native/nasm`, the setting and every child-process path.
 
-The scripts that made the generated tables (`gen_insns_table.py` and others) are kept in `tools/x86asm-generators`. They
-are not run by a build.
+The Python scripts that made the generated tables once (`gen_insns_table.py` and others) cannot run again (their NASM
+inputs are gone); they are kept at tag v3.0.0 in `docs/history/x86asm-generators`.
 
 ## x86link: the linker
 
@@ -173,7 +173,7 @@ built.
 
 ### Proof
 
-With `CB_WLINK_CAPTURE=<folder>` set (`src/build/capture`), every `wlink` run saves what it needs to be replayed:
+With `CB_WLINK_CAPTURE=<folder>` set (`src/build/capture.cpp`), every `wlink` run saves what it needs to be replayed:
 
 - its arguments and its link scripts;
 - every object and library it reads (found as `wlink` finds them), and the environment it reads;

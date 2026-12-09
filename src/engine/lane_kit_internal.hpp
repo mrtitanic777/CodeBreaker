@@ -75,6 +75,10 @@ public:
                                                                           const toolchain::watcom::OpenWatcom& openwatcom);
     // {function key: {name, library}} of a module's functions that belong to a runtime library.
     std::map<std::string, std::pair<std::string, std::string>> identify(const std::filesystem::path& module);
+    // The names the namer recovers for a module's functions that the module does not name itself (an accepted proposal, a named body, debug
+    // symbols): a decorated C++ name as its qualified name (Sexy::Widget::Draw). Neither an export's nor the runtime library's: those are named
+    // where they are described.
+    std::map<decompile::decompiler::Va, std::string> recovered_names(const std::filesystem::path& module);
 
 private:
     struct Impl;

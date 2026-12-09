@@ -83,8 +83,6 @@ const std::map<std::string, std::string>& env_test_own_readers() {
         {"decompile/engine/pcode_emulator.cc", "the decompiler engine's own program"},
         {"decompile/engine/sleigh_asmcheck.cc", "the decompiler engine's own program"},
         {"decompile/engine/sleigh_assembler.cc", "the decompiler engine's own program"},
-        {"decompile/engine/core/cpp/consolemain.cc", "the engine's stand-alone test program"},
-        {"decompile/engine/core/cpp/test.cc", "the engine's stand-alone test program"},
         {"formats/xex/src/compress/lzx.cpp", "the XEX engine library, built without CodeBreaker's core"},
         {"formats/xex/src/patch.cpp", "the XEX engine library, built without CodeBreaker's core"},
         {"decompile/c_text_dos_test.cpp", "C text that calls getenv, the program under test"},

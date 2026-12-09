@@ -1,10 +1,21 @@
+[Documentation](../README.md) / Guides
+
 # CodeBreaker on Linux
 
 How to build and test CodeBreaker on 64-bit Linux, and what doesn't work there yet.
 
 > [!NOTE]
-> Linux support is **experimental**: releases are for Windows only. GitHub builds and tests every change on Ubuntu 24.04 (the `linux`
+> Linux support is **experimental**: releases are for Windows only. GitHub builds and tests every push to master and every pull request on Ubuntu 24.04 (the `linux`
 > job in `.github/workflows/build.yml`). The results below are from Ubuntu 24.04 in WSL on 2026-12-04.
+
+## At a glance
+
+| Question | Answer |
+|---|---|
+| Is it supported? | Experimental; releases are for Windows only |
+| How do I build it? | `tools/build_linux.sh` |
+| How well does it work? | 7,156 tests passed, none failed, 331 skipped (Ubuntu 24.04, 2026-12-04) |
+| Biggest limit | The window and the 16-bit compiler and linker run on Windows only |
 
 ## Build it
 

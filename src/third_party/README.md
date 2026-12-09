@@ -1,15 +1,20 @@
 # src/third_party
 
 Everything here is somebody else's code, copied into the tree (nothing is downloaded by the build). The program
-that needs each piece, its version and its licence:
+that needs each piece, its version and its licence. This is the one table of them: `NOTICE` and the other
+READMEs link here instead of repeating it.
+
+A licence text for each piece sits beside it, except nlohmann/json, whose MIT licence is in its header.
 
 | Piece | Where | Version | Licence | Used by |
 |---|---|---|---|---|
-| nlohmann/json | `nlohmann/json.hpp` | 3.10.5 | MIT | `cb/core/json` (the one JSON library; `cb::Json` = `ordered_json`). Moved here from `native/x360/system/live/third_party` (now `src/recompile/x360/system/live`) on 2026-11-11; the x360 live client reads it from here. |
-| Unicorn (prebuilt DLL) | `bin/unicorn.dll`, headers `include/unicorn/` | 2.1.4 (library reports 2.1) | GPL-2.0 (the project's `COPYING` at tag 2.1.4; the C headers say LGPL-2). Licence files, authors, source and written offer: `unicorn/` | `cb/core/unicorn_api` -> `cb/emulate` |
-| Capstone (prebuilt DLL) | `bin/capstone.dll`, headers `include/capstone/` | 5.0.7 | BSD-3-Clause, with code under the LLVM Release License (`bin/capstone-LICENSE.txt`, `bin/capstone-LICENSE_LLVM.txt`, `bin/capstone-CREDITS.txt`) | `cb/core/capstone_api` -> `cb/decompile`, `cb/analyze` |
-| SIMDe | `simde/` | 0.8.4 | MIT (`simde/COPYING`) | the runtime's `ppc_context.h` (src/xbox360/runtime/ppc_shared) and every program the Xbox 360 recompiler writes. Came with XenonRecomp (its `thirdparty/simde`); moved here when XenonRecomp was retired on 2026-12-05 |
-| Z3 (prebuilt DLL) | `bin/libz3.dll`, headers `include/z3/` (the C headers only, not `z3++.h`) | 5.3.2 | MIT, Microsoft Corporation (`bin/z3-LICENSE.txt`) | `cb/core/z3_api` -> `cb/verify` |
+| nlohmann/json | `nlohmann/json.hpp` | 3.10.5 | MIT | `core/json` (the one JSON library; `cb::Json` = `ordered_json`) and the Xbox 360 LIVE client (`src/xbox360/runtime/system/live`) |
+| Unicorn (prebuilt DLL) | `bin/unicorn.dll`, headers `include/unicorn/` | 2.1.4 (library reports 2.1) | GPL-2.0 (the project's `COPYING` at tag 2.1.4; the C headers say LGPL-2). Licence files, authors, source and written offer: `unicorn/` | `core/unicorn_api` -> `emulate` |
+| Capstone (prebuilt DLL) | `bin/capstone.dll`, headers `include/capstone/` | 5.0.7 | BSD-3-Clause, with code under the LLVM Release License (`bin/capstone-LICENSE.txt`, `bin/capstone-LICENSE_LLVM.txt`, `bin/capstone-CREDITS.txt`) | `core/capstone_api` -> `decompile`, `analyze` |
+| SIMDe | `simde/` | 0.8.4 | MIT (`simde/COPYING`) | the runtime's `ppc_context.h` (src/xbox360/runtime/ppc_shared) and every program the Xbox 360 recompiler writes. Came with XenonRecomp; kept here when XenonRecomp was retired on 2026-12-06 |
+| Z3 (prebuilt DLL) | `bin/libz3.dll`, headers `include/z3/` (the C headers only, not `z3++.h`) | 5.3.2 | MIT, Microsoft Corporation (`bin/z3-LICENSE.txt`) | `core/z3_api` -> `verify` |
+| SQLite | `sqlite/` | 3.54.1 | Public domain (`sqlite/README.md`) | the program database (static library `cb_sqlite3`) |
+| zlib | `zlib/` | 1.3.1 | zlib licence (`zlib/LICENSE`, and the notice at the top of `zlib/zlib.h`) | MSZIP and `crc32()` (`zlib/zcrc32.c`); static library `cb_zlib`, shared by the program and the decompiler engine |
 
 ## The prebuilt DLLs
 
@@ -17,7 +22,7 @@ that needs each piece, its version and its licence:
 already installed on the build machine (`unicorn 2.1.4`, `capstone 5.0.7`, `z3-solver 5.3.2.0`; local copy, no
 download). They are the official release builds the wheels carry. The decision (docs/development/cpp-guide.md, section 16,
 items 1 and 2) is that the program ships them next to `codebreaker.exe` and loads them through `cb::DynLib`
-(`cb/core/dynlib.hpp`); nothing is ever read from Python's `site-packages` again. The CMake build copies them
+(`core/dynlib.hpp`); nothing is ever read from Python's `site-packages` again. The CMake build copies them
 beside every executable that loads them (`cb_copy_prebuilt_dlls`).
 
 | File | SHA-256 |
@@ -48,7 +53,4 @@ Notes:
 `DynLib::load_beside_exe("unicorn.dll")` looks in, in order: the executable's directory, its `third_party/bin`
 subfolder, the directory in the `CB_THIRD_PARTY_BIN` environment variable, and this folder's `bin/` (compiled in,
 so a test run from the build tree works). A missing DLL is a `NotFoundError` that lists the places searched; a
-DLL older than the API table in `cb/core/<name>_api.hpp` fails at load with the name of the missing function.
-
-zlib 1.3.1 (MSZIP, plus `crc32()` from `zlib/zcrc32.c`) is in `zlib/`, built as the static library `cb_zlib` and shared by the program
-and the decompiler engine.
+DLL older than the API table in `core/<name>_api.hpp` fails at load with the name of the missing function.

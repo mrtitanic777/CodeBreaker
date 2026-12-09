@@ -3,7 +3,8 @@
 # Exact rebuilds
 
 `codebreaker exact` rebuilds a compiled program byte for byte from its source. The source is reconstructed, and the compiler and
-linker of the program's own time, run on it, make the original file again.
+linker of the program's own time, run on it, make the original file again. Functions it cannot prove stay stand-ins (the original's
+bytes), so a file can be identical and only partly source.
 
 It is for one kind of work: DOS, XENIX and ISIS programs of the 1980s that were built by a compiler and linker that are now
 hard to get and impossible to guess. It is not part of `convert`. Besides `codebreaker exact`, the `check` verb reaches it with
@@ -16,7 +17,7 @@ hard to get and impossible to guess. It is not part of `convert`. Besides `codeb
 | What does it do? | Rebuilds a compiled program byte for byte from reconstructed source, using the compiler and linker of its own time |
 | For which programs? | DOS, XENIX and ISIS programs of the 1980s; it is not part of `convert` |
 | What if a function cannot be proven? | It stays a **stand-in**: the original's bytes in an object of their own, so the program still relinks |
-| How far has it gone? | 23 programs relinked by the engine, 15 of them file-identical (measured 2026-10-16) |
+| How far has it gone? | 23 programs relinked, 15 of them file-identical (measured 2026-10-16, not since). Identical files can contain stand-ins, so this is not a share of recovered source. The numbers need period kits and a research folder that are not in the repository |
 | Biggest limit | The figures are from October 2026; the `names` and `readable` stages are the least complete |
 
 ## Why it exists
@@ -75,7 +76,7 @@ The stages run in this order, and each is checked by the bytes.
    may differ between releases). What does not match becomes a stand-in with the public names the references give it.
 3. **`names`:** seeds `SYMBOLS` from the library and learns more from identical functions.
    - It ports source from sibling programs and earlier versions, and fits frame names to the profile's hash.
-   - `seed --from` gives paired functions the sibling's source.
+   - `seed` is a stage of its own: `seed --from` gives paired functions the sibling's source.
 4. **`draft`:** writes a first draft of each function with the compiler's inverse model (`invert/early_c`).
    - It then searches meaning-preserving rewrites that the bytes decide: loop forms, case-group order, declaration order, statement
      grouping.

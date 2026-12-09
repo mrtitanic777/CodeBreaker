@@ -312,7 +312,7 @@ void register_native_commands(CommandTable& table, std::shared_ptr<base::Corpus>
     }
     // xbox-disc, xex-basic, xenon-config, switch-tables, corpus-executables (were the codebreaker_native extension's)
     table.set(formats::xbox::disc_command::command());
-    table.set(formats::xbox::nand360::command());   // x360-nand: our own NAND tool (docs/xbox360/nand-spec.md)
+    table.set(formats::xbox::nand360::command());   // x360-nand: our own NAND tool (docs/xbox360/nand.md)
     for (cli::Command& c : recompile::xenon_tools::commands(recompile::xenon_tools::Environment{config})) table.set(std::move(c));
     table.set(recompile::sdk_import::command(recompile::command::Environment{config}));   // x360-sdk-import (docs/xbox360/runtime.md 3)
     table.set(app::corpus_executables::command(app::corpus_executables::Environment{corpus}));

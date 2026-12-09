@@ -13,10 +13,10 @@ done for **typed input**. It is mostly not yet done for **native programs**.
 
 | Topic | State |
 |---|---|
-| Writing from typed input | 19 output languages, each only for the part of the language it can prove |
+| Writing from typed input | 19 back ends; 18 have been run and compared with the original on some programs (VB6 never: no compiler here). Each writes only the part of its language it can prove, and for several that is a fifth or less of the corpus: see the [scoreboard](#scoreboard) |
 | Native programs | Only C++ with classes comes back as its own language; every other language comes back as C, with its name detected |
-| How it is measured | 73 conformance programs through every back end; `wrong` and `no-compile` must stay zero |
-| Weakest back end | C++03 (the Xbox 360 lane's writer): 8 of 30 programs agree, 6 are wrong, 16 do not compile |
+| How it is measured | 73 conformance programs; each back end runs the 30 to 63 its source languages cover. `wrong` and `no-compile` must stay zero |
+| Fewest programs agreeing | Pascal: 8 of 63, the rest refused (measured 2026-12-07, [scoreboard](#scoreboard)) |
 | Language detection | Marks in a text file, about 7 ms a megabyte (measured 2026-11-29) |
 
 **Jump to:** [Meanings of "supported"](#two-meanings-of-supported) · [In and out](#languages-in-languages-out) ·
@@ -30,7 +30,7 @@ The word covers two different things, and only the first is broadly true today.
 
 | Question | Answer today |
 |---|---|
-| Can CodeBreaker **write** language X from typed input (a source file in C, C#, Java or Python, or a decompiled program as L2)? | Yes for 19 languages, each only for the part it can prove. The [scoreboard](#scoreboard) says how much |
+| Can CodeBreaker **write** language X from typed input (a source file in C, C#, Java or Python, or a decompiled program as L2)? | Yes for 18 languages that have been run, each only for the part it can prove (VB6 is written but never run). The [scoreboard](#scoreboard) says how much |
 | Does a **native program** (an `.exe` or `.dll` that was written in X) come back as X? | Only C++ (a program with classes, from Visual C++'s run-time type information) comes back as its own language, besides C |
 
 For every other native language, the language is detected and named, and the program still comes back as C.
@@ -233,6 +233,9 @@ plainly that the back end "is not wired yet" and the program comes back as C.
 > [!NOTE]
 > A verdict is a judgement from marks, not a proof: a C++ program written in C's style reads as C.
 
+The "Checked with" lines below name toolchains kept under `toolchains/`, which is not in the repository (see
+[not in the repository](../development/not-in-repo.md)); the versions were not re-checked for this page.
+
 ## 4.1 Native C++ with classes
 
 A C++ program found by `convert` comes back as C++ source with its classes. It goes through the decompiler's L2 and the C++17 back
@@ -422,7 +425,7 @@ back end is not wired for is not a failure. Counts are programs.
 | Back end | Wired from | Programs | Agree | Refused | Wrong | Do not compile |
 |---|---|---:|---:|---:|---:|---:|
 | C | Java, C# | 50 | 33 | 17 | 0 | 0 |
-| C++03 | Java | 30 | 16 | 14 | 0 | 0 |
+| C++03 | Java | 30 | 30 | 0 | 0 | 0 |
 | C++17 | Java, C#, Python | 60 | 57 | 3 | 0 | 0 |
 | C# | Java, C# | 50 | 48 | 2 | 0 | 0 |
 | Java | C, C# | 33 | 15 | 18 | 0 | 0 |
@@ -443,15 +446,18 @@ back end is not wired for is not a failure. Counts are programs.
 
 The programs column is the sum of the four counts.
 
-A `wrong` or a program that does not compile is a defect to fix, not a gap. There are none: every back end agrees or refuses
-with its reason.
+A `wrong` or a program that does not compile is a defect to fix, not a gap. At the 2026-12-07 run there were none: every back end
+agreed or refused with its reason.
 
 - **C++03** is the Xbox 360 lane's writer, run on the Java lane's own converter with the program's frozen L2. On 2026-11-29 it had 6
-  wrong and 16 that did not compile. The converter now declines what it cannot write (a member type it has no form for, a generic
-  method, a runtime static it lacks, a body it could not translate), and its runtime does what Java does (`Arrays`, `String.join`,
-  `clone()`, `s += number`, `MIN_VALUE / -1`, shift counts, static initialisers before `main`). A static member type (a nested static
-  class, interface or enum) is a class of its own; most of its refusals are lambdas, generics, records, inner classes and an
-  interface's default methods.
+  wrong and 16 that did not compile; on 2026-12-08 all 30 agree. Its runtime does what Java does (`Arrays`, `String.join`,
+  `clone()`, `s += number`, `MIN_VALUE / -1`, shift counts, static initialisers before `main`, an exception's message and cause), and
+  it writes every Java form the corpus has in C++03: a lambda or method reference is a local class deriving from the functional
+  interface; generics are erased as Java erases them (a `Comparable` or `Number` bound is a `JObject`, which compares and unboxes);
+  a record has its fields, canonical or compact constructor, accessors, `equals`, `hashCode` and `toString`; an inner class holds its
+  enclosing object in `cbj_outer`; an anonymous class or a capture-free local class is a class of its own; an interface's default
+  and static methods, and an enum's fields, constructors and constant bodies, are written as Java has them. The C++17 back end
+  agrees on the same 30 Java programs.
 - **Swift** printed nothing on 2026-12-07 until its programs linked the standard library in: the restored toolchain lacks the
   runtime's DLLs.
 - **C++17** (`System.Object`) and **VB.NET** (two loops declaring the same name) had the last programs that did not compile.

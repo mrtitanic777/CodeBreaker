@@ -6,7 +6,7 @@ Hand-written: a tokenizer and a recursive-descent parser that follows
 CPython's `Grammar/python.gram`. Nothing is downloaded and CPython is not embedded. Python
 serves only as the oracle that checks the trees.
 
-It is part of src's one build (`cmake -S src -B build`, from a VS 18 x64 developer prompt):
+It is part of src's one build (`cmake -S src -B build`, from a Visual Studio x64 developer prompt):
 
     cmake --build build --target pyfront_tests pyfront_dump
     ctest --test-dir build -R pyfront_grammar
@@ -19,16 +19,12 @@ It is part of src's one build (`cmake -S src -B build`, from a VS 18 x64 develop
 
 ## The gate: identical trees
 
-For every `.py` file under `codebreaker/`, `tools/` and `tests/`, `pyfront_dump`'s output
-is byte for byte what `ast.dump(ast.parse(src), include_attributes=True)` prints:
-**727 / 727 files identical** (10.7 MB, 1.25 M nodes). Parsing them takes
-0.65-1.2 s against CPython `ast.parse`'s 2.5-5.1 s, about 4x faster (best of 3, the same
-machine and load, reading the files not counted). CPython's own `Lib/` is an extra check
-outside the gate: 2,435 / 2,436 identical. The one file that differs holds characters new
-in Unicode 16 that Windows' ICU does not know yet (see Unicode below).
-
-The gate script lives in the working folder (`work/pyfront/gate.py`, `--speed` for the
-timing, `--root DIR` for another corpus). It is the only place Python runs.
+When this parser was written, `pyfront_dump`'s output was compared with CPython's
+`ast.dump(ast.parse(src), include_attributes=True)` over 727 Python files (10.7 MB, 1.25 M nodes): all identical,
+and about 4x faster than `ast.parse`. CPython's own `Lib/` gave 2,435 / 2,436 identical; the one file that differs holds
+characters new in Unicode 16 that Windows' ICU does not know yet (see Unicode below). Those files were CodeBreaker's old
+Python program, which is gone, and the comparison script was kept outside the repository, so these figures cannot be
+repeated from the repository. What the repository does check is `tests/cases` (see Tests).
 
 ## C++ API
 
@@ -110,12 +106,12 @@ there.
 
 ## Tests
 
-`tests/cases/*.cases`: 301 grammar cases (Python source; not `.py`, so no Python tool trips on the deliberate syntax errors) separated by `#----` lines, covering every expression
+`tests/cases/*.cases`: grammar cases (Python source; not `.py`, so no Python tool trips on the deliberate syntax errors) separated by `#----` lines, covering every expression
 and statement form, f-strings and t-strings, match statements, type parameters, numbers,
 escapes and errors. `tests/cases/*.expected` holds CPython's dump of each case, or
 `ERROR line offset` for a case CPython refuses. The expected files were made once by running
-CPython over the cases (`work/pyfront/make_expected.py`). After editing a cases file,
-regenerate them with that script and review the diff.
+CPython's `ast.dump` over the cases; the script is not in the repository. After editing a cases file,
+make its `.expected` file the same way and review the diff.
 
 ## Layout
 

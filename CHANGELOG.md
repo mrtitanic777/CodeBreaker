@@ -1,12 +1,18 @@
 # Changelog
 
-What changed in each release of CodeBreaker. Newest first; [docs/RELEASING.md](docs/RELEASING.md) says how a
-release is made. Each entry lists what a user notices: new commands and lanes, fixes, changes in behaviour.
+What changed in each release of CodeBreaker. Newest first; [docs/development/releasing.md](docs/development/releasing.md) says how a
+release is made. Each entry lists what a user notices: new commands and lanes, fixes, changes in behaviour. Older entries name files
+by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `native/cb` is `src`, `data` is `config`, and the pages of
+`docs/` moved into `guides`, `design`, `development`, `xbox360` and `windows95` on 2026-12-02.
 
 ## Unreleased
 
 ### Changed
 
+- **XenonRecomp is retired (2026-12-06).** The p-code translator is the only Xbox 360 recompiler. Its output matches XenonRecomp's
+  function for function on the Dashboard's modules, but no game or the Dashboard has been run from it yet. Games that ran
+  (2026-11-18) used XenonRecomp. `xenon-recompile` still reads XenonRecomp's TOML files, and `recompile-project --translator` is
+  gone. On one thread it was 4 to 8 times slower than XenonRecomp; it now writes functions side by side, one worker per thread.
 - **Xbox 360: the full runtime ships in CodeBreaker** (`src/xbox360/runtime`): the kernel and XAM, Xenos on Direct3D 12, XMA
   audio, input, storage, the system UI and the LIVE client (off unless a server is named; no server ships). Converted games
   build against it with no setting; `xbox360_runtime` still names another. Its build needs no Python. NOTICE lists what it
@@ -46,10 +52,10 @@ private signing key. Some claims in the notes below were wrong or too broad, and
 
 #### Changed
 
-- **The Xbox 360 runtime is not in the download.** A title is still converted to C++; building the program needs the
+- **The Xbox 360 runtime is not in the download (3.0.0 only; it is in the source tree since 2026-12-04).** A title is still converted to C++; building the program needs the
   runtime, in the folder the setting `xbox360_runtime` names. Without it, `recompile-project --build` and `--check` say what
   is missing.
-- **`recompile` uses the p-code translator.** It finds exactly the functions XenonRecomp finds. `--all -o` names a folder,
+- **`recompile` uses the p-code translator (3.0.0; XenonRecomp has since been retired).** It finds exactly the functions XenonRecomp finds. `--all -o` names a folder,
   because the program is several files; `--runtime FOLDER` writes the headers; `--check` needs clang-cl.
 - The index of Microsoft's Xbox 360 SDK help is not included.
 

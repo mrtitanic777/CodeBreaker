@@ -1,4 +1,4 @@
-// formats/xbox/nand360/pico.hpp -- the PicoFlasher serial protocol (docs/xbox360/nand-spec.md section 8): a transport, a virtual programmer
+// formats/xbox/nand360/pico.hpp -- the PicoFlasher serial protocol (docs/xbox360/nand.md, "The facts", section 8): a transport, a virtual programmer
 // that speaks it against a synthetic NAND image, and the driver a client uses with either the virtual one or a real board.
 //
 //     auto [host, device] = nand360::make_pipe();                 // two ends of an in-memory wire

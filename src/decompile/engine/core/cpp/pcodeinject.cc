@@ -319,6 +319,22 @@ string PcodeInjectLibrary::getCallFixupName(int4 injectid) const
   return callFixupNames[injectid];
 }
 
+/// CodeBreaker: Ghidra's front end gives a function named as a \<callfixup>'s \<target> that fixup;
+/// here the driver asks for it by the function's name.
+/// \param symbol is the name of a function
+/// \return the id of the call-fixup that replaces calls of it, or -1
+int4 PcodeInjectLibrary::getCallFixupForTarget(const string &symbol) const
+
+{
+  for(map<string,int4>::const_iterator iter=callFixupMap.begin();iter!=callFixupMap.end();++iter) {
+    const vector<string> *targets = injection[(*iter).second]->getTargets();
+    if (targets == (const vector<string> *)0) continue;
+    for(size_t i=0;i<targets->size();++i)
+      if ((*targets)[i] == symbol) return (*iter).second;
+  }
+  return -1;
+}
+
 /// \param injectid is an integer id of a callother-fixup payload
 /// \return the name of the payload or the empty string
 string PcodeInjectLibrary::getCallOtherTarget(int4 injectid) const

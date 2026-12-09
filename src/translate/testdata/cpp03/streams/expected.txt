@@ -2,52 +2,82 @@ streams|03|desugar	1
 streams|03|0|body|Streams.sumOfSquares	null
 streams|03|1|body|Streams.countEven	null
 streams|03|2|body|Streams.joined	null
-streams|03|3|body|Streams.applyTwice	null
+streams|03|3|body|Streams.applyTwice	["struct cbjLambda1 : public IntBinaryOperator {", "\tint applyAsInt(int x, int y) {", "\t\treturn x * 31 + y;", "\t}", "};", "IntBinaryOperator* op = new cbjLambda1();", "return op->applyAsInt(op->applyAsInt(a, b), b);"]
 streams|03|4|body|Streams.upperWords	null
 streams|03|5|body|Streams.firstOver	null
-streams|03|6|body|Streams.composed	null
-streams|03|7|body|Streams.counter	null
+streams|03|6|body|Streams.composed	["struct cbjLambda1 : public Function<int, int> {", "\tint apply(int v) {", "\t\treturn v + 7;", "\t}", "};", "Function<int, int>* add = new cbjLambda1();", "struct cbjLambda2 : public Function<int, int> {", "\tint apply(int v) {", "\t\treturn v * 2;", "\t}", "};", "Function<int, int>* twice = new cbjLambda2();", "struct cbjLambda3 : public Predicate<int> {", "\tbool test(int v) {", "\t\treturn v > 50;", "\t}", "};", "Predicate<int>* big = new cbjLambda3();", "int r = twice->apply(add->apply(x % 1000));", "return (big->test(r) ? r : -r);"]
+streams|03|7|body|Streams.counter	["JArray<int > box = (JArrayInit<int >(), 0);", "struct cbjLambda1 : public Runnable {", "\tJArray<int > box;", "\tcbjLambda1(JArray<int > box_) : box(box_) {}", "\tvoid run() {", "\t\tbox[0] += 2;", "\t}", "};", "Runnable* inc = new cbjLambda1(box);", "for (int i = 0; i < n % 50; i++) {", "\tinc->run();", "}", "struct cbjLambda2 : public Supplier<int> {", "\tJArray<int > box;", "\tcbjLambda2(JArray<int > box_) : box(box_) {}", "\tint get() {", "\t\treturn box[0];", "\t}", "};", "Supplier<int>* get = new cbjLambda2(box);", "return get->get();"]
 streams|03|8|body|Streams.people	["JList<Person*> ps = JList<Person*>();", "ps.add(new Person(\"Ada\", 36));", "ps.add(new Person(\"Linus\", 21));", "ps.add(new Person(\"Grace\", 85));", "ps.add(new Person(\"Alan\", 41));", "ps.add(new Person(\"Barbara\", 36));", "return ps;"]
 streams|03|9|body|Streams.main	null
 streams|03|10|ctor0|Streams.False	["super", null, []]
 streams|03|11|ctor0|Streams.True	["super", null, []]
 streams|03|12|instance_inits|Streams	[]
 streams|03|13|static_blocks|Streams	[]
-streams|03|14|body|NoSuchClass	null
-streams|03|15|field_init|nofield	null
-streams|03|16|array_items|nofield	null
-streams|03|17|enum_args|noconst	null
-streams|03|18|ctor|NoSuchClass	null
-streams|03|19|field_init|NoSuchClass	null
-streams|03|20|array_items|NoSuchClass	null
-streams|03|21|enum_args|NoSuchClass	null
-streams|03|22|instance_inits|NoSuchClass	null
-streams|03|23|static_blocks|NoSuchClass	null
-streams|03|counts	[1, 2, {"a member type": 1, "expression": 9, "not found": 1, "ctor not found": 1}, {"a member type (Person): a record, which C++03 does not write": 1, "expression Lambda": 6, "expression MethodRef": 3}, ["Streams"]]
+streams|03|14|ctor|Person.False	["super", null, ["this->name = name;", "this->age = age;"]]
+streams|03|15|ctor|Person.True	["super", null, ["this->name = name;", "this->age = age;"]]
+streams|03|16|body|Person.name	["return this->name;"]
+streams|03|17|body|Person.age	["return this->age;"]
+streams|03|18|body|Person.toString	["return (JCat() + \"Person[\" + \"name=\" + this->name + \", age=\" + this->age + \"]\");"]
+streams|03|19|body|Person.hashCode	["int h = 0;", "h = 31 * h + Objects::hashCode(this->name);", "h = 31 * h + Integer::hashCode(this->age);", "return h;"]
+streams|03|20|body|Person.equals	["if(!((o).is<Person>())) {", "\treturn false;", "}", "Person* that = (Person*)o;", "return Objects::equals(this->name, that->name) && this->age == that->age;"]
+streams|03|21|ctor0|Person.False	null
+streams|03|22|ctor0|Person.True	null
+streams|03|23|field_init|Person.name	null
+streams|03|24|array_items|Person.name	null
+streams|03|25|field_init|Person.age	null
+streams|03|26|array_items|Person.age	null
+streams|03|27|instance_inits|Person	[]
+streams|03|28|static_blocks|Person	[]
+streams|03|29|body|NoSuchClass	null
+streams|03|30|field_init|nofield	null
+streams|03|31|array_items|nofield	null
+streams|03|32|enum_args|noconst	null
+streams|03|33|ctor|NoSuchClass	null
+streams|03|34|field_init|NoSuchClass	null
+streams|03|35|array_items|NoSuchClass	null
+streams|03|36|enum_args|NoSuchClass	null
+streams|03|37|instance_inits|NoSuchClass	null
+streams|03|38|static_blocks|NoSuchClass	null
+streams|03|counts	[9, 4, {"library": 6, "ctor not found": 3, "not found": 1}, {"library static call IntStream.rangeClosed": 1, "library static call IntStream.range": 2, "library static call Arrays.stream (the runtime has none)": 1, "library static call IntStream.iterate": 1, "library static call Collectors.toList": 1}, ["Person", "Streams"]]
 streams|03|ledger	[]
 streams|17|0|body|Streams.sumOfSquares	null
 streams|17|1|body|Streams.countEven	null
 streams|17|2|body|Streams.joined	null
-streams|17|3|body|Streams.applyTwice	null
+streams|17|3|body|Streams.applyTwice	["struct cbjLambda1 : public IntBinaryOperator {", "\tint applyAsInt(int x, int y) {", "\t\treturn x * 31 + y;", "\t}", "};", "IntBinaryOperator* op = new cbjLambda1();", "return op->applyAsInt(op->applyAsInt(a, b), b);"]
 streams|17|4|body|Streams.upperWords	null
 streams|17|5|body|Streams.firstOver	null
-streams|17|6|body|Streams.composed	null
-streams|17|7|body|Streams.counter	null
+streams|17|6|body|Streams.composed	["struct cbjLambda1 : public Function<int, int> {", "\tint apply(int v) {", "\t\treturn v + 7;", "\t}", "};", "Function<int, int>* add = new cbjLambda1();", "struct cbjLambda2 : public Function<int, int> {", "\tint apply(int v) {", "\t\treturn v * 2;", "\t}", "};", "Function<int, int>* twice = new cbjLambda2();", "struct cbjLambda3 : public Predicate<int> {", "\tbool test(int v) {", "\t\treturn v > 50;", "\t}", "};", "Predicate<int>* big = new cbjLambda3();", "int r = twice->apply(add->apply(x % 1000));", "return (big->test(r) ? r : -r);"]
+streams|17|7|body|Streams.counter	["JArray<int > box = (JArrayInit<int >(), 0);", "struct cbjLambda1 : public Runnable {", "\tJArray<int > box;", "\tcbjLambda1(JArray<int > box_) : box(box_) {}", "\tvoid run() {", "\t\tbox[0] += 2;", "\t}", "};", "Runnable* inc = new cbjLambda1(box);", "for (int i = 0; i < n % 50; i++) {", "\tinc->run();", "}", "struct cbjLambda2 : public Supplier<int> {", "\tJArray<int > box;", "\tcbjLambda2(JArray<int > box_) : box(box_) {}", "\tint get() {", "\t\treturn box[0];", "\t}", "};", "Supplier<int>* get = new cbjLambda2(box);", "return get->get();"]
 streams|17|8|body|Streams.people	["JList<Person*> ps = JList<Person*>();", "ps.add(new Person(\"Ada\", 36));", "ps.add(new Person(\"Linus\", 21));", "ps.add(new Person(\"Grace\", 85));", "ps.add(new Person(\"Alan\", 41));", "ps.add(new Person(\"Barbara\", 36));", "return ps;"]
 streams|17|9|body|Streams.main	null
 streams|17|10|ctor0|Streams.False	["super", null, []]
 streams|17|11|ctor0|Streams.True	["super", null, []]
 streams|17|12|instance_inits|Streams	[]
 streams|17|13|static_blocks|Streams	[]
-streams|17|14|body|NoSuchClass	null
-streams|17|15|field_init|nofield	null
-streams|17|16|array_items|nofield	null
-streams|17|17|enum_args|noconst	null
-streams|17|18|ctor|NoSuchClass	null
-streams|17|19|field_init|NoSuchClass	null
-streams|17|20|array_items|NoSuchClass	null
-streams|17|21|enum_args|NoSuchClass	null
-streams|17|22|instance_inits|NoSuchClass	null
-streams|17|23|static_blocks|NoSuchClass	null
-streams|17|counts	[1, 2, {"a member type": 1, "expression": 9, "not found": 1, "ctor not found": 1}, {"a member type (Person): a record, which C++03 does not write": 1, "expression Lambda": 6, "expression MethodRef": 3}, ["Streams"]]
+streams|17|14|ctor|Person.False	["super", null, ["this->name = name;", "this->age = age;"]]
+streams|17|15|ctor|Person.True	["super", null, ["this->name = name;", "this->age = age;"]]
+streams|17|16|body|Person.name	["return this->name;"]
+streams|17|17|body|Person.age	["return this->age;"]
+streams|17|18|body|Person.toString	["return (JCat() + \"Person[\" + \"name=\" + this->name + \", age=\" + this->age + \"]\");"]
+streams|17|19|body|Person.hashCode	["int h = 0;", "h = 31 * h + Objects::hashCode(this->name);", "h = 31 * h + Integer::hashCode(this->age);", "return h;"]
+streams|17|20|body|Person.equals	["if(!((o).is<Person>())) {", "\treturn false;", "}", "auto* that = (Person*)o;", "return Objects::equals(this->name, that->name) && this->age == that->age;"]
+streams|17|21|ctor0|Person.False	null
+streams|17|22|ctor0|Person.True	null
+streams|17|23|field_init|Person.name	null
+streams|17|24|array_items|Person.name	null
+streams|17|25|field_init|Person.age	null
+streams|17|26|array_items|Person.age	null
+streams|17|27|instance_inits|Person	[]
+streams|17|28|static_blocks|Person	[]
+streams|17|29|body|NoSuchClass	null
+streams|17|30|field_init|nofield	null
+streams|17|31|array_items|nofield	null
+streams|17|32|enum_args|noconst	null
+streams|17|33|ctor|NoSuchClass	null
+streams|17|34|field_init|NoSuchClass	null
+streams|17|35|array_items|NoSuchClass	null
+streams|17|36|enum_args|NoSuchClass	null
+streams|17|37|instance_inits|NoSuchClass	null
+streams|17|38|static_blocks|NoSuchClass	null
+streams|17|counts	[9, 4, {"library": 6, "ctor not found": 3, "not found": 1}, {"library static call IntStream.rangeClosed": 1, "library static call IntStream.range": 2, "library static call Arrays.stream (the runtime has none)": 1, "library static call IntStream.iterate": 1, "library static call Collectors.toList": 1}, ["Person", "Streams"]]
 streams|17|ledger	[]

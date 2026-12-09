@@ -3,7 +3,7 @@
 # Recompiling an Xbox 360 game
 
 This page shows how to turn a whole Xbox 360 game into C++ that builds and runs on a PC, and how to check the result. It also
-covers what real titles taught us about CodeBreaker's side of the work, and how each title tested so far plays.
+covers what real titles taught us about CodeBreaker's side of the work, and how each title tested so far ran.
 
 ## At a glance
 
@@ -11,13 +11,13 @@ covers what real titles taught us about CodeBreaker's side of the work, and how 
 |---|---|
 | What you run | `codebreaker recompile-project <title> --check` |
 | What you get | A C++ project with a `Play-<name>.bat`. The code keeps the original's behaviour, and it is not meant to be read |
-| What you need | The title's files, a C++ toolchain (Visual Studio with clang-cl, CMake, Ninja), and the separate runtime |
-| How titles play | 46 of the 51 recompilable titles ran the whole check with no stop (2026-11-18) |
-| The biggest limits | The runtime is not in the downloads. Games that generate code at run time cannot be translated |
+| What you need | The title's files, and a C++ toolchain (Visual Studio with clang-cl, CMake, Ninja). The runtime is CodeBreaker's own |
+| How titles run | 47 of the 51 recompilable titles ran 120 s with no stop, and 36 of them presented all 6,600 frames (2026-11-18, XenonRecomp's output) |
+| The biggest limits | No title has been run since the translator's output changed (2026-12-05, 2026-12-06). Games that generate code at run time cannot be translated |
 
 **Jump to:** [What you need](#what-you-need) · [The command](#the-command) · [How it works, in short](#how-it-works-in-short) ·
 [Checking the translation](#checking-the-translation) · [Lessons from real titles](#lessons-from-real-titles) ·
-[How titles play](#how-titles-play) · [Limits](#limits)
+[How titles run](#how-titles-run) · [Limits](#limits)
 
 ## What this produces
 
@@ -52,10 +52,10 @@ unpacks the volume's files into the project's `assets/` once.
   - `--build` and `--check` compile four files at a time.
   - `Build-<name>.bat`, run by hand, uses the variable `CB_BUILD_JOBS` when it is set.
 - **The runtime.** It runs the translated program: the kernel and system services, the graphics chip on Direct3D 12, audio, input
-  and files. It is **not in CodeBreaker's downloads**.
-  - The setting `xbox360_runtime` names its folder, the one with `x360.cmake`.
-  - Without it, a title is still converted, and `--build` and `--check` say what is missing.
-  - The runtime's own README lists its switches.
+  and files. It is `src/xbox360/runtime`, in the repository and the download, and `--build` and `--check` build against it.
+  - The setting `xbox360_runtime` can name another runtime (the folder with `x360.cmake`).
+  - If that folder is wrong, a title is still converted, and `--build` and `--check` say what is missing.
+  - The runtime's own README (`src/xbox360/runtime/README.md`) lists its switches.
 - **For the instruction tests only:** PowerPC binutils that know VMX128 (the setting `ppc_binutils`; default
   `toolchains/powerpc-binutils`).
 
@@ -103,8 +103,7 @@ Two related commands:
     mid-assembly hooks (`[[midasm_hook]]`), patch files (`patch_file_path`, kept at `patched_file_path` when named) and
     `invalid_instructions`. A key or table the form does not have is refused.
   - It prints "N functions; X files generated, Y changed, Z stale removed; W warning lines".
-  - It writes the functions side by side, a translator per thread (on one thread it took 21 to 37 s against XenonRecomp's 4.8 s for
-    the Dashboard's `dash` module).
+  - It writes the functions side by side, a translator per thread. Times are in [Recompiler](recompiler.md#step-4-the-new-translator-is-the-default).
   - It reads `--help` as a file name.
 
 ## How it works, in short
@@ -212,7 +211,12 @@ These are about the translator and the analysis, which is CodeBreaker's side. Wh
 - **A relaunch loop must end.** A title that asks to go back to the dashboard before any frame, in a process that is itself a
   relaunch, no longer starts itself again without end (Terraria once started a hundred processes).
 
-## How titles play
+## How titles run
+
+> [!WARNING]
+> The 2026-11-18 sweep used XenonRecomp's output (retired 2026-12-06). Minecraft and Up ran headless on the p-code translator on
+> 2026-11-28 (6,600 frames each). The output changed on 2026-12-05 and 2026-12-06 (0911fbabe, a96644494), and no title or the
+> Dashboard has been run since. "Ran" means the headless check, not a person playing.
 
 2026-11-18, the latest full run of every Xbox 360 title on the build machine that `recompile-project` accepted (54
 entries; 3 are not recompilable (two have no `default.xex`, and one Games-on-Demand image cannot be read). Each was checked with
@@ -221,15 +225,16 @@ entries; 3 are not recompilable (two have no `default.xex`, and one Games-on-Dem
 "Frames" is what the title presented in 120 s. The check's ceiling is about 6,600 to 7,200 frames (60 a second), so 6,600 is what a
 title that ran the whole check shows. The results are those of the runtime of that date.
 
-**46 of the 51 recompilable titles ran the whole check with no stop** in the sweep. The sweep ran before Joy Ride Turbo's last
-fixes, which were checked by hand. The sweep before it, on 2026-11-15, had 40.
+**47 of the 51 recompilable titles ran 120 s with no stop** in the sweep, and 36 of them presented all 6,600 frames. 4 stopped.
+The sweep ran before Joy Ride Turbo's last fixes, which were checked by hand. The sweep before it, on 2026-11-15, had 40.
 
 Three titles were also tried on their own:
 
-- **Tetris Splash** plays: the XBLA splash, the title screen, the menus and a Marathon game with sound (2026-10-22).
-- **Up** plays from the legal screen through the first biplane level at 60 frames a second, and recompiles with 29,618 functions
+- **Tetris Splash** was seen playing in October 2026 on the first pipeline: the XBLA splash, the title screen, the menus and a
+  Marathon game with sound (2026-10-22). Its package is gone from the build machine, so it cannot be run again.
+- **Up** was seen playing from the legal screen through the first biplane level at 60 frames a second, and recompiles with 29,618 functions
   and 461 switch tables (2026-11-28).
-- **Minecraft Xbox 360 Edition** ran 35,400 frames in 600 s with no stop (2026-11-15). It idles at its menu without input.
+- **Minecraft Xbox 360 Edition** ran 35,400 frames in 600 s with no stop (2026-11-15, XenonRecomp's output). It idles at its menu without input.
 
 The results are in four groups, 51 recompilable titles in all. A title in the first group ran the whole check.
 
@@ -335,13 +340,13 @@ Most stops over the five rounds were the runtime's (kernel behaviour, graphics f
 
 > [!WARNING]
 > No title has been played for long on a controller on the p-code translation. A headless run does not press buttons, so
-> "plays" means "runs the check", not "is fun".
+> "runs" means "runs the check", not "is fun". No title has been run since 2026-12-06.
 
 - Games that generate code at run time cannot be translated ahead of time.
 - Building a large title is slow: a 40-minute build was seen for the largest, and Happy Wars took 15 minutes after the empty-entry
   fix. The first run of a title compiles its shaders; later runs read the shader cache.
 - The runtime's own gaps (some graphics formats, audio decoding for a few titles) decide how far some titles go. They are the
-  runtime's to fix, and it is not part of this repository's downloads.
+  runtime's to fix (`src/xbox360/runtime`).
 - The numbers above are those of 2026-11-18 and were not measured again. Function counts are not listed: they change with
   every discovery fix (Minecraft: 43,128 in the latest run).
 

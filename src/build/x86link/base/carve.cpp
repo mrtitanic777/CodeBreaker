@@ -170,43 +170,6 @@ carve_t CarveCreate(Link& link,  unsigned elm_size, unsigned blk_size )
     return( carver );
 }
 
-#ifdef DEVBUILD
-void CarveVerifyAllGone( carve_t carver, const char *node_name )
-/**************************************************************/
-{
-    free_t          *check;
-    blk_t           *block;
-    char            *compare;
-    char            buff[80];
-    bool            some_unfreed;
-
-    some_unfreed = false;
-    for( block = carver->blk_list; block != nullptr; block = block->next ) {
-        compare = carve_data( block, carver->blk_top );
-        do {
-            compare -= carver->elm_size;
-            /* verify every block has been freed */
-            for( check = carver->free_list; check != nullptr; check = check->next ) {
-                if( compare == reinterpret_cast<char *>( check ) ) {
-                    break;
-                }
-            }
-            if( check == nullptr ) {
-                if( ! some_unfreed ) {
-                    FmtStr( buff, 80, "carve %s unfreed:", node_name );
-                    WriteStdOut( buff );
-                    some_unfreed = true;
-                }
-                FmtStr( buff, 80, " %h", compare );
-                WriteStdOut( buff );
-            }
-        } while( compare != carve_data( block, 0 ) );
-    }
-    if( some_unfreed ) {
-        WriteStdOutNL();
-    }
-}
-#endif
 
 void CarveDestroy( carve_t carver )
 /*********************************/
@@ -264,53 +227,7 @@ void *CarveZeroAlloc(Link& link,  carve_t carver )
 }
 
 
-#ifdef DEVBUILD
-static void CarveDebugFree( carve_t carver, void *elm )
-{
-    free_t          *check;
-    blk_t           *block;
-    char            *compare;
-    char            *start;
-    unsigned        esize;
-
-    /* make sure object hasn't been freed before */
-    for( check = carver->free_list; check != nullptr; check = check->next ) {
-        if( elm == static_cast<void *>( check ) ) {
-            LnkFatal( "carve: freed object was previously freed" );
-        }
-    }
-    /* make sure object is from this carve allocator */
-    for( block = carver->blk_list; block != nullptr; block = block->next ) {
-        start = carve_data( block, 0 );
-        compare = start + carver->blk_top;
-#if ! ( defined(__COMPACT__) || defined(__LARGE__) )
-        /* quick check */
-        if( static_cast<char *>( elm ) < start
-          || static_cast<char *>( elm ) > compare ) {
-            continue;
-        }
-#endif
-        esize = carver->elm_size;
-        for( ;; ) {
-            if( compare == start )
-                break;
-            compare -= esize;
-            if( static_cast<char *>( elm ) == compare ) {
-                break;
-            }
-        }
-        if( static_cast<char *>( elm ) == compare ) {
-            break;
-        }
-    }
-    if( block == nullptr ) {
-        LnkFatal( "carve: freed object was never allocated" );
-    }
-    DbgZapFreed( elm, carver->elm_size );
-}
-#else
 #define CarveDebugFree( carver, elm )
-#endif
 
 void CarveFree( carve_t carver, void *elm )
 /*****************************************/
@@ -403,15 +320,7 @@ void CarveWalkAllFree( carve_t carver, void (*rtn)( void * ) )
     free_t          *check;
 
     for( check = carver->free_list; check != nullptr; check = check->next ) {
-#ifdef DEVBUILD
-        free_t *check_next = check->next;
         (*rtn)( check );
-        if( check->next != check_next ) {
-            LnkFatal( "carve walk free routine destroyed links" );
-        }
-#else
-        (*rtn)( check );
-#endif
     }
 }
 

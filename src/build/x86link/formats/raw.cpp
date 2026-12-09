@@ -349,9 +349,6 @@ void HexOutput(Link& link)
     outfilelist         *fnode;
     group_entry         *group;
     section             *sect;
-#ifdef DEVBUILD
-    outfilelist         *finfo;
-#endif
 #if defined( _OS2 ) || defined( _QNX ) || defined( _ELF )
     group_entry         *wrkgrp;
     unsigned_32         size;
@@ -385,11 +382,6 @@ void HexOutput(Link& link)
                 info.offs = (group->addr.off + group->linear - link.FmtData.output_offset);
                 sect = wrkgrp->section;
                 link.CurrSect = sect;
-    #ifdef DEVBUILD
-                finfo = sect->outfile;
-                DEBUG((DBG_LOADDOS, "group %a section %d to %l in %s",
-                    &group->addr, sect->ovlref, info.offs, finfo->fname ));
-    #endif
                 if( group->leaders->class_->flags & CLASS_COPY ) {
                     Ring2Lookup( wrkgrp->leaders, bind_link( link, DoHexDupLeader ), &info.offs );
                 } else {
@@ -412,11 +404,6 @@ void HexOutput(Link& link)
                 sect = group->section;
                 link.CurrSect = sect;
                 info.offs = GROUP_SECTION_DELTA( group );
-#ifdef DEVBUILD
-                finfo = sect->outfile;
-                DEBUG((DBG_LOADDOS, "group %a section %d to %l in %s",
-                    &group->addr, sect->ovlref, info.offs, finfo->fname ));
-#endif
                 info.last_group = nullptr;
                 RingLookup( class_->DupClass->segs->group->leaders, bind_link( link, WriteHexCopyGroups ), &info);
             } else {
@@ -424,11 +411,6 @@ void HexOutput(Link& link)
                     sect = group->section;
                     link.CurrSect = sect;
                     info.offs = GROUP_SECTION_DELTA( group );
-#ifdef DEVBUILD
-                    finfo = sect->outfile;
-                    DEBUG((DBG_LOADDOS, "group %a section %d to %l in %s",
-                        &group->addr, sect->ovlref, info.offs, finfo->fname ));
-#endif
                     Ring2Lookup( group->leaders, bind_link( link, DoHexLeader ), &info.offs );
                 }
             }

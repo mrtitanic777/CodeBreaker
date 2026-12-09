@@ -18,6 +18,7 @@
 #include "formats/pe.hpp"
 #include "formats/ne.hpp"
 #include "formats/pe_functions.hpp"
+#include "symbols/cpp_classes.hpp"
 #include "formats/powerpc_image.hpp"
 #include "platforms/decoder.hpp"
 #include "naming/workbench.hpp"
@@ -32,7 +33,12 @@ namespace pef = formats::pe_functions;
 struct Identifier::Impl {
     Sources s;
     platforms::DecoderSet decoders;
-    pef::CarveCache carves;
+    // (a C++ program's virtual functions are functions whether or not anything calls them directly: its classes' tables say where)
+    pef::CarveCache carves{[](const formats::pe::Image& image) {
+        std::set<pef::Va> out;
+        for (const std::uint32_t slot : symbols::cpp_classes::x86::table_slots(image)) out.insert(static_cast<pef::Va>(slot));
+        return out;
+    }};
     std::optional<rl::SignatureTable> table32, table16, table64;
 
     explicit Impl(Sources sources) : s(sources) {}

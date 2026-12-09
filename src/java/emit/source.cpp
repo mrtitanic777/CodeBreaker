@@ -504,8 +504,40 @@ Lines Writer::typed_enum_source() const {
         src_append(body, method(m));
         body.emplace_back();
     }
+    // a constant with a body of its own is a class of its own: the enum's subclass, overriding what the body declares
+    for (const ir::EnumConst& ec : cls.enum_consts) {
+        if (ec.methods.empty()) continue;
+        const std::string sub = cls.name + "_" + ec.name;
+        src_append(body, {std::format("class {} : public {} {{", sub, cls.name), "public:"});
+        const std::vector<const ir::Method*> ctors = cls.constructors();
+        const auto made_by = std::ranges::find_if(ctors, [&](const ir::Method* c) { return c->arity() == ec.args.size(); });
+        if (made_by != ctors.end() && !ec.args.empty()) {
+            std::vector<std::string> names;
+            for (const ir::Param& p : (*made_by)->params) names.push_back(p.name);
+            body.push_back(std::format("\t{}({}) : {}({}) {{}}", sub, ownership::params_str(**made_by, resolver), cls.name, text::join(names, ", ")));
+        }
+        for (const ir::Method& m : ec.methods) {
+            if (!m.is_ctor) body.push_back(std::format("\tvirtual {} {}({});", ownership::return_cpp_type(m, resolver), m.name, ownership::params_str(m, resolver)));
+        }
+        src_append(body, {"};", ""});
+        for (const ir::Method& m : ec.methods) {
+            if (m.is_ctor) continue;
+            src_append(body, {std::format("{} {}::{}({})", ownership::return_cpp_type(m, resolver), sub, m.name, ownership::params_str(m, resolver)), "{"});
+            std::optional<Lines> tree;
+            if (bodies() != nullptr) tree = bodies()->constant_body(cls, ec, m);
+            src_append(body, src_indented(tree ? *tree : gap(std::format("method {}.{}", sub, m.name), m.line)));
+            src_append(body, {"}", ""});
+        }
+    }
     src_append(body, {std::format("int {}::ordinal()", cls.name), "{", "\treturn this->__ordinal;", "}", ""});
     src_append(body, {std::format("JArray<{}* >& {}::values()", cls.name, cls.name), "{", "\treturn _cbj_values;", "}", ""});
+    src_append(body, {std::format("JavaString {}::name()", cls.name), "{", "\treturn this->__name;", "}", ""});
+    if (std::none_of(cls.methods.begin(), cls.methods.end(), [](const ir::Method& m) { return m.name == "toString" && m.params.empty(); }))
+        src_append(body, {std::format("JavaString {}::toString()", cls.name), "{", "\treturn this->__name;", "}", ""});
+    src_append(body, {std::format("int {}::compareTo({}* other)", cls.name, cls.name), "{", "\treturn this->__ordinal - other->__ordinal;", "}", ""});
+    src_append(body, {std::format("{}* {}::valueOf(const JavaString& name)", cls.name, cls.name), "{",
+                      "\tfor (int i = 0; i < _cbj_values.length; ++i) {", "\t\tif (_cbj_values[i]->__name == name) return _cbj_values[i];", "\t}",
+                      "\tthrow new IllegalArgumentException();", "}", ""});
 
     // initStatics(): construct each singleton, set its ordinal, run the real static initialisers, fill values()
     Lines init;
@@ -518,8 +550,10 @@ Lines Writer::typed_enum_source() const {
             continue;
         }
         const std::string member = naming::enum_member(ec.name);
-        init.push_back(std::format("{} = new {}({});", member, cls.name, text::join(*args, ", ")));
+        const std::string made = ec.methods.empty() ? cls.name : cls.name + "_" + ec.name;   // (a constant with a body: its own class)
+        init.push_back(std::format("{} = new {}({});", member, made, text::join(*args, ", ")));
         init.push_back(std::format("{}->__ordinal = {};", member, i));
+        init.push_back(std::format("{}->__name = \"{}\";", member, ec.name));
     }
     for (const ir::Field* f : cls.static_fields()) {
         if (!f->initializer) continue;
@@ -568,7 +602,23 @@ Rendered render_source(const ir::JClass& cls, const types::TypeResolver& resolve
         result.has_init_statics = true;   // always: the constant table must be built
         return result;
     }
-    if (cls.is_interface || cls.is_enum) return result;
+    if (cls.is_enum) return result;
+    if (cls.is_interface) {   // its default and static methods (Java 8) have bodies: the interface's own .cpp holds them
+        Lines body;
+        for (const ir::Method& m : cls.methods) {
+            if (m.is_ctor || m.is_abstract) continue;
+            src_append(body, w.method(m));
+            body.emplace_back();
+        }
+        if (body.empty()) return result;
+        Lines out = {"#include \"stdafx.h\"", "#include \"JavaRT.h\"", "", src_banner(cls, options), "", "#include \"" + cls.name + ".h\""};
+        for (const std::string& n : referenced_types(cls, resolver, src_joined(body))) out.push_back("#include \"" + n + ".h\"");
+        out.emplace_back();
+        src_append(out, body);
+        src_note(options.ledger, cls, Category::Ported, "generated source for the default and static methods of " + cls.name, std::nullopt, "source");
+        result.text = src_finish(out, options);
+        return result;
+    }
 
     Lines body;
     auto [static_defs, static_init_lines] = w.statics();

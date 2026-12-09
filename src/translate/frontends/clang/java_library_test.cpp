@@ -85,6 +85,12 @@ std::string cbj_t_data(const std::string& name) { return "translate/frontends/cl
 
 Json cbj_t_load(const std::string& name) { return cb::json::load(cb::testing::data_path(cbj_t_data(name))); }
 
+// The JDK's bin folder: JAVA_HOME's (as CI's setup-java sets it), else the usual install of JDK 21.
+stdfs::path jl_jdk_bin() {
+    if (const auto home = cb::env::get("JAVA_HOME"); home && !home->empty()) return stdfs::path(*home) / "bin";
+    return "C:/Program Files/Java/jdk-21/bin";
+}
+
 }  // namespace
 
 CB_TEST("translate.java_library.units_lift_to_the_recorded_document", [] {
@@ -276,7 +282,7 @@ CB_TEST("translate.java_library.a_jarray_copy_is_the_same_array", [] {
 // The round trip, whole, with the hook the native judge needs: Java classes -> (the Java lane's C++, read by clang: the units come
 // from the goldens here) -> java_library -> the Java back end -> javac -> the JVM, judged against the original Java.
 CB_TEST("translate.java_library.the_native_round_trip_judge_gives_the_expected_verdict", [] {
-    const stdfs::path jdk = "C:/Program Files/Java/jdk-21/bin";
+    const stdfs::path jdk = jl_jdk_bin();
     const std::string javac_text = cb::env::get("CB_JAVAC").value_or((jdk / "javac.exe").string());
     const std::string java_text = cb::env::get("CB_JAVA").value_or((jdk / "java.exe").string());
     std::error_code ec;

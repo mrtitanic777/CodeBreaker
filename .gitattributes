@@ -8,6 +8,8 @@ tools/*.sh text eol=lf
 src/decompile/c_text_consts.inc text eol=lf
 src/**/testdata/** -text
 config/translate/judge_c_java/** text eol=lf
+# Written by `codebreaker help env --markdown` with LF; core.env.the_reference_page compares it byte for byte.
+docs/reference/environment.md text eol=lf
 
 # What a release's source archive leaves out: the tests and their data, and the one-time scripts that made x86asm's tables
 # and the first Windows 95 experiment.
@@ -16,5 +18,4 @@ src/**/testdata/** export-ignore
 src/**/*_test.cpp export-ignore
 src/**/*_test.cc export-ignore
 src/**/tests/** export-ignore
-tools/x86asm-generators/** export-ignore
 docs/windows95/premise-proof/** export-ignore

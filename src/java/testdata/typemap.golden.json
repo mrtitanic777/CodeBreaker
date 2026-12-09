@@ -66,6 +66,7 @@
   "Float",
   "Integer",
   "Long",
+  "Objects",
   "Short",
   "String",
   "System"
@@ -166,6 +167,7 @@
   "Mouse",
   "MouseInfo",
   "NVFogDistance",
+  "Objects",
   "Pattern",
   "Runtime",
   "Short",
@@ -181,6 +183,7 @@
   "AWTException",
   "AffineTransform",
   "Applet",
+  "ArithmeticException",
   "ArrayIndexOutOfBoundsException",
   "BigInteger",
   "BindException",

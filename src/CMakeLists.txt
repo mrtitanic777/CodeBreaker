@@ -9,8 +9,7 @@
 #   cmake --build build
 #   build/cb_tests.exe
 #
-# The program is the `codebreaker` target of this tree; tools/build_codebreaker_exe.cmd builds it and installs it as
-# build/codebreaker.exe.
+# The program is the `codebreaker` target of this tree; tools/build_codebreaker_exe.cmd builds it as build/codebreaker.exe.
 cmake_minimum_required(VERSION 3.20)
 project(codebreaker_native LANGUAGES CXX C)
 
@@ -208,7 +207,7 @@ endfunction()
 set_property(GLOBAL PROPERTY CB_TEST_SOURCES "")
 set_property(GLOBAL PROPERTY CB_AREAS "")
 # The engines that live inside an area but are built by their own rules (their own CMakeLists.txt, flags and programs:
-# the decompiler, the DOS runner, the Python parser, the XEX tools, the Xbox 360 runtime, XenonRecomp, NASM...). An
+# the decompiler, the DOS runner, the Python parser, the XEX tools, the Open Watcom compiler and linker...). An
 # area's library never takes their sources; each is added below with add_subdirectory or compiled by its own rules.
 set(CB_ENGINE_DIRS
   decompile/engine exact/emu/dosexec translate/support translate/frontends/python/pyfront formats/xex

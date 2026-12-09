@@ -30,12 +30,14 @@ A recompiler translates a whole program ahead of time, so a PC can run it as nat
 | A title's configuration | `src/recompile/title_config` | Reads a configuration in XenonRecomp's TOML form for `xenon-recompile` |
 | The instruction tests | `src/recompile/ppc_tests` | Xenia's PowerPC instruction tests and ours, run through the one translator |
 | Xenia's export tables | `src/recompile/import_tables` | `xam_table.inc` and `xboxkrnl_table.inc`, read by `recompile/import_names`, with Xenia's licence beside them |
-| The runtime | The folder the setting `xbox360_runtime` names | Runs the result. Not in the downloads ([Xbox 360 engine](README.md)) |
+| The runtime | `src/xbox360/runtime` | Runs the result. In the repository and the download ([Runtime](runtime.md)). The setting `xbox360_runtime` can name another |
 
 XenonRecomp (hedge-dev's, under the MIT licence), XenonAnalyse and binutils' PowerPC decoder were retired on 2026-12-06, and
 `src/recompile/xenonrecomp` was deleted with its `CHANGES.md`. What stays of it moved:
 
-- the runtime's `ppc_context.h` to `src/xbox360/runtime/ppc_shared`, with the MIT licence beside it as `LICENSE-XenonRecomp.md`;
+- the runtime's `ppc_context.h` to `src/xbox360/runtime/ppc_shared`, with the MIT licence beside it as `LICENSE-XenonRecomp.md`.
+  The licence also covers the code ported from XenonRecomp: `pcode_emit_vmx.cpp`, `emit.*` and `function_list.*` (see
+  [Where the code comes from](README.md#where-the-code-comes-from));
 - SIMDe to `src/third_party/simde`;
 - Xenia's export tables to `src/recompile/import_tables`;
 - the PowerPC instruction tests, Xenia's and ours, to `src/recompile/ppc_tests`.
@@ -177,7 +179,7 @@ skip, so the test passed with nothing checked. Both are fixed.
 
 ### Step 3: the titles on the new translator, behind a switch
 
-`recompile-project --translator pcode` (off by default).
+`recompile-project --translator pcode` (off by default). History: the switch is gone since 2026-12-06.
 
 **Proof:** Minecraft and Up `--check` as in the baseline, with frame times no worse. Without the switch, both titles' generated
 files are byte-identical to the baseline digests.
@@ -195,7 +197,7 @@ needs to play each title on the p-code translation.
 
 ### Step 4: the new translator is the default
 
-Done so far, all behind `--translator pcode`:
+Done so far, all behind `--translator pcode` (history: the switch is gone, pcode is the one translator):
 
 - **The translator writes every instruction.** What it first left to XenonRecomp (function structure, system instructions, the
   fused multiply-adds, the reservation instructions, AltiVec and VMX128 operations, `mffs` and `mtfsf`) it now writes itself.
@@ -301,12 +303,12 @@ Not done: the owner building and running the Dashboard on this output. The old r
 owner has run the Dashboard on the new recompiler. On 2026-12-05 the owner said to do both: add the Dashboard's forms and retire
 XenonRecomp. The build and run on the Dashboard is still to be done by the owner.
 
-**Speed.** `xenon-recompile` on the Dashboard's `dash` module takes 21 to 37 s (by the machine's load), against XenonRecomp's
+**Speed** (the one place the times are given). Before 2026-12-06, `xenon-recompile` on the Dashboard's `dash` module took 21 to 37 s (by the machine's load), against XenonRecomp's
 4.8 s, and on all 52 linked modules (three at a time) 1 min 10 s to 3 min 47 s, against 29 s: the writer ran on one thread, and the
 SLEIGH reader holds a lock for each instruction. Since 2026-12-06 the driver writes the functions side by side, each thread with a
 translator of its own (`driver::Workers`, `xenon::pcode_workers`; readers are made one at a time, under `isa::loading_lock`), the
 files and log in function order as one thread writes them. On the project's test XEX (5,751 functions) `xenon-recompile` went from
-6.9 s to 2.1 s on 16 processors, its output byte-identical; the Dashboard was not timed again.
+6.9 s to 2.1 s on 16 processors, its output byte-identical. The Dashboard was not timed again, so its current time is not known.
 
 ### Step 5: rexglue and the older translator retire
 
@@ -343,22 +345,20 @@ A second CPU's description, register table and runtime. The CPU is chosen with t
 | The Dashboard's 52 linked modules, both recompilers | The same function tables, bodies and files, except one extra function of XenonRecomp's in `title_zune`; 70,093 entries agree | 2026-12-06 |
 | `dash_1888`, both recompilers | 13,333 table entries, 12,971 bodies and 55 files the same; hooks at the same places | 2026-12-06 |
 | `xam_17559`, both recompilers | 21,247 functions, the same labels, lookups and hook calls; relocated values: 370,920 in both, 0 functions different | 2026-12-06 |
-| `xenon-recompile` time, `dash` and all 52 modules, one thread | 21 to 37 s and 1 min 10 s to 3 min 47 s (XenonRecomp: 4.8 s and 29 s) | 2026-12-06 |
-| `xenon-recompile` time, the test XEX, side by side | 2.1 s (one thread: 6.9 s), byte-identical | 2026-12-06 |
-| Minecraft, Up with `--translator pcode` | Every instruction by p-code, 6,600 frames in 120 s, no stop | 2026-11-28 |
+| `xenon-recompile` time | See Speed under step 4 | 2026-12-06 |
+| Minecraft, Up on the p-code translator (history: the switch is gone) | Every instruction by p-code, 6,600 frames in 120 s, no stop, before the output changed on 2026-12-05 and 2026-12-06 | 2026-11-28 |
 | Both titles, generated files, default path and p-code path | Byte-identical to the baseline | 2026-11-30 |
 | Xenia's instruction tests, both translators | 0 mismatches, 5,087 instructions by p-code (162 test files when counted on 2026-11-28) | 2026-11-30 |
 | `recompile.*` unit tests after step 5 | 121 passed | 2026-11-30 |
-| Whole-title checks of 51 recompilable titles | 46 run the full check ([Games](games.md)) | 2026-11-18 |
+| Whole-title checks of 51 recompilable titles | 47 ran 120 s with no stop, 36 at 6,600 frames, on XenonRecomp's output ([Games](games.md#how-titles-run)). Not repeated since 2026-12-06 | 2026-11-18 |
 
 ## What is left
 
 - **The Dashboard on the one recompiler.** The owner building and running it on `xenon-recompile`'s output.
-- **The speed of `xenon-recompile` on the Dashboard.** It writes side by side now (step 4); the Dashboard's modules are to be timed again
-  against XenonRecomp's 4.8 s and 29 s.
+- **The speed of `xenon-recompile` on the Dashboard.** It writes side by side now; the Dashboard's modules are to be timed again.
 - **Speed of the titles.** The never-slower rule is not yet shown on a quiet machine: CPU time a frame and clean build time each
   need several runs.
-- **A person playing** each title on the p-code translation.
+- **A person playing** each title on the p-code translation, and a run of Minecraft and Up after the output changed on 2026-12-05 and 2026-12-06 (0911fbabe, a96644494).
 - **Step 6 and step 7.**
 
 ## Limits

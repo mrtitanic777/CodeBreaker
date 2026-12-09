@@ -337,6 +337,9 @@ private:
     const Decl& decl_of(const Fn& f) const { return f.secondary ? classes_[f.cls].sec_decls[f.decl] : classes_[f.cls].decls[f.decl]; }
     std::string member_name(const std::pair<std::size_t, std::size_t>& family) const;
     std::map<std::size_t, std::set<std::pair<std::size_t, std::size_t>>> slot_families_;
+    // A virtual function's family by the name one of its functions is known by (the description's <Class>__<method>: an accepted name,
+    // a named body): every override, and every call through the table, is that method.
+    std::map<std::pair<std::size_t, std::size_t>, std::string> family_names_;
     void thunk_overrides();
     std::optional<std::int64_t> frame_total(Va va) const;
     std::optional<std::pair<std::string, std::int64_t>> throw_info(std::uint64_t at) const;
@@ -2232,6 +2235,7 @@ std::optional<std::size_t> Recoverer::class_of_pointer(const TypeP& t) const {
 
 // A virtual function's name: `vf<slot>`, and when classes of other families use the slot too (a second base), the introducing class's first.
 std::string Recoverer::member_name(const std::pair<std::size_t, std::size_t>& family) const {
+    if (const auto named = family_names_.find(family); named != family_names_.end()) return named->second;
     const auto it = slot_families_.find(family.second);
     if (it != slot_families_.end() && it->second.size() > 1) return std::format("{}_vf{}", classes_[family.first].leaf, family.second);
     return std::format("vf{}", family.second);
@@ -2450,6 +2454,12 @@ void Recoverer::finish_roles() {
                 fns_[i].role = Role::Free;
             }
         }
+    }
+    for (const Fn& f : fns_) {   // (a family's name: the first of its functions the description names <Class>__<method>)
+        if (f.role != Role::Virtual) continue;
+        const std::size_t cut = f.name.rfind("__");
+        if (cut == std::string::npos || cut == 0 || cut + 2 >= f.name.size() || f.name.starts_with("sub_") || f.name.find("__vf_") != std::string::npos) continue;
+        family_names_.try_emplace(decl_of(f).family, f.name.substr(cut + 2));
     }
     for (Fn& f : fns_) {
         const std::string rva = std::format("{:06x}", static_cast<std::uint64_t>(f.va) - base_);

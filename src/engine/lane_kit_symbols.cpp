@@ -17,6 +17,8 @@
 #include "decompile/environment.hpp"
 #include "formats/powerpc_image.hpp"
 #include "naming/names.hpp"
+#include "naming/workbench.hpp"
+#include "symbols/demangle.hpp"
 #include "symbols/ordinals.hpp"
 #include "engine/lane_kit_internal.hpp"
 #include "formats/detect.hpp"
@@ -115,19 +117,20 @@ public:
         return out;
     }
     Conventions conventions(const stdfs::path& module) override {
-        Conventions c;
-        analyze::Image image = analyze::image::load_pe(formats::pe::Image::open(module));
+        const formats::pe::Image pe = formats::pe::Image::open(module);
+        analyze::Image image = analyze::image::load_pe(pe, decompile::environment::table_methods(pe));
         const analyze::call_graph::Graph graph = analyze::call_graph::build(image);
-        for (const auto& [va, fact] : analyze::conventions::functions(image, graph)) {
-            if (fact.convention && *fact.convention == "thiscall") c.thiscall.insert(va);
-            if (fact.convention && *fact.convention == "fastcall") c.fastcall.insert(va);
-        }
-        return c;
+        return decompile::environment::conventions_of(analyze::conventions::functions(image, graph));
     }
     std::optional<std::int64_t> pe_function_pop(const stdfs::path& module, std::uint32_t rva) override {
         return widen(sizes_.pe_function_pop(module, rva));
     }
     std::map<core16::Va, std::string> class_method_names(const stdfs::path& module) override { return analyze::classes::module_method_names(module); }
+    std::map<core16::Va, std::string> recovered_names(const stdfs::path& module) override {
+        std::map<core16::Va, std::string> out;
+        for (const auto& [va, name] : env_.recovered_names(module)) out.emplace(static_cast<core16::Va>(va), name);
+        return out;
+    }
 
 private:
     const source::readable::Sdk& sdk() {
@@ -375,6 +378,26 @@ std::map<decompile::decompiler::Va, decompile::decompiler::LibraryFunction> KitE
         for (const auto& [va, found] : naming::identify::identify_x64(image, aa::stem(fs::to_text(module.filename())), *impl_->signatures64))
             out[static_cast<decompile::decompiler::Va>(va)] = {found.name, found.library, found.bytes};
     } catch (const Error&) {   // (a module that does not read as a PE has nothing identified)
+        out.clear();
+    }
+    return out;
+}
+
+std::map<decompile::decompiler::Va, std::string> KitEnvironment::recovered_names(const stdfs::path& module) {
+    std::map<decompile::decompiler::Va, std::string> out;
+    try {
+        naming::Workbench bench(symbols::Environment{&impl_->corpus, &impl_->config});
+        for (const symbols::names::FunctionName& f : bench.namer().of_module(module).functions) {
+            if (f.source == "(none)" || f.source == "export" || f.source.starts_with("runtime library") || f.name.starts_with("sub_")) continue;
+            std::string name = f.name;
+            if (name.starts_with("?")) {
+                const std::optional<std::string> qualified = symbols::demangle::short_name(name);
+                if (!qualified) continue;   // (a decorated name that does not read is no name)
+                name = *qualified;
+            }
+            out.emplace(static_cast<decompile::decompiler::Va>(f.address), std::move(name));
+        }
+    } catch (const Error&) {   // (a module the namer cannot read keeps its default names)
         out.clear();
     }
     return out;

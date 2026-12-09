@@ -2,7 +2,7 @@
 
 # CodeBreaker
 
-### Turn compiled programs back into source code, then run both to check it.
+### Turn compiled programs back into source code, and check it against the original where it can.
 
 [![Latest release](https://img.shields.io/github/v/release/mrtitanic777/CodeBreaker?label=release&color=2ea8e6)](https://github.com/mrtitanic777/CodeBreaker/releases/latest)
 [![Windows 10 and 11, x64](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-2ea8e6)](#get-started)
@@ -17,9 +17,9 @@
 
 <br>
 
-<img src="docs/images/readme/reverse.gif" width="900" alt="Animation: the 74 bytes of a C++ constructor become 16 instructions, then recovered C++ source. The original program and the one rebuilt from that source then print the same 26 lines.">
+<img src="docs/images/readme/reverse.gif" width="900" alt="Animation: the 74 bytes of a C++ constructor become 16 instructions, then recovered C++ source. The original program prints 26 lines.">
 
-<sub>A real result, start to finish: one function from a <a href="src/decompile/testdata/native_cpp/zoo.cpp">C++ test program</a> in this repository.<br>The animation is made from CodeBreaker's own output, then both programs' output.</sub>
+<sub>A real result: one function from a <a href="src/decompile/testdata/native_cpp/zoo.cpp">C++ test program</a> in this repository.<br>The animation is made from CodeBreaker's own output on 2026-11-30.</sub>
 
 </div>
 
@@ -35,8 +35,8 @@ inputs, and compares what they do. The results say what matched, what didn't, an
 |  |  |
 |---|---|
 | **Closer to the original** | The goal is the language each program was written in. Hand-written assembly stays assembly, and C++ programs can come back with their classes. Other compiled languages are [still to come](#where-it-stands). |
-| **Checked by running it** | Where a check is available, CodeBreaker compares return values, memory, calls and saved registers. Byte-for-byte rebuilds are checked too. |
-| **Many kinds of software** | Windows from 3.x to 64-bit, DOS, drivers, Java, .NET, Xbox 360, and consoles from the Atari 2600 to the Switch. |
+| **Checked by running it** | Where a check is available, CodeBreaker compares return values, memory, calls and saved registers. For assembly output, "checked" means it assembles back to the original's bytes. |
+| **Many kinds of software** | Windows from 3.x to 64-bit, DOS, drivers, Java, .NET, Xbox 360, and about 45 consoles and home computers (newer ones for unencrypted homebrew only). |
 | **Use it your way** | Use the app, the command line, a C and C++ [SDK](#for-developers), or an AI assistant. |
 
 ## See it work
@@ -78,8 +78,10 @@ Don't add these numbers together. They can come to more than the number of funct
 
 ### The same code, before and after
 
-This is the `Dog` class from the animation. The program didn't keep its member and method names, but CodeBreaker
-recovered its base class, constructor, destructor and virtual methods.
+This is the `Dog` class from the animation. The program didn't keep its names, so CodeBreaker wrote placeholders:
+`f_10` for the field, `vf3` for `learn()`, `Animal_vf1` for `name()`. Recovered names are placeholders (`f_10`, `vf3`,
+`sub_<address>`, `param_1`) unless a symbol, import or signature gives the real one. CodeBreaker did recover the base class,
+constructor, destructor and virtual methods.
 
 <table>
 <tr><th>Original source</th><th>What CodeBreaker wrote</th></tr>
@@ -130,7 +132,7 @@ void Dog::vf3() {
 </td></tr>
 </table>
 
-<sub>Shortened to fit: the original's <code>__declspec(noinline)</code> and two of the recovered function bodies aren't shown.</sub>
+<sub>Shortened to fit: the original's <code>__declspec(noinline)</code> and the recovered bodies of <code>~Dog</code> and <code>Animal_vf1</code> aren't shown.</sub>
 
 ## What it can open
 
@@ -141,10 +143,10 @@ void Dog::vf3() {
 | **64-bit Windows programs** | C or C++ | Function by function, beside the original |
 | **Windows 3.x programs and DLLs** | C, or assembly for code written that way | By behaviour; some modules are also tested in Windows 95 |
 | **DOS programs and Windows 9x drivers** | C for DOS programs, or assembly with `--asm`; assembly for drivers | Assembly can be rebuilt and compared byte for byte |
-| **Xbox 360 games** | C for single functions, or a C++ project for PC ([building it needs a separate runtime](docs/xbox360/games.md)) | By behaviour for functions; project builds can also be run |
-| **.NET programs and XNA games** | C#; XNA content is also converted | XNA projects can be built and run |
-| **Java programs** (`.class` and `.jar`) | Java, using `codebreaker java fernflower` | Not checked against the original; methods it can't recover are marked |
-| **Console and handheld games** | Assembly for most systems; some also support C | Rebuilt files are compared; some functions are also run |
+| **Xbox 360 games** | A C++ project for PC ([details](docs/xbox360/games.md)) | The new recompiler's output matches the old one's, but no game has been run from it yet |
+| **.NET programs and XNA games** | C#, written by CodeBreaker's C++ port of ILSpy; XNA content is also converted | The C# matches `ilspycmd` 11 on the test programs; XNA projects can be built and run |
+| **Java programs** (`.class` and `.jar`) | Java, written by CodeBreaker's C++ port of Fernflower: `codebreaker java fernflower` | Not checked against the original; methods it can't recover are marked |
+| **Console and handheld games** | Assembly for most systems; some also support C | The assembly assembles back to the original's bytes. Some functions are also run |
 
 CodeBreaker can also open many disc images, cabinets and packages, and it unpacks supported UPX files. Support varies by system.
 See the [platform guide](docs/guides/platforms.md) for details and limits, and the [list of tested software](docs/guides/tested-software.md) for real results.
@@ -164,6 +166,11 @@ See the [platform guide](docs/guides/platforms.md) for details and limits, and t
 | **More** | Neo Geo, Neo Geo Pocket, PC Engine / TurboGrafx-16, WonderSwan, 3DO, CD-i, Vectrex, Intellivision, ColecoVision, Odyssey 2, Channel F, ZX Spectrum, MSX, Amstrad CPC |
 
 Support for newer systems is mainly for unencrypted homebrew. CodeBreaker doesn't decrypt retail games for them.
+NES, Atari 7800, Odyssey 2, Channel F, WonderSwan, 3DO and PlayStation 3 have only been tried on test files, not real programs.
+
+"Identical" in the [tested software list](docs/guides/tested-software.md) means the assembly source CodeBreaker writes
+assembles back to the original's bytes. It shows the disassembly is complete. It is not the author's source. The full
+definition is in the [platform guide](docs/guides/platforms.md).
 
 </details>
 
@@ -174,6 +181,9 @@ Support for newer systems is mainly for unencrypted homebrew. CodeBreaker doesn'
 2. **Work out what the code does.** For decompiled programs, machine code becomes L2, a shared form that records types,
    structures and how functions call each other.
 3. **Write the source.** The same form is used to write readable code. Assembly routes rebuild the program from its instructions.
+   C# is written by CodeBreaker's C++ port of ILSpy; Java by its C++ port of Fernflower; the native decompiler is a fork of
+   Ghidra's decompiler core (the Ghidra application is not used, see [the fork](docs/design/decompiler-fork.md)). CodeBreaker
+   adds the rest: checking, building, and the pipeline.
 4. **Check it.** Where a check is available, the source is built and compared with the original, by behaviour or byte for byte.
 
 The steps depend on the file, and not every route can check its result. CodeBreaker's own checker is tested too:
@@ -187,10 +197,10 @@ installs all the way to the desktop with **22 rebuilt modules**: 15 from Setup's
 
 <img src="docs/images/readme/windows95.gif" width="900" alt="Animated slideshow of Windows 95 running on rebuilt modules: Setup starts, shows the license page, gets ready to copy, copies files and reaches the desktop.">
 
-<sub>These screenshots are from November 14, 2026. The Setup and full-install tests passed again on November 30, before 3.0.0 was refreshed.</sub>
+<sub>These screenshots are from November 14, 2026. The Setup and full-install tests last passed on November 30 (one run). They have not been run again since.</sub>
 
-**That doesn't mean Windows 95 is all C.** In the [results for these modules](docs/windows95/README.md#latest-state), 9% of their 8,727 functions
-were C, 51% were assembly, and 40% were compiled code kept as instructions. The other Windows 95 modules are still in progress.
+**That doesn't mean Windows 95 is all C.** In the [results for these modules](docs/windows95/README.md#latest-state) (2026-11-23), 9% of their 8,727 functions
+were C, 51% were assembly that looks hand-written (a heuristic), and 40% were compiled code kept as instructions. The other Windows 95 modules are still in progress.
 
 ## Translate code between languages
 
@@ -241,6 +251,7 @@ folder, as in the other examples here, add `bin` to your `PATH`.
 ### Build from source
 
 You need 64-bit Windows 10 or 11, Git, CMake 3.20 or newer, Ninja, and Visual Studio with **Desktop development with C++**.
+Some tests also need JDK 21.
 
 ```powershell
 git clone https://github.com/mrtitanic777/CodeBreaker.git
@@ -273,7 +284,7 @@ or `codebreaker COMMAND --help` for help with one command.
 ## For developers
 
 **Build CodeBreaker into your own tools.** The [C and C++ SDK](docs/sdk/README.md) can open and disassemble programs,
-decompile them, work with L2, translate code, run code in an emulator, and compare two builds. There are
+decompile them, work with L2, translate code, run code in an emulator, and judge rebuilt functions against the original. There are
 [samples](samples) and a [full reference](docs/sdk/reference). One sample shows how to use the SDK from Python.
 
 **Use it with an AI assistant.** CodeBreaker includes a [Model Context Protocol (MCP) server](docs/guides/mcp.md).
@@ -295,7 +306,7 @@ codebreaker mcp --setup
 | [`src/decompile`](src/decompile), [`src/dotnet`](src/dotnet), [`src/java`](src/java) | The native, .NET and Java decompilers |
 | [`src/source`](src/source), [`src/translate`](src/translate) | Source writers and language translation |
 | [`src/build`](src/build), [`src/emulate`](src/emulate), [`src/verify`](src/verify) | Building, running and checking code |
-| [`src/recompile`](src/recompile), [`src/xna`](src/xna) | Xbox 360 recompilation and XNA projects |
+| [`src/recompile`](src/recompile), [`src/xbox360`](src/xbox360), [`src/xna`](src/xna) | Xbox 360 recompilation, its runtime, and XNA projects |
 | [`include/cb`](include/cb), [`samples`](samples) | The SDK and its samples |
 | [`config`](config) | Platform, language, signature and library data |
 | [`tests`](tests), [`tools`](tools) | End-to-end tests, and scripts to build, test and package CodeBreaker |
@@ -306,6 +317,14 @@ codebreaker mcp --setup
 
 CodeBreaker is in active development. Here are its main limits:
 
+- **GitHub's automatic build is failing.** It has not passed since 2026-12-04. The failures are being fixed.
+- **Xbox 360 games have not been run from the new recompiler.** XenonRecomp was retired on 2026-12-06; the p-code translator
+  is the only recompiler. Its output matches XenonRecomp's function for function on the Dashboard's modules, but no game or the
+  Dashboard has been run from it yet. Games that ran (2026-11-18) used XenonRecomp. The runtime is in `src/xbox360/runtime` when
+  you build from source; the 3.0.0 download does not include it. See [the runtime](docs/xbox360/runtime.md) and
+  [games](docs/xbox360/games.md).
+- **Recovered names are placeholders.** `f_10`, `vf3`, `sub_<address>` and `param_1` stand in unless a symbol, import or
+  signature gives the real name.
 - **Recovered code can still be wrong.** Original names, comments and some structure may be gone for good. Large 64-bit
   programs still have many functions that are weakly checked, don't match or don't compile.
 - **C++ recovery is incomplete.** It works best on programs with Visual C++'s type information. Optimised code, classes

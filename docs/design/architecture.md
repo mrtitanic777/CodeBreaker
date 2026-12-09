@@ -3,15 +3,15 @@
 # Architecture
 
 How CodeBreaker is put together today: one program, the path a binary takes through it, what it keeps, how it avoids doing the same work
-twice, and how it decides a reconstruction is right. Written from `src/` as it is on 2026-11-30.
+twice, and how it decides a reconstruction is right. Last checked against `src/` on 2026-12-08; numbers carry their own dates.
 
 ## At a glance
 
 | Question | Answer |
 |---|---|
-| What is it? | One native C++20 program, `codebreaker.exe`: the window, the command line and an MCP server. |
+| What is it? | One native C++20 program, `codebreaker.exe`: the window, the command line and an MCP server. The decompiler core runs beside it as `decompiler.exe` and `pcodecheck.exe`. |
 | What path does a binary take? | Unpack, identify, decompile, write source, build, judge. |
-| How is a result judged? | The original and the rebuild run side by side in an emulator, and their behaviour is compared. |
+| How is a result judged? | The original and the rebuild run side by side in an emulator, and their behaviour is compared. For the 8- and 16-bit consoles the comparison is of fixed starting states and of the whole image, so a pass there often means the same bytes. |
 | What does it keep? | A program database per binary, a function store, a cache and a knowledge base, all under a state folder. |
 | What is the biggest open limit? | The engine's lane steps are built and tested but not on the command path. |
 
@@ -19,7 +19,7 @@ twice, and how it decides a reconstruction is right. Written from `src/` as it i
 
 ## The whole system
 
-CodeBreaker is one native C++20 program, `codebreaker.exe`. With no command it opens the window; with a command it is the command line.
+CodeBreaker is one native C++20 program, `codebreaker.exe`, with the decompiler core's own programs beside it. With no command it opens the window; with a command it is the command line.
 The same commands are offered to AI assistants through an MCP server (`codebreaker mcp`). Everything under the command line is
 one code base in `src/`, built by one CMake tree. There is no Python in the program.
 
@@ -55,13 +55,13 @@ Around the path: `src/coverage` scores it, `src/invert`, `src/exact` and `src/ve
 the original authors wrote, and `src/store` keeps every function with its verdict. The path is the same for every kind of program.
 What differs between kinds is one lane each (see [platforms and lanes](#platforms-and-lanes)).
 
-A hand-written assembly function stays assembly. Telling the two apart is the job of the origin analysis (`src/analyze/origin`): the
+A hand-written assembly function stays assembly. Telling the two apart is the job of the origin analysis (`src/decompile/origin`): the
 functions written in assembly are kept as assembly, and the rest come back as C. Output in other languages (C++, Java, C#, ...) is the
 translator's work: [the translator](translator.md).
 
 ## Where the code lives
 
-`src/` has one folder per area. Each area is one static library (`cb_<area>`); all of them link into `codebreaker.exe` and into the
+`src/` has one folder per area. Each area is one static library (`cb_<area>`); a few engines inside an area (`cb_x86cc`, `cb_x86link`) are libraries of their own. All of them link into `codebreaker.exe` and into the
 test program `cb_tests`, which runs every `*_test.cpp` file. Each folder is documented by its headers: every `.hpp` starts with a
 comment that says what it is for and shows a use.
 
@@ -71,7 +71,7 @@ Areas are layered, lowest first. An `#include` that points up is a failing test 
 | Layer | Areas | What they are |
 |---|---|---|
 | 0 | `core`, `base` | Bytes, files, JSON, regular expressions, processes, threads, settings, the cache. |
-| 1 | `formats`, `platforms`, `symbols`, `store`, `knowledge`, `jobs`, `toolchain` | File-format readers; platform descriptors; data tables; the function store; the knowledge base; worker processes; compiler drivers. |
+| 1 | `formats`, `platforms`, `l2`, `symbols`, `store`, `knowledge`, `jobs`, `toolchain` | File-format readers; platform descriptors; the typed tree (`cb_l2`, with its C and C++17 back ends; it sits in `src/translate/` but is its own library so the decompiler can write into it); data tables; the function store; the knowledge base; worker processes; compiler drivers. |
 | 2 | `decompile`, `emulate`, `analyze`, `invert`, `exact`, `coverage`, `compare` | The decompiler's host and decoders; the emulators; analyses; compiler models; the byte-exact ledger; scoring; comparing builds. |
 | 3 | `translate`, `source`, `build`, `naming`, `dotnet`, `java`, `xna`, `recompile`, `port`, `verify` | L2 and its back ends; the source writers; the build drivers (assembler, compiler, linker); the judge and its lanes; the language and platform lanes. |
 | 4 | `engine` | The program database, the incremental engine and the lane registry. |
@@ -99,8 +99,8 @@ The C++ rules for writing code in these areas are in [the C++ guide](../developm
 
 ### One command table
 
-`src/app/commands_catalog.inc` lists every command by name (94 today), and each entry is one line of
-`codebreaker --help`. Nothing is found by scanning folders. The window, the command line and the MCP server all reach the same
+`src/app/commands_catalog.inc` lists every command by name (98 on 2026-12-08). `codebreaker --help` shows the nine verbs and the
+commands that stay as they are; the older commands the verbs took over still run, but are hidden. Nothing is found by scanning folders. The window, the command line and the MCP server all reach the same
 commands.
 
 ### The window
@@ -131,7 +131,7 @@ read, 2 that run and stop jobs and 2 that write names and proposals. See [MCP](.
 Threads are the default way to run things side by side (`core/parallel`). The number is `CB_JOBS`, else the `workers` setting, else
 the processors minus two. With `low_load` on, or `CB_LOW_LOAD`, it is held to four.
 
-Work that runs an emulator goes to worker processes instead (`src/jobs/workers`): Unicorn and the tracer keep state per process,
+Work that runs an emulator goes to worker processes instead (`src/jobs/workers.cpp`): Unicorn and the tracer keep state per process,
 and a guest that crashes the host should take only its own process with it.
 
 A worker is the same program started as `codebreaker.exe --cb-worker <kind>`; each runs in a Job Object so a timeout ends exactly
@@ -201,9 +201,9 @@ What a step reads of the knowledge base is recorded too, so a changed prototype 
 `codebreaker inspect FILE --facts` shows a binary's facts, their sizes and what made them.
 
 > [!NOTE]
-> The engine's lane steps (`engine/lanes`, `engine/win16`: profile, decompile, build, verdict per function) are built and tested,
+> The engine's lane steps (`engine/lanes.cpp`, `engine/win16.cpp`: profile, decompile, build, verdict per function) are built and tested,
 > but no command runs them yet. Today `measure`, `convert` and the window judge through the reconstructor
-> (`verify/reconstruct`), which reuses work through the function store and the cache. Wiring the steps in is open; see
+> (`verify/reconstruct.cpp`), which reuses work through the function store and the cache. Wiring the steps in is open; see
 > [limits](#limits-and-open-problems).
 
 ## Caching and incremental work
@@ -214,7 +214,7 @@ Three mechanisms keep a repeat run cheap. They are independent.
    function's *built signature*: its compiled code and what it reaches.
    - A comment added to the C changes nothing a judge sees, so nothing is judged again.
    - A changed profile (a different judge version or setting) judges again.
-2. **The cache** (`src/base/cache`). Each result is filed under a hash of everything it depends on: the tool (its bytes), its
+2. **The cache** (`src/base/cache.cpp`). Each result is filed under a hash of everything it depends on: the tool (its bytes), its
    options and its input. It is looked up before the tool starts, so nothing is ever stale: a different input is a different name.
    - Kinds are kept in SQLite files per *generation* of the code that makes them; when a kind is first used, the files of other
      generations go.
@@ -259,8 +259,8 @@ supported and how far.
 
 ![Inside the decompiler](../images/architecture/04-decompiler.svg)
 
-The decompiler is a separate program, `decompiler.exe`, built beside `codebreaker.exe` from a forked core in
-`src/decompile/engine`. It reads each processor from a SLEIGH specification and turns machine code into p-code, one intermediate code
+The decompiler is a separate program, `decompiler.exe`, built beside `codebreaker.exe` from a fork of Ghidra's decompiler core in
+`src/decompile/engine`. C# comes from CodeBreaker's C++ port of ILSpy and Java from its C++ port of Fernflower. It reads each processor from a SLEIGH specification and turns machine code into p-code, one intermediate code
 for every CPU.
 
 `codebreaker.exe` hosts it: the loaders (`src/decompile/describe*`) describe each file (PE, NE, LE, MZ, XEX), the host feeds the
@@ -269,6 +269,9 @@ program its description, and it passes each function's L2 document back.
 L2 is the typed tree every writer reads. The decompiler's passes (calling conventions and far pointers, loops, structures, globals,
 SDK argument types, names from the store) are tree passes. The C writer is one back end on it (`src/translate/backends/c`); the
 assembly writers and the translator's other back ends are others.
+
+Names are placeholders unless something names them: members are `f_<offset>`, virtual functions `vf<slot>` and functions `sub_<address>`, unless a
+symbol, an import or a signature gives a name.
 
 No pass parses C text back. For one module, `decompile/c_text` assembles what the module needs (its exports, segment plan and
 facts) around the C the back end writes. Details: [the decompiler](decompiler.md), [where its core came from](decompiler-fork.md)
@@ -289,12 +292,13 @@ Every platform's emulator hands back one run record (`src/emulate/run.hpp`): how
 be preserved, the path taken and the step count.
 
 What is compared: every call out (target and arguments), the return value and flags, the memory written byte for byte, the stack and
-callee-saved registers, and faults with where they happen. Unicorn runs 32-bit and 16-bit Windows, drivers and DOS; CodeBreaker's own
-interpreters and a p-code emulator run PowerPC, ARM, MIPS and the 8- and 16-bit machines.
+callee-saved registers, and faults with where they happen. Unicorn runs 32-bit and 16-bit Windows, drivers and DOS. The p-code emulator runs every other
+CPU (PowerPC, ARM, AArch64, MIPS, SuperH and the 8- and 16-bit machines); a few cores keep an adapter for what SLEIGH lacks (the
+SH-4's FPU, the RSP's vector unit, DMA).
 
 ### Where the inputs come from
 
-Fixed and random inputs are the start. Then a path explorer (`src/verify/concolic`) follows each run of the original with a symbolic
+Fixed and random inputs are the start. Then a path explorer (`src/verify/concolic.cpp`) follows each run of the original with a symbolic
 shadow: the p-code of every instruction is evaluated over the inputs, and each condition a path went by is turned and asked of the
 Z3 solver. The answer is an input that takes the other side. One input is kept per new path and run on both sides.
 
@@ -302,7 +306,7 @@ When every condition of every path found was turned or proved impossible, the ve
 were reached and matched, for the inputs the explorer may set. This says nothing about values a path does not branch on.
 
 Where the solver gives up or a run is cut off, the explorer says so and the paths found are a sample. A simpler guessing explorer
-(`verify/guided`) fills in what the solver cannot.
+(`verify/guided.cpp`) fills in what the solver cannot.
 
 ### Verdicts
 
@@ -335,8 +339,8 @@ everything; that is for milestones.
 
 | Layer | What |
 |---|---|
-| Unit tests | `cb_tests`: every `*_test.cpp`, in 8 shards. All 7,475 passed in the final 3.0.0 gate (2026-11-30). |
-| Command cases | `tests/exe_gate/cases.txt`: 173 cases that run `codebreaker.exe` as a user would and compare output with reviewed goldens. |
+| Unit tests | `cb_tests`: every `*_test.cpp`, in 8 shards. All 7,475 passed in the last full gate of the 3.0.0 tree (2026-11-30); the count has grown since. |
+| Command cases | `tests/exe_gate/cases.txt`: 265 cases (2026-12-08) that run `codebreaker.exe` as a user would and compare output with reviewed goldens. |
 | Window and SDK | The window drawn in every state and both themes; the SDK installed, its samples built and run against their goldens. |
 | Milestone regression | `codebreaker regress all15 / setup / install / slow`: see below. |
 
@@ -345,7 +349,7 @@ Goldens change only after their diff is reviewed. A run passes when its only fai
 
 The **milestone regression** is the hard proof. `regress all15` rebuilds the 15 MINI.CAB modules of Windows 95 from source and boots
 them to Setup's License page; `setup` runs the Setup chain; `install` carries Setup to the desktop; `slow`
-recompiles Xbox 360 titles and runs them headless. See [Windows 95](../windows95/README.md).
+runs `recompile-project --check` on three Xbox 360 titles. It was last recorded passing on 2026-11-28, before the p-code translator became the only recompiler; it has not been recorded since. See [Windows 95](../windows95/README.md).
 
 ## Decisions still in force
 

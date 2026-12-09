@@ -82,14 +82,9 @@ private:
 // Bits mb..me set, bit 0 the most significant of 64 (wrapping when mb > me); mb, me in 0..63.
 std::uint64_t mask(unsigned mb, unsigned me);
 std::uint64_t rotl64(std::uint64_t v, unsigned n);   // n taken mod 64
-std::uint64_t rotl32(std::uint64_t v, unsigned n);   // the low word rotated, n mod 32, the result in both halves (as the hardware does)
 std::uint64_t sign_extend(std::uint64_t v, unsigned bits);   // from `bits` wide to 64
 double to_double(std::uint64_t bits);
 std::uint64_t to_bits(double x);
-double round_to_single(double x);
-// The NaN a floating arithmetic operation leaves (the manual's rule, not the host's): a NaN among the operands (in the order the instruction looks at them) as a quiet NaN, else for an
-// invalid operation the default quiet NaN, positive.
-double arithmetic_nan(double result, std::span<const double> operands);                    // rounded to single precision (still held as a double); overflow gives infinity
 
 // ---- memory ------------------------------------------------------------------------------------------------------
 

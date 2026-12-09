@@ -449,6 +449,11 @@ CB_TEST("formats.format_engine.real_files_agree_with_the_readers", [] {
         for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec))
             if (it->is_regular_file(ec) && it->file_size(ec) < (64u << 20)) files.push_back(it->path());
     }
+    // An NE and an LE file git holds (formats/testdata's own are kept outside the repository: tests/kept_outside.txt).
+    for (const char* own : {"build/testdata/build16/lzexpand_python.dll", "source/testdata/writers/dsvxd.vxd"}) {
+        std::error_code own_ec;
+        if (const std::filesystem::path p = testing::data_path(own); std::filesystem::is_regular_file(p, own_ec)) files.push_back(p);
+    }
     const std::filesystem::path nes = testing::beside_checkout("mario-kernel/smb.nes");
     std::error_code ec;
     if (std::filesystem::is_regular_file(nes, ec)) files.push_back(nes);
@@ -470,7 +475,7 @@ CB_TEST("formats.format_engine.real_files_agree_with_the_readers", [] {
     }
     CB_CHECK(both_read > 0);
     // The four Windows formats are the ones checked against winnt.h's layouts (format_compare_winnt.cpp, a reader of their own): the
-    // repository's own files hold each of them, so a comparison that read none of a format proves nothing about it.
+    // files above hold each of them, so a comparison that read none of a format proves nothing about it.
     for (const char* format : {"mz", "pe", "ne", "le"}) CB_CHECK_NE(read_by_format[format], std::size_t{0});
 });
 

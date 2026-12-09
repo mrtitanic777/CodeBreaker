@@ -110,6 +110,8 @@ struct Method {
 struct EnumConst {
     std::string name;
     std::vector<std::string> args;   // raw Java argument expressions
+    // a constant with a body of its own (`ADD { int apply(int a, int b) { .. } }`): the methods it declares (a class of its own)
+    std::vector<Method> methods;
 };
 
 // An interface method a base class implements, which the derived class must forward to resolve a multiple-
@@ -147,6 +149,9 @@ struct JClass {
     // Set by the source emitter: initStatics() has a non-empty body (deferred static field inits or static{} blocks),
     // so the pipeline adds the class to the ordered init driver.
     bool has_init_statics = false;
+    // An inner (non-static member) class: the class whose instance it holds, as its field `cbj_outer` (Java's Outer.this), which
+    // each of its constructors takes first.
+    std::optional<std::string> outer;
 
     // -- queries used by types/emit -----------------------------------------
     const Field* field(std::string_view name) const;            // nullptr when there is none

@@ -67,6 +67,7 @@ class InjectPayloadCallfixup : public InjectPayloadSleigh {
 public:
   InjectPayloadCallfixup(const string &sourceName);	///< Constructor
   virtual void decode(Decoder &decoder);
+  virtual const vector<string> *getTargets(void) const { return &targetSymbolNames; }
 };
 
 /// \brief An injection payload, described by SLEIGH, for replacing specific user (CALLOTHER) ops

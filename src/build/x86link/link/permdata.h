@@ -34,11 +34,7 @@
 
 
 #define INC_FILE_SIG_SIZE        36
-#ifdef __QNX__
-#define INC_FILE_SIG  "WLINK Incremental Link File V1.03\n\x0c\x04"
-#else
 #define INC_FILE_SIG  "WLINK Incremental Link File V1.03\r\n\x1a"
-#endif
 
 typedef struct {
     unsigned_32 num;

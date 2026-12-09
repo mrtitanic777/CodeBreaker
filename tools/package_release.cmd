@@ -2,8 +2,7 @@
 rem package_release.cmd VERSION -- the release package, build\release\CodeBreaker-VERSION-win64.zip:
 rem
 rem     the committed source without its tests (git archive honours .gitattributes' export-ignore: tests\, every
-rem     testdata\ folder and *_test.cpp, tools\x86asm-generators\, docs\windows95\premise-proof\, and the Xbox 360
-rem     runtime with docs\x360\), plus what runs it:
+rem     testdata\ folder and *_test.cpp, tools\x86asm-generators\, and docs\windows95\premise-proof\), plus what runs it:
 rem       bin\               codebreaker.exe, the DLLs it loads and the programs it starts (decompiler.exe, pcodecheck.exe)
 rem       src\third_party\bin
 rem
@@ -43,7 +42,6 @@ cmake -S "%OUT%\src" -B "%CHK%" -G Ninja >"%REL%\configure-check.log" 2>&1
 if errorlevel 1 (type "%REL%\configure-check.log"& rmdir /s /q "%CHK%" 2>nul& echo the package's source does not configure& exit /b 1)
 rmdir /s /q "%CHK%"
 del /q "%REL%\configure-check.log"
-for %%D in (src\recompile\x360 docs\x360) do if exist "%OUT%\%%D\*" (dir /a-d /b /s "%OUT%\%%D" >nul 2>&1 && (echo %%D must not be in the package& exit /b 1))
 
 rem the folders the archive left empty (testdata\ and tests\ whose files were all left out)
 for /f "delims=" %%D in ('dir /ad /b /s "%OUT%" ^| %SystemRoot%\System32\sort.exe /r') do rd "%%D" 2>nul

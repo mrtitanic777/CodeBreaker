@@ -15,7 +15,7 @@ Its source is `src/ui/mcp_*.cpp`, and its tests are `src/ui/mcp_server_test.cpp`
 |---|---|
 | How do I connect? | Run `.\bin\codebreaker.exe mcp --setup` once; it prints what to paste for your client |
 | What does it offer? | 34 tools, one resource and one prompt: reading a binary, its reconstruction, and two builds side by side |
-| Is anything sent out? | No: everything runs on your computer, with no account, key or internet |
+| Is anything sent out? | The server sends nothing out and needs no account or key. A command you start with `run_command` may use the network (`java decompile` does) |
 | Can it go on the internet? | Yes, with `--public` and a tunnel (reading tools only); that is your decision |
 | Biggest limit | Every answer is capped at 60,000 characters; long ones page with `offset` and `limit` |
 
@@ -26,7 +26,7 @@ Its source is `src/ui/mcp_*.cpp`, and its tests are `src/ui/mcp_server_test.cpp`
 
 ### From a download or a build
 
-Everything runs on your computer: no account, key or internet. Run this once, from the unzipped folder (or `build\` for a build
+The server runs on your computer and needs no account or key. Run this once, from the unzipped folder (or `build\` for a build
 from source):
 
 ```powershell
@@ -167,7 +167,7 @@ first, a `measure` job if nothing is stored, then `disasm` and `xrefs` on each f
 ## A worked example: lz32.dll
 
 The first real use, a triage of Windows 95's `lz32.dll`, is what most of the reading tools came from. The counts below are those of
-that first run and were not measured again for this page.
+that first run (2026-11-14) and were not measured again for this page.
 
 1. `triage lz32.dll`: a 32-to-16-bit flat thunk (19 functions made by the thunk compiler); 17 of 20 judged functions verified.
    Three were not: `DllMain` (`exit ret vs wild-call`), `GetExpandedNameW` and `LZOpenFileW` (stack cleanup 4 against 12 and 16 bytes).
@@ -184,6 +184,6 @@ that first run and were not measured again for this page.
 - Every answer is capped at 60,000 characters. Long ones page with `offset` and `limit`.
 - `read_file` reads only inside Converted/, the state folder, this checkout and the source tree.
 - The verdict detail does not give the address of a wild call (that is on the emulator side).
-- `pe_functions` misses thunks reached only by a jump; `disasm` and `xrefs` label them anyway.
-- Claude Code could not fetch MCP prompts or list resource templates when this was last checked, so there the `triage` tool is the
+- The function finder misses thunks reached only by a jump; `disasm` and `xrefs` label them anyway.
+- Claude Code could not fetch MCP prompts or list resource templates when this was last checked (not dated), so there the `triage` tool is the
   way in.

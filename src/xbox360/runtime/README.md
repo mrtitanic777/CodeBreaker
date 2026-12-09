@@ -1,7 +1,7 @@
 # CodeBreaker's Xbox 360 runtime
 
-A statically recompiled Xbox 360 title (its PowerPC code turned into C++ by XenonRecomp,
-`src/recompile/xenonrecomp`, configured by `codebreaker recompile-project`) runs on this runtime as a
+A statically recompiled Xbox 360 title (its PowerPC code turned into C++ by CodeBreaker's one recompiler, the p-code
+translator in `src/recompile`, run by `codebreaker recompile-project`) runs on this runtime as a
 Windows program. The runtime is native code: the Xbox kernel and XAM are reimplemented export by
 export (HLE), nothing of the console's system software runs in it unless a module is itself
 recompiled and linked in.
@@ -43,5 +43,6 @@ A fault reports the guest address, the guest function and the host stack (offset
 program; `llvm-symbolizer --relative-address` turns them into the recompiled functions).
 
 The FFmpeg-derived WMA Pro tables (`src/audio/wmapro_tables.inc`) are LGPL-2.1+ (`src/audio/COPYING.LGPL-2.1`);
-nlohmann/json is CodeBreaker's copy (MIT). Xenia's licence: `LICENSE-Xenia.txt`. All in CodeBreaker's `NOTICE`.
+nlohmann/json is CodeBreaker's copy (MIT). Xenia's licence: `LICENSE-Xenia.txt`. `ppc_shared/ppc_context.h` is XenonRecomp's (MIT, `ppc_shared/LICENSE-XenonRecomp.md`), with changes. All in CodeBreaker's `NOTICE`.
+Many files name what they followed; 200 of 267 do not. Authorship before 2026-12-04 is not recorded.
 The contract between this runtime and the projects CodeBreaker writes: `docs/xbox360/runtime.md`.

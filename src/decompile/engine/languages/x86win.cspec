@@ -378,6 +378,32 @@
   </pcode>
 </callfixup>
 
+<!-- The C runtime's float to integer conversion (ftol.asm, ftol2.asm): the value on top of the x87 stack, cut toward zero, as
+     a 64-bit integer in EDX:EAX, and the stack popped. Called, it is a call that takes nothing and returns nothing anyone set
+     (an extraout_ST0 at each call); as this, the caller reads `(long long)x`. -->
+<callfixup name="ftol">
+  <target name="_ftol"/>
+  <target name="__ftol"/>
+  <target name="_ftol2"/>
+  <target name="__ftol2"/>
+  <target name="_ftol2_sse"/>
+  <target name="__ftol2_sse"/>
+  <pcode>
+   <body><![CDATA[
+    ftoltmp:8 = trunc(ST0);
+    EAX = ftoltmp:4;
+    EDX = ftoltmp(4);
+    ST0 = ST1;
+    ST1 = ST2;
+    ST2 = ST3;
+    ST3 = ST4;
+    ST4 = ST5;
+    ST5 = ST6;
+    ST6 = ST7;
+   ]]></body>
+  </pcode>
+</callfixup>
+
 <callfixup name="__RTC_CheckEsp">
   <target name="__RTC_CheckEsp"/>
   <pcode>

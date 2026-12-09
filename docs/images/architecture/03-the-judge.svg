@@ -17,7 +17,7 @@
 <rect x="420" y="160" width="330" height="160" rx="9" fill="#123a3a" stroke="#39c5cf" stroke-width="1.4"/>
 <text x="585.0" y="184" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="15" fill="#e6edf3" text-anchor="middle" font-weight="600">Emulator</text>
 <text x="585.0" y="204" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#8b949e" text-anchor="middle" font-weight="normal">Unicorn: Win32 · Win16 · VxD · DOS</text>
-<text x="585.0" y="221.5" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#8b949e" text-anchor="middle" font-weight="normal">own and p-code emulators: PowerPC,</text>
+<text x="585.0" y="221.5" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#8b949e" text-anchor="middle" font-weight="normal">the p-code emulator: PowerPC,</text>
 <text x="585.0" y="239.0" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#8b949e" text-anchor="middle" font-weight="normal">ARM, MIPS, 6502, Z80, 68000 ...</text>
 <text x="585.0" y="256.5" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#8b949e" text-anchor="middle" font-weight="normal">the same seeded inputs and memory</text>
 <line x1="340" y1="164" x2="420" y2="210" stroke="#8b949e" stroke-width="1.6" marker-end="url(#a)"/>

@@ -14,7 +14,7 @@
 <text x="445.0" y="171.5" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#8b949e" text-anchor="middle" font-weight="normal">in 8 shards</text>
 <rect x="310" y="230" width="270" height="100" rx="9" fill="#1f3a5f" stroke="#58a6ff" stroke-width="1.4"/>
 <text x="445.0" y="254" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="15" fill="#e6edf3" text-anchor="middle" font-weight="600">Command cases</text>
-<text x="445.0" y="274" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#8b949e" text-anchor="middle" font-weight="normal">173 cases run as a user would,</text>
+<text x="445.0" y="274" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#8b949e" text-anchor="middle" font-weight="normal">265 cases run as a user would,</text>
 <text x="445.0" y="291.5" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#8b949e" text-anchor="middle" font-weight="normal">output compared with reviewed goldens</text>
 <rect x="630" y="110" width="270" height="100" rx="9" fill="#1f3a5f" stroke="#58a6ff" stroke-width="1.4"/>
 <text x="765.0" y="134" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="15" fill="#e6edf3" text-anchor="middle" font-weight="600">Window and SDK</text>

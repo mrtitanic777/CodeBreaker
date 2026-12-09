@@ -1,38 +1,23 @@
 ---
 name: Bug report
-about: Create a report to help us improve
+about: Something CodeBreaker did wrong
 title: ''
 labels: ''
 assignees: ''
 
 ---
 
-**Describe the bug**
-A clear and concise description of what the bug is.
+**Command or app page**
+The exact command, for example `codebreaker convert FILE --out DIR`, or the page of the app.
 
-**To Reproduce**
-Steps to reproduce the behavior:
-1. Go to '...'
-2. Click on '....'
-3. Scroll down to '....'
-4. See error
+**What file you ran it on**
+Its name, its kind (Windows, DOS, console system, .NET, Java) and where it came from.
+Don't upload software you don't have permission to share.
 
-**Expected behavior**
-A clear and concise description of what you expected to happen.
+**What you expected**
 
-**Screenshots**
-If applicable, add screenshots to help explain your problem.
+**What happened**
+Paste the output, including the "Checked:" line if there is one.
 
-**Desktop (please complete the following information):**
- - OS: [e.g. iOS]
- - Browser [e.g. chrome, safari]
- - Version [e.g. 22]
-
-**Smartphone (please complete the following information):**
- - Device: [e.g. iPhone6]
- - OS: [e.g. iOS8.1]
- - Browser [e.g. stock browser, safari]
- - Version [e.g. 22]
-
-**Additional context**
-Add any other context about the problem here.
+**Version and system**
+The CodeBreaker version, your Windows version, and the first lines of `codebreaker settings`.

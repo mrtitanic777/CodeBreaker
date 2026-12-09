@@ -2,6 +2,7 @@
 #include "java/parse.hpp"
 
 #include <algorithm>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -278,9 +279,64 @@ std::optional<ir::Field> parse_field_decl(std::string_view decl, std::uint32_t l
     return f;
 }
 
+// Type parameters, as Java erases them: `<T>` is Object, `<T extends Shape>` is Shape. `text` is the list inside the brackets.
+using Erasures = std::map<std::string, ir::JType, std::less<>>;
+void add_erasures(std::string_view text, Erasures& into) {
+    for (const std::string& raw : split_top_commas(text)) {
+        const std::vector<std::string_view> words = text::split_ws(raw);
+        if (words.empty()) continue;
+        ir::JType bound{"Object"};
+        if (words.size() >= 3 && words[1] == "extends") {
+            std::string first(words[2]);
+            for (std::size_t i = 3; i < words.size(); ++i) first += std::string(" ") + std::string(words[i]);
+            bound = parse_type(first.substr(0, first.find('&')));
+            bound.args.clear();
+            // a Comparable or Number bound is met by boxed values (Integer, String, Double) the C++ holds unboxed: Object (a JObject)
+            // carries them all, with compareTo and doubleValue() of its own
+            if (!bound.is_array() && (bound.name == "Comparable" || bound.name == "Number")) bound = ir::JType{"Object"};
+        }
+        into.insert_or_assign(std::string(words[0]), bound);
+    }
+}
+// The balanced `<...>` starting at `at` (text[at] == '<'): the end, one past the '>'.
+std::size_t angle_end(std::string_view text, std::size_t at) {
+    int depth = 0;
+    for (std::size_t i = at; i < text.size(); ++i) {
+        depth += text[i] == '<';
+        depth -= text[i] == '>';
+        if (depth == 0) return i + 1;
+    }
+    return text.size();
+}
+void erase_type(ir::JType& t, const Erasures& erasures) {
+    if (const auto it = erasures.find(t.name); it != erasures.end() && t.args.empty()) {
+        const std::uint32_t dims = t.array_dims;
+        t = it->second;
+        t.array_dims += dims;
+        return;
+    }
+    for (ir::JType& a : t.args) erase_type(a, erasures);
+}
+void erase_method(ir::Method& m, const Erasures& erasures) {
+    if (erasures.empty()) return;
+    for (ir::Param& p : m.params) erase_type(p.type, erasures);
+    if (m.return_type) erase_type(*m.return_type, erasures);
+}
+
 // `public final Vec3D subtract(Vec3D var1)` -> a method without its body. The first '(' opens the parameter list;
 // a return type or name never contains one.
-ir::Method parse_signature(std::string_view header, std::string_view class_name) {
+ir::Method parse_signature(std::string_view header_in, std::string_view class_name) {
+    // a generic method's own type parameters (`static <T> T identity(T x)`): read, taken out, and erased in its signature
+    Erasures own;
+    std::string unbracketed(header_in);
+    for (std::size_t p = 0; p < unbracketed.size() && unbracketed[p] != '('; ++p) {
+        if (unbracketed[p] != '<' || (p > 0 && !text::is_space(unbracketed[p - 1]))) continue;
+        const std::size_t end = angle_end(unbracketed, p);
+        add_erasures(std::string_view(unbracketed).substr(p + 1, end - p - 2), own);
+        unbracketed.erase(p, end - p);
+        break;
+    }
+    const std::string_view header = unbracketed;
     const std::size_t lp = header.find('(');
     const std::size_t rp = header.rfind(')');
     ir::Method m;
@@ -295,6 +351,7 @@ ir::Method parse_signature(std::string_view header, std::string_view class_name)
     m.is_static = mods.is_static;
     m.is_abstract = mods.is_abstract;
     m.is_final = mods.is_final;
+    erase_method(m, own);
     return m;
 }
 
@@ -452,17 +509,57 @@ void add_members(ir::JClass& cls, const std::vector<Member>& members, const std:
 // constructors and methods translate; a constant-only enum ignores them (header-only int constants).
 std::vector<Member> parse_enum_body(ir::JClass& cls, std::string_view body, std::size_t body_offset, const LineIndex& lines,
                      const std::vector<std::string_view>& src_lines) {
-    const std::size_t semi = top_level_index(body, ';');
-    const std::string_view consts_part = semi != std::string_view::npos ? body.substr(0, semi) : body;
-    for (const std::string& raw : split_top_commas(consts_part)) {
-        const std::size_t lp = raw.find('(');
+    // the constants run to the first `;` outside any bracket or brace (a constant's own body holds statements of its own)
+    std::vector<std::pair<std::size_t, std::size_t>> pieces;   // each constant: [begin, end) in `body`
+    std::size_t semi = std::string_view::npos;
+    {
+        int depth = 0;
+        bool in_str = false;
+        bool in_chr = false;
+        std::size_t begin = 0;
+        for (std::size_t i = 0; i < body.size() && semi == std::string_view::npos; ++i) {
+            const char c = body[i];
+            if (in_str || in_chr) {
+                if (c == '\\') ++i;
+                else if (c == (in_str ? '"' : '\'')) in_str = in_chr = false;
+                continue;
+            }
+            if (c == '"') in_str = true;
+            else if (c == '\'') in_chr = true;
+            else if (c == '(' || c == '{' || c == '[') ++depth;
+            else if (c == ')' || c == '}' || c == ']') --depth;
+            else if ((c == ',' || c == ';') && depth == 0) {
+                pieces.emplace_back(begin, i);
+                begin = i + 1;
+                if (c == ';') semi = i;
+            }
+        }
+        if (semi == std::string_view::npos) pieces.emplace_back(begin, body.size());
+    }
+    for (const auto& [b, e] : pieces) {
+        std::string_view raw = body.substr(b, e - b);
+        std::string_view head = raw;
+        const std::size_t brace = raw.find('{');
         ir::EnumConst c;
-        if (lp != std::string::npos && text::rtrim(raw).ends_with(')')) {
-            c.name = std::string(text::trim(std::string_view(raw).substr(0, lp)));
-            const std::size_t rp = raw.rfind(')');
-            for (std::string& a : split_top_commas(std::string_view(raw).substr(lp + 1, rp - lp - 1))) c.args.push_back(std::move(a));
+        if (brace != std::string_view::npos) {   // a body of its own: its methods
+            head = raw.substr(0, brace);
+            const std::size_t close = raw.rfind('}');
+            if (close != std::string_view::npos && close > brace) {
+                const std::vector<Member> members = walk_members(raw.substr(brace + 1, close - brace - 1), body_offset + b + brace + 1, lines);
+                ir::JClass own;
+                own.name = cls.name;
+                add_members(own, members, src_lines);
+                c.methods = std::move(own.methods);
+            }
+        }
+        head = text::trim(head);
+        const std::size_t lp = head.find('(');
+        if (lp != std::string_view::npos && head.ends_with(')')) {
+            c.name = std::string(text::trim(head.substr(0, lp)));
+            const std::size_t rp = head.rfind(')');
+            for (std::string& a : split_top_commas(head.substr(lp + 1, rp - lp - 1))) c.args.push_back(std::move(a));
         } else {
-            c.name = std::string(text::trim(raw));
+            c.name = std::string(head);
         }
         if (!c.name.empty()) cls.enum_consts.push_back(std::move(c));
     }
@@ -495,12 +592,69 @@ ir::JType parse_type(std::string_view text_in) {
 
 namespace {
 
+// A record (Java 16): `rest` is what follows its name, `(int x, int y) implements I`. Its components are private final fields, and
+// what the record does not declare itself the compiler makes: the canonical constructor, an accessor per component, toString,
+// equals and hashCode. Their bodies are the typed tree's (javac writes them), so here they are declarations only.
+void add_record_members(ir::JClass& cls, std::string_view rest, std::uint32_t line) {
+    const std::size_t lp = rest.find('(');
+    if (lp == std::string_view::npos) return;
+    std::size_t rp = lp;
+    for (int depth = 0; rp < rest.size(); ++rp) {
+        depth += rest[rp] == '(' || rest[rp] == '<';
+        depth -= rest[rp] == ')' || rest[rp] == '>';
+        if (depth == 0) break;
+    }
+    const std::vector<ir::Param> components = parse_params(rest.substr(lp + 1, rp - lp - 1));
+    std::vector<ir::Field> fields;
+    for (const ir::Param& c : components) fields.push_back({.name = c.name, .type = c.type, .access = ir::Access::Private, .is_final = true, .line = line});
+    cls.fields.insert(cls.fields.begin(), fields.begin(), fields.end());
+    // A compact constructor (`Point { .. }`, no parameter list) is the canonical one: it takes the components.
+    for (ir::Method& m : cls.methods) {
+        if (!m.is_ctor || !m.params.empty() || m.body.empty()) continue;
+        const std::string& first = m.body.front().text;
+        const std::size_t at = first.find(cls.name);
+        if (at == std::string::npos) continue;
+        const std::string_view after = text::trim(std::string_view(first).substr(at + cls.name.size()));
+        if (after.starts_with('{')) m.params = components;
+    }
+    const auto declares = [&](std::string_view name, std::size_t arity) {
+        return std::ranges::any_of(cls.methods, [&](const ir::Method& m) { return m.name == name && m.arity() == arity; });
+    };
+    if (!declares(cls.name, components.size())) {
+        ir::Method ctor{.name = cls.name, .access = ir::Access::Public, .is_ctor = true, .line = line};
+        ctor.params = components;
+        cls.methods.push_back(std::move(ctor));
+    }
+    for (const ir::Param& c : components) {
+        if (!declares(c.name, 0)) cls.methods.push_back({.name = c.name, .return_type = c.type, .access = ir::Access::Public, .line = line});
+    }
+    if (!declares("toString", 0)) cls.methods.push_back({.name = "toString", .return_type = ir::JType{"String"}, .access = ir::Access::Public, .line = line});
+    if (!declares("hashCode", 0)) cls.methods.push_back({.name = "hashCode", .return_type = ir::JType{"int"}, .access = ir::Access::Public, .line = line});
+    if (!declares("equals", 1)) {
+        ir::Method eq{.name = "equals", .return_type = ir::JType{"boolean"}, .access = ir::Access::Public, .line = line};
+        eq.params.push_back({.name = "o", .type = ir::JType{"Object"}});
+        cls.methods.push_back(std::move(eq));
+    }
+}
+
+// An inner class: its enclosing instance is the field `cbj_outer`, given to each constructor first (a class that declares none
+// gets the one Java makes).
+void make_inner(ir::JClass& cls, const std::string& outer) {
+    cls.outer = outer;
+    cls.fields.push_back({.name = "cbj_outer", .type = ir::JType{outer}, .access = ir::Access::Public});
+    if (cls.constructors().empty()) cls.methods.push_back({.name = cls.name, .access = ir::Access::Public, .is_ctor = true});
+    for (ir::Method& m : cls.methods) {
+        if (m.is_ctor) m.params.insert(m.params.begin(), ir::Param{.name = "cbj_outer", .type = ir::JType{outer}});
+    }
+}
+
 // The type declared at or after `from` in the blanked source: its header, then its members. A member type it holds is read
 // the same way and appended to `nested` (when given), with the types nested in it, outermost first.
 ir::JClass parse_decl_at(const std::string& blanked, std::size_t from, const LineIndex& lines, const std::vector<std::string_view>& src_lines,
-                         const std::optional<std::filesystem::path>& source_path, std::vector<ir::JClass>* nested) {
+                         const std::optional<std::filesystem::path>& source_path, std::vector<ir::JClass>* nested,
+                         const ir::JClass* enclosing = nullptr) {
     static const Regex type_decl(
-        R"((?<mods>(?:\b(?:public|private|protected|static|final|abstract|strictfp)\b\s+)*)(?<kind>class|interface|enum)\s+(?<name>\w+)(?<rest>[^{]*)\{)");
+        R"((?<mods>(?:\b(?:public|private|protected|static|final|abstract|strictfp)\b\s+)*)(?<kind>class|interface|enum|record)\s+(?<name>\w+)(?<rest>[^{]*)\{)");
     static const Regex extends_re(R"(\bextends\s+([\w.]+))");
     static const Regex implements_re(R"(\bimplements\s+([\w.,\s]+))");
 
@@ -512,7 +666,10 @@ ir::JClass parse_decl_at(const std::string& blanked, std::size_t from, const Lin
     ir::JClass cls;
     const std::string_view kind = decl->named("kind").value_or("");
     cls.name = std::string(decl->named("name").value_or(""));
-    const std::string_view rest = decl->named("rest").value_or("");
+    const std::string_view whole_rest = text::trim(decl->named("rest").value_or(""));
+    // a generic class's type parameters (`<T extends Shape>`) come first: what follows them says what it extends
+    const std::string_view tparams = whole_rest.starts_with('<') ? whole_rest.substr(0, angle_end(whole_rest, 0)) : std::string_view();
+    const std::string_view rest = whole_rest.substr(tparams.size());
     if (const auto pm = extends_re.search(rest)) cls.parent = std::string(last_dotted_part(pm->group(1)));
     if (const auto im = implements_re.search(rest)) {
         for (std::string_view x : text::split(im->group(1), ',')) {
@@ -536,13 +693,21 @@ ir::JClass parse_decl_at(const std::string& blanked, std::size_t from, const Lin
         members = walk_members(body, body_offset, lines);
         add_members(cls, members, src_lines);
     }
+    if (kind == "record") add_record_members(cls, rest, lines.line_of(decl->start()));
+    // a generic class is written erased, as Java compiles it: its type parameters are their bounds (Object) in every member
+    if (!tparams.empty()) {
+        Erasures erasures;
+        add_erasures(tparams.substr(1, tparams.size() - 2), erasures);
+        for (ir::Field& f : cls.fields) erase_type(f.type, erasures);
+        for (ir::Method& m : cls.methods) erase_method(m, erasures);
+    }
+    // an inner class (a member class that is not static) holds its enclosing instance: a field, and each constructor's first parameter
+    if (enclosing != nullptr && kind == "class" && !enclosing->is_interface && !contains(decl->named("mods").value_or(""), "static"))
+        make_inner(cls, enclosing->name);
     if (nested != nullptr) {
         for (const Member& m : members) {
             if (m.kind != Member::Kind::Type) continue;
-            // (a record is no class, interface or enum to the reader: it is left out, and the back end declines it)
-            const std::vector<std::string_view> words = text::split_ws(m.text);
-            if (std::ranges::find(words, std::string_view("record")) != words.end()) continue;
-            ir::JClass inner = parse_decl_at(blanked, m.at, lines, src_lines, source_path, nested);   // (its own member types first)
+            ir::JClass inner = parse_decl_at(blanked, m.at, lines, src_lines, source_path, nested, &cls);   // (its own member types first)
             nested->push_back(std::move(inner));
         }
     }

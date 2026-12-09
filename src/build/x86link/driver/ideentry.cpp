@@ -92,23 +92,6 @@ IdeState &ide()
 
 }  // namespace
 
-#if defined( DLLS_IMPLEMENTED )
-int ExecDLLPgm( const char *pname, const char *cmdline )
-/*******************************************************
- * return true if an error
- */
-{
-    int         retcode;
-    IDEDRV      info;
-    IdeState    &st = ide();
-
-    IdeDrvInit( &info, pname, nullptr );
-    IdeDrvChainCallbacks( st.cbs, &st.init_info );
-    retcode = IdeDrvExecDLL( &info, cmdline );
-    IdeDrvUnloadDLL( &info );
-    return( retcode );
-}
-#endif
 
 /* routines which are called by the linker core */
 

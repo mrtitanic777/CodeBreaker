@@ -110,11 +110,6 @@ static bool ShrinkBlock( block_data *block_set )
     block = static_cast<sym_block *>( MemReallocSafe( block_set->list, SymBlockSize( block_set->currbrk ) ) );
     block->size = block_set->currbrk;
     /* assuming that a shrinkage will not move the block */
-  #ifdef DEVBUILD
-    if( block != block_set->list ) {
-        LnkMsg( FTL+MSG_INTERNAL, "s", "realloc moved shrinked block!" );
-    }
-  #endif
     return( true );
 #else
     /* There is no guarantee realloc() won't move memory - just don't do it */

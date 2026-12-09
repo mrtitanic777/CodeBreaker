@@ -76,6 +76,10 @@ const NameSet& value_stdlib();
 // Boxed primitive wrappers -- map to C++ primitives, so they are VALUE types (not pointers).
 const NameSet& boxed_value_types();
 
+// java.util.function's interfaces (and Runnable): the runtime's Functional.h declares each, a generic one as a template over the
+// type arguments. A reference to one is a pointer (Function<int, int>*), and a header naming one includes it.
+const NameSet& functional_types();
+
 // Static-holder externals accessed as Name::member (constants + static functions) that get their own emitted
 // header, like GL11. They also need runtime_enum_like (no s_ prefix on members).
 const NameSet& runtime_static_holders();

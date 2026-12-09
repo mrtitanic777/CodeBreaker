@@ -51,10 +51,5 @@ extern void     ReleasePass1Blocks( void );
 
 extern int      ValidateMem( void );    // just for debugging
 
-#ifdef DEVBUILD
-    void DbgZapAlloc( void* tgt, size_t size );
-    void DbgZapFreed( void* tgt, size_t size );
-#else
     #define DbgZapAlloc( tgt, size )
     #define DbgZapFreed( tgt, size )
-#endif

@@ -39,12 +39,12 @@ The table names the one engine for each job, where it lives, and what is not yet
 | Decompile a native program | The decompiler core, a fork of Ghidra's C++ decompiler ([Decompiler core](decompiler-fork.md)) | `src/decompile/engine` | Started as `decompiler.exe`, see below |
 | Decompile Java bytecode | Fernflower ported to C++ | `src/java/decompiler` | Its writer still prints Java text (item 4) |
 | Decompile .NET | ILSpy ported to C++ | `src/dotnet/decompiler` ([.NET decompiler](dotnet.md)) | Its C# writer is the one C# back end |
-| The tree of the translator | `translate::ir`, with L2 as its JSON form | `src/translate/ir.hpp` | None: the second tree, `cb_l2`, is deleted |
+| The tree of the translator | `translate::ir`, with L2 as its JSON form | `src/translate/ir.hpp` | None: the old second tree (the Python-valued one) is deleted. `cb_l2` is now the library that holds `translate::ir` and the C and C++17 back ends |
 | C back end | `translate/backends/c` on `translate::ir` | `src/translate/backends/c` | `c_java` is still a separate pair back end |
 | C++17 back end | `translate/backends/cpp17_tree` | `src/translate/backends/cpp17_tree` | `cpp03`, `csharp_cpp17` are separate |
 | C# back end | ILSpy's builders and writer | `src/dotnet/decompiler/csharp` | None: the old writer is deleted |
 | Emulate | The p-code emulator on SLEIGH descriptions | `src/decompile/engine/pcode_emulator.cc`, `src/emulate/cpu` | None: every listed core runs on it. The adapters carry what SLEIGH lacks (the SH-4's FPU and banks, the RSP's vector unit, DMA and COP0) |
-| Assemble, any processor | SLEIGH's assembler plus a dialect layer | `sleigh_assembler.cc`, `src/source/dialect`, `config/dialects` | x86 is x86asm; `build/a64_asm` and `build/mips_asm` stay as directive layers |
+| Assemble, any processor | SLEIGH's assembler plus a dialect layer | `sleigh_assembler.cc`, `src/source/dialect.cpp`, `config/dialects` | x86 is x86asm; `source/a64_asm` and `build/mips_asm` stay as directive layers |
 | Assemble x86 | x86asm (NASM 3.02 with a MASM mode) | `src/build/x86asm` | OpenWatcom's `wasm` is still started |
 | Write a console's source | `source/console_writer` and one description per platform | `config/platforms/<name>.json` | Four machines keep a descriptor in `src/platforms` |
 | Compile C for x86 | x86cc: OpenWatcom's `wcc` and `wcc386`, in the program | `src/build/x86cc` | x64 stays with MSVC |
@@ -74,7 +74,7 @@ child to crash. These are built in:
 ### How the replacement was checked
 
 With Minecraft's options, every class of the Gradle wrapper (31) and of the original tool's own jar (585) came out byte for byte as the
-original writes it (2026-11-20).
+original writes it (2026-11-20; not repeated since, the inputs are outside the repository).
 
 `codebreaker java decompile <version>` gave 6,545 of 6,551 source files of six versions as the original tool writes them. In the other six,
 the original tool's own output depends on the JVM's identity hashes; ours is the text of its ordered build.
@@ -118,8 +118,8 @@ Each item is proved by identical output on its existing tests before the old cod
 
 ### Item 1: one translator hub, N front ends and M back ends
 
-Step 1, one tree, is done (2026-11-27): `cb_l2` and its Python-shaped values are deleted, and the C and C++17 back ends run on
-`translate::ir`. The back ends still take their arguments as JSON text in-process, which typed calls would remove.
+Step 1, one tree, is done (2026-11-27): the old Python-valued tree and its values are deleted, and the C and C++17 back ends run on
+`translate::ir` (the library named `cb_l2` now holds them). The back ends still take their arguments as JSON text in-process, which typed calls would remove.
 
 Step 2, one back end per target language with a rule set per source language, is not done. `cpp03`, `csharp_cpp17`, `c_java`,
 `go_java` and `rust_java` still exist. The C# target is the exception: it is one back end with rule sets `java` and `cil`
@@ -160,7 +160,7 @@ lane's period dialect: GNU as, armips, rgbds) live in the dialect layer. x86asm 
 
 Done 2026-11-27 for SuperH and PowerPC, and by the 3.0.0 notes for ARM, MIPS, AArch64 and CP1610. Their hand assemblers are gone,
 and the dialects `gas-sh`, `gas-ppc`, `gas-arm`, `gas-mips`, `gas-a64` and `as1600` assemble through the one engine. The files
-`build/a64_asm` and `build/mips_asm` remain as the GNU-as directive layer.
+`source/a64_asm` and `build/mips_asm` remain as the GNU-as directive layer.
 
 ### Item 4: one decompiler core for bytecode
 
@@ -176,8 +176,9 @@ ILAst and transforms) and each lowers into `translate::ir`. The text halves beco
 `recompile/x360` and XenonRecomp become one static recompiler on the p-code and L2 core. `rexglue` was removed 2026-11-30.
 
 Done so far: the p-code translator is the one translator. XenonRecomp, XenonAnalyse and binutils' PowerPC decoder were retired on
-2026-12-06, and `xenon-recompile` runs the p-code translator for the Dashboard's modules. It writes every instruction of Minecraft
-and Up, and both present 6,600 frames in a 120-second check. Open: L2 (step 6). The
+2026-12-06, and `xenon-recompile` runs the p-code translator for the Dashboard's modules. On 2026-11-28 the p-code translator (under
+`--translator pcode`) wrote Minecraft and Up, and both presented 6,600 frames in a 120-second check. Since XenonRecomp's retirement
+(2026-12-06) no game or the Dashboard has been built and run from the translator's output. Open: L2 (step 6). The
 design and its steps: [Xbox 360 recompiler](../xbox360/recompiler.md).
 
 ### Item 6: the compiler middle on L2
@@ -213,7 +214,7 @@ a calling convention).
 
 ## Status
 
-State as of 2026-11-30. The old notes stop at 2026-11-28. Items 10, 11 and 16 have no commit that names them, and item 15's
+State as of 2026-12-08; items 2 and 5 carry their own later dates. The old notes stop at 2026-11-28. Items 10, 11 and 16 have no commit that names them, and item 15's
 completion is not recorded.
 
 - **Open for the rule:** the decompiler still runs as `decompiler.exe`; `wasm`, `wrc` and `wmake` are still started; `javac` stays.

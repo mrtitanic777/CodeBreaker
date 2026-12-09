@@ -172,55 +172,6 @@ void InitSym(Link& link)
     state.StaticSymPtrs = static_cast<symbol **>( MemAllocSafe(link,  STATIC_TABALLOC ) );
 }
 
-#ifdef DEVBUILD
-
-static void DumpTable( symbol **table, unsigned tabsize )
-/*******************************************************/
-{
-    unsigned    mask;
-    unsigned    min;
-    unsigned    max;
-    unsigned    val;
-    unsigned_32 numsyms;
-    unsigned    index;
-    symbol      *sym;
-
-    numsyms = 0;
-    min = 0xFFFF;
-    max = 0;
-    for( index = 0; index < tabsize; index++ ) {
-        mask = DBG_ALWAYS;
-        if( (index % 15) != 14 ) {
-            mask |= DBG_NOCRLF;
-        }
-        val = 0;
-        for( sym = table[index]; sym != nullptr; sym = sym->hash ) {
-            val++;
-        }
-        DEBUG(( mask, "%x ", val ));
-        if( val > max ) {
-            max = val;
-        }
-        if( val < min ) {
-            min = val;
-        }
-        numsyms += val;
-    }
-    DEBUG(( DBG_ALWAYS, "" ));  // put out a blank line.
-    DEBUG(( DBG_ALWAYS, "# of syms: %l, max height %d, min height %d",
-            numsyms, max, min ));
-}
-
-static void DumpHashTable( Link& link )
-/*******************************/
-{
-    if( link.LinkState & LS_INTERNAL_DEBUG ) {
-        DEBUG(( DBG_ALWAYS, "symbol table load" ));
-        DumpTable( st().GlobalSymPtrs, GLOBAL_TABSIZE );
-        DumpTable( st().StaticSymPtrs, STATIC_TABSIZE );
-    }
-}
-#endif
 
 static void WipeSym(Link& link,  symbol *sym )
 /********************************/
@@ -258,9 +209,6 @@ void CleanSym(Link& link)
     symbol *    sym;
     symbol *    next;
 
-#ifdef DEVBUILD
-    DumpHashTable(link);
-#endif
     if( (link.LinkFlags & LF_INC_LINK_FLAG) == 0 ) {
         for( sym = link.HeadSym; sym != nullptr; sym = next ) {
             next = sym->next;
@@ -576,10 +524,6 @@ static symbol *DoSymOp(Link& link,  sym_flags symop, const char *symname, size_t
     symbol      *sym;
     size_t      searchlen;
     SymTabState &state = st();
-#ifdef DEVBUILD
-    const std::string   symname_dbg_str( symname, length );
-    const char          *symname_dbg = symname_dbg_str.c_str();
-#endif
     DEBUG(( DBG_OLD, "SymOp( %d, %s, %d )", symop, symname_dbg, length ));
     if( link.NameLen
       && link.NameLen < length ) {

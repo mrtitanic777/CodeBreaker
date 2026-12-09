@@ -10,10 +10,11 @@ pages; for what changed in each release, read the [changelog](../CHANGELOG.md).
 | Period | What happened |
 |---|---|
 | 2026-08-07 to 2026-09-11 | A Python workbench grew for five weeks (404 commits); the history was then restarted from a clean snapshot |
-| 2026-10 | Other projects were merged or absorbed; Ghidra was removed on 2026-10-22 |
+| 2026-10 | Other projects were merged or absorbed; the Ghidra application was removed on 2026-10-22 (its decompiler core stayed) |
 | 2026-10-31 to 2026-11-18 | The program moved from Python to C++; the last Python left the program with 2.0.0 |
 | 2026-11-13 to 2026-11-22 | The tree took its present layout (`src/`, `config/`, `build/`) and the `state/` folder was retired |
-| Releases | 1.0.0 (2026-11-14), 2.0.0 (2026-11-18), 2.1.0 (2026-11-19) and 3.0.0 (2026-11-28); only 3.0.0's downloads remain |
+| 2026-12 | The docs were rewritten (12-02); the Xbox 360 runtime came back into the tree (12-04); XenonRecomp was retired for the p-code translator (12-06) |
+| Releases | 1.0.0 (2026-11-14), 2.0.0 (2026-11-18; its tag and release page are dated 2026-11-24), 2.1.0 (2026-11-19) and 3.0.0 (2026-11-28; published 2026-11-29, rebuilt 2026-11-30); only 3.0.0's downloads remain |
 
 **Jump to:** [Before the snapshot](#before-the-snapshot-2026-08-07-to-2026-09-11) ·
 [Merged projects](#projects-that-were-merged-or-absorbed-2026-10) · [Python to C++](#from-python-to-c-2026-10-31-to-2026-11-18) ·
@@ -30,7 +31,7 @@ into a reconstruction toolkit.
 - **A cascade** that sorts each function by its origin.
 - **An installable `codebreaker/` Python package** and a PyInstaller-built `CodeBreaker.exe`.
 
-On 2026-09-11 the repository's history was started again from a clean snapshot. The old graph (13 branches, one tag `v0.1.0`, 2,370
+On 2026-09-11 the repository's history was started again from a clean snapshot. The old graph (from the retired history, kept in the v3.0.0 tag: 13 branches, one tag `v0.1.0`, 2,370
 files changed, 333,528 lines added) was retired; one line per commit is kept in a text file.
 
 The same day the bulk data (the corpus, the oracle ISO, the reference SDK and DDK trees, VMs and period toolchains) left the tool,
@@ -68,15 +69,19 @@ lessons and the tools it really built, not to copy the applications. Almost all 
   - Its matching-decompilation engine was dropped.
   - The rest was absorbed in full on 2026-10-23 and the project moved beside the repository.
 - **Recompiled titles and their shared runtime.** They became the [Xbox 360 recompile lane](xbox360/README.md). The older ports were
-  deleted once the recompile replaced them. On 2026-11-30 the runtime was separated from CodeBreaker and is not in the downloads.
+  deleted once the recompile replaced them. On 2026-11-30 the runtime was separated from CodeBreaker and left the 3.0.0 download.
+  On 2026-12-04 a new runtime came back into the tree (`src/xbox360/runtime`). XenonRecomp was retired on 2026-12-06; the p-code
+  translator is the only recompiler. Its output matches XenonRecomp's function for function on the Dashboard's modules, but no
+  game or the Dashboard has been run from it yet. Games that ran (2026-11-18) used XenonRecomp. Details:
+  [runtime](xbox360/runtime.md) and [games](xbox360/games.md).
 - **XNA game (Arcadecraft).** It became the `xna` lane (`src/xna`).
 - **xam, a clean-room decompile of a system file.** Its inference passes became `ppc-calls`. The decompiled corpus stays outside as
   a reference target.
 - **XDK toolchain studies** (compiler, linker, packaging, audio, shader, disc). Kept as converted projects outside the repository.
 - **Security toolkit, forward compiler, research OS.** Not reconstruction. Moved beside the repository; only the crypto was absorbed.
 - **Third-party code** (Ghidra, IDA plugins, an XUI tool, the rexglue SDK). Never absorbed.
-  - Ghidra was removed on 2026-10-22: CodeBreaker decompiles with its own engine, which carries the decompiler core it forked
-    ([the fork](design/decompiler-fork.md)).
+  - The Ghidra application was removed on 2026-10-22. CodeBreaker still builds Ghidra's decompiler core, vendored as source and
+    changed by CodeBreaker ([the fork](design/decompiler-fork.md)).
   - The rexglue parts were removed on 2026-11-30.
 
 A mistake from this period is worth remembering. On 2026-10-23 a folder was deleted as "replaced". Another repository reached it
@@ -111,8 +116,10 @@ to C++ in four steps.
    deleted on 2026-11-14, and 1.0.0 was released the same day.
 4. **The last Python (2026-11-18).** 2.0.0 replaced the terminal interface with the Windows app, so no Python was left in the
    program. Python now appears only in:
-   - helper scripts (generators of test files, two under `tools/sdk`);
-   - two SDK samples: one that calls CodeBreaker from Python, and one Python file for the translator to translate.
+   - helper scripts (`tools/sdk`, `tools/x86asm-generators`, generators of test files);
+   - programs the translator reads as test input;
+   - two SDK samples: one that calls CodeBreaker from Python, and one Python file for the translator to translate;
+   - the Windows 95 `premise-proof` folder.
 
 The last full Python is in git history. The first deletion commit is `git log --diff-filter=D -- codebreaker/port/pre_ansi.py`; its
 parent still has everything.
@@ -226,7 +233,7 @@ tag, so nothing was lost. The numbers in them are dated and the paths are the on
   notes are kept, unchanged, in
   [windows95/premise-proof](https://github.com/mrtitanic777/CodeBreaker/tree/master/docs/windows95/premise-proof).
 - **[x86asm-generators/](https://github.com/mrtitanic777/CodeBreaker/tree/v3.0.0/docs/history/x86asm-generators).** The scripts that
-  made x86asm's tables once. They now live in `tools/x86asm-generators`, where the generated files point.
+  made x86asm's tables once. Removed from the tree on 2026-12-08; the generated files point at this tag.
 - **[Java platform notes](https://github.com/mrtitanic777/CodeBreaker/tree/v3.0.0/docs/java).** The 13 dated notes on the Xbox 360
   platform layer for converted Java games, and the older Java README. Condensed in
   [Java games on Xbox 360](xbox360/java-ports.md).

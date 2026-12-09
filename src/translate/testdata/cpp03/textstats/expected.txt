@@ -5,7 +5,7 @@ textstats|03|2|body|TextStats.reverseWords	["JArray<JavaString > parts = s.trim(
 textstats|03|3|body|TextStats.sortedDigits	["JArray<unsigned char > cs = Integer::toString(v).toCharArray();", "Arrays::sort(cs);", "return JavaString(cs);"]
 textstats|03|4|body|TextStats.mix	["int h = a * -1640531535 + (b << 7) - (static_cast<int>(static_cast<unsigned int>(b) >> (3))) + (a >> 5);", "return h ^ (static_cast<int>(static_cast<unsigned int>(h) >> (16)));"]
 textstats|03|5|body|TextStats.mixLong	["return (a << ((s) & 63)) ^ (static_cast<long long>(static_cast<unsigned long long>(a) >> ((((s + 3)) & 63)))) ^ (a * 1000003LL);"]
-textstats|03|6|body|TextStats.safeDiv	null
+textstats|03|6|body|TextStats.safeDiv	["try {", "\treturn cbjDivZ<ArithmeticException, int>(a, b) + cbjRemZ<ArithmeticException, int>(a, b);", "} catch (ArithmeticException*) {", "\treturn Integer::MIN_VALUE;", "}"]
 textstats|03|7|body|TextStats.saturate	["return cbjToInt((d * 1000000000.0));"]
 textstats|03|8|body|TextStats.firstPair	["int found = -1;", "for (int i = 1; i < 50; i++) {", "\t{", "\t\tfor (int j = i + 1; j < 50; j++) {", "\t\t\tif(cbjRem<int>((i * j), (::abs(n % 97) + 3)) == 0 && i + j > 10) {", "\t\t\t\tfound = i * 100 + j;", "\t\t\t\tgoto outer_brk;", "\t\t\t}", "\t\t\tif(j > i + 20) {", "\t\t\t\tgoto outer_cont;", "\t\t\t}", "\t\t}", "\t}", "\touter_cont:;", "}", "outer_brk:;", "return found;"]
 textstats|03|9|body|TextStats.isPalindrome	["int i = 0;", "int j = s.length() - 1;", "while(i < j) {", "\twhile(i < j && !Character::isLetterOrDigit(s.charAt(i))) {", "\t\ti++;", "\t}", "\twhile(i < j && !Character::isLetterOrDigit(s.charAt(j))) {", "\t\tj--;", "\t}", "\tif(Character::toLowerCase(s.charAt(i)) != Character::toLowerCase(s.charAt(j))) {", "\t\treturn false;", "\t}", "\ti++;", "\tj--;", "}", "return true;"]
@@ -27,7 +27,7 @@ textstats|03|24|array_items|NoSuchClass	null
 textstats|03|25|enum_args|NoSuchClass	null
 textstats|03|26|instance_inits|NoSuchClass	null
 textstats|03|27|static_blocks|NoSuchClass	null
-textstats|03|counts	[10, 2, {"catch": 1, "Math.floorMod": 1, "not found": 1, "ctor not found": 1}, {"catch of ArithmeticException, which the runtime does not have": 1, "Math.floorMod": 1}, ["TextStats"]]
+textstats|03|counts	[11, 2, {"Math.floorMod": 1, "not found": 1, "ctor not found": 1}, {"Math.floorMod": 1}, ["TextStats"]]
 textstats|03|ledger	[]
 textstats|17|0|body|TextStats.vowels	["int n = 0;", "{", "\tJArray<unsigned char > cbj_a1 = s.toLowerCase().toCharArray();", "\tfor (int cbj_i1 = 0; cbj_i1 < cbj_a1.length; cbj_i1++) {", "\t\tunsigned char c = cbj_a1[cbj_i1];", "\t\tswitch(c) {", "\t\tcase 'a':", "\t\t{", "\t\t}", "\t\tcase 'e':", "\t\t{", "\t\t}", "\t\tcase 'i':", "\t\t{", "\t\t}", "\t\tcase 'o':", "\t\t{", "\t\t}", "\t\tcase 'u':", "\t\t{", "\t\t\tn++;", "\t\t\tbreak;", "\t\t}", "\t\tdefault:", "\t\t{", "\t\t\tbreak;", "\t\t}", "\t\t}", "\t}", "}", "return n;"]
 textstats|17|1|body|TextStats.histogram	["JArray<int > counts = JArray<int >(26);", "for (int i = 0; i < s.length(); i++) {", "\tunsigned char c = Character::toLowerCase(s.charAt(i));", "\tif(c >= 'a' && c <= 'z') {", "\t\tcounts[c - 'a']++;", "\t}", "}", "auto* sb = new StringBuilder();", "for (int i = 0; i < 26; i++) {", "\tif(counts[i] > 0) {", "\t\tsb->append((unsigned char)(('a' + i)))->append(counts[i]);", "\t}", "}", "return sb->toString();"]
@@ -35,7 +35,7 @@ textstats|17|2|body|TextStats.reverseWords	["JArray<JavaString > parts = s.trim(
 textstats|17|3|body|TextStats.sortedDigits	["JArray<unsigned char > cs = Integer::toString(v).toCharArray();", "Arrays::sort(cs);", "return JavaString(cs);"]
 textstats|17|4|body|TextStats.mix	["int h = a * -1640531535 + (b << 7) - (static_cast<int>(static_cast<unsigned int>(b) >> (3))) + (a >> 5);", "return h ^ (static_cast<int>(static_cast<unsigned int>(h) >> (16)));"]
 textstats|17|5|body|TextStats.mixLong	["return (a << ((s) & 63)) ^ (static_cast<long long>(static_cast<unsigned long long>(a) >> ((((s + 3)) & 63)))) ^ (a * 1000003LL);"]
-textstats|17|6|body|TextStats.safeDiv	null
+textstats|17|6|body|TextStats.safeDiv	["try {", "\treturn cbjDivZ<ArithmeticException, int>(a, b) + cbjRemZ<ArithmeticException, int>(a, b);", "} catch (ArithmeticException*) {", "\treturn Integer::MIN_VALUE;", "}"]
 textstats|17|7|body|TextStats.saturate	["return cbjToInt((d * 1000000000.0));"]
 textstats|17|8|body|TextStats.firstPair	["int found = -1;", "for (int i = 1; i < 50; i++) {", "\t{", "\t\tfor (int j = i + 1; j < 50; j++) {", "\t\t\tif(cbjRem<int>((i * j), (::abs(n % 97) + 3)) == 0 && i + j > 10) {", "\t\t\t\tfound = i * 100 + j;", "\t\t\t\tgoto outer_brk;", "\t\t\t}", "\t\t\tif(j > i + 20) {", "\t\t\t\tgoto outer_cont;", "\t\t\t}", "\t\t}", "\t}", "\touter_cont:;", "}", "outer_brk:;", "return found;"]
 textstats|17|9|body|TextStats.isPalindrome	["int i = 0;", "int j = s.length() - 1;", "while(i < j) {", "\twhile(i < j && !Character::isLetterOrDigit(s.charAt(i))) {", "\t\ti++;", "\t}", "\twhile(i < j && !Character::isLetterOrDigit(s.charAt(j))) {", "\t\tj--;", "\t}", "\tif(Character::toLowerCase(s.charAt(i)) != Character::toLowerCase(s.charAt(j))) {", "\t\treturn false;", "\t}", "\ti++;", "\tj--;", "}", "return true;"]
@@ -57,5 +57,5 @@ textstats|17|24|array_items|NoSuchClass	null
 textstats|17|25|enum_args|NoSuchClass	null
 textstats|17|26|instance_inits|NoSuchClass	null
 textstats|17|27|static_blocks|NoSuchClass	null
-textstats|17|counts	[10, 2, {"catch": 1, "Math.floorMod": 1, "not found": 1, "ctor not found": 1}, {"catch of ArithmeticException, which the runtime does not have": 1, "Math.floorMod": 1}, ["TextStats"]]
+textstats|17|counts	[11, 2, {"Math.floorMod": 1, "not found": 1, "ctor not found": 1}, {"Math.floorMod": 1}, ["TextStats"]]
 textstats|17|ledger	[]

@@ -1,7 +1,10 @@
+[Documentation](../README.md) / [Xbox 360](README.md) / Cryptographic analysis
+
 # Xbox 360 Cryptographic Analysis
 
 A first-principles analysis of every cryptographic primitive the Xbox 360 uses,
-tested against our own implementations in `src/formats/xbox/crypto/`.
+tested against our own implementations in `src/formats/xbox/crypto/`. The test code and the key solver named below are not in
+the repository, and no one else has reproduced the results. This page prints no keys.
 
 This is not a vulnerability report. This is a catalog of what each primitive is,
 how strong it is by modern standards, and where the real security boundaries lie.
@@ -184,10 +187,10 @@ polynomial in the keys over GF(M31). Two known (message, MAC) pairs produce
 4 equations in 4 unknowns — a quadratic system solvable in polynomial time.
 This is a **complete algebraic break**.
 
-**Verified with a working solver:** We implemented the algebraic key recovery.
-Given two (message, MAC) pairs, the solver recovers all four keys (ab0, ab1,
-cd0, cd1) in microseconds and verifies them on fresh messages. The attack is
-not theoretical — it runs.
+**Solver (not in the repository):** the author implemented the algebraic key
+recovery. By the author's notes, given two (message, MAC) pairs it recovers all
+four keys (ab0, ab1, cd0, cd1) and checks them on fresh messages. The solver and
+its results are not in the repository and have not been reproduced by anyone else.
 
 **Practical impact:** Limited. chain_and_sum is used only inside XSM3's ACR
 computation, where it processes a fixed 128-byte plaintext table (not
@@ -200,7 +203,7 @@ the protocol doesn't allow.
 
 ### SMC cipher ("BuNy") — zero security
 
-4-byte rolling-XOR cipher with a **hardcoded universal key** `{0x42, 0x75, 0x4E, 0x79}`.
+4-byte rolling-XOR cipher with **one fixed key**, the same in every console. The key is public and is not printed here.
 
 **Properties:**
 - Key space: 32 bits (but the key is public, so effectively 0)
@@ -272,8 +275,8 @@ key's secrecy comes from being fused into silicon.
      S-box with nonlinearity 90), limited by its 64-bit key
    - rot_sum: poor hash (3% avalanche, 0 collisions in 10M+ trials), but the
      RSA layer above it compensates
-   - chain_and_sum: algebraically broken in 2 messages — we built a working
-     key solver that recovers all 4 keys from 2 pairs in microseconds
+   - chain_and_sum: algebraically broken in 2 messages (by the algebra above;
+     the author's key solver is not in the repository)
    - SMC cipher: zero security (hardcoded key)
 
 3. **The real security model is defense in depth.** No single primitive failure
@@ -313,8 +316,8 @@ Each custom primitive was reimplemented standalone and tested with:
 - Algebraic analysis: polynomial structure and key recovery (chain_and_sum)
 - S-box characterization: Walsh-Hadamard nonlinearity, differential uniformity,
   fixed points, bijectivity, algebraic degree (XSM3 S-box)
-- Key solver implementation: algebraic key recovery verified on fresh messages
-  (chain_and_sum)
+- Key solver implementation (not in the repository): algebraic key recovery
+  checked on fresh messages (chain_and_sum)
 - Structural analysis: truncation width, birthday bounds (XOSC hashes)
 - Tweak degeneration: zero-tweak search, fix_address verification (memory encryption)
 
@@ -322,4 +325,4 @@ Standard primitives (RSA, AES, SHA-1, HMAC, 3DES, RC4) were assessed against
 published cryptanalysis literature, not retested — their properties are
 well-established.
 
-All test code is in the analysis suite (not shipped in the product).
+All test code is in the author's analysis suite, which is not in the repository.

@@ -107,11 +107,6 @@ void *AddHTableElem( pHTable table, void *elem )
 
     if( chainLen > table->stats.longestChainLen ) {
         table->stats.longestChainLen = chainLen;
-#ifdef DEVBUILD
-        if( chainLen > 20 ) {
-            LPrint( "Hash Warning: max chain len = %d getting long!" );
-        }
-#endif
     }
 
     return( elem );

@@ -4,6 +4,8 @@
 
 How a converted Java program frees its objects. The collector described here is `config/java/platform/pc/companions/CbjGc.cpp`; the
 runtime headers it works with are in `config/java/platform/canonical`. For using the Java tools, see the [Java guide](../guides/java.md).
+This is the Java lane's PC build (`codebreaker java port`), not the translator's C and C++17 back ends; their memory is in
+[the translator](translator.md#memory).
 
 ## At a glance
 

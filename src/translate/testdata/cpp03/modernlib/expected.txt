@@ -1,6 +1,6 @@
 modernlib|03|desugar	5
-modernlib|03|0|body|Library.filter	["JList<JObject> out = JList<JObject>();", "for (Iterator* cbj_it1 = xs.iterator(); cbj_it1->hasNext(); ) {", "\tJObject x = cbj_it1->next();", "\tif(keep.test(x)) {", "\t\tout.add(x);", "\t}", "}", "return out;"]
-modernlib|03|1|body|Library.map	["JList<JObject> out = JList<JObject>();", "for (Iterator* cbj_it2 = xs.iterator(); cbj_it2->hasNext(); ) {", "\tJObject x = cbj_it2->next();", "\tout.add(f.apply(x));", "}", "return out;"]
+modernlib|03|0|body|Library.filter	["JList<JObject> out = JList<JObject>();", "for (Iterator* cbj_it1 = xs.iterator(); cbj_it1->hasNext(); ) {", "\tJObject x = cbj_it1->next();", "\tif(keep->test(x)) {", "\t\tout.add(x);", "\t}", "}", "return out;"]
+modernlib|03|1|body|Library.map	["JList<JObject> out = JList<JObject>();", "for (Iterator* cbj_it2 = xs.iterator(); cbj_it2->hasNext(); ) {", "\tJObject x = cbj_it2->next();", "\tout.add(f->apply(x));", "}", "return out;"]
 modernlib|03|2|body|Library.category	null
 modernlib|03|3|body|Library.findPair	["int found = -1;", "for (int r = 0; r < grid.length; r++) {", "\t{", "\t\tfor (int c = 0; c < grid[r].length; c++) {", "\t\t\tif(grid[r][c] < 0) {", "\t\t\t\tgoto outer_cont;", "\t\t\t}", "\t\t\tif(grid[r][c] == target) {", "\t\t\t\tfound = r * 10 + c;", "\t\t\t\tgoto outer_brk;", "\t\t\t}", "\t\t}", "\t}", "\touter_cont:;", "}", "outer_brk:;", "return found;"]
 modernlib|03|4|body|Library.parse	["{", "\tint cbjFin1 = 0;", "\tint cbjRet1;", "\ttry {", "\t\ttry {", "\t\t\tcbjRet1 = Integer::parseInt(s);", "\t\t\tcbjFin1 = 1; goto cbjFinally1;", "\t\t} catch (NumberFormatException*) {", "\t\t\tcbjRet1 = -1;", "\t\t\tcbjFin1 = 1; goto cbjFinally1;", "\t\t}", "\t} catch (...) {", "\t\tSystem::out.println(JavaString(((JCat() + \"parsed \" + s))._s));", "\t\tthrow;", "\t}", "\tcbjFinally1:;", "\t{", "\t\tSystem::out.println(JavaString(((JCat() + \"parsed \" + s))._s));", "\t}", "\treturn cbjRet1;", "}"]
@@ -9,20 +9,78 @@ modernlib|03|6|ctor0|Library.False	["super", null, []]
 modernlib|03|7|ctor0|Library.True	["super", null, []]
 modernlib|03|8|instance_inits|Library	[]
 modernlib|03|9|static_blocks|Library	[]
-modernlib|03|10|body|NoSuchClass	null
-modernlib|03|11|field_init|nofield	null
-modernlib|03|12|array_items|nofield	null
-modernlib|03|13|enum_args|noconst	null
-modernlib|03|14|ctor|NoSuchClass	null
-modernlib|03|15|field_init|NoSuchClass	null
-modernlib|03|16|array_items|NoSuchClass	null
-modernlib|03|17|enum_args|NoSuchClass	null
-modernlib|03|18|instance_inits|NoSuchClass	null
-modernlib|03|19|static_blocks|NoSuchClass	null
-modernlib|03|counts	[4, 2, {"switch": 1, "method": 1, "not found": 1, "ctor not found": 1}, {"switch on a string": 1, "method Priced.price not found": 1}, ["Book", "Genre", "Item", "Ledger", "Library", "Magazine", "Priced"]]
+modernlib|03|10|ctor0|Genre.False	["super", null, []]
+modernlib|03|11|ctor0|Genre.True	["super", null, []]
+modernlib|03|12|enum_args|Genre.NOVEL	[]
+modernlib|03|13|enum_args|Genre.POETRY	[]
+modernlib|03|14|enum_args|Genre.SCIENCE	[]
+modernlib|03|15|instance_inits|Genre	[]
+modernlib|03|16|static_blocks|Genre	[]
+modernlib|03|17|body|Priced.price	null
+modernlib|03|18|ctor0|Priced.False	null
+modernlib|03|19|ctor0|Priced.True	null
+modernlib|03|20|instance_inits|Priced	[]
+modernlib|03|21|static_blocks|Priced	[]
+modernlib|03|22|ctor|Item.False	["super", null, ["this->title = title;", "Item::s_created++;"]]
+modernlib|03|23|ctor|Item.True	["super", null, ["this->title = title;", "Item::s_created++;"]]
+modernlib|03|24|body|Item.kind	null
+modernlib|03|25|body|Item.compareTo	["return this->title.compareTo(o->title);"]
+modernlib|03|26|body|Item.toString	["return (JCat() + this->kind() + \":\" + this->title);"]
+modernlib|03|27|ctor0|Item.False	null
+modernlib|03|28|ctor0|Item.True	null
+modernlib|03|29|field_init|Item.title	null
+modernlib|03|30|array_items|Item.title	null
+modernlib|03|31|field_init|Item.created	null
+modernlib|03|32|array_items|Item.created	null
+modernlib|03|33|instance_inits|Item	[]
+modernlib|03|34|static_blocks|Item	[]
+modernlib|03|35|ctor|Book.False	["super", "title", ["this->genre = genre;", "this->pages = pages;"]]
+modernlib|03|36|ctor|Book.True	["super", "title", ["this->genre = genre;", "this->pages = pages;"]]
+modernlib|03|37|body|Book.kind	["return \"book\";"]
+modernlib|03|38|body|Book.price	["return 500 + this->pages * 3;"]
+modernlib|03|39|body|Book.equals	null
+modernlib|03|40|body|Book.hashCode	null
+modernlib|03|41|ctor0|Book.False	null
+modernlib|03|42|ctor0|Book.True	null
+modernlib|03|43|field_init|Book.genre	null
+modernlib|03|44|array_items|Book.genre	null
+modernlib|03|45|field_init|Book.pages	null
+modernlib|03|46|array_items|Book.pages	null
+modernlib|03|47|instance_inits|Book	[]
+modernlib|03|48|static_blocks|Book	[]
+modernlib|03|49|ctor|Magazine.False	["super", "title", ["this->issue = issue;"]]
+modernlib|03|50|ctor|Magazine.True	["super", "title", ["this->issue = issue;"]]
+modernlib|03|51|body|Magazine.kind	["return \"magazine\";"]
+modernlib|03|52|body|Magazine.price	["return 250;"]
+modernlib|03|53|body|Magazine.toString	["return (JCat() + Item::toString() + \"#\" + this->issue);"]
+modernlib|03|54|ctor0|Magazine.False	null
+modernlib|03|55|ctor0|Magazine.True	null
+modernlib|03|56|field_init|Magazine.issue	null
+modernlib|03|57|array_items|Magazine.issue	null
+modernlib|03|58|instance_inits|Magazine	[]
+modernlib|03|59|static_blocks|Magazine	[]
+modernlib|03|60|body|Ledger.add	["this->log->append(s)->append(';');"]
+modernlib|03|61|body|Ledger.close	["System::out.println(JavaString(((JCat() + \"ledger closed: \" + this->log))._s));"]
+modernlib|03|62|ctor0|Ledger.False	["super", null, []]
+modernlib|03|63|ctor0|Ledger.True	["super", null, []]
+modernlib|03|64|field_init|Ledger.log	"new StringBuilder()"
+modernlib|03|65|array_items|Ledger.log	null
+modernlib|03|66|instance_inits|Ledger	["this->log = new StringBuilder();"]
+modernlib|03|67|static_blocks|Ledger	[]
+modernlib|03|68|body|NoSuchClass	null
+modernlib|03|69|field_init|nofield	null
+modernlib|03|70|array_items|nofield	null
+modernlib|03|71|enum_args|noconst	null
+modernlib|03|72|ctor|NoSuchClass	null
+modernlib|03|73|field_init|NoSuchClass	null
+modernlib|03|74|array_items|NoSuchClass	null
+modernlib|03|75|enum_args|NoSuchClass	null
+modernlib|03|76|instance_inits|NoSuchClass	null
+modernlib|03|77|static_blocks|NoSuchClass	null
+modernlib|03|counts	[13, 12, {"switch": 1, "Object": 1, "no": 2, "ctor not found": 9, "the": 2, "not found": 1}, {"switch on a string": 1, "Object method hashCode": 1, "no body": 2, "the enclosing Item of Book": 2}, ["Book", "Genre", "Item", "Ledger", "Library", "Magazine", "Priced"]]
 modernlib|03|ledger	[]
-modernlib|17|0|body|Library.filter	["JList<JObject> out = JList<JObject>();", "for (JObject x : xs) {", "\tif(keep.test(x)) {", "\t\tout.add(x);", "\t}", "}", "return out;"]
-modernlib|17|1|body|Library.map	["JList<JObject> out = JList<JObject>();", "for (JObject x : xs) {", "\tout.add(f.apply(x));", "}", "return out;"]
+modernlib|17|0|body|Library.filter	["JList<JObject> out = JList<JObject>();", "for (JObject x : xs) {", "\tif(keep->test(x)) {", "\t\tout.add(x);", "\t}", "}", "return out;"]
+modernlib|17|1|body|Library.map	["JList<JObject> out = JList<JObject>();", "for (JObject x : xs) {", "\tout.add(f->apply(x));", "}", "return out;"]
 modernlib|17|2|body|Library.category	null
 modernlib|17|3|body|Library.findPair	["int found = -1;", "for (int r = 0; r < grid.length; r++) {", "\t{", "\t\tfor (int c = 0; c < grid[r].length; c++) {", "\t\t\tif(grid[r][c] < 0) {", "\t\t\t\tgoto outer_cont;", "\t\t\t}", "\t\t\tif(grid[r][c] == target) {", "\t\t\t\tfound = r * 10 + c;", "\t\t\t\tgoto outer_brk;", "\t\t\t}", "\t\t}", "\t}", "\touter_cont:;", "}", "outer_brk:;", "return found;"]
 modernlib|17|4|body|Library.parse	["{", "\tint cbjFin1 = 0;", "\tint cbjRet1;", "\ttry {", "\t\ttry {", "\t\t\tcbjRet1 = Integer::parseInt(s);", "\t\t\tcbjFin1 = 1; goto cbjFinally1;", "\t\t} catch (NumberFormatException*) {", "\t\t\tcbjRet1 = -1;", "\t\t\tcbjFin1 = 1; goto cbjFinally1;", "\t\t}", "\t} catch (...) {", "\t\tSystem::out.println(JavaString(((JCat() + \"parsed \" + s))._s));", "\t\tthrow;", "\t}", "\tcbjFinally1:;", "\t{", "\t\tSystem::out.println(JavaString(((JCat() + \"parsed \" + s))._s));", "\t}", "\treturn cbjRet1;", "}"]
@@ -31,15 +89,73 @@ modernlib|17|6|ctor0|Library.False	["super", null, []]
 modernlib|17|7|ctor0|Library.True	["super", null, []]
 modernlib|17|8|instance_inits|Library	[]
 modernlib|17|9|static_blocks|Library	[]
-modernlib|17|10|body|NoSuchClass	null
-modernlib|17|11|field_init|nofield	null
-modernlib|17|12|array_items|nofield	null
-modernlib|17|13|enum_args|noconst	null
-modernlib|17|14|ctor|NoSuchClass	null
-modernlib|17|15|field_init|NoSuchClass	null
-modernlib|17|16|array_items|NoSuchClass	null
-modernlib|17|17|enum_args|NoSuchClass	null
-modernlib|17|18|instance_inits|NoSuchClass	null
-modernlib|17|19|static_blocks|NoSuchClass	null
-modernlib|17|counts	[4, 2, {"switch": 1, "method": 1, "not found": 1, "ctor not found": 1}, {"switch on a string": 1, "method Priced.price not found": 1}, ["Book", "Genre", "Item", "Ledger", "Library", "Magazine", "Priced"]]
+modernlib|17|10|ctor0|Genre.False	["super", null, []]
+modernlib|17|11|ctor0|Genre.True	["super", null, []]
+modernlib|17|12|enum_args|Genre.NOVEL	[]
+modernlib|17|13|enum_args|Genre.POETRY	[]
+modernlib|17|14|enum_args|Genre.SCIENCE	[]
+modernlib|17|15|instance_inits|Genre	[]
+modernlib|17|16|static_blocks|Genre	[]
+modernlib|17|17|body|Priced.price	null
+modernlib|17|18|ctor0|Priced.False	null
+modernlib|17|19|ctor0|Priced.True	null
+modernlib|17|20|instance_inits|Priced	[]
+modernlib|17|21|static_blocks|Priced	[]
+modernlib|17|22|ctor|Item.False	["super", null, ["this->title = title;", "Item::s_created++;"]]
+modernlib|17|23|ctor|Item.True	["super", null, ["this->title = title;", "Item::s_created++;"]]
+modernlib|17|24|body|Item.kind	null
+modernlib|17|25|body|Item.compareTo	["return this->title.compareTo(o->title);"]
+modernlib|17|26|body|Item.toString	["return (JCat() + this->kind() + \":\" + this->title);"]
+modernlib|17|27|ctor0|Item.False	null
+modernlib|17|28|ctor0|Item.True	null
+modernlib|17|29|field_init|Item.title	null
+modernlib|17|30|array_items|Item.title	null
+modernlib|17|31|field_init|Item.created	null
+modernlib|17|32|array_items|Item.created	null
+modernlib|17|33|instance_inits|Item	[]
+modernlib|17|34|static_blocks|Item	[]
+modernlib|17|35|ctor|Book.False	["super", "title", ["this->genre = genre;", "this->pages = pages;"]]
+modernlib|17|36|ctor|Book.True	["super", "title", ["this->genre = genre;", "this->pages = pages;"]]
+modernlib|17|37|body|Book.kind	["return \"book\";"]
+modernlib|17|38|body|Book.price	["return 500 + this->pages * 3;"]
+modernlib|17|39|body|Book.equals	null
+modernlib|17|40|body|Book.hashCode	null
+modernlib|17|41|ctor0|Book.False	null
+modernlib|17|42|ctor0|Book.True	null
+modernlib|17|43|field_init|Book.genre	null
+modernlib|17|44|array_items|Book.genre	null
+modernlib|17|45|field_init|Book.pages	null
+modernlib|17|46|array_items|Book.pages	null
+modernlib|17|47|instance_inits|Book	[]
+modernlib|17|48|static_blocks|Book	[]
+modernlib|17|49|ctor|Magazine.False	["super", "title", ["this->issue = issue;"]]
+modernlib|17|50|ctor|Magazine.True	["super", "title", ["this->issue = issue;"]]
+modernlib|17|51|body|Magazine.kind	["return \"magazine\";"]
+modernlib|17|52|body|Magazine.price	["return 250;"]
+modernlib|17|53|body|Magazine.toString	["return (JCat() + Item::toString() + \"#\" + this->issue);"]
+modernlib|17|54|ctor0|Magazine.False	null
+modernlib|17|55|ctor0|Magazine.True	null
+modernlib|17|56|field_init|Magazine.issue	null
+modernlib|17|57|array_items|Magazine.issue	null
+modernlib|17|58|instance_inits|Magazine	[]
+modernlib|17|59|static_blocks|Magazine	[]
+modernlib|17|60|body|Ledger.add	["this->log->append(s)->append(';');"]
+modernlib|17|61|body|Ledger.close	["System::out.println(JavaString(((JCat() + \"ledger closed: \" + this->log))._s));"]
+modernlib|17|62|ctor0|Ledger.False	["super", null, []]
+modernlib|17|63|ctor0|Ledger.True	["super", null, []]
+modernlib|17|64|field_init|Ledger.log	"new StringBuilder()"
+modernlib|17|65|array_items|Ledger.log	null
+modernlib|17|66|instance_inits|Ledger	["this->log = new StringBuilder();"]
+modernlib|17|67|static_blocks|Ledger	[]
+modernlib|17|68|body|NoSuchClass	null
+modernlib|17|69|field_init|nofield	null
+modernlib|17|70|array_items|nofield	null
+modernlib|17|71|enum_args|noconst	null
+modernlib|17|72|ctor|NoSuchClass	null
+modernlib|17|73|field_init|NoSuchClass	null
+modernlib|17|74|array_items|NoSuchClass	null
+modernlib|17|75|enum_args|NoSuchClass	null
+modernlib|17|76|instance_inits|NoSuchClass	null
+modernlib|17|77|static_blocks|NoSuchClass	null
+modernlib|17|counts	[13, 12, {"switch": 1, "for-each": 1, "no": 2, "ctor not found": 9, "the": 2, "not found": 1}, {"switch on a string": 1, "for-each over JList": 1, "no body": 2, "the enclosing Item of Book": 2}, ["Book", "Genre", "Item", "Ledger", "Library", "Magazine", "Priced"]]
 modernlib|17|ledger	[]

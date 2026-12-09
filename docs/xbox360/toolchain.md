@@ -12,7 +12,7 @@ CodeBreaker's PowerPC lane depends on.
 | The chain | `cl.exe`, then `c1` and `c1xx`, then `c2`, then `link.exe`, then `imagexex` |
 | The compiler | Visual C++ 10 (16.00.11886), with the 128-register vector file switched on |
 | What the lane uses | The driver's defaults, VMX128 encodings, shared register save runs, relocation types, and the linker's folding |
-| Where the facts came from | A study of the SDK's tools that read their decompiled code and checked it against what the tools emit |
+| Where the facts came from | A study of the SDK's tools, made on the author's own SDK and checked against what the tools emit |
 | The biggest limit | The findings describe one SDK version. Nothing from the SDK is in the repository |
 
 **Jump to:** [The chain](#the-chain) · [What the lane takes from each stage](#what-the-lane-takes-from-each-stage) ·
@@ -132,7 +132,7 @@ The same study covers the tools around the build chain.
 
 - **The shader compiler** (`fxc`, `vsa`, `psa`) turns HLSL into Xenos GPU microcode. The microcode is the console's second
   instruction set: 96-bit ALU words that pair a vector and a scalar operation, plus fetch and control-flow words.
-  `src/decompile/xenos.hpp` reads it.
+  `src/decompile/xenos_hlsl.hpp` reads it.
 - **The patch builder** (`deltaxex`): a title update is an LZX delta over the decompressed base image.
 - **The audio encoder** (`xma2encode`) writes the XMA2 container. The XMA reader is in `src/formats/xbox/`.
 - **The UI compiler** (`XuiTool`) turns `.xui` scenes into XUR files. `src/formats/xbox/xur.cpp` reads them.

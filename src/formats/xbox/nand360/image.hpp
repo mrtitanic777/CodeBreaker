@@ -5,7 +5,7 @@
 //     Bytes full = nand360::add_spares(raw, info.layout, first_block, pages_per_block);   // with the page ECC
 //     nand360::Health h = nand360::check(bytes);  std::string text = nand360::report(h);
 //
-// The facts (sizes, spare layouts, the has-spare test, bad-block rules, the flash configuration word) are in docs/xbox360/nand-spec.md; the
+// The facts (sizes, spare layouts, the has-spare test, bad-block rules, the flash configuration word) are in docs/xbox360/nand.md; the
 // page ECC itself is formats/xbox/crypto/nand_tool.hpp's. Errors: FormatError for a size that is no NAND image, UsageError for bad arguments.
 #pragma once
 

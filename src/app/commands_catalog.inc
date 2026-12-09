@@ -77,7 +77,7 @@
     {"xdk-match", "xdk-match <.xex or image> [libs] [-o F]", "name the XDK library functions it was linked with"},
     {"system-ui", "system-ui <update package> <dir>", "the Xbox 360 runtime's system UI assets from the owner's system update"},
     {"crypto", "crypto <tool> [args]", "Xbox 360 console crypto (XeCrypt, keyvaults, boot chain, NAND, shadowboots)"},
-    {"classes", "classes <.xex or image> [-o F]", "its C++ classes from run-time type information: bases, virtual function tables, which class introduces each virtual function"},
+    {"classes", "classes <.xex, image or x86 .exe/.dll> [-o F]", "its C++ classes from run-time type information: bases, virtual function tables, which class introduces each virtual function"},
     {"coverage", "coverage [--module NAME]", "how much of every corpus module is accounted for, and in what state"},
     {"reach", "reach <file or folder> [--judge]", "anything at all: what each program is, its platform (or the platform there is no lane for yet), and with --judge how far its lane gets; a few of each platform, one at a time"},
     {"mcp", "mcp [--http PORT]", "CodeBreaker as an MCP server for an assistant (stdio; or HTTP with a token)"},

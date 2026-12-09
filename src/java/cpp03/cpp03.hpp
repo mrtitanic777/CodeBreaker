@@ -218,6 +218,8 @@ protected:
     Code write_length(const ir::Length& e);
     Code write_index(const ir::Node& node, const ir::Index& e);
     Code write_unary(const ir::Node& e, const ir::Unary& u);
+    // An expression as text is printed or concatenated: an object with a toString() through it (cbjStr), as Java does.
+    std::string printable(const ir::Node* a, bool as_arg = false);
     Code write_concat(const ir::Concat& e);
     Code write_assign(const ir::Assign& e);
     Code write_cond(const ir::Node& e, const ir::Cond& c);
@@ -227,6 +229,42 @@ protected:
     Code write_class_lit(const ir::ClassLit& e);
     Code write_new(const ir::Node& e, const ir::New& n);
     Code write_new_array(const ir::Node& e, const ir::NewArray& n);
+    // A generic's member (declared `T`, so a JObject here) opened to the type the tree gives it at this use.
+    Code erased(Code c, const ir::TypeP& declared, const ir::TypeP& actual);
+
+    // ---- lambdas and method references (cpp03_lambda.cpp)
+    // The functional interface a lambda is made for: the C++ class it derives from, its one method's name, parameter types and
+    // result, as C++ writes them (Function<int, int>: `int apply(int)`).
+    struct Sam {
+        std::string base;
+        std::string method;
+        std::vector<std::string> params;
+        std::string ret;
+    };
+    Sam sam_of(const ir::TypeP& type) const;
+    // A lambda: a class of its own written before the statement that makes it (a local class deriving from the interface, what it
+    // captures its fields), and the value a new one of it.
+    Code write_lambda(const ir::Node& e, const ir::Lambda& k);
+    // A method reference: the same, its method calling the method referred to (bound to the receiver it was made with).
+    Code write_method_ref(const ir::Node& e, const ir::MethodRef& r);
+    // An anonymous class: a local class deriving from the class or interface it extends, its methods written by this writer.
+    Code write_anonymous(const ir::Node& e, const ir::New& n);
+    // A local class (`class Local { .. }` in a method): a C++ local class of the same name, when it uses nothing of the method.
+    void write_local_class(const ir::LocalClass& lc, Lines& out, std::string_view ind);
+    // What a local class captures of the code around it: (field, C++ type) and the value each is made with.
+    struct Captures {
+        std::vector<std::pair<std::string, std::string>> fields;
+        std::vector<std::string> values;
+    };
+    // The names `root` reads of the code around it (not one of `own`) and, when it uses `this`, the enclosing object as cbj_this.
+    Captures captures(const ir::Node* root, std::set<std::string, std::less<>> own, bool with_this);
+    // The statements of a local class's method, written by this writer with the method's own names: `locals` (name, C++ type) are
+    // its parameters and fields, `result` its C++ result, `self` what `this` is there. `write` writes them; the writer's state
+    // around it is set aside and put back.
+    Lines inner(const std::vector<std::pair<std::string, std::string>>& locals, const std::string& result, const std::string& self,
+                const std::function<void(Lines&)>& write);
+    // The local class itself, written before the statement that makes it: `members` its methods (lines, indented one tab).
+    Code local_class(std::string_view prefix, const std::string& base, const Captures& caps, const Lines& members);
     // `recv` written as the receiver of a member access: null-checked inside a try that catches a NullPointerException.
     std::string checked(const std::string& recv, const std::string& rtype) const;
 
@@ -254,6 +292,12 @@ protected:
     std::uint32_t method_line_ = 0;
 
     int npe_ = 0;                                           // inside a try whose catch a NullPointerException reaches
+    std::set<std::string, std::less<>> local_classes_;      // the local classes written so far in this method
+    std::vector<std::string> caught_;                       // what the catches of the tries around the code being written catch
+    // Whether one of those catches an exception `name` (a runtime exception: by its own name or an ancestor's).
+    bool caught(std::string_view name) const;
+    // The instance of `outer` that encloses the code being written (this, or an inner class's cbj_outer), or nothing.
+    std::optional<std::string> enclosing(std::string_view outer) const;
     std::optional<std::string> cont_next_;                  // the label whose loop body is being written
     int loops_ = 0;                                         // loops and switches around the statement
     std::vector<std::pair<int, int>> fin_;                  // enclosing finally-with-jumps: (n, loops)
@@ -269,6 +313,11 @@ protected:
     bool lvalue_ = false;
     std::set<std::string> nullable_boxed_;                  // boxed locals (Integer, Byte ...) the method compares with null: kept JObject                                   // the expression being written is assigned to (an Index there stays an lvalue)
     std::optional<std::set<std::string, std::less<>>> owned_scalar_;
+    std::string self_ = "this";                             // the object `this` names here: in a lambda, the one it captured
+    int lambdas_ = 0;                                       // local classes written for lambdas and method references
+    int lambda_depth_ = 0;                                  // inside a lambda's body
+    int stmt_depth_ = 0;                                    // inside a statement (where a local class can be written first)
+    Arena synthetic_;                                       // the nodes a method reference's body is made of
 
 };
 
@@ -379,6 +428,8 @@ public:
     std::optional<std::vector<std::string>> enum_args(const jir::JClass& cls, const jir::EnumConst& constant) override;
     std::optional<std::vector<std::vector<std::string>>> static_blocks(const jir::JClass& cls) override;
     std::optional<std::vector<std::string>> body(const jir::JClass& cls, const jir::Method& method) override;
+    std::optional<std::vector<std::string>> constant_body(const jir::JClass& cls, const jir::EnumConst& constant,
+                                                          const jir::Method& method) override;
 
     std::size_t desugared() const { return desugared_; }                   // how many modern forms were lowered
     std::size_t class_count() const { return decls_.size(); }
@@ -395,7 +446,6 @@ private:
     // (the class, the method) of the IR member matching the converter's parsed one (method null: none)
     const ir::Node* find_class(std::string_view name) const;
     void index_member_types(const ir::ClassDecl& outer);
-    void decline_interface_bodies(const ir::ClassDecl& cls);
     const ir::Node* find_method(const ir::Node& cls, const jir::Method& parsed) const;
     const ir::Node* find_ctor(const ir::Node& cls, const jir::Method* parsed) const;
     void count(OrderedMap<std::string, std::size_t>& into, const std::string& key) {

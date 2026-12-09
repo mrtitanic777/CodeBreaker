@@ -43,6 +43,8 @@ None of these come with CodeBreaker. Only use files you have the right to use.
 
 ### Compilers and build tools
 
+The `toolchains` folder is not in Git. Put the tools there, or point each setting at them.
+
 | What | Setting | Usual place |
 |---|---|---|
 | OpenWatcom | `openwatcom` | `toolchains/openwatcom/rel` |
@@ -53,7 +55,7 @@ None of these come with CodeBreaker. Only use files you have the right to use.
 | Microsoft Macro Assembler | `masm` | `toolchains/masm` |
 | Visual Studio, MSBuild and CMake | `visual_studio`, `msbuild`, `cmake` | Found automatically |
 | C++ compiler for checking translated code | `host_cxx` | Found automatically, or `g++` on `PATH` |
-| JDK 11 or newer | `java` | Found automatically, including through `JAVA_HOME` |
+| JDK 11 or newer (the unit tests use JDK 21) | `java` | Found automatically, including through `JAVA_HOME` |
 | PowerPC compiler and libraries | `powerpc_tools`, `powerpc_lib` | Any folder |
 | PowerPC tools that support the Xbox 360's VMX128 instructions, for the recompiler's tests | `ppc_binutils` | `toolchains/powerpc-binutils` |
 | Windows 3.1 DLL kit | None | `toolchains/microsoft/libs/win31-kit` |

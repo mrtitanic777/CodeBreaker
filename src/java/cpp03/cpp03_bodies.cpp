@@ -40,7 +40,9 @@ std::optional<std::vector<std::string>> ir_param_keys(const ir::MethodDecl& m) {
 
 std::vector<std::string> parsed_param_keys(const jir::Method& m) {
     std::vector<std::string> keys;
-    for (const jir::Param& p : m.params) keys.push_back(param_key(p.type));
+    for (const jir::Param& p : m.params) {
+        if (p.name != "cbj_outer") keys.push_back(param_key(p.type));   // (an inner class's enclosing instance: not in the tree)
+    }
     return keys;
 }
 
@@ -74,7 +76,6 @@ Bodies::Bodies(Context& ctx, Arena& arena, std::span<ir::Node* const> units, Dia
             const auto* c = ir::get<ir::ClassDecl>(type);
             if (c == nullptr) throw Decline("a unit holding something that is no class");
             decls_.emplace(c->name.value_or("None"), type);   // the first class of a name wins
-            decline_interface_bodies(*c);
             index_member_types(*c);
         }
     }
@@ -87,44 +88,18 @@ Bodies::Bodies(Context& ctx, Arena& arena, std::span<ir::Node* const> units, Dia
 }
 
 // A class's member types: a static one (a static class, an interface, an enum) is a class of its own here, under its simple
-// name, as the converter's parser reads it (parse_source_all). What C++03 has no form for is declined, not dropped: an inner
-// class (it holds its outer instance), a generic class (no template is written for it), a record.
+// name, as the converter's parser reads it (parse_source_all); a record is a class whose members javac wrote. What C++03 has no form
+// for is declined, not dropped: an inner class (it holds its outer instance). A generic class is written erased, as Java compiles it.
 void Bodies::index_member_types(const ir::ClassDecl& outer) {
     const bool outer_interface = outer.kind && *outer.kind == "interface";
     for (const ir::Node* member : outer.members) {
         const auto* nested = ir::get<ir::ClassDecl>(member);
         if (nested == nullptr) continue;
         const std::string kind = nested->kind.value_or("class");
-        const bool is_static = kind == "interface" || kind == "enum" || outer_interface || std::ranges::find(nested->mods, "static") != nested->mods.end();
-        std::string why;
-        if (kind == "record") why = "a record";
-        else if (!nested->typeparams.empty() || !nested->tparams.empty()) why = "a generic class";
-        else if (!is_static) why = "an inner class (it holds its outer instance)";
-        if (!why.empty()) {
-            count(declined_, "a member type");
-            count(reasons_, "a member type (" + nested->name.value_or("?") + "): " + why + ", which C++03 does not write");
-            continue;
-        }
+        const bool is_static = kind == "interface" || kind == "enum" || kind == "record" || outer_interface || std::ranges::find(nested->mods, "static") != nested->mods.end();
+        (void)is_static;   // (an inner class holds its outer instance: the parser gave it the field cbj_outer)
         decls_.emplace(nested->name.value_or("None"), member);
-        decline_interface_bodies(*nested);
         index_member_types(*nested);
-    }
-}
-
-// An interface is written as a header of pure virtuals: a method with a body there (a default or a static method) has no
-// place, and the program would not link. Declined, one each.
-void Bodies::decline_interface_bodies(const ir::ClassDecl& cls) {
-    if (!cls.kind || *cls.kind != "interface") return;
-    for (const ir::Node* member : cls.members) {
-        const auto* m = ir::get<ir::MethodDecl>(member);
-        if (m == nullptr) continue;
-        const bool has_body = std::visit([](const auto& b) {
-            if constexpr (std::is_same_v<std::decay_t<decltype(b)>, ir::Node*>) return b != nullptr;
-            else return !b.empty();
-        }, m->body);
-        if (!has_body) continue;
-        count(declined_, "an interface method");
-        count(reasons_, "an interface method with a body (" + cls.name.value_or("?") + "." + m->name.value_or("?") + "): an interface is written as pure virtuals");
     }
 }
 
@@ -166,7 +141,7 @@ const ir::Node* Bodies::find_ctor(const ir::Node& cls, const jir::Method* parsed
     const std::vector<std::string> want = bodies_impl::parsed_param_keys(*parsed);
     for (const ir::Node* node : ctors) {
         const auto* m = ir::get<ir::MethodDecl>(node);
-        if (m->params.size() != parsed->params.size()) continue;
+        if (m->params.size() != want.size()) continue;
         const auto got = bodies_impl::ir_param_keys(*m);
         if (got && *got == want) return node;
     }
@@ -195,6 +170,10 @@ std::optional<CtorBody> Bodies::ctor(const jir::JClass& cls, const jir::Method* 
     else if (parts.kind == "this") out.call = CtorCall::This;
     if (parts.args) out.super_args = dialect_ == Dialect::Cpp17 ? keep_null(*parts.args) : *parts.args;
     out.lines = dialect_ == Dialect::Cpp17 ? bodies_impl::keep_nulls(std::move(parts.body)) : std::move(parts.body);
+    if (cls.outer) {   // an inner class: its enclosing instance, which a this(...) passes on
+        if (out.call == CtorCall::This) out.super_args = "cbj_outer" + std::string(out.super_args && !out.super_args->empty() ? ", " + *out.super_args : "");
+        else out.lines.insert(out.lines.begin(), "this->cbj_outer = cbj_outer;");
+    }
     return out;
 }
 
@@ -223,7 +202,7 @@ std::optional<std::vector<std::string>> Bodies::enum_args(const jir::JClass& cls
             break;
         }
     }
-    if (e == nullptr || e->body != nullptr) return std::nullopt;
+    if (e == nullptr) return std::nullopt;   // (a constant with a body of its own passes its arguments the same way)
     try {
         const auto w = make_writer(dialect_, ctx_, *c, nullptr, nullptr);
         Lines out;
@@ -309,15 +288,38 @@ std::optional<std::vector<std::string>> Bodies::body(const jir::JClass& cls, con
         last_decline_ = "the method is not in the lowered units";
         return std::nullopt;
     }
-    if (const auto* md = ir::get<ir::MethodDecl>(m); md != nullptr && !md->tparams.empty()) {
-        // a generic method (`static <T> T identity(T x)`): the converter's class model has no template for it
-        count(declined_, "generic");
-        count(reasons_, "a generic method (" + method.name + "): no template is written for its type parameters");
+    Lines lines;
+    try {
+        lines = method_body(dialect_, ctx_, *c, *m, &method);
+    } catch (const Decline& e) {
+        const std::string why = e.what();
+        count(declined_, why.empty() ? std::string("declined") : bodies_impl::first_word(why));
+        count(reasons_, why);
+        return std::nullopt;
+    }
+    ++written_;
+    return dialect_ == Dialect::Cpp17 ? bodies_impl::keep_nulls(std::move(lines)) : lines;
+}
+
+std::optional<std::vector<std::string>> Bodies::constant_body(const jir::JClass& cls, const jir::EnumConst& constant, const jir::Method& method) {
+    last_decline_.clear();
+    const ir::Node* c = find_class(cls.name);
+    const ir::Node* own = nullptr;   // the constant's body: a class of its own in the tree
+    if (c != nullptr) {
+        for (const ir::Node* member : ir::get<ir::ClassDecl>(c)->members) {
+            const auto* ec = ir::get<ir::EnumConst>(member);
+            if (ec != nullptr && ec->sym && ec->sym->name == constant.name) own = ec->body;
+        }
+    }
+    const ir::Node* m = own != nullptr && ir::is<ir::ClassDecl>(own) ? find_method(*own, method) : nullptr;
+    if (m == nullptr) {
+        count(declined_, "not found");
+        last_decline_ = "the constant's method is not in the lowered units";
         return std::nullopt;
     }
     Lines lines;
     try {
-        lines = method_body(dialect_, ctx_, *c, *m, &method);
+        lines = method_body(dialect_, ctx_, *c, *m, &method);   // (written in the enum's own terms: `this` is one of its constants)
     } catch (const Decline& e) {
         const std::string why = e.what();
         count(declined_, why.empty() ? std::string("declined") : bodies_impl::first_word(why));

@@ -50,6 +50,8 @@ Learn how to use CodeBreaker.
 | [STFS packages](xbox360/stfs.md) | The package format used for saves and downloads |
 | [Toolchain](xbox360/toolchain.md) | What the original compiler and linker leave in a program |
 | [Java games](xbox360/java-ports.md) | Converting Java games for Xbox 360 |
+| [NAND](xbox360/nand.md) | Xbox 360 NAND images, the facts, and the image-building design note |
+| [Crypto analysis](xbox360/crypto-analysis.md) | Research notes from testing the console's cryptographic primitives |
 
 ## SDK
 

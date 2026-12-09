@@ -112,6 +112,8 @@ std::string TypeResolver::cpp_type(const ir::JType& t, Use use) const {
     if (t.is_generic()) {
         // the runtime's Iterator is no template (it hands out boxed JObjects): Iterator<String> is the raw Iterator*
         if (base_cpp(t.name) == "Iterator") return cpp_type(ir::JType{t.name}, use);
+        // the program's own generic class is written erased, as Java compiles it: Box<String> is the one class Box
+        if (has_name(data_.known, t.name)) return cpp_type(ir::JType{t.name, t.array_dims, {}}, use);
         std::string out = base_cpp(t.name) + "<";
         bool first = true;
         for (const ir::JType& a : t.args) {
@@ -121,7 +123,10 @@ std::string TypeResolver::cpp_type(const ir::JType& t, Use use) const {
             first = false;
             out += ac;
         }
-        return out + ">";
+        out += out.back() == '>' ? " >" : ">";   // `> >`: C++03 reads `>>` as a shift
+        // a functional interface (Function<int, int>) is an object of the program's making: held by pointer, as any reference
+        if (typemap::functional_types().contains(t.name) && use != Use::Element) out += '*';
+        return out;
     }
 
     const std::string& name = t.name;

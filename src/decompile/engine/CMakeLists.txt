@@ -11,14 +11,8 @@
 # them. Compiled as it is, under its own flags (not /W4 /WX).
 set(DECOMPILER_DIR "${CMAKE_CURRENT_LIST_DIR}")
 file(GLOB CB_DECOMPILER_ALL CONFIGURE_DEPENDS "${DECOMPILER_DIR}/core/cpp/*.cc")
-# Not part of the library: the Ghidra-GUI pipe protocol, the SLEIGH compiler, test and console mains, and the loaders that
-# need GNU BFD.
-set(CB_DECOMPILER_SKIP
-    ghidra_arch inject_ghidra ghidra_translate loadimage_ghidra typegrp_ghidra database_ghidra
-    ghidra_context cpool_ghidra ghidra_process comment_ghidra string_ghidra signature_ghidra
-    slgh_compile slghparse slghscan
-    consolemain sleighexample test
-    bfd_arch loadimage_bfd analyzesigs codedata)
+# Not part of the library: the SLEIGH compiler (its own program, below).
+set(CB_DECOMPILER_SKIP slgh_compile slghparse slghscan)
 set(CB_DECOMPILER_SOURCES "")
 foreach(f ${CB_DECOMPILER_ALL})
   get_filename_component(n ${f} NAME_WE)

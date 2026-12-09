@@ -33,7 +33,4 @@ Context make_context(const pcode_ops::Emu& emu);
 pcode_ops::Binding bind(pcode_ops::Emu& emu, Context& context);
 const pcode_ops::Table& table();
 
-// The names this table serves and the ones of the description it does not (for the report and the tests): the second is what is given to bind()'s caller as `unbound`.
-std::vector<std::string> served_names();
-
 }  // namespace cb::emulate::pcode_ops_x86

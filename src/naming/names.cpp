@@ -16,6 +16,7 @@
 #include "formats/detect.hpp"
 #include "formats/dos.hpp"
 #include "formats/pe.hpp"
+#include "symbols/cpp_classes.hpp"
 #include "symbols/demangle.hpp"
 
 namespace cb::naming::names {
@@ -47,7 +48,12 @@ bool is_digits(std::string_view s) { return !s.empty() && std::all_of(s.begin(),
 struct Namer::Impl {
     Services s;
     platforms::DecoderSet decoders;
-    pef::CarveCache carves;
+    // (a C++ program's virtual functions are functions whether or not anything calls them directly: its classes' tables say where)
+    pef::CarveCache carves{[](const formats::pe::Image& image) {
+        std::set<pef::Va> out;
+        for (const std::uint32_t slot : symbols::cpp_classes::x86::table_slots(image)) out.insert(static_cast<pef::Va>(slot));
+        return out;
+    }};
     std::optional<std::map<std::string, std::vector<std::filesystem::path>>> sym_files;   // by stem in capitals; lookup only
     struct Debugged {
         symbols::names::Named names;
