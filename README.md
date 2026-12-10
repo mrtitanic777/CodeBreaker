@@ -174,6 +174,29 @@ definition is in the [platform guide](docs/guides/platforms.md).
 
 </details>
 
+## Not XenonRecomp, not ReXGlue
+
+CodeBreaker is an independent project. It is not a fork, front end or wrapper of
+[XenonRecomp](https://github.com/hedge-dev/XenonRecomp) or [ReXGlue](https://github.com/rexglue/rexglue-sdk), and it is not
+affiliated with or endorsed by either. It used XenonRecomp until 2026-12-06 and parts of ReXGlue until 2026-11-30; both are gone.
+Xbox 360 code is now translated by CodeBreaker's own recompiler, built on the same decoding and analysis core it uses for every
+other processor.
+
+What CodeBreaker does that they don't:
+
+- **The whole job in one command.** XenonRecomp turns an XEX into C++, and its own README says it provides no runtime and asks you
+  to define function boundaries, `setjmp`/`longjmp` and switch tables by hand. CodeBreaker takes a title as it comes (a LIVE or
+  CON package, an ISO, a Games on Demand folder or a plain folder), unpacks it, finds the functions and switch tables itself,
+  translates them, and builds the result against its own runtime: kernel, XAM, GPU, audio, input and system UI.
+- **Readable source, not only a port.** Besides the recompiled project, it decompiles single functions to C, converts Xenos
+  shaders and effects to HLSL, and reads and writes the console's executables, packages, discs and drives.
+- **One tool for everything else too.** The same engine covers Windows from 3.x to 64-bit, DOS, drivers, .NET, Java, the original
+  Xbox and about 45 consoles and home computers, and checks recovered code against the original by running both.
+
+Where it stands, honestly: its recompiler's output matches XenonRecomp's function for function on the Dashboard's modules, but no
+game has been run from it yet ([Where it stands](#where-it-stands)). The few files that came from XenonRecomp (`ppc_context.h` and
+code ported from it) keep their MIT notice ([details](docs/xbox360/README.md)).
+
 ## How it works
 
 1. **Identify it.** CodeBreaker works out the file type, processor and, where it can, the compiler and original
@@ -320,8 +343,8 @@ CodeBreaker is in active development. Here are its main limits:
 - **GitHub's automatic build is failing.** It has not passed since 2026-12-04. The failures are being fixed.
 - **Xbox 360 games have not been run from the new recompiler.** XenonRecomp was retired on 2026-12-06; the p-code translator
   is the only recompiler. Its output matches XenonRecomp's function for function on the Dashboard's modules, but no game or the
-  Dashboard has been run from it yet. Games that ran (2026-11-18) used XenonRecomp. The runtime is in `src/xbox360/runtime` when
-  you build from source; the 3.0.0 download does not include it. See [the runtime](docs/xbox360/runtime.md) and
+  Dashboard has been run from it yet. Games that ran (2026-11-18) used XenonRecomp. The runtime's source is in
+  `src/xbox360/runtime`, in the repository and in the 3.1.0 download (3.0.0's did not include it). See [the runtime](docs/xbox360/runtime.md) and
   [games](docs/xbox360/games.md).
 - **Recovered names are placeholders.** `f_10`, `vf3`, `sub_<address>` and `param_1` stand in unless a symbol, import or
   signature gives the real name.
