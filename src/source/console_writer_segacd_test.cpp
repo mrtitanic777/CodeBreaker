@@ -31,16 +31,6 @@ std::map<std::uint32_t, std::string> hardware() {
     return t;
 }
 
-std::string golden(std::string_view name) {
-    return text::replace_all(fs::read_text(testing::data_path("source/testdata/writers/" + std::string(name))), "\r\n", "\n");
-}
-
-// The text the writer wrote against the golden file. (CB_UPDATE_GOLDEN=1 writes the file instead, to be read through before it is checked in.)
-void check_golden(std::string_view name, const std::string& actual) {
-    if (env::flag("CB_UPDATE_GOLDEN")) fs::write_file(testing::data_path("source/testdata/writers/" + std::string(name)), as_bytes(actual));
-    CB_CHECK_EQ(actual, golden(name));
-}
-
 CB_TEST("source.console_writer.segacd.the_system_area_comes_back_as_source_that_builds_the_same_area", [] {
     fs::ScopedTempDir dir("cb_scd");
     const Bytes boot = img::system_area();
@@ -53,13 +43,13 @@ CB_TEST("source.console_writer.segacd.the_system_area_comes_back_as_source_that_
     CB_CHECK_EQ(r.image_bytes, 0x8000u);
     CB_CHECK(r.source == dir.path() / "demo.asm");
     CB_CHECK(r.built && *r.built == dir.path() / "demo.built.iso" && fs::read_file(*r.built) == boot);
-    check_golden("segacd.golden.asm", fs::read_text(r.source));
+    testing::check_writer_golden("segacd.golden.asm", fs::read_text(r.source));
 });
 
 CB_TEST("source.console_writer.segacd.the_golden_names_what_the_code_touches", [] {
     // Read for what it says: the gate array and the CD BIOS's call by name, each program under the address it runs at, the header's fields as data with
     // their names, the SP's entries as functions.
-    const std::string text = golden("segacd.golden.asm");
+    const std::string text = testing::writer_golden("segacd.golden.asm");
     for (const char* line :
          {"GA_MEMMODE_LO      equ $A12003", "GA_COMFLAG_SUB     equ $A1200F", "CDBIOS             equ $005F22", "        org $0   ; the boot header",
           "        dc.b \"SEGADISCSYSTEM  \"  ; disc ID", "        dc.l $00000800  ; IP: start on the disc", "        dc.l $00001000  ; SP: start on the disc",

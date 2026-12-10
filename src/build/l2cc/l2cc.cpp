@@ -14,6 +14,7 @@
 #include <variant>
 
 #include "core/fs.hpp"
+#include "core/ascii.hpp"
 #include "decompile/period16.hpp"
 #include "translate/l2.hpp"
 #include "translate/native_l2.hpp"
@@ -319,7 +320,7 @@ std::optional<std::vector<x86cc::MacroToken>> c_tokens(std::string_view s) {
     static constexpr std::string_view three[] = {"<<=", ">>="};
     static constexpr std::string_view two[] = {"->", "++", "--", "<<", ">>", "<=", ">=", "==", "!=", "&&", "||",
                                                "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^="};
-    auto word_char = [](char c) { return c == '_' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); };
+    auto word_char = cb::text::is_word;
     std::vector<x86cc::MacroToken> out;
     std::size_t i = 0;
     while (i < s.size()) {

@@ -7,13 +7,14 @@
 #include <unordered_map>
 
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 
 namespace cb::analyze::strings {
 
 namespace {
 
 bool texty(std::uint8_t c) { return text::is_printable(c) || c == 9 || c == 10 || c == 13; }
-bool is_digit(char c) { return c >= '0' && c <= '9'; }
+using cb::text::is_digit;
 
 // The string starting at `start`, if it is one of at least `least` characters: printable bytes, then a zero.
 std::optional<std::string> ascii_at(ByteView d, Va start, Va least) {

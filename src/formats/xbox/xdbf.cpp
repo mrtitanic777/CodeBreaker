@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <format>
 
+#include "core/bytes_read.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/io.hpp"
@@ -23,10 +24,6 @@ constexpr std::size_t kXdbfAchievementMin = 0x1C;   // the fixed fields before t
 constexpr std::size_t kXdbfUnlockTimeAt = 0x14;
 constexpr std::size_t kXdbfFlagsAt = 0x10;
 constexpr std::uint16_t kXdbfAchievementNamespace = 1;
-
-std::uint32_t xdbf_be32(ByteView v, std::size_t at) {
-    return static_cast<std::uint32_t>(v[at]) << 24 | static_cast<std::uint32_t>(v[at + 1]) << 16 | static_cast<std::uint32_t>(v[at + 2]) << 8 | v[at + 3];
-}
 
 void xdbf_put_be32(Bytes& v, std::size_t at, std::uint32_t x) {
     for (int i = 0; i < 4; ++i) v[at + static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(x >> (24 - 8 * i));
@@ -54,10 +51,10 @@ std::string namespace_name(std::uint16_t ns) {
 std::optional<Achievement> decode_achievement(ByteView b) {
     if (b.size() < kXdbfAchievementMin) return std::nullopt;
     Achievement a;
-    a.id = xdbf_be32(b, 4);
-    a.image = xdbf_be32(b, 8);
-    a.score = xdbf_be32(b, 0x0C);
-    a.flags = xdbf_be32(b, kXdbfFlagsAt);
+    a.id = endian::be32(b, 4);
+    a.image = endian::be32(b, 8);
+    a.score = endian::be32(b, 0x0C);
+    a.flags = endian::be32(b, kXdbfFlagsAt);
     a.unlocked = (a.flags & kAchievedFlag) != 0;
     // The strings follow, each ended by a zero unit: split on 16-bit boundaries (a character whose low byte is zero followed by one
     // whose high byte is zero has two zero bytes that are not a terminator).
@@ -142,8 +139,8 @@ void Database::set_payload(std::uint16_t ns, std::uint64_t id, Bytes payload) {
 
 bool Database::unlock_achievement(std::uint32_t id, bool unlock) {
     for (Entry& e : entries) {
-        if (e.ns != kXdbfAchievementNamespace || e.payload.size() < kXdbfAchievementMin || xdbf_be32(e.payload, 4) != id) continue;
-        std::uint32_t flags = xdbf_be32(e.payload, kXdbfFlagsAt);
+        if (e.ns != kXdbfAchievementNamespace || e.payload.size() < kXdbfAchievementMin || endian::be32(e.payload, 4) != id) continue;
+        std::uint32_t flags = endian::be32(e.payload, kXdbfFlagsAt);
         flags = unlock ? (flags | kAchievedFlag) : (flags & ~kAchievedFlag);
         xdbf_put_be32(e.payload, kXdbfFlagsAt, flags);
         xdbf_put_be64(e.payload, kXdbfUnlockTimeAt, unlock ? kUnlockFiletime : 0);

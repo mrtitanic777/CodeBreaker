@@ -73,17 +73,6 @@ vl::State state_of(std::uint32_t a0, std::uint32_t a1, std::uint32_t a2, std::ui
     return {{"a0", a0}, {"a1", a1}, {"a2", a2}, {"a3", a3}, {"s0", s0}, {"fill", fill}, {"f0", f0}, {"f1", f1}, {"fpscr", fpscr}};
 }
 
-vl::Written written_of(const source::image_writer::Written& w) {
-    vl::Written r;
-    r.source = w.source;
-    r.functions = w.functions;
-    r.linked = w.linked;
-    r.notes = w.notes;
-    r.same = w.same;
-    if (w.built) r.built = *w.built;
-    return r;
-}
-
 void put_word(Bytes& out, std::uint32_t v) {
     for (int shift = 24; shift >= 0; shift -= 8) out.push_back(static_cast<std::uint8_t>(v >> shift));
 }
@@ -174,7 +163,7 @@ vl::Effects outcome(const sh2::RunResult& run, const std::vector<Watched>& watch
             if (w.before[i] != w.memory[i]) lane_kit::add_change(changed, std::format("{:08x}={:02x}", w.base + i, w.memory[i]));
     std::vector<std::string> io;
     for (const sh2::BusAccess& x : run.io) {
-        if (!lane_kit::add_line(io, std::format("{} {:x} {:x}", x.text(), x.address, x.value))) break;
+        if (!lane_kit::add_line(io, lane_kit::io_line(x.text(), x.address, x.value))) break;
     }
     return {vl::Effect(run.exit()), vl::Effect(std::move(results)), vl::Effect(std::move(saved)), vl::Effect(std::move(status)),
             vl::Effect(std::move(changed)), vl::Effect(std::move(io))};
@@ -233,7 +222,6 @@ vl::Effects dreamcast_effects(const stdfs::path& path, std::uint32_t entry, cons
     return outcome(run, watched);
 }
 
-vl::Written dreamcast_written_by(const stdfs::path& module, const stdfs::path& out) { return written_of(source::console_writer::reconstruct("dreamcast", module, out)); }
 
 }  // namespace dc_lane_detail
 
@@ -251,7 +239,7 @@ vl::ImageLaneSpec dreamcast_lane_spec() {
     spec.start = [](const vl::State& s) {
         return std::format("from R4={:08X} R5={:08X} R6={:X} FR4={:08X}", d::at(s, "a0"), d::at(s, "a1"), d::at(s, "a2"), d::at(s, "f0"));
     };
-    spec.writer = d::dreamcast_written_by;
+    spec.writer = lane_kit::console_writer_for("dreamcast");
     spec.key_digits = 8;
     return spec;
 }

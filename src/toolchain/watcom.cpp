@@ -6,6 +6,7 @@
 #include "core/fs.hpp"
 #include "core/log.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 
 namespace cb::toolchain::watcom {
 
@@ -13,7 +14,7 @@ namespace stdfs = std::filesystem;
 
 namespace {
 
-bool is_word(char c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'; }
+using cb::text::is_word;
 
 // `identifier@digits`, the decoration of a __stdcall name.
 bool is_stdcall_name(std::string_view s) {

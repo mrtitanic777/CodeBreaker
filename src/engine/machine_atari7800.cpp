@@ -81,23 +81,11 @@ vl::Effects a7800_effects(const stdfs::path& path, std::uint32_t entry, const vl
     const emulate::m6502::RunResult run = emulate::pcode_cpu::run(bus, static_cast<std::uint16_t>(entry & 0xFFFF), options);
     std::vector<std::string> io;
     for (const emulate::m6502::DeviceAccess& x : run.io) {
-        if (!lane_kit::add_line(io, std::format("{} {:x} {:x}", x.kind == emulate::m6502::DeviceAccess::Kind::Read ? "r" : "w", x.address, x.value))) break;
+        if (!lane_kit::add_line(io, lane_kit::rw_line(x.kind == emulate::m6502::DeviceAccess::Kind::Read, x.address, x.value))) break;
     }
     const auto number = [](std::uint64_t v) { return vl::Effect(static_cast<std::int64_t>(v)); };
     return {vl::Effect(run.exit()), number(run.regs.a), number(run.regs.x), number(run.regs.y), number(run.regs.p), number(run.regs.s),
             vl::Effect(Bytes(ram->begin(), ram->end())), vl::Effect(std::move(io))};
-}
-
-vl::Written written_by(const stdfs::path& module, const stdfs::path& out) {
-    const source::image_writer::Written w = source::console_writer::reconstruct("atari7800", module, out);
-    vl::Written r;
-    r.source = w.source;
-    r.functions = w.functions;
-    r.linked = w.linked;
-    r.notes = w.notes;
-    r.same = w.same;
-    if (w.built) r.built = *w.built;
-    return r;
 }
 
 }  // namespace atari7800_lane_detail
@@ -111,7 +99,7 @@ vl::ImageLaneSpec atari7800_lane_spec() {
     spec.effects = d::a7800_effects;
     spec.what = {"end", "A", "X", "Y", "P", "S", "RAM", "TIA, MARIA, RIOT and bank-select accesses"};
     spec.start = [](const vl::State& s) { return std::format("from A={:02X} X={:02X} Y={:02X}", d::at(s, "a"), d::at(s, "x"), d::at(s, "y")); };
-    spec.writer = d::written_by;
+    spec.writer = lane_kit::console_writer_for("atari7800");
     spec.key_digits = 6;   // bank << 16 | address
     return spec;
 }

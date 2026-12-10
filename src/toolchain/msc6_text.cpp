@@ -8,6 +8,7 @@
 #include "toolchain/msc6.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 
 namespace cb::toolchain::msc6 {
 
@@ -19,7 +20,7 @@ namespace {
 
 constexpr std::size_t npos = std::string_view::npos;
 
-bool is_word(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
+using cb::text::is_word;
 bool is_space(char c) { return text::is_space(c); }
 
 // What may stand just before a name for it to be that name: (?<![\w.]) and its two cousins.

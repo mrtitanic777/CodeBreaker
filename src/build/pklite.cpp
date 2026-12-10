@@ -7,6 +7,7 @@
 #include <string>
 #include <unordered_map>
 
+#include "core/bytes_read.hpp"
 #include "core/error.hpp"
 #include "core/io.hpp"
 #include "formats/dos.hpp"
@@ -190,7 +191,6 @@ Codes codes_of(CodeReader read, ByteView t, std::size_t base) {
 
 // ---- which form a decompressor is ----------------------------------------------------------------------------------
 
-std::uint16_t word_in(ByteView d, std::size_t at) { return static_cast<std::uint16_t>(d[at] | (d[at + 1] << 8)); }
 
 template <std::size_t N>
 std::size_t find_bytes(ByteView d, const std::uint8_t (&what)[N], std::size_t from = 0) {
@@ -209,11 +209,11 @@ Bytes unkeyed(ByteView module) {
         if (d[j] == 0x90) ++j;
         if (d[j] != 0x49 || d[j + 1] != 0x74 || d[j + 3] != 0xAD || d[j + 4] != 0x92 || d[j + 7] != 0xAB || (d[j + 5] != 0x03 && d[j + 5] != 0x33)) continue;
         const bool add = d[j + 5] == 0x03;
-        std::uint16_t key = word_in(d, 4), count = word_in(d, i + 1);
-        std::int64_t si = static_cast<std::int64_t>(word_in(d, i + 4)) - 0x100;
+        std::uint16_t key = endian::le16(d, 4), count = endian::le16(d, i + 1);
+        std::int64_t si = static_cast<std::int64_t>(endian::le16(d, i + 4)) - 0x100;
         while (--count != 0) {
             if (si < 0 || static_cast<std::size_t>(si) + 2 > d.size()) bad(static_cast<std::uint64_t>(std::max<std::int64_t>(si, 0)), "the keyed decompressor runs outside the module");
-            const std::uint16_t stored = word_in(d, static_cast<std::size_t>(si));
+            const std::uint16_t stored = endian::le16(d, static_cast<std::size_t>(si));
             const std::uint16_t plain = add ? static_cast<std::uint16_t>(key + stored) : static_cast<std::uint16_t>(key ^ stored);
             d[static_cast<std::size_t>(si)] = static_cast<std::uint8_t>(plain);
             d[static_cast<std::size_t>(si) + 1] = static_cast<std::uint8_t>(plain >> 8);
@@ -229,7 +229,7 @@ Bytes unkeyed(ByteView module) {
 std::size_t code_start(ByteView plain) {
     const std::size_t scan = std::min<std::size_t>(plain.size(), 0x90);
     for (std::size_t i = 0; i + 6 <= scan; ++i)
-        if (plain[i] == 0xBE && plain[i + 2] == 0x01 && plain[i + 3] == 0xFC && plain[i + 4] == 0xF3 && plain[i + 5] == 0xA5) return static_cast<std::size_t>(word_in(plain, i + 1)) - 0x100;
+        if (plain[i] == 0xBE && plain[i + 2] == 0x01 && plain[i + 3] == 0xFC && plain[i + 4] == 0xF3 && plain[i + 5] == 0xA5) return static_cast<std::size_t>(endian::le16(plain, i + 1)) - 0x100;
     return kStubCode;
 }
 
@@ -522,13 +522,13 @@ Stub Stub::of(ByteView module, std::size_t start) {
         stub.relocations = find_bytes(code, kSwapA) != std::string::npos || find_bytes(code, kSwapB) != std::string::npos ? RelocationForm::SwappedGroups : RelocationForm::Groups;
     if (small != std::string::npos && (large == std::string::npos || small < large) && small + 5 <= code.size()) {
         stub.tree = Tree::Small;
-        stub.length_table = word_in(code, small + 3);
+        stub.length_table = endian::le16(code, small + 3);
     } else if (large != std::string::npos && large + 5 <= code.size()) {
-        stub.length_table = word_in(code, large + 3);
+        stub.length_table = endian::le16(code, large + 3);
     } else if (find_bytes(code, kV120Mark) != std::string::npos) {
         stub.tree = Tree::V120;
     }
-    if (stub.tree != Tree::V120 && high != std::string::npos && high + 5 <= code.size()) stub.high_table = word_in(code, high + 3);
+    if (stub.tree != Tree::V120 && high != std::string::npos && high + 5 <= code.size()) stub.high_table = endian::le16(code, high + 3);
     if (stub.tree == Tree::V120) {
         stub.lengths = v120_lengths();
         stub.highs = v120_highs();
@@ -546,7 +546,7 @@ std::size_t stream_start(ByteView module) {
     for (std::size_t at = find_bytes(view.first(scan), kEntryCode); at != std::string::npos; at = find_bytes(view.first(scan), kEntryCode, at + 1)) {
         const std::size_t next = at + sizeof kEntryCode;
         if (next + 4 > view.size() || view[next + 1] != 0xC3 || (view[next] != 0x81 && view[next] != 0x83)) continue;
-        const std::int64_t paragraphs = view[next] == 0x81 ? word_in(view, next + 2) : view[next + 2];
+        const std::int64_t paragraphs = view[next] == 0x81 ? endian::le16(view, next + 2) : view[next + 2];
         const std::int64_t start = paragraphs * 16 - 0x100;
         if (start < 0) bad(next, "the stream would start before the module");
         return static_cast<std::size_t>(start);
@@ -554,7 +554,7 @@ std::size_t stream_start(ByteView module) {
     // (1.20: mov si,N / add si,dx, the last word it moves up lying just above N)
     for (std::size_t i = 0x40; i + 5 <= std::min<std::size_t>(view.size(), 0xC0); ++i) {
         if (view[i] == 0xBE && ((view[i + 3] == 0x03 && view[i + 4] == 0xF2) || (view[i + 3] == 0x01 && view[i + 4] == 0xD6))) {
-            const std::int64_t start = static_cast<std::int64_t>(word_in(view, i + 1)) + 2 - 0x100;
+            const std::int64_t start = static_cast<std::int64_t>(endian::le16(view, i + 1)) + 2 - 0x100;
             if (start < 0) bad(i, "the stream would start before the module");
             return static_cast<std::size_t>(start);
         }

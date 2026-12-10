@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 
 namespace cb::exact::habits::boolx {
 
@@ -69,7 +70,7 @@ using Assignment = std::vector<std::int8_t>;
 
 // ---- reading the instructions -------------------------------------------------------------------------
 
-bool is_word_char(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'; }
+using cb::text::is_word;
 
 constexpr std::array<std::string_view, 4> kWord = {"ax", "cx", "dx", "bx"};
 constexpr std::array<std::string_view, 4> kByte = {"al", "cl", "dl", "bl"};
@@ -108,12 +109,12 @@ Memory parse_memory_inner(std::string_view inner) {
     std::string literal;
     std::size_t i = 0;
     while (i < inner.size()) {
-        if (!is_word_char(inner[i])) {
+        if (!is_word(inner[i])) {
             literal += inner[i++];
             continue;
         }
         std::size_t j = i;
-        while (j < inner.size() && is_word_char(inner[j])) ++j;
+        while (j < inner.size() && is_word(inner[j])) ++j;
         const std::string_view word = inner.substr(i, j - i);
         if (word == "si" || word == "di") {
             if (!literal.empty()) m.pieces.push_back({std::move(literal), -1});
@@ -202,7 +203,7 @@ std::optional<Jump> jump_of(std::string_view op) {
 // An instruction made ready to run. What cannot be run is a Refuse step: it refuses the stretch only if it is reached.
 Step compile(std::string_view text) {
     std::size_t n = 0;
-    while (n < text.size() && is_word_char(text[n])) ++n;
+    while (n < text.size() && is_word(text[n])) ++n;
     if (n == 0) return refuse(text, "instruction " + std::string(text));
     const std::string_view op = text.substr(0, n);
     const std::string_view rest = text::ltrim(text.substr(n));

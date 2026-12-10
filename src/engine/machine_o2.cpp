@@ -102,18 +102,6 @@ vl::Effects o2_effects(const stdfs::path& path, std::uint32_t entry, const vl::S
             vl::Effect(std::move(calls))};
 }
 
-vl::Written written_by(const stdfs::path& module, const stdfs::path& out) {
-    const source::image_writer::Written w = source::console_writer::reconstruct("o2", module, out);
-    vl::Written r;
-    r.source = w.source;
-    r.functions = w.functions;
-    r.linked = w.linked;
-    r.notes = w.notes;
-    r.same = w.same;
-    if (w.built) r.built = *w.built;
-    return r;
-}
-
 }  // namespace o2_lane_detail
 
 vl::ImageLaneSpec o2_lane_spec() {
@@ -125,7 +113,7 @@ vl::ImageLaneSpec o2_lane_spec() {
     spec.effects = d::o2_effects;
     spec.what = {"end", "A", "PSW", "P1 latch", "P2 latch", "internal RAM", "data space", "port and data accesses", "BIOS calls"};
     spec.start = [](const vl::State& s) { return std::format("from A={:02X} R0={:02X} R1={:02X} R2={:02X} R3={:02X}", d::at(s, "a"), d::at(s, "r0"), d::at(s, "r1"), d::at(s, "r2"), d::at(s, "r3")); };
-    spec.writer = d::written_by;
+    spec.writer = lane_kit::console_writer_for("o2");
     return spec;
 }
 

@@ -6,6 +6,7 @@
 #include <format>
 #include <map>
 
+#include "core/bytes_read.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/parallel.hpp"
@@ -22,11 +23,6 @@ constexpr std::uint32_t op(std::uint32_t w) { return (w >> 26) & 0x3F; }
 constexpr std::int32_t branch_offset(std::uint32_t w) { return static_cast<std::int32_t>(((w & 0x3FFFFFC) ^ 0x2000000) - 0x2000000); }   // b
 constexpr std::int32_t cond_offset(std::uint32_t w) { return static_cast<std::int32_t>(((w & 0xFFFC) ^ 0x8000) - 0x8000); }           // bc
 constexpr std::uint32_t kOpB = 0x12, kOpBc = 0x10;
-
-std::uint32_t big_endian_word(ByteView bytes, std::size_t at) {
-    return (static_cast<std::uint32_t>(bytes[at]) << 24) | (static_cast<std::uint32_t>(bytes[at + 1]) << 16) |
-           (static_cast<std::uint32_t>(bytes[at + 2]) << 8) | bytes[at + 3];
-}
 
 std::string function_name(std::uint32_t address) { return std::format("sub_{:X}", address); }
 
@@ -57,7 +53,7 @@ One write_one(std::uint32_t address, ByteView code, std::uint32_t size, const em
     fn.name = function_name(address);
     std::set<std::uint32_t> labels;
     for (std::size_t at = 0; at < readable; at += kWord) {
-        const std::uint32_t word = big_endian_word(code, at);
+        const std::uint32_t word = endian::be32(code, at);
         const std::uint32_t here = address + static_cast<std::uint32_t>(at);
         fn.words.push_back(decode(here, word));
         const bool is_b = op(word) == kOpB, is_bc = op(word) == kOpBc;
@@ -68,7 +64,7 @@ One write_one(std::uint32_t address, ByteView code, std::uint32_t size, const em
         if (links || target < address || target >= end) one.called.insert(target);   // a call, or a branch out: a tail call
         else labels.insert(target);
     }
-    if (code.size() >= readable + kWord) fn.word_after = big_endian_word(code, readable);
+    if (code.size() >= readable + kWord) fn.word_after = endian::be32(code, readable);
     one.words = fn.words.size();
     one.labels = labels.size();
 

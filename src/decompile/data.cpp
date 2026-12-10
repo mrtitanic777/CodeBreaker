@@ -6,6 +6,7 @@
 #include <unordered_map>
 #include <utility>
 
+#include "core/bytes_read.hpp"
 #include "core/error.hpp"
 #include "core/io.hpp"
 #include "core/text.hpp"
@@ -490,10 +491,6 @@ std::vector<RelocationPlace> places(std::span<const ne::Relocation> relocations,
 
 namespace {
 
-std::uint16_t word_at(ByteView b, std::size_t at) {
-    return static_cast<std::uint16_t>(b[at] | (b[at + 1] << 8));
-}
-
 // The declaration, in data.c, of another data segment the build carries: an object of its own layout (far_segments),
 // named as the code knows it.
 std::string segment_declaration(std::uint16_t n) {
@@ -648,7 +645,7 @@ SegmentFixups relocated(const ne::Module& module, const ne::Segment& s, Bytes& b
                                  !pointers.contains(static_cast<std::uint32_t>(off - 2));
         const std::uint32_t before = off >= 2 ? off - 2u : 0;
         if (src == 2 && word_before && !is_auto(target_segment) && !(own && target_segment == *own)) {
-            const std::uint16_t offset_there = word_at(original, before);
+            const std::uint16_t offset_there = endian::le16(original, before);
             if (const auto function = name_at(names, {target_segment, offset_there})) {
                 pointers.erase(off);
                 pointers[before] = {4, "void __far *", "(void __far *)" + *function,
@@ -660,7 +657,7 @@ SegmentFixups relocated(const ne::Module& module, const ne::Segment& s, Bytes& b
         // segment -- the same bytes either way (the segment's object starts at its offset 0), and a constant Microsoft
         // C takes too, where a selector alone is not
         if (src == 2 && word_before && (is_auto(target_segment) || is_far(target_segment))) {
-            const std::uint16_t word = word_at(original, before);
+            const std::uint16_t word = endian::le16(original, before);
             const std::string base = is_auto(target_segment)
                                          ? "(char __far *)&codebreaker_data"
                                          : std::format("(uint1 __far *)&codebreaker_segment_{}", target_segment);

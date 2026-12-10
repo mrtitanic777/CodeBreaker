@@ -15,6 +15,7 @@
 #include "core/json.hpp"
 #include "core/log.hpp"
 #include "core/text.hpp"
+#include "decompile/cpp_files.hpp"
 #include "decompile/c_text.hpp"
 #include "decompile/c_text_dos.hpp"
 #include "decompile/decompiler.hpp"
@@ -252,6 +253,7 @@ DosLibrary lanes_dos_library(Decompiler& decompiler, describe::DosDescription& d
 // on as written. CB_CPP_CHECK=0: no compiler is run.
 struct NativeText {
     std::string text, c_text;
+    cpp_files::Layout layout;      // where the writer put each class, body and global (the program by class: cpp_files)
     std::size_t functions = 0;     // functions written as C++ (members and free functions)
     std::size_t kept_as_c = 0;     // functions in the companion, written as C from the typed tree
     std::size_t kept_raw = 0;      // functions in the companion as the decompiler's C text (not yet written as C: not built until CB_RAW_C)
@@ -289,6 +291,7 @@ NativeText lanes_native_text(translate::ir::Node* unit, bool x86, const std::fil
         result.functions = o.spans.size() + o.in_c.size() + o.as_text.size();   // (written: in the C++ and in its companion)
         result.kept_as_c = o.in_c.size();
         result.kept_raw = o.as_text.size();
+        result.layout = {o.spans, o.classes, o.globals_first, o.globals_last};
         result.text = std::move(o.text);
         result.c_text = std::move(o.c_text);
     };
@@ -897,6 +900,7 @@ struct AsCParts {
     std::string cpp_file;                               // an x64 C++ program: the one .cpp file its source is
     std::size_t native_written = 0, native_kept_c = 0, native_kept_raw = 0;
     std::string native_companion;     // ... the functions it holds, and those of them left as stubs
+    cpp_files::Layout native_layout;  // ... and where its classes, bodies and globals are
     std::vector<std::string> native_omitted;             // ... and the engine's functions it leaves out, each with its reason
     std::string native_text;                            // ... and its text, when it came through L2 (decompile/cpp_l2)
     std::string stem;                                   // the module's file name in lower case
@@ -917,6 +921,7 @@ void as_c_x64_classes(AsCParts& p, const formats::pe::Image& image, const symbol
     auto& native_kept_c = p.native_kept_c;
     auto& native_kept_raw = p.native_kept_raw;
     auto& native_companion = p.native_companion;
+    auto& native_layout = p.native_layout;
     auto& native_omitted = p.native_omitted;
     const std::string& stem = p.stem;
     // the class model as L2, written by the C++17 back end's rule set for native C++
@@ -946,6 +951,7 @@ void as_c_x64_classes(AsCParts& p, const formats::pe::Image& image, const symbol
                 native_kept_c = made.kept_as_c;
                 native_kept_raw = made.kept_raw;
                 native_companion = std::move(made.c_text);
+                native_layout = std::move(made.layout);
                 native_omitted = lanes_omitted(l2.stats, order, {});
             }
             cpp_file = stem.substr(0, stem.rfind('.')) + ".cpp";
@@ -994,6 +1000,7 @@ bool Decompiler::as_c_x86_cpp(AsCParts& p, const std::filesystem::path& module, 
     auto& native_kept_c = p.native_kept_c;
     auto& native_kept_raw = p.native_kept_raw;
     auto& native_companion = p.native_companion;
+    auto& native_layout = p.native_layout;
     auto& native_omitted = p.native_omitted;
     const std::string& stem = p.stem;
     if (env::flag("CB_CPP_TEXT")) return false;
@@ -1077,6 +1084,7 @@ bool Decompiler::as_c_x86_cpp(AsCParts& p, const std::filesystem::path& module, 
         native_kept_c = made.kept_as_c;
         native_kept_raw = made.kept_raw;
         native_companion = std::move(made.c_text);
+        native_layout = std::move(made.layout);
         native_omitted = lanes_omitted(l2.stats, raw_out.order, by_name_erased);
         order = raw_out.order;
     }
@@ -1294,11 +1302,12 @@ AsC Decompiler::as_c_finish(AsCParts& p, const std::filesystem::path& module) {
         text += text::trim(*body);
     }
     text += "\n";
-    std::vector<std::pair<std::string, std::string>> files;
+    std::vector<std::pair<std::string, std::string>> files, class_files;
     if (!native_text.empty()) text = native_text;
     if (!cpp_file.empty()) {
         files.emplace_back(cpp_file, text);
         if (!native_companion.empty()) files.emplace_back(cpp_file.substr(0, cpp_file.rfind('.')) + "_c.c", native_companion);
+        class_files = cpp_files::by_class(text, p.native_layout, cpp_file.substr(0, cpp_file.rfind('.')));
     } else if (dos) {
         dos_layout.stem = stem.substr(0, stem.rfind('.'));
         c_text_dos::Result r = c_text_dos::compilable(text, c_text::header16(), dos_layout);
@@ -1319,7 +1328,7 @@ AsC Decompiler::as_c_finish(AsCParts& p, const std::filesystem::path& module) {
             files = pe_split::source_files(base, "/* " + fs::to_text(module.filename()) + " -- decompiled by CodeBreaker; not built, not judged. */\n\n" + header + "\n", split, functions);
         }
     }
-    return {std::move(text), std::move(files), order.size(), p.total, p.library, p.native_written, std::move(p.native_omitted), p.native_kept_c, p.native_kept_raw};
+    return {std::move(text), std::move(files), order.size(), p.total, p.library, p.native_written, std::move(p.native_omitted), p.native_kept_c, p.native_kept_raw, std::move(class_files)};
 }
 
 // Any executable as C: the text, the functions decompiled, the functions found. UnsupportedError for a file that is not an
@@ -1360,10 +1369,12 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
 int command(Decompiler& decompiler, const base::Corpus& corpus, const store::converted::Store& converted, std::span<const std::string> args) {
     if (args.empty()) {
         out_text(
-            "codebreaker decompile <module> [--out FILE]\n\n"
+            "codebreaker decompile <module> [--out FILE] [--by-class]\n\n"
             "Decompile any module the corpus or a path names -- a 32-bit or 16-bit Windows module, a\n"
             "virtual device driver, a DOS program, a PowerPC image, a NES cartridge -- and write its functions as C. "
-            "Nothing is built or judged; `module` does that.\n");
+            "Nothing is built or judged; `module` does that.\n"
+            "--by-class  a C++ program as a header and a source file a class, beside FILE (<name>.h, <Class>.h,\n"
+            "            <Class>.cpp, <name>_data.cpp, <name>.cpp) in place of the one file\n");
         flush_out();
         return 2;
     }
@@ -1381,7 +1392,10 @@ int command(Decompiler& decompiler, const base::Corpus& corpus, const store::con
         out = project->src() / (text::lower(fs::to_text(path->stem())) + ".c");
         if (c.files.size() == 1 && c.files.front().first.ends_with(".cpp")) out.replace_extension(".cpp");   // (a C++ program)
     }
-    fs::write_text(out, c.text);
+    if (std::find(args.begin(), args.end(), "--by-class") != args.end() && !c.class_files.empty())
+        for (const auto& [name, body] : c.class_files) fs::write_text(out.parent_path() / name, body);
+    else
+        fs::write_text(out, c.text);
     for (const auto& [name, body] : c.files)   // (a C++ program's companion C unit, beside it)
         if (name.ends_with("_c.c")) fs::write_text(out.parent_path() / name, body);
     if (project)

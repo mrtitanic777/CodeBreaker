@@ -15,6 +15,7 @@
 #include "core/error.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 #include "exact/draft/forms.hpp"
 
 namespace cb::exact::draft::forms::ln {
@@ -27,7 +28,7 @@ using sv = std::string_view;
 inline constexpr std::size_t npos = std::string::npos;
 
 
-inline bool is_word(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
+using cb::text::is_word;
 inline bool is_digit(char c) { return c >= '0' && c <= '9'; }
 inline bool blank(sv s) { return ct::trim(s).empty(); }
 inline std::size_t indent_of(sv l) { return l.size() - ct::ltrim(l).size(); }

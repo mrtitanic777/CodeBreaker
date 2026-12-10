@@ -208,7 +208,7 @@ std::string cast_type(const X& c) {
             Stack st(em);
             push_type(st, at(c, "type").as_type(), std::nullopt, false, Opt(" __near"));
         });
-    return type_text(c.get("type"), "", mk == "_far" || mk == "_ds");
+    return type_text(c.get("type"), "", mk == "_far" || mk == "_ds" || mk == "_dsword");
 }
 
 namespace {

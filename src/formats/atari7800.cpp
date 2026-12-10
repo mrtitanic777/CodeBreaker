@@ -5,6 +5,7 @@
 #include <format>
 #include <set>
 
+#include "core/bytes_read.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "formats/format_builtin.hpp"
@@ -20,7 +21,6 @@ constexpr std::size_t kMagicAt = 1;
 
 bool has_magic(ByteView data) { return data.size() >= kHeaderSize && std::memcmp(data.data() + kMagicAt, kMagic, sizeof(kMagic) - 1) == 0; }
 
-std::uint16_t word_of(const Bytes& mem, std::uint32_t at) { return static_cast<std::uint16_t>(mem[at] | mem[at + 1] << 8); }
 
 }  // namespace
 
@@ -82,7 +82,7 @@ Rom parse(ByteView data) {
     rom.supergame = d.u("supergame") != 0;   // (the description holds the size rules)
     rom.base = static_cast<std::uint32_t>(d.u("base"));
     const Bytes mem = rom.memory(0);
-    rom.vectors = {word_of(mem, 0xFFFA), word_of(mem, 0xFFFC), word_of(mem, 0xFFFE)};
+    rom.vectors = {endian::le16(mem, 0xFFFA), endian::le16(mem, 0xFFFC), endian::le16(mem, 0xFFFE)};
     return rom;
 }
 

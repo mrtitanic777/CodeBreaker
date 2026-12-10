@@ -6,6 +6,7 @@
 #include <variant>
 
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 
 namespace cb::exact::habits::symx {
 
@@ -300,7 +301,7 @@ bool is_unsigned_number(std::string_view s) {
 
 bool is_number(std::string_view s) { return is_unsigned_number(s.starts_with('-') ? s.substr(1) : s); }
 
-bool is_word_char(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'; }
+using cb::text::is_word;
 
 struct Parsed {
     std::string_view op;
@@ -310,7 +311,7 @@ struct Parsed {
 // "mov ax, word ptr [bp - 2]" -> mov, {ax, word ptr [bp - 2]}
 Parsed parse_instruction(std::string_view text) {
     std::size_t n = 0;
-    while (n < text.size() && is_word_char(text[n])) ++n;
+    while (n < text.size() && is_word(text[n])) ++n;
     if (n == 0 || (n < text.size() && (text[n] != ' ' || n + 1 == text.size()))) throw Unknown(std::string(text));
     Parsed p;
     p.op = text.substr(0, n);

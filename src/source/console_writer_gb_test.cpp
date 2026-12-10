@@ -50,16 +50,6 @@ Bytes cartridge(std::size_t size = 0x8000, std::uint8_t color = 0, std::uint8_t 
     return rom;
 }
 
-std::string golden(std::string_view name) {
-    return text::replace_all(fs::read_text(testing::data_path("source/testdata/writers/" + std::string(name))), "\r\n", "\n");
-}
-
-// The text the writer wrote against the golden file. (CB_UPDATE_GOLDEN=1 writes the file instead, to be read through before it is checked in.)
-void check_golden(std::string_view name, const std::string& actual) {
-    if (env::flag("CB_UPDATE_GOLDEN")) fs::write_file(testing::data_path("source/testdata/writers/" + std::string(name)), as_bytes(actual));
-    CB_CHECK_EQ(actual, golden(name));
-}
-
 CB_TEST("source.console_writer.gb.the_cartridge_comes_back_as_source_that_builds_the_same_rom", [] {
     fs::ScopedTempDir dir("cb_gb");
     const Bytes image = cartridge();
@@ -71,13 +61,13 @@ CB_TEST("source.console_writer.gb.the_cartridge_comes_back_as_source_that_builds
     CB_CHECK_EQ(r.image_bytes, 0x8000u);
     CB_CHECK(r.source == dir.path() / "demo.asm");
     CB_CHECK(r.built && *r.built == dir.path() / "demo.built.gb" && fs::read_file(*r.built) == image);
-    check_golden("gb.golden.asm", fs::read_text(r.source));
+    testing::check_writer_golden("gb.golden.asm", fs::read_text(r.source));
 });
 
 CB_TEST("source.console_writer.gb.the_golden_names_what_the_code_touches", [] {
     // The golden file, read for what it says: the registers the code touches are defined and named in its operands, the header is data with
     // its fields named, a pointer into the program gets a data label, and a write into ROM space is a bank controller register, not a pointer.
-    const std::string text = golden("gb.golden.asm");
+    const std::string text = testing::writer_golden("gb.golden.asm");
     for (const char* line : {"DEF rLY      EQU $FF44", "DEF rLCDC    EQU $FF40", "DEF rROMB0   EQU $2000", "        LDH A,(rLY)", "        LD (rROMB0),A",
                              "        LD HL,D_0180", "D_0180:", "SECTION \"bank0\", ROM0[$0000]", "SECTION \"bank1\", ROMX[$4000], BANK[1]",
                              "  ; Nintendo's logo (the boot ROM checks it)", "  ; header checksum", "vblank:", "entry:", "sub_0170:", "        CALL sub_0170"}) {

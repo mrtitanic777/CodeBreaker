@@ -10,6 +10,7 @@
 #include "core/log.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 #include "exact/omf.hpp"
 
 namespace cb::exact::repair {
@@ -21,7 +22,7 @@ namespace {
 // "%+d"
 std::string repair_signed(std::int64_t n) { return (n >= 0 ? "+" : "") + std::to_string(n); }
 
-bool repair_word_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
+using cb::text::is_word;
 
 // Every member of an enumeration named by ordinals: an upper-case family and its number (DK0, DK46, TK12), as a whole word.
 struct RepairMember {
@@ -46,9 +47,9 @@ std::vector<std::size_t> repair_literals(std::string_view text, std::int64_t val
     const std::string digits = std::to_string(value);
     std::vector<std::size_t> out;
     for (std::size_t at = text.find(digits); at != std::string_view::npos; at = text.find(digits, at + 1)) {
-        const bool before = at > 0 && (repair_word_char(text[at - 1]) || text[at - 1] == '.');
+        const bool before = at > 0 && (is_word(text[at - 1]) || text[at - 1] == '.');
         const std::size_t end = at + digits.size();
-        const bool after = end < text.size() && (repair_word_char(text[end]) || text[end] == '.');
+        const bool after = end < text.size() && (is_word(text[end]) || text[end] == '.');
         if (!before && !after) out.push_back(at);
     }
     return out;
@@ -99,7 +100,7 @@ bool repair_declares_piece(std::string_view line, std::string_view h) {
     s = text::ltrim(s.substr(word));
     const std::string name = "P" + std::string(h);
     if (s.size() < name.size() || !text::iequals(s.substr(0, name.size()), name)) return false;
-    return s.size() == name.size() || !repair_word_char(s[name.size()]);
+    return s.size() == name.size() || !is_word(s[name.size()]);
 }
 
 }  // namespace

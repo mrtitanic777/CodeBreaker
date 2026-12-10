@@ -9,6 +9,7 @@
 
 #include "base/config.hpp"
 #include "core/error.hpp"
+#include "core/ascii.hpp"
 #include "knowledge/reads.hpp"
 #include "knowledge/sources.hpp"
 
@@ -50,7 +51,7 @@ std::string platform(int bits) {
 
 std::string bare_name(std::string_view name) {
     // \w+[.!](\w+)
-    const auto is_word = [](char c) { return c == '_' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); };
+    const auto is_word = cb::text::is_word;
     const std::size_t at = name.find_first_of(".!");
     if (at == 0 || at == std::string_view::npos || at + 1 >= name.size()) return std::string(name);
     for (std::size_t i = 0; i < name.size(); ++i) {

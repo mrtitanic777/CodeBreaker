@@ -16,6 +16,8 @@ namespace cb::translate::backends::vb6_l2 {
 
 namespace {
 
+using l2_kit::decline, l2_kit::has_mod, l2_kit::class_type_of, l2_kit::prim_of, l2_kit::is_string;   // (l2_kit.hpp)
+
 constexpr int kOr = 0, kAnd = 1, kNot = 2, kCmp = 3, kConcat = 4, kAdd = 5, kMod = 6, kIntDiv = 7, kMul = 8, kNeg = 9, kAtom = 12;
 
 struct Ex {
@@ -23,9 +25,6 @@ struct Ex {
     int prec = kAtom;
     std::string at(int min) const { return prec >= min ? code : "(" + code + ")"; }
 };
-
-[[noreturn]] void decline(const std::string& why) { throw Decline(why); }
-bool has_mod(const std::vector<std::string>& mods, const char* m) { return std::find(mods.begin(), mods.end(), m) != mods.end(); }
 
 bool is_keyword(const std::string& n) {
     static const std::set<std::string> words = {
@@ -36,13 +35,6 @@ bool is_keyword(const std::string& n) {
         "type", "typeof", "until", "variant", "wend", "while", "with", "xor", "len", "mid", "left", "right", "chr", "asc", "abs", "fix", "int", "sgn", "str", "val", "lbound", "ubound",
         "writeline", "writetext", "main", "result", "input", "output", "open", "close", "seek", "time", "date", "timer", "name", "line"};
     return words.contains(text::lower(n));
-}
-
-const ir::ClassType* class_type_of(const ir::TypeP& t) { return t ? std::get_if<ir::ClassType>(&t->body) : nullptr; }
-const ir::PrimType* prim_of(const ir::TypeP& t) { return t ? std::get_if<ir::PrimType>(&t->body) : nullptr; }
-bool is_string(const ir::TypeP& t) {
-    const auto* c = class_type_of(t);
-    return c != nullptr && (c->name == "System.String" || c->name == "java.lang.String");
 }
 
 class Emitter {

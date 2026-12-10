@@ -11,6 +11,7 @@
 #include "core/fs.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 #include "decompile/describe.hpp"
 
 namespace cb::build::module::internal {
@@ -171,7 +172,7 @@ bool ax_only_handed_back(std::string_view body) {
         }
     }
     pieces.push_back(std::string(text::trim(piece)));
-    const auto ident = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; };
+    const auto ident = cb::text::is_word;
     const auto names = [&](const std::string& s, const std::string& n) {
         for (std::size_t at = s.find(n); at != std::string::npos; at = s.find(n, at + 1)) {
             const bool before = at == 0 || !ident(s[at - 1]), after = at + n.size() >= s.size() || !ident(s[at + n.size()]);

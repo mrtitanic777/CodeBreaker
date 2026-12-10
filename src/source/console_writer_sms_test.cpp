@@ -43,16 +43,6 @@ Bytes cartridge(std::size_t size = 0x8000) {
     return rom;
 }
 
-std::string golden(std::string_view name) {
-    return text::replace_all(fs::read_text(testing::data_path("source/testdata/writers/" + std::string(name))), "\r\n", "\n");
-}
-
-// The text the writer wrote against the golden file. (CB_UPDATE_GOLDEN=1 writes the file instead, to be read through before it is checked in.)
-void check_golden(std::string_view name, const std::string& actual) {
-    if (env::flag("CB_UPDATE_GOLDEN")) fs::write_file(testing::data_path("source/testdata/writers/" + std::string(name)), as_bytes(actual));
-    CB_CHECK_EQ(actual, golden(name));
-}
-
 CB_TEST("source.console_writer.sms.the_cartridge_comes_back_as_source_that_builds_the_same_rom", [] {
     fs::ScopedTempDir dir("cb_sms");
     const Bytes image = cartridge();
@@ -64,13 +54,13 @@ CB_TEST("source.console_writer.sms.the_cartridge_comes_back_as_source_that_build
     CB_CHECK_EQ(r.image_bytes, 0x8000u);
     CB_CHECK(r.source == dir.path() / "demo.asm");
     CB_CHECK(r.built && *r.built == dir.path() / "demo.built.sms" && fs::read_file(*r.built) == image);
-    check_golden("sms.golden.asm", fs::read_text(r.source));
+    testing::check_writer_golden("sms.golden.asm", fs::read_text(r.source));
 });
 
 CB_TEST("source.console_writer.sms.the_golden_names_what_the_code_touches", [] {
     // Read for what it says: the ports and the mapper register the code uses are defined and written by name, a word loaded into HL that
     // is the start of a line has a data label, and a jump target a local label.
-    const std::string text = golden("sms.golden.asm");
+    const std::string text = testing::writer_golden("sms.golden.asm");
     for (const char* line : {".DEFINE VDP_DATA         $BE", ".DEFINE VDP_CONTROL      $BF", ".DEFINE MAPPER_SLOT0     $FFFD", "        OUT (VDP_CONTROL),A",
                              "        OUT (VDP_DATA),A", "        LD (MAPPER_SLOT0),A", "        LD HL,D_0120", "D_0120:", "        CALL sub_0100", "sub_0100:",
                              "L_0090:", "        JP L_0090", "reset:", "irq:", "nmi:", ".BANK 0 SLOT 0", ".BANK 1 SLOT 1", "BANKSTOTAL 2"}) {

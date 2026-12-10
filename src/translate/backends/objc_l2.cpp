@@ -19,6 +19,9 @@ namespace cb::translate::backends::objc_l2 {
 
 namespace {
 
+using l2_kit::decline, l2_kit::has_mod, l2_kit::class_type_of, l2_kit::prim_of, l2_kit::is_void, l2_kit::is_string,
+      l2_kit::sanitized, l2_kit::library_exceptions, l2_kit::is_exception_name;   // (l2_kit.hpp)
+
 // C operator precedence (higher binds tighter).
 constexpr int kAssign = 1, kCond = 2, kOr = 3, kAnd = 4, kBitOr = 5, kXor = 6, kBitAnd = 7, kEq = 8, kRel = 9, kShift = 10, kAdd = 11, kMul = 12, kUnary = 13, kPost = 14, kAtom = 15;
 
@@ -28,46 +31,11 @@ struct Ex {
     std::string at(int min) const { return prec >= min ? code : "(" + code + ")"; }
 };
 
-[[noreturn]] void decline(const std::string& why) { throw Decline(why); }
-bool has_mod(const std::vector<std::string>& mods, const char* m) { return std::find(mods.begin(), mods.end(), m) != mods.end(); }
-const ir::ClassType* class_type_of(const ir::TypeP& t) { return t ? std::get_if<ir::ClassType>(&t->body) : nullptr; }
-const ir::PrimType* prim_of(const ir::TypeP& t) { return t ? std::get_if<ir::PrimType>(&t->body) : nullptr; }
-bool is_string(const ir::TypeP& t) {
-    const auto* c = class_type_of(t);
-    return c != nullptr && (c->name == "System.String" || c->name == "java.lang.String");
-}
-bool is_void(const ir::TypeP& t) { return !t || std::holds_alternative<ir::VoidType>(t->body); }
-
-std::string sanitized(const std::string& q) {
-    std::string out;
-    for (const char c : q) out += (std::isalnum(static_cast<unsigned char>(c)) || c == '_') ? c : '_';
-    return out;
-}
 std::string simple_of(const std::string& q) {
     const std::size_t d = q.rfind('.');
     return d == std::string::npos ? q : q.substr(d + 1);
 }
 
-// the library's exceptions, each with the one it extends: written as classes of their own so that a catch tells them apart
-const std::vector<std::pair<std::string, std::string>>& library_exceptions() {
-    static const std::vector<std::pair<std::string, std::string>> table = {
-        {"java.lang.Throwable", ""},
-        {"java.lang.Exception", "java.lang.Throwable"},
-        {"java.lang.RuntimeException", "java.lang.Exception"},
-        {"java.lang.IllegalArgumentException", "java.lang.RuntimeException"},
-        {"java.lang.IllegalStateException", "java.lang.RuntimeException"},
-        {"java.lang.ArithmeticException", "java.lang.RuntimeException"},
-        {"java.lang.UnsupportedOperationException", "java.lang.RuntimeException"},
-        {"System.Exception", ""},
-        {"System.InvalidOperationException", "System.Exception"},
-        {"System.ArgumentException", "System.Exception"}};
-    return table;
-}
-bool is_exception_name(const std::string& n) {
-    for (const auto& [name, parent] : library_exceptions())
-        if (name == n) return true;
-    return false;
-}
 std::string exception_class(const std::string& n) { return std::string(n.starts_with("System.") ? "Cb_S" : "Cb_") + n.substr(n.rfind('.') + 1); }
 
 struct Cls {

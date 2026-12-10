@@ -7,6 +7,7 @@
 #include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 #include "port/c_source.hpp"
 #include "port/old_c_scan.hpp"
 
@@ -19,9 +20,7 @@ using pre_ansi::LineIndex;
 
 namespace {
 
-bool is_word(char c) {
-    return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
-}
+using cb::text::is_word;
 
 void note(Notes& notes, std::string_view why, std::string where) {
     notes[std::string(why)].push_back(std::move(where));

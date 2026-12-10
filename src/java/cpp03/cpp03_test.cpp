@@ -328,7 +328,7 @@ std::vector<std::string> c3_lines(const C3Program& p, const std::string& mode, c
 // what it writes); each mode's lines take the place of its old ones.
 void c3_check_program(const std::filesystem::path& dir) {
     const C3Program p = c3_load(dir);
-    const bool regold = cb::env::flag("CB_REGOLD");
+    const bool regold = cb::testing::regold_requested();
     std::vector<std::string> rewritten = p.expected;
     for (const std::string& mode : p.modes) {
         if (mode == "plain") continue;   // (the C back end's)

@@ -16,7 +16,7 @@ namespace cb::translate::backends::fsharp_l2 {
 
 namespace {
 
-[[noreturn]] void decline(const std::string& why) { throw Decline(why); }
+using l2_kit::decline, l2_kit::class_type_of, l2_kit::prim_of, l2_kit::is_void;   // (l2_kit.hpp)
 
 bool has(const std::vector<std::string>& v, const char* x) { return std::find(v.begin(), v.end(), x) != v.end(); }
 
@@ -32,10 +32,8 @@ bool is_keyword(const std::string& n) {
 }
 std::string ident(const std::string& n) { return is_keyword(n) ? "``" + n + "``" : n; }
 
-const ir::ClassType* class_of(const ir::TypeP& t) { return t ? std::get_if<ir::ClassType>(&t->body) : nullptr; }
-const ir::PrimType* prim_of(const ir::TypeP& t) { return t ? std::get_if<ir::PrimType>(&t->body) : nullptr; }
 bool is_string(const ir::TypeP& t) {
-    const auto* c = class_of(t);
+    const auto* c = class_type_of(t);
     return c != nullptr && c->name == "System.String";
 }
 bool is_char(const ir::TypeP& t) {
@@ -50,7 +48,6 @@ bool is_float(const ir::TypeP& t) {
     const auto* p = prim_of(t);
     return p != nullptr && (p->prim == ir::Prim::F32 || p->prim == ir::Prim::F64);
 }
-bool is_void(const ir::TypeP& t) { return !t || std::holds_alternative<ir::VoidType>(t->body); }
 
 ir::Node* strip(ir::Node* e) {
     while (const auto* p = ir::get<ir::Paren>(e)) e = p->x;
@@ -128,7 +125,7 @@ private:
     std::set<std::string> captured_locals_;
     // an enum is a value type: it is compared with `=` and converted to its number with the number's name
     bool is_enum(const ir::TypeP& t) const {
-        const auto* c = class_of(t);
+        const auto* c = class_type_of(t);
         if (c == nullptr) return false;
         const auto it = classes_.find(c->name);
         return it != classes_.end() && it->second->kind.value_or("") == "enum";
@@ -196,7 +193,7 @@ private:
     std::string type_text(const ir::TypeP& t) {
         if (is_void(t)) return "unit";
         if (const auto* p = prim_of(t)) return prim_text(*p);
-        if (const auto* c = class_of(t)) {
+        if (const auto* c = class_type_of(t)) {
             if (c->name == "System.String") return "string";
             if (c->name == "System.Object") return "obj";
             std::string name = full(c->name);
@@ -222,7 +219,7 @@ private:
         for (const ir::Node* m : c.members)
             if (const auto* d = ir::get<ir::MethodDecl>(m); d != nullptr && d->kind == "ctor" && has(d->mods, "primary")) primary = d;
         if (primary == nullptr) decline("a record with no primary constructor");
-        if (c.extends && class_of(c.extends) && class_of(c.extends)->name != "System.Object" && class_of(c.extends)->name != "System.Record") decline("a record with a base type");
+        if (c.extends && class_type_of(c.extends) && class_type_of(c.extends)->name != "System.Object" && class_type_of(c.extends)->name != "System.Record") decline("a record with a base type");
         if (primary->params.size() > 8) decline("a record of more than eight components");
         const std::string name = flat(c.qname.value_or(c.name.value_or("?")));
         std::vector<std::pair<std::string, ir::TypeP>> comps;
@@ -336,7 +333,7 @@ private:
         line("type " + name + generic_class + " =");
         ++depth_;
         std::string base;
-        if (const auto* e = class_of(c->extends); e != nullptr && e->name != "System.Object") {
+        if (const auto* e = class_type_of(c->extends); e != nullptr && e->name != "System.Object") {
             base = full(e->name);
             line("inherit " + base);
         }
@@ -378,7 +375,7 @@ private:
         std::vector<ir::TypeP> all = c.implements;
         if (interface_only && c.extends) all.insert(all.begin(), c.extends);
         for (const ir::TypeP& t : all) {
-            const auto* k = class_of(t);
+            const auto* k = class_type_of(t);
             if (k == nullptr) continue;
             if (!classes_.count(k->name)) decline("the library interface " + k->name);
             out.push_back(full(k->name));
@@ -621,7 +618,7 @@ private:
     // `interface I with` for the class's own interfaces: each member forwards to the public one
     void interface_impls(const ir::ClassDecl& c) {
         for (const ir::TypeP& t : c.implements) {
-            const auto* k = class_of(t);
+            const auto* k = class_type_of(t);
             if (k == nullptr) continue;
             if (!classes_.count(k->name)) decline("the library interface " + k->name + " (a class that implements it)");
             const ir::ClassDecl& iface = *classes_.at(k->name);
@@ -1082,10 +1079,10 @@ private:
             if (t == f) return text;
             return t + " (" + text + ")";
         }
-        if (class_of(to) && class_of(to)->name == "System.Object" && prim_of(from)) return "box (" + text + ")";
-        if (class_of(to) && class_of(from) && class_of(to)->name != class_of(from)->name && class_of(to)->name != "System.String") {
-            if (class_of(to)->name == "System.Object") return "box (" + text + ")";
-            if (classes_.count(class_of(to)->name) && classes_.count(class_of(from)->name)) return "(" + text + " :> " + type_text(to) + ")";   // an upcast
+        if (class_type_of(to) && class_type_of(to)->name == "System.Object" && prim_of(from)) return "box (" + text + ")";
+        if (class_type_of(to) && class_type_of(from) && class_type_of(to)->name != class_type_of(from)->name && class_type_of(to)->name != "System.String") {
+            if (class_type_of(to)->name == "System.Object") return "box (" + text + ")";
+            if (classes_.count(class_type_of(to)->name) && classes_.count(class_type_of(from)->name)) return "(" + text + " :> " + type_text(to) + ")";   // an upcast
         }
         return text;
     }
@@ -1265,7 +1262,7 @@ private:
             ir::Node* inner = strip(args[i]);
             while (const auto* ic = ir::get<ir::Cast>(inner)) inner = strip(ic->x);   // (a number converted to an enum by C#)
             const auto* lit = ir::get<ir::Lit>(inner);
-            const auto* wc = class_of(want);
+            const auto* wc = class_type_of(want);
             if (wc != nullptr && lit != nullptr && is_numeric(inner->type) && wc->name != "System.Object" && !classes_.count(wc->name))
                 out += std::string(i ? ", " : "") + "Unchecked.defaultof<" + type_text(want) + ">";   // (an enum's default argument: its zero)
             else
@@ -1306,7 +1303,7 @@ private:
         if (ir::is<ir::Super>(n)) return "base";
         if (const auto* t = ir::get<ir::TypeName>(n)) {
             (void)t;
-            if (const auto* c = class_of(n->type)) return full(c->name);
+            if (const auto* c = class_type_of(n->type)) return full(c->name);
             decline("a type used as a value");
         }
         if (const auto* s = ir::get<ir::Select>(n)) return select(n, *s);
@@ -1314,7 +1311,7 @@ private:
         if (const auto* c = ir::get<ir::Call>(n)) return call(n, *c);
         if (const auto* nw = ir::get<ir::New>(n)) {
             if (nw->body != nullptr) decline("an anonymous class");
-            const auto* k = class_of(n->type);
+            const auto* k = class_type_of(n->type);
             if (k == nullptr) decline("a new of something that is not a class");
             return full(k->name) + (k->args.empty() ? "" : "<" + type_args(k->args) + ">") + "(" + args_text(nw->args, nw->sym) + ")";
         }
@@ -1418,7 +1415,7 @@ private:
         const bool comparison = b.op == "==" || b.op == "!=" || b.op == "<" || b.op == ">" || b.op == "<=" || b.op == ">=";
         if (b.op == "&&" || b.op == "||") return "(" + expr(b.left) + " " + b.op + " " + expr(b.right) + ")";
         if (b.op == "==" || b.op == "!=") {
-            const bool refs = ((class_of(lt) && !is_string(lt)) || (class_of(rt) && !is_string(rt))) && !is_enum(lt) && !is_enum(rt);
+            const bool refs = ((class_type_of(lt) && !is_string(lt)) || (class_type_of(rt) && !is_string(rt))) && !is_enum(lt) && !is_enum(rt);
             if (refs && !(is_numeric(lt) && is_numeric(rt))) {
                 const std::string eq = "obj.ReferenceEquals(" + expr(b.left) + ", " + expr(b.right) + ")";
                 return b.op == "==" ? "(" + eq + ")" : "(not (" + eq + "))";
@@ -1459,7 +1456,7 @@ private:
         if (is_numeric(from) && is_enum(to)) return "(enum<" + type_text(to) + "> (" + x + "))";
         if (is_void(to)) return x;
         if (prim_of(to) && !prim_of(from)) return "(unbox<" + type_text(to) + "> (" + x + "))";
-        if (prim_of(from) && class_of(to)) return "(box (" + x + "))";
+        if (prim_of(from) && class_type_of(to)) return "(box (" + x + "))";
         if (c.conv && *c.conv == ir::ConvKind::TryCast) return "(match " + x + " with | :? " + type_text(to) + " as __t -> __t | _ -> null)";
         if (c.implicit) return x;
         return "(" + x + " :?> " + type_text(to) + ")";

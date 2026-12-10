@@ -6,6 +6,7 @@
 
 #include "core/regex.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 
 namespace cb::verify::authored::shape {
 
@@ -22,8 +23,8 @@ bool contains(const Haystack& haystack, const Needle& needle) {
 
 constexpr std::size_t kNone = std::string_view::npos;
 
-bool is_word(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'; }
-bool is_digit(char c) { return c >= '0' && c <= '9'; }
+using cb::text::is_word;
+using cb::text::is_digit;
 bool is_hex(char c) { return is_digit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'); }
 
 std::size_t skip_space(std::string_view s, std::size_t i) {

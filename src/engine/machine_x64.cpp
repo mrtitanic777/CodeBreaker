@@ -331,17 +331,6 @@ vl::Effects effects(const std::string& kind, const Loader& loader, const stdfs::
             vl::Effect(std::move(changed)), vl::Effect(std::move(calls))};
 }
 
-vl::Written written_by(const source::image_writer::Written& w) {
-    vl::Written r;
-    r.source = w.source;
-    r.functions = w.functions;
-    r.linked = w.linked;
-    r.notes = w.notes;
-    r.same = w.same;
-    if (w.built) r.built = *w.built;
-    return r;
-}
-
 vl::ImageLaneSpec spec_for(const std::string& kind, Loader loader, std::function<source::image_writer::Written(const stdfs::path&, const stdfs::path&)> writer) {
     vl::ImageLaneSpec spec;
     spec.kind = kind;
@@ -352,7 +341,7 @@ vl::ImageLaneSpec spec_for(const std::string& kind, Loader loader, std::function
     spec.effects = [kind, loader](const stdfs::path& subject, std::uint32_t entry, const vl::State& state) { return effects(kind, loader, subject, entry, state); };
     spec.what = {"end", "RAX", "RDX", "RBX RBP R12-R15", "RSP", "memory changes", "calls"};
     spec.start = [](const vl::State& s) { return std::format("from a0={:x} a1={:x} a2={:x}", static_cast<std::uint64_t>(at(s, "a0")), static_cast<std::uint64_t>(at(s, "a1")), static_cast<std::uint64_t>(at(s, "a2"))); };
-    spec.writer = [writer](const stdfs::path& module, const stdfs::path& out) { return written_by(writer(module, out)); };
+    spec.writer = [writer](const stdfs::path& module, const stdfs::path& out) { return lane_kit::written_from(writer(module, out)); };
     spec.key_digits = 6;
     return spec;
 }

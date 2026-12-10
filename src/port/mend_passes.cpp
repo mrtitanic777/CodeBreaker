@@ -6,6 +6,7 @@
 
 #include "base/ctext.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 #include "port/c_source.hpp"
 #include "port/mend.hpp"
 
@@ -17,9 +18,7 @@ using pre_ansi::NamedDefinition;
 
 namespace {
 
-bool is_word(char c) {
-    return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
-}
+using cb::text::is_word;
 
 std::string lines_joined(const std::vector<std::string>& lines, std::size_t first, std::size_t last,
                          std::string_view sep) {

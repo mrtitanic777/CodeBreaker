@@ -15,6 +15,7 @@
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 #include "formats/ne.hpp"
 #include "formats/pe.hpp"
 
@@ -22,7 +23,7 @@ namespace cb::app::board {
 
 namespace {
 
-bool c_compare_word_char(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
+using cb::text::is_word;
 
 std::vector<std::string_view> c_compare_lines(std::string_view text) {
     std::vector<std::string_view> out;
@@ -138,7 +139,7 @@ std::optional<CCodeSlice> c_original_ne(ByteView file, std::string_view function
 bool c_compare_names(std::string_view line, std::string_view name) {
     for (std::size_t at = line.find(name); at != std::string_view::npos; at = line.find(name, at + 1)) {
         const std::size_t after = at + name.size();
-        if ((at == 0 || !c_compare_word_char(line[at - 1])) && after < line.size() && line[after] == '(') return true;
+        if ((at == 0 || !is_word(line[at - 1])) && after < line.size() && line[after] == '(') return true;
     }
     return false;
 }
@@ -216,7 +217,7 @@ std::set<std::string, std::less<>> c_function_labels(std::string_view c_text, st
         const std::size_t paren = line.find('(');
         if (paren == std::string_view::npos || c_compare_body(lines, i) == std::string_view::npos) continue;
         std::size_t start = paren;
-        while (start > 0 && c_compare_word_char(line[start - 1])) --start;
+        while (start > 0 && is_word(line[start - 1])) --start;
         if (const auto label = c_function_label(line.substr(start, paren - start), image_base)) out.insert(*label);
     }
     return out;

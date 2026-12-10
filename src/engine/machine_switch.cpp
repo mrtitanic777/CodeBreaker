@@ -191,18 +191,6 @@ vl::Effects effects(const stdfs::path& path, std::uint32_t entry, const vl::Stat
     return {vl::Effect(run.exit()), number(run.regs.x[0]), number(run.regs.x[1]), vl::Effect(std::move(saved)), number(run.regs.sp), vl::Effect(std::move(changed)), vl::Effect(std::move(calls))};
 }
 
-vl::Written written_by(const stdfs::path& module, const stdfs::path& out) {
-    const source::image_writer::Written w = source::console_writer::reconstruct("switch", module, out);
-    vl::Written r;
-    r.source = w.source;
-    r.functions = w.functions;
-    r.linked = w.linked;
-    r.notes = w.notes;
-    r.same = w.same;
-    if (w.built) r.built = *w.built;
-    return r;
-}
-
 }  // namespace switch_lane_detail
 
 vl::ImageLaneSpec switch_lane_spec() {
@@ -217,7 +205,7 @@ vl::ImageLaneSpec switch_lane_spec() {
     spec.effects = d::effects;
     spec.what = {"end", "x0", "x1", "x19-x28", "SP", "memory changes", "kernel calls"};
     spec.start = [](const vl::State& s) { return std::format("from x0={:X} x1={:X} x2={:X}", static_cast<std::uint64_t>(d::at(s, "a0")), static_cast<std::uint64_t>(d::at(s, "a1")), static_cast<std::uint64_t>(d::at(s, "a2"))); };
-    spec.writer = d::written_by;
+    spec.writer = lane_kit::console_writer_for("switch");
     spec.key_digits = 6;
     return spec;
 }

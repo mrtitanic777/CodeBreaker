@@ -10,6 +10,7 @@
 #include "core/fs.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 #include "java/corpus.hpp"
 #include "java/parse.hpp"
 #include "java/textutil.hpp"
@@ -28,7 +29,7 @@ std::string read_replaced(const stdfs::path& file) { return java::textutil::read
 
 // Whether a line says `error` as a word.
 bool says_error(std::string_view line) {
-    const auto word = [](char c) { return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_'; };
+    const auto word = cb::text::is_word;
     for (std::size_t at = line.find("error"); at != std::string_view::npos; at = line.find("error", at + 1)) {
         const bool before = at == 0 || !word(line[at - 1]);
         const bool after = at + 5 >= line.size() || !word(line[at + 5]);

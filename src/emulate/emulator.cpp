@@ -14,6 +14,7 @@
 #include "core/error.hpp"
 #include "core/log.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 #include "emulate/unicorn_uc.hpp"
 #include "knowledge/package.hpp"
 
@@ -54,7 +55,7 @@ void emu_each_page(std::uint64_t address, std::uint64_t len, F&& f) {
 
 // `DLL!name` / `KERNEL.GLOBALALLOC` -> the function's own name; anything else as it is.
 std::string_view emu_bare_name(std::string_view name) {
-    auto is_word = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'; };
+    auto is_word = cb::text::is_word;
     std::size_t i = 0;
     while (i < name.size() && is_word(name[i])) ++i;
     if (i == 0 || i >= name.size() || (name[i] != '.' && name[i] != '!')) return name;

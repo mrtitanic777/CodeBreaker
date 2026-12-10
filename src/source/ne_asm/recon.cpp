@@ -15,6 +15,7 @@
 #include "core/fs.hpp"
 #include "core/log.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 #include "formats/omf.hpp"
 #include "source/ne_asm/reachability.hpp"
 
@@ -26,9 +27,9 @@ using segment::Seg;
 
 namespace {
 
-bool recon_is_word(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
-bool recon_is_lower_hex(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); }
-bool recon_is_hex(char c) { return recon_is_lower_hex(c) || (c >= 'A' && c <= 'F'); }
+using cb::text::is_word;
+using cb::text::is_lower_hex;
+bool recon_is_hex(char c) { return is_lower_hex(c) || (c >= 'A' && c <= 'F'); }
 bool recon_is_space(char c) { return c == ' ' || c == '\t'; }
 
 std::string recon_squeezed(std::string_view s) {
@@ -62,9 +63,9 @@ std::string recon_lower_case_words(std::string s) {
 std::string recon_masm_numbers(std::string_view s) {
     std::string out;
     for (std::size_t i = 0; i < s.size();) {
-        if (s[i] == '0' && i + 2 < s.size() + 0 && s[i + 1] == 'x' && recon_is_lower_hex(s[i + 2])) {
+        if (s[i] == '0' && i + 2 < s.size() + 0 && s[i + 1] == 'x' && is_lower_hex(s[i + 2])) {
             std::size_t j = i + 2;
-            while (j < s.size() && recon_is_lower_hex(s[j])) ++j;
+            while (j < s.size() && is_lower_hex(s[j])) ++j;
             out += masm_hex(*text::parse_int<std::uint32_t>(s.substr(i + 2, j - i - 2), 16));
             i = j;
         } else {
@@ -81,7 +82,7 @@ std::optional<std::pair<std::uint32_t, std::size_t>> recon_listing_offset(std::s
     if (i > 4 || i + 4 > line.size()) return std::nullopt;
     for (std::size_t k = i; k < i + 4; ++k)
         if (!recon_is_hex(line[k])) return std::nullopt;
-    if (i + 4 < line.size() && recon_is_word(line[i + 4])) return std::nullopt;
+    if (i + 4 < line.size() && is_word(line[i + 4])) return std::nullopt;
     return std::pair{*text::parse_int<std::uint32_t>(line.substr(i, 4), 16), i + 4};
 }
 
@@ -90,7 +91,7 @@ bool recon_has_byte_field(std::string_view rest) {
     std::size_t i = 0;
     while (i < rest.size() && recon_is_space(rest[i])) ++i;
     if (i == 0 || i + 2 > rest.size() || !recon_is_hex(rest[i]) || !recon_is_hex(rest[i + 1])) return false;
-    return i + 2 == rest.size() || !recon_is_word(rest[i + 2]);
+    return i + 2 == rest.size() || !is_word(rest[i + 2]);
 }
 
 // `; 04a4` (a lower-case hex offset of `lo` to `hi` digits) anywhere in the line.
@@ -99,9 +100,9 @@ std::optional<std::uint32_t> recon_comment_offset(std::string_view line, std::si
         std::size_t i = semi + 1;
         while (i < line.size() && recon_is_space(line[i])) ++i;
         std::size_t j = i;
-        while (j < line.size() && recon_is_lower_hex(line[j])) ++j;
+        while (j < line.size() && is_lower_hex(line[j])) ++j;
         const std::size_t n = j - i;
-        if (n >= lo && n <= hi && (j == line.size() || !recon_is_word(line[j]))) return text::parse_int<std::uint32_t>(line.substr(i, n), 16);
+        if (n >= lo && n <= hi && (j == line.size() || !is_word(line[j]))) return text::parse_int<std::uint32_t>(line.substr(i, n), 16);
     }
     return std::nullopt;
 }

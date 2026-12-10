@@ -28,6 +28,7 @@
 //
 // The head and the rebuilt file's name are the description's.
 
+#include "core/bytes_read.hpp"
 #include "source/console_shapes.hpp"
 #include "formats/nds.hpp"
 #include "knowledge/package.hpp"
@@ -43,6 +44,7 @@
 
 #include "core/fs.hpp"
 #include "core/text.hpp"
+#include "core/hex.hpp"
 #include "decompile/arm.hpp"
 #include "source/isa.hpp"
 #include "source/dialect.hpp"
@@ -74,11 +76,6 @@ struct GInsn {
 };
 
 bool ends_flow(const da::Insn& insn) { return insn.flow == da::Flow::Jump || insn.flow == da::Flow::Return || insn.flow == da::Flow::Indirect; }
-
-std::uint32_t word_at(ByteView b, std::size_t off) {
-    return static_cast<std::uint32_t>(b[off]) | static_cast<std::uint32_t>(b[off + 1]) << 8 | static_cast<std::uint32_t>(b[off + 2]) << 16 |
-           static_cast<std::uint32_t>(b[off + 3]) << 24;
-}
 
 std::uint32_t tagged(std::uint32_t real, bool thumb) { return real | (thumb ? 1u : 0u); }
 
@@ -162,7 +159,7 @@ private:
             if (p->flow == da::Flow::Call || p->cond != 14) return std::nullopt;
             std::optional<std::uint32_t> value;
             if (const auto a = literal_address(*p)) {
-                if (*a >= base_ && *a + 4 <= base_ + rom_.size()) value = word_at(rom_, *a - base_);
+                if (*a >= base_ && *a + 4 <= base_ + rom_.size()) value = endian::le32(rom_, *a - base_);
             } else if ((p->op == da::Op::Add || p->op == da::Op::Orr || p->op == da::Op::Sub) && p->rn == 15 && p->imm_form) {
                 const std::uint32_t pc = p->thumb() ? ((p->pc + 4) & ~3u) : p->pc + 8;
                 value = p->op == da::Op::Add ? pc + p->imm : p->op == da::Op::Orr ? (pc | p->imm) : pc - p->imm;
@@ -189,7 +186,7 @@ bool is_prologue(ByteView rom, std::uint32_t base, std::uint32_t key) {
     if (real < base || real - base + ((key & 1) ? 2 : 4) > rom.size()) return false;
     const std::size_t off = real - base;
     if (key & 1) return (static_cast<unsigned>(rom[off] | rom[off + 1] << 8) & 0xFF00) == 0xB500;
-    const std::uint32_t w = word_at(rom, off);
+    const std::uint32_t w = endian::le32(rom, off);
     return (w >> 16) == 0xE92D && (w & 0x4000) != 0;
 }
 
@@ -217,7 +214,7 @@ bool reads_as_function(ByteView rom, std::uint32_t base, da::Arch arch, std::uin
 // How an address is named: part of the ROM, a hardware register, or a variable in RAM.
 enum class Kind { None, Hardware, Variable };
 
-std::string hex8(std::uint32_t v) { return std::format("0x{:08X}", v); }
+using cb::text::hex8;
 
 bool printable(std::uint8_t b) { return b >= 32 && b < 127 && b != '"' && b != '\\'; }
 
@@ -269,7 +266,7 @@ DataItem data_item(ByteView buf, std::size_t off, std::size_t limit, std::uint32
             const std::optional<std::string> name = named(addr + static_cast<std::uint32_t>(took));
             if (took != 0 && (printable_run(buf, at, limit) >= kStringMin || same_run(buf, at, limit) >= kFillMin || string_inside_word(buf, at, limit) != 0))
                 break;
-            items.push_back(name ? *name : hex8(word_at(buf, at)));
+            items.push_back(name ? *name : hex8(endian::le32(buf, at)));
             took += 4;
         }
         return {"        .word " + text::join(items, ", "), took};
@@ -366,7 +363,7 @@ Analysis analyse(const Program& p, const nds::Rom& rom) {
             else if (v % 4 == 0) candidate(v, prologue_needed);
         };
         for (const auto& [key, g] : walked.code) {
-            if (const auto a = literal_address(g.insn); a && *a >= base && *a + 4 <= end) pointer(word_at(image, *a - base), false);
+            if (const auto a = literal_address(g.insn); a && *a >= base && *a + 4 <= end) pointer(endian::le32(image, *a - base), false);
             // an ARM branch table: `add pc, pc, rX, lsl #2`, a padding word, and a `b` for each case
             if (g.insn.op == da::Op::Add && g.insn.rd == 15 && g.insn.rn == 15 && !g.insn.imm_form && g.insn.shift == da::Shift::Lsl && g.insn.amount == 2 && !g.insn.thumb() &&
                 g.insn.cond == 14) {
@@ -380,7 +377,7 @@ Analysis analyse(const Program& p, const nds::Rom& rom) {
         }
         for (std::size_t off = 0; off + 4 <= image.size(); off += 4) {
             if (covered[off] || covered[off + 1] || covered[off + 2] || covered[off + 3]) continue;
-            pointer(word_at(image, off), true);
+            pointer(endian::le32(image, off), true);
         }
         if (!added) break;
     }
@@ -451,11 +448,11 @@ Analysis analyse(const Program& p, const nds::Rom& rom) {
     };
     std::map<std::uint32_t, std::string> word_names;   // by the word's address: how its value is written
     for (const std::uint32_t a : pool_words)
-        if (const auto t = value_text(word_at(image, a - base))) word_names[a] = *t;
+        if (const auto t = value_text(endian::le32(image, a - base))) word_names[a] = *t;
     for (std::size_t off = 0; off + 4 <= image.size(); off += 4) {   // words in the data that hold an address in the program (a jump table, a table of pointers)
         const std::uint32_t a = base + static_cast<std::uint32_t>(off);
         if (covered[off] || covered[off + 1] || covered[off + 2] || covered[off + 3] || pool_words.contains(a)) continue;
-        const std::uint32_t v = word_at(image, off);
+        const std::uint32_t v = endian::le32(image, off);
         if (v >= base && v < end)
             if (const auto t = value_text(v)) word_names[a] = *t;
     }
@@ -724,7 +721,7 @@ iw::Written write(const Description& description, const Loaded& loaded, Values v
         std::map<std::size_t, std::pair<std::size_t, std::vector<std::string>>> fields;
         const auto field = [&](std::size_t at, std::size_t length, std::vector<std::string> lines) { fields[at] = {length, std::move(lines)}; };
         const auto word = [&](std::size_t at, std::string expr, const char* what) { field(at, 4, {std::format("        .word {}   ; {}", expr, what)}); };
-        const auto literal = [&](std::size_t at, const char* what) { word(at, hex8(word_at(b, at)), what); };
+        const auto literal = [&](std::size_t at, const char* what) { word(at, hex8(endian::le32(b, at)), what); };
         const auto text_lines = [&](std::size_t at, std::size_t length, const char* what) {
             translate::l2::Assembly scratch;
             text_field(scratch, b, at, length);
@@ -817,7 +814,7 @@ iw::Written write(const Description& description, const Loaded& loaded, Values v
             if (f.kind == nds::Region::Kind::File) files[f.id] = &f;
         const std::uint32_t count = r.size / 8;
         for (std::uint32_t id = 0; id < count; ++id) {
-            const std::uint32_t start = word_at(image, r.offset + id * 8), stop = word_at(image, r.offset + id * 8 + 4);
+            const std::uint32_t start = endian::le32(image, r.offset + id * 8), stop = endian::le32(image, r.offset + id * 8 + 4);
             const auto f = files.find(id);
             if (f != files.end() && f->second->offset == start && f->second->end() == stop) {
                 const std::string name = file_label(*f->second);
@@ -834,7 +831,7 @@ iw::Written write(const Description& description, const Loaded& loaded, Values v
         std::size_t at = 0;
         for (; at + 32 <= r.size; at += 32) {
             std::vector<std::string> items;
-            for (std::size_t k = 0; k < 32; k += 4) items.push_back(hex8(word_at(image, r.offset + at + k)));
+            for (std::size_t k = 0; k < 32; k += 4) items.push_back(hex8(endian::le32(image, r.offset + at + k)));
             out.append("        .word " + text::join(items, ", "));
         }
         if (at < r.size) zero_or_bytes(out, image.subspan(r.offset + at, r.size - at));
@@ -849,7 +846,7 @@ iw::Written write(const Description& description, const Loaded& loaded, Values v
         out.append("        ; the icon: 32 x 32 pixels, 4 bits each, in 8 x 8 tiles");
         for (std::size_t at = 0x20; at < 0x220; at += 32) {
             std::vector<std::string> items;
-            for (std::size_t k = 0; k < 32; k += 4) items.push_back(hex8(word_at(b, at + k)));
+            for (std::size_t k = 0; k < 32; k += 4) items.push_back(hex8(endian::le32(b, at + k)));
             out.append("        .word " + text::join(items, ", "));
         }
         out.append("        ; the icon's palette: 16 colours, BGR555");

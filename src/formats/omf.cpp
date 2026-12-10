@@ -7,6 +7,7 @@
 #include <tuple>
 
 #include "formats/read.hpp"
+#include "core/ascii.hpp"
 
 namespace cb::formats::omf {
 
@@ -680,7 +681,7 @@ Bytes patched(ByteView data, std::string_view spec) {
     // "<segment>+<hex offset>=<hex bytes>"
     const auto plus = spec.find('+'), eq = spec.find('=');
     auto word_chars = [](std::string_view s) {
-        return !s.empty() && std::all_of(s.begin(), s.end(), [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; });
+        return !s.empty() && std::all_of(s.begin(), s.end(), cb::text::is_word);
     };
     if (plus == std::string_view::npos || eq == std::string_view::npos || eq < plus) throw UsageError("bad patch spec: " + std::string(spec));
     const std::string_view seg = spec.substr(0, plus), off_text = spec.substr(plus + 1, eq - plus - 1), hex = spec.substr(eq + 1);

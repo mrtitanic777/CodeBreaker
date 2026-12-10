@@ -94,23 +94,11 @@ vl::Effects vectrex_effects(const stdfs::path& path, std::uint32_t entry, const 
     const emulate::m6809::RunResult run = emulate::pcode_cpu::run(bus, static_cast<std::uint16_t>(entry), options);
     std::vector<std::string> io;
     for (const emulate::m6809::DeviceAccess& x : run.io) {
-        if (!lane_kit::add_line(io, std::format("{} {:x} {:x}", x.kind == emulate::m6809::DeviceAccess::Kind::Read ? "r" : "w", x.address, x.value))) break;
+        if (!lane_kit::add_line(io, lane_kit::rw_line(x.kind == emulate::m6809::DeviceAccess::Kind::Read, x.address, x.value))) break;
     }
     const auto number = [](std::uint64_t v) { return vl::Effect(static_cast<std::int64_t>(v)); };
     return {vl::Effect(run.exit()), number(run.regs.a), number(run.regs.b), number(run.regs.x), number(run.regs.y), number(run.regs.u), number(run.regs.s), number(run.regs.dp),
             number(run.regs.cc), vl::Effect(Bytes(ram->begin(), ram->end())), vl::Effect(std::move(io)), vl::Effect(std::move(calls))};
-}
-
-vl::Written written_by(const stdfs::path& module, const stdfs::path& out) {
-    const source::image_writer::Written w = source::console_writer::reconstruct("vectrex", module, out);
-    vl::Written r;
-    r.source = w.source;
-    r.functions = w.functions;
-    r.linked = w.linked;
-    r.notes = w.notes;
-    r.same = w.same;
-    if (w.built) r.built = *w.built;
-    return r;
 }
 
 }  // namespace vectrex_lane_detail
@@ -124,7 +112,7 @@ vl::ImageLaneSpec vectrex_lane_spec() {
     spec.effects = d::vectrex_effects;
     spec.what = {"end", "A", "B", "X", "Y", "U", "S", "DP", "CC", "RAM", "VIA accesses", "BIOS calls"};
     spec.start = [](const vl::State& s) { return std::format("from A={:02X} B={:02X} X={:04X} DP={:02X}", d::at(s, "a"), d::at(s, "b"), d::at(s, "x"), d::at(s, "dp")); };
-    spec.writer = d::written_by;
+    spec.writer = lane_kit::console_writer_for("vectrex");
     return spec;
 }
 

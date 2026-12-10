@@ -53,6 +53,7 @@
 #include "core/fs.hpp"
 #include "core/log.hpp"
 #include "formats/cab_command.hpp"
+#include "formats/capture/capture_command.hpp"
 #include "formats/detect.hpp"
 #include "formats/dos.hpp"
 #include "formats/inspect.hpp"
@@ -113,6 +114,9 @@ toolchain::watcom::OpenWatcom ft_openwatcom_of(const config::Config& config) {
 
 // `cab` and `unpack` are formats' work (formats/cab_command.hpp, formats/upx_command.hpp); here they are only the commands.
 int unpack_command(std::span<const std::string> argv) { return formats::upx::run_command(argv); }
+
+// `capture` runs a program and reads its decrypted image back as a PE (formats/capture/capture_command.hpp).
+int capture_command(std::span<const std::string> argv) { return formats::capture::run_command(argv); }
 
 int cab_command(std::span<const std::string> argv) { return formats::cab::run_command(argv); }
 
@@ -226,6 +230,9 @@ void register_native_commands(CommandTable& table, std::shared_ptr<base::Corpus>
     // cab list|extract|create: Microsoft cabinets, with no outside tool
     table.set("cab", [](std::span<const std::string> argv) -> int { return cab_command(argv); });
     table.set("unpack", [](std::span<const std::string> argv) -> int { return unpack_command(argv); });
+
+    // capture <program> [args] | capture --pid N: run a program, read its decrypted image, write a PE (for protected/self-unpacking exes)
+    table.set("capture", [](std::span<const std::string> argv) -> int { return capture_command(argv); });
 
     // le-source <driver> [--out DIR]: a VxD as NASM source that reassembles to it (built by x86asm; out under <state>/le_source)
     source::le_writer::Environment le_env;

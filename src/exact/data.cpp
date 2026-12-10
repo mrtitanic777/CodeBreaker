@@ -8,6 +8,7 @@
 #include "core/log.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 #include "exact/bytesearch.hpp"
 #include "formats/omf.hpp"
 
@@ -23,7 +24,7 @@ constexpr std::size_t kStructAlign = 2;
 constexpr std::size_t kUnknownSize = 2;   // what a type the table does not know takes
 constexpr std::string_view kNothingNames = "                 /* (nothing names it) */";
 
-bool is_word_char(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'; }
+using cb::text::is_word;
 bool has(std::string_view s, std::string_view what) { return s.find(what) != std::string_view::npos; }
 
 std::string without_spaces(std::string_view s) {
@@ -54,12 +55,12 @@ std::string replace_comments(std::string_view s, std::string_view replacement) {
 std::vector<std::string_view> words_of(std::string_view s) {
     std::vector<std::string_view> out;
     for (std::size_t i = 0; i < s.size();) {
-        if (!is_word_char(s[i])) {
+        if (!is_word(s[i])) {
             ++i;
             continue;
         }
         std::size_t e = i;
-        while (e < s.size() && is_word_char(s[e])) ++e;
+        while (e < s.size() && is_word(s[e])) ++e;
         out.push_back(s.substr(i, e - i));
         i = e;
     }
@@ -162,12 +163,12 @@ std::optional<std::string> declared_name(std::string_view item) {
     item = text::trim(item);
     while (item.starts_with('*')) item.remove_prefix(1);
     for (std::size_t i = 0; i < item.size();) {
-        if (!is_word_char(item[i])) {
+        if (!is_word(item[i])) {
             ++i;
             continue;
         }
         std::size_t e = i;
-        while (e < item.size() && is_word_char(item[e])) ++e;
+        while (e < item.size() && is_word(item[e])) ++e;
         std::size_t after = e;
         while (after < item.size() && text::is_space(item[after])) ++after;
         if (after == item.size() || item[after] == '[') return std::string(item.substr(i, e - i));
@@ -247,7 +248,7 @@ StructTable parse_structs(const modules::Project& project) {
                     for (std::size_t i = 0; i < item.size(); ++i) {   // each [WORD] that is a number
                         if (item[i] != '[') continue;
                         std::size_t e = i + 1;
-                        while (e < item.size() && is_word_char(item[e])) ++e;
+                        while (e < item.size() && is_word(item[e])) ++e;
                         if (e == i + 1 || e >= item.size() || item[e] != ']') continue;
                         const std::string_view dim = item.substr(i + 1, e - i - 1);
                         if (const auto v = text::parse_int<std::uint32_t>(dim, 0)) f.dims.push_back(*v);
@@ -585,7 +586,7 @@ std::string with_count(std::string_view declarator, std::size_t count) {
         if (declarator[i] == '[') {
             std::size_t e = i + 1;
             while (e < declarator.size() && text::is_space(declarator[e])) ++e;
-            while (e < declarator.size() && is_word_char(declarator[e])) ++e;
+            while (e < declarator.size() && is_word(declarator[e])) ++e;
             while (e < declarator.size() && text::is_space(declarator[e])) ++e;
             if (e < declarator.size() && declarator[e] == ']') {
                 out += std::format("[{}]", count);

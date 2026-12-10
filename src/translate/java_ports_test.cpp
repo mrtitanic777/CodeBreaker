@@ -61,7 +61,7 @@ JpoFront& jpo_front() {
         JpoFront f;
         const std::optional<stdfs::path> java = java::jar::find_java({});
         if (!java) return f;
-        stdfs::path javac = java->parent_path() / "javac.exe";
+        stdfs::path javac = java->parent_path() / cb::tools::exe_name("javac");
         std::error_code ec;
         if (!stdfs::is_regular_file(javac, ec)) return f;
         f.state = std::make_unique<fs::ScopedTempDir>("cb-java-ports");

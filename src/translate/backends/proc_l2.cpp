@@ -17,21 +17,14 @@ namespace cb::translate::backends::proc_l2 {
 
 namespace {
 
+using l2_kit::decline, l2_kit::has_mod, l2_kit::class_type_of, l2_kit::prim_of, l2_kit::is_void, l2_kit::is_string;   // (l2_kit.hpp)
+
 struct Ex {
     std::string code;
     bool atom = true;
     std::string at() const { return atom ? code : "(" + code + ")"; }
 };
 
-[[noreturn]] void decline(const std::string& why) { throw Decline(why); }
-const ir::ClassType* class_type_of(const ir::TypeP& t) { return t ? std::get_if<ir::ClassType>(&t->body) : nullptr; }
-const ir::PrimType* prim_of(const ir::TypeP& t) { return t ? std::get_if<ir::PrimType>(&t->body) : nullptr; }
-bool is_string(const ir::TypeP& t) {
-    const auto* c = class_type_of(t);
-    return c != nullptr && (c->name == "System.String" || c->name == "java.lang.String");
-}
-bool is_void(const ir::TypeP& t) { return !t || std::holds_alternative<ir::VoidType>(t->body); }
-bool has_mod(const std::vector<std::string>& mods, const char* m) { return std::find(mods.begin(), mods.end(), m) != mods.end(); }
 int bits_of(ir::Prim p) {
     switch (p) {
         case ir::Prim::I8: case ir::Prim::U8: return 8;

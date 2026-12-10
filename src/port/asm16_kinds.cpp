@@ -8,6 +8,7 @@
 
 #include "core/regex.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 #include "port/asm16.hpp"
 
 namespace cb::port::asm16 {
@@ -16,7 +17,7 @@ namespace {
 
 using Region_ = Region;
 
-bool is_word(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
+using cb::text::is_word;
 
 std::size_t reg_index(std::string_view n) {
     if (n.size() != 2) return 8;

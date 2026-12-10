@@ -1,5 +1,5 @@
 /* cbnames.h (i86) -- every global OpenWatcom's objects of this compiler define, renamed wcci86_*, so wcc, wcc386
- * and wlink link into one program (made by work/x86cc/vendor_cc.py from wccd.map). */
+ * and wlink link into one program (the names come from the link map of OpenWatcom's wccd.dll). */
 #ifndef CB_WCC_NAMES_H
 #define CB_WCC_NAMES_H
 #define AsmRun wcci86_AsmRun

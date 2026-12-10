@@ -9,16 +9,13 @@
 #include <set>
 #include <string_view>
 
+#include "core/bytes_read.hpp"
 #include "core/text.hpp"
 #include "recompile/function_list.hpp"
 
 namespace cb::recompile::ppc_tests {
 
 namespace {
-
-std::uint32_t word_at(const Bytes& code, std::size_t at) {
-    return (std::uint32_t{code[at]} << 24) | (std::uint32_t{code[at + 1]} << 16) | (std::uint32_t{code[at + 2]} << 8) | code[at + 3];
-}
 
 // The test's functions: from each word that is not zero, as far as its blocks reach (XenonAnalyse's Function::Analyze, as the test
 // recompiler split them). -> start -> size.
@@ -31,7 +28,7 @@ std::map<std::uint32_t, std::uint32_t> functions_of(const Bytes& code, const dri
     std::map<std::uint32_t, std::uint32_t> out;
     const std::uint32_t end = static_cast<std::uint32_t>(code.size() - code.size() % 4);
     for (std::uint32_t at = 0; at < end;) {
-        if (word_at(code, at) == 0) {
+        if (endian::be32(code, at) == 0) {
             at += 4;
             continue;
         }
@@ -126,8 +123,8 @@ Program write(const std::vector<Test>& tests, const emit::Translator& translate,
             fn.base = base;
             fn.size = size;
             fn.name = shared.functions.at(base);
-            for (std::uint32_t at = base; at < base + size; at += 4) fn.words.push_back(decode(at, word_at(test.code, at)));
-            if (base + size + 4 <= test.code.size()) fn.word_after = word_at(test.code, base + size);
+            for (std::uint32_t at = base; at < base + size; at += 4) fn.words.push_back(decode(at, endian::be32(test.code, at)));
+            if (base + size + 4 <= test.code.size()) fn.word_after = endian::be32(test.code, base + size);
             const std::optional<std::string> body = emit::write_function(fn, shared);
             if (!body) {
                 whole = false;

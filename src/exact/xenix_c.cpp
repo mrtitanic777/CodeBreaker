@@ -13,6 +13,7 @@
 #include "core/fs.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 #include "exact/plugin.hpp"
 
 namespace cb::exact::xenix_c {
@@ -23,7 +24,7 @@ namespace {
 
 // ---- reading a line of c1's assembly -----------------------------------------------------------------------------------------
 
-bool xc_word(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
+using cb::text::is_word;
 
 // The line's leading labels (`L12:` ...), and what follows them.
 struct XcLabelled {
@@ -44,7 +45,7 @@ XcLabelled xc_split_labels(std::string_view line) {
 std::optional<std::pair<std::string_view, std::string_view>> xc_sub_pair(std::string_view line) {
     if (line.size() != 9 || !line.starts_with("sub\t") || line[6] != ',') return std::nullopt;
     for (const std::size_t i : {4u, 5u, 7u, 8u})
-        if (!xc_word(line[i])) return std::nullopt;
+        if (!is_word(line[i])) return std::nullopt;
     return std::make_pair(line.substr(4, 2), line.substr(7, 2));
 }
 
@@ -220,7 +221,7 @@ std::string rule_u(std::string_view assembly) {
             std::optional<std::tuple<std::string, std::string, std::string>> m2;
             if (!lo.empty() && j < k) {
                 const XcLabelled lab = xc_split_labels(L[j]);
-                if (lab.rest.starts_with("mov\t") && lab.rest.size() >= 7 && xc_word(lab.rest[4]) && xc_word(lab.rest[5]) && lab.rest[6] == ',')
+                if (lab.rest.starts_with("mov\t") && lab.rest.size() >= 7 && is_word(lab.rest[4]) && is_word(lab.rest[5]) && lab.rest[6] == ',')
                     m2 = std::make_tuple(std::string(lab.labels), std::string(lab.rest.substr(4, 2)), std::string(lab.rest.substr(7)));
             }
             const bool direct = m2 && std::get<2>(*m2) == "ax" && j + 1 == k && k + 3 < L.size() && xc_stores_register(L[k + 1], lo) &&

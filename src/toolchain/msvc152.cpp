@@ -7,6 +7,7 @@
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 
 namespace cb::toolchain::msvc152 {
 
@@ -14,7 +15,7 @@ namespace {
 
 bool is_dos_stem(std::string_view s) {
     return !s.empty() && s.size() <= 8 &&
-           std::all_of(s.begin(), s.end(), [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; });
+           std::all_of(s.begin(), s.end(), cb::text::is_word);
 }
 
 // Characters that would turn a switch into a second command or a redirection in the batch file.

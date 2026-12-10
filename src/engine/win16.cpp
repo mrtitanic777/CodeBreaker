@@ -11,6 +11,7 @@
 #include "core/fs.hpp"
 #include "core/log.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 
 namespace cb::engine::win16 {
 
@@ -72,7 +73,7 @@ std::string w16_hash(const facts::Value& v) { return facts::hash_of(facts::encod
 
 std::filesystem::path w16_binary(const facts::Value& binary) { return fs::from_text(w16_text(w16_member(w16_doc(binary, "the binary"), "path"))); }
 
-bool w16_is_word(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
+using cb::text::is_word;
 
 // The words the segment table's kinds are spelled with are the loader's; the engine keeps them as they come.
 Value w16_segment_value(const Segment& s) {
@@ -193,7 +194,7 @@ std::string named(std::string_view text, std::int64_t seg, const std::map<std::i
         if (found == std::string_view::npos) break;
         out.append(text.substr(at, found - at));
         const std::size_t digits = found + kMark.size();
-        bool ok = (found == 0 || !w16_is_word(text[found - 1])) && digits + 8 <= text.size();
+        bool ok = (found == 0 || !is_word(text[found - 1])) && digits + 8 <= text.size();
         std::int64_t va = 0;
         for (std::size_t i = 0; ok && i < 8; ++i) {   // eight lower-case hex digits, then the end of the word
             const char c = text[digits + i];
@@ -201,7 +202,7 @@ std::string named(std::string_view text, std::int64_t seg, const std::map<std::i
             if (!hex) ok = false;
             else va = va * 16 + (c <= '9' ? c - '0' : c - 'a' + 10);
         }
-        if (ok && digits + 8 < text.size() && w16_is_word(text[digits + 8])) ok = false;
+        if (ok && digits + 8 < text.size() && is_word(text[digits + 8])) ok = false;
         const std::size_t end = ok ? digits + 8 : found + kMark.size();
         const auto target = ok ? by_va.find(va) : by_va.end();
         if (target != by_va.end() && target->second.seg && (!target->second.near || *target->second.seg == seg)) out += target->second.name;
@@ -411,12 +412,12 @@ struct Win16::Impl : std::enable_shared_from_this<Win16::Impl> {
             std::set<std::string> called{name};
             if (const std::string* t = c.text()) {
                 for (std::size_t i = 0; i < t->size();) {
-                    if (!w16_is_word((*t)[i])) {
+                    if (!is_word((*t)[i])) {
                         ++i;
                         continue;
                     }
                     std::size_t end = i;
-                    while (end < t->size() && w16_is_word((*t)[end])) ++end;
+                    while (end < t->size() && is_word((*t)[end])) ++end;
                     const bool starts_a_name = !std::isdigit(static_cast<unsigned char>((*t)[i]));
                     std::size_t after = end;
                     while (after < t->size() && std::isspace(static_cast<unsigned char>((*t)[after]))) ++after;

@@ -91,15 +91,6 @@ Bytes executable(std::string_view program = kProgram) {
     return risc_source::assemble("mips", dialect::find("gas-mips").parse(source), ".");
 }
 
-std::string golden(std::string_view name) {
-    return text::replace_all(fs::read_text(testing::data_path("source/testdata/writers/" + std::string(name))), "\r\n", "\n");
-}
-
-void check_golden(std::string_view name, const std::string& actual) {
-    if (env::flag("CB_UPDATE_GOLDEN")) fs::write_file(testing::data_path("source/testdata/writers/" + std::string(name)), as_bytes(actual));
-    CB_CHECK_EQ(actual, golden(name));
-}
-
 CB_TEST("source.console_writer.ps1.the_executable_comes_back_as_source_that_builds_the_same_file", [] {
     fs::ScopedTempDir dir("cb_ps1_cw");
     const Bytes image = executable();
@@ -113,7 +104,7 @@ CB_TEST("source.console_writer.ps1.the_executable_comes_back_as_source_that_buil
     CB_CHECK_EQ(r.image_bytes, image.size());
     CB_CHECK(r.source == dir.path() / "demo.s");
     CB_CHECK(r.built && *r.built == dir.path() / "demo.built.exe" && fs::read_file(*r.built) == image);
-    check_golden("ps1.golden.s", fs::read_text(r.source));
+    testing::check_writer_golden("ps1.golden.s", fs::read_text(r.source));
 });
 
 CB_TEST("source.console_writer.ps1.what_the_code_points_at_is_written_by_name", [] {

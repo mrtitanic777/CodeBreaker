@@ -17,6 +17,7 @@
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
+#include "core/tools.hpp"
 #include "translate/dotnet/pairs.hpp"
 #include "translate/l2.hpp"
 
@@ -252,8 +253,8 @@ CB_TEST("translate.csharp.pairs.a_refused_construct_is_a_refused_verdict", [] {
 CB_TEST("translate.csharp.pairs.java_programs_round_trip_to_equivalent", [] {
     const dn::Sdk* sdk = csf_installed();
     const stdfs::path jdk = csf_jdk_bin();
-    const std::string javac = cb::env::get("CB_JAVAC").value_or((jdk / "javac.exe").string());
-    const std::string java = cb::env::get("CB_JAVA").value_or((jdk / "java.exe").string());
+    const std::string javac = cb::env::get("CB_JAVAC").value_or((jdk / cb::tools::exe_name("javac")).string());
+    const std::string java = cb::env::get("CB_JAVA").value_or((jdk / cb::tools::exe_name("java")).string());
     std::error_code ec;
     if (!stdfs::is_regular_file(javac, ec) || !stdfs::is_regular_file(java, ec)) throw cb::testing::Skipped("needs a JDK (java and javac)");
     static const cb::java::apimap::Registry registry = cb::java::apimap::Registry::load(cb::testing::data_path("../config/java/api_maps"));
@@ -286,8 +287,8 @@ CB_TEST("translate.csharp.pairs.java_programs_round_trip_to_equivalent", [] {
 CB_TEST("translate.csharp.pairs.decompiled_java_programs_round_trip_to_equivalent", [] {
     const dn::Sdk* sdk = csf_installed();
     const stdfs::path jdk = csf_jdk_bin();
-    const std::string javac = cb::env::get("CB_JAVAC").value_or((jdk / "javac.exe").string());
-    const std::string java = cb::env::get("CB_JAVA").value_or((jdk / "java.exe").string());
+    const std::string javac = cb::env::get("CB_JAVAC").value_or((jdk / cb::tools::exe_name("javac")).string());
+    const std::string java = cb::env::get("CB_JAVA").value_or((jdk / cb::tools::exe_name("java")).string());
     std::error_code ec;
     if (!stdfs::is_regular_file(javac, ec) || !stdfs::is_regular_file(java, ec)) throw cb::testing::Skipped("needs a JDK (java and javac)");
     static const cb::java::apimap::Registry registry = cb::java::apimap::Registry::load(cb::testing::data_path("../config/java/api_maps"));
@@ -320,8 +321,8 @@ CB_TEST("translate.csharp.pairs.decompiled_java_programs_round_trip_to_equivalen
 CB_TEST("translate.csharp.pairs.decompiled_kits_round_trip", [] {
     const dn::Sdk* sdk = csf_installed();
     const stdfs::path jdk = csf_jdk_bin();
-    const std::string javac = cb::env::get("CB_JAVAC").value_or((jdk / "javac.exe").string());
-    const std::string java = cb::env::get("CB_JAVA").value_or((jdk / "java.exe").string());
+    const std::string javac = cb::env::get("CB_JAVAC").value_or((jdk / cb::tools::exe_name("javac")).string());
+    const std::string java = cb::env::get("CB_JAVA").value_or((jdk / cb::tools::exe_name("java")).string());
     std::error_code ec;
     if (!stdfs::is_regular_file(javac, ec) || !stdfs::is_regular_file(java, ec)) throw cb::testing::Skipped("needs a JDK (java and javac)");
     static const cb::java::apimap::Registry registry = cb::java::apimap::Registry::load(cb::testing::data_path("../config/java/api_maps"));
@@ -351,29 +352,6 @@ CB_TEST("translate.csharp.pairs.decompiled_kits_round_trip", [] {
     }
     std::fprintf(stderr, "decompiled kits: %zu of %zu agree with the JVM\n", agreed, kits);
     CB_CHECK(kits >= 20);
-});
-
-// C# -> C++03: what the C++03 path cannot carry is refused with the reason, before anything is built (the converter and host compiler of
-// the Java lane are not needed for that, so stand-ins are given; building and running the C++ is the Java lane's host).
-CB_TEST("translate.csharp.pairs.what_the_cpp03_path_cannot_carry_is_refused", [] {
-    const dn::Sdk* sdk = csf_installed();
-    const cs::Frontend frontend = csf_frontend_of(*sdk);
-    dn::pairs::CppSide cpp;
-    cpp.converter = [](const stdfs::path&, const stdfs::path& out_dir, std::span<ir::Node* const>) {
-        cb::fs::write_text(out_dir / "JavaRT.h", "// stand-in\n");
-        return dn::cs2cpp::Converted{};
-    };
-    for (const auto& [program, kind] : {std::pair<const char*, const char*>{"Accounts", "runtime"}, {"Records", "record"}}) {
-        CsfWork work(std::string("cpp-") + program);
-        cb::Arena arena;
-        const dn::pairs::Verdict v = dn::pairs::Pairs{*sdk, frontend, arena}.csharp_to_cpp({csf_corpus(program)}, work.path, cpp);
-        CB_CHECK(v.verdict == dn::judge::Verdict::Refused);
-        CB_CHECK(!v.translation.has_value());
-        CB_CHECK(v.original.has_value() && v.original->ok);
-        bool found = false;
-        for (const dn::pairs::Refusal& r : v.refused) found = found || r.kind == kind;
-        CB_CHECK(found);
-    }
 });
 
 // A proof run on programs of any size, off by default: CB_CS_PROOF_OUT names a folder, CB_CS_PROOF_SPECS a

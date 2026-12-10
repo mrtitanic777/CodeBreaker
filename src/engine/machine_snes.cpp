@@ -87,18 +87,6 @@ vl::Effects snes_effects(const stdfs::path& path, std::uint32_t entry, const vl:
             number(run.regs.d),     number(run.regs.dbr), vl::Effect(Bytes(machine.wram.begin(), machine.wram.end())), vl::Effect(std::move(io))};
 }
 
-vl::Written written_by(const stdfs::path& module, const stdfs::path& out) {
-    const source::image_writer::Written w = source::console_writer::reconstruct("snes", module, out);
-    vl::Written r;
-    r.source = w.source;
-    r.functions = w.functions;
-    r.linked = w.linked;
-    r.notes = w.notes;
-    r.same = w.same;
-    if (w.built) r.built = *w.built;
-    return r;
-}
-
 }  // namespace snes_lane_detail
 
 vl::ImageLaneSpec snes_lane_spec() {
@@ -110,7 +98,7 @@ vl::ImageLaneSpec snes_lane_spec() {
     spec.effects = d::snes_effects;
     spec.what = {"end", "A", "X", "Y", "P", "S", "D", "DBR", "RAM", "chip accesses"};
     spec.start = [](const vl::State& s) { return std::format("from A={:04X} X={:04X} Y={:04X}", d::at(s, "a"), d::at(s, "x"), d::at(s, "y")); };
-    spec.writer = d::written_by;
+    spec.writer = lane_kit::console_writer_for("snes");
     spec.key_digits = 8;   // the state a function starts in is above its 24-bit address
     return spec;
 }

@@ -274,10 +274,7 @@
 {"TZ", T, Y, "The time zone; the functions tool says when it is set, because its dates are then of that zone"},
 
 // ===== tests: read only by tests and test harnesses =====================================================================================
-{"CB_UPDATE_GOLDEN", F, X, "Writer tests: rewrite the golden files from what the writers produce now (review the diff)", "tests"},
 {"CB_REGOLD", F, X, "Tests: rewrite a text golden from the actual output (review the diff)", "tests"},
-{"CB_REGOLD_CONVERT", F, X, "Java transpile test: rewrite its goldens", "tests"},
-{"CB_REGOLD_RUNTIME", T, X, "Java runtime test: rewrite its golden (opt-in)", "tests"},
 {"CB_UPDATE_CASES", F, X, "C# lowering tests: rewrite the recorded cases", "tests"},
 {"CB_LAYERS_UPDATE", F, X, "Layer test: rewrite the recorded layer list", "tests"},
 {"CB_SDK_REFERENCE_UPDATE", F, X, "SDK test: rewrite the reference page", "tests"},

@@ -11,6 +11,7 @@
 #include "dotnet/decompiler/typesystem/types.hpp"
 #include "dotnet/metadata/custom_attribute_decoder.hpp"
 #include "dotnet/metadata/signature_decoder.hpp"
+#include "core/ascii.hpp"
 
 namespace cb::dotnet::decompiler::documentation::id_string_provider {
 
@@ -24,7 +25,7 @@ using typesystem::TopLevelTypeName;
 
 namespace {
 
-bool is_ascii_digit(char c) { return c >= '0' && c <= '9'; }
+using cb::text::is_digit;
 
 // string.Replace('.', '#').Replace('<', '{').Replace('>', '}'): a name as an ID string spells it.
 std::string mangle_name(std::string_view name) {
@@ -144,13 +145,13 @@ public:
         std::size_t next_argument = 0;
         for (std::size_t i = 0; i < generic_type.size(); ++i) {
             const char c = generic_type[i];
-            if (c != '`' || i + 1 >= generic_type.size() || !is_ascii_digit(generic_type[i + 1])) {
+            if (c != '`' || i + 1 >= generic_type.size() || !is_digit(generic_type[i + 1])) {
                 sb.push_back(c);
                 continue;
             }
             std::size_t marker_end = i + 1;
             std::size_t arity = 0;
-            while (marker_end < generic_type.size() && is_ascii_digit(generic_type[marker_end])) {
+            while (marker_end < generic_type.size() && is_digit(generic_type[marker_end])) {
                 arity = arity * 10 + static_cast<std::size_t>(generic_type[marker_end] - '0');
                 ++marker_end;
             }

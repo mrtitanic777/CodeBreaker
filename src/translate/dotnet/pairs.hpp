@@ -5,7 +5,6 @@
 //     pairs.csharp_to_csharp(files, work);        // Roslyn front end -> L2 -> the C# back end
 //     pairs.java_to_csharp(src_dir, "pkg.Main", work, java_side);
 //     pairs.jvm_to_csharp(src_dir, "pkg.Main", work, java_side);   // the same, through the bytecode and the decompiler
-//     pairs.csharp_to_cpp(files, work, cpp_side);  // Roslyn front end -> L2 -> the C++03 back end
 //
 // Each gives a Verdict: the judge's verdict and detail, what a front or back end declined (where, kind, why), the translation
 // written, and the two runs. The Java side and the C++ side belong to the Java lane (a JDK, its front end and the API maps; the
@@ -21,7 +20,6 @@
 #include "core/arena.hpp"
 #include "java/apimap.hpp"
 #include "java/frontend.hpp"
-#include "translate/dotnet/cs2cpp.hpp"
 #include "translate/dotnet/judge.hpp"
 #include "translate/dotnet/package.hpp"
 #include "translate/frontends/csharp/frontend.hpp"
@@ -50,13 +48,6 @@ struct JavaSide {
     std::optional<judge::Jdk> jdk;
 };
 
-// The C++03 path's side: the converter that runs the Java transpiler over the skeleton with the C# units as its front end, and the
-// host compiler that builds what it writes.
-struct CppSide {
-    cs2cpp::Converter converter;
-    std::optional<judge::HostBuild> host;
-};
-
 struct Pairs {
     const Sdk& sdk;
     const frontends::csharp::Frontend& csharp;
@@ -73,8 +64,6 @@ struct Pairs {
     // written by the C# back end with Java's library, and run beside the Java program.
     Verdict jvm_to_csharp(const std::filesystem::path& src_dir, const std::string& main, const std::filesystem::path& work,
                           const JavaSide& java) const;
-    Verdict csharp_to_cpp(const std::vector<std::filesystem::path>& files, const std::filesystem::path& work, const CppSide& cpp,
-                          const std::string& main_class = "Program") const;
 };
 
 }  // namespace cb::translate::dotnet::pairs

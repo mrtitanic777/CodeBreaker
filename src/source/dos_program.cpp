@@ -6,6 +6,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "core/bytes_read.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/regex.hpp"
@@ -18,7 +19,6 @@ namespace stdfs = std::filesystem;
 
 namespace {
 
-std::uint16_t u16_at(ByteView b, std::size_t at) { return static_cast<std::uint16_t>(b[at] | (b[at + 1] << 8)); }
 void put_u16(Bytes& b, std::size_t at, std::uint32_t v) {
     b[at] = static_cast<std::uint8_t>(v & 0xFF);
     b[at + 1] = static_cast<std::uint8_t>((v >> 8) & 0xFF);
@@ -55,11 +55,11 @@ LoadModule read_load_module(const stdfs::path& built, bool is_mz) {
     for (std::size_t i = 0; i < h->relocation_count; ++i) {
         const std::size_t entry = h->relocation_offset + 4 * i;
         if (entry + 4 > data.size()) throw TruncatedError(fs::to_text(built), entry, 4, data.size() > entry ? data.size() - entry : 0);
-        const std::uint32_t off = u16_at(data, entry), seg = u16_at(data, entry + 2);
+        const std::uint32_t off = endian::le16(data, entry), seg = endian::le16(data, entry + 2);
         const std::size_t at = seg * 16 + off;
         if (at + 2 <= m.image.size()) {
             m.relocations.insert(static_cast<std::uint32_t>(at));
-            put_u16(m.image, at, (u16_at(m.image, at) + dos::kLoadSegment) & 0xFFFF);
+            put_u16(m.image, at, (endian::le16(m.image, at) + dos::kLoadSegment) & 0xFFFF);
         }
     }
     m.registers = std::array<std::uint32_t, 4>{(dos::kLoadSegment + h->cs) & 0xFFFF, h->ip, (dos::kLoadSegment + h->ss) & 0xFFFF, h->sp};

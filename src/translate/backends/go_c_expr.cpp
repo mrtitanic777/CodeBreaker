@@ -40,7 +40,7 @@ std::uint64_t gce_size(const Program& p, const ir::TypeP& t) {
 
 std::optional<std::int64_t> Writer::fold(const ir::Node* e) const {
     e = strip_paren(e);
-    if (e == nullptr || !is_integer(e->type, p_.char_signed())) return std::nullopt;
+    if (e == nullptr || !is_integer(e->type)) return std::nullopt;
     const unsigned bits = bits_of(e->type);
     const bool sgn = is_signed(e->type, p_.char_signed());
     if (const auto* lit = ir::get<ir::Lit>(e)) {
@@ -49,7 +49,7 @@ std::optional<std::int64_t> Writer::fold(const ir::Node* e) const {
         return std::nullopt;
     }
     if (const auto* c = ir::get<ir::Cast>(e)) {
-        if (c->x == nullptr || !is_integer(c->x->type, p_.char_signed())) return std::nullopt;
+        if (c->x == nullptr || !is_integer(c->x->type)) return std::nullopt;
         const auto v = fold(c->x);
         return v ? std::optional<std::int64_t>(gce_wrap(static_cast<std::uint64_t>(*v), bits, sgn)) : std::nullopt;
     }
@@ -132,7 +132,7 @@ Code Writer::convert(Code c, const ir::TypeP& to, const ir::Node* source) {
     const auto* fp = as_prim(c.type);
     if (tp == nullptr || fp == nullptr) return c;   // structs, pointers (pointer_value), function values: as they are
     const bool to_bool = tp->prim == ir::Prim::Bool, from_bool = fp->prim == ir::Prim::Bool;
-    if (source != nullptr && is_integer(to, p_.char_signed()) && is_integer(source->type, p_.char_signed())) {
+    if (source != nullptr && is_integer(to) && is_integer(source->type)) {
         if (const auto f = fold(source)) {
             // the constant as a value of the new type
             const std::int64_t v = gce_wrap(static_cast<std::uint64_t>(*f), bits_of(to), is_signed(to, p_.char_signed()));
@@ -144,7 +144,7 @@ Code Writer::convert(Code c, const ir::TypeP& to, const ir::Node* source) {
         c.type = to;
         return c;
     }
-    if (c.bare && is_float(c.type) && is_integer(to, p_.char_signed())) {   // a floating constant cut to an integer, as C cuts it
+    if (c.bare && is_float(c.type) && is_integer(to)) {   // a floating constant cut to an integer, as C cuts it
         const double d = std::strtod(c.text.c_str(), nullptr);
         const std::string t = int_text(gce_wrap(static_cast<std::uint64_t>(static_cast<std::int64_t>(d)), bits_of(to), is_signed(to, p_.char_signed())), to);
         return Code{t, to, t[0] == '-' ? kUnary : kAtom, true};

@@ -26,6 +26,7 @@
 #include "core/parallel.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 #include "decompile/describe.hpp"
 #include "translate/l2.hpp"
 #include "translate/native_l2.hpp"
@@ -85,7 +86,7 @@ std::string escape_regex(std::string_view s) {
 }
 
 bool is_hex_lower(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); }
-bool is_word(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
+using cb::text::is_word;
 
 // A call the decompiler left as an address (`func_0x6e001000`) goes to the function reconstructed at that address -- when `lookup` says
 // it can be reached; every other is left as it was.

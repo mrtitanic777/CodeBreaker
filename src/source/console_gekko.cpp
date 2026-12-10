@@ -47,6 +47,7 @@
 
 #include "core/fs.hpp"
 #include "core/text.hpp"
+#include "core/hex.hpp"
 #include "decompile/ppc.hpp"
 #include "formats/gekko_map.hpp"
 #include "source/isa_ppc.hpp"
@@ -86,7 +87,7 @@ using cb::formats::be32;
 using cb::formats::be16;
 
 bool printable(std::uint8_t b) { return b >= 32 && b < 127 && b != '"' && b != '\\'; }
-std::string hex8(std::uint32_t v) { return std::format("0x{:08X}", v); }
+using cb::text::hex8;
 
 // ---- the program's loaded regions by address ------------------------------------------------------------------------
 

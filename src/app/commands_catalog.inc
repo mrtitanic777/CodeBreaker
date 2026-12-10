@@ -46,6 +46,7 @@
     {"boot-floppy", "boot-floppy", "the Win95 Setup boot floppy, made from the rebuilt files"},
     {"boot-image", "boot-image WIN100.BIN OUTDIR [MODULE ...]", "a Windows 1.x boot image (WIN100.BIN + WIN100.OVL) made again, with rebuilt modules in place of the original's"},
     {"unpack", "unpack list FILE | unpack [extract] FILE [OUT]", "a Windows program packed by UPX, unpacked as `upx -d` gives it back (into OUT, FILE.d by default)"},
+    {"capture", "capture <program> [args] [--out FILE] [--wait MS] [--oep RVA] | capture --pid N", "a program that decrypts its code at run time (a protected or self-unpacking Windows exe): run it, read its decrypted image back, and write a PE to decompile (Windows only)"},
     {"nasm", "nasm <NASM's arguments>", "x86asm, CodeBreaker's own x86 assembler, run on files as NASM is (NASM 3.02 with the MASM mode: --masm)"},
     {"driver-build", "driver-build <folder or .asm>", "assemble and link a driver, check it against the original"},
     {"driver-judge", "driver-judge <rebuilt> <orig>", "run every entry point of both drivers and compare"},

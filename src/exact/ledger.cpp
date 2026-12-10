@@ -7,6 +7,7 @@
 #include "core/fs.hpp"
 #include "core/log.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 #include "exact/omf_object.hpp"
 #include "formats/omf.hpp"
 
@@ -23,7 +24,7 @@ constexpr std::size_t kLedgerAgreeWindow = 256;   // how many bytes of a candida
 constexpr std::uint8_t kLedgerNearJump = 0xE9;
 const Bytes kLedgerNoBytes;
 
-bool ledger_is_word(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
+using cb::text::is_word;
 
 bool ledger_is_blank(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v'; }
 
@@ -102,12 +103,12 @@ std::set<std::string> stubs(std::string_view source) {
     const std::string_view s = source.substr(marker);
     std::size_t i = 0;
     while (i < s.size()) {
-        if (!ledger_is_word(s[i])) {
+        if (!is_word(s[i])) {
             ++i;
             continue;
         }
         std::size_t e = i;
-        while (e < s.size() && ledger_is_word(s[e])) ++e;
+        while (e < s.size() && is_word(s[e])) ++e;
         std::size_t p = e;
         while (p < s.size() && ledger_is_blank(s[p])) ++p;
         std::size_t next = e;   // where scanning goes on when this word is no stub

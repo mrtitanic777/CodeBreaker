@@ -255,6 +255,7 @@ struct AsC {
     std::vector<std::string> omitted;
     std::size_t kept_as_c = 0;     // of `written`: the functions the C++ could not take, written as C from the typed tree in the companion unit (<name>_c.c, a second entry of `files`)
     std::size_t kept_raw = 0;      // ... and those C did not take either: the decompiler's own C text, in the companion behind CB_RAW_C (not built yet): the class to bring to zero
+    std::vector<std::pair<std::string, std::string>> class_files;   // a C++ program as a header and a source file a class (cpp_files::by_class; empty: no class)
 };
 
 // ---- the decompiler -----------------------------------------------------------------------------------------------------

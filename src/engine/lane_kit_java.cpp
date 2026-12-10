@@ -49,7 +49,7 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::java_lane() {
         verify::lanes::JavaLane::Tools t;
         t.cxx = kit_host_cxx(config).value_or(stdfs::path{});
         if (const std::optional<stdfs::path> java = java::production::find_java(config)) {
-            const stdfs::path sibling = java->parent_path() / "javac.exe";
+            const stdfs::path sibling = java->parent_path() / cb::tools::exe_name("javac");
             std::error_code code;
             const std::optional<stdfs::path> javac = stdfs::is_regular_file(sibling, code) ? std::optional<stdfs::path>(sibling) : kit_find_on_path("javac");
             if (javac) {   // (a JDK is a java with its javac)

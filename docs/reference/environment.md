@@ -402,8 +402,6 @@ Read only by tests and test harnesses: opt-in proofs, golden updates, sample fol
 | `CB_REACH_PROOF_KEEP` | path | Reach proof: keep the work in this folder *(tests)* |
 | `CB_READABLE_PROOF` | text | Readable-source proof: a function text file and an out file, separated by ; (opt-in) *(tests)* |
 | `CB_REGOLD` | flag | Tests: rewrite a text golden from the actual output (review the diff) *(tests)* |
-| `CB_REGOLD_CONVERT` | flag | Java transpile test: rewrite its goldens *(tests)* |
-| `CB_REGOLD_RUNTIME` | text | Java runtime test: rewrite its golden (opt-in) *(tests)* |
 | `CB_REQUIRE_INPUTS` | text | Tests: comma-separated phrases of a skip reason ("a JDK"): a test skipped for one fails (what continuous integration provides) *(tests)* |
 | `CB_SCALA_OUT` | path | Scala tests: write the corpus output to this folder *(tests)* |
 | `CB_SDK_REFERENCE_UPDATE` | flag | SDK test: rewrite the reference page *(tests)* |
@@ -418,7 +416,6 @@ Read only by tests and test harnesses: opt-in proofs, golden updates, sample fol
 | `CB_TEST_STRICT` | flag | Tests: a test skipped for want of something it needs fails (cb_tests --strict) *(tests)* |
 | `CB_TEST_XEX` | path | LZX test: a real XEX file to decompress *(tests)* |
 | `CB_UPDATE_CASES` | flag | C# lowering tests: rewrite the recorded cases *(tests)* |
-| `CB_UPDATE_GOLDEN` | flag | Writer tests: rewrite the golden files from what the writers produce now (review the diff) *(tests)* |
 | `CB_VB6_CONFORM` | text | VB6 lane test: run the whole corpus through the reference (opt-in, any value) *(tests)* |
 | `CB_VB6_DUMP` | path | VB6 lane test: write the corpus to this folder (opt-in) *(tests)* |
 | `CB_VB_CONFORM` | text | VB.NET lane test: run the whole corpus through the reference (opt-in, any value) *(tests)* |

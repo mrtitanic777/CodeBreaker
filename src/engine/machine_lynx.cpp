@@ -72,7 +72,7 @@ vl::Effects lynx_effects(const stdfs::path& path, std::uint32_t entry, const vl:
     const emulate::m6502::RunResult run = emulate::pcode_cpu::run(bus, static_cast<std::uint16_t>(entry), options);
     std::vector<std::string> io;
     for (const emulate::m6502::DeviceAccess& x : run.io) {
-        if (!lane_kit::add_line(io, std::format("{} {:x} {:x}", x.kind == emulate::m6502::DeviceAccess::Kind::Read ? "r" : "w", x.address, x.value))) break;
+        if (!lane_kit::add_line(io, lane_kit::rw_line(x.kind == emulate::m6502::DeviceAccess::Kind::Read, x.address, x.value))) break;
     }
     std::vector<std::string> changed;   // the RAM the function changed (the program lives in RAM: its own bytes are not an effect unless it rewrote them)
     for (std::uint32_t a = 0; a < formats::lynx::kRamEnd; ++a) {
@@ -90,15 +90,7 @@ vl::Written written_by(const stdfs::path& module, const stdfs::path& out) {
         p.set_loaded(boot.segments, boot.entries);
     }
     namespace cw = source::console_writer;
-    const source::image_writer::Written w = cw::write(cw::describe("lynx"), cw::load_lynx(p), module.filename().string(), out);
-    vl::Written r;
-    r.source = w.source;
-    r.functions = w.functions;
-    r.linked = w.linked;
-    r.notes = w.notes;
-    r.same = w.same;
-    if (w.built) r.built = *w.built;
-    return r;
+    return lane_kit::written_from(cw::write(cw::describe("lynx"), cw::load_lynx(p), module.filename().string(), out));
 }
 
 }  // namespace lynx_lane_detail

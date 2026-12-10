@@ -10,6 +10,7 @@
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 
 namespace cb::build::asm16 {
 
@@ -76,7 +77,7 @@ std::optional<Decoded> decode_one(const platforms::Decoder& md, ByteView window,
 
 // ---- small text helpers ---------------------------------------------------------------------------------------------
 
-bool is_word(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
+using cb::text::is_word;
 
 // Names are not empty when they are names (a symbol_for that says "" says none).
 std::optional<std::string> named(std::optional<std::string> s) {

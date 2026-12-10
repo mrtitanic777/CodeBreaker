@@ -79,17 +79,6 @@ vl::State state_of(std::uint32_t a0, std::uint32_t a1, std::uint32_t a2, std::ui
 }
 
 
-vl::Written written_of(const source::image_writer::Written& w) {
-    vl::Written r;
-    r.source = w.source;
-    r.functions = w.functions;
-    r.linked = w.linked;
-    r.notes = w.notes;
-    r.same = w.same;
-    if (w.built) r.built = *w.built;
-    return r;
-}
-
 void put_word(Bytes& out, std::uint32_t v) {
     for (int shift = 24; shift >= 0; shift -= 8) out.push_back(static_cast<std::uint8_t>(v >> shift));
 }
@@ -143,7 +132,7 @@ vl::Effects outcome(const sh2::RunResult& run, const std::vector<Watched>& watch
             if (w.before[i] != w.memory[i]) lane_kit::add_change(changed, std::format("{:08x}={:02x}", w.base + i, w.memory[i]));
     std::vector<std::string> io;
     for (const sh2::BusAccess& x : run.io) {
-        if (!lane_kit::add_line(io, std::format("{} {:x} {:x}", x.text(), x.address, x.value))) break;
+        if (!lane_kit::add_line(io, lane_kit::io_line(x.text(), x.address, x.value))) break;
     }
     return {vl::Effect(run.exit()), vl::Effect(std::move(results)), vl::Effect(std::move(saved)), vl::Effect(std::move(status)),
             vl::Effect(std::move(changed)), vl::Effect(std::move(io))};
@@ -207,7 +196,7 @@ vl::Effects effects_68k(const formats::sega32x::Rom& rom, std::uint32_t entry, c
     }
     std::vector<std::string> io;
     for (const emulate::m68k::BusAccess& x : run.io) {
-        if (!lane_kit::add_line(io, std::format("{} {:x} {:x}", x.text(), x.address, x.value))) break;
+        if (!lane_kit::add_line(io, lane_kit::io_line(x.text(), x.address, x.value))) break;
     }
     return {vl::Effect(run.exit()), vl::Effect(std::move(results)), vl::Effect(std::move(saved)), vl::Effect(std::move(status)),
             vl::Effect(std::move(changed)), vl::Effect(std::move(io))};
@@ -247,7 +236,6 @@ vl::Effects sega32x_effects(const stdfs::path& path, std::uint32_t entry, const 
     return outcome(run, watched);
 }
 
-vl::Written sega32x_written_by(const stdfs::path& module, const stdfs::path& out) { return written_of(source::console_writer::reconstruct("sega32x", module, out)); }
 
 // ---- the Saturn --------------------------------------------------------------------------------------------------------
 
@@ -292,7 +280,6 @@ vl::Effects saturn_effects(const stdfs::path& path, std::uint32_t entry, const v
     return outcome(run, watched);
 }
 
-vl::Written saturn_written_by(const stdfs::path& module, const stdfs::path& out) { return written_of(source::console_writer::reconstruct("saturn", module, out)); }
 
 }  // namespace sh2_lane_detail
 
@@ -320,7 +307,7 @@ vl::ImageLaneSpec sega32x_lane_spec() {
     spec.effects = d::sega32x_effects;
     spec.what = places();
     spec.start = start_text;
-    spec.writer = d::sega32x_written_by;
+    spec.writer = lane_kit::console_writer_for("sega32x");
     spec.key_digits = 8;
     return spec;
 }
@@ -334,7 +321,7 @@ vl::ImageLaneSpec saturn_lane_spec() {
     spec.effects = d::saturn_effects;
     spec.what = places();
     spec.start = start_text;
-    spec.writer = d::saturn_written_by;
+    spec.writer = lane_kit::console_writer_for("saturn");
     spec.key_digits = 8;
     return spec;
 }

@@ -25,6 +25,7 @@
 #include "core/json.hpp"
 #include "core/process.hpp"
 #include "core/testing.hpp"
+#include "core/tools.hpp"
 #include "translate/backends/java_libc.hpp"
 #include "translate/backends/java_objects.hpp"
 #include "translate/l2.hpp"
@@ -283,8 +284,8 @@ CB_TEST("translate.java_library.a_jarray_copy_is_the_same_array", [] {
 // from the goldens here) -> java_library -> the Java back end -> javac -> the JVM, judged against the original Java.
 CB_TEST("translate.java_library.the_native_round_trip_judge_gives_the_expected_verdict", [] {
     const stdfs::path jdk = jl_jdk_bin();
-    const std::string javac_text = cb::env::get("CB_JAVAC").value_or((jdk / "javac.exe").string());
-    const std::string java_text = cb::env::get("CB_JAVA").value_or((jdk / "java.exe").string());
+    const std::string javac_text = cb::env::get("CB_JAVAC").value_or((jdk / cb::tools::exe_name("javac")).string());
+    const std::string java_text = cb::env::get("CB_JAVA").value_or((jdk / cb::tools::exe_name("java")).string());
     std::error_code ec;
     if (!stdfs::is_regular_file(javac_text, ec) || !stdfs::is_regular_file(java_text, ec)) throw cb::testing::Skipped("needs a JDK (java and javac)");
 

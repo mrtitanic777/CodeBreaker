@@ -15,6 +15,7 @@
 //
 // The head and the rebuilt file's name are the description's.
 
+#include "core/bytes_read.hpp"
 #include "source/console_shapes.hpp"
 #include "formats/vita.hpp"
 
@@ -46,11 +47,6 @@ constexpr iw::Spelling kLocal{"L_", 6};
 constexpr iw::Spelling kData{"D_", 6};
 constexpr da::Arch kArch = da::Arch::V7A;
 constexpr unsigned kRounds = 0;   // how many times the code found may add functions through pushes in the gaps (off: the scan found too much data)
-
-std::uint32_t word_at(ByteView b, std::size_t off) {
-    return static_cast<std::uint32_t>(b[off]) | static_cast<std::uint32_t>(b[off + 1]) << 8 | static_cast<std::uint32_t>(b[off + 2]) << 16 |
-           static_cast<std::uint32_t>(b[off + 3]) << 24;
-}
 
 bool ends_flow(const da::Insn& insn) { return insn.flow == da::Flow::Jump || insn.flow == da::Flow::Return || insn.flow == da::Flow::Indirect; }
 
@@ -274,7 +270,7 @@ iw::Written write(const Description& description, const Loaded& loaded, const Va
         const std::optional<std::uint32_t> lit = literal_address(insn);
         if (!lit || *lit + 4 > image.size() || (*lit % 2) != 0 || code.contains(*lit) || words.contains(*lit)) continue;
         if (!labels.contains(*lit)) labels.emplace(*lit, kData(*lit));
-        const std::uint32_t value = word_at(image, *lit);
+        const std::uint32_t value = endian::le32(image, *lit);
         if (const auto target = program.offset_of(value & ~1u); target && line_start(*target)) {
             if (!labels.contains(*target)) labels.emplace(*target, kData(*target));
             const std::int64_t delta = static_cast<std::int64_t>(value) - static_cast<std::int64_t>(*target);

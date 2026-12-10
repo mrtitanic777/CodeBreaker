@@ -92,25 +92,13 @@ vl::Effects nds_effects(const stdfs::path& path, std::uint32_t entry, const vl::
         for (int shift = 0; shift < 32; shift += 8) saved.push_back(static_cast<std::uint8_t>(run.r[i] >> shift));
     std::vector<std::string> io;
     for (const emulate::arm::BusAccess& x : run.io) {
-        if (!lane_kit::add_line(io, std::format("{} {:x} {:x}", x.text(), x.address, x.value))) break;
+        if (!lane_kit::add_line(io, lane_kit::io_line(x.text(), x.address, x.value))) break;
     }
     std::vector<std::string> bios;
     for (const emulate::arm::BiosCall& c : run.bios) bios.push_back(c.text());
     const auto number = [](std::uint64_t v) { return vl::Effect(static_cast<std::int64_t>(v)); };
     return {vl::Effect(run.exit()), number(run.r[0]), number(run.r[1]), vl::Effect(std::move(saved)), number(run.r[13]),
             vl::Effect(std::move(changed)), vl::Effect(std::move(io)), vl::Effect(std::move(bios))};
-}
-
-vl::Written nds_written_by(const stdfs::path& module, const stdfs::path& out) {
-    const source::image_writer::Written w = source::console_writer::reconstruct("nds", module, out);
-    vl::Written r;
-    r.source = w.source;
-    r.functions = w.functions;
-    r.linked = w.linked;
-    r.notes = w.notes;
-    r.same = w.same;
-    if (w.built) r.built = *w.built;
-    return r;
 }
 
 }  // namespace nds_lane_detail
@@ -126,7 +114,7 @@ vl::ImageLaneSpec nds_lane_spec() {
     spec.effects = d::nds_effects;
     spec.what = {"end", "R0", "R1", "R4-R11", "SP", "memory changes", "hardware accesses", "BIOS calls"};
     spec.start = [](const vl::State& s) { return std::format("from R0={:08X} R1={:08X} R2={:X}", lane_kit::at(s, "a0"), lane_kit::at(s, "a1"), lane_kit::at(s, "a2")); };
-    spec.writer = d::nds_written_by;
+    spec.writer = lane_kit::console_writer_for("nds");
     spec.key_digits = 8;
     return spec;
 }

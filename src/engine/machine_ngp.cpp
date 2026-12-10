@@ -154,18 +154,6 @@ vl::Effects ngp_effects(const stdfs::path& path, std::uint32_t entry, const vl::
     return out;
 }
 
-vl::Written written_by(const stdfs::path& module, const stdfs::path& out) {
-    const source::image_writer::Written w = source::console_writer::reconstruct("ngp", module, out);
-    vl::Written r;
-    r.source = w.source;
-    r.functions = w.functions;
-    r.linked = w.linked;
-    r.notes = w.notes;
-    r.same = w.same;
-    if (w.built) r.built = *w.built;
-    return r;
-}
-
 }  // namespace ngp_lane_detail
 
 vl::ImageLaneSpec ngp_lane_spec() {
@@ -182,7 +170,7 @@ vl::ImageLaneSpec ngp_lane_spec() {
     }
     for (const char* w : {"XIX", "XIY", "XIZ", "XSP", "SR", "F'", "work RAM", "Z80 RAM", "I/O, K2GE and video memory accesses", "BIOS calls"}) spec.what.push_back(w);
     spec.start = [](const vl::State& s) { return std::format("from XWA={:X} XBC={:X} XDE={:X} XHL={:X}", d::at(s, "a"), d::at(s, "b"), d::at(s, "c"), d::at(s, "d")); };
-    spec.writer = d::written_by;
+    spec.writer = lane_kit::console_writer_for("ngp");
     return spec;
 }
 

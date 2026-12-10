@@ -9,6 +9,7 @@
 #include "core/io.hpp"
 #include "core/log.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 
 namespace cb::exact::draft {
 namespace {
@@ -23,8 +24,8 @@ constexpr std::string_view kRegisterVariables = "/* register variables";
 constexpr std::uint8_t kInt = 0xCD, kWait = 0x9B, kEsc0 = 0xD8, kNop = 0x90;
 constexpr std::uint8_t kEmulatorFirst = 0x34, kEmulatorLastEsc = 0x3B, kEmulatorSegEsc = 0x3C, kEmulatorWait = 0x3D;
 
-bool is_word(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
-bool is_lower_hex(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); }
+using cb::text::is_word;
+using cb::text::is_lower_hex;
 
 // "0x1c" or decimal digits, whole: the number (a constant in an operand).
 std::optional<std::int64_t> number_operand(std::string_view s) {

@@ -16,6 +16,7 @@
 #include "core/process.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 
 namespace cb::source::vxd::masm {
 
@@ -72,7 +73,7 @@ bool is_branch(std::string_view mnemonic) {
 
 namespace {
 
-bool is_hex_digit(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'); }
+using cb::text::is_hex_digit;
 bool is_hex_letter(char c) { return (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'); }
 
 // pushal and popal are capstone's names for what MASM calls pushad and popad.

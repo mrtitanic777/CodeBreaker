@@ -20,6 +20,7 @@
 #include "core/log.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 
 namespace cb::verify::teeth {
 
@@ -28,12 +29,8 @@ namespace {
 constexpr std::size_t kChangeWidth = 200;   // a "change" line is cut to this many bytes
 constexpr std::size_t kSurvivorsShown = 12; // survivors of the strong verdict the command lists
 
-bool is_word(char c) {
-    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
-}
-bool is_digit(char c) {
-    return c >= '0' && c <= '9';
-}
+using cb::text::is_word;
+using cb::text::is_digit;
 bool is_ident_start(char c) {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
 }

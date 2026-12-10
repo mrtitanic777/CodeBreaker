@@ -7,14 +7,15 @@
 
 #include "core/error.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 
 namespace cb::exact::draft::text {
 namespace {
 
 namespace txt = cb::text;
 
-bool is_word(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
-bool is_digit(char c) { return c >= '0' && c <= '9'; }
+using cb::text::is_word;
+using cb::text::is_digit;
 bool blank(std::string_view l) { return txt::trim(l).empty(); }
 std::size_t indent_of(std::string_view l) { return l.size() - txt::ltrim(l).size(); }
 bool has_newline(std::string_view s) { return s.find('\n') != std::string_view::npos; }

@@ -112,23 +112,11 @@ vl::Effects cdi_effects(const stdfs::path& path, std::uint32_t entry, const vl::
     for (std::size_t i = 0; i < 7; ++i) put_long(aregs, run.a[i]);
     std::vector<std::string> io;
     for (const m68k::BusAccess& x : run.io) {
-        if (!lane_kit::add_line(io, std::format("{} {:x} {:x}", x.text(), x.address, x.value))) break;
+        if (!lane_kit::add_line(io, lane_kit::io_line(x.text(), x.address, x.value))) break;
     }
     const Bytes after(bus.memory().begin(), bus.memory().end());
     return {vl::Effect(run.exit()), vl::Effect(std::move(dregs)), vl::Effect(std::move(aregs)), vl::Effect(static_cast<std::int64_t>(run.sr & 0x1F)),
             bytes_of(after, kRamFrom, kLow), bytes_of(after, kTop, 0x10000), vl::Effect(std::move(io))};
-}
-
-vl::Written written_by(const stdfs::path& module, const stdfs::path& out) {
-    const source::image_writer::Written w = source::console_writer::reconstruct("cdi", module, out);
-    vl::Written r;
-    r.source = w.source;
-    r.functions = w.functions;
-    r.linked = w.linked;
-    r.notes = w.notes;
-    r.same = w.same;
-    if (w.built) r.built = *w.built;
-    return r;
 }
 
 }  // namespace cdi_lane_detail
@@ -144,7 +132,7 @@ vl::ImageLaneSpec cdi_lane_spec() {
     spec.effects = d::cdi_effects;
     spec.what = {"end", "D registers", "A registers", "condition codes", "RAM", "stack RAM", "system calls and device accesses"};
     spec.start = [](const vl::State& s) { return std::format("from D0={:08X} A0={:06X}", d::at(s, "d0"), d::at(s, "a0")); };
-    spec.writer = d::written_by;
+    spec.writer = lane_kit::console_writer_for("cdi");
     spec.key_digits = 6;
     return spec;
 }

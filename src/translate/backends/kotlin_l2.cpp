@@ -18,7 +18,7 @@ namespace cb::translate::backends::kotlin_l2 {
 
 namespace {
 
-[[noreturn]] void decline(const std::string& why) { throw Decline(why); }
+using l2_kit::decline, l2_kit::class_type_of, l2_kit::prim_of, l2_kit::is_void;   // (l2_kit.hpp)
 
 bool has(const std::vector<std::string>& v, const char* x) { return std::find(v.begin(), v.end(), x) != v.end(); }
 
@@ -31,11 +31,8 @@ bool is_keyword(const std::string& n) {
 }
 std::string ident(const std::string& n) { return is_keyword(n) ? "`" + n + "`" : n; }
 
-const ir::ClassType* class_of(const ir::TypeP& t) { return t ? std::get_if<ir::ClassType>(&t->body) : nullptr; }
-const ir::PrimType* prim_of(const ir::TypeP& t) { return t ? std::get_if<ir::PrimType>(&t->body) : nullptr; }
-bool is_void(const ir::TypeP& t) { return !t || std::holds_alternative<ir::VoidType>(t->body); }
 bool is_string(const ir::TypeP& t) {
-    const auto* c = class_of(t);
+    const auto* c = class_type_of(t);
     return c != nullptr && c->name == "java.lang.String";
 }
 bool is_char(const ir::TypeP& t) {
@@ -85,7 +82,7 @@ std::string prim_name(ir::Prim p) {
 // The number a Java type is in arithmetic: a box is its number.
 ir::TypeP numeric_of(const ir::TypeP& t) {
     if (prim_of(t)) return t;
-    if (const auto* c = class_of(t))
+    if (const auto* c = class_type_of(t))
         if (const auto p = box_prim(c->name)) return ir::prim_type(*p, std::nullopt, *p == ir::Prim::U16 ? std::optional<ir::CharEncoding>(ir::CharEncoding::Utf16) : std::nullopt);
     return t;
 }
@@ -157,7 +154,7 @@ private:
     std::string type_text(const ir::TypeP& t) {
         if (is_void(t)) return "Unit";
         if (const auto* p = prim_of(t)) return prim_name(p->prim);
-        if (const auto* c = class_of(t)) {
+        if (const auto* c = class_type_of(t)) {
             if (const auto b = box_prim(c->name)) return prim_name(*b);
             std::string name;
             if (c->name == "java.lang.String") name = "String";
@@ -203,7 +200,7 @@ private:
         }
         std::vector<std::string> supers;
         std::string base_ctor;
-        if (const auto* e = class_of(c->extends); e != nullptr && e->name != "java.lang.Object" && kind == "class") {
+        if (const auto* e = class_type_of(c->extends); e != nullptr && e->name != "java.lang.Object" && kind == "class") {
             const ir::ClassDecl* base = classes_.count(e->name) ? classes_.at(e->name) : nullptr;
             supers.push_back(type_text(c->extends));
             base_ctor = base != nullptr ? "" : "()";   // (a library base class is built by its no-argument constructor when this class has no constructor of its own)
@@ -215,7 +212,7 @@ private:
         });
         if (!supers.empty() && kind == "class") {
             head += " : " + text::join(supers, ", ");
-            if (!has_ctor && !supers.empty() && class_of(c->extends) && class_of(c->extends)->name != "java.lang.Object") head += "()";
+            if (!has_ctor && !supers.empty() && class_type_of(c->extends) && class_type_of(c->extends)->name != "java.lang.Object") head += "()";
         } else if (!supers.empty()) {
             head += " : " + text::join(supers, ", ");
         }
@@ -410,8 +407,8 @@ private:
             const std::string kind = call->kind.value_or("");
             const std::string args = args_text(call->args, call->sym);
             if (kind.starts_with("this")) delegate = " : this(" + args + ")";
-            else if (!kind.ends_with(":implicit") || (class_of(c.extends) && class_of(c.extends)->name != "java.lang.Object")) {
-                const auto* e = class_of(c.extends);
+            else if (!kind.ends_with(":implicit") || (class_type_of(c.extends) && class_type_of(c.extends)->name != "java.lang.Object")) {
+                const auto* e = class_type_of(c.extends);
                 if (e != nullptr && e->name != "java.lang.Object") delegate = " : super(" + args + ")";
             }
         }
@@ -431,7 +428,7 @@ private:
         std::vector<ir::TypeP> supers = c.implements;
         if (c.extends) supers.push_back(c.extends);
         for (const ir::TypeP& t : supers) {
-            const auto* k = class_of(t);
+            const auto* k = class_type_of(t);
             if (k == nullptr || !classes_.count(k->name)) continue;
             const ir::ClassDecl& base = *classes_.at(k->name);
             for (const ir::Node* m : base.members)
@@ -902,7 +899,7 @@ private:
     std::string anonymous_class(ir::Node* n, const ir::New& nw) {
         const auto* ac = ir::get<ir::ClassDecl>(nw.body);
         if (ac == nullptr) decline("an anonymous class that is not a class");
-        const auto* base = class_of(ac->extends ? ac->extends : n->type);
+        const auto* base = class_type_of(ac->extends ? ac->extends : n->type);
         if (base == nullptr) decline("an anonymous class of no base type");
         const auto known = classes_.find(base->name);
         const bool interface_base = known != classes_.end() ? known->second->kind.value_or("") == "interface" : !ac->extends || !ac->implements.empty();
@@ -933,7 +930,6 @@ private:
         const std::string args = args_text(nw.args, nw.sym);
         return "object : " + type_text(ac->extends ? ac->extends : n->type) + (interface_base ? std::string() : "(" + args + ")") + " {\n" + members + std::string(static_cast<std::size_t>(depth_) * 2, ' ') + "}";
     }
-
 
     // the statements of a lambda's block, one level in, as a text; the value of its last `return` is the last line
     std::string lambda_lines(const ir::Lambda& lam, std::string& value) {
@@ -996,7 +992,7 @@ private:
     }
 
     std::string lambda(ir::Node* n, const ir::Lambda& lam) {
-        if (const auto* k = class_of(n->type); k != nullptr && classes_.count(k->name) && !fun_capable(*classes_.at(k->name)))
+        if (const auto* k = class_type_of(n->type); k != nullptr && classes_.count(k->name) && !fun_capable(*classes_.at(k->name)))
             decline("a lambda for the interface " + k->name + " (Kotlin's fun interface has one abstract member and no super interface)");
         std::string ps;
         for (const ir::Node* pn : lam.params) ps += std::string(ps.empty() ? "" : ", ") + ident(ir::get<ir::Param>(pn)->sym->name);
@@ -1008,7 +1004,7 @@ private:
     }
 
     std::string method_ref(ir::Node* n, const ir::MethodRef& m) {
-        if (const auto* k = class_of(n->type); k != nullptr && classes_.count(k->name) && !fun_capable(*classes_.at(k->name)))
+        if (const auto* k = class_type_of(n->type); k != nullptr && classes_.count(k->name) && !fun_capable(*classes_.at(k->name)))
             decline("a method reference for the interface " + k->name + " (Kotlin's fun interface has one abstract member and no super interface)");
         const RefCall r = method_ref_call(m);
         return type_text(n->type) + " { " + (r.params.empty() ? std::string() : r.params + " -> ") + r.call + " }";
@@ -1034,7 +1030,7 @@ private:
         }
         if (ir::is<ir::Super>(n)) return "super";
         if (ir::is<ir::TypeName>(n)) {
-            const auto* c = class_of(n->type);
+            const auto* c = class_type_of(n->type);
             if (c == nullptr) decline("a type used as a value");
             return c->name.starts_with("java.lang.") && c->name.find('.', 10) == std::string::npos ? c->name.substr(10) : c->name;
         }
@@ -1050,7 +1046,7 @@ private:
         if (const auto* nw = ir::get<ir::New>(n)) {
             if (nw->body != nullptr) return anonymous_class(n, *nw);
             if (nw->outer != nullptr) decline("an inner class made from its outer instance");
-            const auto* k = class_of(n->type);
+            const auto* k = class_type_of(n->type);
             if (k == nullptr) decline("a new of something that is not a class");
             std::string name = type_text(n->type);
             return name + "(" + args_text(nw->args, nw->sym) + ")";
@@ -1083,7 +1079,7 @@ private:
 
     std::string part_text(ir::Node* part) {
         const ir::TypeP t = strip(part)->type;
-        if (is_char(t) || is_string(t) || is_bool(numeric_of(t)) || is_numeric(numeric_of(t)) || class_of(t)) return expr(part);
+        if (is_char(t) || is_string(t) || is_bool(numeric_of(t)) || is_numeric(numeric_of(t)) || class_type_of(t)) return expr(part);
         return expr(part);
     }
 
@@ -1167,7 +1163,7 @@ private:
             if (name == "toLowerCase" && argc == 0) return target + ".lowercase()";
             if (name == "isEmpty") return target + ".isEmpty()";
             if (name == "split") decline("String.split (Kotlin's split gives a List and keeps the trailing empty strings Java drops)");
-            if ((name == "indexOf" || name == "lastIndexOf") && argc >= 1 && !(c.args[0]->type && class_of(c.args[0]->type) != nullptr)) decline("String." + name + " of a character code (Kotlin's takes a Char)");
+            if ((name == "indexOf" || name == "lastIndexOf") && argc >= 1 && !(c.args[0]->type && class_type_of(c.args[0]->type) != nullptr)) decline("String." + name + " of a character code (Kotlin's takes a Char)");
         }
         if (owner == "java.lang.Double" && c.sym->is_static && argc == 1) {
             if (name == "isNaN") return "(" + arg(0) + ").isNaN()";

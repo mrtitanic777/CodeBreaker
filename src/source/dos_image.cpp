@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <format>
 
+#include "core/bytes_read.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
 
@@ -13,7 +14,6 @@ namespace dos = cb::formats::dos;
 
 namespace {
 
-std::uint16_t word_at(ByteView image, std::size_t at) { return static_cast<std::uint16_t>(image[at] | (image[at + 1] << 8)); }
 
 bool is_prefix_byte(std::uint8_t b) {
     return b == 0x26 || b == 0x2E || b == 0x36 || b == 0x3E || b == 0x64 || b == 0x65 || b == 0x66 || b == 0x67 || b == 0xF0 ||
@@ -63,7 +63,7 @@ DosImage::DosImage(const dos::Program& program, std::string name, const symbols:
     for (const std::uint32_t a : program.relocations) relocated_.insert(a - program.base);
     std::set<std::uint32_t> segs;
     for (const std::uint32_t a : relocated_)
-        if (a + 2 <= image_.size()) segs.insert((word_at(image_, a) - load) & 0xFFFF);
+        if (a + 2 <= image_.size()) segs.insert((endian::le16(image_, a) - load) & 0xFFFF);
     // a program with a header of its own (a driver may be linked as one too), or bytes as they load
     flat_ = !(program.kind != dos::Kind::Com && !program.spans.empty() && program.spans[0].label == "program");
     if (!flat_) {
@@ -232,7 +232,7 @@ std::string DosImage::seg_name(std::uint32_t value) const {
     return std::format("seg S{:04X}{}", base, value != base ? std::format(" + {}", value - base) : std::string());
 }
 
-std::string DosImage::segment_at(std::uint32_t at) const { return seg_name((word_at(image_, at) - dos::kLoadSegment) & 0xFFFF); }
+std::string DosImage::segment_at(std::uint32_t at) const { return seg_name((endian::le16(image_, at) - dos::kLoadSegment) & 0xFFFF); }
 
 std::optional<std::string> DosImage::mnemonic(std::uint32_t at) const {
     const Instruction& i = ins_.at(at);

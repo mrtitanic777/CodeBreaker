@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "core/fs.hpp"
+#include "core/tools.hpp"
 #include "java/jar.hpp"
 #include "java/probe.hpp"
 
@@ -20,7 +21,7 @@ frontend::DumpTools dump_tools(const cb::config::Config& config, const JavaData&
     frontend::DumpTools tools;
     if (const std::optional<stdfs::path> java = find_java(config)) {
         tools.java = *java;
-        const stdfs::path sibling = java->parent_path() / "javac.exe";
+        const stdfs::path sibling = java->parent_path() / cb::tools::exe_name("javac");
         std::error_code ec;
         tools.javac = stdfs::is_regular_file(sibling, ec) ? sibling : stdfs::path("javac");
     }

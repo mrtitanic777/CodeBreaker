@@ -22,7 +22,9 @@
 
 #include "decompile/engine/core/cpp/architecture.hh"
 #include "decompile/engine/core/cpp/sleigh_arch.hh"
-#include "decompile/engine/core/cpp/ifacedecomp.hh"
+#include "decompile/engine/core/cpp/printc.hh"
+#include "decompile/engine/core/cpp/funcdata.hh"
+#include "decompile/engine/core/cpp/graph.hh"
 
 namespace ghidra {
 

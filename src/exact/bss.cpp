@@ -9,12 +9,13 @@
 #include "core/log.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 
 namespace cb::exact::bss {
 
 namespace {
 
-bool bss_word_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
+using cb::text::is_word;
 
 std::uint16_t bss_word(ByteView b, std::size_t k) {
     if (k + 2 > b.size()) throw TruncatedError("exact bss", k, 2, b.size() > k ? b.size() - k : 0);
@@ -82,12 +83,12 @@ Proposal propose(project::Project& project, const library::Map* map) {
     for (const auto& [name, path] : bss_files(project.src(), {".c", ".h"})) {
         const std::string t = fs::read_text(path);
         for (std::size_t i = 0; i < t.size();) {
-            if (!bss_word_char(t[i])) {
+            if (!is_word(t[i])) {
                 ++i;
                 continue;
             }
             std::size_t e = i;
-            while (e < t.size() && bss_word_char(t[e])) ++e;
+            while (e < t.size() && is_word(t[e])) ++e;
             words.insert(t.substr(i, e - i));
             i = e;
         }

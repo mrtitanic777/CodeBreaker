@@ -15,6 +15,7 @@
 
 #include "core/fs.hpp"
 #include "core/text.hpp"
+#include "core/hex.hpp"
 #include "source/dialect.hpp"
 #include "source/risc_source.hpp"
 #include "base/stage_timer.hpp"
@@ -42,7 +43,7 @@ constexpr std::uint32_t kPointerMin = 0x100; // a word below this is a number, n
 using cb::formats::le32;
 
 bool printable(std::uint8_t b) { return b >= 32 && b < 127 && b != '"' && b != '\\'; }
-std::string hex8(std::uint32_t v) { return std::format("0x{:08X}", v); }
+using cb::text::hex8;
 
 // ---- the file's pieces ----------------------------------------------------------------------------------------------
 

@@ -17,6 +17,7 @@
 #include "core/fs.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 #include "source/flat_rounds.hpp"
 #include "source/vxd/masm.hpp"
 #include "source/x86_flat.hpp"
@@ -30,8 +31,8 @@ constexpr std::size_t kNone = static_cast<std::size_t>(-1);
 
 bool ident_start(char c) { return std::isalpha(static_cast<unsigned char>(c)) || c == '_' || c == '.' || c == '?' || c == '@' || c == '$' || c == '~' || c == '#'; }
 bool ident_char(char c) { return ident_start(c) || std::isdigit(static_cast<unsigned char>(c)); }
-bool is_digit(char c) { return std::isdigit(static_cast<unsigned char>(c)) != 0; }
-bool is_hex_digit(char c) { return std::isxdigit(static_cast<unsigned char>(c)) != 0; }
+using cb::text::is_digit;
+using cb::text::is_hex_digit;
 
 // ---- words ------------------------------------------------------------------------------------------------------------------
 

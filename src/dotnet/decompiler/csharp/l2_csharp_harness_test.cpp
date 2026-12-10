@@ -37,7 +37,7 @@ struct HarnessProgram {
     std::vector<stdfs::path> unit_files;   // one JSON document of Units, or a Unit, each
 };
 
-// The programs: translate/testdata/cpp03/* (Java), c_java/zoo and mix (Java), cs2cpp/* (C#).
+// The programs: translate/testdata/cpp03/* (Java), c_java/zoo and mix (Java), csharp_programs/* (C#).
 std::vector<HarnessProgram> harness_programs() {
     std::vector<HarnessProgram> out;
     const stdfs::path base = cb::testing::data_path("translate/testdata");
@@ -57,7 +57,7 @@ std::vector<HarnessProgram> harness_programs() {
     };
     for (const stdfs::path& d : folders(base / "cpp03")) out.push_back({d.filename().string(), "java", numbered(d / "units")});
     for (const char* n : {"zoo", "mix"}) out.push_back({n, "java", {base / "c_java" / n / "units.l2.json"}});
-    for (const stdfs::path& d : folders(base / "cs2cpp")) out.push_back({"cs_" + d.filename().string(), "csharp", numbered(d / "units")});
+    for (const stdfs::path& d : folders(base / "csharp_programs")) out.push_back({"cs_" + d.filename().string(), "csharp", numbered(d / "units")});
     return out;
 }
 
