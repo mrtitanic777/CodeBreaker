@@ -53,11 +53,11 @@ stdfs::path trt_source() { return cb::testing::data_path("java/testdata/source")
 
 // testdata/convert.golden.json: the recorded convert() result on testdata/source with the same fake translator, three configurations:
 // the file set (a sha256 of each file's text; the report folder by name only), the progress lines, and the summary.
-// CB_REGOLD_CONVERT=1 writes the golden from what convert() makes now (after a deliberate change to the runtime or the emitter),
+// CB_REGOLD=1 writes the golden from what convert() makes now (after a deliberate change to the runtime or the emitter),
 // to review by its diff; the checks are then skipped.
 CB_TEST("java.transpile.convert_matches_golden", [] {
     Json golden = cb::json::load(cb::testing::data_path("java/testdata/convert.golden.json"));
-    const bool regold = cb::env::flag("CB_REGOLD_CONVERT");
+    const bool regold = cb::testing::regold_requested();
     TrWorld world;
     for (Json& config : golden) {
         const std::string name = config["name"].get<std::string>();

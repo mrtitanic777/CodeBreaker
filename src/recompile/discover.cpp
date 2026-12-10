@@ -5,6 +5,7 @@
 #include <format>
 #include <string_view>
 
+#include "core/bytes_read.hpp"
 #include "core/cli.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
@@ -23,11 +24,6 @@ constexpr auto kPrologue = std::to_array<std::string_view>({"mflr", "stwu", "stw
 
 // the extended opcodes (opcode 19) that end a run: bclr, bcctr, rfid
 constexpr auto kRunEnders = std::to_array<std::uint32_t>({16, 528, 18});
-
-std::uint32_t word_in(ByteView bytes, std::size_t offset) {
-    return (static_cast<std::uint32_t>(bytes[offset]) << 24) | (static_cast<std::uint32_t>(bytes[offset + 1]) << 16) |
-           (static_cast<std::uint32_t>(bytes[offset + 2]) << 8) | bytes[offset + 3];
-}
 
 // Whether an address lies strictly inside a function of known size (not at its start).
 bool inside_known(const Functions& known, std::uint32_t address) {
@@ -54,7 +50,7 @@ bool plausible_start(Disassembler& dis, const Image& image, std::uint32_t addres
     if (std::ranges::find(kPrologue, rows.front().mnemonic) != kPrologue.end()) return true;
     if (offset >= kWord) {
         // the word before ends a function: blr, bctr, padding, or a plain branch
-        const std::uint32_t before = word_in(image.code, offset - kWord);
+        const std::uint32_t before = endian::be32(image.code, offset - kWord);
         return before == 0 || before == kBlr || before == kBctr || (before >> 26 == 18 && !(before & 3));
     }
     return false;
@@ -65,7 +61,7 @@ std::vector<std::uint32_t> from_pointers(const Image& image, Disassembler& dis, 
     for (const Image::Section& section : image.sections) {
         if (!is_data_section(section)) continue;
         for (std::size_t o = 0; o + kWord <= section.bytes.size(); o += kWord) {
-            const std::uint32_t address = word_in(section.bytes, o);
+            const std::uint32_t address = endian::be32(section.bytes, o);
             if (unclaimed(image, known, address) && plausible_start(dis, image, address)) found.insert(address);
         }
     }
@@ -76,7 +72,7 @@ std::vector<std::uint32_t> from_constants(const Image& image, Disassembler& dis,
     std::array<std::optional<std::uint32_t>, 32> high;   // register -> the value its last lis gave it
     std::set<std::uint32_t> found;
     for (std::size_t o = 0; o + kWord <= image.code.size(); o += kWord) {
-        const std::uint32_t w = word_in(image.code, o);
+        const std::uint32_t w = endian::be32(image.code, o);
         const std::uint32_t op = w >> 26, rd = (w >> 21) & 31, ra = (w >> 16) & 31, imm = w & 0xFFFF;
         std::uint32_t address;
         if (op == 15 && ra == 0) {   // lis rD, imm
@@ -139,7 +135,7 @@ Discovery discover(const Image& image, Disassembler& dis, const Options& options
         const std::uint32_t size = funcs[start];
         const std::uint64_t end = size ? std::min<std::uint64_t>(std::uint64_t{start} + size, hi) : std::min<std::uint64_t>(hi, std::uint64_t{start} + kMaxRunWithoutRecord);
         for (std::uint64_t at = start; at + kWord <= end && at - lo + kWord <= image.code.size(); at += kWord) {
-            const std::uint32_t w = word_in(image.code, static_cast<std::size_t>(at - lo));
+            const std::uint32_t w = endian::be32(image.code, static_cast<std::size_t>(at - lo));
             const std::uint32_t op = w >> 26;
             if (op == 18) {
                 std::int64_t displacement = w & 0x03FFFFFC;

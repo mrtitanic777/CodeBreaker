@@ -10,6 +10,7 @@
 #include "core/json.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 #include "exact/aim.hpp"
 #include "exact/batch.hpp"
 #include "exact/compare.hpp"
@@ -100,7 +101,7 @@ BindProfile bind_read_profile(const toolchain::Locations& locations, std::string
 
 // Does a line of `source` begin `extern ` and name `name` as a word?
 bool bind_declares(std::string_view source, std::string_view name) {
-    const auto word = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; };
+    const auto word = cb::text::is_word;
     for (const std::string_view line : cb::text::lines(source)) {
         if (!line.starts_with("extern ")) continue;
         for (std::size_t at = line.find(name); at != std::string_view::npos; at = line.find(name, at + 1))

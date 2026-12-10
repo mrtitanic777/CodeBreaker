@@ -28,16 +28,6 @@ Bytes block() {
 
 const Machine kSpectrum{.ports = {{0xFE, "ULA"}}, .names = {{0x5C08, "LAST_K"}}};
 
-std::string golden(std::string_view name) {
-    return text::replace_all(fs::read_text(testing::data_path("source/testdata/writers/" + std::string(name))), "\r\n", "\n");
-}
-
-// The text the writer wrote against the golden file. (CB_UPDATE_GOLDEN=1 writes the file instead, to be read through before it is checked in.)
-void check_golden(std::string_view name, const std::string& actual) {
-    if (env::flag("CB_UPDATE_GOLDEN")) fs::write_file(testing::data_path("source/testdata/writers/" + std::string(name)), as_bytes(actual));
-    CB_CHECK_EQ(actual, golden(name));
-}
-
 CB_TEST("source.z80_writer.the_block_comes_back_as_source_that_builds_the_same_bytes", [] {
     fs::ScopedTempDir dir("cb_z80");
     const Bytes image = block();
@@ -50,13 +40,13 @@ CB_TEST("source.z80_writer.the_block_comes_back_as_source_that_builds_the_same_b
     CB_CHECK_EQ(r.image_bytes, 0x40u);
     CB_CHECK(r.source == dir.path() / "demo.asm");
     CB_CHECK(r.built_image && *r.built_image == image);
-    check_golden("z80.golden.asm", fs::read_text(r.source));
+    testing::check_writer_golden("z80.golden.asm", fs::read_text(r.source));
 });
 
 CB_TEST("source.z80_writer.the_golden_names_what_the_code_touches", [] {
     // Read for what it says: the machine's port and system variable are defined and used by name, the entry keeps its name, a pointer
     // loaded into HL is a data label, the bytes after code that the flow does not reach are data.
-    const std::string text = golden("z80.golden.asm");
+    const std::string text = testing::writer_golden("z80.golden.asm");
     for (const char* line : {"; ZX Spectrum demo", "; 64 bytes at $8000", "ULA              EQU $FE", "LAST_K           EQU $5C08", "        ORG $8000",
                              "start:", "        CALL sub_8010", "        LD HL,D_8020", "        OUT (ULA),A", "        JP start", "sub_8010:",
                              "        LD (LAST_K),A", "D_8020:", "        DEFB \"HELLO\"", "        DEFS 27,$00"}) {

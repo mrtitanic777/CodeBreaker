@@ -18,6 +18,7 @@
 #include "core/json.hpp"
 #include "core/process.hpp"
 #include "core/testing.hpp"
+#include "core/tools.hpp"
 #include "java/frontend.hpp"
 #include "java/jar.hpp"
 #include "translate/l2.hpp"
@@ -35,7 +36,7 @@ struct LlJdk {
 std::optional<LlJdk> ll_jdk() {
     const std::optional<stdfs::path> java = cb::java::jar::find_java({});
     if (!java) return std::nullopt;
-    stdfs::path javac = java->parent_path() / "javac.exe";
+    stdfs::path javac = java->parent_path() / cb::tools::exe_name("javac");
     std::error_code ec;
     if (!stdfs::is_regular_file(javac, ec)) javac = java->parent_path() / "javac";
     if (!stdfs::is_regular_file(javac, ec)) return std::nullopt;

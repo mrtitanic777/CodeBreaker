@@ -15,6 +15,7 @@
 #include "core/fs.hpp"
 #include "core/log.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 #include "platforms/decoder.hpp"
 
 namespace cb::source::vxd::idiom {
@@ -28,7 +29,7 @@ constexpr std::uint32_t kHighLinearAlias = 0x80000000;   // a fix-up target in t
 constexpr std::uint32_t kOffsetMask = 0x7FFFFFFF;
 constexpr std::string_view kAliasText = " + 80000000h";
 
-bool is_hex_digit(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'); }
+using cb::text::is_hex_digit;
 bool is_word_char(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
 
 const le::InternalFixup* internal_at(const Emission& code, const Place& at) {

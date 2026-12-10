@@ -17,6 +17,8 @@ namespace cb::translate::backends::vbnet_l2 {
 
 namespace {
 
+using l2_kit::decline, l2_kit::has_mod, l2_kit::class_type_of, l2_kit::prim_of;   // (l2_kit.hpp)
+
 // VB operator precedence (higher binds tighter).
 constexpr int kOr = 0, kAnd = 1, kNot = 2, kCmp = 3, kShift = 4, kConcat = 5, kAdd = 6, kMod = 7, kIntDiv = 8, kMul = 9, kNeg = 10, kPow = 11, kAtom = 12;
 
@@ -25,8 +27,6 @@ struct Ex {
     int prec = kAtom;
     std::string at(int min) const { return prec >= min ? code : "(" + code + ")"; }
 };
-
-[[noreturn]] void decline(const std::string& why) { throw Decline(why); }
 
 bool is_keyword(const std::string& n) {
     static const std::set<std::string> words = {
@@ -44,15 +44,12 @@ bool is_keyword(const std::string& n) {
 }
 std::string ident(const std::string& n) { return is_keyword(n) ? "[" + n + "]" : n; }
 
-const ir::ClassType* class_type_of(const ir::TypeP& t) { return t ? std::get_if<ir::ClassType>(&t->body) : nullptr; }
-const ir::PrimType* prim_of(const ir::TypeP& t) { return t ? std::get_if<ir::PrimType>(&t->body) : nullptr; }
 bool is_string_name(const std::string& n) { return n == "java.lang.String" || n == "System.String"; }
 bool is_string(const ir::TypeP& t) {
     const auto* c = class_type_of(t);
     return c != nullptr && is_string_name(c->name);
 }
 bool integral(ir::Prim p) { return p != ir::Prim::Bool && p != ir::Prim::F32 && p != ir::Prim::F64 && p != ir::Prim::F80; }
-bool has_mod(const std::vector<std::string>& mods, const char* m) { return std::find(mods.begin(), mods.end(), m) != mods.end(); }
 
 // Java's library exceptions as .NET's.
 std::string java_exception(const std::string& n) {

@@ -137,18 +137,6 @@ vl::Effects effects(pp::Console console, const stdfs::path& path, std::uint32_t 
             vl::Effect(std::move(saved)), vl::Effect(std::move(changed)), vl::Effect(std::move(io))};
 }
 
-vl::Written written_by(std::string_view console, const stdfs::path& module, const stdfs::path& out) {
-    const source::image_writer::Written w = source::console_writer::reconstruct(console, module, out);
-    vl::Written r;
-    r.source = w.source;
-    r.functions = w.functions;
-    r.linked = w.linked;
-    r.notes = w.notes;
-    r.same = w.same;
-    if (w.built) r.built = *w.built;
-    return r;
-}
-
 }  // namespace gekko_lane_detail
 
 namespace d = gekko_lane_detail;
@@ -164,7 +152,7 @@ vl::ImageLaneSpec gekko_lane_spec(std::string_view console_name) {
     spec.effects = [console](const stdfs::path& path, std::uint32_t entry, const vl::State& state) { return d::effects(console, path, entry, state); };
     spec.what = {"end", "r3", "r4", "f1", "f1 (second half)", "r1", "r14-r31", "memory changes", "hardware accesses"};
     spec.start = [](const vl::State& s) { return std::format("from r3={:08X} r4={:08X} r5={:X}", d::at(s, "r3"), d::at(s, "r4"), d::at(s, "r5")); };
-    spec.writer = [name = std::string(console_name)](const stdfs::path& module, const stdfs::path& out) { return d::written_by(name, module, out); };
+    spec.writer = lane_kit::console_writer_for(std::string(console_name));
     spec.key_digits = 8;
     return spec;
 }

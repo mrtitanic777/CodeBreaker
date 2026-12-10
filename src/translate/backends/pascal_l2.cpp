@@ -21,6 +21,8 @@ namespace cb::translate::backends::pascal_l2 {
 
 namespace {
 
+using l2_kit::decline, l2_kit::has_mod, l2_kit::class_type_of, l2_kit::prim_of;   // (l2_kit.hpp)
+
 // Pascal operator precedence (higher binds tighter): relational, additive (+ - or xor), multiplicative (* / div mod and shl shr), unary (not -), atom.
 constexpr int kRel = 1, kAdd = 2, kMul = 3, kUnary = 4, kAtom = 5;
 
@@ -29,9 +31,6 @@ struct Ex {
     int prec = kAtom;
     std::string at(int min) const { return prec >= min ? code : "(" + code + ")"; }
 };
-
-[[noreturn]] void decline(const std::string& why) { throw Decline(why); }
-
 
 // Names Pascal reserves or the runtime library defines that a program's own local names must not shadow (compared in lower case: Pascal ignores case).
 bool is_reserved(const std::string& name) {
@@ -56,9 +55,6 @@ std::string sanitized(const std::string& qname) {
     for (const char c : qname) out += (std::isalnum(static_cast<unsigned char>(c)) || c == '_') ? c : '_';
     return out;
 }
-
-const ir::ClassType* class_type_of(const ir::TypeP& t) { return t ? std::get_if<ir::ClassType>(&t->body) : nullptr; }
-const ir::PrimType* prim_of(const ir::TypeP& t) { return t ? std::get_if<ir::PrimType>(&t->body) : nullptr; }
 
 bool is_string_name(const std::string& n) { return n == "java.lang.String" || n == "System.String" || n == "string"; }
 bool is_string(const ir::TypeP& t) {
@@ -1107,8 +1103,6 @@ private:
         }
         return false;
     }
-
-    static bool has_mod(const std::vector<std::string>& mods, const char* m) { return std::find(mods.begin(), mods.end(), m) != mods.end(); }
 
     void begin_routine(const Cls& k, const std::string& where, bool function) {
         r_ = Routine{};

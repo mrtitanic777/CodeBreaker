@@ -10,16 +10,17 @@
 #include "core/fs.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 #include "port/asm16.hpp"
 
 namespace cb::port::asm16 {
 
 namespace {
 
-bool is_word(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
+using cb::text::is_word;
 bool is_name_start(char c) { return std::isalpha(static_cast<unsigned char>(c)) || c == '_' || c == '$' || c == '@' || c == '?'; }
 bool is_name_char(char c) { return is_word(c) || c == '$' || c == '@' || c == '?'; }
-bool is_digit(char c) { return c >= '0' && c <= '9'; }
+using cb::text::is_digit;
 bool is_hex(char c) { return is_digit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'); }
 
 std::size_t skip_space(std::string_view s, std::size_t i) {

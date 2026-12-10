@@ -14,6 +14,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include "core/bytes_read.hpp"
 #include "core/capstone_api.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
@@ -237,10 +238,6 @@ void sig_walk(const platforms::Decoder& decoder, ByteView code, std::uint64_t ad
             at = next;
         }
     }
-}
-
-std::uint32_t u32_le(ByteView b, std::size_t at) {
-    return static_cast<std::uint32_t>(b[at]) | (static_cast<std::uint32_t>(b[at + 1]) << 8) | (static_cast<std::uint32_t>(b[at + 2]) << 16) | (static_cast<std::uint32_t>(b[at + 3]) << 24);
 }
 
 // Collects signals with one id per (type, value), the highest confidence of each link.
@@ -538,7 +535,7 @@ std::vector<NamedObject> named_objects(ByteView data) {
         const ByteView code = image.section_data(*section.section);
         for (std::size_t i = 0; i + 6 <= code.size(); ++i)
             if (code[i] == 0xFF && code[i + 1] == 0x25)
-                if (const auto hit = slots.find(u32_le(code, i + 2)); hit != slots.end()) thunks.emplace(section.va + i, hit->second);
+                if (const auto hit = slots.find(endian::le32(code, i + 2)); hit != slots.end()) thunks.emplace(section.va + i, hit->second);
     }
     // Each call is read from the decoded instructions: the name is the API's own argument, from a push of the address or of a register holding it.
     std::set<std::tuple<SignalType, Direction, std::string>> seen;
@@ -884,7 +881,7 @@ std::optional<Signals> build_signals(const Board& board, const Index& index, con
                         for (const formats::pe::ExportSymbol& e : image.export_table().symbols)
                             if (!e.forward && e.rva != 0) addresses.push_back(image_base + e.rva);
                     for (const std::uint64_t rva : image.base_relocs())
-                        if (const auto bytes = image.read_rva(rva, 4)) addresses.push_back(u32_le(*bytes, 0));
+                        if (const auto bytes = image.read_rva(rva, 4)) addresses.push_back(endian::le32(*bytes, 0));
                     for (const auto& section : image.code_sections()) {
                         const ByteView code = image.section_data(*section.section);
                         std::vector<std::uint32_t> starts;

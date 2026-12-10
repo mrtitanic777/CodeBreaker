@@ -3,6 +3,7 @@
 
 #include <format>
 
+#include "core/bytes_read.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
 
@@ -36,11 +37,6 @@ const SparePositions& positions(SpareLayout layout) {
         case SpareLayout::BigBlock: return big_block;
     }
     return small_block;
-}
-
-std::uint32_t load_u32(ByteView v, std::size_t at) {
-    return static_cast<std::uint32_t>(v[at]) | static_cast<std::uint32_t>(v[at + 1]) << 8 | static_cast<std::uint32_t>(v[at + 2]) << 16 |
-           static_cast<std::uint32_t>(v[at + 3]) << 24;
 }
 
 void check_page(ByteView data, ByteView spare) {
@@ -112,7 +108,7 @@ std::uint32_t page_ecc(ByteView data, ByteView spare) {
                 source = spare;
                 at = 0;
             }
-            word = ~load_u32(source, at);
+            word = ~endian::le32(source, at);
             at += 4;
         }
         val ^= word & 1;

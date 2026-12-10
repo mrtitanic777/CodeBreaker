@@ -13,9 +13,19 @@
 
 #include <filesystem>
 #include <optional>
+#include <string>
 #include <string_view>
 
 namespace cb::tools {
+
+// The file name of a program on this machine: `stem` with .exe on Windows, `stem` alone elsewhere (exe_name("javac")).
+inline std::string exe_name(std::string_view stem) {
+#ifdef _WIN32
+    return std::string(stem) + ".exe";
+#else
+    return std::string(stem);
+#endif
+}
 
 // A program of `name` on the PATH (name.exe on Windows).
 std::optional<std::filesystem::path> on_path(std::string_view name);

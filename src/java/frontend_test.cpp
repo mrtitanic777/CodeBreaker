@@ -17,6 +17,7 @@
 #include "core/json.hpp"
 #include "core/process.hpp"
 #include "core/testing.hpp"
+#include "core/tools.hpp"
 #include "java/jar.hpp"
 #include "translate/l2.hpp"
 
@@ -109,7 +110,7 @@ CB_TEST("java.frontend.javac_runs_and_what_it_lowers_matches_the_golden", [] {
     // the JDK: the java the decompiler finds, and javac beside it
     const std::optional<std::filesystem::path> java = java::jar::find_java({});
     if (!java) throw cb::testing::Skipped("needs a JDK (java) the decompiler can find");
-    std::filesystem::path javac = java->parent_path() / "javac.exe";
+    std::filesystem::path javac = java->parent_path() / cb::tools::exe_name("javac");
     std::error_code ec;
     if (!std::filesystem::is_regular_file(javac, ec)) throw cb::testing::Skipped("needs javac beside java");
     fs::ScopedTempDir dir{"cb-frontend"};

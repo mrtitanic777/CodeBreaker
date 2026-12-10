@@ -8,6 +8,7 @@
 #include "core/capstone_api.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 
 namespace cb::source::x86_flat {
 namespace {
@@ -19,7 +20,7 @@ constexpr std::array<std::string_view, 24> kRegisters = {"eax", "ecx", "edx", "e
                                                          "sp",  "bp",  "si",  "di",  "al",  "cl",  "dl",  "bl",  "ah", "ch", "dh", "bh"};
 
 bool hex_digit(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); }
-bool decimal_digit(char c) { return c >= '0' && c <= '9'; }
+using cb::text::is_digit;
 
 }  // namespace
 
@@ -116,7 +117,7 @@ std::optional<TrailingNumber> trailing_number(std::string_view t) {
         hex = true;
     } else {
         std::size_t d = t.size();
-        while (d > 0 && decimal_digit(t[d - 1])) --d;
+        while (d > 0 && is_digit(t[d - 1])) --d;
         if (d == t.size()) return std::nullopt;
         start = d;
     }

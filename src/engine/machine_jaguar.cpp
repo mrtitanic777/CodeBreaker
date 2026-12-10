@@ -104,7 +104,7 @@ vl::Effects jaguar_effects(const stdfs::path& path, std::uint32_t entry, const v
     for (std::size_t i = 0; i < 7; ++i) put_long(aregs, run.a[i]);
     std::vector<std::string> io;
     for (const m68k::BusAccess& x : run.io) {
-        if (!lane_kit::add_line(io, std::format("{} {:x} {:x}", x.text(), x.address, x.value))) break;
+        if (!lane_kit::add_line(io, lane_kit::io_line(x.text(), x.address, x.value))) break;
     }
     const Bytes after(bus.memory().begin(), bus.memory().end());
     return {vl::Effect(run.exit()),
@@ -116,18 +116,6 @@ vl::Effects jaguar_effects(const stdfs::path& path, std::uint32_t entry, const v
             bytes_of(after, kGpuRam, 0x1000),
             bytes_of(after, kDspRam, 0x2000),
             vl::Effect(std::move(io))};
-}
-
-vl::Written written_by(const stdfs::path& module, const stdfs::path& out) {
-    const source::image_writer::Written w = source::console_writer::reconstruct("jaguar", module, out);
-    vl::Written r;
-    r.source = w.source;
-    r.functions = w.functions;
-    r.linked = w.linked;
-    r.notes = w.notes;
-    r.same = w.same;
-    if (w.built) r.built = *w.built;
-    return r;
 }
 
 }  // namespace jaguar_lane_detail
@@ -143,7 +131,7 @@ vl::ImageLaneSpec jaguar_lane_spec() {
     spec.effects = d::jaguar_effects;
     spec.what = {"end", "D registers", "A registers", "condition codes", "DRAM", "stack DRAM", "GPU RAM", "DSP RAM", "Tom and Jerry accesses"};
     spec.start = [](const vl::State& s) { return std::format("from D0={:08X} A0={:06X}", d::at(s, "d0"), d::at(s, "a0")); };
-    spec.writer = d::written_by;
+    spec.writer = lane_kit::console_writer_for("jaguar");
     spec.key_digits = 6;
     return spec;
 }

@@ -10,6 +10,7 @@
 #include "build/module_internal.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 #include "formats/detect.hpp"
 #include "translate/l2.hpp"
 
@@ -298,7 +299,7 @@ std::string name_function_offsets_beside_selectors(std::string_view text,
                 } else if (token.starts_with("0x") && token.size() > 2 && token.size() <= 6) {
                     value = text::parse_int<std::uint64_t>(std::string_view(token).substr(2), 16);
                 }
-                const bool plain = !anchor.empty() && std::all_of(anchor.begin(), anchor.end(), [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; });
+                const bool plain = !anchor.empty() && std::all_of(anchor.begin(), anchor.end(), cb::text::is_word);
                 if (!value || !plain) continue;
                 const std::optional<std::string> fn = lookup(anchor, *value);
                 if (!fn) continue;
@@ -318,7 +319,7 @@ std::string name_segment_function_pointers(std::string_view text,
     // CARDFILE's dialog procedures beside FNOPEN); as the number, the loader had no fix-up to give the function's entry for.
     static constexpr std::string_view kHead = "MK_FP(", kOwn = "codebreaker_cs()";
     static constexpr std::string_view kSelectors[][2] = {{"((WORD)((DWORD)(void __far *)&", " >> 16))"}, {"((uint2)((uint4)(void __far *)&", " >> 16))"}};
-    const auto word_char = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; };
+    const auto word_char = cb::text::is_word;
     std::string out;
     std::size_t from = 0;
     while (true) {

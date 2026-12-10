@@ -52,11 +52,11 @@ int layer_of(std::string_view area) {
 // The area a file belongs to: its first folder, except translate's typed tree and documents, which are the L2 hub everything emits into.
 // The L2 hub lives in translate/ until it is its own folder: the typed tree and its documents, the library facade every caller writes
 // C and C++17 through (native_l2), the two back ends on the tree, and their helpers (jmodel, the Java object model the C++17 tree shares with
-// the C, Go and Rust Java writers). Together they include nothing above core.
+// the C, Go and Rust Java writers; l2_kit, the literal and tree helpers every L2 back end shares, and the one Decline). Together they include nothing above core.
 std::string area_of(std::string_view rel) {
     for (std::string_view l2 : {"translate/ir/", "translate/ir.hpp", "translate/ir.cpp", "translate/ir_index.", "translate/rewrite.", "translate/desugar.", "translate/l2.hpp", "translate/l2.cpp", "translate/native_l2.",
                                 "translate/support/", "translate/backends/c/", "translate/backends/c.hpp", "translate/backends/c.cpp",
-                                "translate/backends/cpp17_tree/", "translate/backends/jmodel."})
+                                "translate/backends/cpp17_tree/", "translate/backends/jmodel.", "translate/backends/l2_kit.", "translate/decline.hpp"})
         if (rel.starts_with(l2)) return "l2";
     return std::string(rel.substr(0, rel.find('/')));
 }

@@ -10,13 +10,14 @@
 #include "core/log.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 
 namespace cb::recompile::x360project {
 namespace stdfs = std::filesystem;
 namespace {
 
 bool is_alnum(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
-bool is_word(char c) { return is_alnum(c) || c == '_'; }
+using cb::text::is_word;
 
 std::string output_text(const Bytes& bytes) { return text::sanitize_utf8(as_text(bytes)); }
 

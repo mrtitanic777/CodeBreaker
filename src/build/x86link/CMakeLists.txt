@@ -36,6 +36,7 @@ file(GLOB CB_WLINK_LIBS CONFIGURE_DEPENDS
   "${S}/wres/c/*.cpp")
 # the linker's own build compiles these with it (INSIDE_WLINK)
 file(GLOB CB_WLINK_WITH CONFIGURE_DEPENDS "${S}/watcom/c/*.cpp" "${S}/rc/rc/c/*.cpp")
+list(REMOVE_ITEM CB_WLINK_WITH "${S}/watcom/c/leb128wr.cpp")   # (in cb_wlink_support: dwarf/dw writes LEB128 through it, and GNU ld reads each library once)
 
 set(CB_WLINK_INCLUDES
   "${S}/generated" "${S}/dwarf/dw/h" "${S}/orl/h" "${S}/orl/omf/h" "${S}/orl/elf/h" "${S}/orl/coff/h"
@@ -45,7 +46,7 @@ set(CB_WLINK_DEFINES
   _BLDVER=1300 _CYEAR=2026 _BETAVER NDEBUG __FLAT__ _CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_WARNINGS __NT__ WIN32_LEAN_AND_MEAN
   _WIN32_WINNT=0x0601 $<IF:$<EQUAL:${CMAKE_SIZEOF_VOID_P},8>,__NT_X64__,__NT_386__>)
 
-add_library(cb_wlink_support STATIC ${CB_WLINK_LIBS} "${X}/link/run_state.cpp")   # (the state of a run: every part keeps its own in it)
+add_library(cb_wlink_support STATIC ${CB_WLINK_LIBS} "${X}/link/run_state.cpp" "${S}/watcom/c/leb128wr.cpp")   # (the state of a run: every part keeps its own in it)
 add_library(cb_wlink STATIC ${CB_WLINK_SOURCES} ${CB_WLINK_WITH})
 target_link_libraries(cb_wlink PUBLIC cb_wlink_support)
 foreach(t cb_wlink_support cb_wlink)

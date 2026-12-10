@@ -86,16 +86,6 @@ Bytes smd_dump(const Bytes& rom) {
     return out;
 }
 
-std::string golden(std::string_view name) {
-    return text::replace_all(fs::read_text(testing::data_path("source/testdata/writers/" + std::string(name))), "\r\n", "\n");
-}
-
-// The text the writer wrote against the golden file. (CB_UPDATE_GOLDEN=1 writes the file instead, to be read through before it is checked in.)
-void check_golden(std::string_view name, const std::string& actual) {
-    if (env::flag("CB_UPDATE_GOLDEN")) fs::write_file(testing::data_path("source/testdata/writers/" + std::string(name)), as_bytes(actual));
-    CB_CHECK_EQ(actual, golden(name));
-}
-
 CB_TEST("source.console_writer.genesis.the_cartridge_comes_back_as_source_that_builds_the_same_rom", [] {
     fs::ScopedTempDir dir("cb_md");
     const Bytes image = cartridge();
@@ -107,13 +97,13 @@ CB_TEST("source.console_writer.genesis.the_cartridge_comes_back_as_source_that_b
     CB_CHECK_EQ(r.image_bytes, 0x1000u);
     CB_CHECK(r.source == dir.path() / "demo.asm");
     CB_CHECK(r.built && *r.built == dir.path() / "demo.built.md" && fs::read_file(*r.built) == image);
-    check_golden("genesis.golden.asm", fs::read_text(r.source));
+    testing::check_writer_golden("genesis.golden.asm", fs::read_text(r.source));
 });
 
 CB_TEST("source.console_writer.genesis.the_golden_names_what_the_code_touches", [] {
     // Read for what it says: the VDP's port by name, the vector table naming its handlers, the header's fields as data with their names,
     // a long immediate that is the start of a line is a data label, a loop to itself a local label.
-    const std::string text = golden("genesis.golden.asm");
+    const std::string text = testing::writer_golden("genesis.golden.asm");
     for (const char* line :
          {"VDP_CTRL         equ $C00004", "        org $0", "        dc.l $00FF0000  ; initial stack pointer", "        dc.l reset  ; reset", "        dc.l vblank  ; vblank",
           "        dc.l $00000000  ; bus_error", "        dc.b \"SEGA MEGA DRIVE \"  ; system", "        dc.b $12,$34  ; checksum", "reset:",

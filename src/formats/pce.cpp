@@ -4,6 +4,7 @@
 #include <bit>
 #include <format>
 
+#include "core/bytes_read.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "formats/format_builtin.hpp"
@@ -15,7 +16,6 @@ namespace {
 
 constexpr std::string_view kReader = "pce";
 
-std::uint16_t word_of(ByteView data, std::size_t at) { return static_cast<std::uint16_t>(data[at] | data[at + 1] << 8); }
 
 // The header of the image, if its size says there is one.
 std::size_t header_size_of(std::uint64_t size) {
@@ -69,7 +69,7 @@ bool probe(const std::filesystem::path& path) {
     if (!whole_banks(*size, header)) return false;
     const std::optional<Bytes> first = read_prefix(path, header + kBankSize - 10, 10);
     if (!first || first->size() < 10) return false;
-    return word_of(*first, 8) >= kResetBase;
+    return endian::le16(*first, 8) >= kResetBase;
 }
 
 const std::map<std::uint32_t, std::string>& registers_read() {

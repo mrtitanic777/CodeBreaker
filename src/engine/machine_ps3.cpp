@@ -92,18 +92,6 @@ vl::Effects effects(const stdfs::path& path, std::uint32_t entry, const vl::Stat
             vl::Effect(std::move(changed))};
 }
 
-vl::Written written_by(const stdfs::path& module, const stdfs::path& out) {
-    const source::image_writer::Written w = source::console_writer::reconstruct("ps3", module, out);
-    vl::Written r;
-    r.source = w.source;
-    r.functions = w.functions;
-    r.linked = w.linked;
-    r.notes = w.notes;
-    r.same = w.same;
-    if (w.built) r.built = *w.built;
-    return r;
-}
-
 }  // namespace ps3_lane_detail
 
 vl::ImageLaneSpec ps3_lane_spec() {
@@ -117,7 +105,7 @@ vl::ImageLaneSpec ps3_lane_spec() {
     spec.effects = d::effects;
     spec.what = {"end", "r3", "r4", "f1", "r1", "r14-r31", "memory changes"};
     spec.start = [](const vl::State& s) { return std::format("from r3={:08X} r4={:08X} r5={:X}", d::at(s, "r3"), d::at(s, "r4"), d::at(s, "r5")); };
-    spec.writer = d::written_by;
+    spec.writer = lane_kit::console_writer_for("ps3");
     spec.key_digits = 8;
     return spec;
 }

@@ -14,6 +14,7 @@
 #include <string_view>
 
 #include "core/bytes.hpp"
+#include "core/bytes_read.hpp"
 #include "core/error.hpp"
 #include "core/text.hpp"
 
@@ -44,22 +45,12 @@ T get_or_zero(ByteView d, std::uint64_t off) {
 // UNCHECKED reads: the value of the stated width and byte order at `at`. The caller has already established that the
 // bytes are inside `d` (a header whose size was tested, a record sized by its own table); nothing here tests it. Where
 // that is not so, use get / try_get / get_or_zero above (little-endian only) so a damaged file gives an error or 0.
-inline std::uint16_t le16(ByteView d, std::size_t at) { return static_cast<std::uint16_t>(d[at] | d[at + 1] << 8); }
-inline std::uint32_t le32(ByteView d, std::size_t at) {
-    return static_cast<std::uint32_t>(d[at]) | static_cast<std::uint32_t>(d[at + 1]) << 8 |
-           static_cast<std::uint32_t>(d[at + 2]) << 16 | static_cast<std::uint32_t>(d[at + 3]) << 24;
-}
-inline std::uint64_t le64(ByteView d, std::size_t at) {
-    return static_cast<std::uint64_t>(le32(d, at)) | static_cast<std::uint64_t>(le32(d, at + 4)) << 32;
-}
-inline std::uint16_t be16(ByteView d, std::size_t at) { return static_cast<std::uint16_t>(d[at] << 8 | d[at + 1]); }
-inline std::uint32_t be32(ByteView d, std::size_t at) {
-    return static_cast<std::uint32_t>(d[at]) << 24 | static_cast<std::uint32_t>(d[at + 1]) << 16 |
-           static_cast<std::uint32_t>(d[at + 2]) << 8 | d[at + 3];
-}
-inline std::uint64_t be64(ByteView d, std::size_t at) {
-    return static_cast<std::uint64_t>(be32(d, at)) << 32 | be32(d, at + 4);
-}
+using endian::le16;
+using endian::le32;
+using endian::le64;
+using endian::be16;
+using endian::be32;
+using endian::be64;
 
 // The most bytes one size field read from a file may ask for (an expanded image, a section's memory, a decompressed
 // stream). A real image is far below it; a damaged or crafted field claiming more is refused instead of allocated.

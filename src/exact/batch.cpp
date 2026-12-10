@@ -5,6 +5,7 @@
 #include <unordered_set>
 
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 
 namespace cb::exact::batch {
 namespace {
@@ -20,7 +21,7 @@ const std::unordered_set<std::string_view>& keywords() {
 
 constexpr std::string_view kSuffixMark = "__Q";
 
-bool is_word(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
+using cb::text::is_word;
 bool is_ident_start(char c) { return std::isalpha(static_cast<unsigned char>(c)) != 0 || c == '_'; }
 
 // `kw` at the start of s as a whole word (what `kw\b` matches there).

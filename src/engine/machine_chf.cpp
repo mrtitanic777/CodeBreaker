@@ -83,18 +83,6 @@ vl::Effects chf_effects(const stdfs::path& path, std::uint32_t entry, const vl::
             vl::Effect(Bytes(memory.begin() + kRam, memory.begin() + kRamEnd + 1)), vl::Effect(std::move(io)), vl::Effect(std::move(calls))};
 }
 
-vl::Written written_by(const stdfs::path& module, const stdfs::path& out) {
-    const source::image_writer::Written w = source::console_writer::reconstruct("chf", module, out);
-    vl::Written r;
-    r.source = w.source;
-    r.functions = w.functions;
-    r.linked = w.linked;
-    r.notes = w.notes;
-    r.same = w.same;
-    if (w.built) r.built = *w.built;
-    return r;
-}
-
 }  // namespace chf_lane_detail
 
 vl::ImageLaneSpec chf_lane_spec() {
@@ -106,7 +94,7 @@ vl::ImageLaneSpec chf_lane_spec() {
     spec.effects = d::chf_effects;
     spec.what = {"end", "A", "W", "ISAR", "DC0", "DC1", "scratchpad", "cartridge RAM", "port accesses", "BIOS calls"};
     spec.start = [](const vl::State& s) { return std::format("from A={:02X} R0={:02X} R1={:02X} R2={:02X} R3={:02X}", d::at(s, "a"), d::at(s, "r0"), d::at(s, "r1"), d::at(s, "r2"), d::at(s, "r3")); };
-    spec.writer = d::written_by;
+    spec.writer = lane_kit::console_writer_for("chf");
     return spec;
 }
 

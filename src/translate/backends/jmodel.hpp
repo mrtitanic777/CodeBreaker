@@ -32,6 +32,7 @@
 #include <vector>
 
 #include "core/ordered_map.hpp"
+#include "translate/backends/l2_kit.hpp"
 #include "translate/ir.hpp"
 
 namespace cb::translate::backends::jmodel {
@@ -182,5 +183,46 @@ std::string char_literal(std::uint32_t code);
 
 // A static field whose initialiser is a literal number, char or boolean (no class initialisation needed).
 bool constant_init(const ir::FieldDecl& field);
+
+// ---- reading a Java tree: the questions every whole-program back end asks of it (Go's and Rust's). A shape the front end
+// does not make is a Decline.
+ir::TypeP type_of(const ir::Node* node);                  // the node's type, else its symbol's, a Local's or a Param's
+std::string_view kind_of(const ir::TypeP& type);          // "i32", "class", "array" ...; "" for none
+std::string_view class_name(const ir::TypeP& type);       // the qualified name of a class type; "" for another kind
+ir::TypeP elem_of(const ir::TypeP& type);                 // an array type's element; null for another kind
+ir::MethodDecl& method_of(const ir::Node* node);
+ir::FieldDecl& field_of(const ir::Node* node);
+const ir::Param& param_of(const ir::Node* node);
+ir::Sym& need_sym(const ir::SymP& sym, std::string_view what);
+std::vector<ir::Node*> body_of(const ir::MethodDecl& method);   // a method's statements (a lone Block's own)
+using l2_kit::strip_paren, l2_kit::has_mod;
+bool is_static(const ir::MethodDecl& method);
+bool is_private(const ir::MethodDecl& method);
+bool is_prim_kind(std::string_view kind);                  // a Java primitive
+bool is_integral_kind(std::string_view kind);              // i8 i16 u16 i32 i64
+bool is_float_kind(std::string_view kind);                 // f32 f64
+bool is_numeric_kind(std::string_view kind);
+// The primitive a java.lang.Integer, Long, Double ... is the box of ("i32" ...); "" for another type.
+std::string_view boxed_kind(const ir::TypeP& type);
+// The Java primitive type of a kind ("i32", "bool" ...).
+ir::TypeP prim_by_kind(std::string_view kind);
+// The type binary numeric promotion gives two operand types (i32, i64, f32 or f64), and unary promotion one.
+ir::TypeP promoted(const ir::TypeP& a, const ir::TypeP& b);
+ir::TypeP unary_promoted(const ir::TypeP& a);
+// Whether evaluating the expression twice is the same as once (names, literals, `this`, fields and lengths of those).
+bool is_pure(const ir::Node* node);
+template <class F> void for_each_node(const ir::Node* root, F&& f) {   // pre-order, source order
+    if (root == nullptr) return;
+    f(root);
+    for (const ir::Node* child : ir::children(*root)) for_each_node(child, f);
+}
+template <class P> bool any_node(const ir::Node* root, P&& pred) {
+    if (root == nullptr) return false;
+    if (pred(root)) return true;
+    for (const ir::Node* child : ir::children(*root)) {
+        if (any_node(child, pred)) return true;
+    }
+    return false;
+}
 
 }  // namespace cb::translate::backends::jmodel

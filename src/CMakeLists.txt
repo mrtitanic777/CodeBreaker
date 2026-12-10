@@ -213,12 +213,12 @@ set(CB_ENGINE_DIRS
   decompile/engine exact/emu/dosexec translate/support translate/frontends/python/pyfront formats/xex
   app/memcap third_party build/x86link build/x86cc build/owide build/replay)
 # The L2 hub (app/layers_test.cpp, area_of): the typed tree, its index, rewriting helpers and desugaring, and its documents, the library facade every caller writes C and C++17
-# through (native_l2), the C and C++17 back ends on the tree and the Java object model they share. It lives in translate/ but is
+# through (native_l2), the C and C++17 back ends on the tree, the Java object model they share and the literal and tree helpers every L2 back end uses (l2_kit). It lives in translate/ but is
 # its own library, cb_l2, a layer below everything that emits into it (the decompiler included), so translate's library is not
 # needed by the layers under it.
 file(GLOB CB_L2_SOURCES CONFIGURE_DEPENDS
   "${CMAKE_CURRENT_LIST_DIR}/translate/backends/c/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/translate/backends/cpp17_tree/*.cpp")
-foreach(f translate/ir.cpp translate/ir_index.cpp translate/rewrite.cpp translate/desugar.cpp translate/l2.cpp translate/native_l2.cpp translate/backends/c.cpp translate/backends/jmodel.cpp)
+foreach(f translate/ir.cpp translate/ir_index.cpp translate/rewrite.cpp translate/desugar.cpp translate/l2.cpp translate/native_l2.cpp translate/backends/c.cpp translate/backends/jmodel.cpp translate/backends/l2_kit.cpp)
   list(APPEND CB_L2_SOURCES "${CMAKE_CURRENT_LIST_DIR}/${f}")
 endforeach()
 list(FILTER CB_L2_SOURCES EXCLUDE REGEX "_test\\.cpp$")
@@ -503,7 +503,7 @@ target_link_libraries(cb_dotnet PUBLIC cb_core cb_formats cb_l2)
 target_link_libraries(cb_emulate PUBLIC cb_base cb_core cb_decompile cb_decompiler cb_formats cb_knowledge cb_platforms cb_symbols)
 target_link_libraries(cb_engine PUBLIC cb_analyze cb_base cb_build cb_core cb_decompile cb_emulate cb_exact cb_formats cb_java cb_jobs cb_knowledge cb_l2 cb_naming cb_platforms cb_source cb_store cb_symbols cb_toolchain cb_translate cb_verify)
 target_link_libraries(cb_exact PUBLIC cb_base cb_core cb_dosexec cb_formats cb_java cb_toolchain)
-target_link_libraries(cb_formats PUBLIC cb_core cb_knowledge cb_xex cb_zlib)
+target_link_libraries(cb_formats PUBLIC cb_core cb_knowledge cb_xex cb_zlib ${CB_PROCESS_LIBS})   # (psapi: formats/capture reads a running process's module image)
 target_link_libraries(cb_invert PUBLIC cb_base cb_build cb_core cb_decompile cb_exact cb_formats cb_knowledge cb_platforms cb_symbols cb_toolchain)
 target_link_libraries(cb_java PUBLIC cb_base cb_core cb_decompile cb_formats cb_l2 cb_zlib)
 target_link_libraries(cb_jobs PUBLIC cb_core cb_knowledge)

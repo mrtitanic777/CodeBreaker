@@ -26,22 +26,16 @@
 #include <vector>
 
 #include "core/error.hpp"
+#include "translate/backends/l2_kit.hpp"
 #include "translate/ir.hpp"
 
 namespace cb::translate::backends::vb6_l2 {
 
 namespace ir = cb::translate::ir;
 
-class Decline : public Error {
-public:
-    explicit Decline(const std::string& why) : Error(why) {}
-    CB_ERROR_BOILERPLATE(Decline)
-};
+using Decline = cb::translate::Decline;   // (translate/decline.hpp)
 
-struct File {
-    std::string path;
-    std::string text;
-};
+using File = l2_kit::File;
 
 // The files of the program `units` (Unit nodes of lang "csharp"; a C program is restated by rules/c_csharp first). Throws Decline.
 std::vector<File> files(std::span<ir::Node* const> units);

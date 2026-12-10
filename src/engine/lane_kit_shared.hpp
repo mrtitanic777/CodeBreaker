@@ -4,6 +4,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <format>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -14,6 +17,7 @@
 #include "core/bytes.hpp"
 #include "formats/detect.hpp"
 #include "formats/read.hpp"
+#include "source/console_writer.hpp"
 #include "verify/lanes/image_lane.hpp"
 
 namespace cb::engine::lane_kit {
@@ -49,6 +53,31 @@ inline bool add_line(std::vector<std::string>& log, std::string line, std::strin
 inline bool add_change(std::vector<std::string>& log, std::string line) { return add_line(log, std::move(line), verify::lanes::kWritesCappedLine); }
 // True until the log has been ended with its marker: a loop that finds the lines can stop when this is false (and so does not format what would be dropped).
 inline bool has_room(const std::vector<std::string>& log) { return log.size() <= verify::lanes::kLogCap; }
+
+// ---- a line of a run's hardware-access log, and the platform's writer ---------------------------------------------------------------------
+
+// "<kind> <where> <value>" with where and value in hex: the line a run's log keeps for one device access (kind is "r"/"w", or the emulator's own word).
+inline std::string io_line(std::string_view kind, std::uint64_t where, std::uint64_t value) { return std::format("{} {:x} {:x}", kind, where, value); }
+// The same for an access that is a read or a write.
+inline std::string rw_line(bool read, std::uint64_t where, std::uint64_t value) { return io_line(read ? "r" : "w", where, value); }
+
+// A lane's Written (what a platform's writer produced) from the image writer's.
+inline verify::lanes::Written written_from(const source::image_writer::Written& w) {
+    verify::lanes::Written r;
+    r.source = w.source;
+    r.functions = w.functions;
+    r.linked = w.linked;
+    r.notes = w.notes;
+    r.same = w.same;
+    if (w.built) r.built = *w.built;
+    return r;
+}
+// The writer of a lane (ImageLaneSpec::writer) for the platform `console` of console_writer: the module written back as that console's source and built.
+inline std::function<verify::lanes::Written(const std::filesystem::path&, const std::filesystem::path&)> console_writer_for(std::string console) {
+    return [console = std::move(console)](const std::filesystem::path& module, const std::filesystem::path& out) {
+        return written_from(source::console_writer::reconstruct(console, module, out));
+    };
+}
 
 // ---- the cache of loaded programs -----------------------------------------------------------------------------------------------------
 

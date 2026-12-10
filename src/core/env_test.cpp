@@ -11,6 +11,7 @@
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 
 using namespace cb;
 
@@ -69,7 +70,7 @@ constexpr char kEnvTestSeparator = ';';
 constexpr char kEnvTestSeparator = ':';
 #endif
 
-bool env_test_name_char(char c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'; }
+using cb::text::is_word;
 
 // The programs that read the environment themselves, because they must stand without CodeBreaker's libraries (they are built on their
 // own, or run where the libraries are not) -- or that write programs which read it. Anything else goes through core/env.hpp.
@@ -127,17 +128,17 @@ std::vector<std::pair<std::string, std::string>> env_test_cb_literals() {
         const std::string& t = f.text;
         for (std::size_t at = t.find("\"CB_"); at != std::string::npos; at = t.find("\"CB_", at + 1)) {
             std::size_t end = at + 1;
-            while (end < t.size() && env_test_name_char(t[end])) ++end;
+            while (end < t.size() && is_word(t[end])) ++end;
             if (end < t.size() && (t[end] == '"' || t[end] == '\\')) out.emplace_back(t.substr(at + 1, end - at - 1), f.path);
         }
         // names that do not begin with CB_ but are handed to a reading call as a literal: env::get("WT_DATA_ROOT"), env("FAKE_QEMU_LOG")
         for (const std::string_view call : {"env::get(\"", "env::is_set(\"", "env::flag(\"", "env::text(\"", "env::path(\"", "env::number(\"",
                                             "env::decimal(\"", "env::list(\"", "env::inherited(\"", "env(\""}) {
             for (std::size_t at = t.find(call); at != std::string::npos; at = t.find(call, at + 1)) {
-                if (at > 0 && (env_test_name_char(t[at - 1]) || (t[at - 1] >= 'a' && t[at - 1] <= 'z'))) continue;   // (getenv(", a longer name)
+                if (at > 0 && (is_word(t[at - 1]) || (t[at - 1] >= 'a' && t[at - 1] <= 'z'))) continue;   // (getenv(", a longer name)
                 const std::size_t start = at + call.size();
                 std::size_t end = start;
-                while (end < t.size() && env_test_name_char(t[end])) ++end;
+                while (end < t.size() && is_word(t[end])) ++end;
                 if (end > start && end < t.size() && t[end] == '"' && t.compare(start, 3, "CB_") != 0) out.emplace_back(t.substr(start, end - start), f.path);
             }
         }
@@ -167,7 +168,7 @@ CB_TEST("core.env.the_table_is_well_formed", [] {
         CB_CHECK(v.meaning.find('\n') == std::string_view::npos);
         CB_CHECK(v.meaning.size() < 200);
         CB_CHECK(!v.reader.empty());
-        for (const char c : v.name) CB_CHECK(env_test_name_char(c) || c == '*' || c == '(' || c == ')');
+        for (const char c : v.name) CB_CHECK(is_word(c) || c == '*' || c == '(' || c == ')');
         if (v.name.ends_with('*')) CB_CHECK(v.name.starts_with("CB_"));   // (family rows)
         if (v.effect == env::Effect::test) CB_CHECK(v.reader == "tests" || v.reader == "runtime");
     }
@@ -284,7 +285,7 @@ CB_TEST("core.env.only_the_standalone_programs_read_the_environment_themselves",
         const std::string& t = f.text;
         for (const std::string_view call : {std::string_view("getenv("), std::string_view("getenv_s("), std::string_view("GetEnvironmentVariable"), std::string_view("get_env(")}) {
             for (std::size_t at = t.find(call); at != std::string::npos; at = t.find(call, at + 1)) {
-                if (at > 0 && (env_test_name_char(t[at - 1]) || t[at - 1] == '.')) continue;   // (a longer name that ends in it: pp_getenv, host.getenv)
+                if (at > 0 && (is_word(t[at - 1]) || t[at - 1] == '.')) continue;   // (a longer name that ends in it: pp_getenv, host.getenv)
                 if (!own) {
                     bad.push_back(f.path);
                     break;
@@ -295,7 +296,7 @@ CB_TEST("core.env.only_the_standalone_programs_read_the_environment_themselves",
                 const std::size_t q = t.find('"', at);
                 if (q != std::string::npos && q < stop) {
                     std::size_t end = q + 1;
-                    while (end < t.size() && (env_test_name_char(t[end]) || t[end] == '(' || t[end] == ')')) ++end;
+                    while (end < t.size() && (is_word(t[end]) || t[end] == '(' || t[end] == ')')) ++end;
                     const std::string name = t.substr(q + 1, end - q - 1);
                     if (!name.empty() && end < t.size() && (t[end] == '"' || t[end] == '\\') && env::find(name) == nullptr && !env_test_not_a_variable(name))
                         unlisted.push_back(name + " (" + f.path + ")");
@@ -318,7 +319,7 @@ CB_TEST("core.env.every_row_of_the_table_is_read_by_some_code", [] {
         const std::string& t = f.text;
         for (std::size_t at = t.find('"'); at != std::string::npos; at = t.find('"', at + 1)) {
             std::size_t end = at + 1;
-            while (end < t.size() && (env_test_name_char(t[end]) || t[end] == '(' || t[end] == ')')) ++end;
+            while (end < t.size() && (is_word(t[end]) || t[end] == '(' || t[end] == ')')) ++end;
             if (end == at + 1 || end >= t.size()) continue;
             if (t[end] == '"' || t[end] == '\\') quoted.insert(t.substr(at + 1, end - at - 1));
         }

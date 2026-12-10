@@ -8,6 +8,8 @@
 #include <unordered_set>
 
 #include "core/fs.hpp"
+#include "core/text.hpp"
+#include "core/ascii.hpp"
 
 namespace cb::app::preview {
 
@@ -15,30 +17,24 @@ namespace {
 
 namespace stdfs = std::filesystem;
 
-std::string sp_lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
-
 // The lower-case extension with its dot (".c"), or empty.
 std::string sp_ext(std::string_view path) {
     const std::size_t slash = path.find_last_of("/\\");
     const std::string_view name = slash == std::string_view::npos ? path : path.substr(slash + 1);
     const std::size_t dot = name.find_last_of('.');
-    return dot == std::string_view::npos ? std::string() : sp_lower(name.substr(dot));
+    return dot == std::string_view::npos ? std::string() : cb::text::lower(name.substr(dot));
 }
 
 std::string sp_stem(std::string_view path) {
     const std::size_t slash = path.find_last_of("/\\");
     const std::string_view name = slash == std::string_view::npos ? path : path.substr(slash + 1);
     const std::size_t dot = name.find_last_of('.');
-    return sp_lower(dot == std::string_view::npos ? name : name.substr(0, dot));
+    return cb::text::lower(dot == std::string_view::npos ? name : name.substr(0, dot));
 }
 
 std::string sp_name(std::string_view path) {
     const std::size_t slash = path.find_last_of("/\\");
-    return sp_lower(slash == std::string_view::npos ? path : path.substr(slash + 1));
+    return cb::text::lower(slash == std::string_view::npos ? path : path.substr(slash + 1));
 }
 
 // The order of main sources: .c, .cpp, .cs, .java, .py, .asm; -1 for anything else.
@@ -71,7 +67,7 @@ std::vector<FileEntry> list_files(const stdfs::path& folder, std::string_view ma
     std::vector<Ranked> found;
     std::error_code ec;
     if (!stdfs::is_directory(folder, ec)) return {};
-    const std::string stem = sp_lower(main_stem);
+    const std::string stem = cb::text::lower(main_stem);
     stdfs::recursive_directory_iterator it(folder, stdfs::directory_options::skip_permission_denied, ec), end;
     for (; !ec && it != end && found.size() < 4000; it.increment(ec)) {
         std::error_code e2;
@@ -88,7 +84,7 @@ std::vector<FileEntry> list_files(const stdfs::path& folder, std::string_view ma
         } else {
             r.group = sp_is_script(name, ext) ? 2 : 1;
         }
-        r.sort_key = sp_lower(r.entry.path);
+        r.sort_key = cb::text::lower(r.entry.path);
         found.push_back(std::move(r));
     }
     std::sort(found.begin(), found.end(), [](const Ranked& a, const Ranked& b) {
@@ -183,16 +179,16 @@ bool sp_keyword(Lang lang, std::string_view ident) {
         case Lang::C: return sp_c_words().contains(ident);
         case Lang::Cpp: return sp_c_words().contains(ident) || sp_cpp_words().contains(ident);
         case Lang::CSharp: return sp_cs_words().contains(ident);
-        case Lang::Asm: return sp_asm_words().contains(sp_lower(ident));
+        case Lang::Asm: return sp_asm_words().contains(cb::text::lower(ident));
         case Lang::Plain: break;
     }
     return false;
 }
 
 bool sp_ident_start(char c) { return std::isalpha(static_cast<unsigned char>(c)) != 0 || c == '_'; }
-bool sp_ident_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
-bool sp_digit(char c) { return c >= '0' && c <= '9'; }
-bool sp_hex(char c) { return std::isxdigit(static_cast<unsigned char>(c)) != 0; }
+using cb::text::is_word;
+using cb::text::is_digit;
+using cb::text::is_hex_digit;
 
 void sp_add(std::vector<Span>& spans, std::size_t from, std::size_t to, Tok kind) {
     if (to > from) spans.push_back({static_cast<std::uint32_t>(from), static_cast<std::uint32_t>(to - from), kind});
@@ -256,19 +252,19 @@ void sp_c_line(Lang lang, const std::string& line, bool& in_block, std::vector<S
         if (c == '#' && only_space_before && lang != Lang::CSharp) {   // a preprocessor directive: "#include"
             std::size_t j = i + 1;
             while (j < n && line[j] == ' ') ++j;
-            while (j < n && sp_ident_char(line[j])) ++j;
+            while (j < n && is_word(line[j])) ++j;
             sp_add(spans, i, j, Tok::Keyword);
             i = j;
             only_space_before = false;
             continue;
         }
-        if (sp_digit(c) || (c == '.' && i + 1 < n && sp_digit(line[i + 1]))) {
+        if (is_digit(c) || (c == '.' && i + 1 < n && is_digit(line[i + 1]))) {
             std::size_t j = i + 1;
             if (c == '0' && j < n && (line[j] == 'x' || line[j] == 'X')) {
                 ++j;
-                while (j < n && sp_hex(line[j])) ++j;
+                while (j < n && is_hex_digit(line[j])) ++j;
             } else {
-                while (j < n && (sp_digit(line[j]) || line[j] == '.' || ((line[j] == 'e' || line[j] == 'E') && j + 1 < n && (sp_digit(line[j + 1]) || line[j + 1] == '-' || line[j + 1] == '+'))))
+                while (j < n && (is_digit(line[j]) || line[j] == '.' || ((line[j] == 'e' || line[j] == 'E') && j + 1 < n && (is_digit(line[j + 1]) || line[j + 1] == '-' || line[j + 1] == '+'))))
                     j += (line[j] == 'e' || line[j] == 'E') ? 2 : 1;
             }
             while (j < n && (line[j] == 'u' || line[j] == 'U' || line[j] == 'l' || line[j] == 'L' || line[j] == 'f' || line[j] == 'F')) ++j;
@@ -279,7 +275,7 @@ void sp_c_line(Lang lang, const std::string& line, bool& in_block, std::vector<S
         }
         if (sp_ident_start(c)) {
             std::size_t j = i + 1;
-            while (j < n && sp_ident_char(line[j])) ++j;
+            while (j < n && is_word(line[j])) ++j;
             if (sp_keyword(lang, std::string_view(line).substr(i, j - i))) sp_add(spans, i, j, Tok::Keyword);
             i = j;
             only_space_before = false;
@@ -305,23 +301,23 @@ void sp_asm_line(const std::string& line, std::vector<Span>& spans) {
             i = end;
             continue;
         }
-        if (c == '$' && i + 1 < n && sp_hex(line[i + 1])) {   // $FF
+        if (c == '$' && i + 1 < n && is_hex_digit(line[i + 1])) {   // $FF
             std::size_t j = i + 1;
-            while (j < n && sp_hex(line[j])) ++j;
+            while (j < n && is_hex_digit(line[j])) ++j;
             sp_add(spans, i, j, Tok::Number);
             i = j;
             continue;
         }
-        if (sp_digit(c)) {   // 17, 0x10, 0FFh, 1Ch: the whole run of letters and digits
+        if (is_digit(c)) {   // 17, 0x10, 0FFh, 1Ch: the whole run of letters and digits
             std::size_t j = i + 1;
-            while (j < n && sp_ident_char(line[j])) ++j;
+            while (j < n && is_word(line[j])) ++j;
             sp_add(spans, i, j, Tok::Number);
             i = j;
             continue;
         }
         if (sp_ident_start(c) || c == '.' || c == '@') {
             std::size_t j = i + 1;
-            while (j < n && (sp_ident_char(line[j]) || line[j] == '.' || line[j] == '@' || line[j] == '$')) ++j;
+            while (j < n && (is_word(line[j]) || line[j] == '.' || line[j] == '@' || line[j] == '$')) ++j;
             if (sp_keyword(Lang::Asm, std::string_view(line).substr(i, j - i))) sp_add(spans, i, j, Tok::Keyword);
             i = j;
             continue;

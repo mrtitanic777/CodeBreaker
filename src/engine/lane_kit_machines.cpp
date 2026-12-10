@@ -56,19 +56,6 @@ lanes::Effect number(std::uint64_t v) { return lanes::Effect(static_cast<std::in
 
 lanes::Effect bytes_of(ByteView v) { return lanes::Effect(Bytes(v.begin(), v.end())); }
 
-lanes::Written written_of(const source::image_writer::Written& w) {
-    lanes::Written r;
-    r.source = w.source;
-    r.functions = w.functions;
-    r.linked = w.linked;
-    r.notes = w.notes;
-    r.same = w.same;
-    if (w.built) r.built = *w.built;
-    return r;
-}
-
-std::string io_line(std::string_view kind, std::uint64_t where, std::uint64_t value) { return std::format("{} {:x} {:x}", kind, where, value); }
-
 // ---- the Game Boy ------------------------------------------------------------------------------------------------------------------
 
 lanes::State gb_state(int a, int b, int c, int d, int e, int h, int l, int fill) {
@@ -100,7 +87,7 @@ lanes::Effects gb_effects(const stdfs::path& path, std::uint32_t entry, const la
     std::vector<std::string> io;
     for (const emulate::z80::BusAccess& x : run.io) {
         if (x.kind == emulate::z80::BusAccess::Kind::Read && x.where >= 0x2000 && x.where <= 0x3FFF) continue;
-        if (!lane_kit::add_line(io, io_line(emulate::z80::to_text(x.kind), x.where, x.value))) break;
+        if (!lane_kit::add_line(io, lane_kit::io_line(emulate::z80::to_text(x.kind), x.where, x.value))) break;
     }
     return {lanes::Effect(run.exit()), number(run.regs.a), number(run.regs.f), number(run.regs.bc()), number(run.regs.de()), number(run.regs.hl()),
             lanes::Effect(std::move(ram)), lanes::Effect(std::move(io))};
@@ -125,7 +112,7 @@ lanes::Effects nes_effects(const stdfs::path& path, std::uint32_t entry, const l
     const emulate::m6502::RunResult run = emulate::pcode_cpu::run(bus, static_cast<std::uint16_t>(entry), options);
     std::vector<std::string> io;
     for (const emulate::m6502::DeviceAccess& x : run.io) {
-        if (!lane_kit::add_line(io, io_line(x.kind == emulate::m6502::DeviceAccess::Kind::Read ? "r" : "w", x.address, x.value))) break;
+        if (!lane_kit::add_line(io, lane_kit::rw_line(x.kind == emulate::m6502::DeviceAccess::Kind::Read, x.address, x.value))) break;
     }
     return {lanes::Effect(run.exit()), number(run.regs.a), number(run.regs.x), number(run.regs.y), number(run.regs.p),
             bytes_of(ByteView(bus.memory().data(), 0x800)), lanes::Effect(std::move(io))};
@@ -153,7 +140,7 @@ lanes::Effects sms_effects(const stdfs::path& path, std::uint32_t entry, const l
     const emulate::z80::RunResult run = emulate::pcode_cpu::run(bus, static_cast<std::uint16_t>(entry), options);
     std::vector<std::string> io;
     for (const emulate::z80::BusAccess& x : run.io) {
-        if (!lane_kit::add_line(io, io_line(emulate::z80::to_text(x.kind), x.where, x.value))) break;
+        if (!lane_kit::add_line(io, lane_kit::io_line(emulate::z80::to_text(x.kind), x.where, x.value))) break;
     }
     const emulate::z80::Registers& r = run.regs;
     return {lanes::Effect(run.exit()), number(r.a),  number(r.f),  number(r.bc()), number(r.de()),
@@ -195,7 +182,7 @@ lanes::Effects genesis_effects(const stdfs::path& path, std::uint32_t entry, con
     for (std::size_t i = 0; i < 7; ++i) put(aregs, run.a[i]);
     std::vector<std::string> io;
     for (const emulate::m68k::BusAccess& x : run.io) {
-        if (!lane_kit::add_line(io, io_line(x.text(), x.address, x.value))) break;
+        if (!lane_kit::add_line(io, lane_kit::io_line(x.text(), x.address, x.value))) break;
     }
     return {lanes::Effect(run.exit()), lanes::Effect(std::move(dregs)), lanes::Effect(std::move(aregs)), number(run.sr & 0x1F),
             bytes_of(ByteView(bus.memory().data() + 0xFF0000, 0x10000)), lanes::Effect(std::move(io))};
@@ -241,7 +228,7 @@ lanes::Effects ps1_effects(const stdfs::path& path, std::uint32_t entry, const l
             for (int shift = 0; shift < 32; shift += 8) gte.push_back(static_cast<std::uint8_t>(v >> shift));
     std::vector<std::string> io;
     for (const emulate::mips::BusAccess& x : run.io) {
-        if (!lane_kit::add_line(io, io_line(x.text(), x.address, x.value))) break;
+        if (!lane_kit::add_line(io, lane_kit::io_line(x.text(), x.address, x.value))) break;
     }
     std::vector<std::string> bios;
     for (const emulate::mips::BiosCall& c : run.bios) bios.push_back(c.text());
@@ -299,7 +286,7 @@ lanes::Effects gba_effects(const stdfs::path& path, std::uint32_t entry, const l
         for (int shift = 0; shift < 32; shift += 8) saved.push_back(static_cast<std::uint8_t>(run.r[i] >> shift));
     std::vector<std::string> io;
     for (const emulate::arm::BusAccess& x : run.io) {
-        if (!lane_kit::add_line(io, io_line(x.text(), x.address, x.value))) break;
+        if (!lane_kit::add_line(io, lane_kit::io_line(x.text(), x.address, x.value))) break;
     }
     std::vector<std::string> bios;
     for (const emulate::arm::BiosCall& c : run.bios) bios.push_back(c.text());
@@ -353,7 +340,7 @@ lanes::Effects flat_effects(const stdfs::path& path, std::uint32_t entry, const 
         if (before[i] != bus.memory()[i]) changed.push_back(std::format("{:04x}={:02x}", i, bus.memory()[i]));
     std::vector<std::string> io;
     for (const emulate::z80::BusAccess& x : run.io) {
-        if (!lane_kit::add_line(io, io_line(emulate::z80::to_text(x.kind), x.where, x.value))) break;
+        if (!lane_kit::add_line(io, lane_kit::io_line(emulate::z80::to_text(x.kind), x.where, x.value))) break;
     }
     const emulate::z80::Registers& r = run.regs;
     return {lanes::Effect(run.exit()), number(r.a),  number(r.f),  number(r.bc()), number(r.de()),
@@ -432,7 +419,7 @@ lanes::ImageLaneSpec flat_spec(const FlatMachine& m) {
     };
     spec.writer = [m](const stdfs::path& module, const stdfs::path& out) {
         const source::image_writer::Written w = m.reconstruct(module, out);
-        lanes::Written r = written_of(w);
+        lanes::Written r = lane_kit::written_from(w);
         if (w.built_image) {   // the rebuilt block, kept beside the source for the runs
             r.built = out / (m.kind + ".built.block");
             fs::write_file(r.built, *w.built_image);
@@ -524,7 +511,7 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::machine_lane(std::string_vie
         spec.effects = gb_effects;
         spec.what = {"end", "A", "flags", "BC", "DE", "HL", "RAM", "I/O and bank accesses"};
         spec.start = [](const lanes::State& s) { return std::format("from A={:02X} BC={:02X}{:02X} HL={:02X}{:02X}", at(s, "a"), at(s, "b"), at(s, "c"), at(s, "h"), at(s, "l")); };
-        spec.writer = [](const stdfs::path& m, const stdfs::path& out) { return written_of(source::console_writer::reconstruct("gb", m, out)); };
+        spec.writer = lane_kit::console_writer_for("gb");
     } else if (name == "nes") {
         spec.kind = "nes";
         spec.rev = 2;
@@ -532,7 +519,7 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::machine_lane(std::string_vie
         spec.effects = nes_effects;
         spec.what = {"end", "A", "X", "Y", "flags", "RAM", "hardware accesses"};
         spec.start = [](const lanes::State& s) { return std::format("from A={:02X} X={:02X} Y={:02X}", at(s, "a"), at(s, "x"), at(s, "y")); };
-        spec.writer = [](const stdfs::path& m, const stdfs::path& out) { return written_of(source::console_writer::reconstruct("nes", m, out)); };
+        spec.writer = lane_kit::console_writer_for("nes");
     } else if (name == "sms") {
         spec.kind = "sms";
         spec.rev = 2;
@@ -541,7 +528,7 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::machine_lane(std::string_vie
         spec.effects = sms_effects;
         spec.what = {"end", "A", "flags", "BC", "DE", "HL", "IX", "IY", "RAM", "port and mapper accesses"};
         spec.start = [](const lanes::State& s) { return std::format("from A={:02X} BC={:02X}{:02X} HL={:02X}{:02X}", at(s, "a"), at(s, "b"), at(s, "c"), at(s, "h"), at(s, "l")); };
-        spec.writer = [](const stdfs::path& m, const stdfs::path& out) { return written_of(source::console_writer::reconstruct("sms", m, out)); };
+        spec.writer = lane_kit::console_writer_for("sms");
     } else if (name == "genesis") {
         spec.kind = "genesis";
         spec.rev = 1;
@@ -551,7 +538,7 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::machine_lane(std::string_vie
         spec.effects = genesis_effects;
         spec.what = {"end", "D registers", "A registers", "condition codes", "RAM", "hardware accesses"};
         spec.start = [](const lanes::State& s) { return std::format("from D0={:08X} A0={:06X}", at(s, "d0"), at(s, "a0")); };
-        spec.writer = [](const stdfs::path& m, const stdfs::path& out) { return written_of(source::console_writer::reconstruct("genesis", m, out)); };
+        spec.writer = lane_kit::console_writer_for("genesis");
         spec.key_digits = 6;
     } else if (name == "ps1") {
         spec.kind = "ps1";
@@ -561,7 +548,7 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::machine_lane(std::string_vie
         spec.effects = ps1_effects;
         spec.what = {"end", "V0", "V1", "S registers", "SP", "HI", "LO", "GTE registers", "RAM changes", "hardware accesses", "BIOS calls"};
         spec.start = [](const lanes::State& s) { return std::format("from A0={:08X} A1={:08X} A2={:X}", at(s, "a0"), at(s, "a1"), at(s, "a2")); };
-        spec.writer = [](const stdfs::path& m, const stdfs::path& out) { return written_of(source::console_writer::reconstruct("ps1", m, out)); };
+        spec.writer = lane_kit::console_writer_for("ps1");
         spec.key_digits = 8;
     } else if (name == "gba") {
         spec.kind = "gba";
@@ -571,7 +558,7 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::machine_lane(std::string_vie
         spec.effects = gba_effects;
         spec.what = {"end", "R0", "R1", "R4-R11", "SP", "RAM changes", "hardware accesses", "BIOS calls"};
         spec.start = [](const lanes::State& s) { return std::format("from R0={:08X} R1={:08X} R2={:X}", at(s, "a0"), at(s, "a1"), at(s, "a2")); };
-        spec.writer = [](const stdfs::path& m, const stdfs::path& out) { return written_of(source::console_writer::reconstruct("gba", m, out)); };
+        spec.writer = lane_kit::console_writer_for("gba");
         spec.key_digits = 8;
     } else if (name == "zx") {
         spec = flat_spec(FlatMachine{

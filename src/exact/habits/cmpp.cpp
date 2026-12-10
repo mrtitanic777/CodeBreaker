@@ -5,10 +5,12 @@
 #include <format>
 #include <nlohmann/json.hpp>
 
+#include "core/bytes_read.hpp"
 #include "core/error.hpp"
 #include "core/io.hpp"
 #include "core/json.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 
 namespace cb::exact::habits::cmpp {
 
@@ -28,12 +30,11 @@ const x86::Decoder16& decoder_of(const Options& o) { return o.decoder ? *o.decod
 
 std::size_t entry_data_size(EntryData e) { return e == EntryData::ByteAndWord ? 3 : 2; }
 
-std::uint16_t word_at(ByteView b, std::size_t at) { return static_cast<std::uint16_t>(b[at] | (b[at + 1] << 8)); }
 
 // The text of a listing with its numbers taken out, so two instructions that differ only in a number compare equal:
 // a hexadecimal literal (0x followed by lower-case hex digits) or a run of decimal digits standing alone as a word.
 std::string without_numbers(std::string_view t) {
-    const auto word = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+    const auto word = cb::text::is_word;
     const auto hex = [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); };
     std::string out;
     std::size_t i = 0;
@@ -77,8 +78,8 @@ std::vector<Row> walk(ByteView code, std::uint32_t base, bool skip_header, const
             row.size = static_cast<std::uint32_t>(data);
             row.mnemonic = "hdr";
             row.text = options.entry_data == EntryData::Word
-                           ? std::format("dw 0x{:04x}", word_at(code, 3))
-                           : std::format("db 0x{:02x} ; dw 0x{:04x}", code[3], word_at(code, 4));
+                           ? std::format("dw 0x{:04x}", endian::le16(code, 3))
+                           : std::format("db 0x{:02x} ; dw 0x{:04x}", code[3], endian::le16(code, 4));
             out.push_back(std::move(row));
             p += data;
             continue;
@@ -102,7 +103,7 @@ std::set<std::uint32_t> loose_bytes(ByteView code, const std::set<std::uint32_t>
         if (row.mnemonic == "hdr") continue;   // (its first byte is frame data, whatever its value)
         const std::uint8_t op = code[row.offset];
         if (op == kCallNear && row.size == 3) {
-            const std::int64_t target = row.offset + 3 + static_cast<std::int16_t>(word_at(code, row.offset + 1));
+            const std::int64_t target = row.offset + 3 + static_cast<std::int16_t>(endian::le16(code, row.offset + 1));
             if (!(0 <= target && target < n)) {   // to another procedure: where it lies is the linker's
                 loose.insert(row.offset + 1);
                 loose.insert(row.offset + 2);

@@ -38,40 +38,11 @@ struct Code {
     bool bare = false;
 };
 
-// ---- reading the tree and naming (go_java_program.cpp)
-ir::TypeP type_of(const ir::Node* node);
-std::string_view kind_of(const ir::TypeP& type);          // "i32", "class", "array" ...; "" for none
-std::string_view class_name(const ir::TypeP& type);       // the qualified name of a class type; "" for another kind
-ir::TypeP elem_of(const ir::TypeP& type);
-const ir::Node* strip_paren(const ir::Node* node);
-ir::MethodDecl& method_of(const ir::Node* node);
-const ir::Param& param_of(const ir::Node* node);
-ir::Sym& need_sym(const ir::SymP& sym, std::string_view what);
-std::vector<ir::Node*> body_of(const ir::MethodDecl& method);
-bool is_static(const ir::MethodDecl& method);
-bool is_private(const ir::MethodDecl& method);
-bool has_mod(const std::vector<std::string>& mods, std::string_view mod);
-bool is_prim_kind(std::string_view kind);
-bool is_integral_kind(std::string_view kind);
-bool is_float_kind(std::string_view kind);
-bool is_numeric_kind(std::string_view kind);
-std::string_view boxed_kind(const ir::TypeP& type);       // the primitive a java.lang.Integer ... is the box of; "" otherwise
-ir::TypeP prim_by_kind(std::string_view kind);
-ir::TypeP promoted(const ir::TypeP& a, const ir::TypeP& b);
-ir::TypeP unary_promoted(const ir::TypeP& a);
-bool is_pure(const ir::Node* node);
-template <class F> void for_each_node(const ir::Node* root, F&& f) {   // pre-order, source order
-    if (root == nullptr) return;
-    f(root);
-    for (const ir::Node* child : ir::children(*root)) for_each_node(child, f);
-}
-template <class P> bool any_node(const ir::Node* root, P&& pred) {
-    if (root == nullptr) return false;
-    if (pred(root)) return true;
-    for (const ir::Node* child : ir::children(*root))
-        if (any_node(child, pred)) return true;
-    return false;
-}
+// ---- reading the tree (jmodel.hpp), and naming (go_java_program.cpp)
+using jmodel::type_of, jmodel::kind_of, jmodel::class_name, jmodel::elem_of, jmodel::strip_paren, jmodel::method_of, jmodel::field_of,
+    jmodel::param_of, jmodel::need_sym, jmodel::body_of, jmodel::has_mod, jmodel::is_static, jmodel::is_private, jmodel::is_prim_kind,
+    jmodel::is_integral_kind, jmodel::is_float_kind, jmodel::is_numeric_kind, jmodel::boxed_kind, jmodel::prim_by_kind, jmodel::promoted,
+    jmodel::unary_promoted, jmodel::is_pure, jmodel::for_each_node, jmodel::any_node;   // (jmodel.hpp)
 
 using go_emit::ident, go_emit::field_ident, go_emit::capital, go_emit::go_string, go_emit::float_text, go_emit::join, go_emit::indent_of;
 std::string short_code(const ir::TypeP& type);            // a type as part of a method's name: int, str, Animal, int_arr

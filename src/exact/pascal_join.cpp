@@ -12,6 +12,7 @@
 #include "core/log.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 #include "exact/omf_object.hpp"
 #include "formats/omf.hpp"
 
@@ -24,7 +25,7 @@ namespace {
 
 constexpr std::string_view kNl = "\n";
 
-bool is_lower_hex(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); }
+using cb::text::is_lower_hex;
 
 bool file_exists(const stdfs::path& p) {
     std::error_code ec;

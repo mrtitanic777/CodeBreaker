@@ -9,6 +9,7 @@
 #include "core/fs.hpp"
 #include "core/log.hpp"
 #include "core/regex.hpp"
+#include "core/ascii.hpp"
 
 namespace cb::exact::carve {
 
@@ -16,7 +17,7 @@ namespace {
 
 constexpr std::uint8_t kCarveRet = 0xC3, kCarveRetf = 0xCB, kCarveRetN = 0xC2, kCarveRetfN = 0xCA, kCarveNop = 0x90;
 
-bool carve_hex_digit(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'); }
+using cb::text::is_hex_digit;
 
 // A signed word of the image.
 std::int16_t carve_rel(ByteView img, std::size_t k) {
@@ -63,7 +64,7 @@ std::string hex_pattern(std::string_view pattern) {
         if (s.compare(k, 2, "..") == 0) {
             out += '.';
             k += 2;
-        } else if (k + 1 < s.size() && carve_hex_digit(s[k]) && carve_hex_digit(s[k + 1])) {
+        } else if (k + 1 < s.size() && is_hex_digit(s[k]) && is_hex_digit(s[k + 1])) {
             out += std::format("\\x{}{}", s[k], s[k + 1]);
             k += 2;
         } else {

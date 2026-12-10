@@ -22,7 +22,7 @@ bool jct_machine_has_the_tools(const jc::Environment& e) {
     const auto java = cb::java::production::find_java(e.config);
     if (!java) return false;
     std::error_code ec;
-    const bool javac = stdfs::is_regular_file(java->parent_path() / "javac.exe", ec);
+    const bool javac = stdfs::is_regular_file(java->parent_path() / cb::tools::exe_name("javac"), ec);
     return javac && (cb::tools::visual_studio_llvm("clang").has_value() || e.config.path("clang").has_value());
 }
 

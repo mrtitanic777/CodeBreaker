@@ -10,6 +10,7 @@
 #include "core/log.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 #include "exact/omf_object.hpp"
 #include "formats/omf.hpp"
 
@@ -20,9 +21,9 @@ namespace omf = formats::omf;
 
 namespace {
 
-bool is_word(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
-bool is_hex_digit(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'); }
-bool is_lower_hex(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); }
+using cb::text::is_word;
+using cb::text::is_hex_digit;
+using cb::text::is_lower_hex;
 
 // A project file as bytes-as-text (no decoding: each byte is one character).
 std::string read_source(const stdfs::path& p) {

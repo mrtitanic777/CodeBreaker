@@ -30,7 +30,7 @@ Upstream is https://github.com/NationalSecurityAgency/ghidra, under the Apache L
 
 | Part | Upstream path | Base | State now |
 |---|---|---|---|
-| `core/cpp` | `Ghidra/Features/Decompiler/src/decompile/cpp` | **master `f0774b72f2` (2026-09-01), version 12.2-DEV**, cpp tree `c35e0406` | 200 files (the Ghidra-GUI protocol, console and BFD files, never built, removed 2026-12-08) |
+| `core/cpp` | `Ghidra/Features/Decompiler/src/decompile/cpp` | **master `f0774b72f2` (2026-09-01), version 12.2-DEV**, cpp tree `c35e0406` | 174 files (the Ghidra-GUI protocol, the console and its command language, BFD, XML and raw-binary architectures, Java printing, the rule compiler and the call-graph and parameter-ID analyses: never built or never linked, removed 2026-12-08) |
 | zlib | `.../decompile/zlib` | Same commit, unchanged since 12.1 | Not vendored here: the engine links our `src/third_party/zlib` |
 | `languages/` | `Ghidra/Processors/{x86,PowerPC}/data/languages`, later more processors | **Release `Ghidra_12.1.3_build`** | 38 compiled `.sla` files (2026-12-08); counts below are not redone |
 

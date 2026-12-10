@@ -17,7 +17,7 @@ namespace cb::translate::backends::scala_l2 {
 
 namespace {
 
-[[noreturn]] void decline(const std::string& why) { throw Decline(why); }
+using l2_kit::decline, l2_kit::class_type_of, l2_kit::prim_of, l2_kit::is_void;   // (l2_kit.hpp)
 
 bool has(const std::vector<std::string>& v, const char* x) { return std::find(v.begin(), v.end(), x) != v.end(); }
 
@@ -30,11 +30,8 @@ bool is_keyword(const std::string& n) {
 }
 std::string ident(const std::string& n) { return is_keyword(n) ? "`" + n + "`" : n; }
 
-const ir::ClassType* class_of(const ir::TypeP& t) { return t ? std::get_if<ir::ClassType>(&t->body) : nullptr; }
-const ir::PrimType* prim_of(const ir::TypeP& t) { return t ? std::get_if<ir::PrimType>(&t->body) : nullptr; }
-bool is_void(const ir::TypeP& t) { return !t || std::holds_alternative<ir::VoidType>(t->body); }
 bool is_string(const ir::TypeP& t) {
-    const auto* c = class_of(t);
+    const auto* c = class_type_of(t);
     return c != nullptr && c->name == "java.lang.String";
 }
 bool is_char(const ir::TypeP& t) {
@@ -75,7 +72,7 @@ std::string prim_name(ir::Prim p) {
 // The number a Java type is in arithmetic: a box is its number.
 ir::TypeP numeric_of(const ir::TypeP& t) {
     if (prim_of(t)) return t;
-    if (const auto* c = class_of(t))
+    if (const auto* c = class_type_of(t))
         if (const auto p = box_prim(c->name)) return ir::prim_type(*p, std::nullopt, *p == ir::Prim::U16 ? std::optional<ir::CharEncoding>(ir::CharEncoding::Utf16) : std::nullopt);
     return t;
 }
@@ -162,7 +159,7 @@ private:
     std::string type_text(const ir::TypeP& t) {
         if (is_void(t)) return "Unit";
         if (const auto* p = prim_of(t)) return prim_name(p->prim);
-        if (const auto* c = class_of(t)) {
+        if (const auto* c = class_type_of(t)) {
             std::string name;
             if (c->name == "java.lang.String") name = "String";
             else if (c->name == "java.lang.Object") name = "AnyRef";
@@ -220,7 +217,7 @@ private:
                 head += "(" + params_text(*ctors[0], true) + ")";
             }
             std::string base;
-            if (const auto* e = class_of(c->extends); e != nullptr && e->name != "java.lang.Object") {
+            if (const auto* e = class_type_of(c->extends); e != nullptr && e->name != "java.lang.Object") {
                 base = type_text(c->extends);
                 std::string args;
                 if (!ctors.empty()) {
@@ -441,7 +438,7 @@ private:
         std::vector<ir::TypeP> supers = c.implements;
         if (c.extends) supers.push_back(c.extends);
         for (const ir::TypeP& t : supers) {
-            const auto* k = class_of(t);
+            const auto* k = class_type_of(t);
             if (k == nullptr || !classes_.count(k->name)) continue;
             const ir::ClassDecl& base = *classes_.at(k->name);
             for (const ir::Node* m : base.members)
@@ -879,7 +876,7 @@ private:
     std::string anonymous_class(ir::Node* n, const ir::New& nw) {
         const auto* ac = ir::get<ir::ClassDecl>(nw.body);
         if (ac == nullptr) decline("an anonymous class that is not a class");
-        const auto* base = class_of(ac->extends ? ac->extends : n->type);
+        const auto* base = class_type_of(ac->extends ? ac->extends : n->type);
         if (base == nullptr) decline("an anonymous class of no base type");
         const auto known = classes_.find(base->name);
         const bool interface_base = known != classes_.end() ? known->second->kind.value_or("") == "interface" : !ac->extends || !ac->implements.empty();
@@ -909,7 +906,6 @@ private:
         const std::string args = args_text(nw.args, nw.sym);
         return "new " + type_text(ac->extends ? ac->extends : n->type) + (interface_base ? std::string() : "(" + args + ")") + " {\n" + members + std::string(static_cast<std::size_t>(depth_) * 2, ' ') + "}";
     }
-
 
     // the statements of a lambda's block, one level in, as a text; the value of its last `return` is the last line
     std::string lambda_lines(const ir::Lambda& lam, std::string& value) {
@@ -996,7 +992,7 @@ private:
         if (ir::is<ir::This>(n)) return "this";
         if (ir::is<ir::Super>(n)) return "super";
         if (ir::is<ir::TypeName>(n)) {
-            const auto* c = class_of(n->type);
+            const auto* c = class_type_of(n->type);
             if (c == nullptr) decline("a type used as a value");
             return c->name;
         }
@@ -1011,7 +1007,7 @@ private:
         if (const auto* nw = ir::get<ir::New>(n)) {
             if (nw->body != nullptr) return anonymous_class(n, *nw);
             if (nw->outer != nullptr) decline("an inner class made from its outer instance");
-            if (class_of(n->type) == nullptr) decline("a new of something that is not a class");
+            if (class_type_of(n->type) == nullptr) decline("a new of something that is not a class");
             return "new " + type_text(n->type) + "(" + args_text(nw->args, nw->sym) + ")";
         }
         if (const auto* na = ir::get<ir::NewArray>(n)) return new_array(n, *na);

@@ -19,6 +19,7 @@
 //
 // The head and the rebuilt file's name are the description's.
 
+#include "core/bytes_read.hpp"
 #include "source/console_shapes.hpp"
 #include "formats/threedo.hpp"
 #include "knowledge/package.hpp"
@@ -50,11 +51,6 @@ std::optional<std::uint32_t> literal_address(const da::Insn& i) {
     if (i.op != da::Op::Ldr || i.rn != 15 || !i.imm_form || !i.pre || i.wb || i.user || i.size != 4 || i.sign) return std::nullopt;
     const std::uint32_t base = i.pc + 8;
     return i.up ? base + i.imm : base - i.imm;
-}
-
-std::uint32_t word_at(ByteView b, std::size_t off) {
-    return static_cast<std::uint32_t>(b[off]) | static_cast<std::uint32_t>(b[off + 1]) << 8 | static_cast<std::uint32_t>(b[off + 2]) << 16 |
-           static_cast<std::uint32_t>(b[off + 3]) << 24;
 }
 
 // Flow runs through the image in ARM state.
@@ -109,8 +105,8 @@ public:
         std::size_t i = 0;
         while (i + 4 <= data.size()) {
             std::size_t run = 1;
-            const std::uint32_t w = word_at(data, i);
-            while (i + 4 * (run + 1) <= data.size() && word_at(data, i + 4 * run) == w) ++run;
+            const std::uint32_t w = endian::le32(data, i);
+            while (i + 4 * (run + 1) <= data.size() && endian::le32(data, i + 4 * run) == w) ++run;
             if (run >= 8) {
                 lines.push_back(std::format("        .fill {}, 4, 0x{:08X}", run, w));
                 i += 4 * run;
@@ -119,7 +115,7 @@ public:
             std::string row = "        .word ";
             for (std::size_t n = 0; n < 4 && i + 4 <= data.size(); ++n, i += 4) {
                 if (n != 0) row += ", ";
-                row += std::format("0x{:08X}", word_at(data, i));
+                row += std::format("0x{:08X}", endian::le32(data, i));
             }
             lines.push_back(std::move(row));
         }
@@ -186,7 +182,7 @@ iw::Written write(const Description& description, const Loaded& loaded, const Va
         const std::optional<std::uint32_t> lit = literal_address(insn);
         if (!lit || !line_start(*lit) || code.contains(*lit)) continue;
         labels.try_emplace(*lit, kData(*lit));
-        const std::uint32_t value = word_at(native, *lit);
+        const std::uint32_t value = endian::le32(native, *lit);
         if (const auto reg = hardware().find(value); reg != hardware().end()) {
             equates[reg->second] = value;
             literal_name[*lit] = reg->second;

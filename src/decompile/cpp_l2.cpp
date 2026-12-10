@@ -361,7 +361,7 @@ private:
     void strip_seh(Node* tree, Fn* f = nullptr);
     std::map<std::uint64_t, const symbols::cpp_eh::Function*> eh_by_info_;   // a 32-bit function's table by the FuncInfo's address
     bool library_function(const Fn& f) const;
-    ir::SymP vptr_sym_, vptr2_sym_;
+    ir::SymP vptr_sym_;
     std::optional<std::size_t> sub_object_;   // while a function is rewritten: the class whose sub-object its `this` is
     Node* make_this(TypeP t = {}) {
         Node* self = mk_.this_node(t);
@@ -748,10 +748,16 @@ void Recoverer::assign_roles() {
             f.role = Role::Dtor;
             f.cls = first;
         } else if (f.role == Role::Free) {
-            // a constructor returns its object; a destructor does not
+            // a constructor returns its object; a destructor does not (what it returns is what a call left in EAX, not the object)
             bool returns_this = false;
+            const auto* method = ir::get<ir::MethodDecl>(f.tree);
+            const ir::Param* self = method != nullptr && !method->params.empty() ? ir::get<ir::Param>(method->params[0]) : nullptr;
             for (Node* n : ir::walk(f.tree))
-                if (const auto* r = ir::get<ir::Return>(n); r != nullptr && r->expr != nullptr) returns_this = true;
+                if (const auto* r = ir::get<ir::Return>(n); r != nullptr && r->expr != nullptr) {
+                    const Node* e = strip(r->expr);
+                    while (const auto* c = ir::get<ir::Cast>(e)) e = strip(c->x);   // (the object, as a number or another pointer)
+                    if (self == nullptr || !self->sym || is_name(e, self->sym->name)) returns_this = true;
+                }
             f.cls = last;
             f.role = returns_this ? Role::Ctor : Role::Dtor;
             if (!returns_this) f.cls = first;
@@ -884,7 +890,8 @@ Node* Recoverer::global_for(const std::string& name, const TypeP& type) {
 Node* Recoverer::string_or_global(Node* n) {
     if (const auto* l = ir::get<ir::Lit>(n)) {
         const auto v = int_of(n);
-        if (v && static_cast<std::uint64_t>(*v) >= base_ + 0x1000 && std::holds_alternative<std::int64_t>(l->value) | std::holds_alternative<std::uint64_t>(l->value))
+        if (v && static_cast<std::uint64_t>(*v) >= base_ + 0x1000 && std::holds_alternative<std::int64_t>(l->value) | std::holds_alternative<std::uint64_t>(l->value) &&
+            !(n->type && is_float(n->type)))   // (a number the slot holds as a float is no string's address: the CRT's pow keeps "-NAN"'s in a double's slot)
             if (const auto s = c_string_at(static_cast<std::uint64_t>(*v))) {
                 Node* lit = mk_.str(*s);
                 return n->type && !ptr_of(n->type) ? mk_.cast(lit, n->type) : lit;
@@ -914,14 +921,15 @@ Node* Recoverer::field_access(Ctx& c, std::int64_t off, const TypeP& type, bool 
     // which class owns it: a base the class is laid over, else this class
     std::size_t owner = static_cast<std::size_t>(c.cls - classes_.data());
     std::int64_t rel = off;
-    for (const auto& [b, mdisp] : c.cls->secondary)
-        if (off >= mdisp && off < mdisp + 0x1000) {
+    for (const auto& [b, mdisp] : c.cls->secondary)   // (a base's place reaches as far as the fields its own functions use: an interface -- a listener, its table only -- holds none)
+        if (off >= mdisp && (off - mdisp < pointer_ || (!classes_[b].fields.empty() && off - mdisp <= classes_[b].fields.rbegin()->first))) {
             owner = b;
             rel = off - mdisp;
         }
     if (rel < pointer_) {   // the table pointer of a base's sub-object
-        if (!vptr2_sym_) vptr2_sym_ = ir::make_sym(ir::SymKind::Field, "f_0", std::string("?vptr2"), false, ir::class_type("xunknown8"));
-        return mk_.select(make_this(), vptr2_sym_, ir::class_type("xunknown8"));
+        ir::SymP at = ir::make_sym(ir::SymKind::Field, "f_0", std::string("?vptr2"), false, ir::class_type("xunknown8"));
+        at->index = static_cast<std::int32_t>(off);   // (where the base's table pointer is, for a use of it that stays)
+        return mk_.select(make_this(), at, ir::class_type("xunknown8"));
     }
     Cls& k = classes_[owner];
     const bool flt = is_float(type);
@@ -1099,6 +1107,7 @@ Node* Recoverer::virtual_call(Node* n, Ctx& c) {
                     TypeP t = type_hint(rest[i]);
                     ir::SymP tmp = ir::make_sym(ir::SymKind::Local, std::format("pushed_{}", c.temps.size()), std::nullopt, false, t);
                     c.temps.push_back(tmp);
+                    rewrite(rest[i], c);   // (taken out of the call before its parts are rewritten: `self` is `this` in it too)
                     surplus.emplace_back(tmp, rest[i]);
                 }
                 rest.resize(fp->second);
@@ -1403,6 +1412,14 @@ Node* Recoverer::post(Node* n, Ctx& c) {
         if (const auto* nm = ir::get<ir::Name>(n); nm != nullptr && nm->sym && (nm->sym->name == c.this_sym->name || c.aliases.contains(nm->sym->name)) && c.cls != nullptr)
             return make_this(class_ptr(static_cast<std::size_t>(c.cls - classes_.data())));
     }
+    if (auto* a = ir::get<ir::Assign>(n); a != nullptr && !a->op && is_float(type_hint(a->target)))
+        if (const auto* l = ir::get<ir::Lit>(strip(a->value)); l != nullptr && std::holds_alternative<std::string>(l->value)) {
+            // a string's address kept in a float's slot (the CRT's pow hands "-NAN" on in its result's place): stored as the pointer it is
+            const TypeP cp = ir::pointer_to(ir::class_type("char"));
+            a->target = mk_.unary("*", mk_.cast(mk_.unary("&", a->target, ir::pointer_to(type_hint(a->target))), ir::pointer_to(cp)), cp);
+            a->value = strip(a->value);
+            return n;
+        }
     if (ir::is<ir::ExprStmt>(n) && !c.surplus_of.empty()) {
         std::vector<Node*> stmts;
         for (Node* k : ir::walk(n))
@@ -2109,7 +2126,14 @@ Node* Recoverer::method_node(Fn& f) {
     const auto* p0 = m->params.empty() ? nullptr : ir::get<ir::Param>(m->params[0]);
     // (a function that never names its object: it is in its register: it has no first parameter, or its first is the second register's)
     const bool implicit_this = p0 == nullptr || (pointer_ == 8 && p0->sym && p0->sym->name == "param_2");
-    if (p0 != nullptr && !implicit_this) {
+    // (the object's register given another value in the body -- ECX reused for the next call's object -- is a variable, not `this`:
+    // a local the object starts in, its uses through it as the program makes them)
+    ir::SymP object_local;
+    if (p0 != nullptr && !implicit_this && p0->sym)
+        for (Node* n : ir::walk(f.tree))
+            if (const auto* a = ir::get<ir::Assign>(n))
+                if (const auto* t = ir::get<ir::Name>(strip(a->target)); t != nullptr && t->sym && t->sym->name == p0->sym->name) object_local = p0->sym;
+    if (p0 != nullptr && !implicit_this && !object_local) {
         ctx.this_sym = p0->sym;
         ctx.this_type = p0->type;
     } else {
@@ -2131,9 +2155,25 @@ Node* Recoverer::method_node(Fn& f) {
             alias_assignments.insert(n);
         }
     }
+    // (a local given anything else too is a variable that starts as the object, not another name for it)
+    if (!ctx.aliases.empty()) {
+        std::set<std::string> other;
+        for (Node* n : ir::walk(f.tree))
+            if (const auto* a = ir::get<ir::Assign>(n); a != nullptr && !alias_assignments.contains(n))
+                if (const auto* t = ir::get<ir::Name>(strip(a->target)); t != nullptr && t->sym && ctx.aliases.contains(t->sym->name)) other.insert(t->sym->name);
+        for (const std::string& o : other) ctx.aliases.erase(o);
+        std::erase_if(alias_assignments, [&](const Node* n) {
+            const auto* t = ir::get<ir::Name>(strip(ir::get<ir::Assign>(n)->target));
+            return other.contains(t->sym->name);
+        });
+    }
     const std::string flag = m->params.size() > 1 ? ir::get<ir::Param>(m->params[1])->sym->name : std::string();
     std::vector<Node*>& body = body_list(*m);
     for (Node*& s : body) rewrite(s, ctx);
+    if (object_local) {
+        const TypeP t = !implicit_this && p0->type ? p0->type : object_local->type ? object_local->type : class_ptr(f.this_cls.value_or(f.cls));
+        body.insert(body.begin(), mk_.make(ir::Local{object_local, t, mk_.cast(mk_.this_node(class_ptr(f.this_cls.value_or(f.cls))), t)}));
+    }
     // `this` is no parameter
     if (!implicit_this) m->params.erase(m->params.begin());
     // a destructor: the stores of the tables split it; its own part is what comes before the second store
@@ -2167,6 +2207,28 @@ Node* Recoverer::method_node(Fn& f) {
         kept.push_back(s);
     }
     body = std::move(kept);
+    // a table pointer used other than stored (read, compared, its address taken) is no member the class declares: the bytes at its place
+    std::function<void(Node*&)> unmark = [&](Node*& n) {
+        if (n == nullptr) return;
+        if (const auto* sel = ir::get<ir::Select>(n); sel != nullptr && sel->sym && sel->sym->name == "f_0" &&
+            (ir::is<ir::This>(strip(sel->obj)) || (ir::is<ir::Cast>(sel->obj) && ir::is<ir::This>(strip(ir::get<ir::Cast>(sel->obj)->x))))) {
+            const std::string owner = sel->sym->owner.value_or("");
+            if (owner == "?vptr" || owner == "?vptr2") {
+                const std::int64_t off = owner == "?vptr" ? 0 : sel->sym->index.value_or(0);
+                const TypeP word = scalar_of(pointer_, false);
+                if (ir::is<ir::This>(sel->obj)) {
+                    n = raw_access(off, word);
+                } else {   // (through a base's sub-object: from that pointer)
+                    Node* bytes = mk_.cast(sel->obj, ir::pointer_to(ir::class_type("uint1")));
+                    Node* at = off == 0 ? bytes : mk_.binary("+", bytes, mk_.lit(off), ir::pointer_to(ir::class_type("uint1")));
+                    n = mk_.unary("*", mk_.cast(at, ir::pointer_to(word)), word);
+                }
+                return;
+            }
+        }
+        ir::visit(*n, [&](auto& k) { k.each_child([&](Node*& child) { unmark(child); }); });
+    };
+    for (Node*& s : body) unmark(s);
     for (const ir::SymP& t : ctx.temps) body.insert(body.begin(), mk_.make(ir::Local{t, t->type}));
     // a constructor's calls of its bases' constructors are its initialiser list
     if (f.role == Role::Ctor) {
@@ -2237,7 +2299,11 @@ std::optional<std::size_t> Recoverer::class_of_pointer(const TypeP& t) const {
 std::string Recoverer::member_name(const std::pair<std::size_t, std::size_t>& family) const {
     if (const auto named = family_names_.find(family); named != family_names_.end()) return named->second;
     const auto it = slot_families_.find(family.second);
-    if (it != slot_families_.end() && it->second.size() > 1) return std::format("{}_vf{}", classes_[family.first].leaf, family.second);
+    if (it != slot_families_.end() && it->second.size() > 1) {
+        const std::string& leaf = classes_[family.first].leaf;
+        const bool shared = std::count_if(classes_.begin(), classes_.end(), [&](const Cls& k) { return k.leaf == leaf; }) > 1;   // (two classes of one name: told apart by their place in the model)
+        return shared ? std::format("{}{}_vf{}", leaf, family.first, family.second) : std::format("{}_vf{}", leaf, family.second);
+    }
     return std::format("vf{}", family.second);
 }
 
@@ -2461,6 +2527,20 @@ void Recoverer::finish_roles() {
         if (cut == std::string::npos || cut == 0 || cut + 2 >= f.name.size() || f.name.starts_with("sub_") || f.name.find("__vf_") != std::string::npos) continue;
         family_names_.try_emplace(decl_of(f).family, f.name.substr(cut + 2));
     }
+    {   // (a name two families of one class were given is neither's: the class would declare the same method twice)
+        std::map<std::size_t, std::set<std::pair<std::size_t, std::size_t>>> of_class;
+        for (const Fn& f : fns_)
+            if (f.role == Role::Virtual) of_class[f.cls].insert(decl_of(f).family);
+        std::set<std::pair<std::size_t, std::size_t>> clash;
+        for (const auto& [cls, families] : of_class) {
+            std::map<std::string, std::vector<std::pair<std::size_t, std::size_t>>> by_name;
+            for (const auto& family : families)
+                if (const auto named = family_names_.find(family); named != family_names_.end()) by_name[named->second].push_back(family);
+            for (const auto& [name, all] : by_name)
+                if (all.size() > 1) clash.insert(all.begin(), all.end());
+        }
+        for (const auto& family : clash) family_names_.erase(family);
+    }
     for (Fn& f : fns_) {
         const std::string rva = std::format("{:06x}", static_cast<std::uint64_t>(f.va) - base_);
         switch (f.role) {
@@ -2469,6 +2549,30 @@ void Recoverer::finish_roles() {
             case Role::Init: f.member = "ctor_" + rva; break;
             case Role::Dtor: f.member = "~" + classes_[f.cls].leaf; break;
             default: break;
+        }
+    }
+    {   // (two constructors of a class that take the same parameters cannot both be its constructors: the second is a method that does what it did)
+        std::map<std::size_t, std::vector<const ir::MethodDecl*>> seen;
+        const auto same = [](const ir::MethodDecl& a, const ir::MethodDecl& b) {
+            if (a.params.size() != b.params.size()) return false;
+            for (std::size_t p = 1; p < a.params.size(); ++p) {   // (the first is the object)
+                const auto* x = ir::get<ir::Param>(a.params[p]);
+                const auto* y = ir::get<ir::Param>(b.params[p]);
+                if (x == nullptr || y == nullptr || !x->type || !y->type || !(*x->type == *y->type)) return false;
+            }
+            return true;
+        };
+        for (Fn& f : fns_) {
+            if (f.role != Role::Ctor) continue;
+            const auto* m = ir::get<ir::MethodDecl>(f.tree);
+            if (m == nullptr) continue;
+            auto& mine = seen[f.cls];
+            if (std::any_of(mine.begin(), mine.end(), [&](const ir::MethodDecl* o) { return same(*o, *m); })) {
+                f.role = Role::Init;
+                f.member = std::format("ctor_{:06x}", static_cast<std::uint64_t>(f.va) - base_);
+            } else {
+                mine.push_back(m);
+            }
         }
     }
     for (const Fn& f : fns_)
@@ -2595,11 +2699,22 @@ Recovered Recoverer::assemble() {
         };
         std::vector<Decl> all_decls = k.decls;
         all_decls.insert(all_decls.end(), k.sec_decls.begin(), k.sec_decls.end());
+        std::map<std::pair<std::size_t, std::size_t>, std::uint64_t> declared;   // (a family two of the class's tables hold -- two bases that share it -- is one override)
         for (const Decl& d : all_decls) {
             if (!k.decls.empty() && &d >= &all_decls[k.decls.size()] && dtor_families.contains(d.family)) continue;   // (the destructor is declared once)
             Fn* impl = nullptr;
             for (Fn& f : fns_)
                 if ((f.role == Role::Virtual || f.role == Role::Dtor || f.role == Role::Wrapper) && f.cls == i && f.va == static_cast<Va>(d.function)) impl = &f;
+            if (!dtor_families.contains(d.family)) {
+                if (const auto [at, first] = declared.emplace(d.family, d.function); !first) {
+                    if (at->second != d.function && impl != nullptr && impl->role == Role::Virtual) {
+                        // (the other base's override, a function of its own: kept, by a name of its own, not virtual -- C++ overrides both bases' at once)
+                        impl->member = std::format("{}_{:06x}", impl->member, impl->va - base_);
+                        add_method(impl, "method", {});
+                    }
+                    continue;
+                }
+            }
             const bool dtor_slot = dtor_families.contains(d.family);
             if (dtor_slot) {
                 Fn* dt = nullptr;
@@ -2678,10 +2793,17 @@ Recovered Recoverer::assemble() {
             }
             ++stats_.virtuals;
         }
+        const bool has_dtor = std::any_of(k.members.begin(), k.members.end(), [](Node* n) {
+            const auto* m = ir::get<ir::MethodDecl>(n);
+            return m != nullptr && m->kind == "dtor";
+        });
         for (Fn& f : fns_) {
             if (f.cls != i) continue;
             auto* m = ir::get<ir::MethodDecl>(f.tree);
-            if (f.role == Role::Ctor) {
+            if (f.role == Role::Dtor && !has_dtor) {   // (a destructor no table holds: the class's, not virtual)
+                m->ret = TypeP();
+                add_method(&f, "dtor", {});
+            } else if (f.role == Role::Ctor) {
                 m->ret = TypeP();
                 add_method(&f, "ctor", {});
                 ++stats_.constructors;

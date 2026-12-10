@@ -7,6 +7,7 @@
 #include <format>
 #include <set>
 
+#include "core/bytes_read.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
@@ -21,13 +22,8 @@ constexpr std::uint32_t kBctr = 0x4E800420;
 constexpr std::uint32_t kLiR11Minus0x120 = 0x3960FEE0;   // li r11,-0x120: the start of __savevmx_14 and __restvmx_14
 constexpr std::uint32_t kLiR11Minus0x400 = 0x3960FC00;   // li r11,-0x400: _64
 
-std::uint32_t word_at(ByteView code, std::size_t offset) {
-    return (static_cast<std::uint32_t>(code[offset]) << 24) | (static_cast<std::uint32_t>(code[offset + 1]) << 16) |
-           (static_cast<std::uint32_t>(code[offset + 2]) << 8) | code[offset + 3];
-}
-
 bool zero_word_at(ByteView code, std::int64_t offset) {
-    return offset >= 0 && static_cast<std::size_t>(offset) + 4 <= code.size() && word_at(code, static_cast<std::size_t>(offset)) == 0;
+    return offset >= 0 && static_cast<std::size_t>(offset) + 4 <= code.size() && endian::be32(code, static_cast<std::size_t>(offset)) == 0;
 }
 
 // An unconditional or conditional relative branch that does not link: `b` and `bc`. -> its displacement.
@@ -294,7 +290,7 @@ std::uint32_t address_of(const Toml& toml, std::int64_t value, const char* what)
 std::uint32_t start_before(ByteView code, std::uint32_t begin, std::uint32_t address) {
     std::size_t o = address >= begin ? std::min<std::size_t>(address - begin, code.size()) : 0;
     while (o >= 4) {
-        const std::uint32_t w = cfg::word_at(code, o - 4);
+        const std::uint32_t w = endian::be32(code, o - 4);
         if (w == 0 || w == cfg::kBlr) break;
         o -= 4;
     }
@@ -303,7 +299,7 @@ std::uint32_t start_before(ByteView code, std::uint32_t begin, std::uint32_t add
 
 std::uint32_t end_of_run(ByteView code, std::uint32_t begin, std::uint32_t address) {
     for (std::size_t o = address >= begin ? address - begin : 0; o + 4 <= code.size(); o += 4) {
-        const std::uint32_t w = cfg::word_at(code, o);
+        const std::uint32_t w = endian::be32(code, o);
         if (w == cfg::kBlr || w == cfg::kBctr || (w >> 26 == 18 && (w & 3) == 0)) return begin + static_cast<std::uint32_t>(o) + 4;
     }
     return begin + static_cast<std::uint32_t>(code.size());
@@ -315,7 +311,7 @@ Addresses jump_buffers(const Title& title) {
     Addresses out;
     const std::size_t count = code.size() / 4;
     for (std::size_t i = 0; i < count; ++i) {
-        const std::uint32_t w = cfg::word_at(code, 4 * i);
+        const std::uint32_t w = endian::be32(code, 4 * i);
         // setjmp stores the caller's r1 at 0x90 of the jmp_buf. The buffer pointer is its first argument (r3) by the ABI,
         // but some system modules (XAM, Guide.TFA) reach it through another register, so match `std r1,0x90(rA)` for any
         // rA -- keying on r3 alone misses those and would leave longjmp below without a setjmp.
@@ -325,7 +321,7 @@ Addresses jump_buffers(const Title& title) {
         if (w >> 26 == 32 && (w & 0xFFFF) == 0x134 && !out.contains("longjmp_address")) {
             const std::uint32_t ra = (w >> 16) & 31;
             for (std::size_t k = i + 1; k < std::min(i + 4, count); ++k) {
-                const std::uint32_t v = cfg::word_at(code, 4 * k);
+                const std::uint32_t v = endian::be32(code, 4 * k);
                 if (v >> 26 != 32 || (v & 0xFFFF) != 0x90 || ((v >> 16) & 31) != ra) continue;
                 const std::uint32_t a = lo + static_cast<std::uint32_t>(4 * i);
                 std::optional<std::uint32_t> holder;   // the first .pdata function that holds it
@@ -364,7 +360,7 @@ Addresses helpers(const Title& title, disassemble::Disassembler& dis) {
     const ByteView code = title.image.code;
     const std::uint32_t lo = title.image.code_begin;
     for (std::size_t o = 0; o + 8 <= code.size(); o += 4) {
-        const std::uint32_t w = cfg::word_at(code, o);
+        const std::uint32_t w = endian::be32(code, o);
         if (w != cfg::kLiR11Minus0x120 && w != cfg::kLiR11Minus0x400) continue;
         const std::vector<disassemble::Row> next = dis.listing(code, lo, o + 4, 1);
         if (next.empty()) continue;
@@ -421,7 +417,7 @@ Merged merge_xenon_analyse(std::vector<switches::SwitchTable> found, const switc
         if (!s.reg) throw ParseError(name, 0, 0, std::format("the switch at 0x{:X} has no `r`", s.base));
         if (s.base < lo) continue;   // (not in the code)
         std::uint32_t bctr = s.base;   // XenonAnalyse's base is the sequence's start: find its bctr
-        while (bctr < hi && static_cast<std::size_t>(bctr - lo) + 4 <= code.size() && cfg::word_at(code, bctr - lo) != cfg::kBctr) bctr += 4;
+        while (bctr < hi && static_cast<std::size_t>(bctr - lo) + 4 <= code.size() && endian::be32(code, bctr - lo) != cfg::kBctr) bctr += 4;
         if (have.contains(bctr) || bctr >= hi) continue;
         have.insert(bctr);
         switches::SwitchTable t;
@@ -532,7 +528,7 @@ std::vector<ExtraFunction> extra_functions(const Title& title, const discover::F
             const std::int64_t stop = static_cast<std::int64_t>(std::min(fn.end, hi)) - lo;
             for (std::int64_t o = static_cast<std::int64_t>(fn.begin) - lo; o < stop; o += 4) {
                 if (o < 0 || static_cast<std::size_t>(o) + 4 > code.size()) continue;
-                const std::optional<std::int64_t> d = cfg::plain_branch_displacement(cfg::word_at(code, static_cast<std::size_t>(o)));
+                const std::optional<std::int64_t> d = cfg::plain_branch_displacement(endian::be32(code, static_cast<std::size_t>(o)));
                 if (!d) continue;
                 const std::int64_t t = lo + o + *d;
                 if ((fn.begin <= t && t < fn.end) || t < lo || t >= hi) continue;

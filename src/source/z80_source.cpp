@@ -8,6 +8,7 @@
 
 #include "core/error.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 #include "source/described_source.hpp"
 #include "source/processors.hpp"
 
@@ -22,39 +23,10 @@ const processors::Processor& z80_cpu() {
     return cpu;
 }
 
-bool z80s_is_hex(char c) { return std::isxdigit(static_cast<unsigned char>(c)) != 0; }
-bool z80s_is_word(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
-
-// `text` with its last number 0x<value> written as `name`. (A number that is the operand of the instruction: the description writes each as 0x<hex>.)
-std::string z80s_name_number(const std::string& text, std::uint32_t value, const std::string& name, bool in_parentheses) {
-    std::size_t found = std::string::npos, found_end = 0;
-    for (std::size_t i = 0; i + 2 < text.size(); ++i) {
-        if (text[i] != '0' || text[i + 1] != 'x' || (i > 0 && z80s_is_word(text[i - 1]))) continue;
-        std::size_t e = i + 2;
-        while (e < text.size() && z80s_is_hex(text[e])) ++e;
-        if (e == i + 2 || (e < text.size() && z80s_is_word(text[e]))) continue;
-        if (in_parentheses && !(i > 0 && text[i - 1] == '(' && e < text.size() && text[e] == ')')) continue;
-        const std::optional<std::uint32_t> n = text::parse_int<std::uint32_t>(std::string_view(text).substr(i + 2, e - i - 2), 16);
-        if (n && *n == value) found = i, found_end = e;
-        i = e - 1;
-    }
-    if (found == std::string::npos) return text;
-    return text.substr(0, found) + name + text.substr(found_end);
-}
+using cb::text::is_word;
 
 // The instruction's bytes as the description reads and assembles them again, when they come out the same.
-std::optional<std::string> z80s_described(const z80::Insn& insn) {
-    const std::vector<processors::Line> lines = processors::read_described(z80_cpu(), insn.bytes(), insn.pc, 1);
-    if (lines.empty() || lines[0].bytes.size() != insn.size || lines[0].text.starts_with(".d")) return std::nullopt;
-    const std::string& text = lines[0].text;
-    try {
-        const processors::Image again = processors::assemble_described(z80_cpu(), std::format("\t.org 0x{:x}\n\t{}\n", insn.pc, text), {});
-        if (again.data.size() != insn.size || !std::equal(again.data.begin(), again.data.end(), insn.bytes().begin())) return std::nullopt;
-    } catch (const ParseError&) {
-        return std::nullopt;
-    }
-    return text;
-}
+std::optional<std::string> z80s_described(const z80::Insn& insn) { return described_source::checked_text(z80_cpu(), insn.bytes(), insn.pc, insn.size); }
 
 }  // namespace
 
@@ -76,21 +48,21 @@ std::string code(const z80::Insn& insn, const decompile::AddressLabels& names, c
     std::size_t k = 0;
     const std::string& pattern = insn.pattern;
     for (std::size_t i = 0; i < pattern.size();) {
-        if (!z80s_is_word(pattern[i])) {
+        if (!is_word(pattern[i])) {
             ++i;
             continue;
         }
         std::size_t end = i;
-        while (end < pattern.size() && z80s_is_word(pattern[end])) ++end;
+        while (end < pattern.size() && is_word(pattern[end])) ++end;
         const std::string_view w = std::string_view(pattern).substr(i, end - i);
         i = end;
         if (w != "nn" && w != "n" && w != "d" && w != "e") continue;
         if (k >= insn.value_count) break;
         const std::uint32_t v = static_cast<std::uint32_t>(insn.values[k++]);
         if (w == "nn" || w == "e") {
-            if (const auto named = names.find(v); named != names.end()) out = z80s_name_number(out, v, named->second, false);
+            if (const auto named = names.find(v); named != names.end()) out = described_source::name_number(out, v, named->second, false);
         } else if (w == "n" && (pattern == "OUT (n),A" || pattern == "IN A,(n)")) {
-            if (const auto named = ports.find(v); named != ports.end()) out = z80s_name_number(out, v, named->second, true);
+            if (const auto named = ports.find(v); named != ports.end()) out = described_source::name_number(out, v, named->second, true);
         }
     }
     return dialect.instruction(out);
@@ -102,12 +74,12 @@ std::optional<std::uint32_t> forward_reference(const z80::Insn& insn, const deco
     if (space == std::string::npos) return std::nullopt;
     std::size_t k = 0;
     for (std::size_t i = space; i < pattern.size();) {
-        if (!z80s_is_word(pattern[i])) {
+        if (!is_word(pattern[i])) {
             ++i;
             continue;
         }
         std::size_t end = i;
-        while (end < pattern.size() && z80s_is_word(pattern[end])) ++end;
+        while (end < pattern.size() && is_word(pattern[end])) ++end;
         const std::string_view w = std::string_view(pattern).substr(i, end - i);
         if (w == "nn" || w == "e") {
             if (k >= insn.value_count) return std::nullopt;
@@ -134,10 +106,10 @@ std::string equ(const std::string& name, std::uint32_t value, unsigned digits, c
     return dialect.line(described_source::equ(name, value, digits));
 }
 
-Bytes assemble(std::string_view source, const std::filesystem::path& folder) { return processors::assemble_described(z80_cpu(), source, folder).data; }
+Bytes assemble(std::string_view source, const std::filesystem::path& folder) { return described_source::assemble(z80_cpu(), source, folder); }
 
 Bytes assemble(std::string_view source, const std::filesystem::path& folder, const dialect::Dialect& dialect) {
-    return processors::assemble_described(z80_cpu(), dialect.parse(source), folder).data;
+    return described_source::assemble(z80_cpu(), dialect.parse(source), folder);
 }
 
 }  // namespace cb::source::z80_source

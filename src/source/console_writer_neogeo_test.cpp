@@ -68,16 +68,6 @@ Bytes prom(std::size_t size = 0x1000) {
     return b;
 }
 
-std::string golden(std::string_view name) {
-    return text::replace_all(fs::read_text(testing::data_path("source/testdata/writers/" + std::string(name))), "\r\n", "\n");
-}
-
-// The text the writer wrote against the golden file. (CB_UPDATE_GOLDEN=1 writes the file instead, to be read through before it is checked in.)
-void check_golden(std::string_view name, const std::string& actual) {
-    if (env::flag("CB_UPDATE_GOLDEN")) fs::write_file(testing::data_path("source/testdata/writers/" + std::string(name)), as_bytes(actual));
-    CB_CHECK_EQ(actual, golden(name));
-}
-
 CB_TEST("source.console_writer.neogeo.the_prom_comes_back_as_source_that_builds_the_same_prom", [] {
     fs::ScopedTempDir dir("cb_ng");
     const Bytes image = prom();
@@ -90,13 +80,13 @@ CB_TEST("source.console_writer.neogeo.the_prom_comes_back_as_source_that_builds_
     CB_CHECK_EQ(r.image_bytes, 0x1000u);
     CB_CHECK(r.source == dir.path() / "demo-p1.asm");
     CB_CHECK(r.built && *r.built == dir.path() / "demo-p1.built.p1" && fs::read_file(*r.built) == image);
-    check_golden("neogeo.golden.asm", fs::read_text(r.source));
+    testing::check_writer_golden("neogeo.golden.asm", fs::read_text(r.source));
 });
 
 CB_TEST("source.console_writer.neogeo.the_golden_names_what_the_code_touches", [] {
     // Read for what it says: the LSPC's port and the BIOS's call by name, the vector table naming its handlers, the header's fields as data with their names,
     // the callbacks' jumps in the header.
-    const std::string text = golden("neogeo.golden.asm");
+    const std::string text = testing::writer_golden("neogeo.golden.asm");
     for (const char* line :
          {"REG_VRAMADDR         equ $3C0000", "CREDIT_CHECK         equ $C00450", "        org $0", "        dc.l $0010F300  ; initial stack pointer",
           "        dc.l $00C00402  ; reset", "        dc.l vblank  ; vblank", "        dc.b \"NEO-GEO\"  ; magic", "        dc.w $0123  ; NGH number",

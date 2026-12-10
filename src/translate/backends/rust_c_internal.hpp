@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "core/arena.hpp"
+#include "translate/backends/c_tree.hpp"
 #include "translate/backends/rust_c.hpp"
 #include "translate/ir.hpp"
 
@@ -30,23 +31,11 @@ struct Code {
     int prec = kAtom;
 };
 
-// ---- reading the tree (rust_c_program.cpp)
-const ir::PtrType* as_ptr(const ir::TypeP& type);
-const ir::ArrayType* as_array(const ir::TypeP& type);
-const ir::PrimType* as_prim(const ir::TypeP& type);
-bool is_ptr(const ir::TypeP& type);
-bool is_array(const ir::TypeP& type);
-bool is_integer(const ir::TypeP& type);
-bool is_float(const ir::TypeP& type);
-bool is_bool(const ir::TypeP& type);
-bool is_signed(const ir::TypeP& type, bool char_signed);
-unsigned bits_of(const ir::TypeP& type);
-const ir::Node* strip_paren(const ir::Node* node);
-bool has_mod(const std::vector<std::string>& mods, std::string_view mod);
-bool is_null(const ir::Node* node);
+// ---- reading the tree (c_tree.hpp)
+using c_tree::as_ptr, c_tree::as_array, c_tree::as_prim, c_tree::is_ptr, c_tree::is_array, c_tree::is_bool, c_tree::is_integer,
+    c_tree::is_float, c_tree::is_signed, c_tree::bits_of, c_tree::strip_paren, c_tree::has_mod, c_tree::is_null, c_tree::Lib,
+    c_tree::lib_of;   // (c_tree.hpp)
 
-enum class Lib { None, Printf, Puts, Putchar, Malloc, Calloc, Free, Strlen, Strcmp, Strcpy, Memset, Memcpy, Abs, Math1, Math2, Exit, Atoi };
-Lib lib_of(std::string_view name);
 
 class Program {
 public:

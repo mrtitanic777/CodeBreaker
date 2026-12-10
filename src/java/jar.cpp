@@ -26,7 +26,7 @@ std::optional<stdfs::path> find_java(const Settings& settings, const std::option
     const stdfs::path& wanted = (explicit_java && !explicit_java->empty()) ? *explicit_java : settings.java;
     if (is_file(wanted)) return wanted;
     if (auto home = env::get("JAVA_HOME"); home && !home->empty()) {
-        stdfs::path candidate = fs::from_text(*home) / "bin" / "java.exe";
+        stdfs::path candidate = fs::from_text(*home) / "bin" / cb::tools::exe_name("java");
         if (is_file(candidate)) return candidate;
     }
     return which("java");

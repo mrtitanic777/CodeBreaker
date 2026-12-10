@@ -7,6 +7,7 @@
 
 #include "base/ctext.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 #include "port/c_source.hpp"
 #include "port/old_c_scan.hpp"
 
@@ -24,9 +25,7 @@ namespace {
 
 // ---- small helpers over lines -------------------------------------------------------------------------
 
-bool is_word(char c) {
-    return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
-}
+using cb::text::is_word;
 bool has(std::string_view s, std::string_view part) {
     return s.find(part) != std::string_view::npos;
 }

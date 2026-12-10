@@ -82,7 +82,7 @@ ProductionHost make_host(const Environment& environment) {
     jj::Host host;
     if (const auto java = cb::java::production::find_java(config)) {
         host.jdk.java = *java;
-        const stdfs::path sibling = java->parent_path() / "javac.exe";
+        const stdfs::path sibling = java->parent_path() / cb::tools::exe_name("javac");
         host.jdk.javac = jc_is_file(sibling) ? sibling : stdfs::path("javac");
     }
     host.runtime_sources = data_root / "translate" / "backends" / "java_runtime";

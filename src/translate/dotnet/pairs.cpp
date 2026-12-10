@@ -122,21 +122,4 @@ Verdict Pairs::jvm_to_csharp(const stdfs::path& src_dir, const std::string& main
     return judged(refused, std::move(original), std::move(translation), paths);
 }
 
-Verdict Pairs::csharp_to_cpp(const std::vector<stdfs::path>& files, const stdfs::path& work, const CppSide& cpp, const std::string& main_class) const {
-    frontends::csharp::Program program = units(files, work);
-    std::vector<Refusal> refused;
-    for (const auto& r : program.refused) refused.push_back({r.where, r.kind, r.why});
-    const cs2cpp::Conversion converted = cs2cpp::convert(arena, program.units, work, cpp.converter);
-    for (const cs2cpp::Refusal& r : converted.refused) refused.push_back({r.where.value_or("None"), r.kind, r.why});
-    const judge::CSharpToolchain tools = judge::CSharpToolchain::of(sdk);
-    judge::Run original = judge::csharp(tools, files, work / "run-orig");
-    if (!refused.empty()) {
-        Verdict v = judged(refused, std::move(original), {}, {converted.cpp_dir});
-        v.translation.reset();
-        return v;
-    }
-    judge::Run translation = judge::cpp(cpp.host, converted.cpp_dir, main_class, work / "run-trans");
-    return judged(refused, std::move(original), std::move(translation), {converted.cpp_dir});
-}
-
 }  // namespace cb::translate::dotnet::pairs

@@ -15,6 +15,7 @@
 //
 // The head and the rebuilt file's name are the description's.
 
+#include "core/bytes_read.hpp"
 #include "source/console_shapes.hpp"
 #include "formats/cdi.hpp"
 #include "knowledge/package.hpp"
@@ -52,7 +53,6 @@ bool os9_call(const m68k::Insn& insn) {
 }
 
 std::uint32_t be16(ByteView d, std::size_t at) { return static_cast<std::uint32_t>(d[at] << 8 | d[at + 1]); }
-std::uint32_t be32(ByteView d, std::size_t at) { return be16(d, at) << 16 | be16(d, at + 2); }
 
 class CdiFlow final : public iw::CodeModel<m68k::Insn> {
 public:
@@ -112,15 +112,15 @@ public:
         const std::size_t h = offset;
         out_.append(std::format("        .half 0x{:04x}  ; module sync, {}", be16(f, h), module_.name));
         out_.append(std::format("        .half 0x{:04x}  ; system revision", be16(f, h + 2)));
-        out_.append(std::format("        .word 0x{:08x}  ; module size", be32(f, h + 4)));
-        out_.append(std::format("        .word 0x{:08x}  ; owner", be32(f, h + 8)));
-        out_.append(std::format("        .word 0x{:08x}  ; name offset", be32(f, h + 12)));
+        out_.append(std::format("        .word 0x{:08x}  ; module size", endian::be32(f, h + 4)));
+        out_.append(std::format("        .word 0x{:08x}  ; owner", endian::be32(f, h + 8)));
+        out_.append(std::format("        .word 0x{:08x}  ; name offset", endian::be32(f, h + 12)));
         out_.append(std::format("        .half 0x{:04x}  ; access", be16(f, h + 16)));
         out_.append(std::format("        .byte 0x{:02x},0x{:02x}  ; type, language", f[h + 18], f[h + 19]));
         out_.append(std::format("        .byte 0x{:02x},0x{:02x}  ; attributes, revision", f[h + 20], f[h + 21]));
         out_.append(std::format("        .half 0x{:04x}  ; edition", be16(f, h + 22)));
-        out_.append(std::format("        .word 0x{:08x}  ; usage", be32(f, h + 24)));
-        out_.append(std::format("        .word 0x{:08x}  ; symbol table", be32(f, h + 28)));
+        out_.append(std::format("        .word 0x{:08x}  ; usage", endian::be32(f, h + 24)));
+        out_.append(std::format("        .word 0x{:08x}  ; symbol table", endian::be32(f, h + 28)));
         out_.extend(iw::commented(risc_source::data_lines(f.subspan(h + 32, 14)), "reserved"));
         out_.append(std::format("        .half 0x{:04x}  ; header parity", be16(f, h + 46)));
         return static_cast<std::uint32_t>(cd::kHeader);

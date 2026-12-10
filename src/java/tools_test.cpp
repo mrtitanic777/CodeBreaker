@@ -19,6 +19,7 @@
 #include "core/log.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
+#include "core/tools.hpp"
 #include "java/jar.hpp"
 
 using namespace cb;
@@ -86,7 +87,7 @@ std::string jtt_manifest(const stdfs::path& folder, const std::function<bool(con
 bool jtt_have_jdk() {
     const std::optional<stdfs::path> java = java::jar::find_java({});
     std::error_code ec;
-    return java && stdfs::is_regular_file(java->parent_path() / "javac.exe", ec);
+    return java && stdfs::is_regular_file(java->parent_path() / cb::tools::exe_name("javac"), ec);
 }
 
 bool jtt_fixture_class(const std::string& rel) {

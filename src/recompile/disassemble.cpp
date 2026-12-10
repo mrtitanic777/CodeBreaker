@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <format>
 
+#include "core/bytes_read.hpp"
 #include "core/capstone_api.hpp"
 #include "core/cli.hpp"
 #include "core/error.hpp"
@@ -21,11 +22,6 @@ bool ends_flow(std::string_view mnemonic) {
 
 bool has_group(const cs_detail& detail, std::uint8_t group) {
     return std::find(detail.groups, detail.groups + detail.groups_count, group) != detail.groups + detail.groups_count;
-}
-
-std::uint32_t word_at(ByteView code, std::size_t off) {
-    return (static_cast<std::uint32_t>(code[off]) << 24) | (static_cast<std::uint32_t>(code[off + 1]) << 16) |
-           (static_cast<std::uint32_t>(code[off + 2]) << 8) | code[off + 3];
 }
 
 }  // namespace
@@ -118,7 +114,7 @@ void Disassembler::each_row(ByteView code, std::uint32_t base_va, std::size_t st
     for (std::size_t off = start - start % kWord; off + kWord <= code.size() && (!count || emitted < *count); off += kWord, ++emitted) {
         Row row;
         row.address = base_va + static_cast<std::uint32_t>(off);
-        row.word = word_at(code, off);
+        row.word = endian::be32(code, off);
         // the vector decoder first: Capstone reads these as other instructions (ISA 2.07/3.0)
         if (const auto vec = vector_ ? vector_(row.word) : std::nullopt) {
             row.mnemonic = vec->first;

@@ -6,6 +6,7 @@
 #include <format>
 #include <thread>
 
+#include "core/bytes_read.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
 #ifdef _WIN32
@@ -58,7 +59,6 @@ constexpr int kMaxOpenRetries = 40;             // a file just made or closed ca
 
 std::uint32_t dos_linear(std::uint16_t segment) { return static_cast<std::uint32_t>(segment) * 16u; }
 
-std::uint16_t dos_word(const Bytes& b, std::size_t at) { return static_cast<std::uint16_t>(b[at] | (b[at + 1] << 8)); }
 
 void dos_set_fields(dpmi::Engine& memory, std::uint16_t segment, std::optional<char> signature, std::optional<std::uint16_t> owner, std::optional<std::uint16_t> size) {
     if (signature) memory.write(dos_linear(segment), Bytes{static_cast<std::uint8_t>(*signature)});
@@ -81,7 +81,7 @@ void dos_split(dpmi::Engine& memory, std::uint16_t segment, char signature, std:
 Mcb read_mcb(dpmi::Engine& memory, std::uint16_t segment) {
     const Bytes h = memory.read(dos_linear(segment), 5);
     if (h[0] != kSignatureMore && h[0] != kSignatureLast) throw ArenaError(kErrorTrashed);
-    return Mcb{segment, static_cast<char>(h[0]), dos_word(h, 1), dos_word(h, 3)};
+    return Mcb{segment, static_cast<char>(h[0]), endian::le16(h, 1), endian::le16(h, 3)};
 }
 
 void write_mcb(dpmi::Engine& memory, std::uint16_t segment, char signature, std::uint16_t owner, std::uint16_t size) {

@@ -86,6 +86,15 @@ bool kept_outside(std::string_view relative);
 // deliberate change to what is generated; review the diff), so the comparison that follows passes.
 std::string regold_golden(const std::filesystem::path& golden, const std::string& actual);
 
+// Whether CB_REGOLD is set: a test that rewrites its expected files from what it makes now (after a deliberate change; review the diff).
+bool regold_requested();
+
+// A writer golden: the file `source/testdata/writers/<name>`, read with its line ends as LF.
+std::string writer_golden(std::string_view name);
+// Checks `actual` against the writer golden `name`, recording a failure when they differ. With CB_REGOLD set the file is written from
+// `actual` first, to be read through before it is checked in.
+void check_writer_golden(std::string_view name, const std::string& actual);
+
 // Inputs that are not in the repository (retail binaries, other checkouts): used where they exist, skipped where
 // they do not. `local_input("cab/MINI.CAB")`: <checkout>/test-inputs/cab/MINI.CAB, the git-ignored folder
 // for copyrighted test inputs. `beside_checkout("Windows95")`: a checkout next to this one (<checkout>/../Windows95).

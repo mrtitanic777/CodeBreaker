@@ -11,6 +11,7 @@
 #include "core/io.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 #include "formats/pe_functions.hpp"
 #include "build/assembly.hpp"
 #include "source/image_writer.hpp"
@@ -64,7 +65,7 @@ const std::vector<std::string>& prelude() {
 
 std::string indented(const std::string& line) { return "    " + line; }
 
-bool is_word(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
+using cb::text::is_word;
 
 // `text` with the first number `v` (as `0x..`) that stands alone replaced by `with`: not after a word character, a `+` (or, `after_bracket`, a
 // `[`), and followed by a non-word character (or, `at_end`, by the end). Nothing when there is none, or when the replacement spells it as it was.

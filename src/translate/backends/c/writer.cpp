@@ -367,6 +367,24 @@ bool data_address(const X& e) {
     return 0 < v && v <= 0xFFFF;
 }
 
+// A word that is a near address made far: a value of 16 bits, not a number written out (data_address: those are made far with DS
+// by MK_FP). Cast to a far pointer straight, OpenWatcom gives it segment 0 -- CALC's `piVar1 = (int __far *)(WORD)g_05d4` incremented
+// 0000:xxxx where the original's `inc word ptr [bx]`, BX loaded from DS:5D4, did DS:xxxx -- so it goes through a near pointer.
+bool near_word(const X& e) {
+    // (not a call -- MK_FP(seg, off) is the far pointer already, and through a near cast lost its segment: WRITE's FillBytesFar filled
+    // DS:0400 for 0400:0400 -- nor a pointer cast)
+    const X node = e.get("node");
+    if (node == "Lit" || node == "Call") return false;
+    if (node == "Cast") {
+        const X ct = e.get("type");
+        if (py::truthy(ct) && (ct.get("kind") == "ptr" || ct.get("kind") == "fnptr")) return false;
+    }
+    const X t = e.get("type");
+    if (!py::truthy(t)) return false;
+    const X kind = t.get("kind");
+    return kind == "i16" || kind == "u16" || (kind == "class" && t.get("name") == "xunknown2");   // (a word read whole: `(WORD)g_05d4`)
+}
+
 Opt assigned_name(const X& target0) {
     X target = target0;
     while (target.get("node") == "Unary" && target.get("op") == "*" && !py::truthy(target.get("postfix"))) {
@@ -500,7 +518,7 @@ void push(Stack& st, const X& e, std::optional<bool> paren) {
         st.op(&CAST, paren);
         std::string ct = cast_type(e);
         Opt pops_ = pops(ct) != ct ? Opt("code_callee_pops") : Opt();
-        const bool far_mark = mk == "_far" || mk == "_ds";
+        const bool far_mark = mk == "_far" || mk == "_ds" || mk == "_dsword";
         const Opt word = mk == "_near" ? Opt(" __near") : Opt();
         if (handover != nullptr && (!mk.empty() || pops_)) {   // (the type as written here, for a caller that builds the cast itself)
             handover->cast_type[id(e)] = flat_text([&](Em* tem) {
@@ -515,6 +533,10 @@ void push(Stack& st, const X& e, std::optional<bool> paren) {
             if (handover != nullptr) handover->whole[id(x)] = fp;
             st.atom(num, std::move(fp));
             return;
+        }
+        if (mk == "_dsword") {   // (and through the near pointer it is: with DS)
+            st.op(&CAST, false);
+            push_type(st, at(e, "type").as_type(), std::nullopt, false, word, std::nullopt, pops_);
         }
         push(st, x);
         return;
@@ -552,7 +574,7 @@ void push(Stack& st, const X& e, std::optional<bool> paren) {
                 if (!c.is_none()) {
                     const X ct = c.get("type");
                     const X kind = py::truthy(ct) ? ct.get("kind") : X();
-                    if (kind == "ptr" || kind == "fnptr") now->marks[id(c)] = data_address(at(c, "x")) ? "_ds" : "_far";
+                    if (kind == "ptr" || kind == "fnptr") now->marks[id(c)] = data_address(at(c, "x")) ? "_ds" : near_word(at(c, "x")) ? "_dsword" : "_far";
                 }
             }
         }

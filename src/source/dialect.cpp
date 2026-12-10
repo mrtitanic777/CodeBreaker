@@ -17,11 +17,12 @@
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 
 namespace cb::source::dialect {
 namespace {
 
-bool is_word(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
+using cb::text::is_word;
 bool is_hex(char c) { return std::isxdigit(static_cast<unsigned char>(c)) != 0; }
 bool is_blank(char c) { return c == ' ' || c == '\t'; }
 

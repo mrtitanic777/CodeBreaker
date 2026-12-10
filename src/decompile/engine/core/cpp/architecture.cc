@@ -17,9 +17,6 @@
 
 #include "decompile/engine/core/cpp/coreaction.hh"
 #include "decompile/engine/core/cpp/flow.hh"
-#ifdef CPUI_RULECOMPILE
-#include "decompile/engine/core/cpp/rulecompile.hh"
-#endif
 #ifdef CPUI_STATISTICS
 #include <cmath>
 #endif
@@ -728,12 +725,7 @@ void Architecture::decodeDynamicRule(Decoder &decoder)
   if (groupname.size()==0)
     throw LowlevelError("Dynamic rule has no group");
   if (!enabled) return;
-#ifdef CPUI_RULECOMPILE
-  Rule *dynrule = RuleGeneric::build(rulename,groupname,el->getContent());
-  extra_pool_rules.push_back(dynrule);
-#else
   throw LowlevelError("Dynamic rules have not been enabled for this decompiler");
-#endif
   decoder.closeElement(elemId);
 }
 

@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "core/error.hpp"
+#include "translate/backends/l2_kit.hpp"
 #include "translate/ir.hpp"
 
 namespace cb::translate::backends::kotlin_l2 {
@@ -36,16 +37,9 @@ namespace cb::translate::backends::kotlin_l2 {
 namespace ir = cb::translate::ir;
 
 // The program is one this back end does not write; the reason says why.
-class Decline : public Error {
-public:
-    explicit Decline(const std::string& why) : Error(why) {}
-    CB_ERROR_BOILERPLATE(Decline)
-};
+using Decline = cb::translate::Decline;   // (translate/decline.hpp)
 
-struct File {
-    std::string path;
-    std::string text;
-};
+using File = l2_kit::File;
 
 // The files of the program `units`. Throws Decline.
 std::vector<File> files(std::span<ir::Node* const> units);

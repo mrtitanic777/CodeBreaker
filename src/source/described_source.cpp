@@ -11,12 +11,13 @@
 
 #include "core/error.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 
 namespace cb::source::described_source {
 namespace {
 
 bool is_hex(char c) { return std::isxdigit(static_cast<unsigned char>(c)) != 0; }
-bool is_word(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
+using cb::text::is_word;
 
 std::vector<processors::Line> read(const processors::Processor& cpu, ByteView bytes, std::uint64_t pc, const Context& context) {
     return context.empty() ? processors::read_described(cpu, bytes, pc, 1) : processors::read_described(cpu, bytes, pc, 1, context);

@@ -14,6 +14,7 @@
 #include "core/fs.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 
 namespace cb::port::oldlayout {
 
@@ -50,7 +51,7 @@ void walk_tree(const arith16::Tree& tree, Fn&& fn) {
     for (const Node& top : tree.top()) walk(top, parents, fn);
 }
 
-bool is_word_char(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
+using cb::text::is_word;
 
 std::string without_blanks(std::string_view s) {
     std::string out;
@@ -432,8 +433,8 @@ std::vector<std::string> quoted_includes(std::string_view text) {
 
 bool contains_word(std::string_view text, std::string_view word) {
     for (std::size_t at = text.find(word); at != std::string_view::npos; at = text.find(word, at + 1)) {
-        const bool before = at == 0 || !is_word_char(text[at - 1]);
-        const bool after = at + word.size() >= text.size() || !is_word_char(text[at + word.size()]);
+        const bool before = at == 0 || !is_word(text[at - 1]);
+        const bool after = at + word.size() >= text.size() || !is_word(text[at + word.size()]);
         if (before && after) return true;
     }
     return false;
@@ -513,7 +514,7 @@ std::string record_tag(std::string_view type) {
     else if (t.starts_with("union ")) at = 6;
     else return {};
     std::size_t end = at;
-    while (end < t.size() && ol::is_word_char(t[end])) ++end;
+    while (end < t.size() && ol::is_word(t[end])) ++end;
     if (end == at) return {};
     const std::string_view rest = t.substr(end);
     if (!rest.empty() && rest != " *") return {};

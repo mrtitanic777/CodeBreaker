@@ -12,6 +12,7 @@
 #include "core/json.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 #include "exact/draft/text.hpp"
 #include "exact/x86.hpp"
 
@@ -41,7 +42,7 @@ bool prove_line_kind(std::string_view refiner) {
     return shape.contains(std::string(refiner));
 }
 
-bool prove_word(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
+using cb::text::is_word;
 
 std::vector<std::string> prove_split_lines(std::string_view s) {
     std::vector<std::string> out;
@@ -80,12 +81,12 @@ std::vector<std::pair<std::size_t, std::string>> prove_errors(std::string_view c
 std::vector<std::string> prove_identifiers(std::string_view line) {
     std::vector<std::string> out;
     for (std::size_t i = 0; i < line.size();) {
-        if (!prove_word(line[i])) {
+        if (!is_word(line[i])) {
             ++i;
             continue;
         }
         std::size_t j = i;
-        while (j < line.size() && prove_word(line[j])) ++j;
+        while (j < line.size() && is_word(line[j])) ++j;
         if (!std::isdigit(static_cast<unsigned char>(line[i]))) {
             const std::string name(line.substr(i, j - i));
             if (std::find(out.begin(), out.end(), name) == out.end()) out.push_back(name);
@@ -218,12 +219,12 @@ std::vector<std::string> compile_fixes(std::string_view source, std::string_view
             std::string fixed;
             bool done = false;
             for (std::size_t i = 0; i < l.size() && !done; ++i) {
-                if (l[i] != '*' || (i > 0 && (prove_word(l[i - 1]) || l[i - 1] == ')' || l[i - 1] == ']'))) continue;
+                if (l[i] != '*' || (i > 0 && (is_word(l[i - 1]) || l[i - 1] == ')' || l[i - 1] == ']'))) continue;
                 if (i + 1 < l.size() && l[i + 1] == '(') continue;
                 std::size_t j = i + 1;
                 while (j < l.size() && std::isspace(static_cast<unsigned char>(l[j]))) ++j;
                 if (l.compare(j, pointer->size(), *pointer) != 0) continue;
-                if (j + pointer->size() < l.size() && prove_word(l[j + pointer->size()])) continue;
+                if (j + pointer->size() < l.size() && is_word(l[j + pointer->size()])) continue;
                 fixed = l.substr(0, i) + "*(int *)" + l.substr(i + 1);
                 done = true;
             }

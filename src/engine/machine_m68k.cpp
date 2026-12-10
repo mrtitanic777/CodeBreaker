@@ -68,17 +68,6 @@ vl::State m68k_state(const std::array<std::uint32_t, 8>& d, const std::array<std
     return s;
 }
 
-vl::Written written_of(const source::image_writer::Written& w) {
-    vl::Written r;
-    r.source = w.source;
-    r.functions = w.functions;
-    r.linked = w.linked;
-    r.notes = w.notes;
-    r.same = w.same;
-    if (w.built) r.built = *w.built;
-    return r;
-}
-
 // The BIOS as stubs: every word an RTS.
 void put_rts(Bytes& mem, std::uint32_t lo, std::uint32_t hi) {
     for (std::uint32_t a = lo; a + 1 < hi; a += 2) {
@@ -96,7 +85,7 @@ void put_call_stub(Bytes& mem, std::uint32_t at_slot, std::uint16_t port) {
 constexpr std::uint32_t kCallPorts = 0xFFE000;   // the ports the stubs write (an absolute short address reaches $FFE000 as $E000)
 constexpr std::uint32_t kCallPortsEnd = 0xFFE1FF;
 
-std::string io_line(const m68k::BusAccess& x) { return std::format("{} {:x} {:x}", x.text(), x.address, x.value); }
+std::string io_line(const m68k::BusAccess& x) { return lane_kit::io_line(x.text(), x.address, x.value); }
 
 vl::Effect number(std::uint64_t v) { return vl::Effect(static_cast<std::int64_t>(v)); }
 
@@ -196,7 +185,6 @@ vl::Effects neogeo_effects(const stdfs::path& path, std::uint32_t entry, const v
                          vl::Effect(std::move(vram))});
 }
 
-vl::Written neogeo_written_by(const stdfs::path& module, const stdfs::path& out) { return written_of(source::console_writer::reconstruct("neogeo", module, out)); }
 
 // ---- the Sega CD -----------------------------------------------------------------------------------------------------
 
@@ -243,7 +231,6 @@ vl::Effects segacd_effects(const stdfs::path& path, std::uint32_t entry, const v
     return outcome(run, {bytes_of(ByteView(bus.memory().data() + ram, sub ? 0x10000 : 0x8000)), bytes_of(ByteView(bus.memory().data() + word, 0x10000))});
 }
 
-vl::Written segacd_written_by(const stdfs::path& module, const stdfs::path& out) { return written_of(source::console_writer::reconstruct("segacd", module, out)); }
 
 }  // namespace m68k_lane_detail
 
@@ -258,7 +245,7 @@ vl::ImageLaneSpec neogeo_lane_spec() {
     spec.effects = d::neogeo_effects;
     spec.what = {"end", "D registers", "A registers", "condition codes", "work RAM", "palette RAM", "video RAM", "hardware and BIOS accesses"};
     spec.start = [](const vl::State& s) { return std::format("from D0={:08X} A0={:06X}", d::at(s, "d0"), d::at(s, "a0")); };
-    spec.writer = d::neogeo_written_by;
+    spec.writer = lane_kit::console_writer_for("neogeo");
     spec.key_digits = 6;
     return spec;
 }
@@ -274,7 +261,7 @@ vl::ImageLaneSpec segacd_lane_spec() {
     spec.effects = d::segacd_effects;
     spec.what = {"end", "D registers", "A registers", "condition codes", "RAM", "word RAM", "hardware and BIOS accesses"};
     spec.start = [](const vl::State& s) { return std::format("from D0={:08X} A0={:06X}", d::at(s, "d0"), d::at(s, "a0")); };
-    spec.writer = d::segacd_written_by;
+    spec.writer = lane_kit::console_writer_for("segacd");
     spec.key_digits = 6;
     return spec;
 }

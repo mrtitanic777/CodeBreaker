@@ -115,16 +115,6 @@ Prepared prepared() {
     return p;
 }
 
-std::string golden(std::string_view name) {
-    return text::replace_all(fs::read_text(testing::data_path("source/testdata/writers/" + std::string(name))), "\r\n", "\n");
-}
-
-// The text the writer wrote against the golden file. (CB_UPDATE_GOLDEN=1 writes the file instead, to be read through before it is checked in.)
-void check_golden(std::string_view name, const std::string& actual) {
-    if (env::flag("CB_UPDATE_GOLDEN")) fs::write_file(testing::data_path("source/testdata/writers/" + std::string(name)), as_bytes(actual));
-    CB_CHECK_EQ(actual, golden(name));
-}
-
 CB_TEST("source.module_writer.a_module_is_written_as_c_with_every_function_under_its_status", [] {
     fs::ScopedTempDir dir("cb_modw");
     store::FunctionStore store(dir.path() / "functions.sqlite", dir.path() / "db");
@@ -141,8 +131,8 @@ CB_TEST("source.module_writer.a_module_is_written_as_c_with_every_function_under
     CB_CHECK_EQ(w.counts.at(store::Class::Identified), 1);
     CB_CHECK_EQ(w.counts.at(store::Class::NoSource), 2);
     CB_CHECK_EQ(w.counts.at(store::Class::Weak), 0);
-    check_golden("module.golden.c", fs::read_text(w.file));
-    check_golden("module.golden.h", fs::read_text(dir.path() / "out" / "demo.h"));
+    testing::check_writer_golden("module.golden.c", fs::read_text(w.file));
+    testing::check_writer_golden("module.golden.h", fs::read_text(dir.path() / "out" / "demo.h"));
     CB_CHECK(!std::filesystem::exists(dir.path() / "out" / "demo_classes.hpp"));   // no class, no file
     CB_CHECK_EQ(log.size(), 1u);
     CB_CHECK(log[0].ends_with(": VERIFIED 2, IDENTIFIED (runtime library) 1, UNVERIFIED 1, DOES NOT COMPILE 1, NO SOURCE 2"));
@@ -151,7 +141,7 @@ CB_TEST("source.module_writer.a_module_is_written_as_c_with_every_function_under
 CB_TEST("source.module_writer.the_golden_names_what_it_should", [] {
     // Read for what it says: the import by number is written by its real name wherever it stands; the placeholder is the recovered name;
     // the status of each function is above it; the identified function with no source is said and not counted a failure.
-    const std::string c = golden("module.golden.c");
+    const std::string c = testing::writer_golden("module.golden.c");
     for (const char* line :
          {"/* [VERIFIED] DllMain  @ 00401000 -- 100% of it exercised; exported as _DllMain@12:", "/* readable */ int DllMain(void) { return GetDlgItem(1); }",
           "CreateThing  @ 00401010", "it makes the thing", "no caller here uses what it returns", "returns a different value", "DOES NOT COMPILE",
@@ -160,7 +150,7 @@ CB_TEST("source.module_writer.the_golden_names_what_it_should", [] {
         CB_CHECK(c.find(line) != std::string::npos);
     }
     CB_CHECK(c.find("USER_91") == std::string::npos);   // (the unreplaced name does not appear)
-    const std::string h = golden("module.golden.h");
+    const std::string h = testing::writer_golden("module.golden.h");
     for (const char* line : {"/* demo.dll -- types, declarations and globals used by the functions in demo.c.", "typedef int HANDLE_T;", "/* imports by number:", " *   GetDlgItem",
                              "USER.91", "/* globals: g_data, read by 2 */", "/* globals renamed */", "/* SDK constants written into demo.c", "#define WM_USER 0x400", "struct S;"}) {
         CB_CHECK(h.find(line) != std::string::npos);

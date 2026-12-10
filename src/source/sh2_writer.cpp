@@ -12,6 +12,7 @@
 
 #include "core/fs.hpp"
 #include "core/text.hpp"
+#include "core/hex.hpp"
 #include "decompile/sh2.hpp"
 #include "source/isa_sh2.hpp"
 #include "source/dialect.hpp"
@@ -150,7 +151,7 @@ std::uint32_t physical_of(std::uint32_t a, bool sh4) { return a >= (sh4 ? 0xE000
 
 bool printable(std::uint8_t b) { return b >= 32 && b < 127 && b != '"' && b != '\\'; }
 
-std::string hex8(std::uint32_t v) { return std::format("0x{:08X}", v); }
+using cb::text::hex8;
 
 std::string byte_row(ByteView bytes) {
     std::vector<std::string> items;

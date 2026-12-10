@@ -101,7 +101,7 @@ only when a front end for the source and a back end for the target are both regi
 | Target | Emitter | Takes (rule sets) |
 |---|---|---|
 | C (C11) | `backends/c_java`; `rules/csharp_java` for C# and Python | Java, C#, Python |
-| C++03 | `java/cpp03` (the Xbox 360 lane's writer, in the Java lane: it writes with the Java front end's types) | Java; C# through `dotnet/cs2cpp` |
+| C++03 | `java/cpp03` (the Xbox 360 lane's writer, in the Java lane: it writes with the Java front end's types) | Java |
 | C++17 | `backends/cpp17_tree` (Java, Python); `backends/csharp_cpp17` | Java, Python, C# |
 | C# | ILSpy's syntax builder over L2 (`dotnet/decompiler/csharp`) | C#, Java, C |
 | Java | `backends/java` (C and C++); `backends/java_l2` | C, C#, Python |
@@ -371,8 +371,7 @@ what and where.
 - **Corpus programs** are named for what they exercise (Accounts, Bank, Generics, Inventory, Linq, Numbers, Records, Shapes, Sieve,
   Text, Iterators, Asyncs, Patterns, Queries, Nullables ...).
 
-The older C# to C++03 path (`dotnet/cs2cpp`) crosses a Java declaration skeleton, writes bodies only, and refuses `iterator` and
-`async` methods with that reason. A program with `Unit.lang = "csharp"` also goes out as C# again through the C# back end (`yield
+C# reaches C++ through the C++17 back end above (the older C# to C++03 path through a Java declaration skeleton is retired). A program with `Unit.lang = "csharp"` also goes out as C# again through the C# back end (`yield
 return`, `await`), which the pairs tests run.
 
 ## Python to C++17

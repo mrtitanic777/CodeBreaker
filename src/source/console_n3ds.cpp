@@ -18,6 +18,7 @@
 //
 // The head and the rebuilt file's name are the description's.
 
+#include "core/bytes_read.hpp"
 #include "source/console_shapes.hpp"
 #include "formats/n3ds.hpp"
 #include "knowledge/package.hpp"
@@ -49,11 +50,6 @@ constexpr iw::Spelling kData{"D_", 6};
 constexpr da::Arch kArch = da::Arch::V6K;
 
 bool ends_flow(const da::Insn& insn) { return insn.flow == da::Flow::Jump || insn.flow == da::Flow::Return || insn.flow == da::Flow::Indirect; }
-
-std::uint32_t word_at(ByteView b, std::size_t off) {
-    return static_cast<std::uint32_t>(b[off]) | static_cast<std::uint32_t>(b[off + 1]) << 8 | static_cast<std::uint32_t>(b[off + 2]) << 16 |
-           static_cast<std::uint32_t>(b[off + 3]) << 24;
-}
 
 // The address a PC-relative word load reads.
 std::optional<std::uint32_t> literal_address(const da::Insn& i) {
@@ -194,7 +190,7 @@ iw::Written write(const Description& description, const Loaded& loaded, const Va
     std::map<std::uint32_t, std::uint32_t> pointer_target;  // word offset -> file offset it points at
     for (const std::uint32_t w : program.pointers) {
         if (w + 4 > file.size()) continue;
-        const std::uint32_t v = word_at(file, w);
+        const std::uint32_t v = endian::le32(file, w);
         const std::optional<std::uint32_t> t = program.offset_of(v + formats::n3ds::kBase);
         if (!t) continue;
         pointer_value[w] = v;
@@ -246,7 +242,7 @@ iw::Written write(const Description& description, const Loaded& loaded, const Va
         const std::optional<std::uint32_t> lit = literal_address(insn);
         if (!lit || *lit + 4 > file.size() || code.contains(*lit) || (*lit % 4) != 0 || words.contains(*lit)) continue;
         labels.try_emplace(*lit, kData(*lit));
-        const std::uint32_t value = word_at(file, *lit);
+        const std::uint32_t value = endian::le32(file, *lit);
         if (const auto reg = hardware().find(value); reg != hardware().end()) {
             equates[reg->second] = value;
             words[*lit] = reg->second;

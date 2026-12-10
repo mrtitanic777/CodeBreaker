@@ -9,13 +9,14 @@
 
 #include "core/error.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 
 namespace cb::exact::aim {
 
 namespace {
 
-bool is_word(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
-bool is_digit(char c) { return c >= '0' && c <= '9'; }
+using cb::text::is_word;
+using cb::text::is_digit;
 bool is_hex(char c) { return is_digit(c) || (c >= 'a' && c <= 'f'); }   // (lowercase: the listings and Capstone)
 
 // The jumps and operations whose signed form differs from the unsigned one the other compiler used.

@@ -24,6 +24,7 @@
 #include <string>
 #include <vector>
 
+#include "core/bytes_read.hpp"
 #include "core/unicorn_api.hpp"
 #include "formats/dos.hpp"
 #include "formats/read.hpp"
@@ -227,7 +228,6 @@ private:
     std::optional<std::string> error_;
 };
 
-std::uint16_t word(const Bytes& s, std::size_t i) { return static_cast<std::uint16_t>(s[i] | (s[i + 1] << 8)); }
 
 }  // namespace
 
@@ -258,8 +258,8 @@ Unpack unpack_emulated(ByteView module, const std::vector<std::uint32_t>& reloca
             ++i;
             continue;
         }
-        const std::int64_t w1 = i + 2 <= n ? word(one, i) : -1;
-        const std::int64_t w2 = i + 2 <= n ? word(two, i) : -1;
+        const std::int64_t w1 = i + 2 <= n ? endian::le16(one, i) : -1;
+        const std::int64_t w2 = i + 2 <= n ? endian::le16(two, i) : -1;
         if (w1 >= 0 && ((w2 - w1) & 0xFFFF) == delta) {
             relocs.insert(static_cast<std::uint32_t>(i));
             const std::uint16_t r = static_cast<std::uint16_t>((w1 - a.load()) & 0xFFFF);

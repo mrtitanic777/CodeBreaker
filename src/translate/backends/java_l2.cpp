@@ -14,6 +14,8 @@ namespace cb::translate::backends::java_l2 {
 
 namespace {
 
+using l2_kit::decline;   // (l2_kit.hpp)
+
 // Java operator precedence (higher binds tighter).
 constexpr int kAtom = 17, kPost = 16, kUnary = 15, kMul = 13, kAdd = 12, kShift = 11, kRel = 10, kEq = 9, kBitAnd = 8, kXor = 7, kBitOr = 6, kAnd = 5, kOr = 4,
               kCond = 3, kAssign = 2;
@@ -160,8 +162,6 @@ std::string float_text(double v) {
     if (s.find_first_of(".eE") == std::string::npos) s += ".0";
     return s + "f";
 }
-
-[[noreturn]] void decline(const std::string& why) { throw Decline(why); }
 
 // ---- types ---------------------------------------------------------------------------------------------------------------------------------
 

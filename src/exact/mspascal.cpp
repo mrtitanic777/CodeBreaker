@@ -15,6 +15,7 @@
 #include "core/io.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 #include "exact/omf.hpp"
 #include "exact/plugin.hpp"
 
@@ -30,7 +31,7 @@ Bytes from_hex(std::string_view hex) {
     return out;
 }
 
-bool pas_is_word_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
+using cb::text::is_word;
 
 std::string pas_upper_word(std::string_view s) { return text::upper(s); }
 

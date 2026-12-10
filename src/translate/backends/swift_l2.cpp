@@ -19,6 +19,9 @@ namespace cb::translate::backends::swift_l2 {
 
 namespace {
 
+using l2_kit::decline, l2_kit::has_mod, l2_kit::class_type_of, l2_kit::prim_of, l2_kit::is_void, l2_kit::is_string,
+      l2_kit::sanitized;   // (l2_kit.hpp)
+
 constexpr int kAssign = 1, kCond = 2, kOr = 3, kAnd = 4, kBitOr = 5, kXor = 6, kBitAnd = 7, kEq = 8, kRel = 9, kShift = 10, kAdd = 11, kMul = 12, kUnary = 13, kPost = 14, kAtom = 15;
 
 struct Ex {
@@ -27,15 +30,6 @@ struct Ex {
     std::string at(int min) const { return prec >= min ? code : "(" + code + ")"; }
 };
 
-[[noreturn]] void decline(const std::string& why) { throw Decline(why); }
-bool has_mod(const std::vector<std::string>& mods, const char* m) { return std::find(mods.begin(), mods.end(), m) != mods.end(); }
-const ir::ClassType* class_type_of(const ir::TypeP& t) { return t ? std::get_if<ir::ClassType>(&t->body) : nullptr; }
-const ir::PrimType* prim_of(const ir::TypeP& t) { return t ? std::get_if<ir::PrimType>(&t->body) : nullptr; }
-bool is_string(const ir::TypeP& t) {
-    const auto* c = class_type_of(t);
-    return c != nullptr && (c->name == "System.String" || c->name == "java.lang.String");
-}
-bool is_void(const ir::TypeP& t) { return !t || std::holds_alternative<ir::VoidType>(t->body); }
 bool integral(ir::Prim p) { return p != ir::Prim::Bool && p != ir::Prim::F32 && p != ir::Prim::F64 && p != ir::Prim::F80; }
 int rank(ir::Prim p) {
     switch (p) {
@@ -46,11 +40,6 @@ int rank(ir::Prim p) {
         case ir::Prim::F32: return 5;
         default: return 6;
     }
-}
-std::string sanitized(const std::string& q) {
-    std::string out;
-    for (const char c : q) out += (std::isalnum(static_cast<unsigned char>(c)) || c == '_') ? c : '_';
-    return out;
 }
 bool is_literal(const ir::Node* n) {
     if (ir::is<ir::Lit>(n)) return true;

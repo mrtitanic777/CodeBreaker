@@ -98,25 +98,13 @@ vl::Effects effects(const stdfs::path& path, std::uint32_t entry, const vl::Stat
         for (int shift = 24; shift >= 0; shift -= 8) saved.push_back(static_cast<std::uint8_t>(run.r[i] >> shift));
     std::vector<std::string> io;
     for (const emulate::allegrex::BusAccess& x : run.io) {
-        if (!lane_kit::add_line(io, std::format("{} {:x} {:x}", x.text(), x.address, x.value))) break;
+        if (!lane_kit::add_line(io, lane_kit::io_line(x.text(), x.address, x.value))) break;
     }
     std::vector<std::string> calls;
     for (const emulate::allegrex::Call& c : run.calls) calls.push_back(c.text());
     const auto number = [](std::uint64_t v) { return vl::Effect(static_cast<std::int64_t>(v)); };
     return {vl::Effect(run.exit()), number(run.r[2]), number(run.r[3]), vl::Effect(std::move(saved)), number(run.r[29]), number(run.hi[0]), number(run.lo[0]),
             number(run.f0), vl::Effect(std::move(changed)), vl::Effect(std::move(io)), vl::Effect(std::move(calls))};
-}
-
-vl::Written written_by(const stdfs::path& module, const stdfs::path& out) {
-    const source::image_writer::Written w = source::console_writer::reconstruct("psp", module, out);
-    vl::Written r;
-    r.source = w.source;
-    r.functions = w.functions;
-    r.linked = w.linked;
-    r.notes = w.notes;
-    r.same = w.same;
-    if (w.built) r.built = *w.built;
-    return r;
 }
 
 }  // namespace psp_lane_detail
@@ -132,7 +120,7 @@ vl::ImageLaneSpec psp_lane_spec() {
     spec.effects = pd::effects;
     spec.what = {"end", "V0", "V1", "S0-S7", "SP", "HI", "LO", "F0", "memory changes", "hardware accesses", "calls"};
     spec.start = [](const vl::State& s) { return std::format("from A0={:08X} A1={:08X} A2={:X}", pd::at(s, "a0"), pd::at(s, "a1"), pd::at(s, "a2")); };
-    spec.writer = pd::written_by;
+    spec.writer = lane_kit::console_writer_for("psp");
     spec.key_digits = 8;
     return spec;
 }

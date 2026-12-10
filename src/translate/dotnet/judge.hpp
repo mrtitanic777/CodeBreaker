@@ -98,33 +98,5 @@ struct JavaOptions {
 Run java(const std::optional<Jdk>& jdk, const std::filesystem::path& src_dir, std::string_view main,
          const std::filesystem::path& work, const JavaOptions& options = {});
 
-// How the host C++ compiler builds a program the Java transpiler's C++03 back end wrote: the library of its sources,
-// then the program from a harness and that library.
-struct HostBuild {
-    struct Native {
-        bool ok = false;
-        std::string why;   // what went wrong, when it did not
-    };
-    // The library of every .cpp of `cpp_dir`, built under `work`; nullopt if it did not build.
-    std::function<std::optional<std::filesystem::path>(const std::filesystem::path& cpp_dir,
-                                                       const std::filesystem::path& work, unsigned jobs)>
-        library;
-    // The program `exe` from `harness` and `library`.
-    std::function<Native(const std::filesystem::path& cpp_dir, const std::filesystem::path& harness,
-                         const std::filesystem::path& exe, const std::filesystem::path& library)>
-        program;
-    // Where `library` leaves an object for each source, to say which ones did not compile: <work>/probe/_objects.
-    std::filesystem::path objects_folder(const std::filesystem::path& work) const { return work / "probe" / "_objects"; }
-};
-
-struct CppOptions {
-    std::vector<std::string> args;
-    std::chrono::seconds timeout = kTimeout;
-    unsigned jobs = 2;
-};
-// Build a transpiled program (every .cpp of `cpp_dir` with its runtime headers) with the host C++ compiler, and run
-// `main_class::main` after the static initialisers. `host` is empty when there is no host compiler.
-Run cpp(const std::optional<HostBuild>& host, const std::filesystem::path& cpp_dir, std::string_view main_class,
-        const std::filesystem::path& work, const CppOptions& options = {});
 
 }  // namespace cb::translate::dotnet::judge

@@ -12,6 +12,7 @@
 #include "core/log.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 
 namespace cb::build::source_score {
 
@@ -93,7 +94,7 @@ std::pair<std::string, int> ss_plain(std::string_view t) {
     return {out, comments};
 }
 
-bool ss_ident(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
+using cb::text::is_word;
 
 int ss_segment_of(std::string_view file) {   // s03/x.c -> 3
     if (file.size() > 3 && file[0] == 's' && std::isdigit(static_cast<unsigned char>(file[1])) != 0) {
@@ -163,7 +164,7 @@ std::vector<Function> functions_of(std::string_view c_text, std::string_view fil
                     std::size_t e = open;
                     while (e > 0 && std::isspace(static_cast<unsigned char>(head[e - 1])) != 0) --e;
                     std::size_t s = e;
-                    while (s > 0 && ss_ident(head[s - 1])) --s;
+                    while (s > 0 && is_word(head[s - 1])) --s;
                     name = std::string(head.substr(s, e - s));
                     close = 1;
                 }
@@ -196,7 +197,7 @@ std::vector<Function> functions_of(std::string_view c_text, std::string_view fil
             const std::size_t close = since.rfind(')');
             const bool old_style = close != std::string_view::npos && since.find('=') == std::string_view::npos &&
                                    std::all_of(since.begin() + static_cast<std::ptrdiff_t>(close) + 1, since.end(), [](char ch) {
-                                       return ss_ident(ch) || std::isspace(static_cast<unsigned char>(ch)) != 0 || ch == '*' || ch == ';';
+                                       return is_word(ch) || std::isspace(static_cast<unsigned char>(ch)) != 0 || ch == '*' || ch == ';';
                                    }) &&
                                    since.substr(close + 1).find_first_not_of(" \t\r\n") != std::string_view::npos;
             if (!old_style) last_end = i + 1;

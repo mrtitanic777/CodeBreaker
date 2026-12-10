@@ -9,13 +9,15 @@
 
 #include "core/error.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
+#include "source/described_source.hpp"
 #include "source/processors.hpp"
 
 namespace cb::source::risc_source {
 namespace {
 
-bool rs_is_hex(char c) { return std::isxdigit(static_cast<unsigned char>(c)) != 0; }
-bool rs_is_word(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
+using cb::text::is_hex_digit;
+using cb::text::is_word;
 
 // The text of one instruction as the description reads it, or nullopt for bytes that are no instruction.
 // `following` is what comes after the instruction (a delay slot's instruction is read with its branch).
@@ -32,10 +34,10 @@ template <class Pick>
 std::string rs_replace_literals(const std::string& text, Pick&& pick) {
     std::string out;
     for (std::size_t i = 0; i < text.size();) {
-        if (text[i] == '0' && i + 2 < text.size() && text[i + 1] == 'x' && (i == 0 || !rs_is_word(text[i - 1]))) {
+        if (text[i] == '0' && i + 2 < text.size() && text[i + 1] == 'x' && (i == 0 || !is_word(text[i - 1]))) {
             std::size_t e = i + 2;
-            while (e < text.size() && rs_is_hex(text[e])) ++e;
-            if (e > i + 2 && (e >= text.size() || !rs_is_word(text[e]))) {
+            while (e < text.size() && is_hex_digit(text[e])) ++e;
+            if (e > i + 2 && (e >= text.size() || !is_word(text[e]))) {
                 const std::optional<std::uint64_t> n = text::parse_int<std::uint64_t>(std::string_view(text).substr(i + 2, e - i - 2), 16);
                 const std::optional<std::string> r = n ? pick(*n, out) : std::nullopt;
                 if (r) {
@@ -93,10 +95,10 @@ std::string code(std::string_view cpu_name, ByteView bytes, std::uint64_t pc, co
     const auto with_immediate = [&]() -> std::optional<std::string> {   // the last number literal, with its sign
         std::size_t last = std::string::npos, last_end = 0;
         for (std::size_t i = 0; i + 2 < plain.size(); ++i) {
-            if (plain[i] != '0' || plain[i + 1] != 'x' || (i > 0 && rs_is_word(plain[i - 1]))) continue;
+            if (plain[i] != '0' || plain[i + 1] != 'x' || (i > 0 && is_word(plain[i - 1]))) continue;
             std::size_t e = i + 2;
-            while (e < plain.size() && rs_is_hex(plain[e])) ++e;
-            if (e == i + 2 || (e < plain.size() && rs_is_word(plain[e]))) continue;
+            while (e < plain.size() && is_hex_digit(plain[e])) ++e;
+            if (e == i + 2 || (e < plain.size() && is_word(plain[e]))) continue;
             last = i, last_end = e;
             i = e - 1;
         }
@@ -152,47 +154,12 @@ std::string m68k_code(const decompile::m68k::Insn& insn, const decompile::Addres
     return code("m68k", insn.bytes(), insn.pc, names, operands);
 }
 
-std::vector<std::string> data_lines(ByteView data) {
-    const auto printable = [](std::uint8_t b) { return b >= 32 && b < 127 && b != 0x22 && b != 0x5C && b != 0x3B; };
-    std::vector<std::string> out;
-    std::size_t i = 0;
-    while (i < data.size()) {
-        std::size_t run = 1;
-        while (i + run < data.size() && data[i + run] == data[i]) ++run;
-        if (run >= 16) {
-            out.push_back(std::format("        .space {}, 0x{:02x}", run, data[i]));
-            i += run;
-            continue;
-        }
-        std::size_t text_end = i;
-        while (text_end < data.size() && printable(data[text_end])) ++text_end;
-        if (text_end - i >= 4) {
-            out.push_back("        .ascii \"" + std::string(as_text(data.subspan(i, text_end - i))) + "\"");
-            i = text_end;
-            continue;
-        }
-        std::size_t row_end = i;
-        std::string row;
-        while (row_end < data.size() && row_end - i < 16) {
-            std::size_t same = 1;
-            while (row_end + same < data.size() && data[row_end + same] == data[row_end]) ++same;
-            if (same >= 16) break;   // (the run after the row is a space line of its own)
-            std::size_t p = row_end;
-            while (p < data.size() && printable(data[p])) ++p;
-            if (row_end > i && p - row_end >= 4) break;   // (the text after the row is a line of its own)
-            row += std::format("{}0x{:02x}", row.empty() ? "" : ",", data[row_end]);
-            ++row_end;
-        }
-        out.push_back("        .byte " + row);
-        i = row_end;
-    }
-    return out;
-}
+std::vector<std::string> data_lines(ByteView data) { return described_source::data_lines(data); }
 
-std::string equ(const std::string& name, std::uint32_t value, unsigned digits) { return std::format(".equ {}, 0x{:0{}x}", name, value, digits); }
+std::string equ(const std::string& name, std::uint32_t value, unsigned digits) { return described_source::equ(name, value, digits); }
 
 Bytes assemble(std::string_view cpu_name, std::string_view source, const std::filesystem::path& folder) {
-    return processors::assemble_described(processors::find(cpu_name), source, folder).data;
+    return described_source::assemble(processors::find(cpu_name), source, folder);
 }
 
 Bytes gnu_arm(std::string_view source) {

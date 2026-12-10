@@ -6,6 +6,7 @@
 
 #include "core/capstone_api.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 
 namespace cb::exact::x86 {
 namespace {
@@ -85,7 +86,7 @@ std::optional<Insn> decode_probe(const Decoder16& dec, std::uint8_t esc, ByteVie
     return dec.first(probe, address);
 }
 
-bool is_lower_hex(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); }
+using cb::text::is_lower_hex;
 
 const char* segment_prefix(std::uint8_t sel) {
     switch (sel & 0xC0) {

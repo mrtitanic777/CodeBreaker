@@ -105,18 +105,6 @@ vl::Effects intv_effects(const stdfs::path& path, std::uint32_t entry, const vl:
             vl::Effect(as_bytes(scratch_after)), vl::Effect(as_bytes(system_after)), vl::Effect(std::move(io)), vl::Effect(std::move(calls))};
 }
 
-vl::Written written_by(const stdfs::path& module, const stdfs::path& out) {
-    const source::image_writer::Written w = source::console_writer::reconstruct("intv", module, out);
-    vl::Written r;
-    r.source = w.source;
-    r.functions = w.functions;
-    r.linked = w.linked;
-    r.notes = w.notes;
-    r.same = w.same;
-    if (w.built) r.built = *w.built;
-    return r;
-}
-
 }  // namespace intv_lane_detail
 
 vl::ImageLaneSpec intv_lane_spec() {
@@ -128,7 +116,7 @@ vl::ImageLaneSpec intv_lane_spec() {
     spec.effects = d::intv_effects;
     spec.what = {"end", "R0", "R1", "R2", "R3", "R4", "R6", "flags", "scratch RAM", "system RAM", "STIC/PSG/GRAM accesses", "BIOS calls"};
     spec.start = [](const vl::State& s) { return std::format("from R0={:04X} R1={:04X} R2={:04X} R3={:04X} R4={:04X}", d::at(s, "a"), d::at(s, "b"), d::at(s, "c"), d::at(s, "d"), d::at(s, "e")); };
-    spec.writer = d::written_by;
+    spec.writer = lane_kit::console_writer_for("intv");
     return spec;
 }
 

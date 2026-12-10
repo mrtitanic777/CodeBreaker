@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "core/bytes_read.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "formats/format_builtin.hpp"
@@ -22,11 +23,6 @@ namespace {
 
 constexpr std::string_view kReader = "gba";
 constexpr std::size_t kFixedAt = 0xB2;
-
-std::uint32_t word_at(ByteView b, std::size_t at) {
-    return static_cast<std::uint32_t>(b[at]) | static_cast<std::uint32_t>(b[at + 1]) << 8 | static_cast<std::uint32_t>(b[at + 2]) << 16 |
-           static_cast<std::uint32_t>(b[at + 3]) << 24;
-}
 
 // An ARM branch (B or BL, any condition but the never-condition): bits 27-25 are 101.
 bool is_branch(std::uint32_t w) { return (w & 0x0E000000) == 0x0A000000 && (w >> 28) != 0xF; }
@@ -84,7 +80,7 @@ bool probe(const std::filesystem::path& path) {
     const std::optional<Bytes> head = read_prefix(path, 0, kHeaderSize);
     if (!head || head->size() < kHeaderSize) return false;
     if ((*head)[kFixedAt] != kFixedValue) return false;
-    return is_branch(word_at(*head, 0));
+    return is_branch(endian::le32(*head, 0));
 }
 
 }  // namespace cb::formats::gba

@@ -106,18 +106,6 @@ vl::Effects vb_effects(const stdfs::path& path, std::uint32_t entry, const vl::S
     return out;
 }
 
-vl::Written written_by(const stdfs::path& module, const stdfs::path& out) {
-    const source::image_writer::Written w = source::console_writer::reconstruct("vb", module, out);
-    vl::Written r;
-    r.source = w.source;
-    r.functions = w.functions;
-    r.linked = w.linked;
-    r.notes = w.notes;
-    r.same = w.same;
-    if (w.built) r.built = *w.built;
-    return r;
-}
-
 }  // namespace vb_lane_detail
 
 vl::ImageLaneSpec vb_lane_spec() {
@@ -132,7 +120,7 @@ vl::ImageLaneSpec vb_lane_spec() {
     for (unsigned r = 1; r < 32; ++r) spec.what.push_back(std::format("r{}", r));
     for (const char* w : {"PSW", "work RAM", "cartridge RAM", "VIP/VSU/hardware accesses"}) spec.what.push_back(w);
     spec.start = [](const vl::State& s) { return std::format("from r6={:X} r7={:X} r8={:X} r9={:X}", d::at(s, "a"), d::at(s, "b"), d::at(s, "c"), d::at(s, "d")); };
-    spec.writer = d::written_by;
+    spec.writer = lane_kit::console_writer_for("vb");
     return spec;
 }
 

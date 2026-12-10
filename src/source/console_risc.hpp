@@ -11,7 +11,9 @@
 #include <vector>
 
 #include "core/bytes.hpp"
+#include "core/bytes_read.hpp"
 #include "core/text.hpp"
+#include "core/hex.hpp"
 #include "source/console_shapes.hpp"
 
 namespace cb::source::console_writer::risc {
@@ -21,17 +23,12 @@ inline constexpr unsigned kStringMax = 96;
 inline constexpr std::size_t kFillMin = 16;   // a run of one value this long is `.space` / `.fill`
 
 inline std::uint32_t word_at(ByteView b, std::size_t off, bool big) {
-    if (big) {
-        return static_cast<std::uint32_t>(b[off]) << 24 | static_cast<std::uint32_t>(b[off + 1]) << 16 | static_cast<std::uint32_t>(b[off + 2]) << 8 |
-               static_cast<std::uint32_t>(b[off + 3]);
-    }
-    return static_cast<std::uint32_t>(b[off]) | static_cast<std::uint32_t>(b[off + 1]) << 8 | static_cast<std::uint32_t>(b[off + 2]) << 16 |
-           static_cast<std::uint32_t>(b[off + 3]) << 24;
+    return big ? endian::be32(b, off) : endian::le32(b, off);
 }
 
 inline bool printable(std::uint8_t b) { return b >= 32 && b < 127 && b != '"' && b != '\\'; }
 
-inline std::string hex8(std::uint32_t v) { return std::format("0x{:08X}", v); }
+using cb::text::hex8;
 
 inline std::string byte_row(ByteView bytes) {
     std::vector<std::string> items;

@@ -5,6 +5,7 @@
 #include <format>
 #include <iterator>
 
+#include "core/bytes_read.hpp"
 #include "core/fs.hpp"
 #include "core/io.hpp"
 #include "core/log.hpp"
@@ -22,9 +23,6 @@ constexpr std::size_t kEntryHeader = 0x0E;
 constexpr std::uint8_t kDirectoryAttribute = 0x10;
 constexpr std::uint32_t kNoEntry = 0xFFFF;
 
-std::uint32_t le32(const Bytes& b, std::size_t at) {
-    return b[at] | (b[at + 1] << 8) | (b[at + 2] << 16) | (static_cast<std::uint32_t>(b[at + 3]) << 24);
-}
 std::uint32_t le16(const Bytes& b, std::size_t at) { return b[at] | (b[at + 1] << 8); }
 
 Bytes read_signed(Device& device, std::int64_t at, std::size_t length) {
@@ -94,8 +92,8 @@ Disc Disc::open(std::shared_ptr<Device> device, std::optional<std::int64_t> base
     if (vd.size() < 0x1C || as_text(ByteView(vd).subspan(0, kMagic.size())) != kMagic) {
         throw FormatError(kReader, static_cast<std::uint64_t>(std::max<std::int64_t>(where, 0)), "the volume descriptor does not carry the XDVDFS magic");
     }
-    d.root_sector_ = le32(vd, 0x14);
-    d.root_size_ = le32(vd, 0x18);
+    d.root_sector_ = endian::le32(vd, 0x14);
+    d.root_size_ = endian::le32(vd, 0x18);
     return d;
 }
 
@@ -118,7 +116,7 @@ std::vector<Entry> Disc::walk(std::uint32_t sector, std::uint32_t size, const st
         if (visited.contains(pos) || pos + kEntryHeader > data.size()) continue;
         visited.insert(pos);
         const std::uint32_t left = le16(data, pos), right = le16(data, pos + 2);
-        const std::uint32_t start = le32(data, pos + 4), file_size = le32(data, pos + 8);
+        const std::uint32_t start = endian::le32(data, pos + 4), file_size = endian::le32(data, pos + 8);
         const std::uint8_t attributes = data[pos + 0x0C], name_length = data[pos + 0x0D];
         if (name_length == 0 || name_length == 0xFF || pos + kEntryHeader + name_length > data.size()) continue;
         std::string name = text::from_latin1(ByteView(data).subspan(pos + kEntryHeader, name_length));

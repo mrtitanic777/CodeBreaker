@@ -1292,8 +1292,28 @@ bool DxReturns::every_way(const SegOff& place, const std::set<SegOff>& four, boo
             }
             f = std::make_shared<Impl::Func>();
             for (std::size_t k = 0; k < ins.size(); ++k) f->at[ins[k].address] = k;
+            // (a switch's table inside it, `jmp word ptr cs:[bx + 029Dh]`, is words, not code: decoded, its bytes ran on into the return after
+            // it -- WRITE's sub_70_01B1, whose every way sets DX:AX, "reached its return from what is not seen" through its table and was
+            // two-byte, and each caller rebuilt the high word from the DX it had before. The table is data up to where a jump lands)
+            std::set<std::int64_t> landed;
+            for (const Insn& i : ins)
+                if (i.in_group(kGroupJump) && i.imm_first() && i.mn != "ljmp") landed.insert(i.first_imm() & 0xFFFF);
+            std::vector<std::pair<std::int64_t, std::int64_t>> tables;
+            for (const Insn& i : ins) {
+                static constexpr std::string_view kTable = "word ptr cs:[";
+                const std::string_view os = i.op_str;
+                if (i.mn != "jmp" || !os.starts_with(kTable) || !contains(os, " + 0x")) continue;
+                const std::int64_t t = number_of(os.substr(os.find(" + 0x") + 3, os.size() - os.find(" + 0x") - 4)).value_or(-1);
+                if (t <= i.address || t >= end) continue;
+                const auto next = landed.upper_bound(t);
+                tables.emplace_back(t, next == landed.end() ? end : *next);
+            }
+            const auto in_table = [&](std::int64_t a) {
+                return std::any_of(tables.begin(), tables.end(), [&](const auto& r) { return r.first <= a && a < r.second; });
+            };
             for (std::size_t k = 0; k < ins.size(); ++k) {
                 const Insn& i = ins[k];
+                if (in_table(i.address)) continue;
                 if (k + 1 < ins.size() && !ends_flow(i.mn)) f->into[ins[k + 1].address].push_back(i.address);
                 if (i.in_group(kGroupJump) && i.imm_first() && i.mn != "ljmp") f->into[i.first_imm() & 0xFFFF].push_back(i.address);
             }

@@ -4,6 +4,7 @@
 #include <array>
 #include <set>
 
+#include "core/bytes_read.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "formats/format_builtin.hpp"
@@ -17,11 +18,6 @@ namespace {
 constexpr std::string_view kReader = "nds";
 constexpr std::size_t kLogoAt = 0xC0, kLogoCrcAt = 0x15C, kHeaderCrcAt = 0x15E;
 
-std::uint32_t word_at(ByteView b, std::size_t at) {
-    return static_cast<std::uint32_t>(b[at]) | static_cast<std::uint32_t>(b[at + 1]) << 8 | static_cast<std::uint32_t>(b[at + 2]) << 16 |
-           static_cast<std::uint32_t>(b[at + 3]) << 24;
-}
-std::uint16_t half_at(ByteView b, std::size_t at) { return static_cast<std::uint16_t>(b[at] | b[at + 1] << 8); }
 
 std::string text_field(const engine::Node& header, std::string_view name) {   // a text field of the header, trailing zeros removed
     std::string s = header.get(name).text;
@@ -38,12 +34,12 @@ std::map<std::uint32_t, std::string> file_names(ByteView rom, std::uint32_t fnt_
     std::map<std::uint32_t, std::string> names;
     if (fnt_size < 8 || static_cast<std::uint64_t>(fnt_offset) + fnt_size > rom.size()) return names;
     const ByteView fnt = rom.subspan(fnt_offset, fnt_size);
-    const unsigned directories = std::min<unsigned>(half_at(fnt, 6), 0x1000);
+    const unsigned directories = std::min<unsigned>(endian::le16(fnt, 6), 0x1000);
     std::set<unsigned> seen;
     const auto walk = [&](auto&& self, unsigned dir, const std::string& prefix, unsigned depth) -> void {
         if (dir >= directories || depth > 16 || !seen.insert(dir).second || dir * 8u + 8 > fnt.size()) return;
-        std::uint32_t at = word_at(fnt, dir * 8u);
-        std::uint32_t id = half_at(fnt, dir * 8u + 4);
+        std::uint32_t at = endian::le32(fnt, dir * 8u);
+        std::uint32_t id = endian::le16(fnt, dir * 8u + 4);
         while (at < fnt.size()) {
             const unsigned type = fnt[at++];
             if (type == 0) break;
@@ -52,7 +48,7 @@ std::map<std::uint32_t, std::string> file_names(ByteView rom, std::uint32_t fnt_
             const std::string name = std::string(reinterpret_cast<const char*>(fnt.data() + at), length);
             at += length;
             if (type & 0x80) {
-                const unsigned child = half_at(fnt, at) & 0xFFF;
+                const unsigned child = endian::le16(fnt, at) & 0xFFF;
                 at += 2;
                 self(self, child, prefix + name + "/", depth + 1);
             } else {
@@ -117,7 +113,7 @@ std::vector<Region> Rom::regions() const {
     add({Region::Kind::Overlays9, h.ovl9_offset, h.ovl9_size, 0, {}});
     add({Region::Kind::Overlays7, h.ovl7_offset, h.ovl7_size, 0, {}});
     if (h.banner_offset != 0 && static_cast<std::uint64_t>(h.banner_offset) + 4 <= data.size()) {
-        const std::uint16_t version = half_at(data, h.banner_offset);
+        const std::uint16_t version = endian::le16(data, h.banner_offset);
         const std::uint32_t size = version == 1 ? 0x840 : version == 2 ? 0x940 : version == 3 ? 0xA40 : version == 0x103 ? 0x23C0 : 0;
         add({Region::Kind::Banner, h.banner_offset, size, 0, {}});
     }
@@ -125,7 +121,7 @@ std::vector<Region> Rom::regions() const {
         const std::map<std::uint32_t, std::string> names = file_names(data, h.fnt_offset, h.fnt_size);
         const std::uint32_t count = std::min<std::uint32_t>(h.fat_size / 8, 0x10000);
         for (std::uint32_t id = 0; id < count; ++id) {
-            const std::uint32_t start = word_at(data, h.fat_offset + id * 8), end = word_at(data, h.fat_offset + id * 8 + 4);
+            const std::uint32_t start = endian::le32(data, h.fat_offset + id * 8), end = endian::le32(data, h.fat_offset + id * 8 + 4);
             if (end < start) continue;
             const auto name = names.find(id);
             add({Region::Kind::File, start, end - start, id, name == names.end() ? std::string() : name->second});
@@ -178,7 +174,7 @@ Rom read(const std::filesystem::path& path) {
 bool probe(const std::filesystem::path& path) {
     const std::optional<Bytes> head = read_prefix(path, 0, kHeaderSize);
     if (!head || head->size() < kHeaderSize) return false;
-    if (half_at(*head, kLogoCrcAt) != kLogoCrc) return false;
+    if (endian::le16(*head, kLogoCrcAt) != kLogoCrc) return false;
     return std::equal(gba::kLogo.begin(), gba::kLogo.end(), head->begin() + kLogoAt);
 }
 

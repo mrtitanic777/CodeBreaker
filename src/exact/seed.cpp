@@ -11,13 +11,14 @@
 #include "core/log.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 #include "exact/names.hpp"
 
 namespace cb::exact::seed {
 
 namespace {
 
-bool sd_word(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
+using cb::text::is_word;
 
 bool sd_hex_digits(std::string_view s, std::size_t lo, std::size_t hi) {
     if (s.size() < lo || s.size() > hi) return false;
@@ -38,7 +39,7 @@ const Regex& sd_function_head() {
 // Does `name(` occur in `text` (the name whole, blanks allowed before the parenthesis)?
 bool sd_calls(std::string_view text, std::string_view name) {
     for (std::size_t at = text.find(name); at != std::string_view::npos; at = text.find(name, at + 1)) {
-        if (at > 0 && sd_word(text[at - 1])) continue;
+        if (at > 0 && is_word(text[at - 1])) continue;
         std::size_t k = at + name.size();
         while (k < text.size() && text::is_space(text[k])) ++k;
         if (k < text.size() && text[k] == '(') return true;

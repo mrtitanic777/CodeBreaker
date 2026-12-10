@@ -166,6 +166,39 @@ private:
     std::map<std::string, const ir::RecordType*> records_;
     std::string where_;
     const ir::ClassDecl* current_class_ = nullptr;
+    // The classes, `cls` or its bases, that declare a field `name`: `cls` alone when it does (it hides its bases'); else every base's
+    // that does, by their qnames -- more than one is a name C++ cannot find unqualified.
+    void field_declarers(const ir::ClassDecl& cls, const std::string& name, std::vector<std::string>& out, int depth = 0) const {
+        if (depth > 32) return;
+        for (Node* m : cls.members)
+            if (const auto* f = ir::get<ir::FieldDecl>(m); f != nullptr && f->sym && f->sym->name == name) {
+                out.push_back(cls.qname.value_or(cls.name.value_or("")));
+                return;
+            }
+        const auto base = [&](const TypeP& t) {
+            if (const auto* ct = t ? std::get_if<ir::ClassType>(&t->body) : nullptr)
+                if (const auto it = class_by_name_.find(ct->name); it != class_by_name_.end())
+                    if (const auto* bc = ir::get<ir::ClassDecl>(it->second)) field_declarers(*bc, name, out, depth + 1);
+        };
+        base(cls.extends);
+        for (const TypeP& b : cls.implements) base(b);
+    }
+    // `field` as the class `of` (a qname) reaches it: qualified by the base that declares it when two of its bases do
+    std::string member_of(const std::string& of, const ir::Sym* sym, const std::string& field) const {
+        const auto it = class_by_name_.find(of);
+        const auto* cls = it != class_by_name_.end() ? ir::get<ir::ClassDecl>(it->second) : nullptr;
+        if (cls == nullptr) return field;
+        std::vector<std::string> by;
+        field_declarers(*cls, field, by);
+        if (by.size() < 2) return field;
+        const std::string owner = sym != nullptr ? sym->owner.value_or("") : std::string();
+        return "::" + (std::find(by.begin(), by.end(), owner) != by.end() ? owner : by.front()) + "::" + field;
+    }
+    std::string class_pointed_to(const TypeP& t) const {
+        const auto* pt = t ? std::get_if<ir::PtrType>(&t->body) : nullptr;
+        const auto* ct = pt != nullptr && pt->to ? std::get_if<ir::ClassType>(&pt->to->body) : nullptr;
+        return ct != nullptr ? ct->name : std::string();
+    }
     std::map<std::string, TypeP> local_types_;   // the locals of the function being written
     std::map<std::string, TypeP> global_types_;  // the globals as the unit declares them
 
@@ -560,7 +593,7 @@ std::string Writer::method_head(const ir::ClassDecl& c, const ir::MethodDecl& m,
     const std::string leaf = leaf_of(c.qname.value_or(c.name.value_or("")));
     const std::string kind = m.kind.value_or("method");
     const auto has = [&](const char* mod) { return std::find(m.mods.begin(), m.mods.end(), mod) != m.mods.end(); };
-    const std::string qual = in_class ? "" : leaf + "::";
+    const std::string qual = in_class ? "" : c.qname.value_or(leaf) + "::";   // (out of line: the class by its whole name, its namespaces with it)
     if (kind == "ctor") return qual + leaf + "(" + params_text(m.params, true) + ")";
     if (kind == "dtor") return std::string(in_class && has("virtual") ? "virtual " : "") + qual + "~" + leaf + "()" + (in_class && has("override") ? " override" : "");
     std::string head = in_class && has("virtual") ? "virtual " : "";
@@ -1246,9 +1279,29 @@ std::string Writer::expr_inner(Node* e, int& prec) {
                 return "(*" + mk_cast((e->type ? type_text(e->type) : strip_std(word_)) + " *", mk_cast(strip_std("std::uint8_t") + " *", base) + " + 0x" + field.substr(8)) + ")";
             }
         }
-        if (ir::is<ir::This>(s->obj)) return "this->" + field;
-        if (const auto* u = ir::get<ir::Unary>(s->obj); u != nullptr && u->op == "*" && !u->postfix) return expr(u->x, kPostfix) + "->" + field;
-        if (const auto* cs = ir::get<ir::Cast>(s->obj); cs != nullptr && cs->conv && *cs->conv == ir::ConvKind::RefCast) return expr(s->obj, kPostfix) + "->" + field;
+        if (ir::is<ir::This>(s->obj))
+            return "this->" + (current_class_ != nullptr ? member_of(current_class_->qname.value_or(current_class_->name.value_or("")), s->sym.get(), field) : field);
+        // (a field the class pointed to neither declares nor inherits -- a method of the class run on one of its bases' sub-objects
+        // reads past the base -- is the bytes at its offset from that pointer)
+        const auto unreached = [&](const std::string& of, Node* pointer) -> std::optional<std::string> {
+            const auto it = class_by_name_.find(of);
+            const auto* cls = it != class_by_name_.end() ? ir::get<ir::ClassDecl>(it->second) : nullptr;
+            if (cls == nullptr || !s->sym || !s->sym->index || c_mode_) return std::nullopt;
+            std::vector<std::string> by;
+            field_declarers(*cls, field, by);
+            if (!by.empty()) return std::nullopt;
+            return "(*" + mk_cast((e->type ? type_text(e->type) : strip_std(word_)) + " *", mk_cast(strip_std("std::uint8_t") + " *", expr(pointer)) + std::format(" + 0x{:x}", *s->sym->index)) + ")";
+        };
+        if (const auto* u = ir::get<ir::Unary>(s->obj); u != nullptr && u->op == "*" && !u->postfix) {
+            const std::string of = class_pointed_to(type_of(u->x));
+            if (const auto raw = unreached(of, u->x)) return *raw;
+            return expr(u->x, kPostfix) + "->" + member_of(of, s->sym.get(), field);
+        }
+        if (const auto* cs = ir::get<ir::Cast>(s->obj); cs != nullptr && cs->conv && *cs->conv == ir::ConvKind::RefCast) {
+            const std::string of = class_pointed_to(s->obj->type);
+            if (const auto raw = unreached(of, s->obj)) return *raw;
+            return expr(s->obj, kPostfix) + "->" + member_of(of, s->sym.get(), field);
+        }
         return expr(s->obj, kPostfix) + "." + field;
     }
     if (const auto* i = ir::get<ir::Index>(e)) {
@@ -2190,11 +2243,17 @@ Output Writer::run() {
         line(open + (c.kind.value_or("class") == "struct" ? "struct " : "class ") + leaf_of(qname) + "; " + close);
     }
     blank();
+    std::vector<Span> classes;
     for (Node* n : ordered) {
+        const auto& c = *ir::get<ir::ClassDecl>(n);
+        const std::size_t first = line_now();
         write_class(n);
+        classes.push_back({c.qname.value_or(c.name.value_or("")), first, line_now() - 1});
         blank();
     }
+    const std::size_t globals_first = line_now();
     for (Node* n : globals_) write_global(n);
+    const std::size_t globals_last = line_now() - 1;
     blank();
     for (Node* n : functions_) write_prototype(n);
     blank();
@@ -2216,6 +2275,11 @@ Output Writer::run() {
     result.text = std::move(out_);
     result.declined = std::move(declined_);
     result.spans = std::move(spans_);
+    result.classes = std::move(classes);
+    if (globals_last >= globals_first) {
+        result.globals_first = globals_first;
+        result.globals_last = globals_last;
+    }
     result.c_text = std::move(c_text_);
     result.c_spans = std::move(c_spans_);
     result.in_c = std::move(in_c_);

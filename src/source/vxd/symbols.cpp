@@ -6,6 +6,7 @@
 #include "core/fs.hpp"
 #include "core/io.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 
 namespace cb::source::vxd {
 namespace {
@@ -14,8 +15,8 @@ using std::string;
 using std::string_view;
 
 bool is_word_start(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
-bool is_word(char c) { return is_word_start(c) || (c >= '0' && c <= '9'); }
-bool is_hex_digit(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'); }
+using cb::text::is_word;
+using cb::text::is_hex_digit;
 
 // A line of VMM.INC of the form `  NAME   EQU   0AH` (EQU and H in capitals): (name, value). A value too large for 32
 // bits is given as the largest, which is what the caller needs of it (it only asks whether the value is under 40h).

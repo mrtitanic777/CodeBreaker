@@ -9,12 +9,13 @@
 #include "core/fs.hpp"
 #include "core/log.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 
 namespace cb::exact::readable {
 namespace {
 
-bool is_word(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
-bool is_lower_hex(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); }
+using cb::text::is_word;
+using cb::text::is_lower_hex;
 bool all_lower_hex(std::string_view s) { return std::ranges::all_of(s, is_lower_hex); }
 
 // Where a comment, string or character constant that begins at `open` ends, or nullopt if it is not closed: a

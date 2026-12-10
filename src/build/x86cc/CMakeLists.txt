@@ -1,6 +1,6 @@
 # cb_wcc_i86, cb_wcc_386: OpenWatcom's C compilers, wcc (16-bit x86 code) and wcc386 (32-bit), built from their own source as
 # libraries of codebreaker.exe (docs/design/engines.md, "Built-in engines", the route x86link took: the source first, identical by
-# construction, then made CodeBreaker's over time). work/x86cc/vendor_cc.py copied the files (each at its path under OpenWatcom's
+# construction, then made CodeBreaker's over time). The files were copied from OpenWatcom (each at its path under its
 # bld/: the objects of wccd.dll / wccd386.dll, from their link maps) and each target's generated headers into generated/<t>/,
 # with cbnames.h: every global of that compiler renamed wcci86_* / wcc386_*, force-included, so both compilers and wlink link
 # into one program. The include folders and defines are OpenWatcom's own build's for an NT x64 host (cc/master.mif,
@@ -30,10 +30,10 @@ function(cb_wcc target t prefix)
     target_compile_options(${target} PRIVATE -w -U__SEH__ "SHELL:-include ${X}/generated/${t}/cbnames.h" "SHELL:-include ${X}/comp_cfg/h/cbcxx.h")
   endif()
   # the front end: front, the inline assembler (asm), support (cc/master.mif)
-  set(front "${X}/generated/${t}" "${X}/front/target/${t}" "${X}/front/declare" "${X}/front/diagnostics" "${X}/front/driver" "${X}/front/expr" "${X}/front/memory" "${X}/front/output" "${X}/front/pragma" "${X}/front/precompiled" "${X}/front/preprocess" "${X}/front/scan" "${X}/front/stmt" "${X}/codegen/x86/${t}" "${X}/codegen/x86/shared" "${X}/codegen/x86/x87" "${X}/codegen/analysis" "${X}/codegen/base" "${X}/codegen/debuginfo" "${X}/codegen/interface" "${X}/codegen/ir" "${X}/codegen/object" "${X}/codegen/optimize" "${X}/codegen/peephole" "${X}/codegen/regalloc" "${X}/codegen/schedule" "${X}/codegen/select" "${X}/codegen/support" "${X}/codegen/tree" "${X}/asm"
+  set(front "${X}/generated/${t}" "${X}/generated/common" "${X}/front/target/${t}" "${X}/front/declare" "${X}/front/diagnostics" "${X}/front/driver" "${X}/front/expr" "${X}/front/memory" "${X}/front/output" "${X}/front/pragma" "${X}/front/precompiled" "${X}/front/preprocess" "${X}/front/scan" "${X}/front/stmt" "${X}/codegen/x86/${t}" "${X}/codegen/x86/shared" "${X}/codegen/x86/x87" "${X}/codegen/analysis" "${X}/codegen/base" "${X}/codegen/debuginfo" "${X}/codegen/interface" "${X}/codegen/ir" "${X}/codegen/object" "${X}/codegen/optimize" "${X}/codegen/peephole" "${X}/codegen/regalloc" "${X}/codegen/schedule" "${X}/codegen/select" "${X}/codegen/support" "${X}/codegen/tree" "${X}/asm"
             "${X}/owl" "${X}/dwarf" "${X}/comp_cfg/h" "${X}/front/shared" "${X}/support" "${X}/run")
   # the code generator (cg/mif/rules.mif, cg/intel/master.mif)
-  set(back "${X}/generated/${t}" "${X}/codegen/x86/${t}" "${X}/codegen/x86/shared" "${X}/codegen/x86/x87" "${X}/owl" "${X}/codegen/analysis" "${X}/codegen/base" "${X}/codegen/debuginfo" "${X}/codegen/interface" "${X}/codegen/ir" "${X}/codegen/object" "${X}/codegen/optimize" "${X}/codegen/peephole" "${X}/codegen/regalloc" "${X}/codegen/schedule" "${X}/codegen/select" "${X}/codegen/support" "${X}/codegen/tree" "${X}/cfloat" "${X}/dwarf"
+  set(back "${X}/generated/${t}" "${X}/generated/common" "${X}/codegen/x86/${t}" "${X}/codegen/x86/shared" "${X}/codegen/x86/x87" "${X}/owl" "${X}/codegen/analysis" "${X}/codegen/base" "${X}/codegen/debuginfo" "${X}/codegen/interface" "${X}/codegen/ir" "${X}/codegen/object" "${X}/codegen/optimize" "${X}/codegen/peephole" "${X}/codegen/regalloc" "${X}/codegen/schedule" "${X}/codegen/select" "${X}/codegen/support" "${X}/codegen/tree" "${X}/cfloat" "${X}/dwarf"
            "${X}/comp_cfg/h" "${X}/support" "${X}/run")
   foreach(src IN LISTS sources)
     if(src MATCHES "/build/x86cc/(codegen|cfloat|dwarf|owl)/")

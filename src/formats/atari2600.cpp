@@ -4,6 +4,7 @@
 #include <format>
 #include <set>
 
+#include "core/bytes_read.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "formats/probe.hpp"
@@ -26,7 +27,6 @@ std::optional<Scheme> scheme_of_size(std::size_t size) {
     }
 }
 
-std::uint16_t word_at(ByteView data, std::size_t at) { return static_cast<std::uint16_t>(data[at] | data[at + 1] << 8); }
 
 // The opcodes a program's first instruction usually is (the reset code of a cartridge starts with SEI / CLD / LDX # and the like): a bare
 // `.bin` is taken as a cartridge only if its reset points at one.
@@ -110,7 +110,7 @@ Rom parse(ByteView data) {
     rom.bank_size = data.size() == 0x800 ? 0x800 : 0x1000;
     for (std::size_t b = 0; b < rom.bank_count(); ++b) {
         const std::size_t end = (b + 1) * rom.bank_size;
-        rom.vectors.push_back({word_at(data, end - 4), word_at(data, end - 2)});
+        rom.vectors.push_back({endian::le16(data, end - 4), endian::le16(data, end - 2)});
     }
     const std::uint16_t reset = rom.vectors.back().reset;
     if (!(reset & 0x1000)) throw FormatError(kReader, rom.data.size() - 4, std::format("the reset vector {:04X} is not in the cartridge's window", reset));

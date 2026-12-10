@@ -157,6 +157,28 @@ std::string regold_golden(const std::filesystem::path& golden, const std::string
     return fs::read_text(golden);
 }
 
+bool regold_requested() { return env::flag("CB_REGOLD"); }
+
+std::string writer_golden(std::string_view name) {
+    return text::replace_all(fs::read_text(data_path("source/testdata/writers/" + std::string(name))), "\r\n", "\n");
+}
+
+void check_writer_golden(std::string_view name, const std::string& actual) {
+    if (regold_requested()) fs::write_text(data_path("source/testdata/writers/" + std::string(name)), actual);
+    count_check();
+    const std::string expected = writer_golden(name);
+    if (actual == expected) return;
+    // Where they first differ: the line number and both lines.
+    std::size_t line = 1, at = 0;
+    while (at < actual.size() && at < expected.size() && actual[at] == expected[at]) line += actual[at++] == '\n';
+    const auto line_of = [](const std::string& s, std::size_t pos) {
+        const std::size_t from = pos == 0 ? 0 : s.rfind('\n', pos - 1) + 1;
+        return s.substr(from, s.find('\n', from) - from);
+    };
+    record_failure(__FILE__, __LINE__, std::format("writer golden {} differs at line {} (CB_REGOLD=1 rewrites it)\n    made:     {}\n    expected: {}",
+                                                   name, line, line_of(actual, at), line_of(expected, at)));
+}
+
 std::filesystem::path local_input(std::string_view relative) {
     const std::filesystem::path checkout = std::filesystem::path(CB_SOURCE_DIR).parent_path();
     return (checkout / "test-inputs" / fs::from_text(relative)).lexically_normal();

@@ -195,40 +195,4 @@ Run java(const std::optional<Jdk>& jdk, const stdfs::path& src_dir, std::string_
     return {.ok = true, .exit = ran.exit_code, .out = decode(ran.out), .err = decode(ran.err)};
 }
 
-Run cpp(const std::optional<HostBuild>& host, const stdfs::path& cpp_dir, std::string_view main_class,
-        const stdfs::path& work, const CppOptions& options) {
-    if (!host) return {.log = "no host C++ compiler (settings.json: host_cxx)"};
-    fresh_folder(work);
-    const auto library = host->library(cpp_dir, work, options.jobs);
-    if (!library) return {.log = "the program did not compile into a library"};
-
-    const std::string simple(main_class.substr(main_class.rfind('.') == std::string_view::npos ? 0 : main_class.rfind('.') + 1));
-    const stdfs::path harness = work / "cb_main.cpp";
-    fs::write_text(harness, std::format("#include \"stdafx.h\"\n#include \"JavaRT.h\"\n#include \"{0}.h\"\n#include \"cbj_init.h\"\n"
-                                        "int main() {{\n\tcbj_initAll();\n\t{0}::main(JArray<JavaString >());\n\treturn 0;\n}}\n",
-                                        simple));
-    const stdfs::path exe = work / "program.exe";
-    const HostBuild::Native native = host->program(cpp_dir, harness, exe, *library);
-    if (!native.ok) {
-        std::vector<std::string> missing;
-        std::error_code ec;
-        for (stdfs::directory_iterator it(cpp_dir, ec), end; !ec && it != end; it.increment(ec)) {
-            const stdfs::path& p = it->path();
-            if (p.extension() != ".cpp") continue;
-            if (!stdfs::is_regular_file(host->objects_folder(work) / (p.stem().string() + ".o"), ec)) missing.push_back(p.filename().generic_string());
-        }
-        std::ranges::sort(missing);
-        return {.log = native.why + (missing.empty() ? "" : "; did not compile: " + text::join(missing, ", "))};
-    }
-
-    process::ProcessSpec spec;
-    spec.argv = {fs::to_text(exe)};
-    spec.argv.insert(spec.argv.end(), options.args.begin(), options.args.end());
-    spec.cwd = work;
-    spec.timeout = std::chrono::duration_cast<std::chrono::milliseconds>(options.timeout);
-    const process::ProcessResult ran = process::run(spec);
-    if (ran.timed_out) return timed_out_run();
-    return {.ok = true, .exit = ran.exit_code, .out = decode(ran.out), .err = decode(ran.err)};
-}
-
 }  // namespace cb::translate::dotnet::judge

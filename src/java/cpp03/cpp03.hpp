@@ -47,6 +47,7 @@
 #include "java/transpile.hpp"
 #include "java/typemap.hpp"
 #include "java/types.hpp"
+#include "translate/decline.hpp"
 #include "translate/ir.hpp"
 
 namespace cb::java::cpp03 {
@@ -57,11 +58,7 @@ namespace jir = cb::java::ir;
 // This back end does not write that body; the converter's text path (or a CBJ-GAP) does. The reason is the message. It is thrown
 // from deep inside a body and caught where one member is isolated from the rest (Bodies), never anywhere else: a Result at every
 // expression would say nothing the exception does not.
-class Decline : public Error {
-public:
-    explicit Decline(const std::string& reason) : Error(reason) {}
-    CB_ERROR_BOILERPLATE(Decline)
-};
+using Decline = cb::translate::Decline;
 
 enum class Dialect { Cpp03, Cpp17 };
 

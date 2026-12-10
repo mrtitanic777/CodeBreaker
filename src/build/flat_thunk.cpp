@@ -11,6 +11,7 @@
 #include "core/process.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 #include "formats/detect.hpp"
 #include "formats/omf.hpp"
 
@@ -20,7 +21,7 @@ namespace stdfs = std::filesystem;
 namespace {
 
 bool is_alnum(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'); }
-bool is_word(char c) { return is_alnum(c) || c == '_'; }
+using cb::text::is_word;
 bool is_letter(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
 
 // Windows text, as the period tools read it and the earlier recoveries have it: every line ends CR LF.

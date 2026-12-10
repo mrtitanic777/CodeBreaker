@@ -49,6 +49,8 @@ struct Output {
     std::string text;                      // the C++
     std::vector<std::string> declined;
     std::vector<Span> spans;               // every function body written in it, in the order written
+    std::vector<Span> classes;             // every class's definition (its namespaces around it), named by its qname
+    std::size_t globals_first = 0, globals_last = 0;   // the lines of the globals' definitions (one a line; 0: none)
     std::string c_text;                    // the companion C unit (empty: none is needed)
     std::vector<Span> c_spans;             // its functions written from the typed tree (the `as_c` ones the C writer takes, and those C++ declined)
     std::vector<std::string> in_c;         // the functions it holds, written as C from the typed tree

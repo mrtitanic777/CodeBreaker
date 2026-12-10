@@ -193,7 +193,7 @@ void PointerForms::walk(const ir::Node* node, std::string_view function, bool) {
             if (!ok) throw Decline("a pointer cast to another type (a byte view of an object)");
         } else if (!c->implicit && c->x != nullptr && is_ptr(c->x->type) && !std::holds_alternative<ir::VoidType>(node->type->body) && !is_ptr(node->type)) {
             if (!(as_prim(node->type) != nullptr && as_prim(node->type)->prim == ir::Prim::Bool)) throw Decline("a pointer cast to a number");
-        } else if (c->implicit && c->x != nullptr && is_ptr(node->type) && is_integer(c->x->type, true) && !is_null(c->x)) {
+        } else if (c->implicit && c->x != nullptr && is_ptr(node->type) && is_integer(c->x->type) && !is_null(c->x)) {
             throw Decline("a number used as a pointer");
         }
     } else if (const auto* n = ir::get<ir::New>(node)) {

@@ -84,18 +84,6 @@ vl::Effects pce_effects(const stdfs::path& path, std::uint32_t entry, const vl::
             vl::Effect(Bytes(machine.ram.begin(), machine.ram.end())), vl::Effect(Bytes(machine.mpr.begin(), machine.mpr.end())), vl::Effect(std::move(io))};
 }
 
-vl::Written written_by(const stdfs::path& module, const stdfs::path& out) {
-    const source::image_writer::Written w = source::console_writer::reconstruct("pce", module, out);
-    vl::Written r;
-    r.source = w.source;
-    r.functions = w.functions;
-    r.linked = w.linked;
-    r.notes = w.notes;
-    r.same = w.same;
-    if (w.built) r.built = *w.built;
-    return r;
-}
-
 }  // namespace pce_lane_detail
 
 vl::ImageLaneSpec pce_lane_spec() {
@@ -107,7 +95,7 @@ vl::ImageLaneSpec pce_lane_spec() {
     spec.effects = d::pce_effects;
     spec.what = {"end", "A", "X", "Y", "P", "S", "RAM", "mapping registers", "chip accesses"};
     spec.start = [](const vl::State& s) { return std::format("from A={:02X} X={:02X} Y={:02X}", d::at(s, "a"), d::at(s, "x"), d::at(s, "y")); };
-    spec.writer = d::written_by;
+    spec.writer = lane_kit::console_writer_for("pce");
     spec.key_digits = 6;   // bank << 16 | address
     return spec;
 }

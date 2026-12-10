@@ -123,18 +123,6 @@ vl::Effects ws_effects(const stdfs::path& path, std::uint32_t entry, const vl::S
     return out;
 }
 
-vl::Written written_by(const stdfs::path& module, const stdfs::path& out) {
-    const source::image_writer::Written w = source::console_writer::reconstruct("wonderswan", module, out);
-    vl::Written r;
-    r.source = w.source;
-    r.functions = w.functions;
-    r.linked = w.linked;
-    r.notes = w.notes;
-    r.same = w.same;
-    if (w.built) r.built = *w.built;
-    return r;
-}
-
 }  // namespace wonderswan_lane_detail
 
 vl::ImageLaneSpec wonderswan_lane_spec() {
@@ -146,7 +134,7 @@ vl::ImageLaneSpec wonderswan_lane_spec() {
     spec.effects = d::ws_effects;
     spec.what = {"end", "AX", "BX", "CX", "DX", "SI", "DI", "BP", "SP", "flags", "RAM", "port accesses"};
     spec.start = [](const vl::State& s) { return std::format("from AX={:04X} BX={:04X} CX={:04X}", d::at(s, "ax"), d::at(s, "bx"), d::at(s, "cx")); };
-    spec.writer = d::written_by;
+    spec.writer = lane_kit::console_writer_for("wonderswan");
     spec.key_digits = 5;
     return spec;
 }

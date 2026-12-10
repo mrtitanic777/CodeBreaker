@@ -8,6 +8,7 @@
 #include <tuple>
 #include <unordered_map>
 
+#include "core/bytes_read.hpp"
 #include "core/text.hpp"
 
 namespace cb::decompile::pe_split {
@@ -20,15 +21,6 @@ constexpr double kCallWeight = 2.0;
 constexpr double kNeighbourData = 0.5;        // two functions' private data side by side
 constexpr Va kNeighbourGap = 64;
 constexpr double kNextDoor = 0.05;            // (so that a function nothing ties stays with its neighbours)
-
-std::uint32_t ps_u32(ByteView d, std::size_t at) {
-    return static_cast<std::uint32_t>(d[at]) | static_cast<std::uint32_t>(d[at + 1]) << 8 | static_cast<std::uint32_t>(d[at + 2]) << 16 |
-           static_cast<std::uint32_t>(d[at + 3]) << 24;
-}
-
-std::uint16_t ps_u16(ByteView d, std::size_t at) {
-    return static_cast<std::uint16_t>(d[at] | d[at + 1] << 8);
-}
 
 std::string ps_leaf(std::string_view path) {
     const std::size_t slash = path.find_last_of("/\\");
@@ -64,24 +56,24 @@ std::vector<Module> codeview_modules(const formats::pe::Image& image) {
         const std::size_t cv = e.offset;
         const std::string_view sig(reinterpret_cast<const char*>(d.data() + cv), 4);
         if (sig != "NB09" && sig != "NB11") continue;
-        const std::size_t dir = cv + ps_u32(d, cv + 4);
+        const std::size_t dir = cv + endian::le32(d, cv + 4);
         if (dir + 8 > d.size()) continue;
-        const std::size_t header = ps_u16(d, dir), entry = ps_u16(d, dir + 2), count = ps_u32(d, dir + 4);
+        const std::size_t header = endian::le16(d, dir), entry = endian::le16(d, dir + 2), count = endian::le32(d, dir + 4);
         for (std::size_t k = 0; k < count; ++k) {
             const std::size_t at = dir + header + entry * k;
             if (at + 12 > d.size()) break;
-            if (ps_u16(d, at) != 0x120) continue;   // (sstModule)
-            const std::size_t m = cv + ps_u32(d, at + 4);
+            if (endian::le16(d, at) != 0x120) continue;   // (sstModule)
+            const std::size_t m = cv + endian::le32(d, at + 4);
             if (m + 8 > d.size()) continue;
-            const std::size_t segments = ps_u16(d, m + 4);
+            const std::size_t segments = endian::le16(d, m + 4);
             const std::size_t name_at = m + 8 + 12 * segments;
             if (name_at >= d.size() || name_at + 1 + d[name_at] > d.size()) continue;
             Module module;
             module.name.assign(reinterpret_cast<const char*>(d.data() + name_at + 1), d[name_at]);
             for (std::size_t s = 0; s < segments; ++s) {
                 const std::size_t info = m + 8 + 12 * s;
-                const std::size_t segment = ps_u16(d, info);
-                const std::uint32_t offset = ps_u32(d, info + 4), size = ps_u32(d, info + 8);
+                const std::size_t segment = endian::le16(d, info);
+                const std::uint32_t offset = endian::le32(d, info + 4), size = endian::le32(d, info + 8);
                 if (segment == 0 || segment > sections.size() || size == 0 || !sections[segment - 1].is_code()) continue;
                 module.code.emplace_back(static_cast<Va>(base + sections[segment - 1].virtual_address + offset), size);
             }

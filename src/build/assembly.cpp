@@ -11,13 +11,14 @@
 #include "core/json.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
+#include "core/ascii.hpp"
 
 namespace cb::build::assembly {
 namespace stdfs = std::filesystem;
 namespace {
 
-bool is_word(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
-bool is_lower_hex(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); }
+using cb::text::is_word;
+using cb::text::is_lower_hex;
 char upper(char c) { return (c >= 'a' && c <= 'z') ? static_cast<char>(c - 'a' + 'A') : c; }
 
 constexpr std::array<std::pair<std::string_view, std::string_view>, 9> kSpelling = {{
