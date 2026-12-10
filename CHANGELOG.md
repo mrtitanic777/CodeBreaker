@@ -7,6 +7,30 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+## 3.1.0 — 2026-12-10
+
+### Added
+
+- **`capture`: decompile a program that decrypts itself.** `capture <program>` (or `capture --pid N`) runs a protected or
+  self-unpacking Windows program inside a job it can't outlive, waits for its code to decrypt and settle, reads the module back
+  out of memory and writes a PE that `decompile` reads like any other. Protections that need the original disc or a kernel driver
+  (StarForce, SecuROM, SafeDisc) stop the program before its code is in memory; `capture` says so.
+- **C++ one class per file.** `decompile <module> --out FILE --by-class` writes each recovered class to its own files, and
+  `classes` lists a 32-bit Windows program's C++ classes.
+- **`x360-nand`**, CodeBreaker's own Xbox 360 NAND tool: reads every image kind, its spare areas, ECC, bad blocks and file
+  system, and converts a small-block image's spare layout. Also under `xbox nand`.
+- **`xbox sdk-import`** reads an Xbox 360 SDK you own, in place, into JSON (exports, constants, structures) for the runtime's
+  tables. Nothing from the SDK ships.
+- **Windows 1.01 rebuilt.** Its boot modules and applications (WRITE, CARDFILE, CALENDAR, NOTEPAD, CLOCK and more) rebuild from
+  C or from their instructions and boot or run as the originals. Their functions are named from the evidence, their variables,
+  imports and stack structures are typed by the Windows 1.01 SDK, and the SDK's C libraries are identified.
+- **MASM as well as NASM.** The PE, NE, LE and x64 source writers take `--dialect nasm|masm`.
+- **`build --diverge NAMES`** writes how a 16-bit function's C differs from the original.
+- **`identify` knows Visual C++ 2005 (8.0)**: 1,427 new signatures from its run-time libraries.
+- **.NET programs packed with Costura.Fody** convert to C# that builds, from the program alone.
+- **`dos-run` runs .COM programs.**
+- **Linux:** CodeBreaker builds and runs natively, and every unit test passes on Ubuntu 24.04.
+
 ### Changed
 
 - **XenonRecomp is retired (2026-12-06).** The p-code translator is the only Xbox 360 recompiler. Its output matches XenonRecomp's
@@ -30,6 +54,26 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   PowerPC program in an XEX: `formats/xex_test_image.hpp`), and the slow test
   `recompile.x360.a_made_up_title_builds_and_runs_against_the_runtime` converts it, builds it against the runtime and runs it:
   it calls its kernel import and returns 42. Ports themselves read no XEX; the made-up one is only the recompiler's input.
+- **Better 32-bit C++.** Functions are written by the names the namer recovers, a virtual method by its class, a method reached
+  only through a vtable keeps its `this`, a float result is returned in ST0 and read there, and a class split into files compiles
+  further (fields reached through a base class are qualified by the class that owns them).
+- **Better 16-bit C.** Imports are called by name, switch tables inside a function are read as data, a register a function only
+  preserves is no argument, and a word cast to a far pointer takes DS as the original did.
+- **One emulator core.** ARM, Allegrex, the Emotion Engine, the 68000, the PlayStation's R3000A, the N64's R4300i, SuperH,
+  AArch64, PowerPC and the RSP all run on the one p-code emulator; their older interpreters are gone.
+- **Safer reading of untrusted files.** A path read from a file can't land outside its folder, a size read from a file is
+  checked before memory is reserved for it, and the MCP server and `serve` limit what a client can send.
+- **Commands exit with named codes**, `--help` works the same way everywhere, and silent fallbacks now say what they did.
+- **The documentation was rewritten and audited against the code**, and every third-party part has its licence text and notice.
+- **Tests count what they skip**, with the reason, and every command has gate cases.
+- **About 33,000 lines of dead or duplicated code removed** with no change to what CodeBreaker writes; the libraries no longer
+  form cycles.
+
+### Removed
+
+- **The C# to C++03 route** (`dotnet/cs2cpp`): no command ran it. C# reaches C++ through the C++17 back end.
+- **XenonRecomp, XenonAnalyse and binutils' PowerPC decoder** (see above). The MIT notice for the files that came from
+  XenonRecomp stays.
 
 ## 3.0.0 — 2026-11-28 (refreshed 2026-11-29 and 2026-11-30)
 

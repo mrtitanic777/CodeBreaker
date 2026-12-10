@@ -45,6 +45,10 @@ the console's files to a program that runs on a PC:
 
 The executables' code is `src/formats/xex` (a library of its own), `formats/xex.*`, `formats/xex_imports.*` and `build/xex_edit.*`.
 
+CodeBreaker's Xbox 360 support is its own: an independent project, not a fork or front end of XenonRecomp or ReXGlue, and not
+affiliated with or endorsed by either. The README's [Not XenonRecomp, not ReXGlue](../../README.md#not-xenonrecomp-not-rexglue)
+says how it differs.
+
 rexglue (a second runtime and its code generator) and CodeBreaker's older per-instruction translator were removed on 2026-11-30
 (step 1).
 
