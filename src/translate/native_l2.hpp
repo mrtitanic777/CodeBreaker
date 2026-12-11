@@ -122,21 +122,9 @@ struct ModuleText {
     OrderedMap<std::string, std::string> assembly;
 };
 
-// What a 32-bit function's document names: its own names, the functions it calls, those called through a pointer, and how
-// many arguments each call passes.
-struct ModuleNames {
-    std::set<std::string> names;
-    std::set<std::string> calls;
-    std::set<std::string> called_through;
-    std::vector<std::pair<std::string, std::int64_t>> arity;
-};
-
-// One read through a parameter: `base` type, the pointer stars, the byte offset.
-struct StructAccess {
-    std::string base;
-    std::string stars;
-    std::int64_t offset = 0;
-};
+// What a 32-bit function's document names, and one read through a parameter (translate/backends/c/facts.hpp).
+using ModuleNames = ctree::ModuleNames;
+using StructAccess = ctree::StructAccess;
 
 // An older-style definition: its heading and its parameters as (name, type).
 struct Definition {
@@ -171,6 +159,13 @@ struct StandIn {
     virtual ctree::Plans caller_frame_plan(const OrderedMap<std::string, std::optional<std::string>>& reports,
                                            const OrderedMap<std::string, bool>& frames) const;
     virtual std::optional<std::vector<std::string>> seg_layout(const OrderedMap<std::int64_t, std::string>& fields) const;
+    virtual std::string signature(const Json& doc) const;
+    virtual std::optional<std::int64_t> takes32(std::string_view heading) const;
+    virtual ModuleNames module_names32(const Json& doc) const;
+    virtual std::set<std::string> type_names(const Json& doc) const;
+    virtual std::vector<std::string> parameter_names(const Json& doc) const;
+    virtual std::vector<StructAccess> struct_accesses(const Json& doc, std::string_view param) const;
+    virtual std::set<std::string> flags(const Json& doc, const ctree::Given* given) const;
 };
 
 // A handle on the entry points; copies share it. A stand-in's calls are serialised.
@@ -212,9 +207,8 @@ public:
     std::string expr(const Json& expression) const;
     // A branch's condition, bracketed as the decompiler's printer does; `inner`: a loop's (comma separated).
     std::string condition(const Json& expression, bool inner = false) const;
-    // The function's flags in the module, as its document and facts say.
-    std::set<std::string> flags(const Json& doc, const Json& facts) const;
-    std::set<std::string> flags(const Json& doc, const ctree::Given& given) const;
+    // The function's flags in the module, as its document and the facts it was given (null: none) say.
+    std::set<std::string> flags(const Json& doc, const ctree::Given* given) const;
     // `int2 __cdecl16far sub_1_0000(void)`
     std::string signature(const Json& doc) const;
 

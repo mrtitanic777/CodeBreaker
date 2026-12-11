@@ -332,47 +332,7 @@ std::string Library::condition(const Json& expression, bool inner) const {
     return text_of(call("condition", Json::array({expression, inner})));
 }
 
-std::set<std::string> Library::flags(const Json& doc, const Json& facts) const {
-    return string_set(call("flags", Json::array({doc, facts})));
-}
 
-std::set<std::string> Library::flags(const Json& doc, const ctree::Given& given) const {
-    if (impl_->call != nullptr) throw LibraryError(std::string(fault::failed), "the module's facts typed are for the back ends in this program");
-    const ctree::Typed typed{&given};
-    return string_set(answer_of("flags", ctree::call("flags", "[" + wire(doc) + ",null]", &typed), nullptr));
-}
-
-std::string Library::signature(const Json& doc) const { return text_of(answer_of("signature", call_raw("signature", wire_doc(doc)), nullptr)); }
-
-std::optional<std::int64_t> Library::takes32(std::string_view heading) const {
-    const Json r = call("takes32", Json::array({std::string(heading)}));
-    if (r.is_null()) return std::nullopt;
-    return int_of(r);
-}
-
-ModuleNames Library::module_names32(const Json& doc) const {
-    const Json r = answer_of("module_names32", call_raw("module_names32", wire_doc(doc)), nullptr);
-    ModuleNames out;
-    out.names = string_set(r.at("names"));
-    out.calls = string_set(r.at("calls"));
-    out.called_through = string_set(r.at("called_through"));
-    for (const Json& pair : items(r.at("arity"))) out.arity.emplace_back(text_of(items(pair).at(0)), int_of(items(pair).at(1)));
-    return out;
-}
-
-std::set<std::string> Library::type_names(const Json& doc) const { return string_set(answer_of("type_names", call_raw("type_names", wire_doc(doc)), nullptr)); }
-
-std::vector<std::string> Library::parameter_names(const Json& doc) const {
-    return string_list(answer_of("parameter_names", call_raw("parameter_names", wire_doc(doc)), nullptr));
-}
-
-std::vector<StructAccess> Library::struct_accesses(const Json& doc, std::string_view param) const {
-    const std::string param_text(param);
-    const Json r = answer_of("struct_accesses", call_raw("struct_accesses", wire_doc(doc, &param_text)), nullptr);
-    std::vector<StructAccess> out;
-    for (const Json& t : items(r)) out.push_back({text_of(items(t).at(0)), text_of(items(t).at(1)), int_of(items(t).at(2))});
-    return out;
-}
 
 // ---- a stand-in's typed entries, and the planners typed ---------------------------------------------------------------------
 
@@ -402,6 +362,13 @@ ctree::Plans StandIn::caller_frame_plan(const OrderedMap<std::string, std::optio
     not_stood_in("caller_frame_plan");
 }
 std::optional<std::vector<std::string>> StandIn::seg_layout(const OrderedMap<std::int64_t, std::string>&) const { not_stood_in("seg_layout"); }
+std::string StandIn::signature(const Json&) const { not_stood_in("signature"); }
+std::optional<std::int64_t> StandIn::takes32(std::string_view) const { not_stood_in("takes32"); }
+ModuleNames StandIn::module_names32(const Json&) const { not_stood_in("module_names32"); }
+std::set<std::string> StandIn::type_names(const Json&) const { not_stood_in("type_names"); }
+std::vector<std::string> StandIn::parameter_names(const Json&) const { not_stood_in("parameter_names"); }
+std::vector<StructAccess> StandIn::struct_accesses(const Json&, std::string_view) const { not_stood_in("struct_accesses"); }
+std::set<std::string> StandIn::flags(const Json&, const ctree::Given*) const { not_stood_in("flags"); }
 
 OrderedMap<std::string, std::string> Library::prototypes(const std::vector<std::pair<std::string, const ctree::HeadingFacts*>>& headings) const {
     if (impl_->typed) return impl_->typed->prototypes(headings);
@@ -474,6 +441,48 @@ Validation Library::validate(const Json& doc, std::string_view schema_text) cons
     const Json r = answer_of("validate", call_raw("validate", wire_doc(doc)), nullptr);
     const Json& pair = items(r);
     return {pair.at(0).is_boolean() ? pair.at(0).get<bool>() : !pair.at(0).is_null(), text_of(pair.at(1))};
+}
+
+std::string Library::signature(const Json& doc) const {
+    if (impl_->typed) return impl_->typed->signature(doc);
+    if (impl_->call != nullptr) not_stood_in("signature");
+    return planner([&] { return ctree::signature(wire(doc)); });
+}
+
+std::optional<std::int64_t> Library::takes32(std::string_view heading) const {
+    if (impl_->typed) return impl_->typed->takes32(heading);
+    if (impl_->call != nullptr) not_stood_in("takes32");
+    return planner([&] { return ctree::takes_of(std::string(heading)); });
+}
+
+ModuleNames Library::module_names32(const Json& doc) const {
+    if (impl_->typed) return impl_->typed->module_names32(doc);
+    if (impl_->call != nullptr) not_stood_in("module_names32");
+    return planner([&] { return ctree::module_names32(wire(doc)); });
+}
+
+std::set<std::string> Library::type_names(const Json& doc) const {
+    if (impl_->typed) return impl_->typed->type_names(doc);
+    if (impl_->call != nullptr) not_stood_in("type_names");
+    return planner([&] { return ctree::type_names(wire(doc)); });
+}
+
+std::vector<std::string> Library::parameter_names(const Json& doc) const {
+    if (impl_->typed) return impl_->typed->parameter_names(doc);
+    if (impl_->call != nullptr) not_stood_in("parameter_names");
+    return planner([&] { return ctree::parameter_names(wire(doc)); });
+}
+
+std::vector<StructAccess> Library::struct_accesses(const Json& doc, std::string_view param) const {
+    if (impl_->typed) return impl_->typed->struct_accesses(doc, param);
+    if (impl_->call != nullptr) not_stood_in("struct_accesses");
+    return planner([&] { return ctree::struct_accesses(wire(doc), std::string(param)); });
+}
+
+std::set<std::string> Library::flags(const Json& doc, const ctree::Given* given) const {
+    if (impl_->typed) return impl_->typed->flags(doc, given);
+    if (impl_->call != nullptr) not_stood_in("flags");
+    return planner([&] { return ctree::flags(wire(doc), given); });
 }
 
 }  // namespace cb::translate::native_l2

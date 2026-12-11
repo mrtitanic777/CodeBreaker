@@ -4,6 +4,8 @@
 #include "translate/backends/c/entry.hpp"
 
 #include <chrono>
+#include <exception>
+#include <optional>
 #include <cstdlib>
 #include <list>
 #include <set>
@@ -664,6 +666,92 @@ Plans caller_frame_plan(const OrderedMap<std::string, std::optional<std::string>
         for (const auto& [name, frame] : reports) r.set(V(name), frame ? py::json_parse(*frame, true) : V());
         for (const auto& [name, keeps] : frames) f.set(V(name), V(keeps));
         return plans_of(ctree::caller_frame_plan(r, f));
+    });
+}
+
+// ---- the questions asked of one function's document, typed ------------------------------------------------------------------
+
+namespace {
+
+// A document's tree from its text: the held one, or made as `call` makes it and held.
+X tree_of(std::string_view text) {
+    if (ir::Node* tree = held_tree(text)) return X::node(tree);
+    Held h;
+    h.text = std::string(text);
+    h.arena = std::make_unique<Arena>();
+    h.tree = l2::from_json(*h.arena, json_of(py::json_parse(h.text, true)));
+    return X::node(held_trees.add(std::move(h)));
+}
+
+std::vector<std::string> text_list_of(const V& v) {
+    std::vector<std::string> out;
+    if (v.is_seq() || v.is_set())
+        for (const V& x : v.seq()) out.push_back(text_or_empty(x));
+    return out;
+}
+
+// An entry that recurses as the writer does: run guarded on a large stack (core/big_stack.hpp), its failure thrown here.
+template <class F>
+auto deep(F&& f) -> decltype(f()) {
+    std::optional<decltype(f())> out;
+    std::exception_ptr failed;
+    run_on_big_stack([&] {
+        try {
+            out.emplace(guarded(f));
+        } catch (...) {
+            failed = std::current_exception();
+        }
+    });
+    if (failed) std::rethrow_exception(failed);
+    return std::move(*out);
+}
+
+}  // namespace
+
+std::string signature(std::string_view doc) {
+    return guarded([&] { return ctree::signature(tree_of(doc)); });
+}
+
+ModuleNames module_names32(std::string_view doc) {
+    return guarded([&] {
+        const V r = ctree::module_names32(tree_of(doc));
+        ModuleNames out;
+        out.names = text_set_of(r.get("names"));
+        out.calls = text_set_of(r.get("calls"));
+        out.called_through = text_set_of(r.get("called_through"));
+        if (r.get("arity").is_seq() || r.get("arity").is_set())
+            for (const V& pair : r.get("arity").seq()) out.arity.emplace_back(text_or_empty(pair.seq().at(0)), pair.seq().at(1).as_int());
+        return out;
+    });
+}
+
+std::set<std::string> type_names(std::string_view doc) {
+    return guarded([&] { return text_set_of(ctree::type_names(tree_of(doc))); });
+}
+
+std::vector<std::string> parameter_names(std::string_view doc) {
+    return guarded([&] { return text_list_of(ctree::parameter_names(tree_of(doc))); });
+}
+
+std::vector<StructAccess> struct_accesses(std::string_view doc, const std::string& param) {
+    return guarded([&] {
+        std::vector<StructAccess> out;
+        const V r = ctree::struct_accesses(tree_of(doc), V(param));
+        if (r.is_seq())
+            for (const V& t : r.seq()) out.push_back({text_or_empty(t.seq().at(0)), text_or_empty(t.seq().at(1)), t.seq().at(2).as_int()});
+        return out;
+    });
+}
+
+std::set<std::string> flags(std::string_view doc, const Given* given) {
+    return deep([&] { return text_set_of(ctree::flags(tree_of(doc), given != nullptr ? given_value(*given) : V::dict())); });
+}
+
+std::optional<std::int64_t> takes_of(const std::string& heading) {
+    return guarded([&]() -> std::optional<std::int64_t> {
+        const V r = ctree::takes32(heading);
+        if (r.is_none()) return std::nullopt;
+        return r.as_int();
     });
 }
 

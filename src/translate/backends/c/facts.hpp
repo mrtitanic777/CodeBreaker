@@ -72,6 +72,22 @@ struct CodeReads {
     std::vector<std::string> unsafe;
 };
 
+// What a 32-bit function's document names: its own names, the functions it calls, those called through a pointer, and how
+// many arguments each call passes.
+struct ModuleNames {
+    std::set<std::string> names;
+    std::set<std::string> calls;
+    std::set<std::string> called_through;
+    std::vector<std::pair<std::string, std::int64_t>> arity;
+};
+
+// One read through a parameter: `base` type, the pointer stars, the byte offset.
+struct StructAccess {
+    std::string base;
+    std::string stars;
+    std::int64_t offset = 0;
+};
+
 enum class Lane { flat32, win16, powerpc };
 
 // What the module says of the function. The pointers are the module's (held by the caller for the call): its names and the
