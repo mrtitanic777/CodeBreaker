@@ -75,52 +75,23 @@ const OrderedMap<std::string, std::string>& intrinsics16();
 
 // ---- what a module says of a function and what writing it reported -----------------------------------------------------
 
-// An interrupt a module takes: the vector and the registers its call sets. Ordered: the header sorts them.
-struct Interrupt {
-    std::uint32_t vector = 0;
-    std::vector<std::string> registers;
-    friend auto operator<=>(const Interrupt&, const Interrupt&) = default;
-};
-using Interrupts = std::set<Interrupt>;
+// An interrupt a module takes, a function's heading and what its tree names, as the C back end reports them (translate/backends/c/facts.hpp).
+using Interrupt = translate::ctree::Interrupt;
+using Interrupts = translate::ctree::Interrupts;
+using Heading = translate::ctree::HeadingFacts;
+using NamesUsed = translate::ctree::NamesUsed;
 
 // The imports a 16-bit module's code uses for their value (describe's selector imports: made-up value -> import, how).
 using SelectorImports = std::map<Va, describe::SelectorImport>;
 
-// A function's heading as the C back end reports one: its parameters (the heading text, [(name, type)]) when it parsed, the
-// types it names, its calls (callee, arguments as written), its declaration with the argument list left open, and whether it is
-// __fastcall16.
-struct Heading {
-    struct Params {
-        std::string text;
-        std::vector<std::pair<std::string, std::string>> list;
-    };
-    std::optional<Params> params;
-    OrderedMap<std::string, std::string> types;
-    std::vector<std::pair<std::string, std::vector<std::string>>> calls;
-    std::string declaration;   // `head();`
-    bool fastcall = false;
-};
-
-// What a function's tree names, as the C back end reports it.
-struct NamesUsed {
-    std::set<std::string> called;           // functions and imports it calls
-    std::set<std::string> called_through;   // globals it calls through (they hold function pointers)
-    std::set<std::pair<std::string, std::string>> globals;   // (prefix, 8 hex digits of the address) of `<prefix>Ram<addr>`
-    std::set<Va> segments;                  // the module's own segments used as values
-    bool mk_fp = false;                     // it builds far pointers with MK_FP
-};
-
 // The facts of a 32-bit module that are the same for every function of it (its function names, the globals it calls through, the
-// globals that hold pointers, the arguments its definitions take). They are held once and shared by every function's ModuleFacts, with
-// their text as the C back end takes it written once at first use (the decompiler makes it): a copy of each in each function's facts,
-// and writing them out again for each, was most of what a 32-bit module's C cost.
+// globals that hold pointers, the arguments its definitions take). They are held once and shared by every function's ModuleFacts:
+// a copy of each in each function's facts was most of what a 32-bit module's C cost.
 struct FlatShared {
     std::set<std::string> functions;
     std::set<std::string> called_through;
     std::set<std::string> pointer_globals;
     std::map<std::string, std::int64_t> takes;
-    mutable std::once_flag text_once;
-    mutable std::string functions_text, called_through_text, pointer_globals_text, takes_text;   // JSON, the library's form
 };
 
 // The module's facts handed to the C back end for ONE function, and what the back end leaves in them. The 16-bit ones are
@@ -190,9 +161,15 @@ struct ModuleFacts {
     // The documents the back end's planners answer and the module carries from one pass to the next, by key ("frame",
     // "frame_slots", "segment_values", "code_places", "selector_renames", "code_reads"): JSON text in the library's form.
     OrderedMap<std::string, std::string> plans;
-    // The facts as the back end left them (JSON text, the library's form): flags() reads them.
-    std::optional<std::string> left;
+    // The back end wrote it: flags() reads the facts it was given (otherwise none).
+    bool left = false;
 };
+
+// The facts a function is written with, typed as the C back end takes them (translate/backends/c/facts.hpp): they point into
+// `facts` (and its module-wide part), which must outlive them. And what the back end reported of it, put into the facts
+// (decompiler_facts.cpp).
+translate::ctree::Given given_of(const ModuleFacts& facts);
+void apply_left(ModuleFacts& facts, translate::ctree::Left&& left);
 
 // ---- what c_text asks of the rest ---------------------------------------------------------------------------------------
 

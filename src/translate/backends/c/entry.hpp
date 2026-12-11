@@ -1,12 +1,17 @@
 // translate/backends/c/entry.hpp -- the C back end on the typed tree, answering its entry points in-process: the arguments as JSON
-// text, the answer as JSON text in the tagged form with its status; native_l2::Library hands such a call here.
+// text, the answer as JSON text in the tagged form with its status; native_l2::Library hands such a call here. `function` and
+// `flags` also take the module's facts typed (facts.hpp) in place of their JSON argument, and `function` then answers typed.
 //
 //     if (ctree::handles(fn)) auto [status, answer] = ctree::call(fn, arguments_json);
 #pragma once
 
+#include <cstddef>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
+
+#include "translate/backends/c/facts.hpp"
 
 namespace cb::translate::ctree {
 
@@ -14,7 +19,23 @@ namespace cb::translate::ctree {
 // expr, condition ...), not the C++17 back end's or the L2 core's.
 bool handles(std::string_view fn);
 
-// The call answered: {0, the answer} or {1, the error ({"type", "message", "facts"})}, the answer JSON in the tagged form.
-std::pair<int, std::string> call(std::string_view fn, std::string_view arguments_json);
+// What the writer wrote otherwise than the tree spells it: at the `at`th node of the body's walk (native_l2::Handed).
+struct Handed {
+    std::size_t at = 0;
+    std::string what, node, text;
+};
+
+// The facts of a `function` or `flags` call given typed (their argument in the JSON is then null), and where `function`'s answer
+// goes: its C text, the facts it left, and (when its arguments ask) what it handed.
+struct Typed {
+    const Given* given = nullptr;
+    std::string* text = nullptr;
+    Left* left = nullptr;
+    std::vector<Handed>* handed = nullptr;
+};
+
+// The call answered: {0, the answer} or {1, the error ({"type", "message", "facts"})}, the answer JSON in the tagged form. With
+// `typed`, a `function` call's answer on success is in *typed (the answer's text is then empty).
+std::pair<int, std::string> call(std::string_view fn, std::string_view arguments_json, const Typed* typed = nullptr);
 
 }  // namespace cb::translate::ctree

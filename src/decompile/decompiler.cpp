@@ -1089,30 +1089,27 @@ std::optional<std::string> Decompiler::c_from_l2(const std::optional<std::string
         }
         if (module != nullptr && module->import_names) module->local_names = locals16::plan(doc, *module->import_names, module->param_types.get());   // (its locals by what they hold: for the source form)
         if (module != nullptr && module->result_types) module->local_types = locals16::types(doc, *module->result_types, module->param_types.get());   // (... and their SDK types)
-        if (module != nullptr && module->shared != nullptr && module->path == c_text::ModuleFacts::Path::Flat32) {
-            // (a 32-bit module: its facts written as text, the module-wide parts once; what the back end left in them is read from its answer,
-            // which holds every key it wrote -- the facts as given were never read back by apply_left, whose keys the back end writes)
-            Json left;
-            body = lib.function_with_facts_text(doc, kMoved, internal::facts_text(*module), &left);
-            internal::apply_left(*module, left);
+        if (module != nullptr && module->path == c_text::ModuleFacts::Path::Flat32) {
+            // (a 32-bit module: its facts given typed, the module-wide parts shared, not copied)
+            translate::ctree::Left left;
+            body = lib.function(doc, kMoved, c_text::given_of(*module), &left);
+            c_text::apply_left(*module, std::move(left));
         } else if (module != nullptr) {
-            Json facts = internal::facts_json(*module);
-            // (`left`, the facts as the back end left them, is read by the 16-bit path's flags() alone; the 32-bit module's facts are
-            // every function name and global, and writing them out again for every function was a fifth of the time)
-            const bool keep_left = module->path == c_text::ModuleFacts::Path::Win16;
+            const bool win16 = module->path == c_text::ModuleFacts::Path::Win16;
             // (CB_L2CC_MEASURE=1: the tree written from kept, with what the back end wrote otherwise than it spells it, for a build
             // that compiles it again through L2 -- build/l2cc/measure.hpp. Nothing written changes.)
             static const bool keep_written = env::flag("CB_L2CC_MEASURE");
             std::vector<nl2::Handed> handed;
+            translate::ctree::Left left;
             try {
-                body = lib.function(doc, kMoved, std::nullopt, &facts, keep_written && keep_left ? &handed : nullptr);
+                body = lib.function(doc, kMoved, c_text::given_of(*module), &left, keep_written && win16 ? &handed : nullptr);
             } catch (...) {
-                if (keep_left) module->left = json::dump(facts, json::Style::Compact);
+                if (win16) module->left = true;   // (the 16-bit path's flags() reads the facts it was given)
                 throw;
             }
-            internal::apply_left(*module, facts);
-            if (keep_left) module->left = json::dump(facts, json::Style::Compact);
-            if (keep_written && keep_left) {
+            c_text::apply_left(*module, std::move(left));
+            if (win16) module->left = true;
+            if (keep_written && win16) {
                 auto written = std::make_shared<nl2::Written>();
                 written->arena = std::make_shared<Arena>();
                 written->tree = translate::l2::from_json(*written->arena, doc);

@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <list>
+#include <set>
 #include <memory>
 #include <functional>
 #include <mutex>
@@ -41,6 +42,172 @@ V facts_out(const V& facts) {
     if (!facts.is_dict()) return out;
     for (auto k : FACT_OUT)
         if (facts.has(k)) out.set(k, facts.get(k));
+    return out;
+}
+
+// ---- the facts typed (facts.hpp) as the passes read them, and back -----------------------------------------------------------
+
+V text_set(const std::set<std::string>* items) {
+    std::vector<V> out;
+    if (items != nullptr) {
+        out.reserve(items->size());
+        for (const std::string& s : *items) out.emplace_back(s);
+    }
+    return V::set(std::move(out));
+}
+
+template <class Map>
+V text_dict(const Map* map) {
+    V out = V::dict();
+    if (map != nullptr)
+        for (const auto& [k, v] : *map) out.set(V(k), V(v));
+    return out;
+}
+
+V given_value(const Given& g) {
+    V w = V::dict();
+    auto add_plans = [&] {
+        if (g.plans != nullptr)
+            for (const auto& [key, text] : *g.plans) w.set(V(key), py::json_parse(text, true));
+    };
+    if (g.lane == Lane::win16) {
+        w.set("distance", g.distance ? V(*g.distance) : V());
+        w.set("model", g.model ? V(*g.model) : V());
+        w.set("far_return", V(g.far_return));
+        w.set("selector", g.selector ? V(static_cast<long long>(*g.selector)) : V());
+        V widths = V::dict();
+        if (g.have_widths) {
+            widths.set(V(true), text_dict(&g.widths_far));
+            widths.set(V(false), text_dict(&g.widths_near));
+        }
+        w.set("widths", widths);
+        std::vector<V> loads;
+        for (const std::int64_t n : g.loads) loads.emplace_back(static_cast<long long>(n));
+        w.set("loads", V::set(std::move(loads)));
+        w.set("export", V(g.exported));
+        w.set("loadds", V(g.loadds));
+        V ss = V::list(), ds = V::list();
+        for (const std::int64_t n : g.ss_stores) ss.append(V(static_cast<long long>(n)));
+        for (const std::int64_t n : g.ds_stores) ds.append(V(static_cast<long long>(n)));
+        w.set("ss_stores", ss);
+        w.set("ds_stores", ds);
+        w.set("selector_structs", V(g.selector_structs));
+        w.set("callee_pops", V(g.callee_pops));
+        w.set("without_notes", V(g.without_notes));
+        V values = V::dict();
+        for (const auto& [value, import] : g.selector_values)
+            values.set(V(static_cast<long long>(value)), V::tuple({V(import.first), V(import.second)}));
+        w.set("selector_values", values);
+    } else if (g.lane == Lane::powerpc) {
+        w.set("lane", V("powerpc"));
+        w.set("functions", text_set(g.functions));
+        return w;   // (the module's own plans are not given to it)
+    } else {
+        w.set("functions", text_set(g.functions));
+        w.set("struct_sizes", text_dict(g.struct_sizes));
+        w.set("called_through", text_set(g.called_through));
+        w.set("without_notes", V(g.without_notes));
+        w.set("aliases", text_dict(g.aliases));
+        w.set("pointer_globals", text_set(g.pointer_globals));
+        w.set("takes", text_dict(g.takes));
+        if (g.struct_fields) {
+            V structures = V::dict();
+            for (const auto& [param, planned] : *g.struct_fields) {
+                V fields = V::dict();
+                for (const auto& [offset, field] : planned.fields)
+                    fields.set(V(static_cast<long long>(offset)), V::tuple({V(field.type), V(field.size)}));
+                structures.set(V(param), V::tuple({V(planned.structure), fields}));
+            }
+            w.set("struct_fields", structures);
+        }
+    }
+    add_plans();
+    return w;
+}
+
+std::string text_or_empty(const V& v) { return v.is_str() ? v.str() : std::string(); }
+std::set<std::string> text_set_of(const V& v) {
+    std::set<std::string> out;
+    if (v.is_seq() || v.is_set())
+        for (const V& x : v.seq()) out.insert(text_or_empty(x));
+    return out;
+}
+
+// What the passes left in the facts (facts_out's keys), typed.
+Left left_of(const V& w) {
+    Left out;
+    if (!w.is_dict()) return out;
+    if (w.get("declared").is_str()) out.declared = w.get("declared").str();
+    if (w.get("registers").is_str()) out.registers = w.get("registers").str();
+    out.structs_used = text_set_of(w.get("structs_used"));
+    out.novalue = py::truthy(w.get("novalue"));
+    if (py::truthy(w.get("interrupts")))
+        for (const V& t : w.get("interrupts").seq()) {
+            if (!t.is_seq() || t.seq().size() < 2) continue;
+            Interrupt i;
+            i.vector = static_cast<std::uint32_t>(t.seq()[0].as_int());
+            for (const V& r : t.seq()[1].seq()) i.registers.push_back(text_or_empty(r));
+            out.interrupts.insert(std::move(i));
+        }
+    if (py::truthy(w.get("selector_decls")))
+        for (const V& x : w.get("selector_decls").seq()) out.selector_decls.push_back(text_or_empty(x));
+    if (py::truthy(w.get("selector_shared")))
+        for (const auto& [structure, per] : w.get("selector_shared").items())
+            for (const auto& [function, fields] : per.items())
+                for (const auto& [offset, type] : fields.items())
+                    out.selector_shared[text_or_empty(structure)][text_or_empty(function)][offset.as_int()] = text_or_empty(type);
+    if (py::truthy(w.get("selector_imports")))
+        for (const auto& [import, how] : w.get("selector_imports").items()) out.selector_imports[text_or_empty(import)] = text_or_empty(how);
+    if (py::truthy(w.get("names"))) {
+        const V& u = w.get("names");
+        NamesUsed n;
+        n.called = text_set_of(u.get("called"));
+        n.called_through = text_set_of(u.get("called_through"));
+        if (u.get("globals").is_seq() || u.get("globals").is_set())
+            for (const V& g : u.get("globals").seq())
+                if (g.is_seq() && g.seq().size() >= 2) n.globals.insert({text_or_empty(g.seq()[0]), text_or_empty(g.seq()[1])});
+        if (u.get("segments").is_seq() || u.get("segments").is_set())
+            for (const V& s : u.get("segments").seq()) n.segments.insert(s.as_int());
+        n.mk_fp = py::truthy(u.get("mk_fp"));
+        out.names = std::move(n);
+    }
+    if (py::truthy(w.get("heading"))) {
+        const V& x = w.get("heading");
+        HeadingFacts h;
+        if (py::truthy(x.get("params"))) {
+            const V& params = x.get("params");
+            HeadingFacts::Params p;
+            p.text = text_or_empty(params.seq().at(0));
+            for (const V& pair : params.seq().at(1).seq())
+                if (pair.is_seq() && pair.seq().size() >= 2) p.list.emplace_back(text_or_empty(pair.seq()[0]), text_or_empty(pair.seq()[1]));
+            h.params = std::move(p);
+        }
+        if (x.get("types").is_dict())
+            for (const auto& [name, type] : x.get("types").items()) h.types.insert_or_assign(text_or_empty(name), text_or_empty(type));
+        if (x.get("calls").is_seq())
+            for (const V& c : x.get("calls").seq()) {
+                if (!c.is_seq() || c.seq().size() < 2) continue;
+                std::vector<std::string> args;
+                for (const V& a : c.seq()[1].seq()) args.push_back(text_or_empty(a));
+                h.calls.emplace_back(text_or_empty(c.seq()[0]), std::move(args));
+            }
+        h.declaration = text_or_empty(x.get("declaration"));
+        h.fastcall = py::truthy(x.get("fastcall"));
+        out.heading = std::move(h);
+    }
+    // (the plans the back end made for the module to carry, in its own written form)
+    for (const char* key : {"frame", "code_reads"})
+        if (w.has(key)) out.plans.insert_or_assign(key, py::json_tagged(w.get(key)));
+    return out;
+}
+
+std::vector<Handed> handed_of(const V& handed) {
+    std::vector<Handed> out;
+    if (!handed.is_seq()) return out;
+    for (const V& h : handed.seq()) {
+        const auto& e = h.seq();
+        out.push_back(Handed{static_cast<std::size_t>(e.at(0).as_int()), text_or_empty(e.at(1)), text_or_empty(e.at(2)), text_or_empty(e.at(3))});
+    }
     return out;
 }
 
@@ -153,9 +320,9 @@ struct Docs {
         return types.back().get();
     }
 };
-V dispatch(const std::string& fn, const V& args, V& facts_seen, Docs& docs) {
+V dispatch(const std::string& fn, const V& args, V& facts_seen, Docs& docs, const Typed* typed) {
     if (fn == "function") {
-        facts_seen = arg(args, 3);
+        facts_seen = typed != nullptr && typed->given != nullptr ? given_value(*typed->given) : arg(args, 3);
         const X doc = docs.node(arg(args, 0));
         if (py::truthy(arg(args, 4))) {   // (and what the writer wrote otherwise than the tree spells it)
             V handed;
@@ -189,7 +356,7 @@ V dispatch(const std::string& fn, const V& args, V& facts_seen, Docs& docs) {
         return out;
     }
     Scope scope;
-    if (fn == "flags") return flags(docs.node(arg(args, 0)), arg(args, 1));
+    if (fn == "flags") return flags(docs.node(arg(args, 0)), typed != nullptr && typed->given != nullptr ? given_value(*typed->given) : arg(args, 1));
     if (fn == "signature") return V(signature(docs.node(arg(args, 0))));
     if (fn == "type_text")
         return V(type_text(docs.type(arg(args, 0)), py::truthy(arg(args, 1)) ? arg(args, 1).str() : std::string(), py::truthy(arg(args, 2))));
@@ -276,6 +443,7 @@ std::size_t first_object_end(const std::string& text) {
 
 struct Call {
     std::string fn, in;
+    const Typed* typed = nullptr;
     std::string out;
     int status = 0;
 };
@@ -308,8 +476,15 @@ void run(Call* c) {
             args = py::json_parse(c->in, true);
             held_documents(args);
         }
-        V result = dispatch(c->fn, args, facts, docs);
-        c->out = py::json_tagged(result);
+        V result = dispatch(c->fn, args, facts, docs, c->typed);
+        if (c->typed != nullptr && c->typed->text != nullptr && c->fn == "function") {   // (answered typed: no JSON)
+            *c->typed->text = result.seq().at(0).str();
+            if (c->typed->left != nullptr) *c->typed->left = left_of(result.seq().at(1));
+            if (c->typed->handed != nullptr && result.seq().size() > 2) *c->typed->handed = handed_of(result.seq()[2]);
+            c->out.clear();
+        } else {
+            c->out = py::json_tagged(result);
+        }
         c->status = 0;
         return;
     } catch (Decline& e) {
@@ -339,10 +514,11 @@ bool handles(std::string_view fn) {
     return false;
 }
 
-std::pair<int, std::string> call(std::string_view fn, std::string_view arguments_json) {
+std::pair<int, std::string> call(std::string_view fn, std::string_view arguments_json, const Typed* typed) {
     Call c;
     c.fn = std::string(fn);
     c.in = std::string(arguments_json);
+    c.typed = typed;
     static const char* const deep[] = {"function", "module", "expr", "condition", "flags"};
     bool big = false;
     for (const char* d : deep) big = big || c.fn == d;

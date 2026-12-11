@@ -38,6 +38,7 @@
 #include "core/error.hpp"
 #include "core/json_fwd.hpp"
 #include "core/ordered_map.hpp"
+#include "translate/backends/c/facts.hpp"
 
 namespace cb::translate::ir {
 struct Node;
@@ -160,11 +161,14 @@ struct Validation {
 // A stand-in's entry point (a test's): the entry's name, its arguments; the answer in `out` (freed with FreeFn), 0 for success.
 using CallFn = int (*)(const char* name, const char* arguments, std::size_t length, char** out, std::size_t* out_length);
 using FreeFn = void (*)(char* result);
+// A stand-in's typed `function` (a test's): the document, the facts given; its C, with what it left in `left` (when given). An
+// error is thrown as the library throws one (Declined, LibraryError).
+using FunctionFn = std::string (*)(const Json& doc, const ctree::Given& given, ctree::Left* left);
 
 // A handle on the entry points; copies share it. A stand-in's calls are serialised.
 class Library {
 public:
-    Library(CallFn call, FreeFn release);
+    Library(CallFn call, FreeFn release, FunctionFn function = nullptr);
 
     // The program's own: the back ends and the L2 core, in-process.
     static Library builtin();
@@ -187,9 +191,10 @@ public:
     std::string function(const Json& doc, std::span<const std::string> moved = {},
                          const std::optional<std::set<std::string>>& far = std::nullopt, Json* facts = nullptr,
                          std::vector<Handed>* handed = nullptr) const;
-    // The same with the facts already written as the entries' JSON text (decompiler's facts_text): nothing is built or copied for them.
-    // `left` (when given) receives what the entry answered of them (the keys it wrote), not the facts as given.
-    std::string function_with_facts_text(const Json& doc, std::span<const std::string> moved, std::string_view facts_text, Json* left) const;
+    // The same with the module's facts typed (translate/backends/c/facts.hpp): `left` (when given) receives what writing it left in
+    // them (the keys it wrote), typed. In-process only (not a stand-in's library); not kept by CB_L2_RECORD.
+    std::string function(const Json& doc, std::span<const std::string> moved, const ctree::Given& given, ctree::Left* left,
+                         std::vector<Handed>* handed = nullptr) const;
     // A Module document: its functions as C, and what stayed assembly.
     ModuleText module(const Json& doc, std::span<const std::string> moved) const;
     // A MachineFragment as the C of its module holds it.
@@ -201,6 +206,7 @@ public:
     std::string condition(const Json& expression, bool inner = false) const;
     // The function's flags in the module, as its document and facts say.
     std::set<std::string> flags(const Json& doc, const Json& facts) const;
+    std::set<std::string> flags(const Json& doc, const ctree::Given& given) const;
     // `int2 __cdecl16far sub_1_0000(void)`
     std::string signature(const Json& doc) const;
 
