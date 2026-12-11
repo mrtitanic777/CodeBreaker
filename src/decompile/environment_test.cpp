@@ -95,8 +95,7 @@ public:
 };
 
 const translate::native_l2::Library& unused_library() {
-    static const translate::native_l2::Library library(
-        [](const char*, const char*, std::size_t, char**, std::size_t*) -> int { return 1; }, [](char*) {});
+    static const translate::native_l2::Library library(std::make_shared<translate::native_l2::StandIn>());   // (answers nothing)
     return library;
 }
 

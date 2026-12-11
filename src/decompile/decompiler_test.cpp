@@ -55,44 +55,18 @@ string dt_document(const string& name, int params = 0) {
     return doc.dump();
 }
 
-int dt_answer(int status, const Json& answer, char** out, std::size_t* out_length) {
-    const string text = answer.dump();
-    *out = static_cast<char*>(std::malloc(text.size() + 1));
-    std::memcpy(*out, text.c_str(), text.size() + 1);
-    *out_length = text.size();
-    return status;
-}
-
-int dt_call(const char* name, const char* arguments, std::size_t length, char** out, std::size_t* out_length) {
-    const Json args = Json::parse(string(arguments, length));
-    const string fn = name;
-    if (fn == "function") {
-        const string n = args.at(0).value("name", "");
-        if (n == "declined") return dt_answer(1, Json{{"type", "Decline"}, {"message", "no"}}, out, out_length);
-        if (n == "keyerror")
-            return dt_answer(1, Json{{"type", "KeyError"}, {"message", "k"}, {"facts", Json{{"declared", "int partial(void)"}}}}, out, out_length);
-        if (n == "broken") return dt_answer(1, Json{{"type", "IndexError"}, {"message", "i"}}, out, out_length);
-        Json facts = args.at(3).is_object() ? args.at(3) : Json::object();
-        facts["declared"] = "int " + n + "(void)";
-        facts["registers"] = "ecx";
-        facts["structs_used"] = Json{{"$s", Json::array({"struct_1"})}};
-        facts["novalue"] = true;
-        facts["interrupts"] = Json{{"$s", Json::array({Json{{"$t", Json::array({0x21, Json{{"$t", Json::array({"ax", "bx"})}}})}}})}};
-        return dt_answer(0, Json::array({"int " + n + "(void) { }", facts}), out, out_length);
-    }
-    return dt_answer(1, Json{{"type", "KeyError"}, {"message", "no such entry point " + fn}}, out, out_length);
-}
-// The typed `function` stood in for (as dt_call answers it), and a type's text: an i32 is int4, a pointer `char __far *`,
+// A function's text (its name says what is done with it: declined, keyerror, broken; any other is written `int name(void) { }`,
+// its facts left as one such function's), and a type's text: an i32 is int4, a pointer `char __far *`,
 // the rest int2.
 struct DtTyped final : nl::StandIn {
-    string function(const Json& doc, const cb::translate::ctree::Given& given, cb::translate::ctree::Left* left) const override;
+    string function(const Json& doc, const cb::translate::ctree::Given* given, cb::translate::ctree::Left* left) const override;
     string type_text(const Json& type, std::string_view name, bool) const override {
         const string kind = type.is_object() ? type.value("kind", "") : "";
         const string base = kind == "i32" ? "int4" : kind == "ptr" ? "char __far *" : "int2";
         return base + " " + string(name);
     }
 };
-string DtTyped::function(const Json& doc, const cb::translate::ctree::Given&, cb::translate::ctree::Left* left) const {
+string DtTyped::function(const Json& doc, const cb::translate::ctree::Given*, cb::translate::ctree::Left* left) const {
     const string n = doc.value("name", "");
     if (n == "declined") throw nl::Declined("no");
     if (n == "keyerror") throw nl::LibraryError(string(nl::fault::missing), "k");
@@ -106,10 +80,9 @@ string DtTyped::function(const Json& doc, const cb::translate::ctree::Given&, cb
     }
     return "int " + n + "(void) { }";
 }
-void dt_free(char* p) { std::free(p); }
 
 nl::Library& dt_library() {
-    static nl::Library lib(&dt_call, &dt_free, std::make_shared<DtTyped>());
+    static nl::Library lib(std::make_shared<DtTyped>());
     return lib;
 }
 

@@ -1,20 +1,38 @@
-// translate/backends/cpp17_tree/entry.hpp -- the C++17 back end on the typed tree, answering its entry points (cpp17_unit,
-// cpp17_program) in-process: the arguments as JSON text, the answer as JSON text in the tagged form with its status; native_l2::Library
-// hands such a call here.
+// translate/backends/cpp17_tree/entry.hpp -- the C++17 back end on the typed tree, called typed: a Python unit's header and source
+// (unit), a Java program's whole text (whole_program), each from L2 documents as JSON; native_l2::Library calls these.
 //
-//     if (cpp17tree::handles(fn)) auto [status, answer] = cpp17tree::call(fn, arguments_json);
+//     const cpp17tree::Unit u = cpp17tree::unit(doc, api_maps_text);
 #pragma once
 
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
 
+#include "core/json_fwd.hpp"
+#include "core/ordered_map.hpp"
+
 namespace cb::translate::cpp17tree {
 
-// Whether `fn` is one of the C++17 back end's entry points (cpp17_unit, cpp17_program).
-bool handles(std::string_view fn);
+// A Python unit's C++: its header, its source, and each function's lines in the source (first, last).
+struct Unit {
+    std::string header;
+    std::string source;
+    OrderedMap<std::string, std::pair<std::int64_t, std::int64_t>> spans;
+};
 
-// The call answered: {0, the answer} or {1, the error ({"type", "message", "facts"})}, the answer JSON in the tagged form.
-std::pair<int, std::string> call(std::string_view fn, std::string_view arguments_json);
+// A call that failed: `type` "Cpp17Decline" (the back end does not write this), else the failure's word.
+struct Fault : std::runtime_error {
+    std::string type;
+    Fault(std::string t, const std::string& message) : std::runtime_error(message), type(std::move(t)) {}
+};
+
+// The C++ of one Python unit's document; `api_maps`: the API maps' folder, as text.
+Unit unit(const Json& doc, std::string_view api_maps);
+// The whole C++ of a Java program's units; `main`: the class whose main runs, when said.
+std::string whole_program(std::span<const Json> units, const std::optional<std::string>& main);
 
 }  // namespace cb::translate::cpp17tree

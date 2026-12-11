@@ -1,5 +1,5 @@
 // translate/native_l2_cases_test.cpp -- what the C back end writes (the C back end proper, the survival rules of L2, and the
-// 16-bit frame rules), asked of the library through its wire.
+// 16-bit frame rules), asked of the back end over its JSON entry (translate/backends/c/entry.hpp: ctree::call).
 //
 // testdata/c_backend_cases.json holds, for each case, every call made of the L2 library -- the entry point, the arguments as the library
 // reads them (documents whole, nothing held from an earlier call), and the answer. The checked-in answers were reviewed against the
@@ -13,7 +13,7 @@
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/testing.hpp"
-#include "translate/native_l2.hpp"
+#include "translate/backends/c/entry.hpp"
 
 namespace {
 
@@ -21,13 +21,6 @@ struct L2caseRecord {
     std::string fn, args, result;
     int status = 0;
 };
-
-const cb::translate::native_l2::Library* l2cases_library() {
-    static const std::optional<cb::translate::native_l2::Library> lib = []() -> std::optional<cb::translate::native_l2::Library> {
-        return cb::translate::native_l2::Library::builtin();
-    }();
-    return lib ? &*lib : nullptr;
-}
 
 const std::map<std::string, std::vector<L2caseRecord>>& l2cases_recorded() {
     static const std::map<std::string, std::vector<L2caseRecord>> all = [] {
@@ -44,14 +37,12 @@ const std::map<std::string, std::vector<L2caseRecord>>& l2cases_recorded() {
 
 // The library asked what the case asked of it; its answers are the recorded ones.
 void l2cases_replay(const std::string& case_name) {
-    const auto* lib = l2cases_library();
-    if (lib == nullptr) return;
     const auto found = l2cases_recorded().find(case_name);
     CB_CHECK(found != l2cases_recorded().end());
     if (found == l2cases_recorded().end()) return;
     int n = 0;
     for (const L2caseRecord& c : found->second) {
-        const auto [status, text] = lib->call_raw(c.fn, c.args);
+        const auto [status, text] = cb::translate::ctree::call(c.fn, c.args);
         CB_CHECK_EQ(status, c.status);
         CB_CHECK(text == c.result);
         if (text != c.result) {

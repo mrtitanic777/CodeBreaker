@@ -241,7 +241,6 @@ Logs, traces, dumps and kept scratch files.
 | `CB_KEEP_SRC` | path | Keep the sources written for conformance runs of the Kotlin and Scala lanes in this folder |
 | `CB_L2CC_KEEP` | flag | Keep the C the L2 C compiler check writes, even when it agrees |
 | `CB_L2CC_MEASURE` | flag | Keep the C written by the L2 C compiler check, to measure it |
-| `CB_L2_RECORD` | path | Record the library calls of a native L2 run to this folder |
 | `CB_LANE_KIT_TRACE` | flag | Trace the lane kit's argument-count lookups |
 | `CB_LOG` | text | Log level (error, warn, info, debug, trace); the game runtime: the log file |
 | `CB_LOG_TIME` | flag | Put a time on every log line |
@@ -351,7 +350,6 @@ Read only by tests and test harnesses: opt-in proofs, golden updates, sample fol
 | `CB_L2CC_ROUNDS` | number | L2 C compiler corpus test: how many timing rounds (best of these) *(tests)* |
 | `CB_L2CS_HARNESS_RECORD` | flag | C# L2 harness: record instead of compare *(tests)* |
 | `CB_L2CS_OUT` | path | C# L2 tests: write the output to this folder *(tests)* |
-| `CB_L2_REPLAY` | path | Native L2 test: the folder of recorded library calls (opt-in) *(tests)* |
 | `CB_LANE_KIT_BUILD` | list | Lane kit build: the modules to build, separated by ; (opt-in) *(tests)* |
 | `CB_LANE_KIT_MODULES` | list | Lane kit proof: the modules to prove (opt-in) *(tests)* |
 | `CB_LANE_KIT_PROOF` | path | Lane kit proof: the file to write (opt-in) *(tests)* |
