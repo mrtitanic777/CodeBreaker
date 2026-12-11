@@ -22,7 +22,7 @@ info-xex: info {games}/RubyDung/RubyDung.xex @needs=games
 info-missing: info {work}/no_such_file.dll
 info-corpus-name: info lz32.dll @needs=corpus
 names-pe: names {fmt}/lz32.dll
-names-ne: names {fmt}/lzexpand.dll
+names-ne: names {fmt}/lzexpand.dll @needs=corpus
 names-usage: names
 identify-pe: identify {fmt}/lz32.dll
 identify-ne: identify {fmt}/lzexpand.dll
