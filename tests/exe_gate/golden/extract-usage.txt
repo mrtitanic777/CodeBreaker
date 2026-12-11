@@ -7,7 +7,7 @@ usage: codebreaker extract FILE [OUT] [--list]
 take the files out of a disc image, cabinet, archive, package or font file
 
 Looks at FILE and takes the files out: a cabinet, a floppy, hard-disk or CD image, an Xbox 360 package or disc, a game archive, a menu, a
-font, an Xbox 360 program, the program a packer (UPX) packed. `extract FILE OUT` writes them to OUT; `extract FILE --list` only lists them.
+font, an Xbox 360 program, the program a packer (UPX) packed, a program that decrypts itself as it runs. `extract FILE OUT` writes them to OUT; `extract FILE --list` only lists them.
 
 options:
   --media           files of a floppy, hard-disk or CD image
@@ -20,6 +20,8 @@ options:
   --system-ui       the Xbox 360 runtime's system UI assets from the owner's system update
   --basic           the unencrypted, basic-compressed form XenonRecomp reads
   --unpack          a Windows program packed by UPX, unpacked as `upx -d` gives it back (into OUT, FILE.d by default)
+  --capture         a program that decrypts its code at run time (a protected or self-unpacking Windows exe): run it,
+                    read its decrypted image back, and write a PE to decompile (Windows only)
 
 Old names (they still work, and print what they always did):
   media              = extract FILE --media
@@ -31,4 +33,5 @@ Old names (they still work, and print what they always did):
   system-ui          = extract FILE --system-ui
   xex-basic          = extract FILE --basic
   unpack             = extract FILE --unpack
+  capture            = extract FILE --capture
   (and `--list` for the listing form of each)
