@@ -108,7 +108,6 @@ public:
             h.params = ct::Heading::Params{"int2 " + name, {}};
             module->heading = h;
             if (names16.count(name)) module->names = names16[name];
-            module->left = "{}";
             return "  int2 " + name + "() { return 0; }  ";
         }
         module->declared = headings.count(name) ? headings[name] : "int4 __stdcall " + name + "(int4 a1)";

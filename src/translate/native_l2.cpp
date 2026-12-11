@@ -141,11 +141,13 @@ std::pair<int, std::string> core_call(const std::string& fn, std::string_view ar
 struct Library::Impl {
     CallFn call = nullptr;         // a stand-in's (a test's); null: the back ends in this program
     FreeFn release = nullptr;
+    FunctionFn function = nullptr;   // a stand-in's typed `function`
     std::mutex lock;
     std::string schema;            // the schema set_schema was last told
 };
 
-Library::Library(CallFn call, FreeFn release) : impl_(std::make_shared<Impl>()) {
+Library::Library(CallFn call, FreeFn release, FunctionFn function) : impl_(std::make_shared<Impl>()) {
+    impl_->function = function;
     impl_->call = call;
     impl_->release = release;
 }
@@ -271,22 +273,26 @@ std::string Library::function(const Json& doc, std::span<const std::string> move
     return text_of(items(r).at(0));
 }
 
-std::string Library::function_with_facts_text(const Json& doc, std::span<const std::string> moved, std::string_view facts_text, Json* left) const {
-    // [doc, moved, null, facts] as `function` writes it, the facts being text already
+std::string Library::function(const Json& doc, std::span<const std::string> moved, const ctree::Given& given, ctree::Left* left,
+                              std::vector<Handed>* handed) const {
+    if (impl_->function != nullptr) return impl_->function(doc, given, left);
+    if (impl_->call != nullptr) throw LibraryError(std::string(fault::failed), "the module's facts typed are for the back ends in this program");
+    // [doc, moved, null, null(, true)] as `function` writes it, the facts given typed beside the text
     std::string text = "[";
     text += wire(doc);
     text += ',';
     text += wire(strings_json(moved));
-    text += ",null,";
-    text.append(facts_text);
+    text += ",null,null";
+    if (handed != nullptr) text += ",true";
     text += ']';
-    Json r = answer_of("function", call_raw("function", text), nullptr);
-    const Json::array_t& list = *items(r).get_ptr<const Json::array_t*>();
-    if (left != nullptr) {
-        if (list.size() > 1 && list[1].is_object()) *left = std::move(const_cast<Json&>(list[1]));   // (r is ours: its answer is moved out, not copied)
-        else *left = Json::object();
-    }
-    return text_of(list.at(0));
+    std::string written;
+    std::vector<ctree::Handed> handed_typed;
+    const ctree::Typed typed{&given, &written, left, handed != nullptr ? &handed_typed : nullptr};
+    const std::pair<int, std::string> r = ctree::call("function", text, &typed);
+    if (r.first != 0) answer_of("function", r, nullptr);   // (an error: thrown as the library throws it)
+    if (handed != nullptr)
+        for (ctree::Handed& h : handed_typed) handed->push_back(Handed{h.at, std::move(h.what), std::move(h.node), std::move(h.text)});
+    return written;
 }
 
 ModuleText Library::module(const Json& doc, std::span<const std::string> moved) const {
@@ -328,6 +334,12 @@ std::string Library::condition(const Json& expression, bool inner) const {
 
 std::set<std::string> Library::flags(const Json& doc, const Json& facts) const {
     return string_set(call("flags", Json::array({doc, facts})));
+}
+
+std::set<std::string> Library::flags(const Json& doc, const ctree::Given& given) const {
+    if (impl_->call != nullptr) throw LibraryError(std::string(fault::failed), "the module's facts typed are for the back ends in this program");
+    const ctree::Typed typed{&given};
+    return string_set(answer_of("flags", ctree::call("flags", "[" + wire(doc) + ",null]", &typed), nullptr));
 }
 
 std::string Library::signature(const Json& doc) const { return text_of(answer_of("signature", call_raw("signature", wire_doc(doc)), nullptr)); }

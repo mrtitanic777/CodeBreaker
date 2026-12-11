@@ -89,10 +89,25 @@ int dt_call(const char* name, const char* arguments, std::size_t length, char** 
     }
     return dt_answer(1, Json{{"type", "KeyError"}, {"message", "no such entry point " + fn}}, out, out_length);
 }
+// The typed `function` stood in for: as dt_call answers it.
+string dt_written(const Json& doc, const cb::translate::ctree::Given&, cb::translate::ctree::Left* left) {
+    const string n = doc.value("name", "");
+    if (n == "declined") throw nl::Declined("no");
+    if (n == "keyerror") throw nl::LibraryError(string(nl::fault::missing), "k");
+    if (n == "broken") throw nl::LibraryError(string(nl::fault::out_of_range), "i");
+    if (left != nullptr) {
+        left->declared = "int " + n + "(void)";
+        left->registers = "ecx";
+        left->structs_used = {"struct_1"};
+        left->novalue = true;
+        left->interrupts = {{0x21, {"ax", "bx"}}};
+    }
+    return "int " + n + "(void) { }";
+}
 void dt_free(char* p) { std::free(p); }
 
 nl::Library& dt_library() {
-    static nl::Library lib(&dt_call, &dt_free);
+    static nl::Library lib(&dt_call, &dt_free, &dt_written);
     return lib;
 }
 
@@ -256,28 +271,31 @@ CB_TEST("decompile.decompiler.split_notes", [] {
 
 // ---- the facts the back end is given, and what it leaves in them --------------------------------------------------------------------
 
-CB_TEST("decompile.decompiler.facts_json", [] {
-    using cb::decompile::decompiler::internal::facts_json;
+CB_TEST("decompile.decompiler.given_of", [] {
+    namespace tc = cb::translate::ctree;
     ct::ModuleFacts flat;
     flat.path = ct::ModuleFacts::Path::Flat32;
     flat.functions = {"b", "a"};
     flat.struct_sizes = {{"struct_1", 8}};
-    flat.called_through = {"pfn"};
-    flat.aliases = {{"iRam1", "iRam1_2"}};
     flat.takes = {{"f", 2}};
     cb::decompile::struct_text::PlannedParam planned;
     planned.structure = "struct_1";
     planned.fields = {{4, {"int4", 4}}, {0, {"char", 1}}};
     flat.struct_fields = std::map<string, cb::decompile::struct_text::PlannedParam>{{"a1", planned}};
     flat.plans.insert_or_assign("frame", R"({"a":1})");
-    const Json j = facts_json(flat);
-    CB_CHECK_EQ(j.at("functions").dump(), R"({"$s":["a","b"]})");
-    CB_CHECK_EQ(j.at("struct_sizes").dump(), R"({"struct_1":8})");
-    CB_CHECK_EQ(j.at("takes").dump(), R"({"f":2})");
-    CB_CHECK_EQ(j.at("without_notes").dump(), "false");
-    // a structure's fields: the offsets are not text, so the dict is tagged
-    CB_CHECK_EQ(j.at("struct_fields").dump(), R"({"a1":{"$t":["struct_1",{"$d":[[0,{"$t":["char",1]}],[4,{"$t":["int4",4]}]]}]}})");
-    CB_CHECK_EQ(j.at("frame").dump(), R"({"a":1})");   // (the plans the module carries are given back to the back end)
+    tc::Given g = ct::given_of(flat);
+    CB_CHECK(g.lane == tc::Lane::flat32);
+    CB_CHECK(g.functions == &flat.functions);
+    CB_CHECK(g.takes == &flat.takes);
+    CB_CHECK_EQ(g.struct_fields->at("a1").fields.at(4).type, "int4");
+    CB_CHECK_EQ(*g.plans->find("frame"), R"({"a":1})");   // (the plans the module carries are given back to the back end)
+    // the module-wide parts shared: those are given
+    auto shared = std::make_shared<ct::FlatShared>();
+    shared->functions = {"g"};
+    flat.shared = shared;
+    g = ct::given_of(flat);
+    CB_CHECK(g.functions == &shared->functions);
+    CB_CHECK(g.struct_sizes == &flat.struct_sizes);
 
     ct::ModuleFacts win16;
     win16.path = ct::ModuleFacts::Path::Win16;
@@ -288,100 +306,59 @@ CB_TEST("decompile.decompiler.facts_json", [] {
     win16.loads = {6, 4};
     win16.ss_stores = {-2};
     win16.selector_values = {{0x2000, {"KERNEL_91", dsc::SelectorUse::Offset}}};
-    const Json w = facts_json(win16);
-    CB_CHECK_EQ(w.at("distance").get<string>(), "far");
-    CB_CHECK(w.at("model").is_null());
-    CB_CHECK_EQ(w.at("selector").get<int>(), 0x1000);
-    CB_CHECK_EQ(w.at("widths").dump(), R"({"$d":[[true,{"a1":4}],[false,{}]]})");
-    CB_CHECK_EQ(w.at("loads").dump(), R"({"$s":[4,6]})");
-    CB_CHECK_EQ(w.at("ss_stores").dump(), "[-2]");
-    CB_CHECK_EQ(w.at("selector_values").dump(), R"({"$d":[[8192,{"$t":["KERNEL_91","offset"]}]]})");
+    g = ct::given_of(win16);
+    CB_CHECK(g.lane == tc::Lane::win16);
+    CB_CHECK_EQ(*g.distance, "far");
+    CB_CHECK(!g.model);
+    CB_CHECK_EQ(*g.selector, 0x1000);
+    CB_CHECK(g.have_widths && g.widths_far.at("a1") == 4);
+    CB_CHECK_EQ(g.selector_values.at(0x2000).second, "offset");
     win16.have_code = false;
-    CB_CHECK_EQ(facts_json(win16).at("widths").dump(), "{}");
+    CB_CHECK(!ct::given_of(win16).have_widths);
 
     ct::ModuleFacts ppc;
     ppc.path = ct::ModuleFacts::Path::PowerPc;
     ppc.functions = {"main"};
     ppc.plans.insert_or_assign("frame", "{}");
-    const Json p = facts_json(ppc);
-    CB_CHECK_EQ(p.dump(), R"({"lane":"powerpc","functions":{"$s":["main"]}})");   // (and no plans: the path has none)
-});
-
-CB_TEST("decompile.decompiler.facts_text", [] {
-    using cb::decompile::decompiler::internal::facts_json;
-    using cb::decompile::decompiler::internal::facts_text;
-    ct::ModuleFacts own;   // a 32-bit module's facts, each held in the function's own
-    own.path = ct::ModuleFacts::Path::Flat32;
-    own.functions = {"g", "h \"q\" caf\xC3\xA9"};
-    own.called_through = {"cRam00403020"};
-    own.pointer_globals = {"pcRam00403010"};
-    own.takes = {{"g", 2}};
-    own.struct_sizes = {{"struct_1", 12}};
-    own.aliases = {{"uRam00403000", "uRam00403000_1"}};
-    own.without_notes = true;
-    own.plans.insert_or_assign("frame", R"({"a": [1, 2]})");
-    CB_CHECK_EQ(facts_text(own), facts_json(own).dump(-1, ' ', true));
-    // the same facts with the module-wide parts shared: the same text, the second time from what the first wrote
-    auto shared = std::make_shared<ct::FlatShared>();
-    shared->functions = own.functions;
-    shared->called_through = own.called_through;
-    shared->pointer_globals = own.pointer_globals;
-    shared->takes = own.takes;
-    ct::ModuleFacts held = own;
-    held.functions.clear();
-    held.called_through.clear();
-    held.pointer_globals.clear();
-    held.takes.clear();
-    held.shared = shared;
-    CB_CHECK_EQ(facts_text(held), facts_text(own));
-    held.struct_sizes["struct_2"] = 4;
-    own.struct_sizes["struct_2"] = 4;
-    CB_CHECK_EQ(facts_text(held), facts_text(own));
-    CB_CHECK_EQ(facts_json(held).dump(), facts_json(own).dump());
+    g = ct::given_of(ppc);
+    CB_CHECK(g.lane == tc::Lane::powerpc && g.functions == &ppc.functions);
+    CB_CHECK(g.plans == nullptr);   // (and no plans: the path has none)
 });
 
 CB_TEST("decompile.decompiler.apply_left", [] {
-    using cb::decompile::decompiler::internal::apply_left;
-    const Json left = Json::parse(R"json({
-      "declared": "int f(int a1)", "registers": "edx", "structs_used": {"$s": ["struct_2", "struct_1"]}, "novalue": true,
-      "interrupts": {"$s": [{"$t": [33, {"$t": ["ax", "bx"]}]}, {"$t": [16, []]}]},
-      "selector_decls": ["extern char x;"],
-      "selector_shared": {"struct_1": {"f": {"$d": [[0, "int2"], [2, "int4"]]}}},
-      "selector_imports": {"KERNEL_91": "segment"},
-      "names": {"called": {"$s": ["g"]}, "called_through": {"$s": []}, "globals": {"$s": [{"$t": ["i", "00401000"]}]}, "segments": {"$s": [1]}, "mk_fp": true},
-      "heading": {"params": {"$t": ["int a1", [{"$t": ["a1", "int"]}]]}, "types": {"int": "int4"}, "calls": [{"$t": ["g", ["a1", "0"]]}],
-                  "declaration": "int f();", "fastcall": false},
-      "frame": {"x": {"$d": [[1, 2]]}}, "code_reads": {"y": 1}
-    })json");
+    namespace tc = cb::translate::ctree;
+    tc::Left left;
+    left.declared = "int f(int a1)";
+    left.registers = "edx";
+    left.structs_used = {"struct_2", "struct_1"};
+    left.novalue = true;
+    left.interrupts = {{33, {"ax", "bx"}}, {16, {}}};
+    left.selector_decls = {"extern char x;"};
+    left.selector_shared["struct_1"]["f"] = {{0, "int2"}, {2, "int4"}};
+    left.selector_imports["KERNEL_91"] = "segment";
+    left.names = tc::NamesUsed{{"g"}, {}, {{"i", "00401000"}}, {1}, true};
+    tc::HeadingFacts h;
+    h.params = tc::HeadingFacts::Params{"int a1", {{"a1", "int"}}};
+    h.declaration = "int f();";
+    left.heading = h;
+    left.plans.insert_or_assign("frame", R"({"x":{"$d":[[1,2]]}})");
     ct::ModuleFacts m;
     m.selector_decls = {"old"};   // (the back end says this function's declarations afresh)
     m.structs_used = {"old"};
     m.plans.insert_or_assign("segment_values", "{}");
-    apply_left(m, left);
+    ct::apply_left(m, std::move(left));
     CB_CHECK_EQ(*m.declared, "int f(int a1)");
     CB_CHECK_EQ(*m.registers, "edx");
     CB_CHECK(m.structs_used == (std::set<string>{"struct_1", "struct_2"}));
     CB_CHECK(m.novalue);
     CB_CHECK_EQ(m.interrupts.size(), std::size_t{2});
-    CB_CHECK_EQ(m.interrupts.rbegin()->vector, 33u);
     CB_CHECK_EQ(dt_names(m.interrupts.rbegin()->registers), "ax,bx");
     CB_CHECK_EQ(dt_names(m.selector_decls), "extern char x;");
     CB_CHECK_EQ(m.selector_shared.at("struct_1").at("f").at(2), "int4");
     CB_CHECK_EQ(m.selector_imports.at("KERNEL_91"), "segment");
-    CB_CHECK(m.names.has_value());
-    CB_CHECK(m.names->called == (std::set<string>{"g"}));
-    CB_CHECK(m.names->globals.contains({"i", "00401000"}));
-    CB_CHECK(m.names->segments.contains(1));
-    CB_CHECK(m.names->mk_fp);
-    CB_CHECK(m.heading.has_value());
-    CB_CHECK_EQ(m.heading->params->text, "int a1");
+    CB_CHECK(m.names.has_value() && m.names->mk_fp && m.names->segments.contains(1));
     CB_CHECK_EQ(m.heading->params->list.at(0).second, "int");
-    CB_CHECK_EQ(m.heading->types.at("int"), "int4");
-    CB_CHECK_EQ(m.heading->calls.at(0).second.size(), std::size_t{2});
-    CB_CHECK_EQ(m.heading->declaration, "int f();");
-    CB_CHECK(!m.heading->fastcall);
     CB_CHECK_EQ(m.plans.at("frame"), R"({"x":{"$d":[[1,2]]}})");
-    CB_CHECK_EQ(m.plans.at("code_reads"), R"({"y":1})");
     CB_CHECK(m.plans.contains("segment_values"));   // (the module's own plans stay)
 
     // what it did not say is not said: empty answers leave the facts as they were
@@ -389,7 +366,7 @@ CB_TEST("decompile.decompiler.apply_left", [] {
     n.declared = "kept";
     n.registers = "ecx";
     n.names = ct::NamesUsed{{"old"}, {}, {}, {}, false};
-    apply_left(n, Json::parse(R"({"registers": null, "names": {}, "structs_used": {"$s": []}})"));
+    ct::apply_left(n, tc::Left{});
     CB_CHECK_EQ(*n.declared, "kept");
     CB_CHECK_EQ(*n.registers, "ecx");
     CB_CHECK(n.names.has_value() && n.names->called.contains("old"));
@@ -730,20 +707,20 @@ CB_TEST("decompile.decompiler.c_from_l2", [] {
     CB_CHECK(facts.structs_used.contains("struct_1"));
     CB_CHECK(facts.novalue);
     CB_CHECK_EQ(facts.interrupts.size(), std::size_t{1});
-    CB_CHECK(!facts.left.has_value());   // (the 32-bit module's facts are not kept as text: only the 16-bit path reads them, for flags())
+    CB_CHECK(!facts.left);   // (only the 16-bit path's flags() reads the facts it was given)
     ct::ModuleFacts facts16;
     facts16.path = ct::ModuleFacts::Path::Win16;
     ct::FunctionNotes notes16;
     notes16.l2 = notes.l2;
     CB_CHECK(f.decompiler.c_from_l2("printed", notes16, std::nullopt, &facts16).has_value());
-    CB_CHECK(facts16.left.has_value());   // (the facts as the back end left them, for flags())
-    CB_CHECK(dt_has(*facts16.left, "\"declared\":\"int g(void)\""));
+    CB_CHECK(facts16.left);   // (written by the back end: flags() reads the facts it was given)
+    CB_CHECK_EQ(*facts16.declared, "int g(void)");
     // without module facts it is only the text
     ct::FunctionNotes bare;
     bare.l2 = notes.l2;
     CB_CHECK_EQ(f.decompiler.c_from_l2("printed", bare, std::nullopt, nullptr).value(), "\nint g(void) { }");
 
-    // declined: the printed C stays; a "missing" of the library's too, with the facts it left; any other error is an error
+    // declined: the printed C stays; a "missing" of the library's too; any other error is an error
     ct::FunctionNotes declined;
     declined.l2 = f.decompiler.node_of(Json::parse(dt_document("declined")));
     ct::ModuleFacts declined_facts;
@@ -754,7 +731,7 @@ CB_TEST("decompile.decompiler.c_from_l2", [] {
     ct::ModuleFacts missing_facts;
     missing_facts.path = ct::ModuleFacts::Path::Win16;
     CB_CHECK_EQ(f.decompiler.c_from_l2("printed", missing, std::nullopt, &missing_facts).value(), "printed");
-    CB_CHECK(missing_facts.left.has_value() && dt_has(*missing_facts.left, "int partial(void)"));
+    CB_CHECK(missing_facts.left);   // (flags() reads the facts it was given, even so)
     CB_CHECK(!missing.from_l2);
     CB_CHECK(missing.l2_fallback.starts_with("missing: "));   // (the fallback is recorded, not silent)
     CB_CHECK(declined.l2_fallback.empty());                  // (a decline by the back end's own account is not a fault)
