@@ -18,6 +18,7 @@ namespace cb::translate::backends::vbnet_l2 {
 namespace {
 
 using l2_kit::decline, l2_kit::has_mod, l2_kit::class_type_of, l2_kit::prim_of;   // (l2_kit.hpp)
+using l2_kit::each_class, l2_kit::is_root_class, l2_kit::inherit_exceptions;   // (l2_kit.hpp)
 
 // VB operator precedence (higher binds tighter).
 constexpr int kOr = 0, kAnd = 1, kNot = 2, kCmp = 3, kShift = 4, kConcat = 5, kAdd = 6, kMod = 7, kIntDiv = 8, kMul = 9, kNeg = 10, kPow = 11, kAtom = 12;
@@ -153,10 +154,7 @@ private:
         return d == std::string::npos ? q : q.substr(d + 1);
     }
     void collect() {
-        for (ir::Node* node : units_)
-            if (const auto* u = ir::get<ir::Unit>(node))
-                for (ir::Node* t : u->types)
-                    if (const auto* c = ir::get<ir::ClassDecl>(t)) gather(*c, u->lang.value_or("java"));
+        each_class(units_, [&](const ir::ClassDecl& c, const std::string& lang) { gather(c, lang); });
         for (auto& [q, k] : classes_) {
             const ir::ClassDecl& c = *k.decl;
             if (const auto* e = class_type_of(c.extends); e != nullptr && classes_.contains(e->name)) {
@@ -1167,7 +1165,7 @@ private:
         line(head);
         ++depth_;
         if (kind == "class") {
-            if (const auto* e = class_type_of(c->extends); e != nullptr && e->name != "java.lang.Object" && e->name != "System.Object" && e->name != "System.ValueType" && e->name != "java.lang.Record")
+            if (const auto* e = class_type_of(c->extends); e != nullptr && !is_root_class(e->name))
                 line("Inherits " + ty(c->extends));
         }
         {
