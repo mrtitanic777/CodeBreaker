@@ -109,6 +109,13 @@ CB_TEST("translate.judge.first_errors", [] {
     CB_CHECK_EQ(jd::first_errors(""), std::string());
 });
 
+// Console.WriteLine ends a line the platform's way
+#ifdef _WIN32
+constexpr const char* kCSharpNewLine = "\r\n";
+#else
+constexpr const char* kCSharpNewLine = "\n";
+#endif
+
 CB_TEST("translate.judge.csharp_real", [] {
     auto sdk = dn::Sdk::find();
     if (!sdk || !sdk->available()) throw cb::testing::Skipped("needs the .NET SDK");
@@ -120,7 +127,7 @@ CB_TEST("translate.judge.csharp_real", [] {
     const auto r = jd::csharp(jd::CSharpToolchain::of(*sdk), {dir.path() / "src" / "Prog.cs"}, dir.path() / "work", {.args = {"a", "b"}});
     CB_CHECK(r.ok);
     CB_CHECK_EQ(r.exit.value(), std::uint32_t{4});
-    CB_CHECK_EQ(r.out, std::string("hi 2\r\n"));
+    CB_CHECK_EQ(r.out, std::string("hi 2") + kCSharpNewLine);
     CB_CHECK(contains(r.err, "e"));
     CB_CHECK(!stdfs::exists(dir.path() / "work" / "stale.txt"));   // the work folder is made new
     // a program that does not compile: only the error lines

@@ -17,6 +17,7 @@
 #include <atomic>
 #include <mutex>
 #include <stdexcept>
+#include <vector>
 
 #include "core/error.hpp"
 #include "core/fs.hpp"
@@ -289,11 +290,22 @@ namespace {
 
 stdfs::path on_path(const std::string& program) { return cb::tools::on_path(program).value_or(stdfs::path()); }
 
-// The program the made-up translation "is": a batch file that prints what the Java program would, as told by JRT_MAIN.
-stdfs::path translation(const stdfs::path& dir, const std::string& harness_lines, const std::string& main_line) {
-    const stdfs::path bat = dir / "program.bat";
-    cb::fs::write_text(bat, "@echo off\r\nif \"%JRT_MAIN%\"==\"CBJProbe\" goto probe\r\necho " + main_line + "\r\ngoto end\r\n:probe\r\n" + harness_lines + ":end\r\n");
-    return bat;
+// The program the made-up translation "is": a script that prints what the Java program would, as told by JRT_MAIN: the
+// harness's result lines ("0.0|2") when JRT_MAIN is CBJProbe, else main's line. A batch file on Windows, sh elsewhere.
+stdfs::path translation(const stdfs::path& dir, const std::vector<std::string>& harness_lines, const std::string& main_line) {
+#ifdef _WIN32
+    std::string probe;
+    for (const std::string& line : harness_lines) probe += "echo " + cb::text::replace_all(line, "|", "^|") + "\r\n";
+    const stdfs::path script = dir / "program.bat";
+    cb::fs::write_text(script, "@echo off\r\nif \"%JRT_MAIN%\"==\"CBJProbe\" goto probe\r\necho " + main_line + "\r\ngoto end\r\n:probe\r\n" + probe + ":end\r\n");
+#else
+    std::string probe;
+    for (const std::string& line : harness_lines) probe += "  echo '" + line + "'\n";
+    const stdfs::path script = dir / "program.sh";
+    cb::fs::write_text(script, "#!/bin/sh\nif [ \"$JRT_MAIN\" = CBJProbe ]; then\n" + probe + "  :\nelse\n  echo '" + main_line + "'\nfi\n");
+    stdfs::permissions(script, stdfs::perms::owner_exec, stdfs::perm_options::add);
+#endif
+    return script;
 }
 
 // A program of one class: Calc.add and a main that prints a line.
@@ -323,8 +335,8 @@ CB_TEST("translate.javajudge.judge_program", [] {
     };
 
     // the JVM gives add(1,1)=2 and add(2,2)=4, and main prints a line
-    const std::string right = "echo 0.0^|2\r\necho 0.1^|4\r\n";
-    const auto judge_with = [&](const std::string& harness_lines, const std::string& main_line) {
+    const std::vector<std::string> right = {"0.0|2", "0.1|4"};
+    const auto judge_with = [&](const std::vector<std::string>& harness_lines, const std::string& main_line) {
         host.build = [&](std::span<Node* const>, const stdfs::path& work, std::string_view) {
             return jj::Built{translation(work, harness_lines, main_line), ""};
         };
@@ -341,7 +353,7 @@ CB_TEST("translate.javajudge.judge_program", [] {
     CB_CHECK_EQ(alike.backend, std::string("cpp17"));
 
     // one result differs
-    const jj::ProgramVerdict wrong = judge_with("echo 0.0^|2\r\necho 0.1^|5\r\n", "hello from Calc");
+    const jj::ProgramVerdict wrong = judge_with({"0.0|2", "0.1|5"}, "hello from Calc");
     CB_CHECK(wrong.verdict == jj::Verdict::Divergent);
     CB_CHECK_EQ(wrong.differs.size(), std::size_t(1));
     CB_CHECK_EQ(wrong.differs[0].method, std::string("Calc.add"));
@@ -350,7 +362,7 @@ CB_TEST("translate.javajudge.judge_program", [] {
     CB_CHECK_EQ(wrong.differs[0].native, std::string("5"));
 
     // a result missing: it crashed
-    const jj::ProgramVerdict crashed = judge_with("echo 0.0^|2\r\n", "hello from Calc");
+    const jj::ProgramVerdict crashed = judge_with({"0.0|2"}, "hello from Calc");
     CB_CHECK(crashed.verdict == jj::Verdict::Divergent);
     CB_CHECK_EQ(crashed.differs.at(0).native, std::string("no result (crashed?)"));
 

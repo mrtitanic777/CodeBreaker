@@ -349,7 +349,7 @@ Outcome ca_c_java(Job& job) {
     const process::ProcessResult compiled = process::run(javac);
     if (compiled.exit_code != 0) return {Verdict::NoCompile, "javac: " + jnj::first_error(std::string(as_text(compiled.out)))};
     process::ProcessSpec jvm;
-    jvm.argv = {fs::to_text(host.jdk.java), "-Xss64m", "-Dc.argv0=" + name, "-cp", fs::to_text(classes) + ";" + fs::to_text(crt), name};
+    jvm.argv = {fs::to_text(host.jdk.java), "-Xss64m", "-Dc.argv0=" + name, "-cp", fs::to_text(classes) + fs::kPathListSeparator + fs::to_text(crt), name};
     jvm.timeout = std::chrono::seconds(60);
     const process::ProcessResult ran = process::run(jvm);
     dj::Run run;
