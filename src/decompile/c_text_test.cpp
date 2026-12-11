@@ -34,42 +34,33 @@ bool has(const string& text, const string& part) { return text.find(part) != str
 
 // ---- a stand-in for the L2 core library --------------------------------------------------------------------------------------
 
-// What the library says of the function documents of these tests: the names each uses, what it calls ...
-Json library_answer(const string& name, const Json& args) {
-    if (name == "module_names32") {
-        const string function = args.at(0).value("name", "");
-        if (function == "ppc_main") return Json{{"names", Json::array()}, {"calls", Json::array({"import1_ord_5"})}, {"called_through", Json::array()},
-                                                {"arity", Json::array({Json::array({"import1_ord_5", 2})})}};
-        if (function == "sub_401000")
-            return Json{{"names", Json::array({"uRam00403000", "uRam00403004", "_uRam00403004", "pcRam00403010", "cRam00403020"})},
-                        {"calls", Json::array({"MessageBoxA", "sub_401000"})}, {"called_through", Json::array({"cRam00403020"})}, {"arity", Json::array()}};
-        return Json{{"names", Json::array({"uRam00403000", "func_0x00010100"})}, {"calls", Json::array()}, {"called_through", Json::array()}, {"arity", Json::array()}};
-    }
-    if (name == "signature") return "int4 __stdcall f(void)";
-    if (name == "takes32") return nullptr;
-    if (name == "type_names") return Json::array({"unkint5", "uint6", "int4"});
-    if (name == "parameter_names" || name == "struct_accesses") return Json::array();
-    if (name == "flags") return args.at(1).contains("near") ? Json::array({"near"}) : Json::array();
-    if (name == "caller_frame_plan" || name == "segment_plan") return Json::object();
-    if (name == "prototypes") {
-        Json out = Json::object();
-        for (const Json& n : args.at(1)) out[n.get<string>()] = n.get<string>() + "(void);";
-        return out;
-    }
-    if (name == "seg_layout") {
-        Json fields = Json::array();
-        for (const Json& kv : args.at(0).at("$d")) {
-            if (kv.at(0).get<int>() < 0) return nullptr;   // (overlapping: no layout)
-            fields.push_back(kv.at(1).get<string>() + " f_" + std::to_string(kv.at(0).get<int>()) + ";");
-        }
-        return fields;
-    }
-    return nullptr;
-}
+// What the library says of the function documents of these tests, over its JSON: nothing (what they ask of it is typed, below).
+Json library_answer(const string&, const Json&) { return nullptr; }
 
-// ... and its typed entries: the module planners plan nothing, each function's declaration is `name(void);`, a selector's
-// structure is its fields one to a line (none when they overlap).
+// ... and its typed entries: the names each document uses, what it calls ...; the module planners plan nothing, each
+// function's declaration is `name(void);`, a selector's structure is its fields one to a line (none when they overlap).
 struct Typed final : nl::StandIn {
+    nl::ModuleNames module_names32(const Json& doc) const override {
+        const string function = doc.value("name", "");
+        nl::ModuleNames n;
+        if (function == "ppc_main") {
+            n.calls = {"import1_ord_5"};
+            n.arity = {{"import1_ord_5", 2}};
+        } else if (function == "sub_401000") {
+            n.names = {"uRam00403000", "uRam00403004", "_uRam00403004", "pcRam00403010", "cRam00403020"};
+            n.calls = {"MessageBoxA", "sub_401000"};
+            n.called_through = {"cRam00403020"};
+        } else {
+            n.names = {"uRam00403000", "func_0x00010100"};
+        }
+        return n;
+    }
+    string signature(const Json&) const override { return "int4 __stdcall f(void)"; }
+    std::optional<std::int64_t> takes32(std::string_view) const override { return std::nullopt; }
+    std::set<string> type_names(const Json&) const override { return {"unkint5", "uint6", "int4"}; }
+    std::vector<string> parameter_names(const Json&) const override { return {}; }
+    std::vector<nl::StructAccess> struct_accesses(const Json&, std::string_view) const override { return {}; }
+    std::set<string> flags(const Json&, const cb::translate::ctree::Given*) const override { return {}; }
     cb::OrderedMap<string, string> prototypes(const std::vector<std::pair<string, const cb::translate::ctree::HeadingFacts*>>& headings) const override {
         cb::OrderedMap<string, string> out;
         for (const auto& [name, heading] : headings) out.insert_or_assign(name, name + "(void);");

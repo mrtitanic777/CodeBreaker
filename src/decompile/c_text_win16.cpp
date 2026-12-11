@@ -209,8 +209,8 @@ Written16 w16_write(Services& services, const SegmentImages& images, const std::
         w.found = facts;
         w.found.path = ModuleFacts::Path::Win16;
         // (the facts it was given, when the back end wrote it: flags() reads those)
-        w.flags = facts.left ? services.library().flags(internal::document_json(known), given_of(facts))
-                             : services.library().flags(internal::document_json(known), Json::object());
+        const translate::ctree::Given given = given_of(facts);
+        w.flags = services.library().flags(internal::document_json(known), facts.left ? &given : nullptr);
     }
     w.known = std::move(known);
     return w;

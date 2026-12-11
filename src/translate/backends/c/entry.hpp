@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -52,6 +53,18 @@ OrderedMap<std::string, std::string> prototypes(const std::vector<std::pair<std:
 Plans segment_plan(const SegmentPlanInput& in);
 // helpers that work in their caller's frame: from each function's "frame" report (its text; null: none) and whether it keeps a frame.
 Plans caller_frame_plan(const OrderedMap<std::string, std::optional<std::string>>& reports, const OrderedMap<std::string, bool>& frames);
+
+// The questions asked of one function's document, typed (a Fault when they fail). `doc` is the document's JSON text as the
+// library writes it: its tree is made once and kept while later calls bring the same text, as `call` keeps it.
+std::string signature(std::string_view doc);
+ModuleNames module_names32(std::string_view doc);
+std::set<std::string> type_names(std::string_view doc);
+std::vector<std::string> parameter_names(std::string_view doc);
+std::vector<StructAccess> struct_accesses(std::string_view doc, const std::string& param);
+// the function's flags in the module, from the facts it was given (null: none);
+std::set<std::string> flags(std::string_view doc, const Given* given);
+// the arguments a 32-bit definition with this heading takes (none: it does not say).
+std::optional<std::int64_t> takes_of(const std::string& heading);
 
 // The call answered: {0, the answer} or {1, the error ({"type", "message", "facts"})}, the answer JSON in the tagged form. With
 // `typed`, a `function` call's answer on success is in *typed (the answer's text is then empty).
