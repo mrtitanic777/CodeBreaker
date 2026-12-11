@@ -115,6 +115,7 @@ struct Fn {
     std::string name;
     Va va = 0;
     Node* tree = nullptr;    // the MethodDecl (a copy this module owns)
+    bool ecx_object = false;  // (32-bit) its object is in ECX, its stack parameters all arguments
     Role role = Role::Free;
     std::size_t cls = 0;
     std::size_t decl = 0;
@@ -209,6 +210,34 @@ const Node* strip(const Node* n) {
     return n;
 }
 Node* strip(Node* n) { return const_cast<Node*>(strip(static_cast<const Node*>(n))); }
+
+// A 32-bit method that reads ECX, never giving it a value, has its object there, whatever its stack parameters are: the first of
+// those is an argument -- unless the body reads through it, when it is the object after all and ECX is only passed on.
+bool object_in_ecx(Node* tree) {
+    const auto* m = ir::get<ir::MethodDecl>(tree);
+    const auto* p0 = m == nullptr || m->params.empty() ? nullptr : ir::get<ir::Param>(m->params[0]);
+    if (p0 == nullptr || !p0->sym || p0->sym->name == "in_ECX") return false;
+    bool reads = false, assigned = false, p0_dereferenced = false;
+    const auto base_is_p0 = [&](const Node* x) {
+        for (;;) {
+            x = strip(x);
+            if (const auto* cs = ir::get<ir::Cast>(x)) { x = cs->x; continue; }
+            if (const auto* b = ir::get<ir::Binary>(x); b != nullptr && (b->op == "+" || b->op == "-")) { x = b->left; continue; }
+            break;
+        }
+        const auto* nm = ir::get<ir::Name>(x);
+        return nm != nullptr && nm->sym && nm->sym->name == p0->sym->name;
+    };
+    for (Node* n : ir::walk(tree)) {
+        if (const auto* nm = ir::get<ir::Name>(n); nm != nullptr && nm->sym && nm->sym->name == "in_ECX") reads = true;
+        if (const auto* a = ir::get<ir::Assign>(n))
+            if (const auto* t = ir::get<ir::Name>(strip(a->target)); t != nullptr && t->sym && t->sym->name == "in_ECX") assigned = true;
+        if (const auto* sel = ir::get<ir::Select>(n); sel != nullptr && sel->obj != nullptr && base_is_p0(sel->obj)) p0_dereferenced = true;
+        if (const auto* u = ir::get<ir::Unary>(n); u != nullptr && u->op == "*" && base_is_p0(u->x)) p0_dereferenced = true;
+        if (const auto* ix = ir::get<ir::Index>(n); ix != nullptr && base_is_p0(ix->arr)) p0_dereferenced = true;
+    }
+    return reads && !assigned && !p0_dereferenced;
+}
 
 bool is_name(const Node* n, const std::string& name) {
     const auto* nm = ir::get<ir::Name>(strip(n));
@@ -2125,7 +2154,11 @@ Node* Recoverer::method_node(Fn& f) {
     ctx.cls = &cls;
     const auto* p0 = m->params.empty() ? nullptr : ir::get<ir::Param>(m->params[0]);
     // (a function that never names its object: it is in its register: it has no first parameter, or its first is the second register's)
-    const bool implicit_this = p0 == nullptr || (pointer_ == 8 && p0->sym && p0->sym->name == "param_2");
+    ir::SymP ecx_object;
+    if (f.ecx_object)
+        for (Node* n : ir::walk(f.tree))
+            if (const auto* nm = ir::get<ir::Name>(n); nm != nullptr && nm->sym && nm->sym->name == "in_ECX") { ecx_object = nm->sym; break; }
+    const bool implicit_this = p0 == nullptr || ecx_object || (pointer_ == 8 && p0->sym && p0->sym->name == "param_2");
     // (the object's register given another value in the body -- ECX reused for the next call's object -- is a variable, not `this`:
     // a local the object starts in, its uses through it as the program makes them)
     ir::SymP object_local;
@@ -2136,6 +2169,8 @@ Node* Recoverer::method_node(Fn& f) {
     if (p0 != nullptr && !implicit_this && !object_local) {
         ctx.this_sym = p0->sym;
         ctx.this_type = p0->type;
+    } else if (ecx_object) {
+        ctx.this_sym = ecx_object;
     } else {
         ctx.this_sym = ir::make_sym(ir::SymKind::Param, "this_", std::nullopt, false);
     }
@@ -2169,6 +2204,8 @@ Node* Recoverer::method_node(Fn& f) {
     }
     const std::string flag = m->params.size() > 1 ? ir::get<ir::Param>(m->params[1])->sym->name : std::string();
     std::vector<Node*>& body = body_list(*m);
+    if (ecx_object)   // (its declaration goes: it is the object)
+        std::erase_if(body, [](const Node* s) { const auto* l = ir::get<ir::Local>(s); return l != nullptr && l->sym && l->sym->name == "in_ECX"; });
     for (Node*& s : body) rewrite(s, ctx);
     if (object_local) {
         const TypeP t = !implicit_this && p0->type ? p0->type : object_local->type ? object_local->type : class_ptr(f.this_cls.value_or(f.cls));
@@ -2609,13 +2646,15 @@ Recovered Recoverer::assemble() {
     std::map<std::pair<std::size_t, std::size_t>, Sig> sigs;
     {
         std::map<std::pair<std::size_t, std::size_t>, std::vector<const Fn*>> impls;
-        for (const Fn& f : fns_)
+        for (Fn& f : fns_) {
+            if (pointer_ == 4 && f.role != Role::Free) f.ecx_object = object_in_ecx(f.tree);
             if (f.role == Role::Virtual) impls[decl_of(f).family].push_back(&f);
+        }
         for (auto& [family, v] : impls) {
             Sig sg;
             std::vector<TypeP> rets;
             std::size_t n = 0;
-            for (const Fn* f : v) n = std::max(n, ir::get<ir::MethodDecl>(f->tree)->params.size());
+            for (const Fn* f : v) n = std::max(n, ir::get<ir::MethodDecl>(f->tree)->params.size() + (f->ecx_object ? 1 : 0));
             std::vector<std::vector<TypeP>> ps(n > 0 ? n - 1 : 0);
             for (const Fn* f : v) {
                 const auto* m = ir::get<ir::MethodDecl>(f->tree);
@@ -2625,7 +2664,8 @@ Recovered Recoverer::assemble() {
                     sg.all_void = false;
                     rets.push_back(m->ret);
                 }
-                for (std::size_t i = 1; i < m->params.size(); ++i) ps[i - 1].push_back(ir::get<ir::Param>(m->params[i])->type);
+                const std::size_t first = f->ecx_object ? 0 : 1;
+                for (std::size_t i = first; i < m->params.size(); ++i) ps[i - first].push_back(ir::get<ir::Param>(m->params[i])->type);
             }
             sg.ret = sg.all_void ? ir::void_type() : family_type(rets);
             for (const auto& p : ps) sg.params.push_back(family_type(p));
@@ -2768,6 +2808,28 @@ Recovered Recoverer::assemble() {
                 if (fam_void && !impl_void)
                     for (Node* n : ir::walk(impl->tree))
                         if (auto* r = ir::get<ir::Return>(n); r != nullptr) r->expr = nullptr;
+                if (!fam_void && impl_void) {
+                    // (a body that ends in a call -- a jump through a table the decompiler took as one -- hands back what it returns)
+                    const auto bare_label = [](const Node* x) {
+                        const auto* l = ir::get<ir::Labeled>(x);
+                        if (l == nullptr) return false;
+                        if (const auto* v = std::get_if<std::vector<Node*>>(&l->body)) return v->empty();
+                        return std::get<Node*>(l->body) == nullptr;
+                    };
+                    std::size_t end = body.size();
+                    const auto bare_return = [](const Node* x) { const auto* r = ir::get<ir::Return>(x); return r != nullptr && r->expr == nullptr; };
+                    while (end > 0 && (ir::is<ir::Goto>(body[end - 1]) || bare_label(body[end - 1]) || bare_return(body[end - 1]))) --end;
+                    if (end > 0)
+                        if (const auto* es = ir::get<ir::ExprStmt>(body[end - 1]); es != nullptr && ir::is<ir::Call>(strip(es->expr))) {
+                            Node* c = strip(es->expr);
+                            c->type = sg.ret;
+                            if (auto* call = ir::get<ir::Call>(c); call != nullptr) {   // (a call through the table names what it returns)
+                                if (call->typeargs.empty()) call->typeargs.push_back(sg.ret);
+                                else if (std::holds_alternative<TypeP>(call->typeargs[0])) call->typeargs[0] = sg.ret;
+                            }
+                            body[end - 1] = mk_.make(ir::Return{c});
+                        }
+                }
                 m->ret = sg.ret;
                 add_method(impl, "method", mods);
             } else {
