@@ -1221,11 +1221,11 @@ std::vector<Node*> lower_program(Arena& arena, const stdfs::path& java_dir, cons
         std::vector<std::string> argv = {fs::to_text(tools.java), "-Xss16m", "-cp", fs::to_text(folder), "TreeDump", "--out", fs::to_text(units_dir()), "--sourcepath", fs::to_text(java_dir)};
         if ((with_library && !library.empty()) || !patch_more.empty()) {
             argv.push_back("--patch");
-            argv.push_back(with_library && !library.empty() ? fs::to_text(tools.library) + (patch_more.empty() ? "" : ";" + patch_more) : patch_more);
+            argv.push_back(with_library && !library.empty() ? fs::to_text(tools.library) + (patch_more.empty() ? "" : fs::kPathListSeparator + patch_more) : patch_more);
         }
         if (!tools.classpath.empty()) {
             std::string cp;
-            for (const stdfs::path& p : tools.classpath) cp += (cp.empty() ? "" : ";") + fs::to_text(p);
+            for (const stdfs::path& p : tools.classpath) cp += (cp.empty() ? "" : std::string(1, fs::kPathListSeparator)) + fs::to_text(p);
             argv.push_back("--cp");
             argv.push_back(cp);
         }
