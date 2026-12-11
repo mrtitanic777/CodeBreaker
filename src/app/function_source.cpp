@@ -9,6 +9,7 @@
 #include "base/config.hpp"
 #include "core/crypto.hpp"
 #include "core/fs.hpp"
+#include "core/text.hpp"
 #include "store/functions.hpp"
 #include "store/verdicts.hpp"
 
@@ -22,12 +23,6 @@ constexpr std::size_t kMaxAsmBody = 600;
 
 bool fs_ident_start(char c) { return std::isalpha(static_cast<unsigned char>(c)) != 0 || c == '_'; }
 bool fs_ident_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_' || c == '@' || c == '$' || c == '?'; }
-
-std::string fs_lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
 
 std::string fs_trim(std::string_view s) {
     std::size_t a = 0, b = s.size();
@@ -95,12 +90,12 @@ std::string fs_defined_name(const std::vector<std::string>& lines, std::size_t i
 }
 
 bool fs_is_c_file(const stdfs::path& p) {
-    const std::string e = fs_lower(p.extension().string());
+    const std::string e = cb::text::lower(p.extension().string());
     return e == ".c" || e == ".cpp" || e == ".cc";
 }
 
 bool fs_is_asm_file(const stdfs::path& p) {
-    const std::string e = fs_lower(p.extension().string());
+    const std::string e = cb::text::lower(p.extension().string());
     return e == ".asm";
 }
 
@@ -130,7 +125,7 @@ std::string fs_call_target(const std::string& line) {
         while (i < code.size() && fs_ident_char(code[i])) ++i;
         if (i > b) {
             const std::string word = code.substr(b, i - b);
-            const std::string low = fs_lower(word);
+            const std::string low = cb::text::lower(word);
             if (low != "near" && low != "far" && low != "ptr" && low != "short" && low != "dword" && low != "word" && low != "offset") last = word;
         }
     }
@@ -147,7 +142,7 @@ std::string address_of_name(std::string_view name) {
 }
 
 std::string normal_address(std::string_view address) {
-    std::string s = fs_lower(fs_trim(address));
+    std::string s = cb::text::lower(fs_trim(address));
     if (s.compare(0, 2, "0x") == 0) s.erase(0, 2);
     std::size_t z = 0;
     while (z + 1 < s.size() && s[z] == '0') ++z;
@@ -325,15 +320,15 @@ std::vector<std::string> c_body(const std::vector<std::string>& file_lines, std:
 }
 
 std::vector<std::string> asm_body(const std::vector<std::string>& file_lines, std::string_view name) {
-    const std::string want = fs_lower(name);
+    const std::string want = cb::text::lower(name);
     std::size_t start = file_lines.size();
     for (std::size_t i = 0; i < file_lines.size(); ++i) {
         const std::string& line = file_lines[i];
         if (line.empty() || !fs_ident_start(line[0])) continue;
         std::size_t e = 0;
         while (e < line.size() && fs_ident_char(line[e])) ++e;
-        if (fs_lower(std::string_view(line).substr(0, e)) != want) continue;
-        const std::string rest = fs_lower(fs_trim(std::string_view(line).substr(e)));
+        if (cb::text::lower(std::string_view(line).substr(0, e)) != want) continue;
+        const std::string rest = cb::text::lower(fs_trim(std::string_view(line).substr(e)));
         if ((!rest.empty() && rest[0] == ':') || rest.compare(0, 4, "proc") == 0) {
             start = i;
             break;
@@ -347,7 +342,7 @@ std::vector<std::string> asm_body(const std::vector<std::string>& file_lines, st
             std::size_t e = 0;
             while (e < line.size() && fs_ident_char(line[e])) ++e;
             const std::string word = line.substr(0, e);
-            const std::string rest = fs_lower(fs_trim(std::string_view(line).substr(e)));
+            const std::string rest = cb::text::lower(fs_trim(std::string_view(line).substr(e)));
             if (rest.compare(0, 4, "endp") == 0) {
                 body.push_back(line);
                 break;

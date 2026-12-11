@@ -4,14 +4,10 @@
 #include <algorithm>
 #include <cctype>
 
+#include "core/text.hpp"
+
 namespace cb::app::palette {
 namespace {
-
-std::string pl_lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
 
 std::vector<std::string> pl_words(std::string_view text) {
     std::vector<std::string> words;
@@ -45,9 +41,9 @@ int pl_word_score(const std::string& word, const std::string& text) {
 }  // namespace
 
 int score(std::string_view query, std::string_view text) {
-    const std::vector<std::string> words = pl_words(pl_lower(query));
+    const std::vector<std::string> words = pl_words(cb::text::lower(query));
     if (words.empty()) return 1;
-    const std::string low = pl_lower(text);
+    const std::string low = cb::text::lower(text);
     int total = 0;
     for (const std::string& w : words) {
         const int s = pl_word_score(w, low);

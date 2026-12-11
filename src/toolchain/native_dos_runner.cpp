@@ -22,11 +22,6 @@ std::string ndr_trim(std::string_view s) {
     return std::string(s);
 }
 
-std::string ndr_upper(std::string s) {
-    for (char& c : s) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-    return s;
-}
-
 // (text written as a text-mode DOS program would: CRLF line ends)
 std::string ndr_dos_text(std::string_view s) {
     std::string out;
@@ -61,7 +56,7 @@ struct NdrSession {
         std::error_code ec;
         if (!stdfs::exists(p, ec) && stdfs::is_directory(p.parent_path(), ec))
             for (const auto& e : stdfs::directory_iterator(p.parent_path(), ec))
-                if (ndr_upper(e.path().filename().string()) == ndr_upper(p.filename().string())) return e.path();
+                if (cb::text::upper(e.path().filename().string()) == cb::text::upper(p.filename().string())) return e.path();
         return p;
     }
 
@@ -75,7 +70,7 @@ struct NdrSession {
         } else {
             folders.emplace_back("");
             for (const auto& [k, v] : variables)
-                if (ndr_upper(k) == "PATH")
+                if (cb::text::upper(k) == "PATH")
                     for (const std::string_view entry : text::split(v, ';'))
                         if (!ndr_trim(entry).empty()) folders.push_back(ndr_trim(entry));
         }
@@ -92,7 +87,7 @@ struct NdrSession {
     Bytes environment() const {
         Bytes env;
         for (const auto& [k, v] : variables) {
-            const std::string line = ndr_upper(k) + "=" + v;
+            const std::string line = cb::text::upper(k) + "=" + v;
             env.insert(env.end(), line.begin(), line.end());
             env.push_back(0);
         }
@@ -108,7 +103,7 @@ DosCommandLine parse_dos_command(std::string_view raw) {
     std::string line = ndr_trim(raw);
     if (!line.empty() && line.front() == '@') line = ndr_trim(line.substr(1));
     if (line.empty()) return c;
-    const std::string upper = ndr_upper(line);
+    const std::string upper = cb::text::upper(line);
     const auto word = [&](std::string_view w) { return upper == w || upper.starts_with(std::string(w) + " ") || upper.starts_with(std::string(w) + "\t"); };
     if (word("REM") || word("ECHO") || word("CD") || word("CHDIR") || upper.starts_with("ECHO.")) return c;
     if (line.size() == 2 && line[1] == ':' && std::isalpha(static_cast<unsigned char>(line[0]))) {
@@ -121,7 +116,7 @@ DosCommandLine parse_dos_command(std::string_view raw) {
         const std::size_t eq = rest.find('=');
         if (eq == std::string::npos) return c;
         c.kind = DosCommandLine::Kind::Set;
-        c.name = ndr_upper(ndr_trim(rest.substr(0, eq)));
+        c.name = cb::text::upper(ndr_trim(rest.substr(0, eq)));
         c.value = rest.substr(eq + 1);
         return c;
     }
@@ -224,7 +219,7 @@ DosRunResult NativeDosRunner::run_here(const DosRunSpec& spec) const {
                     run.dpmi = true;   // (a DOS-extended program: again, with the DPMI host)
                     exit = dos_.run_session(run);
                 }
-                if (c.out && ndr_upper(*c.out) != "NUL") {
+                if (c.out && cb::text::upper(*c.out) != "NUL") {
                     if (const auto to = session.host(*c.out)) {
                         const Bytes& what = c.with_errors ? exit.console : exit.standard_out;
                         Bytes all = c.append && stdfs::exists(*to, ec) ? fs::read_file(*to) : Bytes{};
