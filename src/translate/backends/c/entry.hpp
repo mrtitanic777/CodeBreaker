@@ -9,12 +9,14 @@
 #include <cstdint>
 #include <optional>
 #include <set>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "core/json_fwd.hpp"
 #include "translate/backends/c/facts.hpp"
 
 namespace cb::translate::ctree {
@@ -65,6 +67,19 @@ std::vector<StructAccess> struct_accesses(std::string_view doc, const std::strin
 std::set<std::string> flags(std::string_view doc, const Given* given);
 // the arguments a 32-bit definition with this heading takes (none: it does not say).
 std::optional<std::int64_t> takes_of(const std::string& heading);
+
+// The C text of a node, a type and a module, typed (a Fault when they fail; `node`, `type`, `doc` as L2's JSON):
+std::string expression(const Json& node);                       // an expression (expr)
+std::string branch_condition(const Json& node, bool inner);     // a branch's condition, bracketed (condition)
+std::string fragment_of(const Json& node);                      // a MachineFragment as its module's C holds it (fragment)
+std::string type_of(const Json& type, const std::string& name, bool far);   // a declaration of `name`, or the type alone (type_text)
+ModuleText module_of(const Json& doc, std::span<const std::string> moved);  // a Module document (module)
+// ... and of C text (call_arguments: arguments_at; stack_words: words; definition_of: parameters; argument_stack_words:
+// argument_words, `types` {name: its C type}).
+ArgumentList call_arguments(const std::string& text, std::int64_t open_paren);
+std::optional<std::int64_t> stack_words(const std::string& type);
+std::optional<Definition> definition_of(const std::string& text);
+std::optional<std::int64_t> argument_stack_words(const std::string& argument, const Json& types);
 
 // The call answered: {0, the answer} or {1, the error ({"type", "message", "facts"})}, the answer JSON in the tagged form. With
 // `typed`, a `function` call's answer on success is in *typed (the answer's text is then empty).

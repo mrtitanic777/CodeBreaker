@@ -295,12 +295,27 @@ std::string Library::function(const Json& doc, std::span<const std::string> move
     return written;
 }
 
+// ---- the back end called, a stand-in's typed entries ------------------------------------------------------------------------
+
+namespace {
+[[noreturn]] void not_stood_in(std::string_view entry) {
+    throw LibraryError(std::string(fault::no_entry), "the stand-in has no entry " + std::string(entry));
+}
+
+// The back end's planner called, its failure thrown as the library's (Declined, LibraryError).
+template <class F>
+auto planner(F&& f) -> decltype(f()) {
+    try {
+        return f();
+    } catch (const ctree::Fault& e) {
+        if (e.type == "Decline") throw Declined(e.what());
+        throw LibraryError(fault_word(e.type), e.what());
+    }
+}
+}  // namespace
+
 ModuleText Library::module(const Json& doc, std::span<const std::string> moved) const {
-    const Json r = call("module", Json::array({doc, strings_json(moved)}));
-    ModuleText out;
-    out.text = text_of(items(r).at(0));
-    for (const auto& [name, assembly] : items(r).at(1).items()) out.assembly.insert_or_assign(name, text_of(assembly));
-    return out;
+    return planner([&] { return ctree::module_of(doc, moved); });
 }
 
 Cpp17Unit Library::cpp17_unit(const Json& unit, std::string_view api_maps) const {
@@ -320,38 +335,26 @@ std::string Library::cpp17_program(std::span<const Json> units, const std::optio
     return text_of(call("cpp17_program", Json::array({docs, main ? Json(*main) : Json(nullptr)})));
 }
 
-std::string Library::fragment(const Json& node) const { return text_of(call("fragment", Json::array({node}))); }
+std::string Library::fragment(const Json& node) const {
+    return planner([&] { return ctree::fragment_of(node); });
+}
 
 std::string Library::type_text(const Json& type, std::string_view name, bool far) const {
-    return text_of(call("type_text", Json::array({type, std::string(name), far})));
+    if (impl_->typed) return impl_->typed->type_text(type, name, far);
+    return planner([&] { return ctree::type_of(type, std::string(name), far); });
 }
 
-std::string Library::expr(const Json& expression) const { return text_of(call("expr", Json::array({expression}))); }
+std::string Library::expr(const Json& expression) const {
+    return planner([&] { return ctree::expression(expression); });
+}
 
 std::string Library::condition(const Json& expression, bool inner) const {
-    return text_of(call("condition", Json::array({expression, inner})));
+    return planner([&] { return ctree::branch_condition(expression, inner); });
 }
 
 
 
-// ---- a stand-in's typed entries, and the planners typed ---------------------------------------------------------------------
-
-namespace {
-[[noreturn]] void not_stood_in(std::string_view entry) {
-    throw LibraryError(std::string(fault::no_entry), "the stand-in has no entry " + std::string(entry));
-}
-
-// The back end's planner called, its failure thrown as the library's (Declined, LibraryError).
-template <class F>
-auto planner(F&& f) -> decltype(f()) {
-    try {
-        return f();
-    } catch (const ctree::Fault& e) {
-        if (e.type == "Decline") throw Declined(e.what());
-        throw LibraryError(fault_word(e.type), e.what());
-    }
-}
-}  // namespace
+// ---- what a stand-in answers by default, and the back end's other entries typed ---------------------------------------------
 
 std::string StandIn::function(const Json&, const ctree::Given&, ctree::Left*) const { not_stood_in("function"); }
 OrderedMap<std::string, std::string> StandIn::prototypes(const std::vector<std::pair<std::string, const ctree::HeadingFacts*>>&) const {
@@ -363,6 +366,7 @@ ctree::Plans StandIn::caller_frame_plan(const OrderedMap<std::string, std::optio
 }
 std::optional<std::vector<std::string>> StandIn::seg_layout(const OrderedMap<std::int64_t, std::string>&) const { not_stood_in("seg_layout"); }
 std::string StandIn::signature(const Json&) const { not_stood_in("signature"); }
+std::string StandIn::type_text(const Json&, std::string_view, bool) const { not_stood_in("type_text"); }
 std::optional<std::int64_t> StandIn::takes32(std::string_view) const { not_stood_in("takes32"); }
 ModuleNames StandIn::module_names32(const Json&) const { not_stood_in("module_names32"); }
 std::set<std::string> StandIn::type_names(const Json&) const { not_stood_in("type_names"); }
@@ -397,29 +401,19 @@ std::optional<std::vector<std::string>> Library::seg_layout(const OrderedMap<std
 }
 
 ArgumentList Library::arguments_at(std::string_view text, std::int64_t open_paren) const {
-    const Json r = call("arguments_at", Json::array({std::string(text), open_paren}));
-    return {string_list(items(r).at(0)), int_of(items(r).at(1))};
+    return planner([&] { return ctree::call_arguments(std::string(text), open_paren); });
 }
 
 std::optional<std::int64_t> Library::words(std::string_view type) const {
-    const Json r = call("words", Json::array({std::string(type)}));
-    if (r.is_null()) return std::nullopt;
-    return int_of(r);
+    return planner([&] { return ctree::stack_words(std::string(type)); });
 }
 
 std::optional<Definition> Library::parameters(std::string_view text) const {
-    const Json r = call("parameters", Json::array({std::string(text)}));
-    if (r.is_null()) return std::nullopt;
-    Definition out;
-    out.heading = text_of(items(r).at(0));
-    for (const Json& p : items(items(r).at(1))) out.parameters.emplace_back(text_of(items(p).at(0)), text_of(items(p).at(1)));
-    return out;
+    return planner([&] { return ctree::definition_of(std::string(text)); });
 }
 
 std::optional<std::int64_t> Library::argument_words(std::string_view argument, const Json& types) const {
-    const Json r = call("argument_words", Json::array({std::string(argument), types}));
-    if (r.is_null()) return std::nullopt;
-    return int_of(r);
+    return planner([&] { return ctree::argument_stack_words(std::string(argument), types); });
 }
 
 // ---- the L2 core ----------------------------------------------------------------------------------------------------
