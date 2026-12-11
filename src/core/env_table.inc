@@ -349,7 +349,6 @@
 {"CB_PROC_FREEZE", T, X, "Procedural lanes test: the construct to freeze (opt-in)", "tests"},
 {"CB_L2_REPLAY", P, X, "Native L2 test: the folder of recorded library calls (opt-in)", "tests"},
 {"CB_CPP03_DATA", P, X, "C++03 test: the folder of PROG/ folders (opt-in)", "tests"},
-{"CB_CS2CPP_DATA", P, X, "C# to C++ test: the folder of programs (opt-in)", "tests"},
 {"CB_CS_PROOF_OUT", P, X, "C# front-end proof: the folder to write to (opt-in)", "tests"},
 {"CB_CS_PROOF_SPECS", L, X, "C# front-end proof: name=folder pairs separated by semicolons (opt-in)", "tests"},
 {"CB_CS_PROOF_REPEAT", N, X, "C# front-end proof: repeat the dump this many times, for timing", "tests"},

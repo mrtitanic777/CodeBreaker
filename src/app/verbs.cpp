@@ -66,6 +66,7 @@ constexpr Mode kModes[] = {
     {"extract", "--system-ui",   "system-ui",         std::nullopt},
     {"extract", "--basic",       "xex-basic",         std::nullopt},
     {"extract", "--unpack",      "unpack",            std::nullopt},
+    {"extract", "--capture",     "capture",           std::nullopt},
     // build FOLDER: make it again from its source folder
     {"build", "",                "build",             std::nullopt},
     {"build", "--module",        "build",             std::nullopt},
@@ -493,7 +494,7 @@ constexpr Picks kPicks[] = {
      "asks for one thing in particular, as its option below."},
     {"extract",
      "Looks at FILE and takes the files out: a cabinet, a floppy, hard-disk or CD image, an Xbox 360 package or disc, a game archive, a menu, a\n"
-     "font, an Xbox 360 program, the program a packer (UPX) packed. `extract FILE OUT` writes them to OUT; `extract FILE --list` only lists them."},
+     "font, an Xbox 360 program, the program a packer (UPX) packed, a program that decrypts itself as it runs. `extract FILE OUT` writes them to OUT; `extract FILE --list` only lists them."},
     {"build",
      "FOLDER is a source folder; build looks at what is in it: a driver's assembly, a DOS program's assembly, or a 16-bit DLL's C. A .toml file is a\n"
      "recompiler configuration. A module name or a file is the whole-module build, as before. Name the kind to be sure."},

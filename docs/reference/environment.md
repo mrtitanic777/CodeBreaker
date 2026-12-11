@@ -312,7 +312,6 @@ Read only by tests and test harnesses: opt-in proofs, golden updates, sample fol
 | `CB_CIL_RT_STEPS` | number | CIL round trip: how many pipeline steps to run (opt-in) *(tests)* |
 | `CB_CORPUS_EXECUTABLES_PROOF` | text | Live corpus listing proof run (opt-in) *(tests)* |
 | `CB_CPP03_DATA` | path | C++03 test: the folder of PROG/ folders (opt-in) *(tests)* |
-| `CB_CS2CPP_DATA` | path | C# to C++ test: the folder of programs (opt-in) *(tests)* |
 | `CB_CSF_KEEP` | flag | C# front-end tests: keep the scratch folders *(tests)* |
 | `CB_CS_PROOF_OUT` | path | C# front-end proof: the folder to write to (opt-in) *(tests)* |
 | `CB_CS_PROOF_REPEAT` | number | C# front-end proof: repeat the dump this many times, for timing *(tests)* |
