@@ -655,7 +655,13 @@ void Writer::write_method_body(const ir::ClassDecl& c, Node* node) {
             ++used;
             std::string args;
             for (std::size_t i = 0; i < cc->args.size(); ++i) args += (i ? ", " : "") + expr(cc->args[i]);
-            init += (init.empty() ? " : ::" : ", ::") + (cc->sym ? cc->sym->name : std::string("Base")) + "(" + args + ")";
+            // (a base is named as the class's base list names it: its whole name, the namespace with it)
+            std::string base = cc->sym ? cc->sym->name : std::string("Base");
+            std::vector<TypeP> bases = c.implements;
+            bases.insert(bases.begin(), c.extends);
+            for (const TypeP& b : bases)
+                if (const auto* ct = b ? std::get_if<ir::ClassType>(&b->body) : nullptr; ct != nullptr && ct->name != base && leaf_of(ct->name) == base) base = ct->name;
+            init += (init.empty() ? " : ::" : ", ::") + base + "(" + args + ")";
         }
         stmts.erase(stmts.begin(), stmts.begin() + static_cast<std::ptrdiff_t>(used));
     }
@@ -1284,13 +1290,26 @@ std::string Writer::expr_inner(Node* e, int& prec) {
         // (a field the class pointed to neither declares nor inherits -- a method of the class run on one of its bases' sub-objects
         // reads past the base -- is the bytes at its offset from that pointer)
         const auto unreached = [&](const std::string& of, Node* pointer) -> std::optional<std::string> {
+            if (!s->sym || c_mode_) return std::nullopt;
+            // (where the field is: its index, or the offset its name f_<hex> says)
+            std::optional<std::uint64_t> at;
+            if (s->sym->index) at = static_cast<std::uint64_t>(*s->sym->index);
+            else if (field.size() > 2 && field.starts_with("f_") && field.find_first_not_of("0123456789abcdef", 2) == std::string::npos) at = std::stoull(field.substr(2), nullptr, 16);
+            if (!at) return std::nullopt;
+            const auto raw = [&] { return "(*" + mk_cast((e->type ? type_text(e->type) : strip_std(word_)) + " *", mk_cast(strip_std("std::uint8_t") + " *", expr(pointer)) + std::format(" + 0x{:x}", *at)) + ")"; };
+            if (of.empty()) {   // (a pointer to no class -- a word, a byte -- has no fields: the bytes at the place)
+                const TypeP pt = type_of(pointer);
+                const auto* p = pt ? std::get_if<ir::PtrType>(&pt->body) : nullptr;
+                if (p != nullptr && p->to && (std::holds_alternative<ir::PrimType>(p->to->body) || std::holds_alternative<ir::VoidType>(p->to->body))) return raw();
+                return std::nullopt;
+            }
             const auto it = class_by_name_.find(of);
             const auto* cls = it != class_by_name_.end() ? ir::get<ir::ClassDecl>(it->second) : nullptr;
-            if (cls == nullptr || !s->sym || !s->sym->index || c_mode_) return std::nullopt;
+            if (cls == nullptr || !s->sym->index) return std::nullopt;
             std::vector<std::string> by;
             field_declarers(*cls, field, by);
             if (!by.empty()) return std::nullopt;
-            return "(*" + mk_cast((e->type ? type_text(e->type) : strip_std(word_)) + " *", mk_cast(strip_std("std::uint8_t") + " *", expr(pointer)) + std::format(" + 0x{:x}", *s->sym->index)) + ")";
+            return raw();
         };
         if (const auto* u = ir::get<ir::Unary>(s->obj); u != nullptr && u->op == "*" && !u->postfix) {
             const std::string of = class_pointed_to(type_of(u->x));
