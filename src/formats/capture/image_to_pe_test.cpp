@@ -102,4 +102,37 @@ CB_TEST("formats.capture.an_image_with_no_pe_header_is_a_format_error", [] {
     CB_CHECK_THROWS_AS(cb::FormatError, capture::reconstruct(img));
 });
 
+// Resolved IAT slots must come back out of the reconstructed PE as named imports the reader reads: a fresh .cbimp directory,
+// one extra section, and each slot (image_base + iat_rva) tied to its dll + symbol. The IAT slots sit inside .text (rva 0x1010).
+CB_TEST("formats.capture.reconstruct_rebuilds_the_import_directory", [] {
+    capture::CapturedImage img = sample();
+    img.imports = {
+        {0x1010, "KERNEL32.dll", "ExitProcess", 0, false},
+        {0x1014, "KERNEL32.dll", "GetStdHandle", 0, false},
+        {0x1018, "USER32.dll", "", 0x2710, true},   // by ordinal
+    };
+    const capture::Reconstructed r = capture::reconstruct(img);
+    CB_CHECK_EQ(r.imports_rebuilt, std::uint16_t{3});
+    CB_CHECK_EQ(r.sections, std::uint16_t{2});   // .text + .cbimp
+
+    const pe::Image image = pe::Image::parse(r.file);
+    const std::vector<pe::Import> imps = image.imports();
+    CB_CHECK_EQ(imps.size(), std::size_t{3});
+    // Slots are image_base + iat_rva, in rva order; names/dll as resolved. By-ordinal reads as "#<ordinal>".
+    CB_CHECK_EQ(imps[0].slot_va, std::uint64_t{0x400000 + 0x1010});
+    CB_CHECK_EQ(imps[0].dll, std::string{"KERNEL32.dll"});
+    CB_CHECK_EQ(imps[0].name, std::string{"ExitProcess"});
+    CB_CHECK_EQ(imps[1].name, std::string{"GetStdHandle"});
+    CB_CHECK_EQ(imps[2].slot_va, std::uint64_t{0x400000 + 0x1018});
+    CB_CHECK_EQ(imps[2].dll, std::string{"USER32.dll"});
+    CB_CHECK_EQ(imps[2].name, std::string{"#10000"});
+});
+
+CB_TEST("formats.capture.no_resolved_imports_leaves_the_image_as_before", [] {
+    const capture::Reconstructed r = capture::reconstruct(sample());   // imports empty
+    CB_CHECK_EQ(r.imports_rebuilt, std::uint16_t{0});
+    CB_CHECK_EQ(r.sections, std::uint16_t{1});
+    CB_CHECK(pe::Image::parse(r.file).imports().empty());
+});
+
 }  // namespace

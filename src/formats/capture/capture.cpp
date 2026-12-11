@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cwctype>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 #include "core/bytes_read.hpp"
@@ -103,6 +104,125 @@ std::pair<std::uint64_t, std::uint32_t> main_module(HANDLE proc, const std::wstr
             return {0, 0};
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
+}
+
+std::string narrow(const std::wstring& w) {
+    if (w.empty()) return {};
+    const int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), int(w.size()), nullptr, 0, nullptr, nullptr);
+    std::string s(n, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w.data(), int(w.size()), s.data(), n, nullptr, nullptr);
+    return s;
+}
+
+// What a resolved pointer points at: the module and either the exported name or the ordinal.
+struct Resolved { std::string dll, name; std::uint16_t ordinal = 0; bool by_ordinal = false; };
+
+// Map every exported address of one module (absolute VA -> symbol). Reads the module's export directory out of the process.
+void map_module_exports(HANDLE proc, std::uint64_t modbase, const std::string& dll, std::unordered_map<std::uint64_t, Resolved>& map) {
+    const Bytes head = read_remote(proc, modbase, 0x1000);
+    if (head.size() < 0x40 || head[0] != 'M' || head[1] != 'Z') return;
+    const std::uint32_t pe = cb::endian::le32(head, 0x3C);
+    if (pe + 24 + 2 > head.size()) return;
+    const std::uint32_t opt = pe + 24;
+    const bool is_plus = cb::endian::le16(head, opt) == 0x20b;
+    const std::uint32_t dd = opt + (is_plus ? 112 : 96);
+    if (dd + 8 > head.size()) return;
+    const std::uint32_t exp_rva = cb::endian::le32(head, dd), exp_size = cb::endian::le32(head, dd + 4);
+    if (exp_rva == 0 || exp_size < 40) return;
+    const Bytes e = read_remote(proc, modbase + exp_rva, exp_size);
+    if (e.size() < 40) return;
+    const std::uint32_t ord_base = cb::endian::le32(e, 16), n_funcs = cb::endian::le32(e, 20), n_names = cb::endian::le32(e, 24);
+    const std::uint32_t funcs = cb::endian::le32(e, 28), names = cb::endian::le32(e, 32), ords = cb::endian::le32(e, 36);
+    // Read `len` bytes at a module rva, from the export block when it falls inside, else from the process.
+    const auto at = [&](std::uint32_t rva, std::size_t len) -> Bytes {
+        if (rva >= exp_rva && std::uint64_t(rva) + len <= std::uint64_t(exp_rva) + e.size())
+            return Bytes(e.begin() + (rva - exp_rva), e.begin() + (rva - exp_rva) + len);
+        return read_remote(proc, modbase + rva, len);
+    };
+    const auto cstr = [&](std::uint32_t rva) -> std::string {
+        const Bytes b = at(rva, 256);
+        const auto z = std::find(b.begin(), b.end(), std::uint8_t{0});
+        return std::string(b.begin(), z);
+    };
+    std::unordered_map<std::uint32_t, std::string> name_of_index;
+    for (std::uint32_t i = 0; i < n_names && i < 0x10000; ++i) {
+        const Bytes nr = at(names + i * 4, 4), orr = at(ords + i * 2, 2);
+        if (nr.size() < 4 || orr.size() < 2) continue;
+        name_of_index[cb::endian::le16(orr, 0)] = cstr(cb::endian::le32(nr, 0));
+    }
+    for (std::uint32_t i = 0; i < n_funcs && i < 0x10000; ++i) {
+        const Bytes fr = at(funcs + i * 4, 4);
+        if (fr.size() < 4) continue;
+        const std::uint32_t func_rva = cb::endian::le32(fr, 0);
+        if (func_rva == 0) continue;
+        if (func_rva >= exp_rva && func_rva < exp_rva + exp_size) continue;   // a forwarder string, not code in this module
+        Resolved r; r.dll = dll;
+        if (auto it = name_of_index.find(i); it != name_of_index.end()) r.name = it->second;
+        else { r.ordinal = std::uint16_t(ord_base + i); r.by_ordinal = true; }
+        map.emplace(modbase + func_rva, std::move(r));
+    }
+}
+
+// Build the whole-process export map (every loaded module).
+std::unordered_map<std::uint64_t, Resolved> process_exports(HANDLE proc) {
+    std::unordered_map<std::uint64_t, Resolved> map;
+    std::vector<HMODULE> mods(2048);
+    DWORD need = 0;
+    if (!EnumProcessModulesEx(proc, mods.data(), DWORD(mods.size() * sizeof(HMODULE)), &need, LIST_MODULES_ALL)) return map;
+    const std::size_t count = std::min<std::size_t>(mods.size(), need / sizeof(HMODULE));
+    for (std::size_t i = 0; i < count; ++i) {
+        wchar_t name[1024];
+        if (GetModuleFileNameExW(proc, mods[i], name, 1024) == 0) continue;
+        MODULEINFO mi = {};
+        if (!GetModuleInformation(proc, mods[i], &mi, sizeof mi)) continue;
+        map_module_exports(proc, reinterpret_cast<std::uint64_t>(mi.lpBaseOfDll),
+                           narrow(std::filesystem::path(name).filename().wstring()), map);
+    }
+    return map;
+}
+
+// Resolve the dumped image's IAT slots back to symbols. First the surviving import descriptors' FirstThunk arrays; if none
+// resolve, scan the image for runs of resolvable pointers. `flat` is the module in virtual layout (index == rva).
+std::vector<ImportThunk> resolve_imports(const Bytes& flat, const std::unordered_map<std::uint64_t, Resolved>& map) {
+    std::vector<ImportThunk> out;
+    if (flat.size() < 0x40 || flat[0] != 'M' || flat[1] != 'Z') return out;
+    const std::uint32_t pe = cb::endian::le32(flat, 0x3C);
+    if (std::uint64_t(pe) + 24 + 2 > flat.size()) return out;
+    const std::uint32_t opt = pe + 24;
+    const bool is_plus = cb::endian::le16(flat, opt) == 0x20b;
+    const std::uint32_t width = is_plus ? 8 : 4;
+    const auto slot = [&](std::uint32_t rva) -> std::uint64_t {
+        return width == 4 ? cb::endian::le32(flat, rva) : cb::endian::le64(flat, rva);
+    };
+    const std::uint32_t dd = opt + (is_plus ? 112 : 96);
+    if (dd + 16 <= flat.size()) {
+        const std::uint32_t imp_rva = cb::endian::le32(flat, dd + 8);     // IMAGE_DIRECTORY_ENTRY_IMPORT
+        for (std::uint32_t d = imp_rva; imp_rva && d + 20 <= flat.size(); d += 20) {
+            const std::uint32_t first = cb::endian::le32(flat, d + 16);
+            const std::uint32_t orig = cb::endian::le32(flat, d);
+            if (first == 0 && orig == 0) break;                           // the terminator descriptor
+            if (first == 0) continue;
+            for (std::uint32_t j = 0; std::uint64_t(first) + (j + 1) * width <= flat.size(); ++j) {
+                const std::uint64_t v = slot(first + j * width);
+                if (v == 0) break;
+                if (auto it = map.find(v); it != map.end())
+                    out.push_back({first + j * width, it->second.dll, it->second.name, it->second.ordinal, it->second.by_ordinal});
+            }
+        }
+    }
+    if (!out.empty()) return out;
+
+    // Fallback: scan for IAT-like runs (>= 3 consecutive resolvable pointers).
+    std::vector<ImportThunk> run;
+    const auto flush = [&] { if (run.size() >= 3) out.insert(out.end(), run.begin(), run.end()); run.clear(); };
+    for (std::uint64_t rva = 0; rva + width <= flat.size() && out.size() < 0x8000; rva += width) {
+        const std::uint64_t v = slot(std::uint32_t(rva));
+        auto it = v ? map.find(v) : map.end();
+        if (it != map.end()) run.push_back({std::uint32_t(rva), it->second.dll, it->second.name, it->second.ordinal, it->second.by_ordinal});
+        else flush();
+    }
+    flush();
+    return out;
 }
 
 std::uint32_t entry_rva_of(HANDLE proc, std::uint64_t base) {
@@ -214,9 +334,20 @@ CaptureResult capture(const CaptureOptions& o) {
         }
         addr = region_end <= addr ? addr + 0x1000 : region_end;
     }
+
+    // Resolve the IAT back to symbols while the process (and the modules it imports) are still live.
+    if (!result.image.regions.empty()) {
+        try {
+            const Bytes flat = build_virtual_image(result.image);
+            result.image.imports = resolve_imports(flat, process_exports(proc.h));
+        } catch (const std::exception&) {   // a damaged header page: leave imports unresolved rather than fail the capture
+        }
+    }
+
     if (thread) TerminateProcess(proc.h, 0);
 
-    result.note = std::format("base {:#x}, {} bytes mapped, {} region(s) read; {}{}", base, size, result.image.regions.size(),
+    result.note = std::format("base {:#x}, {} bytes mapped, {} region(s) read, {} import(s) resolved; {}{}", base, size,
+                             result.image.regions.size(), result.image.imports.size(),
                              result.exited ? "the program exited on its own before it settled (a failed disc/driver check, or a crash)" :
                              result.settled ? "settled" : "wait timed out before it settled",
                              result.known_disk ? (result.changed ? ", image decrypted in memory (differs from disk)" : ", image never differed from disk (maybe not protected)") : "");
