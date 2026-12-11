@@ -118,6 +118,9 @@ void state_beside_input(const std::vector<std::string>& args) {
         const std::filesystem::path p = cb::fs::from_text(a);
         if (!std::filesystem::is_regular_file(p, ec)) continue;
         const std::filesystem::path beside = std::filesystem::absolute(p, ec).parent_path() / (p.stem().string() + "-codebreaker");
+        // a file in a folder that cannot be written (C:\Windows\System32, a disc): the checkout's work/state instead
+        std::filesystem::create_directories(beside, ec);
+        if (ec) return;
 #ifdef _WIN32
         _putenv_s("CB_STATE", cb::fs::to_text(beside).c_str());
 #else
