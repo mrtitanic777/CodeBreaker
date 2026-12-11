@@ -2166,7 +2166,28 @@ Node* Recoverer::method_node(Fn& f) {
         for (Node* n : ir::walk(f.tree))
             if (const auto* a = ir::get<ir::Assign>(n))
                 if (const auto* t = ir::get<ir::Name>(strip(a->target)); t != nullptr && t->sym && t->sym->name == p0->sym->name) object_local = p0->sym;
-    if (p0 != nullptr && !implicit_this && !object_local) {
+    // (the object in its register, `this` in the decompiler's text, given another value in the body -- ECX reused, its low byte
+    // included -- is a variable, `self`, that starts as the object; a copy of the object into itself is no such value)
+    bool self_local = false;
+    if (!object_local) {
+        const auto is_object = [](const Node* x) {
+            x = strip(x);
+            while (const auto* cs = ir::get<ir::Cast>(x)) x = strip(cs->x);
+            const auto* nm = ir::get<ir::Name>(x);
+            return ir::is<ir::This>(x) || (nm != nullptr && nm->sym && nm->sym->name == "this");
+        };
+        TypeP self_type;
+        for (Node* n : ir::walk(f.tree))
+            if (const auto* a = ir::get<ir::Assign>(n); a != nullptr && is_object(a->target) && !is_object(a->value))
+                self_type = strip(a->target)->type ? strip(a->target)->type : class_ptr(f.this_cls.value_or(f.cls));
+        if (self_type) {
+            object_local = ir::make_sym(ir::SymKind::Local, "self", std::nullopt, false, self_type);
+            for (Node* n : ir::walk(f.tree))
+                if (const auto* nm = ir::get<ir::Name>(n); ir::is<ir::This>(n) || (nm != nullptr && nm->sym && nm->sym->name == "this")) n->kind = ir::Name{object_local};
+            self_local = true;
+        }
+    }
+    if (p0 != nullptr && !implicit_this && !object_local && !self_local) {
         ctx.this_sym = p0->sym;
         ctx.this_type = p0->type;
     } else if (ecx_object) {
@@ -2208,11 +2229,11 @@ Node* Recoverer::method_node(Fn& f) {
         std::erase_if(body, [](const Node* s) { const auto* l = ir::get<ir::Local>(s); return l != nullptr && l->sym && l->sym->name == "in_ECX"; });
     for (Node*& s : body) rewrite(s, ctx);
     if (object_local) {
-        const TypeP t = !implicit_this && p0->type ? p0->type : object_local->type ? object_local->type : class_ptr(f.this_cls.value_or(f.cls));
+        const TypeP t = !implicit_this && !self_local && p0->type ? p0->type : object_local->type ? object_local->type : class_ptr(f.this_cls.value_or(f.cls));
         body.insert(body.begin(), mk_.make(ir::Local{object_local, t, mk_.cast(mk_.this_node(class_ptr(f.this_cls.value_or(f.cls))), t)}));
     }
     // `this` is no parameter
-    if (!implicit_this) m->params.erase(m->params.begin());
+    if (!implicit_this && (!self_local || (p0->sym && p0->sym->name == "this"))) m->params.erase(m->params.begin());
     // a destructor: the stores of the tables split it; its own part is what comes before the second store
     if (f.role == Role::Dtor) {
         std::set<std::uint64_t> mine;   // the tables of this class: a store of any other table starts a base's part
@@ -2244,6 +2265,14 @@ Node* Recoverer::method_node(Fn& f) {
         kept.push_back(s);
     }
     body = std::move(kept);
+    // (the object given to itself -- ECX loaded again with it after a call, at any depth -- says nothing)
+    for (Node* n : ir::walk(f.tree))
+        if (const auto* e = ir::get<ir::ExprStmt>(n); e != nullptr && e->expr != nullptr)
+            if (const auto* a = ir::get<ir::Assign>(e->expr); a != nullptr && !a->op && ir::is<ir::This>(strip(a->target))) {
+                const Node* v = strip(a->value);
+                while (const auto* cs = ir::get<ir::Cast>(v)) v = strip(cs->x);
+                if (ir::is<ir::This>(v)) e->expr->kind = ir::Empty{};
+            }
     // a table pointer used other than stored (read, compared, its address taken) is no member the class declares: the bytes at its place
     std::function<void(Node*&)> unmark = [&](Node*& n) {
         if (n == nullptr) return;
