@@ -66,7 +66,7 @@ Outcome cs_run(Job& job, std::span<ir::Node* const> units) {
     }
     if (main.empty()) return {Verdict::Refused, "no main to run"};
     process::ProcessSpec run;
-    run.argv = {fs::to_text(*java), "-cp", fs::to_text(folder / "classes") + ";" + scala_library(), main};
+    run.argv = {fs::to_text(*java), "-cp", fs::to_text(folder / "classes") + fs::kPathListSeparator + scala_library(), main};
     run.timeout = std::chrono::seconds(60);
     const process::ProcessResult ran = process::run(run);
     dj::Run out;

@@ -23,7 +23,7 @@ namespace {
 namespace stdfs = std::filesystem;
 
 constexpr std::size_t kMaxCases = 48;
-constexpr char kClasspathSeparator = ';';
+constexpr char kClasspathSeparator = fs::kPathListSeparator;
 
 // ---- the input table ---------------------------------------------------------------------------------------------------
 

@@ -25,6 +25,13 @@ namespace stdfs = std::filesystem;
 std::string to_text(const stdfs::path& p);
 stdfs::path from_text(std::string_view utf8);
 
+// What separates the folders of a search list such as a Java classpath or PATH: ';' on Windows, ':' elsewhere.
+#ifdef _WIN32
+inline constexpr char kPathListSeparator = ';';
+#else
+inline constexpr char kPathListSeparator = ':';
+#endif
+
 // Prefix an absolute path with \\?\ so that it may exceed MAX_PATH (260 characters). A path that already has
 // the prefix, or is relative, is returned made absolute first.
 stdfs::path long_path(const stdfs::path& p);

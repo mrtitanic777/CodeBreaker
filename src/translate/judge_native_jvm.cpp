@@ -104,7 +104,7 @@ ToolRun javac(const Host& host, const std::vector<std::string>& options, const s
     return run_tool(argv);
 }
 
-std::string path_list(const stdfs::path& first, const stdfs::path& second) { return fs::to_text(first) + ";" + fs::to_text(second); }   // Windows' path separator
+std::string path_list(const stdfs::path& first, const stdfs::path& second) { return fs::to_text(first) + fs::kPathListSeparator + fs::to_text(second); }
 
 }  // namespace
 

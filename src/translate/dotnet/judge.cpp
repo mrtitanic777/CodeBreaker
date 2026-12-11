@@ -177,7 +177,7 @@ Run java(const std::optional<Jdk>& jdk, const stdfs::path& src_dir, std::string_
     fs::write_text(listing, text::join(listed, "\n"));
 
     std::string cp = fs::to_text(classes);
-    for (const stdfs::path& entry : options.classpath) cp += ";" + fs::to_text(entry);
+    for (const stdfs::path& entry : options.classpath) cp += fs::kPathListSeparator + fs::to_text(entry);
     const process::ProcessResult built = process::run({
         .argv = {fs::to_text(jdk->javac), "-nowarn", "-encoding", "UTF-8", "-d", fs::to_text(classes), "-cp", cp,
                  "@" + fs::to_text(listing)},
