@@ -527,4 +527,119 @@ std::pair<int, std::string> call(std::string_view fn, std::string_view arguments
     return {c.status, std::move(c.out)};
 }
 
+// ---- the 16-bit module's planners, typed ---------------------------------------------------------------------------------------
+
+namespace {
+
+// An entry run as dispatch runs it, its failure a Fault.
+template <class F>
+auto guarded(F&& f) -> decltype(f()) {
+    try {
+        Scope scope;
+        return f();
+    } catch (Fault&) {
+        throw;
+    } catch (Decline& e) {
+        throw Fault("Decline", e.what());
+    } catch (py::PyError& e) {
+        throw Fault(e.type, e.what());
+    } catch (std::exception& e) {
+        throw Fault("failed", std::string("native: ") + e.what());
+    }
+}
+
+V heading_value(const HeadingFacts* h) {
+    V w = V::dict();
+    if (h == nullptr) return w;
+    if (h->params) {
+        V list = V::list();
+        for (const auto& [name, type] : h->params->list) list.append(V::tuple({V(name), V(type)}));
+        w.set("params", V::tuple({V(h->params->text), list}));
+    } else {
+        w.set("params", V());
+    }
+    V types = V::dict();
+    for (const auto& [name, type] : h->types) types.set(V(name), V(type));
+    w.set("types", types);
+    V calls = V::list();
+    for (const auto& [callee, args] : h->calls) {
+        V a = V::list();
+        for (const std::string& x : args) a.append(V(x));
+        calls.append(V::tuple({V(callee), a}));
+    }
+    w.set("calls", calls);
+    w.set("declaration", V(h->declaration));
+    w.set("fastcall", V(h->fastcall));
+    return w;
+}
+
+// {function: {key: document}} as the planners answer it, each document as its text.
+Plans plans_of(const V& v) {
+    Plans out;
+    if (!v.is_dict()) return out;
+    for (const auto& [name, keys] : v.items()) {
+        OrderedMap<std::string, std::string>& one = out[text_or_empty(name)];
+        if (keys.is_dict())
+            for (const auto& [key, document] : keys.items()) one.insert_or_assign(text_or_empty(key), py::json_tagged(document));
+    }
+    return out;
+}
+
+V pair_value(std::int64_t a, std::int64_t b) { return V::tuple({V(static_cast<long long>(a)), V(static_cast<long long>(b))}); }
+
+}  // namespace
+
+std::optional<std::vector<std::string>> seg_layout(const std::vector<std::pair<std::int64_t, std::string>>& fields) {
+    return guarded([&]() -> std::optional<std::vector<std::string>> {
+        bool ok = false;
+        Strs body = seg_layout_text(fields, ok);
+        if (!ok) return std::nullopt;
+        return std::vector<std::string>(body.begin(), body.end());
+    });
+}
+
+OrderedMap<std::string, std::string> prototypes(const std::vector<std::pair<std::string, const HeadingFacts*>>& headings) {
+    return guarded([&] {
+        V given = V::dict(), order = V::list();
+        for (const auto& [name, heading] : headings) {
+            given.set(V(name), heading_value(heading));
+            order.append(V(name));
+        }
+        const V r = ctree::prototypes(given, order);
+        OrderedMap<std::string, std::string> out;
+        if (r.is_dict())
+            for (const auto& [name, declaration] : r.items()) out.insert_or_assign(text_or_empty(name), text_or_empty(declaration));
+        return out;
+    });
+}
+
+Plans segment_plan(const SegmentPlanInput& in) {
+    return guarded([&] {
+        V functions = V::list(), where = V::dict(), sites = V::dict(), code = V::list();
+        for (const auto& [va, name] : in.functions) functions.append(V::tuple({V(static_cast<long long>(va)), V(name)}));
+        std::vector<V> near;
+        for (const std::string& n : in.near) near.emplace_back(n);
+        for (const auto& [va, place] : in.where) where.set(V(static_cast<long long>(va)), pair_value(place.first, place.second));
+        for (const auto& [seg, list] : in.sites) {
+            V l = V::list();
+            for (const auto& [off, target] : list) l.append(pair_value(off, target));
+            sites.set(V(static_cast<long long>(seg)), l);
+        }
+        for (const std::int64_t seg : in.code) code.append(V(static_cast<long long>(seg)));
+        std::vector<V> other;
+        for (const std::int64_t seg : in.other_data) other.emplace_back(static_cast<long long>(seg));
+        return plans_of(ctree::segment_plan(functions, V::set(std::move(near)), where, sites, code, V(static_cast<long long>(in.data_segment)),
+                                            V::set(std::move(other)), V(static_cast<long long>(in.first_selector))));
+    });
+}
+
+Plans caller_frame_plan(const OrderedMap<std::string, std::optional<std::string>>& reports, const OrderedMap<std::string, bool>& frames) {
+    return guarded([&] {
+        V r = V::dict(), f = V::dict();
+        for (const auto& [name, frame] : reports) r.set(V(name), frame ? py::json_parse(*frame, true) : V());
+        for (const auto& [name, keeps] : frames) f.set(V(name), V(keeps));
+        return plans_of(ctree::caller_frame_plan(r, f));
+    });
+}
+
 }  // namespace cb::translate::ctree

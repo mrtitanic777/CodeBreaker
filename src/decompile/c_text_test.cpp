@@ -67,6 +67,28 @@ Json library_answer(const string& name, const Json& args) {
     return nullptr;
 }
 
+// ... and its typed entries: the module planners plan nothing, each function's declaration is `name(void);`, a selector's
+// structure is its fields one to a line (none when they overlap).
+struct Typed final : nl::StandIn {
+    cb::OrderedMap<string, string> prototypes(const std::vector<std::pair<string, const cb::translate::ctree::HeadingFacts*>>& headings) const override {
+        cb::OrderedMap<string, string> out;
+        for (const auto& [name, heading] : headings) out.insert_or_assign(name, name + "(void);");
+        return out;
+    }
+    cb::translate::ctree::Plans segment_plan(const cb::translate::ctree::SegmentPlanInput&) const override { return {}; }
+    cb::translate::ctree::Plans caller_frame_plan(const cb::OrderedMap<string, std::optional<string>>&, const cb::OrderedMap<string, bool>&) const override {
+        return {};
+    }
+    std::optional<std::vector<string>> seg_layout(const cb::OrderedMap<std::int64_t, string>& fields) const override {
+        std::vector<string> out;
+        for (const auto& [offset, type] : fields) {
+            if (offset < 0) return std::nullopt;   // (overlapping: no layout)
+            out.push_back(type + " f_" + std::to_string(offset) + ";");
+        }
+        return out;
+    }
+};
+
 int fake_call(const char* name, const char* arguments, std::size_t length, char** out, std::size_t* out_length) {
     const Json args = Json::parse(string(arguments, length));
     const string answer = library_answer(name, args).dump();
@@ -81,7 +103,7 @@ void fake_free(char* text) { std::free(text); }
 
 class Stand : public ct::Services {
 public:
-    Stand() : library_(&fake_call, &fake_free) {}
+    Stand() : library_(&fake_call, &fake_free, std::make_shared<Typed>()) {}
 
     ct::Decompiled decompiled;
     ct::Decompiled16 decompiled16;
