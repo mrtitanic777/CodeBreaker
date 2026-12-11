@@ -1,19 +1,16 @@
 // translate/conform_adapters_proc.cpp -- the adapters of the programs written as D (backends/d_l2), Fortran, Ada and Zig (backends/proc_l2): Java and C# as they are, C through the
 // rule set c. One program of the suite, written, built with the language's compiler (ldc2 under Visual Studio's linker; gfortran and gnatmake from toolchains/msys2; zig) and run.
 #include <format>
-#include <functional>
 #include <optional>
 
 #include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/process.hpp"
-#include "core/text.hpp"
+#include "core/tools.hpp"
 #include "translate/backends/d_l2.hpp"
 #include "translate/backends/proc_l2.hpp"
-#include "translate/backends/toolfind.hpp"
 #include "translate/conform_internal.hpp"
 #include "translate/dotnet/judge.hpp"
-#include "translate/rules/c_csharp.hpp"
 
 namespace cb::translate::conform {
 
@@ -58,11 +55,11 @@ Outcome proc_run(Job& job, std::span<ir::Node* const> units, proc::Dialect d) {
     std::vector<proc::File> files;
     try {
         files = proc::files(units, d);
-    } catch (const proc::Decline& e) {
-        return {Verdict::Refused, std::string("declined: ") + e.what()};
+    } catch (const Decline& e) {
+        return declined(e);
     }
     const char* name = d == proc::Dialect::Fortran ? "fortran" : d == proc::Dialect::Ada ? "ada" : "zig";
-    const auto tool = d == proc::Dialect::Fortran ? proc::find_gfortran() : d == proc::Dialect::Ada ? proc::find_gnatmake() : proc::find_zig();
+    const auto tool = cb::tools::find(d == proc::Dialect::Fortran ? cb::tools::Program::gfortran : d == proc::Dialect::Ada ? cb::tools::Program::gnatmake : cb::tools::Program::zig);
     if (!tool) return {Verdict::Skipped, std::string("needs the ") + name + " compiler (toolchains/msys2 for Fortran and Ada, toolchains/zig), which is not on this computer"};
     const stdfs::path folder = job.work / name;
     fs::make_dirs(folder);
@@ -86,12 +83,12 @@ Outcome d_run(Job& job, std::span<ir::Node* const> units) {
     std::vector<d::File> files;
     try {
         files = d::files(units);
-    } catch (const d::Decline& e) {
-        return {Verdict::Refused, std::string("declined: ") + e.what()};
+    } catch (const Decline& e) {
+        return declined(e);
     }
-    const auto ldc = d::find_ldc();
+    const auto ldc = cb::tools::find(cb::tools::Program::ldc2);
     if (!ldc) return {Verdict::Skipped, "needs LDC (toolchains/ldc, or CB_LDC2), which is not on this computer"};
-    const auto vcvars = backends::toolfind::vcvars();
+    const auto vcvars = cb::tools::vcvars64();
     if (!vcvars) return {Verdict::Skipped, "needs Visual Studio's vcvars64.bat (CB_VCVARS), which is not on this computer"};
     const stdfs::path folder = job.work / "d";
     fs::make_dirs(folder);
@@ -101,12 +98,6 @@ Outcome d_run(Job& job, std::span<ir::Node* const> units) {
     const Built b = build(folder, {"cmd.exe", "/c", fs::to_text(folder / "build.cmd")}, "");
     if (!b.ok) return {Verdict::NoCompile, dj::first_errors(b.log)};
     return run_and_compare(job, folder, fs::to_text(ldc->parent_path()), false);
-}
-
-Outcome via_c(Job& job, const std::function<Outcome(std::span<ir::Node* const>)>& run) {
-    rules::c_csharp::Result r = rules::c_csharp::lower(job.arena, job.units);
-    if (!r.declined.empty()) return {Verdict::Refused, "declined: " + text::join(r.declined, "; ")};
-    return run(r.units);
 }
 
 }  // namespace

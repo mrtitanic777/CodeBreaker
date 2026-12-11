@@ -1139,24 +1139,4 @@ std::vector<File> files(std::span<ir::Node* const> units) {
     return writer.write();
 }
 
-std::optional<std::filesystem::path> find_scalac() {
-    if (const auto env = env::get("CB_SCALAC")) {
-        const std::filesystem::path p = fs::from_text(*env);
-        if (std::filesystem::is_regular_file(p)) return p;
-    }
-    for (const char* name : {"scalac.bat", "scalac.exe", "scalac"})   // (the .bat first: the bare name is a shell script there)
-        if (const auto found = fs::which(name)) return found;
-    // the project's own toolchains folder (toolchains/scala/scala3-<version>/bin/scalac.bat), found from the working folder upwards
-    std::error_code ec;
-    for (std::filesystem::path dir = std::filesystem::current_path(ec); !ec && !dir.empty(); dir = dir.parent_path()) {
-        for (std::filesystem::directory_iterator version(dir / "toolchains" / "scala", ec), end; !ec && version != end; version.increment(ec)) {
-            const std::filesystem::path p = version->path() / "bin" / "scalac.bat";
-            if (std::filesystem::is_regular_file(p)) return p;
-        }
-        ec.clear();
-        if (dir == dir.parent_path()) break;
-    }
-    return std::nullopt;
-}
-
 }  // namespace cb::translate::backends::scala_l2

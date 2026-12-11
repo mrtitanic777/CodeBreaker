@@ -6,11 +6,9 @@
 #include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/process.hpp"
-#include "core/text.hpp"
 #include "translate/backends/swift_l2.hpp"
 #include "translate/conform_internal.hpp"
 #include "translate/dotnet/judge.hpp"
-#include "translate/rules/c_csharp.hpp"
 
 namespace cb::translate::conform {
 
@@ -23,8 +21,8 @@ Outcome cs_run(Job& job, std::span<ir::Node* const> units) {
     std::vector<backends::swift_l2::File> files;
     try {
         files = backends::swift_l2::files(units);
-    } catch (const backends::swift_l2::Decline& d) {
-        return {Verdict::Refused, std::string("declined: ") + d.what()};
+    } catch (const Decline& d) {
+        return declined(d);
     }
     const auto env = backends::swift_l2::find_environment();
     if (!env) return {Verdict::Skipped, "needs Swift for Windows (toolchains/swift, or CB_SWIFTC), which is not on this computer"};
@@ -42,17 +40,12 @@ Outcome cs_run(Job& job, std::span<ir::Node* const> units) {
     spec.err = process::Capture::Merge;
     spec.timeout = std::chrono::seconds(600);
     const process::ProcessResult built = process::run(spec);
-    if (!stdfs::exists(folder / "Program.exe")) return {Verdict::NoCompile, dj::first_errors(std::string(as_text(built.out)))};
+    if (!stdfs::exists(folder / "Program.exe")) return no_compile(built);
     process::ProcessSpec go;
     go.argv = {fs::to_text(folder / "Program.exe")};
     go.env["PATH"] = env->path + ";" + env::get("PATH").value_or("");
     go.timeout = std::chrono::seconds(60);
-    const process::ProcessResult ran = process::run(go);
-    dj::Run result;
-    result.ok = true;
-    result.exit = ran.timed_out ? std::nullopt : std::optional<std::uint32_t>(ran.exit_code);
-    result.out = std::string(as_text(ran.out));
-    result.err = std::string(as_text(ran.err));
+    const dj::Run result = run_of(process::run(go));
     return job.compare(result);
 }
 
@@ -62,10 +55,6 @@ Outcome ca_csharp_swift(Job& job) { return cs_run(job, job.units); }
 
 Outcome ca_java_swift(Job& job) { return cs_run(job, job.units); }
 
-Outcome ca_c_swift(Job& job) {
-    rules::c_csharp::Result r = rules::c_csharp::lower(job.arena, job.units);
-    if (!r.declined.empty()) return {Verdict::Refused, "declined: " + text::join(r.declined, "; ")};
-    return cs_run(job, r.units);
-}
+Outcome ca_c_swift(Job& job) { return via_c(job, cs_run); }
 
 }  // namespace cb::translate::conform

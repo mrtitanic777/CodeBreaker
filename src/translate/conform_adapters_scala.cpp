@@ -6,11 +6,11 @@
 #include "core/fs.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
+#include "core/tools.hpp"
 #include "java/jar.hpp"
 #include "translate/backends/scala_l2.hpp"
 #include "translate/conform_internal.hpp"
 #include "translate/dotnet/judge.hpp"
-#include "translate/rules/csharp_java.hpp"
 
 namespace cb::translate::conform {
 
@@ -21,7 +21,7 @@ namespace {
 
 // the class path of the Scala libraries: every jar in the distribution's lib folder (scala-library, scala3-library ...)
 std::string scala_library() {
-    const auto scalac = backends::scala_l2::find_scalac();
+    const auto scalac = cb::tools::find(cb::tools::Program::scalac);
     std::string path;
     const stdfs::path lib = scalac->parent_path().parent_path() / "lib";
     std::error_code ec;
@@ -34,10 +34,10 @@ Outcome cs_run(Job& job, std::span<ir::Node* const> units) {
     std::vector<backends::scala_l2::File> files;
     try {
         files = backends::scala_l2::files(units);
-    } catch (const backends::scala_l2::Decline& d) {
-        return {Verdict::Refused, std::string("declined: ") + d.what()};
+    } catch (const Decline& d) {
+        return declined(d);
     }
-    const auto scalac = backends::scala_l2::find_scalac();
+    const auto scalac = cb::tools::find(cb::tools::Program::scalac);
     const auto java = java::jar::find_java({});
     if (!scalac || !java) return {Verdict::Skipped, "needs scalac (CB_SCALAC or the PATH) and a JDK"};
     const stdfs::path folder = job.work / "scala";
@@ -54,7 +54,7 @@ Outcome cs_run(Job& job, std::span<ir::Node* const> units) {
     build.err = process::Capture::Merge;
     build.timeout = std::chrono::seconds(600);
     const process::ProcessResult built = process::run(build);
-    if (built.exit_code != 0) return {Verdict::NoCompile, dj::first_errors(std::string(as_text(built.out)))};
+    if (built.exit_code != 0) return no_compile(built);
     // the object whose main runs: the program's own (the first with a main method)
     for (ir::Node* node : units) {
         const auto* unit = ir::get<ir::Unit>(node);
@@ -68,12 +68,7 @@ Outcome cs_run(Job& job, std::span<ir::Node* const> units) {
     process::ProcessSpec run;
     run.argv = {fs::to_text(*java), "-cp", fs::to_text(folder / "classes") + fs::kPathListSeparator + scala_library(), main};
     run.timeout = std::chrono::seconds(60);
-    const process::ProcessResult ran = process::run(run);
-    dj::Run out;
-    out.ok = true;
-    out.exit = ran.timed_out ? std::nullopt : std::optional<std::uint32_t>(ran.exit_code);
-    out.out = std::string(as_text(ran.out));
-    out.err = std::string(as_text(ran.err));
+    const dj::Run out = run_of(process::run(run));
     return job.compare(out);
 }
 
@@ -81,10 +76,6 @@ Outcome cs_run(Job& job, std::span<ir::Node* const> units) {
 
 Outcome ca_java_scala(Job& job) { return cs_run(job, job.units); }
 
-Outcome ca_csharp_scala(Job& job) {
-    rules::csharp_java::Result r = rules::csharp_java::lower(job.arena, job.units);
-    if (!r.declined.empty()) return {Verdict::Refused, "declined: " + text::join(r.declined, "; ")};
-    return cs_run(job, r.units);
-}
+Outcome ca_csharp_scala(Job& job) { return via_java(job, cs_run); }
 
 }  // namespace cb::translate::conform

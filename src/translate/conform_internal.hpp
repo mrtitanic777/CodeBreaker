@@ -3,14 +3,18 @@
 
 #include <chrono>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <string>
 #include <vector>
 
 #include "core/arena.hpp"
+#include "core/process.hpp"
 #include "java/apimap.hpp"
 #include "translate/conform.hpp"
+#include "translate/decline.hpp"
 #include "translate/dotnet/judge.hpp"
 #include "translate/ir.hpp"
 #include "translate/judge_c_java_command.hpp"
@@ -54,6 +58,22 @@ struct Job {
 
 // Runs a built program (the Java-source back ends' runtimes take the main class from JRT_MAIN) and returns what it printed.
 translate::dotnet::judge::Run run_executable(const std::filesystem::path& exe, const std::string& main_class, std::chrono::seconds timeout = std::chrono::seconds(60));
+
+// What a finished program printed and how it ended, as the judge compares it (a timeout has no exit code).
+translate::dotnet::judge::Run run_of(const process::ProcessResult& ran);
+
+// A build that failed: NoCompile with the first errors of its merged output.
+Outcome no_compile(const process::ProcessResult& built);
+
+// A back end's refusal (translate/decline.hpp) as the Refused outcome, its reason kept.
+Outcome declined(const Decline& d);
+
+// The units through a rule set first, then `next`; what the rules decline is Refused. via_c: C to C# (rules::c_csharp);
+// via_java: C# to Java (rules::csharp_java), for the back ends that write Java-shaped programs.
+using UnitsAdapter = Outcome (*)(Job&, std::span<ir::Node* const>);
+Outcome via_c(Job& job, const std::function<Outcome(std::span<ir::Node* const>)>& next);
+Outcome via_c(Job& job, UnitsAdapter next);
+Outcome via_java(Job& job, UnitsAdapter next);
 
 // The zero-argument functions a frozen Python module is judged by: its run_* functions, in the unit's order. Each prints one JSON answer.
 std::vector<std::string> python_runs(const ir::Node& unit);

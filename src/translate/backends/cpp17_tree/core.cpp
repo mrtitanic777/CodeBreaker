@@ -155,25 +155,25 @@ V raw(NodeP n, const char* slot) {
 void set_type(NodeP n, const TypeP& t, const char* slot) {
     const l2::SlotPtr s = l2::slot(*n, slot);
     if (const auto* p = std::get_if<ir::TypeP*>(&s)) **p = t;
-    else py::raise("AttributeError", std::string(ir::kind_name(*n)) + " has no slot " + slot);
+    else py::raise("no such entry", std::string(ir::kind_name(*n)) + " has no slot " + slot);
 }
 
 void put(NodeP n, const char* slot, NodeP child) {
     const l2::SlotPtr s = l2::slot(*n, slot);
     if (const auto* p = std::get_if<ir::Node**>(&s)) **p = child;
     else if (const auto* q = std::get_if<ir::Suite*>(&s)) **q = child;
-    else py::raise("AttributeError", std::string(ir::kind_name(*n)) + " has no slot " + slot);
+    else py::raise("no such entry", std::string(ir::kind_name(*n)) + " has no slot " + slot);
 }
 
 void put_sym(NodeP n, const SymP& sy, const char* slot) {
     const l2::SlotPtr s = l2::slot(*n, slot);
     if (const auto* p = std::get_if<ir::SymP*>(&s)) **p = sy;
-    else py::raise("AttributeError", std::string(ir::kind_name(*n)) + " has no slot " + slot);
+    else py::raise("no such entry", std::string(ir::kind_name(*n)) + " has no slot " + slot);
 }
 
 NodeP make_node(const char* kind) {
     NodeP n = ir::make_node(arena(), kind);
-    if (n == nullptr) py::raise("KeyError", py::repr(V(std::string(kind))));
+    if (n == nullptr) py::raise("missing", py::repr(V(std::string(kind))));
     return n;
 }
 
@@ -296,7 +296,7 @@ TypeP mk_type(const std::string& kind, const std::string& name, std::vector<Type
     if (kind == "any") return ir::any_type();
     if (kind == "dynamic") return ir::make_type(ir::DynamicType{});
     if (kind == "wildcard") return ir::make_type(ir::WildcardType{});
-    py::raise("ValueError", "no type kind " + kind);
+    py::raise("bad value", "no type kind " + kind);
 }
 
 bool is_prim(const TypeP& t) { return t && t->is_prim(); }

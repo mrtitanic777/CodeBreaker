@@ -1198,15 +1198,4 @@ std::vector<File> files(std::span<ir::Node* const> units) {
     return writer.write();
 }
 
-std::optional<std::filesystem::path> find_kotlinc() {
-    if (const auto env = env::get("CB_KOTLINC")) {
-        const std::filesystem::path p = fs::from_text(*env);
-        if (std::filesystem::is_regular_file(p)) return p;
-    }
-    for (const char* name : {"kotlinc.bat", "kotlinc.exe", "kotlinc"})   // (the .bat first: the bare name is a shell script there)
-        if (const auto found = fs::which(name)) return found;
-    // the project's own toolchains folder (toolchains/kotlin/kotlinc/bin/kotlinc.bat), found from the working folder upwards
-    return tools::in_toolchains("kotlin/kotlinc/bin/kotlinc.bat");
-}
-
 }  // namespace cb::translate::backends::kotlin_l2

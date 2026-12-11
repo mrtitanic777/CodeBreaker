@@ -41,7 +41,4 @@ std::vector<File> files(std::span<ir::Node* const> units);
 // The D helpers that write a double or float the way Java (cb_jfloat) and C# (cb_cfloat) do; the program carries them when it prints one.
 std::string float_helpers();
 
-// ldc2: CB_LDC2, the project's toolchains/ldc, the PATH. Nothing when it is not there.
-std::optional<std::filesystem::path> find_ldc();
-
 }  // namespace cb::translate::backends::d_l2

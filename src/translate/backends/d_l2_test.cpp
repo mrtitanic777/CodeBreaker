@@ -14,10 +14,10 @@
 #include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/process.hpp"
-#include "translate/backends/toolfind.hpp"
 #include "core/json.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
+#include "core/tools.hpp"
 #include "translate/conform.hpp"
 #include "translate/l2.hpp"
 #include "translate/registry.hpp"
@@ -131,9 +131,9 @@ CB_TEST("translate.d_l2.a_procedural_program_is_written_and_held_to_golden_text"
 // The float-to-text rules: Java's Double.toString and Float.toString and C#'s ToString(), as the helpers the back end writes give them, run with LDC (skipped where it is absent).
 CB_TEST("translate.d_l2.floating_point_text_follows_the_sources_rules", [] {
     CB_WINDOWS_ONLY("it builds with LDC through cmd.exe and vcvars64.bat");
-    const auto ldc = vl::find_ldc();
+    const auto ldc = cb::tools::find(cb::tools::Program::ldc2);
     if (!ldc) throw cb::testing::Skipped("needs LDC (the D compiler)");
-    const auto vcvars = cb::translate::backends::toolfind::vcvars();
+    const auto vcvars = cb::tools::vcvars64();
     if (!vcvars) throw cb::testing::Skipped("needs Visual Studio's vcvars64.bat");
     struct Row {
         const char* call;

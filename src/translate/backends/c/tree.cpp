@@ -12,7 +12,7 @@ namespace cb::translate::ctree {
 
 namespace {
 
-[[noreturn]] void type_error(const char* what) { py::raise("TypeError", what); }
+[[noreturn]] void type_error(const char* what) { py::raise("wrong type", what); }
 
 X present_str(std::string_view s, bool& present) {
     present = true;
@@ -373,7 +373,7 @@ X X::get(std::string_view key) const {
 X X::at(std::string_view key) const {
     bool present = false;
     X v = found(key, present);
-    if (!present) py::raise("KeyError", py::str_repr(std::string(key)));
+    if (!present) py::raise("missing", py::str_repr(std::string(key)));
     return v;
 }
 
@@ -455,10 +455,10 @@ X X::operator[](std::size_t n) const {
             if (x == nullptr) continue;
             if (k++ == n) return X::node(x);
         }
-        py::raise("IndexError", "list index out of range");
+        py::raise("out of range", "list index out of range");
     }
     std::vector<X> all = seq();
-    if (n >= all.size()) py::raise("IndexError", "list index out of range");
+    if (n >= all.size()) py::raise("out of range", "list index out of range");
     return all[n];
 }
 
@@ -490,7 +490,7 @@ V to_v(const X& x) {
         case X::T::UInt: return V(static_cast<unsigned long long>(x.as_int()));
         case X::T::Float: return V(x.as_float());
         case X::T::Str: return V(x.str());
-        default: py::raise("TypeError", "a part of the tree is not a value");
+        default: py::raise("wrong type", "a part of the tree is not a value");
     }
 }
 
@@ -598,7 +598,7 @@ std::string str_of(const X& v) {
         case X::T::UInt: return std::to_string(static_cast<std::uint64_t>(v.as_int()));
         case X::T::Float: return float_repr(v.as_float());
         case X::T::Str: return v.str();
-        default: raise("TypeError", "str() of a part of the tree");
+        default: raise("wrong type", "str() of a part of the tree");
     }
 }
 

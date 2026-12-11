@@ -11,7 +11,6 @@
 #include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
-#include "translate/backends/toolfind.hpp"
 
 namespace cb::translate::backends::proc_l2 {
 
@@ -2662,26 +2661,11 @@ fn cb_jfloat(cb_v: anytype) []const u8 {
     }
 };
 
-std::optional<std::filesystem::path> find_tool(const char* env, const char* relative, const char* program) {
-    namespace stdfs = std::filesystem;
-    const auto is_file = [](const stdfs::path& p) {
-        std::error_code ec;
-        return stdfs::is_regular_file(p, ec);
-    };
-    if (const auto e = env::get(env); e && is_file(fs::from_text(*e))) return fs::from_text(*e);
-    if (const auto own = toolfind::windows_toolchain_program(relative)) return *own;
-    return toolfind::on_path(program);
-}
-
 }  // namespace
 
 std::vector<File> files(std::span<ir::Node* const> units, Dialect dialect) {
     Emitter emitter(units, dialect);
     return emitter.run();
 }
-
-std::optional<std::filesystem::path> find_gfortran() { return find_tool("CB_GFORTRAN", "msys2/mingw64/bin/gfortran.exe", "gfortran"); }
-std::optional<std::filesystem::path> find_gnatmake() { return find_tool("CB_GNATMAKE", "msys2/mingw64/bin/gnatmake.exe", "gnatmake"); }
-std::optional<std::filesystem::path> find_zig() { return find_tool("CB_ZIG", "zig/zig.exe", "zig"); }
 
 }  // namespace cb::translate::backends::proc_l2

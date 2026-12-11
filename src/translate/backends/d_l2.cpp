@@ -13,7 +13,6 @@
 #include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
-#include "translate/backends/toolfind.hpp"
 
 namespace cb::translate::backends::d_l2 {
 
@@ -1095,16 +1094,5 @@ std::vector<File> files(std::span<ir::Node* const> units) {
 }
 
 std::string float_helpers() { return Emitter::floats(); }
-
-std::optional<std::filesystem::path> find_ldc() {
-    namespace stdfs = std::filesystem;
-    const auto is_file = [](const stdfs::path& p) {
-        std::error_code ec;
-        return stdfs::is_regular_file(p, ec);
-    };
-    if (const auto env = env::get("CB_LDC2"); env && is_file(fs::from_text(*env))) return fs::from_text(*env);
-    if (const auto own = toolfind::windows_toolchain_program("ldc/bin/ldc2.exe")) return *own;
-    return toolfind::on_path("ldc2");
-}
 
 }  // namespace cb::translate::backends::d_l2

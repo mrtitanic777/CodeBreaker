@@ -54,7 +54,11 @@ struct Path {
 const std::vector<Path>& paths();
 const Path* find_path(std::string_view from, std::string_view to);
 
-// The first tool the path needs that this computer lacks, as a phrase ("the .NET SDK"); empty when all are present. Looked for once per process.
+// The phrase naming `tool` ("the .NET SDK", "LDC (ldc2)") when this computer lacks it, empty when it is there: the one check the
+// capability table and the conform suite share. Each tool is looked for once per process.
+std::string missing_tool(const std::string& tool);
+
+// The first tool the path needs that this computer lacks, as missing_tool's phrase; empty when all are present.
 std::string missing_tool(const Path& path);
 
 // The Python the judges run the original module with: CB_PYTHON, else python on Windows, python3 elsewhere when it is on PATH

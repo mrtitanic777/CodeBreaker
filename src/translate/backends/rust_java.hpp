@@ -51,9 +51,6 @@ using cpp03::Decline;
 // The folder of the Rust runtime (jrt.rs) in the checkout this program belongs to.
 std::filesystem::path default_runtime_dir();
 
-// rustc: CB_RUSTC, else the PATH, else ~/.cargo/bin; nullopt when there is none.
-std::optional<std::filesystem::path> find_rustc();
-
 // The flags the build gives rustc.
 inline constexpr std::string_view kFlags[] = {"--edition", "2021", "-O", "-C", "debuginfo=0", "-A", "warnings"};
 
@@ -66,7 +63,7 @@ std::string program(Arena& arena, std::span<ir::Node* const> units, const std::s
 
 struct BuildOptions {
     std::filesystem::path runtime_dir;               // empty: default_runtime_dir()
-    std::optional<std::filesystem::path> compiler;   // empty: find_rustc()
+    std::optional<std::filesystem::path> compiler;   // empty: cb::tools::find(Program::rustc)
     std::string main;                                // the main class, as program() takes it
     std::chrono::seconds timeout{600};
 };

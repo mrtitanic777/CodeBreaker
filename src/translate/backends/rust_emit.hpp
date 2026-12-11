@@ -36,10 +36,7 @@ std::string float_text(double value, bool single); // the shortest text that rea
 std::string join(const std::vector<std::string>& parts, std::string_view sep = ", ");
 std::string indent_of(std::size_t depth);          // rustfmt's: four spaces a level
 
-// ---- the toolchain
-// rustc: CB_RUSTC, else the PATH, else ~/.cargo/bin; nullopt when there is none. rustfmt is found beside it.
-std::optional<std::filesystem::path> find_rustc();
-std::optional<std::filesystem::path> find_rustfmt();
+// ---- the toolchain (rustc, rustfmt: cb::tools::find)
 
 // A Rust program as the files rustc is given: program.rs, and the runtime file beside it (out/runtime/<runtime_file>, which the program includes by path).
 struct Package {
@@ -49,7 +46,7 @@ struct Package {
 };
 
 struct BuildOptions {
-    std::optional<std::filesystem::path> compiler;   // empty: find_rustc()
+    std::optional<std::filesystem::path> compiler;   // empty: cb::tools::find(Program::rustc)
     bool deny_warnings = false;                      // `-D warnings` where the rule set promises warning-free text (else `-A warnings`)
     bool format = true;                              // run rustfmt over program.rs first (a failure is no matter)
     std::chrono::seconds timeout{600};

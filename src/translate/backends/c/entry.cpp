@@ -210,7 +210,7 @@ V dispatch(const std::string& fn, const V& args, V& facts_seen, Docs& docs) {
     if (fn == "parameters") return parameters(arg(args, 0).str());
     if (fn == "argument_words") return argument_words(arg(args, 0).str(), arg(args, 1));
     if (fn == "fragment") return V(fragment(docs.node(arg(args, 0))));
-    py::raise("AttributeError", "the C back end has no entry " + fn);
+    py::raise("no such entry", "the C back end has no entry " + fn);
 }
 
 // L2 documents handed over once and then by number ({"$put": n, "$v": doc}, then {"$doc": n}), as the library takes them: a function's
@@ -237,7 +237,7 @@ void held_documents(V& args) {
                     a = d.second;
                     found = true;
                 }
-            if (!found) py::raise("RuntimeError", "l2: document " + std::to_string(n) + " no longer held");
+            if (!found) py::raise("failed", "l2: document " + std::to_string(n) + " no longer held");
         }
     }
 }
@@ -317,7 +317,7 @@ void run(Call* c) {
     } catch (py::PyError& e) {
         c->out = py::json_tagged(error_answer(e.type, e.what(), facts));
     } catch (std::exception& e) {
-        c->out = py::json_tagged(error_answer("RuntimeError", std::string("native: ") + e.what(), facts));
+        c->out = py::json_tagged(error_answer("failed", std::string("native: ") + e.what(), facts));
     }
     c->status = 1;
 }

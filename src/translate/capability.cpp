@@ -11,17 +11,7 @@
 #include "core/text.hpp"
 #include "core/tools.hpp"
 #include "java/jar.hpp"
-#include "translate/backends/pascal_l2.hpp"
-#include "translate/backends/vb6_l2.hpp"
-#include "translate/backends/objc_l2.hpp"
-#include "translate/backends/swift_l2.hpp"
-#include "translate/backends/d_l2.hpp"
-#include "translate/backends/proc_l2.hpp"
 #include "translate/backends/c_java.hpp"
-#include "translate/backends/scala_l2.hpp"
-#include "translate/backends/kotlin_l2.hpp"
-#include "translate/backends/go_java.hpp"
-#include "translate/backends/rust_java.hpp"
 #include "translate/dotnet/package.hpp"
 #include "translate/judge_cs_cpp_command.hpp"
 #include "translate/native_l2.hpp"
@@ -99,25 +89,27 @@ bool cap_has_jdk() {
     return java && cap_is_file(java->parent_path() / (java->extension() == ".exe" ? "javac.exe" : "javac"));
 }
 
-// "" when the tool is there, else the phrase that names it.
+// "" when the tool is there, else the phrase that names it. The proving compilers are cb::tools' (each found in its own order).
 std::string cap_check_tool(const std::string& tool) {
+    static const std::map<std::string, std::string, std::less<>> phrases = {
+        {"go", "the Go toolchain (go)"}, {"rustc", "the Rust compiler (rustc)"}, {"fpc", "Free Pascal (fpc)"},
+        {"vb6", "Visual Basic 6 (VB6.EXE)"}, {"swiftc", "Swift (swiftc)"}, {"ldc2", "LDC (ldc2)"}, {"gfortran", "gfortran"},
+        {"gnatmake", "GNAT (gnatmake)"}, {"zig", "Zig"}, {"kotlinc", "the Kotlin compiler (kotlinc)"},
+        {"scalac", "the Scala compiler (scalac)"},
+    };
     if (tool == "jdk") return cap_has_jdk() ? std::string() : "a Java JDK (java and javac)";
-    if (tool == "cc") return backends::c_java::vs_clang().has_value() || cap_on_path("gcc") ? std::string() : "a C compiler (clang or gcc)";
+    if (tool == "cc") {
+        const bool found = backends::c_java::vs_clang().has_value() || cap_on_path("clang") || cap_on_path("gcc");
+        return found ? std::string() : "a C compiler (clang or gcc)";
+    }
     if (tool == "clang") {   // (the C reference build's clang, or the clang the Objective-C back end finds in its own places)
-        const bool found = backends::c_java::vs_clang().has_value() || cap_on_path("clang") || backends::objc_l2::find_clang().has_value();
+        const bool found = backends::c_java::vs_clang().has_value() || tools::find(tools::Program::mingw_clang).has_value();
         return found ? std::string() : "clang (for the C program the translation is compared with)";
     }
-    if (tool == "go") return backends::go_java::find_go() ? std::string() : "the Go toolchain (go)";
-    if (tool == "rustc") return backends::rust_java::find_rustc() ? std::string() : "the Rust compiler (rustc)";
-    if (tool == "fpc") return backends::pascal_l2::find_fpc() ? std::string() : "Free Pascal (fpc)";
-    if (tool == "vb6") return backends::vb6_l2::find_vb6() ? std::string() : "Visual Basic 6 (VB6.EXE)";
-    if (tool == "swiftc") return backends::swift_l2::find_swiftc() ? std::string() : "Swift (swiftc)";
-    if (tool == "ldc2") return backends::d_l2::find_ldc() ? std::string() : "LDC (ldc2)";
-    if (tool == "gfortran") return backends::proc_l2::find_gfortran() ? std::string() : "gfortran";
-    if (tool == "gnatmake") return backends::proc_l2::find_gnatmake() ? std::string() : "GNAT (gnatmake)";
-    if (tool == "zig") return backends::proc_l2::find_zig() ? std::string() : "Zig";
-    if (tool == "kotlinc") return backends::kotlin_l2::find_kotlinc() ? std::string() : "the Kotlin compiler (kotlinc)";
-    if (tool == "scalac") return backends::scala_l2::find_scalac() ? std::string() : "the Scala compiler (scalac)";
+    if (const auto phrase = phrases.find(tool); phrase != phrases.end()) {
+        const tools::ProgramSpec* spec = tools::spec_named(tool);
+        return spec != nullptr && tools::find(spec->program) ? std::string() : phrase->second;
+    }
     if (tool == "dotnet") {
         const auto sdk = dotnet::Sdk::find();
         return sdk && sdk->available() ? std::string() : "the .NET SDK";
@@ -125,7 +117,7 @@ std::string cap_check_tool(const std::string& tool) {
     if (tool == "cxx") return judge_cs_cpp::find_cxx("") ? std::string() : "a C++17 compiler (g++, clang++ or Visual Studio's cl)";
     if (tool == "python") return cap_has_python() ? std::string() : "Python";
     if (tool == "l2") return std::string();   // (the L2 library is linked in)
-    return tool;
+    return "the tool " + tool;
 }
 
 // ---- reasons and lists ---------------------------------------------------------------------------------------------------------------------
@@ -197,15 +189,18 @@ const Path* find_path(std::string_view from, std::string_view to) {
     return nullptr;
 }
 
-std::string missing_tool(const Path& path) {
+std::string missing_tool(const std::string& tool) {
     static std::mutex lock;
-    static std::map<std::string, std::string> found;   // tool -> "" or the phrase naming it
+    static std::map<std::string, std::string> found;   // tool -> "" or the phrase naming it; looked for once per process
     std::lock_guard hold(lock);
-    for (const std::string& tool : path.needs) {
-        auto it = found.find(tool);
-        if (it == found.end()) it = found.emplace(tool, cap_check_tool(tool)).first;
-        if (!it->second.empty()) return it->second;
-    }
+    auto it = found.find(tool);
+    if (it == found.end()) it = found.emplace(tool, cap_check_tool(tool)).first;
+    return it->second;
+}
+
+std::string missing_tool(const Path& path) {
+    for (const std::string& tool : path.needs)
+        if (std::string missing = missing_tool(tool); !missing.empty()) return missing;
     return {};
 }
 

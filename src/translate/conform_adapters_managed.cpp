@@ -54,8 +54,8 @@ Outcome ca_csharp_as_java(Job& job) {
     std::vector<backends::java_l2::File> files;
     try {
         files = backends::java_l2::files(restated);
-    } catch (const backends::java_l2::Decline& d) {
-        return {Verdict::Refused, std::string("declined: ") + d.what()};
+    } catch (const Decline& d) {
+        return declined(d);
     }
     const auto java = java::jar::find_java({});
     const stdfs::path src = job.work / "java" / "src";

@@ -7,11 +7,10 @@
 #include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/process.hpp"
-#include "core/text.hpp"
+#include "core/tools.hpp"
 #include "translate/backends/objc_l2.hpp"
 #include "translate/conform_internal.hpp"
 #include "translate/dotnet/judge.hpp"
-#include "translate/rules/c_csharp.hpp"
 
 namespace cb::translate::conform {
 
@@ -24,10 +23,10 @@ Outcome co_run(Job& job, std::span<ir::Node* const> units) {
     std::vector<backends::objc_l2::File> files;
     try {
         files = backends::objc_l2::files(units);
-    } catch (const backends::objc_l2::Decline& d) {
-        return {Verdict::Refused, std::string("declined: ") + d.what()};
+    } catch (const Decline& d) {
+        return declined(d);
     }
-    const auto clang = backends::objc_l2::find_clang();
+    const auto clang = cb::tools::find(cb::tools::Program::mingw_clang);
     if (!clang) return {Verdict::Skipped, "needs clang, which is not on this computer"};
     const stdfs::path folder = job.work / "objc";
     fs::make_dirs(folder / "Foundation");
@@ -46,18 +45,13 @@ Outcome co_run(Job& job, std::span<ir::Node* const> units) {
     spec.err = process::Capture::Merge;
     spec.timeout = std::chrono::seconds(120);
     const process::ProcessResult built = process::run(spec);
-    if (built.exit_code != 0) return {Verdict::NoCompile, dj::first_errors(std::string(as_text(built.out)))};
+    if (built.exit_code != 0) return no_compile(built);
     if (!runtime) return {Verdict::Skipped, "type-checks with clang (-fsyntax-only); needs the Objective-C runtime (libobjc2 under toolchains/msys2) to run"};
     process::ProcessSpec go;
     go.argv = {fs::to_text(folder / "Program.exe")};
     go.env["PATH"] = path_with_runtime;
     go.timeout = std::chrono::seconds(60);
-    const process::ProcessResult ran = process::run(go);
-    dj::Run result;
-    result.ok = true;
-    result.exit = ran.timed_out ? std::nullopt : std::optional<std::uint32_t>(ran.exit_code);
-    result.out = std::string(as_text(ran.out));
-    result.err = std::string(as_text(ran.err));
+    const dj::Run result = run_of(process::run(go));
     return job.compare(result);
 }
 
@@ -67,10 +61,6 @@ Outcome ca_csharp_objc(Job& job) { return co_run(job, job.units); }
 
 Outcome ca_java_objc(Job& job) { return co_run(job, job.units); }
 
-Outcome ca_c_objc(Job& job) {
-    rules::c_csharp::Result r = rules::c_csharp::lower(job.arena, job.units);
-    if (!r.declined.empty()) return {Verdict::Refused, "declined: " + text::join(r.declined, "; ")};
-    return co_run(job, r.units);
-}
+Outcome ca_c_objc(Job& job) { return via_c(job, co_run); }
 
 }  // namespace cb::translate::conform

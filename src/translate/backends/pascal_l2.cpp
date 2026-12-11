@@ -1473,35 +1473,6 @@ std::vector<File> files(std::span<ir::Node* const> units) {
     return emitter.run();
 }
 
-std::optional<std::filesystem::path> find_fpc() {
-    namespace stdfs = std::filesystem;
-    const auto is_file = [](const stdfs::path& p) {
-        std::error_code ec;
-        return stdfs::is_regular_file(p, ec);
-    };
-    if (const auto env = env::get("CB_FPC"); env && is_file(fs::from_text(*env))) return fs::from_text(*env);
-    if (const auto found = tools::on_path("fpc")) return found;
-    // the project's own toolchains folder (toolchains/fpc/bin/<target>/fpc.exe), found from the working folder upwards
-    {
-        std::error_code ec;
-        for (stdfs::path dir = stdfs::current_path(ec); !ec && !dir.empty(); dir = dir.parent_path()) {
-            for (stdfs::directory_iterator target(dir / "toolchains" / "fpc" / "bin", ec), end; !ec && target != end; target.increment(ec))
-                if (is_file(target->path() / "fpc.exe")) return target->path() / "fpc.exe";
-            ec.clear();
-            if (dir == dir.parent_path()) break;
-        }
-    }
-    for (const char* root : {"C:/FPC", "C:/lazarus/fpc"}) {
-        std::error_code ec;
-        for (stdfs::directory_iterator version(root, ec), end; !ec && version != end; version.increment(ec)) {
-            std::error_code ec2;
-            for (stdfs::directory_iterator target(version->path() / "bin", ec2), end2; !ec2 && target != end2; target.increment(ec2))
-                if (is_file(target->path() / "fpc.exe")) return target->path() / "fpc.exe";
-        }
-    }
-    return std::nullopt;
-}
-
 std::vector<std::string> compile_arguments() { return {"-Mdelphi", "-O1", "-FUobj", "-FEout", "Main.lpr"}; }
 
 }  // namespace cb::translate::backends::pascal_l2

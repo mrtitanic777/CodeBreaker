@@ -13,7 +13,7 @@
 #include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
-#include "translate/backends/toolfind.hpp"
+#include "core/tools.hpp"
 
 namespace cb::translate::backends::objc_l2 {
 
@@ -1090,20 +1090,8 @@ std::string stub_foundation_header() {
            "- (BOOL)isKindOfClass:(Class)c { for (Class k = object_getClass(self); k; k = class_getSuperclass(k)) if (k == c) return YES; return NO; }\n@end\n";
 }
 
-std::optional<std::filesystem::path> find_clang() {
-    namespace stdfs = std::filesystem;
-    const auto is_file = [](const stdfs::path& p) {
-        std::error_code ec;
-        return stdfs::is_regular_file(p, ec);
-    };
-    if (const auto env = env::get("CB_CLANG"); env && is_file(fs::from_text(*env))) return fs::from_text(*env);
-    if (const auto own = toolfind::windows_toolchain_program("msys2/mingw64/bin/clang.exe")) return *own;
-    if (const auto found = toolfind::on_path("clang")) return found;
-    return cb::tools::visual_studio_llvm("clang");
-}
-
 std::optional<std::filesystem::path> find_runtime() {
-    if (const auto own = toolfind::windows_toolchain_program("msys2/mingw64/lib/libobjc.dll.a")) return own->parent_path().parent_path();   // <root>
+    if (const auto own = cb::tools::windows_toolchain_program("msys2/mingw64/lib/libobjc.dll.a")) return own->parent_path().parent_path();   // <root>
     return std::nullopt;
 }
 

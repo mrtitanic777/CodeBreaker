@@ -79,20 +79,6 @@ std::string indent_of(std::size_t depth) { return std::string(depth, '\t'); }
 
 // ---- the toolchain ---------------------------------------------------------------------------------------------------------
 
-std::optional<stdfs::path> find_go() {
-    const auto is_file = [](const stdfs::path& p) {
-        std::error_code ec;
-        return stdfs::is_regular_file(p, ec);
-    };
-    const std::string exe = fs::program_file("go");
-    if (const auto env = env::get("CB_GO"); env && is_file(fs::from_text(*env))) return fs::from_text(*env);
-    if (const auto found = tools::on_path("go")) return found;
-    for (const char* home : {"C:/Program Files/Go/bin", "/usr/local/go/bin", "/usr/lib/go/bin"}) {
-        if (is_file(fs::from_text(home) / exe)) return fs::from_text(home) / exe;
-    }
-    return std::nullopt;
-}
-
 namespace {
 
 // The first error line of the compiler's log (Go's are `file:line:col: message`).
@@ -118,7 +104,7 @@ Built build(const Package& package, const stdfs::path& out, const BuildOptions& 
         fs::make_dirs(fs::from_text(*keep));
         fs::write_text(fs::from_text(*keep) / "program.go", package.text);
     }
-    const std::optional<stdfs::path> go = options.compiler ? options.compiler : find_go();
+    const std::optional<stdfs::path> go = options.compiler ? options.compiler : cb::tools::find(cb::tools::Program::go);
     if (!go) return {std::nullopt, "does not compile: there is no go"};
     const auto run_go = [&](std::vector<std::string> args, process::ProcessResult& ran) -> std::string {
         process::ProcessSpec spec;

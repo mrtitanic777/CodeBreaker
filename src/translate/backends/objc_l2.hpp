@@ -45,9 +45,6 @@ std::vector<File> files(std::span<ir::Node* const> units);
 // The stand-in for <Foundation/Foundation.h> the type check uses where no runtime is installed (NSObject and the printf family).
 std::string stub_foundation_header();
 
-// clang: CB_CLANG, the project's toolchains/msys2/mingw64, the PATH, Visual Studio's LLVM; else nothing.
-std::optional<std::filesystem::path> find_clang();
-
 // The folder (mingw64) of the Objective-C runtime the project keeps (libobjc2 from MSYS2, under toolchains/msys2), where there is one to link against and run.
 std::optional<std::filesystem::path> find_runtime();
 

@@ -42,9 +42,4 @@ using File = l2_kit::File;
 // The files of the program `units` in `dialect`: `app.f90`, `app.adb` or `app.zig`. Throws Decline.
 std::vector<File> files(std::span<ir::Node* const> units, Dialect dialect);
 
-// The compilers: gfortran.exe and gnatmake.exe (CB_GFORTRAN, CB_GNATMAKE, the project's toolchains/msys2/mingw64/bin, the PATH), zig.exe (CB_ZIG, toolchains/zig). Nothing when absent.
-std::optional<std::filesystem::path> find_gfortran();
-std::optional<std::filesystem::path> find_gnatmake();
-std::optional<std::filesystem::path> find_zig();
-
 }  // namespace cb::translate::backends::proc_l2

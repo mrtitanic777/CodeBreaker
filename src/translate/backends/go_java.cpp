@@ -12,8 +12,6 @@ namespace stdfs = std::filesystem;
 
 stdfs::path default_runtime_dir() { return java::JavaData::locate().root().parent_path() / "translate" / "runtime" / "go"; }
 
-std::optional<stdfs::path> find_go() { return go_emit::find_go(); }
-
 std::string program(Arena& arena, std::span<ir::Node* const> units, const std::string& main) {
     detail::Program prog(arena, units, main);
     return prog.write();

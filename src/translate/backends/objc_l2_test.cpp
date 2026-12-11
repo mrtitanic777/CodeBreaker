@@ -16,6 +16,7 @@
 #include "core/json.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
+#include "core/tools.hpp"
 #include "translate/conform.hpp"
 #include "translate/l2.hpp"
 #include "translate/registry.hpp"
@@ -127,7 +128,7 @@ CB_TEST("translate.objc_l2.a_procedural_program_is_written_and_held_to_golden_te
 
 // The sample program's Objective-C is built and run on libobjc2 where the project's toolchains/msys2 has it (a stand-in for Foundation's header gives the root class), and type-checked with clang otherwise.
 CB_TEST("translate.objc_l2.the_sample_type_checks_with_clang", [] {
-    const auto clang = vl::find_clang();
+    const auto clang = cb::tools::find(cb::tools::Program::mingw_clang);
     const auto runtime = vl::find_runtime();
     if (!clang || !runtime) throw cb::testing::Skipped("needs clang and the libobjc2 runtime (toolchains/msys2); the stub header imports the runtime's own");
     cb::Arena arena;

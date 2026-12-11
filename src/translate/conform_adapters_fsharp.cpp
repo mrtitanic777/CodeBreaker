@@ -3,12 +3,10 @@
 // suite, written, compiled with the SDK's own fsc.dll and run on the installed runtime.
 #include "core/env.hpp"
 #include "core/fs.hpp"
-#include "core/text.hpp"
 #include "translate/backends/fsharp_build.hpp"
 #include "translate/backends/fsharp_l2.hpp"
 #include "translate/conform_internal.hpp"
 #include "translate/dotnet/judge.hpp"
-#include "translate/rules/c_csharp.hpp"
 
 namespace cb::translate::conform {
 
@@ -21,8 +19,8 @@ Outcome cf_run(Job& job, std::span<ir::Node* const> units) {
     std::vector<backends::fsharp_l2::File> files;
     try {
         files = backends::fsharp_l2::files(units);
-    } catch (const backends::fsharp_l2::Decline& d) {
-        return {Verdict::Refused, std::string("declined: ") + d.what()};
+    } catch (const Decline& d) {
+        return declined(d);
     }
     const auto sdk = dotnet::Sdk::find();
     if (!sdk || !backends::fsharp_l2::available(*sdk)) return {Verdict::Skipped, "needs the .NET SDK with its F# compiler"};
@@ -44,10 +42,6 @@ Outcome cf_run(Job& job, std::span<ir::Node* const> units) {
 
 Outcome ca_csharp_fsharp(Job& job) { return cf_run(job, job.units); }
 
-Outcome ca_c_fsharp(Job& job) {
-    rules::c_csharp::Result r = rules::c_csharp::lower(job.arena, job.units);
-    if (!r.declined.empty()) return {Verdict::Refused, "declined: " + text::join(r.declined, "; ")};
-    return cf_run(job, r.units);
-}
+Outcome ca_c_fsharp(Job& job) { return via_c(job, cf_run); }
 
 }  // namespace cb::translate::conform

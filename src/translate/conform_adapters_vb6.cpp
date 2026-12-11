@@ -5,11 +5,10 @@
 
 #include "core/fs.hpp"
 #include "core/process.hpp"
-#include "core/text.hpp"
+#include "core/tools.hpp"
 #include "translate/backends/vb6_l2.hpp"
 #include "translate/conform_internal.hpp"
 #include "translate/dotnet/judge.hpp"
-#include "translate/rules/c_csharp.hpp"
 
 namespace cb::translate::conform {
 
@@ -22,10 +21,10 @@ Outcome c6_run(Job& job, std::span<ir::Node* const> units) {
     std::vector<backends::vb6_l2::File> files;
     try {
         files = backends::vb6_l2::files(units);
-    } catch (const backends::vb6_l2::Decline& d) {
-        return {Verdict::Refused, std::string("declined: ") + d.what()};
+    } catch (const Decline& d) {
+        return declined(d);
     }
-    const auto vb6 = backends::vb6_l2::find_vb6();
+    const auto vb6 = cb::tools::find(cb::tools::Program::vb6);
     if (!vb6) return {Verdict::Skipped, "needs Visual Basic 6 (VB6.EXE), which is not on this computer"};
     const stdfs::path folder = job.work / "vb6";
     fs::make_dirs(folder / "out");
@@ -49,10 +48,6 @@ Outcome c6_run(Job& job, std::span<ir::Node* const> units) {
 
 Outcome ca_csharp_vb6(Job& job) { return c6_run(job, job.units); }
 
-Outcome ca_c_vb6(Job& job) {
-    rules::c_csharp::Result r = rules::c_csharp::lower(job.arena, job.units);
-    if (!r.declined.empty()) return {Verdict::Refused, "declined: " + text::join(r.declined, "; ")};
-    return c6_run(job, r.units);
-}
+Outcome ca_c_vb6(Job& job) { return via_c(job, c6_run); }
 
 }  // namespace cb::translate::conform

@@ -5,11 +5,10 @@
 
 #include "core/fs.hpp"
 #include "core/process.hpp"
-#include "core/text.hpp"
+#include "core/tools.hpp"
 #include "translate/backends/pascal_l2.hpp"
 #include "translate/conform_internal.hpp"
 #include "translate/dotnet/judge.hpp"
-#include "translate/rules/c_csharp.hpp"
 
 namespace cb::translate::conform {
 
@@ -23,10 +22,10 @@ Outcome cp_run(Job& job, std::span<ir::Node* const> units) {
     std::vector<backends::pascal_l2::File> files;
     try {
         files = backends::pascal_l2::files(units);
-    } catch (const backends::pascal_l2::Decline& d) {
-        return {Verdict::Refused, std::string("declined: ") + d.what()};
+    } catch (const Decline& d) {
+        return declined(d);
     }
-    const auto fpc = backends::pascal_l2::find_fpc();
+    const auto fpc = cb::tools::find(cb::tools::Program::fpc);
     if (!fpc) return {Verdict::Skipped, "needs Free Pascal (fpc.exe), which is not on this computer"};
     const stdfs::path folder = job.work / "pascal";
     fs::make_dirs(folder / "obj");
@@ -44,7 +43,7 @@ Outcome cp_run(Job& job, std::span<ir::Node* const> units) {
     spec.err = process::Capture::Merge;
     spec.timeout = std::chrono::seconds(300);
     const process::ProcessResult built = process::run(spec);
-    if (built.exit_code != 0) return {Verdict::NoCompile, dj::first_errors(std::string(as_text(built.out)))};
+    if (built.exit_code != 0) return no_compile(built);
     return job.compare(run_executable(folder / "out" / "Main.exe", {}));
 }
 
@@ -54,10 +53,6 @@ Outcome ca_java_pascal(Job& job) { return cp_run(job, job.units); }
 
 Outcome ca_csharp_pascal(Job& job) { return cp_run(job, job.units); }
 
-Outcome ca_c_pascal(Job& job) {
-    rules::c_csharp::Result r = rules::c_csharp::lower(job.arena, job.units);
-    if (!r.declined.empty()) return {Verdict::Refused, "declined: " + text::join(r.declined, "; ")};
-    return cp_run(job, r.units);
-}
+Outcome ca_c_pascal(Job& job) { return via_c(job, cp_run); }
 
 }  // namespace cb::translate::conform

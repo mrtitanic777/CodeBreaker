@@ -276,7 +276,7 @@ const Op* binop(const std::string& op) {
         return x;
     }();
     auto it = m.find(op);
-    if (it == m.end()) py::raise("KeyError", py::str_repr(op));
+    if (it == m.end()) py::raise("missing", py::str_repr(op));
     return &it->second;
 }
 

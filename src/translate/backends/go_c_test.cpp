@@ -4,6 +4,7 @@
 #include <iostream>
 
 #include "core/testing.hpp"
+#include "core/tools.hpp"
 #include "translate/backends/c_native_kit.hpp"
 #include "translate/backends/go.hpp"
 
@@ -16,7 +17,7 @@ namespace stdfs = std::filesystem;
 // Counts the test as skipped when Go and clang are not both here.
 void gct_need() {
     std::error_code ec;
-    const bool can_run = go::find_go().has_value() && kit::clang().has_value() && (kit::clang()->is_relative() || stdfs::exists(*kit::clang(), ec));
+    const bool can_run = cb::tools::find(cb::tools::Program::go).has_value() && kit::clang().has_value() && (kit::clang()->is_relative() || stdfs::exists(*kit::clang(), ec));
     if (!can_run) throw cb::testing::Skipped("needs Go and clang");
 }
 
