@@ -1297,10 +1297,13 @@ std::string Writer::expr_inner(Node* e, int& prec) {
             else if (field.size() > 2 && field.starts_with("f_") && field.find_first_not_of("0123456789abcdef", 2) == std::string::npos) at = std::stoull(field.substr(2), nullptr, 16);
             if (!at) return std::nullopt;
             const auto raw = [&] { return "(*" + mk_cast((e->type ? type_text(e->type) : strip_std(word_)) + " *", mk_cast(strip_std("std::uint8_t") + " *", expr(pointer)) + std::format(" + 0x{:x}", *at)) + ")"; };
-            if (of.empty()) {   // (a pointer to no class -- a word, a byte -- has no fields: the bytes at the place)
-                const TypeP pt = type_of(pointer);
-                const auto* p = pt ? std::get_if<ir::PtrType>(&pt->body) : nullptr;
-                if (p != nullptr && p->to && (std::holds_alternative<ir::PrimType>(p->to->body) || std::holds_alternative<ir::VoidType>(p->to->body))) return raw();
+            const auto known = class_by_name_.find(of);
+            if (of.empty() || known == class_by_name_.end()) {   // (a pointer to no class -- a word, a byte -- has no fields: the bytes at the place)
+                const auto to_word = [&](const TypeP& pt) {
+                    const auto* p = pt ? std::get_if<ir::PtrType>(&pt->body) : nullptr;
+                    return p != nullptr && p->to && (std::holds_alternative<ir::PrimType>(p->to->body) || std::holds_alternative<ir::VoidType>(p->to->body) || is_scalar_class(p->to));
+                };
+                if (to_word(type_of(pointer)) || to_word(pointer->type)) return raw();
                 return std::nullopt;
             }
             const auto it = class_by_name_.find(of);
