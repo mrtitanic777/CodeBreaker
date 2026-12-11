@@ -116,27 +116,14 @@ struct Cpp17Unit {
     OrderedMap<std::string, std::pair<std::int64_t, std::int64_t>> spans;
 };
 
-// A module's C text, and the assembly of what stayed assembly: {function name: its assembly}.
-struct ModuleText {
-    std::string text;
-    OrderedMap<std::string, std::string> assembly;
-};
+// A module's C text, a definition's heading and parameters, a call's arguments as written (translate/backends/c/facts.hpp).
+using ModuleText = ctree::ModuleText;
+using Definition = ctree::Definition;
+using ArgumentList = ctree::ArgumentList;
 
 // What a 32-bit function's document names, and one read through a parameter (translate/backends/c/facts.hpp).
 using ModuleNames = ctree::ModuleNames;
 using StructAccess = ctree::StructAccess;
-
-// An older-style definition: its heading and its parameters as (name, type).
-struct Definition {
-    std::string heading;
-    std::vector<std::pair<std::string, std::string>> parameters;
-};
-
-// The arguments of a call as written, and the index just after its `)`.
-struct ArgumentList {
-    std::vector<std::string> arguments;
-    std::int64_t end = 0;
-};
 
 // The schema check: whether the document is L2, and if not why.
 struct Validation {
@@ -160,6 +147,7 @@ struct StandIn {
                                            const OrderedMap<std::string, bool>& frames) const;
     virtual std::optional<std::vector<std::string>> seg_layout(const OrderedMap<std::int64_t, std::string>& fields) const;
     virtual std::string signature(const Json& doc) const;
+    virtual std::string type_text(const Json& type, std::string_view name, bool far) const;
     virtual std::optional<std::int64_t> takes32(std::string_view heading) const;
     virtual ModuleNames module_names32(const Json& doc) const;
     virtual std::set<std::string> type_names(const Json& doc) const;

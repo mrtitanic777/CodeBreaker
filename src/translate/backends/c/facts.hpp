@@ -88,6 +88,24 @@ struct StructAccess {
     std::int64_t offset = 0;
 };
 
+// A module's C text, and the assembly of what stayed assembly: {function name: its assembly}.
+struct ModuleText {
+    std::string text;
+    OrderedMap<std::string, std::string> assembly;
+};
+
+// An older-style definition: its heading and its parameters as (name, type).
+struct Definition {
+    std::string heading;
+    std::vector<std::pair<std::string, std::string>> parameters;
+};
+
+// The arguments of a call as written, and the index just after its `)`.
+struct ArgumentList {
+    std::vector<std::string> arguments;
+    std::int64_t end = 0;
+};
+
 enum class Lane { flat32, win16, powerpc };
 
 // What the module says of the function. The pointers are the module's (held by the caller for the call): its names and the

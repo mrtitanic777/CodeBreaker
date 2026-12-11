@@ -755,4 +755,117 @@ std::optional<std::int64_t> takes_of(const std::string& heading) {
     });
 }
 
+// ---- the C text of a node, a type and a module, and of C text, typed ----------------------------------------------------------
+
+namespace {
+
+// L2's JSON as the tree's reader wants it: what json_of says of the library's values, said of the JSON itself (an inline
+// fragment's assembly given as its lines is the text, joined; a function type written by hand without its parameters or
+// result says them).
+Json said(const Json& j) {
+    if (j.is_array()) {
+        Json out = Json::array();
+        for (const Json& x : j) out.push_back(said(x));
+        return out;
+    }
+    if (!j.is_object()) return j;
+    Json out = Json::object();
+    for (const auto& [k, x] : j.items()) out[k] = said(x);
+    const auto node = j.find("node");
+    const bool has_node = node != j.end();
+    if (has_node && *node == "MachineFragment" && j.contains("asm") && j["asm"].is_array()) {
+        std::string text;
+        for (const Json& line : j["asm"]) {
+            if (!text.empty()) text += "\n";
+            text += line.is_string() ? line.get<std::string>() : line.dump();
+        }
+        out["asm"] = text;
+    }
+    if (!has_node && j.value("kind", "") == "fn") {
+        if (!out.contains("params")) out["params"] = Json::array();
+        if (!out.contains("result")) out["result"] = Json::object();
+    }
+    return out;
+}
+
+// A node's text written by `write` from its tree, made here for the call.
+template <class F>
+std::string written(const Json& node, F&& write) {
+    return deep([&] {
+        Arena arena;
+        return write(X::node(l2::from_json(arena, said(node))));
+    });
+}
+
+}  // namespace
+
+std::string expression(const Json& node) {
+    return written(node, [](const X& e) { return ctree::expr(e); });
+}
+
+std::string branch_condition(const Json& node, bool inner) {
+    return written(node, [inner](const X& e) { return ctree::condition(e, inner); });
+}
+
+std::string fragment_of(const Json& node) {
+    return written(node, [](const X& e) { return ctree::fragment(e); });
+}
+
+std::string type_of(const Json& type, const std::string& name, bool far) {
+    return guarded([&] {
+        const ir::TypeP t = l2::type_from_json(said(type));
+        return ctree::type_text(t.get(), name, far);
+    });
+}
+
+ModuleText module_of(const Json& doc, std::span<const std::string> moved) {
+    return deep([&] {
+        Arena arena;
+        V names = V::list();
+        for (const std::string& m : moved) names.append(V(m));
+        const V r = ctree::module(X::node(l2::from_json(arena, said(doc))), names);
+        ModuleText out;
+        out.text = text_or_empty(r.seq().at(0));
+        for (const auto& [name, assembly] : r.seq().at(1).items()) out.assembly.insert_or_assign(text_or_empty(name), text_or_empty(assembly));
+        return out;
+    });
+}
+
+ArgumentList call_arguments(const std::string& text, std::int64_t open_paren) {
+    return guarded([&] {
+        const V r = ctree::arguments_at(text, open_paren);
+        return ArgumentList{text_list_of(r.seq().at(0)), r.seq().at(1).as_int()};
+    });
+}
+
+std::optional<std::int64_t> stack_words(const std::string& type) {
+    return guarded([&]() -> std::optional<std::int64_t> {
+        const V r = ctree::words_of(type);
+        if (r.is_none()) return std::nullopt;
+        return r.as_int();
+    });
+}
+
+std::optional<Definition> definition_of(const std::string& text) {
+    return guarded([&]() -> std::optional<Definition> {
+        const V r = ctree::parameters(text);
+        if (r.is_none()) return std::nullopt;
+        Definition out;
+        out.heading = text_or_empty(r.seq().at(0));
+        for (const V& p : r.seq().at(1).seq()) out.parameters.emplace_back(text_or_empty(p.seq().at(0)), text_or_empty(p.seq().at(1)));
+        return out;
+    });
+}
+
+std::optional<std::int64_t> argument_stack_words(const std::string& argument, const Json& types) {
+    return guarded([&]() -> std::optional<std::int64_t> {
+        V given = V::dict();
+        if (types.is_object())
+            for (const auto& [name, type] : types.items()) given.set(V(name), V(type.is_string() ? type.get<std::string>() : type.dump()));
+        const V r = ctree::argument_words(argument, given);
+        if (r.is_none()) return std::nullopt;
+        return r.as_int();
+    });
+}
+
 }  // namespace cb::translate::ctree

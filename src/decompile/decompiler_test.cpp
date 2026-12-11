@@ -80,18 +80,17 @@ int dt_call(const char* name, const char* arguments, std::size_t length, char** 
         facts["interrupts"] = Json{{"$s", Json::array({Json{{"$t", Json::array({0x21, Json{{"$t", Json::array({"ax", "bx"})}}})}}})}};
         return dt_answer(0, Json::array({"int " + n + "(void) { }", facts}), out, out_length);
     }
-    if (fn == "type_text") {
-        const Json& type = args.at(0);
-        const string kind = type.is_object() ? type.value("kind", "") : "";
-        const string var = args.at(1).get<string>();
-        const string base = kind == "i32" ? "int4" : kind == "ptr" ? "char __far *" : "int2";
-        return dt_answer(0, base + " " + var, out, out_length);
-    }
     return dt_answer(1, Json{{"type", "KeyError"}, {"message", "no such entry point " + fn}}, out, out_length);
 }
-// The typed `function` stood in for: as dt_call answers it.
+// The typed `function` stood in for (as dt_call answers it), and a type's text: an i32 is int4, a pointer `char __far *`,
+// the rest int2.
 struct DtTyped final : nl::StandIn {
     string function(const Json& doc, const cb::translate::ctree::Given& given, cb::translate::ctree::Left* left) const override;
+    string type_text(const Json& type, std::string_view name, bool) const override {
+        const string kind = type.is_object() ? type.value("kind", "") : "";
+        const string base = kind == "i32" ? "int4" : kind == "ptr" ? "char __far *" : "int2";
+        return base + " " + string(name);
+    }
 };
 string DtTyped::function(const Json& doc, const cb::translate::ctree::Given&, cb::translate::ctree::Left* left) const {
     const string n = doc.value("name", "");
