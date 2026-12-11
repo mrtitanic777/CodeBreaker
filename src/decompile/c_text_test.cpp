@@ -34,11 +34,9 @@ bool has(const string& text, const string& part) { return text.find(part) != str
 
 // ---- a stand-in for the L2 core library --------------------------------------------------------------------------------------
 
-// What the library says of the function documents of these tests, over its JSON: nothing (what they ask of it is typed, below).
-Json library_answer(const string&, const Json&) { return nullptr; }
-
-// ... and its typed entries: the names each document uses, what it calls ...; the module planners plan nothing, each
-// function's declaration is `name(void);`, a selector's structure is its fields one to a line (none when they overlap).
+// What the library says of the function documents of these tests: the names each document uses, what it calls ...; the module
+// planners plan nothing, each function's declaration is `name(void);`, a selector's structure is its fields one to a line (none
+// when they overlap).
 struct Typed final : nl::StandIn {
     nl::ModuleNames module_names32(const Json& doc) const override {
         const string function = doc.value("name", "");
@@ -80,21 +78,11 @@ struct Typed final : nl::StandIn {
     }
 };
 
-int fake_call(const char* name, const char* arguments, std::size_t length, char** out, std::size_t* out_length) {
-    const Json args = Json::parse(string(arguments, length));
-    const string answer = library_answer(name, args).dump();
-    *out = static_cast<char*>(std::malloc(answer.size() + 1));
-    std::memcpy(*out, answer.c_str(), answer.size() + 1);
-    *out_length = answer.size();
-    return 0;
-}
-void fake_free(char* text) { std::free(text); }
-
 // ---- a stand-in for the decompiler and the symbol tables ----------------------------------------------------------------------
 
 class Stand : public ct::Services {
 public:
-    Stand() : library_(&fake_call, &fake_free, std::make_shared<Typed>()) {}
+    Stand() : library_(std::make_shared<Typed>()) {}
 
     ct::Decompiled decompiled;
     ct::Decompiled16 decompiled16;

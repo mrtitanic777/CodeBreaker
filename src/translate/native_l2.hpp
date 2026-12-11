@@ -1,21 +1,16 @@
 // translate/native_l2.hpp -- the back ends on the typed tree (the C back end, translate/backends/c; the C++17 back end,
 // translate/backends/cpp17_tree) and the L2 core's round trip and schema check, as one typed client.
 //
-// Each entry point takes its arguments as a JSON array and answers a JSON value, in-process; `Library::builtin()` is the
-// program's own, and a test may stand in its own two functions (`Library(call, free)`). This is the one place that knows the
-// wire form. Everything else is typed: each entry point is a method, its arguments are what the entry reads, its result a
-// struct, its failure an exception.
+// Each back end is called in-process and typed: each entry is a method, its arguments what the back end reads (an L2 document
+// as the `Json` it is), its result a struct, its failure an exception. `Library::builtin()` is the program's own; a test may
+// stand in its own answers (`Library(std::make_shared<MyStandIn>())`, StandIn).
 //
 //     const Library lib = Library::builtin();
 //     std::string c = lib.function(doc, moved);                   // C text of one L2 function document
 //     ModuleNames names = lib.module_names32(doc);
 //
-// A document is L2 JSON (translate/l2.hpp writes and reads it as typed nodes; the entry points take it as the `Json` it
-// is). What JSON has no word for, the entries say tagged: a tuple as {"$t": [...]}, a set as {"$s": [...]}, a dict with keys
-// that are not text as {"$d": [[key, value], ...]}, a float that is not finite as {"$f": "nan"}. The facts a function is
-// written with and the plans the module planners answer are made of those (a record of text, numbers, tuples and dicts of
-// other keys per entry): they are passed and returned as `Json` with the tags as they are; everything with a fixed shape is
-// typed. An integer above the 64-bit range is not kept whole.
+// A document is L2 JSON (translate/l2.hpp writes and reads it as typed nodes). The facts a function is written with are
+// translate/backends/c/facts.hpp's (Given, Left); the plans the module planners answer are the back end's own documents, as text.
 //
 // Errors. A failure an entry reports is a LibraryError carrying its word for it (`type()`, one of `fault`'s: "missing", "bad
 // value", "wrong type", "out of range", "no such entry", "failed"); a node the C back end does not write is Declined (and
@@ -38,7 +33,9 @@
 #include "core/error.hpp"
 #include "core/json_fwd.hpp"
 #include "core/ordered_map.hpp"
+#include "translate/backends/c/entry.hpp"
 #include "translate/backends/c/facts.hpp"
+#include "translate/backends/cpp17_tree/entry.hpp"
 
 namespace cb::translate::ir {
 struct Node;
@@ -51,10 +48,7 @@ namespace cb::translate::native_l2 {
 // those nodes from that text. `at` is the node's place in handed_order; `what`: "text" (the expression written as `text`), "cast"
 // (the cast's type written as `text`), "gone" (the statement not written), "before" / "after" (a line written before or after the
 // statement); `node` the node's kind, as a check that the place is the same node.
-struct Handed {
-    std::size_t at = 0;
-    std::string what, node, text;
-};
+using Handed = ctree::Handed;
 
 // A function's tree as the C back end wrote it, and what it wrote otherwise than the tree spells it.
 struct Written {
@@ -67,7 +61,7 @@ struct Written {
 // document writes them).
 std::vector<translate::ir::Node*> handed_order(translate::ir::Node* function);
 
-// The words a LibraryError's type() says (answer_of puts the back ends' own words for them into these).
+// The words a LibraryError's type() says (the back ends' own words for them are put into these).
 namespace fault {
 inline constexpr std::string_view missing = "missing";            // a key or name the document should have had
 inline constexpr std::string_view bad_value = "bad value";        // a value of the right kind but not one it can take
@@ -110,11 +104,7 @@ public:
 
 // A module written by the C++17 back end: its header and source, and where each function's body is in the source: {function
 // name: (first line, last line)}, so a compiler's error can be pinned on it.
-struct Cpp17Unit {
-    std::string header;
-    std::string source;
-    OrderedMap<std::string, std::pair<std::int64_t, std::int64_t>> spans;
-};
+using Cpp17Unit = cpp17tree::Unit;
 
 // A module's C text, a definition's heading and parameters, a call's arguments as written (translate/backends/c/facts.hpp).
 using ModuleText = ctree::ModuleText;
@@ -133,14 +123,11 @@ struct Validation {
 
 // ---- the entry points -----------------------------------------------------------------------------------------------
 
-// A stand-in's entry point (a test's): the entry's name, its arguments; the answer in `out` (freed with FreeFn), 0 for success.
-using CallFn = int (*)(const char* name, const char* arguments, std::size_t length, char** out, std::size_t* out_length);
-using FreeFn = void (*)(char* result);
-// A stand-in's typed entries (a test's): the C back end's entries that take and answer typed values. Each it does not stand in
+// A stand-in's answers (a test's): the C back end's entries it answers in place of the back end. Each it does not stand in
 // for is refused (LibraryError "no such entry"); an error is thrown as the library throws one (Declined, LibraryError).
 struct StandIn {
     virtual ~StandIn() = default;
-    virtual std::string function(const Json& doc, const ctree::Given& given, ctree::Left* left) const;
+    virtual std::string function(const Json& doc, const ctree::Given* given, ctree::Left* left) const;
     virtual OrderedMap<std::string, std::string> prototypes(const std::vector<std::pair<std::string, const ctree::HeadingFacts*>>& headings) const;
     virtual ctree::Plans segment_plan(const ctree::SegmentPlanInput& in) const;
     virtual ctree::Plans caller_frame_plan(const OrderedMap<std::string, std::optional<std::string>>& reports,
@@ -156,34 +143,24 @@ struct StandIn {
     virtual std::set<std::string> flags(const Json& doc, const ctree::Given* given) const;
 };
 
-// A handle on the entry points; copies share it. A stand-in's calls are serialised.
+// A handle on the back ends; copies share it.
 class Library {
 public:
-    Library(CallFn call, FreeFn release, std::shared_ptr<const StandIn> typed = nullptr);
+    explicit Library(std::shared_ptr<const StandIn> stand_in = nullptr);
 
     // The program's own: the back ends and the L2 core, in-process.
     static Library builtin();
 
-    // One entry point, arguments already a JSON array and its answer as text: (status, text). Status 0 is success; any other
-    // is an error whose text is the JSON {"type", "message", "facts"?}.
-    std::pair<int, std::string> call_raw(std::string_view name, std::string_view arguments_json) const;
-    // (CB_L2_RECORD: each call kept with its answer; native_l2.cpp)
-    static void record(std::string_view fn, std::string_view arguments, int status, std::string_view answer);
-    // One entry point with its arguments -> the answer. LibraryError (or its subtypes) for an error status; when `facts` is
-    // given, the keys the entry wrote to it (also when it fails) are put in it.
-    Json call(std::string_view name, const Json& arguments, Json* facts = nullptr) const;
-    Json answer_of(std::string_view name, const std::pair<int, std::string>& raw, Json* facts) const;   // (call_raw's answer, read as call reads it)
-
     // ---- the C back end (backends/c) ----
 
     // C text of one function's L2 document. `moved`: the passes of the module's C text done on the tree; `far`: the names of
-    // the far pointers, when the decompiler's notes say; `facts`: what the function is written with, changed in place.
+    // the far pointers, when the decompiler's notes say.
     // `handed` (when given): what the writer wrote otherwise than the tree spells it, by node (Handed).
     std::string function(const Json& doc, std::span<const std::string> moved = {},
-                         const std::optional<std::set<std::string>>& far = std::nullopt, Json* facts = nullptr,
+                         const std::optional<std::set<std::string>>& far = std::nullopt,
                          std::vector<Handed>* handed = nullptr) const;
     // The same with the module's facts typed (translate/backends/c/facts.hpp): `left` (when given) receives what writing it left in
-    // them (the keys it wrote), typed. In-process only (not a stand-in's library); not kept by CB_L2_RECORD.
+    // them (the keys it wrote), typed.
     std::string function(const Json& doc, std::span<const std::string> moved, const ctree::Given& given, ctree::Left* left,
                          std::vector<Handed>* handed = nullptr) const;
     // A Module document: its functions as C, and what stayed assembly.

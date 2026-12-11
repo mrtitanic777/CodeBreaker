@@ -1,8 +1,8 @@
-// translate/backends/c/entry.hpp -- the C back end on the typed tree, answering its entry points in-process: the arguments as JSON
-// text, the answer as JSON text in the tagged form with its status; native_l2::Library hands such a call here. `function` and
-// `flags` also take the module's facts typed (facts.hpp) in place of their JSON argument, and `function` then answers typed.
+// translate/backends/c/entry.hpp -- the C back end on the typed tree, called typed: one function's C text (function_text) with the
+// module's facts given and left typed (facts.hpp), the questions asked of a function's document, the 16-bit module's planners, and the
+// C text of a node, a type or a module. native_l2::Library calls these; a failure is a Fault.
 //
-//     if (ctree::handles(fn)) auto [status, answer] = ctree::call(fn, arguments_json);
+//     const std::string text = ctree::function_text(doc_text, moved, std::nullopt, &given, &left, nullptr);
 #pragma once
 
 #include <cstddef>
@@ -21,23 +21,10 @@
 
 namespace cb::translate::ctree {
 
-// Whether `fn` is one of the C back end's entry points (function, flags, the module planners, the type queries, module, fragment,
-// expr, condition ...), not the C++17 back end's or the L2 core's.
-bool handles(std::string_view fn);
-
 // What the writer wrote otherwise than the tree spells it: at the `at`th node of the body's walk (native_l2::Handed).
 struct Handed {
     std::size_t at = 0;
     std::string what, node, text;
-};
-
-// The facts of a `function` or `flags` call given typed (their argument in the JSON is then null), and where `function`'s answer
-// goes: its C text, the facts it left, and (when its arguments ask) what it handed.
-struct Typed {
-    const Given* given = nullptr;
-    std::string* text = nullptr;
-    Left* left = nullptr;
-    std::vector<Handed>* handed = nullptr;
 };
 
 // An entry's failure, as the library names it ("Decline", "missing" ...): native_l2 throws it as its own (Declined, LibraryError).
@@ -57,7 +44,12 @@ Plans segment_plan(const SegmentPlanInput& in);
 Plans caller_frame_plan(const OrderedMap<std::string, std::optional<std::string>>& reports, const OrderedMap<std::string, bool>& frames);
 
 // The questions asked of one function's document, typed (a Fault when they fail). `doc` is the document's JSON text as the
-// library writes it: its tree is made once and kept while later calls bring the same text, as `call` keeps it.
+// library writes it: its tree is made once and kept while later calls bring the same text.
+// the function's C text: `moved` the passes of the module's C text done on the tree, `far` the far pointers' names (none: not
+// said), `given` its facts (null: none); `left` receives what writing it left in them, `handed` what the writer wrote otherwise than the
+// tree spells it, by node (each when given);
+std::string function_text(std::string_view doc, std::span<const std::string> moved, const std::optional<std::set<std::string>>& far,
+                          const Given* given, Left* left, std::vector<Handed>* handed);
 std::string signature(std::string_view doc);
 ModuleNames module_names32(std::string_view doc);
 std::set<std::string> type_names(std::string_view doc);
@@ -81,8 +73,9 @@ std::optional<std::int64_t> stack_words(const std::string& type);
 std::optional<Definition> definition_of(const std::string& text);
 std::optional<std::int64_t> argument_stack_words(const std::string& argument, const Json& types);
 
-// The call answered: {0, the answer} or {1, the error ({"type", "message", "facts"})}, the answer JSON in the tagged form. With
-// `typed`, a `function` call's answer on success is in *typed (the answer's text is then empty).
-std::pair<int, std::string> call(std::string_view fn, std::string_view arguments_json, const Typed* typed = nullptr);
+// The back end asked over JSON, as the case corpus (translate/testdata/c_backend_cases.json) recorded it: the entry's name (function,
+// flags, describe, expr ...), its arguments as a JSON array in the tagged form; {0, the answer} or {1, the error ({"type", "message",
+// "facts"})}, the answer in the tagged form. The corpus's replay asks it (translate/native_l2_cases_test.cpp); nothing else does.
+std::pair<int, std::string> call(std::string_view fn, std::string_view arguments_json);
 
 }  // namespace cb::translate::ctree

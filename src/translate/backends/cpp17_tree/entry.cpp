@@ -1,9 +1,9 @@
-// translate/backends/cpp17_tree/entry.cpp -- the library's C++17 entry points answered by the C++17 back end on the typed tree
-// (entry.hpp): the arguments read as the library reads them (its JSON reader, its tagged form), each unit's document made a tree
-// (l2::from_json), the answer written by the library's own writer, a failure answered as the library answers it.
+// translate/backends/cpp17_tree/entry.cpp -- the C++17 back end called typed (entry.hpp): each unit's document made a tree
+// (l2::from_json), the answer read from the back end's values, a failure thrown as a Fault.
 #include "translate/backends/cpp17_tree/entry.hpp"
 
 #include <cstdint>
+#include <exception>
 #include <optional>
 #include <string>
 #include <vector>
@@ -28,98 +28,52 @@ namespace cb::translate::cpp17tree {
 
 namespace {
 
-const V& arg(const V& args, size_t n) { return n < args.size() ? args[n] : py::NONE; }
-
-// A document as the JSON it was (the library's reader made it values; the tree's reader reads JSON).
-Json json_of(const V& v) {
-    switch (v.k) {
-        case py::K::None: return Json(nullptr);
-        case py::K::Bool: return Json(v.b);
-        case py::K::Int: return v.u64 ? Json(static_cast<std::uint64_t>(v.i)) : Json(static_cast<std::int64_t>(v.i));
-        case py::K::Float: return Json(v.f);
-        case py::K::Str: return Json(v.str());
-        case py::K::List:
-        case py::K::Tuple:
-        case py::K::Set: {
-            Json out = Json::array();
-            auto& items = out.get_ref<Json::array_t&>();
-            items.reserve(v.seq().size());
-            for (const V& x : v.seq()) items.push_back(json_of(x));
-            return out;
+// The back end called on a large stack (it recurses as the Python did: core/big_stack.hpp), its failure thrown here as a Fault.
+template <class F>
+auto deep(F&& f) -> decltype(f()) {
+    std::optional<decltype(f())> out;
+    std::exception_ptr failed;
+    run_on_big_stack([&] {
+        try {
+            out.emplace(f());
+        } catch (Decline& e) {
+            failed = std::make_exception_ptr(Fault("Cpp17Decline", e.what()));
+        } catch (py::PyError& e) {
+            failed = std::make_exception_ptr(Fault(e.type, e.what()));
+        } catch (std::exception& e) {
+            failed = std::make_exception_ptr(Fault("failed", std::string("native: ") + e.what()));
         }
-        case py::K::Dict: {
-            Json out = Json::object();
-            auto& members = out.get_ref<Json::object_t&>();   // (the keys are a dict's: each once, in order -- no lookup)
-            members.reserve(v.items().size());
-            for (const auto& [k, x] : v.items()) members.emplace_back(k.is_str() ? k.str() : py::str_of(k), json_of(x));
-            return out;
-        }
-    }
-    return Json(nullptr);
+    });
+    if (failed) std::rethrow_exception(failed);
+    return std::move(*out);
 }
 
-// The tree of a unit's document, made in the call's arena.
-NodeP tree_of(Arena& arena, const V& doc) { return l2::from_json(arena, json_of(doc)); }
-
-V dispatch(const std::string& fn, const V& args, Arena& arena) {
-    Made made(arena);
-    if (fn == "cpp17_unit")
-        return write_unit(tree_of(arena, arg(args, 0)), py::truthy(arg(args, 1)) ? arg(args, 1).str() : std::string());
-    if (fn == "cpp17_program") {
-        std::vector<NodeP> units;
-        for (const V& d : arg(args, 0).seq()) units.push_back(tree_of(arena, d));
-        return V(program(units, arg(args, 1)));
-    }
-    py::raise("no such entry", "the C++17 back end has no entry " + fn);
-}
-
-struct Call {
-    std::string fn, in;
-    std::string out;
-    int status = 0;
-};
-
-V error_answer(const std::string& type, const std::string& message) {
-    V err = V::dict();
-    err.set("type", V(type));
-    err.set("message", V(message));
-    err.set("facts", V::dict());
-    return err;
-}
-
-void run(Call* c) {
-    try {
-        Arena arena;
-        const V args = py::json_parse(c->in, true);
-        V result = dispatch(c->fn, args, arena);
-        c->out = py::json_tagged(result);
-        c->status = 0;
-        return;
-    } catch (Decline& e) {
-        c->out = py::json_tagged(error_answer("Cpp17Decline", e.what()));
-    } catch (py::PyError& e) {
-        c->out = py::json_tagged(error_answer(e.type, e.what()));
-    } catch (std::exception& e) {
-        c->out = py::json_tagged(error_answer("failed", std::string("native: ") + e.what()));
-    }
-    c->status = 1;
-}
-
-// A large stack for the writer (it recurses as the Python did): core/big_stack.hpp, on a fiber made for the call.
-void run_deep(Call* c) {
-    run_on_big_stack([c] { run(c); });
-}
+std::string text_or_empty(const V& v) { return v.is_str() ? v.str() : std::string(); }
 
 }  // namespace
 
-bool handles(std::string_view fn) { return fn == "cpp17_unit" || fn == "cpp17_program"; }
+Unit unit(const Json& doc, std::string_view api_maps) {
+    return deep([&] {
+        Arena arena;
+        Made made(arena);
+        const V r = write_unit(l2::from_json(arena, doc), std::string(api_maps));
+        Unit out;
+        out.header = text_or_empty(r.seq().at(0));
+        out.source = text_or_empty(r.seq().at(1));
+        for (const auto& [name, span] : r.seq().at(2).items())
+            out.spans.insert_or_assign(text_or_empty(name), std::make_pair(span.seq().at(0).as_int(), span.seq().at(1).as_int()));
+        return out;
+    });
+}
 
-std::pair<int, std::string> call(std::string_view fn, std::string_view arguments_json) {
-    Call c;
-    c.fn = std::string(fn);
-    c.in = std::string(arguments_json);
-    run_deep(&c);
-    return {c.status, std::move(c.out)};
+std::string whole_program(std::span<const Json> units, const std::optional<std::string>& main) {
+    return deep([&] {
+        Arena arena;
+        Made made(arena);
+        std::vector<NodeP> trees;
+        for (const Json& d : units) trees.push_back(l2::from_json(arena, d));
+        return program(trees, main ? V(*main) : V());
+    });
 }
 
 }  // namespace cb::translate::cpp17tree

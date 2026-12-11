@@ -1,9 +1,9 @@
 // Tests of the typed client of the L2 core library. The library itself (translate/l2, linked in) has its own tests
-// (l2_tests, cpp17_tests); these check what this client adds -- the protocol, the answers' shapes, the errors -- on inputs
+// (l2_tests, cpp17_tests); these check what this client adds -- the answers' shapes, the errors -- on inputs
 // whose answers are the C back end's rules (PrintC's: a rule per case).
 //
-// Design notes: the library's errors are LibraryError (Declined, Cpp17Declined) carrying the library's own word; the arguments'
-// tagged forms ({"$t"}, {"$s"}, {"$d"}) are passed as the Json they are; the schema is told to the library once per distinct text.
+// Design notes: the library's errors are LibraryError (Declined, Cpp17Declined) carrying the back end's own word; the facts a
+// function is written with are typed (Given, Left); the schema is read once per distinct text.
 #include "core/dynlib.hpp"
 #include "translate/native_l2.hpp"
 
@@ -185,13 +185,14 @@ CB_TEST("translate.native_l2.passes_moved_onto_the_tree", [] {
 CB_TEST("translate.native_l2.facts_come_back", [] {
     const nl::Library* lib = library();
     if (lib == nullptr) return;
-    Json facts = Json::object();
     const Json doc = function_doc(Json::array({Json{{"node", "Return"}, {"expr", lit(0)}}}));
-    const std::string text = lib->function(doc, {}, std::nullopt, &facts);
+    const cb::translate::ctree::Given given;
+    cb::translate::ctree::Left left;
+    const std::string text = lib->function(doc, {}, given, &left);
     CB_CHECK(text.starts_with("int2"));
-    CB_CHECK(facts.is_object());
-    // asked for again with the facts it gave: the same text
-    CB_CHECK_EQ(lib->function(doc, {}, std::nullopt, &facts), text);
+    CB_CHECK(left.declared.has_value());   // (what it declared the function as)
+    // asked for again: the same text
+    CB_CHECK_EQ(lib->function(doc, {}, given, nullptr), text);
 });
 
 CB_TEST("translate.native_l2.declines_and_errors", [] {
@@ -216,7 +217,8 @@ CB_TEST("translate.native_l2.declines_and_errors", [] {
         CB_CHECK(!e.type().empty());
     }
     CB_CHECK(failed);
-    CB_CHECK_THROWS_AS(nl::LibraryError, lib->call("no_such_entry", Json::array()));
+    // a stand-in refuses what it does not answer
+    CB_CHECK_THROWS_AS(nl::LibraryError, nl::Library(std::make_shared<nl::StandIn>()).signature(lambda));
 });
 
 CB_TEST("translate.native_l2.small_entries", [] {
@@ -299,42 +301,6 @@ CB_TEST("translate.native_l2.module_entries", [] {
     // a fragment as the C of its module holds it
     CB_CHECK_EQ(lib->fragment(parse(R"({"node":"MachineFragment","name":"g","syntax":"masm","asm":"mov ax, 1"})")),
                 std::string("/* g: kept as its instructions --  */\n"));
-});
-
-// A recording of the library's calls (CB_L2_RECORD's files, in the folder CB_L2_REPLAY names) asked again: every answer is the one
-// recorded. Run before a back end moves, it says the recording is an oracle (the library answers the same thing twice); run after, it
-// holds the moved back end to it (docs/design/engines.md, item 1). Without CB_L2_REPLAY there is nothing to replay.
-CB_TEST("translate.native_l2.a_recording_replays_answer_for_answer", [] {
-    const std::string folder = cb::testing::opt_in("CB_L2_REPLAY", "the folder of recorded library calls");
-    const nl::Library* lib = library();
-    CB_CHECK(lib != nullptr);
-    if (lib == nullptr) return;
-    std::size_t calls = 0, same = 0;
-    std::map<std::string, std::size_t> differing;
-    std::string first;
-    for (const auto& entry : std::filesystem::directory_iterator(cb::fs::from_text(folder))) {
-        if (entry.path().extension() != ".jsonl") continue;
-        std::ifstream in(entry.path(), std::ios::binary);
-        std::string line;
-        while (std::getline(in, line)) {
-            if (line.empty()) continue;
-            const Json r = cb::json::parse(line);
-            const std::string fn = r.at("fn").get<std::string>();
-            const auto [status, answer] = lib->call_raw(fn, r.at("args").get<std::string>());
-            ++calls;
-            if (status == r.at("status").get<int>() && answer == r.at("answer").get<std::string>()) {
-                ++same;
-                continue;
-            }
-            ++differing[fn];
-            if (first.empty()) first = fn + ": " + answer.substr(0, 300) + "\n  recorded: " + r.at("answer").get<std::string>().substr(0, 300);
-        }
-    }
-    std::cout << calls << " calls replayed, " << same << " answered as recorded\n";
-    for (const auto& [fn, n] : differing) std::cout << "  " << fn << ": " << n << " differ\n";
-    if (!first.empty()) std::cout << "  first: " << first << "\n";
-    CB_CHECK(calls > 0);
-    CB_CHECK_EQ(same, calls);
 });
 
 // The schema and the typed tree agree on what a lowered bytecode states: documents the writer makes validate, and the schema refuses what
