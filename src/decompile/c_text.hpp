@@ -80,6 +80,7 @@ using Interrupt = translate::ctree::Interrupt;
 using Interrupts = translate::ctree::Interrupts;
 using Heading = translate::ctree::HeadingFacts;
 using NamesUsed = translate::ctree::NamesUsed;
+using CodeReads = translate::ctree::CodeReads;
 
 // The imports a 16-bit module's code uses for their value (describe's selector imports: made-up value -> import, how).
 using SelectorImports = std::map<Va, describe::SelectorImport>;
@@ -118,6 +119,7 @@ struct ModuleFacts {
     bool callee_pops = false;
     bool without_notes = false;                          // no notes above a function (the module's C)
     SelectorImports selector_values;                     // imports used for their value
+    std::map<std::int64_t, std::string> code_places;     // {node: the code segment's member written there} (code_segment_data)
     std::shared_ptr<const globals16::Table> ds_globals;  // the module's data-segment globals by name (globals16.hpp)
     std::shared_ptr<const globals16::Arrays> ds_arrays;  // ... and its arrays (g_0010[i])
     std::shared_ptr<const structs16::Structs> structs;   // the structures behind its tables of handles (structs16.hpp)
@@ -158,8 +160,9 @@ struct ModuleFacts {
     std::set<std::string> constants_named;               // 16-bit: the SDK's constants its calls are written with (m.h defines them)
     std::set<std::int64_t> data_bytes_named;             // 16-bit: the data segment's bytes its far addresses are written as (g_01e0; m.h defines them)
     std::optional<Heading> heading;
+    std::optional<CodeReads> code_reads;                 // 16-bit: what it found of its reads through CS
     // The documents the back end's planners answer and the module carries from one pass to the next, by key ("frame",
-    // "frame_slots", "segment_values", "code_places", "selector_renames", "code_reads"): JSON text in the library's form.
+    // "frame_slots", "segment_values", "selector_renames"): the back end's documents, as the text it wrote them.
     OrderedMap<std::string, std::string> plans;
     // The back end wrote it: flags() reads the facts it was given (otherwise none).
     bool left = false;

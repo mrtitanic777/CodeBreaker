@@ -9,12 +9,10 @@
 // that is such a place is written as the member's offset.
 #include <algorithm>
 #include <format>
-#include <nlohmann/json.hpp>
 
 #include "decompile/data.hpp"
 #include "core/error.hpp"
 #include "core/io.hpp"
-#include "core/json.hpp"
 #include "core/text.hpp"
 #include "decompile/c_text_internal.hpp"
 
@@ -91,55 +89,9 @@ std::string cd_rows(const std::vector<std::string>& items, std::size_t per) {
     return "\n    " + text::join(rows, ",\n    ") + "\n  ";
 }
 
-// ---- what writing a function found of its reads through CS (the back end's report, in the library's tagged JSON) -------------
-
-// A sequence as the library writes one: an array, or a tuple or set tagged as one.
-const Json& cd_seq(const Json& v) {
-    if (v.is_object()) {
-        if (v.contains("$t")) return v.at("$t");
-        if (v.contains("$s")) return v.at("$s");
-    }
-    return v;
-}
-
-// A dict with keys that are numbers, as the library writes one: {"$d": [[key, value], ...]}.
-std::vector<std::pair<std::int64_t, std::int64_t>> cd_int_pairs(const Json& v) {
-    std::vector<std::pair<std::int64_t, std::int64_t>> out;
-    if (v.is_object() && v.contains("$d")) {
-        for (const Json& kv : v.at("$d")) out.emplace_back(kv.at(0).get<std::int64_t>(), kv.at(1).get<std::int64_t>());
-    } else if (v.is_array()) {   // (a list of pairs: the tuples of `each`)
-        for (const Json& kv : v) out.emplace_back(cd_seq(kv).at(0).get<std::int64_t>(), cd_seq(kv).at(1).get<std::int64_t>());
-    }
-    return out;
-}
-
-struct CodeReads {
-    std::int64_t reads = 0;
-    std::vector<std::pair<std::int64_t, std::int64_t>> places;                          // {k: v}
-    std::vector<std::pair<std::string, std::pair<std::int64_t, std::int64_t>>> events;  // [(kind, (k, v))]
-    std::vector<std::string> unknown;
-    std::vector<std::vector<std::pair<std::int64_t, std::int64_t>>> each;
-    std::vector<std::string> unsafe;
-};
-
-CodeReads cd_parse_reads(const Json& report) {
-    CodeReads r;
-    r.reads = report.at("reads").get<std::int64_t>();
-    r.places = cd_int_pairs(report.at("places"));
-    for (const Json& e : cd_seq(report.at("events"))) {
-        const Json& kind = cd_seq(e).at(0);
-        const Json& place = cd_seq(cd_seq(e).at(1));
-        r.events.emplace_back(kind.get<std::string>(), std::make_pair(place.at(0).get<std::int64_t>(), place.at(1).get<std::int64_t>()));
-    }
-    for (const Json& u : cd_seq(report.at("unknown"))) r.unknown.push_back(u.get<std::string>());
-    for (const Json& g : cd_seq(report.at("each"))) r.each.push_back(cd_int_pairs(cd_seq(g)));
-    for (const Json& u : cd_seq(report.at("unsafe"))) r.unsafe.push_back(u.is_string() ? u.get<std::string>() : u.dump());
-    return r;
-}
-
 }  // namespace
 
-CodeData code_segment_data(const std::vector<std::pair<std::string, std::optional<std::string>>>& reports,
+CodeData code_segment_data(const std::vector<std::pair<std::string, const CodeReads*>>& reports,
                            const std::map<std::string, std::optional<SegOff>>& where, const describe::NeDescription& d,
                            const std::filesystem::path& module) {
     CodeData out;
@@ -151,10 +103,8 @@ CodeData code_segment_data(const std::vector<std::pair<std::string, std::optiona
     std::vector<Found> found;
     for (const auto& [name, report] : reports) {
         const auto w = where.find(name);
-        if (!report || w == where.end() || !w->second) continue;
-        const Json parsed = json::parse(*report);
-        if (parsed.is_null() || (parsed.is_object() && parsed.empty())) continue;
-        found.push_back({name, cd_parse_reads(parsed), w->second->seg});
+        if (report == nullptr || w == where.end() || !w->second) continue;
+        found.push_back({name, *report, w->second->seg});
     }
     if (found.empty()) return out;
     const formats::ne::Module ne = formats::ne::Module::open_file(module);
@@ -389,16 +339,15 @@ CodeData code_segment_data(const std::vector<std::pair<std::string, std::optiona
         out.decls.push_back("extern _Packed struct " + struct_name + " __based(__segname(\"_CODE\")) " + struct_name + ";");
         out.defs[sg] = "_Packed struct " + struct_name + " __based(__segname(\"_CODE\")) " + struct_name + " = {\n" + text::join(inits, ",\n") + "\n};\n";
         for (const Per& p : pers) {
-            Json written = Json::array();
+            std::map<std::int64_t, std::string> written;
             for (const auto& [k, place_of_k] : p.places) {
                 const std::int64_t v = place_of_k.second;
-                if (ok_place.contains(v)) written.push_back(Json::array({k, "(uint2)" + place(v)}));
+                if (ok_place.contains(v)) written.insert_or_assign(k, "(uint2)" + place(v));
             }
             if (written.empty()) continue;
-            const std::string plan = Json{{"code_places", Json{{"$d", written}}}}.dump();
             const auto have = std::find_if(out.plan.begin(), out.plan.end(), [&](const auto& pl) { return pl.first == p.name; });
-            if (have != out.plan.end()) have->second = plan;
-            else out.plan.emplace_back(p.name, plan);
+            if (have != out.plan.end()) have->second = std::move(written);
+            else out.plan.emplace_back(p.name, std::move(written));
         }
         report[sg].placed.assign(ok_place.begin(), ok_place.end());
         std::int64_t named = 0;

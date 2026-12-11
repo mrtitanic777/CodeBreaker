@@ -32,6 +32,7 @@ ctree::Given given_of(const ModuleFacts& m) {
         g.callee_pops = m.callee_pops;
         for (const auto& [value, import] : m.selector_values)
             g.selector_values.emplace(value, std::pair{import.symbol, std::string(import.use == describe::SelectorUse::Segment ? "segment" : "offset")});
+        g.code_places = m.code_places;
         g.plans = &m.plans;
     } else if (m.path == ModuleFacts::Path::PowerPc) {
         g.lane = ctree::Lane::powerpc;
@@ -72,6 +73,7 @@ void apply_left(ModuleFacts& base, ctree::Left&& left) {
     for (auto& [import, how] : left.selector_imports) base.selector_imports[import] = std::move(how);
     if (left.names) base.names = std::move(left.names);
     if (left.heading) base.heading = std::move(left.heading);
+    if (left.code_reads) base.code_reads = std::move(left.code_reads);
     // (the plans the back end made for the module to carry)
     for (const auto& [key, text] : left.plans) base.plans.insert_or_assign(key, text);
 }
