@@ -4,9 +4,12 @@
 #include "translate/capability.hpp"
 
 #include <algorithm>
+#include <array>
 #include <iostream>
+#include <optional>
 
 #include "core/fs.hpp"
+#include "core/parallel.hpp"
 #include "core/testing.hpp"
 #include "translate/translate_file.hpp"
 
@@ -158,14 +161,24 @@ CB_TEST("translate.capability.java_source_becomes_cpp17_and_csharp_when_both_pro
                                                          {"cpp17", "StreamKit"}, {"cpp17", "CollectionKit"}, {"cpp17", "LocalKit"}, {"cpp17", "LibraryKit"}, {"cpp17", "Library"},
                                                          {"c", "TryKit"}, {"cpp17", "TryKit"}, {"csharp", "TryKit"}, {"cpp17", "JumpKit"}, {"csharp", "JumpKit"}, {"c", "SwitchTry"}, {"csharp", "HeldKit"}, {"csharp", "AnonLibKit"}, {"c", "ClientKit"}, {"cpp17", "ClientKit"}, {"csharp", "ClientKit"}, {"c", "ReflectKit"}, {"cpp17", "ReflectKit"}, {"csharp", "ReflectKit"}, {"c", "DataKit"}, {"cpp17", "DataKit"}, {"csharp", "DataKit"}, {"c", "LibKit"}, {"cpp17", "LibKit"}, {"c", "AsListKit"}, {"cpp17", "AsListKit"}, {"c", "ToArrayKit"}, {"cpp17", "ToArrayKit"}, {"csharp", "ToArrayKit"}, {"c", "MapKeyKit"}, {"cpp17", "MapKeyKit"}, {"csharp", "MapKeyKit"}, {"c", "FormatKit"}, {"cpp17", "FormatKit"}, {"csharp", "FormatKit"}, {"csharp", "LibKit"}, {"c", "ExtKit"}, {"cpp17", "ExtKit"}, {"csharp", "ExtKit"}, {"c", "BoxStep"}, {"cpp17", "BoxStep"}, {"csharp", "BoxStep"}, {"c", "BoxKit"}, {"cpp17", "BoxKit"}, {"c", "JumpKit"}, {"c", "Printable"}, {"cpp17", "Printable"}, {"csharp", "Printable"}, {"c", "CollectionKit"}, {"c", "LocalKit"}, {"c", "LibraryKit"}, {"c", "Library"}};
     cb::fs::write_text(work / "Library.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/cpp03/modernlib/src/000_Library.java")));
-    for (const auto& [to, program] : cases) {
-        const cap::Path* path = cap::find_path("java", to);
-        CB_CHECK(path != nullptr);
-        if (path == nullptr || !cap::missing_tool(*path).empty()) continue;   // (no JDK, C++ compiler or .NET SDK here)
-        const std::string id = to;
-        const std::string run = id + "-" + program;
-        const tf::Result r = capt_run("java", id, work / (std::string(program) + ".java"), work / ("out-" + run), work / ("scratch-" + run));
-        if (r.verdict != tf::Verdict::Agrees) std::cerr << id << ": " << r.detail.substr(0, 1800) << std::endl;
+    // each program translated, built and run by both sides on its own (folders of its own), a few side by side; checked here after
+    constexpr std::size_t kCases = std::size(cases);
+    std::array<std::optional<tf::Result>, kCases> results;
+    for (const auto& [to, program] : cases) CB_CHECK(cap::find_path("java", to) != nullptr);
+    {
+        cb::parallel::ThreadPool pool(static_cast<std::size_t>(std::clamp(cb::parallel::workers() / 3, 1, 4)));
+        cb::parallel::parallel_for(pool, kCases, [&](std::size_t i) {
+            const auto& [to, program] = cases[i];
+            const cap::Path* path = cap::find_path("java", to);
+            if (path == nullptr || !cap::missing_tool(*path).empty()) return;   // (no JDK, C++ compiler or .NET SDK here)
+            const std::string run = std::string(to) + "-" + program;
+            results[i] = capt_run("java", to, work / (std::string(program) + ".java"), work / ("out-" + run), work / ("scratch-" + run));
+        });
+    }
+    for (std::size_t i = 0; i < kCases; ++i) {
+        if (!results[i]) continue;
+        const tf::Result& r = *results[i];
+        if (r.verdict != tf::Verdict::Agrees) std::cerr << cases[i].first << ": " << r.detail.substr(0, 1800) << std::endl;
         CB_CHECK(r.verdict == tf::Verdict::Agrees);
         CB_CHECK(!r.files.empty());
     }

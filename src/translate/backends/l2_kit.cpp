@@ -45,6 +45,10 @@ bool is_exception_name(const std::string& qname) {
     return false;
 }
 
+bool is_root_class(std::string_view qname) {
+    return qname == "java.lang.Object" || qname == "System.Object" || qname == "System.ValueType" || qname == "java.lang.Record";
+}
+
 const ir::Node* strip_paren(const ir::Node* node) {
     while (const auto* p = ir::get<ir::Paren>(node)) node = p->x;
     return node;

@@ -21,6 +21,7 @@ namespace {
 
 using l2_kit::decline, l2_kit::has_mod, l2_kit::class_type_of, l2_kit::prim_of, l2_kit::is_void, l2_kit::is_string,
       l2_kit::sanitized, l2_kit::library_exceptions, l2_kit::is_exception_name;   // (l2_kit.hpp)
+using l2_kit::each_class, l2_kit::is_root_class, l2_kit::inherit_exceptions;   // (l2_kit.hpp)
 
 // C operator precedence (higher binds tighter).
 constexpr int kAssign = 1, kCond = 2, kOr = 3, kAnd = 4, kBitOr = 5, kXor = 6, kBitAnd = 7, kEq = 8, kRel = 9, kShift = 10, kAdd = 11, kMul = 12, kUnary = 13, kPost = 14, kAtom = 15;
@@ -129,10 +130,7 @@ private:
             if (const auto* inner = ir::get<ir::ClassDecl>(m)) gather(*inner, lang);
     }
     void collect() {
-        for (ir::Node* node : units_)
-            if (const auto* u = ir::get<ir::Unit>(node))
-                for (ir::Node* t : u->types)
-                    if (const auto* c = ir::get<ir::ClassDecl>(t)) gather(*c, u->lang.value_or("java"));
+        each_class(units_, [&](const ir::ClassDecl& c, const std::string& lang) { gather(c, lang); });
         for (auto& [q, k] : classes_) {
             const auto* e = class_type_of(k.decl->extends);
             if (k.kind == "enum") {   // (an enum is a class of the program whose constants are made before main)
@@ -141,7 +139,7 @@ private:
             else if (e != nullptr && is_exception_name(e->name)) {
                 k.exc_base = exception_class(e->name);
                 exceptions_ = true;
-            } else if (e != nullptr && e->name != "java.lang.Object" && e->name != "System.Object" && e->name != "System.ValueType" && e->name != "java.lang.Record")
+            } else if (e != nullptr && !is_root_class(e->name))
                 decline("the class " + q + " extends the library class " + e->name);
             for (const ir::TypeP& i : k.decl->implements) {
                 const auto* ic = class_type_of(i);

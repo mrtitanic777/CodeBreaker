@@ -22,6 +22,7 @@ namespace cb::translate::backends::pascal_l2 {
 namespace {
 
 using l2_kit::decline, l2_kit::has_mod, l2_kit::class_type_of, l2_kit::prim_of;   // (l2_kit.hpp)
+using l2_kit::each_class, l2_kit::is_root_class, l2_kit::inherit_exceptions;   // (l2_kit.hpp)
 
 // Pascal operator precedence (higher binds tighter): relational, additive (+ - or xor), multiplicative (* / div mod and shl shr), unary (not -), atom.
 constexpr int kRel = 1, kAdd = 2, kMul = 3, kUnary = 4, kAtom = 5;
@@ -179,13 +180,7 @@ private:
     }
 
     void collect() {
-        for (ir::Node* node : units_) {
-            const auto* u = ir::get<ir::Unit>(node);
-            if (u == nullptr) continue;
-            const std::string lang = u->lang.value_or("java");
-            for (ir::Node* t : u->types)
-                if (const auto* c = ir::get<ir::ClassDecl>(t)) gather(*c, lang);
-        }
+        each_class(units_, [&](const ir::ClassDecl& c, const std::string& lang) { gather(c, lang); });
         for (auto& [q, k] : classes_) {
             const ir::ClassDecl& c = *k.decl;
             if (const auto* e = class_type_of(c.extends)) {
@@ -193,8 +188,7 @@ private:
                 else if (classes_.contains(e->name)) k.base_q = e->name;
                 else if (is_exception_name(e->name)) k.exception = true;
                 else if (!lib_exception_class(e->name).empty()) k.exception = true, k.lib_base = lib_exception_class(e->name), used_lib_exceptions_.insert(k.lib_base);
-                else if (e->name != "java.lang.Object" && e->name != "System.Object" && e->name != "java.lang.Enum" && e->name != "System.Enum" &&
-                         e->name != "System.ValueType" && e->name != "java.lang.Record")
+                else if (!is_root_class(e->name) && e->name != "java.lang.Enum" && e->name != "System.Enum")
                     decline("the class " + q + " extends the library class " + e->name + ", which has no Pascal form yet");
             }
             for (const ir::TypeP& i : c.implements) {
@@ -203,9 +197,7 @@ private:
                 else if (ic != nullptr) decline("the class " + q + " implements the library interface " + ic->name + ", which has no Pascal form yet");
             }
         }
-        for (auto& [q, k] : classes_)   // an exception class is one whose chain reaches a library exception
-            for (std::string b = k.base_q; !b.empty() && !k.exception; b = classes_.at(b).base_q)
-                if (classes_.at(b).exception) k.exception = true;
+        inherit_exceptions(classes_);   // (an exception class is one whose chain reaches a library exception)
     }
 
     const Cls* find_class(const std::string& q) const {

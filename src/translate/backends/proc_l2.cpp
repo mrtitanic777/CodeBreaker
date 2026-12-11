@@ -17,6 +17,7 @@ namespace cb::translate::backends::proc_l2 {
 namespace {
 
 using l2_kit::decline, l2_kit::has_mod, l2_kit::class_type_of, l2_kit::prim_of, l2_kit::is_void, l2_kit::is_string;   // (l2_kit.hpp)
+using l2_kit::each_class, l2_kit::is_root_class, l2_kit::inherit_exceptions;   // (l2_kit.hpp)
 
 struct Ex {
     std::string code;
@@ -515,7 +516,7 @@ fn cb_jfloat(cb_v: anytype) []const u8 {
         cls.decl = &c;
         cls.q = q;
         for (const char ch : q) cls.san += std::isalnum(static_cast<unsigned char>(ch)) ? ch : '_';
-        if (!enumeration && !cls.iface && e != nullptr && e->name != "java.lang.Object" && e->name != "System.Object" && e->name != "System.ValueType" && e->name != "java.lang.Record") cls.base = e->name;
+        if (!enumeration && !cls.iface && e != nullptr && !is_root_class(e->name)) cls.base = e->name;
         cls.enumeration = enumeration;
         cls.value = kind == "struct";
         for (const ir::Node* m : c.members) {

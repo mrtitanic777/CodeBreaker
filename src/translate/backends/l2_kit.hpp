@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -37,6 +38,29 @@ std::string sanitized(const std::string& qname);
 // that a catch tells them apart; and whether `qname` is one of them.
 const std::vector<std::pair<std::string, std::string>>& library_exceptions();
 bool is_exception_name(const std::string& qname);
+
+// A class every class extends without saying so: Java's Object and Record, .NET's Object and ValueType.
+bool is_root_class(std::string_view qname);
+
+// Each class declared in the units, with its unit's language (`fallback` where the unit names none), in the units' order.
+template <class Visit>
+void each_class(std::span<ir::Node* const> units, Visit&& visit, std::string_view fallback = "java") {
+    for (ir::Node* node : units)
+        if (const auto* u = ir::get<ir::Unit>(node)) {
+            const std::string lang = u->lang.value_or(std::string(fallback));
+            for (ir::Node* t : u->types)
+                if (const auto* c = ir::get<ir::ClassDecl>(t)) visit(*c, lang);
+        }
+}
+
+// A class whose chain of bases (`base_q`, "" at the top) reaches an exception class is one too (`exception`): for the back ends
+// that keep their classes in a map of qualified name -> a record with those two members.
+template <class Classes>
+void inherit_exceptions(Classes& classes) {
+    for (auto& [q, k] : classes)
+        for (std::string b = k.base_q; !b.empty() && !k.exception; b = classes.at(b).base_q)
+            if (classes.at(b).exception) k.exception = true;
+}
 
 // The expression inside any parentheses.
 const ir::Node* strip_paren(const ir::Node* node);
