@@ -61,6 +61,17 @@ struct PlannedStruct {
     std::map<std::int64_t, PlannedField> fields;   // {offset: field}
 };
 
+// What writing a 16-bit function found of its reads through CS: how many, the places its numbers stand for ({k: v}), the calls through
+// them ((kind, (k, v))), the names it could not follow, the (k, v) pairs each read came to, and why some are unsafe.
+struct CodeReads {
+    std::int64_t reads = 0;
+    std::vector<std::pair<std::int64_t, std::int64_t>> places;
+    std::vector<std::pair<std::string, std::pair<std::int64_t, std::int64_t>>> events;
+    std::vector<std::string> unknown;
+    std::vector<std::vector<std::pair<std::int64_t, std::int64_t>>> each;
+    std::vector<std::string> unsafe;
+};
+
 enum class Lane { flat32, win16, powerpc };
 
 // What the module says of the function. The pointers are the module's (held by the caller for the call): its names and the
@@ -84,6 +95,7 @@ struct Given {
     bool selector_structs = false;
     bool callee_pops = false;
     std::map<std::int64_t, std::pair<std::string, std::string>> selector_values;   // {made-up value: (import, "segment" | "offset")}
+    std::map<std::int64_t, std::string> code_places;     // {node: the code segment's member written there, "(uint2)member"}
 
     // --- both
     bool without_notes = false;
@@ -132,7 +144,8 @@ struct Left {
     std::map<std::string, std::string> selector_imports; // import -> "segment" | "offset"
     std::optional<NamesUsed> names;
     std::optional<HeadingFacts> heading;
-    OrderedMap<std::string, std::string> plans;          // "frame", "code_reads": the back end's documents, as text
+    std::optional<CodeReads> code_reads;                 // 16-bit
+    OrderedMap<std::string, std::string> plans;          // "frame": the back end's documents, as text
 };
 
 }  // namespace cb::translate::ctree

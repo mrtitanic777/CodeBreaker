@@ -150,6 +150,7 @@ struct Item16 {
     bool callee_pops = false;
     SelectorImports selector_values;
     OrderedMap<std::string, std::string> extra;   // what the module decided of it since ("frame_slots" ...): plans by key
+    std::map<std::int64_t, std::string> code_places;   // ... and where its numbers are the code segment's data
     std::shared_ptr<const globals16::Table> ds_globals;   // the module's data-segment globals by name
     std::shared_ptr<const globals16::Arrays> ds_arrays;   // ... and its arrays
     std::shared_ptr<const structs16::Structs> structs;    // ... and the structures behind its tables
@@ -190,6 +191,7 @@ Written16 w16_write(Services& services, const SegmentImages& images, const std::
     facts.without_notes = true;   // (the module's C: no notes above a function)
     facts.selector_values = item.selector_values;
     facts.plans = item.extra;
+    facts.code_places = item.code_places;
     facts.ds_globals = item.ds_globals;
     facts.ds_arrays = item.ds_arrays;
     facts.structs = item.structs;
@@ -302,6 +304,7 @@ struct Compile16 {
     std::map<std::string, std::set<std::string>> flags_of;
     std::map<std::string, ModuleFacts> found_of;
     translate::ctree::Plans plan;   // what the module decides for each function from what writing them all found
+    std::map<std::string, std::map<std::int64_t, std::string>> code_places;   // ... of its numbers that are code segment data
     internal::CodeData cd;
     SharedSelectorStructs shared;
     std::set<std::int64_t> data_bytes;   // (the data segment's bytes a far address was written as: g_01e0)
@@ -688,21 +691,19 @@ void Compile16::plan_code_data() {
     // ... and the data a function reads through CS from beside its code: by name, in its own code segment (backends/c._code_segment_reads
     // finds the numbers, code_segment_data lays it out)
     if (policy.code_data) {
-        std::vector<std::pair<std::string, std::optional<std::string>>> read_reports;
+        std::vector<std::pair<std::string, const CodeReads*>> read_reports;
         std::map<std::string, std::optional<SegOff>> where16;
         for (const auto& [va, name] : by_va) {
             const auto f = found_of.find(name);
-            const std::string* reads = f == found_of.end() ? nullptr : f->second.plans.find("code_reads");
-            read_reports.emplace_back(name, reads != nullptr ? std::optional<std::string>(*reads) : std::nullopt);
+            read_reports.emplace_back(name, f != found_of.end() && f->second.code_reads ? &*f->second.code_reads : nullptr);
             const auto place = d.where_map.find(va);
             where16[name] = place == d.where_map.end() ? std::nullopt : std::optional<SegOff>(place->second);
         }
         cd = internal::code_segment_data(read_reports, where16, d, module);
     }
-    for (const auto& [name, extra] : cd.plan) {   // (the code_places plan: its documents by key)
-        OrderedMap<std::string, std::string> by_key;
-        for (const auto& [key, value] : json::parse(extra).items()) by_key.insert_or_assign(key, value.dump());
-        plan_update(name, by_key);
+    for (const auto& [name, places] : cd.plan) {   // (the functions written again with them)
+        code_places[name] = places;
+        plan[name];
     }
 }
 
@@ -735,6 +736,8 @@ void Compile16::write_planned() {
         if (it == item_of.end()) continue;
         Item16 again = *it->second;
         again.extra.clear();
+        const auto places = code_places.find(name);
+        again.code_places = places != code_places.end() ? places->second : std::map<std::int64_t, std::string>();
         for (const auto& [key, value] : extra) again.extra.insert_or_assign(key, value);   // dict(shared, **extra)
         if (const auto notes = d.notes.find(name); notes != d.notes.end() && again.known) again.known->l2 = notes->second.l2;
         Written16 wr = w16_write(services, images, asm_images, again);

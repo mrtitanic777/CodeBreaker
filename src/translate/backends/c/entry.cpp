@@ -98,6 +98,11 @@ V given_value(const Given& g) {
         for (const auto& [value, import] : g.selector_values)
             values.set(V(static_cast<long long>(value)), V::tuple({V(import.first), V(import.second)}));
         w.set("selector_values", values);
+        if (!g.code_places.empty()) {
+            V places = V::dict();
+            for (const auto& [node, text] : g.code_places) places.set(V(static_cast<long long>(node)), V(text));
+            w.set("code_places", places);
+        }
     } else if (g.lane == Lane::powerpc) {
         w.set("lane", V("powerpc"));
         w.set("functions", text_set(g.functions));
@@ -195,9 +200,29 @@ Left left_of(const V& w) {
         h.fastcall = py::truthy(x.get("fastcall"));
         out.heading = std::move(h);
     }
-    // (the plans the back end made for the module to carry, in its own written form)
-    for (const char* key : {"frame", "code_reads"})
-        if (w.has(key)) out.plans.insert_or_assign(key, py::json_tagged(w.get(key)));
+    if (w.get("code_reads").is_dict()) {
+        const V& r = w.get("code_reads");
+        CodeReads c;
+        auto pair_of = [](const V& p) { return std::pair<std::int64_t, std::int64_t>(p.seq().at(0).as_int(), p.seq().at(1).as_int()); };
+        c.reads = r.get("reads").as_int();
+        if (r.get("places").is_dict())
+            for (const auto& [k, v] : r.get("places").items()) c.places.emplace_back(k.as_int(), v.as_int());
+        if (r.get("events").is_seq())
+            for (const V& e : r.get("events").seq()) c.events.emplace_back(text_or_empty(e.seq().at(0)), pair_of(e.seq().at(1)));
+        if (r.get("unknown").is_seq())
+            for (const V& u : r.get("unknown").seq()) c.unknown.push_back(text_or_empty(u));
+        if (r.get("each").is_seq())
+            for (const V& g : r.get("each").seq()) {
+                std::vector<std::pair<std::int64_t, std::int64_t>> got;
+                for (const V& p : g.seq()) got.push_back(pair_of(p));
+                c.each.push_back(std::move(got));
+            }
+        if (r.get("unsafe").is_seq())
+            for (const V& u : r.get("unsafe").seq()) c.unsafe.push_back(u.is_str() ? u.str() : py::json_tagged(u));
+        out.code_reads = std::move(c);
+    }
+    // (the plan the back end made for the module to carry, in its own written form)
+    if (w.has("frame")) out.plans.insert_or_assign("frame", py::json_tagged(w.get("frame")));
     return out;
 }
 

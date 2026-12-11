@@ -62,12 +62,12 @@ struct CodeData {
     std::vector<std::string> decls;
     std::map<std::int64_t, std::string> defs;
     std::map<std::int64_t, CodeSegmentReport> report;
-    std::vector<std::pair<std::string, std::string>> plan;   // {function: JSON text of {"code_places": {node: "(uint2)member"}}}
+    std::vector<std::pair<std::string, std::map<std::int64_t, std::string>>> plan;   // {function: {node: "(uint2)member"}}: its code_places
 };
 // Each number in the C that is a place in a code segment's data, read through CS, written as that place in the segment's
-// codebreaker_code_<n>: from what writing each function found (`reports` {function: the back end's code_reads facts, JSON text},
+// codebreaker_code_<n>: from what writing each function found (`reports` {function: what the back end found of its reads through CS (null: nothing)},
 // in address order; `where` {function: (segment, offset)}).
-CodeData code_segment_data(const std::vector<std::pair<std::string, std::optional<std::string>>>& reports,
+CodeData code_segment_data(const std::vector<std::pair<std::string, const CodeReads*>>& reports,
                            const std::map<std::string, std::optional<SegOff>>& where, const describe::NeDescription& d,
                            const std::filesystem::path& module);
 // {segment: [(offset, segment whose selector the loader puts there)]}: the module's own selector fix-ups (a selector, or the
