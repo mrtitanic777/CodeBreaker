@@ -141,13 +141,13 @@ std::pair<int, std::string> core_call(const std::string& fn, std::string_view ar
 struct Library::Impl {
     CallFn call = nullptr;         // a stand-in's (a test's); null: the back ends in this program
     FreeFn release = nullptr;
-    FunctionFn function = nullptr;   // a stand-in's typed `function`
+    std::shared_ptr<const StandIn> typed;   // a stand-in's typed entries
     std::mutex lock;
     std::string schema;            // the schema set_schema was last told
 };
 
-Library::Library(CallFn call, FreeFn release, FunctionFn function) : impl_(std::make_shared<Impl>()) {
-    impl_->function = function;
+Library::Library(CallFn call, FreeFn release, std::shared_ptr<const StandIn> typed) : impl_(std::make_shared<Impl>()) {
+    impl_->typed = std::move(typed);
     impl_->call = call;
     impl_->release = release;
 }
@@ -275,7 +275,7 @@ std::string Library::function(const Json& doc, std::span<const std::string> move
 
 std::string Library::function(const Json& doc, std::span<const std::string> moved, const ctree::Given& given, ctree::Left* left,
                               std::vector<Handed>* handed) const {
-    if (impl_->function != nullptr) return impl_->function(doc, given, left);
+    if (impl_->typed) return impl_->typed->function(doc, given, left);
     if (impl_->call != nullptr) throw LibraryError(std::string(fault::failed), "the module's facts typed are for the back ends in this program");
     // [doc, moved, null, null(, true)] as `function` writes it, the facts given typed beside the text
     std::string text = "[";
@@ -374,31 +374,59 @@ std::vector<StructAccess> Library::struct_accesses(const Json& doc, std::string_
     return out;
 }
 
-OrderedMap<std::string, std::string> Library::prototypes(const Json& headings, std::span<const std::string> order) const {
-    const Json r = call("prototypes", Json::array({headings, strings_json(order)}));
-    OrderedMap<std::string, std::string> out;
-    for (const auto& [name, declaration] : r.items()) out.insert_or_assign(name, text_of(declaration));
-    return out;
+// ---- a stand-in's typed entries, and the planners typed ---------------------------------------------------------------------
+
+namespace {
+[[noreturn]] void not_stood_in(std::string_view entry) {
+    throw LibraryError(std::string(fault::no_entry), "the stand-in has no entry " + std::string(entry));
 }
 
-Json Library::segment_plan(const Json& functions, const Json& near, const Json& where, const Json& sites,
-                           std::span<const std::int64_t> code_segments, const Json& data_segment, const Json& other_data,
-                           const Json& first_selector) const {
-    Json code = Json::array();
-    for (std::int64_t n : code_segments) code.push_back(n);
-    return call("segment_plan", Json::array({functions, near, where, sites, code, data_segment, other_data, first_selector}));
+// The back end's planner called, its failure thrown as the library's (Declined, LibraryError).
+template <class F>
+auto planner(F&& f) -> decltype(f()) {
+    try {
+        return f();
+    } catch (const ctree::Fault& e) {
+        if (e.type == "Decline") throw Declined(e.what());
+        throw LibraryError(fault_word(e.type), e.what());
+    }
+}
+}  // namespace
+
+std::string StandIn::function(const Json&, const ctree::Given&, ctree::Left*) const { not_stood_in("function"); }
+OrderedMap<std::string, std::string> StandIn::prototypes(const std::vector<std::pair<std::string, const ctree::HeadingFacts*>>&) const {
+    not_stood_in("prototypes");
+}
+ctree::Plans StandIn::segment_plan(const ctree::SegmentPlanInput&) const { not_stood_in("segment_plan"); }
+ctree::Plans StandIn::caller_frame_plan(const OrderedMap<std::string, std::optional<std::string>>&, const OrderedMap<std::string, bool>&) const {
+    not_stood_in("caller_frame_plan");
+}
+std::optional<std::vector<std::string>> StandIn::seg_layout(const OrderedMap<std::int64_t, std::string>&) const { not_stood_in("seg_layout"); }
+
+OrderedMap<std::string, std::string> Library::prototypes(const std::vector<std::pair<std::string, const ctree::HeadingFacts*>>& headings) const {
+    if (impl_->typed) return impl_->typed->prototypes(headings);
+    if (impl_->call != nullptr) not_stood_in("prototypes");
+    return planner([&] { return ctree::prototypes(headings); });
 }
 
-Json Library::caller_frame_plan(const Json& reports, const Json& frames) const {
-    return call("caller_frame_plan", Json::array({reports, frames}));
+ctree::Plans Library::segment_plan(const ctree::SegmentPlanInput& in) const {
+    if (impl_->typed) return impl_->typed->segment_plan(in);
+    if (impl_->call != nullptr) not_stood_in("segment_plan");
+    return planner([&] { return ctree::segment_plan(in); });
+}
+
+ctree::Plans Library::caller_frame_plan(const OrderedMap<std::string, std::optional<std::string>>& reports, const OrderedMap<std::string, bool>& frames) const {
+    if (impl_->typed) return impl_->typed->caller_frame_plan(reports, frames);
+    if (impl_->call != nullptr) not_stood_in("caller_frame_plan");
+    return planner([&] { return ctree::caller_frame_plan(reports, frames); });
 }
 
 std::optional<std::vector<std::string>> Library::seg_layout(const OrderedMap<std::int64_t, std::string>& fields) const {
-    Json pairs = Json::array();
-    for (const auto& [offset, type] : fields) pairs.push_back(Json::array({offset, type}));
-    const Json r = call("seg_layout", Json::array({Json{{"$d", std::move(pairs)}}}));
-    if (r.is_null()) return std::nullopt;
-    return string_list(r);
+    if (impl_->typed) return impl_->typed->seg_layout(fields);
+    if (impl_->call != nullptr) not_stood_in("seg_layout");
+    std::vector<std::pair<std::int64_t, std::string>> pairs;
+    for (const auto& [offset, type] : fields) pairs.emplace_back(offset, type);
+    return planner([&] { return ctree::seg_layout(pairs); });
 }
 
 ArgumentList Library::arguments_at(std::string_view text, std::int64_t open_paren) const {

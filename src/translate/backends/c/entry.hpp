@@ -6,6 +6,9 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -33,6 +36,22 @@ struct Typed {
     Left* left = nullptr;
     std::vector<Handed>* handed = nullptr;
 };
+
+// An entry's failure, as the library names it ("Decline", "missing" ...): native_l2 throws it as its own (Declined, LibraryError).
+struct Fault : std::runtime_error {
+    std::string type;
+    Fault(std::string t, const std::string& message) : std::runtime_error(message), type(std::move(t)) {}
+};
+
+// The 16-bit module's planners, typed (a Fault when they fail):
+// the fields of a segment's structure laid out as its declaration's lines (none when they overlap);
+std::optional<std::vector<std::string>> seg_layout(const std::vector<std::pair<std::int64_t, std::string>>& fields);
+// the declarations the module's functions agree on, from each one's heading (null: none), in the module's order;
+OrderedMap<std::string, std::string> prototypes(const std::vector<std::pair<std::string, const HeadingFacts*>>& headings);
+// what each function is given of the module's segments as values: the plans by function, the back end's own documents (as text).
+Plans segment_plan(const SegmentPlanInput& in);
+// helpers that work in their caller's frame: from each function's "frame" report (its text; null: none) and whether it keeps a frame.
+Plans caller_frame_plan(const OrderedMap<std::string, std::optional<std::string>>& reports, const OrderedMap<std::string, bool>& frames);
 
 // The call answered: {0, the answer} or {1, the error ({"type", "message", "facts"})}, the answer JSON in the tagged form. With
 // `typed`, a `function` call's answer on success is in *typed (the answer's text is then empty).

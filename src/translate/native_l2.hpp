@@ -161,14 +161,22 @@ struct Validation {
 // A stand-in's entry point (a test's): the entry's name, its arguments; the answer in `out` (freed with FreeFn), 0 for success.
 using CallFn = int (*)(const char* name, const char* arguments, std::size_t length, char** out, std::size_t* out_length);
 using FreeFn = void (*)(char* result);
-// A stand-in's typed `function` (a test's): the document, the facts given; its C, with what it left in `left` (when given). An
-// error is thrown as the library throws one (Declined, LibraryError).
-using FunctionFn = std::string (*)(const Json& doc, const ctree::Given& given, ctree::Left* left);
+// A stand-in's typed entries (a test's): the C back end's entries that take and answer typed values. Each it does not stand in
+// for is refused (LibraryError "no such entry"); an error is thrown as the library throws one (Declined, LibraryError).
+struct StandIn {
+    virtual ~StandIn() = default;
+    virtual std::string function(const Json& doc, const ctree::Given& given, ctree::Left* left) const;
+    virtual OrderedMap<std::string, std::string> prototypes(const std::vector<std::pair<std::string, const ctree::HeadingFacts*>>& headings) const;
+    virtual ctree::Plans segment_plan(const ctree::SegmentPlanInput& in) const;
+    virtual ctree::Plans caller_frame_plan(const OrderedMap<std::string, std::optional<std::string>>& reports,
+                                           const OrderedMap<std::string, bool>& frames) const;
+    virtual std::optional<std::vector<std::string>> seg_layout(const OrderedMap<std::int64_t, std::string>& fields) const;
+};
 
 // A handle on the entry points; copies share it. A stand-in's calls are serialised.
 class Library {
 public:
-    Library(CallFn call, FreeFn release, FunctionFn function = nullptr);
+    Library(CallFn call, FreeFn release, std::shared_ptr<const StandIn> typed = nullptr);
 
     // The program's own: the back ends and the L2 core, in-process.
     static Library builtin();
@@ -226,14 +234,11 @@ public:
     std::vector<std::string> parameter_names(const Json& doc) const;
     // Every read through `param`.
     std::vector<StructAccess> struct_accesses(const Json& doc, std::string_view param) const;
-    // {name: a declaration with its parameters}, in `order`. `headings` is {name: the heading of the function's writing}.
-    OrderedMap<std::string, std::string> prototypes(const Json& headings, std::span<const std::string> order) const;
-    // The module planners. Their arguments and answers are records of mixed shape (text, numbers, tuples, dicts of other
-    // keys), passed as the entries' JSON; `code_segments` are the numbers of the code segments, in order.
-    Json segment_plan(const Json& functions, const Json& near, const Json& where, const Json& sites,
-                      std::span<const std::int64_t> code_segments, const Json& data_segment, const Json& other_data,
-                      const Json& first_selector) const;
-    Json caller_frame_plan(const Json& reports, const Json& frames) const;
+    // {name: a declaration with its parameters}, in the order of `headings`: (name, the heading of the function's writing; null: none).
+    OrderedMap<std::string, std::string> prototypes(const std::vector<std::pair<std::string, const ctree::HeadingFacts*>>& headings) const;
+    // The module planners (translate/backends/c/entry.hpp): what each function is given, by function and key.
+    ctree::Plans segment_plan(const ctree::SegmentPlanInput& in) const;
+    ctree::Plans caller_frame_plan(const OrderedMap<std::string, std::optional<std::string>>& reports, const OrderedMap<std::string, bool>& frames) const;
     // A selector's structure as a declaration's body, from {offset: type}; nullopt when the fields overlap.
     std::optional<std::vector<std::string>> seg_layout(const OrderedMap<std::int64_t, std::string>& fields) const;
     // The arguments of the call whose `(` is at `open_paren` in `text`.

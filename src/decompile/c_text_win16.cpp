@@ -138,29 +138,6 @@ bool w16_keeps_frame(ByteView code, std::int64_t off) {
 
 // ---- what the back end reports, as the library's documents ----------------------------------------------------------------
 
-Json w16_tuple(std::initializer_list<Json> items) { return Json{{"$t", Json(items)}}; }
-Json w16_set(const std::vector<Json>& items) { return Json{{"$s", Json(items)}}; }
-
-Json w16_heading_json(const Heading& h) {
-    Json w = Json::object();
-    if (h.params) {
-        Json list = Json::array();
-        for (const auto& [name, type] : h.params->list) list.push_back(w16_tuple({name, type}));
-        w["params"] = w16_tuple({h.params->text, list});
-    } else {
-        w["params"] = nullptr;
-    }
-    Json types = Json::object();
-    for (const auto& [name, type] : h.types) types[name] = type;
-    w["types"] = types;
-    Json calls = Json::array();
-    for (const auto& [callee, args] : h.calls) calls.push_back(w16_tuple({callee, Json(args)}));
-    w["calls"] = calls;
-    w["declaration"] = h.declaration;
-    w["fastcall"] = h.fastcall;
-    return w;
-}
-
 // One function to be written: the tuple (va, distance, model, seg, off, end, dgroup, known, by_selector, callee_pops, shared)
 struct Item16 {
     Va va = 0;
@@ -324,7 +301,7 @@ struct Compile16 {
     std::vector<Written16> written;
     std::map<std::string, std::set<std::string>> flags_of;
     std::map<std::string, ModuleFacts> found_of;
-    Json plan;   // what the module decides for each function from what writing them all found
+    translate::ctree::Plans plan;   // what the module decides for each function from what writing them all found
     internal::CodeData cd;
     SharedSelectorStructs shared;
     std::set<std::int64_t> data_bytes;   // (the data segment's bytes a far address was written as: g_01e0)
@@ -383,7 +360,7 @@ struct Compile16 {
     void collect_intrinsics();
     // The module's header: the helpers, the macros, the records something written still names, the declarations.
     void write_header();
-    void plan_update(const std::string& name, const Json& extra);
+    void plan_update(const std::string& name, const OrderedMap<std::string, std::string>& extra);
     Module16 run();
 };
 
@@ -662,30 +639,28 @@ void Compile16::stub_unmade() {
 void Compile16::plan_frames() {
     // helpers that work in their caller's frame: its places passed to them -- what the module decides from what writing each function
     // found (backends/c.caller_frame_plan), and the functions it names written again with it
-    Json frames = Json::object();
+    OrderedMap<std::string, bool> frames;
     for (const auto& [va, name] : by_va) {
         bool keeps = false;
         if (const auto place = d.where_map.find(va); place != d.where_map.end()) {
             const auto image = d.images.find(place->second.seg);
             keeps = image != d.images.end() && w16_keeps_frame(image->second, place->second.off);
         }
-        frames[name] = keeps;
+        frames.insert_or_assign(name, keeps);
     }
-    Json reports = Json::object();
+    OrderedMap<std::string, std::optional<std::string>> reports;
     for (const auto& [name, text] : texts) {
         const auto f = found_of.find(name);
         const std::string* frame = f == found_of.end() ? nullptr : f->second.plans.find("frame");
-        reports[name] = frame != nullptr ? json::parse(*frame) : Json(nullptr);
+        reports.insert_or_assign(name, frame != nullptr ? std::optional<std::string>(*frame) : std::nullopt);
     }
     plan = library.caller_frame_plan(reports, frames);
-    if (!plan.is_object()) plan = Json::object();
 }
 
 // One function's entry of the plan: what the module decides for it, from what writing them all found.
-void Compile16::plan_update(const std::string& name, const Json& extra) {
-    Json& current = plan[name];
-    if (!current.is_object()) current = Json::object();
-    for (const auto& [key, value] : extra.items()) current[key] = value;
+void Compile16::plan_update(const std::string& name, const OrderedMap<std::string, std::string>& extra) {
+    OrderedMap<std::string, std::string>& current = plan[name];
+    for (const auto& [key, value] : extra) current.insert_or_assign(key, value);
 }
 
 // The module's own segments as values, where the function's code holds a loader fix-up for one.
@@ -693,26 +668,18 @@ void Compile16::plan_segments() {
     // ... and the module's own segments as values, where the function's code holds a loader fix-up for one (backends/c._segment_values:
     // which function is far is known once each is written)
     {
-        Json function_list = Json::array(), near_names = Json::array(), where_pairs = Json::array(), site_pairs = Json::array();
-        for (const auto& [va, name] : by_va) function_list.push_back(w16_tuple({va, name}));
-        std::set<std::string> near_set;
+        translate::ctree::SegmentPlanInput in;
+        for (const auto& [va, name] : by_va) in.functions.emplace_back(va, name);
         for (const auto& [name, flags] : flags_of)
-            if (flags.contains("near")) near_set.insert(name);
-        for (const std::string& n : near_set) near_names.push_back(n);
-        for (const auto& [va, place] : d.where_map) where_pairs.push_back(Json::array({va, w16_tuple({place.seg, place.off})}));
-        for (const auto& [seg, list] : internal::selector_sites(module)) {
-            Json l = Json::array();
-            for (const auto& [off, target] : list) l.push_back(w16_tuple({off, target}));
-            site_pairs.push_back(Json::array({seg, l}));
-        }
-        std::vector<std::int64_t> code_segments;
-        for (const auto& [seg, length] : d.code) code_segments.push_back(seg);
-        std::vector<Json> other;
+            if (flags.contains("near")) in.near.insert(name);
+        for (const auto& [va, place] : d.where_map) in.where.emplace(va, std::pair{place.seg, place.off});
+        for (const auto& [seg, list] : internal::selector_sites(module)) in.sites.emplace(seg, list);
+        for (const auto& [seg, length] : d.code) in.code.push_back(seg);
+        in.data_segment = d.data_segment;
         for (const auto& [seg, bytes] : d.images)
-            if (!d.code.contains(seg) && seg != d.data_segment) other.push_back(seg);
-        const Json extras = library.segment_plan(function_list, Json{{"$s", near_names}}, Json{{"$d", where_pairs}}, Json{{"$d", site_pairs}}, code_segments,
-                                                 d.data_segment, w16_set(other), core16::kFirstSelector);
-        for (const auto& [name, extra] : extras.items()) plan_update(name, extra);
+            if (!d.code.contains(seg) && seg != d.data_segment) in.other_data.insert(seg);
+        in.first_selector = core16::kFirstSelector;
+        for (const auto& [name, extra] : library.segment_plan(in)) plan_update(name, extra);
     }
 }
 
@@ -732,7 +699,11 @@ void Compile16::plan_code_data() {
         }
         cd = internal::code_segment_data(read_reports, where16, d, module);
     }
-    for (const auto& [name, extra] : cd.plan) plan_update(name, json::parse(extra));
+    for (const auto& [name, extra] : cd.plan) {   // (the code_places plan: its documents by key)
+        OrderedMap<std::string, std::string> by_key;
+        for (const auto& [key, value] : json::parse(extra).items()) by_key.insert_or_assign(key, value.dump());
+        plan_update(name, by_key);
+    }
 }
 
 // The structures of global selectors: one for the module where every function's fields agree, else each function's own.
@@ -750,7 +721,7 @@ void Compile16::plan_selector_structs() {
     for (const auto& [function, names] : shared.renames) {
         Json renames = Json::object();
         for (const auto& [name, own] : names) renames[name] = own;
-        plan_update(function, Json{{"selector_renames", renames}});
+        plan_update(function, OrderedMap<std::string, std::string>{{"selector_renames", renames.dump()}});
     }
 }
 
@@ -759,12 +730,12 @@ void Compile16::write_planned() {
     std::map<std::string, const Item16*> item_of;
     for (const Item16& item : items)
         if (const auto it = by_va.find(item.va); it != by_va.end()) item_of[it->second] = &item;
-    for (const auto& [name, extra] : plan.items()) {
+    for (const auto& [name, extra] : plan) {
         const auto it = item_of.find(name);
         if (it == item_of.end()) continue;
         Item16 again = *it->second;
         again.extra.clear();
-        for (const auto& [key, value] : extra.items()) again.extra.insert_or_assign(key, value.dump());   // dict(shared, **extra)
+        for (const auto& [key, value] : extra) again.extra.insert_or_assign(key, value);   // dict(shared, **extra)
         if (const auto notes = d.notes.find(name); notes != d.notes.end() && again.known) again.known->l2 = notes->second.l2;
         Written16 wr = w16_write(services, images, asm_images, again);
         if (!wr.text) continue;
@@ -947,19 +918,19 @@ void Compile16::declare_functions() {
     // each function declared: with its parameters where every call agrees with its definition (backends/c.prototypes, from each one's
     // heading and calls as the back end wrote them)
     const std::vector<std::string> order_now = m.made.order();
-    Json headings_json = Json::object();
+    std::vector<std::pair<std::string, const Heading*>> headings_given;
     std::map<std::string, const Heading*> headings;
     for (const std::string& n : order_now) {
         const auto f = found_of.find(n);
         if (f != found_of.end() && f->second.heading) {
             headings[n] = &*f->second.heading;
-            headings_json[n] = w16_heading_json(*f->second.heading);
+            headings_given.emplace_back(n, &*f->second.heading);
         } else {
-            headings_json[n] = Json::object();
+            headings_given.emplace_back(n, nullptr);
         }
     }
     OrderedMap<std::string, std::string> agreed;
-    if (policy.prototypes) agreed = library.prototypes(headings_json, order_now);
+    if (policy.prototypes) agreed = library.prototypes(headings_given);
     for (const auto& [name, declaration] : agreed) m.prototyped.insert(name);
     // (each function's declaration with its argument list left open, from its heading as the back end wrote it from L2: the module's
     // public header declares its exports with them -- build/module)

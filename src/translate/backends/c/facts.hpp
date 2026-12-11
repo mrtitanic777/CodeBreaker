@@ -103,6 +103,24 @@ struct Given {
 };
 
 // What writing the function reported.
+// What the module decides for its functions from what writing them all found: {function: {key ("frame_slots", "segment_values"
+// ...): the back end's own document, as the text it wrote}}.
+using Plans = OrderedMap<std::string, OrderedMap<std::string, std::string>>;
+
+// What a 16-bit module's segment plan is made from (segment_plan): its functions (address, name), those that are near, where each
+// address is (segment, offset), the loader's selector fix-ups in each segment ((offset, target segment)), its code segments, its data
+// segment, its other data segments, and the first made-up selector.
+struct SegmentPlanInput {
+    std::vector<std::pair<std::int64_t, std::string>> functions;
+    std::set<std::string> near;
+    std::map<std::int64_t, std::pair<std::int64_t, std::int64_t>> where;
+    std::map<std::int64_t, std::vector<std::pair<std::int64_t, std::int64_t>>> sites;
+    std::vector<std::int64_t> code;
+    std::int64_t data_segment = 0;
+    std::set<std::int64_t> other_data;
+    std::int64_t first_selector = 0;
+};
+
 struct Left {
     std::optional<std::string> declared;                 // 32-bit and PowerPC: its heading as written
     std::optional<std::string> registers;                // "ecx" | "edx": where its first argument(s) travel

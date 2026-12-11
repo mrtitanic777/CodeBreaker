@@ -90,7 +90,10 @@ int dt_call(const char* name, const char* arguments, std::size_t length, char** 
     return dt_answer(1, Json{{"type", "KeyError"}, {"message", "no such entry point " + fn}}, out, out_length);
 }
 // The typed `function` stood in for: as dt_call answers it.
-string dt_written(const Json& doc, const cb::translate::ctree::Given&, cb::translate::ctree::Left* left) {
+struct DtTyped final : nl::StandIn {
+    string function(const Json& doc, const cb::translate::ctree::Given& given, cb::translate::ctree::Left* left) const override;
+};
+string DtTyped::function(const Json& doc, const cb::translate::ctree::Given&, cb::translate::ctree::Left* left) const {
     const string n = doc.value("name", "");
     if (n == "declined") throw nl::Declined("no");
     if (n == "keyerror") throw nl::LibraryError(string(nl::fault::missing), "k");
@@ -107,7 +110,7 @@ string dt_written(const Json& doc, const cb::translate::ctree::Given&, cb::trans
 void dt_free(char* p) { std::free(p); }
 
 nl::Library& dt_library() {
-    static nl::Library lib(&dt_call, &dt_free, &dt_written);
+    static nl::Library lib(&dt_call, &dt_free, std::make_shared<DtTyped>());
     return lib;
 }
 
