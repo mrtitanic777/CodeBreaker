@@ -87,7 +87,11 @@ int run_command(std::span<const std::string> argv) {
                         : std::filesystem::path(o.program).concat(".captured.exe");
     fs::write_file(written, r.file);
     out("capture: wrote {} bytes to {}\n", r.file.size(), fs::to_text(written));
-    out("capture: decompile it with `codebreaker decompile {}` (imports are not rebuilt yet)\n", fs::to_text(written.filename()));
+    if (r.imports_rebuilt)
+        out("capture: rebuilt {} import(s) into a .cbimp directory -- calls to other modules resolve to names\n", r.imports_rebuilt);
+    else
+        out("capture: imports were not rebuilt -- calls to other modules show as raw addresses\n");
+    out("capture: decompile it with `codebreaker decompile {}`\n", fs::to_text(written.filename()));
     return kExitOk;
 }
 

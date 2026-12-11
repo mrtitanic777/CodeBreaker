@@ -14,8 +14,11 @@
 // the first aligned block. formats::pe::Image then reads it directly (read_rva resolves because offset == RVA), so
 // `decompile` runs the normal pipeline on the real code.
 //
-// This does NOT rebuild imports: a dumped image's address table holds resolved pointers into other modules, not the thunk
-// tables the loader filled them from. Calls to imports therefore show as raw addresses until import reconstruction lands.
+// Imports: a dumped image's address table holds resolved pointers into other modules, not the thunk tables the loader filled
+// them from, so calls to imports read as raw addresses. When the capture resolved those slots back to names (it can, while the
+// process is live -- see capture.hpp), it fills CapturedImage::imports, and reconstruct() rebuilds a clean import directory in a
+// fresh section: standard descriptors with an import-name table and FirstThunk pointing at the real IAT rvas, so the reader
+// (formats::pe::Image::imports) and the decompiler name every slot. With no resolved imports it falls back to the old behaviour.
 #pragma once
 
 #include <cstdint>
@@ -33,12 +36,22 @@ struct Region {
     Bytes bytes;
 };
 
+// One resolved import-address-table slot: the rva the code reads the pointer from, and the module + symbol it resolved to.
+struct ImportThunk {
+    std::uint32_t iat_rva = 0;      // where the slot sits in the image (the FirstThunk entry the code calls through)
+    std::string dll;                // the module the symbol came from, e.g. "KERNEL32.dll"
+    std::string name;               // the symbol name, empty when imported by ordinal
+    std::uint16_t ordinal = 0;      // the ordinal, when `by_ordinal`
+    bool by_ordinal = false;
+};
+
 // A captured module image. Either `virtual_image` is a flat buffer already in virtual layout (index == RVA, gaps zero), or
 // `regions` lists the committed pieces and build_virtual_image() flattens them against the header's SizeOfImage.
 struct CapturedImage {
     std::uint64_t image_base = 0;
     Bytes virtual_image;            // the module laid out at its RVAs; empty when `regions` is used instead
     std::vector<Region> regions;    // committed pieces, when the image is given piecewise
+    std::vector<ImportThunk> imports;  // resolved IAT slots (empty when imports were not reconstructed); reconstruct() rebuilds them
 };
 
 struct Reconstructed {
@@ -46,7 +59,8 @@ struct Reconstructed {
     std::uint32_t entry_rva = 0;    // the entry point written into the headers
     std::uint16_t sections = 0;
     bool is_plus = false;           // PE32+ (64-bit)
-    std::string note;               // what was and was not done (imports not rebuilt, entry kept vs overridden)
+    std::uint16_t imports_rebuilt = 0;  // number of IAT slots named into the rebuilt import directory (0 when none)
+    std::string note;               // what was and was not done (imports rebuilt or not, entry kept vs overridden)
 };
 
 // Flatten `regions` into one virtual-layout buffer of length SizeOfImage (read from the header page at region/offset 0).
