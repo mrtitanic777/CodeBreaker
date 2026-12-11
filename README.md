@@ -340,7 +340,6 @@ codebreaker mcp --setup
 
 CodeBreaker is in active development. Here are its main limits:
 
-- **GitHub's automatic build is failing.** It has not passed since 2026-12-04. The failures are being fixed.
 - **Xbox 360 games have not been run from the new recompiler.** XenonRecomp was retired on 2026-12-06; the p-code translator
   is the only recompiler. Its output matches XenonRecomp's function for function on the Dashboard's modules, but no game or the
   Dashboard has been run from it yet. Games that ran (2026-11-18) used XenonRecomp. The runtime's source is in
