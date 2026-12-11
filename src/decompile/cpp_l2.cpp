@@ -123,6 +123,7 @@ struct Fn {
     bool idiomatic = false;  // a ctor: a C++ constructor
     bool secondary = false;  // a virtual function overriding one of a secondary base (Fn::decl indexes the class's sec_decls)
     std::optional<std::size_t> this_cls;   // ... whose object is that base's sub-object (the compiler gave it the base's `this`)
+    std::int64_t this_disp = 0;             // ... and where in the object that sub-object is
     std::vector<std::size_t> stores;   // classes whose table the function stores into its first argument, in order
     std::optional<Va> real_dtor;       // a deleting-destructor wrapper: the destructor it calls
     bool synthetic = false;            // made by outlining: a constructor that was inlined into a function
@@ -392,13 +393,55 @@ private:
     bool library_function(const Fn& f) const;
     ir::SymP vptr_sym_;
     std::optional<std::size_t> sub_object_;   // while a function is rewritten: the class whose sub-object its `this` is
+    std::size_t sub_object_of_ = 0;           // ... the class it is a sub-object of
+    std::int64_t sub_object_at_ = 0;          // ... and where in it
+    // The cast of a pointer to class `from` to its base `to` at `disp`: a base the class holds twice (two of its bases derive from it)
+    // is reached through the base at the same place that derives from it -- C++ refuses the cast straight to it as ambiguous.
+    Node* base_cast(Node* obj, std::size_t from, std::size_t to, std::int64_t disp) {
+        // (where `to` is held in class k: the places)
+        const auto places_in = [&](std::size_t k) {
+            std::set<std::pair<std::size_t, std::int64_t>> held;
+            std::function<void(std::size_t, std::int64_t, int)> walk = [&](std::size_t c, std::int64_t at, int depth) {
+                if (depth > 16 || !held.emplace(c, at).second) return;
+                if (classes_[c].base) walk(*classes_[c].base, at, depth + 1);
+                for (const auto& [sb, d] : classes_[c].secondary) walk(sb, at + d, depth + 1);
+            };
+            walk(k, 0, 0);
+            std::set<std::int64_t> at;
+            for (const auto& [c, off] : held)
+                if (c == to) at.insert(off);
+            return at;
+        };
+        const auto cast_to = [&](Node* x, std::size_t k) {
+            ir::Cast cs;
+            cs.conv = ir::ConvKind::RefCast;
+            cs.x = x;
+            return mk_.make(std::move(cs), class_ptr(k));
+        };
+        // down the path: while `to` is held more than once, step to the base (primary, or secondary) that holds it at the place
+        std::size_t k = from;
+        std::int64_t at = disp;
+        if (env::get("CB_CPP_L2_TRACE").value_or("") == "7") {
+            std::string ps;
+            for (const std::int64_t p : places_in(from)) ps += std::format(" {:#x}", p);
+            std::fprintf(stderr, "cpp_l2: base_cast %s -> %s at %#llx; held at%s\n", classes_[from].cpp.c_str(), classes_[to].cpp.c_str(), static_cast<long long>(disp), ps.c_str());
+        }
+        for (int step = 0; step < 16 && k != to && places_in(k).size() > 1; ++step) {
+            std::optional<std::pair<std::size_t, std::int64_t>> next;
+            if (classes_[k].base && *classes_[k].base != to && places_in(*classes_[k].base).contains(at)) next = std::make_pair(*classes_[k].base, at);
+            for (const auto& [sb, d] : classes_[k].secondary)
+                if (!next && sb != to && at >= d && places_in(sb).contains(at - d)) next = std::make_pair(sb, at - d);
+            if (!next) break;
+            obj = cast_to(obj, next->first);
+            k = next->first;
+            at = next->second;
+        }
+        return cast_to(obj, to);
+    }
     Node* make_this(TypeP t = {}) {
         Node* self = mk_.this_node(t);
         if (!sub_object_) return self;
-        ir::Cast cs;
-        cs.conv = ir::ConvKind::RefCast;
-        cs.x = self;
-        return mk_.make(std::move(cs), class_ptr(*sub_object_));
+        return base_cast(self, sub_object_of_, *sub_object_, sub_object_at_);
     }
 };
 
@@ -1519,10 +1562,8 @@ void Recoverer::rewrite(Node*& n, Ctx& c) {
                     if (const auto k = int_of(b->right))
                         for (const auto& [base, mdisp] : c.cls->secondary)
                             if (*k * scalar_bytes(pt->to) == mdisp) {   // the address of a base's sub-object
-                                ir::Cast cs;
-                                cs.conv = ir::ConvKind::RefCast;
-                                cs.x = make_this(class_ptr(static_cast<std::size_t>(c.cls - classes_.data())));
-                                n = mk_.make(std::move(cs), class_ptr(base));
+                                const auto me = static_cast<std::size_t>(c.cls - classes_.data());
+                                n = base_cast(make_this(class_ptr(me)), me, base, mdisp);
                                 return;
                             }
     if (c.this_sym != nullptr && c.cls != nullptr)
@@ -1530,10 +1571,8 @@ void Recoverer::rewrite(Node*& n, Ctx& c) {
             if (const auto r = this_offset(u->x, c))
                 for (const auto& [b, mdisp] : c.cls->secondary)
                     if (r->first == mdisp) {   // the address of a base's sub-object
-                        ir::Cast cs;
-                        cs.conv = ir::ConvKind::RefCast;
-                        cs.x = mk_.this_node(class_ptr(static_cast<std::size_t>(c.cls - classes_.data())));
-                        n = mk_.make(std::move(cs), class_ptr(b));
+                        const auto me = static_cast<std::size_t>(c.cls - classes_.data());
+                        n = base_cast(mk_.this_node(class_ptr(me)), me, b, mdisp);
                         return;
                     }
     if (Node* p = pre(n, c)) n = p;
@@ -2145,6 +2184,8 @@ Node* Recoverer::method_node(Fn& f) {
     auto* m = ir::get<ir::MethodDecl>(f.tree);
     Cls& cls = classes_[f.this_cls.value_or(f.cls)];
     sub_object_ = f.this_cls;
+    sub_object_of_ = f.cls;
+    sub_object_at_ = f.this_disp;
     struct Reset {
         std::optional<std::size_t>& slot;
         ~Reset() { slot.reset(); }
@@ -2166,6 +2207,11 @@ Node* Recoverer::method_node(Fn& f) {
         for (Node* n : ir::walk(f.tree))
             if (const auto* a = ir::get<ir::Assign>(n))
                 if (const auto* t = ir::get<ir::Name>(strip(a->target)); t != nullptr && t->sym && t->sym->name == p0->sym->name) object_local = p0->sym;
+    // (nor is one whose place the body takes: `&this` is no address; the local's is)
+    if (p0 != nullptr && !implicit_this && p0->sym && !object_local)
+        for (Node* n : ir::walk(f.tree))
+            if (const auto* u = ir::get<ir::Unary>(n); u != nullptr && u->op == "&" && !u->postfix)
+                if (const auto* t = ir::get<ir::Name>(strip(u->x)); t != nullptr && t->sym && t->sym->name == p0->sym->name) object_local = p0->sym;
     // (the object in its register, `this` in the decompiler's text, given another value in the body -- ECX reused, its low byte
     // included -- is a variable, `self`, that starts as the object; a copy of the object into itself is no such value)
     bool self_local = false;
@@ -2413,7 +2459,10 @@ void Recoverer::thunk_overrides() {
                     }
                 const bool thunk = calls == 1 && go && ir::walk(fns_[f->second].tree).size() <= 24 && fn_at_.contains(*go) && fns_[fn_at_.at(*go)].role == Role::Free;
                 Fn& impl = thunk ? fns_[fn_at_.at(*go)] : fns_[f->second];
-                if (!thunk) impl.this_cls = base;   // (the function itself is the override: it takes the base's `this`)
+                if (!thunk) {   // (the function itself is the override: it takes the base's `this`)
+                    impl.this_cls = base;
+                    impl.this_disp = t.offset;
+                }
                 impl.role = Role::Virtual;
                 impl.cls = i;
                 impl.secondary = true;
