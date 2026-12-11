@@ -654,16 +654,4 @@ std::vector<File> files(std::span<ir::Node* const> units) {
     return emitter.run();
 }
 
-std::optional<std::filesystem::path> find_vb6() {
-    namespace stdfs = std::filesystem;
-    const auto is_file = [](const stdfs::path& p) {
-        std::error_code ec;
-        return stdfs::is_regular_file(p, ec);
-    };
-    if (const auto env = env::get("CB_VB6"); env && is_file(fs::from_text(*env))) return fs::from_text(*env);
-    for (const char* p : {"C:/Program Files (x86)/Microsoft Visual Studio/VB98/VB6.EXE", "C:/Program Files/Microsoft Visual Studio/VB98/VB6.EXE"})
-        if (is_file(p)) return stdfs::path(p);
-    return std::nullopt;
-}
-
 }  // namespace cb::translate::backends::vb6_l2

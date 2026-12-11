@@ -41,9 +41,6 @@ using File = l2_kit::File;
 // The files of the program `units`: `main.swift`. Throws Decline.
 std::vector<File> files(std::span<ir::Node* const> units);
 
-// swiftc: CB_SWIFTC, the project's toolchains/swift (Swift for Windows unpacked from its installer without admin), the PATH. Nothing when it is not there.
-std::optional<std::filesystem::path> find_swiftc();
-
 // What a build and a run need besides the compiler: the SDK, the PATH holding the runtime's DLLs, the MSVC environment's script (vcvars64.bat: swiftc links with the MSVC linker).
 struct Environment {
     std::filesystem::path swiftc, sdk, vcvars;

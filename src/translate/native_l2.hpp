@@ -17,8 +17,8 @@
 // other keys per entry): they are passed and returned as `Json` with the tags as they are; everything with a fixed shape is
 // typed. An integer above the 64-bit range is not kept whole.
 //
-// Errors. A failure an entry reports is a LibraryError carrying its word for it (`type()`: "KeyError", "ValueError",
-// "TypeError", "IndexError", "AttributeError" or another); a node the C back end does not write is Declined (and
+// Errors. A failure an entry reports is a LibraryError carrying its word for it (`type()`, one of `fault`'s: "missing", "bad
+// value", "wrong type", "out of range", "no such entry", "failed"); a node the C back end does not write is Declined (and
 // Cpp17Declined for the C++17 back end's), so a caller that tries a back end and falls back to another catches those.
 #pragma once
 
@@ -66,7 +66,21 @@ struct Written {
 // document writes them).
 std::vector<translate::ir::Node*> handed_order(translate::ir::Node* function);
 
-// An error an entry point reports. `type()` is its word for the kind ("KeyError", "ValueError", "Decline" ...).
+// The words a LibraryError's type() says (answer_of puts the back ends' own words for them into these).
+namespace fault {
+inline constexpr std::string_view missing = "missing";            // a key or name the document should have had
+inline constexpr std::string_view bad_value = "bad value";        // a value of the right kind but not one it can take
+inline constexpr std::string_view wrong_type = "wrong type";      // a value of another kind than the one expected
+inline constexpr std::string_view out_of_range = "out of range";  // an index past the end
+inline constexpr std::string_view no_entry = "no such entry";     // an entry point the library does not have
+inline constexpr std::string_view failed = "failed";              // anything else that stopped the entry
+}  // namespace fault
+
+// A back end's own word for an error (the shim of translate/support raises Python's: KeyError, ValueError ...) as fault's.
+// A word fault has no counterpart for is kept.
+std::string fault_word(std::string_view word);
+
+// An error an entry point reports. `type()` is its word for the kind (fault's, or "Decline" / "Cpp17Decline").
 class LibraryError : public Error {
 public:
     LibraryError(std::string type, const std::string& message) : Error(message), type_(std::move(type)) {}

@@ -6,8 +6,6 @@
 #include <algorithm>
 #include <filesystem>
 #include <format>
-#include <map>
-#include <mutex>
 
 #include <nlohmann/json.hpp>
 
@@ -18,29 +16,21 @@
 #include "core/text.hpp"
 #include "dotnet/decompiler/csharp/l2_syntax_builder.hpp"
 #include "java/assembly.hpp"
-#include "java/jar.hpp"
 #include "java/paths.hpp"
 #include "translate/backends/c_java.hpp"
 #include "translate/backends/cpp17.hpp"
 #include "translate/backends/csharp_cpp17.hpp"
-#include "translate/backends/go_java.hpp"
 #include "translate/backends/java.hpp"
-#include "translate/backends/scala_l2.hpp"
-#include "translate/backends/kotlin_l2.hpp"
-#include "translate/backends/pascal_l2.hpp"
-#include "translate/backends/vb6_l2.hpp"
-#include "translate/backends/objc_l2.hpp"
-#include "translate/backends/swift_l2.hpp"
-#include "translate/backends/d_l2.hpp"
-#include "translate/backends/proc_l2.hpp"
 #include "translate/backends/go.hpp"
 #include "translate/backends/rust.hpp"
-#include "translate/backends/rust_java.hpp"
+#include "translate/capability.hpp"
 #include "translate/conform_internal.hpp"
 #include "translate/dotnet/package.hpp"
 #include "translate/judge_cs_cpp_command.hpp"
 #include "translate/judge_native_jvm.hpp"
 #include "translate/native_l2.hpp"
+#include "translate/rules/c_csharp.hpp"
+#include "translate/rules/csharp_java.hpp"
 #include "translate/rules/java_csharp.hpp"
 
 namespace cb::translate::conform {
@@ -58,48 +48,9 @@ bool ca_file(const stdfs::path& p) {
     return stdfs::is_regular_file(p, ec);
 }
 
-bool ca_on_path(std::string_view exe) { return fs::which(exe).has_value(); }
-
-std::optional<stdfs::path> ca_javac() {
-    const auto java = java::jar::find_java({});
-    if (!java) return std::nullopt;
-    const stdfs::path javac = java->parent_path() / (java->extension() == ".exe" ? "javac.exe" : "javac");
-    return ca_file(javac) ? std::optional<stdfs::path>(javac) : std::nullopt;
-}
-
-std::string ca_check(const std::string& tool) {
-    if (tool == "jdk") return ca_javac() ? "" : "a JDK (java and javac)";
-    if (tool == "dotnet") {
-        const auto sdk = dotnet::Sdk::find();
-        return sdk && sdk->available() ? "" : "the .NET SDK (dotnet.exe with Roslyn and the targeting pack)";
-    }
-    if (tool == "cxx") return judge_cs_cpp::find_cxx("") ? "" : "a C++17 compiler (g++, clang++ or Visual Studio's cl)";
-    if (tool == "cc") return backends::c_java::vs_clang().has_value() || ca_on_path("clang.exe") || ca_on_path("gcc.exe") ? "" : "a C compiler (clang or gcc)";
-    if (tool == "kotlinc") return backends::kotlin_l2::find_kotlinc() ? "" : "the Kotlin compiler (kotlinc, CB_KOTLINC)";
-    if (tool == "scalac") return backends::scala_l2::find_scalac() ? "" : "the Scala compiler (scalac, CB_SCALAC)";
-    if (tool == "go") return backends::go_java::find_go() ? "" : "Go (go.exe)";
-    if (tool == "rustc") return backends::rust_java::find_rustc() ? "" : "Rust (rustc.exe)";
-    if (tool == "fpc") return backends::pascal_l2::find_fpc() ? "" : "Free Pascal (fpc.exe)";
-    if (tool == "vb6") return backends::vb6_l2::find_vb6() ? "" : "Visual Basic 6 (VB6.EXE)";
-    if (tool == "clang") return backends::objc_l2::find_clang() ? "" : "clang";
-    if (tool == "swiftc") return backends::swift_l2::find_swiftc() ? "" : "Swift (swiftc.exe)";
-    if (tool == "ldc2") return backends::d_l2::find_ldc() ? "" : "LDC (ldc2.exe)";
-    if (tool == "gfortran") return backends::proc_l2::find_gfortran() ? "" : "gfortran";
-    if (tool == "gnatmake") return backends::proc_l2::find_gnatmake() ? "" : "GNAT (gnatmake)";
-    if (tool == "zig") return backends::proc_l2::find_zig() ? "" : "Zig (zig.exe)";
-    return "the tool " + tool;
-}
-
 }  // namespace
 
-std::string missing_tool(const std::string& tool) {
-    static std::mutex lock;
-    static std::map<std::string, std::string> found;   // tool -> "" or the phrase naming it; looked for once per process
-    std::lock_guard hold(lock);
-    auto it = found.find(tool);
-    if (it == found.end()) it = found.emplace(tool, ca_check(tool)).first;
-    return it->second;
-}
+std::string missing_tool(const std::string& tool) { return capability::missing_tool(tool); }   // (the one check, capability.hpp)
 
 // ---- running what was built -------------------------------------------------------------------------------------------------------------
 
@@ -108,13 +59,36 @@ dj::Run run_executable(const stdfs::path& exe, const std::string& main_class, st
     spec.argv = {fs::to_text(exe)};
     if (!main_class.empty()) spec.env["JRT_MAIN"] = main_class;   // (the runtimes of the Java-source back ends take the class whose main runs from here)
     spec.timeout = std::chrono::duration_cast<std::chrono::milliseconds>(timeout);
-    const process::ProcessResult r = process::run(spec);
+    return run_of(process::run(spec));
+}
+
+dj::Run run_of(const process::ProcessResult& ran) {
     dj::Run run;
     run.ok = true;
-    run.exit = r.timed_out ? std::nullopt : std::optional<std::uint32_t>(r.exit_code);
-    run.out = std::string(as_text(r.out));
-    run.err = std::string(as_text(r.err));
+    run.exit = ran.timed_out ? std::nullopt : std::optional<std::uint32_t>(ran.exit_code);
+    run.out = std::string(as_text(ran.out));
+    run.err = std::string(as_text(ran.err));
     return run;
+}
+
+Outcome no_compile(const process::ProcessResult& built) { return {Verdict::NoCompile, dj::first_errors(std::string(as_text(built.out)))}; }
+
+Outcome declined(const Decline& d) { return {Verdict::Refused, std::string("declined: ") + d.what()}; }
+
+Outcome via_c(Job& job, const std::function<Outcome(std::span<ir::Node* const>)>& next) {
+    rules::c_csharp::Result r = rules::c_csharp::lower(job.arena, job.units);
+    if (!r.declined.empty()) return {Verdict::Refused, "declined: " + text::join(r.declined, "; ")};
+    return next(r.units);
+}
+
+Outcome via_c(Job& job, UnitsAdapter next) {
+    return via_c(job, [&](std::span<ir::Node* const> units) { return next(job, units); });
+}
+
+Outcome via_java(Job& job, UnitsAdapter next) {
+    rules::csharp_java::Result r = rules::csharp_java::lower(job.arena, job.units);
+    if (!r.declined.empty()) return {Verdict::Refused, "declined: " + text::join(r.declined, "; ")};
+    return next(job, r.units);
 }
 
 Outcome built_or_declined(const std::string& why) {
@@ -351,12 +325,7 @@ Outcome ca_c_java(Job& job) {
     process::ProcessSpec jvm;
     jvm.argv = {fs::to_text(host.jdk.java), "-Xss64m", "-Dc.argv0=" + name, "-cp", fs::to_text(classes) + fs::kPathListSeparator + fs::to_text(crt), name};
     jvm.timeout = std::chrono::seconds(60);
-    const process::ProcessResult ran = process::run(jvm);
-    dj::Run run;
-    run.ok = true;
-    run.exit = ran.timed_out ? std::nullopt : std::optional<std::uint32_t>(ran.exit_code);
-    run.out = std::string(as_text(ran.out));
-    run.err = std::string(as_text(ran.err));
+    const dj::Run run = run_of(process::run(jvm));
     const std::string::size_type gap = run.err.find("CodeBreaker gap: ");
     const Outcome o = job.compare(run);
     if (o.verdict == Verdict::Wrong && gap != std::string::npos) {   // the run reached a part the translator declined: a refusal, with that part's reason

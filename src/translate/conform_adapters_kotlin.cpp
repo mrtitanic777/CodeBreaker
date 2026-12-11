@@ -5,12 +5,11 @@
 #include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/process.hpp"
-#include "core/text.hpp"
+#include "core/tools.hpp"
 #include "java/jar.hpp"
 #include "translate/backends/kotlin_l2.hpp"
 #include "translate/conform_internal.hpp"
 #include "translate/dotnet/judge.hpp"
-#include "translate/rules/csharp_java.hpp"
 
 namespace cb::translate::conform {
 
@@ -23,10 +22,10 @@ Outcome ck_run(Job& job, std::span<ir::Node* const> units) {
     std::vector<backends::kotlin_l2::File> files;
     try {
         files = backends::kotlin_l2::files(units);
-    } catch (const backends::kotlin_l2::Decline& d) {
-        return {Verdict::Refused, std::string("declined: ") + d.what()};
+    } catch (const Decline& d) {
+        return declined(d);
     }
-    const auto kotlinc = backends::kotlin_l2::find_kotlinc();
+    const auto kotlinc = cb::tools::find(cb::tools::Program::kotlinc);
     const auto java = java::jar::find_java({});
     if (!kotlinc || !java) return {Verdict::Skipped, "needs kotlinc (CB_KOTLINC or the PATH) and a JDK"};
     const stdfs::path folder = job.work / "kotlin";
@@ -41,16 +40,11 @@ Outcome ck_run(Job& job, std::span<ir::Node* const> units) {
     build.err = process::Capture::Merge;
     build.timeout = std::chrono::seconds(600);
     const process::ProcessResult built = process::run(build);
-    if (built.exit_code != 0) return {Verdict::NoCompile, dj::first_errors(std::string(as_text(built.out)))};
+    if (built.exit_code != 0) return no_compile(built);
     process::ProcessSpec run;
     run.argv = {fs::to_text(*java), "-cp", fs::to_text(folder / "program.jar"), "MainKt"};
     run.timeout = std::chrono::seconds(60);
-    const process::ProcessResult ran = process::run(run);
-    dj::Run out;
-    out.ok = true;
-    out.exit = ran.timed_out ? std::nullopt : std::optional<std::uint32_t>(ran.exit_code);
-    out.out = std::string(as_text(ran.out));
-    out.err = std::string(as_text(ran.err));
+    const dj::Run out = run_of(process::run(run));
     return job.compare(out);
 }
 
@@ -58,10 +52,6 @@ Outcome ck_run(Job& job, std::span<ir::Node* const> units) {
 
 Outcome ca_java_kotlin(Job& job) { return ck_run(job, job.units); }
 
-Outcome ca_csharp_kotlin(Job& job) {
-    rules::csharp_java::Result r = rules::csharp_java::lower(job.arena, job.units);
-    if (!r.declined.empty()) return {Verdict::Refused, "declined: " + text::join(r.declined, "; ")};
-    return ck_run(job, r.units);
-}
+Outcome ca_csharp_kotlin(Job& job) { return via_java(job, ck_run); }
 
 }  // namespace cb::translate::conform

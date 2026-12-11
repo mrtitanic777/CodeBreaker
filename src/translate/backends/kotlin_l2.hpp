@@ -44,7 +44,4 @@ using File = l2_kit::File;
 // The files of the program `units`. Throws Decline.
 std::vector<File> files(std::span<ir::Node* const> units);
 
-// The Kotlin compiler where it is installed (CB_KOTLINC, else kotlinc on the PATH), else nothing.
-std::optional<std::filesystem::path> find_kotlinc();
-
 }  // namespace cb::translate::backends::kotlin_l2

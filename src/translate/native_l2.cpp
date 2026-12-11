@@ -123,16 +123,16 @@ std::pair<int, std::string> core_call(const std::string& fn, std::string_view ar
                 std::lock_guard hold(schema_lock);
                 schema = told_schema;
             }
-            if (!schema) return {1, core_error("RuntimeError", "no schema: call set_schema first")};
+            if (!schema) return {1, core_error(std::string(fault::failed), "no schema: call set_schema first")};
             std::string why;
             const bool ok = schema->valid(doc, &why);
             return {0, py::json_tagged(py::V::tuple({py::V(ok), py::V(why)}))};
         }
-        return {1, core_error("AttributeError", "cbl2 has no entry " + fn)};
+        return {1, core_error(std::string(fault::no_entry), "cbl2 has no entry " + fn)};
     } catch (const py::PyError& e) {
         return {1, core_error(e.type, e.what())};
     } catch (const std::exception& e) {
-        return {1, core_error("RuntimeError", std::string("native: ") + e.what())};
+        return {1, core_error(std::string(fault::failed), std::string("native: ") + e.what())};
     }
 }
 
@@ -202,6 +202,16 @@ Json Library::call(std::string_view name, const Json& arguments, Json* facts) co
     return answer_of(name, call_raw(name, wire(arguments)), facts);
 }
 
+std::string fault_word(std::string_view word) {
+    static const std::pair<std::string_view, std::string_view> words[] = {
+        {"KeyError", fault::missing},          {"ValueError", fault::bad_value}, {"TypeError", fault::wrong_type},
+        {"IndexError", fault::out_of_range},   {"AttributeError", fault::no_entry}, {"RuntimeError", fault::failed},
+    };
+    for (const auto& [theirs, ours] : words)
+        if (word == theirs) return std::string(ours);
+    return std::string(word);
+}
+
 Json Library::answer_of(std::string_view name, const std::pair<int, std::string>& raw, Json* facts) const {
     const auto& [status, text] = raw;
     Json answer;
@@ -215,7 +225,7 @@ Json Library::answer_of(std::string_view name, const std::pair<int, std::string>
     const std::string message = answer.is_object() && answer.contains("message") && answer["message"].is_string() ? answer["message"].get<std::string>() : "";
     if (type == "Decline") throw Declined(message);
     if (type == "Cpp17Decline") throw Cpp17Declined(message);
-    throw LibraryError(type, message);
+    throw LibraryError(fault_word(type), message);
 }
 
 // ---- the C back end -------------------------------------------------------------------------------------------------

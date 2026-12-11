@@ -14,6 +14,7 @@
 #include "core/json.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
+#include "core/tools.hpp"
 #include "translate/conform.hpp"
 #include "translate/l2.hpp"
 #include "translate/registry.hpp"
@@ -78,7 +79,7 @@ namespace dj = cb::translate::dotnet::judge;
 // A C# program of the corpus, restated as Java (rules/csharp_java), written as Scala, built with scalac, run on the JVM and compared with the C# run. "" when they agree (or when
 // scalac, a JDK or the .NET SDK is missing), else why not (a refusal begins "declined").
 std::string st_build_compare(const std::string& name, const char* source) {
-    const auto scalac = sl::find_scalac();
+    const auto scalac = cb::tools::find(cb::tools::Program::scalac);
     const auto java = cb::java::jar::find_java({});
     const auto sdk = cb::translate::dotnet::Sdk::find();
     if (!scalac || !java || !sdk) return "";
@@ -192,7 +193,7 @@ CB_TEST("translate.scala_l2.mix", [] {
 
 CB_TEST("translate.scala_l2.scalac_is_looked_for_where_it_is_said_to_be", [] {
     const cb::fs::ScopedEnv env("CB_SCALAC", std::optional<std::string>("C:/no/such/scalac.bat"));
-    const auto found = sl::find_scalac();
+    const auto found = cb::tools::find(cb::tools::Program::scalac);
     CB_CHECK(!found || *found != stdfs::path("C:/no/such/scalac.bat"));
 });
 
@@ -200,7 +201,7 @@ CB_TEST("translate.scala_l2.scalac_is_looked_for_where_it_is_said_to_be", [] {
 // reference. None may be wrong or fail to compile (what the back end cannot write is refused with its reason).
 CB_TEST("translate.scala_l2.the_conformance_suite_has_rows", [] {
     namespace cf = cb::translate::conform;
-    if (!sl::find_scalac()) throw cb::testing::Skipped("needs scalac");
+    if (!cb::tools::find(cb::tools::Program::scalac)) throw cb::testing::Skipped("needs scalac");
     for (const char* tool : {"jdk", "dotnet"})
         if (const std::string missing = cf::missing_tool(tool); !missing.empty()) throw cb::testing::Skipped("needs " + missing);
     const cf::Environment environment{cb::config::Config::load(cb::testing::data_path(".."))};

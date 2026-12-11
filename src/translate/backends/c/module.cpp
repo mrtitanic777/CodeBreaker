@@ -186,7 +186,7 @@ V flags(const X& doc, const V& facts0) {
     std::string first;
     if (!sr.empty()) {
         auto ws = py::split_ws(sr);
-        if (ws.empty()) py::raise("IndexError", "list index out of range");
+        if (ws.empty()) py::raise("out of range", "list index out of range");
         first = ws[0];
     }
     std::string base = type_stack(ret).base;
@@ -502,7 +502,7 @@ V caller_frame_plan(const V& reports, const V& frames) {
                 }
                 auto sz = SIZEOF.find(py::str_of(lt.second));
                 if ((got.is_none() && py::truthy(r.at("arrays"))) ||
-                    (!got.is_none() && (sz == SIZEOF.end() ? (py::raise("KeyError", py::repr(lt.second)), true) : width != V(sz->second))))
+                    (!got.is_none() && (sz == SIZEOF.end() ? (py::raise("missing", py::repr(lt.second)), true) : width != V(sz->second))))
                     ok = false;
                 found.push_back({{c.first, lt.first}, py::truthy(got) ? got[1] : V()});
             }

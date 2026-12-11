@@ -677,7 +677,7 @@ void p_far_arguments(Nodes& nodes, const std::set<std::string>&) {
     std::map<int64_t, W> where;
     for (auto& prm : texts) {
         Strs ws = py::split_ws(prm);
-        if (ws.empty()) py::raise("IndexError", "list index out of range");
+        if (ws.empty()) py::raise("out of range", "list index out of range");
         std::string name = py::lstrip_chars(ws.back(), "*");
         bool wide = (prm.find('*') != std::string::npos && prm.find("__far") != std::string::npos) || is_wide(ws[0]);
         where[atw] = {name, ws[0], wide};
@@ -735,7 +735,7 @@ Strs seg_layout_text(const std::vector<std::pair<int64_t, std::string>>& fields0
         if (f.first > atb) body.push_back("uint1 _pad_" + pyx(atb) + "[" + std::to_string(f.first - atb) + "];");
         body.push_back(f.second + " f_" + pyx(f.first) + ";");
         auto it = SIZEOF.find(f.second);
-        if (it == SIZEOF.end()) py::raise("KeyError", py::str_repr(f.second));
+        if (it == SIZEOF.end()) py::raise("missing", py::str_repr(f.second));
         atb = f.first + it->second;
     }
     return body;

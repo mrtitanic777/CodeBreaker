@@ -57,7 +57,7 @@ void p_code_segment_reads(Nodes& nodes, const std::set<std::string>&) {
             std::string t = py::str_of(kv.second);
             int64_t k = kv.first.as_int();
             if (k < 0) k += (int64_t)nodes.size();
-            if (k < 0 || k >= (int64_t)nodes.size()) py::raise("IndexError", "list index out of range");
+            if (k < 0 || k >= (int64_t)nodes.size()) py::raise("out of range", "list index out of range");
             rewrite(nodes[(size_t)k].e, [t](const X&) { return t; });
         }
         return;
@@ -289,7 +289,7 @@ void p_code_segment_reads(Nodes& nodes, const std::set<std::string>&) {
         for (auto& tv : numbers)
             if (!steps) {
                 auto it = index_of.find(id(tv.first));
-                if (it == index_of.end()) py::raise("KeyError", "node");
+                if (it == index_of.end()) py::raise("missing", "node");
                 places.set(V(it->second), V(tv.second));
                 found.insert({it->second, tv.second});
             }
@@ -1374,7 +1374,7 @@ bool read_through(const X& u, const ParentMap& parent) {
         std::string ty = cast_type(up);
         if (ty.find('*') != std::string::npos) return true;
         auto ws = py::split_ws(ty);
-        if (ws.empty()) py::raise("IndexError", "list index out of range");
+        if (ws.empty()) py::raise("out of range", "list index out of range");
         for (auto p : PRIM)
             if (ws.back() == p) return true;
         return false;
@@ -1529,7 +1529,7 @@ void p_homed_arguments(Nodes& nodes, const std::set<std::string>&) {
     Strs names;
     for (auto& p : stmts(doc.get("params"))) {
         auto ws = py::split_ws(type_text(p.get("type"), param_name(p)));
-        if (ws.empty()) py::raise("IndexError", "list index out of range");
+        if (ws.empty()) py::raise("out of range", "list index out of range");
         names.push_back(py::lstrip_chars(ws.back(), "*"));
     }
     auto slot = [&](const std::string& name) -> Opt {

@@ -215,8 +215,8 @@ std::string char_text(int64_t v) {
 std::string int_text(const V& v) {
     if (v.is_bool()) return v.b ? "true" : "false";
     if (!v.is_int()) {
-        if (v.is_float()) py::raise("TypeError", "an int was expected: " + py::repr(v));
-        py::raise("TypeError", "'<' not supported between instances");
+        if (v.is_float()) py::raise("wrong type", "an int was expected: " + py::repr(v));
+        py::raise("wrong type", "'<' not supported between instances");
     }
     bool neg = !v.u64 && v.i < 0;
     uint64_t m = v.u64 ? static_cast<uint64_t>(v.i) : neg ? static_cast<uint64_t>(-(v.i + 1)) + 1 : static_cast<uint64_t>(v.i);
@@ -251,7 +251,7 @@ Tok3 token(const X& e) {
         const X op = at(e, "op");
         auto& bp = binary_prec();
         auto it = op.is_str() ? bp.find(op.str()) : bp.end();
-        if (it == bp.end()) py::raise("KeyError", py::repr(op));
+        if (it == bp.end()) py::raise("missing", py::repr(op));
         return {it->second, op.str(), "binary", true};
     }
     if (n == "Assign") {

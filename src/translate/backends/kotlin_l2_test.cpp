@@ -14,6 +14,7 @@
 #include "core/json.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
+#include "core/tools.hpp"
 #include "translate/dotnet/pairs.hpp"
 #include "translate/frontends/csharp/frontend.hpp"
 #include "translate/conform.hpp"
@@ -93,7 +94,7 @@ namespace dj = cb::translate::dotnet::judge;
 // A C# program of the corpus, restated as Java (rules/csharp_java), written as Kotlin, built with kotlinc, run on the JVM and compared with the C# run. "" when they agree (or when
 // kotlinc, a JDK or the .NET SDK is missing), else why not (a refusal begins "declined").
 std::string kt_build_compare(const std::string& name, const char* source) {
-    const auto kotlinc = kl::find_kotlinc();
+    const auto kotlinc = cb::tools::find(cb::tools::Program::kotlinc);
     const auto java = cb::java::jar::find_java({});
     const auto sdk = cb::translate::dotnet::Sdk::find();
     if (!kotlinc || !java || !sdk) return "";
@@ -195,7 +196,7 @@ CB_TEST("translate.kotlin_l2.mix", [] {
 
 CB_TEST("translate.kotlin_l2.kotlinc_is_looked_for_where_it_is_said_to_be", [] {
     const cb::fs::ScopedEnv env("CB_KOTLINC", std::optional<std::string>("C:/no/such/kotlinc.bat"));
-    const auto found = kl::find_kotlinc();
+    const auto found = cb::tools::find(cb::tools::Program::kotlinc);
     CB_CHECK(!found || *found != stdfs::path("C:/no/such/kotlinc.bat"));
 });
 
@@ -203,7 +204,7 @@ CB_TEST("translate.kotlin_l2.kotlinc_is_looked_for_where_it_is_said_to_be", [] {
 // reference. None may be wrong or fail to compile (what the back end cannot write is refused with its reason).
 CB_TEST("translate.kotlin_l2.the_conformance_suite_has_rows", [] {
     namespace cf = cb::translate::conform;
-    if (!kl::find_kotlinc()) throw cb::testing::Skipped("needs kotlinc");
+    if (!cb::tools::find(cb::tools::Program::kotlinc)) throw cb::testing::Skipped("needs kotlinc");
     for (const char* tool : {"jdk", "dotnet"})
         if (const std::string missing = cf::missing_tool(tool); !missing.empty()) throw cb::testing::Skipped("needs " + missing);
     const cf::Environment environment{cb::config::Config::load(cb::testing::data_path(".."))};

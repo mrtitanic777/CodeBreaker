@@ -42,7 +42,4 @@ using File = l2_kit::File;
 // The files of the program `units`. Throws Decline.
 std::vector<File> files(std::span<ir::Node* const> units);
 
-// The Scala compiler where it is installed (CB_SCALAC, else scalac on the PATH), else nothing.
-std::optional<std::filesystem::path> find_scalac();
-
 }  // namespace cb::translate::backends::scala_l2

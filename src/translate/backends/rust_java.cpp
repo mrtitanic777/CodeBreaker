@@ -15,8 +15,6 @@ stdfs::path default_runtime_dir() {
     return java::JavaData::locate().root().parent_path() / "translate" / "runtime" / "rust";
 }
 
-std::optional<stdfs::path> find_rustc() { return rust_emit::find_rustc(); }
-
 std::string program(Arena& arena, std::span<ir::Node* const> units, const std::string& main) {
     detail::Program prog(arena, units, main);
     return prog.write();

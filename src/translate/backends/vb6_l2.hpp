@@ -40,7 +40,4 @@ using File = l2_kit::File;
 // The files of the program `units` (Unit nodes of lang "csharp"; a C program is restated by rules/c_csharp first). Throws Decline.
 std::vector<File> files(std::span<ir::Node* const> units);
 
-// VB6.EXE: CB_VB6, else the usual install folders. Nothing when it is not there.
-std::optional<std::filesystem::path> find_vb6();
-
 }  // namespace cb::translate::backends::vb6_l2

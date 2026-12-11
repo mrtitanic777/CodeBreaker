@@ -33,7 +33,6 @@ namespace ir = cb::translate::ir;
 
 using Decline = go_emit::Decline;
 using Built = go_emit::Built;
-using go_emit::find_go;
 
 // The source language a program's units are in: the units' `lang`, else the target a C or C++ front end recorded, else Java (a unit that says
 // none is Java's). Units of two languages are one program no back end writes: a Decline.
@@ -44,7 +43,7 @@ std::span<const std::string_view> rule_sets();
 
 struct BuildOptions {
     std::filesystem::path runtime_dir;               // empty: the rule set's own folder under config/translate/runtime
-    std::optional<std::filesystem::path> compiler;   // empty: find_go()
+    std::optional<std::filesystem::path> compiler;   // empty: cb::tools::find(Program::go)
     std::string main;                                // the main class (Java) or function; empty: the only one
     std::chrono::seconds timeout{600};
 };

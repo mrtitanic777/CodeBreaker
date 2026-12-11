@@ -11,7 +11,6 @@
 #include "translate/conform_internal.hpp"
 #include "translate/dotnet/judge.hpp"
 #include "translate/dotnet/package.hpp"
-#include "translate/rules/c_csharp.hpp"
 
 namespace cb::translate::conform {
 
@@ -43,8 +42,8 @@ Outcome cv_run(Job& job, std::span<ir::Node* const> units) {
     std::vector<backends::vbnet_l2::File> files;
     try {
         files = backends::vbnet_l2::files(units);
-    } catch (const backends::vbnet_l2::Decline& d) {
-        return {Verdict::Refused, std::string("declined: ") + d.what()};
+    } catch (const Decline& d) {
+        return declined(d);
     }
     const auto sdk = dotnet::Sdk::find();
     if (!sdk || !sdk->available()) return {Verdict::Skipped, "needs the .NET SDK, which is not on this computer"};
@@ -72,7 +71,7 @@ Outcome cv_run(Job& job, std::span<ir::Node* const> units) {
     spec.err = process::Capture::Merge;
     spec.timeout = std::chrono::seconds(300);
     const process::ProcessResult built = process::run(spec);
-    if (built.exit_code != 0 || !stdfs::exists(folder / "Program.dll")) return {Verdict::NoCompile, dj::first_errors(std::string(as_text(built.out)))};
+    if (built.exit_code != 0 || !stdfs::exists(folder / "Program.dll")) return no_compile(built);
     sdk->write_runtimeconfig(folder / "Program.dll");
     const dotnet::RunResult ran = sdk->run(folder / "Program.dll");
     dj::Run run;
@@ -89,10 +88,6 @@ Outcome ca_csharp_vbnet(Job& job) { return cv_run(job, job.units); }
 
 Outcome ca_java_vbnet(Job& job) { return cv_run(job, job.units); }
 
-Outcome ca_c_vbnet(Job& job) {
-    rules::c_csharp::Result r = rules::c_csharp::lower(job.arena, job.units);
-    if (!r.declined.empty()) return {Verdict::Refused, "declined: " + text::join(r.declined, "; ")};
-    return cv_run(job, r.units);
-}
+Outcome ca_c_vbnet(Job& job) { return via_c(job, cv_run); }
 
 }  // namespace cb::translate::conform

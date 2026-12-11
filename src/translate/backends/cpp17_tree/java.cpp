@@ -1571,7 +1571,7 @@ std::string Method::case_label(const NodeP& lab0, ClassInfo* en) {
                 if (sname(sym(x)) == name && at < 0) at = k;
                 k++;
             }
-        if (at < 0) throw std::runtime_error("ValueError: " + name + " is not in list");
+        if (at < 0) throw std::runtime_error("bad value: " + name + " is not in list");
         return std::to_string(at) + " /* " + name + " */";
     }
     if (is(lab, "Lit")) return expr(lab).first;
@@ -1932,7 +1932,7 @@ E Method::x_lit(const NodeP& e) {
     if (k == "i64") return E(v.as_int() != INT64_MIN ? "INT64_C(" + std::to_string(v.as_int()) + ")" : "(INT64_C(-9223372036854775807) - 1)", "int64_t");
     if (k == "f32" || k == "f64") {
         double f = 0;
-        if (!lit_float(e, f)) throw std::runtime_error("TypeError: float() argument must be a string or a number");
+        if (!lit_float(e, f)) throw std::runtime_error("wrong type: float() argument must be a string or a number");
         if (k == "f32") return E(py::replace(float_text(f, "F"), "F", "f"), "float");
         return E(float_text(f, ""), "double");
     }
@@ -2325,7 +2325,7 @@ E Method::x_new(const NodeP& e) {
     TypeP t = type(e);
     if (node(e, "body")) {
         ClassInfo* c = p.model->of_decl(node(e, "body"));
-        if (!c) throw std::runtime_error("KeyError: an anonymous class not in the model");
+        if (!c) throw std::runtime_error("missing: an anonymous class not in the model");
         return new_local(c, e);
     }
     if (!t || tkind(t) != "class") throw Decline("new of " + type_repr(t));

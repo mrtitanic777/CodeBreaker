@@ -63,38 +63,7 @@ std::string join(const std::vector<std::string>& parts, std::string_view sep) { 
 
 std::string indent_of(std::size_t depth) { return std::string(depth * 4, ' '); }
 
-// ---- the toolchain ---------------------------------------------------------------------------------------------------------
-
-namespace {
-
-bool re_is_file(const stdfs::path& p) {
-    std::error_code ec;
-    return stdfs::is_regular_file(p, ec);
-}
-
-std::optional<stdfs::path> re_find(const char* env_name, const char* stem) {
-#ifdef _WIN32
-    const std::string exe = std::string(stem) + ".exe";
-    const char* home_var = "USERPROFILE";
-#else
-    const std::string exe = stem;
-    const char* home_var = "HOME";
-#endif
-    if (env_name != nullptr) {
-        if (const auto env = env::get(env_name); env && re_is_file(fs::from_text(*env))) return fs::from_text(*env);
-    }
-    if (const auto found = tools::on_path(stem)) return found;
-    if (const auto home = env::get(home_var)) {
-        const stdfs::path cargo = fs::from_text(*home) / ".cargo" / "bin" / exe;
-        if (re_is_file(cargo)) return cargo;
-    }
-    return std::nullopt;
-}
-
-}  // namespace
-
-std::optional<stdfs::path> find_rustc() { return re_find("CB_RUSTC", "rustc"); }
-std::optional<stdfs::path> find_rustfmt() { return re_find(nullptr, "rustfmt"); }
+// ---- the toolchain (rustc and rustfmt: cb::tools::find) ------------------------------------------------------------------
 
 Built build(const Package& package, const stdfs::path& out, const BuildOptions& options) {
     const stdfs::path src = out / "program.rs";
@@ -107,10 +76,10 @@ Built build(const Package& package, const stdfs::path& out, const BuildOptions& 
         fs::make_dirs(fs::from_text(*keep));
         fs::write_text(fs::from_text(*keep) / "program.rs", package.text);
     }
-    const std::optional<stdfs::path> rustc = options.compiler ? options.compiler : find_rustc();
+    const std::optional<stdfs::path> rustc = options.compiler ? options.compiler : cb::tools::find(cb::tools::Program::rustc);
     if (!rustc) return {std::nullopt, "does not compile: there is no rustc"};
     if (options.format) {   // (a tidy source file for whoever reads it; a failure here is no matter)
-        if (const auto rustfmt = find_rustfmt()) {
+        if (const auto rustfmt = cb::tools::find(cb::tools::Program::rustfmt)) {
             process::ProcessSpec spec;
             spec.argv = {fs::to_text(*rustfmt), "--edition", "2021", fs::to_text(src)};
             spec.err = process::Capture::Merge;

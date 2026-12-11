@@ -70,7 +70,7 @@ V dispatch(const std::string& fn, const V& args, Arena& arena) {
         for (const V& d : arg(args, 0).seq()) units.push_back(tree_of(arena, d));
         return V(program(units, arg(args, 1)));
     }
-    py::raise("AttributeError", "the C++17 back end has no entry " + fn);
+    py::raise("no such entry", "the C++17 back end has no entry " + fn);
 }
 
 struct Call {
@@ -100,7 +100,7 @@ void run(Call* c) {
     } catch (py::PyError& e) {
         c->out = py::json_tagged(error_answer(e.type, e.what()));
     } catch (std::exception& e) {
-        c->out = py::json_tagged(error_answer("RuntimeError", std::string("native: ") + e.what()));
+        c->out = py::json_tagged(error_answer("failed", std::string("native: ") + e.what()));
     }
     c->status = 1;
 }

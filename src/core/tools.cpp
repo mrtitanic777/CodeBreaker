@@ -1,11 +1,13 @@
 // core/tools.cpp -- see tools.hpp.
 #include "core/tools.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <exception>
 #include <mutex>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include "core/env.hpp"
@@ -156,5 +158,152 @@ std::optional<stdfs::path> msys2() {
 #endif
     return std::nullopt;
 }
+
+// ---- the proving compilers -------------------------------------------------------------------------------------------------------------
+
+namespace {
+
+// Every file `pattern` names under `root` (a `*` segment is each folder there, in name order).
+void glob(const stdfs::path& root, const std::vector<std::string>& segments, std::size_t at, std::vector<stdfs::path>& out) {
+    if (at == segments.size()) {
+        if (is_file(root)) out.push_back(root);
+        return;
+    }
+    if (segments[at] != "*") {
+        glob(root / segments[at], segments, at + 1, out);
+        return;
+    }
+    std::vector<stdfs::path> dirs;
+    std::error_code ec;
+    for (stdfs::directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code ec2;
+        if (it->is_directory(ec2)) dirs.push_back(it->path());
+    }
+    std::sort(dirs.begin(), dirs.end());
+    for (const stdfs::path& d : dirs) glob(d, segments, at + 1, out);
+}
+
+std::optional<stdfs::path> first_match(const stdfs::path& root, std::string_view pattern) {
+    std::vector<std::string> segments;
+    for (std::size_t start = 0; start <= pattern.size();) {
+        const std::size_t slash = std::min(pattern.find('/', start), pattern.size());
+        if (slash > start) segments.emplace_back(pattern.substr(start, slash - start));
+        start = slash + 1;
+    }
+    std::vector<stdfs::path> found;
+    glob(root, segments, 0, found);
+    if (found.empty()) return std::nullopt;
+    return found.front();
+}
+
+// The toolchains/ folders in_toolchains looks in, in its order.
+std::vector<stdfs::path> toolchain_roots() {
+    std::vector<stdfs::path> out;
+    if (const auto root = env_path("CB_TOOLCHAINS")) out.push_back(*root);
+    std::error_code ec;
+    for (stdfs::path dir = stdfs::current_path(ec); !ec && !dir.empty(); dir = dir.parent_path()) {
+        out.push_back(dir / "toolchains");
+        if (dir == dir.parent_path()) break;
+    }
+    return out;
+}
+
+std::optional<stdfs::path> in_toolchain_roots(std::string_view pattern) {
+    for (const stdfs::path& root : toolchain_roots())
+        if (auto p = first_match(root, pattern)) return p;
+    return std::nullopt;
+}
+
+std::optional<stdfs::path> step(const Where& w) {
+    switch (w.kind) {
+    case Where::Kind::variable:
+        if (const auto p = env_path(w.what.c_str()); p && is_file(*p)) return p;
+        return std::nullopt;
+    case Where::Kind::toolchains: return in_toolchain_roots(w.what);
+    case Where::Kind::windows_toolchains:
+#ifdef _WIN32
+        return in_toolchain_roots(w.what);
+#else
+        return std::nullopt;
+#endif
+    case Where::Kind::path_file: return fs::which(w.what);
+    case Where::Kind::path_program: return on_path(w.what);
+    case Where::Kind::fixed: {
+        const std::size_t slash = w.what.find('/');
+        if (slash == std::string::npos) return std::nullopt;
+        return first_match(fs::from_text(w.what.substr(0, slash + 1)), std::string_view(w.what).substr(slash + 1));
+    }
+    case Where::Kind::home: {
+#ifdef _WIN32
+        const auto home = env_path("USERPROFILE");
+#else
+        const auto home = env_path("HOME");
+#endif
+        if (!home) return std::nullopt;
+        return first_match(*home, w.what);
+    }
+    case Where::Kind::visual_studio_llvm: return visual_studio_llvm(w.what);
+    }
+    return std::nullopt;
+}
+
+Where variable(std::string v) { return {Where::Kind::variable, std::move(v)}; }
+Where toolchains(std::string p) { return {Where::Kind::toolchains, std::move(p)}; }
+Where windows_toolchains(std::string p) { return {Where::Kind::windows_toolchains, std::move(p)}; }
+Where path_file(std::string n) { return {Where::Kind::path_file, std::move(n)}; }
+Where path_program(std::string n) { return {Where::Kind::path_program, std::move(n)}; }
+Where fixed(std::string p) { return {Where::Kind::fixed, std::move(p)}; }
+Where home(std::string p) { return {Where::Kind::home, std::move(p)}; }
+Where vs_llvm(std::string n) { return {Where::Kind::visual_studio_llvm, std::move(n)}; }
+
+}  // namespace
+
+std::optional<stdfs::path> find(const std::vector<Where>& order) {
+    for (const Where& w : order)
+        if (auto p = step(w)) return p;
+    return std::nullopt;
+}
+
+const std::vector<ProgramSpec>& programs() {
+    static const std::vector<ProgramSpec> table = {
+        {Program::go, "go",
+         {variable("CB_GO"), path_program("go"), fixed("C:/Program Files/Go/bin/" + exe_name("go")), fixed("/usr/local/go/bin/go"),
+          fixed("/usr/lib/go/bin/go")}},
+        {Program::rustc, "rustc", {variable("CB_RUSTC"), path_program("rustc"), home(".cargo/bin/" + exe_name("rustc"))}},
+        {Program::rustfmt, "rustfmt", {path_program("rustfmt"), home(".cargo/bin/" + exe_name("rustfmt"))}},
+        {Program::ldc2, "ldc2", {variable("CB_LDC2"), windows_toolchains("ldc/bin/ldc2.exe"), path_program("ldc2")}},
+        {Program::swiftc, "swiftc",
+         {variable("CB_SWIFTC"), windows_toolchains("swift/LocalApp/Programs/Swift/Toolchains/*/usr/bin/swiftc.exe"), path_program("swiftc")}},
+        // (the .bat first: the bare name is a shell script there)
+        {Program::kotlinc, "kotlinc",
+         {variable("CB_KOTLINC"), path_file("kotlinc.bat"), path_file("kotlinc.exe"), path_file("kotlinc"),
+          toolchains("kotlin/kotlinc/bin/kotlinc.bat")}},
+        {Program::scalac, "scalac",
+         {variable("CB_SCALAC"), path_file("scalac.bat"), path_file("scalac.exe"), path_file("scalac"), toolchains("scala/*/bin/scalac.bat")}},
+        {Program::fpc, "fpc",
+         {variable("CB_FPC"), path_program("fpc"), toolchains("fpc/bin/*/fpc.exe"), fixed("C:/FPC/*/bin/*/fpc.exe"),
+          fixed("C:/lazarus/fpc/*/bin/*/fpc.exe")}},
+        {Program::vb6, "vb6",
+         {variable("CB_VB6"), fixed("C:/Program Files (x86)/Microsoft Visual Studio/VB98/VB6.EXE"),
+          fixed("C:/Program Files/Microsoft Visual Studio/VB98/VB6.EXE")}},
+        // (MSYS2's clang first after the variable: the Objective-C runtime it links is MSYS2's)
+        {Program::mingw_clang, "clang",
+         {variable("CB_CLANG"), windows_toolchains("msys2/mingw64/bin/clang.exe"), path_program("clang"), vs_llvm("clang")}},
+        {Program::gfortran, "gfortran", {variable("CB_GFORTRAN"), windows_toolchains("msys2/mingw64/bin/gfortran.exe"), path_program("gfortran")}},
+        {Program::gnatmake, "gnatmake", {variable("CB_GNATMAKE"), windows_toolchains("msys2/mingw64/bin/gnatmake.exe"), path_program("gnatmake")}},
+        {Program::zig, "zig", {variable("CB_ZIG"), windows_toolchains("zig/zig.exe"), path_program("zig")}},
+    };
+    return table;
+}
+
+const ProgramSpec& spec(Program program) { return programs()[static_cast<std::size_t>(program)]; }
+
+const ProgramSpec* spec_named(std::string_view id) {
+    for (const ProgramSpec& s : programs())
+        if (s.id == id) return &s;
+    return nullptr;
+}
+
+std::optional<stdfs::path> find(Program program) { return find(spec(program).order); }
 
 }  // namespace cb::tools

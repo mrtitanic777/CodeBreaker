@@ -32,7 +32,6 @@ namespace ir = cb::translate::ir;
 
 using Decline = rust_emit::Decline;
 using Built = rust_emit::Built;
-using rust_emit::find_rustc;
 
 // The source language a program's units are in: the units' `lang`, else the target a C or C++ front end recorded, else Java (a unit that says none is
 // Java's). Units of two languages are one program no back end writes: a Decline.
@@ -43,7 +42,7 @@ std::span<const std::string_view> rule_sets();
 
 struct BuildOptions {
     std::filesystem::path runtime_dir;               // empty: the rule set's own folder under config/translate/runtime
-    std::optional<std::filesystem::path> compiler;   // empty: find_rustc()
+    std::optional<std::filesystem::path> compiler;   // empty: cb::tools::find(Program::rustc)
     std::string main;                                // the main class (Java) or function; empty: the only one
     bool deny_warnings = false;                      // build with `-D warnings`: set for the rule sets that promise warning-free text (c)
     std::chrono::seconds timeout{600};

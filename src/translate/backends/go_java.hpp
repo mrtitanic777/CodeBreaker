@@ -47,9 +47,6 @@ using cpp03::Decline;
 // The folder of the Go runtime (jrt*.go) in the checkout this program belongs to.
 std::filesystem::path default_runtime_dir();
 
-// go: CB_GO, else the PATH, else C:/Program Files/Go/bin or /usr/local/go/bin; nullopt when there is none.
-std::optional<std::filesystem::path> find_go();
-
 // The program as a Go module: its text, its name and the runtime beside it (go.hpp's `package` for the Java rule set).
 go_emit::Package package(Arena& arena, std::span<ir::Node* const> units, const std::string& main = {}, const std::filesystem::path& runtime_dir = {});
 
@@ -59,7 +56,7 @@ std::string program(Arena& arena, std::span<ir::Node* const> units, const std::s
 
 struct BuildOptions {
     std::filesystem::path runtime_dir;               // empty: default_runtime_dir()
-    std::optional<std::filesystem::path> compiler;   // empty: find_go()
+    std::optional<std::filesystem::path> compiler;   // empty: cb::tools::find(Program::go)
     std::string main;                                // the main class, as program() takes it
     std::chrono::seconds timeout{600};
 };

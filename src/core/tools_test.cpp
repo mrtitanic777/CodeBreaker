@@ -53,3 +53,50 @@ CB_TEST("core.tools.windows_installs_are_not_found_elsewhere", [] {
     if (const auto found = tools::visual_studio()) CB_CHECK(stdfs::is_directory(*found));
     if (const auto bat = tools::vcvars64()) CB_CHECK(stdfs::is_regular_file(*bat));
 });
+
+CB_TEST("core.tools.every_proving_program_has_one_spec_in_order", [] {
+    const auto& all = tools::programs();
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        CB_CHECK(static_cast<std::size_t>(all[i].program) == i);
+        CB_CHECK(!all[i].order.empty());
+        CB_CHECK(tools::spec_named(all[i].id) == &all[i]);
+    }
+    CB_CHECK(all.size() == static_cast<std::size_t>(tools::Program::zig) + 1);
+    CB_CHECK(tools::spec_named("no-such-tool") == nullptr);
+    CB_CHECK(tools::spec(tools::Program::mingw_clang).id == "clang");
+});
+
+CB_TEST("core.tools.a_programs_variable_wins_when_it_names_a_file", [] {
+    fs::ScopedTempDir dir("tools");
+    fs::write_text(dir.path() / "prog", "x");
+    for (const tools::ProgramSpec& s : tools::programs()) {
+        const tools::Where& first = s.order.front();
+        if (first.kind != tools::Where::Kind::variable) continue;
+        {
+            fs::ScopedEnv set(first.what, fs::to_text(dir.path() / "prog"));
+            CB_CHECK(fs::same_path(*tools::find(s.program), dir.path() / "prog"));
+        }
+        {
+            fs::ScopedEnv set(first.what, fs::to_text(dir.path() / "not-there"));   // (a variable naming no file is passed over)
+            const auto found = tools::find(s.program);
+            CB_CHECK(!found || !fs::same_path(*found, dir.path() / "not-there"));
+        }
+    }
+});
+
+CB_TEST("core.tools.patterns_take_each_folder_in_name_order", [] {
+    using W = tools::Where;
+    fs::ScopedTempDir dir("tools");
+    fs::write_text(dir.path() / "scala" / "scala3-3.5" / "bin" / "scalac.bat", "x");
+    fs::write_text(dir.path() / "scala" / "scala3-3.4" / "bin" / "scalac.bat", "x");
+    fs::write_text(dir.path() / "fpc" / "bin" / "x86_64-win64" / "fpc.exe", "x");
+    fs::ScopedEnv toolchains("CB_TOOLCHAINS", fs::to_text(dir.path()));
+    CB_CHECK(fs::same_path(*tools::find({W{W::Kind::toolchains, "scala/*/bin/scalac.bat"}}),
+                           dir.path() / "scala" / "scala3-3.4" / "bin" / "scalac.bat"));
+    CB_CHECK(fs::same_path(*tools::find({W{W::Kind::toolchains, "no/*/x.exe"}, W{W::Kind::toolchains, "fpc/bin/*/fpc.exe"}}),
+                           dir.path() / "fpc" / "bin" / "x86_64-win64" / "fpc.exe"));
+    CB_CHECK(tools::find({W{W::Kind::windows_toolchains, "fpc/bin/*/fpc.exe"}}).has_value() == kWindows);
+    const std::string root = fs::to_text(dir.path());
+    CB_CHECK(fs::same_path(*tools::find({W{W::Kind::fixed, root + "/fpc/bin/*/fpc.exe"}}), dir.path() / "fpc" / "bin" / "x86_64-win64" / "fpc.exe"));
+    CB_CHECK(!tools::find({W{W::Kind::fixed, root + "/fpc/*/fpc.exe"}}).has_value());
+});

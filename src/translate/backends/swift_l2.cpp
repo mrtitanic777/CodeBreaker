@@ -13,7 +13,7 @@
 #include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
-#include "translate/backends/toolfind.hpp"
+#include "core/tools.hpp"
 
 namespace cb::translate::backends::swift_l2 {
 
@@ -1216,24 +1216,9 @@ std::vector<File> files(std::span<ir::Node* const> units) {
     return emitter.run();
 }
 
-std::optional<std::filesystem::path> find_swiftc() {
-    namespace stdfs = std::filesystem;
-    const auto is_file = [](const stdfs::path& p) {
-        std::error_code ec;
-        return stdfs::is_regular_file(p, ec);
-    };
-    if (const auto env = env::get("CB_SWIFTC"); env && is_file(fs::from_text(*env))) return fs::from_text(*env);
-    if (const auto root = toolfind::windows_toolchain_program("swift/LocalApp/Programs/Swift/Toolchains")) {
-        std::error_code ec;
-        for (stdfs::directory_iterator v(*root, ec), end; !ec && v != end; v.increment(ec))
-            if (is_file(v->path() / "usr" / "bin" / "swiftc.exe")) return v->path() / "usr" / "bin" / "swiftc.exe";
-    }
-    return toolfind::on_path("swiftc");
-}
-
 std::optional<Environment> find_environment() {
     namespace stdfs = std::filesystem;
-    const auto swiftc = find_swiftc();
+    const auto swiftc = cb::tools::find(cb::tools::Program::swiftc);
     if (!swiftc) return std::nullopt;
     Environment e;
     e.swiftc = *swiftc;
@@ -1253,7 +1238,7 @@ std::optional<Environment> find_environment() {
             e.path += ";" + fs::to_text(up);
             break;
         }
-    const auto vcvars = toolfind::vcvars();
+    const auto vcvars = cb::tools::vcvars64();
     if (!vcvars) return std::nullopt;   // (swiftc links with the MSVC linker: no Visual Studio, no build)
     e.vcvars = *vcvars;
     return e.sdk.empty() ? std::nullopt : std::optional<Environment>(e);

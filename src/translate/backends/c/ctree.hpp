@@ -10,7 +10,7 @@
 //
 // X is a node, or a part of one, as the document names it: `e.get("left")` is the node in the slot "left", `e.get("type")` the
 // expression's type, `t.get("kind")` a type's kind ("ptr", "i32" ...), `s.get("name")` a symbol's name. A key is present where the
-// document writer (l2::to_json) writes it, so `has`, `get` (None where absent) and `at` (KeyError) answer as they did on the document.
+// document writer (l2::to_json) writes it, so `has`, `get` (None where absent) and `at` ("missing") answer as they did on the document.
 // Identity (`id`) is the node's address: the passes' state (marks, rewrites, what a layout saw ...) is keyed on ir::Node*.
 #pragma once
 
@@ -145,7 +145,7 @@ public:
     const ir::Type* as_type() const { return t_ == T::Type ? ty_ : nullptr; }
     const ir::Sym* as_sym() const { return t_ == T::Sym ? s_ : nullptr; }
     std::string_view view() const { return sv_; }
-    std::string str() const;                     // a text's (TypeError otherwise)
+    std::string str() const;                     // a text's ("wrong type" otherwise)
     std::int64_t as_int() const;                 // an int's or a bool's
     double as_float() const { return f_; }
     std::size_t size() const;                    // len()

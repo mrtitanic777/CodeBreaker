@@ -40,9 +40,7 @@ std::string float_text(double value, bool single); // the shortest text that rea
 std::string join(const std::vector<std::string>& parts, std::string_view sep = ", ");
 std::string indent_of(std::size_t depth);          // gofmt's: one tab a level
 
-// ---- the toolchain
-// go: CB_GO, else the PATH, else C:/Program Files/Go/bin or /usr/local/go/bin; nullopt when there is none.
-std::optional<std::filesystem::path> find_go();
+// ---- the toolchain (go: cb::tools::find(Program::go))
 
 // A Go program as the files of its module: the module's name, `program.go` and the runtime package beside it (`runtime_dir`'s .go files, in
 // out/<runtime_package>/, which the program imports as `<module>/<runtime_package>`).
@@ -54,7 +52,7 @@ struct Package {
 };
 
 struct BuildOptions {
-    std::optional<std::filesystem::path> compiler;   // empty: find_go()
+    std::optional<std::filesystem::path> compiler;   // empty: cb::tools::find(Program::go)
     std::chrono::seconds timeout{600};
 };
 
