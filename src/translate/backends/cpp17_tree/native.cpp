@@ -183,6 +183,21 @@ private:
         base(cls.extends);
         for (const TypeP& b : cls.implements) base(b);
     }
+    // The method `name` of `args` parameters the class `of` (a qname) declares or inherits, if one does
+    const ir::MethodDecl* declared_method(const std::string& of, const std::string& name, std::size_t args, int depth = 0) const {
+        if (depth > 32) return nullptr;
+        const auto it = class_by_name_.find(of);
+        const auto* cls = it != class_by_name_.end() ? ir::get<ir::ClassDecl>(it->second) : nullptr;
+        if (cls == nullptr) return nullptr;
+        for (Node* m : cls->members)
+            if (const auto* md = ir::get<ir::MethodDecl>(m); md != nullptr && md->name && *md->name == name && md->params.size() == args) return md;
+        std::vector<TypeP> bases = cls->implements;
+        bases.insert(bases.begin(), cls->extends);
+        for (const TypeP& b : bases)
+            if (const auto* ct = b ? std::get_if<ir::ClassType>(&b->body) : nullptr)
+                if (const auto* md = declared_method(ct->name, name, args, depth + 1)) return md;
+        return nullptr;
+    }
     // `field` as the class `of` (a qname) reaches it: qualified by the base that declares it when two of its bases do
     std::string member_of(const std::string& of, const ir::Sym* sym, const std::string& field) const {
         const auto it = class_by_name_.find(of);
@@ -1712,6 +1727,47 @@ std::string Writer::expr_inner(Node* e, int& prec) {
             return name + "(" + adapted + ")";
         }
         const std::string qualified = c->form == ir::CallForm::Direct && c->sym->owner ? "::" + *c->sym->owner + "::" + name : name;
+        if (c->target == nullptr && !c_mode_) {   // (the C library's text functions take text: a buffer of bytes, a literal kept as a number, as the characters they are)
+            static const std::map<std::string, std::vector<std::size_t>> text_args = {
+                {"sprintf", {0, 1}}, {"strlen", {0}}, {"strcmp", {0, 1}}, {"strncmp", {0, 1}}, {"strcpy", {0, 1}}, {"strncpy", {0, 1}},
+                {"strcat", {0, 1}}, {"strcspn", {0, 1}}, {"strspn", {0, 1}}, {"strtok", {0, 1}}, {"strrchr", {0}}, {"strchr", {0}},
+                {"strstr", {0, 1}}, {"_stricmp", {0, 1}}, {"_strnicmp", {0, 1}}, {"atoi", {0}}, {"atof", {0}}, {"sscanf", {0, 1}}};
+            if (const auto it = text_args.find(name); it != text_args.end()) {
+                const TypeP chars = ir::pointer_to(ir::class_type("char"));
+                std::string typed;
+                for (std::size_t i = 0; i < c->args.size(); ++i) {
+                    std::string t;
+                    if (std::find(it->second.begin(), it->second.end(), i) != it->second.end()) {
+                        const Node* v = c->args[i];
+                        while (const auto* cs = ir::get<ir::Cast>(v)) v = cs->x;
+                        const auto* lit = ir::get<ir::Lit>(v);
+                        const TypeP have = type_of(c->args[i]);
+                        if (lit != nullptr && std::holds_alternative<std::string>(lit->value)) t = expr(const_cast<Node*>(v), kAssign + 1);
+                        else if (have && *have == *chars) t = expr(c->args[i], kAssign + 1);
+                        else t = mk_cast("char *", expr(c->args[i], kAssign + 1));
+                    } else {
+                        t = expr(c->args[i], kAssign + 1);
+                    }
+                    typed += (i ? ", " : "") + t;
+                }
+                a = typed;
+            }
+        }
+        if (c->target != nullptr && !c_mode_) {   // (a member's arguments as its declaration takes them)
+            std::string of = c->sym->owner.value_or("");
+            if (of.empty()) {
+                const auto* u = ir::get<ir::Unary>(c->target);
+                of = class_pointed_to(type_of(u != nullptr && u->op == "*" ? u->x : c->target));
+            }
+            if (const auto* md = of.empty() ? nullptr : declared_method(of, name, c->args.size())) {
+                std::string typed;
+                for (std::size_t i = 0; i < c->args.size(); ++i) {
+                    const auto* pp = ir::get<ir::Param>(md->params[i]);
+                    typed += (i ? ", " : "") + coerced(c->args[i], pp != nullptr ? pp->type : TypeP(), kAssign + 1);
+                }
+                a = typed;
+            }
+        }
         if (c->target != nullptr) {
             if (ir::is<ir::This>(c->target)) return qualified + "(" + a + ")";
             const auto* u = ir::get<ir::Unary>(c->target);
