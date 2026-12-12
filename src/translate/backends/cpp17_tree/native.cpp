@@ -922,7 +922,8 @@ void Writer::stmt(Node* s) {
         body(f->body);
         line("}");
     } else if (const auto* sw = ir::get<ir::Switch>(s)) {
-        line("switch (" + expr(sw->expr) + ") {");
+        const TypeP st = type_of(sw->expr);   // (a pointer switched on: the number it is)
+        line("switch (" + (!c_mode_ && st && is_ptr(st) ? "cb_num(" + expr(sw->expr) + ")" : expr(sw->expr)) + ") {");
         for (Node* c : sw->cases) {
             const auto* cs = ir::get<ir::Case>(c);
             if (cs == nullptr) decline("a switch member that is not a case");
@@ -1152,6 +1153,8 @@ TypeP Writer::element_of(const ir::Index& ix) {
 
 TypeP Writer::type_of(Node* n) {
     if (n == nullptr) return TypeP();
+    if (ir::is<ir::This>(n) && current_class_ != nullptr && current_class_->qname)   // (the object: a pointer to the class whose member is being written)
+        return ir::pointer_to(ir::class_type(*current_class_->qname));
     if (const auto* ix = ir::get<ir::Index>(n)) {   // (an Index's own type is the element's when what is indexed is a number; else what the pointer or array holds)
         const TypeP held = type_of(ix->arr);
         if (held && (is_prim(held) || is_scalar_class(held)) && !is_ptr(held) && n->type && !std::holds_alternative<ir::VoidType>(n->type->body)) return n->type;
@@ -1425,6 +1428,11 @@ std::string Writer::expr_inner(Node* e, int& prec) {
                 return as_number(b->left, lt, prec) + " " + b->op + " " + as_number(b->right, rt, prec + 1);
             }
         }
+        if (!c_mode_ && b->op == "+" && e->type && (is_prim(e->type) || is_scalar_class(e->type)) && !is_ptr(e->type)) {   // (a sum the program keeps as a number: an address in it is the number it is, not a pointer stepped by its type's size)
+            const auto addressy = [&](Node* x) { return !class_pointed_to(type_of(x)).empty(); };   // (an object's address; a word's pointer stays one, stepped as the program reads through it)
+            if (addressy(b->left) || addressy(b->right))
+                return (addressy(b->left) ? "cb_num(" + expr(b->left) + ")" : expr(b->left, prec)) + " + " + (addressy(b->right) ? "cb_num(" + expr(b->right) + ")" : expr(b->right, prec + 1));
+        }
         if (b->op == "-") {   // (a pointer taken from a number, or from a pointer of another kind: the difference of the addresses)
             const TypeP lt = type_of(b->left), rt = type_of(b->right);
             const auto addressy = [](const TypeP& t) { return t && (is_ptr(t) || std::holds_alternative<ir::ArrayType>(t->body)); };
@@ -1483,6 +1491,19 @@ std::string Writer::expr_inner(Node* e, int& prec) {
             }
             return v != nullptr && ir::is<ir::Empty>(v);
         };
+        if (!a->op && !c_mode_) {   // (the C library's allocation: free gives nothing back -- the call alone; malloc and its kin give an address -- as the place takes it)
+            const Node* v = a->value;
+            while (const auto* cs = ir::get<ir::Cast>(v)) v = cs->x;
+            if (const auto* call = ir::get<ir::Call>(v)) {
+                const auto* hn = call->target != nullptr ? ir::get<ir::Name>(call->target) : nullptr;
+                const std::string cn = hn != nullptr && hn->sym ? hn->sym->name : call->sym ? call->sym->name : std::string();
+                if (cn == "free") return expr(const_cast<Node*>(v), kAssign);
+                if (cn == "malloc" || cn == "calloc" || cn == "realloc" || cn == "_malloc_crt" || cn == "_calloc_crt") {
+                    const TypeP want = type_of(a->target);
+                    return expr(a->target, kUnary) + " = " + (want ? mk_cast(type_text(want), expr(const_cast<Node*>(v))) : expr(const_cast<Node*>(v)));
+                }
+            }
+        }
         if (!a->op && dropped(a->value)) {   // (the result of a call the writer dropped -- the stack cookie's check -- where the engine's register held it: nothing known; the place is set to nothing)
             const TypeP want = type_of(a->target);
             return expr(a->target, kUnary) + " = " + (want && (is_ptr(want) || is_fnptr(want)) ? (c_mode_ ? "0" : "nullptr") : "0");
