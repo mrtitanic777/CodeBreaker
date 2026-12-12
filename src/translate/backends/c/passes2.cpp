@@ -428,14 +428,14 @@ V arguments_at(const std::string& text, int64_t open_paren) {
     return V::tuple({args, V((long long)text.size())});
 }
 
-V words_of(const std::string& ty0) {
+std::optional<std::int64_t> words_of(const std::string& ty0) {
     static const re::Regex WIDE("\\b(u?int4|xunknown4|long|unkbyte3|unkint3|unkuint3|int3|float4)\\b"),
         ONE("\\b(u?int2|xunknown2|int|unsigned|short|code|u?int1|char|xunknown1|bool)\\b");
     std::string ty = py::join(" ", py::split_ws(ty0));
-    if (ty.find('*') != std::string::npos) return V(ty.find("__far") != std::string::npos ? 2 : 1);
-    if (WIDE.search(ty)) return V(2);
-    if (ONE.search(ty)) return V(1);
-    return V();
+    if (ty.find('*') != std::string::npos) return ty.find("__far") != std::string::npos ? 2 : 1;
+    if (WIDE.search(ty)) return 2;
+    if (ONE.search(ty)) return 1;
+    return std::nullopt;
 }
 
 V parameters(const std::string& text) {
@@ -480,23 +480,24 @@ V parameters(const std::string& text) {
     return V::tuple({V(py::join(" ", head)), ps});
 }
 
-V argument_words(const std::string& arg, const V& types) {
+std::optional<std::int64_t> argument_words(const std::string& arg, const TypeOf& type_of) {
     static const re::Regex NUM("-?(0x[0-9a-fA-F]+|\\d+)"), LNUM("-?(0x[0-9a-fA-F]+|\\d+)[lL]"), CAST_TO("\\(\\s*([A-Za-z_][\\w ]*\\**)\\s*\\)");
     std::string a = py::strip(arg);
     while (py::startswith(a, "(") && arguments_at(a, 0)[1].as_int() == (int64_t)a.size()) a = py::strip(a.substr(1, a.size() - 2));
     if (NUM.fullmatch(a)) {
         int64_t v = py::int_parse(a, 0);
-        return V(-0x8000 <= v && v <= 0xFFFF ? 1 : 2);
+        return -0x8000 <= v && v <= 0xFFFF ? 1 : 2;
     }
-    if (LNUM.fullmatch(a)) return V(2);
+    if (LNUM.fullmatch(a)) return 2;
     re::Match c = CAST_TO.match(a);
     if (c && arguments_at(a, 0)[1].as_int() == c.end()) return words_of(c.group(1));
     if (is_ident(a)) {
-        if (a == "unaff_SS" || a == "unaff_DS" || a == "unaff_ES" || a == "unaff_CS") return V(1);
-        return types.has(V(a)) ? words_of(py::str_of(types.get(V(a)))) : V();
+        if (a == "unaff_SS" || a == "unaff_DS" || a == "unaff_ES" || a == "unaff_CS") return 1;
+        const std::string* t = type_of(a);
+        return t != nullptr ? words_of(*t) : std::nullopt;
     }
-    if (py::startswith(a, "&") || py::startswith(a, "\"")) return V(1);
-    return V();
+    if (py::startswith(a, "&") || py::startswith(a, "\"")) return 1;
+    return std::nullopt;
 }
 
 void p_heading_facts(Nodes& nodes, const std::set<std::string>&) {

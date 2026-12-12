@@ -436,84 +436,69 @@ V takes32(const std::string& head) {
     return V((long long)py::count(inside, ",") + 1);
 }
 
-V prototypes(const V& headings, const V& order) {
+OrderedMap<std::string, std::string> prototypes_of(const std::vector<std::pair<std::string, const HeadingFacts*>>& headings) {
     static const re::Regex HALVES("\\b(unaff_[SD]S|codebreaker_[sd]s\\(\\))|>>\\s*0x10");
-    std::vector<std::pair<V, V>> params;      // name -> its params (head, [(p, t)]) or None
-    auto pget = [&](const V& n) -> const V* {
-        for (auto& x : params)
-            if (x.first == n) return &x.second;
+    // (a function named twice: its last heading, in its first place)
+    std::map<std::string, const HeadingFacts*> heading_of;
+    for (const auto& [name, h] : headings) heading_of[name] = h;
+    std::vector<std::string> order;
+    std::map<std::string, const std::optional<HeadingFacts::Params>*> params;
+    static const std::optional<HeadingFacts::Params> no_params;
+    for (const auto& [name, h0] : headings) {
+        const HeadingFacts* h = heading_of[name];
+        if (params.emplace(name, h != nullptr ? &h->params : &no_params).second) order.push_back(name);
+    }
+    struct Want {
+        std::string name;
+        std::vector<std::optional<std::int64_t>> words;
+        bool ok = true;
+    };
+    std::vector<Want> want;
+    for (const std::string& name : order) {
+        const auto& ps = *params.at(name);
+        if (!ps || ps->text.find("...") != std::string::npos) continue;
+        Want w{name, {}, true};
+        for (const auto& [p, t] : ps->list) w.words.push_back(words_of(t));
+        for (const auto& x : w.words) w.ok = w.ok && x.has_value();
+        want.push_back(std::move(w));
+    }
+    auto wanted = [&](const std::string& n) -> Want* {
+        for (Want& w : want)
+            if (w.name == n) return &w;
         return nullptr;
     };
-    for (auto& n : order.seq()) {
-        V h = py::truthy(headings.get(n)) ? headings.get(n) : V::dict();
-        V p = h.get("params");
-        bool found = false;
-        for (auto& x : params)
-            if (x.first == n) {
-                x.second = p;
-                found = true;
-            }
-        if (!found) params.push_back({n, p});
-    }
-    std::vector<std::pair<V, std::vector<V>>> want;
-    for (auto& np : params) {
-        const V& ps = np.second;
-        if (!py::truthy(ps) || ps[0].str().find("...") != std::string::npos) continue;
-        std::vector<V> ws;
-        for (auto& pt : ps[1].seq()) ws.push_back(words_of(py::str_of(pt[1])));
-        want.push_back({np.first, ws});
-    }
-    std::vector<std::pair<V, bool>> ok;
-    for (auto& w : want) {
-        bool all = true;
-        for (auto& x : w.second) all = all && !x.is_none();
-        ok.push_back({w.first, all});
-    }
-    auto okget = [&](const V& n) -> bool* {
-        for (auto& x : ok)
-            if (x.first == n) return &x.second;
-        return nullptr;
-    };
-    auto wantget = [&](const V& n) -> std::vector<V>* {
-        for (auto& x : want)
-            if (x.first == n) return &x.second;
-        return nullptr;
-    };
-    for (auto& caller : order.seq()) {
-        V h = py::truthy(headings.get(caller)) ? headings.get(caller) : V::dict();
-        V types = py::truthy(h.get("types")) ? h.get("types") : V::dict();
-        const V& calls = h.get("calls");
-        if (!py::truthy(calls)) continue;
-        for (auto& call : calls.seq()) {
-            V callee = call[0], args = call[1];
-            bool* good = okget(callee);
-            if (!good || !*good) continue;
-            std::vector<V>& w = *wantget(callee);
-            bool bad = args.size() != w.size();
+    for (const auto& [caller, h0] : headings) {
+        const HeadingFacts* h = heading_of.at(caller);
+        if (h == nullptr || h->calls.empty()) continue;
+        const TypeOf type_of = [h](const std::string& n) { return h->types.find(n); };
+        for (const auto& [callee, args] : h->calls) {
+            Want* w = wanted(callee);
+            if (w == nullptr || !w->ok) continue;
+            bool bad = args.size() != w->words.size();
             if (!bad)
-                for (size_t k = 0; k < w.size(); k++)
-                    if (argument_words(py::str_of(args[k]), types) != w[k]) {
+                for (std::size_t k = 0; k < w->words.size(); k++)
+                    if (argument_words(args[k], type_of) != w->words[k]) {
                         bad = true;
                         break;
                     }
-            if (bad) *good = false;
-            else if ((*pget(callee))[0].str().find("__stdcall") != std::string::npos) {
-                for (auto& a : args.seq())
-                    if (HALVES.search(py::str_of(a))) {
-                        *good = false;
+            if (bad) w->ok = false;
+            else if ((*params.at(callee))->text.find("__stdcall") != std::string::npos) {
+                for (const std::string& a : args)
+                    if (HALVES.search(a)) {
+                        w->ok = false;
                         break;
                     }
             }
         }
     }
-    V out = V::dict();
-    for (auto& x : ok) {
-        if (!x.second) continue;
-        const V& ps = *pget(x.first);
+    OrderedMap<std::string, std::string> out;
+    for (const Want& w : want) {
+        if (!w.ok) continue;
+        const HeadingFacts::Params& ps = **params.at(w.name);
         Strs listed;
-        for (auto& pt : ps[1].seq()) listed.push_back(py::str_of(pt[1]) + " " + py::str_of(pt[0]));
+        for (const auto& [p, t] : ps.list) listed.push_back(t + " " + p);
         std::string l = py::join(", ", listed);
-        out.set(x.first, V(py::join(" ", py::split_ws(ps[0].str())) + "(" + (l.empty() ? "void" : l) + ");"));
+        out.insert_or_assign(w.name, py::join(" ", py::split_ws(ps.text)) + "(" + (l.empty() ? "void" : l) + ");");
     }
     return out;
 }

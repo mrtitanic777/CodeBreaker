@@ -621,9 +621,10 @@ std::optional<Access> struct_access(const X& u, const std::function<bool(const s
 
 // the 16-bit heading's facts (passes2.cpp), asked of text
 V arguments_at(const std::string& text, int64_t open_paren);
-V words_of(const std::string& ty);
+std::optional<std::int64_t> words_of(const std::string& ty);   // (stack words a value of the type takes; none: not known)
 V parameters(const std::string& text);
-V argument_words(const std::string& arg, const V& types);
+using TypeOf = std::function<const std::string*(const std::string&)>;   // a name's C type, or null
+std::optional<std::int64_t> argument_words(const std::string& arg, const TypeOf& type_of);
 
 // ---------------------------------------------------------------------------------------------- the entry points (module.cpp)
 // `handed`: when given, what the writer wrote otherwise than the tree spells it, by the node's place in walk(doc's body): a list of
@@ -638,7 +639,8 @@ V type_names(const X& doc);
 V parameter_names(const X& doc);
 V struct_accesses(const X& doc, const V& param);
 V takes32(const std::string& signature);
-V prototypes(const V& headings, const V& order);
+// {function: its prototype}, where every call of it agrees with its heading; `headings` in the module's order (null: none)
+OrderedMap<std::string, std::string> prototypes_of(const std::vector<std::pair<std::string, const HeadingFacts*>>& headings);
 V segment_plan(const V& functions, const V& near, const V& where, const V& sites, const V& code,
                const V& data_segment, const V& other_data, const V& first_selector);
 V caller_frame_plan(const V& reports, const V& frames);

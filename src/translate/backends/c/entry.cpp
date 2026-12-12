@@ -338,31 +338,6 @@ auto guarded(F&& f) -> decltype(f()) {
     }
 }
 
-V heading_value(const HeadingFacts* h) {
-    V w = V::dict();
-    if (h == nullptr) return w;
-    if (h->params) {
-        V list = V::list();
-        for (const auto& [name, type] : h->params->list) list.append(V::tuple({V(name), V(type)}));
-        w.set("params", V::tuple({V(h->params->text), list}));
-    } else {
-        w.set("params", V());
-    }
-    V types = V::dict();
-    for (const auto& [name, type] : h->types) types.set(V(name), V(type));
-    w.set("types", types);
-    V calls = V::list();
-    for (const auto& [callee, args] : h->calls) {
-        V a = V::list();
-        for (const std::string& x : args) a.append(V(x));
-        calls.append(V::tuple({V(callee), a}));
-    }
-    w.set("calls", calls);
-    w.set("declaration", V(h->declaration));
-    w.set("fastcall", V(h->fastcall));
-    return w;
-}
-
 // {function: {key: document}} as the planners answer it, each document as its text.
 Plans plans_of(const V& v) {
     Plans out;
@@ -389,18 +364,7 @@ std::optional<std::vector<std::string>> seg_layout(const std::vector<std::pair<s
 }
 
 OrderedMap<std::string, std::string> prototypes(const std::vector<std::pair<std::string, const HeadingFacts*>>& headings) {
-    return guarded([&] {
-        V given = V::dict(), order = V::list();
-        for (const auto& [name, heading] : headings) {
-            given.set(V(name), heading_value(heading));
-            order.append(V(name));
-        }
-        const V r = ctree::prototypes(given, order);
-        OrderedMap<std::string, std::string> out;
-        if (r.is_dict())
-            for (const auto& [name, declaration] : r.items()) out.insert_or_assign(text_or_empty(name), text_or_empty(declaration));
-        return out;
-    });
+    return guarded([&] { return prototypes_of(headings); });
 }
 
 Plans segment_plan(const SegmentPlanInput& in) {
@@ -608,11 +572,7 @@ ArgumentList call_arguments(const std::string& text, std::int64_t open_paren) {
 }
 
 std::optional<std::int64_t> stack_words(const std::string& type) {
-    return guarded([&]() -> std::optional<std::int64_t> {
-        const V r = ctree::words_of(type);
-        if (r.is_none()) return std::nullopt;
-        return r.as_int();
-    });
+    return guarded([&] { return ctree::words_of(type); });
 }
 
 std::optional<Definition> definition_of(const std::string& text) {
@@ -628,12 +588,13 @@ std::optional<Definition> definition_of(const std::string& text) {
 
 std::optional<std::int64_t> argument_stack_words(const std::string& argument, const Json& types) {
     return guarded([&]() -> std::optional<std::int64_t> {
-        V given = V::dict();
+        std::map<std::string, std::string> given;
         if (types.is_object())
-            for (const auto& [name, type] : types.items()) given.set(V(name), V(type.is_string() ? type.get<std::string>() : type.dump()));
-        const V r = ctree::argument_words(argument, given);
-        if (r.is_none()) return std::nullopt;
-        return r.as_int();
+            for (const auto& [name, type] : types.items()) given[name] = type.is_string() ? type.get<std::string>() : type.dump();
+        return ctree::argument_words(argument, [&](const std::string& n) -> const std::string* {
+            const auto t = given.find(n);
+            return t == given.end() ? nullptr : &t->second;
+        });
     });
 }
 
@@ -762,15 +723,40 @@ V dispatch(const std::string& fn, const V& args, V& facts_seen, Docs& docs) {
     if (fn == "parameter_names") return parameter_names(docs.node(arg(args, 0)));
     if (fn == "struct_accesses") return struct_accesses(docs.node(arg(args, 0)), arg(args, 1));
     if (fn == "takes32") return takes32(arg(args, 0).str());
-    if (fn == "prototypes") return prototypes(arg(args, 0), arg(args, 1));
+    if (fn == "prototypes") {
+        std::map<std::string, HeadingFacts> held;
+        std::vector<std::pair<std::string, const HeadingFacts*>> headings;
+        for (const V& n : arg(args, 1).seq()) {
+            const std::string name = py::str_of(n);
+            const V& h = arg(args, 0).get(n);
+            if (py::truthy(h) && !held.count(name)) held.emplace(name, heading_of(h));
+            headings.emplace_back(name, held.count(name) ? &held.at(name) : nullptr);
+        }
+        V out = V::dict();
+        for (const auto& [name, declaration] : prototypes_of(headings)) out.set(V(name), V(declaration));
+        return out;
+    }
     if (fn == "segment_plan")
         return segment_plan(arg(args, 0), arg(args, 1), arg(args, 2), arg(args, 3), arg(args, 4), arg(args, 5), arg(args, 6), arg(args, 7));
     if (fn == "caller_frame_plan") return caller_frame_plan(arg(args, 0), arg(args, 1));
     if (fn == "seg_layout") return seg_layout(arg(args, 0));
     if (fn == "arguments_at") return arguments_at(arg(args, 0).str(), arg(args, 1).as_int());
-    if (fn == "words") return words_of(arg(args, 0).str());
+    if (fn == "words") {
+        const auto w = words_of(arg(args, 0).str());
+        return w ? V(*w) : V();
+    }
     if (fn == "parameters") return parameters(arg(args, 0).str());
-    if (fn == "argument_words") return argument_words(arg(args, 0).str(), arg(args, 1));
+    if (fn == "argument_words") {
+        const V& types = arg(args, 1);
+        std::map<std::string, std::string> given;
+        if (types.is_dict())
+            for (const auto& [name, type] : types.items()) given[py::str_of(name)] = py::str_of(type);
+        const auto w = argument_words(arg(args, 0).str(), [&](const std::string& n) -> const std::string* {
+            const auto t = given.find(n);
+            return t == given.end() ? nullptr : &t->second;
+        });
+        return w ? V(*w) : V();
+    }
     if (fn == "fragment") return V(fragment(docs.node(arg(args, 0))));
     py::raise("no such entry", "the C back end has no entry " + fn);
 }
