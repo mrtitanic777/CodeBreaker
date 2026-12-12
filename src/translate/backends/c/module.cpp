@@ -7,6 +7,8 @@
 #include "translate/backends/c/ctree.hpp"
 #include "translate/support/pyjson.hpp"
 
+#include <nlohmann/json.hpp>
+
 namespace cb::translate::ctree {
 
 const Strs MOVED{"far", "near_calls", "far_from_stack", "frame_through_ss", "pieces", "segment_registers", "null_is_zero",
@@ -587,71 +589,133 @@ V segment_plan(const V& functions, const V& near, const V& where, const V& sites
     return plan;
 }
 
-V caller_frame_plan(const V& reports, const V& frames) {
-    V plan = V::dict();
+// ---- the caller-frame report's written form (the back end's tagged JSON: a tuple {"$t": [...]}, a dict of numbers {"$d": [[k, v]]})
+
+namespace {
+using OJson = nlohmann::ordered_json;
+OJson tuple_json(OJson items) { return OJson{{"$t", std::move(items)}}; }
+const OJson& tuple_items(const OJson& j) { return j.is_object() && j.contains("$t") ? j.at("$t") : j; }
+template <class F>
+void numbered_items(const OJson& j, F&& each) {   // a dict whose keys are numbers
+    if (j.is_object() && j.contains("$d"))
+        for (const OJson& kv : j.at("$d")) each(kv.at(0).get<std::int64_t>(), kv.at(1));
+}
+template <class T, class F>
+OJson numbered_json(const OrderedMap<std::int64_t, T>& m, F&& value) {
+    if (m.empty()) return OJson::object();
+    OJson d = OJson::array();
+    for (const auto& [k, v] : m) d.push_back(OJson::array({k, value(v)}));
+    return OJson{{"$d", std::move(d)}};
+}
+}  // namespace
+
+std::string frame_text(const FrameReport& r) {
+    OJson j = OJson::object();
+    j["locals"] = numbered_json(r.locals, [](const std::pair<std::string, std::string>& tn) { return tuple_json(OJson::array({tn.first, tn.second})); });
+    j["arrays"] = r.arrays;
+    j["bp"] = r.bp;
+    OJson named = OJson::object();
+    for (const auto& [name, times] : r.named) named[name] = tuple_json(OJson::array({times.first, times.second}));
+    j["named"] = std::move(named);
+    j["region"] = r.region;
+    j["slots"] = r.slots ? numbered_json(*r.slots, [](const std::string& t) { return OJson(t); }) : OJson(nullptr);
+    return j.dump();
+}
+
+FrameReport frame_report(std::string_view text) {
+    const OJson j = OJson::parse(text);
+    FrameReport r;
+    numbered_items(j.at("locals"), [&](std::int64_t k, const OJson& v) {
+        const OJson& tn = tuple_items(v);
+        r.locals.insert_or_assign(k, std::pair<std::string, std::string>(tn.at(0).get<std::string>(), tn.at(1).get<std::string>()));
+    });
+    r.arrays = j.at("arrays").get<bool>();
+    r.bp = j.at("bp").get<bool>();
+    for (const auto& [name, v] : j.at("named").items()) {
+        const OJson& t = tuple_items(v);
+        r.named.push_back({name, {t.at(0).get<int>(), t.at(1).get<int>()}});
+    }
+    r.region = j.at("region").get<std::string>();
+    if (!j.at("slots").is_null()) {
+        r.slots.emplace();
+        numbered_items(j.at("slots"), [&](std::int64_t k, const OJson& v) { r.slots->insert_or_assign(k, v.get<std::string>()); });
+    }
+    return r;
+}
+
+// {function: {"frame_slots" | "frame_declare" | "frame_calls": the plan, written}}: where a function reads its caller's frame and every
+// caller can lend it, its slots; and for each caller, the locals it declares first and the arguments it passes the frame in.
+Plans caller_frame_plan_of(const OrderedMap<std::string, std::optional<std::string>>& texts, const OrderedMap<std::string, bool>& frames) {
+    OrderedMap<std::string, FrameReport> reports;
+    for (const auto& [name, text] : texts)
+        if (text) reports.insert_or_assign(name, frame_report(*text));
     std::map<std::string, std::string> region;
-    for (auto& kv : reports.items())
-        if (py::truthy(kv.second)) region[py::str_of(kv.first)] = py::str_of(kv.second.at("region"));
-    for (auto& nr : reports.items()) {
-        const V& name = nr.first;
-        V rep = py::truthy(nr.second) ? nr.second : V::dict();
-        const V& slots = rep.get("slots");
-        if (!py::truthy(slots)) continue;
-        std::vector<std::pair<V, V>> callers;
-        for (auto& kv : reports.items())
-            if (!py::eq(kv.first, name) && py::truthy(kv.second) && py::contains(kv.second.at("named"), name)) callers.push_back(kv);
+    for (const auto& [name, r] : reports) region[name] = r.region;
+    auto named_of = [](const FrameReport& r, const std::string& n) -> const std::pair<int, int>* {
+        for (const auto& [m, times] : r.named)
+            if (m == n) return &times;
+        return nullptr;
+    };
+    OrderedMap<std::string, OrderedMap<std::string, OJson>> plan;
+    for (const auto& [name, rep] : reports) {
+        if (!rep.slots || rep.slots->empty()) continue;
+        const OrderedMap<std::int64_t, std::string>& slots = *rep.slots;
+        std::vector<std::pair<std::string, const FrameReport*>> callers;
+        for (const auto& [other, r] : reports)
+            if (other != name && named_of(r, name) != nullptr) callers.push_back({other, &r});
         bool skip = callers.empty();
-        for (auto& c : callers) {
-            const V& r = c.second;
-            const V& nm = r.at("named").at(name);
-            if (!py::truthy(frames.get(c.first)) || py::truthy(r.at("bp")) || nm[0] != nm[1]) skip = true;
+        for (const auto& [caller, r] : callers) {
+            const std::pair<int, int>& nm = *named_of(*r, name);
+            const bool* keeps = frames.find(caller);
+            if (keeps == nullptr || !*keeps || r->bp || nm.first != nm.second) skip = true;
         }
         if (skip) continue;
-        std::vector<std::pair<std::pair<V, V>, V>> found;
+        std::map<std::pair<std::string, std::int64_t>, std::optional<std::string>> found;
         bool ok = true;
-        for (auto& c : callers) {
-            const V& r = c.second;
-            for (auto& lt : slots.items()) {
-                V got = r.at("locals").get(V(lt.first.as_int() + 2));
-                V width;
-                if (py::truthy(got) && py::str_of(got[0]).find('*') != std::string::npos) width = V(2);
-                else if (py::truthy(got)) {
-                    auto it = SIZEOF.find(py::strip(py::str_of(got[0])));
-                    width = it == SIZEOF.end() ? V() : V(it->second);
+        for (const auto& [caller, r] : callers)
+            for (const auto& [less, type] : slots) {
+                const std::pair<std::string, std::string>* got = r->locals.find(less + 2);
+                std::optional<int> width;
+                if (got != nullptr && got->first.find('*') != std::string::npos) width = 2;
+                else if (got != nullptr) {
+                    const auto it = SIZEOF.find(py::strip(got->first));
+                    if (it != SIZEOF.end()) width = it->second;
                 }
-                auto sz = SIZEOF.find(py::str_of(lt.second));
-                if ((got.is_none() && py::truthy(r.at("arrays"))) ||
-                    (!got.is_none() && (sz == SIZEOF.end() ? (py::raise("missing", py::repr(lt.second)), true) : width != V(sz->second))))
+                const auto sz = SIZEOF.find(type);
+                if ((got == nullptr && r->arrays) ||
+                    (got != nullptr && (sz == SIZEOF.end() ? (py::raise("missing", "'" + type + "'"), true) : width != sz->second)))
                     ok = false;
-                found.push_back({{c.first, lt.first}, py::truthy(got) ? got[1] : V()});
+                found[{caller, less}] = got != nullptr ? std::optional<std::string>(got->second) : std::nullopt;
             }
-        }
         if (!ok) continue;
-        V mine = plan.setdefault(name, V::dict());
-        mine.set("frame_slots", py::copy_dict(slots));
-        for (auto& c : callers) {
-            const V& n = c.first;
+        plan[name].insert_or_assign("frame_slots", numbered_json(slots, [](const std::string& t) { return OJson(t); }));
+        std::vector<std::int64_t> sorted;
+        for (const auto& [less, type] : slots) sorted.push_back(less);
+        std::sort(sorted.begin(), sorted.end());
+        for (const auto& [caller, r] : callers) {
             Strs args;
-            V sorted_slots = py::sorted(slots);
-            for (auto& less : sorted_slots.seq()) {
-                V f;
-                for (auto& x : found)
-                    if (py::eq(x.first.first, n) && py::eq(x.first.second, less)) f = x.second;
-                std::string local = py::truthy(f) ? py::str_of(f) : "xStack_" + pyx(less.as_int() + 2);
-                std::string ty = py::str_of(slots.at(less));
-                std::string& reg = region[py::str_of(n)];
+            for (const std::int64_t less : sorted) {
+                const auto f = found.find({caller, less});
+                const std::string local = f != found.end() && f->second && !f->second->empty() ? *f->second : "xStack_" + pyx(less + 2);
+                const std::string& type = *slots.find(less);
+                std::string& reg = region[caller];
                 if (!re::rx("(?m)^\\s+[\\w ]+?\\**\\s*" + local + ";$").search(reg)) {
-                    V pn = plan.setdefault(n, V::dict());
-                    pn.setdefault(V("frame_declare"), V::list()).append(V::tuple({V(ty), V(local)}));
-                    reg = "\n  " + ty + " " + local + ";" + reg;
+                    OJson& declare = plan[caller]["frame_declare"];
+                    if (declare.is_null()) declare = OJson::array();
+                    declare.push_back(tuple_json(OJson::array({type, local})));
+                    reg = "\n  " + type + " " + local + ";" + reg;
                 }
-                args.push_back("(" + ty + " __far *)((uint1 __far *)MK_FP(codebreaker_ss(), &" + local + "))");
+                args.push_back("(" + type + " __far *)((uint1 __far *)MK_FP(codebreaker_ss(), &" + local + "))");
             }
-            V pn = plan.setdefault(n, V::dict());
-            pn.setdefault(V("frame_calls"), V::dict()).set(name, V(py::join(",", args)));
+            OJson& calls = plan[caller]["frame_calls"];
+            if (calls.is_null()) calls = OJson::object();
+            calls[name] = py::join(",", args);
         }
     }
-    return plan;
+    Plans out;
+    for (const auto& [name, keys] : plan)
+        for (const auto& [key, document] : keys) out[name].insert_or_assign(key, document.dump());
+    return out;
 }
 
 V seg_layout(const V& fields) {

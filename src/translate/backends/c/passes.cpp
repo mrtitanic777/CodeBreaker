@@ -1587,8 +1587,9 @@ void p_caller_frame_slots(Nodes& nodes, const std::set<std::string>&) {
         for (auto& v : locs) region += "\n  " + decl_now(v) + ";";
         if (!locs.empty()) region += "\n  ";
     }
-    V own = V::dict();
-    for (auto& m : LOCAL.finditer(region)) own.set(V(py::int_parse(m.group(3), 16)), V::tuple({V(m.group(1)), V(m.group(2))}));
+    FrameReport report;
+    for (auto& m : LOCAL.finditer(region))
+        report.locals.insert_or_assign(py::int_parse(m.group(3), 16), std::pair<std::string, std::string>(m.group(1), m.group(2)));
     bool bp = region.find("unaff_BP") != std::string::npos;
     if (!bp)
         for (auto& np : nodes)
@@ -1599,18 +1600,13 @@ void p_caller_frame_slots(Nodes& nodes, const std::set<std::string>&) {
     Nodes seen_nodes;
     for (auto& np : nodes)
         if (seen.count(id(np.e))) seen_nodes.push_back(np);
-    V named = V::dict();
-    for (auto& kv : named_functions(seen_nodes)) named.set(V(kv.first), V::tuple({V(kv.second.first), V(kv.second.second)}));
-    V report = V::dict();
-    report.set("locals", own);
-    report.set("arrays", V((bool)ARR.search(region)));
-    report.set("bp", V(bp));
-    report.set("named", named);
-    report.set("region", V(region));
+    report.named = named_functions(seen_nodes);
+    report.arrays = static_cast<bool>(ARR.search(region));
+    report.bp = bp;
+    report.region = region;
     Heading h = heading(doc);
     Strs heads = h.mods;
     heads.insert(heads.end(), h.words.begin(), h.words.end());
-    V slots;
     struct Place {
         X e;
         std::string ty;
@@ -1630,16 +1626,15 @@ void p_caller_frame_slots(Nodes& nodes, const std::set<std::string>&) {
                 if (m) places.push_back({e, m.group(1), py::int_parse(m.group(2), 0)});
             }
         }
-        V found = V::dict();
-        for (auto& pl : places) found.setdefault(V(pl.less), V(pl.ty));
+        OrderedMap<std::int64_t, std::string> found;
+        for (auto& pl : places) found.try_emplace(pl.less, pl.ty);
         bool all_sized = true;
-        for (auto& kv : found.items()) all_sized = all_sized && SIZEOF.count(kv.second.str());
-        if (py::truthy(found) && uses == (int)places.size() && all_sized) slots = found;
+        for (const auto& [less, type] : found) all_sized = all_sized && SIZEOF.count(type);
+        if (!found.empty() && uses == (int)places.size() && all_sized) report.slots = std::move(found);
     }
-    report.set("slots", slots);
-    now->out.frame = py::json_tagged(report);
+    now->out.frame = frame_text(report);
     const std::map<std::int64_t, std::string>& given = now->f.frame_slots;
-    if (!given.empty() && py::truthy(slots)) {
+    if (!given.empty() && report.slots && !report.slots->empty()) {
         std::vector<std::pair<std::string, std::string>> old;
         for (const auto& [less, type] : given) {
             std::string k = pyx(less);
