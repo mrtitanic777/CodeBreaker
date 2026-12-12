@@ -417,9 +417,7 @@ struct Wrote {
     std::optional<std::string> frame;   // the caller-frame report, in the back end's written form (a plan the module carries)
 };
 // (the passes' own values for them, read typed: entry.cpp)
-NamesUsed names_of(const V& u);
 HeadingFacts heading_of(const V& x);
-CodeReads code_reads_of(const V& r);
 // what they left, typed; or written into the facts' values as the passes wrote them
 Left left_from(const Wrote& w);
 void write_into(const Wrote& w, const V& facts);
@@ -634,9 +632,9 @@ struct Access {
 std::optional<Access> struct_access(const X& u, const std::function<bool(const std::string&)>& is_param);
 
 // the 16-bit heading's facts (passes2.cpp), asked of text
-V arguments_at(const std::string& text, int64_t open_paren);
+ArgumentList arguments_at(const std::string& text, int64_t open_paren);
 std::optional<std::int64_t> words_of(const std::string& ty);   // (stack words a value of the type takes; none: not known)
-V parameters(const std::string& text);
+std::optional<Definition> parameters(const std::string& text);   // a definition's heading and parameters, as written
 using TypeOf = std::function<const std::string*(const std::string&)>;   // a name's C type, or null
 std::optional<std::int64_t> argument_words(const std::string& arg, const TypeOf& type_of);
 
