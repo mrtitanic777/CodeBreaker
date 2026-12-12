@@ -50,11 +50,10 @@ void p_code_segment_reads(Nodes& nodes, const std::set<std::string>&) {
     static const re::Regex CSW("\\s*(?:x?unknown2|u?int2|undefined2)\\s+__far\\s*\\*\\s*$"), CSN("(0x[0-9a-fA-F]+|\\d+)[uUlL]*"),
         CASTW("\\(*\\s*\\(([^()]*\\*\\s*)\\)");
     V facts = now->facts;
-    const V& given = facts.get("code_places");
-    if (py::truthy(given)) {
-        for (auto& kv : given.items()) {
-            std::string t = py::str_of(kv.second);
-            int64_t k = kv.first.as_int();
+    if (!now->f.code_places.empty()) {
+        for (const auto& [node, text] : now->f.code_places) {
+            const std::string t = text;
+            int64_t k = node;
             if (k < 0) k += (int64_t)nodes.size();
             if (k < 0 || k >= (int64_t)nodes.size()) py::raise("out of range", "list index out of range");
             rewrite(nodes[(size_t)k].e, [t](const X&) { return t; });
@@ -850,8 +849,8 @@ static void segment_stores(Nodes& nodes, const std::string& reg) {
     static const re::Regex ARR("  +(.+?)\\b(\\w*Stack_([0-9a-f]+)) \\[(\\d+)\\];[ \\t]*");
     const std::string REG = reg == "ds" ? "DS" : "SS";
     const re::Regex& SSR = re::rx("\\bunaff_" + REG + "\\b");
-    const V& places = now->facts.get(reg + "_stores");
-    if (!py::truthy(places)) return;
+    const std::vector<std::int64_t>& places = reg == "ss" ? now->f.ss_stores : now->f.ds_stores;
+    if (places.empty()) return;
     std::vector<X> locs = live_locals();
     Locals lv(nodes, locs);
     IdSet seen = now->seen;
@@ -875,7 +874,7 @@ static void segment_stores(Nodes& nodes, const std::string& reg) {
     std::string ss = SSR.search(lv.text) ? "unaff_" + REG : "codebreaker_" + reg + "()";
     std::set<std::string> made;
     std::set<int64_t> pls;
-    for (auto& p : places.seq()) pls.insert(p.as_int());
+    pls.insert(places.begin(), places.end());
     for (int64_t place : pls) {
         bool hit_arr = false;
         for (auto& a : arrays) {

@@ -49,57 +49,12 @@ V facts_out(const V& facts) {
 
 // ---- the facts typed (facts.hpp) as the passes read them, and back -----------------------------------------------------------
 
-template <class Map>
-V text_dict(const Map* map) {
-    V out = V::dict();
-    if (map != nullptr)
-        for (const auto& [k, v] : *map) out.set(V(k), V(v));
-    return out;
-}
-
+// What the passes still read from the facts' values: the plans the module carries (not on the PowerPC lane); the facts themselves are
+// typed (Facts: module.cpp's facts_from).
 V given_value(const Given& g) {
     V w = V::dict();
-    auto add_plans = [&] {
-        if (g.plans != nullptr)
-            for (const auto& [key, text] : *g.plans) w.set(V(key), py::json_parse(text, true));
-    };
-    if (g.lane == Lane::win16) {
-        w.set("distance", g.distance ? V(*g.distance) : V());
-        w.set("model", g.model ? V(*g.model) : V());
-        w.set("far_return", V(g.far_return));
-        w.set("selector", g.selector ? V(static_cast<long long>(*g.selector)) : V());
-        V widths = V::dict();
-        if (g.have_widths) {
-            widths.set(V(true), text_dict(&g.widths_far));
-            widths.set(V(false), text_dict(&g.widths_near));
-        }
-        w.set("widths", widths);
-        std::vector<V> loads;
-        for (const std::int64_t n : g.loads) loads.emplace_back(static_cast<long long>(n));
-        w.set("loads", V::set(std::move(loads)));
-        w.set("export", V(g.exported));
-        w.set("loadds", V(g.loadds));
-        V ss = V::list(), ds = V::list();
-        for (const std::int64_t n : g.ss_stores) ss.append(V(static_cast<long long>(n)));
-        for (const std::int64_t n : g.ds_stores) ds.append(V(static_cast<long long>(n)));
-        w.set("ss_stores", ss);
-        w.set("ds_stores", ds);
-        w.set("selector_structs", V(g.selector_structs));
-        w.set("callee_pops", V(g.callee_pops));
-        V values = V::dict();
-        for (const auto& [value, import] : g.selector_values)
-            values.set(V(static_cast<long long>(value)), V::tuple({V(import.first), V(import.second)}));
-        w.set("selector_values", values);
-        if (!g.code_places.empty()) {
-            V places = V::dict();
-            for (const auto& [node, text] : g.code_places) places.set(V(static_cast<long long>(node)), V(text));
-            w.set("code_places", places);
-        }
-    } else if (g.lane == Lane::powerpc) {
-        return w;   // (its facts are all typed: Facts; the module's own plans are not given to it)
-    }
-    // (the 32-bit lane's facts, and both lanes' without_notes, are typed: Facts)
-    add_plans();
+    if (g.lane != Lane::powerpc && g.plans != nullptr)
+        for (const auto& [key, text] : *g.plans) w.set(V(key), py::json_parse(text, true));
     return w;
 }
 
@@ -502,7 +457,7 @@ std::string function_text(std::string_view doc, std::span<const std::string> mov
 }
 
 std::set<std::string> flags(std::string_view doc, const Given* given) {
-    return deep([&] { return text_set_of(ctree::flags(tree_of(doc), given != nullptr ? given_value(*given) : V::dict())); });
+    return deep([&] { return text_set_of(ctree::flags(tree_of(doc), given != nullptr ? given_value(*given) : V::dict(), given)); });
 }
 
 std::optional<std::int64_t> takes_of(const std::string& heading) {
