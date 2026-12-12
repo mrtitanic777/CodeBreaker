@@ -150,19 +150,6 @@ V text_list(const std::vector<std::string>& texts) {
 V pair_value(const std::pair<std::int64_t, std::int64_t>& p) { return V::tuple({V(p.first), V(p.second)}); }
 }  // namespace
 
-NamesUsed names_of(const V& u) {
-    NamesUsed n;
-    n.called = text_set_of(u.get("called"));
-    n.called_through = text_set_of(u.get("called_through"));
-    if (u.get("globals").is_seq() || u.get("globals").is_set())
-        for (const V& g : u.get("globals").seq())
-            if (g.is_seq() && g.seq().size() >= 2) n.globals.insert({text_or_empty(g.seq()[0]), text_or_empty(g.seq()[1])});
-    if (u.get("segments").is_seq() || u.get("segments").is_set())
-        for (const V& s : u.get("segments").seq()) n.segments.insert(s.as_int());
-    n.mk_fp = py::truthy(u.get("mk_fp"));
-    return n;
-}
-
 HeadingFacts heading_of(const V& x) {
     HeadingFacts h;
     if (py::truthy(x.get("params"))) {
@@ -185,27 +172,6 @@ HeadingFacts heading_of(const V& x) {
     h.declaration = text_or_empty(x.get("declaration"));
     h.fastcall = py::truthy(x.get("fastcall"));
     return h;
-}
-
-CodeReads code_reads_of(const V& r) {
-    CodeReads c;
-    auto pair_of = [](const V& p) { return std::pair<std::int64_t, std::int64_t>(p.seq().at(0).as_int(), p.seq().at(1).as_int()); };
-    c.reads = r.get("reads").as_int();
-    if (r.get("places").is_dict())
-        for (const auto& [k, v] : r.get("places").items()) c.places.emplace_back(k.as_int(), v.as_int());
-    if (r.get("events").is_seq())
-        for (const V& e : r.get("events").seq()) c.events.emplace_back(text_or_empty(e.seq().at(0)), pair_of(e.seq().at(1)));
-    if (r.get("unknown").is_seq())
-        for (const V& u : r.get("unknown").seq()) c.unknown.push_back(text_or_empty(u));
-    if (r.get("each").is_seq())
-        for (const V& g : r.get("each").seq()) {
-            std::vector<std::pair<std::int64_t, std::int64_t>> got;
-            for (const V& p : g.seq()) got.push_back(pair_of(p));
-            c.each.push_back(std::move(got));
-        }
-    if (r.get("unsafe").is_seq())
-        for (const V& u : r.get("unsafe").seq()) c.unsafe.push_back(u.is_str() ? u.str() : py::json_tagged(u));
-    return c;
 }
 
 Left left_from(const Wrote& w) {
@@ -530,10 +496,7 @@ ModuleText module_of(const Json& doc, std::span<const std::string> moved) {
 }
 
 ArgumentList call_arguments(const std::string& text, std::int64_t open_paren) {
-    return guarded([&] {
-        const V r = ctree::arguments_at(text, open_paren);
-        return ArgumentList{text_list_of(r.seq().at(0)), r.seq().at(1).as_int()};
-    });
+    return guarded([&] { return ctree::arguments_at(text, open_paren); });
 }
 
 std::optional<std::int64_t> stack_words(const std::string& type) {
@@ -541,14 +504,7 @@ std::optional<std::int64_t> stack_words(const std::string& type) {
 }
 
 std::optional<Definition> definition_of(const std::string& text) {
-    return guarded([&]() -> std::optional<Definition> {
-        const V r = ctree::parameters(text);
-        if (r.is_none()) return std::nullopt;
-        Definition out;
-        out.heading = text_or_empty(r.seq().at(0));
-        for (const V& p : r.seq().at(1).seq()) out.parameters.emplace_back(text_or_empty(p.seq().at(0)), text_or_empty(p.seq().at(1)));
-        return out;
-    });
+    return guarded([&] { return ctree::parameters(text); });
 }
 
 std::optional<std::int64_t> argument_stack_words(const std::string& argument, const Json& types) {
@@ -743,12 +699,23 @@ V dispatch(const std::string& fn, const V& args, V& facts_seen, Docs& docs) {
         return out;
     }
     if (fn == "seg_layout") return seg_layout(arg(args, 0));
-    if (fn == "arguments_at") return arguments_at(arg(args, 0).str(), arg(args, 1).as_int());
+    if (fn == "arguments_at") {
+        const ArgumentList a = arguments_at(arg(args, 0).str(), arg(args, 1).as_int());
+        V list = V::list();
+        for (const std::string& x : a.arguments) list.append(V(x));
+        return V::tuple({list, V(a.end)});
+    }
     if (fn == "words") {
         const auto w = words_of(arg(args, 0).str());
         return w ? V(*w) : V();
     }
-    if (fn == "parameters") return parameters(arg(args, 0).str());
+    if (fn == "parameters") {
+        const std::optional<Definition> d = parameters(arg(args, 0).str());
+        if (!d) return V();
+        V ps = V::list();
+        for (const auto& [p, t] : d->parameters) ps.append(V::tuple({V(p), V(t)}));
+        return V::tuple({V(d->heading), ps});
+    }
     if (fn == "argument_words") {
         const V& types = arg(args, 1);
         std::map<std::string, std::string> given;

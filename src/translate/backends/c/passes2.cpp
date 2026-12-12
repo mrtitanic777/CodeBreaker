@@ -172,7 +172,15 @@ void p_code_segment_reads(Nodes& nodes, const std::set<std::string>&) {
     for (auto& sp : now->seg_ptrs)
         if (seen.count(sp.at) && is_cs(sp.sel)) far.push_back(made_name(sp.name, ir::SymKind::Local));
     if (reads.empty() && far.empty()) return;
-    V places = V::dict(), events = V::list(), unknown = V::list(), unsafe = V::list();
+    CodeReads out;
+    auto place = [&](std::int64_t k, std::int64_t v) {   // (a dict: the first place, the last value)
+        for (auto& kv : out.places)
+            if (kv.first == k) {
+                kv.second = v;
+                return;
+            }
+        out.places.emplace_back(k, v);
+    };
     std::set<std::string> visited;
     auto type_of = [&](const std::string& n, const char* dflt) {
         auto it = types.find(n);
@@ -212,9 +220,9 @@ void p_code_segment_reads(Nodes& nodes, const std::set<std::string>&) {
         if (!got) return;
         if (got->first) {
             for (auto& kv : follow(got->second, std::nullopt, depth + 1))
-                events.append(V::tuple({V("pointers"), V::tuple({V(kv.first), V(kv.second)})}));
+                out.events.emplace_back("pointers", kv);
         } else
-            unsafe.append(V(cp_slice(expr(t), 60)));
+            out.unsafe.push_back(cp_slice(expr(t), 60));
     };
     auto is_index = [&](const std::string& name) {
         if (type_of(name, "*").find('*') != std::string::npos) return false;
@@ -286,7 +294,7 @@ void p_code_segment_reads(Nodes& nodes, const std::set<std::string>&) {
             if (!steps) {
                 auto it = index_of.find(id(tv.first));
                 if (it == index_of.end()) py::raise("missing", "node");
-                places.set(V(it->second), V(tv.second));
+                place(it->second, tv.second);
                 found.insert({it->second, tv.second});
             }
         for (auto& tsn : ts) from_cs(tsn.first, depth);
@@ -295,7 +303,7 @@ void p_code_segment_reads(Nodes& nodes, const std::set<std::string>&) {
             std::string name = *ident(t);
             if ((self_name && name == *self_name) || visited.count(name)) continue;
             visited.insert(name);
-            if (!sets_of(name)) unknown.append(V(name));
+            if (!sets_of(name)) out.unknown.push_back(name);
             if (is_index(name)) continue;
             auto* s = sets_of(name);
             if (s) {
@@ -306,31 +314,20 @@ void p_code_segment_reads(Nodes& nodes, const std::set<std::string>&) {
         }
         return found;
     };
-    V each = V::list();
-    auto pairs = [](const std::set<std::pair<int64_t, int64_t>>& got) {
-        V l = V::list();
-        for (auto& kv : got) l.append(V::tuple({V(kv.first), V(kv.second)}));
-        return l;
-    };
+    auto pairs = [](const std::set<std::pair<int64_t, int64_t>>& got) { return std::vector<std::pair<std::int64_t, std::int64_t>>(got.begin(), got.end()); };
     for (auto& r : reads) {
         visited.clear();
         auto got = follow(r.first, std::nullopt, 0);
         if (r.second == "call")
-            for (auto& kv : got) events.append(V::tuple({V("call"), V::tuple({V(kv.first), V(kv.second)})}));
-        each.append(pairs(got));
+            for (auto& kv : got) out.events.emplace_back("call", kv);
+        out.each.push_back(pairs(got));
     }
     for (auto& e : far) {
         visited.clear();
-        each.append(pairs(follow(e, std::nullopt, 0)));
+        out.each.push_back(pairs(follow(e, std::nullopt, 0)));
     }
-    V out = V::dict();
-    out.set("reads", V((long long)(reads.size() + far.size())));
-    out.set("places", places);
-    out.set("events", events);
-    out.set("unknown", unknown);
-    out.set("each", each);
-    out.set("unsafe", unsafe);
-    now->out.code_reads = code_reads_of(out);
+    out.reads = static_cast<std::int64_t>(reads.size() + far.size());
+    now->out.code_reads = std::move(out);
 }
 
 // ---------------------------------------------------------------------------------------------- the names used
@@ -397,9 +394,9 @@ void p_names_used(Nodes& nodes, const std::set<std::string>&) {
 }
 
 // ---------------------------------------------------------------------------------------------- the heading's facts
-V arguments_at(const std::string& text, int64_t open_paren) {
+ArgumentList arguments_at(const std::string& text, int64_t open_paren) {
     int depth = 0;
-    V args = V::list();
+    std::vector<std::string> args;
     size_t start = (size_t)open_paren + 1, i = (size_t)open_paren;
     while (i < text.size()) {
         char ch = text[i];
@@ -408,16 +405,16 @@ V arguments_at(const std::string& text, int64_t open_paren) {
             depth--;
             if (depth == 0) {
                 std::string a = text.substr(start, i - start);
-                if (!py::strip(a).empty()) args.append(V(a));
-                return V::tuple({args, V((long long)(i + 1))});
+                if (!py::strip(a).empty()) args.push_back(a);
+                return ArgumentList{std::move(args), static_cast<std::int64_t>(i + 1)};
             }
         } else if (ch == ',' && depth == 1) {
-            args.append(V(text.substr(start, i - start)));
+            args.push_back(text.substr(start, i - start));
             start = i + 1;
         }
         i++;
     }
-    return V::tuple({args, V((long long)text.size())});
+    return ArgumentList{std::move(args), static_cast<std::int64_t>(text.size())};
 }
 
 std::optional<std::int64_t> words_of(const std::string& ty0) {
@@ -430,10 +427,10 @@ std::optional<std::int64_t> words_of(const std::string& ty0) {
     return std::nullopt;
 }
 
-V parameters(const std::string& text) {
+std::optional<Definition> parameters(const std::string& text) {
     static const re::Regex DEF("^([^\\n#{};]*?\\b(\\w+))\\(([^)]*)\\)\\n((?:[^{;\\n]+;\\n)*)\\{", re::M), W("\\w+");
     re::Match m = DEF.search(text);
-    if (!m) return V();
+    if (!m) return std::nullopt;
     std::vector<std::pair<std::string, std::string>> decl;
     auto decl_get = [&](const std::string& k, const std::string& dflt) {
         for (auto& d : decl)
@@ -467,22 +464,22 @@ V parameters(const std::string& text) {
             break;
         head.insert(head.begin(), s);
     }
-    V ps = V::list();
-    for (auto& p : names) ps.append(V::tuple({V(p), V(decl_get(p, "int"))}));
-    return V::tuple({V(py::join(" ", head)), ps});
+    Definition out{py::join(" ", head), {}};
+    for (auto& p : names) out.parameters.emplace_back(p, decl_get(p, "int"));
+    return out;
 }
 
 std::optional<std::int64_t> argument_words(const std::string& arg, const TypeOf& type_of) {
     static const re::Regex NUM("-?(0x[0-9a-fA-F]+|\\d+)"), LNUM("-?(0x[0-9a-fA-F]+|\\d+)[lL]"), CAST_TO("\\(\\s*([A-Za-z_][\\w ]*\\**)\\s*\\)");
     std::string a = py::strip(arg);
-    while (py::startswith(a, "(") && arguments_at(a, 0)[1].as_int() == (int64_t)a.size()) a = py::strip(a.substr(1, a.size() - 2));
+    while (py::startswith(a, "(") && arguments_at(a, 0).end == (int64_t)a.size()) a = py::strip(a.substr(1, a.size() - 2));
     if (NUM.fullmatch(a)) {
         int64_t v = py::int_parse(a, 0);
         return -0x8000 <= v && v <= 0xFFFF ? 1 : 2;
     }
     if (LNUM.fullmatch(a)) return 2;
     re::Match c = CAST_TO.match(a);
-    if (c && arguments_at(a, 0)[1].as_int() == c.end()) return words_of(c.group(1));
+    if (c && arguments_at(a, 0).end == c.end()) return words_of(c.group(1));
     if (is_ident(a)) {
         if (a == "unaff_SS" || a == "unaff_DS" || a == "unaff_ES" || a == "unaff_CS") return 1;
         const std::string* t = type_of(a);
@@ -503,16 +500,17 @@ void p_heading_facts(Nodes& nodes, const std::set<std::string>&) {
     } else
         definition += "\n";
     definition += "{";
-    V params = parameters(definition);
+    const std::optional<Definition> params = parameters(definition);
+    HeadingFacts out;
     std::vector<X> locs = live_locals();
     std::string region;
     for (size_t k = now->declare_first.size(); k-- > 0;) region += "\n  " + now->declare_first[k].first + " " + now->declare_first[k].second + ";";
     if (now->locals_text) region += *now->locals_text;
     else
         for (auto& v : locs) region += "\n  " + decl_now(v) + ";";
-    V types = V::dict();
-    if (py::truthy(params))
-        for (auto& pt : params[1].seq()) types.set(pt[0], pt[1]);
+    OrderedMap<std::string, std::string>& types = out.types;
+    if (params)
+        for (const auto& [p, t] : params->parameters) types.insert_or_assign(p, t);
     for (auto& line : py::splitlines(region)) {
         re::Match mm = VAR.match(line);
         if (mm && mm.group(1) != "return" && mm.group(1) != "goto") {
@@ -520,25 +518,21 @@ void p_heading_facts(Nodes& nodes, const std::set<std::string>&) {
             std::string t = mm.group(1);
             for (size_t k = 0; k < star; k++) t += " *";
             if (mm.has(3) && !mm.group(3).empty()) t += " *";
-            types.set(V(mm.group(2)), V(t));
+            types.insert_or_assign(mm.group(2), t);
         }
     }
-    V calls = V::list();
     auto from_text = [&](const std::string& text) {
-        for (auto& mm : CALLED.finditer(text)) calls.append(V::tuple({V(mm.group(1)), arguments_at(text, mm.end() - 1)[0]}));
+        for (auto& mm : CALLED.finditer(text)) out.calls.emplace_back(mm.group(1), arguments_at(text, mm.end() - 1).arguments);
     };
     for (auto& np : nodes)
         if (at(np.e, "node") == "Call" && seen.count(id(np.e)) && !in_whole(np.e)) from_text(expr(np.e));
     for (auto& kv : now->shown.items) from_text(kv.second);
     for (auto& t : all_inserted()) from_text(t);
     std::string head = py::join(" ", py::split_ws(py::split(sig, "(", 1)[0]));
-    V out = V::dict();
-    out.set("params", params);
-    out.set("types", types);
-    out.set("calls", calls);
-    out.set("declaration", V(head + "();"));
-    out.set("fastcall", V(head.find("__fastcall16") != std::string::npos));
-    now->out.heading = heading_of(out);
+    if (params) out.params = HeadingFacts::Params{params->heading, params->parameters};
+    out.declaration = head + "();";
+    out.fastcall = head.find("__fastcall16") != std::string::npos;
+    now->out.heading = std::move(out);
 }
 
 void p_far_concat_casts(Nodes& nodes, const std::set<std::string>&) {
