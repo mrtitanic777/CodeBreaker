@@ -1086,7 +1086,7 @@ std::string result_shown_base(const ir::Type* ret, bool& has) {
     has = true;
     if (ts.base == "void" && now->has("int_result")) return "int";
     if (ts.base == "void" && now->has("uint8_result")) {
-        now->facts.set("novalue", V(true));
+        now->out.novalue = true;
         return "uint8";
     }
     if (ts.base == "void" && now->has("void_result")) return "xunknown2";
@@ -1103,7 +1103,7 @@ std::string register_arguments(const X& doc) {
     for (auto wr : {std::make_pair("__thiscall", "ecx"), std::make_pair("__fastcall", "edx")}) {
         for (auto& m : mods)
             if (m == wr.first) {
-                now->facts.set("registers", V(wr.second));
+                now->out.registers = wr.second;
                 return wr.first;
             }
     }
