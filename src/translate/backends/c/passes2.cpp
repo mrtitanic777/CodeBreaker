@@ -332,7 +332,7 @@ void p_code_segment_reads(Nodes& nodes, const std::set<std::string>&) {
     out.set("unknown", unknown);
     out.set("each", each);
     out.set("unsafe", unsafe);
-    facts.set("code_reads", out);
+    now->out.code_reads = code_reads_of(out);
 }
 
 // ---------------------------------------------------------------------------------------------- the names used
@@ -402,7 +402,7 @@ void p_names_used(Nodes& nodes, const std::set<std::string>&) {
     out.set("called", called);
     out.set("mk_fp", V(py::contains(called, V("MK_FP"))));
     out.set("segments", segments);
-    now->facts.set("names", out);
+    now->out.names = names_of(out);
 }
 
 // ---------------------------------------------------------------------------------------------- the heading's facts
@@ -546,7 +546,7 @@ void p_heading_facts(Nodes& nodes, const std::set<std::string>&) {
     out.set("calls", calls);
     out.set("declaration", V(head + "();"));
     out.set("fastcall", V(head.find("__fastcall16") != std::string::npos));
-    now->facts.set("heading", out);
+    now->out.heading = heading_of(out);
 }
 
 void p_far_concat_casts(Nodes& nodes, const std::set<std::string>&) {
@@ -1488,7 +1488,7 @@ std::optional<Access> struct_access(const X& u, const std::function<bool(const s
 void p_struct_fields(Nodes& nodes, const std::set<std::string>&) {
     const std::map<std::string, PlannedStruct>* planned = now->f.struct_fields;
     if (planned == nullptr || planned->empty()) return;
-    V used = now->facts.setdefault(V("structs_used"), V::set());
+    std::set<std::string>& used = now->out.structs_used ? *now->out.structs_used : now->out.structs_used.emplace();
     for (auto& np : nodes) {
         const X& e = np.e;
         if (in_whole(e)) continue;
@@ -1498,7 +1498,7 @@ void p_struct_fields(Nodes& nodes, const std::set<std::string>&) {
         auto k = struct_kind(a->base, a->stars);
         const auto f = plan.fields.find(a->off);
         if (!k.first || f == plan.fields.end() || f->second.type != *k.first) continue;
-        py::set_add(used, V(plan.structure));
+        used.insert(plan.structure);
         std::string s = plan.structure, p = a->param;
         int64_t o = a->off;
         rewrite(e, [s, p, o](const X&) { return "((" + s + " *)" + p + ")->f_" + pyx(o); });

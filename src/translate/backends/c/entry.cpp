@@ -66,94 +66,6 @@ std::set<std::string> text_set_of(const V& v) {
     return out;
 }
 
-// What the passes left in the facts (facts_out's keys), typed.
-Left left_of(const V& w) {
-    Left out;
-    if (!w.is_dict()) return out;
-    if (w.get("declared").is_str()) out.declared = w.get("declared").str();
-    if (w.get("registers").is_str()) out.registers = w.get("registers").str();
-    out.structs_used = text_set_of(w.get("structs_used"));
-    out.novalue = py::truthy(w.get("novalue"));
-    if (py::truthy(w.get("interrupts")))
-        for (const V& t : w.get("interrupts").seq()) {
-            if (!t.is_seq() || t.seq().size() < 2) continue;
-            Interrupt i;
-            i.vector = static_cast<std::uint32_t>(t.seq()[0].as_int());
-            for (const V& r : t.seq()[1].seq()) i.registers.push_back(text_or_empty(r));
-            out.interrupts.insert(std::move(i));
-        }
-    if (py::truthy(w.get("selector_decls")))
-        for (const V& x : w.get("selector_decls").seq()) out.selector_decls.push_back(text_or_empty(x));
-    if (py::truthy(w.get("selector_shared")))
-        for (const auto& [structure, per] : w.get("selector_shared").items())
-            for (const auto& [function, fields] : per.items())
-                for (const auto& [offset, type] : fields.items())
-                    out.selector_shared[text_or_empty(structure)][text_or_empty(function)][offset.as_int()] = text_or_empty(type);
-    if (py::truthy(w.get("selector_imports")))
-        for (const auto& [import, how] : w.get("selector_imports").items()) out.selector_imports[text_or_empty(import)] = text_or_empty(how);
-    if (py::truthy(w.get("names"))) {
-        const V& u = w.get("names");
-        NamesUsed n;
-        n.called = text_set_of(u.get("called"));
-        n.called_through = text_set_of(u.get("called_through"));
-        if (u.get("globals").is_seq() || u.get("globals").is_set())
-            for (const V& g : u.get("globals").seq())
-                if (g.is_seq() && g.seq().size() >= 2) n.globals.insert({text_or_empty(g.seq()[0]), text_or_empty(g.seq()[1])});
-        if (u.get("segments").is_seq() || u.get("segments").is_set())
-            for (const V& s : u.get("segments").seq()) n.segments.insert(s.as_int());
-        n.mk_fp = py::truthy(u.get("mk_fp"));
-        out.names = std::move(n);
-    }
-    if (py::truthy(w.get("heading"))) {
-        const V& x = w.get("heading");
-        HeadingFacts h;
-        if (py::truthy(x.get("params"))) {
-            const V& params = x.get("params");
-            HeadingFacts::Params p;
-            p.text = text_or_empty(params.seq().at(0));
-            for (const V& pair : params.seq().at(1).seq())
-                if (pair.is_seq() && pair.seq().size() >= 2) p.list.emplace_back(text_or_empty(pair.seq()[0]), text_or_empty(pair.seq()[1]));
-            h.params = std::move(p);
-        }
-        if (x.get("types").is_dict())
-            for (const auto& [name, type] : x.get("types").items()) h.types.insert_or_assign(text_or_empty(name), text_or_empty(type));
-        if (x.get("calls").is_seq())
-            for (const V& c : x.get("calls").seq()) {
-                if (!c.is_seq() || c.seq().size() < 2) continue;
-                std::vector<std::string> args;
-                for (const V& a : c.seq()[1].seq()) args.push_back(text_or_empty(a));
-                h.calls.emplace_back(text_or_empty(c.seq()[0]), std::move(args));
-            }
-        h.declaration = text_or_empty(x.get("declaration"));
-        h.fastcall = py::truthy(x.get("fastcall"));
-        out.heading = std::move(h);
-    }
-    if (w.get("code_reads").is_dict()) {
-        const V& r = w.get("code_reads");
-        CodeReads c;
-        auto pair_of = [](const V& p) { return std::pair<std::int64_t, std::int64_t>(p.seq().at(0).as_int(), p.seq().at(1).as_int()); };
-        c.reads = r.get("reads").as_int();
-        if (r.get("places").is_dict())
-            for (const auto& [k, v] : r.get("places").items()) c.places.emplace_back(k.as_int(), v.as_int());
-        if (r.get("events").is_seq())
-            for (const V& e : r.get("events").seq()) c.events.emplace_back(text_or_empty(e.seq().at(0)), pair_of(e.seq().at(1)));
-        if (r.get("unknown").is_seq())
-            for (const V& u : r.get("unknown").seq()) c.unknown.push_back(text_or_empty(u));
-        if (r.get("each").is_seq())
-            for (const V& g : r.get("each").seq()) {
-                std::vector<std::pair<std::int64_t, std::int64_t>> got;
-                for (const V& p : g.seq()) got.push_back(pair_of(p));
-                c.each.push_back(std::move(got));
-            }
-        if (r.get("unsafe").is_seq())
-            for (const V& u : r.get("unsafe").seq()) c.unsafe.push_back(u.is_str() ? u.str() : py::json_tagged(u));
-        out.code_reads = std::move(c);
-    }
-    // (the plan the back end made for the module to carry, in its own written form)
-    if (w.has("frame")) out.plans.insert_or_assign("frame", py::json_tagged(w.get("frame")));
-    return out;
-}
-
 std::vector<Handed> handed_of(const V& handed) {
     std::vector<Handed> out;
     if (!handed.is_seq()) return out;
@@ -230,6 +142,188 @@ Json said(const Json& j) {
 }
 
 }  // namespace
+
+// ---- what the passes left (Wrote), typed and as values ----------------------------------------------------------------------------
+
+namespace {
+V text_set(const std::set<std::string>& texts) {
+    V out = V::set();
+    for (const std::string& t : texts) py::set_add(out, V(t));
+    return out;
+}
+V text_list(const std::vector<std::string>& texts) {
+    V out = V::list();
+    for (const std::string& t : texts) out.append(V(t));
+    return out;
+}
+V pair_value(const std::pair<std::int64_t, std::int64_t>& p) { return V::tuple({V(p.first), V(p.second)}); }
+}  // namespace
+
+NamesUsed names_of(const V& u) {
+    NamesUsed n;
+    n.called = text_set_of(u.get("called"));
+    n.called_through = text_set_of(u.get("called_through"));
+    if (u.get("globals").is_seq() || u.get("globals").is_set())
+        for (const V& g : u.get("globals").seq())
+            if (g.is_seq() && g.seq().size() >= 2) n.globals.insert({text_or_empty(g.seq()[0]), text_or_empty(g.seq()[1])});
+    if (u.get("segments").is_seq() || u.get("segments").is_set())
+        for (const V& s : u.get("segments").seq()) n.segments.insert(s.as_int());
+    n.mk_fp = py::truthy(u.get("mk_fp"));
+    return n;
+}
+
+HeadingFacts heading_of(const V& x) {
+    HeadingFacts h;
+    if (py::truthy(x.get("params"))) {
+        const V& params = x.get("params");
+        HeadingFacts::Params p;
+        p.text = text_or_empty(params.seq().at(0));
+        for (const V& pair : params.seq().at(1).seq())
+            if (pair.is_seq() && pair.seq().size() >= 2) p.list.emplace_back(text_or_empty(pair.seq()[0]), text_or_empty(pair.seq()[1]));
+        h.params = std::move(p);
+    }
+    if (x.get("types").is_dict())
+        for (const auto& [name, type] : x.get("types").items()) h.types.insert_or_assign(text_or_empty(name), text_or_empty(type));
+    if (x.get("calls").is_seq())
+        for (const V& c : x.get("calls").seq()) {
+            if (!c.is_seq() || c.seq().size() < 2) continue;
+            std::vector<std::string> args;
+            for (const V& a : c.seq()[1].seq()) args.push_back(text_or_empty(a));
+            h.calls.emplace_back(text_or_empty(c.seq()[0]), std::move(args));
+        }
+    h.declaration = text_or_empty(x.get("declaration"));
+    h.fastcall = py::truthy(x.get("fastcall"));
+    return h;
+}
+
+CodeReads code_reads_of(const V& r) {
+    CodeReads c;
+    auto pair_of = [](const V& p) { return std::pair<std::int64_t, std::int64_t>(p.seq().at(0).as_int(), p.seq().at(1).as_int()); };
+    c.reads = r.get("reads").as_int();
+    if (r.get("places").is_dict())
+        for (const auto& [k, v] : r.get("places").items()) c.places.emplace_back(k.as_int(), v.as_int());
+    if (r.get("events").is_seq())
+        for (const V& e : r.get("events").seq()) c.events.emplace_back(text_or_empty(e.seq().at(0)), pair_of(e.seq().at(1)));
+    if (r.get("unknown").is_seq())
+        for (const V& u : r.get("unknown").seq()) c.unknown.push_back(text_or_empty(u));
+    if (r.get("each").is_seq())
+        for (const V& g : r.get("each").seq()) {
+            std::vector<std::pair<std::int64_t, std::int64_t>> got;
+            for (const V& p : g.seq()) got.push_back(pair_of(p));
+            c.each.push_back(std::move(got));
+        }
+    if (r.get("unsafe").is_seq())
+        for (const V& u : r.get("unsafe").seq()) c.unsafe.push_back(u.is_str() ? u.str() : py::json_tagged(u));
+    return c;
+}
+
+Left left_from(const Wrote& w, const V& facts) {
+    Left out;
+    out.declared = w.declared;
+    out.registers = w.registers;
+    if (w.structs_used) out.structs_used = *w.structs_used;
+    out.novalue = w.novalue;
+    if (w.interrupts) out.interrupts = *w.interrupts;
+    if (w.selector_decls) out.selector_decls = *w.selector_decls;
+    if (w.selector_shared) out.selector_shared = *w.selector_shared;
+    if (w.selector_imports) out.selector_imports = *w.selector_imports;
+    out.names = w.names;
+    out.heading = w.heading;
+    out.code_reads = w.code_reads;
+    // (the plan the back end made for the module to carry, in its own written form)
+    if (facts.is_dict() && facts.has("frame")) out.plans.insert_or_assign("frame", py::json_tagged(facts.get("frame")));
+    return out;
+}
+
+void write_into(const Wrote& w, const V& facts) {
+    if (!facts.is_dict()) return;
+    V f = facts;
+    if (w.declared) f.set("declared", V(*w.declared));
+    if (w.registers) f.set("registers", V(*w.registers));
+    if (w.novalue) f.set("novalue", V(true));
+    if (w.structs_used) f.set("structs_used", text_set(*w.structs_used));
+    if (w.interrupts) {
+        V used = V::set();
+        for (const Interrupt& i : *w.interrupts) {
+            std::vector<V> r;
+            for (const std::string& x : i.registers) r.push_back(V(x));
+            py::set_add(used, V::tuple({V(static_cast<std::int64_t>(i.vector)), V::tuple(r)}));
+        }
+        f.set("interrupts", used);
+    }
+    if (w.selector_decls) f.set("selector_decls", text_list(*w.selector_decls));
+    if (w.selector_shared) {
+        V shared = V::dict();
+        for (const auto& [structure, per] : *w.selector_shared) {
+            V mine = V::dict();
+            for (const auto& [function, fields] : per) {
+                V fd = V::dict();
+                for (const auto& [offset, type] : fields) fd.set(V(offset), V(type));
+                mine.set(V(function), fd);
+            }
+            shared.set(V(structure), mine);
+        }
+        f.set("selector_shared", shared);
+    }
+    if (w.selector_imports) {
+        V used = V::dict();
+        for (const auto& [import, how] : *w.selector_imports) used.set(V(import), V(how));
+        f.set("selector_imports", used);
+    }
+    if (w.code_reads) {
+        const CodeReads& c = *w.code_reads;
+        V places = V::dict(), events = V::list(), each = V::list();
+        for (const auto& [k, v] : c.places) places.set(V(k), V(v));
+        for (const auto& [kind, kv] : c.events) events.append(V::tuple({V(kind), pair_value(kv)}));
+        for (const auto& got : c.each) {
+            V l = V::list();
+            for (const auto& kv : got) l.append(pair_value(kv));
+            each.append(l);
+        }
+        V out = V::dict();
+        out.set("reads", V(c.reads));
+        out.set("places", places);
+        out.set("events", events);
+        out.set("unknown", text_list(c.unknown));
+        out.set("each", each);
+        out.set("unsafe", text_list(c.unsafe));
+        f.set("code_reads", out);
+    }
+    if (w.names) {
+        const NamesUsed& n = *w.names;
+        V globals = V::set(), segments = V::set();
+        for (const auto& [prefix, address] : n.globals) py::set_add(globals, V::tuple({V(prefix), V(address)}));
+        for (const std::int64_t s : n.segments) py::set_add(segments, V(s));
+        V out = V::dict();
+        out.set("globals", globals);
+        out.set("called_through", text_set(n.called_through));
+        out.set("called", text_set(n.called));
+        out.set("mk_fp", V(n.mk_fp));
+        out.set("segments", segments);
+        f.set("names", out);
+    }
+    if (w.heading) {
+        const HeadingFacts& h = *w.heading;
+        V params;
+        if (h.params) {
+            V ps = V::list();
+            for (const auto& [name, type] : h.params->list) ps.append(V::tuple({V(name), V(type)}));
+            params = V::tuple({V(h.params->text), ps});
+        }
+        V types = V::dict();
+        for (const auto& [name, type] : h.types) types.set(V(name), V(type));
+        V calls = V::list();
+        for (const auto& [callee, args] : h.calls) calls.append(V::tuple({V(callee), text_list(args)}));
+        V out = V::dict();
+        out.set("params", params);
+        out.set("types", types);
+        out.set("calls", calls);
+        out.set("declaration", V(h.declaration));
+        out.set("fastcall", V(h.fastcall));
+        f.set("heading", out);
+    }
+}
+
 
 // ---- the 16-bit module's planners, typed ---------------------------------------------------------------------------------------
 
@@ -438,12 +532,11 @@ std::string function_text(std::string_view doc, std::span<const std::string> mov
             const V facts = given != nullptr ? given_value(*given) : V();
             if (handed != nullptr) {
                 V h;
-                out = function(tree, names, far_names, facts, &h, given);
+                out = function(tree, names, far_names, facts, &h, given, left);
                 *handed = handed_of(h);
             } else {
-                out = function(tree, names, far_names, facts, nullptr, given);
+                out = function(tree, names, far_names, facts, nullptr, given, left);
             }
-            if (left != nullptr) *left = left_of(facts_out(facts));
         } catch (Decline& e) {
             failed = std::make_exception_ptr(Fault("Decline", e.what()));
         } catch (py::PyError& e) {

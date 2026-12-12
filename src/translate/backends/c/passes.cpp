@@ -744,8 +744,8 @@ namespace {
 void p_selector_structs(Nodes& nodes, const std::set<std::string>&) {
     V facts = now->facts;
     if (!now->f.selector_structs) return;
-    V decls = facts.setdefault(V("selector_decls"), V::list());
-    V shared = facts.setdefault(V("selector_shared"), V::dict());
+    std::vector<std::string>& decls = now->out.selector_decls ? *now->out.selector_decls : now->out.selector_decls.emplace();
+    auto& shared = now->out.selector_shared ? *now->out.selector_shared : now->out.selector_shared.emplace();
     std::string fname = py::truthy(now->doc.get("name")) ? py::str_of(now->doc.get("name")) : "";
     ParentMap parent = parents(nodes);
     struct Use {
@@ -816,14 +816,13 @@ void p_selector_structs(Nodes& nodes, const std::set<std::string>&) {
         std::string name;
         if (R_RAM().fullmatch(sel)) {
             name = "seg_" + sel;
-            V fd = V::dict();
-            for (auto& f : fields) fd.set(V(f.first), V(f.second));
-            V& mine = shared.setdefault(V(name), V::dict());
-            mine.set(V(fname), fd);
+            std::map<std::int64_t, std::string>& mine = shared[name][fname];
+            mine.clear();
+            for (auto& f : fields) mine[f.first] = f.second;
         } else {
             std::string tag = R_IDENT().fullmatch(sel) ? sel : "sel" + std::to_string(made);
             name = "seg_" + NONW.sub("_", fname) + "_" + tag;
-            decls.append(V("typedef _Packed struct " + name + " { " + py::join(" ", body) + " } " + name + ";"));
+            decls.push_back("typedef _Packed struct " + name + " { " + py::join(" ", body) + " } " + name + ";");
         }
         V renames = facts_or_empty(facts.get("selector_renames"));
         if (renames.has(V(name))) name = py::str_of(renames.get(V(name)));
@@ -948,7 +947,7 @@ std::optional<int64_t> int_call(const X& e) {
 
 void p_interrupts(Nodes& nodes, const std::set<std::string>&) {
     static const re::Regex RES("int_E?([A-Z][A-Z])(?:_[0-9a-f]+)?");
-    V used = now->facts.setdefault(V("interrupts"), V::set());
+    Interrupts& used = now->out.interrupts ? *now->out.interrupts : now->out.interrupts.emplace();
     ParentMap parent = parents(nodes);
     for (auto& np : nodes) {
         const X& e = np.e;
@@ -970,13 +969,11 @@ void p_interrupts(Nodes& nodes, const std::set<std::string>&) {
             for (auto& a : e.get("args").seq())
                 if (args.size() < 8) args.push_back(a);
         Strs regs;
-        std::vector<V> reg_v;
         for (size_t k = 0; k < args.size(); k++)
             if (!passed_on(expr(args[k]), INTERRUPT_REGISTERS[k])) {
                 regs.push_back(INTERRUPT_REGISTERS[k]);
-                reg_v.push_back(V(INTERRUPT_REGISTERS[k]));
             }
-        py::set_add(used, V::tuple({V(*vector), V::tuple(reg_v)}));
+        used.insert(Interrupt{static_cast<std::uint32_t>(*vector), regs});
         int64_t v = *vector;
         rewrite(e, [v, regs, args](const X&) {
             Strs vals;
@@ -1695,7 +1692,7 @@ void p_selector_imports(Nodes& nodes, const std::set<std::string>&) {
     const std::map<std::int64_t, std::pair<std::string, std::string>>& values = now->f.selector_values;
     if (values.empty()) return;
     IdSet seen = seen_now();
-    V used = now->facts.setdefault(V("selector_imports"), V::dict());
+    std::map<std::string, std::string>& used = now->out.selector_imports ? *now->out.selector_imports : now->out.selector_imports.emplace();
     for (auto& np : nodes) {
         const X& e = np.e;
         if (at(e, "node") != "Lit" || !seen.count(id(e)) || in_whole(e)) continue;
@@ -1703,7 +1700,7 @@ void p_selector_imports(Nodes& nodes, const std::set<std::string>&) {
         const auto iv = SV.fullmatch(spelled) ? values.find(py::int_parse(spelled, 16)) : values.end();
         if (iv != values.end()) {
             const auto& [imp, how] = iv->second;
-            used.set(V(imp), V(how));
+            used[imp] = how;
             std::string s = std::string(how == "segment" ? "FP_SEG" : "FP_OFF") + "(&" + imp + ")";
             rewrite(e, [s](const X&) { return s; });
         }

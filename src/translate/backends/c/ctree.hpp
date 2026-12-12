@@ -384,6 +384,28 @@ struct Facts {
     }
 };
 
+// What the passes leave for the module (moving here from the facts' values): each where a pass said it. Given back as Left, or (the
+// case corpus) written into the facts' values as they were.
+struct Wrote {
+    std::optional<std::string> declared, registers;
+    bool novalue = false;
+    std::optional<std::set<std::string>> structs_used;
+    std::optional<std::map<std::string, std::string>> selector_imports;
+    std::optional<Interrupts> interrupts;
+    std::optional<std::vector<std::string>> selector_decls;
+    std::optional<std::map<std::string, std::map<std::string, std::map<std::int64_t, std::string>>>> selector_shared;
+    std::optional<NamesUsed> names;
+    std::optional<HeadingFacts> heading;
+    std::optional<CodeReads> code_reads;
+};
+// (the passes' own values for them, read typed: entry.cpp)
+NamesUsed names_of(const V& u);
+HeadingFacts heading_of(const V& x);
+CodeReads code_reads_of(const V& r);
+// what they left, typed (and the plan "frame" from the facts' values); or written into the facts' values as the passes wrote them
+Left left_from(const Wrote& w, const V& facts);
+void write_into(const Wrote& w, const V& facts);
+
 struct Now {
     std::set<std::string> moved;
     std::set<std::string> far;
@@ -393,6 +415,7 @@ struct Now {
     bool sixteen = false;
     V facts = V::dict();                          // (what the module knows of it, not yet in `f`)
     Facts f;
+    Wrote out;
     X doc;
     std::vector<X> locals;
     std::set<std::string> drop;
@@ -603,7 +626,8 @@ V argument_words(const std::string& arg, const V& types);
 // [place, what, node kind, text], `what` one of "text" (the expression written as the text), "cast" (the cast's type written as the
 // text), "gone" (the statement not written), "before" / "after" (a line written before or after the statement).
 // (`given`: the facts typed; null: `facts`, the case corpus's JSON)
-std::string function(const X& doc, const V& moved, const V& far, const V& facts, V* handed = nullptr, const Given* given = nullptr);
+std::string function(const X& doc, const V& moved, const V& far, const V& facts, V* handed = nullptr, const Given* given = nullptr,
+                     Left* left = nullptr);   // (`left`: what it left, typed; else, with no `given`, written into `facts`)
 V flags(const X& doc, const V& facts, const Given* given = nullptr);   // (`given`: as function's)
 V module_names32(const X& doc);
 V type_names(const X& doc);

@@ -179,7 +179,7 @@ void facts_from(const V& w, Facts& f) {
         for (const auto& [node, text] : w.get("code_places").items()) f.code_places[node.as_int()] = py::str_of(text);
 }
 
-std::string function_in_scope(const X& doc, const V& moved_v, const V& far, const V& facts, const Given* given) {
+std::string function_in_scope(const X& doc, const V& moved_v, const V& far, const V& facts, const Given* given, Left* left) {
     if (doc.get("node") != "MethodDecl") throw Decline("document " + py::str_of(doc.get("node")));
     const X origin = doc.get("origin");
     bool sixteen = py::truthy(origin) && origin.has("segment");
@@ -230,9 +230,12 @@ std::string function_in_scope(const X& doc, const V& moved_v, const V& far, cons
         em.tag_line();
         signature_em(&em, doc);
         em.close_group();
-        facts.set("declared", V(py::join(" ", py::split_ws(em.text()))));
+        now->out.declared = py::join(" ", py::split_ws(em.text()));
     }
-    return function_text(doc, locs);
+    std::string text = function_text(doc, locs);
+    if (left != nullptr) *left = left_from(now->out, facts);
+    else if (given == nullptr && !facts.is_none()) write_into(now->out, facts);   // (the case corpus's answer)
+    return text;
 }
 
 }  // namespace
@@ -262,9 +265,9 @@ V handed_of(const Nodes& nodes, const Handover& h) {
 
 }  // namespace
 
-std::string function(const X& doc, const V& moved, const V& far, const V& facts, V* handed, const Given* given) {
+std::string function(const X& doc, const V& moved, const V& far, const V& facts, V* handed, const Given* given, Left* left) {
     Scope s;
-    if (handed == nullptr) return function_in_scope(doc, moved, far, facts, given);
+    if (handed == nullptr) return function_in_scope(doc, moved, far, facts, given, left);
     Handover h;
     struct Back {
         Handover* was;
@@ -272,7 +275,7 @@ std::string function(const X& doc, const V& moved, const V& far, const V& facts,
     } back{handover};
     handover = &h;
     const Nodes walked = walk(doc.get("body"));
-    std::string text = function_in_scope(doc, moved, far, facts, given);
+    std::string text = function_in_scope(doc, moved, far, facts, given, left);
     *handed = handed_of(walked, h);
     return text;
 }
