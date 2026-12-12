@@ -2342,6 +2342,7 @@ Node* Recoverer::method_node(Fn& f) {
     };
     for (Node*& s : body) unmark(s);
     for (const ir::SymP& t : ctx.temps) body.insert(body.begin(), mk_.make(ir::Local{t, t->type}));
+    body.insert(body.begin(), mk_.make(ir::Comment{std::format("at {:#x}", f.va)}));   // (where the program has it: the disassembly, the original's place)
     // a constructor's calls of its bases' constructors are its initialiser list
     if (f.role == Role::Ctor) {
         std::vector<Node*> locals, rest;
