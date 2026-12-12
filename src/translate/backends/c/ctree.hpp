@@ -643,9 +643,10 @@ std::optional<std::int64_t> argument_words(const std::string& arg, const TypeOf&
 // `handed`: when given, what the writer wrote otherwise than the tree spells it, by the node's place in walk(doc's body): a list of
 // [place, what, node kind, text], `what` one of "text" (the expression written as the text), "cast" (the cast's type written as the
 // text), "gone" (the statement not written), "before" / "after" (a line written before or after the statement).
-// (`given`: the facts typed; null: `facts`, the case corpus's JSON)
-std::string function(const X& doc, const V& moved, const V& far, const V& facts, std::vector<Handed>* handed = nullptr, const Given* given = nullptr,
-                     Left* left = nullptr);   // (`left`: what it left, typed; else, with no `given`, written into `facts`)
+// (`facts`: what the module knows of the function, null when it said nothing: the passes only a module asks for are not run;
+// `far`: its far names, or none: found from the types)
+std::string function(const X& doc, const std::vector<std::string>& moved, const std::optional<std::set<std::string>>& far, const Facts* facts,
+                     std::vector<Handed>* handed = nullptr, Wrote* wrote = nullptr);   // (`wrote`: what the passes left)
 // Texts in the order first said, each once (a set the corpus's answers list in that order).
 struct OrderedTexts {
     std::vector<std::string> items;
@@ -663,7 +664,7 @@ struct ModuleParts {
     std::string text;
     std::vector<std::pair<std::optional<std::string>, std::string>> assembly;
 };
-OrderedTexts flags(const X& doc, const V& facts, const Given* given = nullptr);   // (`given`: as function's)
+OrderedTexts flags(const X& doc, const Facts& facts);
 ModuleNames32 module_names32(const X& doc);
 OrderedTexts type_names(const X& doc);
 std::vector<std::string> parameter_names(const X& doc);
@@ -674,7 +675,10 @@ OrderedMap<std::string, std::string> prototypes_of(const std::vector<std::pair<s
 Plans segment_plan_of(const SegmentPlanInput& in);
 Plans caller_frame_plan_of(const OrderedMap<std::string, std::optional<std::string>>& reports, const OrderedMap<std::string, bool>& frames);
 std::string fragment(const X& node);
-ModuleParts module(const X& doc, const V& moved);
+ModuleParts module(const X& doc, const std::vector<std::string>& moved);
+// the facts typed, from the facts given (Given), and one plan the module carries from its written form
+void facts_from(const Given& g, Facts& f);
+void plan_from(const std::string& key, std::string_view text, Facts& f);
 extern const Strs MOVED, IN_MODULE, FLAT, FLAT_ONLY, POWERPC;
 
 }  // namespace cb::translate::ctree

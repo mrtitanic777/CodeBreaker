@@ -72,24 +72,29 @@ std::map<std::string, std::string> far_pointers_of(const std::vector<X>& locs) {
     return out;
 }
 
-namespace {
-
-// The plans the module carries (the planners' documents, as values), typed.
-void plans_from(const V& w, Facts& f) {
-    if (py::truthy(w.get("selector_renames")))
-        for (const auto& [k, v] : w.get("selector_renames").items()) f.selector_renames[py::str_of(k)] = py::str_of(v);
-    if (py::truthy(w.get("frame_slots")))
-        for (const auto& [k, v] : w.get("frame_slots").items()) f.frame_slots[k.as_int()] = py::str_of(v);
-    if (py::truthy(w.get("frame_calls")))
-        for (const auto& [k, v] : w.get("frame_calls").items()) f.frame_calls[py::str_of(k)] = py::str_of(v);
-    if (py::truthy(w.get("frame_declare")))
-        for (const V& d : w.get("frame_declare").seq()) f.frame_declare.emplace_back(py::str_of(d[0]), py::str_of(d[1]));
-    if (py::truthy(w.get("segment_values")))
-        for (const auto& [k, v] : w.get("segment_values").items()) f.segment_values[py::str_of(k)] = py::str_of(v);
-    if (py::truthy(w.get("segment_of")))
-        for (const auto& [k, v] : w.get("segment_of").items()) f.segment_of[py::str_of(k)] = v.as_int();
-    if (py::truthy(w.get("segment_places")))
-        for (const auto& [k, v] : w.get("segment_places").items()) f.segment_places[{k[0].as_int(), k[1].as_int()}] = py::str_of(v);
+// One plan the module carries (a planner's document, in its written form: the back end's tagged JSON), typed.
+void plan_from(const std::string& key, std::string_view text, Facts& f) {
+    using OJson = nlohmann::ordered_json;
+    const OJson j = OJson::parse(text);
+    auto str = [](const OJson& v) { return v.is_string() ? v.get<std::string>() : v.dump(); };
+    auto tuple = [](const OJson& v) -> const OJson& { return v.is_object() && v.contains("$t") ? v.at("$t") : v; };
+    auto numbered = [&](auto&& each) {   // a dict: {"$d": [[k, v]]}, or (its keys texts) an object
+        if (j.is_object() && j.contains("$d"))
+            for (const OJson& kv : j.at("$d")) each(kv.at(0), kv.at(1));
+        else if (j.is_object())
+            for (const auto& [k, v] : j.items()) each(OJson(k), v);
+    };
+    if (key == "selector_renames") numbered([&](const OJson& k, const OJson& v) { f.selector_renames[str(k)] = str(v); });
+    else if (key == "frame_slots") numbered([&](const OJson& k, const OJson& v) { f.frame_slots[k.get<std::int64_t>()] = str(v); });
+    else if (key == "frame_calls") numbered([&](const OJson& k, const OJson& v) { f.frame_calls[str(k)] = str(v); });
+    else if (key == "frame_declare" && j.is_array())
+        for (const OJson& d : j) f.frame_declare.emplace_back(str(tuple(d).at(0)), str(tuple(d).at(1)));
+    else if (key == "segment_values") numbered([&](const OJson& k, const OJson& v) { f.segment_values[str(k)] = str(v); });
+    else if (key == "segment_of") numbered([&](const OJson& k, const OJson& v) { f.segment_of[str(k)] = v.get<std::int64_t>(); });
+    else if (key == "segment_places")
+        numbered([&](const OJson& k, const OJson& v) {
+            f.segment_places[{tuple(k).at(0).get<std::int64_t>(), tuple(k).at(1).get<std::int64_t>()}] = str(v);
+        });
 }
 
 // The facts the passes read typed (Facts), from the facts given typed: what they were said as when they crossed as values (each
@@ -105,11 +110,8 @@ void facts_from(const Given& g, Facts& f) {
         return;
     }
     f.without_notes = g.without_notes;
-    if (g.plans != nullptr) {
-        V plans = V::dict();
-        for (const auto& [key, text] : *g.plans) plans.set(V(key), py::json_parse(text, true));
-        plans_from(plans, f);
-    }
+    if (g.plans != nullptr)
+        for (const auto& [key, text] : *g.plans) plan_from(key, text, f);
     if (g.lane == Lane::win16) {
         f.distance = g.distance;
         f.model = g.model;
@@ -139,95 +141,31 @@ void facts_from(const Given& g, Facts& f) {
     if (g.struct_fields) f.struct_fields = &*g.struct_fields;
 }
 
-// ... and from the case corpus's facts (JSON read as values), each where it was said.
-void facts_from(const V& w, Facts& f) {
-    if (!w.is_dict()) return;
-    f.said = py::truthy(w);
-    plans_from(w, f);
-    auto names = [&](const char* key, std::set<std::string>& own, const std::set<std::string>*& to) {
-        if (!w.has(key) || w.get(key).is_none()) return;
-        for (const V& x : w.get(key).seq()) own.insert(py::str_of(x));
-        to = &own;
-    };
-    auto numbers = [&](const char* key, std::map<std::string, std::int64_t>& own, const std::map<std::string, std::int64_t>*& to) {
-        if (!w.has(key) || w.get(key).is_none()) return;
-        for (const auto& [k, v] : w.get(key).items()) own[py::str_of(k)] = v.as_int();
-        to = &own;
-    };
-    names("functions", f.own.functions, f.functions);
-    names("called_through", f.own.called_through, f.called_through);
-    names("pointer_globals", f.own.pointer_globals, f.pointer_globals);
-    numbers("struct_sizes", f.own.struct_sizes, f.struct_sizes);
-    numbers("takes", f.own.takes, f.takes);
-    if (w.has("aliases") && !w.get("aliases").is_none()) {
-        for (const auto& [k, v] : w.get("aliases").items()) f.own.aliases[py::str_of(k)] = py::str_of(v);
-        f.aliases = &f.own.aliases;
-    }
-    if (w.has("struct_fields") && !w.get("struct_fields").is_none()) {
-        for (const auto& [param, plan] : w.get("struct_fields").items()) {
-            PlannedStruct s;
-            s.structure = py::str_of(plan[0]);
-            for (const auto& [offset, field] : plan[1].items())
-                s.fields[offset.as_int()] = PlannedField{py::str_of(field[0]), static_cast<std::uint32_t>(field[1].as_int())};
-            f.own.struct_fields[py::str_of(param)] = std::move(s);
-        }
-        f.struct_fields = &f.own.struct_fields;
-    }
-    if (w.has("lane") && w.get("lane").is_str()) f.lane = w.get("lane").str();
-    if (w.has("without_notes")) f.without_notes = py::truthy(w.get("without_notes"));
-    // --- 16-bit
-    if (w.get("distance").is_str()) f.distance = w.get("distance").str();
-    if (w.get("model").is_str()) f.model = w.get("model").str();
-    f.far_return = py::truthy(w.get("far_return"));
-    f.exported = py::truthy(w.get("export"));
-    f.loadds = py::truthy(w.get("loadds"));
-    f.selector_structs = py::truthy(w.get("selector_structs"));
-    f.callee_pops = py::truthy(w.get("callee_pops"));
-    if (!w.get("selector").is_none()) f.selector = w.get("selector").as_int();
-    if (w.get("widths").is_dict()) {
-        const V& widths = w.get("widths");
-        if (widths.get(V(true)).is_dict())
-            for (const auto& [k, v] : widths.get(V(true)).items()) f.widths_far[py::str_of(k)] = v.as_int();
-        if (widths.get(V(false)).is_dict())
-            for (const auto& [k, v] : widths.get(V(false)).items()) f.widths_near[py::str_of(k)] = v.as_int();
-    }
-    if (py::truthy(w.get("loads")))
-        for (const V& n : w.get("loads").seq()) f.loads.insert(n.as_int());
-    if (py::truthy(w.get("ss_stores")))
-        for (const V& n : w.get("ss_stores").seq()) f.ss_stores.push_back(n.as_int());
-    if (py::truthy(w.get("ds_stores")))
-        for (const V& n : w.get("ds_stores").seq()) f.ds_stores.push_back(n.as_int());
-    if (py::truthy(w.get("selector_values")))
-        for (const auto& [value, import] : w.get("selector_values").items())
-            f.selector_values[value.as_int()] = {py::str_of(import[0]), py::str_of(import[1])};
-    if (py::truthy(w.get("code_places")))
-        for (const auto& [node, text] : w.get("code_places").items()) f.code_places[node.as_int()] = py::str_of(text);
-}
+namespace {
 
-std::string function_in_scope(const X& doc, const V& moved_v, const V& far, const V& facts, const Given* given, Left* left) {
+std::string function_in_scope(const X& doc, const std::vector<std::string>& moved_in, const std::optional<std::set<std::string>>& far,
+                              const Facts* facts, Wrote* wrote) {
     if (doc.get("node") != "MethodDecl") throw Decline("document " + py::str_of(doc.get("node")));
     const X origin = doc.get("origin");
     bool sixteen = py::truthy(origin) && origin.has("segment");
     std::vector<X> locs = locals_of(doc.get("body"));
-    Strs moved;
-    for (auto& p : moved_v.seq()) moved.push_back(py::str_of(p));
-    if (given == nullptr && facts.is_none()) {
+    Strs moved(moved_in.begin(), moved_in.end());
+    if (facts == nullptr) {
         Strs kept;
         for (auto& p : moved)
             if (!in_list(IN_MODULE, p)) kept.push_back(p);
         moved = kept;
     }
     now->doc = doc;
-    if (given != nullptr) facts_from(*given, now->f);
-    else facts_from(facts, now->f);
+    if (facts != nullptr) now->f = *facts;
     const Strs& flat = now->f.lane == "powerpc" ? POWERPC : FLAT;
     for (auto& p : moved)
         if (sixteen ? !in_list(FLAT_ONLY, p) : in_list(flat, p)) now->moved.insert(p);
     now->sixteen = sixteen;
     now->locals = locs;
     if (now->has("far")) {
-        if (!far.is_none()) {
-            for (auto& n : far.seq()) now->far.insert(py::str_of(n));
+        if (far) {
+            now->far.insert(far->begin(), far->end());
         } else {
             for (auto& p : stmts(doc.get("params")))
                 if (is_far(p.get("type"))) now->far.insert(param_name(p));
@@ -247,7 +185,7 @@ std::string function_in_scope(const X& doc, const V& moved_v, const V& far, cons
     Nodes nodes = walk(doc.get("body"));
     std::set<std::string> arrays = frame_arrays(locs);
     run_passes(nodes, arrays);
-    if (!sixteen && (given != nullptr || !facts.is_none())) {
+    if (!sixteen && facts != nullptr) {
         Pretty em;
         em.open_group();
         em.tag_line();
@@ -256,8 +194,7 @@ std::string function_in_scope(const X& doc, const V& moved_v, const V& far, cons
         now->out.declared = py::join(" ", py::split_ws(em.text()));
     }
     std::string text = function_text(doc, locs);
-    if (left != nullptr) *left = left_from(now->out);
-    else if (given == nullptr && !facts.is_none()) write_into(now->out, facts);   // (the case corpus's answer)
+    if (wrote != nullptr) *wrote = std::move(now->out);
     return text;
 }
 
@@ -286,9 +223,10 @@ std::vector<Handed> handed_of(const Nodes& nodes, const Handover& h) {
 
 }  // namespace
 
-std::string function(const X& doc, const V& moved, const V& far, const V& facts, std::vector<Handed>* handed, const Given* given, Left* left) {
+std::string function(const X& doc, const std::vector<std::string>& moved, const std::optional<std::set<std::string>>& far, const Facts* facts,
+                     std::vector<Handed>* handed, Wrote* wrote) {
     Scope s;
-    if (handed == nullptr) return function_in_scope(doc, moved, far, facts, given, left);
+    if (handed == nullptr) return function_in_scope(doc, moved, far, facts, wrote);
     Handover h;
     struct Back {
         Handover* was;
@@ -296,18 +234,16 @@ std::string function(const X& doc, const V& moved, const V& far, const V& facts,
     } back{handover};
     handover = &h;
     const Nodes walked = walk(doc.get("body"));
-    std::string text = function_in_scope(doc, moved, far, facts, given, left);
+    std::string text = function_in_scope(doc, moved, far, facts, wrote);
     *handed = handed_of(walked, h);
     return text;
 }
 
-OrderedTexts flags(const X& doc, const V& facts0, const Given* given) {
+OrderedTexts flags(const X& doc, const Facts& facts) {
     Scope s;
     for (auto& p : MOVED)
         if (!in_list(FLAT_ONLY, p)) now->moved.insert(p);
-    V facts = py::truthy(facts0) ? facts0 : V::dict();
-    if (given != nullptr) facts_from(*given, now->f);
-    else facts_from(facts, now->f);
+    now->f = facts;
     now->doc = doc;
     const ir::Type* ret = ret_of(doc);
     Heading h = heading(doc);
@@ -707,7 +643,7 @@ std::string fragment(const X& node) {
     return "/* " + name + where + ": kept as its instructions" + held + " -- " + why + " */\n";
 }
 
-ModuleParts module(const X& doc, const V& moved) {
+ModuleParts module(const X& doc, const std::vector<std::string>& moved) {
     if (doc.get("node") != "Module") throw Decline("document " + py::str_of(doc.get("node")));
     std::vector<X> us = stmts(doc.get("units"));
     Strs parts;
@@ -721,7 +657,7 @@ ModuleParts module(const X& doc, const V& moved) {
             }
         } else if (u.get("node") == "MethodDecl" && !u.get("body").is_none()) {
             try {
-                parts.push_back(function(u, moved, V(), V()));
+                parts.push_back(function(u, moved, std::nullopt, nullptr));
             } catch (Decline& e) {
                 parts.push_back("/* " + (py::truthy(u.get("name")) ? py::str_of(u.get("name")) : std::string("?")) + ": not written from L2 (" + e.what() + ") */\n");
             }
