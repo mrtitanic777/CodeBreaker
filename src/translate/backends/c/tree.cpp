@@ -500,6 +500,13 @@ V sym_name_v(const X& e) {
     if (!py::truthy(sym)) return V();
     return to_v(sym.get("name"));
 }
+std::optional<std::string> sym_name_of(const X& e) {
+    const X sym = e.get("sym");
+    if (!py::truthy(sym)) return std::nullopt;
+    const X n = sym.get("name");
+    if (n.is_none()) return std::nullopt;
+    return py::str_of(n);
+}
 std::string sym_name(const X& e) {
     const X sym = e.get("sym");
     if (!py::truthy(sym)) return std::string();

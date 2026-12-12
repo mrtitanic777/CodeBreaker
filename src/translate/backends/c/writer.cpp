@@ -212,14 +212,9 @@ std::string char_text(int64_t v) {
 
 }  // namespace
 
-std::string int_text(const V& v) {
-    if (v.is_bool()) return v.b ? "true" : "false";
-    if (!v.is_int()) {
-        if (v.is_float()) py::raise("wrong type", "an int was expected: " + py::repr(v));
-        py::raise("wrong type", "'<' not supported between instances");
-    }
-    bool neg = !v.u64 && v.i < 0;
-    uint64_t m = v.u64 ? static_cast<uint64_t>(v.i) : neg ? static_cast<uint64_t>(-(v.i + 1)) + 1 : static_cast<uint64_t>(v.i);
+std::string int_text(std::int64_t i, bool u64) {
+    bool neg = !u64 && i < 0;
+    uint64_t m = u64 ? static_cast<uint64_t>(i) : neg ? static_cast<uint64_t>(-(i + 1)) + 1 : static_cast<uint64_t>(i);
     std::string sign = neg ? "-" : "";
     if (m <= 10 || natural_base(m) == 10) return sign + std::to_string(m);
     return sign + "0x" + py::hex(m);
@@ -236,13 +231,15 @@ std::string lit(const X& e) {
     if (kind == "char" && v.is_intlike()) {
         int64_t x = v.as_int();
         if (!v.is_u64() && x >= 0 && x < 0x80) return char_text(x);
-        if (v.is_u64()) return int_text(V(static_cast<unsigned long long>(static_cast<uint64_t>(x) - 0x100)));
-        return int_text(V(static_cast<long long>(x >= 0x80 ? x - 0x100 : x)));
+        if (v.is_u64()) return int_text(static_cast<std::int64_t>(static_cast<uint64_t>(x) - 0x100), true);
+        return int_text(x >= 0x80 ? x - 0x100 : x, false);
     }
     if ((kind == "ptr" || kind == "fnptr") && v.is_intlike() && (v.is_u64() || v.as_int() >= 0))
         return "0x" + py::hex(static_cast<uint64_t>(v.as_int()));
     if (v.is_none()) throw Decline("literal without a value");
-    return int_text(to_v(v));
+    if (v.kind() == X::T::Bool) return v.b() ? "true" : "false";
+    if (!v.is_intlike()) py::raise("wrong type", "'<' not supported between instances");
+    return int_text(v.as_int(), v.is_u64());
 }
 
 Tok3 token(const X& e) {
@@ -392,9 +389,7 @@ Opt assigned_name(const X& target0) {
         target = x;
     }
     if (target.get("node") != "Name") return std::nullopt;
-    V n = sym_name_v(target);
-    if (n.is_none()) return std::nullopt;
-    return py::str_of(n);
+    return sym_name_of(target);
 }
 
 void put(Em* em, const X& e) {

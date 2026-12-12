@@ -14,7 +14,6 @@ bool unary(const X& e, const char* op) {
     return e.get("node") == "Unary" && e.get("op") == op && !py::truthy(e.get("postfix"));
 }
 std::string loc_name(const X& v) { return sym_name(v); }
-V loc_name_v(const X& v) { return sym_name_v(v); }
 std::vector<std::pair<std::string, X>> params_of(const X& doc) {
     std::vector<std::pair<std::string, X>> out;
     for (auto& p : stmts(doc.get("params"))) out.push_back({param_name(p), p.get("type")});
@@ -129,9 +128,9 @@ std::set<std::string> frame_arrays(const std::vector<X>& locs) {
     for (auto& v : locs) {
         X t = dict_or_empty(v.get("type"));
         if (t.get("kind") == "array" && t.has("count") && at(t, "elem").get("kind") != "array") {
-            V n = loc_name_v(v);
-            std::string ns = py::truthy(n) ? py::str_of(n) : "";
-            if (R_FRAME().fullmatch(ns)) out.insert(n.is_none() ? std::string("\x01None") : ns);
+            const std::optional<std::string> n = sym_name_of(v);
+            const std::string ns = n.value_or("");
+            if (R_FRAME().fullmatch(ns)) out.insert(n ? ns : std::string("\x01None"));
         }
     }
     return out;
@@ -1350,8 +1349,7 @@ void p_stack_arguments(Nodes& nodes, const std::set<std::string>&) {
     }
     std::set<std::string> declared;
     for (auto& v : now->locals) {
-        V nv = loc_name_v(v);
-        declared.insert(nv.is_none() ? std::string("\x01None") : py::str_of(nv));
+        declared.insert(sym_name_of(v).value_or("\x01None"));
     }
     for (auto& d : now->drop) declared.erase(d);
     for (auto& np : nodes) {
@@ -1561,11 +1559,11 @@ std::vector<std::pair<std::string, std::pair<int, int>>> named_functions(const N
         if (at(e, "node") == "Name" && !field_sym(e)) slot(name_of(e)).first += 1;
         if (at(e, "node") == "Call" && !py::truthy(e.get("args"))) {
             const X t = e.get("target");
-            V name;
-            if (!t.is_none() && t.get("node") == "Name") name = V(name_of(t));
-            else if (t.is_none()) name = sym_name_v(e);
-            if (py::truthy(name)) {
-                auto& n = slot(py::str_of(name));
+            std::optional<std::string> name;
+            if (!t.is_none() && t.get("node") == "Name") name = name_of(t);
+            else if (t.is_none()) name = sym_name_of(e);
+            if (name && !name->empty()) {
+                auto& n = slot(*name);
                 n.second += 1;
                 if (t.is_none()) n.first += 1;
             }
@@ -1664,10 +1662,10 @@ void p_caller_frame_slots(Nodes& nodes, const std::set<std::string>&) {
             const X& e = np.e;
             if (at(e, "node") != "Call" || py::truthy(e.get("args")) || in_whole(e)) continue;
             const X t = e.get("target");
-            V name;
-            if (!t.is_none() && t.get("node") == "Name") name = V(name_of(t));
-            else if (t.is_none()) name = sym_name_v(e);
-            const auto c = name.is_str() ? calls.find(name.str()) : calls.end();
+            std::optional<std::string> name;
+            if (!t.is_none() && t.get("node") == "Name") name = name_of(t);
+            else if (t.is_none()) name = sym_name_of(e);
+            const auto c = name ? calls.find(*name) : calls.end();
             if (c != calls.end()) {
                 std::string n = c->first, a = c->second;
                 rewrite(e, [n, a](const X&) { return n + "(" + a + ")"; });

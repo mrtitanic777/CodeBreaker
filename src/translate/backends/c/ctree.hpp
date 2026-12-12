@@ -505,6 +505,7 @@ inline bool is(const X& e, const char* node) { return e.get("node") == node; }
 inline bool tr(const X& v) { return py::truthy(v); }
 std::string sym_name(const X& e);                  // (e.get('sym') or {}).get('name') as a string ('' for None)
 V sym_name_v(const X& e);                          // ... as the value
+std::optional<std::string> sym_name_of(const X& e);   // ... or none (no symbol, or none named)
 std::string name_of(const X& e);                   // _name(e)
 std::string param_name(const X& p);                // _param_name(p)
 std::vector<X> stmts(const X& s);                  // _stmts(s)
@@ -537,7 +538,7 @@ bool arrow(const X& e);
 std::string expr(const X& e);
 std::string sub(const Tok3& parent, const X& child, int stage);
 std::string lit(const X& e);
-std::string int_text(const V& v);
+std::string int_text(std::int64_t i, bool u64);   // a number as the decompiler writes it (u64: `i` is unsigned)
 std::string type_text(const ir::Type* t, const std::string& name = "", bool far = false);
 inline std::string type_text(const X& t, const std::string& name = "", bool far = false) { return type_text(t.as_type(), name, far); }
 struct TypeStack {

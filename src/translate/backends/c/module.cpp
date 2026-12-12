@@ -233,8 +233,7 @@ std::string function_in_scope(const X& doc, const V& moved_v, const V& far, cons
                 if (is_far(p.get("type"))) now->far.insert(param_name(p));
             for (auto& v : locs)
                 if (is_far(v.get("type"))) {
-                    V n = sym_name_v(v);
-                    now->far.insert(n.is_none() ? std::string("\x01None") : py::str_of(n));
+                    now->far.insert(sym_name_of(v).value_or("\x01None"));
                 }
         }
     }
