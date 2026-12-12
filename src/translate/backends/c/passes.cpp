@@ -637,10 +637,9 @@ std::string heading_words_text(const Heading& h, const X& doc, const Strs& more 
 
 void p_joined_arguments(Nodes& nodes, const std::set<std::string>&) {
     static const re::Regex J("_(a\\d+|param_\\d+)");
-    const V& ctx = now->facts;
     Heading h = heading(now->doc);
     bool far_fn = heading_words_text(h, now->doc).find("far") != std::string::npos;
-    V widths = facts_or_empty(facts_or_empty(ctx.get("widths")).get(V(far_fn)));
+    const std::map<std::string, std::int64_t>& widths = far_fn ? now->f.widths_far : now->f.widths_near;
     for (auto& np : nodes) {
         const X& e = np.e;
         const X& p = np.p;
@@ -649,7 +648,8 @@ void p_joined_arguments(Nodes& nodes, const std::set<std::string>&) {
         if (!m) continue;
         std::string a = m.group(1);
         if (!p.is_none() && at(p, "node") == "Unary" && p.get("op") == "*" && !py::truthy(p.get("postfix")) && same(at(p, "x"), e)) {
-            bool one = py::eq(widths.get(V(a)), V(1));
+            const auto w = widths.find(a);
+            bool one = w != widths.end() && w->second == 1;
             rewrite(p, [a, one](const X&) { return "*(*(" + std::string(one ? "char" : "int2") + " __far * *)&" + a + ")"; });
         } else
             rewrite(e, [a](const X&) { return "(*(uint4 *)&" + a + ")"; });
@@ -659,9 +659,9 @@ void p_joined_arguments(Nodes& nodes, const std::set<std::string>&) {
 void p_far_arguments(Nodes& nodes, const std::set<std::string>&) {
     static const re::Regex TY("([A-Za-z_]\\w*) \\*");
     const X& doc = now->doc;
-    const V& loads = now->facts.get("loads");
+    const std::set<std::int64_t>& loads = now->f.loads;
     const X params = doc.get("params");
-    if (!py::truthy(loads) || !py::truthy(params)) return;
+    if (loads.empty() || !py::truthy(params)) return;
     Heading h = heading(doc);
     Strs texts;
     for (auto& p : params.seq()) {
@@ -685,9 +685,7 @@ void p_far_arguments(Nodes& nodes, const std::set<std::string>&) {
     }
     auto word3 = [](const std::string& k) { return k == "xunknown2" || k == "int2" || k == "uint2"; };
     std::map<std::string, std::string> segment_of;
-    V sorted_loads = py::sorted(loads);
-    for (auto& off : sorted_loads.seq()) {
-        int64_t o = off.as_int();
+    for (const std::int64_t o : loads) {
         if (!where.count(o) || !where.count(o + 2)) continue;
         W a = where[o], b = where[o + 2];
         if (a.wide || b.wide || !word3(a.kind) || !word3(b.kind)) continue;
@@ -745,7 +743,7 @@ namespace {
 
 void p_selector_structs(Nodes& nodes, const std::set<std::string>&) {
     V facts = now->facts;
-    if (!py::truthy(facts.get("selector_structs"))) return;
+    if (!now->f.selector_structs) return;
     V decls = facts.setdefault(V("selector_decls"), V::list());
     V shared = facts.setdefault(V("selector_shared"), V::dict());
     std::string fname = py::truthy(now->doc.get("name")) ? py::str_of(now->doc.get("name")) : "";
@@ -872,7 +870,7 @@ std::string gap_base(const X& e, const X& base, bool dot) {
 void p_struct_gaps(Nodes& nodes, const std::set<std::string>&) {
     static const re::Regex GAP("field_0x([0-9a-f]+)"), ROOT("\\(*(\\w+)"), CASTR("\\(+\\s*\\w+\\s*(__far\\s*)?\\*\\s*\\)");
     bool flat = !now->sixteen;
-    if (!flat && !py::truthy(now->facts.get("selector_structs"))) return;
+    if (!flat && !now->f.selector_structs) return;
     std::optional<std::map<std::string, std::string>> distance;
     ParentMap parent = parents(nodes);
     for (auto& np : nodes) {
@@ -908,11 +906,11 @@ void p_struct_gaps(Nodes& nodes, const std::set<std::string>&) {
 }
 
 void p_own_segment_calls(Nodes& nodes, const std::set<std::string>&) {
-    const V& own = now->facts.get("selector");
-    if (own.is_none()) return;
-    std::string spelled = "0x" + pyx(own.as_int());
+    if (!now->f.selector) return;
+    const std::int64_t own = *now->f.selector;
+    std::string spelled = "0x" + pyx(own);
     static const re::Regex NUM("0x[0-9a-fA-F]+|\\d+");
-    auto ours = [&](const X& l) { return l.get("node") == "Lit" && NUM.fullmatch(lit(l)) && py::int_parse(lit(l), 0) == own.as_int(); };
+    auto ours = [&](const X& l) { return l.get("node") == "Lit" && NUM.fullmatch(lit(l)) && py::int_parse(lit(l), 0) == own; };
     for (auto& np : nodes) {
         const X& e = np.e;
         if (at(e, "node") != "Call") continue;
@@ -1553,7 +1551,7 @@ void p_far_locals(Nodes& nodes, const std::set<std::string>&) {
 }
 
 void p_callee_pops(Nodes&, const std::set<std::string>&) {
-    if (py::truthy(now->facts.get("callee_pops"))) now->pops = true;
+    if (now->f.callee_pops) now->pops = true;
 }
 
 std::vector<std::pair<std::string, std::pair<int, int>>> named_functions(const Nodes& nodes) {
@@ -1694,19 +1692,19 @@ void p_caller_frame_slots(Nodes& nodes, const std::set<std::string>&) {
 
 void p_selector_imports(Nodes& nodes, const std::set<std::string>&) {
     static const re::Regex SV("0x[dD]0[0-9a-fA-F]{2}");
-    V values = now->facts.get("selector_values");            // (a copy: the facts grow below)
-    if (!py::truthy(values)) return;
+    const std::map<std::int64_t, std::pair<std::string, std::string>>& values = now->f.selector_values;
+    if (values.empty()) return;
     IdSet seen = seen_now();
     V used = now->facts.setdefault(V("selector_imports"), V::dict());
     for (auto& np : nodes) {
         const X& e = np.e;
         if (at(e, "node") != "Lit" || !seen.count(id(e)) || in_whole(e)) continue;
         std::string spelled = lit(e);
-        if (SV.fullmatch(spelled) && values.has(V(py::int_parse(spelled, 16)))) {
-            const V& iv = values.get(V(py::int_parse(spelled, 16)));
-            V imp = iv[0], how = iv[1];
-            used.set(imp, how);
-            std::string s = std::string(how == "segment" ? "FP_SEG" : "FP_OFF") + "(&" + py::str_of(imp) + ")";
+        const auto iv = SV.fullmatch(spelled) ? values.find(py::int_parse(spelled, 16)) : values.end();
+        if (iv != values.end()) {
+            const auto& [imp, how] = iv->second;
+            used.set(V(imp), V(how));
+            std::string s = std::string(how == "segment" ? "FP_SEG" : "FP_OFF") + "(&" + imp + ")";
             rewrite(e, [s](const X&) { return s; });
         }
     }

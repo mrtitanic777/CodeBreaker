@@ -83,7 +83,27 @@ void facts_from(const Given& g, Facts& f) {
         return;
     }
     f.without_notes = g.without_notes;
-    if (g.lane == Lane::win16) return;
+    if (g.lane == Lane::win16) {
+        f.said16 = true;
+        f.distance = g.distance;
+        f.model = g.model;
+        f.far_return = g.far_return;
+        f.exported = g.exported;
+        f.loadds = g.loadds;
+        f.selector_structs = g.selector_structs;
+        f.callee_pops = g.callee_pops;
+        f.selector = g.selector;
+        if (g.have_widths) {
+            f.widths_far = g.widths_far;
+            f.widths_near = g.widths_near;
+        }
+        f.loads = g.loads;
+        f.ss_stores = g.ss_stores;
+        f.ds_stores = g.ds_stores;
+        f.selector_values = g.selector_values;
+        f.code_places = g.code_places;
+        return;
+    }
     f.functions = g.functions != nullptr ? g.functions : &no_names;
     f.struct_sizes = g.struct_sizes != nullptr ? g.struct_sizes : &no_sizes;
     f.called_through = g.called_through != nullptr ? g.called_through : &no_names;
@@ -127,6 +147,36 @@ void facts_from(const V& w, Facts& f) {
     }
     if (w.has("lane") && w.get("lane").is_str()) f.lane = w.get("lane").str();
     if (w.has("without_notes")) f.without_notes = py::truthy(w.get("without_notes"));
+    // --- 16-bit
+    static const char* const sixteen[] = {"distance", "model", "far_return", "export", "loadds", "selector_structs", "callee_pops",
+                                          "selector", "widths", "loads", "ss_stores", "ds_stores", "selector_values", "code_places"};
+    for (const char* k : sixteen) f.said16 = f.said16 || w.has(k);
+    if (w.get("distance").is_str()) f.distance = w.get("distance").str();
+    if (w.get("model").is_str()) f.model = w.get("model").str();
+    f.far_return = py::truthy(w.get("far_return"));
+    f.exported = py::truthy(w.get("export"));
+    f.loadds = py::truthy(w.get("loadds"));
+    f.selector_structs = py::truthy(w.get("selector_structs"));
+    f.callee_pops = py::truthy(w.get("callee_pops"));
+    if (!w.get("selector").is_none()) f.selector = w.get("selector").as_int();
+    if (w.get("widths").is_dict()) {
+        const V& widths = w.get("widths");
+        if (widths.get(V(true)).is_dict())
+            for (const auto& [k, v] : widths.get(V(true)).items()) f.widths_far[py::str_of(k)] = v.as_int();
+        if (widths.get(V(false)).is_dict())
+            for (const auto& [k, v] : widths.get(V(false)).items()) f.widths_near[py::str_of(k)] = v.as_int();
+    }
+    if (py::truthy(w.get("loads")))
+        for (const V& n : w.get("loads").seq()) f.loads.insert(n.as_int());
+    if (py::truthy(w.get("ss_stores")))
+        for (const V& n : w.get("ss_stores").seq()) f.ss_stores.push_back(n.as_int());
+    if (py::truthy(w.get("ds_stores")))
+        for (const V& n : w.get("ds_stores").seq()) f.ds_stores.push_back(n.as_int());
+    if (py::truthy(w.get("selector_values")))
+        for (const auto& [value, import] : w.get("selector_values").items())
+            f.selector_values[value.as_int()] = {py::str_of(import[0]), py::str_of(import[1])};
+    if (py::truthy(w.get("code_places")))
+        for (const auto& [node, text] : w.get("code_places").items()) f.code_places[node.as_int()] = py::str_of(text);
 }
 
 std::string function_in_scope(const X& doc, const V& moved_v, const V& far, const V& facts, const Given* given) {
@@ -227,12 +277,14 @@ std::string function(const X& doc, const V& moved, const V& far, const V& facts,
     return text;
 }
 
-V flags(const X& doc, const V& facts0) {
+V flags(const X& doc, const V& facts0, const Given* given) {
     Scope s;
     for (auto& p : MOVED)
         if (!in_list(FLAT_ONLY, p)) now->moved.insert(p);
     V facts = py::truthy(facts0) ? facts0 : V::dict();
     now->facts = facts;
+    if (given != nullptr) facts_from(*given, now->f);
+    else facts_from(facts, now->f);
     now->doc = doc;
     const ir::Type* ret = ret_of(doc);
     Heading h = heading(doc);
@@ -249,9 +301,9 @@ V flags(const X& doc, const V& facts0) {
     }
     std::string base = type_stack(ret).base;
     if (base == "void" && first == "xunknown2") py::set_add(out, V("novalue"));
-    if (far_result || py::truthy(facts.get("far_return"))) py::set_add(out, V("wide"));
+    if (far_result || now->f.far_return) py::set_add(out, V("wide"));
     if (!h.far_model) py::set_add(out, V("near"));
-    else if (py::truthy(facts.get("export"))) py::set_add(out, V("exported_prologue"));
+    else if (now->f.exported) py::set_add(out, V("exported_prologue"));
     std::string written = type_text(ret, "", far_result);
     if (has && !shown.empty()) written = shown + written.substr(std::min(written.size(), base.size()));
     Strs b{written};

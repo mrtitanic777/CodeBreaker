@@ -359,6 +359,17 @@ struct Facts {
     const std::map<std::string, std::int64_t>* takes = nullptr;
     const std::map<std::string, PlannedStruct>* struct_fields = nullptr;
     std::optional<std::string> lane;                     // "powerpc" on that lane
+    // --- 16-bit
+    bool said16 = false;                                 // (any of these said)
+    std::optional<std::string> distance;                 // "far" | "near"
+    std::optional<std::string> model;                    // "__stdcall16far" ...
+    bool far_return = false, exported = false, loadds = false, selector_structs = false, callee_pops = false;
+    std::optional<std::int64_t> selector;                // the made-up selector of its code segment
+    std::map<std::string, std::int64_t> widths_far, widths_near;   // {a<n>: bytes read through far pointer argument n}
+    std::set<std::int64_t> loads;                        // BP offsets of the argument words loaded as far pointers
+    std::vector<std::int64_t> ss_stores, ds_stores;
+    std::map<std::int64_t, std::pair<std::string, std::string>> selector_values;   // {made-up value: (import, "segment" | "offset")}
+    std::map<std::int64_t, std::string> code_places;     // {node: the code segment's member written there}
     // --- both
     std::optional<bool> without_notes;
     struct Own {
@@ -369,7 +380,7 @@ struct Facts {
     } own;
     // whether any of these was said
     bool any() const {
-        return functions || struct_sizes || called_through || aliases || pointer_globals || takes || struct_fields || lane || without_notes;
+        return said16 || functions || struct_sizes || called_through || aliases || pointer_globals || takes || struct_fields || lane || without_notes;
     }
 };
 
@@ -593,7 +604,7 @@ V argument_words(const std::string& arg, const V& types);
 // text), "gone" (the statement not written), "before" / "after" (a line written before or after the statement).
 // (`given`: the facts typed; null: `facts`, the case corpus's JSON)
 std::string function(const X& doc, const V& moved, const V& far, const V& facts, V* handed = nullptr, const Given* given = nullptr);
-V flags(const X& doc, const V& facts);
+V flags(const X& doc, const V& facts, const Given* given = nullptr);   // (`given`: as function's)
 V module_names32(const X& doc);
 V type_names(const X& doc);
 V parameter_names(const X& doc);

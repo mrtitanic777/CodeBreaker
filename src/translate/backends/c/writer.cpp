@@ -1044,7 +1044,7 @@ bool lost(const X& doc) {
 }
 
 Heading heading(const X& doc) {
-    const V& ctx = now->facts;
+    const Facts& ctx = now->f;
     const ir::Type* ret = ret_of(doc);
     Heading h;
     h.result = type_text(ret);
@@ -1052,14 +1052,14 @@ Heading heading(const X& doc) {
     Strs head0v{h.result};
     head0v.insert(head0v.end(), h.mods.begin(), h.mods.end());
     std::string head0 = py::join(" ", head0v);
-    if (now->has("model_word") && py::truthy(ctx.get("distance")) && head0.find("16near") == std::string::npos &&
+    if (now->has("model_word") && ctx.distance && !ctx.distance->empty() && head0.find("16near") == std::string::npos &&
         head0.find("16far") == std::string::npos) {
         std::string t = py::replace(py::replace(py::replace(head0, "(", " "), ")", " "), "*", " ");
         bool said = false;
         for (auto& w : py::split_ws(t))
             if (w == "__stdcall" || w == "__cdecl" || w == "__pascal") said = true;
-        if (py::truthy(ctx.get("model")) && !said) h.words.push_back(py::str_of(ctx.get("model")));
-        else h.words.push_back("__" + py::str_of(ctx.at("distance")));
+        if (ctx.model && !ctx.model->empty() && !said) h.words.push_back(*ctx.model);
+        else h.words.push_back("__" + *ctx.distance);
     }
     Strs mw = h.mods;
     mw.insert(mw.end(), h.words.begin(), h.words.end());
@@ -1068,8 +1068,8 @@ Heading heading(const X& doc) {
         if (w.find("__stdcall16far") != std::string::npos || w.find("__cdecl16far") != std::string::npos) fm = true;
     if (!mw.empty() && mw.back() == "__far") fm = true;
     h.far_model = fm;
-    if (fm && now->has("export") && py::truthy(ctx.get("export")) && !lost(doc)) h.words.push_back("__export");
-    if (now->has("loadds") && py::truthy(ctx.get("loadds")) && !lost(doc)) h.words.push_back("__loadds");
+    if (fm && now->has("export") && ctx.exported && !lost(doc)) h.words.push_back("__export");
+    if (now->has("loadds") && ctx.loadds && !lost(doc)) h.words.push_back("__loadds");
     return h;
 }
 
