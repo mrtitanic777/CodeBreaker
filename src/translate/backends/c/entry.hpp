@@ -21,12 +21,6 @@
 
 namespace cb::translate::ctree {
 
-// What the writer wrote otherwise than the tree spells it: at the `at`th node of the body's walk (native_l2::Handed).
-struct Handed {
-    std::size_t at = 0;
-    std::string what, node, text;
-};
-
 // An entry's failure, as the library names it ("Decline", "missing" ...): native_l2 throws it as its own (Declined, LibraryError).
 struct Fault : std::runtime_error {
     std::string type;
