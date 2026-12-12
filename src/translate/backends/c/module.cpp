@@ -267,11 +267,9 @@ namespace {
 
 // (what the writer wrote otherwise than the tree spells it, by the node's place in the body's walk as it was given -- `nodes`, walked
 // before the passes ran: see function's `handed`)
-V handed_of(const Nodes& nodes, const Handover& h) {
-    V out = V::list();
-    auto add = [&](std::size_t at, const char* what, const X& e, const std::string& text) {
-        out.append(V::tuple({V(static_cast<long long>(at)), V(what), V(node_kind(e)), V(text)}));
-    };
+std::vector<Handed> handed_of(const Nodes& nodes, const Handover& h) {
+    std::vector<Handed> out;
+    auto add = [&](std::size_t at, const char* what, const X& e, const std::string& text) { out.push_back(Handed{at, what, node_kind(e), text}); };
     for (std::size_t i = 0; i < nodes.size(); ++i) {
         const X& e = nodes[i].e;
         const Id k = id(e);
@@ -288,7 +286,7 @@ V handed_of(const Nodes& nodes, const Handover& h) {
 
 }  // namespace
 
-std::string function(const X& doc, const V& moved, const V& far, const V& facts, V* handed, const Given* given, Left* left) {
+std::string function(const X& doc, const V& moved, const V& far, const V& facts, std::vector<Handed>* handed, const Given* given, Left* left) {
     Scope s;
     if (handed == nullptr) return function_in_scope(doc, moved, far, facts, given, left);
     Handover h;
@@ -303,7 +301,7 @@ std::string function(const X& doc, const V& moved, const V& far, const V& facts,
     return text;
 }
 
-V flags(const X& doc, const V& facts0, const Given* given) {
+OrderedTexts flags(const X& doc, const V& facts0, const Given* given) {
     Scope s;
     for (auto& p : MOVED)
         if (!in_list(FLAT_ONLY, p)) now->moved.insert(p);
@@ -316,7 +314,7 @@ V flags(const X& doc, const V& facts0, const Given* given) {
     bool far_result = is_far(ret);
     bool has;
     std::string shown = result_shown_base(ret, has);
-    V out = V::set();
+    OrderedTexts out;
     std::string sr = has && !shown.empty() ? shown : h.result;
     std::string first;
     if (!sr.empty()) {
@@ -325,10 +323,10 @@ V flags(const X& doc, const V& facts0, const Given* given) {
         first = ws[0];
     }
     std::string base = type_stack(ret).base;
-    if (base == "void" && first == "xunknown2") py::set_add(out, V("novalue"));
-    if (far_result || now->f.far_return) py::set_add(out, V("wide"));
-    if (!h.far_model) py::set_add(out, V("near"));
-    else if (now->f.exported) py::set_add(out, V("exported_prologue"));
+    if (base == "void" && first == "xunknown2") out.add("novalue");
+    if (far_result || now->f.far_return) out.add("wide");
+    if (!h.far_model) out.add("near");
+    else if (now->f.exported) out.add("exported_prologue");
     std::string written = type_text(ret, "", far_result);
     if (has && !shown.empty()) written = shown + written.substr(std::min(written.size(), base.size()));
     Strs b{written};
@@ -336,49 +334,44 @@ V flags(const X& doc, const V& facts0, const Given* given) {
     b.insert(b.end(), h.words.begin(), h.words.end());
     std::string before = py::join(" ", b);
     bool wide_first = first == "xunknown4" || first == "int4" || first == "uint4" || first == "undefined4" || first == "float4";
-    if (wide_first || (before.find('*') != std::string::npos && before.find("__far") != std::string::npos)) py::set_add(out, V("wide"));
+    if (wide_first || (before.find('*') != std::string::npos && before.find("__far") != std::string::npos)) out.add("wide");
     return out;
 }
 
-V module_names32(const X& doc) {
+ModuleNames32 module_names32(const X& doc) {
     static const re::Regex RAM("([a-z]+)Ram([0-9a-f]{8})");
     Scope s;
-    V names = V::set(), calls = V::set(), through = V::set(), arity = V::list();
+    ModuleNames32 out;
     for (auto& np : walk(doc.get("body"))) {
         const X& e = np.e;
         if (at(e, "node") == "Name")
-            py::set_add(names, V(name_of(e)));
+            out.names.add(name_of(e));
         else if (at(e, "node") == "Call") {
             const X t = e.get("target");
-            V n;
+            std::optional<std::string> n;
             if (t.is_none()) {
-                n = sym_name_v(e);
-                if (py::truthy(n)) {
-                    py::set_add(names, n);
-                    py::set_add(calls, n);
+                n = sym_name_of(e);
+                if (n && !n->empty()) {
+                    out.names.add(*n);
+                    out.calls.add(*n);
                 }
             } else if (t.get("node") == "Name") {
-                n = V(name_of(t));
-                py::set_add(calls, n);
+                n = name_of(t);
+                out.calls.add(*n);
             } else if (t.get("node") == "Select") {
-                n = V(name_of(t));
+                n = name_of(t);
             } else if (t.get("node") == "Unary" && t.get("op") == "*" && !py::truthy(t.get("postfix")) && at(t, "x").get("node") == "Name" &&
                        RAM.fullmatch(name_of(at(t, "x")))) {
-                py::set_add(through, V(name_of(at(t, "x"))));
+                out.called_through.add(name_of(at(t, "x")));
             }
-            if (py::truthy(n)) arity.append(V::tuple({n, V((long long)(py::truthy(e.get("args")) ? e.get("args").size() : 0))}));
+            if (n && !n->empty()) out.arity.emplace_back(*n, static_cast<std::int64_t>(py::truthy(e.get("args")) ? e.get("args").size() : 0));
         }
     }
-    V out = V::dict();
-    out.set("names", names);
-    out.set("calls", calls);
-    out.set("called_through", through);
-    out.set("arity", arity);
     return out;
 }
 
-V type_names(const X& doc) {
-    V out = V::set();
+OrderedTexts type_names(const X& doc) {
+    OrderedTexts out;
     std::vector<const ir::Type*> todo{doc.get("ret").as_type()};
     for (auto& p : stmts(doc.get("params"))) todo.push_back(p.get("type").as_type());
     for (auto& np : walk(doc.get("body")))
@@ -387,7 +380,7 @@ V type_names(const X& doc) {
         const ir::Type* t = todo.back();
         todo.pop_back();
         if (t == nullptr) continue;
-        if (const auto* c = std::get_if<ir::ClassType>(&t->body)) py::set_add(out, V(c->name));
+        if (const auto* c = std::get_if<ir::ClassType>(&t->body)) out.add(c->name);
         const auto* p = std::get_if<ir::PtrType>(&t->body);
         const auto* a = std::get_if<ir::ArrayType>(&t->body);
         todo.push_back(p != nullptr ? p->to.get() : nullptr);
@@ -403,38 +396,37 @@ V type_names(const X& doc) {
     return out;
 }
 
-V parameter_names(const X& doc) {
+std::vector<std::string> parameter_names(const X& doc) {
     Scope s;
     Strs decls;
     for (auto& p : stmts(doc.get("params"))) decls.push_back(type_text(p.get("type"), param_name(p)));
     if (variadic(doc)) decls.push_back("...");
     for (auto& d : decls)
-        if (d.find('(') != std::string::npos || d.find(')') != std::string::npos) return V::list();
-    V out = V::list();
-    for (auto& d : decls) out.append(V(py::lstrip_chars(py::split_ws(py::strip(d)).back(), "*")));
+        if (d.find('(') != std::string::npos || d.find(')') != std::string::npos) return {};
+    std::vector<std::string> out;
+    for (auto& d : decls) out.push_back(py::lstrip_chars(py::split_ws(py::strip(d)).back(), "*"));
     return out;
 }
 
-V struct_accesses(const X& doc, const V& param) {
+std::vector<StructAccess> struct_accesses(const X& doc, const std::string& param) {
     Scope s;
-    V out = V::list();
-    V params = V::tuple({param});
+    std::vector<StructAccess> out;
     for (auto& np : walk(doc.get("body"))) {
-        auto a = struct_access(np.e, [&](const std::string& p) { return py::contains(params, V(p)); });
-        if (a) out.append(V::tuple({V(a->base), V(a->stars), V(a->off)}));
+        auto a = struct_access(np.e, [&](const std::string& p) { return p == param; });
+        if (a) out.push_back(StructAccess{a->base, a->stars, a->off});
     }
     return out;
 }
 
-V takes32(const std::string& head) {
-    if (head.find("__cdecl") != std::string::npos || head.find('(') == std::string::npos) return V();
+std::optional<std::int64_t> takes32(const std::string& head) {
+    if (head.find("__cdecl") != std::string::npos || head.find('(') == std::string::npos) return std::nullopt;
     std::string inside;
     if (head.find(')') != std::string::npos) {
         size_t a = head.find('(') + 1, b = head.rfind(')');
         inside = py::strip(b >= a ? head.substr(a, b - a) : std::string());
     }
-    if (inside.empty() || inside == "void") return V(0);
-    return V((long long)py::count(inside, ",") + 1);
+    if (inside.empty() || inside == "void") return 0;
+    return static_cast<std::int64_t>(py::count(inside, ",")) + 1;
 }
 
 OrderedMap<std::string, std::string> prototypes_of(const std::vector<std::pair<std::string, const HeadingFacts*>>& headings) {
@@ -702,16 +694,6 @@ Plans caller_frame_plan_of(const OrderedMap<std::string, std::optional<std::stri
     return out;
 }
 
-V seg_layout(const V& fields) {
-    std::vector<std::pair<int64_t, std::string>> f;
-    for (auto& kv : fields.items()) f.push_back({kv.first.as_int(), py::str_of(kv.second)});
-    bool ok;
-    Strs body = seg_layout_text(f, ok);
-    if (!ok) return V();
-    V out = V::list();
-    for (auto& s : body) out.append(V(s));
-    return out;
-}
 
 std::string fragment(const X& node) {
     if (node.get("node") != "MachineFragment") throw Decline("document " + py::str_of(node.get("node")));
@@ -725,15 +707,18 @@ std::string fragment(const X& node) {
     return "/* " + name + where + ": kept as its instructions" + held + " -- " + why + " */\n";
 }
 
-V module(const X& doc, const V& moved) {
+ModuleParts module(const X& doc, const V& moved) {
     if (doc.get("node") != "Module") throw Decline("document " + py::str_of(doc.get("node")));
     std::vector<X> us = stmts(doc.get("units"));
     Strs parts;
-    V asm_ = V::dict();
+    ModuleParts out;
     for (auto& u : us) {
         if (u.get("node") == "MachineFragment") {
             parts.push_back(fragment(u));
-            if (py::truthy(u.get("asm"))) asm_.set(py::truthy(u.get("name")) ? to_v(u.get("name")) : V((long long)asm_.size()), to_v(u.get("asm")));
+            if (py::truthy(u.get("asm"))) {
+                const X name = u.get("name");
+                out.assembly.push_back({py::truthy(name) ? std::optional<std::string>(py::str_of(name)) : std::nullopt, py::str_of(u.get("asm"))});
+            }
         } else if (u.get("node") == "MethodDecl" && !u.get("body").is_none()) {
             try {
                 parts.push_back(function(u, moved, V(), V()));
@@ -744,7 +729,8 @@ V module(const X& doc, const V& moved) {
             parts.push_back("/* " + (py::truthy(u.get("name")) ? py::str_of(u.get("name")) : std::string("?")) +
                             ": not in L2 (its C is the decompiler's printed C) */\n");
     }
-    return V::tuple({V(py::join("\n", parts)), asm_});
+    out.text = py::join("\n", parts);
+    return out;
 }
 
 }  // namespace cb::translate::ctree

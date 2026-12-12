@@ -88,6 +88,12 @@ struct StructAccess {
     std::int64_t offset = 0;
 };
 
+// What the writer wrote otherwise than the tree spells it: at the `at`th node of the body's walk (native_l2::Handed).
+struct Handed {
+    std::size_t at = 0;
+    std::string what, node, text;
+};
+
 // A module's C text, and the assembly of what stayed assembly: {function name: its assembly}.
 struct ModuleText {
     std::string text;

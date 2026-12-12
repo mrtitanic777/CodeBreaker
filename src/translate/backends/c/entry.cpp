@@ -50,23 +50,6 @@ V facts_out(const V& facts) {
 // ---- the facts typed (facts.hpp) as the passes read them, and back -----------------------------------------------------------
 
 std::string text_or_empty(const V& v) { return v.is_str() ? v.str() : std::string(); }
-std::set<std::string> text_set_of(const V& v) {
-    std::set<std::string> out;
-    if (v.is_seq() || v.is_set())
-        for (const V& x : v.seq()) out.insert(text_or_empty(x));
-    return out;
-}
-
-std::vector<Handed> handed_of(const V& handed) {
-    std::vector<Handed> out;
-    if (!handed.is_seq()) return out;
-    for (const V& h : handed.seq()) {
-        const auto& e = h.seq();
-        out.push_back(Handed{static_cast<std::size_t>(e.at(0).as_int()), text_or_empty(e.at(1)), text_or_empty(e.at(2)), text_or_empty(e.at(3))});
-    }
-    return out;
-}
-
 // A document's tree, made once from its text and kept while later calls bring the same text: a module's functions are written in
 // turn and asked of again (flags, function, the module's questions, the next pass over the module ...). The writer only reads the
 // tree (what it makes is its own), so one tree serves them all. Kept by its text, the least recently used let go past a budget.
@@ -341,13 +324,6 @@ X tree_of(std::string_view text) {
     return X::node(held_trees.add(std::move(h)));
 }
 
-std::vector<std::string> text_list_of(const V& v) {
-    std::vector<std::string> out;
-    if (v.is_seq() || v.is_set())
-        for (const V& x : v.seq()) out.push_back(text_or_empty(x));
-    return out;
-}
-
 // An entry that recurses as the writer does: run guarded on a large stack (core/big_stack.hpp), its failure thrown here.
 template <class F>
 auto deep(F&& f) -> decltype(f()) {
@@ -372,33 +348,21 @@ std::string signature(std::string_view doc) {
 
 ModuleNames module_names32(std::string_view doc) {
     return guarded([&] {
-        const V r = ctree::module_names32(tree_of(doc));
-        ModuleNames out;
-        out.names = text_set_of(r.get("names"));
-        out.calls = text_set_of(r.get("calls"));
-        out.called_through = text_set_of(r.get("called_through"));
-        if (r.get("arity").is_seq() || r.get("arity").is_set())
-            for (const V& pair : r.get("arity").seq()) out.arity.emplace_back(text_or_empty(pair.seq().at(0)), pair.seq().at(1).as_int());
-        return out;
+        const ModuleNames32 r = ctree::module_names32(tree_of(doc));
+        return ModuleNames{r.names.as_set(), r.calls.as_set(), r.called_through.as_set(), r.arity};
     });
 }
 
 std::set<std::string> type_names(std::string_view doc) {
-    return guarded([&] { return text_set_of(ctree::type_names(tree_of(doc))); });
+    return guarded([&] { return ctree::type_names(tree_of(doc)).as_set(); });
 }
 
 std::vector<std::string> parameter_names(std::string_view doc) {
-    return guarded([&] { return text_list_of(ctree::parameter_names(tree_of(doc))); });
+    return guarded([&] { return ctree::parameter_names(tree_of(doc)); });
 }
 
 std::vector<StructAccess> struct_accesses(std::string_view doc, const std::string& param) {
-    return guarded([&] {
-        std::vector<StructAccess> out;
-        const V r = ctree::struct_accesses(tree_of(doc), V(param));
-        if (r.is_seq())
-            for (const V& t : r.seq()) out.push_back({text_or_empty(t.seq().at(0)), text_or_empty(t.seq().at(1)), t.seq().at(2).as_int()});
-        return out;
-    });
+    return guarded([&] { return ctree::struct_accesses(tree_of(doc), param); });
 }
 
 std::string function_text(std::string_view doc, std::span<const std::string> moved, const std::optional<std::set<std::string>>& far,
@@ -417,13 +381,7 @@ std::string function_text(std::string_view doc, std::span<const std::string> mov
                 for (const std::string& n : *far) far_names.append(V(n));
             }
             const V facts;   // (the facts are given typed)
-            if (handed != nullptr) {
-                V h;
-                out = function(tree, names, far_names, facts, &h, given, left);
-                *handed = handed_of(h);
-            } else {
-                out = function(tree, names, far_names, facts, nullptr, given, left);
-            }
+            out = function(tree, names, far_names, facts, handed, given, left);
         } catch (Decline& e) {
             failed = std::make_exception_ptr(Fault("Decline", e.what()));
         } catch (py::PyError& e) {
@@ -437,15 +395,11 @@ std::string function_text(std::string_view doc, std::span<const std::string> mov
 }
 
 std::set<std::string> flags(std::string_view doc, const Given* given) {
-    return deep([&] { return text_set_of(ctree::flags(tree_of(doc), V::dict(), given)); });
+    return deep([&] { return ctree::flags(tree_of(doc), V::dict(), given).as_set(); });
 }
 
 std::optional<std::int64_t> takes_of(const std::string& heading) {
-    return guarded([&]() -> std::optional<std::int64_t> {
-        const V r = ctree::takes32(heading);
-        if (r.is_none()) return std::nullopt;
-        return r.as_int();
-    });
+    return guarded([&] { return ctree::takes32(heading); });
 }
 
 // ---- the C text of a node, a type and a module, and of C text, typed ----------------------------------------------------------
@@ -487,10 +441,10 @@ ModuleText module_of(const Json& doc, std::span<const std::string> moved) {
         Arena arena;
         V names = V::list();
         for (const std::string& m : moved) names.append(V(m));
-        const V r = ctree::module(X::node(l2::from_json(arena, said(doc))), names);
+        const ModuleParts r = ctree::module(X::node(l2::from_json(arena, said(doc))), names);
         ModuleText out;
-        out.text = text_or_empty(r.seq().at(0));
-        for (const auto& [name, assembly] : r.seq().at(1).items()) out.assembly.insert_or_assign(text_or_empty(name), text_or_empty(assembly));
+        out.text = r.text;
+        for (const auto& [name, assembly] : r.assembly) out.assembly.insert_or_assign(name.value_or(""), assembly);   // (unnamed: "")
         return out;
     });
 }
@@ -597,19 +551,45 @@ struct Docs {
         return types.back().get();
     }
 };
+// The corpus's answers as values, from the back end's typed ones (sets in the order first said).
+V texts_value(const std::vector<std::string>& texts, bool set) {
+    V out = set ? V::set() : V::list();
+    for (const std::string& t : texts)
+        if (set) py::set_add(out, V(t));
+        else out.append(V(t));
+    return out;
+}
+V names32_value(const ModuleNames32& n) {
+    V out = V::dict(), arity = V::list();
+    out.set("names", texts_value(n.names.items, true));
+    out.set("calls", texts_value(n.calls.items, true));
+    out.set("called_through", texts_value(n.called_through.items, true));
+    for (const auto& [name, count] : n.arity) arity.append(V::tuple({V(name), V(count)}));
+    out.set("arity", arity);
+    return out;
+}
+V takes_value(const std::optional<std::int64_t>& n) { return n ? V(*n) : V(); }
+
 V dispatch(const std::string& fn, const V& args, V& facts_seen, Docs& docs) {
     if (fn == "function") {
         facts_seen = arg(args, 3);
         const X doc = docs.node(arg(args, 0));
         if (py::truthy(arg(args, 4))) {   // (and what the writer wrote otherwise than the tree spells it)
-            V handed;
+            std::vector<Handed> handed;
             std::string text = function(doc, arg(args, 1), arg(args, 2), facts_seen, &handed);
-            return V::tuple({V(text), facts_out(facts_seen), handed});
+            V h = V::list();
+            for (const Handed& x : handed) h.append(V::tuple({V(static_cast<long long>(x.at)), V(x.what), V(x.node), V(x.text)}));
+            return V::tuple({V(text), facts_out(facts_seen), h});
         }
         std::string text = function(doc, arg(args, 1), arg(args, 2), facts_seen);
         return V::tuple({V(text), facts_out(facts_seen)});
     }
-    if (fn == "module") return module(docs.node(arg(args, 0)), arg(args, 1));
+    if (fn == "module") {
+        const ModuleParts r = module(docs.node(arg(args, 0)), arg(args, 1));
+        V assembly = V::dict();
+        for (const auto& [name, text] : r.assembly) assembly.set(name ? V(*name) : V(static_cast<long long>(assembly.size())), V(text));
+        return V::tuple({V(r.text), assembly});
+    }
     if (fn == "describe") {
         // what a module asks of each function's document, loop after loop, in one call: each entry's value, or {"$err": [its
         // exception's name, message]}
@@ -625,25 +605,30 @@ V dispatch(const std::string& fn, const V& args, V& facts_seen, Docs& docs) {
                 out.set(name, err_of(e.type, e.what()));
             }
         };
-        one("module_names32", [&] { return module_names32(doc); });
-        one("type_names", [&] { return type_names(doc); });
-        one("parameter_names", [&] { return parameter_names(doc); });
+        one("module_names32", [&] { return names32_value(module_names32(doc)); });
+        one("type_names", [&] { return texts_value(type_names(doc).items, true); });
+        one("parameter_names", [&] { return texts_value(parameter_names(doc), false); });
         one("signature", [&] { return V(signature(doc)); });
-        if (out.get("signature").is_str()) one("takes32", [&] { return takes32(out.get("signature").str()); });
+        if (out.get("signature").is_str()) one("takes32", [&] { return takes_value(takes32(out.get("signature").str())); });
         return out;
     }
     Scope scope;
-    if (fn == "flags") return flags(docs.node(arg(args, 0)), arg(args, 1));
+    if (fn == "flags") return texts_value(flags(docs.node(arg(args, 0)), arg(args, 1)).items, true);
     if (fn == "signature") return V(signature(docs.node(arg(args, 0))));
     if (fn == "type_text")
         return V(type_text(docs.type(arg(args, 0)), py::truthy(arg(args, 1)) ? arg(args, 1).str() : std::string(), py::truthy(arg(args, 2))));
     if (fn == "expr") return V(expr(docs.node(arg(args, 0))));
     if (fn == "condition") return V(condition(docs.node(arg(args, 0)), py::truthy(arg(args, 1))));
-    if (fn == "module_names32") return module_names32(docs.node(arg(args, 0)));
-    if (fn == "type_names") return type_names(docs.node(arg(args, 0)));
-    if (fn == "parameter_names") return parameter_names(docs.node(arg(args, 0)));
-    if (fn == "struct_accesses") return struct_accesses(docs.node(arg(args, 0)), arg(args, 1));
-    if (fn == "takes32") return takes32(arg(args, 0).str());
+    if (fn == "module_names32") return names32_value(module_names32(docs.node(arg(args, 0))));
+    if (fn == "type_names") return texts_value(type_names(docs.node(arg(args, 0))).items, true);
+    if (fn == "parameter_names") return texts_value(parameter_names(docs.node(arg(args, 0))), false);
+    if (fn == "struct_accesses") {
+        V out = V::list();
+        for (const StructAccess& a : struct_accesses(docs.node(arg(args, 0)), py::str_of(arg(args, 1))))
+            out.append(V::tuple({V(a.base), V(a.stars), V(a.offset)}));
+        return out;
+    }
+    if (fn == "takes32") return takes_value(takes32(arg(args, 0).str()));
     if (fn == "prototypes") {
         std::map<std::string, HeadingFacts> held;
         std::vector<std::pair<std::string, const HeadingFacts*>> headings;
@@ -698,7 +683,13 @@ V dispatch(const std::string& fn, const V& args, V& facts_seen, Docs& docs) {
         }
         return out;
     }
-    if (fn == "seg_layout") return seg_layout(arg(args, 0));
+    if (fn == "seg_layout") {
+        std::vector<std::pair<std::int64_t, std::string>> fields;
+        for (const auto& [offset, type] : arg(args, 0).items()) fields.emplace_back(offset.as_int(), py::str_of(type));
+        bool ok = false;
+        const Strs body = seg_layout_text(fields, ok);
+        return ok ? texts_value(body, false) : V();
+    }
     if (fn == "arguments_at") {
         const ArgumentList a = arguments_at(arg(args, 0).str(), arg(args, 1).as_int());
         V list = V::list();

@@ -15,6 +15,7 @@
 #pragma once
 
 #include <cstdint>
+#include <algorithm>
 #include <deque>
 #include <functional>
 #include <map>
@@ -643,21 +644,37 @@ std::optional<std::int64_t> argument_words(const std::string& arg, const TypeOf&
 // [place, what, node kind, text], `what` one of "text" (the expression written as the text), "cast" (the cast's type written as the
 // text), "gone" (the statement not written), "before" / "after" (a line written before or after the statement).
 // (`given`: the facts typed; null: `facts`, the case corpus's JSON)
-std::string function(const X& doc, const V& moved, const V& far, const V& facts, V* handed = nullptr, const Given* given = nullptr,
+std::string function(const X& doc, const V& moved, const V& far, const V& facts, std::vector<Handed>* handed = nullptr, const Given* given = nullptr,
                      Left* left = nullptr);   // (`left`: what it left, typed; else, with no `given`, written into `facts`)
-V flags(const X& doc, const V& facts, const Given* given = nullptr);   // (`given`: as function's)
-V module_names32(const X& doc);
-V type_names(const X& doc);
-V parameter_names(const X& doc);
-V struct_accesses(const X& doc, const V& param);
-V takes32(const std::string& signature);
+// Texts in the order first said, each once (a set the corpus's answers list in that order).
+struct OrderedTexts {
+    std::vector<std::string> items;
+    void add(const std::string& t) {
+        if (std::find(items.begin(), items.end(), t) == items.end()) items.push_back(t);
+    }
+    std::set<std::string> as_set() const { return {items.begin(), items.end()}; }
+};
+struct ModuleNames32 {
+    OrderedTexts names, calls, called_through;
+    std::vector<std::pair<std::string, std::int64_t>> arity;
+};
+// A module's C, and the assembly of each fragment that stayed assembly (by its name, or none)
+struct ModuleParts {
+    std::string text;
+    std::vector<std::pair<std::optional<std::string>, std::string>> assembly;
+};
+OrderedTexts flags(const X& doc, const V& facts, const Given* given = nullptr);   // (`given`: as function's)
+ModuleNames32 module_names32(const X& doc);
+OrderedTexts type_names(const X& doc);
+std::vector<std::string> parameter_names(const X& doc);
+std::vector<StructAccess> struct_accesses(const X& doc, const std::string& param);
+std::optional<std::int64_t> takes32(const std::string& signature);
 // {function: its prototype}, where every call of it agrees with its heading; `headings` in the module's order (null: none)
 OrderedMap<std::string, std::string> prototypes_of(const std::vector<std::pair<std::string, const HeadingFacts*>>& headings);
 Plans segment_plan_of(const SegmentPlanInput& in);
 Plans caller_frame_plan_of(const OrderedMap<std::string, std::optional<std::string>>& reports, const OrderedMap<std::string, bool>& frames);
-V seg_layout(const V& fields);
 std::string fragment(const X& node);
-V module(const X& doc, const V& moved);
+ModuleParts module(const X& doc, const V& moved);
 extern const Strs MOVED, IN_MODULE, FLAT, FLAT_ONLY, POWERPC;
 
 }  // namespace cb::translate::ctree
