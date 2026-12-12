@@ -1136,7 +1136,7 @@ void signature_em(Em* em, const X& doc) {
         em->spaces(1);
     }
     em->open_group();
-    Strs words = py::truthy(now->facts) ? heading(doc).words : Strs();
+    Strs words = now->facts_said() ? heading(doc).words : Strs();
     std::string name = py::str_of(at(doc, "name"));
     if (!words.empty()) {
         Strs w = words;
@@ -1187,7 +1187,7 @@ Opt segment_register(const std::string& name, const X& t) {
 
 std::string function_text(const X& doc, const std::vector<X>& locs0, Em* em0) {
     std::vector<X> notes;
-    if (em0 || !py::truthy(now->facts.get("without_notes"))) {
+    if (em0 || !now->f.without_notes.value_or(false)) {
         const X c = doc.get("comments");
         if (py::truthy(c)) notes = c.seq();
     }

@@ -9,7 +9,6 @@ namespace cb::translate::ctree {
 
 namespace {
 
-V facts_or_empty2(const V& v) { return py::truthy(v) ? v : V::dict(); }
 int64_t floordiv(int64_t a, int64_t b) {
     int64_t q = a / b;
     if ((a % b != 0) && ((a < 0) != (b < 0))) q--;
@@ -1205,13 +1204,13 @@ std::string raw_now(const X& x) {
 }  // namespace
 
 void p_code_pointers(Nodes& nodes, const std::set<std::string>&) {
-    const V& functions = now->facts.get("functions");
-    if (!py::truthy(functions)) return;
+    const std::set<std::string>* functions = now->f.functions;
+    if (functions == nullptr || functions->empty()) return;
     ParentMap parent = parents(nodes);
     for (auto& np : nodes) {
         const X& e = np.e;
         if (at(e, "node") == "Assign" && !py::truthy(e.get("op")) && at(e, "value").get("node") == "Name" && !in_whole(at(e, "value")) &&
-            py::contains(functions, V(name_of(at(e, "value")))) && ends_statement(e, parent))
+            functions->count(name_of(at(e, "value"))) && ends_statement(e, parent))
             rewrite(at(e, "value"), [](const X& x) { return "(code *)" + name_of(x); });
     }
 }
@@ -1309,7 +1308,7 @@ void p_keep_frame(Nodes& nodes, const std::set<std::string>&) {
                 break;
             }
     if (!(esp || any_arr || any_addr)) return;
-    V sizes = facts_or_empty2(now->facts.get("struct_sizes"));
+    const std::map<std::string, std::int64_t>* sizes = now->f.struct_sizes;
     struct Item {
         int64_t off, size;
         std::string ty, name, arr;
@@ -1324,9 +1323,10 @@ void p_keep_frame(Nodes& nodes, const std::set<std::string>&) {
             auto it = SIZEOF.find(ty);
             if (it != SIZEOF.end()) size = it->second;
             else {
-                const V& s = sizes.get(V(ty));
-                if (!py::truthy(s)) return;
-                size = s.as_int();
+                if (sizes == nullptr) return;
+                const auto s = sizes->find(ty);
+                if (s == sizes->end() || s->second == 0) return;
+                size = s->second;
             }
         }
         bool has = m.has(4) && !m.group(4).empty();
@@ -1391,15 +1391,15 @@ std::string global_now(const std::string& name) {
 
 void p_globals_through(Nodes& nodes, const std::set<std::string>&) {
     static const re::Regex RAM("([a-z]+)Ram([0-9a-f]{8})");
-    const V& called = now->facts.get("called_through");
-    if (called.is_none()) return;
+    const std::set<std::string>* called = now->f.called_through;
+    if (called == nullptr) return;
     ParentMap parent = parents(nodes);
     for (auto& np : nodes) {
         const X& e = np.e;
         const X& p = np.p;
         if (at(e, "node") != "Name" || in_whole(e) || p.is_none() || in_whole(p)) continue;
         std::string nm = name_of(e);
-        if (!RAM.fullmatch(nm) || py::contains(called, V(nm)) || (nm[0] != 'i' && nm[0] != 'u' && nm[0] != 'x')) continue;
+        if (!RAM.fullmatch(nm) || called->count(nm) || (nm[0] != 'i' && nm[0] != 'u' && nm[0] != 'x')) continue;
         std::string kind = nm[0] == 'i' ? "int4" : nm[0] == 'u' ? "uint4" : "xunknown4";
         if (p.get("node") == "Unary" && p.get("op") == "*" && !py::truthy(p.get("postfix")) && read_through(p, parent))
             rewrite(e, [kind](const X& x) { return "(" + kind + " *)" + global_now(name_of(x)); });
@@ -1410,8 +1410,8 @@ void p_globals_through(Nodes& nodes, const std::set<std::string>&) {
 
 void p_same_cast(Nodes& nodes, const std::set<std::string>&) {
     static const re::Regex CASTED("\\(\\s*(\\w+)\\s*\\)(.*)", re::S), INT("u?int\\d"), VAL("[\\w.>\\-]+");
-    const V& pointers = now->facts.get("pointer_globals");
-    if (!py::truthy(pointers)) return;
+    const std::set<std::string>* pointers = now->f.pointer_globals;
+    if (pointers == nullptr || pointers->empty()) return;
     for (auto& np : nodes) {
         const X& e = np.e;
         const X op = e.get("op");
@@ -1419,7 +1419,7 @@ void p_same_cast(Nodes& nodes, const std::set<std::string>&) {
         std::pair<X, X> pairs[2] = {{at(e, "right"), at(e, "left")}, {at(e, "left"), at(e, "right")}};
         for (auto& go : pairs) {
             const X &gg = go.first, &other = go.second;
-            if (gg.get("node") != "Name" || in_whole(gg) || !py::contains(pointers, V(name_of(gg)))) continue;
+            if (gg.get("node") != "Name" || in_whole(gg) || !pointers->count(name_of(gg))) continue;
             Opt ty, value;
             if (in_whole(other)) {
                 re::Match m = CASTED.fullmatch(expr(other));
@@ -1441,14 +1441,14 @@ void p_same_cast(Nodes& nodes, const std::set<std::string>&) {
 }
 
 void p_fit_calls(Nodes& nodes, const std::set<std::string>&) {
-    const V& takes = now->facts.get("takes");
-    if (!py::truthy(takes)) return;
+    const std::map<std::string, std::int64_t>* takes = now->f.takes;
+    if (takes == nullptr || takes->empty()) return;
     for (auto& np : nodes) {
         const X& e = np.e;
         if (at(e, "node") != "Call" || in_whole(e)) continue;
         const X t = e.get("target");
-        if (!t.is_none() && t.get("node") == "Name" && !in_whole(t) && takes.has(V(name_of(t))) &&
-            !py::eq(V((long long)(py::truthy(e.get("args")) ? e.get("args").size() : 0)), takes.get(V(name_of(t)))))
+        if (!t.is_none() && t.get("node") == "Name" && !in_whole(t) && takes->count(name_of(t)) &&
+            static_cast<std::int64_t>(py::truthy(e.get("args")) ? e.get("args").size() : 0) != takes->at(name_of(t)))
             rewrite(t, [](const X& x) { return "((int4 (*)())" + name_of(x) + ")"; });
     }
 }
@@ -1470,7 +1470,7 @@ std::pair<Opt, int64_t> struct_kind(const std::string& base, const std::string& 
 
 }  // namespace
 
-std::optional<Access> struct_access(const X& u, const V& params) {
+std::optional<Access> struct_access(const X& u, const std::function<bool(const std::string&)>& is_param) {
     if (u.get("node") != "Unary" || u.get("op") != "*" || py::truthy(u.get("postfix")) || at(u, "x").get("node") != "Cast") return std::nullopt;
     const X inner = at(at(u, "x"), "x");
     std::string p;
@@ -1479,7 +1479,7 @@ std::optional<Access> struct_access(const X& u, const V& params) {
         p = name_of(at(inner, "left"));
     else
         return std::nullopt;
-    if (!py::contains(params, V(p))) return std::nullopt;
+    if (!is_param(p)) return std::nullopt;
     std::string q = re::escape(p);
     re::Match m = re::rx("\\((\\w+) ?(\\*+)\\)(?:\\(" + q + " \\+ (0x[0-9a-fA-F]+|\\d+)\\)|" + q + ")").fullmatch(expr(at(u, "x")));
     if (!m) return std::nullopt;
@@ -1487,22 +1487,20 @@ std::optional<Access> struct_access(const X& u, const V& params) {
 }
 
 void p_struct_fields(Nodes& nodes, const std::set<std::string>&) {
-    V planned = now->facts.get("struct_fields");             // (a copy: the facts grow below)
-    if (!py::truthy(planned)) return;
+    const std::map<std::string, PlannedStruct>* planned = now->f.struct_fields;
+    if (planned == nullptr || planned->empty()) return;
     V used = now->facts.setdefault(V("structs_used"), V::set());
     for (auto& np : nodes) {
         const X& e = np.e;
         if (in_whole(e)) continue;
-        auto a = struct_access(e, planned);
+        auto a = struct_access(e, [&](const std::string& p) { return planned->count(p) != 0; });
         if (!a) continue;
-        const V& plan = planned.at(V(a->param));
-        V sname = plan[0], fields = plan[1];
+        const PlannedStruct& plan = planned->at(a->param);
         auto k = struct_kind(a->base, a->stars);
-        const V& f = fields.get(V(a->off));
-        V first = f.is_none() ? V() : f[0];
-        if (!k.first || first != V(*k.first)) continue;
-        py::set_add(used, sname);
-        std::string s = py::str_of(sname), p = a->param;
+        const auto f = plan.fields.find(a->off);
+        if (!k.first || f == plan.fields.end() || f->second.type != *k.first) continue;
+        py::set_add(used, V(plan.structure));
+        std::string s = plan.structure, p = a->param;
         int64_t o = a->off;
         rewrite(e, [s, p, o](const X&) { return "((" + s + " *)" + p + ")->f_" + pyx(o); });
     }

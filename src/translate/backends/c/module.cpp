@@ -71,7 +71,65 @@ std::map<std::string, std::string> far_pointers_of(const std::vector<X>& locs) {
 
 namespace {
 
-std::string function_in_scope(const X& doc, const V& moved_v, const V& far, const V& facts) {
+// The facts the passes read typed (Facts), from the facts given typed: what they were said as when they crossed as values (each
+// said on its lane, empty where the module had none).
+void facts_from(const Given& g, Facts& f) {
+    static const std::set<std::string> no_names;
+    static const std::map<std::string, std::int64_t> no_sizes;
+    static const std::map<std::string, std::string> no_aliases;
+    if (g.lane == Lane::powerpc) {
+        f.lane = "powerpc";
+        f.functions = g.functions != nullptr ? g.functions : &no_names;
+        return;
+    }
+    f.without_notes = g.without_notes;
+    if (g.lane == Lane::win16) return;
+    f.functions = g.functions != nullptr ? g.functions : &no_names;
+    f.struct_sizes = g.struct_sizes != nullptr ? g.struct_sizes : &no_sizes;
+    f.called_through = g.called_through != nullptr ? g.called_through : &no_names;
+    f.aliases = g.aliases != nullptr ? g.aliases : &no_aliases;
+    f.pointer_globals = g.pointer_globals != nullptr ? g.pointer_globals : &no_names;
+    f.takes = g.takes != nullptr ? g.takes : &no_sizes;
+    if (g.struct_fields) f.struct_fields = &*g.struct_fields;
+}
+
+// ... and from the case corpus's facts (JSON read as values), each where it was said.
+void facts_from(const V& w, Facts& f) {
+    if (!w.is_dict()) return;
+    auto names = [&](const char* key, std::set<std::string>& own, const std::set<std::string>*& to) {
+        if (!w.has(key) || w.get(key).is_none()) return;
+        for (const V& x : w.get(key).seq()) own.insert(py::str_of(x));
+        to = &own;
+    };
+    auto numbers = [&](const char* key, std::map<std::string, std::int64_t>& own, const std::map<std::string, std::int64_t>*& to) {
+        if (!w.has(key) || w.get(key).is_none()) return;
+        for (const auto& [k, v] : w.get(key).items()) own[py::str_of(k)] = v.as_int();
+        to = &own;
+    };
+    names("functions", f.own.functions, f.functions);
+    names("called_through", f.own.called_through, f.called_through);
+    names("pointer_globals", f.own.pointer_globals, f.pointer_globals);
+    numbers("struct_sizes", f.own.struct_sizes, f.struct_sizes);
+    numbers("takes", f.own.takes, f.takes);
+    if (w.has("aliases") && !w.get("aliases").is_none()) {
+        for (const auto& [k, v] : w.get("aliases").items()) f.own.aliases[py::str_of(k)] = py::str_of(v);
+        f.aliases = &f.own.aliases;
+    }
+    if (w.has("struct_fields") && !w.get("struct_fields").is_none()) {
+        for (const auto& [param, plan] : w.get("struct_fields").items()) {
+            PlannedStruct s;
+            s.structure = py::str_of(plan[0]);
+            for (const auto& [offset, field] : plan[1].items())
+                s.fields[offset.as_int()] = PlannedField{py::str_of(field[0]), static_cast<std::uint32_t>(field[1].as_int())};
+            f.own.struct_fields[py::str_of(param)] = std::move(s);
+        }
+        f.struct_fields = &f.own.struct_fields;
+    }
+    if (w.has("lane") && w.get("lane").is_str()) f.lane = w.get("lane").str();
+    if (w.has("without_notes")) f.without_notes = py::truthy(w.get("without_notes"));
+}
+
+std::string function_in_scope(const X& doc, const V& moved_v, const V& far, const V& facts, const Given* given) {
     if (doc.get("node") != "MethodDecl") throw Decline("document " + py::str_of(doc.get("node")));
     const X origin = doc.get("origin");
     bool sixteen = py::truthy(origin) && origin.has("segment");
@@ -86,8 +144,9 @@ std::string function_in_scope(const X& doc, const V& moved_v, const V& far, cons
     }
     now->facts = facts.is_none() ? V::dict() : facts;
     now->doc = doc;
-    now->lane = facts.is_none() ? V() : facts.get("lane");
-    const Strs& flat = now->lane == "powerpc" ? POWERPC : FLAT;
+    if (given != nullptr) facts_from(*given, now->f);
+    else facts_from(facts, now->f);
+    const Strs& flat = now->f.lane == "powerpc" ? POWERPC : FLAT;
     for (auto& p : moved)
         if (sixteen ? !in_list(FLAT_ONLY, p) : in_list(flat, p)) now->moved.insert(p);
     now->sixteen = sixteen;
@@ -108,9 +167,8 @@ std::string function_in_scope(const X& doc, const V& moved_v, const V& far, cons
     if (now->has("open_arguments")) now->old_style = old_style(doc);
     if (now->has("far_addresses")) now->far_pointers = far_pointers_of(locs);
     if (now->has("global_widths")) {
-        const V& al = now->facts.get("aliases");
-        if (py::truthy(al))
-            for (auto& kv : al.items()) now->alias[py::str_of(kv.first)] = py::str_of(kv.second);
+        if (now->f.aliases != nullptr)
+            for (const auto& [name, alias] : *now->f.aliases) now->alias[name] = alias;
     }
     if (now->has("far_from_stack") && !now->far.empty()) far_from_stack(doc.get("body"), locs);
     Nodes nodes = walk(doc.get("body"));
@@ -154,18 +212,18 @@ V handed_of(const Nodes& nodes, const Handover& h) {
 
 }  // namespace
 
-std::string function(const X& doc, const V& moved, const V& far, const V& facts, V* handed) {
+std::string function(const X& doc, const V& moved, const V& far, const V& facts, V* handed, const Given* given) {
     Scope s;
-    if (handed == nullptr) return function_in_scope(doc, moved, far, facts);
+    if (handed == nullptr) return function_in_scope(doc, moved, far, facts, given);
     Handover h;
     struct Back {
         Handover* was;
         ~Back() { handover = was; }
     } back{handover};
     handover = &h;
-    const Nodes given = walk(doc.get("body"));
-    std::string text = function_in_scope(doc, moved, far, facts);
-    *handed = handed_of(given, h);
+    const Nodes walked = walk(doc.get("body"));
+    std::string text = function_in_scope(doc, moved, far, facts, given);
+    *handed = handed_of(walked, h);
     return text;
 }
 
@@ -285,7 +343,7 @@ V struct_accesses(const X& doc, const V& param) {
     V out = V::list();
     V params = V::tuple({param});
     for (auto& np : walk(doc.get("body"))) {
-        auto a = struct_access(np.e, params);
+        auto a = struct_access(np.e, [&](const std::string& p) { return py::contains(params, V(p)); });
         if (a) out.append(V::tuple({V(a->base), V(a->stars), V(a->off)}));
     }
     return out;

@@ -550,7 +550,7 @@ void p_pieces(Nodes& nodes, const std::set<std::string>&) {
         std::string off = m.group(1);
         int64_t size = py::int_parse(m.group(2), 10);
         std::string ty = table.count(size) ? table[size] : other;
-        if (now->lane == "powerpc") {
+        if (now->f.lane == "powerpc") {
             rewrite(e, [off, ty](const X& s) { return "PIECE(" + sub(token(s), at(s, "obj"), 0) + ", " + off + ", " + ty + ")"; });
             continue;
         }
