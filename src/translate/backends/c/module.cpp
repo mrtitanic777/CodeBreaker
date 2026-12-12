@@ -505,86 +505,71 @@ OrderedMap<std::string, std::string> prototypes_of(const std::vector<std::pair<s
     return out;
 }
 
-V segment_plan(const V& functions, const V& near, const V& where, const V& sites, const V& code, const V& data_segment,
-               const V& other_data, const V& first_selector) {
-    int64_t fs = first_selector.as_int();
-    V own = V::dict();
-    for (auto& f : functions.seq()) {
-        V va = f[0], n = f[1];
-        const V& w = where.get(va);
-        V sg = py::truthy(w) ? w[0] : V();
-        if (!sg.is_none() && !py::contains(near, n)) own.setdefault(sg, n);
+// {function: {"segment_values" | "segment_of" | "segment_places": the plan, written}}: the module's own segments where a function's
+// code holds a loader fix-up for one (its made-up selector: the segment's value as C), and the functions at each place in them.
+Plans segment_plan_of(const SegmentPlanInput& in) {
+    const std::int64_t fs = in.first_selector;
+    auto made_up = [fs](std::int64_t sg) { return fs + 8 * (sg - 1); };
+    std::map<std::int64_t, std::string> own;   // {segment: the first function in it that is not near}
+    for (const auto& [va, name] : in.functions) {
+        const auto w = in.where.find(va);
+        if (w != in.where.end() && !in.near.count(name)) own.emplace(w->second.first, name);
     }
-    V sel_expr = V::dict();
-    std::vector<V> segs;
-    if (code.is_dict())
-        for (auto& kv : code.items()) segs.push_back(kv.first);
-    else if (!code.is_none())
-        segs = code.seq();
-    if (py::truthy(data_segment)) segs.push_back(data_segment);
-    py::sort_values(segs);
-    segs.erase(std::unique(segs.begin(), segs.end(), [](const V& a, const V& b) { return py::eq(a, b); }), segs.end());
-    for (auto& sg : segs) {
-        int64_t made_up = fs + 8 * (sg.as_int() - 1);
-        if (py::eq(sg, data_segment)) sel_expr.set(V(made_up), V("codebreaker_ds()"));
-        else if (own.has(sg)) sel_expr.set(V(made_up), V("((uint2)((uint4)(void __far *)&" + py::str_of(own.get(sg)) + " >> 16))"));
+    OrderedMap<std::int64_t, std::string> sel_expr;   // {made-up selector: the segment's value}
+    std::set<std::int64_t> segs(in.code.begin(), in.code.end());
+    if (in.data_segment != 0) segs.insert(in.data_segment);
+    for (const std::int64_t sg : segs) {
+        if (sg == in.data_segment) sel_expr.insert_or_assign(made_up(sg), "codebreaker_ds()");
+        else if (const auto o = own.find(sg); o != own.end())
+            sel_expr.insert_or_assign(made_up(sg), "((uint2)((uint4)(void __far *)&" + o->second + " >> 16))");
     }
-    std::vector<V> others = other_data.is_none() ? std::vector<V>() : other_data.seq();
-    py::sort_values(others);
-    for (auto& sg : others)
-        sel_expr.set(V(fs + 8 * (sg.as_int() - 1)),
-                     V("((uint2)((uint4)(void __far *)codebreaker_segment_" + std::to_string(sg.as_int()) + " >> 16))"));
-    if (!py::truthy(sel_expr)) return V::dict();
-    V starts = V::dict();
-    for (auto& f : functions.seq()) {
-        const V& w = where.get(f[0]);
-        if (py::truthy(w)) starts.setdefault(w[0], V::list()).append(w[1]);
+    for (const std::int64_t sg : in.other_data)
+        sel_expr.insert_or_assign(made_up(sg), "((uint2)((uint4)(void __far *)codebreaker_segment_" + std::to_string(sg) + " >> 16))");
+    if (sel_expr.empty()) return {};
+    std::map<std::int64_t, std::vector<std::int64_t>> starts;   // {segment: its functions' offsets, in order}
+    std::vector<std::pair<std::pair<std::int64_t, std::int64_t>, std::string>> at_place;   // {(segment, offset): function}
+    for (const auto& [va, name] : in.functions) {
+        const auto w = in.where.find(va);
+        if (w == in.where.end()) continue;
+        starts[w->second.first].push_back(w->second.second);
+        auto p = std::find_if(at_place.begin(), at_place.end(), [&](const auto& x) { return x.first == w->second; });
+        if (p != at_place.end()) p->second = name;
+        else at_place.push_back({w->second, name});
     }
-    for (auto& kv : starts.items()) py::sort_values(kv.second.seq());
-    V at_place = V::dict();
-    for (auto& f : functions.seq()) {
-        const V& w = where.get(f[0]);
-        if (py::truthy(w)) at_place.set(w, f[1]);
-    }
-    V plan = V::dict();
-    for (auto& f : functions.seq()) {
-        const V& w = where.get(f[0]);
-        if (!py::truthy(w)) continue;
-        V sg = w[0];
-        int64_t off = w[1].as_int();
-        int64_t end = 0x10000;
-        for (auto& o : starts.at(sg).seq())
-            if (o.as_int() > off) {
-                end = o.as_int();
+    for (auto& [sg, offsets] : starts) std::sort(offsets.begin(), offsets.end());
+    Plans plan;
+    for (const auto& [va, name] : in.functions) {
+        const auto w = in.where.find(va);
+        if (w == in.where.end()) continue;
+        const auto [sg, off] = w->second;
+        std::int64_t end = 0x10000;
+        for (const std::int64_t o : starts.at(sg))
+            if (o > off) {
+                end = o;
                 break;
             }
-        std::set<int64_t> wanted;
-        const V& ss = sites.get(sg);
-        if (py::truthy(ss))
-            for (auto& ot : ss.seq()) {
-                int64_t o = ot[0].as_int();
-                if (off <= o && o < end) wanted.insert(fs + 8 * (ot[1].as_int() - 1));
-            }
-        V here = V::dict();
-        for (auto& kv : sel_expr.items())
-            if (wanted.count(kv.first.as_int())) here.set(kv.first, kv.second);
-        if (py::truthy(here)) {
-            V values = V::dict(), seg_of = V::dict(), places = V::dict();
-            std::set<int64_t> segs_here;
-            for (auto& kv : here.items()) {
-                int64_t v = kv.first.as_int();
-                values.set(V("0x" + pyx(v)), kv.second);
-                seg_of.set(kv.second, V((v - fs) / 8 + 1));
-                segs_here.insert((v - fs) / 8 + 1);
-            }
-            for (auto& kv : at_place.items())
-                if (segs_here.count(kv.first[0].as_int())) places.set(kv.first, kv.second);
-            V p = V::dict();
-            p.set("segment_values", values);
-            p.set("segment_of", seg_of);
-            p.set("segment_places", places);
-            plan.set(f[1], p);
+        std::set<std::int64_t> wanted;
+        if (const auto ss = in.sites.find(sg); ss != in.sites.end())
+            for (const auto& [o, target] : ss->second)
+                if (off <= o && o < end) wanted.insert(made_up(target));
+        nlohmann::ordered_json values = nlohmann::ordered_json::object(), seg_of = nlohmann::ordered_json::object();
+        std::set<std::int64_t> segs_here;
+        for (const auto& [v, text] : sel_expr) {
+            if (!wanted.count(v)) continue;
+            values["0x" + pyx(v)] = text;
+            seg_of[text] = (v - fs) / 8 + 1;
+            segs_here.insert((v - fs) / 8 + 1);
         }
+        if (segs_here.empty()) continue;
+        nlohmann::ordered_json places = nlohmann::ordered_json::array();
+        for (const auto& [place, fn] : at_place)
+            if (segs_here.count(place.first))
+                places.push_back(nlohmann::ordered_json::array({nlohmann::ordered_json{{"$t", {place.first, place.second}}}, fn}));
+        OrderedMap<std::string, std::string> p;
+        p.insert_or_assign("segment_values", values.dump());
+        p.insert_or_assign("segment_of", seg_of.dump());
+        p.insert_or_assign("segment_places", places.empty() ? std::string("{}") : nlohmann::ordered_json{{"$d", places}}.dump());
+        plan.insert_or_assign(name, std::move(p));
     }
     return plan;
 }

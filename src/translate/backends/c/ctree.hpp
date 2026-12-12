@@ -654,8 +654,7 @@ V struct_accesses(const X& doc, const V& param);
 V takes32(const std::string& signature);
 // {function: its prototype}, where every call of it agrees with its heading; `headings` in the module's order (null: none)
 OrderedMap<std::string, std::string> prototypes_of(const std::vector<std::pair<std::string, const HeadingFacts*>>& headings);
-V segment_plan(const V& functions, const V& near, const V& where, const V& sites, const V& code,
-               const V& data_segment, const V& other_data, const V& first_selector);
+Plans segment_plan_of(const SegmentPlanInput& in);
 Plans caller_frame_plan_of(const OrderedMap<std::string, std::optional<std::string>>& reports, const OrderedMap<std::string, bool>& frames);
 V seg_layout(const V& fields);
 std::string fragment(const X& node);
