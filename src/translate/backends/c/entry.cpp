@@ -338,20 +338,6 @@ auto guarded(F&& f) -> decltype(f()) {
     }
 }
 
-// {function: {key: document}} as the planners answer it, each document as its text.
-Plans plans_of(const V& v) {
-    Plans out;
-    if (!v.is_dict()) return out;
-    for (const auto& [name, keys] : v.items()) {
-        OrderedMap<std::string, std::string>& one = out[text_or_empty(name)];
-        if (keys.is_dict())
-            for (const auto& [key, document] : keys.items()) one.insert_or_assign(text_or_empty(key), py::json_tagged(document));
-    }
-    return out;
-}
-
-V pair_value(std::int64_t a, std::int64_t b) { return V::tuple({V(static_cast<long long>(a)), V(static_cast<long long>(b))}); }
-
 }  // namespace
 
 std::optional<std::vector<std::string>> seg_layout(const std::vector<std::pair<std::int64_t, std::string>>& fields) {
@@ -368,23 +354,7 @@ OrderedMap<std::string, std::string> prototypes(const std::vector<std::pair<std:
 }
 
 Plans segment_plan(const SegmentPlanInput& in) {
-    return guarded([&] {
-        V functions = V::list(), where = V::dict(), sites = V::dict(), code = V::list();
-        for (const auto& [va, name] : in.functions) functions.append(V::tuple({V(static_cast<long long>(va)), V(name)}));
-        std::vector<V> near;
-        for (const std::string& n : in.near) near.emplace_back(n);
-        for (const auto& [va, place] : in.where) where.set(V(static_cast<long long>(va)), pair_value(place.first, place.second));
-        for (const auto& [seg, list] : in.sites) {
-            V l = V::list();
-            for (const auto& [off, target] : list) l.append(pair_value(off, target));
-            sites.set(V(static_cast<long long>(seg)), l);
-        }
-        for (const std::int64_t seg : in.code) code.append(V(static_cast<long long>(seg)));
-        std::vector<V> other;
-        for (const std::int64_t seg : in.other_data) other.emplace_back(static_cast<long long>(seg));
-        return plans_of(ctree::segment_plan(functions, V::set(std::move(near)), where, sites, code, V(static_cast<long long>(in.data_segment)),
-                                            V::set(std::move(other)), V(static_cast<long long>(in.first_selector))));
-    });
+    return guarded([&] { return segment_plan_of(in); });
 }
 
 Plans caller_frame_plan(const OrderedMap<std::string, std::optional<std::string>>& reports, const OrderedMap<std::string, bool>& frames) {
@@ -731,8 +701,33 @@ V dispatch(const std::string& fn, const V& args, V& facts_seen, Docs& docs) {
         for (const auto& [name, declaration] : prototypes_of(headings)) out.set(V(name), V(declaration));
         return out;
     }
-    if (fn == "segment_plan")
-        return segment_plan(arg(args, 0), arg(args, 1), arg(args, 2), arg(args, 3), arg(args, 4), arg(args, 5), arg(args, 6), arg(args, 7));
+    if (fn == "segment_plan") {
+        SegmentPlanInput in;
+        for (const V& f : arg(args, 0).seq()) in.functions.emplace_back(f[0].as_int(), py::str_of(f[1]));
+        if (!arg(args, 1).is_none())
+            for (const V& n : arg(args, 1).seq()) in.near.insert(py::str_of(n));
+        for (const auto& [va, w] : arg(args, 2).items())
+            if (py::truthy(w)) in.where[va.as_int()] = {w[0].as_int(), w[1].as_int()};
+        for (const auto& [sg, list] : arg(args, 3).items())
+            if (py::truthy(list))
+                for (const V& ot : list.seq()) in.sites[sg.as_int()].emplace_back(ot[0].as_int(), ot[1].as_int());
+        const V& code = arg(args, 4);
+        if (code.is_dict())
+            for (const auto& [sg, x] : code.items()) in.code.push_back(sg.as_int());
+        else if (!code.is_none())
+            for (const V& sg : code.seq()) in.code.push_back(sg.as_int());
+        if (py::truthy(arg(args, 5))) in.data_segment = arg(args, 5).as_int();
+        if (!arg(args, 6).is_none())
+            for (const V& sg : arg(args, 6).seq()) in.other_data.insert(sg.as_int());
+        in.first_selector = arg(args, 7).as_int();
+        V out = V::dict();
+        for (const auto& [name, keys] : segment_plan_of(in)) {
+            V one = V::dict();
+            for (const auto& [key, text] : keys) one.set(V(key), py::json_parse(text, true));
+            out.set(V(name), one);
+        }
+        return out;
+    }
     if (fn == "caller_frame_plan") {
         OrderedMap<std::string, std::optional<std::string>> reports;
         OrderedMap<std::string, bool> frames;
