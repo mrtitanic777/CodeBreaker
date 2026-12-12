@@ -373,15 +373,11 @@ std::string function_text(std::string_view doc, std::span<const std::string> mov
     run_on_big_stack([&] {
         try {
             const X tree = tree_of(doc);
-            V names = V::list();
-            for (const std::string& m : moved) names.append(V(m));
-            V far_names;
-            if (far) {
-                far_names = V::list();
-                for (const std::string& n : *far) far_names.append(V(n));
-            }
-            const V facts;   // (the facts are given typed)
-            out = function(tree, names, far_names, facts, handed, given, left);
+            Facts facts;
+            if (given != nullptr) facts_from(*given, facts);
+            Wrote wrote;
+            out = function(tree, std::vector<std::string>(moved.begin(), moved.end()), far, given != nullptr ? &facts : nullptr, handed, &wrote);
+            if (left != nullptr) *left = left_from(wrote);
         } catch (Decline& e) {
             failed = std::make_exception_ptr(Fault("Decline", e.what()));
         } catch (py::PyError& e) {
@@ -395,7 +391,11 @@ std::string function_text(std::string_view doc, std::span<const std::string> mov
 }
 
 std::set<std::string> flags(std::string_view doc, const Given* given) {
-    return deep([&] { return ctree::flags(tree_of(doc), V::dict(), given).as_set(); });
+    return deep([&] {
+        Facts facts;
+        if (given != nullptr) facts_from(*given, facts);
+        return ctree::flags(tree_of(doc), facts).as_set();
+    });
 }
 
 std::optional<std::int64_t> takes_of(const std::string& heading) {
@@ -439,9 +439,7 @@ std::string type_of(const Json& type, const std::string& name, bool far) {
 ModuleText module_of(const Json& doc, std::span<const std::string> moved) {
     return deep([&] {
         Arena arena;
-        V names = V::list();
-        for (const std::string& m : moved) names.append(V(m));
-        const ModuleParts r = ctree::module(X::node(l2::from_json(arena, said(doc))), names);
+        const ModuleParts r = ctree::module(X::node(l2::from_json(arena, said(doc))), std::vector<std::string>(moved.begin(), moved.end()));
         ModuleText out;
         out.text = r.text;
         for (const auto& [name, assembly] : r.assembly) out.assembly.insert_or_assign(name.value_or(""), assembly);   // (unnamed: "")
@@ -551,6 +549,94 @@ struct Docs {
         return types.back().get();
     }
 };
+// ... and from the case corpus's facts (JSON read as values), each where it was said.
+void facts_from(const V& w, Facts& f) {
+    if (!w.is_dict()) return;
+    f.said = py::truthy(w);
+    for (const char* key : {"selector_renames", "frame_slots", "frame_calls", "frame_declare", "segment_values", "segment_of", "segment_places"})
+        if (py::truthy(w.get(key))) plan_from(key, py::json_tagged(w.get(key)), f);
+    auto names = [&](const char* key, std::set<std::string>& own, const std::set<std::string>*& to) {
+        if (!w.has(key) || w.get(key).is_none()) return;
+        for (const V& x : w.get(key).seq()) own.insert(py::str_of(x));
+        to = &own;
+    };
+    auto numbers = [&](const char* key, std::map<std::string, std::int64_t>& own, const std::map<std::string, std::int64_t>*& to) {
+        if (!w.has(key) || w.get(key).is_none()) return;
+        for (const auto& [k, v] : w.get(key).items()) own[py::str_of(k)] = v.as_int();
+        to = &own;
+    };
+    names("functions", f.own.functions, f.functions);
+    names("called_through", f.own.called_through, f.called_through);
+    names("pointer_globals", f.own.pointer_globals, f.pointer_globals);
+    numbers("struct_sizes", f.own.struct_sizes, f.struct_sizes);
+    numbers("takes", f.own.takes, f.takes);
+    if (w.has("aliases") && !w.get("aliases").is_none()) {
+        for (const auto& [k, v] : w.get("aliases").items()) f.own.aliases[py::str_of(k)] = py::str_of(v);
+        f.aliases = &f.own.aliases;
+    }
+    if (w.has("struct_fields") && !w.get("struct_fields").is_none()) {
+        for (const auto& [param, plan] : w.get("struct_fields").items()) {
+            PlannedStruct s;
+            s.structure = py::str_of(plan[0]);
+            for (const auto& [offset, field] : plan[1].items())
+                s.fields[offset.as_int()] = PlannedField{py::str_of(field[0]), static_cast<std::uint32_t>(field[1].as_int())};
+            f.own.struct_fields[py::str_of(param)] = std::move(s);
+        }
+        f.struct_fields = &f.own.struct_fields;
+    }
+    if (w.has("lane") && w.get("lane").is_str()) f.lane = w.get("lane").str();
+    if (w.has("without_notes")) f.without_notes = py::truthy(w.get("without_notes"));
+    // --- 16-bit
+    if (w.get("distance").is_str()) f.distance = w.get("distance").str();
+    if (w.get("model").is_str()) f.model = w.get("model").str();
+    f.far_return = py::truthy(w.get("far_return"));
+    f.exported = py::truthy(w.get("export"));
+    f.loadds = py::truthy(w.get("loadds"));
+    f.selector_structs = py::truthy(w.get("selector_structs"));
+    f.callee_pops = py::truthy(w.get("callee_pops"));
+    if (!w.get("selector").is_none()) f.selector = w.get("selector").as_int();
+    if (w.get("widths").is_dict()) {
+        const V& widths = w.get("widths");
+        if (widths.get(V(true)).is_dict())
+            for (const auto& [k, v] : widths.get(V(true)).items()) f.widths_far[py::str_of(k)] = v.as_int();
+        if (widths.get(V(false)).is_dict())
+            for (const auto& [k, v] : widths.get(V(false)).items()) f.widths_near[py::str_of(k)] = v.as_int();
+    }
+    if (py::truthy(w.get("loads")))
+        for (const V& n : w.get("loads").seq()) f.loads.insert(n.as_int());
+    if (py::truthy(w.get("ss_stores")))
+        for (const V& n : w.get("ss_stores").seq()) f.ss_stores.push_back(n.as_int());
+    if (py::truthy(w.get("ds_stores")))
+        for (const V& n : w.get("ds_stores").seq()) f.ds_stores.push_back(n.as_int());
+    if (py::truthy(w.get("selector_values")))
+        for (const auto& [value, import] : w.get("selector_values").items())
+            f.selector_values[value.as_int()] = {py::str_of(import[0]), py::str_of(import[1])};
+    if (py::truthy(w.get("code_places")))
+        for (const auto& [node, text] : w.get("code_places").items()) f.code_places[node.as_int()] = py::str_of(text);
+}
+
+std::vector<std::string> texts_of(const V& v) {
+    std::vector<std::string> out;
+    if (!v.is_none())
+        for (const V& x : v.seq()) out.push_back(py::str_of(x));
+    return out;
+}
+
+// A corpus function call: its facts as recorded (none: the module said nothing), what the passes left written back into them.
+std::string corpus_function(const X& doc, const V& moved, const V& far, const V& facts, std::vector<Handed>* handed) {
+    Facts f;
+    facts_from(facts, f);
+    std::optional<std::set<std::string>> far_names;
+    if (!far.is_none()) {
+        far_names.emplace();
+        for (const V& n : far.seq()) far_names->insert(py::str_of(n));
+    }
+    Wrote wrote;
+    std::string text = function(doc, texts_of(moved), far_names, facts.is_none() ? nullptr : &f, handed, &wrote);
+    if (!facts.is_none()) write_into(wrote, facts);
+    return text;
+}
+
 // The corpus's answers as values, from the back end's typed ones (sets in the order first said).
 V texts_value(const std::vector<std::string>& texts, bool set) {
     V out = set ? V::set() : V::list();
@@ -576,16 +662,16 @@ V dispatch(const std::string& fn, const V& args, V& facts_seen, Docs& docs) {
         const X doc = docs.node(arg(args, 0));
         if (py::truthy(arg(args, 4))) {   // (and what the writer wrote otherwise than the tree spells it)
             std::vector<Handed> handed;
-            std::string text = function(doc, arg(args, 1), arg(args, 2), facts_seen, &handed);
+            std::string text = corpus_function(doc, arg(args, 1), arg(args, 2), facts_seen, &handed);
             V h = V::list();
             for (const Handed& x : handed) h.append(V::tuple({V(static_cast<long long>(x.at)), V(x.what), V(x.node), V(x.text)}));
             return V::tuple({V(text), facts_out(facts_seen), h});
         }
-        std::string text = function(doc, arg(args, 1), arg(args, 2), facts_seen);
+        std::string text = corpus_function(doc, arg(args, 1), arg(args, 2), facts_seen, nullptr);
         return V::tuple({V(text), facts_out(facts_seen)});
     }
     if (fn == "module") {
-        const ModuleParts r = module(docs.node(arg(args, 0)), arg(args, 1));
+        const ModuleParts r = module(docs.node(arg(args, 0)), texts_of(arg(args, 1)));
         V assembly = V::dict();
         for (const auto& [name, text] : r.assembly) assembly.set(name ? V(*name) : V(static_cast<long long>(assembly.size())), V(text));
         return V::tuple({V(r.text), assembly});
@@ -613,7 +699,11 @@ V dispatch(const std::string& fn, const V& args, V& facts_seen, Docs& docs) {
         return out;
     }
     Scope scope;
-    if (fn == "flags") return texts_value(flags(docs.node(arg(args, 0)), arg(args, 1)).items, true);
+    if (fn == "flags") {
+        Facts f;
+        facts_from(arg(args, 1), f);
+        return texts_value(flags(docs.node(arg(args, 0)), f).items, true);
+    }
     if (fn == "signature") return V(signature(docs.node(arg(args, 0))));
     if (fn == "type_text")
         return V(type_text(docs.type(arg(args, 0)), py::truthy(arg(args, 1)) ? arg(args, 1).str() : std::string(), py::truthy(arg(args, 2))));
