@@ -49,15 +49,6 @@ V facts_out(const V& facts) {
 
 // ---- the facts typed (facts.hpp) as the passes read them, and back -----------------------------------------------------------
 
-// What the passes still read from the facts' values: the plans the module carries (not on the PowerPC lane); the facts themselves are
-// typed (Facts: module.cpp's facts_from).
-V given_value(const Given& g) {
-    V w = V::dict();
-    if (g.lane != Lane::powerpc && g.plans != nullptr)
-        for (const auto& [key, text] : *g.plans) w.set(V(key), py::json_parse(text, true));
-    return w;
-}
-
 std::string text_or_empty(const V& v) { return v.is_str() ? v.str() : std::string(); }
 std::set<std::string> text_set_of(const V& v) {
     std::set<std::string> out;
@@ -217,7 +208,7 @@ CodeReads code_reads_of(const V& r) {
     return c;
 }
 
-Left left_from(const Wrote& w, const V& facts) {
+Left left_from(const Wrote& w) {
     Left out;
     out.declared = w.declared;
     out.registers = w.registers;
@@ -231,7 +222,7 @@ Left left_from(const Wrote& w, const V& facts) {
     out.heading = w.heading;
     out.code_reads = w.code_reads;
     // (the plan the back end made for the module to carry, in its own written form)
-    if (facts.is_dict() && facts.has("frame")) out.plans.insert_or_assign("frame", py::json_tagged(facts.get("frame")));
+    if (w.frame) out.plans.insert_or_assign("frame", *w.frame);
     return out;
 }
 
@@ -241,6 +232,7 @@ void write_into(const Wrote& w, const V& facts) {
     if (w.declared) f.set("declared", V(*w.declared));
     if (w.registers) f.set("registers", V(*w.registers));
     if (w.novalue) f.set("novalue", V(true));
+    if (w.frame) f.set("frame", py::json_parse(*w.frame, true));
     if (w.structs_used) f.set("structs_used", text_set(*w.structs_used));
     if (w.interrupts) {
         V used = V::set();
@@ -529,7 +521,7 @@ std::string function_text(std::string_view doc, std::span<const std::string> mov
                 far_names = V::list();
                 for (const std::string& n : *far) far_names.append(V(n));
             }
-            const V facts = given != nullptr ? given_value(*given) : V();
+            const V facts;   // (the facts are given typed)
             if (handed != nullptr) {
                 V h;
                 out = function(tree, names, far_names, facts, &h, given, left);
@@ -550,7 +542,7 @@ std::string function_text(std::string_view doc, std::span<const std::string> mov
 }
 
 std::set<std::string> flags(std::string_view doc, const Given* given) {
-    return deep([&] { return text_set_of(ctree::flags(tree_of(doc), given != nullptr ? given_value(*given) : V::dict(), given)); });
+    return deep([&] { return text_set_of(ctree::flags(tree_of(doc), V::dict(), given)); });
 }
 
 std::optional<std::int64_t> takes_of(const std::string& heading) {

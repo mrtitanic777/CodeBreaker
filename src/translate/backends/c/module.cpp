@@ -5,6 +5,7 @@
 #include <variant>
 
 #include "translate/backends/c/ctree.hpp"
+#include "translate/support/pyjson.hpp"
 
 namespace cb::translate::ctree {
 
@@ -71,20 +72,43 @@ std::map<std::string, std::string> far_pointers_of(const std::vector<X>& locs) {
 
 namespace {
 
+// The plans the module carries (the planners' documents, as values), typed.
+void plans_from(const V& w, Facts& f) {
+    if (py::truthy(w.get("selector_renames")))
+        for (const auto& [k, v] : w.get("selector_renames").items()) f.selector_renames[py::str_of(k)] = py::str_of(v);
+    if (py::truthy(w.get("frame_slots")))
+        for (const auto& [k, v] : w.get("frame_slots").items()) f.frame_slots[k.as_int()] = py::str_of(v);
+    if (py::truthy(w.get("frame_calls")))
+        for (const auto& [k, v] : w.get("frame_calls").items()) f.frame_calls[py::str_of(k)] = py::str_of(v);
+    if (py::truthy(w.get("frame_declare")))
+        for (const V& d : w.get("frame_declare").seq()) f.frame_declare.emplace_back(py::str_of(d[0]), py::str_of(d[1]));
+    if (py::truthy(w.get("segment_values")))
+        for (const auto& [k, v] : w.get("segment_values").items()) f.segment_values[py::str_of(k)] = py::str_of(v);
+    if (py::truthy(w.get("segment_of")))
+        for (const auto& [k, v] : w.get("segment_of").items()) f.segment_of[py::str_of(k)] = v.as_int();
+    if (py::truthy(w.get("segment_places")))
+        for (const auto& [k, v] : w.get("segment_places").items()) f.segment_places[{k[0].as_int(), k[1].as_int()}] = py::str_of(v);
+}
+
 // The facts the passes read typed (Facts), from the facts given typed: what they were said as when they crossed as values (each
 // said on its lane, empty where the module had none).
 void facts_from(const Given& g, Facts& f) {
     static const std::set<std::string> no_names;
     static const std::map<std::string, std::int64_t> no_sizes;
     static const std::map<std::string, std::string> no_aliases;
-    if (g.lane == Lane::powerpc) {
+    f.said = true;
+    if (g.lane == Lane::powerpc) {   // (the module's own plans are not given to it)
         f.lane = "powerpc";
         f.functions = g.functions != nullptr ? g.functions : &no_names;
         return;
     }
     f.without_notes = g.without_notes;
+    if (g.plans != nullptr) {
+        V plans = V::dict();
+        for (const auto& [key, text] : *g.plans) plans.set(V(key), py::json_parse(text, true));
+        plans_from(plans, f);
+    }
     if (g.lane == Lane::win16) {
-        f.said16 = true;
         f.distance = g.distance;
         f.model = g.model;
         f.far_return = g.far_return;
@@ -116,6 +140,8 @@ void facts_from(const Given& g, Facts& f) {
 // ... and from the case corpus's facts (JSON read as values), each where it was said.
 void facts_from(const V& w, Facts& f) {
     if (!w.is_dict()) return;
+    f.said = py::truthy(w);
+    plans_from(w, f);
     auto names = [&](const char* key, std::set<std::string>& own, const std::set<std::string>*& to) {
         if (!w.has(key) || w.get(key).is_none()) return;
         for (const V& x : w.get(key).seq()) own.insert(py::str_of(x));
@@ -148,9 +174,6 @@ void facts_from(const V& w, Facts& f) {
     if (w.has("lane") && w.get("lane").is_str()) f.lane = w.get("lane").str();
     if (w.has("without_notes")) f.without_notes = py::truthy(w.get("without_notes"));
     // --- 16-bit
-    static const char* const sixteen[] = {"distance", "model", "far_return", "export", "loadds", "selector_structs", "callee_pops",
-                                          "selector", "widths", "loads", "ss_stores", "ds_stores", "selector_values", "code_places"};
-    for (const char* k : sixteen) f.said16 = f.said16 || w.has(k);
     if (w.get("distance").is_str()) f.distance = w.get("distance").str();
     if (w.get("model").is_str()) f.model = w.get("model").str();
     f.far_return = py::truthy(w.get("far_return"));
@@ -186,13 +209,12 @@ std::string function_in_scope(const X& doc, const V& moved_v, const V& far, cons
     std::vector<X> locs = locals_of(doc.get("body"));
     Strs moved;
     for (auto& p : moved_v.seq()) moved.push_back(py::str_of(p));
-    if (facts.is_none()) {
+    if (given == nullptr && facts.is_none()) {
         Strs kept;
         for (auto& p : moved)
             if (!in_list(IN_MODULE, p)) kept.push_back(p);
         moved = kept;
     }
-    now->facts = facts.is_none() ? V::dict() : facts;
     now->doc = doc;
     if (given != nullptr) facts_from(*given, now->f);
     else facts_from(facts, now->f);
@@ -224,7 +246,7 @@ std::string function_in_scope(const X& doc, const V& moved_v, const V& far, cons
     Nodes nodes = walk(doc.get("body"));
     std::set<std::string> arrays = frame_arrays(locs);
     run_passes(nodes, arrays);
-    if (!sixteen && !facts.is_none()) {
+    if (!sixteen && (given != nullptr || !facts.is_none())) {
         Pretty em;
         em.open_group();
         em.tag_line();
@@ -233,7 +255,7 @@ std::string function_in_scope(const X& doc, const V& moved_v, const V& far, cons
         now->out.declared = py::join(" ", py::split_ws(em.text()));
     }
     std::string text = function_text(doc, locs);
-    if (left != nullptr) *left = left_from(now->out, facts);
+    if (left != nullptr) *left = left_from(now->out);
     else if (given == nullptr && !facts.is_none()) write_into(now->out, facts);   // (the case corpus's answer)
     return text;
 }
@@ -285,7 +307,6 @@ V flags(const X& doc, const V& facts0, const Given* given) {
     for (auto& p : MOVED)
         if (!in_list(FLAT_ONLY, p)) now->moved.insert(p);
     V facts = py::truthy(facts0) ? facts0 : V::dict();
-    now->facts = facts;
     if (given != nullptr) facts_from(*given, now->f);
     else facts_from(facts, now->f);
     now->doc = doc;
