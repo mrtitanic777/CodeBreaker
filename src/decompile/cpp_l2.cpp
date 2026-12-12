@@ -801,7 +801,8 @@ void Recoverer::assign_roles() {
                     const auto* b = ir::get<ir::Binary>(strip(i->cond));
                     if (m != nullptr && m->params.size() >= 2 && b != nullptr && b->op == "!=") {
                         const auto* a = ir::get<ir::Binary>(strip(b->left));
-                        if (a != nullptr && a->op == "&" && is_name(a->left, ir::get<ir::Param>(m->params[1])->sym->name)) return true;
+                        // (the flag's low bit, delete after destroying -- not a byte's test, a bool the function takes)
+                        if (a != nullptr && a->op == "&" && is_name(a->left, ir::get<ir::Param>(m->params[1])->sym->name) && int_of(a->right) == 1) return true;
                     }
                 }
             return false;
@@ -816,7 +817,18 @@ void Recoverer::assign_roles() {
         for (const std::size_t s : f.stores)
             if (!chain(f.stores.front() == last ? last : (wrapper || dtors.contains(f.va) ? first : last), s)) ok = false;
         if (!ok) continue;
-        if (wrapper || dtors.contains(f.va)) {
+        // (a destructor is given nothing but its object -- and, inlined in its deleting wrapper, the flag: one that reads more is not one)
+        const bool reads_more = [&] {
+            const auto* m = ir::get<ir::MethodDecl>(f.tree);
+            if (m == nullptr) return false;
+            for (std::size_t i = wrapper ? 2 : 1; i < m->params.size(); ++i) {
+                const std::string& pn = ir::get<ir::Param>(m->params[i])->sym->name;
+                for (Node* n : ir::walk(f.tree))
+                    if (is_name(n, pn)) return true;
+            }
+            return false;
+        }();
+        if ((wrapper || dtors.contains(f.va)) && !reads_more) {
             f.role = Role::Dtor;
             f.cls = first;
         } else if (f.role == Role::Free) {
@@ -831,8 +843,8 @@ void Recoverer::assign_roles() {
                     if (self == nullptr || !self->sym || is_name(e, self->sym->name)) returns_this = true;
                 }
             f.cls = last;
-            f.role = returns_this ? Role::Ctor : Role::Dtor;
-            if (!returns_this) f.cls = first;
+            f.role = returns_this || reads_more ? Role::Ctor : Role::Dtor;   // (one given more than its object is built from it: a constructor whose return the engine did not see)
+            if (f.role == Role::Dtor) f.cls = first;
         }
     }
 }
@@ -1400,14 +1412,22 @@ Node* Recoverer::recognise_call(Node* n, Ctx& c) {
     if (va && pointer_ == 4) {   // (a 32-bit program: pushes the call was given beyond the function's parameters are the next call's, kept in locals at the time of this one)
         const auto it = fn_at_.find(*va);
         const auto* decl = it != fn_at_.end() && fns_[it->second].role == Role::Free && !fns_[it->second].printf ? ir::get<ir::MethodDecl>(fns_[it->second].tree) : nullptr;
-        if (decl != nullptr && call->args.size() > decl->params.size()) {
+        // (the C library's functions of a fixed number of parameters, as the program calls them)
+        static const std::map<std::string, std::size_t> library_arity = {
+            {"memset", 3}, {"memcpy", 3}, {"memmove", 3}, {"memcmp", 3}, {"pow", 2}, {"abs", 1}, {"labs", 1}, {"fabs", 1}, {"sqrt", 1},
+            {"sin", 1}, {"cos", 1}, {"tan", 1}, {"atan2", 2}, {"atan", 1}, {"floor", 1}, {"ceil", 1}, {"fmod", 2}, {"strlen", 1},
+            {"strcmp", 2}, {"strcpy", 2}, {"strcat", 2}, {"strncpy", 3}, {"strncmp", 3}, {"malloc", 1}, {"free", 1}, {"tolower", 1}, {"toupper", 1}};
+        std::size_t params = decl != nullptr ? decl->params.size() : 0;
+        if (decl == nullptr)
+            if (const auto la = library_arity.find(name); la != library_arity.end()) params = la->second;
+        if ((decl != nullptr || library_arity.contains(name)) && call->args.size() > params) {
             std::vector<std::pair<ir::SymP, Node*>> surplus;
-            for (std::size_t i = decl->params.size(); i < call->args.size(); ++i) {
+            for (std::size_t i = params; i < call->args.size(); ++i) {
                 ir::SymP tmp = ir::make_sym(ir::SymKind::Local, std::format("pushed_{}", c.temps.size()), std::nullopt, false, type_hint(call->args[i]));
                 c.temps.push_back(tmp);
                 surplus.emplace_back(tmp, call->args[i]);
             }
-            call->args.resize(decl->params.size());
+            call->args.resize(params);
             c.surplus_of[n] = std::move(surplus);
         }
     }
