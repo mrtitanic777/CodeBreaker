@@ -388,6 +388,19 @@ struct Facts {
     } own;
 };
 
+// What writing a 16-bit function found of its frame (p_caller_frame_slots), for the module's caller-frame plan; carried between
+// rounds as its written form (frame_text, frame_report: the back end's tagged JSON).
+struct FrameReport {
+    OrderedMap<std::int64_t, std::pair<std::string, std::string>> locals;   // {BP offset below: (type, name)} of its stack locals
+    bool arrays = false;                                 // it declares a stack array
+    bool bp = false;                                     // it names unaff_BP
+    std::vector<std::pair<std::string, std::pair<int, int>>> named;   // {name: (times named, times called)}
+    std::string region;                                  // its locals as declared
+    std::optional<OrderedMap<std::int64_t, std::string>> slots;   // {BP offset below: type}: its caller's frame it reads
+};
+std::string frame_text(const FrameReport& r);
+FrameReport frame_report(std::string_view text);
+
 // What the passes leave for the module (moving here from the facts' values): each where a pass said it. Given back as Left, or (the
 // case corpus) written into the facts' values as they were.
 struct Wrote {
@@ -643,7 +656,7 @@ V takes32(const std::string& signature);
 OrderedMap<std::string, std::string> prototypes_of(const std::vector<std::pair<std::string, const HeadingFacts*>>& headings);
 V segment_plan(const V& functions, const V& near, const V& where, const V& sites, const V& code,
                const V& data_segment, const V& other_data, const V& first_selector);
-V caller_frame_plan(const V& reports, const V& frames);
+Plans caller_frame_plan_of(const OrderedMap<std::string, std::optional<std::string>>& reports, const OrderedMap<std::string, bool>& frames);
 V seg_layout(const V& fields);
 std::string fragment(const X& node);
 V module(const X& doc, const V& moved);

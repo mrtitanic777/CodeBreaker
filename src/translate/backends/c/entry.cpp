@@ -388,12 +388,7 @@ Plans segment_plan(const SegmentPlanInput& in) {
 }
 
 Plans caller_frame_plan(const OrderedMap<std::string, std::optional<std::string>>& reports, const OrderedMap<std::string, bool>& frames) {
-    return guarded([&] {
-        V r = V::dict(), f = V::dict();
-        for (const auto& [name, frame] : reports) r.set(V(name), frame ? py::json_parse(*frame, true) : V());
-        for (const auto& [name, keeps] : frames) f.set(V(name), V(keeps));
-        return plans_of(ctree::caller_frame_plan(r, f));
-    });
+    return guarded([&] { return caller_frame_plan_of(reports, frames); });
 }
 
 // ---- the questions asked of one function's document, typed ------------------------------------------------------------------
@@ -738,7 +733,20 @@ V dispatch(const std::string& fn, const V& args, V& facts_seen, Docs& docs) {
     }
     if (fn == "segment_plan")
         return segment_plan(arg(args, 0), arg(args, 1), arg(args, 2), arg(args, 3), arg(args, 4), arg(args, 5), arg(args, 6), arg(args, 7));
-    if (fn == "caller_frame_plan") return caller_frame_plan(arg(args, 0), arg(args, 1));
+    if (fn == "caller_frame_plan") {
+        OrderedMap<std::string, std::optional<std::string>> reports;
+        OrderedMap<std::string, bool> frames;
+        for (const auto& [name, report] : arg(args, 0).items())
+            reports.insert_or_assign(py::str_of(name), py::truthy(report) ? std::optional<std::string>(py::json_tagged(report)) : std::nullopt);
+        for (const auto& [name, keeps] : arg(args, 1).items()) frames.insert_or_assign(py::str_of(name), py::truthy(keeps));
+        V out = V::dict();
+        for (const auto& [name, keys] : caller_frame_plan_of(reports, frames)) {
+            V one = V::dict();
+            for (const auto& [key, text] : keys) one.set(V(key), py::json_parse(text, true));
+            out.set(V(name), one);
+        }
+        return out;
+    }
     if (fn == "seg_layout") return seg_layout(arg(args, 0));
     if (fn == "arguments_at") return arguments_at(arg(args, 0).str(), arg(args, 1).as_int());
     if (fn == "words") {
