@@ -13,7 +13,6 @@ namespace {
 bool unary(const X& e, const char* op) {
     return e.get("node") == "Unary" && e.get("op") == op && !py::truthy(e.get("postfix"));
 }
-V facts_or_empty(const V& v) { return py::truthy(v) ? v : V::dict(); }
 std::string loc_name(const X& v) { return sym_name(v); }
 V loc_name_v(const X& v) { return sym_name_v(v); }
 std::vector<std::pair<std::string, X>> params_of(const X& doc) {
@@ -742,7 +741,6 @@ Strs seg_layout_text(const std::vector<std::pair<int64_t, std::string>>& fields0
 namespace {
 
 void p_selector_structs(Nodes& nodes, const std::set<std::string>&) {
-    V facts = now->facts;
     if (!now->f.selector_structs) return;
     std::vector<std::string>& decls = now->out.selector_decls ? *now->out.selector_decls : now->out.selector_decls.emplace();
     auto& shared = now->out.selector_shared ? *now->out.selector_shared : now->out.selector_shared.emplace();
@@ -824,8 +822,7 @@ void p_selector_structs(Nodes& nodes, const std::set<std::string>&) {
             name = "seg_" + NONW.sub("_", fname) + "_" + tag;
             decls.push_back("typedef _Packed struct " + name + " { " + py::join(" ", body) + " } " + name + ";");
         }
-        V renames = facts_or_empty(facts.get("selector_renames"));
-        if (renames.has(V(name))) name = py::str_of(renames.get(V(name)));
+        if (const auto r = now->f.selector_renames.find(name); r != now->f.selector_renames.end()) name = r->second;
         for (auto& u : g.second) {
             X s = at(u.e, "args")[0];
             int64_t o = u.off;
@@ -1581,7 +1578,6 @@ void p_caller_frame_slots(Nodes& nodes, const std::set<std::string>&) {
     static const re::Regex LOCAL("(?m)^\\s+([\\w ]+?\\**) ?(\\w*Stack_([0-9a-f]+));$"),
         ARR("(?m)^\\s+[\\w ]+?\\**\\s*\\w*Stack_[0-9a-f]+ \\[\\d+\\];"), CDECL16("__cdecl16(?:near|far)"),
         BPDECL("(?m)^\\s+int2 unaff_BP;$"), SLOT("\\*\\((\\w+) \\*\\)\\(unaff_BP \\+ -(0x[0-9a-f]+|\\d+)\\)");
-    V facts = now->facts;
     const X& doc = now->doc;
     std::vector<X> locs = live_locals();
     IdSet seen = seen_now();
@@ -1641,22 +1637,23 @@ void p_caller_frame_slots(Nodes& nodes, const std::set<std::string>&) {
         if (py::truthy(found) && uses == (int)places.size() && all_sized) slots = found;
     }
     report.set("slots", slots);
-    facts.set("frame", report);
-    V given = facts.get("frame_slots");
-    if (py::truthy(given) && py::truthy(slots)) {
+    now->out.frame = py::json_tagged(report);
+    const std::map<std::int64_t, std::string>& given = now->f.frame_slots;
+    if (!given.empty() && py::truthy(slots)) {
         std::vector<std::pair<std::string, std::string>> old;
-        V sorted_given = py::sorted(given);
-        for (auto& less : sorted_given.seq()) {
-            std::string k = pyx(less.as_int());
-            old.push_back({"frame_" + k, py::str_of(given.get(less)) + " __far *frame_" + k});
+        for (const auto& [less, type] : given) {
+            std::string k = pyx(less);
+            old.push_back({"frame_" + k, type + " __far *frame_" + k});
         }
         now->old_style = old;
         for (auto& pl : places) {
             std::string t = pl.ty;
             int64_t k = pl.less;
-            V gv = given;
-            rewrite(pl.e, [t, k, gv](const X&) {
-                if (gv.at(V(k)) == V(t)) return "*frame_" + pyx(k);
+            const auto g = given.find(k);
+            if (g == given.end()) py::raise("KeyError", std::to_string(k));
+            const bool same = g->second == t;
+            rewrite(pl.e, [t, k, same](const X&) {
+                if (same) return "*frame_" + pyx(k);
                 return "*(" + t + " __far *)frame_" + pyx(k);
             });
         }
@@ -1666,8 +1663,8 @@ void p_caller_frame_slots(Nodes& nodes, const std::set<std::string>&) {
         } else
             now->drop.insert("unaff_BP");
     }
-    V calls = facts_or_empty(facts.get("frame_calls"));
-    if (py::truthy(calls)) {
+    const std::map<std::string, std::string>& calls = now->f.frame_calls;
+    if (!calls.empty()) {
         for (auto& np : nodes) {
             const X& e = np.e;
             if (at(e, "node") != "Call" || py::truthy(e.get("args")) || in_whole(e)) continue;
@@ -1675,15 +1672,14 @@ void p_caller_frame_slots(Nodes& nodes, const std::set<std::string>&) {
             V name;
             if (!t.is_none() && t.get("node") == "Name") name = V(name_of(t));
             else if (t.is_none()) name = sym_name_v(e);
-            if (!name.is_none() && calls.has(name)) {
-                std::string n = py::str_of(name), a = py::str_of(calls.get(name));
+            const auto c = name.is_str() ? calls.find(name.str()) : calls.end();
+            if (c != calls.end()) {
+                std::string n = c->first, a = c->second;
                 rewrite(e, [n, a](const X&) { return n + "(" + a + ")"; });
             }
         }
         now->declare_first.clear();
-        const V& fd = facts.get("frame_declare");
-        if (py::truthy(fd))
-            for (auto& d : fd.seq()) now->declare_first.push_back({py::str_of(d[0]), py::str_of(d[1])});
+        for (const auto& d : now->f.frame_declare) now->declare_first.push_back(d);
     }
 }
 
@@ -1709,18 +1705,19 @@ void p_selector_imports(Nodes& nodes, const std::set<std::string>&) {
 
 void p_segment_values(Nodes& nodes, const std::set<std::string>&) {
     static const re::Regex FO("(-?)0x([0-9a-f]+)");
-    const V& values = now->facts.get("segment_values");
-    if (!py::truthy(values)) return;
+    const std::map<std::string, std::string>& values = now->f.segment_values;
+    if (values.empty()) return;
     IdSet seen = seen_now();
     for (auto& np : nodes) {
         const X& e = np.e;
-        if (at(e, "node") == "Lit" && seen.count(id(e)) && !in_whole(e) && values.has(V(lit(e)))) {
-            std::string s = py::str_of(values.get(V(lit(e))));
+        const auto v = at(e, "node") == "Lit" && seen.count(id(e)) && !in_whole(e) ? values.find(lit(e)) : values.end();
+        if (v != values.end()) {
+            std::string s = v->second;
             rewrite(e, [s](const X&) { return s; });
         }
     }
-    V by_expr = facts_or_empty(now->facts.get("segment_of"));
-    V places = facts_or_empty(now->facts.get("segment_places"));
+    const std::map<std::string, std::int64_t>& by_expr = now->f.segment_of;
+    const std::map<std::pair<std::int64_t, std::int64_t>, std::string>& places = now->f.segment_places;
     for (auto& np : nodes) {
         const X& e = np.e;
         std::vector<X> args;
@@ -1729,16 +1726,16 @@ void p_segment_values(Nodes& nodes, const std::set<std::string>&) {
                 if (seen.count(id(x))) args.push_back(x);
         for (size_t k = 0; k + 1 < args.size(); k++) {
             const X &a = args[k], &b = args[k + 1];
-            const V& sg = by_expr.get(V(py::strip(expr(b))));
-            if (sg.is_none() || in_whole(a) || !(at(a, "node") == "Lit" || (at(a, "node") == "Unary" && a.get("op") == "-" && !py::truthy(a.get("postfix")))))
+            const auto sg = by_expr.find(py::strip(expr(b)));
+            if (sg == by_expr.end() || in_whole(a) || !(at(a, "node") == "Lit" || (at(a, "node") == "Unary" && a.get("op") == "-" && !py::truthy(a.get("postfix")))))
                 continue;
             re::Match l = FO.fullmatch(py::replace(expr(a), " ", ""));
             if (!l) continue;
             int64_t v = py::int_parse(l.group(2), 16);
             if (!l.group(1).empty()) v = -v;
-            const V& fn = places.get(V::tuple({sg, V(v & 0xFFFF)}));
-            if (py::truthy(fn)) {
-                std::string f = py::str_of(fn);
+            const auto fn = places.find({sg->second, v & 0xFFFF});
+            if (fn != places.end() && !fn->second.empty()) {
+                std::string f = fn->second;
                 rewrite(a, [f](const X&) { return "((uint2)(uint4)(void __far *)&" + f + ")"; });
             }
         }

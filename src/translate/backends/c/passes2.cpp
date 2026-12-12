@@ -49,7 +49,6 @@ X made_call(const std::string& name) {
 void p_code_segment_reads(Nodes& nodes, const std::set<std::string>&) {
     static const re::Regex CSW("\\s*(?:x?unknown2|u?int2|undefined2)\\s+__far\\s*\\*\\s*$"), CSN("(0x[0-9a-fA-F]+|\\d+)[uUlL]*"),
         CASTW("\\(*\\s*\\(([^()]*\\*\\s*)\\)");
-    V facts = now->facts;
     if (!now->f.code_places.empty()) {
         for (const auto& [node, text] : now->f.code_places) {
             const std::string t = text;

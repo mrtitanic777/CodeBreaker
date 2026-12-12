@@ -360,7 +360,6 @@ struct Facts {
     const std::map<std::string, PlannedStruct>* struct_fields = nullptr;
     std::optional<std::string> lane;                     // "powerpc" on that lane
     // --- 16-bit
-    bool said16 = false;                                 // (any of these said)
     std::optional<std::string> distance;                 // "far" | "near"
     std::optional<std::string> model;                    // "__stdcall16far" ...
     bool far_return = false, exported = false, loadds = false, selector_structs = false, callee_pops = false;
@@ -372,16 +371,21 @@ struct Facts {
     std::map<std::int64_t, std::string> code_places;     // {node: the code segment's member written there}
     // --- both
     std::optional<bool> without_notes;
+    // --- the plans the module carries from one round of writing its functions to the next (module.cpp's planners)
+    std::map<std::string, std::string> selector_renames; // {structure: its shared name}
+    std::map<std::int64_t, std::string> frame_slots;     // {BP offset below: type}: the caller's frame it reads
+    std::map<std::string, std::string> frame_calls;      // {callee: the arguments written for its frame}
+    std::vector<std::pair<std::string, std::string>> frame_declare;   // (type, local) to declare first
+    std::map<std::string, std::string> segment_values;   // {made-up selector as written: the segment's value}
+    std::map<std::string, std::int64_t> segment_of;      // {the segment's value: its segment}
+    std::map<std::pair<std::int64_t, std::int64_t>, std::string> segment_places;   // {(segment, offset): function}
+    bool said = false;                                   // whether the module said anything of the function
     struct Own {
         std::set<std::string> functions, called_through, pointer_globals;
         std::map<std::string, std::int64_t> struct_sizes, takes;
         std::map<std::string, std::string> aliases;
         std::map<std::string, PlannedStruct> struct_fields;
     } own;
-    // whether any of these was said
-    bool any() const {
-        return said16 || functions || struct_sizes || called_through || aliases || pointer_globals || takes || struct_fields || lane || without_notes;
-    }
 };
 
 // What the passes leave for the module (moving here from the facts' values): each where a pass said it. Given back as Left, or (the
@@ -397,13 +401,14 @@ struct Wrote {
     std::optional<NamesUsed> names;
     std::optional<HeadingFacts> heading;
     std::optional<CodeReads> code_reads;
+    std::optional<std::string> frame;   // the caller-frame report, in the back end's written form (a plan the module carries)
 };
 // (the passes' own values for them, read typed: entry.cpp)
 NamesUsed names_of(const V& u);
 HeadingFacts heading_of(const V& x);
 CodeReads code_reads_of(const V& r);
-// what they left, typed (and the plan "frame" from the facts' values); or written into the facts' values as the passes wrote them
-Left left_from(const Wrote& w, const V& facts);
+// what they left, typed; or written into the facts' values as the passes wrote them
+Left left_from(const Wrote& w);
 void write_into(const Wrote& w, const V& facts);
 
 struct Now {
@@ -413,7 +418,6 @@ struct Now {
     std::unordered_map<Id, Rewrite> whole;
     std::unordered_set<Id> bare;
     bool sixteen = false;
-    V facts = V::dict();                          // (what the module knows of it, not yet in `f`)
     Facts f;
     Wrote out;
     X doc;
@@ -458,8 +462,8 @@ struct Now {
     std::vector<ir::TypeP> types;                 // ... their types
     std::vector<ir::SymP> syms;                   // ... and their symbols
     bool has(const char* pass) const { return moved.count(pass) != 0; }
-    // whether the module said anything of the function (the facts' values, or `f`)
-    bool facts_said() const { return py::truthy(facts) || f.any(); }
+    // whether the module said anything of the function
+    bool facts_said() const { return f.said; }
 };
 
 extern thread_local Now* now;                      // the function being written (one per thread)
