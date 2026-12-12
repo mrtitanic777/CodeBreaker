@@ -149,8 +149,7 @@ void p_code_segment_reads(Nodes& nodes, const std::set<std::string>&) {
         Opt fn;
         if (!t.is_none() && t.get("node") == "Name") fn = name_of(t);
         else if (t.is_none()) {
-            V sn = sym_name_v(e);
-            if (!sn.is_none()) fn = py::str_of(sn);
+            if (const auto sn = sym_name_of(e)) fn = *sn;
         }
         std::vector<X> args;
         if (py::truthy(e.get("args")))
@@ -340,23 +339,25 @@ void p_names_used(Nodes& nodes, const std::set<std::string>&) {
         CALL_IN("(?<![\\w.>])([A-Za-z_]\\w*)\\s*\\("), THROUGH_IN("\\(\\*\\s*([a-z]+Ram[0-9a-f]{8})\\s*\\)\\s*\\("),
         SEGN("codebreaker_segment_(\\d+)"), RAM("([a-z]+)Ram([0-9a-f]{8})");
     IdSet seen = seen_now();
-    V names = V::set(), called = V::set(), through = V::set();
+    std::set<std::string> names, through;
+    NamesUsed out;
+    std::set<std::string>& called = out.called;
     auto plain = [&](const X& x) { return seen.count(id(x)) && !in_whole(x); };
     for (auto& np : nodes) {
         const X& e = np.e;
         std::string n = node_kind(e);
         if (n == "Name" && !field_sym(e) && plain(e) && mark(e).empty()) {
-            py::set_add(names, V(local_text(name_of(e))));
+            names.insert(local_text(name_of(e)));
         } else if (n == "Call") {
             X t = e.get("target");
             if (t.is_none()) {
                 if (plain(e)) {
-                    V nm = sym_name_v(e);
-                    py::set_add(names, nm);
-                    py::set_add(called, nm);
+                    const std::string nm = sym_name_of(e).value_or("");   // (a call of no name: "")
+                    names.insert(nm);
+                    called.insert(nm);
                 }
             } else if (t.get("node") == "Name" && seen.count(id(t))) {
-                py::set_add(called, V(plain(t) ? local_text(name_of(t)) : expr(t)));
+                called.insert(plain(t) ? local_text(name_of(t)) : expr(t));
             } else {
                 while (t.get("node") == "Paren" && plain(t)) {
                     X x = at(t, "x");
@@ -364,7 +365,7 @@ void p_names_used(Nodes& nodes, const std::set<std::string>&) {
                 }
                 if (t.get("node") == "Unary" && t.get("op") == "*" && !py::truthy(t.get("postfix")) && plain(t) &&
                     at(t, "x").get("node") == "Name" && seen.count(id(at(t, "x"))))
-                    py::set_add(through, V(plain(at(t, "x")) ? name_of(at(t, "x")) : expr(at(t, "x"))));
+                    through.insert(plain(at(t, "x")) ? name_of(at(t, "x")) : expr(at(t, "x")));
             }
         }
     }
@@ -375,33 +376,24 @@ void p_names_used(Nodes& nodes, const std::set<std::string>&) {
     wrote.push_back(now->locals_text ? *now->locals_text : std::string());
     for (auto& text : wrote) {
         std::string pl = STRING.sub_fn([](const re::Match&) { return std::string("\"\""); }, text);
-        for (auto& s : IDENT.findall(pl)) py::set_add(names, V(s));
-        for (auto& s : CALL_IN.findall(pl)) py::set_add(called, V(s));
-        for (auto& s : THROUGH_IN.findall(pl)) py::set_add(through, V(s));
+        for (auto& s : IDENT.findall(pl)) names.insert(s);
+        for (auto& s : CALL_IN.findall(pl)) called.insert(s);
+        for (auto& s : THROUGH_IN.findall(pl)) through.insert(s);
     }
     for (auto& v : now->locals)
         if (!now->drop.count(sym_name(v))) {
             std::string pl = decl_now(v);
-            for (auto& s : IDENT.findall(pl)) py::set_add(names, V(s));
-            for (auto& s : CALL_IN.findall(pl)) py::set_add(called, V(s));
+            for (auto& s : IDENT.findall(pl)) names.insert(s);
+            for (auto& s : CALL_IN.findall(pl)) called.insert(s);
         }
-    V globals = V::set(), ct = V::set(), segments = V::set();
-    for (auto& n : names.seq()) {
-        std::string s = py::truthy(n) ? py::str_of(n) : "";
-        re::Match m = RAM.fullmatch(s);
-        if (m) py::set_add(globals, V::tuple({V(m.group(1)), V(m.group(2))}));
-        re::Match g = SEGN.fullmatch(s);
-        if (g) py::set_add(segments, V(py::int_parse(g.group(1), 10)));
+    for (const std::string& s : names) {
+        if (re::Match m = RAM.fullmatch(s)) out.globals.insert({m.group(1), m.group(2)});
+        if (re::Match g = SEGN.fullmatch(s)) out.segments.insert(py::int_parse(g.group(1), 10));
     }
-    for (auto& n : through.seq())
-        if (RAM.fullmatch(py::str_of(n))) py::set_add(ct, n);
-    V out = V::dict();
-    out.set("globals", globals);
-    out.set("called_through", ct);
-    out.set("called", called);
-    out.set("mk_fp", V(py::contains(called, V("MK_FP"))));
-    out.set("segments", segments);
-    now->out.names = names_of(out);
+    for (const std::string& n : through)
+        if (RAM.fullmatch(n)) out.called_through.insert(n);
+    out.mk_fp = called.count("MK_FP") > 0;
+    now->out.names = std::move(out);
 }
 
 // ---------------------------------------------------------------------------------------------- the heading's facts
@@ -1219,9 +1211,7 @@ void p_compare_as_numbers(Nodes& nodes, const std::set<std::string>&) {
     const X& doc = now->doc;
     std::set<std::string> ptrs;
     for (auto& v : now->locals) {
-        std::string n = sym_name(v);
-        V nv = sym_name_v(v);
-        if (!now->drop.count(nv.is_none() ? std::string("\x01None") : n)) {
+        if (!now->drop.count(sym_name_of(v).value_or("\x01None"))) {
             re::Match m = PL.fullmatch(decl_now(v));
             if (m) ptrs.insert(m.group(1));
         }
