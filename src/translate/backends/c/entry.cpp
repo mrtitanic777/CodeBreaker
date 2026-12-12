@@ -49,15 +49,6 @@ V facts_out(const V& facts) {
 
 // ---- the facts typed (facts.hpp) as the passes read them, and back -----------------------------------------------------------
 
-V text_set(const std::set<std::string>* items) {
-    std::vector<V> out;
-    if (items != nullptr) {
-        out.reserve(items->size());
-        for (const std::string& s : *items) out.emplace_back(s);
-    }
-    return V::set(std::move(out));
-}
-
 template <class Map>
 V text_dict(const Map* map) {
     V out = V::dict();
@@ -95,7 +86,6 @@ V given_value(const Given& g) {
         w.set("ds_stores", ds);
         w.set("selector_structs", V(g.selector_structs));
         w.set("callee_pops", V(g.callee_pops));
-        w.set("without_notes", V(g.without_notes));
         V values = V::dict();
         for (const auto& [value, import] : g.selector_values)
             values.set(V(static_cast<long long>(value)), V::tuple({V(import.first), V(import.second)}));
@@ -106,28 +96,9 @@ V given_value(const Given& g) {
             w.set("code_places", places);
         }
     } else if (g.lane == Lane::powerpc) {
-        w.set("lane", V("powerpc"));
-        w.set("functions", text_set(g.functions));
-        return w;   // (the module's own plans are not given to it)
-    } else {
-        w.set("functions", text_set(g.functions));
-        w.set("struct_sizes", text_dict(g.struct_sizes));
-        w.set("called_through", text_set(g.called_through));
-        w.set("without_notes", V(g.without_notes));
-        w.set("aliases", text_dict(g.aliases));
-        w.set("pointer_globals", text_set(g.pointer_globals));
-        w.set("takes", text_dict(g.takes));
-        if (g.struct_fields) {
-            V structures = V::dict();
-            for (const auto& [param, planned] : *g.struct_fields) {
-                V fields = V::dict();
-                for (const auto& [offset, field] : planned.fields)
-                    fields.set(V(static_cast<long long>(offset)), V::tuple({V(field.type), V(field.size)}));
-                structures.set(V(param), V::tuple({V(planned.structure), fields}));
-            }
-            w.set("struct_fields", structures);
-        }
+        return w;   // (its facts are all typed: Facts; the module's own plans are not given to it)
     }
+    // (the 32-bit lane's facts, and both lanes' without_notes, are typed: Facts)
     add_plans();
     return w;
 }
@@ -512,10 +483,10 @@ std::string function_text(std::string_view doc, std::span<const std::string> mov
             const V facts = given != nullptr ? given_value(*given) : V();
             if (handed != nullptr) {
                 V h;
-                out = function(tree, names, far_names, facts, &h);
+                out = function(tree, names, far_names, facts, &h, given);
                 *handed = handed_of(h);
             } else {
-                out = function(tree, names, far_names, facts);
+                out = function(tree, names, far_names, facts, nullptr, given);
             }
             if (left != nullptr) *left = left_of(facts_out(facts));
         } catch (Decline& e) {

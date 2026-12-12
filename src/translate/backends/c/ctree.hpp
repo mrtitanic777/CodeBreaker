@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "core/arena.hpp"
+#include "translate/backends/c/facts.hpp"
 #include "translate/ir.hpp"
 
 #if defined(_MSC_VER)
@@ -345,6 +346,33 @@ using Rewrite = std::function<std::string(const X&)>;
 using Made = std::function<std::string()>;
 using IdSet = std::unordered_set<Id>;
 
+// What the module knows of the function, as the passes read it (moving here from the facts' values, a few at a time): each one
+// null (or none) where it was not said. Filled from the facts given typed (Given) or from the case corpus's JSON (`own` then
+// holds what the pointers point at).
+struct Facts {
+    // --- 32-bit and PowerPC
+    const std::set<std::string>* functions = nullptr;
+    const std::map<std::string, std::int64_t>* struct_sizes = nullptr;
+    const std::set<std::string>* called_through = nullptr;
+    const std::map<std::string, std::string>* aliases = nullptr;
+    const std::set<std::string>* pointer_globals = nullptr;
+    const std::map<std::string, std::int64_t>* takes = nullptr;
+    const std::map<std::string, PlannedStruct>* struct_fields = nullptr;
+    std::optional<std::string> lane;                     // "powerpc" on that lane
+    // --- both
+    std::optional<bool> without_notes;
+    struct Own {
+        std::set<std::string> functions, called_through, pointer_globals;
+        std::map<std::string, std::int64_t> struct_sizes, takes;
+        std::map<std::string, std::string> aliases;
+        std::map<std::string, PlannedStruct> struct_fields;
+    } own;
+    // whether any of these was said
+    bool any() const {
+        return functions || struct_sizes || called_through || aliases || pointer_globals || takes || struct_fields || lane || without_notes;
+    }
+};
+
 struct Now {
     std::set<std::string> moved;
     std::set<std::string> far;
@@ -352,7 +380,8 @@ struct Now {
     std::unordered_map<Id, Rewrite> whole;
     std::unordered_set<Id> bare;
     bool sixteen = false;
-    V facts = V::dict();
+    V facts = V::dict();                          // (what the module knows of it, not yet in `f`)
+    Facts f;
     X doc;
     std::vector<X> locals;
     std::set<std::string> drop;
@@ -386,7 +415,6 @@ struct Now {
     std::vector<SegPtr> seg_ptrs;
     std::set<std::string> frame;
     std::map<std::string, std::string> alias;
-    V lane;
     std::unordered_map<std::string, std::string> type_texts;   // (type_text's: a type's text is its own -- kept per call)
     uint64_t mut = 0;                             // (rewrites and renames made: part of the layout's key)
     uint64_t seen_key = 0;                        // (the state the last layout was made in: seen_now reuses it)
@@ -396,6 +424,8 @@ struct Now {
     std::vector<ir::TypeP> types;                 // ... their types
     std::vector<ir::SymP> syms;                   // ... and their symbols
     bool has(const char* pass) const { return moved.count(pass) != 0; }
+    // whether the module said anything of the function (the facts' values, or `f`)
+    bool facts_said() const { return py::truthy(facts) || f.any(); }
 };
 
 extern thread_local Now* now;                      // the function being written (one per thread)
@@ -549,7 +579,7 @@ struct Access {
     std::string param, base, stars;
     int64_t off;
 };
-std::optional<Access> struct_access(const X& u, const V& params);
+std::optional<Access> struct_access(const X& u, const std::function<bool(const std::string&)>& is_param);
 
 // the 16-bit heading's facts (passes2.cpp), asked of text
 V arguments_at(const std::string& text, int64_t open_paren);
@@ -561,7 +591,8 @@ V argument_words(const std::string& arg, const V& types);
 // `handed`: when given, what the writer wrote otherwise than the tree spells it, by the node's place in walk(doc's body): a list of
 // [place, what, node kind, text], `what` one of "text" (the expression written as the text), "cast" (the cast's type written as the
 // text), "gone" (the statement not written), "before" / "after" (a line written before or after the statement).
-std::string function(const X& doc, const V& moved, const V& far, const V& facts, V* handed = nullptr);
+// (`given`: the facts typed; null: `facts`, the case corpus's JSON)
+std::string function(const X& doc, const V& moved, const V& far, const V& facts, V* handed = nullptr, const Given* given = nullptr);
 V flags(const X& doc, const V& facts);
 V module_names32(const X& doc);
 V type_names(const X& doc);
