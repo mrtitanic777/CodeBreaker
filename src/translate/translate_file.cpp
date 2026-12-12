@@ -563,7 +563,9 @@ Result tf_java(const std::string& to, const stdfs::path& input, const stdfs::pat
 
     checking(0, 3, "Running the Java program");
     process::ProcessSpec jvm;
-    jvm.argv = {fs::to_text(*java), "-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8", "-cp", fs::to_text(judged / "classes"), main_class.binary};
+    // A deep stack, as the other Java judges give it: the default main-thread stack is the machine's (a Linux runner's
+    // overflows on Deep.java's 9,000-deep recursion), and the original must not fail where the translation does not.
+    jvm.argv = {fs::to_text(*java), "-Xss64m", "-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8", "-cp", fs::to_text(judged / "classes"), main_class.binary};
     const dj::Run original = tf_java_run(std::move(jvm));
     checking(1, 3, "Running the translation");
     const dj::Run translation = run_it();
