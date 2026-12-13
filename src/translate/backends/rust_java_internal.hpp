@@ -22,7 +22,7 @@
 namespace cb::translate::backends::rust_java::detail {
 
 namespace jmodel = cb::translate::backends::jmodel;
-using jmodel::ClassInfo;
+using jmodel::ClassInfo, jmodel::short_code, jmodel::is_abstract, jmodel::is_field_static, jmodel::binary_name;
 using Lines = std::vector<std::string>;
 
 // How tightly Rust's operators bind (a Code's `prec`): an operand looser than its operator is parenthesised.
@@ -50,7 +50,6 @@ std::string member_ident(std::string_view name);               // a method's or 
 std::string rs_string(std::string_view utf8);                     // a Rust string literal ("...") for Java text; a Decline for text Rust cannot hold
 std::string float_text(double value, bool single);             // 1.5, 1e-5, 2.0 (f32: with the f32 suffix)
 std::string type_suffix(std::string_view kind);                // "i64" -> "i64", "u16" -> "u16"
-std::string short_code(const ir::TypeP& type);                 // a type as part of a method's name: i32, str, Animal, i32_arr
 std::string join(const std::vector<std::string>& parts, std::string_view sep = ", ");
 std::string indent_of(std::size_t depth);
 
@@ -64,7 +63,7 @@ struct MethodRef {
     const ir::Node* node = nullptr;   // a MethodDecl
 };
 
-class Program {
+class Program : public jmodel::WholeProgram {
 public:
     Program(Arena& arena, std::span<ir::Node* const> units, std::string main);
     Program(const Program&) = delete;
@@ -72,42 +71,31 @@ public:
 
     std::string write();
 
-    jmodel::Model& model() { return *model_; }
     Arena& scratch() { return scratch_; }
 
     // ---- types
     std::string rtype(const ir::TypeP& type) const;          // a Java type as Rust writes it (Decline for one it has no word for)
-    bool is_throwable_type(std::string_view qname) const;    // Throwable or any subclass, library or program
-    bool is_lib_throwable(std::string_view qname) const;
-    const ClassInfo* program_class(const ir::TypeP& type) const;   // the program's class a type is, or null
 
     // ---- classes
-    bool static_only(const ClassInfo& cls) const;
     std::string holder(const ClassInfo& cls) const;          // the struct holding a class's statics and method bodies: `Main`, `AnimalData`
     std::string trait_name(const ClassInfo& cls) const { return cls.cname; }
     std::string obj_name(const ClassInfo& cls) const { return cls.cname + "Obj"; }
     std::string fields_fn(const ClassInfo& cls) const { return cls.cname + "_fields"; }
-    const ClassInfo* base_class(const ClassInfo& cls) const;                // its program superclass, or null
-    std::vector<const ClassInfo*> ancestors(const ClassInfo& cls) const;   // program classes and interfaces above it, nearest first
     std::vector<const ClassInfo*> subclasses_of(const ClassInfo& cls) const;   // concrete classes that are or extend it
     bool is_concrete(const ClassInfo& cls) const;
-    bool is_throwable(const ClassInfo& cls) const { return is_throwable_type(cls.qname); }
 
     // ---- methods
     std::string mname(const ir::MethodDecl& method) const;   // the Rust name of a method (with its parameter codes when the program overloads it)
-    bool is_object_method(const ir::MethodDecl& method) const;   // toString(), equals(Object), hashCode()
     bool introduces(const ClassInfo& cls, const ir::MethodDecl& method) const;   // a trait method of its own (it overrides nothing above)
     std::optional<MethodRef> find_impl(const ClassInfo& cls, const std::string& rust_name) const;   // what a concrete class runs for a method
     std::string ctor_suffix(const ClassInfo& cls, const ir::Node* ctor) const;   // "" for the one constructor, "_1" ...
     std::string static_field_name(const ClassInfo& cls, std::string_view field) const { return holder(cls) + "_" + ident(field); }
     bool is_const_field(const ir::FieldDecl& field) const;
-    const ClassInfo* main_class() const { return main_cls_; }
     // a cast or instanceof to this program class is written: its caster is made
     void need_caster(const ClassInfo& cls) { casters_.insert(cls.qname); }
 
 private:
     void check_supported();
-    void find_main();
     Lines class_text(const ClassInfo& cls);
     Lines static_only_text(const ClassInfo& cls);
     Lines data_struct(const ClassInfo& cls);
@@ -122,13 +110,7 @@ private:
     std::string trait_signature(const ir::MethodDecl& m) const;
 
     Arena scratch_;
-    std::unique_ptr<jmodel::Model> model_;
-    std::string main_name_;
-    const ClassInfo* main_cls_ = nullptr;
-    std::unordered_set<std::string> overloaded_;               // method names the program declares with more than one parameter list
-    std::unordered_set<std::string> static_only_;
     std::set<std::string> casters_;
-    std::vector<ir::Node*> units_;
 };
 
 // ---- one function's Rust text (rust_java_stmt.cpp, _expr, _call)

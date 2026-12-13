@@ -24,7 +24,7 @@
 namespace cb::translate::backends::go_java::detail {
 
 namespace jmodel = cb::translate::backends::jmodel;
-using jmodel::ClassInfo;
+using jmodel::ClassInfo, jmodel::short_code, jmodel::is_abstract, jmodel::is_field_static, jmodel::binary_name;
 using Lines = std::vector<std::string>;
 
 // How tightly Go's operators bind (a Code's `prec`): an operand looser than its operator is parenthesised.
@@ -45,7 +45,6 @@ using jmodel::type_of, jmodel::kind_of, jmodel::class_name, jmodel::elem_of, jmo
     jmodel::unary_promoted, jmodel::is_pure, jmodel::for_each_node, jmodel::any_node;   // (jmodel.hpp)
 
 using go_emit::ident, go_emit::field_ident, go_emit::capital, go_emit::go_string, go_emit::float_text, go_emit::join, go_emit::indent_of;
-std::string short_code(const ir::TypeP& type);            // a type as part of a method's name: int, str, Animal, int_arr
 // a number or other literal with its type spelled out
 std::string typed_text(const Code& c);
 
@@ -54,7 +53,7 @@ struct MethodRef {
     const ir::Node* node = nullptr;   // a MethodDecl
 };
 
-class Program {
+class Program : public jmodel::WholeProgram {
 public:
     Program(Arena& arena, std::span<ir::Node* const> units, std::string main);
     Program(const Program&) = delete;
@@ -62,43 +61,32 @@ public:
 
     std::string write();
 
-    jmodel::Model& model() { return *model_; }
 
     // ---- types
     std::string gtype(const ir::TypeP& type) const;          // a Java type as Go writes it (Decline for one it has no word for)
-    bool is_lib_throwable(std::string_view qname) const;
-    bool is_throwable_type(std::string_view qname) const;
-    const ClassInfo* program_class(const ir::TypeP& type) const;
 
     // ---- classes and their names
-    bool static_only(const ClassInfo& cls) const;
     std::string iface(const ClassInfo& cls) const { return cls.cname; }
     std::string obj(const ClassInfo& cls) const { return cls.cname + "Obj"; }
     std::string accessor(const ClassInfo& cls) const { return "as" + cls.cname; }
     std::string marker(const ClassInfo& cls) const { return "is" + cls.cname; }
     std::string static_name(const ClassInfo& cls, std::string_view member) const { return cls.cname + "_" + std::string(member); }
-    const ClassInfo* base_class(const ClassInfo& cls) const;
-    std::vector<const ClassInfo*> ancestors(const ClassInfo& cls) const;
     bool is_concrete(const ClassInfo& cls) const;
-    bool is_throwable(const ClassInfo& cls) const { return is_throwable_type(cls.qname); }
     const ClassInfo* declaring_class(const ClassInfo& cls, std::string_view field) const;
 
     // ---- methods
     std::string mname(const ir::MethodDecl& method) const;   // the Go name of a method (with its parameter codes when the program overloads it)
-    bool is_object_method(const ir::MethodDecl& method) const;
     bool introduces(const ClassInfo& cls, const ir::MethodDecl& method) const;
     // the parameter and result types a method has in Go: the topmost declaration's, as javac's bridge methods give them
     jmodel::Override signature(const ClassInfo& cls, const ir::Node* method) const;
     std::string ctor_suffix(const ClassInfo& cls, const ir::Node* ctor) const;
     bool is_const_field(const ir::FieldDecl& field) const;
-    const ClassInfo* main_class() const { return main_cls_; }
     void need_math() { math_ = true; }
     std::string param_list(const ClassInfo& cls, const ir::Node* method, bool names) const;
     std::string result_text(const jmodel::Override& sig) const;
 
 private:
     void check_supported();
-    void find_main();
     Lines class_text(const ClassInfo& cls);
     Lines interface_text(const ClassInfo& cls);
     Lines struct_text(const ClassInfo& cls);
@@ -109,14 +97,7 @@ private:
     Lines default_method_text(const ClassInfo& cls);
     void static_init_text(const ClassInfo& cls, Lines& out);
 
-    Arena& arena_;
-    std::unique_ptr<jmodel::Model> model_;
-    std::string main_name_;
-    const ClassInfo* main_cls_ = nullptr;
-    std::unordered_set<std::string> overloaded_;
-    std::unordered_set<std::string> static_only_;
     bool math_ = false;
-    std::vector<ir::Node*> units_;
 };
 
 // ---- one function's Go text (go_java_stmt.cpp, go_java_expr.cpp)
