@@ -1,7 +1,7 @@
 // build/x86cc/x86cc.cpp -- see x86cc.hpp. The host side of the compilers' IDE interface (support/idedll.h), as wcc.exe's
 // and wcc386.exe's own driver is (watcom/c/idedrv.c with maindrv.c, STATIC_LINKAGE): init, pass the init info, run once
 // with the command line, fini; messages through the same callbacks, formatted by the same IdeMsgFormat (the host is build/owide/ide_host.cpp, the linker's too). Each compiler's
-// entry points carry its prefix (generated/<t>/cbnames.h renamed them, so both live in this program).
+// entry points carry its prefix (cbnames.h, from generated/common/cbnames.txt, renamed them, so both live in this program).
 #include "build/x86cc/x86cc.hpp"
 
 #include <mutex>
