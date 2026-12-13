@@ -670,6 +670,20 @@ CB_TEST("app.convert.a_minecraft_workspace_folder_is_converted_whole", [] {
     CB_CHECK_EQ(done.what, "folder");
 });
 
+CB_TEST("app.convert.an_xbox360_program_is_recompiled_as_a_project", [] {
+    CvFixture f;
+    Bytes xex = {'X', 'E', 'X', '2'};
+    xex.resize(64);
+    fs::write_file(f.input, xex);
+    const Plan plan = standard_planner()(f.input);
+    CB_CHECK(plan.route.has_value());
+    CB_CHECK_EQ(plan.route->name, "xbox360-project");
+
+    fs::write_file(f.input, Bytes{1, 2, 3, 4});   // (four bytes that are no title: not this route)
+    const Plan other = standard_planner()(f.input);
+    CB_CHECK(!other.route || other.route->name != "xbox360-project");
+});
+
 }  // namespace
 }  // namespace cb::app::convert
 

@@ -55,6 +55,8 @@ disassemble::VectorDecoder vector_decoder();
 
 int recompile(std::span<const std::string> args, const Environment& environment);
 int recompile_project(std::span<const std::string> args, const Environment& environment);
+// The same, each line of output given to `say` (convert's Xbox 360 route) instead of printed.
+int recompile_project(std::span<const std::string> args, const Environment& environment, const std::function<void(std::string_view)>& say);
 int xenon_recompile(std::span<const std::string> args, const Environment& environment);
 
 using Runner = std::function<int(std::span<const std::string>)>;
