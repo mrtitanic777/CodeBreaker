@@ -17,6 +17,8 @@
 //
 // Without the assets (system_ui/ missing) Available() is false and xam_ui.cpp falls back to native dialogs.
 
+#include "xui/keyboard.h"
+
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -167,6 +169,13 @@ namespace xui
     void ShowControlScene(const std::string& package, const std::string& scene, const std::vector<SceneControl>& controls,
                           const std::vector<std::string>& hidden, uint32_t focus,
                           const std::vector<std::pair<std::string, std::u16string>>& texts);
+    // The same with the scene's XuiGamerCard `cardId` filled with `card` (a XAM HUD module's own scene showing a
+    // player: Guide.PlayerFeedback's GamerCard), as FillAppGamerCard does (its ShowExtendedPanel).
+    struct GamerCardInfo;
+    void ShowControlScene(const std::string& package, const std::string& scene, const std::vector<SceneControl>& controls,
+                          const std::vector<std::string>& hidden, uint32_t focus,
+                          const std::vector<std::pair<std::string, std::u16string>>& texts, const std::string& cardId,
+                          const GamerCardInfo& card);
     void UpdateSceneControl(uint32_t index, const SceneControl& control);
     // The open pane's element `id` (a label, the spinner ...): its text, or shown / hidden (a XAM HUD module's own
     // scenes driven from C++, as Guide.CSVTrans sets its Title / Description / Spinner).
@@ -285,8 +294,7 @@ namespace xui
     // Accents are greyed and do nothing, the PC keyboard types only those characters.
     void ShowKeyboard(const std::u16string& title, const std::u16string& description, const std::u16string& text,
                       size_t maxLength, bool afterUnloading = false, bool gamertag = false, bool highlight = false,
-                      bool subscription = false, bool password = false);
-    enum class KeyboardAction { kNone, kDone, kCancel };
+                      bool subscription = false, bool password = false, uint32_t vkFlags = 0);
     KeyboardAction KeyboardPress(uint16_t pressed); // XINPUT_GAMEPAD buttons newly pressed (input.h's UI bits)
     std::u16string KeyboardText();
     // A PC keyboard typing into the open virtual keyboard: a character at the cursor, '\b' deletes the one before
@@ -319,6 +327,28 @@ namespace xui
     // same slots: 0 the name, 2 "x of y Awards", 3 the tile; no gamerscore, no X).
     void ShowGamesList(const std::vector<GameListRow>& rows, uint32_t focus, const std::u16string& legendX,
                        bool busy = false, const std::string& scene = "820_GameShowcaseMe.xur");
+    // Compare Games (gamerprofile's GameShowcaseYouScene, 825_GameShowcaseCompare.xur: titleList of YouGameList rows)
+    // and a title's achievements compared (YouAchievementsScene, 826-7_GameAchievStatsYou.xur: achievementList of
+    // YouAchievementsList rows): per row the name (slot 0), the other gamer's text (`you`, slot 1), the user's (`me`,
+    // slot 2) and the tile (slot 3: a PNG, else `tileLocator` of xam.shrdres); youCredText / meCredText the two
+    // totals, youTileImage / meTileImage the two gamer pictures; the wait cursor while `busy`, the scene's empty text
+    // (noGamesText / noAchievementsText) without rows. A / B / up / down through PanePress.
+    struct CompareRow
+    {
+        std::u16string name, you, me;
+        std::vector<uint8_t> tile;
+        std::string tileLocator;
+    };
+    struct CompareOptions
+    {
+        std::string scene = "825_GameShowcaseCompare.xur";
+        std::u16string header;                       // headerText; empty keeps the scene's
+        std::u16string youCred, meCred;
+        std::vector<uint8_t> youPicture, mePicture;  // PNGs
+        bool busy = false;
+        uint32_t focus = 0;
+    };
+    void ShowGamesCompare(const std::vector<CompareRow>& rows, const CompareOptions& options);
     // An avatar award as XAM's avatar asset enumerator gives it (XamUserCreateAvatarAssetEnumerator, xam 0x8192D3B0:
     // a 0x34-byte item from the title GPD's section-6 record): its name, unlocked and locked descriptions, flags
     // (+0x2C: 0x20000 awarded, 0x10000 awarded online, 8 shown while locked), the unlock FILETIME (only with 0x10000)
@@ -334,6 +364,12 @@ namespace xui
     // gamerprofile.xex's award grid (CAvatarAwardsGridScene, 837_AvatarAwards.xur): labGameTitle the title, the
     // focused award's name, description and date, "%u of %u awarded". A / B / the d-pad through PanePress.
     void ShowAvatarAwards(const std::u16string& titleName, const std::vector<AvatarAwardEntry>& awards, uint32_t focus);
+    // Guide.AvatarMiniCreator.xex's Select Avatar (AvatarMiniCreatorScene over AvatarMiniCreator.xur, package
+    // "guide.avatarminicreator.avatarmc"): txt_Header the user's gamertag (0x90103780), avatarTileList the avatars of
+    // its ItemsImage (avatar64NN.png, a grid), avatarFullBodyList the focused one's full body (its own ItemsImage,
+    // avatarfbNN.png; the tile list's selection change sets it, 0x90103D38 -> 0x901033E8). The d-pad, A (PanePress
+    // kChosen with the avatar) and B through PanePress; Y is the caller's ("Customize").
+    void ShowAvatarMiniCreator(const std::u16string& gamertag, uint32_t focus);
     // The games list's Y (yButton PressPath): GamerscoreMoreInfo.xur (CAboutTextScene). B through PanePress.
     void ShowGamerscoreInfo();
     // XShowDeviceSelectorUI's "Select a Device" (deviceselector.xex's DeviceSelector.xur, its List_3Line_Icon_prgbr
@@ -490,8 +526,10 @@ namespace xui
     };
     bool ShowMessageCreate(const std::vector<MessageTypeEntry>& entries, uint32_t focus);
     // A friend's friends (FofScene.xur: "%s's Friends", the rows as the Friends tab's (slots), label_Total "n of N",
-    // "No friends available." when empty; owner's 7_47_34). A / B through PanePress.
-    bool ShowFriendsOf(const std::u16string& heading, const std::vector<CommunityRow>& rows, uint32_t focus);
+    // "No friends available." when empty; owner's 7_47_34). A / B through PanePress. loading: the list is still being
+    // read (FUN_901112C0 / FUN_90111728: grpSpinningDots shown, txtEmptyList hidden; FUN_90110BD0 swaps them back).
+    bool ShowFriendsOf(const std::u16string& heading, const std::vector<CommunityRow>& rows, uint32_t focus,
+                       bool loading = false);
     // A player's bio (Bio.xur: "%s's bio" over the text; owner's 7_47_21). B through PanePress.
     bool ShowBio(const std::u16string& heading, const std::u16string& bio);
     // Whether the Guide's real Community scene is there (system_ui/guide.friends.friends.xzp, from the console's
@@ -782,6 +820,14 @@ namespace xui
     // "%s muted" / "%s unmuted" (XamStrings 103 / 104, chat.png); and Guide.Friends' own "%s is now a preferred
     // player." after Prefer This Player (owner's capture 3_17_08: PreferredPlayer.png; not one of XAM's types, the
     // module's text is not in the system update: the capture's English).
+    // Private chat (XAM's voice app 0xFD, 0x81905D30 / 0x81904A48): wants to chat (a page or an invite), page sent,
+    // joined, left; 0x0A a private chat invite message (FUN_818E5718's kind 10), 0x1D a
+    // Video Kinect invite (kind 0x0B).
+    constexpr uint32_t kNotifyChatInvite = 0x0A, kNotifyVideoKinectInvite = 0x1D, kNotifyChatWants = 0x11, kNotifyChatPageSent = 0x18, kNotifyChatJoined = 0x14,
+                       kNotifyChatLeft = 0x15;
+    // Guide.PlayerFeedback's (sub_901044D0 / sub_90104600): a preferred / avoided player review, a complaint filed (the
+    // text is the module's, XamStrings 66 "%s").
+    constexpr uint32_t kNotifyPreferPlayer = 0x0E, kNotifyAvoidPlayer = 0x0F, kNotifyComplaint = 0x10;
     constexpr uint32_t kNotifyMuted = 0x3F, kNotifyUnmuted = 0x40, kNotifyPreferredPlayer = 0x10001;
     // Guide.Beacons' own toast (SetBeacon.lua's ShowToast: sharedres://ico_32x_Beacons.png): `param` is the whole
     // text ("Beacon set for <the game>").

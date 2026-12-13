@@ -94,8 +94,19 @@ namespace kernel::invites
         Put64(out, 8, accepted.inviter);          // xuidInviter
         Put32(out, 0x10, accepted.titleId);       // dwTitleID
         Put64(out, 0x14, accepted.sessionId);     // hostInfo.sessionID (XNKID)
-        PutHostAddress(out, 0x1C, accepted.host); // hostInfo.hostAddress: the host's handle address
-        // hostInfo.keyExchangeKey (0x40, 16 bytes) stays zero: the relay and the direct paths need none
+        // A real console's session (or one this runtime registered with its XNet address): the host's XNADDR and XNKEY
+        // as it registered them, as the search results carry them (kernel/xam_matchmaking.cpp). The title reaches it
+        // through the dashboard's peer associations, which name the host by its XNADDR's abOnline (the gateway's identity
+        // of that console); a handle address made of the XUID names no console there (the server drops the key exchange).
+        const auto session = live::GameSession(user, accepted.sessionId);
+        if (session && session->xnaddr.size() == 0x24 && session->key.size() == 16)
+        {
+            std::memcpy(&out[0x1C], session->xnaddr.data(), 0x24); // hostInfo.hostAddress
+            std::memcpy(&out[0x40], session->key.data(), 16);      // hostInfo.keyExchangeKey
+        }
+        else
+            PutHostAddress(out, 0x1C, accepted.host); // hostInfo.hostAddress: the host's handle address
+        // hostInfo.keyExchangeKey (0x40, 16 bytes) otherwise stays zero: the relay and the direct paths need none
         Put32(out, 0x50, accepted.fromInvite ? 1 : 0); // fFromGameInvite
         std::memcpy(mem.Translate(info), out.data(), out.size());
         Log("Invite: the title read user {}'s accepted invite (session {:016X}, host {:016X})", user, accepted.sessionId,

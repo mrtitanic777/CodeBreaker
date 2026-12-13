@@ -1,23 +1,232 @@
-// XAM voice (headset) and Kinect (NUI) exports. No headset and no Kinect are attached.
+// XAM voice (headset) and Kinect (NUI) exports. The PC's microphone and speakers are user 0's headset; no Kinect is
+// attached.
 
 #include "kernel/kernel.h"
+#include "kernel/g721.h"
 #include "pool.h"
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <mmsystem.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cstdlib>
 #include <cstring>
+#include <deque>
+#include <map>
+#include <memory>
 #include <mutex>
-#include <set>
+#include <thread>
+#include <vector>
 
 namespace
 {
     // Voice objects (XamVoiceCreate): opaque to the title, a zeroed kernel-pool block per object.
     constexpr uint32_t kVoiceObjectSize = 0x40;
+    constexpr DWORD kRate = 16000;            // XHV2's voice rate (its detector's 16000)
+    constexpr size_t kBlock = 320;            // 20 ms, XHV2's frame
+    constexpr size_t kMaxQueued = kRate / 5;  // OURS: at most 200 ms of microphone or speaker audio waits
+
+    // XHV2's voice detector (Minecraft 0x82935B..., XAM 0x81A47428; Native's voice.cpp has the same port): after a
+    // microphone packet is decoded, the mean |sample| against 600 (300 while talking) with 500 ms of hangover; a talk
+    // spurt's start, or 30 s of talking, resets the capture codec's state to 0x81652AE0 (g721::State{}). The encoder
+    // here runs the same detector on what the title will decode, so both reset together.
+    struct Detector
+    {
+        uint32_t talking = 0;
+        int32_t threshold = 600, hang = 0;
+        uint32_t talkTime = 0;
+        bool Frame(const int16_t* pcm, size_t n)   // true: the codec state starts again
+        {
+            const uint32_t was = talking;
+            uint64_t sum = 0;
+            for (size_t i = 0; i < n; i++)
+                sum += uint64_t(std::abs(int32_t(pcm[i])));
+            talking = n && uint32_t(threshold) < sum / n ? 1 : 0;
+            const int32_t ms = int32_t(uint32_t(n) * 1000 / kRate);
+            if (talking == 1)
+                hang = 500, threshold = 300;
+            else if (hang < 1)
+                threshold = 600;
+            else
+                talking = 1, hang -= ms;
+            const bool reset = (talking == 1 && was == 0) || talkTime > 30000;
+            if (reset)
+                talkTime = 0;
+            if (talking == 1)
+                talkTime += uint32_t(ms);
+            return reset;
+        }
+    };
+
+    // A headset (XVoiced, the kernel's driver; its XVoicedSubmitPacket read in the 9328 kernel 0x8010F5E0): packets
+    // the title hands in are 0x18 bytes, big-endian: +0 status (0x103 pending, 0 done), +4 bytes done, +8 the buffer,
+    // +0xC its length, +0x10 cleared, +0x14 the format (1 or 2; Minecraft's XHV2 sets 1: G.721, two codes a byte;
+    // 2: TODO, refused as no device does). Kind 1 = to fill from the microphone, kind 0 = to play.
+    struct Voice
+    {
+        uint32_t user = 0;
+        bool headset = false;               // the PC's microphone and speakers (user 0's)
+        std::deque<uint32_t> micPackets;
+        kernel::g721::State encoder, mirror, speaker;
+        Detector detector;
+    };
     std::mutex g_voiceMutex;
-    std::set<uint32_t> g_voices;
+    std::map<uint32_t, Voice> g_voices;
 
     bool IsVoice(uint32_t voice)
     {
         std::lock_guard lock(g_voiceMutex);
         return g_voices.count(voice) != 0;
+    }
+
+    // The PC's audio (OURS): waveIn / waveOut at 16 kHz mono 16-bit, polled by one thread every 5 ms.
+    struct Audio
+    {
+        HWAVEIN in = nullptr;
+        HWAVEOUT out = nullptr;
+        std::vector<std::vector<int16_t>> inBuffers;
+        std::vector<WAVEHDR> inHeaders;
+        std::deque<int16_t> captured;
+        struct Played
+        {
+            std::vector<int16_t> pcm;
+            WAVEHDR header{};
+        };
+        std::deque<std::unique_ptr<Played>> playing;
+        size_t playingSamples = 0;
+        bool started = false;
+    };
+    Audio g_audio;
+
+    WAVEFORMATEX VoiceFormat()
+    {
+        WAVEFORMATEX f{};
+        f.wFormatTag = WAVE_FORMAT_PCM;
+        f.nChannels = 1;
+        f.nSamplesPerSec = kRate;
+        f.wBitsPerSample = 16;
+        f.nBlockAlign = 2;
+        f.nAvgBytesPerSec = kRate * 2;
+        return f;
+    }
+
+    // Completes the microphone packets that have their audio (g_voiceMutex held).
+    void ServeMicrophone()
+    {
+        auto& mem = guest::g_memory;
+        for (auto& [handle, v] : g_voices)
+            while (v.headset && !v.micPackets.empty())
+            {
+                const uint32_t p = v.micPackets.front();
+                const uint32_t bytes = mem.Read32(p + 0xC);
+                const size_t samples = size_t(bytes) * 2;
+                if (g_audio.captured.size() < samples)
+                    return;
+                v.micPackets.pop_front();
+                uint8_t* out = mem.Translate(mem.Read32(p + 8));
+                std::vector<int16_t> decoded(samples);
+                for (size_t i = 0; i < samples; i++)
+                {
+                    const int code = kernel::g721::Encode(g_audio.captured.front(), v.encoder);
+                    g_audio.captured.pop_front();
+                    decoded[i] = kernel::g721::Decode(code, v.mirror);
+                    if (i & 1)
+                        out[i / 2] = uint8_t(out[i / 2] | code << 4);
+                    else
+                        out[i / 2] = uint8_t(code);
+                }
+                if (v.detector.Frame(decoded.data(), samples))
+                    v.encoder = v.mirror = {};
+                mem.Write32(p + 4, bytes);
+                std::atomic_thread_fence(std::memory_order_release);
+                mem.Write32(p + 0, 0);   // done: XHV2 polls it
+            }
+    }
+
+    void AudioThread()
+    {
+        for (;;)
+        {
+            Sleep(5);
+            std::lock_guard lock(g_voiceMutex);
+            for (size_t i = 0; g_audio.in && i < g_audio.inHeaders.size(); i++)
+            {
+                WAVEHDR& h = g_audio.inHeaders[i];
+                if (!(h.dwFlags & WHDR_DONE))
+                    continue;
+                const auto* pcm = reinterpret_cast<const int16_t*>(h.lpData);
+                g_audio.captured.insert(g_audio.captured.end(), pcm, pcm + h.dwBytesRecorded / 2);
+                h.dwFlags &= ~WHDR_DONE;
+                h.dwBytesRecorded = 0;
+                waveInAddBuffer(g_audio.in, &h, sizeof(h));
+            }
+            while (g_audio.captured.size() > kMaxQueued)
+                g_audio.captured.pop_front();   // nothing asked for it: the newest is kept
+            ServeMicrophone();
+            while (!g_audio.playing.empty() && (g_audio.playing.front()->header.dwFlags & WHDR_DONE))
+            {
+                waveOutUnprepareHeader(g_audio.out, &g_audio.playing.front()->header, sizeof(WAVEHDR));
+                g_audio.playingSamples -= g_audio.playing.front()->pcm.size();
+                g_audio.playing.pop_front();
+            }
+        }
+    }
+
+    // The PC's microphone and speakers, opened once (g_voiceMutex held): false without a microphone.
+    bool OpenAudio()
+    {
+        if (g_audio.started)
+            return g_audio.in != nullptr;
+        g_audio.started = true;
+        WAVEFORMATEX f = VoiceFormat();
+        if (waveInOpen(&g_audio.in, WAVE_MAPPER, &f, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR)
+        {
+            g_audio.in = nullptr;
+            Log("XamVoice: no microphone: no headset");
+            return false;
+        }
+        g_audio.inBuffers.assign(8, std::vector<int16_t>(kBlock));
+        g_audio.inHeaders.assign(8, WAVEHDR{});
+        for (size_t i = 0; i < 8; i++)
+        {
+            WAVEHDR& h = g_audio.inHeaders[i];
+            h.lpData = reinterpret_cast<LPSTR>(g_audio.inBuffers[i].data());
+            h.dwBufferLength = DWORD(kBlock * 2);
+            waveInPrepareHeader(g_audio.in, &h, sizeof(h));
+            waveInAddBuffer(g_audio.in, &h, sizeof(h));
+        }
+        waveInStart(g_audio.in);
+        // NATIVE_DASH_VOICE_SILENT (the dashboard's test switch): nothing is played.
+        if (!std::getenv("NATIVE_DASH_VOICE_SILENT") &&
+            waveOutOpen(&g_audio.out, WAVE_MAPPER, &f, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR)
+            g_audio.out = nullptr;
+        std::thread(AudioThread).detach();
+        Log("XamVoice: the PC's microphone{} are user 0's headset", g_audio.out ? " and speakers" : "");
+        return true;
+    }
+
+    // A speaker packet's audio to the PC's speakers (g_voiceMutex held).
+    void Play(Voice& v, uint32_t p)
+    {
+        auto& mem = guest::g_memory;
+        const uint32_t bytes = mem.Read32(p + 0xC);
+        if (!g_audio.out || !bytes || g_audio.playingSamples > kMaxQueued)
+            return;   // OURS: past 200 ms waiting, a packet is dropped rather than heard late
+        const uint8_t* in = mem.Translate(mem.Read32(p + 8));
+        auto played = std::make_unique<Audio::Played>();
+        played->pcm.resize(size_t(bytes) * 2);
+        for (size_t i = 0; i < played->pcm.size(); i++)
+            played->pcm[i] = kernel::g721::Decode(i & 1 ? in[i / 2] >> 4 : in[i / 2] & 0xF, v.speaker);
+        played->header.lpData = reinterpret_cast<LPSTR>(played->pcm.data());
+        played->header.dwBufferLength = DWORD(played->pcm.size() * 2);
+        waveOutPrepareHeader(g_audio.out, &played->header, sizeof(WAVEHDR));
+        waveOutWrite(g_audio.out, &played->header, sizeof(WAVEHDR));
+        g_audio.playingSamples += played->pcm.size();
+        g_audio.playing.push_back(std::move(played));
     }
 }
 
@@ -45,33 +254,71 @@ GUEST_IMPORT(XamVoiceCreate)
         Fatal("XamVoiceCreate: kernel pool exhausted");
     {
         std::lock_guard lock(g_voiceMutex);
-        g_voices.insert(voice);
+        Voice& v = g_voices[voice];
+        v.user = user;
+        // The PC has one microphone: user 0's headset (OURS).
+        v.headset = user == 0 && OpenAudio();
     }
     mem.Write32(voicePtr, voice);
     ctx.r3.u64 = 0; // S_OK
 }
 
-// BOOL XamVoiceHeadsetPresent(PVOID Voice): no headset is attached.
+// BOOL XamVoiceHeadsetPresent(PVOID Voice): user 0's voice has the PC's microphone as its headset (OURS: one
+// microphone, one headset); the others have none.
 GUEST_IMPORT(XamVoiceHeadsetPresent)
 {
-    if (!IsVoice(ctx.r3.u32))
+    std::lock_guard lock(g_voiceMutex);
+    const auto it = g_voices.find(ctx.r3.u32);
+    if (it == g_voices.end())
         Fatal("XamVoiceHeadsetPresent({:08X}): not a voice object", ctx.r3.u32);
+    ctx.r3.u64 = it->second.headset ? 1 : 0;
+}
+
+// HRESULT XamVoiceSubmitPacket(PVOID Voice, DWORD Kind, PVOID Packet) (XAM 0x816FB498 -> XVoicedSubmitPacket, read in
+// the 9328 kernel 0x8010F5E0): the packet is marked pending (+0 0x103, +4 and +0x10 0) and queued, kind 1 to be filled
+// from the microphone (XHV2 MPpSubmitMicPacket), kind 0 to be played (MPpSubmitCodecPacket); XHV2 polls +0. A format
+// (+0x14) other than 1 or 2 is the driver's assertion. Here a played packet is done at once (as the driver's answer
+// for a process without voice: +4 = its length, +0 0); a microphone packet when 20 ms blocks of the microphone have
+// filled it (ServeMicrophone). Without a headset: HRESULT_FROM_WIN32(ERROR_DEVICE_NOT_CONNECTED) (the driver's
+// 0xD000009D for no device is an NTSTATUS; XHV2 tests only the sign and marks the packet failed itself).
+GUEST_IMPORT(XamVoiceSubmitPacket)
+{
+    auto& mem = guest::g_memory;
+    const uint32_t kind = ctx.r4.u32, p = ctx.r5.u32;
+    std::lock_guard lock(g_voiceMutex);
+    const auto it = g_voices.find(ctx.r3.u32);
+    if (it == g_voices.end() || p == 0)
+        Fatal("XamVoiceSubmitPacket({:08X}, {}, {:08X}): not a voice object", ctx.r3.u32, kind, p);
+    Voice& v = it->second;
+    const uint32_t format = mem.Read32(p + 0x14);
+    if (!v.headset || format != 1)
+    {
+        if (v.headset)
+        {
+            static bool told = false;
+            if (!told)
+                told = true, Log("XamVoiceSubmitPacket: format {} (TODO): refused", format);
+        }
+        ctx.r3.u64 = 0x8007048F;
+        return;
+    }
+    mem.Write32(p + 4, 0);
+    mem.Write32(p + 0x10, 0);
+    if (kind == 0)
+    {
+        Play(v, p);
+        mem.Write32(p + 4, mem.Read32(p + 0xC));
+        mem.Write32(p + 0, 0);
+    }
+    else
+    {
+        mem.Write32(p + 0, 0x103);
+        v.micPackets.push_back(p);
+    }
     ctx.r3.u64 = 0;
 }
 
-// HRESULT XamVoiceSubmitPacket(PVOID Voice, DWORD Kind, PVOID Packet)
-// XHV2 hands XAM packets to fill from the headset's microphone (MPpSubmitMicPacket, Kind 1) or to play on its speaker
-// (MPpSubmitCodecPacket). No headset is attached, so there is no device to queue them on. On a failing HRESULT XHV2
-// marks the packet failed itself (status STATUS_UNSUCCESSFUL); it tests only the sign, so the exact code (here
-// HRESULT_FROM_WIN32(ERROR_DEVICE_NOT_CONNECTED); Xenia returns HRESULT_FROM_WIN32(ERROR_BUSY)) is unverified.
-GUEST_IMPORT(XamVoiceSubmitPacket)
-{
-    if (!IsVoice(ctx.r3.u32) || ctx.r5.u32 == 0)
-        Fatal("XamVoiceSubmitPacket({:08X}, {}, {:08X}): not a voice object", ctx.r3.u32, ctx.r4.u32, ctx.r5.u32);
-    ctx.r3.u64 = 0x8007048F;
-}
-
-// HRESULT XamVoiceClose(PVOID Voice)
+// HRESULT XamVoiceClose(PVOID Voice): its microphone packets still pending are left so (XVoicedClose: TODO).
 GUEST_IMPORT(XamVoiceClose)
 {
     const uint32_t voice = ctx.r3.u32;

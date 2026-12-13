@@ -7,6 +7,7 @@
 // with an Xbox LIVE account) log on, as on a console.
 
 #include "kernel/kernel.h"
+#include "kernel/dash_live.h"
 #include "guide/guide.h"
 #include "kernel/enumerator.h"
 #include "kernel/objects.h"
@@ -80,15 +81,22 @@ namespace
     void Toast(const live::Event& e)
     {
         std::lock_guard lock(g_toastMutex);
+        // Inside Native Dashboard the friend request and message toasts are its XAM's (kernel/dash_live.h: it sees the
+        // console's and our LIVE's alike); shown here too they would come twice.
+        const bool dashToasts = kernel::dashlive::Available();
         switch (e.kind)
         {
         case live::EventKind::FriendChanged:
+            if (dashToasts)
+                break;
             for (const live::Friend& f : live::Friends(e.user))
                 if (f.xuid == e.xuid && f.request == "incoming" && g_announcedRequests.insert({ e.user, f.xuid }).second)
                     xui::QueueNotification(xui::kNotifyFriendRequest, e.user, Utf16(f.gamertag));
             break;
         case live::EventKind::MessageArrived:
         {
+            if (dashToasts)
+                break;
             const auto messages = live::Messages(e.user);
             if (!messages.empty())
                 xui::QueueNotification(messages.front().kind == "party_invite" ? xui::kNotifyPartyInvite
@@ -234,6 +242,7 @@ namespace
 
 void kernel::InitializeLive()
 {
+    kernel::dashlive::Available();   // inside Native Dashboard: its XAM's toasts from now on (kernel/dash_live.h)
     const std::string hostServer = HostValue("NATIVE_DASH_LIVE_SERVER");
     const std::string& address = hostServer.empty() ? Settings().liveServer : hostServer;
     if (!hostServer.empty())

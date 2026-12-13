@@ -147,6 +147,14 @@ namespace guide::host
     // or another title's).
     bool JoinGame(uint32_t user, uint64_t inviter, uint64_t sessionId, bool fromGameInvite);
 
+    // Xbox LIVE Party through the console's own XAM: a title running inside Native Dashboard has the dashboard's party
+    // (XamPartySendInvite / XamPartyJoinEx: its invites are the kind 0x0C messages real consoles read, and it toasts
+    // "Party invite sent" itself), as a console has one party in every title. False: our LIVE's party (live::
+    // CreateParty / InviteToParty / JoinParty). The other two: nullopt when done, else the reason.
+    bool ConsoleParty();
+    std::optional<std::string> ConsolePartyInvite(uint32_t user, uint64_t xuid);
+    std::optional<std::string> ConsolePartyJoin(uint32_t user, uint64_t inviter);
+
     // ---- The running title ----
 
     // The title's name (its SPA's) and `user`'s achievements in it, in the SPA's order (earned ones with their

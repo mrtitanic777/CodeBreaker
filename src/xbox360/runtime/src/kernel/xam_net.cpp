@@ -15,6 +15,7 @@
 // 2.0.21256) as the extra argument; otherwise it calls the plain imports. Behaviour cross-checked against Xenia
 // Canary and its netplay fork (AdrianCassar/xenia-canary, BSD-3).
 
+#include "kernel/dash_xnet.h"
 #include "kernel/kernel.h"
 #include "kernel/objects.h"
 #include "kernel/users.h"
@@ -215,6 +216,8 @@ namespace
         uint32_t type = 0;           // SOCK_STREAM 1, SOCK_DGRAM 2
         bool multicastSend = false;  // option 0x5801 (XAM socket flag 0x20000000)
         uint16_t portOffset = 0;     // CB_NET_PORT_OFFSET added to the port the title bound (below)
+        bool vdp = false;            // protocol IPPROTO_VDP (0xFE)
+        uint16_t dashPort = 0;       // the title's port, bound on the dashboard's XNet too (kernel/dash_xnet.h)
     };
 
     // CB_NET_PORT_OFFSET=<n> (testing only: two copies on one PC): a socket the title binds to port p is bound to p + n
@@ -460,6 +463,65 @@ namespace
     {
         static std::once_flag once;
         std::call_once(once, [] { live::game::Start(LiveGameReceived); });
+    }
+
+    // The dashboard's XNet (kernel/dash_xnet.h): what arrives for a port the title bound there goes to its socket
+    // from the sender's association address (0.x.y.z), as LiveGameReceived does for live::game.
+    void StartDashReceiver()
+    {
+        static std::once_flag once;
+        std::call_once(once, [] {
+            std::thread([] {
+                for (;;)
+                {
+                    std::vector<uint16_t> ports;
+                    {
+                        std::lock_guard lock(g_netMutex);
+                        for (const auto& [guest, socket] : g_sockets)
+                            if (socket.dashPort)
+                                ports.push_back(socket.dashPort);
+                    }
+                    bool any = false;
+                    kernel::dashxnet::Datagram d;
+                    for (const uint16_t port : ports)
+                        while (kernel::dashxnet::Receive(port, d))
+                        {
+                            any = true;
+                            InjectDatagram(d.ina, d.sourcePort, port, d.data, false);
+                        }
+                    if (!any)
+                        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                }
+            }).detach();
+        });
+    }
+
+    // A datagram to an association of the dashboard's XNet: false when the destination is not one.
+    bool SendThroughDash(uint32_t handle, HostSocketHandle host, const Endpoint& to, const uint8_t* data, size_t size,
+                         int& error)
+    {
+        const uint32_t address = to.address;
+        if (!kernel::dashxnet::IsAssociation(address))
+            return false;
+        const uint16_t source = GuestPort(host, BoundPort(host));
+        bool vdp = false, bind = false;
+        {
+            std::lock_guard lock(g_netMutex);
+            if (Socket* s = FindSocket(handle))
+            {
+                vdp = s->vdp;
+                bind = !s->dashPort;
+                if (bind)
+                    s->dashPort = source;   // the answers come back to this port
+            }
+        }
+        if (bind)
+        {
+            kernel::dashxnet::Bind(source, vdp);
+            StartDashReceiver();
+        }
+        error = kernel::dashxnet::SendTo(address, source, to.port, data, size, vdp);
+        return true;
     }
 }
 
@@ -712,7 +774,14 @@ GUEST_IMPORT(NetDll_socket)
     const HostSocketHandle host = kind == 1 ? net::OpenTcp() : net::OpenUdp();
     if (host == kNoHostSocket)
         return Fail(ctx, uint32_t(net::LastError()));
-    ctx.r3.u64 = AddSocket(host, kind);
+    const uint32_t handle = AddSocket(host, kind);
+    if (protocol == 0xFE)
+    {
+        std::lock_guard lock(g_netMutex);
+        if (Socket* s = FindSocket(handle))
+            s->vdp = true;
+    }
+    ctx.r3.u64 = handle;
 }
 
 // INT NetDll_setsockopt(XNCALLER_TYPE Caller, SOCKET s, int level, int optname, const char* optval, int optlen)
@@ -801,6 +870,26 @@ GUEST_IMPORT(NetDll_bind)
         std::lock_guard lock(g_netMutex);
         if (Socket* socket = FindSocket(ctx.r4.u32))
             socket->portOffset = offset;
+    }
+    if (result && address.port != 0 && kernel::dashxnet::Available())
+    {
+        // A datagram socket on a port: the dashboard's XNet delivers its peers' datagrams for it (kernel/dash_xnet.h).
+        const uint16_t guestPort = uint16_t(address.port - offset);
+        bool vdp = false, datagram = false;
+        {
+            std::lock_guard lock(g_netMutex);
+            if (const Socket* socket = FindSocket(ctx.r4.u32))
+                vdp = socket->vdp, datagram = socket->type == 2;
+        }
+        if (datagram && kernel::dashxnet::Bind(guestPort, vdp))
+        {
+            {
+                std::lock_guard lock(g_netMutex);
+                if (Socket* socket = FindSocket(ctx.r4.u32))
+                    socket->dashPort = guestPort;
+            }
+            StartDashReceiver();
+        }
     }
     Finish(ctx, result);
 }
@@ -921,6 +1010,14 @@ GUEST_IMPORT(NetDll_sendto)
             return Fail(ctx, kWsaEAddrNotAvail);
         if ((address.address >> 28) == 0xE && !MulticastSend(handle))
             return Fail(ctx, kWsaEAddrNotAvail);
+        int dashError = 0;
+        if (SendThroughDash(handle, host, address, reinterpret_cast<const uint8_t*>(mem.Translate(buffer)), length, dashError))
+        {
+            if (dashError)
+                return Fail(ctx, uint32_t(dashError));
+            ctx.r3.u64 = length; // a peer association of the dashboard's XNet
+            return;
+        }
         if (SendThroughLive(host, address, reinterpret_cast<const uint8_t*>(mem.Translate(buffer)), length))
         {
             ctx.r3.u64 = length; // a console of our Xbox LIVE server: relayed or direct (live/game.cpp)
@@ -1073,14 +1170,18 @@ GUEST_IMPORT(NetDll_shutdown)
 GUEST_IMPORT(NetDll_closesocket)
 {
     HostSocketHandle host;
+    uint16_t dashPort = 0;
     {
         std::lock_guard lock(g_netMutex);
         auto it = g_sockets.find(ctx.r4.u32);
         if (it == g_sockets.end())
             return Fail(ctx, kWsaENotSock);
         host = it->second.host;
+        dashPort = it->second.dashPort;
         g_sockets.erase(it);
     }
+    if (dashPort)
+        kernel::dashxnet::Unbind(dashPort);
     net::Close(host);
     ctx.r3.u64 = 0;
 }
@@ -1163,6 +1264,13 @@ uint32_t kernel::WriteTitleXnAddr(uint32_t address)
     }
     std::memcpy(mem.Translate(address), &network.address, 4);
     uint32_t status = 0x02 | (network.dhcp ? 0x08 : 0x04) | 0x20 | (network.dns ? 0x40 : 0);
+    // Inside Native Dashboard on its Xbox LIVE: the console's own XNADDR (its gateway's inaOnline / abOnline,
+    // kernel/dash_xnet.h), which other consoles reach through their security associations.
+    if (uint8_t own[0x24]; kernel::dashxnet::TitleXnAddr(own))
+    {
+        std::memcpy(mem.Translate(address), own, sizeof(own));
+        return status | 0x80; // XNET_GET_XNADDR_ONLINE
+    }
     // Signed in to our Xbox LIVE: the online address is the console's handle 10.x.y.z (what XNetXnAddrToInAddr registers
     // for other consoles), abOnline starts with its XUID. ina stays the LAN address: on a console ina is the address
     // system link (XNKID kinds 0x00 / 0x40) uses and inaOnline the one the security gateway knows, which online
@@ -1205,6 +1313,17 @@ GUEST_IMPORT(NetDll_XNetXnAddrToInAddr)
     // link) at ina. Here inaOnline counts when it is the handle of the XUID in abOnline (a console of our Xbox LIVE,
     // which is reached through live::game wherever it is); a TSADDR-less XNADDR with only a handle works too.
     const uint32_t kind = ctx.r5.u32 ? mem.Read8(ctx.r5.u32) & 0xE0u : 0u;
+    if (kind == 0x80 && kernel::dashxnet::Available())
+    {
+        // An online session inside Native Dashboard: the dashboard's security association (kernel/dash_xnet.h).
+        uint32_t ina = 0;
+        const int error = kernel::dashxnet::XnAddrToInAddr(static_cast<const uint8_t*>(mem.Translate(xnaddr)),
+                                                           static_cast<const uint8_t*>(mem.Translate(ctx.r5.u32)), ina);
+        if (error == 0)
+            mem.Write32(out, ina);
+        ctx.r3.u64 = uint32_t(error);
+        return;
+    }
     const uint32_t inaValue = mem.Read32(xnaddr), onlineValue = mem.Read32(xnaddr + 4);
     const uint64_t onlineXuid = mem.Read64(xnaddr + 16);
     const bool liveHandle = (onlineValue >> 24) == 10 && onlineXuid != 0 && live::game::AddressHandle(onlineXuid) == onlineValue;
@@ -1263,6 +1382,19 @@ GUEST_IMPORT(NetDll_XNetInAddrToXnAddr)
     if (xnaddr == 0)
     {
         ctx.r3.u64 = kWsaEInval;
+        return;
+    }
+    if (kernel::dashxnet::IsAssociation(ctx.r4.u32))
+    {
+        uint8_t kid[8];
+        if (!kernel::dashxnet::InAddrToXnAddr(ctx.r4.u32, static_cast<uint8_t*>(mem.Translate(xnaddr)), kid))
+        {
+            ctx.r3.u64 = kWsaEInval;
+            return;
+        }
+        if (keyId)
+            std::memcpy(mem.Translate(keyId), kid, 8);
+        ctx.r3.u64 = 0;
         return;
     }
     mem.Write32(xnaddr, ctx.r4.u32);
@@ -1336,6 +1468,11 @@ GUEST_IMPORT(NetDll_XNetInAddrToServer)
 // INT NetDll_XNetUnregisterInAddr(XNCALLER_TYPE Caller, IN_ADDR ina)
 GUEST_IMPORT(NetDll_XNetUnregisterInAddr)
 {
+    if (kernel::dashxnet::IsAssociation(ctx.r4.u32))
+    {
+        ctx.r3.u64 = uint32_t(kernel::dashxnet::UnregisterInAddr(ctx.r4.u32));
+        return;
+    }
     const uint32_t address = _byteswap_ulong(ctx.r4.u32); // as memory holds it
     std::lock_guard lock(g_peerMutex);
     ctx.r3.u64 = g_peers.erase(address) ? 0 : kWsaEInval;
@@ -1361,6 +1498,13 @@ GUEST_IMPORT(NetDll_XNetRegisterKey)
     }
     std::memcpy(it->second.data(), mem.Translate(ctx.r5.u32), 16);
     g_lastKey = id;
+    // An online session's key inside Native Dashboard: registered with the dashboard's XNet too (its key exchange and
+    // QoS use it). INFER: its answer is logged only; the title gets this list's.
+    if ((id >> 56 & 0xE0) == 0x80 && kernel::dashxnet::Available())
+        if (const int r = kernel::dashxnet::RegisterKey(static_cast<const uint8_t*>(mem.Translate(ctx.r4.u32)),
+                                                        static_cast<const uint8_t*>(mem.Translate(ctx.r5.u32)));
+            r && r != 0x2735)   // (0x2735: XSessionCreate registered it already, kernel/xam_msg.cpp)
+            Log("XNet: the dashboard refused session key {:016X} ({:X})", id, r);
     ctx.r3.u64 = 0;
 }
 
@@ -1368,6 +1512,8 @@ GUEST_IMPORT(NetDll_XNetRegisterKey)
 GUEST_IMPORT(NetDll_XNetUnregisterKey)
 {
     const uint64_t id = ctx.r4.u32 ? guest::g_memory.Read64(ctx.r4.u32) : 0;
+    if ((id >> 56 & 0xE0) == 0x80 && kernel::dashxnet::Available())
+        kernel::dashxnet::UnregisterKey(static_cast<const uint8_t*>(guest::g_memory.Translate(ctx.r4.u32)));
     std::lock_guard lock(g_peerMutex);
     if (g_keys.erase(id) == 0)
     {
@@ -1381,14 +1527,15 @@ GUEST_IMPORT(NetDll_XNetUnregisterKey)
 
 // INT NetDll_XNetConnect(XNCALLER_TYPE Caller, IN_ADDR ina) / DWORD NetDll_XNetGetConnectStatus(XNCALLER_TYPE Caller,
 // IN_ADDR ina): XNet's key exchange with the peer; on the LAN there is nothing to exchange: CONNECTED (2) at once.
+// An association of the dashboard's XNet (kernel/dash_xnet.h) runs its key exchange there.
 GUEST_IMPORT(NetDll_XNetConnect)
 {
-    ctx.r3.u64 = 0;
+    ctx.r3.u64 = kernel::dashxnet::IsAssociation(ctx.r4.u32) ? uint32_t(kernel::dashxnet::Connect(ctx.r4.u32)) : 0;
 }
 
 GUEST_IMPORT(NetDll_XNetGetConnectStatus)
 {
-    ctx.r3.u64 = 2;
+    ctx.r3.u64 = kernel::dashxnet::IsAssociation(ctx.r4.u32) ? kernel::dashxnet::GetConnectStatus(ctx.r4.u32) : 2;
 }
 
 // INT NetDll_XNetInAddrToString(XNCALLER_TYPE Caller, IN_ADDR ina, char* pchBuf, INT cchBuf): dotted decimal;
@@ -1830,7 +1977,14 @@ namespace
                 return Fail(ctx, kWsaEAddrNotAvail);
             if ((address.address >> 28) == 0xE && !MulticastSend(handle))
                 return Fail(ctx, kWsaEAddrNotAvail);
-            if (SendThroughLive(host, address, data.data(), data.size()))
+            int dashError = 0;
+            if (SendThroughDash(handle, host, address, data.data(), data.size(), dashError))
+            {
+                if (dashError)
+                    return Fail(ctx, uint32_t(dashError));
+                sent = int(data.size()); // a peer association of the dashboard's XNet
+            }
+            else if (SendThroughLive(host, address, data.data(), data.size()))
                 sent = int(data.size()); // a console of our Xbox LIVE server: relayed or direct (live/game.cpp)
             else
                 sent = net::SendTo(host, data.data(), data.size(), int(flags), address.address, address.port);
