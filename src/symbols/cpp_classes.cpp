@@ -763,9 +763,17 @@ Classes find_classes(const formats::pe::Image& image) {
             t.address = static_cast<std::uint32_t>(at);
             t.locator = va;
             t.offset = l.offset;
+            // (text after a table can pass for one more slot: "NE" of a wide string is 0x0045004E, an address in the code. A word
+            // that reads as two printable wide characters, with the next one so too, is the text, not two methods)
+            const auto wide_text = [&](std::uint64_t at_word) {
+                const auto w = view.u32(at_word);
+                const auto printable = [](std::uint32_t c) { return c >= 0x20 && c < 0x7f; };
+                return w && (*w & 0xff00ff00u) == 0 && printable(*w & 0xffu) && printable((*w >> 16) & 0xffu);
+            };
             for (std::uint64_t slot = at; slot == at || !table_starts.contains(slot); slot += 4) {
                 const auto v = view.u32(slot);
                 if (!v || !m.is_code_va(*v)) break;
+                if (slot != at && wide_text(slot) && wide_text(slot + 4)) break;
                 t.slots.push_back(*v);
             }
             if (t.slots.empty()) continue;
