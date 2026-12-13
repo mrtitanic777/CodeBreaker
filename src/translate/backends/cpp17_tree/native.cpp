@@ -1178,6 +1178,10 @@ TypeP Writer::type_of(Node* n) {
     if (const auto* u = ir::get<ir::Unary>(n); u != nullptr && u->op == "&" && !u->postfix) {   // (the address of a place is a pointer to what the place is)
         if (const TypeP of = type_of(u->x); of && !std::holds_alternative<ir::VoidType>(of->body) && !std::holds_alternative<ir::ArrayType>(of->body)) return ir::pointer_to(of);
     }
+    if (const auto* u = ir::get<ir::Unary>(n); u != nullptr && u->op == "*" && !u->postfix) {   // (what a pointer holds is what it points to, whatever the engine says the read is)
+        if (const TypeP of = type_of(u->x); of && is_ptr(of))
+            if (const TypeP to = std::get<ir::PtrType>(of->body).to; to && !std::holds_alternative<ir::VoidType>(to->body)) return to;
+    }
     if (const auto* sel = ir::get<ir::Select>(n); sel != nullptr && sel->sym && sel->obj != nullptr) {   // a member of a structure the program recovered: as the structure declares it
         Node* object = sel->obj;
         if (const auto* u = ir::get<ir::Unary>(object); u != nullptr && u->op == "*" && !u->postfix) object = u->x;
@@ -1337,6 +1341,8 @@ std::string Writer::expr_inner(Node* e, int& prec) {
                     return p != nullptr && p->to && (std::holds_alternative<ir::PrimType>(p->to->body) || std::holds_alternative<ir::VoidType>(p->to->body) || is_scalar_class(p->to));
                 };
                 if (to_word(type_of(pointer)) || to_word(pointer->type)) return raw();
+                if (const TypeP held = type_of(pointer); held && is_prim(held) && !is_ptr(held) && !std::holds_alternative<ir::VoidType>(held->body))   // (a number the program keeps an address in: the bytes at that address)
+                    return "(*" + mk_cast((e->type ? type_text(e->type) : strip_std(word_)) + " *", "cb_num(" + expr(pointer) + ")" + std::format(" + 0x{:x}", *at)) + ")";
                 return std::nullopt;
             }
             const auto it = class_by_name_.find(of);
@@ -1597,6 +1603,14 @@ std::string Writer::expr_inner(Node* e, int& prec) {
     if (const auto* c = ir::get<ir::Cond>(e)) {
         prec = kCond;
         return expr(c->cond, kCond + 1) + " ? " + expr(c->then, kAssign) + " : " + expr(c->orelse, kCond);
+    }
+    if (const auto* cv = ir::get<ir::Cast>(e); cv != nullptr && !c_mode_ && e->type) {   // (what a destructor gives back, used as a value: nothing -- the call, then the type's zero)
+        const Node* x = cv->x;
+        while (const auto* inner = ir::get<ir::Cast>(x)) x = inner->x;
+        if (const auto* call = ir::get<ir::Call>(x); call != nullptr && call->sym && call->sym->name.starts_with("~")) {
+            prec = kPrimary;
+            return "(" + expr(const_cast<Node*>(x), kAssign) + ", " + mk_cast(type_text(e->type), "0") + ")";
+        }
     }
     if (ir::is<ir::Cast>(e)) {
         std::string t = cast_text(e);
