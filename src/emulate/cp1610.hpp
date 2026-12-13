@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "decompile/cp1610.hpp"
+#include "emulate/run_end.hpp"
 
 namespace cb::emulate::cp1610 {
 
@@ -83,7 +84,7 @@ struct RunOptions {
     std::function<void(const Registers&)> on_instruction;   // called with the registers before each instruction runs
 };
 
-enum class End : std::uint8_t { Return, Stopped, Limit };
+using cb::emulate::End;
 
 struct RunResult {
     End end = End::Limit;

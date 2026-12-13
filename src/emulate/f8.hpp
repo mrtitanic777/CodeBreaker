@@ -18,6 +18,7 @@
 
 #include "core/bytes.hpp"
 #include "decompile/f8.hpp"
+#include "emulate/run_end.hpp"
 
 namespace cb::emulate::f8 {
 
@@ -84,7 +85,7 @@ struct RunOptions {
     std::function<void(const Registers&)> on_instruction;
 };
 
-enum class End : std::uint8_t { Return, Stopped, Limit };
+using cb::emulate::End;
 
 struct RunResult {
     End end = End::Limit;

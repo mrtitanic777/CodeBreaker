@@ -25,12 +25,6 @@ void Bus::write(Place place, std::uint8_t value, std::uint8_t address) {
 
 // ---- the run record -------------------------------------------------------------------------------------------------
 
-std::string RunResult::exit() const {
-    switch (end) {
-        case End::Return: return "return";
-        case End::Stopped: return "stopped: " + (fault ? fault->text() : std::string("?"));
-        default: return "limit";
-    }
-}
+std::string RunResult::exit() const { return exit_text(end, fault, "?"); }
 
 }  // namespace cb::emulate::i8048

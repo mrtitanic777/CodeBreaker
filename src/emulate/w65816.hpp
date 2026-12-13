@@ -24,6 +24,7 @@
 
 #include "core/bytes.hpp"
 #include "formats/snes.hpp"
+#include "emulate/run_end.hpp"
 
 namespace cb::emulate::w65816 {
 
@@ -90,7 +91,7 @@ struct Options {
     std::uint64_t max_steps = kMaxSteps;
 };
 
-enum class End : std::uint8_t { Return, Stopped, Limit };
+using cb::emulate::End;
 
 struct Run {
     End end = End::Limit;

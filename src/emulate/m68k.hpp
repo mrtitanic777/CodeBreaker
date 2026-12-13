@@ -24,6 +24,7 @@
 #include "core/bytes.hpp"
 #include "decompile/m68k.hpp"
 #include "emulate/run.hpp"
+#include "emulate/run_end.hpp"
 
 namespace cb::emulate::m68k {
 
@@ -117,7 +118,7 @@ struct RunOptions {
     std::uint16_t sr = 0x2700;
 };
 
-enum class End : std::uint8_t { Return, Stopped, Limit };
+using cb::emulate::End;
 
 struct RunResult {
     End end = End::Limit;

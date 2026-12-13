@@ -24,6 +24,7 @@
 #include "core/bytes.hpp"
 #include "decompile/m6502.hpp"
 #include "emulate/run.hpp"
+#include "emulate/run_end.hpp"
 
 namespace cb::emulate::m6502 {
 
@@ -123,7 +124,7 @@ struct RunOptions {
     Variant variant = Variant::Nmos;   // Cmos: the 65SC02 (BRK clears D, the indirect JMP does not wrap, decimal results set N and Z)
 };
 
-enum class End : std::uint8_t { Return, Stopped, Limit };
+using cb::emulate::End;
 
 struct RunResult {
     End end = End::Limit;

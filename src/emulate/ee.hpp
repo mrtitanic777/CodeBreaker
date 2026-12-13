@@ -26,6 +26,7 @@
 
 #include "emulate/mips_le.hpp"
 #include "emulate/paged_memory.hpp"
+#include "emulate/run_end.hpp"
 
 namespace cb::emulate::ee {
 
@@ -93,7 +94,7 @@ struct RunOptions {
     std::array<std::uint32_t, 8> t{};
 };
 
-enum class End : std::uint8_t { Return, Stopped, Limit };
+using cb::emulate::End;
 
 struct RunResult {
     End end = End::Limit;

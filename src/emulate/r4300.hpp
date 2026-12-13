@@ -45,6 +45,7 @@
 
 #include "core/bytes.hpp"
 #include "emulate/run.hpp"
+#include "emulate/run_end.hpp"
 
 namespace cb::emulate::r4300 {
 
@@ -160,7 +161,7 @@ struct RunOptions {
     std::array<std::uint32_t, 8> t{};   // $t0-$t7
 };
 
-enum class End : std::uint8_t { Return, Stopped, Limit };
+using cb::emulate::End;
 
 struct RunResult {
     End end = End::Limit;
