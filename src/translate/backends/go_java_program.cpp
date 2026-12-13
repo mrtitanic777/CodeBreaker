@@ -14,22 +14,6 @@ namespace cb::translate::backends::go_java::detail {
 
 // ---- names (the forms of Go are go_emit's) ------------------------------------------------------------------------------------
 
-std::string short_code(const ir::TypeP& type) {
-    const std::string_view k = kind_of(type);
-    if (is_prim_kind(k)) return std::string(k == "u16" ? "char" : k);
-    if (k == "array") return short_code(elem_of(type)) + "_arr";
-    if (k == "class") {
-        const std::string_view n = class_name(type);
-        if (n == "java.lang.String") return "str";
-        const std::size_t dot = n.rfind('.');
-        std::string s(dot == std::string_view::npos ? n : n.substr(dot + 1));
-        for (char& c : s)
-            if (c == '$') c = '_';
-        return s;
-    }
-    return std::string(k);
-}
-
 std::string typed_text(const Code& c) {
     if (!c.bare) return c.text;
     const std::string_view k = kind_of(c.type);
@@ -40,81 +24,12 @@ std::string typed_text(const Code& c) {
 // ---- the program ------------------------------------------------------------------------------------------------------------
 
 namespace {
-
-bool is_abstract(const ClassInfo& cls) { return cls.kind == "interface" || has_mod(cls.decl->mods, "abstract"); }
-
-std::string binary_name(const ClassInfo& cls) {
-    if (cls.outer == nullptr || !cls.qname.starts_with(cls.outer->qname + ".")) return cls.qname;
-    return binary_name(*cls.outer) + "$" + cls.qname.substr(cls.outer->qname.size() + 1);
-}
-
-bool is_field_static(const ir::FieldDecl& f) { return has_mod(f.mods, "static") || (f.sym && f.sym->is_static); }
-
+const desugar::Form kKeep[] = {desugar::Form::ForEach};   // (Go writes its for-each loops itself)
 }  // namespace
 
-Program::Program(Arena& arena, std::span<ir::Node* const> units, std::string main) : arena_(arena), main_name_(std::move(main)), units_(units.begin(), units.end()) {
-    const desugar::Form keep[] = {desugar::Form::ForEach};
-    desugar::run(arena, units, keep);
-    model_ = std::make_unique<jmodel::Model>(units);
-    model_->name_anonymous();
+Program::Program(Arena& arena, std::span<ir::Node* const> units, std::string main) : WholeProgram(arena, units, kKeep) {
     check_supported();
-    std::map<std::string, std::set<std::string>> signatures;   // a method name the program declares with more than one parameter list is written with its parameter codes
-    for (const auto& [qname, cls] : model_->classes()) {
-        for (const ir::Node* mn : cls->methods()) {
-            const ir::MethodDecl& m = method_of(mn);
-            if (m.kind != "method") continue;
-            std::vector<std::string> codes;
-            for (const ir::Node* pn : m.params) codes.push_back(short_code(jmodel::erase(param_of(pn).type)));
-            signatures[m.name.value_or("")].insert(join(codes));
-        }
-    }
-    for (const char* object_method : {"toString", "hashCode"}) signatures[object_method].insert("");
-    signatures["equals"].insert("object");
-    for (const auto& [name, sigs] : signatures)
-        if (sigs.size() > 1) overloaded_.insert(name);
-    // a class with nothing but static members has no instances: it is only a prefix for its functions and variables
-    for (const auto& [qname, cls] : model_->classes()) {
-        if (cls->kind != "class" || cls->base.value_or("java.lang.Object") != "java.lang.Object" || !cls->ifaces.empty() || is_abstract(*cls)) continue;
-        if (model_->subclassed(qname)) continue;
-        bool plain = true;
-        for (const ir::Node* member : cls->members()) {
-            if (const auto* f = ir::get<ir::FieldDecl>(member); f != nullptr && !is_field_static(*f)) plain = false;
-            if (const auto* m = ir::get<ir::MethodDecl>(member)) {
-                if (m->kind == "method" && !is_static(*m)) plain = false;
-                if (m->kind == "init") plain = false;
-                if (m->kind == "ctor" && !m->params.empty()) plain = false;
-            }
-        }
-        if (!plain) continue;
-        const auto mentions = [&](const ir::TypeP& t) {
-            std::vector<const ir::Type*> todo;
-            if (t) todo.push_back(t.get());
-            while (!todo.empty()) {
-                const ir::Type* x = todo.back();
-                todo.pop_back();
-                if (const auto* c = std::get_if<ir::ClassType>(&x->body)) {
-                    if (c->name == qname) return true;
-                    for (const ir::TypeP& a : c->args) todo.push_back(a.get());
-                } else if (const auto* a = std::get_if<ir::ArrayType>(&x->body)) {
-                    if (a->elem) todo.push_back(a->elem.get());
-                }
-            }
-            return false;
-        };
-        for (ir::Node* unit : units) {
-            for_each_node(unit, [&](const ir::Node* n) {
-                if (!plain || ir::is<ir::TypeName>(n)) return;
-                if (const auto* nw = ir::get<ir::New>(n); nw != nullptr && nw->sym && nw->sym->owner == qname) plain = false;
-                if (mentions(n->type)) plain = false;
-                if (const auto* l = ir::get<ir::Local>(n); l != nullptr && mentions(l->type)) plain = false;
-                if (const auto* p = ir::get<ir::Param>(n); p != nullptr && mentions(p->type)) plain = false;
-                if (const auto* f = ir::get<ir::FieldDecl>(n); f != nullptr && mentions(f->type)) plain = false;
-                if (const auto* m = ir::get<ir::MethodDecl>(n); m != nullptr && mentions(m->ret)) plain = false;
-            });
-        }
-        if (plain) static_only_.insert(qname);
-    }
-    find_main();
+    analyse(main);
 }
 
 void Program::check_supported() {
@@ -139,40 +54,9 @@ void Program::check_supported() {
     }
 }
 
-void Program::find_main() {
-    std::vector<const ClassInfo*> found;
-    for (const auto& [qname, cls] : model_->classes()) {
-        for (const ir::Node* mn : cls->methods("main")) {
-            const ir::MethodDecl& m = method_of(mn);
-            if (!is_static(m) || m.params.size() != 1) continue;
-            const ir::TypeP t = param_of(m.params[0]).type;
-            if (kind_of(t) == "array" && class_name(elem_of(t)) == "java.lang.String") found.push_back(cls);
-        }
-    }
-    if (!main_name_.empty()) {
-        for (const ClassInfo* c : found) {
-            if (c->qname == main_name_ || c->cname == main_name_ || (c->qname.size() > main_name_.size() && c->qname.ends_with("." + main_name_))) {
-                main_cls_ = c;
-                return;
-            }
-        }
-        throw Decline("no main method in the class " + main_name_);
-    }
-    if (found.size() != 1) throw Decline(found.empty() ? "no class has a main method" : "several classes have a main method");
-    main_cls_ = found[0];
-}
 
 // ---- types ---------------------------------------------------------------------------------------------------------------------
 
-bool Program::is_lib_throwable(std::string_view qname) const {
-    if (model_->info(qname) != nullptr) return false;
-    return qname == "java.lang.Throwable" || model_->is_sub(qname, "java.lang.Throwable");
-}
-bool Program::is_throwable_type(std::string_view qname) const { return qname == "java.lang.Throwable" || model_->is_sub(qname, "java.lang.Throwable"); }
-const ClassInfo* Program::program_class(const ir::TypeP& type) const {
-    if (kind_of(type) != "class") return nullptr;
-    return model_->info(class_name(type));
-}
 
 std::string Program::gtype(const ir::TypeP& type) const {
     const std::string_view k = kind_of(type);
@@ -214,16 +98,6 @@ std::string Program::gtype(const ir::TypeP& type) const {
 
 // ---- classes -------------------------------------------------------------------------------------------------------------------
 
-bool Program::static_only(const ClassInfo& cls) const { return static_only_.contains(cls.qname); }
-const ClassInfo* Program::base_class(const ClassInfo& cls) const { return cls.base ? model_->info(*cls.base) : nullptr; }
-std::vector<const ClassInfo*> Program::ancestors(const ClassInfo& cls) const {
-    std::vector<const ClassInfo*> out;
-    for (const std::string& q : model_->ancestors(cls.qname)) {
-        const ClassInfo* c = model_->info(q);
-        if (c != nullptr && c != &cls) out.push_back(c);
-    }
-    return out;
-}
 bool Program::is_concrete(const ClassInfo& cls) const { return (cls.kind == "class" || cls.kind == "enum") && !is_abstract(cls) && !static_only(cls); }
 
 const ClassInfo* Program::declaring_class(const ClassInfo& cls, std::string_view name) const {
@@ -240,19 +114,9 @@ const ClassInfo* Program::declaring_class(const ClassInfo& cls, std::string_view
 
 // ---- methods -------------------------------------------------------------------------------------------------------------------
 
-bool Program::is_object_method(const ir::MethodDecl& m) const {
-    const std::string n = m.name.value_or("");
-    if (n == "toString" || n == "hashCode") return m.params.empty();
-    if (n == "equals") return m.params.size() == 1 && class_name(param_of(m.params[0]).type) == "java.lang.Object";
-    return false;
-}
 
 std::string Program::mname(const ir::MethodDecl& m) const {
-    std::string base = capital(m.name.value_or(""));
-    if (is_object_method(m) || m.params.empty() || !overloaded_.contains(m.name.value_or(""))) return base;
-    std::vector<std::string> codes;
-    for (const ir::Node* pn : m.params) codes.push_back(short_code(jmodel::erase(param_of(pn).type)));
-    return base + "_" + join(codes, "_");
+    return capital(m.name.value_or("")) + overload_suffix(m);
 }
 
 bool Program::introduces(const ClassInfo& cls, const ir::MethodDecl& m) const {

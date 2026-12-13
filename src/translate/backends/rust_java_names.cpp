@@ -28,23 +28,6 @@ std::string join(const std::vector<std::string>& parts, std::string_view sep) { 
 
 std::string indent_of(std::size_t depth) { return rust_emit::indent_of(depth); }
 
-std::string short_code(const ir::TypeP& type) {
-    const std::string_view k = kind_of(type);
-    if (is_prim_kind(k)) return std::string(k == "u16" ? "char" : k);
-    if (k == "array") return short_code(elem_of(type)) + "_arr";
-    if (k == "class") {
-        const std::string_view n = class_name(type);
-        if (n == "java.lang.String") return "str";
-        const std::size_t dot = n.rfind('.');
-        std::string s(dot == std::string_view::npos ? n : n.substr(dot + 1));
-        for (char& c : s) {
-            if (c == '$') c = '_';
-        }
-        return s;
-    }
-    return std::string(k);
-}
-
 std::string type_suffix(std::string_view kind) { return std::string(kind); }
 
 std::string rs_string(std::string_view s) { return rust_emit::rs_string(s); }

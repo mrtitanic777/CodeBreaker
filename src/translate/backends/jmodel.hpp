@@ -27,12 +27,14 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <unordered_set>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
 
 #include "core/ordered_map.hpp"
 #include "translate/backends/l2_kit.hpp"
+#include "translate/desugar.hpp"
 #include "translate/ir.hpp"
 
 namespace cb::translate::backends::jmodel {
@@ -216,6 +218,44 @@ template <class F> void for_each_node(const ir::Node* root, F&& f) {   // pre-or
     f(root);
     for (const ir::Node* child : ir::children(*root)) for_each_node(child, f);
 }
+// ---- what a whole-program back end (Go's, Rust's) knows of the program before it writes a word
+bool is_abstract(const ClassInfo& cls);                      // an interface or an abstract class
+bool is_field_static(const ir::FieldDecl& field);
+std::string binary_name(const ClassInfo& cls);               // javac's: Outer$Inner
+std::string short_code(const ir::TypeP& type);               // a type as part of a method's name: int, str, Animal, int_arr
+
+class WholeProgram {
+public:
+    WholeProgram(const WholeProgram&) = delete;
+    WholeProgram& operator=(const WholeProgram&) = delete;
+
+    Model& model() { return *model_; }
+    bool is_throwable_type(std::string_view qname) const;    // Throwable or any subclass, library or program
+    bool is_lib_throwable(std::string_view qname) const;     // a library Throwable the program does not declare
+    const ClassInfo* program_class(const ir::TypeP& type) const;   // the program's class a type is, or null
+    bool static_only(const ClassInfo& cls) const { return static_only_.contains(cls.qname); }
+    const ClassInfo* base_class(const ClassInfo& cls) const;                // its program superclass, or null
+    std::vector<const ClassInfo*> ancestors(const ClassInfo& cls) const;   // program classes and interfaces above it, nearest first
+    bool is_throwable(const ClassInfo& cls) const { return is_throwable_type(cls.qname); }
+    bool is_object_method(const ir::MethodDecl& method) const;   // toString(), equals(Object), hashCode()
+    // "_int_str" when the program declares the method's name with more than one parameter list, else ""
+    std::string overload_suffix(const ir::MethodDecl& method) const;
+    const ClassInfo* main_class() const { return main_cls_; }
+
+protected:
+    // lowers every form but `keep`, and reads the classes
+    WholeProgram(Arena& arena, std::span<ir::Node* const> units, std::span<const desugar::Form> keep);
+    // the overloaded names, the static-only classes and the main class (`main`: its name, or "" for the one there is);
+    // after the back end has checked the program is one it writes
+    void analyse(const std::string& main);
+
+    std::unique_ptr<Model> model_;
+    std::vector<ir::Node*> units_;
+    const ClassInfo* main_cls_ = nullptr;
+    std::unordered_set<std::string> overloaded_;   // method names the program declares with more than one parameter list
+    std::unordered_set<std::string> static_only_;   // classes with nothing but static members: no instances, only a prefix
+};
+
 template <class P> bool any_node(const ir::Node* root, P&& pred) {
     if (root == nullptr) return false;
     if (pred(root)) return true;
