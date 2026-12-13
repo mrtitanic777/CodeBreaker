@@ -2,6 +2,7 @@
 // what the original is, check the image, run its exports; several modules side by side; the `build` command.
 
 #include <algorithm>
+#include <chrono>
 #include <format>
 #include <mutex>
 
@@ -183,9 +184,13 @@ std::vector<std::pair<std::string, Built>> ModuleBuilder::build_many(const std::
     std::vector<std::string> by_size = modules;
     std::stable_sort(by_size.begin(), by_size.end(), [&](const std::string& a, const std::string& b) { return size_of(a) > size_of(b); });
     std::mutex log_lock;
+    std::size_t finished = 0;
     parallel::ThreadPool pool(procs);
     const std::vector<Built> made = parallel::parallel_map(pool, by_size, [&](const std::string& m) -> Built {
-        return isolated(m, [&]() -> Built {
+        // (a line as each module ends, with how long it took: a set of builds runs for an hour or more, and without it a long
+        // build cannot be told from a stuck one)
+        const auto started = std::chrono::steady_clock::now();
+        Built b = isolated(m, [&]() -> Built {
         {
             std::lock_guard<std::mutex> lock(log_lock);
             say(s.log, std::format("{}: building (one of {} at once)", stdfs::path(m).filename().string(), procs));
@@ -199,6 +204,14 @@ std::vector<std::pair<std::string, Built>> ModuleBuilder::build_many(const std::
         one.log = [](std::string_view) {};
         return build(m, one);
         });
+        const auto took = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - started).count();
+        {
+            std::lock_guard<std::mutex> lock(log_lock);
+            ++finished;
+            say(s.log, std::format("{}: {} in {}m{:02}s ({} of {} done)", stdfs::path(m).filename().string(), b.error.empty() ? "built" : "failed",
+                                   took / 60, took % 60, finished, modules.size()));
+        }
+        return b;
     });
     std::map<std::string, const Built*> by_name;
     for (std::size_t i = 0; i < by_size.size(); ++i) by_name[by_size[i]] = &made[i];

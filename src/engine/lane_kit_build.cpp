@@ -372,7 +372,10 @@ build::module::Services LaneKit::module_services() {
         return config.converted_root() / fs::to_text(file.stem()) / "build";
     };
     s.workers = [&config] { return static_cast<int>(parallel::workers(config.worker_policy())); };
-    s.log = [](std::string_view line) { std::fprintf(stdout, "%.*s\n", static_cast<int>(line.size()), line.data()); };
+    s.log = [](std::string_view line) {   // (flushed: a build's lines must show as they happen when the output goes to a file)
+        std::fprintf(stdout, "%.*s\n", static_cast<int>(line.size()), line.data());
+        std::fflush(stdout);
+    };
     return s;
 }
 
