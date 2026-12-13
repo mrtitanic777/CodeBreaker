@@ -8,12 +8,14 @@
 #include "core/error.hpp"
 #include "core/io.hpp"
 #include "core/text.hpp"
+#include "exact/fixupp.hpp"
 #include "exact/omf_object.hpp"
 #include "formats/omf.hpp"
 
 namespace cb::exact::standin {
 
 namespace omf = formats::omf;
+using fixupp::Fixup, fixupp::Threads, fixupp::read_index;
 
 namespace {
 
@@ -89,7 +91,7 @@ struct Model {
 Model model_of(ByteView raw) {
     Model m;
     std::vector<std::string> names;
-    FixupThreads threads;
+    Threads threads;
     std::uint32_t last_segment = 0, last_base = 0;
     for (const omf::Record& rec : omf::records(raw)) {
         io::ByteReader r(rec.payload, kReader);
@@ -117,7 +119,7 @@ Model model_of(ByteView raw) {
             case kExtdef:
                 while (!r.eof()) {
                     m.externals.push_back(name_at(r));
-                    r.seek(read_index(rec.payload, r.pos()).second);   // (the type index)
+                    r.seek(read_index(rec.payload, r.pos()).next);   // (the type index)
                 }
                 break;
             case kLedata:
@@ -130,8 +132,7 @@ Model model_of(ByteView raw) {
                 break;
             }
             case kFixupp:
-                for (Fixup f : read_fixups(rec.payload, threads)) {
-                    f.segment = last_segment;
+                for (Fixup f : fixupp::parse(rec.payload, threads)) {
                     f.at = last_base + f.offset;
                     m.fixes[last_segment].push_back(f);
                 }
@@ -155,10 +156,10 @@ Model model_of(ByteView raw) {
 }
 
 // The thread table at the end of the whole module (what every FIXUPP of the rewritten module is read with).
-FixupThreads threads_of(ByteView raw) {
-    FixupThreads threads;
+Threads threads_of(ByteView raw) {
+    Threads threads;
     for (const omf::Record& rec : omf::records(raw))
-        if (rec.type == kFixupp) (void)read_fixups(rec.payload, threads);
+        if (rec.type == kFixupp) (void)fixupp::parse(rec.payload, threads);
     return threads;
 }
 
@@ -172,98 +173,6 @@ std::vector<std::pair<std::string, Bytes>> data_of(const Model& m) {
 }
 
 }  // namespace
-
-// ---- OMF fix-ups ---------------------------------------------------------------------------------------------------
-
-std::pair<std::uint16_t, std::size_t> read_index(ByteView record, std::size_t at) {
-    io::ByteReader r(record, kReader);
-    r.seek(at);
-    const std::uint8_t first = r.u8();
-    if (first < 0x80) return {first, r.pos()};
-    const std::uint8_t second = r.u8();
-    return {static_cast<std::uint16_t>(((first & 0x7F) << 8) | second), r.pos()};
-}
-
-void append_index(Bytes& out, std::uint16_t index) {
-    if (index < 0x80) {
-        out.push_back(static_cast<std::uint8_t>(index));
-    } else {
-        if (index >= 0x8000) bad("an index past 0x7fff");
-        out.push_back(static_cast<std::uint8_t>(0x80 | (index >> 8)));
-        out.push_back(static_cast<std::uint8_t>(index & 0xFF));
-    }
-}
-
-std::vector<Fixup> read_fixups(ByteView record, FixupThreads& threads) {
-    std::vector<Fixup> out;
-    io::ByteReader r(record, "FIXUPP");
-    while (!r.eof()) {
-        const std::uint8_t c = r.u8();
-        if (!(c & 0x80)) {   // a THREAD subrecord: define a thread
-            const unsigned is_frame = (c >> 6) & 1, method = (c >> 2) & 7, number = c & 3;
-            FixupThreads::Thread t{static_cast<std::uint8_t>(method), std::nullopt};
-            if (!(is_frame && method >= 4)) {
-                const auto [datum, q] = read_index(record, r.pos());
-                t.datum = datum;
-                r.seek(q);
-            }
-            if (is_frame) threads.define_frame(number, t);
-            else threads.define_target(number, t);
-            continue;
-        }
-        Fixup f;
-        f.segment_relative = (c >> 6) & 1;
-        f.location = (c >> 2) & 0xF;   // (four bits: a 32-bit location must not read as another)
-        f.offset = static_cast<std::uint16_t>(((c & 3) << 8) | r.u8());
-        const std::uint8_t fix_data = r.u8();
-        if (fix_data & 0x80) {
-            const auto& t = threads.frame((fix_data >> 4) & 3);
-            if (!t) throw FormatError("FIXUPP", r.pos(), "a fix-up names a frame thread nothing defined");
-            f.frame_method = t->method;
-            f.frame_datum = t->datum;
-        } else {
-            f.frame_method = (fix_data >> 4) & 7;
-            if (f.frame_method < 3) {
-                const auto [datum, q] = read_index(record, r.pos());
-                f.frame_datum = datum;
-                r.seek(q);
-            }
-        }
-        if (fix_data & 8) {
-            const auto& t = threads.target(fix_data & 3);
-            if (!t || !t->datum) throw FormatError("FIXUPP", r.pos(), "a fix-up names a target thread nothing defined");
-            f.target_method = t->method;
-            f.target_datum = *t->datum;
-        } else {
-            f.target_method = fix_data & 3;
-            const auto [datum, q] = read_index(record, r.pos());
-            f.target_datum = datum;
-            r.seek(q);
-        }
-        f.no_displacement = (fix_data >> 2) & 1;
-        if (!f.no_displacement) f.displacement = r.u16();
-        out.push_back(f);
-    }
-    return out;
-}
-
-Bytes write_fixup_record(std::span<const Fixup> fixups, std::uint32_t base) {
-    Bytes b;
-    for (const Fixup& f : fixups) {
-        if (f.at < base || f.at - base >= 1024) bad(std::format("a fix-up at {:#x} is not within 1024 bytes of its record at {:#x}", f.at, base));
-        const std::uint32_t o = f.at - base;
-        b.push_back(static_cast<std::uint8_t>(0x80 | (f.segment_relative ? 0x40 : 0) | (f.location << 2) | (o >> 8)));
-        b.push_back(static_cast<std::uint8_t>(o & 0xFF));
-        b.push_back(static_cast<std::uint8_t>((f.frame_method << 4) | (f.no_displacement ? 4 : 0) | f.target_method));
-        if (f.frame_method < 3) {
-            if (!f.frame_datum) bad("a fix-up with a frame method that names a datum has none");
-            append_index(b, *f.frame_datum);
-        }
-        append_index(b, f.target_datum);
-        if (!f.no_displacement) append_u16(b, f.displacement);
-    }
-    return omf::record(kFixupp, b);
-}
 
 // ---- the stand-in object ---------------------------------------------------------------------------------------------
 
@@ -305,7 +214,7 @@ struct Output {
 Rebuilt rebuild(const Program& program, ByteView raw, std::span<const std::uint32_t> addrs, std::uint32_t end,
                 std::optional<std::string_view> title, std::span<const Bytes> alts, const x86::Decoder16& decoder) {
     const ByteView img = program.image;
-    const FixupThreads all_threads = threads_of(raw);
+    const Threads all_threads = threads_of(raw);
     const std::vector<omf::Record> recs = omf::records(raw);
     const Model base = model_of(raw);
     if (base.functions.size() != addrs.size())
@@ -422,11 +331,11 @@ Rebuilt rebuild(const Program& program, ByteView raw, std::span<const std::uint3
                 if (name == by_address.end())
                     bad(std::format("{}: a far call to {:05x}, which SYMBOLS has no name for", p.name, dest));
                 g.target_method = 2;   // an external
-                g.target_datum = extern_number(name->second);
+                g.target_index = extern_number(name->second);
             } else if ((static_cast<std::int64_t>(w) - program.compare.loadseg) * 16 == program.compare.dgroup &&
                        std::find(base.groups.begin(), base.groups.end(), "DGROUP") != base.groups.end()) {
                 g.target_method = 1;   // a group
-                g.target_datum = static_cast<std::uint16_t>(std::find(base.groups.begin(), base.groups.end(), "DGROUP") - base.groups.begin() + 1);
+                g.target_index = static_cast<std::uint16_t>(std::find(base.groups.begin(), base.groups.end(), "DGROUP") - base.groups.begin() + 1);
             } else {
                 bad(std::format("{}: a segment word {:04x} at {:05x} of no kind known", p.name, w, s));
             }
@@ -443,14 +352,14 @@ Rebuilt rebuild(const Program& program, ByteView raw, std::span<const std::uint3
             if (!(fn.offset <= f.at && f.at < fn.offset + fn.length)) continue;
             Fixup g = f;
             g.at = static_cast<std::uint32_t>(p.new_at + f.at - fn.offset);
-            if (f.target_method == 0 && f.target_datum == m.text_index) {   // a place of this file's own code: it has moved
+            if (f.target_method == 0 && f.target_index == m.text_index) {   // a place of this file's own code: it has moved
                 const std::uint16_t v = word_at(m.text, f.at);
                 const auto v2 = moved(m, v);
                 put_u16(code, g.at, static_cast<std::uint16_t>((v2 ? *v2 : v) & 0xFFFF));
             }
             if (&m != &base) {   // (the other module numbers its names its own way)
-                if (f.target_method == 2) g.target_datum = extern_number(external_name(m, f.target_datum));
-                if (f.frame_method == 2 && f.frame_datum) g.frame_datum = extern_number(external_name(m, *f.frame_datum));
+                if (f.target_method == 2) g.target_index = extern_number(external_name(m, f.target_index));
+                if (f.frame_method == 2 && f.frame_index) g.frame_index = extern_number(external_name(m, *f.frame_index));
             }
             fixes.push_back(g);
         }
@@ -583,14 +492,14 @@ Rebuilt rebuild(const Program& program, ByteView raw, std::span<const std::uint3
                         }
                         if (e <= p) bad("a fix-up's word cannot be kept inside one record");
                         Bytes data_record;
-                        append_index(data_record, static_cast<std::uint16_t>(base.text_index));
+                        append(data_record, fixupp::index_bytes(static_cast<std::uint16_t>(base.text_index)));
                         append_u16(data_record, checked_u16(static_cast<std::int64_t>(p), "a record's offset"));
                         append(data_record, ByteView(code).subspan(p, e - p));
                         out.add(omf::record(kLedata, data_record));
                         std::vector<Fixup> here;
                         for (const Fixup& f : sorted)
                             if (p <= f.at && f.at < e) here.push_back(f);
-                        if (!here.empty()) out.add(write_fixup_record(here, static_cast<std::uint32_t>(p)));
+                        if (!here.empty()) out.add(fixupp::encode(here, static_cast<std::uint32_t>(p)));
                         p = e;
                     }
                 }
@@ -602,11 +511,11 @@ Rebuilt rebuild(const Program& program, ByteView raw, std::span<const std::uint3
         }
         if (t == kFixupp) {
             if (skip_fixups) continue;
-            FixupThreads copy = all_threads;
-            std::vector<Fixup> mine = read_fixups(r, copy);
+            Threads copy = all_threads;
+            std::vector<Fixup> mine = fixupp::parse(r, copy);
             if (!mine.empty()) {
                 for (Fixup& f : mine) f.at = last_base + f.offset;
-                out.add(write_fixup_record(mine, last_base));
+                out.add(fixupp::encode(mine, last_base));
             }
             continue;
         }
