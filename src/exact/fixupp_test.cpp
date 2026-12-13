@@ -139,3 +139,15 @@ CB_TEST("exact.fixupp.encode_limits", [] {
     f.target_method = 6;
     CB_CHECK_THROWS_AS(FormatError, encode(std::vector<Fixup>{f}, 0));     // a target method wider than two bits
 });
+
+CB_TEST("exact.fixupp.a_fixup_location_is_four_bits", [] {
+    // M=0, location 9 (a 32-bit offset), offset 4; fix data: frame method 5, target method 2 (external), P=1; external 1.
+    // A location masked to three bits would read 9 as 1 (a low byte).
+    const Bytes record = {static_cast<std::uint8_t>(0x80 | (9 << 2)), 0x04, (5 << 4) | 4 | 2, 0x01};
+    Threads threads;
+    auto fixes = parse(record, threads);
+    CB_CHECK_EQ(fixes.size(), 1u);
+    CB_CHECK_EQ(fixes[0].location, 9);
+    fixes[0].at = 4;
+    CB_CHECK_EQ(encode(fixes, 0).at(3), static_cast<std::uint8_t>(0x80 | (9 << 2)));
+});
