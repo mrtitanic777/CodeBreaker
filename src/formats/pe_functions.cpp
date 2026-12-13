@@ -28,29 +28,16 @@ Va to_va(std::uint64_t value, const char* what) {
 // A 32-bit x86 Capstone decoder. Not thread-safe: Capstone keeps decoding state in the handle.
 class Decoder {
 public:
-    explicit Decoder(bool detail) {
-        const cs::Api& api = cs::api();
-        cs::check(api.cs_open(CS_ARCH_X86, CS_MODE_32, &handle_), "cs_open");
-        if (detail) cs::check(api.cs_option(handle_, CS_OPT_DETAIL, CS_OPT_ON), "cs_option");
-        insn_ = api.cs_malloc(handle_);
-    }
-    Decoder(const Decoder&) = delete;
-    Decoder& operator=(const Decoder&) = delete;
-    ~Decoder() {
-        const cs::Api& api = cs::api();
-        if (insn_ != nullptr) api.cs_free(insn_, 1);
-        api.cs_close(&handle_);
-    }
+    explicit Decoder(bool detail) : engine_(CS_ARCH_X86, CS_MODE_32, {.detail = detail, .slot = true}) {}
 
     // The instruction at the front of `code`; `code` and `address` move past it. nullptr when nothing decodes there
     // (the next call would try the same bytes again). The result is valid until the next call.
     const cs_insn* next(const std::uint8_t*& code, std::size_t& size, std::uint64_t& address) {
-        return cs::api().cs_disasm_iter(handle_, &code, &size, &address, insn_) ? insn_ : nullptr;
+        return cs::api().cs_disasm_iter(engine_.handle(), &code, &size, &address, engine_.slot()) ? engine_.slot() : nullptr;
     }
 
 private:
-    csh handle_ = 0;
-    cs_insn* insn_ = nullptr;
+    cs::Engine engine_;
 };
 
 Instruction make_instruction(const cs_insn& c) {

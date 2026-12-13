@@ -6,8 +6,8 @@
 // analyze or decompile only, never for a module's public header.
 //
 //     const auto& cs = cb::disasm::capstone::api();
-//     csh handle = 0;
-//     cb::disasm::capstone::check(cs.cs_open(CS_ARCH_X86, CS_MODE_32, &handle), "cs_open");
+//     const cb::disasm::capstone::Engine engine(CS_ARCH_X86, CS_MODE_32, {.detail = true, .slot = true});
+//     cs.cs_disasm_iter(engine.handle(), &code, &size, &address, engine.slot());
 #pragma once
 
 #ifdef _MSC_VER
@@ -44,6 +44,29 @@ const DynLib& library();
 
 // Turn a cs_err into an Error carrying Capstone's own text; does nothing for CS_ERR_OK.
 void check(cs_err code, std::string_view what);
+
+// An open Capstone engine, closed (its instruction slot freed) when it goes. Error when it cannot open.
+struct EngineOptions {
+    bool detail = false;   // CS_OPT_DETAIL on: the instructions' operands and registers
+    bool slot = false;     // an instruction of its own (cs_malloc) for cs_disasm_iter
+};
+class Engine {
+public:
+    Engine(cs_arch arch, cs_mode mode, EngineOptions options = {});
+    Engine(Engine&& other) noexcept;
+    Engine& operator=(Engine&& other) noexcept;
+    Engine(const Engine&) = delete;
+    Engine& operator=(const Engine&) = delete;
+    ~Engine();
+
+    csh handle() const { return handle_; }
+    cs_insn* slot() const { return slot_; }   // null unless asked for
+
+private:
+    void close() noexcept;
+    csh handle_ = 0;
+    cs_insn* slot_ = nullptr;
+};
 
 // Capstone's version as "major.minor".
 std::string version_string();

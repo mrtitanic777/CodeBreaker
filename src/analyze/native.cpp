@@ -81,19 +81,13 @@ std::string_view family(std::string_view reg) {
 // Capstone's handle for one image, and the names of the registers it has been asked for.
 struct Image::Decoder {
     const capstone::Api& cs = capstone::api();
-    csh handle = 0;
     int bits;
+    capstone::Engine engine;
+    csh handle;
     std::unordered_map<unsigned, std::string> reg_names;
 
-    explicit Decoder(int bits_in) : bits(bits_in) {
-        capstone::check(cs.cs_open(CS_ARCH_X86, bits == 32 ? CS_MODE_32 : CS_MODE_16, &handle), "cs_open");
-        capstone::check(cs.cs_option(handle, CS_OPT_DETAIL, CS_OPT_ON), "cs_option");
-    }
-    Decoder(const Decoder&) = delete;
-    Decoder& operator=(const Decoder&) = delete;
-    ~Decoder() {
-        if (handle != 0) cs.cs_close(&handle);
-    }
+    explicit Decoder(int bits_in)
+        : bits(bits_in), engine(CS_ARCH_X86, bits == 32 ? CS_MODE_32 : CS_MODE_16, {.detail = true}), handle(engine.handle()) {}
 
     const std::string& reg(unsigned id) {
         auto it = reg_names.find(id);

@@ -1,6 +1,7 @@
 #include "core/capstone_api.hpp"
 
 #include <format>
+#include <utility>
 
 namespace cb::disasm::capstone {
 
@@ -37,6 +38,38 @@ const DynLib& library() { return loaded().lib; }
 void check(cs_err code, std::string_view what) {
     if (code == CS_ERR_OK) return;
     throw Error(std::format("{}: {} (capstone error {})", what, api().cs_strerror(code), static_cast<int>(code)));
+}
+
+Engine::Engine(cs_arch arch, cs_mode mode, EngineOptions options) {
+    const Api& cs = api();
+    check(cs.cs_open(arch, mode, &handle_), "cs_open");
+    try {
+        if (options.detail) check(cs.cs_option(handle_, CS_OPT_DETAIL, CS_OPT_ON), "cs_option");
+    } catch (...) {
+        close();
+        throw;
+    }
+    if (options.slot) slot_ = cs.cs_malloc(handle_);
+}
+
+Engine::Engine(Engine&& other) noexcept : handle_(std::exchange(other.handle_, 0)), slot_(std::exchange(other.slot_, nullptr)) {}
+
+Engine& Engine::operator=(Engine&& other) noexcept {
+    if (this != &other) {
+        close();
+        handle_ = std::exchange(other.handle_, 0);
+        slot_ = std::exchange(other.slot_, nullptr);
+    }
+    return *this;
+}
+
+Engine::~Engine() { close(); }
+
+void Engine::close() noexcept {
+    if (slot_ != nullptr) api().cs_free(slot_, 1);
+    if (handle_ != 0) api().cs_close(&handle_);
+    slot_ = nullptr;
+    handle_ = 0;
 }
 
 std::string version_string() {
