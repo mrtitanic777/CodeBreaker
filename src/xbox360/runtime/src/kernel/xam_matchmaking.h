@@ -44,8 +44,11 @@ namespace kernel::matchmaking
     // XSessionCreate happened (after kernel/xam_msg.cpp filled the XSESSION_INFO): `id` is the session's XNKID. A host
     // session that UsesLive is registered on the server with the user's matchmaking contexts and properties; a
     // client session (no host flag) is remembered to join the host's when its local users join.
+    // `key` / `xnaddr` (16 / 0x24 bytes, else empty): the XSESSION_INFO's, sent when the host is on the console's own
+    // XNet (kernel/dash_xnet.h), so consoles can join it.
     void SessionCreated(uint32_t sessionObject, uint32_t user, uint32_t flags, uint32_t publicSlots,
-                        uint32_t privateSlots, uint64_t id);
+                        uint32_t privateSlots, uint64_t id, std::vector<uint8_t> key = {},
+                        std::vector<uint8_t> xnaddr = {});
 
     // The other session messages above (delete, join, leave, start, end): what the server needs to know, sent from a
     // worker thread so that the title never waits for the server. Returns true when the message is one of these.

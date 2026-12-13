@@ -16,6 +16,7 @@
 //   XNQOSINFO { BYTE bFlags, bReserved; WORD cProbesXmit, cProbesRecv, cbData; BYTE* pbData;
 //               WORD wRttMinInMsecs, wRttMedInMsecs; DWORD dwUpBitsPerSec, dwDnBitsPerSec }       0x18
 
+#include "kernel/dash_xnet.h"
 #include "kernel/kernel.h"
 #include "kernel/objects.h"
 #include "kernel/xam_matchmaking.h"
@@ -25,6 +26,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstddef>
 #include <cstring>
 #include <map>
 #include <memory>
@@ -48,7 +50,7 @@ namespace
 
     bool OnlineId(uint64_t id)
     {
-        return (id >> 60) == 0x8; // XNKID of an online session (kernel/xam_msg.cpp XSessionCreate)
+        return ((id >> 56) & 0xE0) == 0x80; // an online peer XNKID (XNetXnKidIsOnlinePeer: a 360's start 0x8_ or 0x9_)
     }
 
     // ---- the host side ----
@@ -197,6 +199,86 @@ namespace
             FreeBlocks(*lookup);
     }
 
+    // A lookup of consoles through the dashboard's XNet (kernel/dash_xnet.h): its probes to the hosts themselves; the
+    // entries follow the dashboard's as they change, each one's data when it completes.
+    void RunDashLookup(uint32_t xnqos, std::shared_ptr<Lookup> lookup, uint32_t handle, uint32_t count, uint32_t hEvent)
+    {
+        auto& mem = guest::g_memory;
+        std::vector<kernel::dashxnet::QosInfo> last(count, kernel::dashxnet::QosInfo{}), now;
+        std::vector<bool> written(count, false);
+        uint32_t pending = count;
+        while (pending)
+        {
+            {
+                std::lock_guard lock(g_lookupMutex);
+                if (lookup->released)
+                    break;
+            }
+            uint32_t p = 0;
+            if (!kernel::dashxnet::QosResults(handle, now, p) || now.size() != count)
+            {
+                // The dashboard has no such lookup (it went off Xbox LIVE): every entry ends without contact.
+                for (uint32_t i = 0; i < count; i++)
+                    if (!written[i])
+                        mem.Write8(xnqos + 8 + i * kInfoSize, kInfoComplete);
+                mem.Write32(xnqos + 4, 0);
+                SignalEvent(hEvent);
+                break;
+            }
+            bool changed = false;
+            for (uint32_t i = 0; i < count; i++)
+            {
+                const auto& q = now[i];
+                const auto& o = last[i];
+                if (written[i] || (q.flags == o.flags && q.probesXmit == o.probesXmit && q.probesRecv == o.probesRecv &&
+                                   q.rttMin == o.rttMin && q.rttMed == o.rttMed))
+                    continue;
+                last[i] = q;
+                const uint32_t e = xnqos + 8 + i * kInfoSize;
+                mem.Write16(e + 2, q.probesXmit);
+                mem.Write16(e + 4, q.probesRecv);
+                mem.Write16(e + 0xC, q.rttMin);
+                mem.Write16(e + 0xE, q.rttMed);
+                mem.Write32(e + 0x10, q.upBitsPerSec);
+                mem.Write32(e + 0x14, q.downBitsPerSec);
+                if ((q.flags & kInfoComplete) && q.dataSize)
+                {
+                    const uint32_t data = mem.SystemAlloc(q.dataSize);
+                    std::memcpy(mem.Translate(data), q.data, q.dataSize);
+                    {
+                        std::lock_guard lock(g_lookupMutex);
+                        lookup->blocks.push_back(data);
+                    }
+                    mem.Write16(e + 6, q.dataSize);
+                    mem.Write32(e + 8, data);
+                }
+                mem.Write8(e, q.flags); // the flags last: COMPLETE says the rest is there
+                if (q.flags & kInfoComplete)
+                {
+                    written[i] = true;
+                    Log("QoS: target {}: flags {:X}, {} of {} probes, RTT {} ms, {} bytes of data", i, q.flags, q.probesRecv,
+                        q.probesXmit, q.rttMed, q.dataSize);
+                }
+                changed = true;
+            }
+            if (p != pending)
+            {
+                pending = p;
+                mem.Write32(xnqos + 4, pending);
+                changed = true;
+            }
+            if (changed)
+                SignalEvent(hEvent);
+            if (pending)
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+        kernel::dashxnet::QosRelease(handle);
+        std::lock_guard lock(g_lookupMutex);
+        lookup->done = true;
+        if (lookup->released)
+            FreeBlocks(*lookup);
+    }
+
     uint32_t StartLookup(std::vector<Target> targets, uint32_t probes, uint32_t hEvent, uint32_t ppxnqos)
     {
         auto& mem = guest::g_memory;
@@ -263,6 +345,13 @@ GUEST_IMPORT(NetDll_XNetQosListen)
         }
     }
     Log("QoS: listen on session {:016X}, flags {:X}, {} bytes", id, flags, (flags & kListenSetData) ? size : 0);
+    // Inside Native Dashboard on its Xbox LIVE: the console's XNet answers other consoles' probes too
+    // (kernel/dash_xnet.h); the server keeps the data for lookups of this runtime's kind.
+    if (OnlineId(id) && kernel::dashxnet::Available())
+        if (const int r = kernel::dashxnet::QosListen(static_cast<const uint8_t*>(mem.Translate(keyId)),
+                                                      (flags & kListenSetData) && size ? static_cast<const uint8_t*>(mem.Translate(data)) : nullptr,
+                                                      (flags & kListenSetData) ? size : 0, bitsPerSec, flags))
+            Log("QoS: the dashboard's XNet refused the listen ({:X})", r);
     if (publish)
         Publish(id, std::move(*publish));
     ctx.r3.u64 = 0;
@@ -281,6 +370,38 @@ GUEST_IMPORT(NetDll_XNetQosLookup)
     if (ppxnqos == 0 || consoles + gateways == 0 || (consoles && keyIds == 0) || consoles + gateways > 0x1000)
     {
         ctx.r3.u64 = kWsaEInval;
+        return;
+    }
+    if (consoles && !gateways && kernel::dashxnet::Available() && ctx.r5.u32 && ctx.r7.u32)
+    {
+        // Inside Native Dashboard on its Xbox LIVE: XNet's own probes to the hosts (kernel/dash_xnet.h).
+        std::vector<uint8_t> xnaddrs(consoles * 0x24), kids(consoles * 8), keys(consoles * 16);
+        for (uint32_t i = 0; i < consoles; i++)
+        {
+            const uint32_t a = mem.Read32(ctx.r5.u32 + i * 4), k = mem.Read32(keyIds + i * 4), y = mem.Read32(ctx.r7.u32 + i * 4);
+            if (a)
+                std::memcpy(&xnaddrs[i * 0x24], mem.Translate(a), 0x24);
+            if (k)
+                std::memcpy(&kids[i * 8], mem.Translate(k), 8);
+            if (y)
+                std::memcpy(&keys[i * 16], mem.Translate(y), 16);
+        }
+        const uint32_t handle = kernel::dashxnet::QosLookup(consoles, xnaddrs.data(), kids.data(), keys.data(), probes,
+                                                            mem.Read32(sp + 0x5C));
+        const uint32_t xnqos = mem.SystemAlloc(8 + consoles * kInfoSize);
+        std::memset(mem.Translate(xnqos), 0, 8 + consoles * kInfoSize);
+        mem.Write32(xnqos, consoles);
+        mem.Write32(xnqos + 4, consoles);
+        auto lookup = std::make_shared<Lookup>();
+        lookup->blocks.push_back(xnqos);
+        {
+            std::lock_guard lock(g_lookupMutex);
+            g_lookups[xnqos] = lookup;
+        }
+        mem.Write32(ppxnqos, xnqos);
+        std::thread(RunDashLookup, xnqos, lookup, handle, consoles, hEvent).detach();
+        Log("QoS: lookup of {} consoles ({} probes) through the dashboard's XNet -> {:08X}", consoles, probes, xnqos);
+        ctx.r3.u64 = 0;
         return;
     }
     std::vector<Target> targets;

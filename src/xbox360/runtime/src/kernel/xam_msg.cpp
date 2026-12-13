@@ -4,6 +4,7 @@
 // listed explicitly; anything else stops with the app and message ID so it can be researched rather than guessed.
 
 #include "log.h"
+#include "kernel/dash_xnet.h"
 #include "kernel/objects.h"
 #include "kernel/overlapped.h"
 #include "kernel/profile_store.h"
@@ -484,8 +485,9 @@ namespace
             uint64_t id = 0;
             if (info)
             {
+                // XNetXnKidIsOnlinePeer (winsockx.h): byte 0 & 0xE0 == 0x80 (a 360's own XNKIDs start 0x8_ or 0x9_)
                 const bool keepInfo = online && !(flags & kernel::matchmaking::kCreateHost) &&
-                                      (mem.Read8(info) & 0xF0) == 0x80;
+                                      (mem.Read8(info) & 0xE0) == 0x80;
                 if (!keepInfo)
                 {
                     std::memset(mem.Translate(info), 0, 0x3C);
@@ -500,9 +502,21 @@ namespace
                 mem.Write64(nonce, random());
             Log("XSessionCreate: flags {:X}, {} public / {} private slots, user {}", flags,
                 mem.Read32(buffer + 8), mem.Read32(buffer + 0xC), userIndex);
+            // XSessionCreate registers the session's key itself (XDK "Matchmaking on the Host": titles do not call
+            // XNetRegisterKey), host and client alike: on the console's own XNet (kernel/dash_xnet.h) the online XNKID and
+            // XNKEY go to it, and a host's XNADDR and key go to the server so consoles can join.
+            std::vector<uint8_t> hostKey, hostXnAddr;
+            if (online && id && info && kernel::dashxnet::Available())
+            {
+                const uint8_t* p = static_cast<const uint8_t*>(mem.Translate(info));
+                if (const int r = kernel::dashxnet::RegisterKey(p, p + 0x2C); r && r != 0x2735)
+                    Log("XSessionCreate: the console's XNet refused the session key ({:X})", r);
+                if (flags & kernel::matchmaking::kCreateHost)
+                    hostKey.assign(p + 0x2C, p + 0x3C), hostXnAddr.assign(p + 8, p + 0x2C);
+            }
             if (online && id)
                 kernel::matchmaking::SessionCreated(mem.Read32(buffer), userIndex, flags, mem.Read32(buffer + 8),
-                                                    mem.Read32(buffer + 0xC), id);
+                                                    mem.Read32(buffer + 0xC), id, std::move(hostKey), std::move(hostXnAddr));
             return kernel::kErrorSuccess;
         }
         if (app == kAppXgi)

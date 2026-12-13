@@ -13,6 +13,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -225,6 +226,9 @@ namespace live
         bool remote = false;      // a session of a linked server (federation): `host` and `members` are FED0... XUIDs
         std::string server;       // when remote: that server's name; JoinGameSession sends it by itself
         std::vector<uint8_t> qos; // the host's XNetQosListen data
+        // A console-hosted session (a real console's XAM, the server's console front end): its host's XNADDR (0x24 bytes)
+        // and XNKEY (16) as the console registered them; empty for a session of this runtime's kind.
+        std::vector<uint8_t> xnaddr, key;
         std::map<uint32_t, std::vector<uint8_t>> attributes; // matchmaking attributes (SetGameSessionAttributes)
     };
 
@@ -436,8 +440,11 @@ namespace live
     // Game sessions (protocol "Sessions"; the title's XSessionCreate / XSessionDelete): the host registers the
     // session's XNKID, flags and slots; deleting ends it (host) or leaves it (member). The server also ends a host's
     // sessions when the host signs out.
+    // An XNet host (the console's own XNet through the dash) also sends its XSESSION_INFO's key (16) and XNADDR (0x24), so
+    // consoles can find and join it (server: the ports front end's xl_sessions rows).
     std::optional<std::string> CreateGameSession(uint32_t user, uint64_t sessionId, uint32_t flags, uint32_t publicSlots,
-                                                 uint32_t privateSlots);
+                                                 uint32_t privateSlots, std::span<const uint8_t> key = {},
+                                                 std::span<const uint8_t> xnaddr = {});
     std::optional<std::string> DeleteGameSession(uint32_t user, uint64_t sessionId);
     // Players entering / leaving a session (XSessionJoinLocal / Remote, XSessionLeave*): their online XUIDs.
     std::optional<std::string> JoinGameSession(uint32_t user, uint64_t sessionId, const std::vector<uint64_t>& xuids);

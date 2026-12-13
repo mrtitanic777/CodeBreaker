@@ -2,6 +2,7 @@
 
 #include "kernel/xam_matchmaking.h"
 
+#include "kernel/dash_xnet.h"
 #include "kernel/users.h"
 #include "kernel/xam_invites.h"
 #include "kernel/xam_stats.h"
@@ -217,7 +218,8 @@ namespace kernel::matchmaking
     }
 
     void SessionCreated(uint32_t sessionObject, uint32_t user, uint32_t flags, uint32_t publicSlots,
-                        uint32_t privateSlots, uint64_t id)
+                        uint32_t privateSlots, uint64_t id, std::vector<uint8_t> key,
+                        std::vector<uint8_t> xnaddr)
     {
         if (!UsesLive(user, flags))
             return;
@@ -244,7 +246,7 @@ namespace kernel::matchmaking
         Log("Matchmaking: user {} hosts session {:016X} (flags {:X}, {} public / {} private slots, {} attributes)", user,
             id, flags, publicSlots, privateSlots, attributes.size());
         Post([=] {
-            LogFailure("create", id, live::CreateGameSession(user, id, flags, publicSlots, privateSlots));
+            LogFailure("create", id, live::CreateGameSession(user, id, flags, publicSlots, privateSlots, key, xnaddr));
             if (!attributes.empty())
                 LogFailure("attributes", id, live::SetGameSessionAttributes(user, id, attributes));
         });
@@ -301,6 +303,14 @@ namespace kernel::matchmaking
         case kMsgSessionDelete:
             kernel::stats::SessionDeleted(object);
             kernel::invites::SessionEnded(s.id);
+            if (kernel::dashxnet::Available())
+            {
+                // the key XSessionCreate registered (kernel/xam_msg.cpp) goes with the session
+                uint8_t kid[8];
+                for (int i = 0; i < 8; i++)
+                    kid[i] = uint8_t(s.id >> (56 - 8 * i));
+                kernel::dashxnet::UnregisterKey(kid);
+            }
             Post([=] { LogFailure("delete", s.id, live::DeleteGameSession(s.user, s.id)); });
             break;
         case kMsgSessionStart:
@@ -481,8 +491,16 @@ namespace kernel::matchmaking
             }
             tail = dataAt;
             Put64(out, r, s.id);                // info.sessionID
-            PutHostAddress(out, r + 8, s.host); // info.hostAddress
-            // info.keyExchangeKey (r + 0x2C, 16 bytes) stays zero: the server does not carry the session's key
+            if (s.xnaddr.size() == 0x24 && s.key.size() == 16)
+            {
+                // A real console's session: its XNADDR and XNKEY as it registered them (XNet reaches it through the
+                // dashboard's peer associations, kernel/xam_net.cpp).
+                std::memcpy(&out[r + 8], s.xnaddr.data(), 0x24);
+                std::memcpy(&out[r + 0x2C], s.key.data(), 16);
+            }
+            else
+                PutHostAddress(out, r + 8, s.host); // info.hostAddress
+            // info.keyExchangeKey (r + 0x2C, 16 bytes) otherwise stays zero: the server does not carry the session's key
             const uint32_t members = uint32_t(s.members.size());
             Put32(out, r + 0x3C, s.publicSlots > members ? s.publicSlots - members : 0); // open public
             Put32(out, r + 0x40, s.privateSlots);                                        // open private

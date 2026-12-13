@@ -501,6 +501,14 @@ namespace live
             return std::format("{:016X}", v);
         }
 
+        std::string HexBytes(std::span<const uint8_t> b)
+        {
+            std::string out;
+            for (const uint8_t c : b)
+                out += std::format("{:02X}", c);
+            return out;
+        }
+
         uint64_t ParseHex64(const json& j)
         {
             if (!j.is_string())
@@ -2276,10 +2284,17 @@ namespace live
     }
 
     std::optional<std::string> CreateGameSession(uint32_t user, uint64_t sessionId, uint32_t flags, uint32_t publicSlots,
-                                                 uint32_t privateSlots)
+                                                 uint32_t privateSlots, std::span<const uint8_t> key,
+                                                 std::span<const uint8_t> xnaddr)
     {
-        return Simple({ { "op", "session_create" }, { "user", user }, { "session_id", Hex64(sessionId) },
-                        { "flags", flags }, { "public_slots", publicSlots }, { "private_slots", privateSlots } });
+        json request = { { "op", "session_create" }, { "user", user }, { "session_id", Hex64(sessionId) },
+                         { "flags", flags }, { "public_slots", publicSlots }, { "private_slots", privateSlots } };
+        if (key.size() == 16 && xnaddr.size() == 0x24)
+        {
+            request["key"] = HexBytes(key);
+            request["xnaddr"] = HexBytes(xnaddr);
+        }
+        return Simple(std::move(request));
     }
 
     std::optional<std::string> DeleteGameSession(uint32_t user, uint64_t sessionId)
@@ -2350,6 +2365,16 @@ namespace live
             if (info.remote)
                 info.server = Str(j, "server");
             info.qos = FromBase64(Str(j, "qos"));
+            auto hex = [](const std::string& s) {
+                std::vector<uint8_t> out;
+                for (size_t i = 0; i + 1 < s.size(); i += 2)
+                    out.push_back(uint8_t(std::strtoul(s.substr(i, 2).c_str(), nullptr, 16)));
+                return out;
+            };
+            info.xnaddr = hex(Str(j, "xnaddr"));
+            info.key = hex(Str(j, "key"));
+            if (info.xnaddr.size() != 0x24 || info.key.size() != 16)
+                info.xnaddr.clear(), info.key.clear();
             if (const json& attributes = Get(j, "attributes"); attributes.is_object())
                 for (const auto& [id, value] : attributes.items())
                     if (value.is_string())

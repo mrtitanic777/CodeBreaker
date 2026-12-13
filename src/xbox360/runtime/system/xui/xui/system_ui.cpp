@@ -5,6 +5,7 @@
 #include "xui/assets.h"
 #include "xui/element.h"
 #include "xui/host.h"
+#include "xui/keyboard.h"
 #include "xui/xui_tests.h"
 #include "xui/xur_write.h"
 #include "log.h"
@@ -155,25 +156,7 @@ namespace xui
             int guideTab = -1;                   // -1: GuideMain's Tabscene DefaultTab (17559: 2, Home)
             std::string guideFocus;
             bool guideKeep = false;
-            struct Keyboard
-            {
-                Element* group = nullptr;        // KeysGroup
-                Element* edit = nullptr;         // XuiEdit1
-                Element* focus = nullptr;
-                int mode = 0;                    // kLayouts index: alphabet, symbols, accents
-                bool caps = false;
-                bool gamertag = false;           // gamertag characters only (ShowKeyboard)
-                bool highlight = false;          // the text highlighted (flag 0x20000000; vk.xex +0x20C == 0)
-                bool subscription = false;       // VKBD_LATIN_SUBSCRIPTION (0x100): a prepaid code's characters
-                bool password = false;           // VKBD_LATIN_PASSWORD (0x80): shown as bullets
-                std::u16string text;
-                size_t cursor = 0;
-                size_t maxLength = 0;
-                std::vector<Element*> pressed;   // keys playing a press without the focus
-                // vk.xex 1888 ... 9199's Keyboard.xur: one fixed grid of keys (Key.A ... Key._, each its character
-                // as its text) in the scene itself, which is the group; Caps changes the letters' case.
-                bool legacy = false;
-            } keyboard;
+            VirtualKeyboard keyboard;  // the Guide keyboard's keys (keyboard.h)
             // The list of a list pane (XuiList: items laid out from its visual's template, TU46's XuiListElement).
             struct List
             {
@@ -364,6 +347,7 @@ namespace xui
             return s.hudScene != nullptr;
         }
 
+        void ResetKeyboard(State& s);
         void DropPopup(State& s)
         {
             if (s.guide.box && s.guide.boxHost)
@@ -384,7 +368,7 @@ namespace xui
             s.buttons.clear();
             // The pane state points into the popup's elements.
             s.pane = State::Pane::kNone;
-            s.keyboard = {};
+            ResetKeyboard(s);
             s.list = {};
             s.guide = {};
             s.images.clear();
@@ -701,42 +685,7 @@ namespace xui
                                                host));
         }
 
-        // ---- Keyboard (vk.xex: KeyboardMain.xur hosting KeyboardBase.xur) ----
-
-        // vk.xex's Latin key layouts (17559, image offsets 0x1A88 / 0x1B10 / 0x1C20): the characters of keys 0_0..4_9
-        // row by row (40 keys = rows 0-3, 50 = rows 0-4), then the virtual keys of the side keys (VK_LEFT, VK_RIGHT,
-        // LT, RT, VK_RETURN, VK_SPACE, VK_BACK and VK_CAPITAL, which the symbols layout lacks). U+00BD / U+00BE are
-        // VK_OEM_MINUS / VK_OEM_PERIOD ('-' and '.' on the console's US layout, as the owner's capture shows); 0x80 in
-        // the symbols layout is taken as the euro sign (cp1252 0x80).
-        struct KeyLayout { const char16_t* keys; bool caps; };
-        constexpr KeyLayout kLayouts[3] = {
-            { u"1234567890qwertyuiopasdfghjkl½zxcvbnm_@¾", true },
-            { u"1234567890,;:'\"!?¡¿%[]{}`$£«»#<>()\u0080¥¤~^\\|=*/+-@_&.", false },
-            { u"1234567890àáâãäåñèéêëþçýì"
-              u"íîïùúûòóôõðø×œæßÿ"
-              u"ºª.üµš_ö", true },
-        };
-
-        char16_t KeyChar(char16_t c, bool caps)
-        {
-            if (c == 0x00BD)
-                return u'-';
-            if (c == 0x00BE)
-                return u'.';
-            if (c == 0x0080)
-                return 0x20AC;
-            if (!caps)
-                return c;
-            if ((c >= u'a' && c <= u'z') || (c >= 0xE0 && c <= 0xFE && c != 0xF7))
-                return char16_t(c - 0x20);
-            if (c == 0x0153)
-                return 0x0152;
-            if (c == 0x0161)
-                return 0x0160;
-            if (c == 0x00FF)
-                return 0x0178;
-            return c;
-        }
+        // ---- Keyboard (vk.xex: KeyboardMain.xur hosting KeyboardBase.xur; the keys' engine in keyboard.cpp) ----
 
         // vk's string table (strings.xus: string, id pairs).
         std::u16string VkString(State& s, size_t index, const char16_t* fallback)
@@ -744,256 +693,20 @@ namespace xui
             const auto* table = s.assets->Strings(Base17559(s, "vk.vk"), "strings.xus");
             return table && index < table->size() ? Utf16((*table)[index]) : std::u16string(fallback);
         }
-        constexpr size_t kVkAccents = 0, kVkAlphabet = 1, kVkBackspace = 2, kVkCaps = 3, kVkDone = 18, kVkLeft = 54,
-                         kVkRight = 55, kVkSpace = 65, kVkSymbols = 66;
 
-        // A gamertag's characters: letters, digits and spaces.
-        bool GamertagChar(char16_t c)
+        // A fresh keyboard on the HUD's assets and vk's strings.
+        void ResetKeyboard(State& s)
         {
-            return (c >= u'a' && c <= u'z') || (c >= u'A' && c <= u'Z') || (c >= u'0' && c <= u'9') || c == u' ';
+            s.keyboard = {};
+            s.keyboard.assets = s.assets.get();
+            s.keyboard.strings = [&s](size_t index, const char16_t* fallback) { return VkString(s, index, fallback); };
+            s.keyboard.changed = [&s] { s.dirty = true; };
         }
 
-        // A prepaid code's characters (VKBD_LATIN_SUBSCRIPTION): letters and digits. vk.xex upper-cases what is typed
-        // (sub_917D6E28) with Caps Lock on (XamInputSetKeyLocks 0x80); the keys it greys are as the console's Redeem
-        // Code capture shows them (account/redeem_code.png: - _ @ ., Symbols, Accents, Caps and Space). INFER: vk's
-        // key-set table for the flag is not read.
-        bool SubscriptionChar(char16_t c)
-        {
-            return (c >= u'a' && c <= u'z') || (c >= u'A' && c <= u'Z') || (c >= u'0' && c <= u'9');
-        }
-
-        char16_t SubscriptionUpper(char16_t c)
-        {
-            return c >= u'a' && c <= u'z' ? char16_t(c - 0x20) : c;
-        }
-
-        // The text as the edit shows a prepaid code (sub_917D4D18): a '-' before every fifth character.
-        std::u16string SubscriptionShown(const std::u16string& text)
-        {
-            std::u16string out;
-            for (size_t i = 0; i < text.size(); i++)
-            {
-                if (i != 0 && i % 5 == 0)
-                    out += u'-';
-                out += text[i];
-            }
-            return out;
-        }
-
-        // A key greyed (the skin's ...Disable states; not pressable) or not.
-        void SetKeyEnabled(Element* key, bool enabled)
-        {
-            if (!key || key->enabled == enabled)
-                return;
-            key->enabled = enabled;
-            key->PlayVisualState(key->focused ? (enabled ? "Focus" : "FocusDisable") : (enabled ? "Normal" : "NormalDisable"));
-        }
-
-        void KeyboardRefreshEdit(State& s);
-
-        void KeyboardRefresh(State& s)
-        {
-            auto& k = s.keyboard;
-            if (k.legacy)
-            {
-                for (const auto& key : k.group->Children())
-                    if (key->Id().size() == 5 && key->Id().starts_with("Key.") && key->text.size() == 1)
-                    {
-                        const char16_t c = key->text[0];
-                        if (c >= u'a' && c <= u'z' && k.caps)
-                            key->text[0] = char16_t(c - 0x20);
-                        else if (c >= u'A' && c <= u'Z' && !k.caps)
-                            key->text[0] = char16_t(c + 0x20);
-                    }
-                return KeyboardRefreshEdit(s);
-            }
-            const KeyLayout& layout = kLayouts[k.mode];
-            const std::u16string keys = layout.keys;
-            for (int row = 0; row < 5; row++)
-                for (int col = 0; col < 10; col++)
-                    if (Element* key = k.group->Find(std::format("Key.{}_{}", row, col)))
-                    {
-                        const size_t i = size_t(row * 10 + col);
-                        SetShow(key, i < keys.size());
-                        key->text = i < keys.size() ? std::u16string(1, KeyChar(keys[i], k.caps && layout.caps)) : u"";
-                        SetKeyEnabled(key, k.subscription ? !key->text.empty() && SubscriptionChar(key->text[0])
-                                                          : !k.gamertag || (!key->text.empty() && GamertagChar(key->text[0])));
-                    }
-            // A gamertag has no symbols or accents (owner's Patch Notes: greyed on the Add Friend keyboard); a prepaid
-            // code neither.
-            SetKeyEnabled(k.group->Find("Key.Prev"), !k.gamertag && !k.subscription);
-            SetKeyEnabled(k.group->Find("Key.Next"), !k.gamertag && !k.subscription);
-            SetText(k.group->Find("Key.Left"), VkString(s, kVkLeft, u"Left"));
-            SetText(k.group->Find("Key.Right"), VkString(s, kVkRight, u"Right"));
-            SetText(k.group->Find("Key.Prev"), k.mode == 1 ? VkString(s, kVkAlphabet, u"Alphabet") :
-                                                            VkString(s, kVkSymbols, u"Symbols"));
-            SetText(k.group->Find("Key.Next"), k.mode == 2 ? VkString(s, kVkAlphabet, u"Alphabet") :
-                                                            VkString(s, kVkAccents, u"Accents"));
-            SetText(k.group->Find("Key.Caps"), VkString(s, kVkCaps, u"Caps"));
-            SetKeyEnabled(k.group->Find("Key.Caps"), layout.caps && !k.subscription);
-            SetKeyEnabled(k.group->Find("Key.Spc"), !k.subscription);
-            SetText(k.group->Find("Key.OK"), VkString(s, kVkDone, u"Done"));
-            SetText(k.group->Find("Key.BS"), VkString(s, kVkBackspace, u"Backspace"));
-            SetText(k.group->Find("Key.Spc"), VkString(s, kVkSpace, u"Space"));
-            KeyboardRefreshEdit(s);
-        }
-
-        void KeyboardRefreshEdit(State& s)
-        {
-            auto& k = s.keyboard;
-            // The edit shows the text (its presenter is bound to association 1) and the caret after the cursor's
-            // character: scr_Edit places the caret control 4 units after the text's end (Text at x 6, Caret at
-            // x 10 with no text); its visual draws the bar 4 units into it (owner: the bar sat on the letter).
-            if (k.edit)
-            {
-                const std::u16string shown = k.subscription ? SubscriptionShown(k.text)
-                                             : k.password   ? std::u16string(k.text.size(), u'\u2022')
-                                                            : k.text;
-                k.edit->text = shown;
-                k.edit->dataText[1] = shown;
-                // vk.xex's highlight (0x917D... at its init: run 0..length, text 0xFF0F0F0F, brush 0x7F69A50F).
-                if (k.highlight)
-                    k.edit->textFormat = { true, 0, k.text.size(), 0xFF0F0F0F, 0x7F69A50F };
-                Element* presenter = k.edit->FindInVisual("Text");
-                Element* caret = k.edit->FindInVisual("Caret");
-                if (presenter && caret)
-                {
-                    const Vec3 p = presenter->GetVector("Position", {});
-                    const size_t at = k.subscription && k.cursor > 0 ? k.cursor + (k.cursor - 1) / 5 : k.cursor;
-                    const float x = p.x + float(presenter->MeasureText(*s.assets, shown.substr(0, at)));
-                    caret->SetPosition(x + 4, caret->GetVector("Position", {}).y);
-                }
-            }
-            s.dirty = true;
-        }
-
-        void KeyboardFocus(State& s, Element* key, bool initial)
-        {
-            auto& k = s.keyboard;
-            if (!key || key == k.focus)
-                return;
-            if (k.focus)
-            {
-                k.focus->focused = false;
-                k.focus->PlayVisualState(k.focus->enabled ? "KillFocus" : "NormalDisable");
-            }
-            k.focus = key;
-            key->focused = true;
-            key->PlayVisualState(initial ? "InitFocus" : key->enabled ? "Focus" : "FocusDisable");
-            s.dirty = true;
-        }
-
-        // XUI navigation: the control named by the focused one's NavLeft/NavRight/NavUp/NavDown; a hidden target
-        // passes the navigation on in the same direction.
-        void KeyboardNavigate(State& s, const char* direction)
-        {
-            auto& k = s.keyboard;
-            Element* at = k.focus;
-            for (int step = 0; at && step < 12; step++)
-            {
-                const std::string next = at->GetString(direction);
-                at = next.empty() ? nullptr : k.group->Find(next);
-                if (at && at->Shown())
-                    break;
-            }
-            if (at && at->Shown())
-                KeyboardFocus(s, at, false);
-        }
-
-        // vk.xex's highlight ends (+0x20C = 1, XuiEditSetTextFormatInfo(edit, 0, 0)): a cursor move keeps the text; a
-        // character, Backspace or Delete deletes the highlighted text first (sub_917D6900 with its length).
-        void KeyboardEndHighlight(State& s, bool replace)
-        {
-            auto& k = s.keyboard;
-            if (!k.highlight)
-                return;
-            k.highlight = false;
-            if (replace)
-            {
-                k.text.clear();
-                k.cursor = 0;
-            }
-            if (k.edit)
-                k.edit->textFormat = {};
-        }
-
-        void KeyboardType(State& s, char16_t c)
-        {
-            auto& k = s.keyboard;
-            KeyboardEndHighlight(s, true);
-            if (k.text.size() >= k.maxLength)
-                return;
-            if (k.subscription)
-            {
-                if (!SubscriptionChar(c))
-                    return;
-                c = SubscriptionUpper(c);
-            }
-            k.text.insert(k.text.begin() + std::ptrdiff_t(k.cursor), c);
-            k.cursor++;
-        }
-
-        void KeyboardPressKey(State& s, Element* key, KeyboardAction& action)
-        {
-            auto& k = s.keyboard;
-            if (!key || !key->enabled)
-                return;
-            // A key pressed through its controller button while another one has the focus plays NormalPress, then
-            // returns to Normal; the focused key plays Press, then returns to Focus (its EndPress frame is the
-            // bright green: owner's report, it stayed so).
-            key->PlayVisualState(key->focused ? "Press" : "NormalPress");
-            if (std::find(k.pressed.begin(), k.pressed.end(), key) == k.pressed.end())
-                k.pressed.push_back(key);
-            const std::string& id = key->Id();
-            if (id == "Key.OK")
-                action = KeyboardAction::kDone;
-            else if (id == "Key.BS")
-            {
-                if (k.highlight)
-                    KeyboardEndHighlight(s, true);
-                else if (k.cursor > 0)
-                    k.text.erase(--k.cursor, 1);
-            }
-            else if (id == "Key.Spc")
-                KeyboardType(s, u' ');
-            else if (id == "Key.Left")
-            {
-                KeyboardEndHighlight(s, false);
-                k.cursor = k.cursor > 0 ? k.cursor - 1 : 0;
-            }
-            else if (id == "Key.Right")
-            {
-                KeyboardEndHighlight(s, false);
-                k.cursor = std::min(k.text.size(), k.cursor + 1);
-            }
-            else if (id == "Key.Prev" && !k.legacy)
-                k.mode = k.mode == 1 ? 0 : 1;
-            else if (id == "Key.Next" && !k.legacy)
-                k.mode = k.mode == 2 ? 0 : 2;
-            else if ((id == "Key.Prev" || id == "Key.Next") && k.legacy)
-                Log("System UI: keyboard {}: the older keyboard's other key pages are not known yet", id);
-            else if (id == "Key.Caps")
-                k.caps = !k.caps;
-            else if (!key->text.empty())
-                KeyboardType(s, key->text[0]);
-            KeyboardRefresh(s);
-            Log("System UI: keyboard {}: \"{}\" (cursor {})", id, Utf8(k.text), k.cursor);
-        }
-
-        // Keeps the caret blinking (its Focus timeline runs once).
         void KeyboardTick(State& s)
         {
-            auto& k = s.keyboard;
-            if (s.pane != Pane::kKeyboard || !k.edit)
-                return;
-            if (Element* caret = k.edit->FindInVisual("Caret"); caret && !caret->Playing())
-                caret->PlayVisualState("Focus");
-            std::erase_if(k.pressed, [](Element* key) {
-                if (key->Playing())
-                    return false;
-                key->PlayVisualState(key->focused ? (key->enabled ? "Focus" : "FocusDisable") : "Normal");
-                return true;
-            });
+            if (s.pane == Pane::kKeyboard)
+                s.keyboard.Tick();
         }
 
         // ---- Lists (TU46's XuiListElement: GenerateListParts, LayoutListParts, GetItemSizeAndPosition, navigation) ----
@@ -1595,6 +1308,10 @@ namespace xui
             { kNotifyPartyJoined, "xam://party.png", 130 }, { kNotifyPartyGameInviteSent, "xam://party.png", 73 },
             { kNotifyPartyKicked, "xam://party.png", 133 }, { kNotifyPartyLost, "xam://party.png", 129 },
             { kNotifyPartyJoinFailed, "xam://party.png", 128 },
+            { kNotifyChatInvite, "xam://chat.png", 16 }, { kNotifyVideoKinectInvite, "xam://chat.png", 288 },
+            { kNotifyPreferPlayer, "xam://ico_32x_prefPlayW.png", 66 }, { kNotifyAvoidPlayer, "xam://ico_32x_avoidW.png", 66 },
+            { kNotifyComplaint, "xam://fileComplaint_hamr1_32.png", 66 }, { kNotifyChatWants, "xam://chat.png", 12 }, { kNotifyChatPageSent, "xam://chat.png", 13 },
+            { kNotifyChatJoined, "xam://chat.png", 14 }, { kNotifyChatLeft, "xam://chat.png", 15 },
             { kNotifyMuted, "xam://chat.png", 103 }, { kNotifyUnmuted, "xam://chat.png", 104 },
             { kNotifyPreferredPlayer, "PreferredPlayer.png", 0 },
             { kNotifyBeacons, "sharedres://ico_32x_Beacons.png", 0 },
@@ -1883,6 +1600,14 @@ namespace xui
                           const std::vector<std::string>& hidden, uint32_t focus,
                           const std::vector<std::pair<std::string, std::u16string>>& texts)
     {
+        ShowControlScene(package, scene, controls, hidden, focus, texts, std::string(), GamerCardInfo{});
+    }
+
+    void ShowControlScene(const std::string& package, const std::string& scene, const std::vector<SceneControl>& controls,
+                          const std::vector<std::string>& hidden, uint32_t focus,
+                          const std::vector<std::pair<std::string, std::u16string>>& texts, const std::string& cardId,
+                          const GamerCardInfo& card)
+    {
         State& s = S();
         std::lock_guard lock(s.mutex);
         if (!Ready(s) || !EnsureHud(s))
@@ -1897,6 +1622,9 @@ namespace xui
                 SetShow(pane->Find(id), false);
             for (const auto& [id, text] : texts)
                 SetText(pane->Find(id), text);
+            if (!cardId.empty())
+                if (Element* host = pane->Find(cardId))
+                    FillGamerCard(s, host, card, host->GetBool("ShowExtendedPanel", false));
             for (const SceneControl& c : controls)
                 if (Element* e = pane->Find(c.id))
                 {
@@ -2958,7 +2686,7 @@ namespace xui
 
     void ShowKeyboard(const std::u16string& title, const std::u16string& description, const std::u16string& text,
                       size_t maxLength, bool afterUnloading, bool gamertag, bool highlight, bool subscription,
-                      bool password)
+                      bool password, uint32_t vkFlags)
     {
         State& s = S();
         std::lock_guard lock(s.mutex);
@@ -2975,7 +2703,7 @@ namespace xui
                 s.pane = Pane::kKeyboard;
                 s.dimLayers = kDimKeyboard;
                 auto& k = s.keyboard;
-                k = {};
+                ResetKeyboard(s);
                 k.legacy = true;
                 k.group = pane;
                 k.edit = pane->Find("XuiEdit1");
@@ -2993,8 +2721,8 @@ namespace xui
                 for (const auto& key : pane->Children())
                     if (key->Id().starts_with("Key."))
                         key->PlayVisualState("Normal");
-                KeyboardRefresh(s);
-                KeyboardFocus(s, FocusTarget(pane->Find(pane->GetString("DefaultFocus"))), true);
+                k.Refresh();
+                k.Focus(FocusTarget(pane->Find(pane->GetString("DefaultFocus"))), true);
                 if (k.edit)
                     k.edit->PlayVisualState("Normal"); // not the focus (a key has it): scr_Edit's Normal, its text at opacity 1 (Focus stops at frame 3, 0.625 into its fade)
                 KeyboardTick(s);
@@ -3008,7 +2736,7 @@ namespace xui
             SetText(pane->Find("Text_Header"), title);
             Element* base = LoadInto(s, pane->Find("KeyboardPlaceholder"), "vk.vk", "KeyboardBase.xur");
             auto& k = s.keyboard;
-            k = {};
+            ResetKeyboard(s);
             k.group = base ? base->Find("KeysGroup") : nullptr;
             if (!k.group)
                 return;
@@ -3044,8 +2772,14 @@ namespace xui
             }
             for (const auto& key : k.group->Children())
                 key->PlayVisualState("Normal");
-            KeyboardRefresh(s);
-            KeyboardFocus(s, k.group->Find("Key.0_0"), true);
+            k.Refresh();
+            // vk.xex: the first key is Key.0_7 for the phone, IP address and numeric sets (flags 8, 0x10, 0x20),
+            // else Key.0_0; SelectOk (0x10000000) puts the focus on Done.
+            Element* first = k.group->Find((vkFlags & 0x87FFFFFFu) == 8 || (vkFlags & 0x87FFFFFFu) == 0x10 ||
+                                                   (vkFlags & 0x87FFFFFFu) == 0x20 ? "Key.0_7" : "Key.0_0");
+            if (vkFlags & 0x10000000u)
+                first = k.group->Find("Key.OK");
+            k.Focus(first ? first : k.group->Find("Key.0_0"), true);
             if (k.edit)
                 k.edit->PlayVisualState("Normal"); // not the focus (a key has it): scr_Edit's Normal, its text at opacity 1 (Focus stops at frame 3, 0.625 into its fade)
             KeyboardTick(s);
@@ -3060,36 +2794,9 @@ namespace xui
     {
         State& s = S();
         std::lock_guard lock(s.mutex);
-        KeyboardAction action = KeyboardAction::kNone;
-        auto& k = s.keyboard;
-        if (s.pane != Pane::kKeyboard || s.phase != Phase::kOpen || !k.group || s.afterPress)
-            return action;
-        constexpr uint16_t kUp = 0x0001, kDown = 0x0002, kLeft = 0x0004, kRight = 0x0008, kStart = 0x0010,
-                           kBack = 0x0020, kLeftThumb = 0x0040, kLeftShoulder = 0x0100, kRightShoulder = 0x0200,
-                           kLeftTrigger = 0x0400, kRightTrigger = 0x0800, kA = 0x1000, kB = 0x2000, kX = 0x4000,
-                           kY = 0x8000;
-        if (pressed & (kB | kBack))
-            return KeyboardAction::kCancel;
-        if (pressed & kUp)
-            KeyboardNavigate(s, "NavUp");
-        if (pressed & kDown)
-            KeyboardNavigate(s, "NavDown");
-        if (pressed & kLeft)
-            KeyboardNavigate(s, "NavLeft");
-        if (pressed & kRight)
-            KeyboardNavigate(s, "NavRight");
-        if (pressed & kA)
-            KeyboardPressKey(s, k.focus, action);
-        // The buttons the side keys show: X Backspace, Y Space, LB / RB the cursor, LT Symbols, RT Accents, the left
-        // stick Caps, START Done.
-        static const std::pair<uint16_t, const char*> kShortcuts[] = {
-            { kX, "Key.BS" }, { kY, "Key.Spc" }, { kLeftShoulder, "Key.Left" }, { kRightShoulder, "Key.Right" },
-            { kLeftTrigger, "Key.Prev" }, { kRightTrigger, "Key.Next" }, { kLeftThumb, "Key.Caps" },
-            { kStart, "Key.OK" } };
-        for (const auto& [button, id] : kShortcuts)
-            if (pressed & button)
-                KeyboardPressKey(s, k.group->Find(id), action);
-        return action;
+        if (s.pane != Pane::kKeyboard || s.phase != Phase::kOpen || !s.keyboard.group || s.afterPress)
+            return KeyboardAction::kNone;
+        return s.keyboard.Press(pressed);
     }
 
     std::u16string KeyboardText()
@@ -3110,46 +2817,9 @@ namespace xui
     {
         State& s = S();
         std::lock_guard lock(s.mutex);
-        auto& k = s.keyboard;
-        if (s.pane != Pane::kKeyboard || s.phase != Phase::kOpen || !k.group)
+        if (s.pane != Pane::kKeyboard || s.phase != Phase::kOpen || !s.keyboard.group)
             return;
-        if (c == u'\b')
-        {
-            if (k.highlight)
-                KeyboardEndHighlight(s, true);
-            else if (k.cursor > 0)
-                k.text.erase(--k.cursor, 1);
-        }
-        else if (c >= 0x20 && c != 0x7F && (!k.gamertag || GamertagChar(c)) && (!k.subscription || SubscriptionChar(c)))
-            KeyboardType(s, c);
-        else
-            return;
-        KeyboardRefresh(s);
-        // Like a chatpad on the console: the focus jumps to the typed character's key (Backspace, Space) and the key
-        // shows its Press, green as if selected there (owner's Patch Notes, "Not Fixed" 1). A character the page
-        // does not show leaves the focus where it is.
-        Element* typed = nullptr;
-        if (c == u'\b')
-            typed = k.group->Find("Key.BS");
-        else if (c == u' ')
-            typed = k.group->Find("Key.Spc");
-        else
-            for (int row = 0; row < 5 && !typed; row++)
-                for (int col = 0; col < 10 && !typed; col++)
-                    if (Element* key = k.group->Find(std::format("Key.{}_{}", row, col));
-                        key && key->Shown() && !key->text.empty() && std::towlower(key->text[0]) == std::towlower(c))
-                        typed = key;
-        if (typed && typed->Shown())
-        {
-            KeyboardFocus(s, typed, false);
-            if (typed->enabled)
-            {
-                typed->PlayVisualState("Press");
-                if (std::find(k.pressed.begin(), k.pressed.end(), typed) == k.pressed.end())
-                    k.pressed.push_back(typed);
-            }
-        }
-        Log("System UI: keyboard typed: \"{}\" (cursor {})", Utf8(k.text), k.cursor);
+        s.keyboard.TypeChar(c);
     }
     namespace
     {
@@ -4974,6 +4644,67 @@ namespace xui
         });
     }
 
+    void ShowGamesCompare(const std::vector<CompareRow>& rows, const CompareOptions& o)
+    {
+        State& s = S();
+        std::lock_guard lock(s.mutex);
+        if (!Ready(s) || !EnsureHud(s))
+            return;
+        ShowWhenClosed(s, [=](State& s) {
+            Element* pane = OpenPane(s, "gamerprofile.gp", o.scene);
+            if (!pane)
+            {
+                Log("System UI: compare: gamerprofile.gp/{} does not open", o.scene);
+                return;
+            }
+            s.pane = Pane::kCommunity; // a plain list: up / down, A, B (PanePress)
+            s.images.clear();
+            const auto decode = [&](const std::vector<uint8_t>& png) -> const Image* {
+                if (png.empty())
+                    return nullptr;
+                auto image = std::make_unique<Image>();
+                std::string error;
+                if (!DecodePng(png.data(), png.size(), *image, error))
+                    return nullptr;
+                const Image* out = image.get();
+                s.images.push_back(std::move(image));
+                return out;
+            };
+            // XM_INIT (0x90116118 / 0x901190D8): the empty text hidden, both totals cleared, the wait cursor shown
+            // while the two enumerations run; their end (0x90116E70 / 0x90119D78) hides it and shows the empty text
+            // without rows. 0x90116D90 / 0x90119C98: youTileImage the other gamer's picture; 0x90116D18 / 0x90119C20:
+            // meTileImage the user's (memory://).
+            const bool achievements = o.scene != "825_GameShowcaseCompare.xur";
+            Element* list = pane->Find(achievements ? "achievementList" : "titleList");
+            SetShow(pane->Find("waitCursorControl"), o.busy);
+            SetShow(pane->Find(achievements ? "noAchievementsText" : "noGamesText"), rows.empty() && !o.busy);
+            SetShow(list, !rows.empty() && !o.busy);
+            if (!o.header.empty())
+                SetText(pane->Find("headerText"), o.header);
+            SetText(pane->Find("youCredText"), o.youCred);
+            SetText(pane->Find("meCredText"), o.meCred);
+            if (Element* e = pane->Find("youTileImage"))
+                e->image = decode(o.youPicture);
+            if (Element* e = pane->Find("meTileImage"))
+                e->image = decode(o.mePicture);
+            if (o.busy || rows.empty() || !list)
+                return;
+            std::vector<const Image*> tiles;
+            for (const CompareRow& r : rows)
+                tiles.push_back(!r.tile.empty()            ? decode(r.tile)
+                                : !r.tileLocator.empty()   ? s.assets->LoadImage(r.tileLocator, "xam.shrdres")
+                                                           : nullptr);
+            ListBuild(s, list, int(rows.size()), int(std::min<uint32_t>(o.focus, uint32_t(rows.size() - 1))),
+                [rows, tiles](Element* item, int index) {
+                    const CompareRow& r = rows[size_t(index)];
+                    item->text = r.name;
+                    item->dataText[1] = r.you;
+                    item->dataText[2] = r.me;
+                    item->dataImage[3] = tiles[size_t(index)];
+                });
+        });
+    }
+
     void ShowAvatarAwards(const std::u16string& titleName, const std::vector<AvatarAwardEntry>& awards, uint32_t focus)
     {
         State& s = S();
@@ -5075,6 +4806,81 @@ namespace xui
                         }
                     }
                     SetText(date, when);
+                    S().dirty = true;
+                });
+        });
+    }
+
+    void ShowAvatarMiniCreator(const std::u16string& gamertag, uint32_t focus)
+    {
+        State& s = S();
+        std::lock_guard lock(s.mutex);
+        if (!Ready(s) || !EnsureHud(s))
+            return;
+        ShowWhenClosed(s, [=](State& s) {
+            static constexpr const char* kPackage = "guide.avatarminicreator.avatarmc";
+            Element* pane = OpenPane(s, kPackage, "AvatarMiniCreator.xur");
+            if (!pane)
+            {
+                Log("System UI: {}/AvatarMiniCreator.xur does not open", kPackage);
+                return;
+            }
+            s.pane = Pane::kAchievements; // a grid: the d-pad all ways, A, B (PanePress)
+            s.achievementsShare = false;
+            SetText(pane->Find("txt_Header"), gamertag);
+            SetShow(pane->Find("waitCursorControl"), false);
+            auto lines = [](std::string text) {
+                std::vector<std::string> out;
+                size_t at = 0;
+                while (at <= text.size())
+                {
+                    size_t end = text.find('\n', at);
+                    if (end == std::string::npos)
+                        end = text.size();
+                    std::string line = text.substr(at, end - at);
+                    while (!line.empty() && (line.back() == '\r' || line.back() == ' '))
+                        line.pop_back();
+                    while (!line.empty() && line.front() == ' ')
+                        line.erase(0, 1);
+                    if (!line.empty())
+                        out.push_back(line);
+                    at = end + 1;
+                }
+                return out;
+            };
+            Element* tiles = pane->Find("avatarTileList");
+            Element* bodies = pane->Find("avatarFullBodyList");
+            if (!tiles)
+                return;
+            const auto tileImages = lines(tiles->GetString("ItemsImage"));
+            const auto bodyImages = bodies ? lines(bodies->GetString("ItemsImage")) : std::vector<std::string>();
+            // The full-body list shows one item (its visual's template, as ListBuild makes its slots), never focused.
+            Element* body = nullptr;
+            if (Element* visual = bodies ? bodies->Visual() : nullptr)
+                for (const auto& c : visual->Children())
+                    if (c->ClassName() == "XuiListItem")
+                    {
+                        SetShow(c.get(), false);
+                        auto slot = Element::CreateControl(*s.assets, "XuiListItem", c->GetString("Visual"),
+                                                           c->DesignWidth(), c->DesignHeight(), c.get());
+                        const Vec3 p = c->GetVector("Position", {});
+                        slot->SetPosition(p.x, p.y);
+                        slot->PlayVisualState("Normal");
+                        body = bodies->Adopt(std::move(slot));
+                        break;
+                    }
+            const int count = int(tileImages.size());
+            ListBuild(s, tiles, count, int(std::min<uint32_t>(focus, uint32_t(std::max(count, 1) - 1))),
+                [=](Element* item, int index) {
+                    item->imagePath = tileImages[size_t(index)];
+                    item->imageBase = kPackage;
+                },
+                [=](int index) {
+                    if (body && index >= 0 && size_t(index) < bodyImages.size())
+                    {
+                        body->imagePath = bodyImages[size_t(index)];
+                        body->imageBase = kPackage;
+                    }
                     S().dirty = true;
                 });
         });
@@ -5592,7 +5398,8 @@ namespace xui
         return true;
     }
 
-    bool ShowFriendsOf(const std::u16string& heading, const std::vector<CommunityRow>& rows, uint32_t focus)
+    bool ShowFriendsOf(const std::u16string& heading, const std::vector<CommunityRow>& rows, uint32_t focus,
+                       bool loading)
     {
         State& s = S();
         std::lock_guard lock(s.mutex);
@@ -5604,7 +5411,8 @@ namespace xui
                 return;
             s.pane = State::Pane::kCommunity; // a list pane
             SetText(pane->Find("txtHeading"), heading);
-            SetShow(pane->Find("txtEmptyList"), rows.empty());
+            SetShow(pane->Find("txtEmptyList"), rows.empty() && !loading);
+            SetShow(pane->Find("grpSpinningDots"), loading);
             Element* list = pane->Find("listItems");
             Element* total = pane->Find("label_Total");
             if (!list)
@@ -6196,6 +6004,10 @@ namespace xui
             }
             return action;
         }
+        // A list pane with nothing to list (ShowGamesList without rows: noGamesText over the scene) has no list element,
+        // but its XuiBackButton still works: B / BACK leaves it.
+        if (s.phase == Phase::kOpen && s.pane == State::Pane::kCommunity && !s.list.list && (pressed & (kB | kBack)))
+            return { PaneAction::kCancelled, 0 };
         if (s.phase != Phase::kOpen || !s.list.list)
             return action;
         if (pressed & (kB | kBack))

@@ -7,6 +7,7 @@
 #include "kernel/stfs_mount.h"
 #include "guide/host.h"
 
+#include "kernel/dash_live.h"
 #include "kernel/kernel.h"
 #include "kernel/profile_import.h"
 #include "live/client.h"
@@ -384,6 +385,26 @@ std::optional<std::string> guide::host::InviteToGame(uint32_t user, uint64_t xui
         return error;
     if (!results.empty() && !results.front().ok)
         return results.front().error;
+    return std::nullopt;
+}
+
+// Xbox LIVE Party: the dashboard's when this title runs inside Native Dashboard (kernel/dash_live.h).
+bool guide::host::ConsoleParty()
+{
+    return kernel::dashlive::Available();
+}
+
+std::optional<std::string> guide::host::ConsolePartyInvite(uint32_t user, uint64_t xuid)
+{
+    if (const uint32_t hr = kernel::dashlive::PartyInvite(user, xuid))
+        return std::format("the party invite was not sent ({:08X})", hr);
+    return std::nullopt;
+}
+
+std::optional<std::string> guide::host::ConsolePartyJoin(uint32_t user, uint64_t inviter)
+{
+    if (const uint32_t hr = kernel::dashlive::PartyJoin(user, inviter))
+        return std::format("couldn't join the party ({:08X})", hr);
     return std::nullopt;
 }
 

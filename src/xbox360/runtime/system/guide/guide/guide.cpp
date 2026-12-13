@@ -2120,6 +2120,13 @@ namespace
             // Invite to Party: not for a member of my party, a full party (8) or a profile signed in here.
             if (!inMyParty && !local && !(party && party->members.size() >= 8))
                 add(u"Invite to Party", [g, user, xuid] {
+                    if (host::ConsoleParty())
+                    {
+                        // the console's party (it makes the party and toasts "Party invite sent" itself)
+                        if (const auto error = host::ConsolePartyInvite(user, xuid))
+                            return GuideCommunityResult(g, u"Invite to Party", error, u"");
+                        return GuideCommunity(g, g->tab, g->communityFocus);
+                    }
                     if (!live::CurrentParty(user))
                         live::CreateParty(user);
                     if (const auto error = live::InviteToParty(user, xuid))
@@ -2620,6 +2627,12 @@ namespace
             buttons.push_back({ u"Send Message", [g, xuid, tag] { GuideSendMessage(g, xuid, tag); } });
             buttons.push_back({ u"Invite to Party", [g, user, xuid] {
                 // The console starts a party if needed, invites and says so with its "Party invite sent" toast.
+                if (host::ConsoleParty())
+                {
+                    if (const auto error = host::ConsolePartyInvite(user, xuid))
+                        return GuideCommunityResult(g, u"Invite to Party", error, u"");
+                    return GuideCommunity(g, g->tab, g->communityFocus);
+                }
                 if (!live::CurrentParty(user))
                     live::CreateParty(user);
                 if (const auto error = live::InviteToParty(user, xuid))
@@ -2714,8 +2727,9 @@ namespace
             text = withTag(180, u"%s wants you to join an Xbox Live Party.");
             title = xui::FriendsString(242, u"Party Invite");
             icon = "ico_32x_PartyInvite.png";
-            add(xui::FriendsString(4, u"Join Party"), [g, user, party] {
-                const auto error = live::JoinParty(user, party);
+            add(xui::FriendsString(4, u"Join Party"), [g, user, party, from] {
+                // a console's invite (or any, inside Native Dashboard): the console's party joins it
+                const auto error = host::ConsoleParty() ? host::ConsolePartyJoin(user, from) : live::JoinParty(user, party);
                 if (error)
                     return GuideCommunityResult(g, u"Join Party", error, u"");
                 GuideCommunity(g, GuideSession::Tab::kParty);
