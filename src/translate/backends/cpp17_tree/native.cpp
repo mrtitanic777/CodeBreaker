@@ -199,6 +199,21 @@ private:
                 if (const auto* md = declared_method(ct->name, name, args, depth + 1)) return md;
         return nullptr;
     }
+    // the arguments of a constructor of the class `of` (a qname), each as the constructor of their number takes it
+    std::string ctor_args(const std::string& of, const std::vector<Node*>& args) {
+        const auto it = class_by_name_.find(of);
+        const auto* cls = it != class_by_name_.end() ? ir::get<ir::ClassDecl>(it->second) : nullptr;
+        const ir::MethodDecl* ctor = nullptr;
+        if (cls != nullptr)
+            for (Node* m : cls->members)
+                if (const auto* md = ir::get<ir::MethodDecl>(m); md != nullptr && md->kind && *md->kind == "ctor" && md->params.size() == args.size()) ctor = md;
+        std::string out;
+        for (std::size_t i = 0; i < args.size(); ++i) {
+            const auto* pp = ctor != nullptr ? ir::get<ir::Param>(ctor->params[i]) : nullptr;
+            out += (i ? ", " : "") + (pp != nullptr ? coerced(args[i], pp->type, kAssign + 1) : expr(args[i], kAssign + 1));
+        }
+        return out;
+    }
     // `field` as the class `of` (a qname) reaches it: qualified by the base that declares it when two of its bases do
     std::string member_of(const std::string& of, const ir::Sym* sym, const std::string& field) const {
         const auto it = class_by_name_.find(of);
@@ -669,15 +684,14 @@ void Writer::write_method_body(const ir::ClassDecl& c, Node* node) {
             const auto* cc = ir::get<ir::CtorCall>(s);
             if (cc == nullptr) break;
             ++used;
-            std::string args;
-            for (std::size_t i = 0; i < cc->args.size(); ++i) args += (i ? ", " : "") + expr(cc->args[i]);
             // (a base is named as the class's base list names it: its whole name, the namespace with it)
             std::string base = cc->sym ? cc->sym->name : std::string("Base");
             std::vector<TypeP> bases = c.implements;
             bases.insert(bases.begin(), c.extends);
             for (const TypeP& b : bases)
                 if (const auto* ct = b ? std::get_if<ir::ClassType>(&b->body) : nullptr; ct != nullptr && ct->name != base && leaf_of(ct->name) == base) base = ct->name;
-            init += (init.empty() ? " : ::" : ", ::") + base + "(" + args + ")";
+            current_class_ = &c;
+            init += (init.empty() ? " : ::" : ", ::") + base + "(" + ctor_args(base, cc->args) + ")";
         }
         stmts.erase(stmts.begin(), stmts.begin() + static_cast<std::ptrdiff_t>(used));
     }
@@ -1809,7 +1823,7 @@ std::string Writer::expr_inner(Node* e, int& prec) {
     if (const auto* n = ir::get<ir::New>(e)) {
         prec = kUnary;
         const std::string cls = n->sym && n->sym->owner ? "::" + *n->sym->owner : std::string("void");
-        const std::string a = args_text(n->args);
+        const std::string a = n->sym && n->sym->owner && !c_mode_ ? ctor_args(*n->sym->owner, n->args) : args_text(n->args);
         if (n->outer != nullptr) return "new (" + expr(n->outer) + ") " + cls + (a.empty() ? "" : "(" + a + ")");
         return "new " + cls + (a.empty() ? "" : "(" + a + ")");
     }

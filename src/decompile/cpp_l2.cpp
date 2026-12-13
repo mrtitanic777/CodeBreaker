@@ -2236,20 +2236,23 @@ Node* Recoverer::method_node(Fn& f) {
     // included -- is a variable, `self`, that starts as the object; a copy of the object into itself is no such value)
     bool self_local = false;
     if (!object_local) {
-        const auto is_object = [](const Node* x) {
+        const auto is_object = [&](const Node* x) {   // (`this`, or the register the object is in)
             x = strip(x);
             while (const auto* cs = ir::get<ir::Cast>(x)) x = strip(cs->x);
             const auto* nm = ir::get<ir::Name>(x);
-            return ir::is<ir::This>(x) || (nm != nullptr && nm->sym && nm->sym->name == "this");
+            return ir::is<ir::This>(x) || (nm != nullptr && nm->sym && (nm->sym->name == "this" || (ecx_object && nm->sym->name == ecx_object->name)));
         };
         TypeP self_type;
-        for (Node* n : ir::walk(f.tree))
+        for (Node* n : ir::walk(f.tree)) {
             if (const auto* a = ir::get<ir::Assign>(n); a != nullptr && is_object(a->target) && !is_object(a->value))
                 self_type = strip(a->target)->type ? strip(a->target)->type : class_ptr(f.this_cls.value_or(f.cls));
+            if (const auto* u = ir::get<ir::Unary>(n); u != nullptr && u->op == "&" && !u->postfix && is_object(u->x))   // (or whose place it takes: the slot the object came in, kept as a local)
+                self_type = strip(u->x)->type ? strip(u->x)->type : class_ptr(f.this_cls.value_or(f.cls));
+        }
         if (self_type) {
             object_local = ir::make_sym(ir::SymKind::Local, "self", std::nullopt, false, self_type);
             for (Node* n : ir::walk(f.tree))
-                if (const auto* nm = ir::get<ir::Name>(n); ir::is<ir::This>(n) || (nm != nullptr && nm->sym && nm->sym->name == "this")) n->kind = ir::Name{object_local};
+                if (const auto* nm = ir::get<ir::Name>(n); ir::is<ir::This>(n) || (nm != nullptr && nm->sym && (nm->sym->name == "this" || (ecx_object && nm->sym->name == ecx_object->name)))) n->kind = ir::Name{object_local};
             self_local = true;
         }
     }
@@ -2283,6 +2286,9 @@ Node* Recoverer::method_node(Fn& f) {
         for (Node* n : ir::walk(f.tree))
             if (const auto* a = ir::get<ir::Assign>(n); a != nullptr && !alias_assignments.contains(n))
                 if (const auto* t = ir::get<ir::Name>(strip(a->target)); t != nullptr && t->sym && ctx.aliases.contains(t->sym->name)) other.insert(t->sym->name);
+        for (Node* n : ir::walk(f.tree))   // (or whose place the body takes: its address is the local's, not the object's)
+            if (const auto* u = ir::get<ir::Unary>(n); u != nullptr && u->op == "&" && !u->postfix)
+                if (const auto* t = ir::get<ir::Name>(strip(u->x)); t != nullptr && t->sym && ctx.aliases.contains(t->sym->name)) other.insert(t->sym->name);
         for (const std::string& o : other) ctx.aliases.erase(o);
         std::erase_if(alias_assignments, [&](const Node* n) {
             const auto* t = ir::get<ir::Name>(strip(ir::get<ir::Assign>(n)->target));
