@@ -233,7 +233,6 @@ codegen/x86/shared/x86splt3.cpp
 codegen/x86/shared/x86stubs.cpp
 codegen/x86/shared/x86temps.cpp
 codegen/x86/shared/x86ver.cpp
-codegen/x86/shared/x86owl.cpp
 codegen/x86/i86/i86conv.cpp
 codegen/x86/i86/i86enc.cpp
 codegen/x86/i86/i86ilen.cpp
@@ -274,16 +273,6 @@ dwarf/dwrefer.cpp
 dwarf/dwsym.cpp
 dwarf/dwtype.cpp
 dwarf/dwutils.cpp
-owl/owbuffer.cpp
-owl/owcoff.cpp
-owl/owelf.cpp
-owl/owemit.cpp
-owl/owfile.cpp
-owl/owl.cpp
-owl/owreloc.cpp
-owl/owsect.cpp
-owl/owstring.cpp
-owl/owsymbol.cpp
 run/cbrun.cpp
 front/driver/frontrun.cpp
 codegen/base/backrun.cpp

@@ -30,15 +30,19 @@ BackRun::BackRun() : blips(), cfloat(), conflict_vars(), dataflo(), dominate(), 
 #endif
     i87exp = i87exp_make();
     dwabbrev = dwabbrev_make();
+#if _TARGET & _TARG_80386   // (OWL, the COFF and ELF writer: only wcc386 writes them; wcc writes OMF)
     owcoff = owcoff_make();
     owelf = owelf_make();
     owreloc = owreloc_make();
+#endif
 }
 
 BackRun::~BackRun() {
+#if _TARGET & _TARG_80386
     owreloc_free(owreloc);
     owelf_free(owelf);
     owcoff_free(owcoff);
+#endif
     dwabbrev_free(dwabbrev);
     i87exp_free(i87exp);
 #if _TARGET & _TARG_80386
