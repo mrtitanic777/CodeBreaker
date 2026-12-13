@@ -184,13 +184,14 @@ private:
         for (const TypeP& b : cls.implements) base(b);
     }
     // The method `name` of `args` parameters the class `of` (a qname) declares or inherits, if one does
+    static constexpr std::size_t kAnyArity = static_cast<std::size_t>(-1);   // (declared_method: one of the name taking something, whatever its number)
     const ir::MethodDecl* declared_method(const std::string& of, const std::string& name, std::size_t args, int depth = 0) const {
         if (depth > 32) return nullptr;
         const auto it = class_by_name_.find(of);
         const auto* cls = it != class_by_name_.end() ? ir::get<ir::ClassDecl>(it->second) : nullptr;
         if (cls == nullptr) return nullptr;
         for (Node* m : cls->members)
-            if (const auto* md = ir::get<ir::MethodDecl>(m); md != nullptr && md->name && *md->name == name && md->params.size() == args) return md;
+            if (const auto* md = ir::get<ir::MethodDecl>(m); md != nullptr && md->name && *md->name == name && (args == kAnyArity ? md->params.size() > 0 : md->params.size() == args)) return md;
         std::vector<TypeP> bases = cls->implements;
         bases.insert(bases.begin(), cls->extends);
         for (const TypeP& b : bases)
@@ -1785,6 +1786,14 @@ std::string Writer::expr_inner(Node* e, int& prec) {
                 for (std::size_t i = 0; i < c->args.size(); ++i) {
                     const auto* pp = ir::get<ir::Param>(md->params[i]);
                     typed += (i ? ", " : "") + coerced(c->args[i], pp != nullptr ? pp->type : TypeP(), kAssign + 1);
+                }
+                a = typed;
+            } else if (const auto* more = of.empty() ? nullptr : declared_method(of, name, kAnyArity); more != nullptr && more->params.size() > c->args.size()) {
+                // (the program called it with fewer than its family declares -- the function it reaches reads none of the rest: each the type's nothing)
+                std::string typed;
+                for (std::size_t i = 0; i < more->params.size(); ++i) {
+                    const auto* pp = ir::get<ir::Param>(more->params[i]);
+                    typed += (i ? ", " : "") + (i < c->args.size() ? coerced(c->args[i], pp != nullptr ? pp->type : TypeP(), kAssign + 1) : std::string("{} /* not given */"));
                 }
                 a = typed;
             }
