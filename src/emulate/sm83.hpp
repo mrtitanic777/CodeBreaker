@@ -19,6 +19,7 @@
 #include "core/bytes.hpp"
 #include "emulate/run.hpp"
 #include "emulate/z80.hpp"
+#include "emulate/run_end.hpp"
 
 namespace cb::emulate::sm83 {
 
@@ -67,7 +68,7 @@ struct RunOptions {
     RegisterInit regs;
 };
 
-enum class End : std::uint8_t { Return, Stopped, Limit };
+using cb::emulate::End;
 
 struct RunResult {
     End end = End::Limit;

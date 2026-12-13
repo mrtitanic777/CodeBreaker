@@ -135,13 +135,6 @@ mipsle::Port::Intercept Bus::intercept(mipsle::Cpu& cpu, std::string& stopped) {
     return Intercept::Handled;
 }
 
-std::string RunResult::exit() const {
-    switch (end) {
-        case End::Return: return "return";
-        case End::Stopped: return "stopped: " + (fault ? fault->text() : std::string("stopped"));
-        case End::Limit: return "limit";
-    }
-    return "limit";
-}
+std::string RunResult::exit() const { return exit_text(end, fault, "stopped"); }
 
 }  // namespace cb::emulate::allegrex

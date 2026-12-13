@@ -183,14 +183,7 @@ void Bus::pi_dma(std::uint32_t length_field) {
 
 // ---- running a function ------------------------------------------------------------------------------------------------
 
-std::string RunResult::exit() const {
-    switch (end) {
-        case End::Return: return "return";
-        case End::Stopped: return "stopped: " + (fault ? fault->text() : std::string("stopped"));
-        case End::Limit: return "limit";
-    }
-    return "limit";
-}
+std::string RunResult::exit() const { return exit_text(end, fault, "stopped"); }
 
 cb::emulate::Run record(const RunResult& result) {
     cb::emulate::Run run;

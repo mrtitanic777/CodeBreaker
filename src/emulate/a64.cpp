@@ -206,12 +206,6 @@ bool horizon_svc(Cpu& cpu, SvcCall& call) {
     return true;
 }
 
-std::string RunResult::exit() const {
-    switch (end) {
-        case End::Return: return "return";
-        case End::Stopped: return "stopped: " + reason;
-        default: return "limit";
-    }
-}
+std::string RunResult::exit() const { return exit_text(end, reason); }
 
 }  // namespace cb::emulate::a64

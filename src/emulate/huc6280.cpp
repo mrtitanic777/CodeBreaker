@@ -68,13 +68,6 @@ void Machine::hardware_write(std::uint16_t offset, std::uint8_t value) {
 
 std::string Fault::text() const { return std::format("no instruction for opcode {:02x} at {:04x}", opcode, pc); }
 
-std::string Run::exit() const {
-    switch (end) {
-        case End::Return: return "return";
-        case End::Stopped: return "stopped: " + (fault ? fault->text() : std::string());
-        case End::Limit: break;
-    }
-    return "limit";
-}
+std::string Run::exit() const { return exit_text(end, fault, ""); }
 
 }  // namespace cb::emulate::huc6280

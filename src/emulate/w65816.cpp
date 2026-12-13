@@ -134,13 +134,6 @@ void Machine::dma(std::uint8_t mask) {
 
 std::string Fault::text() const { return std::format("{} at {:06x}", what, pc); }
 
-std::string Run::exit() const {
-    switch (end) {
-        case End::Return: return "return";
-        case End::Stopped: return "stopped: " + (fault ? fault->text() : std::string());
-        case End::Limit: break;
-    }
-    return "limit";
-}
+std::string Run::exit() const { return exit_text(end, fault, ""); }
 
 }  // namespace cb::emulate::w65816

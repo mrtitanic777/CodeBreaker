@@ -48,12 +48,6 @@ std::span<std::uint16_t> Bus::words(std::uint16_t lo) {
 
 // ---- the run record -------------------------------------------------------------------------------------------------
 
-std::string RunResult::exit() const {
-    switch (end) {
-        case End::Return: return "return";
-        case End::Stopped: return "stopped: " + (fault ? fault->text() : std::string("?"));
-        default: return "limit";
-    }
-}
+std::string RunResult::exit() const { return exit_text(end, fault, "?"); }
 
 }  // namespace cb::emulate::cp1610

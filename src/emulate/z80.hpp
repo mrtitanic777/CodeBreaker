@@ -22,6 +22,7 @@
 
 #include "core/bytes.hpp"
 #include "emulate/run.hpp"
+#include "emulate/run_end.hpp"
 
 namespace cb::emulate::z80 {
 
@@ -131,7 +132,7 @@ struct RunOptions {
     std::function<void(std::uint16_t pc)> before_step;
 };
 
-enum class End : std::uint8_t { Return, Stopped, Limit };
+using cb::emulate::End;
 
 struct RunResult {
     End end = End::Limit;

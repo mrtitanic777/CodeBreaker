@@ -243,14 +243,7 @@ void Bus::write(std::uint32_t address, unsigned size, std::uint32_t value) {
 
 // ---- the run result --------------------------------------------------------------------------------------------------
 
-std::string RunResult::exit() const {
-    switch (end) {
-        case End::Return: return "return";
-        case End::Stopped: return "stopped: " + (fault ? fault->text() : std::string("stopped"));
-        case End::Limit: return "limit";
-    }
-    return "limit";
-}
+std::string RunResult::exit() const { return exit_text(end, fault, "stopped"); }
 
 // The BIOS calls that are arithmetic or memory moves, as the BIOS does them; the others return 0.
 void bios_answer(Bus& bus, std::array<std::uint32_t, 4>& r, std::uint32_t function) {

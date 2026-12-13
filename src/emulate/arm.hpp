@@ -48,6 +48,7 @@
 #include "decompile/arm32_neon_dp.hpp"
 #include "emulate/paged_memory.hpp"
 #include "emulate/run.hpp"
+#include "emulate/run_end.hpp"
 
 namespace cb::emulate::arm {
 
@@ -206,7 +207,7 @@ struct RunOptions {
     std::vector<std::uint32_t> ending;               // software interrupt numbers that end the run instead of returning 0 (ExitProcess ...)
 };
 
-enum class End : std::uint8_t { Return, Stopped, Limit };
+using cb::emulate::End;
 
 struct RunResult {
     End end = End::Limit;

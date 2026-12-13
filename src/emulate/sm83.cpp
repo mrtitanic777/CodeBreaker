@@ -15,14 +15,7 @@ std::string Fault::text() const {
     return std::format("no instruction at {:04X}", pc);
 }
 
-std::string RunResult::exit() const {
-    switch (end) {
-        case End::Return: return "return";
-        case End::Stopped: return "stopped: " + (fault ? fault->text() : std::string());
-        case End::Limit: break;
-    }
-    return "limit";
-}
+std::string RunResult::exit() const { return exit_text(end, fault, ""); }
 
 cb::emulate::Run record(const RunResult& result) {
     cb::emulate::Run run;

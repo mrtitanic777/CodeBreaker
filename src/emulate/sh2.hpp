@@ -48,6 +48,7 @@
 
 #include "core/bytes.hpp"
 #include "decompile/sh2.hpp"
+#include "emulate/run_end.hpp"
 
 namespace cb::emulate::sh2 {
 
@@ -206,7 +207,7 @@ struct RunOptions {
     std::array<std::uint32_t, 8> fa{};
 };
 
-enum class End : std::uint8_t { Return, Stopped, Limit };
+using cb::emulate::End;
 
 struct RunResult {
     End end = End::Limit;

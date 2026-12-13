@@ -120,12 +120,6 @@ void Registers::write(std::uint8_t code, unsigned size, std::uint32_t value) {
 
 // ---- a run's result ----------------------------------------------------------------------------------------------------------------------------------------------------
 
-std::string RunResult::exit() const {
-    switch (end) {
-        case End::Return: return "return";
-        case End::Stopped: return "stopped: " + (fault ? fault->text() : std::string("?"));
-        default: return "limit";
-    }
-}
+std::string RunResult::exit() const { return exit_text(end, fault, "?"); }
 
 }  // namespace cb::emulate::tlcs900

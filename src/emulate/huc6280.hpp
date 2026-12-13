@@ -22,6 +22,7 @@
 
 #include "core/bytes.hpp"
 #include "emulate/m6502.hpp"
+#include "emulate/run_end.hpp"
 
 namespace cb::emulate::huc6280 {
 
@@ -76,7 +77,7 @@ struct Options {
     std::uint64_t max_steps = m6502::kMaxSteps;
 };
 
-enum class End : std::uint8_t { Return, Stopped, Limit };
+using cb::emulate::End;
 
 struct Run {
     End end = End::Limit;
