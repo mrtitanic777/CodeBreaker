@@ -2284,8 +2284,15 @@ Node* Recoverer::method_node(Fn& f) {
     if (!ctx.aliases.empty()) {
         std::set<std::string> other;
         for (Node* n : ir::walk(f.tree))
-            if (const auto* a = ir::get<ir::Assign>(n); a != nullptr && !alias_assignments.contains(n))
-                if (const auto* t = ir::get<ir::Name>(strip(a->target)); t != nullptr && t->sym && ctx.aliases.contains(t->sym->name)) other.insert(t->sym->name);
+            if (const auto* a = ir::get<ir::Assign>(n); a != nullptr && !alias_assignments.contains(n)) {
+                const Node* target = strip(a->target);   // (the local itself, through conversions and the piece of it a byte store sets)
+                while (true) {
+                    if (const auto* cs = ir::get<ir::Cast>(target)) target = strip(cs->x);
+                    else if (const auto* sel = ir::get<ir::Select>(target); sel != nullptr && sel->obj != nullptr && sel->sym && sel->sym->name.starts_with("_")) target = strip(sel->obj);
+                    else break;
+                }
+                if (const auto* t = ir::get<ir::Name>(target); t != nullptr && t->sym && ctx.aliases.contains(t->sym->name)) other.insert(t->sym->name);
+            }
         for (Node* n : ir::walk(f.tree))   // (or whose place the body takes: its address is the local's, not the object's)
             if (const auto* u = ir::get<ir::Unary>(n); u != nullptr && u->op == "&" && !u->postfix)
                 if (const auto* t = ir::get<ir::Name>(strip(u->x)); t != nullptr && t->sym && ctx.aliases.contains(t->sym->name)) other.insert(t->sym->name);
@@ -2300,8 +2307,39 @@ Node* Recoverer::method_node(Fn& f) {
     if (ecx_object)   // (its declaration goes: it is the object)
         std::erase_if(body, [](const Node* s) { const auto* l = ir::get<ir::Local>(s); return l != nullptr && l->sym && l->sym->name == "in_ECX"; });
     for (Node*& s : body) rewrite(s, ctx);
+    bool late_self = false;
+    if (!object_local) {   // (whatever the rewriting left assigning to the object: the object is a variable, `self`, from there on)
+        bool assigned = false;
+        for (Node* s : body)
+            for (Node* n : ir::walk(s)) {
+                const auto* a = ir::get<ir::Assign>(n);
+                const Node* place = a != nullptr ? a->target : nullptr;
+                if (place == nullptr) continue;
+                place = strip(place);
+                while (const auto* cs = ir::get<ir::Cast>(place)) place = strip(cs->x);
+                const Node* value = strip(a->value);   // (a copy of the object into itself is nothing: the writer drops it)
+                while (const auto* cs = ir::get<ir::Cast>(value)) value = strip(cs->x);
+                if (ir::is<ir::This>(place) && !ir::is<ir::This>(value)) assigned = true;
+            }
+        if (assigned) {
+            const TypeP t = class_ptr(f.this_cls.value_or(f.cls));
+            object_local = ir::make_sym(ir::SymKind::Local, "self", std::nullopt, false, t);
+            for (Node* s : body)
+                for (Node* n : ir::walk(s))
+                    if (auto* sel = ir::get<ir::Select>(n); sel != nullptr && sel->obj != nullptr && ir::is<ir::This>(sel->obj)) {   // (a member of the object: through the variable, as through `this`)
+                        Node* object = mk_.make(ir::Name{object_local});
+                        object->type = t;
+                        sel->obj = mk_.make(ir::Unary{"*", object});
+                        sel->obj->type = ir::class_type(classes_[f.this_cls.value_or(f.cls)].cpp);
+                    }
+            for (Node* s : body)
+                for (Node* n : ir::walk(s))
+                    if (ir::is<ir::This>(n)) n->kind = ir::Name{object_local};
+            late_self = true;
+        }
+    }
     if (object_local) {
-        const TypeP t = !implicit_this && !self_local && p0->type ? p0->type : object_local->type ? object_local->type : class_ptr(f.this_cls.value_or(f.cls));
+        const TypeP t = !implicit_this && !self_local && !late_self && p0->type ? p0->type : object_local->type ? object_local->type : class_ptr(f.this_cls.value_or(f.cls));
         body.insert(body.begin(), mk_.make(ir::Local{object_local, t, mk_.cast(mk_.this_node(class_ptr(f.this_cls.value_or(f.cls))), t)}));
     }
     // `this` is no parameter
