@@ -16,16 +16,7 @@ namespace cs = cb::disasm::capstone;
 // The per-thread Capstone engine: 16-bit x86, default (Intel) syntax, no operand details.
 class CapstoneDecoder final : public Decoder16 {
 public:
-    CapstoneDecoder() {
-        const cs::Api& api = cs::api();
-        cs::check(api.cs_open(CS_ARCH_X86, CS_MODE_16, &handle_), "cs_open(x86-16)");
-        slot_ = api.cs_malloc(handle_);
-    }
-    ~CapstoneDecoder() override {
-        const cs::Api& api = cs::api();
-        if (slot_ != nullptr) api.cs_free(slot_, 1);
-        if (handle_ != 0) api.cs_close(&handle_);
-    }
+    CapstoneDecoder() : engine_(CS_ARCH_X86, CS_MODE_16, {.slot = true}) {}
     CapstoneDecoder(const CapstoneDecoder&) = delete;
     CapstoneDecoder& operator=(const CapstoneDecoder&) = delete;
 
@@ -33,8 +24,8 @@ public:
         const std::uint8_t* p = code.data();
         std::size_t left = code.size();
         std::uint64_t at = address;
-        if (left == 0 || !cs::api().cs_disasm_iter(handle_, &p, &left, &at, slot_)) return std::nullopt;
-        return make(*slot_);
+        if (left == 0 || !cs::api().cs_disasm_iter(engine_.handle(), &p, &left, &at, engine_.slot())) return std::nullopt;
+        return make(*engine_.slot());
     }
 
     std::vector<Insn> all(ByteView code, std::uint32_t address) const override {
@@ -42,7 +33,7 @@ public:
         const std::uint8_t* p = code.data();
         std::size_t left = code.size();
         std::uint64_t at = address;
-        while (left != 0 && cs::api().cs_disasm_iter(handle_, &p, &left, &at, slot_)) out.push_back(make(*slot_));
+        while (left != 0 && cs::api().cs_disasm_iter(engine_.handle(), &p, &left, &at, engine_.slot())) out.push_back(make(*engine_.slot()));
         return out;
     }
 
@@ -55,8 +46,7 @@ private:
         i.op_str = c.op_str;
         return i;
     }
-    csh handle_ = 0;
-    cs_insn* slot_ = nullptr;
+    cs::Engine engine_;
 };
 
 constexpr std::uint8_t kInt = 0xCD;

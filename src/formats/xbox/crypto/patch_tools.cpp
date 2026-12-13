@@ -59,19 +59,13 @@ void sign_expansion(const xecrypt::RsaKey& key, const Bytes& bl1_key, const stdf
 // Capstone's PowerPC decoder for one word at a time (the patch words are not guaranteed to be instructions).
 class PpcDecoder {
 public:
-    PpcDecoder() {
-        const auto& api = disasm::capstone::api();
-        disasm::capstone::check(api.cs_open(CS_ARCH_PPC, static_cast<cs_mode>(CS_MODE_32 | CS_MODE_BIG_ENDIAN), &handle_), "cs_open");
-    }
-    PpcDecoder(const PpcDecoder&) = delete;
-    PpcDecoder& operator=(const PpcDecoder&) = delete;
-    ~PpcDecoder() { disasm::capstone::api().cs_close(&handle_); }
+    PpcDecoder() : engine_(CS_ARCH_PPC, static_cast<cs_mode>(CS_MODE_32 | CS_MODE_BIG_ENDIAN)) {}
 
     // "mnemonic operands" of the word at `address`, nothing when it is not an instruction.
     std::string text_of(ByteView word, std::uint64_t address) {
         const auto& api = disasm::capstone::api();
         cs_insn* insn = nullptr;
-        const std::size_t count = api.cs_disasm(handle_, word.data(), word.size(), address, 0, &insn);
+        const std::size_t count = api.cs_disasm(engine_.handle(), word.data(), word.size(), address, 0, &insn);
         std::string out;
         for (std::size_t i = 0; i < count; ++i) {
             if (i) out += "\n\t";
@@ -83,7 +77,7 @@ public:
     }
 
 private:
-    csh handle_ = 0;
+    disasm::capstone::Engine engine_;
 };
 
 }  // namespace

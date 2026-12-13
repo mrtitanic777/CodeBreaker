@@ -334,9 +334,9 @@ std::string c_bytes_file_name(std::string_view rel) {
 
 CCodeSlice c_disassemble(ByteView code, std::uint64_t address, int bits) {
     const auto& cs = disasm::capstone::api();
-    csh handle = 0;
-    disasm::capstone::check(cs.cs_open(CS_ARCH_X86, bits == 16 ? CS_MODE_16 : CS_MODE_32, &handle), "cs_open");
-    cs_insn* insn = cs.cs_malloc(handle);
+    const disasm::capstone::Engine engine(CS_ARCH_X86, bits == 16 ? CS_MODE_16 : CS_MODE_32, {.slot = true});
+    const csh handle = engine.handle();
+    cs_insn* insn = engine.slot();
     CCodeSlice out;
     const std::uint8_t* at = code.data();
     std::size_t left = code.size();
@@ -358,8 +358,6 @@ CCodeSlice c_disassemble(ByteView code, std::uint64_t address, int bits) {
             ++pc;
         }
     }
-    if (insn != nullptr) cs.cs_free(insn, 1);
-    cs.cs_close(&handle);
     return out;
 }
 
