@@ -32,35 +32,51 @@ namespace gpu
         const uint32_t swizzle = (d[3] >> 1) & 0xFFF;
         const std::string fetch = std::format("{:08X} {:08X} {:08X} {:08X} {:08X} {:08X}", d[0], d[1], d[2], d[3], d[4], d[5]);
 
+        // A front buffer this does not read (a case no tested title used) is shown as the swap's own buffer read
+        // as the usual one, k_8_8_8_8 2D tiled, 8in32, pitch the width rounded up to 32: a wrong picture, not a stop.
+        bool usual = false;
         if (type != 2 || dimension != 1 || stacked || border)
-            Fatal("GPU: swap: front-buffer fetch constant is not a plain 2D texture (type {}, dimension {}, stacked {}, "
-                  "border {}; {})", type, dimension, int(stacked), int(border), fetch);
+        {
+            Unsupported("swap: front-buffer fetch constant not a plain 2D texture (type {}, dimension {}, stacked {}, "
+                  "border {}; {}); shown as a usual front buffer", type, dimension, int(stacked), int(border), fetch);
+            usual = true;
+        }
         // k_2_10_10_10_AS_16_16_16_16 (a 10-bit front buffer, Forza Motorsport 4): A2R10G10B10 in a dword, shown through the
         // same swizzle; the display's piecewise-linear gamma ramp applies (the identity until the title writes it).
-        const bool tenBit = format == 54;
-        if (format != 6 && !tenBit)
-            Fatal("GPU: swap: front-buffer format {} is not implemented ({})", format, fetch);
+        const bool tenBit = !usual && format == 54;
+        if (!usual && format != 6 && !tenBit)
+        {
+            Unsupported("swap: front-buffer format {} ({}); shown as a usual front buffer", format, fetch);
+            usual = true;
+        }
         // Red, green, blue from data components Z, Y, X (LE_X8R8G8B8: memory bytes B, G, R, X); alpha is not displayed.
-        if ((swizzle & 0x1FF) != (2u | 1u << 3 | 0u << 6))
-            Fatal("GPU: swap: front-buffer swizzle {:03X} is not LE_X8R8G8B8's ({})", swizzle, fetch);
-        if (base != frontBuffer || fetchWidth != width || fetchHeight != height)
-            Fatal("GPU: swap: fetch constant 0 ({}x{} at {:08X}) does not match the swap ({}x{} at {:08X}; {})", fetchWidth,
-                  fetchHeight, base, width, height, frontBuffer, fetch);
-        if (pitch < width)
-            Fatal("GPU: swap: front-buffer pitch {} is smaller than its width {} ({})", pitch, width, fetch);
+        if (!usual && (swizzle & 0x1FF) != (2u | 1u << 3 | 0u << 6))
+            Unsupported("swap: front-buffer swizzle {:03X} is not LE_X8R8G8B8's ({}); shown as LE_X8R8G8B8", swizzle, fetch);
+        if (!usual && (base != frontBuffer || fetchWidth != width || fetchHeight != height))
+        {
+            Unsupported("swap: fetch constant 0 ({}x{} at {:08X}) does not match the swap ({}x{} at {:08X}; {}); the swap's "
+                  "buffer is shown", fetchWidth, fetchHeight, base, width, height, frontBuffer, fetch);
+            usual = true;
+        }
+        if (!usual && pitch < width)
+        {
+            Unsupported("swap: front-buffer pitch {} smaller than its width {} ({}); shown as a usual front buffer", pitch,
+                  width, fetch);
+            usual = true;
+        }
 
         const uint32_t lutControl = Reg(reg::kDcLutaControl);
         if (lutControl != 0 && !tenBit)
-            Fatal("GPU: swap: DC_LUTA_CONTROL {:08X} with an 8:8:8:8 front buffer is not implemented", lutControl);
+            Unsupported("swap: DC_LUTA_CONTROL {:08X} with an 8:8:8:8 front buffer; ignored", lutControl);
         for (uint32_t r = reg::kDcLutaBlackOffsetBlue; r < reg::kDcLutaBlackOffsetBlue + 6; r++)
             if (Reg(r) != 0)
-                Fatal("GPU: swap: DC_LUTA black/white offset register {:X} = {:08X} is not implemented", r, Reg(r));
+                Unsupported("swap: DC_LUTA black/white offset register {:X} = {:08X}; ignored", r, Reg(r));
 
         PresentConstants c{};
-        c.base = base;
-        c.pitch = pitch;
-        c.tiled = tiled ? 1 : 0;
-        c.endian = (d[1] >> 6) & 3;
+        c.base = usual ? frontBuffer : base;
+        c.pitch = usual ? (width + 31) & ~31u : pitch;
+        c.tiled = usual || tiled ? 1 : 0;
+        c.endian = usual ? 2 : (d[1] >> 6) & 3;
         c.tenBit = !tenBit ? 0 : gamma.pwlWrites != 0 ? 2 : 1;
         c.width = width;
         c.height = height;
@@ -69,7 +85,10 @@ namespace gpu
         uint32_t start, end;
         PresentExtent(c, start, end);
         if (uint64_t(end) > guest::kPhysicalSize)
-            Fatal("GPU: swap: front buffer {:08X}-{:08X} is outside physical memory ({})", start, end, fetch);
+        {
+            Unsupported("swap: front buffer {:08X}-{:08X} outside physical memory ({}); shown from address 0", start, end, fetch);
+            c.base = 0;
+        }
         return c;
     }
 
@@ -89,20 +108,32 @@ namespace gpu
         // swap (RB_COPY_DEST_INFO 01000300): bytes B, G, R, A in memory (the controller buttons' colours check it). Its draws composite
         // premultiplied (blend 07010706) over the title's frame, dimmed, so the whole texture is opaque.
         if ((o.format & 0x3F) != 6)
-            Fatal("GPU: swap: XAM's overlay format {} is not implemented ({}x{} at {:08X}, mode {})", o.format, o.width,
+        {
+            Unsupported("swap: XAM's overlay format {} ({}x{} at {:08X}, mode {}); the overlay is left out", o.format, o.width,
                   o.height, o.base, o.mode);
+            return;
+        }
         if (o.width == 0 || o.height == 0 || o.width > 2048 || o.height > 2048)
-            Fatal("GPU: swap: XAM's overlay size {}x{} at {:08X}", o.width, o.height, o.base);
+        {
+            Unsupported("swap: XAM's overlay size {}x{} at {:08X}; the overlay is left out", o.width, o.height, o.base);
+            return;
+        }
         if (o.mode != 0)
-            Fatal("GPU: swap: XAM's overlay mode {} is not implemented ({}x{} at {:08X})", o.mode, o.width, o.height, o.base);
+        {
+            Unsupported("swap: XAM's overlay mode {} ({}x{} at {:08X}); the overlay is left out", o.mode, o.width, o.height, o.base);
+            return;
+        }
         const bool whole = (o.source[0] | o.source[1] | o.source[2] | o.source[3]) == 0;
         c.ovX1 = whole ? 0 : o.source[0];
         c.ovY1 = whole ? 0 : o.source[1];
         c.ovX2 = whole ? o.width : o.source[2];
         c.ovY2 = whole ? o.height : o.source[3];
         if (c.ovX1 >= c.ovX2 || c.ovY1 >= c.ovY2 || c.ovX2 > o.width || c.ovY2 > o.height)
-            Fatal("GPU: swap: XAM's overlay source rectangle {},{}-{},{} on a {}x{} texture", c.ovX1, c.ovY1, c.ovX2,
-                  c.ovY2, o.width, o.height);
+        {
+            Unsupported("swap: XAM's overlay source rectangle {},{}-{},{} on a {}x{} texture; the overlay is left out", c.ovX1,
+                  c.ovY1, c.ovX2, c.ovY2, o.width, o.height);
+            return;
+        }
         static const uint32_t endian = [] { const char* v = std::getenv("CB_XAM_OVERLAY_ENDIAN"); return v ? uint32_t(std::atoi(v)) : 0u; }();
         static const uint32_t tiled = [] { const char* v = std::getenv("CB_XAM_OVERLAY_LINEAR"); return v ? 0u : 1u; }();
         c.overlay = 2;
@@ -115,7 +146,11 @@ namespace gpu
         const uint32_t end = c.ovBase + (tiled ? TiledOffset2D((o.width - 1) & ~31u, (o.height - 1) & ~31u, c.ovPitch / 32, 2) + 0x1000
                                                : c.ovPitch * 4 * o.height);
         if (uint64_t(end) > guest::kPhysicalSize)
-            Fatal("GPU: swap: XAM's overlay {:08X}-{:08X} is outside physical memory", c.ovBase, end);
+        {
+            Unsupported("swap: XAM's overlay {:08X}-{:08X} outside physical memory; the overlay is left out", c.ovBase, end);
+            c.overlay = 0;
+            return;
+        }
         static bool logged = false;
         if (!logged)
         {

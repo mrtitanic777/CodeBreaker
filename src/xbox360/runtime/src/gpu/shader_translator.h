@@ -1,5 +1,7 @@
 #pragma once
 
+#include <stdexcept>
+
 // Xenos microcode -> HLSL (SM 5.1) translation (analysis/xenos/03a-03c, 04, 05a). Semantics follow the spec exactly:
 // legacy multiply, compare-select min/max, explicit denormal flushing, per-invocation predication; anything the
 // translator does not implement stops with a Fatal naming the shader and instruction.
@@ -125,6 +127,12 @@ namespace gpu
     constexpr uint32_t kHarnessRegisters = 8;
     constexpr uint32_t kHarnessCaseBytes = (kHarnessRegisters + 2) * 16;
 
+    // A shader using something the translator does not implement: TranslateShader throws this (after
+    // gpu::Unsupported logs it; with CB_GPU_STRICT=1 it stops instead).
+    struct TranslationUnsupported : std::runtime_error
+    {
+        using std::runtime_error::runtime_error;
+    };
     TranslatedShader TranslateShader(const Shader& shader, const TranslationOptions& options);
 
     // D3DCompile with IEEE strictness; returns false and the compiler output on failure.

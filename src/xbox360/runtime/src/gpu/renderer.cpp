@@ -1511,10 +1511,10 @@ void main(point XeVertex v[1], inout TriangleStream<XeSpriteVertex> stream)
                 if (constantsOnly)
                     return placeholder_;
                 LogOnce(std::format("texture not implemented ({}): {}", problem, DescribeTextureTuple(d)));
-                if (g_magentaTextures)
-                    return placeholder_;
-                Fatal("GPU: texture fetch constant {} is not implemented: {} ({}; {:08X} {:08X} {:08X} {:08X} {:08X} {:08X})",
-                      tf, problem, DescribeTextureTuple(d), d[0], d[1], d[2], d[3], d[4], d[5]);
+                if (!g_magentaTextures)
+                    Unsupported("texture fetch constant {}: {} ({}; {:08X} {:08X} {:08X} {:08X} {:08X} {:08X}); sampled as the "
+                          "placeholder", tf, problem, DescribeTextureTuple(d), d[0], d[1], d[2], d[3], d[4], d[5]);
+                return placeholder_;
             }
             // Each distinct tuple once (05b §6.1 runtime check); described only for fetch constants not seen before.
             if (!quietTextures_ && describedTuples_.insert({ d[0], d[1], d[2], d[3], d[4], d[5] }).second)
@@ -1531,7 +1531,12 @@ void main(point XeVertex v[1], inout TriangleStream<XeSpriteVertex> stream)
                 texture.layout = ComputeTextureLayout(fetch);
                 for (const auto& [start, end] : texture.layout.extents)
                     if (uint64_t(end) > guest::kPhysicalSize || end < start)
-                        Fatal("GPU: texture {:08X}-{:08X} is outside physical memory ({})", start, end, DescribeTextureTuple(d));
+                    {
+                        Unsupported("texture {:08X}-{:08X} outside physical memory ({}); sampled as the placeholder", start, end,
+                              DescribeTextureTuple(d));
+                        textures_.erase(fetch);
+                        return placeholder_;
+                    }
                 const HostTextureFormat host = HostFormatOf(fetch);
                 D3D12_HEAP_PROPERTIES heap = { D3D12_HEAP_TYPE_DEFAULT };
                 D3D12_RESOURCE_DESC desc = { fetch.volume ? D3D12_RESOURCE_DIMENSION_TEXTURE3D : D3D12_RESOURCE_DIMENSION_TEXTURE2D, 0,
@@ -1755,19 +1760,30 @@ void main(point XeVertex v[1], inout TriangleStream<XeSpriteVertex> stream)
             uint32_t d[6];
             for (uint32_t i = 0; i < 6; i++)
                 d[i] = Reg(0x4800 + binding.fetchConstant * 6 + i);
-            const uint32_t mag = binding.magFilter == 3 ? (d[3] >> 19) & 3 : binding.magFilter;
-            const uint32_t min = binding.minFilter == 3 ? (d[3] >> 21) & 3 : binding.minFilter;
-            const uint32_t mip = binding.mipFilter == 3 ? (d[3] >> 23) & 3 : binding.mipFilter;
-            const uint32_t aniso = binding.anisoFilter == 7 ? (d[3] >> 25) & 7 : binding.anisoFilter;
-            auto stop = [&](const std::string& what) {
-                Fatal("GPU: texture sampler of tf{}: {} ({})", binding.fetchConstant, what, DescribeTextureTuple(d));
-            };
+            uint32_t mag = binding.magFilter == 3 ? (d[3] >> 19) & 3 : binding.magFilter;
+            uint32_t min = binding.minFilter == 3 ? (d[3] >> 21) & 3 : binding.minFilter;
+            uint32_t mip = binding.mipFilter == 3 ? (d[3] >> 23) & 3 : binding.mipFilter;
+            uint32_t aniso = binding.anisoFilter == 7 ? (d[3] >> 25) & 7 : binding.anisoFilter;
+            // Undefined filter values are sampled as the nearest defined one (linear, 16:1).
             if (mag > 1 || min > 1)
-                stop(std::format("min/mag filter {}/{}", min, mag));
+            {
+                Unsupported("texture sampler min/mag filter {}/{} of tf{} ({}); sampled linear", min, mag, binding.fetchConstant,
+                    DescribeTextureTuple(d));
+                mag = std::min(mag, 1u);
+                min = std::min(min, 1u);
+            }
             if (mip > 2)
-                stop(std::format("mip filter {}", mip));
+            {
+                Unsupported("texture sampler mip filter {} of tf{} ({}); sampled linear", mip, binding.fetchConstant,
+                    DescribeTextureTuple(d));
+                mip = 1;
+            }
             if (aniso > 5)
-                stop(std::format("aniso filter {}", aniso));
+            {
+                Unsupported("texture sampler aniso filter {} of tf{} ({}); sampled 16:1", aniso, binding.fetchConstant,
+                    DescribeTextureTuple(d));
+                aniso = 5;
+            }
             D3D12_SAMPLER_DESC desc = {};
             if (aniso != 0)
             {
@@ -1794,13 +1810,18 @@ void main(point XeVertex v[1], inout TriangleStream<XeSpriteVertex> stream)
                     continue;
                 }
                 if (policy && !point && clamps[axis] >= 4)
-                    stop(std::format("address mode {} with ClampPolicy OGL and min/mag filter {}/{}", clamps[axis], min, mag));
+                    Unsupported("texture address mode {} with ClampPolicy OGL and min/mag filter {}/{} ({}); sampled with "
+                        "D3D's clamp policy", clamps[axis], min, mag, DescribeTextureTuple(d));
                 if (!AddressMode(clamps[axis], policy && point, *modes[axis]))
-                    stop(std::format("address mode {} (half border / mirror to border)", clamps[axis]));
+                {
+                    Unsupported("texture address mode {} (half border / mirror to border) ({}); sampled clamped", clamps[axis],
+                        DescribeTextureTuple(d));
+                    *modes[axis] = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+                }
             }
             // Border colour: D3D writes only ABGR black or white (05b §4.3); it replaces the data components.
             if ((d[5] & 3) > 1)
-                stop(std::format("border colour {} (YCbCr black)", d[5] & 3));
+                Unsupported("texture border colour {} (YCbCr black) ({}); black", d[5] & 3, DescribeTextureTuple(d));
             const float border = (d[5] & 3) == 1 ? 1.0f : 0.0f;
             desc.BorderColor[0] = desc.BorderColor[1] = desc.BorderColor[2] = border;
             desc.BorderColor[3] = ((d[5] >> 2) & 1) ? 1.0f : border;
@@ -2447,18 +2468,30 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
             if (pitch == 0)
                 return;
             if (msaa == 3)
-                Fatal("GPU: RB_SURFACE_INFO MsaaSamples 3 is undefined ({:08X})", surfaceInfo);
+            {
+                Unsupported("RB_SURFACE_INFO MsaaSamples 3 is undefined ({:08X}); the draw is left out", surfaceInfo);
+                return;
+            }
             const uint32_t program = Reg(0x2180);
             const uint32_t exportMode = (program >> 24) & 7;
             if (exportMode == 7)
                 return; // MULTIPASS: every primitive is killed
             if (exportMode != 0)
-                Fatal("GPU: VS export mode {} (point size / edge flag / kill outputs) is not implemented", exportMode);
+            {
+                Unsupported("VS export mode {} (point size / edge flag / kill outputs); the draw is left out", exportMode);
+                return;
+            }
             if (!vs || vs->words.empty())
-                Fatal("GPU: draw without a vertex shader");
+            {
+                Unsupported("a draw without a vertex shader is left out");
+                return;
+            }
             if (vs->analysis.memoryExport || (ps && ps->analysis.memoryExport))
-                Fatal("GPU: memory export (eA/eM) is not implemented (vertex shader {}, pixel shader {})",
+            {
+                Unsupported("memory export (eA/eM) (vertex shader {}, pixel shader {}); the draw is left out",
                     vs->analysis.memoryExport, ps && ps->analysis.memoryExport);
+                return;
+            }
 
             // Primitive type -> host topology (01b §6.1). Index positions (0..count-1) are what the host draws; the
             // vertex shader turns a position into the guest index (xe_vertex_index).
@@ -2477,9 +2510,12 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
             {
                 const uint32_t mode = Reg(0x2285) & 3;
                 if (prim != 13 || mode > 1)
-                    Fatal("GPU: tessellation of primitive {:02X} in mode {} (VGT_HOS_CNTL {:08X}) is not implemented "
-                          "(quad lists in discrete or continuous mode are; {} indices, max {}, vertex shader {:016X})", prim,
+                {
+                    Unsupported("tessellation of primitive {:02X} in mode {} (VGT_HOS_CNTL {:08X}; quad lists in discrete or "
+                          "continuous mode are implemented; {} indices, max {}, vertex shader {:016X}); the draw is left out", prim,
                           mode, Reg(0x2285), count, RegFloat(0x2286), vs ? vs->hash : 0);
+                    return;
+                }
                 tessPartition = mode + 1;
                 tessFactor = std::clamp(RegFloat(0x2286) + 1.0f, 1.0f, 64.0f);
             }
@@ -2594,7 +2630,8 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
             case 2: topology = D3D_PRIMITIVE_TOPOLOGY_LINELIST; topologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE; polygonal = false; break;
             case 3: topology = D3D_PRIMITIVE_TOPOLOGY_LINESTRIP; topologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE; polygonal = false; break;
             default:
-                Fatal("GPU: primitive type {} is not implemented by the renderer (initiator {:08X})", prim, draw.initiator);
+                Unsupported("primitive type {} (initiator {:08X}); the draw is left out", prim, draw.initiator);
+                return;
             }
             if (prim == 2 || prim == 3)
                 LogOnce("lines are drawn as host 1-pixel lines (width and Xenos line rasterization not emulated)");
@@ -2607,15 +2644,15 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
                 return;
             const uint32_t polyMode = (suScMode >> 3) & 3;
             if (polygonal && polyMode == 1)
-                Fatal("GPU: polygon fill mode (PA_SU_SC_MODE_CNTL {:08X}) is not implemented", suScMode);
+                Unsupported("polygon fill mode (PA_SU_SC_MODE_CNTL {:08X}); drawn solid", suScMode);
 
             const uint32_t colorControl = Reg(0x2202);
             if ((colorControl >> 4) & 1)
-                Fatal("GPU: alpha-to-mask (RB_COLORCONTROL {:08X}) is not implemented", colorControl);
+                Unsupported("alpha-to-mask (RB_COLORCONTROL {:08X}); drawn without it", colorControl);
             const uint32_t clipControl = Reg(0x2204);
             const bool clipDisable = (clipControl >> 16) & 1;
             if (!clipDisable && (clipControl & 0x3F) && ((clipControl >> 17) & 1))
-                Fatal("GPU: cull-only user clip planes (PA_CL_CLIP_CNTL {:08X}) are not implemented", clipControl);
+                Unsupported("cull-only user clip planes (PA_CL_CLIP_CNTL {:08X}); drawn unculled", clipControl);
 
             // Output merger key (output_merger.h).
             const bool runsShader = mode == 4 && ps && !ps->words.empty();
@@ -2638,8 +2675,11 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
                     if (format == 10) // 2_10_10_10_AS_10_10_10_10: the same bits as 2_10_10_10
                         format = 2;
                     if (!OutputMergerSupportsColorFormat(format))
-                        Fatal("GPU: render target {} format {} ({}) is not implemented by the EDRAM output merger", rt,
+                    {
+                        Unsupported("render target {} format {} ({}) in the EDRAM output merger; the draw is left out", rt,
                               format, EdramColorFormatName(format));
+                        return;
+                    }
                     om.colorFormat[rt] = format;
                     om.colorMask[rt] = format == 4 ? mask & 3 : mask;
                     if (om.colorMask[rt] == 0)
@@ -2693,9 +2733,14 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
                 return; // its vertex shader is still compiling (shader_cache.h)
             }
             const HostShader& hostVs = *hostVsReady;
+            if (hostVs.bytecode.empty())
+                return; // it did not translate or compile (logged by gpu::Unsupported)
             if (tessellated && !hostVs.textures.empty())
-                Fatal("GPU: a tessellated vertex shader that samples textures is not implemented (the vertex texture "
-                      "tables are visible to the vertex stage only)");
+            {
+                Unsupported("a tessellated vertex shader that samples textures (the vertex texture tables are visible "
+                      "to the vertex stage only); the draw is left out");
+                return;
+            }
 
             // Viewport, depth range and scissor (01a §5 "Viewport / scissor / half-pixel derivation").
             const uint32_t vte = Reg(0x2206), vtxControl = Reg(0x2302);
@@ -2868,6 +2913,8 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
                     skippedDraws_++;
                     return; // its pixel shader is still compiling
                 }
+                if (hostPs->bytecode.empty())
+                    return; // it did not translate or compile (logged by gpu::Unsupported)
                 psBytecode = &hostPs->bytecode;
             }
             else

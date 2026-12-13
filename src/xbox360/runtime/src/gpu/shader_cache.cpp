@@ -1,4 +1,5 @@
 #include "gpu/shader_cache.h"
+#include "gpu/gpu.h"
 
 #include "gpu/shader_translator.h"
 #include "log.h"
@@ -273,7 +274,15 @@ namespace gpu
     {
     HostShader Build(const Shader& shader, const TranslationOptions& options)
     {
-        TranslatedShader translated = TranslateShader(shader, options);
+        TranslatedShader translated;
+        try
+        {
+            translated = TranslateShader(shader, options);
+        }
+        catch (const TranslationUnsupported&)
+        {
+            return {}; // no bytecode: the renderer leaves out draws with it (logged by the translator)
+        }
         std::vector<uint8_t> bytecode;
         std::string errors;
         const char* target = shader.stage != ucode::Stage::kVertex ? "ps_5_1" : options.domain ? "ds_5_1" : "vs_5_1";
@@ -287,7 +296,11 @@ namespace gpu
             std::ofstream(std::format("{}/{}.hlsl", directory, name)) << translated.hlsl;
         }
         if (!ok)
-            Fatal("GPU: {} failed to compile (HLSL dumped next to the shader dumps): {}", name, errors);
+        {
+            UnsupportedCase(name, std::format("{} failed to compile (HLSL dumped next to the shader dumps); draws with it "
+                                              "are left out: {}", name, errors));
+            return {};
+        }
         return HostShader{ std::move(bytecode), std::move(translated.textures), std::move(translated.samplers) };
     }
     }

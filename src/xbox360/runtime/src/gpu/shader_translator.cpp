@@ -3,6 +3,7 @@
 // follows Xenia's translators (BSD-3) as described in 03a §7; the code is our own.
 
 #include "gpu/shader_translator.h"
+#include "gpu/gpu.h"
 
 #include "gpu/ucode_fields.h"
 #include "log.h"
@@ -111,8 +112,10 @@ namespace gpu
 
             [[noreturn]] void Unsupported(const std::string& what) const
             {
-                Fatal("GPU: {} shader {:016X} slot {}: {} is not implemented by the HLSL translator",
-                      StageName(shader_.stage), shader_.hash, currentSlot_, what);
+                gpu::UnsupportedCase(what, std::format("{} shader {:016X} slot {}: {} in the HLSL translator; draws with this "
+                                                       "shader are left out", StageName(shader_.stage), shader_.hash,
+                                                       currentSlot_, what));
+                throw TranslationUnsupported(what);
             }
 
             std::string ConstantWindow() const

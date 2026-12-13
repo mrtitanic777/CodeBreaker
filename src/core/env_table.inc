@@ -206,6 +206,7 @@
 {"CB_GPU_TRACE", T, D, "Game runtime: trace the draws of frames <first>-<last>", "runtime"},
 {"CB_GPU_DRAW_TIMES", N, D, "Game runtime: time each draw of this frame", "runtime"},
 {"CB_GPU_DUMP_SHADERS", T, D, "Game runtime: write the shaders to this folder (1: analysis/shaders)", "runtime"},
+{"CB_GPU_STRICT", F, D, "Game runtime: stop on a GPU case not implemented, instead of logging it once and leaving out that draw, resolve, packet or overlay", "runtime"},
 {"CB_PM4_LOG", N, D, "Game runtime: log PM4 packets (a number: how many frames)", "runtime"},
 {"CB_FRAME_LOG", N, D, "Game runtime: log frames slower than this many milliseconds (default 100)", "runtime"},
 {"CB_HOST_LOG", N, D, "Game runtime: log what the host renderer does in this frame", "runtime"},
