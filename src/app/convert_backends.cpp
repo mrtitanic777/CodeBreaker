@@ -25,6 +25,7 @@
 #include <cctype>
 #include <cmath>
 #include <format>
+#include <fstream>
 #include <optional>
 #include <set>
 #include <stdexcept>
@@ -51,6 +52,8 @@
 #include "java/port.hpp"
 #include "java/projects/contribution.hpp"
 #include "java/tools.hpp"
+#include "recompile/command.hpp"
+#include "recompile/title.hpp"
 #include "source/dos_writer.hpp"
 #include "source/le_writer.hpp"
 #include "source/ne_writer.hpp"
@@ -611,6 +614,45 @@ std::string cv_language_note(const stdfs::path& input) {
     }
 }
 
+// An Xbox 360 title: a .xex, or a file (a LIVE/CON package, a disc image) whose volume holds default.xex at its top. Folders are left to
+// `convert --project`, which searches them.
+bool cv_xbox360_title(const stdfs::path& input) {
+    std::error_code ec;
+    if (!stdfs::is_regular_file(input, ec)) return false;
+    try {
+        char head[4] = {};
+        std::ifstream file(input, std::ios::binary);
+        if (file.read(head, 4) && std::string_view(head, 4) == "XEX2") return true;
+        return recompile::title::locate(input).has_value();
+    } catch (const std::exception&) {
+        return false;
+    }
+}
+
+// An Xbox 360 title as `convert --project` writes it: the whole program recompiled to C++ on CodeBreaker's Xbox 360 runtime, a project
+// with its Build- and Play- scripts and the title's files in assets/.
+Route cv_xbox360_route() {
+    Route route;
+    route.name = "xbox360-project";
+    route.stages = {State::Opening, State::Translating};
+    route.weights = {{State::Opening, 10}, {State::Translating, 90}};
+    route.run = [](Reporter& r, const stdfs::path& input, const stdfs::path& work) {
+        r.enter(State::Opening);
+        r.count(1, 1, fs::to_text(input.filename()));
+        r.enter(State::Translating);
+        const std::vector<std::string> args = {fs::to_text(input), "-o", fs::to_text(work)};
+        std::string said;
+        const int code = recompile::command::recompile_project(args, recompile::command::Environment{config::current()}, [&](std::string_view line) {
+            said += std::string(line) + "\n";
+            r.count(0, 1, line);
+        });
+        r.check();
+        if (code != 0) throw NotConvertible(said.empty() ? std::string("The Xbox 360 title could not be recompiled.") : said);
+        r.note(said);
+    };
+    return route;
+}
+
 Plan cv_plan(const stdfs::path& input) {
     engine::register_all_lanes();
     Plan plan;
@@ -656,6 +698,12 @@ Plan cv_plan(const stdfs::path& input) {
     if (!machine.empty()) {
         if (plan.what.empty()) plan.what = "console program (" + machine + ")";
         plan.route = cv_machine_route(machine);
+        return plan;
+    }
+    if (cv_xbox360_title(input)) {
+        if (plan.what.empty()) plan.what = "Xbox 360 game";
+        plan.language = "An Xbox 360 game: it comes back as a C++ project that builds and runs on a PC (Build- and Play- scripts beside it).";
+        plan.route = cv_xbox360_route();
         return plan;
     }
     // a container: a cabinet, or an image with volumes of files

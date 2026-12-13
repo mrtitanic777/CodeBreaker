@@ -16,7 +16,7 @@ namespace {
 namespace stdfs = std::filesystem;
 
 constexpr std::string_view kUsage =
-    "codebreaker recompile-project <title> [-o <folder>] [--name N] [--title-files <dir>] [--build] [--check [seconds]] "
+    "codebreaker recompile-project <title> [-o|--out <folder>] [--name N] [--title-files <dir>] [--build] [--check [seconds]] "
     "[--runtime x360]\n"
     "\n"
     "x360 (the default and only runtime): the title as C++ for the Xbox 360 runtime (the one recompiler), in\n"
@@ -69,7 +69,8 @@ int run_command(const CommandHooks& hooks, std::span<const std::string> args, co
         say(kUsage);
         return 2;
     }
-    const std::optional<std::string> out = flag_value(args, "-o");
+    std::optional<std::string> out = flag_value(args, "-o");
+    if (!out) out = flag_value(args, "--out");   // (convert's own spelling: `convert --project FILE --out DIR`)
     const std::string runtime = flag_value(args, "--runtime").value_or("x360");
 
     if (runtime == "x360") {

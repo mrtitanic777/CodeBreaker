@@ -402,6 +402,10 @@ int recompile(std::span<const std::string> args, const Environment& environment)
 }
 
 int recompile_project(std::span<const std::string> args, const Environment& environment) {
+    return recompile_project(args, environment, [](std::string_view line) { out("{}\n", line); });
+}
+
+int recompile_project(std::span<const std::string> args, const Environment& environment, const std::function<void(std::string_view)>& say) {
     const cb::config::Config& config = environment.config;
     xenon::Xenon tool(xenon_config(config));
     project::CommandHooks hooks{.recompiler = {}, .locate_title = {}, .store = store::converted::Store(converted_root(config))};
@@ -420,7 +424,7 @@ int recompile_project(std::span<const std::string> args, const Environment& envi
         files.unpack = [shared](const stdfs::path& folder) { return shared->unpack(folder); };
         return files;
     };
-    return project::run_command(hooks, args, [](std::string_view line) { out("{}\n", line); });
+    return project::run_command(hooks, args, say);
 }
 
 namespace {
