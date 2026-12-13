@@ -223,7 +223,7 @@ gone), and a link given no command reads an empty one (`wlink` read the host pro
 
 x86cc is `src/build/x86cc`: OpenWatcom's `wcc386` (32-bit flat code) and `wcc` (16-bit segmented code), built from their own
 source as the libraries `cb_wcc_386` and `cb_wcc_i86` and run in-process. The compiler's every global is renamed per target
-(`generated/<target>/cbnames.h`), so both compilers and the linker live in one program.
+(`cbnames.h`, written at configure time from `generated/common/cbnames.txt`), so both compilers and the linker live in one program.
 
 A compile behaves as the program does for the same arguments in the same working folder: the same object file and messages, and
 exit code 0 or 1. Windows only for now. `x86cc::compile(target, args, folder)` is the entry; `x86cc::install()` makes
