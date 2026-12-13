@@ -55,8 +55,10 @@ GUEST_IMPORT(NtAllocateVirtualMemory)
     }
     const uint32_t pageSize = heap->PageSize();
     const uint32_t regionBase = requestedBase - requestedBase % pageSize;
-    const uint32_t size = RoundUp(rawSize < 0 ? uint32_t(-rawSize) : uint32_t(rawSize),
-        regionBase ? pageSize : kReservationGranularity);
+    const uint32_t bytes = rawSize < 0 ? uint32_t(-rawSize) : uint32_t(rawSize);
+    // With a base the region is every page [base, base + size) touches, as on NT: a base inside a page moves the end
+    // with it (base 01C7F800 size 1000 is 01C7F000-01C81000, not one page).
+    const uint32_t size = regionBase ? RoundUp(requestedBase + bytes, pageSize) - regionBase : RoundUp(bytes, kReservationGranularity);
 
     uint32_t address = 0;
     bool wasCommitted = false;
@@ -108,7 +110,11 @@ GUEST_IMPORT(NtFreeVirtualMemory)
     bool ok;
     if (freeType == kMemDecommit)
     {
-        size = RoundUp(size, heap->PageSize());
+        // every page [base, base + size) touches, as NtAllocateVirtualMemory rounds a commit
+        const uint32_t pageSize = heap->PageSize();
+        const uint32_t first = regionBase - regionBase % pageSize;
+        size = RoundUp(regionBase + size, pageSize) - first;
+        regionBase = first;
         ok = heap->Decommit(regionBase, size);
     }
     else

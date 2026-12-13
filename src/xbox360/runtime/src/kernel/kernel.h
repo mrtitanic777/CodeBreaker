@@ -409,6 +409,9 @@ namespace kernel
     // The title process's memory (allocated by its threads), freed when it terminates (kernel/title_process.cpp).
     // Audio clients (XAudioRegisterRenderDriverClient) whose callback is code in [start, end) go: their title ended.
     void UnregisterAudioClientsIn(uint32_t start, uint32_t end);
+    // The calling title thread is (or no longer is) at time-critical priority: while it is, the audio driver runs
+    // no client callback (xboxkrnl_audio.cpp).
+    void SetTimeCriticalAudioExclusion(bool timeCritical);
     void TrackTitleVirtual(uint32_t base);
     void UntrackTitleVirtual(uint32_t base);
     void TrackTitlePhysical(uint32_t windowAddress);

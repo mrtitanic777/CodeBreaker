@@ -67,6 +67,7 @@ float4 PixelMain(Interpolants i) : SV_Target
             uint64_t releaseValue = 0;     // window fence value after its last read
             ID3D12Fence* doneFence = nullptr;
             uint64_t doneValue = 0;        // written when doneFence reaches this
+            uint64_t generation = 0;       // counts its textures: a new one may lie at a freed one's address
         };
 
         namespace window = platform::window;
@@ -377,6 +378,7 @@ float4 PixelMain(Interpolants i) : SV_Target
                     o.state = OutputState::kShown;
                     shown_ = pending;
                     shownTexture_ = o.texture;
+                    shownGeneration_ = o.generation;
                     shownWidth_ = o.width;
                     shownHeight_ = o.height;
                     doneFence_ = o.doneFence;
@@ -384,7 +386,7 @@ float4 PixelMain(Interpolants i) : SV_Target
                 }
                 // A texture replaced after its release (size change) gets a new view; its old one is no longer read
                 // (AcquireGuestOutput waited for the release value before replacing it).
-                if (srvResource_[shown_] != shownTexture_.Get())
+                if (srvGeneration_[shown_] != shownGeneration_)
                 {
                     D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
                     srv.Format = DXGI_FORMAT_R10G10B10A2_UNORM;
@@ -394,7 +396,7 @@ float4 PixelMain(Interpolants i) : SV_Target
                     D3D12_CPU_DESCRIPTOR_HANDLE handle = srvHeap_->GetCPUDescriptorHandleForHeapStart();
                     handle.ptr += SIZE_T(shown_) * srvSize_;
                     device_->CreateShaderResourceView(shownTexture_.Get(), &srv, handle);
-                    srvResource_[shown_] = shownTexture_.Get();
+                    srvGeneration_[shown_] = shownGeneration_;
                 }
                 return true;
             }
@@ -434,9 +436,13 @@ float4 PixelMain(Interpolants i) : SV_Target
                 if (texture)
                 {
                     Transition(texture, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-                    // Letterbox: largest rectangle with the frame's aspect ratio.
-                    const float scale = std::min(windowW / float(shownWidth_), windowH / float(shownHeight_));
-                    const float w = float(shownWidth_) * scale, h = float(shownHeight_) * scale;
+                    // Letterbox: the largest rectangle with the display's aspect ratio. The console's scaler stretches
+                    // the front buffer to the display mode whatever its size (Pacific Rim draws 1024x720 for a 1280x720
+                    // display), so the frame's own ratio is not the picture's.
+                    const ConsoleSettings& display = Settings();
+                    const float aspect = display.videoWidth && display.videoHeight
+                        ? float(display.videoWidth) / float(display.videoHeight) : float(shownWidth_) / float(shownHeight_);
+                    const float w = std::min(windowW, windowH * aspect), h = w / aspect;
                     D3D12_VIEWPORT viewport{ (windowW - w) / 2, (windowH - h) / 2, w, h, 0, 1 };
                     D3D12_RECT scissor{ 0, 0, LONG(clientWidth), LONG(clientHeight) };
                     list_->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
@@ -510,7 +516,8 @@ float4 PixelMain(Interpolants i) : SV_Target
             ID3D12Fence* doneFence_ = nullptr;
             uint64_t doneValue_ = 0;
             uint64_t lastRead_[kOutputs] = {};
-            ID3D12Resource* srvResource_[kOutputs] = {};
+            uint64_t srvGeneration_[kOutputs] = {}; // the generation of the texture each output's view was made for (0: none)
+            uint64_t shownGeneration_ = 0;
             bool resizePending_ = false;
             bool redrawPending_ = false;
             bool swallowKeyUp_ = false;
@@ -588,6 +595,7 @@ float4 PixelMain(Interpolants i) : SV_Target
                 nullptr, IID_PPV_ARGS(&o.texture)), "guest output texture");
             o.width = width;
             o.height = height;
+            ++o.generation;
         }
         o.state = OutputState::kWriting;
         return { uint32_t(chosen), o.texture.Get(), ReadFence(), o.releaseValue };

@@ -762,7 +762,10 @@ namespace gpu
         void Translator::EmitDispatch()
         {
             Line("uint xe_pc = 0u;");
-            Line("[loop] while (xe_pc != 0xFFFFu)");
+            // A bound on the iterations: a jump the title's constants send round for ever (or calls and loops nested
+            // past the stacks) ends the shader instead of hanging the GPU until Windows resets it.
+            Line("uint xe_iterations = 0u;");
+            Line("[loop] while (xe_pc != 0xFFFFu && xe_iterations++ < 65536u)");
             Line("{{");
             indent_++;
             Line("bool xe_jumped = false;");

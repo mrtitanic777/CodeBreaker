@@ -37,7 +37,9 @@
 #include <condition_variable>
 #include <deque>
 #include <mutex>
+#include <shared_mutex>
 #include <thread>
+#include <utility>
 
 namespace
 {
@@ -77,6 +79,16 @@ namespace
     std::array<Client, kMaxClients> g_clients;
     bool g_clockStarted = false;
 
+    // A title thread at time-critical priority keeps the clients' callbacks (and with them XAudio2's mixing pass,
+    // which the callback waits for) from running, as on the console, where the raised thread holds the hardware
+    // thread the pass would run on. XAudio2 changes its voice graph that way (Pacific Rim: it applies queued voice
+    // changes at priority 16, then frees the voices it removed; a pass running on another core meanwhile walked a
+    // freed voice and wrote through a stale XMA context pointer). Raised threads share the lock, a callback takes it
+    // alone; either side stops waiting after 250 ms so a thread that never lowers itself cannot stop the audio.
+    std::shared_timed_mutex g_timeCritical;
+    thread_local bool t_timeCritical = false;
+    constexpr auto kTimeCriticalWait = std::chrono::milliseconds(250);
+
     // The driver thread: runs the clients' callbacks one at a time, in client order (one per client per round).
     void DriverThread()
     {
@@ -112,7 +124,13 @@ namespace
                 lock.unlock();
                 ctx->r1.u64 = thread->stackBase - kernel::kInitialStackOffset;
                 ctx->r3.u64 = cell;
-                kernel::CallGuest(*ctx, callback);
+                {
+                    std::unique_lock exclusive(g_timeCritical, std::defer_lock);
+                    static bool reported = false;
+                    if (!exclusive.try_lock_for(kTimeCriticalWait) && !std::exchange(reported, true))
+                        Log("Audio: a time-critical title thread held the audio pass back for 250 ms; the pass ran anyway");
+                    kernel::CallGuest(*ctx, callback);
+                }
                 lock.lock();
                 g_callbackDone.notify_all();
             }
@@ -387,6 +405,25 @@ GUEST_IMPORT(XAudioGetVoiceCategoryVolumeChangeMask)
     if (ctx.r4.u32)
         guest::g_memory.Write32(ctx.r4.u32, 0);
     ctx.r3.u64 = 0;
+}
+
+void kernel::SetTimeCriticalAudioExclusion(bool timeCritical)
+{
+    if (timeCritical == t_timeCritical)
+        return;
+    if (timeCritical)
+    {
+        if (!g_timeCritical.try_lock_shared_for(kTimeCriticalWait))
+        {
+            static std::atomic<bool> reported = false;
+            if (!reported.exchange(true))
+                Log("Audio: an audio pass kept a time-critical title thread waiting for 250 ms; the thread went on");
+            return;
+        }
+    }
+    else
+        g_timeCritical.unlock_shared();
+    t_timeCritical = timeCritical;
 }
 
 void kernel::UnregisterAudioClientsIn(uint32_t start, uint32_t end)

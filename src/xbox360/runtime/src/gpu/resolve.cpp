@@ -72,6 +72,7 @@ namespace gpu
             bool half4;     // k_16_16_16_16_FLOAT: 64 bits per pixel, four half floats (R, G in the first dword)
             bool byte1;     // k_8: one byte per pixel (R)
             bool half2;     // k_16_16_FLOAT: R and G as half floats in one dword
+            bool short1;    // a 16-bit format (k_4_4_4_4, k_5_6_5, k_1_5_5_5, k_8_8, k_16): two bytes per pixel
         };
 
         bool DestLayout(uint32_t format, PackLayout& layout)
@@ -106,6 +107,27 @@ namespace gpu
             case 31: // k_16_16_FLOAT
                 layout = {};
                 layout.half2 = true;
+                return true;
+            // The 16-bit formats, X in the lowest bits (texture.cpp TexturePackedWidths).
+            case 15: // k_4_4_4_4
+                layout = { { 4, 4, 4, 4 }, { 0, 4, 8, 12 } };
+                layout.short1 = true;
+                return true;
+            case 4: // k_5_6_5
+                layout = { { 5, 6, 5, 0 }, { 0, 5, 11, 0 } };
+                layout.short1 = true;
+                return true;
+            case 3: // k_1_5_5_5
+                layout = { { 5, 5, 5, 1 }, { 0, 5, 10, 15 } };
+                layout.short1 = true;
+                return true;
+            case 10: // k_8_8
+                layout = { { 8, 8, 0, 0 }, { 0, 8, 0, 0 } };
+                layout.short1 = true;
+                return true;
+            case 24: // k_16
+                layout = { { 16, 0, 0, 0 }, { 0, 0, 0, 0 } };
+                layout.short1 = true;
                 return true;
             default:
                 return false;
@@ -348,7 +370,10 @@ namespace gpu
         c.destBase = info.destBaseRegister;
         const uint32_t destPitch = info.destPitchRegister & 0x3FFF;
         c.destPitchMacro = (destPitch + 31) >> 5;
-        ResolveExtent(c, info.extentStart, info.extentEnd, !depth && destFormat == 32 ? 3 : !depth && destFormat == 2 ? 0 : 2);
+        PackLayout extentLayout;
+        const bool sixteen = !depth && DestLayout(destFormat, extentLayout) && extentLayout.short1;
+        ResolveExtent(c, info.extentStart, info.extentEnd,
+                      !depth && destFormat == 32 ? 3 : !depth && destFormat == 2 ? 0 : sixteen ? 1 : 2);
         if (c.destBase & 0xFFFu)
             Fatal("GPU: resolve destination {:08X} is not 4 KiB aligned", c.destBase);
         if (uint64_t(info.extentEnd) > guest::kPhysicalSize || info.extentEnd < info.extentStart)
@@ -417,6 +442,12 @@ void xe_rs_memory_byte(uint a, uint v)
     xe_test_io.InterlockedAnd(({0}u + a) & ~3u, ~(0xFFu << s));
     xe_test_io.InterlockedOr(({0}u + a) & ~3u, (v & 0xFFu) << s);
 }}
+void xe_rs_memory_short(uint a, uint v)
+{{
+    uint s = (a & 2u) * 8u;
+    xe_test_io.InterlockedAnd(({0}u + a) & ~3u, ~(0xFFFFu << s));
+    xe_test_io.InterlockedOr(({0}u + a) & ~3u, (v & 0xFFFFu) << s);
+}}
 )HLSL", kEdramBytes);
             else
                 text += R"HLSL(
@@ -431,6 +462,13 @@ void xe_rs_memory_byte(uint a, uint v)
     uint s = (a & 3u) * 8u;
     xe_rs_memory.InterlockedAnd(a & ~3u, ~(0xFFu << s));
     xe_rs_memory.InterlockedOr(a & ~3u, (v & 0xFFu) << s);
+}
+// Two bytes of a dword the neighbouring pixel's thread writes too: the same per-lane clear-then-set.
+void xe_rs_memory_short(uint a, uint v)
+{
+    uint s = (a & 2u) * 8u;
+    xe_rs_memory.InterlockedAnd(a & ~3u, ~(0xFFFFu << s));
+    xe_rs_memory.InterlockedOr(a & ~3u, (v & 0xFFFFu) << s);
 }
 )HLSL";
             return text + kEdramAddressHlsl;
@@ -666,14 +704,27 @@ void main(uint3 id : SV_DispatchThreadID)
         }
         const bool half4 = !key.depth && !key.raw && key.destFormat == 32;
         const bool byte1 = !key.depth && !key.raw && key.destFormat == 2;
-        if (key.endian && !byte1)
+        PackLayout destLayout;
+        const bool short1 = !key.depth && !key.raw && DestLayout(key.destFormat, destLayout) && destLayout.short1;
+        if (key.endian && !byte1 && !short1)
         {
             text += std::format("    result = xe_swap(result, {}u);\n", key.endian);
             if (half4)
                 text += std::format("    result2 = xe_swap(result2, {}u);\n", key.endian);
         }
-        text += std::format("    uint address = xe_rs_dest.x + xe_rs_tiled(p, xe_rs_dest.y, {}u);\n", half4 ? 3 : byte1 ? 0 : 2);
-        text += byte1 ? "    xe_rs_memory_byte(address, result);\n" : "    xe_rs_memory_store(address, result);\n";
+        text += std::format("    uint address = xe_rs_dest.x + xe_rs_tiled(p, xe_rs_dest.y, {}u);\n",
+                            half4 ? 3 : byte1 ? 0 : short1 ? 1 : 2);
+        if (short1)
+        {
+            // A 16-bit texel: 8in16 swaps its bytes; 8in32 and 16in32 also swap it with its neighbour in the dword.
+            if (key.endian == 1 || key.endian == 2)
+                text += "    result = ((result & 0xFFu) << 8) | ((result >> 8) & 0xFFu);\n";
+            if (key.endian == 2 || key.endian == 3)
+                text += "    address ^= 2u;\n";
+            text += "    xe_rs_memory_short(address, result);\n";
+        }
+        else
+            text += byte1 ? "    xe_rs_memory_byte(address, result);\n" : "    xe_rs_memory_store(address, result);\n";
         if (half4)
             text += "    xe_rs_memory_store(address + 4u, result2);\n";
         text += "}\n";

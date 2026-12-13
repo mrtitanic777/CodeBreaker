@@ -71,7 +71,10 @@ namespace audio
         }
 
         guest::Memory& Mem() { return guest::g_memory; }
-        uint8_t* Physical(uint32_t physical) { return Mem().Translate(guest::PhysicalToWindow(guest::kPhysicalWindow64k, physical)); }
+        // A buffer address the title gave a context: physical, so kept inside physical memory (an address past it
+        // would otherwise wrap through the window into the title's virtual heap, below 0x40000000).
+        uint32_t Window(uint32_t physical) { return guest::PhysicalToWindow(guest::kPhysicalWindow64k, physical & (guest::kPhysicalSize - 1)); }
+        uint8_t* Physical(uint32_t physical) { return Mem().Translate(Window(physical)); }
 
         // A context's words, read once per pass and written back field by field.
         struct Words
@@ -488,6 +491,7 @@ namespace audio
                 std::memcpy(&found, marker, 4);
                 if (found != expected)
                 {
+                    guest::PrepareHostWrite(Window(work), 4);
                     if (h.decoder)
                         h.decoder->Reset();
                     h.pending = false;
@@ -509,6 +513,14 @@ namespace audio
             }
             uint32_t writeBlock = w.Get(0, 27, 5);
             const uint32_t readBlock = w.Get(9, 0, 5);
+            // Offsets past the ring (a title that shrank it or moved it without resetting them): nothing is written,
+            // where the hardware's ring arithmetic would have written past the buffer into the title's data.
+            if (writeBlock >= blocks || readBlock >= blocks)
+            {
+                LogOnce(std::format("kick with a ring offset past the ring (write {}, read {}, {} blocks): skipped", writeBlock, readBlock, blocks));
+                return;
+            }
+            guest::PrepareHostWrite(Window(w.w[7]), blocks * kBlockBytes); // (a watched page lifted before the host writes it)
             uint32_t freeBlocks = writeBlock == readBlock ? blocks : (readBlock + blocks - writeBlock) % blocks;
             uint32_t perPass = w.Get(1, 20, 4);
             if (perPass == 0)
@@ -541,6 +553,11 @@ namespace audio
                     }
                     if (stop)
                         break;
+                    if (freeBlocks < uint32_t(h.channels))
+                    {
+                        stop = true; // (the frame's channel count is not the one the space was checked for: kept for the next kick)
+                        break;
+                    }
                     WriteSubframe(w, h, h.nextSubframe++, writeBlock, blocks);
                     freeBlocks -= uint32_t(h.channels);
                     produced++;

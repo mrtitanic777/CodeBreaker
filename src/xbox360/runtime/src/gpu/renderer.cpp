@@ -599,13 +599,15 @@ void main(point XeVertex v[1], inout TriangleStream<XeSpriteVertex> stream)
                 uint32_t Tiles() const { return pitchTiles * rows; }
             };
             std::vector<std::unique_ptr<HostTarget>> hostTargets_;
+            // Resources replaced while recorded work may still use them (a host target a taller one replaced, the MSAA
+            // rasterization target when it grew): kept until the next Sync, when the GPU is idle.
+            std::vector<ComPtr<ID3D12Resource>> retired_;
             ComPtr<ID3D12DescriptorHeap> rtvHeap_, dsvHeap_;
             // The ROV path's 4x MSAA rasterization target (PipelineKey::forcedSamples): R8, never written, grown to the
             // largest surface drawn so far; its own one-view RTV heap.
             ComPtr<ID3D12Resource> msaaDummy_;
             ComPtr<ID3D12DescriptorHeap> msaaDummyHeap_;
             uint32_t msaaDummyWidth_ = 0, msaaDummyHeight_ = 0;
-            std::vector<ComPtr<ID3D12Resource>> msaaDummyRetired_;
             D3D12_CPU_DESCRIPTOR_HANDLE MsaaDummy(uint32_t width, uint32_t height)
             {
                 width = std::max<uint32_t>(width, 1);
@@ -613,7 +615,7 @@ void main(point XeVertex v[1], inout TriangleStream<XeSpriteVertex> stream)
                 if (!msaaDummy_ || width > msaaDummyWidth_ || height > msaaDummyHeight_)
                 {
                     if (msaaDummy_)
-                        msaaDummyRetired_.push_back(msaaDummy_); // recorded work may still use it: freed at the next Sync
+                        retired_.push_back(msaaDummy_); // recorded work may still use it: freed at the next Sync
                     msaaDummyWidth_ = std::max(width, msaaDummyWidth_);
                     msaaDummyHeight_ = std::max(height, msaaDummyHeight_);
                     D3D12_HEAP_PROPERTIES heap = { D3D12_HEAP_TYPE_DEFAULT };
@@ -642,6 +644,9 @@ void main(point XeVertex v[1], inout TriangleStream<XeSpriteVertex> stream)
                 return msaaDummyHeap_->GetCPUDescriptorHandleForHeapStart();
             }
             UINT rtvSize_ = 0, dsvSize_ = 0, rtvNext_ = 0, dsvNext_ = 0;
+            // The view slots of replaced host targets, used again (RTV/DSV descriptors are CPU-only: recording
+            // OMSetRenderTargets copies them, so a slot can be rewritten at once).
+            std::vector<UINT> rtvFree_, dsvFree_;
             static constexpr UINT kHostTargetViews = 512;
             uint64_t edramClock_ = 1;
             std::vector<uint64_t> tileWritten_ = std::vector<uint64_t>(2048, 0);
@@ -1279,7 +1284,7 @@ void main(point XeVertex v[1], inout TriangleStream<XeSpriteVertex> stream)
                     std::chrono::steady_clock::now() - started).count());
             }
             syncedValue_ = fenceValue_;
-            msaaDummyRetired_.clear();
+            retired_.clear();
             LogDebugMessages();
             pendingResolves_.clear(); // guest memory now holds everything the GPU wrote
             WriteTextureDumps();
@@ -1347,6 +1352,8 @@ void main(point XeVertex v[1], inout TriangleStream<XeSpriteVertex> stream)
 
         D3D12_CPU_DESCRIPTOR_HANDLE Renderer::SrvCpu(UINT index) const
         {
+            if (index >= kSrvHeapSize) // (a view past the heap would be written into the driver's memory)
+                Fatal("GPU: descriptor {} is past the {}-entry heap", index, kSrvHeapSize);
             D3D12_CPU_DESCRIPTOR_HANDLE handle = srvHeap_->GetCPUDescriptorHandleForHeapStart();
             handle.ptr += SIZE_T(index) * srvSize_;
             return handle;
@@ -1696,16 +1703,25 @@ void main(point XeVertex v[1], inout TriangleStream<XeSpriteVertex> stream)
                     continue;
                 }
                 textures[i] = &TextureFor(shader.textures[i].fetchConstant);
-                if ((shader.textures[i].dimension == 2) != textures[i]->fetch.volume)
-                    Fatal("GPU: tf{} is fetched as {} but its fetch constant is {}", shader.textures[i].fetchConstant,
-                          shader.textures[i].dimension == 2 ? "3D" : "not 3D", textures[i]->fetch.volume ? "3D" : "not 3D");
-                if ((shader.textures[i].dimension == 3) != (textures[i]->fetch.faces == 6))
-                    Fatal("GPU: tf{} is fetched as {} but its fetch constant is {}", shader.textures[i].fetchConstant,
-                          shader.textures[i].dimension == 3 ? "a cube" : "2D", textures[i]->fetch.faces == 6 ? "a cube" : "2D");
+                // A fetch whose dimension is not the fetch constant's (a cube read from a 2D texture, ...): the null
+                // descriptor, read as zero, as Xenia does (Pacific Rim's attract mode samples a 2D constant as a cube).
+                const auto shape = [](uint32_t dimension) { return dimension == 3 ? "a cube" : dimension == 2 ? "3D" : "2D"; };
+                const uint32_t constantDimension = textures[i]->fetch.volume ? 2 : textures[i]->fetch.faces == 6 ? 3 : 1;
+                if ((shader.textures[i].dimension == 2 || shader.textures[i].dimension == 3 ? shader.textures[i].dimension : 1) != constantDimension)
+                {
+                    LogOnce(std::format("texture: tf{} is fetched as {} but its fetch constant is {}; sampled as zero",
+                                        shader.textures[i].fetchConstant, shape(shader.textures[i].dimension), shape(constantDimension)));
+                    textures[i] = nullptr;
+                }
             }
+            // The table's key: each slot's resource; a slot left null and declared 3D or a cube holds the dimension
+            // (2, 3: never a resource's address), so its null descriptor is made with the shape the shader declares.
             std::vector<ID3D12Resource*> resources(kTableSize, nullptr);
             for (UINT i = 0; i < kTableSize; i++)
-                resources[i] = textures[i] ? textures[i]->resource.Get() : nullptr;
+                if (textures[i])
+                    resources[i] = textures[i]->resource.Get();
+                else if (i < shader.textures.size() && (shader.textures[i].dimension == 2 || shader.textures[i].dimension == 3))
+                    resources[i] = reinterpret_cast<ID3D12Resource*>(uintptr_t(shader.textures[i].dimension));
             auto it = srvTables_.find(resources);
             if (it != srvTables_.end())
                 return SrvGpu(it->second);
@@ -1716,6 +1732,18 @@ void main(point XeVertex v[1], inout TriangleStream<XeSpriteVertex> stream)
             for (UINT i = 0; i < kTableSize; i++)
                 if (textures[i])
                     device_->CreateShaderResourceView(resources[i], &textures[i]->srv, SrvCpu(index + i));
+                else if (resources[i] != nullptr)
+                {
+                    D3D12_SHADER_RESOURCE_VIEW_DESC null = {};
+                    null.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+                    null.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+                    null.ViewDimension = uintptr_t(resources[i]) == 3 ? D3D12_SRV_DIMENSION_TEXTURECUBE : D3D12_SRV_DIMENSION_TEXTURE3D;
+                    if (uintptr_t(resources[i]) == 3)
+                        null.TextureCube.MipLevels = 1;
+                    else
+                        null.Texture3D.MipLevels = 1;
+                    device_->CreateShaderResourceView(nullptr, &null, SrvCpu(index + i));
+                }
             srvTables_.emplace(std::move(resources), index);
             return SrvGpu(index);
         }
@@ -2187,6 +2215,8 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
                 if (t.dirty)
                     StoreTarget(t); // a taller one replaces it, loaded from the EDRAM
                 rows = std::max(rows, t.rows);
+                retired_.push_back(t.resource); // (StoreTarget and earlier draws recorded it: freed at the next Sync)
+                (t.depth ? dsvFree_ : rtvFree_).push_back(t.view);
                 hostTargets_.erase(it);
                 break;
             }
@@ -2213,9 +2243,18 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
             CheckHr(device_->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, t->state, nullptr,
                                                      IID_PPV_ARGS(&t->resource)), "host render target");
             UINT& next = depth ? dsvNext_ : rtvNext_;
-            if (next >= kHostTargetViews)
-                Fatal("GPU: more than {} host render target views", kHostTargetViews);
-            t->view = next++;
+            std::vector<UINT>& free = depth ? dsvFree_ : rtvFree_;
+            if (!free.empty())
+            {
+                t->view = free.back();
+                free.pop_back();
+            }
+            else
+            {
+                if (next >= kHostTargetViews)
+                    Fatal("GPU: more than {} host render targets at once", kHostTargetViews);
+                t->view = next++;
+            }
             if (depth)
             {
                 D3D12_DEPTH_STENCIL_VIEW_DESC v = {};
@@ -2890,10 +2929,11 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
             const uint32_t pitchTiles64 = (pitch * (msaa == 2 ? 2 : 1) * 2 + 79) / 80;
             std::memcpy(&output.pad[0], &pitchTiles64, 4);
 
-            // Record. A draw needs at most two texture and two sampler tables plus one untile view per texture level;
-            // when the descriptor rings cannot hold them, the recorded work is finished first (the rings restart once
-            // the GPU is idle). Textures are untiled on the GPU in stream order, so resolves need no wait here.
-            if (srvNext_ + 2 * kTableSize * (1 + kTextureMaxLevels) + 16 > kSrvHeapSize ||
+            // Record. A draw needs at most two texture and two sampler tables plus one untile view per texture level and
+            // face (a cube: six), and the host targets' views (TargetSrvs, two each, a few per draw); when the descriptor
+            // rings cannot hold them, the recorded work is finished first (the rings restart once the GPU is idle).
+            // Textures are untiled on the GPU in stream order, so resolves need no wait here.
+            if (srvNext_ + 2 * kTableSize * (1 + 6 * kTextureMaxLevels) + 64 > kSrvHeapSize ||
                 samplerNext_ + 2 * kTableSize > kSamplerHeapSize)
                 Sync(SyncReason::kDescriptors);
             HostTarget* colorTarget = nullptr;

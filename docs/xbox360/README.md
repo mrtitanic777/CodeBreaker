@@ -21,7 +21,7 @@ order with their state, and what is decided and what is still open.
 [Decided and open](#decided-and-open) · [Status](#status) · [Research](#research)
 
 The other pages of this folder go deeper: [Games](games.md) (recompiling a game), [Recompiler](recompiler.md) (the recompiler's
-design and proofs), [Runtime](runtime.md) (the runtime contract and the runtime in CodeBreaker), [XEX files](xex.md) (executables), [STFS packages](stfs.md) (packages),
+design and proofs), [Runtime](runtime.md) (the runtime contract and the runtime in CodeBreaker), [Native services](native-services.md) (the plan to run games on NativeDash's services and native libraries), [XEX files](xex.md) (executables), [STFS packages](stfs.md) (packages),
 [NAND](nand.md) (NAND images and the PicoFlasher) and [Toolchain](toolchain.md) (how the console's compiler works, as the PowerPC lane
 uses it).
 
