@@ -1202,6 +1202,11 @@ TypeP Writer::type_of(Node* n) {
         const TypeP lt = type_of(b->left);
         if (lt && is_ptr(lt) && std::get<ir::PtrType>(lt->body).to && !std::holds_alternative<ir::VoidType>(std::get<ir::PtrType>(lt->body).to->body)) {
             const TypeP rt = type_of(b->right);
+            Node* r = b->right;
+            while (const auto* c = ir::get<ir::Cast>(r)) r = c->x;
+            while (const auto* p = ir::get<ir::Paren>(r)) r = p->x;
+            // (a sum the program keeps as a number of a pointer and a number that is no constant: the writer gives it as the number it is)
+            if (b->op == "+" && !c_mode_ && n->type && is_prim(n->type) && !is_ptr(n->type) && !ir::is<ir::Lit>(r) && rt && is_prim(rt) && !is_ptr(rt)) return n->type;
             if (!(rt && is_ptr(rt))) return lt;
         }
         if (lt && is_prim(lt) && !is_ptr(lt) && !std::holds_alternative<ir::VoidType>(lt->body)) {   // (a number moved by a number is a number, whatever the engine says the sum is)
@@ -1450,7 +1455,15 @@ std::string Writer::expr_inner(Node* e, int& prec) {
             }
         }
         if (!c_mode_ && b->op == "+" && e->type && (is_prim(e->type) || is_scalar_class(e->type)) && !is_ptr(e->type)) {   // (a sum the program keeps as a number: an address in it is the number it is, not a pointer stepped by its type's size)
-            const auto addressy = [&](Node* x) { return !class_pointed_to(type_of(x)).empty(); };   // (an object's address; a word's pointer stays one, stepped as the program reads through it)
+            const auto lit = [](Node* x) { while (const auto* c = ir::get<ir::Cast>(x)) x = c->x; while (const auto* p = ir::get<ir::Paren>(x)) x = p->x; return ir::is<ir::Lit>(x); };
+            // (an object's address; or any pointer added to a number that is no constant -- a word's pointer moved by an offset stays one, stepped as the program reads through it)
+            const auto addressy = [&](Node* x) {
+                const TypeP t = type_of(x);
+                if (!class_pointed_to(t).empty()) return true;
+                Node* other = x == b->left ? b->right : b->left;
+                const TypeP ot = type_of(other);
+                return t && is_ptr(t) && !lit(other) && ot && is_prim(ot) && !is_ptr(ot);
+            };
             if (addressy(b->left) || addressy(b->right))
                 return (addressy(b->left) ? "cb_num(" + expr(b->left) + ")" : expr(b->left, prec)) + " + " + (addressy(b->right) ? "cb_num(" + expr(b->right) + ")" : expr(b->right, prec + 1));
         }
