@@ -112,6 +112,7 @@ Set them the same way in the runs you compare.
 | `MC2INV_UNSIGNED` | flag | Early C: write compares as unsigned |
 | `MC_NO_NETWORK` | flag | The game runtime opens no network (the name it had before CodeBreaker) *(game runtime)* |
 | `NATIVE_DASH_HOST_WINDOW` | text | Game runtime: the window handle the dashboard hosts the title in *(game runtime)* |
+| `NATIVE_DASH_JOIN_FRIEND` | text | Game runtime: "<user>:<friend's XUID>" (hex): the title was started from a friend's Join Session and joins it once that user is on LIVE *(game runtime)* |
 | `NATIVE_DASH_LIVE_KEY` | text | Game runtime: the dashboard's Xbox LIVE console key *(game runtime)* |
 | `NATIVE_DASH_LIVE_SERVER` | text | Game runtime: the dashboard's Xbox LIVE server address *(game runtime)* |
 | `NATIVE_DASH_ONLINE_XUIDS` | list | Game runtime: the profiles that are signed in to LIVE *(game runtime)* |
@@ -462,6 +463,7 @@ Read only by tests and test harnesses: opt-in proofs, golden updates, sample fol
 | `GITHUB_ACTIONS` | flag | Set by GitHub's runners; tests that need a corpus are not expected there *(tests)* |
 | `JRT_GC_STRESS` | flag | Programs translated from Java: collect garbage at every allocation (the translator tests set it to catch a block freed too early) *(tests)* |
 | `LIVE_VOICE_TONE` | number | Game runtime: a test tone (Hz) sent as LIVE voice *(game runtime)* |
+| `NATIVE_DASH_VOICE_SILENT` | flag | Game runtime: the dashboard's test switch: voice chat plays nothing (set at all, it is on) *(game runtime)* |
 | `PPC_SOFT_FMA` | flag | A recompiled title computes fused multiply-adds in software even where the processor has FMA3 (the runtime's ppc_context.h; tests) *(game runtime)* |
 
 ## These are the system's own

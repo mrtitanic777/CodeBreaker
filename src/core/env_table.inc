@@ -158,11 +158,13 @@
 {"NATIVE_DASH_LIVE_SERVER", T, R, "Game runtime: the dashboard's Xbox LIVE server address", "runtime"},
 {"NATIVE_DASH_LIVE_KEY", T, R, "Game runtime: the dashboard's Xbox LIVE console key", "runtime"},
 {"NATIVE_DASH_ONLINE_XUIDS", L, R, "Game runtime: the profiles that are signed in to LIVE", "runtime"},
+{"NATIVE_DASH_JOIN_FRIEND", T, R, "Game runtime: \"<user>:<friend's XUID>\" (hex): the title was started from a friend's Join Session and joins it once that user is on LIVE", "runtime"},
 {"XBOX360RECOMP_DASH_RELAUNCH", T, R, "Game runtime: set by the dashboard when it starts a title again; the title does not start a second dashboard", "runtime"},
 {"XBOX360RECOMP_HOST_WINDOW", T, R, "Game runtime: the window the dashboard hosts a title in (the transition module)", "runtime"},
 {"XBOX360RECOMP_READY_EVENT", T, R, "Game runtime: the name of the event the title sets when its first frame is ready", "runtime"},
 {"LIVE_VOICE_TONE", N, X, "Game runtime: a test tone (Hz) sent as LIVE voice", "runtime"},
 {"LIVE_VOICE_DUMP", P, D, "Game runtime: a file the received LIVE voice is written to", "runtime"},
+{"NATIVE_DASH_VOICE_SILENT", F, X, "Game runtime: the dashboard's test switch: voice chat plays nothing (set at all, it is on)", "runtime"},
 
 // ===== diagnostics: more output (logs, traces, dumps, kept files); the results are the same =============================
 {"CB_LOG", T, D, "Log level (error, warn, info, debug, trace); the game runtime: the log file"},
