@@ -49,11 +49,11 @@ namespace gpu
     };
     static_assert(sizeof(PresentConstants) == 80 + 1024 + 1536);
 
-    // Fills the ov* fields of `constants` for XAM's overlay (overlay = 2); stops on a format not implemented.
+    // Fills the ov* fields of `constants` for XAM's overlay (overlay = 2); an overlay it does not read is left out.
     void SetGuestOverlay(PresentConstants& constants, const GuestOverlay& overlay);
 
     // Decodes fetch constant 0 and DC_LUTA_* for a swap of `frontBuffer` (physical), `width` x `height` (VdSwap's
-    // values). Stops with a message for anything not implemented.
+    // values). A front buffer it does not read is shown as the usual one (gpu::Unsupported).
     PresentConstants DecodePresent(uint32_t frontBuffer, uint32_t width, uint32_t height, const DisplayGamma& gamma);
     // One line describing fetch constant 0 as presented (for the log).
     std::string DescribePresent(const PresentConstants& constants);

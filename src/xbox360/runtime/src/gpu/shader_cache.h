@@ -38,8 +38,8 @@ namespace gpu
         std::vector<SamplerBinding> samplers;
     };
 
-    // `shader` translated with `options` (shader_translator.h), compiled on first use and cached. A compile failure is
-    // fatal (the HLSL is dumped next to the shader dumps). The reference stays valid for the process lifetime.
+    // `shader` translated with `options` (shader_translator.h), compiled on first use and cached. A shader that does not
+    // translate or compile has no bytecode (logged; the HLSL is dumped next to the shader dumps), and draws skip it. The reference stays valid for the process lifetime.
     const HostShader& CompiledShader(const Shader& shader, const TranslationOptions& options);
     // Non-blocking: the compiled shader if it is ready, else nullptr (it is queued for the compile workers; the draw
     // that needs it is skipped meanwhile). CB_ASYNC_SHADERS=0: compiles at once, never nullptr (pixel-exact tests).

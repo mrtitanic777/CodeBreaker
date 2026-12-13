@@ -234,6 +234,7 @@ Logs, traces, dumps and kept scratch files.
 | `CB_GPU_DRAW_TIMES` | number | Game runtime: time each draw of this frame *(game runtime)* |
 | `CB_GPU_DUMP_SHADERS` | text | Game runtime: write the shaders to this folder (1: analysis/shaders) *(game runtime)* |
 | `CB_GPU_STATS` | flag | Game runtime: GPU statistics at the end of each frame *(game runtime)* |
+| `CB_GPU_STRICT` | flag | Game runtime: stop on a GPU case not implemented, instead of logging it once and leaving out that draw, resolve, packet or overlay *(game runtime)* |
 | `CB_GPU_TRACE` | text | Game runtime: trace the draws of frames <first>-<last> *(game runtime)* |
 | `CB_HOST_LOG` | number | Game runtime: log what the host renderer does in this frame *(game runtime)* |
 | `CB_INVERT_DEBUG` | flag | Invert: say what Microsoft C 6 said when a function does not compile |

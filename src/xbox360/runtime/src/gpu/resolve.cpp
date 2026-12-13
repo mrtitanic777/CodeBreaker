@@ -216,16 +216,25 @@ namespace gpu
         info.destInfo = Reg(0x231B);
         const uint32_t command = (control >> 20) & 3;
         if (command >= 2)
-            Fatal("GPU: resolve copy command {} ({}) is not implemented (RB_COPY_CONTROL {:08X})", command,
+        {
+            Unsupported("resolve copy command {} ({}; RB_COPY_CONTROL {:08X}); the resolve is left out", command,
                   command == 2 ? "1_1_1_1 compare" : "NULL", control);
+            return ResolveInfo{};
+        }
 
         // Rectangle (07 §4): three vertices in vertex fetch constant 0, written by the CPU.
         const uint32_t fetch0 = Reg(0x4800), fetch1 = Reg(0x4801);
         if ((fetch0 & 3) != 3 || ((fetch1 >> 2) & 0xFFFFFF) != 6)
-            Fatal("GPU: resolve without a 6-dword vertex fetch constant 0 ({:08X} {:08X})", fetch0, fetch1);
+        {
+            Unsupported("resolve without a 6-dword vertex fetch constant 0 ({:08X} {:08X}); the resolve is left out", fetch0, fetch1);
+            return ResolveInfo{};
+        }
         const uint32_t vertexAddress = fetch0 & 0xFFFFFFFCu;
         if (vertexAddress + 24 > guest::kPhysicalSize)
-            Fatal("GPU: resolve vertices at {:08X} are outside physical memory", vertexAddress);
+        {
+            Unsupported("resolve vertices at {:08X} outside physical memory; the resolve is left out", vertexAddress);
+            return ResolveInfo{};
+        }
         const uint8_t* vertices = guest::g_memory.Translate(guest::kPhysicalWindow64k + vertexAddress);
         const float half = (Reg(0x2302) & 1) == 0 ? 0.5f : 0.0f; // PA_SU_VTX_CNTL.PixCenter ZERO: undo D3D's -0.5
         int32_t fixed[6];
@@ -283,7 +292,10 @@ namespace gpu
         y1 = (y1 + 7) & ~7;
         const uint32_t surfaceInfo = Reg(0x2000), pitch = surfaceInfo & 0x3FFF, msaa = (surfaceInfo >> 16) & 3;
         if (msaa == 3)
-            Fatal("GPU: resolve with RB_SURFACE_INFO MsaaSamples 3 (undefined, {:08X})", surfaceInfo);
+        {
+            Unsupported("resolve with RB_SURFACE_INFO MsaaSamples 3 (undefined, {:08X}); the resolve is left out", surfaceInfo);
+            return ResolveInfo{};
+        }
         const int32_t pitch8 = int32_t(pitch & ~7u);
         x0 = std::min(x0, pitch8);
         x1 = std::min(x1, pitch8);
@@ -301,7 +313,10 @@ namespace gpu
         // Source surface (07 §5.1).
         const uint32_t select = control & 7;
         if (select > 4)
-            Fatal("GPU: resolve copy_src_select {} is undefined (RB_COPY_CONTROL {:08X})", select, control);
+        {
+            Unsupported("resolve copy_src_select {} is undefined (RB_COPY_CONTROL {:08X}); the resolve is left out", select, control);
+            return ResolveInfo{};
+        }
         info.sourceSelect = select;
         const bool depth = select == 4;
         const uint32_t pitchTiles = (pitch * (msaa == 2 ? 2 : 1) + 79) / 80;
@@ -317,8 +332,11 @@ namespace gpu
             if (sourceFormat == 10) // 2_10_10_10_AS_10_10_10_10
                 sourceFormat = 2;
             if (!OutputMergerSupportsColorFormat(sourceFormat))
-                Fatal("GPU: resolve from render target {} format {} ({}) is not implemented", select, sourceFormat,
+            {
+                Unsupported("resolve from render target {} format {} ({}); the resolve is left out", select, sourceFormat,
                       EdramColorFormatName(sourceFormat));
+                return ResolveInfo{};
+            }
         }
 
         // Copy (07 §6, §7).
@@ -331,10 +349,16 @@ namespace gpu
         const uint32_t endian = destInfo & 7, array = (destInfo >> 3) & 1, destFormat = (destInfo >> 7) & 0x3F;
         const uint32_t number = (destInfo >> 13) & 7;
         if (array)
-            Fatal("GPU: resolve to a 3D slice is not implemented (RB_COPY_DEST_INFO {:08X})", destInfo);
+        {
+            Unsupported("resolve to a 3D slice (RB_COPY_DEST_INFO {:08X}); the resolve is left out", destInfo);
+            return ResolveInfo{};
+        }
         if (endian > 3)
-            Fatal("GPU: resolve with endian {} (8in64/8in128) to a 32bpp format is not implemented ({:08X})", endian,
+        {
+            Unsupported("resolve with endian {} (8in64/8in128) to a 32bpp format ({:08X}); the resolve is left out", endian,
                   destInfo);
+            return ResolveInfo{};
+        }
         key.endian = endian;
         if (depth)
         {
@@ -346,10 +370,16 @@ namespace gpu
         {
             PackLayout layout;
             if (!DestLayout(destFormat, layout))
-                Fatal("GPU: resolve to texture format {} is not implemented (RB_COPY_DEST_INFO {:08X})", destFormat, destInfo);
+            {
+                Unsupported("resolve to texture format {} (RB_COPY_DEST_INFO {:08X}); the resolve is left out", destFormat, destInfo);
+                return ResolveInfo{};
+            }
             if (layout.float32 || layout.half4 || layout.half2 ? number != 7 : number > 3)
-                Fatal("GPU: resolve to texture format {} with number format {} is not implemented ({:08X})", destFormat,
+            {
+                Unsupported("resolve to texture format {} with number format {} ({:08X}); the resolve is left out", destFormat,
                       number, destInfo);
+                return ResolveInfo{};
+            }
             key.destFormat = destFormat;
             key.destNumber = number;
             key.swap = (destInfo >> 24) & 1;
@@ -375,9 +405,16 @@ namespace gpu
         ResolveExtent(c, info.extentStart, info.extentEnd,
                       !depth && destFormat == 32 ? 3 : !depth && destFormat == 2 ? 0 : sixteen ? 1 : 2);
         if (c.destBase & 0xFFFu)
-            Fatal("GPU: resolve destination {:08X} is not 4 KiB aligned", c.destBase);
+        {
+            Unsupported("resolve destination {:08X} not 4 KiB aligned; the resolve is left out", c.destBase);
+            return ResolveInfo{};
+        }
         if (uint64_t(info.extentEnd) > guest::kPhysicalSize || info.extentEnd < info.extentStart)
-            Fatal("GPU: resolve destination {:08X}-{:08X} is outside physical memory", info.extentStart, info.extentEnd);
+        {
+            Unsupported("resolve destination {:08X}-{:08X} outside physical memory; the resolve is left out", info.extentStart,
+                  info.extentEnd);
+            return ResolveInfo{};
+        }
         info.copy = true;
 
         // Clears of the same rectangle after the copy (07 §9).
@@ -394,8 +431,8 @@ namespace gpu
         {
             info.clearColor = true;
             if (!wideSource && Reg(0x231F) != Reg(0x231E))
-                Fatal("GPU: 32bpp resolve clear with RB_COLOR_CLEAR {:08X} != RB_COLOR_CLEAR_LO {:08X}", Reg(0x231E),
-                      Reg(0x231F));
+                Unsupported("32bpp resolve clear with RB_COLOR_CLEAR {:08X} != RB_COLOR_CLEAR_LO {:08X}; cleared to RB_COLOR_CLEAR",
+                      Reg(0x231E), Reg(0x231F));
             clear(info.colorClear, sourceBase, false, Reg(0x231E), Reg(0x231F), wideSource);
         }
         return info;

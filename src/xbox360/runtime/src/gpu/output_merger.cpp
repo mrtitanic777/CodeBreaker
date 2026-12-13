@@ -3,6 +3,7 @@
 //.
 
 #include "gpu/output_merger.h"
+#include "gpu/gpu.h"
 
 #include "log.h"
 
@@ -78,8 +79,8 @@ uint xe_f7e3_encode(float v)
             auto one = [&](const std::string& v) { return std::format("xe_om_one_minus({})", v); };
             if (IsFixed16(format) && (factor == 6 || factor == 7 || factor == 10 || factor == 11 || factor == 16 ||
                                       (alpha && (factor == 4 || factor == 5 || factor == 8 || factor == 9))))
-                Fatal("GPU: blend factor {} reads alpha of a 16_16 render target, which the XDK documents as "
-                      "undefined", factor);
+                Unsupported("blend factor {} reads alpha of a 16_16 render target, which the XDK documents as undefined; "
+                      "blended with what the shader and target hold", factor);
             switch (factor)
             {
             case 0: return "";                                   // ZERO: the operand is skipped
@@ -98,7 +99,8 @@ uint xe_f7e3_encode(float v)
             case 15: return alpha ? one("k.w") : one("k.www");
             case 16: return alpha ? "1.0" : "xe_om_min(src.w, xe_om_one_minus(dst.w)).xxx";
             default:
-                Fatal("GPU: blend factor {} is undefined (RB_BLENDCONTROL)", factor);
+                Unsupported("blend factor {} is undefined (RB_BLENDCONTROL); blended as ONE", factor);
+                return alpha ? "1.0" : "float3(1.0, 1.0, 1.0)";
             }
         }
 
@@ -112,7 +114,10 @@ uint xe_f7e3_encode(float v)
             if (op == 2 || op == 3) // MIN/MAX ignore the factors (D3D9 semantics, 01b §2)
                 return std::format("    r.{} = xe_om_{}(src.{}, dst.{});\n", c, op == 2 ? "min" : "max", c, c);
             if (op > 4)
-                Fatal("GPU: blend op {} is undefined (RB_BLENDCONTROL)", op);
+            {
+                Unsupported("blend op {} is undefined (RB_BLENDCONTROL); blended as ADD", op);
+                op = 0;
+            }
             auto term = [&](const char* operand, uint32_t factor) -> std::string {
                 const std::string f = Factor(factor, alpha, format);
                 if (f.empty())

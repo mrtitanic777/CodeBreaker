@@ -293,7 +293,10 @@ namespace gpu
             case reg::kDcLutSeqColor:
             {
                 if (pwlMode)
-                    Fatal("GPU: DC_LUT_SEQ_COLOR written in PWL mode (value {:08X})", value);
+                {
+                    Unsupported("DC_LUT_SEQ_COLOR written in PWL mode (value {:08X}); ignored", value);
+                    break;
+                }
                 const uint32_t component = g_gammaComponent; // 0 red, 1 green, 2 blue
                 if ((enable >> (2 - component)) & 1)
                 {
@@ -309,7 +312,10 @@ namespace gpu
             case reg::kDcLutPwlData:
             {
                 if (!pwlMode)
-                    Fatal("GPU: DC_LUT_PWL_DATA written in 256-entry table mode (value {:08X})", value);
+                {
+                    Unsupported("DC_LUT_PWL_DATA written in 256-entry table mode (value {:08X}); ignored", value);
+                    break;
+                }
                 const uint32_t component = g_gammaComponent, entry = rwIndex & 0x7F;
                 if ((enable >> (2 - component)) & 1)
                 {
@@ -323,7 +329,10 @@ namespace gpu
             case reg::kDcLut30Color:
             {
                 if (pwlMode)
-                    Fatal("GPU: DC_LUT_30_COLOR written in PWL mode (value {:08X})", value);
+                {
+                    Unsupported("DC_LUT_30_COLOR written in PWL mode (value {:08X}); ignored", value);
+                    break;
+                }
                 uint32_t& entry = g_gamma.table[rwIndex & 0xFF];
                 for (uint32_t c = 0; c < 3; c++) // bit c of the mask enables bits 10c..10c+9 (blue, green, red)
                     if ((enable >> c) & 1)
@@ -505,7 +514,9 @@ namespace gpu
             case 2: return 0x4900; // bool
             case 3: return 0x4908; // loop
             case 4: return 0x2000; // registers
-            default: Fatal("SET_CONSTANT type {} is not implemented", type);
+            default:
+                Unsupported("SET_CONSTANT / LOAD_ALU_CONSTANT of constant type {}; the packet is left out", type);
+                return UINT32_MAX;
             }
         }
 
@@ -537,7 +548,7 @@ namespace gpu
             if (startSize & 0xF000C000)
                 Fatal("GPU: {} {:08X} size dword {:08X} sets reserved bits", packet, addressType, startSize);
             if (start != 0)
-                Fatal("GPU: {} {:08X} with instruction-memory start {} is not implemented ({:08X})", packet, addressType,
+                Unsupported("{} {:08X} with instruction-memory start {} ({:08X}); loaded as if at 0", packet, addressType,
                       start, startSize);
             return size;
         }
@@ -549,7 +560,7 @@ namespace gpu
             {
             case 0: g_vertexShader = LoadShader(ucode::Stage::kVertex, std::move(words)); break;
             case 1: g_pixelShader = LoadShader(ucode::Stage::kPixel, std::move(words)); break;
-            default: Fatal("GPU: {} of shader type {} (GPULOADTYPE_SHARED) is not implemented", packet, type);
+            default: Unsupported("{} of shader type {} (GPULOADTYPE_SHARED); the shader is not loaded", packet, type);
             }
         }
 
@@ -700,7 +711,10 @@ namespace gpu
                     WriteRegister(reg::kVgtDmaSize, draw.dmaSize);
                 }
                 else if (source != 2)
-                    Fatal("GPU: DRAW_INDX with index source {} (initiator {:08X}) is not implemented", source, draw.initiator);
+                {
+                    Unsupported("DRAW_INDX with index source {} (initiator {:08X}); the draw is left out", source, draw.initiator);
+                    break;
+                }
                 WriteRegister(reg::kVgtDrawInitiator, draw.initiator);
                 IssueDraw(draw);
                 break;
@@ -711,7 +725,10 @@ namespace gpu
                 const uint32_t source = (draw.initiator >> 6) & 3;
                 // TU46's D3D only emits auto-index DRAW_INDX_2 (02 §5.11); the packing of inline indices is unverified.
                 if (source != 2)
-                    Fatal("GPU: DRAW_INDX_2 with index source {} (initiator {:08X}) is not implemented", source, draw.initiator);
+                {
+                    Unsupported("DRAW_INDX_2 with index source {} (initiator {:08X}); the draw is left out", source, draw.initiator);
+                    break;
+                }
                 WriteRegister(reg::kVgtDrawInitiator, draw.initiator);
                 IssueDraw(draw);
                 break;
@@ -844,7 +861,10 @@ namespace gpu
             case 0x2D: // SET_CONSTANT
             {
                 const uint32_t header = s.Read();
-                const uint32_t base = ConstantBase((header >> 16) & 0xFF) + (header & 0x7FF);
+                const uint32_t block = ConstantBase((header >> 16) & 0xFF);
+                if (block == UINT32_MAX)
+                    break;
+                const uint32_t base = block + (header & 0x7FF);
                 for (uint32_t i = 0; s.pos < end; i++)
                     WriteRegister(base + i, s.Read());
                 break;
@@ -860,7 +880,10 @@ namespace gpu
             case 0x2F: // LOAD_ALU_CONSTANT
             {
                 const uint32_t address = s.Read() & 0x3FFFFFFF, header = s.Read(), size = s.Read() & 0xFFF;
-                const uint32_t base = ConstantBase((header >> 16) & 0xFF) + (header & 0x7FF);
+                const uint32_t block = ConstantBase((header >> 16) & 0xFF);
+                if (block == UINT32_MAX)
+                    break;
+                const uint32_t base = block + (header & 0x7FF);
                 for (uint32_t i = 0; i < size; i++)
                     WriteRegister(base + i, ReadBE(address + i * 4));
                 break;
@@ -975,7 +998,8 @@ namespace gpu
                 break;
             }
             default:
-                Fatal("GPU: PM4 type-3 opcode {:02X} ({} dwords) is not implemented", opcode, count);
+                Unsupported("PM4 type-3 opcode {:02X} ({} dwords); the packet is left out", opcode, count);
+                break;
             }
             if (s.pos > end)
                 Fatal("GPU: opcode {:02X} read past its {}-dword payload", opcode, count);
@@ -1185,6 +1209,27 @@ namespace gpu
     uint64_t ConstantVersion(ConstantBlock block)
     {
         return g_constantVersions[size_t(block)];
+    }
+
+    void UnsupportedCase(std::string_view kind, const std::string& detail)
+    {
+        static const bool strict = [] {
+            const char* v = std::getenv("CB_GPU_STRICT");
+            return v && v[0] == '1';
+        }();
+        if (strict)
+            Fatal("GPU: {}", detail);
+        static std::mutex mutex;
+        static std::map<std::string, uint64_t, std::less<>> seen;
+        std::lock_guard lock(mutex);
+        auto it = seen.find(kind);
+        if (it == seen.end())
+        {
+            seen.emplace(std::string(kind), 1);
+            Log("GPU: not implemented, left out: {}", detail);
+        }
+        else if (++it->second == 1000)
+            Log("GPU: left out 1000 times: {}", detail);
     }
 
     std::string DescribeCommandProcessor()

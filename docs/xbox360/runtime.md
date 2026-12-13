@@ -182,13 +182,16 @@ decided that day that it goes public, whole. The clean-up list of that time:
 
 ### 2.3 Gaps against a complete runtime
 
-What CodeBreaker's runtime does not do yet, from its own "not implemented" reports, its README and the stub list. Each one stops
-the run with specifics today, so a game says what it needs.
+What CodeBreaker's runtime does not do yet, from its own "not implemented" reports, its README and the stub list. A GPU case a
+game uses is logged once with specifics (`GPU: not implemented, left out: ...`) and left out: that draw, resolve, PM4 packet or
+overlay, a shader that does not translate (its draws), a sampler or blend setting (the nearest defined one), a front buffer it
+cannot read (shown as the usual `k_8_8_8_8` one). `CB_GPU_STRICT=1` stops the run there instead, for development. The other
+gaps still stop the run with specifics, so a game says what it needs.
 
 | Area | Gap |
 |---|---|
 | Kernel / XAM | About 1,450 named exports are stubs. Most games need a few dozen of them; the list grows game by game (`--check` prints each one) |
-| GPU: textures | Implemented: 2D `k_8`, `k_8_8`, `k_8_8_8_8`, `k_16_16`, packed 16-bit, DXT, `k_24_8`, the float formats. Missing: every other format (for example the `k_2_10_10_10` and `k_10_11_11` families and the newer block formats); anything else stops the renderer with its name |
+| GPU: textures | Implemented: 2D `k_8`, `k_8_8`, `k_8_8_8_8`, `k_16_16`, packed 16-bit, DXT, `k_24_8`, the float formats. Missing: every other format (for example the `k_2_10_10_10` and `k_10_11_11` families and the newer block formats); anything else is logged with its name and samples a 1x1 magenta placeholder |
 | GPU: resolves | 3D destinations, formats below or above 32 bits a pixel, float packs, some endian modes |
 | GPU: present | Front-buffer formats other than `k_8_8_8_8` and `k_2_10_10_10` |
 | GPU: draws | Some primitive types and tessellation modes, memexport, vertex textures in some cases, a few PM4 packets |

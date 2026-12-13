@@ -1,7 +1,9 @@
 #pragma once
 
 #include <cstdint>
+#include <format>
 #include <string>
+#include <string_view>
 
 // Xenos GPU emulation, driven by the title's own (recompiled) Direct3D library.
 //
@@ -114,4 +116,15 @@ namespace gpu
     void EndRuntimeFrames();
     // The command processor's current packet (stall reports).
     std::string DescribeCommandProcessor();
+
+    // A case of the hardware the runtime does not implement (a format, mode or packet no tested title used). The
+    // caller leaves out what it cannot do (the draw, the resolve, the packet, the frame) and the title goes on: the
+    // case is logged the first time it comes (`kind` is the key, so a case seen again with other values is not
+    // logged again) and counted. CB_GPU_STRICT=1 stops instead (Fatal), to find cases in development.
+    void UnsupportedCase(std::string_view kind, const std::string& detail);
+    template<class... Args>
+    void Unsupported(std::format_string<Args...> fmt, Args&&... args)
+    {
+        UnsupportedCase(fmt.get(), std::format(fmt, std::forward<Args>(args)...));
+    }
 }
