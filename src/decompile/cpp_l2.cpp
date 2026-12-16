@@ -1039,6 +1039,25 @@ std::optional<std::pair<std::int64_t, TypeP>> Recoverer::this_offset(Node* lv, C
         return nm != nullptr && nm->sym && (nm->sym->name == pname || c.aliases.contains(nm->sym->name));
     };
     if (const auto* sel = ir::get<ir::Select>(lv)) {
+        // (`this[k].f`: a place k objects on, of the size the program's structure has -- Mandala's `this[1].field_0x14`)
+        if (const auto* ix = ir::get<ir::Index>(strip(sel->obj)); ix != nullptr && isthis(ix->arr) && sel->sym) {
+            const std::vector<Node*> idx = ir::statements(ix->index);
+            const auto* nm = ir::get<ir::Name>(strip(ix->arr));
+            const auto* pt = nm != nullptr && nm->sym ? ptr_of(nm->sym->type ? nm->sym->type : strip(ix->arr)->type) : nullptr;
+            const auto* r = pt != nullptr && pt->to ? std::get_if<ir::RecordType>(&pt->to->body) : nullptr;
+            const auto k = idx.size() == 1 ? int_of(idx[0]) : std::nullopt;
+            if (r != nullptr && r->size > 0 && k)
+                for (const ir::RecordField& f : r->fields)
+                    if (f.name == sel->sym->name) {
+                        const auto* sp = ptr_of(lv->type);
+                        return std::make_pair(*k * static_cast<std::int64_t>(r->size) + static_cast<std::int64_t>(f.offset), sp && sp->to ? sp->to : f.type);
+                    }
+            if (r != nullptr && r->size > 0 && k && sel->sym->name.starts_with("field_0x")) {   // (a place the structure does not list: its name says where)
+                char* end = nullptr;
+                const auto off = std::strtoll(sel->sym->name.c_str() + 8, &end, 16);
+                if (end != nullptr && *end == '\0') return std::make_pair(*k * static_cast<std::int64_t>(r->size) + off, lv->type ? lv->type : ir::class_type("xunknown4"));
+            }
+        }
         const auto* u = ir::get<ir::Unary>(strip(sel->obj));
         if (u != nullptr && u->op == "*" && isthis(u->x) && sel->sym) {
             const auto* nm = ir::get<ir::Name>(strip(u->x));
