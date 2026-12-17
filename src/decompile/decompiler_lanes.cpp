@@ -543,23 +543,46 @@ void lanes_x86_frame_helpers(describe::PeDescription& d, const std::map<Va, Libr
         argued.emplace("F\t" + hex(static_cast<std::int64_t>(va)) + "\t", sizes);
     }
     // (a function that is only `jmp target` takes what its target takes: `operator delete` is `jmp free`)
+    std::map<std::string, std::string> jumps_to;   // "F\t<va>\t" of a `jmp target` function -> "F\t<target>\t"
     for (const auto& [va, name] : d.names) {
         const auto code = image.read_rva(static_cast<std::uint64_t>(va) - image.header().image_base, 5);
         if (!code || code->size() < 5 || (*code)[0] != 0xE9) continue;
         const std::int32_t rel = static_cast<std::int32_t>((*code)[1] | ((*code)[2] << 8) | ((*code)[3] << 16) | (static_cast<std::uint32_t>((*code)[4]) << 24));
         const Va target = static_cast<Va>(static_cast<std::int64_t>(va) + 5 + rel);
+        jumps_to.emplace("F\t" + hex(static_cast<std::int64_t>(va)) + "\t", "F\t" + hex(static_cast<std::int64_t>(target)) + "\t");
         if (const auto t = argued.find("F\t" + hex(static_cast<std::int64_t>(target)) + "\t"); t != argued.end())
             argued.emplace("F\t" + hex(static_cast<std::int64_t>(va)) + "\t", t->second);
     }
-    if (renamed.empty() && argued.empty()) return;
     std::vector<std::string> lines;
     const std::string described = fs::read_text(d.path);
+    // (and its convention: no return of its own was seen, so the analysis gave it none, and its C read the target's ECX -- a thiscall
+    // method reached through `jmp` -- as an unset in_ECX)
+    std::map<std::string, std::string> tail_of;   // "F\t<va>\t" -> the line's fields after the name: pop, convention, result
+    for (const std::string_view l : text::lines(described))
+        if (l.starts_with("F\t")) {
+            const std::size_t key = l.find('\t', 2) + 1, name_end = l.find('\t', key);
+            if (key != 0 && name_end != std::string_view::npos) tail_of.emplace(std::string(l.substr(0, key)), std::string(l.substr(name_end)));
+        }
+    std::map<std::string, std::string> inherited;
+    for (const auto& [from, to] : jumps_to) {
+        const auto own = tail_of.find(from), its = tail_of.find(to);
+        if (own == tail_of.end() || its == tail_of.end()) continue;
+        const std::vector<std::string_view> mine = text::split(own->second, '\t'), theirs = text::split(its->second, '\t');
+        // (fields: "", pop, convention, ... -- its own says no convention, the target's says one)
+        if ((mine.size() < 3 || mine[2].empty()) && theirs.size() >= 3 && !theirs[2].empty()) inherited.emplace(from, its->second);
+    }
+    if (renamed.empty() && argued.empty() && inherited.empty()) return;
     for (const std::string_view l : text::lines(described)) {
         std::string line(l);
         if (line.starts_with("F\t"))
             if (const auto at = renamed.find(line.substr(0, line.find('\t', 2) + 1)); at != renamed.end()) {
                 const std::size_t name_end = line.find('\t', at->first.size());
                 line = at->first + at->second + (name_end == std::string::npos ? std::string() : line.substr(name_end));
+            }
+        if (line.starts_with("F\t"))
+            if (const auto at = inherited.find(line.substr(0, line.find('\t', 2) + 1)); at != inherited.end()) {
+                const std::size_t name_end = line.find('\t', at->first.size());
+                if (name_end != std::string::npos) line = line.substr(0, name_end) + at->second;
             }
         if (line.starts_with("F\t"))   // (cdecl -- the caller cleans -- and no prototype said yet: its arguments, the result left to the analysis)
             if (const auto at = argued.find(line.substr(0, line.find('\t', 2) + 1)); at != argued.end()) {
