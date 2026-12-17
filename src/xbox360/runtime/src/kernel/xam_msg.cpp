@@ -4,6 +4,7 @@
 // listed explicitly; anything else stops with the app and message ID so it can be researched rather than guessed.
 
 #include "log.h"
+#include "kernel/dash_live.h"
 #include "kernel/dash_xnet.h"
 #include "kernel/objects.h"
 #include "kernel/overlapped.h"
@@ -539,6 +540,24 @@ namespace
             std::lock_guard lock(seenMutex);
             if (seen.insert(message).second)
                 Log("XGI session message {:08X} ({} bytes): succeeds offline", message, length);
+            return kernel::kErrorSuccess;
+        }
+        if (app == kAppXgi && message == 0x000B0071)
+        {
+            // XUserAwardAvatarAssets (Minecraft's 0x822B4978: XMsgStartIORequest(0xFB, 0xB0071, { count,
+            // XUSER_AVATARASSET* { user index, award id } }, 8)): XAM's FUN_8190a3e8 -> FUN_819121d0 per user writes the
+            // award's avatar items into the profile. Inside Native Dashboard its XAM keeps them (kernel/dash_live.h
+            // AwardAvatarAsset, with the "Avatar award unlocked" toast); otherwise nothing is kept: success.
+            const uint32_t count = mem.Read32(buffer), assets = mem.Read32(buffer + 4);
+            for (uint32_t i = 0; i < count && assets; i++)
+            {
+                const uint32_t user = mem.Read32(assets + i * 8), award = mem.Read32(assets + i * 8 + 4);
+                if (kernel::dashlive::AwardsAvailable())
+                    Log("XUserAwardAvatarAssets: user {} award {}: {}", user, award,
+                        kernel::dashlive::AwardAvatarAsset(user, kernel::TitleId(), award));
+                else
+                    Log("XUserAwardAvatarAssets: user {} award {}: not kept (no dashboard XAM)", user, award);
+            }
             return kernel::kErrorSuccess;
         }
         if (app == kAppXgi && message == 0x000B0036)

@@ -41,4 +41,6 @@ namespace kernel::spa
     std::optional<std::u16string> FindString(uint16_t id);
     // The title's name (string 0x8000).
     std::u16string TitleName();
+    // An XEX resource by name (the SPA is the one named after the title ID, "%08X"); empty if absent.
+    std::span<const uint8_t> Resource(const std::string& name);
 }
