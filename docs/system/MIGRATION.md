@@ -14,7 +14,7 @@ C ABI at its edges (rule 4).
 | 1 | the driver model | `Core.dll` | Core loads a driver through `CbPlatform_LoadModule`, calls its `DriverEntry`, routes `Probe`, `OpenImage`, `ListSections`, `ReadBytes`, `ListFunctions` and `Close`; `\Drivers\<name>` objects; a test driver in Core's tests (done 2026-12-17: `CbDriver.h`, `CbCore_LoadDriver` / `OpenImage` / ..., `CodeBreaker drivers` and `open`) |
 | 2 | **NE** | `Formats.NE.dll` | `CodeBreaker open <file>` and `CodeBreaker namespace \Modules` show an NE module's segments, entry points and exports as `src/` reports them, on every NE file in `src/formats/testdata` and the Win95 corpus (started 2026-12-17: header, segments, entry table, both name tables; still to come: relocations, imports, resources, Windows 1.x boot images, the corpus comparison) |
 | 3 | **PE** | `Formats.PE.dll` | the same for PE: sections, imports, exports, resources, the functions `pe_functions` finds (started 2026-12-17: PE32 and PE32+ headers, sections, exports without forwarders, the entry point; still to come: imports, resources, `pe_functions`, the corpus comparison) |
-| 4 | **the x86 decompiler** | `Decompiler.x86.dll`, `Language.L2.dll`, `Language.C.dll` | a function of an NE or PE module decompiles to L2 as `\Modules\<name>\Functions\<VA>\Body`, and to C text the same as `src/` writes, on the decompile golden tests |
+| 4 | **the x86 decompiler** | `Decompiler.x86.dll`, `Language.L2.dll`, `Language.C.dll` | a function of an NE or PE module decompiles to L2 as `\Modules\<name>\Functions\<VA>\Body`, and to C text the same as `src/` writes, on the decompile golden tests. It reads instructions with CB's own disassembler (the SLEIGH reader), not Capstone (before it, 2026-12-17: 14 x86 description fixes found against Capstone on 11 million instructions, and the reader's detail: operands, registers read and written, immediate and displacement offsets; still to come: `src/`'s Capstone users moved to the reader, then Capstone deleted) |
 | 5+ | the rest, a lane at a time | see the map | each lane's own golden and behaviour tests pass from `system/` |
 
 NE goes first because it is small and well tested: `src/formats/ne.cpp` is 668 lines with a 309-line test,
@@ -54,7 +54,7 @@ parts are traced (by includes and callers) when that step starts, not guessed no
 | `sdk` | `CodeBreaker.lib` | the SDK's API moves behind `CodeBreaker.h` |
 | `app`, `ui` | shells: `CodeBreaker.exe`, `CodeBreaker.Mcp.exe`, `CodeBreaker.Board.exe` | commands, the MCP and HTTP servers, the board; each a program over `CodeBreaker.lib` |
 | `xbox360`, `xna` | `Formats.XEX.dll`, `Decompiler.PowerPC.dll`, and the Xbox 360 runtime | the runtime that recompiled programs link is not part of the system: its place is decided at its step |
-| `third_party` | `system/ThirdParty/<name>/` | nlohmann, simde, sqlite, unicorn, zlib (and Capstone): unmodified, with license and version, each wrapped by one component |
+| `third_party` | `system/ThirdParty/<name>/` | nlohmann, simde, sqlite, unicorn, zlib: unmodified (Capstone does not move: CB's own disassembler replaces it), with license and version, each wrapped by one component |
 
 New subsystem names (`Analysis.dll`, `Symbols.dll`, `Verify.dll`, ...) are proposals; each is fixed when its step
 starts and is then added to `DESIGN.md`.

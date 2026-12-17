@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1360" height="1120" viewBox="0 0 680 560" role="img" font-family="Segoe UI, Arial, sans-serif">
+<title>The layers of system/</title>
+<desc>Platform.dll at the bottom, then Core.dll, then the drivers and subsystems, then CodeBreaker.lib, then the shells. Teal is built, gray dashed is planned.</desc>
+<defs>
+<marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="#6b6b6b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker>
+<style>
+.title { font-size: 14px; font-weight: 600; fill: #1f1f1f; }
+.sub { font-size: 11.5px; fill: #3d3d3d; }
+.note { font-size: 11.5px; fill: #555555; }
+.heading { font-size: 16px; font-weight: 600; fill: #1f1f1f; }
+.arr { stroke: #6b6b6b; stroke-width: 1.2; fill: none; }
+.gray rect { fill: #f1efe8; stroke: #8a887f; }
+.teal rect { fill: #e1f5ee; stroke: #0f6e56; } .teal .title { fill: #085041; } .teal .sub { fill: #0f6e56; }
+.coral rect { fill: #faece7; stroke: #993c1d; } .coral .title { fill: #712b13; } .coral .sub { fill: #993c1d; }
+.purple rect { fill: #eeedfe; stroke: #534ab7; } .purple .title { fill: #3c3489; } .purple .sub { fill: #534ab7; }
+.red rect { fill: #fcebeb; stroke: #a32d2d; } .red .title { fill: #791f1f; } .red .sub { fill: #a32d2d; }
+</style></defs>
+<rect width="680" height="560" fill="#ffffff"/>
+<text class="heading" x="40" y="30" text-anchor="start">CodeBreaker as an NT-like system: each floor uses only the floors below it</text>
+<g class="teal"><rect x="40" y="50" width="300" height="56" rx="10" stroke-width="0.8"/><text class="title" x="190.0" y="68.0" text-anchor="middle" dominant-baseline="central">CodeBreaker.exe</text><text class="sub" x="190.0" y="88.0" text-anchor="middle" dominant-baseline="central">the shell: drivers, open, namespace</text></g>
+<g class="gray"><rect x="360" y="50" width="280" height="56" rx="10" stroke-width="0.8" stroke-dasharray="4 3"/><text class="title" x="500.0" y="68.0" text-anchor="middle" dominant-baseline="central">Other shells</text><text class="sub" x="500.0" y="88.0" text-anchor="middle" dominant-baseline="central">the Windows app, MCP server</text></g>
+<g class="teal"><rect x="40" y="130" width="600" height="56" rx="10" stroke-width="0.8"/><text class="title" x="340.0" y="148.0" text-anchor="middle" dominant-baseline="central">CodeBreaker.lib</text><text class="sub" x="340.0" y="168.0" text-anchor="middle" dominant-baseline="central">the SDK every program links</text></g>
+<g class="teal"><rect x="40" y="210" width="135" height="56" rx="10" stroke-width="0.8"/><text class="title" x="107.5" y="228.0" text-anchor="middle" dominant-baseline="central">Formats.NE.dll</text><text class="sub" x="107.5" y="248.0" text-anchor="middle" dominant-baseline="central">16-bit Windows</text></g>
+<g class="teal"><rect x="195" y="210" width="135" height="56" rx="10" stroke-width="0.8"/><text class="title" x="262.5" y="228.0" text-anchor="middle" dominant-baseline="central">Formats.PE.dll</text><text class="sub" x="262.5" y="248.0" text-anchor="middle" dominant-baseline="central">32/64-bit Windows</text></g>
+<g class="gray"><rect x="350" y="210" width="135" height="56" rx="10" stroke-width="0.8" stroke-dasharray="4 3"/><text class="title" x="417.5" y="228.0" text-anchor="middle" dominant-baseline="central">Formats.*.dll</text><text class="sub" x="417.5" y="248.0" text-anchor="middle" dominant-baseline="central">LE, MZ, consoles...</text></g>
+<g class="gray"><rect x="505" y="210" width="135" height="56" rx="10" stroke-width="0.8" stroke-dasharray="4 3"/><text class="title" x="572.5" y="228.0" text-anchor="middle" dominant-baseline="central">Decompiler.*</text><text class="sub" x="572.5" y="248.0" text-anchor="middle" dominant-baseline="central">subsystems over L2</text></g>
+<g class="teal"><rect x="40" y="290" width="600" height="56" rx="10" stroke-width="0.8"/><text class="title" x="340.0" y="308.0" text-anchor="middle" dominant-baseline="central">Core.dll</text><text class="sub" x="340.0" y="328.0" text-anchor="middle" dominant-baseline="central">the kernel: objects, handles, namespace, driver model</text></g>
+<g class="teal"><rect x="40" y="370" width="600" height="56" rx="10" stroke-width="0.8"/><text class="title" x="340.0" y="388.0" text-anchor="middle" dominant-baseline="central">Platform.dll</text><text class="sub" x="340.0" y="408.0" text-anchor="middle" dominant-baseline="central">the HAL: files, time, loading DLLs</text></g>
+<g class="gray"><rect x="40" y="450" width="600" height="56" rx="10" stroke-width="0.8"/><text class="title" x="340.0" y="478.0" text-anchor="middle" dominant-baseline="central">Windows (Linux later)</text></g>
+<g class="teal"><rect x="40" y="530" width="14" height="14" rx="3" stroke-width="0.8"/></g><text class="note" x="62" y="537" dominant-baseline="central">Built</text>
+<g class="gray"><rect x="132" y="530" width="14" height="14" rx="3" stroke-width="0.8" stroke-dasharray="3 2"/></g><text class="note" x="154" y="537" dominant-baseline="central">Planned</text>
+
+</svg>
