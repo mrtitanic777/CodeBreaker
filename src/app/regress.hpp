@@ -58,6 +58,9 @@ std::optional<Tier> tier_named(std::string_view name);
 // MINI.CAB's modules (<win95_boot>/mini/original), and Setup's own programs (<win95_boot>/setup/original), upper case.
 const std::vector<std::string>& all15_names();
 const std::vector<std::string>& setup_names();
+// Those of Setup's programs the setup and install tiers build from C, gated (the others are built as all assembly): each was proved by a
+// full install to the desktop with its C.
+const std::vector<std::string>& setup_c_names();
 
 // ---- what a run found --------------------------------------------------------------------------------------------------
 

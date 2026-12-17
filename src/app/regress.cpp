@@ -57,6 +57,12 @@ const std::vector<std::string>& setup_names() {
     return names;
 }
 
+const std::vector<std::string>& setup_c_names() {
+    // (2026-12-16: regress install passed twice with these three from C, the other four as assembly)
+    static const std::vector<std::string> names = {"SUEXPAND.DLL", "W95INF16.DLL", "SETUP.EXE"};
+    return names;
+}
+
 namespace {
 
 std::string seconds_text(std::chrono::seconds s) {
@@ -247,11 +253,11 @@ Report run(Tier tier, const Services& s, const Options& o) {
     build_set(all15_names(), s.mini_original, false, "MINI.CAB");
     if (tier == Tier::Setup || tier == Tier::Install) {
         std::vector<std::string> as_asm, as_c;
-        for (const std::string& n : setup_names()) (in_list(o.from_c, n) ? as_c : as_asm).push_back(n);
+        for (const std::string& n : setup_names()) (in_list(o.from_c, n) || in_list(setup_c_names(), n) ? as_c : as_asm).push_back(n);
         build_set(as_asm, s.setup_original, true, "Setup");
         if (!as_c.empty()) {
             build_set(as_c, s.setup_original, false, "Setup from C");
-            r.notes.push_back("built from C (with the gate), not all assembly: " + text::join(as_c, ", "));
+            r.notes.push_back("Setup's programs built from C (with the gate): " + text::join(as_c, ", "));
         }
     }
     if (o.only.empty()) {
@@ -560,7 +566,7 @@ cli::Command command(const config::Config& config) {
                     cli::Option{"--vms", "", "boots at once, 1 to 3 (default 1)", cli::Arg::Value, "N"},
                     cli::Option{"--only", "", "rebuild only these modules, the rest stay the originals (a look, not the regression)", cli::Arg::Value, "NAME,..."},
                     cli::Option{"--keep-built", "", "keep the built images in this folder", cli::Arg::Value, "DIR"},
-                    cli::Option{"--c", "", "setup, install: build these of Setup's programs from C, gated, instead of all assembly", cli::Arg::Value, "NAME,..."},
+                    cli::Option{"--c", "", "setup, install: build these of Setup's programs from C, gated, as well as SETUP.EXE, W95INF16.DLL and SUEXPAND.DLL", cli::Arg::Value, "NAME,..."},
                     cli::Option{"--tag", "", "the name the boots' screenshots are filed under (default regress)", cli::Arg::Value, "TAG"},
                     cli::Option{"--reuse", "", "a pass without booting when every input is byte-identical to a run that passed (also the setting regress_reuse)"},
                     cli::Option{"--cases", "", "slow: the cases file (default tests/regress/slow.json)", cli::Arg::Value, "FILE"},
@@ -569,7 +575,7 @@ cli::Command command(const config::Config& config) {
                    {},
                    "Verify",
                    "all15 rebuilds the 15 modules of Setup's MINI.CAB from source, puts them on Setup's CD and boots Windows 95 Setup in QEMU to the License "
-                   "page (PASS in every run). setup adds Setup's own seven 16-bit programs, rebuilt as assembly. install builds both sets and installs Windows 95 on them in "
+                   "page (PASS in every run). setup adds Setup's own seven 16-bit programs: SETUP.EXE, W95INF16.DLL and SUEXPAND.DLL from C (gated), the other four as all assembly (--c builds more of them from C). install builds both sets and installs Windows 95 on them in "
                    "QEMU to the desktop (the copy, the restart, FIX95CPU's disk, Windows finishing its setup; ten minutes or more a run on WHPX, an hour on TCG; the last screen of each stage is "
                    "kept under <state>/phase3/shots). slow runs the commands of the cases file. "
                    "At most 3 machines at once; only the machines this run started are stopped; the run's copies are deleted; nothing starts with under 30 GB "
