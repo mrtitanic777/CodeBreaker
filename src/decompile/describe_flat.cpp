@@ -313,11 +313,27 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
     for (Va va : functions) {
         std::optional<std::int64_t> pop;
         if (x86 && !x64) pop = knowledge.pe_function_pop(module, static_cast<std::uint32_t>(va - static_cast<Va>(header.image_base)));
-        const char* convention = conventions.thiscall.contains(va) && pop ? "\t__thiscall" : conventions.fastcall.contains(va) && pop ? "\t__fastcall" : "";
+        std::string regs_convention;   // (`__regs:eax,edi`, and `/N` stack words when its callers clean up and its code reads N)
+        if (const auto r = conventions.registers.find(va); r != conventions.registers.end() && pop) {
+            regs_convention = "\t__regs:";
+            for (std::size_t i = 0; i < r->second.size(); ++i) regs_convention += (i ? "," : "") + r->second[i];
+            if (*pop == 0) {
+                const auto a = conventions.cdecl_args.find(va);
+                regs_convention += "/" + std::to_string(a != conventions.cdecl_args.end() ? a->second : 0);
+            }
+        }
+        const char* convention = !regs_convention.empty() ? regs_convention.c_str() : conventions.thiscall.contains(va) && pop ? "\t__thiscall" : conventions.fastcall.contains(va) && pop ? "\t__fastcall" : "";
         // (a float result, `4f` or `8f`: in ST0 -- its callers read the x87 stack after the call, not EAX)
         const auto flt = conventions.floats.find(va);
         const std::string result = flt != conventions.floats.end() && pop ? std::format("{}\t{}f", *convention ? "" : "\t", flt->second) : "";
         lines.push_back(std::format("F\t{}\t{}\t{}{}{}", hx(va), out.names.at(va), pop ? *pop : -1, convention, result));
+        // (a function its callers clean up after: as many arguments as its code reads, said -- counted at each call from what the caller
+        // removes after it, a caller that cleans up late (`push eax / call f / test eax, eax / pop ecx`) called it with none)
+        if (const auto args = conventions.cdecl_args.find(va); args != conventions.cdecl_args.end() && pop && *pop == 0 && !*convention) {
+            std::string sizes;
+            for (std::int64_t i = 0; i < args->second; ++i) sizes += i ? ",4" : "4";
+            lines.push_back(std::format("P\t{}\t-\t{}", hx(va), sizes));
+        }
     }
     // An import by number is called by its real name when the module that exports it (or that module's definition file) gives
     // it one that is a C name nothing else here already has; how many bytes of arguments it takes is read from the export with

@@ -532,7 +532,7 @@ class Machine : public SleighArchitecture {
 // ST0 after the call, and as a four-byte EAX result every such read was an `extraout_ST0` nobody
 // set. (Ten bytes would not fit the model's output: it became a hidden pointer to the result.)
 void applyX86Proto(Machine& m, Funcdata* fd, const std::string& name, int pop, bool self = false,
-                   bool second = false, int float_result = 0) {
+                   bool second = false, int float_result = 0, const std::vector<std::string>& regs = {}, int stack = -1) {
   if (pop < 0) return;
   FuncProto& fp = fd->getFuncProto();
   PrototypePieces pieces;
@@ -558,6 +558,38 @@ void applyX86Proto(Machine& m, Funcdata* fd, const std::string& name, int pop, b
     pieces.innames.push_back("a" + std::to_string(i + 1));
   }
   fp.setPieces(pieces);
+  if (!regs.empty()) {
+    // a function compiled to take arguments in registers no model names (Visual C++'s whole-program code: its object in EDI, a
+    // count in EAX): those registers, then its stack arguments -- `ret N`'s, or as many as its code reads -- in their slots
+    std::vector<ParameterPieces> in;
+    std::vector<std::string> names;
+    for (const std::string& r : regs) {
+      std::string upper = r;
+      for (char& ch : upper) ch = (char)std::toupper((unsigned char)ch);
+      const VarnodeData& vd = m.translate->getRegister(upper);
+      ParameterPieces p;
+      p.addr = Address(vd.space, vd.offset);
+      p.type = m.types->getBase(4, TYPE_INT);
+      p.flags = 0;
+      in.push_back(p);
+      names.push_back("in_" + r);
+    }
+    const int words = pop > 0 ? pop / 4 : std::max(stack, 0);
+    for (int i = 0; i < words; ++i) {
+      ParameterPieces p;
+      p.addr = Address(m.getStackSpace(), (uintb)(4 + 4 * i));
+      p.type = m.types->getBase(4, TYPE_INT);
+      p.flags = 0;
+      in.push_back(p);
+      names.push_back("a" + std::to_string(i + 1));
+    }
+    fp.setCustomInputs(in, names);
+    fp.setExtraPop(4 + pop);
+    fp.setInputLock(true);
+    fp.setModelLock(true);
+    fp.setOutputLock(true);
+    return;
+  }
   // The stdcall model says only "the callee removes some bytes"; left at that, the analysis has
   // to solve for how many, and when it solves wrong every stack reference after the call is off
   // by four. We know the number: the return address plus the function's own `ret N`.
@@ -867,6 +899,16 @@ void setUp(Analysis& a, const Description& d) {
   }
   auto applyModel = [&](Funcdata* fd, const Fact& f) {
     if (f.model == "inline") { fd->getFuncProto().setInline(true); return; }
+    if (x86_32 && f.model.rfind("__regs:", 0) == 0) {   // (`__regs:eax,edi` -- and its stack words, `/2`, when its callers clean up)
+      std::string list = f.model.substr(7);
+      int stack = -1;
+      if (const size_t slash = list.find('/'); slash != std::string::npos) { stack = atoi(list.c_str() + slash + 1); list.resize(slash); }
+      std::vector<std::string> regs;
+      std::stringstream rs(list);
+      for (std::string r; std::getline(rs, r, ',');) if (!r.empty()) regs.push_back(r);
+      applyX86Proto(m, fd, f.name, f.pop, false, false, f.result_float ? f.result : 0, regs, stack);
+      return;
+    }
     if (x86_32) { applyX86Proto(m, fd, f.name, f.pop, f.model == "__thiscall" || f.model == "__fastcall",
                                 f.model == "__fastcall", f.result_float ? f.result : 0); return; }
     if (f.model.rfind("__lshift16", 0) == 0 && m.hasModel(f.model)) {

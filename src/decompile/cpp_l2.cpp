@@ -809,6 +809,49 @@ void Recoverer::assign_roles() {
         for (const Node* n : ir::walk(f.tree))
             if (const auto* c = ir::get<ir::Call>(n); c != nullptr && c->args.size() >= 2)
                 if (const auto v = callee(c->target)) given_more.insert(*v);
+    // (what some call is given memory `operator new` just returned: a constructor builds an object there, a destructor never runs on it --
+    // WinTwistApp's constructor, with exception handling and no return of its object the engine saw, was taken for its destructor, and
+    // WinMain's `new WinTwistApp` destroyed the memory and kept 0)
+    std::set<Va> built_on_new;
+    if (in_.identified != nullptr)
+        for (const Fn& f : fns_) {
+            std::set<std::string> fresh;
+            for (const Node* n : ir::walk(f.tree))
+                if (const auto* a = ir::get<ir::Assign>(n))
+                    if (const auto* c = ir::get<ir::Call>(strip(a->value)))
+                        if (const auto v = callee(c->target); v && in_.identified->contains(*v)) {
+                            const std::string& nm = in_.identified->at(*v);
+                            if (nm.starts_with("??2@") || nm.starts_with("??_U@"))
+                                if (const auto* t = ir::get<ir::Name>(strip(a->target)); t != nullptr && t->sym) fresh.insert(t->sym->name);
+                        }
+            if (fresh.empty()) continue;
+            for (const Node* n : ir::walk(f.tree))
+                if (const auto* c = ir::get<ir::Call>(n); c != nullptr && !c->args.empty()) {
+                    const Node* x = strip(c->args[0]);
+                    while (const auto* cs = ir::get<ir::Cast>(x)) x = strip(cs->x);
+                    if (const auto* nm = ir::get<ir::Name>(x); nm != nullptr && nm->sym && fresh.contains(nm->sym->name))
+                        if (const auto v = callee(c->target)) built_on_new.insert(*v);
+                }
+        }
+    // (and what a constructor calls on its own object, before anything else it is -- its base's constructor -- is one too, down the chain:
+    // SexyApp's, called by WinTwistApp's on its object, was taken for a destructor)
+    for (bool grew = true; grew;) {
+        grew = false;
+        for (const Fn& f : fns_) {
+            if (!built_on_new.contains(f.va)) continue;
+            const auto* m = ir::get<ir::MethodDecl>(f.tree);
+            const auto* p0 = m != nullptr && !m->params.empty() ? ir::get<ir::Param>(m->params[0]) : nullptr;
+            if (p0 == nullptr || !p0->sym) continue;
+            for (const Node* n : ir::walk(f.tree))
+                if (const auto* c = ir::get<ir::Call>(n); c != nullptr && !c->args.empty()) {
+                    const Node* x = strip(c->args[0]);
+                    while (const auto* cs = ir::get<ir::Cast>(x)) x = strip(cs->x);
+                    if (const auto* nm = ir::get<ir::Name>(x); nm != nullptr && nm->sym && nm->sym->name == p0->sym->name)
+                        if (const auto v = callee(c->target); v && fn_at_.contains(*v) && !fns_[fn_at_.at(*v)].stores.empty() && built_on_new.insert(*v).second)
+                            grew = true;
+                }
+        }
+    }
     for (Fn& f : fns_) {
         if (f.stores.empty() || (f.role != Role::Free && !(f.role == Role::Virtual))) continue;
         // an inlined wrapper: a virtual function with stores and the flag test is the destructor itself
@@ -847,7 +890,7 @@ void Recoverer::assign_roles() {
             }
             return false;
         }();
-        if ((wrapper || dtors.contains(f.va)) && !reads_more) {
+        if ((wrapper || dtors.contains(f.va)) && !reads_more && !built_on_new.contains(f.va)) {
             f.role = Role::Dtor;
             f.cls = first;
         } else if (f.role == Role::Free) {
@@ -862,7 +905,7 @@ void Recoverer::assign_roles() {
                     if (self == nullptr || !self->sym || is_name(e, self->sym->name)) returns_this = true;
                 }
             f.cls = last;
-            f.role = returns_this || reads_more || given_more.contains(f.va) ? Role::Ctor : Role::Dtor;   // (one given more than its object is built from it: a constructor whose return the engine did not see)
+            f.role = returns_this || reads_more || given_more.contains(f.va) || built_on_new.contains(f.va) ? Role::Ctor : Role::Dtor;   // (one given more than its object is built from it: a constructor whose return the engine did not see)
             if (f.role == Role::Dtor) f.cls = first;
         }
     }
@@ -3490,6 +3533,26 @@ Recovered Recoverer::run() {
         f.tree = ir::clone(*in_.arena, t->second);
         if (in_.texts != nullptr)   // (the decompiler's C of it: what a function the typed tree cannot write is left as)
             if (const auto text = in_.texts->find(name); text != in_.texts->end()) ir::get<ir::MethodDecl>(f.tree)->text = text->second;
+        // (a parameter in a register no convention names -- `in_edi`, the description's -- is the register the body reads as `unaff_EDI`:
+        // the engine keeps the two apart, and the body read a variable nothing set)
+        if (auto* m = ir::get<ir::MethodDecl>(f.tree)) {
+            std::map<std::string, ir::Param*> by_register;
+            for (Node* pn : m->params)
+                if (auto* prm = ir::get<ir::Param>(pn); prm != nullptr && prm->sym && prm->sym->name.starts_with("in_") && prm->sym->name.size() == 6) {
+                    std::string reg = prm->sym->name.substr(3);
+                    for (char& ch : reg) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+                    by_register.emplace("unaff_" + reg, prm);   // (a register the convention keeps: EBX, ESI, EDI)
+                    by_register.emplace("in_" + reg, prm);      // (one it does not: EAX, ECX, EDX)
+                }
+            // (kept as the body declares it, and started at the parameter: statements copied elsewhere still name it)
+            if (!by_register.empty())
+                for (Node* st : body_list(*m))
+                    if (auto* l = ir::get<ir::Local>(st); l != nullptr && l->sym && l->init == nullptr)
+                        if (const auto it = by_register.find(l->sym->name); it != by_register.end()) {
+                            const TypeP lt = l->type ? l->type : l->sym->type;
+                            l->init = mk_.cast(mk_.name(it->second->sym, it->second->type ? it->second->type : lt), lt);
+                        }
+        }
         // (a variable is declared with its type: the symbol that names it is given it where it has none)
         for (Node* n : ir::walk(f.tree))
             if (const auto* l = ir::get<ir::Local>(n); l != nullptr && l->sym && !l->sym->type) l->sym->type = l->type;
