@@ -88,21 +88,10 @@ public header file names are unique across `system/`.
 `.def` file from `component.json`, so the exported ordinals are exactly the registered ones. (Ordinal stability
 across releases is checked once a release ships: RuleCheck will compare against the shipped `index.json`.)
 
-## 5. Size limits
+## 5. (Retired: size limits)
 
-| Item | Limit |
-|---|---|
-| a source file | 1,000 lines (aim for 300–600) |
-| a function | 80 lines |
-| a public header | 400 lines |
-
-Larger is split, not exempted. There is no exemption list.
-
-**Why:** a file you can read in one sitting and a function that fits on a screen can be understood, reviewed and
-searched.
-
-**Checked by RuleCheck (rule 5):** it counts the lines of every `.c`, `.cpp`, `.h` and `.hpp` under `system/`
-(ThirdParty excepted), and measures every function body from its opening brace's line to its closing brace's line.
+Removed on 2026-12-17. A file or function is as long as its job needs. The number stays retired so that the other
+rules keep theirs.
 
 ## 6. One file, one purpose, named for it
 

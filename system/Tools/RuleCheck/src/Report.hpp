@@ -19,7 +19,7 @@ public:
     void Add(int rule, std::string path, int line, std::string message);
     const std::vector<Violation>& Violations() const { return violations_; }
     bool Empty() const { return violations_.empty(); }
-    // One line each, sorted by path and line: system/Kernel/Core/src/Object.cpp(12): error R5: ...
+    // One line each, sorted by path and line: system/Kernel/Core/src/Object.cpp(12): error R1: ...
     void Print(std::ostream& out) const;
 
 private:

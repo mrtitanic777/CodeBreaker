@@ -3,7 +3,7 @@
 `src/` keeps building and working while it moves. A piece moves when its component in `system/` does the same
 job, passes RuleCheck, carries its tests, and gives the same answers as `src/` on the same inputs. Then the `src/`
 code is deleted in the same change that switches its last caller (rule 11: no parallel versions). Nothing moves by
-copying a folder: each file is split to the size limits (rule 5), renamed for what it holds (rule 6) and given the
+copying a folder: each file is renamed for what it holds (rule 6) and given the
 C ABI at its edges (rule 4).
 
 ## The order
