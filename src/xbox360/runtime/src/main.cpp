@@ -103,6 +103,23 @@ namespace
     }
 }
 
+// The title's module: its image compiled into the program, else (a project from before images were compiled in) its
+// module image file (codebreaker x360-image default.xex default.x3m) in the title folder or the project's src\.
+const modules::LoadedModule& LoadTitleModule(const std::filesystem::path& folder)
+{
+    if (g_titleModule.image)
+        return modules::Load(g_titleModule);
+    const std::filesystem::path image = std::filesystem::path(g_titleModule.name).replace_extension(".x3m");
+    for (const std::filesystem::path& p : { folder / image, folder.parent_path() / "src" / image })
+        if (std::filesystem::exists(p))
+        {
+            Log("{}: no image compiled in, loaded from {}", g_titleModule.name, p.string());
+            return modules::Load(p.string(), g_titleModule);
+        }
+    Fatal("{}: no image compiled in, and no {} in {} (or ..\\src; codebreaker x360-image makes it)", g_titleModule.name,
+        image.string(), folder.string());
+}
+
 // Runs the title in `folder` until it ends (title_module.cpp: Native Dashboard runs it in its own process).
 int RunTitleHost(const std::filesystem::path& folder)
 {
@@ -136,7 +153,7 @@ int RunTitleHost(const std::filesystem::path& folder)
     kernel::InitializeAudio();
     kernel::InitializeGuide();
 
-    const modules::LoadedModule& loaded = modules::Load(g_titleModule);
+    const modules::LoadedModule& loaded = LoadTitleModule(folder);
     const xex::Module& title = loaded.xex;
     kernel::SetTitleModules(g_titleModule.extras);   // the title's other modules, loaded by XexLoadImage by name
     kernel::SetExecutable(loaded.handle, loaded.xexHeader, title.titleId, title.tls.slotCount, title.tls.dataSize,
@@ -224,6 +241,33 @@ int RunTitleHost(const std::filesystem::path& folder)
     kernel::users::SaveSignIns();
     logging::Flush();
     logging::EndProcess(logging::kEndToDashboard);
+}
+
+// The title's code as a library of a native program (library_module.cpp X360LibraryStart): the console's memory, kernel,
+// XAM, Xbox LIVE and audio, and the title's image loaded, but no title thread, no GPU, no window of its own and no input.
+// The program then calls the guest functions it wants (TU0's Windows build: the console's QNet). The current folder is
+// the program's, not changed here.
+const modules::LoadedModule& StartTitleLibrary(const std::filesystem::path& folder)
+{
+    platform::AddFaultHandler(GuestFaultHandler, true);
+    LoadSettings(folder.string());
+    vfs::MountDevice("game", folder, true);
+    vfs::MountDevice("d", folder, true);
+    guest::g_memory.Reserve();
+    modules::Initialize();
+    kernel::storage::Initialize();
+    kernel::Initialize(0, 0, 0, 0, 0);
+    kernel::InitializeAudio();
+    const modules::LoadedModule& loaded = LoadTitleModule(folder);
+    const xex::Module& title = loaded.xex;
+    kernel::SetTitleModules(g_titleModule.extras);
+    kernel::SetExecutable(loaded.handle, loaded.xexHeader, title.titleId, title.tls.slotCount, title.tls.dataSize,
+        title.tls.rawDataAddress, title.tls.rawDataSize);
+    Log("Title {:08X} as a library: entry {:08X}, TLS {} slots", title.titleId, title.entryPoint, title.tls.slotCount);
+    kernel::InitializeLive();
+    if (kernel::users::HostedSignIns())
+        kernel::users::Initialize();
+    return loaded;
 }
 
 int main(int argc, char** argv)
