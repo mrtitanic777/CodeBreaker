@@ -1004,8 +1004,6 @@ Node* Recoverer::array_loop(Node* n) {
     const auto* call = ir::get<ir::Call>(strip(es->expr));
     if (call == nullptr) return nullptr;
     const auto at = callee(call->target);
-    if (env::get("CB_CPP_L2_TRACE").value_or("") == "5" && at && (*at == 0x77ef88 || *at == 0x37ef88))
-        std::fprintf(stderr, "cpp_l2: array loop? call of %#llx, identified %s\n", static_cast<unsigned long long>(*at), in_.identified->contains(*at) ? "yes" : "no");
     const auto id = at ? in_.identified->find(*at) : in_.identified->end();
     if (id == in_.identified->end()) return nullptr;
     const bool construct = id->second.starts_with("??_L@"), destroy = id->second.starts_with("??_M@");
@@ -3505,6 +3503,33 @@ Recovered Recoverer::run() {
         fn_at_[va] = fns_.size();
         name_va_[name] = va;
         fns_.push_back(std::move(f));
+    }
+    // (a 32-bit function no call of the program reaches -- its address is handed on, to the runtime's array loops -- that reads ECX
+    // before it gives it a value takes its object there: ECX is its first parameter, as a direct call would have made it)
+    if (pointer_ == 4) {
+        std::set<Va> called;
+        for (const Fn& f : fns_)
+            for (Node* n : ir::walk(f.tree))
+                if (const auto* c = ir::get<ir::Call>(n))
+                    if (const auto v = callee(c->target)) called.insert(*v);
+        for (Fn& f : fns_) {
+            if (called.contains(f.va)) continue;
+            auto* m = ir::get<ir::MethodDecl>(f.tree);
+            if (m == nullptr) continue;
+            std::vector<Node*>& body = body_list(*m);
+            const auto local = std::find_if(body.begin(), body.end(), [](const Node* st) {
+                const auto* l = ir::get<ir::Local>(st);
+                return l != nullptr && l->sym && l->sym->name == "in_ECX" && l->init == nullptr;
+            });
+            if (local == body.end()) continue;
+            const auto* l = ir::get<ir::Local>(*local);
+            ir::Param p;
+            p.sym = l->sym;
+            p.type = l->type;
+            body.erase(local);
+            const TypeP t = p.type;
+            m->params.insert(m->params.begin(), mk_.make(std::move(p), t));
+        }
     }
     if (const auto dump = env::get("CB_CPP_L2_DUMP"))
         for (const Fn& f : fns_)
