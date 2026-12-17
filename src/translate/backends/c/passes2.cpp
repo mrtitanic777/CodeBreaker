@@ -1500,6 +1500,35 @@ void p_struct_fields(Nodes& nodes, const std::set<std::string>&) {
     }
 }
 
+// ---------------------------------------------------------------------------------------------- halves read through an address
+// A half of a 4-byte local or parameter read through its own address widened to a long -- `*(T *)((int4)&x + 2)`, the decompiler's
+// reading of `mov ax, [bp-2]` above a far pointer it keeps whole -- is that half: `(T)((uint4)x >> 0x10)` (`+ 0`: `(T)x`). Written
+// as it stood, the long is a far address of segment 0 (`(int4)&x` widens a near address), and the read faulted: SUWIN's 2:63CE
+// took the selector of the function GetProcAddress gave it so (`xor ax, ax ... mov es, ax / mov ax, es:[si]`) and Setup stopped
+// after its License page.
+void p_halves_through_address(Nodes& nodes, const std::set<std::string>&) {
+    static const re::Regex R("\\*\\s*\\(\\s*(\\w+)\\s*\\*\\s*\\)\\s*\\(\\s*\\(\\s*u?int4\\s*\\)\\s*&\\s*(\\w+)\\s*\\+\\s*(0|2)\\s*\\)");
+    // (the function's own locals of four bytes alone: of a parameter, or a local of two bytes, `+ 2` is the next word -- USER's 1:2740
+    // reads the segment of a far pointer it was passed so, through `void *a1`, and the back end has its own way with that)
+    static const re::Regex FOUR("\\b(?:u?int4|xunknown4|LONG|DWORD)\\b|__far\\s*\\*");
+    std::set<std::string> mine;
+    for (auto& v : now->locals)
+        if (FOUR.search(type_text(v.get("type"), loc_name(v)))) mine.insert(loc_name(v));
+    for (auto& np : nodes) {
+        const X& e = np.e;
+        if (at(e, "node") != "Unary" || e.get("op") != "*" || in_whole(e)) continue;
+        re::Match m = R.fullmatch(py::strip(expr(e)));
+        if (!m || !mine.count(m.group(2))) continue;
+        const std::string t = m.group(1), x = m.group(2);
+        const bool high = m.group(3) == "2";
+        // (the local's name as it is when the text is written: a later pass may move it into the packed frame)
+        rewrite(e, [t, x, high](const X&) {
+            const std::string v = local_text(x);
+            return high ? "(" + t + ")((uint4)" + v + " >> 0x10)" : "(" + t + ")" + v;
+        });
+    }
+}
+
 // ---------------------------------------------------------------------------------------------- PowerPC
 void p_wide_address(Nodes& nodes, const std::set<std::string>&) {
     static const re::Regex R("0xffffffff([89a-f][0-9a-f]{7})");
