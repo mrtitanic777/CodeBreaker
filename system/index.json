@@ -301,8 +301,8 @@
       "dependencies": [],
       "usedBy": [],
       "exports": [],
-      "files": 20,
-      "lines": 2471,
+      "files": 19,
+      "lines": 2434,
       "publicHeaderLines": 0,
       "largestFile": "src/Json.cpp",
       "largestFileLines": 349,
@@ -312,7 +312,7 @@
   ],
   "totals": {
     "components": 7,
-    "lines": 6460,
+    "lines": 6423,
     "exports": 41
   }
 }

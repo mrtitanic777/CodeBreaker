@@ -1,4 +1,4 @@
-// RuleCheck's tests: the JSON reader and writer, the code stripper and the structure scan it measures rule 5 with.
+// RuleCheck's tests: the JSON reader and writer, the code stripper and the structure scan the index counts lines with.
 #include "Json.hpp"
 #include "SourceScan.hpp"
 

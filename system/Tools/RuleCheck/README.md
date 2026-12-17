@@ -16,7 +16,6 @@ them. Exit code 0: none; 1: violations; 2: bad arguments.
 |---|---|
 | `ShapeRules.cpp` | 1 (folders, one binary each), 2 (component shape), 6 (file names, one class per file), 12 (third party) |
 | `DependencyRules.cpp` | 3 (declared downward dependencies, includes, no cycles), 10 (tests), 13 (platform code) |
-| `SizeRules.cpp` | 5 (file, header and function sizes) |
 | `AbiRules.cpp` | 4 (C public headers, ordinals), 7 (prefixes, registries), 8 (object type owners), 11 (tested exports) |
 | `IndexWriter.cpp` | 9 (the index) |
 
