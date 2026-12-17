@@ -107,3 +107,35 @@ CB_TEST("translate.native_l2.cases.frame16.the_pieces_of_a_buffer_are_one_array"
 CB_TEST("translate.native_l2.cases.frame16.the_back_end_writes_postfix_increments", [] { l2cases_replay("frame16/the_back_end_writes_postfix_increments"); });
 CB_TEST("translate.native_l2.cases.frame16.a_piece_of_a_buffer_piece_is_read_at_its_place", [] { l2cases_replay("frame16/a_piece_of_a_buffer_piece_is_read_at_its_place"); });
 CB_TEST("translate.native_l2.cases.frame16.a_buffer_with_an_array_among_its_pieces_is_left", [] { l2cases_replay("frame16/a_buffer_with_an_array_among_its_pieces_is_left"); });
+
+// A char whose address is passed on, just below a packed array, is the buffer's first byte: it goes into codebreaker_frame at
+// its place (SUWIN 6:0664 gave lstrcpyn a char of its own and the copy of a command-line token wrote over the frame).
+CB_TEST("translate.native_l2.c_backend.a_passed_scalar_at_a_buffers_start_is_in_the_packed_frame", [] {
+    const auto found = l2cases_recorded().find("c_backend/moved_buffer_fields");
+    CB_CHECK(found != l2cases_recorded().end() && found->second.size() == 3);
+    if (found == l2cases_recorded().end() || found->second.size() != 3) return;
+    cb::Json args = cb::json::parse(found->second[2].args);   // (two arrays passed on: they are packed)
+    const auto name = [](const std::string& n, const cb::Json& type) {
+        return cb::Json{{"node", "Name"}, {"sym", {{"kind", "local"}, {"name", n}}}, {"type", type}};
+    };
+    const cb::Json chr = {{"kind", "char"}};
+    const cb::Json arr = {{"kind", "array"}, {"elem", chr}, {"count", 3}};
+    const cb::Json words = {{"kind", "array"}, {"elem", {{"kind", "i16"}}}, {"count", 2}};
+    cb::Json body = cb::Json::array();
+    body.push_back({{"node", "Local"}, {"sym", {{"kind", "local"}, {"name", "aiStack_20"}}}, {"type", words}});
+    body.push_back({{"node", "Local"}, {"sym", {{"kind", "local"}, {"name", "cStack_8"}}}, {"type", chr}});
+    body.push_back({{"node", "Local"}, {"sym", {{"kind", "local"}, {"name", "acStack_7"}}}, {"type", arr}});
+    cb::Json call = {{"node", "Call"}, {"target", {{"node", "Name"}, {"sym", {{"kind", "function"}, {"name", "g"}}}}}};
+    call["args"] = cb::Json::array({name("aiStack_20", words), {{"node", "Unary"}, {"op", "&"}, {"x", name("cStack_8", chr)}}, name("acStack_7", arr)});
+    body.push_back({{"node", "ExprStmt"}, {"expr", call}});
+    body.push_back({{"node", "ExprStmt"}, {"expr", {{"node", "Assign"}, {"target", {{"node", "Name"}, {"sym", {{"kind", "global"}, {"name", "y"}}}}}, {"value", name("cStack_8", chr)}}}});
+    args[0]["$v"]["body"] = body;
+    const auto [status, text] = cb::translate::ctree::call(found->second[2].fn, args.dump());
+    CB_CHECK_EQ(status, 0);
+    const cb::Json answer = cb::json::parse(text);
+    const std::string c = answer["$t"][0].get<std::string>();
+    CB_CHECK(c.find("  _Packed struct {\n  int2 aiStack_20 [") != std::string::npos);
+    CB_CHECK(c.find("  char cStack_8;\n  char acStack_7 [") != std::string::npos);   // (the array reaches to the frame's top, as before)
+    CB_CHECK(c.find("&codebreaker_frame.cStack_8") != std::string::npos);
+    CB_CHECK(c.find("y = codebreaker_frame.cStack_8;") != std::string::npos);
+});
