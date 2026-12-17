@@ -478,9 +478,15 @@ std::size_t framed_arguments(const formats::pe::Image& image, Va va, const std::
     if (!code || code->size() < 3) return 0;
     const ByteView c = *code;
     std::size_t at = (c[0] == 0x8B && c[1] == 0xFF) ? 2 : 0;   // (mov edi, edi)
-    if (at + 3 > c.size() || c[at] != 0x55 || c[at + 1] != 0x8B || c[at + 2] != 0xEC) return 0;
+    std::size_t body = 0;
+    if (at + 3 <= c.size() && c[at] == 0x55 && c[at + 1] == 0x8B && c[at + 2] == 0xEC) body = at + 3;
+    else {   // (or the frame a helper builds: `push 0Ch / push scope / call __SEH_prolog4`, the size pushed as 6A ib or 68 id)
+        const std::size_t size = c[0] == 0x6A ? 2 : c[0] == 0x68 ? 5 : 0;
+        if (size == 0 || size + 10 > c.size() || c[size] != 0x68 || c[size + 5] != 0xE8) return 0;
+        body = size + 10;
+    }
     std::size_t highest = 0;
-    for (std::size_t i = at + 3; i + 1 < c.size(); ++i) {
+    for (std::size_t i = body; i + 1 < c.size(); ++i) {
         if ((c[i] & 0xC7) != 0x45) continue;   // (mod 01, r/m 101: [ebp + disp8], after an opcode that takes a ModR/M)
         static constexpr std::uint8_t kOpcodes[] = {0x8B, 0x89, 0x8D, 0x3B, 0x39, 0x83, 0xFF, 0x0B, 0x03, 0x2B, 0x33, 0x23, 0x85, 0xF7, 0xC7,
                                                     0x80, 0x8A, 0x88, 0xB6, 0xB7, 0xBE, 0xBF, 0x38, 0x3A, 0xD9, 0xDD, 0xF6, 0xC6};
