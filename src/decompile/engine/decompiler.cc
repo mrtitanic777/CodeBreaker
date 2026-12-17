@@ -1493,9 +1493,24 @@ class PrintL2 : public PrintC {
         return "{\"node\":\"Index\"" + optype(t) + ",\"arr\":" + kid(0) + ",\"index\":" + kid(1) + "}";
       break;
     case OpToken::presurround:
-      if (k.print1 == "(" && !t.kids.empty() && (t.ct != nullptr || (t.op != nullptr && t.op->getOut() != nullptr)))
-        return "{\"node\":\"Cast\",\"type\":" + type(t.ct ? t.ct : t.op->getOut()->getHighTypeDefFacing()) +
+      if (k.print1 == "(" && !t.kids.empty() && (t.ct != nullptr || (t.op != nullptr && t.op->getOut() != nullptr))) {
+        // (a CAST op between a float and a number of the same size reads the same bytes as the other type; a value
+        // conversion is the INT2FLOAT / TRUNC op, a different one: the back ends write this one as a reinterpretation)
+        std::string conv;
+        if (t.op != nullptr && t.op->code() == CPUI_CAST && t.op->getOut() != nullptr && t.op->numInput() == 1) {
+          const Datatype* to = t.ct ? t.ct : t.op->getOut()->getHighTypeDefFacing();
+          const Datatype* from = t.op->getIn(0)->getHighTypeReadFacing(t.op);
+          const auto number = [](const Datatype* d) {
+            const type_metatype m = d->getMetatype();
+            return m == TYPE_INT || m == TYPE_UINT || m == TYPE_UNKNOWN;
+          };
+          if (to->getSize() == from->getSize() && (to->getSize() == 4 || to->getSize() == 8) &&
+              ((to->getMetatype() == TYPE_FLOAT && number(from)) || (from->getMetatype() == TYPE_FLOAT && number(to))))
+            conv = ",\"conv\":\"bitcast\"";
+        }
+        return "{\"node\":\"Cast\"" + conv + ",\"type\":" + type(t.ct ? t.ct : t.op->getOut()->getHighTypeDefFacing()) +
                ",\"x\":" + expr(*t.kids.back(), &k) + "}";                 // a cast: (type) x
+      }
       break;
     case OpToken::hiddenfunction:
       if (t.kids.size() == 1)                                 // nothing printed: what it applies to,

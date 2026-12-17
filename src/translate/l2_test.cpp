@@ -1067,7 +1067,7 @@ CB_TEST("translate.l2.cil.the_schema_lists_what_ir_cpp_lists", [] {
     for (int i = 0; i <= static_cast<int>(ir::Stack::Void); ++i) CB_CHECK(in_enum("Stack", ir::to_text(static_cast<ir::Stack>(i))));
     for (int i = 0; i <= static_cast<int>(ir::Lift::ThreeValued); ++i) CB_CHECK(in_enum("Lift", ir::to_text(static_cast<ir::Lift>(i))));
     for (int i = 0; i <= static_cast<int>(ir::Coalesce::NullableValue); ++i) CB_CHECK(in_enum("Coalesce", ir::to_text(static_cast<ir::Coalesce>(i))));
-    for (int i = 0; i <= static_cast<int>(ir::ConvKind::ExprTree); ++i) CB_CHECK(in_enum("ConvKind", ir::to_text(static_cast<ir::ConvKind>(i))));
+    for (int i = 0; i <= static_cast<int>(ir::ConvKind::Bitcast); ++i) CB_CHECK(in_enum("ConvKind", ir::to_text(static_cast<ir::ConvKind>(i))));
     for (int i = 0; i <= static_cast<int>(ir::Eval::New); ++i) CB_CHECK(in_enum("Eval", ir::to_text(static_cast<ir::Eval>(i))));
     for (int i = 0; i <= static_cast<int>(ir::Via::Dynamic); ++i) CB_CHECK(in_enum("Via", ir::to_text(static_cast<ir::Via>(i))));
     for (int i = 0; i <= static_cast<int>(ir::CallForm::Indirect); ++i) CB_CHECK(in_enum("CallForm", ir::to_text(static_cast<ir::CallForm>(i))));

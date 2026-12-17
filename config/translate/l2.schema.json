@@ -7515,7 +7515,8 @@
     "unbox_any",
     "ref_cast",
     "try_cast",
-    "expr_tree"
+    "expr_tree",
+    "bitcast"
    ]
   },
   "Eval": {
