@@ -649,7 +649,7 @@ Facts functions(Image& image, const call_graph::Graph& graph) {
             const bool others = std::any_of(fact.reg_args.begin(), fact.reg_args.end(), [](const std::string& r) { return r != "ecx" && r != "edx"; });
             if (!pop) {
                 // no return seen: no convention
-            } else if (has_ecx && has_edx) {
+            } else if (has_ecx && has_edx && !others) {   // (one that reads EAX too takes it as well: a register one, all three named)
                 fact.convention = "fastcall";
             } else if (has_ecx && !others) {
                 fact.convention = "thiscall";
