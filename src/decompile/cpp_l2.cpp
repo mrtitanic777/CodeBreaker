@@ -357,6 +357,7 @@ private:
     Node* recognise_call(Node* n, Ctx& c);
     Node* virtual_call(Node* n, Ctx& c);
     Node* string_or_global(Node* n);
+    Node* array_loop(Node* n);   // the runtime's loop over an array's elements (`eh vector constructor iterator`): the loop, calling the function on each
     std::optional<Va> callee(const Node* target) const;
     bool first_is_a_number(const Fn& f) const;
     Node* data_pointer(std::uint64_t va, const TypeP& type);
@@ -993,6 +994,58 @@ Node* Recoverer::global_for(const std::string& name, const TypeP& type) {
     return mk_.name(sym, t);
 }
 
+// `??_L(array, size, count, constructor, destructor)` (the `eh vector constructor iterator`) and `??_M(array, size, count,
+// destructor)` (its destructor's): the loop they are, calling the program's function on each element -- the constructor first to
+// last, the destructor last to first. The function is handed to the runtime as a number, and it takes the element in ECX: written
+// so, the call is the direct call it is.
+Node* Recoverer::array_loop(Node* n) {
+    const auto* es = ir::get<ir::ExprStmt>(n);
+    if (es == nullptr || in_.identified == nullptr) return nullptr;
+    const auto* call = ir::get<ir::Call>(strip(es->expr));
+    if (call == nullptr) return nullptr;
+    const auto at = callee(call->target);
+    if (env::get("CB_CPP_L2_TRACE").value_or("") == "5" && at && (*at == 0x77ef88 || *at == 0x37ef88))
+        std::fprintf(stderr, "cpp_l2: array loop? call of %#llx, identified %s\n", static_cast<unsigned long long>(*at), in_.identified->contains(*at) ? "yes" : "no");
+    const auto id = at ? in_.identified->find(*at) : in_.identified->end();
+    if (id == in_.identified->end()) return nullptr;
+    const bool construct = id->second.starts_with("??_L@"), destroy = id->second.starts_with("??_M@");
+    if (!(construct || destroy) || call->args.size() < 4) return nullptr;
+    const auto fn_va = int_of(strip(call->args[3]));
+    const auto fn = fn_va ? fn_at_.find(static_cast<Va>(*fn_va)) : fn_at_.end();
+    if (env::get("CB_CPP_L2_TRACE").value_or("") == "5")
+        std::fprintf(stderr, "cpp_l2: array loop %s, %zu arguments, function %s%s\n", id->second.c_str(), call->args.size(),
+                     fn_va ? std::format("{:#x}", *fn_va).c_str() : "(not a number)", fn == fn_at_.end() ? ", not a function here" : "");
+    if (fn == fn_at_.end()) return nullptr;
+    const auto* m = ir::get<ir::MethodDecl>(fns_[fn->second].tree);
+    if (m == nullptr || !m->sym) return nullptr;
+    const TypeP word = scalar_of(4, false), byte = scalar_of(1, false);
+    static int serial = 0;
+    ir::SymP i = ir::make_sym(ir::SymKind::Local, "element" + std::to_string(serial++), std::nullopt, false, word);
+    const auto i_name = [&] { return mk_.name(i, word); };
+    Node* place = mk_.binary("+", mk_.cast(call->args[0], ir::pointer_to(byte)), mk_.binary("*", i_name(), call->args[1], word), ir::pointer_to(byte));
+    const auto* p0 = m->params.empty() ? nullptr : ir::get<ir::Param>(m->params[0]);
+    ir::Call each;
+    each.target = mk_.name(m->sym, m->sym->type);
+    each.args.push_back(mk_.cast(place, p0 != nullptr && p0->sym && p0->sym->type ? p0->sym->type : ir::pointer_to(byte)));
+    ir::ExprStmt body;
+    body.expr = mk_.make(std::move(each), word);
+    ir::For loop;   // (its counter declared before it, in a block of their own: `{ element = 0; for (; element < count; ...) }`)
+    ir::Local local;
+    local.sym = i;
+    local.type = word;
+    local.init = construct ? mk_.lit(0, word) : mk_.binary("-", call->args[2], mk_.lit(1, word), word);
+    loop.cond = construct ? mk_.binary("<", i_name(), call->args[2], ir::class_type("bool")) : mk_.binary(">=", i_name(), mk_.lit(0, word), ir::class_type("bool"));
+    ir::Assign step;
+    step.target = i_name();
+    step.value = mk_.binary(construct ? "+" : "-", i_name(), mk_.lit(1, word), word);
+    loop.update.push_back(mk_.make(std::move(step), word));
+    loop.body = mk_.make(std::move(body));
+    ir::Block both;
+    both.stmts.push_back(mk_.make(std::move(local)));
+    both.stmts.push_back(mk_.make(std::move(loop)));
+    return mk_.make(std::move(both));
+}
+
 Node* Recoverer::block_decl() {
     std::vector<std::uint8_t> bytes(static_cast<std::size_t>(block_hi_ - block_lo_), 0);
     for (const formats::pe::Section& s : in_.image->sections()) {
@@ -1623,6 +1676,7 @@ Node* Recoverer::recognise_call(Node* n, Ctx& c) {
 
 Node* Recoverer::post(Node* n, Ctx& c) {
     if (n == nullptr) return nullptr;
+    if (Node* loop = array_loop(n)) return loop;
     if (ir::is<ir::Name>(n) || ir::is<ir::Lit>(n))
         if (Node* g = string_or_global(n)) return g;
     if (c.this_sym != nullptr) {

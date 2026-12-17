@@ -44,7 +44,8 @@ struct Input {
     std::string module;                                              // the program's name, for the Unit's path
     const std::map<std::string, std::string>* texts = nullptr;       // the decompiler's C of each function, by name (kept in MethodDecl::text)
     bool program = false;                                            // a C++ program with no class of its own (and no library call to name) is still written: its functions are all the unit holds
-    describe::Knowledge* knowledge = nullptr;                        // the system's functions' declarations: how many bytes of arguments an import takes
+    describe::Knowledge* knowledge = nullptr;
+    const std::map<Va, std::string>* identified = nullptr;           // the runtime library's functions identified by signature: their decorated names, by address                        // the system's functions' declarations: how many bytes of arguments an import takes
 };
 
 struct Stats {

@@ -94,6 +94,19 @@ std::optional<Va> call_target_of(const cs_insn& c, bool detail) {
     return static_cast<Va>(value);
 }
 
+// The address a `push imm32` or a `mov ..., imm32` gives, read off the operand text: a constant the code passes or keeps (a
+// function's address handed to the runtime -- the constructor the `eh vector constructor iterator` runs on each element).
+std::optional<Va> constant_of(const cs_insn& c) {
+    if (std::strcmp(c.mnemonic, "push") != 0) return std::nullopt;
+    const std::string_view op = c.op_str;
+    const std::size_t at = op.rfind("0x");
+    if (at == std::string_view::npos || (at != 0 && op[at - 1] != ' ')) return std::nullopt;
+    std::uint64_t value = 0;
+    const auto [end, ec] = std::from_chars(op.data() + at + 2, op.data() + op.size(), value, 16);
+    if (ec != std::errc() || end != op.data() + op.size() || value > 0xFFFFFFFFull || value < 0x10000) return std::nullopt;
+    return static_cast<Va>(value);
+}
+
 struct Carved {
     std::vector<Va> addresses, targets;   // ascending; the sweep's decoded addresses and every direct call target
     std::vector<Function> functions;
@@ -111,7 +124,7 @@ const CodeSection* section_holding(std::span<const CodeSection> sections, Va va)
 Carved carve_sections(std::span<const CodeSection> sections, const std::map<Va, std::string>& exports,
                       std::optional<Va> entry, bool detail, const std::set<Va>& also = {}) {
     Decoder decoder(detail);
-    std::unordered_set<Va> decoded, called;
+    std::unordered_set<Va> decoded, called, constants;
 
     // The sweep: every section from its start; a byte that does not decode is stepped over.
     for (const CodeSection& s : sections) {
@@ -128,6 +141,13 @@ Carved carve_sections(std::span<const CodeSection> sections, const std::map<Va, 
             }
             decoded.insert(static_cast<Va>(ins->address));
             if (auto t = call_target_of(*ins, detail)) called.insert(*t);
+            else if (auto k = constant_of(*ins)) {
+                // (not the handler a frame installs: `push -1 / push handler / mov eax, fs:[0]` -- it is the function's own)
+                const std::size_t here = static_cast<std::size_t>(ins->address - s.va);
+                const bool frame = (here >= 2 && s.data[here - 2] == 0x6A && (s.data[here - 1] == 0xFF || s.data[here - 1] == 0xFE)) ||
+                                   (here + ins->size + 1 < s.data.size() && s.data[here + ins->size] == 0x64 && s.data[here + ins->size + 1] == 0xA1);
+                if (!frame) constants.insert(*k);
+            }
         }
     }
 
@@ -138,6 +158,17 @@ Carved carve_sections(std::span<const CodeSection> sections, const std::map<Va, 
         if (section_holding(sections, a) != nullptr) starts.insert(a);
     for (Va t : called)
         if (section_holding(sections, t) != nullptr) starts.insert(t);
+    // a code address the code pushes as a constant, at an instruction just after one that ends a function: a function no call reaches,
+    // whose address is handed on (a constructor for the runtime's array loops). A return address kept as a number follows a call.
+    for (Va k : constants) {
+        const CodeSection* sec = section_holding(sections, k);
+        if (sec == nullptr || !decoded.contains(k) || k < sec->va + 3) continue;
+        const std::uint8_t* d = sec->data.data() + (k - sec->va);
+        // (the instruction before it ends a function: ret, ret n, int3, or a jump that does not come back -- a jmp to a tail)
+        const bool ends = (decoded.contains(k - 1) && (d[-1] == 0xC3 || d[-1] == 0xCC)) || (decoded.contains(k - 3) && d[-3] == 0xC2) ||
+                          (k >= sec->va + 5 && decoded.contains(k - 5) && d[-5] == 0xE9) || (decoded.contains(k - 2) && d[-2] == 0xEB);
+        if (ends) starts.insert(k);
+    }
     for (const CodeSection& s : sections) {
         const std::size_t n = s.data.size();
         const std::uint8_t* d = s.data.data();
