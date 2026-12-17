@@ -167,6 +167,18 @@ CB_TEST("app.regress.only_rebuilds_the_named_modules_and_says_it_is_not_the_regr
     CB_CHECK_THROWS_AS(UsageError, run(Tier::All15, f.services(), {.only = {"SUWIN.EXE"}}));   // (a Setup program is not of all15)
 });
 
+CB_TEST("app.regress.c_builds_the_named_setup_programs_from_c", [] {
+    RegressFake f;
+    const Report r = run(Tier::Setup, f.services(), {.runs = 1, .from_c = {"SETUP.EXE"}});
+    CB_CHECK(r.pass);
+    CB_CHECK_EQ(f.all_assembly_seen.size(), std::size_t{3});   // MINI.CAB's, Setup's six as assembly, SETUP.EXE from C
+    CB_CHECK(!f.all_assembly_seen[0] && f.all_assembly_seen[1] && !f.all_assembly_seen[2]);
+    CB_CHECK_EQ(f.built_names.back(), std::string("SETUP.EXE"));
+    CB_CHECK(has(r.text(), "built from C (with the gate), not all assembly: SETUP.EXE"));
+    CB_CHECK_THROWS_AS(UsageError, run(Tier::Setup, f.services(), {.from_c = {"USER.EXE"}}));
+    CB_CHECK_THROWS_AS(UsageError, run(Tier::All15, f.services(), {.from_c = {"SETUP.EXE"}}));
+});
+
 CB_TEST("app.regress.keep_built_keeps_the_images", [] {
     RegressFake f;
     const rsfs::path keep = f.dir.path() / "kept";
