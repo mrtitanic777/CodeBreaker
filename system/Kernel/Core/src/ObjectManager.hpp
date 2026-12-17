@@ -3,13 +3,16 @@
 #pragma once
 
 #include "CbCore.h"
+#include "DriverTable.hpp"
 #include "HandleTable.hpp"
+#include "ImageBody.hpp"
 #include "Object.hpp"
 #include "ObjectTypeTable.hpp"
 
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace Core {
 
@@ -31,6 +34,23 @@ public:
     CbStatus QueryPath(CbHandle handle, std::string& path);
     CbStatus Enumerate(CbHandle handle, std::uint32_t index, std::string& name);
 
+    // Drivers and images (ImageRequests.cpp).
+    CbStatus RegisterDriver(CbDriverEntryRoutine entry, CbPlatformModuleHandle module);
+    // Creates \Modules\<name> holding `bytes`, opened by the driver that claims them.
+    CbStatus OpenImage(std::string_view name, std::vector<std::uint8_t> bytes, std::uint32_t flags, CbHandle& handle);
+
+    // Runs `request(body)` with the lock held, on the image a Module handle refers to.
+    template <typename Request>
+    CbStatus WithImage(CbHandle handle, Request request) {
+        std::lock_guard guard(lock_);
+        Object* object = handles_.Lookup(handle);
+        if (object == nullptr) {
+            return CB_STATUS_INVALID_HANDLE;
+        }
+        auto* image = dynamic_cast<ImageBody*>(object->body.get());
+        return image == nullptr ? CB_STATUS_OBJECT_TYPE_MISMATCH : request(*image);
+    }
+
 private:
     CbStatus RegisterTypeLocked(std::string_view name, std::string_view owner);
     CbStatus CreateLocked(std::string_view path, const ObjectType* type, std::uint32_t flags, Object*& created);
@@ -43,6 +63,7 @@ private:
     std::mutex lock_;
     ObjectTypeTable types_;
     HandleTable handles_;
+    DriverTable drivers_;            // before root_: images close in their drivers before the drivers unload
     std::unique_ptr<Object> root_;
 };
 

@@ -2,6 +2,7 @@
 #include "Shell.hpp"
 
 #include "CodeBreaker.h"
+#include "ImageCommand.hpp"
 
 #include <exception>
 #include <iomanip>
@@ -13,6 +14,8 @@ namespace {
 constexpr const char* Usage =
     "usage: CodeBreaker <command>\n"
     "  namespace [<path>] [--depth <n>]   the namespace as a tree, from <path> (default \\)\n"
+    "  drivers                            the format drivers loaded\n"
+    "  open <file> [--no-functions]       a file through its driver: sections, functions\n"
     "  version                            the shell's and Core's versions\n"
     "  help                               this text\n";
 
@@ -61,6 +64,12 @@ int RunCommand(const std::vector<std::string>& arguments, std::ostream& out, std
     const std::string command = arguments.empty() ? "namespace" : arguments[0];
     if (command == "namespace") {
         return ListNamespace(arguments, out, errors);
+    }
+    if (command == "drivers") {
+        return ListNamespace({"namespace", "\\Drivers", "--depth", "1"}, out, errors);
+    }
+    if (command == "open") {
+        return ShowImage(arguments, out, errors);
     }
     if (command == "version") {
         return ShowVersion(out);

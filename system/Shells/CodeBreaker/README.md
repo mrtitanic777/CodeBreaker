@@ -7,6 +7,8 @@ itself. Commands:
 
 ```
 CodeBreaker namespace [<path>] [--depth <n>]   the namespace as a tree, from <path> (default \)
+CodeBreaker drivers                            the format drivers loaded
+CodeBreaker open <file> [--no-functions]       a file through its driver: sections, functions
 CodeBreaker version                            the shell's and Core's versions
 CodeBreaker help
 ```

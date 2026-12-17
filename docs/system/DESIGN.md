@@ -62,21 +62,39 @@ Object types are registered once, by their owner (rule 8); `CbObjectTypes.h` lis
 
 ## The driver model
 
-A format driver (`Formats.NE.dll`, `Formats.PE.dll`, ...) is a DLL with one entry point, `<prefix>DriverEntry`,
-which Core calls after loading it through Platform. The driver fills a dispatch table of requests, as an NT driver
-fills its major-function table:
+A format driver (`Formats.NE.dll`, `Formats.PE.dll`, ...) is a DLL with one export, its entry point, named for
+its component: `Formats.NE.dll` exports `CbFormatsNe_DriverEntry`. `CbSdk_Start` loads every `Formats.*.dll`
+beside the program through Platform (`CbCore_LoadDriver`), and Core calls the entry point, which fills a dispatch
+table of requests (`CbDriver.h`), as an NT driver fills its major-function table:
 
 | Request | Answers |
 |---|---|
-| `Probe` | does this file's header belong to my format, and how sure am I |
-| `OpenImage` | parse the file into a `Module` object under `\Modules\<name>` |
-| `ListSections` | the image's sections or segments as `Section` objects |
-| `ReadBytes` | bytes at an address or a file offset |
-| `ListFunctions` | entry points, exports and the functions found, as `Function` objects |
-| `Close` | release the image |
+| `Probe` | how sure the driver is, 0 to 100, that these bytes are its format |
+| `OpenImage` | parse the bytes into the driver's own image |
+| `QueryImage` | format, machine, address width, image base, entry point, module name |
+| `ListSections` | the image's sections or segments, one at a time |
+| `ReadBytes` | bytes at an address, as far as the file has them |
+| `ListFunctions` | the entry point and the exports (later: the functions found) |
+| `CloseImage` | release the image |
 
-Core picks a driver by asking each one to `Probe`, then routes every later request on that module to it. The
-table is a versioned C struct (its first field is its size), so a newer Core loads an older driver.
+`CbCore_OpenImage(path)` reads the file through Platform, asks every driver to `Probe`, opens it in the surest, and
+makes `\Modules\<file name>`, a Module object whose body holds the bytes and the driver's image. Every later
+request on that handle (`CbCore_QueryImage`, `EnumerateSections`, `ReadImage`, `EnumerateFunctions`) goes to that
+driver; closing the module's last handle closes the image in the driver. The table is a versioned C struct (Core
+sets its size, the driver its version), so Core refuses a driver built for a newer table. A loaded driver appears
+as `\Drivers\<its DLL>`.
+
+An address is what the image's code uses: a virtual address for a flat image (PE), segment and offset for a
+segmented one (NE: the segment number in the high 16 bits).
+
+```
+CodeBreaker open lz32.dll
+  -> CbCore_OpenImage          reads the file (Platform)
+  -> Probe in every driver     Formats.NE.dll: 0, Formats.PE.dll: 100
+  -> OpenImage in Formats.PE   \Modules\lz32.dll
+  -> QueryImage, ListSections, ListFunctions   printed by the shell
+  -> CloseHandle               CloseImage in Formats.PE
+```
 
 ## Subsystems over L2
 

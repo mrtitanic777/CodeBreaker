@@ -1,12 +1,11 @@
 // The exports of Core.dll: each checks its arguments, finds the object manager and calls it. No exception crosses
 // the boundary (rule 4): running out of memory becomes CB_STATUS_NO_MEMORY.
 #include "CbCore.h"
-#include "ObjectManager.hpp"
+#include "ExportGate.hpp"
 
 #include <cstring>
 #include <memory>
 #include <mutex>
-#include <new>
 #include <string>
 
 namespace {
@@ -14,19 +13,6 @@ namespace {
 std::mutex startLock;
 int startCount = 0;
 std::unique_ptr<Core::ObjectManager> manager;
-
-// Runs `operation` on the object manager: CB_STATUS_NOT_INITIALIZED before CbCore_Initialize.
-template <typename Operation>
-CbStatus WithManager(Operation operation) {
-    try {
-        Core::ObjectManager* current = manager.get();
-        return current == nullptr ? CB_STATUS_NOT_INITIALIZED : operation(*current);
-    } catch (const std::bad_alloc&) {
-        return CB_STATUS_NO_MEMORY;
-    } catch (...) {
-        return CB_STATUS_IO_ERROR;
-    }
-}
 
 // Copies `text` and its terminator to a caller's buffer of `capacity` bytes.
 CbStatus CopyOut(const std::string& text, char* buffer, size_t capacity, size_t* required) {
@@ -41,6 +27,12 @@ CbStatus CopyOut(const std::string& text, char* buffer, size_t capacity, size_t*
 }
 
 }  // namespace
+
+Core::ObjectManager* Core::CurrentManager() {
+    return manager.get();
+}
+
+using Core::WithManager;
 
 extern "C" CbStatus CB_CALL CbCore_Initialize(void) {
     try {

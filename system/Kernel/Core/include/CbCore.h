@@ -3,6 +3,7 @@
 #define CB_CORE_H
 
 #include "CbAbi.h"
+#include "CbDriver.h"
 #include "CbObjectTypes.h"
 #include "CbStatus.h"
 
@@ -60,6 +61,23 @@ CB_API CbStatus CB_CALL CbCore_QueryObjectPath(CbHandle handle, char* path, size
 /* The name of the child at `index`, in name order; CB_STATUS_NO_MORE_ENTRIES past the last. `required` as above. */
 CB_API CbStatus CB_CALL CbCore_EnumerateDirectory(CbHandle handle, uint32_t index, char* name, size_t capacity,
                                                   size_t* required);
+
+/* Drivers (CbDriver.h). CbCore_LoadDriver loads a driver DLL by path and calls its entry point;
+   CbCore_RegisterDriver takes an entry point already in the process. Either way the driver appears as
+   \Drivers\<its name>. */
+CB_API CbStatus CB_CALL CbCore_RegisterDriver(CbDriverEntryRoutine entry);
+CB_API CbStatus CB_CALL CbCore_LoadDriver(const char* path);
+
+/* Reads the file at `path` (UTF-8), asks every driver which of them it belongs to, and opens it in that driver as
+   \Modules\<file name>; `flags` 0 or CB_OBJECT_PERMANENT. CB_STATUS_INVALID_IMAGE_FORMAT when no driver claims it. */
+CB_API CbStatus CB_CALL CbCore_OpenImage(const char* path, uint32_t flags, CbHandle* module);
+
+/* Requests on an open module, answered by its driver. Enumerations end with CB_STATUS_NO_MORE_ENTRIES. */
+CB_API CbStatus CB_CALL CbCore_QueryImage(CbHandle module, CbImageInfo* info);
+CB_API CbStatus CB_CALL CbCore_EnumerateSections(CbHandle module, uint32_t index, CbSectionInfo* section);
+CB_API CbStatus CB_CALL CbCore_ReadImage(CbHandle module, uint64_t address, void* buffer, size_t size,
+                                         size_t* bytesRead);
+CB_API CbStatus CB_CALL CbCore_EnumerateFunctions(CbHandle module, uint32_t index, CbFunctionInfo* function);
 
 CB_EXTERN_C_END
 

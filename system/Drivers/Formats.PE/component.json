@@ -1,0 +1,11 @@
+{
+  "name": "Formats.PE",
+  "kind": "dll",
+  "layer": "driver",
+  "prefix": "CbFormatsPe_",
+  "description": "The Portable Executable (PE) format driver: 32- and 64-bit Windows programs and DLLs. Reads the COFF and optional headers, the section table and the export directory; answers Core's requests for a PE file's sections, bytes and exported functions.",
+  "dependencies": ["Core.dll", "Platform.dll"],
+  "exports": [
+    { "name": "CbFormatsPe_DriverEntry", "ordinal": 1 }
+  ]
+}

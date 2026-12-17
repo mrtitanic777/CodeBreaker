@@ -66,3 +66,11 @@ extern "C" CbStatus CB_CALL CbPlatform_GetModuleSymbol(CbPlatformModuleHandle, c
 extern "C" CbStatus CB_CALL CbPlatform_UnloadModule(CbPlatformModuleHandle) {
     return CB_STATUS_NOT_IMPLEMENTED;
 }
+
+extern "C" CbStatus CB_CALL CbPlatform_GetProgramFolder(char*, size_t, size_t*) {
+    return CB_STATUS_NOT_IMPLEMENTED;
+}
+
+extern "C" CbStatus CB_CALL CbPlatform_FindFiles(const char*, const char*, uint32_t, char*, size_t, size_t*) {
+    return CB_STATUS_NOT_IMPLEMENTED;
+}

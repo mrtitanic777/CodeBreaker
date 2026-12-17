@@ -42,6 +42,9 @@ int main() {
     EXPECT(Run({"namespace", "\\Missing"}, out, errors) == 1);
     EXPECT(errors.find("CB_STATUS_OBJECT_NAME_NOT_FOUND") != std::string::npos);
 
+    EXPECT(Run({"drivers"}, out, errors) == 0 && out.rfind("\\Drivers", 0) == 0);
+    EXPECT(Run({"open", "NoSuchFile.exe"}, out, errors) == 1 && errors.find("CB_STATUS_FILE_NOT_FOUND") != std::string::npos);
+    EXPECT(Run({"open"}, out, errors) == 2);
     EXPECT(Run({"version"}, out, errors) == 0 && out.find("Core 0.1") != std::string::npos);
     EXPECT(Run({"help"}, out, errors) == 0 && out.find("usage") != std::string::npos);
     EXPECT(Run({"frobnicate"}, out, errors) == 2);

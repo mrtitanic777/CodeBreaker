@@ -15,6 +15,11 @@ struct ObjectType {
     std::string owner;  // the binary that owns the type: Core.dll
 };
 
+// What an object holds beyond its name and counts (a module's image, ...); destroyed with the object.
+struct ObjectBody {
+    virtual ~ObjectBody() = default;
+};
+
 struct Object {
     std::string name;
     const ObjectType* type = nullptr;
@@ -24,6 +29,7 @@ struct Object {
     std::uint32_t handleCount = 0;
     std::uint32_t referenceCount = 0;  // handles + children + 1 when permanent
     std::uint64_t creationTime = 0;
+    std::unique_ptr<ObjectBody> body;
 };
 
 }  // namespace Core

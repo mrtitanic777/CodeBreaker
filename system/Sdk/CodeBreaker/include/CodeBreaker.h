@@ -6,9 +6,14 @@
 
 CB_EXTERN_C_BEGIN
 
-/* Starts the system; every CbSdk_Start is matched by a CbSdk_Stop. */
+/* Starts the system and loads every driver beside the program (CbSdk_LoadDrivers on the program's folder); every
+   CbSdk_Start is matched by a CbSdk_Stop. */
 CbStatus CbSdk_Start(void);
 CbStatus CbSdk_Stop(void);
+
+/* Loads every driver DLL in `folder` (Formats.*.dll); `loaded` gets how many loaded. A DLL that is already loaded
+   or will not load is skipped. */
+CbStatus CbSdk_LoadDrivers(const char* folder, uint32_t* loaded);
 
 /* "CB_STATUS_OBJECT_NAME_NOT_FOUND" for that code: a static string, never freed. */
 const char* CbSdk_GetStatusName(CbStatus status);

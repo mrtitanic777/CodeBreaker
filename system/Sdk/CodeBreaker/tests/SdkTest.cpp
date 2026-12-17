@@ -32,16 +32,27 @@ int Record(void* context, const char* path, const CbObjectInfo* info, uint32_t d
     return info != nullptr && visited->paths.size() < visited->stopAfter ? 0 : 1;
 }
 
+bool Contains(const Visited& visited, const std::string& path, uint32_t depth) {
+    for (std::size_t i = 0; i < visited.paths.size(); ++i) {
+        if (visited.paths[i] == path) {
+            return visited.depths[i] == depth;
+        }
+    }
+    return false;
+}
+
+// Drivers beside the test (\Drivers\Formats.*.dll) add to the tree; everything else is fixed.
 void TestWalk() {
     Visited all;
     EXPECT(CbSdk_WalkNamespace("\\", 8, Record, &all) == CB_STATUS_SUCCESS);
-    EXPECT(all.paths.size() == 10);  // the root, 4 directories, 5 object types
-    if (all.paths.size() == 10) {
-        EXPECT(all.paths[0] == "\\" && all.depths[0] == 0);
-        EXPECT(all.paths[1] == "\\Drivers" && all.depths[1] == 1);
-        EXPECT(all.paths[4] == "\\ObjectTypes\\Directory" && all.depths[4] == 2);
-        EXPECT(all.paths[9] == "\\Subsystems");
+    std::size_t drivers = 0;
+    for (const std::string& path : all.paths) {
+        drivers += path.rfind("\\Drivers\\", 0) == 0 ? 1 : 0;
     }
+    EXPECT(all.paths.size() == 10 + drivers);  // the root, 4 directories, 5 object types, the drivers
+    EXPECT(!all.paths.empty() && all.paths[0] == "\\" && all.depths[0] == 0);
+    EXPECT(Contains(all, "\\Drivers", 1) && Contains(all, "\\ObjectTypes\\Directory", 2));
+    EXPECT(!all.paths.empty() && all.paths.back() == "\\Subsystems");
     Visited shallow;
     EXPECT(CbSdk_WalkNamespace("\\", 1, Record, &shallow) == CB_STATUS_SUCCESS && shallow.paths.size() == 5);
     Visited stopped;
@@ -56,6 +67,9 @@ void TestWalk() {
 
 int main() {
     EXPECT(CbSdk_Start() == CB_STATUS_SUCCESS);
+    uint32_t loaded = 99;
+    EXPECT(CbSdk_LoadDrivers(CB_TEST_SOURCE_DIR, &loaded) == CB_STATUS_SUCCESS && loaded == 0);
+    EXPECT(CbSdk_LoadDrivers(nullptr, &loaded) == CB_STATUS_INVALID_PARAMETER);
     TestWalk();
     EXPECT(std::strcmp(CbSdk_GetStatusName(CB_STATUS_NO_MORE_ENTRIES), "CB_STATUS_NO_MORE_ENTRIES") == 0);
     EXPECT(CbSdk_Stop() == CB_STATUS_SUCCESS);
