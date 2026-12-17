@@ -1,9 +1,0 @@
-{
-  "name": "RuleCheck",
-  "kind": "tool",
-  "layer": "tool",
-  "prefix": "",
-  "description": "Checks the rules of system/RULES.md on every build and writes system/INDEX.md and system/index.json.",
-  "dependencies": [],
-  "exports": []
-}

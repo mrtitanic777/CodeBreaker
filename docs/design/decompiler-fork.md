@@ -429,7 +429,7 @@ languages added or fixed since were committed without IDs: the `*exact` variants
   `x86-64.sla`.
 - **How found:** every code section of 17 binaries (about 11 million 16-, 32- and 64-bit instructions) read by the SLEIGH reader and by
   Capstone 5.0.7, instruction by instruction; each difference confirmed on chosen bytes (2026-12-17,
-  [the comparison](../system/disassembler-vs-capstone.md); the cases are `src/decompile/sleigh_x86_test.cpp`).
+  [the comparison](https://github.com/mrtitanic777/CodeBreakerV2/blob/master/docs/disassembler-vs-capstone.md) in CodeBreakerV2; the cases are `src/decompile/sleigh_x86_test.cpp`).
 - **What:**
   - A repeated `66` or `67` prefix counts once (two toggled the size back: `66 66 69 ...` read a 32-bit immediate). New context bits
     `opsizeOverridden`, `addrsizeOverridden`.
