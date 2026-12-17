@@ -97,7 +97,7 @@ class ParserContext {
   friend class ParserWalkerChange;
 public:
   static constexpr int4 MAX_DEPTH = 32;			///< Maximum subconstructor depth in a single instruction
-  static constexpr int4 MAX_OPERAND = 20;		///< Maximum operands for a single constructor
+  static constexpr int4 MAX_OPERAND = 48;		///< Maximum operands for a single constructor (CodeBreaker: 20 upstream; PowerPC's lane-by-lane AltiVec adds (vaddubm, vadduhm) take 24-27)
   static constexpr int4 MAX_INSTRUCTION_LEN = 16;	///< Maximum number of bytes in a single instruction
   static constexpr int4 INITIAL_STATE_NUM = 64;		///< Recommended number of initial states
   static constexpr int4 STATE_GROWTH = 64;		///< Number of states to add for each expansion

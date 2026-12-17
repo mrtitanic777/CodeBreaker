@@ -13,7 +13,6 @@
 // Family rows end in '*': the name is built from a prefix and a name (CB_KIT_<NAME>, CB_<SETTING>), read with env::family().
 
 // ===== results: these change what CodeBreaker produces or decides ============================================================
-{"CB_X86_CAPSTONE", F, R, "Read x86 instructions with capstone.dll instead of CodeBreaker's own disassembler (the Capstone API's callers, core/capstone_api)"},
 {"CB_PCODE_EMU", F, R, "Run the 6502 family on CodeBreaker's own p-code emulator (on by default; 0 or no uses the older per-chip emulators)"},
 {"CB_PCODE_BLOCKS", F, R, "The p-code emulator runs a block of instructions at a time (on by default; 0 steps one at a time)", "engine"},
 {"CB_PCODE_ONLY", T, R, "Xbox 360 recompile (xenon-recompile): translate only these PowerPC mnemonics (comma-separated); the p-code compare tests: the one function at this hex address"},
@@ -83,7 +82,6 @@
 {"CB_KNOWLEDGE_DB", P, W, "The knowledge database file (default: in the state folder)"},
 {"CB_FUNCTIONS_DB", P, W, "The functions database file (default: in the state folder)"},
 {"CB_UNICORN_DLL", P, W, "The Unicorn emulator library to load"},
-{"CB_CAPSTONE_DLL", P, W, "The Capstone disassembler library to load"},
 {"CODEBREAKER_ZSTD_DLL", P, W, "The zstd library to load for Xbox compressed files"},
 {"CB_PCODECHECK", P, W, "The p-code check program (default: pcodecheck beside the decompiler engine)"},
 {"CB_MCP_LAUNCHER", T, W, "The command that starts the background service for the MCP server (default: this program)"},

@@ -1,7 +1,7 @@
 // decode.h -- what the recorder asks Capstone: an instruction's text, a straight run's
 // instructions, the pushes before a call, and what a branch-log step needs to know of an
 // instruction.  Each decodes
-// with the same capstone.dll and the same options (32-bit, detail on), so the text is the same.
+// with the same Capstone API and the same options (32-bit, detail on), so the text is the same.
 #pragma once
 #include <cstdint>
 #include <string>

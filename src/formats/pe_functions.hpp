@@ -19,8 +19,8 @@
 // listing.
 //
 // Addresses are 32-bit virtual addresses (`Va`): the module is a PE32 image. Capstone's operand facts (type, immediate,
-// memory base/index/displacement, where in the instruction they sit) are kept as the decoder gave them. Decoding needs
-// capstone.dll (core/capstone_api.hpp); a missing DLL is a NotFoundError.
+// memory base/index/displacement, where in the instruction they sit) are kept as the decoder gave them. Decoding goes
+// through the Capstone API (core/capstone_api.hpp).
 #pragma once
 
 #include <cstddef>

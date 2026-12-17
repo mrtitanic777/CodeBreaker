@@ -1,11 +1,11 @@
-// core/capstone_api.hpp -- the Capstone disassembler's C API: x86 answered by CodeBreaker's own disassembler, the other architectures
-// (PowerPC, ARM, AArch64) by the prebuilt capstone.dll until they are moved the same way.
+// core/capstone_api.hpp -- the Capstone disassembler's C API, answered by CodeBreaker's own disassembler: x86, PowerPC, ARM, Thumb and
+// AArch64 read by the SLEIGH reader and printed, numbered and described as Capstone 5.0.7 does (decompile/capstone_provider.hpp
+// installs it: the programs' main() does).
 //
 // `cb::disasm::capstone::api()` returns a table of typed function pointers; the types come from the real <capstone/capstone.h>
-// (src/third_party/include, Capstone 5.0.7). x86 is read by the SLEIGH reader printing as Capstone does
-// (decompile/capstone_x86_provider.hpp installs it: the programs' main() does); before that, and with CB_X86_CAPSTONE set, x86 is
-// capstone.dll's too, which is loaded (beside the executable, see dynlib.hpp) on first use. Includes the Capstone headers: for the disassembly wrapper in
-// analyze or decompile only, never for a module's public header.
+// (src/third_party/include, Capstone 5.0.7: its headers only, no library), so code written for Capstone reads CodeBreaker's disassembler
+// unchanged. Before a provider is installed, or for an architecture it does not read, cs_open fails (CS_ERR_ARCH). Includes the
+// Capstone headers: for the disassembly wrapper in analyze or decompile only, never for a module's public header.
 //
 //     const auto& cs = cb::disasm::capstone::api();
 //     const cb::disasm::capstone::Engine engine(CS_ARCH_X86, CS_MODE_32, {.detail = true, .slot = true});
@@ -25,7 +25,7 @@
 #include <string>
 #include <string_view>
 
-#include "core/dynlib.hpp"
+#include "core/error.hpp"
 
 namespace cb::disasm::capstone {
 
@@ -41,24 +41,24 @@ struct Api {
 #undef CB_X
 };
 
-// x86 from CodeBreaker's own disassembler, installed from above (core does not know the decompiler): decode one instruction into
-// `insn` (its detail too when `detail`), as Capstone fills it; the names of Capstone's numbers; every register an instruction reads and
-// writes. `ready` says whether the description for 16, 32 or 64 bits can be read.
-struct X86Provider {
-    bool (*ready)(unsigned bits) = nullptr;
-    bool (*decode)(unsigned bits, bool detail, const std::uint8_t* code, std::size_t size, std::uint64_t address, cs_insn* insn) = nullptr;
-    const char* (*register_name)(unsigned bits, unsigned id) = nullptr;
-    const char* (*instruction_name)(unsigned id) = nullptr;
-    void (*registers_accessed)(const cs_detail& detail, std::uint16_t* read, std::uint8_t* read_count, std::uint16_t* written,
+// CodeBreaker's own disassembler, installed from above (core does not know the decompiler): whether it reads an architecture in a mode
+// (its description found); decode one instruction into `insn` (its detail too when `detail`), as Capstone fills it; the names of
+// Capstone's numbers (a group's arch-specific names: the generic ones, jump to branch_relative, are core's); every register an
+// instruction reads and writes, as cs_regs_access gives them (false: Capstone has none for the architecture).
+struct Provider {
+    bool (*ready)(cs_arch arch, cs_mode mode) = nullptr;
+    bool (*decode)(cs_arch arch, cs_mode mode, bool detail, const std::uint8_t* code, std::size_t size, std::uint64_t address, cs_insn* insn) = nullptr;
+    const char* (*register_name)(cs_arch arch, cs_mode mode, unsigned id) = nullptr;
+    const char* (*instruction_name)(cs_arch arch, unsigned id) = nullptr;
+    const char* (*group_name)(cs_arch arch, unsigned id) = nullptr;
+    bool (*registers_accessed)(cs_arch arch, const cs_detail& detail, std::uint16_t* read, std::uint8_t* read_count, std::uint16_t* written,
                                std::uint8_t* written_count) = nullptr;
 };
-// From then on, an x86 handle opened (cs_open) without CB_X86_CAPSTONE reads with `provider`.
-void install_x86(const X86Provider& provider);
+// From then on, a handle opened (cs_open) for an architecture and mode `provider` reads is read with it.
+void install(const Provider& provider);
 
-// The function table (x86 by the provider once installed); loads capstone.dll on the first call. Throws NotFoundError if the DLL or
-// one of the functions is missing. Thread-safe.
+// The function table. Thread-safe.
 const Api& api();
-const DynLib& library();
 
 // Turn a cs_err into an Error carrying Capstone's own text; does nothing for CS_ERR_OK.
 void check(cs_err code, std::string_view what);

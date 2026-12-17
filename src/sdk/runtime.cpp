@@ -221,7 +221,7 @@ cb_status cb_init(const cb_init_options* options) {
         if (stdfs::is_directory(root / "languages", ec)) set_default("CB_LANGUAGES_DIR", root / "languages");
         const stdfs::path bin = module_folder();
         if (stdfs::is_regular_file(bin / cb::fs::program_file("decompiler"), ec)) set_default("CB_DECOMPILER_BIN", bin);
-        if (stdfs::is_regular_file(bin / cb::DynLib::file_name_for("capstone"), ec)) set_default("CB_THIRD_PARTY_BIN", bin);
+        if (stdfs::is_regular_file(bin / cb::DynLib::file_name_for("unicorn"), ec)) set_default("CB_THIRD_PARTY_BIN", bin);
         r.root = root;
         r.state = state;
         ++r.users;
