@@ -14,6 +14,7 @@
 //   XUSER_DATA (0x10): type (BYTE) +0, value +8 (LONG/LONGLONG/double/float/FILETIME, or cbData +8, pointer +0xC)
 // Variable-size values (UNICODE, BINARY) are stored after the settings array, each in a slot of its maximum size.
 
+#include "kernel/dash_live.h"
 #include "kernel/kernel.h"
 #include "kernel/enumerator.h"
 #include "kernel/overlapped.h"
@@ -855,18 +856,28 @@ GUEST_IMPORT(XamUserReadUserPreference)
     ctx.r3.u64 = result;
 }
 
-// DWORD XamWriteGamerTile(DWORD UserIndex, DWORD TitleId, DWORD LargeTileKey, DWORD SmallTileKey, BOOL, PXOVERLAPPED
-// Overlapped): stores a gamer picture (an achievement's, from the title's tile store; Minecraft's 0x822B5040 passes the
-// tile id | 0x20000 and | 0x10000, a 1 and the overlapped of its award) in the user's profile. The profile store here has
-// no place for gamer pictures (the achievement's picture is drawn from the SPA), so nothing is stored: success. An
-// overlapped request completes at once and the call returns ERROR_IO_PENDING; without one it returns ERROR_SUCCESS.
-// INFER: the argument roles from that wrapper. ERROR_NO_SUCH_USER for a user who is not signed in.
+// DWORD XamWriteGamerTile(DWORD UserIndex, DWORD TitleId, DWORD LargeTileKey, DWORD SmallTileKey, BOOL fAward,
+// PXOVERLAPPED Overlapped) (xam 0x81670E08: XGI 0xB0033 { fAward, user, title, large, small, (fAward ? 0 : 0x10) | 1 });
+// XUserAwardGamerPicture (Minecraft's 0x822B5040) passes title 0 (the running title), the picture id | 0x20000 and
+// | 0x10000 and fAward 1. An award inside Native Dashboard is its XAM's (kernel/dash_live.h AwardGamerPicture: the
+// title's gamer picture package and the "Gamer picture unlocked" toast); otherwise, and for a gamer tile that is not an
+// award, the profile store here has no place for gamer pictures: nothing is stored, success. An overlapped request
+// completes at once and the call returns ERROR_IO_PENDING; without one it returns the result (XAM's 0x65B when the
+// request failed). ERROR_NO_SUCH_USER for a user who is not signed in.
 GUEST_IMPORT(XamWriteGamerTile)
 {
     const uint32_t user = ctx.r3.u32, overlapped = ctx.r8.u32;
-    const uint32_t result = user >= 4 || !kernel::UserSignedIn(user) ? 0x525u : 0u;
-    Log("XamWriteGamerTile(user {}, title {:08X}, tiles {:08X} / {:08X}): {}", user, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32,
-        result ? "not signed in" : "not stored (success)");
+    uint32_t result = user >= 4 || !kernel::UserSignedIn(user) ? 0x525u : 0u;
+    const char* what = result ? "not signed in" : "not stored (success)";
+    if (!result && ctx.r7.u32 && kernel::dashlive::AwardsAvailable())
+    {
+        const uint32_t r = kernel::dashlive::AwardGamerPicture(user, ctx.r4.u32 ? ctx.r4.u32 : kernel::TitleId(), ctx.r5.u32,
+                                                               ctx.r6.u32);
+        result = r ? 0x65Bu : 0u;
+        what = r ? "the dashboard did not keep it" : "awarded (the dashboard's)";
+    }
+    Log("XamWriteGamerTile(user {}, title {:08X}, tiles {:08X} / {:08X}, award {}): {}", user, ctx.r4.u32, ctx.r5.u32,
+        ctx.r6.u32, ctx.r7.u32, what);
     if (overlapped)
     {
         kernel::BeginOverlapped(overlapped);

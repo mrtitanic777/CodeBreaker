@@ -15,4 +15,13 @@ namespace kernel::dashlive
     // XamPartySendInvite / XamPartyJoinEx (a party invite's session, else the inviter's party): the HRESULT.
     uint32_t PartyInvite(uint32_t user, uint64_t xuid);
     uint32_t PartyJoin(uint32_t user, uint64_t inviter);
+
+    // A title's awards kept by the dashboard's XAM (NativeDashAwardGamerPicture / NativeDashAwardAvatarAsset: the gamer
+    // picture package and the profile's avatar award records, with XAM's toasts), given the title's SPA first
+    // (NativeDashTitleSpa, once). AwardsAvailable() false: the dashboard has none of these (not hosted, or older).
+    bool AwardsAvailable();
+    // XamWriteGamerTile with fAward (XUserAwardGamerPicture): a Win32 error.
+    uint32_t AwardGamerPicture(uint32_t user, uint32_t title, uint32_t largeTile, uint32_t smallTile);
+    // XGI 0xB0071 for one { user, award id } (XUserAwardAvatarAssets): 1 newly awarded, 0 before, -1 no profile there.
+    int AwardAvatarAsset(uint32_t user, uint32_t title, uint32_t award);
 }
