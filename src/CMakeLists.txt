@@ -12,6 +12,7 @@
 # The program is the `codebreaker` target of this tree; tools/build_codebreaker_exe.cmd builds it as build/codebreaker.exe.
 cmake_minimum_required(VERSION 3.20)
 project(codebreaker_native LANGUAGES CXX C)
+include("${CMAKE_CURRENT_LIST_DIR}/build_lock.cmake")   # one build at a time in a build folder: two cut ninja's log short and the next rebuilds everything
 
 option(CB_ASAN "build with AddressSanitizer: /fsanitize=address on MSVC, -fsanitize=address elsewhere (the test target is run under it once per module before merge)" OFF)
 

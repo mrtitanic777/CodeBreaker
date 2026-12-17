@@ -255,6 +255,10 @@ Run only what a change can affect:
 | `tools\gate.cmd` | Builds everything, then tests what changed since the last passing run |
 | `tools\gate.cmd --full` | Builds everything and runs every test and command case |
 
+Only one build runs in a build folder at a time. A second one prints `waiting for another build in ... to finish` and starts when the
+first ends. Two at once would cut ninja's log short, and the next build would then rebuild everything. The lock is in
+`src/build_lock.cmake`, and `cmake --build` takes it. Calling `ninja -C build` directly skips it, so don't.
+
 > [!IMPORTANT]
 > Check that your filter ran some tests. "0 passed, 0 failed" means it matched none. An empty filter runs everything.
 
