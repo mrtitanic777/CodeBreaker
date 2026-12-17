@@ -1347,7 +1347,7 @@ std::string Writer::expr_inner(Node* e, int& prec) {
                     return p != nullptr && p->to && (std::holds_alternative<ir::PrimType>(p->to->body) || std::holds_alternative<ir::VoidType>(p->to->body) || is_scalar_class(p->to));
                 };
                 if (to_word(type_of(pointer)) || to_word(pointer->type)) return raw();
-                if (const TypeP held = type_of(pointer); held && is_prim(held) && !is_ptr(held) && !std::holds_alternative<ir::VoidType>(held->body))   // (a number the program keeps an address in: the bytes at that address)
+                if (const TypeP held = type_of(pointer); held && (is_prim(held) || is_scalar_class(held)) && !is_ptr(held) && !std::holds_alternative<ir::VoidType>(held->body))   // (a number the program keeps an address in: the bytes at that address)
                     return "(*" + mk_cast((e->type ? type_text(e->type) : strip_std(word_)) + " *", "cb_num(" + expr(pointer) + ")" + std::format(" + 0x{:x}", *at)) + ")";
                 return std::nullopt;
             }
@@ -1359,15 +1359,23 @@ std::string Writer::expr_inner(Node* e, int& prec) {
             if (!by.empty()) return std::nullopt;
             return raw();
         };
+        // (a pointer the function keeps in a number -- one stack slot the compiler gave values of several types: ImageFont's xStack_1f8 --
+        // read through as the pointer the engine says it is)
+        const auto through = [&](Node* p, Node* named) {
+            while (const auto* cs = ir::get<ir::Cast>(named)) named = cs->x;   // (the variable under the conversions the engine put around it)
+            if (const TypeP h = type_of(named); !c_mode_ && h && (is_prim(h) || is_scalar_class(h)) && !is_ptr(h) && p->type && is_ptr(p->type))
+                return mk_cast(type_text(p->type), expr(p));
+            return expr(p, kPostfix);
+        };
         if (const auto* u = ir::get<ir::Unary>(s->obj); u != nullptr && u->op == "*" && !u->postfix) {
             const std::string of = class_pointed_to(type_of(u->x));
             if (const auto raw = unreached(of, u->x)) return *raw;
-            return expr(u->x, kPostfix) + "->" + member_of(of, s->sym.get(), field);
+            return through(u->x, u->x) + "->" + member_of(of.empty() ? class_pointed_to(u->x->type) : of, s->sym.get(), field);
         }
         if (const auto* cs = ir::get<ir::Cast>(s->obj); cs != nullptr && cs->conv && *cs->conv == ir::ConvKind::RefCast) {
             const std::string of = class_pointed_to(s->obj->type);
             if (const auto raw = unreached(of, s->obj)) return *raw;
-            return expr(s->obj, kPostfix) + "->" + member_of(of, s->sym.get(), field);
+            return through(s->obj, cs->x) + "->" + member_of(of, s->sym.get(), field);
         }
         return expr(s->obj, kPostfix) + "." + field;
     }
@@ -1392,6 +1400,15 @@ std::string Writer::expr_inner(Node* e, int& prec) {
         if (op == "-" || op == "+") {   // (- -x is not --x)
             const std::string inner = expr(u->x, kUnary);
             return op + (!inner.empty() && (inner[0] == '-' || inner[0] == '+') ? "(" + inner + ")" : inner);
+        }
+        if (op == "*" && !u->postfix && !c_mode_ && e->type && is_ptr(e->type)) {   // (`*&place` read whole, the pointer of the very type the place keeps: the place -- ImageFont's field at 0x24, whose address the engine typed a pointer to bytes)
+            Node* at = u->x;
+            while (const auto* cs = ir::get<ir::Cast>(at)) at = cs->x;
+            if (const auto* amp = ir::get<ir::Unary>(at); amp != nullptr && amp->op == "&" && !amp->postfix)
+                if (const TypeP held = type_of(amp->x); held && is_ptr(held) && *held == *e->type) {
+                    prec = kPostfix;
+                    return "(" + expr(amp->x) + ")";
+                }
         }
         if (op == "*" && !u->postfix) {   // (the object at an address the program keeps in a number: through the pointer to what it holds)
             const TypeP held = type_of(u->x);
@@ -1594,6 +1611,12 @@ std::string Writer::expr_inner(Node* e, int& prec) {
         if (!a->op && !c_mode_ && ir::is<ir::Lit>(bare_value) && !is_zero_lit(bare_value) && !std::holds_alternative<std::string>(ir::get<ir::Lit>(bare_value)->value) && (ir::is<ir::Index>(place) || ir::is<ir::Select>(place) || ir::is<ir::Unary>(place))) {   // (a number into a place that is a pointer)
             const TypeP want = type_of(place);
             if (want && is_ptr(want)) return expr(place, kUnary) + " = cb_cast<std::remove_reference_t<decltype(" + expr(place) + ")>>(" + expr(a->value, kAssign + 1) + ")";
+        }
+        if (!a->op && !c_mode_ && ir::is<ir::Name>(place) && !is_zero_lit(bare_value)) {   // (a number into a variable kept as a pointer -- a slot the compiler reused for both: ImageFont's pxStack_1e0)
+            const TypeP want = type_of(place);
+            const TypeP vt = type_of(bare_value);
+            if (want && is_ptr(want) && vt && is_prim(vt) && !is_ptr(vt) && !std::holds_alternative<ir::VoidType>(vt->body))
+                return expr(place, kUnary) + " = cb_cast<std::remove_reference_t<decltype(" + expr(place) + ")>>(" + expr(a->value, kAssign + 1) + ")";
         }
         if (!a->op && !c_mode_) {   // (a register's bytes stored at an address inside an array: the bytes at that address)
             const auto* sum = ir::get<ir::Binary>(place);
