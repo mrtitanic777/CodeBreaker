@@ -1,54 +1,28 @@
 #include "core/capstone_api.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <cstdlib>
 #include <cstring>
 #include <format>
-#include <map>
 #include <memory>
 #include <mutex>
 #include <unordered_set>
 #include <utility>
-
-#include "core/env.hpp"
+#include <vector>
 
 namespace cb::disasm::capstone {
 
 namespace {
 
-// ---- capstone.dll: the architectures CodeBreaker's own disassembler does not answer for yet (PowerPC, ARM, AArch64) ---------------
-
-struct Loaded {
-    DynLib lib;
-    Api api;
-    Loaded() : lib(DynLib::load_beside_exe("capstone.dll")) {
-#define CB_X(name) api.name = lib.function<decltype(&::name)>(#name);
-        CB_CAPSTONE_FUNCTIONS(CB_X)
-#undef CB_X
-        // The structures in capstone.h are those of one major version: a library of another lays its records out differently
-        // (a system's libcapstone 4 under this program's 5 headers), and reading them would be reading the wrong bytes.
-        int major = 0, minor = 0;
-        api.cs_version(&major, &minor);
-        if (major != CS_API_MAJOR)
-            throw NotFoundError(lib.path(), 0, std::format("this program needs Capstone {}.x, the library found is {}.{}", CS_API_MAJOR, major, minor));
-    }
-};
-
-const Loaded& loaded() {
-    // (never destroyed: thread-local objects of other threads and of main may close their handles through it after
-    // the static destructors have run, on the standard libraries that order them so)
-    static const Loaded& instance = *new Loaded;
-    return instance;
-}
-
-// ---- x86: CodeBreaker's own disassembler, through the provider installed from above ----------------------------------------------
+// ---- CodeBreaker's own disassembler, through the provider installed from above ---------------------------------------------------
 
 // (installed once at start; read on every instruction, so without a lock)
-std::atomic<const X86Provider*> g_provider{nullptr};
+std::atomic<const Provider*> g_provider{nullptr};
 
-const X86Provider& provider() {
-    static const X86Provider none;
-    const X86Provider* p = g_provider.load(std::memory_order_acquire);
+const Provider& provider() {
+    static const Provider none;
+    const Provider* p = g_provider.load(std::memory_order_acquire);
     return p != nullptr ? *p : none;
 }
 
@@ -57,10 +31,8 @@ constexpr std::uint32_t kMagic = 0xCB0C5A11;
 struct Handle {
     std::uint32_t magic = kMagic;
     cs_arch arch = CS_ARCH_X86;
-    unsigned bits = 32;
-    bool own = true;          // x86 on CodeBreaker's disassembler; else `inner` is capstone.dll's handle
+    cs_mode mode = CS_MODE_32;
     bool detail = false;
-    csh inner = 0;
     cs_err error = CS_ERR_OK;
 };
 
@@ -69,7 +41,7 @@ Handle* handle_of(csh h) {
     return p != nullptr && p->magic == kMagic ? p : nullptr;
 }
 
-// The instructions this file allocated (cs_free gives capstone.dll's own back to it).
+// The instructions this file allocated (cs_free frees no others).
 std::mutex g_lock;
 std::unordered_set<const cs_insn*>& ours() {
     static auto& set = *new std::unordered_set<const cs_insn*>;
@@ -84,26 +56,20 @@ unsigned int CAPSTONE_API my_version(int* major, int* minor) {
     return (CS_API_MAJOR << 8) + CS_API_MINOR;
 }
 
+// The architectures the provider reads, in a mode it can say it reads (x86's 16, 32 and 64 bits, PowerPC's two, ARM, Thumb, AArch64).
+bool provided(cs_arch arch) { return arch == CS_ARCH_X86 || arch == CS_ARCH_PPC || arch == CS_ARCH_ARM || arch == CS_ARCH_ARM64; }
+
 bool CAPSTONE_API my_support(int query) {
-    if (query == CS_ARCH_X86) return true;
-    try { return loaded().api.cs_support(query); } catch (...) { return false; }
+    return provider().decode != nullptr && query >= 0 && query < CS_ARCH_MAX && provided(static_cast<cs_arch>(query));
 }
 
 cs_err CAPSTONE_API my_open(cs_arch arch, cs_mode mode, csh* handle) {
     auto h = std::make_unique<Handle>();
     h->arch = arch;
-    const X86Provider& x86 = provider();
-    if (arch == CS_ARCH_X86 && x86.decode != nullptr && !cb::env::flag("CB_X86_CAPSTONE")) {
-        if (mode == CS_MODE_16) h->bits = 16;
-        else if (mode == CS_MODE_32) h->bits = 32;
-        else if (mode == CS_MODE_64) h->bits = 64;
-        else return CS_ERR_MODE;
-        if (!x86.ready(h->bits)) return CS_ERR_MEMSETUP;   // (no description to read)
-    } else {
-        h->own = false;
-        const cs_err e = loaded().api.cs_open(arch, mode, &h->inner);
-        if (e != CS_ERR_OK) return e;
-    }
+    h->mode = mode;
+    const Provider& p = provider();
+    if (p.decode == nullptr || !provided(arch)) return CS_ERR_ARCH;
+    if (!p.ready(arch, mode)) return CS_ERR_MODE;   // (a mode it does not read, or its description could not be read)
     *handle = reinterpret_cast<csh>(h.release());
     return CS_ERR_OK;
 }
@@ -111,7 +77,6 @@ cs_err CAPSTONE_API my_open(cs_arch arch, cs_mode mode, csh* handle) {
 cs_err CAPSTONE_API my_close(csh* handle) {
     Handle* h = handle ? handle_of(*handle) : nullptr;
     if (h == nullptr) return CS_ERR_CSH;
-    if (!h->own) loaded().api.cs_close(&h->inner);
     h->magic = 0;
     delete h;
     *handle = 0;
@@ -121,7 +86,6 @@ cs_err CAPSTONE_API my_close(csh* handle) {
 cs_err CAPSTONE_API my_option(csh handle, cs_opt_type type, size_t value) {
     Handle* h = handle_of(handle);
     if (h == nullptr) return CS_ERR_CSH;
-    if (!h->own) return loaded().api.cs_option(h->inner, type, value);
     if (type == CS_OPT_DETAIL) {
         h->detail = value == CS_OPT_ON;
         return CS_ERR_OK;
@@ -133,7 +97,7 @@ cs_err CAPSTONE_API my_option(csh handle, cs_opt_type type, size_t value) {
 cs_err CAPSTONE_API my_errno(csh handle) {
     Handle* h = handle_of(handle);
     if (h == nullptr) return CS_ERR_CSH;
-    return h->own ? h->error : loaded().api.cs_errno(h->inner);
+    return h->error;
 }
 
 const char* CAPSTONE_API my_strerror(cs_err code) {
@@ -165,10 +129,7 @@ void CAPSTONE_API my_free(cs_insn* insn, size_t count) {
     if (insn == nullptr) return;
     {
         std::lock_guard<std::mutex> lock(g_lock);
-        if (ours().erase(insn) == 0) {
-            loaded().api.cs_free(insn, count);
-            return;
-        }
+        if (ours().erase(insn) == 0) return;   // (not one of ours)
     }
     for (std::size_t i = 0; i < count; ++i) std::free(insn[i].detail);
     std::free(insn);
@@ -177,7 +138,6 @@ void CAPSTONE_API my_free(cs_insn* insn, size_t count) {
 size_t CAPSTONE_API my_disasm(csh handle, const uint8_t* code, size_t code_size, uint64_t address, size_t count, cs_insn** insn) {
     Handle* h = handle_of(handle);
     if (h == nullptr) return 0;
-    if (!h->own) return loaded().api.cs_disasm(h->inner, code, code_size, address, count, insn);
     std::vector<cs_insn> got;
     std::vector<cs_detail> details;
     std::size_t offset = 0;
@@ -185,7 +145,7 @@ size_t CAPSTONE_API my_disasm(csh handle, const uint8_t* code, size_t code_size,
         cs_insn one{};
         cs_detail detail{};
         one.detail = h->detail ? &detail : nullptr;
-        if (!provider().decode(h->bits, h->detail, code + offset, code_size - offset, address + offset, &one)) break;
+        if (!provider().decode(h->arch, h->mode, h->detail, code + offset, code_size - offset, address + offset, &one)) break;
         offset += one.size;
         got.push_back(one);
         if (h->detail) details.push_back(detail);
@@ -210,18 +170,16 @@ size_t CAPSTONE_API my_disasm(csh handle, const uint8_t* code, size_t code_size,
 cs_insn* CAPSTONE_API my_malloc(csh handle) {
     Handle* h = handle_of(handle);
     if (h == nullptr) return nullptr;
-    if (!h->own) return loaded().api.cs_malloc(h->inner);
     return allocate(1, true);
 }
 
 bool CAPSTONE_API my_disasm_iter(csh handle, const uint8_t** code, size_t* size, uint64_t* address, cs_insn* insn) {
     Handle* h = handle_of(handle);
     if (h == nullptr) return false;
-    if (!h->own) return loaded().api.cs_disasm_iter(h->inner, code, size, address, insn);
     if (*size == 0) return false;
     cs_detail* detail = insn->detail;
     if (!h->detail) insn->detail = nullptr;
-    const bool ok = provider().decode(h->bits, h->detail, *code, *size, *address, insn);
+    const bool ok = provider().decode(h->arch, h->mode, h->detail, *code, *size, *address, insn);
     insn->detail = detail;
     if (!ok) return false;
     *code += insn->size;
@@ -233,21 +191,18 @@ bool CAPSTONE_API my_disasm_iter(csh handle, const uint8_t** code, size_t* size,
 const char* CAPSTONE_API my_reg_name(csh handle, unsigned int reg_id) {
     Handle* h = handle_of(handle);
     if (h == nullptr) return nullptr;
-    if (!h->own) return loaded().api.cs_reg_name(h->inner, reg_id);
-    return provider().register_name(h->bits, reg_id);
+    return provider().register_name(h->arch, h->mode, reg_id);
 }
 
 const char* CAPSTONE_API my_insn_name(csh handle, unsigned int insn_id) {
     Handle* h = handle_of(handle);
     if (h == nullptr) return nullptr;
-    if (!h->own) return loaded().api.cs_insn_name(h->inner, insn_id);
-    return provider().instruction_name(insn_id);
+    return provider().instruction_name(h->arch, insn_id);
 }
 
 const char* CAPSTONE_API my_group_name(csh handle, unsigned int group_id) {
     Handle* h = handle_of(handle);
     if (h == nullptr) return nullptr;
-    if (!h->own) return loaded().api.cs_group_name(h->inner, group_id);
     switch (group_id) {
         case CS_GRP_JUMP: return "jump";
         case CS_GRP_CALL: return "call";
@@ -256,14 +211,13 @@ const char* CAPSTONE_API my_group_name(csh handle, unsigned int group_id) {
         case CS_GRP_IRET: return "iret";
         case CS_GRP_PRIVILEGE: return "privilege";
         case CS_GRP_BRANCH_RELATIVE: return "branch_relative";
-        default: return nullptr;
+        default: return provider().group_name != nullptr ? provider().group_name(h->arch, group_id) : nullptr;
     }
 }
 
 bool CAPSTONE_API my_insn_group(csh handle, const cs_insn* insn, unsigned int group_id) {
     Handle* h = handle_of(handle);
     if (h == nullptr || insn == nullptr) return false;
-    if (!h->own) return loaded().api.cs_insn_group(h->inner, insn, group_id);
     if (insn->detail == nullptr) { h->error = CS_ERR_DETAIL; return false; }
     for (unsigned i = 0; i < insn->detail->groups_count; ++i) if (insn->detail->groups[i] == group_id) return true;
     return false;
@@ -272,7 +226,6 @@ bool CAPSTONE_API my_insn_group(csh handle, const cs_insn* insn, unsigned int gr
 bool CAPSTONE_API my_reg_read(csh handle, const cs_insn* insn, unsigned int reg_id) {
     Handle* h = handle_of(handle);
     if (h == nullptr || insn == nullptr) return false;
-    if (!h->own) return loaded().api.cs_reg_read(h->inner, insn, reg_id);
     if (insn->detail == nullptr) { h->error = CS_ERR_DETAIL; return false; }
     for (unsigned i = 0; i < insn->detail->regs_read_count; ++i) if (insn->detail->regs_read[i] == reg_id) return true;
     return false;
@@ -281,30 +234,40 @@ bool CAPSTONE_API my_reg_read(csh handle, const cs_insn* insn, unsigned int reg_
 bool CAPSTONE_API my_reg_write(csh handle, const cs_insn* insn, unsigned int reg_id) {
     Handle* h = handle_of(handle);
     if (h == nullptr || insn == nullptr) return false;
-    if (!h->own) return loaded().api.cs_reg_write(h->inner, insn, reg_id);
     if (insn->detail == nullptr) { h->error = CS_ERR_DETAIL; return false; }
     for (unsigned i = 0; i < insn->detail->regs_write_count; ++i) if (insn->detail->regs_write[i] == reg_id) return true;
     return false;
 }
 
+// The type of each of an instruction's operands, in its architecture's record.
+std::vector<unsigned> operand_types(cs_arch arch, const cs_detail& d) {
+    std::vector<unsigned> types;
+    switch (arch) {
+        case CS_ARCH_X86: for (unsigned i = 0; i < d.x86.op_count; ++i) types.push_back(static_cast<unsigned>(d.x86.operands[i].type)); break;
+        case CS_ARCH_PPC: for (unsigned i = 0; i < d.ppc.op_count; ++i) types.push_back(static_cast<unsigned>(d.ppc.operands[i].type)); break;
+        case CS_ARCH_ARM: for (unsigned i = 0; i < d.arm.op_count; ++i) types.push_back(static_cast<unsigned>(d.arm.operands[i].type)); break;
+        case CS_ARCH_ARM64: for (unsigned i = 0; i < d.arm64.op_count; ++i) types.push_back(static_cast<unsigned>(d.arm64.operands[i].type)); break;
+        default: break;
+    }
+    return types;
+}
+
 int CAPSTONE_API my_op_count(csh handle, const cs_insn* insn, unsigned int op_type) {
     Handle* h = handle_of(handle);
     if (h == nullptr || insn == nullptr) return -1;
-    if (!h->own) return loaded().api.cs_op_count(h->inner, insn, op_type);
     if (insn->detail == nullptr) { h->error = CS_ERR_DETAIL; return -1; }
-    int n = 0;
-    for (unsigned i = 0; i < insn->detail->x86.op_count; ++i) if (static_cast<unsigned>(insn->detail->x86.operands[i].type) == op_type) ++n;
-    return n;
+    const std::vector<unsigned> types = operand_types(h->arch, *insn->detail);
+    return static_cast<int>(std::count(types.begin(), types.end(), op_type));
 }
 
 int CAPSTONE_API my_op_index(csh handle, const cs_insn* insn, unsigned int op_type, unsigned int position) {
     Handle* h = handle_of(handle);
     if (h == nullptr || insn == nullptr) return -1;
-    if (!h->own) return loaded().api.cs_op_index(h->inner, insn, op_type, position);
     if (insn->detail == nullptr) { h->error = CS_ERR_DETAIL; return -1; }
+    const std::vector<unsigned> types = operand_types(h->arch, *insn->detail);
     unsigned n = 0;
-    for (unsigned i = 0; i < insn->detail->x86.op_count; ++i)
-        if (static_cast<unsigned>(insn->detail->x86.operands[i].type) == op_type && ++n == position) return static_cast<int>(i);
+    for (std::size_t i = 0; i < types.size(); ++i)
+        if (types[i] == op_type && ++n == position) return static_cast<int>(i);
     return -1;
 }
 
@@ -312,9 +275,8 @@ cs_err CAPSTONE_API my_regs_access(csh handle, const cs_insn* insn, cs_regs regs
                                    uint8_t* regs_write_count) {
     Handle* h = handle_of(handle);
     if (h == nullptr) return CS_ERR_CSH;
-    if (!h->own) return loaded().api.cs_regs_access(h->inner, insn, regs_read, regs_read_count, regs_write, regs_write_count);
     if (insn == nullptr || insn->detail == nullptr) return CS_ERR_DETAIL;
-    provider().registers_accessed(*insn->detail, regs_read, regs_read_count, regs_write, regs_write_count);
+    if (!provider().registers_accessed(h->arch, *insn->detail, regs_read, regs_read_count, regs_write, regs_write_count)) return CS_ERR_ARCH;
     return CS_ERR_OK;
 }
 
@@ -350,12 +312,11 @@ const Api& table() {
 
 const Api& api() { return table(); }
 
-void install_x86(const X86Provider& p) {
+void install(const Provider& p) {
     static std::mutex lock;
     std::lock_guard<std::mutex> guard(lock);
-    g_provider.store(new X86Provider(p), std::memory_order_release);   // (kept: handles opened before a second install still read it)
+    g_provider.store(new Provider(p), std::memory_order_release);   // (kept: handles opened before a second install still read it)
 }
-const DynLib& library() { return loaded().lib; }
 
 void check(cs_err code, std::string_view what) {
     if (code == CS_ERR_OK) return;

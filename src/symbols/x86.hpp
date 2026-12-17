@@ -7,7 +7,7 @@
 //     for (const x86::Insn& i : x86::decode(cs, code, 0x1000)) { ... i.mnemonic, i.disp_offset, i.imm_size ... }
 //     std::optional<x86::Insn> first = x86::decode_first(cs, code, 0x1000);
 //
-// Decoding is cb::platforms::Decoder (Capstone through the prebuilt capstone.dll); this module only turns what its
+// Decoding is cb::platforms::Decoder (the Capstone API, core/capstone_api.hpp); this module only turns what its
 // records say into a value that does not hold Capstone's types. The displacement and immediate fields are filled only by
 // a decoder opened with detail; a decoder without it gives them as zero. Decoding stops at the first byte that does
 // not decode, as the decoder does.

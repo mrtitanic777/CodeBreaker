@@ -23,7 +23,7 @@
 #include "build/pklite.hpp"
 #include "build/x86link/x86link.hpp"
 #include "core/fs.hpp"
-#include "decompile/capstone_x86_provider.hpp"
+#include "decompile/capstone_provider.hpp"
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -139,7 +139,7 @@ int main(int argc, char** argv) {
 #endif
     cb::build::pklite::install();    // PKLITE programs are read from their streams
     cb::build::x86link::install();   // wlink runs in this program (x86link), not as wlink.exe
-    cb::decompile::install_capstone_x86();   // the Capstone API's x86 is read by CodeBreaker's own disassembler
+    cb::decompile::install_capstone_provider();   // the Capstone API is answered by CodeBreaker's own disassembler
     cb::build::x86cc::install();     // and wcc / wcc386 (x86cc), not as wcc.exe / wcc386.exe
     cb::build::capture::install();   // CB_WLINK_CAPTURE / CB_WCC_CAPTURE: keep the cases of those tools (nothing when neither is set)
     if (const int code = cb_host_main_hook(argc, argv); code >= 0) return code;   // a worker process: its share, then exit

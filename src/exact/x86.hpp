@@ -42,7 +42,7 @@ public:
 };
 
 // The 16-bit Capstone decoder of the calling thread (making one costs a thousand decodes, so each thread keeps its
-// own). Throws NotFoundError if capstone.dll cannot be loaded.
+// own). Throws Error if the disassembler cannot be opened (no provider installed: see core/capstone_api.hpp).
 const Decoder16& capstone_decoder();
 
 // The instructions of img[at, end), the 8087 emulator's interrupts read as the instructions they stand for

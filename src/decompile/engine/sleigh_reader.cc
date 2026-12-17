@@ -345,6 +345,11 @@ Instruction Reader::at(const std::uint8_t* code, std::size_t size, std::uint64_t
 
 std::size_t Reader::alignment() const { return static_cast<std::size_t>(impl_->trans->getAlignment()); }
 
+void Reader::keep_context_changes(bool keep) {
+    std::lock_guard hold(impl_->lock);
+    impl_->trans->allowContextSet(keep);
+}
+
 const char* op_name(Op op) { return ghidra::get_opname(static_cast<ghidra::OpCode>(op)); }
 
 Lifted Reader::pcode(const std::uint8_t* code, std::size_t size, std::uint64_t base, std::uint64_t address) const {

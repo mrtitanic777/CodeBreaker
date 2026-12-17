@@ -14,8 +14,8 @@ using cb::Json;
 using std::string;
 
 // Notes: no differences in behaviour (frame16_test.cpp runs 450 recorded documents through frame16
-// and shape16). The tree is edited in place; the decoder is Capstone 5.0.7 through
-// capstone.dll.
+// and shape16). The tree is edited in place; the decoder is the Capstone API
+// (CodeBreaker's disassembler).
 
 namespace {
 

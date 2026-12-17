@@ -52,7 +52,7 @@ struct RegisterAccess {
 class Decoder {
 public:
     // x86: 16, 32 or 64 bits; ppc: 32 or 64 bits, big-endian (the Xbox 360's). Throws UsageError for any other
-    // width, NotFoundError when capstone.dll cannot be loaded, Error for a refusal of Capstone's own.
+    // width, Error when the Capstone API refuses it (core/capstone_api.hpp).
     static Decoder open(Arch arch, unsigned bits, bool detail);
 
     Decoder(Decoder&&) noexcept;

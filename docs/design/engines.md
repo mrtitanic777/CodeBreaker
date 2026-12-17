@@ -37,7 +37,7 @@ The table names the one engine for each job, where it lives, and what is not yet
 | Job | The engine | Where | Not yet one |
 |---|---|---|---|
 | Decompile a native program | The decompiler core, a fork of Ghidra's C++ decompiler ([Decompiler core](decompiler-fork.md)) | `src/decompile/engine` | Started as `decompiler.exe`, see below |
-| Disassemble x86 | The SLEIGH reader behind the Capstone API, printing and numbering as Capstone 5 does | `src/decompile/engine/capstone_x86.cc`, `src/core/capstone_api.cpp` | PowerPC, ARM and AArch64 are still read by `capstone.dll` |
+| Disassemble x86, PowerPC, ARM, Thumb, AArch64 | The SLEIGH reader behind the Capstone API, printing and numbering as Capstone 5 does | `src/decompile/engine/capstone_x86.cc`, `capstone_ppc.cc`, `capstone_arm.cc`, `capstone_a64.cc`, `src/core/capstone_api.cpp` | |
 | Decompile Java bytecode | Fernflower ported to C++ | `src/java/decompiler` | Its writer still prints Java text (item 4) |
 | Decompile .NET | ILSpy ported to C++ | `src/dotnet/decompiler` ([.NET decompiler](dotnet.md)) | Its C# writer is the one C# back end |
 | The tree of the translator | `translate::ir`, with L2 as its JSON form | `src/translate/ir.hpp` | None: the old second tree (the Python-valued one) is deleted. `cb_l2` is now the library that holds `translate::ir` and the C and C++17 back ends |
@@ -66,11 +66,17 @@ child to crash. These are built in:
   caller of those names reaches them without change. `CB_WLINK=exe` and `CB_WCC=exe` start the real programs again.
 - **The DOS executive** runs Microsoft C 6.0a, MASM, ML and Visual C++ 1.52, and DOS programs. It is the only way DOS tools run,
   and a run it cannot finish fails with its reason.
-- **The x86 disassembler** replaced `capstone.dll` for x86. Every caller of the Capstone API (`core/capstone_api`, about 180 files)
-  reads x86 with the SLEIGH reader on `x86.sla` and `x86-64.sla`. Text, ids, operands, encoding offsets, groups and the registers
-  each instruction reads and writes come out as Capstone gives them. The registers and operand access come from Capstone's own
-  tables, generated into `capstone_x86_forms.inc`. A program's `main()` installs it (`decompile::install_capstone_x86`), and
-  `CB_X86_CAPSTONE=1` reads x86 with `capstone.dll` again.
+- **The disassembler** replaced `capstone.dll`, which is no longer shipped. Every caller of the Capstone API (`core/capstone_api`,
+  about 180 files) reads x86, PowerPC (32 and 64-bit, big-endian), ARM, Thumb and AArch64 with the SLEIGH reader. Text, ids,
+  operands, groups and the registers each instruction reads and writes come out as Capstone gives them. A program's `main()`
+  installs it (`decompile::install_capstone_provider`). Capstone's headers stay, for the types its callers use.
+  - x86 (`x86.sla`, `x86-64.sla`): the registers and operand access come from Capstone's tables, generated into
+    `capstone_x86_forms.inc`.
+  - PowerPC (`ppc_64_isa_altivec_be.sla`): SLEIGH says which instruction it is; `capstone_ppc.cc` writes it with Capstone's aliases
+    and number style, and takes ids, groups and implicit registers from Capstone's tables (`capstone_ppc_tables.inc`).
+  - ARM and Thumb (`ARM7_le.sla`) and AArch64 (`AARCH64.sla`): SLEIGH says whether there is an instruction and how long, and gives
+    its operands; which of Capstone's forms it is comes from Capstone's own decoder tables, generated into
+    `capstone_arm_tables.inc` and `capstone_a64_tables.inc`.
 - **The .NET decompiler** replaced `ilspycmd`. The `ilspycmd` setting still runs a program it names, for comparison.
 - **Fernflower and the Minecraft preparation** replaced the original Minecraft tooling. `codebreaker java fernflower <jar> <dir>` runs the decompiler on
   any jar.
@@ -98,8 +104,27 @@ mistakes, which CodeBreaker does not copy:
 The goldens that recorded these were updated: the analysis of seven 16-bit modules (`src/analyze/testdata`), the early-C and
 MSC 6 models (`src/invert/testdata`), the CMPP listings (`src/exact/habits/testdata`), and the writers' counts and NE golden. With
 `cbw` and `cwd` read right, the NE and DOS writers write fewer instructions as bytes (LZEXPAND 98 to 85, DRVSPACE 132 to 128).
-The two tables (`capstone_x86_names.inc`, `capstone_x86_forms.inc`) were generated once from Capstone 5.0.7's source, under its
-BSD licence. An instruction read once is kept by its bytes (per thread, a few thousand), so a module's many repeated instructions
+PowerPC, ARM, Thumb and AArch64 were read beside Capstone 5.0.7 the same way (2026-12-17). Of the instructions both read, the text
+was the same for:
+- PowerPC: 99.995% of 462,091 in a GameCube program, 99.99% or more in three more GameCube and Wii programs, all 3,579 in the Xbox
+  360 slice of `src/recompile/testdata`, and 99.98% of 500,000 random 32-bit and 64-bit words.
+- ARM and Thumb: 100% of the jsmolka GBA test ROMs (2,167 ARM, 1,754 Thumb) and of 100,000 random words each.
+- AArch64: 100% of two Switch programs (2.15 million instructions) and of 100,000 random words.
+
+Ids and groups were the same for all of those. What is left differs on purpose:
+- PowerPC: Capstone swaps the two halves of `xvtstdc*`'s data-class mask, prints `cmprb`'s field as a condition bit, and accepts
+  words whose reserved bits are set (`sc`, `lmw`, `mtmsr` ... with bits the processor requires zero, about 1 random word in 100);
+  CodeBreaker reads those as no instruction.
+- ARM, Thumb and AArch64: Capstone reads some words SLEIGH does not (6% of random ARM words, 1% of Thumb and AArch64, a few in
+  real code); those are no instruction to CodeBreaker. In AArch64 they are SME and SVE2 instructions Ghidra's description does not
+  have yet (`za` tile loads and stores, `fmopa`, `psel`, `cdot`, `histcnt` ...: 0.2% of ftpd, 0.4% of NX-Shell); adding them to
+  `AARCH64.slaspec` would close it. Capstone also carries a Thumb IT block's conditions to the instructions after it within one
+  `cs_disasm` call; CodeBreaker reads each instruction alone, as a call for one instruction does. PowerPC's paired-single, QPX
+  and SPE units are read by neither (Capstone
+  reads them only in modes of their own).
+
+The tables (`capstone_x86_*.inc`, `capstone_ppc_tables.inc`, `capstone_arm_tables.inc`, `capstone_a64_*.inc`) were generated
+once from Capstone 5.0.7's source, under its BSD licence (`src/third_party/bin/capstone-LICENSE.txt`). An instruction read once is kept by its bytes (per thread, a few thousand), so a module's many repeated instructions
 are read only once.
 
 `codebreaker java decompile <version>` gave 6,545 of 6,551 source files of six versions as the original tool writes them. In the other six,

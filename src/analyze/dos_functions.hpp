@@ -32,7 +32,7 @@
 // Whether a function is far or near, and how many bytes of arguments it removes, is read from its own return
 // instructions, not from how it was found.
 //
-// Needs capstone.dll (core/capstone_api.hpp): NotFoundError without it.
+// Decodes through the Capstone API (core/capstone_api.hpp), which CodeBreaker's own disassembler answers.
 #pragma once
 
 #include <cstdint>

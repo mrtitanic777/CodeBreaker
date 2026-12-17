@@ -22,7 +22,7 @@ using std::string;
 // report; testdata/frame16_cases.jsonl keeps 55 of them, with their recorded answers, read through by hand):
 //  - the tree is edited in place;
 //  - a Local with no symbol name is kept where it was and never given a place;
-//  - the decoder is Capstone 5.0.7 through capstone.dll.
+//  - the decoder is the Capstone API (CodeBreaker's disassembler, printing as Capstone 5.0.7 does).
 
 namespace {
 

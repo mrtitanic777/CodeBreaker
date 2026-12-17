@@ -166,6 +166,10 @@ public:
     Instruction at(const std::uint8_t* code, std::size_t size, std::uint64_t base, std::uint64_t address) const;
     // The smallest step the processor's instructions take (its alignment), in bytes.
     std::size_t alignment() const;
+    // Whether what an instruction sets in the context for the instructions after it (ARM's BLX switching the target to Thumb, a
+    // 65816's REP) is kept: on by default (a decoder following code wants it); off, each instruction is read in the context the reader
+    // started in, as a disassembler reading one instruction at a time (Capstone) reads it.
+    void keep_context_changes(bool keep);
 
     // The p-code of the one instruction at `address` of the `size` bytes at `code` (the first at `base`), as the decompiler and the
     // emulator get it from the description. A place that does not decode (or runs past the bytes) is a Lifted of length 0, no ops.

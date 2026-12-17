@@ -279,6 +279,14 @@ corpus's, from [Decompiler](decompiler.md), "Structuring and gotos".
   value but its table 'x' exports nothing".
 - **Why:** upstream accepted it silently, which is how the descriptions of L11 shipped with it. Candidate for upstream.
 
+**C25: More operands per constructor**
+
+- **Files:** `context.hh` (`ParserContext::MAX_OPERAND`, 20 upstream, now 48).
+- **What:** a constructor may have up to 48 operands.
+- **Why:** PowerPC's AltiVec adds (`vaddubm`, `vadduhm`, `vsubuhm` ...) are described lane by lane, which takes 24-27 operands. Over 20,
+  the parser threw "SLEIGH parser out of state space", so every PowerPC description except the `xenonexact` one read none of them,
+  in the disassembler and in the decompiler alike (found 2026-12-17, comparing the PowerPC disassembler with Capstone).
+
 ### Unnumbered changes
 
 Marked `CodeBreaker` in the source, but not in the old table.
@@ -288,7 +296,9 @@ Marked `CodeBreaker` in the source, but not in the old table.
 - **What and why:** they let our instruction reader and assembler (`sleigh_reader.cc`, `sleigh_assembler.cc`) read new bytes at
   addresses already read and put context back to its defaults. `forgetParses` marks the kept parses unparsed instead of making a new
   cache (2026-12-17): the reader forgets for every buffer it is handed, which is every instruction for a caller that reads one at a
-  time, and the new cache's allocations took more than half of each read.
+  time, and the new cache's allocations took more than half of each read. The reader's `keep_context_changes(false)` uses upstream's
+  `allowContextSet(false)`: what an instruction sets for the ones after it (ARM's BLX switching its target to Thumb) is not kept, so a
+  disassembler reading one instruction at a time (the Capstone API) reads each in the context it started in.
 
 ## Changes to the language files
 

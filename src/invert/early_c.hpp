@@ -17,7 +17,7 @@
 //
 // Errors: input the model cannot lift (bytes that are not the modelled compiler's code) is a FormatError; a function
 // shape it recognises and does not handle is an UnsupportedError; a failed internal check is an InternalError. A hook's
-// own exception propagates unchanged. NotFoundError if capstone.dll cannot be found (the model decodes with it).
+// own exception propagates unchanged. The model decodes with the Capstone API (core/capstone_api.hpp).
 #pragma once
 
 #include <cstdint>
