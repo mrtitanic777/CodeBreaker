@@ -1,14 +1,16 @@
 # One build at a time in a build folder.
 #
-# Ninja does not lock its folder: two builds started in one (two sessions' `cmake --build build`) write .ninja_log at
+# Ninja does not lock its folder: two builds started in one (two sessions' `cmake --build build`) write .ninja_log and .ninja_deps at
 # once, leave it cut short ("ninja: warning: premature end of file; recovering"), and the next build rebuilds
 # everything. So CMAKE_MAKE_PROGRAM is a wrapper written here, in the build folder: it takes a Windows mutex named for
 # the folder, then runs the real ninja. A second build waits for the first ("waiting for another build in ..."). A build
 # that dies gives the mutex back with its process, so no lock is ever left behind.
 #
 # CMake's own trial builds run ninja in other folders (CMakeFiles/CMakeScratch/...): those take no lock, so a configure
-# that a locked build starts cannot wait on itself. `ninja -C build` called directly passes by the lock: use
-# `cmake --build build`.
+# that a locked build starts cannot wait on itself. Under the lock, before each build, the wrapper has ninja rewrite its logs
+# (`ninja -t recompact`, half a second): a deps log with one bad record in it -- two builds at once, or one stopped mid-write --
+# is "recovered" on every load but never cut short, every record after the bad one is lost, and every build rebuilds everything.
+# `ninja -C build` called directly passes by the lock: use `cmake --build build`.
 if(NOT (WIN32 AND CMAKE_GENERATOR MATCHES "Ninja"))
   return()
 endif()
@@ -23,7 +25,7 @@ file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/ninja_locked.ps1" NEWLINE_STYLE CRLF 
 # written by src/build_lock.cmake: one build at a time in @cb_dir_native@
 $real = '@cb_real_native@'
 $here = (Get-Location).ProviderPath.TrimEnd('\')
-if ($here -ne '@cb_dir_native@'.TrimEnd('\')) { & $real @args; exit $LASTEXITCODE }   # (CMake's trial builds, elsewhere: no lock)
+if ($here -ne '@cb_dir_native@'.TrimEnd('\') -or $args -contains '-t') { & $real @args; exit $LASTEXITCODE }   # (CMake's trial builds, elsewhere, and ninja's tools -- `-t wincodepage`, asked by a configure inside a locked build -- take no lock)
 $m = [System.Threading.Mutex]::new($false, 'Local\codebreaker-build-@cb_lock_key@')
 $held = $false
 try {
@@ -32,6 +34,9 @@ try {
     [Console]::Error.WriteLine('waiting for another build in @cb_dir_native@ to finish (one build at a time: src/build_lock.cmake)')
     try { $held = $m.WaitOne() } catch [System.Threading.AbandonedMutexException] { $held = $true }
   }
+  # (ninja's own rewrite of its logs first, half a second: a deps log one bad record spoils -- two builds at once, one stopped
+  # mid-write -- is "recovered" on every load but never cut, and every record after it is lost: each build then rebuilds everything)
+  & $real -t recompact *> $null
   & $real @args
   $code = $LASTEXITCODE
 } finally {
