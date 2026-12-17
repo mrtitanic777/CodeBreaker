@@ -706,7 +706,7 @@ CB_TEST("translate.ir.cil.the_new_enums_and_flags_have_names_that_read_back", []
     all_enum_values_round_trip<ir::Stack>(ir::Stack::Void);
     all_enum_values_round_trip<ir::Lift>(ir::Lift::ThreeValued);
     all_enum_values_round_trip<ir::Coalesce>(ir::Coalesce::NullableValue);
-    all_enum_values_round_trip<ir::ConvKind>(ir::ConvKind::ExprTree);
+    all_enum_values_round_trip<ir::ConvKind>(ir::ConvKind::Bitcast);
     all_enum_values_round_trip<ir::Eval>(ir::Eval::New);
     all_enum_values_round_trip<ir::Via>(ir::Via::Dynamic);
     all_enum_values_round_trip<ir::CallForm>(ir::CallForm::Indirect);

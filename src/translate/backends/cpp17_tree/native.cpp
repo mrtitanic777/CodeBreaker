@@ -1168,6 +1168,10 @@ std::string Writer::cast_text(Node* e) {
         if (!(to && have && addressy(to) != addressy(have) && (is_prim(have) || is_scalar_class(have) || is_prim(to) || is_scalar_class(to) || addressy(have)))) return expr(c.x, kUnary);
     }
     const std::string t = type_text(to);
+    if (c.conv && *c.conv == ir::ConvKind::Bitcast && to) {   // (the same bytes as another type, a float's as a number or a number's as a float: not the value converted)
+        if (!c_mode_) return "cb_bits<" + t + ">(" + expr(c.x, kAssign + 1) + ")";
+        if (from) return "(((union { " + type_text(from) + " from_; " + t + " to_; }){ " + expr(c.x, kAssign + 1) + " }).to_)";
+    }
     if (const std::string vc = value_call(c.x); !vc.empty()) {
         return mk_cast(t, vc);
     }
@@ -2022,6 +2026,12 @@ void Writer::write_helpers() {
             }
     bool any = false;
     const auto emit = [&](const std::string& text) { line(text); any = true; };
+    bool bits = false;   // (a cast that reads the bytes of a float as a number, or a number's as a float)
+    for (const auto* roots : {&functions_, &classes_})
+        for (Node* root : *roots)
+            for (Node* x : ir::walk(root))
+                if (const auto* cs = ir::get<ir::Cast>(x); cs != nullptr && cs->conv && *cs->conv == ir::ConvKind::Bitcast) bits = true;
+    if (bits) emit("template <class To, class From> inline To cb_bits(const From& from) { To to{}; std::memcpy(&to, &from, sizeof(To) < sizeof(From) ? sizeof(To) : sizeof(From)); return to; }");
     if (names.contains("LOCK")) emit("inline void LOCK() {}");
     if (names.contains("UNLOCK")) emit("inline void UNLOCK() {}");
     if (names.contains("NAN")) {

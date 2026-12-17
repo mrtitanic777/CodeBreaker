@@ -101,8 +101,9 @@ enum class ConvKind : std::uint8_t {
     Invalid, Nop, IntToFloat, FloatToInt, FloatPrecision, SignExtend, ZeroExtend, Truncate,
     StopGcTracking, StartGcTracking, ObjectInterior,
     Box, Unbox, UnboxAny, RefCast /*checked*/, TryCast /*`as`: null on failure*/, ExprTree,
+    Bitcast /*the same bytes read as another type: an int as a float of the same size, a float as an int*/,
 };
-std::string_view to_text(ConvKind conv);       // "invalid", "nop", "int_to_float", ..., "try_cast", "expr_tree"
+std::string_view to_text(ConvKind conv);       // "invalid", "nop", "int_to_float", ..., "try_cast", "expr_tree", "bitcast"
 
 // A compound assignment (`x += y`, `x++`): whether it gives the old value (a post-increment) or the new one; and what the
 // target is: an address (`*p`, a field's address), an accessor (a property: a getter call), a dynamic member.

@@ -66,7 +66,7 @@ constexpr string_view kLiftNames[] = {"none", "csharp", "three_valued"};
 constexpr string_view kCoalesceNames[] = {"ref", "nullable", "nullable_value"};
 constexpr string_view kConvNames[] = {"invalid",         "nop",          "int_to_float",       "float_to_int", "float_precision", "sign_extend",
                                       "zero_extend",     "truncate",     "stop_gc_tracking",   "start_gc_tracking", "object_interior", "box",
-                                      "unbox",           "unbox_any",    "ref_cast",           "try_cast",     "expr_tree"};
+                                      "unbox",           "unbox_any",    "ref_cast",           "try_cast",     "expr_tree", "bitcast"};
 constexpr string_view kEvalNames[] = {"old", "new"};
 constexpr string_view kViaNames[] = {"address", "accessor", "dynamic"};
 constexpr string_view kFormNames[] = {"default", "virtual", "direct", "indirect"};
