@@ -1010,6 +1010,16 @@ void p_buffer_fields(Nodes& nodes, const std::set<std::string>&) {
     std::vector<std::pair<std::string, D>> arrays;
     for (auto& nd : decl)
         if (nd.second.is_array && lv.passed(nd.first)) arrays.push_back(nd);
+    // A scalar whose address is passed on and whose last byte is just below such an array is the first bytes of one buffer
+    // with it: the callee writes through both (SUWIN 6:0664 hands lstrcpyn [bp-398h] for a token of the command line; its
+    // first byte was a char of its own, apart from the rest of the buffer, and the copy wrote over the frame). It is kept in
+    // the packed frame, at its place, as a field of its own.
+    for (auto& nd : decl) {
+        const D& d = nd.second;
+        if (d.is_array || !lv.passed(nd.first) || !lv.addressed(nd.first)) continue;
+        const bool below = std::any_of(arrays.begin(), arrays.end(), [&](const auto& a) { return a.second.is_array && a.second.off == d.off - d.size; });
+        if (below) arrays.push_back(nd);
+    }
     if (arrays.empty()) {
         if (region != before) now->locals_text = region;
         return;
@@ -1023,6 +1033,7 @@ void p_buffer_fields(Nodes& nodes, const std::set<std::string>&) {
     for (auto& ad : snapshot) {
         const std::string& owner = ad.first;
         D a = *afind(owner);
+        if (!a.is_array) continue;   // (a scalar at a buffer's start keeps its size)
         int64_t mx = 2;
         for (auto& x : arrays)
             if (x.first != owner && x.second.off < a.off) mx = std::max(mx, x.second.off);
@@ -1041,7 +1052,7 @@ void p_buffer_fields(Nodes& nodes, const std::set<std::string>&) {
         if (afind(name) || lv.occurs(name).empty()) continue;
         std::string owner;
         for (auto& x : arrays)
-            if (x.second.off > d.off && d.off >= x.second.off - x.second.size) {
+            if (x.second.is_array && x.second.off > d.off && d.off >= x.second.off - x.second.size) {
                 owner = x.first;
                 break;
             }
