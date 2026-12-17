@@ -10,6 +10,7 @@
 #include "analyze/conventions.hpp"
 
 #include <format>
+#include <sstream>
 
 #include <nlohmann/json.hpp>
 
@@ -335,14 +336,15 @@ std::string counts_text(const cv::Counts& c) {
 }
 
 // The counts reported, in the order of cv::Counts.
-std::string counts_text(const Json& j) {
-    const char* keys[] = {"functions", "convention_known", "callee_removes_arguments", "caller_removes_arguments", "argument_count_known",
+constexpr const char* kCountKeys[] = {"functions", "convention_known", "callee_removes_arguments", "caller_removes_arguments", "argument_count_known",
                           "argument_count_from_return", "argument_count_from_callers", "argument_count_from_frame", "register_arguments",
                           "this_in_ecx", "result_known", "result_none", "import_thunks", "jump_thunks", "tail_calling", "empty_or_constant",
                           "leaf", "with_loops", "inline_string_operations", "floating_point", "variadic", "system_called_procedures",
                           "duplicate_groups", "duplicate_functions", "bridge_imports"};
+
+std::string counts_text(const Json& j) {
     std::string out;
-    for (const char* k : keys) out += (out.empty() ? "" : " ") + std::to_string(j.at(k).get<std::int64_t>());
+    for (const char* k : kCountKeys) out += (out.empty() ? "" : " ") + std::to_string(j.at(k).get<std::int64_t>());
     return out;
 }
 
@@ -352,11 +354,28 @@ CB_TEST("analyze.conventions.golden_the_facts_of_fifteen_real_modules", [] {
     std::size_t functions = 0, procedures = 0, with_registers = 0, thiscalls = 0, entries = 0;
     for (const char* m : cb::analyze::test::kGoldenModules) {
         const std::string module = m;
-        const Json want = cb::json::load(cb::testing::data_path("analyze/testdata/" + module + ".conventions.json"));
+        const std::filesystem::path golden = cb::testing::data_path("analyze/testdata/" + module + ".conventions.json");
+        Json want = cb::json::load(golden);
         Image image(cb::analyze::test::read_golden_image(module));
         image.discover();
         const call_graph::Graph graph = call_graph::build(image);
         const cv::Report report = cv::analyse(image, graph);
+        if (cb::testing::regold_requested()) {   // (CB_REGOLD: the file is written from what the analysis says now; read the diff)
+            Json digests = Json::array();
+            for (const auto& [at, fact] : report.facts) digests.push_back(Json::array({at, cb::crypto::crc32(cb::as_bytes(document(fact)))}));
+            want["digests"] = digests;
+            std::istringstream numbers(counts_text(report.counts));
+            for (const char* k : kCountKeys) {
+                std::int64_t n = 0;
+                numbers >> n;
+                want["counts"][k] = n;
+            }
+            want["text"] = report.text;
+            for (Json& whole : want["full"])
+                if (const auto it = report.facts.find(whole.at("addr").get<std::int64_t>()); it != report.facts.end())
+                    whole = cb::json::parse(document(it->second));
+            cb::json::save(golden, want, cb::json::Style::PythonCompatible);
+        }
         const Json& digests = want.at("digests");
         expect(report.facts.size() == digests.size(), std::format("{}: {} facts, wanted {}", module, report.facts.size(), digests.size()));
         for (const Json& row : digests) {
