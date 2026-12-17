@@ -1406,6 +1406,13 @@ public:
   bool isOutputLocked(void) const { return store->getOutput()->isTypeLocked(); }	///< Is the output data-type locked
   bool isModelLocked(void) const { return ((flags&modellock)!=0); }	///< Is the prototype model for \b this locked
   bool hasCustomStorage(void) const { return ((flags&custom_storage)!=0); }	///< Is \b this a "custom" function prototype
+  /// CodeBreaker: the inputs in the given storage, in order (a register or a stack slot each): custom storage, as a saved
+  /// prototype's <internallist> gives it -- a function compiled to take its arguments in registers no model names
+  void setCustomInputs(const vector<ParameterPieces> &pieces,const vector<string> &names) {
+    flags |= custom_storage;
+    store->clearAllInputs();
+    for(int4 i=0;i<(int4)pieces.size();++i) store->setInput(i,names[i],pieces[i]);
+  }
   void setInputLock(bool val);				///< Toggle the data-type lock on input parameters
   void setOutputLock(bool val);				///< Toggle the data-type lock on the return value
 

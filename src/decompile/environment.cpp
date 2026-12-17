@@ -245,8 +245,21 @@ describe::Knowledge::Conventions conventions_of(const analyze::conventions::Fact
     describe::Knowledge::Conventions out;
     for (const auto& [va, fact] : facts) {
         if (fact.convention == "thiscall") out.thiscall.insert(va);
+        // (Visual C++'s whole-program code: arguments in the registers the function reads before it writes them -- not EBX/EBP, the
+        // saved ones, and not a function whose stack words are not known)
+        if (fact.convention == "register" && !fact.reg_args.empty() && fact.reg_args.size() <= 3 && !fact.variadic &&
+            std::none_of(fact.reg_args.begin(), fact.reg_args.end(), [](const std::string& r) { return r == "ebp" || r == "esp"; }))
+            out.registers.emplace(va, fact.reg_args);
         if (fact.convention == "fastcall") out.fastcall.insert(va);
         if (fact.result == analyze::conventions::ResultKind::Float) out.floats.emplace(va, fact.float_bytes);
+        // (the arguments a cdecl function reads from its frame -- unless its callers remove more: a `...` function's callers pass
+        // more than it names, each call its own count)
+        if ((fact.convention == "cdecl" || fact.convention == "register") && !fact.variadic && !fact.callers_differ && !fact.arg_slots.empty()) {
+            const auto& [offset, width] = *fact.arg_slots.rbegin();
+            const std::int64_t read = (offset + std::max<std::int64_t>(width, 4) + 3) / 4;
+            const bool more = fact.args && fact.arg_source == std::optional<std::string>("callers") && *fact.args > read;
+            if (read > 0 && read <= 16 && !more) out.cdecl_args.emplace(va, read);
+        }
     }
     return out;
 }

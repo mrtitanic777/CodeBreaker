@@ -62,6 +62,7 @@ struct Fact {
     std::optional<std::int64_t> args;
     std::optional<std::string> arg_source;
     std::map<std::int64_t, std::int64_t> arg_slots;  // offset of an argument slot the code reads -> the widest read
+    bool callers_differ = false;                     // its callers clean up different numbers of bytes after it (a `...` function)
     bool frame = false;                              // builds a frame (push ebp / mov ebp, esp)
     std::int64_t locals = 0;
     std::vector<std::string> saved;                  // callee-saved registers it pushes

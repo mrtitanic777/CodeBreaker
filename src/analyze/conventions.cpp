@@ -170,7 +170,11 @@ Clobbers scratch_clobbers(Image& image) {
 
 // The registers the function reads before writing them, along every path from its start (a bounded search: the budget
 // counts instructions followed).
-std::set<std::string> register_inputs(const Function& fn, const std::unordered_map<Va, std::size_t>& index, const Clobbers& clobbers) {
+// A call of a function that takes its object in ECX (`ecx_takers`), made while the function has not written ECX, passes its own ECX
+// on: it is an input of the function too (`std::string::assign(const char*)`: it counts the characters and calls the member that
+// takes the object and the count, the object in ECX all along).
+std::set<std::string> register_inputs(const Function& fn, const std::unordered_map<Va, std::size_t>& index, const Clobbers& clobbers,
+                                      const std::set<Va>* ecx_takers = nullptr) {
     std::set<std::string> found;
     std::set<std::pair<std::size_t, std::set<std::string>>> seen;
     struct Path {
@@ -211,6 +215,7 @@ std::set<std::string> register_inputs(const Function& fn, const std::unordered_m
                     if (is_input(r) && !written.contains(r)) found.insert(r);
             }
             if (ins.flow == Flow::Call) {
+                if (ecx_takers != nullptr && ins.target && ecx_takers->contains(*ins.target) && !written.contains("ecx")) found.insert("ecx");
                 const auto callee = ins.target ? clobbers.find(*ins.target) : clobbers.end();
                 // (EAX and EDX are what it returns, read after it as its result; only ECX can come through a call unchanged)
                 written.insert({"eax", "edx"});
@@ -526,6 +531,27 @@ Facts functions(Image& image, const call_graph::Graph& graph) {
     }
 
     const Clobbers clobbers = scratch_clobbers(image);
+    // the functions that take ECX: those that read it, then those that pass it on to one that does, until no more are found
+    std::set<Va> ecx_takers;
+    if (image.bits() == 32) {
+        std::vector<Va> rest;
+        for (const Va start : std::vector<Va>(image.functions())) {
+            const Function& fn = image.function(start);
+            if (fn.insns.empty()) continue;
+            if (register_inputs(fn, indexes[start], clobbers).contains("ecx")) ecx_takers.insert(start);
+            else rest.push_back(start);
+        }
+        for (int round = 0; round < 4; ++round) {
+            std::vector<Va> still;
+            const std::size_t before = ecx_takers.size();
+            for (const Va start : rest) {
+                if (register_inputs(image.function(start), indexes[start], clobbers, &ecx_takers).contains("ecx")) ecx_takers.insert(start);
+                else still.push_back(start);
+            }
+            rest = std::move(still);
+            if (ecx_takers.size() == before) break;
+        }
+    }
     Facts facts;
     for (const Va start : std::vector<Va>(image.functions())) {
         const Function& fn = image.function(start);
@@ -549,7 +575,7 @@ Facts functions(Image& image, const call_graph::Graph& graph) {
         const Frame frame = frame_of(fn);
         const std::int64_t first = image.bits() == 32 ? 2 * word : (far ? 6 : 4);
         fact.arg_slots = argument_slots(fn, frame.framed, first, word);
-        std::set<std::string> registers = register_inputs(fn, index, clobbers);
+        std::set<std::string> registers = register_inputs(fn, index, clobbers, image.bits() == 32 ? &ecx_takers : nullptr);
         std::vector<const Instruction*> real;   // the instructions that are not padding
         for (const Instruction& ins : fn.insns)
             if (ins.mnemonic != "nop" && ins.mnemonic != "int3") real.push_back(&ins);
@@ -638,6 +664,7 @@ Facts functions(Image& image, const call_graph::Graph& graph) {
         const auto removal = cleanup.find(fn.start);
         static const std::map<std::int64_t, std::int64_t> kNoRemoval;
         const std::map<std::int64_t, std::int64_t>& removals = removal == cleanup.end() ? kNoRemoval : removal->second;
+        fact.callers_differ = std::count_if(removals.begin(), removals.end(), [](const auto& r) { return r.first > 0; }) > 1;
         if (pop && *pop != 0) {
             fact.args = floor_div<std::int64_t>(*pop, word);
             fact.arg_source = "return";
