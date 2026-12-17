@@ -1068,7 +1068,7 @@ bool Decompiler::as_c_x86_cpp(AsCParts& p, const std::filesystem::path& module, 
                     const auto named = identified.find(va);
                     names[va] = text::sanitize_identifier(named != identified.end() ? named->second.name : identified.at(va - 2).name);
                 }
-        return cpp_l2::recover({nullptr, &classes, &image, &names, &raw_out.by_va, &kept, by_name ? &std_calls : nullptr, arena_.get(), stem, &c_texts, true});
+        return cpp_l2::recover({nullptr, &classes, &image, &names, &raw_out.by_va, &kept, by_name ? &std_calls : nullptr, arena_.get(), stem, &c_texts, true, &context_.environment->knowledge()});
     };
     cpp_l2::Recovered l2 = attempt(uses_std, !library_c.empty());
     if (uses_std && l2.stats.std_unwritten > 0) {

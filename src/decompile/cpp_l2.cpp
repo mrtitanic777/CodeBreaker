@@ -3318,8 +3318,17 @@ Recovered Recoverer::layout_and_unit() {
             for (const formats::pe::ImportModule& m : in_.image->import_table(delay)) {
                 const std::string lib = text::lower(m.module);
                 if (lib.starts_with("api-ms-win-crt") || lib.starts_with("ucrtbase") || lib.starts_with("msvc") || lib.starts_with("vcruntime")) continue;
-                for (const formats::pe::ImportSymbol& sym : m.symbols)
-                    if (sym.name) u.imports.push_back("stdcall:" + *sym.name);
+                std::string stem = text::upper(m.module.substr(0, m.module.rfind('.')));
+                for (const formats::pe::ImportSymbol& sym : m.symbols) {
+                    if (!sym.name) continue;
+                    // (the bytes of arguments its declaration gives, when the headers or the library know it: "stdcall:GetTickCount:0")
+                    std::optional<std::int64_t> bytes;
+                    if (in_.knowledge != nullptr) {
+                        bytes = in_.knowledge->declared_argument_bytes(*sym.name);
+                        if (!bytes) bytes = in_.knowledge->win32_argument_bytes(stem, *sym.name);
+                    }
+                    u.imports.push_back("stdcall:" + *sym.name + (bytes && *bytes >= 0 && *bytes % 4 == 0 ? ":" + std::to_string(*bytes) : std::string()));
+                }
             }
     u.path = in_.module;
     u.types = std::move(types);

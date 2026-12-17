@@ -306,6 +306,7 @@ private:
     std::set<std::string> extern_functions_, extern_variables_;
     std::set<std::string> stdcall_;                 // the imports a 32-bit program calls with the callee clearing the stack (their names are decorated with the bytes of their arguments)
     std::map<std::string, std::size_t> extern_arity_;   // the most arguments a call of each external gives
+    std::map<std::string, std::size_t> declared_arity_;   // what an import takes, by its declaration (the unit's "stdcall:Name:bytes")
     std::set<std::string> vector_used_;             // the processor instructions the unit calls that native_vector writes (<immintrin.h>)
     bool vector_types_ = false;                     // the unit holds a 16- or 32-byte value (an array of unknown bytes of that size): `cb_bytes<N>`
     bool is_vector_array(const TypeP& t) const;
@@ -453,7 +454,13 @@ void Writer::collect_units() {
         if (const auto* unit = ir::get<ir::Unit>(u); unit != nullptr && unit->target && unit->target->pointer && *unit->target->pointer == 32) word_ = "std::uint32_t";
         if (const auto* unit = ir::get<ir::Unit>(u))
             for (const std::string& i : unit->imports)
-                if (i.starts_with("stdcall:")) stdcall_.insert(i.substr(8));
+                if (i.starts_with("stdcall:")) {   // ("stdcall:Name" or "stdcall:Name:bytes", the bytes of arguments its declaration gives)
+                    const std::string rest = i.substr(8);
+                    const std::size_t colon = rest.find(':');
+                    const std::string name = rest.substr(0, colon);
+                    stdcall_.insert(name);
+                    if (colon != std::string::npos) declared_arity_[name] = static_cast<std::size_t>(std::stoul(rest.substr(colon + 1))) / 4;
+                }
     }
     for (Node* c : classes_) {
         const auto* d = ir::get<ir::ClassDecl>(c);
@@ -529,6 +536,7 @@ void Writer::collect_externals() {
                     std::size_t& most = extern_arity_[t->sym->name];
                     most = std::max(most, call->args.size());
                 }
+    for (const auto& [name, n] : declared_arity_) extern_arity_[name] = n;   // (an import's declaration says how many it takes: what the calls show is only a guess)
     for (const std::string& n : called)
         if (!declared.contains(n) && !builtin.contains(n) && !intrinsic(n)) {
             if (!n.starts_with("sub_") && !n.starts_with("func_0x") && vec::find(n) != nullptr) {   // (a processor instruction: written as the intrinsic it is)
