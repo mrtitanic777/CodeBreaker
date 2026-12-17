@@ -1,0 +1,9 @@
+{
+  "name": "CodeBreaker",
+  "kind": "exe",
+  "layer": "shell",
+  "prefix": "",
+  "description": "The command-line shell. Today it lists the namespace; every command is a program over CodeBreaker.lib.",
+  "dependencies": ["CodeBreaker.lib"],
+  "exports": []
+}

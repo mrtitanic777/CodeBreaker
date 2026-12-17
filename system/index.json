@@ -1,0 +1,225 @@
+{
+  "generatedBy": "system/Tools/RuleCheck: do not edit",
+  "rules": "system/RULES.md",
+  "components": [
+    {
+      "binary": "Platform.dll",
+      "folder": "Kernel/Platform",
+      "layer": "platform",
+      "kind": "dll",
+      "description": "The HAL: files, modules, time and debug output over the operating system, and the status-code registry. Windows first; the POSIX side is stubbed.",
+      "dependencies": [],
+      "usedBy": [
+        "Core.dll",
+        "CodeBreaker.lib"
+      ],
+      "exports": [
+        {
+          "name": "CbPlatform_GetInfo",
+          "ordinal": 1
+        },
+        {
+          "name": "CbPlatform_GetStatusName",
+          "ordinal": 2
+        },
+        {
+          "name": "CbPlatform_QuerySystemTime",
+          "ordinal": 3
+        },
+        {
+          "name": "CbPlatform_QueryMonotonicTime",
+          "ordinal": 4
+        },
+        {
+          "name": "CbPlatform_DebugPrint",
+          "ordinal": 5
+        },
+        {
+          "name": "CbPlatform_OpenFile",
+          "ordinal": 6
+        },
+        {
+          "name": "CbPlatform_GetFileSize",
+          "ordinal": 7
+        },
+        {
+          "name": "CbPlatform_ReadFile",
+          "ordinal": 8
+        },
+        {
+          "name": "CbPlatform_CloseFile",
+          "ordinal": 9
+        },
+        {
+          "name": "CbPlatform_LoadModule",
+          "ordinal": 10
+        },
+        {
+          "name": "CbPlatform_GetModuleSymbol",
+          "ordinal": 11
+        },
+        {
+          "name": "CbPlatform_UnloadModule",
+          "ordinal": 12
+        }
+      ],
+      "files": 8,
+      "lines": 491,
+      "publicHeaderLines": 110,
+      "largestFile": "src/Windows/WindowsFile.cpp",
+      "largestFileLines": 121,
+      "longestFunction": "CbPlatform_OpenFile",
+      "longestFunctionLines": 16
+    },
+    {
+      "binary": "Core.dll",
+      "folder": "Kernel/Core",
+      "layer": "core",
+      "kind": "dll",
+      "description": "The kernel: the object manager, handles with reference counts, and the namespace (\\Drivers, \\Modules, \\ObjectTypes, \\Subsystems).",
+      "dependencies": [
+        "Platform.dll"
+      ],
+      "usedBy": [
+        "CodeBreaker.lib"
+      ],
+      "exports": [
+        {
+          "name": "CbCore_Initialize",
+          "ordinal": 1
+        },
+        {
+          "name": "CbCore_Shutdown",
+          "ordinal": 2
+        },
+        {
+          "name": "CbCore_GetVersion",
+          "ordinal": 3
+        },
+        {
+          "name": "CbCore_RegisterObjectType",
+          "ordinal": 4
+        },
+        {
+          "name": "CbCore_CreateObject",
+          "ordinal": 5
+        },
+        {
+          "name": "CbCore_OpenObject",
+          "ordinal": 6
+        },
+        {
+          "name": "CbCore_DuplicateHandle",
+          "ordinal": 7
+        },
+        {
+          "name": "CbCore_CloseHandle",
+          "ordinal": 8
+        },
+        {
+          "name": "CbCore_MakeTemporary",
+          "ordinal": 9
+        },
+        {
+          "name": "CbCore_QueryObject",
+          "ordinal": 10
+        },
+        {
+          "name": "CbCore_QueryObjectByPath",
+          "ordinal": 11
+        },
+        {
+          "name": "CbCore_QueryObjectPath",
+          "ordinal": 12
+        },
+        {
+          "name": "CbCore_EnumerateDirectory",
+          "ordinal": 13
+        }
+      ],
+      "files": 13,
+      "lines": 933,
+      "publicHeaderLines": 78,
+      "largestFile": "src/ObjectManager.cpp",
+      "largestFileLines": 280,
+      "longestFunction": "TestCreateOpenClose",
+      "longestFunctionLines": 31
+    },
+    {
+      "binary": "CodeBreaker.lib",
+      "folder": "Sdk/CodeBreaker",
+      "layer": "sdk",
+      "kind": "lib",
+      "description": "The SDK library and its header CodeBreaker.h: what every program and shell links. Starts and stops the system and walks the namespace, over Core's exports.",
+      "dependencies": [
+        "Core.dll",
+        "Platform.dll"
+      ],
+      "usedBy": [
+        "CodeBreaker.exe"
+      ],
+      "exports": [
+        {
+          "name": "CbSdk_Start"
+        },
+        {
+          "name": "CbSdk_Stop"
+        },
+        {
+          "name": "CbSdk_GetStatusName"
+        },
+        {
+          "name": "CbSdk_WalkNamespace"
+        }
+      ],
+      "files": 4,
+      "lines": 188,
+      "publicHeaderLines": 25,
+      "largestFile": "src/NamespaceWalk.cpp",
+      "largestFileLines": 79,
+      "longestFunction": "Visit",
+      "longestFunctionLines": 25
+    },
+    {
+      "binary": "CodeBreaker.exe",
+      "folder": "Shells/CodeBreaker",
+      "layer": "shell",
+      "kind": "exe",
+      "description": "The command-line shell. Today it lists the namespace; every command is a program over CodeBreaker.lib.",
+      "dependencies": [
+        "CodeBreaker.lib"
+      ],
+      "usedBy": [],
+      "exports": [],
+      "files": 4,
+      "lines": 173,
+      "publicHeaderLines": 0,
+      "largestFile": "src/Shell.cpp",
+      "largestFileLines": 94,
+      "longestFunction": "main",
+      "longestFunctionLines": 24
+    },
+    {
+      "binary": "RuleCheck.exe",
+      "folder": "Tools/RuleCheck",
+      "layer": "tool",
+      "kind": "tool",
+      "description": "Checks the rules of system/RULES.md on every build and writes system/INDEX.md and system/index.json.",
+      "dependencies": [],
+      "usedBy": [],
+      "exports": [],
+      "files": 20,
+      "lines": 2471,
+      "publicHeaderLines": 0,
+      "largestFile": "src/Json.cpp",
+      "largestFileLines": 349,
+      "longestFunction": "main",
+      "longestFunctionLines": 43
+    }
+  ],
+  "totals": {
+    "components": 5,
+    "lines": 4256,
+    "exports": 29
+  }
+}

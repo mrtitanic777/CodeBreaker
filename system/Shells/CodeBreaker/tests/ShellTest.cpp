@@ -1,0 +1,55 @@
+// CodeBreaker.exe's tests: each command, through RunShell, the code the program runs.
+#include "Shell.hpp"
+
+#include <cstdio>
+#include <sstream>
+#include <string>
+
+namespace {
+
+int failures = 0;
+
+void Expect(bool condition, const char* what, int line) {
+    if (!condition) {
+        std::fprintf(stderr, "ShellTest.cpp(%d): failed: %s\n", line, what);
+        ++failures;
+    }
+}
+
+#define EXPECT(condition) Expect((condition), #condition, __LINE__)
+
+int Run(std::vector<std::string> arguments, std::string& out, std::string& errors) {
+    std::ostringstream outStream;
+    std::ostringstream errorStream;
+    int code = Shell::RunShell(arguments, outStream, errorStream);
+    out = outStream.str();
+    errors = errorStream.str();
+    return code;
+}
+
+}  // namespace
+
+int main() {
+    std::string out;
+    std::string errors;
+    EXPECT(Run({}, out, errors) == 0);
+    EXPECT(out.rfind("\\ ", 0) == 0 && out.find("  ObjectTypes") != std::string::npos);
+    EXPECT(out.find("    Directory") != std::string::npos && out.find("ObjectType\n") != std::string::npos);
+
+    EXPECT(Run({"namespace", "\\ObjectTypes", "--depth", "0"}, out, errors) == 0);
+    EXPECT(out.rfind("\\ObjectTypes", 0) == 0 && out.find('\n') == out.size() - 1);
+
+    EXPECT(Run({"namespace", "\\Missing"}, out, errors) == 1);
+    EXPECT(errors.find("CB_STATUS_OBJECT_NAME_NOT_FOUND") != std::string::npos);
+
+    EXPECT(Run({"version"}, out, errors) == 0 && out.find("Core 0.1") != std::string::npos);
+    EXPECT(Run({"help"}, out, errors) == 0 && out.find("usage") != std::string::npos);
+    EXPECT(Run({"frobnicate"}, out, errors) == 2);
+    EXPECT(Run({"namespace", "--depth", "x"}, out, errors) == 2);
+    if (failures != 0) {
+        std::fprintf(stderr, "%d checks failed\n", failures);
+        return 1;
+    }
+    std::printf("Shell tests passed\n");
+    return 0;
+}
