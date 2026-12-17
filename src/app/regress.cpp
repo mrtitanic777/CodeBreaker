@@ -192,6 +192,9 @@ Report run(Tier tier, const Services& s, const Options& o) {
     if (tier == Tier::Setup || tier == Tier::Install) own.insert(own.end(), setup_names().begin(), setup_names().end());
     for (const std::string& n : o.only)
         if (!in_list(own, n)) throw UsageError(std::format("--only {}: not a module of {}", n, word(tier)));
+    for (const std::string& n : o.from_c)
+        if (!in_list(setup_names(), n) || tier == Tier::All15)
+            throw UsageError(std::format("--c {}: not one of Setup's programs (SUWIN.EXE, SETUPX.DLL, ... ; setup and install only)", n));
 
     Report r;
     r.tier = tier;
@@ -242,7 +245,15 @@ Report run(Tier tier, const Services& s, const Options& o) {
         }
     };
     build_set(all15_names(), s.mini_original, false, "MINI.CAB");
-    if (tier == Tier::Setup || tier == Tier::Install) build_set(setup_names(), s.setup_original, true, "Setup");
+    if (tier == Tier::Setup || tier == Tier::Install) {
+        std::vector<std::string> as_asm, as_c;
+        for (const std::string& n : setup_names()) (in_list(o.from_c, n) ? as_c : as_asm).push_back(n);
+        build_set(as_asm, s.setup_original, true, "Setup");
+        if (!as_c.empty()) {
+            build_set(as_c, s.setup_original, false, "Setup from C");
+            r.notes.push_back("built from C (with the gate), not all assembly: " + text::join(as_c, ", "));
+        }
+    }
     if (o.only.empty()) {
         for (const Expected& e : kStatusNumbers) {
             for (const Built& b : r.built) {
@@ -549,6 +560,7 @@ cli::Command command(const config::Config& config) {
                     cli::Option{"--vms", "", "boots at once, 1 to 3 (default 1)", cli::Arg::Value, "N"},
                     cli::Option{"--only", "", "rebuild only these modules, the rest stay the originals (a look, not the regression)", cli::Arg::Value, "NAME,..."},
                     cli::Option{"--keep-built", "", "keep the built images in this folder", cli::Arg::Value, "DIR"},
+                    cli::Option{"--c", "", "setup, install: build these of Setup's programs from C, gated, instead of all assembly", cli::Arg::Value, "NAME,..."},
                     cli::Option{"--tag", "", "the name the boots' screenshots are filed under (default regress)", cli::Arg::Value, "TAG"},
                     cli::Option{"--reuse", "", "a pass without booting when every input is byte-identical to a run that passed (also the setting regress_reuse)"},
                     cli::Option{"--cases", "", "slow: the cases file (default tests/regress/slow.json)", cli::Arg::Value, "FILE"},
@@ -572,6 +584,8 @@ cli::Command command(const config::Config& config) {
         for (const std::string& list : args.values("only"))
             for (const std::string_view part : text::split_trim(list, ',')) o.only.push_back(text::upper(part));
         if (const auto v = args.value("keep-built")) o.keep_built = fs::from_text(*v);
+        for (const std::string& list : args.values("c"))
+            for (const std::string_view part : text::split_trim(list, ',')) o.from_c.push_back(text::upper(part));
         if (const auto v = args.value("tag")) o.tag = *v;
         o.reuse = args.flag("reuse") || config.truthy("regress_reuse");
         o.cases = args.value("cases") ? fs::from_text(*args.value("cases")) : config.checkout_root() / "tests" / "regress" / "slow.json";

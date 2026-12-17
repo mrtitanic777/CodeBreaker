@@ -112,6 +112,9 @@ struct Options {
     std::size_t vms = 1;                   // boots at once; at most 3
     std::vector<std::string> only;         // rebuild only these (the others stay the originals): a quick look, not the regression
     std::optional<std::filesystem::path> keep_built;   // put the built images here and keep them
+    // Setup's programs to build from C, gated as MINI.CAB's are, instead of all assembly (setup and install): the way to win their C
+    // back a module at a time
+    std::vector<std::string> from_c;
     double min_free_gb = 30;
     std::string tag = "regress";
     std::filesystem::path cases;           // slow: the cases file
