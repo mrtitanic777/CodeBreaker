@@ -14,7 +14,7 @@ what stays assembly, and what is left to do. Related pages: [lessons from the 16
 | What boots? | 22 rebuilt modules take Windows 95 from Setup to the desktop (`regress install`) | PASS on 2026-11-30, one run. Not rerun since the 16-bit gate changes of 2026-12-05 to 12-07 |
 | How much is C? | 808 of 8,727 functions (9%) of those 22 are built from C | Records of 2026-11-23 (the build of 2026-11-30 has 812 C functions in the 15) |
 | How much is assembly? | 4,433 (51%) are called hand-written (a heuristic); 3,486 (40%) are compiled code shipped as instructions | Records of 2026-11-23 |
-| What has no C at all? | Setup's seven programs (3,174 compiled functions, all built as assembly) | Records of 2026-11-23 |
+| What has no C at all? | Four of Setup's seven programs: SUWIN, SETUPX, SYSDETMG, NETDI (SETUP.EXE, W95INF16 and SUEXPAND have 36 functions as C since 2026-12-16) | Records of 2026-11-23; `regress install` of 2026-12-16 |
 | What about the rest? | About 1,150 more modules are in the tree as older decompiler output; none is rebuilt or run | Audit of 2026-11-27 |
 | Are the drivers done? | 222 drivers re-assemble byte for byte; 13 have booted rebuilt | Results of 2026-10-28 |
 
@@ -41,8 +41,8 @@ Each run uses a fresh CD and a fresh copy of the prepared disk.
 | Gate | What is rebuilt | Pass means | Last recorded result |
 |---|---|---|---|
 | `regress all15` | the 15 modules of Setup's MINI.CAB | Setup's License Agreement page is on the screen | PASS on 2026-11-29 (5 min 2 s, one run, from the author's notes; no log in this checkout). The `regress setup` of 2026-11-30 also booted the 15 to the License page (57 s) |
-| `regress setup` | the 15, plus Setup's seven 16-bit programs | the same | PASS on 2026-11-30 (one run) |
-| `regress install` | all 22: Setup's wizard, the copy, FIX95CPU's disk, the restart, Windows finishing its setup | the desktop is on the screen | PASS on 2026-11-30 (one run; its boot part took 10 min 6 s). Not rerun since the 16-bit gate changes of 2026-12-05 to 12-07 |
+| `regress setup` | the 15, plus Setup's seven 16-bit programs | the same | PASS on 2026-12-16 (one run all assembly, 35 min 39 s with the decompile cache cold; one run with SETUP.EXE, W95INF16 and SUEXPAND from C, 10 min 38 s with it warm) |
+| `regress install` | all 22: Setup's wizard, the copy, FIX95CPU's disk, the restart, Windows finishing its setup | the desktop is on the screen | PASS on 2026-12-16, two runs (10 min 26 s and 10 min 57 s of machine time) with SETUP.EXE, W95INF16 and SUEXPAND from C |
 | `vxd boot` | 12 drivers and `VMM32.VXD` | the desktop | PASS on 2026-10-28 ([drivers](vxd.md)); not repeated since |
 
 - **Released 1.0.0 (2026-11-14):** gated with two runs of each: all15 2 of 2, setup 2 of 2, install 2 of 2.
@@ -63,8 +63,9 @@ The screenshots below are from 2026-11-14.
 - **The 15 of MINI.CAB (Setup's mini-Windows):** KRNL386.EXE, GDI.EXE, USER.EXE, KEYBOARD.DRV, VGA.DRV, SYSTEM.DRV, MINIKBD.DLL,
   MSMOUS31.DRV, NOMOUSE.DRV, LMOUSE31.DRV, SOUND.DRV, COMM.DRV, VER.DLL, LZEXPAND.DLL, WIN87EM.DLL. Built from C where it proved
   safe, and from assembly otherwise.
-- **Setup's seven 16-bit programs:** SUWIN.EXE, SETUPX.DLL, SYSDETMG.DLL, NETDI.DLL, SUEXPAND.DLL, W95INF16.DLL, SETUP.EXE. Built
-  **as all assembly**, on purpose, because every C version of them crashes.
+- **Setup's seven 16-bit programs:** SUWIN.EXE, SETUPX.DLL, SYSDETMG.DLL, NETDI.DLL, SUEXPAND.DLL, W95INF16.DLL, SETUP.EXE.
+  SUWIN, SETUPX, SYSDETMG and NETDI are built **as all assembly**, on purpose, because their C versions crash. SUEXPAND (30 of 46
+  functions C), W95INF16 (5 of 12) and SETUP.EXE (1 of 7) are built from C with the gate, as MINI.CAB's are, since 2026-12-16.
 - **Not rebuilt:** SUUTIL and W95INF32 (32-bit) and the WIN95_xx cabinets are still the originals (checked 2026-10-20, not
   re-checked since), and so are about 1,286 of the 1,308 binaries Windows 95 installs.
 - **Stand-ins** (a function replaced by one that returns 0): none, in any of the 22.
@@ -76,7 +77,7 @@ newer measurement covers only some rows, it is shown beside the table, never add
 
 ```powershell
 codebreaker regress all15 --runs 2     # per module: functions, C, assembly, gated; also boots Setup to the License page
-codebreaker regress setup              # the same with Setup's seven programs (all assembly, no gate)
+codebreaker regress setup              # the same with Setup's seven programs (four all assembly, three from C; --c NAME,... for more)
 codebreaker regress install            # Setup to the desktop on all 22 modules
 codebreaker build <module> --no-run    # one module: its report, module.l2.json, and <build folder>/source
 codebreaker build <module> --check-source   # make the source form alone with wmake and compare the image
@@ -300,7 +301,7 @@ The rule: hand-written assembly stays assembly. Reasons differ, and it matters w
 | Boot-set functions the `origin` check calls hand-written | 4,433 of 8,727 | a classification by instruction shapes, not a recovered fact (see the note below) |
 | GDI's flat-thunk segments (36 and 38) | — | 32-bit assembly written by the thunk compiler: correct as assembly |
 | Compiled functions kept as instructions in the 15 boot modules | 306 | the C is not trusted yet; [reasons above](#why-306-functions-are-still-instructions). These are work, not a decision |
-| Compiled functions of Setup's seven programs | 3,174 | every C version crashes, so they are built as assembly; also work, not a decision |
+| Compiled functions of Setup's seven programs | 3,174 (2026-11-23) | the C versions of SUWIN, SETUPX, SYSDETMG and NETDI crash, so they are built as assembly; 36 of SETUP.EXE, W95INF16 and SUEXPAND are C since 2026-12-16; also work, not a decision |
 
 `origin` judges "hand-written" by instruction shapes: an argument in CX, `JCXZ`, `IN`, a function that reads a register it never
 sets.
@@ -362,12 +363,12 @@ What is left, and why the numbers have a floor for now:
 Ranked by how much each blocks and whether other work waits on it. The finish line: every function of every rebuilt module back as
 source in its original language, no gated functions, no stand-ins, and `regress all15`, `setup` and `install` passing.
 
-1. **Setup's seven programs: 3,174 compiled functions, none as C.** The largest single block.
+1. **Setup's seven programs: 3,174 compiled functions, 36 as C** (SETUP.EXE, W95INF16 and SUEXPAND, 2026-12-16). The largest single block.
    - SUWIN's C reaches the License page and then faults.
    - SETUPX's faults at start (14 functions bisected, cause unknown: `config/build/kept_as_asm.txt`).
    - NETDI refuses assembly in 5 segments and falls back to C, and its build takes 30 to 100 minutes.
    - Method that worked: first ring 3 fault, then the live-VM gdb tools ([lessons](lessons.md#finding-a-bug-that-only-the-vm-shows)).
-   - Order: smallest module first (SETUP.EXE 3, W95INF16 7, SUEXPAND 33, SUWIN 649, SYSDETMG 839, SETUPX 1,167, NETDI 476).
+   - Order: smallest module first. Done: SETUP.EXE, W95INF16, SUEXPAND (2026-12-16, `regress install` twice). Next: SUWIN 649, SYSDETMG 839, NETDI 476, SETUPX 1,167; try one with `regress setup --c NAME` (or `install`).
 2. **The 306 (plus 6) kept functions of the 15 boot modules** (USER 222, GDI 49, KRNL386 19 on 2026-11-23). Each class fixed once
    moves many functions, and each fix is proved by `regress all15`. In order of size:
    - No room in fixed segments (104): a packing change, not a decompiler one (pack into holes and the resident part).

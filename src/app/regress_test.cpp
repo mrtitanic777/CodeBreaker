@@ -120,14 +120,11 @@ CB_TEST("app.regress.a_module_that_does_not_link_is_not_booted", [] {
     CB_CHECK(has(r.text(), "nothing was booted"));
 });
 
-CB_TEST("app.regress.setup_adds_the_setup_programs_built_as_assembly", [] {
+CB_TEST("app.regress.setup_adds_the_setup_programs", [] {
     RegressFake f;
     const Report r = run(Tier::Setup, f.services(), {.runs = 1});
     CB_CHECK(r.pass);
     CB_CHECK_EQ(f.built_names.size(), std::size_t{22});
-    CB_CHECK_EQ(f.all_assembly_seen.size(), std::size_t{2});
-    CB_CHECK(!f.all_assembly_seen[0]);
-    CB_CHECK(f.all_assembly_seen[1]);
     CB_CHECK_EQ(f.built_names.back(), "SETUP.EXE");
 });
 
@@ -167,14 +164,17 @@ CB_TEST("app.regress.only_rebuilds_the_named_modules_and_says_it_is_not_the_regr
     CB_CHECK_THROWS_AS(UsageError, run(Tier::All15, f.services(), {.only = {"SUWIN.EXE"}}));   // (a Setup program is not of all15)
 });
 
-CB_TEST("app.regress.c_builds_the_named_setup_programs_from_c", [] {
+CB_TEST("app.regress.setup_builds_the_proved_programs_from_c_and_c_adds_more", [] {
     RegressFake f;
-    const Report r = run(Tier::Setup, f.services(), {.runs = 1, .from_c = {"SETUP.EXE"}});
+    const Report r = run(Tier::Setup, f.services(), {.runs = 1});
     CB_CHECK(r.pass);
-    CB_CHECK_EQ(f.all_assembly_seen.size(), std::size_t{3});   // MINI.CAB's, Setup's six as assembly, SETUP.EXE from C
+    CB_CHECK_EQ(f.all_assembly_seen.size(), std::size_t{3});   // MINI.CAB's, Setup's four as assembly, the three proved from C
     CB_CHECK(!f.all_assembly_seen[0] && f.all_assembly_seen[1] && !f.all_assembly_seen[2]);
     CB_CHECK_EQ(f.built_names.back(), std::string("SETUP.EXE"));
-    CB_CHECK(has(r.text(), "built from C (with the gate), not all assembly: SETUP.EXE"));
+    CB_CHECK(has(r.text(), "Setup's programs built from C (with the gate): SUEXPAND.DLL, W95INF16.DLL, SETUP.EXE"));
+    RegressFake g;
+    const Report more = run(Tier::Setup, g.services(), {.runs = 1, .from_c = {"SUWIN.EXE"}});
+    CB_CHECK(has(more.text(), "(with the gate): SUWIN.EXE, SUEXPAND.DLL, W95INF16.DLL, SETUP.EXE"));
     CB_CHECK_THROWS_AS(UsageError, run(Tier::Setup, f.services(), {.from_c = {"USER.EXE"}}));
     CB_CHECK_THROWS_AS(UsageError, run(Tier::All15, f.services(), {.from_c = {"SETUP.EXE"}}));
 });
