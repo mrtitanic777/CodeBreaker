@@ -499,7 +499,7 @@ std::size_t framed_arguments(const formats::pe::Image& image, Va va, const std::
 // function's arguments are otherwise counted at each call from the stack the caller cleans after it, and a caller that cleans
 // nothing -- `push ebx / call _time64 / push eax / call srand`, its stack left to the epilogue -- called it with none.
 void lanes_x86_frame_helpers(describe::PeDescription& d, const std::map<Va, LibraryFunction>& identified, describe::Knowledge& knowledge,
-                             const formats::pe::Image& image) {
+                             const formats::pe::Image& image, const describe::Knowledge::Conventions& conventions) {
     static const std::set<std::string> helpers = {
         "_EH_prolog", "_EH_prolog3", "_EH_prolog3_GS", "_EH_prolog3_catch", "_EH_prolog3_catch_GS", "_EH_epilog3", "_EH_epilog3_GS",
         "_EH_epilog3_catch", "_EH_epilog3_catch_GS", "_EH_prolog3_align", "_EH_prolog3_GS_align", "_EH_prolog3_catch_align",
@@ -524,12 +524,26 @@ void lanes_x86_frame_helpers(describe::PeDescription& d, const std::map<Va, Libr
         const std::optional<std::int64_t> bytes = knowledge.declared_argument_bytes(what.name);
         if (declared && !declared->varargs && !declared->parameters.empty() && bytes && *bytes == 4 * static_cast<std::int64_t>(declared->parameters.size()))
             count = declared->parameters.size();
-        else if (what.name.find("printf") == std::string::npos && what.name.find("scanf") == std::string::npos)   // (no declaration: what its own code reads above its frame)
+        else if (what.name.find("printf") == std::string::npos && what.name.find("scanf") == std::string::npos) {   // (no declaration: what its own code reads)
             count = framed_arguments(image, va, d.names);
+            // (or the slots the analysis saw it read: a function without a frame of its own -- memset reads [esp+4..0Ch] -- or one a helper
+            // builds it, `push 0Ch / push scope / call __SEH_prolog4` -- free)
+            if (const auto s = conventions.slot_args.find(va); count == 0 && s != conventions.slot_args.end() && s->second > 0 && s->second <= 8)
+                count = static_cast<std::size_t>(s->second);
+        }
         if (count == 0) continue;
         std::string sizes;
         for (std::size_t i = 0; i < count; ++i) sizes += i ? ",4" : "4";
         argued.emplace("F\t" + hex(static_cast<std::int64_t>(va)) + "\t", sizes);
+    }
+    // (a function that is only `jmp target` takes what its target takes: `operator delete` is `jmp free`)
+    for (const auto& [va, name] : d.names) {
+        const auto code = image.read_rva(static_cast<std::uint64_t>(va) - image.header().image_base, 5);
+        if (!code || code->size() < 5 || (*code)[0] != 0xE9) continue;
+        const std::int32_t rel = static_cast<std::int32_t>((*code)[1] | ((*code)[2] << 8) | ((*code)[3] << 16) | (static_cast<std::uint32_t>((*code)[4]) << 24));
+        const Va target = static_cast<Va>(static_cast<std::int64_t>(va) + 5 + rel);
+        if (const auto t = argued.find("F\t" + hex(static_cast<std::int64_t>(target)) + "\t"); t != argued.end())
+            argued.emplace("F\t" + hex(static_cast<std::int64_t>(va)) + "\t", t->second);
     }
     if (renamed.empty() && argued.empty()) return;
     std::vector<std::string> lines;
@@ -776,7 +790,12 @@ describe::PeDescription Decompiler::describe_module(const std::filesystem::path&
     describe::PeDescription description;
     if (image.header().machine != kMachinePowerPc) {
         description = describe::describe32(module, image, starts, outdir, context_.environment->knowledge());
-        if (image.header().machine == kMachineX86) lanes_x86_frame_helpers(description, context_.environment->pe_library(module), context_.environment->knowledge(), image);
+        if (image.header().machine == kMachineX86) lanes_x86_frame_helpers(description, context_.environment->pe_library(module), context_.environment->knowledge(), image,
+                                                                     context_.environment->knowledge().conventions(module));
+        if (const auto keep = env::get("CB_CPP_CHECK_KEEP")) {   // (the description too: each function's convention, as the engine was told it)
+            fs::make_dirs(fs::from_text(*keep));
+            fs::write_text(fs::from_text(*keep) / "description.txt", fs::read_text(description.path));
+        }
     } else {
         describe::PowerPcFacts ppc = context_.environment->powerpc_facts(module);
         std::map<Va, std::string> names;

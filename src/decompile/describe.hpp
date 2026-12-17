@@ -130,6 +130,7 @@ public:
         std::map<Va, std::int64_t> floats;   // functions that return a float (4) or double (8) on the x87 stack (ST0), not in EAX
         std::map<Va, std::int64_t> cdecl_args;   // a function its callers clean up after: the 4-byte arguments its own code reads
         std::map<Va, std::vector<std::string>> registers;   // a function that takes arguments in registers no convention names (eax, edi, ...)
+        std::map<Va, std::int64_t> slot_args;   // every function: how many 4-byte argument slots its code reads (no guess about `...`)
     };
     virtual Conventions conventions(const std::filesystem::path& module) { (void)module; return {}; }
     // Bytes of arguments the function at `rva` of a PE module removes (read from its returns); nullopt when not found.

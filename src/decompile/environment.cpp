@@ -245,6 +245,10 @@ describe::Knowledge::Conventions conventions_of(const analyze::conventions::Fact
     describe::Knowledge::Conventions out;
     for (const auto& [va, fact] : facts) {
         if (fact.convention == "thiscall") out.thiscall.insert(va);
+        if (!fact.arg_slots.empty()) {
+            const auto& [offset, width] = *fact.arg_slots.rbegin();
+            out.slot_args.emplace(va, (offset + std::max<std::int64_t>(width, 4) + 3) / 4);
+        }
         // (Visual C++'s whole-program code: arguments in the registers the function reads before it writes them -- not EBX/EBP, the
         // saved ones, and not a function whose stack words are not known)
         if (fact.convention == "register" && !fact.reg_args.empty() && fact.reg_args.size() <= 3 && !fact.variadic &&
