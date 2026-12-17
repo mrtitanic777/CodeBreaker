@@ -1,0 +1,23 @@
+{
+  "name": "Core",
+  "kind": "dll",
+  "layer": "core",
+  "prefix": "CbCore_",
+  "description": "The kernel: the object manager, handles with reference counts, and the namespace (\\Drivers, \\Modules, \\ObjectTypes, \\Subsystems).",
+  "dependencies": ["Platform.dll"],
+  "exports": [
+    { "name": "CbCore_Initialize", "ordinal": 1 },
+    { "name": "CbCore_Shutdown", "ordinal": 2 },
+    { "name": "CbCore_GetVersion", "ordinal": 3 },
+    { "name": "CbCore_RegisterObjectType", "ordinal": 4 },
+    { "name": "CbCore_CreateObject", "ordinal": 5 },
+    { "name": "CbCore_OpenObject", "ordinal": 6 },
+    { "name": "CbCore_DuplicateHandle", "ordinal": 7 },
+    { "name": "CbCore_CloseHandle", "ordinal": 8 },
+    { "name": "CbCore_MakeTemporary", "ordinal": 9 },
+    { "name": "CbCore_QueryObject", "ordinal": 10 },
+    { "name": "CbCore_QueryObjectByPath", "ordinal": 11 },
+    { "name": "CbCore_QueryObjectPath", "ordinal": 12 },
+    { "name": "CbCore_EnumerateDirectory", "ordinal": 13 }
+  ]
+}
