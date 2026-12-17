@@ -1020,6 +1020,42 @@ void p_buffer_fields(Nodes& nodes, const std::set<std::string>&) {
         const bool below = std::any_of(arrays.begin(), arrays.end(), [&](const auto& a) { return a.second.is_array && a.second.off == d.off - d.size; });
         if (below) arrays.push_back(nd);
     }
+    // A scalar whose address is passed on, followed in the frame by scalars this function only stores to, is the head of a
+    // record the callee reads through that address: SUWIN 8:0FD4 fills {DWORD 0; WORD 1; DWORD buffer} at [bp-0Ch] and hands
+    // 8:0000 its address, which reads es:[bx+4] and es:[bx+6]; laid out as three locals, the compiler put them where it
+    // liked. They are kept in the packed frame, each at its place. Only where no buffer is passed on: a passed buffer reaches to the
+    // frame's top, over such scalars, and fields of their own would cut it short (USER's 42:04F5 hands its RECT to a callee that
+    // wrote past it; with the scalars apart its C, run beside the original, returned another dialog).
+    const bool buffers_passed = !arrays.empty();
+    auto only_stored = [&](const std::string& n) {
+        auto occ = lv.occurs(n);
+        if (occ.empty()) return false;
+        for (auto& ef : occ) {
+            if (ef.second != "plain") return false;
+            const X& up = parent_of(lv.parent, ef.first);
+            if (up.is_none() || up.get("node") != "Assign" || py::truthy(up.get("op")) || !same(at(up, "target"), ef.first)) return false;
+        }
+        return true;
+    };
+    auto in_arrays = [&](const std::string& n) {
+        return std::any_of(arrays.begin(), arrays.end(), [&](const auto& a) { return a.first == n; });
+    };
+    for (auto& nd : decl) {
+        const D& d = nd.second;
+        if (buffers_passed || d.is_array || in_arrays(nd.first) || !lv.passed(nd.first) || !lv.addressed(nd.first)) continue;
+        std::vector<std::pair<std::string, D>> rest;
+        int64_t atb = d.off - d.size;
+        while (by_off.count(atb)) {
+            const std::string& other = by_off[atb];
+            const D* od = dfind(other);
+            if (!od || od->is_array || in_arrays(other) || lv.addressed(other) || !only_stored(other)) break;
+            rest.push_back({other, *od});
+            atb -= od->size;
+        }
+        if (rest.empty()) continue;
+        arrays.push_back(nd);
+        arrays.insert(arrays.end(), rest.begin(), rest.end());
+    }
     if (arrays.empty()) {
         if (region != before) now->locals_text = region;
         return;
