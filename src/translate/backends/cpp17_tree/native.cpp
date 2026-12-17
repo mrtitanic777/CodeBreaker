@@ -278,6 +278,15 @@ private:
     std::string value_call(Node* e);
     static bool is_zero_lit(Node* e);
     // a conversion of `x` to `type`: what C++ needs (cb_cast: a pointer from a number, a number from a pointer, one pointer from another, one number from another) or, in the C unit, a C cast
+    // A throw in C is the runtime's call the original binary makes: _CxxThrowException(the object's address, its throw information).
+    // The tree holds the object as `*pointer` (what the program built it in); the throw information is the runtime's own record, which the tree does not keep.
+    std::string c_throw(Node* x) {
+        if (x == nullptr) return "_CxxThrowException(0, 0)";   // (a rethrow)
+        if (const auto* u = ir::get<ir::Unary>(x); u != nullptr && u->op == "*" && !u->postfix) x = u->x;
+        else decline("a throw of a value that is not an object in memory");
+        while (const auto* cast = ir::get<ir::Cast>(x)) x = cast->x;   // (the address as it is: the class the program throws may not be one C declares)
+        return "_CxxThrowException((void *)(" + expr(x, kAssign + 1) + "), 0)";
+    }
     std::string mk_cast(const std::string& type, const std::string& x) const { return c_mode_ ? "((" + type + ")(" + x + "))" : "cb_cast<" + type + ">(" + x + ")"; }
     // a goto from outside a try block to a label inside it (C++ refuses the jump): the goto sets a flag and goes to a label before the try, whose first statement jumps on to the label
     std::map<const Node*, std::string> redirected_gotos_;      // the goto -> its label
@@ -1035,8 +1044,8 @@ void Writer::stmt(Node* s) {
         }
         line("}");
     } else if (const auto* t = ir::get<ir::Throw>(s)) {
-        if (c_mode_) decline("throw in C");
-        line("throw " + (t->expr ? expr(t->expr) : std::string()) + ";");
+        if (c_mode_) line(c_throw(t->expr) + ";");
+        else line("throw " + (t->expr ? expr(t->expr) : std::string()) + ";");
     } else if (const auto* mf = ir::get<ir::MachineFragment>(s)) {
         line("/* machine code: " + mf->name.value_or("") + " */");
     } else {
@@ -1296,6 +1305,10 @@ std::string Writer::expr_inner(Node* e, int& prec) {
     if (ir::is<ir::This>(e)) return "this";
     if (const auto* es = ir::get<ir::ExprStmt>(e)) return expr(es->expr);
     if (const auto* te = ir::get<ir::ThrowExpr>(e)) {
+        if (c_mode_) {   // (C has no throw: the runtime's call, as a value of 0 where an expression is wanted)
+            prec = kPrimary;
+            return "(" + c_throw(te->x) + ", 0)";
+        }
         prec = kAssign;
         return te->x != nullptr ? "throw " + expr(te->x, kAssign) : std::string("throw");
     }
@@ -1804,6 +1817,18 @@ std::string Writer::expr_inner(Node* e, int& prec) {
                     for (std::size_t i = 0; i < operands.size(); ++i) given += (i ? ", " : "") + expr(operands[i], kAssign + 1);
                     return nm->sym->name + imm + "(" + given + ")";
                 }
+                if (c_mode_ && pseudo_.contains(nm->sym->name)) {   // (an x87 operation that is the library's function: written as it)
+                    const std::string& w = nm->sym->name;
+                    const auto arg = [&](std::size_t i) { return i < c->args.size() ? "(double)(" + expr(c->args[i], kAssign) + ")" : std::string("0.0"); };
+                    const std::size_t given = c->args.size();
+                    prec = kPostfix;
+                    if (w == "fsin" && given == 1) return "sin(" + arg(0) + ")";
+                    if (w == "fcos" && given == 1) return "cos(" + arg(0) + ")";
+                    if (w == "fptan" && given == 1) return "tan(" + arg(0) + ")";
+                    if (w == "fpatan" && given == 2) return "atan2(" + arg(0) + ", " + arg(1) + ")";
+                    if (w == "fscale" && given == 2) return "ldexp(" + arg(0) + ", (int)(" + expr(c->args[1], kAssign) + "))";
+                    if (w == "f2xm1" && given == 1) return "(pow(2.0, " + arg(0) + ") - 1.0)";
+                }
                 if (vector_used_.contains(nm->sym->name) || pseudo_.contains(nm->sym->name)) decline("a processor instruction: " + nm->sym->name);
                 if (stdcall_.contains(nm->sym->name)) {   // (an import of a 32-bit program: as many arguments as its name says)
                     std::string adapted;
@@ -2165,6 +2190,8 @@ void Writer::write_c_unit() {
     line("void exit(int);");
     line("void *malloc(size_t);");
     line("void free(void *);");
+    line("__declspec(noreturn) void __stdcall _CxxThrowException(void *, void *);");   // (what a throw is, in C)
+    for (const char* f : {"double sin(double);", "double cos(double);", "double tan(double);", "double atan2(double, double);", "double pow(double, double);", "double ldexp(double, int);"}) line(f);   // (the x87 operations that are the library's functions)
     blank();
     write_c_records();
     for (Node* n : globals_) write_global(n);
@@ -2176,7 +2203,7 @@ void Writer::write_c_unit() {
             bool intrinsic = false;   // (the compiler's own: declared by itself)
             for (const char* stem : {"__report", "__fastfail", "__debugbreak", "_Return", "__read", "__write", "_Interlocked", "__cpuid", "_mm_", "__ud2", "__nop", "_byteswap", "_rotl", "_rotr", "__shift", "__mul", "__emul", "_BitScan", "__popcnt", "__lzcnt", "_bittest", "_addcarry", "_subborrow", "__halt", "__int2c", "__security_check_cookie"})
                 intrinsic = intrinsic || f.starts_with(stem);
-            if (intrinsic || pseudo_.contains(f)) continue;
+            if (intrinsic || pseudo_.contains(f) || f == "_CxxThrowException") continue;   // (the throw's call is declared above)
             if (stdcall_.contains(f)) {
                 std::string ps;
                 for (std::size_t i = 0; i < extern_arity_[f]; ++i) ps += (i ? ", " : "") + std::string("uint32_t");
