@@ -466,10 +466,40 @@ std::string lanes_x64_library(describe::PeDescription& d, const std::map<Va, Lib
     return out;
 }
 
+// How many 4-byte arguments a function with a frame (`push ebp / mov ebp, esp`, `mov edi, edi` before it or not) reads: the highest
+// [ebp+8+4n] its code up to the next function addresses (a ModR/M with an 8-bit displacement from EBP). 0 for a function without that
+// frame, or that reads none. (A function that takes a `...` reads no further than its fixed arguments: its callers' extra ones stay
+// theirs to count.)
+std::size_t framed_arguments(const formats::pe::Image& image, Va va, const std::map<Va, std::string>& starts) {
+    const std::uint64_t base = image.header().image_base;
+    const auto next = starts.upper_bound(va);
+    const std::uint64_t length = std::min<std::uint64_t>(next == starts.end() ? 0x400 : next->first - va, 0x2000);
+    const auto code = image.read_rva(static_cast<std::uint64_t>(va) - base, length);
+    if (!code || code->size() < 3) return 0;
+    const ByteView c = *code;
+    std::size_t at = (c[0] == 0x8B && c[1] == 0xFF) ? 2 : 0;   // (mov edi, edi)
+    if (at + 3 > c.size() || c[at] != 0x55 || c[at + 1] != 0x8B || c[at + 2] != 0xEC) return 0;
+    std::size_t highest = 0;
+    for (std::size_t i = at + 3; i + 1 < c.size(); ++i) {
+        if ((c[i] & 0xC7) != 0x45) continue;   // (mod 01, r/m 101: [ebp + disp8], after an opcode that takes a ModR/M)
+        static constexpr std::uint8_t kOpcodes[] = {0x8B, 0x89, 0x8D, 0x3B, 0x39, 0x83, 0xFF, 0x0B, 0x03, 0x2B, 0x33, 0x23, 0x85, 0xF7, 0xC7,
+                                                    0x80, 0x8A, 0x88, 0xB6, 0xB7, 0xBE, 0xBF, 0x38, 0x3A, 0xD9, 0xDD, 0xF6, 0xC6};
+        if (i == 0 || std::find(std::begin(kOpcodes), std::end(kOpcodes), c[i - 1]) == std::end(kOpcodes)) continue;
+        const std::uint8_t disp = c[i + 1];
+        if (disp >= 8 && disp <= 0x40 && disp % 4 == 0) highest = std::max<std::size_t>(highest, (disp - 4) / 4);
+    }
+    return highest;
+}
+
 // The compiler's frame helpers of a 32-bit module (_EH_prolog3, _SEH_prolog4, _alloca_probe_16 and the like) named in its description as the
 // library names them. The engine models a call of one by its name (x86win.cspec's callfixups): unnamed, `call _EH_prolog3` was a call like any
 // other, the frame it builds was unknown and every local of the caller read `unaff_EBP + -0x14` -- 892 of Bejeweled Twist's functions.
-void lanes_x86_frame_helpers(describe::PeDescription& d, const std::map<Va, LibraryFunction>& identified) {
+//
+// And the C runtime's functions the program carries, identified, are described with the arguments their declarations give: a cdecl
+// function's arguments are otherwise counted at each call from the stack the caller cleans after it, and a caller that cleans
+// nothing -- `push ebx / call _time64 / push eax / call srand`, its stack left to the epilogue -- called it with none.
+void lanes_x86_frame_helpers(describe::PeDescription& d, const std::map<Va, LibraryFunction>& identified, describe::Knowledge& knowledge,
+                             const formats::pe::Image& image) {
     static const std::set<std::string> helpers = {
         "_EH_prolog", "_EH_prolog3", "_EH_prolog3_GS", "_EH_prolog3_catch", "_EH_prolog3_catch_GS", "_EH_epilog3", "_EH_epilog3_GS",
         "_EH_epilog3_catch", "_EH_epilog3_catch_GS", "_EH_prolog3_align", "_EH_prolog3_GS_align", "_EH_prolog3_catch_align",
@@ -484,7 +514,24 @@ void lanes_x86_frame_helpers(describe::PeDescription& d, const std::map<Va, Libr
         renamed.emplace("F\t" + hex(static_cast<std::int64_t>(va)) + "\t", name);
         d.names[va] = name;
     }
-    if (renamed.empty()) return;
+    std::map<std::string, std::string> argued;   // "F\t<va>\t" -> its arguments, `4,4`
+    for (const auto& [va, what] : identified) {
+        const bool runtime = what.library.find(" C runtime") != std::string::npos || what.library.find(": C runtime") != std::string::npos ||
+                             what.library.starts_with("Universal CRT");
+        if (!runtime || what.name.empty() || what.name[0] == '?' || helpers.contains(what.name) || !d.names.contains(va)) continue;
+        std::size_t count = 0;
+        const std::optional<describe::Declared> declared = knowledge.declared(what.name);
+        const std::optional<std::int64_t> bytes = knowledge.declared_argument_bytes(what.name);
+        if (declared && !declared->varargs && !declared->parameters.empty() && bytes && *bytes == 4 * static_cast<std::int64_t>(declared->parameters.size()))
+            count = declared->parameters.size();
+        else if (what.name.find("printf") == std::string::npos && what.name.find("scanf") == std::string::npos)   // (no declaration: what its own code reads above its frame)
+            count = framed_arguments(image, va, d.names);
+        if (count == 0) continue;
+        std::string sizes;
+        for (std::size_t i = 0; i < count; ++i) sizes += i ? ",4" : "4";
+        argued.emplace("F\t" + hex(static_cast<std::int64_t>(va)) + "\t", sizes);
+    }
+    if (renamed.empty() && argued.empty()) return;
     std::vector<std::string> lines;
     const std::string described = fs::read_text(d.path);
     for (const std::string_view l : text::lines(described)) {
@@ -493,6 +540,15 @@ void lanes_x86_frame_helpers(describe::PeDescription& d, const std::map<Va, Libr
             if (const auto at = renamed.find(line.substr(0, line.find('\t', 2) + 1)); at != renamed.end()) {
                 const std::size_t name_end = line.find('\t', at->first.size());
                 line = at->first + at->second + (name_end == std::string::npos ? std::string() : line.substr(name_end));
+            }
+        if (line.starts_with("F\t"))   // (cdecl -- the caller cleans -- and no prototype said yet: its arguments, the result left to the analysis)
+            if (const auto at = argued.find(line.substr(0, line.find('\t', 2) + 1)); at != argued.end()) {
+                const std::vector<std::string_view> f = text::split(line, '\t');
+                const std::string va = f.size() > 1 ? std::string(f[1]) : std::string();
+                if (f.size() >= 4 && f[3] == "0" && described.find("P\t" + va + "\t") == std::string::npos) {
+                    lines.push_back(std::move(line));
+                    line = "P\t" + va + "\t-\t" + at->second;
+                }
             }
         lines.push_back(std::move(line));
     }
@@ -720,7 +776,7 @@ describe::PeDescription Decompiler::describe_module(const std::filesystem::path&
     describe::PeDescription description;
     if (image.header().machine != kMachinePowerPc) {
         description = describe::describe32(module, image, starts, outdir, context_.environment->knowledge());
-        if (image.header().machine == kMachineX86) lanes_x86_frame_helpers(description, context_.environment->pe_library(module));
+        if (image.header().machine == kMachineX86) lanes_x86_frame_helpers(description, context_.environment->pe_library(module), context_.environment->knowledge(), image);
     } else {
         describe::PowerPcFacts ppc = context_.environment->powerpc_facts(module);
         std::map<Va, std::string> names;

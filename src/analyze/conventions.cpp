@@ -195,6 +195,17 @@ std::set<std::string> register_inputs(const Function& fn, const std::unordered_m
             const Instruction& ins = fn.insns[i];
             const auto& ops = ins.operands;
             const bool zeroing = sets_constant(ins);
+            // (an instruction that does nothing -- the compiler's padding before a loop, `lea ebx, [ebx]`, `lea esi, [esi + 0]`,
+            // `mov edi, edi` -- reads no input: counted, the register made a function that takes its object in ECX a "register" one)
+            const bool padding = ops.size() == 2 && is_register(ops[0]) &&
+                                 ((ins.mnemonic == "lea" && is_memory(ops[1]) && ops[1].base == ops[0].reg && ops[1].index.empty() && ops[1].value == 0) ||
+                                  (ins.mnemonic == "mov" && is_register(ops[1]) && ops[1].reg == ops[0].reg));
+            if (padding) {
+                const auto next = index.find(ins.addr + ins.size);
+                live = next != index.end();
+                if (live) i = next->second;
+                continue;
+            }
             if ((ins.mnemonic != "push" && !zeroing) || (ins.mnemonic == "push" && !ops.empty() && is_memory(ops[0]))) {
                 for (const std::string& r : ins.reads)
                     if (is_input(r) && !written.contains(r)) found.insert(r);
