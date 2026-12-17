@@ -1132,6 +1132,7 @@ std::string Writer::cast_text(Node* e) {
     if (!c_mode_ && to && t.starts_with("cb_bytes<")) return mk_cast(t, expr(c.x, kAssign + 1));
     if (to && (is_prim(to) || is_scalar_class(to)) && (!from || is_prim(from) || is_scalar_class(from))) return c_mode_ || !from ? mk_cast(t, expr(c.x, kAssign + 1)) : "static_cast<" + t + ">(" + expr(c.x) + ")";
     if (to && std::holds_alternative<ir::RecordType>(to->body) && !c_mode_) return mk_cast(t, expr(c.x, kAssign + 1));
+    if (from && std::holds_alternative<ir::RecordType>(from->body) && !c_mode_) return mk_cast(t, expr(c.x, kAssign + 1));   // (a structure's bytes read as a number: VizRainbowGlyphs' two floats as a double)
     if (!c_mode_ && to && (is_vector_array(to) || t.starts_with("cb_bytes<"))) return mk_cast(t, expr(c.x, kAssign + 1));
     return c_mode_ ? mk_cast(t, expr(c.x, kAssign + 1)) : "(" + t + ")" + expr(c.x, kUnary);
 }
@@ -1401,6 +1402,16 @@ std::string Writer::expr_inner(Node* e, int& prec) {
                 return "*" + mk_cast((at ? type_text(at) : strip_std(word_)) + " *", expr(u->x));
             }
         }
+        if (op == "&" && !u->postfix && !c_mode_)   // (the address of bytes of a place, `&x._4_4_`: the place's address and the offset -- cb_part is a value)
+            if (const auto* ps = ir::get<ir::Select>(u->x); ps != nullptr && ps->sym && ps->obj != nullptr) {
+                const std::string& fname = ps->sym->name;
+                const std::size_t mid = fname.size() >= 5 && fname[0] == '_' && fname.back() == '_' && fname.find_first_not_of("0123456789_") == std::string::npos ? fname.find('_', 1) : std::string::npos;
+                if (mid != std::string::npos && mid + 1 < fname.size() - 1) {
+                    prec = kPostfix;
+                    const std::string at = "(" + mk_cast(strip_std("std::uint8_t") + " *", "&" + expr(ps->obj, kUnary)) + " + " + fname.substr(1, mid - 1) + ")";
+                    return e->type && is_ptr(e->type) ? mk_cast(type_text(e->type), at) : at;
+                }
+            }
         if (op == "&" && !u->postfix && !c_mode_ && e->type && is_ptr(e->type) && (ir::is<ir::Unary>(u->x) || ir::is<ir::Index>(u->x) || ir::is<ir::Select>(u->x))) {   // (the address of a place, as the pointer the engine says it is)
             prec = kPostfix;
             return mk_cast(type_text(e->type), "&" + expr(u->x, kUnary));
@@ -1409,6 +1420,8 @@ std::string Writer::expr_inner(Node* e, int& prec) {
     }
     if (const auto* b = ir::get<ir::Binary>(e)) {
         prec = binary_precedence(b->op);
+        if (b->op == ",")   // (`x = x, y`: the engine's copy of a register into itself is no step -- `this = this` cannot be written)
+            if (const auto* as = ir::get<ir::Assign>(b->left); as != nullptr && (!as->op || *as->op == "=") && expr(as->target) == expr(as->value)) return expr(b->right, 1);
         if (!c_mode_ && (b->op == "==" || b->op == "!=" || b->op == "<" || b->op == "<=" || b->op == ">" || b->op == ">=")) {   // (the null pointer against a number is that number's zero)
             const auto null_lit = [](Node* x) {
                 while (true) {
@@ -2252,6 +2265,7 @@ Output Writer::run() {
     line("template <class To, class From> To cb_cast(From value) {");
     line("    if constexpr (std::is_same_v<From, std::nullptr_t>) { (void)value; return To{}; }   // (the engine's null where a number is: its zero)");
     line("    else if constexpr (std::is_class_v<To> && !std::is_convertible_v<From, To>) { To r{}; std::memcpy(&r, &value, sizeof(To) < sizeof(From) ? sizeof(To) : sizeof(From)); return r; }   // (a structure the program kept a number as: its bytes)");
+    line("    else if constexpr (std::is_class_v<From> && std::is_arithmetic_v<To>) { To r{}; std::memcpy(&r, &value, sizeof(To) < sizeof(From) ? sizeof(To) : sizeof(From)); return r; }   // (a number the program kept in a structure: its bytes)");
     line("    else if constexpr ((std::is_pointer_v<From> && std::is_floating_point_v<To>) || (std::is_floating_point_v<From> && std::is_pointer_v<To>)) return (To)(std::uintptr_t)(value);   // (the number the engine's word for it says: through the integer)");
     line("    else if constexpr (std::is_pointer_v<From> || std::is_pointer_v<To>) return (To)(value);");
     line("    else return static_cast<To>(value);");
