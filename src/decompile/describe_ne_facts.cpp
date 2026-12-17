@@ -692,11 +692,29 @@ std::vector<std::string> call_overrides(const NeDescription& d) {
                     // -- 37 -- once each is compiled in its own source file; Setup on the 15 MINI.CAB modules rebuilt with it ran
                     // to the desktop)
                     std::int64_t took = d.policy.caller_args ? caller_cleanup(ins, j) : 0;
-                    if (!took && d.policy.caller_args && i.mn == "call" && leave_follows(ins, j)) {
+                    if (!took && d.policy.caller_args && (i.mn == "call" || i.mn == "lcall") && leave_follows(ins, j)) {
                         // (or none: Microsoft C 8 leaves a call's arguments to the frame's LEAVE when the function ends there --
                         // SETUPX's 4:16D8 pushes sub_4_1470 six words and never takes them off. The pushes are the arguments, when
-                        // the callee is one that leaves them to its caller: its own return says so)
-                        if (returns(code, i.first_imm() & 0xFFFF).pops == 0) took = pushed_before(ins, j, targets);
+                        // the callee is one that leaves them to its caller: its own return says so. A far call too, its callee in
+                        // another segment: SUWIN's 3:36B2 pushes DS and an offset for sub_1_3FAC, `mov sp, bp` takes them off, and
+                        // without the line the call came out with the offset alone)
+                        std::optional<SegOff> callee;
+                        if (i.mn == "call") {
+                            callee = SegOff{static_cast<std::uint32_t>(sg), static_cast<std::uint32_t>(i.first_imm() & 0xFFFF)};
+                        } else if (const Insn* r = d.relocated(sg).one(i.address)) {   // (the far address is a fix-up: read relocated)
+                            callee = direct_call_target(*r, sg);
+                        }
+                        if (callee && d.images.count(callee->seg) && returns(d.loaded(callee->seg), callee->off).pops == 0) {
+                            took = pushed_before(ins, j, targets);
+                            // (for a far call only when the run of pushes does not begin where ways join: SUWIN's 2:5686 pushes a far
+                            // pointer on three ways that meet just before the pushes they share, and counted back to the join the call
+                            // came out a far pointer short -- the analysis's own count, without the line, had it)
+                            if (i.mn == "lcall" && took) {
+                                std::ptrdiff_t q = static_cast<std::ptrdiff_t>(j) - 1;
+                                while (q > 0 && ins[static_cast<std::size_t>(q) - 1].mn == "push" && !targets.count(ins[static_cast<std::size_t>(q)].address)) --q;
+                                if (q >= 0 && targets.count(ins[static_cast<std::size_t>(q)].address)) took = 0;
+                            }
+                        }
                     }
                     if (took) {
                         // (`push cs; call` is a far call to a function of the same file: the pushed CS is the return address's
