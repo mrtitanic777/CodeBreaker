@@ -18,6 +18,8 @@
 #include <thread>
 #include <filesystem>
 #include <functional>
+#include <map>
+#include <string>
 #include <mutex>
 #include <utility>
 #include <vector>
@@ -209,6 +211,24 @@ extern "C" __declspec(dllexport) uint32_t X360LibraryHostFunction(X360HostFuncti
 extern "C" __declspec(dllexport) uint32_t X360LibraryStackArg(uint32_t n)
 {
     return t_context ? kernel::StackArg32(*t_context, n) : 0;
+}
+
+// A guest-callable address for the system function `name` (an XAM or kernel import by the console's name,
+// "XamShowFriendsUI"): the program calls the console's own XAM / kernel through X360LibraryCall with it. 0: the runtime
+// has no implementation of it.
+extern "C" __declspec(dllexport) uint32_t X360LibraryImport(const char* name)
+{
+    static std::mutex lock;
+    static std::map<std::string, uint32_t> bound;
+    std::lock_guard<std::mutex> hold(lock);
+    if (auto it = bound.find(name); it != bound.end())
+        return it->second;
+    PPCFunc* func = kernel::FindImport(name);
+    if (!func)
+        return bound[name] = 0;
+    const uint16_t ordinal = uint16_t(bound.size() + 1);
+    kernel::RegisterDynamicExport("x360library-import", ordinal, func);
+    return bound[name] = kernel::BindDynamicExport("x360library-import", ordinal);
 }
 
 // The host address of guest address `address` (guest memory is big-endian).
