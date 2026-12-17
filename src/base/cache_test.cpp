@@ -86,6 +86,51 @@ CB_TEST("base.cache.tool_id_names_size_and_time", [] {
     CB_CHECK_NE(cache::tool_id(tool), id);
 });
 
+// A PE32+ of one section whose debug directory has a CodeView entry: the stamps a link writes are `stamp`, its code byte `code`.
+Bytes small_pe(std::uint32_t stamp, std::uint8_t code) {
+    Bytes b(0x400, 0);
+    auto put32 = [&](std::size_t at, std::uint32_t v) { for (int i = 0; i < 4; ++i) b[at + i] = static_cast<std::uint8_t>(v >> (8 * i)); };
+    auto put16 = [&](std::size_t at, std::uint16_t v) { b[at] = static_cast<std::uint8_t>(v); b[at + 1] = static_cast<std::uint8_t>(v >> 8); };
+    b[0] = 'M', b[1] = 'Z';
+    put32(0x3c, 0x40);
+    b[0x40] = 'P', b[0x41] = 'E';
+    const std::size_t coff = 0x44, opt = coff + 20;
+    put16(coff, 0x8664);
+    put16(coff + 2, 1);            // one section
+    put32(coff + 4, stamp);        // TimeDateStamp
+    put16(coff + 16, 240);         // the optional header's size
+    put16(opt, 0x20b);
+    put32(opt + 64, stamp * 3);    // CheckSum
+    put32(opt + 108, 16);
+    put32(opt + 112 + 6 * 8, 0x1000), put32(opt + 112 + 6 * 8 + 4, 28);   // the debug directory
+    const std::size_t sh = opt + 240;
+    put32(sh + 8, 0x200), put32(sh + 12, 0x1000), put32(sh + 16, 0x200), put32(sh + 20, 0x200);
+    put32(0x200 + 4, stamp);                                       // the entry's time
+    put32(0x200 + 12, 2), put32(0x200 + 16, 30), put32(0x200 + 24, 0x220);
+    b[0x220] = 'R', b[0x221] = 'S', b[0x222] = 'D', b[0x223] = 'S';
+    put32(0x224, stamp), put32(0x228, ~stamp), put32(0x234, stamp & 7);   // GUID and age
+    b[0x238] = 'a', b[0x239] = '.', b[0x23a] = 'p';
+    b[0x300] = code;
+    return b;
+}
+
+CB_TEST("base.cache.program_id_ignores_link_stamps", [] {
+    cb::fs::ScopedTempDir dir("cb-cache");
+    const stdfs::path a = dir.path() / "a" / "prog.exe", b = dir.path() / "b" / "prog.exe", c = dir.path() / "c" / "prog.exe";
+    cb::fs::write_file(a, small_pe(0x5f000001, 0x90));
+    cb::fs::write_file(b, small_pe(0x6a123457, 0x90));   // linked again, later: the same code
+    cb::fs::write_file(c, small_pe(0x5f000001, 0xcc));   // another code byte
+    CB_CHECK(cache::program_id(a).starts_with("prog.exe:"));
+    CB_CHECK_EQ(cache::program_id(a), cache::program_id(b));
+    CB_CHECK_NE(cache::program_id(a), cache::program_id(c));
+    // a file that is no PE is taken by all its bytes
+    const stdfs::path t1 = dir.path() / "t1" / "tool", t2 = dir.path() / "t2" / "tool";
+    cb::fs::write_file(t1, pattern(300, 1));
+    cb::fs::write_file(t2, pattern(300, 2));
+    CB_CHECK_NE(cache::program_id(t1), cache::program_id(t2));
+    CB_CHECK_EQ(cache::program_id(dir.path() / "none.exe"), std::string("none.exe:missing"));
+});
+
 CB_TEST("base.cache.tools_and_folders_by_content", [] {
     cb::fs::ScopedTempDir dir("cb-cache");
     Sandbox sb;

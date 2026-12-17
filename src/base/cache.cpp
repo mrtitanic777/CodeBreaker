@@ -5,6 +5,9 @@
 #include <atomic>
 #include <cstring>
 #include <format>
+#include <map>
+#include <mutex>
+#include <optional>
 #include <set>
 #include <tuple>
 
@@ -271,6 +274,95 @@ std::string tool_id(const stdfs::path& tool) {
     const std::int64_t mtime = mtime_seconds(tool, ec);
     if (ec) return name + ":missing";
     return std::format("{}:{}:{}", name, size, mtime);
+}
+
+namespace {
+
+std::uint32_t read_u32(std::span<const std::uint8_t> b, std::size_t at) {
+    return static_cast<std::uint32_t>(b[at]) | static_cast<std::uint32_t>(b[at + 1]) << 8 | static_cast<std::uint32_t>(b[at + 2]) << 16 |
+           static_cast<std::uint32_t>(b[at + 3]) << 24;
+}
+std::uint16_t read_u16(std::span<const std::uint8_t> b, std::size_t at) {
+    return static_cast<std::uint16_t>(b[at] | b[at + 1] << 8);
+}
+void zero(std::span<std::uint8_t> b, std::size_t at, std::size_t n) {
+    if (at <= b.size() && n <= b.size() - at) std::memset(b.data() + at, 0, n);
+}
+
+// The stamps a link writes into a PE, zeroed in place: the COFF header's time, the optional header's checksum, and each
+// debug directory entry's time, with the data of a CodeView entry (the PDB's signature and age) and a repro entry. A
+// file that is no PE (or is cut short) is left as it is.
+void clear_link_stamps(std::span<std::uint8_t> b) {
+    if (b.size() < 0x40 || b[0] != 'M' || b[1] != 'Z') return;
+    const std::size_t pe = read_u32(b, 0x3c);
+    if (pe > b.size() || b.size() - pe < 24 || std::memcmp(b.data() + pe, "PE\0\0", 4) != 0) return;
+    const std::size_t coff = pe + 4;
+    const std::size_t sections = read_u16(b, coff + 2);
+    const std::size_t optional_size = read_u16(b, coff + 16);
+    const std::size_t opt = coff + 20;
+    zero(b, coff + 4, 4);                                                   // TimeDateStamp
+    if (opt + optional_size > b.size() || optional_size < 2) return;
+    const std::uint16_t magic = read_u16(b, opt);
+    if (magic != 0x10b && magic != 0x20b) return;
+    const bool plus = magic == 0x20b;
+    if (optional_size < 68) return;
+    zero(b, opt + 64, 4);                                                   // CheckSum
+    const std::size_t count_at = opt + (plus ? 108 : 92), dirs = opt + (plus ? 112 : 96);
+    if (count_at + 4 > opt + optional_size || read_u32(b, count_at) <= 6 || dirs + 7 * 8 > opt + optional_size) return;
+    const std::uint32_t debug_rva = read_u32(b, dirs + 6 * 8), debug_size = read_u32(b, dirs + 6 * 8 + 4);
+    if (debug_rva == 0 || debug_size == 0) return;
+    // the debug directory's place in the file, through the section that holds it
+    const std::size_t table = opt + optional_size;
+    std::optional<std::size_t> debug_at;
+    for (std::size_t i = 0; i < sections && table + (i + 1) * 40 <= b.size(); ++i) {
+        const std::size_t sh = table + i * 40;
+        const std::uint32_t va = read_u32(b, sh + 12), raw_size = read_u32(b, sh + 16), raw_at = read_u32(b, sh + 20);
+        if (debug_rva >= va && debug_rva - va < raw_size) {
+            debug_at = static_cast<std::size_t>(raw_at) + (debug_rva - va);
+            break;
+        }
+    }
+    if (!debug_at) return;
+    for (std::size_t e = *debug_at; e + 28 <= *debug_at + debug_size && e + 28 <= b.size(); e += 28) {
+        zero(b, e + 4, 4);                                                  // the entry's TimeDateStamp
+        const std::uint32_t type = read_u32(b, e + 12), data_size = read_u32(b, e + 16), data_at = read_u32(b, e + 24);
+        if (type == 2 /* CODEVIEW */ && data_size >= 24 && std::memcmp(b.data() + std::min<std::size_t>(data_at, b.size() - 4), "RSDS", 4) == 0)
+            zero(b, static_cast<std::size_t>(data_at) + 4, 20);            // the PDB's GUID and age (its path stays)
+        else if (type == 16 /* REPRO */) zero(b, data_at, data_size);
+    }
+}
+
+std::mutex program_ids_lock;
+std::map<std::tuple<std::string, std::uint64_t, std::int64_t>, std::string> program_ids;
+
+}  // namespace
+
+std::string program_id(const stdfs::path& tool) {
+    const std::string name = lower_name(tool);
+    std::error_code ec;
+    if (!stdfs::is_regular_file(tool, ec)) return name + ":missing";
+    const std::uint64_t size = stdfs::file_size(tool, ec);
+    const std::int64_t mtime = cb::fs::last_write_time(tool, ec).time_since_epoch().count();
+    if (ec) return name + ":missing";
+    const auto memo_key = std::make_tuple(text::lower(fs::to_text(stdfs::absolute(tool).lexically_normal())), size, mtime);
+    {
+        std::lock_guard hold(program_ids_lock);
+        if (const auto it = program_ids.find(memo_key); it != program_ids.end()) return it->second;
+    }
+    std::string digest;
+    try {
+        fs::MappedFile mapped(tool);
+        const auto view = mapped.view();
+        std::vector<std::uint8_t> bytes(reinterpret_cast<const std::uint8_t*>(view.data()),
+                                        reinterpret_cast<const std::uint8_t*>(view.data()) + view.size());
+        clear_link_stamps(bytes);
+        digest = name + ":" + crypto::to_hex(crypto::sha1(std::span<const std::uint8_t>(bytes)));
+    } catch (const IoError&) {
+        return name + ":missing";
+    }
+    std::lock_guard hold(program_ids_lock);
+    program_ids[memo_key] = digest;
+    return digest;
 }
 
 std::string folder_id(const stdfs::path& folder) {

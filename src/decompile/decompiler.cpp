@@ -310,7 +310,7 @@ const std::string& Decompiler::language_stamp() const {
 
 Decompiler::Generation Decompiler::generation() const {
     Generation g;
-    g.program = base::cache::tool_id(context_.settings.program);
+    g.program = base::cache::program_id(context_.settings.program);
     // (not the folder of CB_LANGUAGES_DIR: a run that compares another folder of them shares the generation of now)
     const std::filesystem::path own = own_languages(context_.settings.checkout);
     g.languages = fs::same_path(own, context_.settings.languages) ? language_stamp() : base::cache::folder_id(own);
@@ -764,7 +764,7 @@ Decompiler::Texts Decompiler::run_whole(const std::filesystem::path& description
     std::string out, err;
     bool had = false;
     if (cache != nullptr) {
-        std::vector<base::cache::KeyPart> parts{kRevision, base::cache::tool_id(context_.settings.program), language_stamp(), keyed_text(description_text), only_hex,
+        std::vector<base::cache::KeyPart> parts{kRevision, base::cache::program_id(context_.settings.program), language_stamp(), keyed_text(description_text), only_hex,
                                                 max_instructions && *max_instructions ? std::to_string(*max_instructions) : std::string(), structs_for(description)};
         for (base::cache::KeyPart& p : l2_key(l2)) parts.push_back(std::move(p));
         key = base::cache::key(parts);
@@ -856,7 +856,7 @@ Decompiler::Texts Decompiler::run_functions(const std::filesystem::path& descrip
     base::cache::Cache* cache = context_.cache;
     std::string common;
     if (cache != nullptr) {
-        std::vector<base::cache::KeyPart> parts{kRevision, base::cache::tool_id(context_.settings.program), language_stamp(), base_lines,
+        std::vector<base::cache::KeyPart> parts{kRevision, base::cache::program_id(context_.settings.program), language_stamp(), base_lines,
                                                 max_instructions && *max_instructions ? std::to_string(*max_instructions) : std::string(), structs_for(description)};
         for (base::cache::KeyPart& p : l2_key(l2)) parts.push_back(std::move(p));   // (with the L2 notes: another text)
         common = base::cache::key(parts);
