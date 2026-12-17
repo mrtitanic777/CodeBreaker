@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <string_view>
 
 namespace RuleCheck {
 namespace fs = std::filesystem;
@@ -24,10 +25,33 @@ bool IsCatchAllName(const std::string& folderName) {
     return std::find(names.begin(), names.end(), lower) != names.end();
 }
 
+// Root folders that are not groups: build output, third-party code, the build's CMake, the docs, the migration
+// script and its map, and the old CodeBreaker's data (config, tests, samples), which keep their names.
+bool IsPlainRootFolder(const std::string& name) {
+    static const std::array<const char*, 9> names = {"build", "ThirdParty", "CMake",  "docs",
+                                                     "Migration", "config", "tests", "samples", "work"};
+    return std::find(names.begin(), names.end(), name) != names.end();
+}
+
+// The old CodeBreaker's data and the migration script are not code: their folder names (config/.../java/util) stay.
+bool IsDataRootFolder(const std::string& name) {
+    return name == "Migration" || name == "config" || name == "tests" || name == "samples" || name == "work";
+}
+
+// The src/ of a migrated component: old folder names (include paths) stay as they were.
+bool IsMigratedSource(const SystemModel& model, const fs::path& folder) {
+    for (const ComponentModel& component : model.components) {
+        if (component.manifest.migrated && (model.root / component.manifest.folder / "src").lexically_normal() == folder.lexically_normal()) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void CheckTopLevelFolders(const SystemModel& model, Report& report) {
     for (const fs::directory_entry& entry : fs::directory_iterator(model.root)) {
         std::string name = entry.path().filename().string();
-        if (!entry.is_directory() || name == "build" || name == "ThirdParty" || name == "CMake" || name == "docs" || name[0] == '.') {
+        if (!entry.is_directory() || IsPlainRootFolder(name) || name[0] == '.') {
             continue;
         }
         const auto& groups = GroupNames();
@@ -44,7 +68,8 @@ void CheckCatchAllFolders(const SystemModel& model, Report& report) {
         if (!entry->is_directory()) {
             continue;
         }
-        if (name == "build" || name == "ThirdParty" || name[0] == '.') {
+        if (name == "build" || name == "ThirdParty" || name[0] == '.' || IsMigratedSource(model, entry->path()) ||
+            (entry.depth() == 0 && IsDataRootFolder(name))) {
             entry.disable_recursion_pending();
             continue;
         }
@@ -90,11 +115,12 @@ void CheckManifestValues(const ComponentModel& component, Report& report) {
     if (!GroupAllowsLayer(manifest.group, manifest.layer)) {
         report.Add(1, path, 0, "layer '" + manifest.layer + "' does not belong in " + manifest.group + "/");
     }
-    if (manifest.kind != KindOfLayer(manifest.layer)) {
+    if (manifest.migrated ? !MigratedKindAllowed(manifest.kind, manifest.layer)
+                          : manifest.kind != KindOfLayer(manifest.layer)) {
         report.Add(2, path, 0, "kind '" + manifest.kind + "' must be '" + KindOfLayer(manifest.layer) +
-                                   "' in layer '" + manifest.layer + "'");
+                                   (manifest.migrated ? "' or 'lib" : "") + "' in layer '" + manifest.layer + "'");
     }
-    bool needsPrefix = manifest.kind == "dll" || manifest.kind == "lib";
+    bool needsPrefix = !manifest.migrated && (manifest.kind == "dll" || manifest.kind == "lib");
     if (needsPrefix && (manifest.prefix.size() < 4 || manifest.prefix.rfind("Cb", 0) != 0 ||
                         manifest.prefix.back() != '_')) {
         report.Add(2, path, 0, "prefix must look like CbCore_: 'Cb', the component, '_'");
@@ -121,7 +147,12 @@ void CheckReadme(const SystemModel& model, const ComponentModel& component, Repo
 
 void CheckComponentShape(const SystemModel& model, const ComponentModel& component, Report& report) {
     const fs::path folder = model.root / component.manifest.folder;
+    // A migrated component needs only src/: its tests are the *_test.cpp files inside it.
+    const bool migrated = component.manifest.migrated;
     for (const char* part : {"include", "src", "tests"}) {
+        if (migrated && std::string_view(part) != "src") {
+            continue;
+        }
         if (!fs::is_directory(folder / part)) {
             report.Add(2, component.manifest.folder, 0, std::string("missing its ") + part + "/ folder");
         }
@@ -195,6 +226,9 @@ void CheckShape(const SystemModel& model, Report& report) {
     CheckCatchAllFolders(model, report);
     for (const ComponentModel& component : model.components) {
         CheckComponentShape(model, component, report);
+        if (component.manifest.migrated) {
+            continue;
+        }
         for (const ScannedSource& source : component.sources) {
             CheckFileName(component, source, report);
             CheckOneClassPerFile(component, source, report);

@@ -21,6 +21,10 @@ struct ComponentTotals {
 
 ComponentTotals Measure(const ComponentModel& component) {
     ComponentTotals totals;
+    if (component.manifest.migrated) {
+        totals.files = component.migratedFileCount;  // its files are counted, not read: no lines or functions
+        return totals;
+    }
     for (const ScannedSource& source : component.sources) {
         ++totals.files;
         totals.lines += source.LineCount();
@@ -80,6 +84,13 @@ JsonValue ComponentJson(const SystemModel& model, const ComponentModel& componen
         exports.Append(std::move(item));
     }
     json.Set("exports", std::move(exports));
+    if (manifest.migrated) {
+        JsonValue migrated = JsonValue::MakeObject();
+        migrated.Set("from", StringArray(manifest.migratedFrom));
+        json.Set("migrated", std::move(migrated));
+        json.Set("files", JsonValue::MakeNumber(totals.files));
+        return json;
+    }
     json.Set("files", JsonValue::MakeNumber(totals.files));
     json.Set("lines", JsonValue::MakeNumber(totals.lines));
     json.Set("publicHeaderLines", JsonValue::MakeNumber(totals.publicHeaderLines));
@@ -106,6 +117,12 @@ void AppendComponentSection(const SystemModel& model, const ComponentModel& comp
     out += "- Folder: `" + manifest.folder + "/` (layer " + manifest.layer + ")\n";
     out += "- Depends on: " + JoinOrDash(manifest.dependencies) + "\n";
     out += "- Used by: " + JoinOrDash(UsersOf(model, component)) + "\n";
+    if (manifest.migrated) {
+        out += "- Migrated from: " + JoinOrDash(manifest.migratedFrom) +
+               " (not yet under every rule; see RULES.md, Migrated components)\n";
+        out += "- Size: " + std::to_string(totals.files) + " source files\n";
+        return;
+    }
     out += "- Size: " + std::to_string(totals.files) + " files, " + std::to_string(totals.lines) +
            " lines; largest file " + totals.largestFile + " (" + std::to_string(totals.largestFileLines) +
            "); longest function " + (totals.longestFunction.empty() ? "-" : totals.longestFunction) + " (" +
@@ -148,7 +165,9 @@ std::string BuildIndexJson(const SystemModel& model) {
     JsonValue components = JsonValue::MakeArray();
     int lines = 0;
     int exports = 0;
+    int migratedCount = 0;
     for (const ComponentModel& component : model.components) {
+        migratedCount += component.manifest.migrated ? 1 : 0;
         components.Append(ComponentJson(model, component));
         lines += Measure(component).lines;
         exports += static_cast<int>(component.manifest.exports.size());
@@ -158,6 +177,9 @@ std::string BuildIndexJson(const SystemModel& model) {
     totals.Set("components", JsonValue::MakeNumber(static_cast<std::int64_t>(model.components.size())));
     totals.Set("lines", JsonValue::MakeNumber(lines));
     totals.Set("exports", JsonValue::MakeNumber(exports));
+    if (migratedCount != 0) {
+        totals.Set("migratedComponents", JsonValue::MakeNumber(migratedCount));
+    }
     root.Set("totals", std::move(totals));
     return WriteJson(root);
 }
@@ -172,7 +194,8 @@ std::string BuildIndexMarkdown(const SystemModel& model) {
         ComponentTotals totals = Measure(component);
         out += "| " + manifest.BinaryName() + " | `" + manifest.folder + "` | " + manifest.layer + " | " +
                JoinOrDash(manifest.dependencies) + " | " + std::to_string(manifest.exports.size()) + " | " +
-               std::to_string(totals.files) + " | " + std::to_string(totals.lines) + " |\n";
+               std::to_string(totals.files) + " | " +
+               (manifest.migrated ? std::string("-") : std::to_string(totals.lines)) + " |\n";
     }
     for (const ComponentModel& component : model.components) {
         AppendComponentSection(model, component, out);

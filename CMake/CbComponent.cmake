@@ -70,6 +70,11 @@ endfunction()
 
 function(cb_component)
   cb_read_manifest(manifest)
+  # A migrated component (docs/MIGRATION.md, stage 1) is built by Migration/Build.cmake, as the old tree built it.
+  string(JSON migrated ERROR_VARIABLE not_migrated GET "${manifest_json}" migrated)
+  if(NOT not_migrated)
+    return()
+  endif()
   set(name "${manifest_name}")
   set(kind "${manifest_kind}")
   cb_collect_sources(sources)

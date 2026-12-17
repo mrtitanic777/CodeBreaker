@@ -1,2 +1,23 @@
 # All build output (rule 13): never committed.
 /build/
+
+# Stage 1 of the migration (docs/MIGRATION.md): what Migration/Migrate.py writes from CodeBreaker's src/. Committed at
+# the cutover, when src/ is retired; until then the script makes them again from the current src/.
+/Migration/Build.cmake
+/Migration/Components.cmake
+/Migration/ReplaceRunning.cmd
+/Migration/cb.manifest
+/Migration/build_lock.cmake
+/Migration/.clang-format
+/Kernel/Runtime/
+/Kernel/Core.*/
+/Drivers/Formats/
+/Drivers/Formats.Platforms/
+/Subsystems/
+/Sdk/CodeBreaker.Sdk/
+/Shells/CodeBreaker.App/
+/ThirdParty/
+/config/
+/tests/
+/samples/
+/work/

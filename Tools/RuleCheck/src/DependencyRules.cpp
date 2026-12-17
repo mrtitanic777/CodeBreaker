@@ -24,6 +24,9 @@ void CheckDeclaredDependencies(const SystemModel& model, const ComponentModel& c
             report.Add(3, path, 0, "depends on '" + dependency + "', which no component builds");
             continue;
         }
+        if (manifest.migrated && target->manifest.migrated) {
+            continue;  // the old code has cycles and upward uses among its parts: fixed as each part is migrated
+        }
         int own = LayerRank(manifest.layer);
         int theirs = LayerRank(target->manifest.layer);
         if (manifest.layer == "tool" || theirs < 0 || theirs >= own) {
@@ -49,6 +52,10 @@ bool FindCycle(const SystemModel& model, const std::string& binary, std::set<std
     }
     onPath.insert(binary);
     for (const std::string& dependency : component->manifest.dependencies) {
+        const ComponentModel* target = model.FindByBinary(dependency);
+        if (target != nullptr && component->manifest.migrated && target->manifest.migrated) {
+            continue;  // among migrated components a cycle is not an error
+        }
         if (FindCycle(model, dependency, onPath, done, cycle)) {
             cycle.push_back(binary);
             return true;
@@ -101,6 +108,9 @@ void CheckIncludes(const ComponentModel& component, const std::map<std::string, 
                    Report& report) {
     const ComponentManifest& manifest = component.manifest;
     const std::string own = manifest.BinaryName();
+    if (manifest.migrated) {
+        return;  // its includes are the old code's own paths
+    }
     for (const ScannedSource& source : component.sources) {
         for (const IncludeDirective& include : source.includes) {
             if (include.target.find("../") != std::string::npos || include.target.find("..\\") != std::string::npos) {
@@ -123,6 +133,9 @@ void CheckIncludes(const ComponentModel& component, const std::map<std::string, 
 }
 
 void CheckHasTests(const ComponentModel& component, Report& report) {
+    if (component.manifest.migrated) {
+        return;
+    }
     for (const ScannedSource& source : component.sources) {
         if (source.IsTest() && (source.relativePath.ends_with(".cpp") || source.relativePath.ends_with(".c"))) {
             return;
@@ -159,7 +172,7 @@ bool TestsPlatformMacro(const std::string& line) {
 }
 
 void CheckPlatformCode(const ComponentModel& component, Report& report) {
-    if (component.manifest.layer == "platform") {
+    if (component.manifest.layer == "platform" || component.manifest.migrated) {
         return;
     }
     for (const ScannedSource& source : component.sources) {

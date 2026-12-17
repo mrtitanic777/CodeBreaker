@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <fstream>
 #include <sstream>
+#include <string_view>
 
 namespace RuleCheck {
 namespace fs = std::filesystem;
@@ -63,6 +64,19 @@ bool ReadExports(const JsonValue& json, std::vector<ExportEntry>& out) {
     return true;
 }
 
+// Reads "migrated": {"from": ["src/formats", ...]}. Returns false when it is there but is not that.
+bool ReadMigrated(const JsonValue& json, ComponentManifest& manifest) {
+    const JsonValue* value = json.Find("migrated");
+    if (value == nullptr) {
+        return true;
+    }
+    if (!value->IsObject() || !ReadStringArray(*value, "from", manifest.migratedFrom, true)) {
+        return false;
+    }
+    manifest.migrated = true;
+    return true;
+}
+
 void LoadManifest(ComponentModel& component, const fs::path& folder, Report& report) {
     const std::string manifestPath = component.manifest.folder + "/component.json";
     std::string text;
@@ -77,6 +91,10 @@ void LoadManifest(ComponentModel& component, const fs::path& folder, Report& rep
         return;
     }
     ComponentManifest& manifest = component.manifest;
+    if (!ReadMigrated(*json, manifest)) {
+        report.Add(2, manifestPath, 0, "'migrated' must be an object with 'from', an array of the old folders");
+        return;
+    }
     bool valid = ReadStringMember(*json, "name", manifest.name) && ReadStringMember(*json, "kind", manifest.kind) &&
                  ReadStringMember(*json, "layer", manifest.layer) &&
                  ReadStringMember(*json, "prefix", manifest.prefix) &&
@@ -93,14 +111,21 @@ void LoadManifest(ComponentModel& component, const fs::path& folder, Report& rep
 }
 
 void ScanSources(ComponentModel& component, const fs::path& folder) {
+    const bool migrated = component.manifest.migrated;
     for (const char* part : {"include", "src", "tests"}) {
         fs::path partFolder = folder / part;
         if (!fs::is_directory(partFolder)) {
             continue;
         }
+        // A migrated component's src/ and tests/ are only counted, by file name: none of their files is opened.
+        const bool countOnly = migrated && std::string_view(part) != "include";
         for (const fs::directory_entry& entry : fs::recursive_directory_iterator(partFolder)) {
+            if (!entry.is_regular_file() || !IsSourceFile(entry.path())) {
+                continue;
+            }
+            component.migratedFileCount += migrated ? 1 : 0;
             std::string text;
-            if (entry.is_regular_file() && IsSourceFile(entry.path()) && ReadTextFile(entry.path(), text)) {
+            if (!countOnly && ReadTextFile(entry.path(), text)) {
                 component.sources.push_back(ScanSource(RelativeText(entry.path(), folder), text));
             }
         }
@@ -159,6 +184,10 @@ int LayerRank(const std::string& layer) {
     if (layer == "sdk") return 3;
     if (layer == "shell") return 4;
     return -1;
+}
+
+bool MigratedKindAllowed(const std::string& kind, const std::string& layer) {
+    return kind == "lib" || kind == KindOfLayer(layer);
 }
 
 std::string KindOfLayer(const std::string& layer) {

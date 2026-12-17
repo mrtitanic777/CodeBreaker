@@ -1,12 +1,25 @@
 # Moving CodeBreaker's `src/` into CodeBreakerV2
 
-`src/` keeps building and working while it moves. A piece moves when its component in CodeBreakerV2 does the same
-job, passes RuleCheck, carries its tests, and gives the same answers as `src/` on the same inputs. Then the `src/`
-code is deleted in the same change that switches its last caller (rule 11: no parallel versions). Nothing moves by
-copying a folder: each file is renamed for what it holds (rule 6) and given the
-C ABI at its edges (rule 4).
+The old code is reused, not written again (decided 2026-12-17): two million lines that work and are tested move
+as they are, and only what the new architecture needs is changed. Two stages:
 
-## The order
+1. **Moved as it is.** `Migration/Migrate.py` copies every folder of `src/` into its component (`Migration/Map.json`:
+   `src/formats` to `Drivers/Formats/src/formats/`, `src/decompile` to `Subsystems/Decompiler/src/decompile/`, ...),
+   keeping each file's path under the old `src/`, so no `#include` changes. `Migration/Build.cmake`, written from
+   `src/CMakeLists.txt`, builds them as the old tree did: the same static libraries, flags, unity batches, engines and
+   tests. Each such component is marked `migrated` in its `component.json` (RULES.md, "Migrated components"): the
+   rules that would force a rewrite are relaxed for it. The script runs again at any time, so `src/` keeps moving
+   until the day it is retired (`CB_MIGRATED=ON` builds the moved tree: `Migration\BuildMigrated.cmd`).
+2. **Brought under the rules, one component at a time.** A component loses its mark when it meets every rule:
+   its misplaced headers moved to the layer they belong to (191 includes in 136 files point the wrong way today),
+   its own binary with a C ABI at its edges, the naming rules, and the splits the map below makes (one driver per
+   format, one decompiler per instruction set). The `migrated` marks are the list of what is left.
+
+When stage 1 builds and its tests pass here, `src/` is retired: CodeBreakerV2 becomes where CodeBreaker is worked on.
+
+## The order of stage 2
+
+Steps 0 to 3 were begun before the reuse decision, as new code; the moved `formats` replaces their drivers' insides.
 
 | Step | Moves | Component(s) | Done when |
 |---|---|---|---|

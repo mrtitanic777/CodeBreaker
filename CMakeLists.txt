@@ -39,3 +39,11 @@ add_subdirectory(Drivers/Formats.NE)
 add_subdirectory(Drivers/Formats.PE)
 add_subdirectory(Sdk/CodeBreaker)
 add_subdirectory(Shells/CodeBreaker)
+
+# The old CodeBreaker src/, moved here as it was (docs/MIGRATION.md, stage 1): its components, and the build that makes
+# them (Migration/Build.cmake, written by Migration/Migrate.py). Off until the move builds whole.
+option(CB_MIGRATED "Build the components migrated from CodeBreaker's src/" OFF)
+if(CB_MIGRATED AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Migration/Components.cmake")
+  include(Migration/Components.cmake)
+  add_subdirectory(Migration)
+endif()

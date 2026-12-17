@@ -77,6 +77,9 @@ void CheckExports(const SystemModel& model, Report& report) {
     for (const ComponentModel& component : model.components) {
         const ComponentManifest& manifest = component.manifest;
         const std::string path = manifest.folder + "/component.json";
+        if (manifest.migrated) {
+            continue;
+        }
         for (const ExportEntry& entry : manifest.exports) {
             if (entry.name.rfind(manifest.prefix, 0) != 0 || manifest.prefix.empty()) {
                 report.Add(7, path, 0, entry.name + " does not start with the prefix " + manifest.prefix);
@@ -112,6 +115,9 @@ bool DefinesWithPrefix(const std::string& line, const std::string& prefix) {
 // A `#define <prefix>...` anywhere but `registry` is a second registry.
 void CheckRegistry(const SystemModel& model, const std::string& prefix, const std::string& registry, Report& report) {
     for (const ComponentModel& component : model.components) {
+        if (component.manifest.migrated) {
+            continue;
+        }
         for (const ScannedSource& source : component.sources) {
             if (SourcePath(component, source) == registry) {
                 continue;
@@ -165,6 +171,9 @@ std::map<std::string, std::string> ReadObjectTypeOwners(const SystemModel& model
 void CheckObjectTypeOwners(const SystemModel& model, Report& report) {
     std::map<std::string, std::string> owners = ReadObjectTypeOwners(model, report);
     for (const ComponentModel& component : model.components) {
+        if (component.manifest.migrated) {
+            continue;
+        }
         for (const ScannedSource& source : component.sources) {
             for (std::size_t i = 0; i < source.codeLines.size(); ++i) {
                 const std::string& line = source.codeLines[i];
@@ -186,6 +195,9 @@ void CheckObjectTypeOwners(const SystemModel& model, Report& report) {
 
 void CheckInterfaces(const SystemModel& model, Report& report) {
     for (const ComponentModel& component : model.components) {
+        if (component.manifest.migrated) {
+            continue;
+        }
         for (const ScannedSource& source : component.sources) {
             if (source.IsPublicHeader()) {
                 CheckPublicHeaderIsC(component, source, report);

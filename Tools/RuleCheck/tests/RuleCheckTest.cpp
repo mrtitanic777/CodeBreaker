@@ -1,9 +1,15 @@
 // RuleCheck's tests: the JSON reader and writer, the code stripper and the structure scan the index counts lines with.
+#include "IndexWriter.hpp"
 #include "Json.hpp"
+#include "Rules.hpp"
 #include "SourceScan.hpp"
+#include "SystemModel.hpp"
 
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <set>
 #include <string>
 
 namespace {
@@ -105,6 +111,232 @@ void TestTypesAndIncludes() {
     EXPECT(!RuleCheck::HasWord("CbCore_OpenObject", "CbCore_Open"));
 }
 
+// ---- Migrated components: small repositories written under the working folder (the build folder) and checked ----
+
+namespace fs = std::filesystem;
+
+struct Fixture {
+    fs::path root;
+
+    explicit Fixture(const std::string& name) : root(fs::current_path() / "rulecheck-fixtures" / name) {
+        fs::remove_all(root);
+        fs::create_directories(root);
+        Write("RULES.md", "fixture\n");
+    }
+    ~Fixture() { fs::remove_all(root); }
+
+    void Write(const std::string& relative, const std::string& text) const {
+        fs::path path = root / relative;
+        fs::create_directories(path.parent_path());
+        std::ofstream(path, std::ios::binary) << text;
+    }
+
+    // A component with every file the rules ask of an ordinary one; `extra` is added to component.json.
+    void Component(const std::string& folder, const std::string& name, const std::string& kind,
+                   const std::string& layer, const std::string& prefix, const std::string& dependencies,
+                   const std::string& extra = "") const {
+        Write(folder + "/component.json",
+              "{\"name\": \"" + name + "\", \"kind\": \"" + kind + "\", \"layer\": \"" + layer + "\", \"prefix\": \"" +
+                  prefix + "\", \"description\": \"d\", \"dependencies\": [" + dependencies + "], \"exports\": []" +
+                  extra + "}");
+        Write(folder + "/README.md", "# " + name + "\n## Purpose\np\n## Exports\ne\n## Dependencies\nd\n");
+        Write(folder + "/CMakeLists.txt", "cb_component()\n");
+    }
+
+    void Ordinary(const std::string& folder, const std::string& name, const std::string& kind,
+                  const std::string& layer, const std::string& prefix, const std::string& dependencies) const {
+        Component(folder, name, kind, layer, prefix, dependencies);
+        Write(folder + "/include/.gitkeep", "");
+        Write(folder + "/src/" + name + "Code.cpp", "int Thing() { return 1; }\n");
+        Write(folder + "/tests/" + name + "Test.cpp", "int main() { return 0; }\n");
+    }
+
+    // A migrated component whose src/ breaks rules 3, 4, 6, 7, 11 and 13 on purpose, in a folder named `common`.
+    void Migrated(const std::string& folder, const std::string& name, const std::string& layer,
+                  const std::string& dependencies, const std::string& kind = "lib") const {
+        Component(folder, name, kind, layer, "", dependencies, ", \"migrated\": {\"from\": [\"src/old\"]}");
+        Write(folder + "/src/old/common/bad_name.cpp",
+              "#include <windows.h>\n#include \"../up.h\"\n#include \"Elsewhere.h\"\n#ifdef _WIN32\n#endif\n"
+              "class One {};\nclass Two {};\n#define CB_STATUS_X 1\n");
+        Write(folder + "/src/old/deep/deeper/thing_test.cpp", "int main() { return 0; }\n");
+        Write(folder + "/src/old/header.hpp", "namespace x { class Y {}; }\n");
+    }
+
+    std::vector<RuleCheck::Violation> Check() const {
+        RuleCheck::Report report;
+        RuleCheck::SystemModel model = RuleCheck::LoadSystem(root, report);
+        RuleCheck::CheckAllRules(model, report);
+        return report.Violations();
+    }
+};
+
+std::set<int> RulesOf(const std::vector<RuleCheck::Violation>& violations) {
+    std::set<int> rules;
+    for (const RuleCheck::Violation& violation : violations) {
+        rules.insert(violation.rule);
+    }
+    return rules;
+}
+
+bool Has(const std::vector<RuleCheck::Violation>& violations, int rule, const std::string& pathPart) {
+    return std::any_of(violations.begin(), violations.end(), [&](const RuleCheck::Violation& violation) {
+        return violation.rule == rule && violation.path.find(pathPart) != std::string::npos;
+    });
+}
+
+void TestMigratedComponentSkipsRules() {
+    Fixture fixture("skips");
+    fixture.Ordinary("Kernel/Platform", "Platform", "dll", "platform", "CbPlatform_", "");
+    fixture.Migrated("Drivers/Formats", "Formats", "driver", "\"Platform.dll\"");
+    auto violations = fixture.Check();
+    for (const RuleCheck::Violation& violation : violations) {
+        std::cerr << "unexpected: R" << violation.rule << " " << violation.path << ": " << violation.message << '\n';
+    }
+    EXPECT(violations.empty());  // no include/ or tests/, empty prefix, lib in the driver layer, bad names, all fine
+}
+
+void TestMigratedComponentFilesAreCountedNotRead() {
+    Fixture fixture("counted");
+    fixture.Migrated("Drivers/Formats", "Formats", "driver", "");
+    RuleCheck::Report report;
+    RuleCheck::SystemModel model = RuleCheck::LoadSystem(fixture.root, report);
+    EXPECT(model.components.size() == 1);
+    if (model.components.size() == 1) {
+        const RuleCheck::ComponentModel& component = model.components[0];
+        EXPECT(component.manifest.migrated && component.manifest.migratedFrom.size() == 1 &&
+               component.manifest.migratedFrom[0] == "src/old");
+        EXPECT(component.migratedFileCount == 3);
+        EXPECT(component.sources.empty());  // src/ was not opened
+        EXPECT(component.manifest.BinaryName() == "Formats.lib");
+    }
+}
+
+void TestUnmarkedComponentIsHeldToEveryRule() {
+    Fixture fixture("unmarked");
+    fixture.Ordinary("Kernel/Platform", "Platform", "dll", "platform", "CbPlatform_", "");
+    fixture.Migrated("Drivers/Formats", "Formats", "driver", "\"Platform.dll\"");
+    // The same component without the mark: lib in the driver layer, empty prefix, no include/ or tests/, bad names.
+    fixture.Component("Drivers/Formats", "Formats", "lib", "driver", "", "\"Platform.dll\"");
+    fixture.Write("Drivers/Formats/include/Bad.h", "#include <vector>\nclass Bad {};\n");
+    auto violations = fixture.Check();
+    std::set<int> rules = RulesOf(violations);
+    for (int rule : {2, 3, 4, 6, 10, 13}) {
+        EXPECT(rules.count(rule) == 1);
+    }
+    EXPECT(Has(violations, 2, "Drivers/Formats/component.json"));  // kind and prefix
+    EXPECT(Has(violations, 2, "Drivers/Formats"));                 // missing include/ and tests/
+    EXPECT(Has(violations, 1, "common"));                          // catch-all folder name, outside a migrated src/
+    // A src/ folder of a catch-all name is allowed only under the mark.
+    EXPECT(Has(violations, 6, "bad_name.cpp"));
+}
+
+void TestMigratedRule3Relaxations() {
+    Fixture fixture("rule3");
+    fixture.Ordinary("Kernel/Platform", "Platform", "dll", "platform", "CbPlatform_", "");
+    fixture.Migrated("Drivers/Alpha", "Alpha", "driver", "\"Beta.lib\"");  // a cycle ...
+    fixture.Migrated("Drivers/Beta", "Beta", "driver", "\"Alpha.lib\", \"Gamma.lib\"");
+    fixture.Migrated("Sdk/Gamma", "Gamma", "sdk", "\"Alpha.lib\"");  // ... and an upward use, among migrated
+    EXPECT(fixture.Check().empty());
+
+    // A dependency must still exist.
+    fixture.Migrated("Drivers/Alpha", "Alpha", "driver", "\"Nothing.lib\"");
+    EXPECT(Has(fixture.Check(), 3, "Drivers/Alpha/component.json"));
+    fixture.Migrated("Drivers/Alpha", "Alpha", "driver", "\"Beta.lib\"");
+
+    // A migrated component still may not depend upward on one that is not migrated.
+    fixture.Ordinary("Shells/Top", "Top", "exe", "shell", "", "");
+    fixture.Migrated("Drivers/Alpha", "Alpha", "driver", "\"Top.exe\"");
+    EXPECT(Has(fixture.Check(), 3, "Drivers/Alpha/component.json"));
+}
+
+void TestUnmarkedComponentKeepsRule3() {
+    Fixture fixture("rule3plain");
+    fixture.Ordinary("Kernel/Platform", "Platform", "dll", "platform", "CbPlatform_", "");
+    fixture.Migrated("Sdk/Old", "Old", "sdk", "\"Platform.dll\"");
+    // An ordinary driver may depend on a migrated component only in a lower layer: this one is higher.
+    fixture.Ordinary("Drivers/Plain", "Plain", "dll", "driver", "CbPlain_", "\"Old.lib\"");
+    EXPECT(Has(fixture.Check(), 3, "Drivers/Plain/component.json"));
+    // Lower: allowed, once declared.
+    fixture.Migrated("Kernel/Base", "Base", "core", "\"Platform.dll\"");
+    fixture.Ordinary("Drivers/Plain", "Plain", "dll", "driver", "CbPlain_", "\"Base.lib\"");
+    fixture.Write("Drivers/Plain/src/PlainCode.cpp", "int Thing() { return 1; }\n");
+    fixture.Write("Kernel/Base/include/Base.h", "int base(void);\n");
+    EXPECT(fixture.Check().empty());
+    // An undeclared include of the migrated component's public header is still an error.
+    fixture.Ordinary("Drivers/Plain", "Plain", "dll", "driver", "CbPlain_", "");
+    fixture.Write("Drivers/Plain/src/PlainCode.cpp", "#include \"Base.h\"\nint Thing() { return 1; }\n");
+    EXPECT(Has(fixture.Check(), 3, "Drivers/Plain/src/PlainCode.cpp"));
+    // A cycle that goes through an ordinary component is an error (as is the upward use that makes it).
+    fixture.Ordinary("Drivers/Plain", "Plain", "dll", "driver", "CbPlain_", "\"Base.lib\"");
+    fixture.Migrated("Kernel/Base", "Base", "core", "\"Plain.dll\"");
+    auto cycle = fixture.Check();
+    EXPECT(std::any_of(cycle.begin(), cycle.end(), [](const RuleCheck::Violation& violation) {
+        return violation.rule == 3 && violation.message.find("dependency cycle") != std::string::npos;
+    }));
+}
+
+void TestMigratedShapeRules() {
+    Fixture fixture("shape");
+    fixture.Migrated("Drivers/Formats", "Formats", "driver", "");
+    EXPECT(fixture.Check().empty());
+    // Still required: src/, README.md with its sections, component.json fields and group/layer.
+    fs::remove_all(fixture.root / "Drivers/Formats/src");
+    EXPECT(Has(fixture.Check(), 2, "Drivers/Formats"));
+    fixture.Migrated("Drivers/Formats", "Formats", "driver", "");
+    fixture.Write("Drivers/Formats/README.md", "# Formats\n## Purpose\n");
+    EXPECT(Has(fixture.Check(), 2, "README.md"));
+    fixture.Migrated("Drivers/Formats", "Formats", "subsystem", "");
+    EXPECT(Has(fixture.Check(), 1, "component.json"));  // rule 1: Drivers/ holds drivers
+    fixture.Migrated("Drivers/Formats", "Formats", "driver", "", "exe");
+    EXPECT(Has(fixture.Check(), 2, "component.json"));  // exe only in the shell layer
+    fixture.Migrated("Shells/Formats", "Formats", "shell", "", "exe");
+    fs::remove_all(fixture.root / "Drivers");
+    EXPECT(fixture.Check().empty());
+    // The mark must be an object with 'from'.
+    fixture.Component("Shells/Formats", "Formats", "exe", "shell", "", "", ", \"migrated\": {}");
+    EXPECT(Has(fixture.Check(), 2, "Shells/Formats/component.json"));
+    // A catch-all folder outside src/ of a migrated component is still rule 1.
+    fixture.Migrated("Shells/Formats", "Formats", "shell", "", "exe");
+    fixture.Write("Shells/Formats/include/shared/Thing.h", "int x;\n");
+    EXPECT(Has(fixture.Check(), 1, "include/shared"));
+}
+
+void TestRootFolders() {
+    Fixture fixture("roots");
+    for (const char* folder : {"Migration", "config", "tests", "samples", "docs", "CMake"}) {
+        fixture.Write(std::string(folder) + "/file.txt", "x\n");
+    }
+    fixture.Write("config/java/util/data.txt", "x\n");  // old data keeps its folder names
+    fixture.Write("samples/common/data.txt", "x\n");
+    EXPECT(fixture.Check().empty());
+    fixture.Write("docs/util/data.txt", "x\n");  // docs are not exempt
+    EXPECT(Has(fixture.Check(), 1, "docs/util"));
+    fs::remove_all(fixture.root / "docs/util");
+    fixture.Write("stray/file.txt", "x\n");
+    auto violations = fixture.Check();
+    EXPECT(violations.size() == 1 && Has(violations, 1, "stray"));
+}
+
+void TestMigratedIndex() {
+    Fixture fixture("index");
+    fixture.Ordinary("Kernel/Platform", "Platform", "dll", "platform", "CbPlatform_", "");
+    fixture.Migrated("Drivers/Formats", "Formats", "driver", "\"Platform.dll\"");
+    RuleCheck::Report report;
+    RuleCheck::SystemModel model = RuleCheck::LoadSystem(fixture.root, report);
+    std::string json = RuleCheck::BuildIndexJson(model);
+    std::string markdown = RuleCheck::BuildIndexMarkdown(model);
+    EXPECT(json.find("\"migrated\"") != std::string::npos && json.find("src/old") != std::string::npos);
+    EXPECT(json.find("\"migratedComponents\": 1") != std::string::npos);
+    EXPECT(markdown.find("Migrated from: src/old") != std::string::npos);
+    EXPECT(markdown.find("| Formats.lib | `Drivers/Formats` | driver | Platform.dll | 0 | 3 | - |") !=
+           std::string::npos);
+    EXPECT(markdown.find("bad_name") == std::string::npos && json.find("bad_name") == std::string::npos);
+    // An index without a migrated component has no migrated keys.
+    fs::remove_all(fixture.root / "Drivers");
+    RuleCheck::SystemModel plain = RuleCheck::LoadSystem(fixture.root, report);
+    EXPECT(RuleCheck::BuildIndexJson(plain).find("migrated") == std::string::npos);
+}
+
 }  // namespace
 
 int main() {
@@ -112,6 +344,14 @@ int main() {
     TestStripCode();
     TestFunctionSpans();
     TestTypesAndIncludes();
+    TestMigratedComponentSkipsRules();
+    TestMigratedComponentFilesAreCountedNotRead();
+    TestUnmarkedComponentIsHeldToEveryRule();
+    TestMigratedRule3Relaxations();
+    TestUnmarkedComponentKeepsRule3();
+    TestMigratedShapeRules();
+    TestRootFolders();
+    TestMigratedIndex();
     if (failures != 0) {
         std::cerr << failures << " checks failed\n";
         return 1;
