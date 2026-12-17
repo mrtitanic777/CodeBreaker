@@ -12,6 +12,8 @@
 #include "decompile/engine/core/cpp/loadimage.hh"
 #include "decompile/engine/core/cpp/opcodes.hh"
 #include "decompile/engine/core/cpp/sleigh.hh"
+#include "decompile/engine/core/cpp/slghpatexpress.hh"
+#include "decompile/engine/core/cpp/slghsymbol.hh"
 
 namespace cb::decompile::sleigh {
 namespace {
@@ -145,6 +147,117 @@ private:
     const ghidra::AddrSpace* unique_;
 };
 
+// The translator, with the parse tree it builds for an instruction in reach (the detail reads it).
+class Translator : public ghidra::Sleigh {
+public:
+    Translator(ghidra::LoadImage* loader, ghidra::ContextDatabase* context) : ghidra::Sleigh(loader, context) {}
+    ghidra::ParserContext* parsed(const ghidra::Address& addr) const { return obtainContext(addr, ghidra::ParserContext::pcode); }
+};
+
+// The token field an operand reads, when it is one: a field used as an operand is its defining expression (a value symbol of its
+// own, when named through one).
+const ghidra::TokenField* field_of(const ghidra::OperandSymbol* sym) {
+    const ghidra::TripleSymbol* triple = sym->getDefiningSymbol();
+    const ghidra::PatternExpression* value = sym->getDefiningExpression();
+    if (triple != nullptr) value = triple->getType() == ghidra::SleighSymbol::value_symbol ? static_cast<const ghidra::ValueSymbol*>(triple)->getPatternValue() : nullptr;
+    return dynamic_cast<const ghidra::TokenField*>(value);
+}
+
+// The constants of an instruction's encoding, from its parse tree: every operand that is a whole-byte field of a token, and a
+// displacement an address matches without showing it (the bytes of a node printed with '[' after its first byte and its operands).
+// `address`: the walker is inside a node printed with '[' (but not the instruction's own). Returns where the bytes its operands are
+// read from end (a sub-node's bytes count only as far as its own operands reach).
+unsigned collect_fields(ghidra::ParserWalkerChange& walker, bool address, std::vector<Field>& out) {
+    const ghidra::Constructor* ct = walker.getConstructor();
+    const ghidra::ConstructState* node = walker.getPoint();
+    unsigned end = node->offset;
+    for (ghidra::int4 i = 0; i < ct->getNumOperands(); ++i) {
+        const ghidra::OperandSymbol* sym = ct->getOperand(i);
+        walker.pushOperand(i);
+        const ghidra::ConstructState* child = walker.getPoint();
+        if (child->ct != nullptr) {
+            bool inside = address;
+            if (!inside && child->ct->getParent()->getName() != "instruction") {
+                std::ostringstream text;
+                child->ct->print(text, walker);
+                inside = text.str().find('[') != std::string::npos;
+            }
+            const unsigned covered = collect_fields(walker, inside, out);
+            end = std::max(end, covered);
+            if (inside && !address) {   // the bytes of the address after its mode byte that no operand shows: a displacement of 0
+                const unsigned from = std::max(covered, child->offset + 1);
+                const unsigned to = child->offset + static_cast<unsigned>(child->length);
+                if (to > from) out.push_back(Field{from, to - from, 0, true});
+            }
+        } else {
+            end = std::max(end, child->offset + static_cast<unsigned>(std::max<ghidra::int4>(child->length, 0)));
+            {
+                const ghidra::TokenField* field = field_of(sym);
+                if (field != nullptr && field->getBitStart() % 8 == 0 && (field->getBitEnd() + 1) % 8 == 0) {
+                    const ghidra::int4 bytes = field->getByteEnd() - field->getByteStart() + 1;
+                    out.push_back(Field{child->offset + static_cast<unsigned>(field->getByteStart()), static_cast<unsigned>(bytes),
+                                        static_cast<std::int64_t>(field->getValue(walker)), address});
+                }
+            }
+        }
+        walker.popOperand();
+    }
+    return end;
+}
+
+// A memory operand's parts from its text: "dword ptr FS:[EBX + ESI*0x4 + -0x10]".
+MemoryParts memory_parts(const std::string& text) {
+    MemoryParts m;
+    const std::size_t open = text.find('['), close = text.rfind(']');
+    if (open == std::string::npos || close == std::string::npos || close < open) {   // "ES:EDI", "ESI": a register holds the address
+        const std::size_t word = text.find_last_of(' ');
+        const std::string last = word == std::string::npos ? text : text.substr(word + 1);
+        const std::size_t colon = last.find(':');
+        if (colon != std::string::npos) m.segment = last.substr(0, colon);
+        m.base = colon == std::string::npos ? last : last.substr(colon + 1);
+        return m;
+    }
+    if (open > 0 && text[open - 1] == ':') {
+        const std::size_t from = text.find_last_of(' ', open - 1);
+        m.segment = text.substr(from == std::string::npos ? 0 : from + 1, open - 1 - (from == std::string::npos ? 0 : from + 1));
+    }
+    const std::string inner = text.substr(open + 1, close - open - 1);
+    std::size_t at = 0;
+    bool negative = false;
+    while (at <= inner.size()) {
+        std::size_t next = inner.size();
+        bool next_negative = false;
+        for (std::size_t k = at; k + 2 < inner.size(); ++k) {
+            if (inner[k] == ' ' && (inner[k + 1] == '+' || inner[k + 1] == '-') && inner[k + 2] == ' ') {
+                next = k;
+                next_negative = inner[k + 1] == '-';
+                break;
+            }
+        }
+        std::string term = inner.substr(at, next - at);
+        if (!term.empty()) {
+            const bool minus = term[0] == '-';
+            const std::string digits = minus ? term.substr(1) : term;
+            const std::size_t star = term.find('*');
+            if (star != std::string::npos) {
+                m.index = term.substr(0, star);
+                m.scale = static_cast<unsigned>(std::stoul(term.substr(star + 1), nullptr, 0));
+            } else if (digits.size() > 1 && digits[0] == '0' && (digits[1] == 'x' || digits[1] == 'X')) {
+                const auto value = static_cast<std::int64_t>(std::stoull(digits, nullptr, 16));
+                m.displacement += (negative != minus) ? -value : value;
+            } else if (m.base.empty()) {
+                m.base = term;
+            } else if (m.index.empty()) {
+                m.index = term;
+            }
+        }
+        if (next >= inner.size()) break;
+        negative = next_negative;
+        at = next + 3;
+    }
+    return m;
+}
+
 void initialize_once() {
     static std::once_flag once;
     std::call_once(once, [] {
@@ -164,7 +277,7 @@ struct Reader::Impl {
     std::size_t seen_size = 0;
     std::uint64_t seen_base = 0;
     ghidra::ContextInternal context;
-    std::unique_ptr<ghidra::Sleigh> trans;
+    std::unique_ptr<Translator> trans;
     ghidra::DocumentStorage store;
     mutable std::mutex lock;   // (a translator keeps state between instructions: one read at a time)
 };
@@ -172,7 +285,7 @@ struct Reader::Impl {
 Reader::Reader(const std::filesystem::path& sla, const std::vector<std::pair<std::string, int>>& context) : impl_(std::make_unique<Impl>()) {
     initialize_once();
     if (!std::filesystem::is_regular_file(sla)) throw std::runtime_error("no processor description " + sla.string());
-    impl_->trans = std::make_unique<ghidra::Sleigh>(&impl_->window, &impl_->context);
+    impl_->trans = std::make_unique<Translator>(&impl_->window, &impl_->context);
     try {
         std::istringstream name("<sleigh>" + sla.generic_string() + "</sleigh>");
         ghidra::Element* root = impl_->store.parseDocument(name)->getRoot();
@@ -245,6 +358,175 @@ Lifted Reader::pcode(const std::uint8_t* code, std::size_t size, std::uint64_t b
     }
     lifted.ops = std::move(collect.ops);
     return lifted;
+}
+
+Detail Reader::detail(const std::uint8_t* code, std::size_t size, std::uint64_t base, std::uint64_t address) const {
+    Detail d;
+    d.instruction = at(code, size, base, address);
+    if (d.instruction.length == 0) return d;
+    const Lifted lifted = pcode(code, size, base, address);
+    std::lock_guard hold(impl_->lock);
+    ghidra::AddrSpace* space = impl_->trans->getDefaultCodeSpace();
+    const std::uint64_t unit = static_cast<std::uint64_t>(space->getWordSize());
+    impl_->window.set(code, size, base * unit);
+    const ghidra::AddrSpace* registers = impl_->trans->getSpaceByName("register");
+    auto name_of = [&](const Varnode& v) {
+        return impl_->trans->getRegisterName(const_cast<ghidra::AddrSpace*>(registers), v.offset, static_cast<ghidra::int4>(v.size));
+    };
+
+    // The registers, from the p-code: a read counts when the instruction has not yet written all of it.
+    std::vector<std::pair<std::uint64_t, std::uint64_t>> written;   // [from, to) of the register space
+    auto covered = [&](const Varnode& v) {
+        for (const auto& [from, to] : written) if (from <= v.offset && v.offset + v.size <= to) return true;
+        return false;
+    };
+    // A lane of a register (x86's XMM0_Da, XMM1_Qa) is named by the smallest whole register that holds it (XMM0): a name with no '_'.
+    auto whole = [&](const Varnode& v) {
+        std::string name = name_of(v);
+        for (unsigned size = 2; name.find('_') != std::string::npos && size <= 64; size *= 2) {
+            if (size <= v.size) continue;
+            const Varnode wider{Space::Register, v.offset & ~std::uint64_t{size - 1}, size, 0};
+            if (wider.offset + wider.size < v.offset + v.size) continue;
+            const std::string wider_name = name_of(wider);
+            if (!wider_name.empty() && wider_name.find('_') == std::string::npos) return std::pair{wider_name, wider};
+        }
+        return std::pair{name, v};
+    };
+    // The descriptions' own scratch registers (x86's AVX results and masks, which its p-code passes values through) are no
+    // register of the processor's.
+    static const char* const scratch[] = {"XmmResult", "XmmMask", "YmmResult", "YmmMask", "ZmmResult", "ZmmMask"};
+    auto note = [&](std::vector<RegisterUse>& list, const Varnode& part) {
+        auto [name, v] = whole(part);
+        if (name.empty()) return;
+        for (const char* s : scratch) if (name == s) return;
+        for (RegisterUse& u : list) {   // one entry for a register and the parts of it (XMM0 in YMM0): the widest
+            if (u.at.offset < v.offset + v.size && v.offset < u.at.offset + u.at.size) {
+                if (v.offset <= u.at.offset && u.at.offset + u.at.size <= v.offset + v.size) u = RegisterUse{std::move(name), v};
+                return;
+            }
+        }
+        list.push_back(RegisterUse{std::move(name), v});
+    };
+    bool loads = false, stores = false;
+    for (const PcodeOp& op : lifted.ops) {
+        loads = loads || op.op == Op::Load;
+        stores = stores || op.op == Op::Store;
+        for (std::size_t k = 0; k < op.inputs.size(); ++k) {
+            if ((op.op == Op::Load || op.op == Op::Store) && k == 0) continue;   // (the space)
+            if (op.inputs[k].kind == Space::Register && !covered(op.inputs[k])) note(d.reads, op.inputs[k]);
+        }
+        if (op.output && op.output->kind == Space::Register) {
+            note(d.writes, *op.output);
+            written.emplace_back(op.output->offset, op.output->offset + op.output->size);
+        }
+    }
+    auto overlaps = [](const std::vector<RegisterUse>& list, const Varnode& v) {
+        for (const RegisterUse& u : list) if (u.at.offset < v.offset + v.size && v.offset < u.at.offset + u.at.size) return true;
+        return false;
+    };
+
+    try {
+        ghidra::ParserContext* parse = impl_->trans->parsed(ghidra::Address(space, address * unit));
+        ghidra::ParserWalkerChange walker(parse);
+        walker.baseState();
+        collect_fields(walker, false, d.fields);
+        std::sort(d.fields.begin(), d.fields.end(), [](const Field& a, const Field& b) { return a.offset < b.offset; });
+
+        // The operands: the instruction's own constructor (under the prefixes, which print only it), its body cut at its commas.
+        walker.baseState();
+        for (;;) {
+            const ghidra::Constructor* ct = walker.getConstructor();
+            if (ct->getNumPrintPieces() != 1 || ct->getPrintPiece(0).size() < 2 || ct->getPrintPiece(0)[0] != '\n') break;
+            const ghidra::int4 index = ct->getPrintPiece(0)[1] - 'A';
+            const ghidra::TripleSymbol* triple = ct->getOperand(index)->getDefiningSymbol();
+            if (triple == nullptr || triple->getType() != ghidra::SleighSymbol::subtable_symbol) break;
+            walker.pushOperand(index);
+        }
+        const ghidra::Constructor* ct = walker.getConstructor();
+        ghidra::int4 first = 0;   // (the body follows the first piece that is only spaces)
+        while (first < ct->getNumPrintPieces() && ct->getPrintPiece(first).find_first_not_of(' ') != std::string::npos) ++first;
+        struct Part {
+            std::string text;
+            ghidra::int4 main = -1;   // the first operand printed in it
+        };
+        std::vector<Part> parts(1);
+        for (ghidra::int4 i = first + 1; i < ct->getNumPrintPieces(); ++i) {
+            const std::string& piece = ct->getPrintPiece(i);
+            if (!piece.empty() && piece[0] == '\n') {
+                const ghidra::int4 index = piece[1] - 'A';
+                std::ostringstream text;
+                ct->getOperand(index)->print(text, walker);
+                if (parts.back().main < 0 && !text.str().empty()) parts.back().main = index;
+                parts.back().text += text.str();
+                continue;
+            }
+            for (const char c : piece) {
+                if (c == ',') parts.emplace_back();
+                else parts.back().text += c;
+            }
+        }
+        for (Part& part : parts) {
+            const std::size_t from = part.text.find_first_not_of(' '), to = part.text.find_last_not_of(' ');
+            if (from == std::string::npos || part.main < 0) continue;
+            Operand o;
+            o.text = part.text.substr(from, to - from + 1);
+            walker.pushOperand(part.main);
+            const ghidra::FixedHandle& hand = walker.getPoint()->hand;
+            // a field read as the operand: its value is the field's (its handle is built only when the p-code uses it: ENTER's level)
+            const ghidra::TokenField* leaf = walker.getPoint()->ct == nullptr ? field_of(ct->getOperand(part.main)) : nullptr;
+            const std::int64_t leaf_value = leaf != nullptr ? static_cast<std::int64_t>(leaf->getValue(walker)) : 0;
+            walker.popOperand();
+            o.size = leaf != nullptr ? static_cast<unsigned>((leaf->getBitEnd() - leaf->getBitStart() + 8) / 8) : hand.size;
+            const bool dynamic = hand.offset_space != nullptr;
+            if (leaf != nullptr && o.text.find('[') == std::string::npos) {
+                o.kind = OperandKind::Immediate;
+                o.value = static_cast<std::uint64_t>(leaf_value);
+                if (o.size > 0 && o.size < 8) o.value &= (std::uint64_t{1} << (8 * o.size)) - 1;
+            } else if (o.text.find('[') != std::string::npos || dynamic) {
+                o.kind = OperandKind::Memory;
+                o.memory = memory_parts(o.text);
+                // a 1- or 2-byte displacement the description prints unsigned (16-bit code's [BP + 0xff62]) is the field's signed value;
+                // an absolute address ([0xfffe]) stays as it is
+                for (const Field& f : d.fields) {
+                    if (!f.address || f.size > 2 || (o.memory.base.empty() && o.memory.index.empty())) continue;
+                    const std::uint64_t mask = (std::uint64_t{1} << (8 * f.size)) - 1;
+                    if (static_cast<std::uint64_t>(o.memory.displacement) == (static_cast<std::uint64_t>(f.value) & mask) &&
+                        (static_cast<std::uint64_t>(f.value) & (mask ^ (mask >> 1))) != 0)
+                        o.memory.displacement = f.size == 1 ? static_cast<std::int8_t>(f.value) : static_cast<std::int16_t>(f.value);
+                }
+                o.read = loads;
+                o.written = stores;
+            } else if (hand.space == registers) {
+                o.kind = OperandKind::Register;
+                o.at = Varnode{Space::Register, hand.offset_offset, hand.size, 0};
+                o.reg = name_of(o.at);
+                o.read = overlaps(d.reads, o.at);
+                o.written = overlaps(d.writes, o.at);
+            } else {
+                o.kind = OperandKind::Immediate;
+                o.value = hand.offset_offset;
+                if (hand.space != nullptr && hand.space->getType() == ghidra::IPTR_CONSTANT && hand.size > 0 && hand.size < 8)
+                    o.value &= (std::uint64_t{1} << (8 * hand.size)) - 1;
+                else if (hand.space != nullptr && hand.space->getType() == ghidra::IPTR_INTERNAL) {
+                    // a value the operand computes into a temporary (ENTER's level): the number it prints
+                    const bool minus = !o.text.empty() && o.text[0] == '-';
+                    try {
+                        const auto v = std::stoull(o.text.substr(minus ? 1 : 0), nullptr, 0);
+                        o.value = minus ? 0 - v : v;
+                        if (o.size > 0 && o.size < 8) o.value &= (std::uint64_t{1} << (8 * o.size)) - 1;
+                    } catch (const std::exception&) {
+                        o.value = 0;
+                    }
+                } else if (hand.space != nullptr && hand.space->getType() != ghidra::IPTR_CONSTANT)
+                    o.value = hand.offset_offset / unit;   // (a code address: in the space's units)
+            }
+            d.operands.push_back(std::move(o));
+        }
+    } catch (const ghidra::LowlevelError&) {
+        d.operands.clear();
+        d.fields.clear();
+    }
+    return d;
 }
 
 std::string Reader::register_name(std::uint64_t offset, unsigned size) const {

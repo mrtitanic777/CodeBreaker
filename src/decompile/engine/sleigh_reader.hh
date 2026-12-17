@@ -84,6 +84,66 @@ struct Lifted {
     std::vector<PcodeOp> ops;
 };
 
+// ---- detail: an instruction's operands, the registers it reads and writes, and where its constants sit in its bytes -------------------
+// What a disassembler's "detail mode" gives, read from the same parse the text and the p-code come from: any description, any processor.
+enum class OperandKind : std::uint8_t { Register, Immediate, Memory };
+
+// A memory operand's parts, as the description prints them ("dword ptr FS:[EBX + ESI*0x4 + 0x10]" is FS, EBX, ESI, 4, 0x10). Empty when
+// absent. An address the description prints as one number (x86-64's RIP-relative [0x140001000], an absolute [0x1234]) is a displacement
+// with no base.
+struct MemoryParts {
+    std::string segment;   // a segment the operand names ("FS"); empty when it names none
+    std::string base;
+    std::string index;
+    unsigned scale = 1;
+    std::int64_t displacement = 0;
+};
+
+struct Operand {
+    OperandKind kind = OperandKind::Immediate;
+    std::string text;               // as printed: "EAX", "0x10", "dword ptr [EBX + 0x8]"
+    unsigned size = 0;              // bytes: the register's, the immediate's, the memory the operand reads or writes (0: not said)
+    std::string reg;                // Register: its name
+    Varnode at;                     // Register: its place
+    std::uint64_t value = 0;        // Immediate: in `size` bytes, zero-extended (a branch's or call's target: its address)
+    MemoryParts memory;             // Memory
+    bool read = false;              // Register: the p-code reads it before writing it; Memory: the instruction loads
+    bool written = false;           // Register: the p-code writes it; Memory: the instruction stores
+};
+
+// A constant of the encoding: where it sits in the instruction's bytes and whether it is part of an address (a displacement) or a value
+// of its own (an immediate, a branch's offset). Only whole bytes count (x86's ModRM fields are not constants). A displacement the
+// description matches without showing it (x86's [EAX] encoded as mod 01 with a zero byte, for a relocation) is a field of value 0.
+struct Field {
+    unsigned offset = 0;     // bytes from the start of the instruction
+    unsigned size = 0;       // bytes
+    std::int64_t value = 0;  // as the field holds it (signed for a signed field)
+    bool address = false;
+};
+
+struct RegisterUse {
+    std::string name;        // the description's name ("EAX", "CF", "r3")
+    Varnode at;
+};
+
+struct Detail {
+    Instruction instruction;            // length 0: no instruction there (the rest is empty)
+    std::vector<Operand> operands;      // in printed order: the parts of the operand text between its top-level commas
+    std::vector<RegisterUse> reads;     // registers the p-code reads before it writes them (x86's flags are registers: CF, ZF ...)
+    std::vector<RegisterUse> writes;    // registers it writes
+    std::vector<Field> fields;          // in byte order
+    // The first displacement and the first immediate, as x86 disassemblers report them (Capstone's disp_offset and imm_offset); nullptr
+    // when the instruction has none.
+    const Field* displacement() const {
+        for (const Field& f : fields) if (f.address) return &f;
+        return nullptr;
+    }
+    const Field* immediate() const {
+        for (const Field& f : fields) if (!f.address) return &f;
+        return nullptr;
+    }
+};
+
 class Reader {
 public:
     // `sla`: a compiled description; `context`: the description's context variables to start from (x86's "addrsize", ARM's
@@ -110,6 +170,8 @@ public:
     // The p-code of the one instruction at `address` of the `size` bytes at `code` (the first at `base`), as the decompiler and the
     // emulator get it from the description. A place that does not decode (or runs past the bytes) is a Lifted of length 0, no ops.
     Lifted pcode(const std::uint8_t* code, std::size_t size, std::uint64_t base, std::uint64_t address) const;
+    // The one instruction at `address` with its detail: operands, registers read and written, its constants' places in the bytes.
+    Detail detail(const std::uint8_t* code, std::size_t size, std::uint64_t base, std::uint64_t address) const;
     // The description's name of the register that holds `size` bytes at `offset` of the register space ("r3", "cr0", "vs32"), or empty
     // when none does. A part of a bigger register is named by it (the low word of r3, 4 bytes at r3's offset + 4, is "r3"): compare
     // with register_named() to tell the part.

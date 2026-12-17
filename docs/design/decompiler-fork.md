@@ -12,7 +12,7 @@ licensing, the record of how its SLEIGH descriptions were checked, and rebasing 
 |---|---|
 | Where is it from? | Ghidra's decompiler core, Apache License 2.0, vendored as source |
 | What base? | Core: master `f0774b72f2` (2026-09-01), 12.2-DEV. Language files: release 12.1.3 |
-| What did we change? | 24 changes to the core (C1 to C24) and 12 to the language files (L1 to L12) |
+| What did we change? | 24 changes to the core (C1 to C24) and 13 to the language files (L1 to L13) |
 | How are they marked? | A `CodeBreaker:` comment at the place in the source, plus an entry on this page |
 | Can IDs change? | No. Change IDs (`C1`, `L5`) are cited from the code and stay stable |
 
@@ -308,6 +308,7 @@ languages added or fixed since were committed without IDs: the `*exact` variants
 | L10 | `lwarx`/`ldarx` take the reservation |
 | L11 | AArch64, microMIPS and ARMv8-M operands that exported nothing now export their value |
 | L12 | The Xenon as the console runs a title, for the recompiler (`XENON_EXACT`) |
+| L13 | 15 x86 decoding fixes found against Capstone: prefixes, `MOV Sreg`, prefetch, invalid forms, 64-bit mode checks, broadcast, BND/NOTRACK |
 
 ### L1 to L6: x86 and PowerPC basics
 
@@ -421,6 +422,34 @@ languages added or fixed since were committed without IDs: the `*exact` variants
   forms compare the low word, XER[CA] is the low words' carry), `divw` zero-extends its quotient, `mulhw` sign-extends its high word,
   `lvebx`/`lvehx`/`lvewx` load the whole aligned quadword.
 - **Other descriptions:** unchanged but for line numbers.
+
+**L13: x86 decoding fixes found against Capstone**
+
+- **Files:** `src/x86/ia.sinc`, `src/x86/lockable.sinc`, `src/x86/avx512.sinc` (each change marked `CodeBreaker (L13)`), `x86.sla`,
+  `x86-64.sla`.
+- **How found:** every code section of 17 binaries (about 11 million 16-, 32- and 64-bit instructions) read by the SLEIGH reader and by
+  Capstone 5.0.7, instruction by instruction; each difference confirmed on chosen bytes (2026-12-17,
+  [the comparison](../system/disassembler-vs-capstone.md); the cases are `src/decompile/sleigh_x86_test.cpp`).
+- **What:**
+  - A repeated `66` or `67` prefix counts once (two toggled the size back: `66 66 69 ...` read a 32-bit immediate). New context bits
+    `opsizeOverridden`, `addrsizeOverridden`.
+  - A REX prefix followed by another prefix is ignored, as the processor ignores it (`44 F0 00 00`, `40 41 B0 43` failed to decode).
+  - `MOV Sreg,r/m` (`8E`) printed its operands the other way round; its p-code was right.
+  - `0F 18 /0-/3` with a memory operand are `PREFETCHNTA`/`T0`/`T1`/`T2`, not `NOP`.
+  - `REX.W A7` is `CMPSQ`; `F3 0F 09` is `WBNOINVD`.
+  - Invalid forms are refused: `INC` of memory is `/0` only (`FF /7`, `FE /2`-`/7` decoded as `INC`); `JMPF`/`CALLF` with an
+    immediate pointer (`EA`, `9A`) do not exist in 64-bit mode.
+  - `SYSCALL` in 16- and 32-bit code (AMD), with ECX the return address; `D9 D8+i` is an alias of `FSTP ST(i)`.
+  - A broadcast operand shows `{1toN}`; `F2` before a branch shows `.BND` and `3E` before an indirect `CALL`/`JMP` `.NOTRACK` in 32-
+    and 64-bit code (display only).
+  - "Not in 64-bit mode" asked `bit64` alone, which a `67` prefix clears in `x86-64.sla` (`bit64` shares a bit with `addrsize`):
+    `AAA`, `AAD`, `AAM`, `AAS`, `DAA`, `DAS`, `SALC` and `INTO` now also ask `longMode`, and `MOVSXD` no longer needs `bit64` (so
+    `67 63 ...` decodes).
+  - In 64-bit mode `VMREAD` and `VMWRITE` are 64-bit without REX.W.
+  - EVEX `VPBROADCASTB/W/D/Q` from a general register (`7A`, `7B`, `7C`): the generated constructors had no source operand (upstream's
+    "did not recognize operand r32"); they now name it and their p-code reads it.
+- **Left:** AMD's XOP, FMA4, TBM and LWP and Knights Mill's AVX512_4FMAPS/4VNNIW are not described (Capstone has them; AMD dropped
+  them with Zen).
 
 ### Left on purpose in the x86 description
 

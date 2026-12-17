@@ -468,7 +468,9 @@ define context contextreg
   evexBType=(47,47)     # Used for Disp8*N (see table 2-34 in 325462-sdm-vol-1-2abcd-3abcd-4.pdf)
   evexTType=(44,47)     # Used for Disp8*N (see table 2-35 in 325462-sdm-vol-1-2abcd-3abcd-4.pdf)
   evexDisp8=(44,46)
-  reservedHigh=(48,63)  # reserved for future use
+  opsizeOverridden=(48,48)    # CodeBreaker (L13): a 66 prefix was read: another changes nothing
+  addrsizeOverridden=(49,49)  # CodeBreaker (L13): a 67 prefix was read: another changes nothing
+  reservedHigh=(50,63)  # reserved for future use
 
 ;
 
@@ -1313,16 +1315,16 @@ ZmmReg2_m512: m512      is m512                              { export m512; }
 XmmReg2_m128_extend: XmmReg2 is mod=3 & XmmReg2 & ZmmReg2 { ZmmReg2 = zext(XmmReg2); }
 XmmReg2_m128_extend: XmmReg2 is mod & XmmReg2 { }
 
-m16bcst32: m16   is m16 { local tmp:2 = m16; BCST4[0,16] = tmp; BCST4[16,16] = tmp; export BCST4; }
+m16bcst32: m16^"{1to2}"   is m16 { local tmp:2 = m16; BCST4[0,16] = tmp; BCST4[16,16] = tmp; export BCST4; }
 
-m16bcst64: m16   is m16 { local tmp:2 = m16; BCST8[0,16] = tmp; BCST8[16,16] = tmp; BCST8[32,16] = tmp; BCST8[48,16] = tmp; export BCST8; }
-m16bcst128: m16  is m16 {
+m16bcst64: m16^"{1to4}"   is m16 { local tmp:2 = m16; BCST8[0,16] = tmp; BCST8[16,16] = tmp; BCST8[32,16] = tmp; BCST8[48,16] = tmp; export BCST8; }
+m16bcst128: m16^"{1to8}"  is m16 {
 	local tmp:2 = m16;
 	BCST16[0,16] = tmp; BCST16[16,16] = tmp; BCST16[32,16] = tmp; BCST16[48,16] = tmp;
 	BCST16[64,16] = tmp; BCST16[80,16] = tmp; BCST16[96,16] = tmp; BCST16[112,16] = tmp;
 	export BCST16;
 }
-m16bcst256: m16  is m16 {
+m16bcst256: m16^"{1to16}"  is m16 {
 	local tmp:2 = m16;
 	BCST32[0,16] = tmp; BCST32[16,16] = tmp; BCST32[32,16] = tmp; BCST32[48,16] = tmp;
 	BCST32[64,16] = tmp; BCST32[80,16] = tmp; BCST32[96,16] = tmp; BCST32[112,16] = tmp;
@@ -1330,7 +1332,7 @@ m16bcst256: m16  is m16 {
 	BCST32[192,16] = tmp; BCST32[208,16] = tmp; BCST32[224,16] = tmp; BCST32[240,16] = tmp;
 	export BCST32;
 }
-m16bcst512: m16  is m16 {
+m16bcst512: m16^"{1to32}"  is m16 {
 	local tmp:2 = m16;
 	BCST64[0,16] = tmp; BCST64[16,16] = tmp; BCST64[32,16] = tmp; BCST64[48,16] = tmp;
 	BCST64[64,16] = tmp; BCST64[80,16] = tmp; BCST64[96,16] = tmp; BCST64[112,16] = tmp;
@@ -1343,15 +1345,15 @@ m16bcst512: m16  is m16 {
 	export BCST64;
 }
 
-m32bcst64:  m32 is m32 { local tmp:4 = m32; BCST8[0,32] = tmp; BCST8[32,32] = tmp; export BCST8; }
-m32bcst128: m32 is m32 { local tmp:4 = m32; BCST16[0,32] = tmp; BCST16[32,32] = tmp; BCST16[64,32] = tmp; BCST16[96,32] = tmp; export BCST16; }
-m32bcst256: m32 is m32 {
+m32bcst64:  m32^"{1to2}" is m32 { local tmp:4 = m32; BCST8[0,32] = tmp; BCST8[32,32] = tmp; export BCST8; }
+m32bcst128: m32^"{1to4}" is m32 { local tmp:4 = m32; BCST16[0,32] = tmp; BCST16[32,32] = tmp; BCST16[64,32] = tmp; BCST16[96,32] = tmp; export BCST16; }
+m32bcst256: m32^"{1to8}" is m32 {
 	local tmp:4 = m32;
 	BCST32[0,32]   = tmp; BCST32[32,32]  = tmp; BCST32[64,32]  = tmp; BCST32[96,32]  = tmp;
 	BCST32[128,32] = tmp; BCST32[160,32] = tmp; BCST32[192,32] = tmp; BCST32[224,32] = tmp;
 	export BCST32;
 }
-m32bcst512: m32 is m32 {
+m32bcst512: m32^"{1to16}" is m32 {
 	local tmp:4 = m32;
 	BCST64[0,32]   = tmp;  BCST64[32,32] = tmp;  BCST64[64,32] = tmp;  BCST64[96,32] = tmp;
 	BCST64[128,32] = tmp; BCST64[160,32] = tmp; BCST64[192,32] = tmp; BCST64[224,32] = tmp;
@@ -1360,9 +1362,9 @@ m32bcst512: m32 is m32 {
 	export BCST64;
 }
 
-m64bcst128: m64 is m64 { local tmp:8 = m64; BCST16[0,64] = tmp; BCST16[64,64] = tmp; export BCST16; }
-m64bcst256: m64 is m64 { local tmp:8 = m64; BCST32[0,64] = tmp; BCST32[64,64] = tmp; BCST32[128,64] = tmp; BCST32[192,64] = tmp; export BCST32; }
-m64bcst512: m64 is m64 {
+m64bcst128: m64^"{1to2}" is m64 { local tmp:8 = m64; BCST16[0,64] = tmp; BCST16[64,64] = tmp; export BCST16; }
+m64bcst256: m64^"{1to4}" is m64 { local tmp:8 = m64; BCST32[0,64] = tmp; BCST32[64,64] = tmp; BCST32[128,64] = tmp; BCST32[192,64] = tmp; export BCST32; }
+m64bcst512: m64^"{1to8}" is m64 {
 	local tmp:8 = m64;
 	BCST64[0,64] = tmp;   BCST64[64,64] = tmp;  BCST64[128,64] = tmp; BCST64[192,64] = tmp;
 	BCST64[256,64] = tmp; BCST64[320,64] = tmp; BCST64[384,64] = tmp; BCST64[448,64] = tmp;
@@ -1546,6 +1548,14 @@ cc: "LE" is cond=14         { local tmp = ZF || (OF != SF); export tmp; }
 cc: "G" is cond=15          { local tmp = !ZF && (OF == SF); export tmp; }
 
 # repeat prefixes
+# CodeBreaker (L13): the branch prefixes, shown as LOCK and REP are: F2 before a branch in 32- or 64-bit code is MPX's BND;
+# 3E before an indirect CALL or JMP there is CET's NOTRACK. Display only: the p-code is the same.
+bndpfx: ".BND"          is addrsize!=0 & repneprefx=1 { }
+bndpfx:                 is addrsize=0 | repneprefx=0 { }
+notrackpfx: ".BND"      is addrsize!=0 & repneprefx=1 { }
+notrackpfx: ".NOTRACK"  is addrsize!=0 & repneprefx=0 & segover=3 { }
+notrackpfx:             is addrsize=0 | (repneprefx=0 & segover!=3) { }
+
 rep: ".REP" is ((repprefx=1 & repneprefx=0)|(repprefx=0 & repneprefx=1)) & addrsize=0  { if (CX==0) goto inst_next; CX=CX-1; }
 rep: ".REP" is ((repprefx=1 & repneprefx=0)|(repprefx=0 & repneprefx=1)) & addrsize=1  { if (ECX==0) goto inst_next; ECX=ECX-1; }
 @ifdef IA64
@@ -2326,8 +2336,11 @@ macro fucompe(val1, val2) {
 :^instruction is instrPhase=0 & over=0x26; instruction     [ segover=4; ]  {} # ES override
 :^instruction is instrPhase=0 & over=0x64; instruction     [ segover=5; ]  {} # FS override
 :^instruction is instrPhase=0 & over=0x65; instruction     [ segover=6; ]  {} # GS override
-:^instruction is instrPhase=0 & over=0x66; instruction     [ opsize=opsize $xor 1; mandover = mandover $xor 1; ] {} # Operand size override
-:^instruction is instrPhase=0 & over=0x67; instruction     [ addrsize=addrsize $xor 1; ] {} # Address size override
+:^instruction is instrPhase=0 & over=0x66 & opsizeOverridden=0; instruction     [ opsize=opsize $xor 1; mandover = mandover $xor 1; opsizeOverridden=1; ] {} # Operand size override
+:^instruction is instrPhase=0 & over=0x67 & addrsizeOverridden=0; instruction     [ addrsize=addrsize $xor 1; addrsizeOverridden=1; ] {} # Address size override
+# CodeBreaker (L13): a repeated operand- or address-size prefix is the same as one
+:^instruction is instrPhase=0 & over=0x66 & opsizeOverridden=1; instruction     [ ] {}
+:^instruction is instrPhase=0 & over=0x67 & addrsizeOverridden=1; instruction     [ ] {}
 :^instruction is instrPhase=0 & over=0xf2; instruction     [ repneprefx=1; repprefx=0; ] {}
 :^instruction is instrPhase=0 & over=0xf3; instruction     [ repneprefx=0; repprefx=1; ] {}
 :^instruction is instrPhase=0 & over=0xf0; instruction     [ lockprefx=1; ] {}
@@ -2339,6 +2352,8 @@ macro fucompe(val1, val2) {
 
 # REX prefix present
 # Specification is "REX"
+# CodeBreaker (L13): the bytes that make a REX before them not count: a legacy prefix or another REX
+@define REX_NOT_LAST "(over=0x66 | over=0x67 | over=0xf0 | over=0xf2 | over=0xf3 | over=0x2e | over=0x36 | over=0x3e | over=0x26 | over=0x64 | over=0x65 | (over>=0x40 & over<=0x4f))"
 @define REX        "longMode=1 & rexprefix=1 & rexWprefix=0"
 
 # Specification is "REX.W"
@@ -2347,13 +2362,18 @@ macro fucompe(val1, val2) {
 
 
 # TODO I don't think the following line can really happen because the 66 67 prefix must come before REX prefix
-:^instruction is $(LONGMODE_ON) & instrPhase=0 & over=0x66 & opsize=2; instruction   [ opsize=0; mandover=mandover $xor 1; ] {} # Operand size override
-:^instruction is $(LONGMODE_ON) & instrPhase=0 & over=0x67 & addrsize=2; instruction [ addrsize=1; ] {} # Address size override
+:^instruction is $(LONGMODE_ON) & instrPhase=0 & over=0x66 & opsizeOverridden=0 & opsize=2; instruction   [ opsize=0; mandover=mandover $xor 1; opsizeOverridden=1; ] {} # Operand size override
+:^instruction is $(LONGMODE_ON) & instrPhase=0 & over=0x67 & addrsizeOverridden=0 & addrsize=2; instruction [ addrsize=1; addrsizeOverridden=1; ] {} # Address size override
 
 :^instruction is $(LONGMODE_ON) & instrPhase=0 &            row=0x4 & rexw=0 & rexr & rexx & rexb;  instruction [ instrPhase=1; rexprefix=1; opsize=1; rexWprefix=0; rexRprefix=rexr; rexXprefix=rexx; rexBprefix=rexb; ] {}
 :^instruction is $(LONGMODE_ON) & instrPhase=0 &            row=0x4 & rexw=1 & rexr & rexx & rexb;  instruction [ instrPhase=1; rexprefix=1; opsize=2; rexWprefix=1; rexRprefix=rexr; rexXprefix=rexx; rexBprefix=rexb; ] {}
 :^instruction is $(LONGMODE_ON) & instrPhase=0 & opsize=0 & row=0x4 & rexw=0 & rexr & rexx & rexb;  instruction [ instrPhase=1; rexprefix=1; opsize=0; rexWprefix=0; rexRprefix=rexr; rexXprefix=rexx; rexBprefix=rexb; ] {}
 :^instruction is $(LONGMODE_ON) & instrPhase=0 & opsize=0 & row=0x4 & rexw=1 & rexr & rexx & rexb;  instruction [ instrPhase=1; rexprefix=1; opsize=2; rexWprefix=1; rexRprefix=rexr; rexXprefix=rexx; rexBprefix=rexb; ] {}
+# CodeBreaker (L13): a REX followed by another prefix is ignored (the processor uses only the REX right before the opcode)
+:^instruction is $(LONGMODE_ON) & instrPhase=0 &            row=0x4 & rexw=0; $(REX_NOT_LAST) ... & instruction ... {}
+:^instruction is $(LONGMODE_ON) & instrPhase=0 &            row=0x4 & rexw=1; $(REX_NOT_LAST) ... & instruction ... {}
+:^instruction is $(LONGMODE_ON) & instrPhase=0 & opsize=0 & row=0x4 & rexw=0; $(REX_NOT_LAST) ... & instruction ... {}
+:^instruction is $(LONGMODE_ON) & instrPhase=0 & opsize=0 & row=0x4 & rexw=1; $(REX_NOT_LAST) ... & instruction ... {}
 
  # if longmode is off (on 64-bit processor in 32-bit compatibility mode), there is no 64-bit addressing, make sure is off before parsing
  #
@@ -2501,11 +2521,11 @@ Suffix3D: imm8        is imm8 [ suffix3D=imm8; ] { }
 # See 'lockable.sinc' file for instructions that are lockable
 with : lockprefx=0 {
 
-:AAA			is vexMode=0 & bit64=0 & byte=0x37		{ local car = ((AL & 0xf) > 9) | AF; AL = (AL+6*car)&0xf; AH=AH+car; CF=car; AF=car; }
+:AAA			is $(LONGMODE_OFF) & vexMode=0 & bit64=0 & byte=0x37		{ local car = ((AL & 0xf) > 9) | AF; AL = (AL+6*car)&0xf; AH=AH+car; CF=car; AF=car; }
 # CodeBreaker: SF, ZF and PF from AL, not AX (Intel SDM: "set according to the resulting binary value in the AL register")
-:AAD imm8		is vexMode=0 & bit64=0 & byte=0xd5; imm8	{ AL = AL + imm8*AH; AH=0; resultflags(AL); }
-:AAM imm8		is vexMode=0 & bit64=0 & byte=0xd4; imm8	{ AH = AL/imm8; AL = AL % imm8; resultflags(AL); }
-:AAS			is vexMode=0 & bit64=0 & byte=0x3f		{ local car = ((AL & 0xf) > 9) | AF; AL = (AL-6*car)&0xf; AH=AH-car; CF=car; AF=car; }
+:AAD imm8		is $(LONGMODE_OFF) & vexMode=0 & bit64=0 & byte=0xd5; imm8	{ AL = AL + imm8*AH; AH=0; resultflags(AL); }
+:AAM imm8		is $(LONGMODE_OFF) & vexMode=0 & bit64=0 & byte=0xd4; imm8	{ AH = AL/imm8; AL = AL % imm8; resultflags(AL); }
+:AAS			is $(LONGMODE_OFF) & vexMode=0 & bit64=0 & byte=0x3f		{ local car = ((AL & 0xf) > 9) | AF; AL = (AL-6*car)&0xf; AH=AH-car; CF=car; AF=car; }
 
 # See 'lockable.sinc' for memory destination, lockable variants
 :ADC AL,imm8		is vexMode=0 & byte=0x14; AL & imm8						{ addCarryFlags( AL, imm8:1 ); resultflags( AL ); }
@@ -2920,49 +2940,49 @@ with : lockprefx=0 {
 :BTS Rmr64,imm8     is $(LONGMODE_ON) & vexMode=0 & opsize=2 & byte=0xf; byte=0xba; mod=3 & Rmr64 & reg_opcode=5; imm8   { local bit=imm8&0x3f; local val=(Rmr64>>bit)&1; Rmr64=Rmr64 | (1<<bit); CF=(val!=0); }
 @endif
 
-:CALL rel16     is $(LONGMODE_OFF) & vexMode=0 & addrsize=0 & opsize=0 & byte=0xe8; rel16     { push22(&:2 inst_next); call rel16; }
-:CALL rel16     is $(LONGMODE_OFF) & vexMode=0 & addrsize=1 & opsize=0 & byte=0xe8; rel16     { push42(&:2 inst_next); call rel16; }
+:CALL^bndpfx rel16     is bndpfx & $(LONGMODE_OFF) & vexMode=0 & addrsize=0 & opsize=0 & byte=0xe8; rel16     { push22(&:2 inst_next); call rel16; }
+:CALL^bndpfx rel16     is bndpfx & $(LONGMODE_OFF) & vexMode=0 & addrsize=1 & opsize=0 & byte=0xe8; rel16     { push42(&:2 inst_next); call rel16; }
 @ifdef IA64
-:CALL rel16     is $(LONGMODE_ON) & vexMode=0 & opsize=0 & byte=0xe8; rel16     { push88(&:8 inst_next); call rel16; }
+:CALL^bndpfx rel16     is bndpfx & $(LONGMODE_ON) & vexMode=0 & opsize=0 & byte=0xe8; rel16     { push88(&:8 inst_next); call rel16; }
 @endif
 
 #  When is a Call a Jump, when it jumps right after.  Not always the case but...
-:CALL rel16     is $(LONGMODE_OFF) & vexMode=0 & addrsize=0 & opsize=0 & byte=0xe8; simm16=0 & rel16      { push22(&:2 inst_next); goto rel16; }
-:CALL rel16     is $(LONGMODE_OFF) & vexMode=0 & addrsize=1 & opsize=0 & byte=0xe8; simm16=0 & rel16      { push42(&:2 inst_next); goto rel16; }
+:CALL^bndpfx rel16     is bndpfx & $(LONGMODE_OFF) & vexMode=0 & addrsize=0 & opsize=0 & byte=0xe8; simm16=0 & rel16      { push22(&:2 inst_next); goto rel16; }
+:CALL^bndpfx rel16     is bndpfx & $(LONGMODE_OFF) & vexMode=0 & addrsize=1 & opsize=0 & byte=0xe8; simm16=0 & rel16      { push42(&:2 inst_next); goto rel16; }
 @ifdef IA64
-:CALL rel16     is $(LONGMODE_ON) & vexMode=0 & opsize=0 & byte=0xe8; simm16=0 & rel16      { push88(&:8 inst_next); goto rel16; }
+:CALL^bndpfx rel16     is bndpfx & $(LONGMODE_ON) & vexMode=0 & opsize=0 & byte=0xe8; simm16=0 & rel16      { push88(&:8 inst_next); goto rel16; }
 @endif
 
-:CALL rel32     is $(LONGMODE_OFF) & vexMode=0 & addrsize=0 & opsize=1 & byte=0xe8; rel32     { push24(&:4 inst_next); call rel32; }
-:CALL rel32     is $(LONGMODE_OFF) & vexMode=0 & addrsize=1 & opsize=1 & byte=0xe8; rel32     { push44(&:4 inst_next); call rel32; }
+:CALL^bndpfx rel32     is bndpfx & $(LONGMODE_OFF) & vexMode=0 & addrsize=0 & opsize=1 & byte=0xe8; rel32     { push24(&:4 inst_next); call rel32; }
+:CALL^bndpfx rel32     is bndpfx & $(LONGMODE_OFF) & vexMode=0 & addrsize=1 & opsize=1 & byte=0xe8; rel32     { push44(&:4 inst_next); call rel32; }
 @ifdef IA64
-:CALL rel32     is $(LONGMODE_ON) & vexMode=0 & (opsize=1 | opsize=2) & byte=0xe8; rel32     { push88(&:8 inst_next); call rel32; }
+:CALL^bndpfx rel32     is bndpfx & $(LONGMODE_ON) & vexMode=0 & (opsize=1 | opsize=2) & byte=0xe8; rel32     { push88(&:8 inst_next); call rel32; }
 @endif
 
 #  When is a call a Jump, when it jumps right after.  Not always the case but...
-:CALL rel32     is $(LONGMODE_OFF) & vexMode=0 & addrsize=0 & opsize=1 & byte=0xe8; simm32=0 & rel32      { push24(&:4 inst_next); goto rel32; }
-:CALL rel32     is $(LONGMODE_OFF) & vexMode=0 & addrsize=1 & opsize=1 & byte=0xe8; simm32=0 & rel32      { push44(&:4 inst_next); goto rel32; }
+:CALL^bndpfx rel32     is bndpfx & $(LONGMODE_OFF) & vexMode=0 & addrsize=0 & opsize=1 & byte=0xe8; simm32=0 & rel32      { push24(&:4 inst_next); goto rel32; }
+:CALL^bndpfx rel32     is bndpfx & $(LONGMODE_OFF) & vexMode=0 & addrsize=1 & opsize=1 & byte=0xe8; simm32=0 & rel32      { push44(&:4 inst_next); goto rel32; }
 @ifdef IA64
-:CALL rel32     is $(LONGMODE_ON) & vexMode=0 & (opsize=1 | opsize=2) & byte=0xe8; simm32=0 & rel32      { push88(&:8 inst_next); goto rel32; }
+:CALL^bndpfx rel32     is bndpfx & $(LONGMODE_ON) & vexMode=0 & (opsize=1 | opsize=2) & byte=0xe8; simm32=0 & rel32      { push88(&:8 inst_next); goto rel32; }
 @endif
 
-:CALL rm16	    is $(LONGMODE_OFF) & vexMode=0 & addrsize=0 & opsize=0 & byte=0xff & currentCS; rm16 & reg_opcode=2 ...	{ local dest:4 = segment(currentCS,rm16); push22(&:2 inst_next); call [dest]; }
-:CALL rm16      is $(LONGMODE_OFF) & vexMode=0 & addrsize=1 & opsize=0 & byte=0xff; rm16 & reg_opcode=2 ...   { local dest:2 = rm16; push42(&:2 inst_next); call [dest]; }
+:CALL^notrackpfx rm16	    is notrackpfx & $(LONGMODE_OFF) & vexMode=0 & addrsize=0 & opsize=0 & byte=0xff & currentCS; rm16 & reg_opcode=2 ...	{ local dest:4 = segment(currentCS,rm16); push22(&:2 inst_next); call [dest]; }
+:CALL^notrackpfx rm16      is notrackpfx & $(LONGMODE_OFF) & vexMode=0 & addrsize=1 & opsize=0 & byte=0xff; rm16 & reg_opcode=2 ...   { local dest:2 = rm16; push42(&:2 inst_next); call [dest]; }
 @ifdef IA64
-:CALL rm16      is $(LONGMODE_ON) & vexMode=0 & opsize=0 & byte=0xff; rm16 & reg_opcode=2 ...   { local dest:8 = inst_next + zext(rm16); push88(&:8 inst_next); call [dest]; }
+:CALL^notrackpfx rm16      is notrackpfx & $(LONGMODE_ON) & vexMode=0 & opsize=0 & byte=0xff; rm16 & reg_opcode=2 ...   { local dest:8 = inst_next + zext(rm16); push88(&:8 inst_next); call [dest]; }
 @endif
 
-:CALL rm32      is $(LONGMODE_OFF) & vexMode=0 & addrsize=0 & opsize=1 & byte=0xff; rm32 & reg_opcode=2 ...   { local dest:4 = rm32; push24(&:4 inst_next); call [dest]; }
-:CALL rm32      is $(LONGMODE_OFF) & vexMode=0 & addrsize=1 & opsize=1 & byte=0xff; rm32 & reg_opcode=2 ...   { local dest:4 = rm32; push44(&:4 inst_next); call [dest]; }
+:CALL^notrackpfx rm32      is notrackpfx & $(LONGMODE_OFF) & vexMode=0 & addrsize=0 & opsize=1 & byte=0xff; rm32 & reg_opcode=2 ...   { local dest:4 = rm32; push24(&:4 inst_next); call [dest]; }
+:CALL^notrackpfx rm32      is notrackpfx & $(LONGMODE_OFF) & vexMode=0 & addrsize=1 & opsize=1 & byte=0xff; rm32 & reg_opcode=2 ...   { local dest:4 = rm32; push44(&:4 inst_next); call [dest]; }
 @ifdef IA64
-:CALL rm64      is $(LONGMODE_ON) & vexMode=0 & (opsize=1 | opsize=2) & byte=0xff; rm64 & reg_opcode=2 ...   { local dest:8 = rm64; push88(&:8 inst_next); call [dest]; }
+:CALL^notrackpfx rm64      is notrackpfx & $(LONGMODE_ON) & vexMode=0 & (opsize=1 | opsize=2) & byte=0xff; rm64 & reg_opcode=2 ...   { local dest:8 = rm64; push88(&:8 inst_next); call [dest]; }
 @endif
 
 # direct far calls generate an opcode undefined exception in x86-64
-:CALLF callptr1616  is vexMode=0 & addrsize=0 & opsize=0 & byte=0x9a; callptr1616       { push22(CS); build callptr1616; push22(&:2 inst_next); call callptr1616; }
-:CALLF callptr1616  is vexMode=0 & addrsize=1 & opsize=0 & byte=0x9a; callptr1616       { push42(CS); build callptr1616; push42(&:2 inst_next); call callptr1616; }
-:CALLF callptr1632  is vexMode=0 & addrsize=0 & opsize=1 & byte=0x9a; callptr1632       { push22(CS); build callptr1632; push24(&:4 inst_next); call callptr1632; }
-:CALLF callptr1632  is vexMode=0 & addrsize=1 & opsize=1 & byte=0x9a; callptr1632       { pushseg44(CS); build callptr1632; push44(&:4 inst_next); call callptr1632; }
+:CALLF callptr1616  is $(LONGMODE_OFF) & vexMode=0 & addrsize=0 & opsize=0 & byte=0x9a; callptr1616       { push22(CS); build callptr1616; push22(&:2 inst_next); call callptr1616; }
+:CALLF callptr1616  is $(LONGMODE_OFF) & vexMode=0 & addrsize=1 & opsize=0 & byte=0x9a; callptr1616       { push42(CS); build callptr1616; push42(&:2 inst_next); call callptr1616; }
+:CALLF callptr1632  is $(LONGMODE_OFF) & vexMode=0 & addrsize=0 & opsize=1 & byte=0x9a; callptr1632       { push22(CS); build callptr1632; push24(&:4 inst_next); call callptr1632; }
+:CALLF callptr1632  is $(LONGMODE_OFF) & vexMode=0 & addrsize=1 & opsize=1 & byte=0x9a; callptr1632       { pushseg44(CS); build callptr1632; push44(&:4 inst_next); call callptr1632; }
 # CodeBreaker: the far pointer read where the instruction says -- its segment prefix, or SS for an
 # address made from BP (Mem16) -- not always DS: SETUPX's 22:3427 `lcall es:[16h]` read DS:16h.
 :CALLF Mem16        is vexMode=0 & addrsize=0 & opsize=0 & byte=0xff; Mem16 & reg_opcode=3 ... { local ptr:$(SIZE) = Mem16; local addrptr:$(SIZE) = segment(*:2 (ptr+2),*:2 ptr);
@@ -3067,7 +3087,8 @@ define pcodeop clzero;
 :CMPSW^repe^repetail eseDI2,dseSI2  is vexMode=0 & repe & repetail & opsize=0 & byte=0xa7 & dseSI2 & eseDI2 { build repe; build eseDI2; build dseSI2; local temp_DI2:2 = eseDI2; local temp_SI2:2 = dseSI2; subflags(temp_SI2,temp_DI2); local diff=temp_SI2 - temp_DI2; resultflags(diff); build repetail; }
 :CMPSD^repe^repetail eseDI4,dseSI4  is vexMode=0 & repe & repetail & opsize=1 & byte=0xa7 & dseSI4 & eseDI4 { build repe; build eseDI4; build dseSI4; local temp_DI4:4 = eseDI4; local temp_SI4:4 = dseSI4; subflags(temp_SI4,temp_DI4); local diff=temp_SI4 - temp_DI4; resultflags(diff); build repetail; }
 @ifdef IA64
-:CMPSD^repe^repetail eseDI8,dseSI8  is $(LONGMODE_ON) & vexMode=0 & repe & repetail & opsize=2 & byte=0xa7 & dseSI8 & eseDI8 { build repe; build eseDI8; build dseSI8; local temp_DI8:8 = eseDI8; local temp_SI8:8 = dseSI8; subflags(temp_SI8,temp_DI8); local diff=temp_SI8-temp_DI8; resultflags(diff); build repetail; }
+# CodeBreaker (L13): REX.W A7 is CMPSQ
+:CMPSQ^repe^repetail eseDI8,dseSI8  is $(LONGMODE_ON) & vexMode=0 & repe & repetail & opsize=2 & byte=0xa7 & dseSI8 & eseDI8 { build repe; build eseDI8; build dseSI8; local temp_DI8:8 = eseDI8; local temp_SI8:8 = dseSI8; subflags(temp_SI8,temp_DI8); local diff=temp_SI8-temp_DI8; resultflags(diff); build repetail; }
 @endif
 
 # See 'lockable.sinc' for memory destination, lockable variants
@@ -3244,7 +3265,7 @@ define pcodeop cpuid_brand_part3_info;
 }
 
 
-:DAA            is vexMode=0 & bit64=0 & byte=0x27       { local oldAL = AL;
+:DAA            is $(LONGMODE_OFF) & vexMode=0 & bit64=0 & byte=0x27       { local oldAL = AL;
                            local oldCF = CF;
                            CF = 0;
                            local car = ((AL & 0xf) > 9) | AF;
@@ -3255,7 +3276,7 @@ define pcodeop cpuid_brand_part3_info;
                            AL = AL + 0x60 * car;
                            CF = car;
                            resultflags(AL); }
-:DAS            is vexMode=0 & bit64=0 & byte=0x2f       { local oldAL = AL;
+:DAS            is $(LONGMODE_OFF) & vexMode=0 & bit64=0 & byte=0x2f       { local oldAL = AL;
                            local oldCF = CF;
                            CF = 0;
                            local car = ((AL & 0xf) > 9) | AF;
@@ -3709,7 +3730,8 @@ define pcodeop ibhf;
 :INT1           is vexMode=0 & byte=0xf1                            { tmp:1 = 0x1; intloc:$(SIZE) = swi(tmp); call [intloc]; return [0:1]; }
 :INT3           is vexMode=0 & byte=0xcc                            { tmp:1 = 0x3; intloc:$(SIZE) = swi(tmp); call [intloc]; return [0:1]; }
 :INT imm8       is vexMode=0 & byte=0xcd; imm8                      { tmp:1 = imm8; intloc:$(SIZE) = swi(tmp); call [intloc]; }
-:INTO           is vexMode=0 & byte=0xce & bit64=0
+# CodeBreaker (L13): AAA AAD AAM AAS DAA DAS SALC INTO: bit64 alone is cleared by a 67 prefix in 64-bit code; longMode is not
+:INTO           is $(LONGMODE_OFF) & vexMode=0 & byte=0xce & bit64=0
 {
   tmp:1 = 0x4;
   intloc:$(SIZE) = swi(tmp);
@@ -3758,10 +3780,10 @@ jccRel32: rel32  is rel32 { export rel32; }
 jccRel32: rel32, "bn"  is segover=1 & rel32 { export rel32; }
 jccRel32: rel32, "bt"  is segover=3 & rel32 { export rel32; }
 
-:J^cc jccRel8      is vexMode=0 & row=7 & cc; jccRel8                                          { if (cc) goto jccRel8; }
-:J^cc jccRel16     is $(LONGMODE_OFF) & vexMode=0 & opsize=0 & byte=0xf; row=8 & cc; jccRel16  { if (cc) goto jccRel16; }
-:J^cc jccRel32     is vexMode=0 & opsize=1 & byte=0xf; row=8 & cc; jccRel32                    { if (cc) goto jccRel32; }
-:J^cc jccRel32     is vexMode=0 & opsize=2 & byte=0xf; row=8 & cc; jccRel32                    { if (cc) goto jccRel32; }
+:J^cc^bndpfx jccRel8      is bndpfx & vexMode=0 & row=7 & cc; jccRel8                                          { if (cc) goto jccRel8; }
+:J^cc^bndpfx jccRel16     is bndpfx & $(LONGMODE_OFF) & vexMode=0 & opsize=0 & byte=0xf; row=8 & cc; jccRel16  { if (cc) goto jccRel16; }
+:J^cc^bndpfx jccRel32     is bndpfx & vexMode=0 & opsize=1 & byte=0xf; row=8 & cc; jccRel32                    { if (cc) goto jccRel32; }
+:J^cc^bndpfx jccRel32     is bndpfx & vexMode=0 & opsize=2 & byte=0xf; row=8 & cc; jccRel32                    { if (cc) goto jccRel32; }
 
 # The following is vexMode=0 & picked up by the line above.  rel32 works for both 32 and 64 bit
 #@ifdef IA64
@@ -3774,21 +3796,22 @@ jccRel32: rel32, "bt"  is segover=3 & rel32 { export rel32; }
 :JRCXZ rel8     is $(LONGMODE_ON) & addrsize=2 & vexMode=0 & byte=0xe3; rel8     { if (RCX==0) goto rel8; }
 @endif
 
-:JMP rel8       is vexMode=0 & byte=0xeb; rel8                                  { goto rel8; }
-:JMP rel16      is vexMode=0 & opsize=0 & byte=0xe9; rel16                      { goto rel16; }
-:JMP rel32      is vexMode=0 & opsize=1 & byte=0xe9; rel32                      { goto rel32; }
-:JMP rel32      is vexMode=0 & opsize=2 & byte=0xe9; rel32                      { goto rel32; }
+:JMP^bndpfx rel8       is bndpfx & vexMode=0 & byte=0xeb; rel8                                  { goto rel8; }
+:JMP^bndpfx rel16      is bndpfx & vexMode=0 & opsize=0 & byte=0xe9; rel16                      { goto rel16; }
+:JMP^bndpfx rel32      is bndpfx & vexMode=0 & opsize=1 & byte=0xe9; rel32                      { goto rel32; }
+:JMP^bndpfx rel32      is bndpfx & vexMode=0 & opsize=2 & byte=0xe9; rel32                      { goto rel32; }
 
-:JMP rm16       is $(LONGMODE_OFF) & vexMode=0 & addrsize=0 & opsize=0 & byte=0xff & currentCS; rm16 & reg_opcode=4 ...	{ target:4 = segment(currentCS,rm16); goto [target]; }
-:JMP rm16       is $(LONGMODE_OFF) & vexMode=0 & addrsize=1 & opsize=0 & byte=0xff; rm16 & reg_opcode=4 ...	{ goto [rm16]; }
-:JMP rm32       is $(LONGMODE_OFF) & vexMode=0 & addrsize=1 & opsize=1 & byte=0xff; rm32 & reg_opcode=4 ...    { goto [rm32]; }
+:JMP^notrackpfx rm16       is notrackpfx & $(LONGMODE_OFF) & vexMode=0 & addrsize=0 & opsize=0 & byte=0xff & currentCS; rm16 & reg_opcode=4 ...	{ target:4 = segment(currentCS,rm16); goto [target]; }
+:JMP^notrackpfx rm16       is notrackpfx & $(LONGMODE_OFF) & vexMode=0 & addrsize=1 & opsize=0 & byte=0xff; rm16 & reg_opcode=4 ...	{ goto [rm16]; }
+:JMP^notrackpfx rm32       is notrackpfx & $(LONGMODE_OFF) & vexMode=0 & addrsize=1 & opsize=1 & byte=0xff; rm32 & reg_opcode=4 ...    { goto [rm32]; }
 @ifdef IA64
-:JMP rm16       is $(LONGMODE_ON) & vexMode=0 & opsize=0 & byte=0xff & currentCS; rm16 & reg_opcode=4 ...	{ goto [rm16]; }
-:JMP rm64       is $(LONGMODE_ON) & vexMode=0 & byte=0xff; rm64 & reg_opcode=4 ...   { goto [rm64]; }
+:JMP^notrackpfx rm16       is notrackpfx & $(LONGMODE_ON) & vexMode=0 & opsize=0 & byte=0xff & currentCS; rm16 & reg_opcode=4 ...	{ goto [rm16]; }
+:JMP^notrackpfx rm64       is notrackpfx & $(LONGMODE_ON) & vexMode=0 & byte=0xff; rm64 & reg_opcode=4 ...   { goto [rm64]; }
 @endif
 
-:JMPF ptr1616   is vexMode=0 & opsize=0 & byte=0xea; ptr1616                    { goto ptr1616; }
-:JMPF ptr1632   is vexMode=0 & opsize=1 & byte=0xea; ptr1632                    { goto ptr1632; }
+# CodeBreaker (L13): EA and 9A are invalid in 64-bit mode
+:JMPF ptr1616   is $(LONGMODE_OFF) & vexMode=0 & opsize=0 & byte=0xea; ptr1616                    { goto ptr1616; }
+:JMPF ptr1632   is $(LONGMODE_OFF) & vexMode=0 & opsize=1 & byte=0xea; ptr1632                    { goto ptr1632; }
 :JMPF Mem       is vexMode=0 & opsize=0 & byte=0xff; Mem & reg_opcode=5 ...     { target:$(SIZE) = zext(*:2 Mem); goto [target]; }
 :JMPF Mem       is vexMode=0 & opsize=1 & byte=0xff; Mem & reg_opcode=5 ...     {
 @ifdef IA64
@@ -4022,10 +4045,11 @@ define pcodeop TaskRegister;
 :MOV Rmr64,Sreg     is $(LONGMODE_ON) & vexMode=0 & opsize=2 & byte=0x8c; mod=3 & Rmr64 & Sreg    { Rmr64 = zext(Sreg); }
 @endif
 :MOV Sreg,m16       is vexMode=0 & byte=0x8e; (mod != 3 & Sreg) ... & m16                         { Sreg = m16; }
-:MOV Rmr16,Sreg     is vexMode=0 & opsize=0 & byte=0x8e; mod=3 & Rmr16 & Sreg                     { Sreg = Rmr16; }
-:MOV Rmr32,Sreg     is vexMode=0 & opsize=1 & byte=0x8e; mod=3 & Rmr32 & Sreg                     { Sreg = Rmr32(0); }
+# CodeBreaker (L13): the destination is the segment register
+:MOV Sreg,Rmr16     is vexMode=0 & opsize=0 & byte=0x8e; mod=3 & Rmr16 & Sreg                     { Sreg = Rmr16; }
+:MOV Sreg,Rmr32     is vexMode=0 & opsize=1 & byte=0x8e; mod=3 & Rmr32 & Sreg                     { Sreg = Rmr32(0); }
 @ifdef IA64
-:MOV Rmr64,Sreg     is $(LONGMODE_ON) & vexMode=0 & opsize=2 & byte=0x8e; mod=3 & Rmr64 & Sreg    { Sreg = Rmr64(0); }
+:MOV Sreg,Rmr64     is $(LONGMODE_ON) & vexMode=0 & opsize=2 & byte=0x8e; mod=3 & Rmr64 & Sreg    { Sreg = Rmr64(0); }
 @endif
 :MOV AL,moffs8      is vexMode=0 & byte=0xa0; AL & moffs8               { AL=moffs8; }
 :MOV AX,moffs16     is vexMode=0 & opsize=0 & byte=0xa1; AX & moffs16         { AX=moffs16; }
@@ -4169,9 +4193,10 @@ define pcodeop swap_bytes;
 :MOVSX Reg64,rm16   is $(LONGMODE_ON) & vexMode=0 & opsize=2 & byte=0xf; byte=0xbf; rm16 & Reg64 ...     { Reg64 = sext(rm16); }
 @endif
 
-:MOVSXD Reg32,rm32  is vexMode=0 & bit64=1 & opsize=1 & byte=0x63; rm32 & Reg32 ... & check_Reg32_dest ... { Reg32 = rm32; build check_Reg32_dest; }
+# CodeBreaker (L13): MOVSXD exists in 64-bit mode whatever the address size (bit64 is cleared by a 67 prefix)
 @ifdef IA64
-:MOVSXD Reg64,rm32  is $(LONGMODE_ON) & vexMode=0 & bit64=1 & opsize=2 & byte=0x63; rm32 & Reg64 ... { Reg64 = sext(rm32); }
+:MOVSXD Reg32,rm32  is $(LONGMODE_ON) & vexMode=0 & opsize=1 & byte=0x63; rm32 & Reg32 ... & check_Reg32_dest ... { Reg32 = rm32; build check_Reg32_dest; }
+:MOVSXD Reg64,rm32  is $(LONGMODE_ON) & vexMode=0 & opsize=2 & byte=0x63; rm32 & Reg64 ... { Reg64 = sext(rm32); }
 @endif
 
 :MOVZX Reg16,rm8    is vexMode=0 & opsize=0 & byte=0xf; byte=0xb6; rm8 & Reg16 ...  { Reg16 = zext(rm8); }
@@ -4332,10 +4357,11 @@ define pcodeop pconfig;
 :PREFETCHW    m8  is vexMode=0 & byte=0x0f; byte=0x0d; m8 & reg_opcode=1 ... { }
 :PREFETCHWT1  m8  is vexMode=0 & byte=0x0f; byte=0x0d; m8 & reg_opcode=2 ... { }
 
-:PREFETCHT0 m8  is vexMode=0 & byte=0x0f; byte=0x18; ( mod != 0b11 & reg_opcode=1 ) ... & m8 { }
-:PREFETCHT1 m8  is vexMode=0 & byte=0x0f; byte=0x18; ( mod != 0b11 & reg_opcode=2 ) ... & m8 { }
-:PREFETCHT2 m8  is vexMode=0 & byte=0x0f; byte=0x18; ( mod != 0b11 & reg_opcode=3 ) ... & m8 { }
-:PREFETCHNTA m8 is vexMode=0 & byte=0x0f; byte=0x18; ( mod != 0b11 & reg_opcode=0 ) ... & m8 { }
+# CodeBreaker (L13): each PREFETCH names the operand size, so it wins over NOP rm16/rm32 of 0F 18-1F
+:PREFETCHT0 m8  is vexMode=0 & (opsize=0 | opsize=1 | opsize=2) & byte=0x0f; byte=0x18; ( mod != 0b11 & reg_opcode=1 ) ... & m8 { }
+:PREFETCHT1 m8  is vexMode=0 & (opsize=0 | opsize=1 | opsize=2) & byte=0x0f; byte=0x18; ( mod != 0b11 & reg_opcode=2 ) ... & m8 { }
+:PREFETCHT2 m8  is vexMode=0 & (opsize=0 | opsize=1 | opsize=2) & byte=0x0f; byte=0x18; ( mod != 0b11 & reg_opcode=3 ) ... & m8 { }
+:PREFETCHNTA m8 is vexMode=0 & (opsize=0 | opsize=1 | opsize=2) & byte=0x0f; byte=0x18; ( mod != 0b11 & reg_opcode=0 ) ... & m8 { }
 
 define pcodeop ptwrite;
 
@@ -4561,12 +4587,12 @@ define pcodeop rdpmc;
 define pcodeop rdtsc;
 :RDTSC          is vexMode=0 & byte=0xf; byte=0x31                  { tmp:8 = rdtsc(); EDX = tmp(4); EAX = tmp(0); }
 
-:RET            is $(LONGMODE_OFF) & vexMode=0 & addrsize=0 & opsize=0 & byte=0xc3            { pop22(IP); EIP=segment(CS,IP); return [EIP]; }
-:RET            is $(LONGMODE_OFF) & vexMode=0 & addrsize=1 & opsize=0 & byte=0xc3            { pop42(IP); EIP=zext(IP); return [EIP]; }
-:RET            is $(LONGMODE_OFF) & vexMode=0 & addrsize=0 & opsize=1 & byte=0xc3            { pop24(EIP); return [EIP]; }
-:RET            is $(LONGMODE_OFF) & vexMode=0 & addrsize=1 & opsize=1 & byte=0xc3            { pop44(EIP); return [EIP]; }
+:RET^bndpfx            is bndpfx & $(LONGMODE_OFF) & vexMode=0 & addrsize=0 & opsize=0 & byte=0xc3            { pop22(IP); EIP=segment(CS,IP); return [EIP]; }
+:RET^bndpfx            is bndpfx & $(LONGMODE_OFF) & vexMode=0 & addrsize=1 & opsize=0 & byte=0xc3            { pop42(IP); EIP=zext(IP); return [EIP]; }
+:RET^bndpfx            is bndpfx & $(LONGMODE_OFF) & vexMode=0 & addrsize=0 & opsize=1 & byte=0xc3            { pop24(EIP); return [EIP]; }
+:RET^bndpfx            is bndpfx & $(LONGMODE_OFF) & vexMode=0 & addrsize=1 & opsize=1 & byte=0xc3            { pop44(EIP); return [EIP]; }
 @ifdef IA64
-:RET            is $(LONGMODE_ON) & vexMode=0 & byte=0xc3            { pop88(RIP); return [RIP]; }
+:RET^bndpfx            is bndpfx & $(LONGMODE_ON) & vexMode=0 & byte=0xc3            { pop88(RIP); return [RIP]; }
 @endif
 
 :RETF           is vexMode=0 & addrsize=0 & opsize=0 & byte=0xcb            { pop22(IP); pop22(CS); EIP = segment(CS,IP); return [EIP]; }
@@ -4643,7 +4669,7 @@ define pcodeop smm_restore_state;
                                           PF = (AH & 0x04) != 0;
                                           CF = (AH & 0x01) != 0; }
 
-:SALC         is vexMode=0 & bit64=0 & byte=0xd6 { AL = CF * 0xff; }
+:SALC         is $(LONGMODE_OFF) & vexMode=0 & bit64=0 & byte=0xd6 { AL = CF * 0xff; }
 
 :SAR  rm8,n1    is vexMode=0 & byte=0xD0; rm8 & n1 & reg_opcode=7 ...               { CF = rm8 & 1; OF = 0; rm8 = rm8 s>> 1; resultflags(rm8); }
 :SAR  rm8,CL    is vexMode=0 & byte=0xD2; CL & rm8 & reg_opcode=7 ...           { local count =   CL & 0x1f; local tmp = rm8; rm8 = rm8 s>> count;
@@ -4949,6 +4975,9 @@ define pcodeop skinit;
 
 # returning to 32bit mode loads ECX
 # returning to 64bit mode loads RCX
+# CodeBreaker (L13): SYSCALL in 16- and 32-bit code (AMD): ECX gets the address of the next instruction
+:SYSCALL            is $(LONGMODE_OFF) & vexMode=0 & byte=0x0f; byte=0x05   { local next:$(SIZE) = inst_next; ECX = next:4; syscall(); }
+
 :SYSRET             is vexMode=0 & byte=0x0f; byte=0x07                     { sysret();
 @ifdef IA64
                                                                   RIP=RCX; return [RIP];
@@ -5102,8 +5131,9 @@ define pcodeop rmpupdate;
 :VMPTRLD m64    is $(LONGMODE_ON) & vexMode=0 & byte=0x0f; byte=0xc7; ( mod != 0b11 & reg_opcode=6 ) ... & m64 { vmptrld(m64); }
 #TODO: stores the current VMCS pointer into the specified 64-bit memory address; how to express this for analysis and emulation?
 :VMPTRST m64    is $(LONGMODE_ON) & vexMode=0 & byte=0x0f; byte=0xc7; ( mod != 0b11 & reg_opcode=7 ) ... & m64  { vmptrst(m64); }
-:VMREAD rm64, Reg64  is $(LONGMODE_ON) & $(PRE_NO) & vexMode=0 & opsize=2 & byte=0x0f; byte=0x78; rm64 & Reg64 ...     { rm64 = vmread(Reg64); }
-:VMWRITE Reg64, rm64 is $(LONGMODE_ON) & $(PRE_NO) & vexMode=0 & opsize=2 & byte=0x0f; byte=0x79; rm64 & Reg64 ...    { vmwrite(rm64,Reg64); }
+# CodeBreaker (L13): in 64-bit mode VMREAD and VMWRITE are 64-bit with or without REX.W
+:VMREAD rm64, Reg64  is $(LONGMODE_ON) & $(PRE_NO) & vexMode=0 & (opsize=1 | opsize=2) & byte=0x0f; byte=0x78; rm64 & Reg64 ...     { rm64 = vmread(Reg64); }
+:VMWRITE Reg64, rm64 is $(LONGMODE_ON) & $(PRE_NO) & vexMode=0 & (opsize=1 | opsize=2) & byte=0x0f; byte=0x79; rm64 & Reg64 ...    { vmwrite(rm64,Reg64); }
 :VMXOFF         is $(LONGMODE_ON) & vexMode=0 & byte=0x0f; byte=0x01; byte=0xc4                           { vmxoff(); }
 :VMXON m64      is $(LONGMODE_ON) & vexMode=0 & $(PRE_F3) & byte=0x0f; byte=0xc7; ( mod != 0b11 & reg_opcode=6 ) ... & m64  { vmxon(m64); }
 @else
@@ -5128,6 +5158,8 @@ define pcodeop rmpupdate;
 
 :WAIT           is vexMode=0 & byte=0x9b                        { }
 :WBINVD         is vexMode=0 & byte=0xf; byte=0x9                   { }
+# CodeBreaker (L13): F3 0F 09 writes back without invalidating
+:WBNOINVD       is vexMode=0 & $(PRE_F3) & byte=0xf; byte=0x9       { }
 
 @ifdef IA64
 define pcodeop writefsbase;
@@ -6144,6 +6176,12 @@ define pcodeop fsin;
 }             
 
 :FSTP freg      is vexMode=0 & byte=0xDD; frow=13 & fpage=1 & freg 
+{
+    FPUInstructionPointer = inst_start;
+    fpopv(freg); 
+}
+# CodeBreaker (L13): D9 D8+i stores and pops as DD D8+i does (an undocumented alias)
+:FSTP freg      is vexMode=0 & byte=0xD9; frow=13 & fpage=1 & freg 
 {
     FPUInstructionPointer = inst_start;
     fpopv(freg); 
