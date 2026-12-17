@@ -1,0 +1,9 @@
+{
+  "name": "RuleCheck",
+  "kind": "tool",
+  "layer": "tool",
+  "prefix": "",
+  "description": "Checks the rules of RULES.md on every build and writes INDEX.md and index.json.",
+  "dependencies": [],
+  "exports": []
+}
