@@ -119,6 +119,7 @@ public:
   DisassemblyCache(Translate *trans,ContextCache *ccache,AddrSpace *cspace,int4 cachesize,int4 windowsize);	///< Constructor
   ~DisassemblyCache(void) { free(); }	///< Destructor
   ParserContext *getParserContext(const Address &addr);		///< Get the parser for a particular Address
+  void forget(void);		///< CodeBreaker: no cached parse matches any address (they are kept, to be used again)
 };
 
 /// \brief Build p-code from a pre-parsed instruction

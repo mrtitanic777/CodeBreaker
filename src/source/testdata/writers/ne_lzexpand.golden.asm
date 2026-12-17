@@ -1155,7 +1155,7 @@ s2_L4c3:
     mov_ cx, ax
     mov ax, word [es:di + 0x189f]
     mov_ bx, dx
-    db 0x99                                 ; cdq 
+    cwd
     cmp_ bx, dx
     jg short s2_L4fe
     jl short s2_L4f9
@@ -1187,7 +1187,7 @@ s2_L525:
     mov di, word [bp - 0x16]
 s2_L52b:
     mov ax, word [bp - 6]
-    db 0x99                                 ; cdq 
+    cwd
     mov es, word [bp - 0x14]
     add word [es:di + 0xd], ax
     adc word [es:di + 0xf], dx
@@ -1213,7 +1213,7 @@ s2_L568:
     cmp word [bp - 0x12], 0
     je short s2_L5ba
     mov ax, word [0x270]
-    db 0x99                                 ; cdq 
+    cwd
     mov cx, word [es:di + 0xd]
     mov bx, word [es:di + 0xf]
     sub_ cx, ax
@@ -1246,24 +1246,24 @@ s2_L5b3:
             db   090h
 s2_L5ba:
     mov ax, word [es:di + 0x189f]
-    db 0x99                                 ; cdq 
+    cwd
     add ax, word [es:di + 0x18a1]
     adc dx, word [es:di + 0x18a3]
     mov_ cx, ax
     mov ax, word [0x270]
     mov_ bx, dx
-    db 0x99                                 ; cdq 
+    cwd
     sub_ cx, ax
     sbb_ bx, dx
     mov ax, word [bp - 0xc]
-    db 0x99                                 ; cdq 
+    cwd
     add_ cx, ax
     adc_ bx, dx
     mov word [bp - 0xa], cx
     mov word [bp - 8], bx
 s2_L5e4:
     mov ax, word [bp + 6]
-    db 0x99                                 ; cdq 
+    cwd
     mov cx, word [es:di + 5]
     mov bx, word [es:di + 7]
     add ax, word [es:di + 0xd]
@@ -1322,7 +1322,7 @@ s2_L65c:
     or_ bx, bx
     jle short s2_L6c6
     mov_ ax, bx
-    db 0x99                                 ; cdq 
+    cwd
     mov cx, word [0x280]
     mov bx, word [0x282]
     sub_ cx, ax
@@ -1717,7 +1717,7 @@ s4_L15c:
     mov_ si, ax
     cmp si, 1
     je short s4_L17a
-    db 0x99                                 ; cdq 
+    cwd
     jmp short s4_L1eb
             db   090h
 s4_L17a:
@@ -1768,7 +1768,7 @@ s4_S1c3:
     mov_ di, ax
     cmp di, 1
     je short s4_L1d4
-    db 0x99                                 ; cdq 
+    cwd
     jmp short s4_L1db
 s4_L1d4:
     mov ax, word [0x280]
@@ -1953,7 +1953,7 @@ s5_Ld0:
     mov_ si, ax
     mov ax, word [es:bx + 0xa]
     mov_ di, dx
-    db 0x99                                 ; cdq 
+    cwd
     add_ cx, ax
     adc_ di, dx
     mov word [0x280], cx
@@ -3035,7 +3035,7 @@ s10_L85:
             db   090h
 s10_L96:
     sub_ ax, ax
-    db 0x99                                 ; cdq 
+    cwd
 s10_L99:
     pop si
     dec bp
@@ -3452,7 +3452,7 @@ s11_Lcb:
     mov bx, 0x82
     xlatb
 s11_Lcf:
-    db 0x98                                 ; cwde 
+    cbw
     mov word [0xb2], ax
     ret
 s11_Ld4:

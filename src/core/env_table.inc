@@ -13,6 +13,7 @@
 // Family rows end in '*': the name is built from a prefix and a name (CB_KIT_<NAME>, CB_<SETTING>), read with env::family().
 
 // ===== results: these change what CodeBreaker produces or decides ============================================================
+{"CB_X86_CAPSTONE", F, R, "Read x86 instructions with capstone.dll instead of CodeBreaker's own disassembler (the Capstone API's callers, core/capstone_api)"},
 {"CB_PCODE_EMU", F, R, "Run the 6502 family on CodeBreaker's own p-code emulator (on by default; 0 or no uses the older per-chip emulators)"},
 {"CB_PCODE_BLOCKS", F, R, "The p-code emulator runs a block of instructions at a time (on by default; 0 steps one at a time)", "engine"},
 {"CB_PCODE_ONLY", T, R, "Xbox 360 recompile (xenon-recompile): translate only these PowerPC mnemonics (comma-separated); the p-code compare tests: the one function at this hex address"},

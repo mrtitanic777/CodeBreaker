@@ -510,6 +510,17 @@ ParserContext *DisassemblyCache::getParserContext(const Address &addr)
   return res;
 }
 
+/// CodeBreaker: every kept ParserContext is marked unparsed and at no address, so the next request parses again. Cheaper than a new
+/// cache: the reader forgets for each buffer it is handed, which is every instruction for a caller that reads one at a time.
+void DisassemblyCache::forget(void)
+
+{
+  for(int4 i=0;i<minimumreuse;++i) {
+    list[i]->setAddr(Address());
+    list[i]->setParserState(ParserContext::uninitialized);
+  }
+}
+
 /// \param ld is the LoadImage to draw program bytes from
 /// \param c_db is the context database
 Sleigh::Sleigh(LoadImage *ld,ContextDatabase *c_db)
@@ -556,14 +567,7 @@ void Sleigh::forgetParses(void)
 
 {
   if (discache == (DisassemblyCache *)0) return;
-  delete discache;
-  uint4 parser_cachesize = 2;		// (as initialize sizes it)
-  uint4 parser_windowsize = 32;
-  if ((maxdelayslotbytes > 1)||(unique_allocatemask != 0)) {
-    parser_cachesize = 8;
-    parser_windowsize = 256;
-  }
-  discache = new DisassemblyCache(this,cache,getConstantSpace(),parser_cachesize,parser_windowsize);
+  discache->forget();
 }
 
 /// The .sla file from the document store is loaded and cache objects are prepared

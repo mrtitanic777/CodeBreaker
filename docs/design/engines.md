@@ -37,6 +37,7 @@ The table names the one engine for each job, where it lives, and what is not yet
 | Job | The engine | Where | Not yet one |
 |---|---|---|---|
 | Decompile a native program | The decompiler core, a fork of Ghidra's C++ decompiler ([Decompiler core](decompiler-fork.md)) | `src/decompile/engine` | Started as `decompiler.exe`, see below |
+| Disassemble x86 | The SLEIGH reader behind the Capstone API, printing and numbering as Capstone 5 does | `src/decompile/engine/capstone_x86.cc`, `src/core/capstone_api.cpp` | PowerPC, ARM and AArch64 are still read by `capstone.dll` |
 | Decompile Java bytecode | Fernflower ported to C++ | `src/java/decompiler` | Its writer still prints Java text (item 4) |
 | Decompile .NET | ILSpy ported to C++ | `src/dotnet/decompiler` ([.NET decompiler](dotnet.md)) | Its C# writer is the one C# back end |
 | The tree of the translator | `translate::ir`, with L2 as its JSON form | `src/translate/ir.hpp` | None: the old second tree (the Python-valued one) is deleted. `cb_l2` is now the library that holds `translate::ir` and the C and C++17 back ends |
@@ -65,6 +66,11 @@ child to crash. These are built in:
   caller of those names reaches them without change. `CB_WLINK=exe` and `CB_WCC=exe` start the real programs again.
 - **The DOS executive** runs Microsoft C 6.0a, MASM, ML and Visual C++ 1.52, and DOS programs. It is the only way DOS tools run,
   and a run it cannot finish fails with its reason.
+- **The x86 disassembler** replaced `capstone.dll` for x86. Every caller of the Capstone API (`core/capstone_api`, about 180 files)
+  reads x86 with the SLEIGH reader on `x86.sla` and `x86-64.sla`. Text, ids, operands, encoding offsets, groups and the registers
+  each instruction reads and writes come out as Capstone gives them. The registers and operand access come from Capstone's own
+  tables, generated into `capstone_x86_forms.inc`. A program's `main()` installs it (`decompile::install_capstone_x86`), and
+  `CB_X86_CAPSTONE=1` reads x86 with `capstone.dll` again.
 - **The .NET decompiler** replaced `ilspycmd`. The `ilspycmd` setting still runs a program it names, for comparison.
 - **Fernflower and the Minecraft preparation** replaced the original Minecraft tooling. `codebreaker java fernflower <jar> <dir>` runs the decompiler on
   any jar.
@@ -75,6 +81,26 @@ child to crash. These are built in:
 
 With Minecraft's options, every class of the Gradle wrapper (31) and of the original tool's own jar (585) came out byte for byte as the
 original writes it (2026-11-20; not repeated since, the inputs are outside the repository).
+
+The x86 disassembler was read beside Capstone 5.0.7 over every code section of 17 binaries (2026-12-17). Its text was the same for
+99.57% of 11,794 16-bit, 99.96% of 3.9 million 32-bit and 99.95% of 7.0 million 64-bit instructions. For those, the detail
+(operands, implicit registers, `cs_regs_access`) was the same for 100%, 99.999% and 99.98%. Over 22 rebuilt Windows 95 16-bit modules
+(620,372 instructions) the text was the same for 99.46%, and the detail for 99.997% of those. Most of the rest are Capstone's
+mistakes, which CodeBreaker does not copy:
+- In 16-bit code, `98` and `99` are `cbw` and `cwd`, not `cwde` and `cdq`.
+- A `3E` prefix on a 16-bit call is `ds`, not `notrack`.
+- A 16-bit branch target wraps at 64K.
+- `enter`'s operands are unsigned, and its level is the whole byte.
+- A `lock` prefix on an instruction that cannot take it (`lock add ax, [bx]`) is no instruction, as on the processor.
+- A far indirect `call`/`jmp` is `lcall`/`ljmp`.
+- A `cmp` predicate's pseudo-op has its own id.
+
+The goldens that recorded these were updated: the analysis of seven 16-bit modules (`src/analyze/testdata`), the early-C and
+MSC 6 models (`src/invert/testdata`), the CMPP listings (`src/exact/habits/testdata`), and the writers' counts and NE golden. With
+`cbw` and `cwd` read right, the NE and DOS writers write fewer instructions as bytes (LZEXPAND 98 to 85, DRVSPACE 132 to 128).
+The two tables (`capstone_x86_names.inc`, `capstone_x86_forms.inc`) were generated once from Capstone 5.0.7's source, under its
+BSD licence. An instruction read once is kept by its bytes (per thread, a few thousand), so a module's many repeated instructions
+are read only once.
 
 `codebreaker java decompile <version>` gave 6,545 of 6,551 source files of six versions as the original tool writes them. In the other six,
 the original tool's own output depends on the JVM's identity hashes; ours is the text of its ordered build.

@@ -284,9 +284,11 @@ corpus's, from [Decompiler](decompiler.md), "Structuring and gotos".
 Marked `CodeBreaker` in the source, but not in the old table.
 
 - **Files:** `globalcontext.hh` (`defaultValues`, `ContextInternal::clearChangePoints`, a `forget()` for the database's cached blob)
-  and `sleigh.hh/.cc` (`forgetParses`, `forgetContextRange`).
+  and `sleigh.hh/.cc` (`forgetParses`, `forgetContextRange`, `DisassemblyCache::forget`).
 - **What and why:** they let our instruction reader and assembler (`sleigh_reader.cc`, `sleigh_assembler.cc`) read new bytes at
-  addresses already read and put context back to its defaults.
+  addresses already read and put context back to its defaults. `forgetParses` marks the kept parses unparsed instead of making a new
+  cache (2026-12-17): the reader forgets for every buffer it is handed, which is every instruction for a caller that reads one at a
+  time, and the new cache's allocations took more than half of each read.
 
 ## Changes to the language files
 
