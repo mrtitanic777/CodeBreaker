@@ -349,6 +349,7 @@ private:
     Node* virtual_call(Node* n, Ctx& c);
     Node* string_or_global(Node* n);
     std::optional<Va> callee(const Node* target) const;
+    bool first_is_a_number(const Fn& f) const;
     Node* data_pointer(std::uint64_t va, const TypeP& type);
     std::optional<std::string> c_string_at(std::uint64_t va) const;
     Node* global_for(const std::string& name, const TypeP& type);
@@ -995,6 +996,50 @@ Node* Recoverer::string_or_global(Node* n) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------- rewriting
+
+// A virtual method's first stack parameter that is no object: the method never names ECX, and every use of the parameter is an
+// argument some function of the program takes as a number (SexyAppBase's at 0x4a09d0 gives it to tolower). Its object is in ECX, unused.
+bool Recoverer::first_is_a_number(const Fn& f) const {
+    const auto* m = ir::get<ir::MethodDecl>(f.tree);
+    const auto* p0 = m == nullptr || m->params.empty() ? nullptr : ir::get<ir::Param>(m->params[0]);
+    if (env::get("CB_CPP_L2_TRACE").value_or("") == "4")
+        std::fprintf(stderr, "cpp_l2: first_is_a_number? %s p0=%s\n", f.name.c_str(), p0 != nullptr && p0->sym ? p0->sym->name.c_str() : "-");
+    if (p0 == nullptr || !p0->sym || p0->sym->name == "in_ECX" || p0->sym->name == "this") return false;
+    const std::string& name = p0->sym->name;
+    std::size_t uses = 0, as_number = 0;
+    for (Node* n : ir::walk(f.tree)) {
+        if (const auto* nm = ir::get<ir::Name>(n); nm != nullptr && nm->sym) {
+            if (nm->sym->name == "in_ECX") return false;
+            if (nm->sym->name == name) ++uses;
+        }
+        const auto* c = ir::get<ir::Call>(n);
+        if (c == nullptr) continue;
+        const auto v = callee(c->target);
+        const auto it = v ? fn_at_.find(*v) : fn_at_.end();
+        const auto* cm = it != fn_at_.end() ? ir::get<ir::MethodDecl>(fns_[it->second].tree) : nullptr;
+        // (the C library's functions of numbers alone, by the name the module or the engine gives them)
+        static const std::set<std::string> of_numbers = {"tolower", "toupper", "_tolower", "_toupper", "abs", "labs", "isalpha", "isdigit",
+                                                         "isspace", "isupper", "islower", "isalnum", "isxdigit", "ispunct", "isprint", "putchar"};
+        std::string cname;
+        if (it != fn_at_.end()) cname = !fns_[it->second].thunk_to.empty() ? fns_[it->second].thunk_to : fns_[it->second].name;
+        else if (v)
+            if (const auto nit = in_.names->find(*v); nit != in_.names->end()) cname = nit->second;
+        if (cname.empty())
+            if (const auto* tn = ir::get<ir::Name>(c->target); tn != nullptr && tn->sym) cname = tn->sym->name;
+        const bool library_number = of_numbers.contains(cname);
+        for (std::size_t i = 0; i < c->args.size(); ++i) {
+            const Node* a = strip(c->args[i]);
+            while (const auto* cs = ir::get<ir::Cast>(a)) a = strip(cs->x);
+            if (!is_name(a, name)) continue;
+            const auto* cp = cm != nullptr && i < cm->params.size() ? ir::get<ir::Param>(cm->params[i]) : nullptr;
+            const TypeP t = cp != nullptr && cp->sym ? cp->sym->type : TypeP();
+            if (library_number || (t && !ptr_of(t) && scalar_bytes(t) > 0 && !std::holds_alternative<ir::RecordType>(t->body))) ++as_number;
+        }
+    }
+    if (env::get("CB_CPP_L2_TRACE").value_or("") == "4")
+        std::fprintf(stderr, "cpp_l2: first_is_a_number %s p0=%s uses=%zu as_number=%zu\n", f.name.c_str(), name.c_str(), uses, as_number);
+    return uses > 0 && uses == as_number;
+}
 
 Node* Recoverer::raw_access(std::int64_t off, const TypeP& type) {
     Node* bytes = mk_.cast(make_this(), ir::pointer_to(ir::class_type("uint1")));
@@ -2245,7 +2290,7 @@ Node* Recoverer::method_node(Fn& f) {
     if (f.ecx_object)
         for (Node* n : ir::walk(f.tree))
             if (const auto* nm = ir::get<ir::Name>(n); nm != nullptr && nm->sym && nm->sym->name == "in_ECX") { ecx_object = nm->sym; break; }
-    const bool implicit_this = p0 == nullptr || ecx_object || (pointer_ == 8 && p0->sym && p0->sym->name == "param_2");
+    const bool implicit_this = p0 == nullptr || ecx_object || f.ecx_object || (pointer_ == 8 && p0->sym && p0->sym->name == "param_2");
     // (the object's register given another value in the body -- ECX reused for the next call's object -- is a variable, not `this`:
     // a local the object starts in, its uses through it as the program makes them)
     ir::SymP object_local;
@@ -2817,6 +2862,7 @@ Recovered Recoverer::assemble() {
         std::map<std::pair<std::size_t, std::size_t>, std::vector<const Fn*>> impls;
         for (Fn& f : fns_) {
             if (pointer_ == 4 && f.role != Role::Free) f.ecx_object = object_in_ecx(f.tree);
+            if (pointer_ == 4 && f.role == Role::Virtual && !f.ecx_object && first_is_a_number(f)) f.ecx_object = true;
             if (f.role == Role::Virtual) impls[decl_of(f).family].push_back(&f);
         }
         for (auto& [family, v] : impls) {
