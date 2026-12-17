@@ -1779,6 +1779,7 @@ void p_same_cast(Nodes& nodes, const std::set<std::string>& arrays);
 void p_fit_calls(Nodes& nodes, const std::set<std::string>& arrays);
 void p_struct_fields(Nodes& nodes, const std::set<std::string>& arrays);
 void p_wide_address(Nodes& nodes, const std::set<std::string>& arrays);
+void p_halves_through_address(Nodes& nodes, const std::set<std::string>& arrays);
 void p_homed_arguments(Nodes& nodes, const std::set<std::string>& arrays);
 
 // (for passes2.cpp)
@@ -1795,6 +1796,7 @@ void run_passes(Nodes& nodes, const std::set<std::string>& arrays) {
     using P = void (*)(Nodes&, const std::set<std::string>&);
     static const std::vector<std::pair<const char*, P>> passes{
         {"wide_address", p_wide_address},
+        {"halves_through_address", p_halves_through_address},
         {"frame_through_ss", p_frame_through_ss},
         {"pieces", p_pieces},
         {"joined_arguments", p_joined_arguments},

@@ -11,7 +11,7 @@
 
 namespace cb::translate::ctree {
 
-const Strs MOVED{"far", "near_calls", "far_from_stack", "frame_through_ss", "pieces", "segment_registers", "null_is_zero",
+const Strs MOVED{"far", "near_calls", "far_from_stack", "halves_through_address", "frame_through_ss", "pieces", "segment_registers", "null_is_zero",
                  "global_pointer_steps", "one_name_for_globals", "far_result", "model_word", "joined_arguments", "far_arguments",
                  "void_result", "byte_result", "export", "loadds", "selector_structs", "struct_gaps", "own_segment_calls",
                  "open_arguments", "interrupts", "far_addresses", "far_casts", "entry_sp", "stack_arguments", "far_locals",

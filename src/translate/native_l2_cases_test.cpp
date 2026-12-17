@@ -139,3 +139,36 @@ CB_TEST("translate.native_l2.c_backend.a_passed_scalar_at_a_buffers_start_is_in_
     CB_CHECK(c.find("&codebreaker_frame.cStack_8") != std::string::npos);
     CB_CHECK(c.find("y = codebreaker_frame.cStack_8;") != std::string::npos);
 });
+
+// A half of a 4-byte local read through its own address widened to a long is that half (SUWIN's 2:63CE read the selector of
+// GetProcAddress's answer through segment 0 so, and faulted).
+CB_TEST("translate.native_l2.c_backend.a_half_read_through_the_locals_widened_address_is_the_half", [] {
+    const auto found = l2cases_recorded().find("c_backend/moved_buffer_fields");
+    CB_CHECK(found != l2cases_recorded().end() && found->second.size() == 3);
+    if (found == l2cases_recorded().end() || found->second.size() != 3) return;
+    cb::Json args = cb::json::parse(found->second[2].args);
+    const cb::Json word = {{"kind", "i16"}}, wide = {{"kind", "i32"}};
+    const cb::Json x = {{"node", "Name"}, {"sym", {{"kind", "local"}, {"name", "xStack_6"}}}, {"type", wide}};
+    const auto half = [&](int k) {
+        const cb::Json widened = {{"node", "Cast"}, {"type", wide}, {"x", {{"node", "Unary"}, {"op", "&"}, {"x", x}}}};
+        const cb::Json sum = {{"node", "Binary"}, {"op", "+"}, {"left", widened}, {"right", {{"node", "Lit"}, {"value", k}, {"text", std::to_string(k)}}}};
+        const cb::Json cast = {{"node", "Cast"}, {"type", {{"kind", "ptr"}, {"space", "near"}, {"to", word}}}, {"x", sum}};
+        return cb::Json{{"node", "Unary"}, {"op", "*"}, {"x", cast}, {"type", word}};
+    };
+    const auto set = [](const std::string& g, const cb::Json& v) {
+        return cb::Json{{"node", "ExprStmt"}, {"expr", {{"node", "Assign"}, {"target", {{"node", "Name"}, {"sym", {{"kind", "global"}, {"name", g}}}}}, {"value", v}}}};
+    };
+    cb::Json body = cb::Json::array();
+    body.push_back({{"node", "Local"}, {"sym", {{"kind", "local"}, {"name", "xStack_6"}}}, {"type", wide}});
+    body.push_back(set("hi", half(2)));
+    body.push_back(set("lo", half(0)));
+    args[0]["$v"]["body"] = body;
+    args[1].push_back("halves_through_address");
+    const auto [status, text] = cb::translate::ctree::call(found->second[2].fn, args.dump());
+    CB_CHECK_EQ(status, 0);
+    if (status != 0) return;
+    const std::string c = cb::json::parse(text)["$t"][0].get<std::string>();
+    CB_CHECK(c.find("hi = (int2)((uint4)xStack_6 >> 0x10);") != std::string::npos);
+    CB_CHECK(c.find("lo = (int2)xStack_6;") != std::string::npos);
+    CB_CHECK(c.find("(int4)&") == std::string::npos);
+});

@@ -23,8 +23,8 @@ bool is_subset(std::span<const std::string_view> sub, std::span<const std::strin
 }  // namespace
 
 CB_TEST("translate.backends.c.moved_passes_are_every_pass_once", [] {
-    CB_CHECK_EQ(cback::moved_passes().size(), std::size_t{52});
-    CB_CHECK_EQ(as_set(cback::moved_passes()).size(), std::size_t{52});   // no pass twice
+    CB_CHECK_EQ(cback::moved_passes().size(), std::size_t{53});
+    CB_CHECK_EQ(as_set(cback::moved_passes()).size(), std::size_t{53});   // no pass twice
     CB_CHECK_EQ(cback::moved_passes().front(), std::string_view("far"));
     CB_CHECK_EQ(cback::moved_passes().back(), std::string_view("uint8_result"));
 });
