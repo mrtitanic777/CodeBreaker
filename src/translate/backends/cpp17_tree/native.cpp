@@ -275,6 +275,7 @@ private:
     std::string args_text(const std::vector<Node*>& args);
     std::string lit_text(Node* e);
     std::string cast_text(Node* e);
+    std::string pointer_sum_assign(const ir::Assign& a, Node* place, Node* bare_value);
     std::string value_call(Node* e);
     static bool is_zero_lit(Node* e);
     // a conversion of `x` to `type`: what C++ needs (cb_cast: a pointer from a number, a number from a pointer, one pointer from another, one number from another) or, in the C unit, a C cast
@@ -975,7 +976,7 @@ void Writer::stmt(Node* s) {
         line("}");
     } else if (const auto* sw = ir::get<ir::Switch>(s)) {
         const TypeP st = type_of(sw->expr);   // (a pointer switched on: the number it is)
-        line("switch (" + (!c_mode_ && st && is_ptr(st) ? "cb_num(" + expr(sw->expr) + ")" : expr(sw->expr)) + ") {");
+        line("switch (" + (st && is_ptr(st) ? (c_mode_ ? "(uintptr_t)(" + expr(sw->expr) + ")" : "cb_num(" + expr(sw->expr) + ")") : expr(sw->expr)) + ") {");
         for (Node* c : sw->cases) {
             const auto* cs = ir::get<ir::Case>(c);
             if (cs == nullptr) decline("a switch member that is not a case");
@@ -1049,7 +1050,8 @@ void Writer::stmt(Node* s) {
     } else if (const auto* mf = ir::get<ir::MachineFragment>(s)) {
         line("/* machine code: " + mf->name.value_or("") + " */");
     } else {
-        decline(std::string("statement ") + std::string(ir::kind_name(*s)));
+        const auto* u = ir::get<ir::Unsupported>(s);
+        decline(std::string("statement ") + std::string(ir::kind_name(*s)) + (u != nullptr ? " (" + u->kind.value_or("?") + ": " + u->raw.value_or("") + ")" : std::string()));
     }
 }
 
@@ -1067,6 +1069,10 @@ std::string Writer::lit_text(Node* e) {
     const auto& l = *ir::get<ir::Lit>(e);
     if (const auto* s = std::get_if<std::string>(&l.value)) {
         if (*s == "INFINITY") return c_mode_ ? "(1e308 * 10.0)" : "std::numeric_limits<double>::infinity()";   // (the engine's name for the number, not a string)
+        if (*s == "NAN" || *s == "-NAN" || *s == "-INFINITY") {   // (the engine's names for the numbers, not strings)
+            const std::string nan = c_mode_ ? "(0.0 / 0.0)" : "std::numeric_limits<double>::quiet_NaN()";
+            return *s == "NAN" ? nan : *s == "-NAN" ? "-" + nan : (c_mode_ ? "(-1e308 * 10.0)" : "-std::numeric_limits<double>::infinity()");
+        }
         if (is_float_type(e->type) && !s->empty()) {   // (a floating literal the engine keeps as text: "0.0", "1e-9")
             const bool number = s->find_first_not_of("0123456789.+-eEfxXabcdefABCDEFpP") == std::string::npos && s->find_first_of("0123456789") != std::string::npos;
             if (number) return *s;
@@ -1128,9 +1134,23 @@ std::string Writer::value_call(Node* e) {
     return mk_cast(strip_std("std::uint64_t") + " (*)(" + ps + ")", expr(target)) + "(" + given + ")";
 }
 
+// A sum or difference into a place that is a pointer: whatever the variable the engine added to was kept as, the sum is converted to the place's type.
+// (Its own function: the expression writer's frame is deep in long expressions and does not take more locals.) Empty: not such an assignment.
+std::string Writer::pointer_sum_assign(const ir::Assign& a, Node* place, Node* bare_value) {
+    const auto* sum = ir::get<ir::Binary>(bare_value);
+    const TypeP want = type_of(a.target);
+    if (sum == nullptr || (sum->op != "+" && sum->op != "-") || !want || !is_ptr(want) || !ir::is<ir::Name>(sum->left) || !ir::is<ir::Lit>(sum->right)) return {};
+    return expr(place, kUnary) + " = " + mk_cast(type_text(want), expr(bare_value, kAssign + 1));
+}
+
 std::string Writer::cast_text(Node* e) {
     const auto& c = *ir::get<ir::Cast>(e);
     const TypeP& to = e->type;
+    {   // (a throw used as a value: C++ takes the throw where a value goes; C's is already the call then 0)
+        Node* inner = c.x;
+        while (const auto* p = ir::get<ir::Paren>(inner)) inner = p->x;
+        if (ir::is<ir::ThrowExpr>(inner)) return c_mode_ ? mk_cast(type_text(to), expr(inner, kAssign)) : "(" + expr(inner, kAssign) + ", " + mk_cast(type_text(to), "0") + ")";
+    }
     TypeP from = c.x ? c.x->type : TypeP();
     if (const auto* ix = ir::get<ir::Index>(c.x)) from = element_of(*ix);   // (an element: what the pointer or array holds)
     if (!from)
@@ -1154,6 +1174,15 @@ std::string Writer::cast_text(Node* e) {
     if (c.conv && *c.conv == ir::ConvKind::RefCast) return c_mode_ ? mk_cast(t, expr(c.x, kAssign + 1)) : "static_cast<" + t + ">(" + expr(c.x) + ")";
     if (c.conv && *c.conv == ir::ConvKind::TryCast) return "dynamic_cast<" + t + ">(" + expr(c.x) + ")";
     if (to && is_ptr(to) && is_zero_lit(c.x)) return c_mode_ ? "0" : "nullptr";
+    if (to && (is_ptr(to) || is_fnptr(to)))   // (a floating zero kept in a pointer's place: the null pointer, which no compiler converts a double to)
+        if (const auto* fl = ir::get<ir::Lit>(c.x)) {
+            const auto* d = std::get_if<double>(&fl->value);
+            const auto* st = std::get_if<std::string>(&fl->value);
+            if ((d != nullptr && *d == 0.0) || (st != nullptr && is_float_type(c.x->type) && !st->empty() && std::strtod(st->c_str(), nullptr) == 0.0 && st->find_first_of("123456789") == std::string::npos))
+                return c_mode_ ? "0" : "nullptr";
+            if (d != nullptr || (st != nullptr && (is_float_type(c.x->type) || *st == "NAN" || *st == "-NAN" || *st == "INFINITY" || *st == "-INFINITY")))   // (any other floating number: its integer, as the word the program kept)
+                return mk_cast(t, (c_mode_ ? "(uintptr_t)(" : "static_cast<std::uintptr_t>(") + expr(c.x) + ")");
+        }
     const bool ptrish_to = to && (is_ptr(to) || is_fnptr(to));
     const bool ptrish_from = from && (is_ptr(from) || is_fnptr(from) || std::holds_alternative<ir::ArrayType>(from->body));
     if (ptrish_to || ptrish_from) {
@@ -1596,6 +1625,15 @@ std::string Writer::expr_inner(Node* e, int& prec) {
             }
             return v != nullptr && ir::is<ir::Empty>(v);
         };
+        if (!a->op) {   // (a call of the C library that gives nothing back, where the engine's register held a result: the call alone -- C does not take a void as a value)
+            const Node* v = a->value;
+            while (const auto* cs = ir::get<ir::Cast>(v)) v = cs->x;
+            if (const auto* call = ir::get<ir::Call>(v)) {
+                const auto* hn = call->target != nullptr ? ir::get<ir::Name>(call->target) : nullptr;
+                const std::string cn = hn != nullptr && hn->sym ? hn->sym->name : call->sym ? call->sym->name : std::string();
+                if (cn == "abort" || cn == "exit" || cn == "_exit" || cn == "quick_exit") return expr(const_cast<Node*>(v), kAssign);
+            }
+        }
         if (!a->op && !c_mode_) {   // (the C library's allocation: free gives nothing back -- the call alone; malloc and its kin give an address -- as the place takes it)
             const Node* v = a->value;
             while (const auto* cs = ir::get<ir::Cast>(v)) v = cs->x;
@@ -1667,6 +1705,8 @@ std::string Writer::expr_inner(Node* e, int& prec) {
                 if (at && (std::holds_alternative<ir::ArrayType>(at->body) || is_ptr(at))) return "cb_store(" + expr(place) + ", " + expr(a->value) + ")";
             }
         }
+        if (!a->op && !c_mode_)
+            if (std::string t = pointer_sum_assign(*a, place, bare_value); !t.empty()) return t;
         if (!a->op && !c_mode_) {   // (a number the engine's helper makes (SUB168, ZEXT, CONCAT) into a place that is a pointer)
             const Node* v = a->value;
             while (const auto* p = ir::get<ir::Paren>(v)) v = p->x;
@@ -1686,6 +1726,14 @@ std::string Writer::expr_inner(Node* e, int& prec) {
             if (!ir::is<ir::Lit>(a->value) && (!want || !have || addressy(want) != addressy(have) || (addressy(want) && !(*want == *have))) && (!want || scalar_want) && !(want && have && std::holds_alternative<ir::VoidType>(have->body))) {
                 if (!(have && std::holds_alternative<ir::RecordType>(have->body)))
                     return expr(place, kUnary) + " = cb_cast<std::remove_reference_t<decltype(" + expr(place) + ")>>(" + expr(a->value, kAssign + 1) + ")";
+            }
+        }
+        if (!a->op && c_mode_) {   // (a number stored into an array -- the bytes of a value the engine kept in a stack slot: C does not assign arrays; the number's bytes are copied)
+            const TypeP at = type_of(place), vt = type_of(a->value);
+            if (at && std::holds_alternative<ir::ArrayType>(at->body) && !(vt && (std::holds_alternative<ir::RecordType>(vt->body) || (std::holds_alternative<ir::ArrayType>(vt->body) && !ir::is<ir::Call>(a->value))))) {
+                prec = kPrimary;
+                const std::string where = expr(place, kAssign + 1);
+                return "memcpy(" + where + ", &(uint64_t){(uint64_t)(" + expr(a->value, kAssign + 1) + ")}, sizeof(" + where + ") < sizeof(uint64_t) ? sizeof(" + where + ") : sizeof(uint64_t))";
             }
         }
         return expr(place, kUnary) + " " + a->op.value_or("") + "= " + (a->op ? expr(a->value, kAssign) : coerced(a->value, type_of(a->target), kAssign));
