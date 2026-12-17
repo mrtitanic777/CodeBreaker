@@ -293,6 +293,14 @@ private:
     Maker mk_;
     std::int64_t pointer_;
     std::uint64_t base_ = 0;
+    // A 32-bit program's data as one block, laid out as the image lays it out: its sections that are neither code nor resources,
+    // from the first one's start to the last one's end. Its globals are places in the block and an address in it is a place in it,
+    // so what the program keeps at an address stays where the program put it, wherever the program written is loaded.
+    std::uint64_t block_lo_ = 0, block_hi_ = 0;
+    ir::SymP block_sym_;
+    bool in_block(std::uint64_t va) const { return block_hi_ != 0 && va >= block_lo_ && va < block_hi_; }
+    Node* block_decl();                                        // the block: its bytes as the image starts them, as 4-byte words
+    Node* block_place(std::uint64_t va, const TypeP& type);    // the address va in the block, as the type
     std::vector<Cls> classes_;
     std::map<std::string, std::size_t> by_decorated_;
     std::vector<Fn> fns_;
@@ -301,6 +309,7 @@ private:
     std::map<std::string, std::string> std_by_id_;   // how a call of an identified library function is written, by the engine's spelling of its name
     std::map<std::string, Va> sanitized_va_;   // an identified function by its decorated name with every character that is no part of an identifier a `_`
     std::map<std::uint64_t, std::size_t> by_table_;
+    std::set<std::uint64_t> table_addresses_;   // every table of virtual functions the type information names (a store of one is how a constructor and a destructor are found)
     std::map<std::string, ir::SymP> global_syms_;
     std::map<std::string, Node*> globals_;
     std::vector<Node*> global_order_;
@@ -460,6 +469,7 @@ void Recoverer::load(const Classes& c) {
             Table tb;
             tb.offset = t.offset;
             tb.address = t.address;
+            table_addresses_.insert(t.address);
             tb.for_base = t.for_base;
             tb.slots.assign(t.slots.begin(), t.slots.end());
             cls.tables.push_back(std::move(tb));
@@ -958,6 +968,11 @@ Node* Recoverer::global_for(const std::string& name, const TypeP& type) {
     ir::FieldDecl f;
     f.sym = sym;
     f.type = t;
+    if (in_block(*va)) {   // (a place in the program's data block: named, at its offset, with the bytes the block starts with)
+        f.mods.push_back(std::format("at:{}:{:x}", block_sym_->name, *va - block_lo_));
+        global_order_.push_back(mk_.make(std::move(f)));
+        return mk_.name(sym, t);
+    }
     ir::Lit l;
     if (flt) {
         double d = 0;
@@ -976,6 +991,45 @@ Node* Recoverer::global_for(const std::string& name, const TypeP& type) {
     f.init = mk_.make(std::move(l), t);
     global_order_.push_back(mk_.make(std::move(f)));
     return mk_.name(sym, t);
+}
+
+Node* Recoverer::block_decl() {
+    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(block_hi_ - block_lo_), 0);
+    for (const formats::pe::Section& s : in_.image->sections()) {
+        const std::uint64_t at = base_ + s.virtual_address;
+        if (s.is_code() || at < block_lo_ || at >= block_hi_) continue;
+        const ByteView d = in_.image->section_data(s);
+        const std::size_t n = std::min<std::size_t>({d.size(), s.virtual_size, static_cast<std::size_t>(block_hi_ - at)});
+        std::memcpy(bytes.data() + (at - block_lo_), d.data(), n);
+    }
+    std::size_t words = (bytes.size() + 3) / 4, last = 0;
+    bytes.resize(words * 4, 0);
+    for (std::size_t w = 0; w < words; ++w)
+        if (bytes[w * 4] | bytes[w * 4 + 1] | bytes[w * 4 + 2] | bytes[w * 4 + 3]) last = w + 1;
+    const TypeP word = scalar_of(4, false);
+    ir::FieldDecl f;
+    f.sym = block_sym_;
+    f.type = ir::make_type(ir::ArrayType{.elem = word, .count = words});
+    ir::NewArray init;   // (the words the image gives; the rest, the zeros of the uninitialized data, the language's)
+    init.elem = word;
+    for (std::size_t w = 0; w < last; ++w) {
+        std::uint32_t v = 0;
+        std::memcpy(&v, bytes.data() + w * 4, 4);
+        init.init.push_back(mk_.lit(static_cast<std::int64_t>(v), word));
+    }
+    f.init = mk_.make(std::move(init), f.type);
+    f.mods.push_back(std::format("block:{:x}", block_lo_));
+    return mk_.make(std::move(f));
+}
+
+Node* Recoverer::block_place(std::uint64_t va, const TypeP& type) {
+    // the global at that address when there is one (&gXXXX), else the block's byte at that offset
+    const TypeP want = type ? type : ir::pointer_to(scalar_of(1, false));
+    if (const auto it = global_syms_.find(std::format("g{:x}", va)); it != global_syms_.end())
+        return mk_.cast(mk_.unary("&", mk_.name(it->second, it->second->type), ir::pointer_to(it->second->type)), want);
+    const TypeP byte = scalar_of(1, false);
+    Node* base = mk_.cast(mk_.name(block_sym_, block_sym_->type), ir::pointer_to(byte));
+    return mk_.cast(mk_.binary("+", base, mk_.lit(static_cast<std::int64_t>(va - block_lo_)), ir::pointer_to(byte)), want);
 }
 
 // A constant that is the address of a string in the image: the string.
@@ -3296,6 +3350,19 @@ Recovered Recoverer::layout_and_unit() {
         else if (library_function(f)) stats_.omitted.push_back(f.name + ": the runtime's (operator new and delete, printf's wrapper, a thunk to the library)");
         else stats_.omitted.push_back(f.name + ": the runtime's start-up code");
     }
+    // (an address in the program's data: the place in the block. Last, when every analysis that reads an address as the number it
+    // is has run -- a class's table, a frame's table of handlers; a class's table stays that number, as the class recovery left it)
+    if (block_hi_ != 0) {
+        const std::function<void(Node*&)> place = [&](Node*& n) {
+            if (n == nullptr) return;
+            ir::visit(*n, [&](auto& k) { k.each_child([&](Node*& child) { place(child); }); });
+            const auto* l = ir::get<ir::Lit>(n);
+            if (l == nullptr || (n->type && is_float(n->type)) || !(std::holds_alternative<std::int64_t>(l->value) || std::holds_alternative<std::uint64_t>(l->value))) return;
+            if (const auto v = int_of(n); v && in_block(static_cast<std::uint64_t>(*v)) && !table_addresses_.contains(static_cast<std::uint64_t>(*v)))
+                n = block_place(static_cast<std::uint64_t>(*v), n->type);
+        };
+        for (Node*& t : types) place(t);
+    }
     // (the globals the program written uses, in the order they were met)
     {
         std::set<std::string> used;
@@ -3305,6 +3372,8 @@ Recovered Recoverer::layout_and_unit() {
         std::vector<Node*> globals;
         for (Node* g : global_order_)
             if (used.contains(ir::get<ir::FieldDecl>(g)->sym->name)) globals.push_back(g);
+        if (block_sym_ != nullptr && (used.contains(block_sym_->name) || std::ranges::any_of(globals, [](Node* g) { return !ir::get<ir::FieldDecl>(g)->mods.empty(); })))
+            globals.insert(globals.begin(), block_decl());   // (the program's data block, before the globals that are places in it)
         types.insert(types.begin(), globals.begin(), globals.end());
         stats_.globals = globals.size();
     }
@@ -3346,6 +3415,15 @@ bool Recoverer::library_function(const Fn& f) const {
 Recovered Recoverer::run() {
     Recovered out;
     if (in_.image != nullptr) base_ = in_.image->header().image_base;
+    if (in_.image != nullptr && pointer_ == 4) {
+        for (const formats::pe::Section& s : in_.image->sections()) {
+            if (s.is_code() || s.name == ".rsrc" || s.name == ".reloc" || s.virtual_size == 0) continue;
+            const std::uint64_t at = base_ + s.virtual_address, end = at + s.virtual_size;
+            if (block_hi_ == 0 || at < block_lo_) block_lo_ = at;
+            block_hi_ = std::max(block_hi_, end);
+        }
+        if (block_hi_ != 0) block_sym_ = ir::make_sym(ir::SymKind::Global, "program_data", std::nullopt, true, ir::make_type(ir::ArrayType{.elem = scalar_of(4, false), .count = (block_hi_ - block_lo_ + 3) / 4}));
+    }
     if (in_.classes64 != nullptr) load(*in_.classes64);
     if (in_.classes86 != nullptr) load(*in_.classes86);
     if (classes_.empty() && in_.std_calls == nullptr && !in_.program) return out;
