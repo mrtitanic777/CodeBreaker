@@ -1050,6 +1050,8 @@ bool Decompiler::as_c_x86_cpp(AsCParts& p, const std::filesystem::path& module, 
         if (const auto at = raw_out.by_va.find(va + 2); at != raw_out.by_va.end())   // (`mov edi, edi` before the frame: the carve starts a second function there)
             if (const auto code = image.read_rva(static_cast<std::uint64_t>(va) - image.header().image_base, 2); code && (*code)[0] == 0x8B && (*code)[1] == 0xFF) library_c.insert(va + 2);
     }
+    std::map<Va, std::string> identified_names;
+    for (const auto& [va, what] : identified) identified_names[va] = what.name;
     const auto attempt = [&](bool by_name, bool c_library) {
         by_name_erased.clear();
         std::map<std::string, translate::ir::Node*> kept = trees;
@@ -1068,7 +1070,7 @@ bool Decompiler::as_c_x86_cpp(AsCParts& p, const std::filesystem::path& module, 
                     const auto named = identified.find(va);
                     names[va] = text::sanitize_identifier(named != identified.end() ? named->second.name : identified.at(va - 2).name);
                 }
-        return cpp_l2::recover({nullptr, &classes, &image, &names, &raw_out.by_va, &kept, by_name ? &std_calls : nullptr, arena_.get(), stem, &c_texts, true, &context_.environment->knowledge()});
+        return cpp_l2::recover({nullptr, &classes, &image, &names, &raw_out.by_va, &kept, by_name ? &std_calls : nullptr, arena_.get(), stem, &c_texts, true, &context_.environment->knowledge(), &identified_names});
     };
     cpp_l2::Recovered l2 = attempt(uses_std, !library_c.empty());
     if (uses_std && l2.stats.std_unwritten > 0) {
