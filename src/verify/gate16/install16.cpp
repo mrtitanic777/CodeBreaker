@@ -120,7 +120,7 @@ private:
     // Press `k` and wait for the page it leads to: the License page, or a wizard page ready for a key whose heading is not the one `k` was pressed
     // on; the same on two looks in a row (a second apart), then a second more. `at_most` is the limit, as in settle; a page not seen by then is
     // noted in the log and the run goes on, as the fixed waits would.
-    void step(std::string_view k, Next next, seconds at_most, std::string_view page) {
+    bool step(std::string_view k, Next next, seconds at_most, std::string_view page) {
         const std::optional<Picture> pre = last_;   // (the screen the key is pressed on)
         press(k);
         const milliseconds start = c_.clock();
@@ -133,12 +133,25 @@ private:
             const bool there = next == Next::License ? setup16::is_license(*now) : is_wizard_page_ready(*now) && !(pre && same_heading(*pre, *now));
             if (there && before && still(*before, *now)) {
                 nap(seconds(1));
-                return;
+                return true;
             }
             before = there ? now : std::nullopt;
         }
         out_.log.push_back(std::format("{:>6}s  wizard: the page after {} was not recognised in {}s",
                                        std::chrono::duration_cast<seconds>(c_.clock()).count(), page, at_most.count()));
+        return false;
+    }
+    // A step's page counted (Timing::wizard_pages): false when the run ends here, at the page asked for (PASS) or at one that did not come.
+    bool on(bool came, std::string_view after) {
+        if (t_.wizard_pages <= 0) return true;
+        if (!came) {
+            fail(Verdict::FailStuck, "wizard", std::format("page {} (the page after {}) did not come", pages_ + 1, after));
+            return false;
+        }
+        if (++pages_ < t_.wizard_pages) return true;
+        out_.verdict = Verdict::Pass;
+        stage_ends("wizard", std::format("page {} of the wizard (after {}): as far as asked", pages_, after));
+        return false;
     }
 
     void press(std::string_view k) { c_.key(k); }
@@ -194,8 +207,8 @@ private:
     }
 
     bool welcome();
-    void wizard(const Entries& entries);
-    void wizard_by_screen(const Entries& entries);
+    bool wizard(const Entries& entries);
+    bool wizard_by_screen(const Entries& entries);
     bool copy();
     bool put_in_fix_disk();
     bool restart_into_dos();
@@ -209,6 +222,7 @@ private:
     std::optional<Picture> last_;
     Outcome out_;
     bool concluded_ = false;
+    int pages_ = 0;   // the wizard's pages seen (Timing::wizard_pages)
 };
 
 // Setup's DOS part runs until the Welcome dialog shows; no key goes to it (it asks for none from a prepared disk).
@@ -236,7 +250,7 @@ bool Driver::welcome() {
 }
 
 // The wizard's pages, each answered as the first full install answered it (the wait after is that run's).
-void Driver::wizard(const Entries& entries) {
+bool Driver::wizard(const Entries& entries) {
     if (t_.recognise) return wizard_by_screen(entries);
     press("ret");                                  settle(seconds(60));    // Welcome: Continue
     press("alt-y");                                settle(seconds(90));    // License: Yes
@@ -256,31 +270,34 @@ void Driver::wizard(const Entries& entries) {
     press("alt-n");                                nap(seconds(2));        // Startup disk: No
     press("ret");                                  settle(seconds(30));    // Next
     stage_ends("wizard", "to Start Copying");
+    return true;
 }
 
 // The same keys, each when the page it is for is on the screen (Timing::recognise); the limits are the fixed waits' (the detection's longer: it was
 // a fixed wait of 240 s, and on the TCG interpreter takes longer).
-void Driver::wizard_by_screen(const Entries& entries) {
-    step("ret", Next::License, seconds(60), "the Welcome dialog");      // Welcome: Continue
-    step("alt-y", Next::Page, seconds(90), "the License page");         // License: Yes
-    step("ret", Next::Page, seconds(60), "the Setup Wizard page");      // Setup Wizard: Next
-    step("ret", Next::Page, seconds(90), "Choose Directory");           // Directory: Next
-    step("ret", Next::Page, seconds(60), "Setup Options");              // Setup options: Next
-    for (const std::string& group : entries.product_id_groups) {         // Product identification
+bool Driver::wizard_by_screen(const Entries& entries) {
+    if (!on(step("ret", Next::License, seconds(60), "the Welcome dialog"), "the Welcome dialog")) return false;          // Welcome: Continue
+    if (!on(step("alt-y", Next::Page, seconds(90), "the License page"), "the License page")) return false;               // License: Yes
+    if (!on(step("ret", Next::Page, seconds(60), "the Setup Wizard page"), "the Setup Wizard page")) return false;       // Setup Wizard: Next
+    if (!on(step("ret", Next::Page, seconds(90), "Choose Directory"), "Choose Directory")) return false;                 // Directory: Next
+    if (!on(step("ret", Next::Page, seconds(60), "Setup Options"), "Setup Options")) return false;                       // Setup options: Next
+    for (const std::string& group : entries.product_id_groups) {                                                          // Product identification
         type(group);
         nap(seconds(1));
     }
     nap(seconds(1));
-    step("ret", Next::Page, seconds(60), "Product Identification");     // Next
+    if (!on(step("ret", Next::Page, seconds(60), "Product Identification"), "Product Identification")) return false;     // Next
     type(entries.name);
     nap(seconds(1));
-    step("ret", Next::Page, seconds(60), "User Information");           // User information: Next
-    step("ret", Next::Page, seconds(600), "Analyzing Your Computer");   // Analyzing your computer: Next (the detection runs; Next is grey till it ends)
-    step("ret", Next::Page, seconds(60), "Windows Components");         // Windows components: Next
-    press("alt-n");                                                      // Startup disk: No
+    if (!on(step("ret", Next::Page, seconds(60), "User Information"), "User Information")) return false;                 // User information: Next
+    // Analyzing your computer: Next (the detection runs; Next is grey till it ends)
+    if (!on(step("ret", Next::Page, seconds(600), "Analyzing Your Computer"), "Analyzing Your Computer")) return false;
+    if (!on(step("ret", Next::Page, seconds(60), "Windows Components"), "Windows Components")) return false;             // Windows components: Next
+    press("alt-n");                                                                                                       // Startup disk: No
     nap(seconds(2));
-    step("ret", Next::Page, seconds(60), "Startup Disk");               // Next: Start Copying
+    if (!on(step("ret", Next::Page, seconds(60), "Startup Disk"), "Startup Disk")) return false;                         // Next: Start Copying
     stage_ends("wizard", "to Start Copying");
+    return true;
 }
 
 // Start Copying, and the copy: the Finish page is the screen that stops changing.
@@ -523,7 +540,7 @@ void Driver::windows() {
 Outcome Driver::run(const Entries& entries) {
     out_ = Outcome{};
     if (!welcome()) return out_;
-    wizard(entries);
+    if (!wizard(entries)) return out_;
     if (!copy()) return out_;
     if (t_.fix_preapplied) {
         if (!finish_preapplied()) return out_;
@@ -729,7 +746,7 @@ Outcome install(const setup16::Config& config, const setup16::Replace& replace, 
     MonitorConsole console(machine, std::string(tag));
     Outcome outcome = drive(console, floppy, timing, options.entries);
     outcome.screenshot = machine.screenshot();
-    if (fill && outcome.verdict == Verdict::Pass) {
+    if (fill && outcome.verdict == Verdict::Pass && timing.wizard_pages <= 0) {
         // The machine is stopped (nothing writes to the disk) and FIX95CPU's files are read back off the installed disk.
         try {
             machine.stop();

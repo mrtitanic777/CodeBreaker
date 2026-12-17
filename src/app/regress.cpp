@@ -198,12 +198,15 @@ Report run(Tier tier, const Services& s, const Options& o) {
     if (tier == Tier::Setup || tier == Tier::Install) own.insert(own.end(), setup_names().begin(), setup_names().end());
     for (const std::string& n : o.only)
         if (!in_list(own, n)) throw UsageError(std::format("--only {}: not a module of {}", n, word(tier)));
+    if (o.to_page < 0 || o.to_page > 10 || (o.to_page && tier != Tier::Install))
+        throw UsageError("--to-page is 1 to 10 (License 1 ... Start Copying 10), with install only");
     for (const std::string& n : o.from_c)
         if (!in_list(setup_names(), n) || tier == Tier::All15)
             throw UsageError(std::format("--c {}: not one of Setup's programs (SUWIN.EXE, SETUPX.DLL, ... ; setup and install only)", n));
 
     Report r;
     r.tier = tier;
+    if (o.to_page) r.notes.push_back(std::format("--to-page {}: each install ends at that page of Setup's wizard; a look, not the regression", o.to_page));
     const Clock::time_point start = Clock::now();
     if (const double free = s.free_gb ? s.free_gb() : 1e9; free < o.min_free_gb) {
         r.refused = std::format("{:.1f} GB free on the state drive, under the {:.0f} GB a run needs (the boots copy 650 MB each)", free, o.min_free_gb);
@@ -289,7 +292,7 @@ Report run(Tier tier, const Services& s, const Options& o) {
     // reuse: the same inputs as a run that passed with at least this many boots is a pass, and no machine starts
     stdfs::path record;
     std::size_t recorded_runs = 0;
-    if (o.reuse && s.inputs_key && !s.passed_dir.empty()) {
+    if (o.reuse && !o.to_page && s.inputs_key && !s.passed_dir.empty()) {
         const std::string key = s.inputs_key(tier, replace);
         if (!key.empty()) {
             record = s.passed_dir / std::format("{}-{}.txt", word(tier), key);
@@ -321,7 +324,7 @@ Report run(Tier tier, const Services& s, const Options& o) {
     for (std::size_t first = 0; first < tags.size(); first += o.vms) {
         std::vector<std::future<Boot>> batch;
         for (std::size_t i = first; i < std::min(tags.size(), first + o.vms); ++i) {
-            batch.push_back(std::async(std::launch::async, [&s, &replace, tag = tags[i], tier]() {
+            batch.push_back(std::async(std::launch::async, [&s, &replace, tag = tags[i], tier, to_page = o.to_page]() {
                 Boot b;
                 b.tag = tag;
                 const Clock::time_point t0 = Clock::now();
@@ -329,7 +332,7 @@ Report run(Tier tier, const Services& s, const Options& o) {
                     // (a boot's disk, CD and screenshots are named by its tag: two runs with one tag take turns)
                     const file_lock::FileLock machine = hold(s, "boot-" + tag, "its machine " + tag + " is in use");
                     if (tier == Tier::Install) {
-                        const install16::Outcome out = s.install(replace, tag);
+                        const install16::Outcome out = s.install(replace, tag, to_page);
                         b.verdict = std::string(install16::word(out.verdict));
                         b.pass = out.verdict == install16::Verdict::Pass;
                         b.screenshot = out.screenshot;
@@ -517,9 +520,10 @@ Services production_services(const config::Config& config) {
         }
         return crypto::to_hex(crypto::sha256(ByteView(reinterpret_cast<const std::uint8_t*>(text.data()), text.size())));
     };
-    s.install = [machine_config, fix95cpu, recognise, fix_cache](const setup16::Replace& replace, const std::string& tag) {
+    s.install = [machine_config, fix95cpu, recognise, fix_cache](const setup16::Replace& replace, const std::string& tag, int to_page) {
         install16::Options options;
-        options.timing.recognise = recognise;
+        options.timing.recognise = recognise || to_page > 0;   // (the pages are counted by what is on the screen)
+        options.timing.wizard_pages = to_page;
         options.fix_cache = fix_cache;
         return install16::install(machine_config(), replace, tag, fix95cpu, options);
     };
@@ -566,6 +570,7 @@ cli::Command command(const config::Config& config) {
                     cli::Option{"--vms", "", "boots at once, 1 to 3 (default 1)", cli::Arg::Value, "N"},
                     cli::Option{"--only", "", "rebuild only these modules, the rest stay the originals (a look, not the regression)", cli::Arg::Value, "NAME,..."},
                     cli::Option{"--keep-built", "", "keep the built images in this folder", cli::Arg::Value, "DIR"},
+                    cli::Option{"--to-page", "", "install: end each run at this page of Setup's wizard (License 1 ... Start Copying 10), PASS when it shows", cli::Arg::Value, "N"},
                     cli::Option{"--c", "", "setup, install: build these of Setup's programs from C, gated, as well as SETUP.EXE, W95INF16.DLL and SUEXPAND.DLL", cli::Arg::Value, "NAME,..."},
                     cli::Option{"--tag", "", "the name the boots' screenshots are filed under (default regress)", cli::Arg::Value, "TAG"},
                     cli::Option{"--reuse", "", "a pass without booting when every input is byte-identical to a run that passed (also the setting regress_reuse)"},
@@ -590,6 +595,7 @@ cli::Command command(const config::Config& config) {
         for (const std::string& list : args.values("only"))
             for (const std::string_view part : text::split_trim(list, ',')) o.only.push_back(text::upper(part));
         if (const auto v = args.value("keep-built")) o.keep_built = fs::from_text(*v);
+        if (const auto v = args.integer<int>("to-page")) o.to_page = *v;
         for (const std::string& list : args.values("c"))
             for (const std::string_view part : text::split_trim(list, ',')) o.from_c.push_back(text::upper(part));
         if (const auto v = args.value("tag")) o.tag = *v;

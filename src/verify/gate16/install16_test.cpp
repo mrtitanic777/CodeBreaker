@@ -89,7 +89,7 @@ Picture text_screen(unsigned lines, std::optional<Rgb> colour) {
 // the long copy, the restart into FIX95CPU's disk and the Windows that comes up after.
 class FakeSetup final : public Console {
 public:
-    enum class Ends { Desktop, PreApplied, FloppyBox, SetupFloppyAgain, FixError, StaysDos, CopyNeverEnds, WindowsErrorBox };
+    enum class Ends { Desktop, PreApplied, FloppyBox, SetupFloppyAgain, FixError, StaysDos, CopyNeverEnds, WindowsErrorBox, WizardStops };
     explicit FakeSetup(Ends ends) : ends_(ends) {}
 
     std::vector<std::string> keys;
@@ -155,6 +155,7 @@ private:
             // Start Copying 10. (Typed characters, and Alt-N's "No" on the Startup Disk page, leave the page where it is; a key while the
             // detection runs goes nowhere.)
             if (now_ < detecting_until_) break;
+            if (ends_ == Ends::WizardStops && page_ == 2) break;   // (the Setup Wizard page never goes on)
             if (k == "ret" || k == "alt-y") ++page_;
             if (page_ == 8 && k == "ret") detecting_until_ = now_ + std::chrono::seconds(120);
             if (page_ == 11) go(Phase::Copy);
@@ -430,4 +431,24 @@ CB_TEST("verify.gate16.install16.the_wizard_waits_for_each_page", [] {
     const Outcome o = drive(machine, "fix95cpu.ima");
     CB_CHECK_EQ(std::string(word(o.verdict)), "PASS");
     for (const std::string& line : o.log) CB_CHECK(line.find("not recognised") == std::string::npos);
+});
+
+// Timing::wizard_pages: the run ends at that page of the wizard with PASS, or at the first page that does not come with FAIL(stuck).
+CB_TEST("verify.gate16.install16.the_run_can_end_at_a_page_of_the_wizard", [] {
+    Timing t;
+    t.wizard_pages = 3;   // License 1, Setup Wizard 2, Choose Directory 3
+    FakeSetup machine(FakeSetup::Ends::Desktop);
+    const Outcome o = drive(machine, "fix95cpu.ima", t);
+    CB_CHECK_EQ(std::string(word(o.verdict)), "PASS");
+    CB_CHECK_EQ(o.stage, "wizard");
+    CB_CHECK(machine.keys == (std::vector<std::string>{"ret", "alt-y", "ret"}));
+    CB_CHECK(o.log.back().find("page 3 of the wizard (after the Setup Wizard page)") != std::string::npos);
+    CB_CHECK(machine.commands.empty());   // (no floppy, no copy)
+
+    FakeSetup stops(FakeSetup::Ends::WizardStops);
+    t.wizard_pages = 5;
+    const Outcome f = drive(stops, "fix95cpu.ima", t);
+    CB_CHECK_EQ(std::string(word(f.verdict)), "FAIL(stuck)");
+    CB_CHECK_EQ(f.stage, "wizard");
+    CB_CHECK(f.log.back().find("page 3 (the page after the Setup Wizard page) did not come") != std::string::npos);
 });
