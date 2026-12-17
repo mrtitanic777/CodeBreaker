@@ -77,10 +77,11 @@ for f in $(printf '%s\n' "$sources" | grep -E '\.(c|cc|cpp|cxx)$' | grep '^src/'
 done
 [ -z "$objs" ] && exit 0
 log=build/prepush.log
-# Other sessions build in the same folder, so it is rarely idle: build only these objects, and when another build holds a file
+# Other sessions build in the same folder, so it is rarely idle: build only these objects (through cmake --build, which waits for
+# the folder's lock: src/build_lock.cmake), and when another build holds a file
 # (LNK1104, C1083 on a compiler-generated file) build again -- ninja keeps what finished, so each try gets further.
 tries=0
-until cmd //c "call tools\\vcvars.cmd >nul && ninja -C build -j 8 -k 0 $objs" > "$log" 2>&1; do
+until cmd //c "call tools\\vcvars.cmd >nul && cmake --build build -j 8 -- -k 0 $objs" > "$log" 2>&1; do
     tries=$((tries + 1))
     grep -q "LNK1104\|cannot open compiler generated file\|Permission denied" "$log" || break
     [ $tries -ge 20 ] && { note "build/ stayed locked by another build through 20 tries: the compile step is skipped"; exit 0; }
