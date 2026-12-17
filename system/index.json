@@ -11,6 +11,8 @@
       "dependencies": [],
       "usedBy": [
         "Core.dll",
+        "Formats.NE.dll",
+        "Formats.PE.dll",
         "CodeBreaker.lib"
       ],
       "exports": [
@@ -61,26 +63,36 @@
         {
           "name": "CbPlatform_UnloadModule",
           "ordinal": 12
+        },
+        {
+          "name": "CbPlatform_GetProgramFolder",
+          "ordinal": 13
+        },
+        {
+          "name": "CbPlatform_FindFiles",
+          "ordinal": 14
         }
       ],
-      "files": 8,
-      "lines": 491,
-      "publicHeaderLines": 110,
-      "largestFile": "src/Windows/WindowsFile.cpp",
-      "largestFileLines": 121,
-      "longestFunction": "CbPlatform_OpenFile",
-      "longestFunctionLines": 16
+      "files": 9,
+      "lines": 628,
+      "publicHeaderLines": 122,
+      "largestFile": "tests/PlatformTest.cpp",
+      "largestFileLines": 128,
+      "longestFunction": "CbPlatform_FindFiles",
+      "longestFunctionLines": 23
     },
     {
       "binary": "Core.dll",
       "folder": "Kernel/Core",
       "layer": "core",
       "kind": "dll",
-      "description": "The kernel: the object manager, handles with reference counts, and the namespace (\\Drivers, \\Modules, \\ObjectTypes, \\Subsystems).",
+      "description": "The kernel: the object manager, handles with reference counts, the namespace (\\Drivers, \\Modules, \\ObjectTypes, \\Subsystems), and the driver model that opens files as modules.",
       "dependencies": [
         "Platform.dll"
       ],
       "usedBy": [
+        "Formats.NE.dll",
+        "Formats.PE.dll",
         "CodeBreaker.lib"
       ],
       "exports": [
@@ -135,22 +147,100 @@
         {
           "name": "CbCore_EnumerateDirectory",
           "ordinal": 13
+        },
+        {
+          "name": "CbCore_RegisterDriver",
+          "ordinal": 14
+        },
+        {
+          "name": "CbCore_LoadDriver",
+          "ordinal": 15
+        },
+        {
+          "name": "CbCore_OpenImage",
+          "ordinal": 16
+        },
+        {
+          "name": "CbCore_QueryImage",
+          "ordinal": 17
+        },
+        {
+          "name": "CbCore_EnumerateSections",
+          "ordinal": 18
+        },
+        {
+          "name": "CbCore_ReadImage",
+          "ordinal": 19
+        },
+        {
+          "name": "CbCore_EnumerateFunctions",
+          "ordinal": 20
         }
       ],
-      "files": 13,
-      "lines": 933,
-      "publicHeaderLines": 78,
+      "files": 23,
+      "lines": 1619,
+      "publicHeaderLines": 190,
       "largestFile": "src/ObjectManager.cpp",
       "largestFileLines": 280,
-      "longestFunction": "TestCreateOpenClose",
-      "longestFunctionLines": 31
+      "longestFunction": "TestOpenImage",
+      "longestFunctionLines": 40
+    },
+    {
+      "binary": "Formats.NE.dll",
+      "folder": "Drivers/Formats.NE",
+      "layer": "driver",
+      "kind": "dll",
+      "description": "The New Executable (NE) format driver: 16-bit Windows programs and DLLs. Reads the header, the segment table, the name tables and the entry table; answers Core's requests for an NE file's segments, bytes and exported functions.",
+      "dependencies": [
+        "Core.dll",
+        "Platform.dll"
+      ],
+      "usedBy": [],
+      "exports": [
+        {
+          "name": "CbFormatsNe_DriverEntry",
+          "ordinal": 1
+        }
+      ],
+      "files": 6,
+      "lines": 589,
+      "publicHeaderLines": 15,
+      "largestFile": "src/NeImage.cpp",
+      "largestFileLines": 173,
+      "longestFunction": "MakeNeFile",
+      "longestFunctionLines": 46
+    },
+    {
+      "binary": "Formats.PE.dll",
+      "folder": "Drivers/Formats.PE",
+      "layer": "driver",
+      "kind": "dll",
+      "description": "The Portable Executable (PE) format driver: 32- and 64-bit Windows programs and DLLs. Reads the COFF and optional headers, the section table and the export directory; answers Core's requests for a PE file's sections, bytes and exported functions.",
+      "dependencies": [
+        "Core.dll",
+        "Platform.dll"
+      ],
+      "usedBy": [],
+      "exports": [
+        {
+          "name": "CbFormatsPe_DriverEntry",
+          "ordinal": 1
+        }
+      ],
+      "files": 6,
+      "lines": 607,
+      "publicHeaderLines": 15,
+      "largestFile": "tests/PeTest.cpp",
+      "largestFileLines": 179,
+      "longestFunction": "MakePeFile",
+      "longestFunctionLines": 51
     },
     {
       "binary": "CodeBreaker.lib",
       "folder": "Sdk/CodeBreaker",
       "layer": "sdk",
       "kind": "lib",
-      "description": "The SDK library and its header CodeBreaker.h: what every program and shell links. Starts and stops the system and walks the namespace, over Core's exports.",
+      "description": "The SDK library and its header CodeBreaker.h: what every program and shell links. Starts and stops the system (loading the drivers beside the program), names statuses and walks the namespace, over Core's exports.",
       "dependencies": [
         "Core.dll",
         "Platform.dll"
@@ -170,14 +260,17 @@
         },
         {
           "name": "CbSdk_WalkNamespace"
+        },
+        {
+          "name": "CbSdk_LoadDrivers"
         }
       ],
-      "files": 4,
-      "lines": 188,
-      "publicHeaderLines": 25,
-      "largestFile": "src/NamespaceWalk.cpp",
-      "largestFileLines": 79,
-      "longestFunction": "Visit",
+      "files": 5,
+      "lines": 250,
+      "publicHeaderLines": 30,
+      "largestFile": "tests/SdkTest.cpp",
+      "largestFileLines": 83,
+      "longestFunction": "CbSdk_LoadDrivers",
       "longestFunctionLines": 25
     },
     {
@@ -191,13 +284,13 @@
       ],
       "usedBy": [],
       "exports": [],
-      "files": 4,
-      "lines": 173,
+      "files": 6,
+      "lines": 296,
       "publicHeaderLines": 0,
       "largestFile": "src/Shell.cpp",
-      "largestFileLines": 94,
-      "longestFunction": "main",
-      "longestFunctionLines": 24
+      "largestFileLines": 103,
+      "longestFunction": "ShowImage",
+      "longestFunctionLines": 32
     },
     {
       "binary": "RuleCheck.exe",
@@ -218,8 +311,8 @@
     }
   ],
   "totals": {
-    "components": 5,
-    "lines": 4256,
-    "exports": 29
+    "components": 7,
+    "lines": 6460,
+    "exports": 41
   }
 }

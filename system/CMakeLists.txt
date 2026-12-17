@@ -35,5 +35,7 @@ endif()
 # The layers, lowest first.
 add_subdirectory(Kernel/Platform)
 add_subdirectory(Kernel/Core)
+add_subdirectory(Drivers/Formats.NE)
+add_subdirectory(Drivers/Formats.PE)
 add_subdirectory(Sdk/CodeBreaker)
 add_subdirectory(Shells/CodeBreaker)

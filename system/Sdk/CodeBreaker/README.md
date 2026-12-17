@@ -11,7 +11,8 @@ program that includes `CodeBreaker.h` has the whole public API and links only `C
 
 | Export | Does |
 |---|---|
-| `CbSdk_Start`, `CbSdk_Stop` | start and stop the system (Core's object manager) |
+| `CbSdk_Start`, `CbSdk_Stop` | start and stop the system (Core's object manager and the drivers beside the program) |
+| `CbSdk_LoadDrivers` | load every `Formats.*.dll` in a folder |
 | `CbSdk_GetStatusName` | a status code's name, for messages |
 | `CbSdk_WalkNamespace` | visits an object and everything under it, depth first, in name order |
 

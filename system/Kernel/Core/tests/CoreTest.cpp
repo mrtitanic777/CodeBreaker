@@ -130,12 +130,15 @@ void TestTypesAndShutdown() {
 
 }  // namespace
 
+int RunDriverTests();  // DriverTest.cpp
+
 int main() {
     TestStartAndVersion();
     TestStandardNamespace();
     TestCreateOpenClose();
     TestReferenceChain();
     TestTypesAndShutdown();
+    failures += RunDriverTests();
     if (failures != 0) {
         std::fprintf(stderr, "%d checks failed\n", failures);
         return 1;

@@ -67,6 +67,23 @@ void TestModule() {
     EXPECT(CbPlatform_GetModuleSymbol(module, "NoSuchExport", &address) == CB_STATUS_SYMBOL_NOT_FOUND);
     EXPECT(CbPlatform_UnloadModule(module) == CB_STATUS_SUCCESS);
 }
+
+void TestFolders() {
+    char folder[1024];
+    size_t required = 0;
+    EXPECT(CbPlatform_GetProgramFolder(folder, sizeof folder, &required) == CB_STATUS_SUCCESS);
+    EXPECT(required == std::strlen(folder) + 1 && required > 3);
+    EXPECT(CbPlatform_GetProgramFolder(folder, 2, &required) == CB_STATUS_BUFFER_TOO_SMALL);
+    char name[256];
+    EXPECT(CbPlatform_FindFiles(folder, "Platform.*", 0, name, sizeof name, &required) == CB_STATUS_SUCCESS);
+    EXPECT(std::strncmp(name, "Platform.", 9) == 0);
+    EXPECT(CbPlatform_FindFiles(folder, "NoSuchFile*.dll", 0, name, sizeof name, &required) ==
+           CB_STATUS_NO_MORE_ENTRIES);
+    const std::string tests = std::string(CB_TEST_SOURCE_DIR) + "/tests";
+    EXPECT(CbPlatform_FindFiles(tests.c_str(), "*.cpp", 0, name, sizeof name, &required) == CB_STATUS_SUCCESS);
+    EXPECT(std::strcmp(name, "PlatformTest.cpp") == 0);
+    EXPECT(CbPlatform_FindFiles(tests.c_str(), "*.cpp", 1, name, sizeof name, &required) == CB_STATUS_NO_MORE_ENTRIES);
+}
 #else
 void TestFile() {
     CbPlatformFileHandle file = nullptr;
@@ -85,6 +102,13 @@ void TestModule() {
     EXPECT(CbPlatform_GetModuleSymbol(module, "x", &address) == CB_STATUS_NOT_IMPLEMENTED);
     EXPECT(CbPlatform_UnloadModule(module) == CB_STATUS_NOT_IMPLEMENTED);
 }
+
+void TestFolders() {
+    char text[8];
+    size_t required = 0;
+    EXPECT(CbPlatform_GetProgramFolder(text, sizeof text, &required) == CB_STATUS_NOT_IMPLEMENTED);
+    EXPECT(CbPlatform_FindFiles(".", "*", 0, text, sizeof text, &required) == CB_STATUS_NOT_IMPLEMENTED);
+}
 #endif
 
 }  // namespace
@@ -94,6 +118,7 @@ int main() {
     TestTime();
     TestFile();
     TestModule();
+    TestFolders();
     if (failures != 0) {
         std::fprintf(stderr, "%d checks failed\n", failures);
         return 1;

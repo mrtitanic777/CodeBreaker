@@ -17,6 +17,8 @@
     { "name": "CbPlatform_CloseFile", "ordinal": 9 },
     { "name": "CbPlatform_LoadModule", "ordinal": 10 },
     { "name": "CbPlatform_GetModuleSymbol", "ordinal": 11 },
-    { "name": "CbPlatform_UnloadModule", "ordinal": 12 }
+    { "name": "CbPlatform_UnloadModule", "ordinal": 12 },
+    { "name": "CbPlatform_GetProgramFolder", "ordinal": 13 },
+    { "name": "CbPlatform_FindFiles", "ordinal": 14 }
   ]
 }

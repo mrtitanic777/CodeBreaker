@@ -22,6 +22,7 @@ It also owns the two headers every layer shares:
 | `CbPlatform_DebugPrint` | a line to the debugger and standard error |
 | `CbPlatform_OpenFile`, `GetFileSize`, `ReadFile`, `CloseFile` | read a file by UTF-8 path, at any offset |
 | `CbPlatform_LoadModule`, `GetModuleSymbol`, `UnloadModule` | load a DLL and find its exports (drivers) |
+| `CbPlatform_GetProgramFolder`, `FindFiles` | where the program is, and the files in a folder (finding drivers) |
 
 The ordinals are in `component.json`.
 

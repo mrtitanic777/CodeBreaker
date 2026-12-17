@@ -45,6 +45,15 @@ CB_API CbStatus CB_CALL CbPlatform_LoadModule(const char* path, CbPlatformModule
 CB_API CbStatus CB_CALL CbPlatform_GetModuleSymbol(CbPlatformModuleHandle module, const char* name, void** address);
 CB_API CbStatus CB_CALL CbPlatform_UnloadModule(CbPlatformModuleHandle module);
 
+/* The folder of the running program, UTF-8, without a trailing separator. `required` gets the size the path needs
+   with its terminator; CB_STATUS_BUFFER_TOO_SMALL when `capacity` is less. */
+CB_API CbStatus CB_CALL CbPlatform_GetProgramFolder(char* path, size_t capacity, size_t* required);
+
+/* The `index`-th file (from 0, in name order) in `folder` matching `pattern` ('*' and '?' wildcards); its name only.
+   CB_STATUS_NO_MORE_ENTRIES past the last; `required` as above. */
+CB_API CbStatus CB_CALL CbPlatform_FindFiles(const char* folder, const char* pattern, uint32_t index, char* name,
+                                             size_t capacity, size_t* required);
+
 CB_EXTERN_C_END
 
 #endif /* CB_PLATFORM_H */

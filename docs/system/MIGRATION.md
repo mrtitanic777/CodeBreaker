@@ -11,9 +11,9 @@ C ABI at its edges (rule 4).
 | Step | Moves | Component(s) | Done when |
 |---|---|---|---|
 | 0 | the skeletons | `Platform.dll`, `Core.dll`, `CodeBreaker.lib`, `CodeBreaker.exe`, `RuleCheck` | built with MSVC, clang and GCC, checked, tested (2026-12-17) |
-| 1 | the driver model | `Core.dll` | Core loads a driver through `CbPlatform_LoadModule`, calls its `DriverEntry`, routes `Probe`, `OpenImage`, `ListSections`, `ReadBytes`, `ListFunctions` and `Close`; `\Drivers\<name>` objects; a test driver in Core's tests |
-| 2 | **NE** | `Formats.NE.dll` | `CodeBreaker open <file>` and `CodeBreaker namespace \Modules` show an NE module's segments, entry points and exports as `src/` reports them, on every NE file in `src/formats/testdata` and the Win95 corpus |
-| 3 | **PE** | `Formats.PE.dll` | the same for PE: sections, imports, exports, resources, the functions `pe_functions` finds |
+| 1 | the driver model | `Core.dll` | Core loads a driver through `CbPlatform_LoadModule`, calls its `DriverEntry`, routes `Probe`, `OpenImage`, `ListSections`, `ReadBytes`, `ListFunctions` and `Close`; `\Drivers\<name>` objects; a test driver in Core's tests (done 2026-12-17: `CbDriver.h`, `CbCore_LoadDriver` / `OpenImage` / ..., `CodeBreaker drivers` and `open`) |
+| 2 | **NE** | `Formats.NE.dll` | `CodeBreaker open <file>` and `CodeBreaker namespace \Modules` show an NE module's segments, entry points and exports as `src/` reports them, on every NE file in `src/formats/testdata` and the Win95 corpus (started 2026-12-17: header, segments, entry table, both name tables; still to come: relocations, imports, resources, Windows 1.x boot images, the corpus comparison) |
+| 3 | **PE** | `Formats.PE.dll` | the same for PE: sections, imports, exports, resources, the functions `pe_functions` finds (started 2026-12-17: PE32 and PE32+ headers, sections, exports without forwarders, the entry point; still to come: imports, resources, `pe_functions`, the corpus comparison) |
 | 4 | **the x86 decompiler** | `Decompiler.x86.dll`, `Language.L2.dll`, `Language.C.dll` | a function of an NE or PE module decompiles to L2 as `\Modules\<name>\Functions\<VA>\Body`, and to C text the same as `src/` writes, on the decompile golden tests |
 | 5+ | the rest, a lane at a time | see the map | each lane's own golden and behaviour tests pass from `system/` |
 

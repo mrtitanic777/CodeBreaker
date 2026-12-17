@@ -23,9 +23,11 @@ function(cb_read_manifest out_prefix)
   set(${out_prefix}_dependencies "${dependencies}" PARENT_SCOPE)
 endfunction()
 
-# The .def file of a DLL: every export at its registered ordinal.
+# The .def file of a DLL: every export at its registered ordinal. LIBRARY names the file with its extension: a
+# name with a dot in it (Formats.NE) would otherwise be taken as the whole file name, and the loader would look for
+# a file called Formats.NE.
 function(cb_write_def_file json name out_file)
-  set(text "LIBRARY ${name}\nEXPORTS\n")
+  set(text "LIBRARY \"${name}.dll\"\nEXPORTS\n")
   string(JSON count LENGTH "${json}" exports)
   if(count GREATER 0)
     math(EXPR last "${count} - 1")
