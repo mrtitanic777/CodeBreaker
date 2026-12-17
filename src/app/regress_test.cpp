@@ -26,6 +26,7 @@ struct RegressFake {
     std::atomic<int> at_once{0}, most_at_once{0};
     std::vector<std::string> built_names;
     std::vector<bool> all_assembly_seen;
+    int last_to_page = -1;
     setup16::Verdict boot_verdict = setup16::Verdict::Pass;
     std::string fail_to_link;
     double free = 100;
@@ -68,9 +69,10 @@ struct RegressFake {
             --at_once;
             return setup16::Outcome{boot_verdict, dir.path() / (tag + ".png")};
         };
-        s.install = [this](const setup16::Replace& replace, const std::string& tag) {
+        s.install = [this](const setup16::Replace& replace, const std::string& tag, int to_page) {
             CB_CHECK_EQ(replace.size(), std::size_t{22});   // (all of ours: the 15 of MINI.CAB and Setup's seven)
             ++installs;
+            last_to_page = to_page;
             install16::Outcome o;
             o.verdict = install_verdict;
             o.stage = "windows";
@@ -177,6 +179,15 @@ CB_TEST("app.regress.setup_builds_the_proved_programs_from_c_and_c_adds_more", [
     CB_CHECK(has(more.text(), "(with the gate): SUWIN.EXE, SUEXPAND.DLL, W95INF16.DLL, SETUP.EXE"));
     CB_CHECK_THROWS_AS(UsageError, run(Tier::Setup, f.services(), {.from_c = {"USER.EXE"}}));
     CB_CHECK_THROWS_AS(UsageError, run(Tier::All15, f.services(), {.from_c = {"SETUP.EXE"}}));
+});
+
+CB_TEST("app.regress.to_page_ends_each_install_at_a_page_of_the_wizard", [] {
+    RegressFake f;
+    const Report r = run(Tier::Install, f.services(), {.runs = 1, .to_page = 4});
+    CB_CHECK_EQ(f.last_to_page, 4);
+    CB_CHECK(has(r.text(), "--to-page 4: each install ends at that page"));
+    CB_CHECK_THROWS_AS(UsageError, run(Tier::Setup, f.services(), {.to_page = 4}));
+    CB_CHECK_THROWS_AS(UsageError, run(Tier::Install, f.services(), {.to_page = 11}));
 });
 
 CB_TEST("app.regress.keep_built_keeps_the_images", [] {

@@ -118,6 +118,9 @@ struct Options {
     // Setup's programs to build from C, gated as MINI.CAB's are, instead of all assembly (setup and install): the way to win their C
     // back a module at a time
     std::vector<std::string> from_c;
+    // install: end each run as Setup's wizard shows this page past the Welcome dialog (install16::Timing::wizard_pages; License is 1, Start
+    // Copying 10); 0 is the whole install. A look, not the regression: no pass is written down for reuse.
+    int to_page = 0;
     double min_free_gb = 30;
     std::string tag = "regress";
     std::filesystem::path cases;           // slow: the cases file
@@ -140,7 +143,7 @@ struct Services {
     // Boot Setup with these files in place of its own, and press Continue.
     std::function<setup16::Outcome(const setup16::Replace& replace, const std::string& tag)> boot;
     // install: boot Setup with these files in place of its own, and drive it to the desktop (FIX95CPU's disk and all).
-    std::function<install16::Outcome(const setup16::Replace& replace, const std::string& tag)> install;
+    std::function<install16::Outcome(const setup16::Replace& replace, const std::string& tag, int to_page)> install;
     // The machine the boots run on, as the report's note says it ("machine: whpx, the throwaway disk unsynced"); empty: no note.
     std::string machine;
     // Free space of the drive the state folder is on, in GB.

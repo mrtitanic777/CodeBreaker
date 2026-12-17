@@ -118,6 +118,11 @@ struct Timing {
     // Off by default. On, FIX95CPU's files are already among those Setup installs (install() puts them on the CD): no disk goes in the floppy drive,
     // Finish restarts the machine from the hard disk, and the FIX95CPU stage does not exist.
     bool fix_preapplied = false;
+    // 0: the whole install. N > 0 (with recognise): the run ends as Setup's wizard shows its Nth page past the Welcome dialog -- the License page
+    // is 1, then the Setup Wizard 2, Choose Directory 3, Setup Options 4, Product Identification 5, User Information 6, Analyzing Your Computer 7,
+    // Windows Components 8, Startup Disk 9, Start Copying 10 -- with PASS; the first page that does not come is FAIL(stuck) there. A look at
+    // Setup's wizard in minutes, for bisecting a module that breaks it (a failing whole install waits out every page and takes half an hour).
+    int wizard_pages = 0;
     std::string cd_path = "d:\\win95";                          // where Windows has the Setup CD (Setup's DOS part had it as X:)
     std::chrono::seconds everything_at_most{150 * 60};
 };
