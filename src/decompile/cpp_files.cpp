@@ -86,6 +86,10 @@ std::vector<std::pair<std::string, std::string>> by_class(std::string_view text,
             continue;
         }
         if (layout.globals_first != 0 && n >= layout.globals_first && n <= layout.globals_last) {
+            if (at(n).starts_with("#define ")) {   // (a global that is a place in the program's data block: its name, in the header alone)
+                (header += at(n)) += '\n';
+                continue;
+            }
             const auto [decl, def] = declared_and_defined(at(n));
             header += decl + "\n";
             data += def + "\n";

@@ -860,6 +860,26 @@ void Writer::write_function(Node* node) {
 
 void Writer::write_global(Node* node) {
     const auto& f = *ir::get<ir::FieldDecl>(node);
+    for (const std::string& m : f.mods) {
+        if (!m.starts_with("at:") || !f.sym) continue;
+        // ("at:BLOCK:OFFSET": a global that is a place in the program's data block -- its name stands for the object there)
+        const std::size_t colon = m.find(':', 3);
+        const std::string block = m.substr(3, colon - 3), offset = m.substr(colon + 1);
+        line("#define " + f.sym->name + " (*(" + type_text(f.type) + " *)((unsigned char *)" + block + " + 0x" + offset + "))");
+        return;
+    }
+    if (const auto* words = ir::get<ir::NewArray>(f.init); words != nullptr && !c_mode_ && std::ranges::any_of(f.mods, [](const std::string& m) { return m.starts_with("block:"); })) {
+        // (the program's data block: the words the image starts it with, on one line; the rest zero)
+        std::string list;
+        list.reserve(words->init.size() * 11);
+        for (Node* w : words->init) {
+            const auto* l = ir::get<ir::Lit>(w);
+            const std::uint64_t v = l == nullptr ? 0 : std::holds_alternative<std::int64_t>(l->value) ? static_cast<std::uint64_t>(std::get<std::int64_t>(l->value)) : std::get<std::uint64_t>(l->value);
+            list += (list.empty() ? "" : ",") + std::format("{:#x}", v);
+        }
+        line(std::string(c_unit_ ? "extern " + std::string(1, '"') + "C" + std::string(1, '"') + " " : "") + decl(f.type, f.sym->name) + " = {" + list + "};");
+        return;
+    }
     std::string text = std::string(c_unit_ && !c_mode_ ? "extern " + std::string(1, '"') + "C" + std::string(1, '"') + " " : (c_mode_ ? "extern " : "static ")) + decl(f.type, f.sym ? f.sym->name : "g");
     if (f.init != nullptr && !c_mode_) {
         if (const auto* words = ir::get<ir::NewArray>(f.init); words != nullptr && is_vector_array(f.type)) {   // (a vector register's constant: its bytes as 8-byte words, the first the lowest)
@@ -2237,6 +2257,7 @@ Output Writer::run() {
     }
     c_unit_ = !moved_.empty() || !raw_.empty();
     line("// A C++ program recovered from its binary: the classes from its run-time type information, their members from the code.");
+    line("#include <cctype>");   // (toupper, isdigit ...: the library functions the writer leaves undeclared, as it does printf)
     line("#include <cstddef>");
     line("#include <cstdint>");
     line("#include <cstdio>");
