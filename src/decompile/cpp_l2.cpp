@@ -790,6 +790,13 @@ void Recoverer::assign_roles() {
     std::set<Va> dtors;
     for (const Fn& f : fns_)
         if (f.role == Role::Wrapper) dtors.insert(*f.real_dtor);
+    // (what some call gives more than its object: a destructor is given its object alone -- BassMusicInterface's constructor at 0x4fb4d0,
+    // which returns nothing the engine sees, is called with its window by CustomBassMusicInterface's and by SexyAppBase)
+    std::set<Va> given_more;
+    for (const Fn& f : fns_)
+        for (const Node* n : ir::walk(f.tree))
+            if (const auto* c = ir::get<ir::Call>(n); c != nullptr && c->args.size() >= 2)
+                if (const auto v = callee(c->target)) given_more.insert(*v);
     for (Fn& f : fns_) {
         if (f.stores.empty() || (f.role != Role::Free && !(f.role == Role::Virtual))) continue;
         // an inlined wrapper: a virtual function with stores and the flag test is the destructor itself
@@ -843,7 +850,7 @@ void Recoverer::assign_roles() {
                     if (self == nullptr || !self->sym || is_name(e, self->sym->name)) returns_this = true;
                 }
             f.cls = last;
-            f.role = returns_this || reads_more ? Role::Ctor : Role::Dtor;   // (one given more than its object is built from it: a constructor whose return the engine did not see)
+            f.role = returns_this || reads_more || given_more.contains(f.va) ? Role::Ctor : Role::Dtor;   // (one given more than its object is built from it: a constructor whose return the engine did not see)
             if (f.role == Role::Dtor) f.cls = first;
         }
     }
