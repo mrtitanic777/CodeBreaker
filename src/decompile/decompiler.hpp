@@ -278,7 +278,7 @@ public:
     // The version of what makes decompiled C, as other caches key on it: the revision, the program, its languages.
     struct Generation {
         int revision = kRevision;
-        std::string program;     // the program's identity (name, size, date)
+        std::string program;     // the program's identity by its code (base::cache::program_id): a relink of the same code is the same
         std::string languages;   // the language files' (CB_LANGUAGES_DIR does not change it: a comparison run shares it)
     };
     Generation generation() const;

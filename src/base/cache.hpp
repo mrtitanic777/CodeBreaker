@@ -115,6 +115,12 @@ std::string tool_id(const std::filesystem::path& tool);
 // A folder of files a tool reads, by each file's name, size and modification time.
 std::string folder_id(const std::filesystem::path& folder);
 
+// What identifies a program by what it does: its name and the digest of its bytes with the stamps a link writes left out
+// (a PE's link time and checksum, and its debug directory's times and PDB signature). A program linked again from the
+// same objects has the same id, whenever it was linked; a change to any code or data in it is another id. The digest
+// is remembered for the process by (path, size, modification time). A file that is no PE is taken by all its bytes.
+std::string program_id(const std::filesystem::path& tool);
+
 // ---- configuration and kinds ---------------------------------------------------------------------------------
 
 enum class Scope { State, Shared };
