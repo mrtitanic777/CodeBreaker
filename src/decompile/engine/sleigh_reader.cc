@@ -288,7 +288,13 @@ Reader::Reader(const std::filesystem::path& sla, const std::vector<std::pair<std
     impl_->trans = std::make_unique<Translator>(&impl_->window, &impl_->context);
     try {
         std::istringstream name("<sleigh>" + sla.generic_string() + "</sleigh>");
-        ghidra::Element* root = impl_->store.parseDocument(name)->getRoot();
+        ghidra::Element* root = nullptr;
+        {
+            // (the decompiler's XML parser keeps its state in globals: two readers made at once on two threads corrupted each other)
+            static std::mutex xml;
+            std::lock_guard<std::mutex> hold(xml);
+            root = impl_->store.parseDocument(name)->getRoot();
+        }
         impl_->store.registerTag(root);
         impl_->trans->initialize(impl_->store);
         for (const auto& [variable, value] : context) impl_->context.setVariableDefault(variable, static_cast<ghidra::uintm>(value));

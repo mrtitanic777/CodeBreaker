@@ -87,8 +87,8 @@ CB_TEST("source.ne_writer.the_program_builds_back_the_same_and_the_source_is_wha
     CB_CHECK(r.same);
     CB_CHECK(r.image.has_value());
     CB_CHECK_EQ(r.instructions, 2242u);
-    CB_CHECK_EQ(r.raw, 98u);
-    CB_CHECK_EQ(r.rounds, 2u);
+    CB_CHECK_EQ(r.raw, 85u);
+    CB_CHECK_EQ(r.rounds, 1u);
     CB_CHECK(r.source == dir.path() / "lzexpand.dll.asm");
     CB_CHECK(!said.empty());
     CB_CHECK(fs::read_file(*r.image) == fs::read_file(lzexpand()));
@@ -145,7 +145,7 @@ CB_TEST("source.ne_writer.the_command_prints_what_was_done_and_exits_by_whether_
     lines.clear();
     const std::vector<std::string> args = {fs::to_text(lzexpand()), "--keep-stub", "--out", fs::to_text(dir.path() / "o")};
     CB_CHECK_EQ(command(args, env, say), 0);
-    CB_CHECK(lines.back().find("lzexpand.dll: 2242 instructions, 98 (4%) written as bytes; 2 rounds; builds back THE SAME") != std::string::npos);
+    CB_CHECK(lines.back().find("lzexpand.dll: 2242 instructions, 85 (3%) written as bytes; 1 round; builds back THE SAME") != std::string::npos);
     CB_CHECK(std::filesystem::is_regular_file(dir.path() / "o" / "lzexpand.dll.asm"));
     // with no --out the folder is <state>/ne_source/<name>
     CB_CHECK_EQ(command(std::vector<std::string>{fs::to_text(lzexpand())}, env, say), 0);

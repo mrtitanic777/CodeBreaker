@@ -1,8 +1,10 @@
-// core/capstone_api.hpp -- the Capstone disassembler's C API, called through the prebuilt capstone.dll.
+// core/capstone_api.hpp -- the Capstone disassembler's C API: x86 answered by CodeBreaker's own disassembler, the other architectures
+// (PowerPC, ARM, AArch64) by the prebuilt capstone.dll until they are moved the same way.
 //
-// `cb::disasm::capstone::api()` loads capstone.dll (beside the executable, see dynlib.hpp) on first use and
-// returns a table of typed function pointers; the types come from the real <capstone/capstone.h>
-// (src/third_party/include, Capstone 5.0.7). Includes the Capstone headers: for the disassembly wrapper in
+// `cb::disasm::capstone::api()` returns a table of typed function pointers; the types come from the real <capstone/capstone.h>
+// (src/third_party/include, Capstone 5.0.7). x86 is read by the SLEIGH reader printing as Capstone does
+// (decompile/capstone_x86_provider.hpp installs it: the programs' main() does); before that, and with CB_X86_CAPSTONE set, x86 is
+// capstone.dll's too, which is loaded (beside the executable, see dynlib.hpp) on first use. Includes the Capstone headers: for the disassembly wrapper in
 // analyze or decompile only, never for a module's public header.
 //
 //     const auto& cs = cb::disasm::capstone::api();
@@ -18,6 +20,8 @@
 #pragma warning(pop)
 #endif
 
+#include <cstddef>
+#include <cstdint>
 #include <string>
 #include <string_view>
 
@@ -37,7 +41,21 @@ struct Api {
 #undef CB_X
 };
 
-// The loaded library's function table; loads capstone.dll on the first call. Throws NotFoundError if the DLL or
+// x86 from CodeBreaker's own disassembler, installed from above (core does not know the decompiler): decode one instruction into
+// `insn` (its detail too when `detail`), as Capstone fills it; the names of Capstone's numbers; every register an instruction reads and
+// writes. `ready` says whether the description for 16, 32 or 64 bits can be read.
+struct X86Provider {
+    bool (*ready)(unsigned bits) = nullptr;
+    bool (*decode)(unsigned bits, bool detail, const std::uint8_t* code, std::size_t size, std::uint64_t address, cs_insn* insn) = nullptr;
+    const char* (*register_name)(unsigned bits, unsigned id) = nullptr;
+    const char* (*instruction_name)(unsigned id) = nullptr;
+    void (*registers_accessed)(const cs_detail& detail, std::uint16_t* read, std::uint8_t* read_count, std::uint16_t* written,
+                               std::uint8_t* written_count) = nullptr;
+};
+// From then on, an x86 handle opened (cs_open) without CB_X86_CAPSTONE reads with `provider`.
+void install_x86(const X86Provider& provider);
+
+// The function table (x86 by the provider once installed); loads capstone.dll on the first call. Throws NotFoundError if the DLL or
 // one of the functions is missing. Thread-safe.
 const Api& api();
 const DynLib& library();

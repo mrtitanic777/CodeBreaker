@@ -101,6 +101,7 @@ Set them the same way in the runs you compare.
 | `CB_WCC` | text | Set to exe: run the real wcc.exe / wcc386.exe instead of CodeBreaker's own compiler |
 | `CB_WLINK` | text | Set to exe: run the real wlink.exe instead of CodeBreaker's own linker |
 | `CB_X360_CONVERTED` | path | XAM's own modules, recompiled: the dashboard's SystemUpdate/converted folder (Xbox 360 recompile tests) *(tests)* |
+| `CB_X86_CAPSTONE` | flag | Read x86 instructions with capstone.dll instead of CodeBreaker's own disassembler (the Capstone API's callers, core/capstone_api) |
 | `CB_XAM_OVERLAY_ENDIAN` | number | Game runtime: byte order of the XAM overlay texture (0 or 1) *(game runtime)* |
 | `CB_XAM_OVERLAY_LINEAR` | flag | Game runtime: the XAM overlay texture is linear, not tiled *(game runtime)* |
 | `CFG_NOCAP` | flag | Early C: no cap on the size of recovered structures |

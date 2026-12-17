@@ -136,8 +136,8 @@ CB_TEST("source.dos_writer.io_sys_is_four_programs_and_without_tools_none_of_the
     std::vector<std::string> stems;
     for (const Part& part : r.parts) stems.push_back(part.name);
     CB_CHECK((stems == std::vector<std::string>{"msload", "msdos", "sysinit", "exepack"}));
-    CB_CHECK_EQ(r.instructions, 47882u);
-    CB_CHECK_EQ(r.data, 101517u);
+    CB_CHECK_EQ(r.instructions, 47860u);   // (packed data read as code where it decodes: a lock on a register destination is no instruction)
+    CB_CHECK_EQ(r.data, 101559u);
     CB_CHECK_EQ(r.sources.size(), 4u);
     CB_CHECK_EQ(r.notes.size(), 4u);
     CB_CHECK(!r.functions.empty());   // (the sweep judges a kernel by its parts' functions)
@@ -262,7 +262,7 @@ CB_TEST("source.dos_writer.a_driver_with_a_vxd_is_put_together_as_the_original_i
     CB_CHECK_EQ(r.kind, "driver+vxd");
     CB_CHECK(asked == dir.path() / "vxd");
     CB_CHECK_EQ(r.instructions, 7136u);
-    CB_CHECK_EQ(r.raw, 132u);
+    CB_CHECK_EQ(r.raw, 128u);
     CB_CHECK_EQ(r.data, 38379u);
     CB_CHECK_EQ(r.parts.size(), 2u);
     CB_CHECK(r.parts[0].name == "drvspace" && r.parts[0].same && r.parts[1].name == "vxd");

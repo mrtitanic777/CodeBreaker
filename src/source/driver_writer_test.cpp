@@ -258,7 +258,7 @@ CB_TEST("source.driver_writer.the_vxd_behind_a_real_mode_driver_is_written_as_th
     CB_CHECK_EQ(file.parts.size(), 2u);
     CB_CHECK(file.parts[0].same && file.parts[1].name == "vxd" && file.parts[1].same);
     CB_CHECK_EQ(file.instructions, 7136u);
-    CB_CHECK_EQ(file.raw, 132u);
+    CB_CHECK_EQ(file.raw, 128u);
     CB_CHECK_EQ(file.data, 38379u);
     CB_CHECK(!file.same && file.equivalent);
     CB_CHECK(file.file.has_value());
