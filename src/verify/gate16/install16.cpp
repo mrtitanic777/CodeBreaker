@@ -128,6 +128,7 @@ private:
         std::optional<Picture> before;
         int text_looks = 0;
         std::optional<milliseconds> box_since;
+        const bool from_wizard = pre && is_wizard_page_ready(*pre);
         while (c_.clock() - start < limit) {
             nap(seconds(1));
             const std::optional<Picture>& now = look();
@@ -142,8 +143,9 @@ private:
             }
             // A box in front of the wizard that stays a minute is one Setup waits on (its "Setup Detection Warning"): no page comes either.
             // Windows' "Application Error" box (a General Protection Fault): the program is gone, and its box is system-modal, so the wizard's
-            // title bar stays navy behind it
-            if (is_fault_box(*now)) {
+            // title bar stays navy behind it. Only from a wizard page: before the wizard, Setup's backdrop (navy, dithered) behind its "preparing
+            // the Setup Wizard" box has runs as long as the fault box's frame
+            if (from_wizard && is_fault_box(*now)) {
                 out_.log.push_back(std::format("{:>6}s  wizard: an Application Error box after {}",
                                                std::chrono::duration_cast<seconds>(c_.clock()).count(), page));
                 return false;

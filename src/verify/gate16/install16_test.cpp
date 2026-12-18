@@ -130,6 +130,7 @@ private:
     milliseconds now_{0}, since_{0};   // the clock; when the phase began
     unsigned page_ = 0;                // the wizard's page; the FIX95CPU disk's screen
     milliseconds detecting_until_{0};  // the hardware detection (Next greyed on the Analyzing page) runs until then
+    milliseconds preparing_until_{0};  // Setup's "preparing the Setup Wizard" box over its navy backdrop, before the License page
     unsigned looks_ = 0;
     bool fix_in_ = false;
     bool reset_ = false;
@@ -162,8 +163,9 @@ private:
             if (k == "ret" || k == "alt-y") ++page_;
             if (page_ == 8 && k == "ret") detecting_until_ = now_ + std::chrono::seconds(120);
             if (page_ == 8 && ends_ == Ends::DetectionQuits) back_in_dos_ = true;   // (Setup quits to its DOS prompt in the detection)
-            if (page_ == 8 && ends_ == Ends::DetectionWarns) warning_ = true;
-            if (page_ == 8 && ends_ == Ends::DetectionFaults) faulted_ = true;      // (SUWIN's General Protection Fault in the detection)        // (Setup's "Setup Detection Warning" box, waiting)
+            if (page_ == 8 && ends_ == Ends::DetectionWarns) warning_ = true;   // (Setup's "Setup Detection Warning" box, waiting)
+            if (page_ == 8 && ends_ == Ends::DetectionFaults) faulted_ = true;      // (SUWIN's General Protection Fault in the detection)
+            if (page_ == 1 && k == "ret") preparing_until_ = now_ + std::chrono::seconds(5);
             if (page_ == 11) go(Phase::Copy);
             break;
         case Phase::Finish:
@@ -201,6 +203,8 @@ private:
                 return p;
             }
             if (page_ == 0) return in_phase() < std::chrono::seconds(60) ? welcome() : page(0);
+            // (the backdrop's navy has runs as long as the Application Error box's frame: no fault before the wizard)
+            if (page_ == 1 && now_ < preparing_until_) return solid(640, 480, Rgb{0, 0, 168});
             if (page_ == 1) return solid(640, 480, kGrey);   // the License page: its grey at the three points
             if (now_ < detecting_until_) return wizard_page(7, false);
             return wizard_page(page_, true);
