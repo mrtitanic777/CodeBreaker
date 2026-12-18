@@ -286,6 +286,182 @@ bool may_leave(const ghidra::Constructor* ct) {
     return false;
 }
 
+// Whether a constructor's text, operands or p-code use where the instruction is (inst_start, inst_next, inst_next2, a flow's
+// destination or reference): what at() reads of it then differs from address to address.
+bool expression_reads_where(const ghidra::PatternExpression* e, const ghidra::Constructor* ct, int depth);
+
+bool operand_reads_where(const ghidra::OperandSymbol* op, const ghidra::Constructor* ct, int depth) {
+    const ghidra::TripleSymbol* triple = op->getDefiningSymbol();
+    if (triple != nullptr) {
+        switch (triple->getType()) {
+            case ghidra::SleighSymbol::start_symbol:
+            case ghidra::SleighSymbol::end_symbol:
+            case ghidra::SleighSymbol::next2_symbol:
+            case ghidra::SleighSymbol::flowdest_symbol:
+            case ghidra::SleighSymbol::flowref_symbol: return true;
+            default: return false;   // (a subtable: its constructor is looked at where the parse tree has it)
+        }
+    }
+    return expression_reads_where(op->getDefiningExpression(), ct, depth + 1);
+}
+
+bool expression_reads_where(const ghidra::PatternExpression* e, const ghidra::Constructor* ct, int depth) {
+    if (e == nullptr) return false;
+    if (depth > 64) return true;   // (deeper than any description writes: say yes, the safe answer)
+    if (dynamic_cast<const ghidra::StartInstructionValue*>(e) != nullptr || dynamic_cast<const ghidra::EndInstructionValue*>(e) != nullptr ||
+        dynamic_cast<const ghidra::Next2InstructionValue*>(e) != nullptr)
+        return true;
+    if (const auto* b = dynamic_cast<const ghidra::BinaryExpression*>(e))
+        return expression_reads_where(b->getLeft(), ct, depth + 1) || expression_reads_where(b->getRight(), ct, depth + 1);
+    if (const auto* u = dynamic_cast<const ghidra::UnaryExpression*>(e)) return expression_reads_where(u->getUnary(), ct, depth + 1);
+    if (const auto* o = dynamic_cast<const ghidra::OperandValue*>(e))
+        return o->getIndex() < ct->getNumOperands() ? operand_reads_where(ct->getOperand(o->getIndex()), ct, depth + 1) : true;
+    return false;
+}
+
+bool constant_is_where(const ghidra::ConstTpl& c) {
+    switch (c.getType()) {
+        case ghidra::ConstTpl::j_start:
+        case ghidra::ConstTpl::j_next:
+        case ghidra::ConstTpl::j_next2:
+        case ghidra::ConstTpl::j_flowref:
+        case ghidra::ConstTpl::j_flowref_size:
+        case ghidra::ConstTpl::j_flowdest:
+        case ghidra::ConstTpl::j_flowdest_size: return true;
+        default: return false;
+    }
+}
+
+bool varnode_is_where(const ghidra::VarnodeTpl* v) {
+    return v != nullptr && (constant_is_where(v->getSpace()) || constant_is_where(v->getOffset()) || constant_is_where(v->getSize()));
+}
+
+bool reads_where(const ghidra::Constructor* ct) {
+    for (ghidra::int4 i = 0; i < ct->getNumOperands(); ++i)
+        if (operand_reads_where(ct->getOperand(i), ct, 0)) return true;
+    const ghidra::ConstructTpl* t = ct->getTempl();
+    if (t == nullptr) return false;
+    for (const ghidra::OpTpl* op : t->getOpvec()) {
+        if (varnode_is_where(op->getOut())) return true;
+        for (ghidra::int4 i = 0; i < op->numInput(); ++i)
+            if (varnode_is_where(op->getIn(i))) return true;
+    }
+    if (const ghidra::HandleTpl* r = t->getResult()) {
+        for (const ghidra::ConstTpl* c : {&r->getSpace(), &r->getSize(), &r->getPtrSpace(), &r->getPtrOffset(), &r->getPtrSize(), &r->getTempSpace(), &r->getTempOffset()})
+            if (constant_is_where(*c)) return true;
+    }
+    return false;
+}
+
+// What at() keeps of the instructions it read whose reading does not depend on where they are: a trie over their bytes, a root per
+// context. The decoder reads the bytes from the first, each read decided by those before it, so the bytes it looked at decide what
+// it read (x86's WAIT looks at the byte after it, an FNSTSW making it FSTSW): walking the bytes from a root stops at the one
+// instruction they begin with, or at the first byte no kept instruction had.
+class Kept {
+public:
+    struct Read {
+        std::uint8_t length = 0;
+        decompile::sleigh::Flow flow = decompile::sleigh::Flow::Next;
+        std::optional<std::uint64_t> target;
+        std::string mnemonic, operands;
+    };
+
+    // The instruction kept for the bytes `code` (`size` of them) in the context `context`, or null.
+    const Read* find(const ghidra::uintm* context, std::size_t words, const std::uint8_t* code, std::size_t size) const {
+        std::uint32_t node = 0;
+        if (!root(context, words, node)) return nullptr;
+        for (std::size_t i = 0; i < size; ++i) {
+            node = child(node, code[i]);
+            if (node == 0) return nullptr;
+            if (const std::int32_t r = read_of_[node]; r >= 0) return &reads_[static_cast<std::size_t>(r)];
+        }
+        return nullptr;
+    }
+
+    // Keeps `read` for the `reach` bytes at `code` (all the bytes its reading looked at).
+    void keep(const ghidra::uintm* context, std::size_t words, const std::uint8_t* code, std::size_t reach, Read read) {
+        if (reads_.size() >= kMaxReads) clear();   // (a bound on memory: start again)
+        std::uint32_t node = 0;
+        if (!root(context, words, node)) {
+            node = new_node();
+            roots_.emplace_back(std::vector<ghidra::uintm>(context, context + words), node);
+        }
+        for (std::size_t i = 0; i < reach; ++i) {
+            std::uint32_t next = child(node, code[i]);
+            if (next == 0) {
+                next = new_node();
+                add_child(node, code[i], next);
+            }
+            node = next;
+            if (read_of_[node] >= 0) return;   // (a shorter instruction is kept for these bytes: it is the one they read as)
+        }
+        read_of_[node] = static_cast<std::int32_t>(reads_.size());
+        reads_.push_back(std::move(read));
+    }
+
+    void clear() {
+        reads_.clear();
+        read_of_.assign(1, -1);
+        roots_.clear();
+        std::fill(slots_.begin(), slots_.end(), Slot{});
+        used_ = 0;
+    }
+
+private:
+    static constexpr std::size_t kMaxReads = 1u << 21;
+    struct Slot {
+        std::uint64_t key = 0;   // node << 8 | byte, plus 1 (0: empty)
+        std::uint32_t child = 0;
+    };
+
+    bool root(const ghidra::uintm* context, std::size_t words, std::uint32_t& node) const {
+        for (const auto& [ctx, r] : roots_)
+            if (ctx.size() == words && std::equal(ctx.begin(), ctx.end(), context)) {
+                node = r;
+                return true;
+            }
+        return false;
+    }
+    std::uint32_t new_node() {
+        read_of_.push_back(-1);
+        return static_cast<std::uint32_t>(read_of_.size() - 1);
+    }
+    static std::size_t hash(std::uint64_t key) { return static_cast<std::size_t>((key * 0x9E3779B97F4A7C15ull) >> 20); }
+    std::uint32_t child(std::uint32_t node, std::uint8_t byte) const {
+        if (slots_.empty()) return 0;
+        const std::uint64_t key = ((static_cast<std::uint64_t>(node) << 8) | byte) + 1;
+        const std::size_t mask = slots_.size() - 1;
+        for (std::size_t i = hash(key) & mask;; i = (i + 1) & mask) {
+            if (slots_[i].key == key) return slots_[i].child;
+            if (slots_[i].key == 0) return 0;
+        }
+    }
+    void add_child(std::uint32_t node, std::uint8_t byte, std::uint32_t next) {
+        if ((used_ + 1) * 2 > slots_.size()) grow();
+        const std::uint64_t key = ((static_cast<std::uint64_t>(node) << 8) | byte) + 1;
+        place(key, next);
+        ++used_;
+    }
+    void place(std::uint64_t key, std::uint32_t next) {
+        const std::size_t mask = slots_.size() - 1;
+        std::size_t i = hash(key) & mask;
+        while (slots_[i].key != 0) i = (i + 1) & mask;
+        slots_[i] = Slot{key, next};
+    }
+    void grow() {
+        std::vector<Slot> old = std::move(slots_);
+        slots_.assign(old.empty() ? 1u << 16 : old.size() * 2, Slot{});
+        for (const Slot& s : old)
+            if (s.key != 0) place(s.key, s.child);
+    }
+
+    std::vector<Read> reads_;
+    std::vector<std::int32_t> read_of_ = std::vector<std::int32_t>(1, -1);   // per node: its read, or -1 (node 0 is no node)
+    std::vector<std::pair<std::vector<ghidra::uintm>, std::uint32_t>> roots_;
+    std::vector<Slot> slots_;
+    std::size_t used_ = 0;
+};
+
 void initialize_once() {
     static std::once_flag once;
     std::call_once(once, [] {
@@ -308,6 +484,28 @@ struct Reader::Impl {
     ghidra::DocumentStorage store;
     mutable std::mutex lock;   // (a translator keeps state between instructions: one read at a time)
     std::vector<std::vector<std::int8_t>> leaves;   // may_leave, kept per constructor: by its table's id and its own (-1: not yet known)
+    std::vector<std::vector<std::int8_t>> wheres;   // reads_where, kept the same way
+    Kept kept;
+
+    // Whether what at() reads of the instruction parsed at `walker` is the same wherever it is: no constructor of its tree reads where.
+    bool anywhere(ghidra::ParserWalker& walker) {
+        const ghidra::Constructor* ct = walker.getConstructor();
+        const std::size_t table = ct->getParent()->getId(), id = ct->getId();
+        if (table >= wheres.size()) wheres.resize(table + 1);
+        std::vector<std::int8_t>& row = wheres[table];
+        if (id >= row.size()) row.resize(static_cast<std::size_t>(ct->getParent()->getNumConstructors()), -1);
+        if (row[id] < 0) row[id] = reads_where(ct) ? 1 : 0;
+        if (row[id] != 0) return false;
+        for (ghidra::int4 i = 0; i < ct->getNumOperands(); ++i) {
+            const ghidra::TripleSymbol* sym = ct->getOperand(i)->getDefiningSymbol();
+            if (sym == nullptr || sym->getType() != ghidra::SleighSymbol::subtable_symbol) continue;
+            walker.pushOperand(i);
+            const bool same = anywhere(walker);
+            walker.popOperand();
+            if (!same) return false;
+        }
+        return true;
+    }
 
     // Whether the instruction parsed at `walker` falls through with no p-code made: no constructor of its parse tree can take control
     // anywhere (most instructions: making their p-code to find that out was a third of a disassembler's time).
@@ -373,6 +571,19 @@ Instruction Reader::at(const std::uint8_t* code, std::size_t size, std::uint64_t
     Text text;
     try {
         const ghidra::Address addr(space, address * unit);
+        // (read before, here or anywhere, in this context: answered from what was kept)
+        const ghidra::uintm* context = impl_->context.getContext(addr);
+        const std::size_t words = static_cast<std::size_t>(impl_->context.getContextSize());
+        if (const Kept::Read* k = impl_->kept.find(context, words, here.data(), have)) {
+            ins.length = k->length;
+            if (part == Part::Length) return ins;
+            ins.mnemonic = k->mnemonic;
+            ins.operands = k->operands;
+            if (part == Part::Text) return ins;
+            ins.flow = k->flow;
+            ins.target = k->target;
+            return ins;
+        }
         if (impl_->trans->staleParse(addr, here.data())) impl_->trans->forgetParses();   // (other bytes than the kept parse was made of)
         if (part == Part::Length) {
             ins.length = static_cast<std::size_t>(impl_->trans->instructionLength(addr));
@@ -385,20 +596,36 @@ Instruction Reader::at(const std::uint8_t* code, std::size_t size, std::uint64_t
         if (part == Part::Text) return ins;
         // (what the p-code would say, without making it, when nothing in the instruction can take control: not when it changes the
         // context for the instructions after it -- the p-code path applies that -- nor at an address the processor cannot start one)
-        if (ghidra::ParserContext* pos = impl_->trans->disassembled(addr);
-            !pos->hasCommits() && pos->getDelaySlot() == 0 && at % std::max<std::uint64_t>(impl_->trans->getAlignment(), 1) == 0) {
+        ghidra::ParserContext* pos = impl_->trans->disassembled(addr);
+        const bool plain = !pos->hasCommits() && pos->getDelaySlot() == 0 && at % std::max<std::uint64_t>(impl_->trans->getAlignment(), 1) == 0;
+        bool through = false, anywhere = false;
+        if (plain) {
             ghidra::ParserWalker walker(pos);
             walker.baseState();
-            if (impl_->falls_through(walker)) return ins;
+            through = impl_->falls_through(walker);
+            walker.baseState();
+            anywhere = impl_->anywhere(walker);
         }
-        FlowOf flow(address, address + ins.length / unit, unit);
-        impl_->trans->oneInstruction(flow, addr);
-        ins.flow = flow.result();
-        ins.target = flow.target;
+        if (!through) {
+            FlowOf flow(address, address + ins.length / unit, unit);
+            impl_->trans->oneInstruction(flow, addr);
+            ins.flow = flow.result();
+            ins.target = flow.target;
+        }
+        // (kept under every byte its reading looked at: its own, and any after them a decision read -- all of them bytes of the
+        // buffer, not the zeros a parse loads past its end)
+        const std::size_t reach = std::max<std::size_t>(static_cast<std::size_t>(pos->getReach()), ins.length);
+        if (anywhere && reach <= have)
+            impl_->kept.keep(context, words, here.data(), reach, Kept::Read{static_cast<std::uint8_t>(ins.length), ins.flow, ins.target, ins.mnemonic, ins.operands});
     } catch (const ghidra::LowlevelError&) {
         return Instruction{address};
     }
     return ins;
+}
+
+void Reader::drop_kept() const {
+    std::lock_guard hold(impl_->lock);
+    impl_->kept.clear();
 }
 
 std::size_t Reader::alignment() const { return static_cast<std::size_t>(impl_->trans->getAlignment()); }

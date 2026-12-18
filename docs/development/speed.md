@@ -202,6 +202,20 @@ was made from is gone (a parse keeps its bytes: `Sleigh::staleParse`). `Reader::
 (A and B run alternately on the same machine; other sessions' builds make any one run noisy, so the pairs are what to compare.)
 Zydis, for the same work (decode and text): 6.2-9.4 M insn/s; decode alone 14-23 M insn/s.
 
+**Done (round 2): the reader keeps what it read.** 72% of the instructions of the three 64-bit DLLs repeat bytes read before. `at()`
+keeps each instruction whose reading does not depend on where it is (no constructor of its tree reads `inst_start`, `inst_next`
+or a flow's destination in its operands, text or p-code: so not a relative branch, a call or a RIP-relative operand), under its
+bytes and the context, in a trie a root per context; the same bytes are then answered from it. The key is every byte the decoder
+looked at, not only the instruction's own: x86's `9B` is WAIT alone and the first byte of FSTSW before an FNSTSW, so its reading
+looks at the byte after it. A parse counts how far its reads reached (`ParserContext::getReach`); a pattern block reads whole words
+but counts only the bytes its mask compares. `Reader::drop_kept` forgets it all, and `x86prof` drops it before each pass, so the
+numbers are of reading, with hits only from repeats inside the 2 MB:
+
+| | before both rounds | after round 1 | after round 2 |
+|---|---:|---:|---:|
+| 64-bit, `at()` | 0.58-0.66 M insn/s | 1.93-1.98 | 2.99 (about 5x) |
+| 32-bit, `at()` | 0.62-0.71 M insn/s | 2.41-2.62 | 3.82-4.24 (about 6x) |
+
 A bug found on the way: an instruction longer than the 16 bytes a parse loads (`67` x13 then `68` and an imm32) took its last bytes
 from whatever memory followed the parse's buffer, so the same bytes read differently from run to run. The buffer now has 8 zero bytes
 after it (a decision may read a token that starts in the instruction and ends past it), and an instruction longer than 16 bytes is

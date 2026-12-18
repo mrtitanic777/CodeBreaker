@@ -467,7 +467,7 @@ bool PatternBlock::isInstructionMatch(ParserWalker &walker) const
   if (nonzerosize<=0) return (nonzerosize==0);
   int4 off = offset;
   for(int4 i=0;i<maskvec.size();++i) {
-    uintm data = walker.getInstructionBytes(off,sizeof(uintm));
+    uintm data = walker.getInstructionBytesMasked(off,sizeof(uintm),maskvec[i]);
     if ((maskvec[i] & data)!=valvec[i]) return false;
     off += sizeof(uintm);
   }

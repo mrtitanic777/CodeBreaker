@@ -114,6 +114,7 @@ private:
   /// Buffer of bytes in the instruction stream, and 8 zero bytes after them: a decision reads a token that starts in the bytes
   /// loaded and may end past them (deterministically zero, where it read whatever followed the buffer)
   uint1 buf[MAX_INSTRUCTION_LEN + 8] = {};
+  mutable int4 reach = 0;		///< The furthest byte of \e buf read, plus one (getReach)
   uintm *context;			///< Pointer to local context
   int4 contextsize;			///< Number of entries in local context array
   ContextCache *contcache;   		///< Interface for getting/setting context
@@ -141,6 +142,11 @@ public:
   void addCommit(TripleSymbol *sym,int4 num,uintm mask,bool flow,ConstructState *point);	///< Add a formal SLEIGH context change command
   void clearCommits(void) { contextcommit.clear(); }			///< Clear all context commits
   bool hasCommits(void) const { return !contextcommit.empty(); }	///< Whether the instruction slates any context change
+  /// CodeBreaker: how far into the instruction stream reads of it reached since the parse began (its bytes decide what was read
+  /// of them: the same first getReach() bytes read the same, past the instruction's own end too -- x86's WAIT looks at the next byte)
+  int4 getReach(void) const { return reach; }
+  void clearReach(void) { reach = 0; }		///< Start counting the bytes read again
+  void noteReach(int4 end) const { if (end > reach) reach = end; }	///< Count the bytes before \e end as read
   void applyCommits(void);						///< Apply any pending commits to the context cache
   const Address &getAddr(void) const { return addr; }			///< Get the starting address of the current instruction
   const Address &getNaddr(void) const { return naddr; }			///< Get the address of the next instruction
@@ -150,6 +156,7 @@ public:
   AddrSpace *getCurSpace(void) const { return addr.getSpace(); }	///< Get the address space of the current instruction
   AddrSpace *getConstSpace(void) const { return const_space; }		///< Get the address space for constants
   uintm getInstructionBytes(int4 byteoff,int4 numbytes,uint4 off) const;	///< Get the specified instruction bytes
+  uintm peekInstructionBytes(int4 byteoff,int4 numbytes,uint4 off) const;	///< The same, not counted as read (getReach)
   uintm getContextBytes(int4 byteoff,int4 numbytes) const;		///< Get bytes from the local context
   uintm getInstructionBits(int4 startbit,int4 size,uint4 off) const;	///< Get the specific range of bits from the instruction stream
   uintm getContextBits(int4 startbit,int4 size) const;			///< Get the specific range of bits from the local context
@@ -207,6 +214,16 @@ public:
   /// \param byteoff is an offset from the starting point associated with the constructor
   /// \param numbytes is the number of bytes to pack
   /// \return the packed instruction bytes in big endian encoding
+  /// CodeBreaker: the bytes, as getInstructionBytes reads them, with only those of \e mask (its high byte the first) counted as read
+  /// (a pattern reads whole words and compares some of their bytes: the others decide nothing)
+  uintm getInstructionBytesMasked(int4 byteoff,int4 numbytes,uintm mask) const {
+    uintm res = const_context->peekInstructionBytes(byteoff,numbytes,point->offset);
+    for(int4 k=numbytes-1;k>=0;--k)
+      if (((mask >> (8*(numbytes-1-k))) & 0xff) != 0) {
+        const_context->noteReach((int4)point->offset + byteoff + k + 1);
+        break;
+      }
+    return res; }
   uintm getInstructionBytes(int4 byteoff,int4 numbytes) const {
     return const_context->getInstructionBytes(byteoff,numbytes,point->offset); }
 

@@ -640,6 +640,7 @@ void Sleigh::resolve(ParserContext &pos) const
 
 {
   loader->loadFill(pos.getBuffer(),16,pos.getAddr());
+  pos.clearReach();
   ParserWalkerChange walker(&pos);
   pos.deallocateState(walker);	// Clear the previous resolve and initialize the walker
   Constructor *ct,*subct;

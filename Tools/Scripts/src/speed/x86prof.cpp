@@ -155,6 +155,9 @@ int main(int argc, char** argv) {
 #endif
 
     auto walk = [&](std::size_t& count) {
+#ifndef X86PROF_BASE
+        reader.drop_kept();   // (each pass reads cold: what the reader keeps of a pass before would make it a measure of remembering)
+#endif
         for (const Chunk& c : chunks) {
             // (a copy per pass: a new buffer, so no parse is kept from the pass before -- cold, as Compare3 measures)
             const std::vector<std::uint8_t> copy = c.bytes;

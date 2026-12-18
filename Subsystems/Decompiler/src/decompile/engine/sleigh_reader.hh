@@ -167,6 +167,10 @@ public:
     // length alone: a sweep that only steps from instruction to instruction).
     enum class Part { All, Text, Length };
     Instruction at(const std::uint8_t* code, std::size_t size, std::uint64_t base, std::uint64_t address, Part part = Part::All) const;
+    // at() keeps what it read of an instruction whose text and flow do not depend on where it is, by its bytes and context, and
+    // answers the same bytes again from that (most of real code: 72% of the instructions of three Windows DLLs repeat bytes read
+    // before). drop_kept() forgets it all: a benchmark that measures reading, not remembering, drops it between passes.
+    void drop_kept() const;
     // The smallest step the processor's instructions take (its alignment), in bytes.
     std::size_t alignment() const;
     // Whether what an instruction sets in the context for the instructions after it (ARM's BLX switching the target to Thumb, a

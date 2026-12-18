@@ -109,7 +109,8 @@ const Address &ParserContext::getN2addr(void) const
 /// \param size is the number of bytes to pack
 /// \param off is the number of bytes in the instruction already read
 /// \return the packed bytes from the instruction
-uintm ParserContext::getInstructionBytes(int4 bytestart,int4 size,uint4 off) const
+/// CodeBreaker: as getInstructionBytes, without counting the bytes as read (getReach)
+uintm ParserContext::peekInstructionBytes(int4 bytestart,int4 size,uint4 off) const
 
 {
   off += bytestart;
@@ -121,6 +122,14 @@ uintm ParserContext::getInstructionBytes(int4 bytestart,int4 size,uint4 off) con
     res <<= 8;
     res |= ptr[i];
   }
+  return res;
+}
+
+uintm ParserContext::getInstructionBytes(int4 bytestart,int4 size,uint4 off) const
+
+{
+  uintm res = peekInstructionBytes(bytestart,size,off);
+  noteReach((int4)(off + bytestart) + size);
   return res;
 }
 
@@ -138,6 +147,7 @@ uintm ParserContext::getInstructionBits(int4 startbit,int4 size,uint4 off) const
   const uint1 *ptr = buf + off;
   startbit = startbit % 8;
   int4 bytesize = (startbit+size-1)/8 + 1;
+  if ((int4)off + bytesize > reach) reach = (int4)off + bytesize;
   uintm res = 0;
   for(int4 i=0;i<bytesize;++i) {
     res <<= 8;
