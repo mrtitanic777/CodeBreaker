@@ -335,6 +335,23 @@ CB_TEST("decompile.describe.the_small_readers", [] {
     CB_CHECK_EQ(dsc::caller_cleanup(call, 1), 0);
 });
 
+// Win95 USER.173 (LoadCursor): `mov bx, 2 / mov cx, 8041h / jmp`, then `pop eax`, four words pushed under the return address and on
+// into the body (LoadImage), whose `retf 0Eh` removes those four too: its callers push three words. (The 2 is written in decimal: the stub
+// was not seen, and SUWIN's calls of LoadCursor passed seven.)
+CB_TEST("decompile.describe.an_entry_that_pushes_words_of_its_own_under_its_return_address_takes_what_its_callers_push", [] {
+    dsc::NeDescription d;
+    d.segment_bytes[1] = Bytes{0xBB, 0x02, 0x00,                    // mov bx, 2
+                               0xB9, 0x41, 0x80,                    // mov cx, 0x8041
+                               0xEB, 0x08,                          // jmp 10h
+                               0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90,
+                               0x66, 0x58,                          // pop eax
+                               0x53, 0x33, 0xD2, 0x52, 0x52, 0x51,  // push bx / xor dx, dx / push dx / push dx / push cx
+                               0x66, 0x50,                          // push eax
+                               0xE9, 0x00, 0x00,                    // jmp 1Dh
+                               0x55, 0x8B, 0xEC, 0x5D, 0xCA, 0x0E, 0x00};   // the body: push bp / mov bp, sp / pop bp / retf 0Eh
+    CB_CHECK_EQ(dsc::forwards(d, 1, 0, dsc::Distance::Far).value_or(-1), 6);
+});
+
 CB_TEST("decompile.describe.the_decoder", [] {
     const std::vector<dsc::Insn> ins = dsc::decode16(Bytes{0x8B, 0x46, 0x06, 0xC3}, 0x10, true, 0);
     CB_CHECK_EQ(ins.size(), 2u);

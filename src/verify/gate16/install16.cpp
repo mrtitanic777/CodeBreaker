@@ -141,6 +141,13 @@ private:
                 return false;
             }
             // A box in front of the wizard that stays a minute is one Setup waits on (its "Setup Detection Warning"): no page comes either.
+            // Windows' "Application Error" box (a General Protection Fault): the program is gone, and its box is system-modal, so the wizard's
+            // title bar stays navy behind it
+            if (is_fault_box(*now)) {
+                out_.log.push_back(std::format("{:>6}s  wizard: an Application Error box after {}",
+                                               std::chrono::duration_cast<seconds>(c_.clock()).count(), page));
+                return false;
+            }
             if (next == Next::Page && is_box_over_wizard(*now)) {
                 if (!box_since) box_since = c_.clock();
                 if (c_.clock() - *box_since >= std::chrono::duration_cast<milliseconds>(scaled(seconds(60)))) {

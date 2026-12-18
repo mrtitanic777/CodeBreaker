@@ -89,7 +89,7 @@ Picture text_screen(unsigned lines, std::optional<Rgb> colour) {
 // the long copy, the restart into FIX95CPU's disk and the Windows that comes up after.
 class FakeSetup final : public Console {
 public:
-    enum class Ends { Desktop, PreApplied, FloppyBox, SetupFloppyAgain, FixError, StaysDos, CopyNeverEnds, WindowsErrorBox, WizardStops, DetectionQuits, DetectionWarns };
+    enum class Ends { Desktop, PreApplied, FloppyBox, SetupFloppyAgain, FixError, StaysDos, CopyNeverEnds, WindowsErrorBox, WizardStops, DetectionQuits, DetectionWarns, DetectionFaults };
     explicit FakeSetup(Ends ends) : ends_(ends) {}
 
     std::vector<std::string> keys;
@@ -136,6 +136,7 @@ private:
     bool enter_for_question_ = false;  // Windows' last question answered
     bool back_in_dos_ = false;         // Setup quit to DOS in the wizard (Ends::DetectionQuits)
     bool warning_ = false;             // a box in front of the wizard (Ends::DetectionWarns)
+    bool faulted_ = false;             // Windows' Application Error box (Ends::DetectionFaults)
 
     void go(Phase p) {
         phase_ = p;
@@ -161,7 +162,8 @@ private:
             if (k == "ret" || k == "alt-y") ++page_;
             if (page_ == 8 && k == "ret") detecting_until_ = now_ + std::chrono::seconds(120);
             if (page_ == 8 && ends_ == Ends::DetectionQuits) back_in_dos_ = true;   // (Setup quits to its DOS prompt in the detection)
-            if (page_ == 8 && ends_ == Ends::DetectionWarns) warning_ = true;        // (Setup's "Setup Detection Warning" box, waiting)
+            if (page_ == 8 && ends_ == Ends::DetectionWarns) warning_ = true;
+            if (page_ == 8 && ends_ == Ends::DetectionFaults) faulted_ = true;      // (SUWIN's General Protection Fault in the detection)        // (Setup's "Setup Detection Warning" box, waiting)
             if (page_ == 11) go(Phase::Copy);
             break;
         case Phase::Finish:
@@ -185,6 +187,13 @@ private:
         case Phase::SetupDos: return text_screen(3, std::nullopt);
         case Phase::Wizard:
             if (back_in_dos_) return text_screen(2, Rgb{170, 170, 170});
+            if (faulted_) {   // (the system-modal box's navy frame over the wizard, whose title bar stays navy)
+                Picture p = wizard_page(7, false);
+                paint(p, 92, 160, 548, 166, Rgb{0, 0, 168});
+                paint(p, 92, 160, 98, 320, Rgb{0, 0, 168});
+                paint(p, 542, 160, 548, 320, Rgb{0, 0, 168});
+                return p;
+            }
             if (warning_) {
                 Picture p = wizard_page(7, false);
                 paint(p, 40, 70, 600, 78, kWhite);   // (the wizard's title bar white: the box is in front)
@@ -464,7 +473,7 @@ CB_TEST("verify.gate16.install16.the_run_can_end_at_a_page_of_the_wizard", [] {
     CB_CHECK(f.log.back().find("page 3 (the page after the Setup Wizard page) did not come") != std::string::npos);
 });
 
-// Setup gone back to DOS in the wizard, or waiting on a box in front of it (SUWIN in the hardware detection), ends the wait at once, not at the page's limit (ten minutes).
+// Setup gone back to DOS in the wizard, waiting on a box in front of it, or faulted (SUWIN in the hardware detection), ends the wait at once, not at the page's limit (ten minutes).
 CB_TEST("verify.gate16.install16.setup_back_in_dos_or_waiting_on_a_box_in_the_wizard_fails_at_once", [] {
     Timing t;
     t.wizard_pages = 8;   // the page after Analyzing Your Computer
@@ -482,6 +491,12 @@ CB_TEST("verify.gate16.install16.setup_back_in_dos_or_waiting_on_a_box_in_the_wi
     CB_CHECK(std::any_of(w.log.begin(), w.log.end(),
                          [](const std::string& l) { return l.find("a box in front of the wizard after Analyzing Your Computer") != std::string::npos; }));
     CB_CHECK(warns.clock() < std::chrono::minutes(5));
+    FakeSetup faults(FakeSetup::Ends::DetectionFaults);
+    const Outcome g = drive(faults, "fix95cpu.ima", t);
+    CB_CHECK_EQ(std::string(word(g.verdict)), "FAIL(stuck)");
+    CB_CHECK(std::any_of(g.log.begin(), g.log.end(),
+                         [](const std::string& l) { return l.find("an Application Error box after Analyzing Your Computer") != std::string::npos; }));
+    CB_CHECK(faults.clock() < std::chrono::minutes(5));
     CB_CHECK(!is_box_over_wizard(wizard_page(3, true)));
     CB_CHECK(!is_box_over_wizard(text_screen(3, std::nullopt)));
 });

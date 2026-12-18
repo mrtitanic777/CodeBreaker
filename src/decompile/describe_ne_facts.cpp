@@ -834,9 +834,12 @@ std::optional<std::int64_t> forwards(const NeDescription& d, std::int64_t seg, s
     // `pop eax / push 0 / push eax / jmp cx`)
     std::map<std::string, std::int64_t> loaded;
     std::size_t b = 0;   // ins = ins[b:]
-    const auto mov_const = [](const Insn& i) {   // mov (ax|bx|cx|dx), 0x<hex>
+    // (a number under 10 is written in decimal: Win95 USER.173 (LoadCursor) is `mov bx, 2 / mov cx, 8041h / jmp`, then `pop eax`, four words
+    // pushed and on into LoadImage, whose `retf 0Eh` gave its callers four arguments too many, and SUWIN's 2:8098 a 260-byte buffer ten
+    // bytes short)
+    const auto mov_const = [](const Insn& i) {   // mov (ax|bx|cx|dx), <number>
         return i.mn == "mov" && i.op_str.size() > 4 && eq_any(std::string_view(i.op_str).substr(0, 4), {"ax, ", "bx, ", "cx, ", "dx, "}) &&
-               is_hex_lit(std::string_view(i.op_str).substr(4));
+               is_num_lit(std::string_view(i.op_str).substr(4));
     };
     // (or its address taken with `lea`: Windows 1.01 USER's near entries to far functions of their own segment, `lea bx, [1344h] /
     // jmp 87E7`, and at 87E7 `pop ax / push cs / push ax / jmp bx`)
@@ -851,7 +854,7 @@ std::optional<std::int64_t> forwards(const NeDescription& d, std::int64_t seg, s
         return hex_of(m);
     };
     while (b < ins.size() && (ins[b].mn == "into" || mov_const(ins[b]) || lea_const(ins[b]))) {
-        if (ins[b].mn == "mov") loaded[ins[b].op_str.substr(0, 2)] = hex_of(std::string_view(ins[b].op_str).substr(4)).value_or(0);
+        if (ins[b].mn == "mov") loaded[ins[b].op_str.substr(0, 2)] = number_of(std::string_view(ins[b].op_str).substr(4)).value_or(0);
         if (ins[b].mn == "lea") loaded[ins[b].op_str.substr(0, 2)] = lea_const(ins[b]).value_or(0);
         ++b;
     }

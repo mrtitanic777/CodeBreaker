@@ -42,7 +42,7 @@ std::string lower_ascii(std::string_view s) { return text::lower(s); }
 
 // The version of the reading of an export (api_arguments' arg_bytes, describe's returns and forwards): a table made by another reading
 // is not used again. Changed with any of them.
-constexpr std::string_view kReading = "api_arguments.arg_bytes/describe.returns/describe.forwards:typed-cpp-1";
+constexpr std::string_view kReading = "api_arguments.arg_bytes/describe.returns/describe.forwards:typed-cpp-2";   // (2: a stub whose first move is a number under 10, written in decimal: Win95 USER.173)
 
 }  // namespace
 
