@@ -21,7 +21,7 @@ CbStatus CB_CALL Probe(const std::uint8_t* bytes, std::size_t size, std::uint32_
     if (bytes == nullptr || confidence == nullptr) {
         return CB_STATUS_INVALID_PARAMETER;
     }
-    *confidence = NeImage::FindHeader(ByteReader{bytes, size}) != 0 ? 100 : 0;
+    *confidence = NeImage::IsNe(bytes, size) ? 100 : 0;
     return CB_STATUS_SUCCESS;
 }
 

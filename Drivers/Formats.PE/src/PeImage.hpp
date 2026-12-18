@@ -1,14 +1,19 @@
 // PeImage: one PE file read into what Core asks for: the machine, the image base, the sections and the functions
-// (the entry point and the exports). Read once, when the image opens; the requests only look the answers up.
+// (the entry point and the exports). The reading is CodeBreaker's PE reader (Formats.Windows: formats/pe.hpp); this
+// keeps its answers in the shape the requests hand out. Read once, when the image opens.
 #pragma once
 
-#include "PeFile.hpp"
-
 #include <cstdint>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
 namespace FormatsPe {
+
+// Not a PE file, or one whose tables run past its end: CB_STATUS_INVALID_IMAGE_FORMAT.
+struct PeFormatError : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
 
 struct PeSection {
     std::string name;
@@ -31,8 +36,8 @@ public:
     // Reads the PE file in `bytes`; PeFormatError when it is not one or a table runs past its end.
     PeImage(const std::uint8_t* bytes, std::size_t size);
 
-    // Where the "PE\0\0" signature is, or 0 when `bytes` hold no PE32 or PE32+ file.
-    static std::uint64_t FindHeader(const PeFile& file);
+    // Whether `bytes` hold a PE32 or PE32+ file.
+    static bool IsPe(const std::uint8_t* bytes, std::size_t size);
 
     std::uint16_t Machine() const { return machine_; }
     bool Is64Bit() const { return is64Bit_; }
@@ -46,12 +51,8 @@ public:
     std::size_t Read(std::uint64_t address, void* buffer, std::size_t size) const;
 
 private:
-    void ReadSections(std::uint64_t table, std::uint16_t count);
-    void ReadExports(std::uint32_t directory, std::uint32_t directorySize);
-    // The file offset of an RVA inside a section's bytes in the file; 0 when the file has no byte there.
-    std::uint64_t FileOffsetOf(std::uint64_t rva) const;
-
-    PeFile file_;
+    const std::uint8_t* bytes_;
+    std::size_t size_;
     std::uint16_t machine_ = 0;
     bool is64Bit_ = false;
     std::uint64_t imageBase_ = 0;
