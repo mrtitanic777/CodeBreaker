@@ -1,0 +1,21 @@
+{
+  "name": "Formats.Archives",
+  "kind": "lib",
+  "layer": "driver",
+  "prefix": "",
+  "description": "Archives, compression and disc images: CAB and LZX, deflate, ZIP, ISO 9660, disc images and CDI.",
+  "dependencies": [
+    "Formats.lib",
+    "Runtime.lib",
+    "Core.Base.lib",
+    "Core.Knowledge.lib"
+  ],
+  "exports": [],
+  "migrated": {
+    "from": [
+      "src/formats"
+    ],
+    "target": "cb_formats",
+    "split_from": "Drivers/Formats"
+  }
+}

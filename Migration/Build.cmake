@@ -10,6 +10,11 @@ set(CB_AREA_ROOTS
   ${CB_REPO}/Kernel/Core.Store/include
   ${CB_REPO}/Kernel/Core.Jobs/include
   ${CB_REPO}/Drivers/Formats/include
+  ${CB_REPO}/Drivers/Formats.Windows/include
+  ${CB_REPO}/Drivers/Formats.Archives/include
+  ${CB_REPO}/Drivers/Formats.Xbox/include
+  ${CB_REPO}/Drivers/Formats.Consoles/include
+  ${CB_REPO}/Drivers/Formats.Media/include
   ${CB_REPO}/Drivers/Formats.Platforms/include
   ${CB_REPO}/Subsystems/Toolchain/include
   ${CB_REPO}/Subsystems/Build/include
@@ -19,6 +24,10 @@ set(CB_AREA_ROOTS
   ${CB_REPO}/Subsystems/Compare/include
   ${CB_REPO}/Subsystems/Verify.Coverage/include
   ${CB_REPO}/Subsystems/Decompiler/include
+  ${CB_REPO}/Subsystems/Decompiler.Arm/include
+  ${CB_REPO}/Subsystems/Decompiler.Mips/include
+  ${CB_REPO}/Subsystems/Decompiler.PowerPC/include
+  ${CB_REPO}/Subsystems/Decompiler.Retro/include
   ${CB_REPO}/Subsystems/Emulator/include
   ${CB_REPO}/Subsystems/Language.L2/include
   ${CB_REPO}/Subsystems/Language/include
@@ -41,6 +50,11 @@ set(CB_AREA_ROOTS
   ${CB_REPO}/Kernel/Core.Store/src
   ${CB_REPO}/Kernel/Core.Jobs/src
   ${CB_REPO}/Drivers/Formats/src
+  ${CB_REPO}/Drivers/Formats.Windows/src
+  ${CB_REPO}/Drivers/Formats.Archives/src
+  ${CB_REPO}/Drivers/Formats.Xbox/src
+  ${CB_REPO}/Drivers/Formats.Consoles/src
+  ${CB_REPO}/Drivers/Formats.Media/src
   ${CB_REPO}/Drivers/Formats.Platforms/src
   ${CB_REPO}/Subsystems/Toolchain/src
   ${CB_REPO}/Subsystems/Build/src
@@ -50,6 +64,10 @@ set(CB_AREA_ROOTS
   ${CB_REPO}/Subsystems/Compare/src
   ${CB_REPO}/Subsystems/Verify.Coverage/src
   ${CB_REPO}/Subsystems/Decompiler/src
+  ${CB_REPO}/Subsystems/Decompiler.Arm/src
+  ${CB_REPO}/Subsystems/Decompiler.Mips/src
+  ${CB_REPO}/Subsystems/Decompiler.PowerPC/src
+  ${CB_REPO}/Subsystems/Decompiler.Retro/src
   ${CB_REPO}/Subsystems/Emulator/src
   ${CB_REPO}/Subsystems/Language.L2/src
   ${CB_REPO}/Subsystems/Language/src
@@ -83,9 +101,14 @@ set(CB_ONE_AREA_Core.Store "store")
 set(CB_SRC_jobs "${CB_REPO}/Kernel/Core.Jobs/src")
 set(CB_TESTS_jobs "${CB_REPO}/Kernel/Core.Jobs/tests")
 set(CB_ONE_AREA_Core.Jobs "jobs")
-set(CB_SRC_formats "${CB_REPO}/Drivers/Formats/src")
-set(CB_TESTS_formats "${CB_REPO}/Drivers/Formats/tests")
+set(CB_SRC_formats "${CB_REPO}/Drivers/Formats/src" "${CB_REPO}/Drivers/Formats.Windows/src" "${CB_REPO}/Drivers/Formats.Archives/src" "${CB_REPO}/Drivers/Formats.Xbox/src" "${CB_REPO}/Drivers/Formats.Consoles/src" "${CB_REPO}/Drivers/Formats.Media/src")   # (the engine, then a driver folder per family: Migration/SplitFormats.py)
+set(CB_TESTS_formats "${CB_REPO}/Drivers/Formats/tests" "${CB_REPO}/Drivers/Formats.Windows/tests" "${CB_REPO}/Drivers/Formats.Archives/tests" "${CB_REPO}/Drivers/Formats.Xbox/tests" "${CB_REPO}/Drivers/Formats.Consoles/tests" "${CB_REPO}/Drivers/Formats.Media/tests")
 set(CB_ONE_AREA_Formats "formats")
+set(CB_ONE_AREA_Formats.Windows "formats")
+set(CB_ONE_AREA_Formats.Archives "formats")
+set(CB_ONE_AREA_Formats.Xbox "formats")
+set(CB_ONE_AREA_Formats.Consoles "formats")
+set(CB_ONE_AREA_Formats.Media "formats")
 set(CB_SRC_platforms "${CB_REPO}/Drivers/Formats.Platforms/src")
 set(CB_TESTS_platforms "${CB_REPO}/Drivers/Formats.Platforms/tests")
 set(CB_ONE_AREA_Formats.Platforms "platforms")
@@ -110,9 +133,13 @@ set(CB_ONE_AREA_Compare "compare")
 set(CB_SRC_coverage "${CB_REPO}/Subsystems/Verify.Coverage/src")
 set(CB_TESTS_coverage "${CB_REPO}/Subsystems/Verify.Coverage/tests")
 set(CB_ONE_AREA_Verify.Coverage "coverage")
-set(CB_SRC_decompile "${CB_REPO}/Subsystems/Decompiler/src")
-set(CB_TESTS_decompile "${CB_REPO}/Subsystems/Decompiler/tests")
+set(CB_SRC_decompile "${CB_REPO}/Subsystems/Decompiler/src" "${CB_REPO}/Subsystems/Decompiler.Arm/src" "${CB_REPO}/Subsystems/Decompiler.Mips/src" "${CB_REPO}/Subsystems/Decompiler.PowerPC/src" "${CB_REPO}/Subsystems/Decompiler.Retro/src")   # (and its driver folders: Migration/SplitArea.py)
+set(CB_TESTS_decompile "${CB_REPO}/Subsystems/Decompiler/tests" "${CB_REPO}/Subsystems/Decompiler.Arm/tests" "${CB_REPO}/Subsystems/Decompiler.Mips/tests" "${CB_REPO}/Subsystems/Decompiler.PowerPC/tests" "${CB_REPO}/Subsystems/Decompiler.Retro/tests")
 set(CB_ONE_AREA_Decompiler "decompile")
+set(CB_ONE_AREA_Decompiler.Arm "decompile")
+set(CB_ONE_AREA_Decompiler.Mips "decompile")
+set(CB_ONE_AREA_Decompiler.PowerPC "decompile")
+set(CB_ONE_AREA_Decompiler.Retro "decompile")
 set(CB_SRC_emulate "${CB_REPO}/Subsystems/Emulator/src")
 set(CB_TESTS_emulate "${CB_REPO}/Subsystems/Emulator/tests")
 set(CB_ONE_AREA_Emulator "emulate")
@@ -443,8 +470,10 @@ list(FILTER CB_L2_SOURCES EXCLUDE REGEX "/src/l2/support/|/testdata/")
 list(FILTER CB_L2_SOURCES EXCLUDE REGEX "_test\\.cpp$")
 function(cb_area dir)
   string(REGEX REPLACE "([][+.*()^$?|{}\\])" "\\\\\\1" area_root_re "${CB_ROOT}")   # the checkout path as a literal inside a regex
-  file(GLOB_RECURSE sources CONFIGURE_DEPENDS "${CB_SRC_${dir}}/*.cpp")
-  file(GLOB_RECURSE tests CONFIGURE_DEPENDS "${CB_TESTS_${dir}}/*_test.cpp")
+  list(TRANSFORM CB_SRC_${dir} APPEND "/*.cpp" OUTPUT_VARIABLE source_globs)   # (an area may span folders: formats and its drivers)
+  list(TRANSFORM CB_TESTS_${dir} APPEND "/*_test.cpp" OUTPUT_VARIABLE test_globs)
+  file(GLOB_RECURSE sources CONFIGURE_DEPENDS ${source_globs})
+  file(GLOB_RECURSE tests CONFIGURE_DEPENDS ${test_globs})
   list(FILTER sources EXCLUDE REGEX "(_test|_main)\\.cpp$")
   list(FILTER sources EXCLUDE REGEX "/testdata/")   # test inputs, not the area's code
   list(FILTER tests EXCLUDE REGEX "/testdata/")

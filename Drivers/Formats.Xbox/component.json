@@ -1,0 +1,21 @@
+{
+  "name": "Formats.Xbox",
+  "kind": "lib",
+  "layer": "driver",
+  "prefix": "",
+  "description": "Xbox, Xbox 360 and Xbox One: XEX and its imports, the 360 module image, STFS/GDF/FATX volumes and the rest of xbox/, XWB banks, and the PowerPC images they hold.",
+  "dependencies": [
+    "Formats.lib",
+    "Runtime.lib",
+    "Core.Base.lib",
+    "Core.Knowledge.lib"
+  ],
+  "exports": [],
+  "migrated": {
+    "from": [
+      "src/formats"
+    ],
+    "target": "cb_formats",
+    "split_from": "Drivers/Formats"
+  }
+}

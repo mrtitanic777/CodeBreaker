@@ -1,0 +1,21 @@
+{
+  "name": "Formats.Media",
+  "kind": "lib",
+  "layer": "driver",
+  "prefix": "",
+  "description": "Pictures, sounds and fonts: PNG, the graphics and TrueType readers, media files, and screen capture.",
+  "dependencies": [
+    "Formats.lib",
+    "Runtime.lib",
+    "Core.Base.lib",
+    "Core.Knowledge.lib"
+  ],
+  "exports": [],
+  "migrated": {
+    "from": [
+      "src/formats"
+    ],
+    "target": "cb_formats",
+    "split_from": "Drivers/Formats"
+  }
+}

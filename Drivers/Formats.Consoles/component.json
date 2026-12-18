@@ -1,0 +1,21 @@
+{
+  "name": "Formats.Consoles",
+  "kind": "lib",
+  "layer": "driver",
+  "prefix": "",
+  "description": "Cartridges, discs and executables of the game consoles and home computers, from the Atari 2600 to the PS5's neighbours: one reader each, and the consoles' function-ID tables.",
+  "dependencies": [
+    "Formats.lib",
+    "Runtime.lib",
+    "Core.Base.lib",
+    "Core.Knowledge.lib"
+  ],
+  "exports": [],
+  "migrated": {
+    "from": [
+      "src/formats"
+    ],
+    "target": "cb_formats",
+    "split_from": "Drivers/Formats"
+  }
+}

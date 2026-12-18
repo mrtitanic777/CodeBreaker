@@ -65,6 +65,61 @@
     },
     {
       "group": "Drivers",
+      "name": "Formats.Windows",
+      "layer": "driver",
+      "areas": [
+        "formats"
+      ],
+      "target": "cb_formats",
+      "description": "Every binary, archive, image and console format CodeBreaker reads and writes (to be split into one driver per format).",
+      "split_from": "Drivers/Formats"
+    },
+    {
+      "group": "Drivers",
+      "name": "Formats.Archives",
+      "layer": "driver",
+      "areas": [
+        "formats"
+      ],
+      "target": "cb_formats",
+      "description": "Every binary, archive, image and console format CodeBreaker reads and writes (to be split into one driver per format).",
+      "split_from": "Drivers/Formats"
+    },
+    {
+      "group": "Drivers",
+      "name": "Formats.Xbox",
+      "layer": "driver",
+      "areas": [
+        "formats"
+      ],
+      "target": "cb_formats",
+      "description": "Every binary, archive, image and console format CodeBreaker reads and writes (to be split into one driver per format).",
+      "split_from": "Drivers/Formats"
+    },
+    {
+      "group": "Drivers",
+      "name": "Formats.Consoles",
+      "layer": "driver",
+      "areas": [
+        "formats"
+      ],
+      "target": "cb_formats",
+      "description": "Every binary, archive, image and console format CodeBreaker reads and writes (to be split into one driver per format).",
+      "split_from": "Drivers/Formats"
+    },
+    {
+      "group": "Drivers",
+      "name": "Formats.Media",
+      "layer": "driver",
+      "areas": [
+        "formats"
+      ],
+      "target": "cb_formats",
+      "description": "Every binary, archive, image and console format CodeBreaker reads and writes (to be split into one driver per format).",
+      "split_from": "Drivers/Formats"
+    },
+    {
+      "group": "Drivers",
       "name": "Formats.Platforms",
       "layer": "driver",
       "areas": [
@@ -152,6 +207,50 @@
       ],
       "target": "cb_decompile",
       "description": "The decompiler: the SLEIGH engine, every instruction set's lane, and the C and C++ writers (to be split into one subsystem per instruction set)."
+    },
+    {
+      "group": "Subsystems",
+      "name": "Decompiler.Arm",
+      "layer": "subsystem",
+      "areas": [
+        "decompile"
+      ],
+      "target": "cb_decompile",
+      "description": "The decompiler: the SLEIGH engine, every instruction set's lane, and the C and C++ writers (to be split into one subsystem per instruction set).",
+      "split_from": "Subsystems/Decompiler"
+    },
+    {
+      "group": "Subsystems",
+      "name": "Decompiler.Mips",
+      "layer": "subsystem",
+      "areas": [
+        "decompile"
+      ],
+      "target": "cb_decompile",
+      "description": "The decompiler: the SLEIGH engine, every instruction set's lane, and the C and C++ writers (to be split into one subsystem per instruction set).",
+      "split_from": "Subsystems/Decompiler"
+    },
+    {
+      "group": "Subsystems",
+      "name": "Decompiler.PowerPC",
+      "layer": "subsystem",
+      "areas": [
+        "decompile"
+      ],
+      "target": "cb_decompile",
+      "description": "The decompiler: the SLEIGH engine, every instruction set's lane, and the C and C++ writers (to be split into one subsystem per instruction set).",
+      "split_from": "Subsystems/Decompiler"
+    },
+    {
+      "group": "Subsystems",
+      "name": "Decompiler.Retro",
+      "layer": "subsystem",
+      "areas": [
+        "decompile"
+      ],
+      "target": "cb_decompile",
+      "description": "The decompiler: the SLEIGH engine, every instruction set's lane, and the C and C++ writers (to be split into one subsystem per instruction set).",
+      "split_from": "Subsystems/Decompiler"
     },
     {
       "group": "Subsystems",

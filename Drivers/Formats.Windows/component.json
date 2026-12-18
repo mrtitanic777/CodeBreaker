@@ -1,0 +1,21 @@
+{
+  "name": "Formats.Windows",
+  "kind": "lib",
+  "layer": "driver",
+  "prefix": "",
+  "description": "Windows and DOS programs: PE, NE, LE/LX and VxD, MZ and its packers (EXEPACK, PKLITE, UPX), OMF, resources.",
+  "dependencies": [
+    "Formats.lib",
+    "Runtime.lib",
+    "Core.Base.lib",
+    "Core.Knowledge.lib"
+  ],
+  "exports": [],
+  "migrated": {
+    "from": [
+      "src/formats"
+    ],
+    "target": "cb_formats",
+    "split_from": "Drivers/Formats"
+  }
+}
