@@ -3,6 +3,7 @@
 
 #include "CodeBreaker.h"
 #include "ImageCommand.hpp"
+#include "ProcessorCommand.hpp"
 #include "VolumeCommand.hpp"
 
 #include <exception>
@@ -17,6 +18,8 @@ constexpr const char* Usage =
     "  namespace [<path>] [--depth <n>]   the namespace as a tree, from <path> (default \\)\n"
     "  drivers                            the drivers loaded\n"
     "  open <file> [--no-functions]       a program through its driver: sections, functions\n"
+    "  disasm <file> [--address <hex>]    a program's instructions [--processor <p>] [--count <n>]\n"
+    "  processors                         every processor CodeBreaker reads\n"
     "  list <file>                        the volumes in a disc, disk or package, and their files\n"
     "  extract <file> <path> <output>     one file out of a volume [--volume <n>]\n"
     "  version                            the shell's and Core's versions\n"
@@ -73,6 +76,12 @@ int RunCommand(const std::vector<std::string>& arguments, std::ostream& out, std
     }
     if (command == "open") {
         return ShowImage(arguments, out, errors);
+    }
+    if (command == "disasm") {
+        return Disassemble(arguments, out, errors);
+    }
+    if (command == "processors") {
+        return ListProcessors(out);
     }
     if (command == "list") {
         return ListVolumes(arguments, out, errors);

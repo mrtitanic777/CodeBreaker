@@ -1,4 +1,5 @@
 // CodeBreaker.exe's tests: each command, through RunShell, the code the program runs.
+#include "ProcessorCommand.hpp"
 #include "Shell.hpp"
 
 #include <cstdio>
@@ -46,6 +47,11 @@ int main() {
     EXPECT(Run({"open", "NoSuchFile.exe"}, out, errors) == 1 && errors.find("CB_STATUS_FILE_NOT_FOUND") != std::string::npos);
     EXPECT(Run({"open"}, out, errors) == 2);
     EXPECT(Run({"list"}, out, errors) == 2);
+    EXPECT(Run({"processors"}, out, errors) == 0 && out.find("z80") != std::string::npos && out.find("x86-64") != std::string::npos);
+    EXPECT(Run({"disasm"}, out, errors) == 2);
+    EXPECT(Run({"disasm", "NoSuchFile.exe"}, out, errors) == 1 && errors.find("CB_STATUS_FILE_NOT_FOUND") != std::string::npos);
+    EXPECT(Shell::ProcessorOf("x86", 16) == "x86-16" && Shell::ProcessorOf("x86", 32) == "x86-32");
+    EXPECT(Shell::ProcessorOf("Z80", 16) == "z80" && Shell::ProcessorOf("Nothing", 32).empty());
     EXPECT(Run({"list", "NoSuchDisc.iso"}, out, errors) == 1 && errors.find("CB_STATUS_FILE_NOT_FOUND") != std::string::npos);
     EXPECT(Run({"extract", "NoSuchDisc.iso", "A.TXT"}, out, errors) == 2);
     EXPECT(Run({"version"}, out, errors) == 0 && out.find("Core 0.1") != std::string::npos);

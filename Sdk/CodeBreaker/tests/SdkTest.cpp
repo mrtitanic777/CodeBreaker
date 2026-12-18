@@ -1,4 +1,5 @@
-// CodeBreaker.lib's tests: starting and stopping, status names and the namespace walk.
+// CodeBreaker.lib's tests: starting and stopping, status names and the namespace walk; and the processors
+// (ProcessorTest.cpp).
 #include "CodeBreaker.h"
 
 #include <cstdio>
@@ -65,6 +66,8 @@ void TestWalk() {
 
 }  // namespace
 
+int RunProcessorTests();   // ProcessorTest.cpp
+
 int main() {
     EXPECT(CbSdk_Start() == CB_STATUS_SUCCESS);
     uint32_t loaded = 99;
@@ -74,6 +77,7 @@ int main() {
     EXPECT(std::strcmp(CbSdk_GetStatusName(CB_STATUS_NO_MORE_ENTRIES), "CB_STATUS_NO_MORE_ENTRIES") == 0);
     EXPECT(CbSdk_Stop() == CB_STATUS_SUCCESS);
     EXPECT(CbSdk_Stop() == CB_STATUS_NOT_INITIALIZED);
+    failures += RunProcessorTests();
     if (failures != 0) {
         std::fprintf(stderr, "%d checks failed\n", failures);
         return 1;

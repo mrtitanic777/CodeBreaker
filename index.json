@@ -808,6 +808,7 @@
         "Symbols.Naming.lib",
         "Verify.lib",
         "Xna.lib",
+        "CodeBreaker.lib",
         "CodeBreaker.Sdk.lib",
         "CodeBreaker.App.exe"
       ],
@@ -1338,6 +1339,7 @@
         "Recompile.lib",
         "Symbols.Naming.lib",
         "Verify.lib",
+        "CodeBreaker.lib",
         "CodeBreaker.Sdk.lib",
         "CodeBreaker.App.exe"
       ],
@@ -1603,10 +1605,12 @@
       "folder": "Sdk/CodeBreaker",
       "layer": "sdk",
       "kind": "lib",
-      "description": "The SDK library and its header CodeBreaker.h: what every program and shell links. Starts and stops the system (loading the drivers beside the program), names statuses and walks the namespace, over Core's exports.",
+      "description": "The SDK library and its header CodeBreaker.h: what every program and shell links. Starts and stops the system (loading the drivers beside the program), names statuses and walks the namespace, over Core's exports, and reads every processor's instructions through the one disassembler (the Source subsystem's processor table).",
       "dependencies": [
         "Core.dll",
-        "Platform.dll"
+        "Platform.dll",
+        "Decompiler.lib",
+        "Source.lib"
       ],
       "usedBy": [
         "CodeBreaker.exe"
@@ -1626,13 +1630,19 @@
         },
         {
           "name": "CbSdk_LoadDrivers"
+        },
+        {
+          "name": "CbSdk_EnumerateProcessors"
+        },
+        {
+          "name": "CbSdk_Disassemble"
         }
       ],
-      "files": 5,
-      "lines": 250,
-      "publicHeaderLines": 30,
-      "largestFile": "tests/SdkTest.cpp",
-      "largestFileLines": 83,
+      "files": 7,
+      "lines": 457,
+      "publicHeaderLines": 58,
+      "largestFile": "tests/ProcessorTest.cpp",
+      "largestFileLines": 105,
       "longestFunction": "CbSdk_LoadDrivers",
       "longestFunctionLines": 25
     },
@@ -1673,13 +1683,13 @@
       ],
       "usedBy": [],
       "exports": [],
-      "files": 8,
-      "lines": 467,
+      "files": 10,
+      "lines": 642,
       "publicHeaderLines": 0,
       "largestFile": "src/VolumeCommand.cpp",
       "largestFileLines": 143,
-      "longestFunction": "ExtractEntry",
-      "longestFunctionLines": 55
+      "longestFunction": "Disassemble",
+      "longestFunctionLines": 69
     },
     {
       "binary": "CodeBreaker.App.exe",
@@ -1759,8 +1769,8 @@
   ],
   "totals": {
     "components": 51,
-    "lines": 6279,
-    "exports": 51,
+    "lines": 6661,
+    "exports": 53,
     "migratedComponents": 46
   }
 }

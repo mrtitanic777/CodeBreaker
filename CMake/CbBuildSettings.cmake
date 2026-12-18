@@ -8,6 +8,10 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 set(CMAKE_C_VISIBILITY_PRESET hidden)
 set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
+# One C runtime for every target, the static one: the migrated code was always built with it, and a component that
+# links the migrated code (the SDK over the processors) must match it. Binaries meet only through C interfaces, so
+# each DLL keeping its own runtime shares nothing that one allocates and another frees.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 # Checked = Release's optimizer with assertions and CB_CHECKED=1.
 if(MSVC)
