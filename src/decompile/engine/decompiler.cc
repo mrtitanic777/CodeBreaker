@@ -1974,6 +1974,9 @@ struct ProtoSnap {
   PrototypePieces pieces;
   bool in_lock = false, out_lock = false, model_lock = false;
   int4 pop = 0;
+  // (a prototype in storage of its own -- __regs: EDI, then the stack -- keeps it: setPieces places the parameters as the model
+  // would, the first on the stack, and the register's name went to the stack's first word while the register was left unset)
+  std::vector<ParameterPieces> custom;
 };
 
 ProtoSnap snapProto(Machine& m, FuncProto& fp, const std::string& name) {
@@ -1986,6 +1989,14 @@ ProtoSnap snapProto(Machine& m, FuncProto& fp, const std::string& name) {
     s.pieces.intypes.push_back(fp.getParam(i)->getType());
     s.pieces.innames.push_back(fp.getParam(i)->getName());
   }
+  if (fp.hasCustomStorage())
+    for (int4 i = 0; i < fp.numParams(); ++i) {
+      ParameterPieces p;
+      p.addr = fp.getParam(i)->getAddress();
+      p.type = fp.getParam(i)->getType();
+      p.flags = 0;
+      s.custom.push_back(p);
+    }
   s.in_lock = fp.isInputLocked();
   s.out_lock = fp.isOutputLocked();
   s.model_lock = fp.isModelLocked();
@@ -1998,6 +2009,7 @@ void restoreProto(FuncProto& fp, const ProtoSnap& s) {
   // next function to call it starts from, so the C of a function would depend on which functions
   // the same analysis wrote before it)
   fp.setPieces(s.pieces);
+  if (!s.custom.empty()) fp.setCustomInputs(s.custom, s.pieces.innames);
   fp.setExtraPop(s.pop);
   fp.setInputLock(s.in_lock);                    // (unlocked: the analysis's parameters go with it)
   fp.setOutputLock(s.out_lock);
@@ -2383,7 +2395,17 @@ std::string recoverStructs(Machine& m, Funcdata* fd, const Fact& f, bool seg16, 
     }
     const int4 pop = fp.getExtraPop();
     const bool out_locked = fp.isOutputLocked();
+    std::vector<ParameterPieces> custom;   // (in storage of its own: each parameter stays where it was, typed anew)
+    if (fp.hasCustomStorage() && far_pairs.empty() && (int4)pieces.intypes.size() == fp.numParams())
+      for (int4 i = 0; i < fp.numParams(); ++i) {
+        ParameterPieces p;
+        p.addr = fp.getParam(i)->getAddress();
+        p.type = pieces.intypes[i];
+        p.flags = 0;
+        custom.push_back(p);
+      }
     fp.setPieces(pieces);
+    if (!custom.empty()) fp.setCustomInputs(custom, pieces.innames);
     if (std::getenv("CB_DEBUG_STRUCTS")) {
       for (int4 i = 0; i < fp.numParams(); ++i)
         std::fprintf(stderr, "after %d %s @%llx size %d\n", i, fp.getParam(i)->getName().c_str(),
