@@ -233,6 +233,10 @@ std::string name_segment_function_pointers(std::string_view text,
 // `WORD unaff_DS = codebreaker_ds();` (and SS) kept from the top of a function: read where it is used instead, as `((WORD)codebreaker_ds())`, unless
 // something else is put in it or its address is taken (real mode: the data segment moves while a call runs).
 std::string read_segments_where_used(std::string_view text);
+// Whether C text reaches below the return address by the original's frame -- a local of the original's layout, which the C keeps elsewhere:
+// `codebreaker_entry_sp() + -6`, `codebreaker_entry_sp() + (int)0xfffa`, `codebreaker_entry_sp() + iVar20 + -0x2a` (a negative number in the sum that
+// follows it). Its arguments, `codebreaker_entry_sp() + 2` and up, are where they were.
+bool reads_original_frame(std::string_view text);
 // The same where the selector is already written as the segment of a function (the decompiler does that for a loader fix-up):
 // `a = 0x1587; b = ((uint2)((uint4)(void __far *)&sub_10_009C >> 16));` -- the offset is then the offset of a function in sub_10_009C's segment, and is written
 // as that function's address. `lookup(anchor, offset)` gives the far function at that offset of the anchor's segment, or nothing.

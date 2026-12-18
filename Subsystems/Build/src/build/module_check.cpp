@@ -456,6 +456,30 @@ ir::Node* module_document32(Arena& arena, std::string_view module, const ct::Com
     return l2::module_node(arena, units);
 }
 
+bool reads_original_frame(std::string_view text) {
+    static constexpr std::string_view kAnchor = "codebreaker_entry_sp()";
+    for (std::size_t at = text.find(kAnchor); at != std::string_view::npos; at = text.find(kAnchor, at + kAnchor.size())) {
+        std::size_t end = at + kAnchor.size(), depth = 0;
+        while (end < text.size()) {   // (the sum it begins: to the ; , or ) that closes it)
+            const char ch = text[end];
+            if (ch == '(') ++depth;
+            else if (ch == ')' && depth-- == 0) break;
+            else if ((ch == ';' || ch == ',') && depth == 0) break;
+            ++end;
+        }
+        const std::string_view sum = text.substr(at + kAnchor.size(), end - at - kAnchor.size());
+        if (sum.find("+ -") != std::string_view::npos) return true;
+        for (std::size_t h = sum.find("(int)0x"); h != std::string_view::npos; h = sum.find("(int)0x", h + 1)) {
+            const std::string_view digits = sum.substr(h + 7, 5);   // (four digits, the first 8 or more: a negative word)
+            const auto hex = [](char ch) { return std::isxdigit(static_cast<unsigned char>(ch)) != 0; };
+            if (digits.size() >= 4 && std::all_of(digits.begin(), digits.begin() + 4, hex) && (digits.size() == 4 || !hex(digits[4])) &&
+                std::string_view("89abcdefABCDEF").find(digits[0]) != std::string_view::npos)
+                return true;
+        }
+    }
+    return false;
+}
+
 std::string read_segments_where_used(std::string_view text) {
     // `WORD unaff_DS = codebreaker_ds();` read once at the top: in real mode (Windows 1.x and 2.x) KERNEL moves the data segment while a call
     // runs -- a heap that grows -- and puts the new one in DS, and in the DS each far frame saved, but not in a copy the function keeps; the

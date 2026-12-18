@@ -613,6 +613,34 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
                 if (diverging) diverge_write(s.image, name, gate_input_text(v), *d, last_orig, fa.print, last_ours, fb);
                 return Isolated16Answer{name, store::Verdict::Divergent, gate_input_text(v) + ": " + *d};
             }
+            // A local it reads and never set: both sides find the same bytes below their frames, so a store the C lost (SUWIN's 2:7DDE: the first word
+            // of a table its loop reads, cut as dead) reads the same nothing on both. Run once more with other bytes there: a function whose original
+            // does the same over them and whose C does not reads what it should have written. (Not for a recorded call, whose stack is the system's;
+            // nor a guided input, whose seed was run so. CB_NO_UNSET=1 leaves it out)
+            if (!v.context && !v.guided && !env::flag("CB_NO_UNSET")) {
+                Vector16 w = v;
+                const std::uint32_t low = 0x8000, high = 0xFFF0 - 2 * static_cast<std::uint32_t>(w.args.size()) - 4;   // (below the arguments and return)
+                Bytes junk(high - low);
+                for (std::uint32_t i = 0; i < junk.size(); ++i) junk[i] = static_cast<std::uint8_t>(0xA5 ^ ((low + i) * 7));
+                w.mem.push_back({static_cast<std::uint32_t>(w16::kStackBase + low), std::move(junk)});
+                try {
+                    static const Bytes kNone;
+                    const Bytes& dimg = v.noisy ? noisy : kNone;
+                    const Original fa2 = original_run(w, dimg, nullptr);
+                    if (!gate_difference(fa.print, fa2.print) && fa2.print.exit == fa.print.exit) {
+                        const GatePrint fb2 = ours_run(w, dimg);
+                        if (const std::optional<std::string> d = gate_difference(fb, fb2); d || fb2.exit != fb.exit) {
+                            const std::string text = std::format("{}: reads a local it never set (other bytes below its frame change what it does, "
+                                                                 "not the original's): {}", gate_input_text(v), d ? *d : "it ends " + fb2.exit);
+                            if (diverging) diverge_write(s.image, name, gate_input_text(v), text, last_orig, fa2.print, last_ours, fb2);
+                            return Isolated16Answer{name, store::Verdict::Divergent, text};
+                        }
+                    }
+                } catch (const NotFoundError&) {
+                    throw;
+                } catch (const Error&) {   // (the emulator fell over: no more said than without the second run)
+                }
+            }
             return std::nullopt;
         };
 

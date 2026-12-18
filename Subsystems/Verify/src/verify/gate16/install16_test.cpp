@@ -191,6 +191,7 @@ private:
             if (back_in_dos_) return text_screen(2, Rgb{170, 170, 170});
             if (faulted_) {   // (the system-modal box's navy frame over the wizard, whose title bar stays navy)
                 Picture p = wizard_page(7, false);
+                paint(p, 92, 160, 548, 320, Rgb{255, 255, 255});
                 paint(p, 92, 160, 548, 166, Rgb{0, 0, 168});
                 paint(p, 92, 160, 98, 320, Rgb{0, 0, 168});
                 paint(p, 542, 160, 548, 320, Rgb{0, 0, 168});
@@ -273,6 +274,7 @@ CB_TEST("verify.gate16.install16.the_desktop_is_teal_with_a_taskbar", [] {
 CB_TEST("verify.gate16.install16.fault_box", [] {
     const Rgb navy{0, 0, 168};
     Picture fault = solid(640, 480, kGrey);
+    paint(fault, 92, 160, 548, 320, Rgb{255, 255, 255});       // (the box's white inside)
     paint(fault, 92, 160, 548, 166, navy);                     // (the system-modal frame: top edge, then the sides)
     paint(fault, 92, 160, 98, 320, navy);
     paint(fault, 542, 160, 548, 320, navy);
@@ -282,6 +284,9 @@ CB_TEST("verify.gate16.install16.fault_box", [] {
     paint(message, 120, 165, 520, 185, navy);                  // (and its dark-blue title bar)
     CB_CHECK(!is_fault_box(message));
     CB_CHECK(!is_fault_box(solid(720, 400, navy)));            // (a text screen)
+    Picture backdrop = solid(640, 480, kGrey);
+    paint(backdrop, 0, 0, 38, 480, navy);                      // (Setup's backdrop beside the wizard: navy columns, grey beside them)
+    CB_CHECK(!is_fault_box(backdrop));
 });
 
 CB_TEST("verify.gate16.install16.text_colours", [] {

@@ -551,6 +551,17 @@ CB_TEST("build.module.loads_own_ds_before_says_the_caller_had_its_own_data_in_ds
     CB_CHECK(!loads_own_ds_before(other, 4, {0}));
 });
 
+CB_TEST("build.module.reads_original_frame_sees_a_local_named_by_the_originals_frame_not_an_argument", [] {
+    // (SUWIN's sub_2_819E: GetProcAddress's pointer called through the selector at entry_sp - 6 + 2, the original's [bp-2])
+    CB_CHECK(reads_original_frame("  (*((code __far *)MK_FP(*(WORD *)(((BYTE *)codebreaker_entry_sp() + (int)0xfffa) + 2), pcVar2)))();"));
+    CB_CHECK(reads_original_frame("  x = *(int *)((BYTE *)codebreaker_entry_sp() + -0x2c);"));
+    CB_CHECK(reads_original_frame("  p = (BYTE *)codebreaker_entry_sp() + iVar20 + -0x2a;"));
+    CB_CHECK(!reads_original_frame("  x = *(int *)((BYTE *)codebreaker_entry_sp() + 2);"));            // (an argument)
+    CB_CHECK(!reads_original_frame("  x = *(int *)((BYTE *)codebreaker_entry_sp() + (int)0x8);"));     // (one digit: positive)
+    CB_CHECK(!reads_original_frame("  y = f(codebreaker_entry_sp() + 4, a + -1);"));                   // (the -1 is another argument's)
+    CB_CHECK(!reads_original_frame("  z = g(-6);"));
+});
+
 CB_TEST("build.module.read_segments_where_used_reads_ds_and_ss_at_each_use", [] {
     // Windows 1.01 WRITE: the class name's segment for CreateWindow, after a call that may move the data segment
     CB_CHECK_EQ(read_segments_where_used("{\n  int unaff_DS = codebreaker_ds();\n  f();\n  g(0x31a,unaff_DS);\n}"),

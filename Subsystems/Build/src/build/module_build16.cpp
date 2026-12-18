@@ -357,6 +357,11 @@ void compile_functions(Ctx16& c) {
             }
         }
     }
+    // (CB_C_FROM=<folder>: a function whose <name>.c is there is compiled from that text, not the decompiler's: a fix tried by hand in one build, or a body
+    // known to be wrong handed to the gate to see that it is caught. The text is the function alone, as the build's sNN/fNNNN.c holds it, without its #include)
+    if (const std::optional<std::string> from = env_value("CB_C_FROM"))
+        for (auto& [name, t] : c.texts)
+            if (const stdfs::path given = stdfs::path(*from) / (name + ".c"); stdfs::exists(given)) t = fs::read_text(given);
     std::vector<functions::Group> groups;
     for (const auto& [seg, names] : c.by_segment) groups.push_back({c.flags_for(seg), names, c.folder / std::format("s{:02d}", seg)});
     const std::vector<functions::Compiled> compiled =
@@ -570,6 +575,14 @@ void decide_forced(Ctx16& c) {
         if (c.stems.contains(n) && !c.forced.contains(n) && t != c.texts.end() && t->second.find("halt_baddata()") != std::string::npos) {
             c.forced.insert(n);
             c.evidence(n, "its bytes are no instructions the decompiler could follow (data where code was expected) -- kept as its bytes, at its place");
+        }
+        // (a place below its return address named by the original's frame -- codebreaker_entry_sp() less a number -- is a local of the original's layout:
+        // the C keeps its locals where its own compiler puts them, so it reads or writes something else there. SUWIN's sub_2_819E calls GetProcAddress's
+        // pointer, kept at [bp-4] and [bp-2], through the selector at entry_sp - 6 + 2: nothing of the C is there, and Setup's detection died in a General
+        // Protection Fault. Its arguments, above the return address, are where they were)
+        if (c.stems.contains(n) && !c.forced.contains(n) && t != c.texts.end() && reads_original_frame(t->second)) {
+            c.forced.insert(n);
+            c.evidence(n, "it reads a local by the original's frame (codebreaker_entry_sp() less a number): its C keeps its locals elsewhere (not trusted as C)");
         }
     }
     for (const std::string& n : near_pointer_tables(c.ne, c.at)) {

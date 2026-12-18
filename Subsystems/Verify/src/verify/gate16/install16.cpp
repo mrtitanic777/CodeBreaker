@@ -623,14 +623,18 @@ bool is_copy_from_box(const Picture& screen) {
 
 bool is_fault_box(const Picture& screen) {
     if (screen.width() != kGraphicsWidth) return false;
-    // the system-modal frame is (0, 0, 168) and six pixels thick all round: its sides are navy columns more than a hundred rows tall. (A message
-    // box's title bar is navy too -- Setup's floppy-disk box -- but a bar, sixteen rows; the backdrop's pattern has no long runs at all.)
+    // the system-modal frame is (0, 0, 168) and six pixels thick all round: its sides are navy columns more than a hundred rows tall, the box's white
+    // inside beside them. (A message box's title bar is navy too -- Setup's floppy-disk box -- but a bar, sixteen rows. Setup's backdrop has runs as
+    // long, dithered navy at the screen's edges beside its wizard, but never white beside them: SUWIN's C was taken for a fault at Preparing Directory)
     const auto frame = [](const std::optional<Rgb>& p) { return p && p->r < 40 && p->g < 40 && p->b >= 150 && p->b <= 190; };
+    const auto white = [](const std::optional<Rgb>& p) { return p && p->r >= 230 && p->g >= 230 && p->b >= 230; };
     for (std::uint32_t x = 0; x < screen.width(); ++x) {
         std::uint32_t run = 0;
         for (std::uint32_t y = 0; y < screen.height(); ++y) {
             run = frame(screen.at(x, y)) ? run + 1 : 0;
-            if (run >= 100) return true;
+            if (run < 100) continue;
+            const std::uint32_t mid = y - 50;
+            if ((x + 8 < screen.width() && white(screen.at(x + 8, mid))) || (x >= 8 && white(screen.at(x - 8, mid)))) return true;
         }
     }
     return false;
