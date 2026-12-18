@@ -37,13 +37,34 @@ CbStatus DriverTable::Register(CbDriverEntryRoutine entry, CbPlatformModuleHandl
     if (CB_FAILED(status)) {
         return status;
     }
-    const CbDriverDispatch& dispatch = driver->dispatch;
-    if (dispatch.version != CB_DRIVER_VERSION) {
+    CbDriverDispatch& dispatch = driver->dispatch;
+    if (dispatch.version < CB_DRIVER_OLDEST_VERSION || dispatch.version > CB_DRIVER_VERSION) {
         return CB_STATUS_REVISION_MISMATCH;
     }
-    if (dispatch.Probe == nullptr || dispatch.OpenImage == nullptr || dispatch.QueryImage == nullptr ||
-        dispatch.ListSections == nullptr || dispatch.ReadBytes == nullptr || dispatch.ListFunctions == nullptr ||
-        dispatch.CloseImage == nullptr || dispatch.name[0] == '\0') {
+    if (dispatch.version < 3) {   // (an older driver knows nothing of volumes: what it left there is not a request)
+        dispatch.ProbeVolume = nullptr;
+        dispatch.OpenVolume = nullptr;
+        dispatch.QueryVolume = nullptr;
+        dispatch.ListEntries = nullptr;
+        dispatch.ReadEntry = nullptr;
+        dispatch.CloseVolume = nullptr;
+    }
+    // Images, volumes or both: each set whole or not at all, and at least one.
+    const bool images = dispatch.Probe != nullptr && dispatch.OpenImage != nullptr && dispatch.QueryImage != nullptr &&
+                        dispatch.ListSections != nullptr && dispatch.ReadBytes != nullptr &&
+                        dispatch.ListFunctions != nullptr && dispatch.CloseImage != nullptr;
+    const bool noImages = dispatch.Probe == nullptr && dispatch.OpenImage == nullptr && dispatch.QueryImage == nullptr &&
+                          dispatch.ListSections == nullptr && dispatch.ReadBytes == nullptr &&
+                          dispatch.ListFunctions == nullptr && dispatch.CloseImage == nullptr &&
+                          dispatch.ListImports == nullptr && dispatch.ListRelocations == nullptr &&
+                          dispatch.ListResources == nullptr;
+    const bool volumes = dispatch.ProbeVolume != nullptr && dispatch.OpenVolume != nullptr &&
+                         dispatch.QueryVolume != nullptr && dispatch.ListEntries != nullptr &&
+                         dispatch.ReadEntry != nullptr && dispatch.CloseVolume != nullptr;
+    const bool noVolumes = dispatch.ProbeVolume == nullptr && dispatch.OpenVolume == nullptr &&
+                           dispatch.QueryVolume == nullptr && dispatch.ListEntries == nullptr &&
+                           dispatch.ReadEntry == nullptr && dispatch.CloseVolume == nullptr;
+    if (!(images || noImages) || !(volumes || noVolumes) || (noImages && noVolumes) || dispatch.name[0] == '\0') {
         return CB_STATUS_INVALID_PARAMETER;
     }
     const void* terminator = std::memchr(dispatch.name, '\0', sizeof dispatch.name);
@@ -64,7 +85,24 @@ const CbDriverDispatch* DriverTable::Choose(const std::uint8_t* bytes, std::size
     std::uint32_t bestConfidence = 0;
     for (const auto& driver : drivers_) {
         std::uint32_t confidence = 0;
-        if (CB_SUCCEEDED(driver->dispatch.Probe(bytes, size, &confidence)) && confidence > bestConfidence) {
+        if (driver->dispatch.Probe != nullptr && CB_SUCCEEDED(driver->dispatch.Probe(bytes, size, &confidence)) &&
+            confidence > bestConfidence) {
+            best = &driver->dispatch;
+            bestConfidence = confidence;
+        }
+    }
+    return best;
+}
+
+const CbDriverDispatch* DriverTable::ChooseVolume(const char* path, const std::uint8_t* head, std::size_t headSize,
+                                                  std::uint64_t fileSize) const {
+    const CbDriverDispatch* best = nullptr;
+    std::uint32_t bestConfidence = 0;
+    for (const auto& driver : drivers_) {
+        std::uint32_t confidence = 0;
+        if (driver->dispatch.ProbeVolume != nullptr &&
+            CB_SUCCEEDED(driver->dispatch.ProbeVolume(path, head, headSize, fileSize, &confidence)) &&
+            confidence > bestConfidence) {
             best = &driver->dispatch;
             bestConfidence = confidence;
         }

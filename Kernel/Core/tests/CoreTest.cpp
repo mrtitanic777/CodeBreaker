@@ -41,20 +41,20 @@ void TestStartAndVersion() {
 void TestStandardNamespace() {
     CbHandle root = CB_INVALID_HANDLE;
     EXPECT(CbCore_OpenObject("\\", &root) == CB_STATUS_SUCCESS);
-    const char* expected[] = {"Drivers", "Modules", "ObjectTypes", "Subsystems"};
+    const char* expected[] = {"Drivers", "Modules", "ObjectTypes", "Subsystems", "Volumes"};
     char name[64];
     size_t required = 0;
-    for (uint32_t i = 0; i < 4; ++i) {
+    for (uint32_t i = 0; i < 5; ++i) {
         EXPECT(CbCore_EnumerateDirectory(root, i, name, sizeof name, &required) == CB_STATUS_SUCCESS);
         EXPECT(std::strcmp(name, expected[i]) == 0 && required == std::strlen(expected[i]) + 1);
     }
-    EXPECT(CbCore_EnumerateDirectory(root, 4, name, sizeof name, &required) == CB_STATUS_NO_MORE_ENTRIES);
+    EXPECT(CbCore_EnumerateDirectory(root, 5, name, sizeof name, &required) == CB_STATUS_NO_MORE_ENTRIES);
     EXPECT(CbCore_EnumerateDirectory(root, 0, name, 3, &required) == CB_STATUS_BUFFER_TOO_SMALL && required == 8);
     CbObjectInfo info = Info();
     EXPECT(CbCore_QueryObject(root, &info) == CB_STATUS_SUCCESS);
     EXPECT(std::strcmp(info.name, "\\") == 0 && std::strcmp(info.typeName, CB_OBJECT_TYPE_DIRECTORY) == 0);
-    EXPECT(info.childCount == 4 && info.handleCount == 1 && info.creationTime != 0);
-    EXPECT(Exists("\\ObjectTypes\\Directory") && Exists("\\ObjectTypes\\Module"));
+    EXPECT(info.childCount == 5 && info.handleCount == 1 && info.creationTime != 0);
+    EXPECT(Exists("\\ObjectTypes\\Directory") && Exists("\\ObjectTypes\\Module") && Exists("\\ObjectTypes\\Volume"));
     EXPECT(CbCore_QueryObjectByPath("\\ObjectTypes\\Driver", &info) == CB_STATUS_SUCCESS);
     EXPECT(std::strcmp(info.typeName, CB_OBJECT_TYPE_OBJECT_TYPE) == 0);
     EXPECT(CbCore_CloseHandle(root) == CB_STATUS_SUCCESS);

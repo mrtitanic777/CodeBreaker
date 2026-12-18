@@ -6,6 +6,7 @@
 #include "DriverTable.hpp"
 #include "HandleTable.hpp"
 #include "ImageBody.hpp"
+#include "VolumeBody.hpp"
 #include "Object.hpp"
 #include "ObjectTypeTable.hpp"
 
@@ -38,6 +39,9 @@ public:
     CbStatus RegisterDriver(CbDriverEntryRoutine entry, CbPlatformModuleHandle module);
     // Creates \Modules\<name> holding `bytes`, opened by the driver that claims them.
     CbStatus OpenImage(std::string_view name, std::vector<std::uint8_t> bytes, std::uint32_t flags, CbHandle& handle);
+    // Creates \Volumes\<name> for the index-th volume of the file at `path`, opened by the driver that claims it.
+    CbStatus OpenVolume(std::string_view name, const char* path, const std::vector<std::uint8_t>& head,
+                        std::uint64_t fileSize, std::uint32_t index, std::uint32_t flags, CbHandle& handle);
 
     // Runs `request(body)` with the lock held, on the image a Module handle refers to.
     template <typename Request>
@@ -51,8 +55,22 @@ public:
         return image == nullptr ? CB_STATUS_OBJECT_TYPE_MISMATCH : request(*image);
     }
 
+    // The same on the volume a Volume handle refers to.
+    template <typename Request>
+    CbStatus WithVolume(CbHandle handle, Request request) {
+        std::lock_guard guard(lock_);
+        Object* object = handles_.Lookup(handle);
+        if (object == nullptr) {
+            return CB_STATUS_INVALID_HANDLE;
+        }
+        auto* volume = dynamic_cast<VolumeBody*>(object->body.get());
+        return volume == nullptr ? CB_STATUS_OBJECT_TYPE_MISMATCH : request(*volume);
+    }
+
 private:
     CbStatus RegisterTypeLocked(std::string_view name, std::string_view owner);
+    CbStatus Publish(const std::string& path, const char* typeName, std::uint32_t flags,
+                     std::unique_ptr<ObjectBody> body, CbHandle& handle);
     CbStatus CreateLocked(std::string_view path, const ObjectType* type, std::uint32_t flags, Object*& created);
     CbStatus Lookup(std::string_view path, Object*& object);
     CbHandle OpenHandle(Object* object);

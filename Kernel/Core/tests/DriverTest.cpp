@@ -2,6 +2,7 @@
 // file as a module and answering the requests Core routes to it.
 #include "CbCore.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -103,8 +104,146 @@ CbStatus CB_CALL WrongVersionEntry(CbDriverDispatch* dispatch) {
     return CB_STATUS_SUCCESS;
 }
 
+// A volume driver: a file that starts "TESTVOL" holds two volumes, each with a folder "DIR" and a file "DIR/A.TXT"
+// holding the volume's number and the rest of the file's first line.
+struct TestVolume {
+    uint32_t number;
+    std::string text;
+};
+
+CbStatus CB_CALL ProbeVolume(const char*, const uint8_t* head, size_t headSize, uint64_t, uint32_t* confidence) {
+    *confidence = headSize >= 7 && std::memcmp(head, "TESTVOL", 7) == 0 ? 100 : 0;
+    return CB_STATUS_SUCCESS;
+}
+
+CbStatus CB_CALL OpenVolume(const char* path, uint32_t index, CbDriverVolume* volume) {
+    if (index >= 2) {
+        return CB_STATUS_NO_MORE_ENTRIES;
+    }
+    std::ifstream file(path, std::ios::binary);
+    std::string line;
+    std::getline(file, line);
+    *volume = reinterpret_cast<CbDriverVolume>(new TestVolume{index, std::to_string(index) + line.substr(7)});
+    return CB_STATUS_SUCCESS;
+}
+
+CbStatus CB_CALL QueryVolume(CbDriverVolume volume, CbVolumeInfo* info) {
+    info->entryCount = 2;
+    std::snprintf(info->kind, sizeof info->kind, "test");
+    std::snprintf(info->label, sizeof info->label, "VOLUME%u", static_cast<unsigned>(reinterpret_cast<TestVolume*>(volume)->number));
+    info->where[0] = '\0';
+    return CB_STATUS_SUCCESS;
+}
+
+CbStatus CB_CALL ListEntries(CbDriverVolume volume, uint32_t index, CbEntryInfo* entry) {
+    if (index >= 2) {
+        return CB_STATUS_NO_MORE_ENTRIES;
+    }
+    entry->flags = index == 0 ? CB_ENTRY_DIRECTORY : 0;
+    entry->fileSize = index == 0 ? 0 : reinterpret_cast<TestVolume*>(volume)->text.size();
+    std::snprintf(entry->path, sizeof entry->path, index == 0 ? "DIR" : "DIR/A.TXT");
+    entry->when[0] = '\0';
+    return CB_STATUS_SUCCESS;
+}
+
+CbStatus CB_CALL ReadEntry(CbDriverVolume volume, uint32_t index, uint64_t offset, void* buffer, size_t size,
+                           size_t* bytesRead) {
+    const std::string& text = reinterpret_cast<TestVolume*>(volume)->text;
+    if (index != 1 || offset >= text.size()) {
+        *bytesRead = 0;
+        return index < 2 ? CB_STATUS_SUCCESS : CB_STATUS_NO_MORE_ENTRIES;
+    }
+    *bytesRead = std::min<size_t>(size, text.size() - static_cast<size_t>(offset));
+    std::memcpy(buffer, text.data() + offset, *bytesRead);
+    return CB_STATUS_SUCCESS;
+}
+
+CbStatus CB_CALL CloseVolume(CbDriverVolume volume) {
+    delete reinterpret_cast<TestVolume*>(volume);
+    return CB_STATUS_SUCCESS;
+}
+
+CbStatus CB_CALL VolumeDriverEntry(CbDriverDispatch* dispatch) {
+    dispatch->version = CB_DRIVER_VERSION;
+    std::snprintf(dispatch->name, sizeof dispatch->name, "Test.Volumes.dll");
+    dispatch->ProbeVolume = ProbeVolume;
+    dispatch->OpenVolume = OpenVolume;
+    dispatch->QueryVolume = QueryVolume;
+    dispatch->ListEntries = ListEntries;
+    dispatch->ReadEntry = ReadEntry;
+    dispatch->CloseVolume = CloseVolume;
+    return CB_STATUS_SUCCESS;
+}
+
+// Half of the volume requests: refused.
+CbStatus CB_CALL HalfVolumeEntry(CbDriverDispatch* dispatch) {
+    VolumeDriverEntry(dispatch);
+    std::snprintf(dispatch->name, sizeof dispatch->name, "Test.Half.dll");
+    dispatch->ReadEntry = nullptr;
+    return CB_STATUS_SUCCESS;
+}
+
+// A version-2 driver (images only) is still loaded; whatever it left past its table is not taken as volume requests.
+CbStatus CB_CALL VersionTwoEntry(CbDriverDispatch* dispatch) {
+    TestDriverEntry(dispatch);
+    dispatch->version = 2;
+    std::snprintf(dispatch->name, sizeof dispatch->name, "Test.Old.dll");
+    dispatch->ProbeVolume = ProbeVolume;   // (a stray pointer an old driver could never have meant)
+    return CB_STATUS_SUCCESS;
+}
+
 void WriteFile(const char* path, const char* text) {
     std::ofstream(path, std::ios::binary) << text;
+}
+
+void TestVolumes() {
+    EXPECT(CbCore_RegisterDriver(VolumeDriverEntry) == CB_STATUS_SUCCESS);
+    EXPECT(CbCore_RegisterDriver(HalfVolumeEntry) == CB_STATUS_INVALID_PARAMETER);
+    // (registered at all only because its stray ProbeVolume was dropped: half a set of volume requests is refused)
+    EXPECT(CbCore_RegisterDriver(VersionTwoEntry) == CB_STATUS_SUCCESS);
+    WriteFile("DriverTest.volume", "TESTVOL-text\nmore");
+    CbHandle volume = CB_INVALID_HANDLE;
+    EXPECT(CbCore_OpenVolume("DriverTest.volume", 0, 0, &volume) == CB_STATUS_SUCCESS);
+    CbVolumeInfo info{};
+    info.size = sizeof info;
+    EXPECT(CbCore_QueryVolume(volume, &info) == CB_STATUS_SUCCESS);
+    EXPECT(info.entryCount == 2 && std::strcmp(info.kind, "test") == 0 && std::strcmp(info.label, "VOLUME0") == 0);
+    CbEntryInfo entry{};
+    entry.size = sizeof entry;
+    EXPECT(CbCore_EnumerateEntries(volume, 0, &entry) == CB_STATUS_SUCCESS);
+    EXPECT(std::strcmp(entry.path, "DIR") == 0 && (entry.flags & CB_ENTRY_DIRECTORY) != 0);
+    EXPECT(CbCore_EnumerateEntries(volume, 1, &entry) == CB_STATUS_SUCCESS);
+    EXPECT(std::strcmp(entry.path, "DIR/A.TXT") == 0 && entry.fileSize == 6);
+    EXPECT(CbCore_EnumerateEntries(volume, 2, &entry) == CB_STATUS_NO_MORE_ENTRIES);
+    char text[16] = {};
+    size_t read = 0;
+    EXPECT(CbCore_ReadEntry(volume, 1, 1, text, sizeof text, &read) == CB_STATUS_SUCCESS && read == 5);
+    EXPECT(std::memcmp(text, "-text", 5) == 0);
+    CbObjectInfo object{};
+    object.size = sizeof object;
+    EXPECT(CbCore_QueryObjectByPath("\\Volumes\\DriverTest.volume", &object) == CB_STATUS_SUCCESS);
+    EXPECT(std::strcmp(object.typeName, CB_OBJECT_TYPE_VOLUME) == 0);
+    // a volume handle is not a module's, nor a module's a volume's
+    CbImageInfo image{};
+    image.size = sizeof image;
+    EXPECT(CbCore_QueryImage(volume, &image) == CB_STATUS_OBJECT_TYPE_MISMATCH);
+
+    CbHandle second = CB_INVALID_HANDLE;
+    EXPECT(CbCore_OpenVolume("DriverTest.volume", 1, 0, &second) == CB_STATUS_SUCCESS);
+    EXPECT(CbCore_QueryVolume(second, &info) == CB_STATUS_SUCCESS && std::strcmp(info.label, "VOLUME1") == 0);
+    EXPECT(CbCore_QueryObjectByPath("\\Volumes\\DriverTest.volume:1", &object) == CB_STATUS_SUCCESS);
+    CbHandle third = CB_INVALID_HANDLE;
+    EXPECT(CbCore_OpenVolume("DriverTest.volume", 2, 0, &third) == CB_STATUS_NO_MORE_ENTRIES);
+    EXPECT(CbCore_CloseHandle(second) == CB_STATUS_SUCCESS);
+    EXPECT(CbCore_CloseHandle(volume) == CB_STATUS_SUCCESS);
+    // closed: gone from the namespace
+    EXPECT(CbCore_QueryObjectByPath("\\Volumes\\DriverTest.volume", &object) == CB_STATUS_OBJECT_NAME_NOT_FOUND);
+
+    // a file no volume driver claims (an image driver's file is not a volume)
+    WriteFile("DriverTest.novolume", "TEST-image-bytes");
+    EXPECT(CbCore_OpenVolume("DriverTest.novolume", 0, 0, &volume) == CB_STATUS_INVALID_IMAGE_FORMAT);
+    std::remove("DriverTest.volume");
+    std::remove("DriverTest.novolume");
 }
 
 void TestRegistration() {
@@ -176,6 +315,7 @@ int RunDriverTests() {
     EXPECT(CbCore_Initialize() == CB_STATUS_SUCCESS);
     TestRegistration();
     TestOpenImage();
+    TestVolumes();
     // A permanent module stays until shutdown, which closes it in its driver.
     WriteFile("DriverTest.image", "TEST-kept");
     CbHandle kept = CB_INVALID_HANDLE;

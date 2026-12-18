@@ -3,33 +3,118 @@
   "kind": "dll",
   "layer": "core",
   "prefix": "CbCore_",
-  "description": "The kernel: the object manager, handles with reference counts, the namespace (\\Drivers, \\Modules, \\ObjectTypes, \\Subsystems), and the driver model that opens files as modules.",
+  "description": "The kernel: the object manager, handles with reference counts, the namespace (\\Drivers, \\Modules, \\ObjectTypes, \\Subsystems, \\Volumes), and the driver model that opens files as modules (programs) and volumes (containers of files).",
   "dependencies": [
     "Platform.dll"
   ],
   "exports": [
-    { "name": "CbCore_Initialize", "ordinal": 1 },
-    { "name": "CbCore_Shutdown", "ordinal": 2 },
-    { "name": "CbCore_GetVersion", "ordinal": 3 },
-    { "name": "CbCore_RegisterObjectType", "ordinal": 4 },
-    { "name": "CbCore_CreateObject", "ordinal": 5 },
-    { "name": "CbCore_OpenObject", "ordinal": 6 },
-    { "name": "CbCore_DuplicateHandle", "ordinal": 7 },
-    { "name": "CbCore_CloseHandle", "ordinal": 8 },
-    { "name": "CbCore_MakeTemporary", "ordinal": 9 },
-    { "name": "CbCore_QueryObject", "ordinal": 10 },
-    { "name": "CbCore_QueryObjectByPath", "ordinal": 11 },
-    { "name": "CbCore_QueryObjectPath", "ordinal": 12 },
-    { "name": "CbCore_EnumerateDirectory", "ordinal": 13 },
-    { "name": "CbCore_RegisterDriver", "ordinal": 14 },
-    { "name": "CbCore_LoadDriver", "ordinal": 15 },
-    { "name": "CbCore_OpenImage", "ordinal": 16 },
-    { "name": "CbCore_QueryImage", "ordinal": 17 },
-    { "name": "CbCore_EnumerateSections", "ordinal": 18 },
-    { "name": "CbCore_ReadImage", "ordinal": 19 },
-    { "name": "CbCore_EnumerateFunctions", "ordinal": 20 },
-    { "name": "CbCore_EnumerateImports", "ordinal": 21 },
-    { "name": "CbCore_EnumerateRelocations", "ordinal": 22 },
-    { "name": "CbCore_EnumerateResources", "ordinal": 23 }
+    {
+      "name": "CbCore_Initialize",
+      "ordinal": 1
+    },
+    {
+      "name": "CbCore_Shutdown",
+      "ordinal": 2
+    },
+    {
+      "name": "CbCore_GetVersion",
+      "ordinal": 3
+    },
+    {
+      "name": "CbCore_RegisterObjectType",
+      "ordinal": 4
+    },
+    {
+      "name": "CbCore_CreateObject",
+      "ordinal": 5
+    },
+    {
+      "name": "CbCore_OpenObject",
+      "ordinal": 6
+    },
+    {
+      "name": "CbCore_DuplicateHandle",
+      "ordinal": 7
+    },
+    {
+      "name": "CbCore_CloseHandle",
+      "ordinal": 8
+    },
+    {
+      "name": "CbCore_MakeTemporary",
+      "ordinal": 9
+    },
+    {
+      "name": "CbCore_QueryObject",
+      "ordinal": 10
+    },
+    {
+      "name": "CbCore_QueryObjectByPath",
+      "ordinal": 11
+    },
+    {
+      "name": "CbCore_QueryObjectPath",
+      "ordinal": 12
+    },
+    {
+      "name": "CbCore_EnumerateDirectory",
+      "ordinal": 13
+    },
+    {
+      "name": "CbCore_RegisterDriver",
+      "ordinal": 14
+    },
+    {
+      "name": "CbCore_LoadDriver",
+      "ordinal": 15
+    },
+    {
+      "name": "CbCore_OpenImage",
+      "ordinal": 16
+    },
+    {
+      "name": "CbCore_QueryImage",
+      "ordinal": 17
+    },
+    {
+      "name": "CbCore_EnumerateSections",
+      "ordinal": 18
+    },
+    {
+      "name": "CbCore_ReadImage",
+      "ordinal": 19
+    },
+    {
+      "name": "CbCore_EnumerateFunctions",
+      "ordinal": 20
+    },
+    {
+      "name": "CbCore_EnumerateImports",
+      "ordinal": 21
+    },
+    {
+      "name": "CbCore_EnumerateRelocations",
+      "ordinal": 22
+    },
+    {
+      "name": "CbCore_EnumerateResources",
+      "ordinal": 23
+    },
+    {
+      "name": "CbCore_OpenVolume",
+      "ordinal": 24
+    },
+    {
+      "name": "CbCore_QueryVolume",
+      "ordinal": 25
+    },
+    {
+      "name": "CbCore_EnumerateEntries",
+      "ordinal": 26
+    },
+    {
+      "name": "CbCore_ReadEntry",
+      "ordinal": 27
+    }
   ]
 }

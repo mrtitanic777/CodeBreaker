@@ -8,5 +8,6 @@
 #define CB_OBJECT_TYPE_DRIVER "Driver"         /* owner: Core.dll */
 #define CB_OBJECT_TYPE_SUBSYSTEM "Subsystem"   /* owner: Core.dll */
 #define CB_OBJECT_TYPE_MODULE "Module"         /* owner: Core.dll */
+#define CB_OBJECT_TYPE_VOLUME "Volume"         /* owner: Core.dll */
 
 #endif /* CB_OBJECT_TYPES_H */

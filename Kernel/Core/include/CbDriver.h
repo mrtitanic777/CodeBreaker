@@ -7,7 +7,13 @@
    opened it.
 
    Core reads the whole file and hands the driver its bytes; they stay valid until the driver's CloseImage. Core calls
-   a driver with its own lock held, so a driver never calls back into Core from a request. */
+   a driver with its own lock held, so a driver never calls back into Core from a request.
+
+   A driver serves images (a program: sections, functions, imports), volumes (a container: the files inside a disc, a
+   disk image, a cabinet, a console's package), or both. A volume can be gigabytes, so Core does not read it: it gives
+   the driver the file's path and first bytes to probe, and the driver reads the file itself as it is asked for entries.
+   One file can hold several volumes (a hard disk's partitions; a disc's ISO 9660 volume and its boot floppy): each is
+   opened by its index. */
 #ifndef CB_DRIVER_H
 #define CB_DRIVER_H
 
@@ -17,13 +23,20 @@
 CB_EXTERN_C_BEGIN
 
 /* The dispatch table's layout version; a driver built for a newer one is refused. */
-#define CB_DRIVER_VERSION ((uint32_t)2)
+#define CB_DRIVER_VERSION ((uint32_t)3)
+/* The oldest version Core still loads: a version-2 driver serves images only. */
+#define CB_DRIVER_OLDEST_VERSION ((uint32_t)2)
 
 #define CB_DRIVER_NAME_LIMIT 63
 #define CB_SECTION_NAME_LIMIT 31
 #define CB_FUNCTION_NAME_LIMIT 127
 #define CB_MODULE_NAME_LIMIT 63
 #define CB_RESOURCE_NAME_LIMIT 63
+#define CB_VOLUME_LABEL_LIMIT 63
+#define CB_VOLUME_WHERE_LIMIT 127
+#define CB_ENTRY_PATH_LIMIT 511
+/* How much of a file's start Core reads for a volume driver to probe. */
+#define CB_VOLUME_PROBE_SIZE ((size_t)0x10000)
 
 /* What kind of bytes a section holds. */
 #define CB_SECTION_CODE ((uint32_t)0x00000001)
@@ -48,8 +61,13 @@ CB_EXTERN_C_BEGIN
 #define CB_RELOCATION_OFFSET ((uint32_t)5)       /* a 16-bit offset (NE) */
 #define CB_RELOCATION_OTHER ((uint32_t)0xFF)
 
+/* CbEntryInfo.flags */
+#define CB_ENTRY_DIRECTORY ((uint32_t)0x00000001)
+
 /* An image an open driver holds; the driver owns what it points to. */
 typedef struct CbDriverImageState* CbDriverImage;
+/* A volume a driver has opened: its own, opaque to Core. */
+typedef struct CbDriverVolumeState* CbDriverVolume;
 
 typedef struct CbImageInfo {
     uint32_t size;           /* the caller sets sizeof(CbImageInfo) */
@@ -117,6 +135,24 @@ typedef struct CbResourceInfo {
 
 /* The requests, one function each. Enumerations take an index from 0 and answer CB_STATUS_NO_MORE_ENTRIES past the
    last. */
+/* A volume: a container of files. */
+typedef struct CbVolumeInfo {
+    uint32_t size;        /* the caller sets sizeof(CbVolumeInfo) */
+    uint32_t entryCount;  /* files and folders, folders before what is in them */
+    char kind[16];        /* "iso9660", "fat16", "cab", "stfs" */
+    char label[CB_VOLUME_LABEL_LIMIT + 1];  /* the volume's name, or "" */
+    char where[CB_VOLUME_WHERE_LIMIT + 1];  /* where in the file it is ("partition at sector 63"), "" for the whole file */
+} CbVolumeInfo;
+
+/* One file or folder of a volume. */
+typedef struct CbEntryInfo {
+    uint32_t size;      /* the caller sets sizeof(CbEntryInfo) */
+    uint32_t flags;     /* CB_ENTRY_* */
+    uint64_t fileSize;  /* 0 for a folder */
+    char path[CB_ENTRY_PATH_LIMIT + 1];  /* folders separated by '/' (UTF-8) */
+    char when[20];      /* "YYYY-MM-DD HH:MM", or "" when the volume does not say */
+} CbEntryInfo;
+
 typedef struct CbDriverDispatch {
     uint32_t size;    /* Core sets sizeof(CbDriverDispatch) before calling the entry point */
     uint32_t version; /* the driver sets CB_DRIVER_VERSION */
@@ -134,6 +170,19 @@ typedef struct CbDriverDispatch {
     CbStatus (CB_CALL *ListImports)(CbDriverImage image, uint32_t index, CbImportInfo* import);
     CbStatus (CB_CALL *ListRelocations)(CbDriverImage image, uint32_t index, CbRelocationInfo* relocation);
     CbStatus (CB_CALL *ListResources)(CbDriverImage image, uint32_t index, CbResourceInfo* resource);
+    /* Version 3: volumes. A driver serves images (Probe to CloseImage), volumes (ProbeVolume to CloseVolume), or both;
+       it leaves the requests of what it does not serve NULL. `path` is UTF-8; `head` is the file's first bytes (up to
+       CB_VOLUME_PROBE_SIZE) and `fileSize` its size. */
+    CbStatus (CB_CALL *ProbeVolume)(const char* path, const uint8_t* head, size_t headSize, uint64_t fileSize,
+                                    uint32_t* confidence);
+    /* Opens the index-th volume of the file; CB_STATUS_NO_MORE_ENTRIES when it has fewer. */
+    CbStatus (CB_CALL *OpenVolume)(const char* path, uint32_t index, CbDriverVolume* volume);
+    CbStatus (CB_CALL *QueryVolume)(CbDriverVolume volume, CbVolumeInfo* info);
+    CbStatus (CB_CALL *ListEntries)(CbDriverVolume volume, uint32_t index, CbEntryInfo* entry);
+    /* Reads `size` bytes of entry `index` from `offset`; `bytesRead` gets fewer at its end (none for a folder). */
+    CbStatus (CB_CALL *ReadEntry)(CbDriverVolume volume, uint32_t index, uint64_t offset, void* buffer, size_t size,
+                                  size_t* bytesRead);
+    CbStatus (CB_CALL *CloseVolume)(CbDriverVolume volume);
 } CbDriverDispatch;
 
 typedef CbStatus (CB_CALL *CbDriverEntryRoutine)(CbDriverDispatch* dispatch);

@@ -28,4 +28,23 @@ CbStatus ReadImageFile(const char* path, std::vector<std::uint8_t>& bytes) {
     return status;
 }
 
+CbStatus ReadFileHead(const char* path, std::size_t limit, std::vector<std::uint8_t>& head, std::uint64_t& fileSize) {
+    CbPlatformFileHandle file = nullptr;
+    CbStatus status = CbPlatform_OpenFile(path, &file);
+    if (CB_FAILED(status)) {
+        return status;
+    }
+    status = CbPlatform_GetFileSize(file, &fileSize);
+    std::size_t read = 0;
+    if (CB_SUCCEEDED(status)) {
+        head.resize(static_cast<std::size_t>(fileSize < limit ? fileSize : limit));
+        status = CbPlatform_ReadFile(file, 0, head.data(), head.size(), &read);
+    }
+    if (CB_SUCCEEDED(status) && read != head.size()) {
+        status = CB_STATUS_IO_ERROR;
+    }
+    CbPlatform_CloseFile(file);
+    return status;
+}
+
 }  // namespace Core

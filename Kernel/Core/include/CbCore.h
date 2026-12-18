@@ -84,6 +84,15 @@ CB_API CbStatus CB_CALL CbCore_EnumerateImports(CbHandle module, uint32_t index,
 CB_API CbStatus CB_CALL CbCore_EnumerateRelocations(CbHandle module, uint32_t index, CbRelocationInfo* relocation);
 CB_API CbStatus CB_CALL CbCore_EnumerateResources(CbHandle module, uint32_t index, CbResourceInfo* resource);
 
+/* Volumes (CbDriver.h): opens the index-th volume of a file as \Volumes\<file name> (":<index>" after it for any but
+   the first), through the driver most sure of it. CB_STATUS_INVALID_IMAGE_FORMAT when none claims the file;
+   CB_STATUS_NO_MORE_ENTRIES when it holds fewer volumes. */
+CB_API CbStatus CB_CALL CbCore_OpenVolume(const char* path, uint32_t index, uint32_t flags, CbHandle* volume);
+CB_API CbStatus CB_CALL CbCore_QueryVolume(CbHandle volume, CbVolumeInfo* info);
+CB_API CbStatus CB_CALL CbCore_EnumerateEntries(CbHandle volume, uint32_t index, CbEntryInfo* entry);
+CB_API CbStatus CB_CALL CbCore_ReadEntry(CbHandle volume, uint32_t index, uint64_t offset, void* buffer, size_t size,
+                                         size_t* bytesRead);
+
 CB_EXTERN_C_END
 
 #endif /* CB_CORE_H */

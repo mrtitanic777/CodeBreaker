@@ -29,6 +29,9 @@ public:
 
     // The driver most sure that `bytes` are its format; null when none claims them.
     const CbDriverDispatch* Choose(const std::uint8_t* bytes, std::size_t size) const;
+    // The driver most sure that the file at `path` holds volumes it reads; null when none claims it.
+    const CbDriverDispatch* ChooseVolume(const char* path, const std::uint8_t* head, std::size_t headSize,
+                                         std::uint64_t fileSize) const;
 
 private:
     struct LoadedDriver {

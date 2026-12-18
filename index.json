@@ -149,7 +149,7 @@
       "folder": "Kernel/Core",
       "layer": "core",
       "kind": "dll",
-      "description": "The kernel: the object manager, handles with reference counts, the namespace (\\Drivers, \\Modules, \\ObjectTypes, \\Subsystems), and the driver model that opens files as modules.",
+      "description": "The kernel: the object manager, handles with reference counts, the namespace (\\Drivers, \\Modules, \\ObjectTypes, \\Subsystems, \\Volumes), and the driver model that opens files as modules (programs) and volumes (containers of files).",
       "dependencies": [
         "Platform.dll"
       ],
@@ -251,14 +251,30 @@
         {
           "name": "CbCore_EnumerateResources",
           "ordinal": 23
+        },
+        {
+          "name": "CbCore_OpenVolume",
+          "ordinal": 24
+        },
+        {
+          "name": "CbCore_QueryVolume",
+          "ordinal": 25
+        },
+        {
+          "name": "CbCore_EnumerateEntries",
+          "ordinal": 26
+        },
+        {
+          "name": "CbCore_ReadEntry",
+          "ordinal": 27
         }
       ],
-      "files": 23,
-      "lines": 1718,
-      "publicHeaderLines": 244,
-      "largestFile": "src/ObjectManager.cpp",
-      "largestFileLines": 280,
-      "longestFunction": "TestOpenImage",
+      "files": 25,
+      "lines": 2118,
+      "publicHeaderLines": 303,
+      "largestFile": "tests/DriverTest.cpp",
+      "largestFileLines": 329,
+      "longestFunction": "DriverTable::Register",
       "longestFunctionLines": 49
     },
     {
@@ -1725,8 +1741,8 @@
   ],
   "totals": {
     "components": 51,
-    "lines": 5708,
-    "exports": 45,
+    "lines": 6108,
+    "exports": 49,
     "migratedComponents": 46
   }
 }
