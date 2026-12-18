@@ -743,6 +743,9 @@ void AliasChecker::gatherInternal(void) const
   gatherAdditiveBase(spacebase,addBase);
   for(vector<AddBase>::iterator iter=addBase.begin();iter!=addBase.end();++iter) {
     uintb offset = gatherOffset((*iter).base);
+    // CodeBreaker: a pointer to a local that is walked past a join (a loop) and read below where it began reaches that far down: SUWIN's
+    // 2:7DDE takes &local[1] into si and reads ss:[si-2] in the loop, and the store to local[0] was cut as dead
+    offset += lowestReach((*iter).base);
     offset &= space->getHighest();	// CodeBreaker: an offset summed in a register wider than the space (Xenon r1)
     offset = AddrSpace::addressToByte(offset,space->getWordSize()); // Convert to byte offset
     alias.push_back(offset);
@@ -888,6 +891,64 @@ void AliasChecker::gatherAdditiveBase(Varnode *startvn,vector<AddBase> &addbase)
   }
   for(i=0;i<vnqueue.size();++i)
     vnqueue[i].base->clearMark();
+}
+
+/// CodeBreaker: how far below itself a pointer reaches through its uses: forward from \b base through copies, joins (MULTIEQUAL), segment
+/// ops and sums, the lowest constant added on the way (0 when none is negative). gatherAdditiveBase stops at a join, so a pointer walked by a
+/// loop and read at a negative offset in it was taken to reach only upward from where it began.
+/// \param base is the pointer Varnode
+/// \return the lowest (negative) offset reached, as an unsigned sum, or 0
+uintb AliasChecker::lowestReach(Varnode *base)
+
+{
+  intb lowest = 0;
+  vector<pair<Varnode *,intb> > queue;
+  vector<Varnode *> seen;
+  queue.push_back(pair<Varnode *,intb>(base,0));
+  base->setMark();
+  seen.push_back(base);
+  for(int4 i=0;i<queue.size() && seen.size() < 256;++i) {
+    Varnode *vn = queue[i].first;
+    intb at = queue[i].second;
+    for(list<PcodeOp *>::const_iterator iter=vn->beginDescend();iter!=vn->endDescend();++iter) {
+      PcodeOp *op = *iter;
+      Varnode *out = op->getOut();
+      if (out == (Varnode *)0 || out->isMark()) continue;
+      intb next = at;
+      switch(op->code()) {
+      case CPUI_COPY:
+      case CPUI_MULTIEQUAL:
+      case CPUI_INDIRECT:
+	break;
+      case CPUI_SEGMENTOP:
+	if (op->getIn(2) != vn) continue;
+	break;
+      case CPUI_INT_ADD:
+      case CPUI_INT_SUB:
+      {
+	Varnode *other = op->getIn(1 - op->getSlot(vn));
+	if (other->isConstant()) {
+	  intb k = sign_extend((intb)other->getOffset(), other->getSize() * 8 - 1);
+	  if (op->code() == CPUI_INT_SUB) {
+	    if (op->getIn(1) == vn) continue;	// (the pointer subtracted)
+	    k = -k;
+	  }
+	  next = at + k;
+	}
+	break;
+      }
+      default:
+	continue;
+      }
+      if (next < -0x1000) continue;
+      if (next < lowest) lowest = next;
+      out->setMark();
+      seen.push_back(out);
+      queue.push_back(pair<Varnode *,intb>(out,next));
+    }
+  }
+  for(int4 i=0;i<seen.size();++i) seen[i]->clearMark();
+  return (uintb)lowest;
 }
 
 /// \brief If the given Varnode is a sum result, return the constant portion of this sum.
@@ -1141,7 +1202,16 @@ void MapState::addGuard(const LoadGuard &guard,OpCode opc,TypeFactory *typeFacto
 {
   if (!guard.isValid(opc)) return;
   int4 step = guard.getStep();
-  if (step == 0) return;		// No definitive sign of array access
+  if (step == 0) {		// No definitive sign of array access
+    // CodeBreaker: but the LOAD reads from its lowest place on: an open range there, so that the array a pointer walked by a loop reads
+    // below where it began starts there too (SUWIN's 2:7DDE reads ss:[si-2] with si at &local[1]: the store to local[0] was cut as dead)
+    if (opc == CPUI_LOAD && !guard.isRangeLocked()) {
+      int4 sz = guard.getOp()->getOut()->getSize();
+      if (sz > 0 && sz <= 8)
+	addRange(guard.getMinimum(),typeFactory->getBase(sz,TYPE_UNKNOWN),0,RangeHint::open,0);
+    }
+    return;
+  }
   Datatype *ct = guard.getOp()->getIn(1)->getTypeReadFacing(guard.getOp());
   if (ct->getMetatype() == TYPE_PTR) {
     ct = ((TypePointer *) ct)->getPtrTo();

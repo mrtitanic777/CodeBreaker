@@ -245,8 +245,8 @@ struct ArgumentSizes::Impl {
             // (and per way of finding the module that answers: "2" finds a driver by the name it gives itself, and what the first way could
             // not find -- every DISPLAY export of Windows 1.01, whose display drivers are CGA.DRV, EGAHIRES.DRV, ... -- is not kept as unknown)
             // (and "3": an export that takes its arguments off by hand or is a far jump to its body -- Windows 1.01 USER's IsWindow and
-            // MessageBeep -- is read again, no longer as removing none)
-            const std::string scope = "3:" + corpus.current() + ":" + kit_lower(fs::to_text(corpus.root()));
+            // MessageBeep -- is read again, no longer as removing none; "4": a stub whose first move is a number under 10 -- Win95 USER.173)
+            const std::string scope = "4:" + corpus.current() + ":" + kit_lower(fs::to_text(corpus.root()));
             memory16 = symbols::win16_memory(kb, scope);
         }
         return *memory16;

@@ -168,6 +168,7 @@ public:
   const vector<uintb> &getAlias(void) const { return alias; }		///< Get the list of alias starting offsets
   static void gatherAdditiveBase(Varnode *startvn,vector<AddBase> &addbase);
   static uintb gatherOffset(Varnode *vn);
+  static uintb lowestReach(Varnode *base);	///< CodeBreaker: how far below itself a pointer reaches through its uses
 };
 
 /// \brief A container for hints about the data-type layout of an address space
