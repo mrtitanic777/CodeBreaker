@@ -35,6 +35,7 @@ Set them the same way in the runs you compare.
 | `CB_CONTINUE_UNIMPLEMENTED` | flag | Game runtime: go on after a call that is not implemented instead of stopping *(game runtime)* |
 | `CB_CPP_CHECK` | flag | Compile the decompiled C++ and move the functions that do not compile down a tier (on by default; 0 runs no compiler and moves nothing) |
 | `CB_CPP_TEXT` | flag | Write a C++ program through the C++ text writer instead of L2 |
+| `CB_C_FROM` | text | Module build experiment: a folder of <function>.c files compiled in place of the decompiler's C for those functions |
 | `CB_C_FROM_L2` | flag | Decompiler policy: write the C from L2 instead of the engine's text |
 | `CB_DEVICE_SELECTOR` | text | Game runtime: which storage device the title's device selector picks *(game runtime)* |
 | `CB_DIVERGE` | text | Module build (build --diverge sets it): these functions run beside the original whatever verdict is kept; each input one differs on is written to diverge/NAME.txt beside the image |
@@ -83,6 +84,7 @@ Set them the same way in the runs you compare.
 | `CB_NO_HOST_SCAN` | flag | Do not look on this computer for tools to fill unset settings (for runs that must not depend on the machine) |
 | `CB_NO_NETWORK` | flag | The game runtime opens no network *(game runtime)* |
 | `CB_NO_RENDER` | flag | Game runtime: do not draw (the GPU commands are still read) *(game runtime)* |
+| `CB_NO_UNSET` | flag | Gate: skip the Win16 gate's second run over other bytes below the frame (a local read and never set) |
 | `CB_PCODE_BLOCKS` | flag | The p-code emulator runs a block of instructions at a time (on by default; 0 steps one at a time) *(decompiler engine)* |
 | `CB_PCODE_EMU` | flag | Run the 6502 family on CodeBreaker's own p-code emulator (on by default; 0 or no uses the older per-chip emulators) |
 | `CB_PCODE_EXCEPT` | text | Xbox 360 recompile (xenon-recompile): do not translate these PowerPC mnemonics (comma-separated) |
