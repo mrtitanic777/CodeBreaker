@@ -126,10 +126,31 @@ private:
         const milliseconds start = c_.clock();
         const milliseconds limit = std::chrono::duration_cast<milliseconds>(scaled(at_most));
         std::optional<Picture> before;
+        int text_looks = 0;
+        std::optional<milliseconds> box_since;
         while (c_.clock() - start < limit) {
             nap(seconds(1));
             const std::optional<Picture>& now = look();
             if (!now) continue;
+            // A text screen in the wizard is Setup gone back to DOS (its "X:\WIN95>" prompt): no page comes after it, so the wait ends here and
+            // not at `at_most` (the detection's is ten minutes).
+            text_looks = now->width() == kTextWidth ? text_looks + 1 : 0;
+            if (text_looks >= 5) {
+                out_.log.push_back(std::format("{:>6}s  wizard: Setup went back to DOS after {}",
+                                               std::chrono::duration_cast<seconds>(c_.clock()).count(), page));
+                return false;
+            }
+            // A box in front of the wizard that stays a minute is one Setup waits on (its "Setup Detection Warning"): no page comes either.
+            if (next == Next::Page && is_box_over_wizard(*now)) {
+                if (!box_since) box_since = c_.clock();
+                if (c_.clock() - *box_since >= std::chrono::duration_cast<milliseconds>(scaled(seconds(60)))) {
+                    out_.log.push_back(std::format("{:>6}s  wizard: a box in front of the wizard after {}",
+                                                   std::chrono::duration_cast<seconds>(c_.clock()).count(), page));
+                    return false;
+                }
+            } else {
+                box_since.reset();
+            }
             const bool there = next == Next::License ? setup16::is_license(*now) : is_wizard_page_ready(*now) && !(pre && same_heading(*pre, *now));
             if (there && before && still(*before, *now)) {
                 nap(seconds(1));
@@ -626,6 +647,14 @@ bool is_wizard_page_ready(const Picture& screen) {
             black += p && std::max({p->r, p->g, p->b}) < 60;
         }
     return black >= 30;
+}
+
+bool is_box_over_wizard(const Picture& screen) {
+    if (screen.width() != kGraphicsWidth || screen.height() < 420) return false;
+    const auto white = [](const std::optional<Rgb>& p) { return p && p->r >= 230 && p->g >= 230 && p->b >= 230; };
+    for (const std::uint32_t x : {60u, 150u, 500u, 590u})
+        if (!white(screen.at(x, 73))) return false;
+    return true;
 }
 
 bool same_heading(const Picture& a, const Picture& b) {
