@@ -12,6 +12,7 @@
       "usedBy": [
         "Core.dll",
         "Formats.Windows.dll",
+        "Formats.Xbox.dll",
         "CodeBreaker.lib"
       ],
       "exports": [
@@ -100,7 +101,7 @@
         "Formats.Media.lib",
         "Formats.Platforms.lib",
         "Formats.Windows.dll",
-        "Formats.Xbox.lib",
+        "Formats.Xbox.dll",
         "Analysis.lib",
         "Build.lib",
         "Compare.lib",
@@ -153,6 +154,7 @@
       ],
       "usedBy": [
         "Formats.Windows.dll",
+        "Formats.Xbox.dll",
         "CodeBreaker.lib"
       ],
       "exports": [
@@ -250,8 +252,8 @@
         }
       ],
       "files": 23,
-      "lines": 1717,
-      "publicHeaderLines": 243,
+      "lines": 1718,
+      "publicHeaderLines": 244,
       "largestFile": "src/ObjectManager.cpp",
       "largestFileLines": 280,
       "longestFunction": "TestOpenImage",
@@ -275,7 +277,7 @@
         "Formats.Media.lib",
         "Formats.Platforms.lib",
         "Formats.Windows.dll",
-        "Formats.Xbox.lib",
+        "Formats.Xbox.dll",
         "Analysis.lib",
         "Build.lib",
         "Compare.lib",
@@ -358,7 +360,7 @@
         "Formats.Consoles.lib",
         "Formats.Media.lib",
         "Formats.Windows.dll",
-        "Formats.Xbox.lib",
+        "Formats.Xbox.dll",
         "Analysis.lib",
         "Decompiler.lib",
         "Decompiler.Arm.lib",
@@ -441,7 +443,7 @@
         "Formats.Media.lib",
         "Formats.Platforms.lib",
         "Formats.Windows.dll",
-        "Formats.Xbox.lib",
+        "Formats.Xbox.dll",
         "Analysis.lib",
         "Build.lib",
         "Compare.lib",
@@ -607,25 +609,32 @@
       "files": 60
     },
     {
-      "binary": "Formats.Xbox.lib",
+      "binary": "Formats.Xbox.dll",
       "folder": "Drivers/Formats.Xbox",
       "layer": "driver",
-      "kind": "lib",
-      "description": "Xbox, Xbox 360 and Xbox One: XEX and its imports, the 360 module image, STFS/GDF/FATX volumes and the rest of xbox/, XWB banks, and the PowerPC images they hold.",
+      "kind": "dll",
+      "description": "The Xbox family driver: Formats.Xbox.dll opens Xbox 360 XEX files through Core, decoded into the image the console loads (its sections, entry point, exports, imports by library and ordinal, resources); its readers (XEX and its imports, the 360 module image, STFS/GDF/FATX volumes and the rest of xbox/, XWB banks, the PowerPC images) are also the migrated C++ readers the rest of CodeBreaker calls.",
       "dependencies": [
+        "Core.dll",
+        "Platform.dll",
         "Formats.lib",
         "Runtime.lib",
         "Core.Base.lib",
         "Core.Knowledge.lib"
       ],
       "usedBy": [],
-      "exports": [],
+      "exports": [
+        {
+          "name": "CbFormatsXbox_DriverEntry",
+          "ordinal": 1
+        }
+      ],
       "migrated": {
         "from": [
           "src/formats"
         ]
       },
-      "files": 203
+      "files": 208
     },
     {
       "binary": "Analysis.lib",
@@ -1707,8 +1716,8 @@
   ],
   "totals": {
     "components": 51,
-    "lines": 5707,
-    "exports": 43,
+    "lines": 5708,
+    "exports": 44,
     "migratedComponents": 46
   }
 }

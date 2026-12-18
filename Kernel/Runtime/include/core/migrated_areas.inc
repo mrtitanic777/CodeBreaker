@@ -58,6 +58,9 @@ inline std::filesystem::path migrated_area_path(std::string_view relative) {
     const std::size_t cut = relative.find_first_of("/\\");
     const std::string_view head = relative.substr(0, cut);
     const std::string_view rest = cut == std::string_view::npos ? std::string_view() : relative.substr(cut + 1);
+    if (head == "..") {   // the repository's own folders ("../config/java", "../work/x"): never through the old src/
+        return (repository / fs::from_text(rest)).lexically_normal();
+    }
     const MigratedArea* first = nullptr;   // (an area may span components: formats and its driver folders; the first is its home)
     for (const MigratedArea& a : kMigratedAreas) {
         if (head != a.area) continue;

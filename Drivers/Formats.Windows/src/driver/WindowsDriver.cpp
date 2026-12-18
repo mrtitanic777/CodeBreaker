@@ -148,6 +148,7 @@ CbStatus ListResource(const ImageTables& tables, std::uint32_t index, CbResource
     resource->language = found.language;
     resource->fileOffset = found.fileOffset;
     resource->fileSize = found.fileSize;
+    resource->address = found.address;
     CopyText(resource->type, sizeof resource->type, found.type);
     CopyText(resource->name, sizeof resource->name, found.name);
     return CB_STATUS_SUCCESS;

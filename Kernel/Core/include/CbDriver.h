@@ -108,8 +108,9 @@ typedef struct CbResourceInfo {
     uint32_t typeId;   /* the RT_* number, or 0 when `type` names it */
     uint32_t nameId;   /* the number, or 0 when `name` names it */
     uint32_t language; /* 0 when the format has none (NE) */
-    uint64_t fileOffset;
+    uint64_t fileOffset; /* where its bytes are in the file; 0 when they are only in the decoded image (XEX) */
     uint64_t fileSize;
+    uint64_t address;    /* where its bytes are in the image's memory; 0 when the format does not map it (NE) */
     char type[CB_RESOURCE_NAME_LIMIT + 1];
     char name[CB_RESOURCE_NAME_LIMIT + 1];
 } CbResourceInfo;

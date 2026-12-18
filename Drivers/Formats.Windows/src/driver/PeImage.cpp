@@ -52,6 +52,7 @@ void PeImage::ReadTables(const cb::formats::pe::Image& image) {
             entry.language = item.language;
             entry.fileOffset = item.file_offset.value_or(0);
             entry.fileSize = item.size;
+            entry.address = imageBase_ + item.rva;
             tables_.resources.push_back(std::move(entry));
         }
     }

@@ -24,7 +24,7 @@ struct RelocationEntry {
 };
 struct ResourceEntry {
     std::uint32_t typeId = 0, nameId = 0, language = 0;
-    std::uint64_t fileOffset = 0, fileSize = 0;
+    std::uint64_t fileOffset = 0, fileSize = 0, address = 0;
     std::string type, name;
 };
 struct ImageTables {
