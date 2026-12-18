@@ -8,7 +8,7 @@
 #include <map>
 
 #include "translate/backends/go_java_internal.hpp"
-#include "translate/desugar.hpp"
+#include "l2/desugar.hpp"
 
 namespace cb::translate::backends::go_java::detail {
 

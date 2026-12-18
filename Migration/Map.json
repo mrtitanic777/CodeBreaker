@@ -165,6 +165,16 @@
     },
     {
       "group": "Subsystems",
+      "name": "Language.L2",
+      "layer": "subsystem",
+      "areas": [
+        "l2"
+      ],
+      "target": "cb_l2",
+      "description": "L2, the typed tree every front end writes and every back end reads: the tree and its index, rewriting and desugaring, the C and C++17 back ends on the tree, and native_l2, the facade the decompiler writes C and C++ through. A layer below the decompiler."
+    },
+    {
+      "group": "Subsystems",
       "name": "Language",
       "layer": "subsystem",
       "areas": [

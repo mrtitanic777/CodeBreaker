@@ -46,7 +46,7 @@
 
 #include "core/arena.hpp"
 #include "core/json_fwd.hpp"
-#include "translate/ir.hpp"
+#include "l2/ir.hpp"
 
 namespace cb::translate::frontends::csharp {
 

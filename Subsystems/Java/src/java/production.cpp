@@ -4,7 +4,7 @@
 
 #include "core/fs.hpp"
 #include "core/tools.hpp"
-#include "java/jar.hpp"
+#include "translate/frontends/java/jar.hpp"
 #include "java/probe.hpp"
 
 namespace cb::java::production {

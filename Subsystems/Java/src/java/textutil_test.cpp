@@ -2,7 +2,7 @@
 
 #include "core/fs.hpp"
 #include "core/testing.hpp"
-#include "java/textutil.hpp"
+#include "translate/java/textutil.hpp"
 
 namespace {
 

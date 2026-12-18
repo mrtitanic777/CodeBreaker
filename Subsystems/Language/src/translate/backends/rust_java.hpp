@@ -37,16 +37,16 @@
 #include <string_view>
 
 #include "core/arena.hpp"
-#include "translate/backends/cpp03.hpp"
+#include "l2/decline.hpp"
 #include "translate/backends/rust_emit.hpp"
-#include "translate/ir.hpp"
+#include "l2/ir.hpp"
 
 namespace cb::translate::backends::rust_java {
 
 namespace ir = cb::translate::ir;
 
 // The program is one the Rust back end does not write (the reason says why). It is cpp03's: the back ends share what they decline.
-using cpp03::Decline;
+using ::cb::translate::Decline;
 
 // The folder of the Rust runtime (jrt.rs) in the checkout this program belongs to.
 std::filesystem::path default_runtime_dir();

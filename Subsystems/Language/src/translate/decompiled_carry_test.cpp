@@ -12,7 +12,7 @@
 #include "core/testing.hpp"
 #include "core/text.hpp"
 #include "translate/backends/java.hpp"
-#include "translate/l2.hpp"
+#include "l2/l2.hpp"
 #include "translate/rules/c_csharp.hpp"
 
 namespace {

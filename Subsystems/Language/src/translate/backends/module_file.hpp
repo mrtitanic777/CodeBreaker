@@ -27,7 +27,7 @@
 
 #include "core/error.hpp"
 #include "translate/backends/asm.hpp"
-#include "translate/ir.hpp"
+#include "l2/ir.hpp"
 
 namespace cb::translate::backends::module_file {
 

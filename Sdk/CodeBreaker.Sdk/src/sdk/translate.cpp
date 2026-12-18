@@ -14,7 +14,7 @@
 #include "core/text.hpp"
 #include "sdk/runtime.hpp"
 #include "translate/capability.hpp"
-#include "translate/translate_file.hpp"
+#include "verify/translate/translate_file.hpp"
 
 struct cb_translation {
     cb::translate::translate_file::Result result;

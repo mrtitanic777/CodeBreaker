@@ -19,8 +19,8 @@
 #include "core/text.hpp"
 #include "formats/omf.hpp"
 #include "formats/pe.hpp"
-#include "translate/l2.hpp"
-#include "translate/native_l2.hpp"
+#include "l2/l2.hpp"
+#include "l2/native_l2.hpp"
 
 namespace cb::build::module {
 

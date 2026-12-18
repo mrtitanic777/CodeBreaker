@@ -25,8 +25,8 @@
 
 #include "core/arena.hpp"
 #include "core/ordered_map.hpp"
-#include "translate/ir.hpp"
-#include "translate/native_l2.hpp"
+#include "l2/ir.hpp"
+#include "l2/native_l2.hpp"
 
 namespace cb::translate::backends::cpp17 {
 

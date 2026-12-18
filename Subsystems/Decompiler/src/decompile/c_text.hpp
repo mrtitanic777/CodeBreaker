@@ -49,9 +49,9 @@
 #include "decompile/globals16.hpp"
 #include "decompile/struct_text.hpp"
 #include "decompile/structs16.hpp"
-#include "translate/ir.hpp"
-#include "translate/l2.hpp"
-#include "translate/native_l2.hpp"
+#include "l2/ir.hpp"
+#include "l2/l2.hpp"
+#include "l2/native_l2.hpp"
 
 namespace cb::decompile::c_text {
 

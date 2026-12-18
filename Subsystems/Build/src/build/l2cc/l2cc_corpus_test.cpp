@@ -19,9 +19,9 @@
 #include "core/text.hpp"
 #include "decompile/c_text.hpp"
 #include "decompile/c_text_internal.hpp"
-#include "translate/backends/c.hpp"
-#include "translate/l2.hpp"
-#include "translate/native_l2.hpp"
+#include "l2/backends/c.hpp"
+#include "l2/l2.hpp"
+#include "l2/native_l2.hpp"
 
 namespace stdfs = std::filesystem;
 namespace ir = cb::translate::ir;

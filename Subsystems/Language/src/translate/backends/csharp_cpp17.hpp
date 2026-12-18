@@ -17,7 +17,7 @@
 #include <string>
 #include <vector>
 
-#include "translate/ir.hpp"
+#include "l2/ir.hpp"
 
 namespace cb::translate::backends::csharp_cpp17 {
 

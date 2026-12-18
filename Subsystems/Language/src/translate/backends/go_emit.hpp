@@ -14,12 +14,12 @@
 #include <string_view>
 #include <vector>
 
-#include "translate/backends/cpp03.hpp"
+#include "l2/decline.hpp"
 
 namespace cb::translate::backends::go_emit {
 
 // A program the Go back end does not write (the reason says why). It is cpp03's: the back ends share what they decline.
-using cpp03::Decline;
+using ::cb::translate::Decline;
 
 // How tightly Go's operators bind: an operand looser than its operator is parenthesised (`wrap`).
 inline constexpr int kLow = 0, kOr = 1, kAnd = 2, kCmp = 3, kAdd = 4, kMul = 5, kUnary = 6, kAtom = 7;

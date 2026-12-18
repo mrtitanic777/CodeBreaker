@@ -12,7 +12,7 @@
 #include "java/platforms.hpp"
 #include "java/rules.hpp"
 #include "java/strview.hpp"
-#include "java/textutil.hpp"
+#include "translate/java/textutil.hpp"
 
 namespace cb::java::analyze {
 

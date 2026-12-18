@@ -4,7 +4,7 @@
 //
 // `methods` skips a unit's types that are not classes; `replace` and `is_name`/`is_call` accept a null node (a null slot has no children and
 // matches nothing).
-#include "translate/rewrite.hpp"
+#include "l2/rewrite.hpp"
 
 #include "core/arena.hpp"
 #include "core/testing.hpp"

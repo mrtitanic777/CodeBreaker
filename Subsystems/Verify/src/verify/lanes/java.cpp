@@ -13,7 +13,7 @@
 #include "core/ascii.hpp"
 #include "java/corpus.hpp"
 #include "java/parse.hpp"
-#include "java/textutil.hpp"
+#include "translate/java/textutil.hpp"
 #include "verify/lane_common.hpp"
 
 namespace cb::verify::lanes {

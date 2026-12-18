@@ -38,7 +38,7 @@
 #include "symbols/api_arguments.hpp"
 #include "symbols/driver_services.hpp"
 #include "symbols/ordinals.hpp"
-#include "translate/native_l2.hpp"
+#include "l2/native_l2.hpp"
 
 namespace cb::decompile::environment {
 

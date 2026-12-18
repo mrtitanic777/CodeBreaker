@@ -5,7 +5,7 @@
 // Design notes: the library's errors are LibraryError (Declined, Cpp17Declined) carrying the back end's own word; the facts a
 // function is written with are typed (Given, Left); the schema is read once per distinct text.
 #include "core/dynlib.hpp"
-#include "translate/native_l2.hpp"
+#include "l2/native_l2.hpp"
 
 #include <cstdlib>
 #include <filesystem>
@@ -17,7 +17,7 @@
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/testing.hpp"
-#include "translate/l2.hpp"
+#include "l2/l2.hpp"
 
 namespace {
 

@@ -10,7 +10,7 @@
 #include "core/text.hpp"
 #include "java/console/png_rgba.hpp"
 #include "java/console/tree.hpp"
-#include "java/textutil.hpp"
+#include "translate/java/textutil.hpp"
 
 namespace cb::java::console::assets {
 

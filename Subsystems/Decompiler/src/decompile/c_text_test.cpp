@@ -20,7 +20,7 @@
 #include "core/json.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
-#include "translate/l2.hpp"
+#include "l2/l2.hpp"
 
 namespace ct = cb::decompile::c_text;
 namespace dsc = cb::decompile::describe;

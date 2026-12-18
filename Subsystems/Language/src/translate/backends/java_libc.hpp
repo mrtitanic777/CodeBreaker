@@ -13,7 +13,7 @@
 //     java::Program p = java::program(units, "Hello", {.library = &library});
 #pragma once
 
-#include "java/apimap.hpp"
+#include "translate/java/apimap.hpp"
 #include "translate/backends/java.hpp"
 
 namespace cb::translate::backends::java_libc {

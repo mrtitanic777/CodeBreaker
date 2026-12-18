@@ -12,7 +12,7 @@
 #include "core/text.hpp"
 #include "java/platforms.hpp"
 #include "java/strview.hpp"
-#include "java/textutil.hpp"
+#include "translate/java/textutil.hpp"
 
 namespace cb::java::rules {
 

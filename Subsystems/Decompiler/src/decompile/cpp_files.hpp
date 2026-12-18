@@ -18,7 +18,7 @@
 #include <utility>
 #include <vector>
 
-#include "translate/backends/cpp17_tree/native.hpp"
+#include "l2/backends/cpp17_tree/native.hpp"
 
 namespace cb::decompile::cpp_files {
 

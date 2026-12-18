@@ -31,7 +31,7 @@
 
 #include "core/arena.hpp"
 #include "java/ir.hpp"
-#include "translate/ir.hpp"
+#include "l2/ir.hpp"
 
 namespace cb::java::projects {
 

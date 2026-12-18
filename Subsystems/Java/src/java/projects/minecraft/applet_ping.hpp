@@ -38,7 +38,7 @@
 #include <string_view>
 #include <vector>
 
-#include "translate/ir.hpp"
+#include "l2/ir.hpp"
 
 namespace cb::java::projects::minecraft::applet_ping {
 

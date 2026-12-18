@@ -7,13 +7,13 @@
 //     for-each is left inside it for the back end to decline;
 //   * a method body, branch or loop body that is a bare list of statements (the decompiler's form) is lowered statement by
 //     statement.
-#include "translate/desugar.hpp"
+#include "l2/desugar.hpp"
 
 #include <nlohmann/json.hpp>
 
 #include "core/json.hpp"
 #include "core/testing.hpp"
-#include "translate/l2.hpp"
+#include "l2/l2.hpp"
 
 namespace {
 

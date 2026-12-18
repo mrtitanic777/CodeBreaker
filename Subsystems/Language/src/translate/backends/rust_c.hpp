@@ -31,7 +31,7 @@
 
 #include "core/arena.hpp"
 #include "translate/backends/rust_emit.hpp"
-#include "translate/ir.hpp"
+#include "l2/ir.hpp"
 
 namespace cb::translate::backends::rust_c {
 

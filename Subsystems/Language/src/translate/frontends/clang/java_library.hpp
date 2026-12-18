@@ -24,7 +24,7 @@
 #include <span>
 
 #include "core/arena.hpp"
-#include "translate/ir.hpp"
+#include "l2/ir.hpp"
 #include "translate/judge_native_jvm.hpp"
 
 namespace cb::translate::frontends::clang::java_library {

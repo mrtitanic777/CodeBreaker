@@ -24,7 +24,7 @@
 #include "dotnet/decompiler/metadata/universal_assembly_resolver.hpp"
 #include "dotnet/metadata/metadata_reader.hpp"
 #include "dotnet/cil/cil.hpp"
-#include "translate/ir_index.hpp"
+#include "l2/ir_index.hpp"
 
 namespace cb::dotnet::cil {
 namespace cil_roundtrip_test {

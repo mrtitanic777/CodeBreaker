@@ -32,7 +32,7 @@
 #include "core/text.hpp"
 #include "java/corpus.hpp"
 #include "java/parse.hpp"
-#include "translate/l2.hpp"
+#include "l2/l2.hpp"
 
 namespace {
 

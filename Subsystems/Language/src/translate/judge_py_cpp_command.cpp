@@ -15,7 +15,7 @@
 #include "translate/backends/cpp17.hpp"
 #include "translate/frontends/python/methods.hpp"
 #include "translate/frontends/python/package.hpp"
-#include "translate/native_l2.hpp"
+#include "l2/native_l2.hpp"
 #include "translate/capability.hpp"
 
 namespace cb::translate::judge_py_cpp {

@@ -13,7 +13,7 @@
 // constant folding for `unchecked` is exact in 64 bits; two units of one file stem get `_2`, not one file over the other; a u64
 // literal above int64's maximum is written.
 #include "dotnet/decompiler/csharp/l2_syntax_builder.hpp"
-#include "translate/l2.hpp"
+#include "l2/l2.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -25,7 +25,7 @@
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/testing.hpp"
-#include "translate/rules/java_csharp.hpp"
+#include "dotnet/rules/java_csharp.hpp"
 
 namespace {
 

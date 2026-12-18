@@ -27,8 +27,8 @@
 #include <vector>
 
 #include "core/error.hpp"
-#include "translate/backends/l2_kit.hpp"
-#include "translate/ir.hpp"
+#include "l2/backends/l2_kit.hpp"
+#include "l2/ir.hpp"
 
 namespace cb::translate::backends::swift_l2 {
 

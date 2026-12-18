@@ -22,7 +22,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include "translate/ir.hpp"
+#include "l2/ir.hpp"
 
 namespace cb::translate::frontends::clang::ctypes {
 

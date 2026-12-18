@@ -14,7 +14,7 @@
 #include "core/tools.hpp"
 #include "java/console/crlf.hpp"
 #include "java/console/tree.hpp"
-#include "java/textutil.hpp"
+#include "translate/java/textutil.hpp"
 
 namespace cb::java::console::xact {
 

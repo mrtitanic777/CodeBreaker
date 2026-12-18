@@ -14,7 +14,7 @@
 #include "core/testing.hpp"
 #include "core/tools.hpp"
 #include "translate/frontends/clang/lower.hpp"
-#include "translate/ir.hpp"
+#include "l2/ir.hpp"
 
 namespace cb::translate::backends::c_native_kit {
 

@@ -10,7 +10,7 @@
 //   * a key a node has no slot for is dropped on reading; Local's `at` of the schema has no slot in the typed tree and is dropped;
 //   * a float that is not finite is written as its name and read back as that text;
 //   * an integer above 2**64 is not kept (a JSON number that large is a float here).
-#include "translate/l2.hpp"
+#include "l2/l2.hpp"
 
 #include <nlohmann/json.hpp>
 

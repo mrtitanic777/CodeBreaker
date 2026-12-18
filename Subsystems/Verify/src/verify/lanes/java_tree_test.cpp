@@ -23,7 +23,7 @@
 #include "core/process.hpp"
 #include "core/testing.hpp"
 #include "java/assembly.hpp"
-#include "translate/l2.hpp"
+#include "l2/l2.hpp"
 
 namespace cb::verify::lanes {
 namespace {

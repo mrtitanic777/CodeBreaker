@@ -37,7 +37,7 @@
 #include "source/flat_rounds.hpp"
 #include "source/stub.hpp"
 #include "source/x86_flat.hpp"
-#include "translate/l2.hpp"
+#include "l2/l2.hpp"
 
 namespace cb::source::ne_writer {
 

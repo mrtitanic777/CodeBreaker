@@ -10,11 +10,10 @@
 #include "core/fs.hpp"
 #include "core/text.hpp"
 #include "core/tools.hpp"
-#include "java/jar.hpp"
-#include "translate/backends/c_java.hpp"
+#include "translate/frontends/java/jar.hpp"
 #include "translate/dotnet/package.hpp"
 #include "translate/judge_cs_cpp_command.hpp"
-#include "translate/native_l2.hpp"
+#include "l2/native_l2.hpp"
 #include "translate/registry.hpp"
 
 namespace cb::translate::capability {
@@ -99,11 +98,11 @@ std::string cap_check_tool(const std::string& tool) {
     };
     if (tool == "jdk") return cap_has_jdk() ? std::string() : "a Java JDK (java and javac)";
     if (tool == "cc") {
-        const bool found = backends::c_java::vs_clang().has_value() || cap_on_path("clang") || cap_on_path("gcc");
+        const bool found = cb::tools::visual_studio_llvm("clang").has_value() || cap_on_path("clang") || cap_on_path("gcc");
         return found ? std::string() : "a C compiler (clang or gcc)";
     }
     if (tool == "clang") {   // (the C reference build's clang, or the clang the Objective-C back end finds in its own places)
-        const bool found = backends::c_java::vs_clang().has_value() || tools::find(tools::Program::mingw_clang).has_value();
+        const bool found = cb::tools::visual_studio_llvm("clang").has_value() || tools::find(tools::Program::mingw_clang).has_value();
         return found ? std::string() : "clang (for the C program the translation is compared with)";
     }
     if (const auto phrase = phrases.find(tool); phrase != phrases.end()) {

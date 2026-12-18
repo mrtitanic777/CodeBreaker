@@ -28,7 +28,7 @@
 #include "core/tools.hpp"
 #include "translate/backends/java_libc.hpp"
 #include "translate/backends/java_objects.hpp"
-#include "translate/l2.hpp"
+#include "l2/l2.hpp"
 
 namespace {
 

@@ -14,12 +14,12 @@
 #include <string_view>
 #include <vector>
 
-#include "translate/backends/cpp03.hpp"
+#include "l2/decline.hpp"
 
 namespace cb::translate::backends::rust_emit {
 
 // A program the Rust back end does not write (the reason says why). It is cpp03's: the back ends share what they decline.
-using cpp03::Decline;
+using ::cb::translate::Decline;
 
 // ---- names
 bool is_keyword(std::string_view word);            // a word Rust reserves (strict, reserved and 2021's)

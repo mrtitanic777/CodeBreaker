@@ -25,7 +25,7 @@
 #include "java/projects/minecraft/render_fix.hpp"
 #include "java/projects/minecraft/sound_fix.hpp"
 #include "java/projects/wording.hpp"
-#include "java/textutil.hpp"
+#include "translate/java/textutil.hpp"
 
 namespace cb::java::projects::minecraft {
 

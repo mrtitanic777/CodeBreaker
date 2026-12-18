@@ -48,7 +48,7 @@
 #include "store/function_store.hpp"
 #include "source/authorship.hpp"
 #include "translate/backends/module_file.hpp"
-#include "translate/l2.hpp"
+#include "l2/l2.hpp"
 #include "store/verdicts.hpp"
 
 namespace cb::source::module_writer {

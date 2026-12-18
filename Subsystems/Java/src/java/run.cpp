@@ -9,11 +9,11 @@
 #include "core/fs.hpp"
 #include "core/log.hpp"
 #include "core/text.hpp"
-#include "java/apimap.hpp"
+#include "translate/java/apimap.hpp"
 #include "java/bugfix_ledger.hpp"
 #include "java/console/platform_equivalents.hpp"
 #include "java/debug.hpp"
-#include "java/paths.hpp"
+#include "translate/java/paths.hpp"
 #include "java/reflection_factory.hpp"
 
 namespace cb::java::run {

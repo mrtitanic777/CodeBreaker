@@ -3,7 +3,7 @@
 #include "translate/backends/go_java.hpp"
 
 #include "core/fs.hpp"
-#include "java/paths.hpp"
+#include "translate/java/paths.hpp"
 #include "translate/backends/go_java_internal.hpp"
 
 namespace cb::translate::backends::go_java {

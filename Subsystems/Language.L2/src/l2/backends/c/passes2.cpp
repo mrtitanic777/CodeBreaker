@@ -1,0 +1,1621 @@
+// translate/backends/c/passes2.cpp -- backends/c.py's passes on the typed tree, continued (the L2 core library's cpasses2.cc):
+// code-segment reads, the names and the heading a module is written from, the locals' layout (_Locals, _buffer_fields, the
+// stack-segment stores), far reads, the 32-bit path's own and the PowerPC path's.
+#include <algorithm>
+
+#include "l2/backends/c/ctree.hpp"
+
+namespace cb::translate::ctree {
+
+namespace {
+std::string loc_name(const X& v) { return sym_name(v); }   // (passes.cpp has its own: each file compiles on its own)
+
+int64_t floordiv(int64_t a, int64_t b) {
+    int64_t q = a / b;
+    if ((a % b != 0) && ((a < 0) != (b < 0))) q--;
+    return q;
+}
+std::string cp_slice(const std::string& s, size_t n) {
+    size_t pos = 0, k = 0;
+    while (pos < s.size() && k < n) {
+        py::decode_cp(s, pos);
+        k++;
+    }
+    return s.substr(0, pos);
+}
+Strs all_inserted() {
+    Strs out;
+    for (auto* m : {&now->before, &now->after})
+        for (auto& kv : m->items)
+            for (auto& t : kv.second) out.push_back(t);
+    return out;
+}
+
+// A new node of the writer's own (the Python's new dicts): a name, and a call of one.
+X made_name(const std::string& name, ir::SymKind kind) {
+    now->syms.push_back(ir::make_sym(kind, name));
+    ir::Name n;
+    n.sym = now->syms.back();
+    return X::node(ir::make(now->arena, std::move(n)));
+}
+X made_call(const std::string& name) {
+    ir::Call c;
+    c.target = made_name(name, ir::SymKind::Local).as_node();
+    return X::node(ir::make(now->arena, std::move(c)));
+}
+
+}  // namespace
+
+// ---------------------------------------------------------------------------------------------- code-segment reads
+void p_code_segment_reads(Nodes& nodes, const std::set<std::string>&) {
+    static const re::Regex CSW("\\s*(?:x?unknown2|u?int2|undefined2)\\s+__far\\s*\\*\\s*$"), CSN("(0x[0-9a-fA-F]+|\\d+)[uUlL]*"),
+        CASTW("\\(*\\s*\\(([^()]*\\*\\s*)\\)");
+    if (!now->f.code_places.empty()) {
+        for (const auto& [node, text] : now->f.code_places) {
+            const std::string t = text;
+            int64_t k = node;
+            if (k < 0) k += (int64_t)nodes.size();
+            if (k < 0 || k >= (int64_t)nodes.size()) py::raise("out of range", "list index out of range");
+            rewrite(nodes[(size_t)k].e, [t](const X&) { return t; });
+        }
+        return;
+    }
+    IdSet seen = seen_now();
+    std::string top;
+    for (auto& s : now->top->out) top += s;
+    if (top.find("codebreaker_cs()") == std::string::npos) return;
+    ParentMap parent = parents(nodes);
+    std::unordered_map<Id, int64_t> index_of;
+    for (size_t k = 0; k < nodes.size(); k++) index_of[id(nodes[k].e)] = (int64_t)k;
+    std::vector<X> shown;
+    for (auto& np : nodes)
+        if (seen.count(id(np.e))) shown.push_back(np.e);
+    std::map<std::string, std::string> types;
+    std::vector<std::pair<std::string, std::vector<X>>> sets;
+    auto sets_of = [&](const std::string& n) -> std::vector<X>* {
+        for (auto& x : sets)
+            if (x.first == n) return &x.second;
+        return nullptr;
+    };
+    auto sets_add = [&](const std::string& n, const X& v) {
+        auto* s = sets_of(n);
+        if (!s) {
+            sets.push_back({n, {}});
+            s = &sets.back().second;
+        }
+        s->push_back(v);
+    };
+    std::set<std::string> cs;
+    for (auto& v : now->locals) {
+        std::string n = sym_name(v);
+        if (now->drop.count(n)) continue;
+        py::Parts pt = py::partition(decl_now(v), " = ");
+        types[n] = pt.a.find('*') != std::string::npos ? "p *" : "v";
+        if (py::strip(pt.b) == "codebreaker_cs()") cs.insert(n);
+        else if (!pt.sep.empty()) sets_add(n, made_call(pt.b));
+    }
+    auto ident = [&](const X& n) -> Opt {
+        if (n.get("node") != "Name" || field_sym(n)) return std::nullopt;
+        std::string text = in_whole(n) || !mark(n).empty() ? expr(n) : local_text(name_of(n));
+        return is_ident(text) ? Opt(text) : std::nullopt;
+    };
+    for (auto& e : shown)
+        if (at(e, "node") == "Assign" && !py::truthy(e.get("op"))) {
+            Opt t = ident(at(e, "target"));
+            if (t) sets_add(*t, at(e, "value"));
+        }
+    auto opaque = [&](const X& n) {
+        X x = n.get("node") == "Cast" && !in_whole(n) ? n.get("x") : X();
+        if (x.is_none() || x.get("node") != "Unary" || py::truthy(x.get("postfix"))) return false;
+        const X op = x.get("op");
+        if (!(op == "*" || op == "&" || op == "-" || op == "+")) return false;
+        return !x_unary_as_read(x, op.str().c_str(), parent);
+    };
+    auto bare = [&](const X& n0) {
+        X n = n0;
+        while (!n.is_none() && (n.get("node") == "Paren" || n.get("node") == "Cast") && !in_whole(n) && !opaque(n)) {
+            X x = n.get("x");
+            n = x;
+        }
+        return n;
+    };
+    auto is_cs = [&](const X& n0) {
+        X n = bare(n0);
+        if (n.is_none()) return false;
+        if (py::strip(expr(n)) == "codebreaker_cs()") return true;
+        Opt i = ident(n);
+        return i && cs.count(*i) != 0;
+    };
+    auto printed = [&](const X& n) {
+        for (auto& np : walk(n))
+            if (seen.count(id(np.e))) return true;
+        return false;
+    };
+    auto mk_fp = [&](const X& n0) -> std::vector<X> {
+        X n = bare(n0);
+        if (n.is_none() || n.get("node") != "Call") return {};
+        const X args = n.get("args");
+        if ((py::truthy(args) ? args.size() : 0) != 2) return {};
+        const X t = n.get("target");
+        std::string fn = !t.is_none() && t.get("node") == "Name" ? name_of(t) : sym_name(n);
+        if (fn == "MK_FP" && printed(args[0]) && printed(args[1])) return args.seq();
+        return {};
+    };
+    std::vector<std::pair<X, std::string>> reads;
+    std::vector<X> far;
+    for (auto& np : nodes) {
+        const X& e = np.e;
+        if (at(e, "node") != "Call") continue;
+        const X t = e.get("target");
+        Opt fn;
+        if (!t.is_none() && t.get("node") == "Name") fn = name_of(t);
+        else if (t.is_none()) {
+            if (const auto sn = sym_name_of(e)) fn = *sn;
+        }
+        std::vector<X> args;
+        if (py::truthy(e.get("args")))
+            for (auto& a : e.get("args").seq())
+                if (printed(a)) args.push_back(a);
+        if (fn && *fn == "MK_FP" && args.size() == 2 && is_cs(args[0])) {
+            X up = e;
+            bool called = false;
+            while (!parent_of(parent, up).is_none()) {
+                X p = parent_of(parent, up);
+                if (p.get("node") == "Call" && same(p.get("target"), up)) called = true;
+                up = p;
+            }
+            reads.push_back({args[1], called ? "call" : ""});
+        } else if (!fn || *fn != "MK_FP") {
+            for (size_t k = 0; k + 1 < args.size(); k++)
+                if (is_cs(args[k + 1]) && !is_cs(args[k])) far.push_back(args[k]);
+        }
+    }
+    for (auto& sp : now->seg_ptrs)
+        if (seen.count(sp.at) && is_cs(sp.sel)) far.push_back(made_name(sp.name, ir::SymKind::Local));
+    if (reads.empty() && far.empty()) return;
+    CodeReads out;
+    auto place = [&](std::int64_t k, std::int64_t v) {   // (a dict: the first place, the last value)
+        for (auto& kv : out.places)
+            if (kv.first == k) {
+                kv.second = v;
+                return;
+            }
+        out.places.emplace_back(k, v);
+    };
+    std::set<std::string> visited;
+    auto type_of = [&](const std::string& n, const char* dflt) {
+        auto it = types.find(n);
+        return it == types.end() ? std::string(dflt) : it->second;
+    };
+    auto pointer = [&](const X& n) {
+        Opt i = ident(n);
+        return type_of(i ? *i : std::string(), "").find('*') != std::string::npos;
+    };
+    std::function<std::set<std::pair<int64_t, int64_t>>(const X&, Opt, int)> follow;
+    auto through_cs = [&](const X& t) -> std::optional<std::pair<bool, X>> {
+        X arg;
+        bool word;
+        if (t.get("node") == "Unary" && t.get("op") == "*" && !py::truthy(t.get("postfix")) && !in_whole(t) && x_star_as_read(t, parent) &&
+            !x_arrow_of(t, parent)) {
+            arg = at(t, "x");
+            while (arg.get("node") == "Paren") {
+                X x = at(arg, "x");
+                arg = x;
+            }
+            re::Match m = CASTW.match(expr(arg));
+            word = m && CSW.match(m.group(1));
+        } else if (t.get("node") == "Select" && !in_whole(t)) {
+            arg = arrow(t) ? at(at(t, "obj"), "x") : at(t, "obj");
+            word = false;
+        } else
+            return std::nullopt;
+        auto args = mk_fp(arg);
+        if (!args.empty()) {
+            Opt i = ident(args[0]);
+            if (expr(args[0]).find("codebreaker_cs()") != std::string::npos || (i && cs.count(*i))) return std::make_pair(word, args[1]);
+        }
+        return std::nullopt;
+    };
+    auto from_cs = [&](const X& t, int depth) {
+        auto got = through_cs(t);
+        if (!got) return;
+        if (got->first) {
+            for (auto& kv : follow(got->second, std::nullopt, depth + 1))
+                out.events.emplace_back("pointers", kv);
+        } else
+            out.unsafe.push_back(cp_slice(expr(t), 60));
+    };
+    auto is_index = [&](const std::string& name) {
+        if (type_of(name, "*").find('*') != std::string::npos) return false;
+        auto* s = sets_of(name);
+        if (!s) return false;
+        for (auto& rhs : *s) {
+            X rb = bare(rhs);
+            if (rb.is_none() || rb.get("node") == "Lit" || rb.get("node") == "Name" || through_cs(rb)) continue;
+            if (rb.get("node") == "Binary" && (rb.get("op") == "+" || rb.get("op") == "-")) continue;
+            return true;
+        }
+        return false;
+    };
+    std::function<std::vector<std::pair<X, int>>(const X&, int)> terms = [&](const X& n0, int sign) -> std::vector<std::pair<X, int>> {
+        X n = bare(n0);
+        if (n.is_none()) return {};
+        if (n.get("node") == "Binary" && (n.get("op") == "+" || n.get("op") == "-") && !in_whole(n)) {
+            auto a = terms(at(n, "left"), sign), b = terms(at(n, "right"), n.get("op") == "+" ? sign : -sign);
+            a.insert(a.end(), b.begin(), b.end());
+            return a;
+        }
+        if (n.get("node") == "Unary" && n.get("op") == "-" && !py::truthy(n.get("postfix")) && !in_whole(n)) return terms(at(n, "x"), -sign);
+        return {{n, sign}};
+    };
+    auto node_terms = [&](const X& e) {
+        std::vector<std::pair<X, int>> out;
+        for (auto& ts : terms(e, 1)) {
+            X t = ts.first;
+            if (t.get("node") == "Unary" && t.get("op") == "&" && !py::truthy(t.get("postfix")) && !in_whole(t)) {
+                X a = bare(at(t, "x"));
+                if (!a.is_none() && a.get("node") == "Select") {
+                    X b = bare(arrow(a) ? at(at(a, "obj"), "x") : at(a, "obj"));
+                    t = b;
+                    if (t.is_none()) continue;
+                }
+            }
+            out.push_back({t, ts.second});
+        }
+        return out;
+    };
+    auto number = [&](const X& t) -> std::optional<int64_t> {
+        if (t.get("node") != "Lit" || !seen.count(id(t))) return std::nullopt;
+        re::Match m = CSN.fullmatch(expr(t));
+        if (!m) return std::nullopt;
+        return py::int_parse(m.group(1), 0);
+    };
+    follow = [&](const X& e, Opt self_name, int depth) -> std::set<std::pair<int64_t, int64_t>> {
+        std::set<std::pair<int64_t, int64_t>> found;
+        if (depth > 12) return found;
+        auto ts = node_terms(e);
+        std::vector<std::pair<X, int64_t>> numbers;
+        for (auto& tsn : ts) {
+            auto v = number(tsn.first);
+            if (v && ((tsn.second > 0 && *v > 0) ||
+                      (*v == 0 && ts.size() == 1 && (!self_name || type_of(*self_name, "").find('*') != std::string::npos))))
+                numbers.push_back({tsn.first, *v});
+        }
+        std::vector<X> names;
+        for (auto& tsn : ts)
+            if (ident(tsn.first)) names.push_back(tsn.first);
+        bool steps = false;
+        for (auto& t : names) steps = steps || pointer(t);
+        if (!steps && self_name)
+            for (auto& t : names) {
+                Opt i = ident(t);
+                if (i && *i == *self_name) steps = true;
+            }
+        for (auto& tv : numbers)
+            if (!steps) {
+                auto it = index_of.find(id(tv.first));
+                if (it == index_of.end()) py::raise("missing", "node");
+                place(it->second, tv.second);
+                found.insert({it->second, tv.second});
+            }
+        for (auto& tsn : ts) from_cs(tsn.first, depth);
+        if (!numbers.empty() && !steps) return found;
+        for (auto& t : names) {
+            std::string name = *ident(t);
+            if ((self_name && name == *self_name) || visited.count(name)) continue;
+            visited.insert(name);
+            if (!sets_of(name)) out.unknown.push_back(name);
+            if (is_index(name)) continue;
+            auto* s = sets_of(name);
+            if (s) {
+                std::vector<X> rhss = *s;
+                for (auto& rhs : rhss)
+                    for (auto& x : follow(rhs, name, depth + 1)) found.insert(x);
+            }
+        }
+        return found;
+    };
+    auto pairs = [](const std::set<std::pair<int64_t, int64_t>>& got) { return std::vector<std::pair<std::int64_t, std::int64_t>>(got.begin(), got.end()); };
+    for (auto& r : reads) {
+        visited.clear();
+        auto got = follow(r.first, std::nullopt, 0);
+        if (r.second == "call")
+            for (auto& kv : got) out.events.emplace_back("call", kv);
+        out.each.push_back(pairs(got));
+    }
+    for (auto& e : far) {
+        visited.clear();
+        out.each.push_back(pairs(follow(e, std::nullopt, 0)));
+    }
+    out.reads = static_cast<std::int64_t>(reads.size() + far.size());
+    now->out.code_reads = std::move(out);
+}
+
+// ---------------------------------------------------------------------------------------------- the names used
+void p_names_used(Nodes& nodes, const std::set<std::string>&) {
+    static const re::Regex STRING("\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|/\\*.*?\\*/", re::S), IDENT("(?<![\\w.>])[A-Za-z_]\\w*"),
+        CALL_IN("(?<![\\w.>])([A-Za-z_]\\w*)\\s*\\("), THROUGH_IN("\\(\\*\\s*([a-z]+Ram[0-9a-f]{8})\\s*\\)\\s*\\("),
+        SEGN("codebreaker_segment_(\\d+)"), RAM("([a-z]+)Ram([0-9a-f]{8})");
+    IdSet seen = seen_now();
+    std::set<std::string> names, through;
+    NamesUsed out;
+    std::set<std::string>& called = out.called;
+    auto plain = [&](const X& x) { return seen.count(id(x)) && !in_whole(x); };
+    for (auto& np : nodes) {
+        const X& e = np.e;
+        std::string n = node_kind(e);
+        if (n == "Name" && !field_sym(e) && plain(e) && mark(e).empty()) {
+            names.insert(local_text(name_of(e)));
+        } else if (n == "Call") {
+            X t = e.get("target");
+            if (t.is_none()) {
+                if (plain(e)) {
+                    const std::string nm = sym_name_of(e).value_or("");   // (a call of no name: "")
+                    names.insert(nm);
+                    called.insert(nm);
+                }
+            } else if (t.get("node") == "Name" && seen.count(id(t))) {
+                called.insert(plain(t) ? local_text(name_of(t)) : expr(t));
+            } else {
+                while (t.get("node") == "Paren" && plain(t)) {
+                    X x = at(t, "x");
+                    t = x;
+                }
+                if (t.get("node") == "Unary" && t.get("op") == "*" && !py::truthy(t.get("postfix")) && plain(t) &&
+                    at(t, "x").get("node") == "Name" && seen.count(id(at(t, "x"))))
+                    through.insert(plain(at(t, "x")) ? name_of(at(t, "x")) : expr(at(t, "x")));
+            }
+        }
+    }
+    Strs wrote;
+    for (auto& kv : now->shown.items) wrote.push_back(kv.second);
+    for (auto& t : all_inserted()) wrote.push_back(t);
+    for (auto& d : now->declare_first) wrote.push_back(d.first + " " + d.second + ";");
+    wrote.push_back(now->locals_text ? *now->locals_text : std::string());
+    for (auto& text : wrote) {
+        std::string pl = STRING.sub_fn([](const re::Match&) { return std::string("\"\""); }, text);
+        for (auto& s : IDENT.findall(pl)) names.insert(s);
+        for (auto& s : CALL_IN.findall(pl)) called.insert(s);
+        for (auto& s : THROUGH_IN.findall(pl)) through.insert(s);
+    }
+    for (auto& v : now->locals)
+        if (!now->drop.count(sym_name(v))) {
+            std::string pl = decl_now(v);
+            for (auto& s : IDENT.findall(pl)) names.insert(s);
+            for (auto& s : CALL_IN.findall(pl)) called.insert(s);
+        }
+    for (const std::string& s : names) {
+        if (re::Match m = RAM.fullmatch(s)) out.globals.insert({m.group(1), m.group(2)});
+        if (re::Match g = SEGN.fullmatch(s)) out.segments.insert(py::int_parse(g.group(1), 10));
+    }
+    for (const std::string& n : through)
+        if (RAM.fullmatch(n)) out.called_through.insert(n);
+    out.mk_fp = called.count("MK_FP") > 0;
+    now->out.names = std::move(out);
+}
+
+// ---------------------------------------------------------------------------------------------- the heading's facts
+ArgumentList arguments_at(const std::string& text, int64_t open_paren) {
+    int depth = 0;
+    std::vector<std::string> args;
+    size_t start = (size_t)open_paren + 1, i = (size_t)open_paren;
+    while (i < text.size()) {
+        char ch = text[i];
+        if (ch == '(') depth++;
+        else if (ch == ')') {
+            depth--;
+            if (depth == 0) {
+                std::string a = text.substr(start, i - start);
+                if (!py::strip(a).empty()) args.push_back(a);
+                return ArgumentList{std::move(args), static_cast<std::int64_t>(i + 1)};
+            }
+        } else if (ch == ',' && depth == 1) {
+            args.push_back(text.substr(start, i - start));
+            start = i + 1;
+        }
+        i++;
+    }
+    return ArgumentList{std::move(args), static_cast<std::int64_t>(text.size())};
+}
+
+std::optional<std::int64_t> words_of(const std::string& ty0) {
+    static const re::Regex WIDE("\\b(u?int4|xunknown4|long|unkbyte3|unkint3|unkuint3|int3|float4)\\b"),
+        ONE("\\b(u?int2|xunknown2|int|unsigned|short|code|u?int1|char|xunknown1|bool)\\b");
+    std::string ty = py::join(" ", py::split_ws(ty0));
+    if (ty.find('*') != std::string::npos) return ty.find("__far") != std::string::npos ? 2 : 1;
+    if (WIDE.search(ty)) return 2;
+    if (ONE.search(ty)) return 1;
+    return std::nullopt;
+}
+
+std::optional<Definition> parameters(const std::string& text) {
+    static const re::Regex DEF("^([^\\n#{};]*?\\b(\\w+))\\(([^)]*)\\)\\n((?:[^{;\\n]+;\\n)*)\\{", re::M), W("\\w+");
+    re::Match m = DEF.search(text);
+    if (!m) return std::nullopt;
+    std::vector<std::pair<std::string, std::string>> decl;
+    auto decl_get = [&](const std::string& k, const std::string& dflt) {
+        for (auto& d : decl)
+            if (d.first == k) return d.second;
+        return dflt;
+    };
+    for (auto& d0 : py::splitlines(py::strip(m.group(4)))) {
+        std::string d = py::rstrip_chars(py::strip(d0), ";");
+        auto nm = W.findall(d);
+        if (!nm.empty()) {
+            std::string last = nm.back();
+            std::string val = py::strip(d.substr(0, d.rfind(last)));
+            bool found = false;
+            for (auto& x : decl)
+                if (x.first == last) {
+                    x.second = val;
+                    found = true;
+                }
+            if (!found) decl.push_back({last, val});
+        }
+    }
+    Strs names;
+    for (auto& p : py::split(m.group(3), ","))
+        if (!py::strip(p).empty()) names.push_back(py::strip(p));
+    Strs head;
+    auto lines = py::split(text.substr(0, (size_t)m.end(2)), "\n");
+    for (size_t k = lines.size(); k-- > 0;) {
+        std::string s = py::strip(lines[k]);
+        if (!head.empty() && (s.empty() || py::endswith(s, ";") || py::endswith(s, "}") || py::endswith(s, "*/") || py::startswith(s, "#") ||
+                              py::startswith(s, "extern ") || py::startswith(s, "/*")))
+            break;
+        head.insert(head.begin(), s);
+    }
+    Definition out{py::join(" ", head), {}};
+    for (auto& p : names) out.parameters.emplace_back(p, decl_get(p, "int"));
+    return out;
+}
+
+std::optional<std::int64_t> argument_words(const std::string& arg, const TypeOf& type_of) {
+    static const re::Regex NUM("-?(0x[0-9a-fA-F]+|\\d+)"), LNUM("-?(0x[0-9a-fA-F]+|\\d+)[lL]"), CAST_TO("\\(\\s*([A-Za-z_][\\w ]*\\**)\\s*\\)");
+    std::string a = py::strip(arg);
+    while (py::startswith(a, "(") && arguments_at(a, 0).end == (int64_t)a.size()) a = py::strip(a.substr(1, a.size() - 2));
+    if (NUM.fullmatch(a)) {
+        int64_t v = py::int_parse(a, 0);
+        return -0x8000 <= v && v <= 0xFFFF ? 1 : 2;
+    }
+    if (LNUM.fullmatch(a)) return 2;
+    re::Match c = CAST_TO.match(a);
+    if (c && arguments_at(a, 0).end == c.end()) return words_of(c.group(1));
+    if (is_ident(a)) {
+        if (a == "unaff_SS" || a == "unaff_DS" || a == "unaff_ES" || a == "unaff_CS") return 1;
+        const std::string* t = type_of(a);
+        return t != nullptr ? words_of(*t) : std::nullopt;
+    }
+    if (py::startswith(a, "&") || py::startswith(a, "\"")) return 1;
+    return std::nullopt;
+}
+
+void p_heading_facts(Nodes& nodes, const std::set<std::string>&) {
+    static const re::Regex VAR("^\\s+([A-Za-z_][\\w ]*?[\\w*])\\s*\\**\\s*(\\w+)(\\s*\\[[^\\]]*\\])?\\s*;\\s*$"), CALLED("\\b(\\w+)\\s*\\(");
+    const X& doc = now->doc;
+    IdSet seen = seen_now();
+    std::string sig = signature(doc);
+    std::string definition = sig + "\n";
+    if (now->old_style) {
+        for (auto& nd : *now->old_style) definition += nd.second + ";\n";
+    } else
+        definition += "\n";
+    definition += "{";
+    const std::optional<Definition> params = parameters(definition);
+    HeadingFacts out;
+    std::vector<X> locs = live_locals();
+    std::string region;
+    for (size_t k = now->declare_first.size(); k-- > 0;) region += "\n  " + now->declare_first[k].first + " " + now->declare_first[k].second + ";";
+    if (now->locals_text) region += *now->locals_text;
+    else
+        for (auto& v : locs) region += "\n  " + decl_now(v) + ";";
+    OrderedMap<std::string, std::string>& types = out.types;
+    if (params)
+        for (const auto& [p, t] : params->parameters) types.insert_or_assign(p, t);
+    for (auto& line : py::splitlines(region)) {
+        re::Match mm = VAR.match(line);
+        if (mm && mm.group(1) != "return" && mm.group(1) != "goto") {
+            size_t star = py::count(line, "*");
+            std::string t = mm.group(1);
+            for (size_t k = 0; k < star; k++) t += " *";
+            if (mm.has(3) && !mm.group(3).empty()) t += " *";
+            types.insert_or_assign(mm.group(2), t);
+        }
+    }
+    auto from_text = [&](const std::string& text) {
+        for (auto& mm : CALLED.finditer(text)) out.calls.emplace_back(mm.group(1), arguments_at(text, mm.end() - 1).arguments);
+    };
+    for (auto& np : nodes)
+        if (at(np.e, "node") == "Call" && seen.count(id(np.e)) && !in_whole(np.e)) from_text(expr(np.e));
+    for (auto& kv : now->shown.items) from_text(kv.second);
+    for (auto& t : all_inserted()) from_text(t);
+    std::string head = py::join(" ", py::split_ws(py::split(sig, "(", 1)[0]));
+    if (params) out.params = HeadingFacts::Params{params->heading, params->parameters};
+    out.declaration = head + "();";
+    out.fastcall = head.find("__fastcall16") != std::string::npos;
+    now->out.heading = std::move(out);
+}
+
+void p_far_concat_casts(Nodes& nodes, const std::set<std::string>&) {
+    static const re::Regex R("([\\w ]+?) \\*");
+    for (auto& np : nodes) {
+        const X& e = np.e;
+        if (at(e, "node") != "Cast" || in_whole(e) || !mark(e).empty()) continue;
+        const X v = at(e, "x");
+        if (v.get("node") == "Call" && !in_whole(v) && x_bare_name(dict_or_empty(v.get("target")), std::string("CONCAT22")) &&
+            R.fullmatch(type_text(e.get("type"))))
+            now->marks[id(e)] = "_far";
+        // ... and a far pointer L2 says a four-byte number is (a far pointer kept as a long: `(BYTE __far *)g_0050`), or far pointer
+        // arithmetic is (decompile/farptr16; not any far-typed operand: L2 types some near addresses far) -- written without __far it
+        // was a near pointer, its offset alone through DS
+        const X ct = e.get("type"), vt = v.get("type");
+        if (py::truthy(ct) && ct.get("kind") == "ptr" && ct.get("space") == "far" && py::truthy(vt) && !in_whole(v) &&
+            (vt.get("kind") == "u32" || vt.get("kind") == "i32" || (vt.get("kind") == "class" && vt.get("name") == "xunknown4") ||
+             (v.get("node") == "Binary" && vt.get("kind") == "ptr" && vt.get("space") == "far")) &&
+            R.fullmatch(type_text(e.get("type"))))
+            now->marks[id(e)] = "_far";
+        // ... and the address of a field reached through a far pointer (decompile/structs16's `*(WORD __far *)&p->f_3 = 0`: a store
+        // wider than the field), which is far whatever L2 types it
+        if (py::truthy(ct) && ct.get("kind") == "ptr" && ct.get("space") == "far" && v.get("node") == "Unary" && v.get("op") == "&" && !in_whole(v)) {
+            const X sel = at(v, "x");
+            const X obj = sel.get("node") == "Select" ? at(sel, "obj") : X();
+            const X ptr = !obj.is_none() && obj.get("node") == "Unary" && obj.get("op") == "*" ? at(obj, "x") : X();
+            const X pt = !ptr.is_none() ? ptr.get("type") : X();
+            if (py::truthy(pt) && pt.get("kind") == "ptr" && pt.get("space") == "far" && R.fullmatch(type_text(e.get("type")))) now->marks[id(e)] = "_far";
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- the locals as written (_Locals)
+namespace {
+
+Opt prefix_of(const X& e);
+
+Opt prefix_of_id(Id i) {
+    // (the node by its id: an id here is a node's address, and every node the layout records is the tree's)
+    if (now->at.find(i) == now->at.end()) return std::nullopt;
+    return prefix_of(X::node(const_cast<ir::Node*>(static_cast<const ir::Node*>(i))));
+}
+
+Opt prefix_of(const X& e) {
+    auto ait = now->at.find(id(e));
+    if (ait == now->at.end()) return std::nullopt;
+    Flat* em = ait->second.first;
+    size_t k = ait->second.second;
+    std::string pre;
+    for (size_t j = 0; j < k && j < em->out.size(); j++) pre += em->out[j];
+    auto oit = now->owner_of.find(em);
+    if (em == now->top || oit == now->owner_of.end()) return pre;
+    Id owner = oit->second;
+    std::string* w = now->shown.get(owner);
+    std::string whole = w ? *w : std::string();
+    std::string part;
+    for (auto& s : em->out) part += s;
+    long kk;
+    if (is_ident(part)) {
+        re::Match m = re::rx("(?<![\\w.])" + re::escape(part) + "\\b").search(whole);
+        kk = m ? m.start() : -1;
+    } else {
+        size_t f = whole.find(part);
+        kk = f == std::string::npos ? -1 : (long)f;
+    }
+    Opt up = prefix_of_id(owner);
+    if (kk < 0 || !up) return pre;
+    return *up + whole.substr(0, (size_t)kk) + pre;
+}
+
+struct Locals {
+    ParentMap parent;
+    std::string text, region;
+    struct Ref {
+        X e;
+        std::string n, form;
+    };
+    std::vector<Ref> refs;
+
+    Locals(const Nodes& nodes, const std::vector<X>& locs) {
+        IdSet seen = seen_now();
+        parent = parents(nodes);
+        for (auto& s : now->top->out) text += s;
+        if (now->locals_text) region = *now->locals_text;
+        else {
+            for (auto& v : locs) region += "\n  " + decl_now(v) + ";";
+            if (!locs.empty()) region += "\n  ";
+        }
+        std::set<std::string> names;
+        for (auto& v : locs) {
+            names.insert(sym_name(v));
+            // (and the far pointer far_locals made of a near one and the segment beside it: `char __far *_pcStack_e`)
+            const auto d = now->decls.find(loc_name(v));
+            if (d != now->decls.end() && d->second.find(" __far *_" + loc_name(v)) != std::string::npos) names.insert("_" + loc_name(v));
+        }
+        for (auto& np : nodes)
+            if (seen.count(id(np.e)) && x_bare_name(np.e, std::nullopt) && names.count(name_of(np.e))) refs.push_back({np.e, name_of(np.e), "plain"});
+        for (auto& np : nodes) {
+            auto it = now->virtual_.find(id(np.e));
+            if (it != now->virtual_.end() && seen.count(id(np.e))) refs.push_back({np.e, it->second.first, it->second.second});
+        }
+    }
+    static Opt written(const std::string& n) {
+        static const re::Regex R("[A-Za-z_]\\w*");
+        re::Match m = R.match(local_text(n));
+        return m ? Opt(m.group(0)) : std::nullopt;
+    }
+    // (written(n) of each local, kept until a rename: occurs() is asked for every local, of every ref)
+    mutable std::unordered_map<std::string, Opt> written_of;
+    mutable uint64_t written_mut = (uint64_t)-1;
+    std::vector<std::pair<X, std::string>> occurs(const std::string& name) const {
+        if (written_mut != now->mut) {
+            written_of.clear();
+            written_mut = now->mut;
+        }
+        std::vector<std::pair<X, std::string>> out;
+        for (auto& r : refs) {
+            auto it = written_of.find(r.n);
+            if (it == written_of.end()) it = written_of.emplace(r.n, written(r.n)).first;
+            const Opt& w = it->second;
+            if (w && *w == name) out.push_back({r.e, r.form});
+        }
+        return out;
+    }
+    bool addressed(const std::string& name) const {
+        static const re::Regex AMP("(?<!&)&\\s*\\Z");
+        for (auto& ef : occurs(name)) {
+            const X& e = ef.first;
+            if (local_text(name) != name) continue;
+            if (ef.second == "address") return true;
+            if (x_unary_parent(e, parent, "&")) return true;
+            const X& up = parent_of(parent, e);
+            if (!up.is_none() && up.get("node") == "Index" && same(at(up, "arr"), e) && !in_whole(up) && x_unary_parent(up, parent, "&")) return true;
+            if (!up.is_none() && in_whole(up)) {
+                Opt pre = prefix_of(e);
+                if (pre && !pre->empty() && AMP.search(*pre)) return true;
+            }
+        }
+        return false;
+    }
+    bool passed(const std::string& name) const {
+        static const re::Regex R("[(,]\\s*(?:\\(\\w+\\s*\\*?\\))?\\s*&?\\s*\\Z");
+        for (auto& ef : occurs(name)) {
+            Opt pre = ef.second == "plain" ? prefix_of(ef.first) : std::nullopt;
+            if (pre && !pre->empty() && R.search(*pre)) return true;
+        }
+        return false;
+    }
+    void rename(const std::string& name, Made made) {
+        now->ren[name] = made;
+        now->mut++;
+        for (auto& r : refs)
+            if (r.n == name && r.form == "plain" && !in_whole(r.e) && r.e.get("node") == "Name") {
+                std::string n = r.n;
+                rewrite(r.e, [n](const X&) { return local_text(n); });
+            }
+    }
+};
+
+std::unordered_map<Id, X> statement_keys(const X& body) {
+    std::unordered_map<Id, X> keys;
+    auto under = [&](const X& x, const X& k) {
+        for (auto& np : walk(x)) keys.emplace(id(np.e), k);
+    };
+    std::function<void(const X&, const X&, const X&)> stmt_k;
+    auto block_k = [&](const X& ss, const X& c) {
+        for (auto& s : stmts(ss))
+            if (s.is_dict()) stmt_k(s, !c.is_none() ? c : s, c);
+    };
+    stmt_k = [&](const X& s, const X& k, const X& c) {
+        keys[id(s)] = k;
+        std::string n = node_kind(s);
+        if (n == "If") {
+            under(s.get("cond"), k);
+            const X then = s.get("then");
+            if (then.is_dict()) under(then, k);
+            else block_k(then, X());
+            const X orelse = s.get("orelse");
+            if (orelse.is_list() && orelse.size() == 1 && orelse[0].get("node") == "If") stmt_k(orelse[0], k, X());
+            else block_k(orelse, X());
+        } else if (n == "While" || n == "DoWhile") {
+            under(s.get("cond"), k);
+            block_k(s.get("body"), X());
+        } else if (n == "For") {
+            for (const char* part : {"init", "cond", "update"}) under(s.get(part), k);
+            block_k(s.get("body"), X());
+        } else if (n == "Switch") {
+            under(s.get("expr"), k);
+            for (auto& cs : stmts(s.get("cases"))) {
+                under(cs.get("labels"), cs);
+                block_k(cs.get("body"), cs);
+            }
+        } else if (n == "Labeled") {
+            std::vector<X> body;
+            for (auto& x : stmts(s.get("body")))
+                if (x.is_dict()) body.push_back(x);
+            for (size_t i = 0; i < body.size(); i++) stmt_k(body[i], !i || c.is_none() ? body[i] : c, c);
+        } else if (n == "Block") {
+            block_k(s.get("stmts"), c);
+        } else
+            under(s, k);
+    };
+    block_k(body, X());
+    return keys;
+}
+
+bool calls_with(const std::string& text, const std::string& arr) {
+    static const re::Regex CALLR("[A-Za-z_]\\w*\\s*\\(");
+    const re::Regex& name = re::rx("(?<![\\w.])" + re::escape(arr) + "\\b|codebreaker_frame\\." + re::escape(arr) + "\\b");
+    for (auto& m : CALLR.finditer(text)) {
+        int depth = 0;
+        size_t k = (size_t)m.end() - 1;
+        for (size_t j = k; j < text.size(); j++) {
+            if (text[j] == '(') depth++;
+            else if (text[j] == ')') depth--;
+            if (depth == 0) {
+                if (name.search(text, k + 1, j)) return true;
+                break;
+            }
+        }
+    }
+    return false;
+}
+
+int64_t elem16(const std::string& typ0) {
+    std::string typ = py::strip(typ0);
+    if (py::endswith(typ, "*")) return 2;
+    char last = typ.empty() ? 0 : typ.back();
+    if (last == '1') return 1;
+    if (last == '2') return 2;
+    if (last == '4') return 4;
+    return typ == "char" || typ == "uchar" || typ == "byte" ? 1 : 2;
+}
+int64_t elem_of_width(const std::string& w, int64_t dflt) {
+    if (w == "1") return 1;
+    if (w == "2") return 2;
+    if (w == "4") return 4;
+    return dflt;
+}
+
+std::string resized(const std::string& line, int64_t count) {
+    py::Parts p = py::rpartition(line, "[");
+    if (p.sep.empty() || p.b.find(']') == std::string::npos) return line;
+    return p.a + "[" + std::to_string(count) + "]" + p.b.substr(p.b.find(']') + 1);
+}
+
+std::string far_record(Locals& lv, std::string region, int64_t place, const std::string& ss, const Nodes& nodes, const std::string& reg = "ss") {
+    struct Word {
+        std::string line, name;
+        int64_t size;
+    };
+    auto scalar = [&](int64_t off) -> std::optional<Word> {
+        const re::Regex& R = re::rx("(?m)^  ([\\w ]*?\\w(?:\\s*\\*+)?)\\s*\\b(\\w*Stack_" + pyx(off) + ");[ \\t]*$");
+        for (auto& mm : R.finditer(region)) {
+            std::string typ = mm.group(1);
+            int64_t size = typ.find('*') != std::string::npos ? 2 : elem_of_width(std::string(1, py::strip(typ).empty() ? '\0' : py::strip(typ).back()), 0);
+            if (size == 2) return Word{mm.group(0), mm.group(2), size};
+            return std::nullopt;
+        }
+        return std::nullopt;
+    };
+    auto first = scalar(place + 2);
+    if (!first || !lv.addressed(first->name)) return region;
+    std::vector<std::optional<Word>> words{first, std::nullopt};
+    int64_t off = place - 2;
+    while (scalar(off)) {
+        words.push_back(scalar(off));
+        off -= 2;
+    }
+    std::string rec = "codebreaker_far_" + pyx(place + 2);
+    Strs fields;
+    for (auto& w : words) fields.push_back(!w ? ("    int2 codebreaker_" + reg + ";") : "  " + py::strip(w->line));
+    for (auto& w : words)
+        if (w) region = py::replace(region, w->line + "\n", "", 1);
+    region = "\n  _Packed struct {\n" + py::join("\n", fields) + "\n  } " + rec + ";\n" + (py::startswith(region, "\n") ? region.substr(1) : region);
+    for (auto& w : words)
+        if (w) {
+            std::string n = w->name;
+            lv.rename(n, [rec, n]() { return rec + "." + n; });
+        }
+    for (auto& np : nodes) {
+        const X& e = np.e;
+        if (at(e, "node") != "ExprStmt" || !now->lines.count(id(e))) continue;
+        const X a = at(e, "expr");
+        if (a.get("node") != "Assign" || py::truthy(a.get("op"))) continue;
+        const X t = at(a, "target");
+        if (x_bare_name(t, first->name) || (in_whole(t) && t.get("node") == "Name" && name_of(t) == first->name)) {
+            now->after[id(e)].push_back(rec + ".codebreaker_" + reg + " = " + ss + ";");
+            break;
+        }
+    }
+    return region;
+}
+
+}  // namespace
+
+// Where the function stores SS (or DS: a far pointer's segment word) into its frame: the store, in C, before the first call given the
+// array (or the far record of the words beside it).
+static void segment_stores(Nodes& nodes, const std::string& reg) {
+    static const re::Regex ARR("  +(.+?)\\b(\\w*Stack_([0-9a-f]+)) \\[(\\d+)\\];[ \\t]*");
+    const std::string REG = reg == "ds" ? "DS" : "SS";
+    const re::Regex& SSR = re::rx("\\bunaff_" + REG + "\\b");
+    const std::vector<std::int64_t>& places = reg == "ss" ? now->f.ss_stores : now->f.ds_stores;
+    if (places.empty()) return;
+    std::vector<X> locs = live_locals();
+    Locals lv(nodes, locs);
+    IdSet seen = now->seen;
+    std::string region = lv.region;
+    auto keys = statement_keys(now->doc.get("body"));
+    auto at_of = now->stmt_at;
+    struct Arr {
+        std::string name;
+        int64_t ao, count;
+        std::string typ;
+    };
+    std::vector<Arr> arrays;
+    for (auto& line : py::split(region, "\n")) {
+        re::Match m = ARR.fullmatch(line);
+        if (m && py::count(m.group(1), "(") == 0 && !py::endswith(py::strip(m.group(1)), "struct {")) {
+            bool have = false;
+            for (auto& a : arrays) have = have || a.name == m.group(2);
+            if (!have) arrays.push_back({m.group(2), py::int_parse(m.group(3), 16), py::int_parse(m.group(4), 10), py::strip(m.group(1))});
+        }
+    }
+    std::string ss = SSR.search(lv.text) ? "unaff_" + REG : "codebreaker_" + reg + "()";
+    std::set<std::string> made;
+    std::set<int64_t> pls;
+    pls.insert(places.begin(), places.end());
+    for (int64_t place : pls) {
+        bool hit_arr = false;
+        for (auto& a : arrays) {
+            int64_t elem = a.typ.find('*') != std::string::npos ? 2 : elem_of_width(std::string(1, py::strip(a.typ).empty() ? '\0' : py::strip(a.typ).back()), 2);
+            if (!(a.ao > place && place >= a.ao - a.count * elem)) continue;
+            hit_arr = true;
+            int64_t atb = a.ao - place;
+            std::string store = "(*(int2 *)((uint1 *)" + local_text(a.name) + " + 0x" + pyx(atb) + ")) = " + ss + ";";
+            if (lv.text.find(store) != std::string::npos || made.count(store)) break;
+            if (reg == "ds") {
+                // DS is the segment of a far pointer whose offset word is the one below it (Windows 1.01 WRITE: a class's menu and class
+                // names, set again after each clearing of the class): the store goes after each write of that offset -- the element
+                // written whole or through a cast, `(*(xunknown1 * *)&frame.aiStack_64[29])` (GDI's REALSTRETCHBLT: the far pointer it
+                // hands its callbacks, which without the segment read their source bitmap at offset 0 of some other segment).
+                const re::Regex& OFF = re::rx("(?<![\\w.])" + re::escape(local_text(a.name)) + "(?:\\s*\\+\\s*0x" + pyx(atb - 2) + "\\)|\\[" +
+                                              std::to_string((atb - 2) / std::max<int64_t>(elem, 1)) + "\\]\\)*$)");
+                bool after_offset = false;
+                for (auto& np : nodes) {
+                    const X& e = np.e;
+                    if (at(e, "node") != "ExprStmt" || !seen.count(id(e))) continue;
+                    const X x = at(e, "expr");
+                    if (x.get("node") != "Assign" || py::truthy(x.get("op"))) continue;
+                    if (((atb - 2) % elem == 0 || expr(at(x, "target")).find('+') != std::string::npos) && OFF.search(expr(at(x, "target")))) {
+                        now->after[id(e)].push_back(store);
+                        after_offset = true;
+                    }
+                }
+                if (after_offset) {
+                    made.insert(store);
+                    break;
+                }
+            }
+            X best;
+            for (auto& np : nodes) {
+                const X& e = np.e;
+                auto kit = keys.find(id(e));
+                if (kit == keys.end() || !at_of.count(id(kit->second)) || !seen.count(id(e))) continue;
+                const X& k = kit->second;
+                bool hit;
+                std::string* shown = now->shown.get(id(e));
+                if (shown) hit = calls_with(*shown, a.name);
+                else if (at(e, "node") == "Call") {
+                    hit = false;
+                    if (py::truthy(e.get("args")))
+                        for (auto& x : e.get("args").seq())
+                            if (calls_with("f(" + expr(x) + ")", a.name)) {
+                                hit = true;
+                                break;
+                            }
+                } else
+                    continue;
+                if (hit && (best.is_none() || at_of[id(k)] < at_of[id(best)])) best = k;
+            }
+            if (!best.is_none()) {
+                now->before[id(best)].push_back(store);
+                made.insert(store);
+            }
+            break;
+        }
+        if (!hit_arr) region = far_record(lv, region, place, ss, nodes, reg);
+    }
+    if (region != lv.region) now->locals_text = region;
+}
+
+void p_stack_segment_stores(Nodes& nodes, const std::set<std::string>&) {
+    segment_stores(nodes, "ss");
+    segment_stores(nodes, "ds");
+}
+
+void p_buffer_fields(Nodes& nodes, const std::set<std::string>&) {
+    static const re::Regex LOCAL16("(?m)^  (\\w+?)(\\d)?(\\s+__far\\s*\\*+\\s*|\\s*\\*+\\s*|\\s+)(\\w*Stack_([0-9a-f]+))( \\[(\\d+)\\])?;\\s*$");
+    std::vector<X> locs = live_locals();
+    if (locs.empty()) return;
+    Locals lv(nodes, locs);
+    std::string before = lv.region;
+    std::string region = before;
+    auto replace = [&](const std::string& o, const std::string& n) { region = py::replace(region, o, n, 1); };
+    struct D {
+        int64_t off, size;
+        bool is_array;
+        std::string line, typ;
+    };
+    std::vector<std::pair<std::string, D>> decl;
+    auto dfind = [&](const std::string& n) -> D* {
+        for (auto& x : decl)
+            if (x.first == n) return &x.second;
+        return nullptr;
+    };
+    auto dset = [&](const std::string& n, const D& d) {
+        D* x = dfind(n);
+        if (x) *x = d;
+        else decl.push_back({n, d});
+    };
+    auto dpop = [&](const std::string& n) {
+        for (size_t k = 0; k < decl.size(); k++)
+            if (decl[k].first == n) {
+                decl.erase(decl.begin() + k);
+                return;
+            }
+    };
+    for (auto& mm : LOCAL16.finditer(region)) {
+        std::string typ = mm.group(1), width = mm.has(2) ? mm.group(2) : "", stars = py::strip(mm.has(3) ? mm.group(3) : ""), name = mm.group(4),
+                    off = mm.group(5), count = mm.has(7) ? mm.group(7) : "";
+        // (a far pointer -- `char __far *_pcStack_e`, Windows 1.01 NOTEPAD's -- is four bytes: inside a buffer's bytes it is folded into the buffer too)
+        int64_t elem = stars.find("__far") != std::string::npos ? 4 : !stars.empty() ? 2 : !width.empty() ? elem_of_width(width, 2) : elem16(typ);
+        int64_t size = !count.empty() ? py::int_parse(count, 10) * elem : elem;
+        dset(name, {py::int_parse(off, 16), size, !count.empty(), mm.group(0), typ + width + (stars.empty() ? "" : " " + stars)});
+    }
+    std::map<int64_t, std::string> by_off;
+    for (auto& nd : decl)
+        if (!nd.second.is_array) by_off[nd.second.off] = nd.first;
+    auto order = decl;
+    std::stable_sort(order.begin(), order.end(), [](const std::pair<std::string, D>& a, const std::pair<std::string, D>& b) {
+        return -a.second.off < -b.second.off;
+    });
+    for (auto& nd : order) {
+        const std::string& name = nd.first;
+        D d = nd.second;
+        if (d.is_array || !dfind(name) || !lv.addressed(name)) continue;
+        Strs run{name};
+        int64_t atb = d.off - d.size;
+        while (by_off.count(atb)) {
+            const std::string& other = by_off[atb];
+            D* od = dfind(other);
+            int64_t osize = od ? od->size : 0;
+            // (any type of the same width: Windows 1.01 CALC's first triangle for Polygon is a WORD and five ints -- kept apart, the compiler laid
+            // them out where it liked and Polygon read three points of other things)
+            if (!(osize == d.size && std::find(run.begin(), run.end(), other) == run.end() && od && !od->is_array && !lv.addressed(other))) break;
+            run.push_back(other);
+            atb -= d.size;
+        }
+        if (run.size() < 2) continue;
+        std::string arr = "a" + name;
+        std::string t = d.typ.empty() ? "int2" : d.typ;
+        replace(d.line, "  " + t + " " + arr + " [" + std::to_string(run.size()) + "];");
+        for (size_t k = 0; k < run.size(); k++) {
+            const D* rd = dfind(run[k]);
+            const std::string own = rd->typ.empty() ? "int2" : rd->typ;
+            if (k) replace(rd->line, "");
+            int kk = (int)k;
+            if (own == t) lv.rename(run[k], [arr, kk]() { return local_text(arr) + "[" + std::to_string(kk) + "]"; });
+            else lv.rename(run[k], [arr, kk, own]() { return "(*(" + pops(own + " *") + ")&" + local_text(arr) + "[" + std::to_string(kk) + "])"; });
+            dpop(run[k]);
+        }
+        dset(arr, {d.off, d.size * (int64_t)run.size(), true, "  " + t + " " + arr + " [" + std::to_string(run.size()) + "];", d.typ});
+    }
+    std::vector<std::pair<std::string, D>> arrays;
+    for (auto& nd : decl)
+        if (nd.second.is_array && lv.passed(nd.first)) arrays.push_back(nd);
+    // A scalar whose address is passed on and whose last byte is just below such an array is the first bytes of one buffer
+    // with it: the callee writes through both (SUWIN 6:0664 hands lstrcpyn [bp-398h] for a token of the command line; its
+    // first byte was a char of its own, apart from the rest of the buffer, and the copy wrote over the frame). It is kept in
+    // the packed frame, at its place, as a field of its own.
+    for (auto& nd : decl) {
+        const D& d = nd.second;
+        if (d.is_array || !lv.passed(nd.first) || !lv.addressed(nd.first)) continue;
+        const bool below = std::any_of(arrays.begin(), arrays.end(), [&](const auto& a) { return a.second.is_array && a.second.off == d.off - d.size; });
+        if (below) arrays.push_back(nd);
+    }
+    // A scalar whose address is passed on, followed in the frame by scalars this function only stores to, is the head of a
+    // record the callee reads through that address: SUWIN 8:0FD4 fills {DWORD 0; WORD 1; DWORD buffer} at [bp-0Ch] and hands
+    // 8:0000 its address, which reads es:[bx+4] and es:[bx+6]; laid out as three locals, the compiler put them where it
+    // liked. They are kept in the packed frame, each at its place. Only where no buffer is passed on: a passed buffer reaches to the
+    // frame's top, over such scalars, and fields of their own would cut it short (USER's 42:04F5 hands its RECT to a callee that
+    // wrote past it; with the scalars apart its C, run beside the original, returned another dialog).
+    const bool buffers_passed = !arrays.empty();
+    auto only_stored = [&](const std::string& n) {
+        auto occ = lv.occurs(n);
+        if (occ.empty()) return false;
+        for (auto& ef : occ) {
+            if (ef.second != "plain") return false;
+            const X& up = parent_of(lv.parent, ef.first);
+            if (up.is_none() || up.get("node") != "Assign" || py::truthy(up.get("op")) || !same(at(up, "target"), ef.first)) return false;
+        }
+        return true;
+    };
+    auto in_arrays = [&](const std::string& n) {
+        return std::any_of(arrays.begin(), arrays.end(), [&](const auto& a) { return a.first == n; });
+    };
+    for (auto& nd : decl) {
+        const D& d = nd.second;
+        if (buffers_passed || d.is_array || in_arrays(nd.first) || !lv.passed(nd.first) || !lv.addressed(nd.first)) continue;
+        std::vector<std::pair<std::string, D>> rest;
+        int64_t atb = d.off - d.size;
+        while (by_off.count(atb)) {
+            const std::string& other = by_off[atb];
+            const D* od = dfind(other);
+            if (!od || od->is_array || in_arrays(other) || lv.addressed(other) || !only_stored(other)) break;
+            rest.push_back({other, *od});
+            atb -= od->size;
+        }
+        if (rest.empty()) continue;
+        arrays.push_back(nd);
+        arrays.insert(arrays.end(), rest.begin(), rest.end());
+    }
+    if (arrays.empty()) {
+        if (region != before) now->locals_text = region;
+        return;
+    }
+    auto afind = [&](const std::string& n) -> D* {
+        for (auto& x : arrays)
+            if (x.first == n) return &x.second;
+        return nullptr;
+    };
+    auto snapshot = arrays;
+    for (auto& ad : snapshot) {
+        const std::string& owner = ad.first;
+        D a = *afind(owner);
+        if (!a.is_array) continue;   // (a scalar at a buffer's start keeps its size)
+        int64_t mx = 2;
+        for (auto& x : arrays)
+            if (x.first != owner && x.second.off < a.off) mx = std::max(mx, x.second.off);
+        int64_t need = a.off - mx;
+        if (a.size < need && need <= 0x400) {
+            std::string newline = resized(a.line, (need + elem16(a.typ) - 1) / elem16(a.typ));
+            replace(a.line, newline);
+            *afind(owner) = {a.off, need, true, newline, a.typ};
+        }
+    }
+    auto byname = decl;
+    std::sort(byname.begin(), byname.end(), [](const std::pair<std::string, D>& a, const std::pair<std::string, D>& b) { return a.first < b.first; });
+    for (auto& nd : byname) {
+        const std::string& name = nd.first;
+        const D& d = nd.second;
+        if (afind(name) || lv.occurs(name).empty()) continue;
+        std::string owner;
+        for (auto& x : arrays)
+            if (x.second.is_array && x.second.off > d.off && d.off >= x.second.off - x.second.size) {
+                owner = x.first;
+                break;
+            }
+        if (owner.empty()) continue;
+        D a = *afind(owner);
+        int64_t atb = a.off - d.off;
+        replace(d.line, "");
+        std::string t = d.typ.empty() ? "int2" : d.typ;
+        auto place = [t, owner, atb]() { return "(" + pops(t + " *") + ")((uint1 *)" + local_text(owner) + " + 0x" + pyx(atb) + ")"; };
+        if (d.is_array) lv.rename(name, [place]() { return "(" + place() + ")"; });
+        else lv.rename(name, [place]() { return "(*" + place() + ")"; });
+        int64_t need = atb + (d.is_array ? d.size : elem16(d.typ));
+        if (need > a.size) {
+            std::string newline = resized(a.line, (need + elem16(a.typ) - 1) / elem16(a.typ));
+            replace(a.line, newline);
+            *afind(owner) = {a.off, need, true, newline, a.typ};
+        }
+    }
+    if (arrays.size() >= 2) {
+        auto ord = arrays;
+        std::stable_sort(ord.begin(), ord.end(), [](const std::pair<std::string, D>& a, const std::pair<std::string, D>& b) {
+            return -a.second.off < -b.second.off;
+        });
+        Strs fields;
+        bool ok = true;
+        std::optional<int64_t> atb;
+        for (size_t k = 0; k < ord.size(); k++) {
+            const D& d = ord[k].second;
+            if (atb && *atb > d.off) fields.push_back("    uint1 codebreaker_gap" + std::to_string(k) + " [" + std::to_string(*atb - d.off) + "];");
+            else if (atb && *atb < d.off) {
+                ok = false;
+                break;
+            }
+            fields.push_back("  " + py::strip(d.line));
+            atb = d.off - d.size;
+        }
+        if (ok) {
+            for (auto& x : ord) replace(x.second.line, "");
+            region = "\n  _Packed struct {\n" + py::join("\n", fields) + "\n  } codebreaker_frame;\n" + (py::startswith(region, "\n") ? region.substr(1) : region);
+            for (auto& x : arrays) {
+                std::string n = x.first;
+                lv.rename(n, [n]() { return "codebreaker_frame." + n; });
+            }
+        }
+    }
+    region += "\n";
+    while (region.find("\n\n\n") != std::string::npos) region = py::replace(region, "\n\n\n", "\n\n");
+    now->locals_text = region.substr(0, region.size() - 1);
+}
+
+// ---------------------------------------------------------------------------------------------- far reads, near to far
+namespace {
+
+bool far_place(const X& x) {
+    static const re::Regex FP("\\(\\(\\w+ __far \\*\\)(?:MK_FP\\(.*\\)|\\(.*\\))\\)", re::S), FC("\\w+ __far \\*");
+    auto it = now->whole.find(id(x));
+    if (it != now->whole.end()) return (bool)FP.fullmatch(py::strip(it->second(x)));
+    if (x.get("node") == "Paren") {
+        const X inner = at(x, "x");
+        return inner.get("node") == "Cast" && !in_whole(inner) && (bool)FC.fullmatch(cast_type(inner));
+    }
+    return false;
+}
+
+}  // namespace
+
+void p_far_reads(Nodes& nodes, const std::set<std::string>&) {
+    static const re::Regex NEAR("(\\w+(?: \\w+)?(?: ?\\*)*?) ?\\*");
+    ParentMap parent = parents(nodes);
+    for (auto& np : nodes) {
+        const X& e = np.e;
+        const X& p = np.p;
+        if (at(e, "node") != "Cast" || !mark(e).empty() || !x_unary_parent(e, parent, "*") || x_arrow_of(p, parent) || !x_star_as_read(p, parent)) continue;
+        if (now->ss_casts.count(id(e))) {
+            if (now->has("far_addresses")) now->far_read.insert(id(e));
+            continue;
+        }
+        if (in_whole(e)) continue;
+        std::string ty = cast_type(e);
+        re::Match near = NEAR.fullmatch(ty);
+        if (!near || ty.find("__far") != std::string::npos || !far_place(at(e, "x"))) continue;
+        if (near.group(1) + " *" == ty)
+            now->marks[id(e)] = "_far";
+        else {
+            size_t k = near.group(1).size();
+            std::string t = ty.substr(0, k) + " __far" + ty.substr(k);
+            rewrite(e, [t](const X& c) { return "(" + pops(t) + ")" + x_written(at(c, "x"), &c); });
+        }
+    }
+}
+
+namespace {
+
+bool parenthesized(const std::string& t0) {
+    std::string t = py::strip(t0);
+    if (!py::startswith(t, "(") || !py::endswith(t, ")")) return false;
+    int depth = 0;
+    for (size_t k = 0; k < t.size(); k++) {
+        if (t[k] == '(') depth++;
+        else if (t[k] == ')') depth--;
+        if (depth == 0) return k == t.size() - 1;
+    }
+    return false;
+}
+
+}  // namespace
+
+void p_near_to_far(Nodes& nodes, const std::set<std::string>&) {
+    static const re::Regex FAR("(\\w+(?: \\w+)?) __far \\*");
+    for (auto& np : nodes) {
+        const X& e = np.e;
+        if (at(e, "node") != "Cast" || in_whole(e)) continue;
+        re::Match far = FAR.fullmatch(cast_type(e));
+        if (!far) continue;
+        std::string inner = x_written(at(e, "x"), &e);
+        if (!parenthesized(inner) || !x_near_number(inner)) continue;
+        std::string t = far.group(1);
+        rewrite(e, [t](const X& c) { return "(" + pops(cast_type(c)) + ")(" + pops(t + " *") + ")" + x_written(at(c, "x"), &c); });
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- the 32-bit path's own
+namespace {
+
+bool ends_statement(const X& e0, const ParentMap& parent) {
+    X e = e0;
+    X up = parent_of(parent, e);
+    while (!up.is_none() && up.get("node") == "Assign" && same(at(up, "value"), e)) {
+        e = up;
+        X u2 = parent_of(parent, up);
+        up = u2;
+    }
+    return !up.is_none() && up.get("node") == "ExprStmt" && same(at(up, "expr"), e);
+}
+
+std::string raw_now(const X& x) {
+    now->bare.insert(id(x));
+    struct Done {
+        Id i;
+        ~Done() { now->bare.erase(i); }
+    } done{id(x)};
+    return expr(x);
+}
+
+}  // namespace
+
+void p_code_pointers(Nodes& nodes, const std::set<std::string>&) {
+    const std::set<std::string>* functions = now->f.functions;
+    if (functions == nullptr || functions->empty()) return;
+    ParentMap parent = parents(nodes);
+    for (auto& np : nodes) {
+        const X& e = np.e;
+        if (at(e, "node") == "Assign" && !py::truthy(e.get("op")) && at(e, "value").get("node") == "Name" && !in_whole(at(e, "value")) &&
+            functions->count(name_of(at(e, "value"))) && ends_statement(e, parent))
+            rewrite(at(e, "value"), [](const X& x) { return "(code *)" + name_of(x); });
+    }
+}
+
+void p_compare_as_numbers(Nodes& nodes, const std::set<std::string>&) {
+    static const re::Regex PL("[A-Za-z_][\\w ]*?\\*+\\s*(\\w+)(?: \\[\\d+\\])?");
+    const X& doc = now->doc;
+    std::set<std::string> ptrs;
+    for (auto& v : now->locals) {
+        if (!now->drop.count(sym_name_of(v).value_or("\x01None"))) {
+            re::Match m = PL.fullmatch(decl_now(v));
+            if (m) ptrs.insert(m.group(1));
+        }
+    }
+    for (auto& p : stmts(doc.get("params"))) {
+        std::string pn = param_name(p);
+        if (re::rx("\\*+\\s*" + re::escape(pn) + "$").search(type_text(p.get("type"), pn))) ptrs.insert(pn);
+    }
+    // operand: 0 None, 1 '' (cast to a number), 2 a cast to a pointer type, 3 a variable
+    struct Opd {
+        int kind;
+        std::string name;
+    };
+    std::function<Opd(const X&)> operand = [&](const X& n) -> Opd {
+        if (in_whole(n)) return {0, ""};
+        if (n.get("node") == "Cast") {
+            std::string ct = cast_type(n);
+            if (ct == "int4" || ct == "uint4") {
+                const X v = at(n, "x");
+                return v.get("node") != "Cast" && operand(v).kind != 0 ? Opd{1, ""} : Opd{0, ""};
+            }
+        }
+        if (n.get("node") == "Cast" && py::endswith(py::replace(cast_type(n), " ", ""), "*")) return {2, ""};
+        if (n.get("node") == "Name" && !field_sym(n)) return {3, name_of(n)};
+        return {0, ""};
+    };
+    IdSet seen = seen_now();
+    for (auto& np : nodes) {
+        const X& e = np.e;
+        const X op = e.get("op");
+        if (at(e, "node") != "Binary" ||
+            !(op == "<=" || op == ">=" || op == "<" || op == ">" || op == "==" || op == "!=") || in_whole(e) || !seen.count(id(e)))
+            continue;
+        X sides[2] = {at(e, "left"), at(e, "right")};
+        Opd names[2] = {operand(sides[0]), operand(sides[1])};
+        bool has_none = names[0].kind == 0 || names[1].kind == 0;
+        bool has_cast = names[0].kind == 2 || names[1].kind == 2;
+        bool has_empty = names[0].kind == 1 || names[1].kind == 1;
+        if (has_none || (has_cast && !has_empty)) continue;
+        bool ptr[2];
+        for (int k = 0; k < 2; k++) ptr[k] = names[k].kind == 2 || (names[k].kind == 3 && ptrs.count(names[k].name));
+        if (ptr[0] != ptr[1])
+            for (int k = 0; k < 2; k++)
+                if (ptr[k]) rewrite(sides[k], [](const X& x) { return "(uint4)" + raw_now(x); });
+    }
+}
+
+void p_keep_frame(Nodes& nodes, const std::set<std::string>&) {
+    static const re::Regex FL("(?m)^  ([A-Za-z_][\\w ]*?(?:\\s*\\*+\\s*|\\s))([a-z]+Stack_([0-9a-f]+))(?: \\[(\\d+)\\])?;[ \\t]*$"),
+        AMP("&\\s*\\Z");
+    std::vector<X> locs = live_locals();
+    if (locs.empty()) return;
+    Locals lv(nodes, locs);
+    std::string region = lv.region;
+    auto found = FL.finditer(region);
+    if (found.empty()) return;
+    std::set<std::string> names;
+    for (auto& m : found) names.insert(m.group(2));
+    IdSet seen = now->seen;
+    bool esp = false;
+    for (auto& np : nodes)
+        if (at(np.e, "node") == "Name" && name_of(np.e) == ENTRY_SP && seen.count(id(np.e))) esp = true;
+    if (!esp)
+        for (auto& kv : now->shown.items)
+            if (kv.second.find(ENTRY_SP) != std::string::npos) esp = true;
+    ParentMap parent = parents(nodes);
+    auto addressed = [&](const X& e) {
+        if (x_unary_parent(e, parent, "&")) return true;
+        const X& up = parent_of(parent, e);
+        if (!up.is_none() && in_whole(up)) {
+            Opt pre = prefix_of(e);
+            return pre && !pre->empty() && (bool)AMP.search(*pre);
+        }
+        return false;
+    };
+    bool any_arr = false;
+    for (auto& m : found) any_arr = any_arr || (m.has(4) && !m.group(4).empty());
+    bool any_addr = false;
+    if (!esp && !any_arr)
+        for (auto& np : nodes)
+            if (at(np.e, "node") == "Name" && names.count(name_of(np.e)) && seen.count(id(np.e)) && addressed(np.e)) {
+                any_addr = true;
+                break;
+            }
+    if (!(esp || any_arr || any_addr)) return;
+    const std::map<std::string, std::int64_t>* sizes = now->f.struct_sizes;
+    struct Item {
+        int64_t off, size;
+        std::string ty, name, arr;
+        bool has_arr;
+    };
+    std::vector<Item> items;
+    for (auto& m : found) {
+        std::string ty = py::join(" ", py::split_ws(m.group(1)));
+        int64_t size;
+        if (py::endswith(ty, "*")) size = 4;
+        else {
+            auto it = SIZEOF.find(ty);
+            if (it != SIZEOF.end()) size = it->second;
+            else {
+                if (sizes == nullptr) return;
+                const auto s = sizes->find(ty);
+                if (s == sizes->end() || s->second == 0) return;
+                size = s->second;
+            }
+        }
+        bool has = m.has(4) && !m.group(4).empty();
+        int64_t count = has ? py::int_parse(m.group(4), 10) : 1;
+        items.push_back({py::int_parse(m.group(3), 16), size * count, ty, m.group(2), has ? m.group(4) : "", has});
+    }
+    std::sort(items.begin(), items.end(), [](const Item& a, const Item& b) {
+        if (a.off != b.off) return a.off > b.off;
+        if (a.size != b.size) return a.size > b.size;
+        if (a.ty != b.ty) return a.ty > b.ty;
+        return a.name > b.name;
+    });
+    Strs fields;
+    std::optional<int64_t> pos;
+    for (auto& it : items) {
+        int64_t addr = -it.off;
+        if (pos) {
+            int64_t gap = addr - *pos;
+            if (gap < 0) return;
+            if (gap) fields.push_back("uint1 _gap_" + pyx(it.off) + "[" + std::to_string(gap) + "];");
+        }
+        fields.push_back(it.ty + " " + it.name + (it.has_arr ? "[" + it.arr + "]" : std::string()) + ";");
+        pos = addr + it.size;
+    }
+    if (pos && *pos < 0) fields.push_back("uint1 _rest[" + std::to_string(-*pos) + "];");
+    std::string decl = "  struct { " + py::join(" ", fields) + " } _f;   /* locals at their offsets in the original's frame */";
+    bool first = true;
+    now->locals_text = FL.sub_fn([&](const re::Match&) {
+        if (first) {
+            first = false;
+            return decl;
+        }
+        return std::string();
+    }, region);
+    now->frame = names;
+    if (esp) now->frame.insert(ENTRY_SP);
+}
+
+namespace {
+
+bool read_through(const X& u, const ParentMap& parent) {
+    static const char* PRIM[] = {"char", "short", "int", "long", "unsigned", "signed", "double", "float", "void", "bool"};
+    const X& up = parent_of(parent, u);
+    if (!up.is_none() && up.get("node") == "Cast" && same(up.get("x"), u) && !in_whole(up)) {
+        std::string ty = cast_type(up);
+        if (ty.find('*') != std::string::npos) return true;
+        auto ws = py::split_ws(ty);
+        if (ws.empty()) py::raise("out of range", "list index out of range");
+        for (auto p : PRIM)
+            if (ws.back() == p) return true;
+        return false;
+    }
+    return true;
+}
+
+std::string global_now(const std::string& name) {
+    auto it = now->alias.find(name);
+    return it == now->alias.end() ? name : it->second;
+}
+
+}  // namespace
+
+void p_globals_through(Nodes& nodes, const std::set<std::string>&) {
+    static const re::Regex RAM("([a-z]+)Ram([0-9a-f]{8})");
+    const std::set<std::string>* called = now->f.called_through;
+    if (called == nullptr) return;
+    ParentMap parent = parents(nodes);
+    for (auto& np : nodes) {
+        const X& e = np.e;
+        const X& p = np.p;
+        if (at(e, "node") != "Name" || in_whole(e) || p.is_none() || in_whole(p)) continue;
+        std::string nm = name_of(e);
+        if (!RAM.fullmatch(nm) || called->count(nm) || (nm[0] != 'i' && nm[0] != 'u' && nm[0] != 'x')) continue;
+        std::string kind = nm[0] == 'i' ? "int4" : nm[0] == 'u' ? "uint4" : "xunknown4";
+        if (p.get("node") == "Unary" && p.get("op") == "*" && !py::truthy(p.get("postfix")) && read_through(p, parent))
+            rewrite(e, [kind](const X& x) { return "(" + kind + " *)" + global_now(name_of(x)); });
+        else if (p.get("node") == "Index" && same(p.get("arr"), e))
+            rewrite(e, [kind](const X& x) { return "((" + kind + " *)" + global_now(name_of(x)) + ")"; });
+    }
+}
+
+void p_same_cast(Nodes& nodes, const std::set<std::string>&) {
+    static const re::Regex CASTED("\\(\\s*(\\w+)\\s*\\)(.*)", re::S), INT("u?int\\d"), VAL("[\\w.>\\-]+");
+    const std::set<std::string>* pointers = now->f.pointer_globals;
+    if (pointers == nullptr || pointers->empty()) return;
+    for (auto& np : nodes) {
+        const X& e = np.e;
+        const X op = e.get("op");
+        if (at(e, "node") != "Binary" || !(op == "<=" || op == ">=" || op == "<" || op == ">" || op == "==" || op == "!=") || in_whole(e)) continue;
+        std::pair<X, X> pairs[2] = {{at(e, "right"), at(e, "left")}, {at(e, "left"), at(e, "right")}};
+        for (auto& go : pairs) {
+            const X &gg = go.first, &other = go.second;
+            if (gg.get("node") != "Name" || in_whole(gg) || !pointers->count(name_of(gg))) continue;
+            Opt ty, value;
+            if (in_whole(other)) {
+                re::Match m = CASTED.fullmatch(expr(other));
+                if (m) {
+                    ty = m.group(1);
+                    value = m.group(2);
+                }
+            } else if (other.get("node") == "Cast") {
+                ty = cast_type(other);
+                value = expr(at(other, "x"));
+            }
+            if (ty && !ty->empty() && INT.fullmatch(*ty) && VAL.fullmatch(*value)) {
+                std::string t = *ty;
+                rewrite(gg, [t](const X& x) { return "(" + t + ")" + name_of(x); });
+                break;
+            }
+        }
+    }
+}
+
+void p_fit_calls(Nodes& nodes, const std::set<std::string>&) {
+    const std::map<std::string, std::int64_t>* takes = now->f.takes;
+    if (takes == nullptr || takes->empty()) return;
+    for (auto& np : nodes) {
+        const X& e = np.e;
+        if (at(e, "node") != "Call" || in_whole(e)) continue;
+        const X t = e.get("target");
+        if (!t.is_none() && t.get("node") == "Name" && !in_whole(t) && takes->count(name_of(t)) &&
+            static_cast<std::int64_t>(py::truthy(e.get("args")) ? e.get("args").size() : 0) != takes->at(name_of(t)))
+            rewrite(t, [](const X& x) { return "((int4 (*)())" + name_of(x) + ")"; });
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- structures (struct_text's plan)
+namespace {
+
+std::pair<Opt, int64_t> struct_kind(const std::string& base, const std::string& stars) {
+    static const std::map<std::string, int64_t> SIZE{{"int1", 1}, {"uint1", 1}, {"xunknown1", 1}, {"undefined1", 1}, {"undefined", 1},
+                                                     {"bool", 1}, {"char", 1}, {"int2", 2}, {"uint2", 2}, {"xunknown2", 2},
+                                                     {"undefined2", 2}, {"int4", 4}, {"uint4", 4}, {"xunknown4", 4},
+                                                     {"undefined4", 4}, {"float4", 4}, {"int", 4}, {"int8", 8}, {"uint8", 8},
+                                                     {"xunknown8", 8}, {"undefined8", 8}, {"float8", 8}};
+    if (stars.size() > 1) return {base + " " + std::string(stars.size() - 1, '*'), 4};
+    auto it = SIZE.find(base);
+    if (it != SIZE.end()) return {base, it->second};
+    return {std::nullopt, 0};
+}
+
+}  // namespace
+
+std::optional<Access> struct_access(const X& u, const std::function<bool(const std::string&)>& is_param) {
+    if (u.get("node") != "Unary" || u.get("op") != "*" || py::truthy(u.get("postfix")) || at(u, "x").get("node") != "Cast") return std::nullopt;
+    const X inner = at(at(u, "x"), "x");
+    std::string p;
+    if (inner.get("node") == "Name") p = name_of(inner);
+    else if (inner.get("node") == "Binary" && inner.get("op") == "+" && at(inner, "left").get("node") == "Name" && at(inner, "right").get("node") == "Lit")
+        p = name_of(at(inner, "left"));
+    else
+        return std::nullopt;
+    if (!is_param(p)) return std::nullopt;
+    std::string q = re::escape(p);
+    re::Match m = re::rx("\\((\\w+) ?(\\*+)\\)(?:\\(" + q + " \\+ (0x[0-9a-fA-F]+|\\d+)\\)|" + q + ")").fullmatch(expr(at(u, "x")));
+    if (!m) return std::nullopt;
+    return Access{p, m.group(1), m.group(2), m.has(3) && !m.group(3).empty() ? py::int_parse(m.group(3), 0) : 0};
+}
+
+void p_struct_fields(Nodes& nodes, const std::set<std::string>&) {
+    const std::map<std::string, PlannedStruct>* planned = now->f.struct_fields;
+    if (planned == nullptr || planned->empty()) return;
+    std::set<std::string>& used = now->out.structs_used ? *now->out.structs_used : now->out.structs_used.emplace();
+    for (auto& np : nodes) {
+        const X& e = np.e;
+        if (in_whole(e)) continue;
+        auto a = struct_access(e, [&](const std::string& p) { return planned->count(p) != 0; });
+        if (!a) continue;
+        const PlannedStruct& plan = planned->at(a->param);
+        auto k = struct_kind(a->base, a->stars);
+        const auto f = plan.fields.find(a->off);
+        if (!k.first || f == plan.fields.end() || f->second.type != *k.first) continue;
+        used.insert(plan.structure);
+        std::string s = plan.structure, p = a->param;
+        int64_t o = a->off;
+        rewrite(e, [s, p, o](const X&) { return "((" + s + " *)" + p + ")->f_" + pyx(o); });
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- halves read through an address
+// A half of a 4-byte local or parameter read through its own address widened to a long -- `*(T *)((int4)&x + 2)`, the decompiler's
+// reading of `mov ax, [bp-2]` above a far pointer it keeps whole -- is that half: `(T)((uint4)x >> 0x10)` (`+ 0`: `(T)x`). Written
+// as it stood, the long is a far address of segment 0 (`(int4)&x` widens a near address), and the read faulted: SUWIN's 2:63CE
+// took the selector of the function GetProcAddress gave it so (`xor ax, ax ... mov es, ax / mov ax, es:[si]`) and Setup stopped
+// after its License page.
+void p_halves_through_address(Nodes& nodes, const std::set<std::string>&) {
+    static const re::Regex R("\\*\\s*\\(\\s*(\\w+)\\s*\\*\\s*\\)\\s*\\(\\s*\\(\\s*u?int4\\s*\\)\\s*&\\s*(\\w+)\\s*\\+\\s*(0|2)\\s*\\)");
+    // (the function's own locals of four bytes alone: of a parameter, or a local of two bytes, `+ 2` is the next word -- USER's 1:2740
+    // reads the segment of a far pointer it was passed so, through `void *a1`, and the back end has its own way with that)
+    static const re::Regex FOUR("\\b(?:u?int4|xunknown4|LONG|DWORD)\\b|__far\\s*\\*");
+    std::set<std::string> mine;
+    for (auto& v : now->locals)
+        if (FOUR.search(type_text(v.get("type"), loc_name(v)))) mine.insert(loc_name(v));
+    for (auto& np : nodes) {
+        const X& e = np.e;
+        if (at(e, "node") != "Unary" || e.get("op") != "*" || in_whole(e)) continue;
+        re::Match m = R.fullmatch(py::strip(expr(e)));
+        if (!m || !mine.count(m.group(2))) continue;
+        const std::string t = m.group(1), x = m.group(2);
+        const bool high = m.group(3) == "2";
+        // (the local's name as it is when the text is written: a later pass may move it into the packed frame)
+        rewrite(e, [t, x, high](const X&) {
+            const std::string v = local_text(x);
+            return high ? "(" + t + ")((uint4)" + v + " >> 0x10)" : "(" + t + ")" + v;
+        });
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- PowerPC
+void p_wide_address(Nodes& nodes, const std::set<std::string>&) {
+    static const re::Regex R("0xffffffff([89a-f][0-9a-f]{7})");
+    for (auto& np : nodes) {
+        const X& e = np.e;
+        if (at(e, "node") == "Lit" && !in_whole(e)) {
+            re::Match m = R.fullmatch(lit(e));
+            if (m) {
+                std::string a = m.group(1);
+                rewrite(e, [a](const X&) { return "0x" + a; });
+            }
+        }
+    }
+}
+
+void p_homed_arguments(Nodes& nodes, const std::set<std::string>&) {
+    static const re::Regex HOME("_?([a-z]+)Stack(000000[0-9a-f]{2})");
+    const X& doc = now->doc;
+    Strs names;
+    for (auto& p : stmts(doc.get("params"))) {
+        auto ws = py::split_ws(type_text(p.get("type"), param_name(p)));
+        if (ws.empty()) py::raise("out of range", "list index out of range");
+        names.push_back(py::lstrip_chars(ws.back(), "*"));
+    }
+    auto slot = [&](const std::string& name) -> Opt {
+        re::Match m = HOME.fullmatch(name);
+        if (!m) return std::nullopt;
+        int64_t off = py::int_parse(m.group(2), 16);
+        int64_t k = floordiv(off - 0x10, 8);
+        if (0 <= k && k < (int64_t)names.size() && (off % 8 == 0 || off % 8 == 4)) return names[(size_t)k];
+        return std::nullopt;
+    };
+    std::map<std::string, std::string> homes;
+    for (auto& v : now->locals) {
+        std::string n = sym_name(v);
+        if (slot(n)) now->drop.insert(n);
+    }
+    for (auto& np : nodes)
+        if (at(np.e, "node") == "Name") {
+            Opt s = slot(name_of(np.e));
+            if (s) homes[name_of(np.e)] = *s;
+        }
+    for (auto& h : homes) now->alias[h.first] = h.second;
+    for (auto& np : nodes) {
+        const X& e = np.e;
+        X x = at(e, "node") == "ExprStmt" ? e.get("expr") : X();
+        if (!x.is_none() && x.get("node") == "Assign" && !py::truthy(x.get("op")) && at(x, "target").get("node") == "Name" &&
+            at(x, "value").get("node") == "Name" && !in_whole(x) && global_now(name_of(at(x, "target"))) == global_now(name_of(at(x, "value"))))
+            now->gone.insert(id(e));
+    }
+}
+
+}  // namespace cb::translate::ctree

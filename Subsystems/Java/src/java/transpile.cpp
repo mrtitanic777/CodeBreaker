@@ -8,7 +8,7 @@
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
-#include "java/apimap.hpp"
+#include "translate/java/apimap.hpp"
 #include "java/bugfix_ledger.hpp"
 #include "java/cmake.hpp"
 #include "java/console/platform_equivalents.hpp"
@@ -24,7 +24,7 @@
 #include "java/prune.hpp"
 #include "java/report.hpp"
 #include "java/rules.hpp"
-#include "java/textutil.hpp"
+#include "translate/java/textutil.hpp"
 #include "java/twophase.hpp"
 
 namespace cb::java::transpile {

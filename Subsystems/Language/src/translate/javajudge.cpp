@@ -12,7 +12,7 @@
 #include "core/parallel.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
-#include "translate/ir.hpp"
+#include "l2/ir.hpp"
 
 namespace cb::translate::javajudge {
 namespace {

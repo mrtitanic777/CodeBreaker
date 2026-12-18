@@ -13,7 +13,7 @@
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/testing.hpp"
-#include "translate/backends/c/entry.hpp"
+#include "l2/backends/c/entry.hpp"
 
 namespace {
 

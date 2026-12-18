@@ -7,6 +7,7 @@ set(CB_AREA_ROOTS
   ${CB_REPO}/Drivers/Formats.Platforms/src
   ${CB_REPO}/Drivers/Formats/src
   ${CB_REPO}/Kernel/Core.Base/src
+  ${CB_REPO}/Subsystems/Language.L2/src
   ${CB_REPO}/Kernel/Core.Jobs/src
   ${CB_REPO}/Kernel/Core.Knowledge/src
   ${CB_REPO}/Kernel/Core.Store/src
@@ -60,6 +61,7 @@ set(CB_AREA_source "${CB_REPO}/Subsystems/Source/src")
 set(CB_AREA_store "${CB_REPO}/Kernel/Core.Store/src")
 set(CB_AREA_symbols "${CB_REPO}/Subsystems/Symbols/src")
 set(CB_AREA_toolchain "${CB_REPO}/Subsystems/Toolchain/src")
+set(CB_AREA_l2 "${CB_REPO}/Subsystems/Language.L2/src")
 set(CB_AREA_translate "${CB_REPO}/Subsystems/Language/src")
 set(CB_AREA_ui "${CB_REPO}/Shells/CodeBreaker.App/src")
 set(CB_AREA_verify "${CB_REPO}/Subsystems/Verify/src")
@@ -183,6 +185,13 @@ list(APPEND CB_UNITY_ALONE
   engine/analysis/observe_test.cpp
   analyze/ppc_calls_test.cpp
   build/arm_asm_test.cpp
+  l2/backends/c/passes.cpp
+  l2/backends/c/passes2.cpp
+  l2/backends/c/module.cpp
+  l2/backends/c/entry.cpp
+  l2/backends/c/emit.cpp
+  l2/backends/c/tree.cpp
+  l2/backends/c/writer.cpp
   toolchain/x86asm/quote.cpp
   symbols/runtime_library_test.cpp
   exact/draft/candidates_test.cpp
@@ -288,17 +297,14 @@ set_property(GLOBAL PROPERTY CB_AREAS "")
 # the decompiler, the DOS runner, the Python parser, the XEX tools, the Open Watcom compiler and linker...). An
 # area's library never takes their sources; each is added below with add_subdirectory or compiled by its own rules.
 set(CB_ENGINE_DIRS
-  decompile/engine exact/emu/dosexec translate/support translate/frontends/python/pyfront formats/xex
+  decompile/engine exact/emu/dosexec l2/support translate/frontends/python/pyfront formats/xex
   app/memcap third_party build/x86link build/x86cc build/owide build/replay)
 # The L2 hub (app/layers_test.cpp, area_of): the typed tree, its index, rewriting helpers and desugaring, and its documents, the library facade every caller writes C and C++17
 # through (native_l2), the C and C++17 back ends on the tree, the Java object model they share and the literal and tree helpers every L2 back end uses (l2_kit). It lives in translate/ but is
 # its own library, cb_l2, a layer below everything that emits into it (the decompiler included), so translate's library is not
 # needed by the layers under it.
-file(GLOB CB_L2_SOURCES CONFIGURE_DEPENDS
-  "${CB_REPO}/Subsystems/Language/src/translate/backends/c/*.cpp" "${CB_REPO}/Subsystems/Language/src/translate/backends/cpp17_tree/*.cpp")
-foreach(f translate/ir.cpp translate/ir_index.cpp translate/rewrite.cpp translate/desugar.cpp translate/l2.cpp translate/native_l2.cpp translate/backends/c.cpp translate/backends/jmodel.cpp translate/backends/l2_kit.cpp)
-  list(APPEND CB_L2_SOURCES "${CB_REPO}/Subsystems/Language/src/${f}")
-endforeach()
+file(GLOB_RECURSE CB_L2_SOURCES CONFIGURE_DEPENDS "${CB_AREA_l2}/l2/*.cpp")   # (stage 2: the hub has its own area, l2/)
+list(FILTER CB_L2_SOURCES EXCLUDE REGEX "/l2/support/|/testdata/")
 list(FILTER CB_L2_SOURCES EXCLUDE REGEX "_test\\.cpp$")
 function(cb_area dir)
   string(REGEX REPLACE "([][+.*()^$?|{}\\])" "\\\\\\1" area_root_re "${CB_ROOT}")   # the checkout path as a literal inside a regex
@@ -505,11 +511,14 @@ cb_area(dotnet)
 # pyfront: the Python parser the translator's Python front end reads programs with (translate/frontends/python/pyfront).
 include("${CB_REPO}/Subsystems/Language/src/translate/frontends/python/pyfront/CMakeLists.txt")
 # pysupport: Python's value semantics (py::V, str, json, re) and the L2 schema check, which the back ends on the typed tree use (translate/support).
-include("${CB_REPO}/Subsystems/Language/src/translate/support/CMakeLists.txt")
+include("${CB_REPO}/Subsystems/Language.L2/src/l2/support/CMakeLists.txt")
 
 add_library(cb_l2 STATIC ${CB_L2_SOURCES})
 cb_apply_flags(cb_l2)
 cb_unity(cb_l2 "${CB_L2_SOURCES}")
+file(GLOB_RECURSE CB_L2_TESTS CONFIGURE_DEPENDS "${CB_AREA_l2}/l2/*_test.cpp")   # (its tests join cb_tests, as an area's do)
+list(FILTER CB_L2_TESTS EXCLUDE REGEX "/testdata/")
+set_property(GLOBAL APPEND PROPERTY CB_TEST_SOURCES ${CB_L2_TESTS})
 cb_area(translate)
 cb_area(ui)
 

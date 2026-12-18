@@ -16,8 +16,8 @@
 #include "core/fs.hpp"
 #include "core/ascii.hpp"
 #include "decompile/period16.hpp"
-#include "translate/l2.hpp"
-#include "translate/native_l2.hpp"
+#include "l2/l2.hpp"
+#include "l2/native_l2.hpp"
 
 namespace cb::build::l2cc {
 

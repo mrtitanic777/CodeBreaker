@@ -20,7 +20,7 @@
 #include "core/testing.hpp"
 #include "core/text.hpp"
 #include "core/tools.hpp"
-#include "java/jar.hpp"
+#include "translate/frontends/java/jar.hpp"
 
 using namespace cb;
 namespace jt = cb::java::tools;

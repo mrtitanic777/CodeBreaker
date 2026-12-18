@@ -15,8 +15,8 @@
 #include "core/text.hpp"
 #include "decompile/decompiler.hpp"
 #include "decompile/decompiler_internal.hpp"
-#include "translate/backends/c.hpp"
-#include "translate/l2.hpp"
+#include "l2/backends/c.hpp"
+#include "l2/l2.hpp"
 
 namespace cb::decompile::decompiler {
 

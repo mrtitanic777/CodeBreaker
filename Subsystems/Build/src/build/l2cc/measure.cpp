@@ -9,7 +9,7 @@
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/text.hpp"
-#include "translate/l2.hpp"
+#include "l2/l2.hpp"
 
 namespace stdfs = std::filesystem;
 

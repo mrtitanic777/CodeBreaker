@@ -12,7 +12,7 @@
 #include "core/regex.hpp"
 #include "core/text.hpp"
 #include "java/console/tree.hpp"
-#include "java/textutil.hpp"
+#include "translate/java/textutil.hpp"
 #include "nlohmann/json.hpp"
 
 namespace cb::java::console::vcxproj {

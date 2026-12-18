@@ -22,13 +22,13 @@
 #include <vector>
 
 #include "core/arena.hpp"
-#include "java/paths.hpp"
+#include "translate/java/paths.hpp"
 #include "java/profiles/package.hpp"
 #include "java/projects/package.hpp"
 #include "java/runtime.hpp"
 #include "java/transpile.hpp"
 #include "java/cpp03/cpp03.hpp"
-#include "translate/ir.hpp"
+#include "l2/ir.hpp"
 
 namespace cb::java::assembly {
 

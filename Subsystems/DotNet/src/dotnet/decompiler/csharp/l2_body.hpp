@@ -34,7 +34,7 @@
 #include "core/arena.hpp"
 #include "dotnet/decompiler/csharp/instruction_facts.hpp"
 #include "dotnet/cil/cil.hpp"
-#include "translate/ir_index.hpp"
+#include "l2/ir_index.hpp"
 
 namespace cb::dotnet::decompiler::il {
 class Block;

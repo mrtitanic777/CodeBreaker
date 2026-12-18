@@ -21,8 +21,8 @@
 #include "decompile/decompiler.hpp"
 #include "engine/lane_kit.hpp"
 #include "sdk/runtime.hpp"
-#include "translate/ir.hpp"
-#include "translate/l2.hpp"
+#include "l2/ir.hpp"
+#include "l2/l2.hpp"
 
 namespace ir = cb::translate::ir;
 

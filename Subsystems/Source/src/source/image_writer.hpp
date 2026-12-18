@@ -43,7 +43,7 @@
 #include <vector>
 
 #include "core/bytes.hpp"
-#include "translate/l2.hpp"
+#include "l2/l2.hpp"
 
 namespace cb::source::image_writer {
 

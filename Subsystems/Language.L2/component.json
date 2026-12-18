@@ -1,0 +1,17 @@
+{
+  "name": "Language.L2",
+  "kind": "lib",
+  "layer": "subsystem",
+  "prefix": "",
+  "description": "L2, the typed tree every front end writes and every back end reads: the tree and its index, rewriting and desugaring, the C and C++17 back ends on the tree, and native_l2, the facade the decompiler writes C and C++ through. A layer below the decompiler.",
+  "dependencies": [
+    "Runtime.lib"
+  ],
+  "exports": [],
+  "migrated": {
+    "from": [
+      "src/translate (its L2 hub)"
+    ],
+    "target": "cb_l2"
+  }
+}

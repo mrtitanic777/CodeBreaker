@@ -2,7 +2,7 @@
 
 #include "core/fs.hpp"
 #include "core/testing.hpp"
-#include "java/paths.hpp"
+#include "translate/java/paths.hpp"
 
 namespace {
 

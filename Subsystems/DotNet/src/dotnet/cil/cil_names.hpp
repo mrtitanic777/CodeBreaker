@@ -8,7 +8,7 @@
 #include <string_view>
 
 #include "dotnet/decompiler/il/instructions.hpp"
-#include "translate/ir.hpp"
+#include "l2/ir.hpp"
 
 namespace cb::dotnet::cil {
 

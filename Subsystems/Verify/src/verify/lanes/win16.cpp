@@ -14,7 +14,7 @@
 #include "core/text.hpp"
 #include "emulate/native_shadow.hpp"
 #include "platforms/win16.hpp"
-#include "translate/backends/c.hpp"
+#include "l2/backends/c.hpp"
 
 namespace cb::verify::lanes {
 

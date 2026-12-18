@@ -1,7 +1,7 @@
 #include "java/projects/wording.hpp"
 
 #include "core/text.hpp"
-#include "java/textutil.hpp"
+#include "translate/java/textutil.hpp"
 
 namespace cb::java::projects {
 

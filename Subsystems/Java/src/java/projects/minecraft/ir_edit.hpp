@@ -3,7 +3,7 @@
 // passes use.
 #pragma once
 
-#include "translate/rewrite.hpp"
+#include "l2/rewrite.hpp"
 
 namespace cb::java::projects::minecraft {
 

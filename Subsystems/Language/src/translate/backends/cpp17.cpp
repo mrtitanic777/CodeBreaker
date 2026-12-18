@@ -8,9 +8,9 @@
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/text.hpp"
-#include "java/paths.hpp"
-#include "translate/desugar.hpp"
-#include "translate/l2.hpp"
+#include "translate/java/paths.hpp"
+#include "l2/desugar.hpp"
+#include "l2/l2.hpp"
 
 namespace cb::translate::backends::cpp17 {
 

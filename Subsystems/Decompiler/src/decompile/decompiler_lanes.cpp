@@ -37,8 +37,8 @@
 #include "symbols/cpp_classes.hpp"
 #include "symbols/dos_interrupts.hpp"
 #include "symbols/ordinals.hpp"
-#include "translate/backends/cpp17_tree/native.hpp"
-#include "translate/l2.hpp"
+#include "l2/backends/cpp17_tree/native.hpp"
+#include "l2/l2.hpp"
 
 namespace cb::decompile::decompiler {
 

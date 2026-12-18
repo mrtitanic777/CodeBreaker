@@ -10,7 +10,7 @@
 #include "core/fs.hpp"
 #include "core/process.hpp"
 #include "core/testing.hpp"
-#include "translate/native_l2.hpp"
+#include "l2/native_l2.hpp"
 
 namespace {
 

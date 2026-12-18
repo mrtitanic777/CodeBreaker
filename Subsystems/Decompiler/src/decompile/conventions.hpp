@@ -21,7 +21,7 @@
 #include <vector>
 
 #include "toolchain/wine16.hpp"
-#include "translate/ir.hpp"
+#include "l2/ir.hpp"
 
 namespace cb::decompile::conventions {
 

@@ -37,7 +37,7 @@
 #include "core/error.hpp"
 #include "core/ordered_map.hpp"
 #include "translate/frontends/python/infer.hpp"
-#include "translate/ir.hpp"
+#include "l2/ir.hpp"
 
 namespace cb::translate::frontends::python::lower {
 

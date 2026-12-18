@@ -6,7 +6,7 @@
 
 #include "core/text.hpp"
 #include "java/cpp03/cpp03_internal.hpp"
-#include "translate/desugar.hpp"
+#include "l2/desugar.hpp"
 
 namespace cb::java::cpp03 {
 

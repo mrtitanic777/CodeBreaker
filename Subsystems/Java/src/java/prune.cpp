@@ -8,7 +8,7 @@
 #include "core/parallel.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
-#include "java/textutil.hpp"
+#include "translate/java/textutil.hpp"
 
 namespace cb::java::prune {
 

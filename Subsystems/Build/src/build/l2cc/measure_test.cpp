@@ -4,8 +4,8 @@
 
 #include "core/arena.hpp"
 #include "core/testing.hpp"
-#include "translate/l2.hpp"
-#include "translate/native_l2.hpp"
+#include "l2/l2.hpp"
+#include "l2/native_l2.hpp"
 
 namespace stdfs = std::filesystem;
 namespace ir = cb::translate::ir;

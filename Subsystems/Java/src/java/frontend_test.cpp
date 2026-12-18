@@ -7,7 +7,7 @@
 //
 // The live test runs TreeDump on Features.java with the JDK on this machine (skipped when there is none) and checks that what it lowers is
 // the same document.
-#include "java/frontend.hpp"
+#include "translate/frontends/java/frontend.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -18,8 +18,8 @@
 #include "core/process.hpp"
 #include "core/testing.hpp"
 #include "core/tools.hpp"
-#include "java/jar.hpp"
-#include "translate/l2.hpp"
+#include "translate/frontends/java/jar.hpp"
+#include "l2/l2.hpp"
 
 using namespace cb;
 namespace fe = cb::java::frontend;

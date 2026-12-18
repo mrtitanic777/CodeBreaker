@@ -6,7 +6,7 @@
 #include <map>
 
 #include "translate/backends/rust_java_internal.hpp"
-#include "translate/desugar.hpp"
+#include "l2/desugar.hpp"
 
 namespace cb::translate::backends::rust_java::detail {
 

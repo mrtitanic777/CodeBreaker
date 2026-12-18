@@ -1,7 +1,7 @@
 // Tests of the C back end's data (backends/c): the pass sets the writer does on the tree, the decompiler's scalar sizes, and a
 // parameter's name. The sets (MOVED 52, IN_MODULE 42, FLAT 13, POWERPC 8) are checked by their sizes and by what each is a subset of.
 // A parameter's name is its symbol's (a typed Param has no name of its own to fall back to).
-#include "translate/backends/c.hpp"
+#include "l2/backends/c.hpp"
 
 #include <algorithm>
 #include <set>

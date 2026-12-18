@@ -6,7 +6,7 @@
 // (java/projects/contribution.hpp); nothing outside this folder names the game.
 #pragma once
 
-#include "java/paths.hpp"
+#include "translate/java/paths.hpp"
 #include "java/projects/contribution.hpp"
 
 namespace cb::java::projects::minecraft {

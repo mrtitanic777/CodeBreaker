@@ -30,7 +30,7 @@
 #include <string>
 
 #include "dotnet/cil/flat_map.hpp"
-#include "translate/ir.hpp"
+#include "l2/ir.hpp"
 
 namespace cb::dotnet::decompiler::il {
 class ILFunction;

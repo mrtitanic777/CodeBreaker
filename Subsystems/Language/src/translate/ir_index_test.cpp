@@ -1,7 +1,7 @@
 // Tests of translate/ir_index: the derived state of a tree (parents, uses, jumps) on a small lowered-shape method, and that a rewrite
 // through the index is seen by the next question. The CIL lane checks the same counts against the ILAst's own on every method of its
 // test assemblies (translate.cil.round_trip.*).
-#include "translate/ir_index.hpp"
+#include "l2/ir_index.hpp"
 
 #include "core/testing.hpp"
 

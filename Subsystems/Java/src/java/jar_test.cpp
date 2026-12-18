@@ -1,5 +1,5 @@
 // cb-unity: alone (helpers named for what they do here)
-#include "java/jar.hpp"
+#include "translate/frontends/java/jar.hpp"
 
 #include <algorithm>
 #include <string>

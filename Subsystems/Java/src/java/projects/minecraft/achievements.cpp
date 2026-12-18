@@ -12,7 +12,7 @@
 #include "core/regex.hpp"
 #include "core/text.hpp"
 #include "java/rgba_png.hpp"
-#include "java/textutil.hpp"
+#include "translate/java/textutil.hpp"
 #include "java/tree.hpp"
 
 namespace cb::java::projects::minecraft::achievements {

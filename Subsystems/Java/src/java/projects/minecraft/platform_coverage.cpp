@@ -8,7 +8,7 @@
 #include "core/log.hpp"
 #include "core/text.hpp"
 #include "java/console/platform_equivalents.hpp"
-#include "java/textutil.hpp"
+#include "translate/java/textutil.hpp"
 
 namespace cb::java::projects::minecraft::platform_coverage {
 

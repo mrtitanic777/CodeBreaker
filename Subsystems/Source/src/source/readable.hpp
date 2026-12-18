@@ -41,7 +41,7 @@
 #include "source/module_writer.hpp"
 #include "symbols/prototypes.hpp"
 #include "symbols/sdk_structs.hpp"
-#include "translate/l2.hpp"
+#include "l2/l2.hpp"
 
 namespace cb::source::readable {
 

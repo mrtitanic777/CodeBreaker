@@ -48,7 +48,7 @@
 #include <vector>
 
 #include "core/arena.hpp"
-#include "translate/ir.hpp"
+#include "l2/ir.hpp"
 
 namespace cb::java::projects::minecraft::sound_fix {
 

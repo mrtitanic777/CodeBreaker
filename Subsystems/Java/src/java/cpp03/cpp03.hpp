@@ -47,8 +47,8 @@
 #include "java/transpile.hpp"
 #include "java/typemap.hpp"
 #include "java/types.hpp"
-#include "translate/decline.hpp"
-#include "translate/ir.hpp"
+#include "l2/decline.hpp"
+#include "l2/ir.hpp"
 
 namespace cb::java::cpp03 {
 

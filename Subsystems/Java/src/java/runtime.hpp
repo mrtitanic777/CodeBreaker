@@ -27,7 +27,7 @@
 #include <vector>
 
 #include "java/emit/header.hpp"
-#include "java/paths.hpp"
+#include "translate/java/paths.hpp"
 
 namespace cb::java::runtime {
 

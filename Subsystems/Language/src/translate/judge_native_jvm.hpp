@@ -32,7 +32,7 @@
 #include "core/arena.hpp"
 #include "core/bytes.hpp"
 #include "translate/backends/java.hpp"
-#include "translate/ir.hpp"
+#include "l2/ir.hpp"
 
 namespace cb::translate::judge_native_jvm {
 

@@ -22,7 +22,7 @@
 
 #include "core/arena.hpp"
 #include "java/decompiler/decompiler.hpp"
-#include "translate/ir.hpp"
+#include "l2/ir.hpp"
 
 namespace cb::java::decompiler {
 

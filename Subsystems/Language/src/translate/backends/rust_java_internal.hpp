@@ -15,9 +15,9 @@
 #include <vector>
 
 #include "core/arena.hpp"
-#include "translate/backends/jmodel.hpp"
+#include "l2/backends/jmodel.hpp"
 #include "translate/backends/rust_java.hpp"
-#include "translate/ir.hpp"
+#include "l2/ir.hpp"
 
 namespace cb::translate::backends::rust_java::detail {
 

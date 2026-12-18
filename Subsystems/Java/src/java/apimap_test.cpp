@@ -5,7 +5,7 @@
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/testing.hpp"
-#include "java/apimap.hpp"
+#include "translate/java/apimap.hpp"
 
 namespace {
 

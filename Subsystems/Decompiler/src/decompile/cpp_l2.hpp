@@ -26,7 +26,7 @@
 #include "decompile/describe.hpp"
 #include "formats/pe.hpp"
 #include "symbols/cpp_classes.hpp"
-#include "translate/ir.hpp"
+#include "l2/ir.hpp"
 
 namespace cb::decompile::cpp_l2 {
 

@@ -17,7 +17,7 @@
 #include "translate/backends/csharp_cpp17.hpp"
 #include "translate/dotnet/judge.hpp"
 #include "translate/frontends/csharp/frontend.hpp"
-#include "translate/l2.hpp"
+#include "l2/l2.hpp"
 
 namespace cb::translate::judge_cs_cpp {
 

@@ -16,7 +16,7 @@
 #include "java/runtime_data.hpp"
 #include "java/runtime_texts.hpp"
 #include "java/stubs.hpp"
-#include "java/textutil.hpp"
+#include "translate/java/textutil.hpp"
 
 namespace cb::java::runtime {
 

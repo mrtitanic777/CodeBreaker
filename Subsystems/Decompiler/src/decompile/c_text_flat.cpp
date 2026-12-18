@@ -10,7 +10,7 @@
 #include "core/text.hpp"
 #include "decompile/c_text_internal.hpp"
 #include "decompile/conventions.hpp"
-#include "translate/l2.hpp"
+#include "l2/l2.hpp"
 
 namespace cb::decompile::c_text {
 

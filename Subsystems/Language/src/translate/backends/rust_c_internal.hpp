@@ -15,7 +15,7 @@
 #include "core/arena.hpp"
 #include "translate/backends/c_tree.hpp"
 #include "translate/backends/rust_c.hpp"
-#include "translate/ir.hpp"
+#include "l2/ir.hpp"
 
 namespace cb::translate::backends::rust_c::detail {
 

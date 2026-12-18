@@ -19,6 +19,7 @@ inline std::filesystem::path migrated_area_path(std::string_view relative) {
     {"java", "Subsystems/Java/src"},
     {"jobs", "Kernel/Core.Jobs/src"},
     {"knowledge", "Kernel/Core.Knowledge/src"},
+    {"l2", "Subsystems/Language.L2/src"},
     {"naming", "Subsystems/Symbols.Naming/src"},
     {"platforms", "Drivers/Formats.Platforms/src"},
     {"port", "Subsystems/Port/src"},
@@ -43,7 +44,7 @@ inline std::filesystem::path migrated_area_path(std::string_view relative) {
 std::vector<std::filesystem::path> migrated_source_roots() {
     const std::filesystem::path repository = std::filesystem::path(CB_SOURCE_DIR).parent_path();
     std::vector<std::filesystem::path> out;
-    for (const char* folder : {"Drivers/Formats.Platforms/src", "Drivers/Formats/src", "Kernel/Core.Base/src", "Kernel/Core.Jobs/src", "Kernel/Core.Knowledge/src", "Kernel/Core.Store/src", "Kernel/Runtime/src", "Sdk/CodeBreaker.Sdk/src", "Shells/CodeBreaker.App/src", "Subsystems/Analysis/src", "Subsystems/Build/src", "Subsystems/Compare/src", "Subsystems/Decompiler/src", "Subsystems/DotNet/src", "Subsystems/Emulator/src", "Subsystems/Engine/src", "Subsystems/Invert/src", "Subsystems/Java/src", "Subsystems/Language/src", "Subsystems/Port/src", "Subsystems/Recompile/src", "Subsystems/Source/src", "Subsystems/Symbols.Naming/src", "Subsystems/Symbols/src", "Subsystems/Toolchain/src", "Subsystems/Verify.Coverage/src", "Subsystems/Verify.Exact/src", "Subsystems/Verify/src", "Subsystems/Xbox360/src", "Subsystems/Xna/src"})
+    for (const char* folder : {"Drivers/Formats.Platforms/src", "Drivers/Formats/src", "Kernel/Core.Base/src", "Kernel/Core.Jobs/src", "Kernel/Core.Knowledge/src", "Kernel/Core.Store/src", "Kernel/Runtime/src", "Sdk/CodeBreaker.Sdk/src", "Shells/CodeBreaker.App/src", "Subsystems/Analysis/src", "Subsystems/Build/src", "Subsystems/Compare/src", "Subsystems/Decompiler/src", "Subsystems/DotNet/src", "Subsystems/Emulator/src", "Subsystems/Engine/src", "Subsystems/Invert/src", "Subsystems/Java/src", "Subsystems/Language/src", "Subsystems/Language.L2/src", "Subsystems/Port/src", "Subsystems/Recompile/src", "Subsystems/Source/src", "Subsystems/Symbols.Naming/src", "Subsystems/Symbols/src", "Subsystems/Toolchain/src", "Subsystems/Verify.Coverage/src", "Subsystems/Verify.Exact/src", "Subsystems/Verify/src", "Subsystems/Xbox360/src", "Subsystems/Xna/src"})
         out.push_back(repository / folder);
     return out;
 }

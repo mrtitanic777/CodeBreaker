@@ -33,7 +33,7 @@
 #include "core/arena.hpp"
 #include "core/ordered_map.hpp"
 #include "translate/dotnet/judge.hpp"
-#include "translate/ir.hpp"
+#include "l2/ir.hpp"
 
 namespace cb::translate::javajudge {
 

@@ -58,7 +58,7 @@
 #include "source/le_writer.hpp"
 #include "source/ne_writer.hpp"
 #include "source/pe_writer.hpp"
-#include "translate/translate_file.hpp"
+#include "verify/translate/translate_file.hpp"
 #include "verify/lanes/image_lane.hpp"
 #include "xna/buildable.hpp"
 #include "xna/run.hpp"

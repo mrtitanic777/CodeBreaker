@@ -11,7 +11,7 @@
 #include "core/process.hpp"
 #include "core/text.hpp"
 #include "core/tools.hpp"
-#include "translate/backends/l2_kit.hpp"
+#include "l2/backends/l2_kit.hpp"
 
 namespace cb::translate::backends::go_emit {
 

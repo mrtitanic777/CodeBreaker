@@ -33,8 +33,8 @@
 #include "decompile/locals16.hpp"
 #include "decompile/shape16.hpp"
 #include "decompile/structs16.hpp"
-#include "translate/backends/c.hpp"
-#include "translate/l2.hpp"
+#include "l2/backends/c.hpp"
+#include "l2/l2.hpp"
 
 namespace cb::decompile::decompiler {
 

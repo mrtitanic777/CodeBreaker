@@ -17,8 +17,8 @@
 #include <vector>
 
 #include "build/x86cc/x86cc.hpp"
-#include "translate/ir.hpp"
-#include "translate/native_l2.hpp"
+#include "l2/ir.hpp"
+#include "l2/native_l2.hpp"
 
 namespace cb::build::l2cc {
 

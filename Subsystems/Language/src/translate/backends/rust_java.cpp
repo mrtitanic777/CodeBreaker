@@ -3,7 +3,7 @@
 #include "translate/backends/rust_java.hpp"
 
 #include "core/fs.hpp"
-#include "java/paths.hpp"
+#include "translate/java/paths.hpp"
 #include "translate/backends/rust_java_internal.hpp"
 
 namespace cb::translate::backends::rust_java {

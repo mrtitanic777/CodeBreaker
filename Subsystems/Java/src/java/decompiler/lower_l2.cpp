@@ -30,7 +30,7 @@
 #include "java/decompiler/structs.hpp"
 #include "java/decompiler/var_type.hpp"
 #include "java/decompiler/vars.hpp"
-#include "java/frontend.hpp"
+#include "translate/frontends/java/frontend.hpp"
 
 namespace cb::java::decompiler::lower_l2 {
 

@@ -28,7 +28,7 @@
 #include "core/json.hpp"
 #include "translate/dotnet/package.hpp"
 #include "translate/frontends/csharp/lower.hpp"
-#include "translate/ir.hpp"
+#include "l2/ir.hpp"
 
 namespace cb::translate::frontends::csharp {
 

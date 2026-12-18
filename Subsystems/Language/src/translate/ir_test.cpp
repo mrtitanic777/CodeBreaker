@@ -7,7 +7,7 @@
 // Design notes: node slots are typed members (so an unknown slot is a compile error); the details of a type are fields of its
 // kind (a pointer's space, a function's parameters); a list slot that is empty is the same as one that is absent; a type is
 // written with `to_text`; integer constants are 64-bit.
-#include "translate/ir.hpp"
+#include "l2/ir.hpp"
 
 #include <iostream>
 #include <set>

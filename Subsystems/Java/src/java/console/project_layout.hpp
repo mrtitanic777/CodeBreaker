@@ -27,7 +27,7 @@
 #include <string_view>
 
 #include "java/console/vcxproj.hpp"
-#include "java/paths.hpp"
+#include "translate/java/paths.hpp"
 
 namespace cb::java::console::project_layout {
 

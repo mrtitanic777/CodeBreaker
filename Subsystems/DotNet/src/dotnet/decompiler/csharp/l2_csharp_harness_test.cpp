@@ -22,8 +22,8 @@
 #include "core/json.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
-#include "translate/l2.hpp"
-#include "translate/rules/java_csharp.hpp"
+#include "l2/l2.hpp"
+#include "dotnet/rules/java_csharp.hpp"
 
 namespace {
 

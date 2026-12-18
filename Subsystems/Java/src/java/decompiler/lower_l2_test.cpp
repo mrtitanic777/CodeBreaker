@@ -19,9 +19,9 @@
 #include "core/process.hpp"
 #include "core/testing.hpp"
 #include "core/tools.hpp"
-#include "java/frontend.hpp"
-#include "java/jar.hpp"
-#include "translate/l2.hpp"
+#include "translate/frontends/java/frontend.hpp"
+#include "translate/frontends/java/jar.hpp"
+#include "l2/l2.hpp"
 
 namespace {
 
