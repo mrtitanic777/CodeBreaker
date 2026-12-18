@@ -235,15 +235,27 @@
         {
           "name": "CbCore_EnumerateFunctions",
           "ordinal": 20
+        },
+        {
+          "name": "CbCore_EnumerateImports",
+          "ordinal": 21
+        },
+        {
+          "name": "CbCore_EnumerateRelocations",
+          "ordinal": 22
+        },
+        {
+          "name": "CbCore_EnumerateResources",
+          "ordinal": 23
         }
       ],
       "files": 23,
-      "lines": 1619,
-      "publicHeaderLines": 190,
+      "lines": 1717,
+      "publicHeaderLines": 243,
       "largestFile": "src/ObjectManager.cpp",
       "largestFileLines": 280,
       "longestFunction": "TestOpenImage",
-      "longestFunctionLines": 40
+      "longestFunctionLines": 49
     },
     {
       "binary": "Core.Base.lib",
@@ -592,7 +604,7 @@
           "src/formats"
         ]
       },
-      "files": 59
+      "files": 60
     },
     {
       "binary": "Formats.Xbox.lib",
@@ -1695,8 +1707,8 @@
   ],
   "totals": {
     "components": 51,
-    "lines": 5609,
-    "exports": 40,
+    "lines": 5707,
+    "exports": 43,
     "migratedComponents": 46
   }
 }

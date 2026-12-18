@@ -1,6 +1,6 @@
 """Migration/Measure.py: measure how fast the build and the tests are, so every claim about speed is a number.
 
-    python Migration/Measure.py build [--dir build/msvc-migrated] [--top 15]
+    python Migration/Measure.py build [--dir build/msvc] [--top 15]
         The last build in the folder, read from ninja's own log (.ninja_log: each output's start and end, ms):
         wall time, CPU time of the compiles, the parallelism reached against the jobs asked for, the slowest units,
         time per target (cb_decompile, cb_tests ...) and per component, and the critical tail (what ran alone at the end).
@@ -10,7 +10,7 @@
         each shard's time (the slowest sets the wall), pass/fail counts, the failures, and the slowest tests (--times).
         This is also the fast way to run the tests.
 
-    python Migration/Measure.py progress [--log build/migrated-build.log]
+    python Migration/Measure.py progress [--log build/build.log]
         A build that is running: steps done of all, the rate of the last minutes (from ninja's log), and when it ends.
 
     python Migration/Measure.py history [--last 20]
@@ -111,7 +111,7 @@ def build(args) -> int:
 
 
 def test(args) -> int:
-    exe = Path(args.exe) if args.exe else ROOT / "build" / "msvc-migrated" / "Migrated" / "bin" / "Release" / "cb_tests.exe"
+    exe = Path(args.exe) if args.exe else ROOT / "build" / "msvc" / "Migrated" / "bin" / "Release" / "cb_tests.exe"
     out_dir = ROOT / "build" / "measure"
     out_dir.mkdir(parents=True, exist_ok=True)
     base = [str(exe), "--times"]
@@ -200,10 +200,10 @@ def history(args) -> int:
 def main() -> int:
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
-    b = sub.add_parser("build"); b.add_argument("--dir", default="build/msvc-migrated"); b.add_argument("--top", type=int, default=15)
+    b = sub.add_parser("build"); b.add_argument("--dir", default="build/msvc"); b.add_argument("--top", type=int, default=15)
     t = sub.add_parser("test"); t.add_argument("--shards", type=int, default=16); t.add_argument("--area", default="")
     t.add_argument("--filter", default=""); t.add_argument("--exe", default=""); t.add_argument("--top", type=int, default=15)
-    p = sub.add_parser("progress"); p.add_argument("--log", default="build/migrated-build.log"); p.add_argument("--dir", default="build/msvc-migrated")
+    p = sub.add_parser("progress"); p.add_argument("--log", default="build/build.log"); p.add_argument("--dir", default="build/msvc")
     p.add_argument("--window", type=int, default=300)
     h = sub.add_parser("history"); h.add_argument("--last", type=int, default=20)
     args = ap.parse_args()

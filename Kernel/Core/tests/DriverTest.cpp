@@ -144,6 +144,15 @@ void TestOpenImage() {
     function.size = sizeof function;
     EXPECT(CbCore_EnumerateFunctions(module, 0, &function) == CB_STATUS_SUCCESS);
     EXPECT(std::strcmp(function.name, "start") == 0 && function.address == 0x1004);
+    CbImportInfo import{};   // a driver without the version-2 requests
+    import.size = sizeof import;
+    EXPECT(CbCore_EnumerateImports(module, 0, &import) == CB_STATUS_NOT_IMPLEMENTED);
+    CbRelocationInfo relocation{};
+    relocation.size = sizeof relocation;
+    EXPECT(CbCore_EnumerateRelocations(module, 0, &relocation) == CB_STATUS_NOT_IMPLEMENTED);
+    CbResourceInfo resource{};
+    resource.size = sizeof resource;
+    EXPECT(CbCore_EnumerateResources(module, 0, &resource) == CB_STATUS_NOT_IMPLEMENTED);
 
     CbObjectInfo info{};
     info.size = sizeof info;

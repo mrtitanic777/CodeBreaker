@@ -22,17 +22,23 @@ foreach(kind EXE SHARED STATIC MODULE)
       "${kind} linker flags of the Checked configuration")
 endforeach()
 
+# The language every target is compiled in; the warnings are for CodeBreakerV2's own components (cb_component), not
+# for the migrated code, which Migration/Build.cmake builds with the flags it always had.
 if(MSVC)
-  add_compile_options(/W4 /permissive- /utf-8 /Zc:__cplusplus /EHsc)
+  add_compile_options(/permissive- /utf-8 /Zc:__cplusplus /EHsc)
+  set(CB_STRICT_WARNINGS /W4)
   if(CB_WARNINGS_AS_ERRORS)
-    add_compile_options(/WX)
+    list(APPEND CB_STRICT_WARNINGS /WX)
   endif()
 else()
-  add_compile_options(-Wall -Wextra -Wpedantic)
+  set(CB_STRICT_WARNINGS -Wall -Wextra -Wpedantic)
   if(CB_WARNINGS_AS_ERRORS)
-    add_compile_options(-Werror)
+    list(APPEND CB_STRICT_WARNINGS -Werror)
   endif()
 endif()
+function(cb_strict_warnings target)
+  target_compile_options(${target} PRIVATE ${CB_STRICT_WARNINGS})
+endfunction()
 
 # Every binary of a configuration in one folder, so a test finds the DLLs it loads.
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")

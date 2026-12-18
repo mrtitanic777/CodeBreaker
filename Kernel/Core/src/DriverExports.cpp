@@ -99,3 +99,39 @@ extern "C" CbStatus CB_CALL CbCore_EnumerateFunctions(CbHandle module, uint32_t 
         });
     });
 }
+
+extern "C" CbStatus CB_CALL CbCore_EnumerateImports(CbHandle module, uint32_t index, CbImportInfo* import) {
+    if (import == nullptr || import->size < sizeof(CbImportInfo)) {
+        return CB_STATUS_INVALID_PARAMETER;
+    }
+    return WithManager([&](Core::ObjectManager& objects) {
+        return objects.WithImage(module, [&](Core::ImageBody& body) {
+            return body.driver->ListImports == nullptr ? CB_STATUS_NOT_IMPLEMENTED
+                                                  : body.driver->ListImports(body.image, index, import);
+        });
+    });
+}
+
+extern "C" CbStatus CB_CALL CbCore_EnumerateRelocations(CbHandle module, uint32_t index, CbRelocationInfo* relocation) {
+    if (relocation == nullptr || relocation->size < sizeof(CbRelocationInfo)) {
+        return CB_STATUS_INVALID_PARAMETER;
+    }
+    return WithManager([&](Core::ObjectManager& objects) {
+        return objects.WithImage(module, [&](Core::ImageBody& body) {
+            return body.driver->ListRelocations == nullptr ? CB_STATUS_NOT_IMPLEMENTED
+                                                  : body.driver->ListRelocations(body.image, index, relocation);
+        });
+    });
+}
+
+extern "C" CbStatus CB_CALL CbCore_EnumerateResources(CbHandle module, uint32_t index, CbResourceInfo* resource) {
+    if (resource == nullptr || resource->size < sizeof(CbResourceInfo)) {
+        return CB_STATUS_INVALID_PARAMETER;
+    }
+    return WithManager([&](Core::ObjectManager& objects) {
+        return objects.WithImage(module, [&](Core::ImageBody& body) {
+            return body.driver->ListResources == nullptr ? CB_STATUS_NOT_IMPLEMENTED
+                                                  : body.driver->ListResources(body.image, index, resource);
+        });
+    });
+}

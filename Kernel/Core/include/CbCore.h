@@ -78,6 +78,11 @@ CB_API CbStatus CB_CALL CbCore_EnumerateSections(CbHandle module, uint32_t index
 CB_API CbStatus CB_CALL CbCore_ReadImage(CbHandle module, uint64_t address, void* buffer, size_t size,
                                          size_t* bytesRead);
 CB_API CbStatus CB_CALL CbCore_EnumerateFunctions(CbHandle module, uint32_t index, CbFunctionInfo* function);
+/* What the module imports, where it is relocated, and its resources; CB_STATUS_NOT_IMPLEMENTED when its driver has
+   no such request. */
+CB_API CbStatus CB_CALL CbCore_EnumerateImports(CbHandle module, uint32_t index, CbImportInfo* import);
+CB_API CbStatus CB_CALL CbCore_EnumerateRelocations(CbHandle module, uint32_t index, CbRelocationInfo* relocation);
+CB_API CbStatus CB_CALL CbCore_EnumerateResources(CbHandle module, uint32_t index, CbResourceInfo* resource);
 
 CB_EXTERN_C_END
 

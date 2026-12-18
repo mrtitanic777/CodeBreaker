@@ -1,12 +1,16 @@
 @echo off
-rem Build.cmd [msvc|clang|gcc|all] [Release|Checked]
-rem Builds CodeBreakerV2 into build\<compiler> and runs its tests. Visual Studio's environment (VcVars.cmd)
+rem Build.cmd [msvc|clang|gcc|all] [Release|Checked] [target]
+rem Builds CodeBreakerV2 -- all of it, the migrated components too -- into build\<compiler> and runs its tests (with
+rem a target: builds only that, and runs no tests). CB_JOBS sets how many compile at once (default 16). cb_tests, the
+rem migrated components' tests, is run apart: python Migration\Measure.py test --shards 16. Visual Studio's environment (VcVars.cmd)
 rem gives CMake, Ninja, MSVC and clang; gcc is the MinGW-w64 g++ on the PATH. RuleCheck runs first in every build.
 setlocal
 set "CB_COMPILER=%~1"
 if "%CB_COMPILER%"=="" set "CB_COMPILER=msvc"
 set "CB_CONFIG=%~2"
 if "%CB_CONFIG%"=="" set "CB_CONFIG=Release"
+set "CB_TARGET=%~3"
+if "%CB_JOBS%"=="" set "CB_JOBS=16"
 if /i "%CB_COMPILER%"=="all" (
   call "%~f0" msvc %CB_CONFIG% || exit /b 1
   call "%~f0" clang %CB_CONFIG% || exit /b 1
@@ -21,6 +25,11 @@ call "%CB_SYSTEM%\VcVars.cmd" || exit /b 1
 set "CB_TOOLS="
 if /i "%CB_COMPILER%"=="clang" set "CB_TOOLS=-DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++"
 if /i "%CB_COMPILER%"=="gcc" set "CB_TOOLS=-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++"
-cmake -S "%CB_SYSTEM%" -B "%CB_BUILD%" -G "Ninja Multi-Config" %CB_TOOLS% || exit /b 1
-cmake --build "%CB_BUILD%" --config %CB_CONFIG% || exit /b 1
-ctest --test-dir "%CB_BUILD%" -C %CB_CONFIG% --output-on-failure || exit /b 1
+cmake -S "%CB_SYSTEM%" -B "%CB_BUILD%" -G "Ninja Multi-Config" -DCB_MIGRATED=ON %CB_TOOLS% || exit /b 1
+if not "%CB_TARGET%"=="" (
+  cmake --build "%CB_BUILD%" --config %CB_CONFIG% --target %CB_TARGET% -- -j %CB_JOBS% -k 0
+  exit /b %errorlevel%
+)
+cmake --build "%CB_BUILD%" --config %CB_CONFIG% -- -j %CB_JOBS% -k 0 || exit /b 1
+rem (cb_tests runs apart, in shards: Migration\Measure.py; pyfront_grammar is built on request)
+ctest --test-dir "%CB_BUILD%" -C %CB_CONFIG% --output-on-failure -E "^(cb_tests|pyfront_grammar)$" || exit /b 1

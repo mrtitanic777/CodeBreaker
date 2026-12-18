@@ -17,11 +17,13 @@
 CB_EXTERN_C_BEGIN
 
 /* The dispatch table's layout version; a driver built for a newer one is refused. */
-#define CB_DRIVER_VERSION ((uint32_t)1)
+#define CB_DRIVER_VERSION ((uint32_t)2)
 
 #define CB_DRIVER_NAME_LIMIT 63
 #define CB_SECTION_NAME_LIMIT 31
 #define CB_FUNCTION_NAME_LIMIT 127
+#define CB_MODULE_NAME_LIMIT 63
+#define CB_RESOURCE_NAME_LIMIT 63
 
 /* What kind of bytes a section holds. */
 #define CB_SECTION_CODE ((uint32_t)0x00000001)
@@ -33,6 +35,18 @@ CB_EXTERN_C_BEGIN
 /* Why a function is known. */
 #define CB_FUNCTION_ENTRY_POINT ((uint32_t)0x00000001)
 #define CB_FUNCTION_EXPORTED ((uint32_t)0x00000002)
+
+/* How an import names what it takes. */
+#define CB_IMPORT_BY_ORDINAL ((uint32_t)0x00000001)
+#define CB_IMPORT_DELAY_LOADED ((uint32_t)0x00000002)
+
+/* What a relocation patches. */
+#define CB_RELOCATION_ABSOLUTE_32 ((uint32_t)1)  /* a 32-bit address (PE HIGHLOW) */
+#define CB_RELOCATION_ABSOLUTE_64 ((uint32_t)2)  /* a 64-bit address (PE DIR64) */
+#define CB_RELOCATION_SEGMENT ((uint32_t)3)      /* a 16-bit selector (NE) */
+#define CB_RELOCATION_FAR_POINTER ((uint32_t)4)  /* a 16:16 far pointer (NE) */
+#define CB_RELOCATION_OFFSET ((uint32_t)5)       /* a 16-bit offset (NE) */
+#define CB_RELOCATION_OTHER ((uint32_t)0xFF)
 
 /* An image an open driver holds; the driver owns what it points to. */
 typedef struct CbDriverImageState* CbDriverImage;
@@ -70,6 +84,36 @@ typedef struct CbFunctionInfo {
     char name[CB_FUNCTION_NAME_LIMIT + 1]; /* "" when it has none */
 } CbFunctionInfo;
 
+/* A function or variable the image takes from another module. */
+typedef struct CbImportInfo {
+    uint32_t size;    /* the caller sets sizeof(CbImportInfo) */
+    uint32_t flags;   /* CB_IMPORT_* */
+    uint32_t ordinal; /* by ordinal: the ordinal; by name: the hint, or 0 */
+    uint32_t reserved;
+    uint64_t address; /* where the loader writes it: the import's slot (PE), or the patched place (NE) */
+    char module[CB_MODULE_NAME_LIMIT + 1];
+    char name[CB_FUNCTION_NAME_LIMIT + 1]; /* "" when by ordinal */
+} CbImportInfo;
+
+/* A place the loader patches when the image is not where it wants to be, or takes a selector. */
+typedef struct CbRelocationInfo {
+    uint32_t size; /* the caller sets sizeof(CbRelocationInfo) */
+    uint32_t kind; /* CB_RELOCATION_* */
+    uint64_t address;
+} CbRelocationInfo;
+
+/* A resource: a type and a name, each a number or a string. */
+typedef struct CbResourceInfo {
+    uint32_t size;     /* the caller sets sizeof(CbResourceInfo) */
+    uint32_t typeId;   /* the RT_* number, or 0 when `type` names it */
+    uint32_t nameId;   /* the number, or 0 when `name` names it */
+    uint32_t language; /* 0 when the format has none (NE) */
+    uint64_t fileOffset;
+    uint64_t fileSize;
+    char type[CB_RESOURCE_NAME_LIMIT + 1];
+    char name[CB_RESOURCE_NAME_LIMIT + 1];
+} CbResourceInfo;
+
 /* The requests, one function each. Enumerations take an index from 0 and answer CB_STATUS_NO_MORE_ENTRIES past the
    last. */
 typedef struct CbDriverDispatch {
@@ -85,6 +129,10 @@ typedef struct CbDriverDispatch {
     CbStatus (CB_CALL *ReadBytes)(CbDriverImage image, uint64_t address, void* buffer, size_t size, size_t* bytesRead);
     CbStatus (CB_CALL *ListFunctions)(CbDriverImage image, uint32_t index, CbFunctionInfo* function);
     CbStatus (CB_CALL *CloseImage)(CbDriverImage image);
+    /* Version 2. A driver whose format has none of them leaves the request NULL: CB_STATUS_NOT_IMPLEMENTED. */
+    CbStatus (CB_CALL *ListImports)(CbDriverImage image, uint32_t index, CbImportInfo* import);
+    CbStatus (CB_CALL *ListRelocations)(CbDriverImage image, uint32_t index, CbRelocationInfo* relocation);
+    CbStatus (CB_CALL *ListResources)(CbDriverImage image, uint32_t index, CbResourceInfo* resource);
 } CbDriverDispatch;
 
 typedef CbStatus (CB_CALL *CbDriverEntryRoutine)(CbDriverDispatch* dispatch);

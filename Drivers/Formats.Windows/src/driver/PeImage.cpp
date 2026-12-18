@@ -18,7 +18,44 @@ cb::ByteView View(const std::uint8_t* bytes, std::size_t size) {
     return cb::ByteView(bytes, size);
 }
 
+// A resource's type or name as the tree gives it: a number, or a string.
+void Identify(const std::optional<std::string>& text, const std::optional<std::uint32_t>& number, std::uint32_t& id,
+              std::string& name) {
+    id = number.value_or(0);
+    name = text.value_or("");
+}
+
 }  // namespace
+
+void PeImage::ReadTables(const cb::formats::pe::Image& image) {
+    for (const bool delayLoaded : {false, true}) {
+        for (const auto& module : image.import_table(delayLoaded)) {
+            for (const auto& symbol : module.symbols) {
+                FormatsWindows::ImportEntry entry;
+                entry.flags = (symbol.ordinal ? CB_IMPORT_BY_ORDINAL : 0u) | (delayLoaded ? CB_IMPORT_DELAY_LOADED : 0u);
+                entry.ordinal = symbol.ordinal ? *symbol.ordinal : symbol.hint.value_or(0);
+                entry.address = imageBase_ + symbol.slot_rva;
+                entry.module = module.module;
+                entry.name = symbol.name.value_or("");
+                tables_.imports.push_back(std::move(entry));
+            }
+        }
+    }
+    for (const std::uint64_t rva : image.base_relocs()) {
+        tables_.relocations.push_back({CB_RELOCATION_ABSOLUTE_32, imageBase_ + rva});
+    }
+    for (const auto& type : image.resource_tree()) {
+        for (const auto& item : type.items) {
+            FormatsWindows::ResourceEntry entry;
+            Identify(type.name, type.id, entry.typeId, entry.type);
+            Identify(item.name, item.id, entry.nameId, entry.name);
+            entry.language = item.language;
+            entry.fileOffset = item.file_offset.value_or(0);
+            entry.fileSize = item.size;
+            tables_.resources.push_back(std::move(entry));
+        }
+    }
+}
 
 bool PeImage::IsPe(const std::uint8_t* bytes, std::size_t size) {
     const auto probe = cb::formats::pe::probe(View(bytes, size));
@@ -50,6 +87,7 @@ PeImage::PeImage(const std::uint8_t* bytes, std::size_t size) : bytes_(bytes), s
         if (header.entry_rva != 0) {
             entryPoint_ = imageBase_ + header.entry_rva;
         }
+        ReadTables(image);
         const auto exports = image.export_table();
         moduleName_ = exports.module;
         for (const auto& symbol : exports.symbols) {

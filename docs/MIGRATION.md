@@ -9,7 +9,7 @@ as they are, and only what the new architecture needs is changed. Two stages:
    `src/CMakeLists.txt`, builds them as the old tree did: the same static libraries, flags, unity batches, engines and
    tests. Each such component is marked `migrated` in its `component.json` (RULES.md, "Migrated components"): the
    rules that would force a rewrite are relaxed for it. The script runs again at any time, so `src/` keeps moving
-   until the day it is retired (`CB_MIGRATED=ON` builds the moved tree: `Migration\BuildMigrated.cmd`).
+   until the day it is retired (`CB_MIGRATED`, on by default, builds the moved tree with the rest: `Build.cmd`).
 2. **Brought under the rules, one component at a time.** A component loses its mark when it meets every rule:
    its misplaced headers moved to the layer they belong to (191 includes in 136 files point the wrong way today),
    its own binary with a C ABI at its edges, the naming rules, and the splits the map below makes (one driver per
@@ -21,8 +21,9 @@ When stage 1 builds and its tests pass here, `src/` is retired: CodeBreakerV2 be
 
 Stage 1 is done. CodeBreaker's `src/` as of its commit be0b3fbcf is in this repository, in the components of
 `Migration/Map.json`, and it is the code from now on: the old checkout's `src/` is retired, and all work on it happens
-here. The moved tree builds with `Migration\BuildMigrated.cmd build all` (into `build\msvc-migrated`; its programs in
-`build\msvc-migrated\Migrated\bin\Release`), and its tests are `cb_tests.exe` there. Measured before the cutover:
+here. Since 2026-12-18 there is one build: `Build.cmd` builds everything, the moved tree too, into `build\msvc` (the moved
+tree's programs in `build\msvc\Migrated\bin\Release`, its tests `cb_tests.exe` there, run in shards by
+`python Migration\Measure.py test --shards 16`); `Build.cmd msvc Release <target>` builds one target. Measured before the cutover:
 every test that passes in the old checkout passes here, except those whose files this machine keeps elsewhere.
 
 `Migration/Migrate.py` stays for the record of how each old path was mapped; it is not run again. Files of

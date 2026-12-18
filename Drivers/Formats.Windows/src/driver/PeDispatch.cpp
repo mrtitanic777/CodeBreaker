@@ -117,6 +117,18 @@ CbStatus CB_CALL ListFunctions(CbDriverImage image, std::uint32_t index, CbFunct
     return CB_STATUS_SUCCESS;
 }
 
+CbStatus CB_CALL ListImports(CbDriverImage image, std::uint32_t index, CbImportInfo* import) {
+    return FormatsWindows::ListImport(ImageOf(image)->Tables(), index, import);
+}
+
+CbStatus CB_CALL ListRelocations(CbDriverImage image, std::uint32_t index, CbRelocationInfo* relocation) {
+    return FormatsWindows::ListRelocation(ImageOf(image)->Tables(), index, relocation);
+}
+
+CbStatus CB_CALL ListResources(CbDriverImage image, std::uint32_t index, CbResourceInfo* resource) {
+    return FormatsWindows::ListResource(ImageOf(image)->Tables(), index, resource);
+}
+
 CbStatus CB_CALL CloseImage(CbDriverImage image) {
     delete ImageOf(image);
     return CB_STATUS_SUCCESS;
@@ -139,5 +151,8 @@ CbStatus FormatsPe::FillDispatch(CbDriverDispatch* dispatch) {
     dispatch->ReadBytes = FormatsPe::ReadBytes;
     dispatch->ListFunctions = FormatsPe::ListFunctions;
     dispatch->CloseImage = FormatsPe::CloseImage;
+    dispatch->ListImports = FormatsPe::ListImports;
+    dispatch->ListRelocations = FormatsPe::ListRelocations;
+    dispatch->ListResources = FormatsPe::ListResources;
     return CB_STATUS_SUCCESS;
 }

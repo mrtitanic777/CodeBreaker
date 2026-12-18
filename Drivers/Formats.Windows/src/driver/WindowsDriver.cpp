@@ -86,6 +86,23 @@ CbStatus CB_CALL ListFunctions(CbDriverImage image, std::uint32_t index, CbFunct
     return ImageOf(image)->format->ListFunctions(ImageOf(image)->inner, index, function);
 }
 
+CbStatus CB_CALL ListImports(CbDriverImage image, std::uint32_t index, CbImportInfo* import) {
+    const CbDriverDispatch* format = ImageOf(image)->format;
+    return format->ListImports == nullptr ? CB_STATUS_NOT_IMPLEMENTED : format->ListImports(ImageOf(image)->inner, index, import);
+}
+
+CbStatus CB_CALL ListRelocations(CbDriverImage image, std::uint32_t index, CbRelocationInfo* relocation) {
+    const CbDriverDispatch* format = ImageOf(image)->format;
+    return format->ListRelocations == nullptr ? CB_STATUS_NOT_IMPLEMENTED
+                                              : format->ListRelocations(ImageOf(image)->inner, index, relocation);
+}
+
+CbStatus CB_CALL ListResources(CbDriverImage image, std::uint32_t index, CbResourceInfo* resource) {
+    const CbDriverDispatch* format = ImageOf(image)->format;
+    return format->ListResources == nullptr ? CB_STATUS_NOT_IMPLEMENTED
+                                            : format->ListResources(ImageOf(image)->inner, index, resource);
+}
+
 CbStatus CB_CALL CloseImage(CbDriverImage image) {
     Image* opened = ImageOf(image);
     CbStatus status = opened->format->CloseImage(opened->inner);
@@ -93,7 +110,49 @@ CbStatus CB_CALL CloseImage(CbDriverImage image) {
     return status;
 }
 
+void CopyText(char* target, std::size_t capacity, const std::string& text) {
+    std::snprintf(target, capacity, "%s", text.c_str());
+}
+
 }  // namespace
+
+CbStatus ListImport(const ImageTables& tables, std::uint32_t index, CbImportInfo* import) {
+    if (index >= tables.imports.size()) {
+        return CB_STATUS_NO_MORE_ENTRIES;
+    }
+    const ImportEntry& found = tables.imports[index];
+    import->flags = found.flags;
+    import->ordinal = found.ordinal;
+    import->address = found.address;
+    CopyText(import->module, sizeof import->module, found.module);
+    CopyText(import->name, sizeof import->name, found.name);
+    return CB_STATUS_SUCCESS;
+}
+
+CbStatus ListRelocation(const ImageTables& tables, std::uint32_t index, CbRelocationInfo* relocation) {
+    if (index >= tables.relocations.size()) {
+        return CB_STATUS_NO_MORE_ENTRIES;
+    }
+    relocation->kind = tables.relocations[index].kind;
+    relocation->address = tables.relocations[index].address;
+    return CB_STATUS_SUCCESS;
+}
+
+CbStatus ListResource(const ImageTables& tables, std::uint32_t index, CbResourceInfo* resource) {
+    if (index >= tables.resources.size()) {
+        return CB_STATUS_NO_MORE_ENTRIES;
+    }
+    const ResourceEntry& found = tables.resources[index];
+    resource->typeId = found.typeId;
+    resource->nameId = found.nameId;
+    resource->language = found.language;
+    resource->fileOffset = found.fileOffset;
+    resource->fileSize = found.fileSize;
+    CopyText(resource->type, sizeof resource->type, found.type);
+    CopyText(resource->name, sizeof resource->name, found.name);
+    return CB_STATUS_SUCCESS;
+}
+
 }  // namespace FormatsWindows
 
 extern "C" CbStatus CB_CALL CbFormatsWindows_DriverEntry(CbDriverDispatch* dispatch) {
@@ -117,5 +176,8 @@ extern "C" CbStatus CB_CALL CbFormatsWindows_DriverEntry(CbDriverDispatch* dispa
     dispatch->ReadBytes = FormatsWindows::ReadBytes;
     dispatch->ListFunctions = FormatsWindows::ListFunctions;
     dispatch->CloseImage = FormatsWindows::CloseImage;
+    dispatch->ListImports = FormatsWindows::ListImports;
+    dispatch->ListRelocations = FormatsWindows::ListRelocations;
+    dispatch->ListResources = FormatsWindows::ListResources;
     return CB_STATUS_SUCCESS;
 }

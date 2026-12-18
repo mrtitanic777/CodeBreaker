@@ -3,10 +3,16 @@
 // keeps its answers in the shape the requests hand out. Read once, when the image opens.
 #pragma once
 
+#include "WindowsDriver.hpp"
+
 #include <cstdint>
 #include <stdexcept>
 #include <string>
 #include <vector>
+
+namespace cb::formats::pe {
+class Image;
+}
 
 namespace FormatsPe {
 
@@ -47,10 +53,15 @@ public:
     const std::vector<PeSection>& Sections() const { return sections_; }
     const std::vector<PeFunction>& Functions() const { return functions_; }
 
+    // Its imports, relocations and resources (the version-2 requests).
+    const FormatsWindows::ImageTables& Tables() const { return tables_; }
+
     // Copies the file's bytes at a virtual address, stopping where its section's bytes in the file end.
     std::size_t Read(std::uint64_t address, void* buffer, std::size_t size) const;
 
 private:
+    void ReadTables(const cb::formats::pe::Image& image);
+
     const std::uint8_t* bytes_;
     std::size_t size_;
     std::uint16_t machine_ = 0;
@@ -60,6 +71,7 @@ private:
     std::string moduleName_;
     std::vector<PeSection> sections_;
     std::vector<PeFunction> functions_;
+    FormatsWindows::ImageTables tables_;
 };
 
 }  // namespace FormatsPe

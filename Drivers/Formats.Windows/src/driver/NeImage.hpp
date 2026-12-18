@@ -5,9 +5,15 @@
 
 #include <stdexcept>
 
+#include "WindowsDriver.hpp"
+
 #include <cstdint>
 #include <string>
 #include <vector>
+
+namespace cb::formats::ne {
+class Module;
+}
 
 namespace FormatsNe {
 
@@ -46,16 +52,22 @@ public:
     const std::vector<NeSegment>& Segments() const { return segments_; }
     const std::vector<NeFunction>& Functions() const { return functions_; }
 
+    // Its imports, relocations and resources (the version-2 requests).
+    const FormatsWindows::ImageTables& Tables() const { return tables_; }
+
     // Copies the bytes at `address`, stopping where the segment's bytes in the file end; returns how many.
     std::size_t Read(std::uint64_t address, void* buffer, std::size_t size) const;
 
 private:
+    void ReadTables(const cb::formats::ne::Module& module);
+
     const std::uint8_t* bytes_;
     std::size_t size_;
     std::string moduleName_;
     std::uint64_t entryPoint_ = 0;
     std::vector<NeSegment> segments_;
     std::vector<NeFunction> functions_;
+    FormatsWindows::ImageTables tables_;
 };
 
 }  // namespace FormatsNe
