@@ -14,5 +14,5 @@ uint64_t cb_binary_image_base(const cb_binary* binary);
 
 **Samples.** [samples/HelloBinary/main.c](../../../../samples/HelloBinary/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp](../../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 

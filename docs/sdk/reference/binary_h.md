@@ -85,7 +85,7 @@ cb_status cb_address_format(const cb_address* address, char* buffer, size_t size
 
 **Samples.** [samples/HelloDecompile/main.cpp](../../../samples/HelloDecompile/main.cpp), [samples/framework/framework.c](../../../samples/framework/framework.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 
 [The page of cb_address_format](functions/cb_address_format.md)
 
@@ -112,7 +112,7 @@ cb_status cb_binary_open(const char* path, cb_binary** out);
 
 **Samples.** [samples/DisasmAnyCpu/main.c](../../../samples/DisasmAnyCpu/main.c), [samples/HelloBinary/main.c](../../../samples/HelloBinary/main.c), [samples/JudgeTwoBuilds/main.c](../../../samples/JudgeTwoBuilds/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/src/sdk/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_engines_test.cpp), [Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp), [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 
 [The page of cb_binary_open](functions/cb_binary_open.md)
 
@@ -141,7 +141,7 @@ cb_status cb_binary_open_memory(const void* data, size_t size, const char* name,
 
 **Samples.** [samples/HelloBinary/main.c](../../../samples/HelloBinary/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 
 [The page of cb_binary_open_memory](functions/cb_binary_open_memory.md)
 
@@ -163,7 +163,7 @@ void cb_binary_close(cb_binary* binary);
 
 **Samples.** [samples/DisasmAnyCpu/main.c](../../../samples/DisasmAnyCpu/main.c), [samples/HelloBinary/main.c](../../../samples/HelloBinary/main.c), [samples/JudgeTwoBuilds/main.c](../../../samples/JudgeTwoBuilds/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/src/sdk/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_engines_test.cpp), [Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp), [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 
 [The page of cb_binary_close](functions/cb_binary_close.md)
 
@@ -181,7 +181,7 @@ const char* cb_binary_path(const cb_binary* binary);
 
 **Samples.** [samples/HelloBinary/main.c](../../../samples/HelloBinary/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 
 [The page of cb_binary_path](functions/cb_binary_path.md)
 
@@ -201,7 +201,7 @@ Any other file CodeBreaker identified gives the format line of what it was ("NES
 
 **Samples.** [samples/DisasmAnyCpu/main.c](../../../samples/DisasmAnyCpu/main.c), [samples/HelloBinary/main.c](../../../samples/HelloBinary/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 
 [The page of cb_binary_format](functions/cb_binary_format.md)
 
@@ -219,7 +219,7 @@ const char* cb_binary_kind(const cb_binary* binary);
 
 **Samples.** [samples/HelloBinary/main.c](../../../samples/HelloBinary/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 
 [The page of cb_binary_kind](functions/cb_binary_kind.md)
 
@@ -239,7 +239,7 @@ A processor CodeBreaker has no description of yet (an x64 PE: "x86-64") is named
 
 **Samples.** [samples/DisasmAnyCpu/main.c](../../../samples/DisasmAnyCpu/main.c), [samples/HelloBinary/main.c](../../../samples/HelloBinary/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 
 [The page of cb_binary_arch](functions/cb_binary_arch.md)
 
@@ -257,7 +257,7 @@ uint64_t cb_binary_size(const cb_binary* binary);
 
 **Samples.** [samples/HelloBinary/main.c](../../../samples/HelloBinary/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 
 [The page of cb_binary_size](functions/cb_binary_size.md)
 
@@ -275,7 +275,7 @@ uint64_t cb_binary_image_base(const cb_binary* binary);
 
 **Samples.** [samples/HelloBinary/main.c](../../../samples/HelloBinary/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 
 [The page of cb_binary_image_base](functions/cb_binary_image_base.md)
 
@@ -293,7 +293,7 @@ cb_address cb_binary_entry(const cb_binary* binary);
 
 **Samples.** [samples/DisasmAnyCpu/main.c](../../../samples/DisasmAnyCpu/main.c), [samples/HelloBinary/main.c](../../../samples/HelloBinary/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 
 [The page of cb_binary_entry](functions/cb_binary_entry.md)
 
@@ -342,7 +342,7 @@ const cb_section* cb_binary_sections(const cb_binary* binary, size_t* count);
 
 **Samples.** [samples/DisasmAnyCpu/main.c](../../../samples/DisasmAnyCpu/main.c), [samples/HelloBinary/main.c](../../../samples/HelloBinary/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 
 [The page of cb_binary_sections](functions/cb_binary_sections.md)
 
@@ -389,7 +389,7 @@ const cb_import* cb_binary_imports(const cb_binary* binary, size_t* count);
 
 **Samples.** [samples/HelloBinary/main.c](../../../samples/HelloBinary/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 
 [The page of cb_binary_imports](functions/cb_binary_imports.md)
 
@@ -434,7 +434,7 @@ const cb_export* cb_binary_exports(const cb_binary* binary, size_t* count);
 
 **Samples.** [samples/HelloBinary/main.c](../../../samples/HelloBinary/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 
 [The page of cb_binary_exports](functions/cb_binary_exports.md)
 
@@ -489,7 +489,7 @@ const cb_resource* cb_binary_resources(const cb_binary* binary, size_t* count);
 
 **Samples.** [samples/HelloBinary/main.c](../../../samples/HelloBinary/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 
 [The page of cb_binary_resources](functions/cb_binary_resources.md)
 
@@ -548,7 +548,7 @@ const cb_symbol* cb_binary_symbols(const cb_binary* binary, size_t* count);
 
 **Samples.** [samples/HelloBinary/main.c](../../../samples/HelloBinary/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 
 [The page of cb_binary_symbols](functions/cb_binary_symbols.md)
 
@@ -578,7 +578,7 @@ the file names it. Calling it again does nothing.
 
 **Samples.** [samples/HelloBinary/main.c](../../../samples/HelloBinary/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 
 [The page of cb_binary_analyze](functions/cb_binary_analyze.md)
 
@@ -598,7 +598,7 @@ Its entry point and the exports that are code, and after cb_binary_analyze the f
 
 **Samples.** [samples/HelloBinary/main.c](../../../samples/HelloBinary/main.c), [samples/JudgeTwoBuilds/main.c](../../../samples/JudgeTwoBuilds/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 
 [The page of cb_binary_function_count](functions/cb_binary_function_count.md)
 
@@ -621,7 +621,7 @@ const cb_function* cb_binary_function(const cb_binary* binary, size_t index);
 
 **Samples.** [samples/HelloBinary/main.c](../../../samples/HelloBinary/main.c), [samples/JudgeTwoBuilds/main.c](../../../samples/JudgeTwoBuilds/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 
 [The page of cb_binary_function](functions/cb_binary_function.md)
 
@@ -645,7 +645,7 @@ cb_status cb_binary_function_find(const cb_binary* binary, const char* name, con
 
 **Samples.** [samples/JudgeTwoBuilds/main.c](../../../samples/JudgeTwoBuilds/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/src/sdk/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_engines_test.cpp), [Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp), [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 
 [The page of cb_binary_function_find](functions/cb_binary_function_find.md)
 
@@ -672,7 +672,7 @@ until cb_binary_analyze finds it).
 
 **Thread safety.** One thread at a time per binary.
 
-**Tests.** [Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 
 [The page of cb_binary_function_at](functions/cb_binary_function_at.md)
 
@@ -690,7 +690,7 @@ const char* cb_function_name(const cb_function* function);
 
 **Samples.** [samples/HelloBinary/main.c](../../../samples/HelloBinary/main.c), [samples/JudgeTwoBuilds/main.c](../../../samples/JudgeTwoBuilds/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 
 [The page of cb_function_name](functions/cb_function_name.md)
 
@@ -708,7 +708,7 @@ cb_address cb_function_address(const cb_function* function);
 
 **Samples.** [samples/HelloBinary/main.c](../../../samples/HelloBinary/main.c), [samples/JudgeTwoBuilds/main.c](../../../samples/JudgeTwoBuilds/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 
 [The page of cb_function_address](functions/cb_function_address.md)
 
@@ -724,7 +724,7 @@ cb_binary* cb_function_binary(const cb_function* function);
 
 **Returns.** the binary; NULL for a NULL function.
 
-**Tests.** [Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 
 [The page of cb_function_binary](functions/cb_function_binary.md)
 

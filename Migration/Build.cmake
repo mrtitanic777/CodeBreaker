@@ -4,37 +4,164 @@
 get_filename_component(CB_REPO "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 set(CB_ROOT "${CB_REPO}/Migration")
 set(CB_AREA_ROOTS
-  ${CB_REPO}/Drivers/Formats.Platforms/src
-  ${CB_REPO}/Drivers/Formats/src
+  ${CB_REPO}/Kernel/Runtime/include
+  ${CB_REPO}/Kernel/Core.Base/include
+  ${CB_REPO}/Kernel/Core.Knowledge/include
+  ${CB_REPO}/Kernel/Core.Store/include
+  ${CB_REPO}/Kernel/Core.Jobs/include
+  ${CB_REPO}/Drivers/Formats/include
+  ${CB_REPO}/Drivers/Formats.Platforms/include
+  ${CB_REPO}/Subsystems/Toolchain/include
+  ${CB_REPO}/Subsystems/Build/include
+  ${CB_REPO}/Subsystems/Symbols/include
+  ${CB_REPO}/Subsystems/Symbols.Naming/include
+  ${CB_REPO}/Subsystems/Analysis/include
+  ${CB_REPO}/Subsystems/Compare/include
+  ${CB_REPO}/Subsystems/Verify.Coverage/include
+  ${CB_REPO}/Subsystems/Decompiler/include
+  ${CB_REPO}/Subsystems/Emulator/include
+  ${CB_REPO}/Subsystems/Language.L2/include
+  ${CB_REPO}/Subsystems/Language/include
+  ${CB_REPO}/Subsystems/Java/include
+  ${CB_REPO}/Subsystems/DotNet/include
+  ${CB_REPO}/Subsystems/Xna/include
+  ${CB_REPO}/Subsystems/Xbox360/include
+  ${CB_REPO}/Subsystems/Invert/include
+  ${CB_REPO}/Subsystems/Verify.Exact/include
+  ${CB_REPO}/Subsystems/Port/include
+  ${CB_REPO}/Subsystems/Recompile/include
+  ${CB_REPO}/Subsystems/Verify/include
+  ${CB_REPO}/Subsystems/Source/include
+  ${CB_REPO}/Subsystems/Engine/include
+  ${CB_REPO}/Sdk/CodeBreaker.Sdk/include
+  ${CB_REPO}/Shells/CodeBreaker.App/include
+  ${CB_REPO}/Kernel/Runtime/src
   ${CB_REPO}/Kernel/Core.Base/src
-  ${CB_REPO}/Subsystems/Language.L2/src
-  ${CB_REPO}/Kernel/Core.Jobs/src
   ${CB_REPO}/Kernel/Core.Knowledge/src
   ${CB_REPO}/Kernel/Core.Store/src
-  ${CB_REPO}/Kernel/Runtime/src
-  ${CB_REPO}/Sdk/CodeBreaker.Sdk/src
-  ${CB_REPO}/Shells/CodeBreaker.App/src
-  ${CB_REPO}/Subsystems/Analysis/src
+  ${CB_REPO}/Kernel/Core.Jobs/src
+  ${CB_REPO}/Drivers/Formats/src
+  ${CB_REPO}/Drivers/Formats.Platforms/src
+  ${CB_REPO}/Subsystems/Toolchain/src
   ${CB_REPO}/Subsystems/Build/src
+  ${CB_REPO}/Subsystems/Symbols/src
+  ${CB_REPO}/Subsystems/Symbols.Naming/src
+  ${CB_REPO}/Subsystems/Analysis/src
   ${CB_REPO}/Subsystems/Compare/src
+  ${CB_REPO}/Subsystems/Verify.Coverage/src
   ${CB_REPO}/Subsystems/Decompiler/src
-  ${CB_REPO}/Subsystems/DotNet/src
   ${CB_REPO}/Subsystems/Emulator/src
-  ${CB_REPO}/Subsystems/Engine/src
-  ${CB_REPO}/Subsystems/Invert/src
-  ${CB_REPO}/Subsystems/Java/src
+  ${CB_REPO}/Subsystems/Language.L2/src
   ${CB_REPO}/Subsystems/Language/src
+  ${CB_REPO}/Subsystems/Java/src
+  ${CB_REPO}/Subsystems/DotNet/src
+  ${CB_REPO}/Subsystems/Xna/src
+  ${CB_REPO}/Subsystems/Xbox360/src
+  ${CB_REPO}/Subsystems/Invert/src
+  ${CB_REPO}/Subsystems/Verify.Exact/src
   ${CB_REPO}/Subsystems/Port/src
   ${CB_REPO}/Subsystems/Recompile/src
-  ${CB_REPO}/Subsystems/Source/src
-  ${CB_REPO}/Subsystems/Symbols.Naming/src
-  ${CB_REPO}/Subsystems/Symbols/src
-  ${CB_REPO}/Subsystems/Toolchain/src
-  ${CB_REPO}/Subsystems/Verify.Coverage/src
-  ${CB_REPO}/Subsystems/Verify.Exact/src
   ${CB_REPO}/Subsystems/Verify/src
-  ${CB_REPO}/Subsystems/Xbox360/src
-  ${CB_REPO}/Subsystems/Xna/src)
+  ${CB_REPO}/Subsystems/Source/src
+  ${CB_REPO}/Subsystems/Engine/src
+  ${CB_REPO}/Sdk/CodeBreaker.Sdk/src
+  ${CB_REPO}/Shells/CodeBreaker.App/src
+)
+# (stage 2, Migration/Denest.py) each area's code and tests: <Component>/src and /tests (src/<area> with two areas)
+set(CB_SRC_core "${CB_REPO}/Kernel/Runtime/src")
+set(CB_TESTS_core "${CB_REPO}/Kernel/Runtime/tests")
+set(CB_ONE_AREA_Runtime "core")
+set(CB_SRC_base "${CB_REPO}/Kernel/Core.Base/src")
+set(CB_TESTS_base "${CB_REPO}/Kernel/Core.Base/tests")
+set(CB_ONE_AREA_Core.Base "base")
+set(CB_SRC_knowledge "${CB_REPO}/Kernel/Core.Knowledge/src")
+set(CB_TESTS_knowledge "${CB_REPO}/Kernel/Core.Knowledge/tests")
+set(CB_ONE_AREA_Core.Knowledge "knowledge")
+set(CB_SRC_store "${CB_REPO}/Kernel/Core.Store/src")
+set(CB_TESTS_store "${CB_REPO}/Kernel/Core.Store/tests")
+set(CB_ONE_AREA_Core.Store "store")
+set(CB_SRC_jobs "${CB_REPO}/Kernel/Core.Jobs/src")
+set(CB_TESTS_jobs "${CB_REPO}/Kernel/Core.Jobs/tests")
+set(CB_ONE_AREA_Core.Jobs "jobs")
+set(CB_SRC_formats "${CB_REPO}/Drivers/Formats/src")
+set(CB_TESTS_formats "${CB_REPO}/Drivers/Formats/tests")
+set(CB_ONE_AREA_Formats "formats")
+set(CB_SRC_platforms "${CB_REPO}/Drivers/Formats.Platforms/src")
+set(CB_TESTS_platforms "${CB_REPO}/Drivers/Formats.Platforms/tests")
+set(CB_ONE_AREA_Formats.Platforms "platforms")
+set(CB_SRC_toolchain "${CB_REPO}/Subsystems/Toolchain/src")
+set(CB_TESTS_toolchain "${CB_REPO}/Subsystems/Toolchain/tests")
+set(CB_ONE_AREA_Toolchain "toolchain")
+set(CB_SRC_build "${CB_REPO}/Subsystems/Build/src")
+set(CB_TESTS_build "${CB_REPO}/Subsystems/Build/tests")
+set(CB_ONE_AREA_Build "build")
+set(CB_SRC_symbols "${CB_REPO}/Subsystems/Symbols/src")
+set(CB_TESTS_symbols "${CB_REPO}/Subsystems/Symbols/tests")
+set(CB_ONE_AREA_Symbols "symbols")
+set(CB_SRC_naming "${CB_REPO}/Subsystems/Symbols.Naming/src")
+set(CB_TESTS_naming "${CB_REPO}/Subsystems/Symbols.Naming/tests")
+set(CB_ONE_AREA_Symbols.Naming "naming")
+set(CB_SRC_analyze "${CB_REPO}/Subsystems/Analysis/src")
+set(CB_TESTS_analyze "${CB_REPO}/Subsystems/Analysis/tests")
+set(CB_ONE_AREA_Analysis "analyze")
+set(CB_SRC_compare "${CB_REPO}/Subsystems/Compare/src")
+set(CB_TESTS_compare "${CB_REPO}/Subsystems/Compare/tests")
+set(CB_ONE_AREA_Compare "compare")
+set(CB_SRC_coverage "${CB_REPO}/Subsystems/Verify.Coverage/src")
+set(CB_TESTS_coverage "${CB_REPO}/Subsystems/Verify.Coverage/tests")
+set(CB_ONE_AREA_Verify.Coverage "coverage")
+set(CB_SRC_decompile "${CB_REPO}/Subsystems/Decompiler/src")
+set(CB_TESTS_decompile "${CB_REPO}/Subsystems/Decompiler/tests")
+set(CB_ONE_AREA_Decompiler "decompile")
+set(CB_SRC_emulate "${CB_REPO}/Subsystems/Emulator/src")
+set(CB_TESTS_emulate "${CB_REPO}/Subsystems/Emulator/tests")
+set(CB_ONE_AREA_Emulator "emulate")
+set(CB_SRC_l2 "${CB_REPO}/Subsystems/Language.L2/src")
+set(CB_TESTS_l2 "${CB_REPO}/Subsystems/Language.L2/tests")
+set(CB_ONE_AREA_Language.L2 "l2")
+set(CB_SRC_translate "${CB_REPO}/Subsystems/Language/src")
+set(CB_TESTS_translate "${CB_REPO}/Subsystems/Language/tests")
+set(CB_ONE_AREA_Language "translate")
+set(CB_SRC_java "${CB_REPO}/Subsystems/Java/src")
+set(CB_TESTS_java "${CB_REPO}/Subsystems/Java/tests")
+set(CB_ONE_AREA_Java "java")
+set(CB_SRC_dotnet "${CB_REPO}/Subsystems/DotNet/src")
+set(CB_TESTS_dotnet "${CB_REPO}/Subsystems/DotNet/tests")
+set(CB_ONE_AREA_DotNet "dotnet")
+set(CB_SRC_xna "${CB_REPO}/Subsystems/Xna/src")
+set(CB_TESTS_xna "${CB_REPO}/Subsystems/Xna/tests")
+set(CB_ONE_AREA_Xna "xna")
+set(CB_SRC_xbox360 "${CB_REPO}/Subsystems/Xbox360/src")
+set(CB_TESTS_xbox360 "${CB_REPO}/Subsystems/Xbox360/tests")
+set(CB_ONE_AREA_Xbox360 "xbox360")
+set(CB_SRC_invert "${CB_REPO}/Subsystems/Invert/src")
+set(CB_TESTS_invert "${CB_REPO}/Subsystems/Invert/tests")
+set(CB_ONE_AREA_Invert "invert")
+set(CB_SRC_exact "${CB_REPO}/Subsystems/Verify.Exact/src")
+set(CB_TESTS_exact "${CB_REPO}/Subsystems/Verify.Exact/tests")
+set(CB_ONE_AREA_Verify.Exact "exact")
+set(CB_SRC_port "${CB_REPO}/Subsystems/Port/src")
+set(CB_TESTS_port "${CB_REPO}/Subsystems/Port/tests")
+set(CB_ONE_AREA_Port "port")
+set(CB_SRC_recompile "${CB_REPO}/Subsystems/Recompile/src")
+set(CB_TESTS_recompile "${CB_REPO}/Subsystems/Recompile/tests")
+set(CB_ONE_AREA_Recompile "recompile")
+set(CB_SRC_verify "${CB_REPO}/Subsystems/Verify/src")
+set(CB_TESTS_verify "${CB_REPO}/Subsystems/Verify/tests")
+set(CB_ONE_AREA_Verify "verify")
+set(CB_SRC_source "${CB_REPO}/Subsystems/Source/src")
+set(CB_TESTS_source "${CB_REPO}/Subsystems/Source/tests")
+set(CB_ONE_AREA_Source "source")
+set(CB_SRC_engine "${CB_REPO}/Subsystems/Engine/src")
+set(CB_TESTS_engine "${CB_REPO}/Subsystems/Engine/tests")
+set(CB_ONE_AREA_Engine "engine")
+set(CB_SRC_sdk "${CB_REPO}/Sdk/CodeBreaker.Sdk/src")
+set(CB_TESTS_sdk "${CB_REPO}/Sdk/CodeBreaker.Sdk/tests")
+set(CB_ONE_AREA_CodeBreaker.Sdk "sdk")
+set(CB_SRC_app "${CB_REPO}/Shells/CodeBreaker.App/src/app")
+set(CB_TESTS_app "${CB_REPO}/Shells/CodeBreaker.App/tests/app")
+set(CB_SRC_ui "${CB_REPO}/Shells/CodeBreaker.App/src/ui")
+set(CB_TESTS_ui "${CB_REPO}/Shells/CodeBreaker.App/tests/ui")
 set(CB_AREA_analyze "${CB_REPO}/Subsystems/Analysis/src")
 set(CB_AREA_app "${CB_REPO}/Shells/CodeBreaker.App/src")
 set(CB_AREA_base "${CB_REPO}/Kernel/Core.Base/src")
@@ -262,7 +389,15 @@ function(cb_unity target sources)
   endwhile()
   set_target_properties(${target} PROPERTIES UNITY_BUILD ON UNITY_BUILD_MODE GROUP)
   foreach(src IN LISTS sources)
-    string(REGEX REPLACE "^.*/(Kernel|Drivers|Subsystems|Sdk|Shells)/[^/]+/src/" "" rel "${src}")
+    string(REGEX MATCH "/(Kernel|Drivers|Subsystems|Sdk|Shells)/([^/]+)/(src|tests)/(.*)$" unity_match "${src}")   # the old area-relative path: units as before the de-nesting
+    set(unity_comp "${CMAKE_MATCH_2}")
+    set(unity_rest "${CMAKE_MATCH_4}")
+    set(unity_area "${CB_ONE_AREA_${unity_comp}}")
+    if(unity_area AND NOT unity_rest MATCHES "^${unity_area}/")
+      set(rel "${unity_area}/${unity_rest}")
+    else()
+      set(rel "${unity_rest}")
+    endif()
     file(READ "${src}" text)
     # windows.h defines macros (far, near, pascal, min, LoadLibrary...) that would leak into the next file of the unit
     # (or the source says so itself: a "cb-unity: alone" comment)
@@ -280,9 +415,9 @@ endfunction()
 function(cb_speed_up target)
   if(CB_PCH)
     if(target STREQUAL "cb_core")
-      target_precompile_headers(cb_core PRIVATE "${CB_REPO}/Kernel/Runtime/src/core/pch.hpp")
+      target_precompile_headers(cb_core PRIVATE "${CB_REPO}/Kernel/Runtime/include/core/pch.hpp")
     elseif(target STREQUAL "cb_tests")   # (its own: the test files are compiled at /Od, and a precompiled header is used only with the options it was made with)
-      target_precompile_headers(cb_tests PRIVATE "${CB_REPO}/Kernel/Runtime/src/core/pch.hpp")
+      target_precompile_headers(cb_tests PRIVATE "${CB_REPO}/Kernel/Runtime/include/core/pch.hpp")
     elseif(TARGET cb_core)
       target_precompile_headers(${target} REUSE_FROM cb_core)
     endif()
@@ -303,13 +438,13 @@ set(CB_ENGINE_DIRS
 # through (native_l2), the C and C++17 back ends on the tree, the Java object model they share and the literal and tree helpers every L2 back end uses (l2_kit). It lives in translate/ but is
 # its own library, cb_l2, a layer below everything that emits into it (the decompiler included), so translate's library is not
 # needed by the layers under it.
-file(GLOB_RECURSE CB_L2_SOURCES CONFIGURE_DEPENDS "${CB_AREA_l2}/l2/*.cpp")   # (stage 2: the hub has its own area, l2/)
-list(FILTER CB_L2_SOURCES EXCLUDE REGEX "/l2/support/|/testdata/")
+file(GLOB_RECURSE CB_L2_SOURCES CONFIGURE_DEPENDS "${CB_SRC_l2}/*.cpp")   # (stage 2: the hub has its own area, l2/)
+list(FILTER CB_L2_SOURCES EXCLUDE REGEX "/src/l2/support/|/testdata/")
 list(FILTER CB_L2_SOURCES EXCLUDE REGEX "_test\\.cpp$")
 function(cb_area dir)
   string(REGEX REPLACE "([][+.*()^$?|{}\\])" "\\\\\\1" area_root_re "${CB_ROOT}")   # the checkout path as a literal inside a regex
-  file(GLOB_RECURSE sources CONFIGURE_DEPENDS "${CB_AREA_${dir}}/${dir}/*.cpp")
-  file(GLOB_RECURSE tests CONFIGURE_DEPENDS "${CB_AREA_${dir}}/${dir}/*_test.cpp")
+  file(GLOB_RECURSE sources CONFIGURE_DEPENDS "${CB_SRC_${dir}}/*.cpp")
+  file(GLOB_RECURSE tests CONFIGURE_DEPENDS "${CB_TESTS_${dir}}/*_test.cpp")
   list(FILTER sources EXCLUDE REGEX "(_test|_main)\\.cpp$")
   list(FILTER sources EXCLUDE REGEX "/testdata/")   # test inputs, not the area's code
   list(FILTER tests EXCLUDE REGEX "/testdata/")
@@ -390,7 +525,7 @@ if(WIN32)
 endif()
 
 # The host the worker tests start: a program with a few kinds of share (jobs/worker_probe_main.cpp).
-add_executable(cb_worker_probe ${CB_REPO}/Kernel/Core.Jobs/src/jobs/worker_probe_main.cpp)
+add_executable(cb_worker_probe ${CB_REPO}/Kernel/Core.Jobs/src/worker_probe_main.cpp)
 cb_apply_flags(cb_worker_probe)
 target_link_libraries(cb_worker_probe PRIVATE cb_jobs cb_core)
 
@@ -424,7 +559,7 @@ cb_area(compare)
 cb_area(emulate)
 
 cb_area(formats)
-include("${CB_REPO}/Drivers/Formats/src/formats/embed.cmake")   # text files of config/ built into the program as character arrays
+include("${CB_REPO}/Drivers/Formats/src/embed.cmake")   # text files of config/ built into the program as character arrays
 set(CB_CONFIG "${CB_REPO}/config")
 file(GLOB CB_FMT_FILES CONFIGURE_DEPENDS "${CB_CONFIG}/formats/*.fmt")   # (also read by generate_formats.cmake)
 list(SORT CB_FMT_FILES)
@@ -432,8 +567,8 @@ cb_embed_folder("${CMAKE_BINARY_DIR}/formats_embedded.cpp" cb::formats::engine E
 cb_embed_file("${CMAKE_BINARY_DIR}/language_embedded.cpp" cb::formats::language kEmbeddedSignatures "${CB_CONFIG}/knowledge/language/signatures.txt")   # (formats/language)
 cb_embed_folder("${CMAKE_BINARY_DIR}/nids_embedded.cpp" cb::formats::nids EmbeddedNids kEmbeddedNids kEmbeddedNidsCount "${CB_CONFIG}/nids/*.nids")   # (formats/nid_data: the consoles' function-ID tables)
 target_sources(cb_formats PRIVATE "${CMAKE_BINARY_DIR}/formats_embedded.cpp" "${CMAKE_BINARY_DIR}/language_embedded.cpp" "${CMAKE_BINARY_DIR}/nids_embedded.cpp")
-include("${CB_REPO}/Drivers/Formats/src/formats/generate_formats.cmake")   # the descriptions as typed C++ readers (format_gen; docs/development/format-readers.md)
-add_executable(format_check EXCLUDE_FROM_ALL ${CB_REPO}/Drivers/Formats/src/formats/format_check_main.cpp)   # the format engine's tree of a file, diffed against the hand-written reader
+include("${CB_REPO}/Drivers/Formats/src/generate_formats.cmake")   # the descriptions as typed C++ readers (format_gen; docs/development/format-readers.md)
+add_executable(format_check EXCLUDE_FROM_ALL ${CB_REPO}/Drivers/Formats/src/format_check_main.cpp)   # the format engine's tree of a file, diffed against the hand-written reader
 cb_apply_flags(format_check)
 target_link_libraries(format_check PRIVATE cb_formats cb_core)
 
@@ -516,7 +651,7 @@ include("${CB_REPO}/Subsystems/Language.L2/src/l2/support/CMakeLists.txt")
 add_library(cb_l2 STATIC ${CB_L2_SOURCES})
 cb_apply_flags(cb_l2)
 cb_unity(cb_l2 "${CB_L2_SOURCES}")
-file(GLOB_RECURSE CB_L2_TESTS CONFIGURE_DEPENDS "${CB_AREA_l2}/l2/*_test.cpp")   # (its tests join cb_tests, as an area's do)
+file(GLOB_RECURSE CB_L2_TESTS CONFIGURE_DEPENDS "${CB_TESTS_l2}/*_test.cpp")   # (its tests join cb_tests, as an area's do)
 list(FILTER CB_L2_TESTS EXCLUDE REGEX "/testdata/")
 set_property(GLOBAL APPEND PROPERTY CB_TEST_SOURCES ${CB_L2_TESTS})
 cb_area(translate)
@@ -525,11 +660,11 @@ cb_area(ui)
 target_link_libraries(cb_verify PRIVATE ${CB_SOCKET_LIBS})
 
 # The native program the decompiler's tests start in place of decompiler.exe (decompile/fake_decompiler_main.cpp), built beside cb_tests.
-add_executable(cb_fake_decompiler ${CB_REPO}/Subsystems/Decompiler/src/decompile/fake_decompiler_main.cpp)
+add_executable(cb_fake_decompiler ${CB_REPO}/Subsystems/Decompiler/src/fake_decompiler_main.cpp)
 cb_apply_flags(cb_fake_decompiler)
 
 # The machine setup16's tests start in place of QEMU (verify/gate16/fake_qemu_main.cpp), built beside cb_tests.
-add_executable(cb_fake_qemu ${CB_REPO}/Subsystems/Verify/src/verify/gate16/fake_qemu_main.cpp)
+add_executable(cb_fake_qemu ${CB_REPO}/Subsystems/Verify/src/gate16/fake_qemu_main.cpp)
 cb_apply_flags(cb_fake_qemu)
 target_link_libraries(cb_fake_qemu PRIVATE cb_core ${CB_SOCKET_LIBS})   # (cb_core: the socket and the environment)
 
@@ -544,7 +679,7 @@ target_link_libraries(cb_verify PRIVATE ${CB_SOCKET_LIBS})
 
 # where DynLib looks last: the source tree's prebuilt DLLs, so a test run from the build folder finds them even
 # before the copy below (see src/third_party/README.md)
-set_source_files_properties(${CB_REPO}/Kernel/Runtime/src/core/dynlib.cpp PROPERTIES COMPILE_DEFINITIONS CB_THIRD_PARTY_BIN="${CB_THIRD_PARTY}/bin")
+set_source_files_properties(${CB_REPO}/Kernel/Runtime/src/dynlib.cpp PROPERTIES COMPILE_DEFINITIONS CB_THIRD_PARTY_BIN="${CB_THIRD_PARTY}/bin")
 
 # The prebuilt unicorn/libz3 DLLs go next to every executable that loads them.
 function(cb_copy_prebuilt_dlls target)
@@ -557,7 +692,7 @@ endfunction()
 
 # The SDK (docs/sdk/README.md): include/cb implemented in src/sdk (the area cb_sdk), cbsdk.dll, its install layout and find_package config.
 cb_area(sdk)
-include("${CB_REPO}/Sdk/CodeBreaker.Sdk/src/sdk/sdk.cmake")
+include("${CB_REPO}/Sdk/CodeBreaker.Sdk/src/sdk.cmake")
 
 # ---- the test executable: every area's tests, compiled straight into it (a static library would let the
 # linker drop test objects nothing references) -------------------------------------------------------------
@@ -633,12 +768,12 @@ if(TARGET cb_tests)
   cb_copy_prebuilt_dlls(cb_tests)
 endif()
 # the kit's worker host (see above): the libraries every area links, and the DLLs next to it
-add_executable(cb_lane_worker EXCLUDE_FROM_ALL ${CB_REPO}/Subsystems/Engine/src/engine/lane_worker_main.cpp)
+add_executable(cb_lane_worker EXCLUDE_FROM_ALL ${CB_REPO}/Subsystems/Engine/src/lane_worker_main.cpp)
 cb_apply_flags(cb_lane_worker)
 target_link_libraries(cb_lane_worker PRIVATE cb_engine cb_core)
 cb_copy_prebuilt_dlls(cb_lane_worker)
 # observe's worker host (engine/analysis/observe_worker_main.cpp): the program the tests of running a module's functions in worker processes start.
-add_executable(cb_observe_worker EXCLUDE_FROM_ALL ${CB_REPO}/Subsystems/Engine/src/engine/analysis/observe_worker_main.cpp)
+add_executable(cb_observe_worker EXCLUDE_FROM_ALL ${CB_REPO}/Subsystems/Engine/src/analysis/observe_worker_main.cpp)
 cb_apply_flags(cb_observe_worker)
 target_link_libraries(cb_observe_worker PRIVATE cb_engine cb_core)
 cb_copy_prebuilt_dlls(cb_observe_worker)
@@ -649,7 +784,7 @@ if(NOT WIN32)
   # (the tests name these helper programs with .exe, as on Windows; an ELF file takes any name)
   set_target_properties(cb_worker_probe cb_fake_qemu cb_fake_decompiler cb_lane_worker cb_observe_worker PROPERTIES SUFFIX ".exe")
 endif()
-set_source_files_properties(${CB_REPO}/Kernel/Runtime/src/core/testing.cpp PROPERTIES COMPILE_DEFINITIONS CB_SOURCE_DIR="${CB_REPO}/src")
+set_source_files_properties(${CB_REPO}/Kernel/Runtime/src/testing.cpp PROPERTIES COMPILE_DEFINITIONS CB_SOURCE_DIR="${CB_REPO}/src")
 
 # codebreaker: THE program (tools/build_codebreaker_exe.cmd installs it as build/codebreaker.exe, the path every tool
 # uses). main is cb::app's command table; it hosts its own workers (app/host_hook.cpp); with no command it is the Windows app (app/window_*.cpp).

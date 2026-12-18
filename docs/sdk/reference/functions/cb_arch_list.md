@@ -20,5 +20,5 @@ const cb_arch* cb_arch_list(size_t* count);
 
 **Samples.** [samples/DisasmAnyCpu/main.c](../../../../samples/DisasmAnyCpu/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/src/sdk/sdk_engines_test.cpp](../../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_engines_test.cpp), [Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp](../../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp), [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 

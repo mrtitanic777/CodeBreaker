@@ -12,5 +12,5 @@ cb_binary* cb_function_binary(const cb_function* function);
 
 **Returns.** the binary; NULL for a NULL function.
 
-**Tests.** [Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp](../../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 

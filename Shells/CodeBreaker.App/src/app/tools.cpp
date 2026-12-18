@@ -22,7 +22,7 @@ struct ToolRow {
 };
 
 constexpr ToolRow kToolRows[] = {
-#include "tools_catalog.inc"
+#include "app/tools_catalog.inc"
 };
 
 // The commands of the table that are no tool's command: why each makes no sense as a drop-and-Run form.

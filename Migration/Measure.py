@@ -123,9 +123,9 @@ def test(args) -> int:
     t0 = time.monotonic()
     procs = []
     for k in range(n):
-        log = out_dir / f"shard{k + 1}.log"
+        log = out_dir / f"shard{k}.log"
         f = log.open("w", encoding="utf-8")
-        procs.append((subprocess.Popen(base + ["--shard", f"{k + 1}/{n}"], cwd=ROOT, stdout=f, stderr=subprocess.STDOUT), f, log, time.monotonic()))
+        procs.append((subprocess.Popen(base + ["--shard", f"{k}/{n}"], cwd=ROOT, stdout=f, stderr=subprocess.STDOUT), f, log, time.monotonic()))
     times = []
     for p, f, log, started in procs:
         p.wait()
@@ -133,10 +133,13 @@ def test(args) -> int:
         times.append(time.monotonic() - started)
     wall = time.monotonic() - t0
     passed = failed = skipped = 0
-    fails, slow = [], []
-    for _, _, log, _ in procs:
+    fails, slow, crashed = [], [], []
+    for p, _, log, _ in procs:
         text = log.read_text(encoding="utf-8", errors="replace")
-        for m in re.finditer(r"^(\d+) passed, (\d+) failed.*?(?:(\d+) skipped)?$", text, re.M):
+        if not re.search(r"^\d+ passed, \d+ failed", text, re.M):   # no summary: the shard died (crash, or refused its arguments)
+            last = re.findall(r"^(?:PASS|FAIL|SKIP)\s+(\S+)", text, re.M)
+            crashed.append(f"{log.name} (exit {p.returncode}) after {last[-1] if last else 'nothing'}")
+        for m in re.finditer(r"^(\d+) passed, (\d+) failed[^,\n]*(?:, (\d+) skipped)?", text, re.M):
             passed += int(m.group(1)); failed += int(m.group(2)); skipped += int(m.group(3) or 0)
         fails += re.findall(r"^FAIL  (\S+)", text, re.M)
         slow += [(float(a), b) for a, b in re.findall(r"^SLOW\s+([\d.]+)\s+(\S+)", text, re.M)]
@@ -144,12 +147,14 @@ def test(args) -> int:
     print(f"  {passed} passed, {failed} failed, {skipped} skipped   (logs: build/measure/shard*.log)")
     for name in fails:
         print(f"  FAIL {name}")
+    for c in crashed:
+        print(f"  CRASHED {c}")
     print(f"\n  slowest tests:")
     for secs, name in sorted(slow, reverse=True)[:args.top]:
         print(f"    {secs:7.2f} s  {name}")
     record("test", {"shards": n, "area": args.area, "filter": args.filter, "wall_s": round(wall, 1), "sum_s": round(sum(times), 1),
-                    "slowest_shard_s": round(max(times), 1), "passed": passed, "failed": failed, "fails": fails[:50]})
-    return 1 if failed else 0
+                    "slowest_shard_s": round(max(times), 1), "passed": passed, "failed": failed, "fails": fails[:50], "crashed": crashed})
+    return 1 if failed or crashed else 0
 
 
 def progress(args) -> int:

@@ -19,5 +19,5 @@ cb_status cb_arch_find(const char* name, const cb_arch** out);
 
 **Thread safety.** Any thread, at any time (cb_init is not needed).
 
-**Tests.** [Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp](../../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 

@@ -23,5 +23,5 @@ cb_status cb_cpu_create(const char* arch, cb_cpu** out);
 
 **Samples.** [samples/Emulate/main.c](../../../../samples/Emulate/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/src/sdk/sdk_engines_test.cpp](../../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_engines_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 

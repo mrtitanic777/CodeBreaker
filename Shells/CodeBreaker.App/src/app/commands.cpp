@@ -18,7 +18,7 @@ namespace cb::app {
 namespace {
 
 constexpr CommandDoc kCatalog[] = {
-#include "commands_catalog.inc"
+#include "app/commands_catalog.inc"
 };
 
 constexpr std::size_t kSummaryColumn = 36; // where a command's summary starts in `help`

@@ -20,5 +20,5 @@ const cb_language* cb_language_list(size_t* count);
 
 **Samples.** [samples/Translate/main.c](../../../../samples/Translate/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/src/sdk/sdk_engines_test.cpp](../../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_engines_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 

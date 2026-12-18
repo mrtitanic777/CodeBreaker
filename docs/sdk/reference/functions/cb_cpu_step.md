@@ -21,5 +21,5 @@ cb_status cb_cpu_step(cb_cpu* cpu, cb_cpu_stop* stop);
 
 **Samples.** [samples/Emulate/main.c](../../../../samples/Emulate/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/src/sdk/sdk_engines_test.cpp](../../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_engines_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 

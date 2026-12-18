@@ -20,5 +20,5 @@ cb_translation_verdict_kind cb_translation_verdict(const cb_translation* transla
 
 **Samples.** [samples/Translate/main.c](../../../../samples/Translate/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/src/sdk/sdk_engines_test.cpp](../../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_engines_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 

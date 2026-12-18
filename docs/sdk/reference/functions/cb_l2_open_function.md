@@ -24,5 +24,5 @@ cb_status cb_l2_open_function(const cb_function* function, const cb_work* work, 
 
 **Samples.** [samples/WalkL2/main.cpp](../../../../samples/WalkL2/main.cpp)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/src/sdk/sdk_engines_test.cpp](../../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_engines_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 

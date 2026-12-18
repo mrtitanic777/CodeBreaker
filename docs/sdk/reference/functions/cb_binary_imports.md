@@ -19,5 +19,5 @@ const cb_import* cb_binary_imports(const cb_binary* binary, size_t* count);
 
 **Samples.** [samples/HelloBinary/main.c](../../../../samples/HelloBinary/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp](../../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 

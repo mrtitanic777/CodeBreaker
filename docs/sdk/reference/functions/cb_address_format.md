@@ -23,5 +23,5 @@ cb_status cb_address_format(const cb_address* address, char* buffer, size_t size
 
 **Samples.** [samples/HelloDecompile/main.cpp](../../../../samples/HelloDecompile/main.cpp), [samples/framework/framework.c](../../../../samples/framework/framework.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp](../../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 

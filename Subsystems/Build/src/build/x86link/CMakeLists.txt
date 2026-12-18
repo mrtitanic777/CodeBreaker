@@ -41,7 +41,7 @@ list(REMOVE_ITEM CB_WLINK_WITH "${S}/watcom/c/leb128wr.cpp")   # (in cb_wlink_su
 set(CB_WLINK_INCLUDES
   "${S}/generated" "${S}/dwarf/dw/h" "${S}/orl/h" "${S}/orl/omf/h" "${S}/orl/elf/h" "${S}/orl/coff/h"
   "${S}/rc/rc/h" "${S}/wres/h" "${S}/lib_misc/h" "${S}/watcom/c" "${S}/trmem" "${S}/watcom/h"
-  "${X}/../..")   # (src/: the linker's headers by their path under it)
+  "${X}/../.." "${X}/../../../include" ${CB_AREA_ROOTS})   # (src/ and the include roots: the linker's headers by their path under them)
 set(CB_WLINK_DEFINES
   _BLDVER=1300 _CYEAR=2026 _BETAVER NDEBUG __FLAT__ _CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_WARNINGS __NT__ WIN32_LEAN_AND_MEAN
   _WIN32_WINNT=0x0601 $<IF:$<EQUAL:${CMAKE_SIZEOF_VOID_P},8>,__NT_X64__,__NT_386__>)

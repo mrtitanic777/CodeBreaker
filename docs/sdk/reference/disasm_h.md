@@ -62,7 +62,7 @@ const cb_arch* cb_arch_list(size_t* count);
 
 **Samples.** [samples/DisasmAnyCpu/main.c](../../../samples/DisasmAnyCpu/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/src/sdk/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_engines_test.cpp), [Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp), [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 
 [The page of cb_arch_list](functions/cb_arch_list.md)
 
@@ -85,7 +85,7 @@ cb_status cb_arch_find(const char* name, const cb_arch** out);
 
 **Thread safety.** Any thread, at any time (cb_init is not needed).
 
-**Tests.** [Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 
 [The page of cb_arch_find](functions/cb_arch_find.md)
 
@@ -163,7 +163,7 @@ cb_status cb_disasm(const char* arch, const void* code, size_t size, uint64_t ad
 
 **Samples.** [samples/DisasmAnyCpu/main.c](../../../samples/DisasmAnyCpu/main.c), [samples/Emulate/main.c](../../../samples/Emulate/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 
 [The page of cb_disasm](functions/cb_disasm.md)
 
@@ -186,7 +186,7 @@ const cb_instruction* cb_instructions_data(const cb_instructions* instructions, 
 
 **Samples.** [samples/DisasmAnyCpu/main.c](../../../samples/DisasmAnyCpu/main.c), [samples/Emulate/main.c](../../../samples/Emulate/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 
 [The page of cb_instructions_data](functions/cb_instructions_data.md)
 
@@ -208,7 +208,7 @@ void cb_instructions_free(cb_instructions* instructions);
 
 **Samples.** [samples/DisasmAnyCpu/main.c](../../../samples/DisasmAnyCpu/main.c), [samples/Emulate/main.c](../../../samples/Emulate/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/src/sdk/sdk_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 
 [The page of cb_instructions_free](functions/cb_instructions_free.md)
 

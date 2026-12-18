@@ -26,7 +26,7 @@ SOURCE = {".cpp", ".cc", ".c", ".cxx"}
 CODE = HEADER | SOURCE | {".rc"}
 INCLUDE = re.compile(r'^(\s*#\s*include\s+")([^"]+)(")', re.M)
 ENGINES = ["decompile/engine", "exact/emu/dosexec", "l2/support", "translate/frontends/python/pyfront", "formats/xex",
-           "app/memcap", "build/x86link", "build/x86cc", "build/owide", "build/replay"]
+           "app/memcap", "xbox360/runtime", "build/x86link", "build/x86cc", "build/owide", "build/replay"]
 
 
 def norm(p: str) -> str:
@@ -51,6 +51,8 @@ def plan(the_map: dict, only: set, tracked: set) -> dict:
             base = ROOT / comp / "src" / area
             if not base.is_dir():
                 continue
+            # a folder with its own CMakeLists.txt (an engine, built by its own rules) stays whole, as do CB_ENGINE_DIRS
+            engines = set(ENGINES) | {f"{area}/{c.parent.relative_to(base).as_posix()}" for c in base.rglob("CMakeLists.txt") if c.parent != base}
             for p in base.rglob("*"):
                 if not p.is_file():
                     continue
@@ -58,7 +60,7 @@ def plan(the_map: dict, only: set, tracked: set) -> dict:
                 old = f"{comp}/src/{area}/{rel}"
                 full = f"{area}/{rel}"
                 sub = f"{area}/" if multi else ""
-                if any(full == e or full.startswith(e + "/") for e in ENGINES):
+                if any(full == e or full.startswith(e + "/") for e in engines):
                     continue                                    # engines stay whole at src/<area>/<engine>
                 parts = rel.split("/")
                 ext = p.suffix.lower()

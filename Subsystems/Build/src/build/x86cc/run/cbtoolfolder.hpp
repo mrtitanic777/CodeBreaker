@@ -4,6 +4,6 @@
 #ifndef CB_TOOL_FOLDER_HPP
 #define CB_TOOL_FOLDER_HPP
 
-#include "../../tool_folder.hpp"
+#include "build/tool_folder.hpp"
 
 #endif
