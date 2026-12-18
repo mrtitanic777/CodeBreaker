@@ -81,7 +81,7 @@ std::vector<Line> read_described(const Processor& processor, ByteView code, std:
 // leaves it, where it goes): what read_described lists, before it is made text. An instruction of length 0 is bytes that are no
 // instruction of the processor's; the read stepped `step` bytes over them. `unit` is the bytes an address counts (2 for a
 // word-addressed processor, the CP1610). The readers are kept per description and shared by the threads that read at once.
-// UsageError for a processor with no description; NotFoundError when its description cannot be read.
+// UsageError for a processor with no description (but x86: reads_instructions); NotFoundError when its description cannot be read.
 struct Described {
     std::vector<decompile::sleigh::Instruction> instructions;
     std::size_t step = 1;
@@ -89,6 +89,9 @@ struct Described {
 };
 Described read_instructions(const Processor& processor, ByteView code, std::uint64_t base, std::size_t count,
                             const std::vector<std::pair<std::string_view, int>>& context = {});
+// Whether read_instructions reads this processor: it has a SLEIGH description, or it is x86 (x86-16/32/64 and masm, read through
+// x86's own reader behind the Capstone API: how control leaves an instruction from its groups; `context` is not used).
+bool reads_instructions(const Processor& processor);
 
 // The image `source` assembles to through the processor's SLEIGH description: the one assembler (decompile/engine/
 // sleigh_assembler) under the one directive layer (build/mips_asm: labels, .org, data). The instructions are in the description's

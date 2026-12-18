@@ -3,34 +3,13 @@
   "kind": "lib",
   "layer": "sdk",
   "prefix": "CbSdk_",
-  "description": "The SDK library and its header CodeBreaker.h: what every program and shell links. Starts and stops the system (loading the drivers beside the program), names statuses and walks the namespace, over Core's exports, and reads every processor's instructions through the one disassembler (the Source subsystem's processor table).",
-  "dependencies": [
-    "Core.dll",
-    "Platform.dll",
-    "Decompiler.lib",
-    "Source.lib"
-  ],
+  "description": "The SDK library and its header CodeBreaker.h: what every program and shell links. Starts and stops the system (loading the drivers beside the program), names statuses and walks the namespace, over Core's exports.",
+  "dependencies": ["Core.dll", "Platform.dll"],
   "exports": [
-    {
-      "name": "CbSdk_Start"
-    },
-    {
-      "name": "CbSdk_Stop"
-    },
-    {
-      "name": "CbSdk_GetStatusName"
-    },
-    {
-      "name": "CbSdk_WalkNamespace"
-    },
-    {
-      "name": "CbSdk_LoadDrivers"
-    },
-    {
-      "name": "CbSdk_EnumerateProcessors"
-    },
-    {
-      "name": "CbSdk_Disassemble"
-    }
+    { "name": "CbSdk_Start" },
+    { "name": "CbSdk_Stop" },
+    { "name": "CbSdk_GetStatusName" },
+    { "name": "CbSdk_WalkNamespace" },
+    { "name": "CbSdk_LoadDrivers" }
   ]
 }

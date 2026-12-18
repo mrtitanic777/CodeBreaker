@@ -166,6 +166,11 @@ function(cb_component)
     cb_link_dependencies(${target}.Objects PUBLIC ${manifest_dependencies})
     add_executable(${target} "${CMAKE_CURRENT_SOURCE_DIR}/src/Main.cpp")
     target_link_libraries(${target} PRIVATE ${target}.Objects)
+    # A program exports nothing anyone links against: no import library, even when code it links marks a function
+    # dllexport (CodeBreaker.exe's would be CodeBreaker.lib, the SDK's own name).
+    if(MSVC)
+      target_link_options(${target} PRIVATE /NOIMPLIB /NOEXP)
+    endif()
   else()
     message(FATAL_ERROR "${CMAKE_CURRENT_SOURCE_DIR}/component.json: unknown kind '${kind}'")
   endif()

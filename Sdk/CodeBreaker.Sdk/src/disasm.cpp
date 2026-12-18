@@ -1,4 +1,5 @@
-// sdk/disasm.cpp -- disasm.h over the one disassembler: every processor of source/processors, read through its SLEIGH description.
+// sdk/disasm.cpp -- disasm.h over the one disassembler: every processor of source/processors that reads instructions (read_instructions:
+// through its SLEIGH description, or x86's own reader).
 #include <algorithm>
 #include <format>
 #include <string>
@@ -41,7 +42,7 @@ struct ArchTable {
         list.reserve(all.size());
         for (std::size_t i = 0; i < all.size(); ++i)
             list.push_back(cb_arch{rows[i].name.c_str(), rows[i].aliases.c_str(), rows[i].summary.c_str(), all[i].big_endian ? 1u : 0u,
-                                   all[i].sla.empty() ? 0u : 1u});
+                                   processors::reads_instructions(all[i]) ? 1u : 0u});
     }
 };
 
@@ -109,7 +110,7 @@ cb_status cb_disasm(const char* arch, const void* code, size_t size, uint64_t ad
             return fail(CB_ERROR_INVALID_ARGUMENT, "cb_disasm", "the processor's name, the out pointer or the bytes (with a size) is NULL");
         const cb::source::processors::Processor* p = cb::source::processors::lookup(arch);
         if (p == nullptr) return fail(CB_ERROR_NOT_FOUND, "cb_disasm", std::format("no processor is called {}; the names are: {}", arch, arch_names()));
-        if (p->sla.empty())
+        if (!cb::source::processors::reads_instructions(*p))
             return fail(CB_ERROR_UNSUPPORTED, "cb_disasm",
                         std::format("{} has no SLEIGH description yet, so it cannot be read here (cb_arch_list: `described`)", p->name));
         const cb::ByteView bytes(static_cast<const std::uint8_t*>(code), size);

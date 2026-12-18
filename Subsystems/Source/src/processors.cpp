@@ -24,6 +24,8 @@
 #include "core/text.hpp"
 #include "decompile/engine/sleigh_reader.hh"
 #include "platforms/decoder.hpp"
+#include "core/capstone_api.hpp"
+#include "decompile/capstone_provider.hpp"
 #include "decompile/isa_sleigh.hpp"
 
 namespace cb::source::processors {
@@ -38,7 +40,15 @@ std::string data_text(ByteView bytes) {
 }
 
 // x86 through Capstone, at 16, 32 or 64 bits.
+// The Capstone API x86 is read through answers with CodeBreaker's own disassembler once it is installed: a program's main() installs
+// it, and so does the first read here, for a caller with no main of the old tree's (the SDK's).
+void install_x86_reader() {
+    static std::once_flag installed;
+    std::call_once(installed, [] { decompile::install_capstone_provider(); });
+}
+
 std::vector<Line> x86_lines(unsigned bits, ByteView code, std::uint64_t base, std::size_t count) {
+    install_x86_reader();
     const platforms::Decoder decoder = platforms::Decoder::open(platforms::Arch::X86, bits, false);
     std::vector<Line> out;
     for (std::size_t at = 0; at < code.size() && (count == 0 || out.size() < count);) {
@@ -190,8 +200,62 @@ std::vector<Line> read_described(const Processor& processor, ByteView code, std:
     return read_described(processor, code, base, count, {});
 }
 
+// The width an x86 row reads in; 0 for a processor that is not x86.
+static unsigned x86_bits(std::string_view name) {
+    if (name == "x86-16" || name == "masm") return 16;
+    if (name == "x86-32") return 32;
+    if (name == "x86-64") return 64;
+    return 0;
+}
+
+bool reads_instructions(const Processor& processor) { return !processor.sla.empty() || x86_bits(processor.name) != 0; }
+
+namespace {
+
+bool has_group(const cs_detail& detail, std::uint8_t group) {
+    return std::find(detail.groups, detail.groups + detail.groups_count, group) != detail.groups + detail.groups_count;
+}
+
+// x86 as the Capstone API reads it: how control leaves an instruction from its groups (a jump with a condition, or a loop, may fall through), the
+// target of a jump or call to an immediate. A byte that is no instruction is stepped over (length 0).
+Described read_x86(unsigned bits, ByteView code, std::uint64_t base, std::size_t count) {
+    using decompile::sleigh::Flow;
+    install_x86_reader();
+    const platforms::Decoder decoder = platforms::Decoder::open(platforms::Arch::X86, bits, true);
+    Described out;
+    for (std::size_t at = 0; at < code.size() && (count == 0 || out.instructions.size() < count);) {
+        decompile::sleigh::Instruction one;
+        one.address = base + at;
+        decoder.each(code.subspan(at), base + at, 1, [&](const cs_insn& insn) {
+            one.length = insn.size;
+            one.mnemonic = insn.mnemonic;
+            one.operands = insn.op_str;
+            if (insn.detail == nullptr) return false;
+            const cs_detail& detail = *insn.detail;
+            const bool immediate = detail.x86.op_count == 1 && detail.x86.operands[0].type == X86_OP_IMM;
+            const std::string_view m = insn.mnemonic;
+            if (has_group(detail, CS_GRP_RET) || has_group(detail, CS_GRP_IRET)) {
+                one.flow = Flow::Return;
+            } else if (has_group(detail, CS_GRP_CALL)) {
+                one.flow = immediate ? Flow::Call : Flow::CallIndirect;
+            } else if (has_group(detail, CS_GRP_JUMP)) {
+                const bool conditional = (m.starts_with("j") && m != "jmp" && m != "ljmp") || m.starts_with("loop");
+                one.flow = !immediate ? Flow::Indirect : (conditional ? Flow::Branch : Flow::Jump);
+            }
+            if (immediate && one.flow != Flow::Next) one.target = static_cast<std::uint64_t>(detail.x86.operands[0].imm);
+            return false;
+        });
+        at += one.length != 0 ? one.length : 1;
+        out.instructions.push_back(std::move(one));
+    }
+    return out;
+}
+
+}  // namespace
+
 Described read_instructions(const Processor& processor, ByteView code, std::uint64_t base, std::size_t count,
                              const std::vector<std::pair<std::string_view, int>>& over) {
+    if (const unsigned bits = x86_bits(processor.name); bits != 0) return read_x86(bits, code, base, count);
     if (processor.sla.empty()) throw UsageError(std::format("{} has no SLEIGH description yet", processor.name));
     // readers per description, kept (reading a description costs more than any listing). A reader holds the translator's state between
     // instructions, so it reads for one caller at a time: each thread that reads at once has one of its own (made when first needed, up to the
@@ -279,6 +343,8 @@ Described read_instructions(const Processor& processor, ByteView code, std::uint
 
 std::vector<Line> read_described(const Processor& processor, ByteView code, std::uint64_t base, std::size_t count,
                                  const std::vector<std::pair<std::string_view, int>>& over) {
+    // (as the description reads them: x86, which read_instructions also reads, has none)
+    if (processor.sla.empty()) throw UsageError(std::format("{} has no SLEIGH description yet", processor.name));
     const Described read = read_instructions(processor, code, base, count, over);
     std::vector<Line> out;
     out.reserve(read.instructions.size());

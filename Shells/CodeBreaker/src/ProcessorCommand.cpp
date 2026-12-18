@@ -1,8 +1,12 @@
-// The `processors` and `disasm` commands.
+// The `processors` and `disasm` commands: the processors and their instructions through the library SDK (cb/disasm.h:
+// the one disassembler), a program's bytes through Core.
 #include "ProcessorCommand.hpp"
 
 #include "CodeBreaker.h"
+#include "cb/cb.h"
+#include "cb/disasm.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <iomanip>
@@ -13,24 +17,30 @@
 namespace Shell {
 namespace {
 
-struct Printer {
-    std::ostream* out;
-    unsigned addressBits;
-};
-
-int PrintInstruction(void* context, uint64_t address, const uint8_t* bytes, size_t length, const char* text) {
-    const Printer& printer = *static_cast<Printer*>(context);
+void PrintInstruction(std::ostream& out, unsigned addressBits, const cb_instruction& instruction, const uint8_t* bytes) {
     char where[24];
-    std::snprintf(where, sizeof where, printer.addressBits <= 16 ? "%04llX" : (printer.addressBits <= 32 ? "%08llX" : "%016llX"),
-                  static_cast<unsigned long long>(address));
+    std::snprintf(where, sizeof where, addressBits <= 16 ? "%04llX" : (addressBits <= 32 ? "%08llX" : "%016llX"),
+                  static_cast<unsigned long long>(instruction.address));
     std::string hex;
-    for (size_t i = 0; i < length && i < 8; ++i) {
+    for (uint32_t i = 0; i < instruction.length && i < 8; ++i) {
         char byte[4];
         std::snprintf(byte, sizeof byte, "%02X ", bytes[i]);
         hex += byte;
     }
-    *printer.out << "  " << where << "  " << std::left << std::setw(25) << hex << text << '\n';
-    return 0;
+    std::string text = instruction.flow == CB_FLOW_INVALID ? std::string("(not an instruction)") : instruction.mnemonic;
+    if (instruction.operands[0] != '\0') {
+        text += std::string(" ") + instruction.operands;
+    }
+    out << "  " << where << "  " << std::left << std::setw(25) << hex << text << '\n';
+}
+
+// The library SDK, started once for this process (its data root: the checkout or the installed share folder).
+bool StartLibrary(std::ostream& errors) {
+    static const cb_status started = cb_init(nullptr);
+    if (started != CB_OK) {
+        errors << "CodeBreaker: " << cb_last_error() << '\n';
+    }
+    return started == CB_OK;
 }
 
 }  // namespace
@@ -56,17 +66,15 @@ std::string ProcessorOf(const std::string& machine, unsigned addressBits) {
 }
 
 int ListProcessors(std::ostream& out) {
-    for (uint32_t index = 0;; ++index) {
-        CbProcessorInfo info{};
-        info.size = sizeof info;
-        if (CbSdk_EnumerateProcessors(index, &info) != CB_STATUS_SUCCESS) {
-            return 0;
-        }
-        out << std::left << std::setw(10) << info.name << ' ' << info.summary << '\n';
-        if (info.aliases[0] != '\0') {
-            out << std::setw(10) << "" << "   also: " << info.aliases << '\n';
+    size_t count = 0;
+    const cb_arch* processors = cb_arch_list(&count);
+    for (size_t i = 0; i < count; ++i) {
+        out << std::left << std::setw(10) << processors[i].name << ' ' << processors[i].summary << '\n';
+        if (processors[i].aliases[0] != '\0') {
+            out << std::setw(10) << "" << "   also: " << processors[i].aliases << '\n';
         }
     }
+    return 0;
 }
 
 int Disassemble(const std::vector<std::string>& arguments, std::ostream& out, std::ostream& errors) {
@@ -115,27 +123,37 @@ int Disassemble(const std::vector<std::string>& arguments, std::ostream& out, st
         address = image.entryPoint;
     }
     std::vector<uint8_t> bytes(static_cast<std::size_t>(count) * 16);
-    std::size_t read = 0;
-    status = CbCore_ReadImage(module, address, bytes.data(), bytes.size(), &read);
+    std::size_t bytesRead = 0;
+    status = CbCore_ReadImage(module, address, bytes.data(), bytes.size(), &bytesRead);
     CbCore_CloseHandle(module);
     if (processor.empty()) {
         errors << "CodeBreaker: " << file << ": no processor reads a " << image.machine << " image's code; name one with --processor\n";
         return 1;
     }
-    if (CB_FAILED(status) || read == 0) {
+    if (CB_FAILED(status) || bytesRead == 0) {
         errors << "CodeBreaker: " << file << ": no bytes at that address\n";
         return 1;
     }
-    bytes.resize(read);
+    bytes.resize(bytesRead);
     // A 16-bit image's address is a segment and an offset: the instructions are read at the offset.
     const uint64_t base = image.addressBits == 16 ? (address & 0xFFFF) : address;
-    out << image.format << ' ' << image.machine << ", read as " << processor << '\n';
-    Printer printer{&out, image.addressBits};
-    status = CbSdk_Disassemble(processor.c_str(), bytes.data(), bytes.size(), base, count, PrintInstruction, &printer);
-    if (CB_FAILED(status)) {
-        errors << "CodeBreaker: " << processor << ": " << CbSdk_GetStatusName(status) << '\n';
+    if (!StartLibrary(errors)) {
         return 1;
     }
+    out << image.format << ' ' << image.machine << ", read as " << processor << '\n';
+    cb_instructions* instructions = nullptr;
+    if (cb_disasm(processor.c_str(), bytes.data(), bytes.size(), base, count, &instructions) != CB_OK) {
+        errors << "CodeBreaker: " << cb_last_error() << '\n';
+        return 1;
+    }
+    size_t read = 0;
+    const cb_instruction* list = cb_instructions_data(instructions, &read);
+    for (size_t i = 0; i < read; ++i) {
+        // (a word-addressed processor counts its addresses in words: the CP1610's)
+        const std::size_t offset = static_cast<std::size_t>(list[i].address - base) * (processor == "cp1610" ? 2 : 1);
+        PrintInstruction(out, image.addressBits, list[i], bytes.data() + std::min(offset, bytes.size()));
+    }
+    cb_instructions_free(instructions);
     return 0;
 }
 

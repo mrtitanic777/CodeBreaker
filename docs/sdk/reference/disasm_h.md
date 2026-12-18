@@ -40,7 +40,7 @@ typedef struct cb_arch {
 | `aliases` | the other names it is known by, separated by spaces ("gbz80 ..."); "" when none. |
 | `summary` | what it is and where it runs. |
 | `big_endian` | 1 when its words are big-endian. |
-| `described` | 1 when it has a SLEIGH description, so cb_disasm reads it; 0 when CodeBreaker knows it only by other means. |
+| `described` | 1 when cb_disasm reads it: it has a SLEIGH description, or it is x86 (read by CodeBreaker's own x86 reader); 0 when CodeBreaker knows it only by other means. |
 
 ## cb_arch_list
 
