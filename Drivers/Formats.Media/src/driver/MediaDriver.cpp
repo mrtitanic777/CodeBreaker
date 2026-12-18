@@ -54,16 +54,50 @@ std::uint32_t ConfidenceOf(cb::formats::media::VolumeKind kind) {
     }
 }
 
-CbStatus CB_CALL ProbeVolume(const char* path, const std::uint8_t*, std::size_t, std::uint64_t, std::uint32_t* confidence) {
-    if (path == nullptr || confidence == nullptr) {
+// A whole-file FAT volume as its first bytes show it. The reader takes a boot sector with a plausible parameter block,
+// or none at all (DOS 1.x floppies) when the FAT's media word follows it -- enough to read a disk known to be one, too
+// little to tell one among other files (a WAV's samples passed). A volume claimed here also has its FAT begin with the
+// media byte and two $FF bytes, as every FAT12/16/32 does, and one without a parameter block is a DOS 1.x floppy's size.
+bool LooksLikeWholeFat(const std::uint8_t* head, std::size_t headSize, std::uint64_t fileSize) {
+    if (headSize < 512 + 3) {
+        return false;
+    }
+    const auto u16 = [&](std::size_t at) { return static_cast<std::uint32_t>(head[at] | (head[at + 1] << 8)); };
+    const std::uint32_t bytesPerSector = u16(11);
+    const bool parameterBlock = (head[0] == 0xEB || head[0] == 0xE9 || head[0] == 0x69) &&
+                                (bytesPerSector == 512 || bytesPerSector == 1024 || bytesPerSector == 2048 ||
+                                 bytesPerSector == 4096) &&
+                                u16(14) != 0 && head[21] >= 0xF0;
+    std::uint64_t fatAt = 512;
+    std::uint8_t media = head[512];
+    if (parameterBlock) {
+        fatAt = static_cast<std::uint64_t>(u16(14)) * bytesPerSector;
+        media = head[21];
+    } else if (fileSize != 160 * 1024 && fileSize != 180 * 1024 && fileSize != 320 * 1024 && fileSize != 360 * 1024) {
+        return false;
+    }
+    return fatAt + 3 <= headSize && head[fatAt] == media && head[fatAt + 1] == 0xFF && head[fatAt + 2] == 0xFF;
+}
+
+CbStatus CB_CALL ProbeVolume(const char* path, const std::uint8_t* head, std::size_t headSize, std::uint64_t fileSize,
+                             std::uint32_t* confidence) {
+    if (path == nullptr || head == nullptr || confidence == nullptr) {
         return CB_STATUS_INVALID_PARAMETER;
     }
     *confidence = 0;
     try {
         const auto volumes = cb::formats::media::volumes(PathOf(path));
-        if (!volumes.empty()) {
-            *confidence = ConfidenceOf(volumes.front()->kind());
+        if (volumes.empty()) {
+            return CB_STATUS_SUCCESS;
         }
+        const cb::formats::media::Volume& first = *volumes.front();
+        const auto kind = first.kind();
+        const bool fat = kind == cb::formats::media::VolumeKind::Fat12 || kind == cb::formats::media::VolumeKind::Fat16 ||
+                         kind == cb::formats::media::VolumeKind::Fat32;
+        if (fat && first.where().empty() && !LooksLikeWholeFat(head, headSize, fileSize)) {
+            return CB_STATUS_SUCCESS;
+        }
+        *confidence = ConfidenceOf(kind);
     } catch (const std::exception&) {
         *confidence = 0;
     }

@@ -134,6 +134,16 @@ void TestNotAVolume() {
     CbHandle volume = CB_INVALID_HANDLE;
     EXPECT(CbCore_OpenVolume("MediaTest.txt", 0, 0, &volume) == CB_STATUS_INVALID_IMAGE_FORMAT);
     std::remove("MediaTest.txt");
+    // no parameter block, and a DOS 1.x floppy's media word at 512 -- but not a floppy's size: a sound's samples (a
+    // WAV of Windows' passed the reader's own test)
+    cb::Bytes samples(300000, 0x00);
+    std::memcpy(samples.data(), "RIFF....WAVEfmt ", 16);
+    samples[512] = 0xFE;
+    samples[513] = 0xFF;
+    samples[514] = 0xFF;
+    Write("MediaTest.wav", samples);
+    EXPECT(CbCore_OpenVolume("MediaTest.wav", 0, 0, &volume) == CB_STATUS_INVALID_IMAGE_FORMAT);
+    std::remove("MediaTest.wav");
 }
 
 }  // namespace
