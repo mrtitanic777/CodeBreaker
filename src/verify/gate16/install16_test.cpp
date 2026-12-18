@@ -89,7 +89,7 @@ Picture text_screen(unsigned lines, std::optional<Rgb> colour) {
 // the long copy, the restart into FIX95CPU's disk and the Windows that comes up after.
 class FakeSetup final : public Console {
 public:
-    enum class Ends { Desktop, PreApplied, FloppyBox, SetupFloppyAgain, FixError, StaysDos, CopyNeverEnds, WindowsErrorBox, WizardStops };
+    enum class Ends { Desktop, PreApplied, FloppyBox, SetupFloppyAgain, FixError, StaysDos, CopyNeverEnds, WindowsErrorBox, WizardStops, DetectionQuits, DetectionWarns };
     explicit FakeSetup(Ends ends) : ends_(ends) {}
 
     std::vector<std::string> keys;
@@ -134,6 +134,8 @@ private:
     bool fix_in_ = false;
     bool reset_ = false;
     bool enter_for_question_ = false;  // Windows' last question answered
+    bool back_in_dos_ = false;         // Setup quit to DOS in the wizard (Ends::DetectionQuits)
+    bool warning_ = false;             // a box in front of the wizard (Ends::DetectionWarns)
 
     void go(Phase p) {
         phase_ = p;
@@ -158,6 +160,8 @@ private:
             if (ends_ == Ends::WizardStops && page_ == 2) break;   // (the Setup Wizard page never goes on)
             if (k == "ret" || k == "alt-y") ++page_;
             if (page_ == 8 && k == "ret") detecting_until_ = now_ + std::chrono::seconds(120);
+            if (page_ == 8 && ends_ == Ends::DetectionQuits) back_in_dos_ = true;   // (Setup quits to its DOS prompt in the detection)
+            if (page_ == 8 && ends_ == Ends::DetectionWarns) warning_ = true;        // (Setup's "Setup Detection Warning" box, waiting)
             if (page_ == 11) go(Phase::Copy);
             break;
         case Phase::Finish:
@@ -180,6 +184,13 @@ private:
         switch (phase_) {
         case Phase::SetupDos: return text_screen(3, std::nullopt);
         case Phase::Wizard:
+            if (back_in_dos_) return text_screen(2, Rgb{170, 170, 170});
+            if (warning_) {
+                Picture p = wizard_page(7, false);
+                paint(p, 40, 70, 600, 78, kWhite);   // (the wizard's title bar white: the box is in front)
+                paint(p, 150, 120, 490, 300, kGrey);
+                return p;
+            }
             if (page_ == 0) return in_phase() < std::chrono::seconds(60) ? welcome() : page(0);
             if (page_ == 1) return solid(640, 480, kGrey);   // the License page: its grey at the three points
             if (now_ < detecting_until_) return wizard_page(7, false);
@@ -451,4 +462,26 @@ CB_TEST("verify.gate16.install16.the_run_can_end_at_a_page_of_the_wizard", [] {
     CB_CHECK_EQ(std::string(word(f.verdict)), "FAIL(stuck)");
     CB_CHECK_EQ(f.stage, "wizard");
     CB_CHECK(f.log.back().find("page 3 (the page after the Setup Wizard page) did not come") != std::string::npos);
+});
+
+// Setup gone back to DOS in the wizard, or waiting on a box in front of it (SUWIN in the hardware detection), ends the wait at once, not at the page's limit (ten minutes).
+CB_TEST("verify.gate16.install16.setup_back_in_dos_or_waiting_on_a_box_in_the_wizard_fails_at_once", [] {
+    Timing t;
+    t.wizard_pages = 8;   // the page after Analyzing Your Computer
+    FakeSetup machine(FakeSetup::Ends::DetectionQuits);
+    const Outcome o = drive(machine, "fix95cpu.ima", t);
+    CB_CHECK_EQ(std::string(word(o.verdict)), "FAIL(stuck)");
+    CB_CHECK_EQ(o.stage, "wizard");
+    CB_CHECK(std::any_of(o.log.begin(), o.log.end(),
+                         [](const std::string& l) { return l.find("went back to DOS after Analyzing Your Computer") != std::string::npos; }));
+    CB_CHECK(machine.clock() < std::chrono::minutes(5));
+
+    FakeSetup warns(FakeSetup::Ends::DetectionWarns);
+    const Outcome w = drive(warns, "fix95cpu.ima", t);
+    CB_CHECK_EQ(std::string(word(w.verdict)), "FAIL(stuck)");
+    CB_CHECK(std::any_of(w.log.begin(), w.log.end(),
+                         [](const std::string& l) { return l.find("a box in front of the wizard after Analyzing Your Computer") != std::string::npos; }));
+    CB_CHECK(warns.clock() < std::chrono::minutes(5));
+    CB_CHECK(!is_box_over_wizard(wizard_page(3, true)));
+    CB_CHECK(!is_box_over_wizard(text_screen(3, std::nullopt)));
 });

@@ -73,6 +73,8 @@ bool is_known_question(const Picture& screen);
 // A page of Setup's wizard that takes a key: the wizard's window is the active one (its title bar navy -- not the white of a window behind a
 // box) and its Next button is enabled (black text, not the grey of a page still at work: the hardware detection).
 bool is_wizard_page_ready(const Picture& screen);
+// A box in front of Setup's wizard: the wizard's title bar white across (the window behind), as Setup's "Setup Detection Warning" leaves it.
+bool is_box_over_wizard(const Picture& screen);
 // The two screens have the same wizard heading (the big title of the page, top right of the wizard: "Windows Components").
 bool same_heading(const Picture& a, const Picture& b);
 
