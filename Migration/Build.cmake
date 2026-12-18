@@ -702,6 +702,9 @@ if(CB_ALL_TESTS)
 add_executable(cb_tests ${CB_REPO}/Shells/CodeBreaker.App/src/app/testing_main.cpp ${CB_ALL_TESTS} ${CB_MANIFEST})
 cb_apply_flags(cb_tests)
 target_compile_definitions(cb_tests PRIVATE CB_SOURCE_DIR="${CB_REPO}/src")
+# the tests' own headers (<Component>/tests/include: test images, shared test helpers), seen by the tests only
+file(GLOB CB_TEST_INCLUDES LIST_DIRECTORIES true "${CB_REPO}/*/*/tests/include")
+target_include_directories(cb_tests PRIVATE ${CB_TEST_INCLUDES})
 cb_unity(cb_tests "${CB_ALL_TESTS}")
 # The test files themselves are compiled without optimization: the code they test is in the area libraries (/O2); a test body
 # runs once, and the optimizer is most of what compiling it costs.
@@ -819,6 +822,7 @@ foreach(lib IN LISTS CB_AREAS_FOR_AREA_TESTS)
     continue()
   endif()
   add_executable(cb_tests_${area} EXCLUDE_FROM_ALL ${CB_REPO}/Shells/CodeBreaker.App/src/app/testing_main.cpp ${area_tests} ${CB_MANIFEST})
+  target_include_directories(cb_tests_${area} PRIVATE ${CB_TEST_INCLUDES})
   cb_apply_flags(cb_tests_${area})
   target_compile_definitions(cb_tests_${area} PRIVATE CB_SOURCE_DIR="${CB_REPO}/src")
   target_link_libraries(cb_tests_${area} PRIVATE ${lib} cb_decompile cb_core)   # (cb_decompile: testing_main installs the Capstone API's provider)
