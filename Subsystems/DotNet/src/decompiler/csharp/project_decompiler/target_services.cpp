@@ -6,7 +6,7 @@
 #include <vector>
 
 #include "dotnet/decompiler/metadata/universal_assembly_resolver.hpp"
-#include "dotnet/decompiler/util/platform.hpp"
+#include "dotnet/decompiler/bcl/platform.hpp"
 
 namespace cb::dotnet::decompiler::csharp::project_decompiler::target_services {
 

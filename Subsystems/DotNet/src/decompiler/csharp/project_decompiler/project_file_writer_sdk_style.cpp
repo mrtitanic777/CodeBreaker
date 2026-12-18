@@ -4,8 +4,8 @@
 #include <unordered_set>
 
 #include "dotnet/decompiler/csharp/project_decompiler/target_services.hpp"
-#include "dotnet/decompiler/util/dotnet_path.hpp"
-#include "dotnet/decompiler/util/file_utility.hpp"
+#include "dotnet/decompiler/bcl/dotnet_path.hpp"
+#include "dotnet/decompiler/bcl/file_utility.hpp"
 
 namespace cb::dotnet::decompiler::csharp::project_decompiler {
 

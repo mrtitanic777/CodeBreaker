@@ -14,8 +14,8 @@
 #include "core/env.hpp"
 #include "core/fs.hpp"
 #include "dotnet/decompiler/metadata/universal_assembly_resolver.hpp"
-#include "dotnet/decompiler/util/dotnet_path.hpp"
-#include "dotnet/decompiler/util/platform.hpp"
+#include "dotnet/decompiler/bcl/dotnet_path.hpp"
+#include "dotnet/decompiler/bcl/platform.hpp"
 
 namespace cb::dotnet::decompiler::documentation {
 

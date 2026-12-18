@@ -7,8 +7,8 @@
 
 #include "dotnet/decompiler/il/instruction_output_extensions.hpp"
 #include "dotnet/decompiler/metadata/il_opcodes.hpp"
-#include "dotnet/decompiler/util/char_info.hpp"
-#include "dotnet/decompiler/util/number_format.hpp"
+#include "dotnet/decompiler/bcl/char_info.hpp"
+#include "dotnet/decompiler/bcl/number_format.hpp"
 
 namespace cb::dotnet::decompiler::disassembler {
 namespace {

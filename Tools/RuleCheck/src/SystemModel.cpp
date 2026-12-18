@@ -9,17 +9,28 @@
 #include <string_view>
 
 namespace RuleCheck {
+
+std::string PathText(const std::filesystem::path& path) {
+    const std::u8string text = path.u8string();
+    return std::string(text.begin(), text.end());
+}
+
+std::string GenericPathText(const std::filesystem::path& path) {
+    const std::u8string text = path.generic_u8string();
+    return std::string(text.begin(), text.end());
+}
+
 namespace fs = std::filesystem;
 
 namespace {
 
 bool IsSourceFile(const fs::path& path) {
-    std::string extension = path.extension().string();
+    std::string extension = PathText(path.extension());
     return extension == ".c" || extension == ".cpp" || extension == ".h" || extension == ".hpp" || extension == ".inc";
 }
 
 std::string RelativeText(const fs::path& path, const fs::path& base) {
-    return path.lexically_relative(base).generic_string();
+    return GenericPathText(path.lexically_relative(base));
 }
 
 bool ReadStringMember(const JsonValue& json, const char* name, std::string& out) {
@@ -229,7 +240,7 @@ SystemModel LoadSystem(const fs::path& root, Report& report) {
     std::stable_sort(model.components.begin(), model.components.end(),
                      [&](const ComponentModel& a, const ComponentModel& b) { return rank(a) < rank(b); });
     for (const fs::path& folder : SortedSubfolders(root / "ThirdParty")) {
-        model.thirdParty.push_back(folder.filename().string());
+        model.thirdParty.push_back(PathText(folder.filename()));
     }
     return model;
 }

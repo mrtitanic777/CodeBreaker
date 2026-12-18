@@ -10,8 +10,8 @@
 #include "core/testing.hpp"
 #include "dotnet/decompiler/disassembler/disassembler_helpers.hpp"
 #include "dotnet/decompiler/metadata/metadata_file.hpp"
-#include "dotnet/decompiler/util/char_info.hpp"
-#include "dotnet/decompiler/util/number_format.hpp"
+#include "dotnet/decompiler/bcl/char_info.hpp"
+#include "dotnet/decompiler/bcl/number_format.hpp"
 
 namespace cb::dotnet::decompiler {
 namespace {

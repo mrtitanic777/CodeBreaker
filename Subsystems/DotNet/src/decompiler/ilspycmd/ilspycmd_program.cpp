@@ -36,12 +36,12 @@
 #include "dotnet/decompiler/typesystem/decompiler_type_system.hpp"
 #include "dotnet/decompiler/typesystem/reflection_helper.hpp"
 #include "dotnet/decompiler/typesystem/type_system_extensions.hpp"
-#include "dotnet/decompiler/util/char_info.hpp"
-#include "dotnet/decompiler/util/dotnet_path.hpp"
-#include "dotnet/decompiler/util/number_format.hpp"
-#include "dotnet/decompiler/util/platform.hpp"
-#include "dotnet/decompiler/util/text_writer.hpp"
-#include "dotnet/decompiler/util/xml_linq.hpp"
+#include "dotnet/decompiler/bcl/char_info.hpp"
+#include "dotnet/decompiler/bcl/dotnet_path.hpp"
+#include "dotnet/decompiler/bcl/number_format.hpp"
+#include "dotnet/decompiler/bcl/platform.hpp"
+#include "dotnet/decompiler/bcl/text_writer.hpp"
+#include "dotnet/decompiler/bcl/xml_linq.hpp"
 #include "dotnet/metadata/type_name.hpp"
 
 namespace cb::dotnet::decompiler::ilspycmd {

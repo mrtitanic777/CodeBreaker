@@ -14,7 +14,7 @@
 #include "dotnet/decompiler/typesystem/type_system.hpp"
 #include "dotnet/decompiler/typesystem/type_system_extensions.hpp"
 #include "dotnet/decompiler/typesystem/types.hpp"
-#include "dotnet/decompiler/util/tree_traversal.hpp"
+#include "dotnet/decompiler/bcl/tree_traversal.hpp"
 
 #include "dotnet/decompiler/il/transforms/high_level_loop_transform.hpp"
 #include "dotnet/decompiler/il/transforms/switch_on_string_transform.hpp"

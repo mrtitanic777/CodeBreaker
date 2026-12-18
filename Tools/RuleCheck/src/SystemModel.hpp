@@ -11,6 +11,12 @@
 
 namespace RuleCheck {
 
+// A path as UTF-8 text. path::string() converts to the ANSI code page and throws on a name it cannot hold
+// (test data named in Japanese); every path RuleCheck prints or compares goes through these.
+std::string PathText(const std::filesystem::path& path);
+std::string GenericPathText(const std::filesystem::path& path);
+
+
 struct ExportEntry {
     std::string name;
     int ordinal = 0;  // 0 for a static library's exports, which have none

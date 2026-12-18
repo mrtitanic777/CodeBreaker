@@ -16,7 +16,7 @@
 #include "dotnet/decompiler/typesystem/tuple_type.hpp"
 #include "dotnet/decompiler/typesystem/type_system.hpp"
 #include "dotnet/decompiler/typesystem/type_system_extensions.hpp"
-#include "dotnet/decompiler/util/char_info.hpp"
+#include "dotnet/decompiler/bcl/char_info.hpp"
 
 namespace cb::dotnet::decompiler::il {
 

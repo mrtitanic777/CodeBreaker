@@ -49,9 +49,9 @@
 #include "dotnet/decompiler/metadata/assembly_reference_classifier.hpp"
 #include "dotnet/decompiler/metadata/resource.hpp"
 #include "dotnet/decompiler/solution/project_id.hpp"
-#include "dotnet/decompiler/util/cancellation.hpp"
-#include "dotnet/decompiler/util/platform.hpp"
-#include "dotnet/decompiler/util/text_writer.hpp"
+#include "dotnet/decompiler/bcl/cancellation.hpp"
+#include "dotnet/decompiler/bcl/platform.hpp"
+#include "dotnet/decompiler/bcl/text_writer.hpp"
 
 namespace cb::dotnet::decompiler::csharp::project_decompiler {
 

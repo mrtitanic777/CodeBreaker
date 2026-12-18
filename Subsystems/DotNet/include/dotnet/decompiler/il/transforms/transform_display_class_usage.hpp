@@ -23,7 +23,7 @@
 
 #include "dotnet/decompiler/il/il_visitor.hpp"
 #include "dotnet/decompiler/il/transforms/il_transform.hpp"
-#include "dotnet/decompiler/util/insertion_ordered_map.hpp"
+#include "dotnet/decompiler/bcl/insertion_ordered_map.hpp"
 
 namespace cb::dotnet::decompiler::typesystem {
 class ITypeDefinition;

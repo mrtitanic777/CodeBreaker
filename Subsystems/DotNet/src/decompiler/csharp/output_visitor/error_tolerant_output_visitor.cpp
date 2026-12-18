@@ -9,7 +9,7 @@
 
 #include "dotnet/decompiler/csharp/csharp_decompiler.hpp"
 #include "dotnet/decompiler/csharp/syntax/syntax.hpp"
-#include "dotnet/decompiler/util/cancellation.hpp"
+#include "dotnet/decompiler/bcl/cancellation.hpp"
 
 namespace cb::dotnet::decompiler::csharp::output_visitor {
 

@@ -11,7 +11,7 @@
 #include "dotnet/decompiler/typesystem/specialized_member.hpp"
 #include "dotnet/decompiler/typesystem/type_system_extensions.hpp"
 #include "dotnet/decompiler/typesystem/types.hpp"
-#include "dotnet/decompiler/util/decimal.hpp"
+#include "dotnet/decompiler/bcl/decimal.hpp"
 
 namespace cb::dotnet::decompiler::csharp::resolver {
 

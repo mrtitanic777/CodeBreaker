@@ -17,8 +17,8 @@
 #include <unordered_set>
 
 #include "dotnet/decompiler/flow_analysis/data_flow_visitor.hpp"
-#include "dotnet/decompiler/util/bit_set.hpp"
-#include "dotnet/decompiler/util/cancellation.hpp"
+#include "dotnet/decompiler/bcl/bit_set.hpp"
+#include "dotnet/decompiler/bcl/cancellation.hpp"
 
 namespace cb::dotnet::decompiler::flow_analysis {
 

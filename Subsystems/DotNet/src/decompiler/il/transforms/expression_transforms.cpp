@@ -19,7 +19,7 @@
 #include "dotnet/decompiler/typesystem/type_system.hpp"
 #include "dotnet/decompiler/typesystem/type_system_extensions.hpp"
 #include "dotnet/decompiler/typesystem/type_utils.hpp"
-#include "dotnet/decompiler/util/decimal.hpp"
+#include "dotnet/decompiler/bcl/decimal.hpp"
 
 // The transforms of other files that ExpressionTransforms calls into: used where their headers exist.
 #include "dotnet/decompiler/il/transforms/nullable_lifting_transform.hpp"

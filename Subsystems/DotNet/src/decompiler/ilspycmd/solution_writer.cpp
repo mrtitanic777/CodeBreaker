@@ -6,8 +6,8 @@
 #include <set>
 
 #include "core/error.hpp"
-#include "dotnet/decompiler/util/dotnet_path.hpp"
-#include "dotnet/decompiler/util/text_writer.hpp"
+#include "dotnet/decompiler/bcl/dotnet_path.hpp"
+#include "dotnet/decompiler/bcl/text_writer.hpp"
 
 namespace cb::dotnet::decompiler::ilspycmd {
 namespace {

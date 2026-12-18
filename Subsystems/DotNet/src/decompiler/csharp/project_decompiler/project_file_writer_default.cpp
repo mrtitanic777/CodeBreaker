@@ -4,10 +4,10 @@
 
 #include "dotnet/decompiler/csharp/project_decompiler/target_services.hpp"
 #include "dotnet/decompiler/solution/project_id.hpp"
-#include "dotnet/decompiler/util/culture_compare.hpp"
-#include "dotnet/decompiler/util/dotnet_path.hpp"
-#include "dotnet/decompiler/util/platform.hpp"
-#include "dotnet/decompiler/util/xml_text_writer.hpp"
+#include "dotnet/decompiler/bcl/culture_compare.hpp"
+#include "dotnet/decompiler/bcl/dotnet_path.hpp"
+#include "dotnet/decompiler/bcl/platform.hpp"
+#include "dotnet/decompiler/bcl/xml_text_writer.hpp"
 
 namespace cb::dotnet::decompiler::csharp::project_decompiler {
 

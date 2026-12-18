@@ -16,7 +16,7 @@
 #include <vector>
 
 #include "dotnet/decompiler/il/instructions.hpp"
-#include "dotnet/decompiler/util/cancellation.hpp"
+#include "dotnet/decompiler/bcl/cancellation.hpp"
 #include "dotnet/metadata/pe_reader.hpp"
 
 namespace cb::dotnet::decompiler::typesystem {

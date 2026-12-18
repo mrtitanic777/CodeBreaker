@@ -21,7 +21,7 @@
 
 #include "dotnet/decompiler/il/il_visitor.hpp"
 #include "dotnet/decompiler/il/transforms/il_transform.hpp"
-#include "dotnet/decompiler/util/cancellation.hpp"
+#include "dotnet/decompiler/bcl/cancellation.hpp"
 
 namespace cb::dotnet::decompiler::il::control_flow {
 

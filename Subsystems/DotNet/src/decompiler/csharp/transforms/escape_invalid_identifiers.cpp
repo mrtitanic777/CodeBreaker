@@ -8,7 +8,7 @@
 #include "dotnet/decompiler/csharp/transforms/transform_context.hpp"
 #include "dotnet/decompiler/semantics/type_resolve_result.hpp"
 #include "dotnet/decompiler/typesystem/known_attributes.hpp"
-#include "dotnet/decompiler/util/char_info.hpp"
+#include "dotnet/decompiler/bcl/char_info.hpp"
 
 namespace cb::dotnet::decompiler::csharp::transforms {
 

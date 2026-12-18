@@ -9,7 +9,7 @@
 
 #include <string>
 
-#include "dotnet/decompiler/util/guid.hpp"
+#include "dotnet/decompiler/bcl/guid.hpp"
 
 namespace cb::dotnet::decompiler::solution {
 

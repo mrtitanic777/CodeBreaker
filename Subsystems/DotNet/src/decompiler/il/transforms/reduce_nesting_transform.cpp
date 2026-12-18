@@ -10,7 +10,7 @@
 #include "dotnet/decompiler/il/control_flow/control_flow_graph.hpp"
 #include "dotnet/decompiler/il/il_instruction_extensions.hpp"
 #include "dotnet/decompiler/il/patterns.hpp"
-#include "dotnet/decompiler/util/tree_traversal.hpp"
+#include "dotnet/decompiler/bcl/tree_traversal.hpp"
 
 namespace cb::dotnet::decompiler::il::transforms {
 

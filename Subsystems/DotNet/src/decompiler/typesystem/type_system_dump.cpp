@@ -7,8 +7,8 @@
 #include "dotnet/decompiler/typesystem/fake_member.hpp"
 #include "dotnet/decompiler/typesystem/specialized_member.hpp"
 #include "dotnet/decompiler/typesystem/tuple_type.hpp"
-#include "dotnet/decompiler/util/char_info.hpp"
-#include "dotnet/decompiler/util/number_format.hpp"
+#include "dotnet/decompiler/bcl/char_info.hpp"
+#include "dotnet/decompiler/bcl/number_format.hpp"
 
 namespace cb::dotnet::decompiler::typesystem {
 namespace {

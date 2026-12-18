@@ -15,7 +15,7 @@
 #include "dotnet/decompiler/typesystem/known_attributes.hpp"
 #include "dotnet/decompiler/typesystem/type_system_extensions.hpp"
 #include "dotnet/decompiler/typesystem/types.hpp"
-#include "dotnet/decompiler/util/char_info.hpp"
+#include "dotnet/decompiler/bcl/char_info.hpp"
 
 namespace cb::dotnet::decompiler::csharp {
 

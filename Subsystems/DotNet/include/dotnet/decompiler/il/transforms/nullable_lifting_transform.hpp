@@ -21,7 +21,7 @@
 #include <vector>
 
 #include "dotnet/decompiler/il/transforms/il_transform.hpp"
-#include "dotnet/decompiler/util/bit_set.hpp"
+#include "dotnet/decompiler/bcl/bit_set.hpp"
 
 namespace cb::dotnet::decompiler::il::transforms {
 

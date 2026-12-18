@@ -10,7 +10,7 @@
 #include <vector>
 
 #include "dotnet/decompiler/metadata/il_opcodes.hpp"
-#include "dotnet/decompiler/util/bit_set.hpp"
+#include "dotnet/decompiler/bcl/bit_set.hpp"
 #include "dotnet/metadata/metadata_reader.hpp"
 
 namespace cb::dotnet::decompiler::disassembler {

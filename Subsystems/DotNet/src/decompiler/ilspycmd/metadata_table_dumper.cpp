@@ -14,8 +14,8 @@
 #include "dotnet/decompiler/ilspycmd/dotnet_enum.hpp"
 #include "dotnet/decompiler/metadata/metadata_extensions.hpp"
 #include "dotnet/decompiler/metadata/metadata_file.hpp"
-#include "dotnet/decompiler/util/char_info.hpp"
-#include "dotnet/decompiler/util/dotnet_path.hpp"
+#include "dotnet/decompiler/bcl/char_info.hpp"
+#include "dotnet/decompiler/bcl/dotnet_path.hpp"
 
 namespace cb::dotnet::decompiler::ilspycmd {
 namespace {

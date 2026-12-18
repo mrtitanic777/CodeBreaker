@@ -8,7 +8,7 @@
 #include "dotnet/decompiler/typesystem/type_system.hpp"
 #include "dotnet/decompiler/typesystem/type_system_extensions.hpp"
 #include "dotnet/decompiler/typesystem/types.hpp"
-#include "dotnet/decompiler/util/union_find.hpp"
+#include "dotnet/decompiler/bcl/union_find.hpp"
 
 namespace cb::dotnet::decompiler::il::transforms {
 

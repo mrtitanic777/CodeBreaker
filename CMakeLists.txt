@@ -44,7 +44,4 @@ option(CB_MIGRATED "Build the components migrated from CodeBreaker's src/" OFF)
 if(CB_MIGRATED AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Migration/Components.cmake")
   include(Migration/Components.cmake)
   add_subdirectory(Migration)
-  # the format drivers read with the migrated readers (Formats.Windows), so they come with them
-  add_subdirectory(Drivers/Formats.NE)
-  add_subdirectory(Drivers/Formats.PE)
 endif()

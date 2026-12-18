@@ -26,7 +26,7 @@
 
 #include "dotnet/decompiler/il/transforms/il_transform.hpp"
 #include "dotnet/decompiler/metadata/metadata_file.hpp"
-#include "dotnet/decompiler/util/insertion_ordered_map.hpp"
+#include "dotnet/decompiler/bcl/insertion_ordered_map.hpp"
 
 namespace cb::dotnet::decompiler::typesystem {
 class ITypeDefinition;

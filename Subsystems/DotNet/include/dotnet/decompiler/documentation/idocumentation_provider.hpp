@@ -12,7 +12,7 @@
 #include <string>
 
 #include "dotnet/decompiler/typesystem/type_system.hpp"
-#include "dotnet/decompiler/util/xml_text_reader.hpp"
+#include "dotnet/decompiler/bcl/xml_text_reader.hpp"
 
 namespace cb::dotnet::decompiler::documentation {
 

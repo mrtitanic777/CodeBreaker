@@ -8,8 +8,8 @@
 
 #include "dotnet/decompiler/disassembler/disassembler_signature_type_provider.hpp"
 #include "dotnet/decompiler/disassembler/il_structure.hpp"
-#include "dotnet/decompiler/util/bit_set.hpp"
-#include "dotnet/decompiler/util/cancellation.hpp"
+#include "dotnet/decompiler/bcl/bit_set.hpp"
+#include "dotnet/decompiler/bcl/cancellation.hpp"
 #include "dotnet/metadata/il_opcode.hpp"
 
 namespace cb::dotnet::decompiler::disassembler {

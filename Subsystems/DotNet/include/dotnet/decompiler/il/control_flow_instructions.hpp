@@ -37,7 +37,7 @@
 #include "dotnet/decompiler/il/il_variable.hpp"
 #include "dotnet/decompiler/il/instructions_base.hpp"
 #include "dotnet/decompiler/typesystem/type_provider.hpp"
-#include "dotnet/decompiler/util/long_set.hpp"
+#include "dotnet/decompiler/bcl/long_set.hpp"
 
 namespace cb::dotnet::decompiler::typesystem {
 class IParameter;

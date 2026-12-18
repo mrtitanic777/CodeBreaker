@@ -27,7 +27,7 @@ int main(int argumentCount, char** arguments) {
         }
     }
     if (!fs::is_regular_file(root / "RULES.md")) {
-        std::cerr << "RuleCheck: " << root.string() << " is not CodeBreakerV2's root (no RULES.md)\n";
+        std::cerr << "RuleCheck: " << RuleCheck::PathText(root) << " is not CodeBreakerV2's root (no RULES.md)\n";
         return 2;
     }
 

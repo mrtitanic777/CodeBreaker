@@ -49,8 +49,8 @@
 #include "dotnet/decompiler/typesystem/compilation.hpp"
 #include "dotnet/decompiler/typesystem/decompiler_type_system.hpp"
 #include "dotnet/decompiler/typesystem/known_attributes.hpp"
-#include "dotnet/decompiler/util/cancellation.hpp"
-#include "dotnet/decompiler/util/insertion_ordered_map.hpp"
+#include "dotnet/decompiler/bcl/cancellation.hpp"
+#include "dotnet/decompiler/bcl/insertion_ordered_map.hpp"
 
 namespace cb::dotnet::decompiler {
 class DecompilerSettings;

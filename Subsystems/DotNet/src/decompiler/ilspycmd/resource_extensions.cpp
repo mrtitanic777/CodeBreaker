@@ -5,7 +5,7 @@
 #include <optional>
 
 #include "dotnet/decompiler/metadata/resource.hpp"
-#include "dotnet/decompiler/util/platform.hpp"
+#include "dotnet/decompiler/bcl/platform.hpp"
 #include "dotnet/metadata/blob_reader.hpp"
 
 namespace cb::dotnet::decompiler::ilspycmd {

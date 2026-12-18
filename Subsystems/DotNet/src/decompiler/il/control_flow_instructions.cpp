@@ -16,7 +16,7 @@
 #include "dotnet/decompiler/il/semantic_helper.hpp"
 #include "dotnet/decompiler/typesystem/type_system.hpp"
 #include "dotnet/decompiler/typesystem/type_system_extensions.hpp"
-#include "dotnet/decompiler/util/bit_set.hpp"
+#include "dotnet/decompiler/bcl/bit_set.hpp"
 
 namespace cb::dotnet::decompiler::il {
 

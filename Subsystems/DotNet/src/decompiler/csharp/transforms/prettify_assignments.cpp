@@ -11,7 +11,7 @@
 #include "dotnet/decompiler/typesystem/decompiler_type_system.hpp"
 #include "dotnet/decompiler/typesystem/type_system_extensions.hpp"
 #include "dotnet/decompiler/typesystem/type_utils.hpp"
-#include "dotnet/decompiler/util/csharp_primitive_cast.hpp"
+#include "dotnet/decompiler/bcl/csharp_primitive_cast.hpp"
 
 namespace cb::dotnet::decompiler::csharp::transforms {
 

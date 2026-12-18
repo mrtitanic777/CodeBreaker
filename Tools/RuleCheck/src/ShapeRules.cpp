@@ -52,7 +52,7 @@ bool IsMigratedSource(const SystemModel& model, const fs::path& folder) {
 
 void CheckTopLevelFolders(const SystemModel& model, Report& report) {
     for (const fs::directory_entry& entry : fs::directory_iterator(model.root)) {
-        std::string name = entry.path().filename().string();
+        std::string name = PathText(entry.path().filename());
         if (!entry.is_directory() || IsPlainRootFolder(name) || name[0] == '.') {
             continue;
         }
@@ -66,17 +66,19 @@ void CheckTopLevelFolders(const SystemModel& model, Report& report) {
 void CheckCatchAllFolders(const SystemModel& model, Report& report) {
     auto iterator = fs::recursive_directory_iterator(model.root);
     for (auto entry = fs::begin(iterator); entry != fs::end(iterator); ++entry) {
-        std::string name = entry->path().filename().string();
+        std::string name = PathText(entry->path().filename());
         if (!entry->is_directory()) {
             continue;
         }
-        if (name == "build" || name == "ThirdParty" || name[0] == '.' || IsMigratedSource(model, entry->path()) ||
+        // (test inputs keep the names of the programs they copy: a Gradle wrapper's org/gradle/util)
+        if (name == "build" || name == "ThirdParty" || name[0] == '.' || name == "testdata" || name == "test_data" ||
+            IsMigratedSource(model, entry->path()) ||
             (entry.depth() == 0 && IsDataRootFolder(name))) {
             entry.disable_recursion_pending();
             continue;
         }
         if (IsCatchAllName(name)) {
-            report.Add(1, entry->path().lexically_relative(model.root).generic_string(), 0,
+            report.Add(1, GenericPathText(entry->path().lexically_relative(model.root)), 0,
                        "a catch-all folder name: name the folder for what it holds");
         }
     }
@@ -110,7 +112,7 @@ void CheckBuildFile(const SystemModel& model, const ComponentModel& component, R
 void CheckManifestValues(const ComponentModel& component, Report& report) {
     const ComponentManifest& manifest = component.manifest;
     const std::string path = manifest.folder + "/component.json";
-    std::string folderName = fs::path(manifest.folder).filename().string();
+    std::string folderName = PathText(fs::path(manifest.folder).filename());
     if (manifest.name != folderName) {
         report.Add(1, path, 0, "name '" + manifest.name + "' is not the folder's name '" + folderName + "'");
     }
@@ -170,7 +172,7 @@ void CheckComponentShape(const SystemModel& model, const ComponentModel& compone
 void CheckFileName(const ComponentModel& component, const ScannedSource& source, Report& report) {
     static const std::array<const char*, 13> banned = {"Util", "Utils", "Misc", "Mgr",    "Impl",    "Tmp",  "Temp",
                                                        "Ctx",  "Cfg",   "Buf",  "Helper", "Helpers", "Stuff"};
-    std::string stem = fs::path(source.relativePath).stem().string();
+    std::string stem = PathText(fs::path(source.relativePath).stem());
     const std::string path = component.manifest.folder + "/" + source.relativePath;
     if (stem.empty() || !std::isupper(static_cast<unsigned char>(stem[0])) ||
         !std::all_of(stem.begin(), stem.end(), [](unsigned char c) { return std::isalnum(c) != 0; })) {
@@ -204,7 +206,7 @@ void CheckThirdParty(const SystemModel& model, Report& report) {
         const fs::path folder = model.root / "ThirdParty" / name;
         bool hasLicense = false;
         for (const fs::directory_entry& entry : fs::directory_iterator(folder)) {
-            std::string file = entry.path().filename().string();
+            std::string file = PathText(entry.path().filename());
             hasLicense = hasLicense || file.rfind("LICENSE", 0) == 0 || file.rfind("COPYING", 0) == 0;
         }
         if (!hasLicense || !fs::is_regular_file(folder / "VERSION")) {

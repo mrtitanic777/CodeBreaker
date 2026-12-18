@@ -33,8 +33,8 @@
 #include "dotnet/decompiler/typesystem/type_system_extensions.hpp"
 #include "dotnet/decompiler/typesystem/type_utils.hpp"
 #include "dotnet/decompiler/typesystem/types.hpp"
-#include "dotnet/decompiler/util/char_info.hpp"
-#include "dotnet/decompiler/util/csharp_primitive_cast.hpp"
+#include "dotnet/decompiler/bcl/char_info.hpp"
+#include "dotnet/decompiler/bcl/csharp_primitive_cast.hpp"
 
 namespace cb::dotnet::decompiler::csharp::resolver {
 

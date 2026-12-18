@@ -19,7 +19,7 @@
 #pragma once
 
 #include "dotnet/decompiler/typesystem/type_system.hpp"
-#include "dotnet/decompiler/util/cancellation.hpp"
+#include "dotnet/decompiler/bcl/cancellation.hpp"
 
 namespace cb::dotnet::decompiler {
 class DecompileRun;

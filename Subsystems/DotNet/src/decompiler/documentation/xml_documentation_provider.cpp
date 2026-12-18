@@ -9,9 +9,9 @@
 #include "core/fs.hpp"
 #include "dotnet/decompiler/documentation/id_string_provider.hpp"
 #include "dotnet/decompiler/documentation/xml_doc_loader.hpp"
-#include "dotnet/decompiler/util/dotnet_path.hpp"
-#include "dotnet/decompiler/util/resources_file.hpp"
-#include "dotnet/decompiler/util/xml_text_reader.hpp"
+#include "dotnet/decompiler/bcl/dotnet_path.hpp"
+#include "dotnet/decompiler/bcl/resources_file.hpp"
+#include "dotnet/decompiler/bcl/xml_text_reader.hpp"
 
 namespace cb::dotnet::decompiler::documentation {
 

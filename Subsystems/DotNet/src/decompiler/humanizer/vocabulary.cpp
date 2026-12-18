@@ -1,7 +1,7 @@
 // dotnet/decompiler/humanizer/vocabulary.cpp -- see vocabulary.hpp.
 #include "dotnet/decompiler/humanizer/vocabulary.hpp"
 
-#include "dotnet/decompiler/util/char_info.hpp"
+#include "dotnet/decompiler/bcl/char_info.hpp"
 
 namespace cb::dotnet::decompiler::humanizer {
 

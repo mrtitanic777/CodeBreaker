@@ -9,7 +9,7 @@
 #include "dotnet/decompiler/metadata/custom_attribute_decoder.hpp"
 #include "dotnet/decompiler/metadata/metadata_extensions.hpp"
 #include "dotnet/decompiler/srm_extensions.hpp"
-#include "dotnet/decompiler/util/char_info.hpp"
+#include "dotnet/decompiler/bcl/char_info.hpp"
 #include "dotnet/metadata/custom_attribute_decoder.hpp"
 
 namespace cb::dotnet::decompiler::disassembler {

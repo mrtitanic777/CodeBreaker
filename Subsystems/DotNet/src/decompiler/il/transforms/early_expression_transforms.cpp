@@ -9,7 +9,7 @@
 #include "dotnet/decompiler/typesystem/type_system.hpp"
 #include "dotnet/decompiler/typesystem/type_system_extensions.hpp"
 #include "dotnet/decompiler/typesystem/type_utils.hpp"
-#include "dotnet/decompiler/util/decimal.hpp"
+#include "dotnet/decompiler/bcl/decimal.hpp"
 
 namespace cb::dotnet::decompiler::il::transforms {
 

@@ -1,16 +1,23 @@
 {
   "name": "Formats.Windows",
-  "kind": "lib",
+  "kind": "dll",
   "layer": "driver",
-  "prefix": "",
-  "description": "Windows and DOS programs: PE, NE, LE/LX and VxD, MZ and its packers (EXEPACK, PKLITE, UPX), OMF, resources.",
+  "prefix": "CbFormatsWindows_",
+  "description": "The Windows family driver: Windows and DOS programs. Formats.Windows.dll answers Core's requests for PE and NE files (more of the family to follow); its readers (PE, NE, LE/LX and VxD, MZ and its packers EXEPACK, PKLITE and UPX, OMF, resources) are also the migrated C++ readers the rest of CodeBreaker calls.",
   "dependencies": [
+    "Core.dll",
+    "Platform.dll",
     "Formats.lib",
     "Runtime.lib",
     "Core.Base.lib",
     "Core.Knowledge.lib"
   ],
-  "exports": [],
+  "exports": [
+    {
+      "name": "CbFormatsWindows_DriverEntry",
+      "ordinal": 1
+    }
+  ],
   "migrated": {
     "from": [
       "src/formats"

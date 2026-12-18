@@ -11,7 +11,7 @@
 #include "dotnet/decompiler/semantics/type_resolve_result.hpp"
 #include "dotnet/decompiler/semantics/unknown_member_resolve_result.hpp"
 #include "dotnet/decompiler/typesystem/inheritance_helper.hpp"
-#include "dotnet/decompiler/util/insertion_ordered_map.hpp"
+#include "dotnet/decompiler/bcl/insertion_ordered_map.hpp"
 #include "dotnet/decompiler/typesystem/type_system_extensions.hpp"
 #include "dotnet/decompiler/typesystem/types.hpp"
 

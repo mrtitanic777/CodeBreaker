@@ -16,7 +16,7 @@
 #include <vector>
 
 #include "dotnet/decompiler/csharp/project_decompiler/i_project_file_writer.hpp"
-#include "dotnet/decompiler/util/xml_text_writer.hpp"
+#include "dotnet/decompiler/bcl/xml_text_writer.hpp"
 
 namespace cb::dotnet::decompiler::csharp::project_decompiler {
 

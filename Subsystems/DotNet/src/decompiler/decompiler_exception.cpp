@@ -3,7 +3,7 @@
 #include <format>
 #include <typeinfo>
 
-#include "dotnet/decompiler/util/dotnet_path.hpp"
+#include "dotnet/decompiler/bcl/dotnet_path.hpp"
 
 namespace cb::dotnet::decompiler {
 

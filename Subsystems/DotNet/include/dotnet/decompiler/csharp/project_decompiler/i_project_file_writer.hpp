@@ -15,7 +15,7 @@
 #include "dotnet/decompiler/csharp/project_decompiler/project_item_info.hpp"
 #include "dotnet/decompiler/decompiler_settings.hpp"
 #include "dotnet/decompiler/metadata/metadata_file.hpp"
-#include "dotnet/decompiler/util/text_writer.hpp"
+#include "dotnet/decompiler/bcl/text_writer.hpp"
 
 namespace cb::dotnet::decompiler::csharp::project_decompiler {
 

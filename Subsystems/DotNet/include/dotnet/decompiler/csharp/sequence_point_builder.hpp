@@ -29,7 +29,7 @@
 #include "dotnet/decompiler/csharp/syntax/text_location.hpp"
 #include "dotnet/decompiler/debug_info/sequence_point.hpp"
 #include "dotnet/decompiler/il/il_instruction.hpp"
-#include "dotnet/decompiler/util/insertion_ordered_map.hpp"
+#include "dotnet/decompiler/bcl/insertion_ordered_map.hpp"
 
 namespace cb::dotnet::decompiler::csharp {
 

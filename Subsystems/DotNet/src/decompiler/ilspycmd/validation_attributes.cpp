@@ -4,7 +4,7 @@
 #include <filesystem>
 #include <system_error>
 
-#include "dotnet/decompiler/util/dotnet_path.hpp"
+#include "dotnet/decompiler/bcl/dotnet_path.hpp"
 
 namespace cb::dotnet::decompiler::ilspycmd {
 namespace {

@@ -32,7 +32,7 @@
 
 #include "dotnet/decompiler/typesystem/full_type_name.hpp"
 #include "dotnet/decompiler/typesystem/known_type_reference.hpp"
-#include "dotnet/decompiler/util/decimal.hpp"
+#include "dotnet/decompiler/bcl/decimal.hpp"
 #include "dotnet/metadata/custom_attribute_decoder.hpp"
 #include "dotnet/metadata/handles.hpp"
 

@@ -16,7 +16,7 @@
 #include "dotnet/decompiler/ilspycmd/metadata_table_dumper.hpp"
 #include "dotnet/decompiler/ilspycmd/types_parser.hpp"
 #include "dotnet/decompiler/metadata/universal_assembly_resolver.hpp"
-#include "dotnet/decompiler/util/dotnet_path.hpp"
+#include "dotnet/decompiler/bcl/dotnet_path.hpp"
 
 namespace cb::dotnet::decompiler::ilspycmd {
 namespace {

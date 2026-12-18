@@ -4,7 +4,7 @@
 #include <array>
 #include <utility>
 
-#include "dotnet/decompiler/util/platform.hpp"
+#include "dotnet/decompiler/bcl/platform.hpp"
 
 namespace cb::dotnet::decompiler::ilspycmd {
 

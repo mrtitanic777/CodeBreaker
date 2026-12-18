@@ -7,7 +7,7 @@
 
 #include "core/testing.hpp"
 #include "dotnet/decompiler/metadata/universal_assembly_resolver.hpp"
-#include "dotnet/decompiler/util/decimal.hpp"
+#include "dotnet/decompiler/bcl/decimal.hpp"
 #include "dotnet/metadata/type_name.hpp"
 
 namespace cb::dotnet::decompiler {

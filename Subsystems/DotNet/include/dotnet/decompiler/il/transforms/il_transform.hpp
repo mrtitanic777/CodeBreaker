@@ -18,7 +18,7 @@
 #include <vector>
 
 #include "dotnet/decompiler/il/instructions.hpp"
-#include "dotnet/decompiler/util/cancellation.hpp"
+#include "dotnet/decompiler/bcl/cancellation.hpp"
 
 namespace cb::dotnet::decompiler {
 class DecompilerSettings;

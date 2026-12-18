@@ -4,7 +4,7 @@
 #include <algorithm>
 
 #include "dotnet/decompiler/disassembler/il_parser.hpp"
-#include "dotnet/decompiler/util/bit_set.hpp"
+#include "dotnet/decompiler/bcl/bit_set.hpp"
 
 namespace cb::dotnet::decompiler::disassembler {
 namespace {

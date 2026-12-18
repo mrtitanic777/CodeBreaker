@@ -28,8 +28,8 @@
 #include <vector>
 
 #include "dotnet/decompiler/output/text_output.hpp"
-#include "dotnet/decompiler/util/bit_set.hpp"
-#include "dotnet/decompiler/util/decimal.hpp"
+#include "dotnet/decompiler/bcl/bit_set.hpp"
+#include "dotnet/decompiler/bcl/decimal.hpp"
 
 namespace cb::dotnet::decompiler::typesystem {
 class IType;

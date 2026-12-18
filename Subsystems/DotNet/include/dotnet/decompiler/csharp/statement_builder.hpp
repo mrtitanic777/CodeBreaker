@@ -28,7 +28,7 @@
 #include "dotnet/decompiler/il/il_visitor.hpp"
 #include "dotnet/decompiler/semantics/constant_resolve_result.hpp"
 #include "dotnet/decompiler/typesystem/type_system.hpp"
-#include "dotnet/decompiler/util/cancellation.hpp"
+#include "dotnet/decompiler/bcl/cancellation.hpp"
 
 namespace cb::dotnet::decompiler {
 class DecompilerSettings;

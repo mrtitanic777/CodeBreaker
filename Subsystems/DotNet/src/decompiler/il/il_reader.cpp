@@ -19,8 +19,8 @@
 #include "dotnet/decompiler/typesystem/task_type.hpp"
 #include "dotnet/decompiler/typesystem/type_system_extensions.hpp"
 #include "dotnet/decompiler/typesystem/types.hpp"
-#include "dotnet/decompiler/util/char_info.hpp"
-#include "dotnet/decompiler/util/union_find.hpp"
+#include "dotnet/decompiler/bcl/char_info.hpp"
+#include "dotnet/decompiler/bcl/union_find.hpp"
 #include "dotnet/metadata/il_opcode.hpp"
 #include "dotnet/metadata/metadata_reader.hpp"
 

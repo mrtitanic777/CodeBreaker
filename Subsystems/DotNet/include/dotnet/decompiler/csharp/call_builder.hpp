@@ -40,7 +40,7 @@
 #include "dotnet/decompiler/semantics/initialized_object_resolve_result.hpp"
 #include "dotnet/decompiler/typesystem/metadata_entities.hpp"
 #include "dotnet/decompiler/typesystem/type_system.hpp"
-#include "dotnet/decompiler/util/bit_set.hpp"
+#include "dotnet/decompiler/bcl/bit_set.hpp"
 
 namespace cb::dotnet::decompiler::csharp {
 

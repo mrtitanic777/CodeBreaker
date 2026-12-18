@@ -19,9 +19,9 @@
 
 #include "dotnet/decompiler/il/control_flow/symbolic_execution.hpp"
 #include "dotnet/decompiler/il/instructions.hpp"
-#include "dotnet/decompiler/util/cancellation.hpp"
-#include "dotnet/decompiler/util/long_dict.hpp"
-#include "dotnet/decompiler/util/long_set.hpp"
+#include "dotnet/decompiler/bcl/cancellation.hpp"
+#include "dotnet/decompiler/bcl/long_dict.hpp"
+#include "dotnet/decompiler/bcl/long_set.hpp"
 
 namespace cb::dotnet::decompiler::il::control_flow {
 

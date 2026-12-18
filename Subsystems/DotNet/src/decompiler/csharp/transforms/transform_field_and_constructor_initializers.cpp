@@ -28,7 +28,7 @@
 #include "dotnet/decompiler/semantics/member_resolve_result.hpp"
 #include "dotnet/decompiler/typesystem/decompiler_type_system.hpp"
 #include "dotnet/decompiler/typesystem/type_system_extensions.hpp"
-#include "dotnet/decompiler/util/decimal.hpp"
+#include "dotnet/decompiler/bcl/decimal.hpp"
 
 namespace cb::dotnet::decompiler::csharp::transforms {
 

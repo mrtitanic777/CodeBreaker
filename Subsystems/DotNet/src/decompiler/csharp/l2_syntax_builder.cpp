@@ -25,7 +25,7 @@
 #include "dotnet/decompiler/csharp/output_visitor/text_writer.hpp"
 #include "dotnet/decompiler/csharp/syntax/syntax.hpp"
 #include "dotnet/decompiler/il/il_instruction.hpp"
-#include "dotnet/decompiler/util/char_info.hpp"
+#include "dotnet/decompiler/bcl/char_info.hpp"
 
 namespace cb::dotnet::decompiler::csharp {
 

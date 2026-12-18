@@ -41,7 +41,7 @@
 #include "dotnet/decompiler/il/transforms/transform_collection_and_object_initializers.hpp"
 #include "dotnet/decompiler/semantics/initialized_object_resolve_result.hpp"
 #include "dotnet/decompiler/typesystem/decompiler_type_system.hpp"
-#include "dotnet/decompiler/util/cancellation.hpp"
+#include "dotnet/decompiler/bcl/cancellation.hpp"
 
 namespace cb::translate::ir {
 struct Node;

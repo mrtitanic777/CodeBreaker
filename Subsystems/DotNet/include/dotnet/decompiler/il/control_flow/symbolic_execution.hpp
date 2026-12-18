@@ -16,7 +16,7 @@
 #include <vector>
 
 #include "dotnet/decompiler/il/instructions.hpp"
-#include "dotnet/decompiler/util/long_set.hpp"
+#include "dotnet/decompiler/bcl/long_set.hpp"
 
 namespace cb::dotnet::decompiler::il::control_flow {
 

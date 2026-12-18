@@ -64,8 +64,8 @@
 #include "dotnet/decompiler/csharp/transforms/replace_method_calls_with_operators.hpp"
 #include "dotnet/decompiler/csharp/transforms/add_checked_blocks.hpp"
 
-#include "dotnet/decompiler/util/char_info.hpp"
-#include "dotnet/decompiler/util/csharp_primitive_cast.hpp"
+#include "dotnet/decompiler/bcl/char_info.hpp"
+#include "dotnet/decompiler/bcl/csharp_primitive_cast.hpp"
 
 namespace cb::dotnet::decompiler::csharp {
 

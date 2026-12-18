@@ -22,7 +22,7 @@
 
 #include "dotnet/decompiler/il/control_flow/switch_analysis.hpp"
 #include "dotnet/decompiler/il/transforms/il_transform.hpp"
-#include "dotnet/decompiler/util/long_set.hpp"
+#include "dotnet/decompiler/bcl/long_set.hpp"
 
 namespace cb::dotnet::decompiler::il::transforms {
 

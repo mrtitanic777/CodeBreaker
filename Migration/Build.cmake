@@ -491,6 +491,7 @@ function(cb_area dir)
   file(GLOB_RECURSE tests CONFIGURE_DEPENDS ${test_globs})
   list(FILTER sources EXCLUDE REGEX "(_test|_main)\\.cpp$")
   list(FILTER sources EXCLUDE REGEX "/testdata/")   # test inputs, not the area's code
+  list(FILTER sources EXCLUDE REGEX "/src/driver/")   # a family's driver DLL (its own CMakeLists.txt), not the area's library
   list(FILTER tests EXCLUDE REGEX "/testdata/")
   foreach(engine IN LISTS CB_ENGINE_DIRS)
     list(FILTER sources EXCLUDE REGEX "/src/${engine}/")

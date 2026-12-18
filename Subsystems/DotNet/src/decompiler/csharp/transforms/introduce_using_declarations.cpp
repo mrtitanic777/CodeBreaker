@@ -23,8 +23,8 @@
 #include "dotnet/decompiler/semantics/type_resolve_result.hpp"
 #include "dotnet/decompiler/typesystem/decompiler_type_system.hpp"
 #include "dotnet/decompiler/typesystem/type_system_extensions.hpp"
-#include "dotnet/decompiler/util/culture_compare.hpp"
-#include "dotnet/decompiler/util/insertion_ordered_map.hpp"
+#include "dotnet/decompiler/bcl/culture_compare.hpp"
+#include "dotnet/decompiler/bcl/insertion_ordered_map.hpp"
 
 namespace cb::dotnet::decompiler::csharp::transforms {
 

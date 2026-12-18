@@ -26,7 +26,7 @@
 #include <vector>
 
 #include "dotnet/decompiler/typesystem/compilation.hpp"
-#include "dotnet/decompiler/util/arithmetic_error.hpp"
+#include "dotnet/decompiler/bcl/arithmetic_error.hpp"
 #include "dotnet/decompiler/typesystem/fake_member.hpp"
 #include "dotnet/decompiler/typesystem/metadata_entities.hpp"
 

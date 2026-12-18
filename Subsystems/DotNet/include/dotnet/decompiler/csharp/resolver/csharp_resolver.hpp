@@ -41,7 +41,7 @@
 #include "dotnet/decompiler/semantics/operator_resolve_result.hpp"
 #include "dotnet/decompiler/semantics/type_resolve_result.hpp"
 #include "dotnet/decompiler/semantics/array_create_resolve_result.hpp"
-#include "dotnet/decompiler/util/insertion_ordered_map.hpp"
+#include "dotnet/decompiler/bcl/insertion_ordered_map.hpp"
 
 namespace cb::dotnet::decompiler::typesystem {
 

@@ -16,8 +16,8 @@
 
 #include "dotnet/decompiler/flow_analysis/control_flow_node.hpp"
 #include "dotnet/decompiler/il/instructions.hpp"
-#include "dotnet/decompiler/util/bit_set.hpp"
-#include "dotnet/decompiler/util/cancellation.hpp"
+#include "dotnet/decompiler/bcl/bit_set.hpp"
+#include "dotnet/decompiler/bcl/cancellation.hpp"
 
 namespace cb::dotnet::decompiler::il::control_flow {
 

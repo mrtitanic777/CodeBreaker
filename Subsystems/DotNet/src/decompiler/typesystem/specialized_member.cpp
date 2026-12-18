@@ -1,8 +1,8 @@
 // dotnet/decompiler/typesystem/specialized_member.cpp -- the specialized members.
 #include "dotnet/decompiler/typesystem/specialized_member.hpp"
 
-#include "dotnet/decompiler/util/char_info.hpp"
-#include "dotnet/decompiler/util/number_format.hpp"
+#include "dotnet/decompiler/bcl/char_info.hpp"
+#include "dotnet/decompiler/bcl/number_format.hpp"
 
 namespace cb::dotnet::decompiler::typesystem {
 namespace {

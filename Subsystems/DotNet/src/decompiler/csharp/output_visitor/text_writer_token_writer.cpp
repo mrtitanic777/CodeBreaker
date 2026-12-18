@@ -13,8 +13,8 @@
 #include "dotnet/decompiler/csharp/output_visitor/csharp_output_visitor.hpp"
 #include "dotnet/decompiler/csharp/output_visitor/insert_missing_tokens_decorator.hpp"
 #include "dotnet/decompiler/csharp/output_visitor/insert_required_spaces_decorator.hpp"
-#include "dotnet/decompiler/util/char_info.hpp"
-#include "dotnet/decompiler/util/number_format.hpp"
+#include "dotnet/decompiler/bcl/char_info.hpp"
+#include "dotnet/decompiler/bcl/number_format.hpp"
 #include "core/text.hpp"
 
 namespace cb::dotnet::decompiler::csharp::output_visitor {

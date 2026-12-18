@@ -10,7 +10,7 @@
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "dotnet/decompiler/metadata/universal_assembly_resolver.hpp"
-#include "dotnet/decompiler/util/long_set.hpp"
+#include "dotnet/decompiler/bcl/long_set.hpp"
 
 namespace cb::dotnet::decompiler {
 namespace {

@@ -5,7 +5,7 @@
 #include <array>
 #include <cstring>
 
-#include "dotnet/decompiler/util/resources_file.hpp"
+#include "dotnet/decompiler/bcl/resources_file.hpp"
 
 namespace cb::dotnet::decompiler::ilspycmd {
 namespace {

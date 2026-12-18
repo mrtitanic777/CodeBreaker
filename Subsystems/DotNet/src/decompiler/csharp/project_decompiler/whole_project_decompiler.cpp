@@ -20,11 +20,11 @@
 #include "dotnet/decompiler/instrumentation/decompiler_event_source.hpp"
 #include "dotnet/decompiler/metadata/metadata_extensions.hpp"
 #include "dotnet/decompiler/semantics/type_resolve_result.hpp"
-#include "dotnet/decompiler/util/char_info.hpp"
-#include "dotnet/decompiler/util/dotnet_path.hpp"
-#include "dotnet/decompiler/util/resources_file.hpp"
-#include "dotnet/decompiler/util/resx_resource_writer.hpp"
-#include "dotnet/decompiler/util/win32_resources.hpp"
+#include "dotnet/decompiler/bcl/char_info.hpp"
+#include "dotnet/decompiler/bcl/dotnet_path.hpp"
+#include "dotnet/decompiler/bcl/resources_file.hpp"
+#include "dotnet/decompiler/bcl/resx_resource_writer.hpp"
+#include "dotnet/decompiler/bcl/win32_resources.hpp"
 #include "dotnet/metadata/blob_reader.hpp"
 
 namespace cb::dotnet::decompiler::csharp::project_decompiler {

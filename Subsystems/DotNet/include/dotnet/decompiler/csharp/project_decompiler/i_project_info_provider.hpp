@@ -17,7 +17,7 @@
 #include "dotnet/decompiler/decompiler_settings.hpp"
 #include "dotnet/decompiler/metadata/assembly_reference_classifier.hpp"
 #include "dotnet/decompiler/metadata/assembly_references.hpp"
-#include "dotnet/decompiler/util/guid.hpp"
+#include "dotnet/decompiler/bcl/guid.hpp"
 
 namespace cb::dotnet::decompiler::csharp::project_decompiler {
 
