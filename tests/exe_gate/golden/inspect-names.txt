@@ -1,0 +1,12 @@
+exit: 0
+--- stdout
+bfea1000   sub_bfea1000                                     (none)
+bfea1057   sub_bfea1057                                     (none)
+bfea1075   thunk stub                                       runtime library: Microsoft thunk compiler: a 32-to-16-bit flat thunk
+bfea1077   thunk stub                                       runtime library: Microsoft thunk compiler: a 32-to-16-bit flat thunk
+bfea10a5   thunk stub                                       runtime library: Microsoft thunk compiler: a 32-to-16-bit flat thunk
+bfea10a7   thunk stub                                       runtime library: Microsoft thunk compiler: a 32-to-16-bit flat thunk
+bfea10bd   thunk stub                                       runtime library: Microsoft thunk compiler: a 32-to-16-bit flat thunk
+bfea10bf   thunk stub                                       runtime library: Microsoft thunk compiler: a 32-to-16-bit flat thunk
+--- files
+--- stderr (not compared)

@@ -1,0 +1,15 @@
+{
+  "name": "Xbox360",
+  "kind": "lib",
+  "layer": "subsystem",
+  "prefix": "",
+  "description": "The Xbox 360 runtime that recompiled programs link, and its system libraries (built by its own CMake files).",
+  "dependencies": [],
+  "exports": [],
+  "migrated": {
+    "from": [
+      "src/xbox360"
+    ],
+    "target": ""
+  }
+}

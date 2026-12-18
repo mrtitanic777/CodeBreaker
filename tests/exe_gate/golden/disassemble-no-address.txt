@@ -1,0 +1,5 @@
+exit: 2
+--- stdout
+--- files
+--- stderr (not compared)
+codebreaker: disassemble a module at an address or function: --at ADDR (hex, SEG:OFF, or a name `inspect --names` lists); or --cpu NAME to read its bytes raw

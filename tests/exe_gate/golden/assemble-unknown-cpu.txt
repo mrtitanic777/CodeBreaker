@@ -1,0 +1,5 @@
+exit: 2
+--- stdout
+--- files
+--- stderr (not compared)
+codebreaker: no processor is named 'no_such_cpu' (the processors: x86-16, x86-32, x86-64, masm, 6502, 65c02, huc6280, 65816, z80, sm83, m68k, m6809, mips, r4300, r5900, arm, thumb, arm9, thumb9, arm11, armv7, armv7t, a64, ppc, sh2, sh4, v810, cp1610, i8048, f8, tlcs900)

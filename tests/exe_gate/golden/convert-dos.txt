@@ -1,0 +1,24 @@
+exit: 0
+--- stdout
+  0%  Identifying the file
+  2%  Opening
+  7%  Opening: setver.exe
+  7%  Disassembling
+ 46%  Disassembling
+ 46%  Decompiling
+ 91%  Writing the source
+ 92%  Writing the source: setver.asm
+ 94%  Writing the source: setver.build.json
+ 96%  Writing the source: setver.c
+ 98%  Writing the source: setver.hdr
+ 99%  Writing the source: setver.lnk
+100%  Done
+5 files written to <work>/out/setver
+Language: Written in C (MSVC): it comes back as c.
+--- files
+setver/setver.asm 156870 f44574cf430ccec1dbda054bc862732ecab30986ee8615c664367ca47fb9353f
+setver/setver.build.json 385 c9c34619ad545e276db29c99223830894f29cd56b3617d9f47db197f583b6ac7
+setver/setver.c 81259 ade7a27241553573d82fea53ff50cf05d855e78e3f614a9725a5aec1cc64a76b
+setver/setver.hdr 2512 c8d797a016c80bab4e9e53423a6c14af69efa29b1e76fe4a032c74c8c8d7a321
+setver/setver.lnk 107 e551f9199bc13c1dbef188c7aa9976251d8cea41b4c9641dfbb56a9444508702
+--- stderr (not compared)

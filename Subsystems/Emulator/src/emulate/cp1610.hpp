@@ -1,0 +1,98 @@
+// emulate/cp1610.hpp -- the CP1610 machine a function is run on: its bus (64 K words of memory and device ranges, every access to a logged range logged), its registers and the
+// record of a run. The instructions run on CodeBreaker's one emulator (engine/pcode_cpu_cp1610: CP1600.sla and what the adapter adds); the interpreter that was here was
+// retired when the emulator matched it.
+//
+//     cp1610::Bus bus;                                         // 64 K words
+//     bus.memory(0x5000, 0x6FFF, rom_words, false);            // ROM (a write to it is dropped)
+//     bus.device(0x0000, 0x003F, read, write, true, 0x3FFF);   // a device range: every access logged, values kept to 14 bits
+//     cp1610::RunResult r = emulate::pcode_cpu::run(bus, 0x5100, {.r = {1, 2}});   // call the function as `JSR R5` would, run to its `MOVR R5,R7`
+//
+// A run starts with the registers it is given and R5 and the top of the stack holding an address nothing is at; reaching it is the end.
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <span>
+#include <string>
+#include <vector>
+
+#include "decompile/cp1610.hpp"
+#include "emulate/run_end.hpp"
+
+namespace cb::emulate::cp1610 {
+
+inline constexpr std::uint64_t kMaxSteps = 200000;
+inline constexpr std::uint16_t kReturnAddress = 0x4FF0;   // where a called function's return lands
+
+// One access to a device range of the bus.
+struct DeviceAccess {
+    enum class Kind : std::uint8_t { Read, Write };
+    Kind kind = Kind::Read;
+    std::uint16_t address = 0;
+    std::uint16_t value = 0;
+};
+
+// 64 K words of address space: memory ranges (read-only or not, kept to a width) and device ranges handed to callbacks. The first range that holds an address answers it; an address
+// outside every range reads 0 and ignores writes.
+class Bus {
+public:
+    using ReadFn = std::function<std::uint16_t(std::uint16_t address)>;
+    using WriteFn = std::function<void(std::uint16_t address, std::uint16_t value)>;
+
+    // Addresses lo..hi are memory, starting as `initial` (zero padded); a write keeps `mask`'s bits only. With `logged`, every access is logged.
+    void memory(std::uint16_t lo, std::uint16_t hi, std::span<const std::uint16_t> initial = {}, bool writable = true, bool logged = false, std::uint16_t mask = 0xFFFF);
+    void device(std::uint16_t lo, std::uint16_t hi, ReadFn read = {}, WriteFn write = {}, bool logged = true, std::uint16_t mask = 0xFFFF);
+
+    std::uint16_t read(std::uint16_t address);
+    void write(std::uint16_t address, std::uint16_t value);
+
+    // The words of the memory range that starts at `lo`.
+    std::span<std::uint16_t> words(std::uint16_t lo);
+    const std::vector<DeviceAccess>& log() const { return log_; }
+
+private:
+    struct Range {
+        std::uint16_t lo, hi;
+        std::vector<std::uint16_t> data;
+        bool is_memory, writable, logged;
+        std::uint16_t mask;
+        ReadFn read;
+        WriteFn write;
+    };
+    std::vector<Range> ranges_;
+    std::vector<DeviceAccess> log_;
+};
+
+struct Registers {
+    std::array<std::uint16_t, 8> r{};     // r[7] is the program counter
+    bool s = false, z = false, ov = false, c = false, i = false;
+    std::uint16_t status() const { return static_cast<std::uint16_t>((s ? 8 : 0) | (z ? 4 : 0) | (ov ? 2 : 0) | (c ? 1 : 0) | (i ? 16 : 0)); }
+};
+
+struct Fault {
+    std::uint16_t pc = 0;
+    std::string reason;   // "undefined instruction at 5000" | "halt at 5000"
+    std::string text() const { return reason; }
+};
+
+struct RunOptions {
+    std::array<std::uint16_t, 5> r{};      // the starting R0..R4
+    std::uint16_t sp = 0x02F0;             // where the stack starts
+    std::uint64_t max_steps = kMaxSteps;
+    std::function<void(const Registers&)> on_instruction;   // called with the registers before each instruction runs
+};
+
+using cb::emulate::End;
+
+struct RunResult {
+    End end = End::Limit;
+    std::optional<Fault> fault;
+    Registers regs;
+    std::uint64_t steps = 0;
+    std::vector<DeviceAccess> io;
+    std::string exit() const;              // "return" | "stopped: <why>" | "limit"
+};
+
+}  // namespace cb::emulate::cp1610

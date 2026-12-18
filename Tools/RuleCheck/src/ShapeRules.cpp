@@ -28,14 +28,16 @@ bool IsCatchAllName(const std::string& folderName) {
 // Root folders that are not groups: build output, third-party code, the build's CMake, the docs, the migration
 // script and its map, and the old CodeBreaker's data (config, tests, samples), which keep their names.
 bool IsPlainRootFolder(const std::string& name) {
-    static const std::array<const char*, 9> names = {"build", "ThirdParty", "CMake",  "docs",
-                                                     "Migration", "config", "tests", "samples", "work"};
+    static const std::array<const char*, 13> names = {"build", "ThirdParty", "CMake",  "docs",
+                                                      "Migration", "config", "tests", "samples", "work",
+                                                      "toolchains", "test-inputs", "keys", "Converted"};
     return std::find(names.begin(), names.end(), name) != names.end();
 }
 
 // The old CodeBreaker's data and the migration script are not code: their folder names (config/.../java/util) stay.
 bool IsDataRootFolder(const std::string& name) {
-    return name == "Migration" || name == "config" || name == "tests" || name == "samples" || name == "work";
+    return name == "Migration" || name == "config" || name == "tests" || name == "samples" || name == "work" ||
+           name == "toolchains" || name == "test-inputs" || name == "keys" || name == "Converted";
 }
 
 // The src/ of a migrated component: old folder names (include paths) stay as they were.

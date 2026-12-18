@@ -1,0 +1,17 @@
+{
+  "name": "Core.Base",
+  "kind": "lib",
+  "layer": "core",
+  "prefix": "",
+  "description": "Configuration, settings, the cache, SQLite access and the command registry.",
+  "dependencies": [
+    "Runtime.lib"
+  ],
+  "exports": [],
+  "migrated": {
+    "from": [
+      "src/base"
+    ],
+    "target": "cb_base"
+  }
+}

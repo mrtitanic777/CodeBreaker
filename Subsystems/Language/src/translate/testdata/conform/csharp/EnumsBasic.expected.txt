@@ -1,0 +1,6 @@
+Red 0 warm
+Green 1 natural
+Blue 2 cool
+True
+Small 1
+Big 10

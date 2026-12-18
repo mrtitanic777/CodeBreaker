@@ -1,0 +1,25 @@
+exit: 0
+--- stdout
+settings: <repo>/settings.json
+<~>
+<~>
+<~>
+<~>
+<~>
+     min_free_gb      6
+<~>
+<~>
+<~>
+<~>
+<~>
+     struct_recovery  all
+     target           win95
+     threads          
+<~>
+<~>
+<~>
+     workers          4
+<~>
+ok = found, !! = set but not there, -- = not set (optional unless a command asks for it)
+--- files
+--- stderr (not compared)

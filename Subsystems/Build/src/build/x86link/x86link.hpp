@@ -1,0 +1,35 @@
+// build/x86link/x86link.hpp -- CodeBreaker's x86 linker (docs/design/compiler-tools.md, "x86link: the linker"): OpenWatcom's wlink, built from its own
+// source into this program (build/x86link, cb_wlink) and run in-process, so a link no longer starts wlink.exe.
+//
+//     x86link::Run r = x86link::link({"system", "dos", "file", "hello.obj", "name", "hello.exe"}, folder);
+//     if (r.exit_code != 0) cb::err("{}", r.err);
+//
+// It behaves as wlink.exe given the same arguments, in the same working folder, with the same environment: the same files
+// written, the same messages (banner and notes on stdout, warnings and errors on stderr, as wlink.exe's driver splits them)
+// and the same exit code (0, or 1). `environment` overrides variables for the run (WATCOM, LIB, ...); the rest are the
+// process's. wlink keeps its state in globals, so links run one at a time (a lock); its file layer opens every relative
+// name in `folder` (build/tool_folder.hpp) and the process's working folder is never moved. Windows only for now (wlink's file layer is Win32); elsewhere available() is false.
+#pragma once
+
+#include <filesystem>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "build/owide/run.hpp"
+
+namespace cb::build::x86link {
+
+using Run = owide::Run;   // exit_code, out (wlink.exe's stdout) and err (its stderr)
+
+bool available();
+
+// From now on process::run runs `wlink` / `wlink.exe` with this linker instead of starting it (every caller: the build
+// driver, the lanes, the writers), unless CB_WLINK=exe. The program calls it at startup (app/codebreaker_main.cpp).
+void install();
+
+// One link: wlink's arguments (what follows `wlink` on its command line), run in `folder`.
+Run link(const std::vector<std::string>& args, const std::filesystem::path& folder,
+         const std::map<std::string, std::string>& environment = {});
+
+}  // namespace cb::build::x86link

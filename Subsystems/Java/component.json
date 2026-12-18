@@ -1,0 +1,20 @@
+{
+  "name": "Java",
+  "kind": "lib",
+  "layer": "subsystem",
+  "prefix": "",
+  "description": "Class files and jars, bytecode to L2, Fernflower and the Minecraft ports.",
+  "dependencies": [
+    "Core.Base.lib",
+    "Formats.lib",
+    "Language.lib",
+    "Runtime.lib"
+  ],
+  "exports": [],
+  "migrated": {
+    "from": [
+      "src/java"
+    ],
+    "target": "cb_java"
+  }
+}

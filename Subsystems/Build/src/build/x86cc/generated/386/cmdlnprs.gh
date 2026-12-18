@@ -1,0 +1,287 @@
+#define OPT_STRING opt_string
+typedef struct opt_string {
+    struct opt_string *next;
+    char data[1];
+} opt_string;
+#define OPT_NUMBER opt_number
+typedef struct opt_number {
+    struct opt_number *next;
+    unsigned number;
+} opt_number;
+typedef struct opt_storage OPT_STORAGE;
+struct opt_storage {
+    unsigned     timestamp;
+    unsigned     zt_value;
+    unsigned     zp_value;
+    unsigned     zku_value;
+    unsigned     zastd_value;
+    OPT_STRING   *wce_value;
+    OPT_STRING   *wcd_value;
+    unsigned     w_value;
+    OPT_STRING   *u_value;
+    OPT_STRING   *rod_value;
+    unsigned     pw_value;
+    int          p_sharp_value;
+    unsigned     oe_value;
+    OPT_STRING   *nt_value;
+    OPT_STRING   *nm_value;
+    OPT_STRING   *nd_value;
+    OPT_STRING   *nc_value;
+    OPT_STRING   *i_value;
+    OPT_STRING   *g_value;
+    OPT_STRING   *fr_value;
+    OPT_STRING   *fo_value;
+    OPT_STRING   *fip_value;
+    OPT_STRING   *fi_value;
+    OPT_STRING   *fhq_value;
+    unsigned     fhq_timestamp;
+    OPT_STRING   *fh_value;
+    unsigned     fh_timestamp;
+    unsigned     e_value;
+    unsigned     ep_value;
+    OPT_STRING   *d_value;
+    OPT_STRING   *d_plus_value;
+    OPT_STRING   *bt_value;
+    OPT_STRING   *adt_value;
+    OPT_STRING   *adhp_value;
+    OPT_STRING   *add_value;
+    OPT_STRING   *ad_value;
+    unsigned     win;
+    unsigned     fp_rounding;
+    unsigned     char_set;
+    unsigned     gs_peg;
+    unsigned     fs_peg;
+    unsigned     ds_peg;
+    unsigned     cstd;
+    unsigned     iso;
+    unsigned     warn_level;
+    unsigned     opt_size_time;
+    unsigned     opt_size_time_timestamp;
+    unsigned     opt_level;
+    unsigned     opt_level_timestamp;
+    unsigned     mem_model;
+    unsigned     dbg_output;
+    unsigned     intel_fpu_level;
+    unsigned     intel_fpu_level_timestamp;
+    unsigned     intel_fpu_model;
+    unsigned     intel_fpu_model_timestamp;
+    unsigned     file_83;
+    unsigned     enum_size;
+    unsigned     enum_size_timestamp;
+    unsigned     intel_call_conv;
+    unsigned     debug_info;
+    unsigned     debug_info_timestamp;
+    unsigned     arch_386;
+    unsigned     arch_i86;
+    unsigned     arch_i86_timestamp;
+    bool      zz : 1;
+    bool      zu : 1;
+    bool      zt : 1;
+    bool      zs : 1;
+    bool      zq : 1;
+    bool      zpw : 1;
+    bool      zp : 1;
+    bool      zm : 1;
+    bool      zls : 1;
+    bool      zlf : 1;
+    bool      zld : 1;
+    bool      zl : 1;
+    bool      zg : 1;
+    bool      zfw : 1;
+    bool      zev : 1;
+    bool      zdl : 1;
+    bool      zc : 1;
+    bool      zam : 1;
+    bool      xx : 1;
+    bool      xbsa : 1;
+    bool      xgv : 1;
+    bool      x : 1;
+    bool      wpx : 1;
+    bool      we : 1;
+    bool      wce : 1;
+    bool      wcd : 1;
+    bool      vcap : 1;
+    bool      v : 1;
+    bool      u : 1;
+    bool      st : 1;
+    bool      sg : 1;
+    bool      s : 1;
+    bool      rod : 1;
+    bool      ri : 1;
+    bool      re : 1;
+    bool      r : 1;
+    bool      q : 1;
+    bool      pw : 1;
+    bool      pc : 1;
+    bool      pl : 1;
+    bool      p_sharp : 1;
+    bool      p : 1;
+    bool      pm : 1;
+    bool      pil : 1;
+    bool      oz : 1;
+    bool      ou : 1;
+    bool      or_ : 1;
+    bool      op : 1;
+    bool      oo : 1;
+    bool      on : 1;
+    bool      om : 1;
+    bool      ol_plus : 1;
+    bool      ol : 1;
+    bool      ok : 1;
+    bool      oi : 1;
+    bool      oh : 1;
+    bool      of_plus : 1;
+    bool      of : 1;
+    bool      oe : 1;
+    bool      oc : 1;
+    bool      ob : 1;
+    bool      oa : 1;
+    bool      nt : 1;
+    bool      nm : 1;
+    bool      nd : 1;
+    bool      nc : 1;
+    bool      j : 1;
+    bool      i : 1;
+    bool      g : 1;
+    bool      fld : 1;
+    bool      fpd : 1;
+    bool      fpr : 1;
+    bool      fti : 1;
+    bool      fr : 1;
+    bool      fo : 1;
+    bool      fip : 1;
+    bool      fi : 1;
+    bool      fhq : 1;
+    bool      fh : 1;
+    bool      e : 1;
+    bool      ez : 1;
+    bool      esp : 1;
+    bool      etp : 1;
+    bool      et0 : 1;
+    bool      et : 1;
+    bool      eq : 1;
+    bool      ep : 1;
+    bool      eoo : 1;
+    bool      eoe : 1;
+    bool      eoc : 1;
+    bool      en : 1;
+    bool      ef : 1;
+    bool      ee : 1;
+    bool      ec : 1;
+    bool      d : 1;
+    bool      db : 1;
+    bool      d_plus : 1;
+    bool      bw : 1;
+    bool      bt : 1;
+    bool      br : 1;
+    bool      bm : 1;
+    bool      bg : 1;
+    bool      bd : 1;
+    bool      bc : 1;
+    bool      aq : 1;
+    bool      ai : 1;
+    bool      adt : 1;
+    bool      adhp : 1;
+    bool      adfs : 1;
+    bool      add : 1;
+    bool      adbs : 1;
+    bool      ad : 1;
+    bool      aa : 1;
+    bool      _question : 1;
+};
+extern void OPT_INIT( OPT_STORAGE *data );
+extern void OPT_FINI( FrontRun& front, OPT_STORAGE *data );
+extern bool OPT_PROCESS( FrontRun& front, OPT_STORAGE *data );
+#define OPT_ENUM_win_zw 1
+#define OPT_ENUM_win_default 2
+#define OPT_ENUM_fp_rounding_zri 3
+#define OPT_ENUM_fp_rounding_zro 4
+#define OPT_ENUM_fp_rounding_default 5
+#define OPT_ENUM_char_set_zku 6
+#define OPT_ENUM_char_set_zku8 7
+#define OPT_ENUM_char_set_zkl 8
+#define OPT_ENUM_char_set_zk0 9
+#define OPT_ENUM_char_set_zk0u 10
+#define OPT_ENUM_char_set_zk3 11
+#define OPT_ENUM_char_set_zk2 12
+#define OPT_ENUM_char_set_zk1 13
+#define OPT_ENUM_char_set_default 14
+#define OPT_ENUM_gs_peg_zgp 15
+#define OPT_ENUM_gs_peg_zgf 16
+#define OPT_ENUM_gs_peg_default 17
+#define OPT_ENUM_fs_peg_zfp 18
+#define OPT_ENUM_fs_peg_zff 19
+#define OPT_ENUM_fs_peg_default 20
+#define OPT_ENUM_ds_peg_zdp 21
+#define OPT_ENUM_ds_peg_zdf 22
+#define OPT_ENUM_ds_peg_default 23
+#define OPT_ENUM_cstd_za99 24
+#define OPT_ENUM_cstd_zastd 25
+#define OPT_ENUM_cstd_default 26
+#define OPT_ENUM_iso_ze 27
+#define OPT_ENUM_iso_za 28
+#define OPT_ENUM_iso_zA 29
+#define OPT_ENUM_iso_default 30
+#define OPT_ENUM_warn_level_w 31
+#define OPT_ENUM_warn_level_wx 32
+#define OPT_ENUM_warn_level_default 33
+#define OPT_ENUM_opt_size_time_ot 34
+#define OPT_ENUM_opt_size_time_os 35
+#define OPT_ENUM_opt_size_time_default 36
+#define OPT_ENUM_opt_level_ox 37
+#define OPT_ENUM_opt_level_od 38
+#define OPT_ENUM_opt_level_default 39
+#define OPT_ENUM_mem_model_ms 40
+#define OPT_ENUM_mem_model_mm 41
+#define OPT_ENUM_mem_model_ml 42
+#define OPT_ENUM_mem_model_mf 43
+#define OPT_ENUM_mem_model_mc 44
+#define OPT_ENUM_mem_model_default 45
+#define OPT_ENUM_dbg_output_hw 46
+#define OPT_ENUM_dbg_output_hd 47
+#define OPT_ENUM_dbg_output_hdg 48
+#define OPT_ENUM_dbg_output_hda 49
+#define OPT_ENUM_dbg_output_hc 50
+#define OPT_ENUM_dbg_output_default 51
+#define OPT_ENUM_intel_fpu_level_fp6 52
+#define OPT_ENUM_intel_fpu_level_fp5 53
+#define OPT_ENUM_intel_fpu_level_fp3 54
+#define OPT_ENUM_intel_fpu_level_fp2 55
+#define OPT_ENUM_intel_fpu_level_default 56
+#define OPT_ENUM_intel_fpu_model_fpi 57
+#define OPT_ENUM_intel_fpu_model_fpi87 58
+#define OPT_ENUM_intel_fpu_model_fpc 59
+#define OPT_ENUM_intel_fpu_model_default 60
+#define OPT_ENUM_file_83_fx 61
+#define OPT_ENUM_file_83_ft 62
+#define OPT_ENUM_file_83_default 63
+#define OPT_ENUM_enum_size_em 64
+#define OPT_ENUM_enum_size_ei 65
+#define OPT_ENUM_enum_size_default 66
+#define OPT_ENUM_intel_call_conv_ecw 67
+#define OPT_ENUM_intel_call_conv_ecs 68
+#define OPT_ENUM_intel_call_conv_ecr 69
+#define OPT_ENUM_intel_call_conv_ecp 70
+#define OPT_ENUM_intel_call_conv_eco 71
+#define OPT_ENUM_intel_call_conv_ecf 72
+#define OPT_ENUM_intel_call_conv_ecd 73
+#define OPT_ENUM_intel_call_conv_ecc 74
+#define OPT_ENUM_intel_call_conv_default 75
+#define OPT_ENUM_debug_info_d9 76
+#define OPT_ENUM_debug_info_d3 77
+#define OPT_ENUM_debug_info_d2 78
+#define OPT_ENUM_debug_info_d2_tilde 79
+#define OPT_ENUM_debug_info_d1 80
+#define OPT_ENUM_debug_info_d1_plus 81
+#define OPT_ENUM_debug_info_d0 82
+#define OPT_ENUM_debug_info_default 83
+#define OPT_ENUM_arch_386__6s 84
+#define OPT_ENUM_arch_386__6r 85
+#define OPT_ENUM_arch_386__5s 86
+#define OPT_ENUM_arch_386__5r 87
+#define OPT_ENUM_arch_386__4s 88
+#define OPT_ENUM_arch_386__4r 89
+#define OPT_ENUM_arch_386__3s 90
+#define OPT_ENUM_arch_386__3r 91
+#define OPT_ENUM_arch_386_default 92
+#define OPT_ENUM_arch_i86_default 93

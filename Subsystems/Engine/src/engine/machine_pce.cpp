@@ -1,0 +1,113 @@
+#include "engine/machine_pce.hpp"
+
+#include <format>
+#include <optional>
+#include <map>
+#include <memory>
+#include <mutex>
+
+#include "core/error.hpp"
+#include "core/fs.hpp"
+#include "emulate/huc6280.hpp"
+#include "engine/lane_kit_shared.hpp"
+#include "engine/lane_registry.hpp"
+#include "engine/machine_lanes.hpp"
+#include "emulate/cpu/pcode_cpu_huc6280.hpp"
+#include "formats/read.hpp"
+#include "formats/pce.hpp"
+#include "platforms/package.hpp"
+#include "source/console_writer.hpp"
+
+// What `info` says of the lane's files (formats/detect.hpp), as it was written in formats/detect.cpp.
+namespace cb::formats::detect {
+namespace {
+std::optional<std::vector<Detected>> info_pce(const DetectInput& in) {
+    [[maybe_unused]] const auto [file, head, h4, size, name] = engine::lane_kit::detect_parts(in);
+    if (name_ends_with(name, {".pce", ".tg16", ".sgx"})) {   // a PC Engine / TurboGrafx-16 HuCard: whole 8 KB banks, a RESET vector into the top page
+        try {
+            const formats::pce::Rom rom = formats::pce::parse(file);
+            return one("PC Engine HuCard", std::format("{} banks of 8 KB{}, RESET ${:04X}", rom.bank_count(), rom.header.empty() ? "" : " behind a 512-byte header", rom.vectors.reset), "pce", "reach");
+        } catch (const FormatError&) {
+        }
+    }
+    return std::nullopt;
+}
+}  // namespace
+}  // namespace cb::formats::detect
+
+namespace cb::engine {
+
+namespace stdfs = std::filesystem;
+namespace vl = verify::lanes;
+
+namespace pce_lane_detail {
+using lane_kit::fill_byte;
+using lane_kit::at;
+
+constexpr std::uint64_t kSteps = 20000;   // instructions a function may run in a comparison
+constexpr std::size_t kCacheSize = 8;     // programs kept loaded: the original and the rebuilt one of a few modules
+
+// The card read once for each version of its file (a rebuilt program is a new file; the lane runs each function many times).
+std::shared_ptr<const formats::pce::Rom> loaded_rom(const stdfs::path& path) {
+    static lane_kit::LoadCache<formats::pce::Rom> cache(kCacheSize);
+    std::error_code ec;
+    const std::string stamp = std::format("{}:{}", stdfs::file_size(path, ec), stdfs::last_write_time(path, ec).time_since_epoch().count());
+    const std::string key = fs::to_text(path);
+    if (const auto hit = cache.find(key, stamp)) return hit;
+    auto rom = std::make_shared<const formats::pce::Rom>(formats::pce::read(path));
+    cache.put(key, rom, stamp);
+    return rom;
+}
+
+vl::State pce_state(int a, int x, int y, int fill) { return {{"a", a}, {"x", x}, {"y", y}, {"fill", fill}}; }
+
+vl::Effects pce_effects(const stdfs::path& path, std::uint32_t entry, const vl::State& state) {
+    const std::shared_ptr<const formats::pce::Rom> rom = loaded_rom(path);
+    emulate::huc6280::Machine machine(rom->data);
+    const std::uint16_t logical = static_cast<std::uint16_t>(entry & 0xFFFF);
+    machine.mpr[logical >> 13] = static_cast<std::uint8_t>(entry >> 16);   // the function's own bank, where its address is
+    if (const std::int64_t seed = at(state, "fill"); seed != 0) {
+        for (std::size_t i = 0; i < machine.ram.size(); ++i) machine.ram[i] = fill_byte(i, seed);
+    }
+    emulate::huc6280::Options options;
+    options.a = static_cast<std::uint8_t>(at(state, "a"));
+    options.x = static_cast<std::uint8_t>(at(state, "x"));
+    options.y = static_cast<std::uint8_t>(at(state, "y"));
+    options.max_steps = kSteps;
+    const emulate::huc6280::Run run = emulate::pcode_cpu::run(machine, logical, options);
+    std::vector<std::string> io;
+    for (const emulate::huc6280::Access& x : run.io) {
+        if (!lane_kit::add_line(io, x.text())) break;
+    }
+    const auto number = [](std::uint64_t v) { return vl::Effect(static_cast<std::int64_t>(v)); };
+    return {vl::Effect(run.exit()),  number(run.regs.a), number(run.regs.x), number(run.regs.y), number(run.regs.p), number(run.regs.s),
+            vl::Effect(Bytes(machine.ram.begin(), machine.ram.end())), vl::Effect(Bytes(machine.mpr.begin(), machine.mpr.end())), vl::Effect(std::move(io))};
+}
+
+}  // namespace pce_lane_detail
+
+vl::ImageLaneSpec pce_lane_spec() {
+    namespace d = pce_lane_detail;
+    vl::ImageLaneSpec spec;
+    spec.kind = "pce";
+    spec.rev = 1;
+    spec.states = {d::pce_state(0, 0, 0, 0), d::pce_state(1, 2, 3, 1), d::pce_state(0x80, 0xFF, 0x7F, 2), d::pce_state(0x55, 0x10, 0xAA, 3)};
+    spec.effects = d::pce_effects;
+    spec.what = {"end", "A", "X", "Y", "P", "S", "RAM", "mapping registers", "chip accesses"};
+    spec.start = [](const vl::State& s) { return std::format("from A={:02X} X={:02X} Y={:02X}", d::at(s, "a"), d::at(s, "x"), d::at(s, "y")); };
+    spec.writer = lane_kit::console_writer_for("pce");
+    spec.key_digits = 6;   // bank << 16 | address
+    return spec;
+}
+
+void register_pce_lane() {
+    register_lane({
+        .name = "pce",
+        .platform = [] { return platforms::described("pce"); },
+        .probe = [](const stdfs::path& p) { return formats::pce::probe(p); },
+        .make_spec = pce_lane_spec,
+        .detectors = {{.priority = 220, .detect = formats::detect::info_pce}},
+    });
+}
+
+}  // namespace cb::engine

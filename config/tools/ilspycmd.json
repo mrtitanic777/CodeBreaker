@@ -1,0 +1,22 @@
+{
+ "id": "ilspycmd",
+ "order": 14,
+ "name": "ILSpy",
+ "role": "decompiler",
+ "developer": true,
+ "setting": "ilspycmd",
+ "value": "ilspycmd.exe",
+ "requires": [
+  "ilspycmd.exe"
+ ],
+ "download": "https://github.com/icsharpcode/ILSpy",
+ "description": "Optional: ILSpy's own command line, to compare CodeBreaker's C# with ILSpy's. CodeBreaker does not need it.",
+ "find": [
+  {
+   "user": ".dotnet/tools"
+  },
+  {
+   "on_path": "ilspycmd.exe"
+  }
+ ]
+}

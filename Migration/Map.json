@@ -315,6 +315,10 @@
     {
       "from": "include",
       "to": "Sdk/CodeBreaker.Sdk/include"
+    },
+    {
+      "from": "tools",
+      "to": "Tools/Scripts/src"
     }
   ],
   "root_files": [
@@ -323,10 +327,6 @@
     ".clang-format"
   ],
   "rewrites": [
-    {
-      "pattern": "checkout_root\\(\\) / \"src\" / \"decompile\" / \"engine\" / \"languages\"",
-      "replacement": "checkout_root() / \"Subsystems\" / \"Decompiler\" / \"src\" / \"decompile\" / \"engine\" / \"languages\""
-    },
     {
       "pattern": "\"\\$\\{CB_NATIVE_ROOT\\}/third_party/include\"",
       "replacement": "\"${CB_THIRD_PARTY}/include\""
@@ -342,6 +342,30 @@
     {
       "pattern": "\\$\\{CB_NATIVE_ROOT\\}/\\.\\./include",
       "replacement": "${CB_REPO}/Sdk/CodeBreaker.Sdk/include"
+    },
+    {
+      "pattern": "/ \"include\" / \"cb\"",
+      "replacement": "/ \"Sdk\" / \"CodeBreaker.Sdk\" / \"include\" / \"cb\""
+    },
+    {
+      "pattern": "/ \"src\" / \"decompile\" / \"engine\" / \"languages\"",
+      "replacement": "/ \"Subsystems\" / \"Decompiler\" / \"src\" / \"decompile\" / \"engine\" / \"languages\""
+    },
+    {
+      "pattern": "/ \"src\" / \"third_party\"",
+      "replacement": "/ \"ThirdParty\" / \"Bundled\""
+    },
+    {
+      "pattern": "\"C:/co/src/third_party/",
+      "replacement": "\"C:/co/ThirdParty/Bundled/"
+    },
+    {
+      "pattern": "/ \"tools\" / \"sdk\" /",
+      "replacement": "/ \"Tools\" / \"Scripts\" / \"src\" / \"sdk\" /"
+    },
+    {
+      "pattern": "sdk_checkout\\(\\) / \"src\"\\)\\.c_str\\(\\)",
+      "replacement": "sdk_checkout() / \"Subsystems\").c_str()"
     }
   ],
   "build_rewrites": [
@@ -386,6 +410,45 @@
     [
       "tools/replace_running.cmd",
       "Migration/ReplaceRunning.cmd"
+    ],
+    [
+      "LICENSE",
+      "LICENSE"
     ]
+  ],
+  "patches": [
+    {
+      "file": "core/testing.hpp",
+      "old": "std::filesystem::path data_path(std::string_view relative);",
+      "new": "std::filesystem::path data_path(std::string_view relative);\n// (Migration) The folders that hold the old src/'s folders now, one per component (Migration/Map.json).\nstd::vector<std::filesystem::path> migrated_source_roots();"
+    },
+    {
+      "file": "core/env_test.cpp",
+      "old": "        const stdfs::path root = testing::data_path(\"\");\n        std::error_code ec;\n        for (stdfs::recursive_directory_iterator it(root, ec), end; it != end; it.increment(ec)) {",
+      "new": "        std::error_code ec;\n        for (const stdfs::path& root : testing::migrated_source_roots())   // (Migration: the old src/ is in the components)\n        for (stdfs::recursive_directory_iterator it(root, ec), end; it != end; it.increment(ec)) {"
+    },
+    {
+      "file": "app/layers_test.cpp",
+      "old": "    std::set<std::string> files;\n    for (auto it = stdfs::recursive_directory_iterator(src); it != stdfs::recursive_directory_iterator(); ++it) {",
+      "new": "    std::set<std::string> files;\n    std::map<std::string, stdfs::path> where;   // (Migration: the old src/ is one src/ per component; rel -> the file)\n    for (const stdfs::path& root : cb::testing::migrated_source_roots())\n    for (auto it = stdfs::recursive_directory_iterator(root); it != stdfs::recursive_directory_iterator(); ++it) {"
+    },
+    {
+      "file": "app/layers_test.cpp",
+      "old": "        if (it->is_regular_file() && is_source(it->path())) files.insert(normal(stdfs::relative(it->path(), src)));",
+      "new": "        if (it->is_regular_file() && is_source(it->path())) {\n            files.insert(normal(stdfs::relative(it->path(), root)));\n            where[normal(stdfs::relative(it->path(), root))] = it->path();\n        }"
+    },
+    {
+      "file": "app/layers_test.cpp",
+      "old": "        std::ifstream in(src / rel);",
+      "new": "        std::ifstream in(where.at(rel));"
+    },
+    {
+      "file": "app/layers_test.cpp",
+      "old": "std::vector<Edge> includes(const stdfs::path& src) {",
+      "new": "std::vector<Edge> includes(const stdfs::path& /*src: Migration walks every component's src/*/) {"
+    }
+  ],
+  "merged_folders": [
+    "docs"
   ]
 }

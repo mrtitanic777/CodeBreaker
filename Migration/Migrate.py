@@ -26,6 +26,8 @@ ROOT = HERE.parent
 
 
 AREA_ROOT: dict = {}   # area -> its component folder, set in main()
+PATCHES: dict = {}     # "core/testing.hpp" -> [(old, new)]: applied as the file is copied (Map.json "patches")
+KEPT: set = set()      # the kept-outside files (kept_outside()), which a copy leaves where they are
 COMMANDS = ("add_executable", "add_library", "set_source_files_properties", "add_subdirectory", "target_sources", "target_precompile_headers")
 
 
@@ -78,6 +80,14 @@ def copy_tree(checkout: Path, prefix: str, dest: Path, rewrites: list[tuple[re.P
                     changed = pattern.sub(replacement, changed)
                 if source.suffix == ".cmake" or source.name == "CMakeLists.txt":
                     changed = relative_sources(changed)
+                for old, new in PATCHES.get(rel[len("src/"):] if rel.startswith("src/") else rel, []):
+                    if new in changed:
+                        continue
+                    crlf = old not in changed
+                    o, n = (old.replace("\n", "\r\n"), new.replace("\n", "\r\n")) if crlf else (old, new)
+                    if o not in changed:
+                        raise SystemExit(f"patch of {rel} no longer applies: src/ changed there; fix Map.json")
+                    changed = changed.replace(o, n, 1)
                 if changed != text:
                     stats["rewritten"] += 1
                     data = changed.encode("utf-8")
@@ -86,7 +96,7 @@ def copy_tree(checkout: Path, prefix: str, dest: Path, rewrites: list[tuple[re.P
         stats["files"] += 1
     if dest.exists():
         for f in sorted(dest.rglob("*"), reverse=True):
-            if f.is_file() and f not in wanted and f.name != "migrated_areas.inc":
+            if f.is_file() and f not in wanted and f.name != "migrated_areas.inc" and f not in KEPT:
                 f.unlink()
                 stats["removed"] += 1
             elif f.is_dir() and not any(f.iterdir()):
@@ -145,6 +155,9 @@ def main() -> int:
         for a in c["areas"]:
             area_root[a] = f"{c['group']}/{c['name']}"
     AREA_ROOT.update(area_root)
+    for patch in the_map.get("patches", []):
+        PATCHES.setdefault(patch["file"], []).append((patch["old"], patch["new"]))
+    kept_outside(checkout, area_root, {"written": 0}, copy=False)   # (the list first, so the copies leave those files alone)
     # every src/ folder must have a home
     folders = {p.split("/")[1] for p in git_files(checkout, "src") if p.count("/") >= 2}
     homeless = sorted(folders - set(area_root) - set(the_map["not_areas"]))
@@ -156,6 +169,13 @@ def main() -> int:
                      "std::filesystem::path p = migrated_area_path(relative);   // (Migration: the old src/ folders are in the components)"))
     rewrites.append((re.compile(r"\nstd::filesystem::path data_path\(std::string_view relative\) \{"),
                      "\n#include \"core/migrated_areas.inc\"\n\nstd::filesystem::path data_path(std::string_view relative) {"))
+    areas_re = "|".join(sorted(area_root, key=len, reverse=True))
+    rewrites.append((re.compile(r'"C:/co/src/(' + areas_re + r')/'),   # (tests' expected paths under a made-up checkout)
+                     lambda m: '"C:/co/' + area_root[m.group(1)] + '/src/' + m.group(1) + '/'))
+    rewrites.append((re.compile(r'\b(checkout_root\(\)|checkout_root|reference_checkout\(\)|checkout|root) / "src" / "(' + areas_re + r')"'),
+                     lambda m: m.group(1) + ' / "' + area_root[m.group(2)].replace("/", '" / "') + '" / "src" / "' + m.group(2) + '"'))
+    rewrites.append((re.compile(r'path\(CB_SOURCE_DIR\) / "(' + areas_re + r')"'),
+                     lambda m: 'path(CB_SOURCE_DIR).parent_path() / "' + area_root[m.group(1)].replace("/", '" / "') + '" / "src" / "' + m.group(1) + '"'))
     stats = {"files": 0, "rewritten": 0, "written": 0, "removed": 0}
     for c in the_map["components"]:
         folder = ROOT / c["group"] / c["name"]
@@ -166,8 +186,6 @@ def main() -> int:
             if only and a not in only:
                 continue
             copy_tree(checkout, f"src/{a}", folder / "src" / a, rewrites, stats)
-        write_if_changed(folder / "component.json", (json.dumps(manifest(c), indent=2) + "\n").encode("utf-8"))
-        write_if_changed(folder / "README.md", readme(c).encode("utf-8"))
         write_if_changed(folder / "CMakeLists.txt", (
             f"# {c['name']}: migrated from {', '.join('src/' + a for a in c['areas'])}; its target ({c['target']}) is made by\n"
             f"# Migration/Build.cmake until it meets the rules (docs/MIGRATION.md).\ncb_component()\n").encode("utf-8"))
@@ -177,6 +195,7 @@ def main() -> int:
         write_build(checkout, the_map, area_root)
     if not args.dry_run and not only:
         bundled = ROOT / "ThirdParty" / "Bundled"
+        KEPT.update({bundled / "LICENSE.md", bundled / "VERSION"})   # (written below: the copy leaves them)
         copy_tree(checkout, "src/third_party", bundled, [], stats)
         licences = sorted(str(p.relative_to(bundled)).replace("\\", "/") for p in bundled.rglob("*")
                           if p.is_file() and re.match(r"(?i)(.*-)?(license|licence|copying)", p.name))
@@ -189,10 +208,48 @@ def main() -> int:
             copy_tree(checkout, source, ROOT / target, [], stats)
         for f in the_map["root_files"]:
             write_if_changed(HERE / f, (checkout / "src" / f).read_bytes())
+        for folder in the_map.get("merged_folders", []):   # (into a folder this repository has too: only its files, none removed)
+            for rel in git_files(checkout, folder):
+                if rel.startswith("docs/sdk/reference/"):
+                    continue   # (made from this repository's headers by the SDK's reference tool: never the old checkout's)
+                if (checkout / rel).is_file() and write_if_changed(ROOT / rel, (checkout / rel).read_bytes()):
+                    stats["written"] += 1
         for source, target in the_map.get("extra_files", []):
             write_if_changed(ROOT / target, (checkout / source).read_bytes())
+    if not args.dry_run:
+        kept_outside(checkout, area_root, stats)
     print(f"{stats['files']} files, {stats['written']} written (changed), {stats['removed']} removed, {stats['rewritten']} with rewrites")
     return 0
+
+
+def kept_outside(checkout: Path, area_root: dict, stats: dict, copy: bool = True) -> None:
+    """The files of Microsoft's that tests read and git never holds (tests/kept_outside.txt): copied where this machine has
+    them, each named in .gitignore so it is never committed here either."""
+    ignores = []
+    for line in (checkout / "tests" / "kept_outside.txt").read_text(encoding="utf-8").splitlines():
+        if not line or line.startswith("#"):
+            continue
+        rel = line.split("\t")[0]
+        parts = rel.split("/")
+        if parts[0] == "src" and len(parts) > 2 and parts[1] in area_root:
+            target = f"{area_root[parts[1]]}/src/{'/'.join(parts[1:])}"
+        else:
+            target = rel
+        ignores.append("/" + target)
+        KEPT.add(ROOT / target)
+        if copy and (checkout / rel).is_file() and write_if_changed(ROOT / target, (checkout / rel).read_bytes()):
+            stats["written"] += 1
+    if not copy:
+        return
+    gitignore = ROOT / ".gitignore"
+    text = gitignore.read_text(encoding="utf-8")
+    begin, end = "# --- kept outside (Migration/Migrate.py, from tests/kept_outside.txt): files of Microsoft's, never committed ---", "# --- end of kept outside ---"
+    block = begin + "\n" + "\n".join(sorted(ignores)) + "\n" + end + "\n"
+    if begin in text:
+        text = text[:text.index(begin)] + block + text[text.index(end) + len(end) + 1:]
+    else:
+        text = text.rstrip("\n") + "\n\n" + block
+    write_if_changed(gitignore, text.encode("utf-8"))
 
 
 def write_area_table(area_root: dict) -> None:
@@ -207,6 +264,13 @@ def write_area_table(area_root: dict) -> None:
             "    for (const auto& [area, folder] : kAreas)\n"
             "        if (head == area) return repository / std::filesystem::path(folder) / fs::from_text(relative);\n"
             "    return std::filesystem::path(CB_SOURCE_DIR) / fs::from_text(relative);\n"
+            "}\n\n"
+            "std::vector<std::filesystem::path> migrated_source_roots() {\n"
+            "    const std::filesystem::path repository = std::filesystem::path(CB_SOURCE_DIR).parent_path();\n"
+            "    std::vector<std::filesystem::path> out;\n"
+            "    for (const char* folder : {" + ", ".join(sorted({f'"{r}/src"' for r in area_root.values()})) + "})\n"
+            "        out.push_back(repository / folder);\n"
+            "    return out;\n"
             "}\n")
     write_if_changed(ROOT / "Kernel" / "Runtime" / "src" / "core" / "migrated_areas.inc", text.encode("utf-8"))
 
@@ -225,9 +289,7 @@ def write_dependencies(the_map: dict) -> None:
                 if o is not None and o is not c:
                     used.add(binary(o))
         c["dependencies"] = sorted(used)
-        data = json.loads((folder / "component.json").read_text(encoding="utf-8"))
-        data["dependencies"] = c["dependencies"]
-        write_if_changed(folder / "component.json", (json.dumps(data, indent=2) + "\n").encode("utf-8"))
+        write_if_changed(folder / "component.json", (json.dumps(manifest(c), indent=2) + "\n").encode("utf-8"))
         write_if_changed(folder / "README.md", readme(c).encode("utf-8"))
 
 

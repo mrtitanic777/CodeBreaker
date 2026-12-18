@@ -1,0 +1,20 @@
+{
+  "name": "Formats.Platforms",
+  "kind": "lib",
+  "layer": "driver",
+  "prefix": "",
+  "description": "What CodeBreaker knows of each target machine (Win16, VxD, consoles), beside the formats that carry it.",
+  "dependencies": [
+    "Core.Base.lib",
+    "Formats.lib",
+    "Runtime.lib",
+    "Source.lib"
+  ],
+  "exports": [],
+  "migrated": {
+    "from": [
+      "src/platforms"
+    ],
+    "target": "cb_platforms"
+  }
+}

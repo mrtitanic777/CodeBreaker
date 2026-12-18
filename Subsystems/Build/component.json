@@ -1,0 +1,26 @@
+{
+  "name": "Build",
+  "kind": "lib",
+  "layer": "subsystem",
+  "prefix": "",
+  "description": "Building programs again from source: the assemblers, the x86 compiler and linker, and disc and boot images.",
+  "dependencies": [
+    "Core.Base.lib",
+    "Core.Store.lib",
+    "Decompiler.lib",
+    "Formats.Platforms.lib",
+    "Formats.lib",
+    "Language.lib",
+    "Runtime.lib",
+    "Symbols.lib",
+    "Toolchain.lib",
+    "Verify.Exact.lib"
+  ],
+  "exports": [],
+  "migrated": {
+    "from": [
+      "src/build"
+    ],
+    "target": "cb_build"
+  }
+}

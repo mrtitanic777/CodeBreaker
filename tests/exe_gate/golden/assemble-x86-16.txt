@@ -1,0 +1,6 @@
+exit: 0
+--- stdout
+<work>/out/tiny.bin: 17 bytes (x86-16)
+--- files
+tiny.bin 17 769410bec30f773259a4b54766f1e337f813cd4562ff18dc8e9010c56b11d35f
+--- stderr (not compared)

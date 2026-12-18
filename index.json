@@ -82,6 +82,53 @@
       "longestFunctionLines": 23
     },
     {
+      "binary": "Runtime.lib",
+      "folder": "Kernel/Runtime",
+      "layer": "platform",
+      "kind": "lib",
+      "description": "The C++ helpers every component uses: files, errors, text, bytes, JSON, logging, the environment, processes, sockets, crypto and the test framework.",
+      "dependencies": [
+        "Decompiler.lib"
+      ],
+      "usedBy": [
+        "Core.Base.lib",
+        "Core.Jobs.lib",
+        "Core.Knowledge.lib",
+        "Core.Store.lib",
+        "Formats.lib",
+        "Formats.Platforms.lib",
+        "Analysis.lib",
+        "Build.lib",
+        "Compare.lib",
+        "Decompiler.lib",
+        "DotNet.lib",
+        "Emulator.lib",
+        "Engine.lib",
+        "Invert.lib",
+        "Java.lib",
+        "Language.lib",
+        "Port.lib",
+        "Recompile.lib",
+        "Source.lib",
+        "Symbols.lib",
+        "Symbols.Naming.lib",
+        "Toolchain.lib",
+        "Verify.lib",
+        "Verify.Coverage.lib",
+        "Verify.Exact.lib",
+        "Xna.lib",
+        "CodeBreaker.Sdk.lib",
+        "CodeBreaker.App.exe"
+      ],
+      "exports": [],
+      "migrated": {
+        "from": [
+          "src/core"
+        ]
+      },
+      "files": 108
+    },
+    {
       "binary": "Core.dll",
       "folder": "Kernel/Core",
       "layer": "core",
@@ -186,6 +233,188 @@
       "longestFunctionLines": 40
     },
     {
+      "binary": "Core.Base.lib",
+      "folder": "Kernel/Core.Base",
+      "layer": "core",
+      "kind": "lib",
+      "description": "Configuration, settings, the cache, SQLite access and the command registry.",
+      "dependencies": [
+        "Runtime.lib"
+      ],
+      "usedBy": [
+        "Core.Knowledge.lib",
+        "Core.Store.lib",
+        "Formats.lib",
+        "Formats.Platforms.lib",
+        "Analysis.lib",
+        "Build.lib",
+        "Compare.lib",
+        "Decompiler.lib",
+        "Emulator.lib",
+        "Engine.lib",
+        "Invert.lib",
+        "Java.lib",
+        "Language.lib",
+        "Port.lib",
+        "Recompile.lib",
+        "Source.lib",
+        "Symbols.lib",
+        "Symbols.Naming.lib",
+        "Toolchain.lib",
+        "Verify.lib",
+        "Verify.Coverage.lib",
+        "Verify.Exact.lib",
+        "Xna.lib",
+        "CodeBreaker.Sdk.lib",
+        "CodeBreaker.App.exe"
+      ],
+      "exports": [],
+      "migrated": {
+        "from": [
+          "src/base"
+        ]
+      },
+      "files": 47
+    },
+    {
+      "binary": "Core.Jobs.lib",
+      "folder": "Kernel/Core.Jobs",
+      "layer": "core",
+      "kind": "lib",
+      "description": "The worker pool: jobs, their workers and their shares.",
+      "dependencies": [
+        "Core.Knowledge.lib",
+        "Runtime.lib"
+      ],
+      "usedBy": [
+        "Compare.lib",
+        "Engine.lib",
+        "Source.lib",
+        "Verify.lib",
+        "CodeBreaker.App.exe"
+      ],
+      "exports": [],
+      "migrated": {
+        "from": [
+          "src/jobs"
+        ]
+      },
+      "files": 7
+    },
+    {
+      "binary": "Core.Knowledge.lib",
+      "folder": "Kernel/Core.Knowledge",
+      "layer": "core",
+      "kind": "lib",
+      "description": "The knowledge base: API and library facts, values, the program database's tables.",
+      "dependencies": [
+        "Core.Base.lib",
+        "Runtime.lib"
+      ],
+      "usedBy": [
+        "Core.Jobs.lib",
+        "Core.Store.lib",
+        "Formats.lib",
+        "Analysis.lib",
+        "Decompiler.lib",
+        "Emulator.lib",
+        "Engine.lib",
+        "Source.lib",
+        "Symbols.lib",
+        "Symbols.Naming.lib",
+        "Verify.lib",
+        "CodeBreaker.App.exe"
+      ],
+      "exports": [],
+      "migrated": {
+        "from": [
+          "src/knowledge"
+        ]
+      },
+      "files": 24
+    },
+    {
+      "binary": "Core.Store.lib",
+      "folder": "Kernel/Core.Store",
+      "layer": "core",
+      "kind": "lib",
+      "description": "The function store: bodies, verdicts and versions of every function CodeBreaker has read.",
+      "dependencies": [
+        "Compare.lib",
+        "Core.Base.lib",
+        "Core.Knowledge.lib",
+        "Formats.lib",
+        "Runtime.lib"
+      ],
+      "usedBy": [
+        "Build.lib",
+        "Compare.lib",
+        "Decompiler.lib",
+        "Engine.lib",
+        "Port.lib",
+        "Recompile.lib",
+        "Source.lib",
+        "Symbols.Naming.lib",
+        "Verify.lib",
+        "Verify.Coverage.lib",
+        "Xna.lib",
+        "CodeBreaker.Sdk.lib",
+        "CodeBreaker.App.exe"
+      ],
+      "exports": [],
+      "migrated": {
+        "from": [
+          "src/store"
+        ]
+      },
+      "files": 20
+    },
+    {
+      "binary": "Formats.lib",
+      "folder": "Drivers/Formats",
+      "layer": "driver",
+      "kind": "lib",
+      "description": "Every binary, archive, image and console format CodeBreaker reads and writes (to be split into one driver per format).",
+      "dependencies": [
+        "Core.Base.lib",
+        "Core.Knowledge.lib",
+        "Decompiler.lib",
+        "Runtime.lib",
+        "Source.lib"
+      ],
+      "usedBy": [
+        "Core.Store.lib",
+        "Formats.Platforms.lib",
+        "Analysis.lib",
+        "Build.lib",
+        "Compare.lib",
+        "Decompiler.lib",
+        "DotNet.lib",
+        "Emulator.lib",
+        "Engine.lib",
+        "Invert.lib",
+        "Java.lib",
+        "Recompile.lib",
+        "Source.lib",
+        "Symbols.lib",
+        "Symbols.Naming.lib",
+        "Toolchain.lib",
+        "Verify.lib",
+        "Verify.Coverage.lib",
+        "Verify.Exact.lib",
+        "Xna.lib",
+        "CodeBreaker.Sdk.lib",
+        "CodeBreaker.App.exe"
+      ],
+      "exports": [],
+      "migrated": {
+        "from": [
+          "src/formats"
+        ]
+      },
+      "files": 503
+    },
+    {
       "binary": "Formats.NE.dll",
       "folder": "Drivers/Formats.NE",
       "layer": "driver",
@@ -236,6 +465,694 @@
       "longestFunctionLines": 51
     },
     {
+      "binary": "Formats.Platforms.lib",
+      "folder": "Drivers/Formats.Platforms",
+      "layer": "driver",
+      "kind": "lib",
+      "description": "What CodeBreaker knows of each target machine (Win16, VxD, consoles), beside the formats that carry it.",
+      "dependencies": [
+        "Core.Base.lib",
+        "Formats.lib",
+        "Runtime.lib",
+        "Source.lib"
+      ],
+      "usedBy": [
+        "Analysis.lib",
+        "Build.lib",
+        "Compare.lib",
+        "Decompiler.lib",
+        "Emulator.lib",
+        "Engine.lib",
+        "Invert.lib",
+        "Recompile.lib",
+        "Source.lib",
+        "Symbols.lib",
+        "Symbols.Naming.lib",
+        "Verify.lib",
+        "Verify.Coverage.lib",
+        "CodeBreaker.App.exe"
+      ],
+      "exports": [],
+      "migrated": {
+        "from": [
+          "src/platforms"
+        ]
+      },
+      "files": 44
+    },
+    {
+      "binary": "Analysis.lib",
+      "folder": "Subsystems/Analysis",
+      "layer": "subsystem",
+      "kind": "lib",
+      "description": "Facts about a module: call graph, classes, calling conventions, globals, strings, structures.",
+      "dependencies": [
+        "Core.Base.lib",
+        "Core.Knowledge.lib",
+        "Formats.Platforms.lib",
+        "Formats.lib",
+        "Runtime.lib",
+        "Symbols.lib"
+      ],
+      "usedBy": [
+        "Compare.lib",
+        "Decompiler.lib",
+        "Engine.lib",
+        "Source.lib",
+        "Symbols.Naming.lib",
+        "CodeBreaker.App.exe"
+      ],
+      "exports": [],
+      "migrated": {
+        "from": [
+          "src/analyze"
+        ]
+      },
+      "files": 43
+    },
+    {
+      "binary": "Build.lib",
+      "folder": "Subsystems/Build",
+      "layer": "subsystem",
+      "kind": "lib",
+      "description": "Building programs again from source: the assemblers, the x86 compiler and linker, and disc and boot images.",
+      "dependencies": [
+        "Core.Base.lib",
+        "Core.Store.lib",
+        "Decompiler.lib",
+        "Formats.Platforms.lib",
+        "Formats.lib",
+        "Language.lib",
+        "Runtime.lib",
+        "Symbols.lib",
+        "Toolchain.lib",
+        "Verify.Exact.lib"
+      ],
+      "usedBy": [
+        "Engine.lib",
+        "Source.lib",
+        "Symbols.Naming.lib",
+        "Verify.lib",
+        "CodeBreaker.App.exe"
+      ],
+      "exports": [],
+      "migrated": {
+        "from": [
+          "src/build"
+        ]
+      },
+      "files": 1462
+    },
+    {
+      "binary": "Compare.lib",
+      "folder": "Subsystems/Compare",
+      "layer": "subsystem",
+      "kind": "lib",
+      "description": "Matching two builds of a program function by function.",
+      "dependencies": [
+        "Analysis.lib",
+        "Core.Base.lib",
+        "Core.Jobs.lib",
+        "Core.Store.lib",
+        "Decompiler.lib",
+        "Formats.Platforms.lib",
+        "Formats.lib",
+        "Runtime.lib",
+        "Symbols.lib"
+      ],
+      "usedBy": [
+        "Core.Store.lib",
+        "Source.lib",
+        "Symbols.lib",
+        "CodeBreaker.App.exe"
+      ],
+      "exports": [],
+      "migrated": {
+        "from": [
+          "src/compare"
+        ]
+      },
+      "files": 9
+    },
+    {
+      "binary": "Decompiler.lib",
+      "folder": "Subsystems/Decompiler",
+      "layer": "subsystem",
+      "kind": "lib",
+      "description": "The decompiler: the SLEIGH engine, every instruction set's lane, and the C and C++ writers (to be split into one subsystem per instruction set).",
+      "dependencies": [
+        "Analysis.lib",
+        "Core.Base.lib",
+        "Core.Knowledge.lib",
+        "Core.Store.lib",
+        "Formats.Platforms.lib",
+        "Formats.lib",
+        "Language.lib",
+        "Runtime.lib",
+        "Symbols.lib",
+        "Toolchain.lib"
+      ],
+      "usedBy": [
+        "Runtime.lib",
+        "Formats.lib",
+        "Build.lib",
+        "Compare.lib",
+        "Emulator.lib",
+        "Engine.lib",
+        "Invert.lib",
+        "Recompile.lib",
+        "Source.lib",
+        "Symbols.Naming.lib",
+        "Verify.lib",
+        "Xna.lib",
+        "CodeBreaker.Sdk.lib",
+        "CodeBreaker.App.exe"
+      ],
+      "exports": [],
+      "migrated": {
+        "from": [
+          "src/decompile"
+        ]
+      },
+      "files": 197
+    },
+    {
+      "binary": "DotNet.lib",
+      "folder": "Subsystems/DotNet",
+      "layer": "subsystem",
+      "kind": "lib",
+      "description": "The .NET metadata reader and the decompiler ported from ILSpy.",
+      "dependencies": [
+        "Formats.lib",
+        "Language.lib",
+        "Runtime.lib"
+      ],
+      "usedBy": [
+        "Language.lib",
+        "Xna.lib"
+      ],
+      "exports": [],
+      "migrated": {
+        "from": [
+          "src/dotnet"
+        ]
+      },
+      "files": 869
+    },
+    {
+      "binary": "Emulator.lib",
+      "folder": "Subsystems/Emulator",
+      "layer": "subsystem",
+      "kind": "lib",
+      "description": "Running programs: the emulators, the tracer and the p-code machine.",
+      "dependencies": [
+        "Core.Base.lib",
+        "Core.Knowledge.lib",
+        "Decompiler.lib",
+        "Engine.lib",
+        "Formats.Platforms.lib",
+        "Formats.lib",
+        "Runtime.lib",
+        "Source.lib",
+        "Symbols.lib",
+        "Verify.lib"
+      ],
+      "usedBy": [
+        "Engine.lib",
+        "Source.lib",
+        "Verify.lib"
+      ],
+      "exports": [],
+      "migrated": {
+        "from": [
+          "src/emulate"
+        ]
+      },
+      "files": 236
+    },
+    {
+      "binary": "Engine.lib",
+      "folder": "Subsystems/Engine",
+      "layer": "subsystem",
+      "kind": "lib",
+      "description": "The per-lane pipelines and the loop that drives them (to become subsystem registrations and Core's request routing).",
+      "dependencies": [
+        "Analysis.lib",
+        "Build.lib",
+        "Core.Base.lib",
+        "Core.Jobs.lib",
+        "Core.Knowledge.lib",
+        "Core.Store.lib",
+        "Decompiler.lib",
+        "Emulator.lib",
+        "Formats.Platforms.lib",
+        "Formats.lib",
+        "Java.lib",
+        "Language.lib",
+        "Runtime.lib",
+        "Source.lib",
+        "Symbols.Naming.lib",
+        "Symbols.lib",
+        "Toolchain.lib",
+        "Verify.Exact.lib",
+        "Verify.lib"
+      ],
+      "usedBy": [
+        "Emulator.lib",
+        "Source.lib",
+        "Symbols.Naming.lib",
+        "CodeBreaker.Sdk.lib",
+        "CodeBreaker.App.exe"
+      ],
+      "exports": [],
+      "migrated": {
+        "from": [
+          "src/engine"
+        ]
+      },
+      "files": 193
+    },
+    {
+      "binary": "Invert.lib",
+      "folder": "Subsystems/Invert",
+      "layer": "subsystem",
+      "kind": "lib",
+      "description": "Compiler models that recover source from what a known compiler wrote.",
+      "dependencies": [
+        "Core.Base.lib",
+        "Decompiler.lib",
+        "Formats.Platforms.lib",
+        "Formats.lib",
+        "Runtime.lib",
+        "Symbols.lib",
+        "Toolchain.lib",
+        "Verify.Exact.lib"
+      ],
+      "usedBy": [
+        "Verify.Exact.lib",
+        "CodeBreaker.App.exe"
+      ],
+      "exports": [],
+      "migrated": {
+        "from": [
+          "src/invert"
+        ]
+      },
+      "files": 60
+    },
+    {
+      "binary": "Java.lib",
+      "folder": "Subsystems/Java",
+      "layer": "subsystem",
+      "kind": "lib",
+      "description": "Class files and jars, bytecode to L2, Fernflower and the Minecraft ports.",
+      "dependencies": [
+        "Core.Base.lib",
+        "Formats.lib",
+        "Language.lib",
+        "Runtime.lib"
+      ],
+      "usedBy": [
+        "Engine.lib",
+        "Language.lib",
+        "Verify.lib",
+        "Xna.lib",
+        "CodeBreaker.App.exe"
+      ],
+      "exports": [],
+      "migrated": {
+        "from": [
+          "src/java"
+        ]
+      },
+      "files": 766
+    },
+    {
+      "binary": "Language.lib",
+      "folder": "Subsystems/Language",
+      "layer": "subsystem",
+      "kind": "lib",
+      "description": "L2 and the translator: front ends, the typed tree and every language back end (to be split into Language.L2 and one subsystem per language).",
+      "dependencies": [
+        "Core.Base.lib",
+        "DotNet.lib",
+        "Java.lib",
+        "Runtime.lib",
+        "Verify.lib"
+      ],
+      "usedBy": [
+        "Build.lib",
+        "Decompiler.lib",
+        "DotNet.lib",
+        "Engine.lib",
+        "Java.lib",
+        "Port.lib",
+        "Source.lib",
+        "Verify.lib",
+        "CodeBreaker.Sdk.lib",
+        "CodeBreaker.App.exe"
+      ],
+      "exports": [],
+      "migrated": {
+        "from": [
+          "src/translate"
+        ]
+      },
+      "files": 381
+    },
+    {
+      "binary": "Port.lib",
+      "folder": "Subsystems/Port",
+      "layer": "subsystem",
+      "kind": "lib",
+      "description": "Porting recovered source to modern compilers.",
+      "dependencies": [
+        "Core.Base.lib",
+        "Core.Store.lib",
+        "Language.lib",
+        "Runtime.lib",
+        "Verify.Exact.lib"
+      ],
+      "usedBy": [],
+      "exports": [],
+      "migrated": {
+        "from": [
+          "src/port"
+        ]
+      },
+      "files": 754
+    },
+    {
+      "binary": "Recompile.lib",
+      "folder": "Subsystems/Recompile",
+      "layer": "subsystem",
+      "kind": "lib",
+      "description": "Static recompilation: the Xbox 360 recompiler and its title projects.",
+      "dependencies": [
+        "Core.Base.lib",
+        "Core.Store.lib",
+        "Decompiler.lib",
+        "Formats.Platforms.lib",
+        "Formats.lib",
+        "Runtime.lib",
+        "Source.lib",
+        "Symbols.lib",
+        "Xbox360.lib"
+      ],
+      "usedBy": [
+        "Source.lib",
+        "CodeBreaker.App.exe"
+      ],
+      "exports": [],
+      "migrated": {
+        "from": [
+          "src/recompile"
+        ]
+      },
+      "files": 63
+    },
+    {
+      "binary": "Source.lib",
+      "folder": "Subsystems/Source",
+      "layer": "subsystem",
+      "kind": "lib",
+      "description": "The source writers: placement, assembly listings and each platform's source tree.",
+      "dependencies": [
+        "Analysis.lib",
+        "Build.lib",
+        "Compare.lib",
+        "Core.Base.lib",
+        "Core.Jobs.lib",
+        "Core.Knowledge.lib",
+        "Core.Store.lib",
+        "Decompiler.lib",
+        "Emulator.lib",
+        "Engine.lib",
+        "Formats.Platforms.lib",
+        "Formats.lib",
+        "Language.lib",
+        "Recompile.lib",
+        "Runtime.lib",
+        "Symbols.lib",
+        "Toolchain.lib",
+        "Verify.lib"
+      ],
+      "usedBy": [
+        "Formats.lib",
+        "Formats.Platforms.lib",
+        "Emulator.lib",
+        "Engine.lib",
+        "Recompile.lib",
+        "Symbols.Naming.lib",
+        "Verify.lib",
+        "CodeBreaker.Sdk.lib",
+        "CodeBreaker.App.exe"
+      ],
+      "exports": [],
+      "migrated": {
+        "from": [
+          "src/source"
+        ]
+      },
+      "files": 273
+    },
+    {
+      "binary": "Symbols.lib",
+      "folder": "Subsystems/Symbols",
+      "layer": "subsystem",
+      "kind": "lib",
+      "description": "Names: demangling, symbol files, library signatures and the names as data.",
+      "dependencies": [
+        "Compare.lib",
+        "Core.Base.lib",
+        "Core.Knowledge.lib",
+        "Formats.Platforms.lib",
+        "Formats.lib",
+        "Runtime.lib"
+      ],
+      "usedBy": [
+        "Analysis.lib",
+        "Build.lib",
+        "Compare.lib",
+        "Decompiler.lib",
+        "Emulator.lib",
+        "Engine.lib",
+        "Invert.lib",
+        "Recompile.lib",
+        "Source.lib",
+        "Symbols.Naming.lib",
+        "Toolchain.lib",
+        "Verify.lib",
+        "CodeBreaker.App.exe"
+      ],
+      "exports": [],
+      "migrated": {
+        "from": [
+          "src/symbols"
+        ]
+      },
+      "files": 71
+    },
+    {
+      "binary": "Symbols.Naming.lib",
+      "folder": "Subsystems/Symbols.Naming",
+      "layer": "subsystem",
+      "kind": "lib",
+      "description": "The naming pipeline: putting a function's names together, identification, proposals.",
+      "dependencies": [
+        "Analysis.lib",
+        "Build.lib",
+        "Core.Base.lib",
+        "Core.Knowledge.lib",
+        "Core.Store.lib",
+        "Decompiler.lib",
+        "Engine.lib",
+        "Formats.Platforms.lib",
+        "Formats.lib",
+        "Runtime.lib",
+        "Source.lib",
+        "Symbols.lib",
+        "Toolchain.lib"
+      ],
+      "usedBy": [
+        "Engine.lib",
+        "CodeBreaker.App.exe"
+      ],
+      "exports": [],
+      "migrated": {
+        "from": [
+          "src/naming"
+        ]
+      },
+      "files": 21
+    },
+    {
+      "binary": "Toolchain.lib",
+      "folder": "Subsystems/Toolchain",
+      "layer": "subsystem",
+      "kind": "lib",
+      "description": "Where each period compiler and assembler is and how it runs (OpenWatcom, Microsoft C 6, MASM), and their DOS hosting.",
+      "dependencies": [
+        "Core.Base.lib",
+        "Formats.lib",
+        "Runtime.lib",
+        "Symbols.lib"
+      ],
+      "usedBy": [
+        "Build.lib",
+        "Decompiler.lib",
+        "Engine.lib",
+        "Invert.lib",
+        "Source.lib",
+        "Symbols.Naming.lib",
+        "Verify.lib",
+        "Verify.Exact.lib",
+        "CodeBreaker.App.exe"
+      ],
+      "exports": [],
+      "migrated": {
+        "from": [
+          "src/toolchain"
+        ]
+      },
+      "files": 17
+    },
+    {
+      "binary": "Verify.lib",
+      "folder": "Subsystems/Verify",
+      "layer": "subsystem",
+      "kind": "lib",
+      "description": "Behavioural equivalence: running the original and the rebuild and comparing them, lane by lane.",
+      "dependencies": [
+        "Build.lib",
+        "Core.Base.lib",
+        "Core.Jobs.lib",
+        "Core.Knowledge.lib",
+        "Core.Store.lib",
+        "Decompiler.lib",
+        "Emulator.lib",
+        "Formats.Platforms.lib",
+        "Formats.lib",
+        "Java.lib",
+        "Language.lib",
+        "Runtime.lib",
+        "Source.lib",
+        "Symbols.lib",
+        "Toolchain.lib"
+      ],
+      "usedBy": [
+        "Emulator.lib",
+        "Engine.lib",
+        "Language.lib",
+        "Source.lib",
+        "CodeBreaker.Sdk.lib",
+        "CodeBreaker.App.exe"
+      ],
+      "exports": [],
+      "migrated": {
+        "from": [
+          "src/verify"
+        ]
+      },
+      "files": 98
+    },
+    {
+      "binary": "Verify.Coverage.lib",
+      "folder": "Subsystems/Verify.Coverage",
+      "layer": "subsystem",
+      "kind": "lib",
+      "description": "What CodeBreaker made of every program it was given: the coverage ledgers.",
+      "dependencies": [
+        "Core.Base.lib",
+        "Core.Store.lib",
+        "Formats.Platforms.lib",
+        "Formats.lib",
+        "Runtime.lib"
+      ],
+      "usedBy": [
+        "CodeBreaker.App.exe"
+      ],
+      "exports": [],
+      "migrated": {
+        "from": [
+          "src/coverage"
+        ]
+      },
+      "files": 10
+    },
+    {
+      "binary": "Verify.Exact.lib",
+      "folder": "Subsystems/Verify.Exact",
+      "layer": "subsystem",
+      "kind": "lib",
+      "description": "Byte-exact rebuilding: drafts, the DOS executive and the period tools' runs.",
+      "dependencies": [
+        "Core.Base.lib",
+        "Formats.lib",
+        "Invert.lib",
+        "Runtime.lib",
+        "Toolchain.lib"
+      ],
+      "usedBy": [
+        "Build.lib",
+        "Engine.lib",
+        "Invert.lib",
+        "Port.lib",
+        "CodeBreaker.App.exe"
+      ],
+      "exports": [],
+      "migrated": {
+        "from": [
+          "src/exact"
+        ]
+      },
+      "files": 327
+    },
+    {
+      "binary": "Xbox360.lib",
+      "folder": "Subsystems/Xbox360",
+      "layer": "subsystem",
+      "kind": "lib",
+      "description": "The Xbox 360 runtime that recompiled programs link, and its system libraries (built by its own CMake files).",
+      "dependencies": [],
+      "usedBy": [
+        "Recompile.lib"
+      ],
+      "exports": [],
+      "migrated": {
+        "from": [
+          "src/xbox360"
+        ]
+      },
+      "files": 269
+    },
+    {
+      "binary": "Xna.lib",
+      "folder": "Subsystems/Xna",
+      "layer": "subsystem",
+      "kind": "lib",
+      "description": "XNA games: content, effects and their ports.",
+      "dependencies": [
+        "Core.Base.lib",
+        "Core.Store.lib",
+        "Decompiler.lib",
+        "DotNet.lib",
+        "Formats.lib",
+        "Java.lib",
+        "Runtime.lib"
+      ],
+      "usedBy": [
+        "CodeBreaker.App.exe"
+      ],
+      "exports": [],
+      "migrated": {
+        "from": [
+          "src/xna"
+        ]
+      },
+      "files": 26
+    },
+    {
       "binary": "CodeBreaker.lib",
       "folder": "Sdk/CodeBreaker",
       "layer": "sdk",
@@ -274,6 +1191,32 @@
       "longestFunctionLines": 25
     },
     {
+      "binary": "CodeBreaker.Sdk.lib",
+      "folder": "Sdk/CodeBreaker.Sdk",
+      "layer": "sdk",
+      "kind": "lib",
+      "description": "The SDK as CodeBreaker ships it (cbsdk.dll and include/cb), to join CodeBreaker.lib.",
+      "dependencies": [
+        "Core.Base.lib",
+        "Core.Store.lib",
+        "Decompiler.lib",
+        "Engine.lib",
+        "Formats.lib",
+        "Language.lib",
+        "Runtime.lib",
+        "Source.lib",
+        "Verify.lib"
+      ],
+      "usedBy": [],
+      "exports": [],
+      "migrated": {
+        "from": [
+          "src/sdk"
+        ]
+      },
+      "files": 29
+    },
+    {
       "binary": "CodeBreaker.exe",
       "folder": "Shells/CodeBreaker",
       "layer": "shell",
@@ -293,6 +1236,48 @@
       "longestFunctionLines": 32
     },
     {
+      "binary": "CodeBreaker.App.exe",
+      "folder": "Shells/CodeBreaker.App",
+      "layer": "shell",
+      "kind": "exe",
+      "description": "The program: codebreaker.exe's commands, the window, the MCP and HTTP servers (to join the CodeBreaker shell).",
+      "dependencies": [
+        "Analysis.lib",
+        "Build.lib",
+        "Compare.lib",
+        "Core.Base.lib",
+        "Core.Jobs.lib",
+        "Core.Knowledge.lib",
+        "Core.Store.lib",
+        "Decompiler.lib",
+        "Engine.lib",
+        "Formats.Platforms.lib",
+        "Formats.lib",
+        "Invert.lib",
+        "Java.lib",
+        "Language.lib",
+        "Recompile.lib",
+        "Runtime.lib",
+        "Source.lib",
+        "Symbols.Naming.lib",
+        "Symbols.lib",
+        "Toolchain.lib",
+        "Verify.Coverage.lib",
+        "Verify.Exact.lib",
+        "Verify.lib",
+        "Xna.lib"
+      ],
+      "usedBy": [],
+      "exports": [],
+      "migrated": {
+        "from": [
+          "src/app",
+          "src/ui"
+        ]
+      },
+      "files": 191
+    },
+    {
       "binary": "RuleCheck.exe",
       "folder": "Tools/RuleCheck",
       "layer": "tool",
@@ -302,17 +1287,34 @@
       "usedBy": [],
       "exports": [],
       "files": 19,
-      "lines": 2434,
+      "lines": 2797,
       "publicHeaderLines": 0,
-      "largestFile": "src/Json.cpp",
-      "largestFileLines": 349,
+      "largestFile": "tests/RuleCheckTest.cpp",
+      "largestFileLines": 361,
       "longestFunction": "main",
       "longestFunctionLines": 43
+    },
+    {
+      "binary": "Scripts.exe",
+      "folder": "Tools/Scripts",
+      "layer": "tool",
+      "kind": "tool",
+      "description": "The old checkout's scripts (gate, build, packaging, hooks) and the SDK's baselines, which the moved code reads by name.",
+      "dependencies": [],
+      "usedBy": [],
+      "exports": [],
+      "migrated": {
+        "from": [
+          "tools"
+        ]
+      },
+      "files": 1
     }
   ],
   "totals": {
-    "components": 7,
-    "lines": 6423,
-    "exports": 41
+    "components": 38,
+    "lines": 6786,
+    "exports": 41,
+    "migratedComponents": 31
   }
 }

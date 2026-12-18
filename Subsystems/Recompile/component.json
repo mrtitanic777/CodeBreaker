@@ -1,0 +1,25 @@
+{
+  "name": "Recompile",
+  "kind": "lib",
+  "layer": "subsystem",
+  "prefix": "",
+  "description": "Static recompilation: the Xbox 360 recompiler and its title projects.",
+  "dependencies": [
+    "Core.Base.lib",
+    "Core.Store.lib",
+    "Decompiler.lib",
+    "Formats.Platforms.lib",
+    "Formats.lib",
+    "Runtime.lib",
+    "Source.lib",
+    "Symbols.lib",
+    "Xbox360.lib"
+  ],
+  "exports": [],
+  "migrated": {
+    "from": [
+      "src/recompile"
+    ],
+    "target": "cb_recompile"
+  }
+}

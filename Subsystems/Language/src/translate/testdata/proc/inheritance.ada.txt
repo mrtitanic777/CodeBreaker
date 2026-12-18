@@ -1,0 +1,119 @@
+==== app.adb
+--  written by CodeBreaker's Ada back end
+with Ada.Text_IO;
+with Ada.Command_Line;
+with Ada.Strings.Unbounded;
+use Ada.Strings.Unbounded;
+
+procedure App is
+    type Tag_Inheritance_Animal is (Inheritance_Animal, Inheritance_Bird, Inheritance_Penguin);
+    type Obj_Inheritance_Animal;
+    type Ref_Inheritance_Animal is access Obj_Inheritance_Animal;
+    type Obj_Inheritance_Animal is record
+        Cb_Tag : Tag_Inheritance_Animal;
+        f_Inheritance_Animal_name : Unbounded_String := Null_Unbounded_String;
+        f_Inheritance_Animal_legs : Integer := 0;
+        f_Inheritance_Bird_flies : Boolean := False;
+    end record;
+    function Img (X : Long_Long_Integer) return String is
+        S : constant String := Long_Long_Integer'Image (X);
+    begin
+        if S (S'First) = ' ' then
+            return S (S'First + 1 .. S'Last);
+        end if;
+        return S;
+    end Img;
+    procedure cb_main;
+    procedure Inheritance_Animal_init0 (Self : Ref_Inheritance_Animal; name : Unbounded_String);
+    function Inheritance_Animal_new0 (P0 : Unbounded_String) return Ref_Inheritance_Animal;
+    function Inheritance_Animal_describe (Self : Ref_Inheritance_Animal) return Unbounded_String;
+    procedure Inheritance_Bird_init0 (Self : Ref_Inheritance_Animal; name : Unbounded_String; flies : Boolean);
+    function Inheritance_Bird_new0 (P0 : Unbounded_String; P1 : Boolean) return Ref_Inheritance_Animal;
+    function Inheritance_Bird_describe (Self : Ref_Inheritance_Animal) return Unbounded_String;
+    procedure Inheritance_Penguin_init0 (Self : Ref_Inheritance_Animal);
+    function Inheritance_Penguin_new0 return Ref_Inheritance_Animal;
+    function Dsp_Inheritance_Animal_describe (Self : Ref_Inheritance_Animal) return Unbounded_String;
+    function Is_Inheritance_Bird (O : Ref_Inheritance_Animal) return Boolean;
+    procedure Inheritance_Animal_init0 (Self : Ref_Inheritance_Animal; name : Unbounded_String) is
+    begin
+        Self.f_Inheritance_Animal_legs := 4;
+        Self.f_Inheritance_Animal_name := name;
+        Ada.Text_IO.Put_Line ("Animal(" & To_String (name) & ")");
+    end Inheritance_Animal_init0;
+
+    function Inheritance_Animal_new0 (P0 : Unbounded_String) return Ref_Inheritance_Animal is
+        O : constant Ref_Inheritance_Animal := new Obj_Inheritance_Animal'(Cb_Tag => Inheritance_Animal, others => <>);
+    begin
+        Inheritance_Animal_init0 (O, P0);
+        return O;
+    end Inheritance_Animal_new0;
+
+    function Inheritance_Animal_describe (Self : Ref_Inheritance_Animal) return Unbounded_String is
+    begin
+        return Self.f_Inheritance_Animal_name & To_Unbounded_String (" has ") & To_Unbounded_String (Img (Long_Long_Integer (Self.f_Inheritance_Animal_legs))) & To_Unbounded_String (" legs");
+    end Inheritance_Animal_describe;
+
+    procedure Inheritance_Bird_init0 (Self : Ref_Inheritance_Animal; name : Unbounded_String; flies : Boolean) is
+    begin
+        Inheritance_Animal_init0(Self, name);
+        Self.f_Inheritance_Animal_legs := 2;
+        Self.f_Inheritance_Bird_flies := flies;
+        Ada.Text_IO.Put_Line ("Bird(" & To_String (name) & ")");
+    end Inheritance_Bird_init0;
+
+    function Inheritance_Bird_new0 (P0 : Unbounded_String; P1 : Boolean) return Ref_Inheritance_Animal is
+        O : constant Ref_Inheritance_Animal := new Obj_Inheritance_Animal'(Cb_Tag => Inheritance_Bird, others => <>);
+    begin
+        Inheritance_Bird_init0 (O, P0, P1);
+        return O;
+    end Inheritance_Bird_new0;
+
+    function Inheritance_Bird_describe (Self : Ref_Inheritance_Animal) return Unbounded_String is
+    begin
+        return Inheritance_Animal_describe(Self) & (if Self.f_Inheritance_Bird_flies then To_Unbounded_String (" and flies") else To_Unbounded_String (" and walks"));
+    end Inheritance_Bird_describe;
+
+    procedure Inheritance_Penguin_init0 (Self : Ref_Inheritance_Animal) is
+    begin
+        Inheritance_Bird_init0(Self, To_Unbounded_String ("penguin"), False);
+        Ada.Text_IO.Put_Line ("Penguin()");
+    end Inheritance_Penguin_init0;
+
+    function Inheritance_Penguin_new0 return Ref_Inheritance_Animal is
+        O : constant Ref_Inheritance_Animal := new Obj_Inheritance_Animal'(Cb_Tag => Inheritance_Penguin, others => <>);
+    begin
+        Inheritance_Penguin_init0 (O);
+        return O;
+    end Inheritance_Penguin_new0;
+
+    function Dsp_Inheritance_Animal_describe (Self : Ref_Inheritance_Animal) return Unbounded_String is
+    begin
+        case Self.Cb_Tag is
+            when Inheritance_Animal => return Inheritance_Animal_describe (Self);
+            when Inheritance_Bird | Inheritance_Penguin => return Inheritance_Bird_describe (Self);
+        end case;
+    end Dsp_Inheritance_Animal_describe;
+
+    function Is_Inheritance_Bird (O : Ref_Inheritance_Animal) return Boolean is
+    begin
+        return O.Cb_Tag in Inheritance_Bird | Inheritance_Penguin;
+    end Is_Inheritance_Bird;
+
+    procedure cb_main is
+        a : Ref_Inheritance_Animal;
+        b : Ref_Inheritance_Animal;
+        p : Ref_Inheritance_Animal;
+    begin
+        a := Inheritance_Animal_new0(To_Unbounded_String ("dog"));
+        Ada.Text_IO.Put_Line (To_String (Dsp_Inheritance_Animal_describe(a)));
+        b := Inheritance_Bird_new0(To_Unbounded_String ("sparrow"), True);
+        Ada.Text_IO.Put_Line (To_String (Inheritance_Bird_describe(b)));
+        p := Inheritance_Penguin_new0;
+        Ada.Text_IO.Put_Line (To_String (Dsp_Inheritance_Animal_describe(p)));
+        Ada.Text_IO.Put_Line ((if is_Inheritance_Bird(p) then "true" else "false"));
+        Ada.Text_IO.Put_Line ((if is_Inheritance_Bird(a) then "true" else "false"));
+    end cb_main;
+
+begin
+    Cb_Main;
+end App;

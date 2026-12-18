@@ -1,0 +1,12 @@
+Animal(dog)
+Dog()
+woof! mammal dog 4
+animal-hide dog-hide
+True True True
+dog
+Animal(dog)
+Dog()
+Animal(dog)
+Dog()
+woof
+woof!

@@ -1,0 +1,10 @@
+# vsrab: each signed byte shifted right by the low 3 bits of the same byte of vB (Bomberman LIVE uses it).
+test_vsrab_1:
+  #_ REGISTER_IN v3 [80408001, 7F10FFF0, 00000000, 80808080]
+  #_ REGISTER_IN v4 [01020307, 04010008, 01010101, 00010708]
+  vsrab v5, v3, v4
+  blr
+  #_ REGISTER_OUT v3 [80408001, 7F10FFF0, 00000000, 80808080]
+  #_ REGISTER_OUT v4 [01020307, 04010008, 01010101, 00010708]
+  #_ REGISTER_OUT v5 [C010F000, 0708FFF0, 00000000, 80C0FF80]
+

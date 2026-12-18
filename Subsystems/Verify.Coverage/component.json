@@ -1,0 +1,21 @@
+{
+  "name": "Verify.Coverage",
+  "kind": "lib",
+  "layer": "subsystem",
+  "prefix": "",
+  "description": "What CodeBreaker made of every program it was given: the coverage ledgers.",
+  "dependencies": [
+    "Core.Base.lib",
+    "Core.Store.lib",
+    "Formats.Platforms.lib",
+    "Formats.lib",
+    "Runtime.lib"
+  ],
+  "exports": [],
+  "migrated": {
+    "from": [
+      "src/coverage"
+    ],
+    "target": "cb_coverage"
+  }
+}

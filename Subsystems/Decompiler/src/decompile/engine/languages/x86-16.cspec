@@ -1,0 +1,417 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<compiler_spec>
+
+  <data_organization>
+	<absolute_max_alignment value="0" /> <!-- no maximum alignment -->
+	<machine_alignment value="2" />
+	<default_alignment value="1" />
+	<default_pointer_alignment value="2" />
+	<pointer_size value="2" /> <!-- near pointer, TODO: how do we define far 4-byte pointer? -->
+	<wchar_size value="2" />
+	<short_size value="2" />
+	<integer_size value="2" />
+	<long_size value="4" />
+	<long_long_size value="4" />
+	<float_size value="4" />
+	<double_size value="8" />
+	<long_double_size value="10" />
+	<!-- alignment varies between Microsoft and Borland: Microsoft C's (/Zp2, its default for 16-bit
+	     code): a 4-byte value, a far pointer among them, on a word, as an argument on the stack is -->
+	<size_alignment_map>
+		<entry size="1" alignment="1" />
+		<entry size="2" alignment="2" />
+		<entry size="4" alignment="2" />
+		<entry size="8" alignment="2" />
+	</size_alignment_map>
+  </data_organization>
+  
+  <global>
+    <range space="ram"/>
+  </global>
+  <stackpointer register="SP" space="ram"/>
+  <default_proto>
+    <prototype name="__stdcall16near" extrapop="unknown" stackshift="2">
+      <input>
+        <pentry minsize="1" maxsize="500" align="2">
+          <addr offset="2" space="stack"/>
+        </pentry>
+      </input>
+      <output>
+        <pentry minsize="1" maxsize="2">
+          <register name="AX"/>
+        </pentry>
+        <pentry minsize="3" maxsize="4">
+          <addr space="join" piece1="DX" piece2="AX"/>
+        </pentry>
+      </output>
+      <unaffected>
+        <register name="SP"/>
+        <register name="BP"/>
+        <register name="SI"/>
+        <register name="DI"/>
+        <register name="DS"/>
+        <register name="CS"/>
+        <register name="ES"/>
+        <register name="SS"/>
+        <register name="DF"/>
+      </unaffected>
+    </prototype>
+  </default_proto>
+  <prototype name="__cdecl16near" extrapop="2" stackshift="2">
+    <input>
+      <pentry minsize="1" maxsize="500" align="2">
+        <addr offset="2" space="stack"/>
+      </pentry>
+    </input>
+    <output>
+        <pentry minsize="1" maxsize="2">
+          <register name="AX"/>
+        </pentry>
+        <pentry minsize="3" maxsize="4">
+          <addr space="join" piece1="DX" piece2="AX"/>
+        </pentry>
+    </output>
+    <unaffected>
+      <register name="SP"/>
+      <register name="BP"/>
+      <register name="SI"/>
+      <register name="DI"/>
+      <register name="DS"/>
+      <register name="CS"/>
+      <register name="ES"/>
+      <register name="SS"/>
+      <register name="DF"/>
+    </unaffected>
+  </prototype>
+  <prototype name="__stdcall16far" extrapop="unknown" stackshift="4">
+    <input>
+      <pentry minsize="1" maxsize="500" align="2">
+        <addr offset="4" space="stack"/>
+      </pentry>
+    </input>
+    <output>
+        <pentry minsize="1" maxsize="2">
+          <register name="AX"/>
+        </pentry>
+        <pentry minsize="3" maxsize="4">
+          <addr space="join" piece1="DX" piece2="AX"/>
+        </pentry>
+    </output>
+    <unaffected>
+      <register name="SP"/>
+      <register name="BP"/>
+      <register name="SI"/>
+      <register name="DI"/>
+      <register name="DS"/>
+      <register name="CS"/>
+      <register name="ES"/>
+      <register name="SS"/>
+      <register name="DF"/>
+    </unaffected>
+  </prototype>
+  <prototype name="__cdecl16far" extrapop="4" stackshift="4">
+    <input>
+      <pentry minsize="1" maxsize="500" align="2">
+        <addr offset="4" space="stack"/>
+      </pentry>
+    </input>
+    <output>
+      <pentry minsize="1" maxsize="2">
+        <register name="AX"/>
+      </pentry>
+      <pentry minsize="3" maxsize="4">
+        <addr space="join" piece1="DX" piece2="AX"/>
+      </pentry>
+    </output>
+    <unaffected>
+      <register name="SP"/>
+      <register name="BP"/>
+      <register name="SI"/>
+      <register name="DI"/>
+      <register name="DS"/>
+      <register name="CS"/>
+      <register name="ES"/>
+      <register name="SS"/>
+      <register name="DF"/>
+    </unaffected>
+  </prototype>
+  <!-- Microsoft C's _fastcall (C 7.0 Programming Techniques, 30-32): up to three arguments in
+       registers, an int in AX, DX, BX in that order (a char in AL, DL, BL), the rest on the
+       stack, pushed left to right and removed by the callee. SUWIN's 7:0000 is one: it is the
+       original's bytes compiled as int _near _fastcall f(char c). -->
+  <prototype name="__fastcall16near" extrapop="unknown" stackshift="2">
+    <input>
+      <pentry minsize="1" maxsize="2">
+        <register name="AX"/>
+      </pentry>
+      <pentry minsize="1" maxsize="2">
+        <register name="DX"/>
+      </pentry>
+      <pentry minsize="1" maxsize="2">
+        <register name="BX"/>
+      </pentry>
+      <pentry minsize="1" maxsize="500" align="2">
+        <addr offset="2" space="stack"/>
+      </pentry>
+    </input>
+    <output>
+        <pentry minsize="1" maxsize="2">
+          <register name="AX"/>
+        </pentry>
+        <pentry minsize="3" maxsize="4">
+          <addr space="join" piece1="DX" piece2="AX"/>
+        </pentry>
+    </output>
+    <unaffected>
+      <register name="SP"/>
+      <register name="BP"/>
+      <register name="SI"/>
+      <register name="DI"/>
+      <register name="DS"/>
+      <register name="CS"/>
+      <register name="SS"/>
+      <register name="DF"/>
+    </unaffected>
+  </prototype>
+  <prototype name="__fastcall16far" extrapop="unknown" stackshift="4">
+    <input>
+      <pentry minsize="1" maxsize="2">
+        <register name="AX"/>
+      </pentry>
+      <pentry minsize="1" maxsize="2">
+        <register name="DX"/>
+      </pentry>
+      <pentry minsize="1" maxsize="2">
+        <register name="BX"/>
+      </pentry>
+      <pentry minsize="1" maxsize="500" align="2">
+        <addr offset="4" space="stack"/>
+      </pentry>
+    </input>
+    <output>
+        <pentry minsize="1" maxsize="2">
+          <register name="AX"/>
+        </pentry>
+        <pentry minsize="3" maxsize="4">
+          <addr space="join" piece1="DX" piece2="AX"/>
+        </pentry>
+    </output>
+    <unaffected>
+      <register name="SP"/>
+      <register name="BP"/>
+      <register name="SI"/>
+      <register name="DI"/>
+      <register name="DS"/>
+      <register name="CS"/>
+      <register name="SS"/>
+      <register name="DF"/>
+    </unaffected>
+  </prototype>
+  <prototype name="__regcall" extrapop="2" stackshift="2">
+    <input>
+      <pentry minsize="1" maxsize="2">
+        <register name="AX"/>
+      </pentry>
+      <pentry minsize="1" maxsize="2">
+        <register name="BX"/>
+      </pentry>
+      <pentry minsize="1" maxsize="2">
+        <register name="CX"/>
+      </pentry>
+      <pentry minsize="1" maxsize="2">
+        <register name="DX"/>
+      </pentry>
+    </input>
+    <output>
+        <pentry minsize="1" maxsize="2">
+          <register name="AX"/>
+        </pentry>
+        <pentry minsize="3" maxsize="4">
+          <addr space="join" piece1="DX" piece2="AX"/>
+        </pentry>
+    </output>
+    <unaffected>
+      <register name="SP"/>
+      <register name="BP"/>
+      <register name="CX"/>
+      <register name="DX"/>
+      <register name="SI"/>
+      <register name="DI"/>
+      <register name="DS"/>
+      <register name="CS"/>
+      <register name="ES"/>
+      <register name="SS"/>
+      <register name="DF"/>
+    </unaffected>
+  </prototype>
+  <!-- The C runtime's long shifts (Microsoft's _aNlshl / _aNulshr, the Windows runtime's _LSHL /
+       _LSHR): the long in DX:AX shifted CL places, the result in DX:AX, nothing on the stack.
+       Without this model a call to one read as one taking nothing, and the value and the count
+       set before it were lost (WRITE's sub_15_09E4 passed 0 where the original passed the high
+       word of `a1 << 7`). -->
+  <prototype name="__lshift16near" extrapop="2" stackshift="2">
+    <input>
+      <pentry minsize="1" maxsize="2">
+        <register name="AX"/>
+      </pentry>
+      <pentry minsize="1" maxsize="2">
+        <register name="DX"/>
+      </pentry>
+      <pentry minsize="3" maxsize="4">
+        <addr space="join" piece1="DX" piece2="AX"/>
+      </pentry>
+      <pentry minsize="1" maxsize="1">
+        <register name="CL"/>
+      </pentry>
+    </input>
+    <output>
+        <pentry minsize="1" maxsize="2">
+          <register name="AX"/>
+        </pentry>
+        <pentry minsize="3" maxsize="4">
+          <addr space="join" piece1="DX" piece2="AX"/>
+        </pentry>
+    </output>
+    <unaffected>
+      <register name="SP"/>
+      <register name="BP"/>
+      <register name="BX"/>
+      <register name="SI"/>
+      <register name="DI"/>
+      <register name="DS"/>
+      <register name="ES"/>
+      <register name="CS"/>
+      <register name="SS"/>
+      <register name="DF"/>
+    </unaffected>
+  </prototype>
+  <prototype name="__lshift16far" extrapop="4" stackshift="4">
+    <input>
+      <pentry minsize="1" maxsize="2">
+        <register name="AX"/>
+      </pentry>
+      <pentry minsize="1" maxsize="2">
+        <register name="DX"/>
+      </pentry>
+      <pentry minsize="3" maxsize="4">
+        <addr space="join" piece1="DX" piece2="AX"/>
+      </pentry>
+      <pentry minsize="1" maxsize="1">
+        <register name="CL"/>
+      </pentry>
+    </input>
+    <output>
+        <pentry minsize="1" maxsize="2">
+          <register name="AX"/>
+        </pentry>
+        <pentry minsize="3" maxsize="4">
+          <addr space="join" piece1="DX" piece2="AX"/>
+        </pentry>
+    </output>
+    <unaffected>
+      <register name="SP"/>
+      <register name="BP"/>
+      <register name="BX"/>
+      <register name="SI"/>
+      <register name="DI"/>
+      <register name="DS"/>
+      <register name="ES"/>
+      <register name="CS"/>
+      <register name="SS"/>
+      <register name="DF"/>
+    </unaffected>
+  </prototype>
+  <!-- A software interrupt (DOS INT 21h, DPMI INT 31h, the BIOS ...) takes its arguments in
+       registers and returns results in them. The language says INT n is `loc = swi(n); call [loc]`
+       with nothing known of the handler; the fixup below makes `loc` a constant per vector,
+       F000:n*16, so the call goes to a known function (the driver names them int21, int31, ...)
+       whose prototype is this one: whatever registers are set before the interrupt are its
+       arguments, and what it leaves in AX (or DX:AX) is its result. -->
+  <prototype name="__int16" extrapop="0" stackshift="0">
+    <input>
+      <pentry minsize="2" maxsize="2"><register name="AX"/></pentry>
+      <pentry minsize="2" maxsize="2"><register name="BX"/></pentry>
+      <pentry minsize="2" maxsize="2"><register name="CX"/></pentry>
+      <pentry minsize="2" maxsize="2"><register name="DX"/></pentry>
+      <pentry minsize="2" maxsize="2"><register name="SI"/></pentry>
+      <pentry minsize="2" maxsize="2"><register name="DI"/></pentry>
+      <pentry minsize="2" maxsize="2"><register name="DS"/></pentry>
+      <pentry minsize="2" maxsize="2"><register name="ES"/></pentry>
+    </input>
+    <output>
+      <pentry minsize="1" maxsize="2"><register name="AX"/></pentry>
+      <pentry minsize="3" maxsize="4"><addr space="join" piece1="DX" piece2="AX"/></pentry>
+    </output>
+    <unaffected>
+      <register name="SP"/>
+      <register name="BP"/>
+      <register name="SS"/>
+      <register name="CS"/>
+      <register name="DF"/>
+    </unaffected>
+    <!-- what an interrupt hands back besides AX: the other registers and the flags its caller
+         tests (CF for an error, ZF for "nothing there"); the driver names them int_<register> -->
+    <killedbycall>
+      <register name="BX"/>
+      <register name="CX"/>
+      <register name="DX"/>
+      <register name="SI"/>
+      <register name="DI"/>
+      <register name="DS"/>
+      <register name="ES"/>
+      <register name="CF"/>
+      <register name="ZF"/>
+    </killedbycall>
+  </prototype>
+  <!-- the same, for an interrupt that leaves DS as it found it: all but the DOS services (21h)
+       and the multiplex (2Fh), some of which hand back a DS -->
+  <prototype name="__int16keepds" extrapop="0" stackshift="0">
+    <input>
+      <pentry minsize="2" maxsize="2"><register name="AX"/></pentry>
+      <pentry minsize="2" maxsize="2"><register name="BX"/></pentry>
+      <pentry minsize="2" maxsize="2"><register name="CX"/></pentry>
+      <pentry minsize="2" maxsize="2"><register name="DX"/></pentry>
+      <pentry minsize="2" maxsize="2"><register name="SI"/></pentry>
+      <pentry minsize="2" maxsize="2"><register name="DI"/></pentry>
+      <pentry minsize="2" maxsize="2"><register name="DS"/></pentry>
+      <pentry minsize="2" maxsize="2"><register name="ES"/></pentry>
+    </input>
+    <output>
+      <pentry minsize="1" maxsize="2"><register name="AX"/></pentry>
+      <pentry minsize="3" maxsize="4"><addr space="join" piece1="DX" piece2="AX"/></pentry>
+    </output>
+    <unaffected>
+      <register name="SP"/>
+      <register name="BP"/>
+      <register name="SS"/>
+      <register name="DS"/>
+      <register name="CS"/>
+      <register name="DF"/>
+    </unaffected>
+    <!-- what an interrupt hands back besides AX: the other registers and the flags its caller
+         tests (CF for an error, ZF for "nothing there"); the driver names them int_<register> -->
+    <killedbycall>
+      <register name="BX"/>
+      <register name="CX"/>
+      <register name="DX"/>
+      <register name="SI"/>
+      <register name="DI"/>
+      <register name="ES"/>
+      <register name="CF"/>
+      <register name="ZF"/>
+    </killedbycall>
+  </prototype>
+  <callotherfixup targetop="swi">
+    <pcode>
+      <input name="vector"/>
+      <output name="handler"/>
+      <body><![CDATA[
+        handler = 0xF0000000 + (zext(vector) << 4);
+        # the registers are the interrupt's arguments whole: a byte set alone (mov ah,86h)
+        # is part of AX as the interrupt reads it
+        AX = AX; BX = BX; CX = CX; DX = DX;
+      ]]></body>
+    </pcode>
+  </callotherfixup>
+</compiler_spec>

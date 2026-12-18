@@ -1,0 +1,2476 @@
+[
+  {
+    "node": "Unit",
+    "path": "Errors",
+    "package": "Corpus.Errors",
+    "types": [
+      {
+        "node": "ClassDecl",
+        "line": 6,
+        "col": 5,
+        "name": "InsufficientFunds",
+        "qname": "Corpus.Errors.InsufficientFunds",
+        "kind": "class",
+        "mods": [
+          "public"
+        ],
+        "extends": {
+          "kind": "class",
+          "name": "java.lang.RuntimeException"
+        },
+        "members": [
+          {
+            "node": "FieldDecl",
+            "line": 8,
+            "col": 9,
+            "sym": {
+              "kind": "field",
+              "name": "_Short",
+              "owner": "Corpus.Errors.InsufficientFunds",
+              "type": {
+                "kind": "i32"
+              }
+            },
+            "type": {
+              "kind": "i32"
+            },
+            "mods": [
+              "private"
+            ]
+          },
+          {
+            "node": "MethodDecl",
+            "line": 8,
+            "col": 28,
+            "sym": {
+              "kind": "method",
+              "name": "getShort",
+              "owner": "Corpus.Errors.InsufficientFunds",
+              "params": [],
+              "ret": {
+                "kind": "i32"
+              }
+            },
+            "name": "getShort",
+            "kind": "method",
+            "params": [],
+            "ret": {
+              "kind": "i32"
+            },
+            "body": {
+              "node": "Block",
+              "line": 8,
+              "col": 9,
+              "stmts": [
+                {
+                  "node": "Return",
+                  "line": 8,
+                  "col": 9,
+                  "expr": {
+                    "node": "Select",
+                    "line": 8,
+                    "col": 9,
+                    "type": {
+                      "kind": "i32"
+                    },
+                    "obj": {
+                      "node": "This",
+                      "line": 8,
+                      "col": 9,
+                      "type": {
+                        "kind": "class",
+                        "name": "Corpus.Errors.InsufficientFunds"
+                      }
+                    },
+                    "sym": {
+                      "kind": "field",
+                      "name": "_Short",
+                      "owner": "Corpus.Errors.InsufficientFunds",
+                      "type": {
+                        "kind": "i32"
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "mods": [
+              "public"
+            ]
+          },
+          {
+            "node": "MethodDecl",
+            "line": 8,
+            "col": 33,
+            "sym": {
+              "kind": "method",
+              "name": "setShort",
+              "owner": "Corpus.Errors.InsufficientFunds",
+              "params": [
+                {
+                  "kind": "i32"
+                }
+              ],
+              "ret": {
+                "kind": "void"
+              }
+            },
+            "name": "setShort",
+            "kind": "method",
+            "params": [
+              {
+                "node": "Param",
+                "line": 8,
+                "col": 9,
+                "sym": {
+                  "kind": "param",
+                  "name": "value",
+                  "owner": "Corpus.Errors.InsufficientFunds.setShort",
+                  "type": {
+                    "kind": "i32"
+                  }
+                },
+                "type": {
+                  "kind": "i32"
+                }
+              }
+            ],
+            "ret": {
+              "kind": "void"
+            },
+            "body": {
+              "node": "Block",
+              "line": 8,
+              "col": 9,
+              "stmts": [
+                {
+                  "node": "ExprStmt",
+                  "line": 8,
+                  "col": 9,
+                  "expr": {
+                    "node": "Assign",
+                    "line": 8,
+                    "col": 9,
+                    "type": {
+                      "kind": "i32"
+                    },
+                    "target": {
+                      "node": "Select",
+                      "line": 8,
+                      "col": 9,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "obj": {
+                        "node": "This",
+                        "line": 8,
+                        "col": 9,
+                        "type": {
+                          "kind": "class",
+                          "name": "Corpus.Errors.InsufficientFunds"
+                        }
+                      },
+                      "sym": {
+                        "kind": "field",
+                        "name": "_Short",
+                        "owner": "Corpus.Errors.InsufficientFunds",
+                        "type": {
+                          "kind": "i32"
+                        }
+                      }
+                    },
+                    "value": {
+                      "node": "Name",
+                      "line": 8,
+                      "col": 9,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "sym": {
+                        "kind": "param",
+                        "name": "value",
+                        "owner": "Corpus.Errors.InsufficientFunds.setShort",
+                        "type": {
+                          "kind": "i32"
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "mods": [
+              "private"
+            ]
+          },
+          {
+            "node": "MethodDecl",
+            "line": 10,
+            "col": 9,
+            "sym": {
+              "kind": "ctor",
+              "name": "<init>",
+              "owner": "Corpus.Errors.InsufficientFunds",
+              "params": [
+                {
+                  "kind": "class",
+                  "name": "java.lang.String"
+                },
+                {
+                  "kind": "i32"
+                }
+              ],
+              "ret": {
+                "kind": "void"
+              }
+            },
+            "name": "<init>",
+            "kind": "ctor",
+            "params": [
+              {
+                "node": "Param",
+                "line": 10,
+                "col": 34,
+                "sym": {
+                  "kind": "param",
+                  "name": "message",
+                  "owner": "Corpus.Errors.InsufficientFunds..ctor",
+                  "type": {
+                    "kind": "class",
+                    "name": "java.lang.String"
+                  }
+                },
+                "type": {
+                  "kind": "class",
+                  "name": "java.lang.String"
+                }
+              },
+              {
+                "node": "Param",
+                "line": 10,
+                "col": 50,
+                "sym": {
+                  "kind": "param",
+                  "name": "shortBy",
+                  "owner": "Corpus.Errors.InsufficientFunds..ctor",
+                  "type": {
+                    "kind": "i32"
+                  }
+                },
+                "type": {
+                  "kind": "i32"
+                }
+              }
+            ],
+            "ret": {
+              "kind": "void"
+            },
+            "body": {
+              "node": "Block",
+              "line": 10,
+              "col": 9,
+              "stmts": [
+                {
+                  "node": "CtorCall",
+                  "line": 10,
+                  "col": 63,
+                  "kind": "super",
+                  "sym": {
+                    "kind": "ctor",
+                    "name": "<init>",
+                    "owner": "java.lang.RuntimeException",
+                    "params": [
+                      {
+                        "kind": "class",
+                        "name": "java.lang.String"
+                      }
+                    ],
+                    "ret": {
+                      "kind": "void"
+                    }
+                  },
+                  "args": [
+                    {
+                      "node": "Name",
+                      "line": 10,
+                      "col": 70,
+                      "type": {
+                        "kind": "class",
+                        "name": "java.lang.String"
+                      },
+                      "sym": {
+                        "kind": "param",
+                        "name": "message",
+                        "owner": "Corpus.Errors.InsufficientFunds..ctor",
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 12,
+                  "col": 13,
+                  "expr": {
+                    "node": "Call",
+                    "line": 12,
+                    "col": 13,
+                    "type": {
+                      "kind": "void"
+                    },
+                    "target": {
+                      "node": "This",
+                      "line": 12,
+                      "col": 13,
+                      "type": {
+                        "kind": "class",
+                        "name": "Corpus.Errors.InsufficientFunds"
+                      }
+                    },
+                    "sym": {
+                      "kind": "method",
+                      "name": "setShort",
+                      "owner": "Corpus.Errors.InsufficientFunds",
+                      "params": [
+                        {
+                          "kind": "i32"
+                        }
+                      ],
+                      "ret": {
+                        "kind": "void"
+                      }
+                    },
+                    "args": [
+                      {
+                        "node": "Name",
+                        "line": 12,
+                        "col": 21,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "sym": {
+                          "kind": "param",
+                          "name": "shortBy",
+                          "owner": "Corpus.Errors.InsufficientFunds..ctor",
+                          "type": {
+                            "kind": "i32"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            "mods": [
+              "public"
+            ]
+          }
+        ]
+      },
+      {
+        "node": "ClassDecl",
+        "line": 16,
+        "col": 5,
+        "name": "Account",
+        "qname": "Corpus.Errors.Account",
+        "kind": "class",
+        "mods": [
+          "public"
+        ],
+        "members": [
+          {
+            "node": "FieldDecl",
+            "line": 18,
+            "col": 21,
+            "sym": {
+              "kind": "field",
+              "name": "balance",
+              "owner": "Corpus.Errors.Account",
+              "type": {
+                "kind": "i32"
+              }
+            },
+            "type": {
+              "kind": "i32"
+            },
+            "mods": [
+              "private"
+            ]
+          },
+          {
+            "node": "MethodDecl",
+            "line": 20,
+            "col": 9,
+            "sym": {
+              "kind": "ctor",
+              "name": "<init>",
+              "owner": "Corpus.Errors.Account",
+              "params": [
+                {
+                  "kind": "i32"
+                }
+              ],
+              "ret": {
+                "kind": "void"
+              }
+            },
+            "name": "<init>",
+            "kind": "ctor",
+            "params": [
+              {
+                "node": "Param",
+                "line": 20,
+                "col": 24,
+                "sym": {
+                  "kind": "param",
+                  "name": "opening",
+                  "owner": "Corpus.Errors.Account..ctor",
+                  "type": {
+                    "kind": "i32"
+                  }
+                },
+                "type": {
+                  "kind": "i32"
+                }
+              }
+            ],
+            "ret": {
+              "kind": "void"
+            },
+            "body": {
+              "node": "Block",
+              "line": 20,
+              "col": 9,
+              "stmts": [
+                {
+                  "node": "CtorCall",
+                  "line": 20,
+                  "col": 9,
+                  "kind": "super:implicit",
+                  "sym": {
+                    "kind": "ctor",
+                    "name": "<init>",
+                    "owner": "java.lang.Object",
+                    "params": [],
+                    "ret": {
+                      "kind": "void"
+                    }
+                  },
+                  "args": []
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 22,
+                  "col": 13,
+                  "expr": {
+                    "node": "Assign",
+                    "line": 22,
+                    "col": 13,
+                    "type": {
+                      "kind": "i32"
+                    },
+                    "target": {
+                      "node": "Select",
+                      "line": 22,
+                      "col": 13,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "obj": {
+                        "node": "This",
+                        "line": 22,
+                        "col": 13,
+                        "type": {
+                          "kind": "class",
+                          "name": "Corpus.Errors.Account"
+                        }
+                      },
+                      "sym": {
+                        "kind": "field",
+                        "name": "balance",
+                        "owner": "Corpus.Errors.Account",
+                        "type": {
+                          "kind": "i32"
+                        }
+                      }
+                    },
+                    "value": {
+                      "node": "Name",
+                      "line": 22,
+                      "col": 23,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "sym": {
+                        "kind": "param",
+                        "name": "opening",
+                        "owner": "Corpus.Errors.Account..ctor",
+                        "type": {
+                          "kind": "i32"
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "mods": [
+              "public"
+            ]
+          },
+          {
+            "node": "MethodDecl",
+            "line": 25,
+            "col": 30,
+            "sym": {
+              "kind": "method",
+              "name": "getBalance",
+              "owner": "Corpus.Errors.Account",
+              "params": [],
+              "ret": {
+                "kind": "i32"
+              }
+            },
+            "name": "getBalance",
+            "kind": "method",
+            "params": [],
+            "ret": {
+              "kind": "i32"
+            },
+            "body": {
+              "node": "Block",
+              "line": 25,
+              "col": 34,
+              "stmts": [
+                {
+                  "node": "Return",
+                  "line": 25,
+                  "col": 36,
+                  "expr": {
+                    "node": "Select",
+                    "line": 25,
+                    "col": 43,
+                    "type": {
+                      "kind": "i32"
+                    },
+                    "obj": {
+                      "node": "This",
+                      "line": 25,
+                      "col": 43,
+                      "type": {
+                        "kind": "class",
+                        "name": "Corpus.Errors.Account"
+                      }
+                    },
+                    "sym": {
+                      "kind": "field",
+                      "name": "balance",
+                      "owner": "Corpus.Errors.Account",
+                      "type": {
+                        "kind": "i32"
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "mods": [
+              "public"
+            ]
+          },
+          {
+            "node": "MethodDecl",
+            "line": 27,
+            "col": 9,
+            "sym": {
+              "kind": "method",
+              "name": "Withdraw",
+              "owner": "Corpus.Errors.Account",
+              "params": [
+                {
+                  "kind": "i32"
+                }
+              ],
+              "ret": {
+                "kind": "void"
+              }
+            },
+            "name": "Withdraw",
+            "kind": "method",
+            "params": [
+              {
+                "node": "Param",
+                "line": 27,
+                "col": 30,
+                "sym": {
+                  "kind": "param",
+                  "name": "amount",
+                  "owner": "Corpus.Errors.Account.Withdraw",
+                  "type": {
+                    "kind": "i32"
+                  }
+                },
+                "type": {
+                  "kind": "i32"
+                }
+              }
+            ],
+            "ret": {
+              "kind": "void"
+            },
+            "body": {
+              "node": "Block",
+              "line": 28,
+              "col": 9,
+              "stmts": [
+                {
+                  "node": "If",
+                  "line": 29,
+                  "col": 13,
+                  "cond": {
+                    "node": "Binary",
+                    "line": 29,
+                    "col": 17,
+                    "type": {
+                      "kind": "bool"
+                    },
+                    "op": ">",
+                    "left": {
+                      "node": "Name",
+                      "line": 29,
+                      "col": 17,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "sym": {
+                        "kind": "param",
+                        "name": "amount",
+                        "owner": "Corpus.Errors.Account.Withdraw",
+                        "type": {
+                          "kind": "i32"
+                        }
+                      }
+                    },
+                    "right": {
+                      "node": "Select",
+                      "line": 29,
+                      "col": 26,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "obj": {
+                        "node": "This",
+                        "line": 29,
+                        "col": 26,
+                        "type": {
+                          "kind": "class",
+                          "name": "Corpus.Errors.Account"
+                        }
+                      },
+                      "sym": {
+                        "kind": "field",
+                        "name": "balance",
+                        "owner": "Corpus.Errors.Account",
+                        "type": {
+                          "kind": "i32"
+                        }
+                      }
+                    }
+                  },
+                  "then": {
+                    "node": "Throw",
+                    "line": 29,
+                    "col": 35,
+                    "expr": {
+                      "node": "New",
+                      "line": 29,
+                      "col": 41,
+                      "type": {
+                        "kind": "class",
+                        "name": "Corpus.Errors.InsufficientFunds"
+                      },
+                      "sym": {
+                        "kind": "ctor",
+                        "name": "<init>",
+                        "owner": "Corpus.Errors.InsufficientFunds",
+                        "params": [
+                          {
+                            "kind": "class",
+                            "name": "java.lang.String"
+                          },
+                          {
+                            "kind": "i32"
+                          }
+                        ],
+                        "ret": {
+                          "kind": "void"
+                        }
+                      },
+                      "args": [
+                        {
+                          "node": "Lit",
+                          "line": 29,
+                          "col": 63,
+                          "type": {
+                            "kind": "class",
+                            "name": "java.lang.String"
+                          },
+                          "value": "need more"
+                        },
+                        {
+                          "node": "Binary",
+                          "line": 29,
+                          "col": 76,
+                          "type": {
+                            "kind": "i32"
+                          },
+                          "op": "-",
+                          "left": {
+                            "node": "Name",
+                            "line": 29,
+                            "col": 76,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "sym": {
+                              "kind": "param",
+                              "name": "amount",
+                              "owner": "Corpus.Errors.Account.Withdraw",
+                              "type": {
+                                "kind": "i32"
+                              }
+                            }
+                          },
+                          "right": {
+                            "node": "Select",
+                            "line": 29,
+                            "col": 85,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "obj": {
+                              "node": "This",
+                              "line": 29,
+                              "col": 85,
+                              "type": {
+                                "kind": "class",
+                                "name": "Corpus.Errors.Account"
+                              }
+                            },
+                            "sym": {
+                              "kind": "field",
+                              "name": "balance",
+                              "owner": "Corpus.Errors.Account",
+                              "type": {
+                                "kind": "i32"
+                              }
+                            }
+                          }
+                        }
+                      ],
+                      "memory": "gc"
+                    }
+                  }
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 30,
+                  "col": 13,
+                  "expr": {
+                    "node": "Assign",
+                    "line": 30,
+                    "col": 13,
+                    "type": {
+                      "kind": "i32"
+                    },
+                    "op": "-",
+                    "target": {
+                      "node": "Select",
+                      "line": 30,
+                      "col": 13,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "obj": {
+                        "node": "This",
+                        "line": 30,
+                        "col": 13,
+                        "type": {
+                          "kind": "class",
+                          "name": "Corpus.Errors.Account"
+                        }
+                      },
+                      "sym": {
+                        "kind": "field",
+                        "name": "balance",
+                        "owner": "Corpus.Errors.Account",
+                        "type": {
+                          "kind": "i32"
+                        }
+                      }
+                    },
+                    "value": {
+                      "node": "Name",
+                      "line": 30,
+                      "col": 24,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "sym": {
+                        "kind": "param",
+                        "name": "amount",
+                        "owner": "Corpus.Errors.Account.Withdraw",
+                        "type": {
+                          "kind": "i32"
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "mods": [
+              "public"
+            ]
+          }
+        ]
+      },
+      {
+        "node": "ClassDecl",
+        "line": 34,
+        "col": 5,
+        "name": "Program",
+        "qname": "Corpus.Errors.Program",
+        "kind": "class",
+        "mods": [
+          "public",
+          "final"
+        ],
+        "members": [
+          {
+            "node": "MethodDecl",
+            "line": 36,
+            "col": 9,
+            "sym": {
+              "kind": "method",
+              "name": "Guarded",
+              "owner": "Corpus.Errors.Program",
+              "static": true,
+              "params": [
+                {
+                  "kind": "class",
+                  "name": "Corpus.Errors.Account"
+                },
+                {
+                  "kind": "i32"
+                }
+              ],
+              "ret": {
+                "kind": "i32"
+              }
+            },
+            "name": "Guarded",
+            "kind": "method",
+            "params": [
+              {
+                "node": "Param",
+                "line": 36,
+                "col": 28,
+                "sym": {
+                  "kind": "param",
+                  "name": "a",
+                  "owner": "Corpus.Errors.Program.Guarded",
+                  "type": {
+                    "kind": "class",
+                    "name": "Corpus.Errors.Account"
+                  }
+                },
+                "type": {
+                  "kind": "class",
+                  "name": "Corpus.Errors.Account"
+                }
+              },
+              {
+                "node": "Param",
+                "line": 36,
+                "col": 39,
+                "sym": {
+                  "kind": "param",
+                  "name": "amount",
+                  "owner": "Corpus.Errors.Program.Guarded",
+                  "type": {
+                    "kind": "i32"
+                  }
+                },
+                "type": {
+                  "kind": "i32"
+                }
+              }
+            ],
+            "ret": {
+              "kind": "i32"
+            },
+            "body": {
+              "node": "Block",
+              "line": 37,
+              "col": 9,
+              "stmts": [
+                {
+                  "node": "Try",
+                  "line": 38,
+                  "col": 13,
+                  "resources": [],
+                  "body": {
+                    "node": "Block",
+                    "line": 39,
+                    "col": 13,
+                    "stmts": [
+                      {
+                        "node": "ExprStmt",
+                        "line": 40,
+                        "col": 17,
+                        "expr": {
+                          "node": "Call",
+                          "line": 40,
+                          "col": 17,
+                          "type": {
+                            "kind": "void"
+                          },
+                          "target": {
+                            "node": "Name",
+                            "line": 40,
+                            "col": 17,
+                            "type": {
+                              "kind": "class",
+                              "name": "Corpus.Errors.Account"
+                            },
+                            "sym": {
+                              "kind": "param",
+                              "name": "a",
+                              "owner": "Corpus.Errors.Program.Guarded",
+                              "type": {
+                                "kind": "class",
+                                "name": "Corpus.Errors.Account"
+                              }
+                            }
+                          },
+                          "sym": {
+                            "kind": "method",
+                            "name": "Withdraw",
+                            "owner": "Corpus.Errors.Account",
+                            "params": [
+                              {
+                                "kind": "i32"
+                              }
+                            ],
+                            "ret": {
+                              "kind": "void"
+                            }
+                          },
+                          "args": [
+                            {
+                              "node": "Name",
+                              "line": 40,
+                              "col": 28,
+                              "type": {
+                                "kind": "i32"
+                              },
+                              "sym": {
+                                "kind": "param",
+                                "name": "amount",
+                                "owner": "Corpus.Errors.Program.Guarded",
+                                "type": {
+                                  "kind": "i32"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "node": "Return",
+                        "line": 41,
+                        "col": 17,
+                        "expr": {
+                          "node": "Lit",
+                          "line": 41,
+                          "col": 24,
+                          "type": {
+                            "kind": "i32"
+                          },
+                          "value": 1
+                        }
+                      }
+                    ]
+                  },
+                  "catches": [
+                    {
+                      "node": "Catch",
+                      "line": 43,
+                      "col": 13,
+                      "sym": {
+                        "kind": "local",
+                        "name": "e",
+                        "owner": "Corpus.Errors.Program.Guarded",
+                        "type": {
+                          "kind": "class",
+                          "name": "Corpus.Errors.InsufficientFunds"
+                        }
+                      },
+                      "types": [
+                        {
+                          "kind": "class",
+                          "name": "Corpus.Errors.InsufficientFunds"
+                        }
+                      ],
+                      "body": {
+                        "node": "Block",
+                        "line": 44,
+                        "col": 13,
+                        "stmts": [
+                          {
+                            "node": "ExprStmt",
+                            "line": 45,
+                            "col": 17,
+                            "expr": {
+                              "node": "Call",
+                              "line": 45,
+                              "col": 17,
+                              "type": {
+                                "kind": "void"
+                              },
+                              "target": {
+                                "node": "Select",
+                                "line": 45,
+                                "col": 17,
+                                "type": {
+                                  "kind": "class",
+                                  "name": "java.io.PrintStream"
+                                },
+                                "obj": {
+                                  "node": "TypeName",
+                                  "line": 45,
+                                  "col": 17,
+                                  "type": {
+                                    "kind": "class",
+                                    "name": "java.lang.System"
+                                  }
+                                },
+                                "sym": {
+                                  "kind": "field",
+                                  "name": "out",
+                                  "owner": "java.lang.System",
+                                  "static": true,
+                                  "type": {
+                                    "kind": "class",
+                                    "name": "java.io.PrintStream"
+                                  }
+                                }
+                              },
+                              "sym": {
+                                "kind": "method",
+                                "name": "println",
+                                "owner": "java.io.PrintStream",
+                                "params": [
+                                  {
+                                    "kind": "class",
+                                    "name": "java.lang.String"
+                                  }
+                                ],
+                                "ret": {
+                                  "kind": "void"
+                                }
+                              },
+                              "args": [
+                                {
+                                  "node": "Concat",
+                                  "line": 45,
+                                  "col": 35,
+                                  "type": {
+                                    "kind": "class",
+                                    "name": "java.lang.String"
+                                  },
+                                  "parts": [
+                                    {
+                                      "node": "Lit",
+                                      "line": 45,
+                                      "col": 35,
+                                      "type": {
+                                        "kind": "class",
+                                        "name": "java.lang.String"
+                                      },
+                                      "value": "caught "
+                                    },
+                                    {
+                                      "node": "Call",
+                                      "line": 45,
+                                      "col": 47,
+                                      "type": {
+                                        "kind": "class",
+                                        "name": "java.lang.String"
+                                      },
+                                      "target": {
+                                        "node": "Name",
+                                        "line": 45,
+                                        "col": 47,
+                                        "type": {
+                                          "kind": "class",
+                                          "name": "Corpus.Errors.InsufficientFunds"
+                                        },
+                                        "sym": {
+                                          "kind": "local",
+                                          "name": "e",
+                                          "owner": "Corpus.Errors.Program.Guarded",
+                                          "type": {
+                                            "kind": "class",
+                                            "name": "Corpus.Errors.InsufficientFunds"
+                                          }
+                                        }
+                                      },
+                                      "sym": {
+                                        "kind": "method",
+                                        "name": "getMessage",
+                                        "owner": "java.lang.Throwable",
+                                        "params": [],
+                                        "ret": {
+                                          "kind": "class",
+                                          "name": "java.lang.String"
+                                        }
+                                      },
+                                      "args": []
+                                    },
+                                    {
+                                      "node": "Lit",
+                                      "line": 45,
+                                      "col": 59,
+                                      "type": {
+                                        "kind": "class",
+                                        "name": "java.lang.String"
+                                      },
+                                      "value": " by "
+                                    },
+                                    {
+                                      "node": "Call",
+                                      "line": 45,
+                                      "col": 68,
+                                      "type": {
+                                        "kind": "i32"
+                                      },
+                                      "target": {
+                                        "node": "Name",
+                                        "line": 45,
+                                        "col": 68,
+                                        "type": {
+                                          "kind": "class",
+                                          "name": "Corpus.Errors.InsufficientFunds"
+                                        },
+                                        "sym": {
+                                          "kind": "local",
+                                          "name": "e",
+                                          "owner": "Corpus.Errors.Program.Guarded",
+                                          "type": {
+                                            "kind": "class",
+                                            "name": "Corpus.Errors.InsufficientFunds"
+                                          }
+                                        }
+                                      },
+                                      "sym": {
+                                        "kind": "method",
+                                        "name": "getShort",
+                                        "owner": "Corpus.Errors.InsufficientFunds",
+                                        "params": [],
+                                        "ret": {
+                                          "kind": "i32"
+                                        }
+                                      },
+                                      "args": []
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "node": "Return",
+                            "line": 46,
+                            "col": 17,
+                            "expr": {
+                              "node": "Lit",
+                              "line": 46,
+                              "col": 24,
+                              "type": {
+                                "kind": "i32"
+                              },
+                              "value": 0
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ],
+                  "final": {
+                    "node": "Block",
+                    "line": 49,
+                    "col": 13,
+                    "stmts": [
+                      {
+                        "node": "ExprStmt",
+                        "line": 50,
+                        "col": 17,
+                        "expr": {
+                          "node": "Call",
+                          "line": 50,
+                          "col": 17,
+                          "type": {
+                            "kind": "void"
+                          },
+                          "target": {
+                            "node": "Select",
+                            "line": 50,
+                            "col": 17,
+                            "type": {
+                              "kind": "class",
+                              "name": "java.io.PrintStream"
+                            },
+                            "obj": {
+                              "node": "TypeName",
+                              "line": 50,
+                              "col": 17,
+                              "type": {
+                                "kind": "class",
+                                "name": "java.lang.System"
+                              }
+                            },
+                            "sym": {
+                              "kind": "field",
+                              "name": "out",
+                              "owner": "java.lang.System",
+                              "static": true,
+                              "type": {
+                                "kind": "class",
+                                "name": "java.io.PrintStream"
+                              }
+                            }
+                          },
+                          "sym": {
+                            "kind": "method",
+                            "name": "println",
+                            "owner": "java.io.PrintStream",
+                            "params": [
+                              {
+                                "kind": "class",
+                                "name": "java.lang.String"
+                              }
+                            ],
+                            "ret": {
+                              "kind": "void"
+                            }
+                          },
+                          "args": [
+                            {
+                              "node": "Concat",
+                              "line": 50,
+                              "col": 35,
+                              "type": {
+                                "kind": "class",
+                                "name": "java.lang.String"
+                              },
+                              "parts": [
+                                {
+                                  "node": "Lit",
+                                  "line": 50,
+                                  "col": 35,
+                                  "type": {
+                                    "kind": "class",
+                                    "name": "java.lang.String"
+                                  },
+                                  "value": "finally "
+                                },
+                                {
+                                  "node": "Name",
+                                  "line": 50,
+                                  "col": 48,
+                                  "type": {
+                                    "kind": "i32"
+                                  },
+                                  "sym": {
+                                    "kind": "param",
+                                    "name": "amount",
+                                    "owner": "Corpus.Errors.Program.Guarded",
+                                    "type": {
+                                      "kind": "i32"
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            "mods": [
+              "static"
+            ]
+          },
+          {
+            "node": "MethodDecl",
+            "line": 54,
+            "col": 9,
+            "sym": {
+              "kind": "method",
+              "name": "main",
+              "owner": "Corpus.Errors.Program",
+              "static": true,
+              "params": [],
+              "ret": {
+                "kind": "void"
+              }
+            },
+            "name": "main",
+            "kind": "method",
+            "params": [
+              {
+                "node": "Param",
+                "sym": {
+                  "kind": "param",
+                  "name": "args",
+                  "owner": "Corpus.Errors.Program.main",
+                  "type": {
+                    "kind": "array",
+                    "elem": {
+                      "kind": "class",
+                      "name": "java.lang.String"
+                    }
+                  }
+                },
+                "type": {
+                  "kind": "array",
+                  "elem": {
+                    "kind": "class",
+                    "name": "java.lang.String"
+                  }
+                }
+              }
+            ],
+            "ret": {
+              "kind": "void"
+            },
+            "body": {
+              "node": "Block",
+              "line": 55,
+              "col": 9,
+              "stmts": [
+                {
+                  "node": "Local",
+                  "line": 56,
+                  "col": 21,
+                  "sym": {
+                    "kind": "local",
+                    "name": "a",
+                    "owner": "Corpus.Errors.Program.Main",
+                    "type": {
+                      "kind": "class",
+                      "name": "Corpus.Errors.Account"
+                    }
+                  },
+                  "type": {
+                    "kind": "class",
+                    "name": "Corpus.Errors.Account"
+                  },
+                  "init": {
+                    "node": "New",
+                    "line": 56,
+                    "col": 25,
+                    "type": {
+                      "kind": "class",
+                      "name": "Corpus.Errors.Account"
+                    },
+                    "sym": {
+                      "kind": "ctor",
+                      "name": "<init>",
+                      "owner": "Corpus.Errors.Account",
+                      "params": [
+                        {
+                          "kind": "i32"
+                        }
+                      ],
+                      "ret": {
+                        "kind": "void"
+                      }
+                    },
+                    "args": [
+                      {
+                        "node": "Lit",
+                        "line": 56,
+                        "col": 37,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "value": 100
+                      }
+                    ],
+                    "memory": "gc"
+                  }
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 57,
+                  "col": 13,
+                  "expr": {
+                    "node": "Call",
+                    "line": 57,
+                    "col": 13,
+                    "type": {
+                      "kind": "void"
+                    },
+                    "target": {
+                      "node": "Select",
+                      "line": 57,
+                      "col": 13,
+                      "type": {
+                        "kind": "class",
+                        "name": "java.io.PrintStream"
+                      },
+                      "obj": {
+                        "node": "TypeName",
+                        "line": 57,
+                        "col": 13,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.System"
+                        }
+                      },
+                      "sym": {
+                        "kind": "field",
+                        "name": "out",
+                        "owner": "java.lang.System",
+                        "static": true,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.io.PrintStream"
+                        }
+                      }
+                    },
+                    "sym": {
+                      "kind": "method",
+                      "name": "println",
+                      "owner": "java.io.PrintStream",
+                      "params": [
+                        {
+                          "kind": "i32"
+                        }
+                      ],
+                      "ret": {
+                        "kind": "void"
+                      }
+                    },
+                    "args": [
+                      {
+                        "node": "Call",
+                        "line": 57,
+                        "col": 31,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "target": {
+                          "node": "TypeName",
+                          "line": 57,
+                          "col": 31,
+                          "type": {
+                            "kind": "class",
+                            "name": "Corpus.Errors.Program"
+                          }
+                        },
+                        "sym": {
+                          "kind": "method",
+                          "name": "Guarded",
+                          "owner": "Corpus.Errors.Program",
+                          "static": true,
+                          "params": [
+                            {
+                              "kind": "class",
+                              "name": "Corpus.Errors.Account"
+                            },
+                            {
+                              "kind": "i32"
+                            }
+                          ],
+                          "ret": {
+                            "kind": "i32"
+                          }
+                        },
+                        "args": [
+                          {
+                            "node": "Name",
+                            "line": 57,
+                            "col": 39,
+                            "type": {
+                              "kind": "class",
+                              "name": "Corpus.Errors.Account"
+                            },
+                            "sym": {
+                              "kind": "local",
+                              "name": "a",
+                              "owner": "Corpus.Errors.Program.Main",
+                              "type": {
+                                "kind": "class",
+                                "name": "Corpus.Errors.Account"
+                              }
+                            }
+                          },
+                          {
+                            "node": "Lit",
+                            "line": 57,
+                            "col": 42,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "value": 30
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 58,
+                  "col": 13,
+                  "expr": {
+                    "node": "Call",
+                    "line": 58,
+                    "col": 13,
+                    "type": {
+                      "kind": "void"
+                    },
+                    "target": {
+                      "node": "Select",
+                      "line": 58,
+                      "col": 13,
+                      "type": {
+                        "kind": "class",
+                        "name": "java.io.PrintStream"
+                      },
+                      "obj": {
+                        "node": "TypeName",
+                        "line": 58,
+                        "col": 13,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.System"
+                        }
+                      },
+                      "sym": {
+                        "kind": "field",
+                        "name": "out",
+                        "owner": "java.lang.System",
+                        "static": true,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.io.PrintStream"
+                        }
+                      }
+                    },
+                    "sym": {
+                      "kind": "method",
+                      "name": "println",
+                      "owner": "java.io.PrintStream",
+                      "params": [
+                        {
+                          "kind": "i32"
+                        }
+                      ],
+                      "ret": {
+                        "kind": "void"
+                      }
+                    },
+                    "args": [
+                      {
+                        "node": "Call",
+                        "line": 58,
+                        "col": 31,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "target": {
+                          "node": "TypeName",
+                          "line": 58,
+                          "col": 31,
+                          "type": {
+                            "kind": "class",
+                            "name": "Corpus.Errors.Program"
+                          }
+                        },
+                        "sym": {
+                          "kind": "method",
+                          "name": "Guarded",
+                          "owner": "Corpus.Errors.Program",
+                          "static": true,
+                          "params": [
+                            {
+                              "kind": "class",
+                              "name": "Corpus.Errors.Account"
+                            },
+                            {
+                              "kind": "i32"
+                            }
+                          ],
+                          "ret": {
+                            "kind": "i32"
+                          }
+                        },
+                        "args": [
+                          {
+                            "node": "Name",
+                            "line": 58,
+                            "col": 39,
+                            "type": {
+                              "kind": "class",
+                              "name": "Corpus.Errors.Account"
+                            },
+                            "sym": {
+                              "kind": "local",
+                              "name": "a",
+                              "owner": "Corpus.Errors.Program.Main",
+                              "type": {
+                                "kind": "class",
+                                "name": "Corpus.Errors.Account"
+                              }
+                            }
+                          },
+                          {
+                            "node": "Lit",
+                            "line": 58,
+                            "col": 42,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "value": 500
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 59,
+                  "col": 13,
+                  "expr": {
+                    "node": "Call",
+                    "line": 59,
+                    "col": 13,
+                    "type": {
+                      "kind": "void"
+                    },
+                    "target": {
+                      "node": "Select",
+                      "line": 59,
+                      "col": 13,
+                      "type": {
+                        "kind": "class",
+                        "name": "java.io.PrintStream"
+                      },
+                      "obj": {
+                        "node": "TypeName",
+                        "line": 59,
+                        "col": 13,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.System"
+                        }
+                      },
+                      "sym": {
+                        "kind": "field",
+                        "name": "out",
+                        "owner": "java.lang.System",
+                        "static": true,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.io.PrintStream"
+                        }
+                      }
+                    },
+                    "sym": {
+                      "kind": "method",
+                      "name": "println",
+                      "owner": "java.io.PrintStream",
+                      "params": [
+                        {
+                          "kind": "i32"
+                        }
+                      ],
+                      "ret": {
+                        "kind": "void"
+                      }
+                    },
+                    "args": [
+                      {
+                        "node": "Call",
+                        "line": 59,
+                        "col": 31,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "target": {
+                          "node": "Name",
+                          "line": 59,
+                          "col": 31,
+                          "type": {
+                            "kind": "class",
+                            "name": "Corpus.Errors.Account"
+                          },
+                          "sym": {
+                            "kind": "local",
+                            "name": "a",
+                            "owner": "Corpus.Errors.Program.Main",
+                            "type": {
+                              "kind": "class",
+                              "name": "Corpus.Errors.Account"
+                            }
+                          }
+                        },
+                        "sym": {
+                          "kind": "method",
+                          "name": "getBalance",
+                          "owner": "Corpus.Errors.Account",
+                          "params": [],
+                          "ret": {
+                            "kind": "i32"
+                          }
+                        },
+                        "args": []
+                      }
+                    ]
+                  }
+                },
+                {
+                  "node": "Try",
+                  "line": 60,
+                  "col": 13,
+                  "resources": [],
+                  "body": {
+                    "node": "Block",
+                    "line": 61,
+                    "col": 13,
+                    "stmts": [
+                      {
+                        "node": "Try",
+                        "line": 62,
+                        "col": 17,
+                        "resources": [],
+                        "body": {
+                          "node": "Block",
+                          "line": 63,
+                          "col": 17,
+                          "stmts": [
+                            {
+                              "node": "Throw",
+                              "line": 64,
+                              "col": 21,
+                              "expr": {
+                                "node": "New",
+                                "line": 64,
+                                "col": 27,
+                                "type": {
+                                  "kind": "class",
+                                  "name": "java.lang.IllegalStateException"
+                                },
+                                "sym": {
+                                  "kind": "ctor",
+                                  "name": "<init>",
+                                  "owner": "java.lang.IllegalStateException",
+                                  "params": [
+                                    {
+                                      "kind": "class",
+                                      "name": "java.lang.String"
+                                    }
+                                  ],
+                                  "ret": {
+                                    "kind": "void"
+                                  }
+                                },
+                                "args": [
+                                  {
+                                    "node": "Lit",
+                                    "line": 64,
+                                    "col": 57,
+                                    "type": {
+                                      "kind": "class",
+                                      "name": "java.lang.String"
+                                    },
+                                    "value": "inner"
+                                  }
+                                ],
+                                "memory": "gc"
+                              }
+                            }
+                          ]
+                        },
+                        "catches": [],
+                        "final": {
+                          "node": "Block",
+                          "line": 67,
+                          "col": 17,
+                          "stmts": [
+                            {
+                              "node": "ExprStmt",
+                              "line": 68,
+                              "col": 21,
+                              "expr": {
+                                "node": "Call",
+                                "line": 68,
+                                "col": 21,
+                                "type": {
+                                  "kind": "void"
+                                },
+                                "target": {
+                                  "node": "Select",
+                                  "line": 68,
+                                  "col": 21,
+                                  "type": {
+                                    "kind": "class",
+                                    "name": "java.io.PrintStream"
+                                  },
+                                  "obj": {
+                                    "node": "TypeName",
+                                    "line": 68,
+                                    "col": 21,
+                                    "type": {
+                                      "kind": "class",
+                                      "name": "java.lang.System"
+                                    }
+                                  },
+                                  "sym": {
+                                    "kind": "field",
+                                    "name": "out",
+                                    "owner": "java.lang.System",
+                                    "static": true,
+                                    "type": {
+                                      "kind": "class",
+                                      "name": "java.io.PrintStream"
+                                    }
+                                  }
+                                },
+                                "sym": {
+                                  "kind": "method",
+                                  "name": "println",
+                                  "owner": "java.io.PrintStream",
+                                  "params": [
+                                    {
+                                      "kind": "class",
+                                      "name": "java.lang.String"
+                                    }
+                                  ],
+                                  "ret": {
+                                    "kind": "void"
+                                  }
+                                },
+                                "args": [
+                                  {
+                                    "node": "Lit",
+                                    "line": 68,
+                                    "col": 39,
+                                    "type": {
+                                      "kind": "class",
+                                      "name": "java.lang.String"
+                                    },
+                                    "value": "inner finally"
+                                  }
+                                ]
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  "catches": [
+                    {
+                      "node": "Catch",
+                      "line": 71,
+                      "col": 13,
+                      "sym": {
+                        "kind": "local",
+                        "name": "ignored1",
+                        "owner": "Corpus.Errors.Program.Main",
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.IllegalStateException"
+                        }
+                      },
+                      "types": [
+                        {
+                          "kind": "class",
+                          "name": "java.lang.IllegalStateException"
+                        }
+                      ],
+                      "body": {
+                        "node": "Block",
+                        "line": 72,
+                        "col": 13,
+                        "stmts": [
+                          {
+                            "node": "ExprStmt",
+                            "line": 73,
+                            "col": 17,
+                            "expr": {
+                              "node": "Call",
+                              "line": 73,
+                              "col": 17,
+                              "type": {
+                                "kind": "void"
+                              },
+                              "target": {
+                                "node": "Select",
+                                "line": 73,
+                                "col": 17,
+                                "type": {
+                                  "kind": "class",
+                                  "name": "java.io.PrintStream"
+                                },
+                                "obj": {
+                                  "node": "TypeName",
+                                  "line": 73,
+                                  "col": 17,
+                                  "type": {
+                                    "kind": "class",
+                                    "name": "java.lang.System"
+                                  }
+                                },
+                                "sym": {
+                                  "kind": "field",
+                                  "name": "out",
+                                  "owner": "java.lang.System",
+                                  "static": true,
+                                  "type": {
+                                    "kind": "class",
+                                    "name": "java.io.PrintStream"
+                                  }
+                                }
+                              },
+                              "sym": {
+                                "kind": "method",
+                                "name": "println",
+                                "owner": "java.io.PrintStream",
+                                "params": [
+                                  {
+                                    "kind": "class",
+                                    "name": "java.lang.String"
+                                  }
+                                ],
+                                "ret": {
+                                  "kind": "void"
+                                }
+                              },
+                              "args": [
+                                {
+                                  "node": "Lit",
+                                  "line": 73,
+                                  "col": 35,
+                                  "type": {
+                                    "kind": "class",
+                                    "name": "java.lang.String"
+                                  },
+                                  "value": "outer caught"
+                                }
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "node": "Local",
+                  "line": 75,
+                  "col": 19,
+                  "sym": {
+                    "kind": "local",
+                    "name": "data",
+                    "owner": "Corpus.Errors.Program.Main",
+                    "type": {
+                      "kind": "array",
+                      "elem": {
+                        "kind": "i32"
+                      }
+                    }
+                  },
+                  "type": {
+                    "kind": "array",
+                    "elem": {
+                      "kind": "i32"
+                    }
+                  },
+                  "init": {
+                    "node": "NewArray",
+                    "line": 75,
+                    "col": 26,
+                    "type": {
+                      "kind": "array",
+                      "elem": {
+                        "kind": "i32"
+                      }
+                    },
+                    "elem": {
+                      "kind": "i32"
+                    },
+                    "dims": [
+                      {
+                        "node": "Lit",
+                        "line": 75,
+                        "col": 34,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "value": 2
+                      }
+                    ]
+                  }
+                },
+                {
+                  "node": "Try",
+                  "line": 76,
+                  "col": 13,
+                  "resources": [],
+                  "body": {
+                    "node": "Block",
+                    "line": 77,
+                    "col": 13,
+                    "stmts": [
+                      {
+                        "node": "ExprStmt",
+                        "line": 78,
+                        "col": 17,
+                        "expr": {
+                          "node": "Assign",
+                          "line": 78,
+                          "col": 17,
+                          "type": {
+                            "kind": "i32"
+                          },
+                          "target": {
+                            "node": "Index",
+                            "line": 78,
+                            "col": 17,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "arr": {
+                              "node": "Name",
+                              "line": 78,
+                              "col": 17,
+                              "type": {
+                                "kind": "array",
+                                "elem": {
+                                  "kind": "i32"
+                                }
+                              },
+                              "sym": {
+                                "kind": "local",
+                                "name": "data",
+                                "owner": "Corpus.Errors.Program.Main",
+                                "type": {
+                                  "kind": "array",
+                                  "elem": {
+                                    "kind": "i32"
+                                  }
+                                }
+                              }
+                            },
+                            "index": {
+                              "node": "Lit",
+                              "line": 78,
+                              "col": 22,
+                              "type": {
+                                "kind": "i32"
+                              },
+                              "value": 5
+                            }
+                          },
+                          "value": {
+                            "node": "Lit",
+                            "line": 78,
+                            "col": 27,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "value": 1
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "catches": [
+                    {
+                      "node": "Catch",
+                      "line": 80,
+                      "col": 13,
+                      "sym": {
+                        "kind": "local",
+                        "name": "ignored2",
+                        "owner": "Corpus.Errors.Program.Main",
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.ArrayIndexOutOfBoundsException"
+                        }
+                      },
+                      "types": [
+                        {
+                          "kind": "class",
+                          "name": "java.lang.ArrayIndexOutOfBoundsException"
+                        }
+                      ],
+                      "body": {
+                        "node": "Block",
+                        "line": 81,
+                        "col": 13,
+                        "stmts": [
+                          {
+                            "node": "ExprStmt",
+                            "line": 82,
+                            "col": 17,
+                            "expr": {
+                              "node": "Call",
+                              "line": 82,
+                              "col": 17,
+                              "type": {
+                                "kind": "void"
+                              },
+                              "target": {
+                                "node": "Select",
+                                "line": 82,
+                                "col": 17,
+                                "type": {
+                                  "kind": "class",
+                                  "name": "java.io.PrintStream"
+                                },
+                                "obj": {
+                                  "node": "TypeName",
+                                  "line": 82,
+                                  "col": 17,
+                                  "type": {
+                                    "kind": "class",
+                                    "name": "java.lang.System"
+                                  }
+                                },
+                                "sym": {
+                                  "kind": "field",
+                                  "name": "out",
+                                  "owner": "java.lang.System",
+                                  "static": true,
+                                  "type": {
+                                    "kind": "class",
+                                    "name": "java.io.PrintStream"
+                                  }
+                                }
+                              },
+                              "sym": {
+                                "kind": "method",
+                                "name": "println",
+                                "owner": "java.io.PrintStream",
+                                "params": [
+                                  {
+                                    "kind": "class",
+                                    "name": "java.lang.String"
+                                  }
+                                ],
+                                "ret": {
+                                  "kind": "void"
+                                }
+                              },
+                              "args": [
+                                {
+                                  "node": "Lit",
+                                  "line": 82,
+                                  "col": 35,
+                                  "type": {
+                                    "kind": "class",
+                                    "name": "java.lang.String"
+                                  },
+                                  "value": "index"
+                                }
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "node": "Try",
+                  "line": 84,
+                  "col": 13,
+                  "resources": [],
+                  "body": {
+                    "node": "Block",
+                    "line": 85,
+                    "col": 13,
+                    "stmts": [
+                      {
+                        "node": "Local",
+                        "line": 86,
+                        "col": 21,
+                        "sym": {
+                          "kind": "local",
+                          "name": "zero",
+                          "owner": "Corpus.Errors.Program.Main",
+                          "type": {
+                            "kind": "i32"
+                          }
+                        },
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "init": {
+                          "node": "Index",
+                          "line": 86,
+                          "col": 28,
+                          "type": {
+                            "kind": "i32"
+                          },
+                          "arr": {
+                            "node": "Name",
+                            "line": 86,
+                            "col": 28,
+                            "type": {
+                              "kind": "array",
+                              "elem": {
+                                "kind": "i32"
+                              }
+                            },
+                            "sym": {
+                              "kind": "local",
+                              "name": "data",
+                              "owner": "Corpus.Errors.Program.Main",
+                              "type": {
+                                "kind": "array",
+                                "elem": {
+                                  "kind": "i32"
+                                }
+                              }
+                            }
+                          },
+                          "index": {
+                            "node": "Lit",
+                            "line": 86,
+                            "col": 33,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "value": 0
+                          }
+                        }
+                      },
+                      {
+                        "node": "ExprStmt",
+                        "line": 87,
+                        "col": 17,
+                        "expr": {
+                          "node": "Call",
+                          "line": 87,
+                          "col": 17,
+                          "type": {
+                            "kind": "void"
+                          },
+                          "target": {
+                            "node": "Select",
+                            "line": 87,
+                            "col": 17,
+                            "type": {
+                              "kind": "class",
+                              "name": "java.io.PrintStream"
+                            },
+                            "obj": {
+                              "node": "TypeName",
+                              "line": 87,
+                              "col": 17,
+                              "type": {
+                                "kind": "class",
+                                "name": "java.lang.System"
+                              }
+                            },
+                            "sym": {
+                              "kind": "field",
+                              "name": "out",
+                              "owner": "java.lang.System",
+                              "static": true,
+                              "type": {
+                                "kind": "class",
+                                "name": "java.io.PrintStream"
+                              }
+                            }
+                          },
+                          "sym": {
+                            "kind": "method",
+                            "name": "println",
+                            "owner": "java.io.PrintStream",
+                            "params": [
+                              {
+                                "kind": "i32"
+                              }
+                            ],
+                            "ret": {
+                              "kind": "void"
+                            }
+                          },
+                          "args": [
+                            {
+                              "node": "Binary",
+                              "line": 87,
+                              "col": 35,
+                              "type": {
+                                "kind": "i32"
+                              },
+                              "op": "/",
+                              "left": {
+                                "node": "Lit",
+                                "line": 87,
+                                "col": 35,
+                                "type": {
+                                  "kind": "i32"
+                                },
+                                "value": 10
+                              },
+                              "right": {
+                                "node": "Name",
+                                "line": 87,
+                                "col": 40,
+                                "type": {
+                                  "kind": "i32"
+                                },
+                                "sym": {
+                                  "kind": "local",
+                                  "name": "zero",
+                                  "owner": "Corpus.Errors.Program.Main",
+                                  "type": {
+                                    "kind": "i32"
+                                  }
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  "catches": [
+                    {
+                      "node": "Catch",
+                      "line": 89,
+                      "col": 13,
+                      "sym": {
+                        "kind": "local",
+                        "name": "ignored3",
+                        "owner": "Corpus.Errors.Program.Main",
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.ArithmeticException"
+                        }
+                      },
+                      "types": [
+                        {
+                          "kind": "class",
+                          "name": "java.lang.ArithmeticException"
+                        }
+                      ],
+                      "body": {
+                        "node": "Block",
+                        "line": 90,
+                        "col": 13,
+                        "stmts": [
+                          {
+                            "node": "ExprStmt",
+                            "line": 91,
+                            "col": 17,
+                            "expr": {
+                              "node": "Call",
+                              "line": 91,
+                              "col": 17,
+                              "type": {
+                                "kind": "void"
+                              },
+                              "target": {
+                                "node": "Select",
+                                "line": 91,
+                                "col": 17,
+                                "type": {
+                                  "kind": "class",
+                                  "name": "java.io.PrintStream"
+                                },
+                                "obj": {
+                                  "node": "TypeName",
+                                  "line": 91,
+                                  "col": 17,
+                                  "type": {
+                                    "kind": "class",
+                                    "name": "java.lang.System"
+                                  }
+                                },
+                                "sym": {
+                                  "kind": "field",
+                                  "name": "out",
+                                  "owner": "java.lang.System",
+                                  "static": true,
+                                  "type": {
+                                    "kind": "class",
+                                    "name": "java.io.PrintStream"
+                                  }
+                                }
+                              },
+                              "sym": {
+                                "kind": "method",
+                                "name": "println",
+                                "owner": "java.io.PrintStream",
+                                "params": [
+                                  {
+                                    "kind": "class",
+                                    "name": "java.lang.String"
+                                  }
+                                ],
+                                "ret": {
+                                  "kind": "void"
+                                }
+                              },
+                              "args": [
+                                {
+                                  "node": "Lit",
+                                  "line": 91,
+                                  "col": 35,
+                                  "type": {
+                                    "kind": "class",
+                                    "name": "java.lang.String"
+                                  },
+                                  "value": "divide"
+                                }
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            "mods": [
+              "public",
+              "static"
+            ]
+          }
+        ]
+      }
+    ],
+    "lang": "java"
+  }
+]

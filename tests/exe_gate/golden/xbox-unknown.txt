@@ -1,0 +1,5 @@
+exit: 2
+--- stdout
+--- files
+--- stderr (not compared)
+codebreaker: xbox: 'no_such_tool' is not one of: xex, edit, crypto, config, match

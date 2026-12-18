@@ -1,0 +1,170 @@
+==== app.adb
+--  written by CodeBreaker's Ada back end
+with Ada.Text_IO;
+with Ada.Command_Line;
+with Ada.Strings.Unbounded;
+use Ada.Strings.Unbounded;
+
+procedure App is
+    type Arr_Integer is array (Natural range <>) of Integer;
+    type Ref_Integer is access Arr_Integer;
+    a : Integer := 0;
+    b : Integer := 0;
+    label : Unbounded_String := Null_Unbounded_String;
+    LIMIT : Long_Long_Integer := 0;
+    ratio : Long_Float := 0.0;
+    ready : Boolean := False;
+    log : Ref_Integer := null;
+    top : Integer := 0;
+    function Img (X : Long_Long_Integer) return String is
+        S : constant String := Long_Long_Integer'Image (X);
+    begin
+        if S (S'First) = ' ' then
+            return S (S'First + 1 .. S'Last);
+        end if;
+        return S;
+    end Img;
+    package LF_IO is new Ada.Text_IO.Float_IO (Long_Float);
+    function Cb_Jfloat (V : Long_Float; Fl : Boolean) return String is
+        S : String (1 .. 40);
+        D : String (1 .. 24);
+        N : Natural := 0;
+        P : Positive := 1;
+        Q : Positive;
+        E10 : Integer;
+        Neg : constant Boolean := V < 0.0;
+        R : Unbounded_String;
+    begin
+        if V /= V then
+            return "NaN";
+        end if;
+        if V > Long_Float'Last then
+            return "Infinity";
+        end if;
+        if V < -Long_Float'Last then
+            return "-Infinity";
+        end if;
+        if V = 0.0 then
+            return "0.0";
+        end if;
+        loop
+            LF_IO.Put (S, V, Aft => P, Exp => 2);
+            exit when P = 16 or else (if Fl then Float (Long_Float'Value (S)) = Float (V) else Long_Float'Value (S) = V);
+            P := P + 1;
+        end loop;
+        Q := 1;
+        while S (Q) = ' ' or else S (Q) = '-' loop
+            Q := Q + 1;
+        end loop;
+        while S (Q) /= 'E' loop
+            if S (Q) /= '.' then
+                N := N + 1;
+                D (N) := S (Q);
+            end if;
+            Q := Q + 1;
+        end loop;
+        E10 := Integer'Value (S (Q + 1 .. 40));
+        while N > 1 and then D (N) = '0' loop
+            N := N - 1;
+        end loop;
+        if Neg then
+            Append (R, '-');
+        end if;
+        if E10 >= -3 and then E10 < 7 then
+            if E10 >= 0 then
+                for K in 1 .. E10 + 1 loop
+                    if K <= N then
+                        Append (R, D (K));
+                    else
+                        Append (R, '0');
+                    end if;
+                end loop;
+                Append (R, '.');
+                if N > E10 + 1 then
+                    Append (R, D (E10 + 2 .. N));
+                else
+                    Append (R, '0');
+                end if;
+            else
+                Append (R, "0.");
+                for K in 1 .. -E10 - 1 loop
+                    Append (R, '0');
+                end loop;
+                Append (R, D (1 .. N));
+            end if;
+        else
+            Append (R, D (1));
+            Append (R, '.');
+            if N > 1 then
+                Append (R, D (2 .. N));
+            else
+                Append (R, '0');
+            end if;
+            Append (R, 'E');
+            Append (R, Img (Long_Long_Integer (E10)));
+        end if;
+        return To_String (R);
+    end Cb_Jfloat;
+    function Cb_D2I (X : Long_Float) return Integer is
+    begin
+        if X /= X then
+            return 0;
+        end if;
+        if X >= 2147483647.0 then
+            return 2147483647;
+        end if;
+        if X <= -2147483648.0 then
+            return -2147483647 - 1;
+        end if;
+        return Integer (Long_Float'Truncation (X));
+    end Cb_D2I;
+    function Cb_D2L (X : Long_Float) return Long_Long_Integer is
+    begin
+        if X /= X then
+            return 0;
+        end if;
+        if X >= 9.223372036854775807E18 then
+            return Long_Long_Integer'Last;
+        end if;
+        if X <= -9.223372036854775808E18 then
+            return Long_Long_Integer'First;
+        end if;
+        return Long_Long_Integer (Long_Float'Truncation (X));
+    end Cb_D2L;
+    procedure push (v : Integer);
+    procedure bump;
+    procedure cb_main;
+    procedure push (v : Integer) is
+        cb_t0 : Integer;
+    begin
+        cb_t0 := top;
+        top := top + 1;
+        log(cb_t0) := v;
+    end push;
+
+    procedure bump is
+    begin
+        a := a + 1;
+        b := b + a;
+        ready := a > 5;
+    end bump;
+
+    procedure cb_main is
+    begin
+        a := 5;
+        b := a * 2;
+        label := To_Unbounded_String ("g") & To_Unbounded_String (Img (Long_Long_Integer (b)));
+        LIMIT := 34359738368;
+        log := new Arr_Integer'(0 .. 3 - 1 => 0);
+        Ada.Text_IO.Put_Line (Img (Long_Long_Integer (a)) & " " & Img (Long_Long_Integer (b)) & " " & To_String (label) & " " & Img (Long_Long_Integer (LIMIT)));
+        Ada.Text_IO.Put_Line (Cb_Jfloat (Long_Float (ratio), False) & " " & (if ready then "true" else "false") & " " & Img (Long_Long_Integer (top)));
+        bump;
+        bump;
+        push(a);
+        push(b);
+        Ada.Text_IO.Put_Line (Img (Long_Long_Integer (a)) & " " & Img (Long_Long_Integer (b)) & " " & (if ready then "true" else "false") & " " & Img (Long_Long_Integer (top)) & " " & Img (Long_Long_Integer (log(0))) & " " & Img (Long_Long_Integer (log(1))) & " " & Img (Long_Long_Integer (log(2))));
+    end cb_main;
+
+begin
+    Cb_Main;
+end App;

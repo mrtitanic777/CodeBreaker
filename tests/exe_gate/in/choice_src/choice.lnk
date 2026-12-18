@@ -1,0 +1,4 @@
+format dos com
+option quiet, nodefaultlibs
+file choice.obj
+name choice.com

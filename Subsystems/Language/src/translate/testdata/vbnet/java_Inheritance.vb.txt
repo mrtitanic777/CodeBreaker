@@ -1,0 +1,52 @@
+==== Program.vb
+Option Explicit On
+Option Strict On
+Option Infer On
+Option Compare Binary
+
+Public Class Inheritance
+    Public Sub New()
+    End Sub
+    Friend Class Animal
+        Protected f_name As String
+        Protected f_legs As Integer = 4
+        Friend Sub New(ByVal name As String)
+            Me.f_name = name
+            Call System.Console.WriteLine("Animal(" & name & ")")
+        End Sub
+        Friend Overridable Function describe() As String
+            Return Me.f_name & " has " & CStr(Me.f_legs) & " legs"
+        End Function
+    End Class
+    Friend Class Bird
+        Inherits Inheritance.Animal
+        Private f_flies As Boolean
+        Friend Sub New(ByVal name As String, ByVal flies As Boolean)
+            MyBase.New(name)
+            Me.f_legs = 2
+            Me.f_flies = flies
+            Call System.Console.WriteLine("Bird(" & name & ")")
+        End Sub
+        Friend Overrides Function describe() As String
+            Return MyBase.describe() & If(Me.f_flies, " and flies", " and walks")
+        End Function
+    End Class
+    Friend Class Penguin
+        Inherits Inheritance.Bird
+        Friend Sub New()
+            MyBase.New("penguin", False)
+            Call System.Console.WriteLine("Penguin()")
+        End Sub
+    End Class
+    Public Shared Sub Main(ByVal args As String())
+        Dim a As Inheritance.Animal = New Inheritance.Animal("dog")
+        Call System.Console.WriteLine(a.describe())
+        Dim b As Inheritance.Bird = New Inheritance.Bird("sparrow", True)
+        Call System.Console.WriteLine(b.describe())
+        Dim p As Inheritance.Animal = New Inheritance.Penguin()
+        Call System.Console.WriteLine(p.describe())
+        Call System.Console.WriteLine(If(TypeOf p Is Inheritance.Bird, "true", "false"))
+        Call System.Console.WriteLine(If(TypeOf a Is Inheritance.Bird, "true", "false"))
+    End Sub
+End Class
+

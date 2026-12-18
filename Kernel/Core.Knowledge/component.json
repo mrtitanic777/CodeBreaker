@@ -1,0 +1,18 @@
+{
+  "name": "Core.Knowledge",
+  "kind": "lib",
+  "layer": "core",
+  "prefix": "",
+  "description": "The knowledge base: API and library facts, values, the program database's tables.",
+  "dependencies": [
+    "Core.Base.lib",
+    "Runtime.lib"
+  ],
+  "exports": [],
+  "migrated": {
+    "from": [
+      "src/knowledge"
+    ],
+    "target": "cb_knowledge"
+  }
+}

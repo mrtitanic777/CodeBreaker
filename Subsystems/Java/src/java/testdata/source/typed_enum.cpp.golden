@@ -1,0 +1,94 @@
+#include "stdafx.h"
+#include "JavaRT.h"
+
+// Auto-generated from TypedEn.java
+// Target: xbox360 / C++03
+
+#include "TypedEn.h"
+#include "Foo.h"
+#include "IllegalArgumentException.h"
+
+TypedEn* TypedEn::A;
+TypedEn* TypedEn::B;
+TypedEn* TypedEn::NULL_;
+int TypedEn::COUNT;
+Foo* TypedEn::fx;
+JArray<TypedEn* > TypedEn::_cbj_values;
+
+TypedEn::TypedEn(int l, const JavaString& s)
+	: level(0)
+{
+	// inst TypedEn
+	// ctor2
+}
+
+TypedEn::~TypedEn()
+{
+}
+
+int TypedEn::getLevel()
+{
+	// body TypedEn.getLevel/0
+}
+
+Foo* TypedEn::make()
+{
+	// body TypedEn.make/0
+}
+
+int TypedEn::ordinal()
+{
+	return this->__ordinal;
+}
+
+JArray<TypedEn* >& TypedEn::values()
+{
+	return _cbj_values;
+}
+
+JavaString TypedEn::name()
+{
+	return this->__name;
+}
+
+JavaString TypedEn::toString()
+{
+	return this->__name;
+}
+
+int TypedEn::compareTo(TypedEn* other)
+{
+	return this->__ordinal - other->__ordinal;
+}
+
+TypedEn* TypedEn::valueOf(const JavaString& name)
+{
+	for (int i = 0; i < _cbj_values.length; ++i) {
+		if (_cbj_values[i]->__name == name) return _cbj_values[i];
+	}
+	throw new IllegalArgumentException();
+}
+
+bool TypedEn::cbjInitStarted = false;
+
+void TypedEn::initStatics()
+{
+	if (cbjInitStarted) return;   // once: a class that reads this enum's constants may have initialised it first
+	cbjInitStarted = true;
+	A = new TypedEn(1, "A");
+	A->__ordinal = 0;
+	A->__name = "A";
+	B = new TypedEn(1, "B");
+	B->__ordinal = 1;
+	B->__name = "B";
+	NULL_ = new TypedEn(4, "NULL");
+	NULL_->__ordinal = 2;
+	NULL_->__name = "NULL";
+	COUNT = INIT(0);
+	fx = INIT(new Foo());
+	// static block 0
+	_cbj_values = JArray<TypedEn* >(3);
+	_cbj_values[0] = A;
+	_cbj_values[1] = B;
+	_cbj_values[2] = NULL_;
+}

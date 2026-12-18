@@ -1,0 +1,34 @@
+{
+  "name": "Source",
+  "kind": "lib",
+  "layer": "subsystem",
+  "prefix": "",
+  "description": "The source writers: placement, assembly listings and each platform's source tree.",
+  "dependencies": [
+    "Analysis.lib",
+    "Build.lib",
+    "Compare.lib",
+    "Core.Base.lib",
+    "Core.Jobs.lib",
+    "Core.Knowledge.lib",
+    "Core.Store.lib",
+    "Decompiler.lib",
+    "Emulator.lib",
+    "Engine.lib",
+    "Formats.Platforms.lib",
+    "Formats.lib",
+    "Language.lib",
+    "Recompile.lib",
+    "Runtime.lib",
+    "Symbols.lib",
+    "Toolchain.lib",
+    "Verify.lib"
+  ],
+  "exports": [],
+  "migrated": {
+    "from": [
+      "src/source"
+    ],
+    "target": "cb_source"
+  }
+}

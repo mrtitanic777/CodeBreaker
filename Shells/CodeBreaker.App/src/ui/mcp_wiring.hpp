@@ -1,0 +1,49 @@
+// ui/mcp_wiring.hpp -- what standard_services() fills in beyond the folders and the inspector: the parts of the program the MCP tools
+// read, made when a tool first asks (the symbols' workbench, the decompiler's surroundings), each filling the Services it answers.
+//
+//     auto context = std::make_shared<wiring::Context>(config, corpus);
+//     wiring::fill_code(services, context);       // mcp_code.cpp:    disasm, xrefs, locate           (a module as the analyses see it)
+//     wiring::fill_work(services, context);       // mcp_work.cpp:    decompile_function, compare, diff
+//     wiring::fill_symbols(services, context);    // mcp_symbols.cpp: names, identified, ordinal_name, set_name, the ledger,
+//                                                 //                  the source tree
+//
+// The Services' functions are called from the server's worker threads, one slow answer at a time per key; every part that is not
+// thread-safe is used under the context's lock.
+#pragma once
+
+#include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+
+#include "base/config.hpp"
+#include "base/corpus.hpp"
+#include "decompile/environment.hpp"
+#include "engine/lane_kit.hpp"
+#include "engine/surroundings.hpp"
+#include "naming/workbench.hpp"
+#include "ui/mcp_server.hpp"
+
+namespace cb::ui::mcp::wiring {
+
+// The verifier settings in force now per kind of module (the ledger's `verifier_profiles`), worked out when first asked.
+std::function<std::map<std::string, std::optional<std::string>>()> verifier_profiles(const config::Config& config);
+
+class Context : public engine::Surroundings {
+public:
+    Context(const config::Config& config, const base::Corpus& corpus);
+
+    // The verifier settings in force now (one kit for all the ledger's readings).
+    const std::function<std::map<std::string, std::optional<std::string>>()>& profiles() const { return profiles_; }
+
+private:
+    std::function<std::map<std::string, std::optional<std::string>>()> profiles_;
+};
+
+void fill_code(Services& services, const std::shared_ptr<Context>& context);
+void fill_work(Services& services, const std::shared_ptr<Context>& context);
+void fill_symbols(Services& services, const std::shared_ptr<Context>& context);
+
+}  // namespace cb::ui::mcp::wiring

@@ -17,6 +17,18 @@ as they are, and only what the new architecture needs is changed. Two stages:
 
 When stage 1 builds and its tests pass here, `src/` is retired: CodeBreakerV2 becomes where CodeBreaker is worked on.
 
+## The cutover (2026-12-17)
+
+Stage 1 is done. CodeBreaker's `src/` as of its commit be0b3fbcf is in this repository, in the components of
+`Migration/Map.json`, and it is the code from now on: the old checkout's `src/` is retired, and all work on it happens
+here. The moved tree builds with `Migration\BuildMigrated.cmd build all` (into `build\msvc-migrated`; its programs in
+`build\msvc-migrated\Migrated\bin\Release`), and its tests are `cb_tests.exe` there. Measured before the cutover:
+every test that passes in the old checkout passes here, except those whose files this machine keeps elsewhere.
+
+`Migration/Migrate.py` stays for the record of how each old path was mapped; it is not run again. Files of
+Microsoft's that tests read (`tests/kept_outside.txt`) stay out of git (`.gitignore`), and this machine's own
+folders (`toolchains/`, `test-inputs/`, `keys/`, `Converted/`, `settings.json`) are kept at the root, ignored.
+
 ## The order of stage 2
 
 Steps 0 to 3 were begun before the reuse decision, as new code; the moved `formats` replaces their drivers' insides.

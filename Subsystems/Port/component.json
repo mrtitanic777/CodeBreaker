@@ -1,0 +1,21 @@
+{
+  "name": "Port",
+  "kind": "lib",
+  "layer": "subsystem",
+  "prefix": "",
+  "description": "Porting recovered source to modern compilers.",
+  "dependencies": [
+    "Core.Base.lib",
+    "Core.Store.lib",
+    "Language.lib",
+    "Runtime.lib",
+    "Verify.Exact.lib"
+  ],
+  "exports": [],
+  "migrated": {
+    "from": [
+      "src/port"
+    ],
+    "target": "cb_port"
+  }
+}

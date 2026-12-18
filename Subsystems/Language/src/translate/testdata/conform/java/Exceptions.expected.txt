@@ -1,0 +1,10 @@
+finally 4
+ok 8
+finally -3
+app negative -3
+finally 0
+runtime zero
+caught inner
+11
+index
+divide

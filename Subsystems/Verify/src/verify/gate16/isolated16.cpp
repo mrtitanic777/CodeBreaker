@@ -1,0 +1,807 @@
+#include "verify/gate16/isolated16.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cstdio>
+#include <format>
+#include <mutex>
+#include <set>
+
+#include "core/error.hpp"
+#include "core/env.hpp"
+#include "core/fs.hpp"
+#include "core/regex.hpp"
+#include "core/text.hpp"
+#include "decompile/describe.hpp"
+#include "formats/ne.hpp"
+#include "jobs/pool.hpp"
+
+namespace cb::verify::gate16 {
+
+namespace {
+
+namespace w16 = emulate::windows16;
+namespace stdfs = std::filesystem;
+using lanes::Vector16;
+
+using Places = std::map<std::pair<std::uint32_t, std::uint32_t>, std::string>;   // (segment, offset) -> the module's function there
+
+// The module's own function a far pointer (offset, selector) names, if it names one.
+std::optional<std::string> iso_place(std::int64_t offset, std::int64_t selector, const Places& places) {
+    const std::int64_t segment = (selector >> 3) - static_cast<std::int64_t>(w16::kModuleSlot) + 1;
+    if (places.empty() || segment < 1 || offset < 0) return std::nullopt;
+    const auto it = places.find({static_cast<std::uint32_t>(segment), static_cast<std::uint32_t>(offset)});
+    return it != places.end() ? std::optional<std::string>(it->second) : std::nullopt;
+}
+
+// An argument word as what it is, where two builds legitimately differ in its bits.
+std::string iso_word(std::int64_t w, const w16::EntryRegisters& entry, std::optional<std::int64_t> next, const Places& places) {
+    if (!places.empty() && next) {
+        // (the offset half of a far pointer to one of the module's own functions -- a timer's or an enumeration's callback -- is that function: it sits
+        // elsewhere in a rebuild. USER's SetCaretBlinkTime passes 13:0D65 in the original, 13:04B6 in the build: the same one)
+        const std::int64_t segment = (*next >> 3) - static_cast<std::int64_t>(w16::kModuleSlot) + 1;
+        if (segment >= 1 && w >= 0) {
+            const auto it = places.find({static_cast<std::uint32_t>(segment), static_cast<std::uint32_t>(w)});
+            if (it != places.end()) return "&" + it->second;
+        }
+    }
+    if (w == entry.ds) return "DS";
+    if (w == entry.ss) return "SS";
+    if ((next && *next == entry.ss) || (0xE000 <= w && w < 0xFFF0)) return "stack";   // a place in the stack (frames differ)
+    return std::format("{:x}", w);
+}
+
+std::string iso_hex(ByteView bytes) {
+    std::string s;
+    for (std::uint8_t b : bytes) s += std::format("{:02x}", b);
+    return s;
+}
+
+std::string iso_list(const std::vector<std::string>& items, std::size_t from) {
+    std::vector<std::string> part;
+    for (std::size_t i = from; i < items.size() && i < from + 2; ++i) part.push_back(items[i]);
+    return "[" + text::join(part, ", ") + "]";
+}
+
+std::string iso_result_text(GatePrint::ResultKind kind, std::int64_t value) {
+    switch (kind) {
+    case GatePrint::ResultKind::Absent: return "none";
+    case GatePrint::ResultKind::Number: return std::format("{:x}", value);
+    case GatePrint::ResultKind::DataSelector: return "DS";
+    case GatePrint::ResultKind::NoResult: return "no result";
+    case GatePrint::ResultKind::Byte: return std::format("byte {:x}", value);
+    }
+    return "?";
+}
+
+// The same fingerprints of an input the original and the rebuild made: equal where they agree.
+bool iso_same_input(const Vector16& a, const Vector16& b) {
+    if (a.args != b.args || a.stub_ret != b.stub_ret || a.mem.size() != b.mem.size()) return false;
+    for (std::size_t i = 0; i < a.mem.size(); ++i) {
+        if (a.mem[i].data != b.mem[i].data) return false;
+        const auto* la = std::get_if<std::uint32_t>(&a.mem[i].where);
+        const auto* lb = std::get_if<std::uint32_t>(&b.mem[i].where);
+        if ((la == nullptr) != (lb == nullptr)) return false;
+        if (la != nullptr ? *la != *lb : std::get<w16::DataOffset>(a.mem[i].where).offset != std::get<w16::DataOffset>(b.mem[i].where).offset) return false;
+    }
+    return true;
+}
+
+}  // namespace
+
+// ---- tables ----------------------------------------------------------------------------------------------------------------------------------
+
+knowledge::Value IsolatedTables::to_value() const {
+    using KV = knowledge::Value;
+    KV::Map f, p;
+    for (const auto& [name, fn] : funcs) f.insert_or_assign(name, KV(KV::List{KV(fn.removes), KV(fn.far)}));
+    for (const auto& [name, at] : place) p.insert_or_assign(name, KV(KV::List{KV(static_cast<std::int64_t>(at.seg)), KV(static_cast<std::int64_t>(at.off))}));
+    KV::List w;
+    for (const std::string& n : wide) w.emplace_back(n);
+    return KV(KV::Map{{"funcs", KV(std::move(f))}, {"wide", KV(std::move(w))}, {"place", KV(std::move(p))}});
+}
+
+IsolatedTables IsolatedTables::from_value(const knowledge::Value& doc) {
+    IsolatedTables out;
+    const knowledge::Value* f = doc.get("funcs");
+    const knowledge::Value* w = doc.get("wide");
+    const knowledge::Value* p = doc.get("place");
+    if (f == nullptr || f->map() == nullptr || w == nullptr || w->list() == nullptr || p == nullptr || p->map() == nullptr)
+        throw FormatError("gate tables", 0, "the document has no funcs, wide and place");
+    for (const auto& [name, row] : *f->map()) {
+        const knowledge::Value::List* l = row.list();
+        if (l == nullptr || l->size() < 2 || !(*l)[0].integer() || !(*l)[1].boolean()) throw FormatError("gate tables", 0, "a function is not [removes, far]: " + name);
+        out.funcs.insert_or_assign(name, Function{*(*l)[0].integer(), *(*l)[1].boolean()});
+    }
+    for (const knowledge::Value& n : *w->list()) {
+        if (n.text() == nullptr) throw FormatError("gate tables", 0, "a wide function is not a name");
+        out.wide.push_back(*n.text());
+    }
+    for (const auto& [name, row] : *p->map()) {
+        const knowledge::Value::List* l = row.list();
+        if (l == nullptr || l->size() < 2 || !(*l)[0].integer() || !(*l)[1].integer()) throw FormatError("gate tables", 0, "a place is not [segment, offset]: " + name);
+        out.place[name] = {static_cast<std::uint32_t>(*(*l)[0].integer()), static_cast<std::uint32_t>(*(*l)[1].integer())};
+    }
+    return out;
+}
+
+std::map<std::string, core16::SegOff> built_places(const stdfs::path& folder) {
+    // `0001:0000049e  _NAME@8` -- a line of the linker's map: the segment, the offset, the symbol (its underscore and `@bytes` are the compiler's).
+    static const Regex line_re(R"(^([0-9a-f]{4}):([0-9a-f]{4,8})[+*]?\s+_?([A-Za-z_]\w*?)(?:@\d+)?\s*$)");
+    const std::string map = fs::read_text(folder / "m.map");
+    std::map<std::string, core16::SegOff> out;
+    for (const std::string_view raw : text::lines(map)) {
+        const std::string_view line = text::trim(raw);
+        const auto m = line_re.match(line);
+        if (!m) continue;
+        const auto seg = text::parse_int<std::uint32_t>(m->group(1), 16);
+        const auto off = text::parse_int<std::uint32_t>(m->group(2), 16);
+        if (seg && off) out.try_emplace(std::string(m->group(3)), core16::SegOff{*seg, *off});
+    }
+    return out;
+}
+
+// ---- what a run did ---------------------------------------------------------------------------------------------------------------------------
+
+GatePrint gate_print(const emulate::Run& r, bool wide, std::size_t data_length, const Places& places) {
+    const auto trace = std::any_cast<std::shared_ptr<const w16::Trace16>>(&r.raw);
+    if (trace == nullptr || !*trace) throw InternalError("a 16-bit run without its record");
+    const w16::Trace16& t = **trace;
+    const w16::EntryRegisters& entry = t.entry_regs;
+    GatePrint out;
+    out.exit = t.exit_text();
+    if (out.exit.find("exception") != std::string::npos || out.exit.find("fault") != std::string::npos) out.exit = "fault";
+    // (the calls in the order they were made, the module's own and Windows' together, by the instruction each was made at: listed one kind and then
+    // the other, a run cut off by the cap compared its Windows calls from where its own calls ended -- CONTROL's sub_6_06EA, whose loop made more calls
+    // to its own functions in the original before the cap, "called" USER where the original called sub_9_02C1)
+    std::vector<std::pair<std::int64_t, std::string>> made;
+    for (const w16::CalleeCall& c : t.calls_out) {
+        std::vector<std::string> words;
+        for (std::size_t i = 0; i < c.args.size(); ++i) {
+            // (where the next two words name one of its functions too, they are the pointer -- offset, selector -- and this word with the offset after it
+            // only looks like one: MakeProcInstance's hInstance 0 before the procedure's offset is "segment 14's first function" when that offset happens
+            // to be segment 14's selector)
+            const bool later = i + 2 < c.args.size() && iso_place(c.args[i + 1], c.args[i + 2], places).has_value();
+            const std::optional<std::int64_t> next = i + 1 < c.args.size() && !later ? std::optional<std::int64_t>(c.args[i + 1]) : std::nullopt;
+            words.push_back(iso_word(c.args[i], entry, next, places));
+        }
+        made.emplace_back(c.n, std::format("{}({})", c.name, text::join(words, ",")));
+    }
+    // (a callback passed to Windows -- MakeProcInstance's procedure, an enumeration's -- is the function it names, as one passed to the module's own)
+    const lanes::PointerName callback = [&places](std::int64_t offset, std::int64_t selector) { return iso_place(offset, selector, places); };
+    for (const emulate::ImportHit& h : t.imports_hit) made.emplace_back(h.n, "api " + lanes::win16_call_text(h, {}, entry, {}, callback));
+    std::stable_sort(made.begin(), made.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
+    for (auto& [n, call] : made) out.calls.push_back(std::move(call));
+    const std::optional<std::uint32_t> ds = t.layout.data_base;
+    // (and what it leaves anywhere else but its stack: a caller's buffer reached through a far pointer, a block it was given -- the same place on both
+    // sides, the module's own segments sitting at the same bases. The data segment alone hid a function filling a RECT wrongly)
+    std::map<std::int64_t, std::uint8_t> state, before, far, far_before;
+    // (the GDT and the LDT after it: a descriptor's accessed bit is the CPU's, not the function's)
+    const std::uint64_t gdt_low = w16::kGdtAddress, gdt_high = static_cast<std::uint64_t>(w16::kScratchLdtAddress) + w16::kGdtSlots * 8;
+    for (const emulate::MemoryWrite& w : r.writes) {
+        std::map<std::int64_t, std::uint8_t>* into = nullptr;
+        std::map<std::int64_t, std::uint8_t>* at = nullptr;
+        std::uint64_t base = 0;
+        if (ds && *ds <= w.address && w.address < static_cast<std::uint64_t>(*ds) + data_length) {
+            into = &state;
+            at = &before;
+            base = *ds;
+        } else if (w16::kStackBase <= w.address && w.address < static_cast<std::uint64_t>(w16::kStackBase) + 0x10000) {
+            continue;   // (its frame, its arguments)
+        } else if (ds && *ds + std::max<std::uint64_t>(data_length, 0xE000) <= w.address && w.address < static_cast<std::uint64_t>(*ds) + 0x10000) {
+            // (its frame seen through DS: an application's stack is in its data segment, SS == DS, so `lea ax, [bp-6]` handed on is a near
+            // pointer its callee writes through DS. The run's stack is a segment of its own, from FFF0h down, and the place written is past the
+            // data, where each build's frame puts the local -- WRITE's DialogCharFormats cleared 0FFA2h in the original and 0FF9Ch in its C, whose
+            // frame saves SI and DI before its locals)
+            continue;
+        } else if (gdt_low <= w.address && w.address < gdt_high) {
+            // (the processor marking a descriptor accessed as a selector is loaded -- `lds si, p` sets a bit at GDT+400h for selector 400h -- is not the
+            // function's doing: GDI's sub_9_1110 loads DS before a loop that does not run; its C loads nothing)
+            continue;
+        } else {
+            into = &far;
+            at = &far_before;
+        }
+        for (std::uint32_t i = 0; i < std::min<std::uint32_t>(w.size, 4); ++i) {
+            const std::int64_t k = static_cast<std::int64_t>(w.address - base) + i;
+            at->try_emplace(k, static_cast<std::uint8_t>(w.old.value_or(0) >> (8 * i)));
+            (*into)[k] = static_cast<std::uint8_t>(w.value >> (8 * i));
+        }
+    }
+    // (a far pointer to one of the module's own functions it stored -- offset, then selector -- is the function it names: the function sits elsewhere
+    // in a rebuild. PAINT's RegisterPaletteClass puts PALETTEWNDPROC, 2:0DCF in the original, into the class it registers, and its C "differed")
+    const auto code_pointers = [&](std::map<std::int64_t, std::uint8_t>& written, std::int64_t kind) {
+        std::vector<std::int64_t> at;
+        for (const auto& kv : written) {
+            const std::int64_t k = kv.first;
+            const auto byte = [&](std::int64_t i) -> std::optional<std::int64_t> {
+                const auto it = written.find(k + i);
+                return it == written.end() ? std::nullopt : std::optional<std::int64_t>(it->second);
+            };
+            const auto b0 = byte(0), b1 = byte(1), b2 = byte(2), b3 = byte(3);
+            if (!b1 || !b2 || !b3) continue;
+            if (const auto name = iso_place(*b0 | (*b1 << 8), *b2 | (*b3 << 8), places)) {
+                out.code_pointers[k * 2 + kind] = *name;
+                at.push_back(k);
+            }
+        }
+        for (const std::int64_t k : at)
+            for (std::int64_t i = 0; i < 4; ++i) written.erase(k + i);
+    };
+    code_pointers(state, 0);
+    code_pointers(far, 1);
+    for (const auto& [k, x] : state) {
+        const auto was = before.find(k);
+        if (was == before.end() || was->second != x) out.data[k] = x;
+    }
+    // (through a far pointer: what is written, not whether it changed what was there -- the place may be in the module's own segments, whose bytes the two
+    // builds lay out differently: USER's GetCaretPos wrote 0 over 56F8h in the original and over 007Bh in the build, and its high byte "changed" on one side only)
+    out.far = far;
+    if (out.exit != "ret") return out;
+    std::int64_t result = static_cast<std::int64_t>(wide ? t.dx_ax : t.ax);
+    out.result_kind = GatePrint::ResultKind::Number;
+    out.result = result;
+    if (t.unsure) return out;   // a callee removing it is not known how many bytes: the stack after it says nothing
+    if ((result & 0xFFFF) == entry.ds && !wide) {
+        out.result_kind = GatePrint::ResultKind::DataSelector;
+    } else if ((result & 0xFFFF) == w16::kEntryAx && !wide) {
+        out.result_kind = GatePrint::ResultKind::NoResult;   // (AX as it came in: no result set)
+    } else if ((result & 0xFF00) == (w16::kEntryAx & 0xFF00) && !wide) {
+        out.result_kind = GatePrint::ResultKind::Byte;       // (AL set, AH the caller's: a byte result)
+        out.result = result & 0xFF;
+    }
+    out.pop = t.sp_delta;
+    out.kept = std::array<bool, 3>{t.exit_regs.si == entry.si, t.exit_regs.di == entry.di, t.exit_regs.ds == entry.ds};
+    return out;
+}
+
+std::optional<std::string> gate_difference(const GatePrint& a, const GatePrint& b) {
+    if (a.exit == "truncated" || b.exit == "truncated") {
+        // (a run stopped at the instruction cap says nothing past where it stopped: a long loop -- a count read from the patterned memory -- ran its
+        // 1,052nd pass in the original and not in the build, whose body is a few instructions longer. What both did, the calls up to the shorter run's last,
+        // is what compares)
+        const std::size_t n = std::min(a.calls.size(), b.calls.size());
+        for (std::size_t i = 0; i < n; ++i)
+            if (a.calls[i] != b.calls[i]) return std::format("calls: original {}, ours {}", iso_list(a.calls, i), iso_list(b.calls, i));
+        return std::nullopt;
+    }
+    if (a.exit != b.exit) return std::format("ends: original {}, ours {}", a.exit, b.exit);
+    if (a.calls != b.calls) {
+        std::size_t i = 0;
+        while (i < a.calls.size() && i < b.calls.size() && a.calls[i] == b.calls[i]) ++i;
+        return std::format("calls: original {}, ours {}", iso_list(a.calls, i), iso_list(b.calls, i));
+    }
+    if (a.code_pointers != b.code_pointers) {
+        const auto show = [](const std::map<std::int64_t, std::string>& m) {
+            std::vector<std::string> out;
+            for (const auto& [k, n] : m) out.push_back(std::format("{}{:04x}=&{}", k & 1 ? "" : "DS:", k >> 1, n));
+            return text::join(out, ", ");
+        };
+        return std::format("stores pointers to functions: original [{}], ours [{}]", show(a.code_pointers), show(b.code_pointers));
+    }
+    for (const auto& [what, x, y] : {std::tuple{"leaves in the data segment", &a.data, &b.data}, std::tuple{"leaves through a far pointer", &a.far, &b.far}}) {
+        if (*x == *y) continue;
+        std::set<std::int64_t> at;
+        for (const auto& [o, v] : *x)
+            if (!y->contains(o) || y->at(o) != v) at.insert(o);
+        for (const auto& [o, v] : *y)
+            if (!x->contains(o) || x->at(o) != v) at.insert(o);
+        std::vector<std::string> mine, theirs;
+        for (const std::int64_t o : at) {
+            if (mine.size() == 4) break;
+            mine.push_back(std::format("{:04x}={}", o, x->contains(o) ? std::to_string(x->at(o)) : "none"));
+            theirs.push_back(std::format("{:04x}={}", o, y->contains(o) ? std::to_string(y->at(o)) : "none"));
+        }
+        return std::format("{}: original [{}], ours [{}]", what, text::join(mine, ", "), text::join(theirs, ", "));
+    }
+    // the result: a function that sets none matches anything; a byte result is matched by its low byte
+    // (nor does one that leaves its own data selector in AX where it came in with it: a far function's Windows prologue loads AX with DS -- `push ds / pop
+    // ax`, `mov ax, ds` -- and a function that sets no result leaves it there: WRITE's sub_18_0483, all of whose returns are bare, "returned" DS and its C
+    // the 5 last in AX)
+    if (a.result_kind != GatePrint::ResultKind::NoResult && a.result_kind != GatePrint::ResultKind::DataSelector) {
+        bool same = a.result_kind == b.result_kind && a.result == b.result;
+        if (!same && a.result_kind == GatePrint::ResultKind::Byte) {   // (the original returns a byte: AL is all)
+            const std::int64_t low = b.result_kind == GatePrint::ResultKind::Byte ? b.result : b.result_kind == GatePrint::ResultKind::Number ? (b.result & 0xFF) : -1;
+            same = low == a.result;
+        }
+        if (!same) return std::format("returns: original {}, ours {}", iso_result_text(a.result_kind, a.result), iso_result_text(b.result_kind, b.result));
+    }
+    if (a.pop != b.pop) return std::format("removes argument bytes: original {}, ours {}", a.pop ? std::to_string(*a.pop) : "none", b.pop ? std::to_string(*b.pop) : "none");
+    if (a.kept != b.kept) {
+        const auto show = [](const std::optional<std::array<bool, 3>>& k) {
+            return k ? std::format("{}/{}/{}", (*k)[0] ? "kept" : "changed", (*k)[1] ? "kept" : "changed", (*k)[2] ? "kept" : "changed") : std::string("none");
+        };
+        return std::format("keeps SI, DI, DS: original {}, ours {}", show(a.kept), show(b.kept));
+    }
+    return std::nullopt;
+}
+
+std::string gate_input_text(const Vector16& v) {
+    std::vector<std::string> words;
+    for (std::size_t i = 0; i < v.args.size() && i < 4; ++i) words.push_back(std::format("{:x}", v.args[i]));
+    std::string out = "args " + text::join(words, " ");
+    if (v.guided) {
+        std::vector<std::string> extra;
+        for (std::size_t i = 0; i < v.mem.size() && i < 2; ++i) {
+            if (const auto* linear = std::get_if<std::uint32_t>(&v.mem[i].where)) extra.push_back(std::format("{:x}={}", *linear, iso_hex(v.mem[i].data)));
+            else extra.push_back(std::format("DS:{:04x}={}", std::get<w16::DataOffset>(v.mem[i].where).offset, iso_hex(v.mem[i].data)));
+        }
+        if (v.stub_ret) extra.push_back(std::format("windows returns {:x}", *v.stub_ret));
+        out = "guided " + out;
+        for (const std::string& e : extra) out += ", " + e;
+    }
+    return out;
+}
+
+// ---- the check -----------------------------------------------------------------------------------------------------------------------------------
+
+Isolated16::Isolated16(Isolated16Spec spec) : spec_(std::move(spec)) {}
+
+namespace {
+
+// Everything one share of a check shares: the original's side of each run, kept within the check.
+struct IsoShare {
+    const Isolated16Spec& spec;
+    stdfs::path original, image;
+    const IsolatedTables& tables;
+    const std::map<std::string, core16::SegOff>& ours;
+    const std::optional<std::vector<Vector16>>& given;
+    bool chain = false;
+};
+
+// The functions CB_DIVERGE names (build --diverge): each input they differ on is written out whole, both sides beside each other.
+bool diverge_asked(const std::string& name) {
+    const std::optional<std::string> asked = env::get("CB_DIVERGE");
+    if (!asked) return false;
+    for (std::string_view n : text::split(*asked, ','))
+        if (n == name) return true;
+    return false;
+}
+
+// One side of a run as the divergence report shows it: how it ended (and where, for a fault), its result, its calls, what it left in the data
+// segment, and the last places it ran, by segment and offset.
+std::string diverge_side(std::string_view title, const emulate::Run& r, const GatePrint& p) {
+    std::string out = std::format("--- {} ---\n", title);
+    const auto trace = std::any_cast<std::shared_ptr<const w16::Trace16>>(&r.raw);
+    const w16::Trace16* t = trace != nullptr ? trace->get() : nullptr;
+    const auto place = [&](std::uint64_t at) {
+        if (t != nullptr) {
+            const std::vector<std::uint32_t>& bases = t->layout.segment_bases;
+            for (std::size_t i = 0; i < bases.size(); ++i)
+                if (at >= bases[i] && at < static_cast<std::uint64_t>(bases[i]) + 0x10000) return std::format("{}:{:04X}", i + 1, at - bases[i]);
+        }
+        return std::format("@{:X}", at);
+    };
+    out += std::format("ends     {}", p.exit);
+    if (t != nullptr && t->fault) {
+        out += std::format(" at {:04X}:{:04X}", t->fault->cs, t->fault->eip);
+        if (t->fault->insn) out += " (" + *t->fault->insn + ")";
+        out += " bytes " + t->fault->bytes;
+    }
+    if (t != nullptr && !t->fault_text.empty()) out += " -- " + t->fault_text;
+    out += "\n";
+    static constexpr std::array<const char*, 5> kKinds = {"absent", "number", "DS", "none", "byte"};
+    out += std::format("result   {} {:#x}", kKinds[static_cast<std::size_t>(p.result_kind)], p.result);
+    if (p.pop) out += std::format(", removes {}", *p.pop);
+    if (p.kept) out += std::format(", keeps SI {} DI {} DS {}", (*p.kept)[0], (*p.kept)[1], (*p.kept)[2]);
+    out += "\n";
+    out += std::format("calls    {}\n", p.calls.empty() ? std::string("(none)") : text::join(p.calls, "\n         "));
+    std::string data;
+    for (const auto& [off, byte] : p.data) data += std::format(" {:04X}={:02X}", off, byte);
+    out += std::format("data    {}\n", data.empty() ? std::string(" (unchanged)") : data);
+    if (!p.far.empty()) out += std::format("far      {} bytes written outside the data segment and stack\n", p.far.size());
+    std::string path;
+    const std::size_t from = r.path.size() > 40 ? r.path.size() - 40 : 0;
+    for (std::size_t i = from; i < r.path.size(); ++i) path += " " + place(r.path[i]);
+    out += std::format("last ran{}{}\n", from > 0 ? " ..." : "", path);
+    return out;
+}
+
+// Writes `name`'s divergence on one input beside the image, diverge/<name>.txt (one file a function: the first input it differs on).
+void diverge_write(const stdfs::path& image, const std::string& name, const std::string& input, const std::string& difference, const emulate::Run& orig,
+                   const GatePrint& po, const emulate::Run& ours, const GatePrint& pu) {
+    const stdfs::path folder = image.parent_path() / "diverge";
+    std::error_code ec;
+    stdfs::create_directories(folder, ec);
+    const stdfs::path file = folder / (name + ".txt");
+    std::string text = std::format("{}: {}\n{}\n\n", name, input, difference);
+    text += diverge_side("the original", orig, po) + "\n" + diverge_side("ours (its C)", ours, pu);
+    fs::write_text(file, text);
+    std::fputs(std::format("{}: how it differs is in {}\n", name, fs::to_text(file)).c_str(), stderr);
+}
+
+std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector<std::string>& names) {
+    std::vector<Isolated16Answer> answers;
+    emulate::native_trace::Governor governor;
+    w16::Environment env = s.spec.environment ? s.spec.environment(governor) : w16::Environment{};
+    env.governor = &governor;
+    w16::Runner runner(env);
+    const formats::ne::Module nef = formats::ne::Module::open_file(s.original);
+    const std::vector<formats::ne::Segment> segments = nef.segments();
+    const unsigned auto_seg = nef.header().autodata_segment;
+    const formats::ne::Segment* seg = auto_seg >= 1 && auto_seg <= segments.size() ? &segments[auto_seg - 1] : nullptr;   // (a driver may have none)
+    const Bytes data = seg != nullptr && seg->file_offset != 0 ? runner.relocated_data(s.original) : Bytes();   // (fixed up, as loaded)
+    // (and the scattered inputs once more over a data segment whose zeros are a pattern, the same on both sides: much of it is zeros at load, and a C function
+    // reading the global beside the one it should read the zero beside a zero)
+    Bytes noisy = data;
+    for (std::size_t i = 0; i < noisy.size(); ++i)
+        if (noisy[i] == 0) noisy[i] = static_cast<std::uint8_t>((((static_cast<std::uint64_t>(i) * 0x9E3779B1ULL) >> 13) & 0xFF) | 1);
+    std::vector<Vector16> noisy_runs;
+    if (!data.empty()) {
+        const std::vector<Vector16> fixed = lanes::win16_vectors();
+        for (std::size_t i = fixed.size() - 4; i < fixed.size(); ++i) {
+            Vector16 v = fixed[i];
+            v.noisy = true;
+            noisy_runs.push_back(std::move(v));
+        }
+    }
+    // (where the original's data ends and its segment ends: past them both sides hold the same)
+    std::optional<w16::DataEnd> data_end;
+    if (seg != nullptr) {
+        const std::uint32_t end = std::max(seg->length, seg->min_alloc);
+        data_end = w16::DataEnd{seg->length, end != 0 ? end : 0x10000};
+    }
+    // (functions both sides know by name: a data symbol -- the build's codebreaker_data at DS:0 -- or a name only one side's map has would make "0, DS" a
+    // pointer on one side alone)
+    Places places_orig, places_ours;
+    for (const auto& [n, fn] : s.tables.funcs) {
+        const auto o = s.tables.place.find(n);
+        const auto b = s.ours.find(n);
+        if (o == s.tables.place.end() || b == s.ours.end()) continue;
+        places_orig[{o->second.seg, o->second.off}] = n;
+        places_ours[{b->second.seg, b->second.off}] = n;
+    }
+    w16::ProbeOptions base_orig, base_ours;
+    const auto callees_of = [&](const std::map<std::string, core16::SegOff>& where) {
+        w16::Callees out;
+        for (const auto& [n, fn] : s.tables.funcs) {
+            const auto at = where.find(n);
+            if (at == where.end()) continue;
+            out[at->second] = w16::Callee{n, fn.removes >= 0 ? std::optional<std::uint32_t>(static_cast<std::uint32_t>(fn.removes)) : std::nullopt, fn.far};
+        }
+        return out;
+    };
+    // (chained: the module's other functions run for real on both sides -- what one function leaves for another, through the stack, registers or memory, is
+    // then seen)
+    if (!s.chain) {
+        base_orig.callees = callees_of(s.tables.place);
+        base_ours.callees = callees_of(s.ours);
+        // (Windows 1.x's frame helper runs for real, on both sides: a function framed by it begins `call helper / db locals, arguments`, and
+        // the helper calls the function's body -- answered as a call, the body never ran: USER's 35 functions framed by TEXT_NEARFRAME, 1:885C,
+        // "differed" from C that made its own frame; their C is now framed by the same helper, x86cc's -zfh)
+        const auto run_helpers = [](w16::Callees& callees, const formats::ne::Module& m) {
+            const std::vector<formats::ne::Segment> segs = m.segments();
+            for (auto it = callees.begin(); it != callees.end();) {
+                const formats::ne::Segment* cs = it->first.seg >= 1 && it->first.seg <= segs.size() ? &segs[it->first.seg - 1] : nullptr;
+                const bool helper = cs != nullptr && !cs->is_data() && cs->file_offset != 0 && cs->file_offset + cs->length <= m.data().size() &&
+                                    decompile::describe::is_frame_helper(m.data().subspan(cs->file_offset, cs->length), it->first.off);
+                it = helper ? callees.erase(it) : std::next(it);
+            }
+        };
+        run_helpers(base_orig.callees, nef);
+        run_helpers(base_ours.callees, formats::ne::Module::open_file(s.image));
+    }
+    base_orig.insn_cap = base_ours.insn_cap = s.chain ? 200000 : 20000;
+    base_orig.data_end = base_ours.data_end = data_end;
+
+    // A recorded call's context for one side: the module's own code its far pointers reach (a callback in the recorded memory) sent to that side's function of
+    // the same name.
+    std::map<std::pair<const w16::RecordedCall*, bool>, std::shared_ptr<const w16::RecordedCall>> sided;
+    const auto side_context = [&](const std::shared_ptr<const w16::RecordedCall>& c, bool original_side) -> std::shared_ptr<const w16::RecordedCall> {
+        if (!c || c->own.empty()) return c;
+        auto& kept = sided[{c.get(), original_side}];
+        if (!kept) {
+            auto copy = std::make_shared<w16::RecordedCall>(*c);
+            const auto& where = original_side ? s.tables.place : s.ours;
+            for (const auto& [n, fn] : s.tables.funcs) {
+                const auto o = s.tables.place.find(n);
+                const auto b = s.ours.find(n);
+                if (o == s.tables.place.end() || b == s.ours.end() || where.find(n) == where.end()) continue;
+                copy->redirect[{o->second.seg, o->second.off}] = w16::Redirect{where.at(n).seg, where.at(n).off, n};
+            }
+            kept = copy;
+        }
+        return kept;
+    };
+
+    const std::set<std::string> wide_set(s.tables.wide.begin(), s.tables.wide.end());
+    for (const std::string& name : names) {
+        const auto fn = s.tables.funcs.find(name);
+        const auto place = s.tables.place.find(name);
+        const auto built = s.ours.find(name);
+        if (place == s.tables.place.end() || built == s.ours.end() || fn == nullptr) {
+            answers.push_back({name, store::Verdict::Inconclusive, "not found on both sides"});
+            continue;
+        }
+        const bool far = fn->far;
+        const bool wide = wide_set.contains(name);
+        const std::uint32_t oseg = place->second.seg, ooff = place->second.off, bseg = built->second.seg, boff = built->second.off;
+        std::string why;
+        // (and inputs aimed at what its own code tests: the constants it compares with)
+        std::uint32_t later = 0x10000;
+        for (const auto& [other, at] : s.tables.place)
+            if (at.seg == oseg && at.off > ooff) later = std::min(later, at.off);
+        const lanes::CodeSpan span{ooff, later};
+        const std::vector<Vector16> aimed = lanes::win16_directed(nef, oseg, span, 12);
+        std::vector<Vector16> seeds = lanes::win16_vectors();
+        seeds.insert(seeds.end(), aimed.begin(), aimed.end());
+        Bytes code;
+        if (oseg >= 1 && oseg <= segments.size() && segments[oseg - 1].file_offset < nef.data().size()) {
+            const formats::ne::Segment& sg = segments[oseg - 1];
+            const ByteView bytes = nef.data().subspan(sg.file_offset, std::min<std::uint64_t>(sg.length, nef.data().size() - sg.file_offset));
+            code.assign(bytes.begin(), bytes.end());
+        }
+        lanes::JumpTable jumps(std::move(code), oseg);
+        lanes::Win16Target original_target{s.original, oseg, ooff, !far, wide, span};
+        lanes::Win16Target ours_target{s.image, bseg, boff, !far, wide, std::nullopt};
+
+        // The original's side of a run: what it did, and the path its own jumps took (the explorer's seeds).
+        struct Original {
+            GatePrint print;
+            concolic::Trail trail;
+        };
+        std::map<std::size_t, concolic::Trail> trails;
+        std::shared_ptr<concolic::Exploration<Vector16>> exploration;
+        std::vector<std::pair<Vector16, emulate::Run>> explored_runs;
+
+        // (build --diverge: the two runs of the input judged last, kept to be written out when they differ)
+        const bool diverging = diverge_asked(name);
+        emulate::Run last_orig, last_ours;
+        const auto original_run = [&](const Vector16& input, const Bytes& dimg, const emulate::Run* ran) -> Original {
+            Vector16 v = input;
+            v.context = side_context(input.context, true);
+            lanes::Win16Side side;
+            side.data_image = dimg;
+            emulate::Run r;
+            if (ran != nullptr) r = *ran;
+            else r = runner.recorded(s.original, lanes::win16_run_options(base_orig, original_target, v, side));
+            if (diverging) last_orig = r;
+            Original out;
+            out.print = gate_print(r, wide, data.size(), places_orig);
+            out.trail = jumps.trail(span, r.path);
+            return out;
+        };
+        const auto ours_run = [&](const Vector16& input, const Bytes& dimg) -> GatePrint {
+            Vector16 v = input;
+            v.context = side_context(input.context, false);
+            lanes::Win16Side side;
+            side.data_image = !dimg.empty() ? dimg : data;
+            const emulate::Run r = runner.recorded(s.image, lanes::win16_run_options(base_ours, ours_target, v, side));
+            if (diverging) last_ours = r;
+            return gate_print(r, wide, data.size(), places_ours);
+        };
+
+        // One input beside the other: nullopt to go on, else the verdict that ends it.
+        const auto judge_input = [&](const Vector16& v, bool is_seed, std::size_t seed_index) -> std::optional<Isolated16Answer> {
+            Original fa;
+            GatePrint fb;
+            try {
+                // (a call recorded in the running system keeps its data segment as it was then; a noisy input runs over the patterned data)
+                static const Bytes kNone;
+                const Bytes& dimg = v.noisy ? noisy : kNone;
+                const emulate::Run* ran = nullptr;
+                if (v.guided)
+                    for (const auto& [made, record] : explored_runs)
+                        if (iso_same_input(made, v)) {
+                            ran = &record;
+                            break;
+                        }
+                fa = original_run(v, dimg, ran);
+                if (is_seed) trails[seed_index] = fa.trail;
+                fb = ours_run(v, dimg);
+            } catch (const NotFoundError&) {
+                throw;
+            } catch (const Error& e) {   // isolation boundary: the emulator itself fell over; the function goes on to its next input
+                if (why.empty()) why = std::format("the emulator: {}", e.kind());
+                return std::nullopt;
+            }
+            if (fa.print.exit == "fault" && fb.exit != "fault") {
+                // An input the original faults on (a selector it loads at once, `lds si, p`, that no caller would pass) is no behavior to match: its C, loading
+                // a selector only to use it, went on. What the original did before it faulted must still be done.
+                const std::vector<std::string>& x = fa.print.calls;
+                const std::vector<std::string>& y = fb.calls;
+                if (!std::equal(x.begin(), x.end(), y.begin(), y.begin() + static_cast<std::ptrdiff_t>(std::min(x.size(), y.size()))) || y.size() < x.size()) {
+                    std::vector<std::string> x2(x.begin(), x.begin() + static_cast<std::ptrdiff_t>(std::min<std::size_t>(2, x.size())));
+                    std::vector<std::string> y2(y.begin(), y.begin() + static_cast<std::ptrdiff_t>(std::min<std::size_t>(2, y.size())));
+                    const std::string calls_differ = std::format("{}: calls: original {}, ours {}", gate_input_text(v), iso_list(x2, 0), iso_list(y2, 0));
+                    if (diverging) diverge_write(s.image, name, gate_input_text(v), calls_differ, last_orig, fa.print, last_ours, fb);
+                    return Isolated16Answer{name, store::Verdict::Divergent, calls_differ};
+                }
+                return std::nullopt;
+            }
+            if (const std::optional<std::string> d = gate_difference(fa.print, fb)) {
+                if (diverging) diverge_write(s.image, name, gate_input_text(v), *d, last_orig, fa.print, last_ours, fb);
+                return Isolated16Answer{name, store::Verdict::Divergent, gate_input_text(v) + ": " + *d};
+            }
+            return std::nullopt;
+        };
+
+        // A window procedure's life: a run of messages through the same function, the data segment each side leaves carried to its next call (a message
+        // sets what a later one reads -- a window's own structure, a flag, a count). One call at a time, from a data segment as the loader left it, says
+        // nothing of that. CB_SEQ=1 turns it on (off by default until the all-15 and install proofs). Only for a function taking five words (a window
+        // procedure's pwnd, message, wParam, lParam), those being the last five words pushed.
+        const auto judge_sequences = [&]() -> std::optional<Isolated16Answer> {
+            // (CB_SEQ=chain: the module's other functions run for real on both sides, so what a message leaves through a callee -- a window word set by
+            // one function and read by the next message's -- is carried too; else the callees are answered alike, as in the one-call gate)
+            const std::string seq_mode = env::get("CB_SEQ").value_or("");
+            w16::ProbeOptions seq_orig = base_orig, seq_ours = base_ours;
+            const bool real_callees = seq_mode.find("chain") != std::string::npos;
+            if (real_callees) {
+                seq_orig.callees.clear();
+                seq_ours.callees.clear();
+                seq_orig.insn_cap = seq_ours.insn_cap = 200000;
+            }
+            const std::uint32_t pwnd = data_end ? std::min<std::uint32_t>(data_end->image_end + 0x100, 0xF000) : 0x4000;
+            std::vector<std::uint16_t> messages = {0x81, 0x01, 0x83, 0x05, 0x03, 0x18, 0x06, 0x07, 0x14, 0x0F};
+            std::set<std::uint16_t> rest;
+            for (const Vector16& a : aimed)
+                if (!a.args.empty() && std::all_of(a.args.begin(), a.args.end(), [&](std::int64_t w) { return w == a.args[0]; }))
+                    rest.insert(static_cast<std::uint16_t>(a.args[0]));
+            for (const std::uint16_t m : rest)
+                if (std::find(messages.begin(), messages.end(), m) == messages.end() && m != 2 && m != 0x82) messages.push_back(m);
+            messages.push_back(0x02);
+            messages.push_back(0x82);
+            struct Script {
+                std::uint16_t wparam, lparam_hi, lparam_lo;
+                std::int64_t stub;
+                bool noisy_data;
+            };
+            const std::vector<Script> scripts = {{0, 0, 0, 0, false}, {1, 4, 3, 0, true}, {0, 0, 0, 1, false}};
+            for (std::size_t k = 0; k < scripts.size(); ++k) {
+                const Script& sc = scripts[k];
+                const Bytes& dimg = sc.noisy_data ? noisy : data;
+                std::map<std::int64_t, std::uint8_t> carry_o, carry_u;
+                std::vector<std::string> sent;
+                for (int round = 0; round < 2; ++round) {
+                    for (const std::uint16_t msg : messages) {
+                        Vector16 step;
+                        step.args = {0, 0, 0, static_cast<std::int64_t>(pwnd), msg, sc.wparam, sc.lparam_hi, sc.lparam_lo};
+                        step.stub_ret = sc.stub;
+                        if (sent.empty()) step.mem.push_back({w16::DataOffset{pwnd}, Bytes(0x60, 0)});   // (a fresh window's structure)
+                        const auto one = [&](bool original_side, std::map<std::int64_t, std::uint8_t>& carry, GatePrint& print) {
+                            Vector16 v = step;
+                            for (auto it = carry.begin(); it != carry.end();) {
+                                std::int64_t next = it->first;
+                                const std::int64_t first = next;
+                                Bytes run;
+                                while (it != carry.end() && it->first == next) {
+                                    run.push_back(it->second);
+                                    ++next;
+                                    ++it;
+                                }
+                                v.mem.push_back({w16::DataOffset{static_cast<std::uint32_t>(first)}, std::move(run)});
+                            }
+                            lanes::Win16Side side;
+                            side.data_image = dimg;
+                            const emulate::Run r = runner.recorded(original_side ? s.original : s.image,
+                                                                   lanes::win16_run_options(original_side ? seq_orig : seq_ours,original_side ? original_target : ours_target, v, side));
+                            print = gate_print(r, wide, data.size(), original_side ? places_orig : places_ours);
+                            // (through real callees the result may be what a callee left in AX and defines no result -- USER's sub_35_187A returns whatever
+                            // sub_35_085C leaves, the near pointer sub_2_0B27 gave it, in the original and 0 in the build: no behaviour to match. The calls and
+                            // the data segment are still compared)
+                            if (real_callees) print.result_kind = GatePrint::ResultKind::NoResult;
+                            const auto trace = std::any_cast<std::shared_ptr<const w16::Trace16>>(&r.raw);
+                            if (trace == nullptr || !*trace || !(*trace)->layout.data_base) return;
+                            const std::uint64_t ds = *(*trace)->layout.data_base;
+                            for (const emulate::MemoryWrite& w : r.writes) {
+                                if (w.address < ds || w.address >= ds + 0x10000) continue;
+                                for (std::uint32_t i = 0; i < std::min<std::uint32_t>(w.size, 4); ++i)
+                                    carry[static_cast<std::int64_t>(w.address - ds) + i] = static_cast<std::uint8_t>(w.value >> (8 * i));
+                            }
+                        };
+                        GatePrint po, pu;
+                        try {
+                            one(true, carry_o, po);
+                            one(false, carry_u, pu);
+                        } catch (const NotFoundError&) {
+                            throw;
+                        } catch (const Error&) {
+                            return std::nullopt;
+                        }
+                        std::vector<std::string> lately(sent.end() - static_cast<std::ptrdiff_t>(std::min<std::size_t>(3, sent.size())), sent.end());
+                        const std::string where = std::format("sequence {} step {} (message {:x} after {})", k + 1, sent.size() + 1, msg, lately.empty() ? std::string("none") : text::join(lately, " "));
+                        if (seq_mode.find("trace") != std::string::npos &&(po.exit != "ret" || pu.exit != "ret" || sent.size() == 5))
+                            std::fprintf(stderr, "seq %s: %s original %s ours %s\n", name.c_str(), where.c_str(), po.exit.c_str(), pu.exit.c_str());
+                        if (po.exit != "ret" || pu.exit != "ret") {
+                            if (po.exit != pu.exit && po.exit != "fault") return Isolated16Answer{name, store::Verdict::Divergent, where + std::format(": ends: original {}, ours {}", po.exit, pu.exit)};
+                            return std::nullopt;   // (a step that did not return leaves no state to go on from)
+                        }
+                        if (const std::optional<std::string> d = gate_difference(po, pu)) return Isolated16Answer{name, store::Verdict::Divergent, where + ": " + *d};
+                        // (what each left in the data segment, in all: a byte written the value it held shows nothing in a step, and one that differs shows here)
+                        std::vector<std::string> differ;
+                        for (std::int64_t o = 0; o < static_cast<std::int64_t>(data.size()) && differ.size() < 4; ++o) {
+                            const auto a = carry_o.find(o);
+                            const auto b = carry_u.find(o);
+                            const std::optional<std::uint8_t> x = a != carry_o.end() ? std::optional<std::uint8_t>(a->second) : std::nullopt;
+                            const std::optional<std::uint8_t> y = b != carry_u.end() ? std::optional<std::uint8_t>(b->second) : std::nullopt;
+                            if (x != y) differ.push_back(std::format("{:04x}={} vs {}", o, x ? std::to_string(*x) : "unwritten", y ? std::to_string(*y) : "unwritten"));
+                        }
+                        if (!differ.empty()) return Isolated16Answer{name, store::Verdict::Divergent, where + ": data segment (original vs ours): " + text::join(differ, ", ")};
+                        sent.push_back(std::format("{:x}", msg));
+                    }
+                }
+            }
+            return std::nullopt;
+        };
+
+        std::optional<Isolated16Answer> verdict;
+        if (s.given) {
+            for (const Vector16& v : *s.given)
+                if ((verdict = judge_input(v, false, 0))) break;
+        } else {
+            for (std::size_t i = 0; i < seeds.size() && !verdict; ++i) verdict = judge_input(seeds[i], true, i);
+            for (std::size_t i = 0; i < noisy_runs.size() && !verdict; ++i) verdict = judge_input(noisy_runs[i], false, 0);
+            // (and the guided ones the judge runs: a branch no fixed or aimed input takes -- a global tested before anything is done, a Windows call's result --
+            // hid the path behind it. Looked for only once the others all agree: a function found to differ needs no more)
+            if (!verdict && lane_common::guided_on()) {
+                try {
+                    lanes::Win16Explored got = lanes::win16_explore(runner, s.spec.lifters, base_orig, original_target, seeds, trails);
+                    exploration = got.exploration;
+                    explored_runs = std::move(got.made);
+                    for (Vector16& g : got.inputs) {
+                        g.guided = true;
+                        if (!verdict) verdict = judge_input(g, false, 0);
+                    }
+                } catch (const NotFoundError&) {
+                    throw;
+                } catch (const Error& e) {   // isolation boundary: the explorer fell over; what the fixed inputs said stands, with the reason
+                    if (why.empty()) why = std::format("the emulator: {}", e.kind());
+                }
+            }
+        }
+        if (!verdict && !s.given && fn->removes == 10 && !data.empty() && env::get("CB_SEQ").has_value()) verdict = judge_sequences();
+        if (verdict) {
+            answers.push_back(*verdict);
+            continue;
+        }
+        // (and, when it passes, how much of the original that was: the paths of its own jumps the runs took -- all there are, when the explorer found no more)
+        std::string seen;
+        if (exploration && !s.given) seen = std::format("paths {}{}", exploration->paths, exploration->complete ? " (all)" : "");
+        answers.push_back({name, why.empty() ? store::Verdict::Equivalent : store::Verdict::Inconclusive, why.empty() ? seen : why});
+    }
+    return answers;
+}
+
+}  // namespace
+
+std::vector<Isolated16Answer> Isolated16::check(const stdfs::path& original, const stdfs::path& folder, const std::vector<std::string>& names,
+                                                const Isolated16Options& options) const {
+    IsolatedTables tables;
+    if (options.tables) {
+        tables = *options.tables;
+    } else {
+        if (!spec_.tables) throw UsageError("the 16-bit gate is not given the tables of the module");
+        tables = spec_.tables(original);
+    }
+    const std::map<std::string, core16::SegOff> ours = built_places(folder);
+    stdfs::path image;
+    if (options.image) {
+        image = *options.image;
+    } else {
+        const std::string want = text::lower(fs::to_text(original.filename()));
+        std::error_code ec;
+        for (const auto& entry : stdfs::directory_iterator(folder, ec))
+            if (text::lower(fs::to_text(entry.path().filename())) == want) image = entry.path();
+        if (image.empty()) throw NotFoundError(folder / original.filename(), 0);
+    }
+    const IsoShare share{spec_, original, image, tables, ours, options.inputs, options.chain};
+    const int workers = std::max(1, options.workers > 0 ? options.workers : jobs::default_jobs());
+    std::map<std::string, Isolated16Answer> by_name;
+    if (workers > 1 && names.size() > static_cast<std::size_t>(2 * workers) && !options.inputs && !options.chain) {
+        // (shares of a few functions each, `workers` running at once, the next started as one ends: one function can take a minute and another a second, and
+        // equal shares made at the start had the others idle while the slowest went on -- USER, 646 functions)
+        const std::size_t count = std::min<std::size_t>(names.size(), static_cast<std::size_t>(workers) * 4);
+        std::vector<std::vector<std::string>> shares(count);
+        for (std::size_t k = 0; k < names.size(); ++k) shares[k % count].push_back(names[k]);
+        const auto done = jobs::threads(shares, [&](const std::vector<std::string>& part) { return iso_run_share(share, part); }, workers);
+        for (const std::vector<Isolated16Answer>& part : done)
+            for (const Isolated16Answer& a : part) by_name[a.name] = a;
+    } else {
+        for (const Isolated16Answer& a : iso_run_share(share, names)) by_name[a.name] = a;
+    }
+    std::vector<Isolated16Answer> out;
+    for (const std::string& n : names) out.push_back(by_name.at(n));
+    return out;
+}
+
+}  // namespace cb::verify::gate16

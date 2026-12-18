@@ -1,0 +1,3 @@
+text 42
+n7
+same 5

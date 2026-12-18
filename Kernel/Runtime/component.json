@@ -1,0 +1,20 @@
+{
+  "name": "Runtime",
+  "kind": "lib",
+  "layer": "platform",
+  "prefix": "",
+  "description": "The C++ helpers every component uses: files, errors, text, bytes, JSON, logging, the environment, processes, sockets, crypto and the test framework.",
+  "dependencies": [
+    "Decompiler.lib"
+  ],
+  "exports": [],
+  "migrated": {
+    "from": [
+      "src/core"
+    ],
+    "target": "cb_core"
+  },
+  "thirdParty": [
+    "Bundled"
+  ]
+}

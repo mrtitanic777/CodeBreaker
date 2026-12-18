@@ -1,0 +1,25 @@
+{
+  "name": "CodeBreaker.Sdk",
+  "kind": "lib",
+  "layer": "sdk",
+  "prefix": "",
+  "description": "The SDK as CodeBreaker ships it (cbsdk.dll and include/cb), to join CodeBreaker.lib.",
+  "dependencies": [
+    "Core.Base.lib",
+    "Core.Store.lib",
+    "Decompiler.lib",
+    "Engine.lib",
+    "Formats.lib",
+    "Language.lib",
+    "Runtime.lib",
+    "Source.lib",
+    "Verify.lib"
+  ],
+  "exports": [],
+  "migrated": {
+    "from": [
+      "src/sdk"
+    ],
+    "target": "cb_sdk"
+  }
+}

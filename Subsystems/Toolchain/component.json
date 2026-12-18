@@ -1,0 +1,20 @@
+{
+  "name": "Toolchain",
+  "kind": "lib",
+  "layer": "subsystem",
+  "prefix": "",
+  "description": "Where each period compiler and assembler is and how it runs (OpenWatcom, Microsoft C 6, MASM), and their DOS hosting.",
+  "dependencies": [
+    "Core.Base.lib",
+    "Formats.lib",
+    "Runtime.lib",
+    "Symbols.lib"
+  ],
+  "exports": [],
+  "migrated": {
+    "from": [
+      "src/toolchain"
+    ],
+    "target": "cb_toolchain"
+  }
+}

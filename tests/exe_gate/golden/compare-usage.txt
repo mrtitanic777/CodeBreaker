@@ -1,0 +1,17 @@
+exit: 2
+--- stdout
+--- files
+--- stderr (not compared)
+usage: codebreaker compare A B [--json FILE] [--carry]
+
+match two builds of a program, function by function
+
+Two builds of a program, function by function: identical, changed, added, removed. `compare A B` takes two files; `compare MODULE --from X --to Y`
+takes one module of two products; `--all` and `--shared` take many.
+
+options:
+  --source-score    a source form scored against hand-curated C of the module, by kind of gap
+
+Old names (they still work, and print what they always did):
+  versions           = compare FILE
+  source-score       = compare FILE --source-score

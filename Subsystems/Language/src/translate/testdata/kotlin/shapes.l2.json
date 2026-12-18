@@ -1,0 +1,3602 @@
+[
+  {
+    "node": "Unit",
+    "path": "Shapes",
+    "package": "Corpus.Shapes",
+    "types": [
+      {
+        "node": "ClassDecl",
+        "line": 8,
+        "col": 5,
+        "name": "IShape",
+        "qname": "Corpus.Shapes.IShape",
+        "kind": "interface",
+        "mods": [
+          "public"
+        ],
+        "members": [
+          {
+            "node": "MethodDecl",
+            "line": 10,
+            "col": 23,
+            "sym": {
+              "kind": "method",
+              "name": "getName",
+              "owner": "Corpus.Shapes.IShape",
+              "params": [],
+              "ret": {
+                "kind": "class",
+                "name": "java.lang.String"
+              }
+            },
+            "name": "getName",
+            "kind": "method",
+            "params": [],
+            "ret": {
+              "kind": "class",
+              "name": "java.lang.String"
+            }
+          },
+          {
+            "node": "MethodDecl",
+            "line": 11,
+            "col": 9,
+            "sym": {
+              "kind": "method",
+              "name": "Area",
+              "owner": "Corpus.Shapes.IShape",
+              "params": [],
+              "ret": {
+                "kind": "i32"
+              },
+              "flags": [
+                "abstract"
+              ]
+            },
+            "name": "Area",
+            "kind": "method",
+            "params": [],
+            "ret": {
+              "kind": "i32"
+            }
+          }
+        ]
+      },
+      {
+        "node": "ClassDecl",
+        "line": 14,
+        "col": 5,
+        "name": "Shape",
+        "qname": "Corpus.Shapes.Shape",
+        "kind": "class",
+        "mods": [
+          "public",
+          "abstract"
+        ],
+        "implements": [
+          {
+            "kind": "class",
+            "name": "Corpus.Shapes.IShape"
+          }
+        ],
+        "members": [
+          {
+            "node": "FieldDecl",
+            "line": 16,
+            "col": 28,
+            "sym": {
+              "kind": "field",
+              "name": "made",
+              "owner": "Corpus.Shapes.Shape",
+              "static": true,
+              "type": {
+                "kind": "i32"
+              }
+            },
+            "type": {
+              "kind": "i32"
+            },
+            "mods": [
+              "private",
+              "static"
+            ]
+          },
+          {
+            "node": "FieldDecl",
+            "line": 18,
+            "col": 9,
+            "sym": {
+              "kind": "field",
+              "name": "_Id",
+              "owner": "Corpus.Shapes.Shape",
+              "type": {
+                "kind": "i32"
+              }
+            },
+            "type": {
+              "kind": "i32"
+            },
+            "mods": [
+              "private"
+            ]
+          },
+          {
+            "node": "MethodDecl",
+            "line": 18,
+            "col": 25,
+            "sym": {
+              "kind": "method",
+              "name": "getId",
+              "owner": "Corpus.Shapes.Shape",
+              "params": [],
+              "ret": {
+                "kind": "i32"
+              }
+            },
+            "name": "getId",
+            "kind": "method",
+            "params": [],
+            "ret": {
+              "kind": "i32"
+            },
+            "body": {
+              "node": "Block",
+              "line": 18,
+              "col": 9,
+              "stmts": [
+                {
+                  "node": "Return",
+                  "line": 18,
+                  "col": 9,
+                  "expr": {
+                    "node": "Select",
+                    "line": 18,
+                    "col": 9,
+                    "type": {
+                      "kind": "i32"
+                    },
+                    "obj": {
+                      "node": "This",
+                      "line": 18,
+                      "col": 9,
+                      "type": {
+                        "kind": "class",
+                        "name": "Corpus.Shapes.Shape"
+                      }
+                    },
+                    "sym": {
+                      "kind": "field",
+                      "name": "_Id",
+                      "owner": "Corpus.Shapes.Shape",
+                      "type": {
+                        "kind": "i32"
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "mods": [
+              "public"
+            ]
+          },
+          {
+            "node": "MethodDecl",
+            "line": 18,
+            "col": 30,
+            "sym": {
+              "kind": "method",
+              "name": "setId",
+              "owner": "Corpus.Shapes.Shape",
+              "params": [
+                {
+                  "kind": "i32"
+                }
+              ],
+              "ret": {
+                "kind": "void"
+              }
+            },
+            "name": "setId",
+            "kind": "method",
+            "params": [
+              {
+                "node": "Param",
+                "line": 18,
+                "col": 9,
+                "sym": {
+                  "kind": "param",
+                  "name": "value",
+                  "owner": "Corpus.Shapes.Shape.setId",
+                  "type": {
+                    "kind": "i32"
+                  }
+                },
+                "type": {
+                  "kind": "i32"
+                }
+              }
+            ],
+            "ret": {
+              "kind": "void"
+            },
+            "body": {
+              "node": "Block",
+              "line": 18,
+              "col": 9,
+              "stmts": [
+                {
+                  "node": "ExprStmt",
+                  "line": 18,
+                  "col": 9,
+                  "expr": {
+                    "node": "Assign",
+                    "line": 18,
+                    "col": 9,
+                    "type": {
+                      "kind": "i32"
+                    },
+                    "target": {
+                      "node": "Select",
+                      "line": 18,
+                      "col": 9,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "obj": {
+                        "node": "This",
+                        "line": 18,
+                        "col": 9,
+                        "type": {
+                          "kind": "class",
+                          "name": "Corpus.Shapes.Shape"
+                        }
+                      },
+                      "sym": {
+                        "kind": "field",
+                        "name": "_Id",
+                        "owner": "Corpus.Shapes.Shape",
+                        "type": {
+                          "kind": "i32"
+                        }
+                      }
+                    },
+                    "value": {
+                      "node": "Name",
+                      "line": 18,
+                      "col": 9,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "sym": {
+                        "kind": "param",
+                        "name": "value",
+                        "owner": "Corpus.Shapes.Shape.setId",
+                        "type": {
+                          "kind": "i32"
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "mods": [
+              "private"
+            ]
+          },
+          {
+            "node": "MethodDecl",
+            "line": 19,
+            "col": 39,
+            "sym": {
+              "kind": "method",
+              "name": "getName",
+              "owner": "Corpus.Shapes.Shape",
+              "params": [],
+              "ret": {
+                "kind": "class",
+                "name": "java.lang.String"
+              }
+            },
+            "name": "getName",
+            "kind": "method",
+            "params": [],
+            "ret": {
+              "kind": "class",
+              "name": "java.lang.String"
+            },
+            "mods": [
+              "public",
+              "abstract"
+            ]
+          },
+          {
+            "node": "MethodDecl",
+            "line": 21,
+            "col": 9,
+            "sym": {
+              "kind": "ctor",
+              "name": "<init>",
+              "owner": "Corpus.Shapes.Shape",
+              "params": [],
+              "ret": {
+                "kind": "void"
+              }
+            },
+            "name": "<init>",
+            "kind": "ctor",
+            "params": [],
+            "ret": {
+              "kind": "void"
+            },
+            "body": {
+              "node": "Block",
+              "line": 21,
+              "col": 9,
+              "stmts": [
+                {
+                  "node": "CtorCall",
+                  "line": 21,
+                  "col": 9,
+                  "kind": "super:implicit",
+                  "sym": {
+                    "kind": "ctor",
+                    "name": "<init>",
+                    "owner": "java.lang.Object",
+                    "params": [],
+                    "ret": {
+                      "kind": "void"
+                    }
+                  },
+                  "args": []
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 23,
+                  "col": 13,
+                  "expr": {
+                    "node": "Unary",
+                    "line": 23,
+                    "col": 13,
+                    "type": {
+                      "kind": "i32"
+                    },
+                    "op": "++",
+                    "x": {
+                      "node": "Select",
+                      "line": 23,
+                      "col": 13,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "obj": {
+                        "node": "TypeName",
+                        "line": 23,
+                        "col": 13,
+                        "type": {
+                          "kind": "class",
+                          "name": "Corpus.Shapes.Shape"
+                        }
+                      },
+                      "sym": {
+                        "kind": "field",
+                        "name": "made",
+                        "owner": "Corpus.Shapes.Shape",
+                        "static": true,
+                        "type": {
+                          "kind": "i32"
+                        }
+                      }
+                    },
+                    "postfix": true
+                  }
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 24,
+                  "col": 13,
+                  "expr": {
+                    "node": "Call",
+                    "line": 24,
+                    "col": 13,
+                    "type": {
+                      "kind": "void"
+                    },
+                    "target": {
+                      "node": "This",
+                      "line": 24,
+                      "col": 13,
+                      "type": {
+                        "kind": "class",
+                        "name": "Corpus.Shapes.Shape"
+                      }
+                    },
+                    "sym": {
+                      "kind": "method",
+                      "name": "setId",
+                      "owner": "Corpus.Shapes.Shape",
+                      "params": [
+                        {
+                          "kind": "i32"
+                        }
+                      ],
+                      "ret": {
+                        "kind": "void"
+                      }
+                    },
+                    "args": [
+                      {
+                        "node": "Select",
+                        "line": 24,
+                        "col": 18,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "obj": {
+                          "node": "TypeName",
+                          "line": 24,
+                          "col": 18,
+                          "type": {
+                            "kind": "class",
+                            "name": "Corpus.Shapes.Shape"
+                          }
+                        },
+                        "sym": {
+                          "kind": "field",
+                          "name": "made",
+                          "owner": "Corpus.Shapes.Shape",
+                          "static": true,
+                          "type": {
+                            "kind": "i32"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            "mods": [
+              "protected"
+            ]
+          },
+          {
+            "node": "MethodDecl",
+            "line": 27,
+            "col": 9,
+            "sym": {
+              "kind": "method",
+              "name": "getMade",
+              "owner": "Corpus.Shapes.Shape",
+              "static": true,
+              "params": [],
+              "ret": {
+                "kind": "i32"
+              }
+            },
+            "name": "getMade",
+            "kind": "method",
+            "params": [],
+            "ret": {
+              "kind": "i32"
+            },
+            "body": {
+              "node": "Block",
+              "line": 27,
+              "col": 32,
+              "stmts": [
+                {
+                  "node": "Return",
+                  "line": 27,
+                  "col": 35,
+                  "expr": {
+                    "node": "Select",
+                    "line": 27,
+                    "col": 35,
+                    "type": {
+                      "kind": "i32"
+                    },
+                    "obj": {
+                      "node": "TypeName",
+                      "line": 27,
+                      "col": 35,
+                      "type": {
+                        "kind": "class",
+                        "name": "Corpus.Shapes.Shape"
+                      }
+                    },
+                    "sym": {
+                      "kind": "field",
+                      "name": "made",
+                      "owner": "Corpus.Shapes.Shape",
+                      "static": true,
+                      "type": {
+                        "kind": "i32"
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "mods": [
+              "public",
+              "static"
+            ]
+          },
+          {
+            "node": "MethodDecl",
+            "line": 29,
+            "col": 9,
+            "sym": {
+              "kind": "method",
+              "name": "Area",
+              "owner": "Corpus.Shapes.Shape",
+              "params": [],
+              "ret": {
+                "kind": "i32"
+              },
+              "flags": [
+                "abstract"
+              ]
+            },
+            "name": "Area",
+            "kind": "method",
+            "params": [],
+            "ret": {
+              "kind": "i32"
+            },
+            "mods": [
+              "public",
+              "abstract"
+            ]
+          },
+          {
+            "node": "MethodDecl",
+            "line": 31,
+            "col": 9,
+            "sym": {
+              "kind": "method",
+              "name": "Describe",
+              "owner": "Corpus.Shapes.Shape",
+              "params": [],
+              "ret": {
+                "kind": "class",
+                "name": "java.lang.String"
+              },
+              "flags": [
+                "virtual"
+              ]
+            },
+            "name": "Describe",
+            "kind": "method",
+            "params": [],
+            "ret": {
+              "kind": "class",
+              "name": "java.lang.String"
+            },
+            "body": {
+              "node": "Block",
+              "line": 32,
+              "col": 9,
+              "stmts": [
+                {
+                  "node": "Return",
+                  "line": 33,
+                  "col": 13,
+                  "expr": {
+                    "node": "Concat",
+                    "line": 33,
+                    "col": 20,
+                    "type": {
+                      "kind": "class",
+                      "name": "java.lang.String"
+                    },
+                    "parts": [
+                      {
+                        "node": "Call",
+                        "line": 33,
+                        "col": 20,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        },
+                        "target": {
+                          "node": "This",
+                          "line": 33,
+                          "col": 20,
+                          "type": {
+                            "kind": "class",
+                            "name": "Corpus.Shapes.Shape"
+                          }
+                        },
+                        "sym": {
+                          "kind": "method",
+                          "name": "getName",
+                          "owner": "Corpus.Shapes.Shape",
+                          "params": [],
+                          "ret": {
+                            "kind": "class",
+                            "name": "java.lang.String"
+                          }
+                        },
+                        "args": []
+                      },
+                      {
+                        "node": "Lit",
+                        "line": 33,
+                        "col": 27,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        },
+                        "value": "#"
+                      },
+                      {
+                        "node": "Call",
+                        "line": 33,
+                        "col": 33,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "target": {
+                          "node": "This",
+                          "line": 33,
+                          "col": 33,
+                          "type": {
+                            "kind": "class",
+                            "name": "Corpus.Shapes.Shape"
+                          }
+                        },
+                        "sym": {
+                          "kind": "method",
+                          "name": "getId",
+                          "owner": "Corpus.Shapes.Shape",
+                          "params": [],
+                          "ret": {
+                            "kind": "i32"
+                          }
+                        },
+                        "args": []
+                      },
+                      {
+                        "node": "Lit",
+                        "line": 33,
+                        "col": 38,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        },
+                        "value": " area="
+                      },
+                      {
+                        "node": "Call",
+                        "line": 33,
+                        "col": 49,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "sym": {
+                          "kind": "method",
+                          "name": "Area",
+                          "owner": "Corpus.Shapes.Shape",
+                          "params": [],
+                          "ret": {
+                            "kind": "i32"
+                          },
+                          "flags": [
+                            "abstract"
+                          ]
+                        },
+                        "args": []
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            "mods": [
+              "public"
+            ]
+          }
+        ]
+      },
+      {
+        "node": "ClassDecl",
+        "line": 37,
+        "col": 5,
+        "name": "Rect",
+        "qname": "Corpus.Shapes.Rect",
+        "kind": "class",
+        "mods": [
+          "public"
+        ],
+        "extends": {
+          "kind": "class",
+          "name": "Corpus.Shapes.Shape"
+        },
+        "members": [
+          {
+            "node": "FieldDecl",
+            "line": 39,
+            "col": 9,
+            "sym": {
+              "kind": "field",
+              "name": "_W",
+              "owner": "Corpus.Shapes.Rect",
+              "type": {
+                "kind": "i32"
+              }
+            },
+            "type": {
+              "kind": "i32"
+            },
+            "mods": [
+              "private"
+            ]
+          },
+          {
+            "node": "MethodDecl",
+            "line": 39,
+            "col": 24,
+            "sym": {
+              "kind": "method",
+              "name": "getW",
+              "owner": "Corpus.Shapes.Rect",
+              "params": [],
+              "ret": {
+                "kind": "i32"
+              }
+            },
+            "name": "getW",
+            "kind": "method",
+            "params": [],
+            "ret": {
+              "kind": "i32"
+            },
+            "body": {
+              "node": "Block",
+              "line": 39,
+              "col": 9,
+              "stmts": [
+                {
+                  "node": "Return",
+                  "line": 39,
+                  "col": 9,
+                  "expr": {
+                    "node": "Select",
+                    "line": 39,
+                    "col": 9,
+                    "type": {
+                      "kind": "i32"
+                    },
+                    "obj": {
+                      "node": "This",
+                      "line": 39,
+                      "col": 9,
+                      "type": {
+                        "kind": "class",
+                        "name": "Corpus.Shapes.Rect"
+                      }
+                    },
+                    "sym": {
+                      "kind": "field",
+                      "name": "_W",
+                      "owner": "Corpus.Shapes.Rect",
+                      "type": {
+                        "kind": "i32"
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "mods": [
+              "public"
+            ]
+          },
+          {
+            "node": "MethodDecl",
+            "line": 39,
+            "col": 29,
+            "sym": {
+              "kind": "method",
+              "name": "setW",
+              "owner": "Corpus.Shapes.Rect",
+              "params": [
+                {
+                  "kind": "i32"
+                }
+              ],
+              "ret": {
+                "kind": "void"
+              }
+            },
+            "name": "setW",
+            "kind": "method",
+            "params": [
+              {
+                "node": "Param",
+                "line": 39,
+                "col": 9,
+                "sym": {
+                  "kind": "param",
+                  "name": "value",
+                  "owner": "Corpus.Shapes.Rect.setW",
+                  "type": {
+                    "kind": "i32"
+                  }
+                },
+                "type": {
+                  "kind": "i32"
+                }
+              }
+            ],
+            "ret": {
+              "kind": "void"
+            },
+            "body": {
+              "node": "Block",
+              "line": 39,
+              "col": 9,
+              "stmts": [
+                {
+                  "node": "ExprStmt",
+                  "line": 39,
+                  "col": 9,
+                  "expr": {
+                    "node": "Assign",
+                    "line": 39,
+                    "col": 9,
+                    "type": {
+                      "kind": "i32"
+                    },
+                    "target": {
+                      "node": "Select",
+                      "line": 39,
+                      "col": 9,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "obj": {
+                        "node": "This",
+                        "line": 39,
+                        "col": 9,
+                        "type": {
+                          "kind": "class",
+                          "name": "Corpus.Shapes.Rect"
+                        }
+                      },
+                      "sym": {
+                        "kind": "field",
+                        "name": "_W",
+                        "owner": "Corpus.Shapes.Rect",
+                        "type": {
+                          "kind": "i32"
+                        }
+                      }
+                    },
+                    "value": {
+                      "node": "Name",
+                      "line": 39,
+                      "col": 9,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "sym": {
+                        "kind": "param",
+                        "name": "value",
+                        "owner": "Corpus.Shapes.Rect.setW",
+                        "type": {
+                          "kind": "i32"
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "mods": [
+              "public"
+            ]
+          },
+          {
+            "node": "FieldDecl",
+            "line": 40,
+            "col": 9,
+            "sym": {
+              "kind": "field",
+              "name": "_H",
+              "owner": "Corpus.Shapes.Rect",
+              "type": {
+                "kind": "i32"
+              }
+            },
+            "type": {
+              "kind": "i32"
+            },
+            "mods": [
+              "private"
+            ]
+          },
+          {
+            "node": "MethodDecl",
+            "line": 40,
+            "col": 24,
+            "sym": {
+              "kind": "method",
+              "name": "getH",
+              "owner": "Corpus.Shapes.Rect",
+              "params": [],
+              "ret": {
+                "kind": "i32"
+              }
+            },
+            "name": "getH",
+            "kind": "method",
+            "params": [],
+            "ret": {
+              "kind": "i32"
+            },
+            "body": {
+              "node": "Block",
+              "line": 40,
+              "col": 9,
+              "stmts": [
+                {
+                  "node": "Return",
+                  "line": 40,
+                  "col": 9,
+                  "expr": {
+                    "node": "Select",
+                    "line": 40,
+                    "col": 9,
+                    "type": {
+                      "kind": "i32"
+                    },
+                    "obj": {
+                      "node": "This",
+                      "line": 40,
+                      "col": 9,
+                      "type": {
+                        "kind": "class",
+                        "name": "Corpus.Shapes.Rect"
+                      }
+                    },
+                    "sym": {
+                      "kind": "field",
+                      "name": "_H",
+                      "owner": "Corpus.Shapes.Rect",
+                      "type": {
+                        "kind": "i32"
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "mods": [
+              "public"
+            ]
+          },
+          {
+            "node": "MethodDecl",
+            "line": 40,
+            "col": 29,
+            "sym": {
+              "kind": "method",
+              "name": "setH",
+              "owner": "Corpus.Shapes.Rect",
+              "params": [
+                {
+                  "kind": "i32"
+                }
+              ],
+              "ret": {
+                "kind": "void"
+              }
+            },
+            "name": "setH",
+            "kind": "method",
+            "params": [
+              {
+                "node": "Param",
+                "line": 40,
+                "col": 9,
+                "sym": {
+                  "kind": "param",
+                  "name": "value",
+                  "owner": "Corpus.Shapes.Rect.setH",
+                  "type": {
+                    "kind": "i32"
+                  }
+                },
+                "type": {
+                  "kind": "i32"
+                }
+              }
+            ],
+            "ret": {
+              "kind": "void"
+            },
+            "body": {
+              "node": "Block",
+              "line": 40,
+              "col": 9,
+              "stmts": [
+                {
+                  "node": "ExprStmt",
+                  "line": 40,
+                  "col": 9,
+                  "expr": {
+                    "node": "Assign",
+                    "line": 40,
+                    "col": 9,
+                    "type": {
+                      "kind": "i32"
+                    },
+                    "target": {
+                      "node": "Select",
+                      "line": 40,
+                      "col": 9,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "obj": {
+                        "node": "This",
+                        "line": 40,
+                        "col": 9,
+                        "type": {
+                          "kind": "class",
+                          "name": "Corpus.Shapes.Rect"
+                        }
+                      },
+                      "sym": {
+                        "kind": "field",
+                        "name": "_H",
+                        "owner": "Corpus.Shapes.Rect",
+                        "type": {
+                          "kind": "i32"
+                        }
+                      }
+                    },
+                    "value": {
+                      "node": "Name",
+                      "line": 40,
+                      "col": 9,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "sym": {
+                        "kind": "param",
+                        "name": "value",
+                        "owner": "Corpus.Shapes.Rect.setH",
+                        "type": {
+                          "kind": "i32"
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "mods": [
+              "public"
+            ]
+          },
+          {
+            "node": "MethodDecl",
+            "line": 42,
+            "col": 9,
+            "sym": {
+              "kind": "ctor",
+              "name": "<init>",
+              "owner": "Corpus.Shapes.Rect",
+              "params": [
+                {
+                  "kind": "i32"
+                },
+                {
+                  "kind": "i32"
+                }
+              ],
+              "ret": {
+                "kind": "void"
+              }
+            },
+            "name": "<init>",
+            "kind": "ctor",
+            "params": [
+              {
+                "node": "Param",
+                "line": 42,
+                "col": 21,
+                "sym": {
+                  "kind": "param",
+                  "name": "w",
+                  "owner": "Corpus.Shapes.Rect..ctor",
+                  "type": {
+                    "kind": "i32"
+                  }
+                },
+                "type": {
+                  "kind": "i32"
+                }
+              },
+              {
+                "node": "Param",
+                "line": 42,
+                "col": 28,
+                "sym": {
+                  "kind": "param",
+                  "name": "h",
+                  "owner": "Corpus.Shapes.Rect..ctor",
+                  "type": {
+                    "kind": "i32"
+                  }
+                },
+                "type": {
+                  "kind": "i32"
+                }
+              }
+            ],
+            "ret": {
+              "kind": "void"
+            },
+            "body": {
+              "node": "Block",
+              "line": 42,
+              "col": 9,
+              "stmts": [
+                {
+                  "node": "CtorCall",
+                  "line": 42,
+                  "col": 9,
+                  "kind": "super:implicit",
+                  "sym": {
+                    "kind": "ctor",
+                    "name": "<init>",
+                    "owner": "Corpus.Shapes.Shape",
+                    "params": [],
+                    "ret": {
+                      "kind": "void"
+                    }
+                  },
+                  "args": []
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 44,
+                  "col": 13,
+                  "expr": {
+                    "node": "Call",
+                    "line": 44,
+                    "col": 13,
+                    "type": {
+                      "kind": "void"
+                    },
+                    "target": {
+                      "node": "This",
+                      "line": 44,
+                      "col": 13,
+                      "type": {
+                        "kind": "class",
+                        "name": "Corpus.Shapes.Rect"
+                      }
+                    },
+                    "sym": {
+                      "kind": "method",
+                      "name": "setW",
+                      "owner": "Corpus.Shapes.Rect",
+                      "params": [
+                        {
+                          "kind": "i32"
+                        }
+                      ],
+                      "ret": {
+                        "kind": "void"
+                      }
+                    },
+                    "args": [
+                      {
+                        "node": "Name",
+                        "line": 44,
+                        "col": 17,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "sym": {
+                          "kind": "param",
+                          "name": "w",
+                          "owner": "Corpus.Shapes.Rect..ctor",
+                          "type": {
+                            "kind": "i32"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 45,
+                  "col": 13,
+                  "expr": {
+                    "node": "Call",
+                    "line": 45,
+                    "col": 13,
+                    "type": {
+                      "kind": "void"
+                    },
+                    "target": {
+                      "node": "This",
+                      "line": 45,
+                      "col": 13,
+                      "type": {
+                        "kind": "class",
+                        "name": "Corpus.Shapes.Rect"
+                      }
+                    },
+                    "sym": {
+                      "kind": "method",
+                      "name": "setH",
+                      "owner": "Corpus.Shapes.Rect",
+                      "params": [
+                        {
+                          "kind": "i32"
+                        }
+                      ],
+                      "ret": {
+                        "kind": "void"
+                      }
+                    },
+                    "args": [
+                      {
+                        "node": "Name",
+                        "line": 45,
+                        "col": 17,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "sym": {
+                          "kind": "param",
+                          "name": "h",
+                          "owner": "Corpus.Shapes.Rect..ctor",
+                          "type": {
+                            "kind": "i32"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            "mods": [
+              "public"
+            ]
+          },
+          {
+            "node": "MethodDecl",
+            "line": 48,
+            "col": 9,
+            "sym": {
+              "kind": "method",
+              "name": "getName",
+              "owner": "Corpus.Shapes.Rect",
+              "params": [],
+              "ret": {
+                "kind": "class",
+                "name": "java.lang.String"
+              }
+            },
+            "name": "getName",
+            "kind": "method",
+            "params": [],
+            "ret": {
+              "kind": "class",
+              "name": "java.lang.String"
+            },
+            "body": {
+              "node": "Block",
+              "line": 48,
+              "col": 37,
+              "stmts": [
+                {
+                  "node": "Return",
+                  "line": 48,
+                  "col": 40,
+                  "expr": {
+                    "node": "Lit",
+                    "line": 48,
+                    "col": 40,
+                    "type": {
+                      "kind": "class",
+                      "name": "java.lang.String"
+                    },
+                    "value": "rect"
+                  }
+                }
+              ]
+            },
+            "mods": [
+              "public"
+            ]
+          },
+          {
+            "node": "MethodDecl",
+            "line": 49,
+            "col": 9,
+            "sym": {
+              "kind": "method",
+              "name": "Area",
+              "owner": "Corpus.Shapes.Rect",
+              "params": [],
+              "ret": {
+                "kind": "i32"
+              },
+              "flags": [
+                "override"
+              ]
+            },
+            "name": "Area",
+            "kind": "method",
+            "params": [],
+            "ret": {
+              "kind": "i32"
+            },
+            "body": {
+              "node": "Block",
+              "line": 49,
+              "col": 36,
+              "stmts": [
+                {
+                  "node": "Return",
+                  "line": 49,
+                  "col": 39,
+                  "expr": {
+                    "node": "Binary",
+                    "line": 49,
+                    "col": 39,
+                    "type": {
+                      "kind": "i32"
+                    },
+                    "op": "*",
+                    "left": {
+                      "node": "Call",
+                      "line": 49,
+                      "col": 39,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "target": {
+                        "node": "This",
+                        "line": 49,
+                        "col": 39,
+                        "type": {
+                          "kind": "class",
+                          "name": "Corpus.Shapes.Rect"
+                        }
+                      },
+                      "sym": {
+                        "kind": "method",
+                        "name": "getW",
+                        "owner": "Corpus.Shapes.Rect",
+                        "params": [],
+                        "ret": {
+                          "kind": "i32"
+                        }
+                      },
+                      "args": []
+                    },
+                    "right": {
+                      "node": "Call",
+                      "line": 49,
+                      "col": 43,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "target": {
+                        "node": "This",
+                        "line": 49,
+                        "col": 43,
+                        "type": {
+                          "kind": "class",
+                          "name": "Corpus.Shapes.Rect"
+                        }
+                      },
+                      "sym": {
+                        "kind": "method",
+                        "name": "getH",
+                        "owner": "Corpus.Shapes.Rect",
+                        "params": [],
+                        "ret": {
+                          "kind": "i32"
+                        }
+                      },
+                      "args": []
+                    }
+                  }
+                }
+              ]
+            },
+            "mods": [
+              "public"
+            ]
+          }
+        ]
+      },
+      {
+        "node": "ClassDecl",
+        "line": 52,
+        "col": 5,
+        "name": "Square",
+        "qname": "Corpus.Shapes.Square",
+        "kind": "class",
+        "mods": [
+          "public"
+        ],
+        "extends": {
+          "kind": "class",
+          "name": "Corpus.Shapes.Rect"
+        },
+        "members": [
+          {
+            "node": "MethodDecl",
+            "line": 54,
+            "col": 9,
+            "sym": {
+              "kind": "ctor",
+              "name": "<init>",
+              "owner": "Corpus.Shapes.Square",
+              "params": [
+                {
+                  "kind": "i32"
+                }
+              ],
+              "ret": {
+                "kind": "void"
+              }
+            },
+            "name": "<init>",
+            "kind": "ctor",
+            "params": [
+              {
+                "node": "Param",
+                "line": 54,
+                "col": 23,
+                "sym": {
+                  "kind": "param",
+                  "name": "side",
+                  "owner": "Corpus.Shapes.Square..ctor",
+                  "type": {
+                    "kind": "i32"
+                  }
+                },
+                "type": {
+                  "kind": "i32"
+                }
+              }
+            ],
+            "ret": {
+              "kind": "void"
+            },
+            "body": {
+              "node": "Block",
+              "line": 54,
+              "col": 9,
+              "stmts": [
+                {
+                  "node": "CtorCall",
+                  "line": 54,
+                  "col": 33,
+                  "kind": "super",
+                  "sym": {
+                    "kind": "ctor",
+                    "name": "<init>",
+                    "owner": "Corpus.Shapes.Rect",
+                    "params": [
+                      {
+                        "kind": "i32"
+                      },
+                      {
+                        "kind": "i32"
+                      }
+                    ],
+                    "ret": {
+                      "kind": "void"
+                    }
+                  },
+                  "args": [
+                    {
+                      "node": "Name",
+                      "line": 54,
+                      "col": 40,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "sym": {
+                        "kind": "param",
+                        "name": "side",
+                        "owner": "Corpus.Shapes.Square..ctor",
+                        "type": {
+                          "kind": "i32"
+                        }
+                      }
+                    },
+                    {
+                      "node": "Name",
+                      "line": 54,
+                      "col": 46,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "sym": {
+                        "kind": "param",
+                        "name": "side",
+                        "owner": "Corpus.Shapes.Square..ctor",
+                        "type": {
+                          "kind": "i32"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            "mods": [
+              "public"
+            ]
+          },
+          {
+            "node": "MethodDecl",
+            "line": 58,
+            "col": 39,
+            "sym": {
+              "kind": "method",
+              "name": "getName",
+              "owner": "Corpus.Shapes.Square",
+              "params": [],
+              "ret": {
+                "kind": "class",
+                "name": "java.lang.String"
+              }
+            },
+            "name": "getName",
+            "kind": "method",
+            "params": [],
+            "ret": {
+              "kind": "class",
+              "name": "java.lang.String"
+            },
+            "body": {
+              "node": "Block",
+              "line": 58,
+              "col": 43,
+              "stmts": [
+                {
+                  "node": "Return",
+                  "line": 58,
+                  "col": 45,
+                  "expr": {
+                    "node": "Lit",
+                    "line": 58,
+                    "col": 52,
+                    "type": {
+                      "kind": "class",
+                      "name": "java.lang.String"
+                    },
+                    "value": "square"
+                  }
+                }
+              ]
+            },
+            "mods": [
+              "public"
+            ]
+          },
+          {
+            "node": "MethodDecl",
+            "line": 60,
+            "col": 9,
+            "sym": {
+              "kind": "method",
+              "name": "Describe",
+              "owner": "Corpus.Shapes.Square",
+              "params": [],
+              "ret": {
+                "kind": "class",
+                "name": "java.lang.String"
+              },
+              "flags": [
+                "override"
+              ]
+            },
+            "name": "Describe",
+            "kind": "method",
+            "params": [],
+            "ret": {
+              "kind": "class",
+              "name": "java.lang.String"
+            },
+            "body": {
+              "node": "Block",
+              "line": 61,
+              "col": 9,
+              "stmts": [
+                {
+                  "node": "Return",
+                  "line": 62,
+                  "col": 13,
+                  "expr": {
+                    "node": "Concat",
+                    "line": 62,
+                    "col": 20,
+                    "type": {
+                      "kind": "class",
+                      "name": "java.lang.String"
+                    },
+                    "parts": [
+                      {
+                        "node": "Lit",
+                        "line": 62,
+                        "col": 20,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        },
+                        "value": "["
+                      },
+                      {
+                        "node": "Call",
+                        "line": 62,
+                        "col": 26,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        },
+                        "target": {
+                          "node": "Super",
+                          "line": 62,
+                          "col": 26,
+                          "type": {
+                            "kind": "class",
+                            "name": "Corpus.Shapes.Rect"
+                          }
+                        },
+                        "sym": {
+                          "kind": "method",
+                          "name": "Describe",
+                          "owner": "Corpus.Shapes.Shape",
+                          "params": [],
+                          "ret": {
+                            "kind": "class",
+                            "name": "java.lang.String"
+                          },
+                          "flags": [
+                            "virtual"
+                          ]
+                        },
+                        "args": []
+                      },
+                      {
+                        "node": "Lit",
+                        "line": 62,
+                        "col": 44,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        },
+                        "value": "]"
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            "mods": [
+              "public"
+            ]
+          }
+        ]
+      },
+      {
+        "node": "ClassDecl",
+        "line": 66,
+        "col": 5,
+        "name": "Tri",
+        "qname": "Corpus.Shapes.Tri",
+        "kind": "class",
+        "mods": [
+          "public"
+        ],
+        "extends": {
+          "kind": "class",
+          "name": "Corpus.Shapes.Shape"
+        },
+        "members": [
+          {
+            "node": "FieldDecl",
+            "line": 68,
+            "col": 30,
+            "sym": {
+              "kind": "field",
+              "name": "b",
+              "owner": "Corpus.Shapes.Tri",
+              "type": {
+                "kind": "i32"
+              },
+              "flags": [
+                "readonly"
+              ]
+            },
+            "type": {
+              "kind": "i32"
+            },
+            "mods": [
+              "private"
+            ]
+          },
+          {
+            "node": "FieldDecl",
+            "line": 68,
+            "col": 33,
+            "sym": {
+              "kind": "field",
+              "name": "h",
+              "owner": "Corpus.Shapes.Tri",
+              "type": {
+                "kind": "i32"
+              },
+              "flags": [
+                "readonly"
+              ]
+            },
+            "type": {
+              "kind": "i32"
+            },
+            "mods": [
+              "private"
+            ]
+          },
+          {
+            "node": "MethodDecl",
+            "line": 70,
+            "col": 9,
+            "sym": {
+              "kind": "ctor",
+              "name": "<init>",
+              "owner": "Corpus.Shapes.Tri",
+              "params": [
+                {
+                  "kind": "i32"
+                },
+                {
+                  "kind": "i32"
+                }
+              ],
+              "ret": {
+                "kind": "void"
+              }
+            },
+            "name": "<init>",
+            "kind": "ctor",
+            "params": [
+              {
+                "node": "Param",
+                "line": 70,
+                "col": 20,
+                "sym": {
+                  "kind": "param",
+                  "name": "b",
+                  "owner": "Corpus.Shapes.Tri..ctor",
+                  "type": {
+                    "kind": "i32"
+                  }
+                },
+                "type": {
+                  "kind": "i32"
+                }
+              },
+              {
+                "node": "Param",
+                "line": 70,
+                "col": 27,
+                "sym": {
+                  "kind": "param",
+                  "name": "h",
+                  "owner": "Corpus.Shapes.Tri..ctor",
+                  "type": {
+                    "kind": "i32"
+                  }
+                },
+                "type": {
+                  "kind": "i32"
+                }
+              }
+            ],
+            "ret": {
+              "kind": "void"
+            },
+            "body": {
+              "node": "Block",
+              "line": 70,
+              "col": 9,
+              "stmts": [
+                {
+                  "node": "CtorCall",
+                  "line": 70,
+                  "col": 9,
+                  "kind": "super:implicit",
+                  "sym": {
+                    "kind": "ctor",
+                    "name": "<init>",
+                    "owner": "Corpus.Shapes.Shape",
+                    "params": [],
+                    "ret": {
+                      "kind": "void"
+                    }
+                  },
+                  "args": []
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 72,
+                  "col": 13,
+                  "expr": {
+                    "node": "Assign",
+                    "line": 72,
+                    "col": 13,
+                    "type": {
+                      "kind": "i32"
+                    },
+                    "target": {
+                      "node": "Select",
+                      "line": 72,
+                      "col": 13,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "obj": {
+                        "node": "This",
+                        "line": 72,
+                        "col": 13,
+                        "type": {
+                          "kind": "class",
+                          "name": "Corpus.Shapes.Tri"
+                        }
+                      },
+                      "sym": {
+                        "kind": "field",
+                        "name": "b",
+                        "owner": "Corpus.Shapes.Tri",
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "flags": [
+                          "readonly"
+                        ]
+                      }
+                    },
+                    "value": {
+                      "node": "Name",
+                      "line": 72,
+                      "col": 22,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "sym": {
+                        "kind": "param",
+                        "name": "b",
+                        "owner": "Corpus.Shapes.Tri..ctor",
+                        "type": {
+                          "kind": "i32"
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 73,
+                  "col": 13,
+                  "expr": {
+                    "node": "Assign",
+                    "line": 73,
+                    "col": 13,
+                    "type": {
+                      "kind": "i32"
+                    },
+                    "target": {
+                      "node": "Select",
+                      "line": 73,
+                      "col": 13,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "obj": {
+                        "node": "This",
+                        "line": 73,
+                        "col": 13,
+                        "type": {
+                          "kind": "class",
+                          "name": "Corpus.Shapes.Tri"
+                        }
+                      },
+                      "sym": {
+                        "kind": "field",
+                        "name": "h",
+                        "owner": "Corpus.Shapes.Tri",
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "flags": [
+                          "readonly"
+                        ]
+                      }
+                    },
+                    "value": {
+                      "node": "Name",
+                      "line": 73,
+                      "col": 22,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "sym": {
+                        "kind": "param",
+                        "name": "h",
+                        "owner": "Corpus.Shapes.Tri..ctor",
+                        "type": {
+                          "kind": "i32"
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "mods": [
+              "public"
+            ]
+          },
+          {
+            "node": "MethodDecl",
+            "line": 76,
+            "col": 9,
+            "sym": {
+              "kind": "method",
+              "name": "getName",
+              "owner": "Corpus.Shapes.Tri",
+              "params": [],
+              "ret": {
+                "kind": "class",
+                "name": "java.lang.String"
+              }
+            },
+            "name": "getName",
+            "kind": "method",
+            "params": [],
+            "ret": {
+              "kind": "class",
+              "name": "java.lang.String"
+            },
+            "body": {
+              "node": "Block",
+              "line": 76,
+              "col": 37,
+              "stmts": [
+                {
+                  "node": "Return",
+                  "line": 76,
+                  "col": 40,
+                  "expr": {
+                    "node": "Lit",
+                    "line": 76,
+                    "col": 40,
+                    "type": {
+                      "kind": "class",
+                      "name": "java.lang.String"
+                    },
+                    "value": "tri"
+                  }
+                }
+              ]
+            },
+            "mods": [
+              "public"
+            ]
+          },
+          {
+            "node": "MethodDecl",
+            "line": 77,
+            "col": 9,
+            "sym": {
+              "kind": "method",
+              "name": "Area",
+              "owner": "Corpus.Shapes.Tri",
+              "params": [],
+              "ret": {
+                "kind": "i32"
+              },
+              "flags": [
+                "override"
+              ]
+            },
+            "name": "Area",
+            "kind": "method",
+            "params": [],
+            "ret": {
+              "kind": "i32"
+            },
+            "body": {
+              "node": "Block",
+              "line": 77,
+              "col": 36,
+              "stmts": [
+                {
+                  "node": "Return",
+                  "line": 77,
+                  "col": 38,
+                  "expr": {
+                    "node": "Binary",
+                    "line": 77,
+                    "col": 45,
+                    "type": {
+                      "kind": "i32"
+                    },
+                    "op": "/",
+                    "left": {
+                      "node": "Binary",
+                      "line": 77,
+                      "col": 45,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "op": "*",
+                      "left": {
+                        "node": "Select",
+                        "line": 77,
+                        "col": 45,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "obj": {
+                          "node": "This",
+                          "line": 77,
+                          "col": 45,
+                          "type": {
+                            "kind": "class",
+                            "name": "Corpus.Shapes.Tri"
+                          }
+                        },
+                        "sym": {
+                          "kind": "field",
+                          "name": "b",
+                          "owner": "Corpus.Shapes.Tri",
+                          "type": {
+                            "kind": "i32"
+                          },
+                          "flags": [
+                            "readonly"
+                          ]
+                        }
+                      },
+                      "right": {
+                        "node": "Select",
+                        "line": 77,
+                        "col": 49,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "obj": {
+                          "node": "This",
+                          "line": 77,
+                          "col": 49,
+                          "type": {
+                            "kind": "class",
+                            "name": "Corpus.Shapes.Tri"
+                          }
+                        },
+                        "sym": {
+                          "kind": "field",
+                          "name": "h",
+                          "owner": "Corpus.Shapes.Tri",
+                          "type": {
+                            "kind": "i32"
+                          },
+                          "flags": [
+                            "readonly"
+                          ]
+                        }
+                      }
+                    },
+                    "right": {
+                      "node": "Lit",
+                      "line": 77,
+                      "col": 53,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "value": 2
+                    }
+                  }
+                }
+              ]
+            },
+            "mods": [
+              "public"
+            ]
+          }
+        ]
+      },
+      {
+        "node": "ClassDecl",
+        "line": 80,
+        "col": 5,
+        "name": "Program",
+        "qname": "Corpus.Shapes.Program",
+        "kind": "class",
+        "mods": [
+          "public",
+          "final"
+        ],
+        "members": [
+          {
+            "node": "MethodDecl",
+            "line": 82,
+            "col": 9,
+            "sym": {
+              "kind": "method",
+              "name": "Total",
+              "owner": "Corpus.Shapes.Program",
+              "static": true,
+              "params": [
+                {
+                  "kind": "class",
+                  "name": "java.util.List",
+                  "args": [
+                    {
+                      "kind": "class",
+                      "name": "Corpus.Shapes.IShape"
+                    }
+                  ]
+                }
+              ],
+              "ret": {
+                "kind": "i32"
+              }
+            },
+            "name": "Total",
+            "kind": "method",
+            "params": [
+              {
+                "node": "Param",
+                "line": 82,
+                "col": 33,
+                "sym": {
+                  "kind": "param",
+                  "name": "shapes",
+                  "owner": "Corpus.Shapes.Program.Total",
+                  "type": {
+                    "kind": "class",
+                    "name": "java.util.List",
+                    "args": [
+                      {
+                        "kind": "class",
+                        "name": "Corpus.Shapes.IShape"
+                      }
+                    ]
+                  }
+                },
+                "type": {
+                  "kind": "class",
+                  "name": "java.util.List",
+                  "args": [
+                    {
+                      "kind": "class",
+                      "name": "Corpus.Shapes.IShape"
+                    }
+                  ]
+                }
+              }
+            ],
+            "ret": {
+              "kind": "i32"
+            },
+            "body": {
+              "node": "Block",
+              "line": 83,
+              "col": 9,
+              "stmts": [
+                {
+                  "node": "Local",
+                  "line": 84,
+                  "col": 17,
+                  "sym": {
+                    "kind": "local",
+                    "name": "t",
+                    "owner": "Corpus.Shapes.Program.Total",
+                    "type": {
+                      "kind": "i32"
+                    }
+                  },
+                  "type": {
+                    "kind": "i32"
+                  },
+                  "init": {
+                    "node": "Lit",
+                    "line": 84,
+                    "col": 21,
+                    "type": {
+                      "kind": "i32"
+                    },
+                    "value": 0
+                  }
+                },
+                {
+                  "node": "ForEach",
+                  "line": 85,
+                  "col": 13,
+                  "var": {
+                    "node": "Local",
+                    "line": 85,
+                    "col": 22,
+                    "sym": {
+                      "kind": "local",
+                      "name": "s",
+                      "owner": "Corpus.Shapes.Program.Total",
+                      "type": {
+                        "kind": "class",
+                        "name": "Corpus.Shapes.IShape"
+                      }
+                    },
+                    "type": {
+                      "kind": "class",
+                      "name": "Corpus.Shapes.IShape"
+                    }
+                  },
+                  "iterable": {
+                    "node": "Name",
+                    "line": 85,
+                    "col": 34,
+                    "type": {
+                      "kind": "class",
+                      "name": "java.util.List",
+                      "args": [
+                        {
+                          "kind": "class",
+                          "name": "Corpus.Shapes.IShape"
+                        }
+                      ]
+                    },
+                    "sym": {
+                      "kind": "param",
+                      "name": "shapes",
+                      "owner": "Corpus.Shapes.Program.Total",
+                      "type": {
+                        "kind": "class",
+                        "name": "java.util.List",
+                        "args": [
+                          {
+                            "kind": "class",
+                            "name": "Corpus.Shapes.IShape"
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "body": {
+                    "node": "ExprStmt",
+                    "line": 86,
+                    "col": 17,
+                    "expr": {
+                      "node": "Assign",
+                      "line": 86,
+                      "col": 17,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "op": "+",
+                      "target": {
+                        "node": "Name",
+                        "line": 86,
+                        "col": 17,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "sym": {
+                          "kind": "local",
+                          "name": "t",
+                          "owner": "Corpus.Shapes.Program.Total",
+                          "type": {
+                            "kind": "i32"
+                          }
+                        }
+                      },
+                      "value": {
+                        "node": "Call",
+                        "line": 86,
+                        "col": 22,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "target": {
+                          "node": "Name",
+                          "line": 86,
+                          "col": 22,
+                          "type": {
+                            "kind": "class",
+                            "name": "Corpus.Shapes.IShape"
+                          },
+                          "sym": {
+                            "kind": "local",
+                            "name": "s",
+                            "owner": "Corpus.Shapes.Program.Total",
+                            "type": {
+                              "kind": "class",
+                              "name": "Corpus.Shapes.IShape"
+                            }
+                          }
+                        },
+                        "sym": {
+                          "kind": "method",
+                          "name": "Area",
+                          "owner": "Corpus.Shapes.IShape",
+                          "params": [],
+                          "ret": {
+                            "kind": "i32"
+                          },
+                          "flags": [
+                            "abstract"
+                          ]
+                        },
+                        "args": []
+                      }
+                    }
+                  }
+                },
+                {
+                  "node": "Return",
+                  "line": 87,
+                  "col": 13,
+                  "expr": {
+                    "node": "Name",
+                    "line": 87,
+                    "col": 20,
+                    "type": {
+                      "kind": "i32"
+                    },
+                    "sym": {
+                      "kind": "local",
+                      "name": "t",
+                      "owner": "Corpus.Shapes.Program.Total",
+                      "type": {
+                        "kind": "i32"
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "mods": [
+              "public",
+              "static"
+            ]
+          },
+          {
+            "node": "MethodDecl",
+            "line": 90,
+            "col": 9,
+            "sym": {
+              "kind": "method",
+              "name": "main",
+              "owner": "Corpus.Shapes.Program",
+              "static": true,
+              "params": [],
+              "ret": {
+                "kind": "void"
+              }
+            },
+            "name": "main",
+            "kind": "method",
+            "params": [
+              {
+                "node": "Param",
+                "sym": {
+                  "kind": "param",
+                  "name": "args",
+                  "owner": "Corpus.Shapes.Program.main",
+                  "type": {
+                    "kind": "array",
+                    "elem": {
+                      "kind": "class",
+                      "name": "java.lang.String"
+                    }
+                  }
+                },
+                "type": {
+                  "kind": "array",
+                  "elem": {
+                    "kind": "class",
+                    "name": "java.lang.String"
+                  }
+                }
+              }
+            ],
+            "ret": {
+              "kind": "void"
+            },
+            "body": {
+              "node": "Block",
+              "line": 91,
+              "col": 9,
+              "stmts": [
+                {
+                  "node": "Local",
+                  "line": 92,
+                  "col": 17,
+                  "sym": {
+                    "kind": "local",
+                    "name": "shapes",
+                    "owner": "Corpus.Shapes.Program.Main",
+                    "type": {
+                      "kind": "class",
+                      "name": "java.util.List",
+                      "args": [
+                        {
+                          "kind": "class",
+                          "name": "Corpus.Shapes.IShape"
+                        }
+                      ]
+                    }
+                  },
+                  "type": {
+                    "kind": "class",
+                    "name": "java.util.List",
+                    "args": [
+                      {
+                        "kind": "class",
+                        "name": "Corpus.Shapes.IShape"
+                      }
+                    ]
+                  },
+                  "init": {
+                    "node": "New",
+                    "line": 92,
+                    "col": 26,
+                    "type": {
+                      "kind": "class",
+                      "name": "java.util.ArrayList",
+                      "args": [
+                        {
+                          "kind": "class",
+                          "name": "Corpus.Shapes.IShape"
+                        }
+                      ]
+                    },
+                    "sym": {
+                      "kind": "ctor",
+                      "name": "<init>",
+                      "owner": "java.util.ArrayList",
+                      "params": [],
+                      "ret": {
+                        "kind": "void"
+                      }
+                    },
+                    "args": [],
+                    "memory": "gc"
+                  }
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 93,
+                  "col": 13,
+                  "expr": {
+                    "node": "Call",
+                    "line": 93,
+                    "col": 13,
+                    "type": {
+                      "kind": "bool"
+                    },
+                    "target": {
+                      "node": "Name",
+                      "line": 93,
+                      "col": 13,
+                      "type": {
+                        "kind": "class",
+                        "name": "java.util.List",
+                        "args": [
+                          {
+                            "kind": "class",
+                            "name": "Corpus.Shapes.IShape"
+                          }
+                        ]
+                      },
+                      "sym": {
+                        "kind": "local",
+                        "name": "shapes",
+                        "owner": "Corpus.Shapes.Program.Main",
+                        "type": {
+                          "kind": "class",
+                          "name": "java.util.List",
+                          "args": [
+                            {
+                              "kind": "class",
+                              "name": "Corpus.Shapes.IShape"
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    "sym": {
+                      "kind": "method",
+                      "name": "add",
+                      "owner": "java.util.List",
+                      "params": [
+                        {
+                          "kind": "class",
+                          "name": "java.lang.Object"
+                        }
+                      ],
+                      "ret": {
+                        "kind": "bool"
+                      }
+                    },
+                    "args": [
+                      {
+                        "node": "New",
+                        "line": 93,
+                        "col": 24,
+                        "type": {
+                          "kind": "class",
+                          "name": "Corpus.Shapes.Rect"
+                        },
+                        "sym": {
+                          "kind": "ctor",
+                          "name": "<init>",
+                          "owner": "Corpus.Shapes.Rect",
+                          "params": [
+                            {
+                              "kind": "i32"
+                            },
+                            {
+                              "kind": "i32"
+                            }
+                          ],
+                          "ret": {
+                            "kind": "void"
+                          }
+                        },
+                        "args": [
+                          {
+                            "node": "Lit",
+                            "line": 93,
+                            "col": 33,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "value": 3
+                          },
+                          {
+                            "node": "Lit",
+                            "line": 93,
+                            "col": 36,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "value": 4
+                          }
+                        ],
+                        "memory": "gc"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 94,
+                  "col": 13,
+                  "expr": {
+                    "node": "Call",
+                    "line": 94,
+                    "col": 13,
+                    "type": {
+                      "kind": "bool"
+                    },
+                    "target": {
+                      "node": "Name",
+                      "line": 94,
+                      "col": 13,
+                      "type": {
+                        "kind": "class",
+                        "name": "java.util.List",
+                        "args": [
+                          {
+                            "kind": "class",
+                            "name": "Corpus.Shapes.IShape"
+                          }
+                        ]
+                      },
+                      "sym": {
+                        "kind": "local",
+                        "name": "shapes",
+                        "owner": "Corpus.Shapes.Program.Main",
+                        "type": {
+                          "kind": "class",
+                          "name": "java.util.List",
+                          "args": [
+                            {
+                              "kind": "class",
+                              "name": "Corpus.Shapes.IShape"
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    "sym": {
+                      "kind": "method",
+                      "name": "add",
+                      "owner": "java.util.List",
+                      "params": [
+                        {
+                          "kind": "class",
+                          "name": "java.lang.Object"
+                        }
+                      ],
+                      "ret": {
+                        "kind": "bool"
+                      }
+                    },
+                    "args": [
+                      {
+                        "node": "New",
+                        "line": 94,
+                        "col": 24,
+                        "type": {
+                          "kind": "class",
+                          "name": "Corpus.Shapes.Square"
+                        },
+                        "sym": {
+                          "kind": "ctor",
+                          "name": "<init>",
+                          "owner": "Corpus.Shapes.Square",
+                          "params": [
+                            {
+                              "kind": "i32"
+                            }
+                          ],
+                          "ret": {
+                            "kind": "void"
+                          }
+                        },
+                        "args": [
+                          {
+                            "node": "Lit",
+                            "line": 94,
+                            "col": 35,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "value": 5
+                          }
+                        ],
+                        "memory": "gc"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 95,
+                  "col": 13,
+                  "expr": {
+                    "node": "Call",
+                    "line": 95,
+                    "col": 13,
+                    "type": {
+                      "kind": "bool"
+                    },
+                    "target": {
+                      "node": "Name",
+                      "line": 95,
+                      "col": 13,
+                      "type": {
+                        "kind": "class",
+                        "name": "java.util.List",
+                        "args": [
+                          {
+                            "kind": "class",
+                            "name": "Corpus.Shapes.IShape"
+                          }
+                        ]
+                      },
+                      "sym": {
+                        "kind": "local",
+                        "name": "shapes",
+                        "owner": "Corpus.Shapes.Program.Main",
+                        "type": {
+                          "kind": "class",
+                          "name": "java.util.List",
+                          "args": [
+                            {
+                              "kind": "class",
+                              "name": "Corpus.Shapes.IShape"
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    "sym": {
+                      "kind": "method",
+                      "name": "add",
+                      "owner": "java.util.List",
+                      "params": [
+                        {
+                          "kind": "class",
+                          "name": "java.lang.Object"
+                        }
+                      ],
+                      "ret": {
+                        "kind": "bool"
+                      }
+                    },
+                    "args": [
+                      {
+                        "node": "New",
+                        "line": 95,
+                        "col": 24,
+                        "type": {
+                          "kind": "class",
+                          "name": "Corpus.Shapes.Tri"
+                        },
+                        "sym": {
+                          "kind": "ctor",
+                          "name": "<init>",
+                          "owner": "Corpus.Shapes.Tri",
+                          "params": [
+                            {
+                              "kind": "i32"
+                            },
+                            {
+                              "kind": "i32"
+                            }
+                          ],
+                          "ret": {
+                            "kind": "void"
+                          }
+                        },
+                        "args": [
+                          {
+                            "node": "Lit",
+                            "line": 95,
+                            "col": 32,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "value": 7
+                          },
+                          {
+                            "node": "Lit",
+                            "line": 95,
+                            "col": 35,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "value": 3
+                          }
+                        ],
+                        "memory": "gc"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "node": "For",
+                  "line": 96,
+                  "col": 13,
+                  "init": [
+                    {
+                      "node": "Local",
+                      "line": 96,
+                      "col": 22,
+                      "sym": {
+                        "kind": "local",
+                        "name": "i",
+                        "owner": "Corpus.Shapes.Program.Main",
+                        "type": {
+                          "kind": "i32"
+                        }
+                      },
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "init": {
+                        "node": "Lit",
+                        "line": 96,
+                        "col": 26,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "value": 0
+                      }
+                    }
+                  ],
+                  "cond": {
+                    "node": "Binary",
+                    "line": 96,
+                    "col": 29,
+                    "type": {
+                      "kind": "bool"
+                    },
+                    "op": "<",
+                    "left": {
+                      "node": "Name",
+                      "line": 96,
+                      "col": 29,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "sym": {
+                        "kind": "local",
+                        "name": "i",
+                        "owner": "Corpus.Shapes.Program.Main",
+                        "type": {
+                          "kind": "i32"
+                        }
+                      }
+                    },
+                    "right": {
+                      "node": "Call",
+                      "line": 96,
+                      "col": 33,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "target": {
+                        "node": "Name",
+                        "line": 96,
+                        "col": 33,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.util.List",
+                          "args": [
+                            {
+                              "kind": "class",
+                              "name": "Corpus.Shapes.IShape"
+                            }
+                          ]
+                        },
+                        "sym": {
+                          "kind": "local",
+                          "name": "shapes",
+                          "owner": "Corpus.Shapes.Program.Main",
+                          "type": {
+                            "kind": "class",
+                            "name": "java.util.List",
+                            "args": [
+                              {
+                                "kind": "class",
+                                "name": "Corpus.Shapes.IShape"
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      "sym": {
+                        "kind": "method",
+                        "name": "size",
+                        "owner": "java.util.List",
+                        "params": [],
+                        "ret": {
+                          "kind": "i32"
+                        }
+                      },
+                      "args": []
+                    }
+                  },
+                  "update": [
+                    {
+                      "node": "Unary",
+                      "line": 96,
+                      "col": 47,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "op": "++",
+                      "x": {
+                        "node": "Name",
+                        "line": 96,
+                        "col": 47,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "sym": {
+                          "kind": "local",
+                          "name": "i",
+                          "owner": "Corpus.Shapes.Program.Main",
+                          "type": {
+                            "kind": "i32"
+                          }
+                        }
+                      },
+                      "postfix": true
+                    }
+                  ],
+                  "body": {
+                    "node": "Block",
+                    "line": 97,
+                    "col": 13,
+                    "stmts": [
+                      {
+                        "node": "Local",
+                        "line": 98,
+                        "col": 23,
+                        "sym": {
+                          "kind": "local",
+                          "name": "s",
+                          "owner": "Corpus.Shapes.Program.Main",
+                          "type": {
+                            "kind": "class",
+                            "name": "Corpus.Shapes.Shape"
+                          }
+                        },
+                        "type": {
+                          "kind": "class",
+                          "name": "Corpus.Shapes.Shape"
+                        },
+                        "init": {
+                          "node": "Cast",
+                          "line": 98,
+                          "col": 27,
+                          "type": {
+                            "kind": "class",
+                            "name": "Corpus.Shapes.Shape"
+                          },
+                          "x": {
+                            "node": "Call",
+                            "line": 98,
+                            "col": 34,
+                            "type": {
+                              "kind": "class",
+                              "name": "Corpus.Shapes.IShape"
+                            },
+                            "target": {
+                              "node": "Name",
+                              "line": 98,
+                              "col": 34,
+                              "type": {
+                                "kind": "class",
+                                "name": "java.util.List",
+                                "args": [
+                                  {
+                                    "kind": "class",
+                                    "name": "Corpus.Shapes.IShape"
+                                  }
+                                ]
+                              },
+                              "sym": {
+                                "kind": "local",
+                                "name": "shapes",
+                                "owner": "Corpus.Shapes.Program.Main",
+                                "type": {
+                                  "kind": "class",
+                                  "name": "java.util.List",
+                                  "args": [
+                                    {
+                                      "kind": "class",
+                                      "name": "Corpus.Shapes.IShape"
+                                    }
+                                  ]
+                                }
+                              }
+                            },
+                            "sym": {
+                              "kind": "method",
+                              "name": "get",
+                              "owner": "java.util.List",
+                              "params": [
+                                {
+                                  "kind": "i32"
+                                }
+                              ],
+                              "ret": {
+                                "kind": "class",
+                                "name": "Corpus.Shapes.IShape"
+                              }
+                            },
+                            "args": [
+                              {
+                                "node": "Name",
+                                "line": 98,
+                                "col": 41,
+                                "type": {
+                                  "kind": "i32"
+                                },
+                                "sym": {
+                                  "kind": "local",
+                                  "name": "i",
+                                  "owner": "Corpus.Shapes.Program.Main",
+                                  "type": {
+                                    "kind": "i32"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "node": "ExprStmt",
+                        "line": 99,
+                        "col": 17,
+                        "expr": {
+                          "node": "Call",
+                          "line": 99,
+                          "col": 17,
+                          "type": {
+                            "kind": "void"
+                          },
+                          "target": {
+                            "node": "Select",
+                            "line": 99,
+                            "col": 17,
+                            "type": {
+                              "kind": "class",
+                              "name": "java.io.PrintStream"
+                            },
+                            "obj": {
+                              "node": "TypeName",
+                              "line": 99,
+                              "col": 17,
+                              "type": {
+                                "kind": "class",
+                                "name": "java.lang.System"
+                              }
+                            },
+                            "sym": {
+                              "kind": "field",
+                              "name": "out",
+                              "owner": "java.lang.System",
+                              "static": true,
+                              "type": {
+                                "kind": "class",
+                                "name": "java.io.PrintStream"
+                              }
+                            }
+                          },
+                          "sym": {
+                            "kind": "method",
+                            "name": "println",
+                            "owner": "java.io.PrintStream",
+                            "params": [
+                              {
+                                "kind": "class",
+                                "name": "java.lang.String"
+                              }
+                            ],
+                            "ret": {
+                              "kind": "void"
+                            }
+                          },
+                          "args": [
+                            {
+                              "node": "Call",
+                              "line": 99,
+                              "col": 35,
+                              "type": {
+                                "kind": "class",
+                                "name": "java.lang.String"
+                              },
+                              "target": {
+                                "node": "Name",
+                                "line": 99,
+                                "col": 35,
+                                "type": {
+                                  "kind": "class",
+                                  "name": "Corpus.Shapes.Shape"
+                                },
+                                "sym": {
+                                  "kind": "local",
+                                  "name": "s",
+                                  "owner": "Corpus.Shapes.Program.Main",
+                                  "type": {
+                                    "kind": "class",
+                                    "name": "Corpus.Shapes.Shape"
+                                  }
+                                }
+                              },
+                              "sym": {
+                                "kind": "method",
+                                "name": "Describe",
+                                "owner": "Corpus.Shapes.Shape",
+                                "params": [],
+                                "ret": {
+                                  "kind": "class",
+                                  "name": "java.lang.String"
+                                },
+                                "flags": [
+                                  "virtual"
+                                ]
+                              },
+                              "args": []
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "node": "Local",
+                  "line": 101,
+                  "col": 18,
+                  "sym": {
+                    "kind": "local",
+                    "name": "r",
+                    "owner": "Corpus.Shapes.Program.Main",
+                    "type": {
+                      "kind": "class",
+                      "name": "Corpus.Shapes.Rect"
+                    }
+                  },
+                  "type": {
+                    "kind": "class",
+                    "name": "Corpus.Shapes.Rect"
+                  },
+                  "init": {
+                    "node": "Cast",
+                    "line": 101,
+                    "col": 22,
+                    "type": {
+                      "kind": "class",
+                      "name": "Corpus.Shapes.Rect"
+                    },
+                    "x": {
+                      "node": "Call",
+                      "line": 101,
+                      "col": 28,
+                      "type": {
+                        "kind": "class",
+                        "name": "Corpus.Shapes.IShape"
+                      },
+                      "target": {
+                        "node": "Name",
+                        "line": 101,
+                        "col": 28,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.util.List",
+                          "args": [
+                            {
+                              "kind": "class",
+                              "name": "Corpus.Shapes.IShape"
+                            }
+                          ]
+                        },
+                        "sym": {
+                          "kind": "local",
+                          "name": "shapes",
+                          "owner": "Corpus.Shapes.Program.Main",
+                          "type": {
+                            "kind": "class",
+                            "name": "java.util.List",
+                            "args": [
+                              {
+                                "kind": "class",
+                                "name": "Corpus.Shapes.IShape"
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      "sym": {
+                        "kind": "method",
+                        "name": "get",
+                        "owner": "java.util.List",
+                        "params": [
+                          {
+                            "kind": "i32"
+                          }
+                        ],
+                        "ret": {
+                          "kind": "class",
+                          "name": "Corpus.Shapes.IShape"
+                        }
+                      },
+                      "args": [
+                        {
+                          "node": "Lit",
+                          "line": 101,
+                          "col": 35,
+                          "type": {
+                            "kind": "i32"
+                          },
+                          "value": 0
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 102,
+                  "col": 13,
+                  "expr": {
+                    "node": "Call",
+                    "line": 102,
+                    "col": 13,
+                    "type": {
+                      "kind": "void"
+                    },
+                    "target": {
+                      "node": "Name",
+                      "line": 102,
+                      "col": 13,
+                      "type": {
+                        "kind": "class",
+                        "name": "Corpus.Shapes.Rect"
+                      },
+                      "sym": {
+                        "kind": "local",
+                        "name": "r",
+                        "owner": "Corpus.Shapes.Program.Main",
+                        "type": {
+                          "kind": "class",
+                          "name": "Corpus.Shapes.Rect"
+                        }
+                      }
+                    },
+                    "sym": {
+                      "kind": "method",
+                      "name": "setW",
+                      "owner": "Corpus.Shapes.Rect",
+                      "params": [
+                        {
+                          "kind": "i32"
+                        }
+                      ],
+                      "ret": {
+                        "kind": "void"
+                      }
+                    },
+                    "args": [
+                      {
+                        "node": "Lit",
+                        "line": 102,
+                        "col": 19,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "value": 10
+                      }
+                    ]
+                  }
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 103,
+                  "col": 13,
+                  "expr": {
+                    "node": "Call",
+                    "line": 103,
+                    "col": 13,
+                    "type": {
+                      "kind": "void"
+                    },
+                    "target": {
+                      "node": "Select",
+                      "line": 103,
+                      "col": 13,
+                      "type": {
+                        "kind": "class",
+                        "name": "java.io.PrintStream"
+                      },
+                      "obj": {
+                        "node": "TypeName",
+                        "line": 103,
+                        "col": 13,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.System"
+                        }
+                      },
+                      "sym": {
+                        "kind": "field",
+                        "name": "out",
+                        "owner": "java.lang.System",
+                        "static": true,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.io.PrintStream"
+                        }
+                      }
+                    },
+                    "sym": {
+                      "kind": "method",
+                      "name": "println",
+                      "owner": "java.io.PrintStream",
+                      "params": [
+                        {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        }
+                      ],
+                      "ret": {
+                        "kind": "void"
+                      }
+                    },
+                    "args": [
+                      {
+                        "node": "Concat",
+                        "line": 103,
+                        "col": 31,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        },
+                        "parts": [
+                          {
+                            "node": "Lit",
+                            "line": 103,
+                            "col": 33,
+                            "type": {
+                              "kind": "class",
+                              "name": "java.lang.String"
+                            },
+                            "value": "after resize: "
+                          },
+                          {
+                            "node": "Call",
+                            "line": 103,
+                            "col": 48,
+                            "type": {
+                              "kind": "class",
+                              "name": "java.lang.String"
+                            },
+                            "target": {
+                              "node": "Name",
+                              "line": 103,
+                              "col": 48,
+                              "type": {
+                                "kind": "class",
+                                "name": "Corpus.Shapes.Rect"
+                              },
+                              "sym": {
+                                "kind": "local",
+                                "name": "r",
+                                "owner": "Corpus.Shapes.Program.Main",
+                                "type": {
+                                  "kind": "class",
+                                  "name": "Corpus.Shapes.Rect"
+                                }
+                              }
+                            },
+                            "sym": {
+                              "kind": "method",
+                              "name": "Describe",
+                              "owner": "Corpus.Shapes.Shape",
+                              "params": [],
+                              "ret": {
+                                "kind": "class",
+                                "name": "java.lang.String"
+                              },
+                              "flags": [
+                                "virtual"
+                              ]
+                            },
+                            "args": []
+                          },
+                          {
+                            "node": "Lit",
+                            "line": 103,
+                            "col": 61,
+                            "type": {
+                              "kind": "class",
+                              "name": "java.lang.String"
+                            },
+                            "value": " total="
+                          },
+                          {
+                            "node": "Call",
+                            "line": 103,
+                            "col": 69,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "target": {
+                              "node": "TypeName",
+                              "line": 103,
+                              "col": 69,
+                              "type": {
+                                "kind": "class",
+                                "name": "Corpus.Shapes.Program"
+                              }
+                            },
+                            "sym": {
+                              "kind": "method",
+                              "name": "Total",
+                              "owner": "Corpus.Shapes.Program",
+                              "static": true,
+                              "params": [
+                                {
+                                  "kind": "class",
+                                  "name": "java.util.List",
+                                  "args": [
+                                    {
+                                      "kind": "class",
+                                      "name": "Corpus.Shapes.IShape"
+                                    }
+                                  ]
+                                }
+                              ],
+                              "ret": {
+                                "kind": "i32"
+                              }
+                            },
+                            "args": [
+                              {
+                                "node": "Name",
+                                "line": 103,
+                                "col": 75,
+                                "type": {
+                                  "kind": "class",
+                                  "name": "java.util.List",
+                                  "args": [
+                                    {
+                                      "kind": "class",
+                                      "name": "Corpus.Shapes.IShape"
+                                    }
+                                  ]
+                                },
+                                "sym": {
+                                  "kind": "local",
+                                  "name": "shapes",
+                                  "owner": "Corpus.Shapes.Program.Main",
+                                  "type": {
+                                    "kind": "class",
+                                    "name": "java.util.List",
+                                    "args": [
+                                      {
+                                        "kind": "class",
+                                        "name": "Corpus.Shapes.IShape"
+                                      }
+                                    ]
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 104,
+                  "col": 13,
+                  "expr": {
+                    "node": "Call",
+                    "line": 104,
+                    "col": 13,
+                    "type": {
+                      "kind": "void"
+                    },
+                    "target": {
+                      "node": "Select",
+                      "line": 104,
+                      "col": 13,
+                      "type": {
+                        "kind": "class",
+                        "name": "java.io.PrintStream"
+                      },
+                      "obj": {
+                        "node": "TypeName",
+                        "line": 104,
+                        "col": 13,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.System"
+                        }
+                      },
+                      "sym": {
+                        "kind": "field",
+                        "name": "out",
+                        "owner": "java.lang.System",
+                        "static": true,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.io.PrintStream"
+                        }
+                      }
+                    },
+                    "sym": {
+                      "kind": "method",
+                      "name": "println",
+                      "owner": "java.io.PrintStream",
+                      "params": [
+                        {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        }
+                      ],
+                      "ret": {
+                        "kind": "void"
+                      }
+                    },
+                    "args": [
+                      {
+                        "node": "Concat",
+                        "line": 104,
+                        "col": 31,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        },
+                        "parts": [
+                          {
+                            "node": "Lit",
+                            "line": 104,
+                            "col": 31,
+                            "type": {
+                              "kind": "class",
+                              "name": "java.lang.String"
+                            },
+                            "value": "made "
+                          },
+                          {
+                            "node": "Call",
+                            "line": 104,
+                            "col": 41,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "target": {
+                              "node": "TypeName",
+                              "line": 104,
+                              "col": 41,
+                              "type": {
+                                "kind": "class",
+                                "name": "Corpus.Shapes.Shape"
+                              }
+                            },
+                            "sym": {
+                              "kind": "method",
+                              "name": "getMade",
+                              "owner": "Corpus.Shapes.Shape",
+                              "static": true,
+                              "params": [],
+                              "ret": {
+                                "kind": "i32"
+                              }
+                            },
+                            "args": []
+                          },
+                          {
+                            "node": "Lit",
+                            "line": 104,
+                            "col": 54,
+                            "type": {
+                              "kind": "class",
+                              "name": "java.lang.String"
+                            },
+                            "value": " shapes"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            "mods": [
+              "public",
+              "static"
+            ]
+          }
+        ]
+      }
+    ],
+    "lang": "java"
+  }
+]

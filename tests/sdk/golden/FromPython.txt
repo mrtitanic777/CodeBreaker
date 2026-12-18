@@ -1,0 +1,18 @@
+cbsdk 0.3.0 from Python, through ctypes
+lz32.dll: PE, x86-32, 12 exports
+    1  0xbfea11aa   LZCopy
+    2  0xbfea1238   LZOpenFileA
+    3  0xbfea1201   LZInit
+    4  0xbfea13d4   LZSeek
+    5  0xbfea1363   LZRead
+entry point, in .text:
+  bfea1000  PUSH     EBP
+  bfea1001  MOV      EBP,ESP
+  bfea1003  MOV      EAX,dword ptr [EBP + 0xc]
+  bfea1006  CMP      EAX,0x1
+z80: 11 steps to the HALT, A = 0
+an L2 document:
+  Block
+    Return
+      Lit
+  written back as 195 bytes of JSON

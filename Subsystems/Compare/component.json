@@ -1,0 +1,25 @@
+{
+  "name": "Compare",
+  "kind": "lib",
+  "layer": "subsystem",
+  "prefix": "",
+  "description": "Matching two builds of a program function by function.",
+  "dependencies": [
+    "Analysis.lib",
+    "Core.Base.lib",
+    "Core.Jobs.lib",
+    "Core.Store.lib",
+    "Decompiler.lib",
+    "Formats.Platforms.lib",
+    "Formats.lib",
+    "Runtime.lib",
+    "Symbols.lib"
+  ],
+  "exports": [],
+  "migrated": {
+    "from": [
+      "src/compare"
+    ],
+    "target": "cb_compare"
+  }
+}

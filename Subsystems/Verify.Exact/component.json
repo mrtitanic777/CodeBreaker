@@ -1,0 +1,21 @@
+{
+  "name": "Verify.Exact",
+  "kind": "lib",
+  "layer": "subsystem",
+  "prefix": "",
+  "description": "Byte-exact rebuilding: drafts, the DOS executive and the period tools' runs.",
+  "dependencies": [
+    "Core.Base.lib",
+    "Formats.lib",
+    "Invert.lib",
+    "Runtime.lib",
+    "Toolchain.lib"
+  ],
+  "exports": [],
+  "migrated": {
+    "from": [
+      "src/exact"
+    ],
+    "target": "cb_exact"
+  }
+}

@@ -1,0 +1,5 @@
+exit: 2
+--- stdout
+--- files
+--- stderr (not compared)
+codebreaker: boot-image: no overlay (.OVL) beside '<work>/no_such/WIN100.BIN'

@@ -1,0 +1,22 @@
+{
+  "name": "Symbols",
+  "kind": "lib",
+  "layer": "subsystem",
+  "prefix": "",
+  "description": "Names: demangling, symbol files, library signatures and the names as data.",
+  "dependencies": [
+    "Compare.lib",
+    "Core.Base.lib",
+    "Core.Knowledge.lib",
+    "Formats.Platforms.lib",
+    "Formats.lib",
+    "Runtime.lib"
+  ],
+  "exports": [],
+  "migrated": {
+    "from": [
+      "src/symbols"
+    ],
+    "target": "cb_symbols"
+  }
+}

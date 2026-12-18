@@ -1,0 +1,3 @@
+["fig", "pear", "kiwi", "banana"]
+["banana", "fig", "kiwi", "pear"]
+["banana", "pear", "kiwi", "fig"]

@@ -1,0 +1,20 @@
+lz32.dll: the pe lane judged 39 functions
+  verified           6
+  weak               6
+  identified         19
+  unverified         8
+
+The functions lz32.dll names:
+  entry                    0xbfea1000   unverified (exit-differs)
+  LZStart                  0xbfea1123   no-compile (not in the build)
+  LZDone                   0xbfea115b   no-compile (not in the build)
+  GetExpandedNameW         0xbfea1198   unverified (stack-differs)
+  LZOpenFileW              0xbfea11a1   unverified (stack-differs)
+  LZCopy                   0xbfea11aa   unverified (exit-differs)
+  LZClose                  0xbfea11dd   unverified (exit-differs)
+  LZInit                   0xbfea1201   weak
+  LZOpenFileA              0xbfea1238   weak
+  GetExpandedNameA         0xbfea12d8   verified
+  CopyLZFile               0xbfea1330   unverified (exit-differs)
+  LZRead                   0xbfea1363   unverified (writes-differ)
+  LZSeek                   0xbfea13d4   weak

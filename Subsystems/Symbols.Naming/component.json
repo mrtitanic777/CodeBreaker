@@ -1,0 +1,29 @@
+{
+  "name": "Symbols.Naming",
+  "kind": "lib",
+  "layer": "subsystem",
+  "prefix": "",
+  "description": "The naming pipeline: putting a function's names together, identification, proposals.",
+  "dependencies": [
+    "Analysis.lib",
+    "Build.lib",
+    "Core.Base.lib",
+    "Core.Knowledge.lib",
+    "Core.Store.lib",
+    "Decompiler.lib",
+    "Engine.lib",
+    "Formats.Platforms.lib",
+    "Formats.lib",
+    "Runtime.lib",
+    "Source.lib",
+    "Symbols.lib",
+    "Toolchain.lib"
+  ],
+  "exports": [],
+  "migrated": {
+    "from": [
+      "src/naming"
+    ],
+    "target": "cb_naming"
+  }
+}

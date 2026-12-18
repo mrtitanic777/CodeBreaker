@@ -1,23 +1,72 @@
 # All build output (rule 13): never committed.
 /build/
 
-# Stage 1 of the migration (docs/MIGRATION.md): what Migration/Migrate.py writes from CodeBreaker's src/. Committed at
-# the cutover, when src/ is retired; until then the script makes them again from the current src/.
-/Migration/Build.cmake
-/Migration/Components.cmake
-/Migration/ReplaceRunning.cmd
-/Migration/cb.manifest
-/Migration/build_lock.cmake
-/Migration/.clang-format
-/Kernel/Runtime/
-/Kernel/Core.*/
-/Drivers/Formats/
-/Drivers/Formats.Platforms/
-/Subsystems/
-/Sdk/CodeBreaker.Sdk/
-/Shells/CodeBreaker.App/
-/ThirdParty/
-/config/
-/tests/
-/samples/
+# Scratch folder the code's tests and runs write to: never committed.
 /work/
+
+# carried over from the old checkout
+__pycache__/
+*.pyc
+*.obj
+*.o
+*.iso
+/config/app.json
+/config/app.recent.json
+/config/attached_tools.json
+/reference/
+/dist/
+!**/testdata/**
+
+# --- kept outside (Migration/Migrate.py, from tests/kept_outside.txt): files of Microsoft's, never committed ---
+/Drivers/Formats/src/formats/testdata/bios.vxd
+/Drivers/Formats/src/formats/testdata/charmap.exe
+/Drivers/Formats/src/formats/testdata/comcat.dll
+/Drivers/Formats/src/formats/testdata/desk.cpl
+/Drivers/Formats/src/formats/testdata/find.exe
+/Drivers/Formats/src/formats/testdata/fonts/8514sys.fon
+/Drivers/Formats/src/formats/testdata/fonts/coure.fon
+/Drivers/Formats/src/formats/testdata/fonts/modern.fon
+/Drivers/Formats/src/formats/testdata/fonts/vgafix.fon
+/Drivers/Formats/src/formats/testdata/lz32.dll
+/Drivers/Formats/src/formats/testdata/lzexpand.dll
+/Drivers/Formats/src/formats/testdata/resources/SETUP.EXE
+/Drivers/Formats/src/formats/testdata/setver.exe
+/Drivers/Formats/src/formats/testdata/splitter.vxd
+/Drivers/Formats/src/formats/testdata/srammtd.vxd
+/Drivers/Formats/src/formats/testdata/xcopy.exe
+/Drivers/Formats/src/formats/testdata/xcopy32.exe
+/Subsystems/Analysis/src/analyze/testdata/le/vmouse.vxd
+/Subsystems/Analysis/src/analyze/testdata/observe/crtdll.dll
+/Subsystems/Analysis/src/analyze/testdata/observe/lz32.dll
+/Subsystems/Analysis/src/analyze/testdata/pe/crtdll.dll
+/Subsystems/Analysis/src/analyze/testdata/pe/dpwsock.dll
+/Subsystems/Analysis/src/analyze/testdata/pe/lz32.dll
+/Subsystems/Analysis/src/analyze/testdata/pe/password.cpl
+/Subsystems/Build/src/build/testdata/disc/tree/LongFileName.Document.exe
+/Subsystems/Build/src/build/testdata/disc/tree/Setup/Data/lz32.dll
+/Subsystems/Build/src/build/testdata/disc/tree/sub/setver.exe
+/Subsystems/Build/src/build/testdata/flat_thunk/dciman32.dll
+/Subsystems/Build/src/build/testdata/flat_thunk/mpr.dll
+/Subsystems/Build/src/build/testdata/flat_thunk/tapi32.dll
+/Subsystems/Build/src/build/testdata/flat_thunk/version.dll
+/Subsystems/Compare/src/compare/testdata/versions/win95/thinkjet.drv
+/Subsystems/Compare/src/compare/testdata/versions/win95/ti850.drv
+/Subsystems/Compare/src/compare/testdata/versions/win95/tracert.exe
+/Subsystems/Compare/src/compare/testdata/versions/win98/thinkjet.drv
+/Subsystems/Compare/src/compare/testdata/versions/win98/ti850.drv
+/Subsystems/Compare/src/compare/testdata/versions/win98/tracert.exe
+/Subsystems/Decompiler/src/decompile/testdata/describe/keyboard.drv
+/Subsystems/Decompiler/src/decompile/testdata/describe/vmouse.vxd
+/Subsystems/Emulator/src/emulate/testdata/comm.drv
+/Subsystems/Emulator/src/emulate/testdata/ver.dll
+/Subsystems/Invert/src/invert/testdata/LZEXPAND.DLL
+/Subsystems/Invert/src/invert/testdata/OLECLI.DLL
+/Subsystems/Source/src/source/testdata/writers/drvspace.bin
+/Subsystems/Source/src/source/testdata/writers/version.dll
+# --- end of kept outside ---
+# this machine's own resources (moved from the old checkout at the cutover): never committed
+/settings.json
+/toolchains/
+/test-inputs/
+/keys/
+/Converted/

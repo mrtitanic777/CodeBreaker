@@ -1,0 +1,22 @@
+{
+  "name": "Analysis",
+  "kind": "lib",
+  "layer": "subsystem",
+  "prefix": "",
+  "description": "Facts about a module: call graph, classes, calling conventions, globals, strings, structures.",
+  "dependencies": [
+    "Core.Base.lib",
+    "Core.Knowledge.lib",
+    "Formats.Platforms.lib",
+    "Formats.lib",
+    "Runtime.lib",
+    "Symbols.lib"
+  ],
+  "exports": [],
+  "migrated": {
+    "from": [
+      "src/analyze"
+    ],
+    "target": "cb_analyze"
+  }
+}

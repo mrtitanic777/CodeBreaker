@@ -1,0 +1,31 @@
+#include "stdafx.h"
+#include "JavaRT.h"
+
+// Auto-generated from TwoPhImplicit.java
+// Target: unknown / C++03
+
+#include "TwoPhImplicit.h"
+#include "TwoParent.h"
+
+TwoPhImplicit::TwoPhImplicit()
+	: n(0)
+{
+}
+
+TwoPhImplicit* TwoPhImplicit::cbjInit()
+{
+	TwoParent::cbjInit();
+	// inst TwoPhImplicit
+	// implicit ctorp
+	return this;
+}
+
+TwoPhImplicit::~TwoPhImplicit()
+{
+}
+
+bool TwoPhImplicit::cbjInitStarted = false;
+
+void TwoPhImplicit::initStatics()
+{
+}

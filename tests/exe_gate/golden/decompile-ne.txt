@@ -1,0 +1,6 @@
+exit: 0
+--- stdout
+lzexpand.dll: 46 of 46 functions -> <work>/out/lzexpand.c
+--- files
+lzexpand.c 50904 857eb5be9827209c321adc1ef4696854ab3afe2e82390765bd9dbe5ec4d5a042
+--- stderr (not compared)

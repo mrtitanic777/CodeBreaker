@@ -1,0 +1,26 @@
+{
+  "name": "Decompiler",
+  "kind": "lib",
+  "layer": "subsystem",
+  "prefix": "",
+  "description": "The decompiler: the SLEIGH engine, every instruction set's lane, and the C and C++ writers (to be split into one subsystem per instruction set).",
+  "dependencies": [
+    "Analysis.lib",
+    "Core.Base.lib",
+    "Core.Knowledge.lib",
+    "Core.Store.lib",
+    "Formats.Platforms.lib",
+    "Formats.lib",
+    "Language.lib",
+    "Runtime.lib",
+    "Symbols.lib",
+    "Toolchain.lib"
+  ],
+  "exports": [],
+  "migrated": {
+    "from": [
+      "src/decompile"
+    ],
+    "target": "cb_decompile"
+  }
+}

@@ -1,0 +1,7 @@
+MERCURY 0 3 hot
+VENUS 1 6 very hot
+EARTH 2 6 home
+EARTH
+7 12
+true
+true
