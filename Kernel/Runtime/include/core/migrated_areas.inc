@@ -32,6 +32,11 @@ inline const MigratedArea kMigratedAreas[] = {
     {"emulate", "Subsystems/Emulator", false},
     {"l2", "Subsystems/Language.L2", false},
     {"translate", "Subsystems/Language", false},
+    {"translate", "Subsystems/Language.Go", false},
+    {"translate", "Subsystems/Language.Rust", false},
+    {"translate", "Subsystems/Language.CSharp", false},
+    {"translate", "Subsystems/Language.Python", false},
+    {"translate", "Subsystems/Language.Java", false},
     {"java", "Subsystems/Java", false},
     {"dotnet", "Subsystems/DotNet", false},
     {"xna", "Subsystems/Xna", false},
@@ -98,7 +103,7 @@ std::string migrated_area_relative(const std::filesystem::path& file) {
 std::vector<std::filesystem::path> migrated_source_roots() {
     const std::filesystem::path repository = std::filesystem::path(CB_SOURCE_DIR).parent_path();
     std::vector<std::filesystem::path> out;
-    for (const char* folder : {"Drivers/Formats", "Drivers/Formats.Windows", "Drivers/Formats.Archives", "Drivers/Formats.Xbox", "Drivers/Formats.Consoles", "Drivers/Formats.Media", "Drivers/Formats.Platforms", "Kernel/Core.Base", "Kernel/Core.Jobs", "Kernel/Core.Knowledge", "Kernel/Core.Store", "Kernel/Runtime", "Sdk/CodeBreaker.Sdk", "Shells/CodeBreaker.App", "Subsystems/Analysis", "Subsystems/Build", "Subsystems/Compare", "Subsystems/Decompiler", "Subsystems/Decompiler.Arm", "Subsystems/Decompiler.Mips", "Subsystems/Decompiler.PowerPC", "Subsystems/Decompiler.Retro", "Subsystems/DotNet", "Subsystems/Emulator", "Subsystems/Engine", "Subsystems/Invert", "Subsystems/Java", "Subsystems/Language", "Subsystems/Language.L2", "Subsystems/Port", "Subsystems/Recompile", "Subsystems/Source", "Subsystems/Symbols", "Subsystems/Symbols.Naming", "Subsystems/Toolchain", "Subsystems/Verify", "Subsystems/Verify.Coverage", "Subsystems/Verify.Exact", "Subsystems/Xbox360", "Subsystems/Xna"})
+    for (const char* folder : {"Drivers/Formats", "Drivers/Formats.Windows", "Drivers/Formats.Archives", "Drivers/Formats.Xbox", "Drivers/Formats.Consoles", "Drivers/Formats.Media", "Drivers/Formats.Platforms", "Kernel/Core.Base", "Kernel/Core.Jobs", "Kernel/Core.Knowledge", "Kernel/Core.Store", "Kernel/Runtime", "Sdk/CodeBreaker.Sdk", "Shells/CodeBreaker.App", "Subsystems/Analysis", "Subsystems/Build", "Subsystems/Compare", "Subsystems/Decompiler", "Subsystems/Decompiler.Arm", "Subsystems/Decompiler.Mips", "Subsystems/Decompiler.PowerPC", "Subsystems/Decompiler.Retro", "Subsystems/DotNet", "Subsystems/Emulator", "Subsystems/Engine", "Subsystems/Invert", "Subsystems/Java", "Subsystems/Language", "Subsystems/Language.Go", "Subsystems/Language.Rust", "Subsystems/Language.CSharp", "Subsystems/Language.Python", "Subsystems/Language.Java", "Subsystems/Language.L2", "Subsystems/Port", "Subsystems/Recompile", "Subsystems/Source", "Subsystems/Symbols", "Subsystems/Symbols.Naming", "Subsystems/Toolchain", "Subsystems/Verify", "Subsystems/Verify.Coverage", "Subsystems/Verify.Exact", "Subsystems/Xbox360", "Subsystems/Xna"})
         for (const char* side : {"include", "src", "tests"})
             if (std::filesystem::is_directory(repository / folder / side)) out.push_back(repository / folder / side);
     return out;

@@ -1,0 +1,22 @@
+{
+  "name": "Language.Python",
+  "kind": "lib",
+  "layer": "subsystem",
+  "prefix": "",
+  "description": "Python: the Python front end (inference and lowering to L2) and its rules.",
+  "dependencies": [
+    "Core.Base.lib",
+    "DotNet.lib",
+    "Java.lib",
+    "Runtime.lib",
+    "Verify.lib"
+  ],
+  "exports": [],
+  "migrated": {
+    "from": [
+      "src/translate"
+    ],
+    "target": "cb_translate",
+    "split_from": "Subsystems/Language"
+  }
+}

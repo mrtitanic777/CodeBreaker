@@ -1,0 +1,22 @@
+{
+  "name": "Language.Go",
+  "kind": "lib",
+  "layer": "subsystem",
+  "prefix": "",
+  "description": "Go: the back end that writes Go from L2, from C and from Java.",
+  "dependencies": [
+    "Core.Base.lib",
+    "DotNet.lib",
+    "Java.lib",
+    "Runtime.lib",
+    "Verify.lib"
+  ],
+  "exports": [],
+  "migrated": {
+    "from": [
+      "src/translate"
+    ],
+    "target": "cb_translate",
+    "split_from": "Subsystems/Language"
+  }
+}

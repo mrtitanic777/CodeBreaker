@@ -31,6 +31,11 @@ set(CB_AREA_ROOTS
   ${CB_REPO}/Subsystems/Emulator/include
   ${CB_REPO}/Subsystems/Language.L2/include
   ${CB_REPO}/Subsystems/Language/include
+  ${CB_REPO}/Subsystems/Language.Go/include
+  ${CB_REPO}/Subsystems/Language.Rust/include
+  ${CB_REPO}/Subsystems/Language.CSharp/include
+  ${CB_REPO}/Subsystems/Language.Python/include
+  ${CB_REPO}/Subsystems/Language.Java/include
   ${CB_REPO}/Subsystems/Java/include
   ${CB_REPO}/Subsystems/DotNet/include
   ${CB_REPO}/Subsystems/Xna/include
@@ -71,6 +76,11 @@ set(CB_AREA_ROOTS
   ${CB_REPO}/Subsystems/Emulator/src
   ${CB_REPO}/Subsystems/Language.L2/src
   ${CB_REPO}/Subsystems/Language/src
+  ${CB_REPO}/Subsystems/Language.Go/src
+  ${CB_REPO}/Subsystems/Language.Rust/src
+  ${CB_REPO}/Subsystems/Language.CSharp/src
+  ${CB_REPO}/Subsystems/Language.Python/src
+  ${CB_REPO}/Subsystems/Language.Java/src
   ${CB_REPO}/Subsystems/Java/src
   ${CB_REPO}/Subsystems/DotNet/src
   ${CB_REPO}/Subsystems/Xna/src
@@ -146,9 +156,14 @@ set(CB_ONE_AREA_Emulator "emulate")
 set(CB_SRC_l2 "${CB_REPO}/Subsystems/Language.L2/src")
 set(CB_TESTS_l2 "${CB_REPO}/Subsystems/Language.L2/tests")
 set(CB_ONE_AREA_Language.L2 "l2")
-set(CB_SRC_translate "${CB_REPO}/Subsystems/Language/src")
-set(CB_TESTS_translate "${CB_REPO}/Subsystems/Language/tests")
+set(CB_SRC_translate "${CB_REPO}/Subsystems/Language/src" "${CB_REPO}/Subsystems/Language.Go/src" "${CB_REPO}/Subsystems/Language.Rust/src" "${CB_REPO}/Subsystems/Language.CSharp/src" "${CB_REPO}/Subsystems/Language.Python/src" "${CB_REPO}/Subsystems/Language.Java/src")   # (and its driver folders: Migration/SplitArea.py)
+set(CB_TESTS_translate "${CB_REPO}/Subsystems/Language/tests" "${CB_REPO}/Subsystems/Language.Go/tests" "${CB_REPO}/Subsystems/Language.Rust/tests" "${CB_REPO}/Subsystems/Language.CSharp/tests" "${CB_REPO}/Subsystems/Language.Python/tests" "${CB_REPO}/Subsystems/Language.Java/tests")
 set(CB_ONE_AREA_Language "translate")
+set(CB_ONE_AREA_Language.Go "translate")
+set(CB_ONE_AREA_Language.Rust "translate")
+set(CB_ONE_AREA_Language.CSharp "translate")
+set(CB_ONE_AREA_Language.Python "translate")
+set(CB_ONE_AREA_Language.Java "translate")
 set(CB_SRC_java "${CB_REPO}/Subsystems/Java/src")
 set(CB_TESTS_java "${CB_REPO}/Subsystems/Java/tests")
 set(CB_ONE_AREA_Java "java")

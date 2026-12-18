@@ -1,0 +1,22 @@
+{
+  "name": "Language.Java",
+  "kind": "lib",
+  "layer": "subsystem",
+  "prefix": "",
+  "description": "Java: the Java front end and JAR reader, the Java back end with its object model and libc, the API map, and the judges.",
+  "dependencies": [
+    "Core.Base.lib",
+    "DotNet.lib",
+    "Java.lib",
+    "Runtime.lib",
+    "Verify.lib"
+  ],
+  "exports": [],
+  "migrated": {
+    "from": [
+      "src/translate"
+    ],
+    "target": "cb_translate",
+    "split_from": "Subsystems/Language"
+  }
+}

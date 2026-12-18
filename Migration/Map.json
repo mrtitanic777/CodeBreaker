@@ -284,6 +284,61 @@
     },
     {
       "group": "Subsystems",
+      "name": "Language.Go",
+      "layer": "subsystem",
+      "areas": [
+        "translate"
+      ],
+      "target": "cb_translate",
+      "description": "L2 and the translator: front ends, the typed tree and every language back end (to be split into Language.L2 and one subsystem per language).",
+      "split_from": "Subsystems/Language"
+    },
+    {
+      "group": "Subsystems",
+      "name": "Language.Rust",
+      "layer": "subsystem",
+      "areas": [
+        "translate"
+      ],
+      "target": "cb_translate",
+      "description": "L2 and the translator: front ends, the typed tree and every language back end (to be split into Language.L2 and one subsystem per language).",
+      "split_from": "Subsystems/Language"
+    },
+    {
+      "group": "Subsystems",
+      "name": "Language.CSharp",
+      "layer": "subsystem",
+      "areas": [
+        "translate"
+      ],
+      "target": "cb_translate",
+      "description": "L2 and the translator: front ends, the typed tree and every language back end (to be split into Language.L2 and one subsystem per language).",
+      "split_from": "Subsystems/Language"
+    },
+    {
+      "group": "Subsystems",
+      "name": "Language.Python",
+      "layer": "subsystem",
+      "areas": [
+        "translate"
+      ],
+      "target": "cb_translate",
+      "description": "L2 and the translator: front ends, the typed tree and every language back end (to be split into Language.L2 and one subsystem per language).",
+      "split_from": "Subsystems/Language"
+    },
+    {
+      "group": "Subsystems",
+      "name": "Language.Java",
+      "layer": "subsystem",
+      "areas": [
+        "translate"
+      ],
+      "target": "cb_translate",
+      "description": "L2 and the translator: front ends, the typed tree and every language back end (to be split into Language.L2 and one subsystem per language).",
+      "split_from": "Subsystems/Language"
+    },
+    {
+      "group": "Subsystems",
       "name": "Java",
       "layer": "subsystem",
       "areas": [
