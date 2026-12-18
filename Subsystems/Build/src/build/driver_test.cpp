@@ -9,7 +9,7 @@
 //   * build(): an original that is not a driver (it cannot be read) gives a note and no checks.
 //   * a run of a tool that does not finish in 300 s gives "timed out after 300 s"; a tool that cannot be
 //     started is a failed run with the system's message.
-#include "build/driver.hpp"
+#include "toolchain/vxd/driver.hpp"
 
 #include <algorithm>
 #include <cmath>

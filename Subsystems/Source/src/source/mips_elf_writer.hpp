@@ -37,7 +37,7 @@
 #include <string>
 #include <string_view>
 
-#include "build/asm_text.hpp"
+#include "toolchain/asm/asm_text.hpp"
 #include "decompile/mips.hpp"
 #include "formats/mips_elf.hpp"
 #include "source/image_writer.hpp"

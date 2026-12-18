@@ -8,7 +8,7 @@
 
 #include "source/image_writer.hpp"
 
-#include "build/asm_text.hpp"
+#include "toolchain/asm/asm_text.hpp"
 #include "core/arena.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"

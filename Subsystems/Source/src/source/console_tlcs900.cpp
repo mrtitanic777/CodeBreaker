@@ -25,7 +25,7 @@
 #include <format>
 #include <set>
 
-#include "build/asm_text.hpp"
+#include "toolchain/asm/asm_text.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
 #include "decompile/tlcs900.hpp"

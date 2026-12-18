@@ -7,7 +7,7 @@
 #include <optional>
 #include <set>
 
-#include "build/flat_thunk.hpp"
+#include "symbols/flat_thunk.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"

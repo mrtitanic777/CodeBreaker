@@ -2,7 +2,7 @@
 // data directives (little-endian), strings and their escapes, `.space` `.fill` `.align`, `.equ`, the ignored `.set` options and
 // section directives, comments, and every way a line is refused. The instructions are decompile/mips's; the layer is tested over
 // them through a small encoder of its own.
-#include "build/mips_asm.hpp"
+#include "toolchain/asm/mips_asm.hpp"
 
 #include <format>
 

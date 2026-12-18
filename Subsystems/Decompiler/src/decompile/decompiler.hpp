@@ -49,7 +49,7 @@
 
 #include "base/cache.hpp"
 #include "base/config.hpp"
-#include "store/converted.hpp"
+#include "platforms/converted.hpp"
 #include "base/corpus.hpp"
 #include "base/budget.hpp"
 #include "core/arena.hpp"

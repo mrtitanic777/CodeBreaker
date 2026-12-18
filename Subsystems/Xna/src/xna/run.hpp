@@ -36,7 +36,7 @@
 #include <string_view>
 #include <vector>
 
-#include "store/converted.hpp"
+#include "platforms/converted.hpp"
 #include "xna/fixups.hpp"
 
 namespace cb::xna::run {

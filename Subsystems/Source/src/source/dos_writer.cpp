@@ -8,12 +8,12 @@
 
 #include <nlohmann/json.hpp>
 
-#include "build/driver.hpp"
+#include "toolchain/vxd/driver.hpp"
 #include "formats/exepack.hpp"
-#include "build/mzfile.hpp"
-#include "build/pklite.hpp"
-#include "build/stubjoin.hpp"
-#include "build/vxdfile.hpp"
+#include "formats/mzfile.hpp"
+#include "formats/pklite.hpp"
+#include "formats/stubjoin.hpp"
+#include "formats/vxdfile.hpp"
 #include "compare/image.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"

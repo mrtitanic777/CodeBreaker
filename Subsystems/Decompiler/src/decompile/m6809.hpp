@@ -26,7 +26,7 @@
 
 #include "core/bytes.hpp"
 #include "core/error.hpp"
-#include "decompile/labels.hpp"
+#include "toolchain/asm/labels.hpp"
 
 namespace cb::decompile::m6809 {
 

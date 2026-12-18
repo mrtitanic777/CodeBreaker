@@ -15,7 +15,7 @@
 #include "core/text.hpp"
 #include "core/tools.hpp"
 #include "recompile/ppc_tests.hpp"
-#include "source/isa_sleigh.hpp"
+#include "decompile/isa_sleigh.hpp"
 
 namespace cb::recompile::xenon {
 namespace {

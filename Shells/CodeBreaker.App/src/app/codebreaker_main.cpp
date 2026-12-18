@@ -20,7 +20,7 @@
 #include "base/config.hpp"
 #include "build/capture.hpp"
 #include "build/x86cc/x86cc.hpp"
-#include "build/pklite.hpp"
+#include "formats/pklite.hpp"
 #include "build/x86link/x86link.hpp"
 #include "core/fs.hpp"
 #include "decompile/capstone_provider.hpp"

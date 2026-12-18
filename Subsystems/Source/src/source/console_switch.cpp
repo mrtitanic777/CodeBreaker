@@ -29,7 +29,7 @@
 #include <unordered_map>
 
 #include "source/a64_asm.hpp"
-#include "build/asm_text.hpp"
+#include "toolchain/asm/asm_text.hpp"
 #include "core/fs.hpp"
 #include "core/parallel.hpp"
 #include "decompile/a64.hpp"

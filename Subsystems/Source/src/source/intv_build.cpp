@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-#include "build/asm_text.hpp"
+#include "toolchain/asm/asm_text.hpp"
 #include "core/text.hpp"
 #include "source/dialect.hpp"
 #include "source/processors.hpp"

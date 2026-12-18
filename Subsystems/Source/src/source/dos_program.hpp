@@ -26,7 +26,7 @@
 #include <vector>
 
 #include "formats/dos.hpp"
-#include "build/assembly.hpp"
+#include "toolchain/asm/assembly.hpp"
 #include "source/dos_image.hpp"
 
 namespace cb::source::dos_program {

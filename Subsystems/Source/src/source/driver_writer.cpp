@@ -5,7 +5,7 @@
 #include <format>
 #include <memory>
 
-#include "build/vxdfile.hpp"
+#include "formats/vxdfile.hpp"
 #include "core/arena.hpp"
 #include "core/capstone_api.hpp"
 #include "core/error.hpp"

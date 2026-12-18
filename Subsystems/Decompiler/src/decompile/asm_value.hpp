@@ -14,7 +14,7 @@
 #include "core/error.hpp"
 #include "core/text.hpp"
 #include "decompile/asm_expr.hpp"
-#include "decompile/labels.hpp"
+#include "toolchain/asm/labels.hpp"
 
 namespace cb::decompile::asm_value {
 

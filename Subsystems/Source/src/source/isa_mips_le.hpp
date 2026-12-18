@@ -3,7 +3,7 @@
 // All four read and write little-endian words, except the R4300i's.
 #pragma once
 
-#include "build/asm_text.hpp"
+#include "toolchain/asm/asm_text.hpp"
 #include "formats/code_scan.hpp"
 
 namespace cb::source::isa {

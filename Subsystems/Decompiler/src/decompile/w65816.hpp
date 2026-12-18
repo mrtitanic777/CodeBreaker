@@ -30,7 +30,7 @@
 #include <string_view>
 
 #include "core/bytes.hpp"
-#include "decompile/labels.hpp"
+#include "toolchain/asm/labels.hpp"
 
 namespace cb::decompile::w65816 {
 

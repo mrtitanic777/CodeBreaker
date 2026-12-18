@@ -20,10 +20,10 @@
 #include <utility>
 #include <vector>
 
-#include "build/asm_text.hpp"
+#include "toolchain/asm/asm_text.hpp"
 #include "core/bytes.hpp"
 #include "decompile/engine/sleigh_reader.hh"
-#include "decompile/labels.hpp"
+#include "toolchain/asm/labels.hpp"
 #include "formats/code_scan.hpp"
 
 namespace cb::source::processors {

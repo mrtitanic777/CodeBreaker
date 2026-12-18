@@ -2,7 +2,7 @@
 // The AArch64 assembler's directives and labels (the instructions are decompile/a64's).
 #include "source/a64_asm.hpp"
 
-#include "build/asm_text.hpp"
+#include "toolchain/asm/asm_text.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 

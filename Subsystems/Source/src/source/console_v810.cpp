@@ -12,7 +12,7 @@
 #include <format>
 #include <set>
 
-#include "build/asm_text.hpp"
+#include "toolchain/asm/asm_text.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "decompile/v810.hpp"

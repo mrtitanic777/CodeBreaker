@@ -183,8 +183,18 @@ list(APPEND CB_UNITY_ALONE
   engine/analysis/observe_test.cpp
   analyze/ppc_calls_test.cpp
   build/arm_asm_test.cpp
-  build/x86asm/encode_test.cpp
-  build/x86asm/preproc_test.cpp
+  toolchain/x86asm/quote.cpp
+  symbols/runtime_library_test.cpp
+  exact/draft/candidates_test.cpp
+  exact/link_test.cpp
+  toolchain/x86asm/scan.cpp
+  toolchain/x86asm/preproc_tok.cpp
+  toolchain/x86asm/format_coff.cpp
+  toolchain/x86asm/format_obj.cpp
+  toolchain/x86asm/preproc.cpp
+  toolchain/x86asm/preproc_util.cpp
+  toolchain/x86asm/encode_test.cpp
+  toolchain/x86asm/preproc_test.cpp
   decompile/arm_test.cpp
   decompile/frame16_test.cpp
   decompile/m6502_test.cpp
@@ -545,7 +555,7 @@ include("${CB_REPO}/Sdk/CodeBreaker.Sdk/src/sdk/sdk.cmake")
 get_property(CB_ALL_TESTS GLOBAL PROPERTY CB_TEST_SOURCES)
 # (a source tree without its test files, such as the release's archive, has no cb_tests: the product targets are all it builds)
 if(CB_ALL_TESTS)
-add_executable(cb_tests ${CB_REPO}/Kernel/Runtime/src/core/testing_main.cpp ${CB_ALL_TESTS} ${CB_MANIFEST})
+add_executable(cb_tests ${CB_REPO}/Shells/CodeBreaker.App/src/app/testing_main.cpp ${CB_ALL_TESTS} ${CB_MANIFEST})
 cb_apply_flags(cb_tests)
 target_compile_definitions(cb_tests PRIVATE CB_SOURCE_DIR="${CB_REPO}/src")
 cb_unity(cb_tests "${CB_ALL_TESTS}")
@@ -664,7 +674,7 @@ foreach(lib IN LISTS CB_AREAS_FOR_AREA_TESTS)
   if(NOT area_tests)
     continue()
   endif()
-  add_executable(cb_tests_${area} EXCLUDE_FROM_ALL ${CB_REPO}/Kernel/Runtime/src/core/testing_main.cpp ${area_tests} ${CB_MANIFEST})
+  add_executable(cb_tests_${area} EXCLUDE_FROM_ALL ${CB_REPO}/Shells/CodeBreaker.App/src/app/testing_main.cpp ${area_tests} ${CB_MANIFEST})
   cb_apply_flags(cb_tests_${area})
   target_compile_definitions(cb_tests_${area} PRIVATE CB_SOURCE_DIR="${CB_REPO}/src")
   target_link_libraries(cb_tests_${area} PRIVATE ${lib} cb_decompile cb_core)   # (cb_decompile: testing_main installs the Capstone API's provider)

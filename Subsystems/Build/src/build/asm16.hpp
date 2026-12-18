@@ -40,7 +40,7 @@
 #include "core/bytes.hpp"
 #include "formats/ne.hpp"
 #include "platforms/decoder.hpp"
-#include "build/assembly.hpp"
+#include "toolchain/asm/assembly.hpp"
 
 namespace cb::build::asm16 {
 

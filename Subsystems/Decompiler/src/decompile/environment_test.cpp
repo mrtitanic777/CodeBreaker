@@ -15,7 +15,7 @@
 #include <iostream>
 
 #include "base/config.hpp"
-#include "store/converted.hpp"
+#include "platforms/converted.hpp"
 #include "toolchain/watcom.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"

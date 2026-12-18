@@ -7,7 +7,7 @@
 
 #include <format>
 
-#include "build/x86asm/x86asm.hpp"
+#include "toolchain/x86asm/x86asm.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"

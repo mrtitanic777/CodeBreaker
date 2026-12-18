@@ -20,7 +20,7 @@
 #include <string_view>
 #include <vector>
 
-#include "symbols/wine16.hpp"
+#include "toolchain/wine16.hpp"
 #include "translate/ir.hpp"
 
 namespace cb::decompile::conventions {

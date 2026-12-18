@@ -34,10 +34,10 @@
 #include <string_view>
 #include <vector>
 
-#include "build/pklite.hpp"
+#include "formats/pklite.hpp"
 #include "analyze/dos_functions.hpp"
 #include "toolchain/watcom.hpp"
-#include "build/assembly.hpp"
+#include "toolchain/asm/assembly.hpp"
 #include "source/dos_program.hpp"
 #include "source/stub.hpp"
 

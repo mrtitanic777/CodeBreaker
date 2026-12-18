@@ -1,7 +1,7 @@
 // xna/command.cpp -- see command.hpp.
 #include "xna/command.hpp"
 
-#include "store/converted.hpp"
+#include "platforms/converted.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
 #include "xna/xact.hpp"

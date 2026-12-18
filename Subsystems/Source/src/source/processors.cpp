@@ -13,9 +13,9 @@
 #include <stdexcept>
 #include <unordered_set>
 
-#include "build/mips_asm.hpp"
-#include "build/x86asm/x86asm.hpp"
-#include "build/asm_text.hpp"
+#include "toolchain/asm/mips_asm.hpp"
+#include "toolchain/x86asm/x86asm.hpp"
+#include "toolchain/asm/asm_text.hpp"
 #include "base/config.hpp"
 #include "core/error.hpp"
 #include "core/env.hpp"
@@ -24,7 +24,7 @@
 #include "core/text.hpp"
 #include "decompile/engine/sleigh_reader.hh"
 #include "platforms/decoder.hpp"
-#include "source/isa_sleigh.hpp"
+#include "decompile/isa_sleigh.hpp"
 
 namespace cb::source::processors {
 namespace {

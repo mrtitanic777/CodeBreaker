@@ -12,7 +12,7 @@
 #include "source/dialect.hpp"
 #include "source/risc_source.hpp"
 #include "source/processors.hpp"
-#include "build/mips_asm.hpp"
+#include "toolchain/asm/mips_asm.hpp"
 #include "core/error.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"

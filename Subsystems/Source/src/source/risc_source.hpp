@@ -25,7 +25,7 @@
 #include <vector>
 
 #include "core/bytes.hpp"
-#include "decompile/labels.hpp"
+#include "toolchain/asm/labels.hpp"
 #include "decompile/m68k.hpp"
 
 namespace cb::source::risc_source {

@@ -9,7 +9,7 @@
 #include <set>
 
 #include "source/floppy.hpp"
-#include "build/masm.hpp"
+#include "toolchain/masm.hpp"
 #include "build/module.hpp"
 #include "toolchain/msvc152.hpp"
 #include "toolchain/native_dos.hpp"
@@ -34,7 +34,7 @@
 #include "source/ne_asm/segdiff.hpp"
 #include "source/ne_asm/segment.hpp"
 #include "source/ne_asm/sweep.hpp"
-#include "verify/vxd_boot.hpp"
+#include "source/vxd/vxd_boot.hpp"
 #include "source/vxd/coalesce.hpp"
 #include "source/vxd/corpus.hpp"
 #include "source/vxd/disassembly.hpp"

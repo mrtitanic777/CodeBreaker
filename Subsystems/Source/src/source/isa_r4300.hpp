@@ -2,7 +2,7 @@
 // for (big-endian words).
 #pragma once
 
-#include "build/asm_text.hpp"
+#include "toolchain/asm/asm_text.hpp"
 #include "formats/code_scan.hpp"
 
 namespace cb::source::isa {

@@ -8,7 +8,7 @@
 #include <format>
 #include <string>
 
-#include "build/mips_asm.hpp"
+#include "toolchain/asm/mips_asm.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "engine/machine_lanes.hpp"

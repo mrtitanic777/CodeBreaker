@@ -22,7 +22,7 @@
 #include "formats/pe.hpp"
 #include "emulate/windows16.hpp"
 #include "knowledge/package.hpp"
-#include "build/assembly.hpp"
+#include "toolchain/asm/assembly.hpp"
 #include "symbols/api_arguments.hpp"
 #include "symbols/driver_services.hpp"
 #include "translate/native_l2.hpp"

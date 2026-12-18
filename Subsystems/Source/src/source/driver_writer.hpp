@@ -41,12 +41,12 @@
 #include <unordered_map>
 #include <vector>
 
-#include "build/driver.hpp"
+#include "toolchain/vxd/driver.hpp"
 #include "toolchain/watcom.hpp"
 #include "core/bytes.hpp"
 #include "formats/le.hpp"
 #include "platforms/decoder.hpp"
-#include "build/assembly.hpp"
+#include "toolchain/asm/assembly.hpp"
 #include "source/dos_writer.hpp"
 #include "translate/l2.hpp"
 

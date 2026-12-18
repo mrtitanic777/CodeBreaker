@@ -25,7 +25,7 @@
 #include <vector>
 
 #include "core/bytes.hpp"
-#include "decompile/labels.hpp"
+#include "toolchain/asm/labels.hpp"
 #include "decompile/z80.hpp"
 #include "source/dialect.hpp"
 #include "source/image_writer.hpp"

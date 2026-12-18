@@ -18,7 +18,7 @@
 #include <string>
 #include <string_view>
 
-#include "store/converted.hpp"
+#include "platforms/converted.hpp"
 #include "core/bytes.hpp"
 #include "recompile/x360project.hpp"
 

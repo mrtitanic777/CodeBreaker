@@ -29,7 +29,7 @@
 #include <string_view>
 
 #include "core/bytes.hpp"
-#include "decompile/labels.hpp"
+#include "toolchain/asm/labels.hpp"
 #include "source/described_source.hpp"
 
 namespace cb::source::m6502_source {

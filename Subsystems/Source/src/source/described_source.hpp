@@ -15,7 +15,7 @@
 #include <vector>
 
 #include "core/bytes.hpp"
-#include "decompile/labels.hpp"
+#include "toolchain/asm/labels.hpp"
 #include "source/processors.hpp"
 
 namespace cb::source::described_source {

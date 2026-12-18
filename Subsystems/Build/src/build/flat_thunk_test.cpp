@@ -1,4 +1,4 @@
-#include "build/flat_thunk.hpp"
+#include "symbols/flat_thunk.hpp"
 
 #include <algorithm>
 #include <cstring>

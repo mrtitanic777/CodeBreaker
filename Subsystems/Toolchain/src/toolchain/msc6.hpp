@@ -37,7 +37,7 @@
 #include "toolchain/dos_run.hpp"
 #include "core/bytes.hpp"
 #include "core/ordered_map.hpp"
-#include "symbols/wine16.hpp"
+#include "toolchain/wine16.hpp"
 
 namespace cb::toolchain::msc6 {
 

@@ -1,5 +1,5 @@
 // engine/lane_kit_other.cpp -- the driver lane, the PowerPC lane and the worker kinds (the Java lane: lane_kit_java.cpp), wired (see lane_kit.hpp).
-#include "build/driver.hpp"
+#include "toolchain/vxd/driver.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "emulate/driver.hpp"

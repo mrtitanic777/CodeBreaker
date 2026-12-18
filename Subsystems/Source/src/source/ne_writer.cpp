@@ -11,7 +11,7 @@
 #include "core/io.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
-#include "build/assembly.hpp"
+#include "toolchain/asm/assembly.hpp"
 #include "source/image_writer.hpp"
 
 namespace cb::source::ne_writer {

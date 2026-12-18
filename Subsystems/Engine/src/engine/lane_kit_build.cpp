@@ -14,7 +14,7 @@
 #include "formats/pe_functions.hpp"
 #include "naming/workbench.hpp"
 #include "build/x86cc/x86cc.hpp"
-#include "build/assembly.hpp"
+#include "toolchain/asm/assembly.hpp"
 #include "verify/lanes/win16.hpp"
 #include "verify/lanes/win32.hpp"
 #include "symbols/knowledge_tables.hpp"

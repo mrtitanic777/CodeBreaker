@@ -81,7 +81,7 @@
 #include "core/ordered_map.hpp"
 #include "core/core16_types.hpp"
 #include "decompile/c_text.hpp"
-#include "build/assembly.hpp"
+#include "toolchain/asm/assembly.hpp"
 
 namespace cb::build::module {
 

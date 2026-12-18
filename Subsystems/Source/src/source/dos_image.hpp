@@ -30,7 +30,7 @@
 #include "core/bytes.hpp"
 #include "formats/dos.hpp"
 #include "platforms/decoder.hpp"
-#include "build/assembly.hpp"
+#include "toolchain/asm/assembly.hpp"
 #include "symbols/dos_interrupts.hpp"
 #include "translate/l2.hpp"
 

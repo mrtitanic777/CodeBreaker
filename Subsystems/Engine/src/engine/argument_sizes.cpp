@@ -6,7 +6,7 @@
 #include <mutex>
 
 #include "base/corpus.hpp"
-#include "build/flat_thunk.hpp"
+#include "symbols/flat_thunk.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"

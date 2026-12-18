@@ -13,7 +13,7 @@
 #include "core/text.hpp"
 #include "core/ascii.hpp"
 #include "formats/pe_functions.hpp"
-#include "build/assembly.hpp"
+#include "toolchain/asm/assembly.hpp"
 #include "source/image_writer.hpp"
 #include "source/pe64_writer.hpp"
 
