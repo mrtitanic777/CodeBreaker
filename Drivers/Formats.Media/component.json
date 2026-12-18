@@ -1,16 +1,23 @@
 {
   "name": "Formats.Media",
-  "kind": "lib",
+  "kind": "dll",
   "layer": "driver",
-  "prefix": "",
-  "description": "Pictures, sounds and fonts: PNG, the graphics and TrueType readers, media files, and screen capture.",
+  "prefix": "CbFormatsMedia_",
+  "description": "The media driver: Formats.Media.dll opens install media through Core as volumes -- CD/DVD images (ISO 9660, cooked or raw, and a bootable disc's floppy), floppy and hard disk images (FAT12/16/32, partitioned or not), module bundles and the Xbox containers -- and lists and reads their files; its readers (media volumes and writing into FAT, fonts, GFX, PNG, screen capture) are also the migrated C++ readers the rest of CodeBreaker calls.",
   "dependencies": [
+    "Core.dll",
+    "Platform.dll",
     "Formats.lib",
     "Runtime.lib",
     "Core.Base.lib",
     "Core.Knowledge.lib"
   ],
-  "exports": [],
+  "exports": [
+    {
+      "name": "CbFormatsMedia_DriverEntry",
+      "ordinal": 1
+    }
+  ],
   "migrated": {
     "from": [
       "src/formats"

@@ -3,6 +3,7 @@
 
 #include "CodeBreaker.h"
 #include "ImageCommand.hpp"
+#include "VolumeCommand.hpp"
 
 #include <exception>
 #include <iomanip>
@@ -14,8 +15,10 @@ namespace {
 constexpr const char* Usage =
     "usage: CodeBreaker <command>\n"
     "  namespace [<path>] [--depth <n>]   the namespace as a tree, from <path> (default \\)\n"
-    "  drivers                            the format drivers loaded\n"
-    "  open <file> [--no-functions]       a file through its driver: sections, functions\n"
+    "  drivers                            the drivers loaded\n"
+    "  open <file> [--no-functions]       a program through its driver: sections, functions\n"
+    "  list <file>                        the volumes in a disc, disk or package, and their files\n"
+    "  extract <file> <path> <output>     one file out of a volume [--volume <n>]\n"
     "  version                            the shell's and Core's versions\n"
     "  help                               this text\n";
 
@@ -70,6 +73,12 @@ int RunCommand(const std::vector<std::string>& arguments, std::ostream& out, std
     }
     if (command == "open") {
         return ShowImage(arguments, out, errors);
+    }
+    if (command == "list") {
+        return ListVolumes(arguments, out, errors);
+    }
+    if (command == "extract") {
+        return ExtractEntry(arguments, out, errors);
     }
     if (command == "version") {
         return ShowVersion(out);
