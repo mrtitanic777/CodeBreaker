@@ -380,7 +380,9 @@
 
 <!-- The C runtime's float to integer conversion (ftol.asm, ftol2.asm): the value on top of the x87 stack, cut toward zero, as
      a 64-bit integer in EDX:EAX, and the stack popped. Called, it is a call that takes nothing and returns nothing anyone set
-     (an extraout_ST0 at each call); as this, the caller reads `(long long)x`. -->
+     (an extraout_ST0 at each call); as this, the caller reads `(long long)x`. And the return address the call pushed is taken
+     off again, as alloca_probe's is: without it ESP was 4 bytes lower after each conversion, and a function that reaches its
+     locals through ESP (a frame aligned with `and esp, -64`, or none) read each local after one as the word beside it. -->
 <callfixup name="ftol">
   <target name="_ftol"/>
   <target name="__ftol"/>
@@ -400,6 +402,7 @@
     ST4 = ST5;
     ST5 = ST6;
     ST6 = ST7;
+    ESP = ESP + 4;
    ]]></body>
   </pcode>
 </callfixup>
