@@ -1,0 +1,232 @@
+// x86prof -- how fast the SLEIGH reader reads x86, and where its time goes (docs/development/speed.md). Built by x86prof.cmd.
+//   x86prof <bits> <mode> <file>...      bits 32|64 (PE files); mode at | text | length | dump (X86PROF_DUMP=<file>: every
+//                                        instruction as read, to compare two builds); X86PROF_NOSAMPLE=1: time only
+// Reads the code sections of the files (up to 2 MB), walks them instruction by instruction with Reader::at() (or the part the mode
+// names), and while it runs a sampling thread suspends the worker every ~100 us and records its call stack (no administrator rights,
+// no kernel tracing). Prints instructions per second, then the functions with the most samples: exclusive (the leaf) and inclusive.
+#include "decompile/engine/sleigh_reader.hh"
+
+#include <windows.h>
+#include <dbghelp.h>
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <map>
+#include <set>
+#include <string>
+#include <thread>
+#include <unordered_map>
+#include <vector>
+
+namespace sl = cb::decompile::sleigh;
+
+struct Chunk {
+    std::vector<std::uint8_t> bytes;
+    std::uint64_t base = 0;
+};
+
+std::vector<Chunk> code_of(const char* path, int bits, std::size_t& total, std::size_t limit) {
+    std::ifstream in(path, std::ios::binary);
+    std::vector<std::uint8_t> f((std::istreambuf_iterator<char>(in)), {});
+    std::vector<Chunk> out;
+    if (f.size() < 0x40 || f[0] != 'M' || f[1] != 'Z') return out;
+    const std::uint32_t pe = *reinterpret_cast<const std::uint32_t*>(&f[0x3C]);
+    if (pe + 0x18 > f.size() || std::memcmp(&f[pe], "PE\0\0", 4) != 0) return out;
+    const std::uint16_t machine = *reinterpret_cast<const std::uint16_t*>(&f[pe + 4]);
+    if ((bits == 64) != (machine == 0x8664) || (bits == 32 && machine != 0x14C)) return out;
+    const std::uint16_t nsec = *reinterpret_cast<const std::uint16_t*>(&f[pe + 6]);
+    const std::uint16_t optsize = *reinterpret_cast<const std::uint16_t*>(&f[pe + 20]);
+    const std::size_t opt = pe + 24;
+    const std::uint64_t image_base = bits == 64 ? *reinterpret_cast<const std::uint64_t*>(&f[opt + 24]) : *reinterpret_cast<const std::uint32_t*>(&f[opt + 28]);
+    for (std::size_t i = 0; i < nsec && total < limit; ++i) {
+        const std::size_t s = opt + optsize + i * 40;
+        const std::uint32_t va = *reinterpret_cast<const std::uint32_t*>(&f[s + 12]);
+        const std::uint32_t rawsize = *reinterpret_cast<const std::uint32_t*>(&f[s + 16]);
+        const std::uint32_t rawptr = *reinterpret_cast<const std::uint32_t*>(&f[s + 20]);
+        const std::uint32_t flags = *reinterpret_cast<const std::uint32_t*>(&f[s + 36]);
+        if (!(flags & 0x20) || rawptr + rawsize > f.size()) continue;
+        const std::size_t take = std::min<std::size_t>(rawsize, limit - total);
+        Chunk c;
+        c.bytes.assign(f.begin() + rawptr, f.begin() + rawptr + take);
+        c.base = image_base + va;
+        total += take;
+        out.push_back(std::move(c));
+    }
+    return out;
+}
+
+// ---- the sampler ----------------------------------------------------------------------------------------------------------------
+struct Sampler {
+    // (nothing is allocated while the worker is suspended: it may hold the heap's lock)
+    static constexpr std::size_t kDepth = 48, kMax = 400000;
+    HANDLE target = nullptr;
+    std::atomic<bool> stop{false};
+    std::vector<DWORD64> frames = std::vector<DWORD64>(kDepth * kMax);
+    std::vector<std::uint8_t> depths = std::vector<std::uint8_t>(kMax);
+    std::size_t taken = 0;
+    std::thread thread;
+
+    void start(HANDLE t) {
+        target = t;
+        thread = std::thread([this] {
+            while (!stop.load() && taken < kMax) {
+                if (SuspendThread(target) != static_cast<DWORD>(-1)) {
+                    CONTEXT ctx{};
+                    ctx.ContextFlags = CONTEXT_FULL;
+                    if (GetThreadContext(target, &ctx)) {
+                        DWORD64* st = &frames[taken * kDepth];
+                        std::size_t depth = 0;
+                        for (; depth < kDepth && ctx.Rip != 0; ++depth) {
+                            st[depth] = ctx.Rip;
+                            DWORD64 image = 0;
+                            PRUNTIME_FUNCTION fn = RtlLookupFunctionEntry(ctx.Rip, &image, nullptr);
+                            if (fn == nullptr) {   // a leaf: the return address is at RSP
+                                ctx.Rip = *reinterpret_cast<DWORD64*>(ctx.Rsp);
+                                ctx.Rsp += 8;
+                            } else {
+                                void* handler_data = nullptr;
+                                DWORD64 frame = 0;
+                                RtlVirtualUnwind(UNW_FLAG_NHANDLER, image, ctx.Rip, fn, &ctx, &handler_data, &frame, nullptr);
+                            }
+                        }
+                        depths[taken++] = static_cast<std::uint8_t>(depth);
+                    }
+                    ResumeThread(target);
+                }
+                const auto until = std::chrono::steady_clock::now() + std::chrono::microseconds(100);
+                while (std::chrono::steady_clock::now() < until) std::this_thread::yield();
+            }
+        });
+    }
+    void finish() {
+        stop = true;
+        thread.join();
+    }
+};
+
+std::string name_of(DWORD64 address, std::unordered_map<DWORD64, std::string>& cache) {
+    auto it = cache.find(address);
+    if (it != cache.end()) return it->second;
+    alignas(SYMBOL_INFO) char buffer[sizeof(SYMBOL_INFO) + 512];
+    auto* sym = reinterpret_cast<SYMBOL_INFO*>(buffer);
+    sym->SizeOfStruct = sizeof(SYMBOL_INFO);
+    sym->MaxNameLen = 511;
+    DWORD64 displacement = 0;
+    std::string name;
+    if (SymFromAddr(GetCurrentProcess(), address, &displacement, sym)) {
+        name = sym->Name;
+    } else {
+        HMODULE m = nullptr;
+        char mod[MAX_PATH] = "?";
+        if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCSTR>(address), &m))
+            GetModuleFileNameA(m, mod, MAX_PATH);
+        const char* base = std::strrchr(mod, '\\');
+        name = std::string("[") + (base ? base + 1 : mod) + "]";
+    }
+    return cache[address] = name;
+}
+
+int main(int argc, char** argv) {
+    if (argc < 4) {
+        std::fprintf(stderr, "x86prof <32|64> <at|text|length|none> <file>...\n");
+        return 2;
+    }
+    const int bits = std::atoi(argv[1]);
+    const std::string mode = argv[2];
+    std::vector<Chunk> chunks;
+    std::size_t total = 0;
+    for (int i = 3; i < argc && total < (2u << 20); ++i)
+        for (Chunk& c : code_of(argv[i], bits, total, 2u << 20)) chunks.push_back(std::move(c));
+    const char* sla_dir = std::getenv("CB_SLA_DIR");
+    const std::string languages = sla_dir ? std::string(sla_dir) + "/" : std::string(X86PROF_LANGUAGES);   // (x86prof.cmd: the checkout's)
+    const sl::Reader reader = bits == 64
+        ? sl::Reader(languages + "x86-64.sla", {{"longMode", 1}, {"bit64", 1}, {"addrsize", 2}, {"opsize", 1}})
+        : sl::Reader(languages + "x86.sla", {{"addrsize", 1}, {"opsize", 1}});
+#ifdef X86PROF_BASE   // (HEAD's reader: at() reads all of an instruction)
+    if (mode != "at" && mode != "dump") { std::fprintf(stderr, "the base reads mode at only\n"); return 2; }
+#define AT(code, size, base, address) reader.at(code, size, base, address)
+#else
+    const sl::Reader::Part part = mode == "length" ? sl::Reader::Part::Length : mode == "text" ? sl::Reader::Part::Text : sl::Reader::Part::All;
+#define AT(code, size, base, address) reader.at(code, size, base, address, part)
+#endif
+
+    auto walk = [&](std::size_t& count) {
+        for (const Chunk& c : chunks) {
+            // (a copy per pass: a new buffer, so no parse is kept from the pass before -- cold, as Compare3 measures)
+            const std::vector<std::uint8_t> copy = c.bytes;
+            for (std::size_t at = 0; at < copy.size();) {
+                const sl::Instruction i = AT(copy.data(), copy.size(), c.base, c.base + at);
+                at += i.length ? i.length : 1;
+                ++count;
+            }
+        }
+    };
+    if (mode == "dump") {   // every instruction as read, one per line: to compare two builds' output
+        const char* dump = std::getenv("X86PROF_DUMP");
+        std::FILE* out = dump != nullptr ? std::fopen(dump, "wb") : nullptr;
+        if (out == nullptr) { std::fprintf(stderr, "set X86PROF_DUMP to the output file\n"); return 2; }
+        std::size_t n = 0;
+        for (const Chunk& c : chunks)
+            for (std::size_t at = 0; at < c.bytes.size();) {
+                const sl::Instruction i = reader.at(c.bytes.data(), c.bytes.size(), c.base, c.base + at);
+                std::fprintf(out, "%llx %zu %s %s %d %s%llx\n", (unsigned long long)i.address, i.length, i.mnemonic.c_str(), i.operands.c_str(),
+                             static_cast<int>(i.flow), i.target ? "" : "-", (unsigned long long)i.target.value_or(0));
+                at += i.length ? i.length : 1;
+                ++n;
+            }
+        std::fclose(out);
+        std::printf("%zu instructions written\n", n);
+        return 0;
+    }
+    std::size_t warm = 0;
+    walk(warm);
+
+    SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
+    SymInitialize(GetCurrentProcess(), nullptr, TRUE);
+    HANDLE self = nullptr;
+    DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &self, 0, FALSE, DUPLICATE_SAME_ACCESS);
+    Sampler sampler;
+    const bool profile = std::getenv("X86PROF_NOSAMPLE") == nullptr;
+    std::vector<double> times;
+    std::size_t count = 0;
+    for (int run = 0; run < 5; ++run) {
+        if (run == 4 && profile) sampler.start(self);
+        count = 0;
+        const auto t0 = std::chrono::steady_clock::now();
+        walk(count);
+        times.push_back(std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+    }
+    if (profile) sampler.finish();
+    std::vector<double> sorted = times;
+    std::sort(sorted.begin(), sorted.end());
+    const double median = sorted[2];
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+    std::printf("%d-bit %s: %zu bytes, %zu instructions, median %.4f s = %.2f M insn/s (min %.4f max %.4f; the last run sampled)\n", bits, mode.c_str(), total,
+                count, median, count / median / 1e6, sorted.front(), sorted.back());
+    if (!profile) return 0;
+
+    std::unordered_map<DWORD64, std::string> names;
+    std::map<std::string, std::size_t> self_hits, incl_hits;
+    for (std::size_t k = 0; k < sampler.taken; ++k) {
+        const DWORD64* st = &sampler.frames[k * Sampler::kDepth];
+        if (sampler.depths[k] == 0) continue;
+        ++self_hits[name_of(st[0], names)];
+        std::set<std::string> seen;
+        for (std::size_t d = 0; d < sampler.depths[k]; ++d) seen.insert(name_of(st[d], names));
+        for (const std::string& n : seen) ++incl_hits[n];
+    }
+    auto print = [&](const char* title, const std::map<std::string, std::size_t>& hits) {
+        std::vector<std::pair<std::size_t, std::string>> v;
+        for (const auto& [n, c] : hits) v.emplace_back(c, n);
+        std::sort(v.rbegin(), v.rend());
+        std::printf("\n%s (%zu samples)\n", title, sampler.taken);
+        for (std::size_t i = 0; i < v.size() && i < 45; ++i)
+            std::printf("  %5.1f%%  %s\n", 100.0 * v[i].first / sampler.taken, v[i].second.substr(0, 150).c_str());
+    };
+    print("exclusive", self_hits);
+    print("inclusive", incl_hits);
+}

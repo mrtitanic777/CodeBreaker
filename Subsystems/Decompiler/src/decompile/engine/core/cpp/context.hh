@@ -111,7 +111,9 @@ private:
   Translate *translate;			///< The parent instruction parser
   parse_state parsestate;		///< Overall state of the parse
   AddrSpace *const_space;		///< Address space for constants
-  uint1 buf[MAX_INSTRUCTION_LEN];	///< Buffer of bytes in the instruction stream
+  /// Buffer of bytes in the instruction stream, and 8 zero bytes after them: a decision reads a token that starts in the bytes
+  /// loaded and may end past them (deterministically zero, where it read whatever followed the buffer)
+  uint1 buf[MAX_INSTRUCTION_LEN + 8] = {};
   uintm *context;			///< Pointer to local context
   int4 contextsize;			///< Number of entries in local context array
   ContextCache *contcache;   		///< Interface for getting/setting context
@@ -138,6 +140,7 @@ public:
   void setCalladdr(const Address &ad) { calladdr = ad; }		///< Set the address of the call being overridden
   void addCommit(TripleSymbol *sym,int4 num,uintm mask,bool flow,ConstructState *point);	///< Add a formal SLEIGH context change command
   void clearCommits(void) { contextcommit.clear(); }			///< Clear all context commits
+  bool hasCommits(void) const { return !contextcommit.empty(); }	///< Whether the instruction slates any context change
   void applyCommits(void);						///< Apply any pending commits to the context cache
   const Address &getAddr(void) const { return addr; }			///< Get the starting address of the current instruction
   const Address &getNaddr(void) const { return naddr; }			///< Get the address of the next instruction

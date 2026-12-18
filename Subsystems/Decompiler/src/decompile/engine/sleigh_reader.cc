@@ -6,6 +6,7 @@
 #include <array>
 #include <unordered_map>
 #include <mutex>
+#include <cstring>
 #include <sstream>
 #include <stdexcept>
 
@@ -46,6 +47,10 @@ private:
 class Text : public ghidra::AssemblyEmit {
 public:
     void dump(const ghidra::Address&, const std::string& mnem, const std::string& body) override {
+        mnemonic = mnem;
+        operands = body;
+    }
+    void dumpView(const ghidra::Address&, std::string_view mnem, std::string_view body) override {
         mnemonic = mnem;
         operands = body;
     }
@@ -152,6 +157,7 @@ class Translator : public ghidra::Sleigh {
 public:
     Translator(ghidra::LoadImage* loader, ghidra::ContextDatabase* context) : ghidra::Sleigh(loader, context) {}
     ghidra::ParserContext* parsed(const ghidra::Address& addr) const { return obtainContext(addr, ghidra::ParserContext::pcode); }
+    ghidra::ParserContext* disassembled(const ghidra::Address& addr) const { return obtainContext(addr, ghidra::ParserContext::disassembly); }
 };
 
 // The token field an operand reads, when it is one: a field used as an operand is its defining expression (a value symbol of its
@@ -258,6 +264,28 @@ MemoryParts memory_parts(const std::string& text) {
     return m;
 }
 
+// Whether a constructor's own p-code can take control anywhere: a branch, call or return, or a section of another instruction (a
+// crossbuild, a delay slot). One with no p-code at all counts as one that may: the full path says what that is.
+bool may_leave(const ghidra::Constructor* ct) {
+    const ghidra::ConstructTpl* t = ct->getTempl();
+    if (t == nullptr || t->delaySlot() > 0 || ct->getNumSections() > 0) return true;
+    for (const ghidra::OpTpl* op : t->getOpvec()) {
+        switch (op->getOpcode()) {
+            case ghidra::CPUI_BRANCH:
+            case ghidra::CPUI_CBRANCH:
+            case ghidra::CPUI_BRANCHIND:
+            case ghidra::CPUI_CALL:
+            case ghidra::CPUI_CALLIND:
+            case ghidra::CPUI_RETURN:
+            case ghidra::CPUI_PTRADD:     // (a crossbuild)
+            case ghidra::CPUI_INDIRECT:   // (a delay slot)
+                return true;
+            default: break;
+        }
+    }
+    return false;
+}
+
 void initialize_once() {
     static std::once_flag once;
     std::call_once(once, [] {
@@ -270,16 +298,37 @@ void initialize_once() {
 
 struct Reader::Impl {
     mutable Window window;
-    // at(): the bytes each kept parse was made from (an instruction is at most 16 bytes), so a parse is used again only for the same
-    // bytes -- a new image in a recycled buffer at the same place must not get the old image's parses
-    std::unordered_map<std::uint64_t, std::array<std::uint8_t, 16>> parsed;
-    const std::uint8_t* seen_code = nullptr;   // and the buffer they were made in (another buffer: none of them is kept)
+    // at(): the buffer the kept parses were made in (another buffer: none of them is kept; and a parse made from other bytes than
+    // the buffer holds now -- a new image in a recycled buffer at the same place -- is not used again: Sleigh::staleParse)
+    const std::uint8_t* seen_code = nullptr;
     std::size_t seen_size = 0;
     std::uint64_t seen_base = 0;
     ghidra::ContextInternal context;
     std::unique_ptr<Translator> trans;
     ghidra::DocumentStorage store;
     mutable std::mutex lock;   // (a translator keeps state between instructions: one read at a time)
+    std::vector<std::vector<std::int8_t>> leaves;   // may_leave, kept per constructor: by its table's id and its own (-1: not yet known)
+
+    // Whether the instruction parsed at `walker` falls through with no p-code made: no constructor of its parse tree can take control
+    // anywhere (most instructions: making their p-code to find that out was a third of a disassembler's time).
+    bool falls_through(ghidra::ParserWalker& walker) {
+        const ghidra::Constructor* ct = walker.getConstructor();
+        const std::size_t table = ct->getParent()->getId(), id = ct->getId();
+        if (table >= leaves.size()) leaves.resize(table + 1);
+        std::vector<std::int8_t>& row = leaves[table];
+        if (id >= row.size()) row.resize(static_cast<std::size_t>(ct->getParent()->getNumConstructors()), -1);
+        if (row[id] < 0) row[id] = may_leave(ct) ? 1 : 0;
+        if (row[id] != 0) return false;
+        for (ghidra::int4 i = 0; i < ct->getNumOperands(); ++i) {
+            const ghidra::TripleSymbol* sym = ct->getOperand(i)->getDefiningSymbol();
+            if (sym == nullptr || sym->getType() != ghidra::SleighSymbol::subtable_symbol) continue;
+            walker.pushOperand(i);
+            const bool through = falls_through(walker);
+            walker.popOperand();
+            if (!through) return false;
+        }
+        return true;
+    }
 };
 
 Reader::Reader(const std::filesystem::path& sla, const std::vector<std::pair<std::string, int>>& context) : impl_(std::make_unique<Impl>()) {
@@ -305,13 +354,12 @@ Reader::Reader(const std::filesystem::path& sla, const std::vector<std::pair<std
 
 Reader::~Reader() = default;
 
-Instruction Reader::at(const std::uint8_t* code, std::size_t size, std::uint64_t base, std::uint64_t address) const {
+Instruction Reader::at(const std::uint8_t* code, std::size_t size, std::uint64_t base, std::uint64_t address, Part part) const {
     std::lock_guard hold(impl_->lock);
     const std::uint64_t unit = static_cast<std::uint64_t>(impl_->trans->getDefaultCodeSpace()->getWordSize());
     impl_->window.set(code, size, base * unit);   // (the translator's addresses are bytes, in a word-addressed space too)
     if (impl_->seen_code != code || impl_->seen_size != size || impl_->seen_base != base) {
         impl_->trans->forgetParses();
-        impl_->parsed.clear();
         impl_->seen_code = code, impl_->seen_size = size, impl_->seen_base = base;
     }
     ghidra::AddrSpace* space = impl_->trans->getDefaultCodeSpace();
@@ -319,20 +367,30 @@ Instruction Reader::at(const std::uint8_t* code, std::size_t size, std::uint64_t
     ins.address = address;
     const std::uint64_t at = (address - base) * unit;
     if (address < base || at >= size) return ins;
-    std::array<std::uint8_t, 16> here{};
-    for (std::size_t k = 0; k < here.size() && at + k < size; ++k) here[k] = code[at + k];
-    if (const auto kept = impl_->parsed.find(address); kept != impl_->parsed.end() && kept->second != here) {
-        impl_->trans->forgetParses();   // (other bytes than the kept parse was made of)
-        impl_->parsed.clear();
-    }
-    impl_->parsed[address] = here;
+    std::array<std::uint8_t, ghidra::ParserContext::MAX_INSTRUCTION_LEN> here{};   // (as a parse loads them: zero past the end)
+    const std::size_t have = std::min<std::size_t>(here.size(), size - at);
+    std::memcpy(here.data(), code + at, have);
     Text text;
     try {
         const ghidra::Address addr(space, address * unit);
+        if (impl_->trans->staleParse(addr, here.data())) impl_->trans->forgetParses();   // (other bytes than the kept parse was made of)
+        if (part == Part::Length) {
+            ins.length = static_cast<std::size_t>(impl_->trans->instructionLength(addr));
+            return at + ins.length > size ? Instruction{address} : ins;
+        }
         ins.length = static_cast<std::size_t>(impl_->trans->printAssembly(text, addr));
-        ins.mnemonic = text.mnemonic;
-        ins.operands = text.operands;
+        ins.mnemonic = std::move(text.mnemonic);
+        ins.operands = std::move(text.operands);
         if (at + ins.length > size) return Instruction{address};
+        if (part == Part::Text) return ins;
+        // (what the p-code would say, without making it, when nothing in the instruction can take control: not when it changes the
+        // context for the instructions after it -- the p-code path applies that -- nor at an address the processor cannot start one)
+        if (ghidra::ParserContext* pos = impl_->trans->disassembled(addr);
+            !pos->hasCommits() && pos->getDelaySlot() == 0 && at % std::max<std::uint64_t>(impl_->trans->getAlignment(), 1) == 0) {
+            ghidra::ParserWalker walker(pos);
+            walker.baseState();
+            if (impl_->falls_through(walker)) return ins;
+        }
         FlowOf flow(address, address + ins.length / unit, unit);
         impl_->trans->oneInstruction(flow, addr);
         ins.flow = flow.result();
@@ -580,7 +638,6 @@ std::vector<Instruction> Reader::read(const std::uint8_t* code, std::size_t size
     const std::uint64_t unit = static_cast<std::uint64_t>(space->getWordSize());
     impl_->window.set(code, size, base * unit);
     impl_->trans->forgetParses();   // (other bytes may have been read at these addresses before)
-    impl_->parsed.clear();
     if (!context.empty() && size != 0) {
         try {
             for (const auto& [variable, value] : context) {

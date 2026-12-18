@@ -563,6 +563,16 @@ void Sleigh::reset(LoadImage *ld,ContextDatabase *c_db)
 }
 
 /// CodeBreaker: the reader and the assembler read new bytes at addresses already read, so the parses kept for them are dropped.
+/// CodeBreaker: a kept parse holds the bytes it was made from; the caller's bytes at the address now are \e bytes (as many as
+/// a parse loads, ParserContext::MAX_INSTRUCTION_LEN). An address with no parse kept has none that is stale.
+bool Sleigh::staleParse(const Address &addr,const uint1 *bytes) const
+
+{
+  ParserContext *pos = discache->getParserContext(addr);
+  return pos->getParserState() != ParserContext::uninitialized &&
+         memcmp(pos->getBuffer(),bytes,ParserContext::MAX_INSTRUCTION_LEN) != 0;
+}
+
 void Sleigh::forgetParses(void)
 
 {
@@ -674,6 +684,8 @@ void Sleigh::resolve(ParserContext &pos) const
 	pos.setDelaySlot(templ->delaySlot());
     }
   }
+  if (pos.getLength() > ParserContext::MAX_INSTRUCTION_LEN)	// (longer than the bytes loaded: its end was read from the padding)
+    throw BadDataError("Instruction is longer than " + to_string(ParserContext::MAX_INSTRUCTION_LEN) + " bytes");
   pos.setNaddr(pos.getAddr()+pos.getLength());	// Update Naddr to pointer after instruction
   pos.setParserState(ParserContext::disassembly);
 }
@@ -736,6 +748,21 @@ int4 Sleigh::instructionLength(const Address &baseaddr) const
   return pos->getLength();
 }
 
+/// CodeBreaker: a stream buffer that appends to a string kept between instructions (a stringstream's str() copies it out)
+class AppendBuf : public std::streambuf {
+public:
+  string text;		///< What was written since it was last emptied
+protected:
+  int_type overflow(int_type c) override {
+    if (!traits_type::eq_int_type(c,traits_type::eof())) text.push_back(traits_type::to_char_type(c));
+    return traits_type::not_eof(c);
+  }
+  std::streamsize xsputn(const char *s,std::streamsize n) override {
+    text.append(s,(size_t)n);
+    return n;
+  }
+};
+
 int4 Sleigh::printAssembly(AssemblyEmit &emit,const Address &baseaddr) const
 
 {
@@ -746,11 +773,21 @@ int4 Sleigh::printAssembly(AssemblyEmit &emit,const Address &baseaddr) const
   walker.baseState();
   
   Constructor *ct = walker.getConstructor();
-  ostringstream mons;
+  // (two streams per thread, emptied for each instruction: making two for every instruction was a tenth of a disassembler's time)
+  static thread_local AppendBuf mtext, btext;
+  static thread_local ostream mons(&mtext), body(&btext);
+  for (ostream *s : { &mons, &body }) {
+    s->clear();
+    s->flags(std::ios_base::skipws | std::ios_base::dec);
+    s->fill(' ');
+    s->precision(6);
+    s->width(0);
+  }
+  mtext.text.clear();
+  btext.text.clear();
   ct->printMnemonic(mons,walker);
-  ostringstream body;
   ct->printBody(body,walker);
-  emit.dump(baseaddr,mons.str(),body.str());
+  emit.dumpView(baseaddr,mtext.text,btext.text);
   sz = pos->getLength();
   return sz;
 }

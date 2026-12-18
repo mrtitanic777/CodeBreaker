@@ -16,8 +16,29 @@
 #include "decompile/engine/core/cpp/slghsymbol.hh"
 #include "decompile/engine/core/cpp/sleighbase.hh"
 #include <cmath>
+#include <cstring>
 
 namespace ghidra {
+
+/// \brief Write \e prefix and \e val in hex, as `s << prefix << hex << val` writes it, and leave the stream in hex as that does
+///
+/// (CodeBreaker: without the stream's number formatting, which was a tenth of a disassembler's time.) Characters go out through
+/// the stream's buffer: the print routines set no field width.
+static void printHex(ostream &s,const char *prefix,uintb val)
+
+{
+  char text[24];
+  char *end = text + sizeof(text);
+  char *p = end;
+  do {
+    *--p = "0123456789abcdef"[val & 15];
+    val >>= 4;
+  } while(val != 0);
+  std::streambuf &out(*s.rdbuf());	// (straight to the buffer: the stream's state is good, and a sentry for each piece cost more than the piece)
+  out.sputn(prefix,strlen(prefix));
+  out.sputn(p,end-p);
+  s.setf(std::ios_base::hex,std::ios_base::basefield);
+}
 
 using std::log;
 
@@ -516,9 +537,9 @@ void ValueSymbol::print(ostream &s,ParserWalker &walker) const
 {
   intb val = patval->getValue(walker);
   if (val >= 0)
-    s << "0x" << hex << val;
+    printHex(s,"0x",(uintb)val);
   else
-    s << "-0x" << hex << -val;
+    printHex(s,"-0x",(uintb)0-(uintb)val);
 }
 
 void ValueSymbol::encode(Encoder &encoder) const
@@ -595,9 +616,9 @@ void ValueMapSymbol::print(ostream &s,ParserWalker &walker) const
   // ind is already checked to be in range by the resolve routine
   intb val = valuetable[ind];
   if (val >= 0)
-    s << "0x" << hex << val;
+    printHex(s,"0x",(uintb)val);
   else
-    s << "-0x" << hex << -val;
+    printHex(s,"-0x",(uintb)0-(uintb)val);
 }
 
 void ValueMapSymbol::encode(Encoder &encoder) const
@@ -675,7 +696,7 @@ void NameSymbol::print(ostream &s,ParserWalker &walker) const
 {
   uint4 ind = (uint4)patval->getValue(walker);
   // ind is already checked to be in range by the resolve routine
-  s << nametable[ind];
+  s.rdbuf()->sputn(nametable[ind].data(),nametable[ind].size());
 }
 
 void NameSymbol::encode(Encoder &encoder) const
@@ -918,7 +939,8 @@ void VarnodeListSymbol::print(ostream &s,ParserWalker &walker) const
   uint4 ind = (uint4)patval->getValue(walker);
   if (ind >= varnode_table.size())
     throw SleighError("Value out of range for varnode table");
-  s << varnode_table[ind]->getName();
+  const string &name(varnode_table[ind]->getName());
+  s.rdbuf()->sputn(name.data(),name.size());
 }
 
 void VarnodeListSymbol::encode(Encoder &encoder) const
@@ -1055,9 +1077,9 @@ void OperandSymbol::print(ostream &s,ParserWalker &walker) const
   else {
     intb val = defexp->getValue(walker);
     if (val >= 0)
-      s << "0x" << hex << val;
+      printHex(s,"0x",(uintb)val);
     else
-      s << "-0x" << hex << -val;
+      printHex(s,"-0x",(uintb)0-(uintb)val);
   }
   walker.popOperand();
 }
@@ -1171,7 +1193,7 @@ void StartSymbol::print(ostream &s,ParserWalker &walker) const
 
 {
   intb val = (intb) walker.getAddr().getOffset();
-  s << "0x" << hex << val;
+  printHex(s,"0x",(uintb)val);
 }
 
 void StartSymbol::encode(Encoder &encoder) const
@@ -1236,7 +1258,7 @@ void EndSymbol::print(ostream &s,ParserWalker &walker) const
 
 {
   intb val = (intb) walker.getNaddr().getOffset();
-  s << "0x" << hex << val;
+  printHex(s,"0x",(uintb)val);
 }
 
 void EndSymbol::encode(Encoder &encoder) const
@@ -1301,7 +1323,7 @@ void Next2Symbol::print(ostream &s,ParserWalker &walker) const
 
 {
   intb val = (intb) walker.getN2addr().getOffset();
-  s << "0x" << hex << val;
+  printHex(s,"0x",(uintb)val);
 }
 
 void Next2Symbol::encode(Encoder &encoder) const
@@ -1358,7 +1380,7 @@ void FlowDestSymbol::print(ostream &s,ParserWalker &walker) const
 
 {
   intb val = (intb) walker.getDestAddr().getOffset();
-  s << "0x" << hex << val;
+  printHex(s,"0x",(uintb)val);
 }
 
 FlowRefSymbol::FlowRefSymbol(const string &nm,AddrSpace *cspc) : SpecificSymbol(nm)
@@ -1390,7 +1412,7 @@ void FlowRefSymbol::print(ostream &s,ParserWalker &walker) const
 
 {
   intb val = (intb) walker.getRefAddr().getOffset();
-  s << "0x" << hex << val;
+  printHex(s,"0x",(uintb)val);
 }
 
 Constructor::Constructor(void)
@@ -1514,7 +1536,7 @@ void Constructor::print(ostream &s,ParserWalker &walker) const
       operands[index]->print(s,walker);
     }
     else
-      s << *piter;
+      s.rdbuf()->sputn(piter->data(),piter->size());
   }
 }
 
@@ -1537,7 +1559,7 @@ void Constructor::printMnemonic(ostream &s,ParserWalker &walker) const
       operands[index]->print(s,walker);
     }
     else
-      s << printpiece[i];
+      s.rdbuf()->sputn(printpiece[i].data(),printpiece[i].size());
   }
 }
 
@@ -1560,7 +1582,7 @@ void Constructor::printBody(ostream &s,ParserWalker &walker) const
       operands[index]->print(s,walker);
     }
     else
-      s << printpiece[i];
+      s.rdbuf()->sputn(printpiece[i].data(),printpiece[i].size());
   }
 }
 

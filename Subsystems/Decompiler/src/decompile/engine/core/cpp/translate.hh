@@ -23,6 +23,7 @@
 
 #include "decompile/engine/core/cpp/pcoderaw.hh"
 #include "decompile/engine/core/cpp/float.hh"
+#include <string_view>
 
 namespace ghidra {
 
@@ -131,6 +132,12 @@ public:
   /// \param mnem is the decoded instruction mnemonic
   /// \param body is the decode body (or operands) of the instruction
   virtual void dump(const Address &addr,const string &mnem,const string &body)=0;
+
+  /// \brief The disassembly strings as views (CodeBreaker: printAssembly calls this; an emitter that keeps the strings takes
+  /// them without the two copies dump()'s strings cost). By default, dump() with the strings.
+  virtual void dumpView(const Address &addr,std::string_view mnem,std::string_view body) {
+    dump(addr,string(mnem),string(body));
+  }
 };
 
 /// \brief Abstract class for converting native constants to addresses

@@ -176,6 +176,53 @@ On 2026-11-30 the floating-point operations were changed to do the operation fir
 the result is a NaN, in a function of its own kept out of line. The results are the same bits as before on 16 million cases with
 MSVC, clang-cl and GCC. The ARM, PowerPC and SH-4 emulator tests take 30.4 s against 30.3 s with the earlier code.
 
+## The disassembler against Zydis (the speed program, from 2026-12-18)
+
+The goal: CodeBreaker's x86 reader faster than Zydis, as accurate, and reading every newer instruction set. The comparison it starts
+from is `work/zydis-compare/REPORT.md` (Zydis 5.0, Capstone 5.0.7 and the SLEIGH reader on 11 million real instructions); it is
+measured with that folder's `Compare3.exe --bench`, and the reader alone with `x86prof` (below).
+
+**Where `Reader::at()` spent its time** (64-bit, 2 MB of ntdll, ucrtbase and D3DCompiler_47; a sampling profile): text 54% -- two
+`ostringstream`s made for every instruction, and the hex and names written through the stream's formatting; the p-code made only to
+find how control leaves the instruction 31%; decoding (`Sleigh::resolve`, the decision tree) 21%; heap traffic about 25% across them,
+a map insert per instruction among it.
+
+**Done (round 1):** the streams are made once per thread; an instruction whose parse tree has no constructor whose p-code can take
+control falls through without its p-code being made (most instructions; anything that could differ -- a context change for the
+instructions after it, a delay slot, a constructor with no p-code, an unaligned address -- still makes it); hex and names go straight
+to the stream's buffer; the text is written to a string kept per thread and reaches the reader as views (one copy, not three); the per-instruction map of the bytes each parse
+was made from is gone (a parse keeps its bytes: `Sleigh::staleParse`). `Reader::at` also takes a `Part`: `Text` (no flow) and
+`Length` (the length alone, for a sweep). Output is the same on 1.39 million instructions (`x86prof dump`, before and after).
+
+| | before | after |
+|---|---:|---:|
+| 64-bit, `at()` | 0.66 M insn/s | 1.93-1.98 M insn/s (3.0x) |
+| 32-bit, `at()` | 0.68-0.71 M insn/s | 2.41-2.62 M insn/s (3.6x) |
+
+(A and B run alternately on the same machine; other sessions' builds make any one run noisy, so the pairs are what to compare.)
+Zydis, for the same work (decode and text): 6.2-9.4 M insn/s; decode alone 14-23 M insn/s.
+
+A bug found on the way: an instruction longer than the 16 bytes a parse loads (`67` x13 then `68` and an imm32) took its last bytes
+from whatever memory followed the parse's buffer, so the same bytes read differently from run to run. The buffer now has 8 zero bytes
+after it (a decision may read a token that starts in the instruction and ends past it), and an instruction longer than 16 bytes is
+refused, as Zydis and Capstone refuse it.
+
+**Next, by expected gain:**
+
+1. **A decoder generated from the description.** What is left is mostly SLEIGH interpreting its decision trees, pattern blocks and
+   print pieces for every instruction (about half of `at()` now). Generating C++ from the `.sla` -- each table's decision tree as a
+   switch, each constructor's pattern as masks and its print pieces as appends -- removes the interpretation and keeps the one
+   description. This is the path to Zydis's speed; p-code stays the interpreted path, made only when asked for.
+2. **The accuracy defects** of the report's section 2 (the 15-byte limit, VEX.vvvv, VEX.L ignored for scalars, register-only
+   forms, MOV DRn in 64-bit, CLWB, GF2P8MULB, mandatory prefixes), with Zydis as the test oracle in place of Capstone.
+3. **The missing instruction sets**: XOP, TBM, LWP, FMA4, Key Locker, AVX-VNNI-INT8/16, AVX-IFMA, AVX10.2, EVEX VNNI, AMX, APX.
+
+**The profiler.** `Tools/Scripts/src/speed/x86prof.cmd` builds `build\x86prof\x86prof.exe`: the reader compiled from source with
+symbols. `x86prof <32|64> <at|text|length|dump> <PE files>` reads their code sections (up to 2 MB), times five passes and samples
+the last -- a thread suspends the worker every 100 microseconds and walks its stack (no administrator rights or kernel tracing) --
+then prints the functions with the most samples, exclusive and inclusive. `dump` (with `X86PROF_DUMP=<file>`) writes every
+instruction as read, to compare two builds; compiled with `X86PROF_BASE` it calls `at()` without a `Part`, for an older reader.
+
 ## Open opportunities
 
 By expected gain, from the last profile of the 32-bit judge:

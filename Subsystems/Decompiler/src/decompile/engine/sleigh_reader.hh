@@ -163,7 +163,10 @@ public:
                                   const std::vector<std::pair<std::string, int>>& context) const;
     // The one instruction at `address` of the `size` bytes at `code` (the first at `base`), as read() reads it. Reading again in
     // the same bytes keeps the translator's parses (a decoder following code calls this for every instruction of one image).
-    Instruction at(const std::uint8_t* code, std::size_t size, std::uint64_t base, std::uint64_t address) const;
+    // `part`: how much of it to read -- All (length, text, flow and target), Text (no flow: the p-code is not made), Length (the
+    // length alone: a sweep that only steps from instruction to instruction).
+    enum class Part { All, Text, Length };
+    Instruction at(const std::uint8_t* code, std::size_t size, std::uint64_t base, std::uint64_t address, Part part = Part::All) const;
     // The smallest step the processor's instructions take (its alignment), in bytes.
     std::size_t alignment() const;
     // Whether what an instruction sets in the context for the instructions after it (ARM's BLX switching the target to Thumb, a
