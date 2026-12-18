@@ -1,16 +1,23 @@
 {
   "name": "Formats.Consoles",
-  "kind": "lib",
+  "kind": "dll",
   "layer": "driver",
-  "prefix": "",
-  "description": "Cartridges, discs and executables of the game consoles and home computers, from the Atari 2600 to the PS5's neighbours: one reader each, and the consoles' function-ID tables.",
+  "prefix": "CbFormatsConsoles_",
+  "description": "The consoles driver: Formats.Consoles.dll opens console programs through Core (the NES and the Game Boy so far; each console an adapter from its reader), with where the program sits in the CPU's address space and its entry points; its readers (every cartridge, disc and console executable reader, the NID tables) are also the migrated C++ readers the rest of CodeBreaker calls.",
   "dependencies": [
+    "Core.dll",
+    "Platform.dll",
     "Formats.lib",
     "Runtime.lib",
     "Core.Base.lib",
     "Core.Knowledge.lib"
   ],
-  "exports": [],
+  "exports": [
+    {
+      "name": "CbFormatsConsoles_DriverEntry",
+      "ordinal": 1
+    }
+  ],
   "migrated": {
     "from": [
       "src/formats"

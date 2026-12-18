@@ -11,6 +11,7 @@
       "dependencies": [],
       "usedBy": [
         "Core.dll",
+        "Formats.Consoles.dll",
         "Formats.Windows.dll",
         "Formats.Xbox.dll",
         "CodeBreaker.lib"
@@ -97,7 +98,7 @@
         "Core.Store.lib",
         "Formats.lib",
         "Formats.Archives.lib",
-        "Formats.Consoles.lib",
+        "Formats.Consoles.dll",
         "Formats.Media.lib",
         "Formats.Platforms.lib",
         "Formats.Windows.dll",
@@ -153,6 +154,7 @@
         "Platform.dll"
       ],
       "usedBy": [
+        "Formats.Consoles.dll",
         "Formats.Windows.dll",
         "Formats.Xbox.dll",
         "CodeBreaker.lib"
@@ -273,7 +275,7 @@
         "Core.Store.lib",
         "Formats.lib",
         "Formats.Archives.lib",
-        "Formats.Consoles.lib",
+        "Formats.Consoles.dll",
         "Formats.Media.lib",
         "Formats.Platforms.lib",
         "Formats.Windows.dll",
@@ -357,7 +359,7 @@
         "Core.Store.lib",
         "Formats.lib",
         "Formats.Archives.lib",
-        "Formats.Consoles.lib",
+        "Formats.Consoles.dll",
         "Formats.Media.lib",
         "Formats.Windows.dll",
         "Formats.Xbox.dll",
@@ -439,7 +441,7 @@
       "usedBy": [
         "Core.Store.lib",
         "Formats.Archives.lib",
-        "Formats.Consoles.lib",
+        "Formats.Consoles.dll",
         "Formats.Media.lib",
         "Formats.Platforms.lib",
         "Formats.Windows.dll",
@@ -499,25 +501,32 @@
       "files": 25
     },
     {
-      "binary": "Formats.Consoles.lib",
+      "binary": "Formats.Consoles.dll",
       "folder": "Drivers/Formats.Consoles",
       "layer": "driver",
-      "kind": "lib",
-      "description": "Cartridges, discs and executables of the game consoles and home computers, from the Atari 2600 to the PS5's neighbours: one reader each, and the consoles' function-ID tables.",
+      "kind": "dll",
+      "description": "The consoles driver: Formats.Consoles.dll opens console programs through Core (the NES and the Game Boy so far; each console an adapter from its reader), with where the program sits in the CPU's address space and its entry points; its readers (every cartridge, disc and console executable reader, the NID tables) are also the migrated C++ readers the rest of CodeBreaker calls.",
       "dependencies": [
+        "Core.dll",
+        "Platform.dll",
         "Formats.lib",
         "Runtime.lib",
         "Core.Base.lib",
         "Core.Knowledge.lib"
       ],
       "usedBy": [],
-      "exports": [],
+      "exports": [
+        {
+          "name": "CbFormatsConsoles_DriverEntry",
+          "ordinal": 1
+        }
+      ],
       "migrated": {
         "from": [
           "src/formats"
         ]
       },
-      "files": 130
+      "files": 136
     },
     {
       "binary": "Formats.Media.lib",
@@ -1717,7 +1726,7 @@
   "totals": {
     "components": 51,
     "lines": 5708,
-    "exports": 44,
+    "exports": 45,
     "migratedComponents": 46
   }
 }
