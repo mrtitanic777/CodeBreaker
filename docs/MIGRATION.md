@@ -53,6 +53,28 @@ What every step also carries: the Platform calls it needs (files, mapping, modul
 (added once to `CbStatus.h`), the object types it owns (added once to `CbObjectTypes.h`), and the third-party code
 it wraps (moved unmodified to `ThirdParty/`).
 
+## Where the restructure ended (2026-12-18)
+
+The restructure is done; feature work resumes, starting with speed. What it left:
+
+- **Layout.** No double nesting; zero upward includes (measured); formats split per family, the decompiler per CPU
+  family, translation into L2 and the languages.
+- **Drivers are the DLLs, and Core is how a program reaches a file.** Five format drivers load beside the program:
+  `Formats.Windows.dll` (PE, NE), `Formats.Xbox.dll` (XEX), `Formats.Consoles.dll` (about 40 consoles' programs) serve
+  images; `Formats.Media.dll` (disc, disk and Xbox container images) and `Formats.Archives.dll` (cabinets, zips) serve
+  volumes (`CbDriver.h` version 3). `CodeBreaker.exe` opens, lists, extracts and disassembles through them.
+- **Processors and languages are subsystems, not drivers.** CodeBreaker has one disassembler (the Source subsystem's
+  processor table: SLEIGH descriptions, and x86's own reader) and one translator (L2); drivers and subsystems never
+  depend on each other, so programs reach both through the library SDK (`cb/disasm.h`, `cb/translate.h`, `cb/l2.h`),
+  a layer above them.
+- **The engine keeps calling the format readers in-process.** Routing its ~200 reader calls through Core's C interface
+  would lose what Core's records do not carry (forwarded exports; LE, W3 and DOS images) and copy every byte it reads,
+  against the speed the next stage is for. Core's interface grows when a public caller (the SDK, a shell) needs more,
+  never to route the engine through it.
+
+Steps 2 to 4 of the table below ended in that shape: `Formats.NE.dll` and `Formats.PE.dll` became
+`Formats.Windows.dll`, and the x86 decompiler stays the Decompiler subsystem.
+
 ## The map
 
 Where each `src/` folder goes. A folder that lists several components is split; "decided at its step" means its
