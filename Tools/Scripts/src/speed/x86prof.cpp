@@ -135,6 +135,9 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "x86prof <32|64> <at|text|length|none> <file>...\n");
         return 2;
     }
+    // (a busy machine's other work must not decide the numbers: this process and its thread before others)
+    SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS);
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
     const int bits = std::atoi(argv[1]);
     const std::string mode = argv[2];
     std::vector<Chunk> chunks;
@@ -154,9 +157,12 @@ int main(int argc, char** argv) {
 #define AT(code, size, base, address) reader.at(code, size, base, address, part)
 #endif
 
+    const bool warm_passes = std::getenv("X86PROF_WARM") != nullptr;
     auto walk = [&](std::size_t& count) {
 #ifndef X86PROF_BASE
-        reader.drop_kept();   // (each pass reads cold: what the reader keeps of a pass before would make it a measure of remembering)
+        // (each pass reads cold: what the reader keeps of a pass before would make it a measure of remembering; X86PROF_WARM=1
+        // keeps it, to measure answering from it)
+        if (!warm_passes) reader.drop_kept();
 #endif
         for (const Chunk& c : chunks) {
             // (a copy per pass: a new buffer, so no parse is kept from the pass before -- cold, as Compare3 measures)

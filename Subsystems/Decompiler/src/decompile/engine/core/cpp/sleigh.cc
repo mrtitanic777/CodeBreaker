@@ -639,6 +639,12 @@ ParserContext *Sleigh::obtainContext(const Address &addr,ParserContext::parse_st
 void Sleigh::resolve(ParserContext &pos) const
 
 {
+  resolveQuietly(pos,false);
+}
+
+bool Sleigh::resolveQuietly(ParserContext &pos,bool quiet) const
+
+{
   loader->loadFill(pos.getBuffer(),16,pos.getAddr());
   pos.clearReach();
   ParserWalkerChange walker(&pos);
@@ -651,7 +657,8 @@ void Sleigh::resolve(ParserContext &pos) const
   walker.setOffset(0);		// Initial offset
   pos.clearCommits();		// Clear any old context commits
   pos.loadContext();		// Get context for current address
-  ct = root->resolve(walker);	// Base constructor
+  ct = quiet ? root->resolveOrNull(walker) : root->resolve(walker);	// Base constructor
+  if (ct == (Constructor *)0) return false;
   walker.setConstructor(ct);
   ct->applyContext(walker);
   while(walker.isState()) {
@@ -665,7 +672,12 @@ void Sleigh::resolve(ParserContext &pos) const
       walker.setOffset(off);
       TripleSymbol *tsym = sym->getDefiningSymbol();
       if (tsym != (TripleSymbol *)0) {
-	subct = tsym->resolve(walker);
+	if (quiet && tsym->getType() == SleighSymbol::subtable_symbol) {
+	  subct = static_cast<SubtableSymbol *>(tsym)->resolveOrNull(walker);
+	  if (subct == (Constructor *)0) return false;
+	}
+	else
+	  subct = tsym->resolve(walker);
 	if (subct != (Constructor *)0) {
 	  walker.setConstructor(subct);
 	  subct->applyContext(walker);
@@ -685,10 +697,21 @@ void Sleigh::resolve(ParserContext &pos) const
 	pos.setDelaySlot(templ->delaySlot());
     }
   }
-  if (pos.getLength() > ParserContext::MAX_INSTRUCTION_LEN)	// (longer than the bytes loaded: its end was read from the padding)
+  if (pos.getLength() > ParserContext::MAX_INSTRUCTION_LEN) {	// (longer than the bytes loaded: its end was read from the padding)
+    if (quiet) return false;
     throw BadDataError("Instruction is longer than " + to_string(ParserContext::MAX_INSTRUCTION_LEN) + " bytes");
+  }
   pos.setNaddr(pos.getAddr()+pos.getLength());	// Update Naddr to pointer after instruction
   pos.setParserState(ParserContext::disassembly);
+  return true;
+}
+
+bool Sleigh::parses(const Address &addr) const
+
+{
+  ParserContext *pos = discache->getParserContext(addr);
+  if (pos->getParserState() != ParserContext::uninitialized) return true;
+  return resolveQuietly(*pos,true);
 }
 
 /// Resolve handle templates for the given parse tree, assuming Constructors

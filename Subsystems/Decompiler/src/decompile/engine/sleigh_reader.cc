@@ -585,6 +585,7 @@ Instruction Reader::at(const std::uint8_t* code, std::size_t size, std::uint64_t
             return ins;
         }
         if (impl_->trans->staleParse(addr, here.data())) impl_->trans->forgetParses();   // (other bytes than the kept parse was made of)
+        if (!impl_->trans->parses(addr)) return Instruction{address};   // (no instruction: found without the exception it costs)
         if (part == Part::Length) {
             ins.length = static_cast<std::size_t>(impl_->trans->instructionLength(addr));
             return at + ins.length > size ? Instruction{address} : ins;

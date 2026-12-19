@@ -2385,6 +2385,21 @@ Constructor *DecisionNode::resolve(ParserWalker &walker) const
   return children[val]->resolve(walker);
 }
 
+Constructor *DecisionNode::resolveOrNull(ParserWalker &walker) const
+
+{
+  const DecisionNode *node = this;
+  while(node->bitsize != 0) {
+    const uintm val = node->contextdecision ? walker.getContextBits(node->startbit,node->bitsize)
+                                            : walker.getInstructionBits(node->startbit,node->bitsize);
+    node = node->children[val];
+  }
+  for(const auto &entry : node->list)
+    if (entry.first->isMatch(walker))
+      return entry.second;
+  return (Constructor *)0;
+}
+
 void DecisionNode::collectPatterns(vector<pair<const DisjointPattern *,const Constructor *> > &out) const
 
 {

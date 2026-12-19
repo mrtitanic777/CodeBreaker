@@ -580,6 +580,7 @@ public:
   DecisionNode(DecisionNode *p);
   ~DecisionNode(void);
   Constructor *resolve(ParserWalker &walker) const;
+  Constructor *resolveOrNull(ParserWalker &walker) const;	///< As resolve, null where it throws (CodeBreaker: a throw costs more than a parse)
   void addConstructorPair(const DisjointPattern *pat,Constructor *ct);
   void collectPatterns(vector<pair<const DisjointPattern *,const Constructor *> > &out) const;	// (every pattern of every leaf, for the assembler)
   void split(DecisionProperties &props);
@@ -607,6 +608,7 @@ public:
   void collectPatterns(vector<pair<const DisjointPattern *,const Constructor *> > &out) const { if (decisiontree != (DecisionNode *)0) decisiontree->collectPatterns(out); }	// (for the assembler)
   Constructor *getConstructor(uintm id) const { return construct[id]; }
   virtual Constructor *resolve(ParserWalker &walker) { return decisiontree->resolve(walker); }
+  Constructor *resolveOrNull(ParserWalker &walker) { return decisiontree->resolveOrNull(walker); }	///< (CodeBreaker)
   virtual PatternExpression *getPatternExpression(void) const { throw SleighError("Cannot use subtable in expression"); }
   virtual void getFixedHandle(FixedHandle &hand,ParserWalker &walker) const {
     throw SleighError("Cannot use subtable in expression"); }

@@ -170,6 +170,12 @@ class Sleigh : public SleighBase {
 protected:
   ParserContext *obtainContext(const Address &addr,ParserContext::parse_state state) const;
   void resolve(ParserContext &pos) const;	///< Generate a parse tree suitable for disassembly
+  bool resolveQuietly(ParserContext &pos,bool quiet) const;	///< resolve; with \e quiet, false where a table has no constructor for the bytes (CodeBreaker)
+public:
+  /// CodeBreaker: whether the bytes at \e addr parse as an instruction, with no exception where no constructor matches them (one
+  /// costs more than the parse); a parse that does is kept, as obtainContext keeps it
+  bool parses(const Address &addr) const;
+protected:
   void resolveHandles(ParserContext &pos) const;	///< Prepare the parse tree for p-code generation
 public:
   Sleigh(LoadImage *ld,ContextDatabase *c_db);		///< Constructor
