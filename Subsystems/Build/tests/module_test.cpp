@@ -554,6 +554,7 @@ CB_TEST("build.module.loads_own_ds_before_says_the_caller_had_its_own_data_in_ds
 CB_TEST("build.module.reads_original_frame_sees_a_local_named_by_the_originals_frame_not_an_argument", [] {
     // (SUWIN's sub_2_819E: GetProcAddress's pointer called through the selector at entry_sp - 6 + 2, the original's [bp-2])
     CB_CHECK(reads_original_frame("  (*((code __far *)MK_FP(*(WORD *)(((BYTE *)codebreaker_entry_sp() + (int)0xfffa) + 2), pcVar2)))();"));
+    CB_CHECK(reads_original_frame("  (*((code __far *)MK_FP(*(uint2 *)(((uint1 *)codebreaker_entry_sp() + (int2)0xfffa) + 2), pcVar2)))();"));
     CB_CHECK(reads_original_frame("  x = *(int *)((BYTE *)codebreaker_entry_sp() + -0x2c);"));
     CB_CHECK(reads_original_frame("  p = (BYTE *)codebreaker_entry_sp() + iVar20 + -0x2a;"));
     CB_CHECK(!reads_original_frame("  x = *(int *)((BYTE *)codebreaker_entry_sp() + 2);"));            // (an argument)

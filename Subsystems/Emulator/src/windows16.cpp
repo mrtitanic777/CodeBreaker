@@ -1223,6 +1223,7 @@ private:
         ImportHit hit;
         if (const auto it = mod_->imports.find(slot); it != mod_->imports.end()) hit = it->second;
         else hit.slot = slot;
+        if (hit.api.empty() && slot == kProcSlot) hit.api = "GetProcAddress()";   // (the function a GetProcAddress of ours answered with)
         if (never_returns(hit.api) || (hit.api == "KERNEL.@102" && ((uc_.reg_read(r.eax) >> 8) & 0xFF) == 0x4C)) {   // (the program ends in it: what came after is no behaviour, and its arguments are no stack to unwind)
             hit.args_stack = std::vector<std::int64_t>();
             for (std::uint32_t k = 0; k < 12; ++k) hit.args_stack.push_back(word_at(uc_, kStackBase + ((spn + 4 + 2 * k) & 0xFFFF)));
@@ -1462,6 +1463,12 @@ Trace16 Runner::probe(const std::filesystem::path& path, const ProbeOptions& opt
         if (!res.pop && options.stub_ret) {      // not modelled: the result asked for
             res.ax = *options.stub_ret & 0xFFFF;
             res.dx = (*options.stub_ret >> 16) & 0xFFFF;
+        }
+        if (hit.api == "KERNEL.@50" && options.stub_ret.value_or(0) != 0) {
+            // GetProcAddress: a function that can be called, not the number itself. Both sides went off into nothing through the number, on every
+            // input that got that far, and SUWIN's 2:819E passed with a call of the wrong place in its C.
+            res.ax = kProcSlot;
+            res.dx = selector(kStackSlot + 1);
         }
         if (!res.pop) {   // remove the arguments, as the real function would
             std::optional<std::uint32_t> size;

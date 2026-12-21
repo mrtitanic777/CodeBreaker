@@ -146,6 +146,8 @@ void take_off(std::vector<std::int64_t>& pend, std::int64_t n) {
     while (n > 0 && !pend.empty()) {
         const std::int64_t last = pend.back();
         pend.pop_back();
+        // (a callee's one word of two pushed at once: SUWIN's 4:040E pushes a long and passes its low word, the high one a later call's argument)
+        if (last > n) pend.push_back(last - n);
         n -= last ? last : 2;
     }
 }
@@ -324,12 +326,16 @@ std::vector<Call> calls(const platforms::Decoder& decoder, ByteView image, unsig
     // Only a register the function never pops, and only where its own return is seen -- KEYBOARD's 9:0A16 ends in a jump to a tail that pops them --:
     // one it does is saved there, and counted it hid an argument the call lacks)
     std::int64_t prologue_pushes = 0;
+    const Insn* before = nullptr;
     const bool returns = std::any_of(ins.begin(), ins.end(), [](const Insn& x) { return x.is_ret || x.mnemonic == "ret" || x.mnemonic == "retf"; });
     for (const Insn& i : ins) {
         if (i.address >= prologue) break;
         const bool argument = returns && i.mnemonic == "push" && (i.op_str == "ds" || i.op_str == "si" || i.op_str == "di") &&
                               std::none_of(ins.begin(), ins.end(), [&](const Insn& x) { return x.mnemonic == "pop" && x.op_str == i.op_str; });
-        prologue_pushes = argument ? prologue_pushes + 2 : 0;
+        // (and `mov ax, ds / push ax`, a register given its value first: no room for a local)
+        const bool made = i.mnemonic == "push" && i.op_str == "ax" && before != nullptr && before->mnemonic == "mov" && before->op_str == "ax, ds";
+        prologue_pushes = argument || made ? prologue_pushes + 2 : i.op_str == "ax, ds" ? prologue_pushes : 0;
+        before = &i;
     }
     // (the instruction at `at` or, that one leaving the stack alone, a later one: the results stored before the cleanup, and the one jump to a
     // cleanup several calls share -- OpenWatcom does both, Microsoft C the second. Only for a callee that removes nothing itself)

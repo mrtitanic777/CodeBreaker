@@ -94,6 +94,19 @@ CB_TEST("verify.gate16.contract16.what_the_caller_takes_off", [] {
     }
 });
 
+// Kinds SUWIN has, each once a false alarm.
+CB_TEST("verify.gate16.contract16.arguments_pushed_and_removed_out_of_the_usual_place", [] {
+    // 4:040E: a long pushed whole, its low word GlobalSize's and its high one the next call's
+    CB_CHECK_EQ(calls_of("55" "8bec" "66ff7606" "9a000000e0" "52" "50" "9a100000e0" "5d" "cb", true), "[GlobalSize 0 2 -][GlobalAlloc 0 6 -]");
+    // 2:0C08: a far pointer whose segment is pushed at the prologue's end; and 4:455A rebuilt, the segment through AX
+    CB_CHECK_EQ(calls_of("55" "8bec" "1e" "68c874" "9a300000e0" "5d" "cb", true), "[two 0 4 -]");
+    CB_CHECK_EQ(calls_of("55" "8bec" "8cd8" "50" "68c874" "9a300000e0" "5d" "cb", true), "[two 0 4 -]");
+    // (a register the function restores was saved there: the call lacks a word)
+    CB_CHECK_EQ(calls_of("55" "8bec" "1e" "68c874" "9a300000e0" "1f" "5d" "cb", true), "[two 0 2 -]");
+    // 2:050C: the cleanup at the end of a jump, shared with another call
+    CB_CHECK_EQ(calls_of("55" "8bec" "6a01" "9a200000e0" "eb02" "9090" "83c402" "5d" "cb", true), "[none 2 2 -]");
+});
+
 CB_TEST("verify.gate16.contract16.calls_clamp_the_range_and_survive_an_empty_one", [] {
     platforms::DecoderSet decoders;
     const platforms::Decoder& cs = decoders.get(platforms::Arch::X86, 16, true);

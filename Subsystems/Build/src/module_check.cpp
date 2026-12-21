@@ -469,8 +469,10 @@ bool reads_original_frame(std::string_view text) {
         }
         const std::string_view sum = text.substr(at + kAnchor.size(), end - at - kAnchor.size());
         if (sum.find("+ -") != std::string_view::npos) return true;
-        for (std::size_t h = sum.find("(int)0x"); h != std::string_view::npos; h = sum.find("(int)0x", h + 1)) {
-            const std::string_view digits = sum.substr(h + 7, 5);   // (four digits, the first 8 or more: a negative word)
+        // (`(int2)` as the decompiler writes it, which is what the build judges; `(int)` once the text has the SDK's names)
+        for (std::size_t h = sum.find(")0x"); h != std::string_view::npos; h = sum.find(")0x", h + 1)) {
+            if (!sum.substr(0, h).ends_with("(int") && !sum.substr(0, h).ends_with("(int2")) continue;
+            const std::string_view digits = sum.substr(h + 3, 5);   // (four digits, the first 8 or more: a negative word)
             const auto hex = [](char ch) { return std::isxdigit(static_cast<unsigned char>(ch)) != 0; };
             if (digits.size() >= 4 && std::all_of(digits.begin(), digits.begin() + 4, hex) && (digits.size() == 4 || !hex(digits[4])) &&
                 std::string_view("89abcdefABCDEF").find(digits[0]) != std::string_view::npos)

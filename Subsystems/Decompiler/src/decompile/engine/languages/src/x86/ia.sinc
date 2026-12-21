@@ -2985,7 +2985,9 @@ with : lockprefx=0 {
 :CALLF callptr1632  is $(LONGMODE_OFF) & vexMode=0 & addrsize=1 & opsize=1 & byte=0x9a; callptr1632       { pushseg44(CS); build callptr1632; push44(&:4 inst_next); call callptr1632; }
 # CodeBreaker: the far pointer read where the instruction says -- its segment prefix, or SS for an
 # address made from BP (Mem16) -- not always DS: SETUPX's 22:3427 `lcall es:[16h]` read DS:16h.
-:CALLF Mem16        is vexMode=0 & addrsize=0 & opsize=0 & byte=0xff; Mem16 & reg_opcode=3 ... { local ptr:$(SIZE) = Mem16; local addrptr:$(SIZE) = segment(*:2 (ptr+2),*:2 ptr);
+# And read whole, as LES reads it: the segment read by itself, 2 past a segmented address, was no
+# local to the decompiler, and SUWIN's 2:819E called through a word of the stack nothing had set.
+:CALLF Mem16        is vexMode=0 & addrsize=0 & opsize=0 & byte=0xff; Mem16 & reg_opcode=3 ... { local whole:4 = *:4 Mem16; local seg:2 = whole(2); local addrptr:$(SIZE) = segment(seg,whole:2);
                                                                                                   push22(CS); push22(&:2 inst_next); call [addrptr]; }
 :CALLF addr32       is vexMode=0 & addrsize=1 & opsize=0 & byte=0xff; addr32 & reg_opcode=3 ... { local dest:4 = addr32; push42(CS); push42(&:2 inst_next); call [dest]; }
 @ifdef IA64

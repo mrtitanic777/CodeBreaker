@@ -65,6 +65,7 @@ inline constexpr std::uint32_t kImportStride = 0x10;        // the size of an im
 inline constexpr std::uint16_t kEntryAx = 0x7E57;           // AX as a function is entered: a function that sets no result hands it back
 inline constexpr std::uint16_t kNearReturn = 0xFFEE;        // where a near function entered by the tracer returns to
 inline constexpr std::uint16_t kFarReturn = 0xFFF0;         // the offset in the sentinel segment a far function returns to
+inline constexpr std::uint16_t kProcSlot = 0xFFC0;          // the function GetProcAddress answers with, in the sentinel segment
 inline constexpr std::uint32_t kLdtAddress = 0x1F00000;     // a recorded call's LDT
 inline constexpr std::uint32_t kScratchLdtAddress = 0x11000; // a run's own LDT: every index onto the scratch segment
 inline constexpr std::uint32_t kForeignBase = 0x2000000;    // the recorded segments' copies, a window each

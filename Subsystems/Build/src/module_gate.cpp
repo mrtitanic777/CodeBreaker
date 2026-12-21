@@ -37,6 +37,8 @@ std::map<std::string, std::string> gate_keys(const Services& services, const std
         }
     }
     const OrderedMap<std::string, std::string> texts = m.made.texts();
+    // (CB_C_FROM's text for a function is what is compiled: left out, a body tried by hand left its verdict to the decompiler's own C)
+    const std::optional<std::string> by_hand = env::get("CB_C_FROM");
     std::map<std::string, std::string> out;
     for (const std::string& n : names) {
         const std::string* text = texts.find(n);
@@ -52,6 +54,9 @@ std::map<std::string, std::string> gate_keys(const Services& services, const std
             if (const auto line = name_line.find(c); line != name_line.end()) deps.push_back(line->second);
         }
         std::sort(deps.begin(), deps.end());
+        if (by_hand && !by_hand->empty()) {
+            if (const stdfs::path file = stdfs::path(*by_hand) / (n + ".c"); stdfs::exists(file)) deps.push_back("by hand: " + fs::read_text(file));
+        }
         out[n] = base::cache::key({module_key, tools, header, n, text != nullptr ? *text : std::string(), deps});
     }
     return out;

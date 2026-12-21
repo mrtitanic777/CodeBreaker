@@ -608,8 +608,9 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             return gate_print(r, wide, data.size(), places_ours);
         };
 
+        bool looked_up = false;   // the input judged last had the original ask GetProcAddress for a function
         // One input beside the other: nullopt to go on, else the verdict that ends it.
-        const auto judge_input = [&](const Vector16& v, bool is_seed, std::size_t seed_index) -> std::optional<Isolated16Answer> {
+        const auto judge_one = [&](const Vector16& v, bool is_seed, std::size_t seed_index) -> std::optional<Isolated16Answer> {
             Original fa;
             GatePrint fb;
             try {
@@ -625,6 +626,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
                         }
                 fa = original_run(v, dimg, ran);
                 if (is_seed) trails[seed_index] = fa.trail;
+                looked_up = std::any_of(fa.print.calls.begin(), fa.print.calls.end(), [](const std::string& c) { return c.find("KERNEL.@50(") != std::string::npos; });
                 try {
                     fb = ours_run(v, dimg);
                 } catch (const NotFoundError&) {
@@ -690,6 +692,17 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
                 }
             }
             return std::nullopt;
+        };
+
+        // (and an input that has GetProcAddress asked once more with the function found: answered with 0, what is done with it was run by neither side)
+        const auto judge_input = [&](const Vector16& v, bool is_seed, std::size_t seed_index) -> std::optional<Isolated16Answer> {
+            looked_up = false;
+            if (std::optional<Isolated16Answer> verdict = judge_one(v, is_seed, seed_index)) return verdict;
+            if (!looked_up || v.stub_ret.value_or(0) != 0) return std::nullopt;
+            Vector16 found = v;
+            found.guided = true;
+            found.stub_ret = 1;
+            return judge_one(found, false, 0);
         };
 
         // A window procedure's life: a run of messages through the same function, the data segment each side leaves carried to its next call (a message
