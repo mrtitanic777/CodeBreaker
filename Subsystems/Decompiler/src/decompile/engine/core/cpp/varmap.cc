@@ -356,7 +356,9 @@ bool RangeHint::merge(RangeHint *b,AddrSpace *space,TypeFactory *typeFactory)
   else if (resType == 2) {
     // Concede confusion about types, set unknown type rather than this or b's type
     flags = 0;
-    rangeType = fixed;
+    // CodeBreaker: but where one of them is open the union still is: SUWIN's 2:0CB2 reads the first word of a 128-byte buffer and writes
+    // buf[i+1], and the buffer was a single WORD, the strings copied into it running over the frame
+    rangeType = (rangeType == open || b->rangeType == open) ? open : fixed;
     int4 diff = (int4)(b->sstart - sstart);
     if (diff + b->size > size)
       size = diff + b->size;

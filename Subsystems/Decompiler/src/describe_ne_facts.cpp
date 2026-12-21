@@ -95,6 +95,14 @@ std::optional<SegOff> direct_call_target(const Insn& i, std::int64_t seg) {
     }
     return std::nullopt;
 }
+// The import a far call goes to (relocated code: its stand-in address), or none.
+const std::string* import_called(const NeDescription& d, const Insn& i) {
+    if (i.mn != "lcall" || !contains(i.op_str, ",") || !i.op_str.starts_with("0x")) return nullptr;
+    const std::vector<std::string_view> parts = text::split(i.op_str, ", ");
+    const std::int64_t at = (number_of(parts[0]).value_or(0) << 16 | number_of(parts.at(1)).value_or(0)) - (static_cast<std::int64_t>(kExternSelector) << 16);
+    if (at < 0 || at % 16 != 0 || static_cast<std::size_t>(at / 16) >= d.imports.size()) return nullptr;
+    return &d.imports[static_cast<std::size_t>(at / 16)];
+}
 bool is_direct_call(const Insn& i) {
     return (i.mn == "call" && i.op_str.starts_with("0x") && !contains(i.op_str, ",")) ||
            (i.mn == "lcall" && contains(i.op_str, ",") && i.op_str.starts_with("0x"));
@@ -645,6 +653,19 @@ std::int64_t pushed_through_joins(const std::vector<Insn>& ins, std::size_t j, c
 
 }  // namespace
 
+std::set<std::string> caller_cleaned_imports(const NeDescription& d, const std::function<std::optional<std::int64_t>(const std::string&)>& removes) {
+    std::set<std::string> cleaned;
+    for (const auto& [seg, image] : d.images) {
+        if (!d.code.contains(seg) || image.empty()) continue;
+        const std::vector<Insn> ins = d.relocated(seg).decode(0, d.relocated(seg).size(), false);
+        for (std::size_t k = 0; k + 1 < ins.size(); ++k)
+            if (const std::string* name = import_called(d, ins[k]); name != nullptr && ins[k + 1].mn == "add" && caller_cleanup(ins, k) > 0)
+                cleaned.insert(*name);   // (not a `pop bx`: assembly gives its own registers back so)
+    }
+    std::erase_if(cleaned, [&](const std::string& name) { return removes(name) != 0; });
+    return cleaned;
+}
+
 // `O` lines: for each call through a pointer (a driver's dispatch table, a callback), the words the code pushed for it just
 // before -- the callee is unknown, so the analysis cannot tell what it takes, and drops what was pushed. Removed by the
 // callee (Pascal: Windows' drivers and callbacks) unless the caller takes them off itself right after (`add sp, n`).
@@ -679,6 +700,7 @@ std::vector<std::string> call_overrides(const NeDescription& d) {
                     break;
                 }
             }
+            const std::set<std::int64_t> joins = targets;   // (the places jumped to: the end of the prologue is not one)
             targets.insert(prologue);
             for (std::size_t j = 0; j < ins.size(); ++j) {
                 const Insn& i = ins[j];
@@ -698,21 +720,27 @@ std::vector<std::string> call_overrides(const NeDescription& d) {
                         // the callee is one that leaves them to its caller: its own return says so. A far call too, its callee in
                         // another segment: SUWIN's 3:36B2 pushes DS and an offset for sub_1_3FAC, `mov sp, bp` takes them off, and
                         // without the line the call came out with the offset alone)
+                        // (An import that leaves them to its caller -- caller_cleaned -- the same: SUWIN's 3:5E72 pushes SETUPX.132 nine
+                        // words, a far pointer to a local among them, and leaves; the C passed three)
                         std::optional<SegOff> callee;
+                        bool cleaned_import = false;
                         if (i.mn == "call") {
                             callee = SegOff{static_cast<std::uint32_t>(sg), static_cast<std::uint32_t>(i.first_imm() & 0xFFFF)};
                         } else if (const Insn* r = d.relocated(sg).one(i.address)) {   // (the far address is a fix-up: read relocated)
                             callee = direct_call_target(*r, sg);
+                            const std::string* import = import_called(d, *r);
+                            cleaned_import = import != nullptr && d.caller_cleaned.contains(*import);
                         }
-                        if (callee && d.images.count(callee->seg) && returns(d.loaded(callee->seg), callee->off).pops == 0) {
+                        if (cleaned_import || (callee && d.images.count(callee->seg) && returns(d.loaded(callee->seg), callee->off).pops == 0)) {
                             took = pushed_before(ins, j, targets);
                             // (for a far call only when the run of pushes does not begin where ways join: SUWIN's 2:5686 pushes a far
                             // pointer on three ways that meet just before the pushes they share, and counted back to the join the call
                             // came out a far pointer short -- the analysis's own count, without the line, had it)
                             if (i.mn == "lcall" && took) {
                                 std::ptrdiff_t q = static_cast<std::ptrdiff_t>(j) - 1;
-                                while (q > 0 && ins[static_cast<std::size_t>(q) - 1].mn == "push" && !targets.count(ins[static_cast<std::size_t>(q)].address)) --q;
-                                if (q >= 0 && targets.count(ins[static_cast<std::size_t>(q)].address)) took = 0;
+                                while (q > 0 && ins[static_cast<std::size_t>(q) - 1].mn == "push" && !joins.count(ins[static_cast<std::size_t>(q)].address) &&
+                                       ins[static_cast<std::size_t>(q)].address != prologue) --q;
+                                if (q >= 0 && joins.count(ins[static_cast<std::size_t>(q)].address)) took = 0;
                             }
                         }
                     }

@@ -462,7 +462,7 @@ void Compile16::decide_imports() {
         for (const auto& [va, import] : d.selector_imports) by_value.insert(import.symbol);
         calls16::Signatures known;
         for (const auto& [symbol, declared] : d.import_declared)
-            if (!declared.varargs && !by_value.contains(symbol))
+            if (!declared.varargs && !d.caller_cleaned.contains(symbol) && !by_value.contains(symbol))
                 if (std::optional<calls16::Signature> sig = calls16::signature(declared.parameters)) known.emplace(symbol, std::move(*sig));
         calls16::Uses uses;
         if (!known.empty())
@@ -911,7 +911,9 @@ void Compile16::declare_imports() {
                 m.import_sdk[nm] = {declared->second.returns, std::move(types)};
             }
         } else {
-            decls.push_back("extern uint4 __far __stdcall " + nm + "();");
+            // (one that leaves its arguments to the caller said so: called as one that removes them, each call left them on the stack, and a
+            // function with no BP frame to take SP back from returned to one of them -- 15 of SUWIN's, by SETUPX.132)
+            decls.push_back(std::string("extern uint4 __far ") + (d.caller_cleaned.contains(nm) ? "__cdecl " : "__stdcall ") + nm + "();");
         }
     }
 }

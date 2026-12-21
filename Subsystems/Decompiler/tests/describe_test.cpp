@@ -422,6 +422,62 @@ CB_TEST("decompile.describe.ne_library_is_what_the_original_wrote", [] {
     CB_CHECK(!dsc::model_line(d, d.names.begin()->first, d.names.begin()->second).empty());
 });
 
+// A far pointer to an import kept as two words (mov [x], OFFSET DefDlgProc / mov [x+2], SEG DefDlgProc; SUWIN's 9:0396) is two fix-ups, one of
+// the offset and one of the selector: each has a value of its own (one value for both, and the segment went into both words).
+CB_TEST("decompile.describe.an_imports_offset_and_its_selector_are_told_apart", [] {
+    Bytes file = data("formats/testdata/lzexpand.dll");
+    const auto word = [&](std::size_t at) { return static_cast<std::size_t>(file[at] | file[at + 1] << 8); };
+    const std::size_t ne = word(0x3C), segments = ne + word(ne + 0x22), shift = word(ne + 0x32);
+    std::size_t changed = 0;
+    for (std::size_t s = 0; s < word(ne + 0x1C) && changed < 2; ++s) {
+        const std::size_t entry = segments + 8 * s, start = word(entry) << shift, records = start + word(entry + 2);
+        if (!(word(entry + 4) & 0x100)) continue;
+        for (std::size_t r = 0; r < word(records) && changed < 2; ++r) {
+            const std::size_t at = records + 2 + 8 * r;
+            if (file[at] != 3 || (file[at + 1] & 3) != 1) continue;   // (a far pointer to an import by its number)
+            file[at] = changed == 0 ? 2 : 5;                           // the selector alone, then the offset alone, of KERNEL's 15
+            file[at + 4] = 1, file[at + 5] = 0, file[at + 6] = 15, file[at + 7] = 0;
+            ++changed;
+        }
+    }
+    CB_CHECK_EQ(changed, std::size_t{2});
+    cb::fs::ScopedTempDir dir("describe");
+    Recorded knowledge;
+    const auto m = formats::ne::Module::open(file);
+    const dsc::NeDescription d = dsc::describe16(m, dir.path(), knowledge, {});
+    std::size_t segment = 0, offset = 0;
+    for (const auto& [value, import] : d.selector_imports)
+        if (import.symbol == "KERNEL_15") ++(import.use == dsc::SelectorUse::Segment ? segment : offset);
+    CB_CHECK_EQ(segment, std::size_t{1});
+    CB_CHECK_EQ(offset, std::size_t{1});
+});
+
+// A function of variable arguments in another module (SETUPX.132, _wsprintf) leaves them to its caller: `add sp, n` after a call to one says so,
+// and a call the function ends after, which leaves them to LEAVE, was given all it pushed. One whose module removes arguments itself is not one.
+CB_TEST("decompile.describe.an_import_that_leaves_its_arguments_to_the_caller", [] {
+    dsc::NeDescription d;
+    const Bytes code = {0x55, 0x8B, 0xEC, 0x6A, 1, 0x6A, 2, 0x9A, 0, 0, 0, 0xE0, 0x83, 0xC4, 4, 0xC9, 0xCB,       // (call / add sp, 4 / leave / retf)
+                        0x55, 0x8B, 0xEC, 0x6A, 1, 0x6A, 2, 0x6A, 3, 0x9A, 0, 0, 0, 0xE0, 0xC9, 0xCB};             // (call / leave / retf)
+    d.images[1] = d.segment_bytes[1] = code;
+    d.code[1] = static_cast<std::int64_t>(code.size());
+    d.imports = {"SETUPX_132"};
+    d.names = {{dsc::address(1, 0), "first"}, {dsc::address(1, 0x11), "second"}};
+    d.where_map = {{dsc::address(1, 0), {1, 0}}, {dsc::address(1, 0x11), {1, 0x11}}};
+    const auto removing = [&](std::optional<std::int64_t> n) { return dsc::caller_cleaned_imports(d, [n](const string&) { return n; }); };
+    CB_CHECK(removing(4).empty());
+    CB_CHECK(removing(std::nullopt).empty());
+    CB_CHECK_EQ(removing(0).count("SETUPX_132"), std::size_t{1});
+    const auto took = [&](std::string_view what) {
+        std::size_t n = 0;
+        for (const string& l : dsc::call_overrides(d)) n += l.find(what) != string::npos ? 1 : 0;
+        return n;
+    };
+    CB_CHECK_EQ(took("\t6\t__cdecl16far"), std::size_t{0});
+    d.caller_cleaned = removing(0);
+    CB_CHECK_EQ(took("\t4\t__cdecl16far"), std::size_t{1});
+    CB_CHECK_EQ(took("\t6\t__cdecl16far"), std::size_t{1});
+});
+
 CB_TEST("decompile.describe.ne_driver_and_every_policy_switch", [] {
     struct Case {
         const char* golden;

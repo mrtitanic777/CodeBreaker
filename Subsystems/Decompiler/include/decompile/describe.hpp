@@ -244,6 +244,7 @@ struct NeDescription : Description {
     std::map<Va, SegOff> where_map;                      // {address: (segment, offset)}
     std::vector<std::string> imports;                    // import names by stand-in address order (kExternSelector:16*n)
     std::set<SegOff> far_called;                         // (seg, off) a far call reaches
+    std::set<std::string> caller_cleaned;                // imports that leave their arguments to the caller (caller_cleaned_imports)
     std::map<std::string, std::string> import_names;     // symbol -> the import's real name
     std::map<std::string, Declared> import_declared;     // symbol -> how the 16-bit SDK declares it (Pascal functions only)
     // The SDK's name for a number an import is called with (Knowledge::constant16, by the import's symbol), and a constant's value.
@@ -387,6 +388,9 @@ std::int64_t result_bytes(const Code16& code, std::int64_t start, std::int64_t e
                           std::vector<std::int64_t>* voided = nullptr);
 // `J` lines: each switch jump through a table in its own code segment.
 std::vector<std::string> jump_tables(const NeDescription& d);
+// The imports that leave their arguments to the caller (C's variable arguments: USER's _wsprintf, SETUPX's message box): the module that
+// exports one removes nothing (`removes`: the bytes it takes off, by its symbol), and a call to it here is followed by `add sp, n`.
+std::set<std::string> caller_cleaned_imports(const NeDescription& d, const std::function<std::optional<std::int64_t>(const std::string&)>& removes);
 // `O` lines: for each call through a pointer, the words the code pushed for it just before.
 std::vector<std::string> call_overrides(const NeDescription& d);
 // {address: bytes it returns} for every function described.

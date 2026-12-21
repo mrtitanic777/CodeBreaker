@@ -113,11 +113,13 @@ NeDescription describe16(const formats::ne::Module& m, const std::filesystem::pa
         }
         return imports[name];
     };
-    std::map<std::string, Va> selectors;                 // import name -> its own made-up selector
-    std::map<std::string, SelectorUse> used_as;          // import name -> "segment" | "offset"
-    auto selector_of = [&](const std::string& name) {
-        if (!selectors.contains(name)) selectors[name] = kImportSelector + static_cast<Va>(selectors.size());
-        return selectors[name];
+    // (import name, its selector or its offset) -> a made-up value of its own: a far pointer to an import stored as two words needs both
+    // (SUWIN's 9:0396 keeps DefDlgProc's address so, and with one value for the two the segment went into both)
+    std::map<std::pair<std::string, SelectorUse>, Va> import_values;
+    auto import_value = [&](const std::string& name, SelectorUse use) {
+        const auto [at, fresh] = import_values.try_emplace({name, use}, 0);
+        if (fresh) at->second = kImportSelector + static_cast<Va>(import_values.size() - 1);
+        return at->second;
     };
 
     for (const Segment& s : segs) {
@@ -171,8 +173,7 @@ NeDescription describe16(const formats::ne::Module& m, const std::filesystem::pa
                     // import (not one shared made-up selector)
                     Va sel;
                     if (is_import) {
-                        sel = selector_of(nid);
-                        used_as[nid] = SelectorUse::Segment;
+                        sel = import_value(nid, SelectorUse::Segment);
                     } else {
                         sel = tsel;
                     }
@@ -184,8 +185,7 @@ NeDescription describe16(const formats::ne::Module& m, const std::filesystem::pa
                 } else if (src == 5 && is_import) {
                     // an import's offset alone: a value KERNEL exports (__0040H, __WINFLAGS ...), which the loader writes in. A value
                     // of its own, so it is told apart
-                    put16(img, off, (selector_of(nid) + add) & 0xFFFF);
-                    used_as.try_emplace(nid, SelectorUse::Offset);
+                    put16(img, off, (import_value(nid, SelectorUse::Offset) + add) & 0xFFFF);
                 } else if (src == 5) {   // offset only
                     put16(img, off, (toff + add) & 0xFFFF);
                 } else if (src == 0) {   // low byte
@@ -263,10 +263,7 @@ NeDescription describe16(const formats::ne::Module& m, const std::filesystem::pa
         d.constant_value = [k](std::string_view name) { return k->constant_value(name); };
         d.result_of = [k](std::string_view function, std::int64_t value) { return k->result_constant16(function, value); };
     }
-    for (const auto& [name, sel] : selectors) {      // made-up value -> (import symbol, its selector or its offset)
-        const auto use = used_as.find(name);
-        d.selector_imports[sel] = {name, use == used_as.end() ? SelectorUse::Segment : use->second};
-    }
+    for (const auto& [import, value] : import_values) d.selector_imports[value] = {import.first, import.second};   // made-up value -> what it is
     for (const Segment& s : segs)
         if (!s.is_data()) d.code[s.index] = s.length;   // segment -> bytes of code
     d.images = images;                                    // segment -> its bytes, relocated
@@ -300,6 +297,7 @@ NeDescription describe16(const formats::ne::Module& m, const std::filesystem::pa
         }
         lines.push_back(model_line(d, va, nm, dist));
     }
+    d.caller_cleaned = caller_cleaned_imports(d, [&](const std::string& name) { return knowledge.win16_argument_bytes(name); });
     if (policy.call_overrides)
         for (std::string& l : call_overrides(d)) lines.push_back(std::move(l));
     for (std::string& l : jump_tables(d)) lines.push_back(std::move(l));
@@ -308,7 +306,8 @@ NeDescription describe16(const formats::ne::Module& m, const std::filesystem::pa
     for (Va va : return_jumps(d)) lines.push_back("R\t" + hx(va));
     for (const std::string& nm : order) {   // Windows API: far, and the callee removes its arguments --
         const std::optional<std::int64_t> size = knowledge.win16_argument_bytes(nm);   // how many bytes is read from the module that exports it
-        lines.push_back(std::format("X\t{}\t{}\t{}\t__stdcall16far", hx(imports.at(nm)), nm, size ? *size : -1));
+        lines.push_back(std::format("X\t{}\t{}\t{}\t{}", hx(imports.at(nm)), nm, size ? *size : -1,
+                                    d.caller_cleaned.contains(nm) ? "__cdecl16far" : "__stdcall16far"));   // (or its caller does)
     }
     d.lines = std::move(lines);
     d.write(outdir / "description.txt");
