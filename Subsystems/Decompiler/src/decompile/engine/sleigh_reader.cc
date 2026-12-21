@@ -649,6 +649,11 @@ Lifted Reader::pcode(const std::uint8_t* code, std::size_t size, std::uint64_t b
     impl_->window.set(code, size, base * unit);
     Collect collect(impl_->trans->getSpaceByName("register"), impl_->trans->getUniqueSpace());
     try {
+        // (at() answers an instruction it kept without parsing it: a parse kept at this address may be of other bytes)
+        std::array<std::uint8_t, ghidra::ParserContext::MAX_INSTRUCTION_LEN> here{};
+        const std::uint64_t at = (address - base) * unit;
+        std::memcpy(here.data(), code + at, std::min<std::size_t>(here.size(), size - at));
+        if (impl_->trans->staleParse(ghidra::Address(space, address * unit), here.data())) impl_->trans->forgetParses();
         lifted.length = static_cast<std::size_t>(impl_->trans->oneInstruction(collect, ghidra::Address(space, address * unit)));
     } catch (const ghidra::LowlevelError&) {
         return Lifted{address};

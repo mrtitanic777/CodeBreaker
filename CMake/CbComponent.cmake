@@ -96,7 +96,7 @@ function(cb_migrated_driver manifest_json)
     set_target_properties(${target}.${stem} PROPERTIES MSVC_RUNTIME_LIBRARY "${runtime}")
     target_compile_definitions(${target}.${stem} PRIVATE "CB_TEST_SOURCE_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}\"")
     add_test(NAME ${target}.${stem} COMMAND ${target}.${stem})
-    set_tests_properties(${target}.${stem} PROPERTIES TIMEOUT 30)
+    set_tests_properties(${target}.${stem} PROPERTIES TIMEOUT 30 SKIP_RETURN_CODE 77)   # (77: a file it needs is not here)
   endforeach()
 endfunction()
 

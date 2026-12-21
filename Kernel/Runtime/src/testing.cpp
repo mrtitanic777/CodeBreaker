@@ -115,11 +115,15 @@ std::string CapturedStd::out() {
 
 std::string CapturedStd::err() { return fs::read_text(dir_ / "err.txt"); }
 
-bool kept_outside(std::string_view relative) {
-    // tests/kept_outside.txt: "src/<path>\t<sha-256>" per line, read once
+namespace {
+std::filesystem::path repository() { return std::filesystem::path(CB_SOURCE_DIR).parent_path(); }   // (CB_SOURCE_DIR is <repository>/src)
+}
+
+const std::set<std::string>& kept_outside_list() {
+    // tests/kept_outside.txt: "<path in the repository>\t<sha-256>" per line, read once
     static const std::set<std::string> kept = [] {
         std::set<std::string> out;
-        std::ifstream in(std::filesystem::path(CB_SOURCE_DIR).parent_path() / "tests" / "kept_outside.txt", std::ios::binary);
+        std::ifstream in(repository() / "tests" / "kept_outside.txt", std::ios::binary);
         for (std::string line; std::getline(in, line);) {
             if (line.empty() || line[0] == '#') continue;
             const std::size_t tab = line.find('\t');
@@ -127,9 +131,13 @@ bool kept_outside(std::string_view relative) {
         }
         return out;
     }();
-    std::string key = "src/" + std::string(relative);
+    return kept;
+}
+
+bool kept_outside(std::string_view relative) {
+    std::string key(relative);
     std::replace(key.begin(), key.end(), '\\', '/');
-    return kept.contains(key);
+    return kept_outside_list().contains(key);
 }
 
 #include "core/migrated_areas.inc"
@@ -137,8 +145,16 @@ bool kept_outside(std::string_view relative) {
 std::filesystem::path data_path(std::string_view relative) {
     std::filesystem::path p = migrated_area_path(relative);   // (Migration: the old src/ folders are in the components)
     std::error_code ec;
-    if (!std::filesystem::exists(p, ec) && kept_outside(relative))
-        throw Skipped("needs src/" + std::string(relative) + ", a file of Microsoft's that the repository does not hold (tests/kept_outside.txt)");
+    const std::string in_repository = p.lexically_relative(repository()).generic_string();
+    if (!std::filesystem::exists(p, ec)) {
+        if (kept_outside(in_repository))
+            throw Skipped("needs " + in_repository + ", a file of another company's that the repository does not hold (tests/kept_outside.txt)");
+    } else if (std::filesystem::is_directory(p, ec)) {
+        // (a folder a test reads whole: each file of it kept outside must be here too)
+        for (const std::string& kept : kept_outside_list())
+            if (kept.starts_with(in_repository + "/") && !std::filesystem::exists(repository() / std::filesystem::path(kept), ec))
+                throw Skipped("needs " + kept + ", a file of another company's that the repository does not hold (tests/kept_outside.txt)");
+    }
     return p;
 }
 

@@ -6,6 +6,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -107,6 +108,12 @@ void TestNe() {
 }  // namespace
 
 int main() {
+    for (const char* name : {"lz32.dll", "charmap.exe"}) {   // (Microsoft's: kept outside the repository, tests/kept_outside.txt)
+        if (!std::filesystem::exists(TestData + name)) {
+            std::printf("skipped: needs Drivers/Formats/tests/testdata/%s, which the repository does not hold\n", name);
+            return 77;   // CTest's "skipped" (CMake/CbComponent.cmake)
+        }
+    }
     EXPECT(CbCore_Initialize() == CB_STATUS_SUCCESS);
     EXPECT(CbCore_RegisterDriver(CbFormatsWindows_DriverEntry) == CB_STATUS_SUCCESS);
     TestPe();

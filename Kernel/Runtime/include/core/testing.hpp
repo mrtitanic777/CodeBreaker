@@ -82,7 +82,7 @@ std::filesystem::path require(const std::filesystem::path& path, std::string_vie
 std::vector<std::string> required_inputs(const std::string& list);
 bool skip_is_required(const std::string& reason, const std::vector<std::string>& required);
 
-// Whether `relative` (a path under <source>/src, as data_path takes it) names a file kept outside the repository
+// Whether `relative` (a path in the repository, "Drivers/Formats/tests/testdata/lz32.dll") names a file kept outside it
 // (tests/kept_outside.txt), and so may be missing.
 bool kept_outside(std::string_view relative);
 
