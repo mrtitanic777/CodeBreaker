@@ -54,7 +54,7 @@ std::string Built::report() const {
         std::vector<std::pair<std::string, std::string>> items(gated.begin(), gated.end());
         std::sort(items.begin(), items.end());
         std::string lines;
-        for (std::size_t i = 0; i < std::min<std::size_t>(12, items.size()); ++i) lines += std::format("\n              {}: {}", items[i].first, items[i].second.substr(0, 140));
+        for (std::size_t i = 0; i < items.size(); ++i) lines += std::format("\n              {}: {}", items[i].first, items[i].second.substr(0, 140));
         out.push_back(std::format("  gated       {} functions' C differs from the original (rebuilt from their instructions){}", gated.size(), lines));
     }
     if (!assembly_refused.empty()) {

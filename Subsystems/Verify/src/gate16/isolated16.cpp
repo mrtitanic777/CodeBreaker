@@ -154,7 +154,12 @@ GatePrint gate_print(const emulate::Run& r, bool wide, std::size_t data_length, 
     // (the calls in the order they were made, the module's own and Windows' together, by the instruction each was made at: listed one kind and then
     // the other, a run cut off by the cap compared its Windows calls from where its own calls ended -- CONTROL's sub_6_06EA, whose loop made more calls
     // to its own functions in the original before the cap, "called" USER where the original called sub_9_02C1)
-    std::vector<std::pair<std::int64_t, std::string>> made;
+    struct Made {
+        std::int64_t first;
+        std::string second;
+        std::optional<GatePrint::Open> open;
+    };
+    std::vector<Made> made;
     for (const w16::CalleeCall& c : t.calls_out) {
         std::vector<std::string> words;
         for (std::size_t i = 0; i < c.args.size(); ++i) {
@@ -165,13 +170,29 @@ GatePrint gate_print(const emulate::Run& r, bool wide, std::size_t data_length, 
             const std::optional<std::int64_t> next = i + 1 < c.args.size() && !later ? std::optional<std::int64_t>(c.args[i + 1]) : std::nullopt;
             words.push_back(iso_word(c.args[i], entry, next, places));
         }
-        made.emplace_back(c.n, std::format("{}({})", c.name, text::join(words, ",")));
+        made.push_back({c.n, std::format("{}({})", c.name, text::join(words, ",")), std::nullopt});
     }
     // (a callback passed to Windows -- MakeProcInstance's procedure, an enumeration's -- is the function it names, as one passed to the module's own)
     const lanes::PointerName callback = [&places](std::int64_t offset, std::int64_t selector) { return iso_place(offset, selector, places); };
-    for (const emulate::ImportHit& h : t.imports_hit) made.emplace_back(h.n, "api " + lanes::win16_call_text(h, {}, entry, {}, callback));
+    for (const emulate::ImportHit& h : t.imports_hit) {
+        Made call{h.n, "api " + lanes::win16_call_text(h, {}, entry, {}, callback), std::nullopt};
+        if (h.arg_bytes && *h.arg_bytes == 0 && !h.interrupt) {   // (it removes nothing: none, or the caller's to remove -- told by the caller)
+            call.open.emplace();
+            // (of more words than were kept, not the last: whether it is a pointer into the stack is told by the word after it)
+            call.open->words = h.cleaned / 2 > h.args_stack.size() ? h.args_stack.size() - 1 : h.cleaned / 2;
+            emulate::ImportHit with = h;
+            for (std::size_t k = 0; k <= h.args_stack.size(); ++k) {
+                with.arg_bytes = static_cast<std::uint32_t>(2 * k);
+                call.open->as.push_back("api " + lanes::win16_call_text(with, {}, entry, {}, callback));
+            }
+        }
+        made.push_back(std::move(call));
+    }
     std::stable_sort(made.begin(), made.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
-    for (auto& [n, call] : made) out.calls.push_back(std::move(call));
+    for (Made& call : made) {
+        if (call.open) out.open.emplace(out.calls.size(), std::move(*call.open));
+        out.calls.push_back(std::move(call.second));
+    }
     const std::optional<std::uint32_t> ds = t.layout.data_base;
     // (and what it leaves anywhere else but its stack: a caller's buffer reached through a far pointer, a block it was given -- the same place on both
     // sides, the module's own segments sitting at the same bases. The data segment alone hid a function filling a RECT wrongly)
@@ -255,6 +276,20 @@ GatePrint gate_print(const emulate::Run& r, bool wide, std::size_t data_length, 
     return out;
 }
 
+// The first call of a function that leaves its arguments to the caller made with other arguments, of the first `calls`, which are the same
+// functions': as many words as the original takes off after it, or, where it leaves them to its LEAVE, as ours does. (They were not compared at all:
+// such a function removes nothing, and was shown with no arguments -- SUWIN's sub_3_5E72 passed SETUPX.132 three words of nine)
+static std::optional<std::string> open_difference(const GatePrint& a, const GatePrint& b, std::size_t calls) {
+    for (const auto& [i, x] : a.open) {
+        const auto y = b.open.find(i);
+        if (i >= calls || y == b.open.end()) continue;
+        const std::size_t words = x.words != 0 ? x.words : y->second.words;
+        if (words < x.as.size() && words < y->second.as.size() && x.as[words] != y->second.as[words])
+            return std::format("calls: original [{}], ours [{}]", x.as[words], y->second.as[words]);
+    }
+    return std::nullopt;
+}
+
 std::optional<std::string> gate_difference(const GatePrint& a, const GatePrint& b) {
     if (a.exit == "truncated" || b.exit == "truncated") {
         // (a run stopped at the instruction cap says nothing past where it stopped: a long loop -- a count read from the patterned memory -- ran its
@@ -263,7 +298,7 @@ std::optional<std::string> gate_difference(const GatePrint& a, const GatePrint& 
         const std::size_t n = std::min(a.calls.size(), b.calls.size());
         for (std::size_t i = 0; i < n; ++i)
             if (a.calls[i] != b.calls[i]) return std::format("calls: original {}, ours {}", iso_list(a.calls, i), iso_list(b.calls, i));
-        return std::nullopt;
+        return open_difference(a, b, n);
     }
     if (a.exit != b.exit) return std::format("ends: original {}, ours {}", a.exit, b.exit);
     if (a.calls != b.calls) {
@@ -271,6 +306,7 @@ std::optional<std::string> gate_difference(const GatePrint& a, const GatePrint& 
         while (i < a.calls.size() && i < b.calls.size() && a.calls[i] == b.calls[i]) ++i;
         return std::format("calls: original {}, ours {}", iso_list(a.calls, i), iso_list(b.calls, i));
     }
+    if (const std::optional<std::string> open = open_difference(a, b, a.calls.size())) return open;
     if (a.code_pointers != b.code_pointers) {
         const auto show = [](const std::map<std::int64_t, std::string>& m) {
             std::vector<std::string> out;
@@ -547,6 +583,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
         // (build --diverge: the two runs of the input judged last, kept to be written out when they differ)
         const bool diverging = diverge_asked(name);
         emulate::Run last_orig, last_ours;
+        std::optional<std::tuple<std::string, GatePrint, GatePrint>> last_same;   // (the input it did the most on, of those judged the same)
         const auto original_run = [&](const Vector16& input, const Bytes& dimg, const emulate::Run* ran) -> Original {
             Vector16 v = input;
             v.context = side_context(input.context, true);
@@ -588,7 +625,17 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
                         }
                 fa = original_run(v, dimg, ran);
                 if (is_seed) trails[seed_index] = fa.trail;
-                fb = ours_run(v, dimg);
+                try {
+                    fb = ours_run(v, dimg);
+                } catch (const NotFoundError&) {
+                    throw;
+                } catch (const Error& e) {
+                    // (the emulator falls over on ours alone, on an input the original returns from: its C went where the original does not -- it was
+                    // no verdict, and the C was kept. SUWIN's sub_6_62D8 left nine words on the stack and returned to one of them)
+                    if (fa.print.exit != "ret") throw;
+                    const std::string fell = std::format("ends: original ret, ours could not be run on ({}: {})", e.kind(), e.what());
+                    return Isolated16Answer{name, store::Verdict::Divergent, gate_input_text(v) + ": " + fell};
+                }
             } catch (const NotFoundError&) {
                 throw;
             } catch (const Error& e) {   // isolation boundary: the emulator itself fell over; the function goes on to its next input
@@ -613,6 +660,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
                 if (diverging) diverge_write(s.image, name, gate_input_text(v), *d, last_orig, fa.print, last_ours, fb);
                 return Isolated16Answer{name, store::Verdict::Divergent, gate_input_text(v) + ": " + *d};
             }
+            if (diverging && (!last_same || fa.print.calls.size() > std::get<1>(*last_same).calls.size())) last_same.emplace(gate_input_text(v), fa.print, fb);
             // A local it reads and never set: both sides find the same bytes below their frames, so a store the C lost (SUWIN's 2:7DDE: the first word
             // of a table its loop reads, cut as dead) reads the same nothing on both. Run once more with other bytes there: a function whose original
             // does the same over them and whose C does not reads what it should have written. (Not for a recorded call, whose stack is the system's;
@@ -782,6 +830,8 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             answers.push_back(*verdict);
             continue;
         }
+        // (a function asked for by name that passes shows what it was judged on: a pass can mean the calls that matter were never made)
+        if (last_same) diverge_write(s.image, name, std::get<0>(*last_same), "the same on every input; this is the one it made the most calls on", {}, std::get<1>(*last_same), {}, std::get<2>(*last_same));
         // (and, when it passes, how much of the original that was: the paths of its own jumps the runs took -- all there are, when the explorer found no more)
         std::string seen;
         if (exploration && !s.given) seen = std::format("paths {}{}", exploration->paths, exploration->complete ? " (all)" : "");

@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <format>
 
+#include "decompile/describe.hpp"
 #include "decompile/origin.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
@@ -15,6 +16,7 @@
 #include "naming/workbench.hpp"
 #include "build/x86cc/x86cc.hpp"
 #include "toolchain/asm/assembly.hpp"
+#include "verify/gate16/contract16.hpp"
 #include "verify/lanes/win16.hpp"
 #include "verify/lanes/win32.hpp"
 #include "symbols/knowledge_tables.hpp"
@@ -293,14 +295,33 @@ build::module::Services LaneKit::module_services() {
         }
         return out;
     };
-    // (no gate_contract: the call-contract check needs the describer of 16-bit modules, which is not wired here yet: the build then skips it)
+    // The calls as both modules' instructions make them: what is taken off the stack after each, and how much is pushed for it. (It was not wired,
+    // and SETUPX.132's arguments, never taken off, went by: the check above answers a call as the description believes)
+    s.gate_contract = [this, &env](const stdfs::path& file, const stdfs::path& folder, const stdfs::path& image, const std::vector<std::string>& names) {
+        namespace dsc = decompile::describe;
+        const verify::gate16::contract16::Describer describer = [this, &env](const stdfs::path& module) {
+            const fs::ScopedTempDir work("contract16");
+            const dsc::NeDescription d = dsc::describe16(formats::ne::Module::open_file(module), work.path(), env.knowledge());
+            verify::gate16::contract16::Described out;
+            for (const auto& [segment, bytes] : d.images) out.images[static_cast<unsigned>(segment)] = bytes;
+            for (const auto& [va, name] : d.names) out.names[static_cast<std::uint32_t>(va)] = name;
+            out.description = text::join(d.lines, "\n");
+            out.returns = [](ByteView code, std::uint32_t offset, bool far) -> std::optional<std::int64_t> {
+                const dsc::Code16 segment(Bytes(code.begin(), code.end()));
+                const std::int64_t pops = dsc::returns(segment, offset, 600, far ? dsc::Distance::Far : dsc::Distance::Near).pops;
+                return pops < 0 ? std::nullopt : std::optional<std::int64_t>(pops);
+            };
+            return out;
+        };
+        return verify::gate16::contract16::mismatches(describer, file, folder, image, names);
+    };
     s.gate_stamp = [&i, &kb] {
         ArgumentSizes& sizes = i.environment().sizes();
         emulate::pcode::LifterSet* lifters = i.lifters();
         // (and the checker's and the runner's revisions: checker 2 names a callback passed to Windows by its function, 3 a local's address passed with DS, 4 the calls in the order made and a pointer's overlapping pair, 5 a stored far pointer to one of
-        // the module's functions as that function, 6 a run again over other bytes below the frame (a local read and never set); emulators 2 ends a run at a call that never returns, FatalExit, 4 loads any selector value as real mode did,
+        // the module's functions as that function, 6 a run again over other bytes below the frame (a local read and never set), 7 the arguments of a call that leaves them to its caller; emulators 2 ends a run at a call that never returns, FatalExit, 4 loads any selector value as real mode did,
         // 5 only for real-mode modules)
-        std::string text = "gate16 checker 6, emulators 5, explorers; compiler ";
+        std::string text = "gate16 checker 7, emulators 5, explorers; compiler ";
         text += base::cache::tool_id(i.openwatcom().tool("wcc"));
         // (and the compiler built into the program, which is the one that compiles: an edit to x86cc changes what the C compiles to, and wcc.exe
         // never changes -- verdicts on objects the edited compiler no longer makes were served)

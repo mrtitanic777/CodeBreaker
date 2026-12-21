@@ -320,6 +320,39 @@ std::vector<Call> calls(const platforms::Decoder& decoder, ByteView image, unsig
     const std::uint64_t prologue = prologue_end(ins, lo);
     const std::map<std::size_t, Pushed> stack = stack_at_calls(ins, segment, prologue, removes);
 
+    // (the words pushed last in the prologue can be the first call's arguments: SUWIN's 2:0C08 is `enter / push ds / push 8b6h ...`, a far pointer.
+    // Only a register the function never pops, and only where its own return is seen -- KEYBOARD's 9:0A16 ends in a jump to a tail that pops them --:
+    // one it does is saved there, and counted it hid an argument the call lacks)
+    std::int64_t prologue_pushes = 0;
+    const bool returns = std::any_of(ins.begin(), ins.end(), [](const Insn& x) { return x.is_ret || x.mnemonic == "ret" || x.mnemonic == "retf"; });
+    for (const Insn& i : ins) {
+        if (i.address >= prologue) break;
+        const bool argument = returns && i.mnemonic == "push" && (i.op_str == "ds" || i.op_str == "si" || i.op_str == "di") &&
+                              std::none_of(ins.begin(), ins.end(), [&](const Insn& x) { return x.mnemonic == "pop" && x.op_str == i.op_str; });
+        prologue_pushes = argument ? prologue_pushes + 2 : 0;
+    }
+    // (the instruction at `at` or, that one leaving the stack alone, a later one: the results stored before the cleanup, and the one jump to a
+    // cleanup several calls share -- OpenWatcom does both, Microsoft C the second. Only for a callee that removes nothing itself)
+    const auto cleanup_from = [&](std::size_t at) -> const Insn* {
+        bool jumped = false;
+        for (int steps = 0; steps < 8 && at < ins.size(); ++steps) {
+            const Insn& s = ins[at];
+            if (s.mnemonic == "add" && s.op_str.starts_with("sp, ")) return &s;
+            if (jumped && s.mnemonic == "pop" && (s.op_str == "bx" || s.op_str == "cx")) return &s;   // (a word, popped where the calls meet)
+            if (s.mnemonic == "jmp" && s.first_is_imm && !jumped) {
+                const std::uint64_t to = static_cast<std::uint64_t>(s.first_imm) & 0xFFFF;
+                const auto there = std::find_if(ins.begin(), ins.end(), [&](const Insn& x) { return x.address == to; });
+                if (there == ins.end()) return nullptr;
+                at = static_cast<std::size_t>(there - ins.begin());
+                jumped = true;
+                continue;
+            }
+            if (s.mnemonic == "push" || s.mnemonic == "pop" || s.is_call || s.is_jump || s.is_ret || !s.writes_sp || *s.writes_sp) return nullptr;
+            ++at;
+        }
+        return nullptr;
+    };
+
     for (std::size_t k = 0; k < ins.size(); ++k) {
         const Insn& i = ins[k];
         // (a target of 0 is printed `0`, not `0x0`: every call to a segment's first function -- SUWIN's helpers at 7:0000
@@ -332,6 +365,13 @@ std::vector<Call> calls(const platforms::Decoder& decoder, ByteView image, unsig
         while (after < ins.size() && ins[after].mnemonic == "nop")
             ++after;   // (OpenWatcom's `nop` after a near call)
         const Insn* nxt = after < ins.size() ? &ins[after] : nullptr;
+        bool later = false;
+        if (nxt && !(nxt->mnemonic == "add" && nxt->op_str.starts_with("sp, ")) && (!removes || removes(*key).value_or(0) == 0)) {
+            if (const Insn* cleanup = cleanup_from(after)) {
+                nxt = cleanup;
+                later = true;
+            }
+        }
         // (pushed and not yet taken off; not exact: counted only from a join on)
         const Pushed pushed_here = stack.contains(k) ? stack.at(k) : Pushed{};
         const std::int64_t total = pushed_here.bytes;
@@ -346,7 +386,9 @@ std::vector<Call> calls(const platforms::Decoder& decoder, ByteView image, unsig
                 off.kind = TakenOff::Kind::Operand;
                 off.operand = std::string(amount);
             }
-            rest = after + 1;
+            if (!later) rest = after + 1;
+        } else if (later) {
+            off.bytes = 2;
         } else {
             // (or taken off by popping them into a register no one reads: `pop bx`, `pop cx` -- the original's way after a
             // one-word cdecl call; read as nothing, the build's `add sp, 2` after the same call "took off two bytes the
@@ -367,7 +409,7 @@ std::vector<Call> calls(const platforms::Decoder& decoder, ByteView image, unsig
             // off -- Microsoft C 8 itself leaves a call's arguments there when the function ends next (SETUPX's 2:5A3C,
             // `lcall _SUFORMATMESSAGEBOX / xor ax, ax / leave`), OpenWatcom takes them off: the same. Told here; compared as
             // the same.)
-            for (std::size_t q = rest; q < std::min(ins.size(), rest + 12); ++q) {
+            for (std::size_t q = rest; q < std::min(ins.size(), rest + 40); ++q) {
                 const Insn& s = ins[q];
                 if (s.mnemonic == "leave" || (s.mnemonic == "mov" && s.op_str == "sp, bp") ||
                     (s.mnemonic == "lea" && s.op_str.starts_with("sp, [bp"))) {   // (OpenWatcom's, before its pops)
@@ -397,6 +439,8 @@ std::vector<Call> calls(const platforms::Decoder& decoder, ByteView image, unsig
         std::optional<std::int64_t> pushed;
         if (args) {
             if (*args <= total) {
+                pushed = *args;
+            } else if (pushed_here.exact && *args <= total + prologue_pushes) {
                 pushed = *args;
             } else if (pushed_here.exact) {
                 // (negative: at least that -- and none counted from a join is no count at all: USER's sub_6_1A72 jumps into
@@ -654,7 +698,11 @@ std::map<std::string, std::string> mismatches(const Described& original, const D
                     return r;
                 };
                 const std::set<TakenOff> ta = without_leave(taken_a), tb = without_leave(taken_b);
-                if (!ta.empty() && !tb.empty() && ta != tb) {
+                // (a side with a call before its LEAVE took off there what is not seen: the other side's amounts it lacks may be that one's)
+                const bool leave_a = ta.size() != taken_a.size(), leave_b = tb.size() != taken_b.size();
+                const bool explained = (leave_b && std::includes(ta.begin(), ta.end(), tb.begin(), tb.end())) ||
+                                       (leave_a && std::includes(tb.begin(), tb.end(), ta.begin(), ta.end())) || (leave_a && leave_b);
+                if (!ta.empty() && !tb.empty() && ta != tb && !explained) {
                     out[name] = std::format("after calling {} the original takes off {} bytes, ours {}", callee,
                                             list_text(taken_a), list_text(taken_b));
                     break;

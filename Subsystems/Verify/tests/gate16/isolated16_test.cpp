@@ -234,6 +234,15 @@ CB_TEST("verify.isolated16.what_a_difference_says", [] {
     CB_CHECK(!gate_difference(a, c).has_value());
     c.calls = {"x()", "q()"};
     CB_CHECK_EQ(gate_difference(a, c).value(), "calls: original [y(), z()], ours [q()]");
+    // a function that leaves its arguments to the caller: the words the original takes off after it are the ones to pass
+    c = b;
+    a.calls = c.calls = {"api SETUPX.132()"};
+    a.open[0] = {2, {"api SETUPX.132()", "api SETUPX.132(1)", "api SETUPX.132(1,2)", "api SETUPX.132(1,2,3)"}};
+    c.open[0] = {0, {"api SETUPX.132()", "api SETUPX.132(1)", "api SETUPX.132(1,2)", "api SETUPX.132(1,2,9)"}};
+    CB_CHECK(!gate_difference(a, c).has_value());
+    c.open[0].as[2] = "api SETUPX.132(1,7)";
+    CB_CHECK_EQ(gate_difference(a, c).value(), "calls: original [api SETUPX.132(1,2)], ours [api SETUPX.132(1,7)]");
+    a.open.clear();
     a.calls.clear();
     // what it leaves in the data segment and through a far pointer
     c = b;

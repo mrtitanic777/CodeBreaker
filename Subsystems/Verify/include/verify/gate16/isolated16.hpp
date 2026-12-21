@@ -105,6 +105,13 @@ private:
 struct GatePrint {
     std::string exit;                                              // "ret", "truncated", "fault", ...
     std::vector<std::string> calls;                                // the callees and the Windows functions it called, in order
+    // The calls of functions that leave their arguments to the caller (SETUPX.132, _wsprintf), by place in `calls`: how many words it takes off
+    // after one, where it does so at once, and the call as it reads with the first 0, 1, 2 ... words of the stack as its arguments.
+    struct Open {
+        std::size_t words = 0;
+        std::vector<std::string> as;
+    };
+    std::map<std::size_t, Open> open;
     std::map<std::int64_t, std::uint8_t> data;                     // what it left in the data segment, by offset (bytes that changed)
     std::map<std::int64_t, std::uint8_t> far;                      // what it wrote anywhere else but the stack and the descriptor table, by address
     std::map<std::int64_t, std::string> code_pointers;             // the far pointers to the module's own functions it stored, by where (a data

@@ -478,6 +478,21 @@ CB_TEST("decompile.describe.an_import_that_leaves_its_arguments_to_the_caller", 
     CB_CHECK_EQ(took("\t6\t__cdecl16far"), std::size_t{1});
 });
 
+// Two calls that share one `add sp, 4`, the second jumping back to it: both were given their four bytes.
+CB_TEST("decompile.describe.a_cleanup_two_calls_share", [] {
+    dsc::NeDescription d;
+    const Bytes code = {0x55, 0x8B, 0xEC, 0x74, 0x0E, 0x6A, 1, 0x6A, 2, 0x9A, 0, 0, 0, 0xE0, 0x83, 0xC4, 4, 0xC9, 0xCB,
+                        0x6A, 1, 0x6A, 2, 0x9A, 0, 0, 0, 0xE0, 0xEB, 0xF0};
+    d.images[1] = d.segment_bytes[1] = code;
+    d.code[1] = static_cast<std::int64_t>(code.size());
+    d.imports = {"SETUPX_132"};
+    d.names = {{dsc::address(1, 0), "both"}};
+    d.where_map = {{dsc::address(1, 0), {1, 0}}};
+    std::size_t four = 0;
+    for (const string& l : dsc::call_overrides(d)) four += l.find("\t4\t__cdecl16far") != string::npos ? 1 : 0;
+    CB_CHECK_EQ(four, std::size_t{2});
+});
+
 CB_TEST("decompile.describe.ne_driver_and_every_policy_switch", [] {
     struct Case {
         const char* golden;

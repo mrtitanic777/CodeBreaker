@@ -94,6 +94,13 @@ Built ModuleBuilder::build(std::string_view module, const BuildOptions& options)
             for (const auto& nw : not_run) {
                 if (nw.second.starts_with("the checker failed")) failed.push_back(nw);
             }
+            // (a function kept as C without a verdict is said to be so: silence read as "all agree")
+            if (not_run.size() > failed.size()) {
+                std::vector<std::string> some;
+                for (const auto& [name, why] : not_run)
+                    if (some.size() < 12 && !why.starts_with("the checker failed")) some.push_back(name + " (" + why.substr(0, 80) + ")");
+                say(log, std::format("{}: {} functions have no verdict and stay C: {}", b.name, not_run.size() - failed.size(), text::join(some, ", ")));
+            }
             if (!failed.empty()) {
                 b.gate_error = std::format("{} functions ({})", failed.size(), failed[0].second.substr(0, 120));
                 say(log, std::format("{}: the gate could not run {} functions: {}", b.name, failed.size(), failed[0].second.substr(0, 120)));

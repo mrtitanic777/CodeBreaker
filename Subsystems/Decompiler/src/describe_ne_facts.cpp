@@ -714,6 +714,17 @@ std::vector<std::string> call_overrides(const NeDescription& d) {
                     // -- 37 -- once each is compiled in its own source file; Setup on the 15 MINI.CAB modules rebuilt with it ran
                     // to the desktop)
                     std::int64_t took = d.policy.caller_args ? caller_cleanup(ins, j) : 0;
+                    // (or where the call jumps to: Microsoft C keeps one `add sp, n` for two calls that end alike -- SUWIN's 2:4834 calls
+                    // sub_4_9C50 with a far pointer and a word, `jmp` to the cleanup after sub_4_9C0C, and the C passed the word alone. Only when
+                    // that much was pushed just before)
+                    if (!took && d.policy.caller_args && j + 1 < ins.size() && ins[j + 1].mn == "jmp" && ins[j + 1].imm_first()) {
+                        const std::int64_t to = ins[j + 1].first_imm() & 0xFFFF;
+                        const auto there = std::lower_bound(ins.begin(), ins.end(), to, [](const Insn& x, std::int64_t at) { return x.address < at; });
+                        if (there != ins.begin() && there != ins.end() && there->address == to && there->mn == "add") {
+                            const std::int64_t shared = caller_cleanup(ins, static_cast<std::size_t>(there - ins.begin()) - 1);
+                            if (shared && shared == pushed_before(ins, j, targets)) took = shared;
+                        }
+                    }
                     if (!took && d.policy.caller_args && (i.mn == "call" || i.mn == "lcall") && leave_follows(ins, j)) {
                         // (or none: Microsoft C 8 leaves a call's arguments to the frame's LEAVE when the function ends there --
                         // SETUPX's 4:16D8 pushes sub_4_1470 six words and never takes them off. The pushes are the arguments, when

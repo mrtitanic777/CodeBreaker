@@ -64,6 +64,7 @@ struct ImportHit {
     std::optional<std::int64_t> ret_ip;           // where it returns to ...
     std::optional<std::int64_t> ret_cs;           // ... in which code segment
     std::optional<std::int64_t> arg_bytes;        // bytes of arguments it pops
+    std::uint32_t cleaned = 0;                    // bytes the caller takes off right after it (`add sp, n`): a function of variable arguments
     std::optional<std::int64_t> interrupt;        // the interrupt that was answered as this call (21h: DOS3Call)
     bool foreign = false;                         // a far call into the recorded system's own code
     bool unmodelled = false;                      // the stand-in knew nothing of it

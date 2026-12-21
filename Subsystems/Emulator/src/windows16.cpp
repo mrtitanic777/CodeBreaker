@@ -1238,6 +1238,14 @@ private:
         hit.n = n;
         hit.ret_ip = ip;
         hit.ret_cs = cs;   // the caller's own code segment
+        if (const auto code = code_at_.find(static_cast<std::uint16_t>(cs & ~3)); code != code_at_.end()) {
+            try {
+                const Bytes next = uc_.mem_read(static_cast<std::uint64_t>(code->second) + ip, 4);
+                if (next[0] == 0x83 && next[1] == 0xC4 && next[2] < 0x80) hit.cleaned = next[2];
+                else if (next[0] == 0x81 && next[1] == 0xC4) hit.cleaned = static_cast<std::uint32_t>(next[2] | next[3] << 8);
+            } catch (const UcFault&) {   // the segment ends there
+            }
+        }
         // And what a far pointer into one of the module's code segments points at: up to 32 bytes, to the first zero -- a string kept in
         // the code, at its own offset in each build.
         for (std::size_t k = 0; k + 1 < args_stack.size(); ++k) {
