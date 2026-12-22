@@ -1,6 +1,6 @@
 ti850.drv: 33 functions -- 32 C, 1 assembly
-     1  keeps DS for its caller round a call
-  sub_1_0000                   assembly  keeps DS for its caller round a call (0004 push ds .. 001d pop ds)
+     1  argument in DI
+  sub_1_0000                   assembly  argument in DI (0005 push after a segment); argument in CX (0006 push); argument in SI (0008 push after a segment)
   CONTROL                      c         
   DEVBITBLT                    c         
   DEVSTRETCHBLT                c         
