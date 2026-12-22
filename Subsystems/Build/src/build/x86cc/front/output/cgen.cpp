@@ -282,7 +282,11 @@ static cg_type DataPointerType( OPNODE *node )
     cg_type     dtype;
 
     if( Far16Pointer( node->flags ) ) {
+#if _CPU == 8086
+        dtype = TY_UINT_4;                      // __near32
+#else
         dtype = TY_POINTER;
+#endif
     } else if( node->flags & OPFLAG_NEARPTR ) {
         dtype = TY_NEAR_POINTER;
     } else if( node->flags & OPFLAG_FARPTR ) {
@@ -527,12 +531,125 @@ static cg_name PushSymAddr( FrontRun& front, OPNODE *node )
     return( name );
 }
 
+#if _CPU == 8086
+/*
+ * __near32 pointers: the generator knows no 32-bit addresses in 16-bit code, so the address is a 32-bit number to it, and
+ * what is read or written through it goes through a burst of inline code (pdefni86.h). An lvalue is that number until the
+ * operator that takes it: Near32LValue tells it from the others by its node.
+ */
+static bool IsStruct( TYPEPTR typ );
+
+static bool Near32LValue( TREEPTR tree )
+{
+    switch( tree->op.opr ) {
+    case OPR_POINTS:
+    case OPR_DOT:
+    case OPR_ARROW:
+    case OPR_INDEX:
+        return( Near32Pointer( tree->op.flags ) );
+    default:
+        return( false );
+    }
+}
+
+static int Near32Size( FrontRun& front, TYPEPTR typ )
+/****************************************************
+ * the burst for a value of the type (0, 1, 2 for 1, 2, 4 bytes); an error for what none carries
+ */
+{
+    target_size     size;
+
+    SkipTypedefs( typ );
+    size = TypeSize( front, typ );
+    if( typ->decl_type == TYP_FIELD || typ->decl_type == TYP_UFIELD
+      || typ->decl_type == TYP_FLOAT || IsStruct( typ )
+      || ( size != 1 && size != 2 && size != 4 ) ) {
+        CErr1( front, ERR_EXPR_MUST_BE_SCALAR );
+        return( 1 );
+    }
+    return( size == 4 ? 2 : static_cast<int>( size ) - 1 );
+}
+
+static cg_name Near32Call( FrontRun& front, SYM_HANDLE sym, cg_type dtype, cg_name address, cg_name value )
+/*********************************************************************************************************
+ * the burst called (the generator takes a call's arguments last to first); value: NULL for a read
+ */
+{
+    call_handle     call;
+
+    call = CGInitCall( *front.back, CGFEName( *front.back, static_cast<CGSYM_HANDLE>(sym), CodePtrType( FLAG_NONE ) ),
+                       dtype, static_cast<CGSYM_HANDLE>(sym) );
+    if( value != NULL )
+        CGAddParm( *front.back, call, CGUnary( *front.back, O_CONVERT, value, dtype ), dtype );
+    CGAddParm( *front.back, call, address, TY_UINT_4 );
+    return( CGUnary( *front.back, O_POINTS, CGCall( call ), dtype ) );
+}
+
+static cg_name Near32Read( FrontRun& front, cg_name address, TYPEPTR typ )
+{
+    static cg_type const    types[] = { TY_UINT_1, TY_UINT_2, TY_UINT_4 };
+    int                     size;
+    cg_name                 name;
+
+    size = Near32Size( front, typ );
+    name = Near32Call( front, front.cvars.SymRead32[size], types[size], address, NULL );
+    return( CGUnary( *front.back, O_CONVERT, name, CGenType( front, typ ) ) );
+}
+
+static cg_name Near32Write( FrontRun& front, cg_name address, cg_name value, TYPEPTR typ )
+{
+    static cg_type const    types[] = { TY_UINT_2, TY_UINT_2, TY_UINT_4 };
+    int                     size;
+    cg_name                 name;
+
+    size = Near32Size( front, typ );
+    value = CGUnary( *front.back, O_CONVERT, value, CGenType( front, typ ) );
+    name = Near32Call( front, front.cvars.SymWrite32[size], types[size], address, value );
+    return( CGUnary( *front.back, O_CONVERT, name, CGenType( front, typ ) ) );
+}
+
+static cg_name Near32Update( FrontRun& front, OPNODE *node, cg_name address, cg_name value, bool gives_old )
+/***********************************************************************************************************
+ * lvalue op= value, lvalue++ and lvalue--: the address is worked out once
+ */
+{
+    TYPEPTR         typ;
+    cg_type         dtype;
+    temp_handle     where;
+    temp_handle     old;
+    cg_name         first;
+    cg_name         now;
+
+    typ = node->u2.result_type;
+    dtype = CGenType( front, typ );
+    where = CGTemp( *front.back, TY_UINT_4 );
+    old = CGTemp( *front.back, dtype );
+    first = CGAssign( *front.back, CGTempName( *front.back, where, TY_UINT_4 ), address, TY_UINT_4 );
+    now = Near32Read( front, CGUnary( *front.back, O_POINTS, CGTempName( *front.back, where, TY_UINT_4 ), TY_UINT_4 ), typ );
+    now = CGAssign( *front.back, CGTempName( *front.back, old, dtype ), now, dtype );
+    first = CGBinary( *front.back, O_COMMA, first, now, dtype );
+    now = CGUnary( *front.back, O_POINTS, CGTempName( *front.back, old, dtype ), dtype );
+    now = CGBinary( *front.back, CGOperator[node->opr], now, value, dtype );
+    now = Near32Write( front, CGUnary( *front.back, O_POINTS, CGTempName( *front.back, where, TY_UINT_4 ), TY_UINT_4 ), now, typ );
+    first = CGBinary( *front.back, O_COMMA, first, now, dtype );
+    if( gives_old ) {
+        now = CGUnary( *front.back, O_POINTS, CGTempName( *front.back, old, dtype ), dtype );
+        first = CGBinary( *front.back, O_COMMA, first, now, dtype );
+    }
+    return( first );
+}
+#endif
+
 static cg_name PushRValue( FrontRun& front, OPNODE *node, cg_name name )
 {
     TYPEPTR     typ;
 
     if( node->flags & OPFLAG_RVALUE ) {
         typ = node->u2.result_type;
+#if _CPU == 8086
+        if( ( node->opr == OPR_DOT || node->opr == OPR_ARROW || node->opr == OPR_INDEX ) && Near32Pointer( node->flags ) )
+            return( Near32Read( front, name, typ ) );
+#endif
         if( node->flags & OPFLAG_VOLATILE ) {
             name = CGVolatile( name );
         } else {
@@ -556,6 +673,10 @@ static cg_name DotOperator( FrontRun& front, cg_name op1, OPNODE *node, cg_name 
      */
     name = CGBinary( *front.back, O_PLUS, op1, op2, DataPointerType( node ) );
     typ = node->u2.result_type;
+#if _CPU == 8086
+    if( Near32Pointer( node->flags ) )
+        return( PushRValue( front, node, name ) );
+#endif
     if( typ->decl_type == TYP_FIELD || typ->decl_type == TYP_UFIELD ) {
         if( typ->u.f.field_type == TYP_BOOL ) {
             width = 1;
@@ -616,6 +737,10 @@ static cg_name IndexOperator( FrontRun& front, cg_name op1, OPNODE *node, cg_nam
                 CGInteger( *front.back, element_size, TY_INTEGER ), index_type );
     }
     op1 = CGBinary( *front.back, O_PLUS, op1, op2, DataPointerType( node ) );
+#if _CPU == 8086
+    if( Near32Pointer( node->flags ) )
+        return( PushRValue( front, node, op1 ) );
+#endif
     if( node->flags & OPFLAG_UNALIGNED ) {
         op1 = CGAttr( op1, CG_SYM_UNALIGNED );
     }
@@ -789,6 +914,9 @@ static cg_name DoIndirection( FrontRun& front, OPNODE *node, cg_name name )
             name = CGUnary( *front.back, O_PTR_TO_NATIVE, name, TY_POINTER );
         }
     }
+#else
+    if( Near32Pointer( node->flags ) )
+        return( ( node->flags & OPFLAG_RVALUE ) ? Near32Read( front, name, typ->object ) : name );
 #endif
     if( node->flags & OPFLAG_UNALIGNED ) {
         name = CGAttr( name, CG_SYM_UNALIGNED );
@@ -811,7 +939,17 @@ static cg_name ConvertPointer( FrontRun& front, OPNODE *node, cg_name name )
         name = CGUnary( *front.back, O_PTR_TO_FOREIGN, name, TY_POINTER );
     }
 #else
-    /* unused parameters */ (void)node;
+    /*
+     * __near32 to and from the others: its offset, in DS
+     */
+    name = CGUnary( *front.back, O_CONVERT, name, TY_UINT_2 );
+    if( IsFar16PtrClass( node->u2.sp.new_ptrclass ) ) {
+        name = CGUnary( *front.back, O_CONVERT, name, TY_UINT_4 );
+    } else {
+        name = CGUnary( *front.back, O_CONVERT, name, TY_NEAR_POINTER );
+        if( node->u2.sp.new_ptrclass == PTRCLS_FAR || node->u2.sp.new_ptrclass == PTRCLS_HUGE )
+            name = CGUnary( *front.back, O_CONVERT, name, TY_LONG_POINTER );
+    }
 #endif
     return( name );
 }
@@ -1187,6 +1325,12 @@ static void EmitNodes( FrontRun& front, TREEPTR tree )
         case OPR_EQUALS:                // =
             op2 = PopCGName( front, index );          // get right opnd
             op1 = PopCGName( front, index );          // get lvalue
+#if _CPU == 8086
+            if( Near32LValue( tree->left ) ) {
+                PushCGName( front, index, Near32Write( front, op1, op2, node->u2.result_type ) );
+                break;
+            }
+#endif
             if( node->flags & OPFLAG_VOLATILE ) { // is lvalue volatile
                  op1 = CGVolatile( op1 );
             }
@@ -1239,6 +1383,12 @@ static void EmitNodes( FrontRun& front, TREEPTR tree )
         case OPR_LSHIFT_EQUAL:
             op2 = PopCGName( front, index );          // get right opnd
             op1 = PopCGName( front, index );          // get lvalue
+#if _CPU == 8086
+            if( Near32LValue( tree->left ) ) {
+                PushCGName( front, index, Near32Update( front, node, op1, op2, false ) );
+                break;
+            }
+#endif
             if( node->flags & OPFLAG_VOLATILE ) { // is lvalue volatile
                  op1 = CGVolatile( op1 );
             }
@@ -1297,6 +1447,12 @@ static void EmitNodes( FrontRun& front, TREEPTR tree )
         case OPR_POSTDEC:               // lvalue--
             op2 = PopCGName( front, index );          // get amount to inc/dec by
             op1 = PopCGName( front, index );          // get lvalue
+#if _CPU == 8086
+            if( Near32LValue( tree->left ) ) {
+                PushCGName( front, index, Near32Update( front, node, op1, op2, true ) );
+                break;
+            }
+#endif
             if( node->flags & OPFLAG_VOLATILE ) { // is lvalue volatile
                  op1 = CGVolatile( op1 );
             }
@@ -1895,6 +2051,11 @@ cg_type PtrType( TYPEPTR typ, type_modifiers flags )
     if( typ->decl_type == TYP_FUNCTION ) {
         dtype = CodePtrType( flags );
     } else {
+#if _CPU == 8086
+        if( flags & FLAG_NEAR32 ) {
+            dtype = TY_UINT_4;
+        } else
+#endif
         if( flags & FLAG_FAR ) {
             dtype = TY_LONG_POINTER;
         } else if( flags & FLAG_HUGE ) {

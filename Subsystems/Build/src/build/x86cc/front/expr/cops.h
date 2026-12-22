@@ -211,4 +211,18 @@ extern void     MakeBinaryFloat(FrontRun& front, TREEPTR);
 
 inline bool IsConstLeaf( expr_node *opnd ) { return (opnd->op.opr==OPR_PUSHINT||opnd->op.opr==OPR_PUSHFLOAT); }
 inline bool Far16Pointer( op_flags flags ) { return ((flags & OPFLAG_FAR16PTR) == OPFLAG_FAR16PTR); }
+#if _CPU == 8086
+inline bool Near32Pointer( op_flags flags ) { return( Far16Pointer( flags ) ); }     // __near32 has __far16's flag here
+#endif
 inline bool IsFar16PtrClass( pointer_class cls ) { return ((cls == PTRCLS_FAR16) || (cls == PTRCLS_FUNC_FAR16)); }
+/*
+ * a conversion that changes the pointer's kind and takes OPR_CONVERT_PTR (a __near32 pointer is a number to integers: OPR_CONVERT)
+ */
+inline bool IsForeignPtrConv( pointer_class to, pointer_class from )
+{
+    return( to != from && ( IsFar16PtrClass( to ) || IsFar16PtrClass( from ) )
+#if _CPU == 8086
+      && to != PTRCLS_NOT && from != PTRCLS_NOT
+#endif
+      );
+}

@@ -540,6 +540,34 @@ static bool IsStruct( TYPEPTR typ )
     return( typ->decl_type == TYP_STRUCT || typ->decl_type == TYP_UNION );
 }
 
+#if _CPU == 8086
+bool Near32Unfit( FrontRun& front, TREEPTR tree )
+/************************************************
+ * a value in __near32 memory that no burst of inline code carries (cgen.cpp): a structure, a bit field, a floating number
+ * or 8 bytes. Said here, where the tree can still be an error's
+ */
+{
+    TYPEPTR     typ;
+    target_size size;
+
+    if( !Near32Pointer( tree->op.flags ) || front.cvars.SizeOfCount != 0 )
+        return( false );
+    if( tree->op.opr != OPR_POINTS && tree->op.opr != OPR_DOT && tree->op.opr != OPR_ARROW && tree->op.opr != OPR_INDEX )
+        return( false );
+    typ = tree->u.expr_type;
+    SkipTypedefs( typ );
+    if( typ->decl_type == TYP_ARRAY || typ->decl_type == TYP_FUNCTION )
+        return( false );
+    size = TypeSize( front, typ );
+    if( IsStruct( typ ) || typ->decl_type == TYP_FIELD || typ->decl_type == TYP_UFIELD || typ->decl_type == TYP_FLOAT
+      || ( size != 1 && size != 2 && size != 4 ) ) {
+        CErr1( front, ERR_EXPR_MUST_BE_SCALAR );
+        return( true );
+    }
+    return( false );
+}
+#endif
+
 bool IsLValue( TREEPTR tree )
 {
     switch( tree->op.opr ) {
@@ -661,6 +689,10 @@ static TREEPTR TakeRValue( FrontRun& front, TREEPTR tree, int void_ok )
         CErr1( front, ERR_INCOMPLETE_EXPR_TYPE );
         SetDiagPop(front);
         return( ErrorNode( front, tree ) );
+#if _CPU == 8086
+    } else if( Near32Unfit( front, tree ) ) {
+        return( ErrorNode( front, tree ) );
+#endif
     } else {
         if( front.cvars.SizeOfCount == 0 ) {
             if( tree->op.flags & OPFLAG_VOLATILE ) {

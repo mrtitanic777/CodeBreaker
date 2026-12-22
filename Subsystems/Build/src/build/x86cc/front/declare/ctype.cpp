@@ -1569,6 +1569,11 @@ target_size TypeSizeEx( FrontRun& front, TYPEPTR typ, bitfield_width *pFieldWidt
         }
         break;
     case TYP_POINTER:
+#if _CPU == 8086
+        if( typ->u.p.decl_flags & FLAG_NEAR32 ) {
+            size = TARGET_LONG;
+        } else
+#endif
         if( typ->u.p.decl_flags & ( FLAG_FAR | FLAG_HUGE ) ) {
             size = TARGET_FAR_POINTER;
         } else if( typ->u.p.decl_flags & FLAG_NEAR ) {

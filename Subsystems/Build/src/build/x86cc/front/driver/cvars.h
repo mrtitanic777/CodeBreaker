@@ -258,6 +258,10 @@ struct CvarsState {
     SYM_HANDLE SymSTOWB;   /* builtin symbol for 'rep stosw, stosb' */
     SYM_HANDLE SymMIN;   /* builtin symbol for 'min(a,b)' */
     SYM_HANDLE SymMAX;   /* builtin symbol for 'max(a,b)' */
+#if _CPU == 8086
+    SYM_HANDLE SymRead32[3];    /* builtin symbols: 1, 2 and 4 bytes read through a __near32 pointer */
+    SYM_HANDLE SymWrite32[3];   /* the same, written */
+#endif
     SYM_HANDLE SymMEMCMP;   /* builtin symbol for 'memcmp' func */
     SYM_HANDLE SpecialSyms;   /* builtin symbols (thread linked) */
     SYM_HANDLE CharSymHandle;   /* sym handle for "char" typedef */
@@ -541,6 +545,9 @@ extern bool         ConstExprAndType( FrontRun& front, const_val * );
 extern TREEPTR      SingleExpr( FrontRun& front );
 extern TREEPTR      IntLeaf( FrontRun& front, target_int );
 extern TREEPTR      RValue( FrontRun& front, TREEPTR );
+#if _CPU == 8086
+extern bool         Near32Unfit( FrontRun& front, TREEPTR );
+#endif
 extern TREEPTR      LongLeaf( FrontRun& front, target_long );
 extern TREEPTR      UIntLeaf( FrontRun& front, target_uint );
 extern TREEPTR      VarLeaf( FrontRun& front, SYMPTR, SYM_HANDLE );

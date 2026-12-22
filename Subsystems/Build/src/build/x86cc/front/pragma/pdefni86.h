@@ -371,7 +371,53 @@ extern const inline_funcs _8087_Functions[] = {
 
 /* memory model independent functions */
 
+/*
+ * reads and writes through a __near32 pointer (a 32-bit offset in DS), which comes in DX:AX. Only EDX's high half is used
+ * beyond the 16-bit registers, and the code generator keeps nothing in it.
+ */
+static hw_reg_set const P_DXAX_32[] = {
+    HW_D_2( HW_DX, HW_AX ),
+    HW_D( HW_EMPTY )
+};
+static hw_reg_set const P_DXAX_CX_32[] = {
+    HW_D_2( HW_DX, HW_AX ),
+    HW_D( HW_CX ),
+    HW_D( HW_EMPTY )
+};
+static hw_reg_set const P_DXAX_CXBX_32[] = {
+    HW_D_2( HW_DX, HW_AX ),
+    HW_D_2( HW_CX, HW_BX ),
+    HW_D( HW_EMPTY )
+};
+#define EDX_IS_DXAX     0x66,0xC1,0xE2,0x10, 0x8B,0xD0      /* shl edx,16 / mov dx,ax */
+
+static struct STRUCT_BYTE_SEQ( 9 ) const C_read32_1 = { 9, false, {
+    EDX_IS_DXAX, 0x67,0x8A,0x02                             /* mov al,[edx] */
+} };
+static struct STRUCT_BYTE_SEQ( 9 ) const C_read32_2 = { 9, false, {
+    EDX_IS_DXAX, 0x67,0x8B,0x02                             /* mov ax,[edx] */
+} };
+static struct STRUCT_BYTE_SEQ( 13 ) const C_read32_4 = { 13, false, {
+    EDX_IS_DXAX, 0x67,0x8B,0x02, 0x67,0x8B,0x52,0x02        /* mov ax,[edx] / mov dx,[edx+2] */
+} };
+static struct STRUCT_BYTE_SEQ( 9 ) const C_write32_1 = { 9, false, {
+    EDX_IS_DXAX, 0x67,0x88,0x0A                             /* mov [edx],cl */
+} };
+static struct STRUCT_BYTE_SEQ( 9 ) const C_write32_2 = { 9, false, {
+    EDX_IS_DXAX, 0x67,0x89,0x0A                             /* mov [edx],cx */
+} };
+static struct STRUCT_BYTE_SEQ( 13 ) const C_write32_4 = { 13, false, {
+    EDX_IS_DXAX, 0x67,0x89,0x1A, 0x67,0x89,0x4A,0x02        /* mov [edx],bx / mov [edx+2],cx */
+} };
+#undef EDX_IS_DXAX
+
 extern const inline_funcs Common_Functions[] = {
+    { const_cast<char *>(".read32_1"),  const_cast<byte_seq *>(reinterpret_cast<const byte_seq *>(&C_read32_1)),  P_DXAX_32,      HW_D( HW_AL ),           HW_NotD_2( HW_AX, HW_DX ) },
+    { const_cast<char *>(".read32_2"),  const_cast<byte_seq *>(reinterpret_cast<const byte_seq *>(&C_read32_2)),  P_DXAX_32,      HW_D( HW_AX ),           HW_NotD_2( HW_AX, HW_DX ) },
+    { const_cast<char *>(".read32_4"),  const_cast<byte_seq *>(reinterpret_cast<const byte_seq *>(&C_read32_4)),  P_DXAX_32,      HW_D_2( HW_DX, HW_AX ),  HW_NotD_2( HW_AX, HW_DX ) },
+    { const_cast<char *>(".write32_1"), const_cast<byte_seq *>(reinterpret_cast<const byte_seq *>(&C_write32_1)), P_DXAX_CX_32,   HW_D( HW_CX ),           HW_NotD_2( HW_CX, HW_DX ) },
+    { const_cast<char *>(".write32_2"), const_cast<byte_seq *>(reinterpret_cast<const byte_seq *>(&C_write32_2)), P_DXAX_CX_32,   HW_D( HW_CX ),           HW_NotD_2( HW_CX, HW_DX ) },
+    { const_cast<char *>(".write32_4"), const_cast<byte_seq *>(reinterpret_cast<const byte_seq *>(&C_write32_4)), P_DXAX_CXBX_32, HW_D_2( HW_CX, HW_BX ),  HW_NotD_3( HW_CX, HW_BX, HW_DX ) },
     { const_cast<char *>("abs"),     const_cast<byte_seq *>(reinterpret_cast<const byte_seq *>(&C_abs)),     C_abs_parms,     C_abs_ret,     C_abs_saves     },
     { const_cast<char *>("labs"),    const_cast<byte_seq *>(reinterpret_cast<const byte_seq *>(&C_labs)),    C_labs_parms,    C_labs_ret,    C_labs_saves    },
     { const_cast<char *>("fabs"),    const_cast<byte_seq *>(reinterpret_cast<const byte_seq *>(&C_fabs)),    C_fabs_parms,    C_fabs_ret,    C_fabs_saves    },

@@ -537,12 +537,9 @@ static pointer_class PointerClass( FrontRun& front, TYPEPTR typ )
 
 pointer_class ExprTypeClass( FrontRun& front, TYPEPTR typ )
 {
-    TYPEPTR     savtyp;
-
-    savtyp = typ;
-    SkipTypedefs( typ );
+    SkipTypedefs( typ );                // (the kind is the pointer's own, not the typedef's that names it)
     if( typ->decl_type == TYP_POINTER ) {
-        return( PointerClass( front, savtyp ) );
+        return( PointerClass( front, typ ) );
     }
     return( PTRCLS_NOT );           // indicate not a pointer type
 }
@@ -1162,6 +1159,9 @@ static bool LValue( FrontRun& front, TREEPTR op1 )
                 op1->op.flags &= ~(OPFLAG_LVALUE_CAST | OPFLAG_RVALUE);
                 CWarn1( front, ERR_LVALUE_CAST );
             }
+#if _CPU == 8086
+            Near32Unfit( front, op1 );      // (says so)
+#endif
             return( true );
         }
     }
@@ -1169,6 +1169,12 @@ static bool LValue( FrontRun& front, TREEPTR op1 )
     return( false );
 }
 
+
+#if _CPU == 8086
+#define FLAG_INDEX32    (FLAG_HUGE | FLAG_NEAR32)       // pointers indexed with 32 bits
+#else
+#define FLAG_INDEX32    FLAG_HUGE
+#endif
 
 TREEPTR AddOp( FrontRun& front, TREEPTR op1, TOKEN opr, TREEPTR op2 )
 {
@@ -1253,8 +1259,8 @@ TREEPTR AddOp( FrontRun& front, TREEPTR op1, TOKEN opr, TREEPTR op2 )
                  * make sure both pointers are same type
                  */
                 CompatiblePtrType( front, op1_tp, op2_tp, opr );
-                if(( op1_tp->u.p.decl_flags & FLAG_HUGE ) ||
-                   ( op2_tp->u.p.decl_flags & FLAG_HUGE ) ) {
+                if(( op1_tp->u.p.decl_flags & FLAG_INDEX32 ) ||
+                   ( op2_tp->u.p.decl_flags & FLAG_INDEX32 ) ) {
                     result_type = LNG;
                 } else if( IsHugeData( front ) ) {
                     if( ((op1_tp->u.p.decl_flags & (FLAG_FAR | FLAG_NEAR)) == 0 )
@@ -1289,7 +1295,7 @@ TREEPTR AddOp( FrontRun& front, TREEPTR op1, TOKEN opr, TREEPTR op2 )
             if( (result_type == INT) || (result_type == LNG) ) {
                 result = ExprNode( front, op1, TokenToOperator( opr ), op2 );
                 return( PtrSubtract( front, result, size, result_type ) );
-            } else if( (op1_tp->u.p.decl_flags & FLAG_HUGE)
+            } else if( (op1_tp->u.p.decl_flags & FLAG_INDEX32)
               || IsHugeData( front ) ) {
                 if( (op2_type != LNG) && (op2_type != ULN) ) {
                     op2 = CnvOp( front, op2, GetType( front, TYP_LONG ), true );
@@ -1308,7 +1314,7 @@ TREEPTR AddOp( FrontRun& front, TREEPTR op1, TOKEN opr, TREEPTR op2 )
             size = 1;
         }
         if( size != 1 ) {
-            if( (op2_tp->u.p.decl_flags & FLAG_HUGE)
+            if( (op2_tp->u.p.decl_flags & FLAG_INDEX32)
               || IsHugeData( front ) ) {
                 if( (op1_type != LNG ) && (op1_type != ULN) ) {
                     op2 = CnvOp( front, op2, GetType( front, TYP_LONG ), true );
@@ -1493,7 +1499,7 @@ TREEPTR AsgnOp( FrontRun& front, TREEPTR op1, TOKEN opr, TREEPTR op2 )
         op1_ptrclass = ExprTypeClass( front, typ );
         op2_ptrclass = ExprTypeClass( front, op2->u.expr_type );
         if( op1_ptrclass != op2_ptrclass ) {
-            if( IsFar16PtrClass( op1_ptrclass ) || IsFar16PtrClass( op2_ptrclass ) ) {
+            if( IsForeignPtrConv( op1_ptrclass, op2_ptrclass ) ) {
                 /*
                  * if far16 pointer
                  */
@@ -1844,8 +1850,7 @@ convert:                                /* moved here */
 
                     new_ptrclass = ExprTypeClass( front, newtyp );
                     old_ptrclass = ExprTypeClass( front, typ );
-                    if( new_ptrclass != old_ptrclass
-                      && ( IsFar16PtrClass( new_ptrclass ) || IsFar16PtrClass( old_ptrclass ) ) ) {
+                    if( IsForeignPtrConv( new_ptrclass, old_ptrclass ) ) {
                         /*
                          * foreign pointers
                          */
@@ -1922,8 +1927,7 @@ TREEPTR FixupAss( FrontRun& front, TREEPTR opnd, TYPEPTR newtyp )
 
         new_ptrclass = ExprTypeClass( front, newtyp );
         old_ptrclass = ExprTypeClass( front, typ );
-        if( new_ptrclass != old_ptrclass
-          && ( IsFar16PtrClass( new_ptrclass ) || IsFar16PtrClass( old_ptrclass ) ) ) {
+        if( IsForeignPtrConv( new_ptrclass, old_ptrclass ) ) {
             /*
              * if far16 pointer
              */
@@ -2013,6 +2017,11 @@ static TYPEPTR MergedType( FrontRun& front, TYPEPTR typ1, TYPEPTR typ2 )
     typ = typ1;
     flags = typ1->u.p.decl_flags | typ2->u.p.decl_flags;
     new_flags = flags & MASK_CV_QUALIFIERS;
+#if _CPU == 8086
+    if( flags & FLAG_NEAR32 ) {
+        new_flags |= FLAG_NEAR32;
+    } else
+#endif
     if( flags & FLAG_HUGE ) {
         new_flags |= FLAG_HUGE;
     } else if( flags & FLAG_FAR ) {

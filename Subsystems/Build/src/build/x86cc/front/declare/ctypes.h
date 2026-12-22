@@ -107,6 +107,9 @@ typedef enum    type_modifiers {    /* type   leaf   sym   */
     FLAG_BASED      = 0x02000,      /* Y2000         Y2000 _based ptr or var */
     FLAG_SEGMENT    = 0x04000,      /* Y4000         Y4000 __segment type */
     FLAG_FAR16      = 0x08000,      /* Y8000         Y8000 __far16 modifier */
+#if _CPU == 8086
+    FLAG_NEAR32     = FLAG_FAR16,   /* __near32: a 32-bit offset in DS (16-bit code has no other use for the flag) */
+#endif
     FLAG_UNALIGNED  = 0x10000,      /*                     _Packed structures */
     FLAG_INLINE     = 0x20000,      /* Y20000              _inline keyword */
     FLAG_WAS_ARRAY  = 0x20000,      /* Y20000              for "char *argv[]" */

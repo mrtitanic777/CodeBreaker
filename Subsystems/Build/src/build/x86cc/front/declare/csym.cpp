@@ -272,6 +272,14 @@ void SpcSymInit( FrontRun& front )
     front.cvars.SymMIN   = MakeFunction( front, "_inline_.min", GetType( front, TYP_UINT ) );
     front.cvars.SymMAX   = MakeFunction( front, "_inline_.max", GetType( front, TYP_UINT ) );
     front.cvars.SymMEMCMP= MakeFunction( front, "_inline_memcmp", GetType( front, TYP_INT ) );
+#if _CPU == 8086
+    front.cvars.SymRead32[0]  = MakeFunction( front, "_inline_.read32_1", TypeNode( front, TYP_FUNCTION, GetType( front, TYP_UCHAR ) ) );
+    front.cvars.SymRead32[1]  = MakeFunction( front, "_inline_.read32_2", TypeNode( front, TYP_FUNCTION, GetType( front, TYP_UINT ) ) );
+    front.cvars.SymRead32[2]  = MakeFunction( front, "_inline_.read32_4", TypeNode( front, TYP_FUNCTION, GetType( front, TYP_ULONG ) ) );
+    front.cvars.SymWrite32[0] = MakeFunction( front, "_inline_.write32_1", TypeNode( front, TYP_FUNCTION, GetType( front, TYP_UINT ) ) );
+    front.cvars.SymWrite32[1] = MakeFunction( front, "_inline_.write32_2", TypeNode( front, TYP_FUNCTION, GetType( front, TYP_UINT ) ) );
+    front.cvars.SymWrite32[2] = MakeFunction( front, "_inline_.write32_4", TypeNode( front, TYP_FUNCTION, GetType( front, TYP_ULONG ) ) );
+#endif
     typ = TypeNode( front, TYP_FUNCTION, GetType( front, TYP_INT ) );
 #if _CPU == 386
     front.cvars.SymSTOD  = MakeFunction( front, "_inline_.stosd", GetType( front, TYP_VOID ) );

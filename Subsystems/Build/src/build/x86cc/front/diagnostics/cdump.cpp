@@ -209,7 +209,11 @@ static void DumpFlags( FrontRun& front, type_modifiers flags, TYPEPTR typ, STRCH
     } else if( flags & FLAG_HUGE ) {
         put_keyword( front, T___HUGE, fp );
     } else if( flags & FLAG_FAR16 ) {
+#if _CPU == 8086
+        put_keyword( front, T___NEAR32, fp );
+#else
         put_keyword( front, T___FAR16, fp );
+#endif
     }
     switch( flags & MASK_LANGUAGES ) {
     case FLAG_WATCALL:

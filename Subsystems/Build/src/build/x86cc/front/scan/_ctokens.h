@@ -123,6 +123,8 @@ pick( T_BAD_CHAR,               " ",                    TC_XX,            OPR_NO
 pick( T_ASSIGN_LAST,            "=",                    TC_XX,            OPR_NOP,          -1 )
 pick( T_SAVED_ID,               "identifier",           TC_XX,            OPR_NOP,          -1 )
 pick( T_MACRO_SHARP_SHARP,      "##",                   TC_XX,            OPR_NOP,          -1 )
+/* CodeBreaker's own keyword (KwLookup knows it beside the hashed ones): a 32-bit offset in DS, in 16-bit code */
+pick( T___NEAR32,               "__near32",             TC_MODIFIER,      OPR_NOP,          -1 )
 pick( T_PPNUMBER,               "ppnumber",             TC_XX,            OPR_NOP,          -1 )
 pick( T_MACRO_SHARP,            "#",                    TC_XX,            OPR_NOP,          -1 )
 pick( T_BAD_TOKEN,              " ",                    TC_XX,            OPR_NOP,          -1 )

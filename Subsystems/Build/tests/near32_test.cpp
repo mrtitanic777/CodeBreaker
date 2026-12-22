@@ -1,0 +1,72 @@
+// __near32 (docs/design/compiler-tools.md): the 16-bit compiler's pointer to a 32-bit offset in DS, as Windows 95's USER keeps
+// its window structures behind. Reads and writes are bursts of inline code; what no burst carries is an error, not wrong code.
+#include <filesystem>
+#include <string>
+
+#include "build/x86cc/x86cc.hpp"
+#include "core/fs.hpp"
+#include "core/testing.hpp"
+
+namespace stdfs = std::filesystem;
+namespace x86cc = cb::build::x86cc;
+
+namespace {
+
+x86cc::Run compiled(const std::string& id, const std::string& text, std::string* object = nullptr) {
+    const stdfs::path folder = cb::testing::data_path("../work/near32-test") / id;
+    std::error_code ec;
+    stdfs::remove_all(folder, ec);
+    stdfs::create_directories(folder);
+    cb::fs::write_text(folder / "t.c", text);
+    x86cc::Run run = x86cc::compile(x86cc::Target::i86, {"-bt=windows", "-mm", "-zu", "-zl", "-zq", "-s", "-3", "-oz", "t.c"}, folder);
+    if (object && run.exit_code == 0) *object = cb::fs::read_text(folder / "t.obj");
+    stdfs::remove_all(folder, ec);
+    return run;
+}
+
+bool holds(const std::string& object, std::initializer_list<int> bytes) {
+    std::string s;
+    for (int b : bytes) s += static_cast<char>(b);
+    return object.find(s) != std::string::npos;
+}
+
+const std::string kWindow =
+    "struct wnd { struct wnd __near32 *next; unsigned hwnd; unsigned long style; };\n"
+    "typedef struct wnd __near32 *PWND;\n";
+
+}  // namespace
+
+CB_TEST("build.near32.reads_and_writes_go_through_a_32_bit_address", [] {
+    if (!x86cc::available()) return;
+    std::string object;
+    // mov ax,[bp+6] / add ax,4 / mov dx,[bp+8] / adc dx,0 / shl edx,16 / mov dx,ax / mov ax,[edx]
+    CB_CHECK_EQ(compiled("read", kWindow + "unsigned __pascal __far f(PWND p) { return p->hwnd; }\n", &object).exit_code, 0);
+    CB_CHECK(holds(object, {0x8B, 0x46, 0x06, 0x05, 0x04, 0x00, 0x8B, 0x56, 0x08, 0x83, 0xD2, 0x00, 0x66, 0xC1, 0xE2, 0x10, 0x8B, 0xD0, 0x67, 0x8B, 0x02}));
+    // the address goes to DX:AX and the value to CX, whatever order the generator takes the arguments in
+    CB_CHECK_EQ(compiled("write", kWindow + "void __pascal __far f(PWND p, unsigned v) { p->hwnd = v; }\n", &object).exit_code, 0);
+    CB_CHECK(holds(object, {0x8B, 0x4E, 0x06}));   // mov cx,[bp+6]: v (pascal: pushed last)
+    CB_CHECK(holds(object, {0x66, 0xC1, 0xE2, 0x10, 0x8B, 0xD0, 0x67, 0x89, 0x0A}));
+    // four bytes, and the address of an update worked out once
+    CB_CHECK_EQ(compiled("update", kWindow + "void __far f(PWND p) { p->style |= 0x80000000UL; }\n", &object).exit_code, 0);
+    CB_CHECK(holds(object, {0x67, 0x8B, 0x02, 0x67, 0x8B, 0x52, 0x02}));
+    CB_CHECK(holds(object, {0x67, 0x89, 0x1A, 0x67, 0x89, 0x4A, 0x02}));
+});
+
+CB_TEST("build.near32.a_typedef_keeps_its_pointers_high_half", [] {
+    if (!x86cc::available()) return;
+    // (the kind was read off the typedef, which has none, and the assignment cut the pointer to its offset's low half)
+    std::string object;
+    CB_CHECK_EQ(compiled("typedef", kWindow + "extern PWND head; PWND __far f(void) { PWND p = head; return p; }\n", &object).exit_code, 0);
+    CB_CHECK(!holds(object, {0x31, 0xD2}));   // no xor dx,dx
+});
+
+CB_TEST("build.near32.what_no_burst_carries_is_an_error", [] {
+    if (!x86cc::available()) return;
+    for (const char* body : {"struct s { int a, b, c; }; void f(struct s __near32 *p, struct s *q) { *q = *p; }\n",
+                             "struct s { int a, b, c; }; void f(struct s __near32 *p, struct s *q) { *p = *q; }\n",
+                             "float f(float __near32 *p) { return *p; }\n", "struct s { unsigned b : 3; }; int f(struct s __near32 *p) { return p->b; }\n"}) {
+        const x86cc::Run run = compiled("refused", body);
+        CB_CHECK_EQ(run.exit_code, 1);
+        CB_CHECK(run.err.find("E1081") != std::string::npos || run.out.find("E1081") != std::string::npos);
+    }
+});

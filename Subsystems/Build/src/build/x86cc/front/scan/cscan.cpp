@@ -237,6 +237,10 @@ TOKEN KwLookup( FrontRun& front, const char *buf, size_t len )
     const char  *keyword;
     TOKEN       token;
 
+#if _CPU == 8086
+    if( len == 8 && strcmp( buf, "__near32" ) == 0 )
+        return( T___NEAR32 );
+#endif
     token = static_cast<TOKEN>(keyword_hash( buf, TokValue, len ) + FIRST_KEYWORD);
     /*
      * look up id in keyword table

@@ -264,6 +264,17 @@ recorded object, messages and exit code (test `x86cc.replay.every_captured_compi
 An options corpus (`test-inputs/x86cc/options`, 2,967 compiles) was 2,741 the same on that date; the other 226 differ only by
 their scratch path. x86cc has not been refactored into CodeBreaker modules the way x86link was.
 
+### `__near32`: 32-bit pointers in 16-bit code
+
+CodeBreaker's own addition to the 16-bit compiler. `T __near32 *p` is a 4-byte pointer: a 32-bit offset in DS. Windows 95's USER
+was compiled with such pointers (its window structures sit past 64 KB of its data segment), and OpenWatcom had no word for them.
+
+- A read or write of 1, 2 or 4 bytes is a burst of inline code (`front/pragma/pdefni86.h`: `.read32_2`, `.write32_4`, ...); the
+  generator holds the address as a 32-bit number in register pairs. Only the high half of EDX is used beyond the 16-bit registers.
+- Indexes and differences are 32-bit. To another kind of pointer goes the offset's low half (in DS), from one its offset.
+- A structure, bit field, floating number or 8-byte value through one is error E1081: no burst carries it.
+- Tests: `build.near32`. Code without the keyword compiles as before.
+
 ## Compiling from L2
 
 This is item 6 of [One engine per job](engines.md): one optimizer and code generator under every language, from L2 down, with

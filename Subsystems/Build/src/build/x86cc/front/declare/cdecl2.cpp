@@ -901,6 +901,7 @@ static type_modifiers GetModifiers( FrontRun& front )
 #if _CPU == 8086
         case T__FAR16:
         case T___FAR16:     modifier |= FLAG_FAR;       break;
+        case T___NEAR32:    modifier |= FLAG_NEAR32;    break;
         case T___HUGE:      modifier |= FLAG_HUGE;      break;
 #else
         case T__FAR16:
