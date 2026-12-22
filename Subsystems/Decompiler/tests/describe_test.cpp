@@ -144,6 +144,32 @@ dsc::Code16 code_of(std::initializer_list<int> bytes) {
 
 }  // namespace
 
+CB_TEST("decompile.describe.a_function_that_asks_a_driver_for_a_service", [] {
+    // NETDI's 10:0034, whose getter is at 0 (here 8 bytes in)
+    Bytes code(8, 0x90);
+    const Bytes body{0xC8, 0x08, 0x00, 0x00, 0xC7, 0x46, 0xFE, 0x00, 0x00, 0xC7, 0x46, 0xF8, 0x3B, 0x00, 0x0E, 0xE8, 0xE6, 0xFF, 0x89, 0x46, 0xFA, 0x89, 0x56, 0xFC, 0x0B, 0xD0, 0x75, 0x04,
+                     0x33, 0xC0, 0xC9, 0xC3, 0x8B, 0x46, 0xF8, 0xFF, 0x5E, 0xFA, 0x89, 0x46, 0xFE, 0x8B, 0x46, 0xFE, 0xC9, 0xC3};
+    code.insert(code.end(), body.begin(), body.end());
+    const auto one = dsc::driver_service(code, 8);
+    CB_CHECK(one.has_value());
+    if (!one) return;
+    CB_CHECK_EQ(one->number, 0x3B);
+    CB_CHECK_EQ(one->getter, 0u);
+    CB_CHECK(!dsc::driver_service(code, 0));
+    code[8 + 33] = 0x5E;   // (the number is not what goes in AX)
+    CB_CHECK(!dsc::driver_service(code, 8));
+    code.resize(20);
+    CB_CHECK(!dsc::driver_service(code, 8));
+    // SYSDETMG's 3:514E: number 0, by `xor ax, ax`
+    const Bytes zero{0xC8, 0x08, 0x00, 0x00, 0x33, 0xC0, 0x89, 0x46, 0xFE, 0x89, 0x46, 0xF8, 0x0E, 0xE8, 0x10, 0x00, 0x89, 0x46, 0xFA, 0x89, 0x56, 0xFC, 0x0B, 0xD0, 0x75, 0x04,
+                     0x33, 0xC0, 0xC9, 0xC3, 0x8B, 0x46, 0xF8, 0xFF, 0x5E, 0xFA, 0x89, 0x46, 0xFE, 0x8B, 0x46, 0xFE, 0xC9, 0xC3};
+    const auto none = dsc::driver_service(zero, 0);
+    CB_CHECK(none.has_value());
+    if (!none) return;
+    CB_CHECK_EQ(none->number, 0);
+    CB_CHECK_EQ(none->getter, 0x20u);
+});
+
 CB_TEST("decompile.describe.address_spaces", [] {
     CB_CHECK_EQ(dsc::selector(1), 0x1000);
     CB_CHECK_EQ(dsc::selector(3), 0x1010);
@@ -562,6 +588,16 @@ CB_TEST("decompile.describe.a_text_in_a_code_segment_is_no_function", [] {
     const auto found = dsc::find_functions(formats::ne::Module::open(f));
     CB_CHECK(found.contains(cb::core16::SegOff{2, 0x20}));
     CB_CHECK(!found.contains(cb::core16::SegOff{2, 0x10}));
+    // loaded in registers, `mov ax, 1Ch / mov dx, seg 2`: one that begins `mov ax, ss` where another ended (SUWIN's 1:180C); a number is none
+    Bytes loaded = f;
+    const auto over = [&](std::size_t at, const Bytes& b) { std::copy(b.begin(), b.end(), loaded.begin() + static_cast<std::ptrdiff_t>(at)); };
+    over(0x310, {0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0xCB, 0x8C, 0xD0, 0x55, 0x8B, 0xEC, 0x5D, 0xCB});
+    loaded[0x20D] = 1;      // (one fix-up, the selector at 4)
+    loaded[0x20F + 2] = 4;
+    for (const int to : {0x1C, 0x1D}) {
+        over(0x200, {0xB8, static_cast<std::uint8_t>(to), 0, 0xBA, 0xFF, 0xFF, 0x52, 0x50, 0x90, 0x90, 0x90, 0x90, 0xCB});
+        CB_CHECK_EQ(dsc::find_functions(formats::ne::Module::open(loaded)).contains(cb::core16::SegOff{2, static_cast<std::uint32_t>(to)}), to == 0x1C);
+    }
     // a segment of texts alone: one far block, however its bytes decode
     std::fill(f.begin() + 0x300, f.begin() + 0x330, std::uint8_t{'a'});
     f[0x30F] = f[0x31F] = f[0x32F] = 0;

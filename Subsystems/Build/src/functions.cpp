@@ -335,7 +335,7 @@ std::vector<std::string> adjust_flags(std::span<const std::string> cflags, std::
     std::vector<std::string> out(cflags.begin(), cflags.end());
     const auto has = [&](std::string_view flag) { return std::find(out.begin(), out.end(), flag) != out.end(); };
     if (contains(text, "__export ") && !has("-zW")) out.push_back("-zW");   // (the Windows prologue, which the loader rewrites for an export)
-    if ((contains(text, "codebreaker_entry_sp(") || contains(text, "codebreaker_stack(")) && !has("-of+"))
+    if ((contains(text, "codebreaker_entry_sp(") || contains(text, "codebreaker_stack(") || contains(text, "(codebreaker_service __far *)")) && !has("-of+"))
         out.push_back("-of+");                                              // (it reads the frame: BP+2 is where SP stood on entry)
     return out;
 }
@@ -932,7 +932,8 @@ Built16 FunctionBuilder::build16(const Tools16& tools, const Build16Input& in) {
     // (one declared __pascal, called in the SDK's order, is NAME: decompile/calls16)
     for (const auto& [name, import] : in.imports) {
         const bool sdk_order = in.pascal_imports.contains(name);
-        lines.push_back(std::format("import {}{} {}.{}", sdk_order ? "" : "_", sdk_order ? text::upper(name) : name, import.module, import.ordinal));
+        lines.push_back(std::format("import {}{} {}.{}", sdk_order ? "" : "_", sdk_order ? text::upper(name) : name, import.module,
+                                    import.name.empty() ? std::to_string(import.ordinal) : import.name));
     }
     auto [dll, why] = impl_->link(tools.wlink, wcc.env, outdir, lines);
     // A segment holds 64K. Where the rebuilt functions of one of the original's segments come to more (other compiler; or

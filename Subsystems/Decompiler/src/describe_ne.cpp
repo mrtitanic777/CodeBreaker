@@ -115,6 +115,7 @@ NeDescription describe16(const formats::ne::Module& m, const std::filesystem::pa
     };
     // (import name, its selector or its offset) -> a made-up value of its own: a far pointer to an import stored as two words needs both
     // (SUWIN's 9:0396 keeps DefDlgProc's address so, and with one value for the two the segment went into both)
+    std::map<std::string, std::pair<std::string, std::string>> named_imports;
     std::map<std::pair<std::string, SelectorUse>, Va> import_values;
     auto import_value = [&](const std::string& name, SelectorUse use) {
         const auto [at, fresh] = import_values.try_emplace({name, use}, 0);
@@ -149,6 +150,7 @@ NeDescription describe16(const formats::ne::Module& m, const std::filesystem::pa
                 is_import = true;
             } else if (const auto* by_name = std::get_if<formats::ne::ImportNameRef>(&r.target)) {
                 nm = m.imported_name(by_name->name_offset);
+                if (0 < by_name->module && by_name->module <= refs.size()) named_imports.try_emplace(text::sanitize_identifier(nm), refs[by_name->module - 1], nm);
                 const Va a = extern_address(text::sanitize_identifier(nm));
                 tsel = a >> 16;
                 toff = a & 0xFFFF;
@@ -251,6 +253,7 @@ NeDescription describe16(const formats::ne::Module& m, const std::filesystem::pa
         funcs.emplace_back(va, nm, dist);
     }
     d.imports = order;
+    d.named_imports = std::move(named_imports);
     d.import_names = import_names16(m, knowledge);   // symbol -> the import's real name
     for (const auto& [symbol, name] : d.import_names)  // ... and how the SDK declares it
         if (std::optional<Declared> declared = knowledge.declared16(name)) d.import_declared.emplace(symbol, std::move(*declared));
@@ -314,7 +317,11 @@ NeDescription describe16(const formats::ne::Module& m, const std::filesystem::pa
         }
         lines.push_back(model_line(d, va, nm, dist));
     }
-    d.caller_cleaned = caller_cleaned_imports(d, [&](const std::string& name) { return knowledge.win16_argument_bytes(name); });
+    const auto import_bytes = [&](const std::string& name) {   // (one imported by name is asked for as `VERX.GETFILEVERSIONINFO`)
+        const auto named = d.named_imports.find(name);
+        return knowledge.win16_argument_bytes(named != d.named_imports.end() ? named->second.first + "." + named->second.second : name);
+    };
+    d.caller_cleaned = caller_cleaned_imports(d, import_bytes);
     if (policy.call_overrides)
         for (std::string& l : call_overrides(d)) lines.push_back(std::move(l));
     for (std::string& l : jump_tables(d)) lines.push_back(std::move(l));
@@ -325,7 +332,7 @@ NeDescription describe16(const formats::ne::Module& m, const std::filesystem::pa
     for (Va va : d.unread)
         if (const auto name = d.names.find(va); name != d.names.end()) lines.push_back("U\t" + hx(va) + "\t" + name->second);
     for (const std::string& nm : order) {   // Windows API: far, and the callee removes its arguments --
-        const std::optional<std::int64_t> size = knowledge.win16_argument_bytes(nm);   // how many bytes is read from the module that exports it
+        const std::optional<std::int64_t> size = import_bytes(nm);   // how many bytes is read from the module that exports it
         lines.push_back(std::format("X\t{}\t{}\t{}\t{}", hx(imports.at(nm)), nm, size ? *size : -1,
                                     d.caller_cleaned.contains(nm) ? "__cdecl16far" : "__stdcall16far"));   // (or its caller does)
         // Four bytes returned, where the SDK says so: left to the analysis each call was guessed for itself, and NETDI's 46:0000 lost the

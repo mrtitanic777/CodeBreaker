@@ -503,6 +503,66 @@ bool reads_original_frame(std::string_view text) {
     return false;
 }
 
+std::string service_asked(std::string_view text, std::uint16_t number) {
+    static const Regex call(R"(\(\*([A-Za-z_][A-Za-z_0-9]*)\)\(\))");
+    std::string out(text), whole, pointer;
+    std::size_t calls = 0;
+    call.for_each_match(out, [&](const RegexMatch& m) {
+        whole = std::string(m.group(0));
+        pointer = std::string(m.group(1));
+        ++calls;
+        return true;
+    });
+    if (calls != 1) return out;
+    out = text::replace_first(out, whole, std::format("(*(codebreaker_service __far *){})({})", pointer, number < 10 ? std::to_string(number) : std::format("0x{:x}", number)));
+    // (the number, in the local at the bottom of the frame, is not what the entry's getter is given: it takes nothing)
+    static const Regex given(R"(( = \(code __far \*\)sub_[0-9A-F]+_[0-9A-F]+\()(?:0x[0-9a-f]+|[0-9]+)\);)");
+    std::string getter, kept;
+    given.for_each_match(out, [&](const RegexMatch& m) {
+        getter = std::string(m.group(0));
+        kept = std::string(m.group(1)) + ");";
+        return false;
+    });
+    return getter.empty() ? out : text::replace_first(out, getter, kept);
+}
+
+std::string frame_for_stack_reads(std::string_view text) {
+    std::string out(text);
+    if (out.find("codebreaker_stack(") == std::string::npos && out.find("codebreaker_entry_sp(") == std::string::npos && out.find("(codebreaker_service __far *)") == std::string::npos)
+        return out;
+    const std::size_t body = out.find(")\n{\n");
+    if (body == std::string::npos || !(out.substr(0, body).ends_with("(") || out.substr(0, body).ends_with("(void"))) return out;
+    return out.insert(body + 4, "  volatile int2 codebreaker_framed = 0;\n");
+}
+
+std::string second_halves_reloaded(std::string_view text) {
+    std::string out(text);
+    static const Regex written(R"(\(\*\((?:uint4|int4|xunknown4|[A-Za-z_0-9]+ __far \*) ?\*\)&((?:a|param_)[0-9]+)\) = )");
+    std::set<std::string> firsts;
+    written.for_each_match(out, [&](const RegexMatch& m) {
+        firsts.emplace(m.group(1));
+        return true;
+    });
+    if (firsts.empty()) return out;
+    const std::size_t body = out.find("\n{\n");
+    if (body == std::string::npos) return out;
+    // (the parameters one to a line above the body, `int2 a2;`: the one after a word written as four bytes)
+    static const Regex declared(R"(^(?:int2|uint2|xunknown2) ([A-Za-z_0-9]+);$)");
+    std::vector<std::string> lines;
+    for (const std::string_view l : text::split(std::string_view(out).substr(0, body), '\n')) lines.emplace_back(l);
+    bool after = false;
+    for (std::string& line : lines) {
+        std::string name;
+        declared.for_each_match(line, [&](const RegexMatch& m) {
+            name = std::string(m.group(1));
+            return false;
+        });
+        if (after && !name.empty()) line = "volatile " + line;
+        after = !name.empty() && firsts.contains(name);
+    }
+    return text::join(lines, "\n") + out.substr(body);
+}
+
 std::string read_segments_where_used(std::string_view text) {
     // `WORD unaff_DS = codebreaker_ds();` read once at the top: in real mode (Windows 1.x and 2.x) KERNEL moves the data segment while a call
     // runs -- a heap that grows -- and puts the new one in DS, and in the DS each far frame saved, but not in a copy the function keeps; the
@@ -543,6 +603,17 @@ std::string read_segments_where_used(std::string_view text) {
         for (std::size_t i = 0; i < lines.size(); ++i)
             if (i != *decl) rest.emplace_back(lines[i]);
         out = text::replace_identifiers(text::join(rest, "\n"), {{std::string(name), "((" + type + ")" + std::string(reader) + ")"}});
+        // (an argument by itself needs no cast: the same two bytes)
+        const Regex alone("([(,]\\s*)\\(\\((?:int2|uint2|xunknown2|int|WORD)\\)(codebreaker_[ds]s\\(\\))\\)(?=\\s*[,)])");
+        std::string plain;
+        std::size_t done = 0;
+        alone.for_each_match(out, [&](const RegexMatch& m) {
+            plain.append(out, done, m.start() - done);
+            plain += std::string(m.group(1)) + std::string(m.group(2));
+            done = m.end();
+            return true;
+        });
+        out = plain + out.substr(done);
     }
     return out;
 }

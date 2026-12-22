@@ -1528,6 +1528,36 @@ NearCodeTables near_code_tables(const formats::ne::Module& ne, const std::set<Se
     return out;
 }
 
+std::optional<DriverService> driver_service(ByteView segment, std::size_t off) {
+    std::size_t at = off;
+    const auto take = [&](std::initializer_list<std::uint8_t> bytes) {
+        if (at > segment.size() || segment.size() - at < bytes.size() || !std::equal(bytes.begin(), bytes.end(), segment.begin() + static_cast<std::ptrdiff_t>(at))) return false;
+        at += bytes.size();
+        return true;
+    };
+    const auto word = [&]() -> std::optional<std::uint16_t> {
+        if (at > segment.size() || segment.size() - at < 2) return std::nullopt;
+        at += 2;
+        return static_cast<std::uint16_t>(segment[at - 2] | segment[at - 1] << 8);
+    };
+    DriverService out;
+    if (!take({0xC8, 0x08, 0x00, 0x00})) return std::nullopt;                                // enter 8, 0
+    if (take({0xC7, 0x46, 0xFE, 0x00, 0x00, 0xC7, 0x46, 0xF8})) {                            // mov word ptr [bp-2], 0 / mov word ptr [bp-8], number
+        const auto number = word();
+        if (!number) return std::nullopt;
+        out.number = *number;
+    } else if ((!take({0x33, 0xC0}) && !take({0x2B, 0xC0})) || !take({0x89, 0x46, 0xFE, 0x89, 0x46, 0xF8}))   // xor ax, ax / mov [bp-2], ax / mov [bp-8], ax
+        return std::nullopt;
+    if (!take({0x0E, 0xE8})) return std::nullopt;                                            // push cs / call getter
+    const auto distance = word();
+    if (!distance) return std::nullopt;
+    out.getter = static_cast<std::uint16_t>(at + *distance);
+    if (!take({0x89, 0x46, 0xFA, 0x89, 0x56, 0xFC, 0x0B, 0xD0, 0x75, 0x04, 0x33, 0xC0, 0xC9, 0xC3,   // mov [bp-6], ax / mov [bp-4], dx / or dx, ax / jne / xor ax, ax / leave / ret
+               0x8B, 0x46, 0xF8, 0xFF, 0x5E, 0xFA, 0x89, 0x46, 0xFE, 0x8B, 0x46, 0xFE, 0xC9, 0xC3}))   // mov ax, [bp-8] / lcall [bp-6] / mov [bp-2], ax / mov ax, [bp-2] / leave / ret
+        return std::nullopt;
+    return out;
+}
+
 std::uint32_t byte_written_words(const Code16& code, std::int64_t off, bool far) {
     const std::int64_t first = far ? 6 : 4;
     std::uint32_t bytes = 0, other = 0;

@@ -602,12 +602,40 @@ CB_TEST("build.module.reads_original_frame_sees_a_local_named_by_the_originals_f
     CB_CHECK(!reads_original_frame("  z = g(-6);"));
 });
 
+CB_TEST("build.module.a_far_pointer_put_in_two_parameters_is_read_again", [] {
+    // SUWIN's 4:3CBC: a2 and a3 are a far pointer, made anew from the one its callee returned
+    const std::string head = "int2 __stdcall16near f(a1,a2,a3)\nint2 a1;\nint2 a2;\nint2 a3;\n{\n";
+    CB_CHECK_EQ(second_halves_reloaded(head + "  (*(uint4 *)&a2) = g();\n  return *(char __far *)MK_FP(a3, 1);\n}"),
+                "int2 __stdcall16near f(a1,a2,a3)\nint2 a1;\nint2 a2;\nvolatile int2 a3;\n{\n  (*(uint4 *)&a2) = g();\n  return *(char __far *)MK_FP(a3, 1);\n}");
+    const std::string same = head + "  if ((*(uint4 *)&a2) == 0) return a3;\n}";   // (only read)
+    CB_CHECK_EQ(second_halves_reloaded(same), same);
+});
+
+CB_TEST("build.module.a_drivers_service_is_asked_with_its_number_in_ax", [] {
+    // NETDI's 10:0034
+    const std::string c = "int2 __cdecl16near f()\n{\n  code __far *pcVar2;\n  pcVar2 = (code __far *)sub_10_0000(0x3b);\n  if (pcVar2 == 0) return 0;\n  return (*pcVar2)();\n}";
+    const std::string asked = service_asked(c, 0x3B);
+    CB_CHECK_EQ(asked, "int2 __cdecl16near f()\n{\n  code __far *pcVar2;\n  pcVar2 = (code __far *)sub_10_0000();\n  if (pcVar2 == 0) return 0;\n"
+                       "  return (*(codebreaker_service __far *)pcVar2)(0x3b);\n}");
+    CB_CHECK(frame_for_stack_reads(asked).find("codebreaker_framed") != std::string::npos);   // (the driver reads the arguments from the frame)
+    CB_CHECK_EQ(service_asked("int2 f()\n{\n  return g();\n}", 1), "int2 f()\n{\n  return g();\n}");
+});
+
+CB_TEST("build.module.a_function_that_reads_its_callers_stack_has_a_frame", [] {
+    // SUWIN's 1:1AFC: its fifth and sixth words, no other
+    CB_CHECK_EQ(frame_for_stack_reads("int2 __cdecl16near f()\n{\n  return codebreaker_stack(int2, 0xa);\n}"),
+                "int2 __cdecl16near f()\n{\n  volatile int2 codebreaker_framed = 0;\n  return codebreaker_stack(int2, 0xa);\n}");
+    for (const std::string same : {std::string("int2 f()\n{\n  return 1;\n}"), std::string("int2 f(a1)\nint2 a1;\n{\n  return codebreaker_stack(int2, 0xa) + a1;\n}")})
+        CB_CHECK_EQ(frame_for_stack_reads(same), same);
+});
+
 CB_TEST("build.module.read_segments_where_used_reads_ds_and_ss_at_each_use", [] {
     // Windows 1.01 WRITE: the class name's segment for CreateWindow, after a call that may move the data segment
     CB_CHECK_EQ(read_segments_where_used("{\n  int unaff_DS = codebreaker_ds();\n  f();\n  g(0x31a,unaff_DS);\n}"),
-                "{\n  f();\n  g(0x31a,((int)codebreaker_ds()));\n}");
+                "{\n  f();\n  g(0x31a,codebreaker_ds());\n}");
+    CB_CHECK_EQ(read_segments_where_used("{\n  int2 unaff_DS = codebreaker_ds();\n  x = unaff_DS + 1;\n}"), "{\n  x = ((int2)codebreaker_ds()) + 1;\n}");
     CB_CHECK_EQ(read_segments_where_used("{\n  WORD unaff_SS = codebreaker_ss();\n  h(MK_FP(unaff_SS, 4));\n}"),
-                "{\n  h(MK_FP(((WORD)codebreaker_ss()), 4));\n}");
+                "{\n  h(MK_FP(codebreaker_ss(), 4));\n}");
     // another value put in it, or its address taken: as it was
     for (const std::string same : {std::string("{\n  int unaff_DS = codebreaker_ds();\n  unaff_DS = 0;\n  g(unaff_DS);\n}"),
                                    std::string("{\n  int unaff_DS = codebreaker_ds();\n  p(&unaff_DS);\n}"),

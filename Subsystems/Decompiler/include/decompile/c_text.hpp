@@ -289,6 +289,7 @@ struct Module16 {
     std::map<std::int64_t, std::string> code_data;           // {segment: the C defining its codebreaker_code_<n> structure}
     std::map<std::int64_t, CodeSegmentReport> code_reads;
     std::map<std::string, std::pair<std::string, std::int64_t>> imports;   // {symbol: (module, ordinal)} of the imports called
+    std::map<std::string, std::pair<std::string, std::string>> named_imports;   // the same of those imported by name: {symbol: (module, name)}
     std::map<std::int64_t, Bytes> segments;                  // {segment: its bytes}, for data.c
     bool bios_data = false;                                  // reads the BIOS data through selector 0040h
     std::map<Va, SegOff> where;                              // function address -> (segment, offset)

@@ -296,7 +296,12 @@ void compile_functions(Ctx16& c) {
             }
             return std::nullopt;
         });
-        if (real_mode_loader) c.texts[name] = read_segments_where_used(c.texts[name]);
+        // (in protected mode too: a copy in the frame is lost with what is written past a small buffer beside it, where the original pushed the register -- SYSDETMG's
+        // 3:75F2, SUWIN's 3:082E)
+        if (const auto own = std::find_if(c.at.begin(), c.at.end(), [&](const auto& kv) { return kv.second == name; }); own != c.at.end())
+            if (const auto code = c.segs.find(own->first.seg); code != c.segs.end() && !code->second.is_data())
+                if (const auto asks = decompile::describe::driver_service(c.segment_bytes(code->second), own->first.off)) c.texts[name] = service_asked(c.texts[name], asks->number);
+        c.texts[name] = frame_for_stack_reads(second_halves_reloaded(read_segments_where_used(c.texts[name])));
         if (real_mode_loader && c.texts[name].find(" __export ") != std::string::npos) {
             const auto own = std::find_if(c.at.begin(), c.at.end(), [&](const auto& kv) { return kv.second == name; });
             if (own != c.at.end() && !exported.contains(own->first)) {
@@ -691,7 +696,8 @@ void decide_forced(Ctx16& c) {
     }
     for (const std::string& n : register_argument_calls(c.ne, c.at)) {
         // (a call through a pointer that takes an argument in a register: C cannot say it)
-        if (c.stems.contains(n) && !c.forced.contains(n)) {
+        const auto t = c.texts.find(n);
+        if (c.stems.contains(n) && !c.forced.contains(n) && (t == c.texts.end() || t->second.find("(codebreaker_service __far *)") == std::string::npos)) {
             c.forced.insert(n);
             c.evidence(n, "it loads AX for a call through a pointer (a VxD's API entry: the service in AX, the arguments read from its frame) -- kept as its instructions");
         }
@@ -1312,6 +1318,8 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
     }
     std::map<std::string, asm16::Import> imports;
     for (const auto& [symbol, imported] : m.imports) imports[symbol] = {imported.first, static_cast<std::uint16_t>(imported.second)};
+    // (SUWIN's five from VERX: with no such line each was given a stand-in that does nothing)
+    for (const auto& [symbol, imported] : m.named_imports) imports.try_emplace(symbol, asm16::Import{imported.first, imported.second});
     for (const auto& [symbol, imported] : d->imports) imports.try_emplace(symbol, asm16::Import{imported.module, imported.by});
     for (const auto& [symbol, imported] : asm_imports) imports.try_emplace(symbol, imported);
     // a C name compiled as __stdcall with an open argument list is the symbol `_name`; one declared __pascal (called in the SDK's order,

@@ -88,6 +88,17 @@ public:
         return found;
     }
 
+    // The number a module exports `name` under.
+    std::optional<std::uint32_t> ordinal_of(std::string_view module, std::string_view name) {
+        const std::shared_ptr<const formats::ne::Module> ne = module_named(module);
+        if (!ne) return std::nullopt;
+        const std::string wanted = text::upper(name);
+        for (const std::vector<formats::ne::Name>& table : {ne->resident_names(), ne->nonresident_names()})
+            for (std::size_t i = 1; i < table.size(); ++i)   // (the first is the module's own name)
+                if (text::upper(table[i].name) == wanted) return table[i].ordinal;
+        return std::nullopt;
+    }
+
 private:
     // Where the far jump at seg:off goes, when it is the first instruction there and a relocation names a place in this module.
     static std::optional<std::pair<std::uint8_t, std::uint16_t>> far_jump_target(const formats::ne::Module& ne,
@@ -289,7 +300,14 @@ std::optional<std::uint32_t> ArgumentSizes::pe_function_pop(const stdfs::path& m
 
 std::optional<std::uint32_t> ArgumentSizes::win16_bytes(std::string_view api) {
     std::lock_guard hold(impl_->lock);
-    return aa::Win16Arguments(impl_->m16(), impl_->exports16).of(api);
+    // (an import by name, `VERX.GETFILEVERSIONINFOSIZE`: SUWIN has five, and its C passed one argument of two)
+    std::string by_number(api);
+    if (const std::size_t dot = api.find('.'); dot != std::string_view::npos && dot + 1 < api.size() && api[dot + 1] != '@' && (api[dot + 1] < '0' || api[dot + 1] > '9')) {
+        const std::optional<std::uint32_t> ordinal = impl_->exports16.ordinal_of(api.substr(0, dot), api.substr(dot + 1));
+        if (!ordinal) return std::nullopt;
+        by_number = std::format("{}.@{}", api.substr(0, dot), *ordinal);
+    }
+    return aa::Win16Arguments(impl_->m16(), impl_->exports16).of(by_number);
 }
 
 std::string ArgumentSizes::win16_table_text() {

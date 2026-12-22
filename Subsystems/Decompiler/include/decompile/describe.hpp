@@ -257,6 +257,7 @@ struct NeDescription : Description {
     std::function<std::optional<std::uint32_t>(std::string_view name)> constant_value;
     std::function<std::optional<std::string>(std::string_view function, std::int64_t value)> result_of;   // Knowledge::result_constant16
     bool library = false;                                // a DLL: it runs on its caller's stack, SS is not DS
+    std::map<std::string, std::pair<std::string, std::string>> named_imports;   // the symbol of an import by name -> (module, name)
     std::map<Va, SelectorImport> selector_imports;       // made-up value -> (import symbol, "segment" | "offset")
     std::map<std::int64_t, std::int64_t> code;           // segment -> bytes of code
     std::map<std::int64_t, Bytes> images;                // segment -> its bytes, relocated
@@ -445,6 +446,14 @@ std::uint32_t byte_argument_words(const Code16& code, std::int64_t off, bool far
 // The argument words (counted so) that are the offset of a far pointer the function at `off` only ever writes one byte through: `les bx, [bp+8] / mov
 // es:[bx], al`. 0 where that cannot be told.
 std::uint32_t byte_written_words(const Code16& code, std::int64_t off, bool far);
+// A function that asks a virtual device driver for one service: `enter 8, 0`, the service's number in a local, the driver's entry from `getter` (a function of
+// its segment; 0 when there is none), and the entry called with the number in AX. The driver finds the arguments through its caller's BP. (SETUPX has 32, NETDI 15,
+// SYSDETMG 12, in one form.)
+struct DriverService {
+    std::uint16_t number = 0;
+    std::uint32_t getter = 0;
+};
+std::optional<DriverService> driver_service(ByteView segment, std::size_t off);
 // The tables of near code pointers in the automatic data segment, which no relocation marks (a function's offset is a number to the linker): three
 // words or more in a row that are where functions of one segment start, in a module that calls through such words, or two the code takes the address of.
 struct NearCodeTables {

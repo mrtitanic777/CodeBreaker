@@ -452,6 +452,31 @@ CB_TEST("emulate.windows16.a_run_is_deterministic_and_leaves_the_module_alone", 
 });
 
 // A callee that takes arguments in registers: they are told after the words pushed, the bits it reads of each.
+CB_TEST("emulate.windows16.a_drivers_service_is_asked_by_number_from_the_callers_frame", [] {
+    World w;
+    fs::ScopedTempDir dir("service");
+    const std::filesystem::path copy = dir.path() / "lz.dll";
+    Bytes bytes = fs::read_file(module_path("lz"));
+    const formats::ne::Module m = formats::ne::Module::open(bytes);
+    // enter 4, 0 / push cs / call 200h / mov [bp-4], ax / mov [bp-2], dx / mov ax, 3Bh / lcall [bp-4] / leave / retf
+    const Bytes code{0xC8, 0x04, 0x00, 0x00, 0x0E, 0xE8, 0xBE, 0x00, 0x89, 0x46, 0xFC, 0x89, 0x56, 0xFE, 0xB8, 0x3B, 0x00, 0xFF, 0x5E, 0xFC, 0xC9, 0xCB};
+    std::copy(code.begin(), code.end(), bytes.begin() + static_cast<std::ptrdiff_t>(m.segments()[3].file_offset + 0x13A));
+    fs::write_file(copy, bytes);
+    ProbeOptions o;
+    o.function = CodePoint{4, 0x13A};
+    Callee& getter = o.callees[{4, 0x200}];
+    getter.name = "getter";
+    getter.removes = 0;
+    getter.far = getter.gives_service = true;
+    const Trace16 t = w.runner.probe(copy, o);
+    CB_CHECK(t.ending == Ending::Returned);
+    CB_CHECK_EQ(t.calls_out.size(), std::size_t{1});
+    CB_CHECK_EQ(t.imports_hit.size(), std::size_t{1});
+    if (t.imports_hit.empty()) return;
+    CB_CHECK_EQ(t.imports_hit[0].api, "DRIVER.SERVICE");
+    CB_CHECK(!t.imports_hit[0].registers.empty() && t.imports_hit[0].registers[0] == 0x3B);
+});
+
 CB_TEST("emulate.windows16.a_callees_registers_are_told_with_its_arguments", [] {
     World w;
     ProbeOptions o;
@@ -547,6 +572,27 @@ CB_TEST("emulate.windows16.a_function_that_writes_over_its_return_address_overra
     CB_CHECK(run(2).overran);
     const Trace16 kept = run(0xFC);
     CB_CHECK(!kept.overran && kept.ending == Ending::Returned);
+});
+
+// An application's stack is the top of its data segment: a local written through SS is read through DS.
+CB_TEST("emulate.windows16.an_applications_stack_is_in_its_data_segment", [] {
+    World w;
+    fs::ScopedTempDir dir("stack_in_data");
+    const std::filesystem::path copy = dir.path() / "lz.dll";
+    Bytes bytes = fs::read_file(module_path("lz"));
+    const formats::ne::Module m = formats::ne::Module::open(bytes);
+    // enter 4 / mov word ptr [bp-4], 1234h / lea bx, [bp-4] / mov ax, [bx] / leave / retf
+    const Bytes code{0xC8, 4, 0, 0, 0xC7, 0x46, 0xFC, 0x34, 0x12, 0x8D, 0x5E, 0xFC, 0x8B, 0x07, 0xC9, 0xCB};
+    std::copy(code.begin(), code.end(), bytes.begin() + static_cast<std::ptrdiff_t>(m.segments()[3].file_offset + 0x13A));
+    fs::write_file(copy, bytes);
+    TraceOptions o;
+    o.function = CodePoint{4, 0x13A};
+    CB_CHECK(w.runner.trace(copy, o).ax != 0x1234);
+    o.stack_in_data = true;
+    const Trace16 shared = w.runner.trace(copy, o);
+    CB_CHECK(shared.ending == Ending::Returned);
+    CB_CHECK_EQ(shared.ax, 0x1234);
+    CB_CHECK_EQ(shared.layout.data_base.value_or(0), kStackBase);
 });
 
 // A local handed to a Windows function that no stand-in fills: as the frame held it, or, asked for, words made up from the call.

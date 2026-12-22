@@ -813,7 +813,8 @@ void Compile16::collect_imports() {
     const OrderedMap<std::string, std::string> made_texts = m.made.texts();
     for (const std::string& name : d.imports) {
         if (!called.contains(name) || made_texts.contains(name)) continue;
-        if (const auto split = internal::split_import_symbol(name)) m.imports[name] = *split;
+        if (const auto named = d.named_imports.find(name); named != d.named_imports.end()) m.named_imports.insert(*named);
+        else if (const auto split = internal::split_import_symbol(name)) m.imports[name] = *split;
     }
 }
 
@@ -928,6 +929,8 @@ void Compile16::declare_imports() {
             decls.push_back(std::string("extern uint4 __far ") + (d.caller_cleaned.contains(nm) ? "__cdecl " : "__stdcall ") + nm + "();");
         }
     }
+    for (const auto& [nm, import] : m.named_imports)
+        decls.push_back(std::string("extern uint4 __far ") + (d.caller_cleaned.contains(nm) ? "__cdecl " : "__stdcall ") + nm + "();");
 }
 
 // Each function declared: with its parameters where every call agrees with its definition.

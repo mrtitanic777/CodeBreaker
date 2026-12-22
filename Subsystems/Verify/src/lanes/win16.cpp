@@ -115,7 +115,7 @@ guided::Observation w16_observed(const w16::Trace16& r, const Vector16& v) {
     }
     o.reach.insert(r.observed.path.begin(), r.observed.path.end());
     o.args_at = static_cast<std::uint64_t>(w16::kStackBase) + w16::kFarReturn - 2 * v.args.size();
-    o.stack_low = w16::kStackBase;
+    o.stack_low = w16::kStackBase + (r.layout.data_base == w16::kStackBase ? w16::kSharedStackLow : 0);
     o.stack_high = static_cast<std::uint64_t>(w16::kStackBase) + 0x10000;
     return o;
 }
@@ -553,7 +553,7 @@ Win16Explored win16_explore(w16::Runner& runner, emulate::pcode::LifterSet* lift
                             std::span<const Vector16> seeds_in, const std::map<std::size_t, concolic::Trail>& known) {
     Win16Explored out;
     const CodeSpan span = target.span.value_or(CodeSpan{target.offset, target.offset});
-    const std::optional<std::uint32_t> ds = w16_data_base(target.module);
+    const std::optional<std::uint32_t> ds = base.stack_in_data ? std::optional<std::uint32_t>(w16::kStackBase) : w16_data_base(target.module);
     const Win16Side bare;
     // The original run on `v` with its branches logged, no shadow; nullopt when the run is not an observation. Every run is kept in `out.made`.
     auto traced = [&](const Vector16& v, emulate::native_shadow::Shadow* shadow) -> std::optional<w16::Trace16> {

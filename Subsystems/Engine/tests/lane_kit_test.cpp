@@ -23,6 +23,7 @@
 #include "core/json.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
+#include "engine/argument_sizes.hpp"
 #include "engine/lane_kit_shared.hpp"
 #include "engine/lane_registry.hpp"
 #include "store/verdicts.hpp"
@@ -94,6 +95,24 @@ CB_TEST("engine.lane_kit.the_worker_kinds_are_registered_and_no_launcher_means_t
     CB_CHECK(kit.lane_named("nonesuch") == nullptr);
     CB_CHECK(kit.lane_named("pe") == kit.win32_lane());
     CB_CHECK(kit.lane_named("powerpc") == kit.powerpc_lane());
+});
+
+CB_TEST("engine.lane_kit.an_import_by_name_has_the_size_its_module_says", [] {
+    const std::optional<config::Config> config = kit_main_config();
+    if (!config) throw cb::testing::Skipped("needs the checkout's configuration");
+    fs::ScopedTempDir state("cb-lane-kit");
+    const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
+    LaneKit kit(config::Config::load(config->checkout_root()));
+    try {
+        (void)kit.corpus().resolve("verx.dll");
+    } catch (const Error&) {
+        throw cb::testing::Skipped("needs the corpus");
+    }
+    ArgumentSizes sizes(kit.corpus(), kit.knowledge());
+    // SUWIN imports these by name: (name, handle) and (name, handle, size, buffer)
+    CB_CHECK_EQ(sizes.win16_bytes("VERX.GETFILEVERSIONINFOSIZE").value_or(99), 8u);
+    CB_CHECK_EQ(sizes.win16_bytes("VERX.GetFileVersionInfo").value_or(99), 16u);
+    CB_CHECK(!sizes.win16_bytes("VERX.NONESUCH").has_value());
 });
 
 CB_TEST("engine.lane_kit.proof", [] {

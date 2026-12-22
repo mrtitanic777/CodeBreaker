@@ -155,6 +155,22 @@ std::set<SegOff> far_pointer_targets(const formats::ne::Module& m, const Segment
         }
         const ByteView there = stored_bytes(m, sit->second);
         if (of_texts(there)) continue;   // (a segment of texts: nothing in it is code)
+        // mov r, off / mov r2, seg, the two pushed after: unoptimized C's address of a callback (SUWIN's 1:088E and 1:0F56 give Windows 1:180C and
+        // 1:1414, which begin `mov ax, ss` and were the tails of the functions before them). A number before a selector may be any number: only one
+        // where a function has ended and another begins.
+        const auto loads = [&](std::int64_t at) { return at >= 0 && at + 3 <= n && (b(at) & 0xF8) == 0xB8; };
+        const auto begins = [&](std::int64_t v) {
+            static constexpr std::uint8_t kStackIsData[5] = {0x8C, 0xD0, 0x55, 0x8B, 0xEC};
+            if (v <= 0 || v >= static_cast<std::int64_t>(there.size()) || !(is_prologue(there, v) || bytes_at(there, v, kStackIsData, 5))) return false;
+            const auto at = [&](std::int64_t k) -> int { return k >= 0 ? there[static_cast<std::size_t>(k)] : -1; };
+            std::int64_t end = v;
+            while (end > 0 && v - end < 16 && (at(end - 1) == 0x90 || at(end - 1) == 0xCC)) --end;
+            return at(end - 1) == 0xCB || at(end - 1) == 0xC3 || at(end - 3) == 0xCA || at(end - 3) == 0xC2;
+        };
+        if (loads(o - 1)) {
+            if (loads(o - 4) && begins(u16(o - 3))) called.push_back(u16(o - 3));
+            if (loads(o + 2) && begins(u16(o + 3))) called.push_back(u16(o + 3));
+        }
         for (std::int64_t v : offs)
             if (!text_at(there, v)) called.push_back(v);
         for (std::int64_t v : called)

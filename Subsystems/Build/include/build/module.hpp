@@ -233,6 +233,14 @@ std::string name_segment_function_pointers(std::string_view text,
 // `WORD unaff_DS = codebreaker_ds();` (and SS) kept from the top of a function: read where it is used instead, as `((WORD)codebreaker_ds())`, unless
 // something else is put in it or its address is taken (real mode: the data segment moves while a call runs).
 std::string read_segments_where_used(std::string_view text);
+// A function that reads its caller's stack at BP and names no parameter (`codebreaker_stack(int2, 0xa)`), given a local: OpenWatcom makes no frame for one with neither,
+// and BP was its caller's.
+std::string frame_for_stack_reads(std::string_view text);
+// The C of a function that asks a virtual device driver for service `number` (decompile::describe::driver_service): the call through the entry's pointer given the
+// number, which goes in AX. Unchanged where the C is not that function's.
+std::string service_asked(std::string_view text, std::uint16_t number);
+// `(*(uint4 *)&a2) = p;` puts the far pointer's segment in a3, which the compiler, not told, goes on reading from a register: a3 is declared volatile.
+std::string second_halves_reloaded(std::string_view text);
 // Whether C text reaches below the return address by the original's frame -- a local of the original's layout, which the C keeps elsewhere:
 // `codebreaker_entry_sp() + -6`, `codebreaker_entry_sp() + (int)0xfffa`, `codebreaker_entry_sp() + iVar20 + -0x2a` (a negative number in the sum that
 // follows it). Its arguments, `codebreaker_entry_sp() + 2` and up, are where they were.

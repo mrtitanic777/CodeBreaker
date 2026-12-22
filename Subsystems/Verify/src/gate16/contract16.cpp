@@ -290,6 +290,8 @@ std::uint64_t prologue_end(const std::vector<Insn>& ins, std::uint64_t lo) {
             (i.mnemonic == "pop" && i.op_str == "ax") ||
             // (a number pushed at once is an argument: `mov ax, 2042h / push ax`, GlobalAlloc's flags in SETUPX's 36:0270, "pushed four" of its six)
             (!loaded && i.mnemonic == "mov" && i.op_str.starts_with("ax, 0x") && !(nxt && nxt->mnemonic == "push" && nxt->op_str == "ax")) ||
+            // (or a library's own data segment, loaded over the one its caller's prolog left: SETUPX's 6:3C50, whose room for locals was counted as arguments)
+            (i.mnemonic == "mov" && i.op_str.starts_with("ax, 0x") && nxt && nxt->mnemonic == "mov" && nxt->op_str == "ds, ax") ||
             (i.mnemonic == "sub" && i.op_str.starts_with("sp,"));
         if (!in_prologue)
             break;

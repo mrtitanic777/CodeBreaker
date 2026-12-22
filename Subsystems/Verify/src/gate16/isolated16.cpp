@@ -774,6 +774,14 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
                 const ByteView bytes = nef.data().subspan(cs.file_offset, cs.length);
                 code_of.emplace(cs.index, decompile::describe::Code16(Bytes(bytes.begin(), bytes.end())));
             }
+        std::set<std::string> gives_service;             // (a driver's entry: SETUPX's 5:0000, NETDI's 10:0000)
+        for (const auto& [n, place] : s.tables.place) {
+            const auto code = code_of.find(place.seg);
+            const auto asks = code == code_of.end() ? std::nullopt : decompile::describe::driver_service(code->second.bytes(), place.off);
+            if (!asks) continue;
+            for (const auto& [g, at] : s.tables.place)
+                if (at.seg == place.seg && at.off == asks->getter) gives_service.insert(g);
+        }
         std::map<std::string, std::uint32_t> byte_out;   // (a byte handed over to be set: SYSDETMG's 4:02BC has three side by side in its frame)
         for (const auto& [n, fn] : s.tables.funcs) {
             const auto o = s.tables.place.find(n);
@@ -790,6 +798,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             for (auto& [at, callee] : *callees) {
                 if (const auto it = in_bytes.find(callee.name); it != in_bytes.end()) callee.bytes = it->second;
                 if (const auto it = byte_out.find(callee.name); it != byte_out.end()) callee.writes_byte = it->second;
+                callee.gives_service = gives_service.contains(callee.name);
                 if (const auto it = in_registers.find(callee.name); it != in_registers.end()) {
                     callee.ax = it->second.ax;
                     callee.dx = it->second.dx;
@@ -799,6 +808,12 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
     }
     base_orig.insn_cap = base_ours.insn_cap = s.chain ? 200000 : 20000;
     base_orig.data_end = base_ours.data_end = data_end;
+    // An application's stack is in its data segment, and its code reads a local through DS as well as SS (SUWIN's 1:24BA copies a RECT with movsw, its 2:7DDE
+    // walks a table with lodsw): with a stack apart, the original read what the data segment has at the local's offset. (A library's caller has the stack.)
+    constexpr std::uint16_t kLibrary = 0x8000;
+    const bool shared_stack = auto_seg != 0 && (nef.header().flags & kLibrary) == 0 && data_end && data_end->segment_end <= 0xE000;
+    const std::uint32_t stack_from = shared_stack ? std::max(w16::kSharedStackLow, (data_end->segment_end + 15) & ~15u) : 0x8000;
+    base_orig.stack_in_data = base_ours.stack_in_data = shared_stack;
     base_orig.interrupts = base_ours.interrupts = true;
     if (const auto block = s.ours.find("codebreaker_int"); block != s.ours.end()) base_ours.interrupt_block = block->second.off;
 
@@ -927,9 +942,9 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
 
         // The same input with other bytes in the stack below its arguments and return. (Any two bits beside each other are, over the four salts, each of the four
         // things they can be: NETDI's 16:0F28 tests bits 5 and 6 of a byte, and over masks that never made them 1 and 0 it seemed not to mind.)
-        const auto over_junk = [](const Vector16& v, std::uint32_t salt = 0) {
+        const auto over_junk = [stack_from](const Vector16& v, std::uint32_t salt = 0) {
             Vector16 w = v;
-            const std::uint32_t low = 0x8000, high = 0xFFF0 - 2 * static_cast<std::uint32_t>(w.args.size()) - 4;
+            const std::uint32_t low = stack_from, high = 0xFFF0 - 2 * static_cast<std::uint32_t>(w.args.size()) - 4;
             constexpr std::uint8_t kMasks[] = {0x00, 0x6D, 0xB6, 0xDB};
             Bytes junk(high - low);
             for (std::uint32_t i = 0; i < junk.size(); ++i) junk[i] = static_cast<std::uint8_t>(0xA5 ^ ((low + i) * 7) ^ kMasks[salt % 4]);
@@ -965,7 +980,8 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
                 bool minds = false;
                 for (fill_salt = 0; fill_salt < kSalts && !minds; ++fill_salt) {
                     const GatePrint first = original_run(v, dimg, nullptr).print;
-                    minds = first.exit != "ret" && first.exit != "truncated";
+                    // (one that faults later on faults with its frame filled too: SUWIN's 4:5C02, its last argument a pointer made of 1 and 2)
+                    minds = first.exit != "ret" && first.exit != "truncated" && first.exit != unfilled.exit;
                     for (std::size_t k = 1; k < frames.size() && !minds; ++k) minds = gate_difference(first, original_run(frames[k], dimg, nullptr).print).has_value();
                 }
                 if (minds) continue;
@@ -1100,7 +1116,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
                     } catch (const Error&) {   // (the emulator fell over on it: the difference stands)
                     }
                     last_orig = kept;
-                } else if (!v.context && (fa.print.exit == "ret" || fa.print.exit == "truncated")) {
+                } else if (!v.context && (fa.print.exit == "ret" || fa.print.exit == "truncated" || (fa.print.exit == "fault" && fb.exit == "fault"))) {
                     try {
                         if (agree_filled(v, v.noisy ? noisy : Bytes(), fa.print).value_or(false)) return std::nullopt;
                     } catch (const NotFoundError&) {
@@ -1123,13 +1139,25 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
                     const Bytes& dimg = v.noisy ? noisy : kNone;
                     const Original fa2 = original_run(w, dimg, nullptr);
                     if (!gate_difference(fa.print, fa2.print) && fa2.print.exit == fa.print.exit) {
-                        GatePrint fb2 = ours_run(w, dimg);
-                        // (AX as it came in is no result: what ours leaves there is not either -- SYSDETMG's 4:BFCE, void, its C ends `return in_AX`)
-                        if (fa.print.result_kind == GatePrint::ResultKind::NoResult) {
-                            fb2.result_kind = fb.result_kind;
-                            fb2.result = fb.result;
+                        const GatePrint fb2 = ours_run(w, dimg);
+                        // (beside the original over the same bytes: AX as it came in is no result, and what ours leaves there is not either -- SYSDETMG's 4:BFCE,
+                        // void, its C ends `return in_AX` --; nor is AH in one that returns AL, SUWIN's 6:1E12)
+                        std::optional<std::string> d = gate_difference(fa2.print, fb2);
+                        bool minds = d || fb2.exit != fb.exit;
+                        // (a byte compared with one value is that value by chance in one filling of 256: NETDI's NWLINKNDIPROC asks whether the text SETUPX.210 did
+                        // not write begins with '1', in its original too. What was lost is seen over the other fillings, or the original minds one of them)
+                        if (minds) {
+                            int more = 0;
+                            for (std::uint32_t salt = 1; salt < 4 && minds; ++salt) {
+                                const Vector16 other = over_junk(v, salt);
+                                const GatePrint theirs = original_run(other, dimg, nullptr).print;
+                                if (gate_difference(fa.print, theirs) || theirs.exit != fa.print.exit) minds = false;
+                                const GatePrint again = ours_run(other, dimg);
+                                if (gate_difference(theirs, again) || again.exit != fb.exit) ++more;
+                            }
+                            minds = minds && more > 0;
                         }
-                        if (const std::optional<std::string> d = gate_difference(fb, fb2); d || fb2.exit != fb.exit) {
+                        if (minds) {
                             const std::string text = std::format("{}: reads a local it never set (other bytes below its frame change what it does, "
                                                                  "not the original's): {}", gate_input_text(v), d ? *d : "it ends " + fb2.exit);
                             if (diverging) diverge_write(s.image, name, gate_input_text(v), text, last_orig, fa2.print, last_ours, fb2);

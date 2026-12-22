@@ -60,7 +60,8 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::win16_lane() {
         build::functions::Texts texts;
         for (const auto& [name, text] : made_texts) texts[name] = text;
         build::functions::Build16Input in{.header = m.made.header(), .texts = texts, .order = m.made.order(), .outdir = work};
-        for (const auto& [symbol, import] : m.imports) in.imports[symbol] = {import.first, static_cast<std::uint32_t>(import.second)};
+        for (const auto& [symbol, import] : m.imports) in.imports[symbol] = {import.first, static_cast<std::uint32_t>(import.second), {}};
+        for (const auto& [symbol, import] : m.named_imports) in.imports[symbol] = {import.first, 0, import.second};
         in.pascal_imports = m.pascal_imports;
         for (const auto& [seg, bytes] : m.segments) in.segments[static_cast<int>(seg)] = bytes;
         for (const auto& [va, name] : m.made.by_va()) {

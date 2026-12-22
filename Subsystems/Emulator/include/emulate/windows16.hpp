@@ -72,6 +72,7 @@ inline constexpr std::uint16_t kEntryBx = 0x0A52, kEntryCx = 0x0B53, kEntryDx = 
 inline constexpr std::uint16_t kNearReturn = 0xFFEE;        // where a near function entered by the tracer returns to
 inline constexpr std::uint16_t kFarReturn = 0xFFF0;         // the offset in the sentinel segment a far function returns to
 inline constexpr std::uint16_t kProcSlot = 0xFFC0;          // the function GetProcAddress answers with, in the sentinel segment
+inline constexpr std::uint16_t kServiceSlot = 0xFFB0;       // a virtual device driver's entry, as a callee marked `gives_service` answers with, there too
 inline constexpr std::uint32_t kLdtAddress = 0x1F00000;     // a recorded call's LDT
 inline constexpr std::uint32_t kScratchLdtAddress = 0x11000; // a run's own LDT: every index onto the scratch segment
 inline constexpr std::uint32_t kForeignBase = 0x2000000;    // the recorded segments' copies, a window each
@@ -93,6 +94,8 @@ inline constexpr std::uint16_t kImportSelector = (kStackSlot + 1) << 3;   // the
 std::array<std::uint8_t, 8> descriptor(std::uint32_t base, std::uint32_t limit, bool code, unsigned dpl = 0, bool big = false);
 
 // Where the module's segment `index` (1-based) is laid out: its own 64K window.
+// An application's stack is the top of its data segment (SS == DS): with Setup::stack_in_data the data segment is at kStackBase, the stack from here up.
+inline constexpr std::uint32_t kSharedStackLow = 0x8000;
 constexpr std::uint32_t segment_base(unsigned index) { return kSegmentOrigin + index * kSegmentStride; }
 
 // The base the descriptor for `selector` gives, read from the GDT as it is now (0 where the table cannot be read).
@@ -178,6 +181,7 @@ struct Callee {
     std::uint32_t takes = 0;                // of one that removes none: the bytes its callers take off after it (Runner::cleaned_after); 0: not known
     std::uint16_t ax = 0, dx = 0, bx = 0;   // the bits of these it takes as arguments (_fastcall): each such register is told after the words pushed
     std::uint32_t bytes = 0;                // the words pushed (bit k: the k-th above the return address) it reads the low byte of only: told as that
+    bool gives_service = false;             // its result is a virtual device driver's entry, called with a service's number in AX: where it is not 0, kServiceSlot
     std::uint32_t writes_byte = 0;          // ... that are the offset of a pointer it writes one byte through, no more: a local filled for it is filled so
 };
 using Callees = std::map<core16::SegOff, Callee>;
@@ -248,6 +252,7 @@ struct Setup {
     bool near_entry = false;                       // a NEAR function: only a return offset is pushed, and returning to it ends the run
     Bytes data_image;                              // written over the start of the data segment before the run (a rebuild gets the original's data)
     Callees callees;
+    bool stack_in_data = false;                    // the stack segment is the data segment, as an application's is
     std::optional<DataEnd> data_end;
     const RecordedCall* context = nullptr;         // a call to replay (the arguments are then not pushed); not owned
     std::vector<MemoryInit> mem_init;

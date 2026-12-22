@@ -232,6 +232,13 @@ CB_TEST("verify.gate16.contract16.a_number_pushed_first_is_an_argument", [] {
     CB_CHECK_EQ(mismatches(described(plain), described(one_push(4)), kMap, kNames).size(), 1u);
 });
 
+CB_TEST("verify.gate16.contract16.a_librarys_data_segment_loaded_over_its_callers_is_the_prologues", [] {
+    // push ds / pop ax / nop / push bp / mov bp, sp / push ds / mov ds, ax / push ds / mov ax, 1170h / mov ds, ax / push si / push di / sub sp, 214h / push 1 / call / leave / ret
+    const Bytes library = module_image({0x1E, 0x58, 0x90, 0x55, 0x89, 0xE5, 0x1E, 0x8E, 0xD8, 0x1E, 0xB8, 0x70, 0x11, 0x8E, 0xD8, 0x56, 0x57, 0x81, 0xEC, 0x14, 0x02,
+                                        0x6A, 0x01, 0xE8, 0x26, 0x00, 0xC9, 0xC3});
+    CB_CHECK(mismatches(described(library), described(one_push(2)), kMap, kNames).empty());
+});
+
 CB_TEST("verify.gate16.contract16.ds_pushed_first_is_an_argument_unless_given_back", [] {
     // push ds / push 1 / call / add sp, 4 / push ds / pop ds / pop bp / ret and the same without: DS popped after another push of it was not saved by the first
     const Bytes popped = module_image({0x55, 0x8B, 0xEC, 0x1E, 0x6A, 0x01, 0xE8, 0x37, 0x00, 0x83, 0xC4, 0x04, 0x1E, 0x1F, 0x33, 0xC0, 0x5D, 0xC3});

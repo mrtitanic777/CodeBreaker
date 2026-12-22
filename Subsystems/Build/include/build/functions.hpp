@@ -232,6 +232,7 @@ std::string cpp_as_c(std::string_view text);
 struct Import16 {
     std::string module;
     std::uint32_t ordinal = 0;
+    std::string name;   // (imported by name: used in the ordinal's place)
 };
 
 struct SegmentOffset {
