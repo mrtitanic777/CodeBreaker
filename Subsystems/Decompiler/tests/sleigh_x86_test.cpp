@@ -79,7 +79,54 @@ CB_TEST("decompile.sleigh_x86.names", [] {
     CB_CHECK_EQ(text(64, {0x62, 0xD2, 0xFD, 0x48, 0x7C, 0xC1}), std::string("VPBROADCASTQ ZMM0, R9"));
 });
 
+// L14: operands, vector lengths and prefixes, each read as Zydis 5.0 reads the same bytes.
+CB_TEST("decompile.sleigh_x86.operands", [] {
+    CB_CHECK_EQ(text(64, {0xF2, 0x0F, 0xD6, 0xC1}), std::string("MOVDQ2Q MM0, XMM1"));
+    CB_CHECK_EQ(text(64, {0x66, 0x0F, 0x38, 0x82, 0x11}), std::string("INVPCID RDX, xmmword ptr [RCX]"));
+    CB_CHECK_EQ(text(64, {0x62, 0xF1, 0x7C, 0x18, 0x58, 0xC1}), std::string("VADDPS ZMM0, ZMM0, ZMM1"));
+    CB_CHECK_EQ(text(64, {0x62, 0xF1, 0xFD, 0x38, 0x5A, 0xC1}), std::string("VCVTPD2PS YMM0, ZMM1"));
+    CB_CHECK_EQ(text(64, {0x62, 0xF1, 0xFF, 0x28, 0xE6, 0xC1}), std::string("VCVTPD2DQ XMM0, YMM1"));
+    CB_CHECK_EQ(text(64, {0x62, 0xF1, 0x7C, 0x48, 0x11, 0xC1}), std::string("VMOVUPS ZMM1, ZMM0"));
+    CB_CHECK_EQ(text(64, {0xC4, 0xE3, 0x79, 0x15, 0xC1, 0x11}), std::string("VPEXTRW ECX, XMM0, 0x11"));
+    CB_CHECK_EQ(text(64, {0x66, 0x0F, 0x3A, 0x17, 0x11, 0x22}), std::string("EXTRACTPS dword ptr [RCX], XMM2, 0x22"));
+    CB_CHECK_EQ(text(64, {0x0F, 0x02, 0x11}), std::string("LAR EDX,word ptr [RCX]"));
+    CB_CHECK_EQ(text(64, {0x66, 0xFF, 0xD0}), std::string("CALL RAX"));
+    CB_CHECK_EQ(text(64, {0x67, 0x43, 0xB6, 0xA5}), std::string("MOV R14B,0xa5"));
+    CB_CHECK_EQ(text(64, {0xF3, 0x0F, 0x1E, 0xC8}), std::string("RDSSPD EAX"));
+    CB_CHECK_EQ(text(64, {0xF3, 0x48, 0x0F, 0x1E, 0xCA}), std::string("RDSSPQ RDX"));
+    CB_CHECK_EQ(text(32, {0xF3, 0x0F, 0x1E, 0xC8}), std::string("RDSSPD EAX"));
+    CB_CHECK_EQ(text(32, {0xDC, 0xD1}), std::string("FCOM ST1"));
+    std::size_t n = 0;
+    CB_CHECK_EQ(text(64, {0x49, 0x4A, 0x4B, 0x4C, 0x4D, 0x4E, 0x4E, 0x4E, 0x4F, 0x4E, 0x4E, 0x4E, 0x4E, 0x4E, 0x50}, &n), std::string("PUSH RAX"));   // 15 bytes: the longest there is
+    CB_CHECK_EQ(n, 15u);
+});
+
+// L15: the instruction sets the description did not have.
+CB_TEST("decompile.sleigh_x86.newer_sets", [] {
+    CB_CHECK_EQ(text(64, {0x8F, 0xE9, 0x70, 0x01, 0xC9}), std::string("BLCFILL ECX, ECX"));
+    CB_CHECK_EQ(text(64, {0x8F, 0xEA, 0x78, 0x10, 0xC1, 0x11, 0x22, 0x33, 0x44}), std::string("BEXTR EAX, ECX, 0x44332211"));
+    CB_CHECK_EQ(text(64, {0x8F, 0xE8, 0x70, 0x85, 0xC2, 0x30}), std::string("VPMACSSWW XMM0, XMM1, XMM2, XMM3"));
+    CB_CHECK_EQ(text(64, {0x8F, 0xE9, 0x78, 0x93, 0xC1}), std::string("VPROTQ XMM0, XMM1, XMM0"));
+    CB_CHECK_EQ(text(64, {0xC4, 0xE3, 0xF9, 0x6A, 0xC2, 0x30}), std::string("VFMADDSS XMM0, XMM0, XMM3, XMM2"));
+    CB_CHECK_EQ(text(64, {0xC4, 0xE3, 0x79, 0x69, 0xC2, 0x30}), std::string("VFMADDPD XMM0, XMM0, XMM2, XMM3"));
+    CB_CHECK_EQ(text(64, {0xC4, 0xE2, 0x63, 0x5E, 0xCA}), std::string("TDPBSSD TMM1, TMM2, TMM3"));
+    CB_CHECK_EQ(text(64, {0xC4, 0xE2, 0x73, 0x50, 0xC2}), std::string("VPDPBSSD XMM0, XMM1, XMM2"));
+    CB_CHECK_EQ(text(64, {0xC4, 0xE2, 0x72, 0xD2, 0xC2}), std::string("VPDPWSUD XMM0, XMM1, XMM2"));
+    CB_CHECK_EQ(text(64, {0xC4, 0xE2, 0x7F, 0xCB, 0xC1}), std::string("VSHA512RNDS2 YMM0, YMM0, XMM1"));
+    CB_CHECK_EQ(text(64, {0xC4, 0xE3, 0x71, 0xDE, 0xC2, 0x05}), std::string("VSM3RNDS2 XMM0, XMM1, XMM2, 0x5"));
+    CB_CHECK_EQ(text(64, {0xC4, 0xE2, 0xF1, 0xB4, 0xC2}), std::string("VPMADD52LUQ XMM0, XMM1, XMM2"));
+    CB_CHECK_EQ(text(64, {0xF3, 0x0F, 0x38, 0xDC, 0x00}), std::string("AESENC128KL XMM0, [RAX]"));
+    CB_CHECK_EQ(text(64, {0x66, 0x0F, 0x01, 0xCC}), std::string("TDCALL"));
+    CB_CHECK_EQ(text(64, {0x62, 0xF2, 0x7F, 0x48, 0x9A, 0x48, 0x01}), std::string("V4FMADDPS ZMM1, ZMM0, xmmword ptr [RAX + 0x10]"));
+    CB_CHECK_EQ(text(64, {0x8F, 0x00}), std::string("POP qword ptr [RAX]"));
+    CB_CHECK_EQ(text(32, {0x8F, 0xE9, 0x70, 0x01, 0xC9}), std::string("BLCFILL ECX, ECX"));
+    CB_CHECK_EQ(text(32, {0x0F, 0x01, 0xCF}), std::string("ENCLS"));
+    CB_CHECK_EQ(text(32, {0x8F, 0x00}), std::string("POP dword ptr [EAX]"));
+});
+
 CB_TEST("decompile.sleigh_x86.invalid", [] {
+    CB_CHECK_EQ(text(64, {0x62, 0xF1, 0x7C, 0x68, 0x58, 0xC1}), std::string());   // EVEX: no vector length 3
+    CB_CHECK_EQ(text(64, {0x49, 0x4A, 0x4B, 0x4C, 0x4D, 0x4E, 0x4E, 0x4E, 0x4F, 0x4E, 0x4E, 0x4E, 0x4E, 0x4E, 0x4E, 0x50}), std::string());   // 16 bytes
     CB_CHECK_EQ(text(32, {0xFF, 0x3A}), std::string());        // FF /7
     CB_CHECK_EQ(text(32, {0xFE, 0x10}), std::string());        // FE /2
     CB_CHECK_EQ(text(64, {0xEA, 1, 2, 3, 4, 5, 6}), std::string());   // no far jump to an immediate in 64-bit code

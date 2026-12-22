@@ -65,8 +65,8 @@ Most of the failures on either side are data inside code sections. The patterns 
 | 10 | `62 F1 74 D9 58 00` | `... dword ptr [rax]{1to16}` | the `{1to16}` broadcast is not printed |
 | 11 | `3E FF D0`, `F2 FF D0` | `notrack call`, `bnd call` | the prefix is not printed |
 
-Not in SLEIGH at all: AMD's XOP, FMA4, TBM and LWP (`vpcmov`, 4-operand `vfmaddps`, `blcfill`, `lwpins`; AMD
-dropped them with Zen) and Knights Mill's AVX512_4FMAPS / 4VNNIW (`v4fmaddps`, `vp4dpwssd`).
+Not in SLEIGH at all when this was written (all added on 2026-12-22, L15 of the fork's record): AMD's XOP, FMA4, TBM and LWP (`vpcmov`, 4-operand
+`vfmaddps`, `blcfill`, `lwpins`; AMD dropped them with Zen) and Knights Mill's AVX512_4FMAPS / 4VNNIW (`v4fmaddps`, `vp4dpwssd`).
 
 ## Where SLEIGH is right and Capstone is wrong
 

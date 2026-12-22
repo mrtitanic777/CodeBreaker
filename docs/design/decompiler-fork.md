@@ -12,7 +12,7 @@ licensing, the record of how its SLEIGH descriptions were checked, and rebasing 
 |---|---|
 | Where is it from? | Ghidra's decompiler core, Apache License 2.0, vendored as source |
 | What base? | Core: master `f0774b72f2` (2026-09-01), 12.2-DEV. Language files: release 12.1.3 |
-| What did we change? | 24 changes to the core (C1 to C24) and 13 to the language files (L1 to L13) |
+| What did we change? | 24 changes to the core (C1 to C24) and 15 to the language files (L1 to L15) |
 | How are they marked? | A `CodeBreaker:` comment at the place in the source, plus an entry on this page |
 | Can IDs change? | No. Change IDs (`C1`, `L5`) are cited from the code and stay stable |
 
@@ -321,6 +321,8 @@ languages added or fixed since were committed without IDs: the `*exact` variants
 | L11 | AArch64, microMIPS and ARMv8-M operands that exported nothing now export their value |
 | L12 | The Xenon as the console runs a title, for the recompiler (`XENON_EXACT`) |
 | L13 | 15 x86 decoding fixes found against Capstone: prefixes, `MOV Sreg`, prefetch, invalid forms, 64-bit mode checks, broadcast, BND/NOTRACK |
+| L14 | x86 decoding fixes found against Zydis: operands, vector lengths, prefixes, reserved fields, the 15-byte limit |
+| L15 | The x86 instruction sets that were missing: XOP, FMA4, TBM, LWP, AMX, AVX-VNNI-INT8/16, Key Locker and others |
 
 ### L1 to L6: x86 and PowerPC basics
 
@@ -460,8 +462,48 @@ languages added or fixed since were committed without IDs: the `*exact` variants
   - In 64-bit mode `VMREAD` and `VMWRITE` are 64-bit without REX.W.
   - EVEX `VPBROADCASTB/W/D/Q` from a general register (`7A`, `7B`, `7C`): the generated constructors had no source operand (upstream's
     "did not recognize operand r32"); they now name it and their p-code reads it.
-- **Left:** AMD's XOP, FMA4, TBM and LWP and Knights Mill's AVX512_4FMAPS/4VNNIW are not described (Capstone has them; AMD dropped
-  them with Zen).
+- **Left:** nothing: XOP, FMA4, TBM, LWP and AVX512_4FMAPS/4VNNIW came with L15.
+
+**L14: x86 decoding fixes found against Zydis**
+
+- **Files:** all of `src/x86` but `adx`, `lockable`, `macros`, `mpx`, `pclmulqdq`, `rao`, `smx` and `cmpccxadd`; `x86.sla`, `x86-64.sla`;
+  the 15-byte limit is in `sleigh_reader.cc`.
+- **How found:** about 1.6 million generated encodings (every opcode map, ModRM shape, prefix and VEX/EVEX payload that changes how an
+  instruction is read, in 16-, 32- and 64-bit code) and the 17 binaries of L13, each read by the SLEIGH reader, Zydis 5.0 and Capstone
+  5.0.7 (2026-12-22). First the length and mnemonic were compared, then the registers and the size of the memory operand.
+- **Result:** encodings both others read and ours did not, or whose length was wrong:
+
+  | Sweep | Not read before | Now | Wrong length before | Now |
+  |---|---:|---:|---:|---:|
+  | 16-bit | 4,413 | 2 | 95 | 0 |
+  | 32-bit | 2,575 | 2 | 352 | 0 |
+  | 64-bit | 7,166 | 0 | 1,007 | 0 |
+
+- **What:**
+  - Wrong operands, wrong p-code with them: `MOVDQ2Q` and `INVPCID` named the wrong register; `VPEXTRW` (`0F3A`) and the EVEX `VPEXTRB` wrote the
+    register of the source field; `EXTRACTPS`, `SLDT`, `SMSW`, `LAR`, `LSL` and `PINSRB` used 4 or 8 bytes of memory for 1, 2 or 4;
+    the EVEX `VCVTPD2DQ` of a YMM wrote a YMM; the ZMM register forms of `VMOVUPS`/`VMOVUPD`/`VPCOMPRESSD`/`VPCOMPRESSQ` moved 16 bytes;
+    EVEX gathers and scatters used a general register as the index.
+  - EVEX.b with a register operand is a rounding mode, and the vector is then 512 bits: these read as XMM, YMM or ZMM by the mode.
+  - Mandatory prefixes: `66` no longer selects the plain form (`66 0F AE /6` is `CLWB`), and forms that take none refuse one.
+  - Fields the processor checks: VEX.vvvv and EVEX.vvvv/V' unused must be 1111b; vector length 3 does not exist; zeroing needs a
+    mask, gathers need a mask; VEX.L is ignored by scalars; register-only and memory-only forms ask for theirs.
+  - `GF2P8MULB` has no immediate; `VGETMANTSS/SD`, `VREDUCESS/SD` and `VRNDSCALESS` have one (all had the wrong length).
+  - `MOV` to and from CR and DR: only the registers there are, ModRM.mod ignored. `66` before a near branch in 64-bit code is ignored.
+  - `RDSSPD` and `RDSSPQ` instead of `NOP`; byte registers under a `67` prefix (`67 43 B6 A5` was refused).
+  - FMA, 256-bit VAES and VPCLMULQDQ, `CLFLUSHOPT` and SGX in 32-bit code. Six x87 aliases (`DC D0`, `DC D8`, `DE D0`, `DD C8`, `DF C8`, `DF D0`/`D8`).
+  - An x86 instruction longer than 15 bytes is none.
+- **Left:** about 3,000 of the generated encodings that Zydis and Capstone refuse are still read, most of them EVEX.b on an instruction
+  that has no rounding.
+
+**L15: the x86 instruction sets that were missing**
+
+- **Files:** `src/x86/newer.sinc` (new), the XOP prefix and the tile registers in `src/x86/ia.sinc`.
+- **What:** XOP, FMA4, TBM and LWP (AMD); AMX; AVX-VNNI and AVX-IFMA in their VEX forms; AVX-VNNI-INT8 and INT16; AVX-NE-CONVERT; the VEX
+  SHA512, SM3 and SM4; Key Locker; TDX, `XSUSLDTRK`/`XRESLDTRK`, `MCOMMIT`, `RDPRU`, `INVLPGB`/`TLBSYNC`, `PCOMMIT`; AVX512_4FMAPS and 4VNNIW.
+- **P-code:** TBM and `BEXTR` are written out. The vector, tile and key operations are calls of a named operation on their operands, as
+  the rest of this description does for AVX; an AMX tile is an opaque 64-byte register.
+- **Left:** APX (REX2 and EVEX map 4), AVX10.2, the AMX sets after FP16 and complex, and Knights Corner's forms.
 
 ### Left on purpose in the x86 description
 

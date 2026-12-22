@@ -15,9 +15,13 @@ with : lockprefx=0 {
 @include "lzcnt.sinc"
 @include "bmi1.sinc"
 @include "bmi2.sinc"
+@include "fma.sinc"
 @include "sha.sinc"
 @include "smx.sinc"
 @include "cet.sinc"
 @include "rdrand.sinc"
 @include "rao.sinc"
+@include "newer.sinc"
 }
+
+# CodeBreaker (L14): changed in many places against Zydis; docs/design/decompiler-fork.md says what and why

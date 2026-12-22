@@ -242,9 +242,14 @@ does, by the runtime). Zydis's minimal decode, which makes no text, is still fas
 
 **Next, by expected gain:**
 
-1. **The accuracy defects** of the report's section 2 (the 15-byte limit, VEX.vvvv, VEX.L ignored for scalars, register-only
-   forms, MOV DRn in 64-bit, CLWB, GF2P8MULB, mandatory prefixes), with Zydis as the test oracle in place of Capstone.
-2. **The missing instruction sets**: XOP, TBM, LWP, FMA4, Key Locker, AVX-VNNI-INT8/16, AVX-IFMA, AVX10.2, EVEX VNNI, AMX, APX.
+1. **P-code** (0.5 M insn/s): the decompiler and the analyses wait for it, and nothing of the new reader makes it yet.
+2. **`detail()`** (structured operands) from the tables: it still asks the runtime.
+3. **APX and AVX10.2**, when a program that uses them turns up.
+
+Done on 2026-12-22, at little cost in speed (M insn/s before and after, medians of 12 alternating runs: 64-bit 8.8 and 8.9, its
+lengths 13.0 and 12.3; 32-bit 10.9 and 10.8, its lengths 17.5 and 17.0): the accuracy defects and the missing instruction sets, L14 and L15 in [the fork's record](../design/decompiler-fork.md). In the generated encodings, what Zydis and
+Capstone both read and this reader does not fell from 7,166 to 0 in 64-bit code. (EVEX VNNI was never missing: the hits counted as
+such have an EVEX bit set that only APX defines, and are most likely data.)
 
 **The profiler.** `Tools/Scripts/src/speed/x86prof.cmd` builds `build\x86prof\x86prof.exe`: the reader compiled from source with
 symbols. `x86prof <32|64> <at|text|length|dump|check> <PE files>` reads their code sections (up to 2 MB), times five passes and samples

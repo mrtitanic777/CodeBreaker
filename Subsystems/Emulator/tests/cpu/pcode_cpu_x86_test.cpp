@@ -464,6 +464,10 @@ CB_TEST("emulate.pcode_cpu.x86_64_two_byte_opcodes_run_as_unicorn_does", [] {
                         s.regs[2] = kData64 + 0x2000 + (rng() & 0x3FF0);    // RCX, RDX the memory operands (aligned)
                         s.regs[3] = kData64 + 0x2000 + (rng() & 0x3FF0);
                     }
+                    // (no instructions by the manual, and Zydis refuses them; QEMU is lenient: MOVMSKPS and MOVDQ2Q/MOVQ2DQ have no memory form, FXSAVE to
+                    // CLFLUSH under 0F AE and MOVNTI take no prefix)
+                    const bool memory = modrm == 0x02 || modrm == 0x4A;
+                    if (memory && (op == 0x50 || (op == 0xD6 && prefix >= 0xF2) || ((op == 0xAE || op == 0xC3) && prefix != 0))) continue;
                     const Outcome a = run(s, false), b = run(s, true);
                     ++runs;
                     if (a == b) continue;
@@ -879,6 +883,7 @@ CB_TEST("emulate.pcode_cpu.x86_64_rex_w_opcodes_run_as_unicorn_does", [] {
             for (const unsigned modrm : {0xC1u, 0xD3u, 0x4Au, 0x02u})
                 for (unsigned round = 0; round < rounds; ++round) {
                     if (op == 0x0F || op == 0x31 || op == 0xC7 || (op >= 0x40 && op <= 0x4F && !two_byte)) continue;
+                    if (two_byte && op == 0x50 && (modrm == 0x02 || modrm == 0x4A)) continue;   // (MOVMSKPS has no memory form; QEMU reads one)
                     Scenario s = random_scenario(rng, 64, true);
                     Bytes code = {0x48};
                     if (two_byte) code.push_back(0x0F);

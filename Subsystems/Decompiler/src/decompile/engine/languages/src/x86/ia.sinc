@@ -395,6 +395,11 @@ define register offset=2300 size=64 [ ZmmResult       ZmmMask ];
 #
 #
 
+@ifdef IA64
+# CodeBreaker (L14): AMX tiles. A tile holds up to 1,024 bytes; its value is opaque here, so 64 stand for it
+define register offset=0x2400 size=64 [ TMM0 TMM1 TMM2 TMM3 TMM4 TMM5 TMM6 TMM7 ];
+@endif
+
 define context contextreg
 @ifdef IA64
   # Stored context
@@ -442,6 +447,7 @@ define context contextreg
   evexV5=(24,28)        # EVEX.V' combined with EVEX.vvvv
     evexVp=(24,24)        # EVEX.V' bit prefix extends EVEX.vvvv (stored inverted)
   vexVVVV=(25,28)       # value of vex byte for matching
+  vexVVVV_tmm=(26,28)
   vexVVVV_r32=(25,28)   # value of vex byte for matching a normal 32 bit register
   vexVVVV_r64=(25,28)   # value of vex byte for matching a normal 64 bit register
   vexVVVV_XmmReg=(25,28)       # value of vex byte for matching XmmReg
@@ -482,7 +488,7 @@ define context contextreg
 
 @define PRE_NO		"mandover=0"
 @define PRE_NOFX	"(mandover=0 | prefix_66=1)"
-@define PRE_66		"prefix_66=1"
+@define PRE_66		"mandover=1"	# CodeBreaker (L14): with F2 or F3 as well, that one is the mandatory prefix
 @define PRE_F3		"prefix_f3=1"
 @define PRE_F2		"prefix_f2=1"
 
@@ -535,6 +541,8 @@ define token opbyte (8)
 ;
 
 define token modrm (8)
+  tmm1          = (3,5)
+  tmm2          = (0,2)
   mod           = (6,7)
   reg_opcode    = (3,5)
   reg_opcode_hb = (5,5)
@@ -656,6 +664,12 @@ define token sib (8)
   ymm_vsib_x	= (3,5)
   zmm_vsib		= (3,5)
   zmm_vsib_x	= (3,5)
+  xmm_vsib_h	= (3,5)
+  xmm_vsib_hx	= (3,5)
+  ymm_vsib_h	= (3,5)
+  ymm_vsib_hx	= (3,5)
+  zmm_vsib_h	= (3,5)
+  zmm_vsib_hx	= (3,5)
   base			= (0,2)
   base_x		= (0,2)
   base64		= (0,2)
@@ -664,6 +678,7 @@ define token sib (8)
 
 define token I8 (8)
   Xmm_imm8_7_4=(4,7)
+  imm8_0_3=(0,3)
   Ymm_imm8_7_4=(4,7)
   imm8_7=(7,7)
   imm8_6=(6,6)
@@ -704,8 +719,8 @@ attach variables [ r16_x reg16_x ]                      [ R8W  R9W  R10W R11W R1
 attach variables [ r8_x0  reg8_x0 ]                     [ AL   CL   DL   BL   SPL  BPL  SIL  DIL  ];
 attach variables [ r8_x1  reg8_x1 ]                     [ R8B  R9B  R10B R11B R12B R13B R14B R15B ];
 attach variables [ debugreg_x ]  [ DR8 DR9 DR10 DR11 DR12 DR13 DR14 DR15 ];
-attach variables creg  [ CR0 CR1 CR2 CR3 CR4 CR5 CR6 CR7 ];
-attach variables creg_x [ CR8 CR9 CR10 CR11 CR12 CR13 CR14 CR15 ];
+attach variables creg  [ CR0 _ CR2 CR3 CR4 _ _ _ ];
+attach variables creg_x [ CR8 _ _ _ _ _ _ _ ];
 @else
 attach variables [ testreg ]   [ TR0 TR1 TR2 TR3 TR4 TR5 TR6 TR7 ];
 attach variables creg  [ CR0 _ CR2 CR3 CR4 _ _ _ ];
@@ -713,15 +728,19 @@ attach variables creg  [ CR0 _ CR2 CR3 CR4 _ _ _ ];
 
 attach values ss  [ 1 2 4 8];
 
+@ifdef IA64
+attach variables [ tmm1 tmm2 vexVVVV_tmm ] [ TMM0 TMM1 TMM2 TMM3 TMM4 TMM5 TMM6 TMM7 ];
+@endif
+
 attach variables [ mmxreg mmxreg1 mmxreg2 ] [ MM0 MM1 MM2 MM3 MM4 MM5 MM6 MM7 ];
 
 attach variables [ xmmreg xmmreg1 xmmreg2 xmm_vsib ] [ XMM0 XMM1 XMM2 XMM3 XMM4 XMM5 XMM6 XMM7 ];
 
 attach variables [ xmmreg_x xmmreg1_x xmmreg2_b xmm_vsib_x ] [ XMM8 XMM9 XMM10 XMM11 XMM12 XMM13 XMM14 XMM15 ];
 
-attach variables [ xmmreg1_r xmmreg2_x ] [ XMM16 XMM17 XMM18 XMM19 XMM20 XMM21 XMM22 XMM23 ];
+attach variables [ xmmreg1_r xmmreg2_x xmm_vsib_h ] [ XMM16 XMM17 XMM18 XMM19 XMM20 XMM21 XMM22 XMM23 ];
 
-attach variables [ xmmreg1_rx xmmreg2_bx ] [ XMM24 XMM25 XMM26 XMM27 XMM28 XMM29 XMM30 XMM31 ];
+attach variables [ xmmreg1_rx xmmreg2_bx xmm_vsib_hx ] [ XMM24 XMM25 XMM26 XMM27 XMM28 XMM29 XMM30 XMM31 ];
 
 attach variables [ vexVVVV_XmmReg Xmm_imm8_7_4 ] [ XMM0 XMM1 XMM2 XMM3 XMM4 XMM5 XMM6 XMM7 XMM8 XMM9 XMM10 XMM11 XMM12 XMM13 XMM14 XMM15 ];
 
@@ -749,13 +768,13 @@ attach variables [ evexOpmask opmaskreg opmaskrm evexVopmask ] [ K0  K1  K2  K3 
 
 attach variables [ ymmreg ymmreg1 ymmreg2 ymm_vsib ]			[ YMM0 YMM1  YMM2  YMM3  YMM4  YMM5  YMM6  YMM7 ];
 attach variables [ ymmreg_x ymmreg1_x ymmreg2_b ymm_vsib_x ]	[ YMM8 YMM9 YMM10 YMM11 YMM12 YMM13 YMM14 YMM15 ];
-attach variables [ ymmreg1_r ymmreg2_x ]						[ YMM16 YMM17  YMM18  YMM19  YMM20  YMM21  YMM22  YMM23 ];
-attach variables [ ymmreg1_rx ymmreg2_bx ]						[ YMM24 YMM25  YMM26  YMM27  YMM28  YMM29  YMM30  YMM31 ];
+attach variables [ ymmreg1_r ymmreg2_x ymm_vsib_h ]						[ YMM16 YMM17  YMM18  YMM19  YMM20  YMM21  YMM22  YMM23 ];
+attach variables [ ymmreg1_rx ymmreg2_bx ymm_vsib_hx ]						[ YMM24 YMM25  YMM26  YMM27  YMM28  YMM29  YMM30  YMM31 ];
 
 attach variables [ zmmreg zmmreg1 zmmreg2 zmm_vsib ]			[ ZMM0 ZMM1  ZMM2  ZMM3  ZMM4  ZMM5  ZMM6  ZMM7 ];
 attach variables [ zmmreg_x zmmreg1_x zmmreg2_b zmm_vsib_x ]	[ ZMM8 ZMM9 ZMM10 ZMM11 ZMM12 ZMM13 ZMM14 ZMM15 ];
-attach variables [ zmmreg1_r zmmreg2_x ]						[ ZMM16 ZMM17  ZMM18  ZMM19  ZMM20  ZMM21  ZMM22  ZMM23 ];
-attach variables [ zmmreg1_rx zmmreg2_bx ]						[ ZMM24 ZMM25  ZMM26  ZMM27  ZMM28  ZMM29  ZMM30  ZMM31 ];
+attach variables [ zmmreg1_r zmmreg2_x zmm_vsib_h ]						[ ZMM16 ZMM17  ZMM18  ZMM19  ZMM20  ZMM21  ZMM22  ZMM23 ];
+attach variables [ zmmreg1_rx zmmreg2_bx zmm_vsib_hx ]						[ ZMM24 ZMM25  ZMM26  ZMM27  ZMM28  ZMM29  ZMM30  ZMM31 ];
 
 attach variables [ bnd1 bnd2 ]       [ BND0 BND1 BND2 BND3 _ _ _ _ ];
 attach variables [ bnd1_lb bnd2_lb ] [ BND0_LB BND1_LB BND2_LB BND3_LB _ _ _ _ ];
@@ -840,10 +859,9 @@ Reg64:  reg64_x     is rexRprefix=1 & reg64_x                           { export
 Rmr8:   r8          is rexprefix=0 & r8                                 { export r8; }
 Rmr8:   r8_x0       is rexprefix=1 & rexBprefix=0 & r8_x0               { export r8_x0; }
 Rmr8:   r8_x1       is rexprefix=1 & rexBprefix=1 & r8_x1               { export r8_x1; }
-CRmr8:  r8          is rexBprefix=0 & r8	                            { export r8; }
-CRmr8:  r8          is addrsize=2 & rexBprefix=0 & r8                   { export r8; }
-CRmr8:  r8_x0       is addrsize=2 & rexprefix=1 & rexBprefix=0 & r8_x0  { export r8_x0; }
-CRmr8:  r8_x1       is addrsize=2 & rexprefix=1 & rexBprefix=1 & r8_x1  { export r8_x1; }
+CRmr8:  r8          is rexprefix=0 & r8	                            { export r8; }
+CRmr8:  r8_x0       is rexprefix=1 & rexBprefix=0 & r8_x0  { export r8_x0; }
+CRmr8:  r8_x1       is rexprefix=1 & rexBprefix=1 & r8_x1  { export r8_x1; }
 Rmr16:  r16         is rexBprefix=0 & r16                               { export r16; }
 Rmr16:  r16_x       is rexBprefix=1 & r16_x                             { export r16_x; }
 CRmr16: r16         is rexBprefix=0 & r16                               { export r16; }
@@ -893,10 +911,16 @@ ZmmReg2:  zmmreg2_bx is vexMode=2 & rexBprefix=1 & rexXprefix=1 & zmmreg2_bx    
 
 Xmm_vsib:  xmm_vsib       is rexXprefix=0 & xmm_vsib                             { export xmm_vsib; }
 Xmm_vsib:  xmm_vsib_x     is rexXprefix=1 & xmm_vsib_x                           { export xmm_vsib_x; }
+Xmm_vsib:  xmm_vsib_h  is vexMode=2 & evexVp=1 & rexXprefix=0 & xmm_vsib_h  { export xmm_vsib_h; }
+Xmm_vsib:  xmm_vsib_hx is vexMode=2 & evexVp=1 & rexXprefix=1 & xmm_vsib_hx { export xmm_vsib_hx; }
 Ymm_vsib:  ymm_vsib       is rexXprefix=0 & ymm_vsib                             { export ymm_vsib; }
 Ymm_vsib:  ymm_vsib_x     is rexXprefix=1 & ymm_vsib_x                           { export ymm_vsib_x; }
+Ymm_vsib:  ymm_vsib_h  is vexMode=2 & evexVp=1 & rexXprefix=0 & ymm_vsib_h  { export ymm_vsib_h; }
+Ymm_vsib:  ymm_vsib_hx is vexMode=2 & evexVp=1 & rexXprefix=1 & ymm_vsib_hx { export ymm_vsib_hx; }
 Zmm_vsib:  zmm_vsib       is rexXprefix=0 & zmm_vsib                             { export zmm_vsib; }
 Zmm_vsib:  zmm_vsib_x     is rexXprefix=1 & zmm_vsib_x                           { export zmm_vsib_x; }
+Zmm_vsib:  zmm_vsib_h  is vexMode=2 & evexVp=1 & rexXprefix=0 & zmm_vsib_h  { export zmm_vsib_h; }
+Zmm_vsib:  zmm_vsib_hx is vexMode=2 & evexVp=1 & rexXprefix=1 & zmm_vsib_hx { export zmm_vsib_hx; }
 @else
 Reg8:   reg8        is reg8                              { export reg8; }
 Reg16:  reg16       is reg16                             { export reg16; }
@@ -1229,62 +1253,34 @@ vMem32y: segWide^vaddr64y	is addrsize=2 & segWide & highseg=1; vaddr64y 		{ expo
 vMem32z: segWide^vaddr64z	is addrsize=2 & segWide; vaddr64z             		{ export vaddr64z; }
 vMem32z: segWide^vaddr64z	is addrsize=2 & segWide & highseg=1; vaddr64z 		{ export vaddr64z;}
 
-#      GAS always inserts a 0x67 prefix before a VSIB instruction with a 32-bit base.
-#      Behavior is coded to match Binutils; exceeds what the manual indicates is possible.
-vMem64x: segWide^vaddr32x	is addrsize=1 & segWide; vaddr32x 					{ export vaddr32x; }
-vMem64x: segWide^vaddr32x	is addrsize=1 & segWide & highseg=1; vaddr32x		{ export vaddr32x; }
-
-vMem64x: segWide^vaddr64x	is addrsize=2 & segWide; vaddr64x             		{ export vaddr64x; }
-vMem64x: segWide^vaddr64x	is addrsize=2 & segWide & highseg=1; vaddr64x 		{ export vaddr64x; }
-
-#      GAS always inserts a 0x67 prefix before a VSIB instruction with a 32-bit base.
-#      Behavior is coded to match Binutils; exceeds what the manual indicates is possible.
-vMem64y: segWide^vaddr32y	is addrsize=1 & segWide; vaddr32y 					{ export vaddr32y; }
-vMem64y: segWide^vaddr32y	is addrsize=1 & segWide & highseg=1; vaddr32y		{ export vaddr32y; }
-
-vMem64y: segWide^vaddr64y	is addrsize=2 & segWide; vaddr64y             		{ export vaddr64y; }
-vMem64y: segWide^vaddr64y	is addrsize=2 & segWide & highseg=1; vaddr64y 		{ export vaddr64y; }
-
-#      GAS always inserts a 0x67 prefix before a VSIB instruction with a 32-bit base.
-#      Behavior is coded to match Binutils; exceeds what the manual indicates is possible.
-vMem64z: segWide^vaddr32z	is addrsize=1 & segWide; vaddr32z 					{ export vaddr32z; }
-vMem64z: segWide^vaddr32z	is addrsize=1 & segWide & highseg=1; vaddr32z		{ export vaddr32z; }
-
-vMem64z: segWide^vaddr64z	is addrsize=2 & segWide; vaddr64z             		{ export vaddr64z; }
-vMem64z: segWide^vaddr64z	is addrsize=2 & segWide & highseg=1; vaddr64z 		{ export vaddr64z; }
+vMem64x: segWide^vaddr64x	is addrsize=2 & segWide; vaddr64x	{ export vaddr64x; }
+vMem64x: segWide^vaddr64x	is addrsize=2 & segWide & highseg=1; vaddr64x	{ export vaddr64x; }
+vMem64y: segWide^vaddr64y	is addrsize=2 & segWide; vaddr64y	{ export vaddr64y; }
+vMem64y: segWide^vaddr64y	is addrsize=2 & segWide & highseg=1; vaddr64y	{ export vaddr64y; }
+vMem64z: segWide^vaddr64z	is addrsize=2 & segWide; vaddr64z	{ export vaddr64z; }
+vMem64z: segWide^vaddr64z	is addrsize=2 & segWide & highseg=1; vaddr64z	{ export vaddr64z; }
 @endif
 
+# CodeBreaker (L14): 32-bit addresses with quadword indexes, in 64-bit code (after 67) and in 32-bit code
+vMem64x: segWide^vaddr32x	is addrsize=1 & segWide; vaddr32x	{ export vaddr32x; }
+vMem64x: segWide^vaddr32x	is addrsize=1 & segWide & highseg=1; vaddr32x	{ export vaddr32x; }
+vMem64y: segWide^vaddr32y	is addrsize=1 & segWide; vaddr32y	{ export vaddr32y; }
+vMem64y: segWide^vaddr32y	is addrsize=1 & segWide & highseg=1; vaddr32y	{ export vaddr32y; }
+vMem64z: segWide^vaddr32z	is addrsize=1 & segWide; vaddr32z	{ export vaddr32z; }
+vMem64z: segWide^vaddr32z	is addrsize=1 & segWide & highseg=1; vaddr32z	{ export vaddr32z; }
 
-d_vm32x: "dword ptr "^vMem32x is vMem32x { }
-d_vm32y: "dword ptr "^vMem32y is vMem32y { }
-# not used d_vm32z: "dword ptr "^vMem32z is vMem32z { }
-
-@ifdef IA64
-d_vm64x: "dword ptr "^vMem64x is vMem64x { }
-d_vm64y: "dword ptr "^vMem64y is vMem64y { }
-# not used d_vm64z: "dword ptr "^vMem64z is vMem64z { }
-@endif
-
-
+d_vm32x: "dword ptr "^vMem32x is vMem32x { export vMem32x; }
+d_vm32y: "dword ptr "^vMem32y is vMem32y { export vMem32y; }
+d_vm32z: "dword ptr "^vMem32z is vMem32z { export vMem32z; }
+d_vm64x: "dword ptr "^vMem64x is vMem64x { export vMem64x; }
+d_vm64y: "dword ptr "^vMem64y is vMem64y { export vMem64y; }
+d_vm64z: "dword ptr "^vMem64z is vMem64z { export vMem64z; }
 q_vm32x: "qword ptr "^vMem32x is vMem32x { export vMem32x; }
-# not used q_vm32y: "qword ptr "^vMem32y is vMem32y { }
-# not used q_vm32z: "qword ptr "^vMem32z is vMem32z { }
-
-@ifdef IA64
+q_vm32y: "qword ptr "^vMem32y is vMem32y { export vMem32y; }
+q_vm32z: "qword ptr "^vMem32z is vMem32z { export vMem32z; }
 q_vm64x: "qword ptr "^vMem64x is vMem64x { export vMem64x; }
 q_vm64y: "qword ptr "^vMem64y is vMem64y { export vMem64y; }
 q_vm64z: "qword ptr "^vMem64z is vMem64z { export vMem64z; }
-@endif
-
-x_vm32x: "xmmword ptr "^vMem32x is vMem32x { export vMem32x; }
-y_vm32y: "ymmword ptr "^vMem32y is vMem32y { export vMem32y; }
-z_vm32z: "zmmword ptr "^vMem32z is vMem32z { export vMem32z; }
-
-@ifdef IA64
-x_vm64x: "xmmword ptr "^vMem64x is vMem64x { export vMem64x; }
-y_vm64y: "ymmword ptr "^vMem64y is vMem64y { export vMem64y; }
-z_vm64z: "zmmword ptr "^vMem64z is vMem64z { export vMem64z; }
-@endif
 
 Reg32_m8:     Rmr32     is mod=3 & Rmr32                     { export Rmr32; }
 Reg32_m8:     m8        is m8                                { local tmp:4 = zext(m8); export tmp; }
@@ -1371,39 +1367,39 @@ m64bcst512: m64^"{1to8}" is m64 {
 	export BCST64;
 }
 
-XmmReg2_m32_m16bcst:  XmmReg2    is mod=3 & XmmReg2             { export XmmReg2; }
+XmmReg2_m32_m16bcst:  XmmReg2    is mod=3 & (evexB=0 | evexLp=1) & XmmReg2             { export XmmReg2; }
 XmmReg2_m32_m16bcst:  m32        is m32 & evexDisp8N                   { local tmp:16 = zext(m32); export tmp; }
 XmmReg2_m32_m16bcst:  m16bcst32  is evexB=1 & m16bcst32 & evexDisp8N   { local tmp:16 = zext(m16bcst32); export tmp; }
 
-XmmReg2_m64_m16bcst:  XmmReg2    is mod=3 & XmmReg2             { export XmmReg2; }
+XmmReg2_m64_m16bcst:  XmmReg2    is mod=3 & (evexB=0 | evexLp=1) & XmmReg2             { export XmmReg2; }
 XmmReg2_m64_m16bcst:  m64        is m64 & evexDisp8N                   { local tmp:16 = zext(m64); export tmp; }
 XmmReg2_m64_m16bcst:  m16bcst64  is evexB=1 & m16bcst64 & evexDisp8N   { local tmp:16 = zext(m16bcst64); export tmp; }
 
-XmmReg2_m64_m32bcst:  XmmReg2    is mod=3 & XmmReg2             { export XmmReg2; }
+XmmReg2_m64_m32bcst:  XmmReg2    is mod=3 & (evexB=0 | evexLp=1) & XmmReg2             { export XmmReg2; }
 XmmReg2_m64_m32bcst:  m64        is m64 & evexDisp8N                   { local tmp:16 = zext(m64); export tmp; }
 XmmReg2_m64_m32bcst:  m32bcst64  is evexB=1 & m32bcst64 & evexDisp8N   { local tmp:16 = zext(m32bcst64); export tmp; }
 
-XmmReg2_m128_m16bcst: XmmReg2    is mod=3 & XmmReg2             { export XmmReg2; }
+XmmReg2_m128_m16bcst: XmmReg2    is mod=3 & (evexB=0 | evexLp=1) & XmmReg2             { export XmmReg2; }
 XmmReg2_m128_m16bcst: m128       is m128& evexDisp8N                   { export m128; }
 XmmReg2_m128_m16bcst: m16bcst128 is evexB=1 & m16bcst128 & evexDisp8N  { export m16bcst128; }
 
-XmmReg2_m128_m32bcst: XmmReg2    is mod=3 & XmmReg2             { export XmmReg2; }
+XmmReg2_m128_m32bcst: XmmReg2    is mod=3 & (evexB=0 | evexLp=1) & XmmReg2             { export XmmReg2; }
 XmmReg2_m128_m32bcst: m128       is m128& evexDisp8N                   { export m128; }
 XmmReg2_m128_m32bcst: m32bcst128 is evexB=1 & m32bcst128 & evexDisp8N  { export m32bcst128; }
 
-XmmReg2_m128_m64bcst: XmmReg2    is mod=3 & XmmReg2             { export XmmReg2; }
+XmmReg2_m128_m64bcst: XmmReg2    is mod=3 & (evexB=0 | evexLp=1) & XmmReg2             { export XmmReg2; }
 XmmReg2_m128_m64bcst: m128       is m128 & evexDisp8N                  { export m128; }
 XmmReg2_m128_m64bcst: m64bcst128 is evexB=1 & m64bcst128 & evexDisp8N  { export m64bcst128; }
 
-YmmReg2_m256_m16bcst: YmmReg2    is mod=3 & YmmReg2             { export YmmReg2; }
+YmmReg2_m256_m16bcst: YmmReg2    is mod=3 & (evexB=0 | evexLp=1) & YmmReg2             { export YmmReg2; }
 YmmReg2_m256_m16bcst: m256       is m256 & evexDisp8N                  { export m256; }
 YmmReg2_m256_m16bcst: m16bcst256 is evexB=1 & m16bcst256 & evexDisp8N  { export m16bcst256; }
 
-YmmReg2_m256_m32bcst: YmmReg2    is mod=3 & YmmReg2             { export YmmReg2; }
+YmmReg2_m256_m32bcst: YmmReg2    is mod=3 & (evexB=0 | evexLp=1) & YmmReg2             { export YmmReg2; }
 YmmReg2_m256_m32bcst: m256       is m256 & evexDisp8N                  { export m256; }
 YmmReg2_m256_m32bcst: m32bcst256 is evexB=1 & m32bcst256 & evexDisp8N  { export m32bcst256; }
 
-YmmReg2_m256_m64bcst: YmmReg2    is mod=3 & YmmReg2             { export YmmReg2; }
+YmmReg2_m256_m64bcst: YmmReg2    is mod=3 & (evexB=0 | evexLp=1) & YmmReg2             { export YmmReg2; }
 YmmReg2_m256_m64bcst: m256       is m256 & evexDisp8N                  { export m256; }
 YmmReg2_m256_m64bcst: m64bcst256 is evexB=1 & m64bcst256 & evexDisp8N  { export m64bcst256; }
 
@@ -1610,13 +1606,13 @@ KReg_rm:  opmaskrm  is opmaskrm  { export opmaskrm; }
 vex1VVV_KReg: evexVopmask is evexVopmask & vexHighV=0 { export evexVopmask; }
 
 XmmMaskMode: is evexZ=0 { }
-XmmMaskMode: "{z}" is evexZ=1 { XmmMask=0; }
+XmmMaskMode: "{z}" is evexZ=1 & evexAAA!=0 { XmmMask=0; }
 
 YmmMaskMode: is evexZ=0 { }
-YmmMaskMode: "{z}" is evexZ=1 { YmmMask=0; }
+YmmMaskMode: "{z}" is evexZ=1 & evexAAA!=0 { YmmMask=0; }
 
 ZmmMaskMode: is evexZ=0 { }
-ZmmMaskMode: "{z}" is evexZ=1 { ZmmMask=0; }
+ZmmMaskMode: "{z}" is evexZ=1 & evexAAA!=0 { ZmmMask=0; }
 
 AVXOpMask: "{"^evexOpmask^"}" is evexOpmask { export evexOpmask; }
 AVXOpMask:  is evexOpmask=0 { local tmp:8 = 0xffffffffffffffff; export *[const]:8 tmp; }
@@ -2413,6 +2409,9 @@ macro fucompe(val1, val2) {
 @define VEX_0F38	"vexMMMMM=2"
 @define VEX_0F3A	"vexMMMMM=3"
 @define VEX_MAP4	"vexMMMMM=4"
+@define XOP_8		"vexMMMMM=8"
+@define XOP_9		"vexMMMMM=9"
+@define XOP_A		"vexMMMMM=10"
 @define VEX_MAP5	"vexMMMMM=5"
 @define VEX_MAP6	"vexMMMMM=6"
 @define VEX_MAP7	"vexMMMMM=7"
@@ -2449,57 +2448,185 @@ macro fucompe(val1, val2) {
 :^instruction is $(LONGMODE_ON) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover=0 & byte=0xC5; vex_r & vex_vvvv & vex_l & vex_pp=3; instruction
                        [ instrPhase=1; vexMode=1; rexRprefix=~vex_r; vexVVVV=~vex_vvvv; vexL=vex_l; vexMMMMM=0x1; prefix_f2=1; ] {}
 
+# CodeBreaker (L14): the XOP prefix (AMD), laid out as C4's; maps 8 to 10 are its own
+:^instruction is $(LONGMODE_ON) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover=0 & byte=0x8F; vex_r & vex_x & vex_b & vex_mmmmm=8; vex_w & vex_vvvv & vex_l & vex_pp=0; instruction
+                       [ instrPhase=1; vexMode=1; rexRprefix=~vex_r; rexXprefix=~vex_x; rexBprefix=~vex_b; vexMMMMM=8; rexWprefix=vex_w;  vexVVVV=~vex_vvvv; vexL=vex_l; ] {}
+:^instruction is $(LONGMODE_ON) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover=0 & byte=0x8F; vex_r & vex_x & vex_b & vex_mmmmm=9; vex_w & vex_vvvv & vex_l & vex_pp=0; instruction
+                       [ instrPhase=1; vexMode=1; rexRprefix=~vex_r; rexXprefix=~vex_x; rexBprefix=~vex_b; vexMMMMM=9; rexWprefix=vex_w;  vexVVVV=~vex_vvvv; vexL=vex_l; ] {}
+:^instruction is $(LONGMODE_ON) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover=0 & byte=0x8F; vex_r & vex_x & vex_b & vex_mmmmm=10; vex_w & vex_vvvv & vex_l & vex_pp=0; instruction
+                       [ instrPhase=1; vexMode=1; rexRprefix=~vex_r; rexXprefix=~vex_x; rexBprefix=~vex_b; vexMMMMM=10; rexWprefix=vex_w;  vexVVVV=~vex_vvvv; vexL=vex_l; ] {}
+
 # 4-byte EVEX prefix
 :^instruction is $(LONGMODE_ON) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover & byte=0x62; vex_r & vex_x & vex_b & evex_rp & evex_res=0 & evex_mmm;
-                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=0; evex_z & evex_lp & evex_l & evex_b & evex_vp & evex_aaa; instruction
+                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=0; evex_z & evex_lp=0 & evex_l & evex_b & evex_vp & evex_aaa; instruction
                        [ instrPhase=1; vexMode=2; rexRprefix=~vex_r; rexXprefix=~vex_x; rexBprefix=~vex_b; rexWprefix=vex_w; vexVVVV=~vex_vvvv;  vexMMMMM=evex_mmm;
-                         evexRp=~evex_rp; evexVp=~evex_vp; evexLp=evex_lp; vexL=evex_l; evexZ=evex_z; evexB=evex_b; evexAAA=evex_aaa; ] {}
+                         evexRp=~evex_rp; evexVp=~evex_vp; evexLp=0; vexL=evex_l; evexZ=evex_z; evexB=evex_b; evexAAA=evex_aaa; ] {}
 :^instruction is $(LONGMODE_ON) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover & byte=0x62; vex_r & vex_x & vex_b & evex_rp & evex_res=0 & evex_mmm;
-                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=1; evex_z & evex_lp & evex_l & evex_b & evex_vp & evex_aaa; instruction
-                       [ instrPhase=1; vexMode=2; rexRprefix=~vex_r; rexXprefix=~vex_x; rexBprefix=~vex_b; rexWprefix=vex_w; vexVVVV=~vex_vvvv; vexMMMMM=evex_mmm;
-                         evexRp=~evex_rp; evexVp=~evex_vp; evexLp=evex_lp; vexL=evex_l; evexZ=evex_z; evexB=evex_b; evexAAA=evex_aaa; prefix_66=1; ] {}
+                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=0; evex_z & evex_lp=1 & evex_l=0 & evex_b & evex_vp & evex_aaa; instruction
+                       [ instrPhase=1; vexMode=2; rexRprefix=~vex_r; rexXprefix=~vex_x; rexBprefix=~vex_b; rexWprefix=vex_w; vexVVVV=~vex_vvvv;  vexMMMMM=evex_mmm;
+                         evexRp=~evex_rp; evexVp=~evex_vp; evexLp=1; vexL=0; evexZ=evex_z; evexB=evex_b; evexAAA=evex_aaa; ] {}
 :^instruction is $(LONGMODE_ON) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover & byte=0x62; vex_r & vex_x & vex_b & evex_rp & evex_res=0 & evex_mmm;
-                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=2; evex_z & evex_lp & evex_l & evex_b & evex_vp & evex_aaa; instruction
-                       [ instrPhase=1; vexMode=2; rexRprefix=~vex_r; rexXprefix=~vex_x; rexBprefix=~vex_b; rexWprefix=vex_w; vexVVVV=~vex_vvvv; vexMMMMM=evex_mmm;
-                         evexRp=~evex_rp; evexVp=~evex_vp; evexLp=evex_lp; vexL=evex_l; evexZ=evex_z; evexB=evex_b; evexAAA=evex_aaa; prefix_f3=1; ] {}
+                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=0; evex_z & evex_lp=0 & evex_b=1 & evex_vp & evex_aaa; (byte; mod=3) ... & instruction
+                       [ instrPhase=1; vexMode=2; rexRprefix=~vex_r; rexXprefix=~vex_x; rexBprefix=~vex_b; rexWprefix=vex_w; vexVVVV=~vex_vvvv;  vexMMMMM=evex_mmm;
+                         evexRp=~evex_rp; evexVp=~evex_vp; evexLp=1; vexL=0; evexZ=evex_z; evexB=1; evexAAA=evex_aaa; ] {}
 :^instruction is $(LONGMODE_ON) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover & byte=0x62; vex_r & vex_x & vex_b & evex_rp & evex_res=0 & evex_mmm;
-                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=3; evex_z & evex_lp & evex_l & evex_b & evex_vp & evex_aaa; instruction
+                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=0; evex_z & evex_lp=1 & evex_l=0 & evex_b=1 & evex_vp & evex_aaa; (byte; mod=3) ... & instruction
+                       [ instrPhase=1; vexMode=2; rexRprefix=~vex_r; rexXprefix=~vex_x; rexBprefix=~vex_b; rexWprefix=vex_w; vexVVVV=~vex_vvvv;  vexMMMMM=evex_mmm;
+                         evexRp=~evex_rp; evexVp=~evex_vp; evexLp=1; vexL=0; evexZ=evex_z; evexB=1; evexAAA=evex_aaa; ] {}
+:^instruction is $(LONGMODE_ON) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover & byte=0x62; vex_r & vex_x & vex_b & evex_rp & evex_res=0 & evex_mmm;
+                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=0; evex_z & evex_lp=1 & evex_l=1 & evex_b=1 & evex_vp & evex_aaa; (byte; mod=3) ... & instruction
+                       [ instrPhase=1; vexMode=2; rexRprefix=~vex_r; rexXprefix=~vex_x; rexBprefix=~vex_b; rexWprefix=vex_w; vexVVVV=~vex_vvvv;  vexMMMMM=evex_mmm;
+                         evexRp=~evex_rp; evexVp=~evex_vp; evexLp=1; vexL=0; evexZ=evex_z; evexB=1; evexAAA=evex_aaa; ] {}
+:^instruction is $(LONGMODE_ON) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover & byte=0x62; vex_r & vex_x & vex_b & evex_rp & evex_res=0 & evex_mmm;
+                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=1; evex_z & evex_lp=0 & evex_l & evex_b & evex_vp & evex_aaa; instruction
                        [ instrPhase=1; vexMode=2; rexRprefix=~vex_r; rexXprefix=~vex_x; rexBprefix=~vex_b; rexWprefix=vex_w; vexVVVV=~vex_vvvv; vexMMMMM=evex_mmm;
-                         evexRp=~evex_rp; evexVp=~evex_vp; evexLp=evex_lp; vexL=evex_l; evexZ=evex_z; evexB=evex_b; evexAAA=evex_aaa; prefix_f2=1; ] {}
+                         evexRp=~evex_rp; evexVp=~evex_vp; evexLp=0; vexL=evex_l; evexZ=evex_z; evexB=evex_b; evexAAA=evex_aaa; prefix_66=1; ] {}
+:^instruction is $(LONGMODE_ON) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover & byte=0x62; vex_r & vex_x & vex_b & evex_rp & evex_res=0 & evex_mmm;
+                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=1; evex_z & evex_lp=1 & evex_l=0 & evex_b & evex_vp & evex_aaa; instruction
+                       [ instrPhase=1; vexMode=2; rexRprefix=~vex_r; rexXprefix=~vex_x; rexBprefix=~vex_b; rexWprefix=vex_w; vexVVVV=~vex_vvvv; vexMMMMM=evex_mmm;
+                         evexRp=~evex_rp; evexVp=~evex_vp; evexLp=1; vexL=0; evexZ=evex_z; evexB=evex_b; evexAAA=evex_aaa; prefix_66=1; ] {}
+:^instruction is $(LONGMODE_ON) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover & byte=0x62; vex_r & vex_x & vex_b & evex_rp & evex_res=0 & evex_mmm;
+                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=1; evex_z & evex_lp=0 & evex_b=1 & evex_vp & evex_aaa; (byte; mod=3) ... & instruction
+                       [ instrPhase=1; vexMode=2; rexRprefix=~vex_r; rexXprefix=~vex_x; rexBprefix=~vex_b; rexWprefix=vex_w; vexVVVV=~vex_vvvv; vexMMMMM=evex_mmm;
+                         evexRp=~evex_rp; evexVp=~evex_vp; evexLp=1; vexL=0; evexZ=evex_z; evexB=1; evexAAA=evex_aaa; prefix_66=1; ] {}
+:^instruction is $(LONGMODE_ON) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover & byte=0x62; vex_r & vex_x & vex_b & evex_rp & evex_res=0 & evex_mmm;
+                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=1; evex_z & evex_lp=1 & evex_l=0 & evex_b=1 & evex_vp & evex_aaa; (byte; mod=3) ... & instruction
+                       [ instrPhase=1; vexMode=2; rexRprefix=~vex_r; rexXprefix=~vex_x; rexBprefix=~vex_b; rexWprefix=vex_w; vexVVVV=~vex_vvvv; vexMMMMM=evex_mmm;
+                         evexRp=~evex_rp; evexVp=~evex_vp; evexLp=1; vexL=0; evexZ=evex_z; evexB=1; evexAAA=evex_aaa; prefix_66=1; ] {}
+:^instruction is $(LONGMODE_ON) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover & byte=0x62; vex_r & vex_x & vex_b & evex_rp & evex_res=0 & evex_mmm;
+                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=1; evex_z & evex_lp=1 & evex_l=1 & evex_b=1 & evex_vp & evex_aaa; (byte; mod=3) ... & instruction
+                       [ instrPhase=1; vexMode=2; rexRprefix=~vex_r; rexXprefix=~vex_x; rexBprefix=~vex_b; rexWprefix=vex_w; vexVVVV=~vex_vvvv; vexMMMMM=evex_mmm;
+                         evexRp=~evex_rp; evexVp=~evex_vp; evexLp=1; vexL=0; evexZ=evex_z; evexB=1; evexAAA=evex_aaa; prefix_66=1; ] {}
+:^instruction is $(LONGMODE_ON) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover & byte=0x62; vex_r & vex_x & vex_b & evex_rp & evex_res=0 & evex_mmm;
+                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=2; evex_z & evex_lp=0 & evex_l & evex_b & evex_vp & evex_aaa; instruction
+                       [ instrPhase=1; vexMode=2; rexRprefix=~vex_r; rexXprefix=~vex_x; rexBprefix=~vex_b; rexWprefix=vex_w; vexVVVV=~vex_vvvv; vexMMMMM=evex_mmm;
+                         evexRp=~evex_rp; evexVp=~evex_vp; evexLp=0; vexL=evex_l; evexZ=evex_z; evexB=evex_b; evexAAA=evex_aaa; prefix_f3=1; ] {}
+:^instruction is $(LONGMODE_ON) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover & byte=0x62; vex_r & vex_x & vex_b & evex_rp & evex_res=0 & evex_mmm;
+                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=2; evex_z & evex_lp=1 & evex_l=0 & evex_b & evex_vp & evex_aaa; instruction
+                       [ instrPhase=1; vexMode=2; rexRprefix=~vex_r; rexXprefix=~vex_x; rexBprefix=~vex_b; rexWprefix=vex_w; vexVVVV=~vex_vvvv; vexMMMMM=evex_mmm;
+                         evexRp=~evex_rp; evexVp=~evex_vp; evexLp=1; vexL=0; evexZ=evex_z; evexB=evex_b; evexAAA=evex_aaa; prefix_f3=1; ] {}
+:^instruction is $(LONGMODE_ON) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover & byte=0x62; vex_r & vex_x & vex_b & evex_rp & evex_res=0 & evex_mmm;
+                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=2; evex_z & evex_lp=0 & evex_b=1 & evex_vp & evex_aaa; (byte; mod=3) ... & instruction
+                       [ instrPhase=1; vexMode=2; rexRprefix=~vex_r; rexXprefix=~vex_x; rexBprefix=~vex_b; rexWprefix=vex_w; vexVVVV=~vex_vvvv; vexMMMMM=evex_mmm;
+                         evexRp=~evex_rp; evexVp=~evex_vp; evexLp=1; vexL=0; evexZ=evex_z; evexB=1; evexAAA=evex_aaa; prefix_f3=1; ] {}
+:^instruction is $(LONGMODE_ON) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover & byte=0x62; vex_r & vex_x & vex_b & evex_rp & evex_res=0 & evex_mmm;
+                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=2; evex_z & evex_lp=1 & evex_l=0 & evex_b=1 & evex_vp & evex_aaa; (byte; mod=3) ... & instruction
+                       [ instrPhase=1; vexMode=2; rexRprefix=~vex_r; rexXprefix=~vex_x; rexBprefix=~vex_b; rexWprefix=vex_w; vexVVVV=~vex_vvvv; vexMMMMM=evex_mmm;
+                         evexRp=~evex_rp; evexVp=~evex_vp; evexLp=1; vexL=0; evexZ=evex_z; evexB=1; evexAAA=evex_aaa; prefix_f3=1; ] {}
+:^instruction is $(LONGMODE_ON) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover & byte=0x62; vex_r & vex_x & vex_b & evex_rp & evex_res=0 & evex_mmm;
+                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=2; evex_z & evex_lp=1 & evex_l=1 & evex_b=1 & evex_vp & evex_aaa; (byte; mod=3) ... & instruction
+                       [ instrPhase=1; vexMode=2; rexRprefix=~vex_r; rexXprefix=~vex_x; rexBprefix=~vex_b; rexWprefix=vex_w; vexVVVV=~vex_vvvv; vexMMMMM=evex_mmm;
+                         evexRp=~evex_rp; evexVp=~evex_vp; evexLp=1; vexL=0; evexZ=evex_z; evexB=1; evexAAA=evex_aaa; prefix_f3=1; ] {}
+:^instruction is $(LONGMODE_ON) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover & byte=0x62; vex_r & vex_x & vex_b & evex_rp & evex_res=0 & evex_mmm;
+                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=3; evex_z & evex_lp=0 & evex_l & evex_b & evex_vp & evex_aaa; instruction
+                       [ instrPhase=1; vexMode=2; rexRprefix=~vex_r; rexXprefix=~vex_x; rexBprefix=~vex_b; rexWprefix=vex_w; vexVVVV=~vex_vvvv; vexMMMMM=evex_mmm;
+                         evexRp=~evex_rp; evexVp=~evex_vp; evexLp=0; vexL=evex_l; evexZ=evex_z; evexB=evex_b; evexAAA=evex_aaa; prefix_f2=1; ] {}
+:^instruction is $(LONGMODE_ON) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover & byte=0x62; vex_r & vex_x & vex_b & evex_rp & evex_res=0 & evex_mmm;
+                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=3; evex_z & evex_lp=1 & evex_l=0 & evex_b & evex_vp & evex_aaa; instruction
+                       [ instrPhase=1; vexMode=2; rexRprefix=~vex_r; rexXprefix=~vex_x; rexBprefix=~vex_b; rexWprefix=vex_w; vexVVVV=~vex_vvvv; vexMMMMM=evex_mmm;
+                         evexRp=~evex_rp; evexVp=~evex_vp; evexLp=1; vexL=0; evexZ=evex_z; evexB=evex_b; evexAAA=evex_aaa; prefix_f2=1; ] {}
+:^instruction is $(LONGMODE_ON) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover & byte=0x62; vex_r & vex_x & vex_b & evex_rp & evex_res=0 & evex_mmm;
+                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=3; evex_z & evex_lp=0 & evex_b=1 & evex_vp & evex_aaa; (byte; mod=3) ... & instruction
+                       [ instrPhase=1; vexMode=2; rexRprefix=~vex_r; rexXprefix=~vex_x; rexBprefix=~vex_b; rexWprefix=vex_w; vexVVVV=~vex_vvvv; vexMMMMM=evex_mmm;
+                         evexRp=~evex_rp; evexVp=~evex_vp; evexLp=1; vexL=0; evexZ=evex_z; evexB=1; evexAAA=evex_aaa; prefix_f2=1; ] {}
+:^instruction is $(LONGMODE_ON) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover & byte=0x62; vex_r & vex_x & vex_b & evex_rp & evex_res=0 & evex_mmm;
+                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=3; evex_z & evex_lp=1 & evex_l=0 & evex_b=1 & evex_vp & evex_aaa; (byte; mod=3) ... & instruction
+                       [ instrPhase=1; vexMode=2; rexRprefix=~vex_r; rexXprefix=~vex_x; rexBprefix=~vex_b; rexWprefix=vex_w; vexVVVV=~vex_vvvv; vexMMMMM=evex_mmm;
+                         evexRp=~evex_rp; evexVp=~evex_vp; evexLp=1; vexL=0; evexZ=evex_z; evexB=1; evexAAA=evex_aaa; prefix_f2=1; ] {}
+:^instruction is $(LONGMODE_ON) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover & byte=0x62; vex_r & vex_x & vex_b & evex_rp & evex_res=0 & evex_mmm;
+                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=3; evex_z & evex_lp=1 & evex_l=1 & evex_b=1 & evex_vp & evex_aaa; (byte; mod=3) ... & instruction
+                       [ instrPhase=1; vexMode=2; rexRprefix=~vex_r; rexXprefix=~vex_x; rexBprefix=~vex_b; rexWprefix=vex_w; vexVVVV=~vex_vvvv; vexMMMMM=evex_mmm;
+                         evexRp=~evex_rp; evexVp=~evex_vp; evexLp=1; vexL=0; evexZ=evex_z; evexB=1; evexAAA=evex_aaa; prefix_f2=1; ] {}
 @endif
+# CodeBreaker (L14): the XOP prefix (AMD), laid out as C4's; maps 8 to 10 are its own
+:^instruction is $(LONGMODE_OFF) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover=0 & byte=0x8F; vex_mmmmm=8; vex_w & vex_vvvv & vex_l & vex_pp=0; instruction
+                       [ instrPhase=1; vexMode=1; vexMMMMM=8; rexWprefix=vex_w;  vexVVVV=(~vex_vvvv) & 7; vexL=vex_l; ] {}
+:^instruction is $(LONGMODE_OFF) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover=0 & byte=0x8F; vex_mmmmm=9; vex_w & vex_vvvv & vex_l & vex_pp=0; instruction
+                       [ instrPhase=1; vexMode=1; vexMMMMM=9; rexWprefix=vex_w;  vexVVVV=(~vex_vvvv) & 7; vexL=vex_l; ] {}
+:^instruction is $(LONGMODE_OFF) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover=0 & byte=0x8F; vex_mmmmm=10; vex_w & vex_vvvv & vex_l & vex_pp=0; instruction
+                       [ instrPhase=1; vexMode=1; vexMMMMM=10; rexWprefix=vex_w;  vexVVVV=(~vex_vvvv) & 7; vexL=vex_l; ] {}
+
 
 # 32-bit 3-byte VEX
 :^instruction is $(LONGMODE_OFF) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover=0 & byte=0xC4; vex_r=1 & vex_x=1 & vex_b & vex_mmmmm; vex_w & vex_vvvv & vex_l & vex_pp=0; instruction
-                       [ instrPhase=1; vexMode=1; rexBprefix=~vex_b; vexMMMMM=vex_mmmmm; rexWprefix=vex_w;  vexVVVV=~vex_vvvv; vexL=vex_l; ] {}
+                       [ instrPhase=1; vexMode=1; rexBprefix=~vex_b; vexMMMMM=vex_mmmmm; rexWprefix=vex_w;  vexVVVV=(~vex_vvvv) & 7; vexL=vex_l; ] {}
 :^instruction is $(LONGMODE_OFF) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover=0 & byte=0xC4; vex_r=1 & vex_x=1 & vex_b & vex_mmmmm; vex_w & vex_vvvv & vex_l & vex_pp=1; instruction
-                       [ instrPhase=1; vexMode=1; rexBprefix=~vex_b; vexMMMMM=vex_mmmmm; rexWprefix=vex_w;  vexVVVV=~vex_vvvv; vexL=vex_l; prefix_66=1; ] {}
+                       [ instrPhase=1; vexMode=1; rexBprefix=~vex_b; vexMMMMM=vex_mmmmm; rexWprefix=vex_w;  vexVVVV=(~vex_vvvv) & 7; vexL=vex_l; prefix_66=1; ] {}
 :^instruction is $(LONGMODE_OFF) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover=0 & byte=0xC4; vex_r=1 & vex_x=1 & vex_b & vex_mmmmm; vex_w & vex_vvvv & vex_l & vex_pp=2; instruction
-                       [ instrPhase=1; vexMode=1; rexBprefix=~vex_b; vexMMMMM=vex_mmmmm; rexWprefix=vex_w;  vexVVVV=~vex_vvvv; vexL=vex_l; prefix_f3=1; ] {}
+                       [ instrPhase=1; vexMode=1; rexBprefix=~vex_b; vexMMMMM=vex_mmmmm; rexWprefix=vex_w;  vexVVVV=(~vex_vvvv) & 7; vexL=vex_l; prefix_f3=1; ] {}
 :^instruction is $(LONGMODE_OFF) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover=0 & byte=0xC4; vex_r=1 & vex_x=1 & vex_b & vex_mmmmm; vex_w & vex_vvvv & vex_l & vex_pp=3; instruction
-                       [ instrPhase=1; vexMode=1; rexBprefix=~vex_b; vexMMMMM=vex_mmmmm; rexWprefix=vex_w;  vexVVVV=~vex_vvvv; vexL=vex_l; prefix_f2=1; ] {}
+                       [ instrPhase=1; vexMode=1; rexBprefix=~vex_b; vexMMMMM=vex_mmmmm; rexWprefix=vex_w;  vexVVVV=(~vex_vvvv) & 7; vexL=vex_l; prefix_f2=1; ] {}
 
 # 32-bit 2-byte VEX
 :^instruction is $(LONGMODE_OFF) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover=0 & byte=0xC5; vex_r=1 & vex_x=1 & vex_vvvv & vex_l & vex_pp=0; instruction
-                       [ instrPhase=1; vexMode=1; vexVVVV=~vex_vvvv; vexL=vex_l; vexMMMMM=0x1; ] {}
+                       [ instrPhase=1; vexMode=1; vexVVVV=(~vex_vvvv) & 7; vexL=vex_l; vexMMMMM=0x1; ] {}
 :^instruction is $(LONGMODE_OFF) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover=0 & byte=0xC5; vex_r=1 & vex_x=1 & vex_vvvv & vex_l & vex_pp=1; instruction
-                       [ instrPhase=1; vexMode=1; vexVVVV=~vex_vvvv; vexL=vex_l; vexMMMMM=0x1; prefix_66=1; ] {}
+                       [ instrPhase=1; vexMode=1; vexVVVV=(~vex_vvvv) & 7; vexL=vex_l; vexMMMMM=0x1; prefix_66=1; ] {}
 :^instruction is $(LONGMODE_OFF) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover=0 & byte=0xC5; vex_r=1 & vex_x=1 & vex_vvvv & vex_l & vex_pp=2; instruction
-                       [ instrPhase=1; vexMode=1; vexVVVV=~vex_vvvv; vexL=vex_l; vexMMMMM=0x1; prefix_f3=1; ] {}
+                       [ instrPhase=1; vexMode=1; vexVVVV=(~vex_vvvv) & 7; vexL=vex_l; vexMMMMM=0x1; prefix_f3=1; ] {}
 :^instruction is $(LONGMODE_OFF) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover=0 & byte=0xC5; vex_r=1 & vex_x=1 & vex_vvvv & vex_l & vex_pp=3; instruction
-                       [ instrPhase=1; vexMode=1; vexVVVV=~vex_vvvv; vexL=vex_l; vexMMMMM=0x1; prefix_f2=1; ] {}
+                       [ instrPhase=1; vexMode=1; vexVVVV=(~vex_vvvv) & 7; vexL=vex_l; vexMMMMM=0x1; prefix_f2=1; ] {}
 
 :^instruction is $(LONGMODE_OFF) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover & byte=0x62; vex_r=1 & vex_x=1 & vex_b & evex_rp & evex_res=0 & evex_mmm;
-                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=0; evex_z & evex_lp & evex_l & evex_b & evex_vp & evex_aaa; instruction
-                       [ instrPhase=1; vexMode=2; vexVVVV=~vex_vvvv; rexBprefix=~vex_b; rexWprefix=vex_w; evexRp=~evex_rp; evexVp=~evex_vp;  evexLp=evex_lp; vexL=evex_l; evexZ=evex_z; evexB=evex_b; evexAAA=evex_aaa; vexMMMMM=evex_mmm; ] {}
+                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=0; evex_z & evex_lp=0 & evex_l & evex_b & evex_vp & evex_aaa; instruction
+                       [ instrPhase=1; vexMode=2; vexVVVV=~vex_vvvv; rexBprefix=~vex_b; rexWprefix=vex_w; evexRp=~evex_rp; evexVp=~evex_vp;  evexLp=0; vexL=evex_l; evexZ=evex_z; evexB=evex_b; evexAAA=evex_aaa; vexMMMMM=evex_mmm; ] {}
 :^instruction is $(LONGMODE_OFF) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover & byte=0x62; vex_r=1 & vex_x=1 & vex_b & evex_rp & evex_res=0 & evex_mmm;
-                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=1; evex_z & evex_lp & evex_l & evex_b & evex_vp & evex_aaa; instruction
-                       [ instrPhase=1; vexMode=2; vexVVVV=~vex_vvvv; rexBprefix=~vex_b; rexWprefix=vex_w; evexRp=~evex_rp; evexVp=~evex_vp; evexLp=evex_lp; vexL=evex_l; evexZ=evex_z; evexB=evex_b; evexAAA=evex_aaa; vexMMMMM=evex_mmm; prefix_66=1; ] {}
+                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=0; evex_z & evex_lp=1 & evex_l=0 & evex_b & evex_vp & evex_aaa; instruction
+                       [ instrPhase=1; vexMode=2; vexVVVV=~vex_vvvv; rexBprefix=~vex_b; rexWprefix=vex_w; evexRp=~evex_rp; evexVp=~evex_vp;  evexLp=1; vexL=0; evexZ=evex_z; evexB=evex_b; evexAAA=evex_aaa; vexMMMMM=evex_mmm; ] {}
 :^instruction is $(LONGMODE_OFF) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover & byte=0x62; vex_r=1 & vex_x=1 & vex_b & evex_rp & evex_res=0 & evex_mmm;
-                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=2; evex_z & evex_lp & evex_l & evex_b & evex_vp & evex_aaa; instruction
-                       [ instrPhase=1; vexMode=2; vexVVVV=~vex_vvvv; rexBprefix=~vex_b; rexWprefix=vex_w; evexRp=~evex_rp; evexVp=~evex_vp; evexLp=evex_lp; vexL=evex_l; evexZ=evex_z; evexB=evex_b; evexAAA=evex_aaa; vexMMMMM=evex_mmm; prefix_f3=1; ] {}
+                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=0; evex_z & evex_lp=0 & evex_b=1 & evex_vp & evex_aaa; (byte; mod=3) ... & instruction
+                       [ instrPhase=1; vexMode=2; vexVVVV=~vex_vvvv; rexBprefix=~vex_b; rexWprefix=vex_w; evexRp=~evex_rp; evexVp=~evex_vp;  evexLp=1; vexL=0; evexZ=evex_z; evexB=1; evexAAA=evex_aaa; vexMMMMM=evex_mmm; ] {}
 :^instruction is $(LONGMODE_OFF) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover & byte=0x62; vex_r=1 & vex_x=1 & vex_b & evex_rp & evex_res=0 & evex_mmm;
-                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=3; evex_z & evex_lp & evex_l & evex_b & evex_vp & evex_aaa; instruction
-                       [ instrPhase=1; vexMode=2; vexVVVV=~vex_vvvv; rexBprefix=~vex_b; rexWprefix=vex_w; evexRp=~evex_rp; evexVp=~evex_vp; evexLp=evex_lp; vexL=evex_l; evexZ=evex_z; evexB=evex_b; evexAAA=evex_aaa; vexMMMMM=evex_mmm; prefix_f2=1; ] {}
+                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=0; evex_z & evex_lp=1 & evex_l=0 & evex_b=1 & evex_vp & evex_aaa; (byte; mod=3) ... & instruction
+                       [ instrPhase=1; vexMode=2; vexVVVV=~vex_vvvv; rexBprefix=~vex_b; rexWprefix=vex_w; evexRp=~evex_rp; evexVp=~evex_vp;  evexLp=1; vexL=0; evexZ=evex_z; evexB=1; evexAAA=evex_aaa; vexMMMMM=evex_mmm; ] {}
+:^instruction is $(LONGMODE_OFF) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover & byte=0x62; vex_r=1 & vex_x=1 & vex_b & evex_rp & evex_res=0 & evex_mmm;
+                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=0; evex_z & evex_lp=1 & evex_l=1 & evex_b=1 & evex_vp & evex_aaa; (byte; mod=3) ... & instruction
+                       [ instrPhase=1; vexMode=2; vexVVVV=~vex_vvvv; rexBprefix=~vex_b; rexWprefix=vex_w; evexRp=~evex_rp; evexVp=~evex_vp;  evexLp=1; vexL=0; evexZ=evex_z; evexB=1; evexAAA=evex_aaa; vexMMMMM=evex_mmm; ] {}
+:^instruction is $(LONGMODE_OFF) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover & byte=0x62; vex_r=1 & vex_x=1 & vex_b & evex_rp & evex_res=0 & evex_mmm;
+                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=1; evex_z & evex_lp=0 & evex_l & evex_b & evex_vp & evex_aaa; instruction
+                       [ instrPhase=1; vexMode=2; vexVVVV=~vex_vvvv; rexBprefix=~vex_b; rexWprefix=vex_w; evexRp=~evex_rp; evexVp=~evex_vp; evexLp=0; vexL=evex_l; evexZ=evex_z; evexB=evex_b; evexAAA=evex_aaa; vexMMMMM=evex_mmm; prefix_66=1; ] {}
+:^instruction is $(LONGMODE_OFF) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover & byte=0x62; vex_r=1 & vex_x=1 & vex_b & evex_rp & evex_res=0 & evex_mmm;
+                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=1; evex_z & evex_lp=1 & evex_l=0 & evex_b & evex_vp & evex_aaa; instruction
+                       [ instrPhase=1; vexMode=2; vexVVVV=~vex_vvvv; rexBprefix=~vex_b; rexWprefix=vex_w; evexRp=~evex_rp; evexVp=~evex_vp; evexLp=1; vexL=0; evexZ=evex_z; evexB=evex_b; evexAAA=evex_aaa; vexMMMMM=evex_mmm; prefix_66=1; ] {}
+:^instruction is $(LONGMODE_OFF) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover & byte=0x62; vex_r=1 & vex_x=1 & vex_b & evex_rp & evex_res=0 & evex_mmm;
+                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=1; evex_z & evex_lp=0 & evex_b=1 & evex_vp & evex_aaa; (byte; mod=3) ... & instruction
+                       [ instrPhase=1; vexMode=2; vexVVVV=~vex_vvvv; rexBprefix=~vex_b; rexWprefix=vex_w; evexRp=~evex_rp; evexVp=~evex_vp; evexLp=1; vexL=0; evexZ=evex_z; evexB=1; evexAAA=evex_aaa; vexMMMMM=evex_mmm; prefix_66=1; ] {}
+:^instruction is $(LONGMODE_OFF) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover & byte=0x62; vex_r=1 & vex_x=1 & vex_b & evex_rp & evex_res=0 & evex_mmm;
+                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=1; evex_z & evex_lp=1 & evex_l=0 & evex_b=1 & evex_vp & evex_aaa; (byte; mod=3) ... & instruction
+                       [ instrPhase=1; vexMode=2; vexVVVV=~vex_vvvv; rexBprefix=~vex_b; rexWprefix=vex_w; evexRp=~evex_rp; evexVp=~evex_vp; evexLp=1; vexL=0; evexZ=evex_z; evexB=1; evexAAA=evex_aaa; vexMMMMM=evex_mmm; prefix_66=1; ] {}
+:^instruction is $(LONGMODE_OFF) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover & byte=0x62; vex_r=1 & vex_x=1 & vex_b & evex_rp & evex_res=0 & evex_mmm;
+                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=1; evex_z & evex_lp=1 & evex_l=1 & evex_b=1 & evex_vp & evex_aaa; (byte; mod=3) ... & instruction
+                       [ instrPhase=1; vexMode=2; vexVVVV=~vex_vvvv; rexBprefix=~vex_b; rexWprefix=vex_w; evexRp=~evex_rp; evexVp=~evex_vp; evexLp=1; vexL=0; evexZ=evex_z; evexB=1; evexAAA=evex_aaa; vexMMMMM=evex_mmm; prefix_66=1; ] {}
+:^instruction is $(LONGMODE_OFF) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover & byte=0x62; vex_r=1 & vex_x=1 & vex_b & evex_rp & evex_res=0 & evex_mmm;
+                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=2; evex_z & evex_lp=0 & evex_l & evex_b & evex_vp & evex_aaa; instruction
+                       [ instrPhase=1; vexMode=2; vexVVVV=~vex_vvvv; rexBprefix=~vex_b; rexWprefix=vex_w; evexRp=~evex_rp; evexVp=~evex_vp; evexLp=0; vexL=evex_l; evexZ=evex_z; evexB=evex_b; evexAAA=evex_aaa; vexMMMMM=evex_mmm; prefix_f3=1; ] {}
+:^instruction is $(LONGMODE_OFF) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover & byte=0x62; vex_r=1 & vex_x=1 & vex_b & evex_rp & evex_res=0 & evex_mmm;
+                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=2; evex_z & evex_lp=1 & evex_l=0 & evex_b & evex_vp & evex_aaa; instruction
+                       [ instrPhase=1; vexMode=2; vexVVVV=~vex_vvvv; rexBprefix=~vex_b; rexWprefix=vex_w; evexRp=~evex_rp; evexVp=~evex_vp; evexLp=1; vexL=0; evexZ=evex_z; evexB=evex_b; evexAAA=evex_aaa; vexMMMMM=evex_mmm; prefix_f3=1; ] {}
+:^instruction is $(LONGMODE_OFF) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover & byte=0x62; vex_r=1 & vex_x=1 & vex_b & evex_rp & evex_res=0 & evex_mmm;
+                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=2; evex_z & evex_lp=0 & evex_b=1 & evex_vp & evex_aaa; (byte; mod=3) ... & instruction
+                       [ instrPhase=1; vexMode=2; vexVVVV=~vex_vvvv; rexBprefix=~vex_b; rexWprefix=vex_w; evexRp=~evex_rp; evexVp=~evex_vp; evexLp=1; vexL=0; evexZ=evex_z; evexB=1; evexAAA=evex_aaa; vexMMMMM=evex_mmm; prefix_f3=1; ] {}
+:^instruction is $(LONGMODE_OFF) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover & byte=0x62; vex_r=1 & vex_x=1 & vex_b & evex_rp & evex_res=0 & evex_mmm;
+                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=2; evex_z & evex_lp=1 & evex_l=0 & evex_b=1 & evex_vp & evex_aaa; (byte; mod=3) ... & instruction
+                       [ instrPhase=1; vexMode=2; vexVVVV=~vex_vvvv; rexBprefix=~vex_b; rexWprefix=vex_w; evexRp=~evex_rp; evexVp=~evex_vp; evexLp=1; vexL=0; evexZ=evex_z; evexB=1; evexAAA=evex_aaa; vexMMMMM=evex_mmm; prefix_f3=1; ] {}
+:^instruction is $(LONGMODE_OFF) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover & byte=0x62; vex_r=1 & vex_x=1 & vex_b & evex_rp & evex_res=0 & evex_mmm;
+                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=2; evex_z & evex_lp=1 & evex_l=1 & evex_b=1 & evex_vp & evex_aaa; (byte; mod=3) ... & instruction
+                       [ instrPhase=1; vexMode=2; vexVVVV=~vex_vvvv; rexBprefix=~vex_b; rexWprefix=vex_w; evexRp=~evex_rp; evexVp=~evex_vp; evexLp=1; vexL=0; evexZ=evex_z; evexB=1; evexAAA=evex_aaa; vexMMMMM=evex_mmm; prefix_f3=1; ] {}
+:^instruction is $(LONGMODE_OFF) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover & byte=0x62; vex_r=1 & vex_x=1 & vex_b & evex_rp & evex_res=0 & evex_mmm;
+                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=3; evex_z & evex_lp=0 & evex_l & evex_b & evex_vp & evex_aaa; instruction
+                       [ instrPhase=1; vexMode=2; vexVVVV=~vex_vvvv; rexBprefix=~vex_b; rexWprefix=vex_w; evexRp=~evex_rp; evexVp=~evex_vp; evexLp=0; vexL=evex_l; evexZ=evex_z; evexB=evex_b; evexAAA=evex_aaa; vexMMMMM=evex_mmm; prefix_f2=1; ] {}
+:^instruction is $(LONGMODE_OFF) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover & byte=0x62; vex_r=1 & vex_x=1 & vex_b & evex_rp & evex_res=0 & evex_mmm;
+                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=3; evex_z & evex_lp=1 & evex_l=0 & evex_b & evex_vp & evex_aaa; instruction
+                       [ instrPhase=1; vexMode=2; vexVVVV=~vex_vvvv; rexBprefix=~vex_b; rexWprefix=vex_w; evexRp=~evex_rp; evexVp=~evex_vp; evexLp=1; vexL=0; evexZ=evex_z; evexB=evex_b; evexAAA=evex_aaa; vexMMMMM=evex_mmm; prefix_f2=1; ] {}
+:^instruction is $(LONGMODE_OFF) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover & byte=0x62; vex_r=1 & vex_x=1 & vex_b & evex_rp & evex_res=0 & evex_mmm;
+                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=3; evex_z & evex_lp=0 & evex_b=1 & evex_vp & evex_aaa; (byte; mod=3) ... & instruction
+                       [ instrPhase=1; vexMode=2; vexVVVV=~vex_vvvv; rexBprefix=~vex_b; rexWprefix=vex_w; evexRp=~evex_rp; evexVp=~evex_vp; evexLp=1; vexL=0; evexZ=evex_z; evexB=1; evexAAA=evex_aaa; vexMMMMM=evex_mmm; prefix_f2=1; ] {}
+:^instruction is $(LONGMODE_OFF) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover & byte=0x62; vex_r=1 & vex_x=1 & vex_b & evex_rp & evex_res=0 & evex_mmm;
+                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=3; evex_z & evex_lp=1 & evex_l=0 & evex_b=1 & evex_vp & evex_aaa; (byte; mod=3) ... & instruction
+                       [ instrPhase=1; vexMode=2; vexVVVV=~vex_vvvv; rexBprefix=~vex_b; rexWprefix=vex_w; evexRp=~evex_rp; evexVp=~evex_vp; evexLp=1; vexL=0; evexZ=evex_z; evexB=1; evexAAA=evex_aaa; vexMMMMM=evex_mmm; prefix_f2=1; ] {}
+:^instruction is $(LONGMODE_OFF) & instrPhase=0 & vexMode=0 & rexprefix=0 & mandover & byte=0x62; vex_r=1 & vex_x=1 & vex_b & evex_rp & evex_res=0 & evex_mmm;
+                 vex_w & vex_vvvv & evex_res2=1 & vex_pp=3; evex_z & evex_lp=1 & evex_l=1 & evex_b=1 & evex_vp & evex_aaa; (byte; mod=3) ... & instruction
+                       [ instrPhase=1; vexMode=2; vexVVVV=~vex_vvvv; rexBprefix=~vex_b; rexWprefix=vex_w; evexRp=~evex_rp; evexVp=~evex_vp; evexLp=1; vexL=0; evexZ=evex_z; evexB=1; evexAAA=evex_aaa; vexMMMMM=evex_mmm; prefix_f2=1; ] {}
 
 # Many of the multimedia instructions have a "mandatory" prefix, either 0x66, 0xf2 or 0xf3
 # where the prefix really becomes part of the encoding.  We collect the three possible prefixes of this
@@ -2943,39 +3070,36 @@ with : lockprefx=0 {
 :CALL^bndpfx rel16     is bndpfx & $(LONGMODE_OFF) & vexMode=0 & addrsize=0 & opsize=0 & byte=0xe8; rel16     { push22(&:2 inst_next); call rel16; }
 :CALL^bndpfx rel16     is bndpfx & $(LONGMODE_OFF) & vexMode=0 & addrsize=1 & opsize=0 & byte=0xe8; rel16     { push42(&:2 inst_next); call rel16; }
 @ifdef IA64
-:CALL^bndpfx rel16     is bndpfx & $(LONGMODE_ON) & vexMode=0 & opsize=0 & byte=0xe8; rel16     { push88(&:8 inst_next); call rel16; }
 @endif
 
 #  When is a Call a Jump, when it jumps right after.  Not always the case but...
 :CALL^bndpfx rel16     is bndpfx & $(LONGMODE_OFF) & vexMode=0 & addrsize=0 & opsize=0 & byte=0xe8; simm16=0 & rel16      { push22(&:2 inst_next); goto rel16; }
 :CALL^bndpfx rel16     is bndpfx & $(LONGMODE_OFF) & vexMode=0 & addrsize=1 & opsize=0 & byte=0xe8; simm16=0 & rel16      { push42(&:2 inst_next); goto rel16; }
 @ifdef IA64
-:CALL^bndpfx rel16     is bndpfx & $(LONGMODE_ON) & vexMode=0 & opsize=0 & byte=0xe8; simm16=0 & rel16      { push88(&:8 inst_next); goto rel16; }
 @endif
 
 :CALL^bndpfx rel32     is bndpfx & $(LONGMODE_OFF) & vexMode=0 & addrsize=0 & opsize=1 & byte=0xe8; rel32     { push24(&:4 inst_next); call rel32; }
 :CALL^bndpfx rel32     is bndpfx & $(LONGMODE_OFF) & vexMode=0 & addrsize=1 & opsize=1 & byte=0xe8; rel32     { push44(&:4 inst_next); call rel32; }
 @ifdef IA64
-:CALL^bndpfx rel32     is bndpfx & $(LONGMODE_ON) & vexMode=0 & (opsize=1 | opsize=2) & byte=0xe8; rel32     { push88(&:8 inst_next); call rel32; }
+:CALL^bndpfx rel32     is bndpfx & $(LONGMODE_ON) & vexMode=0 & byte=0xe8; rel32     { push88(&:8 inst_next); call rel32; }
 @endif
 
 #  When is a call a Jump, when it jumps right after.  Not always the case but...
 :CALL^bndpfx rel32     is bndpfx & $(LONGMODE_OFF) & vexMode=0 & addrsize=0 & opsize=1 & byte=0xe8; simm32=0 & rel32      { push24(&:4 inst_next); goto rel32; }
 :CALL^bndpfx rel32     is bndpfx & $(LONGMODE_OFF) & vexMode=0 & addrsize=1 & opsize=1 & byte=0xe8; simm32=0 & rel32      { push44(&:4 inst_next); goto rel32; }
 @ifdef IA64
-:CALL^bndpfx rel32     is bndpfx & $(LONGMODE_ON) & vexMode=0 & (opsize=1 | opsize=2) & byte=0xe8; simm32=0 & rel32      { push88(&:8 inst_next); goto rel32; }
+:CALL^bndpfx rel32     is bndpfx & $(LONGMODE_ON) & vexMode=0 & byte=0xe8; simm32=0 & rel32      { push88(&:8 inst_next); goto rel32; }
 @endif
 
 :CALL^notrackpfx rm16	    is notrackpfx & $(LONGMODE_OFF) & vexMode=0 & addrsize=0 & opsize=0 & byte=0xff & currentCS; rm16 & reg_opcode=2 ...	{ local dest:4 = segment(currentCS,rm16); push22(&:2 inst_next); call [dest]; }
 :CALL^notrackpfx rm16      is notrackpfx & $(LONGMODE_OFF) & vexMode=0 & addrsize=1 & opsize=0 & byte=0xff; rm16 & reg_opcode=2 ...   { local dest:2 = rm16; push42(&:2 inst_next); call [dest]; }
 @ifdef IA64
-:CALL^notrackpfx rm16      is notrackpfx & $(LONGMODE_ON) & vexMode=0 & opsize=0 & byte=0xff; rm16 & reg_opcode=2 ...   { local dest:8 = inst_next + zext(rm16); push88(&:8 inst_next); call [dest]; }
 @endif
 
 :CALL^notrackpfx rm32      is notrackpfx & $(LONGMODE_OFF) & vexMode=0 & addrsize=0 & opsize=1 & byte=0xff; rm32 & reg_opcode=2 ...   { local dest:4 = rm32; push24(&:4 inst_next); call [dest]; }
 :CALL^notrackpfx rm32      is notrackpfx & $(LONGMODE_OFF) & vexMode=0 & addrsize=1 & opsize=1 & byte=0xff; rm32 & reg_opcode=2 ...   { local dest:4 = rm32; push44(&:4 inst_next); call [dest]; }
 @ifdef IA64
-:CALL^notrackpfx rm64      is notrackpfx & $(LONGMODE_ON) & vexMode=0 & (opsize=1 | opsize=2) & byte=0xff; rm64 & reg_opcode=2 ...   { local dest:8 = rm64; push88(&:8 inst_next); call [dest]; }
+:CALL^notrackpfx rm64      is notrackpfx & $(LONGMODE_ON) & vexMode=0 & byte=0xff; rm64 & reg_opcode=2 ...   { local dest:8 = rm64; push88(&:8 inst_next); call [dest]; }
 @endif
 
 # direct far calls generate an opcode undefined exception in x86-64
@@ -3338,11 +3462,13 @@ macro enqcmdFlags() {
 	CF = 0;
 	PF = 0;
 }
-:ENQCMD Reg32, m512  is $(PRE_F2) & opsize=1 & byte=0x0F; byte=0x38; byte=0xF8; (mod!=3 & Reg32) ... & m512 { ZF = enqcmd(Reg32, m512); enqcmdFlags(); }
-:ENQCMDS Reg32, m512 is $(PRE_F3) & opsize=1 & byte=0x0F; byte=0x38; byte=0xF8; (mod!=3 & Reg32) ... & m512 { ZF = enqcmds(Reg32, m512); enqcmdFlags(); }
+:ENQCMD Reg16, m512  is $(PRE_F2) & addrsize=0 & byte=0x0F; byte=0x38; byte=0xF8; (mod!=3 & Reg16) ... & m512 { ZF = enqcmd(Reg16, m512); enqcmdFlags(); }
+:ENQCMD Reg32, m512  is $(PRE_F2) & addrsize=1 & byte=0x0F; byte=0x38; byte=0xF8; (mod!=3 & Reg32) ... & m512 { ZF = enqcmd(Reg32, m512); enqcmdFlags(); }
+:ENQCMDS Reg16, m512  is $(PRE_F3) & addrsize=0 & byte=0x0F; byte=0x38; byte=0xF8; (mod!=3 & Reg16) ... & m512 { ZF = enqcmds(Reg16, m512); enqcmdFlags(); }
+:ENQCMDS Reg32, m512 is $(PRE_F3) & addrsize=1 & byte=0x0F; byte=0x38; byte=0xF8; (mod!=3 & Reg32) ... & m512 { ZF = enqcmds(Reg32, m512); enqcmdFlags(); }
 @ifdef IA64
-:ENQCMD Reg64, m512  is $(LONGMODE_ON) & $(PRE_F2) & opsize=2 & byte=0x0F; byte=0x38; byte=0xF8; (mod!=3 & Reg64) ... & m512 { ZF = enqcmd(Reg64, m512); enqcmdFlags(); }
-:ENQCMDS Reg64, m512 is $(LONGMODE_ON) & $(PRE_F3) & opsize=2 & byte=0x0F; byte=0x38; byte=0xF8; (mod!=3 & Reg64) ... & m512 { ZF = enqcmds(Reg64, m512); enqcmdFlags(); }
+:ENQCMD Reg64, m512  is $(LONGMODE_ON) & $(PRE_F2) & addrsize=2 & byte=0x0F; byte=0x38; byte=0xF8; (mod!=3 & Reg64) ... & m512 { ZF = enqcmd(Reg64, m512); enqcmdFlags(); }
+:ENQCMDS Reg64, m512 is $(LONGMODE_ON) & $(PRE_F3) & addrsize=2 & byte=0x0F; byte=0x38; byte=0xF8; (mod!=3 & Reg64) ... & m512 { ZF = enqcmds(Reg64, m512); enqcmdFlags(); }
 @endif
 
 
@@ -3752,22 +3878,22 @@ define pcodeop ibhf;
 :INVLPGA        is $(LONGMODE_ON) & vexMode=0 & addrsize=2 & byte=0xf; byte=0x1; byte=0xDF                   { invlpga(RAX,ECX); }
 @endif
 
-:INVPCID r32, m128     is vexMode=0 & addrsize=1 & $(PRE_66) & byte=0x0F; byte=0x38; byte=0x82; r32 ... & m128    { invpcid(r32, m128); }
+:INVPCID Reg32, m128     is vexMode=0 & addrsize=1 & $(PRE_66) & byte=0x0F; byte=0x38; byte=0x82; Reg32 ... & m128 { invpcid(Reg32, m128); }
 @ifdef IA64
-:INVPCID r64, m128     is $(LONGMODE_ON) & vexMode=0 & addrsize=2 & $(PRE_66) & byte=0x0F; byte=0x38; byte=0x82; r64 ... & m128    { invpcid(r64, m128); }
+:INVPCID Reg64, m128     is $(LONGMODE_ON) & vexMode=0 & addrsize=2 & $(PRE_66) & byte=0x0F; byte=0x38; byte=0x82; Reg64 ... & m128 { invpcid(Reg64, m128); }
 @endif
 
 # CodeBreaker: the flags popped are the flags (unpacked, as POPF does); they were left as they were
-:IRET           is vexMode=0 & addrsize=0 & opsize=0 & byte=0xcf            { pop22(IP); EIP=zext(IP); pop22(CS); pop22(flags); unpackflags(flags); return [EIP]; }
-:IRET           is vexMode=0 & addrsize=1 & opsize=0 & byte=0xcf            { pop42(IP); EIP=zext(IP); pop42(CS); pop42(flags); unpackflags(flags); return [EIP]; }
+:IRET           is $(LONGMODE_OFF) & vexMode=0 & addrsize=0 & opsize=0 & byte=0xcf            { pop22(IP); EIP=zext(IP); pop22(CS); pop22(flags); unpackflags(flags); return [EIP]; }
+:IRET           is $(LONGMODE_OFF) & vexMode=0 & addrsize=1 & opsize=0 & byte=0xcf            { pop42(IP); EIP=zext(IP); pop42(CS); pop42(flags); unpackflags(flags); return [EIP]; }
 @ifdef IA64
-:IRET           is $(LONGMODE_ON) & vexMode=0 & addrsize=2 & opsize=0 & byte=0xcf            { pop82(IP); RIP=zext(IP); pop82(CS); pop82(flags); return [RIP]; }    
+:IRET           is $(LONGMODE_ON) & vexMode=0 & opsize=0 & byte=0xcf            { pop82(IP); RIP=zext(IP); pop82(CS); pop82(flags); return [RIP]; }    
 @endif
-:IRETD          is vexMode=0 & addrsize=0 & opsize=1 & byte=0xcf            { pop24(EIP); tmp:4=0; pop24(tmp); CS=tmp(0); pop24(tmp); flags=tmp(0); unpackflags(flags); unpackeflags(tmp); return [EIP]; }
-:IRETD          is vexMode=0 & addrsize=1 & opsize=1 & byte=0xcf            { pop44(EIP); tmp:4=0; pop44(tmp); CS=tmp(0); pop44(eflags); unpackflags(eflags); unpackeflags(eflags); return [EIP]; }
+:IRETD          is $(LONGMODE_OFF) & vexMode=0 & addrsize=0 & opsize=1 & byte=0xcf            { pop24(EIP); tmp:4=0; pop24(tmp); CS=tmp(0); pop24(tmp); flags=tmp(0); unpackflags(flags); unpackeflags(tmp); return [EIP]; }
+:IRETD          is $(LONGMODE_OFF) & vexMode=0 & addrsize=1 & opsize=1 & byte=0xcf            { pop44(EIP); tmp:4=0; pop44(tmp); CS=tmp(0); pop44(eflags); unpackflags(eflags); unpackeflags(eflags); return [EIP]; }
 @ifdef IA64
-:IRETD          is $(LONGMODE_ON) & vexMode=0 & addrsize=2 & opsize=1 & byte=0xcf            { pop84(RIP); tmp:8=0; pop84(tmp); CS=tmp(0); pop84(eflags); return [RIP]; }
-:IRETQ          is $(LONGMODE_ON) & vexMode=0 & addrsize=2 & opsize=2 & byte=0xcf            { pop88(RIP); tmp:8=0; pop88(tmp); CS=tmp(0); pop88(rflags); return [RIP]; }
+:IRETD          is $(LONGMODE_ON) & vexMode=0 & opsize=1 & byte=0xcf            { pop84(RIP); tmp:8=0; pop84(tmp); CS=tmp(0); pop84(eflags); return [RIP]; }
+:IRETQ          is $(LONGMODE_ON) & vexMode=0 & opsize=2 & byte=0xcf            { pop88(RIP); tmp:8=0; pop88(tmp); CS=tmp(0); pop88(rflags); return [RIP]; }
 @endif
 
 # HWNT Branch Not Taken hint (prefix 2E)
@@ -3785,6 +3911,9 @@ jccRel32: rel32, "bt"  is segover=3 & rel32 { export rel32; }
 :J^cc^bndpfx jccRel8      is bndpfx & vexMode=0 & row=7 & cc; jccRel8                                          { if (cc) goto jccRel8; }
 :J^cc^bndpfx jccRel16     is bndpfx & $(LONGMODE_OFF) & vexMode=0 & opsize=0 & byte=0xf; row=8 & cc; jccRel16  { if (cc) goto jccRel16; }
 :J^cc^bndpfx jccRel32     is bndpfx & vexMode=0 & opsize=1 & byte=0xf; row=8 & cc; jccRel32                    { if (cc) goto jccRel32; }
+@ifdef IA64
+:J^cc^bndpfx jccRel32     is bndpfx & $(LONGMODE_ON) & vexMode=0 & opsize=0 & byte=0xf; row=8 & cc; jccRel32                    { if (cc) goto jccRel32; }
+@endif
 :J^cc^bndpfx jccRel32     is bndpfx & vexMode=0 & opsize=2 & byte=0xf; row=8 & cc; jccRel32                    { if (cc) goto jccRel32; }
 
 # The following is vexMode=0 & picked up by the line above.  rel32 works for both 32 and 64 bit
@@ -3799,15 +3928,17 @@ jccRel32: rel32, "bt"  is segover=3 & rel32 { export rel32; }
 @endif
 
 :JMP^bndpfx rel8       is bndpfx & vexMode=0 & byte=0xeb; rel8                                  { goto rel8; }
-:JMP^bndpfx rel16      is bndpfx & vexMode=0 & opsize=0 & byte=0xe9; rel16                      { goto rel16; }
+:JMP^bndpfx rel16      is bndpfx & $(LONGMODE_OFF) & vexMode=0 & opsize=0 & byte=0xe9; rel16                      { goto rel16; }
 :JMP^bndpfx rel32      is bndpfx & vexMode=0 & opsize=1 & byte=0xe9; rel32                      { goto rel32; }
+@ifdef IA64
+:JMP^bndpfx rel32      is bndpfx & $(LONGMODE_ON) & vexMode=0 & opsize=0 & byte=0xe9; rel32                      { goto rel32; }
+@endif
 :JMP^bndpfx rel32      is bndpfx & vexMode=0 & opsize=2 & byte=0xe9; rel32                      { goto rel32; }
 
 :JMP^notrackpfx rm16       is notrackpfx & $(LONGMODE_OFF) & vexMode=0 & addrsize=0 & opsize=0 & byte=0xff & currentCS; rm16 & reg_opcode=4 ...	{ target:4 = segment(currentCS,rm16); goto [target]; }
 :JMP^notrackpfx rm16       is notrackpfx & $(LONGMODE_OFF) & vexMode=0 & addrsize=1 & opsize=0 & byte=0xff; rm16 & reg_opcode=4 ...	{ goto [rm16]; }
-:JMP^notrackpfx rm32       is notrackpfx & $(LONGMODE_OFF) & vexMode=0 & addrsize=1 & opsize=1 & byte=0xff; rm32 & reg_opcode=4 ...    { goto [rm32]; }
+:JMP^notrackpfx rm32       is notrackpfx & $(LONGMODE_OFF) & vexMode=0 & opsize=1 & byte=0xff; rm32 & reg_opcode=4 ...    { goto [rm32]; }
 @ifdef IA64
-:JMP^notrackpfx rm16       is notrackpfx & $(LONGMODE_ON) & vexMode=0 & opsize=0 & byte=0xff & currentCS; rm16 & reg_opcode=4 ...	{ goto [rm16]; }
 :JMP^notrackpfx rm64       is notrackpfx & $(LONGMODE_ON) & vexMode=0 & byte=0xff; rm64 & reg_opcode=4 ...   { goto [rm64]; }
 @endif
 
@@ -3831,12 +3962,14 @@ jccRel32: rel32, "bt"  is segover=3 & rel32 { export rel32; }
 :LAHF           is vexMode=0 & byte=0x9f { AH=(SF<<7)|(ZF<<6)|(AF<<4)|(PF<<2)|2|CF; }
 
 :LAR Reg16,rm16     is vexMode=0 & opsize=0 & byte=0xf; byte=0x2; rm16 & Reg16 ...  { Reg16 = rm16 & 0xff00; ZF=1; }
-:LAR Reg32,rm32     is vexMode=0 & opsize=1 & byte=0xf; byte=0x2; rm32 & Reg32 ... & check_Reg32_dest ... { Reg32 = rm32 & 0xffff00; build check_Reg32_dest; ZF=1; }
+:LAR Reg32,Rmr32    is vexMode=0 & opsize=1 & byte=0xf; byte=0x2; mod=3 & Rmr32 & Reg32 & check_Reg32_dest { Reg32 = Rmr32 & 0xffff00; build check_Reg32_dest; ZF=1; }
+:LAR Reg32,m16      is vexMode=0 & opsize=1 & byte=0xf; byte=0x2; m16 & Reg32 ... & check_Reg32_dest ... { Reg32 = zext(m16 & 0xff00); build check_Reg32_dest; ZF=1; }
 @ifdef IA64
-:LAR Reg64,rm32     is $(LONGMODE_ON) & vexMode=0 & opsize=2 & byte=0xf; byte=0x2; rm32 & Reg64 ... { Reg64 = zext( rm32 & 0xffff00 ); ZF=1; }
+:LAR Reg64,Rmr32    is $(LONGMODE_ON) & vexMode=0 & opsize=2 & byte=0xf; byte=0x2; mod=3 & Rmr32 & Reg64 { Reg64 = zext( Rmr32 & 0xffff00 ); ZF=1; }
+:LAR Reg64,m16      is $(LONGMODE_ON) & vexMode=0 & opsize=2 & byte=0xf; byte=0x2; m16 & Reg64 ... { Reg64 = zext( m16 & 0xff00 ); ZF=1; }
 @endif
 
-:LDMXCSR m32		is vexMode=0 & byte=0xf; byte=0xae; ( mod != 0b11 & reg_opcode=2 ) ... & m32 { MXCSR = m32; }
+:LDMXCSR m32		is vexMode=0 & mandover=0 & byte=0xf; byte=0xae; ( mod != 0b11 & reg_opcode=2 ) ... & m32 { MXCSR = m32; }
 
 # 16 & 32-bit only
 :LDS Reg16,Mem      is $(LONGMODE_OFF) & vexMode=0 & opsize=0 & byte=0xC5; Mem & Reg16 ...        { tmp:4 = *Mem; DS = tmp(2); Reg16 = tmp(0); }
@@ -3977,17 +4110,29 @@ define pcodeop SegmentLimit;
   ZF = tmp[16,1];
 }
 
-:LSL Reg32,rm32     is vexMode=0 & opsize=1 & byte=0xf; byte=0x3; rm32 & Reg32 ...
+:LSL Reg32,Rmr32     is vexMode=0 & opsize=1 & byte=0xf; byte=0x3; mod=3 & Rmr32 & Reg32
 {
-  tmp:3 = SegmentLimit(rm32);
+  tmp:3 = SegmentLimit(Rmr32);
+  Reg32 = zext(tmp:2);
+  ZF = tmp[16,1];
+}
+:LSL Reg32,m16     is vexMode=0 & opsize=1 & byte=0xf; byte=0x3; m16 & Reg32 ...
+{
+  tmp:3 = SegmentLimit(m16);
   Reg32 = zext(tmp:2);
   ZF = tmp[16,1];
 }
 
 @ifdef IA64
-:LSL Reg64,rm32     is $(LONGMODE_ON) & vexMode=0 & opsize=2 & byte=0xf; byte=0x3; rm32 & Reg64 ...
+:LSL Reg64,Rmr32     is $(LONGMODE_ON) & vexMode=0 & opsize=2 & byte=0xf; byte=0x3; mod=3 & Rmr32 & Reg64
 {
-  tmp:3 = SegmentLimit(rm32);
+  tmp:3 = SegmentLimit(Rmr32);
+  Reg64 = zext(tmp:2);
+  ZF = tmp[16,1];
+}
+:LSL Reg64,m16     is $(LONGMODE_ON) & vexMode=0 & opsize=2 & byte=0xf; byte=0x3; m16 & Reg64 ...
+{
+  tmp:3 = SegmentLimit(m16);
   Reg64 = zext(tmp:2);
   ZF = tmp[16,1];
 }
@@ -4115,7 +4260,7 @@ define pcodeop TaskRegister;
 @endif
 }
 @ifdef IA64
-:MOV creg, Rmr64        is $(LONGMODE_ON) & vexMode=0 & byte=0xf; byte=0x22; Rmr64 & creg      { creg=Rmr64; }
+:MOV creg, Rmr64        is $(LONGMODE_ON) & vexMode=0 & rexRprefix=0 & byte=0xf; byte=0x22; Rmr64 & creg      { creg=Rmr64; }
 :MOV creg_x, Rmr64      is $(LONGMODE_ON) & vexMode=0 & rexRprefix=1 & byte=0xf; byte=0x22; Rmr64 & creg_x     { creg_x=Rmr64; }
 @endif
 
@@ -4127,7 +4272,7 @@ define pcodeop TaskRegister;
 @endif
 }
 @ifdef IA64
-:MOV Rmr64, creg        is $(LONGMODE_ON) & vexMode=0 & byte=0xf; byte=0x20; Rmr64 & creg      { Rmr64 = creg; }
+:MOV Rmr64, creg        is $(LONGMODE_ON) & vexMode=0 & rexRprefix=0 & byte=0xf; byte=0x20; Rmr64 & creg      { Rmr64 = creg; }
 :MOV Rmr64, creg_x      is $(LONGMODE_ON) & vexMode=0 & rexRprefix=1 & byte=0xf; byte=0x20; Rmr64 & creg_x     { Rmr64 = creg_x; }
 @endif
 
@@ -4139,8 +4284,7 @@ define pcodeop TaskRegister;
 @endif
 }
 @ifdef IA64
-:MOV Rmr64, debugreg    is $(LONGMODE_ON) & vexMode=0 & bit64=1 & byte=0xf; byte=0x21; Rmr64 & debugreg      { Rmr64 = debugreg; }
-:MOV Rmr64, debugreg_x  is $(LONGMODE_ON) & vexMode=0 & bit64=1 & rexRprefix=1 & byte=0xf; byte=0x21; Rmr64 & debugreg_x     { Rmr64 = debugreg_x; }
+:MOV Rmr64, debugreg    is $(LONGMODE_ON) & vexMode=0 & rexRprefix=0 & byte=0xf; byte=0x21; Rmr64 & debugreg      { Rmr64 = debugreg; }
 @endif
 
 :MOV debugreg, Rmr32    is $(LONGMODE_OFF) & vexMode=0 & byte=0xf; byte=0x23; Rmr32 & debugreg      {
@@ -4151,8 +4295,7 @@ define pcodeop TaskRegister;
 @endif
 }
 @ifdef IA64
-:MOV debugreg, Rmr64    is $(LONGMODE_ON) & vexMode=0 & bit64=1 & byte=0xf; byte=0x23; Rmr64 & debugreg & mod=3      { debugreg = Rmr64; }
-:MOV debugreg_x, Rmr64  is $(LONGMODE_ON) & vexMode=0 & bit64=1 & rexRprefix=1 & byte=0xf; byte=0x23; Rmr64 & debugreg_x & mod=3     { debugreg_x = Rmr64; }
+:MOV debugreg, Rmr64    is $(LONGMODE_ON) & vexMode=0 & rexRprefix=0 & byte=0xf; byte=0x23; Rmr64 & debugreg      { debugreg = Rmr64; }
 @endif
 
 @ifndef IA64
@@ -4162,19 +4305,19 @@ define pcodeop TaskRegister;
 @endif
 
 define pcodeop swap_bytes;
-:MOVBE Reg16, m16       is vexMode=0 & opsize=0 & byte=0xf; byte=0x38; byte=0xf0; Reg16 ... & m16  { Reg16 = swap_bytes( m16 ); }
-:MOVBE Reg32, m32       is vexMode=0 & opsize=1 & mandover=0 & byte=0xf; byte=0x38; byte=0xf0; Reg32 ... & m32  { Reg32 = swap_bytes( m32 ); }
-:MOVBE m16, Reg16       is vexMode=0 & opsize=0 & byte=0xf; byte=0x38; byte=0xf1; Reg16 ... & m16  { m16 = swap_bytes( Reg16 ); }
-:MOVBE m32, Reg32       is vexMode=0 & opsize=1 & mandover=0 & byte=0xf; byte=0x38; byte=0xf1; Reg32 ... & m32  { m32 = swap_bytes( Reg32 ); }
+:MOVBE Reg16, m16       is vexMode=0 & opsize=0 & repprefx=0 & repneprefx=0 & byte=0xf; byte=0x38; byte=0xf0; Reg16 ... & m16  { Reg16 = swap_bytes( m16 ); }
+:MOVBE Reg32, m32       is vexMode=0 & opsize=1 & repprefx=0 & repneprefx=0 & byte=0xf; byte=0x38; byte=0xf0; Reg32 ... & m32  { Reg32 = swap_bytes( m32 ); }
+:MOVBE m16, Reg16       is vexMode=0 & opsize=0 & repprefx=0 & repneprefx=0 & byte=0xf; byte=0x38; byte=0xf1; Reg16 ... & m16  { m16 = swap_bytes( Reg16 ); }
+:MOVBE m32, Reg32       is vexMode=0 & opsize=1 & repprefx=0 & repneprefx=0 & byte=0xf; byte=0x38; byte=0xf1; Reg32 ... & m32  { m32 = swap_bytes( Reg32 ); }
 @ifdef IA64
-:MOVBE Reg64, m64       is $(LONGMODE_ON) & vexMode=0 & opsize=2 & mandover=0 & byte=0xf; byte=0x38; byte=0xf0; Reg64 ... & m64  { Reg64 = swap_bytes( m64 ); }
-:MOVBE m64, Reg64       is $(LONGMODE_ON) & vexMode=0 & opsize=2 & mandover=0 & byte=0xf; byte=0x38; byte=0xf1; Reg64 ... & m64  { m64 = swap_bytes( Reg64 ); }
+:MOVBE Reg64, m64       is $(LONGMODE_ON) & vexMode=0 & opsize=2 & repprefx=0 & repneprefx=0 & byte=0xf; byte=0x38; byte=0xf0; Reg64 ... & m64  { Reg64 = swap_bytes( m64 ); }
+:MOVBE m64, Reg64       is $(LONGMODE_ON) & vexMode=0 & opsize=2 & repprefx=0 & repneprefx=0 & byte=0xf; byte=0x38; byte=0xf1; Reg64 ... & m64  { m64 = swap_bytes( Reg64 ); }
 @endif
 
 
-:MOVNTI Mem,Reg32       is vexMode=0 & opsize = 1; byte=0xf; byte=0xc3; Mem & Reg32 ...     { *Mem = Reg32; }
+:MOVNTI Mem,Reg32       is vexMode=0 & mandover=0 & (opsize=0 | opsize=1) & byte=0xf; byte=0xc3; Mem & Reg32 ...     { *Mem = Reg32; }
 @ifdef IA64
-:MOVNTI Mem,Reg64       is $(LONGMODE_ON) & vexMode=0 & opsize = 2; byte=0xf; byte=0xc3; Mem & Reg64 ...     { *Mem = Reg64; }
+:MOVNTI Mem,Reg64       is $(LONGMODE_ON) & vexMode=0 & mandover=0 & opsize=2 & byte=0xf; byte=0xc3; Mem & Reg64 ...     { *Mem = Reg64; }
 @endif
 
 :MOVSB^rep^reptail eseDI1,dseSI1    is vexMode=0 & rep & reptail & byte=0xa4 & eseDI1 & dseSI1          { build rep; build eseDI1; build dseSI1; eseDI1 = dseSI1; build reptail; }
@@ -4197,6 +4340,9 @@ define pcodeop swap_bytes;
 
 # CodeBreaker (L13): MOVSXD exists in 64-bit mode whatever the address size (bit64 is cleared by a 67 prefix)
 @ifdef IA64
+@ifdef IA64
+:MOVSXD Reg16,rm16  is $(LONGMODE_ON) & vexMode=0 & opsize=0 & byte=0x63; rm16 & Reg16 ... { Reg16 = rm16; }
+@endif
 :MOVSXD Reg32,rm32  is $(LONGMODE_ON) & vexMode=0 & opsize=1 & byte=0x63; rm32 & Reg32 ... & check_Reg32_dest ... { Reg32 = rm32; build check_Reg32_dest; }
 :MOVSXD Reg64,rm32  is $(LONGMODE_ON) & vexMode=0 & opsize=2 & byte=0x63; rm32 & Reg64 ... { Reg64 = sext(rm32); }
 @endif
@@ -4219,10 +4365,10 @@ define pcodeop swap_bytes;
 :MUL rm64       is $(LONGMODE_ON) & vexMode=0 & opsize=2 & byte=0xf7; rm64 & reg_opcode=4 ...    { tmp:16=zext(RAX)*zext(rm64); RDX=tmp(8); RAX=tmp(0); multflags(RDX); }
 @endif
 
-:MWAIT          is vexMode=0 & byte=0x0f; byte=0x01; byte=0xC9              { mwait(); }
-:MWAITX         is vexMode=0 & byte=0x0f; byte=0x01; byte=0xFB              { mwaitx(); }
-:MONITOR        is vexMode=0 & byte=0x0f; byte=0x01; byte=0xC8              { monitor(); }
-:MONITORX       is vexMode=0 & byte=0x0f; byte=0x01; byte=0xFA              { monitorx(); }
+:MWAIT          is vexMode=0 & mandover=0 & byte=0x0f; byte=0x01; byte=0xC9              { mwait(); }
+:MWAITX         is vexMode=0 & mandover=0 & byte=0x0f; byte=0x01; byte=0xFB              { mwaitx(); }
+:MONITOR        is vexMode=0 & mandover=0 & byte=0x0f; byte=0x01; byte=0xC8              { monitor(); }
+:MONITORX       is vexMode=0 & mandover=0 & byte=0x0f; byte=0x01; byte=0xFA              { monitorx(); }
 
 # See 'lockable.sinc' for memory destination, lockable variants
 :NEG Rmr8       is vexMode=0 & byte=0xf6; mod=3 & Rmr8 & reg_opcode=3         { negflags(Rmr8);   Rmr8 =  -Rmr8; resultflags(Rmr8 ); }
@@ -4232,9 +4378,12 @@ define pcodeop swap_bytes;
 :NEG Rmr64      is $(LONGMODE_ON) & vexMode=0 & opsize=2 & byte=0xf7; mod=3 & Rmr64 & reg_opcode=3 { negflags(Rmr64); Rmr64 = -Rmr64; resultflags(Rmr64); }
 @endif
 
-:NOP            is vexMode=0 & byte=0x90 & (mandover=0 | mandover=4 | mandover=1) & (rexprefix=0 | rexWRXBprefix=8 | rexWRXBprefix=0)  { }
+:NOP            is vexMode=0 & byte=0x90 & (mandover=0 | mandover=4 | mandover=1) & rexBprefix=0  { }
 :NOP rm16       is vexMode=0 & mandover & opsize=0 & byte=0x0f; high5=3; rm16  ...    { }
 :NOP rm32       is vexMode=0 & mandover & opsize=1 & byte=0x0f; high5=3; rm32  ...    { }
+@ifdef IA64
+:NOP rm64       is vexMode=0 & mandover & opsize=2 & byte=0x0f; high5=3; rm64  ...    { }
+@endif
 :NOP^"/reserved" rm16 is vexMode=0 & mandover & opsize=0 & byte=0x0f; byte=0x18; rm16 & reg_opcode_hb=1 ...    { }
 :NOP^"/reserved" rm32 is vexMode=0 & mandover & opsize=1 & byte=0x0f; byte=0x18; rm32 & reg_opcode_hb=1 ...    { }
 :NOP rm16       is vexMode=0 & mandover & opsize=0 & byte=0x0f; byte=0x1f; rm16 & reg_opcode=0 ... { }
@@ -4291,7 +4440,7 @@ define pcodeop swap_bytes;
 :OUTSD^rep^reptail DX,dseSI4    is vexMode=0 & rep & reptail &            byte=0x6f & DX & dseSI4   { build rep; build dseSI4; out(dseSI4,DX); build reptail;}
 
 :PAUSE          is vexMode=0 & opsize=0 & $(PRE_F3) & byte=0x90     {  }
-:PAUSE          is vexMode=0 & opsize=1 & $(PRE_F3) & byte=0x90     {  }
+:PAUSE          is vexMode=0 & (opsize=1 | opsize=2) & $(PRE_F3) & byte=0x90     {  }
 
 @ifdef IA64
 define pcodeop pbndkb;
@@ -4333,12 +4482,12 @@ define pcodeop pconfig;
 :POP FS         is $(LONGMODE_OFF) & vexMode=0 & addrsize=0 & byte=0xf; byte=0xa1 & FS    { pop22(FS); }
 :POP FS         is $(LONGMODE_OFF) & vexMode=0 & addrsize=1 & byte=0xf; byte=0xa1 & FS    { popseg44(FS); }
 @ifdef IA64
-:POP FS         is $(LONGMODE_ON) & vexMode=0 & addrsize=2 & byte=0xf; byte=0xa1 & FS    { popseg88(FS); }
+:POP FS         is $(LONGMODE_ON) & vexMode=0 & byte=0xf; byte=0xa1 & FS    { popseg88(FS); }
 @endif
-:POP GS         is vexMode=0 & addrsize=0 & byte=0xf; byte=0xa9 & GS    { pop22(GS); }
-:POP GS         is vexMode=0 & addrsize=1 & byte=0xf; byte=0xa9 & GS    { popseg44(GS); }
+:POP GS         is $(LONGMODE_OFF) & vexMode=0 & addrsize=0 & byte=0xf; byte=0xa9 & GS    { pop22(GS); }
+:POP GS         is $(LONGMODE_OFF) & vexMode=0 & addrsize=1 & byte=0xf; byte=0xa9 & GS    { popseg44(GS); }
 @ifdef IA64
-:POP GS         is $(LONGMODE_ON) & vexMode=0 & addrsize=2 & byte=0xf; byte=0xa9 & GS    { popseg88(GS); }
+:POP GS         is $(LONGMODE_ON) & vexMode=0 & byte=0xf; byte=0xa9 & GS    { popseg88(GS); }
 @endif
 
 :POPA           is $(LONGMODE_OFF) & vexMode=0 & addrsize=0 & opsize=0 & byte=0x61            { pop22(DI); pop22(SI); pop22(BP); tmp:2=0; pop22(tmp); pop22(BX); pop22(DX); pop22(CX); pop22(AX); }
@@ -4356,6 +4505,7 @@ define pcodeop pconfig;
 
 :PREFETCH     m8  is vexMode=0 & byte=0x0f; byte=0x0d; m8 & reg_opcode=0 ... { }
 :PREFETCH     m8  is vexMode=0 & byte=0x0f; byte=0x0d; m8 & reg_opcode   ... { }  # rest aliased to /0
+:NOP Rmr32          is vexMode=0 & byte=0x0f; byte=0x0d; mod=3 & Rmr32 { }
 :PREFETCHW    m8  is vexMode=0 & byte=0x0f; byte=0x0d; m8 & reg_opcode=1 ... { }
 :PREFETCHWT1  m8  is vexMode=0 & byte=0x0f; byte=0x0d; m8 & reg_opcode=2 ... { }
 
@@ -4575,13 +4725,13 @@ define pcodeop rdmsr;
 }
 
 define pcodeop readPID;
-:RDPID r32      is vexMode=0 & opsize=1 & $(PRE_F3) & byte=0x0f; byte=0xc7; reg_opcode=7 & r32 { r32 = readPID(); }
+:RDPID r32      is vexMode=0 & (opsize=0 | opsize=1) & $(PRE_F3) & byte=0x0f; byte=0xc7; mod=3 & reg_opcode=7 & r32 { r32 = readPID(); }
 @ifdef IA64
-:RDPID r64      is $(LONGMODE_ON) & vexMode=0 & opsize=2 & $(PRE_F3) & byte=0x0f; byte=0xc7; reg_opcode=7 & r64 { r64 = readPID(); }
+:RDPID r64      is $(LONGMODE_ON) & vexMode=0 & opsize=2 & $(PRE_F3) & byte=0x0f; byte=0xc7; mod=3 & reg_opcode=7 & r64 { r64 = readPID(); }
 @endif
 
 define pcodeop rdpkru_u32;
-:RDPKRU         is vexMode=0 & byte=0x0f; byte=0x01; byte=0xee { EAX = rdpkru_u32(); }
+:RDPKRU         is vexMode=0 & mandover=0 & byte=0x0f; byte=0x01; byte=0xee { EAX = rdpkru_u32(); }
 
 define pcodeop rdpmc;
 :RDPMC          is vexMode=0 & byte=0xf; byte=0x33 { tmp:8 = rdpmc(ECX); EDX = tmp(4); EAX = tmp:4; }
@@ -4873,24 +5023,34 @@ define pcodeop skinit;
 {
 	rm16 = LocalDescriptorTableRegister();
 }
-:SLDT rm32      is vexMode=0 & opsize=1 & byte=0xf; byte=0x0; rm32 & reg_opcode=0 ...
+:SLDT Rmr32      is vexMode=0 & opsize=1 & byte=0xf; byte=0x0; mod=3 & Rmr32 & reg_opcode=0
 {
-	rm32 = LocalDescriptorTableRegister();
+	Rmr32 = LocalDescriptorTableRegister();
+}
+:SLDT m16      is vexMode=0 & opsize=1 & byte=0xf; byte=0x0; m16 & reg_opcode=0 ...
+{
+	m16 = LocalDescriptorTableRegister();
 }
 @ifdef IA64
-:SLDT rm64      is $(LONGMODE_ON) & vexMode=0 & opsize=2 & byte=0xf; byte=0x0; rm64 & reg_opcode=0 ...
+:SLDT Rmr64      is $(LONGMODE_ON) & vexMode=0 & opsize=2 & byte=0xf; byte=0x0; mod=3 & Rmr64 & reg_opcode=0
 {
-	rm64 = LocalDescriptorTableRegister();
+	Rmr64 = LocalDescriptorTableRegister();
+}
+:SLDT m16      is $(LONGMODE_ON) & vexMode=0 & opsize=2 & byte=0xf; byte=0x0; m16 & reg_opcode=0 ...
+{
+	m16 = LocalDescriptorTableRegister();
 }
 @endif
 
 :SMSW rm16      is vexMode=0 & opsize=0 & byte=0xf; byte=0x01; rm16 & reg_opcode=4 ...  { rm16 = CR0:2; }
-:SMSW rm32      is vexMode=0 & opsize=1 & byte=0xf; byte=0x01; rm32 & reg_opcode=4 ...  { rm32 = zext(CR0:2); }
+:SMSW Rmr32      is vexMode=0 & opsize=1 & byte=0xf; byte=0x01; mod=3 & Rmr32 & reg_opcode=4  { Rmr32 = zext(CR0:2); }
+:SMSW m16      is vexMode=0 & opsize=1 & byte=0xf; byte=0x01; m16 & reg_opcode=4 ...  { m16 = CR0:2; }
 @ifdef IA64
-:SMSW rm64      is $(LONGMODE_ON) & vexMode=0 & opsize=2 & byte=0xf; byte=0x01; rm64 & reg_opcode=4 ...  { rm64 = CR0; }
+:SMSW Rmr64      is $(LONGMODE_ON) & vexMode=0 & opsize=2 & byte=0xf; byte=0x01; mod=3 & Rmr64 & reg_opcode=4  { Rmr64 = CR0; }
+:SMSW m16      is $(LONGMODE_ON) & vexMode=0 & opsize=2 & byte=0xf; byte=0x01; m16 & reg_opcode=4 ...  { m16 = CR0:2; }
 @endif
 
-:STAC           is vexMode=0 & byte=0x0f; byte=0x01; byte=0xcb  { AC = 1; }
+:STAC           is vexMode=0 & mandover=0 & byte=0x0f; byte=0x01; byte=0xcb  { AC = 1; }
 :STC            is vexMode=0 & byte=0xf9                        { CF = 1; }
 :STD            is vexMode=0 & byte=0xfd                        { DF = 1; }
 # MFL:  AMD instruction
@@ -4899,7 +5059,7 @@ define pcodeop skinit;
 :STGI           is vexMode=0 & byte=0x0f; byte=0x01; byte=0xdc              { stgi(); }
 :STI            is vexMode=0 & byte=0xfb                        { IF = 1; }
 
-:STMXCSR m32        is vexMode=0 & byte=0xf; byte=0xae; ( mod != 0b11 & reg_opcode=3 ) ... & m32 { m32 = MXCSR; }
+:STMXCSR m32        is vexMode=0 & mandover=0 & byte=0xf; byte=0xae; ( mod != 0b11 & reg_opcode=3 ) ... & m32 { m32 = MXCSR; }
 
 :STOSB^rep^reptail eseDI1   is vexMode=0 & rep & reptail & byte=0xaa & eseDI1           { build rep; build eseDI1; eseDI1=AL; build reptail; }
 :STOSW^rep^reptail eseDI2   is vexMode=0 & rep & reptail & opsize=0 & byte=0xab & eseDI2    { build rep; build eseDI2; eseDI2=AX; build reptail; }
@@ -4954,7 +5114,7 @@ define pcodeop skinit;
 @endif
 
 :SYSENTER           is vexMode=0 & byte=0x0f; byte=0x34                     { sysenter(); }
-:SYSEXIT            is vexMode=0 & opsize=1 & byte=0x0f; byte=0x35                     { sysexit();
+:SYSEXIT            is vexMode=0 & (opsize=0 | opsize=1) & byte=0x0f; byte=0x35                     { sysexit();
 @ifdef IA64
                                                                   RSP=zext(ECX); RIP=zext(EDX); return [RIP];
 @else
@@ -4986,7 +5146,9 @@ define pcodeop skinit;
 @endif
                                                                 }
 
-:SWAPGS             is vexMode=0 & bit64=1 & byte=0x0f; byte=0x01; byte=0xf8   { swapgs(); }
+@ifdef IA64
+:SWAPGS             is $(LONGMODE_ON) & vexMode=0 & byte=0x0f; byte=0x01; byte=0xf8   { swapgs(); }
+@endif
 
 :RDTSCP             is vexMode=0 & byte=0x0f; byte=0x01; byte=0xf9   { rdtscp(); }
 
@@ -5015,16 +5177,16 @@ define pcodeop invalidInstructionException;
 :UD2              is vexMode=0 & byte=0xf; byte=0xb                               { local target:$(SIZE) = invalidInstructionException(); goto [target]; }
 
 define pcodeop umonitor;
-:UMONITOR Rmr16    is vexMode=0 & opsize=0 & $(PRE_F3) & byte=0x0F; byte=0xAE; reg_opcode=6 & mod=3 & Rmr16 {
+:UMONITOR Rmr16    is vexMode=0 & addrsize=0 & $(PRE_F3) & byte=0x0F; byte=0xAE; reg_opcode=6 & mod=3 & Rmr16 {
     umonitor(Rmr16);
 }
 
-:UMONITOR Rmr32    is vexMode=0 & opsize=1 & $(PRE_F3) & byte=0x0F; byte=0xAE; reg_opcode=6 & mod=3 & Rmr32 {
+:UMONITOR Rmr32    is vexMode=0 & addrsize=1 & $(PRE_F3) & byte=0x0F; byte=0xAE; reg_opcode=6 & mod=3 & Rmr32 {
     umonitor(Rmr32);
 }
 
 @ifdef IA64
-:UMONITOR Rmr64    is $(LONGMODE_ON) & vexMode=0 & opsize=2 & $(PRE_F3) & byte=0x0F; byte=0xAE; reg_opcode=6 & mod=3 & Rmr64 {
+:UMONITOR Rmr64    is $(LONGMODE_ON) & vexMode=0 & addrsize=2 & $(PRE_F3) & byte=0x0F; byte=0xAE; reg_opcode=6 & mod=3 & Rmr64 {
     umonitor(Rmr64);
 }
 @endif
@@ -5049,18 +5211,18 @@ define pcodeop verw;
 # MFL added VMX opcodes
 #
 # AMD hardware assisted virtualization opcodes
-:VMLOAD EAX     is vexMode=0 & addrsize=1 & byte=0x0f; byte=0x01; byte=0xda & EAX       { vmload(EAX); }
+:VMLOAD EAX     is vexMode=0 & (addrsize=0 | addrsize=1) & byte=0x0f; byte=0x01; byte=0xda & EAX       { vmload(EAX); }
 @ifdef IA64
 :VMLOAD RAX     is $(LONGMODE_ON) & vexMode=0 & addrsize=2 & byte=0x0f; byte=0x01; byte=0xda & RAX       { vmload(RAX); }
 @endif
 :VMMCALL        is $(PRE_NOFX) & vexMode=0 & byte=0x0f; byte=0x01; byte=0xd9          { vmmcall(); }
 # Limiting the effective address size to 32 and 64 bit.  Surely we're not expecting a 16-bit VM address, are we?
-:VMRUN EAX      is vexMode=0 & addrsize=1 & byte=0x0f; byte=0x01; byte=0xd8 & EAX       { vmrun(EAX); }
+:VMRUN EAX      is vexMode=0 & (addrsize=0 | addrsize=1) & byte=0x0f; byte=0x01; byte=0xd8 & EAX       { vmrun(EAX); }
 @ifdef IA64
 :VMRUN RAX      is $(LONGMODE_ON) & vexMode=0 & addrsize=2 & byte=0x0f; byte=0x01; byte=0xd8 & RAX       { vmrun(RAX); }
 @endif
 # Limiting the effective address size to 32 and 64 bit.  Surely we're not expecting a 16-bit VM address, are we?
-:VMSAVE EAX     is vexMode=0 & addrsize=1 & byte=0x0f; byte=0x01; byte=0xdb & EAX       { vmsave(EAX); }
+:VMSAVE EAX     is vexMode=0 & (addrsize=0 | addrsize=1) & byte=0x0f; byte=0x01; byte=0xdb & EAX       { vmsave(EAX); }
 @ifdef IA64
 :VMSAVE RAX     is $(LONGMODE_ON) & vexMode=0 & addrsize=2 & byte=0x0f; byte=0x01; byte=0xdb & RAX       { vmsave(RAX); }
 @endif
@@ -5125,37 +5287,37 @@ define pcodeop rmpupdate;
 :INVVPID Reg64, m128 is $(LONGMODE_ON) & vexMode=0 & bit64=1 & $(PRE_66) & byte=0x0f; byte=0x38; byte=0x81; Reg64 ... & m128 { invvpid(Reg64, m128); }
 :VMCLEAR m64    is $(LONGMODE_ON) & vexMode=0 & $(PRE_66) & byte=0x0f; byte=0xc7; ( mod != 0b11 & reg_opcode=6 ) ... & m64 { vmclear(m64); }
 #TODO: this launches the VM managed by the current VMCS.  How is the VMCS expressed for the emulator?  For Ghidra analysis?
-:VMLAUNCH       is $(LONGMODE_ON) & vexMode=0 & byte=0x0f; byte=0x01; byte=0xc2                          { vmlaunch(); }
+:VMLAUNCH       is $(LONGMODE_ON) & vexMode=0 & mandover=0 & byte=0x0f; byte=0x01; byte=0xc2                          { vmlaunch(); }
 #TODO: this resumes the VM managed by the current VMCS.  How is the VMCS expressed for the emulator?  For Ghidra analysis?
-:VMRESUME       is $(LONGMODE_ON) & vexMode=0 & byte=0x0f; byte=0x01; byte=0xc3                          { vmresume(); }
+:VMRESUME       is $(LONGMODE_ON) & vexMode=0 & mandover=0 & byte=0x0f; byte=0x01; byte=0xc3                          { vmresume(); }
 #TODO: this loads the VMCS pointer from the m64 memory address and makes the VMCS pointer valid; how to express
 #  this for analysis and emulation?
-:VMPTRLD m64    is $(LONGMODE_ON) & vexMode=0 & byte=0x0f; byte=0xc7; ( mod != 0b11 & reg_opcode=6 ) ... & m64 { vmptrld(m64); }
+:VMPTRLD m64    is $(LONGMODE_ON) & vexMode=0 & mandover=0 & byte=0x0f; byte=0xc7; ( mod != 0b11 & reg_opcode=6 ) ... & m64 { vmptrld(m64); }
 #TODO: stores the current VMCS pointer into the specified 64-bit memory address; how to express this for analysis and emulation?
-:VMPTRST m64    is $(LONGMODE_ON) & vexMode=0 & byte=0x0f; byte=0xc7; ( mod != 0b11 & reg_opcode=7 ) ... & m64  { vmptrst(m64); }
+:VMPTRST m64    is $(LONGMODE_ON) & vexMode=0 & mandover=0 & byte=0x0f; byte=0xc7; ( mod != 0b11 & reg_opcode=7 ) ... & m64  { vmptrst(m64); }
 # CodeBreaker (L13): in 64-bit mode VMREAD and VMWRITE are 64-bit with or without REX.W
 :VMREAD rm64, Reg64  is $(LONGMODE_ON) & $(PRE_NO) & vexMode=0 & (opsize=1 | opsize=2) & byte=0x0f; byte=0x78; rm64 & Reg64 ...     { rm64 = vmread(Reg64); }
 :VMWRITE Reg64, rm64 is $(LONGMODE_ON) & $(PRE_NO) & vexMode=0 & (opsize=1 | opsize=2) & byte=0x0f; byte=0x79; rm64 & Reg64 ...    { vmwrite(rm64,Reg64); }
-:VMXOFF         is $(LONGMODE_ON) & vexMode=0 & byte=0x0f; byte=0x01; byte=0xc4                           { vmxoff(); }
+:VMXOFF         is $(LONGMODE_ON) & vexMode=0 & mandover=0 & byte=0x0f; byte=0x01; byte=0xc4                           { vmxoff(); }
 :VMXON m64      is $(LONGMODE_ON) & vexMode=0 & $(PRE_F3) & byte=0x0f; byte=0xc7; ( mod != 0b11 & reg_opcode=6 ) ... & m64  { vmxon(m64); }
 @else
 :INVEPT Reg32, m128  is vexMode=0 & bit64=0 & $(PRE_66) & byte=0x0f; byte=0x38; byte=0x80; Reg32 ... & m128 { invept(Reg32, m128); }
 :INVVPID Reg32, m128 is vexMode=0 & bit64=0 & $(PRE_66) & byte=0x0f; byte=0x38; byte=0x81; Reg32 ... & m128 { invvpid(Reg32, m128); }
 :VMCLEAR m64    is vexMode=0 & $(PRE_66) & byte=0x0f; byte=0xc7; ( mod != 0b11 & reg_opcode=6 ) ... & m64 { vmclear(m64); }
-:VMLAUNCH       is vexMode=0 & byte=0x0f; byte=0x01; byte=0xc2                          { vmlaunch(); }
-:VMRESUME       is vexMode=0 & byte=0x0f; byte=0x01; byte=0xc3                          { vmresume(); }
-:VMPTRLD m64    is vexMode=0 & byte=0x0f; byte=0xc7; ( mod != 0b11 & reg_opcode=6 ) ... & m64 { vmptrld(m64); }
-:VMPTRST m64    is vexMode=0 & byte=0x0f; byte=0xc7; ( mod != 0b11 & reg_opcode=7 ) ... & m64  { vmptrst(m64); }
-:VMREAD rm32, Reg32  is $(PRE_NO) & vexMode=0 & opsize=1 & byte=0x0f; byte=0x78; rm32 & check_rm32_dest ... & Reg32 ...     { rm32 = vmread(Reg32); build check_rm32_dest; }
-:VMWRITE Reg32, rm32 is $(PRE_NO) & vexMode=0 & opsize=1 & byte=0x0f; byte=0x79; rm32 & Reg32 ... & check_Reg32_dest ...   { vmwrite(rm32,Reg32); build check_Reg32_dest; }
-:VMXOFF         is vexMode=0 & byte=0x0f; byte=0x01; byte=0xc4                           { vmxoff(); }
+:VMLAUNCH       is vexMode=0 & mandover=0 & byte=0x0f; byte=0x01; byte=0xc2                          { vmlaunch(); }
+:VMRESUME       is vexMode=0 & mandover=0 & byte=0x0f; byte=0x01; byte=0xc3                          { vmresume(); }
+:VMPTRLD m64    is vexMode=0 & mandover=0 & byte=0x0f; byte=0xc7; ( mod != 0b11 & reg_opcode=6 ) ... & m64 { vmptrld(m64); }
+:VMPTRST m64    is vexMode=0 & mandover=0 & byte=0x0f; byte=0xc7; ( mod != 0b11 & reg_opcode=7 ) ... & m64  { vmptrst(m64); }
+:VMREAD rm32, Reg32  is $(PRE_NO) & vexMode=0 & byte=0x0f; byte=0x78; rm32 & check_rm32_dest ... & Reg32 ...     { rm32 = vmread(Reg32); build check_rm32_dest; }
+:VMWRITE Reg32, rm32 is $(PRE_NO) & vexMode=0 & byte=0x0f; byte=0x79; rm32 & Reg32 ... & check_Reg32_dest ...   { vmwrite(rm32,Reg32); build check_Reg32_dest; }
+:VMXOFF         is vexMode=0 & mandover=0 & byte=0x0f; byte=0x01; byte=0xc4                           { vmxoff(); }
 :VMXON m64      is vexMode=0 & $(PRE_F3) & byte=0x0f; byte=0xc7; ( mod != 0b11 & reg_opcode=6 ) ... & m64  { vmxon(m64); }
 @endif
 
-:VMCALL         is vexMode=0 & byte=0x0f; byte=0x01; byte=0xc1                          { vmcall(); }
+:VMCALL         is vexMode=0 & mandover=0 & byte=0x0f; byte=0x01; byte=0xc1                          { vmcall(); }
 
 #TODO: invokes a VM function specified in EAX
-:VMFUNC EAX     is vexMode=0 & byte=0x0f; byte=0x01; byte=0xd4 & EAX                         { vmfunc(EAX); }
+:VMFUNC EAX     is vexMode=0 & mandover=0 & byte=0x0f; byte=0x01; byte=0xd4 & EAX                         { vmfunc(EAX); }
 #END of changes for VMX opcodes
 
 :WAIT           is vexMode=0 & byte=0x9b                        { }
@@ -5174,7 +5336,7 @@ define pcodeop writegsbase;
 @endif
 
 define pcodeop wrpkru;
-:WRPKRU         is byte=0x0F; byte=0x01; byte=0xEF              { wrpkru(EAX); }
+:WRPKRU         is vexMode=0 & mandover=0 & byte=0x0F; byte=0x01; byte=0xEF              { wrpkru(EAX); }
 
 define pcodeop wrmsr;
 :WRMSR is vexMode=0 & byte=0xf; byte=0x30 { tmp:8 = (zext(EDX) << 32) | zext(EAX); wrmsr(ECX,tmp); }
@@ -5214,7 +5376,7 @@ define pcodeop xend;
 :XBEGIN rel16     is vexMode=0 & opsize=0 & byte=0xc7; byte=0xf8; rel16                      { xbegin(&:$(SIZE) rel16); }
 :XBEGIN rel32     is vexMode=0 & (opsize=1 | opsize=2) & byte=0xc7; byte=0xf8; rel32         { xbegin(&:$(SIZE) rel32); }
 
-:XEND            is vexMode=0 & byte=0x0f; byte=0x01; byte=0xd5     { xend(); }
+:XEND            is vexMode=0 & mandover=0 & byte=0x0f; byte=0x01; byte=0xd5     { xend(); }
 
 # See 'lockable.sinc' for memory destination, lockable variants
 :XCHG   AX,Rmr16       is vexMode=0 & opsize=0 & row = 9 & page = 0 & AX & Rmr16        { local tmp = AX;     AX = Rmr16;     Rmr16 = tmp; }
@@ -5270,8 +5432,8 @@ define pcodeop xend;
 @endif
 
 define pcodeop xinuse;
-:XGETBV         is vexMode=0 & byte=0x0F; byte=0x01; byte=0xD0  { local test = (ECX == 1); local xiu:8 = xinuse(test); local tXCR0 = (zext(test) * XCR0) + (zext(!test) * (XCR0 & xiu)); local tmp = tXCR0 >> 32; EDX = tmp:4;  EAX = tXCR0:4; }
-:XSETBV         is vexMode=0 & byte=0x0F; byte=0x01; byte=0xD1  { local sel = ECX; XCR0 = (zext(EDX) << 32) | zext(EAX); }
+:XGETBV         is vexMode=0 & mandover=0 & byte=0x0F; byte=0x01; byte=0xD0  { local test = (ECX == 1); local xiu:8 = xinuse(test); local tXCR0 = (zext(test) * XCR0) + (zext(!test) * (XCR0 & xiu)); local tmp = tXCR0 >> 32; EDX = tmp:4;  EAX = tXCR0:4; }
+:XSETBV         is vexMode=0 & mandover=0 & byte=0x0F; byte=0x01; byte=0xD1  { local sel = ECX; XCR0 = (zext(EDX) << 32) | zext(EAX); }
 
 define pcodeop xsave;
 define pcodeop xsave64;
@@ -5286,42 +5448,42 @@ define pcodeop xrstor64;
 define pcodeop xrstors;
 define pcodeop xrstors64;
 
-:XRSTOR Mem    is vexMode=0 & byte=0x0F; byte=0xAE; ( mod != 0b11 & reg_opcode=5 ) ... & Mem { tmp:4 = 512; xrstor(Mem, tmp); }
+:XRSTOR Mem    is vexMode=0 & mandover=0 & byte=0x0F; byte=0xAE; ( mod != 0b11 & reg_opcode=5 ) ... & Mem { tmp:4 = 512; xrstor(Mem, tmp); }
 @ifdef IA64
-:XRSTOR64 Mem    is $(LONGMODE_ON) & vexMode=0 & $(REX_W) & byte=0x0F; byte=0xAE; ( mod != 0b11 & reg_opcode=5 ) ... & Mem { tmp:4 = 512; xrstor64(Mem, tmp); }
+:XRSTOR64 Mem    is $(LONGMODE_ON) & vexMode=0 & mandover=0 & $(REX_W) & byte=0x0F; byte=0xAE; ( mod != 0b11 & reg_opcode=5 ) ... & Mem { tmp:4 = 512; xrstor64(Mem, tmp); }
 @endif
 
-:XRSTORS Mem    is vexMode=0 & byte=0x0F; byte=0xC7; ( mod != 0b11 & reg_opcode=3 ) ... & Mem { tmp:4 = 512; xrstors(Mem, tmp); }
+:XRSTORS Mem    is vexMode=0 & mandover=0 & byte=0x0F; byte=0xC7; ( mod != 0b11 & reg_opcode=3 ) ... & Mem { tmp:4 = 512; xrstors(Mem, tmp); }
 @ifdef IA64
-:XRSTORS64 Mem    is $(LONGMODE_ON) & vexMode=0 & $(REX_W) & byte=0x0F; byte=0xC7; ( mod != 0b11 & reg_opcode=3 ) ... & Mem { tmp:4 = 512; xrstors64(Mem, tmp); }
+:XRSTORS64 Mem    is $(LONGMODE_ON) & vexMode=0 & mandover=0 & $(REX_W) & byte=0x0F; byte=0xC7; ( mod != 0b11 & reg_opcode=3 ) ... & Mem { tmp:4 = 512; xrstors64(Mem, tmp); }
 @endif
 
-:XSAVE  Mem    is vexMode=0 & byte=0x0F; byte=0xAE; ( mod != 0b11 & reg_opcode=4 ) ... & Mem { tmp:4 = 512; xsave(Mem, tmp); }
+:XSAVE  Mem    is vexMode=0 & mandover=0 & byte=0x0F; byte=0xAE; ( mod != 0b11 & reg_opcode=4 ) ... & Mem { tmp:4 = 512; xsave(Mem, tmp); }
 @ifdef IA64
-:XSAVE64  Mem    is $(LONGMODE_ON) & vexMode=0 & $(REX_W) & byte=0x0F; byte=0xAE; ( mod != 0b11 & reg_opcode=4 ) ... & Mem { tmp:4 = 512; xsave64(Mem, tmp); }
+:XSAVE64  Mem    is $(LONGMODE_ON) & vexMode=0 & mandover=0 & $(REX_W) & byte=0x0F; byte=0xAE; ( mod != 0b11 & reg_opcode=4 ) ... & Mem { tmp:4 = 512; xsave64(Mem, tmp); }
 @endif
 
-:XSAVEC  Mem    is vexMode=0 & byte=0x0F; byte=0xC7; ( mod != 0b11 & reg_opcode=4 ) ... & Mem { tmp:4 = 512; xsavec(Mem, tmp); }
+:XSAVEC  Mem    is vexMode=0 & mandover=0 & byte=0x0F; byte=0xC7; ( mod != 0b11 & reg_opcode=4 ) ... & Mem { tmp:4 = 512; xsavec(Mem, tmp); }
 @ifdef IA64
-:XSAVEC64  Mem    is $(LONGMODE_ON) & vexMode=0 & $(REX_W) & byte=0x0F; byte=0xC7; ( mod != 0b11 & reg_opcode=4 ) ... & Mem { tmp:4 = 512; xsavec64(Mem, tmp); }
+:XSAVEC64  Mem    is $(LONGMODE_ON) & vexMode=0 & mandover=0 & $(REX_W) & byte=0x0F; byte=0xC7; ( mod != 0b11 & reg_opcode=4 ) ... & Mem { tmp:4 = 512; xsavec64(Mem, tmp); }
 @endif
 
-:XSAVEOPT  Mem    is vexMode=0 & byte=0x0F; byte=0xAE; ( mod != 0b11 & reg_opcode=6 ) ... & Mem { tmp:4 = 512; xsaveopt(Mem, tmp); }
+:XSAVEOPT  Mem    is vexMode=0 & mandover=0 & byte=0x0F; byte=0xAE; ( mod != 0b11 & reg_opcode=6 ) ... & Mem { tmp:4 = 512; xsaveopt(Mem, tmp); }
 @ifdef IA64
-:XSAVEOPT64  Mem    is $(LONGMODE_ON) & vexMode=0 & $(REX_W) & byte=0x0F; byte=0xAE; ( mod != 0b11 & reg_opcode=6 ) ... & Mem { tmp:4 = 512; xsaveopt64(Mem, tmp); }
+:XSAVEOPT64  Mem    is $(LONGMODE_ON) & vexMode=0 & mandover=0 & $(REX_W) & byte=0x0F; byte=0xAE; ( mod != 0b11 & reg_opcode=6 ) ... & Mem { tmp:4 = 512; xsaveopt64(Mem, tmp); }
 @endif
 
-:XSAVES  Mem    is vexMode=0 & byte=0x0F; byte=0xC7; ( mod != 0b11 & reg_opcode=5 ) ... & Mem { tmp:4 = 512; xsaves(Mem, tmp); }
+:XSAVES  Mem    is vexMode=0 & mandover=0 & byte=0x0F; byte=0xC7; ( mod != 0b11 & reg_opcode=5 ) ... & Mem { tmp:4 = 512; xsaves(Mem, tmp); }
 @ifdef IA64
-:XSAVES64  Mem    is $(LONGMODE_ON) & vexMode=0 & $(REX_W) & byte=0x0F; byte=0xC7; ( mod != 0b11 & reg_opcode=5 ) ... & Mem { tmp:4 = 512; xsaves64(Mem, tmp); }
+:XSAVES64  Mem    is $(LONGMODE_ON) & vexMode=0 & mandover=0 & $(REX_W) & byte=0x0F; byte=0xC7; ( mod != 0b11 & reg_opcode=5 ) ... & Mem { tmp:4 = 512; xsaves64(Mem, tmp); }
 @endif
 
 define pcodeop xtest;
-:XTEST          is byte=0x0F; byte=0x01; byte=0xD6       { ZF = xtest(); }
+:XTEST          is vexMode=0 & mandover=0 & byte=0x0F; byte=0x01; byte=0xD6       { ZF = xtest(); }
 
-:LFENCE         is vexMode=0 & $(PRE_NO) & byte=0x0F; byte=0xAE; mod = 0b11 & reg_opcode=5 & r_m=0 { }
-:MFENCE         is vexMode=0 & $(PRE_NO) & byte=0x0F; byte=0xAE; mod = 0b11 & reg_opcode=6 & r_m=0 { }
-:SFENCE         is vexMode=0 & $(PRE_NO) & byte=0x0F; byte=0xAE; mod = 0b11 & reg_opcode=7 & r_m=0 { }
+:LFENCE         is vexMode=0 & $(PRE_NO) & byte=0x0F; byte=0xAE; mod = 0b11 & reg_opcode=5  { }
+:MFENCE         is vexMode=0 & $(PRE_NO) & byte=0x0F; byte=0xAE; mod = 0b11 & reg_opcode=6  { }
+:SFENCE         is vexMode=0 & $(PRE_NO) & byte=0x0F; byte=0xAE; mod = 0b11 & reg_opcode=7  { }
 
 
 #
@@ -5498,6 +5660,13 @@ define pcodeop to_bcd;
     FPUInstructionPointer = inst_start;
     fcom(freg); 
 }                  
+# CodeBreaker (L14): an undocumented alias the processors carry out
+:FCOM freg      is vexMode=0 & byte=0xDC; frow=13 & fpage=0 & freg          
+{ 
+    FPUInstructionPointer = inst_start;
+    fcom(freg); 
+}
+
 
 :FCOM           is vexMode=0 & byte=0xD8; byte=0xD1                 
 { 
@@ -5527,6 +5696,22 @@ define pcodeop to_bcd;
     fcom(freg); 
     fpop(); 
 }              
+# CodeBreaker (L14): an undocumented alias the processors carry out
+:FCOMP freg     is vexMode=0 & byte=0xDE; frow=13 & fpage=0 & freg          
+{
+    FPUInstructionPointer = inst_start; 
+    fcom(freg); 
+    fpop(); 
+}
+
+# CodeBreaker (L14): an undocumented alias the processors carry out
+:FCOMP freg     is vexMode=0 & byte=0xDC; frow=13 & fpage=1 & freg          
+{
+    FPUInstructionPointer = inst_start; 
+    fcom(freg); 
+    fpop(); 
+}
+
 
 :FCOMP          is vexMode=0 & byte=0xD8; byte=0xD9                 
 { 
@@ -6182,6 +6367,20 @@ define pcodeop fsin;
     FPUInstructionPointer = inst_start;
     fpopv(freg); 
 }
+# CodeBreaker (L14): an undocumented alias the processors carry out
+:FSTP freg      is vexMode=0 & byte=0xDF; frow=13 & fpage=1 & freg 
+{
+    FPUInstructionPointer = inst_start;
+    fpopv(freg); 
+}
+
+# CodeBreaker (L14): an undocumented alias the processors carry out
+:FSTP freg      is vexMode=0 & byte=0xDF; frow=13 & fpage=0 & freg 
+{
+    FPUInstructionPointer = inst_start;
+    fpopv(freg); 
+}
+
 # CodeBreaker (L13): D9 D8+i stores and pops as DD D8+i does (an undocumented alias)
 :FSTP freg      is vexMode=0 & byte=0xD9; frow=13 & fpage=1 & freg 
 {
@@ -6407,6 +6606,24 @@ define pcodeop fsin;
     ST0 = freg; 
     freg = tmp; 
 }          
+# CodeBreaker (L14): an undocumented alias the processors carry out
+:FXCH freg      is vexMode=0 & byte=0xDF; frow=12 & fpage=1 & freg  
+{ 
+    FPUInstructionPointer = inst_start;
+    local tmp = ST0; 
+    ST0 = freg; 
+    freg = tmp; 
+}
+
+# CodeBreaker (L14): an undocumented alias the processors carry out
+:FXCH freg      is vexMode=0 & byte=0xDD; frow=12 & fpage=1 & freg  
+{ 
+    FPUInstructionPointer = inst_start;
+    local tmp = ST0; 
+    ST0 = freg; 
+    freg = tmp; 
+}
+
 
 :FXCH           is vexMode=0 & byte=0xD9; byte=0xC9                 
 { 
@@ -6425,34 +6642,34 @@ define pcodeop _fxrstor64;
 @endif
 
 # this saves the FPU state into 512 bytes of memory
-:FXSAVE Mem    is $(LONGMODE_OFF) & vexMode=0 & byte=0x0F; byte=0xAE; ( mod != 0b11 & reg_opcode=0 ) ... & Mem
+:FXSAVE Mem    is $(LONGMODE_OFF) & vexMode=0 & mandover=0 & byte=0x0F; byte=0xAE; ( mod != 0b11 & reg_opcode=0 ) ... & Mem
 {
   _fxsave(Mem);
 }
 
-:FXRSTOR Mem   is $(LONGMODE_OFF) & vexMode=0 & byte=0x0F; byte=0xAE; ( mod != 0b11 & reg_opcode=1 ) ... & Mem
+:FXRSTOR Mem   is $(LONGMODE_OFF) & vexMode=0 & mandover=0 & byte=0x0F; byte=0xAE; ( mod != 0b11 & reg_opcode=1 ) ... & Mem
 {
   _fxrstor(Mem);
 }
 
 @ifdef IA64
 # this saves the FPU state into 512 bytes of memory similar to the 32-bit mode
-:FXSAVE Mem    is $(LONGMODE_ON) & vexMode=0 & byte=0x0F; byte=0xAE; ( mod != 0b11 & reg_opcode=0 ) ... & Mem
+:FXSAVE Mem    is $(LONGMODE_ON) & vexMode=0 & mandover=0 & byte=0x0F; byte=0xAE; ( mod != 0b11 & reg_opcode=0 ) ... & Mem
 {
   _fxsave(Mem);
 }
 
-:FXSAVE64 Mem    is $(LONGMODE_ON) & vexMode=0 & $(REX_W) & byte=0x0F; byte=0xAE; ( mod != 0b11 & reg_opcode=0 ) ... & Mem
+:FXSAVE64 Mem    is $(LONGMODE_ON) & vexMode=0 & mandover=0 & $(REX_W) & byte=0x0F; byte=0xAE; ( mod != 0b11 & reg_opcode=0 ) ... & Mem
 {
   _fxsave64(Mem);
 }
 
-:FXRSTOR Mem   is $(LONGMODE_ON) & vexMode=0 & byte=0x0F; byte=0xAE; ( mod != 0b11 & reg_opcode=1 ) ... & Mem
+:FXRSTOR Mem   is $(LONGMODE_ON) & vexMode=0 & mandover=0 & byte=0x0F; byte=0xAE; ( mod != 0b11 & reg_opcode=1 ) ... & Mem
 {
   _fxrstor(Mem);
 }
 
-:FXRSTOR64 Mem   is $(LONGMODE_ON) & vexMode=0 & $(REX_W) & byte=0x0F; byte=0xAE; ( mod != 0b11 & reg_opcode=1 ) ... & Mem
+:FXRSTOR64 Mem   is $(LONGMODE_ON) & vexMode=0 & mandover=0 & $(REX_W) & byte=0x0F; byte=0xAE; ( mod != 0b11 & reg_opcode=1 ) ... & Mem
 {
   _fxrstor64(Mem);
 }
@@ -7354,7 +7571,7 @@ define pcodeop divps;
     XmmReg1[0,32] = XmmReg1[0,32] f/ XmmReg2[0,32];
 }
 
-:EMMS                     is vexMode=0 &  byte=0x0F; byte=0x77 { FPUTagWord = 0xFFFF; }
+:EMMS                     is vexMode=0 & mandover=0 &  byte=0x0F; byte=0x77 { FPUTagWord = 0xFFFF; }
 
 :HADDPD        XmmReg, m128        is vexMode=0 &  $(PRE_66) & byte=0x0F; byte=0x7C; m128 & XmmReg ...
 {
@@ -7435,7 +7652,7 @@ maskMovDI: segWide^RDI is $(LONGMODE_ON) & addrsize=2 & segWide & RDI           
 maskMovDI: segWide^RDI is $(LONGMODE_ON) & addrsize=2 & segWide & highseg=1 & RDI    { tmp:$(SIZE) = segWide + RDI; export tmp; }
 @endif
 define pcodeop maskmovdqu;
-:MASKMOVDQU        XmmReg1, XmmReg2   is vexMode=0 & $(PRE_66) & byte=0x0F; byte=0xF7 & maskMovDI; XmmReg1 & XmmReg2		{ maskmovdqu(XmmReg1, XmmReg2, maskMovDI); }
+:MASKMOVDQU        XmmReg1, XmmReg2   is vexMode=0 & $(PRE_66) & byte=0x0F; byte=0xF7 & maskMovDI; xmmmod=3 & XmmReg1 & XmmReg2		{ maskmovdqu(XmmReg1, XmmReg2, maskMovDI); }
 
 define pcodeop maxpd;
 :MAXPD        XmmReg, m128        is vexMode=0 &  $(PRE_66) & byte=0x0F; byte=0x5F; XmmReg ... & m128 { XmmReg = maxpd(XmmReg, m128); }
@@ -7571,7 +7788,7 @@ define pcodeop minps;
 @endif
 
 
-:MOVDIRI Mem,Reg32        is $(LONGMODE_OFF) & vexMode=0 & $(PRE_NO)  & byte=0x0F; byte=0x38; byte=0xF9; Mem & Reg32 ...     { *Mem = Reg32; }
+:MOVDIRI Mem,Reg32        is rexWprefix=0 & vexMode=0 & $(PRE_NO)  & byte=0x0F; byte=0x38; byte=0xF9; Mem & Reg32 ...     { *Mem = Reg32; }
 @ifdef IA64
 :MOVDIRI Mem,Reg64        is  vexMode=0 & $(PRE_NO)        & $(REX_W) & byte=0x0F; byte=0x38; byte=0xF9; Mem & Reg64 ...     { *Mem = Reg64; }
 @endif
@@ -7653,7 +7870,7 @@ define pcodeop movdir64b;
 # TODO: this vexMode=0 & is potentially wrong
 
 define pcodeop movdq2q;
-:MOVDQ2Q      mmxreg2, XmmReg1    is vexMode=0 &  $(PRE_F2) & byte=0x0F; byte=0xD6; XmmReg1 & mmxreg2 { mmxreg2 = movdq2q(mmxreg2, XmmReg1); }
+:MOVDQ2Q      mmxreg1, XmmReg2    is vexMode=0 &  $(PRE_F2) & byte=0x0F; byte=0xD6; xmmmod=3 & mmxreg1 & XmmReg2 { mmxreg1 = XmmReg2[0,64]; }
 
 :MOVHLPS      XmmReg1, XmmReg2    is vexMode=0 &  mandover=0 & byte=0x0F; byte=0x12; xmmmod=3 & XmmReg1 & XmmReg2 { XmmReg1[0,64] = XmmReg2[64,64]; }
 
@@ -7676,10 +7893,10 @@ define pcodeop movdq2q;
 :MOVLPS       m64, XmmReg         is vexMode=0 &  mandover=0 & byte=0x0F; byte=0x13; XmmReg ... & m64 { m64 = XmmReg[0,64]; }
 
 define pcodeop movmskpd;
-:MOVMSKPD     Reg32, XmmReg2      is vexMode=0 &  $(PRE_66) & byte=0x0F; byte=0x50; XmmReg2 & Reg32 { Reg32 = movmskpd(Reg32, XmmReg2); }
+:MOVMSKPD     Reg32, XmmReg2      is vexMode=0 &  $(PRE_66) & byte=0x0F; byte=0x50; xmmmod=3 & XmmReg2 & Reg32 { Reg32 = movmskpd(Reg32, XmmReg2); }
 
 define pcodeop movmskps;
-:MOVMSKPS     Reg32, XmmReg2      is vexMode=0 &  mandover=0 & byte=0x0F; byte=0x50; XmmReg2 & Reg32 { Reg32 = movmskps(Reg32, XmmReg2); }
+:MOVMSKPS     Reg32, XmmReg2      is vexMode=0 &  mandover=0 & byte=0x0F; byte=0x50; xmmmod=3 & XmmReg2 & Reg32 { Reg32 = movmskps(Reg32, XmmReg2); }
 
 :MOVNTQ       m64, mmxreg      is vexMode=0 & mandover=0 & byte=0x0F; byte=0xE7; mmxreg ... & m64   { m64 = mmxreg; }
 
@@ -7714,7 +7931,7 @@ define pcodeop movmskps;
     XmmReg2 = zext(XmmReg1[0,64]);
 }
 
-:MOVQ2DQ      XmmReg, mmxreg2  is vexMode=0 &  $(PRE_F3) & byte=0x0F; byte=0xD6; XmmReg & mmxreg2
+:MOVQ2DQ      XmmReg, mmxreg2  is vexMode=0 &  $(PRE_F3) & byte=0x0F; byte=0xD6; xmmmod=3 & XmmReg & mmxreg2
 {
     XmmReg = zext(mmxreg2);
 # may need to model x87 FPU state changes too ?????
@@ -8674,13 +8891,13 @@ define pcodeop pavgw;
     XmmReg1[96,32] = zext(XmmReg1[96,32] s> XmmReg2[96,32]) * 0xFFFFFFFF;
 }
 
-:PEXTRW        Reg32, mmxreg2, imm8 is vexMode=0 &  mandover=0 & byte=0x0F; byte=0xC5; Reg32 & mmxreg2; imm8
+:PEXTRW        Reg32, mmxreg2, imm8 is vexMode=0 &  mandover=0 & byte=0x0F; byte=0xC5; mod=3 & Reg32 & mmxreg2; imm8
 {
     temp:8 = mmxreg2 >> ( (imm8 & 0x03) * 16 );
     Reg32 = zext(temp:2);
 }
 
-:PEXTRW        Reg32, XmmReg2, imm8 is vexMode=0 &  $(PRE_66) & byte=0x0F; byte=0xC5; Reg32 & XmmReg2 & check_Reg32_dest; imm8
+:PEXTRW        Reg32, XmmReg2, imm8 is vexMode=0 &  $(PRE_66) & byte=0x0F; byte=0xC5; mod=3 & Reg32 & XmmReg2 & check_Reg32_dest; imm8
 {
     local shift:1 = (imm8 & 0x7) * 16:1;
     local low:1 = shift < 64:1;
@@ -10138,7 +10355,7 @@ define pcodeop montmul;
 define pcodeop xsha1;
 define pcodeop xsha256;
 
-:XSTORE is vexMode=0 & mandover=0 & byte=0x0F; byte=0xA7; byte=0xC0 {  
+:XSTORE is vexMode=0 & (mandover=0 | $(PRE_66)) & byte=0x0F; byte=0xA7; byte=0xC0 {  
 	EAX = xstore_available(EDX,EDI); 
 }
 
@@ -10360,13 +10577,24 @@ define pcodeop insertps;
 :INSERTPS XmmReg, m32, imm8     is vexMode=0 & $(PRE_66) & byte=0x0F; byte=0x3A; byte=0x21; XmmReg ... & m32; imm8 { XmmReg = insertps(XmmReg, m32, imm8:8); }
 :INSERTPS XmmReg1, XmmReg2, imm8 is vexMode=0 & $(PRE_66) & byte=0x0F; byte=0x3A; byte=0x21; xmmmod=3 & XmmReg1 & XmmReg2; imm8 { XmmReg1 = insertps(XmmReg1, XmmReg2, imm8:8); }
 
-:PINSRB XmmReg, rm32, imm8       is vexMode=0 & $(PRE_66) & byte=0x0F; byte=0x3A; byte=0x20; XmmReg ... & rm32; imm8 
+:PINSRB XmmReg, Rmr32, imm8       is vexMode=0 & $(PRE_66) & byte=0x0F; byte=0x3A; byte=0x20; xmmmod=3 & XmmReg & Rmr32; imm8 
 { 
     local destIndex:1 = (imm8 & 0xf) * 8:1;
     local useLow:1 = destIndex < 64:1;
-    local newLow:8 = zext(rm32:1) << destIndex;
+    local newLow:8 = zext(Rmr32:1) << destIndex;
     newLow = (XmmReg[0,64] & ~(0xff:8 << destIndex)) |  newLow;
-    local newHigh:8 = zext(rm32:1) << (destIndex-64:1);
+    local newHigh:8 = zext(Rmr32:1) << (destIndex-64:1);
+    newHigh = (XmmReg[64,64] & ~(0xff:8 << (destIndex - 64:1))) | newHigh;
+    conditionalAssign(XmmReg[0,64],useLow,newLow,XmmReg[0,64]);
+    conditionalAssign(XmmReg[64,64],!useLow,newHigh,XmmReg[64,64]);
+}
+:PINSRB XmmReg, m8, imm8       is vexMode=0 & $(PRE_66) & byte=0x0F; byte=0x3A; byte=0x20; XmmReg ... & m8; imm8 
+{ 
+    local destIndex:1 = (imm8 & 0xf) * 8:1;
+    local useLow:1 = destIndex < 64:1;
+    local newLow:8 = zext(m8) << destIndex;
+    newLow = (XmmReg[0,64] & ~(0xff:8 << destIndex)) |  newLow;
+    local newHigh:8 = zext(m8) << (destIndex-64:1);
     newHigh = (XmmReg[64,64] & ~(0xff:8 << (destIndex - 64:1))) | newHigh;
     conditionalAssign(XmmReg[0,64],useLow,newLow,XmmReg[0,64]);
     conditionalAssign(XmmReg[64,64],!useLow,newHigh,XmmReg[64,64]);
@@ -10395,7 +10623,7 @@ define pcodeop insertps;
 
 define pcodeop extractps;
 @ifdef IA64
-:EXTRACTPS rm64, XmmReg, imm8  is $(LONGMODE_ON) & vexMode=0 & bit64=1 & $(PRE_66) & byte=0x0F; byte=0x3A; byte=0x17; XmmReg ... & rm64; imm8 { rm64 = extractps(XmmReg, imm8:8); }
+:EXTRACTPS Rmr64, XmmReg, imm8  is $(LONGMODE_ON) & vexMode=0 & opsize=2 & $(PRE_66) & byte=0x0F; byte=0x3A; byte=0x17; xmmmod=3 & XmmReg & Rmr64; imm8 { Rmr64 = extractps(XmmReg, imm8:8); }
 @endif
 :EXTRACTPS rm32, XmmReg, imm8  is vexMode=0 & $(PRE_66) & byte=0x0F; byte=0x3A; byte=0x17; XmmReg ... & rm32 & check_rm32_dest ...; imm8 { rm32 = extractps(XmmReg, imm8:8); build check_rm32_dest; }
 
@@ -10645,7 +10873,7 @@ define pcodeop aesimc;
 :AESIMC XmmReg1, XmmReg2_m128  is vexMode=0 & $(PRE_66) & byte=0x0F; byte=0x38; byte=0xdb; XmmReg1 ... & XmmReg2_m128 {
 	XmmReg1 = aesimc(XmmReg2_m128);
 }
-:VAESIMC XmmReg1, XmmReg2_m128 is $(VEX_NONE) & $(VEX_L128) & $(VEX_PRE_66) & $(VEX_0F38) & $(VEX_WIG); byte=0xdb; (XmmReg1 & YmmReg1) ... & XmmReg2_m128 {
+:VAESIMC XmmReg1, XmmReg2_m128 is $(VEX_NONE) & vexVVVV=0 & $(VEX_L128) & $(VEX_PRE_66) & $(VEX_0F38) & $(VEX_WIG); byte=0xdb; (XmmReg1 & YmmReg1) ... & XmmReg2_m128 {
 	XmmReg1 = aesimc(XmmReg2_m128);
 	YmmReg1 = zext(XmmReg1);
 }
@@ -10654,7 +10882,7 @@ define pcodeop aeskeygenassist;
 :AESKEYGENASSIST XmmReg1, XmmReg2_m128, imm8  is vexMode=0 & $(PRE_66) & byte=0x0F; byte=0x3A; byte=0xdf; XmmReg1 ... & XmmReg2_m128; imm8 {
 	XmmReg1 = aeskeygenassist(XmmReg2_m128, imm8:1);
 }
-:VAESKEYGENASSIST XmmReg1, XmmReg2_m128, imm8 is $(VEX_NONE) & $(VEX_L128) & $(VEX_PRE_66) & $(VEX_0F3A) & $(VEX_WIG); byte=0xdf; (XmmReg1 & YmmReg1) ... & XmmReg2_m128; imm8 {
+:VAESKEYGENASSIST XmmReg1, XmmReg2_m128, imm8 is $(VEX_NONE) & vexVVVV=0 & $(VEX_L128) & $(VEX_PRE_66) & $(VEX_0F3A) & $(VEX_WIG); byte=0xdf; (XmmReg1 & YmmReg1) ... & XmmReg2_m128; imm8 {
 	XmmReg1 = aeskeygenassist(XmmReg2_m128, imm8:1);
 	YmmReg1 = zext(XmmReg1);
 }
@@ -10782,13 +11010,13 @@ define pcodeop MaskedMoveQWord;
 
 bitLen: val is imm8 [ val=imm8 & 0x3f; ] { export *[const]:1 val; }
 lsbOffset: val is imm8 [ val=imm8 & 0x3f; ] { export *[const]:1 val; }
-:EXTRQ XmmReg2, bitLen, lsbOffset is vexMode=0 & $(PRE_66) & byte=0x0F; byte=0x78; reg_opcode=0 & XmmReg2; bitLen; lsbOffset {
+:EXTRQ XmmReg2, bitLen, lsbOffset is vexMode=0 & $(PRE_66) & byte=0x0F; byte=0x78; xmmmod=3 & reg_opcode=0 & XmmReg2; bitLen; lsbOffset {
 	local mask:16 = ((1 << bitLen) - 1) << lsbOffset;
 	local val:16 = (XmmReg2 & mask) >> lsbOffset;
 	XmmReg2 = val;
 }
 
-:EXTRQ XmmReg1, XmmReg2 is vexMode=0 & $(PRE_66) & byte=0x0F; byte=0x79; XmmReg1 & XmmReg2 {
+:EXTRQ XmmReg1, XmmReg2 is vexMode=0 & $(PRE_66) & byte=0x0F; byte=0x79; xmmmod=3 & XmmReg1 & XmmReg2 {
 	local len = XmmReg2[0,6];
 	local offs = XmmReg2[6,6];
 	local mask = ((1 << len) - 1) << offs;
@@ -10796,13 +11024,13 @@ lsbOffset: val is imm8 [ val=imm8 & 0x3f; ] { export *[const]:1 val; }
 	XmmReg1 = val;
 }
 
-:INSERTQ XmmReg1, XmmReg2, bitLen, lsbOffset  is vexMode=0 & $(PRE_F2) & byte=0x0F; byte=0x78; XmmReg1 & XmmReg2; bitLen; lsbOffset {
+:INSERTQ XmmReg1, XmmReg2, bitLen, lsbOffset  is vexMode=0 & $(PRE_F2) & byte=0x0F; byte=0x78; xmmmod=3 & XmmReg1 & XmmReg2; bitLen; lsbOffset {
 	local mask:16 = ((1 << bitLen) - 1) << lsbOffset;
 	local val:16 = (zext(XmmReg2[0,64]) & ((1 << bitLen) - 1));
 	XmmReg1 = (XmmReg1 & ~zext(mask)) | (zext(val) << lsbOffset);
 }
 
-:INSERTQ XmmReg1, XmmReg2 is vexMode=0 & $(PRE_F2) & byte=0x0F; byte=0x79; XmmReg1 & XmmReg2 {
+:INSERTQ XmmReg1, XmmReg2 is vexMode=0 & $(PRE_F2) & byte=0x0F; byte=0x79; xmmmod=3 & XmmReg1 & XmmReg2 {
 	local len = XmmReg2[64,6];
 	local offs = XmmReg2[72,6];
 	local mask:16 = ((1 << len) - 1) << offs;

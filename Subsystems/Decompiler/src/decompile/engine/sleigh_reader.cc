@@ -491,6 +491,7 @@ struct Reader::Impl {
     std::unique_ptr<Compiled> tables;   // made at the first at()
     bool use_tables = true;
     std::size_t asked_runtime = 0;
+    std::size_t longest = Compiled::kBytes;   // the longest instruction the processor runs (x86: 15 bytes, a longer one faults)
 
     // Whether what at() reads of the instruction parsed at `walker` is the same wherever it is: no constructor of its tree reads where.
     bool anywhere(ghidra::ParserWalker& walker) {
@@ -549,6 +550,7 @@ Reader::Reader(const std::filesystem::path& sla, const std::vector<std::pair<std
         }
         impl_->store.registerTag(root);
         impl_->trans->initialize(impl_->store);
+        if (sla.filename().string().rfind("x86", 0) == 0) impl_->longest = 15;
         for (const auto& [variable, value] : context) impl_->context.setVariableDefault(variable, static_cast<ghidra::uintm>(value));
     } catch (const ghidra::LowlevelError& e) {
         throw std::runtime_error(sla.string() + ": " + e.explain);
@@ -612,7 +614,7 @@ void Reader::at(const std::uint8_t* code, std::size_t size, std::uint64_t base, 
                     case Compiled::Answer::NoInstruction: return;
                     case Compiled::Answer::Unknown: ++impl_->asked_runtime; break;
                     case Compiled::Answer::Read:
-                        if (at + r.length > size) return;
+                        if (at + r.length > size || r.length > impl_->longest) return;
                         ins.length = r.length;
                         if (part == Part::Length) return;
                         ins.mnemonic.assign(r.text, r.mnemonic);
@@ -638,14 +640,14 @@ void Reader::at(const std::uint8_t* code, std::size_t size, std::uint64_t base, 
         if (!impl_->trans->parses(addr)) return;   // (no instruction: found without the exception it costs)
         if (part == Part::Length) {
             ins.length = static_cast<std::size_t>(impl_->trans->instructionLength(addr));
-            if (at + ins.length > size) none();
+            if (at + ins.length > size || ins.length > impl_->longest) none();
             return;
         }
         Text text;
         ins.length = static_cast<std::size_t>(impl_->trans->printAssembly(text, addr));
         ins.mnemonic = std::move(text.mnemonic);
         ins.operands = std::move(text.operands);
-        if (at + ins.length > size) return none();
+        if (at + ins.length > size || ins.length > impl_->longest) return none();
         if (part == Part::Text) return;
         // (what the p-code would say, without making it, when nothing in the instruction can take control: not when it changes the
         // context for the instructions after it -- the p-code path applies that -- nor at an address the processor cannot start one)

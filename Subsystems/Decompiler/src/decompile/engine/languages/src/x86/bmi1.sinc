@@ -139,7 +139,7 @@ macro tzcntflags(input, output) {
 @endif
 
 # not as documented in manual; requires PRE_66 prefix to get 16-bit operation
-:TZCNT Reg16, rm16	is vexMode=0 & opsize=0 & $(PRE_66) & $(PRE_F3) & byte=0x0F; byte=0xBC; Reg16 ... & rm16 {
+:TZCNT Reg16, rm16	is vexMode=0 & opsize=0 & $(PRE_F3) & byte=0x0F; byte=0xBC; Reg16 ... & rm16 {
 
   countTmp:2 = 0;
   inputTmp:2 = rm16;
@@ -191,5 +191,67 @@ macro tzcntflags(input, output) {
  <loopend>
   tzcntflags(rm64, countTmp);
   Reg64 = countTmp;
+}
+@endif
+
+# CodeBreaker (L14): outside 64-bit code W does not choose the size of a general register
+@ifndef IA64
+:ANDN Reg32, vexVVVV_r32, rm32 is $(VEX_NDS) & $(VEX_LZ) & $(VEX_PRE_NONE) & $(VEX_0F38) & $(VEX_W1) & $(LONGMODE_OFF) & vexVVVV_r32; byte=0xf2; Reg32 ... & check_Reg32_dest ... &rm32
+{
+  Reg32 = ~(vexVVVV_r32) & rm32;
+  resultflags(Reg32);
+  OF = 0;
+  CF = 0;
+  build check_Reg32_dest;
+}
+
+:BEXTR Reg32, rm32, vexVVVV_r32 is $(VEX_NDS) & $(VEX_LZ) & $(VEX_PRE_NONE) & $(VEX_0F38) & $(VEX_W1) & $(LONGMODE_OFF) & vexVVVV_r32; byte=0xf7; Reg32 ... & check_Reg32_dest ... & rm32
+{
+  sourceTmp:1 = vexVVVV_r32[0,8];
+  lengthTmp:1 = vexVVVV_r32[8,8];
+
+  Reg32 = (rm32 >> sourceTmp) & ((1 << lengthTmp) - 1);
+  build check_Reg32_dest;
+
+  ZF = (Reg32 == 0);
+  OF = 0;
+  CF = 0;
+  # AF, SF, and PF are undefined
+}
+
+:BLSI vexVVVV_r32, rm32 is $(VEX_NDD) & $(VEX_LZ) & $(VEX_PRE_NONE) & $(VEX_0F38) & $(VEX_W1) & $(LONGMODE_OFF) & vexVVVV_r32; byte=0xf3; reg_opcode=3 ... & check_vexVVVV_r32_dest ... & rm32
+{
+  vexVVVV_r32 = -rm32 & rm32;
+  build check_vexVVVV_r32_dest;
+
+  ZF = (vexVVVV_r32 == 0);
+  SF = (vexVVVV_r32 s< 0);
+  CF = (rm32 != 0);
+  OF = 0;
+  # AF and PF are undefined
+}
+
+:BLSMSK vexVVVV_r32, rm32 is $(VEX_NDD) & $(VEX_LZ) & $(VEX_PRE_NONE) & $(VEX_0F38) & $(VEX_W1) & $(LONGMODE_OFF) & vexVVVV_r32; byte=0xf3; reg_opcode=2 ... & check_vexVVVV_r32_dest ... &rm32
+{
+  CF = (rm32 == 0);
+  vexVVVV_r32 = (rm32 - 1) ^ rm32;
+
+  SF = (vexVVVV_r32 s< 0);
+  build check_vexVVVV_r32_dest;
+  ZF = 0;
+  OF = 0;
+  # AF and PF are undefined
+}
+
+:BLSR vexVVVV_r32, rm32 is $(VEX_NDD) & $(VEX_LZ) & $(VEX_PRE_NONE) & $(VEX_0F38) & $(VEX_W1) & $(LONGMODE_OFF) & vexVVVV_r32; byte=0xf3; reg_opcode=1 ... & check_vexVVVV_r32_dest ... &rm32
+{
+  CF = (rm32 == 0);
+  vexVVVV_r32 = (rm32 - 1) & rm32;
+  build check_vexVVVV_r32_dest;
+
+  ZF = (vexVVVV_r32 == 0);
+  SF = (vexVVVV_r32 s< 0);
+  OF = 0;
+  # AF and PF are undefined
 }
 @endif

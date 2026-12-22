@@ -149,6 +149,7 @@ CB_TEST("emulate.pcode_cpu.x86_64_three_byte_opcodes_run_as_unicorn_does", [] {
                             in.regs[3] = kData + 0x2000 + (rng() & 0x3FF0);
                         }
                         if (map == 0x38 && op == 0xF0 && prefix == 0xF2) continue;   // (CRC32 and MOVBE: not the point here)
+                        if (map == 0x38 && op == 0xF9 && prefix == 0) continue;   // (MOVDIRI: newer than the processor Unicorn is)
                         // (the string compares with the ranges aggregation and an odd number of bounds: Unicorn reads the word before the register, a defect of QEMU's helper, which the
                         // processor does not have; the manual's behaviour is checked by pcode_ops_x86_test.cpp)
                         if (map == 0x3A && op >= 0x60 && op <= 0x63 && ((in.code[code.size() - 2] >> 2) & 3) == 1) continue;
