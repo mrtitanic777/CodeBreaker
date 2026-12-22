@@ -120,6 +120,7 @@ void facts_from(const Given& g, Facts& f) {
         f.loadds = g.loadds;
         f.selector_structs = g.selector_structs;
         f.callee_pops = g.callee_pops;
+        f.stack_apart = g.stack_apart;
         f.selector = g.selector;
         if (g.have_widths) {
             f.widths_far = g.widths_far;
@@ -181,6 +182,7 @@ std::string function_in_scope(const X& doc, const std::vector<std::string>& move
         if (now->f.aliases != nullptr)
             for (const auto& [name, alias] : *now->f.aliases) now->alias[name] = alias;
     }
+    if (sixteen && now->f.stack_apart && now->has("far") && now->has("far_from_stack")) frame_pointers_far(doc.get("body"), locs);
     if (now->has("far_from_stack") && !now->far.empty()) far_from_stack(doc.get("body"), locs);
     Nodes nodes = walk(doc.get("body"));
     std::set<std::string> arrays = frame_arrays(locs);

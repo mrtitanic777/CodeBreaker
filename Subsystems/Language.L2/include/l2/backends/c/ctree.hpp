@@ -363,7 +363,7 @@ struct Facts {
     // --- 16-bit
     std::optional<std::string> distance;                 // "far" | "near"
     std::optional<std::string> model;                    // "__stdcall16far" ...
-    bool far_return = false, exported = false, loadds = false, selector_structs = false, callee_pops = false;
+    bool far_return = false, exported = false, loadds = false, selector_structs = false, callee_pops = false, stack_apart = false;
     std::optional<std::int64_t> selector;                // the made-up selector of its code segment
     std::map<std::string, std::int64_t> widths_far, widths_near;   // {a<n>: bytes read through far pointer argument n}
     std::set<std::int64_t> loads;                        // BP offsets of the argument words loaded as far pointers
@@ -609,6 +609,9 @@ const X& parent_of(const ParentMap& m, const X& e);
 std::vector<X> live_locals();
 void run_passes(Nodes& nodes, const std::set<std::string>& arrays);
 void far_from_stack(const X& body, const std::vector<X>& locs);
+// Where the stack is not in the data segment: the near pointers set to places in the frame only, and read or written through, are far (the compiler
+// gives a near one's offset the segment DS).
+void frame_pointers_far(const X& body, const std::vector<X>& locs);
 std::set<std::string> frame_arrays(const std::vector<X>& locs);
 std::optional<std::vector<std::pair<std::string, std::string>>> old_style(const X& doc);
 std::map<std::string, std::string> far_pointers_of(const std::vector<X>& locs);

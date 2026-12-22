@@ -438,6 +438,13 @@ CB_TEST("decompile.describe.a_text_in_a_code_segment_is_no_function", [] {
     const auto found = dsc::find_functions(formats::ne::Module::open(f));
     CB_CHECK(found.contains(cb::core16::SegOff{2, 0x20}));
     CB_CHECK(!found.contains(cb::core16::SegOff{2, 0x10}));
+    // a segment of texts alone: one far block, however its bytes decode
+    std::fill(f.begin() + 0x300, f.begin() + 0x330, std::uint8_t{'a'});
+    f[0x30F] = f[0x31F] = f[0x32F] = 0;
+    const auto texts = dsc::find_functions(formats::ne::Module::open(f));
+    CB_CHECK_EQ(texts.size(), 2u);
+    const auto block = texts.find(cb::core16::SegOff{2, 0});
+    CB_CHECK(block != texts.end() && block->second == dsc::Distance::Far);
 });
 
 CB_TEST("decompile.describe.ne_library_is_what_the_original_wrote", [] {

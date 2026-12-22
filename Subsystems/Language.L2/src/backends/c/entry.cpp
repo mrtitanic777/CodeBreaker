@@ -594,6 +594,7 @@ void facts_from(const V& w, Facts& f) {
     f.loadds = py::truthy(w.get("loadds"));
     f.selector_structs = py::truthy(w.get("selector_structs"));
     f.callee_pops = py::truthy(w.get("callee_pops"));
+    f.stack_apart = py::truthy(w.get("stack_apart"));
     if (!w.get("selector").is_none()) f.selector = w.get("selector").as_int();
     if (w.get("widths").is_dict()) {
         const V& widths = w.get("widths");

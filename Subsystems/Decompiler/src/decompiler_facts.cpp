@@ -30,6 +30,7 @@ ctree::Given given_of(const ModuleFacts& m) {
         g.ds_stores = m.ds_stores;
         g.selector_structs = m.selector_structs;
         g.callee_pops = m.callee_pops;
+        g.stack_apart = m.stack_apart;
         for (const auto& [value, import] : m.selector_values)
             g.selector_values.emplace(value, std::pair{import.symbol, std::string(import.use == describe::SelectorUse::Segment ? "segment" : "offset")});
         g.code_places = m.code_places;

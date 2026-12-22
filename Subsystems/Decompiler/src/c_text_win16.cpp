@@ -148,6 +148,7 @@ struct Item16 {
     bool by_selector = false;
     bool framed_export = false;   // (framed by the far helper with the Windows prologue: describe::framed_by_windows_prologue)
     bool callee_pops = false;
+    bool stack_apart = false;
     SelectorImports selector_values;
     OrderedMap<std::string, std::string> extra;   // what the module decided of it since ("frame_slots" ...): plans by key
     std::map<std::int64_t, std::string> code_places;   // ... and where its numbers are the code segment's data
@@ -188,6 +189,7 @@ Written16 w16_write(Services& services, const SegmentImages& images, const std::
     if (item.framed_export) facts.exported = true;
     facts.selector_structs = item.by_selector;
     facts.callee_pops = item.callee_pops;
+    facts.stack_apart = item.stack_apart;
     facts.without_notes = true;   // (the module's C: no notes above a function)
     facts.selector_values = item.selector_values;
     facts.plans = item.extra;
@@ -537,6 +539,7 @@ void Compile16::make_items() {
         item.by_selector = by_selector;
         if (const auto it = d.segment_bytes.find(place.seg); it != d.segment_bytes.end()) item.framed_export = describe::framed_by_windows_prologue(it->second, place.off);
         item.callee_pops = callee_pops.contains(va);
+        item.stack_apart = d.library;
         item.selector_values = d.selector_imports;   // what the module says that every function is written with: its imports used for their value
         item.ds_globals = ds_globals;
         item.ds_arrays = ds_arrays;
@@ -631,7 +634,8 @@ void Compile16::stub_unmade() {
         found_of[name] = found;
         std::set<std::string> flags;
         if (far && facts.exported) flags.insert("exported_prologue");
-        if (!far) flags.insert("near");
+        // (its distance alone: NETDI's segment of strings, read as code, is one that takes registers -- far all the same)
+        if (!parsed || parsed->distance != conventions::Distance::Far) flags.insert("near");
         flags_of[name] = flags;
         by_va[va] = name;
         m.failed.try_emplace(name, "the decompiler could not make it");

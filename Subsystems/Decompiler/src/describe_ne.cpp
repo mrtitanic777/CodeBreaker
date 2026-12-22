@@ -222,6 +222,7 @@ NeDescription describe16(const formats::ne::Module& m, const std::filesystem::pa
         if (e != entries.end() && text::is_identifier(nm.name)) exported.try_emplace(SegOff{e->second.segment, e->second.offset}, nm.name);
     }
     NeDescription d;
+    d.library = (m.header().flags & 0x8000) != 0;
     d.policy = policy;
     std::vector<std::tuple<Va, std::string, Distance>> funcs;
     // A far call whose offset the linker wrote and whose selector the loader fills in (a fix-up of the selector word alone)

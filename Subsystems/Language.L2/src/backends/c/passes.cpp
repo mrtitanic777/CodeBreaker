@@ -136,11 +136,10 @@ std::set<std::string> frame_arrays(const std::vector<X>& locs) {
     return out;
 }
 
-void far_from_stack(const X& body, const std::vector<X>& locs) {
-    std::vector<std::pair<std::string, X>> sets;
-    sets_into(body, sets);
-    std::set<std::string> arrays = frame_arrays(locs);
-    auto& far = now->far;
+namespace {
+
+// The variables, none of `far`, that are set to places in the frame and to nothing else.
+std::set<std::string> set_in_frame(const std::vector<std::pair<std::string, X>>& sets, const std::set<std::string>& arrays, const std::set<std::string>& far) {
     auto in_frame = [&](const std::pair<Opt, bool>& found, const std::set<std::string>& stack) {
         if (!found.first) return false;
         const std::string& name = *found.first;
@@ -167,6 +166,47 @@ void far_from_stack(const X& body, const std::vector<X>& locs) {
             }
         }
     }
+    return stack;
+}
+
+// The variable a pointer expression starts from: `(type *)(p + 2)` from p.
+std::string pointer_base(X e) {
+    for (;;) {
+        const std::string kind = node_kind(e);
+        if (kind == "Paren" || kind == "Cast") e = X(at(e, "x"));
+        else if (kind == "Binary" && (at(e, "op") == "+" || at(e, "op") == "-")) e = X(at(e, "left"));
+        else return kind == "Name" ? name_of(e) : std::string();
+    }
+}
+
+}  // namespace
+
+void frame_pointers_far(const X& body, const std::vector<X>& locs) {
+    std::vector<std::pair<std::string, X>> sets;
+    sets_into(body, sets);
+    const std::set<std::string> stack = set_in_frame(sets, frame_arrays(locs), now->far);
+    if (stack.empty()) return;
+    std::set<std::string> through;
+    for (const auto& np : walk(body)) {
+        const X& e = np.e;
+        const std::string kind = node_kind(e);
+        if (kind == "Unary" && at(e, "op") == "*" && !py::truthy(e.get("postfix"))) through.insert(pointer_base(X(at(e, "x"))));
+        else if (kind == "Index") through.insert(pointer_base(X(at(e, "arr"))));
+        else if (kind == "Select" && arrow(e)) through.insert(pointer_base(X(at(e, "obj"))));
+    }
+    for (const X& v : locs) {
+        const std::string n = sym_name_of(v).value_or("");
+        const X t = dict_or_empty(v.get("type"));
+        // (of a type a pointer in C is declared far by: a data pointer, itself no place in the frame)
+        if (stack.count(n) && through.count(n) && t.get("kind") == "ptr" && !R_FRAME().fullmatch(n)) now->far.insert(n);
+    }
+}
+
+void far_from_stack(const X& body, const std::vector<X>& locs) {
+    std::vector<std::pair<std::string, X>> sets;
+    sets_into(body, sets);
+    auto& far = now->far;
+    const std::set<std::string> stack = set_in_frame(sets, frame_arrays(locs), far);
     for (auto& vr : sets)
         if (far.count(vr.first) && vr.second.get("node") == "Name" && stack.count(name_of(vr.second))) now->marks[id(vr.second)] = "_ss";
 }

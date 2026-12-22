@@ -251,6 +251,7 @@ struct NeDescription : Description {
     std::function<std::optional<std::string>(const std::string& symbol, std::size_t index, std::size_t count, std::int64_t value)> constant_of;
     std::function<std::optional<std::uint32_t>(std::string_view name)> constant_value;
     std::function<std::optional<std::string>(std::string_view function, std::int64_t value)> result_of;   // Knowledge::result_constant16
+    bool library = false;                                // a DLL: it runs on its caller's stack, SS is not DS
     std::map<Va, SelectorImport> selector_imports;       // made-up value -> (import symbol, "segment" | "offset")
     std::map<std::int64_t, std::int64_t> code;           // segment -> bytes of code
     std::map<std::int64_t, Bytes> images;                // segment -> its bytes, relocated

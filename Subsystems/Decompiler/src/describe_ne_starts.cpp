@@ -105,14 +105,22 @@ std::set<std::int64_t> calls_followed(const Code16& code, std::int64_t start, st
     return calls;
 }
 
-// Is a zero-ended text at `at` (an empty one too)? No function starts so: every byte up to a zero one printable.
+// Is a zero-ended text at `at`, of three characters or more (`push 0` is "j")? No function starts so: every byte up to a zero one printable.
 bool text_at(ByteView bytes, std::int64_t at) {
     for (std::size_t p = static_cast<std::size_t>(at); p < bytes.size(); ++p) {
         const std::uint8_t c = bytes[p];
-        if (c == 0) return true;
+        if (c == 0) return p >= static_cast<std::size_t>(at) + 3;
         if (!((c >= 0x20 && c < 0x7F) || c == '\t' || c == '\r' || c == '\n')) return false;
     }
     return false;
+}
+
+// Is a segment nothing but texts? It starts with one, and of its bytes all but one in fifty are of texts. (Code after a text is code: a module may keep
+// its name at the start of a code segment.)
+bool of_texts(ByteView bytes) {
+    if (!text_at(bytes, 0)) return false;
+    const auto other = std::count_if(bytes.begin(), bytes.end(), [](std::uint8_t c) { return !(c == 0 || (c >= 0x20 && c < 0x7F) || c == '\t' || c == '\r' || c == '\n'); });
+    return static_cast<std::size_t>(other) * 50 <= bytes.size();
 }
 
 // Places in the module's code segments a far pointer names whose offset is a plain number beside a selector fix-up:
@@ -146,6 +154,7 @@ std::set<SegOff> far_pointer_targets(const formats::ne::Module& m, const Segment
                 offs.push_back(u16(o + 5));   // ... before it
         }
         const ByteView there = stored_bytes(m, sit->second);
+        if (of_texts(there)) continue;   // (a segment of texts: nothing in it is code)
         for (std::int64_t v : offs)
             if (!text_at(there, v)) called.push_back(v);
         for (std::int64_t v : called)
@@ -407,14 +416,16 @@ std::map<SegOff, Distance> find_functions(const formats::ne::Module& m) {
     for (const Segment& s : seglist) {
         if (!s.is_data() && s.length != 0 && !used.count(s.index) && !out.contains(SegOff{s.index, 0})) {
             const Code16 code(s.file_offset != 0 ? Bytes(stored_bytes(m, s).begin(), stored_bytes(m, s).end()) : Bytes{});
-            out[SegOff{s.index, 0}] = returns(code, 0, 600).kind.value_or(Distance::Far);
+            // (a segment of texts is far: its selector is taken as this one's -- NETDI's C passed 11A8h, the number the description gives segment 54,
+            // with each of its strings)
+            out[SegOff{s.index, 0}] = of_texts(code.bytes()) ? Distance::Far : returns(code, 0, 600).kind.value_or(Distance::Far);
         }
     }
     // what the code calls, followed from every start known -- one call is enough when it is in code that is followed (a
     // stray E8 in data is not)
     std::set<SegOff> done;
     for (const auto& [place, how] : out)   // (a segment of texts, kept as what starts at 0: nothing in it is a call)
-        if (const auto s = segs.find(static_cast<std::uint16_t>(place.seg)); place.off == 0 && s != segs.end() && s->second.file_offset != 0 && text_at(stored_bytes(m, s->second), 0))
+        if (const auto s = segs.find(static_cast<std::uint16_t>(place.seg)); place.off == 0 && s != segs.end() && s->second.file_offset != 0 && of_texts(stored_bytes(m, s->second)))
             done.insert(place);
     for (;;) {
         std::vector<SegOff> fresh;
