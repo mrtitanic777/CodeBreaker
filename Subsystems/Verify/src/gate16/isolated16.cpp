@@ -741,6 +741,12 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
         const bool diverging = diverge_asked(name);
         emulate::Run last_orig, last_ours;
         std::optional<std::tuple<std::string, GatePrint, GatePrint>> last_same;   // (the input it did the most on, of those judged the same)
+        std::uint32_t fill_locals = 0;   // (Setup::fill_locals of the runs made now)
+        const auto filling = [&](const w16::ProbeOptions& base) {
+            w16::ProbeOptions o = base;
+            o.fill_locals = fill_locals;
+            return o;
+        };
         const auto original_run = [&](const Vector16& input, const Bytes& dimg, const emulate::Run* ran) -> Original {
             Vector16 v = input;
             v.context = side_context(input.context, true);
@@ -748,7 +754,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             side.data_image = dimg;
             emulate::Run r;
             if (ran != nullptr) r = *ran;
-            else r = runner.recorded(s.original, lanes::win16_run_options(base_orig, original_target, v, side));
+            else r = runner.recorded(s.original, lanes::win16_run_options(fill_locals != 0 ? filling(base_orig) : base_orig, original_target, v, side));
             if (diverging) last_orig = r;
             Original out;
             out.print = gate_print(r, wide, data.size(), places_orig);
@@ -760,7 +766,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             v.context = side_context(input.context, false);
             lanes::Win16Side side;
             side.data_image = !dimg.empty() ? dimg : data;
-            const emulate::Run r = runner.recorded(s.image, lanes::win16_run_options(base_ours, ours_target, v, side));
+            const emulate::Run r = runner.recorded(s.image, lanes::win16_run_options(fill_locals != 0 ? filling(base_ours) : base_ours, ours_target, v, side));
             if (diverging) last_ours = r;
             return gate_print(r, wide, data.size(), places_ours);
         };
@@ -773,6 +779,26 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             for (std::uint32_t i = 0; i < junk.size(); ++i) junk[i] = static_cast<std::uint8_t>(0xA5 ^ ((low + i) * 7));
             w.mem.push_back({static_cast<std::uint32_t>(w16::kStackBase + low), std::move(junk)});
             return w;
+        };
+
+        // Both sides once more over an input they differ on, with what a Windows function was handed in the frame filled -- when the original itself does
+        // something else over other bytes in its frame: it reads what Windows would have put there (NETDI's 38:0B22 closes the key SURegOpenKey opened,
+        // whose handle no stand-in writes: 0 in the original's untouched frame, the AX that made room for the local in ours). A word, then two: with the
+        // first at which the original no longer minds its frame, whether the two agree there, over other bytes too; nullopt when it minds at both.
+        const auto agree_filled = [&](const Vector16& v, const Bytes& dimg, const GatePrint& unfilled) -> std::optional<bool> {
+            const emulate::Run kept_orig = last_orig, kept_ours = last_ours;
+            struct Restore {
+                const std::function<void()> back;
+                ~Restore() { back(); }
+            } restore{[&] { fill_locals = 0, last_orig = kept_orig, last_ours = kept_ours; }};
+            const Vector16 junk = over_junk(v);
+            if (!gate_difference(unfilled, original_run(junk, dimg, nullptr).print)) return std::nullopt;
+            for (fill_locals = 1; fill_locals <= 2; ++fill_locals) {
+                const GatePrint a = original_run(v, dimg, nullptr).print, a2 = original_run(junk, dimg, nullptr).print;
+                if (a.exit != "ret" || a2.exit != "ret" || gate_difference(a, a2)) continue;
+                return !gate_difference(a, ours_run(v, dimg)) && !gate_difference(a2, ours_run(junk, dimg));
+            }
+            return std::nullopt;
         };
 
         bool looked_up = false;   // the input judged last had the original ask GetProcAddress for a function
@@ -838,6 +864,13 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
                     } catch (const Error&) {   // (the emulator fell over on it: the difference stands)
                     }
                     last_orig = kept;
+                } else if (!v.context && fa.print.exit == "ret") {
+                    try {
+                        if (agree_filled(v, v.noisy ? noisy : Bytes(), fa.print).value_or(false)) return std::nullopt;
+                    } catch (const NotFoundError&) {
+                        throw;
+                    } catch (const Error&) {   // (the emulator fell over on it: the difference stands)
+                    }
                 }
                 if (diverging) diverge_write(s.image, name, gate_input_text(v), *d, last_orig, fa.print, last_ours, fb);
                 return Isolated16Answer{name, store::Verdict::Divergent, gate_input_text(v) + ": " + *d};

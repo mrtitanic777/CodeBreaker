@@ -1303,9 +1303,23 @@ private:
         } else {
             rec_.imports_hit.push_back(std::move(hit));
             index = rec_.imports_hit.size() - 1;
+            std::vector<std::pair<std::size_t, Bytes>> places;   // (the argument that is one, and what is there)
+            if (setup_.fill_locals != 0) {
+                const std::uint16_t ss_now = static_cast<std::uint16_t>(uc_.reg_read(r.ss));
+                for (std::size_t k = 0; k + 1 < args_stack.size(); ++k)
+                    if (args_stack[k + 1] == ss_now && args_stack[k] + 2 * setup_.fill_locals <= 0xFFF0)
+                        places.emplace_back(k, uc_.mem_read(kStackBase + static_cast<std::uint64_t>(args_stack[k]), 2 * setup_.fill_locals));
+            }
             if (stub_) {
                 // (the stand-in may annotate the hit it is given: it stays in the record)
                 if (const std::optional<StubResult> answered = stub_(rec_.imports_hit[index], uc_)) res = *answered;
+            }
+            const std::uint32_t taken = res.pop.value_or(0) != 0 ? *res.pop : rec_.imports_hit[index].cleaned;
+            for (const auto& [k, before] : places) {
+                const std::uint64_t at = kStackBase + static_cast<std::uint64_t>(args_stack[k]);
+                if (2 * k + 4 > taken || uc_.mem_read(at, before.size()) != before) continue;   // (past its arguments; or the stand-in wrote it)
+                for (std::uint32_t w = 0; w < setup_.fill_locals; ++w)
+                    put_word(uc_, static_cast<std::uint32_t>(at) + 2 * w, (hash32(rec_.imports_hit[index].api) >> 7 ^ 0x9E37u * static_cast<std::uint32_t>(k + 1 + 16 * w)) & 0xFFFF);
             }
         }
         const std::uint32_t ax = res.ax.value_or(0) & 0xFFFF;

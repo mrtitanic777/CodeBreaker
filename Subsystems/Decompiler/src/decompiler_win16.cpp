@@ -161,6 +161,56 @@ std::vector<std::int64_t> call_arguments(std::string_view text, std::string_view
     return out;
 }
 
+namespace {
+
+// The bytes an argument of this type is pushed as in 16-bit code: 2 or 4; nullopt when the type does not say.
+std::optional<std::int64_t> win16_pushed_bytes(const ir::TypeP& type) {
+    if (!type) return std::nullopt;
+    const ir::Type& t = *type;
+    if (const auto* prim = std::get_if<ir::PrimType>(&t.body)) {
+        switch (prim->prim) {
+            case ir::Prim::I32: case ir::Prim::U32: case ir::Prim::F32: return 4;
+            case ir::Prim::Bool: case ir::Prim::Char: case ir::Prim::I8: case ir::Prim::U8: case ir::Prim::I16: case ir::Prim::U16: return 2;
+            default: return std::nullopt;
+        }
+    }
+    if (const auto* pointer = std::get_if<ir::PtrType>(&t.body)) {
+        if (pointer->space == ir::AddressSpace::Far || pointer->space == ir::AddressSpace::Huge) return 4;
+        if (pointer->space == ir::AddressSpace::Near) return 2;
+        return std::nullopt;
+    }
+    if (const auto* named = std::get_if<ir::ClassType>(&t.body)) {
+        if (named->name == "xunknown4" || named->name == "undefined4") return 4;
+        if (named->name == "xunknown1" || named->name == "xunknown2" || named->name == "undefined1" || named->name == "undefined2") return 2;
+    }
+    return std::nullopt;
+}
+
+}  // namespace
+
+bool passes_fewer(std::string_view text, std::string_view name, ir::Node* doc, const ArgumentSizes& own) {
+    const std::int64_t count = static_cast<std::int64_t>(own.sizes.size());
+    if (doc == nullptr) {
+        for (const std::int64_t n : call_arguments(text, name, doc))
+            if (n < count) return true;
+        return false;
+    }
+    std::int64_t taken = 0;
+    for (const std::string& s : own.sizes) taken += *text::parse_int<std::int64_t>(text::trim(s, "p"), 10);
+    for (ir::Node* n : body_nodes(doc)) {
+        const ir::Call* call = ir::get<ir::Call>(n);
+        const ir::Name* target = call != nullptr ? ir::get<ir::Name>(call->target) : nullptr;
+        if (target == nullptr || symbol_name(target->sym) != name) continue;
+        std::optional<std::int64_t> passed = 0;
+        for (const ir::Node* a : call->args) {
+            const std::optional<std::int64_t> bytes = win16_pushed_bytes(a->type);
+            passed = passed && bytes ? std::optional(*passed + *bytes) : std::nullopt;
+        }
+        if (passed ? *passed < taken : static_cast<std::int64_t>(call->args.size()) < count) return true;
+    }
+    return false;
+}
+
 std::optional<ArgumentSizes> own_arguments(const translate::native_l2::Library& library, std::string_view text, std::string_view name,
                                            ir::Node* doc, const OrderedMap<std::string, std::int64_t>* pointers) {
     if (doc != nullptr) {
@@ -269,9 +319,7 @@ std::vector<Win16Lost> win16_arguments_lost(const translate::native_l2::Library&
         for (const auto& [other, t] : out) {
             ir::Node* doc = win16_doc_of(notes, other);
             if (other == name || !mentions(t, doc, name)) continue;
-            bool fewer = false;
-            for (const std::int64_t n : call_arguments(t, name, doc)) fewer = fewer || n < static_cast<std::int64_t>(own->sizes.size());
-            if (fewer) {
+            if (passes_fewer(t, name, doc, *own)) {
                 lost.push_back({va, *own});
                 break;
             }
@@ -298,6 +346,51 @@ void win16_state_arguments(describe::NeDescription& d, const std::vector<Win16Lo
         }
     }
     d.write();
+}
+
+// The description's lines of the functions that take arguments in registers (_fastcall) given where each argument is: the registers their instructions
+// read, then the sizes of their stack arguments as the analysis found them -- in words where those are not all their return takes off. The model alone has
+// AX, DX and BX filled in that order: a near pointer in BX came with an unset DX and AX before it at each call (NETDI's 27:0452). The addresses stated.
+std::set<Va> win16_state_registers(const translate::native_l2::Library& library, describe::NeDescription& d, const OrderedMap<std::string, std::string>& out,
+                                   const std::map<Va, std::string>& by_va, const std::map<std::string, FunctionNotes>& notes) {
+    std::set<Va> stated;
+    for (std::string& line : d.lines) {
+        std::vector<std::string> parts;
+        for (const std::string_view p : text::split(line, '\t')) parts.emplace_back(p);
+        if (parts[0] != "F" || parts.size() < 5 || !parts[4].starts_with("__fastcall16")) continue;
+        const std::optional<Va> va = text::parse_int<Va>(parts[1], 16);
+        const std::optional<std::int64_t> pop = text::parse_int<std::int64_t>(parts[3]);
+        const auto name = va ? by_va.find(*va) : by_va.end();
+        if (!pop || *pop < 0 || name == by_va.end()) continue;
+        const describe::SegOff place = core16::where(*va);
+        if (!d.segment_bytes.contains(place.seg)) continue;
+        const describe::RegisterArguments taken = describe::register_argument_bits(d.loaded(place.seg), place.off);
+        std::vector<std::string> sizes;
+        if (taken.ax != 0) sizes.push_back("ax");
+        if (taken.dx != 0) sizes.push_back("dx");
+        if (taken.bx != 0) sizes.push_back("bx");
+        if (sizes.empty()) continue;
+        std::vector<std::string> stack;
+        std::int64_t sum = 0;
+        const auto facts = notes.find(name->second);
+        if (const Own own = own_arguments(library, win16_text_of(out, name->second), name->second, win16_doc_of(notes, name->second), facts != notes.end() ? &facts->second.pointers : nullptr)) {
+            std::size_t k = 0;   // (past those the model put in registers)
+            while (k < own->sizes.size() && k < 3 && own->sizes[k] == "2") ++k;
+            for (; k < own->sizes.size(); ++k) {
+                stack.push_back(own->sizes[k]);
+                sum += *text::parse_int<std::int64_t>(text::trim(own->sizes[k], "p"), 10);
+            }
+        }
+        if (sum != *pop) stack.assign(static_cast<std::size_t>(*pop / 2), "2");
+        sizes.insert(sizes.end(), stack.begin(), stack.end());
+        while (parts.size() < 6) parts.push_back("0");
+        parts.resize(6);
+        parts.push_back(text::join(sizes, ","));
+        line = text::join(parts, "\t");
+        stated.insert(*va);
+    }
+    if (!stated.empty()) d.write();
+    return stated;
 }
 
 std::map<std::string, std::string> win16_known_names(const std::map<Va, std::string>& names) {
@@ -359,6 +452,17 @@ c_text::Decompiled16 Decompiler::decompile16(const std::filesystem::path& module
                 }
         update(run(d->path, std::vector<Va>(both.begin(), both.end()), kept));
     }
+    // One that takes arguments in registers: which, and what its stack ones are, stated; it and its callers done again.
+    if (const std::set<Va> stated = win16_state_registers(lib, *d, out, by_va, notes); !stated.empty()) {
+        std::set<Va> both = stated;
+        for (const auto& [va, name] : by_va)
+            for (const Va c : stated)
+                if (c != va && calls(win16_text_of(out, name), win16_doc_of(notes, name), by_va.at(c))) {
+                    both.insert(va);
+                    break;
+                }
+        update(run(d->path, std::vector<Va>(both.begin(), both.end()), kept));
+    }
     // A function its callers clean up after (cdecl) has its arguments left to the analysis, which decides at each call on its own:
     // SETUPX's allocator 24:0F1E takes a size, and 11 of its 25 callers were made to pass none (sub_3_7E58's block got whatever
     // the stack held: Setup's SU99405). Where a call passes fewer than the function itself takes, the function's own argument
@@ -389,8 +493,7 @@ c_text::Decompiled16 Decompiler::decompile16(const std::filesystem::path& module
             for (const Win16Lost& l : lost) {
                 const std::string& callee = by_va.at(l.va);
                 if (callee == n) continue;
-                for (const std::int64_t k : call_arguments(win16_text_of(out, n), callee, win16_doc_of(notes, n)))
-                    if (k < static_cast<std::int64_t>(l.sizes.sizes.size())) any = true;
+                any = any || passes_fewer(win16_text_of(out, n), callee, win16_doc_of(notes, n), l.sizes);
             }
             if (any) short_callers.insert(n);
         }

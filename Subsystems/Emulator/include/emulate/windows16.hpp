@@ -250,6 +250,9 @@ struct Setup {
     // takes interrupts with, an offset in the data segment (m.h's codebreaker_int): the mask in it says which are set.
     bool interrupts = false;
     std::optional<std::uint32_t> interrupt_block;
+    // Not 0: a place in the stack handed to a Windows function (`&local, SS`) that the function's stand-in leaves alone gets this many words, made up from
+    // the function's name and which argument it is -- the same in every build. (Windows would have filled it; left alone it is what the frame held before.)
+    std::uint32_t fill_locals = 0;
     bool fill_pages = true;                        // pages mapped on demand are filled with the pattern (false: zeros)
 };
 

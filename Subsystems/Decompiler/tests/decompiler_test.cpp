@@ -395,6 +395,20 @@ CB_TEST("decompile.decompiler.calls_and_names", [] {
     CB_CHECK_EQ(arguments[0], 2);
     CB_CHECK_EQ(arguments[1], 0);
     CB_CHECK(dc::call_arguments("", "nowhere", doc).empty());
+    CB_CHECK(dc::passes_fewer("", "sub_1_0010", doc, {{"2"}}));        // (one call passes none; no types: counted)
+    CB_CHECK(!dc::passes_fewer("", "other", doc, {{"4"}}));
+    // two words are not a far pointer and a word, though they are as many arguments (NETDI's 11:0CF2)
+    Json typed = Json::parse(dt_document("caller", 2));
+    const Json word = {{"kind", "u16"}}, pointer = {{"kind", "ptr"}, {"space", "far"}, {"to", word}};
+    const auto call_with = [&](const Json& first) {
+        Json d = typed;
+        d["body"] = Json::array({Json{{"node", "ExprStmt"}, {"expr", Json{{"node", "Call"}, {"target", Json{{"node", "Name"}, {"sym", Json{{"kind", "function"}, {"name", "f"}}}}},
+                     {"args", Json::array({Json{{"node", "Lit"}, {"value", 1}, {"type", first}}, Json{{"node", "Lit"}, {"value", 2}, {"type", word}}})}}}}});
+        return cb::translate::l2::from_json(arena, d);
+    };
+    CB_CHECK(dc::passes_fewer("", "f", call_with(word), {{"4p", "2"}}));
+    CB_CHECK(!dc::passes_fewer("", "f", call_with(word), {{"2", "2"}}));
+    CB_CHECK(!dc::passes_fewer("", "f", call_with(pointer), {{"4p", "2"}}));
 
     // from the text where there is no document
     const string text = "void f(void)\n{\n  g(1, h(2, 3), a[1, 2]);\n  g();\n  g ( x );\n  gg(1);\n  xg(1);\n}\n";

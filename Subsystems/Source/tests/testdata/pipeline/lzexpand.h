@@ -54,7 +54,7 @@ uint2 codebreaker_entry_sp(void);
    [ax]` here made every long-returning one "invalid return register"), and the registers
    Microsoft C lets a function overwrite. Watcom has no keyword for it: each such function is
    named in a pragma after its declaration. */
-#pragma aux codebreaker_fastcall "_*" parm caller [ax] [dx] [bx] modify [ax bx cx dx es];
+#pragma aux codebreaker_fastcall "_*" parm routine [ax] [dx] [bx] modify [ax bx cx dx es];
 #define __fastcall16near __near
 #define __fastcall16far __far
 /* The C runtime's long shifts (_LSHL, _LSHR, _aNulshr: describe's long_shift): the long in DX:AX

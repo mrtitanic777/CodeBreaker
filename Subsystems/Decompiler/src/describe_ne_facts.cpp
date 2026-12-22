@@ -585,12 +585,14 @@ bool leave_follows(const std::vector<Insn>& ins, std::size_t j) {
 
 // the bytes pushed just before the call ins[j] (back to a jump target, the prologue, or anything else that moves SP);
 // `push cs` of a near call to a far function not counted
-std::int64_t pushed_before(const std::vector<Insn>& ins, std::size_t j, const std::set<std::int64_t>& targets) {
+// (`stopped`: the address of the instruction the count ended at)
+std::int64_t pushed_before(const std::vector<Insn>& ins, std::size_t j, const std::set<std::int64_t>& targets, std::int64_t* stopped = nullptr) {
     std::int64_t pushed = 0;
     std::ptrdiff_t n = static_cast<std::ptrdiff_t>(j);
     if (n > 0 && ins[static_cast<std::size_t>(n) - 1].mn == "push" && ins[static_cast<std::size_t>(n) - 1].op_str == "cs") --n;
     for (std::ptrdiff_t q = n - 1; q >= 0; --q) {
         const Insn& p = ins[static_cast<std::size_t>(q)];
+        if (stopped != nullptr) *stopped = p.address;
         if (p.mn == "push") {
             pushed += p.first_size() == 4 ? 4 : 2;
             if (targets.count(p.address)) break;
@@ -600,6 +602,43 @@ std::int64_t pushed_before(const std::vector<Insn>& ins, std::size_t j, const st
         if (!p.regs_ok || writes_sp(p)) break;
     }
     return pushed;
+}
+
+// The bytes pushed for the call ins[j] on every way to it, back to a call, a return, a pop, the prologue or anything else that moves SP: where ways
+// join, each is counted. Nullopt when they do not push the same (NETDI's 11:0CF2 pushes one of two far pointers, each on its own way, and then
+// five words that both ways share).
+std::optional<std::int64_t> pushed_on_all_ways(const std::vector<Insn>& ins, std::size_t j, std::int64_t prologue) {
+    std::map<std::int64_t, std::vector<std::size_t>> sources;   // a place: the jumps to it
+    for (std::size_t k = 0; k < ins.size(); ++k)
+        if (ins[k].in_group(kGroupJump) && ins[k].imm_first()) sources[ins[k].first_imm() & 0xFFFF].push_back(k);
+    std::map<std::size_t, std::optional<std::int64_t>> known;   // before ins[k]: the bytes pushed on every way there
+    std::set<std::size_t> open;                                 // (being counted: a way that comes round to itself is no answer)
+    const std::function<std::optional<std::int64_t>(std::size_t)> before = [&](std::size_t k) -> std::optional<std::int64_t> {
+        if (ins[k].address <= prologue) return 0;
+        if (const auto it = known.find(k); it != known.end()) return it->second;
+        if (open.size() > 400 || !open.insert(k).second) return std::nullopt;
+        const auto through = [&](std::size_t q) -> std::optional<std::int64_t> {   // ... after ins[q]
+            const Insn& p = ins[q];
+            if (p.mn == "push") {
+                const auto more = before(q);
+                return more ? std::optional(*more + (p.first_size() == 4 ? 4 : 2)) : std::nullopt;
+            }
+            if (p.in_group(kGroupCall) || eq_any(p.mn, {"pop", "leave", "enter"}) || !p.regs_ok || writes_sp(p)) return 0;
+            return before(q);
+        };
+        std::vector<std::optional<std::int64_t>> ways;
+        if (k > 0 && !ends_flow(ins[k - 1].mn)) ways.push_back(through(k - 1));
+        if (const auto from = sources.find(ins[k].address); from != sources.end())
+            for (const std::size_t q : from->second) ways.push_back(through(q));
+        std::optional<std::int64_t> all = ways.empty() ? std::nullopt : ways.front();
+        for (const auto& w : ways)
+            if (w != all) all = std::nullopt;
+        open.erase(k);
+        known[k] = all;
+        return all;
+    };
+    const bool own_cs = j > 0 && ins[j - 1].mn == "push" && ins[j - 1].op_str == "cs";
+    return before(own_cs ? j - 1 : j);
 }
 
 // The bytes pushed for the call through a pointer ins[j]: the pushes back to a call, a return, a pop or anything else that moves SP,
@@ -743,16 +782,12 @@ std::vector<std::string> call_overrides(const NeDescription& d) {
                             cleaned_import = import != nullptr && d.caller_cleaned.contains(*import);
                         }
                         if (cleaned_import || (callee && d.images.count(callee->seg) && returns(d.loaded(callee->seg), callee->off).pops == 0)) {
-                            took = pushed_before(ins, j, targets);
-                            // (for a far call only when the run of pushes does not begin where ways join: SUWIN's 2:5686 pushes a far
-                            // pointer on three ways that meet just before the pushes they share, and counted back to the join the call
-                            // came out a far pointer short -- the analysis's own count, without the line, had it)
-                            if (i.mn == "lcall" && took) {
-                                std::ptrdiff_t q = static_cast<std::ptrdiff_t>(j) - 1;
-                                while (q > 0 && ins[static_cast<std::size_t>(q) - 1].mn == "push" && !joins.count(ins[static_cast<std::size_t>(q)].address) &&
-                                       ins[static_cast<std::size_t>(q)].address != prologue) --q;
-                                if (q >= 0 && joins.count(ins[static_cast<std::size_t>(q)].address)) took = 0;
-                            }
+                            std::int64_t stopped = -1;
+                            took = pushed_before(ins, j, targets, &stopped);
+                            // (where the run of pushes begins where ways join, each way's are counted, and no line made when they differ:
+                            // SUWIN's 2:5686 pushes a far pointer on three ways that meet just before the pushes they share, and counted
+                            // back to the join the call came out a far pointer short -- the analysis's own count, without the line, had it)
+                            if (took && joins.count(stopped)) took = pushed_on_all_ways(ins, j, prologue).value_or(0);
                         }
                     }
                     if (took) {
@@ -1024,55 +1059,122 @@ bool long_shift(ByteView code, std::int64_t off) {
     return take({0xE2, 0xFA});   // loop
 }
 
-// Does the function at `off` take arguments in AX, DX or BX (Microsoft C's _fastcall): its straight-line start (to the
-// first jump, call or return) reads one of them (or AL, DL, BL) before it writes it. SUWIN's 7:0000 begins `push bp / mov
-// bp, sp / push ax` -- its char argument, kept in its frame -- and its callers load AX just before the call.
-RegisterArguments register_argument_bits(const Code16& code, std::int64_t off) {
-    RegisterArguments taken;
-    const auto family = [](const std::string& reg) -> std::string_view {
-        if (eq_any(reg, {"ax", "al", "ah", "eax"})) return "ax";
-        if (eq_any(reg, {"dx", "dl", "dh", "edx"})) return "dx";
-        if (eq_any(reg, {"bx", "bl", "bh", "ebx"})) return "bx";
-        return {};
-    };
-    // (a `push ax` that the function pops back before it returns is a save, not a read of an argument: WIN87EM's WEP)
-    std::set<std::string_view> popped;
-    for (const Insn& i : code.decode(off, off + 160, true)) {
-        if (i.in_group(kGroupRet) || eq_any(i.mn, {"iret", "retf"})) break;
-        if (i.mn == "pop") {
-            const std::vector<std::string> ops = split_strip_commas(i.op_str);
-            if (ops.size() == 1) popped.insert(family(ops[0]));
+namespace {
+
+// The word a register is part of, where that is one _fastcall passes in: AX, DX or BX; else empty.
+std::string_view argument_register(const std::string& reg) {
+    if (eq_any(reg, {"ax", "al", "ah", "eax"})) return "ax";
+    if (eq_any(reg, {"dx", "dl", "dh", "edx"})) return "dx";
+    if (eq_any(reg, {"bx", "bl", "bh", "ebx"})) return "bx";
+    return {};
+}
+
+// The registers a function's start pushes and gives back before a return: a save, not a read of an argument (WIN87EM's WEP). The pops before a return
+// come in the reverse order of the pushes, each what was pushed last; a `pop bx` that comes right after a call, or ahead of the register pushed after
+// BX, takes a call's argument off (NETDI's 7:006E: `enter 42h, 0 / push bx / push si` ... `call / pop bx`, its BX the near pointer it was given) -- unless the pops from there undo every push, two or more (KEYBOARD's 9:0367: `push ax / push bx` ... `lcall /
+// pop bx / pop ax / ret`).
+std::set<std::string_view> given_back(const Code16& code, std::int64_t off) {
+    std::vector<std::string> pushed;   // at its start, in order
+    for (const Insn& i : code.decode(off, off + 24, true)) {
+        if (i.mn == "push" && !i.operands.empty() && i.operands[0].kind == OperandKind::Register) pushed.push_back(i.op_str);
+        else if (!eq_any(i.mn, {"mov", "enter", "sub", "nop", "inc", "pop"})) break;
+    }
+    std::set<std::string_view> out;
+    const std::vector<Insn> ins = code.decode(off, off + 160, true);
+    for (std::size_t k = 0; k < ins.size(); ++k) {
+        if (ins[k].in_group(kGroupRet) || eq_any(ins[k].mn, {"iret", "retf"})) break;
+        if (ins[k].mn != "pop" || argument_register(ins[k].op_str).empty()) continue;
+        bool returns = false;
+        for (std::size_t q = k + 1; q < ins.size() && q < k + 8 && !returns; ++q) {
+            if (ins[q].in_group(kGroupRet) || ins[q].mn == "retf") returns = true;
+            else if (!eq_any(ins[q].mn, {"pop", "leave", "dec"}) && !(ins[q].mn == "mov" && ins[q].op_str == "sp, bp")) break;
+        }
+        const auto at = std::find(pushed.begin(), pushed.end(), ins[k].op_str);
+        if (!returns || at == pushed.end()) continue;
+        bool undoes_all = pushed.size() > 1 && k + pushed.size() < ins.size();
+        for (std::size_t q = 0; undoes_all && q < pushed.size(); ++q) undoes_all = ins[k + q].mn == "pop" && ins[k + q].op_str == pushed[pushed.size() - 1 - q];
+        if (std::next(at) == pushed.end() ? undoes_all || k == 0 || !ins[k - 1].in_group(kGroupCall) : k > 0 && ins[k - 1].mn == "pop" && ins[k - 1].op_str == *std::next(at))
+            out.insert(argument_register(ins[k].op_str));
+    }
+    return out;
+}
+
+// What the instruction reads of AX, DX and BX that `written` does not have, into `taken`; what it writes, into `written`.
+void take_registers(const Insn& i, const std::set<std::string_view>& saved, std::set<std::string_view>& written, RegisterArguments& taken) {
+    const std::vector<std::string> ops = split_strip_commas(i.op_str);
+    if (i.mn == "push" && ops.size() == 1 && saved.count(argument_register(ops[0]))) return;
+    // (USER's GetWindowLong family enters at `mov cl, 5 / test ax, imm16 / mov cl, 1 ...`: the `test ax` (A9) is the skip idiom, its
+    // immediate the next entry's `mov cl, imm8` -- it reads nothing, and the arguments are on the stack, a pascal frame's)
+    if (i.bytes.size() == 3 && i.bytes[0] == 0xA9 && (i.bytes[1] & 0xF8) == 0xB0) return;
+    const bool same = eq_any(i.mn, {"xor", "sub", "sbb"}) && ops.size() == 2 && ops[0] == ops[1];
+    if (!same) {
+        for (std::uint16_t r : i.regs_read) {
+            const std::string name = register_name16(r);
+            const std::string_view f = argument_register(name);
+            if (f.empty() || written.count(f)) continue;
+            std::uint16_t& bits = f == "ax" ? taken.ax : f == "dx" ? taken.dx : taken.bx;
+            bits |= i.mn == "push" || name.back() == 'l' ? 0x00FF : name.back() == 'h' ? 0xFF00 : 0xFFFF;
         }
     }
-    std::set<std::string_view> written;
+    for (std::uint16_t r : i.regs_write) {
+        const std::string_view f = argument_register(register_name16(r));
+        if (!f.empty()) written.insert(f);
+    }
+}
+
+RegisterArguments register_arguments_within(const Code16& code, std::int64_t off, int depth) {
+    const std::set<std::string_view> saved = given_back(code, off);
+    RegisterArguments first;
+    std::set<std::string_view> set;
     for (const Insn& i : code.decode(off, off + 64, true)) {
-        if (i.in_group(kGroupJump) || i.in_group(kGroupCall) || i.in_group(kGroupRet) || eq_any(i.mn, {"int", "iret", "retf"})) break;
-        if (!i.regs_ok) break;
-        if (i.mn == "push") {
-            const std::vector<std::string> ops = split_strip_commas(i.op_str);
-            if (ops.size() == 1 && !family(ops[0]).empty() && popped.count(family(ops[0]))) continue;
-        }
-        // (USER's GetWindowLong family enters at `mov cl, 5 / test ax, imm16 / mov cl, 1 ...`: the `test ax` (A9) is the skip idiom, its
-        // immediate the next entry's `mov cl, imm8` -- it reads nothing, and the arguments are on the stack, a pascal frame's)
-        if (i.bytes.size() == 3 && i.bytes[0] == 0xA9 && (i.bytes[1] & 0xF8) == 0xB0) continue;
-        const std::vector<std::string> ops = split_strip_commas(i.op_str);
-        const bool same = eq_any(i.mn, {"xor", "sub", "sbb"}) && ops.size() == 2 && ops[0] == ops[1];
-        if (!same) {
-            for (std::uint16_t r : i.regs_read) {
-                const std::string name = register_name16(r);
-                const std::string_view f = family(name);
-                if (f.empty() || written.count(f)) continue;
-                std::uint16_t& bits = f == "ax" ? taken.ax : f == "dx" ? taken.dx : taken.bx;
-                bits |= i.mn == "push" || name.back() == 'l' ? 0x00FF : name.back() == 'h' ? 0xFF00 : 0xFFFF;
+        if (i.in_group(kGroupJump) || i.in_group(kGroupCall) || i.in_group(kGroupRet) || eq_any(i.mn, {"int", "iret", "retf"}) || !i.regs_ok) break;
+        take_registers(i, saved, set, first);
+    }
+    if (!first.any()) return first;
+    // It takes some: what else it takes may be read past its first jump, or by a near function it calls with them as they came.
+    const auto mask_of = [](const std::set<std::string_view>& w) { return (w.count("ax") ? 1 : 0) | (w.count("dx") ? 2 : 0) | (w.count("bx") ? 4 : 0); };
+    RegisterArguments taken = first;
+    std::set<std::pair<std::int64_t, int>> seen;
+    std::vector<std::pair<std::int64_t, std::set<std::string_view>>> work{{off, {}}};
+    while (!work.empty() && seen.size() < 4000) {
+        auto [at, written] = work.back();
+        work.pop_back();
+        while (at < code.size() && written.size() < 3 && seen.insert({at, mask_of(written)}).second) {
+            const std::vector<Insn> here = code.decode(at, at + 16, true, 1);
+            if (here.empty() || !here[0].regs_ok || here[0].in_group(kGroupRet) || eq_any(here[0].mn, {"int", "iret", "retf", "ljmp"})) break;
+            const Insn& i = here[0];
+            if (i.in_group(kGroupCall)) {
+                if (i.mn == "call" && i.imm_first() && depth < 3) {
+                    const RegisterArguments on = register_arguments_within(code, i.first_imm() & 0xFFFF, depth + 1);
+                    if (!written.count("ax")) taken.ax |= on.ax;
+                    if (!written.count("dx")) taken.dx |= on.dx;
+                    if (!written.count("bx")) taken.bx |= on.bx;
+                }
+                break;   // (it leaves its own in all three)
             }
-        }
-        for (std::uint16_t r : i.regs_write) {
-            const std::string_view f = family(register_name16(r));
-            if (!f.empty()) written.insert(f);
+            take_registers(i, saved, written, taken);
+            if (i.in_group(kGroupJump)) {
+                if (!i.imm_first()) break;
+                const std::int64_t to = i.first_imm() & 0xFFFF;
+                if (i.mn == "jmp") {
+                    at = to;
+                    continue;
+                }
+                work.push_back({to, written});
+            }
+            at = i.end();
         }
     }
     return taken;
 }
+
+}  // namespace
+
+// Does the function at `off` take arguments in AX, DX or BX (Microsoft C's _fastcall): its straight-line start (to the
+// first jump, call or return) reads one of them (or AL, DL, BL) before it writes it. SUWIN's 7:0000 begins `push bp / mov
+// bp, sp / push ax` -- its char argument, kept in its frame -- and its callers load AX just before the call. Of one that does, every register it reads on
+// any way through it before that is written.
+RegisterArguments register_argument_bits(const Code16& code, std::int64_t off) { return register_arguments_within(code, off, 0); }
 
 std::uint32_t byte_argument_words(const Code16& code, std::int64_t off, bool far) {
     const std::int64_t first = far ? 6 : 4;

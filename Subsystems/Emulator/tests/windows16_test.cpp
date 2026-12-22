@@ -498,6 +498,37 @@ CB_TEST("emulate.windows16.an_interrupt_is_answered_and_recorded_when_asked", []
     CB_CHECK(carried);
 });
 
+// A local handed to a Windows function that no stand-in fills: as the frame held it, or, asked for, words made up from the call.
+CB_TEST("emulate.windows16.a_local_handed_to_windows_is_filled_when_asked", [] {
+    World w;
+    fs::ScopedTempDir dir("fill_locals");
+    const std::filesystem::path copy = dir.path() / "lz.dll";
+    Bytes bytes = fs::read_file(module_path("lz"));
+    const formats::ne::Module m = formats::ne::Module::open(bytes);
+    const std::uint16_t sentinel = selector(kStackSlot + 1);
+    // enter 4 / lea ax, [bp-4] / push ss / push ax / lcall sentinel:10h / mov ax, [bp-4] / mov dx, [bp-2] / leave / retf
+    const Bytes code{0xC8, 4, 0, 0, 0x8D, 0x46, 0xFC, 0x16, 0x50, 0x9A, 0x10, 0, static_cast<std::uint8_t>(sentinel), static_cast<std::uint8_t>(sentinel >> 8),
+                     0x8B, 0x46, 0xFC, 0x8B, 0x56, 0xFE, 0xC9, 0xCB};
+    std::copy(code.begin(), code.end(), bytes.begin() + static_cast<std::ptrdiff_t>(m.segments()[3].file_offset + 0x13A));
+    fs::write_file(copy, bytes);
+    TraceOptions o;
+    o.function = CodePoint{4, 0x13A};
+    o.import_stub = [](ImportHit&, core16::Uc&) -> std::optional<StubResult> { return StubResult{0, 0, 4}; };
+    const auto result = [&](std::uint32_t words) {
+        o.fill_locals = words;
+        const Trace16 t = w.runner.trace(copy, o);
+        CB_CHECK(t.ending == Ending::Returned);
+        CB_CHECK_EQ(t.imports_hit.size(), std::size_t{1});
+        return std::pair{t.dx_ax & 0xFFFF, t.dx_ax >> 16};
+    };
+    const auto none = result(0), one = result(1), two = result(2);
+    CB_CHECK(one.first != none.first && one.second == none.second);
+    CB_CHECK(two.first == one.first && two.second != none.second);
+    CB_CHECK(result(2) == two);
+    o.import_stub = [](ImportHit&, core16::Uc&) -> std::optional<StubResult> { return StubResult{0, 0, 0}; };   // (it takes no arguments: nothing is its)
+    CB_CHECK(result(2) == none);
+});
+
 CB_TEST("emulate.windows16.trace_answers_the_imports_it_is_given_and_probe_the_models", [] {
     World w;
     TraceOptions o;

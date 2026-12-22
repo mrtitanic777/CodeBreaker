@@ -102,6 +102,24 @@ bool origin_restored_before_return(const Code16& code, std::int64_t from, const 
     return false;
 }
 
+// Whether the number `to` that body[k] pushes is a place to come back to: an instruction of the function, pushed just before a jump that leaves the
+// function or that `to` comes right after. Not what a call takes: NETDI pushes a text's offset, 0114h, for GetPrivateProfileString, and a number
+// for the push that two ways share (`push 0D6Ah / jmp` to it).
+bool origin_return_address(const std::vector<Insn>& body, std::size_t k, std::int64_t to, std::int64_t start, std::int64_t end) {
+    if (std::none_of(body.begin(), body.end(), [&](const Insn& i) { return i.address == to; })) return false;
+    for (std::size_t q = k + 1; q < body.size(); ++q) {
+        const Insn& i = body[q];
+        if (i.mn == "ret" || i.mn == "retf") return true;
+        if (i.mn == "jmp" || i.mn == "ljmp") {
+            if (i.end() == to || i.mn == "ljmp" || i.operands.empty() || i.operands[0].kind != OperandKind::Immediate) return true;
+            const std::int64_t target = i.operands[0].imm & 0xFFFF;
+            return target < start || target >= end;
+        }
+        if (i.in_group(dsc::kGroupCall) || i.in_group(dsc::kGroupJump)) return false;
+    }
+    return false;
+}
+
 // The names of the C compiler's own helpers: a call to one is noted (o.compiler)
 bool origin_is_compiler_helper(std::string_view target) {
     static const char* const kHelpers[] = {"chkstk",   "__aFlmul",  "__aFldiv",  "__aFuldiv", "__aFlrem",   "__aFulrem",   "__aFlshl",   "__aFlshr",    "__aFulshr", "__aNlmul",
@@ -127,7 +145,9 @@ void origin_c8_forms(Origin& o, const Code16& code, std::int64_t start, std::int
     const std::vector<Insn> ins = code.decode(start, std::min(end, start + 8), true);
     const bool framed = !ins.empty() && (ins[0].mn == "enter" || (ins.size() > 1 && ins[0].mn == "push" && ins[0].op_str == "bp" && ins[1].mn == "mov" && ins[1].op_str == "bp, sp"));
     if (!inl.empty() && !framed) return;
-    if (!regs.empty() && !regs.contains("AX") && !regs.contains("AL")) return;   // (the first argument is AX's, a long's DX:AX)
+    // (the first number is AX's, a long's DX:AX; the first near pointer is BX's, whatever AX has: NETDI's 7:006E, `enter 42h, 0 / push bx`)
+    const bool takes_bx = regs.contains("BX") || regs.contains("BL");
+    if (!regs.empty() && !regs.contains("AX") && !regs.contains("AL") && !(takes_bx && framed)) return;
     if (!regs.empty()) o.compiler.push_back("_fastcall (arguments in " + text::join(std::vector<std::string>(regs.begin(), regs.end()), ", ") + ")");
     if (!inl.empty()) {
         inl.resize(std::min<std::size_t>(inl.size(), 3));
@@ -471,7 +491,8 @@ void judge(Origin& o, const Code16& code, std::int64_t start, std::int64_t end, 
                 text::hex(static_cast<std::uint64_t>(ops[0].imm & 0xFFFF), 4) + ")");
         }
         // a return address of its own pushed (push the place to come back to, then jump): hand-made calling
-        if (mn == "push" && !ops.empty() && ops[0].kind == OperandKind::Immediate && ins.address < ops[0].imm && ops[0].imm < end) {
+        if (mn == "push" && !ops.empty() && ops[0].kind == OperandKind::Immediate && ins.address < ops[0].imm && ops[0].imm < end &&
+            origin_return_address(body, static_cast<std::size_t>(&ins - body.data()), ops[0].imm, start, end)) {
             add("pushes a return address of its own (" + at4 + " push " + text::hex(static_cast<std::uint64_t>(ops[0].imm), 4) + ")");
         }
         if (mn == "iret") add("IRET (" + at4 + ")");

@@ -104,6 +104,15 @@ CB_TEST("decompile.origin.a_register_kept_for_the_caller_is_no_argument", [] {
     CB_CHECK(origin_has(passed, "argument in BX (0000 push)"));
 });
 
+CB_TEST("decompile.origin.a_number_pushed_for_a_call_is_no_return_address", [] {
+    // push bp ; mov bp,sp ; push 0Ah ; call far ; pop bp ; ret: 0Ah is an instruction's place by chance (NETDI's texts)
+    const Origin text = origin_judged({0x55, 0x8B, 0xEC, 0x6A, 0x0A, 0x9A, 0x00, 0x00, 0x00, 0xE0, 0x5D, 0xC3});
+    CB_CHECK(!origin_has(text, "pushes a return address"));
+    // push 6 ; jmp out of it ; ret: pushed to come back to
+    const Origin own = origin_judged({0x68, 0x06, 0x00, 0xE9, 0x40, 0x00, 0xC3});
+    CB_CHECK(origin_has(own, "pushes a return address of its own (0000 push 0006)"));
+});
+
 CB_TEST("decompile.origin.a_switch_takes_no_register_and_its_table_is_no_code", [] {
     // push bp ; mov bp,sp ; mov ax,[bp+4] ; cmp ax,2 ; ja 13 ; add ax,ax ; xchg bx,ax ; jmp cs:[bx+15h] ; pop bp ; ret ; then the table of
     // three offsets, 048Bh each -- `mov ax, [si]` read as code (TERMINAL's sub_2_2827)

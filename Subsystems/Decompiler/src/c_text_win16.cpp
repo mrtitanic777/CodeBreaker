@@ -951,8 +951,18 @@ void Compile16::declare_functions() {
         const std::string* a = agreed.find(n);
         decls.push_back(a != nullptr && !a->empty() ? *a : headings.at(n)->declaration);
     }
+    std::map<std::string, std::string> registers;   // {a function that takes arguments in registers: "_ax_bx", where it does not take all three}
+    for (const std::string& line : d.lines) {
+        const std::vector<std::string_view> parts = text::split(line, '\t');
+        if (parts.size() < 7 || parts[0] != "F" || !parts[4].starts_with("__fastcall16")) continue;
+        std::string which;
+        for (const std::string_view a : text::split(parts[6], ','))
+            if (a == "ax" || a == "dx" || a == "bx") which += "_" + std::string(a);
+        if (which != "_ax_dx_bx") registers[std::string(parts[2])] = which;
+    }
     for (const std::string& n : order_now)
-        if (headings.at(n)->fastcall) decls.push_back("#ifdef __WATCOMC__\n#pragma aux (codebreaker_fastcall) " + n + ";\n#endif");
+        if (headings.at(n)->fastcall)
+            decls.push_back("#ifdef __WATCOMC__\n#pragma aux (codebreaker_fastcall" + (registers.contains(n) ? registers.at(n) : std::string()) + ") " + n + ";\n#endif");
         else if (conventions::mentions(headings.at(n)->declaration, conventions::Convention::LongShift))
             decls.push_back("#ifdef __WATCOMC__\n#pragma aux (codebreaker_lshift) " + n + ";\n#endif");
 }

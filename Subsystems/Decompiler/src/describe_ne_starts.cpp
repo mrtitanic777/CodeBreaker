@@ -262,6 +262,18 @@ std::vector<std::int64_t> prologues_after_ends(const Code16& code) {
     return out;
 }
 
+// Whether what was pushed just before `at` is an argument: only more pushes and the loading of registers come between it and a far call.
+static bool pushed_for_a_call(const Code16& code, std::int64_t at) {
+    for (int n = 0; n < 12; ++n) {
+        const Insn* i = code.one(at);
+        if (i == nullptr) return false;
+        if (i->mn == "lcall") return true;
+        if (!eq_any(i->mn, {"push", "mov", "lea", "les", "xor", "sub", "add"})) return false;
+        at = i->end();
+    }
+    return false;
+}
+
 // How the function at `off` returns: read from the function's own first return instruction: `retf` is a far function,
 // `ret` a near one, and the operand is what it removes. That is the function's own statement of how it must be called;
 // where it was found (entry table, a relocation, a near call) only says how SOMEONE calls it. No kind when no return is
@@ -317,11 +329,13 @@ Return returns(const Code16& code, std::int64_t off, std::int64_t limit, std::op
             target = number_of(ins.op_str);
         else if (!ins.op_str.empty() && std::all_of(ins.op_str.begin(), ins.op_str.end(), [](unsigned char c) { return std::isdigit(c) != 0; }))
             target = number_of(ins.op_str);   // (below 10 the decoder writes the place in decimal: `jmp 8`)
-        if (ins.mn == "push" && target && off < *target && *target < len) {
+        if (ins.mn == "push" && target && off < *target && *target < len && !pushed_for_a_call(code, ins.address + ins.size)) {
             // a return address it pushes -- the stubs push the place of a `retf N` (KRNL386's LoadResource: push 13Dh ...
             // jmp worker; at 13Dh, retf 4) -- only when a return is what is there: a constant pushed as an argument is not
             // one (USER sub_24_00F6's `push 98Bh` was followed into the function after it, to a `ret 0EEBh` in its bytes,
             // and the dialog builder was called with two words fewer than it takes)
+            // (nor is one a far call takes right after: SETUPX's 3:056C pushes a text's place, 1130h, for lstrlen, and what lies at 1130h
+            // of its own segment ends in a plain `ret` -- its `ret 4` was never read, and its callers' stack came back wrong)
             // (or a few straight instructions before it: GetMessage's is `mov ax, -1` / `retf 0Ah`; or a shared tail with
             // a frame of its own: GetWindowText pushes AB36h, `push bp / mov bp, sp ...`, which ends in its `retf 8`)
             if (is_prologue(bytes, *target)) work.push_back(*target);

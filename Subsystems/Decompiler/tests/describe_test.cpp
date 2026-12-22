@@ -188,6 +188,10 @@ CB_TEST("decompile.describe.returns", [] {
     CB_CHECK(near_fn.kind && *near_fn.kind == dsc::Distance::Near);
     CB_CHECK_EQ(near_fn.pops, 0);
     CB_CHECK(!dsc::returns(code_of({0x90, 0x90, 0x90}), 0).kind);   // runs off the end
+    // push 0Eh / lcall / jmp / ... ret 4, and at 0Eh a plain ret: the number is the call's argument, not a place to come back to (SETUPX's 3:056C)
+    CB_CHECK_EQ(dsc::returns(code_of({0x68, 0x0E, 0x00, 0x9A, 0x00, 0x00, 0x00, 0xE0, 0x90, 0x90, 0x90, 0xC2, 0x04, 0x00, 0xC3}), 0).pops, 4);
+    // push 8 / jmp: a place to come back to
+    CB_CHECK_EQ(dsc::returns(code_of({0x68, 0x08, 0x00, 0xE9, 0x05, 0x00, 0x90, 0x90, 0xC2, 0x04, 0x00, 0xC3}), 0).pops, 4);
     CB_CHECK(!dsc::returns(code_of({0xC2, 0x03, 0x00}), 0).kind);   // `ret 3`: no function removes an odd count
     // a conditional jump is followed to the nearest return: jz +2 over `retf 4`, falls to `ret 2`
     const dsc::Code16 branchy = code_of({0x74, 0x02, 0xC2, 0x02, 0x00, 0xCA, 0x04, 0x00});
@@ -326,6 +330,11 @@ CB_TEST("decompile.describe.the_small_readers", [] {
     CB_CHECK(pushed.ax == 0x00FF && pushed.dx == 0 && pushed.bx == 0);
     const dsc::RegisterArguments two = dsc::register_argument_bits(code_of({0x8B, 0xF2, 0x8A, 0xCF, 0x33, 0xC0, 0xC3}), 0);
     CB_CHECK(two.ax == 0 && two.dx == 0xFFFF && two.bx == 0xFF00);
+    // push ax / push bx / mov bx, 3Ah / mov ax, 14h / lcall / pop bx / pop ax / ret: both saved, though the first pop follows a call (KEYBOARD's 9:0367)
+    CB_CHECK(!dsc::register_arguments(code_of({0x50, 0x53, 0xBB, 0x3A, 0x00, 0xB8, 0x14, 0x00, 0xFF, 0x1E, 0x20, 0x00, 0x5B, 0x58, 0xC3}), 0));
+    // enter 42h, 0 / push bx / push si / call / pop bx / pop si / leave / ret: BX an argument, the pop after the call takes the call's off
+    const dsc::RegisterArguments near_pointer = dsc::register_argument_bits(code_of({0xC8, 0x42, 0x00, 0x00, 0x53, 0x56, 0x53, 0xE8, 0x04, 0x00, 0x5B, 0x5E, 0xC9, 0xC3, 0xC3}), 0);
+    CB_CHECK(near_pointer.bx != 0 && near_pointer.ax == 0 && near_pointer.dx == 0);
     CB_CHECK(!dsc::register_arguments(code_of({0x1E, 0x50, 0x56, 0x57, 0x5F, 0x5E, 0x58, 0x1F, 0xCA, 0x02, 0x00}), 0));   // WIN87EM's WEP: push ax is a save
     // mov cl, 5 / test ax, 0x1b1 (the skip idiom: the immediate is the next entry's mov cl, 1) / mov ax, seg / push bp / mov bp, sp / mov bx, [bp+8]:
     // USER's GetWindowLong entries read no register -- their arguments are on the stack
@@ -548,6 +557,28 @@ CB_TEST("decompile.describe.a_cleanup_two_calls_share", [] {
     std::size_t four = 0;
     for (const string& l : dsc::call_overrides(d)) four += l.find("\t4\t__cdecl16far") != string::npos ? 1 : 0;
     CB_CHECK_EQ(four, std::size_t{2});
+});
+
+// One of two words pushed on two ways that meet at the push they share, then a call left to LEAVE: all of it is the call's (NETDI's 11:0CF2 lost
+// the far pointer its branches choose). Where one way pushes more, no line is made.
+CB_TEST("decompile.describe.a_call_whose_arguments_are_pushed_on_two_ways", [] {
+    const auto lines = [](std::initializer_list<std::uint8_t> other_way) {
+        dsc::NeDescription d;
+        Bytes code = {0x55, 0x8B, 0xEC, 0x74, 4, 0x6A, 1, 0xEB, static_cast<std::uint8_t>(other_way.size())};   // je to the other way / push 1 / jmp to the join
+        code.insert(code.end(), other_way);
+        const Bytes shared = {0x6A, 3, 0x8B, 0xC3, 0x50, 0xE8, 2, 0, 0xC9, 0xC3, 0x55, 0x8B, 0xEC, 0xC9, 0xC3};   // push 3 / mov ax, bx / push ax / call / leave / ret; the callee
+        code.insert(code.end(), shared.begin(), shared.end());
+        const std::uint32_t callee = static_cast<std::uint32_t>(code.size()) - 5;
+        d.images[1] = d.segment_bytes[1] = code;
+        d.code[1] = static_cast<std::int64_t>(code.size());
+        d.names = {{dsc::address(1, 0), "caller"}, {dsc::address(1, callee), "callee"}};
+        d.where_map = {{dsc::address(1, 0), {1, 0}}, {dsc::address(1, callee), {1, callee}}};
+        return dsc::call_overrides(d);
+    };
+    const std::vector<string> same = lines({0x6A, 2});
+    CB_CHECK_EQ(same.size(), std::size_t{1});
+    CB_CHECK(!same.empty() && same[0].find("\t6\t__cdecl16near") != string::npos);
+    CB_CHECK(lines({0x6A, 2, 0x6A, 2}).empty());
 });
 
 CB_TEST("decompile.describe.ne_driver_and_every_policy_switch", [] {

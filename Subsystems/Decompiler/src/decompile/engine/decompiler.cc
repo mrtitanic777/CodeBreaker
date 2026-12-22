@@ -929,6 +929,47 @@ void setUp(Analysis& a, const Description& d) {
     if (!f.model.empty() && m.hasModel(f.model)) {
       FuncProto& fp = fd->getFuncProto();
       const int ret_addr = f.model.find("far") != std::string::npos ? 4 : 2;
+      if (f.pop >= 0 && !f.args.empty() && f.model.find("fastcall") != std::string::npos) {
+        // Microsoft's _fastcall, its arguments where the description says: some of AX, DX and BX (`ax,bx,4p,2`), then the sizes of those on the
+        // stack from the return address up. The model has the registers filled in order, whichever the function reads.
+        PrototypePieces pieces;
+        pieces.model = m.getModel(f.model);
+        pieces.name = f.name;
+        pieces.outtype = m.types->getBase(f.result == 4 ? 4 : 2, TYPE_INT);
+        pieces.firstVarArgSlot = -1;
+        std::vector<ParameterPieces> in;
+        std::vector<std::string> names;
+        int at = ret_addr;
+        for (size_t i = 0; i < f.args.size(); ++i) {
+          const std::string& a = f.args[i];
+          ParameterPieces p;
+          p.flags = 0;
+          if (std::isalpha((unsigned char)a[0])) {
+            std::string upper = a;
+            for (char& ch : upper) ch = (char)std::toupper((unsigned char)ch);
+            const VarnodeData& vd = m.translate->getRegister(upper);
+            p.addr = Address(vd.space, vd.offset);
+            p.type = m.types->getBase(2, TYPE_INT);
+          } else {
+            const int size = atoi(a.c_str());
+            p.addr = Address(m.getStackSpace(), (uintb)at);
+            p.type = a.back() == 'p' ? m.types->getTypePointer(size, m.types->getBase(1, TYPE_UNKNOWN), m.getDefaultDataSpace()->getWordSize())
+                                     : m.types->getBase(size, TYPE_INT);
+            at += size;
+          }
+          pieces.intypes.push_back(p.type);
+          names.push_back("a" + std::to_string(i + 1));
+          in.push_back(p);
+        }
+        pieces.innames = names;
+        fp.setPieces(pieces);
+        fp.setCustomInputs(in, names);
+        fp.setInputLock(true);
+        fp.setOutputLock(f.result == 2 || f.result == 4);
+        fp.setModelLock(true);
+        fp.setExtraPop(f.pop + ret_addr);
+        return;
+      }
       // (and a function the caller cleans up after, with its arguments' sizes given: those --
       // left to the analysis, each caller guessed for itself, SETUPX 24:0F1E's size lost)
       std::vector<std::string> sizes(f.pop > 0 ? f.pop / 2 : 0, "2");
@@ -2637,7 +2678,7 @@ int main(int argc, char** argv) {
           x.result = atoi(f[5].c_str());
           x.result_float = f[5].back() == 'f';
         }
-        if (f.size() > 6 && !f[6].empty()) {        // (a cdecl function: its arguments' sizes, `4,2,2`)
+        if (f.size() > 6 && !f[6].empty()) {        // (a cdecl function: its arguments' sizes, `4,2,2`; a _fastcall one: `ax,bx,2`)
           std::stringstream as(f[6]);
           std::string a;
           while (std::getline(as, a, ',')) if (!a.empty()) x.args.push_back(a);

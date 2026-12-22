@@ -429,6 +429,10 @@ struct ArgumentSizes {
     std::vector<std::string> sizes;
     friend bool operator==(const ArgumentSizes&, const ArgumentSizes&) = default;
 };
+// Does some call to `name` pass less than these arguments: fewer bytes, or, where an argument's type does not say its size, fewer arguments?
+// (Two words where the function takes a long are one argument more and no byte: NETDI's 11:0CF2 passed its callee five words of seven, whose
+// arguments are five.)
+bool passes_fewer(std::string_view text, std::string_view name, translate::ir::Node* doc, const ArgumentSizes& own);
 std::optional<ArgumentSizes> own_arguments(const translate::native_l2::Library& library, std::string_view text, std::string_view name,
                                            translate::ir::Node* doc, const OrderedMap<std::string, std::int64_t>* pointers);
 
