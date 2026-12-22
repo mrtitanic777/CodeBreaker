@@ -103,7 +103,9 @@ CB_TEST("verify.win16.the_fixed_inputs_are_the_recorded_ones", [] {
 CB_TEST("verify.win16.a_fingerprint_is_the_recorded_one", [] {
     Win16World w;
     emulate::native_trace::Governor governor;
-    w16::Runner runner(w.environment(governor));
+    w16::Environment recorded = w.environment(governor);
+    recorded.module_slot = 300;   // (as the golden was recorded: its selectors are in the writes' checksums)
+    w16::Runner runner(std::move(recorded));
     const formats::ne::Module nef = formats::ne::Module::open_file(w16_module());
     std::map<std::uint64_t, core16::SegOff> where;
     const auto places = w16_places();

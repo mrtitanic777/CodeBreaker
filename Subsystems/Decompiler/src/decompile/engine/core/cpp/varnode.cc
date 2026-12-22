@@ -434,6 +434,12 @@ void Varnode::setDef(PcodeOp *op)
 bool Varnode::setSymbolProperties(SymbolEntry *entry)
 
 {
+  // (CodeBreaker) One register of a local held in two is not the local: the word may live on when the local has its next value. SETUPX's 5:7220 keeps the
+  // segment of the record before, from DX, while DX:AX has the next one, and that word was written as the next one's.
+  if (entry->isPiece() && entry->getSymbol()->getCategory() == Symbol::no_category) {
+    setFlags(entry->getAllFlags() & (Varnode::precislo | Varnode::precishi));
+    return false;
+  }
   bool res = entry->updateType(this);
   if (entry->getSymbol()->isTypeLocked()) {
     if (mapentry != entry) {

@@ -364,6 +364,7 @@ struct Facts {
     std::optional<std::string> distance;                 // "far" | "near"
     std::optional<std::string> model;                    // "__stdcall16far" ...
     bool far_return = false, exported = false, loadds = false, selector_structs = false, callee_pops = false, stack_apart = false;
+    std::set<std::string> register_callees;
     std::optional<std::int64_t> selector;                // the made-up selector of its code segment
     std::map<std::string, std::int64_t> widths_far, widths_near;   // {a<n>: bytes read through far pointer argument n}
     std::set<std::int64_t> loads;                        // BP offsets of the argument words loaded as far pointers
@@ -434,6 +435,7 @@ struct Now {
     Wrote out;
     X doc;
     std::vector<X> locals;
+    std::set<std::string> signed_numbers;   // (locals of a type not known that every use of their own size reads as a signed number: declared as one)
     std::set<std::string> drop;
     std::optional<std::vector<std::pair<std::string, std::string>>> old_style;
     IdSet room, gone;
@@ -580,6 +582,7 @@ std::string pops(const std::string& ty);
 Opt segment_register(const std::string& name, const X& t);
 std::string cast_type(const X& cast);
 std::string local_text(const std::string& name);
+std::string x_callee_of(const std::string& name, size_t count);
 std::string decl_now(const X& v);
 void near_call(const X& e);
 X leading_cast(const X& e);

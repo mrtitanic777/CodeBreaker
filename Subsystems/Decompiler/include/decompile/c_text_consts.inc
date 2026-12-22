@@ -130,6 +130,7 @@ uint2 codebreaker_entry_sp(void);
 #define SUB21(x,n) ((uint1)((uint2)(x) >> ((n) * 8)))
 #define SUB41(x,n) ((uint1)((uint4)(x) >> ((n) * 8)))
 #define SUB42(x,n) ((uint2)((uint4)(x) >> ((n) * 8)))
+#define SUB43(x,n) (((uint4)(x) >> ((n) * 8)) & 0xFFFFFFUL)
 #define ZEXT12(x) ((uint2)(uint1)(x))
 #define ZEXT14(x) ((uint4)(uint1)(x))
 #define ZEXT24(x) ((uint4)(uint2)(x))

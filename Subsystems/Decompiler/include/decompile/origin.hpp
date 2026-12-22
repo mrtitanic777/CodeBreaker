@@ -75,6 +75,8 @@ Result module16(const formats::ne::Module& module, const std::filesystem::path& 
 // module's linker is C 7/8's, whose /G3 code uses 32-bit registers. Fills o.language, o.evidence and o.compiler.
 void judge(Origin& o, const decompile::describe::Code16& code, std::int64_t start, std::int64_t end, const std::set<std::int64_t>& starts, bool g3,
            const std::map<std::int64_t, std::string>& names, std::int64_t base);
+// After it, for a module of C 7 or 8: one judged assembly by nothing but what that compiler makes for _fastcall or an _asm block is C.
+void compiler_forms(Origin& o, const decompile::describe::Code16& code, std::int64_t start, std::int64_t end);
 
 // The text `codebreaker origin <module>` prints: "<name>: N functions -- C C, A assembly", the twelve commonest reasons, and with `list` a
 // line for each function.

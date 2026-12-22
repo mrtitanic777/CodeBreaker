@@ -8,6 +8,7 @@
 //     cleared and no more.
 //   * layout_holds is false for an object file that cannot be read.
 #include "decompile/data.hpp"
+#include "decompile/describe.hpp"
 
 #include <format>
 
@@ -530,6 +531,41 @@ CB_TEST("decompile.data.data16_without_an_automatic_data_segment", [] {
     CB_CHECK_EQ(d.source,
                 std::format("/* {} has no automatic data segment. */\nchar codebreaker_data = 1;\n", m.module_name()));
     CB_CHECK_EQ(d.pointers, 0u);
+});
+
+// ---- a table of near code pointers --------------------------------------------------------------------------------
+
+CB_TEST("decompile.data.data16_names_the_functions_of_a_near_table", [] {
+    // three words in a row of the data are where functions of segment 1 start, in a segment that calls through a word: no relocation says so (SETUPX's
+    // tables of handlers, DS:06CC and DS:0776)
+    Bytes file = fs::read_file(testing::data_path("formats/testdata/lzexpand.dll"));
+    const ne::Module whole = ne::Module::open(file);
+    const ne::Segment code = whole.segments().front(), data = whole.segments().back();
+    CB_CHECK(!code.is_data() && data.is_data() && data.length > 0x40);
+    const std::uint8_t call[] = {0xFF, 0x16, 0x20, 0x00};   // call word ptr [20h]
+    std::copy(std::begin(call), std::end(call), file.begin() + code.file_offset);
+    const std::uint32_t starts[] = {0x12, 0x34, 0x56};
+    for (std::size_t k = 0; k < 3; ++k) {
+        file[data.file_offset + 0x20 + 2 * k] = static_cast<std::uint8_t>(starts[k]);
+        file[data.file_offset + 0x21 + 2 * k] = 0;
+    }
+    const ne::Module m = ne::Module::open(file);
+    std::set<core16::SegOff> at;
+    for (const std::uint32_t off : starts) at.insert({code.index, off});
+    const cb::decompile::describe::NearCodeTables found = cb::decompile::describe::near_code_tables(m, at);
+    CB_CHECK_EQ(found.sites.size(), 3u);
+    CB_CHECK(found.unsure.empty());
+    CB_CHECK(found.sites.contains(0x22) && found.sites.at(0x22) == (core16::SegOff{code.index, 0x34}));
+    Names16 names;
+    names.function_at = [&](Address16 a) -> std::optional<std::string> {
+        return a.segment == code.index ? std::optional<std::string>(std::format("sub_1_{:04X}", a.offset)) : std::nullopt;
+    };
+    for (const auto& [site, place] : found.sites) names.near_functions[site] = {static_cast<std::uint16_t>(place.seg), static_cast<std::uint16_t>(place.off)};
+    const Data d = data16(m, names);
+    CB_CHECK(d.source.find("(uint2)sub_1_0012") != std::string::npos && d.source.find("(uint2)sub_1_0056") != std::string::npos);
+    // two in a row are chance, unless the code takes where they begin
+    at.erase({code.index, 0x56});
+    CB_CHECK(cb::decompile::describe::near_code_tables(m, at).sites.empty());
 });
 
 // ---- cut-off modules ---------------------------------------------------------------------------------------------

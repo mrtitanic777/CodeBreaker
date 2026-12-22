@@ -3907,6 +3907,8 @@ void RulePropagateCopy::getOpList(vector<uint4> &oplist) const
   oplist.push_back(CPUI_COPY);
 }
 
+extern bool storesSegmentRegister(Funcdata &data,Varnode *vn,PcodeOp *op);	// CodeBreaker: (coreaction.cc)
+
 int4 RulePropagateCopy::applyOp(PcodeOp *op,Funcdata &data)
 
 {
@@ -3926,6 +3928,8 @@ int4 RulePropagateCopy::applyOp(PcodeOp *op,Funcdata &data)
       if (otherOp->isMarker()) {
 	if (invn->isConstant()) continue;		// Don't propagate constants into markers
 	if (vn->isAddrForce()) continue;		// Don't propagate if we are keeping the COPY anyway
+	// CodeBreaker: nor the segment of a far pointer kept in a local, a constant in all but name: its store went with the COPY
+	if (invn->isInput() && vn->isStackStore() && storesSegmentRegister(data,invn,op)) continue;
 	if (invn->isAddrTied() && otherOp->getOut()->isAddrTied() &&
 	    (otherOp->getOut()->getAddr() != invn->getAddr()))
 	  continue;		// We must not allow merging of different addrtieds

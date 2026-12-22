@@ -5581,6 +5581,46 @@ bool FuncCallSpecs::siblingTakesTrial(Funcdata &data,const ParamTrial &trial,int
   return false;
 }
 
+/// \brief CodeBreaker: was the register an interrupt takes at \b slot set from another register's value on entry to the function?
+///
+/// Followed back through copies, joins, and the interrupts before, each handing back in it what it was given: `mov ds, ss`, three calls of DOS.
+/// \param data is the calling function
+/// \param call is the interrupt
+/// \param slot is the register's place among its inputs
+/// \param reg is the register
+static bool setFromAnotherRegister(Funcdata &data,const PcodeOp *call,int4 slot,const Address &reg)
+
+{
+  vector<const Varnode *> todo(1,call->getIn(slot));
+  set<const Varnode *> seen;
+  while(!todo.empty() && seen.size() < 64) {
+    const Varnode *vn = todo.back();
+    todo.pop_back();
+    if (!seen.insert(vn).second) continue;
+    if (vn->isInput() && vn->getSpace() == reg.getSpace() && vn->getAddr() != reg) {
+      // (a caller's register kept for it says nothing, but a segment's: SETUPX's 22:36C0 has `xchg di, si` before an interrupt that takes neither)
+      const string name = data.getArch()->translate->getRegisterName(vn->getSpace(),vn->getOffset(),vn->getSize());
+      if (name == "DS" || name == "SS" || name == "ES" || name == "CS") return true;
+      if (data.getFuncProto().hasEffect(vn->getAddr(),vn->getSize()) != EffectRecord::unaffected) return true;
+      continue;
+    }
+    if (!vn->isWritten()) continue;
+    const PcodeOp *def = vn->getDef();
+    if (def->code() == CPUI_COPY)
+      todo.push_back(def->getIn(0));
+    else if (def->code() == CPUI_MULTIEQUAL) {
+      for(int4 i=0;i<def->numInput();++i) todo.push_back(def->getIn(i));
+    }
+    else if (def->code() == CPUI_INDIRECT && def->isIndirectCreation() && def->getIn(1)->getSpace()->getType() == IPTR_IOP) {
+      const PcodeOp *before = PcodeOp::getOpFromConst(def->getIn(1)->getAddr());
+      if (before->code() != CPUI_CALL || before->numInput() <= slot) continue;
+      const FuncCallSpecs *fc = data.getCallSpecs(before);
+      if (fc != (FuncCallSpecs *)0 && fc->hasModel() && fc->modelArgumentsByPosition()) todo.push_back(before->getIn(slot));
+    }
+  }
+  return false;
+}
+
 /// \brief Mark if input trials are being actively used
 ///
 /// Run through each input trial and try to make a determination if the trial is \e active or not,
@@ -5626,6 +5666,12 @@ void FuncCallSpecs::checkInputTrialUse(Funcdata &data,AliasChecker &aliascheck)
     int4 slot = trial.getSlot();
     Varnode *vn = op->getIn(slot);
     if (byPosition && vn->isConstant() && vn->getSpace()->getType() != IPTR_SPACEBASE) {
+      trial.markActive();
+      continue;
+    }
+    // CodeBreaker: and so is another register's value on entry, put in it (`mov ax, ss / mov ds, ax`, then DOS told to fill a buffer in the
+    // frame: SETUPX's 24:0216, whose C left DS at the data segment)
+    if (byPosition && setFromAnotherRegister(data,op,slot,trial.getAddress())) {
       trial.markActive();
       continue;
     }

@@ -163,6 +163,37 @@ std::set<SegOff> far_pointer_targets(const formats::ne::Module& m, const Segment
     return out;
 }
 
+// Places in the module's code segments that a data segment keeps a far pointer to: a whole one, or the offset the linker wrote and the selector the loader
+// does (SYSDETMG's DS:6394, seven functions with no frame that nothing else names). Not seen, such a function was the tail of the one before it, and its
+// offset in the table stayed the original's after it had moved: the call through the table went somewhere else. A word before a selector may be any
+// number, so only what follows a function's end and returns far.
+std::set<SegOff> data_pointer_targets(const formats::ne::Module& m, const Segment& s, ByteView data, const std::map<std::uint16_t, Segment>& segs,
+                                      const std::map<std::uint16_t, std::unique_ptr<Code16>>& codes) {
+    std::set<SegOff> out;
+    const std::vector<formats::ne::Relocation> relocations = m.relocations(s);
+    const std::vector<decompile::data::RelocationPlace> places = decompile::data::places(relocations, data);
+    std::set<std::int64_t> fixed;
+    for (const decompile::data::RelocationPlace& place : places) fixed.insert(place.offset);
+    for (const decompile::data::RelocationPlace& place : places) {
+        const auto* internal = std::get_if<formats::ne::InternalRef>(&relocations[place.record].target);
+        if (!internal || internal->segment == 0xFF) continue;
+        const auto code = codes.find(internal->segment);
+        const auto to = segs.find(internal->segment);
+        if (code == codes.end() || to == segs.end()) continue;
+        std::int64_t v = -1;
+        if (place.source == 3) v = internal->entry;
+        else if (place.source == 2 && place.offset >= 2 && !fixed.contains(place.offset - 2)) v = word_at(data, place.offset - 2);
+        const ByteView there = stored_bytes(m, to->second);
+        if (v <= 0 || v >= static_cast<std::int64_t>(there.size()) || of_texts(there) || text_at(there, v)) continue;
+        const auto b = [&](std::int64_t at) -> int { return at >= 0 ? there[static_cast<std::size_t>(at)] : -1; };
+        std::int64_t end = v;
+        while (end > 0 && v - end < 16 && (b(end - 1) == 0x90 || b(end - 1) == 0xCC)) --end;   // (what fills up to it)
+        const bool ends = b(end - 1) == 0xCB || b(end - 1) == 0xC3 || b(end - 3) == 0xCA || b(end - 3) == 0xC2;
+        if (ends && returns(*code->second, v, 600).kind == Distance::Far) out.insert({internal->segment, static_cast<std::uint32_t>(v)});
+    }
+    return out;
+}
+
 // Is the code at `at` Windows 1.x's frame helper, and how does it return for the function that called it? It takes its return address off
 // the stack and reads the two bytes there (`pop bx / mov dx, cs:[bx] / inc bx / inc bx`, after `mov ax, ds / nop`), and in the end removes
 // the arguments and returns (`add sp, cx`, then `retf` or `ret` a few bytes on).
@@ -262,12 +293,16 @@ std::vector<std::int64_t> prologues_after_ends(const Code16& code) {
     return out;
 }
 
-// Whether what was pushed just before `at` is an argument: only more pushes and the loading of registers come between it and a far call.
+// Whether what was pushed just before `at` is an argument: only more pushes and the loading of registers come between it and a far call, or one
+// within the segment (`push cs / call`: SYSDETMG's 5:3534 pushes a text's place, 4862h, for its 5:41B2; what lies there of its own segment ends in a
+// `retf 0Ch`, and its own `retf 12h` was never read).
 static bool pushed_for_a_call(const Code16& code, std::int64_t at) {
+    bool cs = false;   // (CS was pushed last)
     for (int n = 0; n < 12; ++n) {
         const Insn* i = code.one(at);
         if (i == nullptr) return false;
-        if (i->mn == "lcall") return true;
+        if (i->mn == "lcall" || (i->mn == "call" && cs)) return true;
+        cs = i->mn == "push" && i->op_str == "cs";
         if (!eq_any(i->mn, {"push", "mov", "lea", "les", "xor", "sub", "add"})) return false;
         at = i->end();
     }
@@ -422,6 +457,9 @@ std::map<SegOff, Distance> find_functions(const formats::ne::Module& m) {
             out.try_emplace(SegOff{s.index, static_cast<std::uint32_t>(off)}, how.kind.value_or(Distance::Far));
         }
     }
+    for (const Segment& s : seglist)
+        if (s.is_data() && s.file_offset != 0)
+            for (const SegOff& place : data_pointer_targets(m, s, stored_bytes(m, s), segs, codes)) out.try_emplace(place, Distance::Far);
     // a code segment nothing above names a function in (reached by its number from outside, or dead) still is one of the
     // module's segments: what it holds starts at 0 -- far or near as how it is reached says (a far fix-up, a near call:
     // above), else as its own return says.

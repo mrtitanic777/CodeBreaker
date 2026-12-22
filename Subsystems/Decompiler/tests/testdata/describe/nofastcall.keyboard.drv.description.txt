@@ -67,7 +67,7 @@ F	10400d4e	sub_9_0D4E	0	__cdecl16near	2
 F	10400dc0	sub_9_0DC0	0	__cdecl16near	2
 F	10400dcf	sub_9_0DCF	0	__cdecl16near	2
 F	10400de2	sub_9_0DE2	0	__cdecl16near	2
-F	10400df8	sub_9_0DF8	0	__cdecl16near	4
+F	10400df8	sub_9_0DF8	0	__cdecl16near	2
 F	10400e62	sub_9_0E62	2	__stdcall16near	2
 F	10400e8d	sub_9_0E8D	2	__stdcall16near	2
 F	10400e9e	sub_9_0E9E	0	__cdecl16near	4
@@ -94,6 +94,7 @@ O	10401074	1040103a	2	__cdecl16near
 O	104010a5	10401098	2	__cdecl16near
 O	104010b7	10401098	2	__cdecl16near
 J	10080411	10080428,1008043d,10080447,1008041a,1008041f,10080423
+U	10400df8	sub_9_0DF8
 X	e0000000	KERNEL_4	6	__stdcall16far
 X	e0000010	KERNEL_5	4	__stdcall16far
 X	e0000020	KERNEL_173	-1	__stdcall16far

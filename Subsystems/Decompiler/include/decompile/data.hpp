@@ -70,6 +70,9 @@ struct Names16 {
     // Imports the module's header (m.h, which data.c includes) declares with their prototype (decompile/calls16's __pascal ones): data.c
     // does not declare them again its own way.
     std::set<std::string> declared;
+    // Words of the automatic data segment that are a function's offset in its segment, which no relocation says (describe::near_code_tables): each written
+    // as the function's name, so the linker puts the offset it has now.
+    std::map<std::uint32_t, Address16> near_functions;
 };
 
 // ---- an object of the data file ----------------------------------------------------------------------------------

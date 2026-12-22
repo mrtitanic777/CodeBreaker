@@ -2,6 +2,7 @@
 // each where L2's address spaces and types say so, in the order c_text ran them: the pointer passes, then those that read what the
 // module says of the function. Each is the Python's, step for step.
 #include <algorithm>
+#include <format>
 #include <variant>
 
 #include "l2/backends/c/ctree.hpp"
@@ -100,9 +101,10 @@ void sets_into(const X& ss, std::vector<std::pair<std::string, X>>& found) {
 }
 
 std::pair<Opt, bool> origin_of(const X& e0) {
-    static const re::Regex WP("[\\w()]+"), STAR("[\\w ]+\\*");
+    // (a step back too, and more than one: `pcVar8 = acStack_13e + iVar6 + -1; .. pcVar8 = pcVar8 + -1`, a text walked from its end, NETDI's 13:1186)
+    static const re::Regex WP("-?[\\w()]+"), STAR("[\\w ]+\\*");
     X e = e0;
-    if (e.get("node") == "Binary" && at(e, "op") == "+" && !bracket(token(e), at(e, "left"), 0) &&
+    while (e.get("node") == "Binary" && at(e, "op") == "+" && !bracket(token(e), at(e, "left"), 0) &&
         WP.fullmatch(sub(token(e), at(e, "right"), 1))) {
         X l = at(e, "left");
         e = l;
@@ -247,7 +249,9 @@ std::string cast_type(const X& c) {
             Stack st(em);
             push_type(st, at(c, "type").as_type(), std::nullopt, false, Opt(" __near"));
         });
-    return type_text(c.get("type"), "", mk == "_far" || mk == "_ds" || mk == "_dsword");
+    std::string text = type_text(c.get("type"), "", mk == "_far" || mk == "_ds" || mk == "_dsword");
+    // (a value is no function: the byte read through a pointer the decompiler took for one to code, `axStack_126[0] != (code)0x0` -- SETUPX's 5:5BEA)
+    return now->sixteen && text == "code" ? "uint1" : text;
 }
 
 namespace {
@@ -337,8 +341,11 @@ std::string local_text(const std::string& name) {
 std::string decl_now(const X& v) {
     std::string n = loc_name(v);
     auto it = now->decls.find(n);
-    if (it != now->decls.end()) return it->second;
-    return flat_text([&](Em* em) { put_type(em, v.get("type"), n, now->far.count(n) != 0, segment_register(n, v.get("type"))); });
+    const std::string d = it != now->decls.end() ? it->second
+                                                 : flat_text([&](Em* em) { put_type(em, v.get("type"), n, now->far.count(n) != 0, segment_register(n, v.get("type"))); });
+    // (a pointer to a function that removes its arguments, as what is stored in it and the call through it are written: SETUPX's 2:81E2)
+    if (now->f.callee_pops && now->has("callee_pops") && py::startswith(d, "code ") && d.find('*') != std::string::npos) return "code_callee_pops" + d.substr(4);
+    return d;
 }
 
 namespace {
@@ -597,11 +604,50 @@ void p_pieces(Nodes& nodes, const std::set<std::string>&) {
             rewrite(e, [off, ty](const X& s) { return "PIECE(" + sub(token(s), at(s, "obj"), 0) + ", " + off + ", " + ty + ")"; });
             continue;
         }
+        // (three bytes, which no type has: read and written through the long they are in. As a word the top byte was left out: SYSDETMG's 5:9CDE)
+        if (const std::int64_t at_byte = py::int_parse(off, 10); now->sixteen && size == 3) {
+            const auto in = [at_byte](const X& s) { return "(*(uint4 *)((char *)&" + sub(token(s), at(s, "obj"), 0) + " + " + std::to_string(at_byte ? at_byte - 1 : 0) + "))"; };
+            const std::string kept = at_byte ? " & 0xff)" : " & 0xff000000)";
+            if (!p.is_none() && at(p, "node") == "Assign" && !py::truthy(p.get("op")) && same(at(p, "target"), e) && !in_whole(p))
+                rewrite(p, [in, kept, at_byte](const X& a) {
+                    const std::string value = "(uint4)(" + expr(at(a, "value")) + ")", long_in = in(at(a, "target"));
+                    return long_in + " = (" + long_in + kept + " | (" + value + (at_byte ? " << 8)" : " & 0xffffff)");
+                });
+            else rewrite(e, [in, at_byte](const X& s) { return "(" + in(s) + (at_byte ? " >> 8)" : " & 0xffffff)"); });
+            continue;
+        }
+        // (a half that is a near pointer, read through: `*xStack_c._2_2_`, NETDI's 36:1978)
+        if (now->sixteen && size == 2 && !p.is_none() && at(p, "node") == "Unary" && at(p, "op") == "*" && !py::truthy(p.get("postfix")) && py::truthy(p.get("type"))) ty = type_text(p.get("type")) + " *";
         rewrite(e, [off, ty](const X& s) { return "(*(" + ty + " *)((char *)&" + sub(token(s), at(s, "obj"), 0) + " + " + off + "))"; });
     }
 }
 
+// A number of four bytes handed to a function whose value two hold is written as four: no declaration of the callee says what it takes, so `0` was pushed
+// as one word and everything after it moved down (NETDI's 35:06A4, 0820 and 08C0 each pass sub_35_0174 far pointers that are null).
+static void wide_number_arguments(Nodes& nodes) {
+    static const re::Regex MADE("(?:CONCAT|SUB|ZEXT|SEXT|CARRY|SCARRY|SBORROW)\\d+|out|MAKELONG|int(?:_|[0-9a-fA-F]{2}).*|MK_FP|FP_SEG|FP_OFF|codebreaker_\\w+");
+    for (auto& np : nodes) {
+        const X& e = np.e;
+        if (at(e, "node") != "Call" || in_whole(e) || !py::truthy(e.get("args"))) continue;
+        const X t = e.get("target");
+        if (t.is_none() || (t.get("node") == "Name" && MADE.fullmatch(name_of(t)))) continue;
+        for (auto& a : e.get("args").seq()) {
+            const bool minus = at(a, "node") == "Unary" && a.get("op") == "-" && !py::truthy(a.get("postfix")) && at(a, "x").get("node") == "Lit";
+            if ((at(a, "node") != "Lit" && !minus) || in_whole(a)) continue;
+            const ir::Type* type = a.get("type").as_type();
+            const auto* prim = type != nullptr ? std::get_if<ir::PrimType>(&type->body) : nullptr;
+            if (prim == nullptr || (prim->prim != ir::Prim::I32 && prim->prim != ir::Prim::U32)) continue;
+            const std::string spelled = lit(minus ? at(a, "x") : a);
+            static const re::Regex NUMBER("0[xX][0-9a-fA-F]{1,4}|\\d{1,5}");
+            if (!NUMBER.fullmatch(spelled) || py::int_parse(spelled, 0) > 0xFFFF) continue;
+            const std::string s = "(int4)" + std::string(minus ? "-" : "") + spelled + (py::int_parse(spelled, 0) > 0x7FFF ? "L" : "");
+            rewrite(a, [s](const X&) { return s; });
+        }
+    }
+}
+
 void p_null_is_zero(Nodes& nodes, const std::set<std::string>&) {
+    if (now->sixteen) wide_number_arguments(nodes);
     // A byte passed or returned in a word whose upper half is AH as the function was entered (CONCAT11((char)((uint2)in_AX >> 8), x)): a compiler
     // pushes AX with whatever AH holds for a char, and no C is given anything there. The word is the byte. Only where the function reads nothing else
     // of in_AX -- an argument in AX is one the description names, and is used whole.
@@ -621,8 +667,45 @@ void p_null_is_zero(Nodes& nodes, const std::set<std::string>&) {
         // `mov al, [bp+8] / push ax` is f(CONCAT11(extraout_AH, a2)). Only as an argument, and only where nothing else reads the name.
         static const re::Regex LEFT("extraout_([ABCD]H)"), ENTRY_HIGH("\\((?:char|u?int1)\\)\\((?:\\((?:u?int2|xunknown2)\\))?(in_[BCD]X) >> 8\\)"),
             IN("in_[BCD]X|extraout_[ABCD]H"), MACRO("(?:CONCAT|SUB|ZEXT|SEXT|CARRY|SCARRY|SBORROW)\\d+|out|MK_FP|MAKELONG|int(?:_|[0-9a-fA-F]{2}).*");
+        // A register nothing gave a value: AL of a DOS call that has only its number set (`mov ah, 19h / int 21h` is int21(CONCAT11(0x19, in_AL))), and
+        // DX:AX of a function that returns without a result on one of its ways (`return CONCAT22(in_DX, in_AX)`). Zero, where nothing else reads it.
+        static const re::Regex UNSET("in_(?:AL|AX|DX)");
+        std::map<std::string, std::vector<X>> left;
+        std::map<std::string, std::size_t> whole;
+        for (auto& np : nodes) {
+            const X& e = np.e;
+            if (at(e, "node") == "Name" && !field_sym(e) && UNSET.fullmatch(name_of(e))) ++whole[name_of(e)];
+            if (at(e, "node") != "Call" || in_whole(e) || !py::truthy(e.get("args"))) continue;
+            const X given = e.get("args");
+            const std::string called = name_of(dict_or_empty(e.get("target")));
+            if (called == "int21" && at(given[0], "node") == "Call" && name_of(dict_or_empty(given[0].get("target"))) == "CONCAT11") {
+                const X ax = given[0].get("args");
+                if (ax.size() == 2 && at(ax[0], "node") == "Lit" && at(ax[1], "node") == "Name" && name_of(ax[1]) == "in_AL") left["in_AL"].push_back(ax[1]);
+            }
+            if (called == "CONCAT22" && given.size() == 2 && at(given[0], "node") == "Name" && name_of(given[0]) == "in_DX") {
+                left["in_DX"].push_back(given[0]);
+                if (at(given[1], "node") == "Name" && name_of(given[1]) == "in_AX") left["in_AX"].push_back(given[1]);
+            }
+        }
+        for (const auto& [name, places] : left)
+            if (whole[name] == places.size())
+                for (const X& e : places) rewrite(e, [](const X&) { return std::string("0"); });
         std::map<std::string, std::vector<X>> halves;
         std::map<std::string, std::size_t> read;
+        // (or a local that holds such a half on one way and a number on the others -- `xVar2 = 0; if (..) { ..; xVar2 = extraout_AH; }` -- read only so)
+        std::map<std::string, std::size_t> given_high, named;
+        std::map<std::string, std::vector<X>> takes_half;
+        std::set<std::string> other;
+        for (auto& np : nodes) {
+            const X& e = np.e;
+            if (at(e, "node") == "Name" && !field_sym(e)) ++named[name_of(e)];
+            if (at(e, "node") != "Assign" || at(e, "target").get("node") != "Name") continue;
+            const std::string to = name_of(at(e, "target"));
+            const X value = at(e, "value");
+            if (at(value, "node") == "Name" && LEFT.fullmatch(name_of(value))) takes_half[to].push_back(value);
+            else if (at(value, "node") != "Lit") other.insert(to);
+            ++given_high[to];
+        }
         for (auto& np : nodes) {
             const X& e = np.e;
             if (at(e, "node") == "Name" && !field_sym(e) && IN.fullmatch(name_of(e))) ++read[name_of(e)];
@@ -632,14 +715,45 @@ void p_null_is_zero(Nodes& nodes, const std::set<std::string>&) {
                 const X& a = given[k];
                 if (at(a, "node") != "Call" || in_whole(a) || name_of(dict_or_empty(a.get("target"))) != "CONCAT11" || !py::truthy(a.get("args")) || a.get("args").size() != 2) continue;
                 const std::string high = expr(a.get("args")[0]);
+                if (at(a.get("args")[0], "node") == "Name") ++given_high[high];
                 if (LEFT.fullmatch(high)) halves[high].push_back(a);
                 else if (auto m = ENTRY_HIGH.fullmatch(high)) halves[m.group(1)].push_back(a);
             }
         }
+        // (and the caller's BP, odd, a far prologue saves -- `inc bp / push bp`, the runtime's fprintf in SYSDETMG: a local nothing reads)
+        for (auto& np : nodes) {
+            const X& e = np.e;
+            if (at(e, "node") != "Assign" || at(e, "target").get("node") != "Name") continue;
+            const X value = at(e, "value");
+            if (at(value, "node") != "Binary" || at(value, "op") != "+" || at(value, "left").get("node") != "Name" || name_of(at(value, "left")) != "unaff_BP") continue;
+            if (at(value, "right").get("node") == "Lit" && named["unaff_BP"] == 1 && named[name_of(at(e, "target"))] == 1) rewrite(value, [](const X&) { return std::string("0"); });
+        }
+        // The upper half of a register as it was on entry, wherever it goes: a compiler reads none of it on purpose, and an assembly function that takes its
+        // argument there does not do what this C does (the checker enters with numbers in BX, CX and DX). `mov dl, [bp+6] / int 21h` has DH of the caller's.
+        {
+            static const re::Regex ENTRY_BYTE("\\((?:char|xunknown1|u?int1)\\)\\((?:\\((?:u?int2|xunknown2)\\))?(in_[ABCD]X) >> 8\\)");
+            std::map<std::string, std::vector<X>> uppers;
+            for (auto& np : nodes) {
+                const X& e = np.e;
+                if (at(e, "node") != "Cast" || in_whole(e)) continue;
+                if (auto m = ENTRY_BYTE.fullmatch(expr(e))) uppers[m.group(1)].push_back(e);
+            }
+            for (const auto& [name, places] : uppers)
+                if (named[name] == places.size())
+                    for (const X& e : places) rewrite(e, [](const X&) { return std::string("0"); });
+        }
+        for (const auto& [name, values] : takes_half)
+            if (!other.contains(name) && given_high[name] == named[name])
+                for (const X& e : values) rewrite(e, [](const X&) { return std::string("0"); });
         for (const auto& [name, places] : halves)
             if (read[name] == places.size())
                 for (const X& e : places) rewrite(e, [](const X& c) { return "((uint2)(uint1)(" + expr(c.get("args")[1]) + "))"; });
     }
+    static const re::Regex WIDE("(?:xunknown4|u?int4) (\\w+)");
+    std::set<std::string> wide;   // (the locals that are numbers of four bytes)
+    if (now->sixteen)
+        for (auto& v : now->locals)
+            if (re::Match w = WIDE.fullmatch(decl_now(v))) wide.insert(w.group(1));
     for (auto& np : nodes) {
         const X& e = np.e;
         if (at(e, "node") == "Binary" && (at(e, "op") == "==" || at(e, "op") == "!=")) {
@@ -648,6 +762,18 @@ void p_null_is_zero(Nodes& nodes, const std::set<std::string>&) {
             if (r.get("node") == "Cast" && (rt.get("kind") == "ptr" || rt.get("kind") == "fnptr") && at(r, "x").get("node") == "Lit" &&
                 lit(at(r, "x")) == "0x0")
                 rewrite(r, [](const X&) { return std::string("0"); });
+            // (a number of four bytes beside a number made a pointer, `xStack_a == (char *)0xffffffff`: SETUPX's 33:01EE)
+            else if (now->sixteen && r.get("node") == "Cast" && rt.get("kind") == "ptr" && at(r, "x").get("node") == "Lit" && at(e, "left").get("node") == "Name" &&
+                     !field_sym(at(e, "left")) && (is_far(rt) || wide.count(name_of(at(e, "left"))) != 0))
+                // (which it is by the time it is written: far_locals declares some of them far pointers, 33:0000; a far pointer beside FFFF:FFFF is another
+                // from the start, 33:0642's `pxStack_6 == (xunknown1 *)0xffffffff`, which as a near one was DS:FFFF)
+                rewrite(r, [n = name_of(at(e, "left"))](const X& c) {
+                    const bool number = std::any_of(now->locals.begin(), now->locals.end(), [&](const X& v) {
+                        const re::Match w = WIDE.fullmatch(decl_now(v));
+                        return w && w.group(1) == n;
+                    });
+                    return (number ? "(uint4)" : "(void __far *)") + lit(at(c, "x"));
+                });
         }
     }
 }
@@ -716,7 +842,16 @@ std::string heading_words_text(const Heading& h, const X& doc, const Strs& more 
     return py::join(" ", all);
 }
 
+// Whether a call's result is four bytes (a long, a far pointer: DX:AX).
+static bool long_result(const X& call) {
+    const X ty = call.get("type");
+    if (!py::truthy(ty)) return false;
+    const X kind = ty.get("kind");
+    return kind == "i32" || kind == "u32" || (kind == "ptr" && ty.get("space") == "far") || (kind == "class" && (ty.get("name") == "xunknown4" || ty.get("name") == "undefined4"));
+}
+
 void p_joined_arguments(Nodes& nodes, const std::set<std::string>&) {
+    const ParentMap parent = parents(nodes);
     static const re::Regex J("_(a\\d+|param_\\d+)");
     Heading h = heading(now->doc);
     bool far_fn = heading_words_text(h, now->doc).find("far") != std::string::npos;
@@ -731,6 +866,20 @@ void p_joined_arguments(Nodes& nodes, const std::set<std::string>&) {
         if (!p.is_none() && at(p, "node") == "Unary" && p.get("op") == "*" && !py::truthy(p.get("postfix")) && same(at(p, "x"), e)) {
             const auto w = widths.find(a);
             bool one = w != widths.end() && w->second == 1;
+            // (called, it is a far pointer to a function: the callback SETUPX's 4:55D2 is passed, `(*_a3)(a1, a2, &x, ss)`)
+            const X* user = &parent_of(parent, p);
+            X inner = p;
+            while (!user->is_none() && user->get("node") == "Paren") {
+                inner = *user;
+                user = &parent_of(parent, inner);
+            }
+            if (!user->is_none() && user->get("node") == "Call" && same(user->get("target"), inner)) {
+                const bool wide = long_result(*user);
+                rewrite(p, [a, wide](const X&) {
+                    return std::string("*(*(") + (wide ? "code4" : "code") + (now->f.callee_pops ? "_callee_pops" : "") + " __far * *)&" + a + ")";
+                });
+                continue;
+            }
             rewrite(p, [a, one](const X&) { return "*(*(" + std::string(one ? "char" : "int2") + " __far * *)&" + a + ")"; });
         } else
             rewrite(e, [a](const X&) { return "(*(uint4 *)&" + a + ")"; });
@@ -948,7 +1097,10 @@ std::string gap_base(const X& e, const X& base, bool dot) {
 void p_struct_gaps(Nodes& nodes, const std::set<std::string>&) {
     static const re::Regex GAP("field_0x([0-9a-f]+)"), ROOT("\\(*(\\w+)"), CASTR("\\(+\\s*\\w+\\s*(__far\\s*)?\\*\\s*\\)");
     bool flat = !now->sixteen;
-    if (!flat && !now->f.selector_structs) return;
+    std::set<std::string> kept;   // (structures that are the function's own locals)
+    if (!flat)
+        for (auto& v : now->locals)
+            if (decl_now(v).find('*') == std::string::npos) kept.insert(loc_name(v));
     std::optional<std::map<std::string, std::string>> distance;
     ParentMap parent = parents(nodes);
     for (auto& np : nodes) {
@@ -960,6 +1112,9 @@ void p_struct_gaps(Nodes& nodes, const std::set<std::string>&) {
         if (!distance) distance = !flat ? pointer_distances(now->doc) : std::map<std::string, std::string>();
         bool a = arrow(e);
         X base = a ? at(at(e, "obj"), "x") : at(e, "obj");
+        // (`&sStack_80.field_0x8` of a local, NETDI's 36:15F8: near, whatever the module's structures are)
+        const bool local = !a && base.get("node") == "Name" && !in_whole(base) && kept.count(name_of(base)) != 0;
+        if (!flat && !now->f.selector_structs && !local) continue;
         std::string arg = gap_base(e, base, false);
         re::Match root = ROOT.match(arg);
         std::optional<std::string> d;
@@ -969,7 +1124,7 @@ void p_struct_gaps(Nodes& nodes, const std::set<std::string>&) {
         }
         re::Match c = CASTR.match(arg);
         if (c) d = c.has(1) ? "far" : "near";
-        if (flat) d = "near";
+        if (flat || local) d = "near";
         if (!d) continue;
         std::string ptr = *d == "far" ? "uint1 __far *" : "uint1 *";
         bool dot = !a;
@@ -1009,6 +1164,26 @@ void p_own_segment_calls(Nodes& nodes, const std::set<std::string>&) {
         auto parts = mk_fp(np.e);
         if (parts && parts->first.get("node") == "Lit" && lit(parts->first) == spelled)
             rewrite(parts->first, [](const X&) { return std::string("codebreaker_cs()"); });
+        // (`push cs / push 253Bh`, the address of a text beside the code for a call: SYSDETMG's 5:265C; and CS kept in a variable of its own, its 2:1354)
+        const X& e = np.e;
+        const auto is_own = [&](const X& l) { return l.get("node") == "Lit" && !in_whole(l) && lit(l) == spelled; };
+        if (!parts && at(e, "node") == "Call" && e.get("args").is_list()) {
+            const std::vector<X> args = e.get("args").seq();
+            // (not a place in the data segment that is the selector's number, DS after it: `_WRITEDETLOG(1, 0x1010, DS)`, SYSDETMG's SDSOPEN)
+            const auto is_ds = [&](const X& a) {
+                const std::string value = py::strip(expr(a));
+                const auto known = now->f.segment_values.find(value);
+                // (its selector still a number: one beside this function's own)
+                if (a.get("node") == "Lit" && a.get("value").is_int() && a.get("value").as_int() > 0x1000 && a.get("value").as_int() < 0x2000 && a.get("value").as_int() % 8 == 0 &&
+                    a.get("value").as_int() != (std::int64_t)own)
+                    return true;
+                return value == "unaff_DS" || value == "codebreaker_ds()" || (known != now->f.segment_values.end() && known->second == "codebreaker_ds()");
+            };
+            for (size_t k = 0; k + 1 < args.size(); k++)
+                if (args[k].get("node") == "Lit" && !is_own(args[k]) && is_own(args[k + 1]) && !(k + 2 < args.size() && is_ds(args[k + 2]))) rewrite(args[k + 1], [](const X&) { return std::string("codebreaker_cs()"); });
+        }
+        if (at(e, "node") == "Assign" && !py::truthy(e.get("op")) && at(e, "target").get("node") == "Name" && name_of(at(e, "target")) == "unaff_CS" && is_own(at(e, "value")))
+            rewrite(at(e, "value"), [](const X&) { return std::string("codebreaker_cs()"); });
     }
 }
 
@@ -1275,6 +1450,8 @@ void p_far_addresses(Nodes& nodes, const std::set<std::string>&) {
         }
         std::vector<X> args = stmts(e.get("args"));
         if (inside || args.size() < 2) continue;
+        // (one that takes its arguments in registers has each word in one: a far pointer is no argument of its own there -- NETDI's sub_42_05C0)
+        if (now->f.register_callees.count(name_of(at(e, "target")))) continue;
         std::vector<std::pair<X, Opt>> nw;
         size_t k = 0;
         bool changed = false;
@@ -1305,7 +1482,7 @@ void p_far_addresses(Nodes& nodes, const std::set<std::string>&) {
             rewrite(e, [nw](const X& c) {
                 Strs parts;
                 for (auto& at_ : nw) parts.push_back(at_.first.is_none() ? *at_.second : expr(at_.first));
-                return name_of(at(c, "target")) + "(" + py::join(",", parts) + ")";
+                return x_callee_of(name_of(at(c, "target")), parts.size()) + "(" + py::join(",", parts) + ")";
             });
         }
     }
@@ -1367,26 +1544,141 @@ bool ends_with_semicolon(const X& e, const ParentMap& parent) {
 }
 
 void p_far_casts(Nodes& nodes, const std::set<std::string>&) {
-    static const re::Regex NEAR("(?:(?!__far)[\\w ])+?\\s*(?:\\*\\s*)+");   // (`*(int **)a1` with a1 far too: SYSDETMG 2:830A read it through DS)
+    static const re::Regex NEAR("(?:(?!__far)[\\w ])+?\\s*(?:(?:__far\\s*)?\\*\\s*)*\\*\\s*");   // (the last star near. `*(int **)a1` with a1 far too: SYSDETMG 2:830A read it through DS)
+    static const re::Regex RAM("[a-z]+Ram([0-9a-f]{4})[0-9a-f]{4}");
+    // (only the last star is the pointer's own: `int2 __far * *` is made `int2 __far * __far *`)
+    const auto make_far = [](const X& e) {
+        const std::string ty = cast_type(e);
+        const std::size_t last = ty.rfind('*');
+        if (ty.find('*') == last) {
+            now->marks[id(e)] = "_far";
+            return;
+        }
+        const std::string t = py::strip(ty.substr(0, last)) + " __far *";
+        rewrite(e, [t](const X& c) { return "(" + pops(t) + ")" + written(at(c, "x"), &c); });
+    };
+    // A far pointer read through, or handed to a function, as another far pointer, from a local declared as the four bytes it is: NETDI's 47:00D6 passed
+    // `(xunknown1 *)xStack_208`, whose segment the near cast took off, and SYSDETMG's 2:33C8 read `*(int2 * *)xStack_10` through DS. So is a global's
+    // address (NETDI's 14:0000, `sub_14_00CE(.., (xunknown1 *)&iRam11c01506)`: two bytes pushed for four).
+    std::set<std::string> own;
+    for (auto& v : now->locals) own.insert(loc_name(v));
+    for (auto& nt : params_of(now->doc)) own.insert(nt.first);
+    for (auto& np : nodes) {
+        const X &e = np.e, &p = np.p;
+        if (at(e, "node") != "Cast" || p.is_none() || in_whole(e) || !mark(e).empty()) continue;
+        const X x = at(e, "x");
+        // (a number of four bytes made a pointer: SETUPX's 35:0000 stores FFFF:FFFF for "none", and `(int2 *)0xffffffff` was 0000:FFFF)
+        if (x.get("node") == "Lit" && x.get("value").is_int() && x.get("value").as_int() > 0xFFFF && x.get("value").as_int() <= 0xFFFFFFFFll && is_far(e.get("type")) && NEAR.fullmatch(cast_type(e))) {
+            make_far(e);
+            continue;
+        }
+        // (a field through a far pointer: its address is far. SETUPX's 35:1712 keeps `(s *)&param_1[1].f_8` in four bytes, and the segment was gone)
+        static const re::Regex FIELD_OF("&(\\w+)(?:\\[\\w+\\])?(?:\\.|->)\\w+");
+        if (x.get("node") == "Unary" && x.get("op") == "&" && at(p, "node") == "Assign" && same(at(p, "value"), e) && is_far(e.get("type")) && NEAR.fullmatch(cast_type(e))) {
+            const re::Match field = FIELD_OF.fullmatch(expr(x));
+            if (field && now->far.count(field.group(1))) {
+                make_far(e);
+                continue;
+            }
+        }
+        const bool global = x.get("node") == "Unary" && x.get("op") == "&" && !in_whole(x) && at(x, "x").get("node") == "Name" && !field_sym(at(x, "x")) && !own.count(name_of(at(x, "x")));
+        if (x.get("node") != "Name" && !(global && at(p, "node") == "Call")) continue;
+        const bool read = at(p, "node") == "Unary" && at(p, "op") == "*" && !py::truthy(p.get("postfix"));
+        if ((!read && (at(p, "node") != "Call" || same(at(p, "target"), e))) || !is_far(e.get("type")) || !is_far(at(e, "x").get("type"))) continue;
+        if (!NEAR.fullmatch(cast_type(e))) continue;
+        // (a global of the data segment is a number to the compiler, `(*(int2 *)0x1506)`, and a near number made far has segment 0)
+        const re::Match place = global ? RAM.fullmatch(name_of(at(x, "x"))) : re::Match();
+        const auto value = [&](const std::string& key) { const auto v = now->f.segment_values.find(key); return v != now->f.segment_values.end() && v->second == "codebreaker_ds()"; };
+        if (place && (value("0x" + place.group(1)) || value("0x" + place.group(1) + ":"))) {
+            const std::string t = pops(py::strip(cast_type(e).substr(0, cast_type(e).rfind('*'))) + " __far *");
+            rewrite(e, [t](const X& c) { return "(" + t + ")CONCAT22(codebreaker_ds(),(uint2)" + written(at(c, "x"), &c) + ")"; });
+        } else make_far(e);
+    }
+    const auto four_bytes = [](const X& t) {
+        const std::string kind = t.is_dict() ? py::str_of(t.get("kind")) : std::string();
+        return kind == "i32" || kind == "u32" || (kind == "class" && py::endswith(py::str_of(t.get("name")), "4"));
+    };
+    // A number of four bytes added to a far pointer goes into its segment too, as the original adds it (SETUPX's heap, 33:1C02: `add ax, [bp+6] / adc dx,
+    // [bp+8]`); the compiler adds to the offset alone. Of a pointer to bytes, whose sum is the number's own.
+    for (auto& np : nodes) {
+        const X& e = np.e;
+        if (at(e, "node") != "Binary" || e.get("op") != "+" || in_whole(e)) continue;
+        const X to = at(e, "left").get("type").get("kind") == "ptr" ? at(e, "left").get("type").get("to") : X();
+        if (!to.is_dict() || at(e, "right").get("node") == "Lit" || !four_bytes(at(e, "right").get("type"))) continue;
+        const std::string of = type_text(to);
+        if (of != "uint1" && of != "int1" && of != "xunknown1" && of != "char") continue;
+        rewrite(e, [of](const X& c) { return "((" + of + " __far *)((int4)(" + written(at(c, "left"), &c) + ") + " + written(at(c, "right"), &c) + "))"; });
+    }
     auto params = params_of(now->doc);
     for (auto& v : now->locals)
         if (!now->drop.count(loc_name(v))) params.push_back({loc_name(v), v.get("type")});
     std::set<std::string> names = far_decl_names(params);
     if (names.empty()) return;
     ParentMap parent = parents(nodes);
+    // The address of a field of a far pointer's record, kept in four bytes, is a far one: `xStack_c = (rec *)&param_1[1].f_8` had DS for its segment (35:1712).
+    for (auto& np : nodes) {
+        const X &e = np.e, &p = np.p;
+        if (at(e, "node") != "Cast" || in_whole(e) || !mark(e).empty() || at(p, "node") != "Assign" || py::truthy(p.get("op")) || !same(at(p, "value"), e)) continue;
+        if (!four_bytes(at(p, "target").get("type")) || !NEAR.fullmatch(type_text(e.get("type")))) continue;
+        X of = at(e, "x");
+        if (of.get("node") != "Unary" || of.get("op") != "&" || py::truthy(of.get("postfix"))) continue;
+        of = X(at(of, "x"));
+        while (of.get("node") == "Select" || of.get("node") == "Index" || of.get("node") == "Paren" || (of.get("node") == "Unary" && of.get("op") == "*" && !py::truthy(of.get("postfix")))) of = X(at(of, of.get("node") == "Select" ? "obj" : of.get("node") == "Index" ? "arr" : "x"));
+        if (of.get("node") == "Name" && !field_sym(of) && names.count(name_of(of)) != 0) make_far(e);
+    }
     for (auto& np : nodes) {
         const X& e = np.e;
         if (at(e, "node") != "Cast" || in_whole(e) || !mark(e).empty()) continue;
+        // (bytes on from one, its offset a number: `*(int2 *)((int2)puVar4 + 2)`, the second word of an entry in a table of the frame, was read through DS --
+        // SYSDETMG's 5:D0DC)
+        if (at(np.p, "node") == "Unary" && at(np.p, "op") == "*" && !py::truthy(np.p.get("postfix")) && NEAR.fullmatch(cast_type(e))) {
+            const auto inside = [](X x) {
+                while (x.get("node") == "Paren") {
+                    const X next = at(x, "x");
+                    x = next;
+                }
+                return x;
+            };
+            const X sum = inside(at(e, "x"));
+            const X number = sum.get("node") == "Binary" && (sum.get("op") == "+" || sum.get("op") == "-") && !in_whole(sum) ? inside(at(sum, "left")) : X();
+            // (or on from the pointer itself: `*(int2 *)(puVar8 + 0x16)`, its 4:C0F8)
+            if (number.get("node") == "Name" && !in_whole(number) && !field_sym(number) && names.count(name_of(number)) && at(sum, "right").get("type").get("kind") != "ptr") {
+                make_far(e);
+                continue;
+            }
+            const X base = number.get("node") == "Cast" && !in_whole(number) ? inside(at(number, "x")) : X();
+            const std::string as = base.get("node") == "Name" ? cast_type(number) : std::string();
+            if ((as == "int2" || as == "uint2") && !field_sym(base) && names.count(name_of(base))) {
+                const std::string t = pops(py::strip(cast_type(e).substr(0, cast_type(e).rfind('*'))) + " __far *"), op = " " + py::str_of(sum.get("op")) + " ";
+                const X from = base, by = at(sum, "right");
+                rewrite(e, [t, op, from, by](const X& c) { return "(" + t + ")((uint1 __far *)" + written(from, &c) + op + written(by, &c) + ")"; });
+                continue;
+            }
+        }
         if (NEAR.fullmatch(type_text(e.get("type"))) && !bracket(token(e), at(e, "x"), 1)) {
             Opt fn = first_name(at(e, "x"));
             if (!fn || !names.count(*fn)) continue;
             const std::string ty = cast_type(e);
-            const std::size_t last = ty.rfind('*');
-            if (ty.find('*') == last) now->marks[id(e)] = "_far";
-            else {   // (the last star is the far one: `int * __far *`)
-                const std::string t = ty.substr(0, last) + " __far *";
-                rewrite(e, [t](const X& c) { return "(" + pops(t) + ")" + written(at(c, "x"), &c); });
+            // (beside a near pointer it is the offset that is compared: made far, the near one has DS for its segment and the two are never equal -- SETUPX's
+            // 2:5CCE, `p = s; while (*p == ' ') p++; if (p != s) lstrcpy(s, p);`)
+            static const std::set<std::string> COMPARES = {"==", "!=", "<", ">", "<=", ">="};
+            const X above = parent_of(parent, e);
+            if (!above.is_none() && above.get("node") == "Binary" && COMPARES.count(py::str_of(above.get("op")))) {
+                const X other = id(at(above, "left")) == id(e) ? at(above, "right") : at(above, "left");
+                const X ot = other.get("node") == "Name" ? other.get("type") : X();
+                // (or a number's: SETUPX's 32:0598 asks whether its pointer is FFFF:FFFF a word at a time, `(int2 *)param_1 != (int2 *)0xffff`)
+                const bool number = other.get("node") == "Cast" && !in_whole(other) && at(other, "x").get("node") == "Lit" && other.get("type").get("kind") == "ptr" &&
+                                    !is_far(other.get("type")) && !is_far(e.get("type"));
+                // (... or a word made a pointer: SYSDETMG's 2:5D1E, `(void *)a5 == (void *)*(int2 *)0x13a4`, each half beside its global)
+                const X made = other.get("node") == "Cast" && !in_whole(other) && other.get("type").get("kind") == "ptr" && !is_far(other.get("type")) ? at(other, "x").get("type") : X();
+                const std::string made_kind = made.is_dict() ? py::str_of(made.get("kind")) : std::string();
+                const bool word = made_kind == "i16" || made_kind == "u16" || (made_kind == "class" && py::endswith(py::str_of(made.get("name")), "2"));
+                if (number || word || (py::truthy(ot) && ot.get("kind") == "ptr" && !names.count(name_of(other)) && !field_sym(other))) {
+                    rewrite(e, [ty](const X& c) { return "(" + pops(ty) + ")(int2)" + written(at(c, "x"), &c); });
+                    continue;
+                }
             }
+            make_far(e);
         }
     }
     for (auto& np : nodes) {
@@ -1428,7 +1720,7 @@ void p_far_casts(Nodes& nodes, const std::set<std::string>&) {
 }
 
 void p_stack_arguments(Nodes& nodes, const std::set<std::string>&) {
-    static const re::Regex IN("in_stack_([0-9a-f]{8})"), PIECE("_?([a-z]+)Stack([0-9a-f]{4})");
+    static const re::Regex IN("in_stack_([0-9a-f]{8})"), PIECE("_?([a-z]+)Stack([0-9a-f]{4})"), ARGUMENT("[a-z]+Stack([0-9a-f]{4})");
     std::map<std::string, std::pair<std::string, int64_t>> places;
     for (auto& v : now->locals) {
         std::string n = loc_name(v);
@@ -1436,6 +1728,12 @@ void p_stack_arguments(Nodes& nodes, const std::set<std::string>&) {
         if (m && !now->drop.count(n) && py::int_parse(m.group(1), 16) < 0x10000 && type_stack(v.get("type")).mods.empty() &&
             !places.count(n)) {
             places[n] = {type_text(v.get("type")), py::int_parse(m.group(1), 16)};
+            now->drop.insert(n);
+        }
+        // (`iStack0008`: a word of an argument the function reads by halves -- NETDI's 16:03FC tests a far pointer's two words, and has it whole besides)
+        re::Match a = m ? re::Match() : ARGUMENT.fullmatch(n);
+        if (a && now->sixteen && !now->drop.count(n) && !places.count(n) && type_stack(v.get("type")).mods.empty() && !type_text(v.get("type")).ends_with("]")) {
+            places[n] = {type_text(v.get("type")), py::int_parse(a.group(1), 16)};
             now->drop.insert(n);
         }
     }
@@ -1456,11 +1754,45 @@ void p_stack_arguments(Nodes& nodes, const std::set<std::string>&) {
         }
         re::Match m = PIECE.fullmatch(n);
         if (m && !declared.count(n)) {
+            // (`_pxStack0006`: the far pointer whole, not its offset -- NETDI's 16:03FC writes through it)
+            if (now->sixteen && n[0] == '_' && py::truthy(e.get("type")) && e.get("type").get("kind") == "ptr" && py::truthy(e.get("type").get("to"))) {
+                const std::string whole = type_text(e.get("type").get("to")) + " __far *";
+                const int64_t place = py::int_parse(m.group(2), 16);
+                rewrite(e, [whole, place](const X&) { return "codebreaker_stack(" + whole + ", 0x" + pyx(place) + ")"; });
+                continue;
+            }
             char c = m.group(1)[0];
             std::string ty = c == 'u' ? "uint2" : c == 'i' ? "int2" : c == 'c' ? "char" : c == 'b' ? "uint1" : c == 'x' ? "xunknown2" : "uint2";
             int64_t o = py::int_parse(m.group(2), 16);
             rewrite(e, [ty, o](const X&) { return "codebreaker_stack(" + ty + ", 0x" + pyx(o) + ")"; });
         }
+    }
+}
+
+// The ones that hold pointers, near or far, as the passes since have declared them: `int2 __far *in_stack_0000000a` is codebreaker_stack(int2 __far *, 0xa)
+// (NETDI's 50:03F2 stores through it, and 45:0382 reads a record through the near one at 4).
+static void p_stack_pointer_arguments(Nodes& nodes, const std::set<std::string>&) {
+    static const re::Regex IN("(?:in_stack_0000|[a-z]+Stack)([0-9a-f]{4})"), POINTER("([\\w ]+?(?: __far)? \\*(?: ?\\*)*)");
+    if (!now->sixteen) return;
+    std::set<std::string> moved;
+    for (auto& v : now->locals) {
+        const std::string n = loc_name(v);
+        const re::Match m = IN.fullmatch(n);
+        if (!m || now->drop.count(n) || now->ren.count(n)) continue;
+        const std::string d = decl_now(v);
+        if (d.size() <= n.size() || !d.ends_with(n)) continue;
+        const std::string type = py::strip(d.substr(0, d.size() - n.size()));
+        if (!POINTER.fullmatch(type)) continue;
+        const int64_t place = py::int_parse(m.group(1), 16);
+        now->ren[n] = [type, place]() { return "codebreaker_stack(" + type + ", 0x" + pyx(place) + ")"; };
+        now->drop.insert(n);
+        moved.insert(n);
+    }
+    if (moved.empty()) return;
+    now->mut++;
+    for (auto& np : nodes) {
+        const X& e = np.e;
+        if (at(e, "node") == "Name" && !field_sym(e) && !in_whole(e) && moved.count(name_of(e))) rewrite(e, [n = name_of(e)](const X&) { return local_text(n); });
     }
 }
 
@@ -1557,16 +1889,20 @@ void p_far_locals(Nodes& nodes, const std::set<std::string>&) {
         for (const char* w : {"xunknown4", "uint4", "int4", "undefined4"})
             if (d && *d == std::string(w) + " " + n) wide = true;
         if (!wide) continue;
-        bool through = false;
+        bool through = false, fields = false;
         for (size_t k : named(n)) {
             const X& e = shown[k].e;
-            if (bare_name(e, n) && unary_parent(e, parent, "*") && !arrow_of(parent_of(parent, e), parent)) {
+            if (!bare_name(e, n) || !unary_parent(e, parent, "*")) continue;
+            if (arrow_of(parent_of(parent, e), parent)) fields = true;
+            else {
                 through = true;
                 break;
             }
         }
-        if (!through) continue;
+        if (!through && !fields) continue;
         auto found = sets_of(n, false);
+        // (a structure's fields, `xStack_12->f_0`, where a cast says which one: SYSDETMG's 2:31B8 keeps the far address of its list's head in four bytes)
+        if (!through && found.empty()) continue;
         decls[n] = (found.empty() ? std::string("xunknown1") : found[0].second) + " __far *" + n;
         far_casts(found);
     }
@@ -1610,7 +1946,7 @@ void p_far_locals(Nodes& nodes, const std::set<std::string>&) {
         if (!assigned)
             for (size_t k : named(n))
                 if (bare_name(shown[k].e, n))
-                    rewrite(shown[k].e, [to, whole](const X&) { return "((" + pops(to + " *") + ")(uint2)(uint4)" + whole + ")"; });
+                    rewrite(shown[k].e, [to, whole](const X&) { return "((" + pops(to + " *") + ")(uint2)(uint4)" + local_text(whole) + ")"; });
     }
     std::map<std::string, std::string> types;
     for (auto& v : locs) {
@@ -1629,24 +1965,57 @@ void p_far_locals(Nodes& nodes, const std::set<std::string>&) {
         if (bare_name(left) && bare_name(right) && types.count(name_of(left)) && types.count(name_of(right)) &&
             types[name_of(left)] != types[name_of(right)]) {
             std::string t = types[name_of(left)];
-            rewrite(right, [t](const X& x) { return "(" + t + ")" + name_of(x); });
+            rewrite(right, [t](const X& x) { return "(" + t + ")" + local_text(name_of(x)); });   // (it may be moved into another: NETDI's 13:0A14)
         }
     }
 }
 
 void p_callee_pops(Nodes& nodes, const std::set<std::string>&) {
+    // A function's address kept in a pointer to any function: C has no conversion between functions of different types without a cast (SETUPX's 22:447C)
+    if (now->sixteen)
+        for (auto& np : nodes) {
+            const X& e = np.e;
+            if (at(e, "node") != "Assign" || py::truthy(e.get("op")) || in_whole(e)) continue;
+            const X target = strip_paren(at(e, "target")), value = strip_paren(at(e, "value"));
+            // (a segment's first function named for the segment, `param_2 = sub_54_0000` in NETDI's 38:078A, is no function to the decompiler)
+            static const re::Regex OWN("sub_\\d+_[0-9A-F]{4}");
+            if (value.get("node") != "Name" || in_whole(value) ||
+                (dict_or_empty(value.get("sym")).get("kind") != "function" && !(OWN.fullmatch(name_of(value)) && target.get("node") == "Name"))) continue;
+            const bool far = target.get("node") == "Name" && now->far.count(name_of(target)) != 0;
+            if (!py::truthy(target.get("type")) || !py::startswith(type_text(target.get("type"), "", far), "code ")) continue;
+            rewrite(value, [t = type_text(target.get("type"), "", far)](const X& v) { return "(" + t + ")" + name_of(v); });
+        }
     if (now->f.callee_pops) now->pops = true;
+    // The module declares its own pointers to functions, `(*(code __far * *)0xb820)`, as `code` for every function: stored to, a value has that type, and called
+    // through (or kept in a local), it is one whose callee removes its arguments (SETUPX's 9:0120 did not compile).
+    if (now->pops) {
+        std::set<std::string> own;
+        for (auto& v : now->locals) own.insert(loc_name(v));
+        for (auto& p : stmts(now->doc.get("params")))
+            if (p.is_dict() && p.get("sym").is_dict()) own.insert(py::str_of(p.get("sym").get("name")));
+        const auto pointer = [](const X& x) { return py::truthy(x.get("type")) && py::startswith(type_text(x.get("type")), "code "); };
+        const auto global = [&](const X& x) { return x.get("node") == "Name" && !in_whole(x) && !field_sym(x) && !own.count(name_of(x)) && name_of(x).find("Ram") != std::string::npos && pointer(x); };
+        for (auto& np : nodes) {
+            const X& e = np.e;
+            if (at(e, "node") == "Assign" && !py::truthy(e.get("op")) && !in_whole(e)) {
+                const X target = strip_paren(at(e, "target")), value = strip_paren(at(e, "value"));
+                if (global(target) && value.get("node") == "Cast" && !in_whole(value) && pointer(value))
+                    rewrite(value, [](const X& c) { return "(" + cast_type(c) + ")" + written(at(c, "x"), &c); });
+                else if (!global(target) && global(value) && pointer(target)) rewrite(value, [](const X& x) { return "(code_callee_pops __far *)" + name_of(x); });
+            } else if (at(e, "node") == "Call" && !in_whole(e) && !long_result(e)) {
+                const X fn = strip_paren(dict_or_empty(e.get("target")));
+                if (fn.get("node") != "Unary" || fn.get("op") != "*" || in_whole(fn) || !global(strip_paren(at(fn, "x")))) continue;
+                rewrite(fn, [](const X& c) { return "(*(code_callee_pops __far *)" + name_of(strip_paren(at(c, "x"))) + ")"; });
+            }
+        }
+    }
     // A call through a pointer whose result is four bytes (a long, a far pointer: DX:AX): `code` returns an int, and the result's upper half was
     // whatever the conversion made of AX -- SUWIN's 2:8098 keeps the handle a function from GetProcAddress gives it as a long. The pointer is taken
     // for one to a function that returns a long.
     for (auto& np : nodes) {
         const X& e = np.e;
         if (at(e, "node") != "Call" || in_whole(e)) continue;
-        const X ty = e.get("type");
-        if (!py::truthy(ty)) continue;
-        const X kind = ty.get("kind");
-        const bool wide = kind == "i32" || kind == "u32" || (kind == "ptr" && ty.get("space") == "far") ||
-                          (kind == "class" && (ty.get("name") == "xunknown4" || ty.get("name") == "undefined4"));
+        const bool wide = long_result(e);
         X fn = strip_paren(dict_or_empty(e.get("target")));
         if (!wide || fn.get("node") != "Unary" || fn.get("op") != "*" || py::truthy(fn.get("postfix")) || in_whole(fn)) continue;
         rewrite(fn, [](const X& c) {
@@ -1792,39 +2161,64 @@ void p_caller_frame_slots(Nodes& nodes, const std::set<std::string>&) {
 }
 
 void p_selector_imports(Nodes& nodes, const std::set<std::string>&) {
-    static const re::Regex SV("0x[dD]0[0-9a-fA-F]{2}"), FAR("0x([dD]0[0-9a-fA-F]{2})([0-9a-fA-F]{4})");
+    static const re::Regex BELOW("-(0x2[fF][0-9a-fA-F]{2}|0x3000)"), SV("0x[dD]0[0-9a-fA-F]{2}"), FAR("0x([dD]0[0-9a-fA-F]{2})([0-9a-fA-F]{4})"), WIDE("-0x[0-9a-fA-F]{8}");
     const std::map<std::int64_t, std::pair<std::string, std::string>>& values = now->f.selector_values;
     if (values.empty()) return;
     IdSet seen = seen_now();
     std::map<std::string, std::string>& used = now->out.selector_imports ? *now->out.selector_imports : now->out.selector_imports.emplace();
     for (auto& np : nodes) {
         const X& e = np.e;
-        if (at(e, "node") != "Lit" || !seen.count(id(e)) || in_whole(e)) continue;
-        std::string spelled = lit(e);
+        // (a signed argument is given it as the negative number it reads as: __F000H, 0xD001, is -0x2fff in SYSDETMG's 4:3924; the first of them, 0xD000, is
+        // -0x3000: the segment NETDI's 36:03D4 hands VcpOpen)
+        const bool minus = at(e, "node") == "Unary" && e.get("op") == "-" && !py::truthy(e.get("postfix")) && at(e, "x").get("node") == "Lit";
+        if ((at(e, "node") != "Lit" && !minus) || !seen.count(id(e)) || in_whole(e)) continue;
+        std::string spelled = minus ? "-" + lit(at(e, "x")) : lit(e);
+        if (const re::Match below = BELOW.fullmatch(spelled)) spelled = std::format("0x{:x}", 0x10000 - py::int_parse(below.group(1), 16));
+        // (two of them as one long: SETUPX's 2:8348 sets a far pointer to __B000H's and __0040H's words, 0xD003D001, as the number -0x2ffc2fff)
+        if (WIDE.fullmatch(spelled)) spelled = std::format("0x{:08x}", 0x100000000 - py::int_parse(spelled.substr(1), 16));
         const re::Match far = FAR.fullmatch(spelled);   // (a far pointer's whole value: SYSDETMG 4:51A8 starts at __F000H:0000)
         const auto iv = far ? values.find(py::int_parse("0x" + far.group(1), 16)) : SV.fullmatch(spelled) ? values.find(py::int_parse(spelled, 16)) : values.end();
         if (iv != values.end()) {
             const auto& [imp, how] = iv->second;
             used[imp] = how;
             std::string s = std::string(how == "segment" ? "FP_SEG" : "FP_OFF") + "(&" + imp + ")";
-            if (far) s = "CONCAT22(" + s + ",0x" + far.group(2) + ")";
+            if (far) {
+                const auto low = values.find(py::int_parse("0x" + far.group(2), 16));
+                std::string offset = "0x" + far.group(2);
+                if (low != values.end()) {
+                    used[low->second.first] = low->second.second;
+                    offset = std::string(low->second.second == "segment" ? "FP_SEG" : "FP_OFF") + "(&" + low->second.first + ")";
+                }
+                s = "CONCAT22(" + s + "," + offset + ")";
+            }
             rewrite(e, [s](const X&) { return s; });
         }
     }
 }
 
 void p_segment_values(Nodes& nodes, const std::set<std::string>&) {
-    static const re::Regex FO("(-?)0x([0-9a-f]+)");
+    static const re::Regex FO("(-?)0x([0-9a-f]+)"), FAR("0x([0-9a-fA-F]{4})([0-9a-fA-F]{4})");
     const std::map<std::string, std::string>& values = now->f.segment_values;
     if (values.empty()) return;
     IdSet seen = seen_now();
     for (auto& np : nodes) {
         const X& e = np.e;
-        const auto v = at(e, "node") == "Lit" && seen.count(id(e)) && !in_whole(e) ? values.find(lit(e)) : values.end();
-        if (v != values.end()) {
+        if (at(e, "node") != "Lit" || !seen.count(id(e)) || in_whole(e)) continue;
+        const std::string spelled = lit(e);
+        if (const auto v = values.find(spelled); v != values.end()) {
             std::string s = v->second;
             rewrite(e, [s](const X&) { return s; });
+            continue;
         }
+        // A far address as one number, its segment the high word: the segment's value and the offset (NETDI's 5:0000 passed 0x11a803ea, a text of
+        // segment 54 -- the made-up selector itself, which is nothing's at run time). "0x11c0:" is a segment known in this shape only.
+        const re::Match far = FAR.fullmatch(spelled);
+        if (!far) continue;
+        auto high = values.find("0x" + far.group(1));
+        if (high == values.end()) high = values.find("0x" + far.group(1) + ":");
+        if (high == values.end()) continue;
+        const std::string s = "CONCAT22(" + high->second + ",0x" + far.group(2) + ")";
+        rewrite(e, [s](const X&) { return s; });
     }
     const std::map<std::string, std::int64_t>& by_expr = now->f.segment_of;
     const std::map<std::pair<std::int64_t, std::int64_t>, std::string>& places = now->f.segment_places;
@@ -1909,6 +2303,20 @@ std::string x_written(const X& e, const X* under) { return written(e, under); }
 bool x_near_number(const std::string& inner) { return near_number(inner); }
 std::string x_shape(const X& e) { return shape(e); }
 
+// The callee of a call that passes `count` arguments. The function itself, called with another number than its own heading lists (the same words, a far
+// pointer in one and its halves in the other), is called through a pointer: after its definition the compiler counts (SETUPX's 33:0740).
+std::string x_callee_of(const std::string& name, size_t count) {
+    if (!now->sixteen || !py::truthy(now->doc.get("name")) || py::str_of(now->doc.get("name")) != name || now->f.register_callees.count(name)) return name;
+    const size_t own = stmts(now->doc.get("params")).size();
+    if (own == 0 || own == count) return name;
+    const Heading h = heading(now->doc);
+    std::string words;
+    for (const Strs* list : {&h.mods, &h.words})
+        for (const std::string& w : *list)
+            if (w != "__export" && w != "__loadds") words += w + " ";
+    return "((" + h.result + " (" + words + "*)())" + name + ")";
+}
+
 void run_passes(Nodes& nodes, const std::set<std::string>& arrays) {
     using P = void (*)(Nodes&, const std::set<std::string>&);
     static const std::vector<std::pair<const char*, P>> passes{
@@ -1949,7 +2357,8 @@ void run_passes(Nodes& nodes, const std::set<std::string>& arrays) {
         {"same_cast", p_same_cast},
         {"fit_calls", p_fit_calls},
         {"struct_fields", p_struct_fields},
-        {"homed_arguments", p_homed_arguments}};
+        {"homed_arguments", p_homed_arguments},
+        {"stack_arguments", p_stack_pointer_arguments}};
     for (auto& np : passes)
         if (now->has(np.first)) np.second(nodes, arrays);
 }

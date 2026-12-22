@@ -50,6 +50,7 @@ Built ModuleBuilder::build(std::string_view module, const BuildOptions& options)
     const std::shared_ptr<decompile::c_text::Module16>& m16 = prepared.win16;
     const std::shared_ptr<decompile::c_text::Compilable32>& m32 = prepared.win32;
     if (*b.kind == "ne" ? !m16 : !m32) throw UsageError(std::format("{}: the module was not made ready for a build", b.name));
+    if (m16) written_late(*m16);
     if (m16 && !gated && !env::flag("CB_NO_GATE")) {
         // every C function's verdict already known (kept by the gate): the ones that differ go to assembly now, and the module is built once instead of twice
         if (auto known = gate_known(path, *m16)) {
@@ -125,6 +126,13 @@ Built ModuleBuilder::build(std::string_view module, const BuildOptions& options)
                 const std::string kept = text::join(std::vector<std::string>(all.begin(), all.end()), "\n");
                 s.cache->put("gate16_set", base::cache::key({fs::read_file(path), m16->made.header()}),
                              ByteView(reinterpret_cast<const std::uint8_t*>(kept.data()), kept.size()));
+            }
+            const std::vector<std::string> late = load_late(*m16, differ);
+            if (!late.empty()) {   // (built and run once more, with the ones that differ for good as assembly)
+                say(log, std::format("{}: {} only fault: their far pointers loaded where they are used", b.name, late.size()));
+                OrderedMap<std::string, std::string> merged = gated ? *gated : OrderedMap<std::string, std::string>();
+                for (const auto& [name, why] : differ) merged.insert_or_assign(name, why);
+                return again(std::move(merged), true);
             }
             if (!differ.empty()) {
                 say(log, std::format("{}: {} do not do what the original does: rebuilt from their instructions", b.name, differ.size()));

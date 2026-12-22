@@ -233,28 +233,34 @@ bool ax_only_handed_back(std::string_view body) {
     return any;
 }
 
+// {(segment, where its far address is stored): the place in this module that address is} -- from the fix-ups: in the file a far call holds the
+// loader's chain (where the next one of the same target is), not where it goes.
+static std::map<std::pair<std::uint32_t, std::uint32_t>, std::pair<std::uint32_t, std::uint32_t>> far_places(const formats::ne::Module& ne) {
+    std::map<std::pair<std::uint32_t, std::uint32_t>, std::pair<std::uint32_t, std::uint32_t>> out;
+    for (const formats::ne::Segment& s : ne.segments())
+        for (const formats::ne::InternalPlace& p : ne.internal_places(s))
+            if (p.source != 5) out[{s.index, p.site}] = {p.segment, p.offset};
+    return out;
+}
+
 // Functions whose C cannot say what the original passes or returns in a register.
 //  - It sets a register just before calling one that reads that register as it comes in (USER's CallMsgFilter, sub_1_80CD: `mov bx, 6` /
 //    `mov bx, -1`, then the hook caller sub_1_800A, which takes the hook type in BX; the C passed no BX, the caller looked up a hook record
 //    at 1 and jumped to a selector D400 -- a GP on Setup's License page).
 //  - It returns a word, but the original sets DX just before it returns: a DX:AX result (sub_1_81C8 returns es:[38h]:1Eh, the C 1Eh alone).
-std::map<std::string, std::string> registers_c_cannot_carry(const formats::ne::Module& ne, const Segments& segs, const Places& at,
+std::map<std::string, std::string> registers_c_cannot_carry(const formats::ne::Module& ne, const Segments& segs, const Places& at, const std::set<std::string>& unread,
                                                             const std::map<std::string, std::string>& texts) {
     static const Regex register_in(R"(\b(?:in|unaff)_(AL|AH|AX|BL|BH|BX|CL|CH|CX|DL|DH|DX|SI|DI)\b)");
     static const Regex wide_result(R"(\b(?:int4|uint4|xunknown4|undefined4)\b|__far\s*\*)");
     static const Regex reads_es(R"(\bes\b)");
     static const Regex es_first(R"(\s*es\s*,)");
     std::map<std::uint32_t, std::vector<std::uint32_t>> starts;                    // segment -> offsets
-    struct Taker {
-        std::uint32_t segment;
-        std::string name;
-        std::set<std::string> registers;
-    };
-    std::map<std::uint32_t, std::vector<Taker>> takes;                              // offset -> who takes registers in there
-    std::map<std::uint32_t, std::vector<std::pair<std::uint32_t, std::string>>> by_offset;   // offset -> [(segment, name)]
+    std::map<std::string, std::set<std::string>> takes;                              // who takes registers in -> which
+    std::map<std::pair<std::uint32_t, std::uint32_t>, std::string> by_place;         // (segment, offset) -> name
+    const auto far = far_places(ne);
     for (const auto& [place, name] : at) {
         starts[place.seg].push_back(place.off);
-        by_offset[place.off].emplace_back(place.seg, name);
+        by_place[{place.seg, place.off}] = name;
         std::set<std::string> regs;
         const auto text = texts.find(name);
         const std::string_view body = text == texts.end() ? std::string_view() : after_brace(text->second);
@@ -263,7 +269,7 @@ std::map<std::string, std::string> registers_c_cannot_carry(const formats::ne::M
             if (!((whole == "a" || whole == "d") && ax_only_handed_back(body))) regs.insert(whole);   // ("a", "d": AX, DX by the whole register)
             return true;
         });
-        if (!regs.empty()) takes[place.off].push_back({place.seg, name, regs});
+        if (!regs.empty()) takes[name] = regs;
     }
     for (auto& [seg, offsets] : starts) std::sort(offsets.begin(), offsets.end());
     std::map<std::uint32_t, Bytes> images;
@@ -340,36 +346,33 @@ std::map<std::string, std::string> registers_c_cannot_carry(const formats::ne::M
             const desc::Insn& i = ins[k];
             const std::size_t first_prev = k >= 4 ? k - 4 : 0;   // ins[max(0, k - 4):k]
             if (i.mn == "call" || i.mn == "lcall") {
-                const std::string_view last = text::trim(std::string_view(i.op_str).substr(i.op_str.rfind(',') == std::string::npos ? 0 : i.op_str.rfind(',') + 1));
-                const std::optional<std::int64_t> parsed = text::parse_int<std::int64_t>(last, 0);
-                if (!parsed) continue;
-                const std::uint32_t target = static_cast<std::uint32_t>(*parsed);
-                const auto bo = by_offset.find(target);
-                if (bo != by_offset.end()) {
-                    for (const auto& [callee_seg, callee] : bo->second) {
-                        if (!(i.mn == "call" && callee_seg != sg) && callee != n) {
-                            calls_of[callee].insert(n);
-                            if (loads_own_ds_before(ins, k, own_loads)) own_ds_ready.emplace(callee, n);
-                        }
-                    }
+                if (i.operands.empty() || i.operands[0].kind != desc::OperandKind::Immediate) continue;
+                std::pair<std::uint32_t, std::uint32_t> target{sg, static_cast<std::uint32_t>(i.operands[0].imm & 0xFFFF)};
+                if (i.mn == "lcall") {   // (matched by the offset in the file alone, NETDI's far calls were taken for calls of 2:0000)
+                    const auto goes = far.find({sg, static_cast<std::uint32_t>(i.address + 1)});
+                    if (goes == far.end()) continue;   // another module's function
+                    target = goes->second;
                 }
-                if (const auto tk = takes.find(target); tk != takes.end()) {
-                    for (const Taker& t : tk->second) {
-                        if ((i.mn == "call" && t.segment != sg) || t.name == n) continue;
+                const auto bo = by_place.find(target);
+                if (bo != by_place.end() && bo->second != n) {
+                    const std::string& callee = bo->second;
+                    calls_of[callee].insert(n);
+                    if (loads_own_ds_before(ins, k, own_loads)) own_ds_ready.emplace(callee, n);
+                    if (const auto tk = takes.find(callee); tk != takes.end()) {
                         // (by the whole register: SUWIN's 7:0056 `mov ax, es:[si]` / `call 0`, and 7:0000 compares AL with the character
                         // looked for -- the C passed no AL, found no dot, and Setup set MSDOS.SYS aside as WINBOOT.---: Windows never started)
                         const desc::Insn* last_set = nullptr;
                         for (std::size_t pi = k - first_prev > 3 ? k - 3 : first_prev; pi < k; ++pi) {
                             const desc::Insn& p = ins[pi];
                             const auto w = whole_register().find(first_operand(p.op_str));
-                            if (w != whole_register().end() && t.registers.contains(w->second) &&
+                            if (w != whole_register().end() && tk->second.contains(w->second) &&
                                 (p.mn == "mov" || p.mn == "xor" || p.mn == "sub" || p.mn == "lea" || p.mn == "les" || p.mn == "lds" ||
                                  p.mn == "add" || p.mn == "or"))
                                 last_set = &p;
                         }
                         if (last_set != nullptr) {
                             setdefault(n, std::format("it passes {} to {} in a register ({:04x})", text::upper(first_operand(last_set->op_str)),
-                                                      t.name, i.address));
+                                                      callee, i.address));
                         }
                     }
                 }
@@ -377,31 +380,27 @@ std::map<std::string, std::string> registers_c_cannot_carry(const formats::ne::M
                 // ... and the caller branches on the flags the callee leaves: a result no C returns, and a test no C can write (USER's
                 // sub_1_222B: `or ax, ax; ret`, its callers `call 222B; je` -- the C returned nothing, its callers tested AX left from elsewhere)
                 if (next != nullptr && !next->mn.empty() && next->mn[0] == 'j' && next->mn != "jmp" && next->mn != "jcxz" && next->mn != "jecxz" &&
-                    bo != by_offset.end()) {
-                    for (const auto& [callee_seg, callee] : bo->second) {
-                        if (!(i.mn == "call" && callee_seg != sg) && callee != n) {
-                            setdefault(callee, std::format("it returns in the flags ({} branches on them, {:04x})", n, next->address));
-                            setdefault(n, std::format("it branches on the flags {} leaves ({:04x})", callee, next->address));
-                        }
-                    }
+                    bo != by_place.end() && bo->second != n) {
+                    setdefault(bo->second, std::format("it returns in the flags ({} branches on them, {:04x})", n, next->address));
+                    setdefault(n, std::format("it branches on the flags {} leaves ({:04x})", bo->second, next->address));
                 }
                 // ... and the caller reads ES the callee left: an ES result no C returns (USER's sub_1_281C leaves ES = the task's queue, and
                 // its caller clears a flag at es:[30h]; the C left ES at another segment, the flag stayed set and Setup sat idle on its Options page)
                 if (next != nullptr && reads_es.test(next->op_str) && !es_first.match(next->op_str) && next->mn != "les" && next->mn != "pop" &&
-                    bo != by_offset.end()) {
-                    for (const auto& [callee_seg, callee] : bo->second) {
-                        if (!(i.mn == "call" && callee_seg != sg) && callee != n)
-                            setdefault(callee, std::format("its callers read the ES it returns ({}, {:04x})", n, next->address));
-                    }
+                    bo != by_place.end() && bo->second != n) {
+                    setdefault(bo->second, std::format("its callers read the ES it returns ({}, {:04x})", n, next->address));
                 }
             } else if ((i.mn == "ret" || i.mn == "retf") && !wide) {
                 bool dx = false;
                 for (std::size_t pi = first_prev; pi < k; ++pi) {
                     const desc::Insn& p = ins[pi];
+                    // (set for a call, or on a way that jumps elsewhere before the return: no result -- NETDI's 35:0446 `mov dx, 8 / call / xor ax, ax /
+                    // leave / ret`, SETUPX's 36:06A4 `mov dx, es:[bx+0Ah] / jmp back / mov sp, bp`)
+                    if (p.mn == "call" || p.mn == "lcall" || p.mn == "jmp") dx = false;
                     if (((p.mn == "mov" || p.mn == "xor" || p.mn == "sub" || p.mn == "les" || p.mn == "lds") && p.op_str.starts_with("dx,")) || p.mn == "cwd")
                         dx = true;
                 }
-                if (dx) setdefault(n, std::format("it returns DX:AX where its C returns a word ({:04x})", i.address));
+                if (dx && !unread.contains(n)) setdefault(n, std::format("it returns DX:AX where its C returns a word ({:04x})", i.address));
             }
         }
     }
@@ -416,64 +415,6 @@ std::map<std::string, std::string> registers_c_cannot_carry(const formats::ne::M
         for (const std::string& caller : it->second) {
             if (excuse_own_ds && leaving_own.contains(callee) && own_ds_ready.contains({callee, caller})) continue;
             setdefault(caller, "it calls " + callee + ", which leaves DS changed");
-        }
-    }
-    return out;
-}
-
-std::set<std::string> near_pointer_tables(const formats::ne::Module& ne, const Places& at) {
-    const std::uint32_t auto_seg = ne.header().autodata_segment;
-    std::map<std::uint32_t, formats::ne::Segment> segs;
-    for (const formats::ne::Segment& s : ne.segments()) segs[s.index] = s;
-    const auto auto_it = segs.find(auto_seg);
-    if (auto_seg == 0 || auto_it == segs.end() || auto_it->second.file_offset == 0) return {};
-    const ByteView file = ne.data();
-    const auto slice = [&](const formats::ne::Segment& s) {
-        const std::size_t from = std::min<std::size_t>(s.file_offset, file.size());
-        return file.subspan(from, std::min<std::size_t>(s.length, file.size() - from));
-    };
-    const ByteView data = slice(auto_it->second);
-    std::map<std::uint32_t, std::map<std::uint32_t, std::string>> starts;   // segment -> {offset: name}
-    for (const auto& [place, name] : at) starts[place.seg][place.off] = name;
-    static const std::set<std::string, std::less<>> address_registers = {"bx", "si", "di", "ax", "cx", "dx"};
-    std::set<std::string> out;
-    for (const auto& [sg, names] : starts) {
-        const auto seg = segs.find(sg);
-        if (seg == segs.end() || seg->second.file_offset == 0 || names.size() < 2) continue;
-        bool indirect = false;
-        std::set<std::int64_t> immediates;
-        for (const desc::Insn& i : desc::decode16(slice(seg->second), 0, false)) {
-            if ((i.mn == "call" || i.mn == "jmp") && i.op_str.starts_with("word ptr [")) indirect = true;
-            if (i.mn == "mov") {
-                // exactly one ", 0x" and a register first: `mov di, 0x776`
-                const std::size_t first = i.op_str.find(", 0x");
-                if (first != std::string::npos && i.op_str.find(", 0x", first + 1) == std::string::npos &&
-                    address_registers.contains(i.op_str.substr(0, 2))) {
-                    const std::size_t comma = i.op_str.find(", ");
-                    if (const auto value = text::parse_int<std::int64_t>(i.op_str.substr(comma + 2, i.op_str.find(", ", comma + 2) - (comma + 2)), 16))
-                        immediates.insert(*value);
-                }
-            }
-        }
-        if (!indirect) continue;
-        for (std::size_t align : {0u, 1u}) {
-            std::vector<std::pair<std::size_t, std::string>> run;
-            const auto flush = [&] {
-                if (run.size() >= 3 || (run.size() >= 2 && immediates.contains(static_cast<std::int64_t>(run[0].first)))) {
-                    for (const auto& r : run) out.insert(r.second);
-                }
-                run.clear();
-            };
-            for (std::size_t p = align; p + 1 < data.size(); p += 2) {
-                const std::uint32_t w = static_cast<std::uint32_t>(data[p]) | static_cast<std::uint32_t>(data[p + 1]) << 8;
-                const auto name = names.find(w);
-                if (w != 0 && name != names.end()) {
-                    run.emplace_back(p, name->second);
-                    continue;
-                }
-                flush();
-            }
-            flush();
         }
     }
     return out;

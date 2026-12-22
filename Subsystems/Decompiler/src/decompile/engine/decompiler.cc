@@ -1649,6 +1649,16 @@ class PrintL2 : public PrintC {
     std::ostringstream lb;
     lb << (bb->isJoined() ? "joined_" : bb->isDuplicated() ? "dup_" : "code_") << addr.getShortcut();
     addr.printRaw(lb);
+    if (bb->getType() == FlowBlock::t_basic) {   // (the copies of a region begin at one address, and a function has one label of a name: as PrintC::emitLabel's)
+        const BlockGraph& blocks = static_cast<const BlockBasic*>(bb)->getFuncdata()->getBasicBlocks();
+        int before = 0;
+        for (int4 n = 0; n < blocks.getSize(); ++n) {
+            const BlockBasic* other = static_cast<const BlockBasic*>(blocks.getBlock(n));
+            if (other == bb) break;
+            if (other->isJoined() == bb->isJoined() && other->isDuplicated() == bb->isDuplicated() && other->getEntryAddr() == addr) ++before;
+        }
+        if (before != 0) lb << '_' << std::dec << before;
+    }
     return lb.str();
   }
   void add(const std::string& stmt) { lists_.back().push_back({stmt, "", false}); }
@@ -2415,19 +2425,44 @@ std::string recoverStructs(Machine& m, Funcdata* fd, const Fact& f, bool seg16, 
     pieces.name = f.name;
     pieces.outtype = fp.getOutputType();
     pieces.firstVarArgSlot = fp.isDotdotdot() ? fp.numParams() - (int4)far_pairs.size() : -1;
+    // (in storage of its own each parameter stays where it was, typed anew, a joined pointer where its offset was: the model's own places
+    // gave NETDI's 47:00D6, BX and four words with a pointer in the first two, its last stack word as BX)
+    std::vector<ParameterPieces> custom;
+    auto keep_place = [&](const Address& at) {
+      ParameterPieces place;
+      place.addr = at;
+      place.type = pieces.intypes.back();
+      place.flags = 0;
+      custom.push_back(place);
+    };
     for (int4 i = 0; i < fp.numParams(); ++i) {
       ProtoParameter* p = fp.getParam(i);
       if (far_pairs.count(i) && !param_types.count(i) && !param_types.count(i + 1)) {
         pieces.intypes.push_back(m.types->getTypePointer(4, m.types->getTypeVoid(),
                                                          m.getDefaultDataSpace()->getWordSize()));
         pieces.innames.push_back(p->getName());
+        keep_place(p->getAddress());
         ++i;                                       // (its segment: part of it now)
         changed = true;
         continue;
       }
       auto nt = param_types.find(i);
+      // (a far pointer whose segment is a parameter of its own takes that one's place too, or it is not retyped: kept beside it, every parameter after
+      // stood a word further on, and SETUPX's 5:4074 took 20 bytes of the 18 its callers push)
+      if (nt != param_types.end() && seg16 && nt->second->getSize() == 4 && p->getType()->getSize() == 2) {
+        const ProtoParameter* next = i + 1 < fp.numParams() ? fp.getParam(i + 1) : nullptr;
+        if (next != nullptr && next->getType()->getSize() == 2 && !param_types.count(i + 1) && next->getAddress() == p->getAddress() + 2) {
+          pieces.intypes.push_back(nt->second);
+          pieces.innames.push_back(p->getName());
+          keep_place(p->getAddress());
+          ++i;
+          continue;
+        }
+        nt = param_types.end();
+      }
       pieces.intypes.push_back(nt != param_types.end() ? nt->second : p->getType());
       pieces.innames.push_back(p->getName());
+      keep_place(p->getAddress());
     }
     if (std::getenv("CB_DEBUG_STRUCTS")) {
       for (int4 i = 0; i < fp.numParams(); ++i)
@@ -2436,17 +2471,9 @@ std::string recoverStructs(Machine& m, Funcdata* fd, const Fact& f, bool seg16, 
     }
     const int4 pop = fp.getExtraPop();
     const bool out_locked = fp.isOutputLocked();
-    std::vector<ParameterPieces> custom;   // (in storage of its own: each parameter stays where it was, typed anew)
-    if (fp.hasCustomStorage() && far_pairs.empty() && (int4)pieces.intypes.size() == fp.numParams())
-      for (int4 i = 0; i < fp.numParams(); ++i) {
-        ParameterPieces p;
-        p.addr = fp.getParam(i)->getAddress();
-        p.type = pieces.intypes[i];
-        p.flags = 0;
-        custom.push_back(p);
-      }
+    const bool own_storage = fp.hasCustomStorage();
     fp.setPieces(pieces);
-    if (!custom.empty()) fp.setCustomInputs(custom, pieces.innames);
+    if (own_storage) fp.setCustomInputs(custom, pieces.innames);
     if (std::getenv("CB_DEBUG_STRUCTS")) {
       for (int4 i = 0; i < fp.numParams(); ++i)
         std::fprintf(stderr, "after %d %s @%llx size %d\n", i, fp.getParam(i)->getName().c_str(),
@@ -2459,6 +2486,27 @@ std::string recoverStructs(Machine& m, Funcdata* fd, const Fact& f, bool seg16, 
     proto_changed = true;
   }
   return notes;
+}
+
+// A local no type was found for as a whole, while the value kept in it is known to be signed -- a long whose halves are set apart -- is declared signed: declared
+// undefined it is unsigned to the compiler, and the comparisons, printed without a cast since the value needs none, were never below zero (SYSDETMG's
+// 4:718A, `if (xStack_6 < 0)`).
+static void declareSigned(Funcdata* fd) {
+  ScopeLocal* loc = fd->getScopeLocal();
+  std::map<Symbol*, std::pair<Datatype*, bool>> found;   // (its signed type; whether some value of it is of another)
+  for (VarnodeLocSet::const_iterator it = fd->beginLoc(); it != fd->endLoc(); ++it) {
+    HighVariable* h = highOf(*it);
+    Symbol* sym = h != nullptr ? h->getSymbol() : nullptr;
+    if (sym == nullptr || sym->getScope() != loc || sym->getCategory() == Symbol::function_parameter || sym->isTypeLocked()) continue;
+    Datatype* declared = sym->getType();
+    if (declared == nullptr || declared->getMetatype() != TYPE_UNKNOWN || (*it)->getSize() != declared->getSize() || h->getSymbolOffset() > 0) continue;
+    Datatype* ct = h->getType();
+    std::pair<Datatype*, bool>& f = found[sym];
+    if (ct->getMetatype() == TYPE_INT) f.first = ct;
+    else if (ct->getMetatype() != TYPE_UNKNOWN) f.second = true;
+  }
+  for (const auto& [sym, f] : found)
+    if (f.first != nullptr && !f.second) loc->retypeSymbol(sym, f.first);
 }
 
 // Decompile the i-th function to write, onto `out`: its marker, what it touches, its C
@@ -2563,6 +2611,7 @@ void decompileOne(Analysis& a, const Description& d, size_t i, std::ostream& out
         act->perform(*t.first);
       }
     }
+    if (!d.x86_32) declareSigned(t.first);
     // every global the function touches, with its size and -- for a pointer -- the size of
     // what it points at, from whichever of its varnodes carries the type it is printed with
     std::map<std::pair<uint64_t, int>, int> globals;
@@ -2571,7 +2620,9 @@ void decompileOne(Analysis& a, const Description& d, size_t i, std::ostream& out
       const Varnode* vn = *it;
       if (vn->isAnnotation()) continue;
       uint64_t va = vn->getOffset();
-      if (!a.image->holds(va)) continue;
+      // (16-bit code reaches segments that are not the module's too, by a selector it imports: KERNEL's __0040H. Their places' sizes are told as well: untold,
+      // each was a word, and SETUPX's 2:9A10 set half of a far pointer there, SYSDETMG's 5:CEC8 read a byte of the ROM as two)
+      if (!a.image->holds(va) && (d.x86_32 || (va >> 16) == 0)) continue;
       int& elem = globals[{va, (int)vn->getSize()}];
       Datatype* ct = vn->getType();
       try {                                              // (the type it is printed with: its variable's)

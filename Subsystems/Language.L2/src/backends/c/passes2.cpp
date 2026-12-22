@@ -47,24 +47,54 @@ X made_call(const std::string& name) {
 }  // namespace
 
 // ---------------------------------------------------------------------------------------------- code-segment reads
+static const re::Regex TABLE_FIELD("&(\\w+)->f_([0-9a-fA-F]+)");
+// The place of a variable beside the function's own code that it only reads (`cs:[0B69Bh]` itself: SYSDETMG's 3:B740, as iRam1010b69b).
+static std::optional<std::int64_t> own_code_variable(const X& e, const ParentMap& parent) {
+    static const re::Regex RAM("[a-z]+Ram([0-9a-f]{4})([0-9a-f]{4})"), PLAIN("(?:x?unknown[124]|u?int[124]|undefined[124]|bool|char)");
+    if (!now->f.selector || at(e, "node") != "Name" || field_sym(e) || in_whole(e)) return std::nullopt;
+    const re::Match m = RAM.fullmatch(name_of(e));
+    if (!m || py::int_parse(m.group(1), 16) != *now->f.selector || !PLAIN.fullmatch(py::strip(type_text(e.get("type"))))) return std::nullopt;
+    const X up = parent_of(parent, e);
+    if (up.is_none()) return std::nullopt;
+    if (up.get("node") == "Assign" && same(up.get("target"), e)) return std::nullopt;
+    if (up.get("node") == "Call" && same(up.get("target"), e)) return std::nullopt;
+    if (up.get("node") == "Unary" && !(up.get("op") == "-" || up.get("op") == "~" || up.get("op") == "!")) return std::nullopt;
+    if (up.get("node") == "Select" || up.get("node") == "Index") return std::nullopt;
+    return py::int_parse(m.group(2), 16);
+}
 void p_code_segment_reads(Nodes& nodes, const std::set<std::string>&) {
     static const re::Regex CSW("\\s*(?:x?unknown2|u?int2|undefined2)\\s+__far\\s*\\*\\s*$"), CSN("(0x[0-9a-fA-F]+|\\d+)[uUlL]*"),
         CASTW("\\(*\\s*\\(([^()]*\\*\\s*)\\)");
     if (!now->f.code_places.empty()) {
+        const ParentMap above = parents(nodes);
         for (const auto& [node, text] : now->f.code_places) {
             const std::string t = text;
             int64_t k = node;
             if (k < 0) k += (int64_t)nodes.size();
             if (k < 0 || k >= (int64_t)nodes.size()) py::raise("out of range", "list index out of range");
-            rewrite(nodes[(size_t)k].e, [t](const X&) { return t; });
+            const X e = nodes[(size_t)k].e;
+            if (const re::Match m = TABLE_FIELD.fullmatch(expr(e))) {   // (its offset is the place, the pointer the number of bytes from it)
+                const std::string from = "((uint2)" + m.group(1) + " + " + t + ")";
+                rewrite(e, [from](const X&) { return from; });
+            } else if (own_code_variable(e, above)) {
+                const std::string from = "(*(" + py::strip(type_text(e.get("type"))) + " __far *)MK_FP(codebreaker_cs(), " + t + "))";
+                rewrite(e, [from](const X&) { return from; });
+            } else
+                rewrite(e, [t](const X&) { return t; });
         }
         return;
     }
     IdSet seen = seen_now();
     std::string top;
     for (auto& s : now->top->out) top += s;
-    if (top.find("codebreaker_cs()") == std::string::npos) return;
     ParentMap parent = parents(nodes);
+    std::vector<std::pair<std::int64_t, std::int64_t>> variables;
+    std::set<std::string> assigned;
+    for (auto& np : nodes)
+        if (at(np.e, "node") == "Name" && !own_code_variable(np.e, parent)) assigned.insert(name_of(np.e));
+    for (size_t k = 0; k < nodes.size(); k++)
+        if (const auto v = seen.count(id(nodes[k].e)) ? own_code_variable(nodes[k].e, parent) : std::nullopt; v && !assigned.count(name_of(nodes[k].e))) variables.emplace_back((std::int64_t)k, *v);
+    if (variables.empty() && top.find("codebreaker_cs()") == std::string::npos) return;
     std::unordered_map<Id, int64_t> index_of;
     for (size_t k = 0; k < nodes.size(); k++) index_of[id(nodes[k].e)] = (int64_t)k;
     std::vector<X> shown;
@@ -88,7 +118,10 @@ void p_code_segment_reads(Nodes& nodes, const std::set<std::string>&) {
     std::set<std::string> cs;
     for (auto& v : now->locals) {
         std::string n = sym_name(v);
-        if (now->drop.count(n)) continue;
+        if (now->drop.count(n)) {   // (one kept in the frame as a place in it, by its name: SYSDETMG's 5:4476 walks its table with the pointer at [bp-2])
+            types[n] = decl_now(v).find('*') != std::string::npos ? "p *" : "v";
+            continue;
+        }
         py::Parts pt = py::partition(decl_now(v), " = ");
         types[n] = pt.a.find('*') != std::string::npos ? "p *" : "v";
         if (py::strip(pt.b) == "codebreaker_cs()") cs.insert(n);
@@ -97,6 +130,7 @@ void p_code_segment_reads(Nodes& nodes, const std::set<std::string>&) {
     auto ident = [&](const X& n) -> Opt {
         if (n.get("node") != "Name" || field_sym(n)) return std::nullopt;
         std::string text = in_whole(n) || !mark(n).empty() ? expr(n) : local_text(name_of(n));
+        if (!is_ident(text) && types.count(name_of(n))) return name_of(n);   // (or folded into an array of its frame: SYSDETMG's 5:41EC, `aiStack_6[1]`)
         return is_ident(text) ? Opt(text) : std::nullopt;
     };
     for (auto& e : shown)
@@ -172,7 +206,66 @@ void p_code_segment_reads(Nodes& nodes, const std::set<std::string>&) {
     }
     for (auto& sp : now->seg_ptrs)
         if (seen.count(sp.at) && is_cs(sp.sel)) far.push_back(made_name(sp.name, ir::SymKind::Local));
-    if (reads.empty() && far.empty()) return;
+    // ... and one made a word at a time, in two variables a call is given side by side: `pxVar11 = (xunknown1 *)0x612c; iVar12 = unaff_CS;` before
+    // `sub_3_62FC(pxVar11, iVar12, ..)` (SYSDETMG's 3:63D6)
+    {
+        std::set<std::pair<std::string, std::string>> beside;   // (the offset's variable, the segment's)
+        for (auto& e : shown) {
+            if (at(e, "node") != "Call" || !e.get("args").is_list()) continue;
+            Opt last;
+            for (auto& a : e.get("args").seq()) {
+                if (!printed(a)) continue;
+                const X n = bare(a);
+                const Opt i = n.is_none() ? std::nullopt : ident(n);
+                if (last && i) beside.emplace(*last, *i);
+                last = i;
+            }
+        }
+        X before;   // (the assignment of the statement above, where that is one)
+        const X* list = nullptr;
+        X held;
+        for (auto& np : nodes) {
+            const X& e = np.e;
+            if (at(e, "node") != "ExprStmt" || !seen.count(id(e))) continue;
+            const X a = at(e, "expr");
+            const bool set = a.get("node") == "Assign" && !py::truthy(a.get("op"));
+            if (set && list && same(held, np.p) && is_cs(at(a, "value"))) {
+                const Opt offset = ident(at(before, "target")), segment = ident(at(a, "target"));
+                const X n = bare(at(before, "value"));
+                if (offset && segment && !n.is_none() && n.get("node") == "Lit" && beside.count({*offset, *segment})) far.push_back(at(before, "value"));
+            }
+            before = set ? a : X();
+            held = np.p;
+            list = set ? &held : nullptr;
+        }
+    }
+    // ... and a far pointer compared with one, a half at a time: `(int2)*p == -0x7c64 && unaff_CS == *(int2 *)((int2)p + 2)` asks whether a table's entry is the
+    // text at 839C beside the code (SYSDETMG's 5:7FDA). The number and CS are compared with what the same variables hold.
+    {
+        const auto names_in = [&](const X& e) {
+            std::set<std::string> out;
+            for (auto& np : walk(e))
+                if (const Opt i = np.e.get("node") == "Name" ? ident(np.e) : std::nullopt) out.insert(*i);
+            return out;
+        };
+        std::vector<std::pair<X, X>> compared;   // (what stands on each side)
+        std::set<std::string> with_cs;
+        for (auto& e : shown) {
+            if (at(e, "node") != "Binary" || !(e.get("op") == "==" || e.get("op") == "!=")) continue;
+            for (const auto& [a, b] : {std::pair{at(e, "left"), at(e, "right")}, std::pair{at(e, "right"), at(e, "left")}}) {
+                if (is_cs(a)) with_cs.merge(names_in(b));
+                else compared.emplace_back(a, b);
+            }
+        }
+        if (!with_cs.empty())
+            for (const auto& [value, other] : compared) {
+                const X n = bare(value);
+                if (n.is_none() || !(n.get("node") == "Lit" || (n.get("node") == "Unary" && n.get("op") == "-"))) continue;
+                const std::set<std::string> held = names_in(other);
+                if (std::any_of(held.begin(), held.end(), [&](const std::string& name) { return with_cs.count(name) != 0; })) far.push_back(value);
+            }
+    }
+    if (reads.empty() && far.empty() && variables.empty()) return;
     CodeReads out;
     auto place = [&](std::int64_t k, std::int64_t v) {   // (a dict: the first place, the last value)
         for (auto& kv : out.places)
@@ -245,7 +338,7 @@ void p_code_segment_reads(Nodes& nodes, const std::set<std::string>&) {
             a.insert(a.end(), b.begin(), b.end());
             return a;
         }
-        if (n.get("node") == "Unary" && n.get("op") == "-" && !py::truthy(n.get("postfix")) && !in_whole(n)) return terms(at(n, "x"), -sign);
+        if (n.get("node") == "Unary" && n.get("op") == "-" && !py::truthy(n.get("postfix")) && !in_whole(n) && at(n, "x").get("node") != "Lit") return terms(at(n, "x"), -sign);
         return {{n, sign}};
     };
     auto node_terms = [&](const X& e) {
@@ -281,6 +374,20 @@ void p_code_segment_reads(Nodes& nodes, const std::set<std::string>&) {
         if (v <= 0 || v > 0x8000) return std::nullopt;
         return std::make_pair(n, 0x10000 - v);
     };
+    // A table indexed by a pointer that is no place but a number of bytes (`p = (s *)(a5 * 14h)`, `&p->f_193f` through CS: SYSDETMG's 4:165A): the
+    // field's offset is the table's place
+    auto table_field = [&](const X& e) -> std::optional<std::pair<X, int64_t>> {
+        const X n = bare(e);
+        if (n.is_none() || in_whole(n) || n.get("node") != "Unary") return std::nullopt;
+        const re::Match m = TABLE_FIELD.fullmatch(expr(n));
+        auto* s = m ? sets_of(m.group(1)) : nullptr;
+        if (!s) return std::nullopt;
+        for (auto& rhs : *s) {
+            const X rb = bare(rhs);
+            if (rb.is_none() || rb.get("node") != "Binary" || !(rb.get("op") == "*" || rb.get("op") == "<<")) return std::nullopt;
+        }
+        return std::make_pair(n, py::int_parse(m.group(2), 16));
+    };
     follow = [&](const X& e, Opt self_name, int depth) -> std::set<std::pair<int64_t, int64_t>> {
         std::set<std::pair<int64_t, int64_t>> found;
         if (depth > 12) return found;
@@ -291,11 +398,21 @@ void p_code_segment_reads(Nodes& nodes, const std::set<std::string>&) {
             }
             return found;
         }
+        if (const auto table = table_field(e)) {
+            if (const auto it = index_of.find(id(table->first)); it != index_of.end()) {
+                place(it->second, table->second);
+                found.insert({it->second, table->second});
+                return found;
+            }
+        }
         auto ts = node_terms(e);
         std::vector<std::pair<X, int64_t>> numbers;
         for (auto& tsn : ts) {
             auto v = number(tsn.first);
-            if (v && ((tsn.second > 0 && *v > 0) ||
+            // (a table in the upper half of the segment: `iVar2 * 8 + -0x4961`, SYSDETMG's 3:B740. A small one steps back from a place)
+            if (const auto high = !v && tsn.second > 0 && ts.size() > 1 ? negative(tsn.first) : std::nullopt; high && high->second <= 0xFF00)
+                numbers.push_back({high->first, high->second});
+            else if (v && ((tsn.second > 0 && *v > 0) ||
                       (*v == 0 && ts.size() == 1 && (!self_name || type_of(*self_name, "").find('*') != std::string::npos))))
                 numbers.push_back({tsn.first, *v});
         }
@@ -379,7 +496,11 @@ void p_code_segment_reads(Nodes& nodes, const std::set<std::string>&) {
         got.merge(chosen(e));
         out.each.push_back(pairs(got));
     }
-    out.reads = static_cast<std::int64_t>(reads.size() + far.size());
+    for (const auto& [k, v] : variables) {
+        place(k, v);
+        out.each.push_back({{k, v}});
+    }
+    out.reads = static_cast<std::int64_t>(reads.size() + far.size() + variables.size());
     now->out.code_reads = std::move(out);
 }
 
@@ -679,6 +800,7 @@ struct Locals {
         std::string n, form;
     };
     std::vector<Ref> refs;
+    std::map<std::string, int64_t> unnamed;
 
     Locals(const Nodes& nodes, const std::vector<X>& locs) {
         IdSet seen = seen_now();
@@ -695,9 +817,18 @@ struct Locals {
             // (and the far pointer far_locals made of a near one and the segment beside it: `char __far *_pcStack_e`)
             const auto d = now->decls.find(loc_name(v));
             if (d != now->decls.end() && d->second.find(" __far *_" + loc_name(v)) != std::string::npos) names.insert("_" + loc_name(v));
+            // (and a local used wider than it is, with what is above it: `_iStack_6`, a long over iStack_6 and iStack_4)
+            else names.insert("_" + sym_name(v));
         }
-        for (auto& np : nodes)
-            if (seen.count(id(np.e)) && x_bare_name(np.e, std::nullopt) && names.count(name_of(np.e))) refs.push_back({np.e, name_of(np.e), "plain"});
+        // (a place of the frame no local begins at: `stack0xfff8`, 8 below the frame's top)
+        static const re::Regex PLACE("stack0x(?:ffff)?([89a-f][0-9a-f]{3})");
+        for (auto& np : nodes) {
+            if (!seen.count(id(np.e)) || !x_bare_name(np.e, std::nullopt)) continue;
+            const std::string n = name_of(np.e);
+            const re::Match m = PLACE.fullmatch(n);
+            if (m) unnamed[n] = 0x10000 - py::int_parse(m.group(1), 16);
+            if (m || names.count(n)) refs.push_back({np.e, n, "plain"});
+        }
         for (auto& np : nodes) {
             auto it = now->virtual_.find(id(np.e));
             if (it != now->virtual_.end() && seen.count(id(np.e))) refs.push_back({np.e, it->second.first, it->second.second});
@@ -847,7 +978,7 @@ std::string resized(const std::string& line, int64_t count) {
     return p.a + "[" + std::to_string(count) + "]" + p.b.substr(p.b.find(']') + 1);
 }
 
-std::string far_record(Locals& lv, std::string region, int64_t place, const std::string& ss, const Nodes& nodes, const std::string& reg = "ss") {
+std::string far_record(Locals& lv, std::string region, int64_t place, const std::string& ss, const Nodes& nodes, const std::string& reg = "ss", const std::set<int64_t>& places = {}) {
     struct Word {
         std::string line, name;
         int64_t size;
@@ -866,13 +997,26 @@ std::string far_record(Locals& lv, std::string region, int64_t place, const std:
     if (!first || !lv.addressed(first->name)) return region;
     std::vector<std::optional<Word>> words{first, std::nullopt};
     int64_t off = place - 2;
-    while (scalar(off)) {
-        words.push_back(scalar(off));
+    while (true) {
+        if (const auto word = scalar(off)) words.push_back(word);
+        // (another far pointer after it, its segment stored too: a table of them, SYSDETMG's 4:3096)
+        else if (words.back() && places.count(off) != 0) words.push_back(std::nullopt);
+        else break;
         off -= 2;
     }
     std::string rec = "codebreaker_far_" + pyx(place + 2);
     Strs fields;
-    for (auto& w : words) fields.push_back(!w ? ("    int2 codebreaker_" + reg + ";") : "  " + py::strip(w->line));
+    int segments = 0;
+    std::vector<std::pair<std::string, std::string>> halves;   // (an offset word, the segment word after it)
+    for (std::size_t k = 0; k < words.size(); ++k) {
+        if (words[k]) {
+            fields.push_back("  " + py::strip(words[k]->line));
+            continue;
+        }
+        const std::string field = "codebreaker_" + reg + (++segments == 1 ? "" : std::to_string(segments));
+        fields.push_back("    int2 " + field + ";");
+        halves.emplace_back(words[k - 1]->name, field);
+    }
     for (auto& w : words)
         if (w) region = py::replace(region, w->line + "\n", "", 1);
     region = "\n  _Packed struct {\n" + py::join("\n", fields) + "\n  } " + rec + ";\n" + (py::startswith(region, "\n") ? region.substr(1) : region);
@@ -887,15 +1031,26 @@ std::string far_record(Locals& lv, std::string region, int64_t place, const std:
         const X a = at(e, "expr");
         if (a.get("node") != "Assign" || py::truthy(a.get("op"))) continue;
         const X t = at(a, "target");
-        if (x_bare_name(t, first->name) || (in_whole(t) && t.get("node") == "Name" && name_of(t) == first->name)) {
-            now->after[id(e)].push_back(rec + ".codebreaker_" + reg + " = " + ss + ";");
-            break;
-        }
+        for (auto h = halves.begin(); h != halves.end(); ++h)
+            if (x_bare_name(t, h->first) || (in_whole(t) && t.get("node") == "Name" && name_of(t) == h->first)) {
+                now->after[id(e)].push_back(rec + "." + h->second + " = " + ss + ";");
+                halves.erase(h);
+                break;
+            }
+        if (halves.empty()) break;
     }
     return region;
 }
 
 }  // namespace
+
+static bool four_bytes(const X& type) {
+    if (!py::truthy(type)) return false;
+    const std::string kind = py::str_of(type.get("kind"));
+    if (kind == "ptr") return type.get("space") == "far";
+    if (kind == "class") return py::endswith(py::str_of(type.get("name")), "4");
+    return kind == "i32" || kind == "u32";
+}
 
 // Where the function stores SS (or DS: a far pointer's segment word) into its frame: the store, in C, before the first call given the
 // array (or the far record of the words beside it).
@@ -929,7 +1084,34 @@ static void segment_stores(Nodes& nodes, const std::string& reg) {
     std::set<std::string> made;
     std::set<int64_t> pls;
     pls.insert(places.begin(), places.end());
-    for (int64_t place : pls) {
+    // (where the C says so itself, `iStack_4 = unaff_SS`, `xStack_66._2_2_ = unaff_DS`, that is the store: SYSDETMG's 5:3302 makes a far pointer of its text or
+    // the caller's, and one more SS after the two paths met made the caller's a place in the stack)
+    {
+        static const re::Regex PLACE("[a-z]+Stack_([0-9a-f]+)"),
+            HALF("(?:\\(\\*\\(uint2 \\*\\)\\(\\(char \\*\\)&)?[a-z]+Stack_([0-9a-f]+)(?:\\._2_2_| \\+ 2\\)\\))");
+        const auto is_segment = [&](const X& v) {
+            const std::string value = py::strip(expr(v));
+            if (value == "unaff_" + REG || value == "codebreaker_" + reg + "()") return true;
+            const auto known = now->f.segment_values.find(value);
+            return known != now->f.segment_values.end() && known->second == "codebreaker_" + reg + "()";
+        };
+        for (const auto& np : nodes) {
+            const X& e = np.e;
+            if (at(e, "node") != "Assign" || py::truthy(e.get("op")) || !seen.count(id(e)) || !is_segment(at(e, "value"))) continue;
+            const X t = at(e, "target");
+            if (const re::Match m = t.get("node") == "Name" ? PLACE.fullmatch(name_of(t)) : re::Match()) pls.erase(py::int_parse(m.group(1), 16));
+            else if (const re::Match half = HALF.fullmatch(expr(t))) pls.erase(py::int_parse(half.group(1), 16) - 2);
+        }
+    }
+    std::set<std::string> holds_ss;   // (what is set to SS itself somewhere: a segment picked on two paths, `iVar3 = unaff_SS` on one of them)
+    if (reg == "ss")
+        for (const auto& np : nodes) {
+            const X& e = np.e;
+            if (at(e, "node") != "Assign" || py::truthy(e.get("op")) || at(e, "target").get("node") != "Name" || !seen.count(id(e))) continue;
+            const std::string value = py::strip(expr(at(e, "value")));
+            if (value == "unaff_SS" || value == "codebreaker_ss()") holds_ss.insert(name_of(at(e, "target")));
+        }
+    for (int64_t place : std::vector<int64_t>(pls.rbegin(), pls.rend())) {   // (up the frame: a record takes the words after it)
         bool hit_arr = false;
         for (auto& a : arrays) {
             int64_t elem = a.typ.find('*') != std::string::npos ? 2 : elem_of_width(std::string(1, py::strip(a.typ).empty() ? '\0' : py::strip(a.typ).back()), 2);
@@ -938,6 +1120,26 @@ static void segment_stores(Nodes& nodes, const std::string& reg) {
             int64_t atb = a.ao - place;
             std::string store = "(*(int2 *)((uint1 *)" + local_text(a.name) + " + 0x" + pyx(atb) + ")) = " + ss + ";";
             if (lv.text.find(store) != std::string::npos || made.count(store)) break;
+            if (reg == "ss") {
+                // (a far pointer to the frame stored whole has its segment with it, where it is stored: `_pcStack_a = CONCAT22(unaff_SS, acStack_18)`.
+                // SETUPX's 4:8094 reads that pointer first, and SS put before the first call given the buffer was the segment it read with)
+                const re::Regex& AT = re::rx("(?<![\\w.])" + re::escape(local_text(a.name)) + "\\s*\\+\\s*0x" + pyx(atb - 2) + "\\)");
+                const re::Regex& SEG = re::rx("\\bunaff_SS\\b|\\bcodebreaker_ss\\(\\)");
+                const bool whole = std::any_of(nodes.begin(), nodes.end(), [&](const auto& np) {
+                    const X& e = np.e;
+                    if (at(e, "node") != "ExprStmt" || !seen.count(id(e))) return false;
+                    const X x = at(e, "expr");
+                    if (x.get("node") != "Assign" || py::truthy(x.get("op"))) return false;
+                    const X t = at(x, "target");
+                    if (t.get("node") != "Name" || !AT.search(expr(t))) return false;
+                    const std::string value = expr(at(x, "value"));
+                    if (four_bytes(t.get("type")) && SEG.search(value)) return true;
+                    // (or with what holds SS on one of the paths there: SYSDETMG's 5:3302 walks the caller's text or its copy in the frame, and SS put before
+                    // the call in the loop made the caller's a place in the stack)
+                    return std::any_of(holds_ss.begin(), holds_ss.end(), [&](const std::string& n) { return value.find("CONCAT22(" + n + ",") != std::string::npos; });
+                });
+                if (whole) break;
+            }
             if (reg == "ds") {
                 // DS is the segment of a far pointer whose offset word is the one below it (Windows 1.01 WRITE: a class's menu and class
                 // names, set again after each clearing of the class): the store goes after each write of that offset -- the element
@@ -945,17 +1147,43 @@ static void segment_stores(Nodes& nodes, const std::string& reg) {
                 // hands its callbacks, which without the segment read their source bitmap at offset 0 of some other segment).
                 const re::Regex& OFF = re::rx("(?<![\\w.])" + re::escape(local_text(a.name)) + "(?:\\s*\\+\\s*0x" + pyx(atb - 2) + "\\)|\\[" +
                                               std::to_string((atb - 2) / std::max<int64_t>(elem, 1)) + "\\]\\)*$)");
-                bool after_offset = false;
+                // (the first element's own four bytes, written through a cast of the array: `(*(int4 *)aiStack_6) = 0`, NETDI's 23:07FC)
+                const re::Regex& FIRST = re::rx("\\(\\*\\(\\w+(?: __far)? \\*+\\)" + re::escape(local_text(a.name)) + "\\)");
+                bool after_offset = false, whole = false;
+                // (where DS is stored there in so many words, that is where: SETUPX's VCPEXPLAIN clears the pointer, both words, and one put after the offset's
+                // clearing made it DS:0, not null)
+                const re::Regex& SEGMENT = re::rx("(?<![\\w.])" + re::escape(local_text(a.name)) + "\\s*\\+\\s*0x" + pyx(atb) + "\\)");
+                const bool said = std::any_of(nodes.begin(), nodes.end(), [&](const auto& np) {
+                    const X x = at(np.e, "node") == "ExprStmt" && seen.count(id(np.e)) ? X(at(np.e, "expr")) : X();
+                    if (x.get("node") != "Assign" || py::truthy(x.get("op")) || !SEGMENT.search(expr(at(x, "target")))) return false;
+                    const std::string value = py::strip(expr(at(x, "value")));
+                    const auto known = now->f.segment_values.find(value);
+                    return value == "unaff_DS" || value == "codebreaker_ds()" || (known != now->f.segment_values.end() && known->second == "codebreaker_ds()");
+                });
+                if (said) break;
                 for (auto& np : nodes) {
                     const X& e = np.e;
                     if (at(e, "node") != "ExprStmt" || !seen.count(id(e))) continue;
                     const X x = at(e, "expr");
                     if (x.get("node") != "Assign" || py::truthy(x.get("op"))) continue;
+                    if (atb == 2 && four_bytes(at(x, "target").get("type")) && FIRST.fullmatch(py::strip(expr(at(x, "target"))))) {
+                        whole = true;
+                        break;
+                    }
                     if (((atb - 2) % elem == 0 || expr(at(x, "target")).find('+') != std::string::npos) && OFF.search(expr(at(x, "target")))) {
+                        // (not where the pointer is stored whole, its segment with it, nor after a store through it: SETUPX's 2:8348 clears a far pointer,
+                        // `xStack_e = 0`, and with DS put after it, or before the first call, it was never null)
+                        const X t = at(x, "target");
+                        if (four_bytes(t.get("type"))) {
+                            whole = true;
+                            break;
+                        }
+                        if (t.get("node") == "Unary" && t.get("op") == "*" && at(t, "x").get("node") == "Name" && four_bytes(at(t, "x").get("type"))) continue;
                         now->after[id(e)].push_back(store);
                         after_offset = true;
                     }
                 }
+                if (whole) break;
                 if (after_offset) {
                     made.insert(store);
                     break;
@@ -988,14 +1216,242 @@ static void segment_stores(Nodes& nodes, const std::string& reg) {
             }
             break;
         }
-        if (!hit_arr) region = far_record(lv, region, place, ss, nodes, reg);
+        if (!hit_arr) region = far_record(lv, region, place, ss, nodes, reg, pls);
     }
     if (region != lv.region) now->locals_text = region;
 }
 
-void p_stack_segment_stores(Nodes& nodes, const std::set<std::string>&) {
+// A near pointer that holds places in the frame and nothing else is read and written through the stack segment, in a library, whose SS is not its DS
+// (SYSDETMG's 4:232A walks a table of four words it made in its frame, `mov ax, ss:[bx]`; its C read the data segment). A pointer that can be declared
+// far is (frame_pointers_far); this is for the others: one kept in the frame itself, which has its two bytes there, and one that steps through a structure.
+namespace {
+std::string raw_now(const X& x);
+void frame_pointers_through_ss(Nodes& nodes, const std::set<std::string>& arrays) {
+    std::set<std::string> frame, pointers;   // (what has a place in the frame; the near pointers to data)
+    for (const X& v : now->locals) {
+        const std::string n = sym_name_of(v).value_or(std::string());
+        const X t = v.get("type");
+        if (n.empty() || !t.is_dict()) continue;
+        frame.insert(n);
+        if (t.get("kind") != "ptr" || now->far.count(n) != 0) continue;
+        const std::string d = decl_now(v);
+        if (d.find("__") == std::string::npos && !py::startswith(d, "code")) pointers.insert(n);
+    }
+    for (const X& p : stmts(now->doc.get("params"))) frame.insert(param_name(p));
+    const auto star = [](const X& e) { return e.get("node") == "Unary" && e.get("op") == "*" && !py::truthy(e.get("postfix")); };
+    // Whether `e` is a place in the frame, the pointers of `held` holding one.
+    std::function<bool(const X&, const std::set<std::string>&)> placed = [&](const X& e, const std::set<std::string>& held) -> bool {
+        const X node = e.is_none() ? X() : e.get("node");
+        // (a name written as a place in a buffer of the frame, `(*(char * *)((uint1 *)acStack_10a + 0x100))`, is the variable still: NETDI's 8:1034)
+        if (e.is_none() || (in_whole(e) && node != "Name") || mark(e) == "_far" || mark(e) == "_ds") return false;
+        if (node == "Paren") return placed(at(e, "x"), held);
+        if (node == "Cast") {
+            const std::string t = cast_type(e);
+            return ((py::endswith(t, "*") && t.find("__") == std::string::npos) || t == "int2" || t == "uint2") && placed(at(e, "x"), held);
+        }
+        if (node == "Name") return !field_sym(e) && (held.count(name_of(e)) != 0 || arrays.count(name_of(e)) != 0);
+        if (node == "Binary" && e.get("op") == "+") return placed(at(e, "left"), held) || placed(at(e, "right"), held);
+        if (node == "Binary" && e.get("op") == "-") return placed(at(e, "left"), held) && !placed(at(e, "right"), held);
+        if (node != "Unary" || e.get("op") != "&" || py::truthy(e.get("postfix"))) return false;
+        for (X x = at(e, "x");;) {
+            const X kind = x.get("node");
+            X next;
+            if (in_whole(x) && kind != "Name") return false;   // (a name written as its place in the packed frame is the local still: SETUPX's 22:46C6)
+            if (kind == "Paren") next = at(x, "x");
+            else if (kind == "Select") next = at(x, "obj");
+            else if (kind == "Index") {
+                next = at(x, "arr");
+                if (placed(next, held)) return true;
+                if (next.get("type").get("kind") == "ptr") return false;
+            } else if (star(x)) return placed(at(x, "x"), held);
+            else return kind == "Name" && !field_sym(x) && frame.count(name_of(x)) != 0;
+            x = next;
+        }
+    };
+    std::map<std::string, std::vector<X>> sets;
+    for (const auto& np : nodes) {
+        const X& e = np.e;
+        if (at(e, "node") == "Unary" && e.get("op") == "&" && at(e, "x").get("node") == "Name") pointers.erase(name_of(at(e, "x")));   // (set elsewhere)
+        if (at(e, "node") != "Assign" || at(e, "target").get("node") != "Name" || field_sym(at(e, "target"))) continue;
+        const std::string n = name_of(at(e, "target"));
+        const X op = e.get("op");
+        if (in_whole(e)) pointers.erase(n);
+        else if (!py::truthy(op)) sets[n].push_back(at(e, "value"));
+        else if (op != "+" && op != "-" && op != "+=" && op != "-=") pointers.erase(n);
+    }
+    std::set<std::string> held;   // (from what is set to a place in the frame itself, on to what is set from that)
+    for (bool more = true; more;) {
+        more = false;
+        for (const std::string& n : pointers)
+            if (held.count(n) == 0 && sets.count(n) != 0 && std::any_of(sets[n].begin(), sets[n].end(), [&](const X& v) { return placed(v, held); })) more = held.insert(n).second;
+    }
+    for (bool more = true; more;) {
+        more = false;
+        for (const std::string& n : std::set<std::string>(held))
+            if (!std::all_of(sets[n].begin(), sets[n].end(), [&](const X& v) { return placed(v, held); })) more = held.erase(n) != 0;
+    }
+    // (a place at a fixed distance from a local is the local's to the compiler, whatever the function; one at an index worked out is not, held or no:
+    // SYSDETMG's 4:3096 reads `*(xunknown4 *)(&xStack_16 + iVar4 * 2)`, a table of two far pointers)
+    const std::function<bool(const X&)> varies = [&](const X& x) -> bool {
+        const std::string kind = node_kind(x);
+        if (kind == "Lit") return false;
+        if (kind == "Name") return arrays.count(name_of(x)) == 0;
+        if (kind == "Paren" || kind == "Cast") return varies(at(x, "x"));
+        if (kind == "Binary") return varies(at(x, "left")) || varies(at(x, "right"));
+        if (kind != "Unary" || x.get("op") != "&") return true;
+        X of = at(x, "x");
+        while (node_kind(of) == "Select" || node_kind(of) == "Paren" || node_kind(of) == "Index") {
+            if (node_kind(of) == "Index" && varies(at(of, "index"))) return true;
+            of = X(at(of, node_kind(of) == "Select" ? "obj" : node_kind(of) == "Index" ? "arr" : "x"));
+        }
+        return node_kind(of) != "Name";
+    };
+    // One made far, `pcVar1 = pcVar9` with pcVar1 far, has SS for its segment: the compiler gives a near pointer DS (NETDI's 35:0D48 and 35:0228 copy strings
+    // within their frames).
+    const auto kept = [&](const X& x) { return x.get("node") == "Name" && !field_sym(x) && held.count(name_of(x)) != 0; };
+    const auto through_ss = [](const X& e, const X& name, const std::string& far) {
+        const auto place = now->whole.find(id(name));
+        const std::optional<Rewrite> before = place != now->whole.end() ? std::optional<Rewrite>(place->second) : std::nullopt;   // (its place in a buffer, or already cast)
+        now->whole[id(e)] = [name, far, before](const X&) {
+            std::string near = before ? (*before)(name) : local_text(name_of(name));
+            if (py::startswith(near, "(" + far + ")")) near = near.substr(far.size() + 2);
+            return "((" + far + ")MK_FP(codebreaker_ss(), " + near + "))";
+        };
+        now->mut++;
+    };
+    for (const auto& np : nodes) {
+        const X& e = np.e;
+        if (at(e, "node") == "Cast" && !in_whole(e) && is_far(e.get("type")) && kept(at(e, "x"))) through_ss(e, at(e, "x"), type_text(e.get("type"), "", true));
+        if (at(e, "node") != "Assign" || in_whole(e) || py::truthy(e.get("op"))) continue;
+        const X to = at(e, "target"), value = at(e, "value");
+        // (a place worked out from a local's too: `piVar3 = aiStack_18 + iVar4`, NETDI's 11:0F74 counts up the rest of its table through piVar3)
+        if (!kept(value) && !in_whole(value) && !is_far(value.get("type")) && node_kind(value) != "Name" && placed(value, held) && varies(value) && to.get("node") == "Name" &&
+            !field_sym(to) && (is_far(to.get("type")) || now->far.count(name_of(to)) != 0)) {
+            const std::string far = type_text(to.get("type"), "", true);
+            rewrite(value, [far](const X& x) { return "((" + far + ")MK_FP(codebreaker_ss(), " + raw_now(x) + "))"; });
+            continue;
+        }
+        if (!kept(value)) continue;
+        if (to.get("node") == "Name" && !field_sym(to) && (is_far(to.get("type")) || now->far.count(name_of(to)) != 0)) through_ss(at(e, "value"), at(e, "value"), type_text(to.get("type"), "", true));
+    }
+    const ParentMap parent = parents(nodes);
+    for (const auto& np : nodes) {
+        const X& e = np.e;
+        X p;
+        if (at(e, "node") == "Index") p = at(e, "arr");
+        else if (e.is_dict() && star(e)) p = at(e, "x");
+        if (p.is_none() || in_whole(e) || (in_whole(p) && p.get("node") != "Name") || !placed(p, held) || (held.empty() && !varies(p))) continue;
+        // (not a frame's array itself, which the compiler reads through ss; nor what only makes an address of it, `&p->f_2`)
+        const X base = p.get("node") == "Paren" ? at(p, "x") : p;
+        if (base.get("node") == "Name" && held.count(name_of(base)) == 0) continue;
+        X up = parent_of(parent, e);
+        while (up.is_dict() && (up.get("node") == "Select" || up.get("node") == "Paren" || (up.get("node") == "Index" && up.get("arr").get("type").get("kind") == "array"))) up = parent_of(parent, up);
+        if (up.is_dict() && up.get("node") == "Unary" && up.get("op") == "&" && !py::truthy(up.get("postfix"))) continue;
+        const std::string t = p.get("node") == "Cast" ? cast_type(p) : type_text(p.get("type"));
+        if (!py::endswith(t, "*") || t.find("__") != std::string::npos || py::startswith(t, "code")) continue;
+        const std::string to = t.substr(0, t.size() - 1);
+        if (const auto place = now->whole.find(id(p)); place != now->whole.end()) {
+            place->second = [to, shown = place->second](const X& x) { return "((" + to + "__based(__segname(\"_STACK\")) *)" + shown(x) + ")"; };
+            now->mut++;
+            continue;
+        }
+        rewrite(p, [to](const X& x) { return "((" + to + "__based(__segname(\"_STACK\")) *)" + raw_now(x) + ")"; });
+    }
+}
+}  // namespace
+void p_stack_segment_stores(Nodes& nodes, const std::set<std::string>& arrays) {
+    if (now->f.stack_apart) frame_pointers_through_ss(nodes, arrays);
     segment_stores(nodes, "ss");
     segment_stores(nodes, "ds");
+}
+
+// The locals a loop walks from, with how many elements it goes over, by the pointer that walks: `p = &x; for (i = 0xc; i != 0; i = i + -1) { q = p; p = p + 1;
+// *q = 0; }`, a `rep stosw` over a record of the frame (SETUPX's CTLGETLDDPATH clears 24 bytes of the one it hands CTLGETLDD).
+struct Walked {
+    std::string local, pointer;
+    int64_t count;
+    bool value;   // (from what the local holds, which is a place in the frame only where the local is an array)
+};
+static std::vector<Walked> walked_locals(const Nodes& nodes) {
+    static const re::Regex START("(\\w+) = (0x[0-9a-f]+|\\d+)");
+    std::vector<Walked> out;
+    const auto assigned = [](const X& s) { return s.get("node") == "ExprStmt" && s.get("expr").get("node") == "Assign" && !py::truthy(s.get("expr").get("op")) ? s.get("expr") : X(); };
+    const auto plain = [](X e) {
+        while (e.get("node") == "Paren" || e.get("node") == "Cast") e = e.get("x");
+        return e;
+    };
+    const auto look = [&](const X& list) {
+        const std::vector<X> ss = stmts(list);
+        for (size_t k = 1; k < ss.size(); k++) {
+            const X& loop = ss[k];
+            if (!loop.is_dict() || loop.get("node") != "For") continue;
+            X init = loop.get("init"), update = loop.get("update");
+            if (init.is_list() && init.size() == 1) init = init[0];
+            if (update.is_list() && update.size() == 1) update = update[0];
+            if (init.get("node") == "ExprStmt") init = init.get("expr");
+            if (update.get("node") == "ExprStmt") update = update.get("expr");
+            if (init.get("node") != "Assign" || update.get("node") != "Assign") continue;
+            const re::Match m = START.fullmatch(py::strip(expr(init)));
+            if (!m) continue;
+            const std::string i = m.group(1);
+            if (py::strip(expr(loop.get("cond"))) != i + " != 0" || (py::strip(expr(update)) != i + " = " + i + " + -1" && py::strip(expr(update)) != i + " = " + i + " - 1")) continue;
+            std::set<std::string> stepped;   // once each time round, by one
+            for (auto& s : stmts(loop.get("body"))) {
+                const X a = assigned(s);
+                if (a.is_none() || a.get("target").get("node") != "Name") continue;
+                const std::string n = name_of(a.get("target"));
+                if (py::strip(expr(a.get("value"))) == n + " + 1" && !stepped.insert(n).second) stepped.erase(n);
+            }
+            for (size_t b = k; b-- > 0;) {
+                const X a = assigned(ss[b]);
+                if (a.is_none()) break;
+                const X target = a.get("target"), from = plain(a.get("value"));
+                if (target.get("node") != "Name" || !stepped.count(name_of(target))) continue;
+                const int64_t count = py::int_parse(m.group(2), 0);
+                if (from.get("node") == "Name") out.push_back({name_of(from), name_of(target), count, true});   // (an array is its address)
+                if (from.get("node") != "Unary" || from.get("op") != "&") continue;
+                X x = plain(from.get("x"));
+                if (x.get("node") == "Index" && x.get("index").get("node") == "Lit" && lit(x.get("index")) == "0") x = plain(x.get("arr"));
+                if (x.get("node") == "Name") out.push_back({name_of(x), name_of(target), count, false});
+            }
+        }
+    };
+    look(now->doc.get("body"));
+    for (auto& np : nodes)
+        for (const char* part : {"body", "then", "orelse", "stmts"})
+            if (np.e.get(part).is_list()) look(np.e.get(part));
+    return out;
+}
+
+// The locals (not arrays) a pointer starts at and steps on from, until what it reads says to stop: their name -> the bytes of a step. How far it goes the
+// loop does not say.
+static std::map<std::string, int64_t> open_walks(const Nodes& nodes, const std::string& declared) {
+    static const re::Regex FIELD("(?:\\([^()]*\\))*\\(*&(\\w+)->\\w*?_?([0-9a-f]+)\\)*");   // (`(s *)&p->f_14`, the record's next: NETDI's 36:15F8)
+    std::map<std::string, int64_t> bytes;
+    static const re::Regex STEP("(\\w+) \\+ (0x[0-9a-f]+|\\d+)"), START("(?:\\([^()]*\\))*\\(*&(\\w+)\\)*|(?:\\([^()]*\\))*CONCAT22\\(\\w+,\\s*&(\\w+)\\)");
+    std::map<std::string, std::set<std::string>> starts;
+    std::map<std::string, int64_t> steps;
+    for (auto& np : nodes) {
+        const X& a = np.e;
+        if (a.get("node") != "Assign" || py::truthy(a.get("op")) || a.get("target").get("node") != "Name") continue;
+        const std::string pointer = name_of(a.get("target")), value = py::strip(expr(a.get("value")));
+        if (const re::Match s = START.fullmatch(value)) starts[pointer].insert(s.has(1) ? s.group(1) : s.group(2));
+        if (const re::Match s = STEP.fullmatch(value); s && s.group(1) == pointer) steps[pointer] = py::int_parse(s.group(2), 0);
+        if (const re::Match s = FIELD.fullmatch(value); s && s.group(1) == pointer) bytes[pointer] = py::int_parse(s.group(2), 16);
+    }
+    std::map<std::string, int64_t> out;
+    for (const auto& [pointer, step] : steps) {
+        const auto from = starts.find(pointer);
+        if (from == starts.end()) continue;
+        const re::Match p = re::rx("(?m)^  (\\w+?)(\\d)?\\s*(?:__far\\s*)?(\\*+)\\s*" + re::escape(pointer) + ";").search(declared);
+        if (!p) continue;
+        const int64_t each = p.group(3).size() > 1 ? 2 : p.has(2) ? elem_of_width(p.group(2), 2) : elem16(p.group(1));
+        for (const std::string& local : from->second) out[local] = std::max(out[local], step * each);
+    }
+    for (const auto& [pointer, step] : bytes)
+        if (const auto from = starts.find(pointer); from != starts.end())
+            for (const std::string& local : from->second) out[local] = std::max(out[local], step);
+    return out;
 }
 
 void p_buffer_fields(Nodes& nodes, const std::set<std::string>&) {
@@ -1010,6 +1466,19 @@ void p_buffer_fields(Nodes& nodes, const std::set<std::string>&) {
         int64_t off, size;
         bool is_array;
         std::string line, typ;
+    };
+    // (a record's size is what the decompiler found, not what the last digit of its name says: `s_sub_4_51A8_puStack_20` is four bytes)
+    std::map<std::string, int64_t> records;
+    const auto record_size = [](const X& t) { return t.get("kind") == "record" && t.get("size").is_int() ? t.get("size").as_int() : 0; };
+    for (const X& v : locs) {
+        X t = dict_or_empty(v.get("type"));
+        if (t.get("kind") == "array") t = dict_or_empty(t.get("elem"));
+        if (const int64_t n = record_size(t); n > 0) records[loc_name(v)] = n;
+    }
+    std::map<std::string, int64_t> record_types;   // (by the type's name, as declared)
+    const auto elem_size = [&](const std::string& typ) {
+        const auto it = record_types.find(py::strip(typ));
+        return it == record_types.end() ? elem16(typ) : it->second;
     };
     std::vector<std::pair<std::string, D>> decl;
     auto dfind = [&](const std::string& n) -> D* {
@@ -1033,9 +1502,131 @@ void p_buffer_fields(Nodes& nodes, const std::set<std::string>&) {
         std::string typ = mm.group(1), width = mm.has(2) ? mm.group(2) : "", stars = py::strip(mm.has(3) ? mm.group(3) : ""), name = mm.group(4),
                     off = mm.group(5), count = mm.has(7) ? mm.group(7) : "";
         // (a far pointer -- `char __far *_pcStack_e`, Windows 1.01 NOTEPAD's -- is four bytes: inside a buffer's bytes it is folded into the buffer too)
-        int64_t elem = stars.find("__far") != std::string::npos ? 4 : !stars.empty() ? 2 : !width.empty() ? elem_of_width(width, 2) : elem16(typ);
+        const auto record = stars.empty() ? records.find(name) : records.end();
+        if (record != records.end()) record_types[typ + width] = record->second;
+        int64_t elem = stars.find("__far") != std::string::npos ? 4 : !stars.empty() ? 2 : record != records.end() ? record->second : !width.empty() ? elem_of_width(width, 2) : elem16(typ);
         int64_t size = !count.empty() ? py::int_parse(count, 10) * elem : elem;
         dset(name, {py::int_parse(off, 16), size, !count.empty(), mm.group(0), typ + width + (stars.empty() ? "" : " " + stars)});
+    }
+    std::vector<std::pair<int64_t, int64_t>> open;   // (where a pointer steps on from a local, and by how much)
+    for (const auto& [name, step] : open_walks(nodes, before)) {
+        if (const D* d = dfind(name); d && !d->is_array) open.push_back({d->off, step});
+    }
+    std::set<std::string> walked;
+    // A local used wider than it is -- `_iStack_6 = CONCAT22(dx, iStack_6)`, a far pointer's two words kept in iStack_6 and iStack_4 (SETUPX's 4:4968) -- is as
+    // long as that: what lies in it is part of it (the two words apart, the compiler laid them out where it liked), and the wide use reads it through
+    // its address.
+    const auto widen = [&](const std::string& whole, const std::string& name, int64_t within) {
+        const auto used = lv.occurs(whole);
+        const D* found = dfind(name);
+        if (used.empty() || !found) return;
+        const D d = *found;
+        const X ty = used[0].first.get("type");
+        const std::string kind = py::truthy(ty) ? py::str_of(ty.get("kind")) : std::string(), named = py::truthy(ty) ? py::str_of(ty.get("name")) : std::string();
+        const bool word = kind == "i16" || kind == "u16" || (kind == "class" && named == "xunknown2");
+        const std::string wide = word ? (kind == "u16" ? "uint2" : "int2") : kind == "u32" ? "uint4" : "int4";
+        int64_t need = within + (word ? 2 : 4);
+        if (d.size <= 0 || need > d.off) return;
+        const int64_t elem = d.is_array ? elem_size(d.typ) : d.size;
+        std::string arr = name;
+        if (d.size < need) {
+            if (!d.is_array) arr = "a" + name;
+            if (arr != name && dfind(arr)) return;
+            // what lies in it is part of it, a buffer of its own too (and it reaches as far as the last of them)
+            std::vector<std::pair<std::string, D>> parts;
+            for (bool more = true; more;) {
+                more = false;
+                for (const auto& [part, pd] : decl) {
+                    if (part == name || pd.off > d.off || pd.off <= d.off - need || std::any_of(parts.begin(), parts.end(), [&](const auto& p) { return p.first == part; })) continue;
+                    parts.push_back({part, pd});
+                    need = std::max(need, d.off - pd.off + pd.size);
+                    more = true;
+                }
+            }
+            const int64_t count = (need + elem - 1) / elem;
+            const std::string line = d.is_array ? resized(d.line, count) : "  " + d.typ + " " + arr + " [" + std::to_string(count) + "];";
+            replace(d.line, line);
+            if (!d.is_array) {
+                lv.rename(name, [arr]() { return local_text(arr) + "[0]"; });
+                dpop(name);
+            }
+            for (const auto& [part, pd] : parts) {
+                const std::string t = pd.typ.empty() ? "int2" : pd.typ;
+                const int64_t at_byte = d.off - pd.off;
+                const bool array = pd.is_array;
+                replace(pd.line, "");
+                lv.rename(part, [t, arr, at_byte, array]() {
+                    return std::string(array ? "((" : "(*(") + pops(t + " *") + ")((uint1 *)" + local_text(arr) + " + 0x" + pyx(at_byte) + "))";
+                });
+                dpop(part);
+            }
+            dset(arr, {d.off, elem * count, true, line, d.typ});
+            walked.insert(arr);
+        }
+        const bool array = d.is_array || arr != name;
+        lv.rename(whole, [arr, wide, array, within]() {
+            const std::string from = (array ? "" : "&") + local_text(arr);
+            return "(*(" + wide + " *)" + (within ? "((uint1 *)" + from + " + 0x" + pyx(within) + ")" : from) + ")";
+        });
+    };
+    for (const auto& [name, d] : std::vector<std::pair<std::string, D>>(decl)) {
+        const std::string whole = "_" + name;
+        if (py::startswith(name, "_")) continue;
+        if (dfind(whole)) {   // (a far pointer far_locals declared for it: its two words, where they are set or read alone, are its halves)
+            if (dfind(whole)->off != d.off || dfind(whole)->size != 4) continue;
+            for (const auto& [part, pd] : std::vector<std::pair<std::string, D>>(decl)) {
+                const int64_t at_byte = d.off - pd.off;
+                if (part == whole || pd.is_array || at_byte < 0 || at_byte + pd.size > 4 || pd.size <= 0 || lv.addressed(part)) continue;
+                const std::string t = pd.typ.empty() ? "int2" : pd.typ;
+                replace(pd.line, "");
+                lv.rename(part, [t, whole, at_byte]() {
+                    return "(*(" + pops(t + " *") + (at_byte ? ")((uint1 *)&" + local_text(whole) + " + 0x" + pyx(at_byte) + "))" : ")&" + local_text(whole) + ")");
+                });
+                dpop(part);
+            }
+            continue;
+        }
+        widen(whole, name, 0);
+    }
+    // (the same where no local begins there: `stack0xfff8`, a long over the last word of aiStack_a and the first of axStack_6 -- SETUPX's 4:4048)
+    for (const auto& [n, place] : lv.unnamed) {
+        for (const auto& [name, d] : std::vector<std::pair<std::string, D>>(decl)) {
+            if (d.off < place || place <= d.off - d.size || d.typ.find("__far") != std::string::npos) continue;
+            widen(n, name, d.off - place);
+            break;
+        }
+    }
+    // A local a loop walks from is as long as the loop goes: what lies in that is part of it, and what is just before it (the record's first word, set
+    // beside the loop) one record with it, where its address is passed on. Kept as locals of their own, the compiler laid them out where it liked, and the loop
+    // wrote over the others, the saved registers and the return address.
+    for (const Walked& w : walked_locals(nodes)) {
+        const D* found = dfind(w.local);
+        if (!found) continue;
+        const D d = *found;
+        if (w.value && !d.is_array) continue;
+        const re::Match p = re::rx("(?m)^  (\\w+?)(\\d)?\\s*(?:__far\\s*)?\\*+\\s*" + re::escape(w.pointer) + ";").search(before);
+        if (!p) continue;
+        const int64_t extent = w.count * (p.has(2) ? elem_of_width(p.group(2), 2) : elem16(p.group(1)));
+        if (extent <= d.size || extent > d.off || d.size <= 0) continue;
+        // (an array taken for shorter than the loop, whose other fields are set by themselves after it: SETUPX's 22:00B2 clears 13 words from axStack_3c [10], and
+        // its word before that, whose address it keeps, is the record's first)
+        if (d.is_array) {
+            const int64_t elem = elem_size(d.typ), n = elem > 0 ? (extent + elem - 1) / elem : 0;
+            if (n == 0) continue;
+            const std::string longer = resized(d.line, n);
+            replace(d.line, longer);
+            dset(w.local, {d.off, n * elem, true, longer, d.typ});
+            walked.insert(w.local);
+            continue;
+        }
+        const int64_t count = (extent + d.size - 1) / d.size;
+        const std::string arr = "a" + w.local, line = "  " + d.typ + " " + arr + " [" + std::to_string(count) + "];";
+        if (dfind(arr)) continue;
+        replace(d.line, line);
+        lv.rename(w.local, [arr]() { return local_text(arr) + "[0]"; });
+        dpop(w.local);
+        dset(arr, {d.off, d.size * count, true, line, d.typ});
+        walked.insert(arr);
     }
     std::map<int64_t, std::string> by_off;
     for (auto& nd : decl)
@@ -1077,16 +1668,40 @@ void p_buffer_fields(Nodes& nodes, const std::set<std::string>&) {
     }
     std::vector<std::pair<std::string, D>> arrays;
     for (auto& nd : decl)
-        if (nd.second.is_array && lv.passed(nd.first)) arrays.push_back(nd);
+        if (nd.second.is_array && (walked.count(nd.first) || lv.passed(nd.first))) arrays.push_back(nd);
     // A scalar whose address is passed on and whose last byte is just below such an array is the first bytes of one buffer
     // with it: the callee writes through both (SUWIN 6:0664 hands lstrcpyn [bp-398h] for a token of the command line; its
     // first byte was a char of its own, apart from the rest of the buffer, and the copy wrote over the frame). It is kept in
     // the packed frame, at its place, as a field of its own.
+    // (nor need the rest be passed on: `char buf[128] = "";` sets the first and clears the others, and lstrcpy is given the first's address -- NETDI's 35:0D48)
     for (auto& nd : decl) {
         const D& d = nd.second;
-        if (d.is_array || !lv.passed(nd.first) || !lv.addressed(nd.first)) continue;
-        const bool below = std::any_of(arrays.begin(), arrays.end(), [&](const auto& a) { return a.second.is_array && a.second.off == d.off - d.size; });
-        if (below) arrays.push_back(nd);
+        const auto follows = [&](const auto& a) { return a.second.is_array && a.second.off == d.off - d.size; };
+        // (one whose address is kept, not passed itself, too where a loop clears the rest)
+        const bool cleared = std::any_of(decl.begin(), decl.end(), [&](const auto& a) { return follows(a) && walked.count(a.first) != 0; });
+        if (d.is_array || !lv.addressed(nd.first) || (!lv.passed(nd.first) && !cleared)) continue;
+        const bool below = std::any_of(arrays.begin(), arrays.end(), follows);
+        const auto rest = below ? decl.end() : std::find_if(decl.begin(), decl.end(), follows);
+        if (rest != decl.end()) arrays.push_back(*rest);
+        if (below || rest != decl.end()) arrays.push_back(nd);
+        if (below || rest != decl.end()) continue;
+        // (or some more of its first bytes set by themselves, each just below the next, up to the array: `buf[0] = '\\'; *(int *)(buf + 1) = ..`, SETUPX's 22:38A4)
+        std::vector<std::pair<std::string, D>> run;
+        int64_t atb = d.off - d.size, bytes = d.size;
+        while (by_off.count(atb) && bytes < 16) {
+            const D* od = dfind(by_off[atb]);
+            if (!od || od->is_array || od->size <= 0) break;
+            run.push_back({by_off[atb], *od});
+            atb -= od->size;
+            bytes += od->size;
+        }
+        const auto last = std::find_if(decl.begin(), decl.end(), [&](const auto& a) { return a.second.is_array && a.second.off == atb; });
+        if (run.empty() || last == decl.end()) continue;
+        const auto held = [&](const std::string& n) { return std::any_of(arrays.begin(), arrays.end(), [&](const auto& a) { return a.first == n; }); };
+        if (!held(last->first)) arrays.push_back(*last);
+        for (const auto& r : run)
+            if (!held(r.first)) arrays.push_back(r);
+        if (!held(nd.first)) arrays.push_back(nd);
     }
     // A scalar whose address is passed on, followed in the frame by scalars this function only stores to, is the head of a
     // record the callee reads through that address: SUWIN 8:0FD4 fills {DWORD 0; WORD 1; DWORD buffer} at [bp-0Ch] and hands
@@ -1095,6 +1710,10 @@ void p_buffer_fields(Nodes& nodes, const std::set<std::string>&) {
     // frame's top, over such scalars, and fields of their own would cut it short (USER's 42:04F5 hands its RECT to a callee that
     // wrote past it; with the scalars apart its C, run beside the original, returned another dialog).
     const bool buffers_passed = !arrays.empty();
+    // (a buffer lower in the frame, that is; one above it is not reached into: SYSDETMG's 5:AB04 hands DMSQUERYIOMEM its record of an address and a length below
+    // five buffers of its own)
+    std::int64_t lowest_buffer = 0;
+    for (const auto& a : arrays) lowest_buffer = std::max(lowest_buffer, a.second.off);
     auto only_stored = [&](const std::string& n) {
         auto occ = lv.occurs(n);
         if (occ.empty()) return false;
@@ -1108,9 +1727,48 @@ void p_buffer_fields(Nodes& nodes, const std::set<std::string>&) {
     auto in_arrays = [&](const std::string& n) {
         return std::any_of(arrays.begin(), arrays.end(), [&](const auto& a) { return a.first == n; });
     };
+    // ... and the other way about: the callee fills the record, and this function reads scalars above its head that it never sets itself --
+    // NETDI's 10:017C hands 10:0034 [bp-0DCh] and reads [bp-0DAh], [bp-80h], [bp-7Eh] ... of what it left. The callee may write all of the
+    // record, so the frame is kept up to its top.
+    auto only_read = [&](const std::string& n) {
+        auto occ = lv.occurs(n);
+        if (occ.empty()) return false;
+        for (auto& ef : occ) {
+            if (ef.second != "plain") return false;
+            X e = ef.first;
+            X up = parent_of(lv.parent, e);
+            while (!up.is_none() && (up.get("node") == "Select" || up.get("node") == "Paren")) {
+                e = up;
+                X next = parent_of(lv.parent, up);
+                up = next;
+            }
+            if (up.is_none()) continue;
+            if (up.get("node") == "Assign" && same(at(up, "target"), e)) return false;
+            if (up.get("node") == "Unary" && (up.get("op") == "&" || up.get("op") == "++" || up.get("op") == "--")) return false;
+        }
+        return true;
+    };
+    bool to_the_top = false;
+    if (!buffers_passed)
+        for (auto& nd : decl) {
+            const D& d = nd.second;
+            if (d.is_array || in_arrays(nd.first) || !lv.passed(nd.first) || !lv.addressed(nd.first)) continue;
+            std::vector<std::pair<std::string, D>> rest;
+            int64_t atb = d.off - d.size;
+            for (auto& od : order) {
+                if (od.second.off > atb || !dfind(od.first)) continue;
+                if (od.second.is_array || in_arrays(od.first) || lv.addressed(od.first) || !only_read(od.first)) break;
+                rest.push_back({od.first, *dfind(od.first)});
+                atb = od.second.off - od.second.size;
+            }
+            if (rest.empty()) continue;
+            arrays.push_back(nd);
+            arrays.insert(arrays.end(), rest.begin(), rest.end());
+            to_the_top = true;
+        }
     for (auto& nd : decl) {
         const D& d = nd.second;
-        if (buffers_passed || d.is_array || in_arrays(nd.first) || !lv.passed(nd.first) || !lv.addressed(nd.first)) continue;
+        if (lowest_buffer > d.off || d.is_array || in_arrays(nd.first) || !lv.passed(nd.first) || !lv.addressed(nd.first)) continue;
         std::vector<std::pair<std::string, D>> rest;
         int64_t atb = d.off - d.size;
         while (by_off.count(atb)) {
@@ -1124,6 +1782,61 @@ void p_buffer_fields(Nodes& nodes, const std::set<std::string>&) {
         arrays.push_back(nd);
         arrays.insert(arrays.end(), rest.begin(), rest.end());
     }
+    // A text's first bytes set by themselves and then measured from the first (`path[0] = drive; path[1] = ':'; path[2] = '\\'; getcwd(path + 3); .. strlen(path)`,
+    // NETDI's 35:2402), and a table of records walked to its empty last one (its 36:15F8): what follows the local a pointer steps on from is one object with it,
+    // up to the text's array, the table's up to the frame's top.
+    for (const auto& [place, step] : open) {
+        const auto first = std::find_if(decl.begin(), decl.end(), [&](const auto& a) { return a.second.off == place && a.second.size > 0; });
+        if (first == decl.end()) continue;
+        const std::string name = first->first;
+        const D d = first->second;
+        const bool table = step > 2;
+        std::vector<std::pair<std::string, D>> run{{name, d}};
+        for (int64_t atb = d.off - d.size; atb > 0;) {
+            const auto next = std::find_if(decl.begin(), decl.end(), [&](const auto& a) { return a.second.off == atb && a.second.size > 0; });
+            if (next == decl.end()) break;
+            run.push_back(*next);
+            atb -= next->second.size;
+            if (!table && next->second.is_array) break;
+        }
+        if (run.size() < 2 || (!table && !run.back().second.is_array)) continue;
+        for (const auto& r : run)
+            if (!in_arrays(r.first)) arrays.push_back(r);
+    }
+    // A scalar whose address is passed on, with room after it that nothing names: the first bytes of a buffer the callee fills, up to the next local. NETDI's
+    // 5:045E gives IPGetProfileString 40h bytes at [bp-4Ah] and uses the first six by name; of six bytes, the text went over the variables beside it.
+    for (auto& nd : decl) {
+        const D& d = nd.second;
+        if (d.is_array || d.size <= 0 || in_arrays(nd.first) || !lv.addressed(nd.first) || !lv.passed(nd.first)) continue;
+        std::vector<std::pair<std::string, D>> run{nd};
+        int64_t atb = d.off - d.size;
+        const auto at_place = [&](const auto& a) { return a.second.off == atb && a.second.size > 0; };
+        for (auto next = std::find_if(decl.begin(), decl.end(), at_place); next != decl.end() && !next->second.is_array && !in_arrays(next->first);
+             next = std::find_if(decl.begin(), decl.end(), at_place)) {
+            run.push_back(*next);
+            atb -= next->second.size;
+        }
+        const std::pair<std::string, D>* after = nullptr;   // (the first thing past the room)
+        bool over = false;
+        for (const auto& other : decl) {
+            if (std::any_of(run.begin(), run.end(), [&](const auto& r) { return r.first == other.first; }) || other.second.off <= 0) continue;
+            if (other.second.off > atb && other.second.off - other.second.size < d.off) over = true;
+            if (other.second.off <= atb && (!after || other.second.off > after->second.off)) after = &other;
+        }
+        constexpr std::int64_t kRoom = 8;   // (less is what the compiler left between two locals)
+        if (over || atb - (after ? after->second.off : 0) < kRoom) continue;
+        for (const auto& r : run) arrays.push_back(r);
+        if (!after) to_the_top = true;
+        // (and what lies against that one: SETUPX's 2:7EEA clears its record whole in a loop, up to the segment of the far pointer at its end)
+        while (after && !in_arrays(after->first)) {
+            arrays.push_back(*after);
+            const std::int64_t end = after->second.off - after->second.size;
+            const auto next = std::find_if(decl.begin(), decl.end(), [&](const auto& a) { return end > 0 && a.second.off == end && a.second.size > 0; });
+            after = next != decl.end() ? &*next : nullptr;
+        }
+    }
+    for (size_t k = arrays.size(); k-- > 0;)   // (one found by two of these ways is there once)
+        if (std::find_if(arrays.begin(), arrays.begin() + k, [&](const auto& x) { return x.first == arrays[k].first; }) != arrays.begin() + k) arrays.erase(arrays.begin() + k);
     if (arrays.empty()) {
         if (region != before) now->locals_text = region;
         return;
@@ -1133,6 +1846,16 @@ void p_buffer_fields(Nodes& nodes, const std::set<std::string>&) {
             if (x.first == n) return &x.second;
         return nullptr;
     };
+    // (one that begins inside another is part of it: SYSDETMG's 4:3EDE clears a table of three records whole and steps through their fourth words, and kept beside
+    // the table those words were not the table's)
+    for (size_t k = arrays.size(); k-- > 0;) {
+        const D part = arrays[k].second;
+        const std::string own = arrays[k].first;
+        const bool inside = std::any_of(arrays.begin(), arrays.end(), [&](const auto& x) {
+            return x.first != own && x.second.is_array && x.second.off > part.off && part.off > x.second.off - x.second.size;
+        });
+        if (inside) arrays.erase(arrays.begin() + k);
+    }
     auto snapshot = arrays;
     for (auto& ad : snapshot) {
         const std::string& owner = ad.first;
@@ -1143,7 +1866,7 @@ void p_buffer_fields(Nodes& nodes, const std::set<std::string>&) {
             if (x.first != owner && x.second.off < a.off) mx = std::max(mx, x.second.off);
         int64_t need = a.off - mx;
         if (a.size < need && need <= 0x400) {
-            std::string newline = resized(a.line, (need + elem16(a.typ) - 1) / elem16(a.typ));
+            std::string newline = resized(a.line, (need + elem_size(a.typ) - 1) / elem_size(a.typ));
             replace(a.line, newline);
             *afind(owner) = {a.off, need, true, newline, a.typ};
         }
@@ -1168,14 +1891,14 @@ void p_buffer_fields(Nodes& nodes, const std::set<std::string>&) {
         auto place = [t, owner, atb]() { return "(" + pops(t + " *") + ")((uint1 *)" + local_text(owner) + " + 0x" + pyx(atb) + ")"; };
         if (d.is_array) lv.rename(name, [place]() { return "(" + place() + ")"; });
         else lv.rename(name, [place]() { return "(*" + place() + ")"; });
-        int64_t need = atb + (d.is_array ? d.size : elem16(d.typ));
+        int64_t need = atb + (d.is_array ? d.size : elem_size(d.typ));
         if (need > a.size) {
-            std::string newline = resized(a.line, (need + elem16(a.typ) - 1) / elem16(a.typ));
+            std::string newline = resized(a.line, (need + elem_size(a.typ) - 1) / elem_size(a.typ));
             replace(a.line, newline);
             *afind(owner) = {a.off, need, true, newline, a.typ};
         }
     }
-    if (arrays.size() >= 2) {
+    if (arrays.size() >= 2 || (to_the_top && !arrays.empty())) {
         auto ord = arrays;
         std::stable_sort(ord.begin(), ord.end(), [](const std::pair<std::string, D>& a, const std::pair<std::string, D>& b) {
             return -a.second.off < -b.second.off;
@@ -1193,6 +1916,7 @@ void p_buffer_fields(Nodes& nodes, const std::set<std::string>&) {
             fields.push_back("  " + py::strip(d.line));
             atb = d.off - d.size;
         }
+        if (to_the_top && atb && *atb > 0) fields.push_back("    uint1 codebreaker_rest [" + std::to_string(*atb) + "];");
         if (ok) {
             for (auto& x : ord) replace(x.second.line, "");
             region = "\n  _Packed struct {\n" + py::join("\n", fields) + "\n  } codebreaker_frame;\n" + (py::startswith(region, "\n") ? region.substr(1) : region);
@@ -1265,7 +1989,7 @@ bool parenthesized(const std::string& t0) {
 }  // namespace
 
 void p_near_to_far(Nodes& nodes, const std::set<std::string>&) {
-    static const re::Regex FAR("(\\w+(?: \\w+)?) __far \\*");
+    static const re::Regex FAR("(\\w+(?: \\w+)?) __far \\*"), BASE("\\((\\w+) [+-] .*", re::S);
     for (auto& np : nodes) {
         const X& e = np.e;
         if (at(e, "node") != "Cast" || in_whole(e)) continue;
@@ -1273,6 +1997,7 @@ void p_near_to_far(Nodes& nodes, const std::set<std::string>&) {
         if (!far) continue;
         std::string inner = x_written(at(e, "x"), &e);
         if (!parenthesized(inner) || !x_near_number(inner)) continue;
+        if (const re::Match on = BASE.fullmatch(py::strip(inner)); on && now->far.count(on.group(1))) continue;   // (on from a far pointer: far already)
         std::string t = far.group(1);
         rewrite(e, [t](const X& c) { return "(" + pops(cast_type(c)) + ")(" + pops(t + " *") + ")" + x_written(at(c, "x"), &c); });
     }
@@ -1539,6 +2264,15 @@ void p_same_cast(Nodes& nodes, const std::set<std::string>&) {
 }
 
 void p_fit_calls(Nodes& nodes, const std::set<std::string>&) {
+    if (now->sixteen)
+        for (auto& np : nodes) {
+            const X& e = np.e;
+            if (at(e, "node") != "Call" || in_whole(e)) continue;
+            const X t = e.get("target");
+            if (t.is_none() || t.get("node") != "Name" || in_whole(t)) continue;
+            const std::string callee = x_callee_of(name_of(t), stmts(e.get("args")).size());
+            if (callee != name_of(t)) rewrite(t, [callee](const X&) { return callee; });
+        }
     const std::map<std::string, std::int64_t>* takes = now->f.takes;
     if (takes == nullptr || takes->empty()) return;
     for (auto& np : nodes) {

@@ -84,6 +84,7 @@ public:
             if (const auto to = far_jump_target(*ne, segments, ne->entries(), entry->segment, entry->offset))
                 if (auto there = read_return(*ne, segments, to->first, to->second); there && there->far_return) found.what = there;
         }
+        if (const auto published = decompile::describe::published_arguments(module, ordinal); published && found.what) found.what->forwarded = static_cast<std::uint32_t>(*published);
         return found;
     }
 
@@ -245,8 +246,9 @@ struct ArgumentSizes::Impl {
             // (and per way of finding the module that answers: "2" finds a driver by the name it gives itself, and what the first way could
             // not find -- every DISPLAY export of Windows 1.01, whose display drivers are CGA.DRV, EGAHIRES.DRV, ... -- is not kept as unknown)
             // (and "3": an export that takes its arguments off by hand or is a far jump to its body -- Windows 1.01 USER's IsWindow and
-            // MessageBeep -- is read again, no longer as removing none; "4": a stub whose first move is a number under 10 -- Win95 USER.173)
-            const std::string scope = "4:" + corpus.current() + ":" + kit_lower(fs::to_text(corpus.root()));
+            // MessageBeep -- is read again, no longer as removing none; "4": a stub whose first move is a number under 10 -- Win95 USER.173;
+            // "5": a return address popped into one 32-bit register -- Win95 USER's IsWindow; "6": SetTimer, KillTimer and DestroyIcon as published)
+            const std::string scope = "6:" + corpus.current() + ":" + kit_lower(fs::to_text(corpus.root()));
             memory16 = symbols::win16_memory(kb, scope);
         }
         return *memory16;

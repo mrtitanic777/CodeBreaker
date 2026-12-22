@@ -9,6 +9,7 @@
 
 #include "build/module_internal.hpp"
 #include "core/fs.hpp"
+#include "core/regex.hpp"
 #include "core/text.hpp"
 #include "core/ascii.hpp"
 #include "formats/detect.hpp"
@@ -304,6 +305,9 @@ std::string name_function_offsets_beside_selectors(std::string_view text,
                 const std::optional<std::string> fn = lookup(anchor, *value);
                 if (!fn) continue;
                 const std::string named = "(" + std::string(spelled[1]) + ")(" + std::string(spelled[2]) + ")(void __far *)&" + *fn;
+                // (its own selector: where the segment did not fit in 64K again, the function that lent its name for the segment may be in the part that went to
+                // another -- SYSDETMG's 2:2928 passes 2:2ECE's address with sub_2_0000's)
+                line.replace(name_at, anchor.size(), *fn);
                 line.replace(start + 1, token.size(), named);
                 from = start + 1 + named.size() + 1;
             }
@@ -369,7 +373,24 @@ std::string name_segment_function_pointers(std::string_view text,
         }
     }
     out.append(text.substr(from));
-    return out;
+    // ... and its own segment as an argument after the number, 0 left alone: SYSDETMG's 2:4064 passes sub_2_4052 as `0x4052,codebreaker_cs()`
+    // (and one in the upper half of the segment, `-0x3738`: its 4:DDF0; the line may end before the comma: its 5:AB04)
+    static const Regex kBeside("([(,]\\s*)(-?0x[0-9a-fA-F]{1,4})\\s*,\\s*codebreaker_cs\\(\\)(?=\\s*[,)])");
+    std::string named;
+    std::size_t done = 0;
+    kBeside.for_each_match(out, [&](const RegexMatch& m) {
+        const std::string_view number = m.group(2);
+        const bool below = number.starts_with("-");
+        auto value = text::parse_int<std::uint64_t>(number.substr(below ? 3 : 2), 16);
+        if (value && below) value = 0x10000 - *value;
+        const std::optional<std::string> function = value && *value != 0 ? lookup("", *value) : std::nullopt;
+        if (!function) return true;
+        named.append(out, done, m.start() - done);
+        named += std::format("{0}((uint2)(uint4)(void __far *)&{1}),((uint2)((uint4)(void __far *)&{1} >> 16))", m.group(1), *function);
+        done = m.end();
+        return true;
+    });
+    return named + out.substr(done);
 }
 
 void whole_file_image(const stdfs::path& original, const stdfs::path& image) {

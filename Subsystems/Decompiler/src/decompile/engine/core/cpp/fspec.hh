@@ -1708,6 +1708,8 @@ public:
 
   void initActiveInput(void);			 ///< Turn on analysis recovering input parameters
   void clearActiveInput(void) { isinputactive = false; }	///< Turn off analysis recovering input parameters
+  /// CodeBreaker: a copy of a call whose result is still being looked for looks for its own
+  void copyActiveOutput(const FuncCallSpecs &op2) { isoutputactive = op2.isoutputactive; activeoutput = op2.activeoutput; }
   void initActiveOutput(void) { isoutputactive = true; }	///< Turn on analysis recovering the return value
   void clearActiveOutput(void) { isoutputactive = false; }	///< Turn off analysis recovering the return value
   bool isInputActive(void) const { return isinputactive; }	///< Return \b true if input parameter recovery analysis is active

@@ -141,10 +141,9 @@ std::optional<std::uint32_t> resident_limit_of(ByteView code);
 // Whether a body's C reads the AX it came with only to hand it back as its result (a loop that may not run: no argument).
 bool ax_only_handed_back(std::string_view body);
 // Functions whose C cannot say what the original passes or returns in a register: {name: why}.
-std::map<std::string, std::string> registers_c_cannot_carry(const formats::ne::Module& ne, const Segments& segs, const Places& at,
+// (`unread`: the functions whose DX no caller reads)
+std::map<std::string, std::string> registers_c_cannot_carry(const formats::ne::Module& ne, const Segments& segs, const Places& at, const std::set<std::string>& unread,
                                                             const std::map<std::string, std::string>& texts);
-// The functions whose addresses sit in the automatic data segment as near pointers (a table of handlers the code calls through).
-std::set<std::string> near_pointer_tables(const formats::ne::Module& ne, const Places& at);
 // The functions whose original loads AX from its frame just before a far call through a pointer in its frame (a VxD's API entry).
 std::set<std::string> register_argument_calls(const formats::ne::Module& ne, const Places& at);
 
@@ -216,5 +215,8 @@ std::map<std::string, asm16::Import> assemble16(AssemblyJob& job);
 // text, what the description says of it and what it calls).
 std::map<std::string, std::string> gate_keys(const Services& services, const stdfs::path& module, const std::vector<std::string>& names,
                                              const decompile::c_text::Module16& m);
+
+// A function's C with its far pointers volatile, loaded where they are used; nothing where it has none.
+std::optional<std::string> late_pointers(const std::string& text);
 
 }  // namespace cb::build::module::internal

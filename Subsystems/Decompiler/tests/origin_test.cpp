@@ -102,6 +102,48 @@ CB_TEST("decompile.origin.a_register_kept_for_the_caller_is_no_argument", [] {
     // push bx ; call near ; pop cx ; ret: BX passed on, not popped back into itself
     const Origin passed = origin_judged({0x53, 0xE8, 0x10, 0x00, 0x59, 0xC3});
     CB_CHECK(origin_has(passed, "argument in BX (0000 push)"));
+    // mov ax,[1D16h] / pop di / leave / retf, reached by a jump back from: push bx ; int 2Fh ; pop bx (SETUPX's 5:0000, in short)
+    const Origin round = origin_judged({0xEB, 0x07, 0xA1, 0x16, 0x1D, 0x8B, 0x16, 0xC9, 0xCB, 0x53, 0xBB, 0x33, 0x00, 0xCD, 0x2F, 0x5B, 0xEB, 0xF6});
+    CB_CHECK(!origin_has(round, "argument in BX"));
+    // push bp ; mov bp,sp ; push bx ; int 2Fh ; pop bx ; pop bp ; retf: an _asm block in a C function
+    const Bytes saved{0x55, 0x8B, 0xEC, 0x53, 0xCD, 0x2F, 0x5B, 0x5D, 0xCB};
+    Origin block = origin_judged(saved);
+    compiler_forms(block, dsc::Code16(saved), 0, static_cast<std::int64_t>(saved.size()));
+    CB_CHECK_EQ(block.describe(), "<f c: an _asm block (INT 0x2f (0004); keeps BX for its caller (0003 push))>");
+    // push bp ; mov bp,sp ; push di ; push si ; xchg di,si ; int 21h ; pop si ; pop di ; pop bp ; ret (22:36C0): neither is used
+    const Origin swapped = origin_judged({0x55, 0x8B, 0xEC, 0x57, 0x56, 0x87, 0xFE, 0xCD, 0x21, 0x5E, 0x5F, 0x5D, 0xC3});
+    CB_CHECK(!origin_has(swapped, "argument in SI"));
+});
+
+// What the compiler itself makes that looks written by hand, in a C frame: C, and only there.
+CB_TEST("decompile.origin.a_compilers_own_loop_table_and_memset_are_c", [] {
+    const auto formed = [](const Bytes& bytes) {
+        Origin o = origin_judged(bytes, true);
+        compiler_forms(o, dsc::Code16(bytes), 0, static_cast<std::int64_t>(bytes.size()));
+        return o.language;
+    };
+    CB_CHECK(formed({0x55, 0x8B, 0xEC, 0xB9, 0x04, 0x00, 0x90, 0xE2, 0xFD, 0x5D, 0xC3}) == Language::C);                                  // mov cx, 4 / nop / loop (NETDI's 17:06CE)
+    CB_CHECK(formed({0x55, 0x8B, 0xEC, 0x2E, 0xA1, 0x0B, 0x13, 0x5D, 0xC3}) == Language::C);                                              // mov ax, cs:[130Bh] (SYSDETMG's 2:1354)
+    CB_CHECK(formed({0x55, 0x8B, 0xEC, 0x57, 0x33, 0xC0, 0x33, 0xC9, 0x33, 0xFF, 0xF3, 0xAB, 0x73, 0x01, 0xAA, 0x5F, 0x5D, 0xC3}) == Language::C);   // rep stosw / jae / stosb
+    CB_CHECK(formed({0x55, 0x8B, 0xEC, 0x56, 0xEB, 0x06, 0x26, 0x80, 0x3C, 0x00, 0x74, 0x05, 0x8B, 0x76, 0x04, 0xEB, 0xF5, 0x5E, 0x5D, 0xC3}) == Language::C);   // SI set after the loop's test
+    CB_CHECK(formed({0x55, 0x8B, 0xEC, 0x56, 0xEB, 0x00, 0x26, 0x80, 0x3C, 0x00, 0x74, 0x05, 0x8B, 0x76, 0x04, 0xEB, 0xF5, 0x5E, 0x5D, 0xC3}) == Language::Assembly);   // read as it came
+    CB_CHECK(formed({0xB9, 0x04, 0x00, 0x90, 0xE2, 0xFD, 0xC3}) == Language::Assembly);                                                    // the loop without a frame
+    CB_CHECK(formed({0x55, 0x8B, 0xEC, 0xE2, 0xFE, 0xAC, 0x5D, 0xC3}) == Language::Assembly);                                              // and beside a lone lodsb
+});
+
+// inc bp ; push bp ; mov bp,sp ; push ds ; call near ; pop ds ; pop bp ; dec bp ; retf: a compiler's far prologue (NETDI's fprintf). Without the frame it is
+// a promise C does not make.
+CB_TEST("decompile.origin.ds_kept_in_a_compilers_frame_is_no_assembly", [] {
+    const Origin framed = origin_judged({0x45, 0x55, 0x8B, 0xEC, 0x1E, 0xE8, 0x10, 0x00, 0x1F, 0x5D, 0x4D, 0xCB});
+    CB_CHECK(framed.language == Language::C);
+    const Origin bare = origin_judged({0x1E, 0xE8, 0x10, 0x00, 0x1F, 0xCB});
+    CB_CHECK(origin_has(bare, "keeps DS for its caller round a call"));
+});
+
+CB_TEST("decompile.origin.an_array_set_up_is_c", [] {
+    // enter 0Ah, 0 / push di / push ss / pop es / lea di, [bp-0Ah] / mov ax, 0 / mov cx, 4 / rep stosw / stosb / pop di / leave / ret
+    const Origin array = origin_judged({0xC8, 0x0A, 0x00, 0x00, 0x57, 0x16, 0x07, 0x8D, 0x7E, 0xF6, 0xB8, 0x00, 0x00, 0xB9, 0x04, 0x00, 0xF3, 0xAB, 0xAA, 0x5F, 0xC9, 0xC3});
+    CB_CHECK_EQ(array.describe(), "<f c: nothing either way>");
 });
 
 CB_TEST("decompile.origin.a_number_pushed_for_a_call_is_no_return_address", [] {
@@ -120,6 +162,15 @@ CB_TEST("decompile.origin.a_switch_takes_no_register_and_its_table_is_no_code", 
                                      0x5D, 0xC3, 0x8B, 0x04, 0x8B, 0x04, 0x8B, 0x04});
     CB_CHECK(!origin_has(sw, "argument in"));
     CB_CHECK(sw.language != Language::Assembly);
+    // push bp ; mov bp,sp ; pop bp ; ret ; "copy": a string kept after the code is not read as instructions (SYSDETMG's 2:0594, "ARPL")
+    const Origin text = origin_judged({0x55, 0x8B, 0xEC, 0x5D, 0xC3, 0x63, 0x6F, 0x70, 0x79, 0x00, 0x90});
+    CB_CHECK_EQ(text.describe(), "<f c: nothing either way>");
+    // the same with its table in the middle and an odd last byte in it that would start an instruction reaching past its end: what follows is read from the
+    // table's end (NETDI's 13:0776)
+    const Origin middle = origin_judged({0x55, 0x8B, 0xEC, 0x8B, 0x46, 0x04, 0x3D, 0x02, 0x00, 0x77, 0x0A, 0x03, 0xC0, 0x93, 0x2E, 0xFF, 0xA7, 0x13, 0x00,
+                                         0x19, 0x00, 0x19, 0x00, 0x19, 0xD2, 0x33, 0xC0, 0x5D, 0xC3});
+    CB_CHECK(!origin_has(middle, "argument in"));
+    CB_CHECK(middle.language != Language::Assembly);
 });
 
 CB_TEST("decompile.origin.a_call_passed_on_and_a_jump_stub_are_assembly", [] {
@@ -200,8 +251,8 @@ CB_TEST("decompile.origin.verdicts_on_a_real_module", [] {
     // reviewed by hand against the disassembly: the DOS-facing routines of segment 11 are assembly (INT 21h, JCXZ, jumps into shared tails,
     // their own code segment read), the rest of LZEXPAND is C
     CB_CHECK_EQ(r.functions.size(), std::size_t{46});
-    CB_CHECK_EQ(s.c, std::size_t{33});
-    CB_CHECK_EQ(s.assembly, std::size_t{13});
+    CB_CHECK_EQ(s.c, std::size_t{34});
+    CB_CHECK_EQ(s.assembly, std::size_t{12});
     CB_CHECK_EQ(s.reasons.front().first, "reads its code segment");
     CB_CHECK_EQ(s.reasons.front().second, std::size_t{4});
     auto verdict = [&](std::string_view name) -> const Origin& {
@@ -215,7 +266,7 @@ CB_TEST("decompile.origin.verdicts_on_a_real_module", [] {
     CB_CHECK(verdict("sub_11_00D8").language == Language::Assembly);
     CB_CHECK_EQ(verdict("sub_11_00D8").evidence.at(1), "INT 0x21 (00f9)");
     CB_CHECK_EQ(verdict("sub_11_02E2").evidence.at(0), "LODSW without REP (02f6)");
-    CB_CHECK_EQ(verdict("sub_5_0052").describe(), "<sub_5_0052 assembly: argument in SI (00ac)>");
+    CB_CHECK(verdict("sub_5_0052").language == Language::C);   // (00AC is `sub cx, [54h] / sbb si, si`, a borrow kept: no argument in SI)
     // asked again, the same
     const OriginResult again = module16(module, dir.path(), knowledge);
     CB_CHECK_EQ(report("lzexpand.dll", r, true), report("lzexpand.dll", again, true));

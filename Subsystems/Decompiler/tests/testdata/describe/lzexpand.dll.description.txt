@@ -42,7 +42,7 @@ F	10480000	sub_10_0000	0	__cdecl16far	2
 F	1048004e	sub_10_004E	0	__cdecl16far	4
 F	104800a2	sub_10_00A2	0	__cdecl16far	2
 F	10480124	sub_10_0124	0	__cdecl16far	2
-F	104801b6	sub_10_01B6	0	__cdecl16far	4
+F	104801b6	sub_10_01B6	0	__cdecl16far	2
 F	104802a8	sub_10_02A8	0	__cdecl16far	2
 F	10500010	sub_11_0010	0	__cdecl16far
 F	10500042	sub_11_0042	0	__cdecl16far
@@ -96,6 +96,7 @@ O	1048013f	10480124	4	__cdecl16far
 O	104801cd	104801b6	4	__cdecl16far
 O	104802be	104802a8	6	__cdecl16far
 O	104802db	104802a8	6	__cdecl16far
+U	104801b6	sub_10_01B6
 X	e0000000	KERNEL_15	6	__stdcall16far
 X	e0000010	KERNEL_17	2	__stdcall16far
 X	e0000020	KERNEL_81	2	__stdcall16far

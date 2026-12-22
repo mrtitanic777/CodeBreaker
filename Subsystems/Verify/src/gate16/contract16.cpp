@@ -282,11 +282,14 @@ std::uint64_t prologue_end(const std::vector<Insn>& ins, std::uint64_t lo) {
             (!loaded && i.op_str == "ax, ds") ||
             // (and OpenWatcom's room for locals, `push ax` a word at a time -- counted as an argument, sub_3_7E58's
             // allocator call "pushed six bytes" for its two)
-            (i.mnemonic == "push" && (i.op_str == "ax" || i.op_str == "cx" || i.op_str == "dx") && nxt && !nxt->is_call) ||
+            // (but AX right after DS was loaded from it is DS, the segment of the first argument: NETDI's CLASSINSTALL, `mov ds, ax / push ax / push 3F4h`)
+            (i.mnemonic == "push" && (i.op_str == "ax" || i.op_str == "cx" || i.op_str == "dx") && nxt && !nxt->is_call &&
+             !(i.op_str == "ax" && j > 0 && ins[j - 1].op_str == "ds, ax")) ||
             ((i.mnemonic == "push" || i.mnemonic == "inc") &&
              (i.op_str == "bp" || i.op_str == "ds" || i.op_str == "si" || i.op_str == "di")) ||
             (i.mnemonic == "pop" && i.op_str == "ax") ||
-            (!loaded && i.mnemonic == "mov" && i.op_str.starts_with("ax, 0x")) ||
+            // (a number pushed at once is an argument: `mov ax, 2042h / push ax`, GlobalAlloc's flags in SETUPX's 36:0270, "pushed four" of its six)
+            (!loaded && i.mnemonic == "mov" && i.op_str.starts_with("ax, 0x") && !(nxt && nxt->mnemonic == "push" && nxt->op_str == "ax")) ||
             (i.mnemonic == "sub" && i.op_str.starts_with("sp,"));
         if (!in_prologue)
             break;
@@ -294,6 +297,20 @@ std::uint64_t prologue_end(const std::vector<Insn>& ins, std::uint64_t lo) {
         loaded = loaded || (i.mnemonic == "mov" && i.op_str == "ds, ax");
     }
     return prologue;
+}
+
+// Whether a function gives `reg` back as it returns: popped among the pops and the frame's end just before one of its returns.
+bool restored_at_return(const std::vector<Insn>& ins, std::string_view reg) {
+    for (std::size_t r = 0; r < ins.size(); ++r) {
+        if (!ins[r].is_ret && ins[r].mnemonic != "ret" && ins[r].mnemonic != "retf") continue;
+        for (std::size_t k = r; k-- > 0;) {
+            const Insn& i = ins[k];
+            if (i.mnemonic == "pop" && i.op_str == reg) return true;
+            const bool ending = i.mnemonic == "pop" || i.mnemonic == "leave" || i.mnemonic == "nop" || i.op_str == "bp" || i.op_str.starts_with("sp,");
+            if (!ending) break;
+        }
+    }
+    return false;
 }
 
 }  // namespace
@@ -323,7 +340,7 @@ std::vector<Call> calls(const platforms::Decoder& decoder, ByteView image, unsig
     const std::map<std::size_t, Pushed> stack = stack_at_calls(ins, segment, prologue, removes);
 
     // (the words pushed last in the prologue can be the first call's arguments: SUWIN's 2:0C08 is `enter / push ds / push 8b6h ...`, a far pointer.
-    // Only a register the function never pops, and only where its own return is seen -- KEYBOARD's 9:0A16 ends in a jump to a tail that pops them --:
+    // Only a register the function does not give back as it returns -- SYSDETMG's 4:95B0 pops DS after a string it copies --, and only where its own return is seen -- KEYBOARD's 9:0A16 ends in a jump to a tail that pops them --:
     // one it does is saved there, and counted it hid an argument the call lacks)
     std::int64_t prologue_pushes = 0;
     const Insn* before = nullptr;
@@ -331,12 +348,16 @@ std::vector<Call> calls(const platforms::Decoder& decoder, ByteView image, unsig
     for (const Insn& i : ins) {
         if (i.address >= prologue) break;
         const bool argument = returns && i.mnemonic == "push" && (i.op_str == "ds" || i.op_str == "si" || i.op_str == "di") &&
-                              std::none_of(ins.begin(), ins.end(), [&](const Insn& x) { return x.mnemonic == "pop" && x.op_str == i.op_str; });
+                              !restored_at_return(ins, i.op_str);
         // (and `mov ax, ds / push ax`, a register given its value first: no room for a local)
         const bool made = i.mnemonic == "push" && i.op_str == "ax" && before != nullptr && before->mnemonic == "mov" && before->op_str == "ax, ds";
         prologue_pushes = argument || made ? prologue_pushes + 2 : i.op_str == "ax, ds" ? prologue_pushes : 0;
         before = &i;
     }
+    // (one taken in a register put away first thing, `enter 4, 0 / push bx`, stays under every call's arguments: NETDI's 42:04E6, "pushing six" for the four
+    // its LEAVE takes off)
+    const auto first = std::find_if(ins.begin(), ins.end(), [&](const Insn& x) { return x.address >= prologue; });
+    const bool put_away = first != ins.end() && first != ins.begin() && first->mnemonic == "push" && (first->op_str == "bx" || first->op_str == "dx" || first->op_str == "ax");
     // (the instruction at `at` or, that one leaving the stack alone, a later one: the results stored before the cleanup, and the one jump to a
     // cleanup several calls share -- OpenWatcom does both, Microsoft C the second. Only for a callee that removes nothing itself)
     const auto cleanup_from = [&](std::size_t at) -> const Insn* {
@@ -440,7 +461,7 @@ std::vector<Call> calls(const platforms::Decoder& decoder, ByteView image, unsig
             args = took;
         else if (off.kind == TakenOff::Kind::Bytes && off.bytes > 0)
             args = off.bytes;
-        else if (at_leave)
+        else if (at_leave && !put_away)
             args = total;
         std::optional<std::int64_t> pushed;
         if (args) {

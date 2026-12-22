@@ -778,6 +778,131 @@ CB_TEST("decompile.decompiler.a_register_that_is_argument_and_result_is_passed",
     }
 });
 
+// SETUPX's 24:0630: `(c & 5Fh) - 41h` in CL, CH cleared: an int's sum has a carry above the byte, and it went to the interrupt in CH.
+CB_TEST("decompile.decompiler.a_sum_of_bytes_is_handed_on_as_a_byte", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "Subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    // enter 0, 0 / mov ax, 150Bh / xor bx, bx / mov cl, [bp+6] / xor ch, ch / and cl, 5Fh / sub cl, 41h / int 2Fh / leave / retf
+    const cb::Bytes code = {0xC8, 0, 0, 0, 0xB8, 0x0B, 0x15, 0x33, 0xDB, 0x8A, 0x4E, 0x06, 0x32, 0xED, 0x80, 0xE1, 0x5F, 0x80, 0xE9, 0x41, 0xCD, 0x2F, 0xC9, 0xCB};
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:16:Protected Mode:default\nbytes\t10000000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                          "\t0\t18\nF\t10000000\tasks\t0\t__cdecl16far\t2\n");
+    const string text = dc::Decompiler(c).run(f.description).texts.at("asks");
+    CB_CHECK_EQ(dt_has(text, "(uint1)((") ? string() : text, string());
+});
+
+// NETDI's 45:02AE: a byte less 1, compared with 6 as a word without sign: an int in C, below zero when the byte is 0, where the word is FFFFh.
+CB_TEST("decompile.decompiler.a_byte_less_one_is_compared_without_sign", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "Subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    // push bp / mov bp, sp / les bx, [bp+6] / sub ah, ah / mov al, es:[bx] / dec ax / cmp ax, 6 / ja two / mov ax, 1 / jmp out / two: mov ax, 2 / out: pop bp / retf
+    const cb::Bytes code = {0x55, 0x8B, 0xEC, 0xC4, 0x5E, 0x06, 0x2A, 0xE4, 0x26, 0x8A, 0x07, 0x48, 0x3D, 0x06, 0, 0x77, 0x05, 0xB8, 0x01, 0, 0xEB, 0x03, 0xB8, 0x02, 0, 0x5D, 0xCB};
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:16:Protected Mode:default\nbytes\t10000000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                          "\t0\t1b\nF\t10000000\tasks\t0\t__cdecl16far\t2\n");
+    const string text = dc::Decompiler(c).run(f.description).texts.at("asks");
+    CB_CHECK_EQ(dt_has(text, "(uint2)(") ? string() : text, string());
+});
+
+// SETUPX's 22:46C6: a loop's character begins as a buffer's first, read there, and is each next one after: a variable of its own. As the buffer's first byte, it was
+// written there each time round.
+CB_TEST("decompile.decompiler.a_loops_character_is_not_the_buffers_first", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "Subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    // g(buf); for (p = buf; *p && *p != 0x2e; p++) ; g(buf); return p -- the first byte read as [bp-10h], the others through SI
+    cb::Bytes code = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x10, 0x56, 0x8D, 0x46, 0xF0, 0x50, 0xE8, 0x32, 0, 0x8D, 0x76, 0xF0, 0x80, 0x7E, 0xF0, 0, 0x74, 0x0D, 0x36, 0x80, 0x3C, 0x2E, 0x74, 0x07,
+                      0x46, 0x36, 0x80, 0x3C, 0, 0x75, 0xF3, 0x8D, 0x46, 0xF0, 0x50, 0xE8, 0x15, 0, 0x8B, 0xC6, 0x5E, 0xC9, 0xC3};
+    code.resize(0x40, 0x90);
+    for (const int x : {0x55, 0x8B, 0xEC, 0x5D, 0xC2, 0x02, 0x00}) code.push_back(static_cast<std::uint8_t>(x));   // g
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:16:Protected Mode:default\nbytes\t10000000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                          "\t0\t47\nF\t10000000\tasks\t0\t__cdecl16near\t2\nF\t10000040\tg\t2\t__stdcall16near\t2\n");
+    const string text = dc::Decompiler(c).run(f.description).texts.at("asks");
+    CB_CHECK_EQ(dt_has(text, "cVar1 = psVar2->f_0;") && !dt_has(text, "f_0 = psVar2") ? string() : text, string());
+});
+
+// SETUPX's 4:1036 keeps a table of far pointers in its frame: `mov [bp-6], ds` is half of one, no place DS is saved in, and its store was cut.
+CB_TEST("decompile.decompiler.the_segment_of_a_far_pointer_kept_in_a_local_is_stored", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "Subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    // push bp / mov bp, sp / sub sp, 8 / mov word ptr [bp-8], 1111h / mov [bp-6], ds / lea ax, [bp-8] / push ax / call g / leave / ret
+    cb::Bytes code = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08, 0xC7, 0x46, 0xF8, 0x11, 0x11, 0x8C, 0x5E, 0xFA, 0x8D, 0x46, 0xF8, 0x50, 0xE8, 0x2B, 0, 0xC9, 0xC3};
+    code.resize(0x40, 0x90);
+    for (const int x : {0x55, 0x8B, 0xEC, 0x5D, 0xC2, 0x02, 0x00}) code.push_back(static_cast<std::uint8_t>(x));   // g
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:16:Protected Mode:default\nbytes\t10000000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                          "\t0\t47\nF\t10000000\tasks\t0\t__cdecl16near\t2\nF\t10000040\tg\t2\t__stdcall16near\t2\n");
+    const string text = dc::Decompiler(c).run(f.description).texts.at("asks");
+    CB_CHECK_EQ(dt_has(text, "= unaff_DS;") ? string() : text, string());
+});
+
+// DS given another segment register's value for an interrupt is that register's, and is handed to it (SETUPX's 24:0216: `push ss / pop ds / int 21h`).
+CB_TEST("decompile.decompiler.an_interrupt_is_given_the_segment_put_in_ds", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "Subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    // push bp / mov bp, sp / sub sp, 20h / push ds / mov ax, ss / mov ds, ax / lea dx, [bp-20h] / mov ah, 1Ah / int 21h / pop ds / leave / ret
+    cb::Bytes code = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x20, 0x1E, 0x8C, 0xD0, 0x8E, 0xD8, 0x8D, 0x56, 0xE0, 0xB4, 0x1A, 0xCD, 0x21, 0x1F, 0xC9, 0xC3};
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:16:Protected Mode:default\nbytes\t10000000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                          "\t0\t15\nF\t10000000\tasks\t0\t__cdecl16near\t2\n");
+    const string text = dc::Decompiler(c).run(f.description).texts.at("asks");
+    CB_CHECK_EQ(dt_has(text, "unaff_DI,unaff_SS)") ? string() : text, string());
+    // push di / push si / xchg di, si / mov ah, 59h / xor bx, bx / int 21h / pop si / pop di / ret (neither is one's argument: SETUPX's 22:36C0)
+    code = {0x57, 0x56, 0x87, 0xFE, 0xB4, 0x59, 0x33, 0xDB, 0xCD, 0x21, 0x5E, 0x5F, 0xC3};
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:16:Protected Mode:default\nbytes\t10000000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                          "\t0\td\nF\t10000000\tasks\t0\t__cdecl16near\t2\n");
+    const string kept = dc::Decompiler(c).run(f.description).texts.at("asks");
+    CB_CHECK_EQ(dt_has(kept, "int21(") && !dt_has(kept, "unaff_SI") ? string() : kept, string());
+});
+
+// A far pointer to a structure, its two words tested and set as one: the parameter that is its segment is part of it now. Kept beside it, every one after stood a
+// word further on (SETUPX's 5:4074).
+CB_TEST("decompile.decompiler.a_far_pointer_parameter_takes_its_segments_place", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "Subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    // if ((long)p == 0) p = g(); return (p->f_2 | p->f_4) + p->f_2 + n
+    cb::Bytes code = {0x55, 0x8B, 0xEC, 0x56, 0x66, 0x83, 0x7E, 0x04, 0, 0x75, 0x09, 0xE8, 0x32, 0, 0x89, 0x46, 0x04, 0x89, 0x56, 0x06, 0xC4, 0x5E, 0x04, 0x26, 0x8B, 0x47, 0x02,
+                      0x26, 0x0B, 0x47, 0x04, 0x8B, 0x76, 0x04, 0x8B, 0x4E, 0x06, 0x8E, 0xC1, 0x26, 0x03, 0x44, 0x02, 0x03, 0x46, 0x08, 0x5E, 0x5D, 0xC2, 0x06, 0};
+    code.resize(0x40, 0x90);
+    for (const int x : {0x33, 0xC0, 0x99, 0xC3}) code.push_back(static_cast<std::uint8_t>(x));   // g
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:16:Protected Mode:default\nbytes\t10000000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                          "\t0\t44\nF\t10000000\tasks\t6\t__stdcall16near\t2\nF\t10000040\tg\t0\t__stdcall16near\t4\n");
+    const string text = dc::Decompiler(c).run(f.description).texts.at("asks");
+    CB_CHECK_EQ(dt_has(text, "*a1,int2 a3)") && dt_has(text, "+ a3") ? string() : text, string());
+});
+
 CB_TEST("decompile.decompiler.settings", [] {
     cb::fs::ScopedTempDir dir("cb-decompiler-settings");
     cb::fs::write_text(dir.path() / "settings.json", R"({"decompiler_bin": "tools/bin", "struct_recovery": "32", "threads": 4})");

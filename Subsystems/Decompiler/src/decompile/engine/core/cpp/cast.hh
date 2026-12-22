@@ -91,6 +91,20 @@ public:
   /// \return \b true if a cast is required before extending
   virtual bool checkIntPromotionForExtension(const PcodeOp *op) const=0;
 
+  /// \brief Check if integer promotion leaves more in a call's argument than the value has
+  ///
+  /// (CodeBreaker) In 16-bit C a sum of bytes is an int: passed on, its carry goes with it.
+  /// \param vn is the argument
+  /// \return \b true if a cast to its own size is required
+  virtual bool checkIntPromotionForArgument(const Varnode *vn) const { return false; }
+
+  /// \brief Check if an unsigned value is a signed \e int as it is written
+  ///
+  /// (CodeBreaker) A byte less 1, its extension left unwritten, is an \e int in C and below zero when the byte is 0.
+  /// \param vn is the value, read by an operation that takes it as unsigned
+  /// \return \b true if a cast to its own unsigned type is required
+  virtual bool isPromotedToSigned(const Varnode *vn) const { return false; }
+
 
   /// \brief Is the given ZEXT/SEXT cast implied by the expression its in?
   ///
@@ -181,6 +195,8 @@ public:
   virtual int4 intPromotionType(const Varnode *vn) const;
   virtual bool checkIntPromotionForCompare(const PcodeOp *op,int4 slot) const;
   virtual bool checkIntPromotionForExtension(const PcodeOp *op) const;
+  virtual bool checkIntPromotionForArgument(const Varnode *vn) const;
+  virtual bool isPromotedToSigned(const Varnode *vn) const;
   virtual bool isExtensionCastImplied(const PcodeOp *op,const PcodeOp *readOp) const;
   virtual Datatype *castStandard(Datatype *reqtype,Datatype *curtype,bool care_uint_int,bool care_ptr_uint) const;
   virtual Datatype *arithmeticOutputStandard(const PcodeOp *op);

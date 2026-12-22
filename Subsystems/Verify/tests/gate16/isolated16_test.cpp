@@ -247,6 +247,13 @@ CB_TEST("verify.isolated16.what_a_difference_says", [] {
     CB_CHECK(!gate_difference(a, c).has_value());
     c.calls = {"x()", "q()"};
     CB_CHECK_EQ(gate_difference(a, c).value(), "calls: original [y(), z()], ours [q()]");
+    // ... nor where the original goes on to a fault (SYSDETMG's 4:5484)
+    a.exit = "fault";
+    c.calls = {"x()", "y()"};
+    CB_CHECK(!gate_difference(a, c).has_value());
+    c.calls = {"x()", "q()"};
+    CB_CHECK(gate_difference(a, c).has_value());
+    a.exit = "ret";
     // a function that leaves its arguments to the caller: the words the original takes off after it are the ones to pass
     c = b;
     a.calls = c.calls = {"api SETUPX.132()"};
@@ -274,6 +281,9 @@ CB_TEST("verify.isolated16.what_a_difference_says", [] {
     c.code_pointers.clear();
     a.far = {{0x5000, std::uint8_t{7}}};
     CB_CHECK_EQ(gate_difference(a, c).value(), "leaves through a far pointer: original [5000=7], ours [5000=none]");
+    a.far_kept = {0x5000};   // (it held 7 already)
+    CB_CHECK(!gate_difference(a, c).has_value());
+    a.far_kept.clear();
     a.far.clear();
     // the result: a number, a function that sets none matches anything, a byte matches by its low byte
     c.result = 6;
@@ -294,6 +304,15 @@ CB_TEST("verify.isolated16.what_a_difference_says", [] {
     c.result_kind = GatePrint::ResultKind::Number;
     c.result = 5;
     CB_CHECK(!gate_difference(a, c).has_value());
+    // four bytes whose upper two are DX as it came in: the lower two alone
+    a.result_kind = GatePrint::ResultKind::Number;
+    a.result = 0x0C54000D;
+    c.result = 0xD;
+    CB_CHECK(gate_difference(a, c).has_value());
+    a.low_word_only = true;
+    CB_CHECK(!gate_difference(a, c).has_value());
+    c.result = 0xE;
+    CB_CHECK(gate_difference(a, c).has_value());
     // the stack and the registers
     a = b;
     c = b;
@@ -313,6 +332,17 @@ CB_TEST("verify.isolated16.what_a_difference_says", [] {
     CB_CHECK_EQ(gate_difference(a, c).value(), "api INT 31h: original BX = 87, ours 88");
     c.interrupts[0].set = 0x02;
     CB_CHECK_EQ(gate_difference(a, c).value(), "api INT 31h: ours does not set AX");
+    // one it did not set at the first interrupt and hands on at the second as it found it: what each side happened to have there
+    a.calls = c.calls = {"api INT 21h", "api INT 21h"};
+    a.interrupts[0] = a.interrupts[1] = {{"6", "87", "3", "4", "5", "0", "DS", "DS"}, 0xFF, 0x20};
+    c.interrupts[0] = {{"6", "87", "3", "4", "5", "100", "DS", "DS"}, 0x01};
+    c.interrupts[1] = {{"6", "87", "3", "4", "5", "100", "DS", "DS"}, 0x21};
+    CB_CHECK(!gate_difference(a, c).has_value());
+    c.interrupts[1].registers[5] = "101";
+    CB_CHECK_EQ(gate_difference(a, c).value(), "api INT 21h: original DI = 0, ours 101");
+    c.interrupts[1].registers[5] = "100";
+    a.interrupts[0].entered = 0;   // (the original put it there for the first)
+    CB_CHECK_EQ(gate_difference(a, c).value(), "api INT 21h: original DI = 0, ours 100");
 });
 
 CB_TEST("verify.isolated16.an_input_as_a_verdict_names_it", [] {

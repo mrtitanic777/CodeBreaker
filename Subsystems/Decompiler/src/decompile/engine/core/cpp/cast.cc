@@ -137,6 +137,37 @@ bool CastStrategyC::checkIntPromotionForExtension(const PcodeOp *op) const
   return true;		// Otherwise we need a cast before we extend
 }
 
+bool CastStrategyC::checkIntPromotionForArgument(const Varnode *vn) const
+
+{
+  return promoteSize == 2 && !vn->isConstant() && !vn->isExplicit() && intPromotionType(vn) == UNKNOWN_PROMOTION && vn->isWritten();
+}
+
+bool CastStrategyC::isPromotedToSigned(const Varnode *vn) const
+
+{
+  if (vn->isConstant() || vn->isExplicit() || !vn->isWritten() || vn->getSize() != promoteSize) return false;
+  const PcodeOp *op = vn->getDef();
+  switch(op->code()) {
+  case CPUI_INT_ADD:
+  case CPUI_INT_SUB:
+  case CPUI_INT_MULT:
+  case CPUI_INT_2COMP:
+    break;
+  default:
+    return false;
+  }
+  bool small = false;
+  for(int4 i=0;i<op->numInput();++i) {
+    const Varnode *in = op->getIn(i);
+    if (in->isConstant()) continue;
+    const bool hidden = !in->isExplicit() && in->isWritten() && in->getDef()->code() == CPUI_INT_ZEXT && isExtensionCastImplied(in->getDef(),op);
+    if (!hidden && !isPromotedToSigned(in)) return false;	// A whole unsigned value makes the result unsigned
+    small = true;
+  }
+  return small;
+}
+
 int4 CastStrategyC::localExtensionType(const Varnode *vn,const PcodeOp *op) const
 
 {

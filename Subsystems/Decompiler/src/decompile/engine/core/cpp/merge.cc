@@ -165,6 +165,55 @@ bool Merge::mergeTestRequired(HighVariable *high_out,HighVariable *high_in)
   return true;
 }
 
+// (CodeBreaker) Is the address of this place on the stack taken: `&a1`?
+static bool addressTaken(Varnode *vn)
+
+{
+  if (vn->hasNoDescend() && !vn->isWritten()) return true;
+  PcodeOp *near = vn->isWritten() ? vn->getDef() : *vn->beginDescend();
+  Funcdata *fd = near->getParent()->getFuncdata();
+  AddrSpace *spc = vn->getSpace();
+  Varnode *base = fd->findSpacebaseInput(spc);
+  if (base == (Varnode *)0) return false;
+  list<PcodeOp *>::const_iterator iter;
+  for(iter=base->beginDescend();iter!=base->endDescend();++iter) {
+    PcodeOp *op = *iter;
+    if (op->code() != CPUI_PTRSUB && op->code() != CPUI_INT_ADD && op->code() != CPUI_PTRADD) return true;	// (the pointer itself handed on)
+    if (op->getIn(0) != base || !op->getIn(1)->isConstant()) return true;
+    uintb off = spc->wrapOffset(AddrSpace::addressToByte(op->getIn(1)->getOffset(),spc->getWordSize()));
+    if (off >= vn->getOffset() && off < vn->getOffset() + vn->getSize()) return true;
+  }
+  return false;
+}
+
+// (CodeBreaker) A local on the stack that pointers reach (its Varnodes are address tied). So is every parameter's, but no buffer runs into one: a
+// pointer reaches it where its own address is taken (LZ32's LZRead counts its third down, in the parameter). In 16-bit code one stays apart: it may be the
+// offset of a far pointer whose segment moves on in a variable of its own (SETUPX's 5:9668).
+static bool reachedLocal(HighVariable *high)
+
+{
+  if (!high->isAddrTied() || high->isPersist()) return false;
+  Varnode *vn = high->getTiedVarnode();
+  if (vn->getSpace()->getType() != IPTR_SPACEBASE) return false;
+  if (vn->getSpace()->getSpacebase(0).size < 4) return true;
+  Symbol *sym = high->getSymbol();
+  return sym == (Symbol *)0 || sym->getCategory() != Symbol::function_parameter || addressTaken(vn);
+}
+
+// (CodeBreaker) A value of the function's own that begins as what a local on the stack holds is not that local, where pointers reach it: merged, each
+// later value is stored there. SETUPX's 22:46C6 looks for the '.' of a name in a buffer, `for (c = buf[0]; ..; c = *p)`, and its C wrote each character
+// over the first. One that is never anything but a copy of the local can be the local.
+static bool storesIntoReached(HighVariable *high_out,HighVariable *high_in)
+
+{
+  if (high_out->isAddrTied() || !reachedLocal(high_in)) return false;
+  for(int4 i=0;i<high_out->numInstances();++i) {
+    Varnode *vn = high_out->getInstance(i);
+    if (!vn->isWritten() || vn->getDef()->code() != CPUI_COPY || vn->getDef()->getIn(0)->getHigh() != high_in) return true;
+  }
+  return false;
+}
+
 /// \brief Adjacency tests for merging Varnodes that are input or output to the same p-code op
 ///
 /// All the required tests (mergeTestRequired()) are performed, and then some additional tests
@@ -176,6 +225,7 @@ bool Merge::mergeTestAdjacent(HighVariable *high_out,HighVariable *high_in)
 
 {
   if (!mergeTestRequired(high_out,high_in)) return false;
+  if (storesIntoReached(high_out,high_in)) return false;
 
   if (high_in->isNameLock() && high_out->isNameLock())
     return false;
@@ -210,6 +260,52 @@ bool Merge::mergeTestAdjacent(HighVariable *high_out,HighVariable *high_in)
   return true;
 }
 
+static bool nearPointer(HighVariable *high)
+
+{
+  Datatype *ct = high->getType();
+  return ct->getMetatype() == TYPE_PTR && ct->getSize() == 2;
+}
+
+// Is some value of the variable the stack pointer moved, or a pointer moved on from one?
+static bool pointsIntoFrame(HighVariable *high)
+
+{
+  vector<Varnode *> work;
+  set<Varnode *> seen;
+  for(int4 i=0;i<high->numInstances();++i)
+    work.push_back(high->getInstance(i));
+  while(!work.empty() && seen.size() < 200) {
+    Varnode *vn = work.back();
+    work.pop_back();
+    if (!seen.insert(vn).second) continue;
+    if (vn->isSpacebase()) return true;
+    if (!vn->isWritten()) continue;
+    PcodeOp *op = vn->getDef();
+    switch(op->code()) {
+    case CPUI_MULTIEQUAL:
+      for(int4 i=0;i<op->numInput();++i)
+        work.push_back(op->getIn(i));
+      break;
+    case CPUI_COPY:
+    case CPUI_CAST:
+    case CPUI_INDIRECT:
+    case CPUI_PTRADD:
+    case CPUI_PTRSUB:
+    case CPUI_INT_SUB:
+      work.push_back(op->getIn(0));
+      break;
+    case CPUI_INT_ADD:
+      work.push_back(op->getIn(0));
+      work.push_back(op->getIn(1));
+      break;
+    default:
+      break;
+    }
+  }
+  return false;
+}
+
 /// \brief Speculative tests for merging HighVariables that are not Cover related
 ///
 /// This does all the \e required and \e adjacency merge tests and then performs additional
@@ -231,6 +327,9 @@ bool Merge::mergeTestSpeculative(HighVariable *high_out,HighVariable *high_in)
   // Don't merge anything speculatively with addrtied
   if (high_out->isAddrTied()) return false;
   if (high_in->isAddrTied()) return false;
+  // (CodeBreaker: nor a near pointer to a place in the frame with one to anything else. In 16-bit code the one is
+  // read through SS and the other through DS, and one variable that is both can be read through neither)
+  if (nearPointer(high_out) && nearPointer(high_in) && pointsIntoFrame(high_out) != pointsIntoFrame(high_in)) return false;
   return true;
 }
 
@@ -342,6 +441,7 @@ void Merge::mergeOpcode(OpCode opc)
       for(int4 j=0;j<op->numInput();++j) {
 	vn2 = op->getIn(j);
 	if (!mergeTestBasic(vn2)) continue;
+	if (opc == CPUI_COPY && storesIntoReached(vn1->getHigh(),vn2->getHigh())) continue;
 	if (mergeTestRequired(vn1->getHigh(),vn2->getHigh()))
 	  merge(vn1->getHigh(),vn2->getHigh(),false);	// This is a required merge
       }
@@ -729,6 +829,10 @@ void Merge::mergeOp(PcodeOp *op)
 				// restrictions
   for(i=0;i<max;++i) {
     HighVariable *high_in = op->getIn(i)->getHigh();
+    if (op->code() == CPUI_MULTIEQUAL && reachedLocal(high_in) && !high_out->isAddrTied()) {
+      trimOpInput(op,i);
+      continue;
+    }
     if (!mergeTestRequired(high_out,high_in)) {
       trimOpInput(op,i);
       continue;

@@ -1358,6 +1358,7 @@ void CloneBlockOps::patchOrdinary(PcodeOp *origOp,PcodeOp *cloneOp)
 	  Varnode *tmp = data.newVarnodeCallSpecs(origSpec);	// (the specification's constructor reads
 	  data.opSetInput(cloneOp,tmp,i);			// the call's target: for now, the original's)
 	  FuncCallSpecs *spec = origSpec->clone(cloneOp);
+	  spec->copyActiveOutput(*origSpec);
 	  data.qlst.push_back(spec);
 	  cloneVn = data.newVarnodeCallSpecs(spec);
 	  data.opSetInput(cloneOp,cloneVn,i);
@@ -1388,7 +1389,9 @@ void CloneBlockOps::patchOrdinary(PcodeOp *origOp,PcodeOp *cloneOp)
 	FuncCallSpecs *orig = data.getCallSpecs(origOp);
 	if (orig == (FuncCallSpecs *)0)
 	  throw LowlevelError("Can't clone CALL without its specification");
-	data.qlst.push_back(orig->clone(cloneOp));
+	FuncCallSpecs *spec = orig->clone(cloneOp);
+	spec->copyActiveOutput(*orig);
+	data.qlst.push_back(spec);
       }
     }
   }

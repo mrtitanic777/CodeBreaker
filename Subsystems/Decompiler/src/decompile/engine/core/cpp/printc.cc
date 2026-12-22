@@ -1176,8 +1176,8 @@ void PrintC::opPtrsub(const PcodeOp *op)
 /// \param op is the SEGMENTOP PcodeOp
 /// CodeBreaker: is \b vn the data or stack segment register as the function was entered --
 /// itself, or carried unchanged across calls (which keep it) and joins of paths? With
-/// \b dataOnly, the data segment alone: every way back reaches DS.
-bool PrintC::enteredSegment(const Varnode *vn,bool dataOnly) const
+/// \b only, that register alone: every way back reaches it.
+bool PrintC::enteredSegment(const Varnode *vn,const char *only) const
 
 {
   vector<const Varnode *> todo(1,vn);
@@ -1189,7 +1189,7 @@ bool PrintC::enteredSegment(const Varnode *vn,bool dataOnly) const
     if (seen.size() > 64) return false;
     if (cur->isInput()) {
       const string &reg(glb->translate->getRegisterName(cur->getSpace(),cur->getOffset(),cur->getSize()));
-      if (reg != "DS" && (dataOnly || reg != "SS")) return false;
+      if (only != (const char *)0 ? reg != only : reg != "DS" && reg != "SS") return false;
       continue;
     }
     if (!cur->isWritten()) return false;
@@ -1231,8 +1231,9 @@ bool PrintC::nearSegment(const Varnode *vn,const Varnode *off) const
 {
   if (vn->isConstant())
     return !dataSegmentKnown || vn->getOffset() == dataSegment;
-  if (enteredSegment(vn,true)) return true;
-  return off != (const Varnode *)0 && enteredSegment(vn) && frameAddress(off);
+  if (enteredSegment(vn,"DS")) return true;
+  // (one that is DS on one way and SS on another is neither: NETDI's 36:3148 copies `g_38e6[0] ? g_38e6 : local` to a buffer)
+  return off != (const Varnode *)0 && enteredSegment(vn,"SS") && frameAddress(off);
 }
 
 /// CodeBreaker: is  vn an address in a frame -- made from the stack pointer, or from BP as the
@@ -3458,6 +3459,17 @@ void PrintC::emitLabel(const FlowBlock *bl)
     lb << "code_";
   lb << addr.getShortcut();
   addr.printRaw(lb);
+  if (bb->getType() == FlowBlock::t_basic) {
+    // CodeBreaker: the copies of a region (Funcdata::nodeSplitRegion) begin at one address, and a function has one label of a name
+    const BlockGraph &blocks(((const BlockBasic *)bb)->getFuncdata()->getBasicBlocks());
+    int4 before = 0;
+    for(int4 i=0;i<blocks.getSize();++i) {
+      const BlockBasic *other = (const BlockBasic *)blocks.getBlock(i);
+      if (other == bb) break;
+      if (other->isJoined() == bb->isJoined() && other->isDuplicated() == bb->isDuplicated() && other->getEntryAddr() == addr) before += 1;
+    }
+    if (before != 0) lb << '_' << dec << before;
+  }
   emit->tagLabel(lb.str(),EmitMarkup::no_color,spc,off);
 }
 

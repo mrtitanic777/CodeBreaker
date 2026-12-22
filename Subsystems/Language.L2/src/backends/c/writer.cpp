@@ -120,6 +120,14 @@ bool is_far(const ir::Type* t) {
     return false;
 }
 
+// Whether `t` is a pointer to a far data pointer: what is read through it is four bytes (SYSDETMG's 3:573E, `les di, es:[bx]`, was `*(int2 * __far *)a1`,
+// the offset alone, and went through DS).
+static bool to_far_pointer(const ir::Type* t) {
+    const auto* outer = t != nullptr ? std::get_if<ir::PtrType>(&t->body) : nullptr;
+    const auto* inner = outer != nullptr && outer->to.get() != nullptr ? std::get_if<ir::PtrType>(&outer->to->body) : nullptr;
+    return inner != nullptr && inner->space == ir::AddressSpace::Far;
+}
+
 void push_type(Stack& st, const ir::Type* t, const Opt& name, bool far, const Opt& word0, const Opt& shown_name,
                const Opt& shown_base, bool) {
     TypeStack ts = type_stack(t);
@@ -128,7 +136,9 @@ void push_type(Stack& st, const ir::Type* t, const Opt& name, bool far, const Op
     bool all_ptr = true;
     for (bool p : ts.is_ptr) all_ptr = all_ptr && p;
     Opt shown;
-    if (word && !word->empty() && !ts.mods.empty() && all_ptr)
+    if (now->sixteen && now->has("far_casts") && all_ptr && ts.mods.size() == 2 && to_far_pointer(t))
+        shown = (shown_base && !shown_base->empty() ? *shown_base : ts.base) + " __far *" + (word ? *word : std::string()), ts.mods.pop_back(), ts.is_ptr.pop_back();
+    else if (word && !word->empty() && !ts.mods.empty() && all_ptr)
         shown = (shown_base && !shown_base->empty() ? *shown_base : ts.base) + *word;
     else
         shown = shown_base;
@@ -142,6 +152,10 @@ void push_type(Stack& st, const ir::Type* t, const Opt& name, bool far, const Op
 
 void put_type(Em* em, const ir::Type* t, const Opt& name, bool far, const Opt& shown_name, const Opt& shown_base) {
     Stack st(em);
+    if (name && t != nullptr && now->signed_numbers.count(*name) != 0) {
+        static const ir::TypeP WORD = ir::make_type(ir::PrimType{.prim = ir::Prim::I16}), LONG_WORD = ir::make_type(ir::PrimType{.prim = ir::Prim::I32});
+        if (const auto* c = std::get_if<ir::ClassType>(&t->body)) t = c->name == "xunknown2" ? WORD.get() : c->name == "xunknown4" ? LONG_WORD.get() : t;
+    }
     push_type(st, t, name, far, std::nullopt, shown_name, shown_base);
 }
 
@@ -1225,7 +1239,11 @@ std::string function_text(const X& doc, const std::vector<X>& locs0, Em* em0) {
         em->open_group();
         bool far = now->far.count(name) != 0;
         auto d = now->decls.find(name);
-        if (d != now->decls.end())
+        // (a pointer to functions that remove their arguments is declared as the calls through it and what is stored in it are written)
+        const std::string declared = now->pops ? decl_now(loc) : std::string();
+        if (py::startswith(declared, "code_callee_pops "))
+            em->print("", declared);
+        else if (d != now->decls.end())
             em->print(type_text(loc.get("type"), name, far), d->second);
         else
             put_type(em, loc.get("type"), name, far, segment_register(name, loc.get("type")));

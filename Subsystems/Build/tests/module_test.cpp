@@ -117,7 +117,13 @@ CB_TEST("build.module.name_segment_function_pointers_names_the_function_at_that_
     CB_CHECK_EQ(name_segment_function_pointers("x = KERNEL_51(MK_FP(codebreaker_cs(), 0),a5);", lookup), "x = KERNEL_51((void __far *)&ABOUT,a5);");
     CB_CHECK_EQ(name_segment_function_pointers("f(MK_FP(codebreaker_cs(), 0x36), MK_FP(codebreaker_cs(), 0))", lookup),
                 "f((void __far *)&CLOCKWNDPROC, (void __far *)&ABOUT)");
+    // its own segment beside the number, as two arguments
+    CB_CHECK_EQ(name_segment_function_pointers("f(6,0x36,codebreaker_cs());g(0x37,codebreaker_cs(),0,codebreaker_cs());", lookup),
+                "f(6,((uint2)(uint4)(void __far *)&CLOCKWNDPROC),((uint2)((uint4)(void __far *)&CLOCKWNDPROC >> 16)));g(0x37,codebreaker_cs(),0,codebreaker_cs());");
     // no function there, or not a number: unchanged
+    // (in the upper half of the segment, as the decompiler writes it: SYSDETMG's 4:DDF0)
+    CB_CHECK_EQ(name_segment_function_pointers("f(-0xffca\n      ,codebreaker_cs());", lookup), "f(((uint2)(uint4)(void __far *)&CLOCKWNDPROC),((uint2)((uint4)(void __far *)&CLOCKWNDPROC >> 16)));");
+    CB_CHECK_EQ(name_segment_function_pointers("f(-0xffca,codebreaker_cs());", lookup), "f(((uint2)(uint4)(void __far *)&CLOCKWNDPROC),((uint2)((uint4)(void __far *)&CLOCKWNDPROC >> 16)));");
     for (const std::string same : {"f(MK_FP(codebreaker_cs(), 0x37))", "f(MK_FP(codebreaker_cs(), n))", "f(MK_FP(codebreaker_cs(), ", ""})
         CB_CHECK_EQ(name_segment_function_pointers(same, lookup), same);
 });
@@ -400,6 +406,39 @@ CB_TEST("build.module.the_gate_runs_a_function_once_and_keeps_the_verdict", [] {
     // a changed text is a verdict to make again
     m.made.set_text("same", "int2 same() { return 4; }");
     CB_CHECK(!builder.gate_known(dir.path() / "orig.dll", m));
+});
+
+// A function whose C faults where the original does not is written with its far pointers volatile and run once more; the next build writes it so at once.
+CB_TEST("build.module.a_function_that_only_faults_has_its_far_pointers_loaded_late", [] {
+    const std::string text = "int2 __stdcall16near f(a1,a2,a4)\nint2 a1;\nvoid __far *a2;\nint2 a4;\n{\n  uint2 uVar1;\n  int2 __far *piVar2;\n  \n  if (a1 == 0) {\n    return 0;\n  }\n"
+                             "  piVar2 = (int2 __far *)a2;\n  return *piVar2 + (*(uint2 *)((char *)&a2 + 2)) + *((char __far *)MK_FP(a4, a1));\n}\n";
+    const std::string late = "int2 __stdcall16near f(a1,a2,a4)\nint2 a1;\nvoid __far *a2;\nint2 a4;\n{\n  void __far * volatile a2_late = a2;\n  int2 volatile a4_late = a4;\n"
+                             "  uint2 uVar1;\n  int2 __far * volatile piVar2;\n  \n  if (a1 == 0) {\n    return 0;\n  }\n"
+                             "  piVar2 = (int2 __far *)a2_late;\n  return *piVar2 + (*(uint2 *)((char *)&a2_late + 2)) + *((char __far *)MK_FP(a4_late, a1));\n}\n";
+    CB_CHECK_EQ(build::module::internal::late_pointers(text).value_or("none"), late);
+    CB_CHECK(!build::module::internal::late_pointers("int2 g()\n{\n  int2 iVar1;\n\n  return 1;\n}\n"));
+    decompile::c_text::Module16 m;
+    m.made = translate::l2::Made("orig.dll", "typedef int int2;\n");
+    m.made.add("f", text, 0x10000);
+    m.made.add("g", text, 0x10100);
+    decompile::c_text::Module16 next = m;
+    MtMemoryCache cache;
+    Services services;
+    services.cache = &cache;
+    const ModuleBuilder builder(services);
+    OrderedMap<std::string, std::string> differ;
+    differ.insert_or_assign("f", "args 1 2: ends: original ret, ours fault");
+    differ.insert_or_assign("g", "returns 2, the original 1");
+    const std::vector<std::string> again = builder.load_late(m, differ);
+    CB_CHECK_EQ(again.size(), 1u);
+    CB_CHECK_EQ(differ.size(), 1u);
+    CB_CHECK_EQ(m.made.texts().at("f"), late);
+    differ.insert_or_assign("f", "args 1 2: ends: original ret, ours fault");   // (it faults still: once is all)
+    CB_CHECK(builder.load_late(m, differ).empty());
+    CB_CHECK_EQ(differ.size(), 2u);
+    builder.written_late(next);
+    CB_CHECK_EQ(next.made.texts().at("f"), late);
+    CB_CHECK_EQ(next.made.texts().at("g"), text);
 });
 
 CB_TEST("build.module.document32_places_each_function_by_its_address", [] {

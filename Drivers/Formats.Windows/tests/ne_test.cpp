@@ -76,6 +76,17 @@ CB_TEST("formats.ne.segments_relocations_entries", [] {
     }
     CB_CHECK(imports_by_ordinal > 0);
     CB_CHECK(internals > 0);
+    // the places those records point into the module from: each far call, at its offset word, with where it goes
+    const auto goes = [&](std::size_t segment, std::uint32_t site, std::uint32_t to, std::uint32_t offset) {
+        for (const ne::InternalPlace& p : m.internal_places(segs[segment - 1]))
+            if (p.site == site) return p.segment == to && p.offset == offset;
+        return false;
+    };
+    CB_CHECK(goes(2, 0x0019, 8, 0x00AA));
+    CB_CHECK(goes(2, 0x004A, 8, 0x01A2));
+    CB_CHECK(goes(2, 0x0174, 5, 0x0052));
+    CB_CHECK(goes(4, 0x004B, 1, 0x0000));
+    CB_CHECK(m.internal_places(segs[2]).empty());
     const auto entries = m.entries();
     CB_CHECK_EQ(entries.size(), std::size_t{30});
     CB_CHECK(entries[0].kind == ne::Entry::Kind::Moveable);

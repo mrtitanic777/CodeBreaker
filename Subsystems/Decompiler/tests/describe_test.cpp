@@ -288,6 +288,14 @@ CB_TEST("decompile.describe.what_a_function_returns", [] {
     CB_CHECK_EQ(dsc::result_bytes(code_of({0xB8, 0x01, 0x00, 0xBA, 0x02, 0x00, 0xC3}), 0, 7), 4);
     // nothing sets AX
     CB_CHECK_EQ(dsc::result_bytes(code_of({0x90, 0xC3}), 0, 2), 0);
+    // jcxz 7 / call / ret / call / mov ax, 1 / ret: a number beside a call's DX on one way, so what the other way hands on is a word too
+    {
+        std::vector<dsc::PassOn> on;
+        CB_CHECK_EQ(dsc::result_bytes(code_of({0xE3, 0x04, 0xE8, 0x10, 0x00, 0xC3, 0xE8, 0x10, 0x00, 0xB8, 0x01, 0x00, 0xC3}), 0, 13, &on), 2);
+        CB_CHECK(on.empty());
+        // (and with DX set as well, by `cwd`, a long)
+        CB_CHECK_EQ(dsc::result_bytes(code_of({0xE3, 0x04, 0xE8, 0x10, 0x00, 0xC3, 0xE8, 0x10, 0x00, 0xB8, 0x01, 0x00, 0x99, 0xC3}), 0, 14, &on), 4);
+    }
     // a call whose result is passed on: unknown callee
     std::vector<dsc::PassOn> passes;
     CB_CHECK_EQ(dsc::result_bytes(code_of({0xE8, 0x10, 0x00, 0xC3}), 0, 4, &passes), 0);
@@ -309,6 +317,9 @@ CB_TEST("decompile.describe.the_small_readers", [] {
     const dsc::Code16 by_hand = code_of({0x58, 0x5B, 0x59, 0x53, 0x50, 0xCB});
     CB_CHECK_EQ(dsc::popped_by_hand(by_hand, 0, dsc::Distance::Far).value_or(-1), 2);
     CB_CHECK(!dsc::popped_by_hand(by_hand, 0, dsc::Distance::Near));
+    // pop ebx / xor eax, eax / pop ax / push ebx / retf (USER's IsWindow); and one that changes the address before it gives it back
+    CB_CHECK_EQ(dsc::popped_by_hand(code_of({0x66, 0x5B, 0x66, 0x33, 0xC0, 0x58, 0x66, 0x53, 0xCB}), 0, dsc::Distance::Far).value_or(-1), 2);
+    CB_CHECK(!dsc::popped_by_hand(code_of({0x66, 0x5B, 0x43, 0x58, 0x66, 0x53, 0xCB}), 0, dsc::Distance::Far));
     // lea bx, [0010h] / jmp 0006 / pop ax / push cs / push ax / jmp bx: a near entry to the far function at 10h
     const dsc::Code16 near_to_far = code_of({0x8D, 0x1E, 0x10, 0x00, 0xEB, 0x00, 0x58, 0x0E, 0x50, 0xFF, 0xE3});
     CB_CHECK(dsc::enters_far(near_to_far, 0));
@@ -328,13 +339,34 @@ CB_TEST("decompile.describe.the_small_readers", [] {
     // which, and how much of it: a pushed one may be a char (its low byte), `mov si, dx` reads all of DX, `mov cl, bh` the high byte of BX
     const dsc::RegisterArguments pushed = dsc::register_argument_bits(code_of({0x55, 0x8B, 0xEC, 0x50, 0xC3}), 0);
     CB_CHECK(pushed.ax == 0x00FF && pushed.dx == 0 && pushed.bx == 0);
+    // enter 4, 0 / push dx / push ax / push dword ptr [bp-8] / leave / ret: whole words (NETDI's 32:045C); by `mov al, [bp-8]`, a char still
+    const dsc::RegisterArguments whole = dsc::register_argument_bits(code_of({0xC8, 4, 0, 0, 0x52, 0x50, 0x66, 0xFF, 0x76, 0xF8, 0xC9, 0xC3}), 0);
+    CB_CHECK_EQ(whole.ax, 0xFFFF);
+    CB_CHECK_EQ(whole.dx, 0xFFFF);
+    CB_CHECK_EQ(dsc::register_argument_bits(code_of({0xC8, 4, 0, 0, 0x50, 0x8A, 0x46, 0xFA, 0xC9, 0xC3}), 0).ax, 0xFF);
+    // push bp / mov bp, sp / les bx, [bp+6] / mov es:[bx], al / leave / ret: one byte through the pointer at the second word; by mov es:[bx], ax, two
+    CB_CHECK_EQ(dsc::byte_written_words(code_of({0x55, 0x8B, 0xEC, 0xC4, 0x5E, 0x06, 0x26, 0x88, 0x07, 0xC9, 0xC3}), 0, false), 2u);
+    CB_CHECK_EQ(dsc::byte_written_words(code_of({0x55, 0x8B, 0xEC, 0xC4, 0x5E, 0x06, 0x26, 0x89, 0x07, 0xC9, 0xC3}), 0, false), 0u);
     const dsc::RegisterArguments two = dsc::register_argument_bits(code_of({0x8B, 0xF2, 0x8A, 0xCF, 0x33, 0xC0, 0xC3}), 0);
     CB_CHECK(two.ax == 0 && two.dx == 0xFFFF && two.bx == 0xFF00);
     // push ax / push bx / mov bx, 3Ah / mov ax, 14h / lcall / pop bx / pop ax / ret: both saved, though the first pop follows a call (KEYBOARD's 9:0367)
     CB_CHECK(!dsc::register_arguments(code_of({0x50, 0x53, 0xBB, 0x3A, 0x00, 0xB8, 0x14, 0x00, 0xFF, 0x1E, 0x20, 0x00, 0x5B, 0x58, 0xC3}), 0));
     // enter 42h, 0 / push bx / push si / call / pop bx / pop si / leave / ret: BX an argument, the pop after the call takes the call's off
+    // enter 4, 0 / mov dx, [bp+6] / push bx / push cx / push dx / push dx / call / pop dx / pop cx / pop bx / leave / ret: kept round the call, no argument
+    CB_CHECK(!dsc::register_argument_bits(code_of({0xC8, 0x04, 0x00, 0x00, 0x8B, 0x56, 0x06, 0x53, 0x51, 0x52, 0x52, 0xE8, 0x05, 0x00, 0x5A, 0x59, 0x5B, 0xC9, 0xC3, 0xC3}), 0).any());
+    // push bp / mov bp, sp / mov dx, 388h / mov al, [bp+4] / push ax / push bx / push cx / push dx / push dx / push ax / call / pop dx / pop cx / pop bx / pop ax / pop bp / ret
+    CB_CHECK(!dsc::register_argument_bits(code_of({0x55, 0x8B, 0xEC, 0xBA, 0x88, 0x03, 0x8A, 0x46, 0x04, 0x50, 0x53, 0x51, 0x52, 0x52, 0x50, 0xE8, 0x06, 0x00, 0x5A, 0x59, 0x5B, 0x58, 0x5D, 0xC3, 0xC3}), 0).any());
+    // push 0Bh / push cs / call / retf 6 / (0Bh:) retf 2 -- the 0Bh is an argument of a call within the segment, no return address
+    CB_CHECK_EQ(dsc::returns(code_of({0x6A, 0x0B, 0x0E, 0xE8, 0x08, 0x00, 0x90, 0x90, 0xCA, 0x06, 0x00, 0xCA, 0x02, 0x00, 0xCB}), 0).pops, 6);
     const dsc::RegisterArguments near_pointer = dsc::register_argument_bits(code_of({0xC8, 0x42, 0x00, 0x00, 0x53, 0x56, 0x53, 0xE8, 0x04, 0x00, 0x5B, 0x5E, 0xC9, 0xC3, 0xC3}), 0);
     CB_CHECK(near_pointer.bx != 0 && near_pointer.ax == 0 && near_pointer.dx == 0);
+    // cmp word ptr [282h], 0 / je / push bx / push 8 / call / ret: BX past the first jump is an argument (NETDI's 12:04D0); AX there is not
+    CB_CHECK_EQ(dsc::register_argument_bits(code_of({0x83, 0x3E, 0x82, 0x02, 0x00, 0x74, 0x06, 0x53, 0x6A, 0x08, 0xE8, 0x01, 0x00, 0xC3, 0xC3}), 0).bx, 0xFFFF);
+    CB_CHECK(!dsc::register_arguments(code_of({0x83, 0x3E, 0x82, 0x02, 0x00, 0x74, 0x06, 0x50, 0x6A, 0x08, 0xE8, 0x01, 0x00, 0xC3, 0xC3}), 0));
+    // cmp word ptr [42Ah], 0 / je / ret / push bx / mov bx, 33h / int 2Fh / pop bx / ret: kept past the jump, no argument (NETDI's 39:0000)
+    CB_CHECK(!dsc::register_arguments(code_of({0x83, 0x3E, 0x2A, 0x04, 0x00, 0x74, 0x01, 0xC3, 0x53, 0xBB, 0x33, 0x00, 0xCD, 0x2F, 0x5B, 0xC3}), 0));
+    // mov ax, [282h] / cmp ax, 6 / ja / xchg bx, ax / mov ax, [bx+16h] / ret: a short `mov bx, ax` (NETDI's 50:0A00)
+    CB_CHECK(!dsc::register_arguments(code_of({0xA1, 0x82, 0x02, 0x3D, 0x06, 0x00, 0x77, 0x04, 0x93, 0x8B, 0x47, 0x16, 0xC3}), 0));
     CB_CHECK(!dsc::register_arguments(code_of({0x1E, 0x50, 0x56, 0x57, 0x5F, 0x5E, 0x58, 0x1F, 0xCA, 0x02, 0x00}), 0));   // WIN87EM's WEP: push ax is a save
     // mov cl, 5 / test ax, 0x1b1 (the skip idiom: the immediate is the next entry's mov cl, 1) / mov ax, seg / push bp / mov bp, sp / mov bx, [bp+8]:
     // USER's GetWindowLong entries read no register -- their arguments are on the stack
@@ -364,6 +396,19 @@ CB_TEST("decompile.describe.an_entry_that_pushes_words_of_its_own_under_its_retu
                                0xE9, 0x00, 0x00,                    // jmp 1Dh
                                0x55, 0x8B, 0xEC, 0x5D, 0xCA, 0x0E, 0x00};   // the body: push bp / mov bp, sp / pop bp / retf 0Eh
     CB_CHECK_EQ(dsc::forwards(d, 1, 0, dsc::Distance::Far).value_or(-1), 6);
+    // nop / nop / pop eax / push 0 / push eax / jmp to a body that removes 0Eh: PeekMessage's twelve
+    dsc::NeDescription peek;
+    peek.segment_bytes[1] = Bytes{0x90, 0x90, 0x66, 0x58, 0x6A, 0x00, 0x66, 0x50, 0xEB, 0x00, 0x55, 0x8B, 0xEC, 0x5D, 0xCA, 0x0E, 0x00};
+    CB_CHECK_EQ(dsc::forwards(peek, 1, 0, dsc::Distance::Far).value_or(-1), 12);
+    // CallWindowProc: a word put under the return address, a helper called with a far pointer, and its answer put there too
+    dsc::NeDescription window;
+    window.segment_bytes[1] = Bytes{0x66, 0x58, 0x6A, 0x00, 0x66, 0x50,              // pop eax / push 0 / push eax
+                                    0x8B, 0xDC, 0x83, 0xC3, 0x10, 0x16, 0x53,        // mov bx, sp / add bx, 10h / push ss / push bx
+                                    0x0E, 0xE8, 0x0E, 0x00,                          // push cs / call 1Fh
+                                    0x66, 0x5B, 0x50, 0x66, 0x53, 0xEB, 0x00,        // pop ebx / push ax / push ebx / jmp 18h
+                                    0x55, 0x8B, 0xEC, 0x5D, 0xCA, 0x12, 0x00,        // the body: ... retf 12h
+                                    0x55, 0x8B, 0xEC, 0x5D, 0xCA, 0x04, 0x00};       // the helper: ... retf 4
+    CB_CHECK_EQ(dsc::forwards(window, 1, 0, dsc::Distance::Far).value_or(-1), 14);
 });
 
 // Of f(int a, char b, char far *p): b is read as a byte; one also read whole, or whose place is taken, is told whole.
@@ -376,6 +421,76 @@ CB_TEST("decompile.describe.the_argument_words_read_as_bytes", [] {
     CB_CHECK_EQ(dsc::byte_argument_words(code_of({0xC8, 0, 0, 0, 0x8D, 0x46, 0x06, 0x8A, 0x4E, 0x08, 0xC9, 0xCB}), 0, true), 0u);
     // no frame
     CB_CHECK_EQ(dsc::byte_argument_words(code_of({0x8A, 0x4E, 0x08, 0xCB}), 0, true), 0u);
+});
+
+// A jump table whose index is doubled by adding a copy of it: as many places as the compare allows, not half (SETUPX's 8:01CE).
+CB_TEST("decompile.describe.a_jump_table_indexed_by_a_register_and_its_copy", [] {
+    dsc::NeDescription d;
+    Bytes code = {0x8B, 0x4E, 0x06, 0x8B, 0xC1, 0x3D, 0x03, 0x00, 0x77, 0x18,   // mov cx, [bp+6] / mov ax, cx / cmp ax, 3 / ja 22h
+                  0x03, 0xC1, 0x93, 0x2E, 0xFF, 0xA7, 0x12, 0x00,               // add ax, cx / xchg bx, ax / jmp cs:[bx+12h]
+                  0x1A, 0x00, 0x1C, 0x00, 0x1E, 0x00, 0x20, 0x00,               // the table
+                  0xEB, 0x06, 0xEB, 0x04, 0xEB, 0x02, 0xEB, 0x00, 0xC3};        // four cases / ret
+    d.segment_bytes[1] = code;
+    const std::vector<string> lines = dsc::jump_tables(d);
+    CB_CHECK_EQ(lines.size(), std::size_t{1});
+    if (lines.size() == 1) CB_CHECK(lines[0].find("20") != string::npos && lines[0].find("1e") != string::npos);
+});
+
+// What callers say of a function is read past a switch's table, whose words are no instructions (SETUPX's segment 22 was read to 2345h of 789Ch).
+CB_TEST("decompile.describe.a_segment_is_read_past_a_jump_table", [] {
+    dsc::NeDescription d;
+    Bytes code(0x40, 0x90);
+    const auto put = [&](std::size_t at, std::initializer_list<std::uint8_t> bytes) { std::copy(bytes.begin(), bytes.end(), code.begin() + static_cast<std::ptrdiff_t>(at)); };
+    put(0x00, {0x2E, 0xFF, 0xA7, 0x05, 0x00, 0x0F, 0x00, 0x0F, 0x00, 0x0F, 0x00, 0x0F, 0x00, 0x0F, 0x00, 0xC3});   // jmp cs:[bx+5] / five places / ret
+    put(0x10, {0xEB, 0x04, 0x8F, 0x23, 0x8F, 0x23, 0xC3});                                                         // jmp 16h / bytes that are no instruction / ret
+    put(0x20, {0xE8, 0x0D, 0x00, 0xA3, 0x00, 0x00, 0x89, 0x16, 0x02, 0x00, 0xC3});                                 // call 30h / mov [0], ax / mov [2], dx / ret
+    put(0x30, {0xA1, 0x04, 0x00, 0x99, 0xC3});   // mov ax, [4] / cwd / ret
+    d.images[1] = d.segment_bytes[1] = code;
+    for (const std::uint32_t off : {0x00u, 0x10u, 0x20u, 0x30u}) d.names[dsc::address(1, off)] = "f" + std::to_string(off);
+    CB_CHECK(dsc::callers_read_dx(d, nullptr) == (std::set<dsc::SegOff>{{1, 0x30}}));
+});
+
+// Two functions that leave `or dx, ax` in DX: one's caller stores AX alone and returns two bytes, the other's stores DX too.
+CB_TEST("decompile.describe.a_high_word_no_caller_reads_is_no_result", [] {
+    dsc::NeDescription d;
+    Bytes code(0x40, 0x90);
+    const auto put = [&](std::size_t at, std::initializer_list<std::uint8_t> bytes) { std::copy(bytes.begin(), bytes.end(), code.begin() + static_cast<std::ptrdiff_t>(at)); };
+    put(0x00, {0xE8, 0x1D, 0x00, 0xA3, 0x00, 0x00, 0xC3});                           // call 20h / mov [0], ax / ret
+    put(0x10, {0xE8, 0x1D, 0x00, 0xA3, 0x00, 0x00, 0x89, 0x16, 0x02, 0x00, 0xC3});   // call 30h / mov [0], ax / mov [2], dx / ret
+    put(0x20, {0xA1, 0x04, 0x00, 0x0B, 0xD0, 0xC3});                                 // mov ax, [4] / or dx, ax / ret
+    put(0x30, {0xA1, 0x04, 0x00, 0x0B, 0xD0, 0xC3});
+    d.images[1] = d.segment_bytes[1] = code;
+    for (const std::uint32_t off : {0x00u, 0x10u, 0x20u, 0x30u}) {
+        d.names[dsc::address(1, off)] = "f" + std::to_string(off);
+        d.results[dsc::address(1, off)] = off < 0x20 ? 2 : 4;
+    }
+    using Places = std::set<dsc::SegOff>;
+    CB_CHECK(dsc::unread_dx(d, {}, {}) == (Places{{1, 0x20}}));
+    CB_CHECK(dsc::unread_dx(d, {{1, 0x20}}, {}).empty());                                        // exported: any caller may read it
+    CB_CHECK(dsc::unread_dx(d, {}, {{dsc::SegOff{2, 0x10}, dsc::SegOff{1, 0x20}}}).empty());     // its address is kept in the data
+    d.results[dsc::address(1, 0)] = 4;                                                           // its caller hands the DX on, and nothing calls that one
+    CB_CHECK(dsc::unread_dx(d, {}, {}).empty());
+    // a far function: its offset is a number like any other (20h here), and its address only beside its segment (`push cs`, but not a call's own)
+    d.results[dsc::address(1, 0)] = 2;
+    put(0x20, {0xA1, 0x04, 0x00, 0x0B, 0xD0, 0xCB});
+    put(0x00, {0x6A, 0x20, 0x0E, 0xE8, 0x1A, 0x00, 0xA3, 0x00, 0x00, 0xC3});                       // push 20h / push cs / call 20h / mov [0], ax / ret
+    dsc::NeDescription far_one;
+    far_one.names = d.names;
+    far_one.results = d.results;
+    far_one.images[1] = far_one.segment_bytes[1] = code;
+    CB_CHECK(dsc::unread_dx(far_one, {}, {}) == (Places{{1, 0x20}}));
+    put(0x0A, {0x0E, 0x6A, 0x20, 0xC3});                                                           // push cs / push 20h: the address
+    dsc::NeDescription kept;
+    kept.names = d.names;
+    kept.results = d.results;
+    kept.images[1] = kept.segment_bytes[1] = code;
+    CB_CHECK(dsc::unread_dx(kept, {}, {}).empty());
+    put(0x00, {0x6A, 0x20, 0x9A, 0x20, 0x00, 0x00, 0x10, 0xA3, 0x00, 0x00, 0xC3});                 // push 20h / lcall 1000h:20h / mov [0], ax / ret: where the call goes
+    dsc::NeDescription through;
+    through.names = d.names;
+    through.results = d.results;
+    through.images[1] = through.segment_bytes[1] = code;
+    CB_CHECK(dsc::unread_dx(through, {}, {}) == (Places{{1, 0x20}}));
 });
 
 CB_TEST("decompile.describe.the_decoder", [] {
@@ -454,6 +569,38 @@ CB_TEST("decompile.describe.a_text_in_a_code_segment_is_no_function", [] {
     CB_CHECK_EQ(texts.size(), 2u);
     const auto block = texts.find(cb::core16::SegOff{2, 0});
     CB_CHECK(block != texts.end() && block->second == dsc::Distance::Far);
+});
+
+// A function with no frame that only a table in the data names, by an offset beside a selector fix-up, is one (SYSDETMG's DS:6394); a number beside a
+// selector that is no function's start is not.
+CB_TEST("decompile.describe.a_far_pointer_kept_in_data_names_a_function", [] {
+    Bytes f(0x400, 0);
+    const auto w = [&](std::size_t at, unsigned v) { f[at] = static_cast<std::uint8_t>(v); f[at + 1] = static_cast<std::uint8_t>(v >> 8); };
+    const auto put = [&](std::size_t at, const Bytes& b) { std::copy(b.begin(), b.end(), f.begin() + static_cast<std::ptrdiff_t>(at)); };
+    put(0, {'M', 'Z'});
+    w(0x3C, 0x40);
+    put(0x40, {'N', 'E', 6, 1});
+    w(0x40 + 0x04, 0x60);
+    w(0x40 + 0x06, 2);
+    w(0x40 + 0x1C, 2);
+    w(0x40 + 0x22, 0x40);
+    w(0x40 + 0x24, 0x50);
+    w(0x40 + 0x26, 0x50);
+    w(0x40 + 0x28, 0x58);
+    w(0x40 + 0x2A, 0x58);
+    w(0x40 + 0x32, 4);
+    f[0x40 + 0x36] = 2;
+    w(0x80, 0x20); w(0x82, 0x30); w(0x84, 0x000); w(0x86, 0x30);   // segment 1, code, at 200h
+    w(0x88, 0x30); w(0x8A, 8); w(0x8C, 0x101); w(0x8E, 8);         // segment 2, data, at 300h, with fix-ups
+    put(0x200, {0x33, 0xC0, 0xCB, 0x90, 0xB8, 1, 0, 0xCB, 0xB8, 2, 0, 0xCB});
+    put(0x300, {4, 0, 0xFF, 0xFF, 5, 0, 0xFF, 0xFF});
+    w(0x308, 2);
+    put(0x30A, {2, 0, 2, 0, 1, 0, 0, 0});
+    put(0x312, {2, 0, 6, 0, 1, 0, 0, 0});
+    const auto found = dsc::find_functions(formats::ne::Module::open(f));
+    const auto at = found.find(cb::core16::SegOff{1, 4});
+    CB_CHECK(at != found.end() && at->second == dsc::Distance::Far);
+    CB_CHECK(!found.contains(cb::core16::SegOff{1, 5}));
 });
 
 CB_TEST("decompile.describe.ne_library_is_what_the_original_wrote", [] {
@@ -602,6 +749,11 @@ CB_TEST("decompile.describe.ne_driver_and_every_policy_switch", [] {
     // the default one inlines at least the helper that moves DS:SI on
     cb::fs::ScopedTempDir dir("describe");
     CB_CHECK(!describe_ne(describe_data("keyboard.drv"), {}, dir.path()).inlined.empty());
+});
+
+CB_TEST("decompile.describe.a_windows_function_returns_four_bytes_where_the_sdk_says_so", [] {
+    for (const char* type : {"LPSTR", "void FAR*", "char far *", "DWORD", "LONG", "LRESULT", "FARPROC", "COLORREF"}) CB_CHECK(dsc::returns_long16(type));
+    for (const char* type : {"int", "BOOL", "UINT", "HGLOBAL", "HWND", "void", "ATOM", ""}) CB_CHECK(!dsc::returns_long16(type));
 });
 
 CB_TEST("decompile.describe.ne_policy_from_the_environment", [] {

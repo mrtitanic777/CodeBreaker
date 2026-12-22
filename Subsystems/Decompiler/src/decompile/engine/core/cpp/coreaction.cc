@@ -1415,6 +1415,24 @@ int4 ActionVarnodeProps::apply(Funcdata &data)
   return 0;
 }
 
+/// CodeBreaker: is this the copy of a segment register into a local by a `mov`, not the `push` that saves it? The first is half of a far
+/// pointer: SETUPX's 4:1036 keeps a table of them (`mov [bp-62h], ds`), and each was taken for a place DS is saved in and its store cut.
+bool storesSegmentRegister(Funcdata &data,Varnode *vn,PcodeOp *op)
+
+{
+  if (vn->getSize() != 2) return false;
+  const string name( data.getArch()->translate->getRegisterName(vn->getSpace(),vn->getOffset(),2) );
+  if (name != "DS" && name != "SS" && name != "ES" && name != "CS") return false;
+  uint1 code[2];
+  try {
+    data.getArch()->loader->loadFill(code,2,op->getAddr());
+  } catch(DataUnavailError &) {
+    return false;
+  }
+  const bool prefixed = (code[0] == 0x26 || code[0] == 0x2e || code[0] == 0x36 || code[0] == 0x3e || code[0] == 0x66);
+  return code[prefixed ? 1 : 0] == 0x8c;
+}
+
 int4 ActionDirectWrite::apply(Funcdata &data)
 
 {
@@ -1454,7 +1472,8 @@ int4 ActionDirectWrite::apply(Funcdata &data)
 	      if (curop->code() == CPUI_COPY)
 		invn = curop->getIn(0);
 	    }
-	    if (invn->isWritten() && invn->getDef()->isMarker()) {	// if source is from an INDIRECT
+	    // CodeBreaker: or half of a far pointer (`mov [bp-62h], ds`): DS as it came in is no parameter, and the store was cut
+	    if ((invn->isWritten() && invn->getDef()->isMarker()) || (invn->isInput() && storesSegmentRegister(data,invn,op))) {	// if source is from an INDIRECT
 	      vn->setDirectWrite();					// then treat this as a direct write
 	      worklist.push_back(vn);
 	    }
@@ -2102,6 +2121,7 @@ int4 ActionRestrictLocal::apply(Funcdata &data)
 	Varnode *outvn = op->getOut();
 	if (!data.getScopeLocal()->isUnaffectedStorage(outvn))	// Is this where unaffected values get saved
 	  continue;
+	if (storesSegmentRegister(data,vn,op)) continue;
 	data.getScopeLocal()->markNotMapped(outvn->getSpace(),outvn->getOffset(),outvn->getSize(),false);
       }
     }

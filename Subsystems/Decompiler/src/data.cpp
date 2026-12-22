@@ -753,6 +753,13 @@ Data data16(const ne::Module& module, const Names16& names, const std::set<std::
                                                   : std::min(s.min_alloc, kSegmentLimit);
 
     SegmentFixups fixups = relocated(module, s, blob, auto_segment, far_segments, names, d, "data", std::nullopt);
+    for (const auto& [offset, place] : names.near_functions) {
+        const auto next = fixups.pointers.lower_bound(offset);
+        const bool free = (next == fixups.pointers.end() || next->first >= offset + 2) &&
+                          (next == fixups.pointers.begin() || std::prev(next)->first + std::prev(next)->second.width <= offset);
+        if (const auto function = name_at(names, place); function && free)
+            fixups.pointers[offset] = {2, "uint2", "(uint2)" + *function, std::format("{}:{:04X}", place.segment, place.offset)};
+    }
     d.pointers = fixups.pointers.size();
     d.size = size;
 

@@ -939,6 +939,15 @@ uintb AliasChecker::lowestReach(Varnode *base)
 	}
 	break;
       }
+      case CPUI_PTRADD:		// (the same sums once the pointer has a type: `p[-1]`, SETUPX's 4:1036)
+	if (op->getIn(0) != vn) continue;
+	if (op->getIn(1)->isConstant())
+	  next = at + sign_extend((intb)op->getIn(1)->getOffset(), op->getIn(1)->getSize() * 8 - 1) * (intb)op->getIn(2)->getOffset();
+	break;
+      case CPUI_PTRSUB:
+	if (op->getIn(0) != vn) continue;
+	next = at + sign_extend((intb)op->getIn(1)->getOffset(), op->getIn(1)->getSize() * 8 - 1);
+	break;
       default:
 	continue;
       }

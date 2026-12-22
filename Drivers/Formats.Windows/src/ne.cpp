@@ -263,6 +263,36 @@ std::vector<Relocation> Module::relocations(const Segment& seg) const {
     return recs;
 }
 
+std::vector<InternalPlace> Module::internal_places(const Segment& seg) const {
+    std::vector<InternalPlace> out;
+    if (seg.file_offset == 0) return out;
+    std::map<std::uint32_t, std::pair<std::uint32_t, std::uint32_t>> moveable;
+    for (const Entry& e : entries())
+        if (e.kind != Entry::Kind::Unused) moveable[e.ordinal] = {e.segment, e.offset};
+    const std::size_t from = std::min<std::size_t>(seg.file_offset, data_.size());
+    const ByteView bytes = ByteView(data_).subspan(from, std::min<std::size_t>(seg.length, data_.size() - from));
+    const auto word = [&](std::uint32_t p) { return static_cast<std::uint32_t>(bytes[p]) | static_cast<std::uint32_t>(bytes[p + 1]) << 8; };
+    for (const Relocation& r : relocations(seg)) {
+        const auto* ref = std::get_if<InternalRef>(&r.target);
+        if (ref == nullptr || (r.source != 2 && r.source != 3 && r.source != 5)) continue;
+        std::pair<std::uint32_t, std::uint32_t> to{ref->segment, ref->entry};
+        if (ref->segment == 0xFF) {
+            const auto e = moveable.find(ref->entry);
+            if (e == moveable.end()) continue;
+            to = e->second;
+        }
+        std::uint32_t site = r.offset;
+        for (int hops = 0; hops < 65536 && site + 1 < bytes.size(); ++hops) {
+            const std::uint32_t next = word(site);
+            if (r.source != 2) out.push_back({site, r.source, to.first, r.additive() ? (to.second + next) & 0xFFFF : to.second});
+            else if (site >= 2) out.push_back({site - 2, r.source, to.first, word(site - 2)});
+            if (r.additive() || next == 0xFFFF || next == site) break;
+            site = next;
+        }
+    }
+    return out;
+}
+
 std::vector<Entry> Module::entries() const {
     std::vector<Entry> out;
     const eng::Tree tree = read_ne(data_, ne_offset_, base_, overlay_at_);

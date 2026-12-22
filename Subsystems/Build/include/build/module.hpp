@@ -392,6 +392,11 @@ public:
     OrderedMap<std::string, std::string> gate(const std::filesystem::path& module, const std::filesystem::path& folder,
                                               const std::vector<std::string>& names, const decompile::c_text::Module16& m,
                                               std::vector<std::pair<std::string, std::string>>* not_run = nullptr) const;
+    // Of the functions that differ, the ones OpenWatcom may only have made fault, by loading a far pointer into ES before the original does: written with their
+    // far pointers volatile (late_pointers, module_gate.cpp), which the cache keeps, to be built and run once more. They are taken from `differ`.
+    std::vector<std::string> load_late(decompile::c_text::Module16& m, OrderedMap<std::string, std::string>& differ) const;
+    // The functions an earlier build wrote so, written so again.
+    void written_late(decompile::c_text::Module16& m) const;
     // The functions the description says otherwise of than their callers do, who removes the arguments: a report, never an error
     // (a failure is one entry "(not checked)").
     std::vector<Dispute> disputes(const decompile::describe::NeDescription& d) const;

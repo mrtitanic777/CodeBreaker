@@ -117,6 +117,7 @@ struct ModuleFacts {
     std::vector<std::int64_t> ds_stores;                 //   ... and DS (a far pointer's segment word: Windows 1.01 WRITE's class names)
     bool selector_structs = false;                       // structures of selectors are recovered
     bool callee_pops = false;
+    std::set<std::string> register_callees;              // the module's functions that take arguments in registers
     bool stack_apart = false;                            // the stack is not in the data segment (a library's: it runs on its caller's)
     bool without_notes = false;                          // no notes above a function (the module's C)
     SelectorImports selector_values;                     // imports used for their value

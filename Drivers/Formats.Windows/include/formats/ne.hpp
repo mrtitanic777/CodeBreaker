@@ -85,6 +85,13 @@ struct Relocation {
     bool additive() const { return (flags & 4) != 0; }
 };
 
+// A place in a segment the loader fixes up with an address in the module itself.
+struct InternalPlace {
+    std::uint32_t site = 0;     // where its offset word is (a fix-up of the selector alone: the word before the selector)
+    std::uint8_t source = 0;    // the fix-up's: 2 the selector alone, 3 a far pointer, 5 the offset alone
+    std::uint32_t segment = 0, offset = 0;   // what it points to (2: the offset as stored before the selector)
+};
+
 struct Entry {
     enum class Kind { Unused, Moveable, Fixed };
     std::uint32_t ordinal = 0;
@@ -131,6 +138,8 @@ public:
     std::vector<Segment> segments() const;
     // The segment's relocation records (empty when it has none or the table is not there).
     std::vector<Relocation> relocations(const Segment& segment) const;
+    // Every place those records fix up with an address in the module: each site of a record's chain, a moveable entry followed to its segment.
+    std::vector<InternalPlace> internal_places(const Segment& segment) const;
     std::vector<Entry> entries() const;
     std::vector<std::uint32_t> export_ordinals() const;  // the ordinals the entry table exports, gaps skipped
     std::vector<Resource> resources() const;

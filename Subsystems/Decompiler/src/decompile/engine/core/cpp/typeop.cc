@@ -659,6 +659,29 @@ void TypeOpBranchind::printRaw(ostream &s,const PcodeOp *op)
   Varnode::printRaw(s,op->getIn(0));
 }
 
+// (CodeBreaker) SETUPX's sub_24_0630 hands an interrupt `(c & 0x5f) - 0x41` in CL: as an int its carry was in CH.
+static Datatype *argumentCast(const PcodeOp *op,int4 slot,const CastStrategy *castStrategy,TypeFactory *tlst)
+
+{
+  const Varnode *vn = op->getIn(slot);
+  if (slot == 0 || vn->isAnnotation() || !castStrategy->checkIntPromotionForArgument(vn)) return (Datatype *)0;
+  return tlst->getBase(vn->getSize(),TYPE_UINT);
+}
+
+Datatype *TypeOpCall::getInputCast(const PcodeOp *op,int4 slot,const CastStrategy *castStrategy) const
+
+{
+  Datatype *ct = argumentCast(op,slot,castStrategy,tlst);
+  return ct != (Datatype *)0 ? ct : TypeOp::getInputCast(op,slot,castStrategy);
+}
+
+Datatype *TypeOpCallind::getInputCast(const PcodeOp *op,int4 slot,const CastStrategy *castStrategy) const
+
+{
+  Datatype *ct = argumentCast(op,slot,castStrategy,tlst);
+  return ct != (Datatype *)0 ? ct : TypeOp::getInputCast(op,slot,castStrategy);
+}
+
 TypeOpCall::TypeOpCall(TypeFactory *t) : TypeOp(t,CPUI_CALL,"call")
 
 {
@@ -1098,7 +1121,7 @@ Datatype *TypeOpIntLess::getInputCast(const PcodeOp *op,int4 slot,const CastStra
 
 {
   Datatype *reqtype = op->inputTypeLocal(slot);
-  if (castStrategy->checkIntPromotionForCompare(op,slot))
+  if (castStrategy->checkIntPromotionForCompare(op,slot) || castStrategy->isPromotedToSigned(op->getIn(slot)))
     return reqtype;
   Datatype *curtype = op->getIn(slot)->getHighTypeReadFacing(op);
   return castStrategy->castStandard(reqtype,curtype,true,false);
@@ -1122,7 +1145,7 @@ Datatype *TypeOpIntLessEqual::getInputCast(const PcodeOp *op,int4 slot,const Cas
 
 {
   Datatype *reqtype = op->inputTypeLocal(slot);
-  if (castStrategy->checkIntPromotionForCompare(op,slot))
+  if (castStrategy->checkIntPromotionForCompare(op,slot) || castStrategy->isPromotedToSigned(op->getIn(slot)))
     return reqtype;
   Datatype *curtype = op->getIn(slot)->getHighTypeReadFacing(op);
   return castStrategy->castStandard(reqtype,curtype,true,false);
@@ -1154,7 +1177,7 @@ Datatype *TypeOpIntZext::getInputCast(const PcodeOp *op,int4 slot,const CastStra
 
 {
   Datatype *reqtype = op->inputTypeLocal(slot);
-  if (castStrategy->checkIntPromotionForExtension(op))
+  if (castStrategy->checkIntPromotionForExtension(op) || castStrategy->isPromotedToSigned(op->getIn(slot)))
     return reqtype;
   Datatype *curtype = op->getIn(slot)->getHighTypeReadFacing(op);
   return castStrategy->castStandard(reqtype,curtype,true,false);
@@ -1570,7 +1593,7 @@ Datatype *TypeOpIntRight::getInputCast(const PcodeOp *op,int4 slot,const CastStr
     Datatype *reqtype = op->inputTypeLocal(slot);
     Datatype *curtype = vn->getHighTypeReadFacing(op);
     int4 promoType = castStrategy->intPromotionType(vn);
-    if (promoType != CastStrategy::NO_PROMOTION && ((promoType & CastStrategy::UNSIGNED_EXTENSION)==0))
+    if ((promoType != CastStrategy::NO_PROMOTION && ((promoType & CastStrategy::UNSIGNED_EXTENSION)==0)) || castStrategy->isPromotedToSigned(vn))
       return reqtype;
     return castStrategy->castStandard(reqtype,curtype,true,true);
   }
@@ -1665,7 +1688,7 @@ Datatype *TypeOpIntDiv::getInputCast(const PcodeOp *op,int4 slot,const CastStrat
   Datatype *reqtype = op->inputTypeLocal(slot);
   Datatype *curtype = vn->getHighTypeReadFacing(op);
   int4 promoType = castStrategy->intPromotionType(vn);
-  if (promoType != CastStrategy::NO_PROMOTION && ((promoType & CastStrategy::UNSIGNED_EXTENSION)==0))
+  if ((promoType != CastStrategy::NO_PROMOTION && ((promoType & CastStrategy::UNSIGNED_EXTENSION)==0)) || castStrategy->isPromotedToSigned(vn))
     return reqtype;
   return castStrategy->castStandard(reqtype,curtype,true,true);
 }
@@ -1715,7 +1738,7 @@ Datatype *TypeOpIntRem::getInputCast(const PcodeOp *op,int4 slot,const CastStrat
   Datatype *reqtype = op->inputTypeLocal(slot);
   Datatype *curtype = vn->getHighTypeReadFacing(op);
   int4 promoType = castStrategy->intPromotionType(vn);
-  if (promoType != CastStrategy::NO_PROMOTION && ((promoType & CastStrategy::UNSIGNED_EXTENSION)==0))
+  if ((promoType != CastStrategy::NO_PROMOTION && ((promoType & CastStrategy::UNSIGNED_EXTENSION)==0)) || castStrategy->isPromotedToSigned(vn))
     return reqtype;
   return castStrategy->castStandard(reqtype,curtype,true,true);
 }

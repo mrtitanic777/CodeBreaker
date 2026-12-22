@@ -14,6 +14,7 @@ typedef unsigned long undefined4; typedef unsigned char bool; typedef unsigned l
 typedef int2 __cdecl code();                    /* (a convention named: Watcom's own would pass the arguments in registers) */
 typedef int4 __cdecl code4();                   /* a call through a pointer whose DX:AX the caller keeps (a far pointer, a long) */
 typedef int2 __stdcall code_callee_pops();      /* a call through a pointer whose callee removes its arguments */
+typedef int4 __stdcall code4_callee_pops();     /* ... and whose DX:AX the caller keeps */
 #define true 1
 uint2 codebreaker_ss(void);
 #pragma aux codebreaker_ss = "mov ax,ss" value [ax] modify exact [ax];
@@ -55,11 +56,18 @@ uint2 codebreaker_entry_sp(void);
    Microsoft C lets a function overwrite. Watcom has no keyword for it: each such function is
    named in a pragma after its declaration. */
 #pragma aux codebreaker_fastcall "_*" parm routine [ax] [dx] [bx] modify [ax bx cx dx es];
+/* ... and one that reads only some of them (a near pointer is passed in BX, whatever AX and DX hold): no argument for the rest. */
+#pragma aux codebreaker_fastcall_ax "_*" parm routine [ax] modify [ax bx cx dx es];
+#pragma aux codebreaker_fastcall_dx "_*" parm routine [dx] modify [ax bx cx dx es];
+#pragma aux codebreaker_fastcall_bx "_*" parm routine [bx] modify [ax bx cx dx es];
+#pragma aux codebreaker_fastcall_ax_dx "_*" parm routine [ax] [dx] modify [ax bx cx dx es];
+#pragma aux codebreaker_fastcall_ax_bx "_*" parm routine [ax] [bx] modify [ax bx cx dx es];
+#pragma aux codebreaker_fastcall_dx_bx "_*" parm routine [dx] [bx] modify [ax bx cx dx es];
 #define __fastcall16near __near
 #define __fastcall16far __far
 /* The C runtime's long shifts (_LSHL, _LSHR, _aNulshr: describe's long_shift): the long in DX:AX
-   shifted CL places, the result in DX:AX; CX is spent counting. */
-#pragma aux codebreaker_lshift "_*" parm caller [dx ax] [cl] value [dx ax] modify [cx];
+   shifted CL places, the result in DX:AX; CX is spent counting. (The count is given CX: an int does not fit CL, and went on the stack.) */
+#pragma aux codebreaker_lshift "_*" parm caller [dx ax] [cx] value [dx ax] modify [cx];
 #define __lshift16near __near
 #define __lshift16far __far
 #endif
@@ -72,6 +80,7 @@ uint2 codebreaker_entry_sp(void);
 #define SUB21(x,n) ((uint1)((uint2)(x) >> ((n) * 8)))
 #define SUB41(x,n) ((uint1)((uint4)(x) >> ((n) * 8)))
 #define SUB42(x,n) ((uint2)((uint4)(x) >> ((n) * 8)))
+#define SUB43(x,n) (((uint4)(x) >> ((n) * 8)) & 0xFFFFFFUL)
 #define ZEXT12(x) ((uint2)(uint1)(x))
 #define ZEXT14(x) ((uint4)(uint1)(x))
 #define ZEXT24(x) ((uint4)(uint2)(x))
@@ -155,7 +164,7 @@ static uint4 int21_ax_dx_ds(uint2 ax, uint2 dx, uint2 ds) { codebreaker_int.ax =
 #define g_00e2 (*(char *)0xe2)
 #define g_00e3 (*(xunknown1 *)0xe3)
 #define g_00e4 (*(xunknown4 *)0xe4)
-#define g_00ee (*(xunknown2 *)0xee)
+#define g_00ee (*(xunknown4 *)0xee)
 #define g_00f0 (*(int2 *)0xf0)
 #define g_00fa (*(int2 *)0xfa)
 #define g_0100 (*(xunknown2 *)0x100)
@@ -172,7 +181,7 @@ static uint4 int21_ax_dx_ds(uint2 ax, uint2 dx, uint2 ds) { codebreaker_int.ax =
 #define g_027e (*(int2 *)0x27e)
 #define g_0280 (*(uint2 *)0x280)
 #define g_0282 (*(int2 *)0x282)
-typedef _Packed struct s_0010 { int2 hf; uint1 _pad_2[1]; uint1 f_3; uint1 _pad_4[1]; uint2 f_5; int2 f_7; xunknown2 f_9; xunknown2 f_b; uint2 f_d; int2 f_f; uint1 _pad_11[5250]; xunknown1 f_1493[0x40c]; uint2 f_189f; uint2 f_18a1; int2 f_18a3; } s_0010;
+typedef _Packed struct s_0010 { int2 hf; uint1 _pad_2[1]; uint1 f_3; uint1 _pad_4[1]; int2 f_5; int2 f_7; xunknown2 f_9; xunknown2 f_b; uint2 f_d; int2 f_f; uint1 _pad_11[5250]; xunknown1 f_1493[0x40c]; uint2 f_189f; uint2 f_18a1; int2 f_18a3; } s_0010;
 #define g_0010 ((int2 *)0x10)
 #define g_0060 ((uint1 __far *)MK_FP(codebreaker_ds(), 0x60))
 #define g_0072 ((uint1 __far *)MK_FP(codebreaker_ds(), 0x72))
@@ -180,7 +189,15 @@ typedef _Packed struct s_0010 { int2 hf; uint1 _pad_2[1]; uint1 f_3; uint1 _pad_
 #define g_01e0 ((uint1 __far *)MK_FP(codebreaker_ds(), 0x1e0))
 #define iRam1050035f (*(int2 __far *)(((uint4)(uint2)((uint4)(void __far *)&___EXPORTEDSTUB >> 16) << 16) | 0x35f))
 #define uRam10500071 (*(uint2 __far *)(((uint4)(uint2)((uint4)(void __far *)&___EXPORTEDSTUB >> 16) << 16) | 0x71))
+typedef struct s_LZSEEK_iVar4 s_LZSEEK_iVar4;
+_Packed struct s_LZSEEK_iVar4 { uint1 _pad_0[5]; uint2 f_5; int2 f_7; uint1 _pad_9[4]; uint2 f_d; int2 f_f; };
 typedef _Packed struct seg_sub_11_00D8_unaff_DS { uint1 _pad_0[164]; xunknown2 f_a4; xunknown2 f_a6; } seg_sub_11_00D8_unaff_DS;
+/* the original's bytes of code segment 11 (006d-0076) that its C reads through CS */
+_Packed struct codebreaker_code_11 {
+  uint1 at_006d[4];
+  uint1 at_0071[5];
+};
+extern _Packed struct codebreaker_code_11 __based(__segname("_CODE")) codebreaker_code_11;
 #ifndef GMEM_MOVEABLE
 #define GMEM_MOVEABLE 0x2
 #endif
@@ -247,7 +264,7 @@ int2 __cdecl16far __export sub_6_0000();
 int2 __cdecl16far __export sub_6_00A4();
 int2 __cdecl16far __export sub_7_0000(int2 param_1, int2 param_2);
 int2 __cdecl16far __export sub_7_00F4();
-int2 __cdecl16far __export sub_7_01E0(code * param_1, xunknown2 param_2, int2 param_3, int2 param_4, uint1 __far * param_5, int2 param_7);
+int2 __cdecl16far __export sub_7_01E0(code __far * param_1, int2 param_2, int2 param_3, uint1 __far * param_4, int2 param_6);
 int2 __cdecl16far __export sub_8_00AA();
 int2 __cdecl16far __export sub_8_01A2(int2 param_1, xunknown2 param_2);
 int2 __cdecl16far __export sub_8_01EC(void __far * param_1, xunknown1 param_3, xunknown1 param_4);
@@ -256,11 +273,11 @@ int2 __cdecl16far __export sub_10_0000();
 int4 __cdecl16far __export sub_10_004E();
 int2 __cdecl16far __export sub_10_00A2(uint1 __far * param_1, int2 param_3, int2 param_4);
 int2 __cdecl16far __export sub_10_0124(int2 param_1, int2 param_2);
-int4 __cdecl16far __export sub_10_01B6();
+int2 __cdecl16far __export sub_10_01B6();
 int2 __cdecl16far __export sub_10_02A8(int2 param_1, int2 param_2);
 uint2 __cdecl16far __export _dos_getftime(xunknown2 param_1, xunknown2 * param_2, xunknown2 * param_3);
 uint2 __cdecl16far __export _dos_setftime();
-int2 __fastcall16near sub_11_00AB();
+int2 __fastcall16near sub_11_00AB(int2 a1);
 int2 __cdecl16far __export sub_11_00D8(void);
 int2 __cdecl16far __export sub_11_01B7(xunknown1 param_1);
 int2 __cdecl16far __export sub_11_01C5(xunknown1 param_1);
@@ -273,7 +290,7 @@ int2 __stdcall16far __export sub_11_0319(int2 a1);
 int2 __cdecl16far _GetDGROUP(void);
 int2 __cdecl16far __export ___EXPORTEDSTUB(void);
 #ifdef __WATCOMC__
-#pragma aux (codebreaker_fastcall) sub_11_00AB;
+#pragma aux (codebreaker_fastcall_ax) sub_11_00AB;
 #endif
 
 /* imports by number:

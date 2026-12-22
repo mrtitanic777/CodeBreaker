@@ -148,6 +148,7 @@ struct Item16 {
     bool by_selector = false;
     bool framed_export = false;   // (framed by the far helper with the Windows prologue: describe::framed_by_windows_prologue)
     bool callee_pops = false;
+    std::shared_ptr<const std::set<std::string>> register_callees;
     bool stack_apart = false;
     SelectorImports selector_values;
     OrderedMap<std::string, std::string> extra;   // what the module decided of it since ("frame_slots" ...): plans by key
@@ -189,6 +190,7 @@ Written16 w16_write(Services& services, const SegmentImages& images, const std::
     if (item.framed_export) facts.exported = true;
     facts.selector_structs = item.by_selector;
     facts.callee_pops = item.callee_pops;
+    if (item.register_callees) facts.register_callees = *item.register_callees;
     facts.stack_apart = item.stack_apart;
     facts.without_notes = true;   // (the module's C: no notes above a function)
     facts.selector_values = item.selector_values;
@@ -525,6 +527,9 @@ void Compile16::decide_structs() {
 
 // What the module says that every function is written with.
 void Compile16::make_items() {
+    auto register_callees = std::make_shared<std::set<std::string>>();
+    for (const std::vector<std::string>& parts : d.records({"F"}))
+        if (parts.size() > 4 && parts[4].starts_with("__fastcall16")) register_callees->insert(parts[2]);
     for (const auto& [va, name] : by_va) {
         const SegOff place = d.where_map.at(va);
         Item16 item;
@@ -539,6 +544,7 @@ void Compile16::make_items() {
         item.by_selector = by_selector;
         if (const auto it = d.segment_bytes.find(place.seg); it != d.segment_bytes.end()) item.framed_export = describe::framed_by_windows_prologue(it->second, place.off);
         item.callee_pops = callee_pops.contains(va);
+        item.register_callees = register_callees;
         item.stack_apart = d.library;
         item.selector_values = d.selector_imports;   // what the module says that every function is written with: its imports used for their value
         item.ds_globals = ds_globals;
@@ -897,7 +903,9 @@ void Compile16::declare_imports() {
         decls.push_back("#define MK_FP(s, o) ((void __far *)(((uint4)(uint2)(s) << 16) | (uint2)(o)))");
         decls.push_back("#define FP_SEG(p) ((uint2)((uint4)(void __far *)(p) >> 16))");
         decls.push_back("#define FP_OFF(p) ((uint2)(uint4)(void __far *)(p))");
-        for (const auto& [n, how] : m.selector_imports) decls.push_back("extern uint1 __far " + n + ";  /* an import: its " + how + " is the value */");
+        // (one that is called too is the function it is, whose address is as good: SETUPX's 33:20F2 stores USER.471's, lstrcmpi, which 91 of its functions call)
+        for (const auto& [n, how] : m.selector_imports)
+            if (!called.contains(n)) decls.push_back("extern uint1 __far " + n + ";  /* an import: its " + how + " is the value */");
         for (const auto& [n, how] : m.selector_imports)
             if (const auto split = internal::split_import_symbol(n)) m.imports[n] = *split;
     }
@@ -905,7 +913,7 @@ void Compile16::declare_imports() {
         decls.push_back(value >= 0x80000000u ? std::format("#ifndef {0}\n#define {0} (-{1})\n#endif", name, 0x100000000ULL - value)
                                              : std::format("#ifndef {0}\n#define {0} 0x{1:x}\n#endif", name, value));
     for (const auto& [nm, import] : m.imports) {
-        if (m.selector_imports.contains(nm)) continue;
+        if (m.selector_imports.contains(nm) && !called.contains(nm)) continue;
         if (const auto sig = pascal_calls->find(nm); sig != pascal_calls->end()) {   // (called the SDK's way: calls16)
             decls.push_back(calls16::declaration(nm, sig->second));
             m.pascal_imports.insert(nm);

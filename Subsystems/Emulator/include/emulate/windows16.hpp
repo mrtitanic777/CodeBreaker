@@ -55,14 +55,20 @@ inline constexpr std::uint32_t kSegmentOrigin = 0x100000;   // the first NE segm
 inline constexpr std::uint32_t kSegmentStride = 0x10000;
 inline constexpr std::uint32_t kStackBase = 0x900000;       // the stack segment
 inline constexpr std::uint32_t kSentinelBase = 0xA00000;    // the import-sentinel segment: a far call here is a call to Windows
+inline constexpr std::uint32_t kOtherBase = 0xA80000;       // a second scratch segment, kOtherSelector's
 inline constexpr std::uint32_t kScratchBase = 0xB00000;     // the segment every selector the run does not name points at
 inline constexpr unsigned kGdtSlots = 8192;                 // a full GDT (and LDT): every selector value is present, as every value was a paragraph in real mode
 inline constexpr unsigned kHeapTop = 512;                   // the far-heap blocks' GDT indices count down from here
 inline constexpr unsigned kStackSlot = 101;                 // the stack's GDT index, the sentinel's the next: the same whatever the module
-inline constexpr unsigned kModuleSlot = 300;                // the module's segment n is at GDT index kModuleSlot + n - 1
+// The module's segment n is at GDT index kModuleSlot + n - 1, its selector D008h and up, past what a data segment's offsets reach and below the stack's: numbers no offset, count or size a function is run with
+// comes near. (At 300 they began at 960h, and SYSDETMG's 2:0EC4, stepping an offset by 1Ch, passed 0:0A00h: in the rebuild, of more segments, a function's address.)
+inline constexpr unsigned kModuleSlot = 0x1A01;
+inline constexpr unsigned kModuleSegments = 188;            // the most segments a module has here
 inline constexpr unsigned kHeapSlots = 24;                  // GDT indices below kHeapTop kept for far-heap blocks
 inline constexpr std::uint32_t kImportStride = 0x10;        // the size of an import's place in the sentinel segment
 inline constexpr std::uint16_t kEntryAx = 0x7E57;           // AX as a function is entered: a function that sets no result hands it back
+// BX, CX and DX as well where interrupts are answered (Setup::interrupts, the checker's runs; else 0): no zeros, so a function that uses what its caller left there does not do what C that passes 0 does.
+inline constexpr std::uint16_t kEntryBx = 0x0A52, kEntryCx = 0x0B53, kEntryDx = 0x0C54;
 inline constexpr std::uint16_t kNearReturn = 0xFFEE;        // where a near function entered by the tracer returns to
 inline constexpr std::uint16_t kFarReturn = 0xFFF0;         // the offset in the sentinel segment a far function returns to
 inline constexpr std::uint16_t kProcSlot = 0xFFC0;          // the function GetProcAddress answers with, in the sentinel segment
@@ -77,7 +83,11 @@ inline constexpr std::uint32_t kHeapStride = 0x10000;
 // The selector for GDT index `index` at privilege `rpl`.
 constexpr std::uint16_t selector(unsigned index, unsigned rpl = 0) { return static_cast<std::uint16_t>((index << 3) | (rpl & 3)); }
 inline constexpr std::uint16_t kSafeSelector = 200 << 3;                // names a real, writable scratch segment
+// ... and another: with one alone, C that takes one pointer's segment for another's did the same as the original (SETUPX's 5:7220 read the record before
+// through the next one's)
+inline constexpr std::uint16_t kOtherSelector = 201 << 3;
 inline constexpr std::uint16_t kStackSelector = kStackSlot << 3;        // the stack's, whatever the module
+inline constexpr std::uint16_t kImportSelector = (kStackSlot + 1) << 3;   // the sentinel's: an import's address is in it
 
 // One 8-byte GDT descriptor: a present, byte-granular segment of `limit`+1 bytes at `base`, 16-bit unless `big`.
 std::array<std::uint8_t, 8> descriptor(std::uint32_t base, std::uint32_t limit, bool code, unsigned dpl = 0, bool big = false);
@@ -168,6 +178,7 @@ struct Callee {
     std::uint32_t takes = 0;                // of one that removes none: the bytes its callers take off after it (Runner::cleaned_after); 0: not known
     std::uint16_t ax = 0, dx = 0, bx = 0;   // the bits of these it takes as arguments (_fastcall): each such register is told after the words pushed
     std::uint32_t bytes = 0;                // the words pushed (bit k: the k-th above the return address) it reads the low byte of only: told as that
+    std::uint32_t writes_byte = 0;          // ... that are the offset of a pointer it writes one byte through, no more: a local filled for it is filled so
 };
 using Callees = std::map<core16::SegOff, Callee>;
 
@@ -253,6 +264,8 @@ struct Setup {
     // Not 0: a place in the stack handed to a Windows function (`&local, SS`) that the function's stand-in leaves alone gets this many words, made up from
     // the function's name and which argument it is -- the same in every build. (Windows would have filled it; left alone it is what the frame held before.)
     std::uint32_t fill_locals = 0;
+    std::uint32_t fill_salt = 0;   // (other words for the same places)
+    enum class Fill { Numbers, FarPointer, Text } fill_with = Fill::Numbers;   // (or, two words long, a far pointer into the scratch segment, or two letters and their zero)
     bool fill_pages = true;                        // pages mapped on demand are filled with the pattern (false: zeros)
 };
 
@@ -326,6 +339,7 @@ struct Trace16 {
     std::uint16_t ax = 0;                         // AX at the end
     std::uint32_t dx_ax = 0;                      // DX:AX
     std::uint16_t sp_delta = 0;                   // how far SP moved: the return address, plus any arguments removed
+    bool overran = false;                         // the return address it was entered with is written over (its frame was too small for what went in it)
     std::uint32_t code_base = 0;
     std::size_t n_imports = 0;
     std::optional<Fault> fault;
@@ -351,6 +365,8 @@ struct Environment {
     std::function<std::optional<std::uint32_t>(std::string_view api)> argument_bytes;
     // A new 32-bit x86 engine; empty: core's Unicorn.
     std::function<std::unique_ptr<core16::Uc>()> open_engine;
+    // Where the module's segments begin in the GDT (at least kStackSlot + 2); runs recorded with another place are compared at theirs.
+    unsigned module_slot = kModuleSlot;
 };
 
 class Runner {
@@ -379,6 +395,10 @@ public:
     // The module's data segment as the loader leaves it -- its fix-ups applied (the selectors of far pointers kept in it) -- the bytes
     // a rebuilt module is given in place of its own, so both sides start from the same globals. Empty when it has no data segment.
     Bytes relocated_data(const std::filesystem::path& module);
+
+    // What the module's fix-ups to other modules were given: {offset in the sentinel segment (kImportSelector): the import's name}. One place a fix-up,
+    // so an import has several, and other ones in a rebuild.
+    std::map<std::uint32_t, std::string> import_places(const std::filesystem::path& module);
 
     // The bytes the module's own code takes off the stack right after its direct calls of each place (`add sp, n`): the arguments of a function that leaves
     // them to its caller. The least of them where calls differ (one `add` can clean up after two calls). Places no call cleans up after are left out.

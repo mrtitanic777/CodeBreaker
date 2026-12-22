@@ -68,7 +68,10 @@ std::map<std::string, std::uint32_t> argument_sizes() {
 // used the knowledge base itself; this checks the Runner against the same answers.
 ModelLookup real_models(knowledge::Knowledge& kb) { return models_of(kb); }
 
+constexpr unsigned kRecordedSlot = 300;   // where the module's segments began when the golden was recorded
 struct World {
+    explicit World(unsigned module_slot = kModuleSlot) : slot(module_slot) {}
+    unsigned slot;
     fs::ScopedTempDir dir{"cb-windows16"};
     knowledge::Store store{dir.path() / "k.sqlite", knowledge::DataFolders::under(sfs::path(CB_SOURCE_DIR).parent_path())};
     knowledge::Knowledge kb{store};
@@ -77,6 +80,7 @@ struct World {
     Runner runner{[this] {
         Environment env;
         env.governor = &governor;
+        env.module_slot = slot;
         env.models = real_models(kb);
         env.argument_bytes = [this](std::string_view api) -> std::optional<std::uint32_t> {
             const auto it = sizes.find(std::string(api));
@@ -403,7 +407,7 @@ CB_TEST("emulate.windows16.descriptors_and_selectors", [] {
 });
 
 CB_TEST("emulate.windows16.the_real_modules_run_as_recorded", [] {
-    World w;
+    World w(kRecordedSlot);
     const ordered_json& g = golden();
     const RecordedCall ctx1 = context_without_memory(), ctx2 = context_with_memory();
     std::size_t ran = 0;
@@ -424,7 +428,7 @@ CB_TEST("emulate.windows16.the_real_modules_run_as_recorded", [] {
 });
 
 CB_TEST("emulate.windows16.the_data_segment_is_the_loaders", [] {
-    World w;
+    World w(kRecordedSlot);
     for (const auto& [which, want] : golden()["relocated"].items()) {
         const Bytes data = w.runner.relocated_data(module_path(which));
         std::vector<std::uint64_t> values(data.begin(), data.end());
@@ -469,6 +473,33 @@ CB_TEST("emulate.windows16.a_callees_registers_are_told_with_its_arguments", [] 
     CB_CHECK(after[before.size()] <= 0xFF);
 });
 
+// What a stand-in callee answers is made from its arguments as they compare between builds: a text kept in the code counts by what it says.
+CB_TEST("emulate.windows16.a_text_in_the_code_is_what_it_says", [] {
+    World w;
+    fs::ScopedTempDir dir("code_text");
+    const formats::ne::Module m = formats::ne::Module::open(fs::read_file(module_path("lz")));
+    const auto answered = [&](std::uint8_t at, std::uint8_t letter) {
+        Bytes bytes = fs::read_file(module_path("lz"));
+        // push cs / push offset text / push cs / call 15Ch / retf, the text in what is left before 15Ch
+        const Bytes code{0x0E, 0x68, at, 0x01, 0x0E, 0xE8, 0x1A, 0x00, 0xCB};
+        const auto start = bytes.begin() + static_cast<std::ptrdiff_t>(m.segments()[3].file_offset);
+        std::copy(code.begin(), code.end(), start + 0x13A);
+        const Bytes text{letter, 'Z', 0};
+        std::copy(text.begin(), text.end(), start + 0x100 + at);
+        const std::filesystem::path copy = dir.path() / std::format("lz{:x}{:x}.dll", at, letter);
+        fs::write_file(copy, bytes);
+        ProbeOptions o;
+        o.function = CodePoint{4, 0x13A};
+        o.callees[{4, 0x15C}] = {"LZCopy", 4, true};
+        const Trace16 t = w.runner.probe(copy, o);
+        CB_CHECK(t.ending == Ending::Returned);
+        CB_CHECK_EQ(t.calls_out.size(), std::size_t{1});
+        return t.dx_ax;
+    };
+    CB_CHECK_EQ(answered(0x43, 'L'), answered(0x4B, 'L'));
+    CB_CHECK(answered(0x43, 'L') != answered(0x43, 'M'));
+});
+
 // An interrupt ends a run unless asked for: then it is answered, with the registers it was taken with, and the run goes on.
 CB_TEST("emulate.windows16.an_interrupt_is_answered_and_recorded_when_asked", [] {
     World w;
@@ -498,6 +529,26 @@ CB_TEST("emulate.windows16.an_interrupt_is_answered_and_recorded_when_asked", []
     CB_CHECK(carried);
 });
 
+// A function that writes over its own return address, and one that does not.
+CB_TEST("emulate.windows16.a_function_that_writes_over_its_return_address_overran", [] {
+    World w;
+    fs::ScopedTempDir dir("overran");
+    const std::filesystem::path copy = dir.path() / "lz.dll";
+    const auto run = [&](std::uint8_t place) {
+        Bytes bytes = fs::read_file(module_path("lz"));
+        const formats::ne::Module m = formats::ne::Module::open(bytes);
+        const Bytes code{0xC8, 4, 0, 0, 0xC7, 0x46, place, 0x34, 0x12, 0xC9, 0xCB};   // enter 4 / mov word ptr [bp+place], 1234h / leave / retf
+        std::copy(code.begin(), code.end(), bytes.begin() + static_cast<std::ptrdiff_t>(m.segments()[3].file_offset + 0x13A));
+        fs::write_file(copy, bytes);
+        TraceOptions o;
+        o.function = CodePoint{4, 0x13A};
+        return w.runner.trace(copy, o);
+    };
+    CB_CHECK(run(2).overran);
+    const Trace16 kept = run(0xFC);
+    CB_CHECK(!kept.overran && kept.ending == Ending::Returned);
+});
+
 // A local handed to a Windows function that no stand-in fills: as the frame held it, or, asked for, words made up from the call.
 CB_TEST("emulate.windows16.a_local_handed_to_windows_is_filled_when_asked", [] {
     World w;
@@ -525,6 +576,15 @@ CB_TEST("emulate.windows16.a_local_handed_to_windows_is_filled_when_asked", [] {
     CB_CHECK(one.first != none.first && one.second == none.second);
     CB_CHECK(two.first == one.first && two.second != none.second);
     CB_CHECK(result(2) == two);
+    o.fill_salt = 1;
+    CB_CHECK(result(2).first != two.first && result(2).second != two.second);
+    o.fill_salt = 0;
+    o.fill_with = TraceOptions::Fill::FarPointer;
+    CB_CHECK_EQ(result(2).second, std::uint32_t{kSafeSelector});
+    o.fill_with = TraceOptions::Fill::Text;
+    const auto text = result(2);
+    CB_CHECK(text.second == 0 && (text.first & 0xFF) >= 'a' && (text.first & 0xFF) <= 'z' && (text.first >> 8) >= 'a' && (text.first >> 8) <= 'z');
+    o.fill_with = TraceOptions::Fill::Numbers;
     o.import_stub = [](ImportHit&, core16::Uc&) -> std::optional<StubResult> { return StubResult{0, 0, 0}; };   // (it takes no arguments: nothing is its)
     CB_CHECK(result(2) == none);
 });
@@ -793,7 +853,7 @@ CB_TEST("emulate.windows16.a_run_with_its_shadow_is_the_same_run", [] {
 });
 
 CB_TEST("emulate.windows16.varied_answers_are_fixed_by_the_name_the_call_and_the_seed", [] {
-    std::size_t zero = 0, one = 0, pointer = 0, other = 0;
+    std::size_t zero = 0, one = 0, pointer = 0, elsewhere = 0, other = 0;
     for (std::uint32_t seed = 1; seed <= 24; ++seed)
         for (std::uint32_t nth = 0; nth < 40; ++nth) {
             const std::uint32_t v = varied_answer("USER.@430", nth, seed);
@@ -801,8 +861,9 @@ CB_TEST("emulate.windows16.varied_answers_are_fixed_by_the_name_the_call_and_the
             if (v == 0) ++zero;
             else if (v == 1) ++one;
             else if (v >> 16 == kSafeSelector) ++pointer;
+            else if (v >> 16 == kOtherSelector) ++elsewhere;
             else ++other;
         }
     CB_CHECK(zero > 960 / 3 && zero < 960 * 2 / 3);
-    CB_CHECK(one > 40 && pointer > 40 && other > 80);
+    CB_CHECK(one > 40 && pointer > 20 && elsewhere > 20 && other > 80);   // (pointers into two segments)
 });

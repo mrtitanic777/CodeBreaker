@@ -42,7 +42,7 @@ std::string lower_ascii(std::string_view s) { return text::lower(s); }
 
 // The version of the reading of an export (api_arguments' arg_bytes, describe's returns and forwards): a table made by another reading
 // is not used again. Changed with any of them.
-constexpr std::string_view kReading = "api_arguments.arg_bytes/describe.returns/describe.forwards:typed-cpp-2";   // (2: a stub whose first move is a number under 10, written in decimal: Win95 USER.173)
+constexpr std::string_view kReading = "api_arguments.arg_bytes/describe.returns/describe.forwards:typed-cpp-4";   // (2: a stub whose first move is a number under 10, written in decimal: Win95 USER.173)
 
 }  // namespace
 
@@ -174,6 +174,7 @@ std::optional<api::Win16Exports::Found> CorpusModules::find(std::string_view mod
     api::ExportReturn how;
     if (const std::optional<std::int64_t> forwarded = dsc::forwards(own, entry->second.segment, offset, dsc::Distance::Far); forwarded && *forwarded >= 0)
         how.forwarded = static_cast<std::uint32_t>(*forwarded);
+    if (const auto published = dsc::published_arguments(text::upper(module), ordinal)) how.forwarded = static_cast<std::uint32_t>(*published);
     const dsc::Return returned = dsc::returns(dsc::Code16(code_of(segment->second)), offset);
     how.far_return = returned.kind == std::optional<dsc::Distance>(dsc::Distance::Far);
     how.pop = returned.pops;

@@ -26,6 +26,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -125,16 +126,20 @@ struct GatePrint {
     struct Interrupt {
         std::vector<std::string> registers;
         std::uint16_t set = 0;
+        std::uint16_t entered = 0;                                 // which hold what they held as the function was entered
     };
     std::map<std::size_t, Interrupt> interrupts;
     std::map<std::int64_t, std::uint8_t> data;                     // what it left in the data segment, by offset (bytes that changed)
     std::map<std::int64_t, std::uint8_t> far;                      // what it wrote anywhere else but the stack and the descriptor table, by address
+    std::set<std::int64_t> far_kept;                               // ... of those, the ones that held that value already
     std::map<std::int64_t, std::string> code_pointers;             // the far pointers to the module's own functions it stored, by where (a data
                                                                    // offset * 2, or an address * 2 + 1): the function each names
     // The result, as two builds agree on it: a number; "DS" (its own data selector, a leftover); none (AX as it came in); a byte (AL set).
     enum class ResultKind { Absent, Number, DataSelector, NoResult, Byte };
     ResultKind result_kind = ResultKind::Absent;
     std::int64_t result = 0;
+    std::optional<std::string> result_place;                       // four bytes that are a far pointer to one of the module's functions, or to its data beside the code
+    bool low_word_only = false;                                    // four bytes, DX as it came in: SETUPX's 24:0000 answers 0Dh on a way that sets AX alone
     std::optional<std::int64_t> pop;                               // bytes the stack moved
     std::optional<std::array<bool, 3>> kept;                       // SI, DI, DS
 };

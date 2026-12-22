@@ -106,6 +106,7 @@ struct Loaded {
     std::vector<Bytes> images;                         // each segment as the loader leaves it, relocated (trailing zeros of the window dropped)
     std::unordered_map<std::uint32_t, ImportHit> imports;   // by place in the sentinel segment (slot * kImportStride)
     Bytes gdt;                                         // the whole descriptor table
+    unsigned slot = kModuleSlot;                       // segment 1's GDT index
     bool real_mode = false;                            // a module for real-mode Windows (1.x, 2.x: LINK 4): every selector value loads
 
     explicit Loaded(formats::ne::Module m) : module(std::move(m)) {}
@@ -230,10 +231,11 @@ void patch_chain(Window& w, const formats::ne::Relocation& r, std::uint32_t targ
     }
 }
 
-std::shared_ptr<const Loaded> load_module(const std::filesystem::path& path) {
+std::shared_ptr<const Loaded> load_module(const std::filesystem::path& path, unsigned module_slot) {
     auto loaded = std::make_shared<Loaded>(formats::ne::Module::open(fs::read_file(path)));
     Loaded& m = *loaded;
     m.name = path.filename().generic_string();
+    m.slot = module_slot;
     m.segments = m.module.segments();
     m.entries = m.module.entries();
     m.autodata = m.module.header().autodata_segment;
@@ -241,24 +243,25 @@ std::shared_ptr<const Loaded> load_module(const std::filesystem::path& path) {
     // The module's segments sit high in the GDT, past every selector a plain number given as an input names (20h, 60h, 100h ...): at
     // index n those numbers were selectors of the module's own code, and a function handed one as a far pointer read its own
     // instructions -- which differ between the original and a rebuild.
-    if (kModuleSlot - 1 + n > kHeapTop - kHeapSlots)   // (the indices below kHeapTop are the heaps')
+    if (n > kModuleSegments)
         throw UnsupportedError("NE segments", 0, std::format("{} segments: more than the GDT holds", n));
     // The GDT: a dense table. Real segments occupy their places; every other index up to kGdtSlots is a present descriptor onto the
     // scratch segment, for Win16 code routinely `pop ds` / `pop es` / `retf`s to selectors nobody assigned (a caller's saved DS, a
     // movable segment's selector, a null argument); with a sparse table those loads raise #GP and abort the trace.
     // A module for real-mode Windows (Windows 1.x and 2.x, linked by LINK 4) has every selector value present, in the GDT and the LDT
     // (lay_out): there `mov es, ax` loaded whatever AX held. One for protected mode has the dense table of kHeapTop indices, past which
-    // a load faults as it does under Windows 3.x and 95.
+    // a load faults as it does under Windows 3.x and 95, but for the module's own.
     // (and one rebuilt for it by today's linker: no LINK 4 in its header, and an expected Windows version below 3.0 -- 0 in the rebuilt
     // PAINT and USER of Windows 1.01; a protected-mode DLL's says 3.0 or later)
     const auto& h = m.module.header();
     m.real_mode = h.linker_version < 5 || h.expected_windows_version.value_or(0) < 0x0300;
-    m.gdt.assign(static_cast<std::size_t>(m.real_mode ? kGdtSlots : kHeapTop) * 8, 0);
+    m.gdt.assign(static_cast<std::size_t>(m.real_mode ? kGdtSlots : std::max<std::size_t>(kHeapTop, module_slot + n)) * 8, 0);
     // (DPL 3: a selector of any RPL loads; marked accessed already, or loading one writes the descriptor -- the GDT's or LDT's bytes
     // changed as data, on one side only when only one side loads it)
     std::array<std::uint8_t, 8> scratch = m.real_mode ? descriptor(kScratchBase, kLimit, false, 3) : descriptor(kScratchBase, kLimit, false);
     if (m.real_mode) scratch[5] |= 1;
-    for (unsigned i = 1; i < m.gdt.size() / 8; ++i) put_descriptor(m.gdt, i, scratch);
+    for (unsigned i = 1; i < (m.real_mode ? kGdtSlots : kHeapTop); ++i) put_descriptor(m.gdt, i, scratch);
+    if (!m.real_mode) put_descriptor(m.gdt, kOtherSelector >> 3, descriptor(kOtherBase, kLimit, false));
     // The stack and the import-sentinel segments are at the same selectors whatever the module's segment count: a build with another
     // number of segments had another stack selector, and a word equal to one side's SS (a loop counter at 170h) was "SS" there and a
     // number on the other.
@@ -270,8 +273,8 @@ std::shared_ptr<const Loaded> load_module(const std::filesystem::path& path) {
         CB_ASSERT(s.index == i + 1, "NE segments are numbered 1..n");
         const std::uint32_t base = segment_base(s.index);
         m.bases.push_back(base);
-        m.selectors.push_back(selector(kModuleSlot + s.index - 1));
-        put_descriptor(m.gdt, kModuleSlot + s.index - 1, descriptor(base, kLimit, !s.is_data()));
+        m.selectors.push_back(selector(module_slot + s.index - 1));
+        put_descriptor(m.gdt, module_slot + s.index - 1, descriptor(base, kLimit, !s.is_data()));
         // The segment's bytes as the file holds them (a segment cut off by the end of the file has what is there).
         const ByteView file = m.module.data();
         const std::uint64_t from = std::min<std::uint64_t>(s.file_offset, file.size());
@@ -343,6 +346,7 @@ void lay_out(Uc& machine, const Loaded& m) {
     machine.mem_map(kStackBase, kWindow);
     machine.mem_map(kSentinelBase, kWindow);
     map_if_free(machine, kScratchBase, kWindow);
+    map_if_free(machine, kOtherBase, kWindow);
     machine.mem_map(kGdtAddress, (m.gdt.size() + emulator::kPage - 1) / emulator::kPage * emulator::kPage);
     machine.mem_write(kGdtAddress, m.gdt);
     machine.reg_write_descriptor(regs().gdtr, {0, kGdtAddress, static_cast<std::uint32_t>(m.gdt.size() - 1), 0});
@@ -852,7 +856,7 @@ struct Runner::Impl {
             const std::lock_guard<std::mutex> hold(lock);
             if (const auto it = loaded.find(key); it != loaded.end()) return it->second;
         }
-        std::shared_ptr<const Loaded> made = load_module(path);   // (two threads may both load it: the later keeps the earlier's)
+        std::shared_ptr<const Loaded> made = load_module(path, env.module_slot);   // (two threads may both load it: the later keeps the earlier's)
         const std::lock_guard<std::mutex> hold(lock);
         return loaded.emplace(key, std::move(made)).first->second;
     }
@@ -1053,6 +1057,7 @@ public:
         }
         rec_.ax = low16(uc_.reg_read(r.eax));
         rec_.sp_delta = static_cast<std::uint16_t>(((uc_.reg_read(r.esp) & 0xFFFF) - entry_sp_) & 0xFFFF);   // the return address, plus any arguments removed
+        rec_.overran = word_at(uc_, kStackBase + entry_sp_) != (setup_.near_entry ? kNearReturn : kFarReturn);
         rec_.code_base = cs_base_;
         rec_.exit_regs = {low16(uc_.reg_read(r.esi)), low16(uc_.reg_read(r.edi)), low16(uc_.reg_read(r.ds))};
         rec_.dx_ax = (static_cast<std::uint32_t>(low16(uc_.reg_read(r.edx))) << 16) | rec_.ax;
@@ -1126,6 +1131,11 @@ private:
         uc_.reg_write(r.ds, ds_sel_);
         uc_.reg_write(r.es, ds_sel_);
         uc_.reg_write(r.eax, kEntryAx);   // a function that sets no result returns it
+        if (setup_.interrupts) {   // (a function run beside its rebuild)
+            uc_.reg_write(r.ebx, kEntryBx);
+            uc_.reg_write(r.ecx, kEntryCx);
+            uc_.reg_write(r.edx, kEntryDx);
+        }
         if (setup_.bp) uc_.reg_write(r.ebp, *setup_.bp);
         uc_.reg_write(r.cs, mod_->selector_of(at.segment));
         uc_.reg_write(r.eip, at.offset);
@@ -1165,6 +1175,23 @@ private:
         uc_.reg_write(r.eip, at.offset);
     }
 
+    // The bytes a far pointer into one of the module's code segments points at, up to 32, to the first zero, in hexadecimal; "" when it is no such pointer.
+    std::string text_in_code(std::uint16_t offset, std::uint16_t segment) {
+        if ((segment & 7) != 0) return {};   // (a selector as the loader gives it: a number answered elsewhere, 9183h, is not one -- SETUPX's 24:0BA8)
+        const auto base = code_at_.find(segment);
+        if (base == code_at_.end()) return {};
+        std::string out = "code:";
+        try {
+            for (const std::uint8_t b : uc_.mem_read(static_cast<std::uint64_t>(base->second) + offset, 32)) {
+                if (b == 0) break;
+                out += std::format("{:02x}", b);
+            }
+        } catch (const UcFault&) {   // the segment ends there
+            return {};
+        }
+        return out;
+    }
+
     // A call into another of the module's functions, recorded and answered.
     void answer(std::int64_t address, std::int64_t n) {
         const RegIds& r = regs();
@@ -1194,10 +1221,13 @@ private:
             std::string item;
             std::string function;   // a callback: the function, wherever it sits
             if (next) {
-                const std::int64_t segment = static_cast<std::int64_t>(*next >> 3) - kModuleSlot + 1;
-                if (segment >= 0)
+                const std::int64_t segment = static_cast<std::int64_t>(*next >> 3) - mod_->slot + 1;
+                if (segment >= 0 && (*next & 7) == 0)
                     if (const auto it = places_.find({static_cast<std::uint32_t>(segment), w}); it != places_.end()) function = it->second;
             }
+            // (a text kept in the code is what it says: a rebuild has it at another offset, and SETUPX's 6:3C50, which opens a section by one, got another
+            // handle to pass on)
+            if (function.empty() && next) function = text_in_code(w, *next);
             if (!function.empty()) item = "'&" + function + "'";
             else if (w == ss_now) item = "'SS'";
             else if (w == ds_now) item = "'DS'";
@@ -1218,8 +1248,11 @@ private:
         }
         for (std::size_t i = 0; i + 1 < pushed; ++i) {
             if (words[i + 1] == ss_now) {
-                put_word(uc_, kStackBase + words[i], ((h >> 7) ^ (0x9E37u * static_cast<std::uint32_t>(i + 1))) & 0xFFFF);
-                if (setup_.shadow) setup_.shadow->written(kStackBase + words[i], 2);
+                const std::uint32_t made = ((h >> 7) ^ (0x9E37u * static_cast<std::uint32_t>(i + 1))) & 0xFFFF;
+                const std::size_t size = i < 32 && (callee.writes_byte >> i & 1) ? 1 : 2;
+                const std::array<std::uint8_t, 2> bytes{static_cast<std::uint8_t>(made), static_cast<std::uint8_t>(made >> 8)};
+                uc_.mem_write(kStackBase + words[i], ByteView(bytes.data(), size));
+                if (setup_.shadow) setup_.shadow->written(kStackBase + words[i], size);
             }
         }
         const std::uint32_t result = setup_.vary != 0 ? varied_answer(callee.name, asked_[callee.name]++, setup_.vary) : h;
@@ -1318,8 +1351,12 @@ private:
             for (const auto& [k, before] : places) {
                 const std::uint64_t at = kStackBase + static_cast<std::uint64_t>(args_stack[k]);
                 if (2 * k + 4 > taken || uc_.mem_read(at, before.size()) != before) continue;   // (past its arguments; or the stand-in wrote it)
-                for (std::uint32_t w = 0; w < setup_.fill_locals; ++w)
-                    put_word(uc_, static_cast<std::uint32_t>(at) + 2 * w, (hash32(rec_.imports_hit[index].api) >> 7 ^ 0x9E37u * static_cast<std::uint32_t>(k + 1 + 16 * w)) & 0xFFFF);
+                for (std::uint32_t w = 0; w < setup_.fill_locals; ++w) {
+                    std::uint32_t made = (hash32(rec_.imports_hit[index].api) >> 7 ^ 0x9E37u * static_cast<std::uint32_t>(k + 1 + 16 * w) ^ 0x5A3Bu * setup_.fill_salt) & 0xFFFF;
+                    if (setup_.fill_with == Setup::Fill::FarPointer) made = w == 0 ? made & 0x3FFE : w == 1 ? kSafeSelector : made;
+                    else if (setup_.fill_with == Setup::Fill::Text) made = w == 0 ? (0x6161 + made % 26 + (made >> 8) % 26 * 0x100) : 0;
+                    put_word(uc_, static_cast<std::uint32_t>(at) + 2 * w, made);
+                }
             }
         }
         const std::uint32_t ax = res.ax.value_or(0) & 0xFFFF;
@@ -1562,7 +1599,7 @@ std::uint32_t varied_answer(std::string_view name, std::uint32_t nth, std::uint3
     case 4: return 1;
     case 5: return 0xFFFFFFFF;
     case 6: return 2 + ((h >> 8) & 0x7F);
-    case 7: return static_cast<std::uint32_t>(kSafeSelector) << 16 | ((h >> 8) & 0x3FFE);
+    case 7: return static_cast<std::uint32_t>(h >> 23 & 1 ? kOtherSelector : kSafeSelector) << 16 | ((h >> 8) & 0x3FFE);
     default: return 0;
     }
 }
@@ -1685,6 +1722,14 @@ std::map<core16::SegOff, std::uint32_t> Runner::cleaned_after(const std::filesys
             if (!made) known->second = std::min(known->second, bytes);
         }
     }
+    return out;
+}
+
+std::map<std::uint32_t, std::string> Runner::import_places(const std::filesystem::path& path) {
+    const std::shared_ptr<const Loaded> module = impl_->module(path);
+    std::map<std::uint32_t, std::string> out;
+    for (const auto& [offset, hit] : module->imports)
+        if (!hit.api.empty()) out.emplace(offset, hit.api);
     return out;
 }
 

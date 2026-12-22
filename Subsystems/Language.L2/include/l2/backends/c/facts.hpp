@@ -134,6 +134,7 @@ struct Given {
     std::vector<std::int64_t> ds_stores;
     bool selector_structs = false;
     bool callee_pops = false;
+    std::set<std::string> register_callees;              // the module's functions that take arguments in registers
     bool stack_apart = false;                            // SS is not DS (a library runs on its caller's stack)
     std::map<std::int64_t, std::pair<std::string, std::string>> selector_values;   // {made-up value: (import, "segment" | "offset")}
     std::map<std::int64_t, std::string> code_places;     // {node: the code segment's member written there, "(uint2)member"}

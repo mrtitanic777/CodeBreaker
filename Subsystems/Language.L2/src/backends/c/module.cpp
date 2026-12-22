@@ -97,6 +97,34 @@ void plan_from(const std::string& key, std::string_view text, Facts& f) {
         });
 }
 
+// The locals of a type not known (xunknown2, xunknown4: unsigned numbers) that every use of their own size reads as a signed number. The engine compares
+// and divides them as signed ones without a cast, so they are declared so: SETUPX's 2:3ECC asks `-1 < xStack_a`, never so of an unsigned long.
+void signed_numbers_of(const X& body, const std::vector<X>& locs) {
+    std::map<std::string, std::string> wanted;   // (each such local, and the kind of number it would be)
+    for (const X& v : locs) {
+        const X t = v.get("type");
+        if (!t.is_dict() || t.get("kind") != "class") continue;
+        const bool two = t.get("name") == "xunknown2", four = t.get("name") == "xunknown4";
+        if ((two || four) && !segment_register(sym_name_of(v).value_or(std::string()), t)) wanted[sym_name_of(v).value_or(std::string())] = two ? "i16" : "i32";
+    }
+    if (wanted.empty()) return;
+    std::set<std::string> held, other;
+    for (const auto& np : walk(body)) {
+        const X& e = np.e;
+        if (at(e, "node") != "Name") continue;
+        const auto w = wanted.find(name_of(e));
+        const X t = e.get("type");
+        if (w == wanted.end() || !t.is_dict()) continue;
+        const X kind = t.get("kind");
+        if (kind == w->second.c_str()) held.insert(w->first);
+        else if (!(w->second == "i32" ? kind == "i16" || kind == "u16" || kind == "i8" || kind == "u8" || kind == "char" || kind == "bool"
+                                      : kind == "i8" || kind == "u8" || kind == "char" || kind == "bool"))
+            other.insert(w->first);   // (a use of one part of it says nothing of the whole)
+    }
+    for (const std::string& n : held)
+        if (other.count(n) == 0) now->signed_numbers.insert(n);
+}
+
 // The facts the passes read typed (Facts), from the facts given typed: what they were said as when they crossed as values (each
 // said on its lane, empty where the module had none).
 void facts_from(const Given& g, Facts& f) {
@@ -120,6 +148,7 @@ void facts_from(const Given& g, Facts& f) {
         f.loadds = g.loadds;
         f.selector_structs = g.selector_structs;
         f.callee_pops = g.callee_pops;
+        f.register_callees = g.register_callees;
         f.stack_apart = g.stack_apart;
         f.selector = g.selector;
         if (g.have_widths) {
@@ -164,6 +193,7 @@ std::string function_in_scope(const X& doc, const std::vector<std::string>& move
         if (sixteen ? !in_list(FLAT_ONLY, p) : in_list(flat, p)) now->moved.insert(p);
     now->sixteen = sixteen;
     now->locals = locs;
+    if (sixteen) signed_numbers_of(doc.get("body"), locs);
     if (now->has("far")) {
         if (far) {
             now->far.insert(far->begin(), far->end());
@@ -489,7 +519,9 @@ Plans segment_plan_of(const SegmentPlanInput& in) {
             seg_of[text] = (v - fs) / 8 + 1;
             segs_here.insert((v - fs) / 8 + 1);
         }
-        if (segs_here.empty()) continue;
+        // (the data segment as the high word of a far address, in any function: `push ds / push 3AA6h` for a long parameter leaves no fix-up)
+        if (in.data_segment != 0 && !wanted.count(made_up(in.data_segment))) values["0x" + pyx(made_up(in.data_segment)) + ":"] = "codebreaker_ds()";
+        if (values.empty()) continue;
         nlohmann::ordered_json places = nlohmann::ordered_json::array();
         for (const auto& [place, fn] : at_place)
             if (segs_here.count(place.first))

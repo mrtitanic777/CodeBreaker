@@ -218,7 +218,10 @@ bool starts_with_bytes(const Bytes& b, const Bytes& prefix, std::size_t from = 0
 
 const std::vector<std::string>& cflags16() {
     static const std::vector<std::string> flags = {"-bt=windows", "-mm", "-ecd", "-zu", "-zc", "-zl", "-zq", "-w0", "-s", "-3",
-                                                   "-zfp", "-zgp", "-zastd=c99", "-e=20", "-j"};
+                                                   "-zfp", "-zgp", "-zastd=c99", "-e=20", "-j",
+                                                   // (a test of a pointer already read through is made all the same: Windows' code reads through null far pointers
+                                                   // and tests them after -- SETUPX's WILDCARDSTRCMPI called AnsiNext with the null the original kept from it)
+                                                   "-oz"};
     return flags;
 }
 

@@ -36,8 +36,19 @@ const std::unordered_map<std::string_view, std::string_view> kMachineOps = {{"pu
 const std::unordered_set<std::uint32_t> kRegs32 = {X86_REG_EAX, X86_REG_EBX, X86_REG_ECX, X86_REG_EDX, X86_REG_ESI, X86_REG_EDI, X86_REG_EBP, X86_REG_ESP};
 const std::set<std::string, std::less<>> kFastcallRegs = {"AX", "AL", "DX", "DL", "BX", "BL"};   // what _fastcall passes in
 // evidence that an _asm block, not a person, left (C 7/8's inline assembler)
-constexpr std::string_view kInlineEvidence[] = {"INT 0x", "PUSHF", "POPF", "CLI", "STI", "IN (", "OUT (", "STC:", "CLC:", "CMC:", "argument in the flags"};
+constexpr std::string_view kInlineEvidence[] = {"INT 0x", "PUSHF", "POPF", "CLI", "STI", "IN (", "OUT (", "STC:", "CLC:", "CMC:", "argument in the flags",
+                                                // (what the compiler makes itself of a counted loop: NETDI's 17:06CE, `mov cx, 4 / .. / add bx, 6 / loop`)
+                                                "LOOP (", "JCXZ (",
+                                                // (`rep stosw / jae / stosb`, its memset: SETUPX's 2:9BCC)
+                                                "STOSB without REP (", "STOSW without REP (",
+                                                // (constants kept beside the code, `static .. _based(_segname("_CODE"))`: SYSDETMG's 2:0D62 and twenty more walk such tables)
+                                                "reads its code segment (",
+                                                // (a structure copied from a local through a far pointer, `mov ax, ss / mov ds, ax / rep movsw / pop ds`: SETUPX's 25:04AA; and
+                                                // a long shifted by 12, `rcr .. / xchg dx, ax`: its 28:0542)
+                                                "loads DS with SS (", "swaps AX and DX ("};
 constexpr std::string_view kArgumentIn = "argument in ";
+constexpr std::string_view kKeepsDs = "keeps DS in its frame";   // (o.compiler)
+constexpr std::string_view kLoadsDs = "loads DS ";
 
 bool origin_inline_evidence(std::string_view e) {
     return std::any_of(std::begin(kInlineEvidence), std::end(kInlineEvidence), [&](std::string_view p) { return e.starts_with(p); });
@@ -71,23 +82,27 @@ bool origin_has_rep(const Insn& ins) {
     return false;
 }
 
-// Whether a register pushed just before `from` is popped back into itself a few instructions before a return, on the way the code runs from
-// there (on through conditional jumps, along unconditional short ones): a register kept for the caller, not an argument taken from it.
+// Whether a register pushed just before `from` is popped back into itself and not read again before a return, on the way the code runs from
+// there (on through conditional jumps, along unconditional short ones): a register kept for the caller, not an argument taken from it. (The return
+// may be some way on: SETUPX's 5:0000 saves BX round an `int 2Fh`, and jumps back to load its result -- 16 functions that call it "passed it BX".)
 bool origin_restored_before_return(const Code16& code, std::int64_t from, const std::string& reg) {
     std::int64_t at = from;
     std::set<std::int64_t> seen;
+    bool popped = false;
     for (int steps = 0; steps < 120 && at < code.size() && seen.insert(at).second;) {
         const std::vector<Insn> run = code.decode(at, std::min<std::int64_t>(code.size(), at + 0x100), true);
         if (run.empty()) return false;
         bool jumped = false;
         for (std::size_t k = 0; k < run.size() && steps < 120; ++k, ++steps) {
             const Insn& i = run[k];
-            if (i.mn == "pop" && i.op_str == reg) {
-                for (std::size_t q = k + 1; q < run.size() && q < k + 5; ++q) {
-                    if (run[q].mn == "ret" || run[q].mn == "retf") return true;
-                    if (run[q].op_str.find(reg) != std::string::npos || run[q].op_str.find(reg.substr(0, 1) + "l") != std::string::npos) break;
-                }
-                return false;
+            if (popped) {
+                if (i.mn == "ret" || i.mn == "retf") return true;
+                if (i.op_str.find(reg) != std::string::npos || i.op_str.find(reg.substr(0, 1) + "l") != std::string::npos || i.op_str.find(reg.substr(0, 1) + "h") != std::string::npos ||
+                    i.in_group(dsc::kGroupCall))
+                    return false;
+            } else if (i.mn == "pop" && i.op_str == reg) {
+                popped = true;
+                continue;
             }
             if (origin_one_of(i.mn, {"ret", "retf", "iret", "ljmp"})) return false;
             if (i.mn == "jmp") {
@@ -141,13 +156,24 @@ void origin_c8_forms(Origin& o, const Code16& code, std::int64_t start, std::int
         if (origin_inline_evidence(e)) inl.push_back(e);
         else if (!(e.starts_with(kArgumentIn) && kFastcallRegs.contains(std::string(origin_kind_of(e).substr(kArgumentIn.size()))))) rest.push_back(e);
     }
+    // (and an _asm block saves what it uses: SETUPX's 5:0000, `push bx / push es / push di .. int 2Fh .. pop di / pop es / pop bx` in a C frame)
+    // (`push ds / push si / push di / .. int 21h` in one whose prologue saved both: 5:93BA's; `push bx / push cx / .. out dx, al`: SYSDETMG's 6:18DA)
+    if (!inl.empty()) {
+        const auto saved = std::stable_partition(rest.begin(), rest.end(), [](const std::string& e) {
+            const bool kept = e.starts_with("keeps ") && e.find(" for its caller (") != std::string::npos && e.ends_with(" push)");
+            const bool put_away = e.starts_with(kArgumentIn) && (e.ends_with(" push after a segment)") || (e.starts_with("argument in CX (") && e.ends_with(" push)")));
+            if (e.starts_with("takes back a pushed word as a value (")) return false;   // (`push bx / push cx / .. lcall DMSINP / pop dx / pop cx / pop bx` beside it: SYSDETMG's 6:1B9E)
+            return !kept && !put_away;
+        });
+        inl.insert(inl.end(), saved, rest.end());
+        rest.erase(saved, rest.end());
+    }
     if (!rest.empty()) return;
     const std::vector<Insn> ins = code.decode(start, std::min(end, start + 8), true);
     const bool framed = !ins.empty() && (ins[0].mn == "enter" || (ins.size() > 1 && ins[0].mn == "push" && ins[0].op_str == "bp" && ins[1].mn == "mov" && ins[1].op_str == "bp, sp"));
     if (!inl.empty() && !framed) return;
-    // (the first number is AX's, a long's DX:AX; the first near pointer is BX's, whatever AX has: NETDI's 7:006E, `enter 42h, 0 / push bx`)
-    const bool takes_bx = regs.contains("BX") || regs.contains("BL");
-    if (!regs.empty() && !regs.contains("AX") && !regs.contains("AL") && !(takes_bx && framed)) return;
+    // (any of the three alone: the first near pointer is BX's, whatever AX has -- NETDI's 27:0452, `push si / mov si, bx` -- and one that never reads
+    // its first number takes DX: 35:0174, `enter 26h, 0 / push dx / push ax`)
     if (!regs.empty()) o.compiler.push_back("_fastcall (arguments in " + text::join(std::vector<std::string>(regs.begin(), regs.end()), ", ") + ")");
     if (!inl.empty()) {
         inl.resize(std::min<std::size_t>(inl.size(), 3));
@@ -157,6 +183,111 @@ void origin_c8_forms(Origin& o, const Code16& code, std::int64_t start, std::int
     o.language = Language::C;
 }
 
+// The table of a switch, `cmp ax, n / ja .. / jmp word ptr cs:[bx + table]`, that the jump at `k` goes through: [from, to) in the code.
+std::optional<std::pair<std::int64_t, std::int64_t>> origin_switch_table(const std::vector<Insn>& body, std::size_t k) {
+    const Insn& j = body[k];
+    if (j.mn != "jmp" || j.operands.empty() || j.operands[0].kind != OperandKind::Memory || j.operands[0].segment != X86_REG_CS ||
+        j.operands[0].base != X86_REG_BX || j.operands[0].index != X86_REG_INVALID)
+        return std::nullopt;
+    for (std::size_t q = k; q-- > (k >= 6 ? k - 6 : 0);) {
+        const Insn& c = body[q];
+        if (c.mn == "cmp" && c.operands.size() == 2 && c.operands[0].kind == OperandKind::Register && c.operands[0].reg == X86_REG_AX &&
+            c.operands[1].kind == OperandKind::Immediate && c.operands[1].imm >= 0 && c.operands[1].imm < 0x400) {
+            const std::int64_t table = j.operands[0].disp & 0xFFFF;
+            return std::pair(table, table + 2 * (c.operands[1].imm + 1));
+        }
+    }
+    return std::nullopt;
+}
+
+// A function's instructions, each one a way through it reaches, by address. What only lies between them is data: the tables its switches jump through (read
+// as code, one put the reading out of step for what follows it -- NETDI's 13:0776, "argument in CL" at 07A9, inside the instruction at 07A8 -- and one at
+// the function's end had it "run on into the next"), and the strings a compiler puts after a function's code (SYSDETMG's: "ARPL" is a `c`). One that jumps
+// where it cannot be told is read from end to end.
+std::vector<Insn> origin_body(const Code16& code, std::int64_t start, std::int64_t end) {
+    const ByteView image = code.bytes();
+    std::map<std::int64_t, Insn> found;
+    std::vector<std::int64_t> todo{start};
+    while (!todo.empty()) {
+        std::int64_t at = todo.back();
+        todo.pop_back();
+        std::vector<Insn> run;   // (this way's own instructions, for the switch's bound)
+        while (start <= at && at < end && !found.contains(at)) {
+            const std::vector<Insn> one = code.decode(at, std::min(end, at + 16), true, 1);
+            if (one.empty()) break;
+            const Insn& i = one[0];
+            found.emplace(at, i);
+            run.push_back(i);
+            at = i.end();
+            const bool leaves = origin_one_of(i.mn, {"ret", "retf", "ljmp"}) ||
+                                (i.mn == "jmp" && !i.operands.empty() && i.operands[0].kind == OperandKind::Immediate &&
+                                 ((i.operands[0].imm & 0xFFFF) < start || (i.operands[0].imm & 0xFFFF) >= end));
+            for (std::size_t q = run.size() - 1; (leaves || i.mn == "jmp") && q-- > 0 && !run[q].in_group(dsc::kGroupCall) && !run[q].in_group(dsc::kGroupJump);) {
+                const Insn& pushed = run[q];   // (a place pushed to come back to: origin_return_address)
+                if (pushed.mn != "push" || pushed.operands.empty() || pushed.operands[0].kind != OperandKind::Immediate) continue;
+                if (const std::int64_t to = pushed.operands[0].imm; pushed.address < to && to < end && (leaves || to == at)) todo.push_back(to);
+            }
+            if (origin_one_of(i.mn, {"ret", "retf", "iret", "iretd", "ljmp", "hlt"})) break;
+            const bool jumps = i.mn == "jmp" || i.mn[0] == 'j' || i.mn.starts_with("loop");
+            if (!jumps) continue;
+            if (!i.operands.empty() && i.operands[0].kind == OperandKind::Immediate) {
+                todo.push_back(i.operands[0].imm & 0xFFFF);
+            } else if (const auto table = origin_switch_table(run, run.size() - 1)) {
+                for (std::int64_t e = table->first; e < table->second && e + 1 < static_cast<std::int64_t>(image.size()); e += 2)
+                    todo.push_back(image[static_cast<std::size_t>(e)] | (image[static_cast<std::size_t>(e) + 1] << 8));
+            } else {
+                return code.decode(start, end, true);
+            }
+            if (i.mn == "jmp") break;
+        }
+    }
+    std::vector<Insn> body;
+    for (auto& [at, i] : found)
+        if (body.empty() || at >= body.back().end()) body.push_back(std::move(i));   // (not one read out of step inside another)
+    return body;
+}
+
+// Whether what `word` (ax, bx, cx, dx, si or di) held when the function was entered may still be in it at `to`: some way through the instructions gets there
+// without one that writes it. (In the order of their addresses a loop whose test comes last reads what is set after it: `jmp L2 / L1: cmp es:[si], 0 / .. /
+// L2: mov si, .. / jmp L1`, SETUPX's 24:080A.) A way that cannot be followed counts as one.
+bool origin_reaches(const Code16& code, const std::vector<Insn>& body, std::int64_t start, const std::string& word, std::int64_t to) {
+    const ByteView image = code.bytes();
+    auto writes = [&](const Insn& i) {
+        const bool scratch = word != "si" && word != "di";
+        if (i.mn == "int" || (scratch && i.in_group(dsc::kGroupCall))) return true;
+        for (const std::uint16_t r : origin_regs_of(i).written) {
+            const std::string nm = dsc::register_name16(r);
+            if (nm == word || nm == "e" + word || (scratch && nm.size() == 2 && nm[0] == word[0] && (nm[1] == 'l' || nm[1] == 'h'))) return true;
+        }
+        return false;
+    };
+    std::vector<std::int64_t> todo{start};
+    std::set<std::int64_t> seen;
+    while (!todo.empty()) {
+        std::int64_t at = todo.back();
+        todo.pop_back();
+        for (;;) {
+            if (at == to) return true;
+            const auto here = std::lower_bound(body.begin(), body.end(), at, [](const Insn& i, std::int64_t a) { return i.address < a; });
+            if (here == body.end() || here->address != at || !seen.insert(at).second) break;
+            const Insn& i = *here;
+            if (writes(i) || origin_one_of(i.mn, {"ret", "retf", "iret", "iretd", "ljmp", "hlt"})) break;
+            at = i.end();
+            if (i.mn[0] != 'j' && !i.mn.starts_with("loop")) continue;
+            if (!i.operands.empty() && i.operands[0].kind == OperandKind::Immediate) {
+                todo.push_back(i.operands[0].imm & 0xFFFF);
+            } else if (const auto table = origin_switch_table(body, static_cast<std::size_t>(here - body.begin()))) {
+                for (std::int64_t e = table->first; e < table->second && e + 1 < static_cast<std::int64_t>(image.size()); e += 2)
+                    todo.push_back(image[static_cast<std::size_t>(e)] | (image[static_cast<std::size_t>(e) + 1] << 8));
+            } else {
+                return true;
+            }
+            if (i.mn == "jmp") break;
+        }
+    }
+    return false;
+}
+
 // The offset one past a function: the next function's start in its segment, else the segment's end.
 std::int64_t origin_end_of(const std::vector<std::int64_t>& starts, std::int64_t off, std::int64_t segment_size) {
     const auto next = std::upper_bound(starts.begin(), starts.end(), off);
@@ -164,6 +295,10 @@ std::int64_t origin_end_of(const std::vector<std::int64_t>& starts, std::int64_t
 }
 
 }  // namespace
+
+void compiler_forms(Origin& o, const Code16& code, std::int64_t start, std::int64_t end) {
+    if (o.language == Language::Assembly) origin_c8_forms(o, code, start, end);
+}
 
 std::string_view to_text(Language language) { return language == Language::Assembly ? "assembly" : "c"; }
 
@@ -207,7 +342,7 @@ void judge(Origin& o, const Code16& code, std::int64_t start, std::int64_t end, 
         o.language = Language::Assembly;
     };
 
-    const std::vector<Insn> body0 = code.decode(start, end, true);   // (the first instruction is the head of the body)
+    const std::vector<Insn> body0 = origin_body(code, start, end);   // (the first instruction is the head of the body)
     const Insn* first_ins = body0.empty() ? nullptr : &body0[0];
     if (first_ins != nullptr && first_ins->mn == "pop") {
         // it takes its own return address off the stack (to take its arguments off by hand, or to return elsewhere) -- C never does
@@ -289,7 +424,15 @@ void judge(Origin& o, const Code16& code, std::int64_t start, std::int64_t end, 
             }
             if (!(i.mn == "pop" && ret_follows)) loads_ds = true;
         }
-        if (!pushes.empty() && any_call && !loads_ds) {
+        // (but a compiler's far prologue has it: `inc bp / push bp / mov bp, sp / push ds` ... `pop ds / pop bp / dec bp / retf`, NETDI's fprintf, whose C is
+        // the C runtime's. What C may not do is count on it: see the callees that leave DS changed, below)
+        const std::size_t f = !body.empty() && body[0].mn == "inc" && body[0].op_str == "bp" ? 1 : 0;
+        bool framed = body.size() > f + 2 && body[f].mn == "push" && body[f].op_str == "bp" && body[f + 1].mn == "mov" && body[f + 1].op_str == "bp, sp" && body[f + 2].mn == "push" &&
+                      body[f + 2].op_str == "ds";
+        for (std::size_t k = 0; k < body.size(); ++k)
+            if (body[k].mn == "pop" && body[k].op_str == "ds") framed = framed && k + 1 < body.size() && body[k + 1].mn == "pop" && body[k + 1].op_str == "bp";
+        if (!pushes.empty() && any_call && !loads_ds && framed) o.compiler.push_back(std::string(kKeepsDs));
+        if (!pushes.empty() && any_call && !loads_ds && !framed) {
             const Insn* last_pop = nullptr;
             for (const Insn& i : body) {
                 if (i.mn == "pop" && i.op_str == "ds") last_pop = &i;
@@ -341,6 +484,8 @@ void judge(Origin& o, const Code16& code, std::int64_t start, std::int64_t end, 
         const std::string at4 = text::hex(static_cast<std::uint64_t>(ins.address), 4);
         if (origin_one_of(mn, {"loop", "loope", "loopne", "jcxz", "jecxz"})) {
             add(origin_upper(mn) + " (" + at4 + ")");
+        } else if (const std::size_t k = static_cast<std::size_t>(&ins - body.data()); origin_one_of(mn, {"stosb", "stosw"}) && k > 0 && body[k - 1].mn.find("stos") != std::string::npos) {
+            // the odd bytes after a REP STOSW: how C clears the rest of an array it sets up (`char text[256] = "";`, NETDI's 29:0406)
         } else if (kStringOps.contains(mn) && !origin_has_rep(ins) && !origin_one_of(mn, {"movsb", "movsw", "movsd"})) {
             add(origin_upper(mn) + " without REP (" + at4 + ")");
         } else if (mn == "int") {
@@ -397,7 +542,10 @@ void judge(Origin& o, const Code16& code, std::int64_t start, std::int64_t end, 
             add("BP as a plain register (" + at4 + ")");
         }
         // a flag read before anything sets one (a jump on the carry its caller left): an argument in the flags
-        if (rg.has_read(X86_REG_EFLAGS) && !flags_set && !origin_one_of(mn, {"pushf", "pushfd"})) add("argument in the flags (" + at4 + " " + mn + ")");
+        // (a string instruction reads only the direction flag, which every C function finds clear)
+        const bool string_op = mn.find("movs") != std::string::npos || mn.find("stos") != std::string::npos || mn.find("lods") != std::string::npos ||
+                               mn.find("scas") != std::string::npos || mn.find("cmps") != std::string::npos;
+        if (rg.has_read(X86_REG_EFLAGS) && !flags_set && !string_op && !origin_one_of(mn, {"pushf", "pushfd"})) add("argument in the flags (" + at4 + " " + mn + ")");
         if (rg.has_written(X86_REG_EFLAGS)) flags_set = true;
         // AX and DX swapped: a 32-bit result's halves put the other way round
         if (mn == "xchg") {
@@ -420,10 +568,16 @@ void judge(Origin& o, const Code16& code, std::int64_t start, std::int64_t end, 
                                origin_one_of(body[here + 1].mn, {"ret", "retf"}) && !written.contains("ax");
         if (or_result) add("gives back its caller's AX with bits set (" + at4 + " or ax, " + ins.op_str.substr(ins.op_str.find(',') + 2) + ")");
         // registers read before written (arguments in registers)
-        for (const std::uint16_t r : or_result ? std::span<const std::uint16_t>{} : rg.read) {
+        // (SI and DI swapped, both saved and neither used again: SETUPX's 22:36C0 before an `int 21h` that may change them, no argument of its callers)
+        const bool idle_swap = mn == "xchg" && (ins.op_str == "di, si" || ins.op_str == "si, di") &&
+                               std::all_of(body.begin(), body.end(), [&](const Insn& i) {
+                                   return &i == &ins || origin_one_of(i.mn, {"push", "pop"}) || (i.op_str.find("si") == std::string::npos && i.op_str.find("di") == std::string::npos);
+                               });
+        for (const std::uint16_t r : or_result || idle_swap ? std::span<const std::uint16_t>{} : rg.read) {
             const std::string nm = dsc::register_name16(r);
             if (origin_one_of(nm, {"ax", "bx", "cx", "dx", "si", "di", "al", "ah", "bl", "bh", "cl", "ch", "dl", "dh", "es"}) && !written.contains(nm.substr(0, 1) + "x") &&
-                !written.contains(nm) && !origin_one_of(mn, {"push", "xor", "sub"}) && !(prologue_ax && nm == "ax") && nm != "es") {
+                !written.contains(nm) && !origin_one_of(mn, {"push", "xor", "sub"}) && !(mn == "sbb" && ops.size() == 2 && ops[0].reg == ops[1].reg && ops[1].kind == OperandKind::Register) && !(prologue_ax && nm == "ax") && nm != "es" &&
+                origin_reaches(code, body, start, nm == "si" || nm == "di" ? nm : nm.substr(0, 1) + "x", ins.address)) {
                 add("argument in " + origin_upper(nm) + " (" + at4 + ")");
             }
         }
@@ -432,13 +586,14 @@ void judge(Origin& o, const Code16& code, std::int64_t start, std::int64_t end, 
         // hand-written still, but its callers pass it nothing in a register.
         if (mn == "push" && origin_one_of(ins.op_str, {"bx", "cx", "dx"})) {
             const std::string& r = ins.op_str;
-            if (!written.contains(r) && !written.contains("e" + r) && !written.contains(r.substr(0, 1) + "l") && !written.contains(r.substr(0, 1) + "h")) {
+            if (!written.contains(r) && !written.contains("e" + r) && !written.contains(r.substr(0, 1) + "l") && !written.contains(r.substr(0, 1) + "h") &&
+                origin_reaches(code, body, start, r, ins.address)) {
                 if (origin_restored_before_return(code, ins.address + ins.size, r)) add("keeps " + origin_upper(r) + " for its caller (" + at4 + " push)");
                 else add("argument in " + origin_upper(r) + " (" + at4 + " push)");
             }
         }
         // SI or DI pushed, as it came, right after a segment register: a far pointer made of it to pass on
-        if (mn == "push" && origin_one_of(ins.op_str, {"si", "di"}) && !written.contains(ins.op_str) && last_push_seg) {
+        if (mn == "push" && origin_one_of(ins.op_str, {"si", "di"}) && !written.contains(ins.op_str) && last_push_seg && origin_reaches(code, body, start, ins.op_str, ins.address)) {
             add("argument in " + origin_upper(ins.op_str) + " (" + at4 + " push after a segment)");
         }
         last_push_seg = mn == "push" && origin_one_of(ins.op_str, {"ss", "ds", "es", "cs"});
@@ -509,6 +664,7 @@ void judge(Origin& o, const Code16& code, std::int64_t start, std::int64_t end, 
     }
     for (const Insn& ins : body) {
         if (ins.mn == "push") saved.insert(ins.op_str);
+        if (ins.mn.starts_with("pusha")) saved.insert({"si", "di"});   // (SYSDETMG's 5:0378, round its `int 15h`)
     }
     for (const std::string& reg : changed) {
         const std::string tail = reg.substr(reg.size() - 2);
@@ -557,7 +713,7 @@ Result module16(const formats::ne::Module& module, const std::filesystem::path& 
         o.va = va;
         o.name = name;
         judge(o, code, place.off, end, std::set<std::int64_t>(offsets.begin(), offsets.end()), g3, names, dsc::address(place.seg, 0));
-        if (g3 && o.language == Language::Assembly) origin_c8_forms(o, code, place.off, end);
+        if (g3) compiler_forms(o, code, place.off, end);
         res.functions.emplace(va, std::move(o));
     }
     // A function whose inner addresses a table names (KRNL386's fault chain: a start and an end of the instructions that may fault, with where
@@ -608,7 +764,17 @@ Result module16(const formats::ne::Module& module, const std::filesystem::path& 
     }
     std::set<std::pair<std::int64_t, std::int64_t>> takes_registers;
     for (const auto& [place, o] : by_place) {
-        const bool arg = std::any_of(o->evidence.begin(), o->evidence.end(), [](const std::string& e) { return e.starts_with(kArgumentIn); });
+        // (not what _fastcall passes: C calls that by its description, whatever the callee is built from; nor what one with a C frame only puts away)
+        const Code16& code = code_of(place.first);
+        const dsc::RegisterArguments taken = dsc::register_argument_bits(code, place.second);
+        const std::vector<Insn> head = code.decode(place.second, place.second + 8, true);
+        const bool framed = !head.empty() && (head[0].mn == "enter" || (head.size() > 1 && head[0].op_str == "bp" && head[1].op_str == "bp, sp"));
+        const bool arg = std::any_of(o->evidence.begin(), o->evidence.end(), [&](const std::string& e) {
+            if (!e.starts_with(kArgumentIn)) return false;
+            const std::string_view reg = origin_kind_of(e).substr(kArgumentIn.size());
+            if ((reg.starts_with("A") && taken.ax != 0) || (reg.starts_with("B") && taken.bx != 0) || (reg.starts_with("D") && reg != "DI" && taken.dx != 0)) return false;
+            return !(framed && (e.ends_with(" push)") || e.ends_with(" push after a segment)")));
+        });
         if (arg && o->language == Language::Assembly) takes_registers.insert(place);
     }
     std::vector<std::pair<std::int64_t, std::string>> found;   // the verdicts to add (made after the walk: the walk reads the table above)
@@ -624,6 +790,12 @@ Result module16(const formats::ne::Module& module, const std::filesystem::path& 
                 if (takes_registers.contains({place.seg, to}) && callee != by_place.end()) {
                     // (whether it put them there or passes its own caller's on: C can do neither)
                     found.emplace_back(va, "calls " + callee->second->name + " with arguments in registers (" + text::hex(static_cast<std::uint64_t>(ins.address), 4) + ")");
+                    break;
+                }
+                // (one that keeps DS in its frame round a call of assembly that leaves DS changed needs it kept: C makes no such promise)
+                if (callee != by_place.end() && callee->second->language == Language::Assembly && std::find(o.compiler.begin(), o.compiler.end(), kKeepsDs) != o.compiler.end() &&
+                    std::any_of(callee->second->evidence.begin(), callee->second->evidence.end(), [](const std::string& e) { return e.starts_with(kLoadsDs); })) {
+                    found.emplace_back(va, "keeps DS for its caller round a call of " + callee->second->name + ", which loads it (" + text::hex(static_cast<std::uint64_t>(ins.address), 4) + ")");
                     break;
                 }
             }

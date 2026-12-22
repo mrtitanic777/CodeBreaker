@@ -28,6 +28,7 @@
 #include "core/text.hpp"
 #include "core/ascii.hpp"
 #include "decompile/describe.hpp"
+#include "formats/omf.hpp"
 #include "l2/l2.hpp"
 #include "l2/native_l2.hpp"
 
@@ -376,6 +377,13 @@ void compile_functions(Ctx16& c) {
     if (env::flag("CB_L2CC_MEASURE")) measure_through_l2(c);
 }
 
+// The tables of near code pointers in the module's data.
+decompile::describe::NearCodeTables near_tables(const Ctx16& c) {
+    std::set<core16::SegOff> starts;
+    for (const auto& [place, name] : c.at) starts.insert({place.seg, place.off});
+    return decompile::describe::near_code_tables(c.ne, starts);
+}
+
 // The module's data as C, linked first so that it starts at offset 0 of the automatic data segment.
 std::shared_ptr<const decompile::data::Data> make_data(Ctx16& c) {
     // every data segment besides the automatic one is carried, whether or not the C reads it: it is part of the module (and code written as
@@ -404,6 +412,8 @@ std::shared_ptr<const decompile::data::Data> make_data(Ctx16& c) {
         return it == in_segment.end() ? std::nullopt : std::optional<std::string>(it->second);
     };
     names.declared = c.m.pascal_imports;   // (m.h declares them with their prototype)
+    for (const auto& [site, place] : near_tables(c).sites)
+        names.near_functions[site] = {static_cast<std::uint16_t>(place.seg), static_cast<std::uint16_t>(place.off)};
     std::set<std::uint16_t> carried_keys;
     std::map<std::uint16_t, Bytes> carried_bytes;
     for (const auto& [n, bytes] : c.carried) {
@@ -473,25 +483,36 @@ void decide_forced(Ctx16& c) {
     // code -- and is right.
     static const Regex unaff_cs(R"(\w+\([^;{}]*\bunaff_CS\b[^;{}]*\))");
     static const Regex own_data(R"(((?:\(\w+\)\s*)?&?codebreaker_code_\d+\.at_[0-9a-f]{4}(?:\[\d+\])?|\b(\w+))\s*,\s*unaff_CS\b)");
-    const auto without_own_data = [&](const std::string& text) {
-        std::string out;
-        std::size_t from = 0;
-        own_data.for_each_match(text, [&](const RegexMatch& m) {
-            const std::string name(m.group(2));
-            if (!name.empty() && !Regex("\\b" + name + "\\s*=\\s*(?:\\(\\w+\\)\\s*)*&?codebreaker_code_").test(text)) return true;
-            out += text.substr(from, m.start() - from);
-            from = m.end();
-            return true;
-        });
-        return out + text.substr(from);
+    // (... and read through CS where it stands: `MK_FP(unaff_CS,pcVar8)`, 2:A0C6's strings beside its code)
+    static const Regex own_read(R"(\bMK_FP\(\s*unaff_CS\s*,\s*(?:\([\w *]+\)\s*)?(&?codebreaker_code_\d+\.at_[0-9a-f]{4}(?:\[\d+\])?|\(*(\w+)))");
+    const auto without_own_data = [&](const std::string& whole) {
+        std::string text = whole;
+        for (const Regex* r : {&own_data, &own_read}) {
+            std::string out;
+            std::size_t from = 0;
+            r->for_each_match(text, [&](const RegexMatch& m) {
+                const std::string name(m.group(2));
+                if (!name.empty() && !Regex("\\b" + name + "\\s*=\\s*(?:\\([\\w *]+\\)\\s*)*&?codebreaker_code_").test(whole)) return true;
+                out += text.substr(from, m.start() - from);
+                from = m.end();
+                return true;
+            });
+            text = out + text.substr(from);
+        }
+        return text;
     };
     std::vector<std::string> untrusted;
     for (const std::string& n : c.order) {
         const std::string* text = c.mtexts.find(n);
-        if (c.stems.contains(n) && text != nullptr && unaff_cs.test(*text) && unaff_cs.test(without_own_data(*text))) untrusted.push_back(n);
-    }
-    for (const std::string& n : untrusted) {
-        if (!c.forced.contains(n)) c.evidence(n, "its decompiled calls pass the caller's CS (not trusted as C)");
+        if (!c.stems.contains(n) || text == nullptr || !unaff_cs.test(*text)) continue;
+        const std::string rest = without_own_data(*text);
+        const auto call = unaff_cs.search(rest);
+        if (!call) continue;
+        untrusted.push_back(n);
+        std::string shown;   // (the call, on one line)
+        for (const char ch : std::string(call->group(0)))
+            if (ch != '\n' && (ch != ' ' || (!shown.empty() && shown.back() != ' '))) shown += ch;
+        if (!c.forced.contains(n)) c.evidence(n, "its decompiled calls pass the caller's CS (not trusted as C): " + shown.substr(0, 160));
     }
     c.forced.insert(untrusted.begin(), untrusted.end());
     // ... and C that reads ES as the function was entered: no compiled C takes ES in. The original read ES as a callee left it -- USER's
@@ -507,7 +528,11 @@ void decide_forced(Ctx16& c) {
         }
     }
     const std::map<std::string, std::string> mtexts_by_name(c.mtexts.begin(), c.mtexts.end());
-    for (const auto& [name, why] : registers_c_cannot_carry(c.ne, c.segs, c.at, mtexts_by_name)) {
+    std::set<std::string> unread_dx;
+    if (m.description)
+        for (const std::string& line : m.description->lines)
+            if (const std::vector<std::string_view> p = text::split(line, '\t'); p.size() > 2 && p[0] == "U") unread_dx.emplace(p[2]);
+    for (const auto& [name, why] : registers_c_cannot_carry(c.ne, c.segs, c.at, unread_dx, mtexts_by_name)) {
         if (!c.forced.contains(name) && c.stems.contains(name)) {
             c.forced.insert(name);
             c.evidence(name, why + " (not trusted as C)");
@@ -583,7 +608,19 @@ void decide_forced(Ctx16& c) {
         }
         parallel::ThreadPool pool(std::max<std::size_t>(1, std::min<std::size_t>(left.size(), static_cast<std::size_t>(parallel::workers()))));
         const std::vector<std::vector<std::string>> unset = parallel::parallel_map(pool, left, [&](const std::string& n) {
-            return c.builder().never_set(c.cc, c.cflags, c.folder / std::format("s{:02d}", c.segment_of.at(n)), n, c.texts.at(n));
+            std::vector<std::string> names = c.builder().never_set(c.cc, c.cflags, c.folder / std::format("s{:02d}", c.segment_of.at(n)), n, c.texts.at(n));
+            // (not one whose upper half is set first -- `xStack_6 = (char __far *)CONCAT22(iVar2,(char *)xStack_6)`, NETDI's 50:0BA4: the lower goes back
+            // as it was, and the whole is set later. The compiler warns of a variable read above where it is first set.)
+            std::erase_if(names, [&](const std::string& v) {
+                const std::string_view body = after_brace(c.texts.at(n));
+                const std::string e = escape_regex(v);
+                const auto first = Regex("(?m)^\\s*" + e + " = (?:\\([\\w *]+\\))?CONCAT22\\((\\w+),\\s*(?:\\([\\w *]+\\))?" + e + "\\);").search(body);
+                if (!first || first->group(1) == v) return false;
+                const std::string before(body.substr(0, first->start()));
+                const Regex named("\\b" + e + "\\b(?!;)");   // (but where it is declared)
+                return !named.search(before) && Regex("(?m)^\\s*" + e + " = (?!.*\\b" + e + "\\b)").search(body);
+            });
+            return names;
         });
         for (std::size_t i = 0; i < left.size(); ++i) {
             if (unset[i].empty()) continue;
@@ -619,6 +656,22 @@ void decide_forced(Ctx16& c) {
             c.forced.insert(n);
             c.evidence(n, "its bytes are no instructions the decompiler could follow (data where code was expected) -- kept as its bytes, at its place");
         }
+        // (numbers the compiler keeps in the data segment, 64-bit and floating ones: they would go before the original's data and move all of it. SYSDETMG's
+        // 4:7FE6 divides by a 64-bit 10, and every address of the module's data was 16 bytes off)
+        if (c.stems.contains(n) && !c.forced.contains(n)) {
+            std::error_code ec;
+            const stdfs::path object = c.folder / (c.stems.at(n) + ".obj");
+            if (stdfs::is_regular_file(object, ec)) {
+                const formats::omf::Object o = formats::omf::read(fs::read_file(object));
+                for (const char* segment : {"CONST", "CONST2"}) {
+                    const Bytes* bytes = o.segments.find(segment);
+                    if (bytes == nullptr || bytes->empty()) continue;
+                    c.forced.insert(n);
+                    c.evidence(n, "its C needs constants of its own in the data segment, which would move the original's data (not trusted as C)");
+                    break;
+                }
+            }
+        }
         // (a place below its return address named by the original's frame -- codebreaker_entry_sp() less a number -- is a local of the original's layout:
         // the C keeps its locals where its own compiler puts them, so it reads or writes something else there. SUWIN's sub_2_819E calls GetProcAddress's
         // pointer, kept at [bp-4] and [bp-2], through the selector at entry_sp - 6 + 2: nothing of the C is there, and Setup's detection died in a General
@@ -628,11 +681,12 @@ void decide_forced(Ctx16& c) {
             c.evidence(n, "it reads a local by the original's frame (codebreaker_entry_sp() less a number): its C keeps its locals elsewhere (not trusted as C)");
         }
     }
-    for (const std::string& n : near_pointer_tables(c.ne, c.at)) {
-        // (its address is a number in the data segment: it must stay where it is)
-        if (c.stems.contains(n) && !c.forced.contains(n)) {
-            c.forced.insert(n);
-            c.evidence(n, "its address is in a table of near code pointers in the data segment (called through it) -- kept as its instructions, at its place");
+    // (a function named by a table of near code pointers in the data can be C: data.c names it there. Not where the words are as well another segment's)
+    for (const core16::SegOff& place : near_tables(c).unsure) {
+        const auto at = c.at.find(Place{static_cast<std::uint32_t>(place.seg), static_cast<std::uint32_t>(place.off)});
+        if (at != c.at.end() && c.stems.contains(at->second) && !c.forced.contains(at->second)) {
+            c.forced.insert(at->second);
+            c.evidence(at->second, "its address may be in a table of near code pointers in the data segment, whose words are another segment's functions too -- kept as its instructions, at its place");
         }
     }
     for (const std::string& n : register_argument_calls(c.ne, c.at)) {
@@ -1046,6 +1100,18 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
     const std::map<std::string, asm16::Import> asm_imports = assemble16(job);
     for (const auto& [name, why] : m.failed) {   // no C, and not rebuilt from its instructions
         if (!b.assembled.contains(name) && !b.rejected.contains(name)) b.rejected.insert_or_assign(name, why);
+    }
+    // the C the build does not use, each with why, for whoever mends what made it: nothing else keeps it
+    {
+        const stdfs::path unused = folder / "rejected";
+        std::error_code ec;
+        stdfs::remove_all(unused, ec);
+        stdfs::create_directories(unused, ec);
+        for (const std::string& n : c.order) {
+            const std::string* why = b.assembled.find(n);
+            if (why == nullptr) why = b.rejected.find(n);
+            if (why != nullptr && !why->starts_with("written in assembly") && c.texts.contains(n)) fs::write_text(unused / (n + ".c"), "// " + *why + "\n" + c.texts.at(n));
+        }
     }
 
     const definitions::Interface& iface = c.iface;

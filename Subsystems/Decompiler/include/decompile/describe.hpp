@@ -80,6 +80,9 @@ struct Declared {
 // A header's declaration as a Declared (nullopt for none).
 std::optional<Declared> declared_of(const symbols::prototypes::Prototype* prototype);
 
+// Whether a 16-bit Windows function declared to return `type` returns four bytes, DX:AX: a long, a far pointer, a procedure's address.
+bool returns_long16(std::string_view type);
+
 // --- what a description asks of the rest of CodeBreaker -------------------------------------------------------------
 class Knowledge {
 public:
@@ -246,6 +249,8 @@ struct NeDescription : Description {
     std::set<SegOff> far_called;                         // (seg, off) a far call reaches
     std::set<std::string> caller_cleaned;                // imports that leave their arguments to the caller (caller_cleaned_imports)
     std::map<std::string, std::string> import_names;     // symbol -> the import's real name
+    std::set<Va> long_imports;                           // the imports that return four bytes, by the address calls of them have
+    std::set<Va> unread;                                 // the functions whose DX no caller reads (results: 2, see unread_dx)
     std::map<std::string, Declared> import_declared;     // symbol -> how the 16-bit SDK declares it (Pascal functions only)
     // The SDK's name for a number an import is called with (Knowledge::constant16, by the import's symbol), and a constant's value.
     std::function<std::optional<std::string>(const std::string& symbol, std::size_t index, std::size_t count, std::int64_t value)> constant_of;
@@ -368,6 +373,8 @@ std::map<SegOff, Remover> callers_say(const NeDescription& d);
 // Bytes of arguments a thunk's caller has removed, for a thunk that puts more arguments under its return address and
 // jumps on; nullopt when it is not such a thunk.
 std::optional<std::int64_t> forwards(const NeDescription& d, std::int64_t seg, std::int64_t off, Distance kind);
+// The bytes of arguments a function of Windows takes by its published prototype, for the few whose code does not show it to `returns` and `forwards`.
+std::optional<std::int64_t> published_arguments(std::string_view module, std::int64_t ordinal);
 // A near entry to a far function of its own segment (`lea bx, [x] / jmp h`, h: `pop ax / push cs / push ax / jmp bx`).
 bool enters_far(const Code16& code, std::int64_t off);
 bool falls_into_far(const Code16& code, std::int64_t off);
@@ -381,7 +388,7 @@ bool windows_far_prologue(ByteView code, std::int64_t off);
 // What a function passes on of its result: another function's (a near call in its segment, or unknown for a call whose
 // callee is not known), or a jump on into the middle of one.
 struct PassOn {
-    enum class Kind { Unknown, Near, Into } kind = Kind::Unknown;
+    enum class Kind { Unknown, Near, Far, Into } kind = Kind::Unknown;   // (Far: `offset` is the call's own, what it goes to is in its fix-up)
     std::int64_t offset = 0;
 };
 // What a function returns, by its instructions: 0, 2 or 4 bytes. `passes` and `voided`, when given, are appended to.
@@ -396,6 +403,9 @@ std::set<std::string> caller_cleaned_imports(const NeDescription& d, const std::
 std::vector<std::string> call_overrides(const NeDescription& d);
 // {address: bytes it returns} for every function described.
 std::map<Va, std::int64_t> results(const NeDescription& d);
+// Of the functions described as returning four bytes, those whose DX nothing reads: only the module's own code reaches them, by direct calls, and on every
+// way on from each of those DX is set again before it is read. `exported`: the places the module exports; `fixed`: {where a fix-up is: where it points}.
+std::set<SegOff> unread_dx(const NeDescription& d, const std::set<SegOff>& exported, const std::map<SegOff, SegOff>& fixed);
 
 // the bytes of arguments the caller takes off right after the call ins[j], or 0
 std::int64_t caller_cleanup(const std::vector<Insn>& ins, std::size_t j);
@@ -432,6 +442,16 @@ RegisterArguments register_argument_bits(const Code16& code, std::int64_t off);
 // The argument words (bit k: the k-th above the return address) of which the function at `off` reads the low byte only: a char's, whose upper half is
 // whatever its caller's register held. 0 where that cannot be told: no BP frame, a jump through a table, a place in the arguments taken.
 std::uint32_t byte_argument_words(const Code16& code, std::int64_t off, bool far);
+// The argument words (counted so) that are the offset of a far pointer the function at `off` only ever writes one byte through: `les bx, [bp+8] / mov
+// es:[bx], al`. 0 where that cannot be told.
+std::uint32_t byte_written_words(const Code16& code, std::int64_t off, bool far);
+// The tables of near code pointers in the automatic data segment, which no relocation marks (a function's offset is a number to the linker): three
+// words or more in a row that are where functions of one segment start, in a module that calls through such words, or two the code takes the address of.
+struct NearCodeTables {
+    std::map<std::uint32_t, SegOff> sites;   // where in the data -> the function it names
+    std::set<SegOff> unsure;                 // functions in a run that names another segment's functions as well
+};
+NearCodeTables near_code_tables(const formats::ne::Module& module, const std::set<SegOff>& starts);
 // Whether it takes any.
 bool register_arguments(const Code16& code, std::int64_t off);
 // Whether the function at `off` is one of the C runtime's long shifts (DX:AX shifted CL places: _LSHL, _aNulshr).

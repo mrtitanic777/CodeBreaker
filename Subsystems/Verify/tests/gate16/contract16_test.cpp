@@ -225,6 +225,28 @@ CB_TEST("verify.gate16.contract16.the_build_pushes_fewer_arguments", [] {
     CB_CHECK_EQ(found.at("caller"), "it pushes [2] argument bytes for callee, the original [4]");
 }) ;
 
+CB_TEST("verify.gate16.contract16.a_number_pushed_first_is_an_argument", [] {
+    // mov ax, 2042h / push ax / mov ax, 28h / push ax (unoptimized Microsoft C: SETUPX's 36:0270): two words, not a prologue's
+    const Bytes plain = module_image({0x55, 0x8B, 0xEC, 0xB8, 0x42, 0x20, 0x50, 0xB8, 0x28, 0x00, 0x50, 0xE8, 0x32, 0x00, 0x83, 0xC4, 0x04, 0x5D, 0xC3});
+    CB_CHECK(mismatches(described(plain), described(two_pushes()), kMap, kNames).empty());
+    CB_CHECK_EQ(mismatches(described(plain), described(one_push(4)), kMap, kNames).size(), 1u);
+});
+
+CB_TEST("verify.gate16.contract16.ds_pushed_first_is_an_argument_unless_given_back", [] {
+    // push ds / push 1 / call / add sp, 4 / push ds / pop ds / pop bp / ret and the same without: DS popped after another push of it was not saved by the first
+    const Bytes popped = module_image({0x55, 0x8B, 0xEC, 0x1E, 0x6A, 0x01, 0xE8, 0x37, 0x00, 0x83, 0xC4, 0x04, 0x1E, 0x1F, 0x33, 0xC0, 0x5D, 0xC3});
+    CB_CHECK(mismatches(described(popped), described(two_pushes()), kMap, kNames).empty());
+    // push ds / push 1 / call / add sp, 2 / pop ds / pop bp / ret: saved, and given back
+    const Bytes saved = module_image({0x55, 0x8B, 0xEC, 0x1E, 0x6A, 0x01, 0xE8, 0x37, 0x00, 0x83, 0xC4, 0x02, 0x1F, 0x5D, 0xC3});
+    CB_CHECK(mismatches(described(saved), described(one_push(2)), kMap, kNames).empty());
+});
+
+CB_TEST("verify.gate16.contract16.a_register_put_away_first_is_no_argument_of_a_later_call", [] {
+    // enter 4, 0 / push bx / push ss / push ax / call / leave / ret beside push 1 / push 2 / call / add sp, 4
+    const Bytes away = module_image({0xC8, 0x04, 0x00, 0x00, 0x53, 0x16, 0x50, 0xE8, 0x36, 0x00, 0xC9, 0xC3});
+    CB_CHECK(mismatches(described(away), described(two_pushes()), kMap, kNames).empty());
+});
+
 CB_TEST("verify.gate16.contract16.a_callee_that_takes_its_arguments_in_registers", [] {
     // both call far through the import DOS3CALL; the build's map does not know it, its description does
     const Bytes code = [] {

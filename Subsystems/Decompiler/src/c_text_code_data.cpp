@@ -114,6 +114,17 @@ CodeData code_segment_data(const std::vector<std::pair<std::string, const CodeRe
     for (const auto& [va, place] : d.where_map) starts[place.seg].push_back(place.off);
     std::map<std::int64_t, std::vector<Run>> runs;
     std::map<std::int64_t, std::vector<std::int64_t>> relocated;
+    // Far pointers kept beside the code, whose selectors the loader writes (SYSDETMG keeps some five hundred: names in its data segment, strings beside the
+    // code): where one is -> what it points at
+    struct FarPointer {
+        std::string text;                     // the constant, where it is one whatever is laid out here
+        std::optional<std::int64_t> own;      // ... or a place in this segment
+    };
+    std::map<std::int64_t, std::map<std::int64_t, FarPointer>> far_pointers;
+    std::map<std::int64_t, std::map<std::int64_t, std::string>> functions;   // segment -> offset -> the function there
+    for (const auto& [name, w] : where)
+        if (w) functions[w->seg][w->off] = name;
+    const std::vector<formats::ne::Entry> entry_table = ne.entries();
     std::set<std::int64_t> found_segs;
     for (const Found& f : found) found_segs.insert(f.seg);
     static const Bytes kNoBytes;
@@ -127,7 +138,30 @@ CodeData code_segment_data(const std::vector<std::pair<std::string, const CodeRe
         const auto s = segs.find(sg);
         if (s != segs.end() && s->second.file_offset != 0) {
             const ByteView blob = io::checked_range(ne.data(), s->second.file_offset, s->second.length);
-            for (const decompile::data::RelocationPlace& p : decompile::data::places(ne.relocations(s->second), blob)) rel.push_back(p.offset);
+            const std::vector<formats::ne::Relocation> relocations = ne.relocations(s->second);
+            for (const decompile::data::RelocationPlace& p : decompile::data::places(relocations, blob)) {
+                rel.push_back(p.offset);
+                const auto* to = std::get_if<formats::ne::InternalRef>(&relocations[p.record].target);
+                if (to == nullptr || p.source != 2 || p.addend != 0 || p.offset < 2) continue;
+                std::int64_t target = to->segment;
+                if (target == 0xFF) {   // (a movable segment, through its entry)
+                    target = 0;
+                    for (const formats::ne::Entry& e : entry_table)
+                        if (e.ordinal == to->entry && to->entry != 0) target = e.segment;
+                }
+                const std::int64_t offset = blob[p.offset - 2u] | (blob[p.offset - 1u] << 8);
+                FarPointer pointer;
+                if (target == ne.header().autodata_segment && target != 0) {
+                    pointer.text = std::format("(void __far *)(codebreaker_data + 0x{:x})", offset);
+                } else if (const auto in = functions.find(target); in != functions.end() && in->second.contains(offset)) {
+                    pointer.text = "(void __far *)" + in->second.at(offset);
+                } else if (target == sg) {
+                    pointer.own = offset;
+                } else {
+                    continue;
+                }
+                far_pointers[sg][p.offset - 2] = std::move(pointer);
+            }
             std::sort(rel.begin(), rel.end());
         }
         relocated[sg] = std::move(rel);
@@ -197,7 +231,7 @@ CodeData code_segment_data(const std::vector<std::pair<std::string, const CodeRe
         }
         std::set<std::int64_t> calls;
         for (const auto& [v, kind] : kinds)
-            if (kind == "call") calls.insert(v);
+            if (kind == "call" && !far_pointers[sg].contains(v)) calls.insert(v);   // (a far one is a function's name: SYSDETMG's 3:B740 calls through its table)
         if (!calls.empty()) {   // (its addresses would be the original's)
             std::vector<std::string> cs;
             for (const std::int64_t v : calls) cs.push_back(std::format("{:04x}", v));
@@ -231,15 +265,37 @@ CodeData code_segment_data(const std::vector<std::pair<std::string, const CodeRe
         // the structure: each run of data a place is in, whole (a read may go back from the place: VGA's sub_5_027E reads from 40h
         // down), a member at each place
         std::map<Run, std::int64_t> spans;
+        std::map<std::int64_t, FarPointer> far;   // the far pointers in those runs
+        std::set<std::int64_t> far_targets;       // ... and where in the segment's data they point: runs of their own
         {
-            std::set<std::int64_t> all = bases;
-            for (const auto& [b, targets] : pointers) all.insert(targets.begin(), targets.end());
-            for (const std::int64_t v : all) {
-                const Run r = *run_of(sg, v);
-                spans[r] = r.first;
+            std::vector<std::int64_t> todo(bases.begin(), bases.end());
+            for (const auto& [b, targets] : pointers) todo.insert(todo.end(), targets.begin(), targets.end());
+            while (!todo.empty()) {
+                const Run r = *run_of(sg, todo.back());
+                todo.pop_back();
+                if (!spans.emplace(r, r.first).second) continue;
+                for (const auto& [at, pointer] : far_pointers[sg]) {
+                    if (at < r.first || at + 4 > r.second || (pointer.own && !run_of(sg, *pointer.own))) continue;
+                    far[at] = pointer;
+                    if (!pointer.own) continue;
+                    far_targets.insert(*pointer.own);
+                    todo.push_back(*pointer.own);
+                }
             }
         }
         if (spans.empty()) continue;
+        // (words of a far pointer are no near ones)
+        std::erase_if(pointers, [&](const auto& table) {
+            const std::int64_t from = table.first, to = from + 2 * static_cast<std::int64_t>(table.second.size());
+            return std::any_of(far.begin(), far.end(), [&](const auto& p) { return p.first < to && from < p.first + 4; });
+        });
+        // the far pointer a place is inside: read from its middle (`mov ax, cs:[130Bh]`, the selector of the one at 1309h: SYSDETMG's 2:1354)
+        auto pointer_over = [&](std::int64_t v) -> std::optional<std::int64_t> {
+            const auto after = far.upper_bound(v);
+            if (after == far.begin()) return std::nullopt;
+            const std::int64_t at = std::prev(after)->first;
+            return v < at + 4 ? std::optional<std::int64_t>(at) : std::nullopt;
+        };
         std::set<std::int64_t> cuts;
         for (;;) {
             cuts.clear();
@@ -254,6 +310,13 @@ CodeData code_segment_data(const std::vector<std::pair<std::string, const CodeRe
                     if (lo <= v && v < run.second) cuts.insert(v);
                 for (const auto& [b, ts] : pointers)
                     if (lo <= b && b < run.second) cuts.insert(b + 2 * static_cast<std::int64_t>(ts.size()));
+                for (const std::int64_t v : far_targets)
+                    if (lo <= v && v < run.second) cuts.insert(v);
+            }
+            for (const auto& [at, pointer] : far) {
+                cuts.insert(at);
+                cuts.insert(at + 4);
+                for (std::int64_t k = 1; k < 4; ++k) cuts.erase(at + k);
             }
             // (a table some place points into the middle of is bytes after all)
             std::vector<std::int64_t> torn;
@@ -285,6 +348,7 @@ CodeData code_segment_data(const std::vector<std::pair<std::string, const CodeRe
             for (const Run& m : members)
                 if (m.first <= v) k = std::max(k.value_or(m.first), m.first);
             CB_ASSERT(k.has_value(), "a place in the code segment's data has no member before it");
+            if (const auto at = pointer_over(v); at && *at != v) return "((uint2)" + struct_name + "." + member_at[*at] + " + 0x" + text::hex(static_cast<std::uint64_t>(v - *at), 1) + ")";
             return *k == v ? struct_name + "." + member_at[*k] : "&" + struct_name + "." + member_at[*k] + "[" + std::to_string(v - *k) + "]";
         };
         // (a place in a member the loader writes into -- a selector, a far pointer kept there -- is left as it was: the bytes copied
@@ -292,7 +356,7 @@ CodeData code_segment_data(const std::vector<std::pair<std::string, const CodeRe
         std::set<std::int64_t> fixed;
         for (const Run& m : members) {
             for (const std::int64_t r : relocated[sg]) {
-                if (m.first <= r && r < m.second) {
+                if (m.first <= r && r < m.second && !far.contains(m.first)) {
                     fixed.insert(m.first);
                     break;
                 }
@@ -320,6 +384,11 @@ CodeData code_segment_data(const std::vector<std::pair<std::string, const CodeRe
                 for (const std::int64_t v : table->second) ps.push_back(place(v));
                 inits.push_back("  {" + cd_rows(ps, 3) + "}");
             } else {
+                if (const auto pointer = far.find(a); pointer != far.end()) {
+                    fields.push_back("  void __far *" + member_at[a] + "[1];");
+                    inits.push_back("  {" + (pointer->second.own ? "(void __far *)" + place(*pointer->second.own) : pointer->second.text) + "}");
+                    continue;
+                }
                 fields.push_back("  uint1 " + member_at[a] + "[" + std::to_string(b - a) + "];");
                 const ByteView chunk = ByteView(image).subspan(static_cast<std::size_t>(std::min<std::int64_t>(a, image.size())),
                                                                static_cast<std::size_t>(std::max<std::int64_t>(0, std::min<std::int64_t>(b, image.size()) - a)));
@@ -337,7 +406,8 @@ CodeData code_segment_data(const std::vector<std::pair<std::string, const CodeRe
         out.decls.push_back("/* the original's bytes of code segment " + std::to_string(sg) + " (" + text::join(wh, ", ") + ") that its C reads through CS */");
         out.decls.push_back("_Packed struct " + struct_name + " {\n" + text::join(fields, "\n") + "\n};");
         out.decls.push_back("extern _Packed struct " + struct_name + " __based(__segname(\"_CODE\")) " + struct_name + ";");
-        out.defs[sg] = "_Packed struct " + struct_name + " __based(__segname(\"_CODE\")) " + struct_name + " = {\n" + text::join(inits, ",\n") + "\n};\n";
+        const bool of_data = std::any_of(far.begin(), far.end(), [](const auto& p) { return p.second.text.find("codebreaker_data") != std::string::npos; });
+        out.defs[sg] = std::string(of_data ? "extern uint1 codebreaker_data[];\n" : "") + "_Packed struct " + struct_name + " __based(__segname(\"_CODE\")) " + struct_name + " = {\n" + text::join(inits, ",\n") + "\n};\n";
         for (const Per& p : pers) {
             std::map<std::int64_t, std::string> written;
             for (const auto& [k, place_of_k] : p.places) {

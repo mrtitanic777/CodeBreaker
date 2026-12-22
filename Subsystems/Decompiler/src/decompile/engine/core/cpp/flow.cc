@@ -701,6 +701,17 @@ void FlowInfo::queryCall(FuncCallSpecs &fspecs)
 	// Which lets "last second" changes come in, between when the function is first walked and
 	// when it is finally decompiled
       }
+      else if (otherfunc->getFuncProto().isOutputLocked() && !fspecs.isOutputLocked() &&
+	       otherfunc->getFuncProto().getOutputType()->getSize() > fspecs.getOutputType()->getSize()) {
+	// CodeBreaker: an override says what the call passes, not what it gives back: a result known to be wider
+	// than the override's word is the callee's (a long in DX:AX, whose DX read as never set)
+	ParameterPieces piece;
+	piece.addr = otherfunc->getFuncProto().getOutput()->getAddress();
+	piece.type = otherfunc->getFuncProto().getOutputType();
+	piece.flags = 0;
+	fspecs.setOutput(piece);
+	fspecs.setOutputLock(true);
+      }
     }
   }
 }

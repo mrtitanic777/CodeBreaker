@@ -280,7 +280,23 @@ NeDescription describe16(const formats::ne::Module& m, const std::filesystem::pa
             d.segment_bytes[s.index] = std::move(b);
         }
     }
+    for (const auto& [symbol, at] : imports)
+        if (const auto declared = d.import_declared.find(symbol); declared != d.import_declared.end() && returns_long16(declared->second.returns)) d.long_imports.insert(at);
     d.results = results(d);
+    {
+        std::set<SegOff> outside;
+        for (const auto& [place, name] : exported) outside.insert(place);
+        for (const formats::ne::Entry& e : m.entries())   // (by number alone, too)
+            if (e.kind != formats::ne::Entry::Kind::Unused && (e.flags & 1)) outside.insert(SegOff{e.segment, e.offset});
+        std::map<SegOff, SegOff> fixed;
+        for (const Segment& s : segs)
+            for (const formats::ne::InternalPlace& p : m.internal_places(s))
+                fixed[SegOff{static_cast<std::uint32_t>(s.index), p.site}] = SegOff{p.segment, p.offset};
+        for (const SegOff& place : unread_dx(d, outside, fixed)) {
+            d.results[address(place.seg, place.off)] = 2;
+            d.unread.insert(address(place.seg, place.off));
+        }
+    }
     std::map<std::int64_t, std::vector<std::int64_t>> starts16;
     for (const auto& [va, nm, dist] : funcs) {
         const SegOff w = d.where_map.at(va);
@@ -305,14 +321,25 @@ NeDescription describe16(const formats::ne::Module& m, const std::filesystem::pa
     // (each return that is a jump -- jump_by_return -- is a call through the address pushed, followed by a return: the
     // decompiler's CALL_RETURN flow override, `R <address>`)
     for (Va va : return_jumps(d)) lines.push_back("R\t" + hx(va));
+    // (`U <address> <name>`: what the function leaves in DX no caller reads; for the build, the decompiler has its result)
+    for (Va va : d.unread)
+        if (const auto name = d.names.find(va); name != d.names.end()) lines.push_back("U\t" + hx(va) + "\t" + name->second);
     for (const std::string& nm : order) {   // Windows API: far, and the callee removes its arguments --
         const std::optional<std::int64_t> size = knowledge.win16_argument_bytes(nm);   // how many bytes is read from the module that exports it
         lines.push_back(std::format("X\t{}\t{}\t{}\t{}", hx(imports.at(nm)), nm, size ? *size : -1,
                                     d.caller_cleaned.contains(nm) ? "__cdecl16far" : "__stdcall16far"));   // (or its caller does)
+        // Four bytes returned, where the SDK says so: left to the analysis each call was guessed for itself, and NETDI's 46:0000 lost the
+        // segment of what GlobalLock returned
+        if (const auto declared = d.import_declared.find(nm); declared != d.import_declared.end() && returns_long16(declared->second.returns)) lines.back() += "\t4";
     }
     d.lines = std::move(lines);
     d.write(outdir / "description.txt");
     return d;
+}
+
+bool returns_long16(std::string_view type) {
+    if (type.find('*') != std::string_view::npos || type.starts_with("LP") || type.ends_with("PROC")) return true;   // (what a Windows function returns is far)
+    return eq_any(type, {"LONG", "DWORD", "ULONG", "LRESULT", "COLORREF", "HHOOK", "long", "unsigned long"});
 }
 
 }  // namespace cb::decompile::describe
