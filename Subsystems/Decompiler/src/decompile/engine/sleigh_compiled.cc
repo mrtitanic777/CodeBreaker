@@ -1176,6 +1176,7 @@ struct Compiled::Shapes {
     std::vector<Hole> holes;
     std::vector<Value> steps;
     std::vector<char> chars;
+    std::uint32_t generation = 0;
 
     Shapes() { clear(); }
     void clear() {
@@ -1186,6 +1187,7 @@ struct Compiled::Shapes {
         holes.clear();
         steps.clear();
         chars.assign(32, 0);  // (text is copied 32 bytes at a time)
+        ++generation;
     }
     Root* root_of(const std::uint32_t* context, std::size_t words) {
         for (Root& r : roots) if (std::equal(context, context + words, r.context)) return &r;
@@ -1275,7 +1277,10 @@ bool Compiled::usable() const { return t_->usable; }
 
 void Compiled::forget_shapes() { s_->clear(); }
 
+std::uint32_t Compiled::generation() const { return s_->generation; }
+
 Compiled::Answer Compiled::read(const std::uint8_t* code, const std::uint32_t* context, std::uint64_t address, Part part, Result& out) {
+    out.shape = 0;
     Shapes& s = *s_;
     Shapes::Root* const known = s.root_of(context, t_->context_words);
     if (known != nullptr) {
@@ -1290,6 +1295,7 @@ Compiled::Answer Compiled::read(const std::uint8_t* code, const std::uint32_t* c
                 default: break;
             }
             out.length = shape.length;
+            out.shape = static_cast<std::uint32_t>(~link);
             if (part == Part::Length) return Answer::Read;
             const char* from = s.chars.data() + shape.text;
             char* to = out.text;

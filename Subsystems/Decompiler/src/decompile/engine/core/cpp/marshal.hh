@@ -532,6 +532,7 @@ private:
   Position startPos;			///< Position at the start of the current open element
   Position curPos;			///< Position of the next attribute as returned by getNextAttributeId
   Position endPos;			///< Ending position after all attributes in current open element
+  Position aheadPos;			///< CodeBreaker: past the last attribute read by its id (the next one asked for is mostly there)
   bool attributeRead;			///< Has the last attribute returned by getNextAttributeId been read
   uint1 getByte(Position &pos) { return *pos.current; }	///< Get the byte at the current position, do not advance
   uint1 getBytePlus1(Position &pos);	///< Get the byte following the current byte, do not advance position
@@ -540,7 +541,9 @@ private:
   uint8 readInteger(int4 len);		///< Read an integer from the \e current position given its length in bytes
   uint4 readLengthCode(uint1 typeByte) { return ((uint4)typeByte & PackedFormat::LENGTHCODE_MASK); }	///< Extract length code from type byte
   void findMatchingAttribute(const AttributeId &attribId);	///< Find attribute matching the given id in open element
+  bool attributeAt(const Position &pos,uint4 id);	///< CodeBreaker: is the attribute with this id at the position
   void skipAttribute(void);		///< Skip over the attribute at the current position
+  void skipAttributesInChunk(void);	///< CodeBreaker: skip over attributes while they lie within the current byte array
   void skipAttributeRemaining(uint1 typeByte);	///< Skip over remaining attribute data, after a mismatch
 protected:
   uint1 *allocateNextInputBuffer(int4 pad);	///< Allocate the next chunk of space in the input stream

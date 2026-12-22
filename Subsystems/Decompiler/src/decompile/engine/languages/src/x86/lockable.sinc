@@ -341,337 +341,44 @@
 }
 @endif
 
-:BTC^lockx Mem,Reg16	is vexMode=0 & lockx & unlock & opsize=0 & byte=0xf; byte=0xbb; Mem & Reg16 ...		
-{
-    build lockx;
-    build Mem;
-    local ptr = Mem + (sext(Reg16) s>> 3);
-    local bit=Reg16&7;
-    local val = (*:1 ptr >> bit) & 1;
-    *:1 ptr= *:1 ptr ^(1<<bit);
-    CF=(val!=0);
-    build unlock; 
-}
 
-:BTC^lockx Mem,Reg32	is vexMode=0 & lockx & unlock & opsize=1 & byte=0xf; byte=0xbb; Mem & Reg32 ...		
-{
-    build lockx;
-    build Mem;
-@ifdef IA64
-    local ptr = Mem + (sext(Reg32) s>> 3);
-@else
-    local ptr = Mem + (Reg32 s>> 3);
-@endif
-    local bit=Reg32&7;
-    local val = (*:1 ptr >> bit) & 1;
-    *:1 ptr = *:1 ptr ^ (1<<bit);
-    CF = (val != 0);
-    build unlock;
-}
 
 @ifdef IA64
-:BTC^lockx Mem,Reg64     is $(LONGMODE_ON) & vexMode=0 & lockx & unlock & opsize=2 & byte=0xf; byte=0xbb; Mem & Reg64 ...		
-{
-    build lockx;
-    build Mem;
-    local ptr = Mem + (Reg64 s>> 3);
-    local bit=Reg64&7;
-    local val = (*:1 ptr >> bit) & 1;
-    *:1 ptr = *:1 ptr ^ (1<<bit);
-    CF = (val != 0);
-    build unlock; 
-}
 @endif
 
-:BTC^lockx m16,imm8     is vexMode=0 & lockx & unlock & opsize=0 & byte=0xf; byte=0xba; m16 & reg_opcode=7 ...; imm8   
-{
-    build lockx;
-    build m16;
-    local bit=imm8&0xf;
-    local val=(m16>>bit)&1;
-    m16=m16^(1<<bit);
-    CF=(val!=0);
-    build unlock; 
-}
 
-:BTC^lockx m32,imm8     is vexMode=0 & lockx & unlock & opsize=1 & byte=0xf; byte=0xba; m32 & reg_opcode=7 ...; imm8   
-{
-    build lockx;
-    build m32;
-    local bit=imm8&0x1f;
-    local val=(m32>>bit)&1;
-    CF=(val!=0);
-    m32=m32^(1<<bit);
-    build unlock; 
-}
 
 @ifdef IA64
-:BTC^lockx m64,imm8     is $(LONGMODE_ON) & vexMode=0 & lockx & unlock & opsize=2 & byte=0xf; byte=0xba; m64 & reg_opcode=7 ...; imm8   
-{
-    build lockx;
-    build m64;
-    local bit=imm8&0x3f;
-    local val=(m64>>bit)&1;
-    m64=m64^(1<<bit);
-    CF=(val!=0);
-    build unlock; 
-}
 @endif
 
-:BTR^lockx Mem,Reg16	is vexMode=0 & lockx & unlock & opsize=0 & byte=0xf; byte=0xb3; Mem & Reg16 ...		
-{
-    build lockx;
-    build Mem;
-    local ptr = Mem + (sext(Reg16) s>> 3);
-    local bit=Reg16&7;
-    local val=(*:1 ptr >> bit) & 1;
-    *:1 ptr = *:1 ptr & ~(1<<bit);
-    CF = (val!=0);
-    build unlock; 
-}
 
-:BTR^lockx Mem,Reg32	is vexMode=0 & lockx & unlock & opsize=1 & byte=0xf; byte=0xb3; Mem & Reg32 ...		
-{
-    build lockx;
-    build Mem;
-@ifdef IA64
-    local ptr = Mem + (sext(Reg32) s>> 3);
-@else
-    local ptr = Mem + (Reg32 s>> 3);
-@endif
-    local bit = Reg32 & 7;
-    local val = (*:1 ptr >> bit) & 1;
-    *:1 ptr = *:1 ptr & ~(1<<bit);
-    CF = (val!=0);
-    build unlock;
-}
 
 @ifdef IA64
-:BTR^lockx Mem,Reg64	is $(LONGMODE_ON) & vexMode=0 & lockx & unlock & opsize=2 & byte=0xf; byte=0xb3; Mem & Reg64 ...		
-{
-    build lockx;
-    build Mem;
-    local ptr = Mem + (Reg64 s>> 3);
-    local bit = Reg64 & 7;
-    local val = (*:1 ptr >> bit) & 1;
-    *:1 ptr = *:1 ptr & ~(1<<bit);
-    CF = (val!=0);
-    build unlock; 
-}
 @endif
 
-:BTR^lockx m16,imm8     is vexMode=0 & lockx & unlock & opsize=0 & byte=0xf; byte=0xba; m16 & reg_opcode=6 ...; imm8   
-{
-    build lockx;
-    build m16;
-    local bit=imm8&0xf;
-    local val=(m16>>bit)&1;
-    m16=m16 & ~(1<<bit);
-    CF=(val!=0);
-    build unlock; 
-}
 
-:BTR^lockx m32,imm8     is vexMode=0 & lockx & unlock & opsize=1 & byte=0xf; byte=0xba; m32 & reg_opcode=6 ...; imm8   
-{
-    build lockx;
-    build m32;
-    local bit=imm8&0x1f;
-    local val=(m32>>bit)&1;
-    CF=(val!=0);
-    m32=m32 & ~(1<<bit);
-    build unlock; 
-}
 
 @ifdef IA64
-:BTR^lockx m64,imm8     is $(LONGMODE_ON) & vexMode=0 & lockx & unlock & opsize=2 & byte=0xf; byte=0xba; m64 & reg_opcode=6 ...; imm8   
-{
-    build lockx;
-    build m64;
-    local bit=imm8&0x3f;
-    local val=(m64>>bit)&1;
-    m64=m64 & ~(1<<bit);
-    CF=(val!=0);
-    build unlock; 
-}
 @endif
 
-:BTS^lockx Mem,Reg16	is vexMode=0 & lockx & unlock & opsize=0 & byte=0xf; byte=0xab; Mem & Reg16 ...		
-{
-    build lockx;
-    build Mem;
-    local ptr = Mem + (sext(Reg16) s>> 3);
-    local bit = Reg16&7;
-    local val = (*:1 ptr >> bit) & 1;
-    *:1 ptr = *:1 ptr | (1<<bit);
-    CF = (val != 0);
-    build unlock; 
-}
 
-:BTS^lockx Mem,Reg32	is vexMode=0 & lockx & unlock & opsize=1 & byte=0xf; byte=0xab; Mem & Reg32 ...		
-{
-    build lockx;
-    build Mem;
-@ifdef IA64
-    local ptr = Mem + (sext(Reg32) s>>3);
-@else
-    local ptr = Mem + (Reg32 s>>3);
-@endif
-    local bit = Reg32 & 7;
-    local val = (*:1 ptr >> bit) & 1;
-    *:1 ptr = *:1 ptr | (1<<bit);
-    CF = (val != 0);
-    build unlock;
-}
 
 @ifdef IA64
-:BTS^lockx Mem,Reg64	is $(LONGMODE_ON) & vexMode=0 & lockx & unlock & opsize=2 & byte=0xf; byte=0xab; Mem & Reg64 ...		
-{
-    build lockx;
-    build Mem;
-    local ptr = Mem + (Reg64 s>>3);
-    local bit = Reg64 & 7;
-    local val = (*:1 ptr >> bit) & 1;
-    *:1 ptr = *:1 ptr | (1<<bit);
-    CF = (val != 0);
-    build unlock; 
-}
 @endif
 
-:BTS^lockx m16,imm8     is vexMode=0 & lockx & unlock & opsize=0 & byte=0xf; byte=0xba; m16 & reg_opcode=5 ...; imm8   
-{
-    build lockx;
-    build m16;
-    local bit=imm8&0xf;
-    local val=(m16>>bit)&1;
-    m16=m16 | (1<<bit);
-    CF=(val!=0);
-    build unlock; 
-}
 
-:BTS^lockx m32,imm8     is vexMode=0 & lockx & unlock & opsize=1 & byte=0xf; byte=0xba; m32 & reg_opcode=5 ...; imm8   
-{
-    build lockx;
-    build m32;
-    local bit=imm8&0x1f;
-    local val=(m32>>bit)&1;
-    CF=(val!=0);
-    m32=m32 | (1<<bit);
-    build unlock; 
-}
 
 @ifdef IA64
-:BTS^lockx m64,imm8     is $(LONGMODE_ON) & vexMode=0 & lockx & unlock & opsize=2 & byte=0xf; byte=0xba; m64 & reg_opcode=5 ...; imm8   
-{
-    build lockx;
-    build m64;
-    local bit=imm8&0x3f;
-    local val=(m64>>bit)&1;
-    m64=m64 | (1<<bit);
-    CF=(val!=0);
-    build unlock; 
-}
 @endif
 
-:CMPXCHG^lockx m8,Reg8  is vexMode=0 & lockx & unlock & byte=0xf; byte=0xb0; m8 & Reg8 ...           
-{
-    build lockx;
-    local dest = m8;
-    subflags(AL,dest); 
-    local diff = AL-dest; 
-    resultflags(diff);
-    if (ZF) goto <equal>;
-    AL = dest;
-    goto <inst_end>;
-<equal>
-    m8 = Reg8;
-<inst_end>
-    build unlock;
-}
 
-:CMPXCHG^lockx m16,Reg16    is vexMode=0 & lockx & unlock & opsize=0 & byte=0xf; byte=0xb1; m16 & Reg16 ...  
-{
-    build lockx;
-    local dest = m16;
-    subflags(AX,dest); 
-    local diff = AX-dest; 
-    resultflags(diff);
-    if (ZF) goto <equal>;
-    AX = dest;
-    goto <inst_end>;
-<equal>
-    m16 = Reg16;
-<inst_end>
-    build unlock; 
-}
 
-:CMPXCHG^lockx m32,Reg32    is vexMode=0 & lockx & unlock & opsize=1 & byte=0xf; byte=0xb1; m32 & Reg32 ... & check_EAX_dest ...
-{
-    build lockx;
-    #this instruction writes to either EAX or Rmr32
-	#in 64-bit mode, a 32-bit register that is written to 
-	#(and only the register that is written to) 
-	#must be zero-extended to 64 bits
-    local dest = m32;
-    subflags(EAX,dest); 
-    local diff = EAX-dest; 
-    resultflags(diff);
-    if (ZF) goto <equal>;
-    EAX = dest;
-    build check_EAX_dest;
-    goto <inst_end>;
-<equal>
-    m32 = Reg32;
-<inst_end>
-    build unlock;
-}
 
 @ifdef IA64
-:CMPXCHG^lockx m64,Reg64    is $(LONGMODE_ON) & vexMode=0 & lockx & unlock & opsize=2 & byte=0xf; byte=0xb1; m64 & Reg64 ...  
-{
-    build lockx;
-    local dest = m64;
-    subflags(RAX,dest); 
-    local diff = RAX-dest; 
-    resultflags(diff);
-    if (ZF) goto <equal>;
-    RAX = dest;
-    goto <inst_end>;
-<equal>
-    m64 = Reg64;
-<inst_end>
-    build unlock;
-}
 @endif
 
-:CMPXCHG8B^lockx  m64        is vexMode=0 & lockx & unlock & byte=0xf; byte=0xc7; ( mod != 0b11 & reg_opcode=1 ) ... & m64 
-{
-    build lockx;
-    local dest = m64;
-    ZF = ((zext(EDX) << 32) | zext(EAX)) == dest;
-    if (ZF == 1) goto <equal>;
-    EDX = dest(4);
-    EAX = dest:4;
-    goto <done>;
-<equal>
-    m64 = (zext(ECX) << 32) | zext(EBX);
-  <done>
-    build unlock;
-}
 
 @ifdef IA64
-:CMPXCHG16B^lockx  m128	is $(LONGMODE_ON) & vexMode=0 & lockx & unlock & opsize=2 & byte=0xf; byte=0xc7; ( mod != 0b11 & reg_opcode=1 ) ... & ( m128 ) {
-    build lockx;
-    local dest = m128;
-    ZF = ((zext(RDX) << 64) | zext(RAX)) == dest;
-    if (ZF == 1) goto <equal>;
-    RDX = dest(8);
-    RAX = dest:8;
-    goto <done>;
-<equal>
-    m128 = ((zext(RCX) << 64) | zext(RBX));
-<done>
-    build unlock;
-}
 @endif
 
 :DEC^lockx m8       is vexMode=0 & lockx & unlock & byte=0xfe; m8 & reg_opcode=1 ...         
@@ -1173,54 +880,10 @@
 }
 @endif
 
-:XADD^lockx  m8,Reg8 	is vexMode=0 & lockx & unlock & byte=0x0F; byte=0xC0;  m8 & Reg8  ...        
-{
-    build lockx;
-    build m8;
-    addflags( m8,Reg8);
-    local tmp =  m8 +  Reg8;
-    Reg8 = m8;
-    m8 = tmp;
-    resultflags(tmp);
-    build unlock; 
-}
 
-:XADD^lockx m16,Reg16	is vexMode=0 & lockx & unlock & opsize=0 & byte=0x0F; byte=0xC1; m16 & Reg16 ... 
-{
-    build lockx;
-    build m16;
-    addflags(m16,Reg16);
-    local tmp = m16 + Reg16;
-    Reg16 = m16;
-    m16 = tmp;
-    resultflags(tmp);
-    build unlock; 
-}
 
-:XADD^lockx m32,Reg32	is vexMode=0 & lockx & unlock & opsize=1 & byte=0x0F; byte=0xC1; m32 & Reg32 ... 
-{
-    build lockx;
-    build m32;
-    addflags(m32,Reg32);
-    local tmp = m32 + Reg32;
-    Reg32 = m32;
-    m32 = tmp;
-    resultflags(tmp);
-    build unlock; 
-}
 
 @ifdef IA64
-:XADD^lockx m64,Reg64	is $(LONGMODE_ON) & vexMode=0 & lockx & unlock & opsize=2 & byte=0x0F; byte=0xC1; m64 & Reg64 ... 
-{
-    build lockx;
-    build m64;
-    addflags(m64,Reg64);
-    local tmp = m64 + Reg64;
-    Reg64 = m64;
-    m64 = tmp;
-    resultflags(tmp);
-    build unlock; 
-}
 @endif
 
 # XCHG with memory operands always asserts a lock signal regardless of prefix presence

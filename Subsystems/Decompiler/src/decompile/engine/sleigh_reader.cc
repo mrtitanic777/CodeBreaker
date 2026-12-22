@@ -17,6 +17,7 @@
 #include "decompile/engine/core/cpp/slghpatexpress.hh"
 #include "decompile/engine/core/cpp/slghsymbol.hh"
 #include "decompile/engine/sleigh_compiled.hh"
+#include "decompile/engine/sleigh_detail.hh"
 
 namespace cb::decompile::sleigh {
 namespace {
@@ -491,6 +492,23 @@ struct Reader::Impl {
     std::unique_ptr<Compiled> tables;   // made at the first at()
     bool use_tables = true;
     std::size_t asked_runtime = 0;
+    // detail(): what is known of each of the tables' shapes (the counts of a generation of them)
+    struct Shaped {
+        std::uint8_t met = 0;
+        bool learned = false;
+        std::unique_ptr<DetailShape> shape;   // (null when learned: the runtime reads it)
+    };
+    std::unordered_map<std::uint32_t, Shaped> details;
+    std::uint32_t details_of = 0;
+    std::uint32_t shape = 0;          // the shape read() last answered from (0: none)
+    std::size_t detailed = 0;         // details the runtime was asked for
+
+    // The bodies of at(), pcode() and detail(), the lock held.
+    void read(const std::uint8_t* code, std::size_t size, std::uint64_t base, std::uint64_t address, Instruction& ins, Part part);
+    Lifted lift(const std::uint8_t* code, std::size_t size, std::uint64_t base, std::uint64_t address, const Instruction& ins);
+    void look(const std::uint8_t* code, std::size_t size, std::uint64_t base, std::uint64_t address, Detail& d);
+    std::unique_ptr<DetailShape> learn(const Detail& d, const std::uint8_t* code);
+
     std::size_t longest = Compiled::kBytes;   // the longest instruction the processor runs (x86: 15 bytes, a longer one faults)
 
     // Whether what at() reads of the instruction parsed at `walker` is the same wherever it is: no constructor of its tree reads where.
@@ -566,20 +584,25 @@ Instruction Reader::at(const std::uint8_t* code, std::size_t size, std::uint64_t
 }
 
 void Reader::at(const std::uint8_t* code, std::size_t size, std::uint64_t base, std::uint64_t address, Instruction& ins, Part part) const {
+    std::lock_guard hold(impl_->lock);
+    impl_->read(code, size, base, address, ins, part);
+}
+
+void Reader::Impl::read(const std::uint8_t* code, std::size_t size, std::uint64_t base, std::uint64_t address, Instruction& ins, Part part) {
     ins.address = address;
     ins.length = 0;
     ins.mnemonic.clear();
     ins.operands.clear();
     ins.flow = Flow::Next;
     ins.target.reset();
-    std::lock_guard hold(impl_->lock);
-    const std::uint64_t unit = static_cast<std::uint64_t>(impl_->trans->getDefaultCodeSpace()->getWordSize());
-    impl_->window.set(code, size, base * unit);   // (the translator's addresses are bytes, in a word-addressed space too)
-    if (impl_->seen_code != code || impl_->seen_size != size || impl_->seen_base != base) {
-        impl_->trans->forgetParses();
-        impl_->seen_code = code, impl_->seen_size = size, impl_->seen_base = base;
+    shape = 0;
+    const std::uint64_t unit = static_cast<std::uint64_t>(trans->getDefaultCodeSpace()->getWordSize());
+    window.set(code, size, base * unit);   // (the translator's addresses are bytes, in a word-addressed space too)
+    if (seen_code != code || seen_size != size || seen_base != base) {
+        trans->forgetParses();
+        seen_code = code, seen_size = size, seen_base = base;
     }
-    ghidra::AddrSpace* space = impl_->trans->getDefaultCodeSpace();
+    ghidra::AddrSpace* space = trans->getDefaultCodeSpace();
     const std::uint64_t at = (address - base) * unit;
     if (address < base || at >= size) return;
     static_assert(Compiled::kBytes == ghidra::ParserContext::MAX_INSTRUCTION_LEN);
@@ -602,20 +625,21 @@ void Reader::at(const std::uint8_t* code, std::size_t size, std::uint64_t base, 
     try {
         const ghidra::Address addr(space, address * unit);
         // (read before, here or anywhere, in this context: answered from what was kept)
-        const ghidra::uintm* context = impl_->context.getContext(addr);
-        const std::size_t words = static_cast<std::size_t>(impl_->context.getContextSize());
+        const ghidra::uintm* words_of = context.getContext(addr);
+        const std::size_t words = static_cast<std::size_t>(context.getContextSize());
         // (from the tables, but for what they do not know; an address the processor cannot start an instruction at is the runtime's)
-        if (impl_->use_tables && at % static_cast<std::uint64_t>(impl_->trans->getAlignment()) == 0) {
-            if (impl_->tables == nullptr) impl_->tables = std::make_unique<Compiled>(*impl_->trans, words);
-            if (impl_->tables->usable()) {
+        if (use_tables && at % static_cast<std::uint64_t>(trans->getAlignment()) == 0) {
+            if (tables == nullptr) tables = std::make_unique<Compiled>(*trans, words);
+            if (tables->usable()) {
                 Compiled::Result r;
                 const Compiled::Part what = part == Part::All ? Compiled::Part::All : part == Part::Text ? Compiled::Part::Text : Compiled::Part::Length;
-                switch (impl_->tables->read(near_end ? here.data() : code + at, context, address, what, r)) {
+                switch (tables->read(near_end ? here.data() : code + at, words_of, address, what, r)) {
                     case Compiled::Answer::NoInstruction: return;
-                    case Compiled::Answer::Unknown: ++impl_->asked_runtime; break;
+                    case Compiled::Answer::Unknown: ++asked_runtime; break;
                     case Compiled::Answer::Read:
-                        if (at + r.length > size || r.length > impl_->longest) return;
+                        if (at + r.length > size || r.length > longest) return;
                         ins.length = r.length;
+                        shape = r.shape;
                         if (part == Part::Length) return;
                         ins.mnemonic.assign(r.text, r.mnemonic);
                         ins.operands.assign(r.text + r.mnemonic, r.operands);
@@ -626,7 +650,7 @@ void Reader::at(const std::uint8_t* code, std::size_t size, std::uint64_t base, 
             }
         }
         if (!near_end) load();
-        if (const Kept::Read* k = impl_->kept.find(context, words, here.data(), have)) {
+        if (const Kept::Read* k = kept.find(words_of, words, here.data(), have)) {
             ins.length = k->length;
             if (part == Part::Length) return;
             ins.mnemonic = k->mnemonic;
@@ -636,42 +660,42 @@ void Reader::at(const std::uint8_t* code, std::size_t size, std::uint64_t base, 
             ins.target = k->target;
             return;
         }
-        if (impl_->trans->staleParse(addr, here.data())) impl_->trans->forgetParses();   // (other bytes than the kept parse was made of)
-        if (!impl_->trans->parses(addr)) return;   // (no instruction: found without the exception it costs)
+        if (trans->staleParse(addr, here.data())) trans->forgetParses();   // (other bytes than the kept parse was made of)
+        if (!trans->parses(addr)) return;   // (no instruction: found without the exception it costs)
         if (part == Part::Length) {
-            ins.length = static_cast<std::size_t>(impl_->trans->instructionLength(addr));
-            if (at + ins.length > size || ins.length > impl_->longest) none();
+            ins.length = static_cast<std::size_t>(trans->instructionLength(addr));
+            if (at + ins.length > size || ins.length > longest) none();
             return;
         }
         Text text;
-        ins.length = static_cast<std::size_t>(impl_->trans->printAssembly(text, addr));
+        ins.length = static_cast<std::size_t>(trans->printAssembly(text, addr));
         ins.mnemonic = std::move(text.mnemonic);
         ins.operands = std::move(text.operands);
-        if (at + ins.length > size || ins.length > impl_->longest) return none();
+        if (at + ins.length > size || ins.length > longest) return none();
         if (part == Part::Text) return;
         // (what the p-code would say, without making it, when nothing in the instruction can take control: not when it changes the
         // context for the instructions after it -- the p-code path applies that -- nor at an address the processor cannot start one)
-        ghidra::ParserContext* pos = impl_->trans->disassembled(addr);
-        const bool plain = !pos->hasCommits() && pos->getDelaySlot() == 0 && at % std::max<std::uint64_t>(impl_->trans->getAlignment(), 1) == 0;
-        bool through = false, anywhere = false;
+        ghidra::ParserContext* pos = trans->disassembled(addr);
+        const bool plain = !pos->hasCommits() && pos->getDelaySlot() == 0 && at % std::max<std::uint64_t>(trans->getAlignment(), 1) == 0;
+        bool through = false, same_anywhere = false;
         if (plain) {
             ghidra::ParserWalker walker(pos);
             walker.baseState();
-            through = impl_->falls_through(walker);
+            through = falls_through(walker);
             walker.baseState();
-            anywhere = impl_->anywhere(walker);
+            same_anywhere = anywhere(walker);
         }
         if (!through) {
             FlowOf flow(address, address + ins.length / unit, unit);
-            impl_->trans->oneInstruction(flow, addr);
+            trans->oneInstruction(flow, addr);
             ins.flow = flow.result();
             ins.target = flow.target;
         }
         // (kept under every byte its reading looked at: its own, and any after them a decision read -- all of them bytes of the
         // buffer, not the zeros a parse loads past its end)
         const std::size_t reach = std::max<std::size_t>(static_cast<std::size_t>(pos->getReach()), ins.length);
-        if (anywhere && reach <= have)
-            impl_->kept.keep(context, words, here.data(), reach, Kept::Read{static_cast<std::uint8_t>(ins.length), ins.flow, ins.target, ins.mnemonic, ins.operands});
+        if (same_anywhere && reach <= have)
+            kept.keep(words_of, words, here.data(), reach, Kept::Read{static_cast<std::uint8_t>(ins.length), ins.flow, ins.target, ins.mnemonic, ins.operands});
     } catch (const ghidra::LowlevelError&) {
         none();
     }
@@ -702,23 +726,21 @@ void Reader::keep_context_changes(bool keep) {
 
 const char* op_name(Op op) { return ghidra::get_opname(static_cast<ghidra::OpCode>(op)); }
 
-Lifted Reader::pcode(const std::uint8_t* code, std::size_t size, std::uint64_t base, std::uint64_t address) const {
+Lifted Reader::Impl::lift(const std::uint8_t* code, std::size_t size, std::uint64_t base, std::uint64_t address, const Instruction& ins) {
     Lifted lifted;
     lifted.address = address;
-    const Instruction ins = at(code, size, base, address);   // (the bytes made current, the parse kept)
     if (ins.length == 0) return lifted;
-    std::lock_guard hold(impl_->lock);
-    ghidra::AddrSpace* space = impl_->trans->getDefaultCodeSpace();
+    ghidra::AddrSpace* space = trans->getDefaultCodeSpace();
     const std::uint64_t unit = static_cast<std::uint64_t>(space->getWordSize());
-    impl_->window.set(code, size, base * unit);
-    Collect collect(impl_->trans->getSpaceByName("register"), impl_->trans->getUniqueSpace());
+    window.set(code, size, base * unit);
+    Collect collect(trans->getSpaceByName("register"), trans->getUniqueSpace());
     try {
         // (at() answers an instruction it kept without parsing it: a parse kept at this address may be of other bytes)
         std::array<std::uint8_t, ghidra::ParserContext::MAX_INSTRUCTION_LEN> here{};
         const std::uint64_t at = (address - base) * unit;
         std::memcpy(here.data(), code + at, std::min<std::size_t>(here.size(), size - at));
-        if (impl_->trans->staleParse(ghidra::Address(space, address * unit), here.data())) impl_->trans->forgetParses();
-        lifted.length = static_cast<std::size_t>(impl_->trans->oneInstruction(collect, ghidra::Address(space, address * unit)));
+        if (trans->staleParse(ghidra::Address(space, address * unit), here.data())) trans->forgetParses();
+        lifted.length = static_cast<std::size_t>(trans->oneInstruction(collect, ghidra::Address(space, address * unit)));
     } catch (const ghidra::LowlevelError&) {
         return Lifted{address};
     }
@@ -726,18 +748,23 @@ Lifted Reader::pcode(const std::uint8_t* code, std::size_t size, std::uint64_t b
     return lifted;
 }
 
-Detail Reader::detail(const std::uint8_t* code, std::size_t size, std::uint64_t base, std::uint64_t address) const {
-    Detail d;
-    d.instruction = at(code, size, base, address);
-    if (d.instruction.length == 0) return d;
-    const Lifted lifted = pcode(code, size, base, address);
+Lifted Reader::pcode(const std::uint8_t* code, std::size_t size, std::uint64_t base, std::uint64_t address) const {
     std::lock_guard hold(impl_->lock);
-    ghidra::AddrSpace* space = impl_->trans->getDefaultCodeSpace();
+    Instruction ins;
+    impl_->read(code, size, base, address, ins, Part::All);   // (the bytes made current, the parse kept)
+    return impl_->lift(code, size, base, address, ins);
+}
+
+// The detail of `d.instruction`, read from the runtime's parse and p-code.
+void Reader::Impl::look(const std::uint8_t* code, std::size_t size, std::uint64_t base, std::uint64_t address, Detail& d) {
+    ++detailed;
+    const Lifted lifted = lift(code, size, base, address, d.instruction);
+    ghidra::AddrSpace* space = trans->getDefaultCodeSpace();
     const std::uint64_t unit = static_cast<std::uint64_t>(space->getWordSize());
-    impl_->window.set(code, size, base * unit);
-    const ghidra::AddrSpace* registers = impl_->trans->getSpaceByName("register");
+    window.set(code, size, base * unit);
+    const ghidra::AddrSpace* registers = trans->getSpaceByName("register");
     auto name_of = [&](const Varnode& v) {
-        return impl_->trans->getRegisterName(const_cast<ghidra::AddrSpace*>(registers), v.offset, static_cast<ghidra::int4>(v.size));
+        return trans->getRegisterName(const_cast<ghidra::AddrSpace*>(registers), v.offset, static_cast<ghidra::int4>(v.size));
     };
 
     // The registers, from the p-code: a read counts when the instruction has not yet written all of it.
@@ -792,7 +819,7 @@ Detail Reader::detail(const std::uint8_t* code, std::size_t size, std::uint64_t 
     };
 
     try {
-        ghidra::ParserContext* parse = impl_->trans->parsed(ghidra::Address(space, address * unit));
+        ghidra::ParserContext* parse = trans->parsed(ghidra::Address(space, address * unit));
         ghidra::ParserWalkerChange walker(parse);
         walker.baseState();
         collect_fields(walker, false, d.fields);
@@ -851,15 +878,7 @@ Detail Reader::detail(const std::uint8_t* code, std::size_t size, std::uint64_t 
             } else if (o.text.find('[') != std::string::npos || dynamic) {
                 o.kind = OperandKind::Memory;
                 o.memory = memory_parts(o.text);
-                // a 1- or 2-byte displacement the description prints unsigned (16-bit code's [BP + 0xff62]) is the field's signed value;
-                // an absolute address ([0xfffe]) stays as it is
-                for (const Field& f : d.fields) {
-                    if (!f.address || f.size > 2 || (o.memory.base.empty() && o.memory.index.empty())) continue;
-                    const std::uint64_t mask = (std::uint64_t{1} << (8 * f.size)) - 1;
-                    if (static_cast<std::uint64_t>(o.memory.displacement) == (static_cast<std::uint64_t>(f.value) & mask) &&
-                        (static_cast<std::uint64_t>(f.value) & (mask ^ (mask >> 1))) != 0)
-                        o.memory.displacement = f.size == 1 ? static_cast<std::int8_t>(f.value) : static_cast<std::int16_t>(f.value);
-                }
+                sign_displacement(o.memory, d.fields);
                 o.read = loads;
                 o.written = stores;
             } else if (hand.space == registers) {
@@ -892,7 +911,103 @@ Detail Reader::detail(const std::uint8_t* code, std::size_t size, std::uint64_t 
         d.operands.clear();
         d.fields.clear();
     }
+}
+
+// The rules of the shape `d` was read from: the runtime's details of the same instruction with other numbers in it.
+std::unique_ptr<DetailShape> Reader::Impl::learn(const Detail& d, const std::uint8_t* code) {
+    const std::uint32_t learned = shape;
+    const std::uint32_t generation = tables->generation();
+    const std::size_t length = d.instruction.length;
+    const std::uint64_t unit = static_cast<std::uint64_t>(trans->getDefaultCodeSpace()->getWordSize());
+    using Bytes = std::array<std::uint8_t, Compiled::kBuffer>;
+    Bytes now{};
+    std::memcpy(now.data(), code, length);
+    std::vector<std::unique_ptr<Bytes>> bytes;
+    std::vector<DetailShape::Sample> samples;
+    Instruction ins;
+    const auto reads = [&](const Bytes& b, std::uint64_t address) {   // whether the tables read it from this shape
+        trans->forgetParses();
+        read(b.data(), b.size(), address, address, ins, Part::All);
+        if (shape == 0) read(b.data(), b.size(), address, address, ins, Part::All);   // (one made just now)
+        return shape == learned && tables->generation() == generation && ins.length == length;
+    };
+    const auto sample = [&](const Bytes& b, std::uint64_t address) {
+        if (!reads(b, address)) return false;
+        DetailShape::Sample s;
+        s.detail.instruction = ins;
+        look(b.data(), b.size(), address, address, s.detail);
+        bytes.push_back(std::make_unique<Bytes>(b));
+        s.code = bytes.back()->data();
+        samples.push_back(std::move(s));
+        return true;
+    };
+    const std::uint64_t address = d.instruction.address;
+    std::vector<std::size_t> free;   // the bytes that did not decide the shape
+    if (!sample(now, address)) return nullptr;
+    for (std::size_t i = 0; i < length; ++i) {
+        Bytes b = now;
+        b[i] = static_cast<std::uint8_t>(~now[i]);
+        bool same_shape = reads(b, address);
+        b[i] = now[i] == 1 ? 2 : 1;
+        same_shape = same_shape && reads(b, address);
+        if (same_shape) free.push_back(i);
+    }
+    const std::uint64_t away = address + 0x1230 * static_cast<std::uint64_t>(trans->getAlignment()) / unit;
+    sample(now, away);
+    std::size_t varied = 0;
+    const auto fill = [&](std::uint64_t where, auto&& value) {
+        Bytes b = now;
+        for (std::size_t k = 0; k < free.size(); ++k) b[free[k]] = static_cast<std::uint8_t>(value(k));
+        varied += sample(b, where) ? 1 : 0;
+    };
+    if (!free.empty()) {
+        fill(address, [](std::size_t) { return 0xFF; });
+        fill(address, [](std::size_t) { return 0x80; });
+        fill(away, [](std::size_t) { return 0x7F; });
+        fill(address, [](std::size_t k) { return 0x11 + 0x13 * k; });   // (each byte another: their order shows)
+        fill(away, [](std::size_t k) { return 0xF1 - 0x17 * k; });
+        fill(address, [](std::size_t) { return 0; });
+        if (varied < 4) return nullptr;
+    }
+    auto made = std::make_unique<DetailShape>();
+    return made->learn(samples) ? std::move(made) : nullptr;
+}
+
+Detail Reader::detail(const std::uint8_t* code, std::size_t size, std::uint64_t base, std::uint64_t address) const {
+    std::lock_guard hold(impl_->lock);
+    Impl& r = *impl_;
+    Detail d;
+    r.read(code, size, base, address, d.instruction, Part::All);
+    if (d.instruction.length == 0) return d;
+    if (r.shape != 0) {
+        constexpr std::size_t kMostDetails = 1u << 14;   // (a bound on memory: start again)
+        if (r.details_of != r.tables->generation() || r.details.size() >= kMostDetails) {
+            r.details.clear();
+            r.details_of = r.tables->generation();
+        }
+        const std::uint8_t* const here = code + (address - base) * static_cast<std::uint64_t>(r.trans->getDefaultCodeSpace()->getWordSize());
+        const std::uint32_t shape = r.shape;
+        Impl::Shaped& known = r.details[shape];
+        if (!known.learned && ++known.met >= 3) {   // (met a few times: worth reading some more)
+            std::unique_ptr<DetailShape> made = r.learn(d, here);
+            r.trans->forgetParses();
+            if (r.details_of == r.tables->generation()) {
+                known.learned = true;
+                known.shape = std::move(made);
+            }
+        }
+        if (known.shape != nullptr && known.shape->make(d, here)) return d;
+        d.operands.clear(), d.reads.clear(), d.writes.clear(), d.fields.clear();
+        Instruction again;   // (the bytes made current)
+        r.read(code, size, base, address, again, Part::All);
+    }
+    r.look(code, size, base, address, d);
     return d;
+}
+
+std::size_t Reader::details_read() const {
+    std::lock_guard hold(impl_->lock);
+    return impl_->detailed;
 }
 
 std::string Reader::register_name(std::uint64_t offset, unsigned size) const {

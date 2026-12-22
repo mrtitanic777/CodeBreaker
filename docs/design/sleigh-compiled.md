@@ -24,6 +24,9 @@ through virtual calls and streams (`printAssembly`), and for a branch or call ma
 A pattern that only asks whether a byte is zero is kept as that question, not as the byte: otherwise each displacement would make a
 shape of its own. The memory is bounded (131,072 shapes); when a bound is reached they are all forgotten and made again.
 
+`detail()` (operands, registers read and written, where the numbers sit) uses the shapes too: the runtime reads the first instruction of a
+shape or two, and the details of the next are those with its own numbers put in (`sleigh_detail.hh`).
+
 The first plan was a build step that wrote C++ from each `.sla`. The tables need no generated files and no check that they match the
 description, and they serve every processor, not only x86.
 

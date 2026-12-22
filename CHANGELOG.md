@@ -15,7 +15,11 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **The disassembler is faster than Zydis at turning x86 code into text** (2026-12-21): 1.6 to 1.8 times as fast on code it has not
   seen, 2.1 to 2.5 times on code it has ([speed](docs/development/speed.md)). Every processor's descriptions are read the new way.
 - **The x86 disassembler reads what Zydis reads** (2026-12-22): wrong registers, memory sizes, vector lengths and instruction lengths fixed,
-  and XOP, FMA4, TBM, LWP, AMX, AVX-VNNI-INT8/16, Key Locker and others added. APX and AVX10.2 are not there yet.
+  and XOP, FMA4, TBM, LWP, AMX, AVX-VNNI-INT8/16, Key Locker and others added.
+- **x86's newest instructions: APX, AVX10.2 and the newest AMX** (2026-12-22), read and, for APX, decompiled. Invalid x86 encodings that used
+  to be read as instructions are refused, `LOCK` where it cannot be among them.
+- **Decompiling takes 26 to 30% less CPU time, and scales with threads** (2026-12-22): 1.8 to 2.4 times as fast with six. Each start on a
+  64-bit x86 program takes about 0.05 s longer, for the larger instruction set.
 - **The gate, packaging, Linux build and SDK scripts work in the new repository** (`Tools/Scripts`).
 - **The SDK reads x86 again and installs its processor descriptions**: since the move, `cbsdk.dll` could not decompile, analyse or
   judge an x86 program.

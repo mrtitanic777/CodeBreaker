@@ -508,13 +508,24 @@ void PatternBlock::decode(Decoder &decoder)
   uint4 el = decoder.openElement(sla::ELEM_PAT_BLOCK);
   offset = decoder.readSignedInteger(sla::ATTRIB_OFF);
   nonzerosize = decoder.readSignedInteger(sla::ATTRIB_NONZERO);
+  // CodeBreaker: a description has many thousands of these, most of one to four words: each vector is made once, at its size
+  uintm masks[8],vals[8];
+  int4 held = 0;
   while(decoder.peekElement() != 0) {
     uint4 subel = decoder.openElement(sla::ELEM_MASK_WORD);
-    uintm mask = decoder.readUnsignedInteger(sla::ATTRIB_MASK);
-    uintm val = decoder.readUnsignedInteger(sla::ATTRIB_VAL);
-    maskvec.push_back(mask);
-    valvec.push_back(val);
+    masks[held] = decoder.readUnsignedInteger(sla::ATTRIB_MASK);
+    vals[held] = decoder.readUnsignedInteger(sla::ATTRIB_VAL);
     decoder.closeElement(subel);
+    held += 1;
+    if (held == 8) {
+      maskvec.insert(maskvec.end(),masks,masks+held);
+      valvec.insert(valvec.end(),vals,vals+held);
+      held = 0;
+    }
+  }
+  if (held != 0) {
+    maskvec.insert(maskvec.end(),masks,masks+held);
+    valvec.insert(valvec.end(),vals,vals+held);
   }
   normalize();
   decoder.closeElement(el);

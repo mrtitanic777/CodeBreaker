@@ -136,6 +136,48 @@ CB_TEST("decompile.sleigh_x86.invalid", [] {
     CB_CHECK_EQ(text(32, {0x2F}), std::string("DAS"));
 });
 
+// L16: what L14's EVEX and mask forms still read wrongly, each case as Zydis 5.0 reads it.
+CB_TEST("decompile.sleigh_x86.evex_fields", [] {
+    CB_CHECK_EQ(text(64, {0xC5, 0xED, 0x41, 0xCB}), std::string("KANDB K1, K2, K3"));   // a second source other than K0
+    CB_CHECK_EQ(text(32, {0xC5, 0xED, 0x41, 0xCB}), std::string("KANDB K1, K2, K3"));
+    CB_CHECK_EQ(text(64, {0x62, 0xF1, 0x7C, 0x38, 0x58, 0xC1}), std::string("VADDPS ZMM0, ZMM0, ZMM1"));
+    CB_CHECK_EQ(text(64, {0x62, 0xF1, 0x7C, 0x88, 0x58, 0xC1}), std::string());   // zeroing without a mask
+    CB_CHECK_EQ(text(64, {0x62, 0xF1, 0x7C, 0xC9, 0x11, 0x00}), std::string());   // zeroing in memory
+    CB_CHECK_EQ(text(64, {0x62, 0xF5, 0x7C, 0x08, 0x58, 0x40, 0x01}), std::string("VADDPH XMM0, XMM0, xmmword ptr [RAX + 0x10]"));   // the scales of an 8-bit displacement
+    CB_CHECK_EQ(text(64, {0x62, 0xF2, 0x7D, 0x48, 0x21, 0x40, 0x01}), std::string("VPMOVSXBD ZMM0, xmmword ptr [RAX + 0x10]"));
+    CB_CHECK_EQ(text(64, {0x62, 0xF1, 0x7E, 0x48, 0x2C, 0x40, 0x01}), std::string("VCVTTSS2SI EAX, dword ptr [RAX + 0x4]"));
+    CB_CHECK_EQ(text(64, {0x62, 0xF1, 0x7C, 0x48, 0x11, 0x00}), std::string("VMOVUPS zmmword ptr [RAX], ZMM0"));
+    CB_CHECK_EQ(text(32, {0xC4, 0xE3, 0x79, 0x69, 0xC2, 0x30}), std::string("VFMADDPD XMM0, XMM0, XMM2, XMM3"));
+    CB_CHECK_EQ(text(32, {0xF0, 0x0F, 0x28, 0xC1}), std::string());   // LOCK before what cannot be locked
+    CB_CHECK_EQ(text(64, {0xF0, 0x0F, 0x28, 0xC1}), std::string());
+});
+
+// L16: AVX10.2, and APX: the registers 16 to 31 (REX2 and EVEX), a third register for the result, the flags left alone, the conditional forms.
+CB_TEST("decompile.sleigh_x86.avx10_and_apx", [] {
+    CB_CHECK_EQ(text(64, {0x62, 0xF5, 0x7F, 0x08, 0x6D, 0xC1}), std::string("VCVTTSD2SIS EAX, XMM1"));
+    CB_CHECK_EQ(text(32, {0x62, 0xF5, 0xFF, 0x08, 0x6D, 0xC1}), std::string("VCVTTSD2SIS EAX, XMM1"));
+    CB_CHECK_EQ(text(64, {0x62, 0xF5, 0x7C, 0x48, 0x68, 0x01}), std::string("VCVTTPH2IBS ZMM0, zmmword ptr [RCX]"));
+    CB_CHECK_EQ(text(64, {0xD5, 0x10, 0x31, 0xC0}), std::string("XOR R16D,EAX"));
+    CB_CHECK_EQ(text(64, {0xD5, 0x08, 0x31, 0xC0}), std::string("XOR RAX,RAX"));
+    CB_CHECK_EQ(text(64, {0xD5, 0xC0, 0xAF, 0xC1}), std::string("IMUL R16D,ECX"));   // the 0F map
+    CB_CHECK_EQ(text(64, {0xD5, 0x19, 0x48, 0x89, 0xC1}), std::string());   // a REX after a REX2
+    CB_CHECK_EQ(text(64, {0xD5, 0x00, 0x0F, 0x01, 0xC1}), std::string());   // an 0F after one
+    CB_CHECK_EQ(text(64, {0xD5, 0x00, 0xA1, 0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11}), std::string("JMPABS 0x1122334455667788"));
+    CB_CHECK_EQ(text(64, {0xD5, 0x18, 0x50}), std::string("PUSHP R16"));
+    CB_CHECK_EQ(text(64, {0x62, 0xF4, 0x74, 0x18, 0x01, 0xC1}), std::string("ADD ECX, ECX, EAX"));
+    CB_CHECK_EQ(text(64, {0x62, 0xF4, 0x74, 0x1C, 0x01, 0xC1}), std::string("ADD{NF} ECX, ECX, EAX"));
+    CB_CHECK_EQ(text(64, {0x62, 0xF4, 0x74, 0x08, 0x01, 0xC1}), std::string());   // a third register named and not used
+    CB_CHECK_EQ(text(64, {0x62, 0xF4, 0x64, 0x0A, 0x39, 0xC1}), std::string("CCMPT {DFV=SF,OF} ECX, EAX"));
+    CB_CHECK_EQ(text(64, {0x62, 0xDC, 0x54, 0x00, 0xF7, 0xC1, 0x01, 0x02, 0x03, 0x04}), std::string("CTESTO {DFV=ZF,OF} R25D, 0x4030201"));
+    CB_CHECK_EQ(text(64, {0x62, 0xF4, 0x7C, 0x1C, 0x40, 0xC1}), std::string("CFCMOVO EAX, EAX, ECX"));
+    CB_CHECK_EQ(text(64, {0x62, 0xF4, 0x7F, 0x18, 0x42, 0xC1}), std::string("SETZUC CL"));
+    CB_CHECK_EQ(text(64, {0x62, 0xF4, 0xF4, 0x18, 0xFF, 0xF2}), std::string("PUSH2P RCX, RDX"));
+    CB_CHECK_EQ(text(64, {0x62, 0xF4, 0xFC, 0x18, 0x8F, 0xC1}), std::string("POP2P RAX, RCX"));
+    CB_CHECK_EQ(text(64, {0x62, 0xFA, 0x7C, 0x08, 0xF2, 0xC1}), std::string("ANDN EAX, EAX, R17D"));
+    CB_CHECK_EQ(text(32, {0xD5, 0x10, 0x31, 0xC0}), std::string("AAD 0x10"));   // 32-bit code has none of it
+    CB_CHECK_EQ(text(32, {0x62, 0xF4, 0x7C, 0x08, 0x01, 0xC1}), std::string());
+});
+
 CB_TEST("decompile.sleigh_x86.detail_fields", [] {
     // mov dword ptr [esp + 8], 0xdeadbeef: the displacement at 3 (1 byte), the immediate at 4 (4 bytes), as Capstone says
     sl::Detail d = detail(32, {0xC7, 0x44, 0x24, 0x08, 0xEF, 0xBE, 0xAD, 0xDE});

@@ -1,10 +1,14 @@
 // x86prof -- how fast the SLEIGH reader reads x86, and where its time goes (docs/development/speed.md). Built by x86prof.cmd.
-//   x86prof <bits> <mode> <file>...      bits 32|64 (PE files); mode at | text | length | dump (X86PROF_DUMP=<file>: every
+//   x86prof <bits> <mode> <file>...      bits 32|64 (PE files) or 16 (any file); mode at | text | length | detail | load (the description
+//                                        read and one instruction: what each program start pays) | dump (X86PROF_DUMP=<file>: every
 //                                        instruction as read, to compare two builds) | check (every instruction, and 3 million
 //                                        random ones, read from the tables and by the runtime alike); X86PROF_NOSAMPLE=1: time only
 // Reads the code sections of the files (up to 2 MB), walks them instruction by instruction with Reader::at() (or the part the mode
 // names), and while it runs a sampling thread suspends the worker every ~100 us and records its call stack (no administrator rights,
 // no kernel tracing). Prints instructions per second, then the functions with the most samples: exclusive (the leaf) and inclusive.
+#ifndef X86PROF_BASE
+#include "decompile/engine/sleigh_detail.hh"
+#endif
 #include "decompile/engine/sleigh_reader.hh"
 
 #include <windows.h>
@@ -35,6 +39,15 @@ std::vector<Chunk> code_of(const char* path, int bits, std::size_t& total, std::
     std::ifstream in(path, std::ios::binary);
     std::vector<std::uint8_t> f((std::istreambuf_iterator<char>(in)), {});
     std::vector<Chunk> out;
+    if (bits == 16) {   // (any file's bytes, 64 KB at a time from address 0: near jumps then wrap at both ends)
+        for (std::size_t from = 0; from < f.size() && total < limit; from += 0x10000) {
+            Chunk c;
+            c.bytes.assign(f.begin() + from, f.begin() + std::min<std::size_t>(from + 0x10000, f.size()));
+            total += c.bytes.size();
+            out.push_back(std::move(c));
+        }
+        return out;
+    }
     if (f.size() < 0x40 || f[0] != 'M' || f[1] != 'Z') return out;
     const std::uint32_t pe = *reinterpret_cast<const std::uint32_t*>(&f[0x3C]);
     if (pe + 0x18 > f.size() || std::memcmp(&f[pe], "PE\0\0", 4) != 0) return out;
@@ -134,7 +147,7 @@ std::string name_of(DWORD64 address, std::unordered_map<DWORD64, std::string>& c
 
 int main(int argc, char** argv) {
     if (argc < 4) {
-        std::fprintf(stderr, "x86prof <32|64> <at|text|length|none> <file>...\n");
+        std::fprintf(stderr, "x86prof <16|32|64> <at|text|length|detail|load|dump|check|dcheck> <file>...\n");
         return 2;
     }
     // (a busy machine's other work must not decide the numbers: this process and its thread before others)
@@ -148,9 +161,12 @@ int main(int argc, char** argv) {
         for (Chunk& c : code_of(argv[i], bits, total, 2u << 20)) chunks.push_back(std::move(c));
     const char* sla_dir = std::getenv("CB_SLA_DIR");
     const std::string languages = sla_dir ? std::string(sla_dir) + "/" : std::string(X86PROF_LANGUAGES);   // (x86prof.cmd: the checkout's)
-    const sl::Reader reader = bits == 64
-        ? sl::Reader(languages + "x86-64.sla", {{"longMode", 1}, {"bit64", 1}, {"addrsize", 2}, {"opsize", 1}})
-        : sl::Reader(languages + "x86.sla", {{"addrsize", 1}, {"opsize", 1}});
+    const auto made = [&] {
+        if (bits == 16) return sl::Reader(languages + "x86.sla", {{"addrsize", 0}, {"opsize", 0}});
+        return bits == 64 ? sl::Reader(languages + "x86-64.sla", {{"longMode", 1}, {"bit64", 1}, {"addrsize", 2}, {"opsize", 1}})
+                          : sl::Reader(languages + "x86.sla", {{"addrsize", 1}, {"opsize", 1}});
+    };
+    const sl::Reader reader = made();
 #ifdef X86PROF_BASE   // (HEAD's reader: at() reads all of an instruction)
     if (mode != "at" && mode != "dump") { std::fprintf(stderr, "the base reads mode at only\n"); return 2; }
 #define AT(code, size, base, address, into) into = reader.at(code, size, base, address)
@@ -161,6 +177,11 @@ int main(int argc, char** argv) {
 
     const bool warm_passes = std::getenv("X86PROF_WARM") != nullptr;
     auto walk = [&](std::size_t& count) {
+        if (mode == "load") {
+            static const std::uint8_t kReturn[] = {0xC3, 0x90};
+            for (int k = 0; k < 5; ++k, ++count) (void)made().at(kReturn, sizeof kReturn, 0x1000, 0x1000);
+            return;
+        }
 #ifndef X86PROF_BASE
         // (each pass reads cold: what the reader keeps of a pass before would make it a measure of remembering; X86PROF_WARM=1
         // keeps it, to measure answering from it)
@@ -170,6 +191,16 @@ int main(int argc, char** argv) {
             // (a copy per pass: a new buffer, so no parse is kept from the pass before -- cold, as Compare3 measures)
             const std::vector<std::uint8_t> copy = c.bytes;
             sl::Instruction i;
+#ifndef X86PROF_BASE
+            if (mode == "detail") {   // (each instruction from its own few bytes, as the Capstone API's provider asks)
+                for (std::size_t at = 0; at < copy.size();) {
+                    const sl::Detail d = reader.detail(copy.data() + at, std::min<std::size_t>(16, copy.size() - at), c.base + at, c.base + at);
+                    at += d.instruction.length ? d.instruction.length : 1;
+                    ++count;
+                }
+                continue;
+            }
+#endif
             for (std::size_t at = 0; at < copy.size();) {
                 AT(copy.data(), copy.size(), c.base, c.base + at, i);
                 at += i.length ? i.length : 1;
@@ -237,6 +268,37 @@ int main(int argc, char** argv) {
         std::printf("random bytes: %zu instructions, %zu of them none, %zu the tables did not know, %zu differ\n", n, unread, reader.asked_runtime() - files_asked, differ);
         return files_differ + differ != 0;
     }
+#ifndef X86PROF_BASE
+    if (mode == "dcheck") {   // details made from kept ones against the runtime's: the files' instructions, each also with other numbers in it
+        std::size_t n = 0, differ = 0;
+        std::mt19937_64 random(1);
+        const auto check = [&](const std::uint8_t* code, std::size_t size, std::uint64_t address) {
+            reader.use_tables(true);
+            const sl::Detail a = reader.detail(code, size, address, address);
+            reader.use_tables(false);
+            const sl::Detail b = reader.detail(code, size, address, address);
+            ++n;
+            if (!sl::same(a, b) && ++differ <= 20) {
+                for (std::size_t k = 0; k < b.instruction.length; ++k) std::printf(" %02x", code[k]);
+                std::printf(" %s %s\n", b.instruction.mnemonic.c_str(), b.instruction.operands.c_str());
+            }
+            return b.instruction.length;
+        };
+        for (const Chunk& c : chunks)
+            for (std::size_t at = 0; at + 16 <= c.bytes.size();) {
+                std::uint8_t code[16];
+                std::memcpy(code, &c.bytes[at], 16);
+                const std::size_t length = check(code, 16, c.base + at);
+                if (length > 1) {
+                    for (std::size_t k = 1 + random() % (length - 1); k < length; ++k) code[k] = static_cast<std::uint8_t>(random() >> 9);
+                    check(code, 16, c.base + at);
+                }
+                at += length ? length : 1;
+            }
+        std::printf("%zu details compared, %zu of them read by the runtime (or learned from it), %zu differ\n", n, reader.details_read() - n, differ);
+        return differ != 0;
+    }
+#endif
     std::size_t warm = 0;
     walk(warm);
 

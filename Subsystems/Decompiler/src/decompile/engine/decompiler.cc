@@ -91,6 +91,8 @@
 #include <unistd.h>
 #endif
 
+#include "decompile/engine/small_blocks.hh"
+
 // ---- The governor: one function may not take the machine down -------------------------------
 // A wrong function start (the middle of an instruction, data that decodes) sends the analysis
 // through "flow" that never ends, and its data structures grow with the square of what it saw:
@@ -159,22 +161,47 @@ void fail_and_exit(const char* why, int code, const Slot* s) {
 }
 }  // namespace governor
 
+namespace governor {
+// (each thread counts what it takes and gives back, and tells the account every 64 KB: one count that every thread changed at every
+// allocation held them all up)
+thread_local long long untold = 0;
+void tell() {
+  const long long n = untold;
+  untold = 0;
+  const long long now = held.fetch_add(n, std::memory_order_relaxed) + n;
+  if (my_slot) my_slot->held.fetch_add(n, std::memory_order_relaxed);
+  if (n > 0 && budget && now > budget) fail_and_exit("over the memory budget (CB_MEMORY_MB)", 3, my_slot);
+}
+inline void count(long long n) {
+  untold += n;
+  if (untold > 65536 || untold < -65536) tell();
+}
+}  // namespace governor
+
 void* operator new(std::size_t n) {
-  if (governor::budget && governor::held.load(std::memory_order_relaxed) + (long long)n > governor::budget)
-    governor::fail_and_exit("over the memory budget (CB_MEMORY_MB)", 3, governor::my_slot);
+  if (n <= small_blocks::kLargest) {
+    if (void* const p = small_blocks::take(n)) {
+      governor::count((long long)small_blocks::rounded(n));
+      return p;
+    }
+  }
+  governor::count((long long)n);
   void* p = std::malloc(n + 16);
-  if (!p) throw std::bad_alloc();
+  if (!p) {
+    governor::count(-(long long)n);
+    throw std::bad_alloc();
+  }
   *(std::size_t*)p = n;
-  governor::held.fetch_add((long long)n, std::memory_order_relaxed);
-  if (governor::my_slot) governor::my_slot->held.fetch_add((long long)n, std::memory_order_relaxed);
   return (char*)p + 16;
 }
 void operator delete(void* p) noexcept {
   if (!p) return;
+  if (small_blocks::holds(p)) {
+    governor::count(-(long long)small_blocks::give(p));
+    return;
+  }
   char* q = (char*)p - 16;
-  const long long n = (long long)*(std::size_t*)q;
-  governor::held.fetch_sub(n, std::memory_order_relaxed);
-  if (governor::my_slot) governor::my_slot->held.fetch_sub(n, std::memory_order_relaxed);
+  governor::count(-(long long)*(std::size_t*)q);
   std::free(q);
 }
 void operator delete(void* p, std::size_t) noexcept { operator delete(p); }
@@ -198,7 +225,7 @@ long long process_bytes() {
 // cleanly, whether it must. A function past three quarters of the memory budget -- what the
 // process held when it began, and then some -- or past CB_MAX_STEPS rule tests fails there, like
 // any analysis error: its memory freed, and the next function goes on in the same process.
-long long base_bytes = 0;                // what the process held when the function began (one thread)
+long long base_bytes = 0;                // what the account held when the function began (one thread)
 long long soft_bytes = 0;
 unsigned long long max_steps = 0;
 thread_local char soft_why[200];
@@ -210,7 +237,7 @@ const char* over_budget() {
     return soft_why;
   }
   if (threads == 1) {
-    long long now = process_bytes();
+    long long now = held.load();         // (not the process's: the small blocks keep what an earlier function gave back)
     if (soft_bytes && now - base_bytes > soft_bytes) {
       std::snprintf(soft_why, sizeof(soft_why), "over the analysis budget (%lld MB) in %s / %s",
                     (now - base_bytes) >> 20, ghidra::cb_action, ghidra::cb_rule);
@@ -227,8 +254,8 @@ const char* over_budget() {
   }
   long long own = s->held.load() - s->base_held.load();
   bool stop = soft_bytes && own > soft_bytes;
-  if (!stop && soft_bytes && process_bytes() > soft_bytes) {
-    // the process is past three quarters of its budget: the function holding the most stops
+  if (!stop && soft_bytes && held.load() > soft_bytes) {
+    // the account is past three quarters of its budget: the function holding the most stops
     stop = true;
     for (int i = 0, n = nslots.load(); i < n; ++i)
       if (&slots[i] != s && slots[i].started_ms.load() && slots[i].held.load() - slots[i].base_held.load() > own)
@@ -254,7 +281,7 @@ void claim_slot() {
 
 void begin_function() {
   ghidra::cb_steps = 0;
-  if (threads == 1) base_bytes = process_bytes();
+  if (threads == 1) base_bytes = held.load();
   if (Slot* s = my_slot) {
     s->base_held = s->held.load();
     s->started_ms = now_ms();
@@ -1152,7 +1179,71 @@ std::string jsonText(const std::string& s) {
   return out + "\"";
 }
 
-std::string l2Type(Datatype* t, bool flat, int depth = 0) {
+// The four-byte pointers of 16-bit code that are 32-bit offsets into the data segment, not a segment and an offset: a function whose
+// instructions address memory with 32-bit registers has them (Windows 95's USER: `mov eax, [bp+8] / mov ax, [eax+54h]`, its window
+// structures past 64 KB of its data segment). In such a function every four-byte pointer is one, but those whose value goes through a
+// segment: a SEGMENTOP's halves, the address of a load or store its instruction makes with 16-bit registers.
+// The variable a value belongs to (none before the core has merged them: it throws).
+const HighVariable* highOf(const Varnode* v) {
+  try { return v != nullptr ? v->getHigh() : nullptr; } catch (LowlevelError&) { return nullptr; }
+}
+
+class Near32 {
+public:
+  Near32(Architecture& m, Funcdata* fd, bool flat) {
+    if (flat) return;
+    std::vector<const Varnode*> segmented;
+    for (auto it = fd->beginOpAlive(); it != fd->endOpAlive(); ++it) {
+      const PcodeOp* op = *it;
+      if (op->code() == CPUI_LOAD || op->code() == CPUI_STORE) {
+        if (addressed32(m, op->getAddr())) any_ = true;
+        else if (op->getIn(1)->getSize() == 4) segmented.push_back(op->getIn(1));
+      } else if (op->code() == CPUI_SEGMENTOP) {
+        if (op->getOut() != nullptr) segmented.push_back(op->getOut());
+        for (int i = 1; i < op->numInput(); ++i)
+          if (op->getIn(i)->isWritten() && op->getIn(i)->getDef()->code() == CPUI_SUBPIECE) segmented.push_back(op->getIn(i)->getDef()->getIn(0));
+      }
+    }
+    if (!any_) return;
+    std::set<const Varnode*> seen;
+    while (!segmented.empty()) {
+      const Varnode* v = segmented.back();
+      segmented.pop_back();
+      if (v->getSize() != 4 || v->isConstant() || v->isAnnotation() || !seen.insert(v).second) continue;
+      if (const HighVariable* h = highOf(v); h != nullptr && segmented_.insert(h).second)
+        for (int i = 0; i < h->numInstances(); ++i) segmented.push_back(h->getInstance(i));
+      if (!v->isWritten()) continue;
+      const PcodeOp* def = v->getDef();
+      switch (def->code()) {
+      case CPUI_COPY: case CPUI_CAST: case CPUI_INDIRECT: case CPUI_PTRADD: case CPUI_PTRSUB: case CPUI_INT_ADD:
+        segmented.push_back(def->getIn(0));
+        break;
+      case CPUI_MULTIEQUAL:
+        for (int i = 0; i < def->numInput(); ++i) segmented.push_back(def->getIn(i));
+        break;
+      default: break;
+      }
+    }
+  }
+  bool any() const { return any_; }
+  bool is(const HighVariable* h) const { return any_ && (h == nullptr || segmented_.count(h) == 0); }
+private:
+  // Does the instruction there address memory with 32-bit registers (an address-size prefix, in 16-bit code)?
+  static bool addressed32(Architecture& m, const Address& a) {
+    if (a.isInvalid() || a.getSpace()->getType() != IPTR_PROCESSOR) return false;
+    uint1 b[8] = {};
+    try { m.loader->loadFill(b, 8, a); } catch (LowlevelError&) { return false; }
+    for (uint1 c : b) {
+      if (c == 0x67) return true;
+      if (c != 0x66 && c != 0x26 && c != 0x2e && c != 0x36 && c != 0x3e && c != 0x64 && c != 0x65 && c != 0xf0 && c != 0xf2 && c != 0xf3) return false;
+    }
+    return false;
+  }
+  bool any_ = false;
+  std::set<const HighVariable*> segmented_;
+};
+
+std::string l2Type(Datatype* t, bool flat, int depth = 0, bool near32 = false) {
   if (t == nullptr || depth > 32) return "{\"kind\":\"class\",\"name\":\"undefined\"}";
   int n = (int)t->getSize();
   switch (t->getMetatype()) {
@@ -1170,12 +1261,12 @@ std::string l2Type(Datatype* t, bool flat, int depth = 0) {
   }
   case TYPE_PTR: {
     Datatype* to = ((TypePointer*)t)->getPtrTo();
-    std::string space = flat ? "flat" : n == 4 ? "far" : "near";
+    std::string space = flat ? "flat" : n == 4 ? (near32 ? "near32" : "far") : "near";
     if (to != nullptr && to->getMetatype() == TYPE_CODE)
-      return "{\"kind\":\"fnptr\",\"space\":\"" + space + "\",\"fn\":{\"kind\":\"fn\",\"conv\":\"cdecl\","
+      return "{\"kind\":\"fnptr\",\"space\":\"" + (space == "near32" ? "far" : space) + "\",\"fn\":{\"kind\":\"fn\",\"conv\":\"cdecl\","
              "\"params\":[],\"result\":{\"at\":\"none\"}}}";
     std::string seg = (!flat && n == 2) ? ",\"seg\":\"ds\"" : "";
-    return "{\"kind\":\"ptr\",\"space\":\"" + space + "\"" + seg + ",\"to\":" + l2Type(to, flat, depth + 1) + "}";
+    return "{\"kind\":\"ptr\",\"space\":\"" + space + "\"" + seg + ",\"to\":" + l2Type(to, flat, depth + 1, near32) + "}";
   }
   case TYPE_ARRAY: {
     TypeArray* a = (TypeArray*)t;
@@ -1211,6 +1302,23 @@ std::string l2Type(Datatype* t, bool flat, int depth = 0) {
   return "{\"kind\":\"class\",\"name\":" + jsonText(name) + "}";
 }
 
+// The variable a name of the function's own is, where its code has one (nullptr where not).
+const HighVariable* symbolHigh(Funcdata* fd, const Symbol* s) {
+  for (auto it = fd->beginLoc(); it != fd->endLoc(); ++it) {
+    const Varnode* v = *it;
+    if (v->isAnnotation() || v->isConstant()) continue;
+    const HighVariable* h = highOf(v);
+    if (h != nullptr && h->getSymbol() == s) return h;
+  }
+  return nullptr;
+}
+const HighVariable* parameterHigh(Funcdata* fd, int i) {
+  ProtoParameter* q = fd->getFuncProto().getParam(i);
+  if (q == nullptr || q->getType() == nullptr || q->getType()->getMetatype() != TYPE_PTR || q->getType()->getSize() != 4) return nullptr;
+  const SymbolEntry* e = fd->getScopeLocal()->queryContainer(q->getAddress(), q->getSize(), Address());
+  return e != nullptr && e->getSymbol() != nullptr ? symbolHigh(fd, e->getSymbol()) : nullptr;
+}
+
 std::string l2Location(Architecture& m, const Address& a, int size) {
   if (a.isInvalid()) return "\"none\"";
   AddrSpace* sp = a.getSpace();
@@ -1230,7 +1338,7 @@ std::string l2Location(Architecture& m, const Address& a, int size) {
   return "\"none\"";
 }
 
-std::string l2Function(Architecture& m, Funcdata* fd, bool flat) {
+std::string l2Function(Architecture& m, Funcdata* fd, bool flat, const Near32& near32) {
   const FuncProto& p = fd->getFuncProto();
   std::string model = p.getModelName();
   std::string conv = model.find("cdecl") != std::string::npos ? "cdecl"
@@ -1246,14 +1354,14 @@ std::string l2Function(Architecture& m, Funcdata* fd, bool flat) {
   for (int i = 0; i < p.numParams(); ++i) {
     ProtoParameter* q = p.getParam(i);
     if (!params.empty()) params += ",";
-    params += "{\"name\":" + jsonText(q->getName()) + ",\"type\":" + l2Type(q->getType(), flat) +
+    params += "{\"name\":" + jsonText(q->getName()) + ",\"type\":" + l2Type(q->getType(), flat, 0, near32.is(parameterHigh(fd, i))) +
               ",\"at\":" + l2Location(m, q->getAddress(), q->getType() ? (int)q->getType()->getSize() : 0) + "}";
   }
   ProtoParameter* o = p.getOutput();
   Datatype* ot = o ? o->getType() : nullptr;
   std::string result = (ot == nullptr || ot->getMetatype() == TYPE_VOID)
       ? "{\"at\":\"none\"}"
-      : "{\"type\":" + l2Type(ot, flat) + ",\"at\":" + l2Location(m, o->getAddress(), (int)ot->getSize()) + "}";
+      : "{\"type\":" + l2Type(ot, flat, 0, near32.any()) + ",\"at\":" + l2Location(m, o->getAddress(), (int)ot->getSize()) + "}";
   std::string fn = "{\"kind\":\"fn\",\"conv\":\"" + conv + "\",\"distance\":\"" + distance + "\",\"pops\":" + pops +
                    ",\"params\":[" + params + "],\"result\":" + result + ",\"variadic\":" +
                    (p.isDotdotdot() ? "true" : "false") + "}";
@@ -1301,6 +1409,7 @@ class PrintL2 : public PrintC {
   std::vector<std::unique_ptr<Tree>> done_;         // expressions completed since the last take()
   std::vector<std::vector<Item>> lists_;            // statement lists being built, innermost last
   bool flat_;
+  const Near32* near32_;                            // which of its four-byte pointers are 32-bit offsets
   int unsupported_ = 0;
   Tree* cast_ = nullptr;                            // the cast operator placed last, waiting for its type
 
@@ -1321,7 +1430,7 @@ class PrintL2 : public PrintC {
   }
 
  public:
-  explicit PrintL2(Architecture* g, bool flat) : PrintC(g), flat_(flat) {
+  explicit PrintL2(Architecture* g, bool flat, const Near32& near32) : PrintC(g), flat_(flat), near32_(&near32) {
     delete emit;                                              // (unbuffered: no line is ever ended, and the
     emit = new EmitNoMarkup();                                //  pretty printer's token buffer would fill)
     setOutputStream(&sink_);
@@ -1397,7 +1506,7 @@ class PrintL2 : public PrintC {
   }
 
   // ------------------------------------------------------------------------------- expressions
-  std::string type(const Datatype* t) { return l2Type(const_cast<Datatype*>(t), flat_); }
+  std::string type(const Datatype* t, const HighVariable* h = nullptr) { return l2Type(const_cast<Datatype*>(t), flat_, 0, near32_->is(h)); }
   std::string unsupported(const std::string& kind, const std::string& raw) {
     ++unsupported_;
     return "{\"node\":\"Unsupported\",\"kind\":" + jsonText(kind) + ",\"raw\":" + jsonText(raw) + "}";
@@ -1415,7 +1524,7 @@ class PrintL2 : public PrintC {
   }
   std::string lit(const Tree& t) {
     const Varnode* vn = t.vn;
-    std::string ty = (vn != nullptr) ? ",\"type\":" + type(readType(vn, t.op)) : "";
+    std::string ty = (vn != nullptr) ? ",\"type\":" + type(readType(vn, t.op), highOf(vn)) : "";
     // and PrintC's spelling of it (base, a U suffix, a character escape), which the C back end prints
     if (!t.name.empty() && t.name[0] != '"') ty += ",\"text\":" + jsonText(t.name);
     if (!t.name.empty() && t.name[0] == '"')         // a string: its C text, quotes taken off
@@ -1445,7 +1554,7 @@ class PrintL2 : public PrintC {
       Symbol* s = (vn != nullptr && vn->getHigh() != nullptr) ? vn->getHigh()->getSymbol() : nullptr;
       if (s != nullptr && s->getCategory() == Symbol::function_parameter) kind = "param";
       else if (s != nullptr && s->getScope() != nullptr && s->getScope()->isGlobal()) kind = "global";
-      std::string ty = (vn != nullptr && vn->getHigh() != nullptr) ? ",\"type\":" + type(vn->getHigh()->getType()) : "";
+      std::string ty = (vn != nullptr && vn->getHigh() != nullptr) ? ",\"type\":" + type(vn->getHigh()->getType(), vn->getHigh()) : "";
       return "{\"node\":\"Name\"" + ty + ",\"sym\":" + sym(kind, t.name) + "}";
     }
     case functoken:
@@ -1497,7 +1606,7 @@ class PrintL2 : public PrintC {
   }
   std::string optype(const Tree& t) {
     const Varnode* out = (t.op != nullptr) ? t.op->getOut() : nullptr;
-    return (out != nullptr && out->getHigh() != nullptr) ? ",\"type\":" + type(out->getHighTypeDefFacing()) : "";
+    return (out != nullptr && out->getHigh() != nullptr) ? ",\"type\":" + type(out->getHighTypeDefFacing(), out->getHigh()) : "";
   }
   std::string expr(const Tree& t, const OpToken* parent = nullptr) {
     if (t.tok == nullptr) return leaf(t);
@@ -1549,7 +1658,7 @@ class PrintL2 : public PrintC {
               ((to->getMetatype() == TYPE_FLOAT && number(from)) || (from->getMetatype() == TYPE_FLOAT && number(to))))
             conv = ",\"conv\":\"bitcast\"";
         }
-        return "{\"node\":\"Cast\"" + conv + ",\"type\":" + type(t.ct ? t.ct : t.op->getOut()->getHighTypeDefFacing()) +
+        return "{\"node\":\"Cast\"" + conv + ",\"type\":" + type(t.ct ? t.ct : t.op->getOut()->getHighTypeDefFacing(), t.op != nullptr && t.op->getOut() != nullptr ? highOf(t.op->getOut()) : nullptr) +
                ",\"x\":" + expr(*t.kids.back(), &k) + "}";                 // a cast: (type) x
       }
       break;
@@ -1982,7 +2091,7 @@ class PrintL2 : public PrintC {
         if (me != nullptr) at = ",\"at\":" + l2Location(*glb, me->getAddr(), me->getSize());   // (a dynamic entry has no storage of its own)
       }
       locals += (locals.empty() ? "" : ",") + ("{\"node\":\"Local\",\"sym\":" + sym("local", s->getDisplayName()) +
-                ",\"type\":" + type(s->getType()) + at + "}");
+                ",\"type\":" + type(s->getType(), symbolHigh(fd, s)) + at + "}");
     }
     std::string stmts = array(lists_.back());
     lists_.clear();
@@ -1994,17 +2103,18 @@ class PrintL2 : public PrintC {
 
 // The function as L2: its declaration (l2Function), its parameters and its body.
 std::string l2Document(Architecture& m, Funcdata* fd, bool flat, int* unsupported) {
-  std::string decl = l2Function(m, fd, flat);
+  const Near32 near32(m, fd, flat);
+  std::string decl = l2Function(m, fd, flat, near32);
   std::string params;
   const FuncProto& p = fd->getFuncProto();
   for (int i = 0; i < p.numParams(); ++i) {
     ProtoParameter* q = p.getParam(i);
     params += (params.empty() ? "" : ",") + ("{\"node\":\"Param\",\"sym\":{\"kind\":\"param\",\"name\":" +
-              jsonText(q->getName()) + "},\"type\":" + l2Type(q->getType(), flat) + "}");
+              jsonText(q->getName()) + "},\"type\":" + l2Type(q->getType(), flat, 0, near32.is(parameterHigh(fd, i))) + "}");
   }
   std::string body, comments;
   try {
-    PrintL2 l2(&m, flat);
+    PrintL2 l2(&m, flat, near32);
     body = l2.body(fd);
     if (unsupported) *unsupported = l2.unsupported();
     for (const std::string& c : l2.header()) comments += (comments.empty() ? "" : ",") + c;
@@ -2828,6 +2938,8 @@ int main(int argc, char** argv) {
   if (governor::threads == 1) {
     // One thread: each function's marker is written before it is analysed, so a process that
     // dies on a function shows which (codebreaker/decompile/decompiler.py: _run_resuming)
+    // (The marker's std::endl writes it out; the text after it waits for the function's end.)
+    std::setvbuf(stdout, nullptr, _IOFBF, 1 << 16);
     governor::claim_slot();
     try {
       Analysis a;

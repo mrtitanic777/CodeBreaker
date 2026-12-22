@@ -2,7 +2,7 @@
 #### RAO-INT instructions
 ####
 
-:AADD m32,Reg32  is vexMode=0 & rexprefix=0 & $(PRE_NO) & byte=0x0F; byte=0x38; byte=0xFC; Reg32 ... & m32  {
+:AADD m32,Reg32  is vexMode=0 & rexWprefix=0 & $(PRE_NO) & byte=0x0F; byte=0x38; byte=0xFC; Reg32 ... & m32  {
 	m32 =  m32 + Reg32;
 }
 

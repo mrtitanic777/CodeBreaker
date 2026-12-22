@@ -12,7 +12,7 @@ licensing, the record of how its SLEIGH descriptions were checked, and rebasing 
 |---|---|
 | Where is it from? | Ghidra's decompiler core, Apache License 2.0, vendored as source |
 | What base? | Core: master `f0774b72f2` (2026-09-01), 12.2-DEV. Language files: release 12.1.3 |
-| What did we change? | 24 changes to the core (C1 to C24) and 15 to the language files (L1 to L15) |
+| What did we change? | 26 changes to the core (C1 to C26) and 16 to the language files (L1 to L16) |
 | How are they marked? | A `CodeBreaker:` comment at the place in the source, plus an entry on this page |
 | Can IDs change? | No. Change IDs (`C1`, `L5`) are cited from the code and stay stable |
 
@@ -87,6 +87,8 @@ All files are in `Subsystems/Decompiler/src/decompile/engine/core/cpp`. Symbol n
 | C22 | `ZEXT(PTRSUB(sp,#c1)) + #c2` folds; the alias checker follows the stack pointer through ZEXT and SUBPIECE |
 | C23 | A bad instruction instead of an access violation when an operand has no address space (upstream bug) |
 | C24 | The SLEIGH compiler rejects a subtable used as a value that exports nothing (candidate for upstream) |
+| C25 | Up to 48 operands per constructor (20 upstream) |
+| C26 | A compiled description is read a little faster |
 
 ### C1 to C12: safety, 16-bit code and threads
 
@@ -287,6 +289,13 @@ corpus's, from [Decompiler](decompiler.md), "Structuring and gotos".
   the parser threw "SLEIGH parser out of state space", so every PowerPC description except the `xenonexact` one read none of them,
   in the disassembler and in the decompiler alike (found 2026-12-17, comparing the PowerPC disassembler with Capstone).
 
+**C26: A compiled description is read a little faster**
+
+- **Files:** `marshal.cc`, `marshal.hh` (`PackedDecode::attributeAt`, `skipAttributesInChunk`), `slghpattern.cc` (`PatternBlock::decode`).
+- **What:** an attribute asked for by its id is looked for first after the last one read, where it mostly is; attributes are skipped on
+  plain pointers; a pattern's words are allocated once.
+- **Why:** each start of the decompiler reads the description. About 5 to 10% less time (2026-12-22).
+
 ### Unnumbered changes
 
 Marked `CodeBreaker` in the source, but not in the old table.
@@ -323,6 +332,7 @@ languages added or fixed since were committed without IDs: the `*exact` variants
 | L13 | 15 x86 decoding fixes found against Capstone: prefixes, `MOV Sreg`, prefetch, invalid forms, 64-bit mode checks, broadcast, BND/NOTRACK |
 | L14 | x86 decoding fixes found against Zydis: operands, vector lengths, prefixes, reserved fields, the 15-byte limit |
 | L15 | The x86 instruction sets that were missing: XOP, FMA4, TBM, LWP, AMX, AVX-VNNI-INT8/16, Key Locker and others |
+| L16 | APX, AVX10.2 and the newest AMX; EVEX fields, displacement scales and LOCK read as the processor does |
 
 ### L1 to L6: x86 and PowerPC basics
 
@@ -493,8 +503,7 @@ languages added or fixed since were committed without IDs: the `*exact` variants
   - `RDSSPD` and `RDSSPQ` instead of `NOP`; byte registers under a `67` prefix (`67 43 B6 A5` was refused).
   - FMA, 256-bit VAES and VPCLMULQDQ, `CLFLUSHOPT` and SGX in 32-bit code. Six x87 aliases (`DC D0`, `DC D8`, `DE D0`, `DD C8`, `DF C8`, `DF D0`/`D8`).
   - An x86 instruction longer than 15 bytes is none.
-- **Left:** about 3,000 of the generated encodings that Zydis and Capstone refuse are still read, most of them EVEX.b on an instruction
-  that has no rounding.
+- **Left:** nothing that L16 did not settle.
 
 **L15: the x86 instruction sets that were missing**
 
@@ -503,7 +512,32 @@ languages added or fixed since were committed without IDs: the `*exact` variants
   SHA512, SM3 and SM4; Key Locker; TDX, `XSUSLDTRK`/`XRESLDTRK`, `MCOMMIT`, `RDPRU`, `INVLPGB`/`TLBSYNC`, `PCOMMIT`; AVX512_4FMAPS and 4VNNIW.
 - **P-code:** TBM and `BEXTR` are written out. The vector, tile and key operations are calls of a named operation on their operands, as
   the rest of this description does for AVX; an AMX tile is an opaque 64-byte register.
-- **Left:** APX (REX2 and EVEX map 4), AVX10.2, the AMX sets after FP16 and complex, and Knights Corner's forms.
+- **Left:** Knights Corner's forms (a processor no longer made, whose encodings overlap others').
+
+**L16: APX, AVX10.2 and the newest AMX; what EVEX still read wrongly**
+
+- **Files:** `src/x86/avx10.sinc`, `apx.sinc` and `map1.sinc` (new); `ia.sinc`, `avx512.sinc`, `avx512_manual.sinc` and most others; `x86.sla`, `x86-64.sla`.
+- **How found:** L14's sweep, with REX2, EVEX maps 4 and 7 and random payloads added, and the operands compared too: registers, memory,
+  displacements, immediates (2026-12-22; 721,300 encodings Zydis reads in 64-bit code, 549,164 in 32-bit code).
+- **New:**
+  - APX: registers R16 to R31, by REX2 and by EVEX; the third register (NDD) and flags left alone (`{NF}` after the name); `CCMPcc`,
+    `CTESTcc`, `CFCMOVcc`, `SETZUcc`, `IMULZU`, `PUSH2`/`POP2`, `PUSHP`/`POPP`, `JMPABS`; the BMI, `CMPccXADD`, mask and tile moves in EVEX.
+  - AVX10.2 (FP8, saturating conversions, `VMINMAX`, `VCOMX`, VNNI in EVEX and others), SM4 in EVEX, `MOVRS`, AMX-AVX512, AMX-MOVRS and ACE.
+  - The instructions after an `0F` byte are in `map1.sinc`, which `x86.slaspec` includes twice: with that byte, and for REX2, whose M0
+    bit stands for it.
+- **Fixed:**
+  - 19 mask instructions (`KANDB` and its like) refused every second source but K0: L14's own mistake.
+  - 299 forms scaled an EVEX 8-bit displacement by the wrong size.
+  - EVEX.b where there is no rounding or broadcast, zeroing without a mask or in memory, register numbers that do not exist, and LOCK
+    before an instruction that cannot be locked are refused.
+  - In 32-bit code: the fourth register of FMA4 and the VEX blends, quadword-indexed scatters, W ignored where the processor ignores it.
+  - `LZCNT` with one register as source and result took CF from the result.
+- **Result:** what Zydis reads and this does not: Knights Corner's forms, register forms of reserved NOPs and prefetches, and prefixes on
+  `PCOMMIT` and `RDPRU` that only Zydis takes. Generated encodings read that Zydis and Capstone refuse, reserved NOPs aside: 16- and
+  32-bit 3,016 to 850 (548 of them `MOV` with the 386's and 486's test registers, on purpose), 64-bit 2,378 to 282 (mostly forms whose
+  result register is also a source, which the processor refuses).
+- **P-code:** APX's is written out. Each form with an older self was run beside it on random registers, flags and memory: 610,203 runs of
+  149 forms, all alike. AVX10.2 and the tiles are calls of a named operation, as in L15.
 
 ### Left on purpose in the x86 description
 

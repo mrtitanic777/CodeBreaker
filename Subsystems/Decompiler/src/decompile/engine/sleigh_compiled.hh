@@ -34,6 +34,7 @@ public:
         std::uint8_t flow = 0;
         bool has_target = false;
         std::uint64_t target = 0;
+        std::uint32_t shape = 0;   // the shape it was read from (0: none, or one made just now)
         char text[kText];
     };
     enum class Part : std::uint8_t { Length, Text, All };
@@ -50,6 +51,8 @@ public:
     // (it keeps shapes: one caller at a time)
     Answer read(const std::uint8_t* code, const std::uint32_t* context, std::uint64_t address, Part part, Result& out);
     void forget_shapes();
+    // Counts the times the shapes were forgotten: a shape's number means another one after that.
+    std::uint32_t generation() const;
 
 private:
     struct Tables;

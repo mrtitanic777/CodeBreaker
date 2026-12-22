@@ -612,6 +612,39 @@ uint8 PackedDecode::readInteger(int4 len)
   return res;
 }
 
+/// (CodeBreaker) Attributes are mostly read in the order they were written, so the one asked for is the one after the last.
+/// \param pos is the position to look at
+/// \param id is the id of the attribute
+/// \return \b true if that attribute starts there
+bool PackedDecode::attributeAt(const Position &pos,uint4 id)
+
+{
+  const uint1 header1 = *pos.current;
+  if ((header1 & HEADER_MASK) != ATTRIBUTE || pos.end - pos.current < 2) return false;
+  uint4 found = header1 & ELEMENTID_MASK;
+  if ((header1 & HEADEREXTEND_MASK) != 0)
+    found = (found << RAWDATA_BITSPERBYTE) | (pos.current[1] & RAWDATA_MASK);
+  return found == id;
+}
+
+/// (CodeBreaker) What skipAttribute() does, on plain pointers: it stops at the first header that is no attribute's, at a string,
+/// or near the end of the byte array, and skipAttribute() takes it from there.
+void PackedDecode::skipAttributesInChunk(void)
+
+{
+  const int4 longest = 3 + PackedFormat::LENGTHCODE_MASK;	// Header, extended id, type, and the longest number
+  uint1 *ptr = curPos.current;
+  while(curPos.end - ptr > longest && (*ptr & HEADER_MASK) == ATTRIBUTE) {
+    uint1 *type = ptr + (((*ptr & HEADEREXTEND_MASK) != 0) ? 2 : 1);
+    const uint1 attribType = *type >> TYPECODE_SHIFT;
+    if (attribType == TYPECODE_STRING) break;
+    ptr = type + 1;
+    if (attribType != TYPECODE_BOOLEAN && attribType != TYPECODE_SPECIALSPACE)
+      ptr += readLengthCode(*type);
+  }
+  curPos.current = ptr;
+}
+
 /// The \e current position is reset to the start of the current open element. Attributes are scanned
 /// and skipped until the attribute matching the given id is found.  The \e current position is set to the
 /// start of the matching attribute, in preparation for one of the read*() methods.
@@ -620,6 +653,10 @@ uint8 PackedDecode::readInteger(int4 len)
 void PackedDecode::findMatchingAttribute(const AttributeId &attribId)
 
 {
+  if (attributeAt(aheadPos,attribId.getId())) {
+    curPos = aheadPos;
+    return;
+  }
   curPos = startPos;
   for(;;) {
     uint1 header1 = getByte(curPos);
@@ -744,9 +781,12 @@ uint4 PackedDecode::openElement(void)
   }
   startPos = endPos;
   curPos = endPos;
+  aheadPos = endPos;
+  skipAttributesInChunk();
   header1 = getByte(curPos);
   while((header1 & HEADER_MASK) == ATTRIBUTE) {
     skipAttribute();
+    skipAttributesInChunk();
     header1 = getByte(curPos);
   }
   endPos = curPos;
@@ -849,6 +889,7 @@ bool PackedDecode::readBool(const AttributeId &attribId)
 {
   findMatchingAttribute(attribId);
   bool res = readBool();
+  aheadPos = curPos;
   curPos = startPos;
   return res;
 }
@@ -883,6 +924,7 @@ intb PackedDecode::readSignedInteger(const AttributeId &attribId)
 {
   findMatchingAttribute(attribId);
   intb res = readSignedInteger();
+  aheadPos = curPos;
   curPos = startPos;
   return res;
 }
@@ -917,6 +959,7 @@ intb PackedDecode::readSignedIntegerExpectString(const AttributeId &attribId,con
 {
   findMatchingAttribute(attribId);
   intb res = readSignedIntegerExpectString(expect,expectval);
+  aheadPos = curPos;
   curPos = startPos;
   return res;
 }
@@ -947,6 +990,7 @@ uintb PackedDecode::readUnsignedInteger(const AttributeId &attribId)
 {
   findMatchingAttribute(attribId);
   uintb res = readUnsignedInteger();
+  aheadPos = curPos;
   curPos = startPos;
   return res;
 }
@@ -992,6 +1036,7 @@ string PackedDecode::readString(const AttributeId &attribId)
 {
   findMatchingAttribute(attribId);
   string res = readString();
+  aheadPos = curPos;
   curPos = startPos;
   return res;
 }
@@ -1039,6 +1084,7 @@ AddrSpace *PackedDecode::readSpace(const AttributeId &attribId)
 {
   findMatchingAttribute(attribId);
   AddrSpace *res = readSpace();
+  aheadPos = curPos;
   curPos = startPos;
   return res;
 }

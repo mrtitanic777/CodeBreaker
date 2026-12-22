@@ -1,0 +1,3528 @@
+# CodeBreaker (L16): AVX10.2 and the AMX and ACE instructions after FP16 and complex. Every encoding here is one Zydis reads the
+# same way (the sweep of Tools checks it); the operations are calls of a named operation on their operands, masked as AVX-512's are.
+# The comparisons (VCOMX*, VUCOMX*, VCOMISBF16) answer ZF, CF, PF, OF and SF in the low bits.
+
+define pcodeop tileloaddrst1_new;
+@ifdef IA64
+:TILELOADDRST1 tmm1, Mem is $(LONGMODE_ON) & $(VEX_NONE) & $(VEX_L128) & $(VEX_PRE_66) & $(VEX_0F38) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & rexRprefix=0; byte=0x4A; (tmm1 & r_m=4) ... & Mem
+{
+	tmm1 = tileloaddrst1_new( Mem );
+}
+@endif
+
+define pcodeop tileloaddrs_new;
+@ifdef IA64
+:TILELOADDRS tmm1, Mem is $(LONGMODE_ON) & $(VEX_NONE) & $(VEX_L128) & $(VEX_PRE_F2) & $(VEX_0F38) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & rexRprefix=0; byte=0x4A; (tmm1 & r_m=4) ... & Mem
+{
+	tmm1 = tileloaddrs_new( Mem );
+}
+@endif
+
+:VMOVD XmmReg2, XmmReg1 is evexB=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_66) & $(VEX_0F) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & evexAAA=0 & evexZ=0; byte=0xD6; mod=3 & XmmReg2 & ZmmReg2 & XmmReg1
+{
+	local value:4 = XmmReg1:4;
+	ZmmReg2 = zext(value);
+}
+
+:VMOVD m32, XmmReg1 is evexB=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_66) & $(VEX_0F) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & evexAAA=0 & evexZ=0; byte=0xD6; (mod!=3 & XmmReg1) ... & m32
+[ evexD8Type = 0; evexWords = 3; ]
+{
+	local value:4 = XmmReg1:4;
+	m32 = value;
+}
+
+define pcodeop vucomxss_new;
+:VUCOMXSS XmmReg1, XmmReg2_m32 is (evexB=0 | evexRound=1) & $(EVEX_NONE) & $(EVEX_LLIG) & $(VEX_PRE_F3) & $(VEX_0F) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & evexAAA=0 & evexZ=0; byte=0x2E; XmmReg1 ... & XmmReg2_m32
+[ evexD8Type = 1; evexTType = 4; ]
+{
+	local f:2 = vucomxss_new( XmmReg1, XmmReg2_m32 );
+	ZF = f[0,1];
+	CF = f[1,1];
+	PF = f[2,1];
+	OF = f[3,1];
+	SF = f[4,1];
+	AF = 0;
+}
+
+define pcodeop vcomxss_new;
+:VCOMXSS XmmReg1, XmmReg2_m32 is (evexB=0 | evexRound=1) & $(EVEX_NONE) & $(EVEX_LLIG) & $(VEX_PRE_F3) & $(VEX_0F) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & evexAAA=0 & evexZ=0; byte=0x2F; XmmReg1 ... & XmmReg2_m32
+[ evexD8Type = 1; evexTType = 4; ]
+{
+	local f:2 = vcomxss_new( XmmReg1, XmmReg2_m32 );
+	ZF = f[0,1];
+	CF = f[1,1];
+	PF = f[2,1];
+	OF = f[3,1];
+	SF = f[4,1];
+	AF = 0;
+}
+
+:VMOVD XmmReg1, XmmReg2_m32 is evexB=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F3) & $(VEX_0F) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & evexAAA=0 & evexZ=0; byte=0x7E; (XmmReg1 & ZmmReg1) ... & XmmReg2_m32
+[ evexD8Type = 0; evexWords = 3; ]
+{
+	local value:4 = XmmReg2_m32:4;
+	ZmmReg1 = zext(value);
+}
+
+define pcodeop vucomxsd_new;
+:VUCOMXSD XmmReg1, XmmReg2_m64 is (evexB=0 | evexRound=1) & $(EVEX_NONE) & $(EVEX_LLIG) & $(VEX_PRE_F2) & $(VEX_0F) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & evexAAA=0 & evexZ=0; byte=0x2E; XmmReg1 ... & XmmReg2_m64
+[ evexD8Type = 1; evexTType = 5; ]
+{
+	local f:2 = vucomxsd_new( XmmReg1, XmmReg2_m64 );
+	ZF = f[0,1];
+	CF = f[1,1];
+	PF = f[2,1];
+	OF = f[3,1];
+	SF = f[4,1];
+	AF = 0;
+}
+
+define pcodeop vcomxsd_new;
+:VCOMXSD XmmReg1, XmmReg2_m64 is (evexB=0 | evexRound=1) & $(EVEX_NONE) & $(EVEX_LLIG) & $(VEX_PRE_F2) & $(VEX_0F) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & evexAAA=0 & evexZ=0; byte=0x2F; XmmReg1 ... & XmmReg2_m64
+[ evexD8Type = 1; evexTType = 5; ]
+{
+	local f:2 = vcomxsd_new( XmmReg1, XmmReg2_m64 );
+	ZF = f[0,1];
+	CF = f[1,1];
+	PF = f[2,1];
+	OF = f[3,1];
+	SF = f[4,1];
+	AF = 0;
+}
+
+define pcodeop vpdpbuud_new;
+:VPDPBUUD XmmReg1^XmmOpMask32, evexV5_XmmReg, XmmReg2_m128_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_NONE) & $(VEX_0F38) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask32; byte=0x50; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vpdpbuud_new( XmmReg1, evexV5_XmmReg, XmmReg2_m128_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask32;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VPDPBUUD YmmReg1^YmmOpMask32, evexV5_YmmReg, YmmReg2_m256_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_NONE) & $(VEX_0F38) & $(VEX_W0) & evexV5_YmmReg & YmmOpMask32; byte=0x50; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	YmmResult = vpdpbuud_new( YmmReg1, evexV5_YmmReg, YmmReg2_m256_m32bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask32;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VPDPBUUD ZmmReg1^ZmmOpMask32, evexV5_ZmmReg, ZmmReg2_m512_m32bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_0F38) & $(VEX_W0) & evexV5_ZmmReg & ZmmOpMask32; byte=0x50; ZmmReg1 ... & ZmmReg2_m512_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	ZmmResult = vpdpbuud_new( ZmmReg1, evexV5_ZmmReg, ZmmReg2_m512_m32bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask32;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vpdpbuuds_new;
+:VPDPBUUDS XmmReg1^XmmOpMask32, evexV5_XmmReg, XmmReg2_m128_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_NONE) & $(VEX_0F38) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask32; byte=0x51; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vpdpbuuds_new( XmmReg1, evexV5_XmmReg, XmmReg2_m128_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask32;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VPDPBUUDS YmmReg1^YmmOpMask32, evexV5_YmmReg, YmmReg2_m256_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_NONE) & $(VEX_0F38) & $(VEX_W0) & evexV5_YmmReg & YmmOpMask32; byte=0x51; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	YmmResult = vpdpbuuds_new( YmmReg1, evexV5_YmmReg, YmmReg2_m256_m32bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask32;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VPDPBUUDS ZmmReg1^ZmmOpMask32, evexV5_ZmmReg, ZmmReg2_m512_m32bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_0F38) & $(VEX_W0) & evexV5_ZmmReg & ZmmOpMask32; byte=0x51; ZmmReg1 ... & ZmmReg2_m512_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	ZmmResult = vpdpbuuds_new( ZmmReg1, evexV5_ZmmReg, ZmmReg2_m512_m32bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask32;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vdpphps_new;
+:VDPPHPS XmmReg1^XmmOpMask32, evexV5_XmmReg, XmmReg2_m128_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_NONE) & $(VEX_0F38) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask32; byte=0x52; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vdpphps_new( XmmReg1, evexV5_XmmReg, XmmReg2_m128_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask32;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VDPPHPS YmmReg1^YmmOpMask32, evexV5_YmmReg, YmmReg2_m256_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_NONE) & $(VEX_0F38) & $(VEX_W0) & evexV5_YmmReg & YmmOpMask32; byte=0x52; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	YmmResult = vdpphps_new( YmmReg1, evexV5_YmmReg, YmmReg2_m256_m32bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask32;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VDPPHPS ZmmReg1^ZmmOpMask32, evexV5_ZmmReg, ZmmReg2_m512_m32bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_0F38) & $(VEX_W0) & evexV5_ZmmReg & ZmmOpMask32; byte=0x52; ZmmReg1 ... & ZmmReg2_m512_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	ZmmResult = vdpphps_new( ZmmReg1, evexV5_ZmmReg, ZmmReg2_m512_m32bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask32;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vcvtbiasph2bf8_new;
+:VCVTBIASPH2BF8 XmmReg1^XmmOpMask8, evexV5_XmmReg, XmmReg2_m128_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_NONE) & $(VEX_0F38) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask8; byte=0x74; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vcvtbiasph2bf8_new( evexV5_XmmReg, XmmReg2_m128_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTBIASPH2BF8 XmmReg1^XmmOpMask8, evexV5_YmmReg, YmmReg2_m256_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_NONE) & $(VEX_0F38) & $(VEX_W0) & evexV5_YmmReg & XmmOpMask8; byte=0x74; (XmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vcvtbiasph2bf8_new( evexV5_YmmReg, YmmReg2_m256_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTBIASPH2BF8 YmmReg1^YmmOpMask8, evexV5_ZmmReg, ZmmReg2_m512_m16bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_0F38) & $(VEX_W0) & evexV5_ZmmReg & YmmOpMask8; byte=0x74; (YmmReg1 & ZmmReg1) ... & ZmmReg2_m512_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vcvtbiasph2bf8_new( evexV5_ZmmReg, ZmmReg2_m512_m16bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask8;
+	ZmmReg1 = zext(YmmResult);
+}
+
+define pcodeop vpdpwuud_new;
+:VPDPWUUD XmmReg1^XmmOpMask32, evexV5_XmmReg, XmmReg2_m128_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_NONE) & $(VEX_0F38) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask32; byte=0xD2; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vpdpwuud_new( XmmReg1, evexV5_XmmReg, XmmReg2_m128_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask32;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VPDPWUUD YmmReg1^YmmOpMask32, evexV5_YmmReg, YmmReg2_m256_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_NONE) & $(VEX_0F38) & $(VEX_W0) & evexV5_YmmReg & YmmOpMask32; byte=0xD2; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	YmmResult = vpdpwuud_new( YmmReg1, evexV5_YmmReg, YmmReg2_m256_m32bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask32;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VPDPWUUD ZmmReg1^ZmmOpMask32, evexV5_ZmmReg, ZmmReg2_m512_m32bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_0F38) & $(VEX_W0) & evexV5_ZmmReg & ZmmOpMask32; byte=0xD2; ZmmReg1 ... & ZmmReg2_m512_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	ZmmResult = vpdpwuud_new( ZmmReg1, evexV5_ZmmReg, ZmmReg2_m512_m32bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask32;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vpdpwuuds_new;
+:VPDPWUUDS XmmReg1^XmmOpMask32, evexV5_XmmReg, XmmReg2_m128_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_NONE) & $(VEX_0F38) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask32; byte=0xD3; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vpdpwuuds_new( XmmReg1, evexV5_XmmReg, XmmReg2_m128_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask32;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VPDPWUUDS YmmReg1^YmmOpMask32, evexV5_YmmReg, YmmReg2_m256_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_NONE) & $(VEX_0F38) & $(VEX_W0) & evexV5_YmmReg & YmmOpMask32; byte=0xD3; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	YmmResult = vpdpwuuds_new( YmmReg1, evexV5_YmmReg, YmmReg2_m256_m32bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask32;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VPDPWUUDS ZmmReg1^ZmmOpMask32, evexV5_ZmmReg, ZmmReg2_m512_m32bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_0F38) & $(VEX_W0) & evexV5_ZmmReg & ZmmOpMask32; byte=0xD3; ZmmReg1 ... & ZmmReg2_m512_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	ZmmResult = vpdpwuuds_new( ZmmReg1, evexV5_ZmmReg, ZmmReg2_m512_m32bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask32;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop top4buud_new_ace;
+@ifdef IA64
+:TOP4BUUD tmm1, ZmmReg2, evexV5_ZmmReg is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_0F38) & $(VEX_W0) & rexRprefix=0 & evexRp=0 & evexV5_ZmmReg & evexAAA=0 & evexZ=0; byte=0x5E; mod=3 & tmm1 & ZmmReg2
+{
+	tmm1 = top4buud_new_ace( tmm1, ZmmReg2, evexV5_ZmmReg );
+}
+@endif
+
+define pcodeop tcvtrowps2phh_new;
+@ifdef IA64
+:TCVTROWPS2PHH ZmmReg1, tmm2, evexV5_r32 is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_0F38) & $(VEX_W0) & rexBprefix=0 & rexXprefix=0 & evexV5_r32 & evexAAA=0 & evexZ=0; byte=0x6D; mod=3 & ZmmReg1 & tmm2
+{
+	ZmmResult = tcvtrowps2phh_new( tmm2, evexV5_r32 );
+	ZmmReg1 = ZmmResult;
+}
+@endif
+
+define pcodeop vcvt2ps2phx_new;
+:VCVT2PS2PHX XmmReg1^XmmOpMask16, evexV5_XmmReg, XmmReg2_m128_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_66) & $(VEX_0F38) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask16; byte=0x67; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vcvt2ps2phx_new( evexV5_XmmReg, XmmReg2_m128_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask16;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVT2PS2PHX YmmReg1^YmmOpMask16, evexV5_YmmReg, YmmReg2_m256_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_66) & $(VEX_0F38) & $(VEX_W0) & evexV5_YmmReg & YmmOpMask16; byte=0x67; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	YmmResult = vcvt2ps2phx_new( evexV5_YmmReg, YmmReg2_m256_m32bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask16;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VCVT2PS2PHX ZmmReg1^ZmmOpMask16, evexV5_ZmmReg, ZmmReg2_m512_m32bcst is $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_66) & $(VEX_0F38) & $(VEX_W0) & evexV5_ZmmReg & ZmmOpMask16; byte=0x67; ZmmReg1 ... & ZmmReg2_m512_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	ZmmResult = vcvt2ps2phx_new( evexV5_ZmmReg, ZmmReg2_m512_m32bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask16;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vpdpwusd_new;
+:VPDPWUSD XmmReg1^XmmOpMask32, evexV5_XmmReg, XmmReg2_m128_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_66) & $(VEX_0F38) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask32; byte=0xD2; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vpdpwusd_new( XmmReg1, evexV5_XmmReg, XmmReg2_m128_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask32;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VPDPWUSD YmmReg1^YmmOpMask32, evexV5_YmmReg, YmmReg2_m256_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_66) & $(VEX_0F38) & $(VEX_W0) & evexV5_YmmReg & YmmOpMask32; byte=0xD2; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	YmmResult = vpdpwusd_new( YmmReg1, evexV5_YmmReg, YmmReg2_m256_m32bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask32;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VPDPWUSD ZmmReg1^ZmmOpMask32, evexV5_ZmmReg, ZmmReg2_m512_m32bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_66) & $(VEX_0F38) & $(VEX_W0) & evexV5_ZmmReg & ZmmOpMask32; byte=0xD2; ZmmReg1 ... & ZmmReg2_m512_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	ZmmResult = vpdpwusd_new( ZmmReg1, evexV5_ZmmReg, ZmmReg2_m512_m32bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask32;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vpdpwusds_new;
+:VPDPWUSDS XmmReg1^XmmOpMask32, evexV5_XmmReg, XmmReg2_m128_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_66) & $(VEX_0F38) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask32; byte=0xD3; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vpdpwusds_new( XmmReg1, evexV5_XmmReg, XmmReg2_m128_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask32;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VPDPWUSDS YmmReg1^YmmOpMask32, evexV5_YmmReg, YmmReg2_m256_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_66) & $(VEX_0F38) & $(VEX_W0) & evexV5_YmmReg & YmmOpMask32; byte=0xD3; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	YmmResult = vpdpwusds_new( YmmReg1, evexV5_YmmReg, YmmReg2_m256_m32bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask32;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VPDPWUSDS ZmmReg1^ZmmOpMask32, evexV5_ZmmReg, ZmmReg2_m512_m32bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_66) & $(VEX_0F38) & $(VEX_W0) & evexV5_ZmmReg & ZmmOpMask32; byte=0xD3; ZmmReg1 ... & ZmmReg2_m512_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	ZmmResult = vpdpwusds_new( ZmmReg1, evexV5_ZmmReg, ZmmReg2_m512_m32bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask32;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop tilemovrow_new;
+@ifdef IA64
+:TILEMOVROW ZmmReg1, tmm2, evexV5_r32 is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_66) & $(VEX_0F38) & $(VEX_W0) & rexBprefix=0 & rexXprefix=0 & evexV5_r32 & evexAAA=0 & evexZ=0; byte=0x4A; mod=3 & ZmmReg1 & tmm2
+{
+	ZmmResult = tilemovrow_new( tmm2, evexV5_r32 );
+	ZmmReg1 = ZmmResult;
+}
+@endif
+
+define pcodeop top4busd_new_ace;
+@ifdef IA64
+:TOP4BUSD tmm1, ZmmReg2, evexV5_ZmmReg is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_66) & $(VEX_0F38) & $(VEX_W0) & rexRprefix=0 & evexRp=0 & evexV5_ZmmReg & evexAAA=0 & evexZ=0; byte=0x5E; mod=3 & tmm1 & ZmmReg2
+{
+	tmm1 = top4busd_new_ace( tmm1, ZmmReg2, evexV5_ZmmReg );
+}
+@endif
+
+define pcodeop tcvtrowps2phl_new;
+@ifdef IA64
+:TCVTROWPS2PHL ZmmReg1, tmm2, evexV5_r32 is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_66) & $(VEX_0F38) & $(VEX_W0) & rexBprefix=0 & rexXprefix=0 & evexV5_r32 & evexAAA=0 & evexZ=0; byte=0x6D; mod=3 & ZmmReg1 & tmm2
+{
+	ZmmResult = tcvtrowps2phl_new( tmm2, evexV5_r32 );
+	ZmmReg1 = ZmmResult;
+}
+@endif
+
+define pcodeop tilemovrow_new_ace;
+@ifdef IA64
+:TILEMOVROW tmm1, ZmmReg2, evexV5_r32 is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_66) & $(VEX_0F38) & $(VEX_W1) & rexRprefix=0 & evexRp=0 & evexV5_r32 & evexAAA=0 & evexZ=0; byte=0x4A; mod=3 & tmm1 & ZmmReg2
+{
+	tmm1 = tilemovrow_new_ace( ZmmReg2, evexV5_r32 );
+}
+@endif
+
+define pcodeop tilemovcol_new_ace;
+@ifdef IA64
+:TILEMOVCOL tmm1, ZmmReg2, evexV5_r32 is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_66) & $(VEX_0F38) & $(VEX_W1) & rexRprefix=0 & evexRp=0 & evexV5_r32 & evexAAA=0 & evexZ=0; byte=0x4B; mod=3 & tmm1 & ZmmReg2
+{
+	tmm1 = tilemovcol_new_ace( ZmmReg2, evexV5_r32 );
+}
+@endif
+
+define pcodeop vpmovssdb_new;
+:VPMOVSSDB XmmReg2^XmmOpMask8, XmmReg1 is evexB=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F3) & $(VEX_0F38) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x41; mod=3 & XmmReg2 & ZmmReg2 & XmmReg1
+{
+	XmmResult = vpmovssdb_new( XmmReg1 );
+	XmmMask = XmmReg2;
+	build XmmOpMask8;
+	ZmmReg2 = zext(XmmResult);
+}
+
+:VPMOVSSDB m32^XmmOpMask, XmmReg1 is evexB=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F3) & $(VEX_0F38) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask & evexZ=0; byte=0x41; (mod!=3 & XmmReg1) ... & m32
+[ evexD8Type = 0; evexWords = 3; ]
+{
+	m32 = vpmovssdb_new( XmmReg1, XmmOpMask );
+}
+
+:VPMOVSSDB XmmReg2^XmmOpMask8, YmmReg1 is evexB=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_F3) & $(VEX_0F38) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x41; mod=3 & XmmReg2 & ZmmReg2 & YmmReg1
+{
+	XmmResult = vpmovssdb_new( YmmReg1 );
+	XmmMask = XmmReg2;
+	build XmmOpMask8;
+	ZmmReg2 = zext(XmmResult);
+}
+
+:VPMOVSSDB m64^XmmOpMask, YmmReg1 is evexB=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_F3) & $(VEX_0F38) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask & evexZ=0; byte=0x41; (mod!=3 & YmmReg1) ... & m64
+[ evexD8Type = 0; evexWords = 3; ]
+{
+	m64 = vpmovssdb_new( YmmReg1, XmmOpMask );
+}
+
+:VPMOVSSDB XmmReg2^XmmOpMask8, ZmmReg1 is evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F3) & $(VEX_0F38) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x41; mod=3 & XmmReg2 & ZmmReg2 & ZmmReg1
+{
+	XmmResult = vpmovssdb_new( ZmmReg1 );
+	XmmMask = XmmReg2;
+	build XmmOpMask8;
+	ZmmReg2 = zext(XmmResult);
+}
+
+:VPMOVSSDB m128^XmmOpMask, ZmmReg1 is evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F3) & $(VEX_0F38) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask & evexZ=0; byte=0x41; (mod!=3 & ZmmReg1) ... & m128
+[ evexD8Type = 0; evexWords = 3; ]
+{
+	m128 = vpmovssdb_new( ZmmReg1, XmmOpMask );
+}
+
+define pcodeop vpdpbsud_new;
+:VPDPBSUD XmmReg1^XmmOpMask32, evexV5_XmmReg, XmmReg2_m128_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F3) & $(VEX_0F38) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask32; byte=0x50; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vpdpbsud_new( XmmReg1, evexV5_XmmReg, XmmReg2_m128_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask32;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VPDPBSUD YmmReg1^YmmOpMask32, evexV5_YmmReg, YmmReg2_m256_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_F3) & $(VEX_0F38) & $(VEX_W0) & evexV5_YmmReg & YmmOpMask32; byte=0x50; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	YmmResult = vpdpbsud_new( YmmReg1, evexV5_YmmReg, YmmReg2_m256_m32bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask32;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VPDPBSUD ZmmReg1^ZmmOpMask32, evexV5_ZmmReg, ZmmReg2_m512_m32bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F3) & $(VEX_0F38) & $(VEX_W0) & evexV5_ZmmReg & ZmmOpMask32; byte=0x50; ZmmReg1 ... & ZmmReg2_m512_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	ZmmResult = vpdpbsud_new( ZmmReg1, evexV5_ZmmReg, ZmmReg2_m512_m32bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask32;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vpdpbsuds_new;
+:VPDPBSUDS XmmReg1^XmmOpMask32, evexV5_XmmReg, XmmReg2_m128_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F3) & $(VEX_0F38) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask32; byte=0x51; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vpdpbsuds_new( XmmReg1, evexV5_XmmReg, XmmReg2_m128_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask32;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VPDPBSUDS YmmReg1^YmmOpMask32, evexV5_YmmReg, YmmReg2_m256_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_F3) & $(VEX_0F38) & $(VEX_W0) & evexV5_YmmReg & YmmOpMask32; byte=0x51; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	YmmResult = vpdpbsuds_new( YmmReg1, evexV5_YmmReg, YmmReg2_m256_m32bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask32;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VPDPBSUDS ZmmReg1^ZmmOpMask32, evexV5_ZmmReg, ZmmReg2_m512_m32bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F3) & $(VEX_0F38) & $(VEX_W0) & evexV5_ZmmReg & ZmmOpMask32; byte=0x51; ZmmReg1 ... & ZmmReg2_m512_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	ZmmResult = vpdpbsuds_new( ZmmReg1, evexV5_ZmmReg, ZmmReg2_m512_m32bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask32;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vcvtph2bf8_new;
+:VCVTPH2BF8 XmmReg1^XmmOpMask8, XmmReg2_m128_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F3) & $(VEX_0F38) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x74; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vcvtph2bf8_new( XmmReg2_m128_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTPH2BF8 XmmReg1^XmmOpMask8, YmmReg2_m256_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_F3) & $(VEX_0F38) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x74; (XmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vcvtph2bf8_new( YmmReg2_m256_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTPH2BF8 YmmReg1^YmmOpMask8, ZmmReg2_m512_m16bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F3) & $(VEX_0F38) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & YmmOpMask8; byte=0x74; (YmmReg1 & ZmmReg1) ... & ZmmReg2_m512_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vcvtph2bf8_new( ZmmReg2_m512_m16bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask8;
+	ZmmReg1 = zext(YmmResult);
+}
+
+define pcodeop vpdpwsud_new;
+:VPDPWSUD XmmReg1^XmmOpMask32, evexV5_XmmReg, XmmReg2_m128_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F3) & $(VEX_0F38) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask32; byte=0xD2; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vpdpwsud_new( XmmReg1, evexV5_XmmReg, XmmReg2_m128_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask32;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VPDPWSUD YmmReg1^YmmOpMask32, evexV5_YmmReg, YmmReg2_m256_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_F3) & $(VEX_0F38) & $(VEX_W0) & evexV5_YmmReg & YmmOpMask32; byte=0xD2; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	YmmResult = vpdpwsud_new( YmmReg1, evexV5_YmmReg, YmmReg2_m256_m32bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask32;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VPDPWSUD ZmmReg1^ZmmOpMask32, evexV5_ZmmReg, ZmmReg2_m512_m32bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F3) & $(VEX_0F38) & $(VEX_W0) & evexV5_ZmmReg & ZmmOpMask32; byte=0xD2; ZmmReg1 ... & ZmmReg2_m512_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	ZmmResult = vpdpwsud_new( ZmmReg1, evexV5_ZmmReg, ZmmReg2_m512_m32bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask32;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vpdpwsuds_new;
+:VPDPWSUDS XmmReg1^XmmOpMask32, evexV5_XmmReg, XmmReg2_m128_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F3) & $(VEX_0F38) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask32; byte=0xD3; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vpdpwsuds_new( XmmReg1, evexV5_XmmReg, XmmReg2_m128_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask32;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VPDPWSUDS YmmReg1^YmmOpMask32, evexV5_YmmReg, YmmReg2_m256_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_F3) & $(VEX_0F38) & $(VEX_W0) & evexV5_YmmReg & YmmOpMask32; byte=0xD3; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	YmmResult = vpdpwsuds_new( YmmReg1, evexV5_YmmReg, YmmReg2_m256_m32bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask32;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VPDPWSUDS ZmmReg1^ZmmOpMask32, evexV5_ZmmReg, ZmmReg2_m512_m32bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F3) & $(VEX_0F38) & $(VEX_W0) & evexV5_ZmmReg & ZmmOpMask32; byte=0xD3; ZmmReg1 ... & ZmmReg2_m512_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	ZmmResult = vpdpwsuds_new( ZmmReg1, evexV5_ZmmReg, ZmmReg2_m512_m32bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask32;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vsm4key4_new;
+:VSM4KEY4 XmmReg1, evexV5_XmmReg, XmmReg2_m128 is evexB=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F3) & $(VEX_0F38) & $(VEX_W0) & evexV5_XmmReg & evexAAA=0 & evexZ=0; byte=0xDA; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vsm4key4_new( evexV5_XmmReg, XmmReg2_m128 );
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VSM4KEY4 YmmReg1, evexV5_YmmReg, YmmReg2_m256 is evexB=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_F3) & $(VEX_0F38) & $(VEX_W0) & evexV5_YmmReg & evexAAA=0 & evexZ=0; byte=0xDA; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	YmmResult = vsm4key4_new( evexV5_YmmReg, YmmReg2_m256 );
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VSM4KEY4 ZmmReg1, evexV5_ZmmReg, ZmmReg2_m512 is evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F3) & $(VEX_0F38) & $(VEX_W0) & evexV5_ZmmReg & evexAAA=0 & evexZ=0; byte=0xDA; ZmmReg1 ... & ZmmReg2_m512
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	ZmmResult = vsm4key4_new( evexV5_ZmmReg, ZmmReg2_m512 );
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop tcvtrowd2ps_new;
+@ifdef IA64
+:TCVTROWD2PS ZmmReg1, tmm2, evexV5_r32 is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F3) & $(VEX_0F38) & $(VEX_W0) & rexBprefix=0 & rexXprefix=0 & evexV5_r32 & evexAAA=0 & evexZ=0; byte=0x4A; mod=3 & ZmmReg1 & tmm2
+{
+	ZmmResult = tcvtrowd2ps_new( tmm2, evexV5_r32 );
+	ZmmReg1 = ZmmResult;
+}
+@endif
+
+define pcodeop top2bf16ps_new_ace;
+@ifdef IA64
+:TOP2BF16PS tmm1, ZmmReg2, evexV5_ZmmReg is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F3) & $(VEX_0F38) & $(VEX_W0) & rexRprefix=0 & evexRp=0 & evexV5_ZmmReg & evexAAA=0 & evexZ=0; byte=0x5C; mod=3 & tmm1 & ZmmReg2
+{
+	tmm1 = top2bf16ps_new_ace( tmm1, ZmmReg2, evexV5_ZmmReg );
+}
+@endif
+
+define pcodeop top4bsud_new_ace;
+@ifdef IA64
+:TOP4BSUD tmm1, ZmmReg2, evexV5_ZmmReg is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F3) & $(VEX_0F38) & $(VEX_W0) & rexRprefix=0 & evexRp=0 & evexV5_ZmmReg & evexAAA=0 & evexZ=0; byte=0x5E; mod=3 & tmm1 & ZmmReg2
+{
+	tmm1 = top4bsud_new_ace( tmm1, ZmmReg2, evexV5_ZmmReg );
+}
+@endif
+
+define pcodeop tcvtrowps2bf16l_new;
+@ifdef IA64
+:TCVTROWPS2BF16L ZmmReg1, tmm2, evexV5_r32 is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F3) & $(VEX_0F38) & $(VEX_W0) & rexBprefix=0 & rexXprefix=0 & evexV5_r32 & evexAAA=0 & evexZ=0; byte=0x6D; mod=3 & ZmmReg1 & tmm2
+{
+	ZmmResult = tcvtrowps2bf16l_new( tmm2, evexV5_r32 );
+	ZmmReg1 = ZmmResult;
+}
+@endif
+
+define pcodeop vpdpbssd_new;
+:VPDPBSSD XmmReg1^XmmOpMask32, evexV5_XmmReg, XmmReg2_m128_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F2) & $(VEX_0F38) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask32; byte=0x50; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vpdpbssd_new( XmmReg1, evexV5_XmmReg, XmmReg2_m128_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask32;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VPDPBSSD YmmReg1^YmmOpMask32, evexV5_YmmReg, YmmReg2_m256_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_F2) & $(VEX_0F38) & $(VEX_W0) & evexV5_YmmReg & YmmOpMask32; byte=0x50; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	YmmResult = vpdpbssd_new( YmmReg1, evexV5_YmmReg, YmmReg2_m256_m32bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask32;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VPDPBSSD ZmmReg1^ZmmOpMask32, evexV5_ZmmReg, ZmmReg2_m512_m32bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F2) & $(VEX_0F38) & $(VEX_W0) & evexV5_ZmmReg & ZmmOpMask32; byte=0x50; ZmmReg1 ... & ZmmReg2_m512_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	ZmmResult = vpdpbssd_new( ZmmReg1, evexV5_ZmmReg, ZmmReg2_m512_m32bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask32;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vpdpbssds_new;
+:VPDPBSSDS XmmReg1^XmmOpMask32, evexV5_XmmReg, XmmReg2_m128_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F2) & $(VEX_0F38) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask32; byte=0x51; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vpdpbssds_new( XmmReg1, evexV5_XmmReg, XmmReg2_m128_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask32;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VPDPBSSDS YmmReg1^YmmOpMask32, evexV5_YmmReg, YmmReg2_m256_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_F2) & $(VEX_0F38) & $(VEX_W0) & evexV5_YmmReg & YmmOpMask32; byte=0x51; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	YmmResult = vpdpbssds_new( YmmReg1, evexV5_YmmReg, YmmReg2_m256_m32bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask32;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VPDPBSSDS ZmmReg1^ZmmOpMask32, evexV5_ZmmReg, ZmmReg2_m512_m32bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F2) & $(VEX_0F38) & $(VEX_W0) & evexV5_ZmmReg & ZmmOpMask32; byte=0x51; ZmmReg1 ... & ZmmReg2_m512_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	ZmmResult = vpdpbssds_new( ZmmReg1, evexV5_ZmmReg, ZmmReg2_m512_m32bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask32;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vcvt2ph2bf8_new;
+:VCVT2PH2BF8 XmmReg1^XmmOpMask8, evexV5_XmmReg, XmmReg2_m128_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F2) & $(VEX_0F38) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask8; byte=0x74; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vcvt2ph2bf8_new( evexV5_XmmReg, XmmReg2_m128_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVT2PH2BF8 YmmReg1^YmmOpMask8, evexV5_YmmReg, YmmReg2_m256_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_F2) & $(VEX_0F38) & $(VEX_W0) & evexV5_YmmReg & YmmOpMask8; byte=0x74; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vcvt2ph2bf8_new( evexV5_YmmReg, YmmReg2_m256_m16bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask8;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VCVT2PH2BF8 ZmmReg1^ZmmOpMask8, evexV5_ZmmReg, ZmmReg2_m512_m16bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F2) & $(VEX_0F38) & $(VEX_W0) & evexV5_ZmmReg & ZmmOpMask8; byte=0x74; ZmmReg1 ... & ZmmReg2_m512_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	ZmmResult = vcvt2ph2bf8_new( evexV5_ZmmReg, ZmmReg2_m512_m16bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask8;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vsm4rnds4_new;
+:VSM4RNDS4 XmmReg1, evexV5_XmmReg, XmmReg2_m128 is evexB=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F2) & $(VEX_0F38) & $(VEX_W0) & evexV5_XmmReg & evexAAA=0 & evexZ=0; byte=0xDA; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vsm4rnds4_new( evexV5_XmmReg, XmmReg2_m128 );
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VSM4RNDS4 YmmReg1, evexV5_YmmReg, YmmReg2_m256 is evexB=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_F2) & $(VEX_0F38) & $(VEX_W0) & evexV5_YmmReg & evexAAA=0 & evexZ=0; byte=0xDA; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	YmmResult = vsm4rnds4_new( evexV5_YmmReg, YmmReg2_m256 );
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VSM4RNDS4 ZmmReg1, evexV5_ZmmReg, ZmmReg2_m512 is evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F2) & $(VEX_0F38) & $(VEX_W0) & evexV5_ZmmReg & evexAAA=0 & evexZ=0; byte=0xDA; ZmmReg1 ... & ZmmReg2_m512
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	ZmmResult = vsm4rnds4_new( evexV5_ZmmReg, ZmmReg2_m512 );
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop top4bssd_new_ace;
+@ifdef IA64
+:TOP4BSSD tmm1, ZmmReg2, evexV5_ZmmReg is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F2) & $(VEX_0F38) & $(VEX_W0) & rexRprefix=0 & evexRp=0 & evexV5_ZmmReg & evexAAA=0 & evexZ=0; byte=0x5E; mod=3 & tmm1 & ZmmReg2
+{
+	tmm1 = top4bssd_new_ace( tmm1, ZmmReg2, evexV5_ZmmReg );
+}
+@endif
+
+define pcodeop tcvtrowps2bf16h_new;
+@ifdef IA64
+:TCVTROWPS2BF16H ZmmReg1, tmm2, evexV5_r32 is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F2) & $(VEX_0F38) & $(VEX_W0) & rexBprefix=0 & rexXprefix=0 & evexV5_r32 & evexAAA=0 & evexZ=0; byte=0x6D; mod=3 & ZmmReg1 & tmm2
+{
+	ZmmResult = tcvtrowps2bf16h_new( tmm2, evexV5_r32 );
+	ZmmReg1 = ZmmResult;
+}
+@endif
+
+define pcodeop vunpackb_new;
+:VUNPACKB XmmReg1^XmmOpMask8, XmmReg2_m128, imm8 is evexB=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_NONE) & $(VEX_0F3A) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x3D; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128; imm8
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vunpackb_new( XmmReg2_m128, imm8:1 );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VUNPACKB YmmReg1^YmmOpMask8, YmmReg2_m256, imm8 is evexB=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_NONE) & $(VEX_0F3A) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & YmmOpMask8; byte=0x3D; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256; imm8
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	YmmResult = vunpackb_new( YmmReg2_m256, imm8:1 );
+	YmmMask = YmmReg1;
+	build YmmOpMask8;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VUNPACKB ZmmReg1^ZmmOpMask8, ZmmReg2_m512, imm8 is evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_0F3A) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & ZmmOpMask8; byte=0x3D; ZmmReg1 ... & ZmmReg2_m512; imm8
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	ZmmResult = vunpackb_new( ZmmReg2_m512, imm8:1 );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask8;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vminmaxph_new;
+:VMINMAXPH XmmReg1^XmmOpMask16, evexV5_XmmReg, XmmReg2_m128_m16bcst, imm8 is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_NONE) & $(VEX_0F3A) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask16; byte=0x52; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst; imm8
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vminmaxph_new( evexV5_XmmReg, XmmReg2_m128_m16bcst, imm8:1 );
+	XmmMask = XmmReg1;
+	build XmmOpMask16;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VMINMAXPH YmmReg1^YmmOpMask16, evexV5_YmmReg, YmmReg2_m256_m16bcst, imm8 is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_NONE) & $(VEX_0F3A) & $(VEX_W0) & evexV5_YmmReg & YmmOpMask16; byte=0x52; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst; imm8
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vminmaxph_new( evexV5_YmmReg, YmmReg2_m256_m16bcst, imm8:1 );
+	YmmMask = YmmReg1;
+	build YmmOpMask16;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VMINMAXPH ZmmReg1^ZmmOpMask16, evexV5_ZmmReg, ZmmReg2_m512_m16bcst, imm8 is $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_0F3A) & $(VEX_W0) & evexV5_ZmmReg & ZmmOpMask16; byte=0x52; ZmmReg1 ... & ZmmReg2_m512_m16bcst; imm8
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	ZmmResult = vminmaxph_new( evexV5_ZmmReg, ZmmReg2_m512_m16bcst, imm8:1 );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask16;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vminmaxsh_new;
+:VMINMAXSH XmmReg1^XmmOpMask, evexV5_XmmReg, XmmReg2_m16, imm8 is (evexB=0 | evexRound=1) & $(EVEX_NONE) & $(EVEX_LLIG) & $(VEX_PRE_NONE) & $(VEX_0F3A) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask; byte=0x53; (XmmReg1 & ZmmReg1) ... & XmmReg2_m16; imm8
+[ evexD8Type = 1; evexTType = 2; ]
+{
+	local mask = XmmOpMask[0,1];
+	XmmResult = vminmaxsh_new( evexV5_XmmReg, XmmReg2_m16, imm8:1 );
+	XmmMask = XmmReg1;
+	conditionalAssign(XmmResult[0,16], mask, XmmResult[0,16], XmmMask[0,16]);
+	ZmmReg1 = zext(XmmResult);
+}
+
+@ifdef IA64
+:TCVTROWPS2PHH ZmmReg1, tmm2, imm8 is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_0F3A) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & rexBprefix=0 & rexXprefix=0 & evexAAA=0 & evexZ=0; byte=0x07; mod=3 & ZmmReg1 & tmm2; imm8
+{
+	ZmmResult = tcvtrowps2phh_new( tmm2, imm8:1 );
+	ZmmReg1 = ZmmResult;
+}
+@endif
+
+define pcodeop top4mxbf8ps_new_ace;
+@ifdef IA64
+:TOP4MXBF8PS tmm1, ZmmReg2, evexV5_ZmmReg, imm8 is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_0F3A) & $(VEX_W0) & rexRprefix=0 & evexRp=0 & evexV5_ZmmReg & evexAAA=0 & evexZ=0; byte=0x8D; mod=3 & tmm1 & ZmmReg2; imm8
+{
+	tmm1 = top4mxbf8ps_new_ace( tmm1, ZmmReg2, evexV5_ZmmReg, imm8:1 );
+}
+@endif
+
+define pcodeop vminmaxps_new;
+:VMINMAXPS XmmReg1^XmmOpMask32, evexV5_XmmReg, XmmReg2_m128_m32bcst, imm8 is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_66) & $(VEX_0F3A) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask32; byte=0x52; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m32bcst; imm8
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vminmaxps_new( evexV5_XmmReg, XmmReg2_m128_m32bcst, imm8:1 );
+	XmmMask = XmmReg1;
+	build XmmOpMask32;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VMINMAXPS YmmReg1^YmmOpMask32, evexV5_YmmReg, YmmReg2_m256_m32bcst, imm8 is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_66) & $(VEX_0F3A) & $(VEX_W0) & evexV5_YmmReg & YmmOpMask32; byte=0x52; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m32bcst; imm8
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	YmmResult = vminmaxps_new( evexV5_YmmReg, YmmReg2_m256_m32bcst, imm8:1 );
+	YmmMask = YmmReg1;
+	build YmmOpMask32;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VMINMAXPS ZmmReg1^ZmmOpMask32, evexV5_ZmmReg, ZmmReg2_m512_m32bcst, imm8 is $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_66) & $(VEX_0F3A) & $(VEX_W0) & evexV5_ZmmReg & ZmmOpMask32; byte=0x52; ZmmReg1 ... & ZmmReg2_m512_m32bcst; imm8
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	ZmmResult = vminmaxps_new( evexV5_ZmmReg, ZmmReg2_m512_m32bcst, imm8:1 );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask32;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vminmaxss_new;
+:VMINMAXSS XmmReg1^XmmOpMask, evexV5_XmmReg, XmmReg2_m32, imm8 is (evexB=0 | evexRound=1) & $(EVEX_NONE) & $(EVEX_LLIG) & $(VEX_PRE_66) & $(VEX_0F3A) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask; byte=0x53; (XmmReg1 & ZmmReg1) ... & XmmReg2_m32; imm8
+[ evexD8Type = 1; evexTType = 4; ]
+{
+	local mask = XmmOpMask[0,1];
+	XmmResult = vminmaxss_new( evexV5_XmmReg, XmmReg2_m32, imm8:1 );
+	XmmMask = XmmReg1;
+	conditionalAssign(XmmResult[0,32], mask, XmmResult[0,32], XmmMask[0,32]);
+	ZmmReg1 = zext(XmmResult);
+}
+
+@ifdef IA64
+:TILEMOVROW ZmmReg1, tmm2, imm8 is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_66) & $(VEX_0F3A) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & rexBprefix=0 & rexXprefix=0 & evexAAA=0 & evexZ=0; byte=0x07; mod=3 & ZmmReg1 & tmm2; imm8
+{
+	ZmmResult = tilemovrow_new( tmm2, imm8:1 );
+	ZmmReg1 = ZmmResult;
+}
+@endif
+
+define pcodeop top4mxhf8ps_new_ace;
+@ifdef IA64
+:TOP4MXHF8PS tmm1, ZmmReg2, evexV5_ZmmReg, imm8 is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_66) & $(VEX_0F3A) & $(VEX_W0) & rexRprefix=0 & evexRp=0 & evexV5_ZmmReg & evexAAA=0 & evexZ=0; byte=0x8D; mod=3 & tmm1 & ZmmReg2; imm8
+{
+	tmm1 = top4mxhf8ps_new_ace( tmm1, ZmmReg2, evexV5_ZmmReg, imm8:1 );
+}
+@endif
+
+define pcodeop vminmaxpd_new;
+:VMINMAXPD XmmReg1^XmmOpMask64, evexV5_XmmReg, XmmReg2_m128_m64bcst, imm8 is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_66) & $(VEX_0F3A) & $(VEX_W1) & evexV5_XmmReg & XmmOpMask64; byte=0x52; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m64bcst; imm8
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vminmaxpd_new( evexV5_XmmReg, XmmReg2_m128_m64bcst, imm8:1 );
+	XmmMask = XmmReg1;
+	build XmmOpMask64;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VMINMAXPD YmmReg1^YmmOpMask64, evexV5_YmmReg, YmmReg2_m256_m64bcst, imm8 is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_66) & $(VEX_0F3A) & $(VEX_W1) & evexV5_YmmReg & YmmOpMask64; byte=0x52; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m64bcst; imm8
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	YmmResult = vminmaxpd_new( evexV5_YmmReg, YmmReg2_m256_m64bcst, imm8:1 );
+	YmmMask = YmmReg1;
+	build YmmOpMask64;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VMINMAXPD ZmmReg1^ZmmOpMask64, evexV5_ZmmReg, ZmmReg2_m512_m64bcst, imm8 is $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_66) & $(VEX_0F3A) & $(VEX_W1) & evexV5_ZmmReg & ZmmOpMask64; byte=0x52; ZmmReg1 ... & ZmmReg2_m512_m64bcst; imm8
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	ZmmResult = vminmaxpd_new( evexV5_ZmmReg, ZmmReg2_m512_m64bcst, imm8:1 );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask64;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vminmaxsd_new;
+:VMINMAXSD XmmReg1^XmmOpMask, evexV5_XmmReg, XmmReg2_m64, imm8 is (evexB=0 | evexRound=1) & $(EVEX_NONE) & $(EVEX_LLIG) & $(VEX_PRE_66) & $(VEX_0F3A) & $(VEX_W1) & evexV5_XmmReg & XmmOpMask; byte=0x53; (XmmReg1 & ZmmReg1) ... & XmmReg2_m64; imm8
+[ evexD8Type = 1; evexTType = 5; ]
+{
+	local mask = XmmOpMask[0,1];
+	XmmResult = vminmaxsd_new( evexV5_XmmReg, XmmReg2_m64, imm8:1 );
+	XmmMask = XmmReg1;
+	conditionalAssign(XmmResult[0,64], mask, XmmResult[0,64], XmmMask[0,64]);
+	ZmmReg1 = zext(XmmResult);
+}
+
+@ifdef IA64
+:TILEMOVROW tmm1, ZmmReg2, imm8 is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_66) & $(VEX_0F3A) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & rexRprefix=0 & evexRp=0 & evexAAA=0 & evexZ=0; byte=0x07; mod=3 & tmm1 & ZmmReg2; imm8
+{
+	tmm1 = tilemovrow_new_ace( ZmmReg2, imm8:1 );
+}
+@endif
+
+@ifdef IA64
+:TILEMOVCOL tmm1, ZmmReg2, imm8 is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_66) & $(VEX_0F3A) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & rexRprefix=0 & evexRp=0 & evexAAA=0 & evexZ=0; byte=0x2F; mod=3 & tmm1 & ZmmReg2; imm8
+{
+	tmm1 = tilemovcol_new_ace( ZmmReg2, imm8:1 );
+}
+@endif
+
+define pcodeop vmpsadbw_new;
+:VMPSADBW XmmReg1^XmmOpMask16, evexV5_XmmReg, XmmReg2_m128, imm8 is evexB=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F3) & $(VEX_0F3A) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask16; byte=0x42; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128; imm8
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vmpsadbw_new( evexV5_XmmReg, XmmReg2_m128, imm8:1 );
+	XmmMask = XmmReg1;
+	build XmmOpMask16;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VMPSADBW YmmReg1^YmmOpMask16, evexV5_YmmReg, YmmReg2_m256, imm8 is evexB=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_F3) & $(VEX_0F3A) & $(VEX_W0) & evexV5_YmmReg & YmmOpMask16; byte=0x42; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256; imm8
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	YmmResult = vmpsadbw_new( evexV5_YmmReg, YmmReg2_m256, imm8:1 );
+	YmmMask = YmmReg1;
+	build YmmOpMask16;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VMPSADBW ZmmReg1^ZmmOpMask16, evexV5_ZmmReg, ZmmReg2_m512, imm8 is evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F3) & $(VEX_0F3A) & $(VEX_W0) & evexV5_ZmmReg & ZmmOpMask16; byte=0x42; ZmmReg1 ... & ZmmReg2_m512; imm8
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	ZmmResult = vmpsadbw_new( evexV5_ZmmReg, ZmmReg2_m512, imm8:1 );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask16;
+	ZmmReg1 = ZmmResult;
+}
+
+@ifdef IA64
+:TCVTROWD2PS ZmmReg1, tmm2, imm8 is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F3) & $(VEX_0F3A) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & rexBprefix=0 & rexXprefix=0 & evexAAA=0 & evexZ=0; byte=0x07; mod=3 & ZmmReg1 & tmm2; imm8
+{
+	ZmmResult = tcvtrowd2ps_new( tmm2, imm8:1 );
+	ZmmReg1 = ZmmResult;
+}
+@endif
+
+@ifdef IA64
+:TCVTROWPS2BF16L ZmmReg1, tmm2, imm8 is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F3) & $(VEX_0F3A) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & rexBprefix=0 & rexXprefix=0 & evexAAA=0 & evexZ=0; byte=0x77; mod=3 & ZmmReg1 & tmm2; imm8
+{
+	ZmmResult = tcvtrowps2bf16l_new( tmm2, imm8:1 );
+	ZmmReg1 = ZmmResult;
+}
+@endif
+
+define pcodeop top4mxhbf8ps_new_ace;
+@ifdef IA64
+:TOP4MXHBF8PS tmm1, ZmmReg2, evexV5_ZmmReg, imm8 is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F3) & $(VEX_0F3A) & $(VEX_W0) & rexRprefix=0 & evexRp=0 & evexV5_ZmmReg & evexAAA=0 & evexZ=0; byte=0x8D; mod=3 & tmm1 & ZmmReg2; imm8
+{
+	tmm1 = top4mxhbf8ps_new_ace( tmm1, ZmmReg2, evexV5_ZmmReg, imm8:1 );
+}
+@endif
+
+define pcodeop vrndscalebf16_new;
+:VRNDSCALEBF16 XmmReg1^XmmOpMask16, XmmReg2_m128_m16bcst, imm8 is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F2) & $(VEX_0F3A) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask16; byte=0x08; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst; imm8
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vrndscalebf16_new( XmmReg2_m128_m16bcst, imm8:1 );
+	XmmMask = XmmReg1;
+	build XmmOpMask16;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VRNDSCALEBF16 YmmReg1^YmmOpMask16, YmmReg2_m256_m16bcst, imm8 is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_F2) & $(VEX_0F3A) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & YmmOpMask16; byte=0x08; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst; imm8
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vrndscalebf16_new( YmmReg2_m256_m16bcst, imm8:1 );
+	YmmMask = YmmReg1;
+	build YmmOpMask16;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VRNDSCALEBF16 ZmmReg1^ZmmOpMask16, ZmmReg2_m512_m16bcst, imm8 is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F2) & $(VEX_0F3A) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & ZmmOpMask16; byte=0x08; ZmmReg1 ... & ZmmReg2_m512_m16bcst; imm8
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	ZmmResult = vrndscalebf16_new( ZmmReg2_m512_m16bcst, imm8:1 );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask16;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vgetmantbf16_new;
+:VGETMANTBF16 XmmReg1^XmmOpMask16, XmmReg2_m128_m16bcst, imm8 is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F2) & $(VEX_0F3A) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask16; byte=0x26; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst; imm8
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vgetmantbf16_new( XmmReg2_m128_m16bcst, imm8:1 );
+	XmmMask = XmmReg1;
+	build XmmOpMask16;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VGETMANTBF16 YmmReg1^YmmOpMask16, YmmReg2_m256_m16bcst, imm8 is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_F2) & $(VEX_0F3A) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & YmmOpMask16; byte=0x26; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst; imm8
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vgetmantbf16_new( YmmReg2_m256_m16bcst, imm8:1 );
+	YmmMask = YmmReg1;
+	build YmmOpMask16;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VGETMANTBF16 ZmmReg1^ZmmOpMask16, ZmmReg2_m512_m16bcst, imm8 is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F2) & $(VEX_0F3A) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & ZmmOpMask16; byte=0x26; ZmmReg1 ... & ZmmReg2_m512_m16bcst; imm8
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	ZmmResult = vgetmantbf16_new( ZmmReg2_m512_m16bcst, imm8:1 );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask16;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vminmaxbf16_new;
+:VMINMAXBF16 XmmReg1^XmmOpMask16, evexV5_XmmReg, XmmReg2_m128_m16bcst, imm8 is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F2) & $(VEX_0F3A) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask16; byte=0x52; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst; imm8
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vminmaxbf16_new( evexV5_XmmReg, XmmReg2_m128_m16bcst, imm8:1 );
+	XmmMask = XmmReg1;
+	build XmmOpMask16;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VMINMAXBF16 YmmReg1^YmmOpMask16, evexV5_YmmReg, YmmReg2_m256_m16bcst, imm8 is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_F2) & $(VEX_0F3A) & $(VEX_W0) & evexV5_YmmReg & YmmOpMask16; byte=0x52; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst; imm8
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vminmaxbf16_new( evexV5_YmmReg, YmmReg2_m256_m16bcst, imm8:1 );
+	YmmMask = YmmReg1;
+	build YmmOpMask16;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VMINMAXBF16 ZmmReg1^ZmmOpMask16, evexV5_ZmmReg, ZmmReg2_m512_m16bcst, imm8 is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F2) & $(VEX_0F3A) & $(VEX_W0) & evexV5_ZmmReg & ZmmOpMask16; byte=0x52; ZmmReg1 ... & ZmmReg2_m512_m16bcst; imm8
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	ZmmResult = vminmaxbf16_new( evexV5_ZmmReg, ZmmReg2_m512_m16bcst, imm8:1 );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask16;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vreducebf16_new;
+:VREDUCEBF16 XmmReg1^XmmOpMask16, XmmReg2_m128_m16bcst, imm8 is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F2) & $(VEX_0F3A) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask16; byte=0x56; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst; imm8
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vreducebf16_new( XmmReg2_m128_m16bcst, imm8:1 );
+	XmmMask = XmmReg1;
+	build XmmOpMask16;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VREDUCEBF16 YmmReg1^YmmOpMask16, YmmReg2_m256_m16bcst, imm8 is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_F2) & $(VEX_0F3A) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & YmmOpMask16; byte=0x56; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst; imm8
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vreducebf16_new( YmmReg2_m256_m16bcst, imm8:1 );
+	YmmMask = YmmReg1;
+	build YmmOpMask16;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VREDUCEBF16 ZmmReg1^ZmmOpMask16, ZmmReg2_m512_m16bcst, imm8 is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F2) & $(VEX_0F3A) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & ZmmOpMask16; byte=0x56; ZmmReg1 ... & ZmmReg2_m512_m16bcst; imm8
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	ZmmResult = vreducebf16_new( ZmmReg2_m512_m16bcst, imm8:1 );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask16;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vfpclassbf16_new;
+:VFPCLASSBF16 KReg_reg^XmmOpMask, XmmReg2_m128_m16bcst, imm8 is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F2) & $(VEX_0F3A) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & rexRprefix=0 & evexRp=0 & XmmOpMask & evexZ=0; byte=0x66; KReg_reg ... & XmmReg2_m128_m16bcst; imm8
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	local tmp:8 = vfpclassbf16_new( XmmReg2_m128_m16bcst, imm8:1, XmmOpMask );
+	KReg_reg = tmp;
+}
+
+:VFPCLASSBF16 KReg_reg^XmmOpMask, YmmReg2_m256_m16bcst, imm8 is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_F2) & $(VEX_0F3A) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & rexRprefix=0 & evexRp=0 & XmmOpMask & evexZ=0; byte=0x66; KReg_reg ... & YmmReg2_m256_m16bcst; imm8
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	local tmp:8 = vfpclassbf16_new( YmmReg2_m256_m16bcst, imm8:1, XmmOpMask );
+	KReg_reg = tmp;
+}
+
+:VFPCLASSBF16 KReg_reg^XmmOpMask, ZmmReg2_m512_m16bcst, imm8 is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F2) & $(VEX_0F3A) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & rexRprefix=0 & evexRp=0 & XmmOpMask & evexZ=0; byte=0x66; KReg_reg ... & ZmmReg2_m512_m16bcst; imm8
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	local tmp:8 = vfpclassbf16_new( ZmmReg2_m512_m16bcst, imm8:1, XmmOpMask );
+	KReg_reg = tmp;
+}
+
+define pcodeop vcmpbf16_new;
+:VCMPBF16 KReg_reg^XmmOpMask, evexV5_XmmReg, XmmReg2_m128_m16bcst, imm8 is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F2) & $(VEX_0F3A) & $(VEX_W0) & rexRprefix=0 & evexRp=0 & evexV5_XmmReg & XmmOpMask & evexZ=0; byte=0xC2; KReg_reg ... & XmmReg2_m128_m16bcst; imm8
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	local tmp:8 = vcmpbf16_new( evexV5_XmmReg, XmmReg2_m128_m16bcst, imm8:1, XmmOpMask );
+	KReg_reg = tmp;
+}
+
+:VCMPBF16 KReg_reg^XmmOpMask, evexV5_YmmReg, YmmReg2_m256_m16bcst, imm8 is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_F2) & $(VEX_0F3A) & $(VEX_W0) & rexRprefix=0 & evexRp=0 & evexV5_YmmReg & XmmOpMask & evexZ=0; byte=0xC2; KReg_reg ... & YmmReg2_m256_m16bcst; imm8
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	local tmp:8 = vcmpbf16_new( evexV5_YmmReg, YmmReg2_m256_m16bcst, imm8:1, XmmOpMask );
+	KReg_reg = tmp;
+}
+
+:VCMPBF16 KReg_reg^XmmOpMask, evexV5_ZmmReg, ZmmReg2_m512_m16bcst, imm8 is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F2) & $(VEX_0F3A) & $(VEX_W0) & rexRprefix=0 & evexRp=0 & evexV5_ZmmReg & XmmOpMask & evexZ=0; byte=0xC2; KReg_reg ... & ZmmReg2_m512_m16bcst; imm8
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	local tmp:8 = vcmpbf16_new( evexV5_ZmmReg, ZmmReg2_m512_m16bcst, imm8:1, XmmOpMask );
+	KReg_reg = tmp;
+}
+
+@ifdef IA64
+:TCVTROWPS2BF16H ZmmReg1, tmm2, imm8 is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F2) & $(VEX_0F3A) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & rexBprefix=0 & rexXprefix=0 & evexAAA=0 & evexZ=0; byte=0x07; mod=3 & ZmmReg1 & tmm2; imm8
+{
+	ZmmResult = tcvtrowps2bf16h_new( tmm2, imm8:1 );
+	ZmmReg1 = ZmmResult;
+}
+@endif
+
+@ifdef IA64
+:TCVTROWPS2PHL ZmmReg1, tmm2, imm8 is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F2) & $(VEX_0F3A) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & rexBprefix=0 & rexXprefix=0 & evexAAA=0 & evexZ=0; byte=0x77; mod=3 & ZmmReg1 & tmm2; imm8
+{
+	ZmmResult = tcvtrowps2phl_new( tmm2, imm8:1 );
+	ZmmReg1 = ZmmResult;
+}
+@endif
+
+define pcodeop top4mxbhf8ps_new_ace;
+@ifdef IA64
+:TOP4MXBHF8PS tmm1, ZmmReg2, evexV5_ZmmReg, imm8 is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F2) & $(VEX_0F3A) & $(VEX_W0) & rexRprefix=0 & evexRp=0 & evexV5_ZmmReg & evexAAA=0 & evexZ=0; byte=0x8D; mod=3 & tmm1 & ZmmReg2; imm8
+{
+	tmm1 = top4mxbhf8ps_new_ace( tmm1, ZmmReg2, evexV5_ZmmReg, imm8:1 );
+}
+@endif
+
+define pcodeop top4mxbssps_new_ace;
+@ifdef IA64
+:TOP4MXBSSPS tmm1, ZmmReg2, evexV5_ZmmReg, imm8 is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F2) & $(VEX_0F3A) & $(VEX_W0) & rexRprefix=0 & evexRp=0 & evexV5_ZmmReg & evexAAA=0 & evexZ=0; byte=0x8F; mod=3 & tmm1 & ZmmReg2; imm8
+{
+	tmm1 = top4mxbssps_new_ace( tmm1, ZmmReg2, evexV5_ZmmReg, imm8:1 );
+}
+@endif
+
+define pcodeop vcvtbiasph2hf8_new;
+:VCVTBIASPH2HF8 XmmReg1^XmmOpMask8, evexV5_XmmReg, XmmReg2_m128_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask8; byte=0x18; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vcvtbiasph2hf8_new( evexV5_XmmReg, XmmReg2_m128_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTBIASPH2HF8 XmmReg1^XmmOpMask8, evexV5_YmmReg, YmmReg2_m256_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & evexV5_YmmReg & XmmOpMask8; byte=0x18; (XmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vcvtbiasph2hf8_new( evexV5_YmmReg, YmmReg2_m256_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTBIASPH2HF8 YmmReg1^YmmOpMask8, evexV5_ZmmReg, ZmmReg2_m512_m16bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & evexV5_ZmmReg & YmmOpMask8; byte=0x18; (YmmReg1 & ZmmReg1) ... & ZmmReg2_m512_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vcvtbiasph2hf8_new( evexV5_ZmmReg, ZmmReg2_m512_m16bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask8;
+	ZmmReg1 = zext(YmmResult);
+}
+
+define pcodeop vcvtbiasph2hf8s_new;
+:VCVTBIASPH2HF8S XmmReg1^XmmOpMask8, evexV5_XmmReg, XmmReg2_m128_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask8; byte=0x1B; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vcvtbiasph2hf8s_new( evexV5_XmmReg, XmmReg2_m128_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTBIASPH2HF8S XmmReg1^XmmOpMask8, evexV5_YmmReg, YmmReg2_m256_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & evexV5_YmmReg & XmmOpMask8; byte=0x1B; (XmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vcvtbiasph2hf8s_new( evexV5_YmmReg, YmmReg2_m256_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTBIASPH2HF8S YmmReg1^YmmOpMask8, evexV5_ZmmReg, ZmmReg2_m512_m16bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & evexV5_ZmmReg & YmmOpMask8; byte=0x1B; (YmmReg1 & ZmmReg1) ... & ZmmReg2_m512_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vcvtbiasph2hf8s_new( evexV5_ZmmReg, ZmmReg2_m512_m16bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask8;
+	ZmmReg1 = zext(YmmResult);
+}
+
+define pcodeop vcvthf82ps_new;
+:VCVTHF82PS XmmReg1^XmmOpMask32, XmmReg2_m32 is evexB=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask32; byte=0x36; (XmmReg1 & ZmmReg1) ... & XmmReg2_m32
+[ evexD8Type = 0; evexWords = 3; ]
+{
+	XmmResult = vcvthf82ps_new( XmmReg2_m32 );
+	XmmMask = XmmReg1;
+	build XmmOpMask32;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTHF82PS YmmReg1^YmmOpMask32, XmmReg2_m64 is evexB=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & YmmOpMask32; byte=0x36; (YmmReg1 & ZmmReg1) ... & XmmReg2_m64
+[ evexD8Type = 0; evexWords = 3; ]
+{
+	YmmResult = vcvthf82ps_new( XmmReg2_m64 );
+	YmmMask = YmmReg1;
+	build YmmOpMask32;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VCVTHF82PS ZmmReg1^ZmmOpMask32, XmmReg2_m128 is evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & ZmmOpMask32; byte=0x36; ZmmReg1 ... & XmmReg2_m128
+[ evexD8Type = 0; evexWords = 3; ]
+{
+	ZmmResult = vcvthf82ps_new( XmmReg2_m128 );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask32;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vcvtbf42hf8_new;
+:VCVTBF42HF8 XmmReg1^XmmOpMask8, XmmReg2_m64 is evexB=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x37; (XmmReg1 & ZmmReg1) ... & XmmReg2_m64
+[ evexD8Type = 0; evexTType = 1; ]
+{
+	XmmResult = vcvtbf42hf8_new( XmmReg2_m64 );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTBF42HF8 YmmReg1^YmmOpMask8, XmmReg2_m128 is evexB=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & YmmOpMask8; byte=0x37; (YmmReg1 & ZmmReg1) ... & XmmReg2_m128
+[ evexD8Type = 0; evexTType = 1; ]
+{
+	YmmResult = vcvtbf42hf8_new( XmmReg2_m128 );
+	YmmMask = YmmReg1;
+	build YmmOpMask8;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VCVTBF42HF8 ZmmReg1^ZmmOpMask8, YmmReg2_m256 is evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & ZmmOpMask8; byte=0x37; ZmmReg1 ... & YmmReg2_m256
+[ evexD8Type = 0; evexTType = 1; ]
+{
+	ZmmResult = vcvtbf42hf8_new( YmmReg2_m256 );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask8;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vcvtbiasps2hf8_new;
+:VCVTBIASPS2HF8 XmmReg1^XmmOpMask8, evexV5_XmmReg, XmmReg2_m128_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask8; byte=0x38; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vcvtbiasps2hf8_new( evexV5_XmmReg, XmmReg2_m128_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTBIASPS2HF8 XmmReg1^XmmOpMask8, evexV5_YmmReg, YmmReg2_m256_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & evexV5_YmmReg & XmmOpMask8; byte=0x38; (XmmReg1 & ZmmReg1) ... & YmmReg2_m256_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vcvtbiasps2hf8_new( evexV5_YmmReg, YmmReg2_m256_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTBIASPS2HF8 XmmReg1^XmmOpMask8, evexV5_ZmmReg, ZmmReg2_m512_m32bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & evexV5_ZmmReg & XmmOpMask8; byte=0x38; (XmmReg1 & ZmmReg1) ... & ZmmReg2_m512_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vcvtbiasps2hf8_new( evexV5_ZmmReg, ZmmReg2_m512_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+define pcodeop vcvtbiasps2bf8_new;
+:VCVTBIASPS2BF8 XmmReg1^XmmOpMask8, evexV5_XmmReg, XmmReg2_m128_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask8; byte=0x39; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vcvtbiasps2bf8_new( evexV5_XmmReg, XmmReg2_m128_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTBIASPS2BF8 XmmReg1^XmmOpMask8, evexV5_YmmReg, YmmReg2_m256_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & evexV5_YmmReg & XmmOpMask8; byte=0x39; (XmmReg1 & ZmmReg1) ... & YmmReg2_m256_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vcvtbiasps2bf8_new( evexV5_YmmReg, YmmReg2_m256_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTBIASPS2BF8 XmmReg1^XmmOpMask8, evexV5_ZmmReg, ZmmReg2_m512_m32bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & evexV5_ZmmReg & XmmOpMask8; byte=0x39; (XmmReg1 & ZmmReg1) ... & ZmmReg2_m512_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vcvtbiasps2bf8_new( evexV5_ZmmReg, ZmmReg2_m512_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+define pcodeop vcvtbiasps2hf8s_new;
+:VCVTBIASPS2HF8S XmmReg1^XmmOpMask8, evexV5_XmmReg, XmmReg2_m128_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask8; byte=0x3A; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vcvtbiasps2hf8s_new( evexV5_XmmReg, XmmReg2_m128_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTBIASPS2HF8S XmmReg1^XmmOpMask8, evexV5_YmmReg, YmmReg2_m256_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & evexV5_YmmReg & XmmOpMask8; byte=0x3A; (XmmReg1 & ZmmReg1) ... & YmmReg2_m256_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vcvtbiasps2hf8s_new( evexV5_YmmReg, YmmReg2_m256_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTBIASPS2HF8S XmmReg1^XmmOpMask8, evexV5_ZmmReg, ZmmReg2_m512_m32bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & evexV5_ZmmReg & XmmOpMask8; byte=0x3A; (XmmReg1 & ZmmReg1) ... & ZmmReg2_m512_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vcvtbiasps2hf8s_new( evexV5_ZmmReg, ZmmReg2_m512_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+define pcodeop vcvtbiasps2bf8s_new;
+:VCVTBIASPS2BF8S XmmReg1^XmmOpMask8, evexV5_XmmReg, XmmReg2_m128_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask8; byte=0x3B; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vcvtbiasps2bf8s_new( evexV5_XmmReg, XmmReg2_m128_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTBIASPS2BF8S XmmReg1^XmmOpMask8, evexV5_YmmReg, YmmReg2_m256_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & evexV5_YmmReg & XmmOpMask8; byte=0x3B; (XmmReg1 & ZmmReg1) ... & YmmReg2_m256_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vcvtbiasps2bf8s_new( evexV5_YmmReg, YmmReg2_m256_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTBIASPS2BF8S XmmReg1^XmmOpMask8, evexV5_ZmmReg, ZmmReg2_m512_m32bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & evexV5_ZmmReg & XmmOpMask8; byte=0x3B; (XmmReg1 & ZmmReg1) ... & ZmmReg2_m512_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vcvtbiasps2bf8s_new( evexV5_ZmmReg, ZmmReg2_m512_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+define pcodeop vcvttph2ibs_new;
+:VCVTTPH2IBS XmmReg1^XmmOpMask8, XmmReg2_m128_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x68; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vcvttph2ibs_new( XmmReg2_m128_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTTPH2IBS YmmReg1^YmmOpMask8, YmmReg2_m256_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & YmmOpMask8; byte=0x68; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vcvttph2ibs_new( YmmReg2_m256_m16bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask8;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VCVTTPH2IBS ZmmReg1^ZmmOpMask8, ZmmReg2_m512_m16bcst is $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & ZmmOpMask8; byte=0x68; ZmmReg1 ... & ZmmReg2_m512_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	ZmmResult = vcvttph2ibs_new( ZmmReg2_m512_m16bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask8;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vcvtph2ibs_new;
+:VCVTPH2IBS XmmReg1^XmmOpMask8, XmmReg2_m128_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x69; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vcvtph2ibs_new( XmmReg2_m128_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTPH2IBS YmmReg1^YmmOpMask8, YmmReg2_m256_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & YmmOpMask8; byte=0x69; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vcvtph2ibs_new( YmmReg2_m256_m16bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask8;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VCVTPH2IBS ZmmReg1^ZmmOpMask8, ZmmReg2_m512_m16bcst is $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & ZmmOpMask8; byte=0x69; ZmmReg1 ... & ZmmReg2_m512_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	ZmmResult = vcvtph2ibs_new( ZmmReg2_m512_m16bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask8;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vcvttph2iubs_new;
+:VCVTTPH2IUBS XmmReg1^XmmOpMask8, XmmReg2_m128_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x6A; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vcvttph2iubs_new( XmmReg2_m128_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTTPH2IUBS YmmReg1^YmmOpMask8, YmmReg2_m256_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & YmmOpMask8; byte=0x6A; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vcvttph2iubs_new( YmmReg2_m256_m16bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask8;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VCVTTPH2IUBS ZmmReg1^ZmmOpMask8, ZmmReg2_m512_m16bcst is $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & ZmmOpMask8; byte=0x6A; ZmmReg1 ... & ZmmReg2_m512_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	ZmmResult = vcvttph2iubs_new( ZmmReg2_m512_m16bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask8;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vcvtph2iubs_new;
+:VCVTPH2IUBS XmmReg1^XmmOpMask8, XmmReg2_m128_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x6B; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vcvtph2iubs_new( XmmReg2_m128_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTPH2IUBS YmmReg1^YmmOpMask8, YmmReg2_m256_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & YmmOpMask8; byte=0x6B; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vcvtph2iubs_new( YmmReg2_m256_m16bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask8;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VCVTPH2IUBS ZmmReg1^ZmmOpMask8, ZmmReg2_m512_m16bcst is $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & ZmmOpMask8; byte=0x6B; ZmmReg1 ... & ZmmReg2_m512_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	ZmmResult = vcvtph2iubs_new( ZmmReg2_m512_m16bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask8;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vcvttps2udqs_new;
+:VCVTTPS2UDQS XmmReg1^XmmOpMask32, XmmReg2_m128_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask32; byte=0x6C; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vcvttps2udqs_new( XmmReg2_m128_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask32;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTTPS2UDQS YmmReg1^YmmOpMask32, YmmReg2_m256_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & YmmOpMask32; byte=0x6C; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	YmmResult = vcvttps2udqs_new( YmmReg2_m256_m32bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask32;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VCVTTPS2UDQS ZmmReg1^ZmmOpMask32, ZmmReg2_m512_m32bcst is $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & ZmmOpMask32; byte=0x6C; ZmmReg1 ... & ZmmReg2_m512_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	ZmmResult = vcvttps2udqs_new( ZmmReg2_m512_m32bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask32;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vcvttps2dqs_new;
+:VCVTTPS2DQS XmmReg1^XmmOpMask32, XmmReg2_m128_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask32; byte=0x6D; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vcvttps2dqs_new( XmmReg2_m128_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask32;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTTPS2DQS YmmReg1^YmmOpMask32, YmmReg2_m256_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & YmmOpMask32; byte=0x6D; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	YmmResult = vcvttps2dqs_new( YmmReg2_m256_m32bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask32;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VCVTTPS2DQS ZmmReg1^ZmmOpMask32, ZmmReg2_m512_m32bcst is $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & ZmmOpMask32; byte=0x6D; ZmmReg1 ... & ZmmReg2_m512_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	ZmmResult = vcvttps2dqs_new( ZmmReg2_m512_m32bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask32;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vcvtbiasph2bf8s_new;
+:VCVTBIASPH2BF8S XmmReg1^XmmOpMask8, evexV5_XmmReg, XmmReg2_m128_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask8; byte=0x74; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vcvtbiasph2bf8s_new( evexV5_XmmReg, XmmReg2_m128_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTBIASPH2BF8S XmmReg1^XmmOpMask8, evexV5_YmmReg, YmmReg2_m256_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & evexV5_YmmReg & XmmOpMask8; byte=0x74; (XmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vcvtbiasph2bf8s_new( evexV5_YmmReg, YmmReg2_m256_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTBIASPH2BF8S YmmReg1^YmmOpMask8, evexV5_ZmmReg, ZmmReg2_m512_m16bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W0) & evexV5_ZmmReg & YmmOpMask8; byte=0x74; (YmmReg1 & ZmmReg1) ... & ZmmReg2_m512_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vcvtbiasph2bf8s_new( evexV5_ZmmReg, ZmmReg2_m512_m16bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask8;
+	ZmmReg1 = zext(YmmResult);
+}
+
+define pcodeop vcvtbf82ps_new;
+:VCVTBF82PS XmmReg1^XmmOpMask32, XmmReg2_m32 is evexB=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask32; byte=0x36; (XmmReg1 & ZmmReg1) ... & XmmReg2_m32
+[ evexD8Type = 0; evexWords = 3; ]
+{
+	XmmResult = vcvtbf82ps_new( XmmReg2_m32 );
+	XmmMask = XmmReg1;
+	build XmmOpMask32;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTBF82PS YmmReg1^YmmOpMask32, XmmReg2_m64 is evexB=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & YmmOpMask32; byte=0x36; (YmmReg1 & ZmmReg1) ... & XmmReg2_m64
+[ evexD8Type = 0; evexWords = 3; ]
+{
+	YmmResult = vcvtbf82ps_new( XmmReg2_m64 );
+	YmmMask = YmmReg1;
+	build YmmOpMask32;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VCVTBF82PS ZmmReg1^ZmmOpMask32, XmmReg2_m128 is evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & ZmmOpMask32; byte=0x36; ZmmReg1 ... & XmmReg2_m128
+[ evexD8Type = 0; evexWords = 3; ]
+{
+	ZmmResult = vcvtbf82ps_new( XmmReg2_m128 );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask32;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vcvttpd2udqs_new;
+:VCVTTPD2UDQS XmmReg1^XmmOpMask32, XmmReg2_m128_m64bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask32; byte=0x6C; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m64bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vcvttpd2udqs_new( XmmReg2_m128_m64bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask32;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTTPD2UDQS XmmReg1^XmmOpMask32, YmmReg2_m256_m64bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask32; byte=0x6C; (XmmReg1 & ZmmReg1) ... & YmmReg2_m256_m64bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vcvttpd2udqs_new( YmmReg2_m256_m64bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask32;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTTPD2UDQS YmmReg1^YmmOpMask32, ZmmReg2_m512_m64bcst is $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & YmmOpMask32; byte=0x6C; (YmmReg1 & ZmmReg1) ... & ZmmReg2_m512_m64bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	YmmResult = vcvttpd2udqs_new( ZmmReg2_m512_m64bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask32;
+	ZmmReg1 = zext(YmmResult);
+}
+
+define pcodeop vcvttpd2dqs_new;
+:VCVTTPD2DQS XmmReg1^XmmOpMask32, XmmReg2_m128_m64bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask32; byte=0x6D; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m64bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vcvttpd2dqs_new( XmmReg2_m128_m64bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask32;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTTPD2DQS XmmReg1^XmmOpMask32, YmmReg2_m256_m64bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask32; byte=0x6D; (XmmReg1 & ZmmReg1) ... & YmmReg2_m256_m64bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vcvttpd2dqs_new( YmmReg2_m256_m64bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask32;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTTPD2DQS YmmReg1^YmmOpMask32, ZmmReg2_m512_m64bcst is $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_MAP5) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & YmmOpMask32; byte=0x6D; (YmmReg1 & ZmmReg1) ... & ZmmReg2_m512_m64bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	YmmResult = vcvttpd2dqs_new( ZmmReg2_m512_m64bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask32;
+	ZmmReg1 = zext(YmmResult);
+}
+
+define pcodeop vcomisbf16_new;
+:VCOMISBF16 XmmReg1, XmmReg2_m16 is evexB=0 & $(EVEX_NONE) & $(EVEX_LLIG) & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & evexAAA=0 & evexZ=0; byte=0x2F; XmmReg1 ... & XmmReg2_m16
+[ evexD8Type = 1; evexTType = 2; ]
+{
+	local f:2 = vcomisbf16_new( XmmReg1, XmmReg2_m16 );
+	ZF = f[0,1];
+	CF = f[1,1];
+	PF = f[2,1];
+	OF = f[3,1];
+	SF = f[4,1];
+	AF = 0;
+}
+
+define pcodeop vcvthf62hf8_new;
+:VCVTHF62HF8 XmmReg1^XmmOpMask8, XmmReg2 is evexB=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x37; mod=3 & (XmmReg1 & ZmmReg1) & XmmReg2
+{
+	XmmResult = vcvthf62hf8_new( XmmReg2 );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTHF62HF8 YmmReg1^YmmOpMask8, YmmReg2 is evexB=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & YmmOpMask8; byte=0x37; mod=3 & (YmmReg1 & ZmmReg1) & YmmReg2
+{
+	YmmResult = vcvthf62hf8_new( YmmReg2 );
+	YmmMask = YmmReg1;
+	build YmmOpMask8;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VCVTHF62HF8 ZmmReg1^ZmmOpMask8, ZmmReg2 is evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & ZmmOpMask8; byte=0x37; mod=3 & ZmmReg1 & ZmmReg2
+{
+	ZmmResult = vcvthf62hf8_new( ZmmReg2 );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask8;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vcvtrops2hf8_new;
+:VCVTROPS2HF8 XmmReg1^XmmOpMask8, XmmReg2_m128_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x38; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vcvtrops2hf8_new( XmmReg2_m128_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTROPS2HF8 XmmReg1^XmmOpMask8, YmmReg2_m256_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x38; (XmmReg1 & ZmmReg1) ... & YmmReg2_m256_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vcvtrops2hf8_new( YmmReg2_m256_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTROPS2HF8 XmmReg1^XmmOpMask8, ZmmReg2_m512_m32bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x38; (XmmReg1 & ZmmReg1) ... & ZmmReg2_m512_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vcvtrops2hf8_new( ZmmReg2_m512_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+define pcodeop vcvtrops2hf8s_new;
+:VCVTROPS2HF8S XmmReg1^XmmOpMask8, XmmReg2_m128_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x3A; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vcvtrops2hf8s_new( XmmReg2_m128_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTROPS2HF8S XmmReg1^XmmOpMask8, YmmReg2_m256_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x3A; (XmmReg1 & ZmmReg1) ... & YmmReg2_m256_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vcvtrops2hf8s_new( YmmReg2_m256_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTROPS2HF8S XmmReg1^XmmOpMask8, ZmmReg2_m512_m32bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x3A; (XmmReg1 & ZmmReg1) ... & ZmmReg2_m512_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vcvtrops2hf8s_new( ZmmReg2_m512_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+define pcodeop vsqrtbf16_new;
+:VSQRTBF16 XmmReg1^XmmOpMask16, XmmReg2_m128_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask16; byte=0x51; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vsqrtbf16_new( XmmReg2_m128_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask16;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VSQRTBF16 YmmReg1^YmmOpMask16, YmmReg2_m256_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & YmmOpMask16; byte=0x51; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vsqrtbf16_new( YmmReg2_m256_m16bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask16;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VSQRTBF16 ZmmReg1^ZmmOpMask16, ZmmReg2_m512_m16bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & ZmmOpMask16; byte=0x51; ZmmReg1 ... & ZmmReg2_m512_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	ZmmResult = vsqrtbf16_new( ZmmReg2_m512_m16bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask16;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vaddbf16_new;
+:VADDBF16 XmmReg1^XmmOpMask16, evexV5_XmmReg, XmmReg2_m128_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask16; byte=0x58; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vaddbf16_new( evexV5_XmmReg, XmmReg2_m128_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask16;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VADDBF16 YmmReg1^YmmOpMask16, evexV5_YmmReg, YmmReg2_m256_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & evexV5_YmmReg & YmmOpMask16; byte=0x58; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vaddbf16_new( evexV5_YmmReg, YmmReg2_m256_m16bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask16;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VADDBF16 ZmmReg1^ZmmOpMask16, evexV5_ZmmReg, ZmmReg2_m512_m16bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & evexV5_ZmmReg & ZmmOpMask16; byte=0x58; ZmmReg1 ... & ZmmReg2_m512_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	ZmmResult = vaddbf16_new( evexV5_ZmmReg, ZmmReg2_m512_m16bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask16;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vmulbf16_new;
+:VMULBF16 XmmReg1^XmmOpMask16, evexV5_XmmReg, XmmReg2_m128_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask16; byte=0x59; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vmulbf16_new( evexV5_XmmReg, XmmReg2_m128_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask16;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VMULBF16 YmmReg1^YmmOpMask16, evexV5_YmmReg, YmmReg2_m256_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & evexV5_YmmReg & YmmOpMask16; byte=0x59; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vmulbf16_new( evexV5_YmmReg, YmmReg2_m256_m16bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask16;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VMULBF16 ZmmReg1^ZmmOpMask16, evexV5_ZmmReg, ZmmReg2_m512_m16bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & evexV5_ZmmReg & ZmmOpMask16; byte=0x59; ZmmReg1 ... & ZmmReg2_m512_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	ZmmResult = vmulbf16_new( evexV5_ZmmReg, ZmmReg2_m512_m16bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask16;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vsubbf16_new;
+:VSUBBF16 XmmReg1^XmmOpMask16, evexV5_XmmReg, XmmReg2_m128_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask16; byte=0x5C; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vsubbf16_new( evexV5_XmmReg, XmmReg2_m128_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask16;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VSUBBF16 YmmReg1^YmmOpMask16, evexV5_YmmReg, YmmReg2_m256_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & evexV5_YmmReg & YmmOpMask16; byte=0x5C; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vsubbf16_new( evexV5_YmmReg, YmmReg2_m256_m16bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask16;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VSUBBF16 ZmmReg1^ZmmOpMask16, evexV5_ZmmReg, ZmmReg2_m512_m16bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & evexV5_ZmmReg & ZmmOpMask16; byte=0x5C; ZmmReg1 ... & ZmmReg2_m512_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	ZmmResult = vsubbf16_new( evexV5_ZmmReg, ZmmReg2_m512_m16bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask16;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vminbf16_new;
+:VMINBF16 XmmReg1^XmmOpMask16, evexV5_XmmReg, XmmReg2_m128_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask16; byte=0x5D; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vminbf16_new( evexV5_XmmReg, XmmReg2_m128_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask16;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VMINBF16 YmmReg1^YmmOpMask16, evexV5_YmmReg, YmmReg2_m256_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & evexV5_YmmReg & YmmOpMask16; byte=0x5D; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vminbf16_new( evexV5_YmmReg, YmmReg2_m256_m16bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask16;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VMINBF16 ZmmReg1^ZmmOpMask16, evexV5_ZmmReg, ZmmReg2_m512_m16bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & evexV5_ZmmReg & ZmmOpMask16; byte=0x5D; ZmmReg1 ... & ZmmReg2_m512_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	ZmmResult = vminbf16_new( evexV5_ZmmReg, ZmmReg2_m512_m16bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask16;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vdivbf16_new;
+:VDIVBF16 XmmReg1^XmmOpMask16, evexV5_XmmReg, XmmReg2_m128_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask16; byte=0x5E; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vdivbf16_new( evexV5_XmmReg, XmmReg2_m128_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask16;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VDIVBF16 YmmReg1^YmmOpMask16, evexV5_YmmReg, YmmReg2_m256_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & evexV5_YmmReg & YmmOpMask16; byte=0x5E; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vdivbf16_new( evexV5_YmmReg, YmmReg2_m256_m16bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask16;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VDIVBF16 ZmmReg1^ZmmOpMask16, evexV5_ZmmReg, ZmmReg2_m512_m16bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & evexV5_ZmmReg & ZmmOpMask16; byte=0x5E; ZmmReg1 ... & ZmmReg2_m512_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	ZmmResult = vdivbf16_new( evexV5_ZmmReg, ZmmReg2_m512_m16bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask16;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vmaxbf16_new;
+:VMAXBF16 XmmReg1^XmmOpMask16, evexV5_XmmReg, XmmReg2_m128_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask16; byte=0x5F; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vmaxbf16_new( evexV5_XmmReg, XmmReg2_m128_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask16;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VMAXBF16 YmmReg1^YmmOpMask16, evexV5_YmmReg, YmmReg2_m256_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & evexV5_YmmReg & YmmOpMask16; byte=0x5F; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vmaxbf16_new( evexV5_YmmReg, YmmReg2_m256_m16bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask16;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VMAXBF16 ZmmReg1^ZmmOpMask16, evexV5_ZmmReg, ZmmReg2_m512_m16bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & evexV5_ZmmReg & ZmmOpMask16; byte=0x5F; ZmmReg1 ... & ZmmReg2_m512_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	ZmmResult = vmaxbf16_new( evexV5_ZmmReg, ZmmReg2_m512_m16bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask16;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vcvttps2ibs_new;
+:VCVTTPS2IBS XmmReg1^XmmOpMask8, XmmReg2_m128_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x68; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vcvttps2ibs_new( XmmReg2_m128_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTTPS2IBS YmmReg1^YmmOpMask8, YmmReg2_m256_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & YmmOpMask8; byte=0x68; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	YmmResult = vcvttps2ibs_new( YmmReg2_m256_m32bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask8;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VCVTTPS2IBS ZmmReg1^ZmmOpMask8, ZmmReg2_m512_m32bcst is $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & ZmmOpMask8; byte=0x68; ZmmReg1 ... & ZmmReg2_m512_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	ZmmResult = vcvttps2ibs_new( ZmmReg2_m512_m32bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask8;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vcvtps2ibs_new;
+:VCVTPS2IBS XmmReg1^XmmOpMask8, XmmReg2_m128_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x69; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vcvtps2ibs_new( XmmReg2_m128_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTPS2IBS YmmReg1^YmmOpMask8, YmmReg2_m256_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & YmmOpMask8; byte=0x69; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	YmmResult = vcvtps2ibs_new( YmmReg2_m256_m32bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask8;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VCVTPS2IBS ZmmReg1^ZmmOpMask8, ZmmReg2_m512_m32bcst is $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & ZmmOpMask8; byte=0x69; ZmmReg1 ... & ZmmReg2_m512_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	ZmmResult = vcvtps2ibs_new( ZmmReg2_m512_m32bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask8;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vcvttps2iubs_new;
+:VCVTTPS2IUBS XmmReg1^XmmOpMask8, XmmReg2_m128_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x6A; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vcvttps2iubs_new( XmmReg2_m128_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTTPS2IUBS YmmReg1^YmmOpMask8, YmmReg2_m256_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & YmmOpMask8; byte=0x6A; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	YmmResult = vcvttps2iubs_new( YmmReg2_m256_m32bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask8;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VCVTTPS2IUBS ZmmReg1^ZmmOpMask8, ZmmReg2_m512_m32bcst is $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & ZmmOpMask8; byte=0x6A; ZmmReg1 ... & ZmmReg2_m512_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	ZmmResult = vcvttps2iubs_new( ZmmReg2_m512_m32bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask8;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vcvtps2iubs_new;
+:VCVTPS2IUBS XmmReg1^XmmOpMask8, XmmReg2_m128_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x6B; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vcvtps2iubs_new( XmmReg2_m128_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTPS2IUBS YmmReg1^YmmOpMask8, YmmReg2_m256_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & YmmOpMask8; byte=0x6B; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	YmmResult = vcvtps2iubs_new( YmmReg2_m256_m32bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask8;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VCVTPS2IUBS ZmmReg1^ZmmOpMask8, ZmmReg2_m512_m32bcst is $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & ZmmOpMask8; byte=0x6B; ZmmReg1 ... & ZmmReg2_m512_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	ZmmResult = vcvtps2iubs_new( ZmmReg2_m512_m32bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask8;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vcvttps2uqqs_new;
+:VCVTTPS2UQQS XmmReg1^XmmOpMask64, XmmReg2_m64_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask64; byte=0x6C; (XmmReg1 & ZmmReg1) ... & XmmReg2_m64_m32bcst
+[ evexD8Type = 0; evexTType = 1; ]
+{
+	XmmResult = vcvttps2uqqs_new( XmmReg2_m64_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask64;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTTPS2UQQS YmmReg1^YmmOpMask64, XmmReg2_m128_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & YmmOpMask64; byte=0x6C; (YmmReg1 & ZmmReg1) ... & XmmReg2_m128_m32bcst
+[ evexD8Type = 0; evexTType = 1; ]
+{
+	YmmResult = vcvttps2uqqs_new( XmmReg2_m128_m32bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask64;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VCVTTPS2UQQS ZmmReg1^ZmmOpMask64, YmmReg2_m256_m32bcst is $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & ZmmOpMask64; byte=0x6C; ZmmReg1 ... & YmmReg2_m256_m32bcst
+[ evexD8Type = 0; evexTType = 1; ]
+{
+	ZmmResult = vcvttps2uqqs_new( YmmReg2_m256_m32bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask64;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vcvttps2qqs_new;
+:VCVTTPS2QQS XmmReg1^XmmOpMask64, XmmReg2_m64_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask64; byte=0x6D; (XmmReg1 & ZmmReg1) ... & XmmReg2_m64_m32bcst
+[ evexD8Type = 0; evexTType = 1; ]
+{
+	XmmResult = vcvttps2qqs_new( XmmReg2_m64_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask64;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTTPS2QQS YmmReg1^YmmOpMask64, XmmReg2_m128_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & YmmOpMask64; byte=0x6D; (YmmReg1 & ZmmReg1) ... & XmmReg2_m128_m32bcst
+[ evexD8Type = 0; evexTType = 1; ]
+{
+	YmmResult = vcvttps2qqs_new( XmmReg2_m128_m32bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask64;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VCVTTPS2QQS ZmmReg1^ZmmOpMask64, YmmReg2_m256_m32bcst is $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & ZmmOpMask64; byte=0x6D; ZmmReg1 ... & YmmReg2_m256_m32bcst
+[ evexD8Type = 0; evexTType = 1; ]
+{
+	ZmmResult = vcvttps2qqs_new( YmmReg2_m256_m32bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask64;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vcvtbf62hf8_new;
+:VCVTBF62HF8 XmmReg1^XmmOpMask8, XmmReg2 is evexB=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x37; mod=3 & (XmmReg1 & ZmmReg1) & XmmReg2
+{
+	XmmResult = vcvtbf62hf8_new( XmmReg2 );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTBF62HF8 YmmReg1^YmmOpMask8, YmmReg2 is evexB=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & YmmOpMask8; byte=0x37; mod=3 & (YmmReg1 & ZmmReg1) & YmmReg2
+{
+	YmmResult = vcvtbf62hf8_new( YmmReg2 );
+	YmmMask = YmmReg1;
+	build YmmOpMask8;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VCVTBF62HF8 ZmmReg1^ZmmOpMask8, ZmmReg2 is evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & ZmmOpMask8; byte=0x37; mod=3 & ZmmReg1 & ZmmReg2
+{
+	ZmmResult = vcvtbf62hf8_new( ZmmReg2 );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask8;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vcvttpd2uqqs_new;
+:VCVTTPD2UQQS XmmReg1^XmmOpMask64, XmmReg2_m128_m64bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask64; byte=0x6C; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m64bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vcvttpd2uqqs_new( XmmReg2_m128_m64bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask64;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTTPD2UQQS YmmReg1^YmmOpMask64, YmmReg2_m256_m64bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & YmmOpMask64; byte=0x6C; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m64bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	YmmResult = vcvttpd2uqqs_new( YmmReg2_m256_m64bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask64;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VCVTTPD2UQQS ZmmReg1^ZmmOpMask64, ZmmReg2_m512_m64bcst is $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & ZmmOpMask64; byte=0x6C; ZmmReg1 ... & ZmmReg2_m512_m64bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	ZmmResult = vcvttpd2uqqs_new( ZmmReg2_m512_m64bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask64;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vcvttpd2qqs_new;
+:VCVTTPD2QQS XmmReg1^XmmOpMask64, XmmReg2_m128_m64bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask64; byte=0x6D; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m64bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vcvttpd2qqs_new( XmmReg2_m128_m64bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask64;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTTPD2QQS YmmReg1^YmmOpMask64, YmmReg2_m256_m64bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & YmmOpMask64; byte=0x6D; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m64bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	YmmResult = vcvttpd2qqs_new( YmmReg2_m256_m64bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask64;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VCVTTPD2QQS ZmmReg1^ZmmOpMask64, ZmmReg2_m512_m64bcst is $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_66) & $(VEX_MAP5) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & ZmmOpMask64; byte=0x6D; ZmmReg1 ... & ZmmReg2_m512_m64bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	ZmmResult = vcvttpd2qqs_new( ZmmReg2_m512_m64bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask64;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vcvtph2hf8_new;
+:VCVTPH2HF8 XmmReg1^XmmOpMask8, XmmReg2_m128_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x18; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vcvtph2hf8_new( XmmReg2_m128_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTPH2HF8 XmmReg1^XmmOpMask8, YmmReg2_m256_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x18; (XmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vcvtph2hf8_new( YmmReg2_m256_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTPH2HF8 YmmReg1^YmmOpMask8, ZmmReg2_m512_m16bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & YmmOpMask8; byte=0x18; (YmmReg1 & ZmmReg1) ... & ZmmReg2_m512_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vcvtph2hf8_new( ZmmReg2_m512_m16bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask8;
+	ZmmReg1 = zext(YmmResult);
+}
+
+define pcodeop vcvtph2hf8s_new;
+:VCVTPH2HF8S XmmReg1^XmmOpMask8, XmmReg2_m128_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x1B; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vcvtph2hf8s_new( XmmReg2_m128_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTPH2HF8S XmmReg1^XmmOpMask8, YmmReg2_m256_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x1B; (XmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vcvtph2hf8s_new( YmmReg2_m256_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTPH2HF8S YmmReg1^YmmOpMask8, ZmmReg2_m512_m16bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & YmmOpMask8; byte=0x1B; (YmmReg1 & ZmmReg1) ... & ZmmReg2_m512_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vcvtph2hf8s_new( ZmmReg2_m512_m16bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask8;
+	ZmmReg1 = zext(YmmResult);
+}
+
+define pcodeop vucomxsh_new;
+:VUCOMXSH XmmReg1, XmmReg2_m16 is (evexB=0 | evexRound=1) & $(EVEX_NONE) & $(EVEX_LLIG) & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & evexAAA=0 & evexZ=0; byte=0x2E; XmmReg1 ... & XmmReg2_m16
+[ evexD8Type = 1; evexTType = 2; ]
+{
+	local f:2 = vucomxsh_new( XmmReg1, XmmReg2_m16 );
+	ZF = f[0,1];
+	CF = f[1,1];
+	PF = f[2,1];
+	OF = f[3,1];
+	SF = f[4,1];
+	AF = 0;
+}
+
+define pcodeop vcomxsh_new;
+:VCOMXSH XmmReg1, XmmReg2_m16 is (evexB=0 | evexRound=1) & $(EVEX_NONE) & $(EVEX_LLIG) & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & evexAAA=0 & evexZ=0; byte=0x2F; XmmReg1 ... & XmmReg2_m16
+[ evexD8Type = 1; evexTType = 2; ]
+{
+	local f:2 = vcomxsh_new( XmmReg1, XmmReg2_m16 );
+	ZF = f[0,1];
+	CF = f[1,1];
+	PF = f[2,1];
+	OF = f[3,1];
+	SF = f[4,1];
+	AF = 0;
+}
+
+define pcodeop vcvtps2hf8_new;
+:VCVTPS2HF8 XmmReg1^XmmOpMask8, XmmReg2_m128_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x38; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vcvtps2hf8_new( XmmReg2_m128_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTPS2HF8 XmmReg1^XmmOpMask8, YmmReg2_m256_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x38; (XmmReg1 & ZmmReg1) ... & YmmReg2_m256_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vcvtps2hf8_new( YmmReg2_m256_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTPS2HF8 XmmReg1^XmmOpMask8, ZmmReg2_m512_m32bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x38; (XmmReg1 & ZmmReg1) ... & ZmmReg2_m512_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vcvtps2hf8_new( ZmmReg2_m512_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+define pcodeop vcvtps2bf8_new;
+:VCVTPS2BF8 XmmReg1^XmmOpMask8, XmmReg2_m128_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x39; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vcvtps2bf8_new( XmmReg2_m128_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTPS2BF8 XmmReg1^XmmOpMask8, YmmReg2_m256_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x39; (XmmReg1 & ZmmReg1) ... & YmmReg2_m256_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vcvtps2bf8_new( YmmReg2_m256_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTPS2BF8 XmmReg1^XmmOpMask8, ZmmReg2_m512_m32bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x39; (XmmReg1 & ZmmReg1) ... & ZmmReg2_m512_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vcvtps2bf8_new( ZmmReg2_m512_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+define pcodeop vcvtps2hf8s_new;
+:VCVTPS2HF8S XmmReg1^XmmOpMask8, XmmReg2_m128_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x3A; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vcvtps2hf8s_new( XmmReg2_m128_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTPS2HF8S XmmReg1^XmmOpMask8, YmmReg2_m256_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x3A; (XmmReg1 & ZmmReg1) ... & YmmReg2_m256_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vcvtps2hf8s_new( YmmReg2_m256_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTPS2HF8S XmmReg1^XmmOpMask8, ZmmReg2_m512_m32bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x3A; (XmmReg1 & ZmmReg1) ... & ZmmReg2_m512_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vcvtps2hf8s_new( ZmmReg2_m512_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+define pcodeop vcvtps2bf8s_new;
+:VCVTPS2BF8S XmmReg1^XmmOpMask8, XmmReg2_m128_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x3B; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vcvtps2bf8s_new( XmmReg2_m128_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTPS2BF8S XmmReg1^XmmOpMask8, YmmReg2_m256_m32bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x3B; (XmmReg1 & ZmmReg1) ... & YmmReg2_m256_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vcvtps2bf8s_new( YmmReg2_m256_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTPS2BF8S XmmReg1^XmmOpMask8, ZmmReg2_m512_m32bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x3B; (XmmReg1 & ZmmReg1) ... & ZmmReg2_m512_m32bcst
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = vcvtps2bf8s_new( ZmmReg2_m512_m32bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+define pcodeop vcvthf82hf6s_new;
+:VCVTHF82HF6S XmmReg2, XmmReg1 is evexB=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & evexAAA=0 & evexZ=0; byte=0x3C; mod=3 & XmmReg2 & ZmmReg2 & XmmReg1
+{
+	XmmResult = vcvthf82hf6s_new( XmmReg1 );
+	ZmmReg2 = zext(XmmResult);
+}
+
+:VCVTHF82HF6S YmmReg2, YmmReg1 is evexB=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & evexAAA=0 & evexZ=0; byte=0x3C; mod=3 & YmmReg2 & ZmmReg2 & YmmReg1
+{
+	YmmResult = vcvthf82hf6s_new( YmmReg1 );
+	ZmmReg2 = zext(YmmResult);
+}
+
+:VCVTHF82HF6S ZmmReg2, ZmmReg1 is evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & evexAAA=0 & evexZ=0; byte=0x3C; mod=3 & ZmmReg2 & ZmmReg1
+{
+	ZmmResult = vcvthf82hf6s_new( ZmmReg1 );
+	ZmmReg2 = ZmmResult;
+}
+
+define pcodeop vcvthf82bf4s_new;
+:VCVTHF82BF4S XmmReg2, XmmReg1 is evexB=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & evexAAA=0 & evexZ=0; byte=0x3D; mod=3 & XmmReg2 & ZmmReg2 & XmmReg1
+{
+	XmmResult = vcvthf82bf4s_new( XmmReg1 );
+	ZmmReg2 = zext(XmmResult);
+}
+
+:VCVTHF82BF4S m64, XmmReg1 is evexB=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & evexAAA=0 & evexZ=0; byte=0x3D; (mod!=3 & XmmReg1) ... & m64
+[ evexD8Type = 0; evexTType = 1; ]
+{
+	m64 = vcvthf82bf4s_new( XmmReg1 );
+}
+
+:VCVTHF82BF4S XmmReg2, YmmReg1 is evexB=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & evexAAA=0 & evexZ=0; byte=0x3D; mod=3 & XmmReg2 & ZmmReg2 & YmmReg1
+{
+	XmmResult = vcvthf82bf4s_new( YmmReg1 );
+	ZmmReg2 = zext(XmmResult);
+}
+
+:VCVTHF82BF4S m128, YmmReg1 is evexB=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & evexAAA=0 & evexZ=0; byte=0x3D; (mod!=3 & YmmReg1) ... & m128
+[ evexD8Type = 0; evexTType = 1; ]
+{
+	m128 = vcvthf82bf4s_new( YmmReg1 );
+}
+
+:VCVTHF82BF4S YmmReg2, ZmmReg1 is evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & evexAAA=0 & evexZ=0; byte=0x3D; mod=3 & YmmReg2 & ZmmReg2 & ZmmReg1
+{
+	YmmResult = vcvthf82bf4s_new( ZmmReg1 );
+	ZmmReg2 = zext(YmmResult);
+}
+
+:VCVTHF82BF4S m256, ZmmReg1 is evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & evexAAA=0 & evexZ=0; byte=0x3D; (mod!=3 & ZmmReg1) ... & m256
+[ evexD8Type = 0; evexTType = 1; ]
+{
+	m256 = vcvthf82bf4s_new( ZmmReg1 );
+}
+
+define pcodeop vcvttss2usis_new;
+:VCVTTSS2USIS Reg32, XmmReg2_m32 is (evexB=0 | evexRound=1) & $(EVEX_NONE) & $(EVEX_LLIG) & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & evexAAA=0 & evexZ=0; byte=0x6C; (Reg32 & check_Reg32_dest) ... & XmmReg2_m32
+[ evexD8Type = 1; evexTType = 4; ]
+{
+	Reg32 = vcvttss2usis_new( XmmReg2_m32 );
+	build check_Reg32_dest;
+}
+
+@ifdef IA64
+:VCVTTSS2USIS Reg64, XmmReg2_m32 is $(LONGMODE_ON) & (evexB=0 | evexRound=1) & $(EVEX_NONE) & $(EVEX_LLIG) & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & evexAAA=0 & evexZ=0; byte=0x6C; Reg64 ... & XmmReg2_m32
+[ evexD8Type = 1; evexTType = 4; ]
+{
+	Reg64 = vcvttss2usis_new( XmmReg2_m32 );
+}
+@endif
+
+:VCVTTSS2USIS Reg32, XmmReg2_m32 is $(LONGMODE_OFF) & (evexB=0 | evexRound=1) & $(EVEX_NONE) & $(EVEX_LLIG) & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & evexAAA=0 & evexZ=0; byte=0x6C; (Reg32 & check_Reg32_dest) ... & XmmReg2_m32
+[ evexD8Type = 1; evexTType = 4; ]
+{
+	Reg32 = vcvttss2usis_new( XmmReg2_m32 );
+}
+
+define pcodeop vcvttss2sis_new;
+:VCVTTSS2SIS Reg32, XmmReg2_m32 is (evexB=0 | evexRound=1) & $(EVEX_NONE) & $(EVEX_LLIG) & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & evexAAA=0 & evexZ=0; byte=0x6D; (Reg32 & check_Reg32_dest) ... & XmmReg2_m32
+[ evexD8Type = 1; evexTType = 4; ]
+{
+	Reg32 = vcvttss2sis_new( XmmReg2_m32 );
+	build check_Reg32_dest;
+}
+
+@ifdef IA64
+:VCVTTSS2SIS Reg64, XmmReg2_m32 is $(LONGMODE_ON) & (evexB=0 | evexRound=1) & $(EVEX_NONE) & $(EVEX_LLIG) & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & evexAAA=0 & evexZ=0; byte=0x6D; Reg64 ... & XmmReg2_m32
+[ evexD8Type = 1; evexTType = 4; ]
+{
+	Reg64 = vcvttss2sis_new( XmmReg2_m32 );
+}
+@endif
+
+:VCVTTSS2SIS Reg32, XmmReg2_m32 is $(LONGMODE_OFF) & (evexB=0 | evexRound=1) & $(EVEX_NONE) & $(EVEX_LLIG) & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & evexAAA=0 & evexZ=0; byte=0x6D; (Reg32 & check_Reg32_dest) ... & XmmReg2_m32
+[ evexD8Type = 1; evexTType = 4; ]
+{
+	Reg32 = vcvttss2sis_new( XmmReg2_m32 );
+}
+
+:VMOVW XmmReg1, XmmReg2_m16 is evexB=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & evexAAA=0 & evexZ=0; byte=0x6E; (XmmReg1 & ZmmReg1) ... & XmmReg2_m16
+[ evexD8Type = 1; evexTType = 2; ]
+{
+	local value:2 = XmmReg2_m16:2;
+	ZmmReg1 = zext(value);
+}
+
+@ifdef IA64
+:VMOVRSD XmmReg1^XmmOpMask32, m128 is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask32; byte=0x6F; (XmmReg1 & ZmmReg1) ... & m128
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = m128;
+	XmmMask = XmmReg1;
+	build XmmOpMask32;
+	ZmmReg1 = zext(XmmResult);
+}
+@endif
+
+@ifdef IA64
+:VMOVRSD YmmReg1^YmmOpMask32, m256 is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & YmmOpMask32; byte=0x6F; (YmmReg1 & ZmmReg1) ... & m256
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	YmmResult = m256;
+	YmmMask = YmmReg1;
+	build YmmOpMask32;
+	ZmmReg1 = zext(YmmResult);
+}
+@endif
+
+@ifdef IA64
+:VMOVRSD ZmmReg1^ZmmOpMask32, m512 is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & ZmmOpMask32; byte=0x6F; ZmmReg1 ... & m512
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	ZmmResult = m512;
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask32;
+	ZmmReg1 = ZmmResult;
+}
+@endif
+
+define pcodeop vcvtph2bf8s_new;
+:VCVTPH2BF8S XmmReg1^XmmOpMask8, XmmReg2_m128_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x74; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vcvtph2bf8s_new( XmmReg2_m128_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTPH2BF8S XmmReg1^XmmOpMask8, YmmReg2_m256_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x74; (XmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vcvtph2bf8s_new( YmmReg2_m256_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTPH2BF8S YmmReg1^YmmOpMask8, ZmmReg2_m512_m16bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & YmmOpMask8; byte=0x74; (YmmReg1 & ZmmReg1) ... & ZmmReg2_m512_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vcvtph2bf8s_new( ZmmReg2_m512_m16bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask8;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VMOVW XmmReg2, XmmReg1 is evexB=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & evexAAA=0 & evexZ=0; byte=0x7E; mod=3 & XmmReg2 & ZmmReg2 & XmmReg1
+{
+	local value:2 = XmmReg1:2;
+	ZmmReg2 = zext(value);
+}
+
+:VMOVW m16, XmmReg1 is evexB=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & evexAAA=0 & evexZ=0; byte=0x7E; (mod!=3 & XmmReg1) ... & m16
+[ evexD8Type = 1; evexTType = 2; ]
+{
+	local value:2 = XmmReg1:2;
+	m16 = value;
+}
+
+define pcodeop vcvtbf82bf4s_new;
+:VCVTBF82BF4S XmmReg2, XmmReg1 is evexB=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & evexAAA=0 & evexZ=0; byte=0x3D; mod=3 & XmmReg2 & ZmmReg2 & XmmReg1
+{
+	XmmResult = vcvtbf82bf4s_new( XmmReg1 );
+	ZmmReg2 = zext(XmmResult);
+}
+
+:VCVTBF82BF4S m64, XmmReg1 is evexB=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & evexAAA=0 & evexZ=0; byte=0x3D; (mod!=3 & XmmReg1) ... & m64
+[ evexD8Type = 0; evexTType = 1; ]
+{
+	m64 = vcvtbf82bf4s_new( XmmReg1 );
+}
+
+:VCVTBF82BF4S XmmReg2, YmmReg1 is evexB=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & evexAAA=0 & evexZ=0; byte=0x3D; mod=3 & XmmReg2 & ZmmReg2 & YmmReg1
+{
+	XmmResult = vcvtbf82bf4s_new( YmmReg1 );
+	ZmmReg2 = zext(XmmResult);
+}
+
+:VCVTBF82BF4S m128, YmmReg1 is evexB=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & evexAAA=0 & evexZ=0; byte=0x3D; (mod!=3 & YmmReg1) ... & m128
+[ evexD8Type = 0; evexTType = 1; ]
+{
+	m128 = vcvtbf82bf4s_new( YmmReg1 );
+}
+
+:VCVTBF82BF4S YmmReg2, ZmmReg1 is evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & evexAAA=0 & evexZ=0; byte=0x3D; mod=3 & YmmReg2 & ZmmReg2 & ZmmReg1
+{
+	YmmResult = vcvtbf82bf4s_new( ZmmReg1 );
+	ZmmReg2 = zext(YmmResult);
+}
+
+:VCVTBF82BF4S m256, ZmmReg1 is evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & evexAAA=0 & evexZ=0; byte=0x3D; (mod!=3 & ZmmReg1) ... & m256
+[ evexD8Type = 0; evexTType = 1; ]
+{
+	m256 = vcvtbf82bf4s_new( ZmmReg1 );
+}
+
+define pcodeop vcvtbf82bf6s_new;
+:VCVTBF82BF6S XmmReg2, XmmReg1 is evexB=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & evexAAA=0 & evexZ=0; byte=0x3E; mod=3 & XmmReg2 & ZmmReg2 & XmmReg1
+{
+	XmmResult = vcvtbf82bf6s_new( XmmReg1 );
+	ZmmReg2 = zext(XmmResult);
+}
+
+:VCVTBF82BF6S YmmReg2, YmmReg1 is evexB=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & evexAAA=0 & evexZ=0; byte=0x3E; mod=3 & YmmReg2 & ZmmReg2 & YmmReg1
+{
+	YmmResult = vcvtbf82bf6s_new( YmmReg1 );
+	ZmmReg2 = zext(YmmResult);
+}
+
+:VCVTBF82BF6S ZmmReg2, ZmmReg1 is evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & evexAAA=0 & evexZ=0; byte=0x3E; mod=3 & ZmmReg2 & ZmmReg1
+{
+	ZmmResult = vcvtbf82bf6s_new( ZmmReg1 );
+	ZmmReg2 = ZmmResult;
+}
+
+@ifdef IA64
+:VMOVRSQ XmmReg1^XmmOpMask64, m128 is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask64; byte=0x6F; (XmmReg1 & ZmmReg1) ... & m128
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = m128;
+	XmmMask = XmmReg1;
+	build XmmOpMask64;
+	ZmmReg1 = zext(XmmResult);
+}
+@endif
+
+@ifdef IA64
+:VMOVRSQ YmmReg1^YmmOpMask64, m256 is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & YmmOpMask64; byte=0x6F; (YmmReg1 & ZmmReg1) ... & m256
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	YmmResult = m256;
+	YmmMask = YmmReg1;
+	build YmmOpMask64;
+	ZmmReg1 = zext(YmmResult);
+}
+@endif
+
+@ifdef IA64
+:VMOVRSQ ZmmReg1^ZmmOpMask64, m512 is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F3) & $(VEX_MAP5) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & ZmmOpMask64; byte=0x6F; ZmmReg1 ... & m512
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	ZmmResult = m512;
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask64;
+	ZmmReg1 = ZmmResult;
+}
+@endif
+
+define pcodeop vcvt2ph2hf8_new;
+:VCVT2PH2HF8 XmmReg1^XmmOpMask8, evexV5_XmmReg, XmmReg2_m128_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F2) & $(VEX_MAP5) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask8; byte=0x18; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vcvt2ph2hf8_new( evexV5_XmmReg, XmmReg2_m128_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVT2PH2HF8 YmmReg1^YmmOpMask8, evexV5_YmmReg, YmmReg2_m256_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_F2) & $(VEX_MAP5) & $(VEX_W0) & evexV5_YmmReg & YmmOpMask8; byte=0x18; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vcvt2ph2hf8_new( evexV5_YmmReg, YmmReg2_m256_m16bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask8;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VCVT2PH2HF8 ZmmReg1^ZmmOpMask8, evexV5_ZmmReg, ZmmReg2_m512_m16bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F2) & $(VEX_MAP5) & $(VEX_W0) & evexV5_ZmmReg & ZmmOpMask8; byte=0x18; ZmmReg1 ... & ZmmReg2_m512_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	ZmmResult = vcvt2ph2hf8_new( evexV5_ZmmReg, ZmmReg2_m512_m16bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask8;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vcvt2ph2hf8s_new;
+:VCVT2PH2HF8S XmmReg1^XmmOpMask8, evexV5_XmmReg, XmmReg2_m128_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F2) & $(VEX_MAP5) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask8; byte=0x1B; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vcvt2ph2hf8s_new( evexV5_XmmReg, XmmReg2_m128_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVT2PH2HF8S YmmReg1^YmmOpMask8, evexV5_YmmReg, YmmReg2_m256_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_F2) & $(VEX_MAP5) & $(VEX_W0) & evexV5_YmmReg & YmmOpMask8; byte=0x1B; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vcvt2ph2hf8s_new( evexV5_YmmReg, YmmReg2_m256_m16bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask8;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VCVT2PH2HF8S ZmmReg1^ZmmOpMask8, evexV5_ZmmReg, ZmmReg2_m512_m16bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F2) & $(VEX_MAP5) & $(VEX_W0) & evexV5_ZmmReg & ZmmOpMask8; byte=0x1B; ZmmReg1 ... & ZmmReg2_m512_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	ZmmResult = vcvt2ph2hf8s_new( evexV5_ZmmReg, ZmmReg2_m512_m16bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask8;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vcvthf82ph_new;
+:VCVTHF82PH XmmReg1^XmmOpMask16, XmmReg2_m64 is evexB=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F2) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask16; byte=0x1E; (XmmReg1 & ZmmReg1) ... & XmmReg2_m64
+[ evexD8Type = 0; evexTType = 1; ]
+{
+	XmmResult = vcvthf82ph_new( XmmReg2_m64 );
+	XmmMask = XmmReg1;
+	build XmmOpMask16;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTHF82PH YmmReg1^YmmOpMask16, XmmReg2_m128 is evexB=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_F2) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & YmmOpMask16; byte=0x1E; (YmmReg1 & ZmmReg1) ... & XmmReg2_m128
+[ evexD8Type = 0; evexTType = 1; ]
+{
+	YmmResult = vcvthf82ph_new( XmmReg2_m128 );
+	YmmMask = YmmReg1;
+	build YmmOpMask16;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VCVTHF82PH ZmmReg1^ZmmOpMask16, YmmReg2_m256 is evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F2) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & ZmmOpMask16; byte=0x1E; ZmmReg1 ... & YmmReg2_m256
+[ evexD8Type = 0; evexTType = 1; ]
+{
+	ZmmResult = vcvthf82ph_new( YmmReg2_m256 );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask16;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vcvttbf162ibs_new;
+:VCVTTBF162IBS XmmReg1^XmmOpMask8, XmmReg2_m128_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F2) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x68; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vcvttbf162ibs_new( XmmReg2_m128_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTTBF162IBS YmmReg1^YmmOpMask8, YmmReg2_m256_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_F2) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & YmmOpMask8; byte=0x68; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vcvttbf162ibs_new( YmmReg2_m256_m16bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask8;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VCVTTBF162IBS ZmmReg1^ZmmOpMask8, ZmmReg2_m512_m16bcst is $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F2) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & ZmmOpMask8; byte=0x68; ZmmReg1 ... & ZmmReg2_m512_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	ZmmResult = vcvttbf162ibs_new( ZmmReg2_m512_m16bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask8;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vcvtbf162ibs_new;
+:VCVTBF162IBS XmmReg1^XmmOpMask8, XmmReg2_m128_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F2) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x69; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vcvtbf162ibs_new( XmmReg2_m128_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTBF162IBS YmmReg1^YmmOpMask8, YmmReg2_m256_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_F2) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & YmmOpMask8; byte=0x69; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vcvtbf162ibs_new( YmmReg2_m256_m16bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask8;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VCVTBF162IBS ZmmReg1^ZmmOpMask8, ZmmReg2_m512_m16bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F2) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & ZmmOpMask8; byte=0x69; ZmmReg1 ... & ZmmReg2_m512_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	ZmmResult = vcvtbf162ibs_new( ZmmReg2_m512_m16bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask8;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vcvttbf162iubs_new;
+:VCVTTBF162IUBS XmmReg1^XmmOpMask8, XmmReg2_m128_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F2) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x6A; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vcvttbf162iubs_new( XmmReg2_m128_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTTBF162IUBS YmmReg1^YmmOpMask8, YmmReg2_m256_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_F2) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & YmmOpMask8; byte=0x6A; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vcvttbf162iubs_new( YmmReg2_m256_m16bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask8;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VCVTTBF162IUBS ZmmReg1^ZmmOpMask8, ZmmReg2_m512_m16bcst is $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F2) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & ZmmOpMask8; byte=0x6A; ZmmReg1 ... & ZmmReg2_m512_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	ZmmResult = vcvttbf162iubs_new( ZmmReg2_m512_m16bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask8;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vcvtbf162iubs_new;
+:VCVTBF162IUBS XmmReg1^XmmOpMask8, XmmReg2_m128_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F2) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x6B; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vcvtbf162iubs_new( XmmReg2_m128_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVTBF162IUBS YmmReg1^YmmOpMask8, YmmReg2_m256_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_F2) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & YmmOpMask8; byte=0x6B; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vcvtbf162iubs_new( YmmReg2_m256_m16bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask8;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VCVTBF162IUBS ZmmReg1^ZmmOpMask8, ZmmReg2_m512_m16bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F2) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & ZmmOpMask8; byte=0x6B; ZmmReg1 ... & ZmmReg2_m512_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	ZmmResult = vcvtbf162iubs_new( ZmmReg2_m512_m16bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask8;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vcvttsd2usis_new;
+:VCVTTSD2USIS Reg32, XmmReg2_m64 is (evexB=0 | evexRound=1) & $(EVEX_NONE) & $(EVEX_LLIG) & $(VEX_PRE_F2) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & evexAAA=0 & evexZ=0; byte=0x6C; (Reg32 & check_Reg32_dest) ... & XmmReg2_m64
+[ evexD8Type = 1; evexTType = 5; ]
+{
+	Reg32 = vcvttsd2usis_new( XmmReg2_m64 );
+	build check_Reg32_dest;
+}
+
+@ifdef IA64
+:VCVTTSD2USIS Reg64, XmmReg2_m64 is $(LONGMODE_ON) & (evexB=0 | evexRound=1) & $(EVEX_NONE) & $(EVEX_LLIG) & $(VEX_PRE_F2) & $(VEX_MAP5) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & evexAAA=0 & evexZ=0; byte=0x6C; Reg64 ... & XmmReg2_m64
+[ evexD8Type = 1; evexTType = 5; ]
+{
+	Reg64 = vcvttsd2usis_new( XmmReg2_m64 );
+}
+@endif
+
+:VCVTTSD2USIS Reg32, XmmReg2_m64 is $(LONGMODE_OFF) & (evexB=0 | evexRound=1) & $(EVEX_NONE) & $(EVEX_LLIG) & $(VEX_PRE_F2) & $(VEX_MAP5) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & evexAAA=0 & evexZ=0; byte=0x6C; (Reg32 & check_Reg32_dest) ... & XmmReg2_m64
+[ evexD8Type = 1; evexTType = 5; ]
+{
+	Reg32 = vcvttsd2usis_new( XmmReg2_m64 );
+}
+
+define pcodeop vcvttsd2sis_new;
+:VCVTTSD2SIS Reg32, XmmReg2_m64 is (evexB=0 | evexRound=1) & $(EVEX_NONE) & $(EVEX_LLIG) & $(VEX_PRE_F2) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & evexAAA=0 & evexZ=0; byte=0x6D; (Reg32 & check_Reg32_dest) ... & XmmReg2_m64
+[ evexD8Type = 1; evexTType = 5; ]
+{
+	Reg32 = vcvttsd2sis_new( XmmReg2_m64 );
+	build check_Reg32_dest;
+}
+
+@ifdef IA64
+:VCVTTSD2SIS Reg64, XmmReg2_m64 is $(LONGMODE_ON) & (evexB=0 | evexRound=1) & $(EVEX_NONE) & $(EVEX_LLIG) & $(VEX_PRE_F2) & $(VEX_MAP5) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & evexAAA=0 & evexZ=0; byte=0x6D; Reg64 ... & XmmReg2_m64
+[ evexD8Type = 1; evexTType = 5; ]
+{
+	Reg64 = vcvttsd2sis_new( XmmReg2_m64 );
+}
+@endif
+
+:VCVTTSD2SIS Reg32, XmmReg2_m64 is $(LONGMODE_OFF) & (evexB=0 | evexRound=1) & $(EVEX_NONE) & $(EVEX_LLIG) & $(VEX_PRE_F2) & $(VEX_MAP5) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & evexAAA=0 & evexZ=0; byte=0x6D; (Reg32 & check_Reg32_dest) ... & XmmReg2_m64
+[ evexD8Type = 1; evexTType = 5; ]
+{
+	Reg32 = vcvttsd2sis_new( XmmReg2_m64 );
+}
+
+@ifdef IA64
+:VMOVRSB XmmReg1^XmmOpMask8, m128 is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F2) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask8; byte=0x6F; (XmmReg1 & ZmmReg1) ... & m128
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = m128;
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+@endif
+
+@ifdef IA64
+:VMOVRSB YmmReg1^YmmOpMask8, m256 is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_F2) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & YmmOpMask8; byte=0x6F; (YmmReg1 & ZmmReg1) ... & m256
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	YmmResult = m256;
+	YmmMask = YmmReg1;
+	build YmmOpMask8;
+	ZmmReg1 = zext(YmmResult);
+}
+@endif
+
+@ifdef IA64
+:VMOVRSB ZmmReg1^ZmmOpMask8, m512 is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F2) & $(VEX_MAP5) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & ZmmOpMask8; byte=0x6F; ZmmReg1 ... & m512
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	ZmmResult = m512;
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask8;
+	ZmmReg1 = ZmmResult;
+}
+@endif
+
+define pcodeop vcvt2ph2bf8s_new;
+:VCVT2PH2BF8S XmmReg1^XmmOpMask8, evexV5_XmmReg, XmmReg2_m128_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F2) & $(VEX_MAP5) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask8; byte=0x74; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vcvt2ph2bf8s_new( evexV5_XmmReg, XmmReg2_m128_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask8;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VCVT2PH2BF8S YmmReg1^YmmOpMask8, evexV5_YmmReg, YmmReg2_m256_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_F2) & $(VEX_MAP5) & $(VEX_W0) & evexV5_YmmReg & YmmOpMask8; byte=0x74; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vcvt2ph2bf8s_new( evexV5_YmmReg, YmmReg2_m256_m16bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask8;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VCVT2PH2BF8S ZmmReg1^ZmmOpMask8, evexV5_ZmmReg, ZmmReg2_m512_m16bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F2) & $(VEX_MAP5) & $(VEX_W0) & evexV5_ZmmReg & ZmmOpMask8; byte=0x74; ZmmReg1 ... & ZmmReg2_m512_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	ZmmResult = vcvt2ph2bf8s_new( evexV5_ZmmReg, ZmmReg2_m512_m16bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask8;
+	ZmmReg1 = ZmmResult;
+}
+
+@ifdef IA64
+:VMOVRSW XmmReg1^XmmOpMask16, m128 is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_F2) & $(VEX_MAP5) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask16; byte=0x6F; (XmmReg1 & ZmmReg1) ... & m128
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	XmmResult = m128;
+	XmmMask = XmmReg1;
+	build XmmOpMask16;
+	ZmmReg1 = zext(XmmResult);
+}
+@endif
+
+@ifdef IA64
+:VMOVRSW YmmReg1^YmmOpMask16, m256 is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_F2) & $(VEX_MAP5) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & YmmOpMask16; byte=0x6F; (YmmReg1 & ZmmReg1) ... & m256
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	YmmResult = m256;
+	YmmMask = YmmReg1;
+	build YmmOpMask16;
+	ZmmReg1 = zext(YmmResult);
+}
+@endif
+
+@ifdef IA64
+:VMOVRSW ZmmReg1^ZmmOpMask16, m512 is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F2) & $(VEX_MAP5) & $(VEX_W1) & vexVVVV=0 & vexTop=0 & evexVp=0 & ZmmOpMask16; byte=0x6F; ZmmReg1 ... & m512
+[ evexD8Type = 0; evexTType = 0; ]
+{
+	ZmmResult = m512;
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask16;
+	ZmmReg1 = ZmmResult;
+}
+@endif
+
+define pcodeop vscalefbf16_new;
+:VSCALEFBF16 XmmReg1^XmmOpMask16, evexV5_XmmReg, XmmReg2_m128_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask16; byte=0x2C; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vscalefbf16_new( evexV5_XmmReg, XmmReg2_m128_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask16;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VSCALEFBF16 YmmReg1^YmmOpMask16, evexV5_YmmReg, YmmReg2_m256_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & evexV5_YmmReg & YmmOpMask16; byte=0x2C; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vscalefbf16_new( evexV5_YmmReg, YmmReg2_m256_m16bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask16;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VSCALEFBF16 ZmmReg1^ZmmOpMask16, evexV5_ZmmReg, ZmmReg2_m512_m16bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & evexV5_ZmmReg & ZmmOpMask16; byte=0x2C; ZmmReg1 ... & ZmmReg2_m512_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	ZmmResult = vscalefbf16_new( evexV5_ZmmReg, ZmmReg2_m512_m16bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask16;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vgetexpbf16_new;
+:VGETEXPBF16 XmmReg1^XmmOpMask16, XmmReg2_m128_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask16; byte=0x42; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vgetexpbf16_new( XmmReg2_m128_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask16;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VGETEXPBF16 YmmReg1^YmmOpMask16, YmmReg2_m256_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & YmmOpMask16; byte=0x42; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vgetexpbf16_new( YmmReg2_m256_m16bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask16;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VGETEXPBF16 ZmmReg1^ZmmOpMask16, ZmmReg2_m512_m16bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & ZmmOpMask16; byte=0x42; ZmmReg1 ... & ZmmReg2_m512_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	ZmmResult = vgetexpbf16_new( ZmmReg2_m512_m16bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask16;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vrcpbf16_new;
+:VRCPBF16 XmmReg1^XmmOpMask16, XmmReg2_m128_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask16; byte=0x4C; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vrcpbf16_new( XmmReg2_m128_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask16;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VRCPBF16 YmmReg1^YmmOpMask16, YmmReg2_m256_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & YmmOpMask16; byte=0x4C; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vrcpbf16_new( YmmReg2_m256_m16bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask16;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VRCPBF16 ZmmReg1^ZmmOpMask16, ZmmReg2_m512_m16bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & ZmmOpMask16; byte=0x4C; ZmmReg1 ... & ZmmReg2_m512_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	ZmmResult = vrcpbf16_new( ZmmReg2_m512_m16bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask16;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vrsqrtbf16_new;
+:VRSQRTBF16 XmmReg1^XmmOpMask16, XmmReg2_m128_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & XmmOpMask16; byte=0x4E; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vrsqrtbf16_new( XmmReg2_m128_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask16;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VRSQRTBF16 YmmReg1^YmmOpMask16, YmmReg2_m256_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & YmmOpMask16; byte=0x4E; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vrsqrtbf16_new( YmmReg2_m256_m16bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask16;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VRSQRTBF16 ZmmReg1^ZmmOpMask16, ZmmReg2_m512_m16bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & vexVVVV=0 & vexTop=0 & evexVp=0 & ZmmOpMask16; byte=0x4E; ZmmReg1 ... & ZmmReg2_m512_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	ZmmResult = vrsqrtbf16_new( ZmmReg2_m512_m16bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask16;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vfmadd132bf16_new;
+:VFMADD132BF16 XmmReg1^XmmOpMask16, evexV5_XmmReg, XmmReg2_m128_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask16; byte=0x98; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vfmadd132bf16_new( XmmReg1, evexV5_XmmReg, XmmReg2_m128_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask16;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VFMADD132BF16 YmmReg1^YmmOpMask16, evexV5_YmmReg, YmmReg2_m256_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & evexV5_YmmReg & YmmOpMask16; byte=0x98; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vfmadd132bf16_new( YmmReg1, evexV5_YmmReg, YmmReg2_m256_m16bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask16;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VFMADD132BF16 ZmmReg1^ZmmOpMask16, evexV5_ZmmReg, ZmmReg2_m512_m16bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & evexV5_ZmmReg & ZmmOpMask16; byte=0x98; ZmmReg1 ... & ZmmReg2_m512_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	ZmmResult = vfmadd132bf16_new( ZmmReg1, evexV5_ZmmReg, ZmmReg2_m512_m16bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask16;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vfmsub132bf16_new;
+:VFMSUB132BF16 XmmReg1^XmmOpMask16, evexV5_XmmReg, XmmReg2_m128_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask16; byte=0x9A; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vfmsub132bf16_new( XmmReg1, evexV5_XmmReg, XmmReg2_m128_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask16;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VFMSUB132BF16 YmmReg1^YmmOpMask16, evexV5_YmmReg, YmmReg2_m256_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & evexV5_YmmReg & YmmOpMask16; byte=0x9A; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vfmsub132bf16_new( YmmReg1, evexV5_YmmReg, YmmReg2_m256_m16bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask16;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VFMSUB132BF16 ZmmReg1^ZmmOpMask16, evexV5_ZmmReg, ZmmReg2_m512_m16bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & evexV5_ZmmReg & ZmmOpMask16; byte=0x9A; ZmmReg1 ... & ZmmReg2_m512_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	ZmmResult = vfmsub132bf16_new( ZmmReg1, evexV5_ZmmReg, ZmmReg2_m512_m16bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask16;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vfnmadd132bf16_new;
+:VFNMADD132BF16 XmmReg1^XmmOpMask16, evexV5_XmmReg, XmmReg2_m128_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask16; byte=0x9C; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vfnmadd132bf16_new( XmmReg1, evexV5_XmmReg, XmmReg2_m128_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask16;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VFNMADD132BF16 YmmReg1^YmmOpMask16, evexV5_YmmReg, YmmReg2_m256_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & evexV5_YmmReg & YmmOpMask16; byte=0x9C; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vfnmadd132bf16_new( YmmReg1, evexV5_YmmReg, YmmReg2_m256_m16bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask16;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VFNMADD132BF16 ZmmReg1^ZmmOpMask16, evexV5_ZmmReg, ZmmReg2_m512_m16bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & evexV5_ZmmReg & ZmmOpMask16; byte=0x9C; ZmmReg1 ... & ZmmReg2_m512_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	ZmmResult = vfnmadd132bf16_new( ZmmReg1, evexV5_ZmmReg, ZmmReg2_m512_m16bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask16;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vfnmsub132bf16_new;
+:VFNMSUB132BF16 XmmReg1^XmmOpMask16, evexV5_XmmReg, XmmReg2_m128_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask16; byte=0x9E; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vfnmsub132bf16_new( XmmReg1, evexV5_XmmReg, XmmReg2_m128_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask16;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VFNMSUB132BF16 YmmReg1^YmmOpMask16, evexV5_YmmReg, YmmReg2_m256_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & evexV5_YmmReg & YmmOpMask16; byte=0x9E; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vfnmsub132bf16_new( YmmReg1, evexV5_YmmReg, YmmReg2_m256_m16bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask16;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VFNMSUB132BF16 ZmmReg1^ZmmOpMask16, evexV5_ZmmReg, ZmmReg2_m512_m16bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & evexV5_ZmmReg & ZmmOpMask16; byte=0x9E; ZmmReg1 ... & ZmmReg2_m512_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	ZmmResult = vfnmsub132bf16_new( ZmmReg1, evexV5_ZmmReg, ZmmReg2_m512_m16bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask16;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vfmadd213bf16_new;
+:VFMADD213BF16 XmmReg1^XmmOpMask16, evexV5_XmmReg, XmmReg2_m128_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask16; byte=0xA8; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vfmadd213bf16_new( XmmReg1, evexV5_XmmReg, XmmReg2_m128_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask16;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VFMADD213BF16 YmmReg1^YmmOpMask16, evexV5_YmmReg, YmmReg2_m256_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & evexV5_YmmReg & YmmOpMask16; byte=0xA8; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vfmadd213bf16_new( YmmReg1, evexV5_YmmReg, YmmReg2_m256_m16bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask16;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VFMADD213BF16 ZmmReg1^ZmmOpMask16, evexV5_ZmmReg, ZmmReg2_m512_m16bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & evexV5_ZmmReg & ZmmOpMask16; byte=0xA8; ZmmReg1 ... & ZmmReg2_m512_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	ZmmResult = vfmadd213bf16_new( ZmmReg1, evexV5_ZmmReg, ZmmReg2_m512_m16bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask16;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vfmsub213bf16_new;
+:VFMSUB213BF16 XmmReg1^XmmOpMask16, evexV5_XmmReg, XmmReg2_m128_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask16; byte=0xAA; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vfmsub213bf16_new( XmmReg1, evexV5_XmmReg, XmmReg2_m128_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask16;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VFMSUB213BF16 YmmReg1^YmmOpMask16, evexV5_YmmReg, YmmReg2_m256_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & evexV5_YmmReg & YmmOpMask16; byte=0xAA; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vfmsub213bf16_new( YmmReg1, evexV5_YmmReg, YmmReg2_m256_m16bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask16;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VFMSUB213BF16 ZmmReg1^ZmmOpMask16, evexV5_ZmmReg, ZmmReg2_m512_m16bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & evexV5_ZmmReg & ZmmOpMask16; byte=0xAA; ZmmReg1 ... & ZmmReg2_m512_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	ZmmResult = vfmsub213bf16_new( ZmmReg1, evexV5_ZmmReg, ZmmReg2_m512_m16bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask16;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vfnmadd213bf16_new;
+:VFNMADD213BF16 XmmReg1^XmmOpMask16, evexV5_XmmReg, XmmReg2_m128_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask16; byte=0xAC; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vfnmadd213bf16_new( XmmReg1, evexV5_XmmReg, XmmReg2_m128_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask16;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VFNMADD213BF16 YmmReg1^YmmOpMask16, evexV5_YmmReg, YmmReg2_m256_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & evexV5_YmmReg & YmmOpMask16; byte=0xAC; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vfnmadd213bf16_new( YmmReg1, evexV5_YmmReg, YmmReg2_m256_m16bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask16;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VFNMADD213BF16 ZmmReg1^ZmmOpMask16, evexV5_ZmmReg, ZmmReg2_m512_m16bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & evexV5_ZmmReg & ZmmOpMask16; byte=0xAC; ZmmReg1 ... & ZmmReg2_m512_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	ZmmResult = vfnmadd213bf16_new( ZmmReg1, evexV5_ZmmReg, ZmmReg2_m512_m16bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask16;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vfnmsub213bf16_new;
+:VFNMSUB213BF16 XmmReg1^XmmOpMask16, evexV5_XmmReg, XmmReg2_m128_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask16; byte=0xAE; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vfnmsub213bf16_new( XmmReg1, evexV5_XmmReg, XmmReg2_m128_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask16;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VFNMSUB213BF16 YmmReg1^YmmOpMask16, evexV5_YmmReg, YmmReg2_m256_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & evexV5_YmmReg & YmmOpMask16; byte=0xAE; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vfnmsub213bf16_new( YmmReg1, evexV5_YmmReg, YmmReg2_m256_m16bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask16;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VFNMSUB213BF16 ZmmReg1^ZmmOpMask16, evexV5_ZmmReg, ZmmReg2_m512_m16bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & evexV5_ZmmReg & ZmmOpMask16; byte=0xAE; ZmmReg1 ... & ZmmReg2_m512_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	ZmmResult = vfnmsub213bf16_new( ZmmReg1, evexV5_ZmmReg, ZmmReg2_m512_m16bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask16;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vfmadd231bf16_new;
+:VFMADD231BF16 XmmReg1^XmmOpMask16, evexV5_XmmReg, XmmReg2_m128_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask16; byte=0xB8; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vfmadd231bf16_new( XmmReg1, evexV5_XmmReg, XmmReg2_m128_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask16;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VFMADD231BF16 YmmReg1^YmmOpMask16, evexV5_YmmReg, YmmReg2_m256_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & evexV5_YmmReg & YmmOpMask16; byte=0xB8; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vfmadd231bf16_new( YmmReg1, evexV5_YmmReg, YmmReg2_m256_m16bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask16;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VFMADD231BF16 ZmmReg1^ZmmOpMask16, evexV5_ZmmReg, ZmmReg2_m512_m16bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & evexV5_ZmmReg & ZmmOpMask16; byte=0xB8; ZmmReg1 ... & ZmmReg2_m512_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	ZmmResult = vfmadd231bf16_new( ZmmReg1, evexV5_ZmmReg, ZmmReg2_m512_m16bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask16;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vfmsub231bf16_new;
+:VFMSUB231BF16 XmmReg1^XmmOpMask16, evexV5_XmmReg, XmmReg2_m128_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask16; byte=0xBA; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vfmsub231bf16_new( XmmReg1, evexV5_XmmReg, XmmReg2_m128_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask16;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VFMSUB231BF16 YmmReg1^YmmOpMask16, evexV5_YmmReg, YmmReg2_m256_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & evexV5_YmmReg & YmmOpMask16; byte=0xBA; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vfmsub231bf16_new( YmmReg1, evexV5_YmmReg, YmmReg2_m256_m16bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask16;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VFMSUB231BF16 ZmmReg1^ZmmOpMask16, evexV5_ZmmReg, ZmmReg2_m512_m16bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & evexV5_ZmmReg & ZmmOpMask16; byte=0xBA; ZmmReg1 ... & ZmmReg2_m512_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	ZmmResult = vfmsub231bf16_new( ZmmReg1, evexV5_ZmmReg, ZmmReg2_m512_m16bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask16;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vfnmadd231bf16_new;
+:VFNMADD231BF16 XmmReg1^XmmOpMask16, evexV5_XmmReg, XmmReg2_m128_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask16; byte=0xBC; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vfnmadd231bf16_new( XmmReg1, evexV5_XmmReg, XmmReg2_m128_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask16;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VFNMADD231BF16 YmmReg1^YmmOpMask16, evexV5_YmmReg, YmmReg2_m256_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & evexV5_YmmReg & YmmOpMask16; byte=0xBC; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vfnmadd231bf16_new( YmmReg1, evexV5_YmmReg, YmmReg2_m256_m16bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask16;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VFNMADD231BF16 ZmmReg1^ZmmOpMask16, evexV5_ZmmReg, ZmmReg2_m512_m16bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & evexV5_ZmmReg & ZmmOpMask16; byte=0xBC; ZmmReg1 ... & ZmmReg2_m512_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	ZmmResult = vfnmadd231bf16_new( ZmmReg1, evexV5_ZmmReg, ZmmReg2_m512_m16bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask16;
+	ZmmReg1 = ZmmResult;
+}
+
+define pcodeop vfnmsub231bf16_new;
+:VFNMSUB231BF16 XmmReg1^XmmOpMask16, evexV5_XmmReg, XmmReg2_m128_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L128) & evexLp=0 & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & evexV5_XmmReg & XmmOpMask16; byte=0xBE; (XmmReg1 & ZmmReg1) ... & XmmReg2_m128_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	XmmResult = vfnmsub231bf16_new( XmmReg1, evexV5_XmmReg, XmmReg2_m128_m16bcst );
+	XmmMask = XmmReg1;
+	build XmmOpMask16;
+	ZmmReg1 = zext(XmmResult);
+}
+
+:VFNMSUB231BF16 YmmReg1^YmmOpMask16, evexV5_YmmReg, YmmReg2_m256_m16bcst is evexRound=0 & $(EVEX_NONE) & $(VEX_L256) & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & evexV5_YmmReg & YmmOpMask16; byte=0xBE; (YmmReg1 & ZmmReg1) ... & YmmReg2_m256_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	YmmResult = vfnmsub231bf16_new( YmmReg1, evexV5_YmmReg, YmmReg2_m256_m16bcst );
+	YmmMask = YmmReg1;
+	build YmmOpMask16;
+	ZmmReg1 = zext(YmmResult);
+}
+
+:VFNMSUB231BF16 ZmmReg1^ZmmOpMask16, evexV5_ZmmReg, ZmmReg2_m512_m16bcst is evexRound=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W0) & evexV5_ZmmReg & ZmmOpMask16; byte=0xBE; ZmmReg1 ... & ZmmReg2_m512_m16bcst
+[ evexD8Type = 0; evexWords = 1; ]
+{
+	ZmmResult = vfnmsub231bf16_new( ZmmReg1, evexV5_ZmmReg, ZmmReg2_m512_m16bcst );
+	ZmmMask = ZmmReg1;
+	build ZmmOpMask16;
+	ZmmReg1 = ZmmResult;
+}
+
+#### ACE: the block scale register, 1,024 bits
+@ifdef IA64
+define pcodeop bsrmovf_new_ace;
+:BSRMOVF BSR0, evexV5_ZmmReg, ZmmReg2_m512 is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_NONE) & $(VEX_MAP6) & $(VEX_W1) & evexAAA=0 & evexZ=0 & BSR0 & evexV5_ZmmReg; byte=0x95; reg_opcode=0 ... & ZmmReg2_m512
+[ evexD8Type = 1; evexTType = 1; ]
+{
+	BSR0 = bsrmovf_new_ace( evexV5_ZmmReg, ZmmReg2_m512 );
+}
+:BSRMOVL ZmmReg2, BSR0 is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F3) & $(VEX_MAP6) & $(VEX_W0) & vexVVVV=0 & evexVp=0 & evexAAA=0 & evexZ=0 & BSR0; byte=0x95; mod=3 & reg_opcode=0 & ZmmReg2
+{
+	ZmmReg2 = BSR0:64;
+}
+:BSRMOVL m512, BSR0 is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F3) & $(VEX_MAP6) & $(VEX_W0) & vexVVVV=0 & evexVp=0 & evexAAA=0 & evexZ=0 & BSR0; byte=0x95; (mod!=3 & reg_opcode=0) ... & m512
+[ evexD8Type = 1; evexTType = 1; ]
+{
+	m512 = BSR0:64;
+}
+:BSRMOVL BSR0, ZmmReg2_m512 is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F3) & $(VEX_MAP6) & $(VEX_W1) & vexVVVV=0 & evexVp=0 & evexAAA=0 & evexZ=0 & BSR0; byte=0x95; reg_opcode=0 ... & ZmmReg2_m512
+[ evexD8Type = 1; evexTType = 1; ]
+{
+	BSR0[0,512] = ZmmReg2_m512;
+}
+:BSRMOVH ZmmReg2, BSR0 is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F2) & $(VEX_MAP6) & $(VEX_W0) & vexVVVV=0 & evexVp=0 & evexAAA=0 & evexZ=0 & BSR0; byte=0x95; mod=3 & reg_opcode=0 & ZmmReg2
+{
+	ZmmReg2 = BSR0[512,512];
+}
+:BSRMOVH m512, BSR0 is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F2) & $(VEX_MAP6) & $(VEX_W0) & vexVVVV=0 & evexVp=0 & evexAAA=0 & evexZ=0 & BSR0; byte=0x95; (mod!=3 & reg_opcode=0) ... & m512
+[ evexD8Type = 1; evexTType = 1; ]
+{
+	m512 = BSR0[512,512];
+}
+:BSRMOVH BSR0, ZmmReg2_m512 is $(LONGMODE_ON) & evexB=0 & $(EVEX_NONE) & $(EVEX_L512) & $(VEX_PRE_F2) & $(VEX_MAP6) & $(VEX_W1) & vexVVVV=0 & evexVp=0 & evexAAA=0 & evexZ=0 & BSR0; byte=0x95; reg_opcode=0 ... & ZmmReg2_m512
+[ evexD8Type = 1; evexTType = 1; ]
+{
+	BSR0[512,512] = ZmmReg2_m512;
+}
+
+#### MOVRS: a load that hints at shared data
+:MOVRS Reg8, m8 is $(LONGMODE_ON) & vexMode=0 & repneprefx=0 & repprefx=0 & byte=0x0F; byte=0x38; byte=0x8A; Reg8 ... & m8 { Reg8 = m8; }
+:MOVRS Reg16, m16 is $(LONGMODE_ON) & vexMode=0 & repneprefx=0 & repprefx=0 & opsize=0 & byte=0x0F; byte=0x38; byte=0x8B; Reg16 ... & m16 { Reg16 = m16; }
+:MOVRS Reg32, m32 is $(LONGMODE_ON) & vexMode=0 & repneprefx=0 & repprefx=0 & opsize=1 & byte=0x0F; byte=0x38; byte=0x8B; (Reg32 & check_Reg32_dest) ... & m32 { Reg32 = m32; build check_Reg32_dest; }
+:MOVRS Reg64, m64 is $(LONGMODE_ON) & vexMode=0 & repneprefx=0 & repprefx=0 & opsize=2 & byte=0x0F; byte=0x38; byte=0x8B; Reg64 ... & m64 { Reg64 = m64; }
+@endif

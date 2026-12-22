@@ -237,22 +237,32 @@ was 85% busy with other work, so compare within a column and not with the tables
 
 So for an instruction as text the reader is 1.6 to 1.8 times as fast as Zydis on code it has not seen, and 2.1 to 2.5 times on code
 it has. `at()` also gives how control leaves the instruction and where to; it does not give Zydis's structured operands (`detail()`
-does, by the runtime). Zydis's minimal decode, which makes no text, is still faster than a first `at()`. Making p-code
-(0.5 M insn/s) is untouched.
+does, see below). Zydis's minimal decode, which makes no text, is still faster than a first `at()`.
 
 **Next, by expected gain:**
 
-1. **P-code** (0.5 M insn/s): the decompiler and the analyses wait for it, and nothing of the new reader makes it yet.
-2. **`detail()`** (structured operands) from the tables: it still asks the runtime.
-3. **APX and AVX10.2**, when a program that uses them turns up.
+1. **Reading the description** at each start of a program: about 0.2 s for 64-bit x86, whose description grew by 43% with APX and
+   AVX10.2 (40 to 60 ms more a start; 32-bit less). An image of it ready in memory would remove most of that.
+2. **The decompiler's rules.** Making p-code (0.5 M insn/s) was first on this list by assumption. Measured, it is 6 to 9% of a
+   decompile, so it is not where the time is.
 
-Done on 2026-12-22, at little cost in speed (M insn/s before and after, medians of 12 alternating runs: 64-bit 8.8 and 8.9, its
+**Done (2026-12-22): the decompiler's small blocks.** The engine makes and frees many small objects; blocks up to 1,024 bytes now come from
+lists kept per thread (`small_blocks.hh`), and the memory budget is told every 64 KB, not at each. Output is the same byte for byte. One
+thread: 26 to 30% less CPU time (`mpr.dll` 17.7 to 13.1 s). Six threads: 1.8 to 2.4 times as fast, since they no longer wait for one heap.
+
+**Done (2026-12-22): `detail()` from kept shapes.** Structured operands are filled in from the shape, as the text is: 3.7 times as fast on code
+not seen before and 6.7 times on code seen. `x86prof dcheck` found no difference from the runtime in 2 million instructions (16-, 32- and 64-bit).
+
+**Done (2026-12-22): APX and AVX10.2** (L16 in [the fork's record](../design/decompiler-fork.md)), with no change in reading speed beyond
+the noise (best of three runs, before and after: 64-bit 10.5 and 10.7 M insn/s, 32-bit 12.1 and 12.6).
+
+L14 and L15, on 2026-12-22, came at little cost in speed (M insn/s before and after, medians of 12 alternating runs: 64-bit 8.8 and 8.9, its
 lengths 13.0 and 12.3; 32-bit 10.9 and 10.8, its lengths 17.5 and 17.0): the accuracy defects and the missing instruction sets, L14 and L15 in [the fork's record](../design/decompiler-fork.md). In the generated encodings, what Zydis and
 Capstone both read and this reader does not fell from 7,166 to 0 in 64-bit code. (EVEX VNNI was never missing: the hits counted as
 such have an EVEX bit set that only APX defines, and are most likely data.)
 
 **The profiler.** `Tools/Scripts/src/speed/x86prof.cmd` builds `build\x86prof\x86prof.exe`: the reader compiled from source with
-symbols. `x86prof <32|64> <at|text|length|dump|check> <PE files>` reads their code sections (up to 2 MB), times five passes and samples
+symbols. `x86prof <16|32|64> <at|text|length|detail|load|dump|check|dcheck> <PE files>` reads their code sections (up to 2 MB), times five passes and samples
 the last -- a thread suspends the worker every 100 microseconds and walks its stack (no administrator rights or kernel tracing) --
 then prints the functions with the most samples, exclusive and inclusive. `dump` (with `X86PROF_DUMP=<file>`) writes every
 instruction as read, to compare two builds; `check` reads every instruction by the tables and by the runtime and prints what differs; compiled with `X86PROF_BASE` it calls `at()` without a `Part`, for an older reader.

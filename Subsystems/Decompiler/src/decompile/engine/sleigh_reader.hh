@@ -190,6 +190,9 @@ public:
     Lifted pcode(const std::uint8_t* code, std::size_t size, std::uint64_t base, std::uint64_t address) const;
     // The one instruction at `address` with its detail: operands, registers read and written, its constants' places in the bytes.
     Detail detail(const std::uint8_t* code, std::size_t size, std::uint64_t base, std::uint64_t address) const;
+    // How many details were read from the parse and p-code since the reader was made; the others came from those of the same
+    // instruction with other numbers in it (sleigh_detail.hh).
+    std::size_t details_read() const;
     // The description's name of the register that holds `size` bytes at `offset` of the register space ("r3", "cr0", "vs32"), or empty
     // when none does. A part of a bigger register is named by it (the low word of r3, 4 bytes at r3's offset + 4, is "r3"): compare
     // with register_named() to tell the part.

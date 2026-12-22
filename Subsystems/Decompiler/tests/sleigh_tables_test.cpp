@@ -15,6 +15,7 @@
 #include "base/config.hpp"
 #include "core/env.hpp"
 #include "core/testing.hpp"
+#include "decompile/engine/sleigh_detail.hh"
 #include "decompile/engine/sleigh_reader.hh"
 
 namespace cb {
@@ -95,6 +96,73 @@ CB_TEST("decompile.sleigh_tables.x86_reads_as_its_runtime", [] {
         CB_CHECK_EQ(differences(name, reader, noise(60000, 11, leads), base, read), 0u);
         CB_CHECK(read > 30000);
         CB_CHECK(reader.asked_runtime() < 100);   // (the tables answer: what they do not know is rare)
+    }
+});
+
+// A detail is made from that of the same instruction with other numbers in it, by rules learned from the runtime once it was met a few
+// times (sleigh_detail.hh): each instruction here is read until they are, then with other bytes after its first. How many differ.
+std::size_t detail_differences(const std::string& name, const sl::Reader& reader, const std::vector<std::uint8_t>& bytes, std::uint64_t base, std::size_t& made) {
+    std::size_t differ = 0, compared = 0;
+    const std::size_t step = std::max<std::size_t>(reader.alignment(), 1), before = reader.details_read();
+    std::mt19937 random(5);
+    for (std::size_t at = 0; at + 16 <= bytes.size(); at += 16) {
+        std::vector<std::uint8_t> code(bytes.begin() + static_cast<std::ptrdiff_t>(at), bytes.begin() + static_cast<std::ptrdiff_t>(at + 16));
+        const std::uint64_t address = base + at / 16 * step;
+        reader.use_tables(true);
+        const std::size_t length = reader.detail(code.data(), code.size(), address, address).instruction.length;
+        if (length == 0) continue;
+        for (int again = 0; again < 7; ++again) {
+            if (again >= 3)
+                for (std::size_t k = length > 1 ? 1 + random() % (length - 1) : length; k < length; ++k) code[k] = static_cast<std::uint8_t>(random());
+            reader.use_tables(true);
+            const sl::Detail a = reader.detail(code.data(), code.size(), address, address);
+            reader.use_tables(false);
+            const sl::Detail b = reader.detail(code.data(), code.size(), address, address);
+            ++compared;
+            if (!sl::same(a, b) && ++differ <= 5) std::printf("%s at %zx: detail of %s\n", name.c_str(), at, shown(b.instruction).c_str());
+        }
+    }
+    reader.use_tables(true);
+    const std::size_t runtime = reader.details_read() - before;   // (one a comparison, those read to learn, and those there are no rules for)
+    made += compared * 2 > runtime ? 1 : 0;
+    return differ;
+}
+
+CB_TEST("decompile.sleigh_tables.details_made_from_kept_ones_are_the_runtimes", [] {
+    std::size_t made = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(languages_dir())) {
+        if (entry.path().extension() != ".sla") continue;
+        const std::string name = entry.path().stem().string();
+        if (name.starts_with("x86")) continue;
+        sl::Reader reader(entry.path(), {});
+        reader.keep_context_changes(false);
+        CB_CHECK_EQ(detail_differences(name, reader, noise(16 * 150, 3, {}), 0x4000, made), 0u);
+    }
+    const std::vector<std::uint8_t> leads = {0x0F, 0x66, 0xF2, 0xF3, 0xC4, 0xC5, 0x62, 0x48, 0x64, 0x8B, 0x89, 0x83, 0x81, 0xE8, 0x74, 0xC8, 0xC7, 0xB8, 0x68, 0xD9};
+    const std::vector<std::tuple<std::string, std::string, Context, std::uint64_t>> lanes = {
+        {"16-bit", "x86.sla", {{"addrsize", 0}, {"opsize", 0}}, 0x100},
+        {"32-bit", "x86.sla", {{"addrsize", 1}, {"opsize", 1}}, 0x401000},
+        {"64-bit", "x86-64.sla", {{"longMode", 1}, {"bit64", 1}, {"addrsize", 2}, {"opsize", 1}}, 0x140001000}};
+    for (const auto& [name, file, context, base] : lanes) {
+        const sl::Reader reader(languages_dir() / file, context);
+        CB_CHECK_EQ(detail_differences(name, reader, noise(16 * 2000, 13, leads), base, made), 0u);
+    }
+    CB_CHECK(made != 0);
+});
+
+// A 16-bit jump to before address 0 prints a negative number, which the rules learned from jumps that stay above it did not settle.
+CB_TEST("decompile.sleigh_tables.a_jump_to_before_address_0_has_the_runtimes_detail", [] {
+    sl::Reader reader(languages_dir() / "x86.sla", {{"addrsize", 0}, {"opsize", 0}});
+    const auto detail = [&](std::uint8_t displacement, std::uint64_t address) {
+        const std::vector<std::uint8_t> code = {0xEB, displacement, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90};
+        return reader.detail(code.data(), code.size(), address, address);
+    };
+    for (unsigned d = 0; d < 0x100; d += 5) (void)detail(static_cast<std::uint8_t>(d), 0x4000);
+    for (unsigned d = 0; d < 0x100; ++d) {
+        reader.use_tables(true);
+        const sl::Detail a = detail(static_cast<std::uint8_t>(d), 0x31);
+        reader.use_tables(false);
+        CB_CHECK(sl::same(a, detail(static_cast<std::uint8_t>(d), 0x31)));
     }
 });
 

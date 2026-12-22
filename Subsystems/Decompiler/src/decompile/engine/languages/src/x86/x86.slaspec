@@ -22,6 +22,20 @@ with : lockprefx=0 {
 @include "rdrand.sinc"
 @include "rao.sinc"
 @include "newer.sinc"
+@ifdef IA64
+@include "sgx.sinc"
+@endif
+@include "avx10.sinc"
 }
 
 # CodeBreaker (L14): changed in many places against Zydis; docs/design/decompiler-fork.md says what and why
+
+# CodeBreaker (L16): the 0F opcodes, once as they are and once for REX2 (APX)
+@define MAP1 "vexMode=0"
+@define ESC0F "& byte=0x0F;"
+@include "map1.sinc"
+@ifdef IA64
+@define MAP1 "vexMode=3"
+@define ESC0F "&"
+@include "map1.sinc"
+@endif
