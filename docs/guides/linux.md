@@ -5,8 +5,7 @@
 How to build and test CodeBreaker on 64-bit Linux, and what doesn't work there yet.
 
 > [!NOTE]
-> Linux support is **experimental**: releases are for Windows only. **`build_linux.sh` was written for the first repository's layout and has not
-> been ported to this one**, so build Linux from [CodeBreaker](https://github.com/mrtitanic777/CodeBreaker) 3.1.0 for now. The results below are from Ubuntu 24.04 in WSL on 2026-12-04.
+> Linux support is **experimental**: releases are for Windows only. The results below are from Ubuntu 24.04 in WSL on 2026-12-21.
 
 ## At a glance
 
@@ -14,7 +13,7 @@ How to build and test CodeBreaker on 64-bit Linux, and what doesn't work there y
 |---|---|
 | Is it supported? | Experimental; releases are for Windows only |
 | How do I build it? | `Tools/Scripts/src/build_linux.sh` |
-| How well does it work? | 7,156 tests passed, none failed, 331 skipped (Ubuntu 24.04, 2026-12-04) |
+| How well does it work? | 7,072 tests passed, 17 failed, 461 skipped (Ubuntu 24.04, 2026-12-21; see "Test it") |
 | Biggest limit | The window and the 16-bit compiler and linker run on Windows only |
 
 ## Build it
@@ -32,14 +31,14 @@ Then, from CodeBreaker's folder:
 Tools/Scripts/src/build_linux.sh
 ```
 
-The script builds Capstone **5.0.7** and Unicorn **2.1.4** into `work/linux-deps/prefix` the first time (Ubuntu's packages are other
-versions and don't work properly), then builds `codebreaker`, `cb_tests` and the decompiler engine's programs into `work/linux-build`.
-Give it another folder as its argument to build there; `CB_BUILD_JOBS` sets how many jobs it runs (8 by default).
+The script builds Unicorn **2.1.4** into `work/linux-deps/prefix` the first time (Ubuntu's package is another
+version and doesn't work properly), then builds `codebreaker`, `cb_tests` and the decompiler engine's programs into `build/linux`.
+Give it another folder under `build` as its argument to build there; `CB_BUILD_JOBS` sets how many jobs it runs (8 by default).
 
 ## Run it
 
 ```bash
-work/linux-build/codebreaker --help
+build/linux/Migrated/bin/Release/codebreaker --help
 ```
 
 The knowledge database (SQLite) doesn't work on Windows drives in WSL, such as `/mnt/c`. If CodeBreaker's folder is on one, put its
@@ -52,12 +51,16 @@ export CB_STATE=~/cb-state CB_KNOWLEDGE_DB=~/cb-state/knowledge.v2.sqlite
 ## Test it
 
 ```bash
-work/linux-build/cb_tests                       # everything
-work/linux-build/cb_tests --filter "formats."   # one area
-work/linux-build/cb_tests --shard 0/8           # one eighth of them (0 to 7), to run eight at once
+build/linux/Migrated/bin/Release/cb_tests                       # everything
+build/linux/Migrated/bin/Release/cb_tests --filter "formats."   # one area
+build/linux/Migrated/bin/Release/cb_tests --shard 0/8           # one eighth of them (0 to 7), to run eight at once
 ```
 
-On 2026-12-04, **7,156 tests passed and none failed**; 331 were skipped. Tests that need what Linux doesn't have yet are reported as passed with
+On 2026-12-21, **7,072 tests passed, 17 failed and 461 were skipped**. Eleven of the 17 were fixed the same day. Those left are recorded
+results that are out of date on Windows too ([known failures](../../tests/exe_gate/known_failures.txt)), a 16-bit record that is being
+changed, and a sample program that is not kept in the repository. The window's own tests need Windows.
+
+Tests that need what Linux doesn't have yet are reported as passed with
 "(not run off Windows ...)" (`CB_WINDOWS_ONLY`) or skipped with what they need (a JDK, the .NET runtime, a period toolchain).
 
 What works on Linux and is tested there includes:

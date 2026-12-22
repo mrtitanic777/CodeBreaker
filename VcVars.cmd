@@ -1,10 +1,10 @@
 @echo off
-rem tools\vcvars.cmd [arch] -- loads Visual Studio's C++ environment (vcvarsall.bat; x64 unless another arch is given) into the
+rem VcVars.cmd [arch] -- loads Visual Studio's C++ environment (vcvarsall.bat; x64 unless another arch is given) into the
 rem script that calls it. With no arch, an environment already loaded (VCINSTALLDIR) is kept.
 rem
-rem   call "%~dp0vcvars.cmd" || exit /b 1
+rem   call "<checkout>\VcVars.cmd" || exit /b 1
 rem
-rem The same order as CodeBreaker's own lookup (src/core/tools.hpp): the folder of CB_VCVARS when it is set, else the latest Visual
+rem The same order as CodeBreaker's own lookup (Kernel/Runtime/include/core/tools.hpp): the folder of CB_VCVARS when it is set, else the latest Visual
 rem Studio with the C++ x64 tools as vswhere names it, else the first of versions 18 and 2022 (Community, Professional, Enterprise,
 rem BuildTools) that is installed. No machine's own path is written here.
 if defined VCINSTALLDIR if "%~1"=="" exit /b 0
@@ -25,7 +25,7 @@ set "CB_VC_DIR="
 :probe
 for %%V in (18 2022) do for %%E in (Community Professional Enterprise BuildTools) do if not defined CB_VC_DIR if exist "%ProgramFiles%\Microsoft Visual Studio\%%V\%%E\VC\Auxiliary\Build\vcvarsall.bat" set "CB_VC_DIR=%ProgramFiles%\Microsoft Visual Studio\%%V\%%E\VC\Auxiliary\Build\"
 if defined CB_VC_DIR goto :found
-echo tools\vcvars.cmd: no Visual Studio with the C++ tools found (set CB_VCVARS to its vcvars64.bat) 1>&2
+echo VcVars.cmd: no Visual Studio with the C++ tools found (set CB_VCVARS to its vcvars64.bat) 1>&2
 exit /b 1
 
 :found

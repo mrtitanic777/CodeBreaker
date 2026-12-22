@@ -283,10 +283,10 @@ else()
   set(CB_PROCESS_LIBS "")
   set(CB_MANIFEST "")
   set(CB_PREBUILT_LIBS "")
-  # The engine libraries the executables load from beside themselves: libraries built for this machine in CB_LINUX_DEPS (Capstone 5,
-  # whose records the headers in third_party/include follow, is not a distribution package: docs/guides/linux.md), else third_party/bin.
-  set(CB_LINUX_DEPS "${CB_NATIVE_ROOT}/../work/linux-deps/prefix/lib" CACHE PATH "Where libcapstone.so (5.0.x) and the like were built to")
-  foreach(lib libunicorn.so libcapstone.so libz3.so)
+  # The engine libraries the executables load from beside themselves: libraries built for this machine in CB_LINUX_DEPS
+  # (docs/guides/linux.md), else third_party/bin.
+  set(CB_LINUX_DEPS "${CB_NATIVE_ROOT}/../work/linux-deps/prefix/lib" CACHE PATH "Where libunicorn.so and the like were built to")
+  foreach(lib libunicorn.so libz3.so)
     foreach(dir "${CB_LINUX_DEPS}" "${CB_THIRD_PARTY}/bin")
       if(EXISTS "${dir}/${lib}")
         list(APPEND CB_PREBUILT_LIBS "${dir}/${lib}")
@@ -804,7 +804,7 @@ if(TARGET cb_build_replay)
 endif()
 endif()
 # A running program cannot be overwritten but can be renamed: before codebreaker.exe and cb_tests.exe are linked, a running
-# one is moved aside (tools/replace_running.cmd), so a build never fails because the service or a test run holds it.
+# one is moved aside (Migration/ReplaceRunning.cmd), so a build never fails because the service or a test run holds it.
 function(cb_replace_running target)
   if(WIN32)
     add_custom_command(TARGET ${target} PRE_LINK COMMAND cmd /c "${CB_ROOT}/ReplaceRunning.cmd" "$<TARGET_FILE:${target}>" VERBATIM)

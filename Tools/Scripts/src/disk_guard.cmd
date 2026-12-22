@@ -13,8 +13,8 @@ if "%FREE%"=="" exit /b 0
 set WANT=%CB_WANT_FREE_GB%
 if "%WANT%"=="" set WANT=150
 if %FREE% LSS %MIN% (
-  echo disk_guard: only %FREE% GB free on %~d0 ^(need %MIN% GB^). Delete build output first: tools\clean_builds.cmd
+  echo disk_guard: only %FREE% GB free on %~d0 ^(need %MIN% GB^). Delete build output first: Tools\Scripts\src\clean_builds.cmd
   exit /b 1
 )
-if %FREE% LSS %WANT% echo disk_guard: warning: %FREE% GB free on %~d0, under the %WANT% GB it is kept at. Clear build output and test leftovers: tools\clean_builds.cmd
+if %FREE% LSS %WANT% echo disk_guard: warning: %FREE% GB free on %~d0, under the %WANT% GB it is kept at. Clear build output and test leftovers: Tools\Scripts\src\clean_builds.cmd
 exit /b 0

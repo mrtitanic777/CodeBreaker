@@ -1,0 +1,102 @@
+// cb-unity: alone (file-local names that other files in a batch also use)
+// The reader reads an instruction from its description's tables (decompile/engine/sleigh_compiled.hh) and asks SLEIGH's runtime only
+// for what they do not know. Every description must read the same both ways, whatever the bytes: here each processor's, on bytes with
+// no pattern to them (and x86's on bytes that begin as its rarer instructions do). `x86prof check` does the same over whole programs.
+#include <algorithm>
+#include <cstdint>
+#include <cstdio>
+#include <filesystem>
+#include <random>
+#include <string>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+#include "base/config.hpp"
+#include "core/env.hpp"
+#include "core/testing.hpp"
+#include "decompile/engine/sleigh_reader.hh"
+
+namespace cb {
+namespace {
+
+namespace sl = decompile::sleigh;
+using Context = std::vector<std::pair<std::string, int>>;
+
+std::filesystem::path languages_dir() {
+    if (const auto env = env::path("CB_LANGUAGES_DIR")) return *env;
+    return config::current().checkout_root() / "Subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages";
+}
+
+std::string shown(const sl::Instruction& i) {
+    char numbers[64];
+    std::snprintf(numbers, sizeof numbers, " (%zu bytes, way %d, to %llx)", i.length, static_cast<int>(i.flow), static_cast<unsigned long long>(i.target.value_or(0)));
+    return i.length == 0 ? "none" : i.mnemonic + " " + i.operands + numbers;
+}
+
+// Bytes with no pattern; with `leads`, one in eight of them one of those.
+std::vector<std::uint8_t> noise(std::size_t size, std::uint32_t seed, const std::vector<std::uint8_t>& leads) {
+    std::mt19937 random(seed);
+    std::vector<std::uint8_t> out(size);
+    for (std::uint8_t& b : out) {
+        const std::uint32_t v = random();
+        b = static_cast<std::uint8_t>(v);
+        if (!leads.empty() && (v >> 8 & 7) == 0) b = leads[(v >> 16) % leads.size()];
+    }
+    return out;
+}
+
+// How many of `count` readings of `reader` differ between the tables and the runtime (the first few printed).
+std::size_t differences(const std::string& name, const sl::Reader& reader, const std::vector<std::uint8_t>& bytes, std::uint64_t base, std::size_t& read) {
+    std::size_t differ = 0;
+    const std::size_t step = std::max<std::size_t>(reader.alignment(), 1);
+    for (std::size_t at = 0; at < bytes.size(); at += step) {
+        reader.use_tables(true);
+        const sl::Instruction tables = reader.at(bytes.data(), bytes.size(), base, base + at);
+        reader.use_tables(false);
+        const sl::Instruction runtime = reader.at(bytes.data(), bytes.size(), base, base + at);
+        read += runtime.length != 0;
+        if (tables.length == runtime.length && tables.mnemonic == runtime.mnemonic && tables.operands == runtime.operands && tables.flow == runtime.flow &&
+            tables.target == runtime.target)
+            continue;
+        if (++differ <= 5) std::printf("%s at %zx: tables %s; runtime %s\n", name.c_str(), at, shown(tables).c_str(), shown(runtime).c_str());
+    }
+    reader.use_tables(true);
+    return differ;
+}
+
+CB_TEST("decompile.sleigh_tables.every_description_reads_as_its_runtime", [] {
+    std::size_t descriptions = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(languages_dir())) {
+        if (entry.path().extension() != ".sla") continue;
+        const std::string name = entry.path().stem().string();
+        if (name.starts_with("x86")) continue;   // (below)
+        sl::Reader reader(entry.path(), {});
+        reader.keep_context_changes(false);
+        std::size_t read = 0;
+        const std::vector<std::uint8_t> bytes = noise(6000 * std::max<std::size_t>(reader.alignment(), 1), 7, {});
+        // (a word-addressed processor's bytes start at address 0, which is the same place in either unit)
+        CB_CHECK_EQ(differences(name, reader, bytes, name == "CP1600" ? 0 : 0x4000, read), 0u);
+        CB_CHECK(read != 0);
+        ++descriptions;
+    }
+    CB_CHECK(descriptions > 30);
+});
+
+CB_TEST("decompile.sleigh_tables.x86_reads_as_its_runtime", [] {
+    const std::vector<std::uint8_t> leads = {0x0F, 0x66, 0xF2, 0xF3, 0xC4, 0xC5, 0x62, 0x67, 0x48, 0x4C, 0x41, 0xF0, 0x64, 0x2E, 0xD9, 0xDF, 0x9B, 0xE8, 0x74, 0xE2};
+    const std::vector<std::tuple<std::string, std::string, Context, std::uint64_t>> lanes = {
+        {"16-bit", "x86.sla", {{"addrsize", 0}, {"opsize", 0}}, 0x100},
+        {"32-bit", "x86.sla", {{"addrsize", 1}, {"opsize", 1}}, 0xFFFF0000},   // (branches that leave the top of memory)
+        {"64-bit", "x86-64.sla", {{"longMode", 1}, {"bit64", 1}, {"addrsize", 2}, {"opsize", 1}}, 0x7FFFFFFF8000}};
+    for (const auto& [name, file, context, base] : lanes) {
+        const sl::Reader reader(languages_dir() / file, context);
+        std::size_t read = 0;
+        CB_CHECK_EQ(differences(name, reader, noise(60000, 11, leads), base, read), 0u);
+        CB_CHECK(read > 30000);
+        CB_CHECK(reader.asked_runtime() < 100);   // (the tables answer: what they do not know is rare)
+    }
+});
+
+}  // namespace
+}  // namespace cb

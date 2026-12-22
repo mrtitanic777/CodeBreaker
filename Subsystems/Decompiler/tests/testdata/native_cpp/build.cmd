@@ -6,7 +6,7 @@ rem     build.cmd x64        (internal: one architecture, in an environment alre
 setlocal
 set HERE=%~dp0
 if "%1"=="" (
-  for %%A in (x64 x86) do cmd /c ""%~dp0..\..\..\..\tools\vcvars.cmd" %%A && "%~f0" %%A" || exit /b 1
+  for %%A in (x64 x86) do cmd /c ""%~dp0..\..\..\..\..\VcVars.cmd" %%A && "%~f0" %%A" || exit /b 1
   exit /b 0
 )
 for %%P in (zoo errors catches strings) do for %%O in (O2 Od) do (

@@ -221,21 +221,36 @@ from whatever memory followed the parse's buffer, so the same bytes read differe
 after it (a decision may read a token that starts in the instruction and ends past it), and an instruction longer than 16 bytes is
 refused, as Zydis and Capstone refuse it.
 
+**Done (round 3): tables and shapes** ([design](../design/sleigh-compiled.md)). The description is read from flat tables instead of
+the runtime's objects, and an instruction read before with other numbers in it is answered from its shape. Side by side with Zydis
+5.0 and Capstone 5.0.7 in one run of `Compare3 --bench` on 2026-12-21 (the median of five passes, 2 MB of code per mode; the machine
+was 85% busy with other work, so compare within a column and not with the tables above):
+
+| M insn/s | 64-bit | 32-bit |
+|---|---:|---:|
+| Capstone, decode and text | 3.34 | 3.50 |
+| Zydis, decode and text | 5.75 | 6.28 |
+| **`at()`, nothing kept from the pass before** | **9.27** | **11.43** |
+| **`at()`, with what it kept** | **14.61** | **13.33** |
+| Zydis, full decode, no text | 8.00 | 10.44 |
+| Zydis, minimal decode (length and mnemonic) | 12.99 | 16.04 |
+
+So for an instruction as text the reader is 1.6 to 1.8 times as fast as Zydis on code it has not seen, and 2.1 to 2.5 times on code
+it has. `at()` also gives how control leaves the instruction and where to; it does not give Zydis's structured operands (`detail()`
+does, by the runtime). Zydis's minimal decode, which makes no text, is still faster than a first `at()`. Making p-code
+(0.5 M insn/s) is untouched.
+
 **Next, by expected gain:**
 
-1. **A decoder generated from the description.** What is left is mostly SLEIGH interpreting its decision trees, pattern blocks and
-   print pieces for every instruction (about half of `at()` now). Generating C++ from the `.sla` -- each table's decision tree as a
-   switch, each constructor's pattern as masks and its print pieces as appends -- removes the interpretation and keeps the one
-   description. This is the path to Zydis's speed; p-code stays the interpreted path, made only when asked for.
-2. **The accuracy defects** of the report's section 2 (the 15-byte limit, VEX.vvvv, VEX.L ignored for scalars, register-only
+1. **The accuracy defects** of the report's section 2 (the 15-byte limit, VEX.vvvv, VEX.L ignored for scalars, register-only
    forms, MOV DRn in 64-bit, CLWB, GF2P8MULB, mandatory prefixes), with Zydis as the test oracle in place of Capstone.
-3. **The missing instruction sets**: XOP, TBM, LWP, FMA4, Key Locker, AVX-VNNI-INT8/16, AVX-IFMA, AVX10.2, EVEX VNNI, AMX, APX.
+2. **The missing instruction sets**: XOP, TBM, LWP, FMA4, Key Locker, AVX-VNNI-INT8/16, AVX-IFMA, AVX10.2, EVEX VNNI, AMX, APX.
 
 **The profiler.** `Tools/Scripts/src/speed/x86prof.cmd` builds `build\x86prof\x86prof.exe`: the reader compiled from source with
-symbols. `x86prof <32|64> <at|text|length|dump> <PE files>` reads their code sections (up to 2 MB), times five passes and samples
+symbols. `x86prof <32|64> <at|text|length|dump|check> <PE files>` reads their code sections (up to 2 MB), times five passes and samples
 the last -- a thread suspends the worker every 100 microseconds and walks its stack (no administrator rights or kernel tracing) --
 then prints the functions with the most samples, exclusive and inclusive. `dump` (with `X86PROF_DUMP=<file>`) writes every
-instruction as read, to compare two builds; compiled with `X86PROF_BASE` it calls `at()` without a `Part`, for an older reader.
+instruction as read, to compare two builds; `check` reads every instruction by the tables and by the runtime and prints what differs; compiled with `X86PROF_BASE` it calls `at()` without a `Part`, for an older reader.
 
 ## Open opportunities
 

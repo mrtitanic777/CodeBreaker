@@ -87,7 +87,10 @@ inline std::filesystem::path migrated_area_path(std::string_view relative) {
 std::string migrated_area_relative(const std::filesystem::path& file) {
     const std::filesystem::path repository = std::filesystem::path(CB_SOURCE_DIR).parent_path();
     std::error_code ec;
-    const std::string rel = std::filesystem::relative(file, repository, ec).generic_string();
+    return migrated_name(std::filesystem::relative(file, repository, ec).generic_string());
+}
+
+std::string migrated_name(const std::string& rel) {
     for (const MigratedArea& a : kMigratedAreas) {
         const std::string comp = std::string(a.component) + "/";
         if (rel.rfind(comp, 0) != 0) continue;

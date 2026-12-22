@@ -1,6 +1,7 @@
 // x86prof -- how fast the SLEIGH reader reads x86, and where its time goes (docs/development/speed.md). Built by x86prof.cmd.
 //   x86prof <bits> <mode> <file>...      bits 32|64 (PE files); mode at | text | length | dump (X86PROF_DUMP=<file>: every
-//                                        instruction as read, to compare two builds); X86PROF_NOSAMPLE=1: time only
+//                                        instruction as read, to compare two builds) | check (every instruction, and 3 million
+//                                        random ones, read from the tables and by the runtime alike); X86PROF_NOSAMPLE=1: time only
 // Reads the code sections of the files (up to 2 MB), walks them instruction by instruction with Reader::at() (or the part the mode
 // names), and while it runs a sampling thread suspends the worker every ~100 us and records its call stack (no administrator rights,
 // no kernel tracing). Prints instructions per second, then the functions with the most samples: exclusive (the leaf) and inclusive.
@@ -16,6 +17,7 @@
 #include <cstring>
 #include <fstream>
 #include <map>
+#include <random>
 #include <set>
 #include <string>
 #include <thread>
@@ -151,10 +153,10 @@ int main(int argc, char** argv) {
         : sl::Reader(languages + "x86.sla", {{"addrsize", 1}, {"opsize", 1}});
 #ifdef X86PROF_BASE   // (HEAD's reader: at() reads all of an instruction)
     if (mode != "at" && mode != "dump") { std::fprintf(stderr, "the base reads mode at only\n"); return 2; }
-#define AT(code, size, base, address) reader.at(code, size, base, address)
+#define AT(code, size, base, address, into) into = reader.at(code, size, base, address)
 #else
     const sl::Reader::Part part = mode == "length" ? sl::Reader::Part::Length : mode == "text" ? sl::Reader::Part::Text : sl::Reader::Part::All;
-#define AT(code, size, base, address) reader.at(code, size, base, address, part)
+#define AT(code, size, base, address, into) reader.at(code, size, base, address, into, part)
 #endif
 
     const bool warm_passes = std::getenv("X86PROF_WARM") != nullptr;
@@ -167,8 +169,9 @@ int main(int argc, char** argv) {
         for (const Chunk& c : chunks) {
             // (a copy per pass: a new buffer, so no parse is kept from the pass before -- cold, as Compare3 measures)
             const std::vector<std::uint8_t> copy = c.bytes;
+            sl::Instruction i;
             for (std::size_t at = 0; at < copy.size();) {
-                const sl::Instruction i = AT(copy.data(), copy.size(), c.base, c.base + at);
+                AT(copy.data(), copy.size(), c.base, c.base + at, i);
                 at += i.length ? i.length : 1;
                 ++count;
             }
@@ -190,6 +193,49 @@ int main(int argc, char** argv) {
         std::fclose(out);
         std::printf("%zu instructions written\n", n);
         return 0;
+    }
+    if (mode == "check") {   // the description's tables against its runtime: every instruction of the files, then random bytes
+        std::size_t n = 0, differ = 0, unread = 0;
+        auto check = [&](const std::uint8_t* code, std::size_t size, std::uint64_t base, std::uint64_t address) {
+            reader.use_tables(true);
+            const sl::Instruction a = reader.at(code, size, base, address);
+            reader.use_tables(false);
+            const sl::Instruction b = reader.at(code, size, base, address);
+            ++n;
+            unread += b.length == 0;
+            if (a.length != b.length || a.mnemonic != b.mnemonic || a.operands != b.operands || a.flow != b.flow || a.target != b.target) {
+                if (++differ <= 40) {
+                    std::printf("%llx:", (unsigned long long)address);
+                    for (std::size_t k = address - base; k < address - base + 15 && k < size; ++k) std::printf(" %02x", code[k]);
+                    std::printf("\n   tables  %zu %s %s | %d %llx\n   runtime %zu %s %s | %d %llx\n", a.length, a.mnemonic.c_str(), a.operands.c_str(), (int)a.flow,
+                                (unsigned long long)a.target.value_or(~0ull), b.length, b.mnemonic.c_str(), b.operands.c_str(), (int)b.flow, (unsigned long long)b.target.value_or(~0ull));
+                }
+            }
+            return b.length;
+        };
+        for (const Chunk& c : chunks)
+            for (std::size_t at = 0; at < c.bytes.size();) {
+                const std::size_t length = check(c.bytes.data(), c.bytes.size(), c.base, c.base + at);
+                at += length ? length : 1;
+            }
+        const std::size_t files_differ = differ, files_asked = reader.asked_runtime();
+        std::printf("the files: %zu instructions, %zu of them none, %zu the tables did not know, %zu differ\n", n, unread, files_asked, differ);
+        n = unread = differ = 0;
+        std::mt19937_64 random(1);
+        const std::size_t kRandom = 3000000;
+        std::vector<std::uint8_t> noise(1u << 20);
+        for (std::size_t done = 0; done < kRandom;) {
+            for (std::size_t k = 0; k + 8 <= noise.size(); k += 8) {
+                const std::uint64_t v = random();
+                std::memcpy(&noise[k], &v, 8);
+            }
+            // (one in four begins with the prefixes and escapes that lead to the rarer tables)
+            static const std::uint8_t lead[] = {0x0F, 0x66, 0xF2, 0xF3, 0xC4, 0xC5, 0x62, 0x67, 0x48, 0x4C, 0x41, 0xF0, 0x64, 0x2E, 0xD9, 0xDF};
+            for (std::size_t k = 0; k + 2 < noise.size(); k += 4) if (noise[k] < 128) noise[k] = lead[noise[k] & 15];
+            for (std::size_t at = 0; at < noise.size() && done < kRandom; at += 1 + (noise[at] & 3), ++done) check(noise.data(), noise.size(), 0x10000000, 0x10000000 + at);
+        }
+        std::printf("random bytes: %zu instructions, %zu of them none, %zu the tables did not know, %zu differ\n", n, unread, reader.asked_runtime() - files_asked, differ);
+        return files_differ + differ != 0;
     }
     std::size_t warm = 0;
     walk(warm);

@@ -1,24 +1,23 @@
 @echo off
 rem package_release.cmd VERSION -- the release package, build\release\CodeBreaker-VERSION-win64.zip:
 rem
-rem     the committed source without its tests (git archive honours .gitattributes' export-ignore: tests\, every
-rem     testdata\ folder and *_test.cpp, tools\x86asm-generators\, and docs\windows95\premise-proof\), plus what runs it:
+rem     the committed source without its tests (git archive honours .gitattributes' export-ignore: every tests\
+rem     folder), plus what runs it:
 rem       bin\               codebreaker.exe, the DLLs it loads and the programs it starts (decompiler.exe, pcodecheck.exe)
-rem       src\third_party\bin
 rem
-rem Build first (tools\build_codebreaker_exe.cmd) and commit: the package is made from HEAD and the built program.
+rem Build first (Build.cmd msvc Release codebreaker cb_lane_worker cb_observe_worker) and commit: the package is made from HEAD and the built program.
 setlocal
 if "%~1"=="" (echo usage: package_release.cmd VERSION& exit /b 2)
 set V=%~1
 set HERE=%~dp0
-for %%I in ("%HERE%..") do set ROOT=%%~fI
+for %%I in ("%HERE%..\..\..") do set ROOT=%%~fI
 set NAME=CodeBreaker-%V%-win64
 set REL=%ROOT%\build\release
 set OUT=%REL%\%NAME%
-set EXE=%ROOT%\build
+set EXE=%ROOT%\build\msvc\Migrated\bin\Release
 rem Windows' own tar and sort: others on PATH (Git's) take the C: of a path for a remote host, and /r for a file
 set TAR=%SystemRoot%\System32\tar.exe
-if not exist "%EXE%\codebreaker.exe" (echo the program is not built: run tools\build_codebreaker_exe.cmd& exit /b 1)
+if not exist "%EXE%\codebreaker.exe" (echo the program is not built: run Build.cmd msvc Release codebreaker cb_lane_worker cb_observe_worker& exit /b 1)
 if exist "%OUT%" rmdir /s /q "%OUT%"
 if exist "%REL%\%NAME%.zip" del /q "%REL%\%NAME%.zip"
 mkdir "%REL%" 2>nul
@@ -30,15 +29,14 @@ del /q "%REL%\%NAME%.tar"
 mkdir "%OUT%\bin"
 for %%F in (codebreaker.exe cb_lane_worker.exe cb_observe_worker.exe decompiler.exe pcodecheck.exe unicorn.dll libz3.dll) do copy /y "%EXE%\%%F" "%OUT%\bin\" >nul || exit /b 1
 rem the DLLs' licence texts go beside them (Unicorn's GPL-2.0, Capstone's BSD and LLVM texts, Z3's MIT), and NOTICE
-copy /y "%ROOT%\src\third_party\bin\*.txt" "%OUT%\bin\" >nul || exit /b 1
+copy /y "%ROOT%\ThirdParty\Bundled\bin\*.txt" "%OUT%\bin\" >nul || exit /b 1
 copy /y "%ROOT%\NOTICE" "%OUT%\bin\NOTICE.txt" >nul || exit /b 1
-mkdir "%OUT%\src\third_party\bin" 2>nul
-copy /y "%ROOT%\src\third_party\bin\*" "%OUT%\src\third_party\bin\" >nul || exit /b 1
-if not exist "%OUT%\src\CMakeLists.txt" (echo the package has no source& exit /b 1)
-rem the archived source must configure without the tests it leaves out: configure only, in a folder under work\, removed afterwards
-set CHK=%ROOT%\work\package-configure-check
+if not exist "%OUT%\CMakeLists.txt" (echo the package has no source& exit /b 1)
+rem the archived source must configure without the tests it leaves out: configure only, in build\package-check, removed afterwards
+set CHK=%ROOT%\build\package-check
 if exist "%CHK%" rmdir /s /q "%CHK%"
-cmake -S "%OUT%\src" -B "%CHK%" -G Ninja >"%REL%\configure-check.log" 2>&1
+call "%ROOT%\VcVars.cmd" || exit /b 1
+cmake -S "%OUT%" -B "%CHK%" -G "Ninja Multi-Config" -DCB_MIGRATED=ON >"%REL%\configure-check.log" 2>&1
 if errorlevel 1 (type "%REL%\configure-check.log"& rmdir /s /q "%CHK%" 2>nul& echo the package's source does not configure& exit /b 1)
 rmdir /s /q "%CHK%"
 del /q "%REL%\configure-check.log"

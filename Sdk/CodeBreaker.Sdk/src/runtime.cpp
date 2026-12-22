@@ -14,6 +14,7 @@
 #include "core/dynlib.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
+#include "decompile/capstone_provider.hpp"
 #include "engine/lane_kit.hpp"
 #include "sdk/module_folder.hpp"
 
@@ -222,6 +223,7 @@ cb_status cb_init(const cb_init_options* options) {
         const stdfs::path bin = module_folder();
         if (stdfs::is_regular_file(bin / cb::fs::program_file("decompiler"), ec)) set_default("CB_DECOMPILER_BIN", bin);
         if (stdfs::is_regular_file(bin / cb::DynLib::file_name_for("unicorn"), ec)) set_default("CB_THIRD_PARTY_BIN", bin);
+        cb::decompile::install_capstone_provider();   // the Capstone API on CodeBreaker's own disassembler, as codebreaker.exe's main does
         r.root = root;
         r.state = state;
         ++r.users;

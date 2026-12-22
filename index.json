@@ -817,7 +817,7 @@
           "src/decompile"
         ]
       },
-      "files": 117
+      "files": 118
     },
     {
       "binary": "Decompiler.Arm.lib",
@@ -1748,7 +1748,7 @@
       "folder": "Tools/Scripts",
       "layer": "tool",
       "kind": "tool",
-      "description": "The old checkout's scripts (gate, build, packaging, hooks) and the SDK's baselines, which the moved code reads by name.",
+      "description": "The scripts (gate, build, packaging, hooks) and the SDK's baselines, which the moved code reads by name.",
       "dependencies": [],
       "usedBy": [],
       "exports": [],

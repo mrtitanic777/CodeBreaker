@@ -3,7 +3,7 @@
   "kind": "tool",
   "layer": "tool",
   "prefix": "",
-  "description": "The old checkout's scripts (gate, build, packaging, hooks) and the SDK's baselines, which the moved code reads by name.",
+  "description": "The scripts (gate, build, packaging, hooks) and the SDK's baselines, which the moved code reads by name.",
   "dependencies": [],
   "exports": [],
   "migrated": {

@@ -6,10 +6,10 @@ lz32.dll: PE, x86-32, 12 exports
     4  0xbfea13d4   LZSeek
     5  0xbfea1363   LZRead
 entry point, in .text:
-  bfea1000  PUSH     EBP
-  bfea1001  MOV      EBP,ESP
-  bfea1003  MOV      EAX,dword ptr [EBP + 0xc]
-  bfea1006  CMP      EAX,0x1
+  bfea1000  push     ebp
+  bfea1001  mov      ebp, esp
+  bfea1003  mov      eax, dword ptr [ebp + 0xc]
+  bfea1006  cmp      eax, 1
 z80: 11 steps to the HALT, A = 0
 an L2 document:
   Block

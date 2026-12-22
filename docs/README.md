@@ -89,7 +89,7 @@ Learn how to use CodeBreaker.
 | [What isn't in the repository](development/not-in-repo.md) | Optional tools and files, and where results go |
 | [Making a release](development/releasing.md) | Testing, packaging and publishing |
 | [Roadmap](development/roadmap.md) | What's next, and what's still missing |
-| [Fast x86 decoder](design/sleigh-compiled.md) | The design of the generated instruction decoder (not built yet) |
+| [Fast x86 decoder](design/sleigh-compiled.md) | How an instruction is read from its description, faster than Zydis |
 | [Disassembler against Capstone](disassembler-vs-capstone.md) | How the two compare, measured |
 | [The move from `src/`](MIGRATION.md) | Where the first repository's code went |
 | [History](history.md) | How CodeBreaker got here, and where to find older records |

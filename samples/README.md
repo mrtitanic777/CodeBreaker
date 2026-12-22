@@ -24,4 +24,4 @@ set PATH=%CD%\build\sdk\bin;%PATH%
 build\samples\HelloBinary\HelloBinary.exe <a program or DLL>
 ```
 
-`Tools\Scripts\src\sdk\samples.cmd` (not ported to this layout yet) does all of it and compares each sample's output with `tests/sdk/golden` (the gate runs it).
+`Tools\Scripts\src\sdk\samples.cmd` does all of it and compares each sample's output with `tests/sdk/golden` (the gate runs it).

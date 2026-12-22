@@ -334,9 +334,8 @@ or in the inputs.
 
 ![How CodeBreaker is tested](../images/architecture/10-testing.svg)
 
-`Tools\Scripts\src\gate.cmd` was the gate before every push in the first repository, and has not been ported to this layout yet: use
-`Build.cmd` and `Migration\Measure.py test`. It built incrementally, then in one parallel run (8 jobs, `CB_GATE_JOBS`) ran the
-unit tests and the command cases that the change can reach, then the window's screenshot step and the SDK samples. `--full` ran
+`Tools\Scripts\src\gate.cmd` is the gate before a push. It builds incrementally, then in one parallel run (8 jobs, `CB_GATE_JOBS`) runs the
+unit tests and the command cases that the change can reach, then the window's screenshot step and the SDK samples. `--full` runs
 everything, for milestones.
 
 | Layer | What |

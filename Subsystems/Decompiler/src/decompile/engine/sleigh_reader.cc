@@ -6,6 +6,7 @@
 #include <array>
 #include <unordered_map>
 #include <mutex>
+#include <shared_mutex>
 #include <cstring>
 #include <sstream>
 #include <stdexcept>
@@ -15,6 +16,7 @@
 #include "decompile/engine/core/cpp/sleigh.hh"
 #include "decompile/engine/core/cpp/slghpatexpress.hh"
 #include "decompile/engine/core/cpp/slghsymbol.hh"
+#include "decompile/engine/sleigh_compiled.hh"
 
 namespace cb::decompile::sleigh {
 namespace {
@@ -482,10 +484,13 @@ struct Reader::Impl {
     ghidra::ContextInternal context;
     std::unique_ptr<Translator> trans;
     ghidra::DocumentStorage store;
-    mutable std::mutex lock;   // (a translator keeps state between instructions: one read at a time)
+    mutable std::shared_mutex lock;   // (a translator keeps state between instructions: one read at a time)
     std::vector<std::vector<std::int8_t>> leaves;   // may_leave, kept per constructor: by its table's id and its own (-1: not yet known)
     std::vector<std::vector<std::int8_t>> wheres;   // reads_where, kept the same way
     Kept kept;
+    std::unique_ptr<Compiled> tables;   // made at the first at()
+    bool use_tables = true;
+    std::size_t asked_runtime = 0;
 
     // Whether what at() reads of the instruction parsed at `walker` is the same wherever it is: no constructor of its tree reads where.
     bool anywhere(ghidra::ParserWalker& walker) {
@@ -553,6 +558,18 @@ Reader::Reader(const std::filesystem::path& sla, const std::vector<std::pair<std
 Reader::~Reader() = default;
 
 Instruction Reader::at(const std::uint8_t* code, std::size_t size, std::uint64_t base, std::uint64_t address, Part part) const {
+    Instruction ins;
+    at(code, size, base, address, ins, part);
+    return ins;
+}
+
+void Reader::at(const std::uint8_t* code, std::size_t size, std::uint64_t base, std::uint64_t address, Instruction& ins, Part part) const {
+    ins.address = address;
+    ins.length = 0;
+    ins.mnemonic.clear();
+    ins.operands.clear();
+    ins.flow = Flow::Next;
+    ins.target.reset();
     std::lock_guard hold(impl_->lock);
     const std::uint64_t unit = static_cast<std::uint64_t>(impl_->trans->getDefaultCodeSpace()->getWordSize());
     impl_->window.set(code, size, base * unit);   // (the translator's addresses are bytes, in a word-addressed space too)
@@ -561,40 +578,75 @@ Instruction Reader::at(const std::uint8_t* code, std::size_t size, std::uint64_t
         impl_->seen_code = code, impl_->seen_size = size, impl_->seen_base = base;
     }
     ghidra::AddrSpace* space = impl_->trans->getDefaultCodeSpace();
-    Instruction ins;
-    ins.address = address;
     const std::uint64_t at = (address - base) * unit;
-    if (address < base || at >= size) return ins;
-    std::array<std::uint8_t, ghidra::ParserContext::MAX_INSTRUCTION_LEN> here{};   // (as a parse loads them: zero past the end)
-    const std::size_t have = std::min<std::size_t>(here.size(), size - at);
-    std::memcpy(here.data(), code + at, have);
-    Text text;
+    if (address < base || at >= size) return;
+    static_assert(Compiled::kBytes == ghidra::ParserContext::MAX_INSTRUCTION_LEN);
+    std::array<std::uint8_t, Compiled::kBuffer> here;   // (as a parse loads them: zero past the end)
+    const std::size_t have = std::min<std::size_t>(Compiled::kBytes, size - at);
+    auto load = [&] {
+        here.fill(0);
+        std::memcpy(here.data(), code + at, have);
+    };
+    const bool near_end = size - at < Compiled::kBuffer;
+    if (near_end) load();
+    // (no instruction there, or one that fails while it is read: nothing of it is left)
+    auto none = [&] {
+        ins.length = 0;
+        ins.mnemonic.clear();
+        ins.operands.clear();
+        ins.flow = Flow::Next;
+        ins.target.reset();
+    };
     try {
         const ghidra::Address addr(space, address * unit);
         // (read before, here or anywhere, in this context: answered from what was kept)
         const ghidra::uintm* context = impl_->context.getContext(addr);
         const std::size_t words = static_cast<std::size_t>(impl_->context.getContextSize());
+        // (from the tables, but for what they do not know; an address the processor cannot start an instruction at is the runtime's)
+        if (impl_->use_tables && at % static_cast<std::uint64_t>(impl_->trans->getAlignment()) == 0) {
+            if (impl_->tables == nullptr) impl_->tables = std::make_unique<Compiled>(*impl_->trans, words);
+            if (impl_->tables->usable()) {
+                Compiled::Result r;
+                const Compiled::Part what = part == Part::All ? Compiled::Part::All : part == Part::Text ? Compiled::Part::Text : Compiled::Part::Length;
+                switch (impl_->tables->read(near_end ? here.data() : code + at, context, address, what, r)) {
+                    case Compiled::Answer::NoInstruction: return;
+                    case Compiled::Answer::Unknown: ++impl_->asked_runtime; break;
+                    case Compiled::Answer::Read:
+                        if (at + r.length > size) return;
+                        ins.length = r.length;
+                        if (part == Part::Length) return;
+                        ins.mnemonic.assign(r.text, r.mnemonic);
+                        ins.operands.assign(r.text + r.mnemonic, r.operands);
+                        ins.flow = static_cast<Flow>(r.flow);
+                        if (r.has_target) ins.target = r.target;
+                        return;
+                }
+            }
+        }
+        if (!near_end) load();
         if (const Kept::Read* k = impl_->kept.find(context, words, here.data(), have)) {
             ins.length = k->length;
-            if (part == Part::Length) return ins;
+            if (part == Part::Length) return;
             ins.mnemonic = k->mnemonic;
             ins.operands = k->operands;
-            if (part == Part::Text) return ins;
+            if (part == Part::Text) return;
             ins.flow = k->flow;
             ins.target = k->target;
-            return ins;
+            return;
         }
         if (impl_->trans->staleParse(addr, here.data())) impl_->trans->forgetParses();   // (other bytes than the kept parse was made of)
-        if (!impl_->trans->parses(addr)) return Instruction{address};   // (no instruction: found without the exception it costs)
+        if (!impl_->trans->parses(addr)) return;   // (no instruction: found without the exception it costs)
         if (part == Part::Length) {
             ins.length = static_cast<std::size_t>(impl_->trans->instructionLength(addr));
-            return at + ins.length > size ? Instruction{address} : ins;
+            if (at + ins.length > size) none();
+            return;
         }
+        Text text;
         ins.length = static_cast<std::size_t>(impl_->trans->printAssembly(text, addr));
         ins.mnemonic = std::move(text.mnemonic);
         ins.operands = std::move(text.operands);
-        if (at + ins.length > size) return Instruction{address};
-        if (part == Part::Text) return ins;
+        if (at + ins.length > size) return none();
+        if (part == Part::Text) return;
         // (what the p-code would say, without making it, when nothing in the instruction can take control: not when it changes the
         // context for the instructions after it -- the p-code path applies that -- nor at an address the processor cannot start one)
         ghidra::ParserContext* pos = impl_->trans->disassembled(addr);
@@ -619,14 +671,24 @@ Instruction Reader::at(const std::uint8_t* code, std::size_t size, std::uint64_t
         if (anywhere && reach <= have)
             impl_->kept.keep(context, words, here.data(), reach, Kept::Read{static_cast<std::uint8_t>(ins.length), ins.flow, ins.target, ins.mnemonic, ins.operands});
     } catch (const ghidra::LowlevelError&) {
-        return Instruction{address};
+        none();
     }
-    return ins;
 }
 
 void Reader::drop_kept() const {
     std::lock_guard hold(impl_->lock);
     impl_->kept.clear();
+    if (impl_->tables != nullptr) impl_->tables->forget_shapes();
+}
+
+void Reader::use_tables(bool use) const {
+    std::lock_guard hold(impl_->lock);
+    impl_->use_tables = use;
+}
+
+std::size_t Reader::asked_runtime() const {
+    std::lock_guard hold(impl_->lock);
+    return impl_->asked_runtime;
 }
 
 std::size_t Reader::alignment() const { return static_cast<std::size_t>(impl_->trans->getAlignment()); }

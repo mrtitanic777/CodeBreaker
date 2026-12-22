@@ -2,10 +2,6 @@
 
 How to test, package, publish and check a CodeBreaker release.
 
-> [!NOTE]
-> **Not ported yet.** `gate.cmd` and `package_release.cmd` was written for the first repository's layout and has not been changed for this one, so the steps below that
-> use it don't work here yet. Releases so far were made from [CodeBreaker](https://github.com/mrtitanic777/CodeBreaker).
-
 Versions are `MAJOR.MINOR.PATCH`. A patch fixes problems, a minor release adds commands or platforms, and a major release changes
 what existing commands do or write.
 

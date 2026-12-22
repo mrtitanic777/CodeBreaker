@@ -1,14 +1,14 @@
 #!/bin/bash
-# tools/build_linux.sh -- CodeBreaker on Linux: Capstone 5.0.7 and Unicorn 2.1.4 built once into work/linux-deps/prefix (the
-# distribution packages are other versions), then codebreaker, cb_tests and the decompiler engine's programs. See docs/guides/linux.md.
+# Tools/Scripts/src/build_linux.sh -- CodeBreaker on Linux: Unicorn 2.1.4 built once into work/linux-deps/prefix (the distribution's
+# package is another version), then codebreaker, cb_tests and the decompiler engine's programs. See docs/guides/linux.md.
 #
-#   tools/build_linux.sh [build folder]        (default work/linux-build; CB_BUILD_JOBS sets the jobs, default 8)
+#   Tools/Scripts/src/build_linux.sh [build folder]        (one under a folder named build; default build/linux; CB_BUILD_JOBS sets the jobs, default 8)
 #
 # Needs git, cmake 3.20 or newer, ninja, a C++20 compiler (GCC 13 is the one tested) and OpenSSL's development files.
 set -euo pipefail
 
-root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-build="${1:-$root/work/linux-build}"
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+build="${1:-$root/build/linux}"
 jobs="${CB_BUILD_JOBS:-8}"
 deps="$root/work/linux-deps"
 prefix="$deps/prefix"
@@ -31,11 +31,9 @@ dependency() {
 }
 
 mkdir -p "$deps"
-dependency capstone https://github.com/capstone-engine/capstone.git 5.0.7 libcapstone.so.5 \
-    -DCAPSTONE_BUILD_TESTS=OFF -DCAPSTONE_BUILD_CSTOOL=OFF
 dependency unicorn https://github.com/unicorn-engine/unicorn.git 2.1.4 libunicorn.so.2 \
     -DUNICORN_BUILD_TESTS=OFF -DUNICORN_INSTALL=ON
 
-cmake -S "$root/src" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCB_LINUX_DEPS="$prefix/lib"
-cmake --build "$build" -j "$jobs" --target codebreaker cb_tests decompiler pcodecheck
-echo "built: $build/codebreaker"
+cmake -S "$root" -B "$build" -G "Ninja Multi-Config" -DCB_MIGRATED=ON -DCB_LINUX_DEPS="$prefix/lib"
+cmake --build "$build" --config Release -j "$jobs" --target codebreaker cb_tests decompiler pcodecheck
+echo "built: $build/Migrated/bin/Release/codebreaker"

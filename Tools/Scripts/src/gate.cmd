@@ -1,26 +1,27 @@
 @echo off
-rem gate.cmd [--full] [--no-build] [--exe PATH] [--no-unit] [--no-app] [--no-sdk] [--update] [--filter TEXT] -- THE gate: cb_tests, every command case of cb_exe_gate against the real
-rem codebreaker.exe, the window's screenshot step (the window rendered in every state (including the open Language list and a translating run) and both themes, each a non-empty PNG of the size asked),
-rem and the SDK's step (tools\sdk\samples.cmd: cbsdk.dll installed, the samples built against the installed SDK and run against their goldens).
+rem gate.cmd [--full] [--no-build] [--exe PATH] [--no-unit] [--no-app] [--no-sdk] [--update] [--filter TEXT] -- THE gate: cb_tests, every
+rem command case of cb_exe_gate against the real codebreaker.exe, the window's screenshot step (the window rendered in every state, the open
+rem Language list and a translating run among them, in both themes, each a non-empty PNG of the size asked), and the SDK's step
+rem (sdk\samples.cmd: cbsdk.dll installed, the samples built against the installed SDK and run against their goldens).
 rem
-rem     tools\gate.cmd                 build src and codebreaker.exe (incremental: ninja's object cache is the compile cache), then in ONE parallel run
-rem                                    (8 jobs) what the change can affect since the last passing gate (cb_exe_gate --changed: gate_changed.hpp):
-rem                                    the cb_tests areas and the command cases that depend on the changed files; then the screenshots
-rem     tools\gate.cmd --full          everything: cb_tests as 8 shards + every command case (a milestone, or when in doubt)
+rem     gate.cmd                 build (build\msvc, incremental), then in ONE parallel run (8 jobs) what the change can affect since the last
+rem                              passing gate (cb_exe_gate --changed: Shells\CodeBreaker.App\include\app\gate_changed.hpp): the cb_tests
+rem                              areas and the command cases that depend on the changed files; then the screenshots and the samples
+rem     gate.cmd --full          everything: cb_tests in shards and every command case (a milestone, or when in doubt)
 rem   A run passes when its only failures are tests\exe_gate\known_failures.txt; a passing run is the next one's base.
-rem     tools\gate.cmd --no-build      skip the build (the objects are current)
-rem     tools\gate.cmd --exe PATH      test this codebreaker.exe (default CB_EXE, else build\codebreaker.exe, which this script builds and installs)
-rem     tools\gate.cmd --no-unit       only the command cases (cb_exe_gate alone) and the screenshots
-rem     tools\gate.cmd --no-app        skip the screenshot step (--update, --filter likewise skip it)
-rem     tools\gate.cmd --no-sdk        skip the SDK's step (--update, --filter likewise skip it)
-rem     tools\gate.cmd --filter lz32   only the cases whose name contains this (no unit tests)
-rem     tools\gate.cmd --update ...    record goldens of the selected cases from the program's current output (review the diff before committing)
+rem     gate.cmd --no-build      skip the build (the programs are current)
+rem     gate.cmd --exe PATH      test this codebreaker.exe (default CB_EXE, else the one built here, build\msvc\Migrated\bin\Release)
+rem     gate.cmd --no-unit       only the command cases, the screenshots and the samples
+rem     gate.cmd --no-app        skip the screenshot step (--update, --filter likewise skip it)
+rem     gate.cmd --no-sdk        skip the SDK's step (--update, --filter likewise skip it)
+rem     gate.cmd --filter lz32   only the cases whose name contains this (no unit tests)
+rem     gate.cmd --update ...    record goldens of the selected cases from the program's current output (review the diff before committing)
 rem
-rem Exit code 0 = pass. CB_BUILD_JOBS limits the build (default: half the cores); CB_GATE_JOBS the run (default 8).
+rem Exit code 0 = pass. CB_JOBS limits the build (Build.cmd; default 16); CB_GATE_JOBS the run (default 8).
 setlocal
 set HERE=%~dp0
-set ROOT=%~dp0..
-set B=%ROOT%\build
+for %%I in ("%HERE%..\..\..") do set ROOT=%%~fI
+set B=%ROOT%\build\msvc\Migrated\bin\Release
 set BUILD=1
 set UNIT=1
 set APP=1
@@ -43,23 +44,21 @@ set PASS=%PASS% %1
 shift
 goto args
 :run
-rem the program under test: --exe, else CB_EXE (the one setting every tool honors), else the one tools\build_codebreaker_exe.cmd installs
-set OWN_EXE=0
+rem the program under test: --exe, else CB_EXE (the one setting every tool honors), else the one built here
 if "%EXE%"=="" if defined CB_EXE set EXE=%CB_EXE%
-if "%EXE%"=="" (set OWN_EXE=1& set EXE=%ROOT%\build\codebreaker.exe)
+if "%EXE%"=="" set EXE=%B%\codebreaker.exe
 call "%HERE%disk_guard.cmd" || exit /b 1
-set JOBS=%CB_BUILD_JOBS%
-if "%JOBS%"=="" set /a JOBS=%NUMBER_OF_PROCESSORS% / 2
-if %JOBS% LSS 1 set JOBS=1
 rem the run's pool: 8 unless CB_GATE_JOBS or --jobs set it
 set GJOBS=%CB_GATE_JOBS%
-if not defined VCINSTALLDIR set "PATH=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer;%PATH%"
-call "%HERE%vcvars.cmd" || exit /b 1
-if not exist "%B%\build.ninja" cmake -S "%ROOT%\src" -B "%B%" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl || exit /b 1
-set TARGETS=cb_exe_gate
-if "%UNIT%"=="1" set TARGETS=cb_tests cb_exe_gate
-if "%BUILD%"=="1" cmake --build "%B%" --target %TARGETS% -j %JOBS% || exit /b 1
-if "%BUILD%"=="1" if "%OWN_EXE%"=="1" call "%HERE%build_codebreaker_exe.cmd" || exit /b 1
+set TARGETS=codebreaker cb_exe_gate
+if "%UNIT%"=="1" set TARGETS=codebreaker cb_tests cb_exe_gate
+if "%BUILD%"=="1" call "%ROOT%\Build.cmd" msvc Release %TARGETS% || exit /b 1
+rem the run uses its own copies: another session's build may replace the programs while it goes on (they find the checkout from build\gate)
+set RUN=%ROOT%\build\gate
+robocopy "%B%" "%RUN%" *.exe *.dll /XF *.old-*.exe /PURGE /NJH /NJS /NFL /NDL /NP /R:5 /W:2 >nul
+if errorlevel 8 (echo gate: the programs could not be copied to %RUN%& exit /b 1)
+if /i "%EXE%"=="%B%\codebreaker.exe" set EXE=%RUN%\codebreaker.exe
+set B=%RUN%
 set CMD="%B%\cb_exe_gate.exe" --repo "%ROOT%"
 if defined GJOBS set CMD=%CMD% --jobs %GJOBS%
 if not "%EXE%"=="" set CMD=%CMD% --exe "%EXE%"
@@ -68,8 +67,11 @@ if "%UNIT%"=="1" set CMD=%CMD% --unit "%B%\cb_tests.exe" %CHANGED%
 set GATE_RC=%ERRORLEVEL%
 if "%APP%"=="1" call :app
 if %APP_RC% NEQ 0 set GATE_RC=%APP_RC%
-if "%SDK%"=="1" call "%HERE%sdk\samples.cmd"
+set SDKARGS=
+if "%BUILD%"=="0" set SDKARGS=--no-build
+if "%SDK%"=="1" call "%HERE%sdk\samples.cmd" %SDKARGS%
 if "%SDK%"=="1" if errorlevel 1 set GATE_RC=1
+if exist "%RUN%" rmdir /s /q "%RUN%"
 exit /b %GATE_RC%
 
 rem The window (codebreaker.exe app) rendered to a PNG in each state and theme: the file must exist, be a PNG, not be empty, and be the size asked.

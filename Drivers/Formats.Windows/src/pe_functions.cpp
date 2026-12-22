@@ -112,6 +112,15 @@ struct Carved {
     std::vector<Function> functions;
 };
 
+// Whether the bytes at `at` are a C string: 8 or more printable characters and the zero that ends them. A thunk compiler keeps its
+// names in .text, after padding (lz32.dll pushes the address of "FT_LzFTThkThkConnectionData"). Shorter runs can be code: a function
+// that saves five registers and pushes a number ending in 00 begins "QSUVWh" and a zero.
+bool reads_as_text(std::span<const std::uint8_t> data, std::size_t at) {
+    std::size_t end = at;
+    while (end < data.size() && data[end] >= 0x20 && data[end] < 0x7F) ++end;
+    return end < data.size() && data[end] == 0 && end - at >= 8;
+}
+
 const CodeSection* section_holding(std::span<const CodeSection> sections, Va va) {
     for (const CodeSection& s : sections)
         if (s.contains(va)) return &s;
@@ -162,7 +171,7 @@ Carved carve_sections(std::span<const CodeSection> sections, const std::map<Va, 
     // whose address is handed on (a constructor for the runtime's array loops). A return address kept as a number follows a call.
     for (Va k : constants) {
         const CodeSection* sec = section_holding(sections, k);
-        if (sec == nullptr || !decoded.contains(k) || k < sec->va + 3) continue;
+        if (sec == nullptr || !decoded.contains(k) || k < sec->va + 3 || reads_as_text(sec->data, k - sec->va)) continue;
         const std::uint8_t* d = sec->data.data() + (k - sec->va);
         // (the instruction before it ends a function: ret, ret n, int3, or a jump that does not come back -- a jmp to a tail)
         const bool ends = (decoded.contains(k - 1) && (d[-1] == 0xC3 || d[-1] == 0xCC)) || (decoded.contains(k - 3) && d[-3] == 0xC2) ||

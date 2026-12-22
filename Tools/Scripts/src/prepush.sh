@@ -1,13 +1,13 @@
 #!/bin/sh
-# tools/prepush.sh -- the check git runs before a push (tools/hooks/pre-push; install once with
-# `git config core.hooksPath tools/hooks`). It refuses a push whose commits would not build anywhere but here:
+# Tools/Scripts/src/prepush.sh -- the check git runs before a push (Tools/Scripts/src/hooks/pre-push; install once with
+# `git config core.hooksPath Tools/Scripts/src/hooks`). It refuses a push whose commits would not build anywhere but here:
 #
 #   1. every `#include "..."` in a changed C or C++ file names a file the pushed commit holds. A header that exists here but
 #      was never added (845f4100d: core/bytes_read.hpp) builds on this machine and stops every CI job.
 #   2. no changed source holds a carriage return that does not end a line. MSVC reads it as a line break, clang and GCC do not
 #      (b2b7155b0: `\return` in a comment became `eturn` as code).
 #   3. the changed .cpp files compile, as far as this checkout can say: each one whose working copy is what is pushed is built
-#      to its object, with at most 8 jobs, in the shared build/ folder, building again when another session's build holds a
+#      to its object, with at most 8 jobs, in the shared build/msvc folder, building again when another session's build holds a
 #      file there (up to 20 tries, then the step is skipped). An object already current costs nothing, so a
 #      push right after a build reuses that build. A failure counts only when an error names a file the push changes: another
 #      session's unfinished edit in the shared tree is not this push's fault, and is reported as a warning.
@@ -67,28 +67,39 @@ fi
 
 # 3. compile what the push changes
 [ "$CB_PREPUSH_NO_BUILD" = 1 ] && exit 0
-[ -f build/build.ninja ] || { note "no build/build.ninja: the compile step is skipped"; exit 0; }
+ninja_file=build/msvc/CMakeFiles/impl-Release.ninja
+[ -f $ninja_file ] || { note "no build/msvc yet: the compile step is skipped"; exit 0; }
+# "<source> <object>" for each object of the build, sources relative to the checkout (one area's tests alone, cb_tests_<area>, left out)
+LC_ALL=C awk '/^build [^:]*\.obj: / { obj = $2; sub(/:$/, "", obj); src = $4; gsub(/\\/, "/", src); if (obj !~ /cb_tests_/) print src, obj }' $ninja_file |
+    sed "s|^[^ ]*/$(basename "$root")/||" > "$tmp/objects"
+object_of() { awk -v f="$1" '$1 == f { print $2; exit }' "$tmp/objects"; }
+# a source that shares a unit with others is compiled in the .cxx that includes it
+find build/msvc/Migration/CMakeFiles -path '*/Unity/*.cxx' ! -path '*cb_tests_*' -exec grep -H '^#include "' {} + > "$tmp/units" 2>/dev/null
+object_of_unit() {
+    unit=$(grep -F "/$1\"" "$tmp/units" | head -1 | sed 's/\.cxx:.*/.cxx/')
+    [ -n "$unit" ] && object_of "$unit"
+}
 objs=""
-for f in $(printf '%s\n' "$sources" | grep -E '\.(c|cc|cpp|cxx)$' | grep '^src/'); do
+for f in $(printf '%s\n' "$sources" | grep -E '^(Kernel|Drivers|Subsystems|Sdk|Shells)/.*\.(c|cc|cpp|cxx)$'); do
     git diff --quiet "$sha" -- "$f" 2>/dev/null || continue        # the working copy is not what is pushed
-    rel=${f#src/}
-    obj=$(grep -oE "^build [^:]*[/\\\\]$(printf '%s' "$rel" | sed 's|/|[/\\\\]|g; s/\./\\./g')\.obj:" build/build.ninja | head -1 | sed 's/^build //; s/:$//')
+    obj=$(object_of "$f")
+    [ -n "$obj" ] || obj=$(object_of_unit "$f")
     [ -n "$obj" ] && objs="$objs $obj"
 done
 [ -z "$objs" ] && exit 0
-log=build/prepush.log
+log=build/msvc/prepush.log
 # Other sessions build in the same folder, so it is rarely idle: build only these objects (through cmake --build, which waits for
-# the folder's lock: src/build_lock.cmake), and when another build holds a file
+# the folder's lock: Migration/build_lock.cmake), and when another build holds a file
 # (LNK1104, C1083 on a compiler-generated file) build again -- ninja keeps what finished, so each try gets further.
 tries=0
-until cmd //c "call tools\\vcvars.cmd >nul && cmake --build build -j 8 -- -k 0 $objs" > "$log" 2>&1; do
+until cmd //c "call VcVars.cmd >nul && cmake --build build/msvc --config Release -j 8 -- -k 0 $objs" > "$log" 2>&1; do
     tries=$((tries + 1))
     grep -q "LNK1104\|cannot open compiler generated file\|Permission denied" "$log" || break
-    [ $tries -ge 20 ] && { note "build/ stayed locked by another build through 20 tries: the compile step is skipped"; exit 0; }
+    [ $tries -ge 20 ] && { note "build/msvc stayed locked by another build through 20 tries: the compile step is skipped"; exit 0; }
     sleep 10
 done
 grep -q "FAILED" "$log" || exit 0
-names=$(printf '%s\n' "$changed" | sed 's|^src/||')
+names=$changed
 blamed=0
 for n in $names; do
     grep -E "error|FAILED" "$log" | grep -qF "$(printf '%s' "$n" | sed 's|/|\\|g')" && blamed=1

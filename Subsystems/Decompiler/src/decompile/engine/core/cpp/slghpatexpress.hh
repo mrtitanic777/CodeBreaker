@@ -201,6 +201,7 @@ public:
   OperandValue(int4 ind,Constructor *c) { index = ind; ct = c; }
   void changeIndex(int4 newind) { index = newind; }
   int4 getIndex(void) const { return index; }	// (accessor for the assembler)
+  const Constructor *getConstructor(void) const { return ct; }	// (CodeBreaker: for sleigh_compiled.cc)
   bool isConstructorRelative(void) const;
   const string &getName(void) const;
   virtual TokenPattern genPattern(intb val) const;

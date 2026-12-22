@@ -7,6 +7,7 @@
 
 #include "core/crypto.hpp"
 #include "core/fs.hpp"
+#include "core/testing.hpp"
 #include "core/text.hpp"
 
 namespace cb::app::gate_changed {
@@ -25,10 +26,21 @@ bool starts(std::string_view s, std::string_view p) { return s.substr(0, p.size(
 // "app:window" -> "app": the node of the include graph.
 std::string node_of(const std::string& area) { return area.substr(0, area.find(':')); }
 
+// The folders of the checkout that the gate depends on (what is built, what it reads, and what builds and runs it).
+constexpr const char* kFolders[] = {"Kernel", "Drivers", "Subsystems", "Sdk", "Shells", "ThirdParty", "Migration", "CMake", "Tools", "config", "tests", "samples"};
+constexpr const char* kComponentFolders[] = {"Kernel", "Drivers", "Subsystems", "Sdk", "Shells"};
+
+// A component's file by its area: "Subsystems/Decompiler/src/x86.cpp" -> "src/decompile/x86.cpp", the names the rules below are written in.
+// Any other path is itself.
+std::string by_area(const std::string& path) {
+    std::string name = testing::migrated_name(path);
+    return name == path ? path : "src/" + name;
+}
+
 // Folders that are build output or somebody else's code, never part of what the gate depends on.
-// ("build" is output next to other people's code, but a folder of ours under src (the build area), config and tests.)
+// ("build" is output next to other people's code, but a folder of ours in the components (the build area), config and tests.)
 bool skipped_folder(const std::string& name, const std::string& rel) {
-    if (name == "build") return !(starts(rel, "src/") || starts(rel, "config/") || starts(rel, "tests/"));
+    if (name == "build") return starts(rel, "ThirdParty/") || starts(rel, "Tools/") || starts(rel, "samples/");
     return name == ".git" || name == "state" || name == ".gradle" || name == "__pycache__" || name == "node_modules";
 }
 
@@ -117,11 +129,8 @@ Record read_record(std::string_view data) {
 
 Record scan_tree(const stdfs::path& repo, const Record* previous, const std::map<std::string, std::string>& extra) {
     Record out;
-    const stdfs::path native = repo / "src";
-    for (const char* dir : {"src", "config", "tests"})
-        walk(repo, repo / dir, true, previous, out, extra);
-    walk(repo, native, false, previous, out, extra);   // src/CMakeLists.txt and the *.cmake beside it
-    walk(repo, repo / "tools", false, previous, out, extra);
+    for (const char* dir : kFolders) walk(repo, repo / dir, true, previous, out, extra);
+    for (const char* file : {"CMakeLists.txt", "Build.cmd", "VcVars.cmd"}) walk(repo, repo / file, false, previous, out, extra);
     for (const auto& [name, sha] : extra) {
         FileStamp s;
         s.sha1 = sha;
@@ -146,25 +155,30 @@ std::vector<std::string> changed_paths(const Record& was, const Record& now) {
 
 Graph graph_of(const std::vector<std::pair<std::string, std::string>>& sources) {
     Graph g;
+    std::vector<std::pair<std::string, const std::string*>> files;   // (by area, without "src/"; its text)
+    std::set<std::string> areas;
     for (const auto& [path, body] : sources) {
-        const std::string p = slashes(path);
-        const std::size_t at = p.find("src/");
-        if (at == std::string::npos) continue;
-        const std::string rest = p.substr(at + 4);
+        const std::string p = by_area(slashes(path));
+        if (!starts(p, "src/")) continue;   // in no area
+        const std::string rest = p.substr(4);
         const std::size_t slash = rest.find('/');
-        if (slash == std::string::npos) continue;   // a file at the top of src (CMakeLists.txt)
-        const std::string area = rest.substr(0, slash);
+        if (slash == std::string::npos) continue;
+        areas.insert(rest.substr(0, slash));
+        files.emplace_back(rest, &body);
+    }
+    for (const auto& [rest, body] : files) {
+        const std::string area = rest.substr(0, rest.find('/'));
         const bool is_test = rest.ends_with("_test.cpp") || rest.ends_with("_main.cpp");
         g.all[area];
         if (!is_test) g.code[area];
-        for (std::string_view line : text::lines(body)) {
+        for (std::string_view line : text::lines(*body)) {
             const std::string_view t = text::trim(line);
-            if (!starts(t, "#include \"cb/")) continue;
-            const std::string_view target = t.substr(13);
+            if (!starts(t, "#include \"")) continue;
+            const std::string_view target = t.substr(10);
             const std::size_t end = target.find('/');
             if (end == std::string_view::npos) continue;
             const std::string other(target.substr(0, end));
-            if (other == area) continue;
+            if (other == area || !areas.contains(other)) continue;   // (a header of its own, by a path that starts in one of its folders)
             g.all[area].insert(other);
             if (!is_test) g.code[area].insert(other);
         }
@@ -175,15 +189,16 @@ Graph graph_of(const std::vector<std::pair<std::string, std::string>>& sources) 
 Graph read_graph(const stdfs::path& repo) {
     std::vector<std::pair<std::string, std::string>> sources;
     std::error_code ec;
-    for (stdfs::recursive_directory_iterator it(repo / "src", ec), end; !ec && it != end; it.increment(ec)) {
-        if (!it->is_regular_file(ec)) continue;
-        const std::string ext = fs::to_text(it->path().extension());
-        if (ext != ".cpp" && ext != ".hpp") continue;
-        try {
-            sources.emplace_back(fs::to_text(it->path()), fs::read_text(it->path()));
-        } catch (const std::exception&) {   // isolation boundary: an unreadable file adds no edge (the scan hashed it already)
+    for (const char* folder : kComponentFolders)
+        for (stdfs::recursive_directory_iterator it(repo / folder, ec), end; !ec && it != end; it.increment(ec)) {
+            if (!it->is_regular_file(ec)) continue;
+            const std::string ext = fs::to_text(it->path().extension());
+            if (ext != ".cpp" && ext != ".hpp") continue;
+            try {
+                sources.emplace_back(slashes(fs::to_text(stdfs::relative(it->path(), repo, ec))), fs::read_text(it->path()));
+            } catch (const std::exception&) {   // isolation boundary: an unreadable file adds no edge (the scan hashed it already)
+            }
         }
-    }
     return graph_of(sources);
 }
 
@@ -250,7 +265,9 @@ Selection select(const std::vector<std::string>& changed) {
         if (!s.everything) s.why = path;
         s.everything = true;
     };
-    for (const std::string& path : changed) {
+    for (const std::string& given : changed) {
+        const std::string path = by_area(given);
+        if (path.ends_with(".md")) continue;   // (a document: nothing is built from it or reads it)
         if (starts(path, "case:")) {
             s.cases.insert(path.substr(5));
         } else if (path == "case-vars") {
@@ -262,7 +279,7 @@ Selection select(const std::vector<std::string>& changed) {
         } else if (starts(path, "src/")) {
             const std::string rest = path.substr(4);
             const std::size_t slash = rest.find('/');
-            if (slash == std::string::npos) {   // src/CMakeLists.txt
+            if (slash == std::string::npos) {
                 all(path);
                 continue;
             }
@@ -292,7 +309,7 @@ Selection select(const std::vector<std::string>& changed) {
             if (owned.contains(owner)) s.areas.insert(owner);
             else all(path);
         } else {
-            all(path);   // tools/, src/CMakeLists.txt, third_party, tests/exe_gate/in, tests/fixtures, any other folder
+            all(path);   // the build system, Tools, ThirdParty, a component with no area, tests/exe_gate/in, tests/fixtures, any other folder
         }
     }
     return s;

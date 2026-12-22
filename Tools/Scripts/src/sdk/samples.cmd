@@ -1,31 +1,33 @@
 @echo off
-rem tools\sdk\samples.cmd [--update] -- the SDK's step of the gate (tools\gate.cmd): builds cbsdk.dll, installs the SDK (build\sdk: bin,
+rem samples.cmd [--update] [--no-build] -- the SDK's step of the gate (gate.cmd): builds cbsdk.dll, installs the SDK (build\sdk: bin,
 rem include\cb, lib, lib\cmake\CodeBreaker, share\codebreaker), builds samples\ against that installed SDK, never the source tree
 rem (build\samples), runs every case below and compares what it prints with tests\sdk\golden\<case>.txt.
 rem
-rem     tools\sdk\samples.cmd             a case passes when it exits 0 and prints its golden
-rem     tools\sdk\samples.cmd --update    records the goldens from what the samples print now (review the diff before committing)
+rem     samples.cmd               a case passes when it exits 0 and prints its golden
+rem     samples.cmd --update      records the goldens from what the samples print now (review the diff before committing)
+rem     samples.cmd --no-build    installs the cbsdk.dll that is built already
 rem
 rem The samples run as a program of someone else's would: the SDK's bin on PATH, none of CodeBreaker's settings in the environment, a state
 rem folder of their own (build\sdk-run\state, kept between runs: the decompiler's results are cached there), TEMP under build\sdk-run.
 setlocal
-set ROOT=%~dp0..\..
-for %%I in ("%ROOT%") do set ROOT=%%~fI
+for %%I in ("%~dp0..\..\..\..") do set ROOT=%%~fI
 set B=%ROOT%\build
 set PREFIX=%B%\sdk
 set SB=%B%\samples
 set RUN=%B%\sdk-run
 set GOLD=%ROOT%\tests\sdk\golden
-set FMT=%ROOT%\src\formats\testdata
+set FMT=%ROOT%\Drivers\Formats\tests\testdata
 set UPDATE=0
-if "%1"=="--update" set UPDATE=1
+set BUILD=1
+for %%A in (%*) do (
+  if /i "%%~A"=="--update" set UPDATE=1
+  if /i "%%~A"=="--no-build" set BUILD=0
+)
 set FAILED=0
 set T0=%TIME%
-if not defined VCINSTALLDIR set "PATH=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer;%PATH%"
-call "%~dp0..\vcvars.cmd" || exit /b 1
-if not exist "%B%\build.ninja" cmake -S "%ROOT%\src" -B "%B%" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl || exit /b 1
-cmake --build "%B%" --target cbsdk || exit /b 1
-cmake --install "%B%" --component sdk --prefix "%PREFIX%" >nul || exit /b 1
+if "%BUILD%"=="1" call "%ROOT%\Build.cmd" msvc Release cbsdk || exit /b 1
+call "%ROOT%\VcVars.cmd" || exit /b 1
+cmake --install "%B%\msvc" --config Release --component sdk --prefix "%PREFIX%" >nul || exit /b 1
 if not exist "%SB%\build.ninja" cmake -S "%ROOT%\samples" -B "%SB%" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="%PREFIX%" -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl >nul || exit /b 1
 cmake --build "%SB%" || exit /b 1
 
@@ -56,11 +58,12 @@ call :case Emulate-tour Emulate\Emulate.exe
 call :case Emulate-trace Emulate\Emulate.exe --trace
 call :case Emulate-bytes Emulate\Emulate.exe z80 3E053D20FD76 0 0x5
 call :case WalkL2-function WalkL2\WalkL2.exe "%FMT%\lz32.dll" LZCopy
-call :case WalkL2-read WalkL2\WalkL2.exe --read "%ROOT%\src\translate\testdata\csharp_sieve.l2.json"
+call :case WalkL2-read WalkL2\WalkL2.exe --read "%ROOT%\Subsystems\Language\tests\testdata\csharp_sieve.l2.json"
 call :case Translate-list Translate\Translate.exe --list
 call :case Translate-python Translate\Translate.exe "%ROOT%\samples\Translate\primes.py" cpp17 "%RUN%\out\primes-cpp17"
-rem the win32 judge builds with OpenWatcom, which an installed SDK finds only through CB_OPENWATCOM (the checkout's toolchains folder here)
+rem the win32 judge builds with OpenWatcom, which an installed SDK finds only through CB_OPENWATCOM (the checkout's toolchains folder, or the one settings.json names)
 set "CB_OPENWATCOM=%ROOT%\toolchains\openwatcom\rel"
+if not exist "%CB_OPENWATCOM%\binnt64" for /f "usebackq delims=" %%W in (`powershell -NoProfile -Command "$s = Join-Path '%ROOT%' 'settings.json'; if (Test-Path $s) { (Get-Content $s -Raw | ConvertFrom-Json).openwatcom }"`) do set "CB_OPENWATCOM=%%W"
 rem CI's machine has no period toolchains (as @needs=toolchains in the command cases): there it is skipped; here it must be present
 if exist "%CB_OPENWATCOM%\binnt64" (
   call :case JudgeTwoBuilds-module JudgeTwoBuilds\JudgeTwoBuilds.exe "%FMT%\lz32.dll"

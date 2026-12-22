@@ -34,17 +34,19 @@ struct Entry {
     std::string file;   // the source file of the test ("" when it was registered by hand): `--area` reads its folder
 };
 
-// The area of a test file: the folder under src ("/src/engine/show_test.cpp" -> "engine"), "" when there is none.
+// The area of a test file ("Subsystems/Engine/tests/show_test.cpp" -> "engine"), "" when it is in no component.
 std::string area_of(const std::string& file) {
     std::string f = file;
     for (char& c : f)
         if (c == '\\') c = '/';
-    std::size_t from;
-    if (f.rfind("src/", 0) == 0) from = 4;   // relative to the checkout
-    else if (const std::size_t at = f.find("/src/"); at != std::string::npos) from = at + 5;
-    else return {};
-    const std::size_t slash = f.find('/', from);
-    return slash == std::string::npos ? std::string() : f.substr(from, slash - from);
+    for (const char* group : {"Kernel/", "Drivers/", "Subsystems/", "Sdk/", "Shells/"}) {
+        std::size_t at = f.rfind(std::string("/") + group);   // (the whole path, or one relative to the checkout)
+        if (at == std::string::npos && f.rfind(group, 0) != 0) continue;
+        const std::string rel = at == std::string::npos ? f : f.substr(at + 1);
+        const std::string name = migrated_name(rel);
+        if (name != rel) return name.substr(0, name.find('/'));
+    }
+    return {};
 }
 
 // The registry is built during static initialisation of the test translation units, so it must itself

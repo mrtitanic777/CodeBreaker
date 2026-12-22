@@ -12,8 +12,11 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   (`docs/MIGRATION.md`).
 - **`CodeBreaker.exe`, a new shell over the kernel,** opens, lists, extracts and disassembles through five format drivers: Windows,
   Xbox, consoles, media and archives.
-- **The x86 disassembler is about five times faster (64-bit) and six times faster (32-bit)** than on 2026-12-17
-  ([speed](docs/development/speed.md)).
+- **The disassembler is faster than Zydis at turning x86 code into text** (2026-12-21): 1.6 to 1.8 times as fast on code it has not
+  seen, 2.1 to 2.5 times on code it has ([speed](docs/development/speed.md)). Every processor's descriptions are read the new way.
+- **The gate, packaging, Linux build and SDK scripts work in the new repository** (`Tools/Scripts`).
+- **The SDK reads x86 again and installs its processor descriptions**: since the move, `cbsdk.dll` could not decompile, analyse or
+  judge an x86 program.
 - **Windows 95 installs to the desktop with SUWIN, Setup's main program, built from C** (2026-12-21, one run): 468 of its 473 functions.
 
 ## 3.1.0 — 2026-12-10

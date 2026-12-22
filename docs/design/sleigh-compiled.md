@@ -1,53 +1,43 @@
-# A decoder generated from the SLEIGH description
+# The fast instruction decoder
 
-Status: designed 2026-12-18, not yet built. Why it is next: [speed](../development/speed.md), "The disassembler against Zydis".
+How CodeBreaker reads an instruction from its SLEIGH description quickly. Built 2026-12-21, in
+`Subsystems/Decompiler/src/decompile/engine/sleigh_compiled.hh` and `.cc`; the numbers are in [speed](../development/speed.md),
+"The disassembler against Zydis".
 
 ## Why
 
-The SLEIGH reader answers an instruction it has read before (by the bytes its reading looked at) in about 450 cycles. An
-instruction it has not read costs 3,000 to 6,000 cycles: the SLEIGH runtime interprets the description for it, walking a parse
-tree of constructors (`Sleigh::resolve`), printing it piece by piece through virtual calls and streams (`printAssembly`), and
-for a branch or call making its p-code to find where control goes (`oneInstruction`). Zydis decodes and formats any instruction
-in 320 to 500 cycles. A quarter to a third of real code is instructions not read before, so that interpretation is the gap: with
-it near Zydis's cost, the reader is as fast as Zydis on new code and faster on code it has seen.
+SLEIGH's runtime interprets a processor's description: it walks a parse tree of constructors (`Sleigh::resolve`), prints it
+through virtual calls and streams (`printAssembly`), and for a branch or call makes its p-code to find where control goes
+(`oneInstruction`). That cost 3,000 to 6,000 cycles an instruction. Zydis decodes and formats one in 320 to 500.
 
-Measured on the way (cycle counters in `Reader::at`, 64-bit, 2 MB of ntdll, ucrtbase and D3DCompiler_47, cold):
+## The design
 
-| path | instructions | cycles each | share |
-|---|---:|---:|---:|
-| answered from what was kept | 68% | 445 | 19% |
-| read, then kept | 11% | 5,900 (`keep` 1,100 of it) | 40% |
-| read, depends on its address (branch, call, RIP-relative) | 21% | 3,100 | 40% |
+`Compiled` turns a loaded description into two things, at the first instruction read with it:
 
-Tried and not kept, because they measured no faster: the decision trees as flat tables (the interpretation is not in the tree
-walk but around it), a trie whose busy nodes are tables, a cached context lookup, reading into a caller's `Instruction`, and
-keeping address-dependent instructions as templates (their numbers recomputed; slower, as the template cost more than the read).
+1. **Tables.** The decision trees, patterns, each constructor's operands, context changes, print pieces and way out, as flat
+   arrays. Reading from them allocates nothing and calls nothing virtual.
+2. **Shapes.** Most instructions are ones read before with other numbers in them. Each reading from the tables notes which bytes
+   decided it, and is kept as its text with a gap for every number and a recipe for each number (from which bytes, and whether from
+   the address). The next instruction with the same deciding bytes is that shape with its own numbers put in. Shapes are found by
+   walking a trie by those bytes, from a root per context. About 96% of the instructions of a program are answered this way.
 
-## What is generated
+A pattern that only asks whether a byte is zero is kept as that question, not as the byte: otherwise each displacement would make a
+shape of its own. The memory is bounded (131,072 shapes); when a bound is reached they are all forgotten and made again.
 
-A build step reads each compiled `.sla` the reader uses for speed (x86, x86-64 first) and writes C++:
+The first plan was a build step that wrote C++ from each `.sla`. The tables need no generated files and no check that they match the
+description, and they serve every processor, not only x86.
 
-1. **Resolve.** Per table, a function that is its decision tree as nested `switch`es on constant bit ranges, its leaves as
-   inline mask compares, returning the constructor's number. Per constructor, its operands' offsets and lengths as constants
-   where the description makes them constant (most of them), its context changes as straight-line code on the context words.
-   The result is a small fixed-size parse record (constructor per node, offsets, lengths, context), not the runtime's
-   `ConstructState` tree.
-2. **Text.** Per constructor, its print pieces as appends to one output buffer, its operands' values (token fields, context
-   fields, the few expressions: plus, shifts, and, or, `inst_next`) as inline arithmetic, register names from tables.
-3. **Flow.** Per constructor, from its p-code template: whether it can branch, call or return, and where the target comes from
-   (an operand's export, `inst_start`, `inst_next`), so the flow and target come from the parse record without making p-code.
+## What it leaves to the runtime
 
-The runtime stays for everything else (p-code for the decompiler and emulator, every other processor) and as the reference:
-the generated decoder is used only for a description whose `.sla` it was generated from (checked by a hash).
+`read` answers with an instruction, with "none here", or with "ask the runtime". It asks for: a delay slot, a context change for
+later instructions, `inst_next2`, cross-builds, divisions, a constructor with named p-code sections or, when the way out is wanted,
+one with no p-code, and an address the processor does not align to. A description whose code space is addressed in words, or with
+more than eight context words, is not made into tables at all. P-code itself is always the runtime's.
 
 ## How it is proven
 
-- Every instruction of the corpus (`x86prof dump`, 1.39 million of them) and of the generated sweep (`Compare3 --sweep`,
-  1.56 million encodings per mode) reads the same through the generated decoder and the runtime: length, text, flow, target,
-  and the bytes the reading looked at (which the reader keeps answers under).
-- `x86prof` A/B against HEAD; `Compare3 --bench` against Zydis and Capstone.
-
-## Order
-
-Resolve first (the parse record checked against the runtime's tree for every corpus instruction), then text, then flow; each
-step lands when it reads the corpus the same and is measured faster.
+- `decompile.sleigh_tables` reads patternless bytes with every processor's description, by the tables and by the runtime: length,
+  text, flow and target must be the same.
+- `x86prof check <32|64> <PE files>` does so for every instruction of whole programs and 3 million random ones. On 2026-12-21:
+  1.39 million instructions of six Windows DLLs and 6 million random ones, none different; the runtime was asked for 114.
+- `Reader::use_tables(false)` turns the tables off, to compare or to look for a fault.

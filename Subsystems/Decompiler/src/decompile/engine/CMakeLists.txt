@@ -22,6 +22,7 @@ foreach(f ${CB_DECOMPILER_ALL})
 endforeach()
 
 list(APPEND CB_DECOMPILER_SOURCES "${DECOMPILER_DIR}/sleigh_reader.cc")   # (ours: the SLEIGH translator as CodeBreaker's one instruction reader)
+list(APPEND CB_DECOMPILER_SOURCES "${DECOMPILER_DIR}/sleigh_compiled.cc")   # (ours: the reader's tables, made from a description when it is loaded)
 list(APPEND CB_DECOMPILER_SOURCES "${DECOMPILER_DIR}/capstone_x86.cc")   # (ours: the reader printing x86 as Capstone does, for the Capstone API's callers)
 list(APPEND CB_DECOMPILER_SOURCES "${DECOMPILER_DIR}/capstone_risc.cc" "${DECOMPILER_DIR}/capstone_ppc.cc" "${DECOMPILER_DIR}/capstone_arm.cc" "${DECOMPILER_DIR}/capstone_a64.cc")   # (ours: PowerPC, ARM, Thumb and AArch64 printed as Capstone does)
 list(APPEND CB_DECOMPILER_SOURCES "${DECOMPILER_DIR}/sleigh_assembler.cc")   # (ours: the inverse of the reader, CodeBreaker's one assembler engine)

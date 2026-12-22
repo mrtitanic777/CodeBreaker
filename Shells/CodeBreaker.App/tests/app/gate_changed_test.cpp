@@ -13,15 +13,15 @@ namespace {
 // includes build, build includes decompile, a cycle like the real one); xna includes decompile; its test includes engine.
 Graph toy() {
     return graph_of({
-        {"/r/src/app/commands.cpp", "#include \"cb/engine/a.hpp\"\n#include \"cb/decompile/a.hpp\"\n"},
-        {"/r/src/ui/serve.cpp", "#include \"cb/app/commands.hpp\"\n"},
-        {"/r/src/engine/a.cpp", "#include \"cb/decompile/a.hpp\"\n"},
-        {"/r/src/decompile/a.cpp", "#include \"cb/formats/a.hpp\"\n#include \"cb/core/a.hpp\"\n"},
-        {"/r/src/formats/a.cpp", "#include \"cb/build/a.hpp\"\n"},
-        {"/r/src/build/a.cpp", "#include \"cb/decompile/a.hpp\"\n"},
-        {"/r/src/xna/a.cpp", "#include \"cb/decompile/a.hpp\"\n"},
-        {"/r/src/xna/a_test.cpp", "#include \"cb/engine/a.hpp\"\n"},
-        {"/r/src/core/a.cpp", ""},
+        {"Shells/CodeBreaker.App/src/app/commands.cpp", "#include \"engine/a.hpp\"\n#include \"decompile/a.hpp\"\n"},
+        {"Shells/CodeBreaker.App/src/ui/serve.cpp", "#include \"app/commands.hpp\"\n"},
+        {"Subsystems/Engine/src/a.cpp", "#include \"decompile/a.hpp\"\n"},
+        {"Subsystems/Decompiler/src/a.cpp", "#include \"formats/a.hpp\"\n#include \"core/a.hpp\"\n"},
+        {"Drivers/Formats/src/a.cpp", "#include \"build/a.hpp\"\n"},
+        {"Subsystems/Build/src/a.cpp", "#include \"decompile/a.hpp\"\n"},
+        {"Subsystems/Xna/src/a.cpp", "#include \"decompile/a.hpp\"\n"},
+        {"Subsystems/Xna/tests/a_test.cpp", "#include \"engine/a.hpp\"\n"},
+        {"Kernel/Runtime/src/a.cpp", ""},
     });
 }
 
@@ -43,44 +43,46 @@ CB_TEST("app.gate_changed.the_include_graph_reaches_through_cycles_and_a_test_on
 });
 
 CB_TEST("app.gate_changed.a_window_file_runs_the_app_s_tests_and_no_command_case", [] {
-    const Selection s = select({"src/app/window_win.cpp", "src/app/tools_run.cpp"});
+    const Selection s = select({"Shells/CodeBreaker.App/src/app/window_win.cpp", "Shells/CodeBreaker.App/src/app/tools_run.cpp"});
     CB_CHECK(!s.everything && s.areas == std::set<std::string>({"app:window"}));
     const std::set<std::string> units = unit_areas(s, toy());
     CB_CHECK(units == std::set<std::string>({"app", "ui"}));   // ui includes app
-    CB_CHECK(!runs({"src/app/window_win.cpp"}, "info-pe", "info"));
-    CB_CHECK(!runs({"src/app/window_win.cpp"}, "serve-x", "serve"));
-    CB_CHECK(!runs({"src/app/window_win.cpp"}, "convert-x", "convert"));
+    CB_CHECK(!runs({"Shells/CodeBreaker.App/src/app/window_win.cpp"}, "info-pe", "info"));
+    CB_CHECK(!runs({"Shells/CodeBreaker.App/src/app/window_win.cpp"}, "serve-x", "serve"));
+    CB_CHECK(!runs({"Shells/CodeBreaker.App/src/app/window_win.cpp"}, "convert-x", "convert"));
 });
 
 CB_TEST("app.gate_changed.an_area_runs_the_cases_whose_commands_reach_it_and_the_unit_tests_of_what_includes_it", [] {
     // xna is reached by the xna command alone
-    CB_CHECK(runs({"src/xna/a.cpp"}, "xna-1", "xna"));
-    CB_CHECK(!runs({"src/xna/a.cpp"}, "info-pe", "info"));
-    CB_CHECK(!runs({"src/xna/a.cpp"}, "serve-x", "serve"));
+    CB_CHECK(runs({"Subsystems/Xna/src/a.cpp"}, "xna-1", "xna"));
+    CB_CHECK(!runs({"Subsystems/Xna/src/a.cpp"}, "info-pe", "info"));
+    CB_CHECK(!runs({"Subsystems/Xna/src/a.cpp"}, "serve-x", "serve"));
     // decompile is reached by info (formats -> build -> decompile), by serve (ui -> app -> decompile), not by --help (core)
-    CB_CHECK(runs({"src/decompile/a.cpp"}, "info-pe", "info"));
-    CB_CHECK(runs({"src/decompile/a.cpp"}, "serve-x", "serve"));
-    CB_CHECK(!runs({"src/decompile/a.cpp"}, "help", "--help"));
+    CB_CHECK(runs({"Subsystems/Decompiler/src/a.cpp"}, "info-pe", "info"));
+    CB_CHECK(runs({"Subsystems/Decompiler/src/a.cpp"}, "serve-x", "serve"));
+    CB_CHECK(!runs({"Subsystems/Decompiler/src/a.cpp"}, "help", "--help"));
     // a command nobody described always runs once something changed; an @areas on the case describes it
-    CB_CHECK(runs({"src/xna/a.cpp"}, "mystery", "mystery"));
-    CB_CHECK(!runs({"src/xna/a.cpp"}, "mystery", "mystery", {"core"}));
-    CB_CHECK(runs({"src/xna/a.cpp"}, "mystery", "mystery", {"xna"}));
+    CB_CHECK(runs({"Subsystems/Xna/src/a.cpp"}, "mystery", "mystery"));
+    CB_CHECK(!runs({"Subsystems/Xna/src/a.cpp"}, "mystery", "mystery", {"core"}));
+    CB_CHECK(runs({"Subsystems/Xna/src/a.cpp"}, "mystery", "mystery", {"xna"}));
     // the convert pipeline
-    CB_CHECK(runs({"src/app/convert.cpp"}, "convert-x", "convert"));
-    CB_CHECK(!runs({"src/app/convert.cpp"}, "info-pe", "info"));
-    CB_CHECK(runs({"src/decompile/a.cpp"}, "convert-x", "convert"));   // (convert is app code: it reaches what app includes)
-    const std::set<std::string> units = unit_areas(select({"src/decompile/a.cpp"}), toy());
+    CB_CHECK(runs({"Shells/CodeBreaker.App/src/app/convert.cpp"}, "convert-x", "convert"));
+    CB_CHECK(!runs({"Shells/CodeBreaker.App/src/app/convert.cpp"}, "info-pe", "info"));
+    CB_CHECK(runs({"Subsystems/Decompiler/src/a.cpp"}, "convert-x", "convert"));   // (convert is app code: it reaches what app includes)
+    const std::set<std::string> units = unit_areas(select({"Subsystems/Decompiler/src/a.cpp"}), toy());
     CB_CHECK(units.contains("engine") && units.contains("xna") && units.contains("app") && units.contains("formats") && !units.contains("core"));
+    // a document changes nothing
+    CB_CHECK(!select({"Drivers/Formats/README.md"}).everything && !runs({"Drivers/Formats/README.md"}, "info-pe", "info"));
     // a test file alone: its area's unit tests, no case
-    const Selection t = select({"src/formats/a_test.cpp"});
+    const Selection t = select({"Drivers/Formats/tests/a_test.cpp"});
     CB_CHECK(!t.everything && t.areas.empty() && unit_areas(t, toy()) == std::set<std::string>({"formats"}));
-    CB_CHECK(!runs({"src/formats/a_test.cpp"}, "info-pe", "info"));
+    CB_CHECK(!runs({"Drivers/Formats/tests/a_test.cpp"}, "info-pe", "info"));
 });
 
 CB_TEST("app.gate_changed.the_foundations_and_the_unknown_run_everything", [] {
-    for (const char* path : {"src/core/fs.cpp", "src/base/cache.cpp", "src/CMakeLists.txt", "src/CMakeLists.txt", "tools/gate.cmd",
-                             "src/app/exe_gate_main.cpp", "src/app/commands_catalog.inc", "src/app/native_commands.cpp",
-                             "src/formats/testdata/lz32.dll", "tests/exe_gate/in/x.txt", "tests/fixtures/y", "data/mystery/z.json", "src/third_party/bin/a.dll",
+    for (const char* path : {"Kernel/Runtime/src/fs.cpp", "Kernel/Core.Base/src/cache.cpp", "CMakeLists.txt", "Migration/Build.cmake", "Tools/Scripts/src/gate.cmd", "Kernel/Platform/src/File.cpp",
+                             "Shells/CodeBreaker.App/src/app/exe_gate_main.cpp", "Shells/CodeBreaker.App/src/app/commands_catalog.inc", "Shells/CodeBreaker.App/src/app/native_commands.cpp",
+                             "Drivers/Formats/tests/testdata/lz32.dll", "tests/exe_gate/in/x.txt", "tests/fixtures/y", "data/mystery/z.json", "ThirdParty/Bundled/bin/a.dll",
                              "native/nasm/whatever.c", "case-vars"}) {
         const Selection s = select({path});
         CB_CHECK(s.everything);
@@ -102,23 +104,23 @@ CB_TEST("app.gate_changed.data_is_its_area_s_code_a_golden_or_a_case_line_is_tha
 CB_TEST("app.gate_changed.a_record_is_the_exact_difference_of_two_trees_by_content", [] {
     fs::ScopedTempDir dir{"cb_gate_changed"};
     const std::filesystem::path r = dir.path();
-    fs::make_dirs(r / "src" / "xna");
-    fs::make_dirs(r / "src" / "app");
+    fs::make_dirs(r / "Subsystems" / "Xna" / "src");
+    fs::make_dirs(r / "Shells" / "CodeBreaker.App" / "src" / "app");
     fs::make_dirs(r / "config" / "build");
     fs::make_dirs(r / "tests" / "exe_gate");
-    fs::write_text(r / "src" / "xna" / "a.cpp", "int a;\n");
-    fs::write_text(r / "src" / "app" / "window_win.cpp", "int w;\n");
+    fs::write_text(r / "Subsystems" / "Xna" / "src" / "a.cpp", "int a;\n");
+    fs::write_text(r / "Shells" / "CodeBreaker.App" / "src" / "app" / "window_win.cpp", "int w;\n");
     fs::write_text(r / "config" / "build" / "k.txt", "k\n");
     fs::write_text(r / "tests" / "exe_gate" / "cases.txt", "info-pe: info x\n");   // not a file of the record: its lines are
     const std::map<std::string, std::string> extra = {{"case:info-pe", "aa"}, {"case-vars", "vv"}};
     const Record first = scan_tree(r, nullptr, extra);
-    CB_CHECK(first.files.contains("src/xna/a.cpp") && first.files.contains("config/build/k.txt") && first.files.contains("case:info-pe"));
+    CB_CHECK(first.files.contains("Subsystems/Xna/src/a.cpp") && first.files.contains("config/build/k.txt") && first.files.contains("case:info-pe"));
     CB_CHECK(!first.files.contains("tests/exe_gate/cases.txt"));
     const Record round = read_record(record_text(first));
     CB_CHECK(round.files == first.files);
     CB_CHECK(changed_paths(round, scan_tree(r, &round, extra)).empty());
     // saved again with the same content: unchanged
-    fs::write_text(r / "src" / "xna" / "a.cpp", "int a;\n");
+    fs::write_text(r / "Subsystems" / "Xna" / "src" / "a.cpp", "int a;\n");
     CB_CHECK(changed_paths(round, scan_tree(r, &round, extra)).empty());
     // what using the program writes under config/ on this machine is not a change
     fs::make_dirs(r / "config" / "xna" / "shadercheck" / "obj");
@@ -127,17 +129,17 @@ CB_TEST("app.gate_changed.a_record_is_the_exact_difference_of_two_trees_by_conte
     fs::write_text(r / "config" / "xna" / "shadercheck" / "obj" / "x.dll", "x");
     CB_CHECK(changed_paths(round, scan_tree(r, &round, extra)).empty());
     // one file edited, one added, one case line edited
-    fs::write_text(r / "src" / "app" / "window_win.cpp", "int w2;\n");
+    fs::write_text(r / "Shells" / "CodeBreaker.App" / "src" / "app" / "window_win.cpp", "int w2;\n");
     fs::write_text(r / "config" / "build" / "new.txt", "n\n");
     std::map<std::string, std::string> extra2 = extra;
     extra2["case:info-pe"] = "bb";
     std::vector<std::string> changed = changed_paths(round, scan_tree(r, &round, extra2));
     std::sort(changed.begin(), changed.end());
-    CB_CHECK(changed == (std::vector<std::string>{"case:info-pe", "config/build/new.txt", "src/app/window_win.cpp"}));
+    CB_CHECK(changed == (std::vector<std::string>{"Shells/CodeBreaker.App/src/app/window_win.cpp", "case:info-pe", "config/build/new.txt"}));
     // a file removed counts too
-    fs::remove_tree(r / "src" / "xna");
+    fs::remove_tree(r / "Subsystems" / "Xna" / "src");
     changed = changed_paths(round, scan_tree(r, &round, extra));
-    CB_CHECK(std::find(changed.begin(), changed.end(), "src/xna/a.cpp") != changed.end());
+    CB_CHECK(std::find(changed.begin(), changed.end(), "Subsystems/Xna/src/a.cpp") != changed.end());
     // a record of another format is no record
     CB_CHECK(read_record("something else\n").files.empty());
 });

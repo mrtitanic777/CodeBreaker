@@ -1,6 +1,6 @@
 exit: 0
 --- stdout
-<repo>/src/formats/testdata/setver.exe  (MZ, 18939 bytes)
+<repo>/Drivers/Formats/tests/testdata/setver.exe  (MZ, 18939 bytes)
 
 summary:
   format          MZ

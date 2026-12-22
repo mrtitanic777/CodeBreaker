@@ -519,6 +519,7 @@ public:
   void addContext(const vector<ContextChange *> &vec) { context = vec; }
   int4 getNumPrintPieces(void) const { return printpiece.size(); }	// (accessors for the assembler: a piece is literal text, or a newline character and the operand's index as a char from 'A')
   const string &getPrintPiece(int4 i) const { return printpiece[i]; }
+  int4 getFirstWhitespace(void) const { return firstwhitespace; }	// (CodeBreaker: for sleigh_compiled.cc)
   int4 getNumContextChanges(void) const { return context.size(); }
   const ContextChange *getContextChange(int4 i) const { return context[i]; }
   void addOperand(OperandSymbol *sym);
@@ -583,6 +584,12 @@ public:
   Constructor *resolveOrNull(ParserWalker &walker) const;	///< As resolve, null where it throws (CodeBreaker: a throw costs more than a parse)
   void addConstructorPair(const DisjointPattern *pat,Constructor *ct);
   void collectPatterns(vector<pair<const DisjointPattern *,const Constructor *> > &out) const;	// (every pattern of every leaf, for the assembler)
+  // CodeBreaker: accessors for the description's compiled form (sleigh_compiled.cc)
+  bool isContextDecision(void) const { return contextdecision; }
+  int4 getStartBit(void) const { return startbit; }
+  int4 getBitSize(void) const { return bitsize; }
+  const vector<DecisionNode *> &getChildren(void) const { return children; }
+  const vector<pair<DisjointPattern *,Constructor *> > &getPatterns(void) const { return list; }
   void split(DecisionProperties &props);
   void orderPatterns(DecisionProperties &props);
   void encode(Encoder &encoder) const;
@@ -607,6 +614,7 @@ public:
   int4 getNumConstructors(void) const { return construct.size(); }
   void collectPatterns(vector<pair<const DisjointPattern *,const Constructor *> > &out) const { if (decisiontree != (DecisionNode *)0) decisiontree->collectPatterns(out); }	// (for the assembler)
   Constructor *getConstructor(uintm id) const { return construct[id]; }
+  const DecisionNode *getDecisionTree(void) const { return decisiontree; }	// (CodeBreaker: for sleigh_compiled.cc)
   virtual Constructor *resolve(ParserWalker &walker) { return decisiontree->resolve(walker); }
   Constructor *resolveOrNull(ParserWalker &walker) { return decisiontree->resolveOrNull(walker); }	///< (CodeBreaker)
   virtual PatternExpression *getPatternExpression(void) const { throw SleighError("Cannot use subtable in expression"); }

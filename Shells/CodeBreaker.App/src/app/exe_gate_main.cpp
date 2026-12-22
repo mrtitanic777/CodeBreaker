@@ -1,12 +1,12 @@
 // cb_exe_gate -- runs the real codebreaker.exe on a list of command cases and compares what it prints and the files it
-// writes with goldens. It is the command-level half of the gate (tools\gate.cmd): cb_tests checks the modules, this
+// writes with goldens. It is the command-level half of the gate (Tools\Scripts\src\gate.cmd): cb_tests checks the modules, this
 // checks that every command of the program, as a user types it, still does what it did.
 //
 //     cb_exe_gate [--exe EXE] [--repo DIR] [--cases FILE] [--golden DIR] [--corpus DIR]
 //                 [--jobs N] [--filter TEXT] [--update] [--keep] [--list] [--unit CB_TESTS_EXE [--shards N]]
 //
 //   --exe-root the checkout the program belongs to, when --exe is a wrapper (its paths are printed as <root>)
-//   --exe      the program (default: <repo>/build/codebreaker.exe)
+//   --exe      the program (default: <repo>/build/msvc/Migrated/bin/Release/codebreaker.exe)
 //   --repo     where inputs and cases live (default: the folder holding src/CMakeLists.txt, found from the current directory)
 //   --cases    default <repo>/tests/exe_gate/cases.txt        --golden  default <repo>/tests/exe_gate/golden
 //   --corpus   the corpus files (default: the CB_CORPUS environment variable, else the "corpus" of the work folder that
@@ -459,16 +459,17 @@ std::string first_differences(const std::string& want, const std::string& got) {
 
 stdfs::path find_repo(stdfs::path from) {
     for (from = stdfs::absolute(from); !from.empty(); from = from.parent_path()) {
-        if (stdfs::exists(from / "src" / "CMakeLists.txt")) return from;
+        if (stdfs::exists(from / "Migration" / "Map.json")) return from;
         if (from == from.root_path()) break;
     }
     return {};
 }
 
-// <root>/build/codebreaker.exe -> <root>
+// <root>/build/msvc/Migrated/bin/Release/codebreaker.exe -> <root>; for a program outside a checkout, the folder above its own.
 stdfs::path root_of_exe(const stdfs::path& exe) {
+    if (stdfs::path root = find_repo(stdfs::absolute(exe).parent_path()); !root.empty()) return root;
     stdfs::path p = stdfs::absolute(exe).parent_path();
-    if (!p.empty()) p = p.parent_path();   // build
+    if (!p.empty()) p = p.parent_path();
     return p;
 }
 
@@ -586,7 +587,7 @@ int main(int argc, char** argv) {
         env.scratch = env.repo / "work" / "exe_gate" / ("run-" + std::to_string(fs::process_id()));   // one gate at a time per process
         if (exe) env.exe = *exe;
         else {
-            const stdfs::path rel = stdfs::path("build") / "codebreaker.exe";
+            const stdfs::path rel = stdfs::path("build") / "msvc" / "Migrated" / "bin" / "Release" / "codebreaker.exe";
             env.exe = stdfs::exists(env.repo / rel) ? env.repo / rel : stdfs::path();
             // A worktree is <main>/.claude/worktrees/<name>: the program is built in the main checkout.
             if (env.exe.empty() && stdfs::exists(env.repo.parent_path().parent_path().parent_path() / rel))

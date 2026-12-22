@@ -5,8 +5,8 @@
 #                 (the export list is read from include/cb/*.h here, so a header and the DLL cannot disagree)
 #   cb_sdk_reference   the reference generator: docs/sdk/reference from the comments of include/cb (built on request)
 #
-#   cmake --build build --target cbsdk                            (what it makes for itself is in build/cbsdk-made)
-#   cmake --install build --component sdk --prefix <prefix>       bin/ include/cb lib/ lib/cmake/CodeBreaker share/codebreaker
+#   Build.cmd msvc Release cbsdk                           (what it makes for itself is in build/cbsdk-made)
+#   cmake --install build/msvc --config Release --component sdk --prefix <prefix>       bin/ include/cb lib/ lib/cmake/CodeBreaker share/codebreaker
 #
 # A program uses the installed SDK with find_package(CodeBreaker) and the target CodeBreaker::cbsdk (samples/).
 set(CB_SDK_INCLUDE "${CB_REPO}/Sdk/CodeBreaker.Sdk/include")
@@ -61,7 +61,7 @@ target_link_libraries(cbsdk PRIVATE cb_sdk)
 add_dependencies(cbsdk decompiler)   # (the program the decompile calls run, installed beside it)
 cb_copy_prebuilt_dlls(cbsdk)
 
-# The reference generator: tools/sdk/reference.cmd runs it.
+# The reference generator: Tools/Scripts/src/sdk/reference.cmd runs it.
 # (reference.cpp needs only core: compiled into the tool again rather than linking cb_sdk and every engine behind it)
 add_executable(cb_sdk_reference EXCLUDE_FROM_ALL "${CMAKE_CURRENT_LIST_DIR}/reference_main.cpp" "${CMAKE_CURRENT_LIST_DIR}/reference.cpp")
 cb_apply_flags(cb_sdk_reference)
@@ -77,7 +77,11 @@ endif()
 # the data root (cb_init): the configuration and the processors' compiled descriptions
 install(DIRECTORY "${CB_SDK_CHECKOUT}/config/" DESTINATION share/codebreaker/config COMPONENT sdk
   PATTERN "app.json" EXCLUDE PATTERN "app.recent.json" EXCLUDE PATTERN "attached_tools.json" EXCLUDE)
-install(DIRECTORY "${CB_NATIVE_ROOT}/decompile/engine/languages/" DESTINATION share/codebreaker/languages COMPONENT sdk
+set(CB_SDK_LANGUAGES "${CB_REPO}/Subsystems/Decompiler/src/decompile/engine/languages")
+if(NOT IS_DIRECTORY "${CB_SDK_LANGUAGES}")   # (an install rule for a folder that is not there installs nothing and says nothing)
+  message(FATAL_ERROR "the processors' descriptions are not in ${CB_SDK_LANGUAGES}")
+endif()
+install(DIRECTORY "${CB_SDK_LANGUAGES}/" DESTINATION share/codebreaker/languages COMPONENT sdk
   FILES_MATCHING PATTERN "*.sla" PATTERN "*.ldefs" PATTERN "*.pspec" PATTERN "*.cspec" PATTERN "src" EXCLUDE)
 install(DIRECTORY "${CB_SDK_CHECKOUT}/docs/sdk/reference/" DESTINATION share/doc/codebreaker/reference COMPONENT sdk)
 # find_package(CodeBreaker): the package's files, with the library's file names as this build made them

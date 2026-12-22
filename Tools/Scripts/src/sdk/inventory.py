@@ -1,9 +1,10 @@
-# SDK phase 0 (docs/sdk/README.md, "Status"): what each area of src/ is actually used for by the others.
-# Reads every source file's #include "..." lines, maps files to areas (src/<area>/...), and writes the raw facts as JSON for report.py.
+# SDK phase 0 (docs/sdk/README.md, "Status"): what each area of the code is actually used for by the others.
+# Reads every source file's #include "..." lines, maps files to areas (the components of Migration/Map.json), and writes the raw facts as
+# JSON for report.py. Run it from the repository's folder: python Tools/Scripts/src/sdk/inventory.py [repository] [facts.json]
 import json, os, re, sys
 from collections import defaultdict
 
-SRC = sys.argv[1] if len(sys.argv) > 1 else 'src'
+REPO = sys.argv[1] if len(sys.argv) > 1 else '.'
 OUT = sys.argv[2] if len(sys.argv) > 2 else 'work/sdk-inventory/facts.json'
 EXT = ('.cpp', '.cc', '.cxx', '.c', '.hpp', '.hh', '.h', '.inc')
 INC = re.compile(r'^\s*#\s*include\s*"([^"]+)"', re.M)
@@ -18,16 +19,22 @@ def area_of(rel):
     parts = rel.replace('\\', '/').split('/')
     return parts[0] if len(parts) > 1 else '(root)'
 
-files = {}
-for root, dirs, names in os.walk(SRC):
-    rel_root = os.path.relpath(root, SRC).replace('\\', '/')
-    if rel_root.split('/')[0] in SKIP_DIRS or any(p in SKIP_DIRS for p in rel_root.split('/')):
-        dirs[:] = []
-        continue
-    for n in names:
-        if n.endswith(EXT):
-            rel = (rel_root + '/' + n) if rel_root != '.' else n
-            files[rel] = os.path.join(root, n)
+files = {}   # "<area>/<path>" -> the file: a component's include/, src/ and tests/ are one area's files
+for comp in json.load(open(os.path.join(REPO, 'Migration', 'Map.json'), encoding='utf-8'))['components']:
+    areas = comp['areas']
+    for side in ('include', 'src', 'tests'):
+        top = os.path.join(REPO, comp['group'], comp['name'], side)
+        for root, dirs, names in os.walk(top):
+            dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+            for n in names:
+                if not n.endswith(EXT):
+                    continue
+                rel = os.path.relpath(os.path.join(root, n), top).replace('\\', '/')
+                if area_of(rel) not in areas:
+                    rel = areas[0] + '/' + rel
+                if side == 'tests' and not n.endswith(('_test.cpp', '_test.cc')):
+                    rel = area_of(rel) + '/tests/' + rel.split('/', 1)[1]
+                files[rel] = os.path.join(root, n)
 
 def read(p):
     with open(p, encoding='utf-8', errors='replace') as f:
@@ -84,6 +91,7 @@ for frm, to in edges:
         if d in toks:
             used[to][d] += 1
 
+os.makedirs(os.path.dirname(OUT) or '.', exist_ok=True)
 json.dump({
     'files': {rel: {'area': area_of(rel), 'lines': lines[rel], 'test': rel.endswith(('_test.cpp', '_test.cc')) or '/tests/' in rel}
               for rel in files},

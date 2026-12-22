@@ -1,4 +1,4 @@
-// app/gate_changed.hpp -- what a change can affect: `tools\gate.cmd --changed` runs only the command cases and the unit-test areas that depend
+// app/gate_changed.hpp -- what a change can affect: `Tools\Scripts\src\gate.cmd` runs only the command cases and the unit-test areas that depend
 // on what changed since the last passing gate.
 //
 // THE RECORD. A passing gate writes the tree it passed (work/gate-last.txt): for every file the gate depends on, its size, write time and
@@ -7,15 +7,15 @@
 // merge all mean what they say.
 //
 // THE RULES (select()). Err toward running:
-//   - core/, base/, the build system (CMakeLists, *.cmake, third_party, tools/), the gate's own sources, the command table and its wiring in app/,
+//   - core/, base/, the build system (CMakeLists, *.cmake, ThirdParty, Tools), the gate's own sources, the command table and its wiring in app/,
 //     test inputs (testdata, tests/exe_gate/in, tests/fixtures), a data/ folder that no area owns, an unknown path: EVERYTHING.
-//   - src/<area>/...: that area. Its unit tests run, and those of every area that includes it (directly or through another area): the include
+//   - a component's file (Subsystems/Decompiler/src/x86.cpp is src/<area>/x86.cpp here, the area decompile: core/migrated_areas.inc): that area. Its unit tests run, and those of every area that includes it (directly or through another area): the include
 //     graph of the sources, read from the `#include "<area>/..."` lines. A command case runs when the area is one the command's code reaches:
 //     the areas listed for its command in tests/exe_gate/areas.txt (plus `@areas=` on the case), and every area their sources include, transitively.
 //     A command with no line there is always run.
 //   - app/window_*, tools*, settings_edit*: the window's own files ("app:window"): the unit tests of app and of what includes it, and no command case.
 //     app/convert*: "app:convert". A *_test.cpp: its area's unit tests only.
-//   - data/<area>/...: that area, as its code.
+//   - config/<area>/...: that area, as its code. A document (*.md): nothing.
 //   - tests/exe_gate/golden/NAME.txt or the line of case NAME: that case.
 //
 // Every function here is pure over text, so the rules are tested without a tree (gate_changed_test.cpp).
@@ -60,7 +60,7 @@ struct Graph {
     std::map<std::string, std::set<std::string>> code;   // area -> areas its non-test sources include
     std::map<std::string, std::set<std::string>> all;    // ... and its tests too
 };
-// Reads the include lines of every .cpp and .hpp under <repo>/src.
+// Reads the include lines of every .cpp and .hpp of the components.
 Graph read_graph(const std::filesystem::path& repo);
 // Builds one from (path, text) pairs, for tests.
 Graph graph_of(const std::vector<std::pair<std::string, std::string>>& sources);

@@ -53,6 +53,9 @@ std::filesystem::path data_path(std::string_view relative);
 std::vector<std::filesystem::path> migrated_source_roots();
 // (Migration) A file of a component named as it was under the old src/ ("decompile/x86.cpp").
 std::string migrated_area_relative(const std::filesystem::path& file);
+// (Migration) The same for a path relative to the repository, with forward slashes ("Subsystems/Decompiler/src/x86.cpp" ->
+// "decompile/x86.cpp"); a path that is in no component comes back as it is.
+std::string migrated_name(const std::string& rel);
 
 // Why a test did not run.
 enum class SkipKind : std::uint8_t {
