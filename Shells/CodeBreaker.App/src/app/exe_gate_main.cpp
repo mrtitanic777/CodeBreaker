@@ -742,7 +742,7 @@ int main(int argc, char** argv) {
                     fs::make_dirs(shard_tmp);
                     spec.env["TEMP"] = fs::to_text(shard_tmp);
                     spec.env["TMP"] = fs::to_text(shard_tmp);
-                    spec.timeout = std::chrono::minutes(30);
+                    spec.timeout = std::chrono::minutes(60);
                     const process::ProcessResult r = process::run(spec);
                     ur.seconds = std::chrono::duration<double>(r.elapsed).count();
                     const std::string out = as_string(r.out);

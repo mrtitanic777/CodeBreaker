@@ -8,7 +8,7 @@ rem     samples.cmd --update      records the goldens from what the samples prin
 rem     samples.cmd --no-build    installs the cbsdk.dll that is built already
 rem
 rem The samples run as a program of someone else's would: the SDK's bin on PATH, none of CodeBreaker's settings in the environment, a state
-rem folder of their own (build\sdk-run\state, kept between runs: the decompiler's results are cached there), TEMP under build\sdk-run.
+rem folder of their own (build\sdk-run\state, made anew each run), TEMP under build\sdk-run.
 setlocal
 for %%I in ("%~dp0..\..\..\..") do set ROOT=%%~fI
 set B=%ROOT%\build
@@ -34,7 +34,9 @@ cmake --build "%SB%" || exit /b 1
 rem the samples' surroundings: the installed SDK alone
 set "PATH=%PREFIX%\bin;%PATH%"
 for %%V in (CB_CHECKOUT_ROOT CB_STATE CB_KNOWLEDGE_DB CB_LANGUAGES_DIR CB_DECOMPILER_BIN CB_THIRD_PARTY_BIN CB_CONVERTED) do set %%V=
-if not exist "%RUN%\state" mkdir "%RUN%\state"
+rem (made anew each run: a verdict kept from an older build was reported beside the new ones)
+if exist "%RUN%\state" rmdir /s /q "%RUN%\state"
+mkdir "%RUN%\state"
 if exist "%RUN%\out" rmdir /s /q "%RUN%\out"
 mkdir "%RUN%\out"
 if not exist "%RUN%\tmp" mkdir "%RUN%\tmp"
