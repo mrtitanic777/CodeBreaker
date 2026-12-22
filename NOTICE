@@ -1,0 +1,105 @@
+CodeBreaker
+Copyright 2026 The CodeBreaker Authors
+
+This product includes software developed by the CodeBreaker project.
+CodeBreaker's own code is licensed under the Apache License, Version 2.0 (see LICENSE).
+The third-party code listed below stays under its own licence; nothing here changes those licences.
+
+--------------------------------------------------------------------------------
+CodeBreaker is a reverse-engineering toolkit. It works on inputs that the user supplies, kept outside version
+control (see docs/development/not-in-repo.md). The downloads contain no test data. The Microsoft programs some
+tests read are not in the repository either: tests/kept_outside.txt lists them, and the tests skip them when they
+are missing.
+
+Third-party code compiled into CodeBreaker's programs, each under its own licence:
+  - Subsystems/Decompiler/src/decompile/engine/core
+                               the Ghidra decompiler core (Apache-2.0; its LICENSE and NOTICE beside it), with
+                               zlib (zlib licence; ThirdParty/Bundled/zlib)
+  - Subsystems/Toolchain/src/x86asm           NASM's assembler engine, with CodeBreaker's MASM-compatibility changes, ported to
+                               C++ (BSD-2-Clause, the NASM Authors; Subsystems/Toolchain/src/x86asm/LICENSE.txt)
+  - Subsystems/Build/src/build/x86cc            Open Watcom's C compilers (wcc, wcc386), from the Open Watcom fork
+  - Subsystems/Build/src/build/x86link          Open Watcom's linker (wlink) and the parts of its support libraries it uses (orl,
+                               wres, dwarf, rc, lib_misc, watcom), from the Open Watcom fork
+                               Both are under the Sybase Open Watcom Public License 1.0 (LICENSE.txt in each
+                               folder). They are present in object form in codebreaker.exe, cb_lane_worker.exe,
+                               cb_observe_worker.exe and cbsdk.dll. Their complete source, with CodeBreaker's
+                               changes, is in those folders (in the repository and in every download) and at
+                               https://github.com/mrtitanic777/open-watcom-v2 (branch codebreaker). What was
+                               changed and when: OPEN_WATCOM.md in each folder.
+  - Subsystems/DotNet/src/decompiler      ILSpy's decompiler engine, ported to C++ (MIT; Subsystems/DotNet/src/decompiler/NOTICE)
+  - Subsystems/DotNet/src/metadata        a metadata reader that follows System.Reflection.Metadata (MIT;
+                               Subsystems/DotNet/src/metadata/NOTICE)
+  - Subsystems/Java/src/decompiler        Fernflower (JetBrains; Lassebq's build), ported to C++ (Apache-2.0;
+                               Subsystems/Java/src/decompiler/NOTICE and LICENSE)
+  - Subsystems/Java/src/projects/minecraft/prep
+                               the Minecraft preparation of RetroMCP and its RDI library (MCPHackers) and the
+                               patch application of DiffPatch, ported to C++ (MIT; LICENSE-RetroMCP,
+                               MCP-CREDITS.TXT and LICENSE-DiffPatch beside it)
+  - Drivers/Formats.Xbox/src/xbox           the empty LIVE header template from iso2god-rs (Ilia Pozdnyakov) and the ZArchive
+                               reader adapted from xVerter (MIT; Drivers/Formats.Xbox/src/xbox/THIRD_PARTY.txt)
+  - Drivers/Formats.Xbox/src/xbox/crypto    Xbox 360 cryptography tools by GoobyCorp, ported to C++ (BSD-3-Clause;
+                               Drivers/Formats.Xbox/src/xbox/crypto/LICENSE, ATTRIBUTION.md)
+  - Drivers/Formats/src/formats/xex/src/patch.cpp
+                               the XEX delta-patch algorithm as documented by Xenia (BSD-3-Clause, Ben Vanik;
+                               Drivers/Formats/src/formats/xex/LICENSE-Xenia.txt)
+  - Subsystems/Xbox360/src/xbox360/runtime/ppc_shared
+                               ppc_context.h, ppc_config.h and ppc_lookup.h, from XenonRecomp by hedge-dev and
+                               contributors (MIT; Subsystems/Xbox360/src/xbox360/runtime/ppc_shared/LICENSE-XenonRecomp.md), with changes
+                               made for the Xbox 360 ports. The same licence covers code ported from it:
+                               Subsystems/Recompile/src/pcode_emit_vmx.cpp (follows its translation of each vector instruction),
+                               Subsystems/Recompile/src/emit.* (began as its function writer) and Subsystems/Recompile/include/recompile/function_list.*
+                               (its analysis, ported). Subsystems/Recompile/src/title_config.* reads its TOML form. XenonRecomp
+                               itself was retired on 2026-12-06 and is no longer in the repository.
+  - ThirdParty/Bundled/simde      SIMDe 0.8.4 (MIT; ThirdParty/Bundled/simde/COPYING)
+  - Subsystems/Recompile/include/recompile/import_tables
+                               the Xbox 360 import tables, from Xenia (BSD-3-Clause, Ben Vanik and the Xenia
+                               contributors; Subsystems/Recompile/src/import_tables/LICENSE-Xenia.txt)
+  - Subsystems/Recompile/src/ppc_tests/xenia
+                               Xenia's PowerPC instruction tests (BSD-3-Clause, Ben Vanik and the Xenia
+                               contributors; Subsystems/Recompile/src/ppc_tests/xenia/LICENSE).
+  - Subsystems/Recompile/src/switches.cpp the switch-table scanner of the Xbox 360 ports (by the same author as the
+                               ports' runtime)
+  - Subsystems/Xbox360/src/xbox360/runtime        the Xbox 360 runtime of the ports (kernel, XAM, GPU, audio, input, the system UI
+                               and its formats). Its authors read Xenia, Xenia Canary, Nexia360 and rexglue (each
+                               BSD-3-Clause) for behaviour and layouts. Many files name what they followed; 200 of
+                               267 do not. Authorship before 2026-12-04 is not recorded. Xenia's licence is
+                               Subsystems/Xbox360/src/xbox360/runtime/LICENSE-Xenia.txt. It carries:
+                               - its src/audio/wmapro_tables.inc: the WMA Pro codebooks, generated from FFmpeg's
+                                 libavcodec/wmaprodata.h (LGPL-2.1-or-later; its src/audio/COPYING.LGPL-2.1). A data
+                                 file of its own: it can be replaced and the runtime rebuilt with it.
+                               - The PIRS package public key and the profile account-file keys, long published
+                                 and carried by Xbox 360 tools for years, kept so packages and profiles open.
+  - Subsystems/Language.L2/src/l2/support/pyre.cc
+                               error messages and checks that follow CPython's Lib/re/_parser.py (Python Software
+                               Foundation License 2; Subsystems/Language.L2/src/l2/support/LICENSE-CPython.txt)
+  - ThirdParty/Bundled/nlohmann   nlohmann/json (MIT, in its header)
+  - ThirdParty/Bundled/sqlite     SQLite (public domain)
+  - ThirdParty/Bundled/zlib       zlib (zlib licence; ThirdParty/Bundled/zlib/LICENSE)
+The versions, licences and hashes of everything in ThirdParty/Bundled are in the one table in
+ThirdParty/Bundled/README.md.
+
+Data shipped in config/:
+  - config/nids/vita.nids      from VitaSDK's vita-headers database (MIT, Copyright 2017 vitasdk;
+                               config/nids/LICENSE-vitasdk.txt)
+  - config/nids/ps3.nids       from PSL1GHT's headers (MIT, Copyright (c) 2011 PSL1GHT Development Team;
+                               config/nids/LICENSE-PSL1GHT.txt)
+  - config/nids/psp.nids, orbis.nids
+                               function names from pspsdk's export lists and from OpenOrbis's and the PS5 payload
+                               SDK's headers, with NIDs computed from them
+  - config/translate/runtime/cpp17/py_unicode*.hpp
+                               tables made from the Unicode Character Database 16.0.0 (Unicode License v3;
+                               config/translate/runtime/cpp17/LICENSE-Unicode.txt), as CPython 3.14.0's
+                               unicodedata has them (Subsystems/Language.L2/src/l2/support/LICENSE-CPython.txt)
+
+Third-party libraries included as separate DLLs, unmodified (ThirdParty/Bundled/bin, and bin\ in the downloads; their
+licence texts are beside them). Versions and hashes are in ThirdParty/Bundled/README.md:
+  - Capstone 5.0.7 (BSD-3-Clause, with code under the LLVM Release License; capstone-LICENSE.txt,
+    capstone-LICENSE_LLVM.txt, capstone-CREDITS.txt) - https://www.capstone-engine.org
+  - Unicorn 2.1.4 (GPL-2.0; parts LGPL-2.0, LGPL-2.1 and QEMU's per-file licences; unicorn-LICENSE.txt). Its
+    complete source, its licence files, its authors and a written offer are in ThirdParty/Bundled/unicorn
+    (unicorn-2.1.4-source.zip, in the repository and in every download) - https://github.com/unicorn-engine/unicorn
+  - Z3 5.3.2 (MIT, Microsoft Corporation; z3-LICENSE.txt) - https://github.com/Z3Prover/z3
+
+By the same author, under the MIT License:
+  - Subsystems/Java                   the Java transpiler (config/java/LICENSE)
+  - Drivers/Formats/src/formats/xex            the XEX engine (Drivers/Formats/src/formats/xex/LICENSE)

@@ -1,0 +1,469 @@
+# Changelog
+
+What changed in each release of CodeBreaker. Newest first; [docs/development/releasing.md](docs/development/releasing.md) says how a
+release is made. Each entry lists what a user notices: new commands and lanes, fixes, changes in behaviour. Older entries name files
+by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `native/cb` is `src`, `data` is `config`, and the pages of
+`docs/` moved into `guides`, `design`, `development`, `xbox360` and `windows95` on 2026-12-02.
+
+## Unreleased
+
+- **CodeBreaker lives in a new repository, CodeBreakerV2 (2026-12-17),** rebuilt as layers: a platform layer, a kernel, drivers, subsystems,
+  an SDK and shells. The code moved; what the commands do did not change. `src/<folder>` in the entries below is now a component
+  (`docs/MIGRATION.md`).
+- **`CodeBreaker.exe`, a new shell over the kernel,** opens, lists, extracts and disassembles through five format drivers: Windows,
+  Xbox, consoles, media and archives.
+- **The x86 disassembler is about five times faster (64-bit) and six times faster (32-bit)** than on 2026-12-17
+  ([speed](docs/development/speed.md)).
+- **Windows 95 installs to the desktop with SUWIN, Setup's main program, built from C** (2026-12-21, one run): 468 of its 473 functions.
+
+## 3.1.0 — 2026-12-10
+
+### Added
+
+- **`capture`: decompile a program that decrypts itself.** `capture <program>` (or `capture --pid N`) runs a protected or
+  self-unpacking Windows program inside a job it can't outlive, waits for its code to decrypt and settle, reads the module back
+  out of memory and writes a PE that `decompile` reads like any other. Protections that need the original disc or a kernel driver
+  (StarForce, SecuROM, SafeDisc) stop the program before its code is in memory; `capture` says so.
+- **C++ one class per file.** `decompile <module> --out FILE --by-class` writes each recovered class to its own files, and
+  `classes` lists a 32-bit Windows program's C++ classes.
+- **`x360-nand`**, CodeBreaker's own Xbox 360 NAND tool: reads every image kind, its spare areas, ECC, bad blocks and file
+  system, and converts a small-block image's spare layout. Also under `xbox nand`.
+- **`xbox sdk-import`** reads an Xbox 360 SDK you own, in place, into JSON (exports, constants, structures) for the runtime's
+  tables. Nothing from the SDK ships.
+- **Windows 1.01 rebuilt.** Its boot modules and applications (WRITE, CARDFILE, CALENDAR, NOTEPAD, CLOCK and more) rebuild from
+  C or from their instructions and boot or run as the originals. Their functions are named from the evidence, their variables,
+  imports and stack structures are typed by the Windows 1.01 SDK, and the SDK's C libraries are identified.
+- **MASM as well as NASM.** The PE, NE, LE and x64 source writers take `--dialect nasm|masm`.
+- **`build --diverge NAMES`** writes how a 16-bit function's C differs from the original.
+- **`identify` knows Visual C++ 2005 (8.0)**: 1,427 new signatures from its run-time libraries.
+- **.NET programs packed with Costura.Fody** convert to C# that builds, from the program alone.
+- **`dos-run` runs .COM programs.**
+- **Linux:** CodeBreaker builds and runs natively, and every unit test passes on Ubuntu 24.04.
+
+### Changed
+
+- **XenonRecomp is retired (2026-12-06).** The p-code translator is the only Xbox 360 recompiler. Its output matches XenonRecomp's
+  function for function on the Dashboard's modules, but no game or the Dashboard has been run from it yet. Games that ran
+  (2026-11-18) used XenonRecomp. `xenon-recompile` still reads XenonRecomp's TOML files, and `recompile-project --translator` is
+  gone. On one thread it was 4 to 8 times slower than XenonRecomp; it now writes functions side by side, one worker per thread.
+- **Xbox 360: the full runtime ships in CodeBreaker** (`src/xbox360/runtime`): the kernel and XAM, Xenos on Direct3D 12, XMA
+  audio, input, storage, the system UI and the LIVE client (off unless a server is named; no server ships). Converted games
+  build against it with no setting; `xbox360_runtime` still names another. Its build needs no Python. NOTICE lists what it
+  carries.
+- **A recompiled Xbox 360 game is one real exe, and reads no XEX** (runtime contract version 3). `recompile-project` writes
+  each module's image into the project's source (its `module_info.cpp`: the fields, imports and exports as C++, the decoded
+  image and the header copy the game reads compiled in from `image.bin` and `header.bin`), so the exe carries the game and
+  `assets/` holds no XEX. `codebreaker x360-image <xex> <out.x3m>` writes a system module's data (xam.xex, huduiskin.xex) for
+  the runtime. Games converted before must be converted again.
+- **Xbox 360: the runtime contract has a version.** A runtime's `x360.cmake` may state `set(X360_CONTRACT <n>)`; one that states
+  none is version 1, as every runtime so far is. A converted game's `CMakeLists.txt`, and `recompile-project --build` and
+  `--check` before they start, stop with a clear message on a runtime for another version. The contract and the plan to ship a
+  full runtime are in [docs/xbox360/runtime.md](docs/xbox360/runtime.md).
+- **Xbox 360: a contract test with no game.** The tests write a small Xbox 360 title of their own, byte by byte (a
+  PowerPC program in an XEX: `formats/xex_test_image.hpp`), and the slow test
+  `recompile.x360.a_made_up_title_builds_and_runs_against_the_runtime` converts it, builds it against the runtime and runs it:
+  it calls its kernel import and returns 42. Ports themselves read no XEX; the made-up one is only the recompiler's input.
+- **Better 32-bit C++.** Functions are written by the names the namer recovers, a virtual method by its class, a method reached
+  only through a vtable keeps its `this`, a float result is returned in ST0 and read there, and a class split into files compiles
+  further (fields reached through a base class are qualified by the class that owns them).
+- **Better 16-bit C.** Imports are called by name, switch tables inside a function are read as data, a register a function only
+  preserves is no argument, and a word cast to a far pointer takes DS as the original did.
+- **One emulator core.** ARM, Allegrex, the Emotion Engine, the 68000, the PlayStation's R3000A, the N64's R4300i, SuperH,
+  AArch64, PowerPC and the RSP all run on the one p-code emulator; their older interpreters are gone.
+- **Safer reading of untrusted files.** A path read from a file can't land outside its folder, a size read from a file is
+  checked before memory is reserved for it, and the MCP server and `serve` limit what a client can send.
+- **Commands exit with named codes**, `--help` works the same way everywhere, and silent fallbacks now say what they did.
+- **The documentation was rewritten and audited against the code**, and every third-party part has its licence text and notice.
+- **Tests count what they skip**, with the reason, and every command has gate cases.
+- **About 33,000 lines of dead or duplicated code removed** with no change to what CodeBreaker writes; the libraries no longer
+  form cycles.
+
+### Removed
+
+- **The C# to C++03 route** (`dotnet/cs2cpp`): no command ran it. C# reaches C++ through the C++17 back end.
+- **XenonRecomp, XenonAnalyse and binutils' PowerPC decoder** (see above). The MIT notice for the files that came from
+  XenonRecomp stays.
+
+## 3.0.0 — 2026-11-28 (refreshed 2026-11-29 and 2026-11-30)
+
+A major release: existing commands write different output (the 16-bit C in the period's own spellings, a 32-bit
+program's C++ classes as their own files, C# from one new writer, C and C++17 translations as one file pair per Java
+class, console programs from one writer), and several older engines are gone.
+
+### Since the 2026-11-29 build (2026-11-30)
+
+This is the same 3.0.0 release, refreshed again. It replaces the earlier downloads, which were withdrawn because they held a
+private signing key. Some claims in the notes below were wrong or too broad, and are corrected.
+
+#### Security
+
+- **The Xbox 360 devkit private signing key is out of CodeBreaker and its programs.** Reading XEX files never needed it. To sign
+  devkit files, put your own key in `keys\devkit_private.key`, beside the download's `bin` folder; it is checked before use.
+  Without one, changing a devkit file keeps its old signature (the command says it no longer matches), and `xex machine`
+  does not turn a retail file into a devkit one. The keys that open encrypted XEX files stay.
+- **Xbox 360 games built by an earlier version can hold that key too.** Convert and build them again before sharing them.
+
+#### Changed
+
+- **The Xbox 360 runtime is not in the download (3.0.0 only; it is in the source tree since 2026-12-04).** A title is still converted to C++; building the program needs the
+  runtime, in the folder the setting `xbox360_runtime` names. Without it, `recompile-project --build` and `--check` say what
+  is missing.
+- **`recompile` uses the p-code translator (3.0.0; XenonRecomp has since been retired).** It finds exactly the functions XenonRecomp finds. `--all -o` names a folder,
+  because the program is several files; `--runtime FOLDER` writes the headers; `--check` needs clang-cl.
+- The index of Microsoft's Xbox 360 SDK help is not included.
+
+#### Removed
+
+- `recompile-project --runtime rexglue`, with the rexglue SDK's kernel core and CodeBreaker's older PowerPC translator (1,168
+  files, 17.4 MB). No title ran on them.
+
+#### Fixed
+
+- **A Java program written as C could crash when Windows GCC built it**, at its first caught exception. The crash came and went
+  from run to run. In the test program 72 of 720 runs crashed before the fix, across clang and two GCC versions at four
+  optimisation levels (all 72 with GCC at `-O1`, the level CodeBreaker uses), and none after it.
+- **CodeBreaker builds with clang-cl and MinGW GCC again**, as well as MSVC.
+- **The ARM and SH-4 emulators give the same floating-point results with each compiler** (fused multiply-add, which NaN an
+  operation returns, and the sign of zero in max and min).
+
+#### Known problems
+
+- **CodeBreaker's own unit tests crashed once on GitHub** (an access violation) and once on the development machine. Neither
+  has happened again, and the cause is not known. No crash of the released program is known, but the same cause has not been
+  ruled out there.
+- **The Java-to-C writer finds clang only in Visual Studio Community's usual folder** and otherwise uses gcc. Some other
+  back ends look for Visual Studio in fixed folders too.
+- **Java programs compiled for Java 9 or later:** methods that join text with `+` may not be recovered. They are marked
+  `Couldn't be decompiled`, but `java fernflower` still exits with 0. `convert` does not take `.class` or `.jar` files.
+
+### Since the first 3.0.0 build (2026-11-29)
+
+The release was refreshed on 2026-11-29. The repository's history was rewritten to remove a product key and AI
+attribution lines from old commits, so every commit id changed: old clones should re-clone.
+
+#### Added
+
+- **64-bit Windows programs judge better** (measured on Sea of Thieves' launcher, 6,009 functions): verified functions 981 to
+  1,119, functions that do not compile 85 to 67. 3,168 are verified weakly and 1,217 are not verified. A program written in C++ (run-time type information, the MSVCP/C++ runtime
+  imports, decorated names) is rebuilt and judged as C++: compiled `/TP`, with C++ conversion errors repaired. The demangler reads 64-bit (`__ptr64`) names, and runtime-library
+  `operator new`/`delete` get their exact prototypes from them. 64-bit unsigned constants are written `8ULL`, so unsigned
+  comparisons stay unsigned. A packed program is recognised by its entropy and said so, not decompiled as noise.
+- **Test aids:** `CB_WIN64_TRACE` shows where each side of a win64 judgement faults; the native C++ test prints the
+  compiler's first errors, and `CB_NATIVE_CPP_KEEP=<dir>` keeps the C++ it wrote.
+
+- **A back end for each of these languages, written from L2** (docs/EMIT_ALL_LANGUAGES.md). Each writes part of its language
+  and refuses what it cannot write: C, C++03, C++17, C#, Java, Go, Rust, Object Pascal (Delphi mode), VB.NET, VB6, Objective-C,
+  Swift, D, Fortran, Ada, Zig, F#, Kotlin and Scala. Go, Rust, Pascal, D, Swift, Objective-C, Fortran, Ada and Zig take
+  Java, C# and C; Kotlin and Scala take Java and C#; F# takes C# and C; C# also takes C (with pointers, as unsafe code);
+  Java takes C and C#; C++17 takes Python as well. What each writes is checked by
+  compiling and running the output with the real compiler and comparing what it prints; the scoreboard below says how much of
+  the suite each one passes. `convert --to` offers 18 pairs of languages. VB6 is the exception: it is written and held by golden text, but no VB6 compiler
+  is available to prove it, and the suite skips it until `VB6.EXE` is found.
+- **Refusals say why.** A back end declines a construct it cannot write faithfully (a lambda in Go, generics in Rust,
+  a `goto` that does not nest in Java ...) and prints the reason instead of writing wrong code.
+- **`codebreaker translate conform`: the conformance suite.** A corpus of 73 small programs (30 Java, 20 C#, 13 C, 10
+  Python), many of them one feature each (lambdas, method references, records, generics, anonymous classes, default
+  interface methods, enums, structs), each frozen with the output the original prints. The suite writes every program
+  through every back end that takes its language, builds it with that language's toolchain, runs it and reports `agrees`,
+  `refused`, `wrong`, `no-compile` or `skipped`. Results are cached; `--backend`, `--construct`, `--details`, `--report`,
+  `--list` and `--freeze` narrow or record a run. Scoreboard of a full run
+  of the 2026-11-29 build (agrees / refused / wrong, then those that do not compile): C 33/17/0, C++03 8/0/6 and 16,
+  C++17 56/3/0 and 1, C# 48/2/0, Java 15/18/0, Go 26/37/0, Rust 30/33/0, Pascal 8/55/0, VB.NET 12/49/0 and 2, F# 10/23/0,
+  Kotlin 24/26/0, Scala 26/24/0, Objective-C 17/46/0, Swift 22/41/0, D 28/35/0, Fortran 13/50/0, Ada 15/48/0, Zig 17/46/0.
+  VB6's 33 programs are skipped: there is no compiler for them here. The back ends have not been measured again since.
+- **Toolchains under `toolchains/`**, found by the suite from any folder above the working directory (or `CB_TOOLCHAINS`):
+  Free Pascal 3.2.2, Swift for Windows 6.4.3, LDC (D), Zig, Kotlin 2.4.21, Scala 3.10.1, and MSYS2 with gfortran, GNAT
+  and clang with GNUstep's libobjc2. A test that needs a tool reports `skipped` where it is missing.
+- **CodeBreaker detects the language a program was written in.** Of the native languages, only C++ comes back in its own
+  language besides C. The others are named, but still come back as C for now. `formats/language` detects what a program was written in
+  from the marks its compiler and runtime leave: MSVC, clang-cl and MinGW/GCC C and C++, Watcom, Borland, Delphi and Free
+  Pascal, VB5/6, Go, Rust, Swift, Objective-C, D, Fortran, Ada, Nim, Zig, .NET (C#, F#, VB.NET, C++/CLI), the JVM
+  (Kotlin, Scala, Groovy, Clojure), Xbox and Xbox 360, bundled Python. `describe`, `triage` and convert print the language
+  and the evidence.
+- **A C++ program can come back as C++ with its classes.** Classes, bases and virtual tables come from Visual C++'s
+  run-time type information (x64 and x86); `try` and `catch` come from the exception tables (`__CxxFrameHandler3` and 4,
+  /Od and /O2); `std::string` and `std::vector` are identified by signature and written as the library's own calls; the
+  processor's vector instructions are written as C++ intrinsics (`cb_bytes<N>`). Functions are typed C++
+  where the writer can, otherwise the decompiler's C in a companion unit. Some are missing: two functions of Sea of Thieves'
+  launcher (`sub_0F2A70` and `sub_184480`) are used but not defined, and four more names have not been checked. A name
+  that cannot be resolved falls back to `cb_raw_missing`, which stops the program if it is called; the launcher's output has
+  618 such fallbacks, 352 of them Windows imports. A program is C++ by one decision shared by convert and the lane, and the
+  win64 lane compiles it as C++. In the launcher, 35 functions are kept as C and none as the decompiler's raw text;
+  before this work 599 were kept as C, 335 of them raw. In `msvc2017_mixed`, 3 and none (77 before, 49 of them raw). The
+  launcher's C++ has only been compiled, never linked or run. The zoo, catches and strings test programs, built without
+  optimisation, compile as C++ and print what the originals print. Optimised C++ that uses `std::string` and
+  `std::vector`, and classes without virtual functions, are not finished.
+- **The C runtime is identified, not decompiled, on x86.** 3,489 signatures learned from Visual C++ 14.16's libvcruntime,
+  libcmt, msvcrt and the Universal CRT (9,142 32-bit rows, was 5,653; the 64-bit set is 10,418). `identify --learn-function
+  "WHAT;FILE;RVA;SIZE;NAME"` makes a signature from one function of a linked program, for library code whose library file
+  is not at hand; the Universal CRT's `pow` is identified this way and checked against the C library on 925 inputs.
+- **`codebreaker unpack` and UPX.** CodeBreaker's own UPX unpacker (NRV2B, NRV2D, NRV2E and LZMA, the Windows filters,
+  32- and 64-bit .exe and .dll) gives back what `upx -d` gives, byte for byte; `convert` unpacks a UPX file first. A packed
+  64-bit program that is not UPX is refused at once with the reason.
+- **SDK 0.3**: `cb/judge.h`, `cb/l2.h`, `cb/translate.h` and `cb/emulate.h` (about 35 more functions), their C++ wrappers,
+  samples 4-7 (Emulate, JudgeTwoBuilds, WalkL2, Translate: a Python file to C++17, proved by running both) and Python
+  bindings (`samples/FromPython`, over ctypes, no compiled extension). SDK 0.2 adds `cb_cancel`, progress callbacks and
+  `CB_ERROR_CANCELLED`.
+- **`measure --why`** (and `check FILE --why`): under each cause of unverified functions, the commonest first differences
+  with an example function.
+- **More translations.** C to C#, Java, Go and Rust; C# to Java, C, Go and Rust; Python to Java and C.
+- **The format generator streams arrays** (`Options::each`); orbis reads its ELF through generated code, within 100-104%
+  of the hand-written reader in thread cycles.
+
+#### Changed
+
+- **convert for a 64-bit Windows program goes straight to its source** (Opening, Decompiling, Checking). The whole-file NASM
+  source it used to build first (353 MB for a 60 MB game) is only written by `convert --asm`. A 32-bit program is written
+  whole as assembly only while its code is at most 2 MB.
+- **convert prints each progress line as it happens** when its output is a file or a pipe; the lines used to be held until
+  the program exited.
+- **`build_msvc` compiles up to 32 functions per `cl.exe`**, one batch per worker, instead of one process per function.
+- **Control Flow Guard's indirect calls are read as calls of what RAX holds**, so about 1,999 launcher functions that
+  seemed to call nothing now call what they call (part of the launcher's verified 981 to 1,119).
+- **Compiler middle on L2**: LZEXPAND's real build comes out the same in 45 of 46 functions (was 43), lz32's 39 of 39.
+- **Track 1, LZEXPAND (16-bit)**: far pointers held in locals or as two words are one pointer; data-segment tables are
+  arrays and the module's structure is declared once; Windows calls use the SDK's argument order, handle types and
+  constants by name.
+- **Java 9 and later class files** are read with the right bytecode version, and the decompiler reads the JDK's own
+  class headers.
+- **The decompile cache keeps what a program fails on** and each function's text per description; a process waiting for a
+  decompile slot names who holds it.
+- **Windows batch files are kept with CRLF** in the repository (`.gitattributes`).
+
+#### Fixed
+
+- **The emulator's vector shifts** (PSLL/PSRL/PSRA by an XMM count) ignore the count's upper quadword; they cleared every
+  lane when it was not zero.
+- **An x64 tail jump through an import slot** is a tail call, not a one-entry switch.
+- **An x86 `main` returns what the source says** (a stack-cookie check's value is no longer its exit code); a decorated
+  name's prototype is given only to a free function outside the C++ library.
+- **Java as C#**: `Integer.MIN_VALUE / -1` and `% -1` wrap as in Java, and a char takes `+= int`. C# `[Flags]` enums keep
+  their attribute. C++17 from Python and C# fixed on the suite's findings (string comparisons, checked arithmetic, the
+  order of static constructors).
+- **The CIL front end no longer depends on include order** in a unity build.
+- **The settings test** masks machine-specific rows; 21 stale entries came off the exe gate's known-failures list.
+
+### Added
+
+- **The CodeBreaker SDK** (docs/SDK_DESIGN.md): use CodeBreaker as a library. `include/cb` is a plain C interface of 35
+  functions named `cb_<noun>_<verb>` (open any binary and read its format, processor, sections, imports, exports and
+  functions; disassemble with every processor CodeBreaker knows; decompile one function or a whole module as C), with
+  C++ wrappers in `cb.hpp` (RAII, `std::string_view`, `std::span`, exceptions), over one versioned `cbsdk.dll` that exports
+  only those names. `cmake --install build --component sdk` installs the DLL, the headers, `find_package(CodeBreaker)` and the
+  data root `cb_init` finds beside `bin/`.
+- **SDK samples and reference**: `samples/` holds HelloBinary (C), HelloDecompile (C++) and DisasmAnyCpu (C), built
+  against the installed SDK and run by the gate against recorded output. `docs/sdk/reference` (an index, a page per header and
+  per function, with the samples and tests that call it) is generated from the headers' comments, and a test fails when a
+  function has no comment, is called by no sample or test, or drops a name of the 0.1.0 list.
+- **64-bit Windows programs (x64 PE32+) convert.** Their assembly is NASM source that builds back byte for byte; the
+  decompiler reads them (functions from `.pdata`, the Windows x64 convention) and writes C that builds with Visual C++ x64 and
+  is judged against the original, function by function, in a new `win64` lane. Their Microsoft runtime is set aside (9,990
+  signatures learned from Visual C++ 14.16-14.51 and the Universal CRT), Windows calls are typed from the computer's
+  Windows SDK, and a C++ program comes back as C++ with its classes (Visual C++'s run-time type information gives the
+  classes, bases and virtual function tables). notepad.exe: 386 functions judged, 141 verified, 90 weak; cmd.exe: 143
+  verified, 230 weak. Convert gains a Checking stage that does this judging and fills the Functions list with each class.
+- **A .NET program needs neither ilspycmd nor .NET installed.** CodeBreaker's own port of ILSpy (metadata reader, IL
+  disassembler, type system, ILAst and its transforms, the C# syntax tree and writer, `ilspycmd` itself) decompiles to C# in
+  the program: ILSpy's 112 Pretty test cases and real .NET 9, Framework 4, XNA and C++/CLI assemblies come out byte for byte as
+  `ilspycmd` 11 writes them. Settings counts .NET as ready; the `ilspycmd` setting, if it names a program, still runs that one
+  to compare. A .NET assembly, 32- or 64-bit, is no longer sent to a native lane.
+- **One C# writer for Java and for .NET** (docs/JAVA_TO_CSHARP_L2.md): Java reaches C# through L2 (Fernflower's tree is
+  lowered into L2, and a rule set restates Java's types, library, nested and anonymous classes, enums, lambdas, streams and
+  nullable boxes in .NET's terms), and the same ILSpy back end writes it. The old C# writer is retired (see Removed).
+- **C and C++17 translations mirror the Java program's files**: one header and one source per class, with Java's names and
+  package folders, compiled in parallel (Minecraft Beta: 1,884 files, built in under 2 minutes instead of 5). Go joins as a
+  target; Rust frees memory with its own collector and gains varargs, records, switch fall-through and boxed `==`.
+- **Format readers generated from the `.fmt` descriptions** (docs/FORMAT_CODEGEN.md): `format_gen` writes a typed C++
+  reader for every description at build time, at the speed of a hand reader (a reader moves to its generated code only
+  when it is proved never slower). MZ, CAB, the 32-bit ELF readers, XBE, XDBF, PCK, XUR, XPR, XZP and the PS3 and Vita
+  SELF readers read through them. New descriptions include ISO 9660, OMF, Orbis and the Switch NRO.
+- **A file is told by its description**: `detect` rules in the `.fmt` files replace 20 of the 41 lane probes (Switch, 3DS,
+  PS3, Vita, PSP, PS2, PlayStation, Neo Geo, Xbox One, Game Boy Advance, DS, NES).
+- **One console writer**: every console's source is written from one description per platform
+  (`config/platforms/<name>.json`) on a few shapes (z80-block, banked, cart6502, segmented, vectored, executable, flat), so
+  adding a console is a file of data. The per-console writers are gone; the source they wrote is the same on their tests and
+  samples. The Saturn and Dreamcast discs come from one minimal-disc writer.
+- **PlayStation programs are read from their discs**: a raw `.bin` or a `.cue` opens like an `.iso`, and convert and check
+  work on it under the disc's own name (CPUADD.exe: 50 of 50 verified). The Saturn and PlayStation 2 readers use the same disc
+  layer. The Nintendo 64's RSP runs and its RDP lists are read.
+- **One Xbox 360 recompiler** (docs/RECOMPILER.md): `recompile-project --translator pcode` (off by default; XenonRecomp stays
+  the default) writes each PowerPC instruction from its p-code and leaves only what the translator cannot write to
+  XenonRecomp, and reports what each wrote. On Minecraft (2,055,017 instructions) and Up (2,084,861) it declines nothing: both
+  present 6,600 frames in a 120 s headless check, and the instruction tests give 0 mismatches. It writes C++ 3.4 times the
+  size (Minecraft 465 MB against 137) and the programs 5% larger.
+- **The compiler's middle on L2** (docs/L2_COMPILER.md; nothing uses it by default): a function held as an L2 tree compiles
+  through the same front end as its C text to the same object. Statements, expressions, macros and casts' types are built from
+  the tree; lz32's 87 of 93 functions and lzexpand's 22 of 46 give the same object, 0 different.
+  `CB_L2CC_MEASURE=1` makes a module build compare each function this way as it builds.
+- **A Windows 95 module's source form** (docs/WIN95_TRACK1.md): a 16-bit build writes `<build folder>/source`, the sources the
+  link uses, each as it was compiled, with `m.h`, the `.def`, `.rc`, resources and a `makefile` for OpenWatcom's `wmake`.
+  `build --check-source` makes it with `wmake` and compares the image: the same image for all 15 MINI.CAB modules. It writes
+  `RECOVERY.md` (the original's size and SHA-256, how it was made and checked, every function with its form, where each
+  name came from). Imports are called by name, as the SDK spells them (by number: 450 to 18, call sites 967 to 1 on the 15).
+- **Windows 95 C in the period's spelling**: `WORD`, `DWORD`, `LONG`, `BYTE`, `MAKELONG` and `MAKEWORD` in place of the
+  decompiler's `uint2`, `int4`, `CONCAT22` ...; a module's data-segment variables are `g_<offset>` of one type, and locals are
+  named for what they hold (`hMem`, `lpMem`, `hf`, `hwnd`, `i`, `j`). Against LZEXPAND's curated C, type gaps fell from 992 to 36.
+- **`source-score <curated folder> <source form>`** (also `compare ... --source-score`): counts a source form's gaps against
+  curated C by kind (names, types, control, constants, expressions, comments, files).
+- **Names for the functions the Windows API calls back** (window, dialog, thread, hook, timer and enum procedures, by window
+  class and dialog title): `names MODULE --review` and `--accept-sure`, and the Proposed names tool. All 56 of Notepad's functions named.
+- **Minecraft and Java on the PC** (docs/java/MINECRAFT_LATER_VERSIONS.md): all 87 versions from Indev to Beta 1.9 build and
+  run on OpenGL and on Direct3D 7, 8, 9, 10, 11 and 12 (`java port --graphics d3d7 ... d3d12`) from one GL layer. Beta 1.7.3
+  and Indev play, Indev with its sounds and music (a RetroMCP workspace's sounds ship with the game), converted programs
+  collect garbage (a conservative mark-sweep collector, cycles included), and Convert takes a Java game's folder and builds
+  it (a Building stage).
+- **In the window**: Convert shows a running clock and the decompiler's progress; Tools hides its output pane until Show
+  output and shows how long a run has taken; Settings, Advanced lists the tools CodeBreaker works with (24, from
+  `config/tools/<id>.json`) with Scan this computer; the JDK, Visual Studio, MSBuild, CMake, ILSpy, the Xbox 360 SDK and
+  OpenWatcom are found on the computer, and a missing or old Java says to install JDK 11 or newer.
+- **Outside this machine**: `codebreaker mcp --setup` prints how to connect Claude Code, Claude Desktop or any MCP client to
+  this copy; `codebreaker report MODULE` writes one self-contained HTML page about a program.
+- **`codebreaker dos-run`** (also `check --dos-run`): a DOS program run on CodeBreaker's own DOS executive, no DOSBox-X: what it
+  printed, each file it made or changed (`--save` writes them out), and with `--trace-calls` how often each address was called.
+- **x86asm, CodeBreaker's own x86 assembler** (docs/X86ASM_DESIGN.md): NASM 3.02 with CodeBreaker's MASM mode ported to C++
+  and built into the program (the `bin`, `obj` and `win32`/`win64` formats; no global state, so assemblies run at once, in
+  memory). The same bytes as NASM for 234 of 234 captured runs and 15,000 instruction cases, and 6,236 more from the VxD
+  corpus and 190 NE modules. `convert`, the Win95 boot floppy, the Win16 idioms and the VxD builds use it; `codebreaker nasm`
+  runs it with NASM's own arguments.
+
+### Changed
+
+- **A 32-bit program's C++ classes are their own source files** (`<Class>.c`, each class's virtual functions), and its virtual
+  functions are named by class and slot. A match builds with the declarations repair gives it (imports as `dllimport`,
+  globals, `__fastcall` for methods taking ECX), so more functions come out identical.
+- **`convert` writes a DOS program as the source files it was made of**, named by its version strings (`main1p.c`,
+  `symbols.c` ...), each compiling alone with `wcc -ml`; every function is placed (C1.EXE: `c1.h` and 33 files, and all 444
+  functions compile with OpenWatcom, from 350 compiling and 205 errors). A function its callers pass different numbers of words
+  is variadic, and more of a program is told apart from its library: assembly inside a library function stays the library's,
+  and a match whose code calls the program's own code is the program's.
+- **One emulator, one assembler.** The Z80, Game Boy, 6502, 6809, 65C816, HuC6280, CP1610, 8048, F8, TLCS-900/H and V810
+  lanes run only on the one p-code emulator. SuperH, PowerPC, ARM and Thumb, MIPS (PlayStation, N64), AArch64 and CP1610
+  assemble through the one assembler's descriptions (`gas-sh`, `gas-ppc`, `gas-arm`, `gas-mips`, `gas-a64`, `as1600`).
+- **One reader per format**: one PNG codec, ZIP reader and writer, zlib wrapper, EXEPACK module, ISO 9660 reader, XACT wave
+  bank, and one C++ class reader for the PowerPC and x64 run-time type information.
+- **The NID tables of the Vita, PS3, PSP and Orbis are data** (`config/nids/*.nids`, replacing 10,705 lines of C++ tables).
+- **The code base is layered** (docs/SDK_DESIGN.md): layers point one way (a test fails on an include that points up), an
+  area's headers are its face unless marked private, and the naming pipeline, the toolchain drivers and the function store
+  are areas of their own. The L2 hub's C and C++17 back ends run on the typed tree.
+- `tools\gate.cmd` tests what a change can affect (`--full` runs everything).
+- The OpenWatcom tree lives in `toolchains/openwatcom`; x86asm's proof cases are in `test-inputs/x86asm/` and the scripts
+  that made its generated tables in docs/history/x86asm-generators.
+
+### Fixed
+
+- A check's memory no longer climbs while it judges (the small-block allocator lost a thread's blocks when it ended): peak
+  working set of `check` on ntdll 5,625 to 907 MB, user32 3,374 to 485 MB, kernel32 2,461 to 353 MB, with the same verdicts
+  and kernel32's check 778 s to 317 s.
+- A check no longer dies now and then with no output (a Unicorn 2.1.4 exception handler freed under another thread's throw).
+- The 6809's `ROR`, `BLT` and `BGT` and the 6502's decimal `ADC` and `SBC` do what the chips do; the XBE reader reads the
+  kernel image thunk where the header has it (0x158).
+- A converted Java program's arrays free themselves (reference-counted `JArray`), and three Minecraft versions that did not
+  build now do (in-20100104-2258, in-20100124-2310, in-20100125).
+- A DOS program's C no longer calls the compiler's stack probe (`_chkstk();`, put there by stack checking): 105 of the 154 C
+  functions that broke the C1.EXE behaviour check called it. A far access through a cast and a step steps the cast value,
+  not the pointer under it.
+- Library code carried unchanged from one compiler to the next is named as the compiler a program was linked with
+  (`identify --learn` kept only the first library a routine was seen in).
+
+### Removed
+
+- The old C# writer (`translate/backends/csharp*`) and its goldens; its tests are the one C# back end's.
+- The L2 core library `cb_l2` (16,569 lines): its back ends run in the program on the typed tree.
+- The separate NASM and its `nasm` setting.
+- The hand assemblers (SuperH, PowerPC, ARM, MIPS, AArch64, CP1610) and the emulator interpreters of the lanes named above.
+- The per-console source writers (now descriptions), and the need for `ilspycmd` and .NET to decompile a .NET program.
+
+## 2.1.0 — 2026-11-19
+
+### Added
+- Four things in the window (state/work/ui-mockup/more-*.png). **Tabs on the finished Source card:** Files (the preview), Functions and Check; Open folder and Convert another file moved to the header's right, the path row (output box, Copy path) stays on the Files tab. **Functions:** every function of the result with its address and a verdict chip (Behaves like the original, Differs, Not checked), a segmented bar with "38 of 42 behave like the original · 1 differs · 3 not checked", and a Show filter (All, Differs, Not checked). The data is `convert::Outcome::functions` (a typed `FunctionRecord`: name, address, verdict, source file and line, filled by a route through `Reporter::functions`); where a route names none the list is read from the output folder's C source, and the function store's latest verdicts (found by the SHA-256 of the program) fill in what a judge filed. Nothing is guessed: today most routes do not judge per function, so most functions read "Not checked". **Check:** the ring with the share of all functions that behave alike, the three counts, Show what differs (opens Functions filtered to Differs) and Check again (disabled with its reason: no route can judge again yet); with no verdicts it says "This conversion was not checked by running it." **Compare:** a function row opens its original disassembly (the `.asm`'s `sub_XXXXX:` or named label to the next label) beside its rebuilt source (the `.c` body), with a function drop-down, All functions and the chip; a click lights the matching lines, which for now means a `call` by name present on both sides (the decompiler records no addresses per line yet), else only the clicked line. **Command palette:** Ctrl+K anywhere opens it over a scrim; typing filters the tools (`tools::all()`), recent conversions and Go to items (Convert, Tools, Settings, Settings: Advanced, Ctrl+,), ranked by prefix, word start, then substring; arrows, Enter and Esc. New cross-platform modules `app/function_source`, `app/palette` and `app/window_functions` with 30 unit tests; `app --screenshot` gained `--state functions|check|compare|palette`, and the gate's screenshots cover them (17 states).
+- A DOS program converted to C is C a compiler takes. **The compiler's library is identified, not decompiled:** Microsoft C 4.0's libraries (SLIBC, CLIBC, the floating-point and emulator libraries) are learned into `data/symbols/runtime_signatures.json` (`identify --learn --add` now adds to the table instead of replacing it), a real-mode program's functions are matched against every 16-bit library, and the ones that match are named, declared by their header (`#include <string.h>` ...: `data/symbols/c_library.json` says which header declares each function and what its arguments are) and called by name; `identify` takes DOS programs. **Each function's arguments are its callers':** Microsoft C's caller removes the words it pushed right after the call (`add sp, N`, `pop cx`), so the most any caller removes is the function's argument list, and every call of it is written with them. **The whole program is settled at once** (decompile/c_text_dos): the 16-bit header, a prototype for every function, far pointers as typed `codebreaker_far(segment, offset)` (a register-only inline, no code), the data segment's words named `g_5cd4`, memory outside the program (the interrupt vectors) named once, the structures the decompiler recovered declared, register declarations no statement uses dropped, a `void` function whose callers use its result returning a word, and a function whose callers disagree on its arguments defined the old way. **The program's own structure and names, from its own evidence:** where the same library code is in several compilers' libraries, a function is named as the compiler most of the program's library functions are from (`SignatureTable::match_all`); one only another compiler's library has is said to be "the same code as in" it. `main` and `_cinit` are named from Microsoft C's start-up code (CRT0.ASM calls `_cinit`, `_setargv`, `_setenvp`, then `main`): `main` with its `argc, argv, envp`, `_cinit` the library's. The source files a program carries version strings of (`@(#)lex.c:1.9`, in link order in its data) are its files: each code segment is the file whose data its functions read, the placements kept in link order, and the functions are written file by file (`/* ---- lex.c ---- */`). A pointer into the data segment that starts a string shows it (`getenv((xunknown1 *)0x31a /* "MSC_CMD_FLAGS" */)`). C1.EXE (Microsoft C 4.0's compiler, pass 1): 70 library functions identified, `main` and `_cinit` named, 15 of its 40 source files placed (main1p.c, symbols.c, p1_debug.c, esu.c, gramut.c, p1_init.c, io.c, ioin.c, to_dbil.c, the preprocessor's p0*.c), 77 strings shown, 350 of its 449 functions compile with OpenWatcom (`wcc -ml`), from none.
+- A concise Settings page (state/work/ui-mockup/feat-settings-*.png). **General** is three rows, the words on the left and the control on the right: Theme, "Save converted source to" (the folder, with Change...) and "Keep the computer responsive". **What this computer can convert** is one "Ready" row naming what works now (Windows and DOS programs, game consoles, translation, and .NET, Java or Xbox 360 when their tool is found), then a row only for each kind of program whose tool is missing ("Xbox 360 games: Needs the Xbox 360 SDK") with Locate..., which writes the tool's file or folder into settings.json. Every other setting (tool locations, limits, developer options) moved behind the **Advanced** row, a page of its own with a Back arrow. `app --screenshot --state advanced`; the gate's screenshots cover it.
+- Five things in the window, in the approved mock-ups (state/work/ui-mockup/feat-*.png). **Source preview:** the Source card of a finished conversion lists the output folder's files on the left (the main source first: `.c`, `.cpp`, `.cs`, `.java`, `.py` or `.asm`, then the other sources and headers, then build scripts and notes) and shows the selected file's first 128 KB on the right, read-only, in a monospace face with simple colouring for C, C++, C# and assembly (keywords, comments, numbers, strings; other files are plain), a note when the file is longer ("Showing the first 128 KB of 3.4 MB.") and "Binary file, 12 KB." for a binary one; the wheel, Up / Down, Page Up / Down, Home / End scroll it, Left / Right and Shift+wheel scroll sideways, Tab reaches the file list (arrows choose a file) and the code, Ctrl+C copies the file shown; the path row (the output box, Open folder, Copy path, Convert another file) sits above. **Recent conversions:** the idle Program card lists the last five conversions under the drop area (the drop area shrinks): the file, a chip with what it became (C, C++17, Assembly ...), how many files were written and when ("2 minutes ago", "today 11:52 PM", "yesterday", "3 days ago", "Nov 12"), kept per user beside the remembered language (`app.recent.json`); a click opens that conversion's Source card, a row whose folder has been moved or deleted says "folder moved or deleted" and offers Remove (Delete removes the focused row); Esc, or the rail's Convert item, goes from a Source card back to the Program card. **Batch:** dropping several files (or choosing several in the file dialog) converts them one after another; the Program card lists the queue (a state icon, the file, the running file's stage, a bar and Done / 62% / Waiting / Can't convert), "Cancel all", "Drop more files to add them to the list" and "n of m done"; files dropped during a run join the end; when all have finished the Source card shows the last one converted and Recent has them all; one file behaves exactly as before. **Drag the result out:** the output box on the Source card is a drag source (OLE `DoDragDrop`, a `CF_HDROP` of the folder, copy or link) with a dashed accent outline on hover and while dragging and the hint "Drag the folder anywhere: Explorer, VS Code, a USB drive." **Taskbar progress and a notification:** the taskbar button shows the run (a moving bar until there is a percentage, then the percentage of the whole queue; red on a failure until the window is looked at; nothing when done), and a conversion or batch that finishes while the window is not in front shows a Windows toast ("setup.exe is converted", "12 files written to Converted\setup", buttons Open folder and Show; none when Windows says not to disturb: a full-screen program, a presentation, notifications off for CodeBreaker; where the toast cannot be made, a balloon). `app --screenshot` gained `--state recent|batch|preview|dragout`. New cross-platform modules `app/source_preview`, `app/recent`, `app/batch_queue`, `app/notify` and `app/window_convert`, and 40 unit tests.
+- The window opens with a welcome: "Welcome to CodeBreaker" fades in on the empty window, stays a moment, fades out, and the page fades in (about two seconds; a click or a key goes straight on; not when the window is opened on a file or Windows' "Animation effects" is off; `app --screenshot --state welcome`). The Convert page is now one card the page's whole width: Program (with the Language drop-down in its header) until a conversion is done, then the Program card fades out and the Source card fades in in its place: the finished file, where its source is, Open folder, Copy path and Convert another file (which fades back to Program).
+- A character stream behind a running conversion: what CodeBreaker is producing at that moment is typed out one character at a time in the drop area, like an old home computer printing a listing, with a blinking block cursor: the file's first bytes as hex while it is identified, then the text of each source file as it is written (the assembly, the C, the translated code), then the names of the files moved into the output folder. It is real output, not decoration; it fades toward the top and behind the progress, so the file name, bar, stage and Cancel stay clear; it types faster when it falls behind, so it keeps up with the work; it runs only while a conversion is working (about 30 frames a second, the window's own timer) and stands still when Windows' "Animation effects" is off. `convert::Progress::lines` and `Reporter::preview` carry it; outputs are unchanged.
+- The window and `codebreaker convert` translate source code to another language. A "Language" drop-down in the Source card (above Output; Original by default, remembered per user) lists every language the translator knows; those it cannot write for the chosen file are disabled with their reason ("Python output is not supported yet", "C# to Java is not supported yet", "needs the .NET SDK ..."). Drop or browse a C# or Python source file (the picker and the hint take source files now), choose C++17 (or C# for the round trip), and the run goes Identifying, Opening, **Translating** (functions written of the total), **Checking** (the translation is built and run beside the original, and what both print is compared), Writing. A run is Done only when both programs agree; otherwise it fails (or says the program cannot be translated yet) and nothing is kept. `codebreaker convert FILE [--to LANG] [--out DIR] [--languages]`: `--to` accepts ids and names (`cpp17`, `C++17`, `c#`), lists the choices when it does not know the name, and refuses an unsupported target before any work; `--languages` lists what the translator can write for FILE. Alt+Down or F4 opens the list from the keyboard, arrows choose, Esc closes; light and dark. `app --screenshot` gained `--state language` (list open) and `--state translating`.
+- Every command is usable from the window. A 64 px navigation rail (Convert, Tools, Settings) and two new pages, in the approved design (state/work/ui-mockup/win11-tools.html): **Tools** lists the 76 commands of the table in seven groups under plain-word titles (`pe-source` is "Windows program", `ne-source` "Windows 3.x program", `info` "What is this file?", `judge-cs-cpp` "C# to C++"), with a search over title, command name and description, and a form built from each command's argument spec (`app/tools_catalog.inc`: file and folder fields with Browse, text, free words, drop-downs for choices, switches, lists; the spec is derived from the usage line where that is clear and written by hand where it is loose); Run (Stop while it runs) starts `codebreaker <command> <args>` as a child of the same program through `core/process`, streams its output into a monospace pane, follows the percentages it prints on a thin bar (a moving bar when it prints none) and ends exactly that child on Stop; a run continues while Convert is shown and the rail's Tools item shows a dot. **Settings** edits settings.json (paths with Browse, switches, text) and the theme (System, Light, Dark). `app` and `mcp` are the only commands left out (the window itself; a server that needs an assistant on its pipe). Text boxes are drawn and edited by the window (caret, paste, Backspace, Delete, arrows). `app --screenshot` gained `--state tools` and `--state settings`; the CLI, `help` and every command case are unchanged. New unit tests cover the catalog (every command has a title, group and description or is named as left out), the spec and usage parsers, search, form validation and the command line a form builds, running and stopping a child, the settings rows, and the layout of the rail and both pages.
+- A faster gate: `tools\gate.cmd` runs 12 jobs at a time (`CB_GATE_JOBS` changes it), the unit tests in 24 shards balanced by how long each test took last time (`cb_tests --weights`, `--times`, `--area a,b`), and `cb_exe_gate --changed` (opt-in) runs only the cases and tests whose code changed since the last passing run, by a record of each file's content.
+- Faster builds: each unity unit of native/cb is chosen by a hash of the source's path, not its place in the list, so adding or removing a file rebuilds only its own unit (a one-file edit rebuilds in about 24 s). The build and gate scripts no longer print "'vswhere.exe' is not recognized".
+- The translator's capability API (`translate/capability.hpp`, docs/TRANSLATOR_DESIGN.md): ask for the targets of a file, a language or a decompiled program, derived from the tables of front ends, back ends and wired paths; `translate/translate_file.hpp` runs a path with the judge's steps and reports progress. The judges take an `Observer`. The command cases `convert-to-cpp17`, `convert-python-to-cpp17`, `convert-to-unsupported`, `convert-to-unknown`, `convert-source-as-original`, `convert-languages` and `convert-program-to-java` (the first two and the `--to` ones skip themselves where the .NET SDK, Python or a C++ compiler is not set up: `@needs=translator-cs|translator-py`), 12 unit tests, and the screenshot gate covers the two new states.
+
+### Changed
+- A condensed command line: nine verbs that pick their steps from the input, in place of 78 commands for single actions. `convert FILE` (any program to source; `--to LANG`, `--asm`, `--check`), `inspect FILE`, `extract FILE [OUT]` (`--list`), `build FOLDER`, `check FILE` (`--bytes`), `compare A B`, `corpus` (run, progress, scoreboard, place, coverage, reach, list), `lookup NAME` and `xbox` (xex, edit, crypto, config, match); `settings`, `cache` (now also `--tidy` and `--migrate`), `regress`, `serve`, `mcp` and `app` stay. A verb tells the kind of its input with the same detection `convert` uses (a file's format, a folder's contents, a word such as `?foo@@YAXH@Z`) and runs the matching step; a flag or a short word picks one when an input could mean several. Every older command name keeps working as a hidden alias with the same output (`decompile`, `pe-source`, `names`, `sweep`, ...); `codebreaker --help` lists only the verbs, `codebreaker VERB --help` says what a verb picks and ends with its old names. The window's Tools page groups by the verbs (Convert, Inspect, Extract, Build, Check, Compare, Collection, Look up, Xbox 360, Maintenance), with the same plain-word titles; the MCP `commands` and `command_help` tools list the verbs too, and every old MCP tool name works. New unit tests (`app/verbs_test.cpp`) cover that every old name resolves to a verb, that `help` lists exactly the verbs, and each verb's routing.
+
+## 2.0.0 — 2026-11-18
+
+### Added
+- The Windows 11 app, and the conversion pipeline behind it. `codebreaker` with no command is now a native window (the old terminal interface is gone): drag a program onto it or press Browse (Ctrl+O), watch real progress, open the finished source folder. Plain Win32 with Direct2D and DirectWrite (no WinUI, .NET, Qt or web view; MSVC, clang-cl and MinGW GCC all build it): the Mica backdrop on Windows 11 (a solid colour elsewhere), the system accent colour and light or dark theme followed live, per-monitor DPI, snap layouts and the system menu on its own title bar, drag-and-drop with a highlighted drop area, Tab / Enter / Space / Esc, and a Fluent InfoBar for a file CodeBreaker cannot convert ("This looks like a PNG image") or a run that failed. From a terminal it starts a detached copy of itself and returns the prompt; from Explorer it hides its console. `codebreaker app --screenshot OUT.png [--state idle|working|done|unsupported|failed] [--theme light|dark] [--size WxH] [--scale N]` draws the real window to a PNG. `native/cb/app/convert` is the platform-neutral pipeline (no operating-system API): Idle, Identifying, [Unpacking], Opening, Disassembling, [Decompiling], Writing, then Done, Unsupported, Failed or Cancelled; stages shown depend on the file (Unpacking for discs, disk images and cabinets, Decompiling where the source is C), each with a weight and real counts (functions decompiled of the total, files written of the total), staged so a failed or cancelled run leaves nothing and an existing folder is never written into (`Converted/name`, `name_2` ...). Routes: Windows 32-bit x86, 16-bit, drivers and DOS programs (assembly source and C), every console lane's cartridges and executables (assembly source), containers of those. New command `codebreaker convert FILE [--out DIR]` prints the stages and percentages (exit 3 for a file it cannot convert). `Decompiler::set_progress` reports functions finished. 6 command cases, 20 unit tests, and a screenshot step in `tools\gate.cmd`.
+- Names, phase 2 (roadmap track 7): `codebreaker names MODULE --measure` hides the names a module itself gives (exports, ordinal table, debug symbols) from the naming rules and scores what they say against them (recall, precision, exact and related matches, per rule; `--rules basic` is the phase 1 baseline), and a new rule, `function-forward` (a function that only passes its arguments on to one named function is `<Target>_thunk`, 70%, for review), grows as names are accepted. A rule built and measured first, `<Import>_wrapper`, was wrong in 62 of 64 cases on the Win95 exports and was dropped. Nothing the judge reads changes. See docs/NAMING.md section 5.
+- The universal translator, phase 2 (roadmap track 4): the C# front end and the C++17 back end now carry iterators (`yield return` / `yield break`, as a stackful coroutine in `cs::Coroutine`), async/await (`Task`, `Task<T>`, `Task.Delay/Yield/Run/WhenAll/FromResult`, `async Task Main`, on a scheduler with a virtual clock), switch statements over patterns and `when` guards, `var` patterns, query expressions with `let`, `join`, `group by` and several `from` (the compiler's anonymous types become generated classes), and nullable arithmetic (lifted operators, unary minus, `+=`, `??` chains, `.Value` throwing `InvalidOperationException`, `GetValueOrDefault(d)`). LINQ in csrt.hpp is now lazy as .NET's is (generators and endless sources work). New L2 nodes `YieldReturn`, `YieldBreak`, `Await`; the C# back end writes them too (a second back end out of the same L2: the features round-trip to equivalent C#). `codebreaker judge-cs-cpp` on the 23 programs: all agree with g++, clang and MSVC. Fixed: `(a || b) && c` was written without its parentheses. The Python front end lowers generator functions too (`yield` to `YieldReturn`, a `py::generate` coroutine in the C++17 output), and the new `codebreaker judge-py-cpp` judges Python modules against CPython: its corpus agrees on g++, clang and MSVC. See docs/TRANSLATOR_DESIGN.md, "Phase 2 as built".
+- Xbox 360 recompiled titles, round 4: `recompile-project` translates every PowerPC module a title ships (Terraria's `HostLoader.dll`, `RuntimeHost.xex`, `NetCFUserMode.dll`; Left 4 Dead 2's 21 engine DLLs; Forza 4's `XMediaFacade` and `SpeechFacade`) with its own configuration and symbol suffix and links it; `XexLoadImage` loads a module by name, binds its imports to other modules' exports and runs its entry. Exports are function roots of the recompiler, and an executable section counts as code. Also the 10-bit front buffer, `k_16_16_FLOAT` textures, `NtSignalAndWaitForSingleObjectEx`, exports found by ordinal name, named kernel objects opened by name (Top Spin 2 runs: 1 to 6000 frames), the XNA game-services event, an end to the relaunch loop of a title that cannot start, and the GPU harness (`CB_SHADER_TEST`) with Texture3D volumes and the new formats.
+- Xbox 360 recompiled titles, round 5: shaders compile with the DirectX Shader Compiler (the Windows SDK's `dxcompiler.dll` and `dxil.dll`, copied next to every title's program; about three times faster than FXC, bit-exact on the GPU harness) and on worker threads by default, so the "stalls" of Catherine, Small Arms and Monopoly Plus are gone; Left 4 Dead 2 (the engine DLLs load and the intro movie plays) and Forza Motorsport 4 (its intro video plays) run, helped by render target `8_8_8_8_GAMMA`, the 10-bit front buffer through the display's piecewise-linear gamma ramp, `k_8_8_8_8_AS_16_16_16_16` textures, XEX import-name tables with stray bytes in their padding, reads past the end of a file, `NtQueryInformationFile` classes 26 and 27, `NtPulseEvent`, `RtlDowncaseUnicodeChar` and the thread-name exception; the whole 54-entry table is measured again (46 of 51 recompilable titles run the 120-second check) and Heavy Weapon's missing object is traced to a WMA Pro channel-transform frame (docs/RECOMPILE_STATUS.md)
+- Xbox 360 recompiled titles, round 5: shaders compile with the DirectX Shader Compiler (the Windows SDK's `dxcompiler.dll` and `dxil.dll`, copied next to every title's program; about three times faster than FXC, bit-exact on the GPU harness) and on worker threads by default, so the "stalls" of Catherine, Small Arms and Monopoly Plus are gone; Left 4 Dead 2 (the engine DLLs load and the intro movie plays) and Forza Motorsport 4 (its intro video plays) run, helped by render target `8_8_8_8_GAMMA`, the 10-bit front buffer through the display's piecewise-linear gamma ramp, `k_8_8_8_8_AS_16_16_16_16` textures, XEX import-name tables with stray bytes in their padding, reads past the end of a file, `NtQueryInformationFile` classes 26 and 27, `NtPulseEvent`, `RtlDowncaseUnicodeChar` and the thread-name exception; the whole 54-entry table is measured again (46 of 51 recompilable titles run the 120-second check) and Heavy Weapon's missing object is traced to a WMA Pro channel-transform frame (docs/RECOMPILE_STATUS.md)
+- The PlayStation 4, PlayStation 5 and Xbox One / Series lanes (x86-64, roadmap track 9): `info` and `reach` take an x86-64 ELF a payload SDK or OpenOrbis links (a PlayStation program is one that names the system's libraries; the console is told by the file name, since a payload does not say), OpenOrbis's fake SELF `eboot.bin` (read back into the ELF it holds; imports by NID, named by hashing a list of well-known function names), and the PE32+ of a dev-mode UWP app in its `.appx` / `.msix` / `.msixbundle` package (zip64 included) or loose. A `.pkg`, a PS5 SELF, a retail-typed SELF and an encrypted `.xvc` / `.msixvc` / `.eappx` are recognised and refused. There is no second x86 core: the decoder is Capstone's 64-bit mode, the runner Unicorn's x86-64 engine and the assembler NASM; the new `source/x64_writer` writes a whole file as one NASM source (a section per run with `vstart`, `[rel label]` for rip-relative operands, `mov_`-style macros for the register moves NASM encodes the other way, strings and `times` runs as data, the rest found out in rounds) and rebuilds it byte for byte. Functions come from the entry, symbols, initialisers, relocation pointers and an exception directory; imports are `got_<name>` / `__imp_<name>` slots and a PLT stub is named for its import (`call puts`). `reach --judge` runs each function on Unicorn with relocations applied and each import a stub that logs `name(args)`, `syscall` logged by FreeBSD name. Real open-source homebrew, all rebuilt identical and verified: OpenOrbis's hello_world and graphics (GPL-3.0; the ELF and the eboot.bin made by its own create-fself), ps5-payload-dev's ftpsrv, klogsrv and elfldr (GPL-3.0; PS4 and PS5 builds), and Moonlight UWP's x64 package (GPL-3.0; the 3.2 MB app executable, 8,771 functions, and one of its DLLs). Details and numbers in docs/TESTED_SOFTWARE.md and docs/LANES.md.
+- The Nintendo Switch lane and the AArch64 core (roadmap track 9): `info` and `reach` take a homebrew `.nro` (header, segments, MOD0, the dynamic R_AARCH64_RELATIVE relocations, the asset section kept as data), a `.nso` (LZ4 segments inflated: the rebuilt file is the decompressed program) and the AArch64 ELF devkitA64 links; an NSP, XCI or NCA is recognised and refused. The A64 core is CodeBreaker's own: one table of about 1,000 rows (`decompile/a64`, with `a64_table` and `a64_simd`) that the decoder, the text and the assembler (`build/a64_asm`, GNU as syntax with `:lo12:`, `.incbin`) read, so every decodable word assembles back to itself (60 million random words in the test, and about 98% agreement with Capstone's text), covering the integer groups, every load and store form (pairs, exclusive, ordered), branches, system instructions, scalar floating point and the common Advanced SIMD forms. The interpreter (`emulate/a64`, `a64_simd`) runs them with flags, models the Horizon kernel (SVCs logged by name, IPC commands and `sm:` service names decoded, the homebrew loader ABI) and stops, with its reason, at what it cannot run. `source/switch_writer` writes GNU as source (address pairs as `adrp x0, D_x` / `:lo12:`, relocated words as labels, the relocation table, the header and MOD0 field by field) that rebuilds a NRO byte for byte; `codebreaker reach --judge` verifies all 956, 2,357 and 14,580 functions of ftpd-classic, ftpd and NX-Shell (docs/TESTED_SOFTWARE.md). Left: SVE/SME, the crypto extensions, LSE atomics, half-precision arithmetic (and `fcvtn` / `fcvtl` of half precision).
+- The Neo Geo Pocket lane and the Toshiba TLCS-900/H core (roadmap track 9): `info` and `reach` take a `.ngp` / `.ngc` / `.npc` cartridge. The TLCS-900/H is one table (`decompile/tlcs900`: the first byte picks register, source-memory, destination-memory or single-byte rows, the second byte the operation; registers of every bank and part, all addressing modes) read by the disassembler, the assembler (`build/tlcs900_asm`, over `build/byte_asm`, whose new `converge` option sizes an absolute address by its value) and the interpreter (`emulate/tlcs900`: flags, register banks, mul / div, block moves; `swi` and the BIOS vector table are stubs logged by number). The writer (`source/ngp_writer`) writes the whole cartridge with the interrupt handlers a program stores into the BIOS vector table as functions and hardware registers by name; the K2GE register names follow NgpCraft's reference. ASTEROIDS (MIT) rebuilds identical and 60 functions verify.
+- The PlayStation 3 lane (Cell PPU, roadmap track 9): `info` and `reach` take a PSL1GHT ELF (ELF64 big-endian PowerPC) or an unencrypted SELF (an encrypted one is recognised and refused); the program is written back as GNU as source (function descriptors found in the data, imports named from PSL1GHT's published NIDs, `sc` annotated with the lv2 system call) and rebuilt byte for byte, and `reach --judge` runs each function in the PowerPC interpreter the Xbox 360 and GameCube lanes share. `decompile/ppc` gained the 64-bit rows (LD, STD, the rotates, DIVD, MULLD, EXTSW, CNTLZD ...) behind a `wide` flag, so the GameCube, Wii and Wii U decoding is unchanged. No open-source PS3 homebrew with plain segments was found, so the lane is proved on ELF files the tests build
+- The PlayStation Vita lane (Cortex-A9, ARMv7-A, roadmap track 9): `info` and `reach` take an unencrypted SELF (a `.vpk`'s `eboot.bin`, zlib-compressed segments inflated; an encrypted one is recognised and refused) or its ELF; the program is written back as GNU as Thumb source (imports named from VitaSDK's NID database, `bl sceCtrlPeekBufferPositive`) and rebuilt byte for byte, and `reach --judge` runs each function in the ARM interpreter (now with Thumb-2's branches, IT, CBZ, the common 32-bit integer instructions and the VFP). The 32-bit Thumb-2 instructions without an assembler encoding are written as `.word` with the disassembler's text as a comment
+- The Nintendo 3DS lane (ARM11, roadmap track 9): `info` and `reach` take a homebrew `.3dsx` (header, relocation tables, segments) or the ARM ELF devkitARM links it from; the file is written back as GNU as source (pointer words as their target's label, kernel calls named: `@ svcSendSyncRequest`) and rebuilt byte for byte, and `reach --judge` runs each function in CodeBreaker's ARM interpreter (now with ARMv6K and the VFP) over the process's memory. Encrypted `.cia` / `.3ds` are recognised and refused. The ARM core gained `decompile/arm_ext`, a table of ARMv6 and VFP instructions read both ways
+- The Vectrex lane and the Motorola 6809 core (roadmap track 9): `info` and `reach` take a `.vec` / `.bin` / `.gam` cartridge (the `g GCE` header read field by field, the program at the byte after it). The 6809 is a table, assembler (`build/m6809_asm`, with ORG, FCB, FDB, FCC, FILL, RMB and EQU) and interpreter of its own: every opcode of the three pages round-trips (disassembled text assembles to the same bytes, indexed forms and indirect ones included) and the interpreter runs them all (flags, MUL, DAA, EXG/TFR, PSH/PUL, every indexed mode). The program comes back as 6809 source with the BIOS routines (Wait_Recal, Moveto_d, Draw_VLc ...) and the VIA 6522 registers by name; the lane runs functions over the Vectrex's memory with the system ROM as stubs whose entries are logged. 4 open-source cartridges rebuild identical (docs/TESTED_SOFTWARE.md).
+- The Virtual Boy lane and the NEC V810 core, and the Intellivision lane and the CP1610 core (roadmap track 9): `info` and `reach` take a `.vb` cartridge (header, vector slots, reset slot) and an Intellicart `.rom` / raw `.int` (segments, CRC-16, the header at $5000). The V810 is a table, assembler (`build/v810_asm`) and interpreter of its own: every bit pattern that decodes round-trips through the assembler, the interpreter runs all of it (flags, the 64-bit multiply, floating point, the bit-string instructions). The CP1610 likewise (10-bit decles, SDBD, every addressing mode; `build/cp1610_asm` writes the .rom with its CRCs). Programs come back as source with the VIP / VSU / hardware registers, and the STIC / PSG registers, by name; the lanes run functions over each machine's memory with every device access logged. 4 VUEngine demos (522 functions) and Space Versus (54) rebuild identical and verify (docs/TESTED_SOFTWARE.md).
+- The Odyssey 2 lane (Intel 8048) and the Channel F lane (Fairchild F8), roadmap track 9: `info` and `reach` take a `.o2` cartridge (at $0400) and a `.chf` (or a `.bin` starting $55 $2B, at $0800). Each core is a table, assembler and interpreter of its own, every opcode round-tripping (`decompile/i8048`, `decompile/f8`, `emulate/i8048`, `emulate/f8`), over a shared directive layer (`build/byte_asm`: ORG, DB, DW, FILL, EQU, labels). The programs come back as source and rebuild identical; the lanes run functions with every port, data-space and BIOS access logged. Verified on hand-made cartridges only: no open-source homebrew was found for either.
+- The Philips CD-i lane (68070, the 68000 core): `info` and `reach` take a disc image (`.iso` / `.bin` / `.cdi`, 2048-byte sectors, found by the Disc Label) or a CD-RTOS module file; the executable modules (OS-9/68000: header parity checked) come back as Motorola-syntax source with the header field by field, `TRAP #0` + call word written as the system call's name (F_Exit, I_Write ...), and a disc is rebuilt with the modules put back. The lane runs functions in the 68000 interpreter with every system call stubbed and logged. The filesystem (path table, directories) is not read.
+- Four more console lanes (roadmap track 9): the Atari 5200 (6502: `info` and `reach` take a `.a52` or a raw `.bin` of 4, 8, 16 or 32 KB ending at $BFFF with the start address in its last two bytes; GTIA, ANTIC and POKEY registers named and logged, the BIOS window stubbed; dasm source), the Atari Jaguar (68000: `.j64` / `.jag` / `.rom` cartridges at $800000 and COFF executables `.cof` / `.abs`, Tom's and Jerry's registers named and logged, the GPU and DSP code kept as data; Motorola-syntax source), the Bandai WonderSwan and WonderSwan Color (NEC V30MZ: `.ws` / `.wsc`, the footer with the reset far jump, the I/O ports named and logged, run on Unicorn's 16-bit x86; NASM source found out in rounds against NASM) and the 3DO (ARM60, big-endian: an Opera disc `.iso`'s LaunchMe, or a bare AIF; the ARM interpreter gained `Bus::set_big_endian`; GNU as source, Madam and Clio registers named, the operating-system SWIs logged). `platforms::Id` gained `Atari5200`, `ThreeDo`, `Jaguar` and `WonderSwan`.
+- The Sega Dreamcast lane (SuperH SH-4, roadmap track 9): `info` and `reach` take a Dreamcast disc: a GD-ROM dump's `.gdi` (the track files beside it; IP.BIN is in the last data track, whose volume is numbered from the start of the disc), a DiscJuggler `.cdi` (the boot track is found by its content: IP.BIN's ID at a sector start with an ISO 9660 volume 16 sectors on, in 2048, 2336 or 2352-byte sectors), or a plain `.iso` / raw `.bin`. IP.BIN's header is read field by field (hardware ID, maker, device information, areas, peripherals, product number, version, release date, boot file, software maker, title), the file it names (1ST_READ.BIN) is found and loaded at $8C010000 right behind IP.BIN's 32 KB, and a scrambled 1ST_READ.BIN (homebrew on a CD-R) is detected by what the scramble does to delay slots, descrambled, and scrambled again in the disc the lane rebuilds. The SH-4 is a variant of the SH-2 core (`decompile/sh2`, `build/sh_asm`, `emulate/sh2` + `emulate/sh4`): little-endian words, the FPU (single and double operations by FPSCR.PR, pair moves by SZ, FIPR, FTRV, FSCA, FSRRA, FMAC, FLOAT/FTRC, FCNVSD/FCNVDS, FSCHG, FRCHG), SHAD/SHLD, PREF/OCBI/OCBP/OCBWB/MOVCA.L/LDTLB, SSR/SPC/SGR/DBR and the banked registers, and every decodable word assembles back to itself. The interpreter runs register banks (SR.RB), RTE through SPC/SSR, SR.FD, the store queues (PREF flushes to the address QACR gives), and holds the P4 area's registers (cache, MMU, bus controller, DMAC, timers, serial ports) as logged state; the machine model (`engine/machine_dreamcast`) names and logs the Holly's system, Maple, G1/GD-ROM, G2 and PowerVR registers, the AICA and the tile accelerator's FIFOs, and stubs the BIOS's system calls (each entry logged). The disc comes back as GNU as source (IP.BIN's header field by field, physical addresses with the cache bits written `label + 0x80000000`, registers by name, little-endian data) that the lane's own assembler builds back byte for byte.
+- The GameCube, Wii and Wii U lanes (PowerPC 750: Gekko, Broadway, Espresso): `info` and `reach` take a GameCube or Wii DOL (`.dol`), a PowerPC ELF (`.elf`) and a Wii U RPX / RPL (`.rpx`, `.rpl`; the compressed sections are inflated and the file laid out again), and tell the consoles apart by what the program touches (MEM2 and the Hollywood registers mean the Wii). The program comes back as GNU as source (the header field by field, each section at its load address, functions found by calls, prologues and pointers, an ELF's symbol names, hardware registers by name, `name@ha` / `name@l`) that CodeBreaker's own assembler builds back into the same file, byte for byte, and its functions are judged in the Xbox 360's PowerPC interpreter extended with Gekko's paired singles, the quantization registers and logged hardware registers. `decompile/ppc` is a table of every 750 instruction read both ways. Eleven open-source programs rebuild identical (docs/TESTED_SOFTWARE.md).
+- `codebreaker` builds on Linux (roadmap track 8, phase 2): the service, the MCP server and the QEMU monitor client use `core/socket.hpp` (which gained send timeouts and `timed_out()`); the service's job processes and its detached launch use `core/process.hpp` (`Capture::ToFile(path, append)`, `ProcessSpec::terminal` for the Python terminal interface, `Process::pid()`, `start_detached`); the Xbox crypto takes random bytes, AES/DES/3DES and RSA keys and signatures from `core/crypto.hpp` (CNG on Windows, OpenSSL's libcrypto elsewhere); the allocator stays a Windows-only link-time choice. Windows behaviour is unchanged. The Linux test run (Capstone 5 and Unicorn 2.1.4 built from source, the L2 library built for Linux): 6,572 tests pass, 5 fail, no crash; tests of Windows tools mark themselves `CB_WINDOWS_ONLY`, `testing::rooted()` replaces drive paths, and `CB_CHECK_EQ` keeps the temporaries of both sides alive while it compares. docs/LINUX.md has the state.
+- The Sega 32X and Sega Saturn lanes (SuperH SH-2, the first SuperH lanes): `info` and `reach` take a 32X cartridge (`.32x`; the Genesis ROM with the add-on's header at $3C0: the SH-2 program's ROM offset and length, the master and slave start addresses and vector bases) and a Saturn disc (`.iso` 2048-byte sectors, raw `.bin` 2352-byte sectors, or the `.cue` sheet naming one; IP.BIN's header, its four area-code entries and initial program, and the first program the root directory names, at the load address the header gives). The SH-2 is a decoder/disassembler table, a GNU as assembler (`build/sh_asm`: `.long` and `.word` big-endian, `.align n` as 2^n) and an interpreter of its own (`decompile/sh2`, `emulate/sh2`: every SH-1 and SH-2 instruction, delay slots, MAC.W/MAC.L with saturation, DIV0S/DIV0U/DIV1, the multiplies, the divide unit on the chip, a bus of RAM regions and logged devices). The programs come back as GNU as source: a PC-relative `mov.l @(disp,pc),rn` is followed to its constant, which is named (`K_<address>`, written by what it holds: a label of the program, a register of the machine such as `MARS_SYS_COMM0` or `SCU_IST`, a variable in RAM, a number), functions called only through a pointer are found from those constants and from the bytes that follow another function's end, and the header and the vector tables are written field by field. A 32X cartridge is two sources, the SH-2 program (`<stem>.sh2.s`) and the 68000 side (`<stem>.asm`, the Genesis writer's), and the lane runs each side in its own interpreter; a Saturn disc's system area and first program are one source with an `.org` per part. The genesis lane no longer takes a 32X cartridge. Registered through `engine/machine_sh2` (`register_sh2_lanes`), as the Nintendo DS and Neo Geo lanes are. The 32X cartridges and the Saturn disc images of open-source homebrew rebuild identical and are judged (docs/TESTED_SOFTWARE.md). Not done: Dreamcast (SH-4: the FPU, pair moves, FTRV/FIPR; `.cdi`/`.gdi`, 1ST_READ.BIN) is the next session's.
+- The PlayStation 2 and PSP lanes (MIPS R5900 and Allegrex, roadmap track 9): `info` and `reach` take a PlayStation 2 Emotion Engine `.elf` (or an `.iso` whose SYSTEM.CNF BOOT2 program is one) and an unencrypted PSP program (`.elf`, `.prx`, `EBOOT.PBP`; an encrypted `~PSP` module is recorded as not handled). The MIPS decoder and assembler gained the R5900 (128-bit LQ/SQ, the multimedia instructions, the second multiplier, the EE FPU, VU0 moves and macro mode's first function group) and the Allegrex (CLZ MAX MADD EXT INS SEB WSBH ROTR, the VFPU's loads, stores and main arithmetic). The ELF is written whole as GNU as source (headers, sections, symbols, a PRX's relocations and a PBP's other files as data) and rebuilt byte for byte; PSP imports are named by NID from pspsdk's published lists. Functions run in one little-endian interpreter over each console's memory map with the hardware registers named and logged and the EE kernel's calls / the PSP's imports logged. Rebuild identical on open-source homebrew: three PlayStation 2 ELFs, nine PSP modules and three EBOOT.PBPs (docs/TESTED_SOFTWARE.md).
+- The Nintendo 64 lane (MIPS R4300i): `info` and `reach` take a `.z64`, `.v64` or `.n64` ROM (the three byte orders read as one; the 64-byte header field by field, the boot code IPL3 as data with its CIC chip named, the header's checksums recomputed from the program and compared, the program at the entry point the boot code copies it to); the program comes back as GNU as source (every function, branch likely, doubleword and FPU instructions, hardware registers by name: MI_INTR_MASK, VI_ORIGIN, PI_STATUS ...) that CodeBreaker's own big-endian MIPS assembler builds back into the same ROM, byte for byte, in the byte order the file had, and its functions are judged in CodeBreaker's own R4300i interpreter (64-bit registers, the TLB, the FPU with its rounding modes and MIPS's NaNs, RDRAM, the cartridge with PI DMA, the RCP's registers logged; the RSP and the RDP are not run). The MIPS decoder, assembler and data directives take an R4300 variant, and the PlayStation's behaviour is as it was. 79 open-source N64 programs rebuild identical (docs/TESTED_SOFTWARE.md).
+- The TurboGrafx-16 / PC Engine lane (HuC6280): `info` and `reach` take a `.pce` / `.tg16` HuCard (8 KB banks, with or without a 512-byte copier header). The HuC6280 is a table, assembler and interpreter of its own on the 65C02 core (the Rockwell bit instructions, the block transfers TII TDD TIN TIA TAI, TAM / TMA, ST0 ST1 ST2, SET, SAX SAY SXY, CSL / CSH, TST, BSR, and page zero and the stack at $2000 / $2100). The program comes back as ca65 source (`.setcpu "HuC6280"`) and an `ld65` configuration, one segment per bank: code is what flow reaches from the five vectors, with the eight mapping registers followed through `LDA #n; TAM #mask` so a jump into a page lands in the bank it is mapped to, the VDC / VCE / PSG / timer / joypad / interrupt registers carry their hardware names, zero-page operands are `zp_20`, and an instruction that would not assemble back into its bytes is written as data. CodeBreaker's own assembler builds it back into the same card, byte for byte, and each function is run beside the original's in the HuC6280 over the console's memory (MPR mapping, RAM, chips logged by register name, the VDC register ST0 selected shown) when the source is edited.
+- The Super Nintendo lane (65C816): `info` and `reach` take a `.sfc` / `.smc` cartridge (a 512-byte copier header is stripped and kept; LoROM or HiROM found from the internal header at $7FC0 / $FFC0 by its checksum pair, map mode, title and vectors). The 65C816 is a table, assembler and interpreter of its own (all 256 opcodes; the accumulator and index registers 8 or 16 bits wide by REP / SEP / XCE; direct page, data and program banks, long, stack-relative and block-move forms; decimal ADC / SBC). The program comes back as ca65 source (`.p816`, `.a8` / `.a16` / `.i8` / `.i16` before an immediate whose width changes, the internal header field by field, PPU / APU-port / WRAM-port / CPU / DMA registers by name) and an `ld65` configuration, one segment per bank; the register widths and emulation mode are followed through the code from the reset vector, so each instruction is decoded at the length the path to it leaves. CodeBreaker's own assembler rebuilds the cartridge byte for byte, and each function is run beside the original's in the 65C816 over the console's memory (LoROM / HiROM map, 128 KB of RAM, the chips logged by name, DMA run and HDMA logged) in the widths it starts in. The SPC700 sound program stays data.
+- The 65xx assembler (`build/m6502_asm`) understands the 65C816's `.a8` / `.a16` / `.i8` / `.i16` and takes the encoder's branches that are not two bytes (the HuC6280's BBRn / BBSn, the 65C816's BRL and PER); the 6502 interpreter can move page zero and the stack (the HuC6280's are at $2000 / $2100).
+- The Nintendo DS lane (ARM946E-S + ARM7TDMI): `info` and `reach` take a `.nds` ROM; both programs come back in one GNU as source (`.cpu arm946e-s` and `.cpu arm7tdmi` parts, ARM and Thumb state, literal pools under labels, hardware registers by libnds name), with the header field by field, the file name table, the file allocation table (a `.word file_N, file_N_end` pair per file, the files named from the FNT), the overlay tables and the banner (icon and UTF-16 titles) as data, and CodeBreaker's own assembler builds it back into the same ROM, byte for byte. The ARM decoder, assembler and interpreter gained the ARMv5TE additions behind an `Arch` parameter (BLX in both states, CLZ, QADD/QSUB/QDADD/QDSUB, SMLAxy and the other 16-bit multiplies, LDRD/STRD, PLD, BKPT, MCR/MRC; `.cpu` in the assembler picks the set), with the Game Boy Advance behaviour unchanged. The interpreter has the DS memory maps for each processor (main RAM, TCMs, shared and ARM7 WRAM, I/O, video memory) and coprocessor 15; functions are judged in the interpreter of their own processor. Open-source DS homebrew rebuilds identical (docs/TESTED_SOFTWARE.md).
+- The Neo Geo and Sega CD lanes (68000): `info` and `reach` take a Neo Geo P-ROM (plain, with its words swapped, or a `.neo` container; two halves can be joined) and a Sega CD / Mega-CD disc image (`.iso` 2048-byte or raw `.bin` 2352-byte sectors; a Genesis probe no longer takes a disc for a cartridge). A Neo Geo program comes back as Motorola-syntax source: the vector table, the header at $100 field by field, the four callbacks the BIOS calls (`user`, `player_start`, `demo_end`, `coin_sound`), the security code, the vertical blank and raster handlers, the LSPC / system ports, the BIOS's calls (`SYSTEM_IO`, `FIX_CLEAR` ...) and variables by name, the second megabyte at the bank window; a `.neo` container's Z80 sound program (and a raw `.m1`) comes back as Z80 source beside it. A Sega CD disc's 32 KB system area comes back as one source holding the boot header, the main CPU's security code and IP (at $FF0000) and the sub CPU's SP (at $6000, entries from its jump table), the gate array and the CD BIOS's calls (`CDBIOS` ...) by name. CodeBreaker's own 68000 assembler builds each back byte for byte, and the functions are judged in the 68000 interpreter over each machine's memory map: the Neo Geo's work and palette RAM, system ports and memory card logged, the LSPC's video RAM modelled, the BIOS stubbed with each call logged; the Sega CD main CPU's Genesis map with the gate array and word RAM, the sub CPU's PRG-RAM, word RAM, PCM and gate array with each CD BIOS call logged. Open-source Neo Geo and Sega CD homebrew rebuilds identical (docs/TESTED_SOFTWARE.md). Not done: the Neo Geo's S / C / V ROMs, the Z80 sound program is not judged, code reached only through function pointers is not followed, Sega CD files after the system area (the programs the IP loads) are not read.
+- The ColecoVision, SG-1000 / SC-3000 and Amstrad CPC lanes (Z80): `info` and `reach` take a ColecoVision `.col` cartridge (or a `.rom`/`.bin` with the `$AA55` header), an SG-1000 / SC-3000 `.sg` / `.sc` cartridge and an Amstrad CPC `.dsk` (standard and extended CPCEMU images: the AMSDOS directory is read and the best binary taken), `.sna` snapshot or AMSDOS `.bin`. Each program comes back as sjasmplus / pasmo source (WLA-DX for the SG-1000) with the machine's names (ColecoVision BIOS entry points, VDP and sound ports; the CPC firmware jumpblock) that CodeBreaker's own Z80 assembler builds back byte for byte, and its functions are judged in CodeBreaker's own Z80 with the machine's memory map: the firmware stubbed with each call logged by name, RAM where the machine has it, ports logged (the CPC's with all 16 bits), and no Sega mapper on an SG-1000. Open-source homebrew rebuilds identical (docs/TESTED_SOFTWARE.md).
+- The Atari 2600 and Atari 7800 lanes (6502 family): `info` and `reach` take a raw 2600 cartridge (`.a26`; a bare `.bin` only if its reset code is plausible) of 2, 4, 8, 16 or 32 KB with the usual F8 / F6 / F4 bank switching, and a 7800 `.a78` (header versions 1 to 4; linear ROMs of 4 to 48 KB and SuperGame banks; the Activision, absolute, banked-RAM, POKEY and YM2151 boards and the 7800's 2600 mode are not modelled). The 6502 table, assembler (`dasm` syntax: `ORG` / `RORG` per bank, `.w` for an absolute zero-page form) and interpreter are shared with the NES lane; the interpreter's bus gained address masks (the 6507's 13 address lines), quiet RAM ranges and write-only ranges. Each program comes back as dasm source with the hardware's own names (TIA, RIOT, MARIA: `WSYNC`, `COLUBK`, `INTIM`, `BACKGRND`, `CTRL` ...; a TIA address is named by whether it is read or written) that CodeBreaker's own dasm-syntax assembler builds back byte for byte (the 7800's 128-byte header included), and its functions are judged in a model of each machine: the 2600's 128 bytes of RAM with the stack in its mirror, TIA and RIOT registers logged, bank switches logged as accesses; the 7800's 4 KB of RAM with its zero-page and stack windows, TIA, MARIA and RIOT logged, the SuperGame bank select logged. Open-source 2600 homebrew rebuilds identical (docs/TESTED_SOFTWARE.md); a 7800 jump from the fixed bank into a switchable bank is not followed (which bank is selected is a run-time fact), so SuperGame banks are mostly data.
+- The Atari Lynx lane (65SC02): `info` and `reach` take a `.lnx` cartridge or a BS93 `.o` object (the homebrew loader format). The 65SC02 is a decoder table, assembler and interpreter of its own (BRA, STZ, TRB/TSB, PHX/PHY/PLX/PLY, INC A / DEC A, `(zp)` and `JMP (abs,X)`; BRK clears D; the indirect JMP does not wrap). A cartridge's boot ROM is modelled as "the loaded image": its encrypted first stage is decrypted (the published public key) and the loaders it starts are run, the ROM's shift routine and the cartridge register RCART0 played, to find which stretches of the cartridge are copied to which RAM, and where the loaders jump; those are the program, the rest of the file (the 64-byte header, the encrypted bytes, the directory, padding) is data. The program comes back as ca65 source with an `ld65` configuration, Suzy's and Mikey's registers by name (`SPRGO`, `DISPCTL`, `GREEN0` ...), that CodeBreaker's own assembler builds back into the same file byte for byte, and its functions are judged in the 65SC02 over the Lynx's memory (every Suzy / Mikey access logged). Open-source BLL demos and cartridges rebuild identical (docs/TESTED_SOFTWARE.md). Not modelled: the boot ROM itself (a loader that ends in it, such as loader.lnx, comes back as data), headerless `.lyx` files and the second cartridge bank.
+- The Game Boy Advance lane (ARM7TDMI): `info` and `reach` take a `.gba` cartridge; the program comes back as GNU as source (`.syntax unified`, `.arm` and `.thumb` where the processor changes state, literal pools under labels, the header field by field, hardware registers by libgba name) that CodeBreaker's own ARM/Thumb assembler builds back into the same ROM, byte for byte, and its functions are judged in CodeBreaker's own ARM7TDMI interpreter (both states, banked registers, the console's memory map, the BIOS calls logged). Open-source GBA test ROMs and homebrew rebuild identical (docs/TESTED_SOFTWARE.md).
+- The PlayStation lane (MIPS R3000A): `info` and `reach` take a PS-X EXE; the program comes back as GNU as source (every function, the
+  header field by field, strings, tables and hardware registers by name) that CodeBreaker's own MIPS assembler builds back into the
+  same executable, byte for byte, and its functions are judged in CodeBreaker's own R3000A interpreter (delay slots, the BIOS calls,
+  the GTE's registers and its commands that need no division). 58 open-source PS1 programs rebuild identical (docs/TESTED_SOFTWARE.md).
+
+### Fixed
+- A fresh clone builds and passes the gate: `tools\build_native.cmd` builds every engine the program calls (the
+  decompiler, XEX and NASM included); tests that need copyrighted or out-of-repo inputs find them in
+  `binaries/test-inputs/` or in checkouts beside this one, and are skipped where those are absent.
+- `dos-build` and `driver-build` write a link script that names the program relative to its folder, so a build
+  leaves the source folder the same on every machine.
+- `tidy-state` knows the `origin`, `oss` and `setup` folders as CodeBreaker's own.
+
+### Changed
+- CodeBreaker has no Python at all. Removed: the terminal interface (`codebreaker/ui`, the `ui` command, its Python launcher in `codebreaker_main.cpp`), its tests (`tests/test_ui.py`, `test_ui_thin.py`, `ui_seed.py`), `requirements.txt`, `pyproject.toml`, the Python-only `tools/check_imports.py`, `tidy.py`, `prune.py` and `make_api_table.py` (the table it generated stays in `data/symbols`), and the "UI tests (python, Textual)" section of `tools\gate.cmd`. `codebreaker.exe` carries its own icon and version information (`native/cb/app/codebreaker.rc`) and is per-monitor DPI aware.
+- A platform lane is one plug-in (roadmap track 6): its registration object (`register_lane({...})` in the lane's own `engine/machine_<name>.cpp`: name, platform
+  descriptor, probe, machine spec, the `info` text, the extensions `reach` takes) is named once in `engine/lane_list.cpp`, and the places that listed lanes by hand -- the
+  platform enum and its probes, `reach`'s probes and extensions, `info`'s detection blocks, the lane kit's chains and name lists, the tests' counts and name lists --
+  iterate the registry instead. All 45 console and home-computer lanes moved; `codebreaker info` and `reach` say what they said. `docs/LANES.md` section 5 is the new
+  checklist. A lane written against the old enum (`Id::<Name>`, `Probes::is_<name>`, a `case` in `Registry::recognises`) uses `MachineSpec::name` and `register_lane` instead.
+- Console-lane source writers are much faster (roadmap track 5): the ARM, MIPS and 68000 assemblers no longer copy the whole label table for every forward reference (PSP DOSBox EBOOT.PBP 185 s -> 3.4 s, 3DS Universal-Updater 102 s -> 3.2 s, Wii U SuDokuL 528 s -> 5.5 s), the Switch writer's search for uncalled functions no longer re-walks found code (NX-Shell 44 s -> 10 s), and `CB_PROFILE=1` times the 3DS, Switch and MIPS writers' stages. Rebuilt files and `reach --judge` tables are byte-identical; numbers in docs/SPEED.md.
+- CodeBreaker builds with any modern compiler on Windows: MSVC 2022 and 2026, Clang (clang-cl) and GCC (MinGW-w64).
+  Compiler flags are chosen per compiler, Windows libraries are linked by name, MSVC-only intrinsics and CRT calls
+  have portable forms, and CI builds and tests with all three compilers.
+- Builds need no Python: the engines take Capstone's and Unicorn's headers from `native/third_party/include`.
+- Python-era design notes moved to `docs/history/`; the current docs give `codebreaker <command>` and the native
+  source paths.
+
+## 1.0.0 — 2026-11-14
+
+The first official release: CodeBreaker as one native C++20 program.
+
+- Every command (75) runs in `codebreaker.exe`; the only Python left is the terminal interface (`codebreaker ui`).
+- Lanes: 32- and 16-bit Windows (C, or assembly where it was written in assembly), VxD drivers and DOS programs
+  (whole-file assembly, rebuilt byte for byte), Xbox 360 (C per function, or whole titles recompiled to C++), XNA
+  (C#, content, HLSL), Java (C++03), NES / Master System / Game Gear / Game Boy / Genesis / ZX Spectrum / MSX
+  (assembly source), and the universal translator (Java, Python, C# to C / C++17 / C++03).
+- Proven: `tools\gate.cmd` (5,450 unit tests, 155 command cases, the interface's tests); `codebreaker regress`
+  all15 2/2, setup 2/2, install 2/2 (Windows 95 to the desktop on 22 rebuilt modules), slow (Minecraft Xbox 360
+  Edition recompiled and run headless).
+- Release package `CodeBreaker-1.0.0-win64.zip`: the program, its engines and data, no tests.

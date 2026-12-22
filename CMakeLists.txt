@@ -39,7 +39,7 @@ add_subdirectory(Sdk/CodeBreaker)
 add_subdirectory(Shells/CodeBreaker)
 
 # The old CodeBreaker src/, moved here as it was (docs/MIGRATION.md, stage 1): its components, and the build that makes
-# them (Migration/Build.cmake, written by Migration/Migrate.py). Off until the move builds whole.
+# them (Migration/Build.cmake).
 option(CB_MIGRATED "Build the components migrated from CodeBreaker's src/ (all of CodeBreaker's code: on)" ON)
 if(CB_MIGRATED AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Migration/Components.cmake")
   include(Migration/Components.cmake)

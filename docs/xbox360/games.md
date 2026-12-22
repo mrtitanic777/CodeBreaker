@@ -52,10 +52,10 @@ unpacks the volume's files into the project's `assets/` once.
   - `--build` and `--check` compile four files at a time.
   - `Build-<name>.bat`, run by hand, uses the variable `CB_BUILD_JOBS` when it is set.
 - **The runtime.** It runs the translated program: the kernel and system services, the graphics chip on Direct3D 12, audio, input
-  and files. It is `src/xbox360/runtime`, in the repository and the download, and `--build` and `--check` build against it.
+  and files. It is `Subsystems/Xbox360/src/xbox360/runtime`, in the repository and the download, and `--build` and `--check` build against it.
   - The setting `xbox360_runtime` can name another runtime (the folder with `x360.cmake`).
   - If that folder is wrong, a title is still converted, and `--build` and `--check` say what is missing.
-  - The runtime's own README (`src/xbox360/runtime/README.md`) lists its switches.
+  - The runtime's own README (`Subsystems/Xbox360/src/xbox360/runtime/README.md`) lists its switches.
 - **For the instruction tests only:** PowerPC binutils that know VMX128 (the setting `ppc_binutils`; default
   `toolchains/powerpc-binutils`).
 
@@ -145,7 +145,7 @@ translated and the analysis told it what it could not find alone. The p-code tra
 Three checks, from the smallest to the whole game.
 
 - **Xenia's PowerPC instruction tests** (inputs and the results measured on the console, in
-  `src/recompile/ppc_tests`) run through the one translator. Each test is assembled with the PowerPC binutils, translated, built
+  `Subsystems/Recompile/src/ppc_tests`) run through the one translator. Each test is assembled with the PowerPC binutils, translated, built
   and run.
   - CodeBreaker's own tests sit beside them (`ppc_tests/own`: divides, `frsqrte`, `rldimi`, the Dashboard's VMX code).
   - On 2026-11-28: 162 test files, 0 mismatches through XenonRecomp and through the p-code translator (5,087 instructions
@@ -346,7 +346,7 @@ Most stops over the five rounds were the runtime's (kernel behaviour, graphics f
 - Building a large title is slow: a 40-minute build was seen for the largest, and Happy Wars took 15 minutes after the empty-entry
   fix. The first run of a title compiles its shaders; later runs read the shader cache.
 - The runtime's own gaps (some graphics formats, audio decoding for a few titles) decide how far some titles go. They are the
-  runtime's to fix (`src/xbox360/runtime`).
+  runtime's to fix (`Subsystems/Xbox360/src/xbox360/runtime`).
 - The numbers above are those of 2026-11-18 and were not measured again. Function counts are not listed: they change with
   every discovery fix (Minecraft: 43,128 in the latest run).
 

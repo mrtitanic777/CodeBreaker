@@ -36,25 +36,25 @@ The table names the one engine for each job, where it lives, and what is not yet
 
 | Job | The engine | Where | Not yet one |
 |---|---|---|---|
-| Decompile a native program | The decompiler core, a fork of Ghidra's C++ decompiler ([Decompiler core](decompiler-fork.md)) | `src/decompile/engine` | Started as `decompiler.exe`, see below |
-| Disassemble x86, PowerPC, ARM, Thumb, AArch64 | The SLEIGH reader behind the Capstone API, printing and numbering as Capstone 5 does | `src/decompile/engine/capstone_x86.cc`, `capstone_ppc.cc`, `capstone_arm.cc`, `capstone_a64.cc`, `src/core/capstone_api.cpp` | |
-| Decompile Java bytecode | Fernflower ported to C++ | `src/java/decompiler` | Its writer still prints Java text (item 4) |
-| Decompile .NET | ILSpy ported to C++ | `src/dotnet/decompiler` ([.NET decompiler](dotnet.md)) | Its C# writer is the one C# back end |
-| The tree of the translator | `translate::ir`, with L2 as its JSON form | `src/translate/ir.hpp` | None: the old second tree (the Python-valued one) is deleted. `cb_l2` is now the library that holds `translate::ir` and the C and C++17 back ends |
-| C back end | `translate/backends/c` on `translate::ir` | `src/translate/backends/c` | `c_java` is still a separate pair back end |
-| C++17 back end | `translate/backends/cpp17_tree` | `src/translate/backends/cpp17_tree` | `cpp03`, `csharp_cpp17` are separate |
-| C# back end | ILSpy's builders and writer | `src/dotnet/decompiler/csharp` | None: the old writer is deleted |
-| Emulate | The p-code emulator on SLEIGH descriptions | `src/decompile/engine/pcode_emulator.cc`, `src/emulate/cpu` | None: every listed core runs on it. The adapters carry what SLEIGH lacks (the SH-4's FPU and banks, the RSP's vector unit, DMA and COP0) |
-| Assemble, any processor | SLEIGH's assembler plus a dialect layer | `sleigh_assembler.cc`, `src/source/dialect.cpp`, `config/dialects` | x86 is x86asm; `source/a64_asm` and `build/mips_asm` stay as directive layers |
-| Assemble x86 | x86asm (NASM 3.02 with a MASM mode) | `src/build/x86asm` | OpenWatcom's `wasm` is still started |
-| Write a console's source | `source/console_writer` and one description per platform | `config/platforms/<name>.json` | Four machines keep a descriptor in `src/platforms` |
-| Compile C for x86 | x86cc: OpenWatcom's `wcc` and `wcc386`, in the program | `src/build/x86cc` | x64 stays with MSVC |
-| Link x86 | x86link: OpenWatcom's `wlink`, in the program | `src/build/x86link` | None |
-| Run DOS tools and programs | The DOS executive, in the program | `src/exact/emu/dosexec` | None: DOSBox-X is gone |
-| Recompile Xbox 360 | The p-code translator | `src/recompile` | `xenon-recompile` writes side by side, a translator per thread; the Dashboard is to be timed again. See [Xbox 360 recompiler](../xbox360/recompiler.md) |
+| Decompile a native program | The decompiler core, a fork of Ghidra's C++ decompiler ([Decompiler core](decompiler-fork.md)) | `Subsystems/Decompiler/src/decompile/engine` | Started as `decompiler.exe`, see below |
+| Disassemble x86, PowerPC, ARM, Thumb, AArch64 | The SLEIGH reader behind the Capstone API, printing and numbering as Capstone 5 does | `Subsystems/Decompiler/src/decompile/engine/capstone_x86.cc`, `capstone_ppc.cc`, `capstone_arm.cc`, `capstone_a64.cc`, `Kernel/Runtime/src/capstone_api.cpp` | |
+| Decompile Java bytecode | Fernflower ported to C++ | `Subsystems/Java/src/decompiler` | Its writer still prints Java text (item 4) |
+| Decompile .NET | ILSpy ported to C++ | `Subsystems/DotNet/src/decompiler` ([.NET decompiler](dotnet.md)) | Its C# writer is the one C# back end |
+| The tree of the translator | `translate::ir`, with L2 as its JSON form | `Subsystems/Language.L2/include/l2/ir.hpp` | None: the old second tree (the Python-valued one) is deleted. `cb_l2` is now the library that holds `translate::ir` and the C and C++17 back ends |
+| C back end | `translate/backends/c` on `translate::ir` | `Subsystems/Language.L2/src/backends/c` | `c_java` is still a separate pair back end |
+| C++17 back end | `translate/backends/cpp17_tree` | `Subsystems/Language.L2/src/backends/cpp17_tree` | `cpp03`, `csharp_cpp17` are separate |
+| C# back end | ILSpy's builders and writer | `Subsystems/DotNet/src/decompiler/csharp` | None: the old writer is deleted |
+| Emulate | The p-code emulator on SLEIGH descriptions | `Subsystems/Decompiler/src/decompile/engine/pcode_emulator.cc`, `Subsystems/Emulator/src/cpu` | None: every listed core runs on it. The adapters carry what SLEIGH lacks (the SH-4's FPU and banks, the RSP's vector unit, DMA and COP0) |
+| Assemble, any processor | SLEIGH's assembler plus a dialect layer | `sleigh_assembler.cc`, `Subsystems/Source/src/dialect.cpp`, `config/dialects` | x86 is x86asm; `source/a64_asm` and `build/mips_asm` stay as directive layers |
+| Assemble x86 | x86asm (NASM 3.02 with a MASM mode) | `Subsystems/Toolchain/src/x86asm` | OpenWatcom's `wasm` is still started |
+| Write a console's source | `source/console_writer` and one description per platform | `config/platforms/<name>.json` | Four machines keep a descriptor in `Drivers/Formats.Platforms` |
+| Compile C for x86 | x86cc: OpenWatcom's `wcc` and `wcc386`, in the program | `Subsystems/Build/src/build/x86cc` | x64 stays with MSVC |
+| Link x86 | x86link: OpenWatcom's `wlink`, in the program | `Subsystems/Build/src/build/x86link` | None |
+| Run DOS tools and programs | The DOS executive, in the program | `Subsystems/Verify.Exact/src/exact/emu/dosexec` | None: DOSBox-X is gone |
+| Recompile Xbox 360 | The p-code translator | `Subsystems/Recompile` | `xenon-recompile` writes side by side, a translator per thread; the Dashboard is to be timed again. See [Xbox 360 recompiler](../xbox360/recompiler.md) |
 
 The front doors follow the same rule. `codebreaker disassemble`, `assemble`, `compile`, `link` and `decompile` each pick the
-engine behind them by what the input is, never by a different command (`src/app/role_commands.cpp`).
+engine behind them by what the input is, never by a different command (`Shells/CodeBreaker.App/src/app/role_commands.cpp`).
 
 ## Built-in engines
 
@@ -101,13 +101,13 @@ mistakes, which CodeBreaker does not copy:
 - A far indirect `call`/`jmp` is `lcall`/`ljmp`.
 - A `cmp` predicate's pseudo-op has its own id.
 
-The goldens that recorded these were updated: the analysis of seven 16-bit modules (`src/analyze/testdata`), the early-C and
-MSC 6 models (`src/invert/testdata`), the CMPP listings (`src/exact/habits/testdata`), and the writers' counts and NE golden. With
+The goldens that recorded these were updated: the analysis of seven 16-bit modules (`Subsystems/Analysis/tests/testdata`), the early-C and
+MSC 6 models (`Subsystems/Invert/tests/testdata`), the CMPP listings (`Subsystems/Verify.Exact/tests/habits/testdata`), and the writers' counts and NE golden. With
 `cbw` and `cwd` read right, the NE and DOS writers write fewer instructions as bytes (LZEXPAND 98 to 85, DRVSPACE 132 to 128).
 PowerPC, ARM, Thumb and AArch64 were read beside Capstone 5.0.7 the same way (2026-12-17). Of the instructions both read, the text
 was the same for:
 - PowerPC: 99.995% of 462,091 in a GameCube program, 99.99% or more in three more GameCube and Wii programs, all 3,579 in the Xbox
-  360 slice of `src/recompile/testdata`, and 99.98% of 500,000 random 32-bit and 64-bit words.
+  360 slice of `Subsystems/Recompile/tests/testdata`, and 99.98% of 500,000 random 32-bit and 64-bit words.
 - ARM and Thumb: 100% of the jsmolka GBA test ROMs (2,167 ARM, 1,754 Thumb) and of 100,000 random words each.
 - AArch64: 100% of two Switch programs (2.15 million instructions) and of 100,000 random words.
 
@@ -124,7 +124,7 @@ Ids and groups were the same for all of those. What is left differs on purpose:
   reads them only in modes of their own).
 
 The tables (`capstone_x86_*.inc`, `capstone_ppc_tables.inc`, `capstone_arm_tables.inc`, `capstone_a64_*.inc`) were generated
-once from Capstone 5.0.7's source, under its BSD licence (`src/third_party/bin/capstone-LICENSE.txt`). An instruction read once is kept by its bytes (per thread, a few thousand), so a module's many repeated instructions
+once from Capstone 5.0.7's source, under its BSD licence (`ThirdParty/Bundled/bin/capstone-LICENSE.txt`). An instruction read once is kept by its bytes (per thread, a few thousand), so a module's many repeated instructions
 are read only once.
 
 `codebreaker java decompile <version>` gave 6,545 of 6,551 source files of six versions as the original tool writes them. In the other six,
@@ -243,10 +243,10 @@ Nothing uses it by default.
 Done 2026-11-28. Every console is written by `source/console_writer` from `config/platforms/<name>.json`. There are 46
 descriptions today, on seven shapes (z80-block, banked, cart6502, segmented, vectored, flat, executable).
 
-The 42 per-console writers and 40 descriptors are deleted (8,835 fewer lines in `src/source`, `src/platforms` and
+The 42 per-console writers and 40 descriptors are deleted (8,835 fewer lines in `Subsystems/Source`, `Drivers/Formats.Platforms` and
 `config/platforms`), with the written source byte-identical on the tests, goldens and homebrew samples.
 
-WonderSwan, PS4, PS5 and Xbox One keep a `src/platforms` descriptor for what a description cannot say yet (a Capstone decoder and
+WonderSwan, PS4, PS5 and Xbox One keep a `Drivers/Formats.Platforms` descriptor for what a description cannot say yet (a Capstone decoder and
 a calling convention).
 
 ### Items 8 to 16

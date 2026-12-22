@@ -65,7 +65,8 @@ Learn how to use CodeBreaker.
 
 | Page | What it covers |
 |---|---|
-| [Architecture](design/architecture.md) | How all the parts fit together |
+| [The system design](DESIGN.md) | The layers: platform, kernel, drivers, subsystems, SDK and shells |
+| [Architecture](design/architecture.md) | The path a binary takes, and how results are kept and judged |
 | [Engines](design/engines.md) | The engine used for each job |
 | [Decompiler](design/decompiler.md) | How compiled code becomes readable source |
 | [Decompiler core](design/decompiler-fork.md) | Where its core came from, and what CodeBreaker has changed |
@@ -88,6 +89,9 @@ Learn how to use CodeBreaker.
 | [What isn't in the repository](development/not-in-repo.md) | Optional tools and files, and where results go |
 | [Making a release](development/releasing.md) | Testing, packaging and publishing |
 | [Roadmap](development/roadmap.md) | What's next, and what's still missing |
+| [Fast x86 decoder](design/sleigh-compiled.md) | The design of the generated instruction decoder (not built yet) |
+| [Disassembler against Capstone](disassembler-vs-capstone.md) | How the two compare, measured |
+| [The move from `src/`](MIGRATION.md) | Where the first repository's code went |
 | [History](history.md) | How CodeBreaker got here, and where to find older records |
 
 ## Keeping the docs useful
@@ -96,5 +100,5 @@ Learn how to use CodeBreaker.
 - Check each command, setting and path against the code. Date results that may change, and be honest about limits.
 - Give each subject **one** page. Link to that page instead of repeating it.
 - If you move a page or heading, update its links and any code comments that mention it.
-- Don't edit the SDK reference. Change the comments in `include/cb`, then run `tools\sdk\reference.cmd`.
+- Don't edit the SDK reference. Change the comments in `include/cb`, then run the test `sdk.reference.is_current` with `CB_SDK_REFERENCE_UPDATE=1`.
 - Add every new program you test to [Tested software](guides/tested-software.md).

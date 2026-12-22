@@ -76,7 +76,7 @@
 {"WT_DATA_ROOT", P, W, "A last-resort folder of corpus files, tried after CB_CORPUS_ROOT and the sibling corpus folder (an older name, still read)"},
 {"CB_APP_SETTINGS", P, W, "The settings file of the Windows app (default: the one in the state folder)"},
 {"CB_TOOLS_FILE", P, W, "A tool catalog file to use instead of config/tools.json"},
-{"CB_LANGUAGES_DIR", P, W, "The folder of processor descriptions (default: the checkout's src/decompile/engine/languages)"},
+{"CB_LANGUAGES_DIR", P, W, "The folder of processor descriptions (default: the checkout's Subsystems/Decompiler/src/decompile/engine/languages)"},
 {"CB_DECOMPILER_BIN", P, W, "The folder holding the decompiler engine's programs (default: the build folder)"},
 {"CB_THIRD_PARTY_BIN", P, W, "A folder of third-party DLLs to look in first (capstone, unicorn, zstd, ...)"},
 {"CB_KNOWLEDGE_DB", P, W, "The knowledge database file (default: in the state folder)"},
@@ -110,7 +110,7 @@
 {"CB_WCC_CAPTURE", P, W, "Folder where a copy of every Watcom compiler input is kept, for whoever studies a compile"},
 {"CB_RESEARCH", P, W, "The folder of Microsoft compiler research material (tests that need it)", "tests"},
 {"CB_INVERT_CHECKOUT", P, W, "The checkout the real-corpus invert proof reads its configuration from", "tests"},
-{"CB_BUILD_JOBS", N, S, "How many compile jobs a build runs at once: a recompiled title's build (set by CodeBreaker), and tools/build_linux.sh (default 8)"},
+{"CB_BUILD_JOBS", N, S, "How many compile jobs a build runs at once: a recompiled title's build (set by CodeBreaker), and Tools/Scripts/src/build_linux.sh (default 8)"},
 {"XEDK", P, W, "The Xbox 360 SDK folder (read when a game's SDK headers are needed)"},
 
 // ===== speed, and the game runtime (its rows carry their own effect) =====================================================

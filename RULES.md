@@ -1,8 +1,8 @@
 # The rules of CodeBreakerV2
 
 CodeBreakerV2 is CodeBreaker rebuilt as an NT-like system: a platform layer, a kernel (`Core.dll`), drivers,
-subsystems, an SDK library and shells. The old `src/` holds 6,949 source files in 32 folders, 19 of them over
-200 KB, with folders that overlap in meaning: too big to index, search or build upon. These rules keep CodeBreakerV2
+subsystems, an SDK library and shells. The first repository's `src/` held 6,949 source files in 32 folders, 19 of them over
+200 KB, with folders that overlapped in meaning: too big to index, search or build upon. These rules keep CodeBreakerV2
 from becoming that again. Every rule is checked by a tool; `Tools/RuleCheck/` checks them on every build,
 and a build with a violation fails.
 
@@ -18,15 +18,15 @@ the ones it prints.
 CodeBreakerV2/
   Kernel/Platform/        Platform.dll       the HAL: the only code that knows the operating system
   Kernel/Core/            Core.dll           the kernel: object manager, handles, the namespace
-  Drivers/<Name>/         Formats.PE.dll ... format drivers (one binary format each)
-  Subsystems/<Name>/      Decompiler.x86.dll, Language.Java.dll ...
+  Drivers/<Name>/         Formats.Windows.dll ... format drivers (one family of formats each)
+  Subsystems/<Name>/      Decompiler, Language.L2, Emulator ...
   Sdk/CodeBreaker/        CodeBreaker.lib    the SDK library programs link against
   Shells/CodeBreaker/     CodeBreaker.exe    the command-line shell
   Tools/<Name>/           build-time programs (RuleCheck)
   ThirdParty/<name>/      other people's code, unmodified
   CMake/                  the build's shared CMake functions
-  docs/                   the design, the migration plan and their drawings
-  Migration/              the script that moves the old src/ in, and its map
+  docs/                   the documentation, its drawings and the record of the move
+  Migration/              the build of the code moved from the old src/, its map, and Measure.py (tests in shards)
   config/ tests/ samples/ the old CodeBreaker's data, which keep their names (the moved code reads them)
   work/                   the moved code's scratch folder (its tests and runs write there): never committed
   Tools/                  RuleCheck, plus the old checkout's scripts and baselines (tools/sdk ...), which the moved code reads by name
@@ -183,7 +183,7 @@ dead or untested); one role per component is enforced by rule 1 and review.
 ## 13. Builds
 
 - CMake, one target per component, each buildable alone (`cmake --build <dir> --target Core.dll`).
-- Output goes to `build/`, never the shared `build/`.
+- Output goes to `build/<compiler>/`, never into the source folders.
 - Two configurations: `Release`, and `Checked` (optimized, with assertions and `CB_CHECKED=1`).
 - Builds with MSVC and with clang and GCC.
 - Platform-specific code lives only in `Platform`.
@@ -196,9 +196,9 @@ checks the rest: `Build.cmd` builds each compiler and configuration.
 
 ## Migrated components
 
-The old CodeBreaker `src/` (about 2 million lines) is reused, not rewritten. A script in `Migration/` copies each
-old `src/<folder>` into a component as `<Group>/<Name>/src/<folder>/...`, keeping every relative path, so its
-`#include "core/fs.hpp"`-style includes keep working. The component is a static library, marked in its
+The old CodeBreaker `src/` (about 2 million lines) is reused, not rewritten. Each old
+`src/<folder>` became one or more components (`Migration/Map.json`), and its `#include "core/fs.hpp"`-style includes
+keep working. The component is a static library, marked in its
 `component.json`:
 
 ```json

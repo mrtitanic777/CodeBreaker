@@ -1,4 +1,4 @@
-// Written for stage 2 (Migration/Denest.py): where each folder of the old src/ is now. Included by core/testing.cpp
+// Written for stage 2: where each folder of the old src/ is now. Included by core/testing.cpp
 // inside cb::testing. data_path names a test's file by its path under the old src/ ("decompile/testdata/x.bin"):
 // that is now <Component>/tests/... (test data), <Component>/src/... (code and its data), <Component>/include/<area>/...
 // (headers) or <Component>/src/<area>/... (an engine kept whole). With two areas in one component, src/ and tests/

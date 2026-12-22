@@ -44,7 +44,7 @@
   "result": {
    "content": [
     {
-     "text": "Error executing tool read_file: C:/Windows/notepad.exe is outside the folders this reads: C:\\Users\\mrtit\\Documents\\GitHub\\CodeBreaker\\Converted, C:\\Users\\mrtit\\Documents\\GitHub\\CodeBreaker\\state, C:\\Users\\mrtit\\Documents\\GitHub\\CodeBreaker, C:\\Users\\mrtit\\Documents\\GitHub\\Windows95",
+     "text": "Error executing tool read_file: C:/Windows/notepad.exe is outside the folders this reads: C:\\Users\\build\\Documents\\GitHub\\CodeBreaker\\Converted, C:\\Users\\build\\Documents\\GitHub\\CodeBreaker\\state, C:\\Users\\build\\Documents\\GitHub\\CodeBreaker, C:\\Users\\build\\Documents\\GitHub\\Windows95",
      "type": "text"
     }
    ],
@@ -408,7 +408,7 @@
   "result": {
    "content": [
     {
-     "text": "Error executing tool hex_dump: no module 'no-such-module.dll': not a file, not in the corpus (C:\\Users\\mrtit\\Documents\\GitHub\\Windows95\\design\\corpus\\files), not in the store",
+     "text": "Error executing tool hex_dump: no module 'no-such-module.dll': not a file, not in the corpus (C:\\Users\\build\\Documents\\GitHub\\Windows95\\design\\corpus\\files), not in the store",
      "type": "text"
     }
    ],

@@ -1,4 +1,4 @@
-# Written by Migration/Migrate.py: the migrated components (Map.json).
+# The migrated components (Map.json).
 add_subdirectory(Kernel/Runtime)
 add_subdirectory(Kernel/Core.Base)
 add_subdirectory(Kernel/Core.Knowledge)

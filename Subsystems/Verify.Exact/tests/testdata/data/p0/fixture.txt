@@ -1,11 +1,11 @@
-src	C:/Users/mrtit/Documents/GitHub/Microsoft-Assemblers-Compilers/research/msc-3.0/recon/p0/src
+src	C:/Users/build/Documents/GitHub/Microsoft-Assemblers-Compilers/research/msc-3.0/recon/p0/src
 codeend	0
 ownend	15201
 switches	=-Oat
 tc_p	switches	-Oat
 tc_p	file_switches	MFLAGS
 order	after_next_function
-include	C:/Users/mrtit/Documents/GitHub/Microsoft-Assemblers-Compilers/research/msc-3.0/recon/include
+include	C:/Users/build/Documents/GitHub/Microsoft-Assemblers-Compilers/research/msc-3.0/recon/include
 header	getflags.h	h_getflags.h
 header	incl.h	h_incl.h
 header	keywords.h	h_keywords.h

@@ -21,7 +21,7 @@ cmake --install build --component sdk --prefix build\sdk        (after building 
 cmake -S samples -B build\samples -G Ninja -DCMAKE_PREFIX_PATH=%CD%\build\sdk
 cmake --build build\samples
 set PATH=%CD%\build\sdk\bin;%PATH%
-build\samples\HelloBinary\HelloBinary.exe src\formats\testdata\lz32.dll
+build\samples\HelloBinary\HelloBinary.exe <a program or DLL>
 ```
 
-`tools\sdk\samples.cmd` does all of it and compares each sample's output with `tests/sdk/golden` (the gate runs it).
+`Tools\Scripts\src\sdk\samples.cmd` (not ported to this layout yet) does all of it and compares each sample's output with `tests/sdk/golden` (the gate runs it).

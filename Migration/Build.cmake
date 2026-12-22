@@ -1,6 +1,5 @@
-# Migration/Build.cmake: written by Migration/Migrate.py from CodeBreaker's src/CMakeLists.txt. Do not edit: change the
-# script or its Map.json. It builds the migrated components as the old tree did (the same targets, flags, unity
-# batches and engines); a component leaves it when it meets the rules (docs/MIGRATION.md).
+# Migration/Build.cmake: builds the components moved from the first repository's src/ (docs/MIGRATION.md) as that tree did:
+# the same targets, flags, unity batches and engines. A component leaves it when it meets every rule (RULES.md).
 get_filename_component(CB_REPO "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 set(CB_ROOT "${CB_REPO}/Migration")
 set(CB_AREA_ROOTS
@@ -95,7 +94,7 @@ set(CB_AREA_ROOTS
   ${CB_REPO}/Sdk/CodeBreaker.Sdk/src
   ${CB_REPO}/Shells/CodeBreaker.App/src
 )
-# (stage 2, Migration/Denest.py) each area's code and tests: <Component>/src and /tests (src/<area> with two areas)
+# Each area's code and tests: <Component>/src and /tests (src/<area> with two areas)
 set(CB_SRC_core "${CB_REPO}/Kernel/Runtime/src")
 set(CB_TESTS_core "${CB_REPO}/Kernel/Runtime/tests")
 set(CB_ONE_AREA_Runtime "core")
@@ -111,7 +110,7 @@ set(CB_ONE_AREA_Core.Store "store")
 set(CB_SRC_jobs "${CB_REPO}/Kernel/Core.Jobs/src")
 set(CB_TESTS_jobs "${CB_REPO}/Kernel/Core.Jobs/tests")
 set(CB_ONE_AREA_Core.Jobs "jobs")
-set(CB_SRC_formats "${CB_REPO}/Drivers/Formats/src" "${CB_REPO}/Drivers/Formats.Windows/src" "${CB_REPO}/Drivers/Formats.Archives/src" "${CB_REPO}/Drivers/Formats.Xbox/src" "${CB_REPO}/Drivers/Formats.Consoles/src" "${CB_REPO}/Drivers/Formats.Media/src")   # (the engine, then a driver folder per family: Migration/SplitFormats.py)
+set(CB_SRC_formats "${CB_REPO}/Drivers/Formats/src" "${CB_REPO}/Drivers/Formats.Windows/src" "${CB_REPO}/Drivers/Formats.Archives/src" "${CB_REPO}/Drivers/Formats.Xbox/src" "${CB_REPO}/Drivers/Formats.Consoles/src" "${CB_REPO}/Drivers/Formats.Media/src")   # (the engine, then a driver folder per family)
 set(CB_TESTS_formats "${CB_REPO}/Drivers/Formats/tests" "${CB_REPO}/Drivers/Formats.Windows/tests" "${CB_REPO}/Drivers/Formats.Archives/tests" "${CB_REPO}/Drivers/Formats.Xbox/tests" "${CB_REPO}/Drivers/Formats.Consoles/tests" "${CB_REPO}/Drivers/Formats.Media/tests")
 set(CB_ONE_AREA_Formats "formats")
 set(CB_ONE_AREA_Formats.Windows "formats")
@@ -143,7 +142,7 @@ set(CB_ONE_AREA_Compare "compare")
 set(CB_SRC_coverage "${CB_REPO}/Subsystems/Verify.Coverage/src")
 set(CB_TESTS_coverage "${CB_REPO}/Subsystems/Verify.Coverage/tests")
 set(CB_ONE_AREA_Verify.Coverage "coverage")
-set(CB_SRC_decompile "${CB_REPO}/Subsystems/Decompiler/src" "${CB_REPO}/Subsystems/Decompiler.Arm/src" "${CB_REPO}/Subsystems/Decompiler.Mips/src" "${CB_REPO}/Subsystems/Decompiler.PowerPC/src" "${CB_REPO}/Subsystems/Decompiler.Retro/src")   # (and its driver folders: Migration/SplitArea.py)
+set(CB_SRC_decompile "${CB_REPO}/Subsystems/Decompiler/src" "${CB_REPO}/Subsystems/Decompiler.Arm/src" "${CB_REPO}/Subsystems/Decompiler.Mips/src" "${CB_REPO}/Subsystems/Decompiler.PowerPC/src" "${CB_REPO}/Subsystems/Decompiler.Retro/src")   # (and its driver folders)
 set(CB_TESTS_decompile "${CB_REPO}/Subsystems/Decompiler/tests" "${CB_REPO}/Subsystems/Decompiler.Arm/tests" "${CB_REPO}/Subsystems/Decompiler.Mips/tests" "${CB_REPO}/Subsystems/Decompiler.PowerPC/tests" "${CB_REPO}/Subsystems/Decompiler.Retro/tests")
 set(CB_ONE_AREA_Decompiler "decompile")
 set(CB_ONE_AREA_Decompiler.Arm "decompile")
@@ -156,7 +155,7 @@ set(CB_ONE_AREA_Emulator "emulate")
 set(CB_SRC_l2 "${CB_REPO}/Subsystems/Language.L2/src")
 set(CB_TESTS_l2 "${CB_REPO}/Subsystems/Language.L2/tests")
 set(CB_ONE_AREA_Language.L2 "l2")
-set(CB_SRC_translate "${CB_REPO}/Subsystems/Language/src" "${CB_REPO}/Subsystems/Language.Go/src" "${CB_REPO}/Subsystems/Language.Rust/src" "${CB_REPO}/Subsystems/Language.CSharp/src" "${CB_REPO}/Subsystems/Language.Python/src" "${CB_REPO}/Subsystems/Language.Java/src")   # (and its driver folders: Migration/SplitArea.py)
+set(CB_SRC_translate "${CB_REPO}/Subsystems/Language/src" "${CB_REPO}/Subsystems/Language.Go/src" "${CB_REPO}/Subsystems/Language.Rust/src" "${CB_REPO}/Subsystems/Language.CSharp/src" "${CB_REPO}/Subsystems/Language.Python/src" "${CB_REPO}/Subsystems/Language.Java/src")   # (and its driver folders)
 set(CB_TESTS_translate "${CB_REPO}/Subsystems/Language/tests" "${CB_REPO}/Subsystems/Language.Go/tests" "${CB_REPO}/Subsystems/Language.Rust/tests" "${CB_REPO}/Subsystems/Language.CSharp/tests" "${CB_REPO}/Subsystems/Language.Python/tests" "${CB_REPO}/Subsystems/Language.Java/tests")
 set(CB_ONE_AREA_Language "translate")
 set(CB_ONE_AREA_Language.Go "translate")
@@ -247,7 +246,7 @@ set(CB_AREA_xna "${CB_REPO}/Subsystems/Xna/src")
 #   cmake --build build
 #   build/cb_tests.exe
 #
-# The program is the `codebreaker` target of this tree; tools/build_codebreaker_exe.cmd builds it as build/codebreaker.exe.
+# The program is the `codebreaker` target of this tree, built as <build folder>/Migrated/bin/<config>/codebreaker.exe.
 
 
 include("${CB_ROOT}/build_lock.cmake")   # one build at a time in a build folder: two cut ninja's log short and the next rebuilds everything
@@ -834,7 +833,7 @@ if(NOT WIN32)
 endif()
 set_source_files_properties(${CB_REPO}/Kernel/Runtime/src/testing.cpp PROPERTIES COMPILE_DEFINITIONS CB_SOURCE_DIR="${CB_REPO}/src")
 
-# codebreaker: THE program (tools/build_codebreaker_exe.cmd installs it as build/codebreaker.exe, the path every tool
+# codebreaker: THE program (<build folder>/Migrated/bin/<config>/codebreaker.exe, the path every tool
 # uses). main is cb::app's command table; it hosts its own workers (app/host_hook.cpp); with no command it is the Windows app (app/window_*.cpp).
 if(WIN32)
   add_executable(codebreaker ${CB_REPO}/Shells/CodeBreaker.App/src/app/codebreaker_main.cpp ${CB_REPO}/Shells/CodeBreaker.App/src/app/allocator_main.cpp ${CB_REPO}/Shells/CodeBreaker.App/src/app/codebreaker.rc ${CB_MANIFEST})   # (the icon and version information are ${CB_REPO}/Shells/CodeBreaker.App/src/app/codebreaker.rc; the small-block allocator reserves address space with VirtualAlloc: Windows only, malloc elsewhere)
@@ -856,7 +855,7 @@ if(TARGET cb_tests)
   add_test(NAME cb_tests COMMAND cb_tests)
 endif()
 
-# cb_tests_<area>: one area's tests alone, built on request (tools\build_cb.cmd area <name>). A change to one area needs
+# cb_tests_<area>: one area's tests alone, built on request (Build.cmd msvc Release cb_tests_<name>). A change to one area needs
 # only that area's library, what it links, and its own tests -- not every area's tests (40% of a full build) nor the
 # tests of other areas. The merge check still builds and runs the whole cb_tests.
 get_property(CB_AREAS_FOR_AREA_TESTS GLOBAL PROPERTY CB_AREAS)

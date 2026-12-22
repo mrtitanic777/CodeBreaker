@@ -11,10 +11,10 @@ order with their state, and what is decided and what is still open.
 | Question | Answer |
 |---|---|
 | What works today | XEX, STFS and disc tools, shaders to HLSL, and a recompiler that turns a game into a C++ project |
-| What is the plan | One engine in `src/xbox360` behind `xbox360::Title`, with one command group, `codebreaker xbox` |
+| What is the plan | One engine in `Subsystems/Xbox360/src/xbox360` behind `xbox360::Title`, with one command group, `codebreaker xbox` |
 | How far along | Steps 1, 3 and 7 are done (2026-11-30), and step 6 (2026-12-06). Steps 2 and 4 are not, and step 5 is partly done |
 | What has been run | Minecraft and Up ran headless on the p-code translator on 2026-11-28 (6,600 frames each). Output changed on 2026-12-05 and 2026-12-06. No title and not the Dashboard has been run since |
-| What a game needs to run | CodeBreaker's own runtime, `src/xbox360/runtime`, which is in the repository and the download. The setting `xbox360_runtime` can name another runtime |
+| What a game needs to run | CodeBreaker's own runtime, `Subsystems/Xbox360/src/xbox360/runtime`, which is in the repository and the download. The setting `xbox360_runtime` can name another runtime |
 | The biggest open item | The owner building and running the Dashboard on the one recompiler, and the speed of `xenon-recompile` |
 
 **Jump to:** [What there is now](#what-there-is-now) · [The one design](#the-one-design) · [The steps](#the-steps) ·
@@ -35,15 +35,15 @@ the console's files to a program that runs on a PC:
 | Part | Where | Size | What it does |
 |---|---|---|---|
 | Executables (XEX) | See the note below the table | 6,900 lines | Reads, unpacks, converts, patches and signs |
-| Packages, discs, drives, images, UI, media | `src/formats/xbox` without `crypto` | 9,864 lines in 61 files | STFS, GoD, FATX, GDF, XUR, XZP, XPR, effects, Bink and more. Some also serve the original Xbox |
-| Console cryptography | `src/formats/xbox/crypto` | 9,007 lines in 74 files | Its own arithmetic and ciphers, beside the XEX engine's |
-| The recompiler | `src/recompile/*.cpp` and `*.hpp` | 10,918 lines in 38 files | Finds functions and switch tables, the p-code translator, the driver |
-| What stays of XenonRecomp | `src/xbox360/runtime/ppc_shared`, `src/third_party/simde`, `src/recompile/import_tables`, `src/recompile/ppc_tests` | | `ppc_context.h`, SIMDe, Xenia's export tables and the instruction tests (see below) |
-| Shaders | `src/decompile/xenos_hlsl*`, `xbox_effect*` | 2,238 lines in 6 files | Xenos microcode and effects to HLSL |
-| The runtime | `src/xbox360/runtime` | 277 files | What a converted game runs on: kernel, XAM, GPU, audio, input, system UI. Built into each game by `x360.cmake`. In the repository since 2026-12-04 |
-| The LIVE server | Not in CodeBreaker | | Only its client is (`src/xbox360/runtime/system/live`), and it is off unless a server is named |
+| Packages, discs, drives, images, UI, media | `Drivers/Formats.Xbox/src/xbox` without `crypto` | 9,864 lines in 61 files | STFS, GoD, FATX, GDF, XUR, XZP, XPR, effects, Bink and more. Some also serve the original Xbox |
+| Console cryptography | `Drivers/Formats.Xbox/src/xbox/crypto` | 9,007 lines in 74 files | Its own arithmetic and ciphers, beside the XEX engine's |
+| The recompiler | `Subsystems/Recompile/src/*.cpp` and `*.hpp` | 10,918 lines in 38 files | Finds functions and switch tables, the p-code translator, the driver |
+| What stays of XenonRecomp | `Subsystems/Xbox360/src/xbox360/runtime/ppc_shared`, `ThirdParty/Bundled/simde`, `Subsystems/Recompile/include/recompile/import_tables`, `Subsystems/Recompile/src/ppc_tests` | | `ppc_context.h`, SIMDe, Xenia's export tables and the instruction tests (see below) |
+| Shaders | `Subsystems/Decompiler.PowerPC/src/xenos_hlsl*`, `xbox_effect*` | 2,238 lines in 6 files | Xenos microcode and effects to HLSL |
+| The runtime | `Subsystems/Xbox360/src/xbox360/runtime` | 277 files | What a converted game runs on: kernel, XAM, GPU, audio, input, system UI. Built into each game by `x360.cmake`. In the repository since 2026-12-04 |
+| The LIVE server | Not in CodeBreaker | | Only its client is (`Subsystems/Xbox360/src/xbox360/runtime/system/live`), and it is off unless a server is named |
 
-The executables' code is `src/formats/xex` (a library of its own), `formats/xex.*`, `formats/xex_imports.*` and `build/xex_edit.*`.
+The executables' code is `Drivers/Formats/src/formats/xex` (a library of its own), `formats/xex.*`, `formats/xex_imports.*` and `build/xex_edit.*`.
 
 CodeBreaker's Xbox 360 support is its own: an independent project, not a fork or front end of XenonRecomp or ReXGlue, and not
 affiliated with or endorsed by either. The README's [Not XenonRecomp, not ReXGlue](../../README.md#not-xenonrecomp-not-rexglue)
@@ -54,7 +54,7 @@ rexglue (a second runtime and its code generator) and CodeBreaker's older per-in
 
 The fork of XenonRecomp (hedge-dev's, under the MIT licence), XenonAnalyse and binutils' PowerPC decoder were retired on
 2026-12-06 ([Recompiler](recompiler.md) says what moved where). The MIT notice stays beside `ppc_context.h` as
-`src/xbox360/runtime/ppc_shared/LICENSE-XenonRecomp.md`, and it also covers the code ported from XenonRecomp (see
+`Subsystems/Xbox360/src/xbox360/runtime/ppc_shared/LICENSE-XenonRecomp.md`, and it also covers the code ported from XenonRecomp (see
 [Where the code comes from](#where-the-code-comes-from)).
 
 ### The same work done more than once
@@ -92,7 +92,7 @@ file, package, disc or folder
 
 The design has five points:
 
-1. **One home and one public interface.** The Xbox 360's own code moves to `src/xbox360`, with the parts above as subfolders.
+1. **One home and one public interface.** The Xbox 360's own code moves to `Subsystems/Xbox360/src/xbox360`, with the parts above as subfolders.
    Other code includes only their public headers. A low layer never includes a high one. `app/layers_test.cpp` treats the parts by
    layer:
    - `image`, `content`, `media` and `crypto` count with formats.
@@ -110,7 +110,7 @@ The design has five points:
 4. **No Microsoft SDK material and no private signing keys.** The SDK stays on the user's machine (the setting `xbox360_sdk`).
    Private signing keys come from the user's own key files, and a missing one gives a clear message. Public keys, and the
    long-public AES keys that open XEX files, stay.
-5. **The runtime is part of CodeBreaker, but not of `codebreaker.exe`.** It is `src/xbox360/runtime`, built into each converted
+5. **The runtime is part of CodeBreaker, but not of `codebreaker.exe`.** It is `Subsystems/Xbox360/src/xbox360/runtime`, built into each converted
    game by `x360.cmake`. The setting `xbox360_runtime` can name another runtime (a folder with `x360.cmake`). If that folder is
    wrong, `recompile-project --build` and `--check` say what is missing. The LIVE server is not part of CodeBreaker.
 
@@ -125,7 +125,7 @@ machine, so every step is proven on those two.
 | 1 | rexglue and the older translator retire | Done 2026-11-30 |
 | 2 | One copy of each helper (LZX, AES, SHA-1, RSA) | Not done |
 | 3 | No private signing keys in the source | Done 2026-11-30 |
-| 4 | The engine's home: `src/xbox360` behind `xbox360::Title` | Not done |
+| 4 | The engine's home: `Subsystems/Xbox360/src/xbox360` behind `xbox360::Title` | Not done |
 | 5 | One command group, `codebreaker xbox` | Partly: eight tools are under it |
 | 6 | The one translator becomes the default, and XenonRecomp retires | Done 2026-12-06 |
 | 7 | The runtime's setting | Done 2026-11-30 |
@@ -205,7 +205,7 @@ State on 2026-12-06:
     PAC-MAN, and 6,600 in 120 s for each of the other two.
   - The full gate passed with the runtime folder and the runtime's notes removed, except the `settings` case, which fails as
     expected because it prints a path.
-  - Since 2026-12-04 the runtime is in `src/xbox360/runtime` (3aca59460). On `origin/master` it first appears in that commit. No
+  - Since 2026-12-04 the runtime is in `Subsystems/Xbox360/src/xbox360/runtime` (3aca59460). On `origin/master` it first appears in that commit. No
     LIVE server file has been on `origin/master`.
 
 > [!WARNING]
@@ -217,15 +217,15 @@ State on 2026-12-06:
 
 Many files name what they followed; 200 of the runtime's 267 source files do not. Authorship before 2026-12-04 is not recorded.
 
-- **The runtime** (`src/xbox360/runtime`): its authors read Xenia, Xenia Canary, Nexia360 and rexglue (each BSD-3-Clause) for
-  behaviour and layouts. Xenia's licence is `src/xbox360/runtime/LICENSE-Xenia.txt`. The WMA Pro tables are from FFmpeg
-  (LGPL-2.1+, `src/xbox360/runtime/src/audio/COPYING.LGPL-2.1`).
-- **XenonRecomp** (hedge-dev and contributors, MIT, `src/xbox360/runtime/ppc_shared/LICENSE-XenonRecomp.md`): `ppc_context.h`
-  is its code, with changes. `src/recompile/pcode_emit_vmx.cpp` follows its translation of each vector instruction.
-  `src/recompile/emit.*` began as its function writer. `src/recompile/function_list.*` (used by `discover`) is its analysis,
-  ported. `src/recompile/title_config.*` reads its TOML form.
-- **Xenia**: `src/recompile/import_tables` (export tables, licence beside them) and `src/recompile/ppc_tests/xenia`.
-- **SIMDe** (MIT): `src/third_party/simde`.
+- **The runtime** (`Subsystems/Xbox360/src/xbox360/runtime`): its authors read Xenia, Xenia Canary, Nexia360 and rexglue (each BSD-3-Clause) for
+  behaviour and layouts. Xenia's licence is `Subsystems/Xbox360/src/xbox360/runtime/LICENSE-Xenia.txt`. The WMA Pro tables are from FFmpeg
+  (LGPL-2.1+, `Subsystems/Xbox360/src/xbox360/runtime/src/audio/COPYING.LGPL-2.1`).
+- **XenonRecomp** (hedge-dev and contributors, MIT, `Subsystems/Xbox360/src/xbox360/runtime/ppc_shared/LICENSE-XenonRecomp.md`): `ppc_context.h`
+  is its code, with changes. `Subsystems/Recompile/src/pcode_emit_vmx.cpp` follows its translation of each vector instruction.
+  `Subsystems/Recompile/src/emit.*` began as its function writer. `Subsystems/Recompile/include/recompile/function_list.*` (used by `discover`) is its analysis,
+  ported. `Subsystems/Recompile/src/title_config.*` reads its TOML form.
+- **Xenia**: `Subsystems/Recompile/include/recompile/import_tables` (export tables, licence beside them) and `Subsystems/Recompile/src/ppc_tests/xenia`.
+- **SIMDe** (MIT): `ThirdParty/Bundled/simde`.
 - **Key bytes**: the PIRS public key and the profile account-file keys are in the runtime (`kernel/xboxkrnl_crypt.cpp`,
   `kernel/profile_store.cpp`). They are long published and kept so packages and profiles open.
 

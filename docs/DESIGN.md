@@ -3,17 +3,17 @@
 CodeBreaker turns binaries back into readable source. CodeBreakerV2 rebuilds it the way Windows NT is built: a platform
 layer that hides the operating system, a kernel that owns every object, drivers that understand binary formats,
 subsystems that decompile and write languages, an SDK library, and shells on top. The rules that keep it that
-way are in [`RULES.md`](../../RULES.md); the order `src/` moves in is in
+way are in [`RULES.md`](../RULES.md); how the first repository's code came here is in
 [`MIGRATION.md`](MIGRATION.md).
 
 ## The layers
 
 ```
-  Shells        CodeBreaker.exe  (later: the Windows app, the MCP server)
+  Shells        CodeBreaker.exe, and codebreaker.exe (the full app, commands, MCP server)
      |
   SDK           CodeBreaker.lib + CodeBreaker.h            what every program links
      |
-  Drivers       Formats.NE.dll  Formats.PE.dll ...         Subsystems   Decompiler.x86.dll  Language.Java.dll ...
+  Drivers       Formats.Windows.dll  Formats.Xbox.dll ...  Subsystems   Decompiler, Language.L2, Emulator ...
      |                                                         |
   Kernel        Core.dll        object manager, handles, namespace, driver and subsystem loading
      |
@@ -62,8 +62,8 @@ Object types are registered once, by their owner (rule 8); `CbObjectTypes.h` lis
 
 ## The driver model
 
-A format driver (`Formats.NE.dll`, `Formats.PE.dll`, ...) is a DLL with one export, its entry point, named for
-its component: `Formats.NE.dll` exports `CbFormatsNe_DriverEntry`. `CbSdk_Start` loads every `Formats.*.dll`
+A format driver (`Formats.Windows.dll`, `Formats.Consoles.dll`, ...) is a DLL with one export, its entry point, named for
+its component: `Formats.Windows.dll` exports `CbFormatsWindows_DriverEntry`. `CbSdk_Start` loads every `Formats.*.dll`
 beside the program through Platform (`CbCore_LoadDriver`), and Core calls the entry point, which fills a dispatch
 table of requests (`CbDriver.h`), as an NT driver fills its major-function table:
 
@@ -90,10 +90,10 @@ segmented one (NE: the segment number in the high 16 bits).
 ```
 CodeBreaker open lz32.dll
   -> CbCore_OpenImage          reads the file (Platform)
-  -> Probe in every driver     Formats.NE.dll: 0, Formats.PE.dll: 100
-  -> OpenImage in Formats.PE   \Modules\lz32.dll
+  -> Probe in every driver     Formats.Windows.dll: 100, the others: 0
+  -> OpenImage in the driver   \Modules\lz32.dll
   -> QueryImage, ListSections, ListFunctions   printed by the shell
-  -> CloseHandle               CloseImage in Formats.PE
+  -> CloseHandle               CloseImage in the driver
 ```
 
 ## Subsystems over L2
@@ -118,5 +118,5 @@ Core header directly.
 
 CMake, one target per component named for its binary, each buildable alone; output in `build/`.
 `Build.cmd` builds with MSVC, clang and GCC in `Release` and `Checked`. Every build first runs
-`RuleCheck`, which enforces the rules and regenerates [`INDEX.md`](../../INDEX.md), the map of
+`RuleCheck`, which enforces the rules and regenerates [`INDEX.md`](../INDEX.md), the map of
 every component, export and dependency.
