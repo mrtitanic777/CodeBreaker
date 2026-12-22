@@ -1162,7 +1162,8 @@ private:
         const std::uint32_t cs = callee.far ? word_at(uc_, kStackBase + spn + 2) : static_cast<std::uint32_t>(uc_.reg_read(r.cs));
         const std::uint32_t first = spn + (callee.far ? 4 : 2);
         std::vector<std::uint16_t> words;
-        for (std::uint32_t k = 0; k < pop / 2; ++k) words.push_back(word_at(uc_, kStackBase + ((first + 2 * k) & 0xFFFF)));
+        const std::uint32_t taken = pop != 0 || !callee.removes ? pop : callee.takes;   // (its arguments, whoever removes them)
+        for (std::uint32_t k = 0; k < taken / 2; ++k) words.push_back(word_at(uc_, kStackBase + ((first + 2 * k) & 0xFFFF)));
         rec_.calls_out.push_back({callee.name, words, static_cast<std::uint16_t>(spn), n, ip});
         // The made-up result is made from the words as they compare between builds: a place in the stack, or the stack's or data's
         // selector, legitimately differs (USER's eleven RegisterClass callers kept a result made from their frame's address, and
@@ -1203,8 +1204,9 @@ private:
                 if (setup_.shadow) setup_.shadow->written(kStackBase + words[i], 2);
             }
         }
-        uc_.reg_write(r.eax, h & 0xFFFF);
-        uc_.reg_write(r.edx, (h >> 16) & 0xFFFF);
+        const std::uint32_t result = setup_.vary != 0 ? varied_answer(callee.name, asked_[callee.name]++, setup_.vary) : h;
+        uc_.reg_write(r.eax, result & 0xFFFF);
+        uc_.reg_write(r.edx, (result >> 16) & 0xFFFF);
         uc_.reg_write(r.esp, (first + pop) & 0xFFFF);
         uc_.reg_write(r.cs, cs);
         uc_.reg_write(r.eip, ip);
@@ -1407,6 +1409,7 @@ private:
     std::map<std::uint16_t, std::uint32_t> code_at_;                    // the module's code segments: selector (no RPL) -> base
     std::map<core16::SegOff, std::string> places_;                      // callee place -> name
     std::map<std::uint64_t, const Callee*> intercept_;                  // callee linear address -> callee
+    std::map<std::string, std::uint32_t> asked_;                        // how often each was called (Setup::vary)
 };
 
 }  // namespace
@@ -1435,6 +1438,17 @@ Trace16 Runner::trace(const std::filesystem::path& path, const TraceOptions& opt
     return run.run(*where, ordinal);
 }
 
+std::uint32_t varied_answer(std::string_view name, std::uint32_t nth, std::uint32_t seed) {
+    const std::uint32_t h = hash32(std::format("{}#{}#{}", name, nth, seed));
+    switch (h & 7) {
+    case 4: return 1;
+    case 5: return 0xFFFFFFFF;
+    case 6: return 2 + ((h >> 8) & 0x7F);
+    case 7: return static_cast<std::uint32_t>(kSafeSelector) << 16 | ((h >> 8) & 0x3FFE);
+    default: return 0;
+    }
+}
+
 Trace16 Runner::probe(const std::filesystem::path& path, const ProbeOptions& options) {
     // The structures a Windows call fills through a far pointer (the model's `fill`), written the same way on every run: byte i is 0x40 + i * 5 mod 0x3B,
     // never zero, so a read of what was not filled shows. Only with CB_FILL=1 (under test).
@@ -1455,16 +1469,19 @@ Trace16 Runner::probe(const std::filesystem::path& path, const ProbeOptions& opt
     Setup setup = options;
     if (options.cdecl_args) std::reverse(setup.args.begin(), setup.args.end());   // pushed in Pascal order: C's right to left needs them turned
     std::optional<Heaps> heaps;   // made with the machine, at the first call
+    std::map<std::string, std::uint32_t> asked;   // how often each was called (Setup::vary)
     auto wrapped = [&](ImportHit& hit, Uc& machine) -> std::optional<StubResult> {
         if (!heaps) heaps.emplace(machine);
         StubResult res = options.stub ? options.stub(hit, machine, *heaps) : default_stub(hit, *heaps);
         hit.unmodelled = !res.pop.has_value();   // its result: stub_ret, for the path explorer
         fill_structures(hit, machine);
-        if (!res.pop && options.stub_ret) {      // not modelled: the result asked for
-            res.ax = *options.stub_ret & 0xFFFF;
-            res.dx = (*options.stub_ret >> 16) & 0xFFFF;
+        std::optional<std::uint32_t> result = options.stub_ret;
+        if (options.vary != 0) result = varied_answer(hit.api, asked[hit.api]++, options.vary);
+        if (!res.pop && result) {      // not modelled: the result asked for
+            res.ax = *result & 0xFFFF;
+            res.dx = (*result >> 16) & 0xFFFF;
         }
-        if (hit.api == "KERNEL.@50" && options.stub_ret.value_or(0) != 0) {
+        if (hit.api == "KERNEL.@50" && result.value_or(0) != 0) {
             // GetProcAddress: a function that can be called, not the number itself. Both sides went off into nothing through the number, on every
             // input that got that far, and SUWIN's 2:819E passed with a call of the wrong place in its C.
             res.ax = kProcSlot;
@@ -1516,6 +1533,41 @@ StubResult Runner::default_stub(const ImportHit& hit, HeapContext& heap) const {
         return n < hit.args_stack.size() ? static_cast<std::uint32_t>(hit.args_stack[n]) : 0u;
     };
     return StubResult{value(model->ax), value(model->dx), value(model->pop)};
+}
+
+std::map<core16::SegOff, std::uint32_t> Runner::cleaned_after(const std::filesystem::path& path) {
+    const std::shared_ptr<const Loaded> module = impl_->module(path);
+    std::map<std::uint16_t, std::uint32_t> segment_of;   // by selector, its privilege bits off
+    for (std::uint32_t i = 1; i <= module->selectors.size(); ++i) segment_of[static_cast<std::uint16_t>(module->selectors[i - 1] & ~3)] = i;
+    std::map<core16::SegOff, std::uint32_t> out;
+    for (std::uint32_t i = 1; i <= module->images.size(); ++i) {
+        if (module->segments[i - 1].is_data()) continue;
+        const Bytes& code = module->images[i - 1];
+        const auto word = [&code](std::size_t at) { return static_cast<std::uint32_t>(code[at] | code[at + 1] << 8); };
+        // (every byte that reads as a call and is followed by a clean-up: bytes that only look like both seldom name a function's first byte)
+        for (std::size_t at = 0; at + 6 <= code.size(); ++at) {
+            std::size_t after = 0;
+            core16::SegOff to;
+            if (code[at] == 0xE8) {
+                after = at + 3;
+                to = {i, static_cast<std::uint32_t>((after + word(at + 1)) & 0xFFFF)};
+            } else if (code[at] == 0x9A && at + 8 <= code.size()) {
+                after = at + 5;
+                const auto segment = segment_of.find(static_cast<std::uint16_t>(word(at + 3) & ~3u));
+                if (segment == segment_of.end()) continue;
+                to = {segment->second, word(at + 1)};
+            } else {
+                continue;
+            }
+            std::uint32_t bytes = 0;
+            if (code[after] == 0x83 && code[after + 1] == 0xC4 && code[after + 2] < 0x80) bytes = code[after + 2];
+            else if (after + 4 <= code.size() && code[after] == 0x81 && code[after + 1] == 0xC4) bytes = word(after + 2);
+            if (bytes == 0 || bytes % 2 != 0 || bytes > 64) continue;
+            const auto [known, made] = out.emplace(to, bytes);
+            if (!made) known->second = std::min(known->second, bytes);
+        }
+    }
+    return out;
 }
 
 Bytes Runner::relocated_data(const std::filesystem::path& path) {

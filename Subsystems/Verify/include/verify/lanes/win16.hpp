@@ -69,6 +69,7 @@ struct Vector16 : compare::Input {
     std::vector<emulate::windows16::MemoryInit> mem;
     bool guided = false;                                            // found by the explorer
     bool noisy = false;                                             // run over a patterned data segment
+    std::uint32_t vary = 0;                                         // not 0: each call answers differently (Setup::vary), from this seed
     std::shared_ptr<const emulate::windows16::RecordedCall> context;   // a call recorded in the running system, replayed (the arguments are then not pushed)
 
     std::vector<std::uint16_t> words() const;                       // `args` as the words pushed

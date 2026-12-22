@@ -254,6 +254,7 @@
 {"CB_FORCE_C", T, R, "Module build experiment: these functions are C whatever the source file says"},
 {"CB_C_FROM", T, R, "Module build experiment: a folder of <function>.c files compiled in place of the decompiler's C for those functions"},
 {"CB_NO_UNSET", F, R, "Gate: skip the Win16 gate's second run over other bytes below the frame (a local read and never set)"},
+{"CB_NO_VARIED", F, R, "Gate: skip the Win16 gate's runs whose calls answer differently from one another"},
 {"CB_DIVERGE", T, R, "Module build (build --diverge sets it): these functions run beside the original whatever verdict is kept; each input one differs on is written to diverge/NAME.txt beside the image"},
 {"CB_FIXED_GROWS", F, R, "Module build: let a function with no room in its frame grow, as before"},
 {"CB_FN_PTR_STORES", F, R, "Module build: keep stores of function pointers (on by default; 0 turns it off)"},

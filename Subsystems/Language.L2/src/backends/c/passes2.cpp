@@ -564,6 +564,21 @@ void p_far_concat_casts(Nodes& nodes, const std::set<std::string>&) {
             if (py::truthy(pt) && pt.get("kind") == "ptr" && pt.get("space") == "far" && R.fullmatch(type_text(e.get("type")))) now->marks[id(e)] = "_far";
         }
     }
+    // ... and a far pointer's cast around one of those: `(void *)(BYTE __far *)g_2950`, an argument a prototype has as `void __far *`, went as a near
+    // pointer -- the offset with DS for its segment (SUWIN's 4:2406 gave lstrcmp the strings of a list so, and Setup died in USER after its Windows
+    // Components page). From the inside out: a cast around a cast around one
+    for (bool more = true; more;) {
+        more = false;
+        for (auto& np : nodes) {
+            const X& e = np.e;
+            if (at(e, "node") != "Cast" || in_whole(e) || !mark(e).empty()) continue;
+            const X ct = e.get("type"), v = at(e, "x");
+            if (!py::truthy(ct) || ct.get("kind") != "ptr" || ct.get("space") != "far" || at(v, "node") != "Cast" || in_whole(v) || mark(v) != "_far") continue;
+            if (!R.fullmatch(type_text(ct))) continue;
+            now->marks[id(e)] = "_far";
+            more = true;
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------------------------- the locals as written (_Locals)

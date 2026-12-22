@@ -30,6 +30,9 @@ using Places = std::map<std::pair<std::uint32_t, std::uint32_t>, std::string>;  
 std::optional<std::string> iso_place(std::int64_t offset, std::int64_t selector, const Places& places) {
     const std::int64_t segment = (selector >> 3) - static_cast<std::int64_t>(w16::kModuleSlot) + 1;
     if (places.empty() || segment < 1 || offset < 0) return std::nullopt;
+    // (a selector as the loader gives it, its low bits 0: the number 969h after a 0 is not "segment 2's first function" -- SUWIN's 6:74A2, whose
+    // pointers' offsets are such numbers, and another function starts the rebuild's segment)
+    if ((selector & 7) != 0) return std::nullopt;
     const auto it = places.find({static_cast<std::uint32_t>(segment), static_cast<std::uint32_t>(offset)});
     return it != places.end() ? std::optional<std::string>(it->second) : std::nullopt;
 }
@@ -39,11 +42,7 @@ std::string iso_word(std::int64_t w, const w16::EntryRegisters& entry, std::opti
     if (!places.empty() && next) {
         // (the offset half of a far pointer to one of the module's own functions -- a timer's or an enumeration's callback -- is that function: it sits
         // elsewhere in a rebuild. USER's SetCaretBlinkTime passes 13:0D65 in the original, 13:04B6 in the build: the same one)
-        const std::int64_t segment = (*next >> 3) - static_cast<std::int64_t>(w16::kModuleSlot) + 1;
-        if (segment >= 1 && w >= 0) {
-            const auto it = places.find({static_cast<std::uint32_t>(segment), static_cast<std::uint32_t>(w)});
-            if (it != places.end()) return "&" + it->second;
-        }
+        if (const std::optional<std::string> function = iso_place(w, *next, places)) return "&" + *function;
     }
     if (w == entry.ds) return "DS";
     if (w == entry.ss) return "SS";
@@ -76,7 +75,7 @@ std::string iso_result_text(GatePrint::ResultKind kind, std::int64_t value) {
 
 // The same fingerprints of an input the original and the rebuild made: equal where they agree.
 bool iso_same_input(const Vector16& a, const Vector16& b) {
-    if (a.args != b.args || a.stub_ret != b.stub_ret || a.mem.size() != b.mem.size()) return false;
+    if (a.args != b.args || a.stub_ret != b.stub_ret || a.vary != b.vary || a.mem.size() != b.mem.size()) return false;
     for (std::size_t i = 0; i < a.mem.size(); ++i) {
         if (a.mem[i].data != b.mem[i].data) return false;
         const auto* la = std::get_if<std::uint32_t>(&a.mem[i].where);
@@ -251,6 +250,23 @@ GatePrint gate_print(const emulate::Run& r, bool wide, std::size_t data_length, 
     };
     code_pointers(state, 0);
     code_pointers(far, 1);
+    // (and a far pointer to one of its own locals it stored is a place in its frame, which each build lays out its own way: SUWIN's 3:434A keeps two of its
+    // buffers' addresses in globals)
+    const auto frame_pointers = [&](std::map<std::int64_t, std::uint8_t>& written) {
+        std::vector<std::int64_t> at;
+        for (const auto& [k, low] : written) {
+            const auto b1 = written.find(k + 1), b2 = written.find(k + 2), b3 = written.find(k + 3);
+            if (b1 == written.end() || b2 == written.end() || b3 == written.end()) continue;
+            const int offset = low | b1->second << 8;
+            if ((b2->second | b3->second << 8) == entry.ss && 0xE000 <= offset && offset < 0xFFF0) at.push_back(k);
+        }
+        for (const std::int64_t k : at) {
+            written.erase(k);
+            written.erase(k + 1);
+        }
+    };
+    frame_pointers(state);
+    frame_pointers(far);
     for (const auto& [k, x] : state) {
         const auto was = before.find(k);
         if (was == before.end() || was->second != x) out.data[k] = x;
@@ -356,6 +372,7 @@ std::string gate_input_text(const Vector16& v) {
     std::vector<std::string> words;
     for (std::size_t i = 0; i < v.args.size() && i < 4; ++i) words.push_back(std::format("{:x}", v.args[i]));
     std::string out = "args " + text::join(words, " ");
+    if (v.vary != 0) return std::format("varied {}{}, {}", v.vary, v.noisy ? " over patterned data" : "", out);
     if (v.guided) {
         std::vector<std::string> extra;
         for (std::size_t i = 0; i < v.mem.size() && i < 2; ++i) {
@@ -471,6 +488,45 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             noisy_runs.push_back(std::move(v));
         }
     }
+    // (and runs in which the calls answer differently from one another, with something behind every far pointer. A callee's answer is else a number never 0
+    // and an unmodelled Windows call's always 0, so what follows `if (sub_x() == 0)` ran in no function, and a loop over a list a far pointer leads to
+    // -- SUWIN's 4:2406, whose C compared strings through the wrong segment -- in few)
+    std::vector<Vector16> varied_runs;
+    if (!env::flag("CB_NO_VARIED")) {
+        // What is behind the pointers, another for each run: most words the scratch segment's selector, so that two words anywhere are often a far pointer
+        // back into it (a record's pointer to a record, a list's next); of the others some 0, some small, the rest places in it.
+        const auto behind = [](std::uint32_t seed) {
+            Bytes out(0x10000);
+            std::uint32_t h = seed * 0x9E3779B1u;
+            for (std::size_t i = 0; i + 1 < out.size(); i += 2) {
+                h = h * 1664525u + 1013904223u;
+                const std::uint32_t kind = h >> 29, some = (h >> 8) & 0xFFFF;
+                const std::uint32_t word = kind < 5 ? w16::kSafeSelector : kind == 5 ? 0 : kind == 6 ? some & 0xFF : some & 0x7FFE;
+                out[i] = static_cast<std::uint8_t>(word);
+                out[i + 1] = static_cast<std::uint8_t>(word >> 8);
+            }
+            return out;
+        };
+        // The arguments, pushed in order: far pointers (selector, offset) from the last word back, the same a word off, and a mixture. The last word pushed is
+        // the first a function finds; a word that is no selector, loaded as one, ends the run.
+        const std::size_t count = lanes::win16_vectors().front().args.size();
+        for (std::uint32_t k = 0; k < 48; ++k) {
+            const Bytes words = behind(k + 101);
+            Vector16 v;
+            for (std::size_t i = 0; i < count; ++i) {
+                // (never 0: a null pointer read before it is tested -- SUWIN's 4:4504 -- faults on the machine, and here does not; the inputs of zeros have it)
+                const std::int64_t some = std::max(1, words[2 * i] | words[2 * i + 1] << 8);
+                const std::int64_t place = ((words[2 * i + 64] | words[2 * i + 65] << 8) * 37 + 0x100) & 0x7FFE;
+                const bool selector_here = (count - i) % 2 == (k % 3 == 0 ? 0 : 1);
+                v.args.push_back(k % 3 == 2 ? some : selector_here ? std::int64_t{w16::kSafeSelector} : place);
+            }
+            v.vary = k + 1;
+            v.noisy = !data.empty() && k % 2 == 1;
+            v.guided = true;
+            v.mem.push_back({w16::kScratchBase, behind(k + 1)});
+            varied_runs.push_back(std::move(v));
+        }
+    }
     // (where the original's data ends and its segment ends: past them both sides hold the same)
     std::optional<w16::DataEnd> data_end;
     if (seg != nullptr) {
@@ -516,6 +572,18 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
         };
         run_helpers(base_orig.callees, nef);
         run_helpers(base_ours.callees, formats::ne::Module::open_file(s.image));
+        // (what a function that leaves its arguments to its caller takes, from the original's own calls of it: both sides' calls are then told with them, and
+        // the place in the caller's frame one hands it is filled. SUWIN's sub_2_410C was shown with none, whatever it was given)
+        const std::map<core16::SegOff, std::uint32_t> cleaned = runner.cleaned_after(s.original);
+        for (const auto& [n, fn] : s.tables.funcs) {
+            const auto o = s.tables.place.find(n);
+            if (fn.removes != 0 || o == s.tables.place.end()) continue;
+            const auto bytes = cleaned.find(o->second);
+            if (bytes == cleaned.end()) continue;
+            for (w16::Callees* callees : {&base_orig.callees, &base_ours.callees})
+                for (auto& [at, callee] : *callees)
+                    if (callee.name == n) callee.takes = bytes->second;
+        }
     }
     base_orig.insn_cap = base_ours.insn_cap = s.chain ? 200000 : 20000;
     base_orig.data_end = base_ours.data_end = data_end;
@@ -608,6 +676,16 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             return gate_print(r, wide, data.size(), places_ours);
         };
 
+        // The same input with other bytes in the stack below its arguments and return.
+        const auto over_junk = [](const Vector16& v) {
+            Vector16 w = v;
+            const std::uint32_t low = 0x8000, high = 0xFFF0 - 2 * static_cast<std::uint32_t>(w.args.size()) - 4;
+            Bytes junk(high - low);
+            for (std::uint32_t i = 0; i < junk.size(); ++i) junk[i] = static_cast<std::uint8_t>(0xA5 ^ ((low + i) * 7));
+            w.mem.push_back({static_cast<std::uint32_t>(w16::kStackBase + low), std::move(junk)});
+            return w;
+        };
+
         bool looked_up = false;   // the input judged last had the original ask GetProcAddress for a function
         // One input beside the other: nullopt to go on, else the verdict that ends it.
         const auto judge_one = [&](const Vector16& v, bool is_seed, std::size_t seed_index) -> std::optional<Isolated16Answer> {
@@ -618,7 +696,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
                 static const Bytes kNone;
                 const Bytes& dimg = v.noisy ? noisy : kNone;
                 const emulate::Run* ran = nullptr;
-                if (v.guided)
+                if (v.guided && v.vary == 0)
                     for (const auto& [made, record] : explored_runs)
                         if (iso_same_input(made, v)) {
                             ran = &record;
@@ -659,6 +737,19 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
                 return std::nullopt;
             }
             if (const std::optional<std::string> d = gate_difference(fa.print, fb)) {
+                // (a varied run in which the original itself does something else over other bytes in its frame says nothing: it reads what a callee, answered
+                // here and not run, would have put there -- SUWIN's 4:2DC6, a record sub_4_4504 fills)
+                if (v.vary != 0) {
+                    const emulate::Run kept = last_orig;
+                    try {
+                        const Original other = original_run(over_junk(v), v.noisy ? noisy : Bytes(), nullptr);
+                        if (gate_difference(fa.print, other.print)) return std::nullopt;
+                    } catch (const NotFoundError&) {
+                        throw;
+                    } catch (const Error&) {   // (the emulator fell over on it: the difference stands)
+                    }
+                    last_orig = kept;
+                }
                 if (diverging) diverge_write(s.image, name, gate_input_text(v), *d, last_orig, fa.print, last_ours, fb);
                 return Isolated16Answer{name, store::Verdict::Divergent, gate_input_text(v) + ": " + *d};
             }
@@ -668,11 +759,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             // does the same over them and whose C does not reads what it should have written. (Not for a recorded call, whose stack is the system's;
             // nor a guided input, whose seed was run so. CB_NO_UNSET=1 leaves it out)
             if (!v.context && !v.guided && !env::flag("CB_NO_UNSET")) {
-                Vector16 w = v;
-                const std::uint32_t low = 0x8000, high = 0xFFF0 - 2 * static_cast<std::uint32_t>(w.args.size()) - 4;   // (below the arguments and return)
-                Bytes junk(high - low);
-                for (std::uint32_t i = 0; i < junk.size(); ++i) junk[i] = static_cast<std::uint8_t>(0xA5 ^ ((low + i) * 7));
-                w.mem.push_back({static_cast<std::uint32_t>(w16::kStackBase + low), std::move(junk)});
+                const Vector16 w = over_junk(v);
                 try {
                     static const Bytes kNone;
                     const Bytes& dimg = v.noisy ? noisy : kNone;
@@ -698,7 +785,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
         const auto judge_input = [&](const Vector16& v, bool is_seed, std::size_t seed_index) -> std::optional<Isolated16Answer> {
             looked_up = false;
             if (std::optional<Isolated16Answer> verdict = judge_one(v, is_seed, seed_index)) return verdict;
-            if (!looked_up || v.stub_ret.value_or(0) != 0) return std::nullopt;
+            if (!looked_up || v.vary != 0 || v.stub_ret.value_or(0) != 0) return std::nullopt;
             Vector16 found = v;
             found.guided = true;
             found.stub_ret = 1;
@@ -820,6 +907,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
         } else {
             for (std::size_t i = 0; i < seeds.size() && !verdict; ++i) verdict = judge_input(seeds[i], true, i);
             for (std::size_t i = 0; i < noisy_runs.size() && !verdict; ++i) verdict = judge_input(noisy_runs[i], false, 0);
+            for (std::size_t i = 0; i < varied_runs.size() && !verdict; ++i) verdict = judge_input(varied_runs[i], false, 0);
             // (and the guided ones the judge runs: a branch no fixed or aimed input takes -- a global tested before anything is done, a Windows call's result --
             // hid the path behind it. Looked for only once the others all agree: a function found to differ needs no more)
             if (!verdict && lane_common::guided_on()) {

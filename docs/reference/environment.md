@@ -85,6 +85,7 @@ Set them the same way in the runs you compare.
 | `CB_NO_NETWORK` | flag | The game runtime opens no network *(game runtime)* |
 | `CB_NO_RENDER` | flag | Game runtime: do not draw (the GPU commands are still read) *(game runtime)* |
 | `CB_NO_UNSET` | flag | Gate: skip the Win16 gate's second run over other bytes below the frame (a local read and never set) |
+| `CB_NO_VARIED` | flag | Gate: skip the Win16 gate's runs whose calls answer differently from one another |
 | `CB_PCODE_BLOCKS` | flag | The p-code emulator runs a block of instructions at a time (on by default; 0 steps one at a time) *(decompiler engine)* |
 | `CB_PCODE_EMU` | flag | Run the 6502 family on CodeBreaker's own p-code emulator (on by default; 0 or no uses the older per-chip emulators) |
 | `CB_PCODE_EXCEPT` | text | Xbox 360 recompile (xenon-recompile): do not translate these PowerPC mnemonics (comma-separated) |

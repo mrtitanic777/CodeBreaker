@@ -240,3 +240,55 @@ CB_TEST("translate.native_l2.c_backend.a_far_pointers_own_segment_at_its_offset_
     CB_CHECK(c.find("(uint1 __far *)p + 6") != std::string::npos);
     CB_CHECK(c.find("(int2)(") == std::string::npos);
 });
+
+// `(void *)(BYTE __far *)g`: the cast around a far one is far with it (L2 types it far). Written near, its offset went with DS for a segment: SUWIN's 4:2406
+// gave lstrcmp its strings so. A cast L2 types near stays near.
+CB_TEST("translate.native_l2.c_backend.a_far_cast_around_a_far_cast_is_written_far", [] {
+    const auto found = l2cases_recorded().find("c_backend/moved_far_addresses");
+    CB_CHECK(found != l2cases_recorded().end() && !found->second.empty());
+    if (found == l2cases_recorded().end() || found->second.empty()) return;
+    const auto written = [&](const char* space) {
+        cb::Json args = cb::json::parse(found->second[0].args);
+        const cb::Json byte = {{"kind", "u8"}}, dword = {{"kind", "u32"}};
+        const cb::Json inner = {{"node", "Cast"}, {"type", {{"kind", "ptr"}, {"space", "far"}, {"to", byte}}},
+                                {"x", {{"node", "Name"}, {"type", dword}, {"sym", {{"kind", "global"}, {"name", "g_2950"}}}}}};
+        const cb::Json outer = {{"node", "Cast"}, {"type", {{"kind", "ptr"}, {"space", space}, {"to", {{"kind", "void"}}}}}, {"x", inner}};
+        const cb::Json call = {{"node", "Call"}, {"target", {{"node", "Name"}, {"sym", {{"kind", "function"}, {"name", "USER_430"}}}}}, {"args", cb::Json::array({outer})}};
+        args[0]["$v"]["body"] = cb::Json::array({{{"node", "ExprStmt"}, {"expr", call}}});
+        const auto [status, text] = cb::translate::ctree::call(found->second[0].fn, args.dump());
+        CB_CHECK_EQ(status, 0);
+        return status != 0 ? std::string() : cb::json::parse(text)["$t"][0].get<std::string>();
+    };
+    CB_CHECK(written("far").find("USER_430((void __far *)(uint1 __far *)g_2950)") != std::string::npos);
+    CB_CHECK(written("near").find("USER_430((void *)(uint1 __far *)g_2950)") != std::string::npos);
+});
+
+// A frame array read through a cast at an index worked out is in the stack segment: SUWIN 3:261A reads a table of far pointers in its frame through ss:, and
+// `*(DWORD *)(axStack_14 + i * 4 + -0x10)` read it through ds:. At a number alone it stays the frame's own place.
+CB_TEST("translate.native_l2.c_backend.a_frame_array_at_an_index_worked_out_is_read_through_ss", [] {
+    const auto found = l2cases_recorded().find("c_backend/moved_frame_through_ss");
+    CB_CHECK(found != l2cases_recorded().end() && !found->second.empty());
+    if (found == l2cases_recorded().end() || found->second.empty()) return;
+    const auto written = [&](bool indexed) {
+        cb::Json args = cb::json::parse(found->second[0].args);
+        const cb::Json word = {{"kind", "i16"}}, wide = {{"kind", "i32"}}, dword = {{"kind", "u32"}}, byte = {{"kind", "u8"}};
+        const cb::Json bytes = {{"kind", "array"}, {"elem", byte}, {"count", 8}}, near_byte = {{"kind", "ptr"}, {"space", "near"}, {"to", byte}};
+        const auto local = [](const char* n, const cb::Json& t) { return cb::Json{{"node", "Name"}, {"type", t}, {"sym", {{"kind", "local"}, {"name", n}}}}; };
+        const auto lit = [&](int v, const char* text) { return cb::Json{{"node", "Lit"}, {"type", wide}, {"value", v}, {"text", text}}; };
+        const auto add = [&](cb::Json l, cb::Json r) { return cb::Json{{"node", "Binary"}, {"op", "+"}, {"type", near_byte}, {"left", std::move(l)}, {"right", std::move(r)}}; };
+        cb::Json at = local("axStack_14", bytes);
+        if (indexed) at = add(at, {{"node", "Binary"}, {"op", "*"}, {"type", word}, {"left", local("iVar3", word)}, {"right", lit(4, "4")}});
+        at = add(at, lit(-16, "-0x10"));
+        const cb::Json read = {{"node", "Unary"}, {"op", "*"}, {"type", dword}, {"x", {{"node", "Cast"}, {"type", {{"kind", "ptr"}, {"space", "near"}, {"to", dword}}}, {"x", at}}}};
+        args[0]["$v"]["body"] = cb::Json::array({{{"node", "Local"}, {"sym", {{"kind", "local"}, {"name", "axStack_14"}}}, {"type", bytes}},
+                                                 {{"node", "Local"}, {"sym", {{"kind", "local"}, {"name", "iVar3"}}}, {"type", word}},
+                                                 {{"node", "ExprStmt"}, {"expr", {{"node", "Assign"}, {"target", local("iVar3", word)}, {"value", read}}}}});
+        const auto [status, text] = cb::translate::ctree::call(found->second[0].fn, args.dump());
+        CB_CHECK_EQ(status, 0);
+        return status != 0 ? std::string() : cb::json::parse(text)["$t"][0].get<std::string>();
+    };
+    const std::string through_ss = written(true), plain = written(false);
+    CB_CHECK(through_ss.find("codebreaker_ss()") != std::string::npos && through_ss.find("iVar3 * 4") != std::string::npos);
+    CB_CHECK(plain.find("codebreaker_ss()") == std::string::npos);
+    if (through_ss.find("codebreaker_ss()") == std::string::npos) cb::testing::record_failure(__FILE__, __LINE__, through_ss);
+});

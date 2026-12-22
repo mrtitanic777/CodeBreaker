@@ -301,4 +301,6 @@ CB_TEST("verify.isolated16.an_input_as_a_verdict_names_it", [] {
     v.mem.push_back({std::uint32_t{0xB00010}, Bytes{0xAB}});
     v.mem.push_back({w16::DataOffset{0x99}, Bytes{9}});   // (the first two only)
     CB_CHECK_EQ(gate_input_text(v), "guided args 10 20 ffff 4, DS:001c=0102, b00010=ab, windows returns 1234");
+    v.vary = 7;   // (told by its seed, not by the 64 KB behind its pointers)
+    CB_CHECK_EQ(gate_input_text(v), "varied 7, args 10 20 ffff 4");
 });

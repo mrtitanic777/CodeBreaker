@@ -709,3 +709,18 @@ CB_TEST("emulate.windows16.a_run_with_its_shadow_is_the_same_run", [] {
     }
     CB_CHECK_EQ(compared, std::size_t{24});
 });
+
+CB_TEST("emulate.windows16.varied_answers_are_fixed_by_the_name_the_call_and_the_seed", [] {
+    std::size_t zero = 0, one = 0, pointer = 0, other = 0;
+    for (std::uint32_t seed = 1; seed <= 24; ++seed)
+        for (std::uint32_t nth = 0; nth < 40; ++nth) {
+            const std::uint32_t v = varied_answer("USER.@430", nth, seed);
+            CB_CHECK_EQ(v, varied_answer("USER.@430", nth, seed));
+            if (v == 0) ++zero;
+            else if (v == 1) ++one;
+            else if (v >> 16 == kSafeSelector) ++pointer;
+            else ++other;
+        }
+    CB_CHECK(zero > 960 / 3 && zero < 960 * 2 / 3);
+    CB_CHECK(one > 40 && pointer > 40 && other > 80);
+});

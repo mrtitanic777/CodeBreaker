@@ -387,6 +387,7 @@ w16::ProbeOptions win16_run_options(const w16::ProbeOptions& base, const Win16Ta
     o.data_image = !side.data_image.empty() ? side.data_image : base.data_image;
     o.stub_ret = v.stub_ret ? std::optional<std::uint32_t>(static_cast<std::uint32_t>(*v.stub_ret)) : std::nullopt;
     o.mem_init = v.mem;
+    o.vary = v.vary;
     if (v.context) o.context = v.context.get();
     if (side.steps) o.insn_cap = *side.steps;
     if (side.frame) {   // (a caller-frame helper: see kWin16CallerBp)
@@ -422,7 +423,9 @@ std::string win16_call_text(const emulate::ImportHit& hit, std::span<const std::
             out.push_back("&" + w16_hex(*pointed));   // (a far pointer into a code segment: what is there)
         } else if (w == entry.ss) {
             out.push_back("SS");
-        } else if ((next && *next == entry.ss) || (next && *next == entry.ds && 0xE000 <= w && w < 0xFFF0)) {
+        } else if ((next && *next == entry.ss) || (next && *next == entry.ds && 0xE000 <= w && w < 0xFFF0) ||
+                   (!next && static_cast<std::size_t>(*hit.arg_bytes) / 2 > count && 0xE000 <= w && w < 0xFFF0)) {
+            // (or the last word kept of more: the one after it, SS, was not -- SETUPX.13's thirteenth, in SUWIN's 6:68C4)
             // offset part of a far pointer into the stack: SS's, or DS's where a program's stack is in its data segment (SS = DS, as Windows runs an
             // application: CALENDAR's DlgFnOpen passes a local's address with DS, FED7 in the original and FECD in its C, whose frame is its own)
             out.push_back("stack");

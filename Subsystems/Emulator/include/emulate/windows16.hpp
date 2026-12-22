@@ -165,6 +165,7 @@ struct Callee {
     std::string name;
     std::optional<std::uint32_t> removes;   // bytes of arguments it removes; absent: not known (the stack after it is not either)
     bool far = false;
+    std::uint32_t takes = 0;                // of one that removes none: the bytes its callers take off after it (Runner::cleaned_after); 0: not known
 };
 using Callees = std::map<core16::SegOff, Callee>;
 
@@ -241,8 +242,13 @@ struct Setup {
     std::optional<std::uint16_t> bp;               // BP as the function is entered (else 0): a helper that works in its caller's frame
     bool ports = false;                            // `in` and `out` reach the UARTs and interrupt controllers (ports16); else they read 0
     native_shadow::Shadow* shadow = nullptr;       // the path explorer's, kept up beside the run; not owned
+    std::uint32_t vary = 0;                        // not 0: each call's answer is one of several by its name, how often it was made and this (varied_answer)
     bool fill_pages = true;                        // pages mapped on demand are filled with the pattern (false: zeros)
 };
+
+// What the `nth` call of `name` answers in a run with `Setup::vary` = `seed`, in DX:AX: half the time 0, else 1, -1, a small number, or a far pointer into
+// the scratch segment. The same in every build.
+std::uint32_t varied_answer(std::string_view name, std::uint32_t nth, std::uint32_t seed);
 
 struct TraceOptions : Setup {
     ImportStub import_stub;                        // empty: every import answers AX = 0
@@ -362,6 +368,10 @@ public:
     // The module's data segment as the loader leaves it -- its fix-ups applied (the selectors of far pointers kept in it) -- the bytes
     // a rebuilt module is given in place of its own, so both sides start from the same globals. Empty when it has no data segment.
     Bytes relocated_data(const std::filesystem::path& module);
+
+    // The bytes the module's own code takes off the stack right after its direct calls of each place (`add sp, n`): the arguments of a function that leaves
+    // them to its caller. The least of them where calls differ (one `add` can clean up after two calls). Places no call cleans up after are left out.
+    std::map<core16::SegOff, std::uint32_t> cleaned_after(const std::filesystem::path& module);
 
     struct Impl;   // (the run's own helpers reach into it)
 

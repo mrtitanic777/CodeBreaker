@@ -511,7 +511,11 @@ void p_frame_through_ss(Nodes& nodes, const std::set<std::string>& arrays) {
         X sum_ = at(c, "x").get("node") == "Paren" ? at(at(c, "x"), "x") : at(c, "x");
         if (!ty || sum_.get("node") != "Binary" || sum_.get("op") != "+") continue;
         auto terms = terms_of(sum_);
-        if (!(in_frame(terms.back()) || (terms.size() == 2 && in_frame(terms[0])))) continue;
+        // (and one of the frame's arrays itself, at an index the function works out: `*(DWORD *)(axStack_14 + i * 4 + -0x10)`, SUWIN's 3:261A, which reads a
+        // table of far pointers in its frame through ss: where the C read it through ds:. At a number alone it is a place in the frame, read from BP)
+        const bool array_at = terms[0].get("node") == "Name" && arrays.count(name_of(terms[0])) != 0 &&
+                              std::any_of(terms.begin() + 1, terms.end(), [](const X& t) { return t.get("node") != "Lit" && !(t.get("node") == "Unary" && at(t, "x").get("node") == "Lit"); });
+        if (!(in_frame(terms.back()) || (terms.size() == 2 && in_frame(terms[0])) || array_at)) continue;
         now->ss_casts.insert(id(c));
         std::string t = ty.group(1);
         rewrite(c, [t, sum_](const X& cc) {
