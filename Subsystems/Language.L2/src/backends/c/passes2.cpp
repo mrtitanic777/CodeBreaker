@@ -270,9 +270,27 @@ void p_code_segment_reads(Nodes& nodes, const std::set<std::string>&) {
         if (!m) return std::nullopt;
         return py::int_parse(m.group(1), 0);
     };
+    // A negative number standing alone: an offset in the upper half of the segment, as the node to write anew and the offset
+    auto negative = [&](const X& e) -> std::optional<std::pair<X, int64_t>> {
+        static const re::Regex MINUS("-\\s*(0x[0-9a-fA-F]+|\\d+)[uUlL]*");
+        const X n = bare(e);
+        if (n.is_none() || in_whole(n) || !(n.get("node") == "Lit" || (n.get("node") == "Unary" && n.get("op") == "-"))) return std::nullopt;
+        re::Match m = MINUS.fullmatch(expr(n));
+        if (!m) return std::nullopt;
+        const int64_t v = py::int_parse(m.group(1), 0);
+        if (v <= 0 || v > 0x8000) return std::nullopt;
+        return std::make_pair(n, 0x10000 - v);
+    };
     follow = [&](const X& e, Opt self_name, int depth) -> std::set<std::pair<int64_t, int64_t>> {
         std::set<std::pair<int64_t, int64_t>> found;
         if (depth > 12) return found;
+        if (const auto high = negative(e)) {   // (SYSDETMG's _CATMSG(-0x7192, CS): the place 8E6E)
+            if (const auto it = index_of.find(id(high->first)); it != index_of.end()) {
+                place(it->second, high->second);
+                found.insert({it->second, high->second});
+            }
+            return found;
+        }
         auto ts = node_terms(e);
         std::vector<std::pair<X, int64_t>> numbers;
         for (auto& tsn : ts) {
@@ -323,9 +341,43 @@ void p_code_segment_reads(Nodes& nodes, const std::set<std::string>&) {
             for (auto& kv : got) out.events.emplace_back("call", kv);
         out.each.push_back(pairs(got));
     }
+    // A variable that holds a place for a call and other values elsewhere (SYSDETMG 2:0594: `iVar4 = 0x7b8; ... _CATMSG(iVar4, CS)`, iVar4 a
+    // count above): the numbers assigned to it that reach nothing but such arguments
+    std::set<Id> offsets;
+    for (auto& e : far)
+        if (const X n = bare(e); !n.is_none()) offsets.insert(id(n));
+    std::map<std::string, Reaching> reach;
+    auto chosen = [&](const X& e) {
+        std::set<std::pair<int64_t, int64_t>> found;
+        const X use = bare(e);
+        const Opt name = use.is_none() ? std::nullopt : ident(use);
+        if (!name || !is_index(*name)) return found;
+        const std::string sym = name_of(use);
+        if (!reach.count(sym)) reach.emplace(sym, reaching(now->doc.get("body"), sym));
+        const Reaching& r = reach.at(sym);
+        const auto defs = r.uses.find(id(use));
+        if (r.escapes || defs == r.uses.end()) return found;
+        for (auto& np : nodes) {
+            const X& def = np.e;
+            if (at(def, "node") != "Assign" || py::truthy(def.get("op")) || in_whole(def) || !defs->second.count(id(def))) continue;
+            const X value = bare(at(def, "value"));
+            if (value.is_none()) continue;
+            std::optional<std::pair<X, int64_t>> number_of = negative(value);
+            if (const auto v = number(value); v && *v > 0) number_of = std::make_pair(value, *v);
+            if (!number_of) continue;
+            const bool only = std::all_of(r.uses.begin(), r.uses.end(), [&](const auto& u) { return !u.second.count(id(def)) || offsets.count(u.first); });
+            const auto it = index_of.find(id(number_of->first));
+            if (!only || it == index_of.end()) continue;
+            place(it->second, number_of->second);
+            found.insert({it->second, number_of->second});
+        }
+        return found;
+    };
     for (auto& e : far) {
         visited.clear();
-        out.each.push_back(pairs(follow(e, std::nullopt, 0)));
+        auto got = follow(e, std::nullopt, 0);
+        got.merge(chosen(e));
+        out.each.push_back(pairs(got));
     }
     out.reads = static_cast<std::int64_t>(reads.size() + far.size());
     now->out.code_reads = std::move(out);

@@ -287,6 +287,109 @@ CB_TEST("translate.native_l2.c_backend.a_call_through_a_pointer_keeps_a_long_res
     if (wide.find("(*(code4") == std::string::npos) cb::testing::record_failure(__FILE__, __LINE__, wide);
 });
 
+// The place of a message, given to a call with CS: a negative number is one in the upper half of the segment (SYSDETMG 2:9032), and one put in a
+// variable that holds other values elsewhere is one where its assignment reaches only such arguments (2:0594).
+CB_TEST("translate.native_l2.c_backend.a_place_in_the_code_segment_is_found_through_a_variable", [] {
+    const auto found = l2cases_recorded().find("c_backend/moved_code_segment_reads");
+    CB_CHECK(found != l2cases_recorded().end() && !found->second.empty());
+    if (found == l2cases_recorded().end() || found->second.empty()) return;
+    const cb::Json word = {{"kind", "i16"}}, wide = {{"kind", "i32"}};
+    const auto name = [&](const char* n) { return cb::Json{{"node", "Name"}, {"type", word}, {"sym", {{"kind", "local"}, {"name", n}}}}; };
+    const auto lit = [&](int v, const char* text) { return cb::Json{{"node", "Lit"}, {"type", word}, {"value", v}, {"text", text}}; };
+    const auto call = [&](const char* f, cb::Json args) {
+        return cb::Json{{"node", "Call"}, {"type", word}, {"target", {{"node", "Name"}, {"sym", {{"kind", "function"}, {"name", f}}}}}, {"args", std::move(args)}};
+    };
+    const auto stmt = [](cb::Json e) { return cb::Json{{"node", "ExprStmt"}, {"expr", std::move(e)}}; };
+    const auto set = [&](cb::Json value) { return stmt({{"node", "Assign"}, {"target", name("iVar4")}, {"value", std::move(value)}}); };
+    const auto local = [&](const char* n, const cb::Json& t) { return cb::Json{{"node", "Local"}, {"sym", {{"kind", "local"}, {"name", n}}}, {"type", t}}; };
+    cb::Json args = cb::json::parse(found->second[0].args);
+    cb::Json body = cb::Json::array();
+    body.push_back(local("iVar4", word));
+    body.push_back(local("unaff_CS", {{"kind", "class"}, {"name", "xunknown2"}}));
+    body.push_back(set(call("KERNEL_90", cb::Json::array())));
+    body.push_back(set(lit(1000, "0x3e8")));   // (a count, passed on as one)
+    body.push_back(stmt(call("sub_3_6154", cb::Json::array({name("iVar4")}))));
+    body.push_back({{"node", "If"}, {"cond", call("KERNEL_15", cb::Json::array())}, {"then", cb::Json::array({set(lit(0x7b8, "0x7b8"))})},
+                    {"orelse", cb::Json::array({set(lit(0x7a2, "0x7a2"))})}});
+    body.push_back(stmt(call("_CATMSG", cb::Json::array({name("iVar4"), name("unaff_CS")}))));
+    body.push_back(stmt(call("_CATMSG", cb::Json::array({lit(-0x7192, "-0x7192"), name("unaff_CS")}))));
+    args[0]["$v"]["body"] = body;
+    const auto [status, text] = cb::translate::ctree::call(found->second[0].fn, args.dump());
+    CB_CHECK_EQ(status, 0);
+    if (status != 0) return;
+    const auto has = [&](int v) { return text.find("," + std::to_string(v) + "]") != std::string::npos; };   // (the places found: [node, offset])
+    CB_CHECK(has(0x7b8) && has(0x7a2) && has(0x8e6e));
+    CB_CHECK(!has(1000));
+    if (!has(0x7b8) || !has(0x8e6e)) cb::testing::record_failure(__FILE__, __LINE__, text.substr(0, 1500));
+});
+
+// A far pointer's whole value whose selector is one Windows exports (KERNEL's __F000H) names that selector: SYSDETMG 4:51A8 starts at 0xd0050000.
+CB_TEST("translate.native_l2.c_backend.a_far_constant_names_its_imported_selector", [] {
+    const auto found = l2cases_recorded().find("c_backend/moved_selector_imports");
+    CB_CHECK(found != l2cases_recorded().end() && !found->second.empty());
+    if (found == l2cases_recorded().end() || found->second.empty()) return;
+    std::string args = found->second[0].args;
+    const std::size_t at = args.find("\"0xd0");
+    CB_CHECK(at != std::string::npos);
+    if (at == std::string::npos) return;
+    args.insert(at + 7, "1234");
+    const auto [status, text] = cb::translate::ctree::call(found->second[0].fn, args);
+    CB_CHECK_EQ(status, 0);
+    CB_CHECK(text.find("CONCAT22(FP_") != std::string::npos && text.find(",0x1234)") != std::string::npos);
+    if (text.find("CONCAT22(FP_") == std::string::npos) cb::testing::record_failure(__FILE__, __LINE__, text.substr(0, 1200));
+});
+
+// A byte in a word whose upper half is AH as the function was entered is the byte (SYSDETMG 5:D882, a char function); where in_AX is read whole it stays.
+CB_TEST("translate.native_l2.c_backend.the_upper_half_of_a_byte_in_ax_is_not_the_callers", [] {
+    const auto found = l2cases_recorded().find("c_backend/moved_far_addresses");
+    CB_CHECK(found != l2cases_recorded().end() && !found->second.empty());
+    if (found == l2cases_recorded().end() || found->second.empty()) return;
+    const cb::Json word = {{"kind", "u16"}}, byte = {{"kind", "u8"}};
+    const auto name = [](const char* n, const cb::Json& t) { return cb::Json{{"node", "Name"}, {"type", t}, {"sym", {{"kind", "local"}, {"name", n}}}}; };
+    const auto local = [](const char* n, const cb::Json& t) { return cb::Json{{"node", "Local"}, {"sym", {{"kind", "local"}, {"name", n}}}, {"type", t}}; };
+    const auto stmt = [](cb::Json t, cb::Json v) { return cb::Json{{"node", "ExprStmt"}, {"expr", {{"node", "Assign"}, {"target", std::move(t)}, {"value", std::move(v)}}}}; };
+    const cb::Json high = {{"node", "Cast"}, {"type", {{"kind", "char"}}},
+                           {"x", {{"node", "Binary"}, {"op", ">>"}, {"type", word}, {"left", {{"node", "Cast"}, {"type", word}, {"x", name("in_AX", word)}}},
+                                  {"right", {{"node", "Lit"}, {"type", word}, {"value", 8}, {"text", "8"}}}}}};
+    const cb::Json joined = {{"node", "Call"}, {"type", word}, {"target", {{"node", "Name"}, {"sym", {{"kind", "function"}, {"name", "CONCAT11"}}}}},
+                             {"args", cb::Json::array({high, name("b", byte)})}};
+    const auto written = [&](bool whole) {
+        cb::Json args = cb::json::parse(found->second[0].args);
+        cb::Json body = cb::Json::array({local("in_AX", word), local("b", byte), local("w", word), stmt(name("w", word), joined)});
+        if (whole) body.push_back(stmt(name("w", word), name("in_AX", word)));
+        args[0]["$v"]["body"] = body;
+        const auto [status, text] = cb::translate::ctree::call(found->second[0].fn, args.dump());
+        CB_CHECK_EQ(status, 0);
+        return status != 0 ? std::string() : cb::json::parse(text)["$t"][0].get<std::string>();
+    };
+    const std::string alone = written(false), read = written(true);
+    CB_CHECK(alone.find("CONCAT11") == std::string::npos && alone.find("w = ((uint2)(uint1)(b));") != std::string::npos);
+    CB_CHECK(read.find("CONCAT11") != std::string::npos);
+    if (alone.find("CONCAT11") != std::string::npos) cb::testing::record_failure(__FILE__, __LINE__, alone);
+});
+
+// `*(int **)a1` with a1 a far pointer reads through a1's segment, as `*(int *)a1` does: SYSDETMG 2:830A read the head of its list through DS.
+CB_TEST("translate.native_l2.c_backend.a_far_parameter_cast_to_a_pointer_to_a_pointer_stays_far", [] {
+    const auto found = l2cases_recorded().find("c_backend/moved_far_addresses");
+    CB_CHECK(found != l2cases_recorded().end() && !found->second.empty());
+    if (found == l2cases_recorded().end() || found->second.empty()) return;
+    cb::Json args = cb::json::parse(found->second[0].args);
+    const cb::Json near_int = {{"kind", "ptr"}, {"space", "near"}, {"to", {{"kind", "i16"}}}};
+    const cb::Json far_void = {{"kind", "ptr"}, {"space", "far"}, {"to", {{"kind", "void"}}}};
+    const auto name = [](const char* n, const cb::Json& t) { return cb::Json{{"node", "Name"}, {"type", t}, {"sym", {{"kind", "local"}, {"name", n}}}}; };
+    const cb::Json read = {{"node", "Unary"}, {"op", "*"}, {"type", near_int},
+                           {"x", {{"node", "Cast"}, {"type", {{"kind", "ptr"}, {"space", "near"}, {"to", near_int}}}, {"x", name("p", far_void)}}}};
+    args[0]["$v"]["body"] = cb::Json::array({{{"node", "Local"}, {"sym", {{"kind", "local"}, {"name", "p"}}}, {"type", far_void}},
+                                             {{"node", "Local"}, {"sym", {{"kind", "local"}, {"name", "q"}}}, {"type", near_int}},
+                                             {{"node", "ExprStmt"}, {"expr", {{"node", "Assign"}, {"target", name("q", near_int)}, {"value", read}}}}});
+    const auto [status, text] = cb::translate::ctree::call(found->second[0].fn, args.dump());
+    CB_CHECK_EQ(status, 0);
+    if (status != 0) return;
+    const std::string c = cb::json::parse(text)["$t"][0].get<std::string>();
+    CB_CHECK(c.find("(int2 * __far *)p") != std::string::npos);
+    if (c.find("(int2 * __far *)p") == std::string::npos) cb::testing::record_failure(__FILE__, __LINE__, c);
+});
+
 // A frame array read through a cast at an index worked out is in the stack segment: SUWIN 3:261A reads a table of far pointers in its frame through ss:, and
 // `*(DWORD *)(axStack_14 + i * 4 + -0x10)` read it through ds:. At a number alone it stays the frame's own place.
 CB_TEST("translate.native_l2.c_backend.a_frame_array_at_an_index_worked_out_is_read_through_ss", [] {

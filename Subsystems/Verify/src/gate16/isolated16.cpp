@@ -142,6 +142,34 @@ std::map<std::string, core16::SegOff> built_places(const stdfs::path& folder) {
 
 // ---- what a run did ---------------------------------------------------------------------------------------------------------------------------
 
+CodeDataPlaces code_data_places(const stdfs::path& folder, const std::map<std::string, core16::SegOff>& built) {
+    static const Regex structure(R"(_Packed struct codebreaker_code_(\d+) \{([^}]*)\})");
+    static const Regex member(R"((\*?)\bat_([0-9a-f]{4})\[(\d+)\])");
+    CodeDataPlaces out;
+    const stdfs::path header = folder / "m.h";
+    if (std::error_code ec; !stdfs::exists(header, ec)) return out;
+    const std::string text = fs::read_text(header);
+    structure.for_each_match(text, [&](const RegexMatch& s) {
+        const std::uint32_t segment = text::parse_int<std::uint32_t>(s.group(1), 10).value_or(0);
+        const auto base = built.find("codebreaker_code_" + std::string(s.group(1)));
+        if (base == built.end()) return true;   // (no function of the segment is C: nothing holds the data)
+        std::uint32_t at = 0;
+        member.for_each_match(std::string(s.group(2)), [&](const RegexMatch& m) {
+            const std::uint32_t was = text::parse_int<std::uint32_t>(m.group(2), 16).value_or(0);
+            const std::uint32_t size = text::parse_int<std::uint32_t>(m.group(3), 10).value_or(0) * (m.group(1).empty() ? 1 : 2);
+            for (std::uint32_t k = 0; k < size; ++k) {
+                const std::string name = std::format("code data {:04x}", was + k);
+                out.original[{segment, was + k}] = name;
+                out.built[{base->second.seg, base->second.off + at + k}] = name;
+            }
+            at += size;
+            return true;
+        });
+        return true;
+    });
+    return out;
+}
+
 GatePrint gate_print(const emulate::Run& r, bool wide, std::size_t data_length, const Places& places) {
     const auto trace = std::any_cast<std::shared_ptr<const w16::Trace16>>(&r.raw);
     if (trace == nullptr || !*trace) throw InternalError("a 16-bit run without its record");
@@ -398,6 +426,7 @@ struct IsoShare {
     stdfs::path original, image;
     const IsolatedTables& tables;
     const std::map<std::string, core16::SegOff>& ours;
+    const CodeDataPlaces& code_data;
     const std::optional<std::vector<Vector16>>& given;
     bool chain = false;
 };
@@ -535,7 +564,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
     }
     // (functions both sides know by name: a data symbol -- the build's codebreaker_data at DS:0 -- or a name only one side's map has would make "0, DS" a
     // pointer on one side alone)
-    Places places_orig, places_ours;
+    Places places_orig = s.code_data.original, places_ours = s.code_data.built;
     for (const auto& [n, fn] : s.tables.funcs) {
         const auto o = s.tables.place.find(n);
         const auto b = s.ours.find(n);
@@ -987,7 +1016,8 @@ std::vector<Isolated16Answer> Isolated16::check(const stdfs::path& original, con
             if (text::lower(fs::to_text(entry.path().filename())) == want) image = entry.path();
         if (image.empty()) throw NotFoundError(folder / original.filename(), 0);
     }
-    const IsoShare share{spec_, original, image, tables, ours, options.inputs, options.chain};
+    const CodeDataPlaces code_data = code_data_places(folder, ours);
+    const IsoShare share{spec_, original, image, tables, ours, code_data, options.inputs, options.chain};
     const int workers = std::max(1, options.workers > 0 ? options.workers : jobs::default_jobs());
     std::map<std::string, Isolated16Answer> by_name;
     if (workers > 1 && names.size() > static_cast<std::size_t>(2 * workers) && !options.inputs && !options.chain) {

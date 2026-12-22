@@ -105,11 +105,22 @@ std::set<std::int64_t> calls_followed(const Code16& code, std::int64_t start, st
     return calls;
 }
 
+// Is a zero-ended text at `at` (an empty one too)? No function starts so: every byte up to a zero one printable.
+bool text_at(ByteView bytes, std::int64_t at) {
+    for (std::size_t p = static_cast<std::size_t>(at); p < bytes.size(); ++p) {
+        const std::uint8_t c = bytes[p];
+        if (c == 0) return true;
+        if (!((c >= 0x20 && c < 0x7F) || c == '\t' || c == '\r' || c == '\n')) return false;
+    }
+    return false;
+}
+
 // Places in the module's code segments a far pointer names whose offset is a plain number beside a selector fix-up:
 // `call far` / `jmp far` (9A/EA, the offset inline), a pointer pushed (`push seg X` / `push n`), or stored as two words
 // side by side (`mov [bp+d], n` / `mov [bp+d+2], seg X`, either order). Such a place is a function -- often one nothing
 // calls by a near call and the module does not export: a callback (USER's 1:3452, passed to an enumeration from 1:36E8).
-// Not seen, it was taken for the tail of the function before it.
+// Not seen, it was taken for the tail of the function before it. A pointer to a text is none: NETDI keeps its strings in a code segment of their own
+// (54), each passed as `push seg 54 / push n`, and they were 666 of its 1754 functions.
 std::set<SegOff> far_pointer_targets(const formats::ne::Module& m, const Segment& s, ByteView code,
                                      const std::map<std::uint16_t, Segment>& segs) {
     std::set<SegOff> out;
@@ -124,8 +135,8 @@ std::set<SegOff> far_pointer_targets(const formats::ne::Module& m, const Segment
         if (place.source != 2 || !internal || internal->segment == 0xFF) continue;
         const auto sit = segs.find(internal->segment);
         if (sit == segs.end() || sit->second.is_data()) continue;
-        std::vector<std::int64_t> offs;
-        if (o >= 3 && (b(o - 3) == 0x9A || b(o - 3) == 0xEA)) offs.push_back(u16(o - 2));   // call/jmp far off:seg
+        std::vector<std::int64_t> offs, called;
+        if (o >= 3 && (b(o - 3) == 0x9A || b(o - 3) == 0xEA)) called.push_back(u16(o - 2));   // call/jmp far off:seg
         if (o >= 1 && b(o - 1) == 0x68 && o + 5 <= n && b(o + 2) == 0x68) offs.push_back(u16(o + 3));   // push seg / push off
         if (o >= 3 && b(o - 3) == 0xC7 && b(o - 2) == 0x46) {   // mov [bp+d], seg ...
             const int d = b(o - 1);
@@ -134,7 +145,10 @@ std::set<SegOff> far_pointer_targets(const formats::ne::Module& m, const Segment
             if (o + 7 <= n && b(o + 2) == 0xC7 && b(o + 3) == 0x46 && b(o + 4) == ((d - 2) & 0xFF))
                 offs.push_back(u16(o + 5));   // ... before it
         }
+        const ByteView there = stored_bytes(m, sit->second);
         for (std::int64_t v : offs)
+            if (!text_at(there, v)) called.push_back(v);
+        for (std::int64_t v : called)
             if (0 <= v && v < static_cast<std::int64_t>(sit->second.length)) out.insert({internal->segment, static_cast<std::uint32_t>(v)});
     }
     return out;
@@ -399,6 +413,9 @@ std::map<SegOff, Distance> find_functions(const formats::ne::Module& m) {
     // what the code calls, followed from every start known -- one call is enough when it is in code that is followed (a
     // stray E8 in data is not)
     std::set<SegOff> done;
+    for (const auto& [place, how] : out)   // (a segment of texts, kept as what starts at 0: nothing in it is a call)
+        if (const auto s = segs.find(static_cast<std::uint16_t>(place.seg)); place.off == 0 && s != segs.end() && s->second.file_offset != 0 && text_at(stored_bytes(m, s->second), 0))
+            done.insert(place);
     for (;;) {
         std::vector<SegOff> fresh;
         for (const auto& [place, how] : out)

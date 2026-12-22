@@ -562,6 +562,22 @@ void p_pieces(Nodes& nodes, const std::set<std::string>&) {
 }
 
 void p_null_is_zero(Nodes& nodes, const std::set<std::string>&) {
+    // A byte passed or returned in a word whose upper half is AH as the function was entered (CONCAT11((char)((uint2)in_AX >> 8), x)): a compiler
+    // pushes AX with whatever AH holds for a char, and no C is given anything there. The word is the byte. Only where the function reads nothing else
+    // of in_AX -- an argument in AX is one the description names, and is used whole.
+    if (now->sixteen) {
+        static const re::Regex ENTRY_AH("\\((?:char|u?int1)\\)\\(\\((?:u?int2|xunknown2)\\)in_AX >> 8\\)|\\((?:char|u?int1)\\)\\(in_AX >> 8\\)");
+        std::vector<X> junk;
+        std::size_t reads = 0;
+        for (auto& np : nodes) {
+            const X& e = np.e;
+            if (at(e, "node") == "Name" && !field_sym(e) && name_of(e) == "in_AX") ++reads;
+            if (at(e, "node") != "Call" || in_whole(e) || name_of(dict_or_empty(e.get("target"))) != "CONCAT11") continue;
+            if ((py::truthy(e.get("args")) ? e.get("args").size() : 0) == 2 && ENTRY_AH.fullmatch(expr(e.get("args")[0]))) junk.push_back(e);
+        }
+        if (!junk.empty() && reads == junk.size())
+            for (const X& e : junk) rewrite(e, [](const X& c) { return "((uint2)(uint1)(" + expr(c.get("args")[1]) + "))"; });
+    }
     for (auto& np : nodes) {
         const X& e = np.e;
         if (at(e, "node") == "Binary" && (at(e, "op") == "==" || at(e, "op") == "!=")) {
@@ -1289,7 +1305,7 @@ bool ends_with_semicolon(const X& e, const ParentMap& parent) {
 }
 
 void p_far_casts(Nodes& nodes, const std::set<std::string>&) {
-    static const re::Regex NEAR("(?:(?!__far)[\\w ])+?\\s*\\*");
+    static const re::Regex NEAR("(?:(?!__far)[\\w ])+?\\s*(?:\\*\\s*)+");   // (`*(int **)a1` with a1 far too: SYSDETMG 2:830A read it through DS)
     auto params = params_of(now->doc);
     for (auto& v : now->locals)
         if (!now->drop.count(loc_name(v))) params.push_back({loc_name(v), v.get("type")});
@@ -1301,7 +1317,14 @@ void p_far_casts(Nodes& nodes, const std::set<std::string>&) {
         if (at(e, "node") != "Cast" || in_whole(e) || !mark(e).empty()) continue;
         if (NEAR.fullmatch(type_text(e.get("type"))) && !bracket(token(e), at(e, "x"), 1)) {
             Opt fn = first_name(at(e, "x"));
-            if (fn && names.count(*fn)) now->marks[id(e)] = "_far";
+            if (!fn || !names.count(*fn)) continue;
+            const std::string ty = cast_type(e);
+            const std::size_t last = ty.rfind('*');
+            if (ty.find('*') == last) now->marks[id(e)] = "_far";
+            else {   // (the last star is the far one: `int * __far *`)
+                const std::string t = ty.substr(0, last) + " __far *";
+                rewrite(e, [t](const X& c) { return "(" + pops(t) + ")" + written(at(c, "x"), &c); });
+            }
         }
     }
     for (auto& np : nodes) {
@@ -1707,7 +1730,7 @@ void p_caller_frame_slots(Nodes& nodes, const std::set<std::string>&) {
 }
 
 void p_selector_imports(Nodes& nodes, const std::set<std::string>&) {
-    static const re::Regex SV("0x[dD]0[0-9a-fA-F]{2}");
+    static const re::Regex SV("0x[dD]0[0-9a-fA-F]{2}"), FAR("0x([dD]0[0-9a-fA-F]{2})([0-9a-fA-F]{4})");
     const std::map<std::int64_t, std::pair<std::string, std::string>>& values = now->f.selector_values;
     if (values.empty()) return;
     IdSet seen = seen_now();
@@ -1716,11 +1739,13 @@ void p_selector_imports(Nodes& nodes, const std::set<std::string>&) {
         const X& e = np.e;
         if (at(e, "node") != "Lit" || !seen.count(id(e)) || in_whole(e)) continue;
         std::string spelled = lit(e);
-        const auto iv = SV.fullmatch(spelled) ? values.find(py::int_parse(spelled, 16)) : values.end();
+        const re::Match far = FAR.fullmatch(spelled);   // (a far pointer's whole value: SYSDETMG 4:51A8 starts at __F000H:0000)
+        const auto iv = far ? values.find(py::int_parse("0x" + far.group(1), 16)) : SV.fullmatch(spelled) ? values.find(py::int_parse(spelled, 16)) : values.end();
         if (iv != values.end()) {
             const auto& [imp, how] = iv->second;
             used[imp] = how;
             std::string s = std::string(how == "segment" ? "FP_SEG" : "FP_OFF") + "(&" + imp + ")";
+            if (far) s = "CONCAT22(" + s + ",0x" + far.group(2) + ")";
             rewrite(e, [s](const X&) { return s; });
         }
     }

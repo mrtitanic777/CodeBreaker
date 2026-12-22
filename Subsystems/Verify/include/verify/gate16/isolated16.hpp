@@ -61,6 +61,15 @@ struct IsolatedTables {
 // {name: (segment, offset)} of the functions in a build, from its linker map (`m.map` in the build's folder): the first place a name is given.
 std::map<std::string, core16::SegOff> built_places(const std::filesystem::path& folder);
 
+// The data a build's C reads through CS (the codebreaker_code_<segment> structures its m.h declares, a member at_<offset> at each place of the original's
+// segment): each byte's name, by its place in the original and by its place in the build. A message kept beside the code is handed to a call as an
+// offset and CS, and that offset is another number in a rebuild.
+struct CodeDataPlaces {
+    using Names = std::map<std::pair<std::uint32_t, std::uint32_t>, std::string>;   // (segment, offset) -> member+byte
+    Names original, built;
+};
+CodeDataPlaces code_data_places(const std::filesystem::path& folder, const std::map<std::string, core16::SegOff>& built);
+
 struct Isolated16Answer {
     std::string name;
     store::Verdict verdict = store::Verdict::Inconclusive;

@@ -192,6 +192,19 @@ CB_TEST("verify.isolated16.the_linker_map_gives_each_name_its_first_place", [] {
     CB_CHECK_THROWS_AS(NotFoundError, (void)built_places(dir.path() / "none"));
 });
 
+CB_TEST("verify.isolated16.data_beside_the_code_has_one_name_in_the_original_and_in_the_build", [] {
+    fs::ScopedTempDir dir("cb-isolated16-code-data");
+    fs::write_text(dir.path() / "m.h",
+                   "_Packed struct codebreaker_code_2 {\n  uint1 at_078d[21];\n  uint1 __based(__segname(\"_CODE\")) *at_0900[2];\n  uint1 at_8e6e[4];\n};\n"
+                   "_Packed struct codebreaker_code_3 {\n  uint1 at_0010[4];\n};\n");
+    const auto places = code_data_places(dir.path(), {{"codebreaker_code_2", {2, 0x5000}}});
+    CB_CHECK_EQ(places.original.size(), std::size_t(29));   // (segment 3's are not in the build)
+    CB_CHECK_EQ(places.original.at({2, 0x78d}), places.built.at({2, 0x5000}));
+    CB_CHECK_EQ(places.original.at({2, 0x8e6f}), places.built.at({2, 0x5000 + 21 + 4 + 1}));
+    CB_CHECK(places.original.at({2, 0x8e6e}) != places.original.at({2, 0x78d}));
+    CB_CHECK(code_data_places(dir.path() / "none", {}).original.empty());
+});
+
 CB_TEST("verify.isolated16.the_tables_are_a_document_and_back", [] {
     IsolatedTables t;
     t.funcs.insert_or_assign("b", IsolatedTables::Function{8, true});

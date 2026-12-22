@@ -468,12 +468,27 @@ void decide_forced(Ctx16& c) {
         }
     }
     // C one of whose decompiled calls gives the caller's CS as an argument (a far call whose arguments it read a word off): until that is put
-    // right, such a function is rebuilt from its own instructions rather than from C that would pass the wrong arguments.
+    // right, such a function is rebuilt from its own instructions rather than from C that would pass the wrong arguments. CS after a place in the
+    // segment's own data (codebreaker_code_<n>, itself or in a variable set to one) is a far pointer to it -- the messages SYSDETMG keeps beside its
+    // code -- and is right.
     static const Regex unaff_cs(R"(\w+\([^;{}]*\bunaff_CS\b[^;{}]*\))");
+    static const Regex own_data(R"(((?:\(\w+\)\s*)?&?codebreaker_code_\d+\.at_[0-9a-f]{4}(?:\[\d+\])?|\b(\w+))\s*,\s*unaff_CS\b)");
+    const auto without_own_data = [&](const std::string& text) {
+        std::string out;
+        std::size_t from = 0;
+        own_data.for_each_match(text, [&](const RegexMatch& m) {
+            const std::string name(m.group(2));
+            if (!name.empty() && !Regex("\\b" + name + "\\s*=\\s*(?:\\(\\w+\\)\\s*)*&?codebreaker_code_").test(text)) return true;
+            out += text.substr(from, m.start() - from);
+            from = m.end();
+            return true;
+        });
+        return out + text.substr(from);
+    };
     std::vector<std::string> untrusted;
     for (const std::string& n : c.order) {
         const std::string* text = c.mtexts.find(n);
-        if (c.stems.contains(n) && text != nullptr && unaff_cs.test(*text)) untrusted.push_back(n);
+        if (c.stems.contains(n) && text != nullptr && unaff_cs.test(*text) && unaff_cs.test(without_own_data(*text))) untrusted.push_back(n);
     }
     for (const std::string& n : untrusted) {
         if (!c.forced.contains(n)) c.evidence(n, "its decompiled calls pass the caller's CS (not trusted as C)");
@@ -1084,9 +1099,12 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
     }
     std::set<std::string> used_c = b.placed_c;
     used_c.insert(b.moved_c.begin(), b.moved_c.end());
+    // (the C calls int31_ax_bx_cx_dx(...) and reads int_CF; codebreaker_int is only behind those, in m.h. Looked for by that name alone, the routines
+    // were never linked: 70 functions of SYSDETMG called and stored through names the linker had put at 0, and the gate turned them down)
+    static const Regex takes_interrupt(R"(\bcodebreaker_int|\bint[0-9a-f]{2}_[a-z]|\bint_[A-Z]{2}\b)");
     const bool uses_interrupts = std::any_of(used_c.begin(), used_c.end(), [&](const std::string& n) {
         const std::string* text = c.mtexts.find(n);
-        return text != nullptr && text->find("codebreaker_int") != std::string::npos;
+        return text != nullptr && takes_interrupt.test(*text);
     });
     if (!m.interrupts.empty() && uses_interrupts) {
         // the interrupts the module's C takes (none, with every function rebuilt from its instructions: then nothing is added to the original's segments)

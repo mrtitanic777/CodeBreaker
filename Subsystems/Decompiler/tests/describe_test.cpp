@@ -395,6 +395,39 @@ CB_TEST("decompile.describe.ne_functions_of_a_library", [] {
     CB_CHECK(dsc::hidden_functions(m, {}).size() <= found.size());
 });
 
+// `push seg 2 / push 10h` of a text kept in a code segment names no function; the same of 20h, where a frame is made, does (NETDI's strings are a code
+// segment of their own, and were 666 functions).
+CB_TEST("decompile.describe.a_text_in_a_code_segment_is_no_function", [] {
+    Bytes f(0x400, 0);
+    const auto w = [&](std::size_t at, unsigned v) { f[at] = static_cast<std::uint8_t>(v); f[at + 1] = static_cast<std::uint8_t>(v >> 8); };
+    const auto put = [&](std::size_t at, const Bytes& b) { std::copy(b.begin(), b.end(), f.begin() + static_cast<std::ptrdiff_t>(at)); };
+    put(0, {'M', 'Z'});
+    w(0x3C, 0x40);
+    put(0x40, {'N', 'E', 6, 1});
+    w(0x40 + 0x04, 0x60);   // the entry table
+    w(0x40 + 0x06, 2);
+    w(0x40 + 0x1C, 2);      // two segments, their table right after the header; the other tables empty
+    w(0x40 + 0x22, 0x40);
+    w(0x40 + 0x24, 0x50);
+    w(0x40 + 0x26, 0x50);
+    w(0x40 + 0x28, 0x58);
+    w(0x40 + 0x2A, 0x58);
+    w(0x40 + 0x32, 4);
+    f[0x40 + 0x36] = 2;
+    w(0x80, 0x20); w(0x82, 13); w(0x84, 0x100); w(0x86, 13);      // segment 1 at 200h, with fix-ups
+    w(0x88, 0x30); w(0x8A, 0x30); w(0x8C, 0x000); w(0x8E, 0x30);  // segment 2 at 300h
+    put(0x200, {0x68, 0xFF, 0xFF, 0x68, 0x10, 0x00, 0x68, 0xFF, 0xFF, 0x68, 0x20, 0x00, 0xCB});
+    w(0x20D, 2);
+    put(0x20F, {2, 0, 1, 0, 2, 0, 0, 0});
+    put(0x217, {2, 0, 7, 0, 2, 0, 0, 0});
+    put(0x300, {0x55, 0x8B, 0xEC, 0x5D, 0xCB});
+    put(0x310, {'N', 'O', 'N', 'E', 'T', 0});
+    put(0x320, {0x55, 0x8B, 0xEC, 0x5D, 0xCB});
+    const auto found = dsc::find_functions(formats::ne::Module::open(f));
+    CB_CHECK(found.contains(cb::core16::SegOff{2, 0x20}));
+    CB_CHECK(!found.contains(cb::core16::SegOff{2, 0x10}));
+});
+
 CB_TEST("decompile.describe.ne_library_is_what_the_original_wrote", [] {
     cb::fs::ScopedTempDir dir("describe");
     const dsc::NeDescription d = describe_ne("formats/testdata/lzexpand.dll", {}, dir.path());

@@ -626,6 +626,14 @@ std::string x_written(const X& e, const X* under);
 bool x_near_number(const std::string& inner);
 std::string x_shape(const X& e);
 
+// Which assignments of the variable `name` reach which of its uses in a function's body (reaching.cpp). A use (its Name node) is given the
+// assignments whose value it may read, by node (nullptr: the value on entry); `escapes`: its address is taken, so more may set it.
+struct Reaching {
+    std::map<Id, std::set<Id>> uses;
+    bool escapes = false;
+};
+Reaching reaching(const X& body, const std::string& name);
+
 struct Access {
     std::string param, base, stars;
     int64_t off;

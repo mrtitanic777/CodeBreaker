@@ -5,6 +5,7 @@
 // log; one run (the machine, the recorded system's LDT, the events the recorder hands up, the end of the run); the Runner.
 #include "emulate/windows16.hpp"
 
+#include <map>
 #include <algorithm>
 #include <cstring>
 #include <format>
@@ -131,6 +132,17 @@ std::optional<std::uint16_t> kernel_constant(std::string_view api) {
     if (fn == "@113" || fn == "__AHSHIFT") return std::uint16_t{3};
     if (fn == "@114" || fn == "__AHINCR") return std::uint16_t{8};
     return std::nullopt;
+}
+
+// The selectors KERNEL exports for the fixed places (__F000H: the BIOS) and __WINFLAGS, numbers too: each selector a present one onto the scratch memory.
+// Taken for functions they were sentinel offsets, numbered in the order a file's fix-ups come in: others in a rebuild, and a read through one faulted there.
+std::optional<std::uint16_t> kernel_place(std::string_view api) {
+    static const std::map<std::string_view, int> places = {
+        {"KERNEL.@173", 0x370}, {"KERNEL.@174", 0x378}, {"KERNEL.@178", 0x425}, {"KERNEL.@179", 0x380},   // __ROMBIOS __A000H __WINFLAGS __D000H
+        {"KERNEL.@181", 0x388}, {"KERNEL.@182", 0x390}, {"KERNEL.@183", 0x398}, {"KERNEL.@190", 0x3A0},   // __B000H __B800H __0000H __E000H
+        {"KERNEL.@193", 0x40},  {"KERNEL.@194", 0x3A8}, {"KERNEL.@195", 0x3B0}};                          // __0040H __F000H __C000H
+    const auto it = places.find(api);
+    return it != places.end() ? std::optional<std::uint16_t>(static_cast<std::uint16_t>(it->second)) : std::nullopt;
 }
 
 // The name of an import as the module's reference table gives it. The Win16 ordinal-to-name table the SDK libraries make is not asked:
@@ -308,7 +320,9 @@ std::shared_ptr<const Loaded> load_module(const std::filesystem::path& path) {
                 } else {
                     hit.kind = "OSFIXUP";
                 }
+                const std::optional<std::uint16_t> place = r.source == 5 ? kernel_place(hit.api) : std::nullopt;
                 m.imports[target_offset] = std::move(hit);
+                if (place) target_offset = *place;
             }
             patch_chain(windows[i], r, target_selector, target_offset);
         }

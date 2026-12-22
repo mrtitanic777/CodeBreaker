@@ -321,7 +321,7 @@ build::module::Services LaneKit::module_services() {
         // (and the checker's and the runner's revisions: checker 2 names a callback passed to Windows by its function, 3 a local's address passed with DS, 4 the calls in the order made and a pointer's overlapping pair, 5 a stored far pointer to one of
         // the module's functions as that function, 6 a run again over other bytes below the frame (a local read and never set), 7 the arguments of a call that leaves them to its caller, 8 GetProcAddress answers with a function that can be called, 9-13 runs whose calls answer differently and the arguments of the functions that leave them to their caller; emulators 2 ends a run at a call that never returns, FatalExit, 4 loads any selector value as real mode did,
         // 5 only for real-mode modules)
-        std::string text = "gate16 checker 15, emulators 5, explorers; compiler ";
+        std::string text = "gate16 checker 17, emulators 5, explorers; compiler ";
         text += base::cache::tool_id(i.openwatcom().tool("wcc"));
         // (and the compiler built into the program, which is the one that compiles: an edit to x86cc changes what the C compiles to, and wcc.exe
         // never changes -- verdicts on objects the edited compiler no longer makes were served)
