@@ -5,7 +5,7 @@
 How to build and test CodeBreaker on 64-bit Linux, and what doesn't work there yet.
 
 > [!NOTE]
-> Linux support is **experimental**: releases are for Windows only. The results below are from Ubuntu 24.04 in WSL on 2026-12-21.
+> Linux support is **experimental**: releases are for Windows only. The results below are from Ubuntu 24.04 in WSL on 2026-12-22.
 
 ## At a glance
 
@@ -13,7 +13,7 @@ How to build and test CodeBreaker on 64-bit Linux, and what doesn't work there y
 |---|---|
 | Is it supported? | Experimental; releases are for Windows only |
 | How do I build it? | `Tools/Scripts/src/build_linux.sh` |
-| How well does it work? | 7,072 tests passed, 17 failed, 461 skipped (Ubuntu 24.04, 2026-12-21; see "Test it") |
+| How well does it work? | 6,463 tests passed, 1 failed, 1,086 skipped (Ubuntu 24.04, a fresh clone, 2026-12-22) |
 | Biggest limit | The window and the 16-bit compiler and linker run on Windows only |
 
 ## Build it
@@ -56,9 +56,9 @@ build/linux/Migrated/bin/Release/cb_tests --filter "formats."   # one area
 build/linux/Migrated/bin/Release/cb_tests --shard 0/8           # one eighth of them (0 to 7), to run eight at once
 ```
 
-On 2026-12-21, **7,072 tests passed, 17 failed and 461 were skipped**. Eleven of the 17 were fixed the same day. Those left are recorded
-results that are out of date on Windows too ([known failures](../../tests/exe_gate/known_failures.txt)), a 16-bit record that is being
-changed, and a sample program that is not kept in the repository. The window's own tests need Windows.
+On 2026-12-22, in a fresh clone, **6,463 tests passed, 1 failed and 1,086 were skipped**. The one that failed
+(`source.writers.homebrew.samples_are_here`) looks for a sample program that is not kept in the repository; many of the skipped ones need
+files like it too.
 
 Tests that need what Linux doesn't have yet are reported as passed with
 "(not run off Windows ...)" (`CB_WINDOWS_ONLY`) or skipped with what they need (a JDK, the .NET runtime, a period toolchain).
