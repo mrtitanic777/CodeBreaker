@@ -1164,6 +1164,9 @@ private:
         std::vector<std::uint16_t> words;
         const std::uint32_t taken = pop != 0 || !callee.removes ? pop : callee.takes;   // (its arguments, whoever removes them)
         for (std::uint32_t k = 0; k < taken / 2; ++k) words.push_back(word_at(uc_, kStackBase + ((first + 2 * k) & 0xFFFF)));
+        const std::size_t pushed = words.size();
+        for (const auto& [bits, reg] : {std::pair{callee.ax, r.eax}, std::pair{callee.dx, r.edx}, std::pair{callee.bx, r.ebx}})
+            if (bits != 0) words.push_back(static_cast<std::uint16_t>(uc_.reg_read(reg) & bits));
         rec_.calls_out.push_back({callee.name, words, static_cast<std::uint16_t>(spn), n, ip});
         // The made-up result is made from the words as they compare between builds: a place in the stack, or the stack's or data's
         // selector, legitimately differs (USER's eleven RegisterClass callers kept a result made from their frame's address, and
@@ -1194,11 +1197,11 @@ private:
         if (setup_.shadow) {
             native_shadow::CallResult shadow_call;
             shadow_call.args_at = kStackBase + first;
-            shadow_call.args = static_cast<std::int64_t>(words.size());
+            shadow_call.args = static_cast<std::int64_t>(pushed);
             shadow_call.why = "callee";
             setup_.shadow->after_call(uc_, shadow_call);
         }
-        for (std::size_t i = 0; i + 1 < words.size(); ++i) {
+        for (std::size_t i = 0; i + 1 < pushed; ++i) {
             if (words[i + 1] == ss_now) {
                 put_word(uc_, kStackBase + words[i], ((h >> 7) ^ (0x9E37u * static_cast<std::uint32_t>(i + 1))) & 0xFFFF);
                 if (setup_.shadow) setup_.shadow->written(kStackBase + words[i], 2);
@@ -1292,7 +1295,17 @@ private:
         }
         const std::uint32_t ax = res.ax.value_or(0) & 0xFFFF;
         const std::uint32_t dx = res.dx.value_or(0) & 0xFFFF;
+        // (a function GetProcAddress gave takes off what was pushed for it, unless its caller does: the words above the stack as GetProcAddress's own
+        // return left it. Left there, the code after it read them for its saved registers -- SUWIN's 6:03BA faulted at its `pop ds`)
+        if (ImportHit& made = rec_.imports_hit[index]; made.api == "GetProcAddress()" && !res.pop && !made.cleaned && proc_sp_) {
+            const std::uint32_t pushed = (*proc_sp_ - (spn + 4)) & 0xFFFF;
+            if (pushed <= 48 && pushed % 2 == 0) {
+                res.pop = pushed;
+                made.arg_bytes = pushed;
+            }
+        }
         const std::uint32_t pop = res.pop.value_or(0);
+        if (rec_.imports_hit[index].api == "KERNEL.@50") proc_sp_ = (spn + 4 + pop) & 0xFFFF;
         uc_.reg_write(r.esp, (spn + 4 + pop) & 0xFFFF);   // the far-return address and the callee's Pascal arguments
         uc_.reg_write(r.eax, (dx << 16) | ax);
         uc_.reg_write(r.edx, dx);
@@ -1410,6 +1423,7 @@ private:
     std::map<core16::SegOff, std::string> places_;                      // callee place -> name
     std::map<std::uint64_t, const Callee*> intercept_;                  // callee linear address -> callee
     std::map<std::string, std::uint32_t> asked_;                        // how often each was called (Setup::vary)
+    std::optional<std::uint32_t> proc_sp_;                              // the stack as the last GetProcAddress left it
 };
 
 }  // namespace

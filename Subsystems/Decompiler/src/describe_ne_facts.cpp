@@ -1027,7 +1027,8 @@ bool long_shift(ByteView code, std::int64_t off) {
 // Does the function at `off` take arguments in AX, DX or BX (Microsoft C's _fastcall): its straight-line start (to the
 // first jump, call or return) reads one of them (or AL, DL, BL) before it writes it. SUWIN's 7:0000 begins `push bp / mov
 // bp, sp / push ax` -- its char argument, kept in its frame -- and its callers load AX just before the call.
-bool register_arguments(const Code16& code, std::int64_t off) {
+RegisterArguments register_argument_bits(const Code16& code, std::int64_t off) {
+    RegisterArguments taken;
     const auto family = [](const std::string& reg) -> std::string_view {
         if (eq_any(reg, {"ax", "al", "ah", "eax"})) return "ax";
         if (eq_any(reg, {"dx", "dl", "dh", "edx"})) return "dx";
@@ -1045,8 +1046,8 @@ bool register_arguments(const Code16& code, std::int64_t off) {
     }
     std::set<std::string_view> written;
     for (const Insn& i : code.decode(off, off + 64, true)) {
-        if (i.in_group(kGroupJump) || i.in_group(kGroupCall) || i.in_group(kGroupRet) || eq_any(i.mn, {"int", "iret", "retf"})) return false;
-        if (!i.regs_ok) return false;
+        if (i.in_group(kGroupJump) || i.in_group(kGroupCall) || i.in_group(kGroupRet) || eq_any(i.mn, {"int", "iret", "retf"})) break;
+        if (!i.regs_ok) break;
         if (i.mn == "push") {
             const std::vector<std::string> ops = split_strip_commas(i.op_str);
             if (ops.size() == 1 && !family(ops[0]).empty() && popped.count(family(ops[0]))) continue;
@@ -1058,8 +1059,11 @@ bool register_arguments(const Code16& code, std::int64_t off) {
         const bool same = eq_any(i.mn, {"xor", "sub", "sbb"}) && ops.size() == 2 && ops[0] == ops[1];
         if (!same) {
             for (std::uint16_t r : i.regs_read) {
-                const std::string_view f = family(register_name16(r));
-                if (!f.empty() && !written.count(f)) return true;
+                const std::string name = register_name16(r);
+                const std::string_view f = family(name);
+                if (f.empty() || written.count(f)) continue;
+                std::uint16_t& bits = f == "ax" ? taken.ax : f == "dx" ? taken.dx : taken.bx;
+                bits |= i.mn == "push" || name.back() == 'l' ? 0x00FF : name.back() == 'h' ? 0xFF00 : 0xFFFF;
             }
         }
         for (std::uint16_t r : i.regs_write) {
@@ -1067,8 +1071,10 @@ bool register_arguments(const Code16& code, std::int64_t off) {
             if (!f.empty()) written.insert(f);
         }
     }
-    return false;
+    return taken;
 }
+
+bool register_arguments(const Code16& code, std::int64_t off) { return register_argument_bits(code, off).any(); }
 
 // Is the function at `off` a helper whose effect is on its caller's registers: a short straight run to a plain `ret` -- no
 // frame, no branch, no call -- that leaves SI, DI or DS changed, registers a C function keeps for its caller? KEYBOARD's

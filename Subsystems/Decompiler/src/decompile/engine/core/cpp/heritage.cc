@@ -1451,9 +1451,14 @@ void Heritage::guardCalls(uint4 fl,const Address &addr,int4 size,vector<Varnode 
   bool holdind = ((fl&Varnode::addrtied)!=0);
   for(int4 i=0;i<fd->numCalls();++i) {
     fc = fd->getCallSpecs(i);
+    // CodeBreaker: a range the call's own (locked) result fills needs no guard for what the call does to it, but it
+    // may still be an argument: Microsoft's _fastcall takes its first in AX and returns in AX, as r3, r0 and x0 do
+    // elsewhere. Upstream skipped the call here, and a callee whose result is known lost that argument at every call.
+    bool isResult = false;
     if (fc->getOp()->isAssignment()) {
       Varnode *vn = fc->getOp()->getOut();
-      if ((vn->getAddr()==addr)&&(vn->getSize()==size)) continue;
+      isResult = ((vn->getAddr()==addr)&&(vn->getSize()==size));
+      if (isResult && !fc->isInputActive()) continue;
     }
     AddrSpace *spc = addr.getSpace();
     uintb off = addr.getOffset();
@@ -1467,7 +1472,10 @@ void Heritage::guardCalls(uint4 fl,const Address &addr,int4 size,vector<Varnode 
     Address transAddr(spc,off);	// Address relative to callee's stack
     effecttype = fc->hasEffect(transAddr,size);
     bool possibleoutput = false;
-    if (fc->isOutputActive() && tryregister) {
+    if (isResult) {
+      // (its value after the call is the result: only the argument it may be is left to see)
+    }
+    else if (fc->isOutputActive() && tryregister) {
       ParamActive *active = fc->getActiveOutput();
       int4 outputCharacter = fc->characterizeAsOutput(transAddr, size);
       if (outputCharacter != ParamEntry::no_containment) {
@@ -1508,6 +1516,7 @@ void Heritage::guardCalls(uint4 fl,const Address &addr,int4 size,vector<Varnode 
       else if (inputCharacter == ParamEntry::contained_by)	// Call may be using part of this range as an input parameter
 	guardCallOverlappingInput(fc, addr, transAddr, size);
     }
+    if (isResult) continue;
     // We do not guard the call if the effect is "unaffected" or "reload"
     if ((effecttype == EffectRecord::unknown_effect)||(effecttype == EffectRecord::return_address)) {
       indop = fd->newIndirectOp(fc->getOp(),addr,size,0);

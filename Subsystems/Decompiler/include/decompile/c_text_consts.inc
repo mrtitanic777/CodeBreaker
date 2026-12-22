@@ -64,6 +64,7 @@ typedef unsigned long undefined4; typedef unsigned char bool; typedef unsigned l
 typedef int2 __cdecl code();                    /* (a convention named: Watcom's own would pass the arguments in registers) */
 typedef int4 __cdecl code4();                   /* a call through a pointer whose DX:AX the caller keeps (a far pointer, a long) */
 typedef int2 __stdcall code_callee_pops();      /* a call through a pointer whose callee removes its arguments */
+typedef int4 __stdcall code4_callee_pops();     /* ... and whose DX:AX the caller keeps */
 #define true 1
 uint2 codebreaker_ss(void);
 #pragma aux codebreaker_ss = "mov ax,ss" value [ax] modify exact [ax];

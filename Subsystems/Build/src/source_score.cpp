@@ -44,7 +44,7 @@ const std::vector<Rule>& ss_rules() {
             R"(\b(g_[0-9a-f]{4}|[a-z]{1,2}Ram[0-9a-f]+)\b)");
         add("names", "placeholder_params", "uses of a parameter named a<N> / param_<N>", Better::Lower, R"(\b(a[0-9]+|param_[0-9]+)\b)");
         add("types", "decompiler_types", "the decompiler's own type names (int2, xunknown4, uint1, code)", Better::Lower,
-            R"(\b(u?int[1248]|xunknown[1248]|undefined[1248]?|unkbyte[0-9]+|code|code4|code_callee_pops)\b)");
+            R"(\b(u?int[1248]|xunknown[1248]|undefined[1248]?|unkbyte[0-9]+|code|code4|code_callee_pops|code4_callee_pops)\b)");
         add("types", "frame_structs", "locals packed in a codebreaker_frame", Better::Lower, R"(\bcodebreaker_frame\b)");
         add("types", "fields_by_offset", "a field read as a byte offset ((uint1 *)p + 0x16)", Better::Lower,
             R"(\(\s*(uint1|char|BYTE)\s*(__far\s*|FAR\s*)?\*\s*\)\s*[\w.]+(\[[0-9a-fx]+\])?\s*\+\s*0x[0-9a-fA-F]+)");

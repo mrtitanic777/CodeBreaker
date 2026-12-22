@@ -447,6 +447,28 @@ CB_TEST("emulate.windows16.a_run_is_deterministic_and_leaves_the_module_alone", 
     CB_CHECK_EQ(a.sp_delta, b.sp_delta);
 });
 
+// A callee that takes arguments in registers: they are told after the words pushed, the bits it reads of each.
+CB_TEST("emulate.windows16.a_callees_registers_are_told_with_its_arguments", [] {
+    World w;
+    ProbeOptions o;
+    o.function = CodePoint{4, 0x13A};   // CopyLZFile, which only calls LZCopy
+    o.args = {1, 2};
+    o.callees[{4, 0x15C}] = {"LZCopy", 4, true};
+    const Trace16 plain = w.runner.probe(module_path("lz"), o);
+    CB_CHECK_EQ(plain.calls_out.size(), std::size_t{1});
+    Callee& callee = o.callees[{4, 0x15C}];
+    callee.ax = 0x00FF;
+    callee.bx = 0xFFFF;
+    const Trace16 told = w.runner.probe(module_path("lz"), o);
+    CB_CHECK_EQ(told.calls_out.size(), std::size_t{1});
+    if (plain.calls_out.empty() || told.calls_out.empty()) return;
+    const std::vector<std::uint16_t>& before = plain.calls_out[0].args;
+    const std::vector<std::uint16_t>& after = told.calls_out[0].args;
+    CB_CHECK_EQ(after.size(), before.size() + 2);
+    CB_CHECK(std::equal(before.begin(), before.end(), after.begin()));
+    CB_CHECK(after[before.size()] <= 0xFF);
+});
+
 CB_TEST("emulate.windows16.trace_answers_the_imports_it_is_given_and_probe_the_models", [] {
     World w;
     TraceOptions o;

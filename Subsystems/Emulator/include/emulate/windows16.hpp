@@ -166,6 +166,7 @@ struct Callee {
     std::optional<std::uint32_t> removes;   // bytes of arguments it removes; absent: not known (the stack after it is not either)
     bool far = false;
     std::uint32_t takes = 0;                // of one that removes none: the bytes its callers take off after it (Runner::cleaned_after); 0: not known
+    std::uint16_t ax = 0, dx = 0, bx = 0;   // the bits of these it takes as arguments (_fastcall): each such register is told after the words pushed
 };
 using Callees = std::map<core16::SegOff, Callee>;
 

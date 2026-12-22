@@ -584,6 +584,30 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
                 for (auto& [at, callee] : *callees)
                     if (callee.name == n) callee.takes = bytes->second;
         }
+        // (and what one takes in registers, from its own start in the original: SUWIN's 7:0056 hands 7:0000 each character in AL. Its C passed none, the
+        // two "agreed", no name had a dot, and Setup lost MSDOS.SYS)
+        std::map<std::uint32_t, decompile::describe::Code16> code_of;
+        std::map<std::string, decompile::describe::RegisterArguments> in_registers;
+        for (const formats::ne::Segment& cs : segments)
+            if (!cs.is_data() && cs.file_offset != 0 && cs.file_offset + cs.length <= nef.data().size()) {
+                const ByteView bytes = nef.data().subspan(cs.file_offset, cs.length);
+                code_of.emplace(cs.index, decompile::describe::Code16(Bytes(bytes.begin(), bytes.end())));
+            }
+        for (const auto& [n, fn] : s.tables.funcs) {
+            const auto o = s.tables.place.find(n);
+            if (o == s.tables.place.end()) continue;
+            const auto code = code_of.find(o->second.seg);
+            if (code == code_of.end() || (fn.far && decompile::describe::windows_far_prologue(code->second.bytes(), o->second.off))) continue;
+            const auto taken = decompile::describe::register_argument_bits(code->second, o->second.off);
+            if (taken.any()) in_registers.emplace(n, taken);
+        }
+        for (w16::Callees* callees : {&base_orig.callees, &base_ours.callees})
+            for (auto& [at, callee] : *callees)
+                if (const auto it = in_registers.find(callee.name); it != in_registers.end()) {
+                    callee.ax = it->second.ax;
+                    callee.dx = it->second.dx;
+                    callee.bx = it->second.bx;
+                }
     }
     base_orig.insn_cap = base_ours.insn_cap = s.chain ? 200000 : 20000;
     base_orig.data_end = base_ours.data_end = data_end;

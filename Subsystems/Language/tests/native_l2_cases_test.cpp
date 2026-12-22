@@ -263,6 +263,30 @@ CB_TEST("translate.native_l2.c_backend.a_far_cast_around_a_far_cast_is_written_f
     CB_CHECK(written("near").find("USER_430((void *)(uint1 __far *)g_2950)") != std::string::npos);
 });
 
+// A call through a pointer whose result is four bytes: the pointer is one to a function that returns a long (`code` returns an int, and the upper half was
+// lost: SUWIN 2:8098). A two-byte result is `code`'s.
+CB_TEST("translate.native_l2.c_backend.a_call_through_a_pointer_keeps_a_long_result", [] {
+    const auto found = l2cases_recorded().find("c_backend/moved_callee_pops");
+    CB_CHECK(found != l2cases_recorded().end() && !found->second.empty());
+    if (found == l2cases_recorded().end() || found->second.empty()) return;
+    const auto written = [&](const char* result) {
+        cb::Json args = cb::json::parse(found->second[0].args);
+        const cb::Json type = {{"kind", result}};
+        const cb::Json pointer = {{"node", "Cast"}, {"type", {{"kind", "fnptr"}, {"space", "far"}, {"fn", {{"kind", "fn"}}}}},
+                                  {"x", {{"node", "Name"}, {"type", {{"kind", "u32"}}}, {"sym", {{"kind", "global"}, {"name", "g_0f86"}}}}}};
+        const cb::Json call = {{"node", "Call"}, {"type", type}, {"target", {{"node", "Unary"}, {"op", "*"}, {"x", pointer}}}, {"args", cb::Json::array()}};
+        args[0]["$v"]["body"] = cb::Json::array({{{"node", "Local"}, {"sym", {{"kind", "local"}, {"name", "v"}}}, {"type", type}},
+                                                 {{"node", "ExprStmt"}, {"expr", {{"node", "Assign"}, {"target", {{"node", "Name"}, {"type", type}, {"sym", {{"kind", "local"}, {"name", "v"}}}}}, {"value", call}}}}});
+        const auto [status, text] = cb::translate::ctree::call(found->second[0].fn, args.dump());
+        CB_CHECK_EQ(status, 0);
+        return status != 0 ? std::string() : cb::json::parse(text)["$t"][0].get<std::string>();
+    };
+    const std::string wide = written("i32"), narrow = written("i16");
+    CB_CHECK(wide.find("(*(code4") != std::string::npos);
+    CB_CHECK(narrow.find("code4") == std::string::npos && narrow.find("code") != std::string::npos);
+    if (wide.find("(*(code4") == std::string::npos) cb::testing::record_failure(__FILE__, __LINE__, wide);
+});
+
 // A frame array read through a cast at an index worked out is in the stack segment: SUWIN 3:261A reads a table of far pointers in its frame through ss:, and
 // `*(DWORD *)(axStack_14 + i * 4 + -0x10)` read it through ds:. At a number alone it stays the frame's own place.
 CB_TEST("translate.native_l2.c_backend.a_frame_array_at_an_index_worked_out_is_read_through_ss", [] {

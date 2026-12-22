@@ -742,6 +742,28 @@ CB_TEST("decompile.decompiler.generation", [] {
     CB_CHECK(!dc::Decompiler(c).available());
 });
 
+// The real program: a callee that takes its argument in AX (_fastcall) and returns in AX, its result's size known. The call still passes the
+// argument -- the engine skipped a call whose result fills the register it was looking at, and SUWIN's 7:0056 called 7:0000 with none.
+CB_TEST("decompile.decompiler.a_register_that_is_argument_and_result_is_passed", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "Subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    const cb::Bytes code = {0x3C, 0x2E, 0x75, 0x03, 0x33, 0xC0, 0xC3, 0xB8, 0x01, 0x00, 0xC3,           // cmp al, '.' / jne / xor ax, ax / ret / mov ax, 1 / ret
+                            0x55, 0x8B, 0xEC, 0x8B, 0x5E, 0x04, 0x8A, 0x07, 0xE8, 0xEA, 0xFF, 0x5D, 0xC2, 0x02, 0x00};   // mov bx, [bp+4] / mov al, [bx] / call 0
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    for (const char* result : {"", "\t2"}) {
+        cb::fs::write_text(f.description, "arch\tx86:LE:16:Protected Mode:default\nbytes\t10000000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                              "\t0\t1a\nF\t10000000\tis_dot\t0\t__fastcall16near" + result + "\nF\t1000000b\tfirst\t2\t__stdcall16near\t2\n");
+        const dc::Run r = dc::Decompiler(c).run(f.description);
+        CB_CHECK(dt_has(r.texts.at("first"), "is_dot("));
+        CB_CHECK(!dt_has(r.texts.at("first"), "is_dot()"));
+    }
+});
+
 CB_TEST("decompile.decompiler.settings", [] {
     cb::fs::ScopedTempDir dir("cb-decompiler-settings");
     cb::fs::write_text(dir.path() / "settings.json", R"({"decompiler_bin": "tools/bin", "struct_recovery": "32", "threads": 4})");

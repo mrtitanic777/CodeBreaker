@@ -7,6 +7,7 @@
 #include <set>
 #include <thread>
 
+#include "core/env.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
@@ -802,6 +803,18 @@ Outcome install(const setup16::Config& config, const setup16::Replace& replace, 
             for (const std::string& n : got.notes) notes.push_back("fix95cpu cache: " + n);
         } catch (const std::exception& e) {
             notes.push_back(std::format("fix95cpu cache: not filled ({})", e.what()));
+        }
+    }
+    // (CB_INSTALL_DISK: what Setup left on the disk, for a look at a run that failed after its copy)
+    if (const std::optional<std::string> keep = env::get("CB_INSTALL_DISK"); keep && !keep->empty()) {
+        try {
+            machine.stop();
+            stdfs::create_directories(*keep);
+            const stdfs::path kept = stdfs::path(*keep) / std::format("{}.img", tag);
+            stdfs::copy_file(machine.disk(), kept, stdfs::copy_options::overwrite_existing);
+            notes.push_back("the installed disk is kept: " + fs::to_text(kept));
+        } catch (const std::exception& e) {
+            notes.push_back(std::format("the installed disk is not kept ({})", e.what()));
         }
     }
     outcome.log.insert(outcome.log.begin(), notes.begin(), notes.end());

@@ -192,11 +192,12 @@ std::vector<X> terms_of(const X& e) {
 }  // namespace
 
 std::string pops(const std::string& ty) {
-    static const re::Regex R("code (__far |__near )?\\*");
+    // (and the place such a pointer is kept in, a frame's slot written as `*(code __far * *)(frame + 0x104)`: what is stored there has the type)
+    static const re::Regex R("code (__far |__near )?\\*( \\*)?");
     if (!now->pops) return ty;
     re::Match m = R.fullmatch(ty);
     if (!m) return ty;
-    return "code_callee_pops " + (m.has(1) ? m.group(1) : std::string()) + "*";
+    return "code_callee_pops " + (m.has(1) ? m.group(1) : std::string()) + "*" + (m.has(2) ? m.group(2) : std::string());
 }
 
 std::string cast_type(const X& c) {
@@ -1548,8 +1549,31 @@ void p_far_locals(Nodes& nodes, const std::set<std::string>&) {
     }
 }
 
-void p_callee_pops(Nodes&, const std::set<std::string>&) {
+void p_callee_pops(Nodes& nodes, const std::set<std::string>&) {
     if (now->f.callee_pops) now->pops = true;
+    // A call through a pointer whose result is four bytes (a long, a far pointer: DX:AX): `code` returns an int, and the result's upper half was
+    // whatever the conversion made of AX -- SUWIN's 2:8098 keeps the handle a function from GetProcAddress gives it as a long. The pointer is taken
+    // for one to a function that returns a long.
+    for (auto& np : nodes) {
+        const X& e = np.e;
+        if (at(e, "node") != "Call" || in_whole(e)) continue;
+        const X ty = e.get("type");
+        if (!py::truthy(ty)) continue;
+        const X kind = ty.get("kind");
+        const bool wide = kind == "i32" || kind == "u32" || (kind == "ptr" && ty.get("space") == "far") ||
+                          (kind == "class" && (ty.get("name") == "xunknown4" || ty.get("name") == "undefined4"));
+        X fn = strip_paren(dict_or_empty(e.get("target")));
+        if (!wide || fn.get("node") != "Unary" || fn.get("op") != "*" || py::truthy(fn.get("postfix")) || in_whole(fn)) continue;
+        rewrite(fn, [](const X& c) {
+            const X x = strip_paren(at(c, "x"));
+            const std::string shown = x.get("node") == "Cast" && !in_whole(x) ? cast_type(x) : py::truthy(x.get("type")) ? type_text(x.get("type")) : std::string();
+            const char* space = shown.find("__near") != std::string::npos ? "__near " : shown.find("__far") != std::string::npos ? "__far " : "";
+            const std::string text = expr(x);
+            const std::string sh = shape(x);
+            const bool bare = sh == "identifier" || x.get("node") == "Cast" || x.get("node") == "Name";
+            return std::string("(*(") + (now->pops ? "code4_callee_pops " : "code4 ") + space + "*)" + (bare ? text : "(" + text + ")") + ")";
+        });
+    }
 }
 
 std::vector<std::pair<std::string, std::pair<int, int>>> named_functions(const Nodes& nodes) {

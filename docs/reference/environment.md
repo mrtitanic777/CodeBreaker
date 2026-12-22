@@ -57,6 +57,7 @@ Set them the same way in the runs you compare.
 | `CB_INPUT_SCRIPT` | text | Game runtime: a script of pad input to play (frame:button lines) *(game runtime)* |
 | `CB_INPUT_SCRIPT_GAME` | text | Game runtime: the pad script for the game started from the dashboard *(game runtime)* |
 | `CB_INPUT_SCRIPT_RELAUNCH` | text | Game runtime: the pad script for the relaunched dashboard *(game runtime)* |
+| `CB_INSTALL_DISK` | path | Install regression: keep each run's installed hard disk (650 MB) in this folder |
 | `CB_INVERT_MSC6_NATIVE` | flag | Invert: compile with Microsoft C 6 on CodeBreaker's DOS executive |
 | `CB_INVERT_MSC6_PROFILE` | path | Invert: a toolchain profile file for the Microsoft C 6 route |
 | `CB_KIT_<NAME>` | path | CB_KIT_<NAME>: the folder of the old compiler kit <NAME> (CB_KIT_MSC300, CB_KIT_MSPASCAL, ...); overrides the settings' kits |

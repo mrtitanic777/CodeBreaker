@@ -510,6 +510,34 @@ void decide_forced(Ctx16& c) {
             }
         }
     }
+    // ... and C one of whose calls passes fewer arguments than a callee that takes some in registers has (Microsoft's _fastcall): SUWIN's 7:0056
+    // `mov ax, es:[si]` / `call 0`, its C `sub_7_0000()` -- no character passed, no dot found, and Setup set MSDOS.SYS aside as WINBOOT.---
+    std::map<std::string, std::size_t> in_registers;   // {function: its parameters}
+    for (const auto& [name, text] : c.mtexts) {
+        const std::size_t brace = text.find('{');
+        const std::string_view head = std::string_view(text).substr(0, brace == std::string::npos ? 0 : brace);
+        const std::size_t convention = head.find("__fastcall16");
+        const std::size_t open = convention == std::string_view::npos ? convention : head.find('(', convention);
+        if (open != std::string_view::npos) in_registers[name] = count_call_arguments(head, open);
+    }
+    if (!in_registers.empty()) {
+        std::vector<std::string> escaped;
+        for (const auto& [name, parameters] : in_registers) escaped.push_back(escape_regex(name));
+        const Regex register_call("\\b(" + text::join(escaped, "|") + ")\\s*\\(");
+        for (const std::string& n : c.order) {
+            const std::string* text = c.mtexts.find(n);
+            if (c.forced.contains(n) || !c.stems.contains(n) || text == nullptr) continue;
+            const std::string_view body = after_brace(*text);
+            register_call.for_each_match(body, [&](const RegexMatch& call) {
+                const std::size_t passed = count_call_arguments(body, call.end() - 1);
+                const std::size_t parameters = in_registers.at(std::string(call.group(1)));
+                if (passed >= parameters) return true;
+                c.evidence(n, std::format("its call of {} passes {} of its {} arguments, some in registers (not trusted as C)", call.group(1), passed, parameters));
+                c.forced.insert(n);
+                return false;
+            });
+        }
+    }
     if (!arity.empty()) {
         std::vector<std::string> escaped;
         for (const auto& [name, words] : arity) escaped.push_back(escape_regex(name));

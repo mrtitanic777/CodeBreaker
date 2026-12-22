@@ -421,7 +421,14 @@ std::set<SegOff> callers_read_dx(const NeDescription& d, std::vector<std::pair<S
 bool register_helper(const Code16& code, std::int64_t off, std::optional<std::int64_t> end = std::nullopt);
 // The `places` a call to which is followed, before anything sets it, by a read of AX.
 std::set<SegOff> callers_read_ax(const NeDescription& d, const std::set<SegOff>& places);
-// Whether the function at `off` takes arguments in AX, DX or BX (Microsoft C's _fastcall).
+// The argument registers the function at `off` reads as they come in (Microsoft C's _fastcall), each with the bits it is seen to read:
+// 0 not one, 0xFF its low byte -- a char argument is pushed whole and read as a byte, so a register only pushed counts as that --, 0xFFFF all.
+struct RegisterArguments {
+    std::uint16_t ax = 0, dx = 0, bx = 0;
+    bool any() const { return ax != 0 || dx != 0 || bx != 0; }
+};
+RegisterArguments register_argument_bits(const Code16& code, std::int64_t off);
+// Whether it takes any.
 bool register_arguments(const Code16& code, std::int64_t off);
 // Whether the function at `off` is one of the C runtime's long shifts (DX:AX shifted CL places: _LSHL, _aNulshr).
 bool long_shift(ByteView code, std::int64_t off);
