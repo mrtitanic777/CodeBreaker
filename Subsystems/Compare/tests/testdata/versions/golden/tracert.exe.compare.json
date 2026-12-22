@@ -6,9 +6,19 @@
    "size": 19
   },
   {
+   "key": "10019e0",
+   "name": "sub_0019E0",
+   "size": 3
+  },
+  {
    "key": "10019f0",
    "name": "sub_0019F0",
    "size": 1
+  },
+  {
+   "key": "10019f2",
+   "name": "sub_0019F2",
+   "size": 6
   },
   {
    "key": "10019f8",
@@ -17,13 +27,13 @@
   }
  ],
  "code": {
-  "added": 26,
+  "added": 35,
   "changed": 2095,
   "identical": 116,
-  "to_bytes": 2237
+  "to_bytes": 2246
  },
  "counts": {
-  "added": 3,
+  "added": 5,
   "changed": 7,
   "identical": 13,
   "identical_bytes": 13,
@@ -368,9 +378,9 @@
   }
  ],
  "to": {
-  "bytes": 2237,
+  "bytes": 2246,
   "code": 3584,
-  "functions": 23,
+  "functions": 25,
   "kind": "pe",
   "name": "tracert.exe"
  }

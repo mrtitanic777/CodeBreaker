@@ -2,6 +2,9 @@
 // symbols/knowledge_tables.cpp -- see knowledge_tables.hpp.
 #include "symbols/knowledge_tables.hpp"
 
+#include <mutex>
+#include <set>
+
 #include "core/error.hpp"
 #include "knowledge/reads.hpp"
 
@@ -98,11 +101,21 @@ public:
         const std::string key = std::string(stem) + "." + std::string(name);
         record("win32", "argument_bytes.code", key);
         const std::optional<Value> v = store_.get("win32", "argument_bytes.code", key);
-        if (!v) return std::nullopt;
-        return api_arguments::Known{bytes_of(*v)};
+        const std::optional<std::uint32_t> bytes = v ? bytes_of(*v) : std::nullopt;
+        if (bytes) return api_arguments::Known{bytes};
+        // (an "unknown" in the base is not an answer: older builds kept one when the module could not be read that once, and KERNEL32's
+        // calls then lost their arguments in every later run)
+        if (std::lock_guard hold(lock_); undecided_.contains(key)) return api_arguments::Known{};
+        return std::nullopt;
     }
+    // A size is kept in the base; that none was found is kept for this run alone.
     void remember(std::string_view stem, std::string_view name, std::optional<std::uint32_t> bytes) override {
         const std::string key = std::string(stem) + "." + std::string(name);
+        if (!bytes) {
+            std::lock_guard hold(lock_);
+            undecided_.insert(key);
+            return;
+        }
         store_.put("win32", "argument_bytes.code", key, value_of(bytes), "the exporting module's code", Origin::Learned);
         record("win32", "argument_bytes.code", key);
     }
@@ -112,6 +125,8 @@ private:
         knowledge::record(platform_name, kind, key);
     }
     Store& store_;
+    std::mutex lock_;
+    std::set<std::string> undecided_;   // looked for in this run, and not found
 };
 
 class Win16Kinds : public api_arguments::Win16Memory {

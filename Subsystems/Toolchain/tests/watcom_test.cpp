@@ -73,7 +73,8 @@ CB_TEST("toolchain.watcom.scratch_lives_in_temp", [] {
     CB_CHECK(p.string().find("bodyverify") != std::string::npos);
     CB_CHECK_EQ(p.filename().string(), "run1");
     CB_CHECK_EQ(p.parent_path().filename().string(), "lz32");
-    CB_CHECK_EQ(scratch_dir().filename().string(), "bodyverify");
+    CB_CHECK(scratch_dir().filename().string().starts_with("bodyverify"));   // ("bodyverify-2" while another program has the first)
+    CB_CHECK_EQ(scratch_dir().string(), scratch_dir().string());
 });
 
 CB_TEST("toolchain.watcom.import_maps", [] {

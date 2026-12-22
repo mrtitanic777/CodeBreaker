@@ -8,12 +8,6 @@ test port.verify.run_cases   # flaky under load: it runs cmd.exe `echo` cases ag
 decompile-ne   # the 16-bit C is being changed (the Windows 95 work); record it again when that lands
 convert-dos   # the same: SETVER's 16-bit C and assembly
 test engine.pipeline.module_writes_the_recorded_source_for_a_16_bit_module   # the same: lzexpand.dll's 16-bit C
-test engine.pipeline.module_writes_the_recorded_source_for_a_32_bit_module   # lz32.dll's C text changed since it was recorded (39 functions, as before); not reviewed yet
-test engine.pipeline.decompile_writes_a_modules_functions_as_c   # the same text: 18,438 bytes, recorded 18,451
-test compare.versions.windows_95_against_windows_98_is_what_the_original_wrote   # recorded before two real functions of Windows 98's tracert.exe were found (19E0, xor eax,eax / ret; 19F2, an import's jump)
-test app.versions_command.two_files_as_recorded   # the command's side of the case above; not reviewed yet
-test engine.analysis.observe.running_a_module_shows_the_recorded_observations   # crtdll.dll's 7FD11FF2 now shows a TlsSetValue call it was recorded without; not reviewed yet
-test engine.analysis.observe.the_analysis_is_the_recorded_report   # the same function
 test verify.gate16.setup16.make_cd_replaces_a_file_of_another_cabinet_and_keeps_the_set_together   # Windows' antivirus blocks a file the test makes
 test java.decompiler.lower_l2.the_kits_lower_as_javac_lowers_their_text   # flaky under load: its Java helper (TreeDump) exits with 1
 test translate.capability.java_source_becomes_c_only_when_both_programs_agree   # flaky under load: the same helper, TreeDump (exit 2); passes alone

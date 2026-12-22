@@ -7,6 +7,8 @@
 // difflib's and hashlib's answers, written out below.
 //
 // DIVERGES from the Python module:
+//  - tracert.exe's document has two functions of Windows 98's build the Python did not find: 19E0 (xor eax,eax / ret) and 19F2 (an import's jump),
+//    both pushed as addresses by the program's start;
 //  - the document's `reconstructions`, `sha` and `corpus` come from a Ledger the caller gives (the Python opened the global store and corpus);
 //  - an error is an Error of the vocabulary (UnsupportedError for a kind that is not compared, UsageError for a bad command line), not a
 //    ValueError or SystemExit;
