@@ -302,6 +302,17 @@ CB_TEST("verify.isolated16.what_a_difference_says", [] {
     c = b;
     c.kept = std::array<bool, 3>{true, false, true};
     CB_CHECK_EQ(gate_difference(a, c).value(), "keeps SI, DI, DS: original kept/kept/kept, ours kept/changed/kept");
+    // an interrupt: the registers the build set are the original's; one it did not set says nothing, but AX it must
+    a = b;
+    a.calls = {"api INT 31h"};
+    a.interrupts[0] = {{"6", "87", "3", "4", "5", "6", "DS", "DS"}, 0xFF};
+    c = a;
+    c.interrupts[0] = {{"6", "87", "0", "0", "0", "0", "DS", "DS"}, 0x03};
+    CB_CHECK(!gate_difference(a, c).has_value());
+    c.interrupts[0].registers[1] = "88";
+    CB_CHECK_EQ(gate_difference(a, c).value(), "api INT 31h: original BX = 87, ours 88");
+    c.interrupts[0].set = 0x02;
+    CB_CHECK_EQ(gate_difference(a, c).value(), "api INT 31h: ours does not set AX");
 });
 
 CB_TEST("verify.isolated16.an_input_as_a_verdict_names_it", [] {

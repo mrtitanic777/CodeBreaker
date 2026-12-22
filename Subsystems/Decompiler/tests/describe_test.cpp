@@ -357,6 +357,18 @@ CB_TEST("decompile.describe.an_entry_that_pushes_words_of_its_own_under_its_retu
     CB_CHECK_EQ(dsc::forwards(d, 1, 0, dsc::Distance::Far).value_or(-1), 6);
 });
 
+// Of f(int a, char b, char far *p): b is read as a byte; one also read whole, or whose place is taken, is told whole.
+CB_TEST("decompile.describe.the_argument_words_read_as_bytes", [] {
+    // enter 0, 0 / mov ax, [bp+6] / mov cl, [bp+8] / les bx, [bp+0Ah] / leave / retf
+    CB_CHECK_EQ(dsc::byte_argument_words(code_of({0xC8, 0, 0, 0, 0x8B, 0x46, 0x06, 0x8A, 0x4E, 0x08, 0xC4, 0x5E, 0x0A, 0xC9, 0xCB}), 0, true), 2u);
+    // ... mov cl, [bp+8] / push word ptr [bp+8]
+    CB_CHECK_EQ(dsc::byte_argument_words(code_of({0xC8, 0, 0, 0, 0x8A, 0x4E, 0x08, 0xFF, 0x76, 0x08, 0xC9, 0xCB}), 0, true), 0u);
+    // ... lea ax, [bp+6] / mov cl, [bp+8]
+    CB_CHECK_EQ(dsc::byte_argument_words(code_of({0xC8, 0, 0, 0, 0x8D, 0x46, 0x06, 0x8A, 0x4E, 0x08, 0xC9, 0xCB}), 0, true), 0u);
+    // no frame
+    CB_CHECK_EQ(dsc::byte_argument_words(code_of({0x8A, 0x4E, 0x08, 0xCB}), 0, true), 0u);
+});
+
 CB_TEST("decompile.describe.the_decoder", [] {
     const std::vector<dsc::Insn> ins = dsc::decode16(Bytes{0x8B, 0x46, 0x06, 0xC3}, 0x10, true, 0);
     CB_CHECK_EQ(ins.size(), 2u);

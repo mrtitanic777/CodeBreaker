@@ -469,6 +469,35 @@ CB_TEST("emulate.windows16.a_callees_registers_are_told_with_its_arguments", [] 
     CB_CHECK(after[before.size()] <= 0xFF);
 });
 
+// An interrupt ends a run unless asked for: then it is answered, with the registers it was taken with, and the run goes on.
+CB_TEST("emulate.windows16.an_interrupt_is_answered_and_recorded_when_asked", [] {
+    World w;
+    fs::ScopedTempDir dir("int31");
+    const std::filesystem::path copy = dir.path() / "lz.dll";
+    Bytes bytes = fs::read_file(module_path("lz"));
+    const formats::ne::Module m = formats::ne::Module::open(bytes);
+    const Bytes code{0xB8, 0x06, 0x00, 0xBB, 0x87, 0x00, 0xCD, 0x31, 0x72, 0x03, 0x8B, 0xC1, 0xCB, 0xB8, 0x77, 0x00, 0xCB};   // ax = 6, bx = 87h, int 31h; jc: 77h, else cx
+    std::copy(code.begin(), code.end(), bytes.begin() + static_cast<std::ptrdiff_t>(m.segments()[3].file_offset + 0x13A));
+    fs::write_file(copy, bytes);
+    ProbeOptions o;
+    o.function = CodePoint{4, 0x13A};
+    const Trace16 ended = w.runner.probe(copy, o);
+    CB_CHECK_EQ(static_cast<int>(ended.interrupt.value_or(0)), 0x31);
+    o.interrupts = true;
+    const Trace16 t = w.runner.probe(copy, o);
+    CB_CHECK(t.ending == Ending::Returned);
+    CB_CHECK_EQ(t.ax, 0);   // (base 0, no carry)
+    CB_CHECK_EQ(t.imports_hit.size(), std::size_t{1});
+    if (t.imports_hit.empty()) return;
+    CB_CHECK_EQ(t.imports_hit[0].api, "INT 31h");
+    CB_CHECK_EQ(t.imports_hit[0].registers.size(), std::size_t{8});
+    CB_CHECK_EQ(t.imports_hit[0].registers[0], 6);
+    CB_CHECK_EQ(t.imports_hit[0].registers[1], 0x87);
+    bool carried = false;   // (some seed has it fail)
+    for (o.vary = 1; o.vary < 12; ++o.vary) carried |= w.runner.probe(copy, o).ax == 0x77;
+    CB_CHECK(carried);
+});
+
 CB_TEST("emulate.windows16.trace_answers_the_imports_it_is_given_and_probe_the_models", [] {
     World w;
     TraceOptions o;

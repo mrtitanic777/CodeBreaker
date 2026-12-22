@@ -368,6 +368,33 @@ CB_TEST("translate.native_l2.c_backend.the_upper_half_of_a_byte_in_ax_is_not_the
     if (alone.find("CONCAT11") != std::string::npos) cb::testing::record_failure(__FILE__, __LINE__, alone);
 });
 
+// A byte argument pushed in a word whose upper half a call left (mov al, x / push ax after one) is the byte; where that half is read elsewhere it stays.
+CB_TEST("translate.native_l2.c_backend.a_byte_argument_is_not_given_what_a_call_left_in_ah", [] {
+    const auto found = l2cases_recorded().find("c_backend/moved_far_addresses");
+    CB_CHECK(found != l2cases_recorded().end() && !found->second.empty());
+    if (found == l2cases_recorded().end() || found->second.empty()) return;
+    const cb::Json word = {{"kind", "u16"}}, byte = {{"kind", "u8"}};
+    const auto name = [](const char* n, const cb::Json& t) { return cb::Json{{"node", "Name"}, {"type", t}, {"sym", {{"kind", "local"}, {"name", n}}}}; };
+    const auto local = [](const char* n, const cb::Json& t) { return cb::Json{{"node", "Local"}, {"sym", {{"kind", "local"}, {"name", n}}}, {"type", t}}; };
+    const auto call = [&](const char* n, cb::Json args) {
+        return cb::Json{{"node", "Call"}, {"type", word}, {"target", {{"node", "Name"}, {"sym", {{"kind", "function"}, {"name", n}}}}}, {"args", std::move(args)}};
+    };
+    const auto written = [&](bool elsewhere) {
+        cb::Json args = cb::json::parse(found->second[0].args);
+        const cb::Json joined = call("CONCAT11", cb::Json::array({name("extraout_AH", byte), name("b", byte)}));
+        cb::Json body = cb::Json::array({local("extraout_AH", byte), local("b", byte), {{"node", "ExprStmt"}, {"expr", call("sub_5_2A70", cb::Json::array({joined}))}}});
+        if (elsewhere) body.push_back({{"node", "ExprStmt"}, {"expr", {{"node", "Assign"}, {"target", name("b", byte)}, {"value", name("extraout_AH", byte)}}}});
+        args[0]["$v"]["body"] = body;
+        const auto [status, text] = cb::translate::ctree::call(found->second[0].fn, args.dump());
+        CB_CHECK_EQ(status, 0);
+        return status != 0 ? std::string() : cb::json::parse(text)["$t"][0].get<std::string>();
+    };
+    const std::string alone = written(false), read = written(true);
+    CB_CHECK(alone.find("sub_5_2A70(((uint2)(uint1)(b)))") != std::string::npos);
+    CB_CHECK(read.find("CONCAT11(extraout_AH") != std::string::npos);
+    if (alone.find("CONCAT11") != std::string::npos) cb::testing::record_failure(__FILE__, __LINE__, alone);
+});
+
 // `*(int **)a1` with a1 a far pointer reads through a1's segment, as `*(int *)a1` does: SYSDETMG 2:830A read the head of its list through DS.
 CB_TEST("translate.native_l2.c_backend.a_far_parameter_cast_to_a_pointer_to_a_pointer_stays_far", [] {
     const auto found = l2cases_recorded().find("c_backend/moved_far_addresses");

@@ -121,6 +121,12 @@ struct GatePrint {
         std::vector<std::string> as;
     };
     std::map<std::size_t, Open> open;
+    // The interrupts it took, by place in `calls`: the registers as they were (AX BX CX DX SI DI DS ES), as an argument is told, and which it set.
+    struct Interrupt {
+        std::vector<std::string> registers;
+        std::uint16_t set = 0;
+    };
+    std::map<std::size_t, Interrupt> interrupts;
     std::map<std::int64_t, std::uint8_t> data;                     // what it left in the data segment, by offset (bytes that changed)
     std::map<std::int64_t, std::uint8_t> far;                      // what it wrote anywhere else but the stack and the descriptor table, by address
     std::map<std::int64_t, std::string> code_pointers;             // the far pointers to the module's own functions it stored, by where (a data

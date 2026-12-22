@@ -577,6 +577,28 @@ void p_null_is_zero(Nodes& nodes, const std::set<std::string>&) {
         }
         if (!junk.empty() && reads == junk.size())
             for (const X& e : junk) rewrite(e, [](const X& c) { return "((uint2)(uint1)(" + expr(c.get("args")[1]) + "))"; });
+        // The same for a byte pushed in a register whose upper half is what a call left there or, for the others, what the caller did:
+        // `mov al, [bp+8] / push ax` is f(CONCAT11(extraout_AH, a2)). Only as an argument, and only where nothing else reads the name.
+        static const re::Regex LEFT("extraout_([ABCD]H)"), ENTRY_HIGH("\\((?:char|u?int1)\\)\\((?:\\((?:u?int2|xunknown2)\\))?(in_[BCD]X) >> 8\\)"),
+            IN("in_[BCD]X|extraout_[ABCD]H"), MACRO("(?:CONCAT|SUB|ZEXT|SEXT|CARRY|SCARRY|SBORROW)\\d+|out|MK_FP|MAKELONG|int(?:_|[0-9a-fA-F]{2}).*");
+        std::map<std::string, std::vector<X>> halves;
+        std::map<std::string, std::size_t> read;
+        for (auto& np : nodes) {
+            const X& e = np.e;
+            if (at(e, "node") == "Name" && !field_sym(e) && IN.fullmatch(name_of(e))) ++read[name_of(e)];
+            if (at(e, "node") != "Call" || in_whole(e) || !py::truthy(e.get("args")) || MACRO.fullmatch(name_of(dict_or_empty(e.get("target"))))) continue;
+            const X& given = e.get("args");
+            for (std::size_t k = 0; k < given.size(); ++k) {
+                const X& a = given[k];
+                if (at(a, "node") != "Call" || in_whole(a) || name_of(dict_or_empty(a.get("target"))) != "CONCAT11" || !py::truthy(a.get("args")) || a.get("args").size() != 2) continue;
+                const std::string high = expr(a.get("args")[0]);
+                if (LEFT.fullmatch(high)) halves[high].push_back(a);
+                else if (auto m = ENTRY_HIGH.fullmatch(high)) halves[m.group(1)].push_back(a);
+            }
+        }
+        for (const auto& [name, places] : halves)
+            if (read[name] == places.size())
+                for (const X& e : places) rewrite(e, [](const X& c) { return "((uint2)(uint1)(" + expr(c.get("args")[1]) + "))"; });
     }
     for (auto& np : nodes) {
         const X& e = np.e;

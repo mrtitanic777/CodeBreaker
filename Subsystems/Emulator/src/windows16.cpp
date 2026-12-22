@@ -41,7 +41,7 @@ bool never_returns(std::string_view api) { return api == "KERNEL.@1" || api == "
 
 // ---- registers ------------------------------------------------------------------------------------------------------------------
 struct RegIds {
-    int cs, ds, ss, es, esp, eip, eax, ebx, ecx, edx, esi, edi, ebp, gdtr, ldtr;
+    int cs, ds, ss, es, esp, eip, eax, ebx, ecx, edx, esi, edi, ebp, gdtr, ldtr, eflags;
 };
 const RegIds& regs() {
     static const RegIds ids = [] {
@@ -51,7 +51,7 @@ const RegIds& regs() {
             return *r;
         };
         return RegIds{id("CS"), id("DS"), id("SS"), id("ES"), id("ESP"), id("EIP"), id("EAX"), id("EBX"),
-                      id("ECX"), id("EDX"), id("ESI"), id("EDI"), id("EBP"), id("GDTR"), id("LDTR")};
+                      id("ECX"), id("EDX"), id("ESI"), id("EDI"), id("EBP"), id("GDTR"), id("LDTR"), id("EFLAGS")};
     }();
     return ids;
 }
@@ -946,6 +946,7 @@ public:
         rec_.args = args;
         rec_.layout.segment_bases = mod_->bases;
         rec_.layout.data_base = data_base;
+        rec_.interrupt_block = setup_.interrupt_block;
         rec_.layout.autodata_segment = mod_->autodata;
         for (std::uint32_t i = 1; i <= mod_->bases.size(); ++i) {
             if (i != mod_->autodata) code_at_[static_cast<std::uint16_t>(mod_->selector_of(i) & ~3)] = mod_->bases[i - 1];
@@ -1177,7 +1178,7 @@ private:
         const std::uint32_t first = spn + (callee.far ? 4 : 2);
         std::vector<std::uint16_t> words;
         const std::uint32_t taken = pop != 0 || !callee.removes ? pop : callee.takes;   // (its arguments, whoever removes them)
-        for (std::uint32_t k = 0; k < taken / 2; ++k) words.push_back(word_at(uc_, kStackBase + ((first + 2 * k) & 0xFFFF)));
+        for (std::uint32_t k = 0; k < taken / 2; ++k) words.push_back(word_at(uc_, kStackBase + ((first + 2 * k) & 0xFFFF)) & (k < 32 && (callee.bytes >> k & 1) ? 0xFF : 0xFFFF));
         const std::size_t pushed = words.size();
         for (const auto& [bits, reg] : {std::pair{callee.ax, r.eax}, std::pair{callee.dx, r.edx}, std::pair{callee.bx, r.ebx}})
             if (bits != 0) words.push_back(static_cast<std::uint16_t>(uc_.reg_read(reg) & bits));
@@ -1339,6 +1340,73 @@ private:
         }
     }
 
+    // Is what stopped the processor an `int n` it ran (it stands after one), not an exception?
+    bool taken(std::int64_t number) {
+        const RegIds& r = regs();
+        const std::uint32_t eip = static_cast<std::uint32_t>(uc_.reg_read(r.eip) & 0xFFFF);
+        const std::uint32_t cs = static_cast<std::uint32_t>(uc_.reg_read(r.cs));
+        for (std::uint32_t i = 1; i <= mod_->bases.size(); ++i) {
+            if (mod_->selector_of(i) != cs || eip < 2) continue;
+            const Bytes before = uc_.mem_read(static_cast<std::uint64_t>(mod_->bases[i - 1]) + eip - 2, 2);
+            return before[0] == 0xCD && before[1] == number;
+        }
+        return false;
+    }
+
+    void interrupt_registers(ImportHit& hit) {
+        const RegIds& r = regs();
+        for (const int id : {r.eax, r.ebx, r.ecx, r.edx, r.esi, r.edi, r.ds, r.es}) hit.registers.push_back(static_cast<std::uint16_t>(uc_.reg_read(id)));
+        hit.registers_set = 0xFF;
+        if (setup_.interrupt_block && rec_.layout.data_base) hit.registers_set = word_at(uc_, *rec_.layout.data_base + *setup_.interrupt_block + 18);
+    }
+
+    void flags(bool carry, bool zero) {
+        const std::uint64_t was = uc_.reg_read(regs().eflags);
+        uc_.reg_write(regs().eflags, (was & ~std::uint64_t{0x41}) | (carry ? 1u : 0u) | (zero ? 0x40u : 0u));
+    }
+
+    // What an interrupt other than DOS's returns (Setup::interrupts). The registers INT 31h's functions return in are the DPMI specification's; any
+    // other is taken to return in AX and DX.
+    void answer_interrupt(std::int64_t number, std::int64_t n) {
+        const RegIds& r = regs();
+        ImportHit hit;
+        hit.api = std::format("INT {:02X}h", number);
+        hit.n = n;
+        hit.interrupt = number;
+        interrupt_registers(hit);
+        const std::string name = hit.api;
+        const std::uint16_t function = hit.registers[0];
+        rec_.imports_hit.push_back(std::move(hit));
+        std::vector<int> out{r.eax, r.edx};
+        if (number == 0x31) {
+            switch (function) {
+            case 0x0000: case 0x0002: case 0x0003: case 0x000A: case 0x0900: case 0x0901: case 0x0902: out = {r.eax}; break;
+            case 0x0006: case 0x0200: case 0x0204: case 0x0303: out = {r.edx, r.ecx}; break;
+            case 0x0100: out = {r.eax, r.edx, r.ebx}; break;
+            case 0x0202: case 0x0305: case 0x0306: case 0x0400: out = {r.eax, r.ebx, r.ecx, r.edx, r.esi, r.edi}; break;
+            case 0x0501: case 0x0503: out = {r.ebx, r.ecx, r.esi, r.edi}; break;
+            case 0x0604: case 0x0800: out = {r.ebx, r.ecx}; break;
+            default: out.clear(); break;   // (they set or free something, or fill a buffer they are given: the carry says how it went)
+            }
+        }
+        const std::uint32_t nth = asked_[name]++;
+        std::uint32_t first = 0;
+        for (std::size_t k = 0; k < out.size(); ++k) {
+            const std::uint32_t whole = setup_.vary != 0 ? varied_answer(std::format("{}.{}", name, k / 2), nth, setup_.vary) : 0;
+            const std::uint32_t word = (k & 1 ? whole >> 16 : whole) & 0xFFFF;
+            if (k < 2) first |= word << (16 * k);
+            uc_.reg_write(out[k], word);
+        }
+        const std::uint32_t h = setup_.vary != 0 ? hash32(std::format("{}#{}#{} flags", name, nth, setup_.vary)) : 0;
+        flags(h & 1, h & 2);
+        if (setup_.shadow) {
+            native_shadow::CallResult shadow_call;
+            shadow_call.value = first;
+            shadow_call.why = "interrupt:" + name;
+            setup_.shadow->after_call(uc_, shadow_call);
+        }
+    }
+
     // `int 21h` in a Windows module is DOS3Call by another door -- the same service, which Windows documents as the faster way in; a
     // module's own code picks one by a flag its start-up sets (LZEXPAND's sub_11_0042 tests CS:[71h]), and a rebuild in C calls DOS3Call.
     // So it is answered as that import is, recorded as that call. Any other interrupt, or a processor exception, ends the run.
@@ -1354,11 +1422,19 @@ private:
             uc_.emu_stop();
             return;
         }
+        if (setup_.interrupts && number != 0x21 && taken(number)) {
+            answer_interrupt(number, n);
+            return;
+        }
         if (number == 0x21 && stub_) {
             ImportHit hit;
             hit.api = "KERNEL.@102";
             hit.n = n;
             hit.interrupt = 0x21;
+            if (setup_.interrupts) {
+                interrupt_registers(hit);
+                flags(false, false);
+            }
             rec_.imports_hit.push_back(std::move(hit));
             const std::size_t index = rec_.imports_hit.size() - 1;
             const StubResult res = stub_(rec_.imports_hit[index], uc_).value_or(StubResult{});

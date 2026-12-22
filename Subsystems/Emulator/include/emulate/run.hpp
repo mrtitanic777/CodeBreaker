@@ -66,6 +66,10 @@ struct ImportHit {
     std::optional<std::int64_t> arg_bytes;        // bytes of arguments it pops
     std::uint32_t cleaned = 0;                    // bytes the caller takes off right after it (`add sp, n`): a function of variable arguments
     std::optional<std::int64_t> interrupt;        // the interrupt that was answered as this call (21h: DOS3Call)
+    // An interrupt's registers as it was taken -- AX BX CX DX SI DI DS ES -- and which of them the caller set for it (bits, in that order):
+    // all of them where that is not told. Empty: not asked for (windows16's Setup::interrupts).
+    std::vector<std::uint16_t> registers;
+    std::uint16_t registers_set = 0;
     bool foreign = false;                         // a far call into the recorded system's own code
     bool unmodelled = false;                      // the stand-in knew nothing of it
     // up to 32 bytes at the code a stack word pointed into (to the first zero), by the word's place

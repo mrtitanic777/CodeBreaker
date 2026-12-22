@@ -185,6 +185,7 @@ GatePrint gate_print(const emulate::Run& r, bool wide, std::size_t data_length, 
         std::int64_t first;
         std::string second;
         std::optional<GatePrint::Open> open;
+        std::optional<GatePrint::Interrupt> interrupt = std::nullopt;
     };
     std::vector<Made> made;
     for (const w16::CalleeCall& c : t.calls_out) {
@@ -213,10 +214,19 @@ GatePrint gate_print(const emulate::Run& r, bool wide, std::size_t data_length, 
                 call.open->as.push_back("api " + lanes::win16_call_text(with, {}, entry, {}, callback));
             }
         }
+        if (!h.registers.empty()) {
+            GatePrint::Interrupt& interrupt = call.interrupt.emplace();
+            interrupt.set = h.registers_set;
+            // (a register that holds an offset is told with the segment it is used with: ES:BX and ES:DI, DS:SI and DS:DX)
+            const std::int64_t ds = h.registers[6], es = h.registers[7];
+            const std::optional<std::int64_t> beside[8] = {std::nullopt, es, std::nullopt, ds, ds, es, std::nullopt, std::nullopt};
+            for (std::size_t k = 0; k < 8; ++k) interrupt.registers.push_back(iso_word(h.registers[k], entry, beside[k], places));
+        }
         made.push_back(std::move(call));
     }
     std::stable_sort(made.begin(), made.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
     for (Made& call : made) {
+        if (call.interrupt) out.interrupts.emplace(out.calls.size(), std::move(*call.interrupt));
         if (call.open) out.open.emplace(out.calls.size(), std::move(*call.open));
         out.calls.push_back(std::move(call.second));
     }
@@ -227,6 +237,8 @@ GatePrint gate_print(const emulate::Run& r, bool wide, std::size_t data_length, 
     // (the GDT and the LDT after it: a descriptor's accessed bit is the CPU's, not the function's)
     const std::uint64_t gdt_low = w16::kGdtAddress, gdt_high = static_cast<std::uint64_t>(w16::kScratchLdtAddress) + w16::kGdtSlots * 8;
     for (const emulate::MemoryWrite& w : r.writes) {
+        // (where a build keeps the registers of its interrupts is its own: the original has them in the registers)
+        if (ds && t.interrupt_block && *ds + *t.interrupt_block <= w.address && w.address < static_cast<std::uint64_t>(*ds) + *t.interrupt_block + 20) continue;
         std::map<std::int64_t, std::uint8_t>* into = nullptr;
         std::map<std::int64_t, std::uint8_t>* at = nullptr;
         std::uint64_t base = 0;
@@ -334,6 +346,21 @@ static std::optional<std::string> open_difference(const GatePrint& a, const Gate
     return std::nullopt;
 }
 
+// The first interrupt, of the first `calls`, taken with another value in a register the build set for it. (What it did not set, the original only
+// happens to have something in, as its code was read -- but every one is told what is asked of it, in AH: INT 11h and 12h apart, which take nothing.)
+static std::optional<std::string> interrupt_difference(const GatePrint& a, const GatePrint& b, std::size_t calls) {
+    static constexpr const char* kNames[8] = {"AX", "BX", "CX", "DX", "SI", "DI", "DS", "ES"};
+    for (const auto& [i, x] : a.interrupts) {
+        const auto y = b.interrupts.find(i);
+        if (i >= calls || y == b.interrupts.end()) continue;
+        if (!(y->second.set & 1) && a.calls[i] != "api INT 11h" && a.calls[i] != "api INT 12h") return std::format("{}: ours does not set AX", a.calls[i]);
+        for (std::size_t k = 0; k < 8; ++k)
+            if ((x.set & y->second.set & (1u << k)) && x.registers[k] != y->second.registers[k])
+                return std::format("{}: original {} = {}, ours {}", a.calls[i], kNames[k], x.registers[k], y->second.registers[k]);
+    }
+    return std::nullopt;
+}
+
 std::optional<std::string> gate_difference(const GatePrint& a, const GatePrint& b) {
     if (a.exit == "truncated" || b.exit == "truncated") {
         // (a run stopped at the instruction cap says nothing past where it stopped: a long loop -- a count read from the patterned memory -- ran its
@@ -342,6 +369,7 @@ std::optional<std::string> gate_difference(const GatePrint& a, const GatePrint& 
         const std::size_t n = std::min(a.calls.size(), b.calls.size());
         for (std::size_t i = 0; i < n; ++i)
             if (a.calls[i] != b.calls[i]) return std::format("calls: original {}, ours {}", iso_list(a.calls, i), iso_list(b.calls, i));
+        if (const std::optional<std::string> interrupt = interrupt_difference(a, b, n)) return interrupt;
         return open_difference(a, b, n);
     }
     if (a.exit != b.exit) return std::format("ends: original {}, ours {}", a.exit, b.exit);
@@ -351,6 +379,7 @@ std::optional<std::string> gate_difference(const GatePrint& a, const GatePrint& 
         return std::format("calls: original {}, ours {}", iso_list(a.calls, i), iso_list(b.calls, i));
     }
     if (const std::optional<std::string> open = open_difference(a, b, a.calls.size())) return open;
+    if (const std::optional<std::string> interrupt = interrupt_difference(a, b, a.calls.size())) return interrupt;
     if (a.code_pointers != b.code_pointers) {
         const auto show = [](const std::map<std::int64_t, std::string>& m) {
             std::vector<std::string> out;
@@ -617,6 +646,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
         // two "agreed", no name had a dot, and Setup lost MSDOS.SYS)
         std::map<std::uint32_t, decompile::describe::Code16> code_of;
         std::map<std::string, decompile::describe::RegisterArguments> in_registers;
+        std::map<std::string, std::uint32_t> in_bytes;   // (a char argument's upper half is what the caller's register held: no C gives it)
         for (const formats::ne::Segment& cs : segments)
             if (!cs.is_data() && cs.file_offset != 0 && cs.file_offset + cs.length <= nef.data().size()) {
                 const ByteView bytes = nef.data().subspan(cs.file_offset, cs.length);
@@ -626,20 +656,26 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             const auto o = s.tables.place.find(n);
             if (o == s.tables.place.end()) continue;
             const auto code = code_of.find(o->second.seg);
-            if (code == code_of.end() || (fn.far && decompile::describe::windows_far_prologue(code->second.bytes(), o->second.off))) continue;
+            if (code == code_of.end()) continue;
+            if (const std::uint32_t bytes = decompile::describe::byte_argument_words(code->second, o->second.off, fn.far)) in_bytes.emplace(n, bytes);
+            if ((fn.far && decompile::describe::windows_far_prologue(code->second.bytes(), o->second.off))) continue;
             const auto taken = decompile::describe::register_argument_bits(code->second, o->second.off);
             if (taken.any()) in_registers.emplace(n, taken);
         }
         for (w16::Callees* callees : {&base_orig.callees, &base_ours.callees})
-            for (auto& [at, callee] : *callees)
+            for (auto& [at, callee] : *callees) {
+                if (const auto it = in_bytes.find(callee.name); it != in_bytes.end()) callee.bytes = it->second;
                 if (const auto it = in_registers.find(callee.name); it != in_registers.end()) {
                     callee.ax = it->second.ax;
                     callee.dx = it->second.dx;
                     callee.bx = it->second.bx;
                 }
+            }
     }
     base_orig.insn_cap = base_ours.insn_cap = s.chain ? 200000 : 20000;
     base_orig.data_end = base_ours.data_end = data_end;
+    base_orig.interrupts = base_ours.interrupts = true;
+    if (const auto block = s.ours.find("codebreaker_int"); block != s.ours.end()) base_ours.interrupt_block = block->second.off;
 
     // A recorded call's context for one side: the module's own code its far pointers reach (a callback in the recorded memory) sent to that side's function of
     // the same name.

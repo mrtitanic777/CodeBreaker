@@ -428,6 +428,9 @@ struct RegisterArguments {
     bool any() const { return ax != 0 || dx != 0 || bx != 0; }
 };
 RegisterArguments register_argument_bits(const Code16& code, std::int64_t off);
+// The argument words (bit k: the k-th above the return address) of which the function at `off` reads the low byte only: a char's, whose upper half is
+// whatever its caller's register held. 0 where that cannot be told: no BP frame, a jump through a table, a place in the arguments taken.
+std::uint32_t byte_argument_words(const Code16& code, std::int64_t off, bool far);
 // Whether it takes any.
 bool register_arguments(const Code16& code, std::int64_t off);
 // Whether the function at `off` is one of the C runtime's long shifts (DX:AX shifted CL places: _LSHL, _aNulshr).

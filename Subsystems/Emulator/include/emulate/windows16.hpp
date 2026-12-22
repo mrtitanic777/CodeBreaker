@@ -167,6 +167,7 @@ struct Callee {
     bool far = false;
     std::uint32_t takes = 0;                // of one that removes none: the bytes its callers take off after it (Runner::cleaned_after); 0: not known
     std::uint16_t ax = 0, dx = 0, bx = 0;   // the bits of these it takes as arguments (_fastcall): each such register is told after the words pushed
+    std::uint32_t bytes = 0;                // the words pushed (bit k: the k-th above the return address) it reads the low byte of only: told as that
 };
 using Callees = std::map<core16::SegOff, Callee>;
 
@@ -244,6 +245,11 @@ struct Setup {
     bool ports = false;                            // `in` and `out` reach the UARTs and interrupt controllers (ports16); else they read 0
     native_shadow::Shadow* shadow = nullptr;       // the path explorer's, kept up beside the run; not owned
     std::uint32_t vary = 0;                        // not 0: each call's answer is one of several by its name, how often it was made and this (varied_answer)
+    // Any interrupt the code takes is answered and recorded with its registers, instead of ending the run: AX and DX (INT 31h, the DOS protected-mode
+    // interface: what the function returns), carry and zero clear -- or as `vary` has them. `interrupt_block`: where a rebuild keeps the registers it
+    // takes interrupts with, an offset in the data segment (m.h's codebreaker_int): the mask in it says which are set.
+    bool interrupts = false;
+    std::optional<std::uint32_t> interrupt_block;
     bool fill_pages = true;                        // pages mapped on demand are filled with the pattern (false: zeros)
 };
 
@@ -308,6 +314,7 @@ struct Trace16 {
     Layout layout;
     std::vector<CalleeCall> calls_out;
     bool unsure = false;                          // how many bytes a callee removes was not known
+    std::optional<std::uint32_t> interrupt_block; // Setup::interrupt_block
     std::optional<std::uint8_t> interrupt;        // an interrupt (other than int 21h) that ended the run
     std::optional<std::vector<native_trace::BranchEntry>> branches;   // asked for with Setup::branches
     std::size_t prelude_ran = 0;

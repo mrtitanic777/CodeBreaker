@@ -1074,6 +1074,49 @@ RegisterArguments register_argument_bits(const Code16& code, std::int64_t off) {
     return taken;
 }
 
+std::uint32_t byte_argument_words(const Code16& code, std::int64_t off, bool far) {
+    const std::int64_t first = far ? 6 : 4;
+    std::uint32_t low = 0, whole = 0;
+    bool framed = false;
+    std::set<std::int64_t> seen;
+    std::vector<std::int64_t> work{off};
+    while (!work.empty()) {
+        std::int64_t at = work.back();
+        work.pop_back();
+        while (seen.insert(at).second) {
+            if (seen.size() > 4000) return 0;
+            const std::vector<Insn> here = code.decode(at, at + 16, true, 1);   // (with its operands, which one() leaves out)
+            if (here.empty()) return 0;
+            const Insn* i = &here[0];
+            const bool frame = i->mn == "enter" || (i->mn == "mov" && i->op_str == "bp, sp");
+            if (frame) framed = true;
+            else if (i->mn != "leave" && !(eq_any(i->mn, {"push", "pop", "inc", "dec"}) && i->op_str == "bp") && i->op_str != "sp, bp") {
+                for (const Operand& o : i->operands) {
+                    if (o.kind == OperandKind::Register && register_name16(o.reg) == "bp") return 0;   // (BP handed on, or changed)
+                    if (o.kind != OperandKind::Memory || register_name16(o.base) != "bp") continue;
+                    if (!framed) return 0;
+                    const std::int64_t place = static_cast<std::int16_t>(o.disp & 0xFFFF) - first;
+                    if (o.index != 0) return 0;   // (an array in the frame, walked: it may reach them)
+                    const std::int64_t size = eq_any(i->mn, {"les", "lds"}) ? 4 : o.size;
+                    if (place + std::max<std::int64_t>(size, 1) <= 0 && i->mn != "lea") continue;
+                    if (place < 0 && i->mn == "lea") continue;   // (a local's)
+                    if (place < 0 || size <= 0 || i->mn == "lea") return 0;
+                    for (std::int64_t k = place / 2; k <= (place + size - 1) / 2 && k < 32; ++k)
+                        (size == 1 && place % 2 == 0 ? low : whole) |= 1u << k;
+                }
+            }
+            if (i->in_group(kGroupRet) || eq_any(i->mn, {"ret", "retf", "iret"})) break;
+            if (i->in_group(kGroupJump) || i->mn.starts_with("j") || i->mn.starts_with("loop")) {
+                if (!i->imm_first() || i->mn == "ljmp") return 0;
+                work.push_back(i->first_imm() & 0xFFFF);
+                if (i->mn == "jmp") break;
+            }
+            at = i->end();
+        }
+    }
+    return low & ~whole;
+}
+
 bool register_arguments(const Code16& code, std::int64_t off) { return register_argument_bits(code, off).any(); }
 
 // Is the function at `off` a helper whose effect is on its caller's registers: a short straight run to a plain `ret` -- no
