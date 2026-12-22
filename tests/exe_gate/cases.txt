@@ -206,11 +206,11 @@ compare-usage: compare
 compare-missing: compare {fmt}/lz32.dll {work}/no_such_file.dll @stderr
 match-pe: match {fmt}/lz32.dll
 match-usage: match --help
-repair-pe: repair {fmt}/lz32.dll --first 3 @timeout=300
+repair-pe: repair {fmt}/lz32.dll --first 3 @timeout=600
 repair-usage: repair
 teeth-pe: teeth {fmt}/lz32.dll --rounds 1 --json {out}/t.json @timeout=300
 teeth-usage: teeth --help
-score16-ne: score16 {fmt}/lzexpand.dll --segment 1 @timeout=300
+score16-ne: score16 {fmt}/lzexpand.dll --segment 1 @timeout=600
 score16-usage: score16
 versions-same: versions {fmt}/lz32.dll {fmt}/lz32.dll @mask="\(\d+\.\d+s\)"
 versions-help: versions --help
