@@ -1108,3 +1108,31 @@ CB_TEST("translate.native_l2.c_backend.a_frame_array_at_an_index_worked_out_is_r
     CB_CHECK(plain.find("codebreaker_ss()") == std::string::npos);
     if (through_ss.find("codebreaker_ss()") == std::string::npos) cb::testing::record_failure(__FILE__, __LINE__, through_ss);
 });
+
+// `&p->field_0x0 + n` of a far pointer, a place its structure does not name: the bytes on from the pointer, its segment kept. Cast to a near pointer
+// first, DS stood in the segment's place (SETUPX's heap, 33:20F2: Setup faulted after its Choose Directory page).
+CB_TEST("translate.native_l2.c_backend.an_unnamed_field_of_a_far_pointer_keeps_its_segment", [] {
+    const auto found = l2cases_recorded().find("c_backend/moved_selector_structs");
+    CB_CHECK(found != l2cases_recorded().end() && !found->second.empty());
+    if (found == l2cases_recorded().end() || found->second.empty()) return;
+    cb::Json args = cb::json::parse(found->second[0].args);
+    const cb::Json record = {{"kind", "ptr"}, {"space", "far"}, {"to", {{"kind", "class"}, {"name", "s_f_p"}}}};
+    const cb::Json bytes = {{"kind", "ptr"}, {"space", "far"}, {"to", {{"kind", "u8"}}}};
+    const auto local = [](const std::string& n, const cb::Json& type) {
+        return cb::Json{{"node", "Name"}, {"sym", {{"kind", "local"}, {"name", n}}}, {"type", type}};
+    };
+    const cb::Json field = {{"node", "Select"}, {"obj", {{"node", "Unary"}, {"op", "*"}, {"x", local("p", record)}}}, {"sym", {{"kind", "field"}, {"name", "field_0x0"}}}, {"type", {{"kind", "u8"}}}};
+    const cb::Json place = {{"node", "Unary"}, {"op", "&"}, {"x", field}, {"type", bytes}};
+    const cb::Json sum = {{"node", "Binary"}, {"op", "+"}, {"left", place}, {"right", local("n", {{"kind", "i16"}})}, {"type", bytes}};
+    cb::Json body = cb::Json::array();
+    body.push_back({{"node", "Local"}, {"sym", {{"kind", "local"}, {"name", "p"}}}, {"type", record}});
+    body.push_back({{"node", "Local"}, {"sym", {{"kind", "local"}, {"name", "q"}}}, {"type", bytes}});
+    body.push_back({{"node", "ExprStmt"}, {"expr", {{"node", "Assign"}, {"target", local("q", bytes)}, {"value", sum}}}});
+    args[0]["$v"]["body"] = body;
+    const auto [status, text] = cb::translate::ctree::call(found->second[0].fn, args.dump());
+    CB_CHECK_EQ(status, 0);
+    const std::string c = cb::json::parse(text)["$t"][0].get<std::string>();
+    CB_CHECK(c.find("(uint1 __far *)(p) + 0x0") != std::string::npos);
+    CB_CHECK(c.find("(uint1 *)") == std::string::npos);
+    if (c.find("(uint1 __far *)(p) + 0x0") == std::string::npos) std::cerr << c << "\n";
+});

@@ -1081,9 +1081,10 @@ std::map<std::string, std::string> pointer_distances(const X& doc) {
 
 bool near_number(const std::string& inner);
 
-std::string gap_cast(const std::string& pt, const std::string& base) {
+// (`far_already`: the base is a far pointer by its declaration, not a near number)
+std::string gap_cast(const std::string& pt, const std::string& base, bool far_already) {
     std::string inner = "(" + base + ")";
-    if (py::endswith(pt, "__far *") && now->has("near_to_far") && near_number(inner))
+    if (!far_already && py::endswith(pt, "__far *") && now->has("near_to_far") && near_number(inner))
         return "(" + pt + ")(" + pt.substr(0, pt.size() - std::string(" __far *").size()) + " *)" + inner;
     return "(" + pt + ")" + inner;
 }
@@ -1130,11 +1131,16 @@ void p_struct_gaps(Nodes& nodes, const std::set<std::string>&) {
         bool dot = !a;
         std::string k = mm.group(1);
         X ee = e;
+        // (`&param_1->field_0x0 + n` of a far pointer: cast to a near one first, its segment was gone and DS stood in its place -- SETUPX's heap, 33:20F2,
+        // whose walk of its free list faulted after Setup's Choose Directory page)
+        X from = base;
+        while (from.get("node") == "Paren" && !in_whole(from)) from = X(at(from, "x"));
+        const bool far_already = *d == "far" && a && !c && from.get("node") == "Name" && !in_whole(from) && !field_sym(from);
         if (unary_as_read(p, "&", parent)) {
-            rewrite(p, [base, ptr, k, dot, ee](const X&) { return "(" + gap_cast(ptr, gap_base(ee, base, dot)) + " + 0x" + k + ")"; });
+            rewrite(p, [base, ptr, k, dot, ee, far_already](const X&) { return "(" + gap_cast(ptr, gap_base(ee, base, dot), far_already) + " + 0x" + k + ")"; });
             if (!dot && in_whole(p)) now->gap_base[id(p)] = base;
         } else
-            rewrite(e, [base, ptr, k, dot, ee](const X&) { return "(*(" + gap_cast(ptr, gap_base(ee, base, dot)) + " + 0x" + k + "))"; });
+            rewrite(e, [base, ptr, k, dot, ee, far_already](const X&) { return "(*(" + gap_cast(ptr, gap_base(ee, base, dot), far_already) + " + 0x" + k + "))"; });
     }
 }
 
