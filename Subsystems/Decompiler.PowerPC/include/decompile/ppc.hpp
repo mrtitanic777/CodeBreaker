@@ -34,12 +34,12 @@
 #include "core/bytes.hpp"
 #include "core/error.hpp"
 #include "toolchain/asm/labels.hpp"
-#include "decompile/z80.hpp"
+#include "toolchain/asm/flow.hpp"
 
 namespace cb::decompile::ppc {
 
 // How control leaves an instruction (the Z80 module's: None, Jump, Branch, Call, Return, Indirect, Halt).
-using Flow = z80::Flow;
+using Flow = decompile::Flow;
 
 // One decoded instruction.
 struct Insn {

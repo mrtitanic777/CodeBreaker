@@ -16,7 +16,7 @@ directly by the rest of CodeBreaker while it is migrated.
 
 ## Dependencies
 
-Core.dll (the driver contract), Platform.dll (status codes), Formats.lib, Runtime.lib, Core.Base.lib, Core.Knowledge.lib
+Core.dll, Platform.dll, Core.Knowledge.lib, Formats.Archives.dll, Formats.Xbox.dll, Formats.lib, Runtime.lib
 
 ## Not claimed by the driver
 

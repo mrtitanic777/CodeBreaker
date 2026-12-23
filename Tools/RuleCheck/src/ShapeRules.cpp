@@ -119,12 +119,12 @@ void CheckManifestValues(const ComponentModel& component, Report& report) {
     if (!GroupAllowsLayer(manifest.group, manifest.layer)) {
         report.Add(1, path, 0, "layer '" + manifest.layer + "' does not belong in " + manifest.group + "/");
     }
-    if (manifest.migrated ? !MigratedKindAllowed(manifest.kind, manifest.layer)
+    if (manifest.IsInternal() ? !InternalKindAllowed(manifest.kind, manifest.layer)
                           : manifest.kind != KindOfLayer(manifest.layer)) {
         report.Add(2, path, 0, "kind '" + manifest.kind + "' must be '" + KindOfLayer(manifest.layer) +
-                                   (manifest.migrated ? "' or 'lib" : "") + "' in layer '" + manifest.layer + "'");
+                                   (manifest.IsInternal() ? "' or 'lib" : "") + "' in layer '" + manifest.layer + "'");
     }
-    bool needsPrefix = !manifest.migrated && (manifest.kind == "dll" || manifest.kind == "lib");
+    bool needsPrefix = !manifest.IsInternal() && (manifest.kind == "dll" || manifest.kind == "lib");
     if (needsPrefix && (manifest.prefix.size() < 4 || manifest.prefix.rfind("Cb", 0) != 0 ||
                         manifest.prefix.back() != '_')) {
         report.Add(2, path, 0, "prefix must look like CbCore_: 'Cb', the component, '_'");
@@ -230,7 +230,7 @@ void CheckShape(const SystemModel& model, Report& report) {
     CheckCatchAllFolders(model, report);
     for (const ComponentModel& component : model.components) {
         CheckComponentShape(model, component, report);
-        if (component.manifest.migrated) {
+        if (component.manifest.IsInternal()) {
             continue;
         }
         for (const ScannedSource& source : component.sources) {

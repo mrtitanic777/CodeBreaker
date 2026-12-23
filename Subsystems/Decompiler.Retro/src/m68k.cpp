@@ -7,7 +7,7 @@
 #include <unordered_map>
 
 #include "core/text.hpp"
-#include "decompile/asm_expr.hpp"
+#include "toolchain/asm/asm_expr.hpp"
 
 namespace cb::decompile::m68k {
 

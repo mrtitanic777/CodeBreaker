@@ -9,6 +9,7 @@
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
+#include "core/sys.hpp"
 
 namespace cb::build::x86asm {
 
@@ -30,11 +31,7 @@ int run_nasm_command(std::span<const std::string> args) {
         }
     };
 
-#if defined(_WIN32)
-    constexpr bool kCrlf = true;   // text files on Windows have CR LF line ends, as nasm.exe wrote them
-#else
-    constexpr bool kCrlf = false;
-#endif
+    constexpr bool kCrlf = sys::kWindows;   // text files on Windows have CR LF line ends, as nasm.exe wrote them
     const RunResult result = run(request, kCrlf);
 
     int status = result.exit;

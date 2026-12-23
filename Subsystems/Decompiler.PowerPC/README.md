@@ -10,8 +10,8 @@ keep their names (`decompile/<x>.hpp`), and it is built into the static library 
 
 ## Exports
 
-None yet: other components use its C++ headers directly while it is migrated.
+Its C++ headers, under `include/`.
 
 ## Dependencies
 
-Analysis.lib, Core.Base.lib, Core.Knowledge.lib, Core.Store.lib, Formats.Platforms.lib, Formats.lib, Language.lib, Runtime.lib, Symbols.lib, Toolchain.lib
+Formats.Xbox.dll, Runtime.lib, Toolchain.lib

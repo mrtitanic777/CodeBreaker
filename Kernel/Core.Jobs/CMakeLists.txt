@@ -1,3 +1,2 @@
-# Core.Jobs: migrated from src/jobs; its target (cb_jobs) is made by
-# Migration/Build.cmake until it meets the rules (docs/MIGRATION.md).
+# Core.Jobs: a library of the program; Migration/Build.cmake builds it (cb_jobs).
 cb_component()

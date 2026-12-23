@@ -2,6 +2,7 @@
 #ifdef _WIN32
 
 #include <windows.h>
+#include <psapi.h>   // (after windows.h)
 
 #include <fcntl.h>
 #include <io.h>
@@ -10,6 +11,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <thread>
 
 #include "core/sys.hpp"
@@ -113,6 +115,11 @@ bool cpu_times(std::uint64_t& idle, std::uint64_t& total) {
     return true;
 }
 
+void die_of_access_violation() {
+    TerminateProcess(GetCurrentProcess(), 0xC0000005u);
+    std::abort();   // (not reached: the call does not return for one's own process)
+}
+
 void lower_thread_priority() { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); }
 
 std::tm local_tm(std::time_t when) {
@@ -120,6 +127,55 @@ std::tm local_tm(std::time_t when) {
     localtime_s(&out, &when);
     return out;
 }
+
+std::optional<std::tm> try_local_tm(std::time_t when) {
+    std::tm out{};
+    if (localtime_s(&out, &when) != 0) return std::nullopt;
+    return out;
+}
+
+std::optional<std::tm> try_utc_tm(std::time_t when) {
+    std::tm out{};
+    if (gmtime_s(&out, &when) != 0) return std::nullopt;
+    return out;
+}
+
+std::optional<std::uint64_t> process_memory_bytes() {
+    PROCESS_MEMORY_COUNTERS_EX counters{};
+    counters.cb = sizeof(counters);
+    if (!GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters), sizeof(counters))) return std::nullopt;
+    return static_cast<std::uint64_t>(counters.PrivateUsage);
+}
+
+std::vector<std::string> environment_names() {
+    std::vector<std::string> names;
+    for (char** e = _environ; e && *e; ++e) {
+        const std::string_view entry(*e);
+        const std::size_t eq = entry.find('=', 1);   // (the drive-current-directory variables begin with '=')
+        if (eq != std::string_view::npos && !entry.starts_with('=')) names.emplace_back(entry.substr(0, eq));
+    }
+    return names;
+}
+
+std::filesystem::path module_file(const void* address) {
+    HMODULE module = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            static_cast<LPCWSTR>(address), &module))
+        return {};
+    std::wstring name(MAX_PATH, L'\0');
+    for (;;) {
+        const DWORD n = GetModuleFileNameW(module, name.data(), static_cast<DWORD>(name.size()));
+        if (n == 0) return {};
+        if (n < name.size()) {
+            name.resize(n);
+            return std::filesystem::path(name);
+        }
+        name.resize(name.size() * 2);
+    }
+}
+
+std::wstring to_wide(std::string_view utf8) { return win::to_wide(utf8); }
+std::string from_wide(std::wstring_view wide) { return win::from_wide(wide); }
 
 std::string error_message(std::int64_t code) { return win::error_message(static_cast<std::uint32_t>(code)); }
 

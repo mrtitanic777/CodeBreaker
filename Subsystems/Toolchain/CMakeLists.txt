@@ -1,3 +1,2 @@
-# Toolchain: migrated from src/toolchain; its target (cb_toolchain) is made by
-# Migration/Build.cmake until it meets the rules (docs/MIGRATION.md).
+# Toolchain: a library of the program; Migration/Build.cmake builds it (cb_toolchain).
 cb_component()

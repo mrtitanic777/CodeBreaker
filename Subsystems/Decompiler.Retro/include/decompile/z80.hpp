@@ -30,7 +30,8 @@
 
 #include "core/bytes.hpp"
 #include "core/error.hpp"
-#include "decompile/asm_expr.hpp"
+#include "toolchain/asm/asm_expr.hpp"
+#include "toolchain/asm/flow.hpp"
 #include "toolchain/asm/labels.hpp"
 
 namespace cb::decompile::z80 {
@@ -52,18 +53,7 @@ enum class Page : std::uint8_t { Main, CB, ED, DD, FD, DDCB, FDCB };
 // not change). In a pattern `n` is a byte, `nn` a word, `d` an index displacement, `e` a relative jump target.
 std::string_view pattern_of(Page page, std::uint8_t opcode);
 
-// How control leaves an instruction.
-enum class Flow : std::uint8_t {
-    None,                // falls through
-    Jump,                // JP nn, JR e
-    Branch,              // JP cc,nn, JR cc,e, DJNZ e
-    Call,                // CALL nn, RST n
-    ConditionalCall,     // CALL cc,nn
-    Return,              // RET, RETI, RETN
-    ConditionalReturn,   // RET cc
-    Indirect,            // JP (HL), JP (IX), JP (IY)
-    Halt,
-};
+using Flow = decompile::Flow;   // (toolchain/asm/flow.hpp: the one list of every processor here)
 // The flow's name as the documentation has it ("jump", "branch", "call", "ccall", "ret", "cret", "indirect", "halt";
 // "" for None).
 std::string_view flow_name(Flow flow);
@@ -97,7 +87,7 @@ std::string plain_text(const Insn& insn, const AddressLabels& labels = {});
 // Whether the instruction's prefix and opcode are those its pattern assembles to.
 bool is_canonical(const Insn& insn);
 
-// An unknown label in an expression or operand: the one type every assembler throws (decompile/asm_expr.hpp).
+// An unknown label in an expression or operand: the one type every assembler throws (toolchain/asm/asm_expr.hpp).
 using UnknownLabel = asm_expr::UnknownLabel;
 
 // A numeric expression: numbers ($1F 0x1F 1Fh %0101 31 'c'), labels, `$` (here), + - * / (floor division) & | ^ ~ << >>
@@ -107,11 +97,8 @@ using UnknownLabel = asm_expr::UnknownLabel;
 Result<std::int64_t> try_value(std::string_view expr, const NameLabels& labels, std::uint32_t pc = 0);
 std::int64_t value(std::string_view expr, const NameLabels& labels, std::uint32_t pc = 0);
 
-// Split an operand list at the commas that are not inside parentheses; each piece is trimmed, an empty last piece is
-// dropped.
-std::vector<std::string> split_operands(std::string_view operands);
-// Are the parentheses of the text balanced (never closing more than opened)?
-bool balanced(std::string_view s);
+using asm_expr::balanced;
+using asm_expr::split_operands;
 
 // The bytes of one instruction (`labels` resolves names). UnknownLabel for a label that is not there, ParseError for
 // something that is not an instruction or a relative jump out of reach.

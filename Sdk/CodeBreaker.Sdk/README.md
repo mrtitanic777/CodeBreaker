@@ -14,4 +14,4 @@ None yet: other components use its C++ headers directly while it is migrated.
 
 ## Dependencies
 
-Core.Base.lib, Core.Store.lib, Decompiler.lib, Engine.lib, Formats.lib, Language.lib, Runtime.lib, Source.lib, Verify.lib
+Core.Base.lib, Core.Store.lib, Decompiler.lib, Engine.lib, Formats.Windows.dll, Formats.lib, Language.L2.lib, Language.lib, Runtime.lib, Source.lib, Verify.lib

@@ -5,8 +5,12 @@
   "prefix": "",
   "description": "The .NET metadata reader and the decompiler ported from ILSpy.",
   "dependencies": [
-    "Formats.lib",
-    "Language.lib",
+    "Formats.Archives.dll",
+    "Formats.Windows.dll",
+    "Java.lib",
+    "Language.CSharp.lib",
+    "Language.Java.lib",
+    "Language.L2.lib",
     "Runtime.lib"
   ],
   "exports": [],

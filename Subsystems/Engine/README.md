@@ -14,4 +14,4 @@ None yet: other components use its C++ headers directly while it is migrated.
 
 ## Dependencies
 
-Analysis.lib, Build.lib, Core.Base.lib, Core.Jobs.lib, Core.Knowledge.lib, Core.Store.lib, Decompiler.lib, Emulator.lib, Formats.Platforms.lib, Formats.lib, Java.lib, Language.lib, Runtime.lib, Source.lib, Symbols.Naming.lib, Symbols.lib, Toolchain.lib, Verify.Exact.lib, Verify.lib
+Analysis.lib, Build.lib, Core.Base.lib, Core.Jobs.lib, Core.Knowledge.lib, Core.Store.lib, Decompiler.PowerPC.lib, Decompiler.Retro.lib, Decompiler.lib, Emulator.lib, Formats.Archives.dll, Formats.Consoles.dll, Formats.Platforms.lib, Formats.Windows.dll, Formats.Xbox.dll, Formats.lib, Java.lib, Language.L2.lib, Runtime.lib, Source.lib, Symbols.Naming.lib, Symbols.lib, Toolchain.lib, Verify.Exact.lib, Verify.lib

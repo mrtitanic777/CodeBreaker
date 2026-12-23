@@ -11,7 +11,7 @@
 #include "core/testing.hpp"
 #include "core/text.hpp"
 #include "decompile/m68k.hpp"
-#include "decompile/asm_expr.hpp"
+#include "toolchain/asm/asm_expr.hpp"
 
 namespace m = cb::decompile::m68k;
 using std::string;

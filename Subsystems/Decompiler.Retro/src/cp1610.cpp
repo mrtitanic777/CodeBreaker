@@ -6,7 +6,7 @@
 #include <format>
 
 #include "core/text.hpp"
-#include "decompile/asm_expr.hpp"
+#include "toolchain/asm/asm_expr.hpp"
 
 namespace cb::decompile::cp1610 {
 

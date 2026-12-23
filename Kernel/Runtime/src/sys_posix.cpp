@@ -2,6 +2,7 @@
 // The POSIX implementation of core/sys.hpp.
 #ifndef _WIN32
 
+#include <dlfcn.h>
 #include <fcntl.h>
 #include <sched.h>
 #include <sys/resource.h>
@@ -12,6 +13,8 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <csignal>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <thread>
@@ -130,6 +133,12 @@ bool cpu_times(std::uint64_t& idle, std::uint64_t& total) {
     return true;
 }
 
+void die_of_access_violation() {
+    std::signal(SIGSEGV, SIG_DFL);
+    std::raise(SIGSEGV);
+    std::abort();   // (not reached, unless the signal is blocked)
+}
+
 void lower_thread_priority() {
     // (on Linux nice is per thread: setpriority on the calling thread's id)
     ::setpriority(PRIO_PROCESS, static_cast<id_t>(::syscall(SYS_gettid)), 10);
@@ -138,6 +147,66 @@ void lower_thread_priority() {
 std::tm local_tm(std::time_t when) {
     std::tm out{};
     ::localtime_r(&when, &out);
+    return out;
+}
+
+std::optional<std::tm> try_local_tm(std::time_t when) {
+    std::tm out{};
+    if (localtime_r(&when, &out) == nullptr) return std::nullopt;
+    return out;
+}
+
+std::optional<std::tm> try_utc_tm(std::time_t when) {
+    std::tm out{};
+    if (gmtime_r(&when, &out) == nullptr) return std::nullopt;
+    return out;
+}
+
+std::optional<std::uint64_t> process_memory_bytes() {
+    // Linux: the resident set from /proc/self/statm (pages); elsewhere the system does not say.
+    std::ifstream statm("/proc/self/statm");
+    std::uint64_t size_pages = 0, resident_pages = 0;
+    if (!(statm >> size_pages >> resident_pages)) return std::nullopt;
+    return resident_pages * static_cast<std::uint64_t>(::sysconf(_SC_PAGESIZE));
+}
+
+std::vector<std::string> environment_names() {
+    std::vector<std::string> names;
+    for (char** e = environ; e && *e; ++e) {
+        const std::string_view entry(*e);
+        const std::size_t eq = entry.find('=', 1);   // (the drive-current-directory variables begin with '=')
+        if (eq != std::string_view::npos && !entry.starts_with('=')) names.emplace_back(entry.substr(0, eq));
+    }
+    return names;
+}
+
+std::filesystem::path module_file(const void* address) {
+    Dl_info info{};
+    if (dladdr(address, &info) == 0 || info.dli_fname == nullptr) return {};
+    return std::filesystem::absolute(info.dli_fname);
+}
+
+std::wstring to_wide(std::string_view s) {
+    std::wstring out;
+    for (std::size_t i = 0; i < s.size();) {
+        const unsigned char c = static_cast<unsigned char>(s[i]);
+        const int extra = c < 0x80 ? 0 : c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : c >= 0xC0 ? 1 : 0;
+        char32_t cp = extra == 0 ? c : c & (0x3Fu >> extra);
+        for (int k = 1; k <= extra && i + static_cast<std::size_t>(k) < s.size(); ++k) cp = (cp << 6) | (static_cast<unsigned char>(s[i + static_cast<std::size_t>(k)]) & 0x3Fu);
+        out.push_back(static_cast<wchar_t>(cp));
+        i += static_cast<std::size_t>(extra) + 1;
+    }
+    return out;
+}
+std::string from_wide(std::wstring_view s) {
+    std::string out;
+    for (const wchar_t w : s) {
+        const char32_t cp = static_cast<char32_t>(w);
+        if (cp < 0x80) out.push_back(static_cast<char>(cp));
+        else if (cp < 0x800) { out.push_back(static_cast<char>(0xC0 | (cp >> 6))); out.push_back(static_cast<char>(0x80 | (cp & 0x3F))); }
+        else if (cp < 0x10000) { out.push_back(static_cast<char>(0xE0 | (cp >> 12))); out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F))); out.push_back(static_cast<char>(0x80 | (cp & 0x3F))); }
+        else { out.push_back(static_cast<char>(0xF0 | (cp >> 18))); out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F))); out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F))); out.push_back(static_cast<char>(0x80 | (cp & 0x3F))); }
+    }
     return out;
 }
 

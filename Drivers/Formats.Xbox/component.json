@@ -7,10 +7,12 @@
   "dependencies": [
     "Core.dll",
     "Platform.dll",
+    "Formats.Archives.dll",
+    "Formats.Consoles.dll",
+    "Formats.Media.dll",
+    "Formats.Windows.dll",
     "Formats.lib",
-    "Runtime.lib",
-    "Core.Base.lib",
-    "Core.Knowledge.lib"
+    "Runtime.lib"
   ],
   "exports": [
     {

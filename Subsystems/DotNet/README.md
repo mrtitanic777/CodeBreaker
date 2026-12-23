@@ -14,4 +14,4 @@ None yet: other components use its C++ headers directly while it is migrated.
 
 ## Dependencies
 
-Formats.lib, Language.lib, Runtime.lib
+Formats.Archives.dll, Formats.Windows.dll, Java.lib, Language.CSharp.lib, Language.Java.lib, Language.L2.lib, Runtime.lib

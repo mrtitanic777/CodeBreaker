@@ -4,7 +4,7 @@
 // form, the refusals (the R3000A's GTE and RFE are not R4300 instructions, and the R4300's doubleword instructions are not the R3000A's), the
 // big-endian bytes, and the round trip (every word that decodes is written as text that assembles to that word).
 #include "decompile/mips.hpp"
-#include "decompile/asm_expr.hpp"
+#include "toolchain/asm/asm_expr.hpp"
 
 #include <format>
 #include <string>

@@ -1,3 +1,2 @@
-# Core.Store: migrated from src/store; its target (cb_store) is made by
-# Migration/Build.cmake until it meets the rules (docs/MIGRATION.md).
+# Core.Store: a library of the program; Migration/Build.cmake builds it (cb_store).
 cb_component()

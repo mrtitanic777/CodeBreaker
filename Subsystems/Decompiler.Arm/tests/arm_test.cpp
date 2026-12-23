@@ -2,7 +2,7 @@
 // Architecture Reference Manual, ARMv4T), the text of each form, the assembler's refusals, and the round trip (every word that decodes is
 // written as text that assembles to that word: all of the Thumb halfwords, and a spread of ARM words).
 #include "decompile/arm.hpp"
-#include "decompile/asm_expr.hpp"
+#include "toolchain/asm/asm_expr.hpp"
 
 #include <format>
 #include <string>

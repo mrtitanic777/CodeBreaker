@@ -5,11 +5,10 @@
   "prefix": "",
   "description": "Python: the Python front end (inference and lowering to L2) and its rules.",
   "dependencies": [
-    "Core.Base.lib",
-    "DotNet.lib",
-    "Java.lib",
-    "Runtime.lib",
-    "Verify.lib"
+    "Language.CSharp.lib",
+    "Language.L2.lib",
+    "Language.lib",
+    "Runtime.lib"
   ],
   "exports": [],
   "migrated": {

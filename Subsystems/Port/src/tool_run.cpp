@@ -9,14 +9,10 @@
 #include <iostream>
 #include <set>
 
-#if defined(_WIN32)
-#include <windows.h>
-#include <psapi.h>   // NOLINT: after windows.h
-#endif
-
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/parallel.hpp"
+#include "core/sys.hpp"
 #include "core/text.hpp"
 #include "port/tool_build.hpp"
 
@@ -152,20 +148,7 @@ std::string build_script(const std::string& compiler_name, const Compiler& spec,
 
 // ---- the watch on the port's own memory ---------------------------------------------------------------------------------------
 
-std::optional<std::uint64_t> MemoryGuard::committed_bytes() {
-#if defined(_WIN32)
-    PROCESS_MEMORY_COUNTERS_EX counters{};
-    counters.cb = sizeof(counters);
-    if (!GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters), sizeof(counters))) return std::nullopt;
-    return static_cast<std::uint64_t>(counters.PrivateUsage);
-#else
-    // Linux: the resident set from /proc/self/statm (pages); elsewhere the system does not say.
-    std::ifstream statm("/proc/self/statm");
-    std::uint64_t size_pages = 0, resident_pages = 0;
-    if (!(statm >> size_pages >> resident_pages)) return std::nullopt;
-    return resident_pages * 4096u;
-#endif
-}
+std::optional<std::uint64_t> MemoryGuard::committed_bytes() { return sys::process_memory_bytes(); }
 
 MemoryGuard::MemoryGuard(stdfs::path out, double limit_gb, std::function<std::optional<std::uint64_t>()> used)
     : out_(std::move(out)), limit_bytes_(static_cast<std::uint64_t>(limit_gb * 1024.0 * 1024.0 * 1024.0)), used_(used ? std::move(used) : committed_bytes) {

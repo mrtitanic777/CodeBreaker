@@ -1,3 +1,2 @@
-# Port: migrated from src/port; its target (cb_port) is made by
-# Migration/Build.cmake until it meets the rules (docs/MIGRATION.md).
+# Port: a library of the program; Migration/Build.cmake builds it (cb_port).
 cb_component()

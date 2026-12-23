@@ -4,14 +4,12 @@
 
 Behavioural equivalence: running the original and the rebuild and comparing them, lane by lane.
 
-Migrated from CodeBreaker's `src/verify` as it was (docs/MIGRATION.md, stage 1): the code is the old code, in its old
-folders under `src/`, built by `Migration/Build.cmake` as the static library `cb_verify`. It leaves the
-migrated state when it meets every rule of RULES.md (its own binary, a C ABI at its edges, the naming rules).
+A library linked into the program (RULES.md, "Linked components"), built by `Migration/Build.cmake` as `cb_verify`.
 
 ## Exports
 
-None yet: other components use its C++ headers directly while it is migrated.
+Its C++ headers, under `include/`.
 
 ## Dependencies
 
-Build.lib, Core.Base.lib, Core.Jobs.lib, Core.Knowledge.lib, Core.Store.lib, Decompiler.lib, Emulator.lib, Formats.Platforms.lib, Formats.lib, Java.lib, Language.lib, Runtime.lib, Source.lib, Symbols.lib, Toolchain.lib
+Build.lib, Core.Base.lib, Core.Jobs.lib, Core.Knowledge.lib, Core.Store.lib, Decompiler.lib, DotNet.lib, Emulator.lib, Formats.Archives.dll, Formats.Media.dll, Formats.Platforms.lib, Formats.Windows.dll, Java.lib, Language.CSharp.lib, Language.Go.lib, Language.Java.lib, Language.L2.lib, Language.Python.lib, Language.Rust.lib, Language.lib, Runtime.lib, Symbols.lib, Toolchain.lib

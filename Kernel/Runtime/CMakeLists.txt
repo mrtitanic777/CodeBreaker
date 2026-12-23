@@ -1,3 +1,2 @@
-# Runtime: migrated from src/core; its target (cb_core) is made by
-# Migration/Build.cmake until it meets the rules (docs/MIGRATION.md).
+# Runtime: a library of the program; Migration/Build.cmake builds it (cb_core).
 cb_component()

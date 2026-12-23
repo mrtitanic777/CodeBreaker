@@ -25,4 +25,4 @@ None: scripts and data files only.
 
 ## Dependencies
 
-None.
+Decompiler.lib

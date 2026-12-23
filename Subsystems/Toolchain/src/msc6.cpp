@@ -12,6 +12,7 @@
 #include "core/io.hpp"
 #include "core/process.hpp"
 #include "core/regex.hpp"
+#include "core/sys.hpp"
 #include "core/text.hpp"
 #include "formats/omf.hpp"
 
@@ -77,22 +78,6 @@ void clear_session_files(const stdfs::path& folder, bool headers_too) {
     }
 }
 
-#if !defined(_WIN32)
-extern "C" char** environ;   // POSIX: the process environment (the CRT's _environ on Windows)
-#define _environ environ
-#endif
-
-// The names of the variables of our environment: a native session starts the compiler with only the few it needs.
-std::vector<std::string> inherited_variable_names() {
-    std::vector<std::string> names;
-    for (char** e = _environ; e && *e; ++e) {
-        const std::string_view entry(*e);
-        const std::size_t eq = entry.find('=', 1);   // (the drive-current-directory variables begin with '=')
-        if (eq != std::string_view::npos && !entry.starts_with('=')) names.emplace_back(entry.substr(0, eq));
-    }
-    return names;
-}
-
 std::string system_root() {
     if (const auto root = env::get("SystemRoot")) return *root;
     return "C:\\Windows";
@@ -111,7 +96,7 @@ bool native_session(const stdfs::path& work, std::string_view header, const std:
     write_dos_text(short_work / "M.H", header);
     process::ProcessSpec spec;
     spec.cwd = short_work;
-    spec.env_remove = inherited_variable_names();
+    spec.env_remove = sys::environment_names();
     spec.env = {{"PATH", (native.tools / "BIN").string()}, {"INCLUDE", (native.tools / "INCLUDE").string()},
                 {"TMP", short_work.string()}, {"TEMP", short_work.string()}, {"SystemRoot", system_root()}};
     spec.timeout = std::chrono::duration_cast<std::chrono::milliseconds>(timeout);

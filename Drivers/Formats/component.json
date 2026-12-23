@@ -7,9 +7,11 @@
   "dependencies": [
     "Core.Base.lib",
     "Core.Knowledge.lib",
-    "Decompiler.lib",
-    "Runtime.lib",
-    "Source.lib"
+    "Formats.Archives.dll",
+    "Formats.Consoles.dll",
+    "Formats.Windows.dll",
+    "Formats.Xbox.dll",
+    "Runtime.lib"
   ],
   "exports": [],
   "migrated": {

@@ -6,13 +6,13 @@
   "description": "The naming pipeline: putting a function's names together, identification, proposals.",
   "dependencies": [
     "Analysis.lib",
-    "Build.lib",
     "Core.Base.lib",
     "Core.Knowledge.lib",
     "Core.Store.lib",
     "Decompiler.lib",
-    "Engine.lib",
     "Formats.Platforms.lib",
+    "Formats.Windows.dll",
+    "Formats.Xbox.dll",
     "Formats.lib",
     "Runtime.lib",
     "Source.lib",
@@ -20,10 +20,7 @@
     "Toolchain.lib"
   ],
   "exports": [],
-  "migrated": {
-    "from": [
-      "src/naming"
-    ],
+  "linked": {
     "target": "cb_naming"
   }
 }

@@ -50,6 +50,9 @@ std::string StripCode(std::string_view text);
 
 ScannedSource ScanSource(std::string relativePath, std::string_view text);
 
+// The lines and #include directives alone: no code, functions or types.
+ScannedSource ScanIncludes(std::string relativePath, std::string_view text);
+
 // True when `word` appears in `text` with no identifier character on either side.
 bool HasWord(std::string_view text, std::string_view word);
 

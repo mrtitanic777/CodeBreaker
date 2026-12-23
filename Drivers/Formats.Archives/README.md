@@ -16,4 +16,4 @@ used directly by the rest of CodeBreaker while it is migrated.
 
 ## Dependencies
 
-Core.dll (the driver contract), Platform.dll (status codes), Formats.lib, Runtime.lib, Core.Base.lib, Core.Knowledge.lib
+Core.dll, Platform.dll, Formats.lib, Runtime.lib

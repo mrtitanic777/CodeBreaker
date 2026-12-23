@@ -1,3 +1,2 @@
-# Source: migrated from src/source; its target (cb_source) is made by
-# Migration/Build.cmake until it meets the rules (docs/MIGRATION.md).
+# Source: a library of the program; Migration/Build.cmake builds it (cb_source).
 cb_component()

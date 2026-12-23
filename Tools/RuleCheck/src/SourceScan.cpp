@@ -202,13 +202,18 @@ bool ScannedSource::CodeHasWord(std::string_view word) const {
     return false;
 }
 
-ScannedSource ScanSource(std::string relativePath, std::string_view text) {
+ScannedSource ScanIncludes(std::string relativePath, std::string_view text) {
     ScannedSource source;
     source.relativePath = std::move(relativePath);
     source.lines = SplitLines(text);
+    source.includes = FindIncludes(source.lines);
+    return source;
+}
+
+ScannedSource ScanSource(std::string relativePath, std::string_view text) {
+    ScannedSource source = ScanIncludes(std::move(relativePath), text);
     std::string code = StripCode(text);
     source.codeLines = SplitLines(code);
-    source.includes = FindIncludes(source.lines);
     BraceWalker(source).Run(code);
     return source;
 }

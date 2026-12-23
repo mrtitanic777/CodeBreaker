@@ -1,3 +1,2 @@
-# Verify: migrated from src/verify; its target (cb_verify) is made by
-# Migration/Build.cmake until it meets the rules (docs/MIGRATION.md).
+# Verify: a library of the program; Migration/Build.cmake builds it (cb_verify).
 cb_component()

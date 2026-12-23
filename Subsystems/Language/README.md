@@ -14,4 +14,4 @@ None yet: other components use its C++ headers directly while it is migrated.
 
 ## Dependencies
 
-Core.Base.lib, DotNet.lib, Java.lib, Runtime.lib, Verify.lib
+Core.Base.lib, Language.CSharp.lib, Language.Java.lib, Language.L2.lib, Runtime.lib

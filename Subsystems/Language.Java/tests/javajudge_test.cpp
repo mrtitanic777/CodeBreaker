@@ -21,6 +21,7 @@
 
 #include "core/error.hpp"
 #include "core/fs.hpp"
+#include "core/sys.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
 #include "core/tools.hpp"
@@ -293,19 +294,20 @@ stdfs::path on_path(const std::string& program) { return cb::tools::on_path(prog
 // The program the made-up translation "is": a script that prints what the Java program would, as told by JRT_MAIN: the
 // harness's result lines ("0.0|2") when JRT_MAIN is CBJProbe, else main's line. A batch file on Windows, sh elsewhere.
 stdfs::path translation(const stdfs::path& dir, const std::vector<std::string>& harness_lines, const std::string& main_line) {
-#ifdef _WIN32
-    std::string probe;
-    for (const std::string& line : harness_lines) probe += "echo " + cb::text::replace_all(line, "|", "^|") + "\r\n";
-    const stdfs::path script = dir / "program.bat";
-    cb::fs::write_text(script, "@echo off\r\nif \"%JRT_MAIN%\"==\"CBJProbe\" goto probe\r\necho " + main_line + "\r\ngoto end\r\n:probe\r\n" + probe + ":end\r\n");
-#else
-    std::string probe;
-    for (const std::string& line : harness_lines) probe += "  echo '" + line + "'\n";
-    const stdfs::path script = dir / "program.sh";
-    cb::fs::write_text(script, "#!/bin/sh\nif [ \"$JRT_MAIN\" = CBJProbe ]; then\n" + probe + "  :\nelse\n  echo '" + main_line + "'\nfi\n");
-    stdfs::permissions(script, stdfs::perms::owner_exec, stdfs::perm_options::add);
-#endif
-    return script;
+    if constexpr (cb::sys::kWindows) {
+        std::string probe;
+        for (const std::string& line : harness_lines) probe += "echo " + cb::text::replace_all(line, "|", "^|") + "\r\n";
+        const stdfs::path script = dir / "program.bat";
+        cb::fs::write_text(script, "@echo off\r\nif \"%JRT_MAIN%\"==\"CBJProbe\" goto probe\r\necho " + main_line + "\r\ngoto end\r\n:probe\r\n" + probe + ":end\r\n");
+        return script;
+    } else {
+        std::string probe;
+        for (const std::string& line : harness_lines) probe += "  echo '" + line + "'\n";
+        const stdfs::path script = dir / "program.sh";
+        cb::fs::write_text(script, "#!/bin/sh\nif [ \"$JRT_MAIN\" = CBJProbe ]; then\n" + probe + "  :\nelse\n  echo '" + main_line + "'\nfi\n");
+        stdfs::permissions(script, stdfs::perms::owner_exec, stdfs::perm_options::add);
+        return script;
+    }
 }
 
 // A program of one class: Calc.add and a main that prints a line.

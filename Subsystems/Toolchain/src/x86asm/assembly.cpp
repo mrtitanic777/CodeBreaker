@@ -2,6 +2,8 @@
 // errstubs.c, srcfile.c, and the globals of nasm.c and directiv.c). See assembly.hpp.
 #include "toolchain/x86asm/assembly.hpp"
 
+#include "core/sys.hpp"
+
 #include <algorithm>
 #include <cerrno>
 #include <charconv>
@@ -251,22 +253,13 @@ void Assembly::set_compile_time(std::time_t now) {
     oct.t = now;
 
     const std::tm* best_gm = nullptr;
-    std::tm tmp{};
-#if defined(_WIN32)
-    if (localtime_s(&tmp, &now) == 0) {
-#else
-    if (localtime_r(&now, &tmp) != nullptr) {
-#endif
-        oct.local = tmp;
+    if (const auto local = sys::try_local_tm(now)) {
+        oct.local = *local;
         best_gm = &oct.local;
         oct.have_local = true;
     }
-#if defined(_WIN32)
-    if (gmtime_s(&tmp, &now) == 0) {
-#else
-    if (gmtime_r(&now, &tmp) != nullptr) {
-#endif
-        oct.gm = tmp;
+    if (const auto utc = sys::try_utc_tm(now)) {
+        oct.gm = *utc;
         best_gm = &oct.gm;
         oct.have_gm = true;
         if (!oct.have_local) oct.local = oct.gm;

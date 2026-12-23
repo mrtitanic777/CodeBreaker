@@ -6,18 +6,18 @@
   "description": "XNA games: content, effects and their ports.",
   "dependencies": [
     "Core.Base.lib",
-    "Core.Store.lib",
-    "Decompiler.lib",
+    "Decompiler.PowerPC.lib",
     "DotNet.lib",
-    "Formats.lib",
+    "Formats.Archives.dll",
+    "Formats.Media.dll",
+    "Formats.Platforms.lib",
+    "Formats.Windows.dll",
+    "Formats.Xbox.dll",
     "Java.lib",
     "Runtime.lib"
   ],
   "exports": [],
-  "migrated": {
-    "from": [
-      "src/xna"
-    ],
+  "linked": {
     "target": "cb_xna"
   }
 }

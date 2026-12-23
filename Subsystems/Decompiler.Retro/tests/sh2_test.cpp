@@ -2,7 +2,7 @@
 // of 0xtnmd: t the group, n and m registers, d a field), the text of each form, delay slots and PC-relative operands, the assembler's
 // refusals, and the round trip (every word that decodes is written as text that assembles to that word).
 #include "decompile/sh2.hpp"
-#include "decompile/asm_expr.hpp"
+#include "toolchain/asm/asm_expr.hpp"
 
 #include <format>
 #include <string>

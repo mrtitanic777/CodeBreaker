@@ -11,6 +11,7 @@
 #include "core/fs.hpp"
 #include "core/parallel.hpp"
 #include "core/process.hpp"
+#include "core/sys.hpp"
 #include "core/text.hpp"
 #include "l2/ir.hpp"
 
@@ -291,11 +292,8 @@ std::string without_cr(std::string s) { return text::replace_all(s, "\r\n", "\n"
 
 // A program's path as this system wants it on a command line (a Windows batch file does not take forward slashes).
 std::string windows_path(const stdfs::path& p) {
-#ifdef _WIN32
-    return text::replace_all(fs::to_text(p), "/", "\\");
-#else
+    if constexpr (sys::kWindows) return text::replace_all(fs::to_text(p), "/", "\\");
     return fs::to_text(p);   // (elsewhere a backslash is part of a name, not a separator)
-#endif
 }
 
 }  // namespace

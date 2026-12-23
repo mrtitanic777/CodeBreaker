@@ -12,10 +12,7 @@
     "Verify.Exact.lib"
   ],
   "exports": [],
-  "migrated": {
-    "from": [
-      "src/port"
-    ],
+  "linked": {
     "target": "cb_port"
   }
 }

@@ -9,7 +9,7 @@
 #include <format>
 
 #include "core/text.hpp"
-#include "decompile/asm_expr.hpp"
+#include "toolchain/asm/asm_expr.hpp"
 #include "decompile/arm_ext.hpp"
 #include "core/intmath.hpp"
 

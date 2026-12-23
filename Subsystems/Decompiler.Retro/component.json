@@ -5,23 +5,11 @@
   "prefix": "",
   "description": "The 8- and 16-bit processors of consoles and home computers: 6502, 65816, HuC6280, Z80, SM83, 6809, 68000, CP1610, F8, 8048, SH-2/SH-4, V810, TLCS-900.",
   "dependencies": [
-    "Analysis.lib",
-    "Core.Base.lib",
-    "Core.Knowledge.lib",
-    "Core.Store.lib",
-    "Formats.Platforms.lib",
-    "Formats.lib",
-    "Language.lib",
     "Runtime.lib",
-    "Symbols.lib",
     "Toolchain.lib"
   ],
   "exports": [],
-  "migrated": {
-    "from": [
-      "src/decompile"
-    ],
-    "target": "cb_decompile",
-    "split_from": "Subsystems/Decompiler"
+  "linked": {
+    "target": "cb_decompile"
   }
 }

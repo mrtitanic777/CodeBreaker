@@ -1,3 +1,2 @@
-# Compare: migrated from src/compare; its target (cb_compare) is made by
-# Migration/Build.cmake until it meets the rules (docs/MIGRATION.md).
+# Compare: a library of the program; Migration/Build.cmake builds it (cb_compare).
 cb_component()

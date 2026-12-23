@@ -1,3 +1,2 @@
-# Core.Base: migrated from src/base; its target (cb_base) is made by
-# Migration/Build.cmake until it meets the rules (docs/MIGRATION.md).
+# Core.Base: a library of the program; Migration/Build.cmake builds it (cb_base).
 cb_component()

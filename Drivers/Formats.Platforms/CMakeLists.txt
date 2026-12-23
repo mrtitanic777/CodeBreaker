@@ -1,3 +1,2 @@
-# Formats.Platforms: migrated from src/platforms; its target (cb_platforms) is made by
-# Migration/Build.cmake until it meets the rules (docs/MIGRATION.md).
+# Formats.Platforms: a library of the program; Migration/Build.cmake builds it (cb_platforms).
 cb_component()

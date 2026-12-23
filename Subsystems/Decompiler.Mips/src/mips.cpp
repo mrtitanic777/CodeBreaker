@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "core/text.hpp"
-#include "decompile/asm_expr.hpp"
+#include "toolchain/asm/asm_expr.hpp"
 #include "decompile/mips_ext.hpp"
 #include "decompile/mips_rsp.hpp"
 
@@ -773,7 +773,7 @@ Bytes assemble(std::string_view line, std::uint32_t pc, const NameLabels& labels
     std::size_t split = 0;
     while (split < line.size() && !text::is_space(line[split])) ++split;
     const std::string name = text::lower(line.substr(0, split));
-    Operands ops{line, z80::split_operands(line.substr(split)), labels, pc};
+    Operands ops{line, asm_expr::split_operands(line.substr(split)), labels, pc};
     Bytes out;
     const bool big = big_endian(variant);
     const auto put_word = [&](Bytes& to, std::uint32_t word) { mips::put_word(to, word, big); };

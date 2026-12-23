@@ -1,3 +1,2 @@
-# Decompiler.Arm: split from Subsystems/Decompiler; its code is built into cb_decompile by
-# Migration/Build.cmake with Subsystems/Decompiler until it meets the rules (docs/MIGRATION.md).
+# Decompiler.Arm: a library of the program; Migration/Build.cmake builds it (cb_decompile).
 cb_component()

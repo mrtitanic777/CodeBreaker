@@ -6,17 +6,12 @@
   "description": "C#: the C# front end, C# to C++17, the C# rules and the .NET judge and packaging.",
   "dependencies": [
     "Core.Base.lib",
-    "DotNet.lib",
-    "Java.lib",
-    "Runtime.lib",
-    "Verify.lib"
+    "Language.L2.lib",
+    "Language.lib",
+    "Runtime.lib"
   ],
   "exports": [],
-  "migrated": {
-    "from": [
-      "src/translate"
-    ],
-    "target": "cb_translate",
-    "split_from": "Subsystems/Language"
+  "linked": {
+    "target": "cb_translate"
   }
 }

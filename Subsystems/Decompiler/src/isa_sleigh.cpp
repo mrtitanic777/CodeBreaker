@@ -20,13 +20,12 @@
 #include "core/text.hpp"
 #include "decompile/engine/sleigh_assembler.hh"
 #include "decompile/ppc.hpp"
-#include "decompile/asm_expr.hpp"
+#include "toolchain/asm/asm_expr.hpp"
 
 namespace cb::source::isa {
 namespace {
 
 namespace dp = decompile::ppc;
-namespace dz = decompile::z80;
 
 bool word_start(char c) { return std::isalpha(static_cast<unsigned char>(c)) != 0 || c == '_' || c == '.' || c == '@'; }
 bool word_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_' || c == '.' || c == '@'; }

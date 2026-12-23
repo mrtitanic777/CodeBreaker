@@ -4,14 +4,12 @@
 
 What CodeBreaker made of every program it was given: the coverage ledgers.
 
-Migrated from CodeBreaker's `src/coverage` as it was (docs/MIGRATION.md, stage 1): the code is the old code, in its old
-folders under `src/`, built by `Migration/Build.cmake` as the static library `cb_coverage`. It leaves the
-migrated state when it meets every rule of RULES.md (its own binary, a C ABI at its edges, the naming rules).
+A library linked into the program (RULES.md, "Linked components"), built by `Migration/Build.cmake` as `cb_coverage`.
 
 ## Exports
 
-None yet: other components use its C++ headers directly while it is migrated.
+Its C++ headers, under `include/`.
 
 ## Dependencies
 
-Core.Base.lib, Core.Store.lib, Formats.Platforms.lib, Formats.lib, Runtime.lib
+Core.Base.lib, Core.Store.lib, Formats.Media.dll, Formats.Platforms.lib, Formats.Windows.dll, Formats.lib, Runtime.lib

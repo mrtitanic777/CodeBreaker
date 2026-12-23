@@ -6,6 +6,7 @@
 
 #include "core/error.hpp"
 #include "core/fs.hpp"
+#include "core/sys.hpp"
 #include "core/testing.hpp"
 
 namespace {
@@ -23,11 +24,7 @@ namespace stdfs = std::filesystem;
 
 // One line as Console.WriteLine ends it on this system.
 static std::string console_line(std::string text) {
-#ifdef _WIN32
-    return text + "\r\n";
-#else
-    return text + "\n";
-#endif
+    return text + (cb::sys::kWindows ? "\r\n" : "\n");
 }
 
 void touch(const stdfs::path& p, const std::string& text = "x") {

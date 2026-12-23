@@ -4,14 +4,13 @@
 #include "source/isa_ppc.hpp"
 
 #include "decompile/ppc.hpp"
-#include "decompile/asm_expr.hpp"
+#include "toolchain/asm/asm_expr.hpp"
 
 namespace cb::source::isa {
 
 namespace {
 
 namespace dp = decompile::ppc;
-namespace dz = decompile::z80;
 
 class PpcSyntax final : public build::Encoder {
 public:

@@ -195,7 +195,7 @@ void TestMigratedComponentSkipsRules() {
     EXPECT(violations.empty());  // no include/ or tests/, empty prefix, lib in the driver layer, bad names, all fine
 }
 
-void TestMigratedComponentFilesAreCountedNotRead() {
+void TestMigratedComponentKeepsOnlyIncludes() {
     Fixture fixture("counted");
     fixture.Migrated("Drivers/Formats", "Formats", "driver", "");
     RuleCheck::Report report;
@@ -205,10 +205,46 @@ void TestMigratedComponentFilesAreCountedNotRead() {
         const RuleCheck::ComponentModel& component = model.components[0];
         EXPECT(component.manifest.migrated && component.manifest.migratedFrom.size() == 1 &&
                component.manifest.migratedFrom[0] == "src/old");
-        EXPECT(component.migratedFileCount == 3);
-        EXPECT(component.sources.empty());  // src/ was not opened
+        EXPECT(component.sources.size() == 3);
+        for (const RuleCheck::ScannedSource& source : component.sources) {
+            EXPECT(source.lines.empty() && source.types.empty());
+        }
         EXPECT(component.manifest.BinaryName() == "Formats.lib");
     }
+}
+
+void TestLinkedComponents() {
+    Fixture fixture("linked");
+    const auto linked = [&](const std::string& name, const std::string& dependencies) {
+        const std::string folder = "Subsystems/" + name;
+        fixture.Component(folder, name, "lib", "subsystem", "", dependencies, ", \"linked\": {\"target\": \"cb_x\"}");
+        // C++ in a public header, two classes in a file and lower-case names: a linked component's own business
+        fixture.Write(folder + "/include/" + name + "/api.hpp", "#include <string>\nnamespace x { class A {}; class B {}; }\n");
+        fixture.Write(folder + "/src/inner/some_code.cpp", "int thing() { return 1; }\n");
+        fixture.Write(folder + "/tests/some_test.cpp", "int main() { return 0; }\n");
+    };
+    linked("One", "\"Two.lib\"");  // a neighbour in its own layer
+    linked("Two", "");
+    fixture.Write("Subsystems/One/src/use.cpp", "#include \"Two/api.hpp\"\n");
+    EXPECT(fixture.Check().empty());
+
+    linked("Two", "\"One.lib\"");
+    EXPECT(Has(fixture.Check(), 3, "component.json"));  // a cycle
+    linked("Two", "");
+    linked("One", "");
+    EXPECT(Has(fixture.Check(), 3, "Subsystems/One/src/use.cpp"));  // undeclared
+    linked("One", "\"Two.lib\"");
+    fixture.Write("Subsystems/One/src/use.cpp", "#include \"inner/other.hpp\"\n");
+    fixture.Write("Subsystems/Two/src/inner/other.hpp", "int other();\n");
+    EXPECT(Has(fixture.Check(), 3, "Subsystems/One/src/use.cpp"));  // a private file of another part
+    fixture.Write("Subsystems/One/src/use.cpp", "#ifdef _WIN32\n#endif\n");
+    EXPECT(Has(fixture.Check(), 13, "Subsystems/One/src/use.cpp"));
+    fixture.Write("Subsystems/One/src/use.cpp", "int use();\n");
+    linked("One", "");
+    fixture.Write("Subsystems/One/tests/borrow_test.cpp", "#include \"Two/api.hpp\"\n");  // a test may use a neighbour
+    EXPECT(fixture.Check().empty());
+    fs::remove_all(fixture.root / "Subsystems/One/tests");
+    EXPECT(Has(fixture.Check(), 10, "Subsystems/One/tests"));
 }
 
 void TestUnmarkedComponentIsHeldToEveryRule() {
@@ -235,8 +271,17 @@ void TestMigratedRule3Relaxations() {
     fixture.Ordinary("Kernel/Platform", "Platform", "dll", "platform", "CbPlatform_", "");
     fixture.Migrated("Drivers/Alpha", "Alpha", "driver", "\"Beta.lib\"");  // a cycle ...
     fixture.Migrated("Drivers/Beta", "Beta", "driver", "\"Alpha.lib\", \"Gamma.lib\"");
-    fixture.Migrated("Sdk/Gamma", "Gamma", "sdk", "\"Alpha.lib\"");  // ... and an upward use, among migrated
+    fixture.Migrated("Drivers/Gamma", "Gamma", "driver", "\"Alpha.lib\"");
     EXPECT(fixture.Check().empty());
+    // An upward use is an error, and so is an undeclared one.
+    fixture.Migrated("Sdk/High", "High", "sdk", "\"Alpha.lib\"");
+    fixture.Migrated("Drivers/Gamma", "Gamma", "driver", "\"High.lib\"");
+    EXPECT(Has(fixture.Check(), 3, "Drivers/Gamma/component.json"));
+    fixture.Migrated("Drivers/Gamma", "Gamma", "driver", "");
+    fixture.Write("Drivers/Alpha/include/alpha/alpha.hpp", "int a();\n");
+    fixture.Write("Drivers/Gamma/src/gamma.cpp", "#include \"alpha/alpha.hpp\"\n");
+    EXPECT(Has(fixture.Check(), 3, "Drivers/Gamma/src/gamma.cpp"));
+    fs::remove(fixture.root / "Drivers/Gamma/src/gamma.cpp");
 
     // A dependency must still exist.
     fixture.Migrated("Drivers/Alpha", "Alpha", "driver", "\"Nothing.lib\"");
@@ -345,7 +390,8 @@ int main() {
     TestFunctionSpans();
     TestTypesAndIncludes();
     TestMigratedComponentSkipsRules();
-    TestMigratedComponentFilesAreCountedNotRead();
+    TestMigratedComponentKeepsOnlyIncludes();
+    TestLinkedComponents();
     TestUnmarkedComponentIsHeldToEveryRule();
     TestMigratedRule3Relaxations();
     TestUnmarkedComponentKeepsRule3();

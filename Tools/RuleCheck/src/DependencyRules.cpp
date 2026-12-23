@@ -24,11 +24,11 @@ void CheckDeclaredDependencies(const SystemModel& model, const ComponentModel& c
             report.Add(3, path, 0, "depends on '" + dependency + "', which no component builds");
             continue;
         }
-        if (manifest.migrated && target->manifest.migrated) {
-            continue;  // the old code has cycles and upward uses among its parts: fixed as each part is migrated
-        }
         int own = LayerRank(manifest.layer);
         int theirs = LayerRank(target->manifest.layer);
+        if (manifest.IsInternal() && target->manifest.IsInternal() && (theirs == own || manifest.layer == "tool")) {
+            continue;  // parts of one program may use their neighbours (without a cycle: CheckCycles); a script's program, any part
+        }
         if (manifest.layer == "tool" || theirs < 0 || theirs >= own) {
             report.Add(3, path, 0, "depends on '" + dependency + "' (layer " + target->manifest.layer +
                                        "): dependencies point only to lower layers");
@@ -53,8 +53,9 @@ bool FindCycle(const SystemModel& model, const std::string& binary, std::set<std
     onPath.insert(binary);
     for (const std::string& dependency : component->manifest.dependencies) {
         const ComponentModel* target = model.FindByBinary(dependency);
-        if (target != nullptr && component->manifest.migrated && target->manifest.migrated) {
-            continue;  // among migrated components a cycle is not an error
+        if (target != nullptr && component->manifest.IsInternal() && target->manifest.IsInternal() &&
+            (component->manifest.migrated || target->manifest.migrated)) {
+            continue;  // a cycle among the program's parts is the migrated one's to break: it cannot be linked before
         }
         if (FindCycle(model, dependency, onPath, done, cycle)) {
             cycle.push_back(binary);
@@ -104,23 +105,64 @@ std::map<std::string, std::string> PublicHeaderOwners(const SystemModel& model, 
     return owners;
 }
 
-void CheckIncludes(const ComponentModel& component, const std::map<std::string, std::string>& owners,
-                   Report& report) {
+// A header or source outside include/, as an internal component's files include it (its path under src/ or tests/) -> the
+// internal component that holds it.
+std::map<std::string, std::string> PrivateFileOwners(const SystemModel& model) {
+    std::map<std::string, std::string> owners;
+    for (const ComponentModel& component : model.components) {
+        if (!component.manifest.IsInternal()) {
+            continue;
+        }
+        for (const ScannedSource& source : component.sources) {
+            std::size_t slash = source.relativePath.find('/');
+            // (a name with no folder in it is found beside the file that includes it)
+            if (!source.IsPublicHeader() && source.relativePath.find('/', slash + 1) != std::string::npos) {
+                owners.emplace(source.relativePath.substr(slash + 1), component.manifest.BinaryName());
+            }
+        }
+    }
+    return owners;
+}
+
+void CheckIncludes(const SystemModel& model, const ComponentModel& component, const std::map<std::string, std::string>& owners,
+                   const std::map<std::string, std::string>& privateOwners, Report& report) {
     const ComponentManifest& manifest = component.manifest;
     const std::string own = manifest.BinaryName();
-    if (manifest.migrated) {
-        return;  // its includes are the old code's own paths
+    std::set<std::string> ownFiles;
+    if (manifest.IsInternal()) {
+        for (const ScannedSource& source : component.sources) {
+            ownFiles.insert(source.relativePath.substr(source.relativePath.find('/') + 1));
+        }
     }
     for (const ScannedSource& source : component.sources) {
         for (const IncludeDirective& include : source.includes) {
+            if (ownFiles.count(include.target) != 0) {
+                continue;
+            }
+            if (manifest.migrated && include.target.find("../") != std::string::npos) {
+                continue;  // the old code's own paths
+            }
             if (include.target.find("../") != std::string::npos || include.target.find("..\\") != std::string::npos) {
                 report.Add(3, SourcePath(component, source), include.line,
                            "includes '" + include.target + "' by a relative path out of its folder");
                 continue;
             }
+            auto hidden = privateOwners.find(include.target);
+            if (manifest.linked && hidden != privateOwners.end() && owners.count(include.target) == 0) {
+                report.Add(3, SourcePath(component, source), include.line,
+                           "includes " + include.target + ", a private file of " + hidden->second);
+                continue;
+            }
             auto owner = owners.find(include.target);
             if (owner == owners.end() || owner->second == own) {
                 continue;
+            }
+            if (manifest.IsInternal() && source.IsTest()) {
+                // The parts' tests are one program, cb_tests: they may use any part that is not above their own.
+                const ComponentModel* used = model.FindByBinary(owner->second);
+                if (used != nullptr && LayerRank(used->manifest.layer) <= LayerRank(manifest.layer)) {
+                    continue;
+                }
             }
             const auto& allowed = manifest.dependencies;
             if (std::find(allowed.begin(), allowed.end(), owner->second) == allowed.end()) {
@@ -195,10 +237,11 @@ void CheckPlatformCode(const ComponentModel& component, Report& report) {
 
 void CheckDependencies(const SystemModel& model, Report& report) {
     std::map<std::string, std::string> owners = PublicHeaderOwners(model, report);
+    std::map<std::string, std::string> privateOwners = PrivateFileOwners(model);
     for (const ComponentModel& component : model.components) {
         if (component.manifestValid) {
             CheckDeclaredDependencies(model, component, report);
-            CheckIncludes(component, owners, report);
+            CheckIncludes(model, component, owners, privateOwners, report);
         }
         CheckHasTests(component, report);
         CheckPlatformCode(component, report);

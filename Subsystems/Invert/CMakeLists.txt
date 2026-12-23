@@ -1,3 +1,2 @@
-# Invert: migrated from src/invert; its target (cb_invert) is made by
-# Migration/Build.cmake until it meets the rules (docs/MIGRATION.md).
+# Invert: a library of the program; Migration/Build.cmake builds it (cb_invert).
 cb_component()

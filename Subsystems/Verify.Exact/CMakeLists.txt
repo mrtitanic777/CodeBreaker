@@ -1,3 +1,2 @@
-# Verify.Exact: migrated from src/exact; its target (cb_exact) is made by
-# Migration/Build.cmake until it meets the rules (docs/MIGRATION.md).
+# Verify.Exact: a library of the program; Migration/Build.cmake builds it (cb_exact).
 cb_component()

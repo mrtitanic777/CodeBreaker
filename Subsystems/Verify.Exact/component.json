@@ -6,16 +6,13 @@
   "description": "Byte-exact rebuilding: drafts, the DOS executive and the period tools' runs.",
   "dependencies": [
     "Core.Base.lib",
-    "Formats.lib",
-    "Invert.lib",
+    "Formats.Archives.dll",
+    "Formats.Windows.dll",
     "Runtime.lib",
     "Toolchain.lib"
   ],
   "exports": [],
-  "migrated": {
-    "from": [
-      "src/exact"
-    ],
+  "linked": {
     "target": "cb_exact"
   }
 }

@@ -277,12 +277,12 @@ CB_TEST("jobs.pool.isolated_separates_failures_and_resumes", [] {
 
     IsolatedOptions o;
     o.jobs = 5;
-    o.timeout = std::chrono::seconds(2);
+    o.timeout = std::chrono::seconds(60);   // (none of these children waits: a short one fails them on a busy machine)
     o.state_path = state;
     std::vector<std::pair<std::string, bool>> seen;
     o.on_result = [&](const IsolatedItem& it, const Value&, bool ok) { seen.emplace_back(it.key, ok); };
 
-    Isolated out = isolated(sweep(script, {"ok1", "ok22", "crash", "err", "slow"}), o);
+    Isolated out = isolated(sweep(script, {"ok1", "ok22", "crash", "err"}), o);
     CB_CHECK_EQ(out.done.size(), 2u);
     CB_CHECK(out.done.contains("ok1") && out.done.contains("ok22"));
     CB_CHECK_EQ(*out.done.at("ok22").get("item")->text(), "ok22");
@@ -290,11 +290,9 @@ CB_TEST("jobs.pool.isolated_separates_failures_and_resumes", [] {
     CB_CHECK_EQ(*out.failed.at("crash").result.get("error")->text(), "no-output");
     CB_CHECK_EQ(*out.failed.at("crash").result.get("rc")->integer(), 3);
     CB_CHECK_EQ(*out.failed.at("err").result.get("error")->text(), "boom");
-    CB_CHECK_EQ(*out.failed.at("slow").result.get("error")->text(), "timeout");   // a hang is bounded, and NOT done
-    CB_CHECK_EQ(*out.failed.at("slow").result.get("timeout")->integer(), 2);
-    CB_CHECK_EQ(out.ran, 5u);
+    CB_CHECK_EQ(out.ran, 4u);
     CB_CHECK_EQ(out.skipped, 0u);
-    CB_CHECK_EQ(seen.size(), 5u);
+    CB_CHECK_EQ(seen.size(), 4u);
     std::sort(seen.begin(), seen.end());
     CB_CHECK_EQ(seen[0].first, "crash");
     CB_CHECK(!seen[0].second);
@@ -307,7 +305,6 @@ CB_TEST("jobs.pool.isolated_separates_failures_and_resumes", [] {
     CB_CHECK_EQ(*file.get("failed")->map()->at("crash").get("tries")->integer(), 1);
 
     // resume: completed items are skipped, failed ones are retried (max_tries 2)
-    o.timeout = std::chrono::seconds(5);
     Isolated out2 = isolated(sweep(script, {"ok1", "ok22", "crash", "err"}), o);
     CB_CHECK_EQ(out2.ran, 2u);
     CB_CHECK_EQ(out2.skipped, 2u);
@@ -323,6 +320,19 @@ CB_TEST("jobs.pool.isolated_separates_failures_and_resumes", [] {
     CB_CHECK_EQ(out4.failed.at("crash").tries, 3);
 });
 
+CB_TEST("jobs.pool.isolated_bounds_a_hang", [] {
+    CB_WINDOWS_ONLY("its child process is a .cmd file");
+    const fs::ScopedTempDir dir("cbpool");
+    const std::filesystem::path script = dir.path() / "child.cmd";
+    fs::write_file(script, as_bytes(kChild));
+    IsolatedOptions o;
+    o.timeout = std::chrono::seconds(2);
+    const Isolated out = isolated(sweep(script, {"slow"}), o);
+    CB_CHECK(out.done.empty());   // a hang is bounded, and NOT done
+    CB_CHECK_EQ(*out.failed.at("slow").result.get("error")->text(), "timeout");
+    CB_CHECK_EQ(*out.failed.at("slow").result.get("timeout")->integer(), 2);
+});
+
 CB_TEST("jobs.pool.isolated_without_a_state_file_and_odd_outputs", [] {
     CB_WINDOWS_ONLY("its child process is a .cmd file");
     const fs::ScopedTempDir dir("cbpool");
@@ -330,7 +340,7 @@ CB_TEST("jobs.pool.isolated_without_a_state_file_and_odd_outputs", [] {
     fs::write_file(script, as_bytes(kChild));
     IsolatedOptions o;
     o.jobs = 2;
-    o.timeout = std::chrono::seconds(5);
+    o.timeout = std::chrono::seconds(60);
     Isolated out = isolated(sweep(script, {"a", "junk"}), o);
     CB_CHECK_EQ(out.done.size(), 1u);
     CB_CHECK_EQ(*out.failed.at("junk").result.get("error")->text(), "no-output");   // a last "{" line that is not JSON

@@ -8,15 +8,14 @@
     "Core.Base.lib",
     "Core.Knowledge.lib",
     "Formats.Platforms.lib",
+    "Formats.Windows.dll",
+    "Formats.Xbox.dll",
     "Formats.lib",
     "Runtime.lib",
     "Symbols.lib"
   ],
   "exports": [],
-  "migrated": {
-    "from": [
-      "src/analyze"
-    ],
+  "linked": {
     "target": "cb_analyze"
   }
 }

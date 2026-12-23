@@ -90,9 +90,7 @@
       "layer": "platform",
       "kind": "lib",
       "description": "The C++ helpers every component uses: files, errors, text, bytes, JSON, logging, the environment, processes, sockets, crypto and the test framework.",
-      "dependencies": [
-        "Decompiler.lib"
-      ],
+      "dependencies": [],
       "usedBy": [
         "Core.Base.lib",
         "Core.Jobs.lib",
@@ -139,12 +137,12 @@
         "CodeBreaker.App.exe"
       ],
       "exports": [],
-      "migrated": {
-        "from": [
-          "src/core"
-        ]
-      },
-      "files": 107
+      "linked": true,
+      "files": 107,
+      "lines": 16498,
+      "publicHeaderLines": 4159,
+      "largestFile": "src/regex.cpp",
+      "largestFileLines": 1136
     },
     {
       "binary": "Core.dll",
@@ -294,30 +292,17 @@
         "Core.Knowledge.lib",
         "Core.Store.lib",
         "Formats.lib",
-        "Formats.Archives.dll",
-        "Formats.Consoles.dll",
-        "Formats.Media.dll",
         "Formats.Platforms.lib",
-        "Formats.Windows.dll",
-        "Formats.Xbox.dll",
         "Analysis.lib",
         "Build.lib",
         "Compare.lib",
         "Decompiler.lib",
-        "Decompiler.Arm.lib",
-        "Decompiler.Mips.lib",
-        "Decompiler.PowerPC.lib",
-        "Decompiler.Retro.lib",
         "Emulator.lib",
         "Engine.lib",
         "Invert.lib",
         "Java.lib",
         "Language.lib",
         "Language.CSharp.lib",
-        "Language.Go.lib",
-        "Language.Java.lib",
-        "Language.Python.lib",
-        "Language.Rust.lib",
         "Port.lib",
         "Recompile.lib",
         "Source.lib",
@@ -332,12 +317,12 @@
         "CodeBreaker.App.exe"
       ],
       "exports": [],
-      "migrated": {
-        "from": [
-          "src/base"
-        ]
-      },
-      "files": 47
+      "linked": true,
+      "files": 47,
+      "lines": 7070,
+      "publicHeaderLines": 1391,
+      "largestFile": "src/cache.cpp",
+      "largestFileLines": 948
     },
     {
       "binary": "Core.Jobs.lib",
@@ -357,12 +342,12 @@
         "CodeBreaker.App.exe"
       ],
       "exports": [],
-      "migrated": {
-        "from": [
-          "src/jobs"
-        ]
-      },
-      "files": 7
+      "linked": true,
+      "files": 7,
+      "lines": 1474,
+      "publicHeaderLines": 463,
+      "largestFile": "tests/pool_test.cpp",
+      "largestFileLines": 361
     },
     {
       "binary": "Core.Knowledge.lib",
@@ -378,17 +363,9 @@
         "Core.Jobs.lib",
         "Core.Store.lib",
         "Formats.lib",
-        "Formats.Archives.dll",
         "Formats.Consoles.dll",
-        "Formats.Media.dll",
-        "Formats.Windows.dll",
-        "Formats.Xbox.dll",
         "Analysis.lib",
         "Decompiler.lib",
-        "Decompiler.Arm.lib",
-        "Decompiler.Mips.lib",
-        "Decompiler.PowerPC.lib",
-        "Decompiler.Retro.lib",
         "Emulator.lib",
         "Engine.lib",
         "Source.lib",
@@ -398,12 +375,12 @@
         "CodeBreaker.App.exe"
       ],
       "exports": [],
-      "migrated": {
-        "from": [
-          "src/knowledge"
-        ]
-      },
-      "files": 24
+      "linked": true,
+      "files": 24,
+      "lines": 4591,
+      "publicHeaderLines": 965,
+      "largestFile": "src/store.cpp",
+      "largestFileLines": 673
     },
     {
       "binary": "Core.Store.lib",
@@ -412,38 +389,28 @@
       "kind": "lib",
       "description": "The function store: bodies, verdicts and versions of every function CodeBreaker has read.",
       "dependencies": [
-        "Compare.lib",
         "Core.Base.lib",
         "Core.Knowledge.lib",
-        "Formats.lib",
         "Runtime.lib"
       ],
       "usedBy": [
-        "Build.lib",
         "Compare.lib",
-        "Decompiler.lib",
-        "Decompiler.Arm.lib",
-        "Decompiler.Mips.lib",
-        "Decompiler.PowerPC.lib",
-        "Decompiler.Retro.lib",
         "Engine.lib",
         "Port.lib",
-        "Recompile.lib",
         "Source.lib",
         "Symbols.Naming.lib",
         "Verify.lib",
         "Verify.Coverage.lib",
-        "Xna.lib",
         "CodeBreaker.Sdk.lib",
         "CodeBreaker.App.exe"
       ],
       "exports": [],
-      "migrated": {
-        "from": [
-          "src/store"
-        ]
-      },
-      "files": 17
+      "linked": true,
+      "files": 17,
+      "lines": 2754,
+      "publicHeaderLines": 725,
+      "largestFile": "src/function_store.cpp",
+      "largestFileLines": 732
     },
     {
       "binary": "Formats.lib",
@@ -454,12 +421,13 @@
       "dependencies": [
         "Core.Base.lib",
         "Core.Knowledge.lib",
-        "Decompiler.lib",
-        "Runtime.lib",
-        "Source.lib"
+        "Formats.Archives.dll",
+        "Formats.Consoles.dll",
+        "Formats.Windows.dll",
+        "Formats.Xbox.dll",
+        "Runtime.lib"
       ],
       "usedBy": [
-        "Core.Store.lib",
         "Formats.Archives.dll",
         "Formats.Consoles.dll",
         "Formats.Media.dll",
@@ -470,24 +438,13 @@
         "Build.lib",
         "Compare.lib",
         "Decompiler.lib",
-        "Decompiler.Arm.lib",
-        "Decompiler.Mips.lib",
-        "Decompiler.PowerPC.lib",
-        "Decompiler.Retro.lib",
-        "DotNet.lib",
-        "Emulator.lib",
         "Engine.lib",
         "Invert.lib",
-        "Java.lib",
         "Recompile.lib",
         "Source.lib",
         "Symbols.lib",
         "Symbols.Naming.lib",
-        "Toolchain.lib",
-        "Verify.lib",
         "Verify.Coverage.lib",
-        "Verify.Exact.lib",
-        "Xna.lib",
         "CodeBreaker.Sdk.lib",
         "CodeBreaker.App.exe"
       ],
@@ -509,11 +466,22 @@
         "Core.dll",
         "Platform.dll",
         "Formats.lib",
-        "Runtime.lib",
-        "Core.Base.lib",
-        "Core.Knowledge.lib"
+        "Runtime.lib"
       ],
-      "usedBy": [],
+      "usedBy": [
+        "Formats.lib",
+        "Formats.Consoles.dll",
+        "Formats.Media.dll",
+        "Formats.Xbox.dll",
+        "DotNet.lib",
+        "Engine.lib",
+        "Java.lib",
+        "Source.lib",
+        "Verify.lib",
+        "Verify.Exact.lib",
+        "Xna.lib",
+        "CodeBreaker.App.exe"
+      ],
       "exports": [
         {
           "name": "CbFormatsArchives_DriverEntry",
@@ -536,12 +504,20 @@
       "dependencies": [
         "Core.dll",
         "Platform.dll",
+        "Core.Knowledge.lib",
+        "Formats.Archives.dll",
+        "Formats.Xbox.dll",
         "Formats.lib",
-        "Runtime.lib",
-        "Core.Base.lib",
-        "Core.Knowledge.lib"
+        "Runtime.lib"
       ],
-      "usedBy": [],
+      "usedBy": [
+        "Formats.lib",
+        "Formats.Xbox.dll",
+        "Decompiler.lib",
+        "Emulator.lib",
+        "Engine.lib",
+        "Source.lib"
+      ],
       "exports": [
         {
           "name": "CbFormatsConsoles_DriverEntry",
@@ -564,12 +540,23 @@
       "dependencies": [
         "Core.dll",
         "Platform.dll",
+        "Formats.Archives.dll",
+        "Formats.Windows.dll",
+        "Formats.Xbox.dll",
         "Formats.lib",
-        "Runtime.lib",
-        "Core.Base.lib",
-        "Core.Knowledge.lib"
+        "Runtime.lib"
       ],
-      "usedBy": [],
+      "usedBy": [
+        "Formats.Xbox.dll",
+        "Build.lib",
+        "Java.lib",
+        "Recompile.lib",
+        "Source.lib",
+        "Verify.lib",
+        "Verify.Coverage.lib",
+        "Xna.lib",
+        "CodeBreaker.App.exe"
+      ],
       "exports": [
         {
           "name": "CbFormatsMedia_DriverEntry",
@@ -591,19 +578,16 @@
       "description": "What CodeBreaker knows of each target machine (Win16, VxD, consoles), beside the formats that carry it.",
       "dependencies": [
         "Core.Base.lib",
+        "Formats.Windows.dll",
+        "Formats.Xbox.dll",
         "Formats.lib",
-        "Runtime.lib",
-        "Source.lib"
+        "Runtime.lib"
       ],
       "usedBy": [
         "Analysis.lib",
         "Build.lib",
         "Compare.lib",
         "Decompiler.lib",
-        "Decompiler.Arm.lib",
-        "Decompiler.Mips.lib",
-        "Decompiler.PowerPC.lib",
-        "Decompiler.Retro.lib",
         "Emulator.lib",
         "Engine.lib",
         "Invert.lib",
@@ -613,15 +597,16 @@
         "Symbols.Naming.lib",
         "Verify.lib",
         "Verify.Coverage.lib",
+        "Xna.lib",
         "CodeBreaker.App.exe"
       ],
       "exports": [],
-      "migrated": {
-        "from": [
-          "src/platforms"
-        ]
-      },
-      "files": 47
+      "linked": true,
+      "files": 47,
+      "lines": 3341,
+      "publicHeaderLines": 600,
+      "largestFile": "tests/package_test.cpp",
+      "largestFileLines": 395
     },
     {
       "binary": "Formats.Windows.dll",
@@ -633,11 +618,33 @@
         "Core.dll",
         "Platform.dll",
         "Formats.lib",
-        "Runtime.lib",
-        "Core.Base.lib",
-        "Core.Knowledge.lib"
+        "Runtime.lib"
       ],
-      "usedBy": [],
+      "usedBy": [
+        "Formats.lib",
+        "Formats.Media.dll",
+        "Formats.Platforms.lib",
+        "Formats.Xbox.dll",
+        "Analysis.lib",
+        "Build.lib",
+        "Compare.lib",
+        "Decompiler.lib",
+        "DotNet.lib",
+        "Emulator.lib",
+        "Engine.lib",
+        "Invert.lib",
+        "Java.lib",
+        "Source.lib",
+        "Symbols.lib",
+        "Symbols.Naming.lib",
+        "Toolchain.lib",
+        "Verify.lib",
+        "Verify.Coverage.lib",
+        "Verify.Exact.lib",
+        "Xna.lib",
+        "CodeBreaker.Sdk.lib",
+        "CodeBreaker.App.exe"
+      ],
       "exports": [
         {
           "name": "CbFormatsWindows_DriverEntry",
@@ -660,12 +667,30 @@
       "dependencies": [
         "Core.dll",
         "Platform.dll",
+        "Formats.Archives.dll",
+        "Formats.Consoles.dll",
+        "Formats.Media.dll",
+        "Formats.Windows.dll",
         "Formats.lib",
-        "Runtime.lib",
-        "Core.Base.lib",
-        "Core.Knowledge.lib"
+        "Runtime.lib"
       ],
-      "usedBy": [],
+      "usedBy": [
+        "Formats.lib",
+        "Formats.Consoles.dll",
+        "Formats.Media.dll",
+        "Formats.Platforms.lib",
+        "Analysis.lib",
+        "Decompiler.lib",
+        "Decompiler.PowerPC.lib",
+        "Engine.lib",
+        "Java.lib",
+        "Recompile.lib",
+        "Source.lib",
+        "Symbols.lib",
+        "Symbols.Naming.lib",
+        "Xna.lib",
+        "CodeBreaker.App.exe"
+      ],
       "exports": [
         {
           "name": "CbFormatsXbox_DriverEntry",
@@ -689,6 +714,8 @@
         "Core.Base.lib",
         "Core.Knowledge.lib",
         "Formats.Platforms.lib",
+        "Formats.Windows.dll",
+        "Formats.Xbox.dll",
         "Formats.lib",
         "Runtime.lib",
         "Symbols.lib"
@@ -696,22 +723,18 @@
       "usedBy": [
         "Compare.lib",
         "Decompiler.lib",
-        "Decompiler.Arm.lib",
-        "Decompiler.Mips.lib",
-        "Decompiler.PowerPC.lib",
-        "Decompiler.Retro.lib",
         "Engine.lib",
         "Source.lib",
         "Symbols.Naming.lib",
         "CodeBreaker.App.exe"
       ],
       "exports": [],
-      "migrated": {
-        "from": [
-          "src/analyze"
-        ]
-      },
-      "files": 43
+      "linked": true,
+      "files": 43,
+      "lines": 13428,
+      "publicHeaderLines": 2278,
+      "largestFile": "src/conventions.cpp",
+      "largestFileLines": 992
     },
     {
       "binary": "Build.lib",
@@ -721,20 +744,18 @@
       "description": "Building programs again from source: the assemblers, the x86 compiler and linker, and disc and boot images.",
       "dependencies": [
         "Core.Base.lib",
-        "Core.Store.lib",
         "Decompiler.lib",
+        "Formats.Media.dll",
         "Formats.Platforms.lib",
+        "Formats.Windows.dll",
         "Formats.lib",
-        "Language.lib",
+        "Language.L2.lib",
         "Runtime.lib",
-        "Symbols.lib",
         "Toolchain.lib",
         "Verify.Exact.lib"
       ],
       "usedBy": [
         "Engine.lib",
-        "Source.lib",
-        "Symbols.Naming.lib",
         "Verify.lib",
         "CodeBreaker.App.exe"
       ],
@@ -744,7 +765,7 @@
           "src/build"
         ]
       },
-      "files": 1347
+      "files": 1348
     },
     {
       "binary": "Compare.lib",
@@ -759,23 +780,22 @@
         "Core.Store.lib",
         "Decompiler.lib",
         "Formats.Platforms.lib",
+        "Formats.Windows.dll",
         "Formats.lib",
         "Runtime.lib",
         "Symbols.lib"
       ],
       "usedBy": [
-        "Core.Store.lib",
         "Source.lib",
-        "Symbols.lib",
         "CodeBreaker.App.exe"
       ],
       "exports": [],
-      "migrated": {
-        "from": [
-          "src/compare"
-        ]
-      },
-      "files": 9
+      "linked": true,
+      "files": 10,
+      "lines": 3040,
+      "publicHeaderLines": 621,
+      "largestFile": "src/versions.cpp",
+      "largestFileLines": 925
     },
     {
       "binary": "Decompiler.lib",
@@ -787,17 +807,19 @@
         "Analysis.lib",
         "Core.Base.lib",
         "Core.Knowledge.lib",
-        "Core.Store.lib",
+        "Decompiler.PowerPC.lib",
+        "Decompiler.Retro.lib",
+        "Formats.Consoles.dll",
         "Formats.Platforms.lib",
+        "Formats.Windows.dll",
+        "Formats.Xbox.dll",
         "Formats.lib",
-        "Language.lib",
+        "Language.L2.lib",
         "Runtime.lib",
         "Symbols.lib",
         "Toolchain.lib"
       ],
       "usedBy": [
-        "Runtime.lib",
-        "Formats.lib",
         "Build.lib",
         "Compare.lib",
         "Emulator.lib",
@@ -807,9 +829,9 @@
         "Source.lib",
         "Symbols.Naming.lib",
         "Verify.lib",
-        "Xna.lib",
         "CodeBreaker.Sdk.lib",
-        "CodeBreaker.App.exe"
+        "CodeBreaker.App.exe",
+        "Scripts.exe"
       ],
       "exports": [],
       "migrated": {
@@ -817,7 +839,7 @@
           "src/decompile"
         ]
       },
-      "files": 118
+      "files": 115
     },
     {
       "binary": "Decompiler.Arm.lib",
@@ -826,25 +848,20 @@
       "kind": "lib",
       "description": "The ARM processors: AArch64 with its SIMD, ARM and Thumb with Thumb-2 and NEON, and the extensions.",
       "dependencies": [
-        "Analysis.lib",
-        "Core.Base.lib",
-        "Core.Knowledge.lib",
-        "Core.Store.lib",
-        "Formats.Platforms.lib",
-        "Formats.lib",
-        "Language.lib",
         "Runtime.lib",
-        "Symbols.lib",
         "Toolchain.lib"
       ],
-      "usedBy": [],
+      "usedBy": [
+        "Emulator.lib",
+        "Source.lib"
+      ],
       "exports": [],
-      "migrated": {
-        "from": [
-          "src/decompile"
-        ]
-      },
-      "files": 18
+      "linked": true,
+      "files": 18,
+      "lines": 8022,
+      "publicHeaderLines": 515,
+      "largestFile": "src/arm.cpp",
+      "largestFileLines": 2025
     },
     {
       "binary": "Decompiler.Mips.lib",
@@ -853,25 +870,20 @@
       "kind": "lib",
       "description": "The MIPS processors: R3000 to R4300, the PS2's Emotion Engine, the PSP's Allegrex and the N64's RSP.",
       "dependencies": [
-        "Analysis.lib",
-        "Core.Base.lib",
-        "Core.Knowledge.lib",
-        "Core.Store.lib",
-        "Formats.Platforms.lib",
-        "Formats.lib",
-        "Language.lib",
         "Runtime.lib",
-        "Symbols.lib",
         "Toolchain.lib"
       ],
-      "usedBy": [],
+      "usedBy": [
+        "Emulator.lib",
+        "Source.lib"
+      ],
       "exports": [],
-      "migrated": {
-        "from": [
-          "src/decompile"
-        ]
-      },
-      "files": 11
+      "linked": true,
+      "files": 11,
+      "lines": 2955,
+      "publicHeaderLines": 249,
+      "largestFile": "src/mips.cpp",
+      "largestFileLines": 967
     },
     {
       "binary": "Decompiler.PowerPC.lib",
@@ -880,25 +892,25 @@
       "kind": "lib",
       "description": "PowerPC with the Xbox 360's VMX128, and the Xbox 360's GPU programs (Xenos shaders, effects) as HLSL.",
       "dependencies": [
-        "Analysis.lib",
-        "Core.Base.lib",
-        "Core.Knowledge.lib",
-        "Core.Store.lib",
-        "Formats.Platforms.lib",
-        "Formats.lib",
-        "Language.lib",
+        "Formats.Xbox.dll",
         "Runtime.lib",
-        "Symbols.lib",
         "Toolchain.lib"
       ],
-      "usedBy": [],
+      "usedBy": [
+        "Decompiler.lib",
+        "Engine.lib",
+        "Recompile.lib",
+        "Source.lib",
+        "Xna.lib",
+        "CodeBreaker.App.exe"
+      ],
       "exports": [],
-      "migrated": {
-        "from": [
-          "src/decompile"
-        ]
-      },
-      "files": 12
+      "linked": true,
+      "files": 12,
+      "lines": 4128,
+      "publicHeaderLines": 359,
+      "largestFile": "src/xenos_hlsl.cpp",
+      "largestFileLines": 1190
     },
     {
       "binary": "Decompiler.Retro.lib",
@@ -907,25 +919,22 @@
       "kind": "lib",
       "description": "The 8- and 16-bit processors of consoles and home computers: 6502, 65816, HuC6280, Z80, SM83, 6809, 68000, CP1610, F8, 8048, SH-2/SH-4, V810, TLCS-900.",
       "dependencies": [
-        "Analysis.lib",
-        "Core.Base.lib",
-        "Core.Knowledge.lib",
-        "Core.Store.lib",
-        "Formats.Platforms.lib",
-        "Formats.lib",
-        "Language.lib",
         "Runtime.lib",
-        "Symbols.lib",
         "Toolchain.lib"
       ],
-      "usedBy": [],
+      "usedBy": [
+        "Decompiler.lib",
+        "Emulator.lib",
+        "Engine.lib",
+        "Source.lib"
+      ],
       "exports": [],
-      "migrated": {
-        "from": [
-          "src/decompile"
-        ]
-      },
-      "files": 40
+      "linked": true,
+      "files": 40,
+      "lines": 9324,
+      "publicHeaderLines": 1271,
+      "largestFile": "src/m68k.cpp",
+      "largestFileLines": 1094
     },
     {
       "binary": "DotNet.lib",
@@ -934,17 +943,16 @@
       "kind": "lib",
       "description": "The .NET metadata reader and the decompiler ported from ILSpy.",
       "dependencies": [
-        "Formats.lib",
-        "Language.lib",
+        "Formats.Archives.dll",
+        "Formats.Windows.dll",
+        "Java.lib",
+        "Language.CSharp.lib",
+        "Language.Java.lib",
+        "Language.L2.lib",
         "Runtime.lib"
       ],
       "usedBy": [
-        "Language.lib",
-        "Language.CSharp.lib",
-        "Language.Go.lib",
-        "Language.Java.lib",
-        "Language.Python.lib",
-        "Language.Rust.lib",
+        "Verify.lib",
         "Xna.lib"
       ],
       "exports": [],
@@ -964,14 +972,15 @@
       "dependencies": [
         "Core.Base.lib",
         "Core.Knowledge.lib",
+        "Decompiler.Arm.lib",
+        "Decompiler.Mips.lib",
+        "Decompiler.Retro.lib",
         "Decompiler.lib",
-        "Engine.lib",
+        "Formats.Consoles.dll",
         "Formats.Platforms.lib",
-        "Formats.lib",
+        "Formats.Windows.dll",
         "Runtime.lib",
-        "Source.lib",
-        "Symbols.lib",
-        "Verify.lib"
+        "Symbols.lib"
       ],
       "usedBy": [
         "Engine.lib",
@@ -979,12 +988,12 @@
         "Verify.lib"
       ],
       "exports": [],
-      "migrated": {
-        "from": [
-          "src/emulate"
-        ]
-      },
-      "files": 236
+      "linked": true,
+      "files": 236,
+      "lines": 63607,
+      "publicHeaderLines": 8179,
+      "largestFile": "src/windows16.cpp",
+      "largestFileLines": 1760
     },
     {
       "binary": "Engine.lib",
@@ -999,12 +1008,18 @@
         "Core.Jobs.lib",
         "Core.Knowledge.lib",
         "Core.Store.lib",
+        "Decompiler.PowerPC.lib",
+        "Decompiler.Retro.lib",
         "Decompiler.lib",
         "Emulator.lib",
+        "Formats.Archives.dll",
+        "Formats.Consoles.dll",
         "Formats.Platforms.lib",
+        "Formats.Windows.dll",
+        "Formats.Xbox.dll",
         "Formats.lib",
         "Java.lib",
-        "Language.lib",
+        "Language.L2.lib",
         "Runtime.lib",
         "Source.lib",
         "Symbols.Naming.lib",
@@ -1014,9 +1029,6 @@
         "Verify.lib"
       ],
       "usedBy": [
-        "Emulator.lib",
-        "Source.lib",
-        "Symbols.Naming.lib",
         "CodeBreaker.Sdk.lib",
         "CodeBreaker.App.exe"
       ],
@@ -1038,6 +1050,7 @@
         "Core.Base.lib",
         "Decompiler.lib",
         "Formats.Platforms.lib",
+        "Formats.Windows.dll",
         "Formats.lib",
         "Runtime.lib",
         "Symbols.lib",
@@ -1045,16 +1058,15 @@
         "Verify.Exact.lib"
       ],
       "usedBy": [
-        "Verify.Exact.lib",
         "CodeBreaker.App.exe"
       ],
       "exports": [],
-      "migrated": {
-        "from": [
-          "src/invert"
-        ]
-      },
-      "files": 61
+      "linked": true,
+      "files": 61,
+      "lines": 18793,
+      "publicHeaderLines": 3275,
+      "largestFile": "src/msc6.cpp",
+      "largestFileLines": 1852
     },
     {
       "binary": "Java.lib",
@@ -1064,18 +1076,18 @@
       "description": "Class files and jars, bytecode to L2, Fernflower and the Minecraft ports.",
       "dependencies": [
         "Core.Base.lib",
-        "Formats.lib",
+        "Formats.Archives.dll",
+        "Formats.Media.dll",
+        "Formats.Windows.dll",
+        "Formats.Xbox.dll",
+        "Language.Java.lib",
+        "Language.L2.lib",
         "Language.lib",
         "Runtime.lib"
       ],
       "usedBy": [
+        "DotNet.lib",
         "Engine.lib",
-        "Language.lib",
-        "Language.CSharp.lib",
-        "Language.Go.lib",
-        "Language.Java.lib",
-        "Language.Python.lib",
-        "Language.Rust.lib",
         "Verify.lib",
         "Xna.lib",
         "CodeBreaker.App.exe"
@@ -1096,21 +1108,17 @@
       "description": "L2 and the translator: front ends, the typed tree and every language back end (to be split into Language.L2 and one subsystem per language).",
       "dependencies": [
         "Core.Base.lib",
-        "DotNet.lib",
-        "Java.lib",
-        "Runtime.lib",
-        "Verify.lib"
+        "Language.CSharp.lib",
+        "Language.Java.lib",
+        "Language.L2.lib",
+        "Runtime.lib"
       ],
       "usedBy": [
-        "Build.lib",
-        "Decompiler.lib",
-        "Decompiler.Arm.lib",
-        "Decompiler.Mips.lib",
-        "Decompiler.PowerPC.lib",
-        "Decompiler.Retro.lib",
-        "DotNet.lib",
-        "Engine.lib",
         "Java.lib",
+        "Language.CSharp.lib",
+        "Language.Go.lib",
+        "Language.Python.lib",
+        "Language.Rust.lib",
         "Port.lib",
         "Source.lib",
         "Verify.lib",
@@ -1133,19 +1141,27 @@
       "description": "C#: the C# front end, C# to C++17, the C# rules and the .NET judge and packaging.",
       "dependencies": [
         "Core.Base.lib",
-        "DotNet.lib",
-        "Java.lib",
-        "Runtime.lib",
-        "Verify.lib"
+        "Language.L2.lib",
+        "Language.lib",
+        "Runtime.lib"
       ],
-      "usedBy": [],
+      "usedBy": [
+        "DotNet.lib",
+        "Language.lib",
+        "Language.Go.lib",
+        "Language.Java.lib",
+        "Language.Python.lib",
+        "Language.Rust.lib",
+        "Verify.lib",
+        "CodeBreaker.App.exe"
+      ],
       "exports": [],
-      "migrated": {
-        "from": [
-          "src/translate"
-        ]
-      },
-      "files": 25
+      "linked": true,
+      "files": 25,
+      "lines": 9011,
+      "publicHeaderLines": 785,
+      "largestFile": "src/frontends/csharp/lower.cpp",
+      "largestFileLines": 2237
     },
     {
       "binary": "Language.Go.lib",
@@ -1154,20 +1170,22 @@
       "kind": "lib",
       "description": "Go: the back end that writes Go from L2, from C and from Java.",
       "dependencies": [
-        "Core.Base.lib",
-        "DotNet.lib",
-        "Java.lib",
-        "Runtime.lib",
+        "Language.CSharp.lib",
+        "Language.Java.lib",
+        "Language.L2.lib",
+        "Language.lib",
+        "Runtime.lib"
+      ],
+      "usedBy": [
         "Verify.lib"
       ],
-      "usedBy": [],
       "exports": [],
-      "migrated": {
-        "from": [
-          "src/translate"
-        ]
-      },
-      "files": 18
+      "linked": true,
+      "files": 18,
+      "lines": 4948,
+      "publicHeaderLines": 652,
+      "largestFile": "src/backends/go_java_expr.cpp",
+      "largestFileLines": 1206
     },
     {
       "binary": "Language.Java.lib",
@@ -1176,20 +1194,25 @@
       "kind": "lib",
       "description": "Java: the Java front end and JAR reader, the Java back end with its object model and libc, the API map, and the judges.",
       "dependencies": [
-        "Core.Base.lib",
+        "Language.CSharp.lib",
+        "Language.L2.lib",
+        "Runtime.lib"
+      ],
+      "usedBy": [
         "DotNet.lib",
         "Java.lib",
-        "Runtime.lib",
+        "Language.lib",
+        "Language.Go.lib",
+        "Language.Rust.lib",
         "Verify.lib"
       ],
-      "usedBy": [],
       "exports": [],
-      "migrated": {
-        "from": [
-          "src/translate"
-        ]
-      },
-      "files": 30
+      "linked": true,
+      "files": 30,
+      "lines": 11262,
+      "publicHeaderLines": 1347,
+      "largestFile": "src/backends/java_fn.cpp",
+      "largestFileLines": 1460
     },
     {
       "binary": "Language.L2.lib",
@@ -1200,7 +1223,22 @@
       "dependencies": [
         "Runtime.lib"
       ],
-      "usedBy": [],
+      "usedBy": [
+        "Build.lib",
+        "Decompiler.lib",
+        "DotNet.lib",
+        "Engine.lib",
+        "Java.lib",
+        "Language.lib",
+        "Language.CSharp.lib",
+        "Language.Go.lib",
+        "Language.Java.lib",
+        "Language.Python.lib",
+        "Language.Rust.lib",
+        "Source.lib",
+        "Verify.lib",
+        "CodeBreaker.Sdk.lib"
+      ],
       "exports": [],
       "migrated": {
         "from": [
@@ -1216,13 +1254,15 @@
       "kind": "lib",
       "description": "Python: the Python front end (inference and lowering to L2) and its rules.",
       "dependencies": [
-        "Core.Base.lib",
-        "DotNet.lib",
-        "Java.lib",
-        "Runtime.lib",
-        "Verify.lib"
+        "Language.CSharp.lib",
+        "Language.L2.lib",
+        "Language.lib",
+        "Runtime.lib"
       ],
-      "usedBy": [],
+      "usedBy": [
+        "Verify.lib",
+        "CodeBreaker.App.exe"
+      ],
       "exports": [],
       "migrated": {
         "from": [
@@ -1238,20 +1278,22 @@
       "kind": "lib",
       "description": "Rust: the back end that writes Rust from L2, from C and from Java.",
       "dependencies": [
-        "Core.Base.lib",
-        "DotNet.lib",
-        "Java.lib",
-        "Runtime.lib",
+        "Language.CSharp.lib",
+        "Language.Java.lib",
+        "Language.L2.lib",
+        "Language.lib",
+        "Runtime.lib"
+      ],
+      "usedBy": [
         "Verify.lib"
       ],
-      "usedBy": [],
       "exports": [],
-      "migrated": {
-        "from": [
-          "src/translate"
-        ]
-      },
-      "files": 18
+      "linked": true,
+      "files": 18,
+      "lines": 4811,
+      "publicHeaderLines": 633,
+      "largestFile": "src/backends/rust_java_stmt.cpp",
+      "largestFileLines": 742
     },
     {
       "binary": "Port.lib",
@@ -1268,12 +1310,12 @@
       ],
       "usedBy": [],
       "exports": [],
-      "migrated": {
-        "from": [
-          "src/port"
-        ]
-      },
-      "files": 754
+      "linked": true,
+      "files": 754,
+      "lines": 44540,
+      "publicHeaderLines": 4180,
+      "largestFile": "src/mend.cpp",
+      "largestFileLines": 1617
     },
     {
       "binary": "Recompile.lib",
@@ -1283,17 +1325,16 @@
       "description": "Static recompilation: the Xbox 360 recompiler and its title projects.",
       "dependencies": [
         "Core.Base.lib",
-        "Core.Store.lib",
+        "Decompiler.PowerPC.lib",
         "Decompiler.lib",
+        "Formats.Media.dll",
         "Formats.Platforms.lib",
+        "Formats.Xbox.dll",
         "Formats.lib",
         "Runtime.lib",
-        "Source.lib",
-        "Symbols.lib",
-        "Xbox360.lib"
+        "Symbols.lib"
       ],
       "usedBy": [
-        "Source.lib",
         "CodeBreaker.App.exe"
       ],
       "exports": [],
@@ -1312,42 +1353,44 @@
       "description": "The source writers: placement, assembly listings and each platform's source tree.",
       "dependencies": [
         "Analysis.lib",
-        "Build.lib",
         "Compare.lib",
         "Core.Base.lib",
         "Core.Jobs.lib",
         "Core.Knowledge.lib",
         "Core.Store.lib",
+        "Decompiler.Arm.lib",
+        "Decompiler.Mips.lib",
+        "Decompiler.PowerPC.lib",
+        "Decompiler.Retro.lib",
         "Decompiler.lib",
         "Emulator.lib",
-        "Engine.lib",
+        "Formats.Archives.dll",
+        "Formats.Consoles.dll",
+        "Formats.Media.dll",
         "Formats.Platforms.lib",
+        "Formats.Windows.dll",
+        "Formats.Xbox.dll",
         "Formats.lib",
+        "Language.L2.lib",
         "Language.lib",
-        "Recompile.lib",
         "Runtime.lib",
         "Symbols.lib",
         "Toolchain.lib",
         "Verify.lib"
       ],
       "usedBy": [
-        "Formats.lib",
-        "Formats.Platforms.lib",
-        "Emulator.lib",
         "Engine.lib",
-        "Recompile.lib",
         "Symbols.Naming.lib",
-        "Verify.lib",
         "CodeBreaker.Sdk.lib",
         "CodeBreaker.App.exe"
       ],
       "exports": [],
-      "migrated": {
-        "from": [
-          "src/source"
-        ]
-      },
-      "files": 274
+      "linked": true,
+      "files": 274,
+      "lines": 57991,
+      "publicHeaderLines": 8116,
+      "largestFile": "src/vxd/idiom.cpp",
+      "largestFileLines": 1274
     },
     {
       "binary": "Symbols.lib",
@@ -1356,39 +1399,35 @@
       "kind": "lib",
       "description": "Names: demangling, symbol files, library signatures and the names as data.",
       "dependencies": [
-        "Compare.lib",
         "Core.Base.lib",
         "Core.Knowledge.lib",
         "Formats.Platforms.lib",
+        "Formats.Windows.dll",
+        "Formats.Xbox.dll",
         "Formats.lib",
-        "Runtime.lib"
+        "Runtime.lib",
+        "Toolchain.lib"
       ],
       "usedBy": [
         "Analysis.lib",
-        "Build.lib",
         "Compare.lib",
         "Decompiler.lib",
-        "Decompiler.Arm.lib",
-        "Decompiler.Mips.lib",
-        "Decompiler.PowerPC.lib",
-        "Decompiler.Retro.lib",
         "Emulator.lib",
         "Engine.lib",
         "Invert.lib",
         "Recompile.lib",
         "Source.lib",
         "Symbols.Naming.lib",
-        "Toolchain.lib",
         "Verify.lib",
         "CodeBreaker.App.exe"
       ],
       "exports": [],
-      "migrated": {
-        "from": [
-          "src/symbols"
-        ]
-      },
-      "files": 70
+      "linked": true,
+      "files": 70,
+      "lines": 16375,
+      "publicHeaderLines": 2766,
+      "largestFile": "src/flat_thunk.cpp",
+      "largestFileLines": 1453
     },
     {
       "binary": "Symbols.Naming.lib",
@@ -1398,13 +1437,13 @@
       "description": "The naming pipeline: putting a function's names together, identification, proposals.",
       "dependencies": [
         "Analysis.lib",
-        "Build.lib",
         "Core.Base.lib",
         "Core.Knowledge.lib",
         "Core.Store.lib",
         "Decompiler.lib",
-        "Engine.lib",
         "Formats.Platforms.lib",
+        "Formats.Windows.dll",
+        "Formats.Xbox.dll",
         "Formats.lib",
         "Runtime.lib",
         "Source.lib",
@@ -1416,12 +1455,12 @@
         "CodeBreaker.App.exe"
       ],
       "exports": [],
-      "migrated": {
-        "from": [
-          "src/naming"
-        ]
-      },
-      "files": 21
+      "linked": true,
+      "files": 21,
+      "lines": 5248,
+      "publicHeaderLines": 635,
+      "largestFile": "tests/names_test.cpp",
+      "largestFileLines": 932
     },
     {
       "binary": "Toolchain.lib",
@@ -1431,9 +1470,8 @@
       "description": "Where each period compiler and assembler is and how it runs (OpenWatcom, Microsoft C 6, MASM), and their DOS hosting.",
       "dependencies": [
         "Core.Base.lib",
-        "Formats.lib",
-        "Runtime.lib",
-        "Symbols.lib"
+        "Formats.Windows.dll",
+        "Runtime.lib"
       ],
       "usedBy": [
         "Build.lib",
@@ -1445,18 +1483,19 @@
         "Engine.lib",
         "Invert.lib",
         "Source.lib",
+        "Symbols.lib",
         "Symbols.Naming.lib",
         "Verify.lib",
         "Verify.Exact.lib",
         "CodeBreaker.App.exe"
       ],
       "exports": [],
-      "migrated": {
-        "from": [
-          "src/toolchain"
-        ]
-      },
-      "files": 121
+      "linked": true,
+      "files": 126,
+      "lines": 97613,
+      "publicHeaderLines": 31556,
+      "largestFile": "src/x86asm/insns_table.cpp",
+      "largestFileLines": 18704
     },
     {
       "binary": "Verify.lib",
@@ -1471,36 +1510,37 @@
         "Core.Knowledge.lib",
         "Core.Store.lib",
         "Decompiler.lib",
+        "DotNet.lib",
         "Emulator.lib",
+        "Formats.Archives.dll",
+        "Formats.Media.dll",
         "Formats.Platforms.lib",
-        "Formats.lib",
+        "Formats.Windows.dll",
         "Java.lib",
+        "Language.CSharp.lib",
+        "Language.Go.lib",
+        "Language.Java.lib",
+        "Language.L2.lib",
+        "Language.Python.lib",
+        "Language.Rust.lib",
         "Language.lib",
         "Runtime.lib",
-        "Source.lib",
         "Symbols.lib",
         "Toolchain.lib"
       ],
       "usedBy": [
-        "Emulator.lib",
         "Engine.lib",
-        "Language.lib",
-        "Language.CSharp.lib",
-        "Language.Go.lib",
-        "Language.Java.lib",
-        "Language.Python.lib",
-        "Language.Rust.lib",
         "Source.lib",
         "CodeBreaker.Sdk.lib",
         "CodeBreaker.App.exe"
       ],
       "exports": [],
-      "migrated": {
-        "from": [
-          "src/verify"
-        ]
-      },
-      "files": 131
+      "linked": true,
+      "files": 131,
+      "lines": 35770,
+      "publicHeaderLines": 5098,
+      "largestFile": "tests/translate/java_ports_test.cpp",
+      "largestFileLines": 1578
     },
     {
       "binary": "Verify.Coverage.lib",
@@ -1511,7 +1551,9 @@
       "dependencies": [
         "Core.Base.lib",
         "Core.Store.lib",
+        "Formats.Media.dll",
         "Formats.Platforms.lib",
+        "Formats.Windows.dll",
         "Formats.lib",
         "Runtime.lib"
       ],
@@ -1519,12 +1561,12 @@
         "CodeBreaker.App.exe"
       ],
       "exports": [],
-      "migrated": {
-        "from": [
-          "src/coverage"
-        ]
-      },
-      "files": 10
+      "linked": true,
+      "files": 10,
+      "lines": 2866,
+      "publicHeaderLines": 342,
+      "largestFile": "src/reach.cpp",
+      "largestFileLines": 670
     },
     {
       "binary": "Verify.Exact.lib",
@@ -1534,8 +1576,8 @@
       "description": "Byte-exact rebuilding: drafts, the DOS executive and the period tools' runs.",
       "dependencies": [
         "Core.Base.lib",
-        "Formats.lib",
-        "Invert.lib",
+        "Formats.Archives.dll",
+        "Formats.Windows.dll",
         "Runtime.lib",
         "Toolchain.lib"
       ],
@@ -1547,12 +1589,12 @@
         "CodeBreaker.App.exe"
       ],
       "exports": [],
-      "migrated": {
-        "from": [
-          "src/exact"
-        ]
-      },
-      "files": 326
+      "linked": true,
+      "files": 326,
+      "lines": 52853,
+      "publicHeaderLines": 6458,
+      "largestFile": "src/draft/forms.cpp",
+      "largestFileLines": 2295
     },
     {
       "binary": "Xbox360.lib",
@@ -1561,9 +1603,7 @@
       "kind": "lib",
       "description": "The Xbox 360 runtime that recompiled programs link, and its system libraries (built by its own CMake files).",
       "dependencies": [],
-      "usedBy": [
-        "Recompile.lib"
-      ],
+      "usedBy": [],
       "exports": [],
       "migrated": {
         "from": [
@@ -1580,10 +1620,13 @@
       "description": "XNA games: content, effects and their ports.",
       "dependencies": [
         "Core.Base.lib",
-        "Core.Store.lib",
-        "Decompiler.lib",
+        "Decompiler.PowerPC.lib",
         "DotNet.lib",
-        "Formats.lib",
+        "Formats.Archives.dll",
+        "Formats.Media.dll",
+        "Formats.Platforms.lib",
+        "Formats.Windows.dll",
+        "Formats.Xbox.dll",
         "Java.lib",
         "Runtime.lib"
       ],
@@ -1591,12 +1634,12 @@
         "CodeBreaker.App.exe"
       ],
       "exports": [],
-      "migrated": {
-        "from": [
-          "src/xna"
-        ]
-      },
-      "files": 26
+      "linked": true,
+      "files": 26,
+      "lines": 6604,
+      "publicHeaderLines": 850,
+      "largestFile": "src/port.cpp",
+      "largestFileLines": 1033
     },
     {
       "binary": "CodeBreaker.lib",
@@ -1647,7 +1690,9 @@
         "Core.Store.lib",
         "Decompiler.lib",
         "Engine.lib",
+        "Formats.Windows.dll",
         "Formats.lib",
+        "Language.L2.lib",
         "Language.lib",
         "Runtime.lib",
         "Source.lib",
@@ -1698,12 +1743,19 @@
         "Core.Jobs.lib",
         "Core.Knowledge.lib",
         "Core.Store.lib",
+        "Decompiler.PowerPC.lib",
         "Decompiler.lib",
         "Engine.lib",
+        "Formats.Archives.dll",
+        "Formats.Media.dll",
         "Formats.Platforms.lib",
+        "Formats.Windows.dll",
+        "Formats.Xbox.dll",
         "Formats.lib",
         "Invert.lib",
         "Java.lib",
+        "Language.CSharp.lib",
+        "Language.Python.lib",
         "Language.lib",
         "Recompile.lib",
         "Runtime.lib",
@@ -1736,12 +1788,12 @@
       "usedBy": [],
       "exports": [],
       "files": 19,
-      "lines": 2816,
+      "lines": 2958,
       "publicHeaderLines": 0,
       "largestFile": "tests/RuleCheckTest.cpp",
-      "largestFileLines": 361,
-      "longestFunction": "main",
-      "longestFunctionLines": 43
+      "largestFileLines": 407,
+      "longestFunction": "CheckIncludes",
+      "longestFunctionLines": 48
     },
     {
       "binary": "Scripts.exe",
@@ -1749,7 +1801,9 @@
       "layer": "tool",
       "kind": "tool",
       "description": "The scripts (gate, build, packaging, hooks) and the SDK's baselines, which the moved code reads by name.",
-      "dependencies": [],
+      "dependencies": [
+        "Decompiler.lib"
+      ],
       "usedBy": [],
       "exports": [],
       "migrated": {
@@ -1757,13 +1811,13 @@
           "tools"
         ]
       },
-      "files": 2
+      "files": 4
     }
   ],
   "totals": {
     "components": 51,
-    "lines": 6472,
+    "lines": 515531,
     "exports": 51,
-    "migratedComponents": 46
+    "migratedComponents": 19
   }
 }

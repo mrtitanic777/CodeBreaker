@@ -569,7 +569,7 @@ if(WIN32)
 endif()
 
 # The host the worker tests start: a program with a few kinds of share (jobs/worker_probe_main.cpp).
-add_executable(cb_worker_probe ${CB_REPO}/Kernel/Core.Jobs/src/worker_probe_main.cpp)
+add_executable(cb_worker_probe ${CB_REPO}/Kernel/Core.Jobs/tests/worker_probe_main.cpp)
 cb_apply_flags(cb_worker_probe)
 target_link_libraries(cb_worker_probe PRIVATE cb_jobs cb_core)
 

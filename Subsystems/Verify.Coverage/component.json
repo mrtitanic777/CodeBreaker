@@ -7,15 +7,14 @@
   "dependencies": [
     "Core.Base.lib",
     "Core.Store.lib",
+    "Formats.Media.dll",
     "Formats.Platforms.lib",
+    "Formats.Windows.dll",
     "Formats.lib",
     "Runtime.lib"
   ],
   "exports": [],
-  "migrated": {
-    "from": [
-      "src/coverage"
-    ],
+  "linked": {
     "target": "cb_coverage"
   }
 }

@@ -8,10 +8,8 @@
 
 #include "core/bytes_read.hpp"
 #include "core/fs.hpp"
+#include "core/sys.hpp"
 #include "core/text.hpp"
-#ifdef _WIN32
-#include "core/win.hpp"
-#endif
 #include "exact/emu/dosexec_binding.hpp"   // (and cbdos.h: the DOS executive, exact/emu/dosexec, linked in)
 
 namespace cb::exact::emu::dos {
@@ -20,35 +18,7 @@ namespace stdfs = std::filesystem;
 
 namespace {
 
-// The engine's C interface takes wide paths: UTF-16 on Windows, UTF-32 (wchar_t is 32 bits) elsewhere.
-#ifdef _WIN32
-std::wstring to_wide(std::string_view s) { return win::to_wide(s); }
-std::string from_wide(std::wstring_view s) { return win::from_wide(s); }
-#else
-std::wstring to_wide(std::string_view s) {
-    std::wstring out;
-    for (std::size_t i = 0; i < s.size();) {
-        const unsigned char c = static_cast<unsigned char>(s[i]);
-        const int extra = c < 0x80 ? 0 : c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : c >= 0xC0 ? 1 : 0;
-        char32_t cp = extra == 0 ? c : c & (0x3Fu >> extra);
-        for (int k = 1; k <= extra && i + static_cast<std::size_t>(k) < s.size(); ++k) cp = (cp << 6) | (static_cast<unsigned char>(s[i + static_cast<std::size_t>(k)]) & 0x3Fu);
-        out.push_back(static_cast<wchar_t>(cp));
-        i += static_cast<std::size_t>(extra) + 1;
-    }
-    return out;
-}
-std::string from_wide(std::wstring_view s) {
-    std::string out;
-    for (const wchar_t w : s) {
-        const char32_t cp = static_cast<char32_t>(w);
-        if (cp < 0x80) out.push_back(static_cast<char>(cp));
-        else if (cp < 0x800) { out.push_back(static_cast<char>(0xC0 | (cp >> 6))); out.push_back(static_cast<char>(0x80 | (cp & 0x3F))); }
-        else if (cp < 0x10000) { out.push_back(static_cast<char>(0xE0 | (cp >> 12))); out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F))); out.push_back(static_cast<char>(0x80 | (cp & 0x3F))); }
-        else { out.push_back(static_cast<char>(0xF0 | (cp >> 18))); out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F))); out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F))); out.push_back(static_cast<char>(0x80 | (cp & 0x3F))); }
-    }
-    return out;
-}
-#endif
+using sys::from_wide, sys::to_wide;   // (the engine's C interface takes wide paths)
 
 constexpr std::uint8_t kSignatureMore = 0x4D;   // 'M'
 constexpr std::uint8_t kSignatureLast = 0x5A;   // 'Z'

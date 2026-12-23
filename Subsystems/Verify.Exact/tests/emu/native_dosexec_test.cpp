@@ -1,6 +1,7 @@
 #include "exact/emu/native_dosexec.hpp"
 
 #include "core/fs.hpp"
+#include "core/sys.hpp"
 #include "core/testing.hpp"
 #include <string>
 
@@ -66,12 +67,8 @@ CB_TEST("exact.emu.native_dosexec.the_limits_come_from_the_environment_and_a_bad
 // Where Unicorn is found with nothing set: the checkout's src/third_party/bin on Windows; on Linux, the one the build put beside the
 // programs, else the checkout's
 static bool found_by_default(const nd::Places& found, const std::filesystem::path& checkout) {
-#ifdef _WIN32
-    return fs::same_path(found.unicorn, checkout / "ThirdParty" / "Bundled" / "bin" / "unicorn.dll");
-#else
-    (void)checkout;
+    if constexpr (cb::sys::kWindows) return fs::same_path(found.unicorn, checkout / "ThirdParty" / "Bundled" / "bin" / "unicorn.dll");
     return found.unicorn.filename() == "libunicorn.so";
-#endif
 }
 
 CB_TEST("exact.emu.native_dosexec.unicorn_is_found_by_environment_or_in_the_checkout", [] {

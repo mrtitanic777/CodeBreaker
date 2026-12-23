@@ -9,7 +9,6 @@
 #include <vector>
 
 #include "core/text.hpp"
-#include "decompile/mips.hpp"
 #include "core/intmath.hpp"
 
 namespace cb::decompile::sh2 {
@@ -418,7 +417,7 @@ std::string text(const Insn& insn, const AddressLabels& labels) {
 
 // ---- expressions ------------------------------------------------------------------------------------------------
 
-std::int64_t value(std::string_view expr, const NameLabels& labels, std::uint32_t pc) { return mips::value(expr, labels, pc); }
+std::int64_t value(std::string_view expr, const NameLabels& labels, std::uint32_t pc) { return asm_expr::eval(expr, labels, asm_expr::kMipsSyntax, pc); }
 
 // ---- assembling -------------------------------------------------------------------------------------------------
 

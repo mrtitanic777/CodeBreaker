@@ -6,10 +6,10 @@
   "description": "L2 and the translator: front ends, the typed tree and every language back end (to be split into Language.L2 and one subsystem per language).",
   "dependencies": [
     "Core.Base.lib",
-    "DotNet.lib",
-    "Java.lib",
-    "Runtime.lib",
-    "Verify.lib"
+    "Language.CSharp.lib",
+    "Language.Java.lib",
+    "Language.L2.lib",
+    "Runtime.lib"
   ],
   "exports": [],
   "migrated": {

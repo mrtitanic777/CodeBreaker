@@ -11,15 +11,13 @@
     "Core.Store.lib",
     "Decompiler.lib",
     "Formats.Platforms.lib",
+    "Formats.Windows.dll",
     "Formats.lib",
     "Runtime.lib",
     "Symbols.lib"
   ],
   "exports": [],
-  "migrated": {
-    "from": [
-      "src/compare"
-    ],
+  "linked": {
     "target": "cb_compare"
   }
 }

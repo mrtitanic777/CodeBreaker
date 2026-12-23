@@ -468,34 +468,6 @@ std::int64_t value(std::string_view expr, const NameLabels& labels, std::uint32_
     return asm_expr::eval(expr, labels, asm_expr::kZ80Syntax, pc);
 }
 
-std::vector<std::string> split_operands(std::string_view s) {
-    std::vector<std::string> out;
-    int depth = 0;
-    std::string cur;
-    for (char c : s) {
-        if (c == '(') ++depth;
-        else if (c == ')') --depth;
-        if (c == ',' && depth == 0) {
-            out.emplace_back(text::trim(cur));
-            cur.clear();
-        } else {
-            cur += c;
-        }
-    }
-    if (!text::trim(cur).empty()) out.emplace_back(text::trim(cur));
-    return out;
-}
-
-bool balanced(std::string_view s) {
-    int depth = 0;
-    for (char c : s) {
-        depth += c == '(';
-        depth -= c == ')';
-        if (depth < 0) return false;
-    }
-    return depth == 0;
-}
-
 namespace {
 
 std::string without_space_upper(std::string_view s) {

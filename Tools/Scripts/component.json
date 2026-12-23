@@ -4,7 +4,9 @@
   "layer": "tool",
   "prefix": "",
   "description": "The scripts (gate, build, packaging, hooks) and the SDK's baselines, which the moved code reads by name.",
-  "dependencies": [],
+  "dependencies": [
+    "Decompiler.lib"
+  ],
   "exports": [],
   "migrated": {
     "from": [

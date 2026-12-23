@@ -9,7 +9,7 @@
 #include <unordered_map>
 
 #include "core/text.hpp"
-#include "decompile/asm_value.hpp"
+#include "toolchain/asm/asm_value.hpp"
 
 namespace cb::decompile::tlcs900 {
 

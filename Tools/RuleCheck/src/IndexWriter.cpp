@@ -22,7 +22,7 @@ struct ComponentTotals {
 ComponentTotals Measure(const ComponentModel& component) {
     ComponentTotals totals;
     if (component.manifest.migrated) {
-        totals.files = component.migratedFileCount;  // its files are counted, not read: no lines or functions
+        totals.files = static_cast<int>(component.sources.size());  // its lines are not kept
         return totals;
     }
     for (const ScannedSource& source : component.sources) {
@@ -91,11 +91,17 @@ JsonValue ComponentJson(const SystemModel& model, const ComponentModel& componen
         json.Set("files", JsonValue::MakeNumber(totals.files));
         return json;
     }
+    if (manifest.linked) {
+        json.Set("linked", JsonValue::MakeBoolean(true));
+    }
     json.Set("files", JsonValue::MakeNumber(totals.files));
     json.Set("lines", JsonValue::MakeNumber(totals.lines));
     json.Set("publicHeaderLines", JsonValue::MakeNumber(totals.publicHeaderLines));
     json.Set("largestFile", JsonValue::MakeString(totals.largestFile));
     json.Set("largestFileLines", JsonValue::MakeNumber(totals.largestFileLines));
+    if (manifest.linked) {
+        return json;
+    }
     json.Set("longestFunction", JsonValue::MakeString(totals.longestFunction));
     json.Set("longestFunctionLines", JsonValue::MakeNumber(totals.longestFunctionLines));
     return json;
@@ -125,7 +131,12 @@ void AppendComponentSection(const SystemModel& model, const ComponentModel& comp
     }
     out += "- Size: " + std::to_string(totals.files) + " files, " + std::to_string(totals.lines) +
            " lines; largest file " + totals.largestFile + " (" + std::to_string(totals.largestFileLines) +
-           "); longest function " + (totals.longestFunction.empty() ? "-" : totals.longestFunction) + " (" +
+           ")";
+    if (manifest.linked) {
+        out += "\n- Linked into the program; its interface is its C++ headers\n";
+        return;
+    }
+    out += "; longest function " + (totals.longestFunction.empty() ? "-" : totals.longestFunction) + " (" +
            std::to_string(totals.longestFunctionLines) + ")\n";
     if (manifest.exports.empty()) {
         return;

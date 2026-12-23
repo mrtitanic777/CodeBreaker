@@ -11,8 +11,17 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace cb::sys {
+
+// Whether this is Windows: for a choice that is not a call to the system (a line's end, a script's language). Both sides are compiled
+// everywhere, so neither can rot; what does call the system is a function of this layer.
+#ifdef _WIN32
+inline constexpr bool kWindows = true;
+#else
+inline constexpr bool kWindows = false;
+#endif
 
 enum class Stream { In, Out, Err };
 
@@ -48,6 +57,8 @@ LocalTime local_time();
 
 // Memory the machine can give new work now, in GiB (physical, and what the paging limit leaves); -1 if unknown.
 double available_memory_gb();
+// The memory this process has taken, in bytes (Windows: committed; Linux: resident); nullopt if the system does not say.
+std::optional<std::uint64_t> process_memory_bytes();
 // Lower this process's scheduling priority (background work); false if the system refused.
 bool lower_priority();
 // Restrict this process to the first `cores` processors; false if the system refused or does not allow it.
@@ -57,10 +68,24 @@ std::optional<double> total_memory_gb();
 // The system's processor time since boot, in one unit: the part spent idle and the whole (an interval's idle share is the
 // difference of two samples); false if the system will not say.
 bool cpu_times(std::uint64_t& idle, std::uint64_t& total);
+// End this process as an access violation does (Windows: exit code 0xC0000005; elsewhere: SIGSEGV), for a test of what a
+// crashed worker leaves; nothing is written or cleaned up.
+[[noreturn]] void die_of_access_violation();
 // Lower the calling thread's priority only (a worker of a pool), not the process's.
 void lower_thread_priority();
 // A time of the clock as the machine's time zone writes it (localtime_s / localtime_r).
 std::tm local_tm(std::time_t when);
+// The same, saying when the time cannot be written; and in UTC.
+std::optional<std::tm> try_local_tm(std::time_t when);
+std::optional<std::tm> try_utc_tm(std::time_t when);
+
+// The names of this process's environment variables (Windows' "=C:" entries left out).
+std::vector<std::string> environment_names();
+// The file of the program or library that holds the code at `address`; empty if the system does not know.
+std::filesystem::path module_file(const void* address);
+// Text for a C interface that takes wchar_t: UTF-16 on Windows, UTF-32 elsewhere.
+std::wstring to_wide(std::string_view utf8);
+std::string from_wide(std::wstring_view wide);
 
 // The text of an operating-system error code, without a trailing newline (Windows: GetLastError codes; elsewhere: errno).
 std::string error_message(std::int64_t code);

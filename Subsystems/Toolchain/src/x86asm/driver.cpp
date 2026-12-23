@@ -10,6 +10,8 @@
 // into the result under the names it was given.
 #include "toolchain/x86asm/driver.hpp"
 
+#include "core/sys.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <climits>
@@ -113,9 +115,6 @@ bool is_absolute_path(std::string_view p) {
 class RunFiles {
 public:
     explicit RunFiles(const Request& request) : request_(request) {
-#if defined(_WIN32)
-        fold_ = true;
-#endif
         for (const auto& [name, data] : request.files) by_key_[normalize_path(name, fold_)] = &data;
     }
 
@@ -136,7 +135,7 @@ public:
 
 private:
     const Request& request_;
-    bool fold_ = false;
+    bool fold_ = sys::kWindows;   // (its file names have no case)
     std::unordered_map<std::string, const Bytes*> by_key_;
 };
 

@@ -1,4 +1,4 @@
-// decompile/asm_expr.hpp -- the one numeric-expression evaluator the small-CPU assemblers read their operands with.
+// toolchain/asm/asm_expr.hpp -- the one numeric-expression evaluator the small-CPU assemblers read their operands with.
 //
 //     asm_expr::eval("label+2", labels, asm_expr::kZ80Syntax, pc)
 //
@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "core/error.hpp"
 #include "toolchain/asm/labels.hpp"
@@ -125,5 +126,11 @@ inline constexpr Syntax kOdysseySyntax{.grammar = Syntax::Grammar::Flat, .arithm
 std::int64_t eval(std::string_view expr, const NameLabels& labels, const Syntax& syntax, std::uint32_t pc = 0, bool lenient = false);
 // The same, reporting the error as a Result.
 Result<std::int64_t> try_eval(std::string_view expr, const NameLabels& labels, const Syntax& syntax, std::uint32_t pc = 0, bool lenient = false);
+
+// Split an operand list at the commas that are not inside parentheses; each piece is trimmed, an empty last piece is
+// dropped.
+std::vector<std::string> split_operands(std::string_view operands);
+// Are the parentheses of the text balanced (never closing more than opened)?
+bool balanced(std::string_view s);
 
 }  // namespace cb::decompile::asm_expr

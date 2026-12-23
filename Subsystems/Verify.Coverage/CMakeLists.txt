@@ -1,3 +1,2 @@
-# Verify.Coverage: migrated from src/coverage; its target (cb_coverage) is made by
-# Migration/Build.cmake until it meets the rules (docs/MIGRATION.md).
+# Verify.Coverage: a library of the program; Migration/Build.cmake builds it (cb_coverage).
 cb_component()

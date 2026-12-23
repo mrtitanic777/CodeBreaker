@@ -10,8 +10,8 @@ keep their names (`translate/<x>.hpp`), and it is built into the static library 
 
 ## Exports
 
-None yet: other components use its C++ headers directly while it is migrated.
+Its C++ headers, under `include/`.
 
 ## Dependencies
 
-Core.Base.lib, DotNet.lib, Java.lib, Runtime.lib, Verify.lib
+Language.CSharp.lib, Language.Java.lib, Language.L2.lib, Language.lib, Runtime.lib

@@ -14,6 +14,7 @@
 #include "core/dynlib.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
+#include "core/sys.hpp"
 #include "decompile/capstone_provider.hpp"
 #include "engine/lane_kit.hpp"
 #include "sdk/module_folder.hpp"
@@ -50,12 +51,12 @@ stdfs::path default_root() {
 
 stdfs::path default_state() {
     if (const auto env = env::path("CB_STATE")) return *env;
-#ifdef _WIN32
-    if (const auto local = env::get("LOCALAPPDATA"); local && !local->empty()) return fs::from_text(*local) / "CodeBreaker" / "sdk";
-#else
-    if (const auto cache = env::get("XDG_CACHE_HOME"); cache && !cache->empty()) return fs::from_text(*cache) / "codebreaker" / "sdk";
-    if (const auto home = env::get("HOME"); home && !home->empty()) return fs::from_text(*home) / ".cache" / "codebreaker" / "sdk";
-#endif
+    if constexpr (sys::kWindows) {
+        if (const auto local = env::get("LOCALAPPDATA"); local && !local->empty()) return fs::from_text(*local) / "CodeBreaker" / "sdk";
+    } else {
+        if (const auto cache = env::get("XDG_CACHE_HOME"); cache && !cache->empty()) return fs::from_text(*cache) / "codebreaker" / "sdk";
+        if (const auto home = env::get("HOME"); home && !home->empty()) return fs::from_text(*home) / ".cache" / "codebreaker" / "sdk";
+    }
     return stdfs::temp_directory_path() / "codebreaker-sdk";
 }
 

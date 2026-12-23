@@ -4,6 +4,7 @@
 
 #include "core/fs.hpp"
 #include "core/process.hpp"
+#include "core/sys.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
 #include "core/tools.hpp"
@@ -110,11 +111,7 @@ CB_TEST("translate.judge.first_errors", [] {
 });
 
 // Console.WriteLine ends a line the platform's way
-#ifdef _WIN32
-constexpr const char* kCSharpNewLine = "\r\n";
-#else
-constexpr const char* kCSharpNewLine = "\n";
-#endif
+constexpr const char* kCSharpNewLine = cb::sys::kWindows ? "\r\n" : "\n";
 
 CB_TEST("translate.judge.csharp_real", [] {
     auto sdk = dn::Sdk::find();

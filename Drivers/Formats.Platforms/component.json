@@ -6,15 +6,13 @@
   "description": "What CodeBreaker knows of each target machine (Win16, VxD, consoles), beside the formats that carry it.",
   "dependencies": [
     "Core.Base.lib",
+    "Formats.Windows.dll",
+    "Formats.Xbox.dll",
     "Formats.lib",
-    "Runtime.lib",
-    "Source.lib"
+    "Runtime.lib"
   ],
   "exports": [],
-  "migrated": {
-    "from": [
-      "src/platforms"
-    ],
+  "linked": {
     "target": "cb_platforms"
   }
 }

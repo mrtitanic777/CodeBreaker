@@ -5,7 +5,7 @@
 
 #include <algorithm>
 #include <fstream>
-#include <sstream>
+#include <future>
 #include <string_view>
 
 namespace RuleCheck {
@@ -106,6 +106,13 @@ void LoadManifest(ComponentModel& component, const fs::path& folder, Report& rep
         report.Add(2, manifestPath, 0, "'migrated' must be an object with 'from', an array of the old folders");
         return;
     }
+    const JsonValue* linked = json->Find("linked");
+    std::string target;
+    if (linked != nullptr && (manifest.migrated || !linked->IsObject() || !ReadStringMember(*linked, "target", target))) {
+        report.Add(2, manifestPath, 0, "'linked' must be an object with 'target', and not beside 'migrated'");
+        return;
+    }
+    manifest.linked = linked != nullptr;
     bool valid = ReadStringMember(*json, "name", manifest.name) && ReadStringMember(*json, "kind", manifest.kind) &&
                  ReadStringMember(*json, "layer", manifest.layer) &&
                  ReadStringMember(*json, "prefix", manifest.prefix) &&
@@ -122,22 +129,27 @@ void LoadManifest(ComponentModel& component, const fs::path& folder, Report& rep
 }
 
 void ScanSources(ComponentModel& component, const fs::path& folder) {
-    const bool migrated = component.manifest.migrated;
     for (const char* part : {"include", "src", "tests"}) {
         fs::path partFolder = folder / part;
         if (!fs::is_directory(partFolder)) {
             continue;
         }
-        // A migrated component's src/ and tests/ are only counted, by file name: none of their files is opened.
-        const bool countOnly = migrated && std::string_view(part) != "include";
         for (const fs::directory_entry& entry : fs::recursive_directory_iterator(partFolder)) {
             if (!entry.is_regular_file() || !IsSourceFile(entry.path())) {
                 continue;
             }
-            component.migratedFileCount += migrated ? 1 : 0;
             std::string text;
-            if (!countOnly && ReadTextFile(entry.path(), text)) {
-                component.sources.push_back(ScanSource(RelativeText(entry.path(), folder), text));
+            if (!ReadTextFile(entry.path(), text)) {
+                continue;
+            }
+            std::string relative = RelativeText(entry.path(), folder);
+            if (!component.manifest.IsInternal()) {
+                component.sources.push_back(ScanSource(std::move(relative), text));
+                continue;
+            }
+            component.sources.push_back(ScanIncludes(std::move(relative), text));
+            if (component.manifest.migrated) {
+                component.sources.back().lines = {};
             }
         }
     }
@@ -197,7 +209,7 @@ int LayerRank(const std::string& layer) {
     return -1;
 }
 
-bool MigratedKindAllowed(const std::string& kind, const std::string& layer) {
+bool InternalKindAllowed(const std::string& kind, const std::string& layer) {
     return kind == "lib" || kind == KindOfLayer(layer);
 }
 
@@ -213,13 +225,14 @@ bool ReadTextFile(const fs::path& path, std::string& text) {
     if (!file) {
         return false;
     }
-    std::ostringstream buffer;
-    buffer << file.rdbuf();
-    text = buffer.str();
-    return true;
+    file.seekg(0, std::ios::end);
+    text.resize(static_cast<std::size_t>(file.tellg()));
+    file.seekg(0);
+    file.read(text.data(), static_cast<std::streamsize>(text.size()));
+    return static_cast<bool>(file);
 }
 
-SystemModel LoadSystem(const fs::path& root, Report& report) {
+SystemModel LoadSystem(const fs::path& root, Report& report, bool migratedAsLinked) {
     SystemModel model;
     model.root = root;
     for (const std::string& group : GroupNames()) {
@@ -228,9 +241,20 @@ SystemModel LoadSystem(const fs::path& root, Report& report) {
             component.manifest.group = group;
             component.manifest.folder = RelativeText(folder, root);
             LoadManifest(component, folder, report);
-            ScanSources(component, folder);
+            if (migratedAsLinked && component.manifest.migrated) {
+                component.manifest.migrated = false;
+                component.manifest.linked = true;
+            }
             model.components.push_back(std::move(component));
         }
+    }
+    // (each component's sources on a thread of their own: this runs in every build)
+    std::vector<std::future<void>> scans;
+    for (ComponentModel& component : model.components) {
+        scans.push_back(std::async(std::launch::async, [&component, &root] { ScanSources(component, root / component.manifest.folder); }));
+    }
+    for (std::future<void>& scan : scans) {
+        scan.get();
     }
     // Lowest layer first, so the index reads from Platform up; build tools last.
     auto rank = [](const ComponentModel& component) {

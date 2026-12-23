@@ -9,7 +9,7 @@
 #include "core/error.hpp"
 #include "core/testing.hpp"
 #include "decompile/mips.hpp"
-#include "decompile/asm_expr.hpp"
+#include "toolchain/asm/asm_expr.hpp"
 
 namespace {
 

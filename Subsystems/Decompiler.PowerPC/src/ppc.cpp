@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "core/text.hpp"
-#include "decompile/asm_expr.hpp"
+#include "toolchain/asm/asm_expr.hpp"
 #include "core/intmath.hpp"
 
 namespace cb::decompile::ppc {
@@ -690,7 +690,7 @@ Bytes assemble(std::string_view line, std::uint32_t pc, const NameLabels& labels
     const Table::Spelling* spelling = t.find(name);
     if (!spelling || (t.rows()[spelling->row].wide && !wide)) refuse(line, "unknown instruction '" + name + "'");
     const Row& row = t.rows()[spelling->row];
-    const std::vector<std::string> tokens = z80::split_operands(line.substr(split));
+    const std::vector<std::string> tokens = asm_expr::split_operands(line.substr(split));
 
     unsigned required = 0;
     for (unsigned i = 0; i < row.count; ++i) required += !optional_op(row.ops[i]);

@@ -14,4 +14,4 @@ None yet: other components use its C++ headers directly while it is migrated.
 
 ## Dependencies
 
-Core.Base.lib, Core.Knowledge.lib, Decompiler.lib, Runtime.lib, Source.lib
+Core.Base.lib, Core.Knowledge.lib, Formats.Archives.dll, Formats.Consoles.dll, Formats.Windows.dll, Formats.Xbox.dll, Runtime.lib

@@ -6,29 +6,33 @@
   "description": "The source writers: placement, assembly listings and each platform's source tree.",
   "dependencies": [
     "Analysis.lib",
-    "Build.lib",
     "Compare.lib",
     "Core.Base.lib",
     "Core.Jobs.lib",
     "Core.Knowledge.lib",
     "Core.Store.lib",
+    "Decompiler.Arm.lib",
+    "Decompiler.Mips.lib",
+    "Decompiler.PowerPC.lib",
+    "Decompiler.Retro.lib",
     "Decompiler.lib",
     "Emulator.lib",
-    "Engine.lib",
+    "Formats.Archives.dll",
+    "Formats.Consoles.dll",
+    "Formats.Media.dll",
     "Formats.Platforms.lib",
+    "Formats.Windows.dll",
+    "Formats.Xbox.dll",
     "Formats.lib",
+    "Language.L2.lib",
     "Language.lib",
-    "Recompile.lib",
     "Runtime.lib",
     "Symbols.lib",
     "Toolchain.lib",
     "Verify.lib"
   ],
   "exports": [],
-  "migrated": {
-    "from": [
-      "src/source"
-    ],
+  "linked": {
     "target": "cb_source"
   }
 }

@@ -4,6 +4,7 @@
 #include "core/error.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
+#include "core/sys.hpp"
 #include "core/text.hpp"
 
 namespace cb::exact::emu::native_dosexec {
@@ -36,20 +37,20 @@ Places locate(const config::Config& config) {
         p.unicorn = fs::from_text(*env);
         return p;
     }
-#ifndef _WIN32
-    // (third_party/bin holds the Windows DLLs: the library built for this system is the one the build put beside the programs)
-    const std::string name = DynLib::file_name_for("unicorn");
-    for (const std::filesystem::path& dir : DynLib::search_dirs()) {
-        std::error_code ec;
-        if (std::filesystem::is_regular_file(dir / name, ec)) {
-            p.unicorn = dir / name;
-            return p;
+    if constexpr (sys::kWindows) {
+        p.unicorn = root / "ThirdParty" / "Bundled" / "bin" / "unicorn.dll";
+    } else {
+        // (third_party/bin holds the Windows DLLs: the library built for this system is the one the build put beside the programs)
+        const std::string name = DynLib::file_name_for("unicorn");
+        for (const std::filesystem::path& dir : DynLib::search_dirs()) {
+            std::error_code ec;
+            if (std::filesystem::is_regular_file(dir / name, ec)) {
+                p.unicorn = dir / name;
+                return p;
+            }
         }
+        p.unicorn = root / "ThirdParty" / "Bundled" / "bin" / name;
     }
-    p.unicorn = root / "ThirdParty" / "Bundled" / "bin" / name;
-#else
-    p.unicorn = root / "ThirdParty" / "Bundled" / "bin" / "unicorn.dll";
-#endif
     return p;
 }
 

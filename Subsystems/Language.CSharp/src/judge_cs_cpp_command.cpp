@@ -12,6 +12,7 @@
 #include "core/log.hpp"
 #include "core/parallel.hpp"
 #include "core/process.hpp"
+#include "core/sys.hpp"
 #include "core/text.hpp"
 #include "core/tools.hpp"
 #include "translate/backends/csharp_cpp17.hpp"
@@ -70,9 +71,7 @@ bool build(const Cxx& cxx, const stdfs::path& runtime, const stdfs::path& source
         spec.argv = {"cmd", "/c", fs::to_text(bat)};
     } else {
         spec.argv = {fs::to_text(cxx.exe), "-std=c++17", "-fwrapv", "-w", "-O1", "-I", fs::to_text(runtime), "-o", fs::to_text(exe), fs::to_text(source)};
-#ifdef _WIN32
-        spec.argv.insert(spec.argv.begin() + 5, "-Wa,-mbig-obj");   // (a whole game is more sections than a PE object file holds; ELF has no such limit)
-#endif
+        if constexpr (sys::kWindows) spec.argv.insert(spec.argv.begin() + 5, "-Wa,-mbig-obj");   // (a whole game is more sections than a PE object file holds; ELF has no such limit)
         if (cxx.kind == Compiler::Gcc) spec.argv.insert(spec.argv.end(), {"-static"});
     }
     const process::ProcessResult r = process::run(spec);
@@ -114,9 +113,7 @@ bool build_sources(const Cxx& cxx, const stdfs::path& runtime, const stdfs::path
     // few sources each, a process builds a batch of them (one source that includes the batch's), the batches' sizes balanced. A
     // program of a few sources is built one source to a process, which also shows that each source stands on its own.
     std::vector<std::string> flags = {"-std=c++17", "-fwrapv", "-w", "-O1", "-I", fs::to_text(runtime), "-I", fs::to_text(root)};
-#ifdef _WIN32
-    flags.insert(flags.begin() + 4, "-Wa,-mbig-obj");   // (PE object files only)
-#endif
+    if constexpr (sys::kWindows) flags.insert(flags.begin() + 4, "-Wa,-mbig-obj");   // (PE object files only)
     std::vector<stdfs::path> units = sources;
     if (sources.size() > static_cast<std::size_t>(jobs) * 4) {
         const std::size_t batches = static_cast<std::size_t>(jobs) * 4;

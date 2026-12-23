@@ -203,10 +203,7 @@ int run(const Layout& layout, const Options& options, const CacheHooks& cache) {
     const std::vector<Part> before = parts(layout);
     std::uint64_t total = 0;
     for (const Part& p : before) total += p.bytes;
-    std::string state_text = fs::to_text(layout.state);   // (as the platform writes a path)
-#ifdef _WIN32
-    std::replace(state_text.begin(), state_text.end(), '/', '\\');
-#endif
+    const std::string state_text = fs::to_text(stdfs::path(layout.state).make_preferred());   // (as the platform writes a path)
     cb::out("state folder ({}): {}\n", state_text, gb_text(total));
     for (std::size_t i = 0; i < before.size() && i < kPartsShown; ++i)
         cb::out("  {:<28} {:>10}\n", before[i].path.filename().string(), gb_text(before[i].bytes));

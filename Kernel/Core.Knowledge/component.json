@@ -9,10 +9,7 @@
     "Runtime.lib"
   ],
   "exports": [],
-  "migrated": {
-    "from": [
-      "src/knowledge"
-    ],
+  "linked": {
     "target": "cb_knowledge"
   }
 }

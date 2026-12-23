@@ -194,44 +194,48 @@ dead or untested); one role per component is enforced by rule 1 and review.
 `sys/...`) and `_WIN32` / `__linux__` / `__APPLE__` tests appear only in the `platform` layer. The build itself
 checks the rest: `Build.cmd` builds each compiler and configuration.
 
-## Migrated components
+## Linked components
 
-The old CodeBreaker `src/` (about 2 million lines) is reused, not rewritten. Each old
-`src/<folder>` became one or more components (`Migration/Map.json`), and its `#include "core/fs.hpp"`-style includes
-keep working. The component is a static library, marked in its
-`component.json`:
+Core, Platform, the drivers and the programs are binaries that meet through C functions. Everything else CodeBreaker is made of
+(the decompiler, the languages, the emulator ...) is linked into the program, as Windows' kernel is one file made of many
+folders. Such a part is a static library whose interface is its C++ headers, marked in its `component.json`:
 
 ```json
-{ "name": "Formats", "kind": "lib", "layer": "driver", "prefix": "", "description": "...",
-  "dependencies": ["Runtime.lib", "Core.Knowledge.lib"], "exports": [],
-  "migrated": { "from": ["src/formats"] } }
+{ "name": "Core.Base", "kind": "lib", "layer": "core", "prefix": "", "description": "...",
+  "dependencies": ["Runtime.lib"], "exports": [], "linked": { "target": "cb_base" } }
 ```
 
-**What the mark relaxes** (and nothing else):
+`target` is its library in `Migration/Build.cmake`, which builds it; its tests are part of `cb_tests`.
 
-- Rule 1 and 2: `kind` may be `lib` in any layer (an `exe` in the shell layer, as before); `prefix` may be empty.
-  Only `component.json`, `README.md` (under 60 lines, with its three sections), `CMakeLists.txt` and `src/` are
-  required; `include/` and `tests/` are optional, and the component's tests are the `*_test.cpp` files inside
-  `src/`. Its `CMakeLists.txt` still calls `cb_component()` exactly once but need not declare the binary: the
-  target is created by `Migration/Build.cmake`. Folders inside its `src/` may have the old names (`common`,
-  `shared`): they are include paths.
-- Rule 3: its dependencies must name components that exist. Layer order and cycles between two migrated
-  components are not errors (the old code has both). Its `#include` lines are not checked. A migrated component
-  still may not depend upward on a component that is not migrated, and a component without the mark is held to
-  rule 3 whatever it depends on: it may depend on a migrated component only in a lower layer, only by declaring it,
-  and a cycle through it is an error.
-- Rules 4, 6, 7, 10, 11 and 13 are skipped (and rule 8 for what is not read: no file of its `src/` or `tests/` is
-  opened). RuleCheck only lists the files by name, so 7,000 files cost a directory walk.
-- Rules 9 and 12 hold. The index lists the component with its group, layer, kind, `migrated.from` and a count of
-  its source files (no lines, no functions).
+| Rule | For a linked component |
+|---|---|
+| 1, 2, 9, 10, 12, 13 | As for any other; `kind` is `lib` in any layer (or the layer's own kind), and `prefix` is empty |
+| 3 | As for any other, but it may also depend on another part of the program in its own layer, without a cycle. It may not include a private file of another part. Its tests are part of one program, `cb_tests`, and may use any part that is not above it without declaring it |
+| 4, 7, 8, 11 | Not asked: they are about a binary's C functions and registries |
+| 6 | Not asked: the code keeps the file names it came with (`tidy_state.cpp`) |
 
-**Why:** a rewrite of 2 million lines before anything runs would never finish; moving the code as it is gives one
-tree, one build and one set of checks now, and the rules then apply where the work is.
+**Why:** a C interface is worth its cost where something is loaded, replaced or called from another language. Between two parts of
+one program it would mean writing two million lines of working code again, for slower calls.
 
-**The mark is the list of what is left to do.** A component loses its `migrated` object in the change that makes it
-meet every rule (prefixed exports in a C header, one class per file, names, tests in `tests/`, no OS headers outside
-Platform, declared downward dependencies). `grep -l '"migrated"' */*/component.json`, or the index, shows what
-remains; when none is left the mark and this section go.
+## Migrated components
 
-**Checked by RuleCheck:** the mark is read from `component.json` (`migrated` must be an object whose `from` is an
-array of the old folders); the relaxations above are the only ones.
+The old CodeBreaker `src/` (about 2 million lines) is reused, not rewritten. Each old `src/<folder>` became one or more
+components (`Migration/Map.json`). One that does not yet meet the rules for linked components has `migrated` in the place of
+`linked`:
+
+```json
+"migrated": { "from": ["src/formats"], "target": "cb_formats" }
+```
+
+**What the mark relaxes**, beyond what a linked component is not asked:
+
+- Rule 1 and 2: `include/` and `tests/` may be missing, and folders inside its `src/` may have the old names (`common`, `shared`).
+- Rule 3: a cycle that passes through a migrated component is not an error (it is the migrated one's to break), and it may include another part's private files and use `../`. Its
+  dependencies must still be declared, and never point to a higher layer.
+- Rules 10 and 13 are skipped. The index counts its files, not its lines.
+
+**The mark is the list of what is left to do.** A component's `migrated` becomes `linked` in the change that makes it meet the
+rules. `RuleCheck --remaining` lists what each still has to do (it exits with 1 while anything is left); when none is left the mark and this section go.
+
+**Checked by RuleCheck:** both marks are read from `component.json` (`migrated` must be an object whose `from` is an array of the
+old folders, `linked` an object with `target`, and never both); the relaxations above are the only ones.

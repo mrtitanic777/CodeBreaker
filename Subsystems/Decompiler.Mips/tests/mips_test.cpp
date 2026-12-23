@@ -4,7 +4,7 @@
 // (op 0x12 and bit 25, fields in the low 25 bits), the text of each form, the assembler's refusals, and the round trip
 // (every word that decodes is written as text that assembles to that word).
 #include "decompile/mips.hpp"
-#include "decompile/asm_expr.hpp"
+#include "toolchain/asm/asm_expr.hpp"
 
 #include <format>
 #include <string>

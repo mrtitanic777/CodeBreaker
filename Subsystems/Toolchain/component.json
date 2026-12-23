@@ -6,15 +6,11 @@
   "description": "Where each period compiler and assembler is and how it runs (OpenWatcom, Microsoft C 6, MASM), and their DOS hosting.",
   "dependencies": [
     "Core.Base.lib",
-    "Formats.lib",
-    "Runtime.lib",
-    "Symbols.lib"
+    "Formats.Windows.dll",
+    "Runtime.lib"
   ],
   "exports": [],
-  "migrated": {
-    "from": [
-      "src/toolchain"
-    ],
+  "linked": {
     "target": "cb_toolchain"
   }
 }

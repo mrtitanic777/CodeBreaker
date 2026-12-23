@@ -8,6 +8,7 @@
     "Core.Base.lib",
     "Decompiler.lib",
     "Formats.Platforms.lib",
+    "Formats.Windows.dll",
     "Formats.lib",
     "Runtime.lib",
     "Symbols.lib",
@@ -15,10 +16,7 @@
     "Verify.Exact.lib"
   ],
   "exports": [],
-  "migrated": {
-    "from": [
-      "src/invert"
-    ],
+  "linked": {
     "target": "cb_invert"
   }
 }

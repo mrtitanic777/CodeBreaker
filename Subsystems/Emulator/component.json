@@ -7,20 +7,18 @@
   "dependencies": [
     "Core.Base.lib",
     "Core.Knowledge.lib",
+    "Decompiler.Arm.lib",
+    "Decompiler.Mips.lib",
+    "Decompiler.Retro.lib",
     "Decompiler.lib",
-    "Engine.lib",
+    "Formats.Consoles.dll",
     "Formats.Platforms.lib",
-    "Formats.lib",
+    "Formats.Windows.dll",
     "Runtime.lib",
-    "Source.lib",
-    "Symbols.lib",
-    "Verify.lib"
+    "Symbols.lib"
   ],
   "exports": [],
-  "migrated": {
-    "from": [
-      "src/emulate"
-    ],
+  "linked": {
     "target": "cb_emulate"
   }
 }

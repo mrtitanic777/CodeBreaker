@@ -1,3 +1,2 @@
-# Xna: migrated from src/xna; its target (cb_xna) is made by
-# Migration/Build.cmake until it meets the rules (docs/MIGRATION.md).
+# Xna: a library of the program; Migration/Build.cmake builds it (cb_xna).
 cb_component()

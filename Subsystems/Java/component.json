@@ -6,7 +6,12 @@
   "description": "Class files and jars, bytecode to L2, Fernflower and the Minecraft ports.",
   "dependencies": [
     "Core.Base.lib",
-    "Formats.lib",
+    "Formats.Archives.dll",
+    "Formats.Media.dll",
+    "Formats.Windows.dll",
+    "Formats.Xbox.dll",
+    "Language.Java.lib",
+    "Language.L2.lib",
     "Language.lib",
     "Runtime.lib"
   ],

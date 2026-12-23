@@ -6,13 +6,13 @@
   "description": "Building programs again from source: the assemblers, the x86 compiler and linker, and disc and boot images.",
   "dependencies": [
     "Core.Base.lib",
-    "Core.Store.lib",
     "Decompiler.lib",
+    "Formats.Media.dll",
     "Formats.Platforms.lib",
+    "Formats.Windows.dll",
     "Formats.lib",
-    "Language.lib",
+    "Language.L2.lib",
     "Runtime.lib",
-    "Symbols.lib",
     "Toolchain.lib",
     "Verify.Exact.lib"
   ],

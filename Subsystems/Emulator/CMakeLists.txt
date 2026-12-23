@@ -1,3 +1,2 @@
-# Emulator: migrated from src/emulate; its target (cb_emulate) is made by
-# Migration/Build.cmake until it meets the rules (docs/MIGRATION.md).
+# Emulator: a library of the program; Migration/Build.cmake builds it (cb_emulate).
 cb_component()

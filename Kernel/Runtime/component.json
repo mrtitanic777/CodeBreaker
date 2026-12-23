@@ -4,14 +4,9 @@
   "layer": "platform",
   "prefix": "",
   "description": "The C++ helpers every component uses: files, errors, text, bytes, JSON, logging, the environment, processes, sockets, crypto and the test framework.",
-  "dependencies": [
-    "Decompiler.lib"
-  ],
+  "dependencies": [],
   "exports": [],
-  "migrated": {
-    "from": [
-      "src/core"
-    ],
+  "linked": {
     "target": "cb_core"
   },
   "thirdParty": [

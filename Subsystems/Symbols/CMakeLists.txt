@@ -1,3 +1,2 @@
-# Symbols: migrated from src/symbols; its target (cb_symbols) is made by
-# Migration/Build.cmake until it meets the rules (docs/MIGRATION.md).
+# Symbols: a library of the program; Migration/Build.cmake builds it (cb_symbols).
 cb_component()

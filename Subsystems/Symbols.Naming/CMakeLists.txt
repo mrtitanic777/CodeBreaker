@@ -1,3 +1,2 @@
-# Symbols.Naming: migrated from src/naming; its target (cb_naming) is made by
-# Migration/Build.cmake until it meets the rules (docs/MIGRATION.md).
+# Symbols.Naming: a library of the program; Migration/Build.cmake builds it (cb_naming).
 cb_component()

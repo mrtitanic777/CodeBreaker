@@ -14,7 +14,7 @@
 #include <unordered_map>
 
 #include "core/text.hpp"
-#include "decompile/asm_expr.hpp"
+#include "toolchain/asm/asm_expr.hpp"
 #include "decompile/a64_internal.hpp"
 #include "core/intmath.hpp"
 

@@ -11,7 +11,7 @@
 #include "core/parallel.hpp"
 #include "core/text.hpp"
 #include "decompile/a64.hpp"
-#include "decompile/asm_expr.hpp"
+#include "toolchain/asm/asm_expr.hpp"
 #include "toolchain/asm/labels.hpp"
 #include "source/dialect.hpp"
 #include "source/processors.hpp"
