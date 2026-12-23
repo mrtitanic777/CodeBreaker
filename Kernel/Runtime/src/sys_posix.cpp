@@ -25,6 +25,8 @@
 
 #include "core/sys.hpp"
 
+#include "core/env.hpp"
+
 namespace cb::sys {
 
 namespace {
@@ -223,8 +225,7 @@ std::shared_ptr<PrivateStdout> take_stdout() {
 void PrivateStdout::write(std::string_view bytes) const { [[maybe_unused]] const ssize_t written = ::write(file_, bytes.data(), bytes.size()); }
 
 std::string ui_language() {
-    const char* lang = std::getenv("LANG");   // "en_US.UTF-8"
-    std::string name = lang != nullptr ? lang : "";
+    std::string name = env::get("LANG").value_or("");   // "en_US.UTF-8"
     if (const std::size_t cut = name.find_first_of(".@"); cut != std::string::npos) name.resize(cut);
     for (char& c : name)
         if (c == '_') c = '-';

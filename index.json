@@ -138,8 +138,8 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 107,
-      "lines": 16676,
+      "files": 108,
+      "lines": 16742,
       "publicHeaderLines": 4192,
       "largestFile": "src/regex.cpp",
       "largestFileLines": 1136
@@ -1796,7 +1796,7 @@
   ],
   "totals": {
     "components": 51,
-    "lines": 1587471,
+    "lines": 1587537,
     "exports": 51
   }
 }
