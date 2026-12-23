@@ -367,7 +367,13 @@ bool Driver::copy() {
             stage_ends("copy", std::format("the copy is done after {}s: Finish (the page recognised)", std::chrono::duration_cast<seconds>(c_.clock() - start).count()));
             return true;
         }
-        // (no error-box test here: the copy's slides -- "Register now" -- are white where an error box is, and stay for half a minute)
+        // (no error-box test here: the copy's slides -- "Register now" -- are white where an error box is, and stay for half a minute. Windows' own box
+        // of a fault, with its navy frame, is another matter: the copy is over, and the rest of the quiet minutes would be waited out in front of it)
+        if (is_fault_box(*now) && before && still(*before, *now)) {
+            c_.keep("copy-box");
+            fail(Verdict::FailErrorBox, "copy", "an Application Error box during the copy (a fault in the rebuilt modules)");
+            return false;
+        }
         if (before && still(*before, *now)) {
             if (c_.clock() - since >= std::chrono::duration_cast<milliseconds>(scaled(t_.copy_still)) &&
                 (!t_.recognise || c_.clock() - start >= std::chrono::duration_cast<milliseconds>(scaled(t_.copy_at_least)))) {

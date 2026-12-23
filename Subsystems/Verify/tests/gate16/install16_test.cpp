@@ -89,7 +89,7 @@ Picture text_screen(unsigned lines, std::optional<Rgb> colour) {
 // the long copy, the restart into FIX95CPU's disk and the Windows that comes up after.
 class FakeSetup final : public Console {
 public:
-    enum class Ends { Desktop, PreApplied, FloppyBox, SetupFloppyAgain, FixError, StaysDos, CopyNeverEnds, WindowsErrorBox, WizardStops, DetectionQuits, DetectionWarns, DetectionFaults };
+    enum class Ends { Desktop, PreApplied, FloppyBox, SetupFloppyAgain, FixError, StaysDos, CopyNeverEnds, WindowsErrorBox, WizardStops, DetectionQuits, DetectionWarns, DetectionFaults, CopyFaults };
     explicit FakeSetup(Ends ends) : ends_(ends) {}
 
     std::vector<std::string> keys;
@@ -189,14 +189,7 @@ private:
         case Phase::SetupDos: return text_screen(3, std::nullopt);
         case Phase::Wizard:
             if (back_in_dos_) return text_screen(2, Rgb{170, 170, 170});
-            if (faulted_) {   // (the system-modal box's navy frame over the wizard, whose title bar stays navy)
-                Picture p = wizard_page(7, false);
-                paint(p, 92, 160, 548, 320, Rgb{255, 255, 255});
-                paint(p, 92, 160, 548, 166, Rgb{0, 0, 168});
-                paint(p, 92, 160, 98, 320, Rgb{0, 0, 168});
-                paint(p, 542, 160, 548, 320, Rgb{0, 0, 168});
-                return p;
-            }
+            if (faulted_) return fault_over(wizard_page(7, false));   // (the wizard's title bar stays navy)
             if (warning_) {
                 Picture p = wizard_page(7, false);
                 paint(p, 40, 70, 600, 78, kWhite);   // (the wizard's title bar white: the box is in front)
@@ -209,7 +202,9 @@ private:
             if (page_ == 1) return solid(640, 480, kGrey);   // the License page: its grey at the three points
             if (now_ < detecting_until_) return wizard_page(7, false);
             return wizard_page(page_, true);
-        case Phase::Copy: return page(looks_);   // the bar moves with every look
+        case Phase::Copy:
+            if (ends_ == Ends::CopyFaults && in_phase() > std::chrono::seconds(30)) return fault_over(page(3));
+            return page(looks_);   // the bar moves with every look
         case Phase::Finish: return with_print(page(3), kFinishPrint);
         case Phase::Box: return page(9);
         case Phase::Restart:
@@ -235,6 +230,13 @@ private:
             return desktop();
         }
         return solid(640, 480, kBlack);
+    }
+    static Picture fault_over(Picture p) {   // (the system-modal box, with its navy frame)
+        paint(p, 92, 160, 548, 320, Rgb{255, 255, 255});
+        paint(p, 92, 160, 548, 166, Rgb{0, 0, 168});
+        paint(p, 92, 160, 98, 320, Rgb{0, 0, 168});
+        paint(p, 542, 160, 548, 320, Rgb{0, 0, 168});
+        return p;
     }
     static Picture welcome_error_box() {
         Picture p = solid(640, 480, kWhite);
@@ -365,6 +367,15 @@ CB_TEST("verify.gate16.install16.an_error_box_in_windows_fails", [] {
     FakeSetup machine(FakeSetup::Ends::WindowsErrorBox);
     const Outcome o = drive(machine, "fix95cpu.ima");
     CB_CHECK_EQ(std::string(word(o.verdict)), "FAIL(error box)");
+});
+
+CB_TEST("verify.gate16.install16.a_fault_box_during_the_copy_fails_at_once", [] {
+    FakeSetup machine(FakeSetup::Ends::CopyFaults);
+    const Outcome o = drive(machine, "fix95cpu.ima");
+    CB_CHECK_EQ(std::string(word(o.verdict)), "FAIL(error box)");
+    CB_CHECK_EQ(o.stage, "copy");
+    CB_CHECK(std::find(machine.kept.begin(), machine.kept.end(), "copy-box") != machine.kept.end());
+    CB_CHECK(machine.commands.empty());   // (no Finish, no disk)
 });
 
 CB_TEST("verify.gate16.install16.a_copy_that_never_ends_times_out", [] {
