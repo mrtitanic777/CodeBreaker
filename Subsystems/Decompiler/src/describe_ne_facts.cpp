@@ -867,9 +867,18 @@ std::vector<std::string> call_overrides(const NeDescription& d) {
             const std::vector<Insn> ins = code.decode(off, end, true);
             std::set<std::int64_t> targets = jump_targets(ins);
             // (what the prologue pushes is saved registers, not arguments: the count stops there)
+            // (DS, SI or DI pushed there and never popped is no register saved: MSGSRV32's 1:0D9C begins `push bp / mov bp, sp / push si / push ds /
+            // push [bp+0Ch] / push 104h / call [bp+8]`, a far pointer and a word, and passed the pointer's offset and the word)
+            // (one that ends in a jump to a tail pops them there: KEYBOARD's 9:0A16)
+            const bool returns_here = std::any_of(ins.begin(), ins.end(), [](const Insn& p) { return p.mn == "ret" || p.mn == "retf"; });
+            const auto argument = [&](std::size_t q) {
+                if (!returns_here || ins[q].mn != "push" || !eq_any(ins[q].op_str, {"ds", "si", "di"}) || (q + 1 < ins.size() && ins[q + 1].mn == "pop")) return false;
+                return std::none_of(ins.begin() + static_cast<std::ptrdiff_t>(q) + 1, ins.end(), [&](const Insn& p) { return p.mn == "pop" && p.op_str == ins[q].op_str; });
+            };
             std::int64_t prologue = off;
             for (std::size_t q = 0; q < std::min<std::size_t>(ins.size(), 12); ++q) {
                 const Insn& i = ins[q];
+                if (argument(q)) break;
                 if (i.mn == "nop" || i.mn == "enter" || i.op_str == "ax, ds" || i.op_str == "bp, sp" || i.op_str == "ds, ax" ||
                     ((i.mn == "push" || i.mn == "inc") && eq_any(i.op_str, {"bp", "ds", "si", "di"})) || (i.mn == "pop" && i.op_str == "ax") ||
                     (i.mn == "mov" && i.op_str.starts_with("ax, 0x")) || (i.mn == "sub" && i.op_str.starts_with("sp,"))) {

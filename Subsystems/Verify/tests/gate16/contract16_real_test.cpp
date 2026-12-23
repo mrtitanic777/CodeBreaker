@@ -72,7 +72,8 @@ CB_TEST("verify.gate16.contract16.real_modules_match_recorded", [] {
             const std::size_t lo = *text::parse_int<std::size_t>(p[2], 16);
             const std::size_t hi = *text::parse_int<std::size_t>(p[3], 16);
             const std::string expected = p.size() > 4 ? std::string(p[4]) : std::string();
-            const std::vector<Call> got = calls(cs, images.at(segment), segment, lo, hi, formula_name, formula_removes);
+            std::vector<Call> got = calls(cs, images.at(segment), segment, lo, hi, formula_name, formula_removes);
+            std::erase_if(got, [](const Call& c) { return c.callee == kThroughPointer; });   // (the record is of the direct calls)
             ++functions;
             with_calls += !expected.empty();
             rows += got.size();

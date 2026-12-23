@@ -76,9 +76,12 @@ struct Call {
 using NameOf = std::function<std::optional<std::string>(const CalleeKey&)>;
 using Removes = std::function<std::optional<std::int64_t>(const CalleeKey&)>;
 
-// The direct calls of the code in [lo, hi) of segment `segment` of `image`, in order. `hi` past the end of the image
-// is the end of the image (a function runs to the next one or the segment's end). Calls through a pointer have no
-// callee here and are not listed; a call whose callee has no name is not either.
+// The callee of a call through a pointer: listed only where all that was pushed is known, as `pushed`.
+inline constexpr std::string_view kThroughPointer = "a function through a pointer";
+
+// The calls of the code in [lo, hi) of segment `segment` of `image`, in order. `hi` past the end of the image
+// is the end of the image (a function runs to the next one or the segment's end). Calls through a pointer have
+// no callee here (kThroughPointer); a call whose callee has no name is not either.
 std::vector<Call> calls(const platforms::Decoder& decoder, ByteView image, unsigned segment, std::size_t lo,
                         std::size_t hi, const NameOf& name_of, const Removes& removes = {});
 

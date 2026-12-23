@@ -87,8 +87,8 @@ CB_TEST("verify.gate16.contract16.what_the_caller_takes_off", [] {
         // a join: a jump lands after the pushes of two paths, and a path's pushes are not all known
         CB_CHECK_EQ(calls_of("55" "8bec" "6a01" "74" "03" "6a02" "50" "9a" "00" "00" "00" "e0" "83c406" "cb", with),
                     "[GlobalSize 6 null -]");
-        // a call through a pointer has no callee here
-        CB_CHECK_EQ(calls_of("55" "8bec" "6a01" "ff1e" "0010" "83c402" "cb", with), "");
+        // a call through a pointer has no callee here: only what was pushed
+        CB_CHECK_EQ(calls_of("55" "8bec" "6a01" "ff1e" "0010" "83c402" "cb", with), "[a function through a pointer 0 2 leave]");
         // room for locals (`sub sp, 16`) is not an argument; nothing pushed for the call
         CB_CHECK_EQ(calls_of("55" "8bec" "83ec10" "6a01" "e8" "0000" "cb", with), "[nearb 0 null -]");
     }
@@ -246,6 +246,28 @@ CB_TEST("verify.gate16.contract16.ds_pushed_first_is_an_argument_unless_given_ba
     // push ds / push 1 / call / add sp, 2 / pop ds / pop bp / ret: saved, and given back
     const Bytes saved = module_image({0x55, 0x8B, 0xEC, 0x1E, 0x6A, 0x01, 0xE8, 0x37, 0x00, 0x83, 0xC4, 0x02, 0x1F, 0x5D, 0xC3});
     CB_CHECK(mismatches(described(saved), described(one_push(2)), kMap, kNames).empty());
+});
+
+CB_TEST("verify.gate16.contract16.fewer_bytes_pushed_for_a_call_through_a_pointer", [] {
+    // push bp / mov bp, sp / push si / [push ds] / push [bp+0Ch] / push 104h / call far [bp+8] / [pop ds] / pop si / leave / ret: MSGSRV32's 1:0D9C hands
+    // on a far pointer and a word, and its C lost the pointer's segment
+    const auto body = [](bool ds, bool given_back) {
+        Bytes image(0x41, 0x90);
+        Bytes b{0x55, 0x8B, 0xEC, 0x56};
+        if (ds) b.push_back(0x1E);
+        for (const std::uint8_t x : Bytes{0xFF, 0x76, 0x0C, 0x68, 0x04, 0x01, 0xFF, 0x5E, 0x08}) b.push_back(x);
+        if (given_back) b.push_back(0x1F);
+        for (const std::uint8_t x : Bytes{0x5E, 0xC9, 0xC3}) b.push_back(x);
+        std::copy(b.begin(), b.end(), image.begin());
+        image[0x40] = 0xC3;
+        return image;
+    };
+    const auto found = mismatches(described(body(true, false)), described(body(false, false)), kMap, kNames);
+    CB_CHECK_EQ(found.size(), 1u);
+    if (found.contains("caller")) CB_CHECK_EQ(found.at("caller"), "it pushes [4] argument bytes for a function through a pointer, the original [6]");
+    CB_CHECK(mismatches(described(body(true, true)), described(body(false, false)), kMap, kNames).empty());    // (saved, not handed on)
+    CB_CHECK(mismatches(described(body(false, false)), described(body(true, false)), kMap, kNames).empty());   // (more: a register of ours put away)
+    CB_CHECK(mismatches(described(body(true, false)), described(body(true, false)), kMap, kNames).empty());
 });
 
 CB_TEST("verify.gate16.contract16.a_register_put_away_first_is_no_argument_of_a_later_call", [] {

@@ -508,7 +508,7 @@ void Function::build(const ne::Module& module, const Request& request, const Sym
                     const bool plain = op.base == 0 && op.index == 0;
                     if (plain && disp < request.cs_ok) continue;   // the segment's lead-in: where it was
                     if (!plain && ins.size < 4 && !disp) cs_registers_ = true;
-                    if (request.whole && plain) {                   // the whole segment is where it was, unless its pieces move up: see moves_whole
+                    if (request.whole && plain && !hole_at(disp)) { // the whole segment is where it was, unless its pieces move up: see moves_whole
                         cs_numbers_[at] = disp;
                         continue;
                     }

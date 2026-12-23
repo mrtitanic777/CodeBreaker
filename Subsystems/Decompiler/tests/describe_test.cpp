@@ -734,6 +734,23 @@ CB_TEST("decompile.describe.a_near_pointer_kept_in_data_names_a_function", [] {
     CB_CHECK(dsc::near_pointer_targets(code) == (std::set<std::pair<std::uint16_t, std::uint16_t>>{{std::uint16_t{0x9A44}, std::uint16_t{0x20}}, {std::uint16_t{0x9A44}, std::uint16_t{0x3B}}}));
 });
 
+// DS pushed at the start and never popped is an argument of the first call, not a register saved (MSGSRV32's 1:0D9C: a far pointer and a word, and the
+// call through a pointer was described with the pointer's offset and the word).
+CB_TEST("decompile.describe.a_segment_pushed_and_never_popped_is_an_argument", [] {
+    const auto line = [](bool saved) {
+        dsc::NeDescription d;
+        d.segment_bytes[1] = Bytes{0x55, 0x8B, 0xEC, 0x56, 0x1E,                                   // push bp / mov bp, sp / push si / push ds
+                                   0xFF, 0x76, 0x0C, 0x68, 0x04, 0x01, 0xFF, 0x5E, 0x08,           // push [bp+0Ch] / push 104h / call far [bp+8]
+                                   static_cast<std::uint8_t>(saved ? 0x1F : 0x90), 0x5E, 0xC9, 0xC2, 0x0A, 0x00};   // pop ds or nop / pop si / leave / ret 0Ah
+        d.names[dsc::address(1, 0)] = "f";
+        d.where_map[dsc::address(1, 0)] = {1, 0};
+        const std::vector<string> lines = dsc::call_overrides(d);
+        return lines.empty() ? string() : lines.front();
+    };
+    CB_CHECK(line(false).find("\t6\t__stdcall16far") != string::npos);
+    CB_CHECK(line(true).find("\t4\t__stdcall16far") != string::npos);
+});
+
 // Which DOS services leave DS and ES alone, where the number is seen: SETUPX's 22:36EC sets the disk transfer address (1Ah) and reads ES after.
 CB_TEST("decompile.describe.a_dos_service_that_keeps_the_segments", [] {
     const auto keeps = [](const Bytes& code, const std::set<std::int64_t>& joins = {}) {

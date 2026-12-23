@@ -330,6 +330,23 @@ CB_TEST("decompile.origin.verdicts_on_a_real_module", [] {
     CB_CHECK(report("lzexpand.dll", r, false).starts_with(std::format("lzexpand.dll: {} functions -- {} C, {} assembly\n", r.functions.size(), s.c, s.assembly)));
 });
 
+// KEYBOARD's 9:0B73 calls 9:0BAA, which writes at ES:DI, with both as its own caller left them (ES put away and taken back round a read of the BIOS's
+// data): it takes them too, and its caller ENABLE, which loads them, is assembly with it. ENABLE's C loaded nothing, and Windows stopped at a blue screen.
+CB_TEST("decompile.origin.registers_handed_on_to_an_inner_routine_are_arguments", [] {
+    const std::filesystem::path path = testing::data_path("decompile/testdata/describe/keyboard.drv");
+    fs::ScopedTempDir dir("cb-origin");
+    dsc::NoKnowledge knowledge;
+    const OriginResult r = module16(formats::ne::Module::open_file(path), dir.path(), knowledge);
+    const auto says = [&](std::int64_t off, std::string_view what) {
+        const auto at = r.functions.find(dsc::address(9, off));
+        if (at == r.functions.end()) return false;
+        return at->second.language == Language::Assembly &&
+               std::any_of(at->second.evidence.begin(), at->second.evidence.end(), [&](const std::string& e) { return origin_has_text(e, what); });
+    };
+    CB_CHECK(says(0x0B73, "argument in ES"));
+    CB_CHECK(says(0x0B3C, "with arguments in registers"));
+});
+
 // Calls to compiler helpers: near and far calls to the C compiler's own helpers (named)
 // are noted in the function's compiler notes; a call to any other function is not.
 CB_TEST("decompile.origin.a_call_to_a_compiler_helper_is_noted_near_or_far", [] {

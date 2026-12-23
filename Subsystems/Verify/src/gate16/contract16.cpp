@@ -387,8 +387,18 @@ std::vector<Call> calls(const platforms::Decoder& decoder, ByteView image, unsig
         // (a target of 0 is printed `0`, not `0x0`: every call to a segment's first function -- SUWIN's helpers at 7:0000
         // and 9:0000 -- went unchecked, and a C caller passing one word of a far pointer's two was never seen)
         const std::optional<CalleeKey> key = callee_key(i, segment);
-        if (!key)
-            continue;   // (through a pointer: the callee is not known here)
+        if (!key) {
+            // (through a pointer: the callee is not known, but every byte pushed is, with no call before it that may have left some and no register
+            // put away among the pushes: MSGSRV32's 1:0D9C pushes a far pointer and a word, its C the pointer's offset and the word, and no run
+            // told them apart, the function called being one of its arguments)
+            if (!i.is_call || !stack.contains(k) || !stack.at(k).exact || put_away) continue;
+            const bool saves = std::any_of(ins.begin(), ins.begin() + static_cast<std::ptrdiff_t>(k), [&](const Insn& p) {
+                return p.address >= prologue && p.mnemonic == "push" && (p.op_str == "ds" || p.op_str == "es" || p.op_str == "si" || p.op_str == "di") && restored_at_return(ins, p.op_str);
+            });
+            const bool first_call = std::none_of(ins.begin(), ins.begin() + static_cast<std::ptrdiff_t>(k), [](const Insn& p) { return p.is_call; });
+            if (!saves) out.push_back({std::string(kThroughPointer), {}, stack.at(k).bytes + (first_call ? prologue_pushes : 0), true});
+            continue;
+        }
         const std::optional<std::string> callee = name_of(*key);
         std::size_t after = k + 1;
         while (after < ins.size() && ins[after].mnemonic == "nop")
@@ -746,7 +756,7 @@ std::map<std::string, std::string> mismatches(const Described& original, const D
                     const std::set<std::int64_t>& sa = push_a->second;
                     const std::set<std::int64_t>& sb = push_b->second;
                     const bool fewer = *sb.rbegin() < *sa.begin();
-                    const bool other = sa != sb && sa.size() == 1 && sb.size() == 1 && !is_variadic(callee);
+                    const bool other = sa != sb && sa.size() == 1 && sb.size() == 1 && !is_variadic(callee) && callee != kThroughPointer;
                     if (fewer || other) {
                         out[name] = std::format("it pushes {} argument bytes for {}, the original {}", list_text(sb),
                                                 callee, list_text(sa));

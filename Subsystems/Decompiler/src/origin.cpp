@@ -862,7 +862,52 @@ Result module16(const formats::ne::Module& module, const std::filesystem::path& 
         });
         if (arg && o->language == Language::Assembly) takes_registers.insert(place);
     }
+    // One that calls such a function, of its segment, with a register C passes nothing in (ES, SI, DI, CX) as it came in takes it itself: KEYBOARD's 9:0B73
+    // saves ES, reads the BIOS's data through it, takes it back and has 9:0BAA write at ES:DI, which ENABLE loaded; its C loaded nothing.
+    std::map<std::pair<std::int64_t, std::int64_t>, std::set<std::string>> handed;   // what each takes in those
+    for (const auto& place : takes_registers) {
+        for (const std::string& e : by_place.at(place)->evidence) {
+            for (const std::string_view r : {"es", "si", "di", "cx"})
+                if (e.starts_with(kArgumentIn) && origin_kind_of(e).substr(kArgumentIn.size()) == origin_upper(std::string(r))) handed[place].insert(std::string(r));
+        }
+    }
     std::vector<std::pair<std::int64_t, std::string>> found;   // the verdicts to add (made after the walk: the walk reads the table above)
+    for (bool again = true; again;) {
+        again = false;
+        for (const auto& [va, verdict] : res.functions) {
+            const std::pair<std::int64_t, std::int64_t> place{d.where_map.at(va).seg, d.where_map.at(va).off};
+            const Origin* const o = &verdict;
+            if (o->language != Language::Assembly || takes_registers.contains(place)) continue;
+            const Code16& code = code_of(place.first);
+            std::set<std::string> written;
+            std::vector<bool> pushed_es;   // the ES pushed, as it came in or not
+            for (const Insn& ins : code.decode(place.second, origin_end_of(starts.at(place.first), place.second, code.size()), true)) {
+                if (!ins.regs_ok || origin_one_of(ins.mn, {"jmp", "ljmp", "ret", "retf", "iret", "int", "lcall", "popa", "popaw"})) break;
+                if (ins.mn == "call") {
+                    if (ins.operands.empty() || ins.operands[0].kind != OperandKind::Immediate) break;
+                    const auto callee = by_place.find({place.first, ins.operands[0].imm & 0xFFFF});
+                    if (callee == by_place.end() || !takes_registers.contains(callee->first)) break;
+                    for (const std::string& r : handed[callee->first]) {
+                        if (written.contains(r)) continue;
+                        found.emplace_back(va, "argument in " + origin_upper(r) + " (" + text::hex(static_cast<std::uint64_t>(ins.address), 4) + " for " + callee->second->name + ")");
+                        takes_registers.insert(place);
+                        handed[place].insert(r);
+                        again = true;
+                    }
+                    break;
+                }
+                if (ins.mn == "push" && ins.op_str == "es") pushed_es.push_back(!written.contains("es"));
+                if (ins.mn == "pop" && ins.op_str == "es") {
+                    const bool as_it_came = !pushed_es.empty() && pushed_es.back();
+                    if (!pushed_es.empty()) pushed_es.pop_back();
+                    if (as_it_came) written.erase("es");
+                    else written.insert("es");
+                    continue;
+                }
+                for (const std::uint16_t r : origin_regs_of(ins).written) written.insert(dsc::register_name16(r));
+            }
+        }
+    }
     // A result in the flags: the caller jumps on them right after the call (`call 03E4 / je`, GDI's start: the C of 2:03E4 gave the right AX and
     // whatever flags its last instruction left, and GDI did not load). Neither side is C, which has no word for it.
     std::map<std::int64_t, std::int64_t> va_at;   // segment * 0x10000 + offset -> the function there

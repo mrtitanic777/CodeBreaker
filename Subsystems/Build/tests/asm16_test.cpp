@@ -376,6 +376,25 @@ CB_TEST("build.asm16.what_a_whole_segment_reads_through_cs_by_number_is_told", [
     CB_CHECK(none.first.empty() && !none.second);
 });
 
+// A whole segment's assembly that reads through CS where a function rebuilt from C was says which: MMSYSTEM keeps a far pointer, zero at first, in the
+// four bytes after a function, and the filler of that function's place was jumped through.
+CB_TEST("build.asm16.a_whole_segment_that_reads_a_hole_through_cs_is_refused", [] {
+    const Bytes code{0x2E, 0xFF, 0x2E, 0x08, 0x00, 0x90, 0xCB, 0x90, 0x00, 0x00, 0x00, 0x00};   // jmp far cs:[8] / nop / 6: retf / nop / 8: the pointer
+    const ne::Module m = ne::Module::open(tiny_ne(code, {}));
+    platforms::DecoderSet decoders;
+    asm16::Request r;
+    r.seg = 1;
+    r.start = 0;
+    r.end = static_cast<std::uint32_t>(code.size());
+    r.publics = {{0, "_f1_0"}};
+    r.whole = true;
+    CB_CHECK_EQ(asm16::Function(m, r, answer_symbols, decoders).why(), std::string());
+    r.holes = {{6, 12, "_made_from_c"}};
+    CB_CHECK(has(asm16::Function(m, r, answer_symbols, decoders).why(), "it reads a function rebuilt from C through CS"));
+    r.holes = {{6, 8, "_made_from_c"}};   // (the pointer is not in it)
+    CB_CHECK_EQ(asm16::Function(m, r, answer_symbols, decoders).why(), std::string());
+});
+
 // A far address in two words, each a fix-up or the offset a plain number: its segment is the one its function is in, not the one of the first function
 // where it was (SYSDETMG called 3:0000 for DMSQUERYIOMEM, which had gone to a segment of its own).
 CB_TEST("build.asm16.the_segment_of_a_far_address_is_its_functions", [] {
