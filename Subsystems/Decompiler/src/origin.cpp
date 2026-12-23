@@ -653,6 +653,18 @@ void judge(Origin& o, const Code16& code, std::int64_t start, std::int64_t end, 
         }
         if (mn == "iret") add("IRET (" + at4 + ")");
     }
+    // The error exit of Windows' parameter validation: `push bp / mov bp, sp / push X`, X the place past the function's own return, where KERNEL's
+    // HandleParamError goes, by what is at [bp-2], when a check the function calls finds a parameter wrong (USER's CloseWindow: push 15E0h, its `retf 2` at
+    // 15DDh). C has no such word in its frame, and the checks went to whatever was there.
+    if (body.size() > 3 && body[0].mn == "push" && body[0].op_str == "bp" && body[1].mn == "mov" && body[1].op_str == "bp, sp" && body[2].mn == "push" &&
+        body[2].operands.size() == 1 && body[2].operands[0].kind == OperandKind::Immediate) {
+        const std::int64_t exit = body[2].operands[0].imm & 0xFFFF;
+        for (const Insn& i : body) {
+            if ((i.mn != "ret" && i.mn != "retf") || i.end() != exit) continue;
+            add("pushes its error exit (" + text::hex(static_cast<std::uint64_t>(body[2].address), 4) + " push " + text::hex(static_cast<std::uint64_t>(exit), 4) + ")");
+            break;
+        }
+    }
     // A call made while DS is another segment's: KERNEL's LocalInit and InitAtomTable work on the heap of whatever DS says (GDI's 2:045F makes a
     // block, `mov ds, dx`, and its atom table there; its C made the table in GDI's own segment, and GDI did not load). C calls with its own DS.
     // (its own put there on the way in is `_loadds`: AX from DS or a segment's number, then DS from AX)

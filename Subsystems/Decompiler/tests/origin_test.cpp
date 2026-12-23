@@ -156,6 +156,13 @@ CB_TEST("decompile.origin.a_call_with_another_segment_in_ds_is_assembly", [] {
                          "calls with another segment in DS"));
 });
 
+CB_TEST("decompile.origin.an_error_exit_pushed_for_the_parameter_checks_is_assembly", [] {
+    // push bp ; mov bp,sp ; push 0Fh ; mov bx,[bp+6] ; pop cx ; pop bp ; retf 2 ; (000F) retf 2 -- USER's CloseWindow, its two calls left out
+    CB_CHECK(origin_has(origin_judged({0x55, 0x8B, 0xEC, 0x68, 0x0F, 0x00, 0x8B, 0x5E, 0x06, 0x90, 0x59, 0x5D, 0xCA, 0x02, 0x00, 0xCA, 0x02, 0x00}), "pushes its error exit (0003 push 000f)"));
+    // the same with another number: an argument
+    CB_CHECK(!origin_has(origin_judged({0x55, 0x8B, 0xEC, 0x68, 0x10, 0x00, 0x8B, 0x5E, 0x06, 0x90, 0x59, 0x5D, 0xCA, 0x02, 0x00}), "pushes its error exit"));
+});
+
 CB_TEST("decompile.origin.an_array_set_up_is_c", [] {
     // enter 0Ah, 0 / push di / push ss / pop es / lea di, [bp-0Ah] / mov ax, 0 / mov cx, 4 / rep stosw / stosb / pop di / leave / ret
     const Origin array = origin_judged({0xC8, 0x0A, 0x00, 0x00, 0x57, 0x16, 0x07, 0x8D, 0x7E, 0xF6, 0xB8, 0x00, 0x00, 0xB9, 0x04, 0x00, 0xF3, 0xAB, 0xAA, 0x5F, 0xC9, 0xC3});
