@@ -44,6 +44,9 @@ uint2 codebreaker_entry_sp(void);
 #pragma aux codebreaker_entry_sp = "lea ax,[bp+2]" value [ax] modify exact [ax];
 /* a word of the caller's stack: the stack segment, at the entry SP plus `off` */
 #define codebreaker_stack(T, off) (*(T __based(__segname("_STACK")) *)(codebreaker_entry_sp() + (off)))
+/* a virtual device driver's entry, called with a service's number in AX: it reads the arguments from its caller's frame */
+typedef int2 __far codebreaker_service(uint2);
+#pragma aux codebreaker_service parm [ax] value [ax] modify exact [ax bx cx dx es];
 #define false 0
 #define __stdcall16far __far __stdcall
 #define __stdcall16near __near __stdcall

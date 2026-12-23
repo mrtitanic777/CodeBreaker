@@ -653,6 +653,35 @@ void judge(Origin& o, const Code16& code, std::int64_t start, std::int64_t end, 
         }
         if (mn == "iret") add("IRET (" + at4 + ")");
     }
+    // A call made while DS is another segment's: KERNEL's LocalInit and InitAtomTable work on the heap of whatever DS says (GDI's 2:045F makes a
+    // block, `mov ds, dx`, and its atom table there; its C made the table in GDI's own segment, and GDI did not load). C calls with its own DS.
+    // (its own put there on the way in is `_loadds`: AX from DS or a segment's number, then DS from AX)
+    {
+        bool other = false;
+        for (std::size_t k = 0; k < body.size(); ++k) {
+            const Insn& i = body[k];
+            if ((i.mn == "mov" && i.op_str.starts_with("ds, ")) || i.mn == "lds") {
+                bool own = false;
+                if (i.op_str == "ds, ax") {
+                    for (std::size_t q = k; q-- > 0;) {
+                        const std::vector<dsc::Operand>& p = body[q].operands;
+                        if (p.empty() || p[0].kind != OperandKind::Register || p[0].reg != X86_REG_AX || body[q].mn == "push") continue;
+                        own = body[q].op_str == "ax, ds" || (body[q].mn == "mov" && p.size() == 2 && p[1].kind == OperandKind::Immediate);
+                        break;
+                    }
+                    own = own || (k < 8 && std::none_of(body.begin(), body.begin() + static_cast<std::ptrdiff_t>(k), [](const Insn& b) {
+                                      return b.operands.size() == 2 && b.operands[0].kind == OperandKind::Register && b.operands[0].reg == X86_REG_AX;
+                                  }));   // (KERNEL's loader writes the segment's number in AX for an entry point)
+                }
+                other = !own;
+            } else if ((i.mn == "pop" && i.op_str == "ds") || leaves(i.mn)) {
+                other = false;
+            } else if (other && (i.mn == "call" || i.mn == "lcall")) {
+                add("calls with another segment in DS (" + text::hex(static_cast<std::uint64_t>(i.address), 4) + ")");
+                break;
+            }
+        }
+    }
     // SI or DI changed and never saved: given back changed -- a result, or a pointer moved on for the caller. The C compilers keep both (a
     // register variable is pushed first).
     std::set<std::string> changed, saved;
@@ -779,6 +808,40 @@ Result module16(const formats::ne::Module& module, const std::filesystem::path& 
         if (arg && o->language == Language::Assembly) takes_registers.insert(place);
     }
     std::vector<std::pair<std::int64_t, std::string>> found;   // the verdicts to add (made after the walk: the walk reads the table above)
+    // A result in the flags: the caller jumps on them right after the call (`call 03E4 / je`, GDI's start: the C of 2:03E4 gave the right AX and
+    // whatever flags its last instruction left, and GDI did not load). Neither side is C, which has no word for it.
+    std::map<std::int64_t, std::int64_t> va_at;   // segment * 0x10000 + offset -> the function there
+    for (const auto& [va, o] : res.functions) va_at[d.where_map.at(va).seg * 0x10000 + d.where_map.at(va).off] = va;
+    for (const auto& [va, o] : res.functions) {
+        const dsc::SegOff place = d.where_map.at(va);
+        const Code16& code = code_of(place.seg);
+        const std::vector<Insn> body = code.decode(place.off, origin_end_of(starts.at(place.seg), place.off, code.size()), true);
+        for (std::size_t k = 0; k < body.size(); ++k) {
+            const Insn& call = body[k];
+            const std::vector<dsc::Operand>& ops = call.operands;
+            std::int64_t to = -1;
+            if (call.mn == "call" && !ops.empty() && ops[0].kind == OperandKind::Immediate) {
+                to = place.seg * 0x10000 + (ops[0].imm & 0xFFFF);
+            } else if (call.mn == "lcall" && ops.size() == 2 && ops[0].kind == OperandKind::Immediate && ops[1].kind == OperandKind::Immediate) {
+                const auto there = d.where_map.find((ops[0].imm << 16) | (ops[1].imm & 0xFFFF));
+                if (there != d.where_map.end()) to = there->second.seg * 0x10000 + there->second.off;
+            }
+            const auto callee = va_at.find(to);
+            if (callee == va_at.end() || origin_is_compiler_helper(res.functions.at(callee->second).name)) continue;
+            for (std::size_t q = k + 1; q < body.size() && q < k + 6; ++q) {
+                const Insn& i = body[q];
+                if (!i.regs_ok || origin_one_of(i.mn, {"call", "lcall", "jmp", "ljmp", "int", "pushf", "loop", "jcxz", "ret", "retf", "iret"})) break;
+                const auto has = [](const auto& regs) { return std::find(regs.begin(), regs.end(), X86_REG_EFLAGS) != regs.end(); };
+                if (has(i.regs_read) && !origin_has_rep(i) && !kStringOps.contains(i.mn)) {
+                    const std::string at = text::hex(static_cast<std::uint64_t>(call.address), 4);
+                    found.emplace_back(callee->second, "gives its result in the flags (" + o.name + " " + at + ", then " + i.mn + ")");
+                    found.emplace_back(va, "reads the flags " + res.functions.at(callee->second).name + " left (" + at + ")");
+                    break;
+                }
+                if (has(i.regs_write)) break;
+            }
+        }
+    }
     for (auto& [va, o] : res.functions) {
         if (o.language == Language::Assembly) continue;
         const dsc::SegOff place = d.where_map.at(va);

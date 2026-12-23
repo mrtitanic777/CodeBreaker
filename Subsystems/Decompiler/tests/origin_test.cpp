@@ -145,6 +145,17 @@ CB_TEST("decompile.origin.ds_kept_in_a_compilers_frame_is_no_assembly", [] {
     CB_CHECK(origin_has(bare, "keeps DS for its caller round a call"));
 });
 
+// GDI's 2:045F: DS made its new block's round LocalInit, which works on DS's heap. The same call with its own DS, a `_loadds` prologue's, is C.
+CB_TEST("decompile.origin.a_call_with_another_segment_in_ds_is_assembly", [] {
+    // push ds ; mov ds,dx ; call far 0:0 ; pop ds ; ret
+    CB_CHECK(origin_has(origin_judged({0x1E, 0x8E, 0xDA, 0x9A, 0x00, 0x00, 0x00, 0x00, 0x1F, 0xC3}), "calls with another segment in DS (0003)"));
+    // push ds ; mov ds,dx ; pop ds ; call far 0:0 ; ret -- its own again by then
+    CB_CHECK(!origin_has(origin_judged({0x1E, 0x8E, 0xDA, 0x1F, 0x9A, 0x00, 0x00, 0x00, 0x00, 0xC3}), "calls with another segment in DS"));
+    // mov ax,ds ; nop ; push bp ; mov bp,sp ; push ds ; mov ds,ax ; call far 0:0 ; pop ds ; pop bp ; retf
+    CB_CHECK(!origin_has(origin_judged({0x8C, 0xD8, 0x90, 0x55, 0x8B, 0xEC, 0x1E, 0x8E, 0xD8, 0x9A, 0x00, 0x00, 0x00, 0x00, 0x1F, 0x5D, 0xCB}),
+                         "calls with another segment in DS"));
+});
+
 CB_TEST("decompile.origin.an_array_set_up_is_c", [] {
     // enter 0Ah, 0 / push di / push ss / pop es / lea di, [bp-0Ah] / mov ax, 0 / mov cx, 4 / rep stosw / stosb / pop di / leave / ret
     const Origin array = origin_judged({0xC8, 0x0A, 0x00, 0x00, 0x57, 0x16, 0x07, 0x8D, 0x7E, 0xF6, 0xB8, 0x00, 0x00, 0xB9, 0x04, 0x00, 0xF3, 0xAB, 0xAA, 0x5F, 0xC9, 0xC3});

@@ -224,6 +224,7 @@ Logs, traces, dumps and kept scratch files.
 | `CB_CRASH_TRACE` | flag | Decompiler engine: on a crash, write where it was *(decompiler engine)* |
 | `CB_D3D12_DEBUG` | flag | Game runtime: turn on Direct3D 12's debug layer *(game runtime)* |
 | `CB_DEBUG_STRUCTS` | flag | Decompiler engine: show how each structure access's address is made *(decompiler engine)* |
+| `CB_DESCRIBE_KEEP` | path | Keep a 16-bit module's description for the decompiler in this folder |
 | `CB_DN_CS_CRASH` | flag | C# decompiler tests: install the crash filter *(tests)* |
 | `CB_DN_CS_L2` | path | C# decompiler tests: write L2 statistics to this file *(tests)* |
 | `CB_DN_CS_TRACE` | flag | C# decompiler tests: trace *(tests)* |
