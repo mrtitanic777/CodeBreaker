@@ -927,6 +927,31 @@ CB_TEST("decompile.decompiler.an_interrupt_is_given_the_segment_put_in_ds", [] {
     CB_CHECK_EQ(dt_has(kept, "int21(") && !dt_has(kept, "unaff_SI") ? string() : kept, string());
 });
 
+// What an interrupt left in a flag or register is read before the next call, which may take an interrupt of its own and write over it (SETUPX's 22:379A: DOS's
+// "no more files" was read after the disk transfer address was put back, and Setup listed one file until memory was gone).
+CB_TEST("decompile.decompiler.what_an_interrupt_left_is_read_before_the_next_call", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "Subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    const auto of = [&](const cb::Bytes& code, const char* other) {
+        cb::fs::write_file(f.dir.path() / "describe.bin", code);
+        cb::fs::write_text(f.description, "arch\tx86:LE:16:Protected Mode:default\nbytes\t10000000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") + "\t0\t" +
+                                              std::format("{:x}", code.size()) + "\nF\t10000000\tasks\t0\t__cdecl16near\t2\nF\t" + other + "\tother\t0\t__cdecl16near\t2\n");
+        return dc::Decompiler(c).run(f.description).texts.at("asks");
+    };
+    // enter 6, 0 / mov ah, 4Fh / int 21h / sbb ax, ax / mov [bp-6], ax / call other / mov ax, [bp-6] / leave / ret; other: mov ah, 2Fh / int 21h / ret
+    const string flag = of({0xC8, 6, 0, 0, 0xB4, 0x4F, 0xCD, 0x21, 0x1B, 0xC0, 0x89, 0x46, 0xFA, 0xE8, 5, 0, 0x8B, 0x46, 0xFA, 0xC9, 0xC3, 0xB4, 0x2F, 0xCD, 0x21, 0xC3}, "10000015");
+    CB_CHECK_EQ(flag.find("int_CF") < flag.find("other(") && dt_has(flag, "other(") ? string() : flag, string());
+    // mov ah, 4Fh / int 21h / call other / mov ax, si / ret: the register itself
+    const string kept = of({0xB4, 0x4F, 0xCD, 0x21, 0xE8, 3, 0, 0x8B, 0xC6, 0xC3, 0xB4, 0x2F, 0xCD, 0x21, 0xC3}, "1000000a");
+    const std::size_t read = kept.find("= int_SI;");
+    CB_CHECK_EQ(read < kept.find("other(") && dt_has(kept, "other(") ? string() : kept, string());
+});
+
 // A far pointer to a structure, its two words tested and set as one: the parameter that is its segment is part of it now. Kept beside it, every one after stood a
 // word further on (SETUPX's 5:4074).
 CB_TEST("decompile.decompiler.a_far_pointer_parameter_takes_its_segments_place", [] {

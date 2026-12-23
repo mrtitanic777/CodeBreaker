@@ -3181,6 +3181,8 @@ int4 ActionMarkExplicit::baseExplicit(Varnode *vn,int4 maxref)
   PcodeOp *def = vn->getDef();
   if (def == (PcodeOp *)0) return -1;
   if (def->isMarker()) return -1;
+  // CodeBreaker: a copy ActionInterruptRegisters made
+  if (def->code() == CPUI_COPY && ActionInterruptRegisters::isLeft(def->getIn(0))) return -1;
   if (def->isCall()) {
     if ((def->code() == CPUI_NEW)&&(def->numInput() == 1))
       return -2;		// Explicit, but may need special printing
@@ -3541,6 +3543,72 @@ bool ActionMarkImplied::isPossibleAlias(Varnode *vn1,Varnode *vn2,int4 depth)
   return true;
 }
 
+/// \param vn is the given Varnode
+/// \return \b true if it is an output of an interrupt (a call under the __int16 model) other than its result
+bool ActionInterruptRegisters::isLeft(const Varnode *vn)
+
+{
+  if (!vn->isWritten() || !vn->isExtraOut()) return false;
+  const PcodeOp *def = vn->getDef();
+  if (def->code() != CPUI_INDIRECT || def->getIn(1)->getSpace()->getType() != IPTR_IOP) return false;
+  PcodeOp *call = PcodeOp::getOpFromConst(def->getIn(1)->getAddr());
+  if (call == (PcodeOp *)0 || !call->isCall()) return false;
+  FuncCallSpecs *fc = def->getParent()->getFuncdata()->getCallSpecs(call);
+  return fc != (FuncCallSpecs *)0 && fc->getModelName().compare(0, 7, "__int16") == 0;
+}
+
+int4 ActionInterruptRegisters::apply(Funcdata &data)
+
+{
+  if (data.numCalls() < 2) return 0;
+  vector<Varnode *> left;
+  list<PcodeOp *>::const_iterator iter;
+  for(iter=data.beginOpAlive();iter!=data.endOpAlive();++iter) {
+    if ((*iter)->code() != CPUI_INDIRECT) continue;
+    Varnode *vn = (*iter)->getOut();
+    if (vn->hasNoDescend() || !isLeft(vn)) continue;
+    PcodeOp *callop = PcodeOp::getOpFromConst((*iter)->getIn(1)->getAddr());
+    for(int4 j=0;j<data.numCalls();++j) {
+      PcodeOp *other = data.getCallSpecs(j)->getOp();
+      if (other == callop || other->isDead() || !vn->getCover()->contain(other,2)) continue;
+      left.push_back(vn);
+      break;
+    }
+  }
+  for(int4 k=0;k<left.size();++k) {
+    Varnode *vn = left[k];
+    PcodeOp *callop = PcodeOp::getOpFromConst(vn->getDef()->getIn(1)->getAddr());
+    vector<PcodeOp *> reads(vn->beginDescend(),vn->endDescend());
+    PcodeOp *copyOp = data.newOp(1,callop->getAddr());
+    data.opSetOpcode(copyOp,CPUI_COPY);
+    Varnode *outVn = data.newUnique(vn->getSize(),vn->getType());
+    data.opSetOutput(copyOp,outVn);
+    for(int4 r=0;r<reads.size();++r)
+      for(int4 s=0;s<reads[r]->numInput();++s)
+	if (reads[r]->getIn(s) == vn)
+	  data.opSetInput(reads[r],outVn,s);
+    data.opSetInput(copyOp,vn,0);
+    data.opInsertAfter(copyOp,callop);
+    count += 1;
+  }
+  return 0;
+}
+
+/// CodeBreaker: does the value come, through what may be printed inside it, from a register or flag an interrupt left?
+/// \param op is the op that makes the value
+/// \param depth is how far to look
+static bool readsInterruptRegister(const PcodeOp *op,int4 depth)
+
+{
+  if (op->isMarker() || op->isCall()) return false;
+  for(int4 i=0;i<op->numInput();++i) {
+    const Varnode *vn = op->getIn(i);
+    if (ActionInterruptRegisters::isLeft(vn)) return true;
+    if (depth > 0 && vn->isWritten() && !vn->isExplicit() && readsInterruptRegister(vn->getDef(),depth-1)) return true;
+  }
+  return false;
+}
+
 /// Marking a Varnode as \e implied causes the input Varnodes to its defining op to propagate farther
 /// in the output.  This may cause eventual variables to hold different values at the same
 /// point in the code. Any input must test that its propagated Cover doesn't intersect its current Cover.
@@ -3572,7 +3640,8 @@ bool ActionMarkImplied::checkImpliedCover(Funcdata &data,Varnode *vn)
       }
     }
   }
-  if (op->isCall() || (op->code() == CPUI_LOAD)) { // loads crossing calls
+  // loads crossing calls (CodeBreaker: and what an interrupt left in its registers and flags, which another one writes over)
+  if (op->isCall() || (op->code() == CPUI_LOAD) || readsInterruptRegister(op,8)) {
     for(i=0;i<data.numCalls();++i) {
       callop = data.getCallSpecs(i)->getOp();
       if (vn->getCover()->contain(callop,2)) return false;
@@ -6116,6 +6185,7 @@ void ActionDatabase::universalAction(Architecture *conf)
   act->addAction( new ActionStructureTransform("blockrecovery", true) );	// Allow mods
   act->addAction( new ActionNormalizeBranches("normalizebranches") );
   act->addAction( new ActionAssignHigh("merge") );
+  act->addAction( new ActionInterruptRegisters("merge") );
   act->addAction( new ActionMergeRequired("merge") );
   act->addAction( new ActionMarkExplicit("merge") );
   act->addAction( new ActionMarkImplied("merge") ); // This must come BEFORE general merging

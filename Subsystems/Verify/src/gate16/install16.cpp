@@ -762,6 +762,13 @@ public:
     void keep(std::string_view stage) override {
         std::error_code ec;
         stdfs::copy_file(machine_.screenshot(), shots_ / std::format("{}-{}.png", tag_, stage), stdfs::copy_options::overwrite_existing, ec);
+        // (CB_INSTALL_DISK: the machine's memory and registers in front of a fault's box, to read who called what)
+        if (const std::optional<std::string> folder = env::get("CB_INSTALL_DISK"); folder && !folder->empty() && stage == "copy-box") {
+            const std::string to = text::replace_all(fs::to_text(stdfs::path(*folder) / tag_), "\\", "/");
+            fs::write_text(to + ".registers.txt", ask("info registers"));
+            command(std::format("pmemsave 0 0x4000000 \"{}.mem\"", to));
+            sleep(std::chrono::seconds(4));
+        }
     }
 
 private:

@@ -57,7 +57,7 @@ Set them the same way in the runs you compare.
 | `CB_INPUT_SCRIPT` | text | Game runtime: a script of pad input to play (frame:button lines) *(game runtime)* |
 | `CB_INPUT_SCRIPT_GAME` | text | Game runtime: the pad script for the game started from the dashboard *(game runtime)* |
 | `CB_INPUT_SCRIPT_RELAUNCH` | text | Game runtime: the pad script for the relaunched dashboard *(game runtime)* |
-| `CB_INSTALL_DISK` | path | Install regression: keep each run's installed hard disk (650 MB) in this folder |
+| `CB_INSTALL_DISK` | path | Install regression: keep each run's installed hard disk (650 MB) in this folder, and the machine's memory at a fault during the copy |
 | `CB_INVERT_MSC6_NATIVE` | flag | Invert: compile with Microsoft C 6 on CodeBreaker's DOS executive |
 | `CB_INVERT_MSC6_PROFILE` | path | Invert: a toolchain profile file for the Microsoft C 6 route |
 | `CB_JOIN_HOLES` | text | Module build: the places functions rebuilt from C leave side by side are one room in these segments (numbers, comma-separated, or on); without it only in a segment that would pass 64K |

@@ -447,6 +447,21 @@ public:
   virtual int4 apply(Funcdata &data);
 };
 
+/// \brief CodeBreaker: keep what an interrupt left in a register or flag where another call comes before it is read
+///
+/// int_CF and its like are printed as names of one record that every interrupt writes. A value read behind another call is copied to a variable
+/// of its own right after its interrupt.
+class ActionInterruptRegisters : public Action {
+public:
+  ActionInterruptRegisters(const string &g) : Action(rule_onceperfunc,"interruptregisters",g) {}	///< Constructor
+  virtual Action *clone(const ActionGroupList &grouplist) const {
+    if (!grouplist.contains(getGroup())) return (Action *)0;
+    return new ActionInterruptRegisters(getGroup());
+  }
+  virtual int4 apply(Funcdata &data);
+  static bool isLeft(const Varnode *vn);	///< Is this what an interrupt left in a register or flag?
+};
+
 /// \brief Mark all the \e implied Varnode objects, which will have no explicit token in the output
 class ActionMarkImplied : public Action {
   /// This class holds a single entry in a stack used to forward traverse Varnode expressions
