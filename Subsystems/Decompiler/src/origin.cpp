@@ -571,6 +571,9 @@ void judge(Origin& o, const Code16& code, std::int64_t start, std::int64_t end, 
                 std::string a = squeezed.substr(0, comma), b = squeezed.substr(comma + 1);
                 if (a > b) std::swap(a, b);
                 if (a == "ax" && b == "dx") add("swaps AX and DX (" + at4 + ")");
+                // (a register swapped with memory: `mov ax, [bp+0Ch] / xchg [bp+6], ax / mov [bp+0Ch], ax`, GDI's CREATERECTRGN; the C compiler swaps through
+                // two registers, and writes this only where it lends one, a local's place kept for it: `xchg [bp-2], bx` and back, GDI's 24:0989)
+                if (squeezed.find('[') != std::string::npos && squeezed.find("[bp-") == std::string::npos) add("swaps a register with memory (" + at4 + ")");
             }
         }
         // AX given back as it came with a bit set, right before the return (`or ax, 1 / retf 2`: USER's VALIDATEWINDOW says "not zero"): a

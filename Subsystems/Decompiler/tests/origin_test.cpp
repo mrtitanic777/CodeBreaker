@@ -94,6 +94,13 @@ CB_TEST("decompile.origin.what_c_never_emits", [] {
     CB_CHECK(origin_has(origin_judged({0x55, 0x8B, 0xEC, 0x67, 0x8B, 0x44, 0x24, 0x04, 0x5D, 0xC3}, true), "32-bit register"));   // mov ax, [esp+4]
 });
 
+CB_TEST("decompile.origin.a_register_swapped_with_memory_is_assembly", [] {
+    // push bp ; mov bp,sp ; mov ax,[bp+6] ; xchg [bp+4],ax ; mov [bp+6],ax ; pop bp ; ret 4 (GDI CREATERECTRGN swaps its four so)
+    CB_CHECK(origin_has(origin_judged({0x55, 0x8B, 0xEC, 0x8B, 0x46, 0x06, 0x87, 0x46, 0x04, 0x89, 0x46, 0x06, 0x5D, 0xC2, 0x04, 0x00}), "swaps a register with memory ("));
+    // enter 2,0 ; mov bx,[bp+4] ; xchg [bp-2],bx ; mov word [bx],0 ; xchg [bp-2],bx ; leave ; ret 2: a register lent by the compiler
+    CB_CHECK(!origin_has(origin_judged({0xC8, 0x02, 0x00, 0x00, 0x8B, 0x5E, 0x04, 0x87, 0x5E, 0xFE, 0xC7, 0x07, 0x00, 0x00, 0x87, 0x5E, 0xFE, 0xC9, 0xC2, 0x02, 0x00}), "swaps a register with memory"));
+});
+
 CB_TEST("decompile.origin.a_register_kept_for_the_caller_is_no_argument", [] {
     // push cx ; push bx ; mov bx,sp ; mov bx,ss:[bx+8] ; pop bx ; pop cx ; xor ax,ax ; retf 2 (USER's VALIDATEWINDOW, cut short)
     const Origin kept = origin_judged({0x51, 0x53, 0x8B, 0xDC, 0x36, 0x8B, 0x5F, 0x08, 0x5B, 0x59, 0x33, 0xC0, 0xCA, 0x02, 0x00});

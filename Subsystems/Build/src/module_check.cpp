@@ -393,6 +393,47 @@ std::string name_segment_function_pointers(std::string_view text,
     return named + out.substr(done);
 }
 
+std::string keep_parameter_block(std::string text) {
+    std::size_t body = text.find("\n{");
+    const std::size_t open = body == std::string::npos ? std::string::npos : text.find('(');
+    const std::size_t close = open == std::string::npos || open > body ? std::string::npos : text.find(")\n", open);
+    if (close == std::string::npos || close > body) return text;
+    const auto word = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+    std::vector<std::string> names, set;
+    for (const std::string_view p : text::split(std::string_view(text).substr(open + 1, close - open - 1), ',')) {
+        const std::string name(text::trim(p));
+        if (name.empty() || !std::ranges::all_of(name, word)) return text;   // (not a K&R heading)
+        names.push_back(name);
+    }
+    bool taken = false;
+    for (const std::string& n : names) {
+        bool its_address = false, stored = false;
+        for (std::size_t at = text.find(n, body); at != std::string::npos; at = text.find(n, at + 1)) {
+            const std::size_t end = at + n.size();
+            if (word(text[at - 1]) || (end < text.size() && word(text[end]))) continue;
+            const std::string_view after = std::string_view(text).substr(end);
+            if (text[at - 1] == '&' && text[at - 2] != '&' && !after.starts_with("->") && !after.starts_with("[") && !after.starts_with(".")) {
+                std::size_t before = at - 1;
+                while (before > 0 && text[before - 1] == ' ') --before;
+                if (before > 0 && (text[before - 1] == '(' || text[before - 1] == ',' || text[before - 1] == '=' || text[before - 1] == ')')) its_address = true;
+            }
+            if (after.starts_with(" = ") && text[at - 1] != '.' && text[at - 1] != '>' && text[at - 1] != '*') stored = true;
+        }
+        if (its_address) taken = true;
+        else if (stored) set.push_back(n);
+    }
+    if (!taken) return text;
+    for (const std::string& n : set)
+        for (std::size_t at = text.find(n + ";\n", close); at < body; at = text.find(n + ";\n", at + 1)) {
+            const std::size_t line = text.rfind('\n', at) + 1;
+            if (word(text[at - 1]) || text.substr(line, at - line).find('(') != std::string::npos) continue;
+            text.insert(at, "volatile ");
+            body += std::string_view("volatile ").size();
+            break;
+        }
+    return text;
+}
+
 std::string name_near_pointers(std::string_view text, const std::function<std::optional<std::string>(std::uint16_t word, std::uint16_t offset)>& lookup) {
     static const Regex kKept("(\\bg_([0-9a-f]{4}) (?:=|==|!=) )(-?0x[0-9a-fA-F]{1,4}|[0-9]{2,5})(?=[;)\\s])");
     std::string made;

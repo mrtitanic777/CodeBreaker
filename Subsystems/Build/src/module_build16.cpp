@@ -338,6 +338,7 @@ void compile_functions(Ctx16& c) {
                     return at->second;
                 };
                 c.texts[name] = name_function_numbers(name_segment_function_pointers(c.texts[name], function_at), function_at);
+                c.texts[name] = keep_parameter_block(std::move(c.texts[name]));
                 // (and a near function's, kept in a word the segment calls through)
                 const std::uint32_t own = static_cast<std::uint32_t>(home->second);
                 if (!near_pointers.contains(own)) near_pointers[own] = desc::near_pointer_targets(c.segment_bytes(c.segs.at(home->second)));

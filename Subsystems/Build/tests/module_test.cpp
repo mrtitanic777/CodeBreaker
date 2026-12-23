@@ -151,6 +151,13 @@ CB_TEST("build.module.name_function_numbers_names_a_place_set_passed_or_compared
         CB_CHECK_EQ(name_function_numbers(same, lookup), same);
 });
 
+CB_TEST("build.module.parameters_set_beside_one_whose_address_is_handed_on_are_kept", [] {
+    CB_CHECK_EQ(keep_parameter_block("int f(a1,a2,a3)\nint a1;\nint a2;\nint *a3;\n{\n  a1 = a2;\n  a2 = 1;\n  a3 = 0;\n  g((int)&a1);\n}\n"),
+                "int f(a1,a2,a3)\nint a1;\nint volatile a2;\nint *volatile a3;\n{\n  a1 = a2;\n  a2 = 1;\n  a3 = 0;\n  g((int)&a1);\n}\n");
+    for (const char* same : {"int f(a1,a2)\nint a1;\nint a2;\n{\n  a2 = 0;\n  g(a1 & a2, &a1->f_2);\n}\n", "int f(a1,a2)\nint a1;\nint a2;\n{\n  p->a2 = a2;\n  g(&a1);\n}\n"})
+        CB_CHECK_EQ(keep_parameter_block(same), same);
+});
+
 CB_TEST("build.module.a_near_pointer_kept_in_a_word_of_the_data_is_the_functions_name", [] {
     const auto lookup = [](std::uint16_t word, std::uint16_t offset) -> std::optional<std::string> {
         if (word == 0x9a44 && offset == 0x282) return "sub_28_0282";

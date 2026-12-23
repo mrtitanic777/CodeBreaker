@@ -313,6 +313,7 @@ struct CalleeCall {
     std::uint16_t sp = 0;
     std::int64_t n = 0;
     std::uint16_t ret_ip = 0;
+    std::vector<std::pair<std::size_t, std::vector<std::uint16_t>>> own_arguments;   // (as ImportHit's)
 };
 // The instruction at the faulting CS:EIP.
 struct Fault {

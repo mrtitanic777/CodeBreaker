@@ -234,6 +234,9 @@ std::string name_function_pointer_stores(std::string_view text, const std::funct
 // current function's -- anchor "" -- or F's): that function's address, by its name.
 std::string name_segment_function_pointers(std::string_view text,
                                            const std::function<std::optional<std::string>(std::string_view anchor, std::uint64_t offset)>& lookup);
+// The parameters of a function (K&R heading) that hands on the address of one and sets others, volatile: they may be a block, which the compiler does not
+// see (GDI's CreateRectRgn puts its four in the order of a RECT and passes `&a1`; the stores to a2, a3 and a4 were dropped as dead).
+std::string keep_parameter_block(std::string text);
 // A near pointer to a function kept in a word of the data by its number, set or compared (`g_9a44 = 0x282;`, `g_0526 == 0x14e5`): the function's name.
 // `lookup` gives the near function a word called through has at that offset, or nothing.
 std::string name_near_pointers(std::string_view text, const std::function<std::optional<std::string>(std::uint16_t word, std::uint16_t offset)>& lookup);

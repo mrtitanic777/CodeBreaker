@@ -238,6 +238,18 @@ GatePrint gate_print(const emulate::Run& r, bool wide, std::size_t data_length, 
         std::optional<GatePrint::Interrupt> interrupt = std::nullopt;
     };
     std::vector<Made> made;
+    // (what a call is handed the address of, where that is among the function's own arguments: they are at the same places in both builds)
+    const auto own = [&](const std::vector<std::pair<std::size_t, std::vector<std::uint16_t>>>& all, std::size_t count) {
+        std::string out;
+        for (const auto& [k, there] : all) {
+            if (k >= count) continue;
+            std::vector<std::string> words;
+            for (std::size_t i = 0; i < there.size(); ++i)
+                words.push_back(iso_word(there[i], entry, i + 1 < there.size() ? std::optional<std::int64_t>(there[i + 1]) : std::nullopt, places));
+            out += std::format(" with [{}] at argument {}", text::join(words, ","), k + 1);
+        }
+        return out;
+    };
     for (const w16::CalleeCall& c : t.calls_out) {
         std::vector<std::string> words;
         for (std::size_t i = 0; i < c.args.size(); ++i) {
@@ -248,12 +260,12 @@ GatePrint gate_print(const emulate::Run& r, bool wide, std::size_t data_length, 
             const std::optional<std::int64_t> next = i + 1 < c.args.size() && !later ? std::optional<std::int64_t>(c.args[i + 1]) : std::nullopt;
             words.push_back(iso_word(c.args[i], entry, next, places));
         }
-        made.push_back({c.n, std::format("{}({})", c.name, text::join(words, ",")), std::nullopt});
+        made.push_back({c.n, std::format("{}({})", c.name, text::join(words, ",")) + own(c.own_arguments, c.args.size()), std::nullopt});
     }
     // (a callback passed to Windows -- MakeProcInstance's procedure, an enumeration's -- is the function it names, as one passed to the module's own)
     const lanes::PointerName callback = [&places](std::int64_t offset, std::int64_t selector) { return iso_place(offset, selector, places); };
     for (const emulate::ImportHit& h : t.imports_hit) {
-        Made call{h.n, "api " + lanes::win16_call_text(h, {}, entry, {}, callback), std::nullopt};
+        Made call{h.n, "api " + lanes::win16_call_text(h, {}, entry, {}, callback) + (h.arg_bytes ? own(h.own_arguments, static_cast<std::size_t>(*h.arg_bytes) / 2) : std::string()), std::nullopt};
         if (h.arg_bytes && *h.arg_bytes == 0 && !h.interrupt) {   // (it removes nothing: none, or the caller's to remove -- told by the caller)
             call.open.emplace();
             // (of more words than were kept, not the last: whether it is a pointer into the stack is told by the word after it)

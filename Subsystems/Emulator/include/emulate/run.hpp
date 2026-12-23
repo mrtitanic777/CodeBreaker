@@ -74,6 +74,9 @@ struct ImportHit {
     bool unmodelled = false;                      // the stand-in knew nothing of it
     // up to 32 bytes at the code a stack word pointed into (to the first zero), by the word's place
     std::vector<std::pair<std::size_t, Bytes>> pointed;
+    // The words from the place in the running function's own arguments a stack word points at, up to four, by the word's place (windows16): a block it
+    // makes of them there (`lea di, [bp+6]` for a RECT)
+    std::vector<std::pair<std::size_t, std::vector<std::uint16_t>>> own_arguments;
 };
 
 // A virtual device driver's call: INT 20h service `number` of `device`, or -- with no device -- a call out through

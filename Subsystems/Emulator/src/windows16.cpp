@@ -1196,6 +1196,21 @@ private:
         return out;
     }
 
+    // The words at the places in the running function's own arguments the `count` words at `first` in the stack point at: both builds are handed those at the
+    // same places. (GDI's CreateRectRgn puts its four in the order of a RECT and passes its address: the C's compiler dropped three of the stores, and the
+    // address alone was compared.)
+    std::vector<std::pair<std::size_t, std::vector<std::uint16_t>>> own_arguments(std::uint32_t first, std::size_t count) {
+        std::vector<std::pair<std::size_t, std::vector<std::uint16_t>>> out;
+        const std::uint32_t low = 0xFFF0 - 2 * static_cast<std::uint32_t>(arg_places_.size());
+        for (std::size_t k = 0; k < count; ++k) {
+            const std::uint32_t w = word_at(uc_, kStackBase + ((first + 2 * k) & 0xFFFF));
+            if (w < low || w >= 0xFFF0 || w % 2 != 0) continue;
+            std::vector<std::uint16_t>& there = out.emplace_back(k, std::vector<std::uint16_t>()).second;
+            for (std::uint32_t at = w; at < 0xFFF0 && there.size() < 4; at += 2) there.push_back(word_at(uc_, kStackBase + at));
+        }
+        return out;
+    }
+
     // A call into another of the module's functions, recorded and answered.
     void answer(std::int64_t address, std::int64_t n) {
         const RegIds& r = regs();
@@ -1213,7 +1228,7 @@ private:
         const std::size_t pushed = words.size();
         for (const auto& [bits, reg] : {std::pair{callee.ax, r.eax}, std::pair{callee.dx, r.edx}, std::pair{callee.bx, r.ebx}})
             if (bits != 0) words.push_back(static_cast<std::uint16_t>(uc_.reg_read(reg) & bits));
-        rec_.calls_out.push_back({callee.name, words, static_cast<std::uint16_t>(spn), n, ip});
+        rec_.calls_out.push_back({callee.name, words, static_cast<std::uint16_t>(spn), n, ip, own_arguments(first, pushed)});
         // The made-up result is made from the words as they compare between builds: a place in the stack, or the stack's or data's
         // selector, legitimately differs (USER's eleven RegisterClass callers kept a result made from their frame's address, and
         // "differed"). The text it is hashed from -- the name and the list of those words -- is fixed, so a recorded run replays.
@@ -1303,6 +1318,7 @@ private:
             return;
         }
         hit.args_stack = args_stack;
+        hit.own_arguments = own_arguments(spn + 4, args_stack.size());
         hit.n = n;
         hit.ret_ip = ip;
         hit.ret_cs = cs;   // the caller's own code segment

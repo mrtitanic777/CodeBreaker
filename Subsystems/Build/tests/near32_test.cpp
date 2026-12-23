@@ -70,3 +70,17 @@ CB_TEST("build.near32.what_no_burst_carries_is_an_error", [] {
         CB_CHECK(run.err.find("E1081") != std::string::npos || run.out.find("E1081") != std::string::npos);
     }
 });
+
+CB_TEST("build.x86cc.a_parameter_declared_the_old_way_keeps_its_volatile", [] {
+    if (!x86cc::available()) return;
+    // (the qualifier was dropped, and with it the store to b, which g reads through &a: GDI's CreateRectRgn)
+    const std::string body = "{ a = 1; b = 2; g(&a); }\n", g = "extern void __far g(int *);\n";
+    std::string old_way, prototype, plain;
+    CB_CHECK_EQ(compiled("old", g + "void __cdecl __far f(a, b) int volatile a; int volatile b; " + body, &old_way).exit_code, 0);
+    CB_CHECK_EQ(compiled("proto", g + "void __cdecl __far f(int volatile a, int volatile b) " + body, &prototype).exit_code, 0);
+    CB_CHECK_EQ(compiled("plain", g + "void __cdecl __far f(a, b) int a; int b; " + body, &plain).exit_code, 0);
+    const std::initializer_list<int> store = {0xC7, 0x46, 0x08, 0x02, 0x00};   // mov word [bp+8],2
+    CB_CHECK(holds(old_way, store));
+    CB_CHECK(holds(prototype, store));
+    CB_CHECK(!holds(plain, store));
+});
