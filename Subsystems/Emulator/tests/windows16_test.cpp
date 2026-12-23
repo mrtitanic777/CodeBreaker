@@ -588,11 +588,33 @@ CB_TEST("emulate.windows16.an_applications_stack_is_in_its_data_segment", [] {
     TraceOptions o;
     o.function = CodePoint{4, 0x13A};
     CB_CHECK(w.runner.trace(copy, o).ax != 0x1234);
-    o.stack_in_data = true;
+    o.data_place = DataPlace::Stack;
     const Trace16 shared = w.runner.trace(copy, o);
     CB_CHECK(shared.ending == Ending::Returned);
     CB_CHECK_EQ(shared.ax, 0x1234);
     CB_CHECK_EQ(shared.layout.data_base.value_or(0), kStackBase);
+});
+
+// 32-bit code reads past 64K of the data segment: the module's next segment, unless the data is apart -- then what no module put there.
+CB_TEST("emulate.windows16.data_apart_has_nothing_of_the_module_behind_it", [] {
+    World w;
+    fs::ScopedTempDir dir("data_apart");
+    const std::filesystem::path copy = dir.path() / "lz.dll";
+    Bytes bytes = fs::read_file(module_path("lz"));
+    const formats::ne::Module m = formats::ne::Module::open(bytes);
+    // mov eax, 10040h / mov ax, [eax] / retf
+    const Bytes code{0x66, 0xB8, 0x40, 0, 1, 0, 0x67, 0x8B, 0, 0xCB};
+    std::copy(code.begin(), code.end(), bytes.begin() + static_cast<std::ptrdiff_t>(m.segments()[3].file_offset + 0x13A));
+    fs::write_file(copy, bytes);
+    TraceOptions o;
+    o.function = CodePoint{4, 0x13A};
+    o.data_place = DataPlace::Apart;
+    const Trace16 t = w.runner.trace(copy, o);
+    CB_CHECK(t.ending == Ending::Returned);
+    CB_CHECK_EQ(t.layout.data_base.value_or(0), kApartBase);
+    CB_CHECK(!t.observed.mem_reads.empty() && !t.observed.lazy_maps.empty());   // (the rest: the return's)
+    if (!t.observed.mem_reads.empty()) CB_CHECK_EQ(t.observed.mem_reads[0].addr, std::uint64_t{kApartBase} + 0x10040);
+    if (!t.observed.lazy_maps.empty()) CB_CHECK_EQ(t.observed.lazy_maps[0].addr, std::uint64_t{kApartBase} + 0x10040);
 });
 
 // A local handed to a Windows function that no stand-in fills: as the frame held it, or, asked for, words made up from the call.

@@ -553,7 +553,8 @@ Win16Explored win16_explore(w16::Runner& runner, emulate::pcode::LifterSet* lift
                             std::span<const Vector16> seeds_in, const std::map<std::size_t, concolic::Trail>& known) {
     Win16Explored out;
     const CodeSpan span = target.span.value_or(CodeSpan{target.offset, target.offset});
-    const std::optional<std::uint32_t> ds = base.stack_in_data ? std::optional<std::uint32_t>(w16::kStackBase) : w16_data_base(target.module);
+    std::optional<std::uint32_t> ds = w16_data_base(target.module);
+    if (ds && base.data_place != w16::DataPlace::Window) ds = base.data_place == w16::DataPlace::Stack ? w16::kStackBase : w16::kApartBase;
     const Win16Side bare;
     // The original run on `v` with its branches logged, no shadow; nullopt when the run is not an observation. Every run is kept in `out.made`.
     auto traced = [&](const Vector16& v, emulate::native_shadow::Shadow* shadow) -> std::optional<w16::Trace16> {

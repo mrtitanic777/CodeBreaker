@@ -813,7 +813,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
     constexpr std::uint16_t kLibrary = 0x8000;
     const bool shared_stack = auto_seg != 0 && (nef.header().flags & kLibrary) == 0 && data_end && data_end->segment_end <= 0xE000;
     const std::uint32_t stack_from = shared_stack ? std::max(w16::kSharedStackLow, (data_end->segment_end + 15) & ~15u) : 0x8000;
-    base_orig.stack_in_data = base_ours.stack_in_data = shared_stack;
+    base_orig.data_place = base_ours.data_place = shared_stack ? w16::DataPlace::Stack : w16::DataPlace::Apart;
     base_orig.interrupts = base_ours.interrupts = true;
     if (const auto block = s.ours.find("codebreaker_int"); block != s.ours.end()) base_ours.interrupt_block = block->second.off;
 

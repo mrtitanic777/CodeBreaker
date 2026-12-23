@@ -231,7 +231,7 @@ void patch_chain(Window& w, const formats::ne::Relocation& r, std::uint32_t targ
     }
 }
 
-std::shared_ptr<const Loaded> load_module(const std::filesystem::path& path, unsigned module_slot, bool stack_in_data) {
+std::shared_ptr<const Loaded> load_module(const std::filesystem::path& path, unsigned module_slot, DataPlace data_place) {
     auto loaded = std::make_shared<Loaded>(formats::ne::Module::open(fs::read_file(path)));
     Loaded& m = *loaded;
     m.name = path.filename().generic_string();
@@ -271,7 +271,8 @@ std::shared_ptr<const Loaded> load_module(const std::filesystem::path& path, uns
     for (std::size_t i = 0; i < n; ++i) {
         const formats::ne::Segment& s = m.segments[i];
         CB_ASSERT(s.index == i + 1, "NE segments are numbered 1..n");
-        const std::uint32_t base = stack_in_data && s.index == m.module.header().autodata_segment ? kStackBase : segment_base(s.index);
+        const bool placed = data_place != DataPlace::Window && s.index == m.module.header().autodata_segment;
+        const std::uint32_t base = !placed ? segment_base(s.index) : data_place == DataPlace::Stack ? kStackBase : kApartBase;
         m.bases.push_back(base);
         m.selectors.push_back(selector(module_slot + s.index - 1));
         put_descriptor(m.gdt, module_slot + s.index - 1, descriptor(base, kLimit, !s.is_data()));
@@ -343,7 +344,7 @@ void lay_out(Uc& machine, const Loaded& m) {
         machine.mem_map(m.bases[i], kWindow);
         if (!m.images[i].empty()) machine.mem_write(m.bases[i], m.images[i]);
     }
-    map_if_free(machine, kStackBase, kWindow);   // (Setup::stack_in_data: the data segment's)
+    map_if_free(machine, kStackBase, kWindow);   // (DataPlace::Stack: the data segment's)
     machine.mem_map(kSentinelBase, kWindow);
     map_if_free(machine, kScratchBase, kWindow);
     map_if_free(machine, kOtherBase, kWindow);
@@ -835,7 +836,7 @@ Run record(const std::shared_ptr<const Trace16>& trace) {
 struct Runner::Impl {
     Environment env;
     std::mutex lock;   // guards the three tables below, which every thread asking this Runner shares
-    std::map<std::tuple<std::string, std::uint64_t, std::int64_t, bool>, std::shared_ptr<const Loaded>> loaded;   // (path, size, mtime, stack_in_data) -> the module; lookup only
+    std::map<std::tuple<std::string, std::uint64_t, std::int64_t, DataPlace>, std::shared_ptr<const Loaded>> loaded;   // (path, size, mtime, where its data is) -> the module; lookup only
     std::map<std::pair<std::uint32_t, std::uint32_t>, Bytes> tails;                                         // (data base, segment end) -> the pattern to 64K
     std::map<std::pair<std::string, std::uint64_t>, std::uint32_t> retf;                                    // (recording, address) -> bytes its `retf n` removes
 
@@ -845,18 +846,18 @@ struct Runner::Impl {
         return machine;
     }
 
-    std::shared_ptr<const Loaded> module(const std::filesystem::path& path, bool stack_in_data = false) {
+    std::shared_ptr<const Loaded> module(const std::filesystem::path& path, DataPlace data_place = DataPlace::Window) {
         std::error_code ec;
         const std::uint64_t size = std::filesystem::file_size(path, ec);
         if (ec) throw NotFoundError(path, ec.value());
         const std::int64_t stamp = cb::fs::last_write_time(path, ec).time_since_epoch().count();
         if (ec) throw NotFoundError(path, ec.value());
-        const auto key = std::make_tuple(path.lexically_normal().generic_string(), size, stamp, stack_in_data);
+        const auto key = std::make_tuple(path.lexically_normal().generic_string(), size, stamp, data_place);
         {
             const std::lock_guard<std::mutex> hold(lock);
             if (const auto it = loaded.find(key); it != loaded.end()) return it->second;
         }
-        std::shared_ptr<const Loaded> made = load_module(path, env.module_slot, stack_in_data);   // (two threads may both load it: the later keeps the earlier's)
+        std::shared_ptr<const Loaded> made = load_module(path, env.module_slot, data_place);   // (two threads may both load it: the later keeps the earlier's)
         const std::lock_guard<std::mutex> hold(lock);
         return loaded.emplace(key, std::move(made)).first->second;
     }
@@ -1085,7 +1086,7 @@ private:
             if (setup_.data_end->segment_end < kWindow) {
                 const Bytes& tail = runner_.tail(base, setup_.data_end->segment_end);
                 // (an application's stack is above it, and holds nothing yet)
-                const std::uint32_t until = setup_.stack_in_data ? std::max(setup_.data_end->segment_end, kSharedStackLow) : kWindow;
+                const std::uint32_t until = setup_.data_place == DataPlace::Stack ? std::max(setup_.data_end->segment_end, kSharedStackLow) : kWindow;
                 uc_.mem_write(base + setup_.data_end->segment_end, ByteView(tail.data(), until - setup_.data_end->segment_end));
             }
         }
@@ -1590,7 +1591,7 @@ Runner::Runner(Environment environment) : impl_(std::make_unique<Impl>()) {
 Runner::~Runner() = default;
 
 Trace16 Runner::trace(const std::filesystem::path& path, const TraceOptions& options) {
-    const std::shared_ptr<const Loaded> module = impl_->module(path, options.stack_in_data);
+    const std::shared_ptr<const Loaded> module = impl_->module(path, options.data_place);
     Execution run(*impl_, module, options, options.import_stub);
     std::optional<std::uint32_t> ordinal;
     if (const auto* o = std::get_if<Ordinal>(&options.function)) ordinal = o->number;
@@ -1666,7 +1667,7 @@ Trace16 Runner::probe(const std::filesystem::path& path, const ProbeOptions& opt
         return res;
     };
     const ImportStub stub = wrapped;
-    const std::shared_ptr<const Loaded> module = impl_->module(path, options.stack_in_data);
+    const std::shared_ptr<const Loaded> module = impl_->module(path, options.data_place);
     Execution run(*impl_, module, setup, stub);
     std::optional<std::uint32_t> ordinal;
     if (const auto* o = std::get_if<Ordinal>(&setup.function)) ordinal = o->number;

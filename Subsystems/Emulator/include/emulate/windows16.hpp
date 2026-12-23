@@ -77,6 +77,7 @@ inline constexpr std::uint32_t kLdtAddress = 0x1F00000;     // a recorded call's
 inline constexpr std::uint32_t kScratchLdtAddress = 0x11000; // a run's own LDT: every index onto the scratch segment
 inline constexpr std::uint32_t kForeignBase = 0x2000000;    // the recorded segments' copies, a window each
 inline constexpr std::uint32_t kSnapshotBase = 0x10000000;  // a recorded call's whole memory
+inline constexpr std::uint32_t kApartBase = 0xC000000;      // the data segment, where DataPlace::Apart puts it: nothing behind it up to the recorded memory
 inline constexpr std::uint32_t kOwnBase = 0x8000000;        // the module's own code as the recorded memory's selectors name it
 inline constexpr std::uint32_t kHeapBase = 0xB00000;        // the first far-heap block (the scratch window's own address: block 0 is the scratch)
 inline constexpr std::uint32_t kHeapStride = 0x10000;
@@ -94,7 +95,10 @@ inline constexpr std::uint16_t kImportSelector = (kStackSlot + 1) << 3;   // the
 std::array<std::uint8_t, 8> descriptor(std::uint32_t base, std::uint32_t limit, bool code, unsigned dpl = 0, bool big = false);
 
 // Where the module's segment `index` (1-based) is laid out: its own 64K window.
-// An application's stack is the top of its data segment (SS == DS): with Setup::stack_in_data the data segment is at kStackBase, the stack from here up.
+// Where a run has the module's data segment: in its window among the module's others; in the stack's, as an application's is (SS == DS: the stack is the
+// top of its data segment, from kSharedStackLow up); or apart, at kApartBase. 32-bit code in a 16-bit segment reaches past 64K of it (USER keeps its window
+// structures there: `mov ax, [eax+40h]`), and what is behind it in its window is the module's next segment, another one in a rebuild.
+enum class DataPlace { Window, Stack, Apart };
 inline constexpr std::uint32_t kSharedStackLow = 0x8000;
 constexpr std::uint32_t segment_base(unsigned index) { return kSegmentOrigin + index * kSegmentStride; }
 
@@ -252,7 +256,7 @@ struct Setup {
     bool near_entry = false;                       // a NEAR function: only a return offset is pushed, and returning to it ends the run
     Bytes data_image;                              // written over the start of the data segment before the run (a rebuild gets the original's data)
     Callees callees;
-    bool stack_in_data = false;                    // the stack segment is the data segment, as an application's is
+    DataPlace data_place = DataPlace::Window;
     std::optional<DataEnd> data_end;
     const RecordedCall* context = nullptr;         // a call to replay (the arguments are then not pushed); not owned
     std::vector<MemoryInit> mem_init;
