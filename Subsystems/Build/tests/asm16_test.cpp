@@ -334,6 +334,35 @@ CB_TEST("build.asm16.a_near_entry_through_the_far_helper_names_its_function", []
     CB_CHECK(!has(*g.text(), "offset _f1_c"));
 });
 
+// A far address in two words, each a fix-up or the offset a plain number: its segment is the one its function is in, not the one of the first function
+// where it was (SYSDETMG called 3:0000 for DMSQUERYIOMEM, which had gone to a segment of its own).
+CB_TEST("build.asm16.the_segment_of_a_far_address_is_its_functions", [] {
+    platforms::DecoderSet decoders;
+    asm16::Request r;
+    r.seg = 1;
+    r.start = 0;
+    r.publics = {{0, "_f1_0"}};
+    // call far 1:0010 with a fix-up for each word / retf / the same call again, in bytes nothing reaches / the function
+    const Bytes call{0x9A, 0xFF, 0xFF, 0xFF, 0xFF, 0xCB, 0x9A, 0xFF, 0xFF, 0xFF, 0xFF, 0xCB, 0x90, 0x90, 0x90, 0x90, 0xCB};
+    const ne::Module m = ne::Module::open(tiny_ne(call, {{5, 0, 1, 1, 0x10}, {2, 0, 3, 1, 0x10}, {5, 0, 7, 1, 0x10}, {2, 0, 9, 1, 0x10}}));
+    r.end = 12;
+    const asm16::Function f(m, r, answer_symbols, decoders);
+    CB_CHECK_EQ(f.why(), std::string());
+    CB_CHECK(has(*f.text(), "call far ptr _f1_10"));
+    CB_CHECK(has(*f.text(), "dw   offset _f1_10"));
+    CB_CHECK(has(*f.text(), "dw   seg _f1_10"));
+    CB_CHECK(!has(*f.text(), "seg _seg1"));
+    // push seg 1 (a fix-up) / push 10h (a number) / retf
+    const Bytes push{0x68, 0xFF, 0xFF, 0x68, 0x10, 0x00, 0xCB, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0xCB};
+    const ne::Module n = ne::Module::open(tiny_ne(push, {{2, 0, 1, 1, 0}}));
+    r.end = 7;
+    const asm16::Function g(n, r, answer_symbols, decoders);
+    CB_CHECK_EQ(g.why(), std::string());
+    CB_CHECK(has(*g.text(), "offset _f1_10"));
+    CB_CHECK(has(*g.text(), "seg _f1_10"));
+    CB_CHECK(!has(*g.text(), "seg _seg1"));
+});
+
 // A call in bytes not followed as code, behind bytes that are no instruction (SYSDETMG's 4:0EE2, after a table of its strings' addresses): still
 // written by the name of the function it enters, which is rebuilt from C and placed elsewhere.
 CB_TEST("build.asm16.a_call_behind_bytes_that_are_no_code_names_the_function_rebuilt_from_c", [] {

@@ -298,6 +298,12 @@ void Function::build(const ne::Module& module, const Request& request, const Sym
     const std::vector<std::string> refs = module.module_refs();
 
     std::map<std::uint32_t, std::uint16_t> internal_selector;   // offset -> segment: a selector of the module's own
+    struct Half {   // one word of a far address of the module's own code
+        bool selector = false;
+        std::uint16_t tseg = 0;
+        std::string symbol;
+    };
+    std::map<std::uint32_t, Half> halves;
     const std::vector<ne::Relocation> records = module.relocations(s);
     for (const Place& place : relocated_places(records, blob_)) {
         const std::uint32_t off = place.offset;
@@ -394,6 +400,26 @@ void Function::build(const ne::Module& module, const Request& request, const Sym
         if (add && !internal && src != kSourceSelector) text += std::format(" + {}", add);
         sites_[off] = Directive{width, text};
         if (internal && src == kSourceSelector) internal_selector[off] = tseg;
+        if (internal && (src == kSourceSelector || src == kSourceOffset) && !(tseg > 0 && tseg <= segs.size() && segs[tseg - 1].is_data()))
+            halves[off] = Half{src == kSourceSelector, tseg, sym.substr(0, sym.find(' '))};
+    }
+    // The two words of a far address, each with a fix-up of its own (`call far` to 3:8B64: the offset, then the segment; `push seg / push offset`): the
+    // segment is the one the function is in. By the segment's first symbol it was where the function had been, and a function of more code than its
+    // segment holds goes to another: SYSDETMG called 3:0000 for DMSQUERYIOMEM, placed at the start of a segment of its own.
+    for (auto one = halves.begin(); one != halves.end();) {
+        const auto two = std::next(one);
+        if (two == halves.end()) break;
+        if (one->second.selector == two->second.selector || one->second.tseg != two->second.tseg || two->first - one->first > 6) {
+            one = two;
+            continue;
+        }
+        const auto& [at, half] = one->second.selector ? *one : *two;
+        const Half& place = one->second.selector ? two->second : one->second;
+        if (half.symbol != place.symbol) {
+            sites_[at] = Directive{2, "dw   seg " + place.symbol};
+            externs_[place.symbol] = Linkage::Far;
+        }
+        one = std::next(two);
     }
 
     // the instructions: near calls and jumps leaving the function, and references to its own segment
@@ -446,6 +472,12 @@ void Function::build(const ne::Module& module, const Request& request, const Sym
                 const auto site_at = sites_.find(site);
                 if ((b0 == 0x9A || b0 == 0xEA) && ins.size == 5 && site_at != sites_.end() && site_at->second.size == 4) {
                     symbolic_[at] = Directive{5, std::format("{} far ptr {}", b0 == 0x9A ? "call" : "jmp", sym_of[site])};
+                } else if ((b0 == 0x9A || b0 == 0xEA) && ins.size == 5 && internal_selector.contains(at + 3) && site_at != sites_.end() &&
+                           site_at->second.text.starts_with("dw   offset ")) {
+                    // (its offset has a fix-up of its own too: what the file holds there is a chain's link, not a place)
+                    symbolic_[at] = Directive{5, std::format("{} far ptr {}", b0 == 0x9A ? "call" : "jmp", site_at->second.text.substr(12))};
+                    sites_.erase(at + 1);
+                    sites_.erase(at + 3);
                 } else if ((b0 == 0x9A || b0 == 0xEA) && ins.size == 5 && internal_selector.contains(at + 3)) {
                     // a far call into the module: the file relocates only its selector; its offset is plain bytes --
                     // the target's, which moves with it: the whole is the name
@@ -661,6 +693,7 @@ void Function::raw_far_pointers(const SymbolFor& symbol_for, const std::map<std:
         if (const auto name = named(symbol_for(FunctionRef{tseg, value}))) {
             externs_.emplace(*name, Linkage::Far);
             sites_[q] = Directive{2, "dw   offset " + *name};
+            selector_names(off, *name);
             continue;
         }
         if (q == off + 3 || (q >= 1 && (blob_[q - 1] == 0x9A || blob_[q - 1] == 0xEA))) {
@@ -780,6 +813,26 @@ void Function::far_pointer_offsets(const platforms::Decoder& md, const SymbolFor
         if (!replaced) continue;
         externs_.emplace(name, Linkage::Far);
         symbolic_[at] = Directive{static_cast<std::uint32_t>(data.size()), *replaced};   // (written by its name: see write)
+        // its selector, right beside it, is of the segment that function is put in
+        const std::uint32_t number = at + static_cast<std::uint32_t>(data.size()) - 2;
+        std::optional<std::uint32_t> beside;
+        for (const auto& [o, t] : selectors) {
+            const std::uint32_t away = o > number ? o - number : number - o;
+            if (away > 6 || named(symbol_for(FunctionRef{t, value})) != name) continue;
+            if (!beside || away < (*beside > number ? *beside - number : number - *beside)) beside = o;
+        }
+        if (beside) selector_names(*beside, name);
+    }
+}
+
+// The selector at `off` is written as the segment `name` is in: in its directive, and in the instruction that holds it.
+void Function::selector_names(std::uint32_t off, const std::string& name) {
+    const auto site = sites_.find(off);
+    if (site == sites_.end() || !site->second.text.starts_with("dw   seg ")) return;
+    const std::string was = site->second.text.substr(5);   // `seg X`
+    site->second.text = "dw   seg " + name;
+    for (auto& [at, d] : symbolic_) {
+        if (at <= off && off < at + d.size && d.text.ends_with(was)) d.text = d.text.substr(0, d.text.size() - was.size()) + "seg " + name;
     }
 }
 
