@@ -334,6 +334,30 @@ CB_TEST("build.asm16.a_near_entry_through_the_far_helper_names_its_function", []
     CB_CHECK(!has(*g.text(), "offset _f1_c"));
 });
 
+// What the assembly of a whole segment reads through CS by number, or by a register, holds only where it was: its pieces are not packed (SYSDETMG's
+// sub_5_C3F2 took other code's bytes for the far pointers of its table).
+CB_TEST("build.asm16.what_a_whole_segment_reads_through_cs_by_number_is_told", [] {
+    platforms::DecoderSet decoders;
+    const auto of = [&](const Bytes& code) {
+        const ne::Module m = ne::Module::open(tiny_ne(code, {}));
+        asm16::Request r;
+        r.seg = 1;
+        r.start = 0;
+        r.end = static_cast<std::uint32_t>(code.size());
+        r.publics = {{0, "_f1_0"}};
+        r.whole = true;
+        const asm16::Function f(m, r, answer_symbols, decoders);
+        CB_CHECK_EQ(f.why(), std::string());
+        return std::make_pair(f.cs_numbers(), f.cs_registers());
+    };
+    const auto number = of({0x2E, 0xA1, 0x06, 0x00, 0xCB, 0x90, 0x34, 0x12});   // mov ax, cs:[6] / retf
+    CB_CHECK(number.first.size() == 1 && number.first.begin()->second == 6 && !number.second);
+    CB_CHECK(of({0x2E, 0x8B, 0x07, 0xCB}).second);         // mov ax, cs:[bx] / retf
+    CB_CHECK(of({0x8C, 0xC8, 0x8E, 0xC0, 0xCB}).second);   // mov ax, cs / mov es, ax / retf
+    const auto none = of({0x55, 0x8B, 0xEC, 0x5D, 0xCB});
+    CB_CHECK(none.first.empty() && !none.second);
+});
+
 // A far address in two words, each a fix-up or the offset a plain number: its segment is the one its function is in, not the one of the first function
 // where it was (SYSDETMG called 3:0000 for DMSQUERYIOMEM, which had gone to a segment of its own).
 CB_TEST("build.asm16.the_segment_of_a_far_address_is_its_functions", [] {

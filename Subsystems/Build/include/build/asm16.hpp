@@ -141,6 +141,10 @@ public:
     const std::map<std::uint32_t, HoleCall>& raw_hole_calls() const { return raw_hole_calls_; }   // offset -> the call (see raw_calls_into_holes)
     const std::set<std::pair<std::uint16_t, std::uint32_t>>& raw_far_entries() const { return raw_far_entries_; }   // (segment, offset) a raw far call or pushed pointer goes to
     const std::vector<PublicSymbol>& publics() const { return publics_; }   // sorted
+    // instruction -> a place it reads through CS that is written as its number: right only while that place is where it was
+    const std::map<std::uint32_t, std::uint32_t>& cs_numbers() const { return cs_numbers_; }
+    // it reads its segment through CS by a register (`cs:[si]`, or CS put where another segment register takes it from): the places are numbers too
+    bool cs_registers() const { return cs_registers_; }
     const std::map<std::uint32_t, std::uint32_t>& cs_labels() const { return cs_labels_; }   // instruction -> the place in the run it reads through CS
 
     // ---- what the build and check read (set once the code is followed; empty for a function refused before that)
@@ -201,6 +205,8 @@ private:
     std::map<std::uint32_t, HoleCall> raw_hole_calls_;
     std::vector<PublicSymbol> publics_;
     std::map<std::uint32_t, std::uint32_t> cs_labels_;
+    std::map<std::uint32_t, std::uint32_t> cs_numbers_;
+    bool cs_registers_ = false;
     unsigned bits_ = 16;
     std::uint32_t start_ = 0, end_ = 0;
     Bytes blob_;

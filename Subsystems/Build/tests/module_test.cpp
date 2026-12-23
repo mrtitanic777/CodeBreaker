@@ -198,6 +198,26 @@ CB_TEST("build.module.pack_holes_keeps_what_was_below_the_cut_below_it", [] {
     CB_CHECK_EQ(cut.no_room_far[0], "low");
 });
 
+CB_TEST("build.module.pack_holes_joins_the_holes_side_by_side", [] {
+    using namespace internal;
+    OrderedMap<std::string, std::uint32_t> size;
+    size.insert_or_assign("a", 0x18);
+    size.insert_or_assign("b", 0x08);
+    size.insert_or_assign("c", 0x10);
+    // a and b fit their two holes only together; what assembly stands before c's keeps its place
+    const std::vector<HoleSpec> holes = {{0x10, 0x20, "a"}, {0x20, 0x30, "b"}, {0x40, 0x50, "c"}};
+    CB_CHECK_EQ(pack_holes(holes, size, {}, {}, std::nullopt).no_room_far.size(), 1u);
+    const Packed packed = pack_holes(holes, size, {}, {}, std::nullopt, true, true);
+    CB_CHECK(packed.no_room_far.empty() && packed.no_room_near.empty());
+    CB_CHECK_EQ(packed.bins.size(), 2u);
+    CB_CHECK_EQ(packed.bins[0].lo, 0x10u);
+    CB_CHECK_EQ(packed.bins[0].hi, 0x30u);
+    CB_CHECK_EQ(packed.bins[0].used, 0x30u);
+    CB_CHECK_EQ(packed.bins[1].lo, 0x40u);
+    // (not over the cut)
+    CB_CHECK_EQ(pack_holes(holes, size, {}, {}, 0x20u, true, true).bins.size(), 3u);
+});
+
 CB_TEST("build.module.resident_limit_of_finds_the_realloc_of_cs", [] {
     using namespace internal;
     // mov cx, 0A940h / push cs / push dx / push cx / push dx

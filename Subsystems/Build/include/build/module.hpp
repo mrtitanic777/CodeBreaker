@@ -162,6 +162,10 @@ struct Built {
     std::vector<std::string> lead_ins;                 // 16-bit: object stems linked first into their segment, in order
     std::set<std::string> placed_c;                    // 16-bit: functions kept as C (a frame's pieces fit)
     std::set<std::string> moved_c;                     // 16-bit: functions moved to the segment beside theirs
+    std::set<std::string> bound_names;   // 16-bit: far functions whose C only works in their own segment (it calls near ones, or reads the segment's bytes)
+    std::map<std::uint32_t, std::uint32_t> code_data_size;   // 16-bit: a code segment -> how many bytes of its own its C reads (codebreaker_code_<n>)
+    std::set<std::uint32_t> code_data_placed;                // ... the segments whose frame has them in a hole
+    std::set<std::string> fixed_c;   // functions rebuilt from C in a hole of a frame whose places are numbers in its assembly: none leaves its place
     std::map<std::pair<std::uint32_t, std::uint32_t>, std::string> mid_entries;   // 16-bit: (segment, offset) entered mid-run -> its label
     OrderedMap<std::string, std::string> resident_overflow;   // {function: why its C finds no room below where a segment is cut}
     std::vector<FrameFit> frame_fit;

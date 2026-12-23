@@ -490,8 +490,41 @@ void decide_forced(Ctx16& c) {
     static const Regex own_data(R"(((?:\(\w+\)\s*)?&?codebreaker_code_\d+\.at_[0-9a-f]{4}(?:\[\d+\])?|\b(\w+))\s*,\s*unaff_CS\b)");
     // (... and read through CS where it stands: `MK_FP(unaff_CS,pcVar8)`, 2:A0C6's strings beside its code)
     static const Regex own_read(R"(\bMK_FP\(\s*unaff_CS\s*,\s*(?:\([\w *]+\)\s*)?(&?codebreaker_code_\d+\.at_[0-9a-f]{4}(?:\[\d+\])?|\(*(\w+)))");
+    // (... and at a place worked out from one: `iVar1 = codebreaker_code_5.at_b32f; piVar2 = (LONG *)(iVar1 + 4); MK_FP(unaff_CS, piVar2)`, SYSDETMG's
+    // sub_5_C3F2, whose table is read by number in its assembly)
+    static const Regex takes_place(R"(\b(\w+) = ((?:\([\w ]+\**\)\s*|[\w.&+*\[\]() -])+);)");
+    static const Regex not_a_place(R"(\bMK_FP\b|\b(?!codebreaker)\w+\((?!\w* ?\*?\))|(?:^|[(=+])\s*\*|(?<!at_[0-9a-f]{4})\[)");
+    static const Regex word_of(R"(\b[A-Za-z_]\w*\b)");
+    static const std::string kOwnRead = "MK_FP(unaff_CS,";
+    const auto without_own_reads = [&](const std::string& whole) {
+        std::set<std::string> own;
+        const auto of_own = [&](const std::string& e) {
+            bool yes = e.find("codebreaker_code_") != std::string::npos;
+            word_of.for_each_match(e, [&](const RegexMatch& m) {
+                yes = yes || own.contains(std::string(m.group(0)));
+                return !yes;
+            });
+            return yes;
+        };
+        for (bool more = whole.find(kOwnRead) != std::string::npos && whole.find("codebreaker_code_") != std::string::npos; more;) {
+            more = false;
+            takes_place.for_each_match(whole, [&](const RegexMatch& m) {
+                const std::string value(m.group(2));
+                if (!not_a_place.test(value) && of_own(value)) more = own.insert(std::string(m.group(1))).second || more;
+                return true;
+            });
+        }
+        std::string out = whole;
+        for (std::size_t at = out.find(kOwnRead); at != std::string::npos; at = out.find(kOwnRead, at)) {
+            std::size_t end = at + kOwnRead.size();
+            for (int depth = 1; end < out.size() && depth > 0; ++end) depth += out[end] == '(' ? 1 : out[end] == ')' ? -1 : 0;
+            if (of_own(out.substr(at + kOwnRead.size(), end - at - kOwnRead.size()))) out.erase(at, end - at);
+            else at = end;
+        }
+        return out;
+    };
     const auto without_own_data = [&](const std::string& whole) {
-        std::string text = whole;
+        std::string text = without_own_reads(whole);
         for (const Regex* r : {&own_data, &own_read}) {
             std::string out;
             std::size_t from = 0;
@@ -1086,11 +1119,8 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
     // A far function rebuilt from C, compiled into a code segment of its own beside its segment (CODE<n>X) -- for one that does not fit back
     // into its place. -> its stem, or nullopt. Not in a module that loads itself (KRNL386: DOS loads the whole file and its own start sets up its
     // segments and entries -- only the ones the original has; an export moved to a segment of ours is a "Call to Undefined Dynalink").
-    const ElsewhereFn elsewhere = [&](const std::string& name) -> std::optional<std::string> {
+    const auto bound = [&](const std::string& text) {
         static const Regex call_name(R"(\b(\w+)\s*\()");
-        const auto seg = c.segment_of.find(name);
-        if (seg == c.segment_of.end() || m.near.contains(name) || self_loading) return std::nullopt;
-        const std::string& text = c.texts.at(name);
         bool calls_near = false;
         call_name.for_each_match(after_brace(text), [&](const RegexMatch& call) {
             if (m.near.contains(std::string(call.group(1)))) calls_near = true;
@@ -1098,7 +1128,13 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         });
         // it calls near ones, which only its own segment reaches (or reads its segment's own bytes through CS)
         static const Regex code_read(R"(\bcodebreaker_code_\d+\b)");
-        if (calls_near || text.find("code __near *") != std::string::npos || text.find("codebreaker_cs()") != std::string::npos || code_read.test(text)) return std::nullopt;
+        return calls_near || text.find("code __near *") != std::string::npos || text.find("codebreaker_cs()") != std::string::npos || code_read.test(text);
+    };
+    const ElsewhereFn elsewhere = [&](const std::string& name) -> std::optional<std::string> {
+        const auto seg = c.segment_of.find(name);
+        if (seg == c.segment_of.end() || m.near.contains(name) || self_loading) return std::nullopt;
+        const std::string& text = c.texts.at(name);
+        if (bound(text)) return std::nullopt;
         const auto published = c.publics.find(name);
         const std::string sym = published != c.publics.end() ? published->second.symbol : "_" + name;
         if (near_reach.reaches(sym)) return std::nullopt;   // hand-written code beside it reaches it near
@@ -1116,6 +1152,15 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
     };
 
     b.near_names = m.near;   // (for placing them: a near one stays in its segment)
+    for (const auto& [name, stem] : c.stems) {
+        if (!m.near.contains(name) && c.texts.contains(name) && bound(c.texts.at(name))) b.bound_names.insert(name);
+    }
+    for (const auto& [seg, c_text] : m.code_data) {   // (linked after the segment's code, below: the frame leaves room for it)
+        const std::uint32_t n = static_cast<std::uint32_t>(seg);
+        const std::string stem = std::format("code{:02d}", seg);
+        if (c.builder().compile(c.cc, c.flags_for(n), folder, stem, c_text).empty())
+            b.code_data_size[n] = static_cast<std::uint32_t>(toolchain::msc6::object_code(fs::read_file(folder / (stem + ".obj"))).code.size());
+    }
     const Assembler assembler(s, c.wasm, env, folder);
     AssemblyJob job{s, b, c.ne, c.at, c.segs, c.stems, c.publics, folder, assembler, c.carried, c.forced, elsewhere};
     const std::map<std::string, asm16::Import> asm_imports = assemble16(job);
@@ -1236,7 +1281,7 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         if (!why.empty()) {
             if (b.error.empty()) b.error = std::format("the data code segment {}'s C reads through CS: {}", seg, why);
         } else {
-            lines.push_back(std::format("file code{:02d}.obj", seg));
+            if (!b.code_data_placed.contains(static_cast<std::uint32_t>(seg))) lines.push_back(std::format("file code{:02d}.obj", seg));
             b.code_data.push_back({seg, readers});
         }
     }
@@ -1456,7 +1501,8 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
             const auto in_seg = c.by_segment.find(seg);
             const std::vector<std::string> names = in_seg != c.by_segment.end() ? in_seg->second : std::vector<std::string>();
             for (const std::string& n : names) {
-                if (c.stems.contains(n) && !b.rejected.contains(n) && !m.near.contains(n) && !b.moved_c.contains(n) && !b.assembled.contains(n) &&
+                // (one in its place in a frame leaves a gap there: what follows moved up, and SYSDETMG's sub_5_C3F2 read its table where it had been)
+                if (c.stems.contains(n) && !b.rejected.contains(n) && !m.near.contains(n) && !b.moved_c.contains(n) && !b.assembled.contains(n) && !b.fixed_c.contains(n) &&
                     !c.stems.at(n).starts_with("asm/"))
                     cands.emplace_back(object_size(n), n);
             }

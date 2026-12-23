@@ -465,6 +465,7 @@ void Function::build(const ne::Module& module, const Request& request, const Sym
             const bool covered = site_in(at, at + ins.size);   // (its few bytes, looked up)
             const std::uint8_t b0 = ins.bytes[0];
             const std::string& mn = ins.mnemonic;
+            if (b0 == 0x8C && ins.size >= 2 && ((ins.bytes[1] >> 3) & 7) == 1) cs_registers_ = true;   // mov rm, cs
             if (covered) {
                 // the forms with a symbolic spelling: a far call or jump to a symbol, a symbol's selector or offset
                 // loaded or pushed
@@ -504,7 +505,11 @@ void Function::build(const ne::Module& module, const Request& request, const Sym
                     const std::uint32_t disp = static_cast<std::uint32_t>(op.disp) & 0xFFFF;
                     const bool plain = op.base == 0 && op.index == 0;
                     if (plain && disp < request.cs_ok) continue;   // the segment's lead-in: where it was
-                    if (request.whole && plain) continue;           // the whole segment is where it was
+                    if (!plain && ins.size < 4 && !disp) cs_registers_ = true;
+                    if (request.whole && plain) {                   // the whole segment is where it was, unless its pieces move up: see moves_whole
+                        cs_numbers_[at] = disp;
+                        continue;
+                    }
                     if (hole_at(disp)) {
                         why_ = std::format("it reads a function rebuilt from C through CS ({} {} at {:04x})", mn, ins.op_str, at);
                         reaches_ = disp;   // (that one is the assembly's own: a table)

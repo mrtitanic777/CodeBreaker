@@ -14,10 +14,23 @@
 namespace cb::build::module::internal {
 
 Packed pack_holes(const std::vector<HoleSpec>& holes, const OrderedMap<std::string, std::uint32_t>& size,
-                  const std::set<std::string>& near, const std::set<std::string>& aside, std::optional<std::uint32_t> limit, bool word_aligned) {
+                  const std::set<std::string>& near, const std::set<std::string>& aside, std::optional<std::uint32_t> limit, bool word_aligned, bool joined) {
     Packed out;
     std::vector<std::string> rest;
-    for (const HoleSpec& h : holes) {
+    if (joined) {
+        // (holes side by side are one room: only the assembly around them has to stay where it was)
+        for (const HoleSpec& h : holes) {
+            const bool with_last = !out.bins.empty() && out.bins.back().hi == h.lo && !(limit && h.lo == *limit);
+            if (with_last) out.bins.back().hi = h.hi;
+            else out.bins.push_back(Bin{.lo = h.lo, .hi = h.hi, .objects = {}, .used = h.lo});
+            if (h.name && size.contains(*h.name) && !aside.contains(*h.name) && std::find(rest.begin(), rest.end(), *h.name) == rest.end())
+                rest.push_back(*h.name);
+        }
+        for (const auto& [name, bytes] : size) {   // (what has no hole of its own looks for room as well)
+            if (!aside.contains(name) && std::none_of(holes.begin(), holes.end(), [&](const HoleSpec& h) { return h.name && *h.name == name; })) rest.push_back(name);
+        }
+    }
+    for (const HoleSpec& h : joined ? std::vector<HoleSpec>() : holes) {
         Bin bin;
         bin.lo = h.lo;
         bin.hi = h.hi;
@@ -133,6 +146,11 @@ static bool moves_whole(const asm16::Function& f) {
     for (const auto& [at, t] : f.cs_labels()) {
         if (piece_of(t) != piece_of(at)) return false;
     }
+    // (SYSDETMG's sub_5_C3F2 reads its table at cs:[0B253h]: moved up without it, it took other code's bytes for far pointers)
+    if (f.cs_registers()) return false;
+    for (const auto& [at, t] : f.cs_numbers()) {
+        if (t >= f.start() && t < f.end()) return false;
+    }
     for (std::uint32_t at = f.start(); at < f.end(); ++at) {
         if (!known[at - f.start()] && !in_hole(at)) return false;
     }
@@ -168,13 +186,24 @@ std::optional<std::vector<std::string>> frame_pieces(Built& b, Piece& piece, std
             // (no object for it: it has no size, and no place in the frame)
         }
     }
-    const std::set<std::string>& near = b.near_names;
+    // (the places are numbers in the frame's assembly: what goes in a hole stays there, so what cannot leave the segment comes first)
+    const bool moves = tight_frame(seg) && moves_whole(f);
+    std::set<std::string> near = b.near_names;
+    if (!moves) near.insert(b.bound_names.begin(), b.bound_names.end());
+    // (the segment's own data its C reads is read by name: it goes in a hole as a near function does, or after the frame)
+    const std::string data_name = std::format("code{:02d}", seg);
+    if (const auto data = b.code_data_size.find(seg); !moves && data != b.code_data_size.end() && data->second != 0) {
+        size.insert_or_assign(data_name, data->second);
+        cstem[data_name] = data_name;
+        near.insert(data_name);
+        b.code_data_placed.insert(seg);
+    }
     std::optional<std::uint32_t> limit;
     if (const auto it = b.resident_limit.find(seg); it != b.resident_limit.end()) limit = static_cast<std::uint32_t>(it->second);
 
     std::vector<HoleSpec> holes;
     for (const asm16::Hole& h : f.holes()) holes.push_back({h.start, h.end, name_for(h.symbol)});
-    const auto place = [&](const std::set<std::string>& aside) { return pack_holes(holes, size, near, aside, limit, !b.byte_aligned_code); };
+    const auto place = [&](const std::set<std::string>& aside) { return pack_holes(holes, size, near, aside, limit, !b.byte_aligned_code, !moves); };
 
     // A near function with no room goes after the frame and makes the segment bigger than the original's -- past 64K, in the end. A far
     // one can go to the segment beside instead: the far ones give up their places, largest first, while near ones are still left over.
@@ -182,16 +211,29 @@ std::optional<std::vector<std::string>> frame_pieces(Built& b, Piece& piece, std
     // selectors of all that loads after it. The link moves far ones out of a segment only past 64K. CB_ASIDE=1 brings it back.)
     std::set<std::string> aside;
     Packed packed = place(aside);
-    while (!packed.no_room_near.empty() && elsewhere && env::flag("CB_ASIDE")) {
+    // (... and where the frame's places are numbers in its assembly, so that no function in one can leave it later, and all that is left over would pass 64K: SYSDETMG's segments 3, 4 and 5)
+    const auto too_big = [&] {
+        std::uint64_t all = f.end();
+        for (const auto* left : {&packed.no_room_near, &packed.no_room_far})
+            for (const std::string& n : *left) all += size.at(n) + 1;
+        return all > 0xFE00;
+    };
+    std::map<std::string, std::string> gone;   // {name: its stem in the segment beside}
+    while (elsewhere && ((!packed.no_room_near.empty() && env::flag("CB_ASIDE")) || (!moves && too_big()))) {
         std::vector<std::string> placed_far;
         for (const auto& [n, bytes] : size) {
             if (!near.contains(n) && !aside.contains(n) &&
-                std::find(packed.no_room_far.begin(), packed.no_room_far.end(), n) == packed.no_room_far.end())
+                (!moves || std::find(packed.no_room_far.begin(), packed.no_room_far.end(), n) == packed.no_room_far.end()))
                 placed_far.push_back(n);
         }
         std::stable_sort(placed_far.begin(), placed_far.end(), [&](const std::string& x, const std::string& y) { return size.at(x) > size.at(y); });
         if (placed_far.empty()) break;
-        aside.insert(placed_far[0]);
+        if (!moves) {
+            const std::optional<std::string> stem = elsewhere(placed_far[0]);
+            if (stem && !stem->empty()) gone[placed_far[0]] = *stem;
+            else near.insert(placed_far[0]);   // (it can not leave: hand-written code reaches it near)
+        }
+        if (moves || gone.contains(placed_far[0])) aside.insert(placed_far[0]);
         packed = place(aside);
     }
     for (const asm16::Hole& h : f.holes()) {
@@ -210,7 +252,8 @@ std::optional<std::vector<std::string>> frame_pieces(Built& b, Piece& piece, std
             // after it -- USER's sub_39_05AC, sent to a new segment 46, broke Setup with sub_7_03F8 rebuilt from C as well, though it
             // never ran. The link moves far ones out only past 64K.)
             std::optional<std::string> moved;
-            if (elsewhere && aside.contains(name)) moved = elsewhere(name);
+            if (const auto g = gone.find(name); g != gone.end()) moved = g->second;
+            else if (elsewhere && aside.contains(name)) moved = elsewhere(name);
             if (moved && !moved->empty()) {   // far: into the segment beside this one
                 stems[name] = *moved;
                 b.moved_c.insert(name);
@@ -232,7 +275,7 @@ std::optional<std::vector<std::string>> frame_pieces(Built& b, Piece& piece, std
         }
     }
     for (const auto& [name, bytes] : size) {
-        if (!b.moved_c.contains(name)) b.placed_c.insert(name);
+        if (!b.moved_c.contains(name) && name != data_name) b.placed_c.insert(name);
     }
     std::vector<std::string> out;
     std::uint32_t at = f.start();
@@ -254,10 +297,11 @@ std::optional<std::vector<std::string>> frame_pieces(Built& b, Piece& piece, std
         for (const auto& [pad, name] : bin.objects) {
             if (pad != 0) out.push_back(write_filler(assembler, seg, std::format("pad{:02d}_{:04x}", seg, pos), pad));
             out.push_back(cstem.at(name));
+            if (!moves && name != data_name) b.fixed_c.insert(name);
             pos += pad + size.at(name);
         }
         // (no filler where the assembly can move up into the room left: see moves_whole)
-        if (bin.hi > bin.used && !(tight_frame(seg) && moves_whole(f)))
+        if (bin.hi > bin.used && !moves)
             out.push_back(write_filler(assembler, seg, std::format("fill{:02d}_{:04x}", seg, bin.used), bin.hi - bin.used));
         at = bin.hi;
     }
