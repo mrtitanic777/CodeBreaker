@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -24,12 +25,32 @@
 #include "build/x86cc/x86cc.hpp"
 #include "formats/pklite.hpp"
 #include "build/x86link/x86link.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "decompile/capstone_provider.hpp"
 
 extern "C" int cb_host_main_hook(int argc, char** argv);
 
 namespace {
+
+// On a write-protected USB stick or a disc, what CodeBreaker makes goes into CodeBreaker\ in the user's own folder instead of beside it:
+// its state, and what it converts.
+void results_off_a_locked_disk() {
+    const cb::config::Config& config = cb::config::current();
+    if (config.work_folder() || (config.path("state") && config.path("converted"))) return;
+    std::error_code ec;
+    const std::filesystem::path trial = (std::filesystem::is_directory(config.checkout_root() / "work", ec) ? config.checkout_root() / "work" : config.checkout_root()) /
+                                        ("trial-" + cb::fs::unique_suffix());   // (tried: a locked disk does not say so in its attributes)
+    if (std::ofstream(trial, std::ios::binary).is_open()) {
+        std::filesystem::remove(trial, ec);
+        return;
+    }
+    const auto user = cb::env::path("USERPROFILE");
+    if (!user) return;
+    const std::filesystem::path own = *user / "CodeBreaker";
+    if (!config.path("state")) cb::fs::set_env("CB_STATE", cb::fs::to_text(own / "state"));
+    if (!config.path("converted")) cb::fs::set_env("CB_CONVERTED", cb::fs::to_text(own / "converted"));
+}
 
 // With no work folder (and no "state" setting), what a command makes of a file it is given goes beside that file:
 // <folder>/<name>-codebreaker/ (Logan, 2026-11-20). The first argument that names a file decides.
@@ -68,6 +89,7 @@ int cb::app::run_program(int argc, char** argv, const std::function<void(Command
         has_command = true;
         break;
     }
+    results_off_a_locked_disk();
     // no command: the window
     if (!has_command && cb::app::window::available()) return cb::app::window::run({}, true);
     // no command, help, or a word that is no command: the table prints the catalog or the usage

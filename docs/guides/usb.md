@@ -35,8 +35,8 @@ is a protection against viruses, and one double click is the least there can be.
 With no command it opens the window, on every one of them. Where Windows has no Direct2D (XP and Vista) the window is drawn with GDI+: the
 same pages, colours and board, with the icons drawn by CodeBreaker, the fonts that Windows has, and no see-through background.
 
-CodeBreaker writes what it makes beside itself on the stick. When the stick is write-protected, its knowledge base goes to the
-temporary folder, and `set CB_CONVERTED=C:\folder` says where `decompile` puts its results.
+CodeBreaker writes what it makes beside itself on the stick. When the stick is write-protected, that goes into `CodeBreaker` in your own
+folder on the computer (`C:\Users\you`, on Windows XP `C:\Documents and Settings\you`), and its knowledge base into the temporary folder.
 
 The rule is `Shells/CodeBreaker.Start/src/ProgramChoice.cpp`. The processor must be a Pentium 4 or later (SSE2).
 

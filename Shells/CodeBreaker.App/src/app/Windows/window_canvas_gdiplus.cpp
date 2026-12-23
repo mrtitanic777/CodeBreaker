@@ -64,7 +64,7 @@ public:
         gp::RectF box;
         const auto f = format(false);
         f->SetTrimming(gp::StringTrimmingNone);
-        scratch_.SetTextRenderingHint(gp::TextRenderingHintAntiAliasGridFit);
+        scratch_.SetTextRenderingHint(gp::TextRenderingHintAntiAlias);
         scratch_.MeasureString(text.c_str(), static_cast<INT>(text.size()), get(font, size, bold), gp::PointF(0, 0), f.get(), &box);
         return box.Width;
     }
@@ -122,7 +122,7 @@ public:
         g_ = std::make_unique<gp::Graphics>(bitmap_.get());
         g_->SetSmoothingMode(gp::SmoothingModeAntiAlias);
         g_->SetPixelOffsetMode(gp::PixelOffsetModeHalf);   // (whole numbers are the edges of pixels, as in Direct2D)
-        g_->SetTextRenderingHint(gp::TextRenderingHintAntiAliasGridFit);
+        g_->SetTextRenderingHint(gp::TextRenderingHintAntiAlias);
         g_->ScaleTransform(scale, scale);
         alpha_ = 1;
     }
