@@ -1082,7 +1082,7 @@ void setUp(Analysis& a, const Description& d) {
   // (its swi fixup); each of those is a function int<n> taking its arguments and giving its
   // result in registers (__int16), so what the code puts in them before the interrupt is seen.
   if (!x86_32 && m.hasModel("__int16")) {
-    for (const char* nm : {"__int16", "__int16keepds"})  // its registers are its arguments, by position
+    for (const char* nm : {"__int16", "__int16keepds", "__int16keepseg"})  // its registers are its arguments, by position
       if (m.hasModel(nm)) m.getModel(nm)->keepArgumentHoles();
     for (int v = 0; v < 256; ++v) {
       char nm[16];
@@ -2651,6 +2651,10 @@ void decompileOne(Analysis& a, const Description& d, size_t i, std::ostream& out
       if (!m.hasModel(c.model)) continue;
       FuncProto* p = new FuncProto();
       p->setInternal(m.getModel(c.model), m.types->getTypeVoid());
+      if (c.model.compare(0, 7, "__int16") == 0) {   // (an interrupt: its registers are found as any other's, only what it leaves alone is said)
+        t.first->getOverride().insertProtoOverride(Address(code, (uintb)c.site), p);
+        continue;
+      }
       PrototypePieces pieces;
       pieces.model = m.getModel(c.model);
       pieces.name = "";

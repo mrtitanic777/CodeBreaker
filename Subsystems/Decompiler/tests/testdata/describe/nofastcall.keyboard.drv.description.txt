@@ -85,6 +85,10 @@ F	10401098	sub_9_1098	0	__cdecl16near	2
 F	104010f2	sub_9_10F2	0	__cdecl16near	2
 F	10401100	___EXPORTEDSTUB	0	__cdecl16far	2
 O	10080178	10080146	2	__cdecl16far
+O	10080193	10080146	0	__int16keepseg
+O	100801b7	10080146	0	__int16keepseg
+O	100801c8	10080146	0	__int16keepseg
+O	10080351	1008031f	0	__int16keepseg
 O	10380096	10380000	10	__stdcall16far
 O	10400084	1040002e	4	__stdcall16far
 O	1040009d	1040002e	2	__cdecl16near
@@ -92,6 +96,7 @@ O	10400337	10400214	4	__stdcall16far
 O	1040036f	10400367	4	__stdcall16far
 O	10400394	1040037d	2	__cdecl16near
 O	10400408	1040037d	4	__stdcall16far
+O	10400be7	10400bb7	0	__int16keepseg
 O	10400cc6	10400c04	6	__cdecl16near
 O	10400ead	10400e9e	2	__cdecl16near
 O	10401074	1040103a	2	__cdecl16near

@@ -734,6 +734,20 @@ CB_TEST("decompile.describe.a_near_pointer_kept_in_data_names_a_function", [] {
     CB_CHECK(dsc::near_pointer_targets(code) == (std::set<std::pair<std::uint16_t, std::uint16_t>>{{std::uint16_t{0x9A44}, std::uint16_t{0x20}}, {std::uint16_t{0x9A44}, std::uint16_t{0x3B}}}));
 });
 
+// Which DOS services leave DS and ES alone, where the number is seen: SETUPX's 22:36EC sets the disk transfer address (1Ah) and reads ES after.
+CB_TEST("decompile.describe.a_dos_service_that_keeps_the_segments", [] {
+    const auto keeps = [](const Bytes& code, const std::set<std::int64_t>& joins = {}) {
+        const std::vector<dsc::Insn> ins = dsc::Code16(code).decode(0, static_cast<std::int64_t>(code.size()), true);
+        return dsc::dos_keeps_segments(ins, ins.size() - 1, joins);
+    };
+    CB_CHECK(keeps({0xB4, 0x1A, 0xCD, 0x21}));                          // mov ah, 1Ah
+    CB_CHECK(keeps({0xB8, 0x00, 0x43, 0xC5, 0x56, 0x06, 0xCD, 0x21}));   // mov ax, 4300h / lds dx, [bp+6]
+    CB_CHECK(!keeps({0xB4, 0x2F, 0xCD, 0x21}));                         // (returns ES)
+    CB_CHECK(!keeps({0xB4, 0x1A, 0x8A, 0xE0, 0xCD, 0x21}));              // mov ah, al after it
+    CB_CHECK(!keeps({0xB4, 0x1A, 0xCD, 0x21}, {2}));                    // (another way in)
+    CB_CHECK(!keeps({0xCD, 0x21}));
+});
+
 // KERNEL's __AHSHIFT taken as one byte (`mov cl, __AHSHIFT`) is the number the loader writes, 3: a made-up one shifted the high word of a size away, and
 // SETUPX's decompressor lost the end of its buffer.
 CB_TEST("decompile.describe.a_kernel_constant_in_one_byte_is_its_number", [] {

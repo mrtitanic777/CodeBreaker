@@ -822,6 +822,28 @@ std::set<std::string> caller_cleaned_imports(const NeDescription& d, const std::
     return cleaned;
 }
 
+bool dos_keeps_segments(const std::vector<Insn>& ins, std::size_t at, const std::set<std::int64_t>& joins) {
+    // (not here: those that return a segment -- 1Bh, 1Ch, 1Fh, 2Fh, 32h, 34h, 35h, 52h, 59h, 5Dh, 63h -- those that end or start a program, and any not known)
+    static constexpr std::uint8_t kKeep[] = {0x02, 0x06, 0x07, 0x08, 0x09, 0x0B, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x12, 0x13, 0x16, 0x17, 0x19, 0x1A, 0x25, 0x2A,
+                                             0x2B, 0x2C, 0x2D, 0x30, 0x33, 0x36, 0x39, 0x3A, 0x3B, 0x3C, 0x3D, 0x3E, 0x3F, 0x40, 0x41, 0x42, 0x43, 0x44, 0x45,
+                                             0x46, 0x47, 0x48, 0x49, 0x4A, 0x4E, 0x4F, 0x50, 0x51, 0x54, 0x55, 0x56, 0x57, 0x5A, 0x5B, 0x5C, 0x62, 0x67, 0x68,
+                                             0x6A, 0x6C, 0x71};
+    for (std::size_t k = at; k > 0 && at - k < 16; --k) {
+        if (joins.contains(ins[k].address)) return false;
+        const Insn& i = ins[k - 1];
+        const std::string_view op = i.op_str;
+        if (i.mn == "mov" && i.operands.size() == 2 && i.operands[1].kind == OperandKind::Immediate && (op.starts_with("ah,") || op.starts_with("ax,"))) {
+            const std::int64_t value = i.operands[1].imm;
+            const std::uint8_t service = static_cast<std::uint8_t>(op.starts_with("ah,") ? value : value >> 8);
+            return std::ranges::find(kKeep, service) != std::ranges::end(kKeep);
+        }
+        if (op == "ax" && i.mn == "push") continue;
+        if (op.starts_with("ax") || op.starts_with("ah") || op.starts_with("eax")) return false;
+        if (!eq_any(i.mn, {"mov", "lea", "lds", "les", "push", "pop", "xor", "sub", "add", "or", "and", "inc", "dec", "cmp", "test", "nop", "cld", "sti", "cli"})) return false;
+    }
+    return false;
+}
+
 // `O` lines: for each call through a pointer (a driver's dispatch table, a callback), the words the code pushed for it just
 // before -- the callee is unknown, so the analysis cannot tell what it takes, and drops what was pushed. Removed by the
 // callee (Pascal: Windows' drivers and callbacks) unless the caller takes them off itself right after (`add sp, n`).
@@ -860,6 +882,14 @@ std::vector<std::string> call_overrides(const NeDescription& d) {
             targets.insert(prologue);
             for (std::size_t j = 0; j < ins.size(); ++j) {
                 const Insn& i = ins[j];
+                // A DOS service that leaves DS and ES alone says so: they are read after it as they were before (SETUPX's 22:36EC takes the segment
+                // of the old disk transfer address from ES after setting the new one, and its C read what the compiler had left there: Setup faulted
+                // at the end of the copy).
+                if (i.mn == "int" && i.imm_first() && i.first_imm() == 0x21) {
+                    if (dos_keeps_segments(ins, j, joins))
+                        lines.push_back(std::format("O\t{}\t{}\t0\t{}", hx(address(sg, i.address)), hx(va), conventions::name_of(conventions::Convention::InterruptKeepSegments)));
+                    continue;
+                }
                 if (!i.in_group(kGroupCall) || i.operands.empty()) continue;
                 if (i.operands[0].kind == OperandKind::Immediate) {
                     // A direct call's callee is described -- but a C function's description says only that it removes nothing,

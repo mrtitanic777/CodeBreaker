@@ -409,6 +409,9 @@ std::vector<std::string> jump_tables(const NeDescription& d);
 std::set<std::string> caller_cleaned_imports(const NeDescription& d, const std::function<std::optional<std::int64_t>(const std::string&)>& removes);
 // `O` lines: for each call through a pointer, the words the code pushed for it just before.
 std::vector<std::string> call_overrides(const NeDescription& d);
+// Whether the `int 21h` at `ins[at]` asks for a DOS service that leaves DS and ES as they were: its number is put in AH just before, with no way in between
+// (`joins`: the places jumped to).
+bool dos_keeps_segments(const std::vector<Insn>& ins, std::size_t at, const std::set<std::int64_t>& joins);
 // {address: bytes it returns} for every function described.
 std::map<Va, std::int64_t> results(const NeDescription& d);
 // Of the functions described as returning four bytes, those whose DX nothing reads: only the module's own code reaches them, by direct calls, and on every

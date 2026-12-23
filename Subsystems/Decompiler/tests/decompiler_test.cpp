@@ -952,6 +952,25 @@ CB_TEST("decompile.decompiler.what_an_interrupt_left_is_read_before_the_next_cal
     CB_CHECK_EQ(read < kept.find("other(") && dt_has(kept, "other(") ? string() : kept, string());
 });
 
+// A DOS service that leaves ES alone: ES after it is what the interrupt before left (SETUPX's 22:36EC, which sets a disk transfer address and returns the old).
+CB_TEST("decompile.decompiler.a_segment_a_dos_service_leaves_alone_is_the_one_before_it", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "Subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    // enter 0, 0 / mov ah, 2Fh / int 21h / push ds / lds dx, [bp+4] / mov ah, 1Ah / int 21h / pop ds / mov dx, es / xchg ax, bx / leave / ret 4
+    const cb::Bytes code = {0xC8, 0, 0, 0, 0xB4, 0x2F, 0xCD, 0x21, 0x1E, 0xC5, 0x56, 0x04, 0xB4, 0x1A, 0xCD, 0x21, 0x1F, 0x8C, 0xC2, 0x93, 0xC9, 0xC2, 4, 0};
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:16:Protected Mode:default\nbytes\t10000000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                          "\t0\t18\nF\t10000000\tasks\t4\t__stdcall16near\t4\nO\t1000000e\t10000000\t0\t__int16keepseg\n");
+    const string text = dc::Decompiler(c).run(f.description).texts.at("asks");
+    const std::size_t read = text.find("int_ES"), second = text.rfind("int21");
+    CB_CHECK_EQ(read < second && text.rfind("int_ES") < second && dt_has(text, "0x1a") ? string() : text, string());
+});
+
 // A far pointer to a structure, its two words tested and set as one: the parameter that is its segment is part of it now. Kept beside it, every one after stood a
 // word further on (SETUPX's 5:4074).
 CB_TEST("decompile.decompiler.a_far_pointer_parameter_takes_its_segments_place", [] {
