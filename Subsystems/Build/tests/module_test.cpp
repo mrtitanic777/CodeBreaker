@@ -128,6 +128,29 @@ CB_TEST("build.module.name_segment_function_pointers_names_the_function_at_that_
         CB_CHECK_EQ(name_segment_function_pointers(same, lookup), same);
 });
 
+CB_TEST("build.module.name_function_numbers_names_a_place_set_passed_or_compared_beside_its_segment", [] {
+    const auto lookup = [](std::string_view anchor, std::uint64_t offset) -> std::optional<std::string> {
+        if (anchor == "FIRST" && offset == 0xdeb) return "CURSOR";
+        if (anchor == "FIRST" && offset == 0x100d) return "ICON";
+        if (anchor.empty() && offset == 0x2293) return "OWN";
+        return std::nullopt;
+    };
+    const std::string segment = "((WORD)((DWORD)(void __far *)&FIRST >> 16))";
+    // USER's INITAPP: which of two is set by number, and passed beside the segment
+    CB_CHECK_EQ(name_function_numbers("  iVar2 = 0;\n  iVar2 = 0xdeb;\n  iVar2 = 0x100d;\n  iVar3 = 0x100d;\n  KERNEL_67(iVar2," + segment + ",3,0,a1);\n  iVar2 = 1;\n", lookup),
+                "  iVar2 = 0;\n  iVar2 = (WORD)(DWORD)(void __far *)&CURSOR;\n  iVar2 = (WORD)(DWORD)(void __far *)&ICON;\n  iVar3 = 0x100d;\n  KERNEL_67(iVar2," + segment +
+                    ",3,0,a1);\n  iVar2 = 1;\n");
+    // a copy of CS
+    CB_CHECK_EQ(name_function_numbers("  int unaff_CS = codebreaker_cs();\n  f(0x2293,unaff_CS);\n  return MAKELONG(0x2293,unaff_CS);\n  g(0x2293,other);\n", lookup),
+                "  int unaff_CS = codebreaker_cs();\n  f(((uint2)(uint4)(void __far *)&OWN),unaff_CS);\n  return MAKELONG(((uint2)(uint4)(void __far *)&OWN),unaff_CS);\n  g(0x2293,other);\n");
+    // compared, the segment beside it
+    CB_CHECK_EQ(name_function_numbers("((a1->f_20 != 0x100d || (a1->f_22 != " + segment + ")))", lookup),
+                "((a1->f_20 != ((WORD)(DWORD)(void __far *)&ICON) || (a1->f_22 != " + segment + ")))");
+    // no function there, or another variable's segment: unchanged
+    for (const std::string same : {"iVar2 = 0xdec; f(iVar2," + segment + ");", std::string("iVar2 = 0xdeb; f(iVar2,codebreaker_ss());"), std::string("a == 0x100d || b == 3")})
+        CB_CHECK_EQ(name_function_numbers(same, lookup), same);
+});
+
 CB_TEST("build.module.kept_as_asm_reads_module_function_and_reason", [] {
     const std::string text =
         "# functions the gate passes that a run of the whole module showed wrong\n"

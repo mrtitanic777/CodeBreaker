@@ -393,6 +393,72 @@ std::string name_segment_function_pointers(std::string_view text,
     return named + out.substr(done);
 }
 
+std::string name_function_numbers(std::string_view text,
+                                  const std::function<std::optional<std::string>(std::string_view anchor, std::uint64_t offset)>& lookup) {
+    // the segment: a function's by name (its word type in group 1 of the piece, its name in 3), CS, or a variable that is CS all along
+    std::string own = "codebreaker_cs\\(\\)";
+    std::string out(text);
+    static const Regex kCopy("\\b(\\w+) = codebreaker_cs\\(\\);");
+    kCopy.for_each_match(out, [&](const RegexMatch& m) {
+        const std::string name(m.group(1));
+        std::size_t set = 0;
+        for (std::size_t at = out.find(name + " = "); at != std::string::npos; at = out.find(name + " = ", at + 1)) set += at == 0 || !text::is_word(out[at - 1]);
+        if (set == 1) own += "|" + name + "\\b";
+        return true;
+    });
+    const std::string segment = "(?:\\(\\((uint2|WORD)\\)\\(\\((uint4|DWORD)\\)\\(void __far \\*\\)&(\\w+) >> 16\\)\\)|" + own + ")";
+    const std::string number = "(-?0x[0-9a-fA-F]{1,4}|[0-9]{2,5})";
+    const auto function_at = [&](std::string_view anchor, std::string_view digits) -> std::optional<std::string> {
+        const bool below = digits.starts_with("-");
+        if (below) digits.remove_prefix(1);
+        const bool hex = digits.starts_with("0x");
+        auto value = text::parse_int<std::uint64_t>(hex ? digits.substr(2) : digits, hex ? 16 : 10);
+        if (value && below) value = 0x10000 - *value;
+        // (a small number is a count far sooner than a place)
+        return value && *value >= 0x10 && *value <= 0xFFFF ? lookup(anchor, *value) : std::nullopt;
+    };
+    const auto named = [](const RegexMatch& m, std::size_t first, const std::string& function) {
+        const bool sdk = m.group(first) == "WORD";
+        return std::format("(({})({})(void __far *)&{})", sdk ? "WORD" : "uint2", sdk ? "DWORD" : "uint4", function);
+    };
+    const auto each = [&](const Regex& pattern, const std::function<std::optional<std::string>(const RegexMatch&)>& instead) {   // (group 2 is replaced)
+        std::string made;
+        std::size_t done = 0;
+        pattern.for_each_match(out, [&](const RegexMatch& m) {
+            const std::optional<std::string> s = instead(m);
+            if (!s) return true;
+            const std::size_t at = m.start() + m.group(1).size();
+            made.append(out, done, at - done);
+            made += *s;
+            done = at + m.group(2).size();
+            return true;
+        });
+        if (done != 0) out = made + out.substr(done);
+    };
+    each(Regex("([(,]\\s*)" + number + "\\s*,\\s*" + segment + "(?=\\s*[,)])"), [&](const RegexMatch& m) -> std::optional<std::string> {
+        const auto f = function_at(m.group(5), m.group(2));
+        return f ? std::optional<std::string>(named(m, 3, *f)) : std::nullopt;
+    });
+    each(Regex("([!=]= )" + number + "\\)?\\s*(?:\\|\\||&&)[^|&;]*[!=]= " + segment), [&](const RegexMatch& m) -> std::optional<std::string> {
+        const auto f = function_at(m.group(5), m.group(2));
+        return f ? std::optional<std::string>(named(m, 3, *f)) : std::nullopt;
+    });
+    std::map<std::string, std::pair<std::string, bool>> passed;   // {variable: the segment beside it, spelled the SDK's way}
+    const Regex beside("([(,]\\s*)([A-Za-z_]\\w*)\\s*,\\s*" + segment + "(?=\\s*[,)])");
+    beside.for_each_match(out, [&](const RegexMatch& m) {
+        passed.try_emplace(std::string(m.group(2)), std::string(m.group(5)), m.group(3) == "WORD");
+        return true;
+    });
+    for (const auto& [variable, where] : passed) {
+        each(Regex("(\\b" + variable + " = )" + number + "(?=;)"), [&](const RegexMatch& m) -> std::optional<std::string> {
+            const auto f = function_at(where.first, m.group(2));
+            if (!f) return std::nullopt;
+            return std::format("({})({})(void __far *)&{}", where.second ? "WORD" : "uint2", where.second ? "DWORD" : "uint4", *f);
+        });
+    }
+    return out;
+}
+
 void whole_file_image(const stdfs::path& original, const stdfs::path& image) {
     const Bytes head = fs::read_file(original);
     if (head.size() < 6) return;
