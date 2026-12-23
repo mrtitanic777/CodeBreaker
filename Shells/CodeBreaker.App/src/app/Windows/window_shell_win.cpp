@@ -13,6 +13,8 @@
 #include <string>
 
 #include "app/Windows/window_render_win.hpp"
+#include "app/Windows/window_system_win.hpp"
+#include "core/win.hpp"
 
 // The Windows toast needs WinRT's headers and the Windows Runtime Template Library, which MSVC and clang-cl have and MinGW does not: there the
 // notification is a balloon.
@@ -95,7 +97,9 @@ void Taskbar::apply() {
 
 // ---- the process's identity
 
-void set_app_identity() { SetCurrentProcessExplicitAppUserModelID(kAppUserModelId); }
+void set_app_identity() {   // (Windows 7)
+    if (const auto set = win::find_function<HRESULT WINAPI(PCWSTR)>(L"shell32.dll", "SetCurrentProcessExplicitAppUserModelID")) set(kAppUserModelId);
+}
 
 namespace {
 
@@ -103,8 +107,7 @@ namespace {
 void sh_register_identity() {
     const std::wstring key = std::wstring(L"Software\\Classes\\AppUserModelId\\") + kAppUserModelId;
     wchar_t existing[64] = {};
-    DWORD size = sizeof existing;
-    if (RegGetValueW(HKEY_CURRENT_USER, key.c_str(), L"DisplayName", RRF_RT_REG_SZ, nullptr, existing, &size) == ERROR_SUCCESS) return;
+    if (read_user_value(key, L"DisplayName", REG_SZ, existing, sizeof existing) != 0) return;
     HKEY handle = nullptr;
     if (RegCreateKeyExW(HKEY_CURRENT_USER, key.c_str(), 0, nullptr, 0, KEY_SET_VALUE, nullptr, &handle, nullptr) != ERROR_SUCCESS) return;
     const wchar_t name[] = L"CodeBreaker";
@@ -116,7 +119,8 @@ void sh_register_identity() {
 // hours / Do not disturb are the system's own: a toast sent then goes to the notification centre without a banner or a sound.)
 bool sh_may_notify() {
     QUERY_USER_NOTIFICATION_STATE state = QUNS_ACCEPTS_NOTIFICATIONS;
-    if (FAILED(SHQueryUserNotificationState(&state))) return true;
+    const auto ask = win::find_function<HRESULT WINAPI(QUERY_USER_NOTIFICATION_STATE*)>(L"shell32.dll", "SHQueryUserNotificationState");   // (Vista)
+    if (ask == nullptr || FAILED(ask(&state))) return true;
     return state == QUNS_ACCEPTS_NOTIFICATIONS || state == QUNS_QUIET_TIME || state == QUNS_APP;
 }
 
@@ -212,7 +216,7 @@ bool Notifier::Impl::show_toast(const std::string& xml) {
 bool Notifier::Impl::show_balloon(const notify::Message& message) {
     remove_balloon();
     NOTIFYICONDATAW nid{};
-    nid.cbSize = sizeof nid;
+    nid.cbSize = win::find_function(L"shell32.dll", "SHQueryUserNotificationState") != nullptr ? sizeof nid : NOTIFYICONDATAW_V2_SIZE;   // (Windows XP refuses a size it does not know)
     nid.hWnd = window;
     nid.uID = 1;
     nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP | NIF_INFO;

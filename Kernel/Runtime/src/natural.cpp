@@ -1,12 +1,43 @@
-#include "formats/xbox/crypto/xecrypt_bn.hpp"
+// cb-unity: alone
+#include "core/natural.hpp"
 
 #include <algorithm>
 #include <bit>
 
+#include "core/crypto.hpp"
 #include "core/error.hpp"
-#include "formats/xbox/crypto/xecrypt.hpp"
 
-namespace cb::formats::xbox::crypto::xecrypt {
+namespace cb::crypto {
+
+// ---- randomness --------------------------------------------------------------------------------------------------
+
+Bytes RandomSource::bytes(std::size_t n) {
+    Bytes out(n);
+    fill(out);
+    return out;
+}
+
+std::uint32_t RandomSource::u32() {
+    std::uint8_t b[4];
+    fill(b);
+    return static_cast<std::uint32_t>(b[0]) | (static_cast<std::uint32_t>(b[1]) << 8) | (static_cast<std::uint32_t>(b[2]) << 16) | (static_cast<std::uint32_t>(b[3]) << 24);
+}
+
+namespace {
+
+class OsRandom : public RandomSource {
+public:
+    void fill(ByteSpan out) override { random_bytes(out); }
+};
+
+}  // namespace
+
+RandomSource& os_random() {
+    static OsRandom rng;   // stateless: the one instance is shared
+    return rng;
+}
+
+// ---- numbers -----------------------------------------------------------------------------------------------------
 
 namespace {
 
@@ -466,4 +497,4 @@ std::string Nat::to_hex() const {
     return out;
 }
 
-}  // namespace cb::formats::xbox::crypto::xecrypt
+}  // namespace cb::crypto

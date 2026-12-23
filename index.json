@@ -143,9 +143,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 110,
-      "lines": 16881,
-      "publicHeaderLines": 4229,
+      "files": 114,
+      "lines": 17986,
+      "publicHeaderLines": 4377,
       "largestFile": "src/regex.cpp",
       "largestFileLines": 1136
     },
@@ -693,9 +693,9 @@
         }
       ],
       "linked": true,
-      "files": 243,
-      "lines": 37114,
-      "publicHeaderLines": 7223,
+      "files": 241,
+      "lines": 36530,
+      "publicHeaderLines": 7132,
       "largestFile": "src/formats/xex/src/compress/lzx_encode.cpp",
       "largestFileLines": 1701
     },
@@ -757,8 +757,8 @@
       "exports": [],
       "linked": true,
       "files": 1348,
-      "lines": 308240,
-      "publicHeaderLines": 2383,
+      "lines": 308907,
+      "publicHeaderLines": 2416,
       "largestFile": "src/build/x86cc/front/scan/sjis2unc.h",
       "largestFileLines": 7264
     },
@@ -831,8 +831,8 @@
       "exports": [],
       "linked": true,
       "files": 115,
-      "lines": 97070,
-      "publicHeaderLines": 3598,
+      "lines": 97244,
+      "publicHeaderLines": 3604,
       "largestFile": "src/decompile/engine/capstone_a64_tables.inc",
       "largestFileLines": 26772
     },
@@ -985,10 +985,10 @@
       "exports": [],
       "linked": true,
       "files": 236,
-      "lines": 63603,
-      "publicHeaderLines": 8179,
+      "lines": 63624,
+      "publicHeaderLines": 8183,
       "largestFile": "src/windows16.cpp",
-      "largestFileLines": 1760
+      "largestFileLines": 1777
     },
     {
       "binary": "Engine.lib",
@@ -1118,7 +1118,7 @@
       "exports": [],
       "linked": true,
       "files": 115,
-      "lines": 28724,
+      "lines": 28861,
       "publicHeaderLines": 1418,
       "largestFile": "src/backends/proc_l2.cpp",
       "largestFileLines": 2672
@@ -1228,8 +1228,8 @@
       "exports": [],
       "linked": true,
       "files": 50,
-      "lines": 27150,
-      "publicHeaderLines": 3796,
+      "lines": 27188,
+      "publicHeaderLines": 3797,
       "largestFile": "src/backends/cpp17_tree/native.cpp",
       "largestFileLines": 2638
     },
@@ -1521,7 +1521,7 @@
       "exports": [],
       "linked": true,
       "files": 133,
-      "lines": 36127,
+      "lines": 36178,
       "publicHeaderLines": 5186,
       "largestFile": "tests/translate/java_ports_test.cpp",
       "largestFileLines": 1578
@@ -1757,11 +1757,11 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 196,
-      "lines": 43406,
+      "files": 202,
+      "lines": 44266,
       "publicHeaderLines": 5313,
       "largestFile": "src/app/Windows/window_render_win.cpp",
-      "largestFileLines": 2617
+      "largestFileLines": 2466
     },
     {
       "binary": "CodeBreaker.Start.exe",
@@ -1775,12 +1775,12 @@
       "usedBy": [],
       "exports": [],
       "files": 4,
-      "lines": 220,
-      "publicHeaderLines": 22,
+      "lines": 212,
+      "publicHeaderLines": 21,
       "largestFile": "src/Main.cpp",
-      "largestFileLines": 86,
+      "largestFileLines": 81,
       "longestFunction": "main",
-      "longestFunctionLines": 42
+      "longestFunctionLines": 37
     },
     {
       "binary": "RuleCheck.exe",
@@ -1820,7 +1820,7 @@
   ],
   "totals": {
     "components": 52,
-    "lines": 1588412,
+    "lines": 1590873,
     "exports": 52
   }
 }

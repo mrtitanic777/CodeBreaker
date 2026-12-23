@@ -10,19 +10,17 @@
 //
 // A top-level window with its own 48 px title bar (WM_NCCALCSIZE takes the system caption away; WM_NCHITTEST gives the system back the caption, the
 // caption buttons -- so the snap layouts flyout and the system menu work -- and the resize borders), the Mica backdrop on Windows 11 (a solid colour
-// elsewhere), the system theme and accent colour followed live, per-monitor DPI. Everything inside is drawn by Direct2D (window_render_win.cpp).
+// elsewhere), the system theme and accent colour followed live, per-monitor DPI. Everything inside is drawn by window_render_win.cpp. What an older
+// Windows does not have, down to XP, window_system_win.cpp and window_canvas_gdiplus.cpp stand in for.
 //
 // The conversion runs on a worker thread; its progress reaches the window by messages (WM_APP + n), so the window never blocks.
 #pragma once
 #include <windows.h>
 #include <windowsx.h>
 
-#include <dwmapi.h>
 #include <objbase.h>
 #include <ole2.h>
 #include <shellapi.h>
-#include <shobjidl.h>
-#include <wincodec.h>
 
 #include <algorithm>
 #include <atomic>
@@ -64,6 +62,7 @@
 #include "app/window_layout.hpp"
 #include "app/Windows/window_render_win.hpp"
 #include "app/Windows/window_shell_win.hpp"
+#include "app/Windows/window_system_win.hpp"
 #include "base/config.hpp"
 #include "base/corpus.hpp"
 #include "core/error.hpp"
@@ -256,7 +255,7 @@ private:
     void relayout();
     void invalidate() { InvalidateRect(hwnd_, nullptr, FALSE); }
     void paint();
-    void make_target();
+    void make_canvas();
     Control control_at(LPARAM client_lparam) const;
     PageHit hit_at(float x, float y) const;
     PageHit hit_at(LPARAM client_lparam) const;
@@ -370,12 +369,13 @@ private:
     HWND hwnd_ = nullptr;
     UINT dpi_ = 96;
     Painter painter_;
-    ComPtr<ID2D1HwndRenderTarget> target_;
+    std::unique_ptr<Canvas> canvas_;   // (after the painter, whose graphics it is drawn with)
     Model model_;
     Layout layout_;
     Appearance look_;
     bool tracking_ = false;
     bool backdrop_ = false;
+    bool own_frame_ = false;   // Windows draws no frame around the window (window_win_messages.cpp)
     WwDropTarget drop_;
     stdfs::path initial_file_;   // a file named on the command line: converted as soon as the window is up
 

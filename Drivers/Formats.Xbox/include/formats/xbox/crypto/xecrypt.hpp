@@ -27,7 +27,7 @@
 #include "core/bytes.hpp"
 #include "core/crypto.hpp"
 #include "core/error.hpp"
-#include "formats/xbox/crypto/xecrypt_bn.hpp"
+#include "core/natural.hpp"
 
 namespace cb::formats::xbox::crypto::xecrypt {
 
@@ -63,16 +63,9 @@ inline constexpr std::size_t kPageSize = 0x210;        // a NAND page's data and
 
 // ---- randomness --------------------------------------------------------------------------------------------------
 
-class RandomSource {
-public:
-    virtual ~RandomSource() = default;
-    virtual void fill(ByteSpan out) = 0;
-    Bytes bytes(std::size_t n);
-    std::uint32_t u32();
-};
-
-// The operating system's cryptographic generator (BCryptGenRandom).
-RandomSource& os_random();
+using cb::crypto::Nat;   // (core/natural.hpp)
+using cb::crypto::RandomSource;
+using cb::crypto::os_random;
 
 // A fast generator with a seed, for tests and for reproducing a run: the same seed gives the same bytes. (splitmix64; not
 // cryptographic.)

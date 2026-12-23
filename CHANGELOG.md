@@ -7,6 +7,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **The window and all of the cryptography on every Windows from XP on** (2026-12-23): where Windows has no Direct2D the window is drawn with
+  GDI+, every page of it, and where Windows has no AES, DES, 3DES or RSA of its own CodeBreaker does them itself.
 - **CodeBreaker lives in a new repository, CodeBreakerV2 (2026-12-17),** rebuilt as layers: a platform layer, a kernel, drivers, subsystems,
   an SDK and shells. The code moved; what the commands do did not change. `src/<folder>` in the entries below is now a component
   (`docs/MIGRATION.md`).

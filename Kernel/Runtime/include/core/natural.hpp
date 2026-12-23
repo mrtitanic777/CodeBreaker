@@ -1,10 +1,9 @@
-// formats/xbox/crypto/xecrypt_bn.hpp -- the unsigned big numbers behind XeCrypt's RSA (up to 4096-bit keys).
+// core/natural.hpp -- unsigned big numbers for public-key cryptography (RSA keys up to 4096 bits), and where random bytes come from.
 //
 // Nat is a natural number of any size: the arithmetic RSA needs (compare, add, subtract, multiply, divide with remainder, modular
-// power, modular inverse), the byte forms the Xbox 360 uses (a "BnQw" number is big-endian qwords, least significant first, so the
-// conversions are in terms of plain big-endian / little-endian bytes and the qword swap lives in xecrypt.hpp), and Miller-Rabin
-// primality for key generation. It is small and schoolbook-simple on purpose: keys are at most 4096 bits and used a few times
-// per run, nothing here is meant to be constant-time (these are tools that work with keys you hold, not a service).
+// power, modular inverse), its bytes in either order, and Miller-Rabin primality for key generation. It is small and
+// schoolbook-simple on purpose: keys are at most 4096 bits and used a few times per run, nothing here is meant to be
+// constant-time (these are tools that work with keys you hold, not a service).
 #pragma once
 
 #include <compare>
@@ -15,9 +14,18 @@
 
 #include "core/bytes.hpp"
 
-namespace cb::formats::xbox::crypto::xecrypt {
+namespace cb::crypto {
 
-class RandomSource;
+class RandomSource {
+public:
+    virtual ~RandomSource() = default;
+    virtual void fill(ByteSpan out) = 0;
+    Bytes bytes(std::size_t n);
+    std::uint32_t u32();
+};
+
+// The operating system's cryptographic generator (random_bytes of crypto.hpp).
+RandomSource& os_random();
 
 class Nat {
 public:
@@ -81,4 +89,4 @@ struct Nat::DivMod {
     Nat remainder;
 };
 
-}  // namespace cb::formats::xbox::crypto::xecrypt
+}  // namespace cb::crypto

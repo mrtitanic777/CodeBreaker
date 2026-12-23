@@ -335,19 +335,7 @@ void WwApp::browse_field(int index, bool folder_wanted) {
         std::error_code ec;
         folder = !f.text.empty() && stdfs::is_directory(fs::from_text(f.text), ec);
     }
-    ComPtr<IFileOpenDialog> dialog;
-    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(dialog.put())))) return;
-    DWORD options = 0;
-    dialog->GetOptions(&options);
-    dialog->SetOptions(options | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | (folder ? FOS_PICKFOLDERS : FOS_FILEMUSTEXIST));
-    dialog->SetTitle(widen(folder ? "Choose a folder" : "Choose a file").c_str());
-    if (FAILED(dialog->Show(hwnd_))) return;
-    ComPtr<IShellItem> item;
-    if (FAILED(dialog->GetResult(item.put()))) return;
-    PWSTR path = nullptr;
-    if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path)) && path != nullptr) {
-        const std::string chosen = narrow(path);
-        CoTaskMemFree(path);
+    if (const std::string chosen = ww_choose_path(hwnd_, folder); !chosen.empty()) {
         if (f.kind == 5) {
             set_tool_input(index, chosen);
             return;

@@ -1,4 +1,4 @@
-// app/Windows/window_render_win.cpp -- the CodeBreaker window drawn with Direct2D and DirectWrite (see window_render_win.hpp). The look is the approved
+// app/Windows/window_render_win.cpp -- the CodeBreaker window drawn on a Canvas (see window_render_win.hpp). The look is the approved
 // Windows 11 design (work/ui-mockup/win11.html): Segoe UI Variable text, Segoe Fluent Icons glyphs, Fluent card, button, field, progress bar and
 // InfoBar styling, light and dark.
 #include "app/Windows/window_render_win.hpp"
@@ -102,45 +102,46 @@ RdPalette rd_palette(bool dark, std::uint32_t accent) {
     return p;
 }
 
-// Everything one painting needs: the target, one brush, the palette and the model.
+// Everything one painting needs: the canvas, the palette and the model.
 struct RdDraw {
-    ID2D1RenderTarget* rt;
-    ComPtr<ID2D1SolidColorBrush> brush;
+    Canvas* rt;
     Painter& painter;
     const RdPalette& pal;
     const Model& model;
     const Layout& layout;
 
     void fill(const Rect& r, float radius, D2D1_COLOR_F c) {
-        brush->SetColor(c);
-        if (radius > 0) rt->FillRoundedRectangle(D2D1::RoundedRect(rd_rect(r), radius, radius), brush.get());
-        else rt->FillRectangle(rd_rect(r), brush.get());
+        rt->set_color(c);
+        rt->fill_rectangle(rd_rect(r), std::max(0.0f, radius));
     }
     // A line `width` thick drawn inside `r`.
-    void stroke(const Rect& r, float radius, D2D1_COLOR_F c, float width = 1.0f, ID2D1StrokeStyle* style = nullptr) {
-        brush->SetColor(c);
+    void stroke(const Rect& r, float radius, D2D1_COLOR_F c, float width = 1.0f, Dashes dashes = {}) {
+        rt->set_color(c);
         const float h = width / 2;
         const D2D1_RECT_F in = D2D1::RectF(r.x + h, r.y + h, r.right() - h, r.bottom() - h);
-        if (radius > 0) rt->DrawRoundedRectangle(D2D1::RoundedRect(in, std::max(0.0f, radius - h), std::max(0.0f, radius - h)), brush.get(), width, style);
-        else rt->DrawRectangle(in, brush.get(), width, style);
+        rt->draw_rectangle(in, radius > 0 ? std::max(0.0f, radius - h) : 0.0f, width, dashes);
     }
     void circle(const Rect& r, D2D1_COLOR_F c) {
-        brush->SetColor(c);
-        rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(r.x + r.w / 2, r.y + r.h / 2), r.w / 2, r.h / 2), brush.get());
+        rt->set_color(c);
+        rt->fill_ellipse(D2D1::Point2F(r.x + r.w / 2, r.y + r.h / 2), r.w / 2, r.h / 2);
     }
     void text(const std::wstring& s, const Rect& r, int kind, float size, int weight, D2D1_COLOR_F c, DWRITE_TEXT_ALIGNMENT align = DWRITE_TEXT_ALIGNMENT_LEADING,
               bool wrap = false, DWRITE_PARAGRAPH_ALIGNMENT vertical = DWRITE_PARAGRAPH_ALIGNMENT_CENTER) {
         if (s.empty()) return;
-        IDWriteTextFormat* f = painter_format(kind, size, weight, align, vertical, wrap);
-        if (f == nullptr) return;
-        brush->SetColor(c);
-        rt->DrawText(s.c_str(), static_cast<UINT32>(s.size()), f, rd_rect(r), brush.get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        rt->set_color(c);
+        rt->draw_text(s, TextStyle{kind, size, weight, align, vertical, wrap}, rd_rect(r));
     }
     void glyph(wchar_t code, const Rect& r, float size, D2D1_COLOR_F c) {
-        const std::wstring s(1, code);
-        text(s, r, 2, size, DWRITE_FONT_WEIGHT_NORMAL, c, DWRITE_TEXT_ALIGNMENT_CENTER, false);
+        rt->set_color(c);
+        if (!painter.has_icon_font() && draw_icon(*rt, code, rd_rect(r), size)) return;
+        text(std::wstring(1, code), r, 2, size, DWRITE_FONT_WEIGHT_NORMAL, c, DWRITE_TEXT_ALIGNMENT_CENTER, false);
     }
-    IDWriteTextFormat* painter_format(int kind, float size, int weight, DWRITE_TEXT_ALIGNMENT align, DWRITE_PARAGRAPH_ALIGNMENT vertical, bool wrap);
+    // A small sign of a text font, drawn where Windows' own fonts may not have it.
+    void sign(wchar_t code, const Rect& r, float size, D2D1_COLOR_F c) {
+        rt->set_color(c);
+        if (!painter.has_icon_font() && draw_icon(*rt, code, rd_rect(r), size)) return;
+        text(std::wstring(1, code), r, 0, size, DWRITE_FONT_WEIGHT_NORMAL, c, DWRITE_TEXT_ALIGNMENT_CENTER);
+    }
 
     // ---- controls
     bool hot(Control c) const { return model.hot == c; }
@@ -148,8 +149,8 @@ struct RdDraw {
     void focus_ring(Control c, const Rect& r) {
         if (model.focus != c) return;
         if (c == Control::Plus) {
-            brush->SetColor(pal.text);
-            rt->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(r.x + r.w / 2, r.y + r.h / 2), r.w / 2 + 3, r.h / 2 + 3), brush.get(), 2.0f);
+            rt->set_color(pal.text);
+            rt->draw_ellipse(D2D1::Point2F(r.x + r.w / 2, r.y + r.h / 2), r.w / 2 + 3, r.h / 2 + 3, 2.0f);
         } else if (c != Control::None) {
             stroke(Rect{r.x - 3, r.y - 3, r.w + 6, r.h + 6}, 6, pal.text, 2.0f);
         }
@@ -163,8 +164,8 @@ struct RdDraw {
         else fill = rd_alpha(fill, dim);
         fill_button(r, fill);
         stroke(r, 4, rd_alpha(pal.stroke2, dim));
-        brush->SetColor(rd_alpha(pal.button_bottom, dim));
-        rt->DrawLine(D2D1::Point2F(r.x + 4, r.bottom() - 0.5f), D2D1::Point2F(r.right() - 4, r.bottom() - 0.5f), brush.get(), 1.0f);
+        rt->set_color(rd_alpha(pal.button_bottom, dim));
+        rt->draw_line(D2D1::Point2F(r.x + 4, r.bottom() - 0.5f), D2D1::Point2F(r.right() - 4, r.bottom() - 0.5f), 1.0f);
         const float text_w = painter.measure(label, 14, false);
         const float content = (icon ? 24.0f : 0.0f) + text_w;
         float x = r.x + (r.w - content) / 2;
@@ -177,10 +178,6 @@ struct RdDraw {
     }
     void fill_button(const Rect& r, D2D1_COLOR_F c) { fill(r, 4, c); }
 };
-
-IDWriteTextFormat* RdDraw::painter_format(int kind, float size, int weight, DWRITE_TEXT_ALIGNMENT align, DWRITE_PARAGRAPH_ALIGNMENT vertical, bool wrap) {
-    return painter.format_for(kind, size, weight, align, vertical, wrap);
-}
 
 
 // ---- the rail, the Tools page and the Settings page ----------------------------------------------------------------------------------------
@@ -211,8 +208,8 @@ void rd_text_box(RdDraw& d, const Rect& r, const std::wstring& text, const std::
     const RdPalette& pal = d.pal;
     d.fill(r, 4, pal.field);
     d.stroke(r, 4, pal.stroke2);
-    d.brush->SetColor(focused ? pal.accent : pal.field_line);
-    d.rt->DrawLine(D2D1::Point2F(r.x + 4, r.bottom() - 0.5f), D2D1::Point2F(r.right() - 4, r.bottom() - 0.5f), d.brush.get(), focused ? 2.0f : 1.0f);
+    d.rt->set_color(focused ? pal.accent : pal.field_line);
+    d.rt->draw_line(D2D1::Point2F(r.x + 4, r.bottom() - 0.5f), D2D1::Point2F(r.right() - 4, r.bottom() - 0.5f), focused ? 2.0f : 1.0f);
     const Rect inner{r.x + 10, r.y, std::max(0.0f, r.w - 20), r.h};
     const float width = d.painter.measure(text, 14, false);
     const bool overflow = width > inner.w;
@@ -222,8 +219,8 @@ void rd_text_box(RdDraw& d, const Rect& r, const std::wstring& text, const std::
         const std::wstring before = text.substr(0, static_cast<std::size_t>(std::clamp(caret_chars, 0, static_cast<int>(text.size()))));
         float x = inner.x + std::min(d.painter.measure(before, 14, false), inner.w);
         if (overflow) x = inner.right();
-        d.brush->SetColor(pal.text);
-        d.rt->DrawLine(D2D1::Point2F(x + 0.5f, r.y + 7), D2D1::Point2F(x + 0.5f, r.bottom() - 7), d.brush.get(), 1.0f);
+        d.rt->set_color(pal.text);
+        d.rt->draw_line(D2D1::Point2F(x + 0.5f, r.y + 7), D2D1::Point2F(x + 0.5f, r.bottom() - 7), 1.0f);
     }
 }
 
@@ -245,8 +242,8 @@ void rd_combo(RdDraw& d, const Rect& r, const std::wstring& shown, bool open, bo
     if (hot || open) fill = rd_mix(fill, pal.text, pal.dark ? 0.04f : 0.035f);
     d.fill(r, 4, fill);
     d.stroke(r, 4, pal.stroke2);
-    d.brush->SetColor(open ? pal.accent : pal.field_line);
-    d.rt->DrawLine(D2D1::Point2F(r.x + 4, r.bottom() - 0.5f), D2D1::Point2F(r.right() - 4, r.bottom() - 0.5f), d.brush.get(), open ? 2.0f : 1.0f);
+    d.rt->set_color(open ? pal.accent : pal.field_line);
+    d.rt->draw_line(D2D1::Point2F(r.x + 4, r.bottom() - 0.5f), D2D1::Point2F(r.right() - 4, r.bottom() - 0.5f), open ? 2.0f : 1.0f);
     d.text(shown, Rect{r.x + 11, r.y, r.w - 44, r.h}, 0, 14, DWRITE_FONT_WEIGHT_NORMAL, pal.text);
     d.glyph(open ? L'' : L'', Rect{r.right() - 30, r.y, 20, r.h}, 12, pal.text2);
 }
@@ -259,12 +256,12 @@ void rd_stream(RdDraw& d, const Rect& drop, const Rect& keep_clear) {
     const RdPalette& pal = d.pal;
     if (m.stream.empty()) return;
     constexpr float kSize = 11.5f, kLine = 16.0f, kInset = 14.0f;
-    const float char_w = kSize * 0.6f;   // (Cascadia Mono and Consolas advance 0.6 em)
+    const float char_w = d.painter.graphics().measure(L"MMMMMMMMMM", 3, kSize, DWRITE_FONT_WEIGHT_NORMAL) / 10;
     const Rect area{drop.x + kInset, drop.y + kInset, drop.w - 2 * kInset, drop.h - 2 * kInset};
     const std::size_t rows = static_cast<std::size_t>(std::max(1.0f, std::floor(area.h / kLine)));
     const std::size_t first = m.stream.size() > rows ? m.stream.size() - rows : 0;
     const float strength = pal.dark ? 0.34f : 0.30f;
-    d.rt->PushAxisAlignedClip(rd_rect(area), D2D1_ANTIALIAS_MODE_ALIASED);
+    d.rt->push_clip(rd_rect(area));
     float y = area.bottom() - static_cast<float>(m.stream.size() - first) * kLine;
     for (std::size_t i = first; i < m.stream.size(); ++i, y += kLine) {
         const float from_top = std::clamp((y - area.y) / (area.h * 0.45f), 0.0f, 1.0f);   // the top 45% fades out
@@ -279,7 +276,7 @@ void rd_stream(RdDraw& d, const Rect& drop, const Rect& keep_clear) {
             if (x + char_w <= area.right()) d.fill(Rect{x + 1, y + 2, char_w, kLine - 4}, 0, rd_alpha(pal.accent, strength * 1.8f * behind));
         }
     }
-    d.rt->PopAxisAlignedClip();
+    d.rt->pop();
 }
 
 std::wstring rd_fit_middle(const Painter& painter, const std::wstring& path, float width, float size);   // (below, with the Convert page's)
@@ -288,18 +285,13 @@ std::wstring rd_fit_middle(const Painter& painter, const std::wstring& path, flo
 // drop (and what it takes) or the file or folder chosen (its name, and its whole path under it); its Browse button(s) inside on the right.
 void rd_drop_box(RdDraw& d, const FieldItem& f, const FieldRects& r, int idx, const Model& m) {
     const RdPalette& pal = d.pal;
-    ComPtr<ID2D1StrokeStyle> dashes;
-    const float pattern[2] = {3.0f, 2.0f};
-    const D2D1_STROKE_STYLE_PROPERTIES sp = D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT, D2D1_LINE_JOIN_MITER, 10.0f,
-                                                                        D2D1_DASH_STYLE_CUSTOM, 0.0f);
-    d.painter.d2d()->CreateStrokeStyle(sp, pattern, 2, dashes.put());
     const bool hot = (m.hot == Control::FieldBrowse && m.hot_index == idx);
     if (m.dragging) {
         d.fill(r.input, 8, rd_alpha(pal.accent, 0.12f));
         d.stroke(r.input, 8, pal.accent, 2.0f);
     } else {
         d.fill(r.input, 8, hot ? rd_mix(pal.subtle, pal.text, 0.03f) : pal.subtle);
-        d.stroke(r.input, 8, f.text.empty() ? pal.dash : pal.accent, f.text.empty() ? 2.0f : 1.0f, f.text.empty() ? dashes.get() : nullptr);
+        d.stroke(r.input, 8, f.text.empty() ? pal.dash : pal.accent, f.text.empty() ? 2.0f : 1.0f, f.text.empty() ? Dashes{3, 2} : Dashes{});
     }
     const Rect icon{r.input.x + 18, r.input.y + (r.input.h - 36) / 2, 36, 36};
     d.circle(icon, rd_alpha(pal.accent, 0.14f));
@@ -340,7 +332,7 @@ void rd_drop_box(RdDraw& d, const FieldItem& f, const FieldRects& r, int idx, co
 // The fields of a form, clipped to `clip`: labels (a required one marked), text boxes, Browse buttons, drop-downs, switches, drop boxes.
 void rd_form(RdDraw& d, const FormLayout& form, const std::vector<FieldItem>& fields, const Rect& clip, const Model& m) {
     const RdPalette& pal = d.pal;
-    d.rt->PushAxisAlignedClip(rd_rect(clip), D2D1_ANTIALIAS_MODE_ALIASED);
+    d.rt->push_clip(rd_rect(clip));
     for (std::size_t i = 0; i < fields.size() && i < form.fields.size(); ++i) {
         const FieldItem& f = fields[i];
         const FieldRects& r = form.fields[i];
@@ -380,7 +372,7 @@ void rd_form(RdDraw& d, const FormLayout& form, const std::vector<FieldItem>& fi
             if (m.focus == Control::FieldBrowse && m.focus_index == idx) d.stroke(Rect{r.browse.x - 3, r.browse.y - 3, r.browse.w + 6, r.browse.h + 6}, 6, pal.text, 2.0f);
         }
     }
-    d.rt->PopAxisAlignedClip();
+    d.rt->pop();
 }
 
 void rd_scrollbar(RdDraw& d, const Rect& area, float content, float scroll) {
@@ -434,8 +426,8 @@ void rd_tools(RdDraw& d, const Layout& l, const Model& m, Painter& painter) {
         const bool focused = m.focus == Control::ToolSearch;
         d.fill(t.search, 4, pal.field);
         d.stroke(t.search, 4, pal.stroke2);
-        d.brush->SetColor(focused ? pal.accent : pal.field_line);
-        d.rt->DrawLine(D2D1::Point2F(t.search.x + 4, t.search.bottom() - 0.5f), D2D1::Point2F(t.search.right() - 4, t.search.bottom() - 0.5f), d.brush.get(), focused ? 2.0f : 1.0f);
+        d.rt->set_color(focused ? pal.accent : pal.field_line);
+        d.rt->draw_line(D2D1::Point2F(t.search.x + 4, t.search.bottom() - 0.5f), D2D1::Point2F(t.search.right() - 4, t.search.bottom() - 0.5f), focused ? 2.0f : 1.0f);
         d.glyph(L'', Rect{t.search.x + 10, t.search.y, 16, t.search.h}, 14, pal.text3);
         const Rect inner{t.search.x + 34, t.search.y, t.search.w - 44, t.search.h};
         if (m.tool_query.empty()) d.text(widen(m.tools_count_text), inner, 0, 14, DWRITE_FONT_WEIGHT_NORMAL, pal.text3);
@@ -444,11 +436,11 @@ void rd_tools(RdDraw& d, const Layout& l, const Model& m, Painter& painter) {
             const std::wstring q = widen(m.tool_query);
             const std::size_t chars = widen(m.tool_query.substr(0, static_cast<std::size_t>(std::max(0, m.caret)))).size();
             const float x = inner.x + std::min(painter.measure(q.substr(0, std::min(chars, q.size())), 14, false), inner.w);
-            d.brush->SetColor(pal.text);
-            d.rt->DrawLine(D2D1::Point2F(x + 0.5f, t.search.y + 7), D2D1::Point2F(x + 0.5f, t.search.bottom() - 7), d.brush.get(), 1.0f);
+            d.rt->set_color(pal.text);
+            d.rt->draw_line(D2D1::Point2F(x + 0.5f, t.search.y + 7), D2D1::Point2F(x + 0.5f, t.search.bottom() - 7), 1.0f);
         }
     }
-    d.rt->PushAxisAlignedClip(rd_rect(t.list_area), D2D1_ANTIALIAS_MODE_ALIASED);
+    d.rt->push_clip(rd_rect(t.list_area));
     for (std::size_t i = 0; i < m.tool_rows.size() && i < t.rows.size(); ++i) {
         const ToolRowItem& row = m.tool_rows[i];
         const Rect& r = t.rows[i];
@@ -464,7 +456,7 @@ void rd_tools(RdDraw& d, const Layout& l, const Model& m, Painter& painter) {
         d.text(widen(row.text), Rect{r.x + 12, r.y, r.w - 24, r.h}, 0, 14, DWRITE_FONT_WEIGHT_NORMAL, pal.text);
         if (m.focus == Control::ToolRow && m.focus_index == row.tool) d.stroke(Rect{r.x + 1, r.y + 1, r.w - 2, r.h - 2}, 4, pal.text, 2.0f);
     }
-    d.rt->PopAxisAlignedClip();
+    d.rt->pop();
     rd_scrollbar(d, t.list_area, t.list_content_height, m.tool_scroll);
 
     // ---- the selected tool
@@ -629,34 +621,26 @@ struct RdCurve {
 
 void rd_curves(RdDraw& d, const std::vector<RdCurve>& curves, D2D1_COLOR_F color, float width) {
     if (curves.empty()) return;
-    ComPtr<ID2D1PathGeometry> path;
-    ComPtr<ID2D1GeometrySink> sink;
-    if (FAILED(d.painter.d2d()->CreatePathGeometry(path.put())) || FAILED(path->Open(sink.put()))) return;
+    Path path;
     for (const RdCurve& c : curves) {
         const float mid = (c.a.x + c.b.x) / 2;
-        sink->BeginFigure(c.a, D2D1_FIGURE_BEGIN_HOLLOW);
-        sink->AddBezier(D2D1::BezierSegment(D2D1::Point2F(mid, c.a.y), D2D1::Point2F(mid, c.b.y), c.b));
-        sink->EndFigure(D2D1_FIGURE_END_OPEN);
+        path.from(c.a.x, c.a.y).curve(D2D1::Point2F(mid, c.a.y), D2D1::Point2F(mid, c.b.y), c.b);
     }
-    if (FAILED(sink->Close())) return;
-    d.brush->SetColor(color);
-    d.rt->DrawGeometry(path.get(), d.brush.get(), width);
+    d.rt->set_color(color);
+    d.rt->draw_path(path, width);
 }
 
 // A band between two vertical edges.
 void rd_ribbon(RdDraw& d, float x0, float y0, float h0, float x1, float y1, float h1, D2D1_COLOR_F color) {
-    ComPtr<ID2D1PathGeometry> path;
-    ComPtr<ID2D1GeometrySink> sink;
-    if (FAILED(d.painter.d2d()->CreatePathGeometry(path.put())) || FAILED(path->Open(sink.put()))) return;
     const float mid = (x0 + x1) / 2;
-    sink->BeginFigure(D2D1::Point2F(x0, y0), D2D1_FIGURE_BEGIN_FILLED);
-    sink->AddBezier(D2D1::BezierSegment(D2D1::Point2F(mid, y0), D2D1::Point2F(mid, y1), D2D1::Point2F(x1, y1)));
-    sink->AddLine(D2D1::Point2F(x1, y1 + h1));
-    sink->AddBezier(D2D1::BezierSegment(D2D1::Point2F(mid, y1 + h1), D2D1::Point2F(mid, y0 + h0), D2D1::Point2F(x0, y0 + h0)));
-    sink->EndFigure(D2D1_FIGURE_END_CLOSED);
-    if (FAILED(sink->Close())) return;
-    d.brush->SetColor(color);
-    d.rt->FillGeometry(path.get(), d.brush.get());
+    Path path;
+    path.from(x0, y0)
+        .curve(D2D1::Point2F(mid, y0), D2D1::Point2F(mid, y1), D2D1::Point2F(x1, y1))
+        .line(x1, y1 + h1)
+        .curve(D2D1::Point2F(mid, y1 + h1), D2D1::Point2F(mid, y0 + h0), D2D1::Point2F(x0, y0 + h0))
+        .close();
+    d.rt->set_color(color);
+    d.rt->fill_path(path);
 }
 
 // The dots of one channel, from `a` to `b` along its curve. More projected calls: more of them, faster; the channels near the busiest turn warm.
@@ -666,14 +650,14 @@ void rd_flow_dots(RdDraw& d, D2D1_POINT_2F a, D2D1_POINT_2F b, double rate, cons
     const double intensity = board::flow_intensity(rate, busiest);
     if (m.board_projection->has_measured && !seen) {   // a model beside a measurement: small and dim
         radius *= 0.7f;
-        d.brush->SetColor(D2D1::ColorF(0.62f, 0.72f, 0.86f, 0.42f));
-    } else d.brush->SetColor(intensity >= 0.6 ? rd_mix(rd_color(0xFFE2A8), rd_color(0xFF7A29), static_cast<float>((intensity - 0.6) / 0.4)) : D2D1::ColorF(1, 1, 1, 0.55f + 0.45f * static_cast<float>(intensity)));
+        d.rt->set_color(D2D1::ColorF(0.62f, 0.72f, 0.86f, 0.42f));
+    } else d.rt->set_color(intensity >= 0.6 ? rd_mix(rd_color(0xFFE2A8), rd_color(0xFF7A29), static_cast<float>((intensity - 0.6) / 0.4)) : D2D1::ColorF(1, 1, 1, 0.55f + 0.45f * static_cast<float>(intensity)));
     const float mid = (a.x + b.x) / 2;
     for (const float t : board::flow_dots(rate, busiest, m.board_flow_time, seed)) {
         const float u = 1 - t;
         const float x = u * u * u * a.x + 3 * u * u * t * mid + 3 * u * t * t * mid + t * t * t * b.x;
         const float y = u * u * u * a.y + 3 * u * u * t * a.y + 3 * u * t * t * b.y + t * t * t * b.y;
-        d.rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(x, y), radius, radius), d.brush.get());
+        d.rt->fill_ellipse(D2D1::Point2F(x, y), radius, radius);
     }
 }
 
@@ -825,7 +809,7 @@ void rd_board_library(RdDraw& d, const BoardLayout& b, const Model& m) {
         return c.module >= 0 ? rd_pile_color(static_cast<std::size_t>(m.board_graph->modules[static_cast<std::size_t>(c.module)].pile)) : rd_pile_color(static_cast<std::size_t>(focus.pile));
     };
     const D2D1_RECT_F clip_rows = rd_rect(Rect{b.canvas.x, l.left_area.y, b.canvas.w, l.left_area.h});
-    d.rt->PushAxisAlignedClip(clip_rows, D2D1_ANTIALIAS_MODE_ALIASED);
+    d.rt->push_clip(clip_rows);
     for (std::size_t i = 0; i < l.left_rows.size(); ++i) {
         const board::LibraryChannel& c = v.left[static_cast<std::size_t>(l.left_first) + i];
         const Rect& r = l.left_rows[i];
@@ -906,7 +890,7 @@ void rd_board_library(RdDraw& d, const BoardLayout& b, const Model& m) {
             }
         }
     }
-    d.rt->PopAxisAlignedClip();
+    d.rt->pop();
     d.fill(l.center, 0, pal.accent);
     if (v.left.empty()) d.text(on_function ? L"Nothing on the board uses it" : L"It imports nothing", Rect{l.left_area.x, l.center.y + l.center.h / 2 - 10, l.left_area.w, 20}, 0, 13, DWRITE_FONT_WEIGHT_NORMAL, pal.text3);
     if (v.right.empty()) d.text(L"It exports nothing", Rect{l.right_area.x, l.center.y + l.center.h / 2 - 10, l.right_area.w, 20}, 0, 13, DWRITE_FONT_WEIGHT_NORMAL, pal.text3);
@@ -968,7 +952,7 @@ void rd_inspector(RdDraw& d, const BoardLayout& b, const Model& m) {
            Rect{b.drawer.x + 70, b.drawer.y + 4, b.drawer.w - 108, 26}, 0, 11, DWRITE_FONT_WEIGHT_NORMAL, pal.text2, DWRITE_TEXT_ALIGNMENT_TRAILING);
     if (m.hot == Control::BoardInspectClose) d.fill(b.drawer_close, 4, pal.subtle);
     d.text(L"\u00D7", b.drawer_close, 0, 16, DWRITE_FONT_WEIGHT_NORMAL, pal.text, DWRITE_TEXT_ALIGNMENT_CENTER);
-    d.rt->PushAxisAlignedClip(rd_rect(l.list), D2D1_ANTIALIAS_MODE_ALIASED);
+    d.rt->push_clip(rd_rect(l.list));
     for (std::size_t i = 0; i < l.rows.size(); ++i) {
         const auto at = static_cast<std::size_t>(l.first) + i;
         const board::InspectorRow& row = inspector.rows[at];
@@ -990,7 +974,7 @@ void rd_inspector(RdDraw& d, const BoardLayout& b, const Model& m) {
             d.text(widen(row.detail), Rect{r.x + r.w * 0.58f, r.y, r.w * 0.42f - 6, r.h}, 0, 11, DWRITE_FONT_WEIGHT_NORMAL, pal.text2, DWRITE_TEXT_ALIGNMENT_TRAILING);
         }
     }
-    d.rt->PopAxisAlignedClip();
+    d.rt->pop();
     rd_scrollbar(d, l.list, static_cast<float>(inspector.rows.size()) * kInspectorRowHeight, m.board_inspect_scroll);
 }
 
@@ -1032,7 +1016,7 @@ void rd_board_leaders(RdDraw& d, const BoardLayout& b, const Model& m) {
         d.text(measure, Rect{r.x + rank_w + function_w + program_w, r.y, std::max(0.0f, r.w - rank_w - function_w - program_w - 8), r.h}, 0, size, DWRITE_FONT_WEIGHT_NORMAL, other);
     };
     columns(l.head, L"#", L"Function", L"Program", L"Measured", 11, pal.text3, pal.text3);
-    d.rt->PushAxisAlignedClip(rd_rect(l.list), D2D1_ANTIALIAS_MODE_ALIASED);
+    d.rt->push_clip(rd_rect(l.list));
     for (std::size_t i = 0; i < l.rows.size(); ++i) {
         const auto at = static_cast<std::size_t>(l.first) + i;
         const board::CLeader& leader = shown[at];
@@ -1040,7 +1024,7 @@ void rd_board_leaders(RdDraw& d, const BoardLayout& b, const Model& m) {
         if (m.hot == Control::BoardLeaderRow && m.hot_index == static_cast<int>(at)) d.fill(r, 3, rd_alpha(pal.accent, 0.26f));
         columns(r, std::to_wstring(at + 1), widen(leader.function), widen(leader.program), widen(leader.words), 12, pal.accent, pal.text2);
     }
-    d.rt->PopAxisAlignedClip();
+    d.rt->pop();
     if (shown.empty() && searching) d.text(L"No function or program has those words.", Rect{l.list.x + 6, l.list.y + 8, l.list.w - 12, 24}, 0, 13, DWRITE_FONT_WEIGHT_NORMAL, pal.text2);
     rd_scrollbar(d, l.list, static_cast<float>(shown.size()) * kLeaderRowHeight, std::clamp(m.board_leaders_scroll, 0.0f, l.max_scroll));
 }
@@ -1076,8 +1060,8 @@ void rd_board_history(RdDraw& d, const BoardLayout& b, const Model& m) {
             const float y = bottom - (bottom - top) * static_cast<float>(static_cast<double>(t[i].identical - lo) / span);
             return D2D1::Point2F(x, y);
         };
-        d.brush->SetColor(pal.accent);
-        for (std::size_t i = 1; i < t.size(); ++i) d.rt->DrawLine(at(i - 1), at(i), d.brush.get(), 2.0f);
+        d.rt->set_color(pal.accent);
+        for (std::size_t i = 1; i < t.size(); ++i) d.rt->draw_line(at(i - 1), at(i), 2.0f);
         for (std::size_t i = 0; i < t.size(); ++i) {
             const D2D1_POINT_2F p = at(i);
             d.circle(Rect{p.x - 4, p.y - 4, 8, 8}, pal.accent);
@@ -1103,7 +1087,7 @@ void rd_board_history(RdDraw& d, const BoardLayout& b, const Model& m) {
         d.text(L"No program's score has changed since then.", Rect{l.list.x + 6, l.list.y + 8, l.list.w - 12, 24}, 0, 13, DWRITE_FONT_WEIGHT_NORMAL, pal.text2);
         return;
     }
-    d.rt->PushAxisAlignedClip(rd_rect(l.list), D2D1_ANTIALIAS_MODE_ALIASED);
+    d.rt->push_clip(rd_rect(l.list));
     for (std::size_t i = 0; i < l.rows.size(); ++i) {
         const board::CHistoryRow& row = h->changes[static_cast<std::size_t>(l.first) + i];
         const std::int64_t delta = row.delta();
@@ -1112,7 +1096,7 @@ void rd_board_history(RdDraw& d, const BoardLayout& b, const Model& m) {
         const std::wstring change = !row.scored_before ? L"newly scored" : widen((delta > 0 ? "+" : "-") + board::count_words(static_cast<std::uint64_t>(delta > 0 ? delta : -delta)));
         columns(l.rows[i], widen(row.program), then, now, change, 12, pal.text, !row.scored_before ? pal.text3 : delta > 0 ? pal.ok : pal.error);
     }
-    d.rt->PopAxisAlignedClip();
+    d.rt->pop();
     rd_scrollbar(d, l.list, static_cast<float>(h->changes.size()) * kHistoryRowHeight, std::clamp(m.board_history_scroll, 0.0f, l.max_scroll));
 }
 
@@ -1171,9 +1155,9 @@ void rd_board(RdDraw& d, const Layout& l, const Model& m) {
         return;
     }
     if (m.board_view != 0) {
-        d.rt->PushAxisAlignedClip(rd_rect(b.tableau), D2D1_ANTIALIAS_MODE_ALIASED);
+        d.rt->push_clip(rd_rect(b.tableau));
         rd_board_maps(d, b, m);
-        d.rt->PopAxisAlignedClip();
+        d.rt->pop();
     } else {
     struct SeenCard {
         std::uint32_t index;
@@ -1183,7 +1167,7 @@ void rd_board(RdDraw& d, const Layout& l, const Model& m) {
     std::array<Rect, board::kPileCount> heads{};
     std::array<std::uint32_t, board::kPileCount> lit_in_view{};
     const D2D1_COLOR_F uses_color = pal.accent, used_by_color = rd_color(0xFF9A4D);
-    d.rt->PushAxisAlignedClip(rd_rect(b.tableau), D2D1_ANTIALIAS_MODE_ALIASED);
+    d.rt->push_clip(rd_rect(b.tableau));
     for (std::size_t i = 0; i < board::kPileCount; ++i) {
         if (!board_column_shown(m, i)) continue;
         const BoardColumn c = compute_board_column(b, m, i);
@@ -1215,14 +1199,14 @@ void rd_board(RdDraw& d, const Layout& l, const Model& m) {
         if (hot_head) d.fill(c.head, 4, pal.subtle);
         const std::string head = m.board_hover ? board::count_words(m.board_hover_linked[i]) + " linked" : board::count_words(static_cast<std::uint64_t>(c.count)) + (m.board_c_view != board::CView::All && c.count > 0 ? " · " + std::string(board::c_view_order(m.board_c_view)) : std::string(c.done_view ? " done" : " to do"));
         d.text(widen(head), Rect{c.head.x + 6, c.head.y, c.head.w - 28, c.head.h}, 0, 12, DWRITE_FONT_WEIGHT_NORMAL, pal.text2);
-        d.text(c.expanded ? L"\u25B4" : L"\u25BE", Rect{c.head.right() - 22, c.head.y, 18, c.head.h}, 0, 12, DWRITE_FONT_WEIGHT_NORMAL, pal.text2, DWRITE_TEXT_ALIGNMENT_CENTER);
+        d.sign(c.expanded ? L'\x25B4' : L'\x25BE', Rect{c.head.right() - 22, c.head.y, 18, c.head.h}, 12, pal.text2);
         if (m.focus == Control::BoardExpand && m.focus_index == static_cast<int>(i)) d.stroke(c.head, 4, pal.text, 2.0f);
         if (c.deck.h > 0) {   // the cards not fanned out: the edges of a pile, and how many
             for (int e = 2; e >= 0; --e) d.stroke(Rect{c.deck.x + static_cast<float>(e) * 2, c.deck.y + static_cast<float>(e) * 2, c.deck.w - static_cast<float>(e) * 4, c.deck.h - static_cast<float>(e) * 2}, 4, rd_alpha(hue, 0.45f));
             d.text(widen("+" + board::count_words(static_cast<std::uint64_t>(c.hidden)) + " more"), c.deck, 0, 11, DWRITE_FONT_WEIGHT_NORMAL, pal.text2, DWRITE_TEXT_ALIGNMENT_CENTER);
         }
         const D2D1_RECT_F area = D2D1::RectF(c.area.x - 1, std::max(c.area.y, b.tableau.y), c.area.right() + 1, b.tableau.bottom());
-        d.rt->PushAxisAlignedClip(area, D2D1_ANTIALIAS_MODE_ALIASED);
+        d.rt->push_clip(area);
         for (int p = c.first; p < c.last; ++p) {
             const std::uint32_t index = (*c.cards)[static_cast<std::size_t>(p)];
             if (static_cast<int>(index) == m.board_drag) continue;
@@ -1244,7 +1228,7 @@ void rd_board(RdDraw& d, const Layout& l, const Model& m) {
                 if (index == m.board_hover->card || role != 0) seen.push_back({index, shown});
             }
         }
-        d.rt->PopAxisAlignedClip();
+        d.rt->pop();
         if (c.expanded) rd_scrollbar(d, c.area, c.content_height, std::clamp(m.board_scroll[i], 0.0f, board_max_scroll(c)));
     }
     if (m.board_hover) {   // the connectors, from the hovered card to what is linked to it; a column with more linked than it shows gets one line to its head
@@ -1271,7 +1255,7 @@ void rd_board(RdDraw& d, const Layout& l, const Model& m) {
             rd_curves(d, to_heads, rd_alpha(pal.text2, 0.6f), 1.0f);
         }
     }
-    d.rt->PopAxisAlignedClip();
+    d.rt->pop();
     if (b.content_width > b.tableau.w) {   // the sideways scroll
         const float thumb = std::max(40.0f, b.tableau.w * b.tableau.w / b.content_width);
         const float at = (b.tableau.w - thumb) * std::clamp(m.board_hscroll / std::max(1.0f, board_max_hscroll(b)), 0.0f, 1.0f);
@@ -1378,7 +1362,7 @@ void rd_board(RdDraw& d, const Layout& l, const Model& m) {
             const SignalPanel panel = layout_signal_panel(b, m);
             d.fill(panel.outline, 6, pal.dark ? rd_color(0x323232) : rd_color(0xFFFFFF));
             d.stroke(panel.outline, 6, rd_alpha(pal.text, 0.25f));
-            d.rt->PushAxisAlignedClip(rd_rect(panel.list), D2D1_ANTIALIAS_MODE_ALIASED);
+            d.rt->push_clip(rd_rect(panel.list));
             for (std::size_t i = 0; i < panel.rows.size(); ++i) {
                 const auto& row = m.board_signal_rows[static_cast<std::size_t>(panel.first) + i];
                 const Rect& r = panel.rows[i];
@@ -1388,7 +1372,7 @@ void rd_board(RdDraw& d, const Layout& l, const Model& m) {
                 d.text(widen(m.board_signals->signals[row.first].value), Rect{r.x + 6, r.y, r.w - 76, r.h}, 0, 12, DWRITE_FONT_WEIGHT_NORMAL, pal.text);
                 d.text(widen(board::count_words(row.second) + " files"), Rect{r.right() - 68, r.y, 62, r.h}, 0, 11, DWRITE_FONT_WEIGHT_NORMAL, pal.text2, DWRITE_TEXT_ALIGNMENT_TRAILING);
             }
-            d.rt->PopAxisAlignedClip();
+            d.rt->pop();
             rd_scrollbar(d, panel.list, static_cast<float>(m.board_signal_rows.size()) * kSignalRowHeight, m.board_signal_scroll);
         }
     }
@@ -1513,7 +1497,7 @@ void rd_advanced(RdDraw& d, const SettingsLayout& s, const Model& m) {
     }
 
     // the chosen group
-    d.rt->PushAxisAlignedClip(rd_rect(s.pane), D2D1_ANTIALIAS_MODE_ALIASED);
+    d.rt->push_clip(rd_rect(s.pane));
     d.text(widen(m.settings_pane_title), s.pane_title, 0, 16, DWRITE_FONT_WEIGHT_SEMI_BOLD, pal.text);
     d.text(widen(m.settings_pane_note), s.pane_note, 0, 13, DWRITE_FONT_WEIGHT_NORMAL, pal.text2);
     for (std::size_t i = 0; i < m.tool_tiles.size() && i < s.tiles.size(); ++i) {
@@ -1560,7 +1544,7 @@ void rd_advanced(RdDraw& d, const SettingsLayout& s, const Model& m) {
     }
     rd_setting_rows(d, s, m);
     d.text(widen(m.settings_pane_empty), s.pane_empty, 0, 13, DWRITE_FONT_WEIGHT_NORMAL, pal.text2);
-    d.rt->PopAxisAlignedClip();
+    d.rt->pop();
     rd_scrollbar(d, s.pane, s.form.content_height, m.setting_scroll);
 }
 
@@ -1577,7 +1561,7 @@ void rd_settings(RdDraw& d, const Layout& l, const Model& m) {
     d.text(L"Changes are saved as you make them.", s.desc, 0, 14, DWRITE_FONT_WEIGHT_NORMAL, pal.text2);
 
     const D2D1_COLOR_F row_fill = rd_alpha(pal.text, pal.dark ? 0.06f : 0.0373f);
-    d.rt->PushAxisAlignedClip(rd_rect(s.fields_area), D2D1_ANTIALIAS_MODE_ALIASED);
+    d.rt->push_clip(rd_rect(s.fields_area));
     d.text(L"General", s.general_heading, 0, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, pal.text2);
     rd_setting_rows(d, s, m);
     d.text(L"What this computer can convert", s.can_heading, 0, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, pal.text2);
@@ -1603,7 +1587,7 @@ void rd_settings(RdDraw& d, const Layout& l, const Model& m) {
         d.glyph(L'\xE76C', Rect{r.right() - 40, r.y, 24, r.h}, 12, pal.text2);
         if (m.focus == Control::SettingsAdvanced) d.stroke(Rect{r.x + 1, r.y + 1, r.w - 2, r.h - 2}, 6, pal.text, 2.0f);
     }
-    d.rt->PopAxisAlignedClip();
+    d.rt->pop();
     rd_scrollbar(d, s.fields_area, s.form.content_height, m.setting_scroll);
 }
 
@@ -1611,73 +1595,11 @@ void rd_settings(RdDraw& d, const Layout& l, const Model& m) {
 
 // ---- the painter ------------------------------------------------------------------------------------------------------------------------
 
-Painter::Painter() {
-    D2D1_FACTORY_OPTIONS options{};
-    if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, __uuidof(ID2D1Factory), &options, reinterpret_cast<void**>(factory_.put())))) factory_.reset();
-    if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), reinterpret_cast<IUnknown**>(write_.put())))) write_.reset();
-    if (!write_) return;
-    ComPtr<IDWriteFontCollection> fonts;
-    write_->GetSystemFontCollection(fonts.put(), FALSE);
-    const auto pick = [&](std::initializer_list<const wchar_t*> names) -> std::wstring {
-        for (const wchar_t* n : names) {
-            UINT32 index = 0;
-            BOOL exists = FALSE;
-            if (fonts && SUCCEEDED(fonts->FindFamilyName(n, &index, &exists)) && exists) return n;
-        }
-        return *(names.end() - 1);
-    };
-    body_ = pick({L"Segoe UI Variable Text", L"Segoe UI"});
-    display_ = pick({L"Segoe UI Variable Display", L"Segoe UI"});
-    icons_ = pick({L"Segoe Fluent Icons", L"Segoe MDL2 Assets"});
-    mono_ = pick({L"Cascadia Mono", L"Consolas", L"Courier New"});
-}
-
-std::wstring Painter::family(int kind) const { return kind == 1 ? display_ : kind == 2 ? icons_ : kind == 3 ? mono_ : body_; }
-
-IDWriteTextFormat* Painter::format_for(int kind, float size, int weight, int align, int vertical, bool wrap) {
-    const FormatKey key{kind, static_cast<int>(size * 10), weight, align, vertical, wrap};
-    const auto it = formats_.find(key);
-    if (it != formats_.end()) return it->second.get();
-    ComPtr<IDWriteTextFormat> f;
-    if (FAILED(write_->CreateTextFormat(family(kind).c_str(), nullptr, static_cast<DWRITE_FONT_WEIGHT>(weight), DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size,
-                                        L"en-us", f.put())))
-        return nullptr;
-    f->SetTextAlignment(static_cast<DWRITE_TEXT_ALIGNMENT>(align));
-    f->SetParagraphAlignment(static_cast<DWRITE_PARAGRAPH_ALIGNMENT>(vertical));
-    f->SetWordWrapping(wrap ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP);
-    if (!wrap) {
-        ComPtr<IDWriteInlineObject> sign;
-        if (SUCCEEDED(write_->CreateEllipsisTrimmingSign(f.get(), sign.put()))) {
-            const DWRITE_TRIMMING trimming{DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0};
-            f->SetTrimming(&trimming, sign.get());
-        }
-    }
-    IDWriteTextFormat* raw = f.get();
-    formats_[key] = std::move(f);
-    return raw;
-}
+Painter::Painter() : graphics_(make_graphics()) {}
 
 float Painter::measure(const std::wstring& text, float size, bool semibold) const {
-    if (text.empty() || !write_) return 0;
-    ComPtr<IDWriteTextFormat> f;
-    if (FAILED(write_->CreateTextFormat(family(0).c_str(), nullptr, semibold ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-                                        DWRITE_FONT_STRETCH_NORMAL, size, L"en-us", f.put())))
-        return 0;
-    f->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-    ComPtr<IDWriteTextLayout> layout;
-    if (FAILED(write_->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), f.get(), 4096.0f, 100.0f, layout.put()))) return 0;
-    DWRITE_TEXT_METRICS m{};
-    layout->GetMetrics(&m);
-    return m.widthIncludingTrailingWhitespace;
-}
-
-ComPtr<ID2D1HwndRenderTarget> Painter::make_window_target(HWND window, UINT width, UINT height) const {
-    ComPtr<ID2D1HwndRenderTarget> target;
-    D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties();
-    props.pixelFormat = D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED);
-    D2D1_HWND_RENDER_TARGET_PROPERTIES hwnd_props = D2D1::HwndRenderTargetProperties(window, D2D1::SizeU(width, height));
-    if (FAILED(factory_->CreateHwndRenderTarget(props, hwnd_props, target.put()))) target.reset();
-    return target;
+    if (text.empty() || !graphics_) return 0;
+    return graphics_->measure(text, 0, size, semibold ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL);
 }
 
 namespace {
@@ -1706,15 +1628,6 @@ std::wstring rd_fit_middle(const Painter& painter, const std::wstring& path, flo
 // ---- the Convert page's lists: Recent, the batch queue, the output box and the preview ------------------------------------------------------------
 
 namespace {
-
-ComPtr<ID2D1StrokeStyle> rd_dashes(RdDraw& d, float on, float off) {
-    ComPtr<ID2D1StrokeStyle> style;
-    const float pattern[2] = {on, off};
-    const D2D1_STROKE_STYLE_PROPERTIES sp = D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT, D2D1_LINE_JOIN_MITER, 10.0f,
-                                                                        D2D1_DASH_STYLE_CUSTOM, 0.0f);
-    d.painter.d2d()->CreateStrokeStyle(sp, pattern, 2, style.put());
-    return style;
-}
 
 // A small button of a list row (Remove): a Fluent button without an icon; `hot` is whether the pointer is over this one.
 void rd_row_button(RdDraw& d, const Rect& r, const std::wstring& label, bool hot) {
@@ -1762,7 +1675,7 @@ void rd_queue(RdDraw& d, const Layout& l) {
     const Model& m = d.model;
     const RdPalette& pal = d.pal;
     const QueueLayout q = compute_queue_layout(l, m);
-    d.rt->PushAxisAlignedClip(rd_rect(q.area), D2D1_ANTIALIAS_MODE_ALIASED);
+    d.rt->push_clip(rd_rect(q.area));
     for (std::size_t i = 0; i < m.queue.size() && i < q.rows.size(); ++i) {
         const QueueRowItem& item = m.queue[i];
         const QueueRowRects& r = q.rows[i];
@@ -1786,7 +1699,7 @@ void rd_queue(RdDraw& d, const Layout& l) {
         if (f > 0) d.fill(Rect{r.bar.x, r.bar.y, std::max(3.0f, r.bar.w * f), r.bar.h}, 2, pal.accent);
         d.text(widen(item.status), r.status, 0, 13, DWRITE_FONT_WEIGHT_NORMAL, pal.text2, DWRITE_TEXT_ALIGNMENT_TRAILING, true);
     }
-    d.rt->PopAxisAlignedClip();
+    d.rt->pop();
     rd_scrollbar(d, q.area, q.content_height, m.queue_scroll);
     d.button(Control::Cancel, l.cancel, L"Cancel all", L'\xE711', true);
     d.text(widen("Drop more files to add them to the list. " + m.queue_note + (m.elapsed.empty() ? std::string() : " \xC2\xB7 " + m.elapsed + " so far") + "."), l.hint, 0, 13, DWRITE_FONT_WEIGHT_NORMAL, pal.text3);
@@ -1799,13 +1712,13 @@ void rd_output_box(RdDraw& d, const Layout& l) {
     const bool active = m.hot == Control::OutputBox || m.drag_out;
     if (active) {
         d.fill(l.field, 4, pal.subtle);
-        const ComPtr<ID2D1StrokeStyle> dashes = rd_dashes(d, 4.0f, 3.0f);
-        d.stroke(l.field, 4, pal.accent, 2.0f, dashes.get());
+        const Dashes dashes{4, 3};
+        d.stroke(l.field, 4, pal.accent, 2.0f, dashes);
     } else {
         d.fill(l.field, 4, pal.field);
         d.stroke(l.field, 4, pal.stroke2);
-        d.brush->SetColor(pal.field_line);
-        d.rt->DrawLine(D2D1::Point2F(l.field.x + 4, l.field.bottom() - 0.5f), D2D1::Point2F(l.field.right() - 4, l.field.bottom() - 0.5f), d.brush.get(), 1.0f);
+        d.rt->set_color(pal.field_line);
+        d.rt->draw_line(D2D1::Point2F(l.field.x + 4, l.field.bottom() - 0.5f), D2D1::Point2F(l.field.right() - 4, l.field.bottom() - 0.5f), 1.0f);
     }
     const float inset = active ? 36.0f : 11.0f;
     if (active) d.glyph(L'\xE8B7', Rect{l.field.x + 10, l.field.y, 20, l.field.h}, 16, pal.accent);
@@ -1854,22 +1767,23 @@ std::vector<UINT32> rd_wide_index(const std::string& line) {
 }
 
 // One line of code at (x, y), its spans in their colours (keywords semibold); one text layout so the monospace advance is the font's own.
-void rd_code_line(RdDraw& d, const std::string& line, const std::vector<preview::Span>& spans, float x, float y, ID2D1SolidColorBrush* const brushes[5]) {
+void rd_code_line(RdDraw& d, const std::string& line, const std::vector<preview::Span>& spans, float x, float y) {
     if (line.empty()) return;
-    IDWriteTextFormat* format = d.painter_format(3, kCodeFontSize, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_NEAR, false);
-    if (format == nullptr) return;
-    const std::wstring wide = widen(line);
-    ComPtr<IDWriteTextLayout> layout;
-    if (FAILED(d.painter.dwrite()->CreateTextLayout(wide.c_str(), static_cast<UINT32>(wide.size()), format, 8000.0f, kCodeLineHeight, layout.put()))) return;
     const std::vector<UINT32> at = rd_wide_index(line);
+    std::vector<TextRun> runs;
     for (const preview::Span& s : spans) {
         const std::size_t end = std::min<std::size_t>(line.size(), static_cast<std::size_t>(s.start) + s.length);
         if (s.start >= line.size() || end <= s.start) continue;
-        const DWRITE_TEXT_RANGE range{at[s.start], at[end] - at[s.start]};
-        layout->SetDrawingEffect(brushes[static_cast<int>(s.kind)], range);
-        if (s.kind == preview::Tok::Keyword) layout->SetFontWeight(DWRITE_FONT_WEIGHT_SEMI_BOLD, range);
+        runs.push_back({at[s.start], at[end] - at[s.start], rd_token_color(d.pal, s.kind), s.kind == preview::Tok::Keyword});
     }
-    d.rt->DrawTextLayout(D2D1::Point2F(x, y + 2), layout.get(), brushes[0], D2D1_DRAW_TEXT_OPTIONS_NONE);
+    d.rt->set_color(rd_token_color(d.pal, preview::Tok::Plain));
+    d.rt->draw_code(widen(line), kCodeFontSize, D2D1::Point2F(x, y + 2), runs);
+}
+
+// The width of a character of the code font.
+float rd_code_advance(const RdDraw& d) {
+    const float ten = d.painter.graphics().measure(L"MMMMMMMMMM", 3, kCodeFontSize, DWRITE_FONT_WEIGHT_NORMAL);
+    return ten > 0 ? ten / 10.0f : kCodeCharWidth;
 }
 
 // One function side by side: the C the conversion wrote and the original's assembly, each scrolling on its own.
@@ -1884,30 +1798,15 @@ void rd_board_compare(RdDraw& d, const BoardLayout& b, const Model& m) {
     d.text(L"×", p.close, 0, 16, DWRITE_FONT_WEIGHT_NORMAL, pal.text, DWRITE_TEXT_ALIGNMENT_CENTER);
     if (m.board_compare_list.size() > 1) {   // along the list it was opened from
         const int last = static_cast<int>(m.board_compare_list.size()) - 1;
-        const auto arrow = [&](Control id, const Rect& r, const wchar_t* glyph, bool enabled) {
+        const auto arrow = [&](Control id, const Rect& r, wchar_t glyph, bool enabled) {
             if (enabled && m.hot == id) d.fill(r, 4, pal.subtle);
-            d.text(glyph, r, 0, 13, DWRITE_FONT_WEIGHT_NORMAL, enabled ? pal.text : pal.text3, DWRITE_TEXT_ALIGNMENT_CENTER);
+            d.sign(glyph, r, 13, enabled ? pal.text : pal.text3);
         };
-        arrow(Control::BoardComparePrev, p.prev, L"◂", m.board_compare_at > 0);
-        arrow(Control::BoardCompareNext, p.next, L"▸", m.board_compare_at < last);
+        arrow(Control::BoardComparePrev, p.prev, L'\x25C2', m.board_compare_at > 0);
+        arrow(Control::BoardCompareNext, p.next, L'\x25B8', m.board_compare_at < last);
         d.text(widen(board::count_words(static_cast<std::uint64_t>(m.board_compare_at) + 1) + " of " + board::count_words(m.board_compare_list.size())), p.position, 0, 11, DWRITE_FONT_WEIGHT_NORMAL, pal.text2, DWRITE_TEXT_ALIGNMENT_TRAILING);
     }
-    ID2D1SolidColorBrush* brushes[5] = {};
-    ComPtr<ID2D1SolidColorBrush> owned[5];
-    const preview::Tok kinds[5] = {preview::Tok::Plain, preview::Tok::Keyword, preview::Tok::Comment, preview::Tok::Number, preview::Tok::String};
-    for (int k = 0; k < 5; ++k) {
-        if (FAILED(d.rt->CreateSolidColorBrush(rd_token_color(pal, kinds[k]), owned[k].put()))) return;
-        brushes[static_cast<int>(kinds[k])] = owned[k].get();
-    }
-    float advance = kCodeCharWidth;   // (the font's own, for the marks behind differing bytes)
-    if (IDWriteTextFormat* f = d.painter_format(3, kCodeFontSize, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_NEAR, false)) {
-        ComPtr<IDWriteTextLayout> probe;
-        if (SUCCEEDED(d.painter.dwrite()->CreateTextLayout(L"MMMMMMMMMM", 10, f, 1000.0f, 30.0f, probe.put()))) {
-            DWRITE_TEXT_METRICS tm{};
-            probe->GetMetrics(&tm);
-            if (tm.width > 0) advance = tm.width / 10.0f;
-        }
-    }
+    const float advance = rd_code_advance(d);   // (the font's own, for the marks behind differing bytes)
     const auto side = [&](const Rect& head, const Rect& area, const wchar_t* title, const std::vector<std::string>& lines, const std::vector<std::vector<preview::Span>>& spans, const std::string& note, int which,
                           const std::vector<std::vector<std::uint8_t>>* differ = nullptr) {
         d.text(title, Rect{head.x + 2, head.y, head.w * 0.5f, head.h}, 0, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, pal.text2);
@@ -1920,16 +1819,16 @@ void rd_board_compare(RdDraw& d, const BoardLayout& b, const Model& m) {
         const float scroll = std::clamp(m.board_compare_scroll[static_cast<std::size_t>(which)], 0.0f, board_compare_max_scroll(p, m, which));
         const auto first = static_cast<std::size_t>(scroll / kCodeLineHeight);
         const float top = area.y + 4 - (scroll - static_cast<float>(first) * kCodeLineHeight);
-        d.rt->PushAxisAlignedClip(rd_rect(area), D2D1_ANTIALIAS_MODE_ALIASED);
+        d.rt->push_clip(rd_rect(area));
         static const std::vector<preview::Span> none;
         for (std::size_t i = first, k = 0; i < lines.size() && top + static_cast<float>(k) * kCodeLineHeight < area.bottom(); ++i, ++k) {
             const float y = top + static_cast<float>(k) * kCodeLineHeight;
             if (differ != nullptr && i < differ->size())
                 for (const std::uint8_t column : (*differ)[i])
                     d.fill(Rect{area.x + 8 + (6.0f + 3.0f * static_cast<float>(column)) * advance - 1, y + 2, 2 * advance + 2, kCodeLineHeight - 3}, 2, rd_alpha(pal.error, pal.dark ? 0.45f : 0.28f));
-            rd_code_line(d, lines[i], i < spans.size() ? spans[i] : none, area.x + 8, y, brushes);
+            rd_code_line(d, lines[i], i < spans.size() ? spans[i] : none, area.x + 8, y);
         }
-        d.rt->PopAxisAlignedClip();
+        d.rt->pop();
         rd_scrollbar(d, area, static_cast<float>(lines.size()) * kCodeLineHeight + 8, scroll);
     };
     const bool show_bytes = m.board_compare_bytes && c.bytes.has_value();
@@ -1964,11 +1863,11 @@ void rd_preview(RdDraw& d, const Layout& l) {
     d.fill(Rect{l.preview_list.x, l.preview_list.y, l.preview_list.w, l.preview_list.h}, 6, pal.dark ? rd_color(0x262626) : rd_color(0xFBFBFB));
     d.fill(Rect{l.preview_list.right() - 8, l.preview_list.y, 8, l.preview_list.h}, 0, pal.dark ? rd_color(0x262626) : rd_color(0xFBFBFB));
     d.stroke(l.preview, 6, pal.stroke2);
-    d.brush->SetColor(pal.stroke2);
-    d.rt->DrawLine(D2D1::Point2F(l.preview_list.right() - 0.5f, l.preview_list.y + 1), D2D1::Point2F(l.preview_list.right() - 0.5f, l.preview_list.bottom() - 1), d.brush.get(), 1.0f);
+    d.rt->set_color(pal.stroke2);
+    d.rt->draw_line(D2D1::Point2F(l.preview_list.right() - 0.5f, l.preview_list.y + 1), D2D1::Point2F(l.preview_list.right() - 0.5f, l.preview_list.bottom() - 1), 1.0f);
 
     // the files
-    d.rt->PushAxisAlignedClip(rd_rect(p.list_area), D2D1_ANTIALIAS_MODE_ALIASED);
+    d.rt->push_clip(rd_rect(p.list_area));
     for (std::size_t i = 0; i < m.preview_files.size() && i < p.file_rows.size(); ++i) {
         const Rect& r = p.file_rows[i];
         if (r.bottom() < p.list_area.y || r.y > p.list_area.bottom()) continue;
@@ -1979,38 +1878,23 @@ void rd_preview(RdDraw& d, const Layout& l) {
         d.text(widen(m.preview_files[i].name), Rect{r.x + 36, r.y, std::max(0.0f, r.w - 44), r.h}, 0, 13.5f, DWRITE_FONT_WEIGHT_NORMAL, pal.text);
         if (m.focus == Control::PreviewFile && m.focus_index == static_cast<int>(i)) d.stroke(Rect{r.x + 1, r.y + 1, r.w - 2, r.h - 2}, 4, pal.text, 2.0f);
     }
-    d.rt->PopAxisAlignedClip();
+    d.rt->pop();
     rd_scrollbar(d, p.list_area, p.list_content_height, m.preview_list_scroll);
 
     // the code
-    ID2D1SolidColorBrush* brushes[5] = {};
-    ComPtr<ID2D1SolidColorBrush> owned[5];
-    const preview::Tok kinds[5] = {preview::Tok::Plain, preview::Tok::Keyword, preview::Tok::Comment, preview::Tok::Number, preview::Tok::String};
-    for (int k = 0; k < 5; ++k) {
-        if (FAILED(d.rt->CreateSolidColorBrush(rd_token_color(pal, kinds[k]), owned[k].put()))) return;
-        brushes[static_cast<int>(kinds[k])] = owned[k].get();
-    }
     // the font's own advance, for the sideways scroll
-    float advance = kCodeCharWidth;
-    if (IDWriteTextFormat* f = d.painter_format(3, kCodeFontSize, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_NEAR, false)) {
-        ComPtr<IDWriteTextLayout> probe;
-        if (SUCCEEDED(d.painter.dwrite()->CreateTextLayout(L"MMMMMMMMMM", 10, f, 1000.0f, 30.0f, probe.put()))) {
-            DWRITE_TEXT_METRICS tm{};
-            probe->GetMetrics(&tm);
-            if (tm.width > 0) advance = tm.width / 10.0f;
-        }
-    }
+    const float advance = rd_code_advance(d);
     if (m.preview_lines.empty()) {
         d.text(widen(m.preview_note.empty() ? std::string("This file is empty.") : m.preview_note), Rect{p.code_area.x, p.code_area.y, p.code_area.w, 24}, 0, 13, DWRITE_FONT_WEIGHT_NORMAL, pal.text3);
     } else {
-        d.rt->PushAxisAlignedClip(rd_rect(p.code_area), D2D1_ANTIALIAS_MODE_ALIASED);
+        d.rt->push_clip(rd_rect(p.code_area));
         const std::size_t first = static_cast<std::size_t>(std::clamp(static_cast<int>(m.preview_scroll), 0, preview_max_first_line(m, p)));
         const float x = p.code_area.x - m.preview_hscroll * advance;
         for (std::size_t i = first, k = 0; i < m.preview_lines.size() && k < static_cast<std::size_t>(p.visible_lines) + 1; ++i, ++k) {
             static const std::vector<preview::Span> none;
-            rd_code_line(d, m.preview_lines[i], i < m.preview_spans.size() ? m.preview_spans[i] : none, x, p.code_area.y + static_cast<float>(k) * kCodeLineHeight, brushes);
+            rd_code_line(d, m.preview_lines[i], i < m.preview_spans.size() ? m.preview_spans[i] : none, x, p.code_area.y + static_cast<float>(k) * kCodeLineHeight);
         }
-        d.rt->PopAxisAlignedClip();
+        d.rt->pop();
         rd_scrollbar(d, p.code_area, static_cast<float>(m.preview_lines.size()) * kCodeLineHeight, static_cast<float>(first) * kCodeLineHeight);
         if (m.focus == Control::CodeView) d.stroke(Rect{l.preview_code.x + 2, l.preview_code.y + 2, l.preview_code.w - 4, l.preview_code.h - 4}, 4, pal.text, 2.0f);
         if (p.note_area.h > 0) d.text(widen(m.preview_note), p.note_area, 0, 12, DWRITE_FONT_WEIGHT_NORMAL, pal.text3);
@@ -2038,9 +1922,9 @@ void rd_program_card(RdDraw& d, View view, const Layout& l) {
         if (enabled && (model.hot == Control::Language || model.language_open)) fill = rd_mix(fill, pal.text, pal.dark ? 0.04f : 0.035f);
         d.fill(l.language_combo, 4, rd_alpha(fill, dim));
         d.stroke(l.language_combo, 4, rd_alpha(pal.stroke2, dim));
-        d.brush->SetColor(model.language_open ? pal.accent : rd_alpha(pal.field_line, dim));
-        d.rt->DrawLine(D2D1::Point2F(l.language_combo.x + 4, l.language_combo.bottom() - 0.5f), D2D1::Point2F(l.language_combo.right() - 4, l.language_combo.bottom() - 0.5f),
-                       d.brush.get(), model.language_open ? 2.0f : 1.0f);
+        d.rt->set_color(model.language_open ? pal.accent : rd_alpha(pal.field_line, dim));
+        d.rt->draw_line(D2D1::Point2F(l.language_combo.x + 4, l.language_combo.bottom() - 0.5f), D2D1::Point2F(l.language_combo.right() - 4, l.language_combo.bottom() - 0.5f),
+                       model.language_open ? 2.0f : 1.0f);
         const std::size_t chosen = static_cast<std::size_t>(std::clamp(model.language_selected, 0, std::max(0, static_cast<int>(model.languages.size()) - 1)));
         const std::wstring shown = model.languages.empty() ? std::wstring(L"Original") : widen(model.languages[chosen].name);
         d.text(shown, Rect{l.language_combo.x + 11, l.language_combo.y, l.language_combo.w - 44, l.language_combo.h}, 0, 14, DWRITE_FONT_WEIGHT_NORMAL, rd_alpha(pal.text, dim));
@@ -2068,17 +1952,12 @@ void rd_program_card(RdDraw& d, View view, const Layout& l) {
 
     // the dashed drop area
     {
-        ComPtr<ID2D1StrokeStyle> dashes;
-        const float pattern[2] = {3.0f, 2.0f};
-        D2D1_STROKE_STYLE_PROPERTIES sp = D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT, D2D1_LINE_JOIN_MITER, 10.0f,
-                                                                      D2D1_DASH_STYLE_CUSTOM, 0.0f);
-        d.painter.d2d()->CreateStrokeStyle(sp, pattern, 2, dashes.put());
         if (model.dragging) {
             d.fill(l.drop, 8, rd_alpha(pal.accent, 0.12f));
             d.stroke(l.drop, 8, pal.accent, 2.0f);
         } else {
             d.fill(l.drop, 8, pal.subtle);
-            d.stroke(l.drop, 8, pal.dash, 2.0f, dashes.get());
+            d.stroke(l.drop, 8, pal.dash, 2.0f, Dashes{3, 2});
         }
     }
 
@@ -2117,16 +1996,6 @@ namespace {
 
 D2D1_COLOR_F rd_amber() { return rd_color(0xA05A00); }
 
-// A rounded clip: everything drawn until the layer is popped stays inside `r`.
-ComPtr<ID2D1Layer> rd_push_rounded_clip(RdDraw& d, const Rect& r, float radius) {
-    ComPtr<ID2D1RoundedRectangleGeometry> geometry;
-    ComPtr<ID2D1Layer> layer;
-    if (FAILED(d.painter.d2d()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(rd_rect(r), radius, radius), geometry.put()))) return layer;
-    if (FAILED(d.rt->CreateLayer(nullptr, layer.put()))) return layer;
-    d.rt->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), geometry.get()), layer.get());
-    return layer;
-}
-
 // The verdict chip of a function: a pill with its words (a check or a warning mark in front of the two that were judged).
 void rd_chip(RdDraw& d, const Rect& area, const convert::FunctionRecord& fn) {
     const RdPalette& pal = d.pal;
@@ -2158,31 +2027,20 @@ void rd_chip(RdDraw& d, const Rect& area, const convert::FunctionRecord& fn) {
 // An arc of a ring, from `a0` to `a1` degrees clockwise from the top.
 void rd_ring_arc(RdDraw& d, float cx, float cy, float radius, float a0, float a1, D2D1_COLOR_F color, float width) {
     if (a1 - a0 <= 0.01f) return;
-    d.brush->SetColor(color);
+    d.rt->set_color(color);
     if (a1 - a0 >= 359.9f) {
-        d.rt->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), radius, radius), d.brush.get(), width);
+        d.rt->draw_ellipse(D2D1::Point2F(cx, cy), radius, radius, width);
         return;
     }
-    const auto point = [&](float deg) {
-        const float rad = (deg - 90.0f) * 3.14159265f / 180.0f;
-        return D2D1::Point2F(cx + radius * std::cos(rad), cy + radius * std::sin(rad));
-    };
-    ComPtr<ID2D1PathGeometry> path;
-    ComPtr<ID2D1GeometrySink> sink;
-    if (FAILED(d.painter.d2d()->CreatePathGeometry(path.put())) || FAILED(path->Open(sink.put()))) return;
-    sink->BeginFigure(point(a0), D2D1_FIGURE_BEGIN_HOLLOW);
-    sink->AddArc(D2D1::ArcSegment(point(a1), D2D1::SizeF(radius, radius), 0, D2D1_SWEEP_DIRECTION_CLOCKWISE, a1 - a0 > 180.0f ? D2D1_ARC_SIZE_LARGE : D2D1_ARC_SIZE_SMALL));
-    sink->EndFigure(D2D1_FIGURE_END_OPEN);
-    sink->Close();
-    d.rt->DrawGeometry(path.get(), d.brush.get(), width);
+    d.rt->draw_arc(D2D1::Point2F(cx, cy), radius, a0, a1, width);
 }
 
 // The tab strip: Files, Functions, Check; the shown one is semibold with the accent underline.
 void rd_tabs(RdDraw& d, const Layout& l) {
     const Model& m = d.model;
     const RdPalette& pal = d.pal;
-    d.brush->SetColor(pal.stroke2);
-    d.rt->DrawLine(D2D1::Point2F(l.tabs.x, l.tabs.bottom() - 0.5f), D2D1::Point2F(l.tabs.right(), l.tabs.bottom() - 0.5f), d.brush.get(), 1.0f);
+    d.rt->set_color(pal.stroke2);
+    d.rt->draw_line(D2D1::Point2F(l.tabs.x, l.tabs.bottom() - 0.5f), D2D1::Point2F(l.tabs.right(), l.tabs.bottom() - 0.5f), 1.0f);
     const struct {
         Control id;
         SourceTab tab;
@@ -2207,14 +2065,14 @@ void rd_segments(RdDraw& d, const Rect& bar, const fnsrc::Counts& c) {
     const RdPalette& pal = d.pal;
     d.fill(bar, 3, rd_alpha(pal.text, pal.dark ? 0.14f : 0.10f));
     if (c.total <= 0) return;
-    const ComPtr<ID2D1Layer> clip = rd_push_rounded_clip(d, bar, 3);
+    d.rt->push_clip(rd_rect(bar), 3);
     const float total = static_cast<float>(c.total);
     float x = bar.x;
     const float ok_w = bar.w * static_cast<float>(c.matches) / total, bad_w = bar.w * static_cast<float>(c.differs) / total;
     d.fill(Rect{x, bar.y, ok_w, bar.h}, 0, pal.ok);
     x += ok_w;
     d.fill(Rect{x, bar.y, std::max(bad_w, c.differs > 0 ? 3.0f : 0.0f), bar.h}, 0, rd_amber());
-    if (clip) d.rt->PopLayer();
+    d.rt->pop();
 }
 
 void rd_functions(RdDraw& d, const Layout& l) {
@@ -2245,7 +2103,7 @@ void rd_functions(RdDraw& d, const Layout& l) {
         if (m.focus == Control::FnFilter) d.stroke(Rect{f.filter.x - 3, f.filter.y - 3, f.filter.w + 6, f.filter.h + 6}, 6, pal.text, 2.0f);
     }
     // the rows
-    d.rt->PushAxisAlignedClip(rd_rect(f.list_area), D2D1_ANTIALIAS_MODE_ALIASED);
+    d.rt->push_clip(rd_rect(f.list_area));
     for (std::size_t i = 0; i < f.shown.size(); ++i) {
         const Rect& r = f.rows[i];
         if (r.bottom() < f.list_area.y || r.y > f.list_area.bottom()) continue;
@@ -2259,7 +2117,7 @@ void rd_functions(RdDraw& d, const Layout& l) {
         rd_chip(d, p.chip, fn);
         if (m.focus == Control::FnRow && m.focus_index == index) d.stroke(Rect{r.x + 1, r.y + 1, r.w - 2, r.h - 2}, 4, pal.text, 2.0f);
     }
-    d.rt->PopAxisAlignedClip();
+    d.rt->pop();
     if (f.shown.empty()) d.text(widen(empty_filter_text(m.fn_filter)), Rect{f.list_area.x + 12, f.list_area.y, f.list_area.w - 24, 32}, 0, 13, DWRITE_FONT_WEIGHT_NORMAL, pal.text3);
     rd_scrollbar(d, f.list_area, f.content_height, m.fn_scroll);
 }
@@ -2322,22 +2180,22 @@ void rd_check(RdDraw& d, const Layout& l) {
 
 // One side of Compare: its header, and its lines (lit where they match the clicked line).
 void rd_compare_side(RdDraw& d, const Rect& pane, const Rect& head, const Rect& code, const wchar_t* title, const std::vector<std::string>& lines,
-                     const std::vector<std::vector<preview::Span>>& spans, const std::string& note, int side, float first, ID2D1SolidColorBrush* const brushes[5]) {
+                     const std::vector<std::vector<preview::Span>>& spans, const std::string& note, int side, float first) {
     const Model& m = d.model;
     const RdPalette& pal = d.pal;
     d.fill(pane, 6, pal.dark ? rd_color(0x1F1F1F) : rd_color(0xF6F6F6));
     d.fill(head, 6, pal.dark ? rd_color(0x262626) : rd_color(0xFBFBFB));
     d.fill(Rect{head.x, head.y + 8, head.w, head.h - 8}, 0, pal.dark ? rd_color(0x262626) : rd_color(0xFBFBFB));
     d.stroke(pane, 6, pal.stroke2);
-    d.brush->SetColor(pal.stroke2);
-    d.rt->DrawLine(D2D1::Point2F(head.x + 1, head.bottom() - 0.5f), D2D1::Point2F(head.right() - 1, head.bottom() - 0.5f), d.brush.get(), 1.0f);
+    d.rt->set_color(pal.stroke2);
+    d.rt->draw_line(D2D1::Point2F(head.x + 1, head.bottom() - 0.5f), D2D1::Point2F(head.right() - 1, head.bottom() - 0.5f), 1.0f);
     d.glyph(L'\xE943', Rect{head.x + 10, head.y, 18, head.h}, 13, pal.text2);
     d.text(title, Rect{head.x + 34, head.y, head.w - 44, head.h}, 0, 12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, pal.text);
     if (lines.empty()) {
         d.text(widen(note), Rect{code.x, code.y, code.w, 24}, 0, 13, DWRITE_FONT_WEIGHT_NORMAL, pal.text3);
         return;
     }
-    d.rt->PushAxisAlignedClip(rd_rect(code), D2D1_ANTIALIAS_MODE_ALIASED);
+    d.rt->push_clip(rd_rect(code));
     const std::size_t from = static_cast<std::size_t>(std::max(0.0f, first));
     for (std::size_t i = from, k = 0; i < lines.size() && k < static_cast<std::size_t>(code.h / kCodeLineHeight) + 1; ++i, ++k) {
         const float y = code.y + static_cast<float>(k) * kCodeLineHeight;
@@ -2345,9 +2203,9 @@ void rd_compare_side(RdDraw& d, const Rect& pane, const Rect& head, const Rect& 
         else if (m.hot == (side == 0 ? Control::CmpAsmLine : Control::CmpCLine) && m.hot_index == static_cast<int>(i))
             d.fill(Rect{pane.x + 1, y, pane.w - 2, kCodeLineHeight}, 0, rd_alpha(pal.text, 0.04f));
         static const std::vector<preview::Span> none;
-        rd_code_line(d, lines[i], i < spans.size() ? spans[i] : none, code.x, y, brushes);
+        rd_code_line(d, lines[i], i < spans.size() ? spans[i] : none, code.x, y);
     }
-    d.rt->PopAxisAlignedClip();
+    d.rt->pop();
     rd_scrollbar(d, code, static_cast<float>(lines.size()) * kCodeLineHeight, static_cast<float>(from) * kCodeLineHeight);
 }
 
@@ -2371,15 +2229,8 @@ void rd_compare(RdDraw& d, const Layout& l) {
     if (m.focus == Control::FnPicker) d.stroke(Rect{c.picker.x - 3, c.picker.y - 3, c.picker.w + 6, c.picker.h + 6}, 6, pal.text, 2.0f);
     rd_chip(d, c.chip, fn);
     d.text(L"Click a line to see its match on the other side.", c.hint, 0, 12, DWRITE_FONT_WEIGHT_NORMAL, pal.text3, DWRITE_TEXT_ALIGNMENT_TRAILING);
-    ID2D1SolidColorBrush* brushes[5] = {};
-    ComPtr<ID2D1SolidColorBrush> owned[5];
-    const preview::Tok kinds[5] = {preview::Tok::Plain, preview::Tok::Keyword, preview::Tok::Comment, preview::Tok::Number, preview::Tok::String};
-    for (int k = 0; k < 5; ++k) {
-        if (FAILED(d.rt->CreateSolidColorBrush(rd_token_color(pal, kinds[k]), owned[k].put()))) return;
-        brushes[static_cast<int>(kinds[k])] = owned[k].get();
-    }
-    rd_compare_side(d, c.asm_pane, c.asm_head, c.asm_code, L"Original (disassembly)", m.cmp_asm, m.cmp_asm_spans, m.cmp_asm_note, 0, m.cmp_scroll_asm, brushes);
-    rd_compare_side(d, c.c_pane, c.c_head, c.c_code, L"Rebuilt source (C)", m.cmp_c, m.cmp_c_spans, m.cmp_c_note, 1, m.cmp_scroll_c, brushes);
+    rd_compare_side(d, c.asm_pane, c.asm_head, c.asm_code, L"Original (disassembly)", m.cmp_asm, m.cmp_asm_spans, m.cmp_asm_note, 0, m.cmp_scroll_asm);
+    rd_compare_side(d, c.c_pane, c.c_head, c.c_code, L"Rebuilt source (C)", m.cmp_c, m.cmp_c_spans, m.cmp_c_note, 1, m.cmp_scroll_c);
 }
 
 // The function drop-down of Compare, dropped down over the panes.
@@ -2420,11 +2271,11 @@ void rd_palette_overlay(RdDraw& d, const Layout& l) {
     if (typed.empty()) d.text(L"Search tools, recent conversions and pages", field, 0, 16, DWRITE_FONT_WEIGHT_NORMAL, pal.text3);
     else d.text(typed, field, 0, 16, DWRITE_FONT_WEIGHT_NORMAL, pal.text);
     const float caret_x = field.x + std::min(d.painter.measure(typed, 16, false), field.w) + 1;
-    d.brush->SetColor(pal.accent);
-    d.rt->DrawLine(D2D1::Point2F(caret_x + 3, p.input.y + 13), D2D1::Point2F(caret_x + 3, p.input.bottom() - 13), d.brush.get(), 1.5f);
+    d.rt->set_color(pal.accent);
+    d.rt->draw_line(D2D1::Point2F(caret_x + 3, p.input.y + 13), D2D1::Point2F(caret_x + 3, p.input.bottom() - 13), 1.5f);
     d.text(L"Esc to close", p.close_hint, 0, 12, DWRITE_FONT_WEIGHT_NORMAL, pal.text3, DWRITE_TEXT_ALIGNMENT_TRAILING);
-    d.brush->SetColor(pal.stroke2);
-    d.rt->DrawLine(D2D1::Point2F(p.box.x + 1, p.input.bottom() + 0.5f), D2D1::Point2F(p.box.right() - 1, p.input.bottom() + 0.5f), d.brush.get(), 1.0f);
+    d.rt->set_color(pal.stroke2);
+    d.rt->draw_line(D2D1::Point2F(p.box.x + 1, p.input.bottom() + 0.5f), D2D1::Point2F(p.box.right() - 1, p.input.bottom() + 0.5f), 1.0f);
     if (m.palette_result.rows.empty()) {
         d.text(L"Nothing matches.", Rect{p.box.x + 16, p.input.bottom() + 1, p.box.w - 32, 40}, 0, 13, DWRITE_FONT_WEIGHT_NORMAL, pal.text3);
         return;
@@ -2491,27 +2342,25 @@ void rd_source_card(RdDraw& d, const Layout& l) {
 
 // Draw `draw` at `alpha` (a layer when it is not fully shown; nothing at all when it is not shown).
 template <typename Draw>
-void rd_with_alpha(ID2D1RenderTarget* rt, float alpha, Draw&& draw) {
+void rd_with_alpha(Canvas* rt, float alpha, Draw&& draw) {
     if (alpha <= 0.001f) return;
     if (alpha >= 0.999f) {
         draw();
         return;
     }
-    rt->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), alpha), nullptr);
+    rt->push_alpha(alpha);
     draw();
-    rt->PopLayer();
+    rt->pop();
 }
 
-void Painter::paint(ID2D1RenderTarget* rt, const Model& model, const Layout& l, const Appearance& look) {
+void Painter::paint(Canvas* rt, const Model& model, const Layout& l, const Appearance& look) {
     if (!rt || !ok()) return;
     const RdPalette pal = rd_palette(look.dark, look.accent);
-    RdDraw d{rt, {}, *this, pal, model, l};
-    if (FAILED(rt->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0, 1), d.brush.put()))) return;
-    rt->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+    RdDraw d{rt, *this, pal, model, l};
 
     // ---- the background: the backdrop shows through when the system has one, else the solid colour
     const Rect all{0, 0, l.width, l.height};
-    rt->Clear(D2D1::ColorF(0, 0, 0, 0));
+    rt->clear();
     if (!look.backdrop) d.fill(all, look.rounded_corners ? kCardRadius : 0.0f, pal.mica);
 
     // ---- the title bar
@@ -2554,7 +2403,7 @@ void Painter::paint(ID2D1RenderTarget* rt, const Model& model, const Layout& l, 
         // ---- the one card: Program, or Source when Done; while the card changes, the old one fades out before the new one fades in
         if (model.fade_from_alpha > 0) {
             const Layout from = compute_layout(model.fade_from, l.width, l.height, l.rail.w, extras_for(model, model.fade_from));
-            RdDraw old{rt, d.brush, *this, pal, model, from};
+            RdDraw old{rt, *this, pal, model, from};
             rd_with_alpha(rt, model.fade_from_alpha, [&] {
                 if (model.fade_from == View::Done) rd_source_card(old, from);
                 else rd_program_card(old, model.fade_from, from);
@@ -2569,8 +2418,8 @@ void Painter::paint(ID2D1RenderTarget* rt, const Model& model, const Layout& l, 
 
     // ---- the status bar
     {
-        d.brush->SetColor(pal.stroke2);
-        rt->DrawLine(D2D1::Point2F(l.status_bar.x, l.status_bar.y + 0.5f), D2D1::Point2F(l.status_bar.right(), l.status_bar.y + 0.5f), d.brush.get(), 1.0f);
+        d.rt->set_color(pal.stroke2);
+        rt->draw_line(D2D1::Point2F(l.status_bar.x, l.status_bar.y + 0.5f), D2D1::Point2F(l.status_bar.right(), l.status_bar.y + 0.5f), 1.0f);
         D2D1_COLOR_F dot = pal.ok;
         if (view == View::Working) dot = pal.accent;
         else if (view == View::Unsupported) dot = pal.warn;

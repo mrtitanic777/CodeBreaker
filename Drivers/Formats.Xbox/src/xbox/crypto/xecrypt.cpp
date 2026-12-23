@@ -15,26 +15,7 @@ namespace cb::formats::xbox::crypto::xecrypt {
 
 // ---- randomness --------------------------------------------------------------------------------------------------
 
-Bytes RandomSource::bytes(std::size_t n) {
-    Bytes out(n);
-    fill(out);
-    return out;
-}
-
-std::uint32_t RandomSource::u32() {
-    std::uint8_t b[4];
-    fill(b);
-    return static_cast<std::uint32_t>(b[0]) | (static_cast<std::uint32_t>(b[1]) << 8) | (static_cast<std::uint32_t>(b[2]) << 16) | (static_cast<std::uint32_t>(b[3]) << 24);
-}
-
 namespace {
-
-class OsRandom : public RandomSource {
-public:
-    void fill(ByteSpan out) override {
-        cb::crypto::random_bytes(out);
-    }
-};
 
 [[noreturn]] void usage(const std::string& what) { throw UsageError(what); }
 
@@ -43,11 +24,6 @@ void require_size(ByteView data, std::size_t want, std::string_view what) {
 }
 
 }  // namespace
-
-RandomSource& os_random() {
-    static OsRandom rng;   // stateless: the one instance is shared
-    return rng;
-}
 
 void SeededRandom::fill(ByteSpan out) {
     for (std::size_t i = 0; i < out.size(); i += 8) {   // splitmix64

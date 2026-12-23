@@ -204,6 +204,7 @@ The output is the same.
 | `CB_NORMAL_PRIORITY` | flag | Do not raise the game runtime's process priority *(game runtime)* |
 | `CB_NO_BACKDROP` | flag | Windows app: no translucent window backdrop |
 | `CB_NO_WORKERS` | flag | Do not start worker programs; do the work in this process |
+| `CB_OLD_WINDOWS` | flag | Do without what came after Windows XP, as on it: CodeBreaker's own AES, DES and RSA, and the window drawn with GDI+ (to try both on a newer Windows) |
 | `CB_SHADER_CACHE` | flag | Cache translated shaders on disk (on by default; 0 turns it off) *(game runtime)* |
 | `CB_WATCHDOG` | number | Seconds without a frame before the game runtime stops itself (default 30) *(game runtime)* |
 

@@ -26,11 +26,14 @@ is a protection against viruses, and one double click is the least there can be.
 
 `CodeBreaker.exe --this-computer` says what was found and which build runs.
 
-| The computer | Mode | With no command |
-|---|---|---|
-| Windows 10 and 11, 64-bit; Windows 11 on ARM | 64-bit | the window |
-| Windows 10, 32-bit or on ARM | 32-bit | the window |
-| Windows XP, Vista, 7, 8, 8.1, 32-bit or 64-bit | 32-bit | a command prompt |
+| The computer | Mode |
+|---|---|
+| Windows 10 and 11, 64-bit; Windows 11 on ARM | 64-bit |
+| Windows 10, 32-bit or on ARM | 32-bit |
+| Windows XP, Vista, 7, 8, 8.1, 32-bit or 64-bit | 32-bit |
+
+With no command it opens the window, on every one of them. Where Windows has no Direct2D (XP and Vista) the window is drawn with GDI+: the
+same pages, colours and board, with the icons drawn by CodeBreaker, the fonts that Windows has, and no see-through background.
 
 CodeBreaker writes what it makes beside itself on the stick. When the stick is write-protected, its knowledge base goes to the
 temporary folder, and `set CB_CONVERTED=C:\folder` says where `decompile` puts its results.
@@ -41,7 +44,7 @@ The rule is `Shells/CodeBreaker.Start/src/ProgramChoice.cpp`. The processor must
 
 - The checks that run code in Unicorn, and the ones that use Z3: both libraries are here as 64-bit programs only. What needs them says so.
 - More than 2 GB of memory on 32-bit Windows, or 4 GB on 64-bit Windows: very large programs need the 64-bit mode.
-- On Windows XP: the window, and AES, DES and RSA (they come with Windows Vista).
+- On Windows XP, downloads over HTTPS from most sites: its own HTTPS stops at TLS 1.0. Everything that works on files works offline.
 
 ## How the 32-bit program was tested
 

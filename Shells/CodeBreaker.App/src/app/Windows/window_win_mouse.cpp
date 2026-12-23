@@ -24,8 +24,8 @@ LRESULT WwApp::on_mouse_move(WPARAM wp, LPARAM lp) {
 
 std::optional<LRESULT> WwApp::mouse_move_drags(WPARAM wp, LPARAM lp, float mx, float my) {
     if (board_press_card_ >= 0 && (wp & MK_LBUTTON) != 0) {   // a card pressed: moving it a little picks it up
-        if (model_.board_drag < 0 && (std::abs(GET_X_LPARAM(lp) - board_press_at_.x) >= GetSystemMetricsForDpi(SM_CXDRAG, dpi_) ||
-                                      std::abs(GET_Y_LPARAM(lp) - board_press_at_.y) >= GetSystemMetricsForDpi(SM_CYDRAG, dpi_)))
+        if (model_.board_drag < 0 && (std::abs(GET_X_LPARAM(lp) - board_press_at_.x) >= system_metric(SM_CXDRAG, dpi_) ||
+                                      std::abs(GET_Y_LPARAM(lp) - board_press_at_.y) >= system_metric(SM_CYDRAG, dpi_)))
         {
             model_.board_drag = board_press_card_;
             board_hover_card(model_, -1);
@@ -41,8 +41,8 @@ std::optional<LRESULT> WwApp::mouse_move_drags(WPARAM wp, LPARAM lp, float mx, f
     if (drag_pending_) {   // the output box was pressed: moving a little with the button down drags the folder out
         if ((wp & MK_LBUTTON) == 0) {
             drag_pending_ = false;
-        } else if (std::abs(GET_X_LPARAM(lp) - drag_origin_.x) >= GetSystemMetricsForDpi(SM_CXDRAG, dpi_) ||
-                   std::abs(GET_Y_LPARAM(lp) - drag_origin_.y) >= GetSystemMetricsForDpi(SM_CYDRAG, dpi_)) {
+        } else if (std::abs(GET_X_LPARAM(lp) - drag_origin_.x) >= system_metric(SM_CXDRAG, dpi_) ||
+                   std::abs(GET_Y_LPARAM(lp) - drag_origin_.y) >= system_metric(SM_CYDRAG, dpi_)) {
             begin_drag_out();
             return 0;
         }

@@ -71,13 +71,8 @@ int main(int argumentCount, char** arguments) {
     CbStatus status = CB_STATUS_SUCCESS;
     if (argumentCount > 1) {
         status = CbPlatform_RunProgram(program.c_str(), nullptr, CB_RUN_OWN_ARGUMENTS, &exitCode);
-    } else if (choice.window != 0) {
+    } else {  // its window
         status = CbPlatform_RunProgram(program.c_str(), nullptr, CB_RUN_DETACHED, nullptr);
-    } else {
-        PrintComputer(computer, build.c_str());
-        // cmd drops the first and the last quote of what follows /k
-        const std::string prompt = "/k \"set \"PATH=" + folder + ";%PATH%\"&&codebreaker help\"";
-        status = CbPlatform_RunProgram("cmd.exe", prompt.c_str(), 0, &exitCode);
     }
     if (CB_FAILED(status)) {
         return Fail(computer, (program + ": " + CbPlatform_GetStatusName(status)).c_str());

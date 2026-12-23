@@ -1,13 +1,17 @@
 // cb-unity: alone
-// The Windows implementation of cb::crypto's random bytes, block ciphers and RSA (crypto.hpp): CNG.
+// The Windows implementation of cb::crypto's random bytes, block ciphers and RSA (crypto.hpp): CNG, and CodeBreaker's own
+// (crypto_own.hpp) where Windows has no CNG: before Vista.
 #ifdef _WIN32
 #include <windows.h>   // CNG (bcrypt.h) needs it; confined to this file
 #include <bcrypt.h>
 
 #include <cstring>
 #include <cwchar>
+#include <variant>
 
 #include "core/crypto.hpp"
+#include "core/crypto_own.hpp"
+#include "core/env.hpp"
 #include "core/error.hpp"
 #include "core/io.hpp"
 
@@ -25,12 +29,10 @@ void random_bytes(ByteSpan out) {
 
 namespace {
 
-// CNG came with Windows Vista. The 32-bit program loads it at its first use, so XP is told here, before one.
-void need_cng() {
-#ifndef _WIN64
-    static const bool there = LoadLibraryW(L"bcrypt.dll") != nullptr;
-    if (!there) throw UsageError("AES, DES and RSA need Windows Vista or later");
-#endif
+// CNG came with Windows Vista. The 32-bit program loads it at its first use, so this is asked before one. CB_OLD_WINDOWS=1 does without it anywhere.
+bool have_cng() {
+    static const bool there = !env::flag("CB_OLD_WINDOWS") && LoadLibraryW(L"bcrypt.dll") != nullptr;
+    return there;
 }
 
 }  // namespace
@@ -41,6 +43,7 @@ struct Cipher::Impl {
     BCRYPT_ALG_HANDLE alg = nullptr;
     BCRYPT_KEY_HANDLE key = nullptr;
     bool cbc = false;
+    std::variant<std::monostate, own::Aes, own::Des> own;   // (without CNG)
     ~Impl() {
         if (key) BCryptDestroyKey(key);   // (the key goes before its provider)
         if (alg) BCryptCloseAlgorithmProvider(alg, 0);
@@ -56,7 +59,11 @@ Cipher::Cipher(Algorithm algorithm, ByteView key, bool cbc) : impl_(std::make_un
         case Algorithm::Des3: name = BCRYPT_3DES_ALGORITHM; break;
     }
     impl_->cbc = cbc;
-    need_cng();
+    if (!have_cng()) {
+        if (algorithm == Algorithm::Aes) impl_->own.emplace<own::Aes>(key);
+        else impl_->own.emplace<own::Des>(key);
+        return;
+    }
     if (BCryptOpenAlgorithmProvider(&impl_->alg, name, nullptr, 0) != 0) throw InternalError("CNG: no such cipher");
     const wchar_t* chain = cbc ? BCRYPT_CHAIN_MODE_CBC : BCRYPT_CHAIN_MODE_ECB;
     if (BCryptSetProperty(impl_->alg, BCRYPT_CHAINING_MODE, reinterpret_cast<PUCHAR>(const_cast<wchar_t*>(chain)), static_cast<ULONG>((wcslen(chain) + 1) * sizeof(wchar_t)), 0) != 0)
@@ -72,6 +79,8 @@ Cipher::~Cipher() = default;
 Bytes Cipher::run(ByteView data, bool encrypt, Bytes& iv) {
     Bytes out(data.size());
     if (data.empty()) return out;
+    if (const own::Aes* aes = std::get_if<own::Aes>(&impl_->own)) return own::run_blocks(*aes, data, encrypt, impl_->cbc ? &iv : nullptr);
+    if (const own::Des* des = std::get_if<own::Des>(&impl_->own)) return own::run_blocks(*des, data, encrypt, impl_->cbc ? &iv : nullptr);
     ULONG written = 0;
     PUCHAR iv_data = impl_->cbc ? iv.data() : nullptr;
     const ULONG iv_size = impl_->cbc ? static_cast<ULONG>(iv.size()) : 0;
@@ -88,7 +97,6 @@ namespace {
 struct Provider {
     BCRYPT_ALG_HANDLE h = nullptr;
     Provider() {
-        need_cng();
         if (BCryptOpenAlgorithmProvider(&h, BCRYPT_RSA_ALGORITHM, nullptr, 0) != 0) throw InternalError("CNG: no RSA provider");
     }
     ~Provider() { BCryptCloseAlgorithmProvider(h, 0); }
@@ -128,6 +136,7 @@ ByteView minimal(ByteView v) {   // without leading zeros (but never empty)
 }  // namespace
 
 RsaNumbers rsa_generate(unsigned bits) {
+    if (!have_cng()) return own::rsa_generate(bits);
     Provider prov;
     KeyHandle key;
     if (BCryptGenerateKeyPair(prov.h, &key.h, bits, 0) != 0 || BCryptFinalizeKeyPair(key.h, 0) != 0) throw InternalError("CNG: key generation failed");
@@ -155,6 +164,7 @@ RsaNumbers rsa_generate(unsigned bits) {
 }
 
 std::optional<Bytes> rsa_sign_sha1(ByteView e, ByteView n, ByteView p, ByteView q, ByteView digest) {
+    if (!have_cng()) return own::rsa_sign_sha1(e, n, p, q, digest);
     const Bytes blob = rsa_blob(BCRYPT_RSAPRIVATE_MAGIC, minimal(e), n, p, q);
     Provider prov;
     KeyHandle key;
@@ -169,6 +179,7 @@ std::optional<Bytes> rsa_sign_sha1(ByteView e, ByteView n, ByteView p, ByteView 
 }
 
 bool rsa_verify_sha1(ByteView e, ByteView n, ByteView digest, ByteView signature) {
+    if (!have_cng()) return own::rsa_verify_sha1(e, n, digest, signature);
     const Bytes blob = rsa_blob(BCRYPT_RSAPUBLIC_MAGIC, minimal(e), n, {}, {});
     Provider prov;
     KeyHandle key;

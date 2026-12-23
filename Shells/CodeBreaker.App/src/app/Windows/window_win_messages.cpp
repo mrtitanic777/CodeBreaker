@@ -25,6 +25,12 @@ LRESULT WwApp::handle(UINT msg, WPARAM wp, LPARAM lp) {
         case WM_NCCALCSIZE: return on_nc_calc_size(wp, lp);
         case WM_NCHITTEST: return on_nc_hit_test(wp, lp);
         case WM_NCMOUSEMOVE: return on_nc_mouse_move(wp, lp);
+        case WM_NCPAINT:   // (without composition Windows would paint its frame over the window)
+            if (own_frame_) return 0;
+            break;
+        case WM_NCACTIVATE:
+            if (own_frame_) return TRUE;
+            break;
         case WM_NCMOUSELEAVE: return on_nc_mouse_leave();
         case WM_NCLBUTTONDOWN: result = on_nc_left_down(wp); break;
         case WM_NCRBUTTONUP: result = on_nc_right_up(wp, lp); break;
@@ -65,19 +71,19 @@ LRESULT WwApp::handle(UINT msg, WPARAM wp, LPARAM lp) {
 }
 
 LRESULT WwApp::on_create() {
-    dpi_ = GetDpiForWindow(hwnd_);
+    dpi_ = window_dpi(hwnd_);
+    own_frame_ = !desktop_composed();
     // Mica: the frame extends over the whole window and the system draws the backdrop behind it (Windows 11 22H2); where that is refused the
     // window is a solid colour.
     const int corner = kWwRound;
-    DwmSetWindowAttribute(hwnd_, kWwWindowCornerPreference, &corner, sizeof corner);
+    set_window_attribute(hwnd_, kWwWindowCornerPreference, &corner, sizeof corner);
     const int backdrop = kWwMainWindowBackdrop;
-    backdrop_ = SUCCEEDED(DwmSetWindowAttribute(hwnd_, kWwSystemBackdropType, &backdrop, sizeof backdrop)) && !env::flag("CB_NO_BACKDROP");
+    backdrop_ = painter_.graphics().see_through() && !env::flag("CB_NO_BACKDROP") && set_window_attribute(hwnd_, kWwSystemBackdropType, &backdrop, sizeof backdrop);
     if (backdrop_) {
-        const MARGINS all{-1, -1, -1, -1};
-        DwmExtendFrameIntoClientArea(hwnd_, &all);
+        extend_frame(hwnd_);
         // with "accent colour on title bars" on, the system paints its (unused) caption strip in the accent colour over the backdrop: none
         const DWORD none = kWwColorNone;
-        DwmSetWindowAttribute(hwnd_, kWwCaptionColor, &none, sizeof none);
+        set_window_attribute(hwnd_, kWwCaptionColor, &none, sizeof none);
     }
     apply_theme();
     notifier_ = std::make_unique<Notifier>(hwnd_, kWmToast, kWmTray);
@@ -90,11 +96,15 @@ LRESULT WwApp::on_nc_calc_size(WPARAM wp, LPARAM lp) {
     if (wp == TRUE) {
         // the system takes its borders; the caption it would take stays ours (the client area reaches the top)
         auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(lp);
+        if (own_frame_) {   // all of it is ours; maximized, Windows places it a frame's width past the screen on every side
+            if (IsZoomed(hwnd_)) InflateRect(&params->rgrc[0], -system_metric(SM_CXSIZEFRAME, dpi_), -system_metric(SM_CYSIZEFRAME, dpi_));
+            return 0;
+        }
         const LONG top = params->rgrc[0].top;
         const LRESULT result = DefWindowProcW(hwnd_, WM_NCCALCSIZE, wp, lp);
         if (result != 0) return result;
         params->rgrc[0].top = top;
-        if (IsZoomed(hwnd_)) params->rgrc[0].top += GetSystemMetricsForDpi(SM_CYFRAME, dpi_) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi_);
+        if (IsZoomed(hwnd_)) params->rgrc[0].top += system_metric(SM_CYFRAME, dpi_) + system_metric(SM_CXPADDEDBORDER, dpi_);
         return 0;
     }
     return DefWindowProcW(hwnd_, WM_NCCALCSIZE, wp, lp);
@@ -107,7 +117,13 @@ LRESULT WwApp::on_nc_hit_test(WPARAM wp, LPARAM lp) {
     ScreenToClient(hwnd_, &p);
     RECT rc{};
     GetClientRect(hwnd_, &rc);
-    const int border = GetSystemMetricsForDpi(SM_CYFRAME, dpi_) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi_) - 2;
+    const int border = system_metric(SM_CYFRAME, dpi_) + system_metric(SM_CXPADDEDBORDER, dpi_) - 2;
+    if (own_frame_ && !IsZoomed(hwnd_) && p.y >= border) {   // the sides and the bottom, which Windows' own frame has where there is one
+        const bool left = p.x < border, right = p.x >= rc.right - border;
+        if (p.y >= rc.bottom - border) return left ? HTBOTTOMLEFT : right ? HTBOTTOMRIGHT : HTBOTTOM;
+        if (left) return HTLEFT;
+        if (right) return HTRIGHT;
+    }
     if (!IsZoomed(hwnd_) && p.y < border) {
         if (p.x < border) return HTTOPLEFT;
         if (p.x >= rc.right - border) return HTTOPRIGHT;
@@ -132,7 +148,7 @@ LRESULT WwApp::on_nc_mouse_move(WPARAM wp, LPARAM lp) {
         TRACKMOUSEEVENT t{sizeof t, TME_LEAVE | TME_NONCLIENT, hwnd_, 0};
         tracking_ = TrackMouseEvent(&t) != FALSE;
     }
-    return DefWindowProcW(hwnd_, WM_NCMOUSEMOVE, wp, lp);
+    return own_frame_ ? 0 : DefWindowProcW(hwnd_, WM_NCMOUSEMOVE, wp, lp);   // (without composition it would draw a caption button of its own)
 }
 
 LRESULT WwApp::on_nc_mouse_leave() {
@@ -171,10 +187,10 @@ std::optional<LRESULT> WwApp::on_nc_left_up(WPARAM wp) {
 }
 
 LRESULT WwApp::on_size(WPARAM wp) {
-    if (target_) {
+    if (canvas_) {
         RECT rc{};
         GetClientRect(hwnd_, &rc);
-        target_->Resize(D2D1::SizeU(static_cast<UINT>(std::max<LONG>(1, rc.right - rc.left)), static_cast<UINT>(std::max<LONG>(1, rc.bottom - rc.top))));
+        canvas_->resize(static_cast<UINT>(std::max<LONG>(1, rc.right - rc.left)), static_cast<UINT>(std::max<LONG>(1, rc.bottom - rc.top)));
     }
     model_.maximized = wp == SIZE_MAXIMIZED;
     relayout();

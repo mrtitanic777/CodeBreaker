@@ -12,22 +12,15 @@ bool ww_animations_on() {
 }
 
 bool ww_system_dark() {
-    DWORD value = 1, size = sizeof value;
-    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &value,
-                     &size) != ERROR_SUCCESS)
-        return false;
-    return value == 0;
+    DWORD value = 1;
+    return read_user_value(L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", L"AppsUseLightTheme", REG_DWORD, &value, sizeof value) != 0 && value == 0;
 }
 
 // The accent colour for the theme: the Windows accent palette's "dark 1" on light, "light 2" on dark (what Windows' own filled buttons use); 0 when
 // the palette cannot be read (the design's default blue is used).
 std::uint32_t ww_accent(bool dark) {
     BYTE palette[32] = {};
-    DWORD size = sizeof palette;
-    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Accent", L"AccentPalette", RRF_RT_REG_BINARY, nullptr, palette, &size) !=
-            ERROR_SUCCESS ||
-        size < 32)
-        return 0;
+    if (read_user_value(L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Accent", L"AccentPalette", REG_BINARY, palette, sizeof palette) < sizeof palette) return 0;
     const BYTE* c = palette + (dark ? 1 : 4) * 4;   // R, G, B, A
     return (static_cast<std::uint32_t>(c[0]) << 16) | (static_cast<std::uint32_t>(c[1]) << 8) | c[2];
 }
@@ -120,13 +113,17 @@ bool WwApp::create_window() {
     wc.hIconSm = wc.hIcon;
     wc.lpszClassName = kWwClass;
     if (RegisterClassExW(&wc) == 0) return false;
-    const UINT system_dpi = GetDpiForSystem();
+    const UINT dpi = system_dpi();
     // the client area is the design's size; the window adds the system's side and bottom borders (the caption is ours)
-    const int frame = GetSystemMetricsForDpi(SM_CXSIZEFRAME, system_dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, system_dpi);
-    const int w = static_cast<int>(kDefaultWidth * static_cast<float>(system_dpi) / 96.0f) + 2 * frame;
-    const int h = static_cast<int>(kDefaultHeight * static_cast<float>(system_dpi) / 96.0f) + frame;
+    const int frame = system_metric(SM_CXSIZEFRAME, dpi) + system_metric(SM_CXPADDEDBORDER, dpi);
+    RECT desk{0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &desk, 0);
+    // (no larger than the desktop: many older screens are 1024 by 768)
+    const int w = std::min(static_cast<int>(desk.right - desk.left), static_cast<int>(kDefaultWidth * static_cast<float>(dpi) / 96.0f) + 2 * frame);
+    const int h = std::min(static_cast<int>(desk.bottom - desk.top), static_cast<int>(kDefaultHeight * static_cast<float>(dpi) / 96.0f) + frame);
+    const bool fills = w == desk.right - desk.left || h == desk.bottom - desk.top;
     // (no WS_CAPTION: the title bar is ours, so the system draws no caption and no caption buttons; the thick frame keeps the shadow, resizing and snapping)
-    hwnd_ = CreateWindowExW(0, kWwClass, L"CodeBreaker", WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX, CW_USEDEFAULT, CW_USEDEFAULT, w, h, nullptr, nullptr, wc.hInstance, this);
+    hwnd_ = CreateWindowExW(0, kWwClass, L"CodeBreaker", WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX, fills ? desk.left : CW_USEDEFAULT, fills ? desk.top : CW_USEDEFAULT, w, h, nullptr, nullptr, wc.hInstance, this);
     return hwnd_ != nullptr;
 }
 
@@ -136,9 +133,9 @@ int WwApp::run() {
     taskbar_message_ = RegisterWindowMessageW(L"TaskbarButtonCreated");
     recent_ = recent::load(recent::store_file(convert::settings_file()));
     settings::attach_found(config::current());   // (a JDK, Visual Studio, CMake ... this computer has: config/attached_tools.json, which Advanced shows)
-    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);   // (the manifest says it too; this covers a copy without it)
+    use_monitor_dpi();
     if (!painter_.ok()) {
-        err_text("codebreaker: Direct2D is not available\n");
+        err_text("codebreaker: this computer has neither Direct2D nor GDI+ to draw with\n");
         return kWwExitCannotStart;
     }
     theme_ = settings::remembered_theme();
@@ -186,7 +183,7 @@ void WwApp::apply_theme() {
     look_.accent = ww_accent(model_.dark);
     look_.backdrop = backdrop_;
     const BOOL dark = model_.dark ? TRUE : FALSE;
-    DwmSetWindowAttribute(hwnd_, kWwUseImmersiveDarkMode, &dark, sizeof dark);
+    set_window_attribute(hwnd_, kWwUseImmersiveDarkMode, &dark, sizeof dark);
 }
 
 void WwApp::relayout() {
@@ -195,21 +192,20 @@ void WwApp::relayout() {
     layout_ = compute_layout(model_.view, ww_dip(rc.right - rc.left, dpi_), ww_dip(rc.bottom - rc.top, dpi_), kRailWidth, extras_for(model_, model_.view));
 }
 
-void WwApp::make_target() {
+void WwApp::make_canvas() {
     RECT rc{};
     GetClientRect(hwnd_, &rc);
-    target_ = painter_.make_window_target(hwnd_, static_cast<UINT>(std::max<LONG>(1, rc.right - rc.left)), static_cast<UINT>(std::max<LONG>(1, rc.bottom - rc.top)));
+    canvas_ = painter_.graphics().window_canvas(hwnd_, static_cast<UINT>(std::max<LONG>(1, rc.right - rc.left)), static_cast<UINT>(std::max<LONG>(1, rc.bottom - rc.top)));
 }
 
 void WwApp::paint() {
     PAINTSTRUCT ps;
     BeginPaint(hwnd_, &ps);
-    if (!target_) make_target();
-    if (target_) {
-        target_->SetDpi(static_cast<float>(dpi_), static_cast<float>(dpi_));
-        target_->BeginDraw();
-        painter_.paint(target_.get(), model_, layout_, look_);
-        if (target_->EndDraw() == D2DERR_RECREATE_TARGET) target_.reset();
+    if (!canvas_) make_canvas();
+    if (canvas_) {
+        canvas_->begin(static_cast<float>(dpi_) / 96.0f);
+        painter_.paint(canvas_.get(), model_, layout_, look_);
+        if (!canvas_->end()) canvas_.reset();
     }
     EndPaint(hwnd_, &ps);
 }
@@ -285,32 +281,9 @@ void WwApp::activate(Control c) {
 // The system file picker.
 void WwApp::browse() {
     if (!can_take_files()) return;
-    ComPtr<IFileOpenDialog> dialog;
-    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(dialog.put())))) return;
     std::wstring programs;
     for (const std::string& e : convert::program_extensions()) programs += (programs.empty() ? L"*" : L";*") + widen(e);
-    const COMDLG_FILTERSPEC types[] = {{L"Programs and images", programs.c_str()}, {L"All files", L"*.*"}};
-    dialog->SetFileTypes(static_cast<UINT>(std::size(types)), types);
-    dialog->SetTitle(L"Choose a program");
-    DWORD options = 0;
-    dialog->GetOptions(&options);
-    dialog->SetOptions(options | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_PATHMUSTEXIST | FOS_ALLOWMULTISELECT);   // (several files are converted one after another)
-    if (FAILED(dialog->Show(hwnd_))) return;
-    ComPtr<IShellItemArray> chosen;
-    if (FAILED(dialog->GetResults(chosen.put()))) return;
-    DWORD count = 0;
-    if (FAILED(chosen->GetCount(&count))) return;
-    std::vector<stdfs::path> files;
-    for (DWORD i = 0; i < count; ++i) {
-        ComPtr<IShellItem> item;
-        if (FAILED(chosen->GetItemAt(i, item.put()))) continue;
-        PWSTR path = nullptr;
-        if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path)) && path != nullptr) {
-            files.emplace_back(path);
-            CoTaskMemFree(path);
-        }
-    }
-    add_files(files);
+    add_files(choose_files(hwnd_, L"Choose a program", {{L"Programs and images", programs}, {L"All files", L"*.*"}}, true));   // (several files are converted one after another)
 }
 
 // The system menu (Restore, Move, Size, Minimize, Maximize, Close) where a click on the icon or a right click on the title bar asks for it. The window has

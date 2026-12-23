@@ -119,6 +119,7 @@
 {"CB_NO_WORKERS", F, S, "Do not start worker programs; do the work in this process"},
 {"CB_NORMAL_PRIORITY", F, S, "Do not raise the game runtime's process priority", "runtime"},
 {"CB_NO_BACKDROP", F, S, "Windows app: no translucent window backdrop"},
+{"CB_OLD_WINDOWS", F, S, "Do without what came after Windows XP, as on it: CodeBreaker's own AES, DES and RSA, and the window drawn with GDI+ (to try both on a newer Windows)"},
 {"CB_GATE_JOBS", N, S, "How many gate cases run at once (default 8)", "tool"},
 {"CB_SHADER_CACHE", F, S, "Cache translated shaders on disk (on by default; 0 turns it off)", "runtime"},
 {"CB_ASYNC_SHADERS", F, S, "Translate shaders on a background thread (on by default; 0 turns it off)", "runtime"},

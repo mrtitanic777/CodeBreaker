@@ -27,22 +27,8 @@ bool WwApp::drop_on_board(const std::vector<stdfs::path>& files) {
 
 void WwApp::browse_board() {
     if (model_.board_busy) return;
-    ComPtr<IFileOpenDialog> dialog;
-    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(dialog.put())))) return;
-    const COMDLG_FILTERSPEC types[] = {{L"Disc images", L"*.iso;*.img;*.ima;*.vfd;*.bin"}, {L"All files", L"*.*"}};
-    dialog->SetFileTypes(static_cast<UINT>(std::size(types)), types);
-    dialog->SetTitle(L"Choose a disc image");
-    DWORD options = 0;
-    dialog->GetOptions(&options);
-    dialog->SetOptions(options | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_PATHMUSTEXIST);
-    if (FAILED(dialog->Show(hwnd_))) return;
-    ComPtr<IShellItem> item;
-    if (FAILED(dialog->GetResult(item.put()))) return;
-    PWSTR path = nullptr;
-    if (FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &path)) || path == nullptr) return;
-    const stdfs::path image(path);
-    CoTaskMemFree(path);
-    open_board(image, {});
+    const std::vector<stdfs::path> image = choose_files(hwnd_, L"Choose a disc image", {{L"Disc images", L"*.iso;*.img;*.ima;*.vfd;*.bin"}, {L"All files", L"*.*"}}, false);
+    if (!image.empty()) open_board(image.front(), {});
 }
 
 // Reads the kept board of `image` (or the board at `kept`), or extracts the image, on a thread of its own.

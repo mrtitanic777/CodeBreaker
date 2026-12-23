@@ -399,53 +399,29 @@ Model ww_model_for(const std::string& state, bool dark, const std::string& board
     return m;
 }
 
-bool ww_save_png(IWICImagingFactory* wic, IWICBitmap* bitmap, UINT width, UINT height, const std::wstring& file) {
-    ComPtr<IWICStream> stream;
-    ComPtr<IWICBitmapEncoder> encoder;
-    ComPtr<IWICBitmapFrameEncode> frame;
-    ComPtr<IPropertyBag2> bag;
-    ComPtr<IWICFormatConverter> converter;
-    if (FAILED(wic->CreateStream(stream.put())) || FAILED(stream->InitializeFromFilename(file.c_str(), GENERIC_WRITE))) return false;
-    if (FAILED(wic->CreateEncoder(GUID_ContainerFormatPng, nullptr, encoder.put())) || FAILED(encoder->Initialize(stream.get(), WICBitmapEncoderNoCache))) return false;
-    if (FAILED(encoder->CreateNewFrame(frame.put(), bag.put())) || FAILED(frame->Initialize(bag.get()))) return false;
-    if (FAILED(frame->SetSize(width, height))) return false;
-    WICPixelFormatGUID format = GUID_WICPixelFormat32bppBGRA;
-    if (FAILED(frame->SetPixelFormat(&format))) return false;
-    if (FAILED(wic->CreateFormatConverter(converter.put())) ||
-        FAILED(converter->Initialize(bitmap, GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom)))
-        return false;
-    return SUCCEEDED(frame->WriteSource(converter.get(), nullptr)) && SUCCEEDED(frame->Commit()) && SUCCEEDED(encoder->Commit());
-}
-
 }  // namespace
 
 int ww_screenshot(const WwShot& shot) {
     if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) return kWwExitCannotStart;
     Painter painter;
     if (!painter.ok()) {
-        err_text("codebreaker: Direct2D is not available\n");
+        err_text("codebreaker: this computer has neither Direct2D nor GDI+ to draw with\n");
         return kWwExitCannotStart;
     }
-    ComPtr<IWICImagingFactory> wic;
-    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(wic.put())))) return kWwExitCannotStart;
     const bool dark = shot.theme.empty() ? ww_system_dark() : shot.theme == "dark";
     const UINT px_w = static_cast<UINT>(shot.width * shot.scale), px_h = static_cast<UINT>(shot.height * shot.scale);
-    ComPtr<IWICBitmap> bitmap;
-    if (FAILED(wic->CreateBitmap(px_w, px_h, GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, bitmap.put()))) return kWwExitCannotStart;
-    ComPtr<ID2D1RenderTarget> target;
-    D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
-    if (FAILED(painter.d2d()->CreateWicBitmapRenderTarget(bitmap.get(), props, target.put()))) return kWwExitCannotStart;
-    target->SetDpi(96.0f * shot.scale, 96.0f * shot.scale);
+    const std::unique_ptr<Canvas> canvas = painter.graphics().picture_canvas(px_w, px_h);
+    if (!canvas) return kWwExitCannotStart;
     const Model model = ww_model_for(shot.state, dark, shot.board_root, shot.board_focus, shot.board_width);
     const Layout layout = compute_layout(model.view, shot.width, shot.height, kRailWidth, extras_for(model, model.view));
     Appearance look;
     look.dark = dark;
     look.accent = ww_accent(dark);
     look.rounded_corners = true;
-    target->BeginDraw();
-    painter.paint(target.get(), model, layout, look);
-    if (FAILED(target->EndDraw())) return kWwExitCannotStart;
-    if (!ww_save_png(wic.get(), bitmap.get(), px_w, px_h, widen(shot.path))) {
+    canvas->begin(shot.scale);
+    painter.paint(canvas.get(), model, layout, look);
+    if (!canvas->end()) return kWwExitCannotStart;
+    if (!canvas->save_png(widen(shot.path))) {
         err_text(std::string("codebreaker: cannot write ") + shot.path + "\n");
         return kExitFailed;
     }

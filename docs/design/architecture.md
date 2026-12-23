@@ -106,7 +106,7 @@ commands.
 
 ### The window
 
-`codebreaker` with no command opens the Windows app (`Shells/CodeBreaker.App/src/app/window_*.cpp`, drawn with Direct2D). `codebreaker app
+`codebreaker` with no command opens the Windows app (`Shells/CodeBreaker.App/src/app/window_*.cpp`, drawn with Direct2D, or with GDI+ where Windows has none). `codebreaker app
 --screenshot FILE.png` draws it to a file. The gate does this for every state and both themes.
 
 ### The service

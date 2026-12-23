@@ -23,12 +23,12 @@ bool Runs64BitBuild(const CbPlatformInfo& computer) {
 
 extern "C" CbProgramChoice ChooseProgram(const CbPlatformInfo* computer) {
     if (Runs64BitBuild(*computer)) {
-        return {"win64", "win32", 1};
+        return {"win64", "win32"};
     }
     if (IsAtLeast(*computer, 5, 1)) {
-        return {"win32", nullptr, IsAtLeast(*computer, 10, 0) ? 1 : 0};  // the window needs Windows 10
+        return {"win32", nullptr};
     }
-    return {nullptr, nullptr, 0};
+    return {nullptr, nullptr};
 }
 
 extern "C" const char* GetWindowsName(const CbPlatformInfo* computer) {

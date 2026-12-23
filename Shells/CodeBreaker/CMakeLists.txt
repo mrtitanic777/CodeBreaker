@@ -7,6 +7,8 @@ if(WIN32)
   if(CMAKE_SIZEOF_VOID_P EQUAL 8)   # (a 32-bit program has no 64 GB of addresses to reserve: it uses the system's heap)
     target_sources(CodeBreaker.exe PRIVATE "${CB_REPO}/Shells/CodeBreaker.App/src/app/Windows/allocator_main.cpp")
   endif()
+  set_source_files_properties("${CB_REPO}/Shells/CodeBreaker.App/src/app/codebreaker.rc" PROPERTIES
+                              OBJECT_DEPENDS "${CB_REPO}/Shells/CodeBreaker.App/src/app/res/codebreaker.ico")
   target_sources(CodeBreaker.exe PRIVATE "${CB_REPO}/Shells/CodeBreaker.App/src/app/codebreaker.rc" ${CB_PROGRAM_MANIFEST})
 else()
   set_target_properties(CodeBreaker.exe PROPERTIES OUTPUT_NAME codebreaker)

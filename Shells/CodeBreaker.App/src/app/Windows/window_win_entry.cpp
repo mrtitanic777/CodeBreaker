@@ -2,8 +2,6 @@
 // cb-unity: alone
 #include "app/Windows/window_win_app.hpp"
 
-#include "core/win.hpp"
-
 namespace cb::app::window {
 
 namespace native {
@@ -26,9 +24,9 @@ bool ww_start_detached_copy(const std::string& file, const std::string& board) {
 
 using namespace native;
 
-// The window uses functions of Windows 10; before it, CodeBreaker is its command line.
+// The window needs something to draw with: Direct2D or GDI+ (every Windows from XP on).
 bool available() {
-    static const bool there = cb::win::find_function(L"user32.dll", "GetDpiForWindow") != nullptr;
+    static const bool there = make_graphics() != nullptr;
     return there;
 }
 

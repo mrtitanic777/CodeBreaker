@@ -12,24 +12,23 @@ struct Case {
     uint32_t major, minor, build, bits;
     const char* processor;
     const char* folder;
-    int window;
 };
 
 constexpr Case Cases[] = {
-    {"Windows 2000", 5, 0, 2195, 32, "x86", nullptr, 0},
-    {"Windows XP", 5, 1, 2600, 32, "x86", "win32", 0},
-    {"Windows XP x64 or Server 2003", 5, 2, 3790, 64, "x64", "win32", 0},
-    {"Windows Vista", 6, 0, 6002, 32, "x86", "win32", 0},
-    {"Windows 7", 6, 1, 7601, 32, "x86", "win32", 0},
-    {"Windows 7", 6, 1, 7601, 64, "x64", "win32", 0},
-    {"Windows 8.1", 6, 3, 9600, 64, "x64", "win32", 0},
-    {"Windows 10", 10, 0, 19045, 32, "x86", "win32", 1},
-    {"Windows 10", 10, 0, 19045, 64, "x64", "win64", 1},
-    {"Windows 10", 10, 0, 19045, 64, "arm64", "win32", 1},
-    {"Windows 11", 10, 0, 26100, 64, "x64", "win64", 1},
-    {"Windows 11", 10, 0, 26100, 64, "arm64", "win64", 1},
-    {"a newer Windows", 11, 0, 30000, 64, "x64", "win64", 1},
-    {"an older Windows", 4, 0, 1381, 32, "x86", nullptr, 0},
+    {"Windows 2000", 5, 0, 2195, 32, "x86", nullptr},
+    {"Windows XP", 5, 1, 2600, 32, "x86", "win32"},
+    {"Windows XP x64 or Server 2003", 5, 2, 3790, 64, "x64", "win32"},
+    {"Windows Vista", 6, 0, 6002, 32, "x86", "win32"},
+    {"Windows 7", 6, 1, 7601, 32, "x86", "win32"},
+    {"Windows 7", 6, 1, 7601, 64, "x64", "win32"},
+    {"Windows 8.1", 6, 3, 9600, 64, "x64", "win32"},
+    {"Windows 10", 10, 0, 19045, 32, "x86", "win32"},
+    {"Windows 10", 10, 0, 19045, 64, "x64", "win64"},
+    {"Windows 10", 10, 0, 19045, 64, "arm64", "win32"},
+    {"Windows 11", 10, 0, 26100, 64, "x64", "win64"},
+    {"Windows 11", 10, 0, 26100, 64, "arm64", "win64"},
+    {"a newer Windows", 11, 0, 30000, 64, "x64", "win64"},
+    {"an older Windows", 4, 0, 1381, 32, "x86", nullptr},
 };
 
 bool IsSame(const char* a, const char* b) {
@@ -48,10 +47,9 @@ int main() {
         computer.nativeBits = test.bits;
         std::snprintf(computer.processor, sizeof computer.processor, "%s", test.processor);
         const CbProgramChoice choice = ChooseProgram(&computer);
-        if (!IsSame(choice.folder, test.folder) || choice.window != test.window ||
-            !IsSame(GetWindowsName(&computer), test.name)) {
-            std::fprintf(stderr, "%s %s: got %s, %s, window %d\n", test.name, test.processor, GetWindowsName(&computer),
-                         choice.folder == nullptr ? "nothing" : choice.folder, choice.window);
+        if (!IsSame(choice.folder, test.folder) || !IsSame(GetWindowsName(&computer), test.name)) {
+            std::fprintf(stderr, "%s %s: got %s, %s\n", test.name, test.processor, GetWindowsName(&computer),
+                         choice.folder == nullptr ? "nothing" : choice.folder);
             ++failures;
         }
     }

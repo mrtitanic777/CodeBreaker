@@ -38,7 +38,7 @@ CodeBreaker's changes to OpenWatcom are on the `codebreaker` branch of
 
 ## Making a change
 
-- **C++ only, idiomatic and typed.** CodeBreaker is C++20, with no Python in the program (the window is Win32 with Direct2D, in `Shells/CodeBreaker.App/src/app/window_*`).
+- **C++ only, idiomatic and typed.** CodeBreaker is C++20, with no Python in the program (the window is Win32 with Direct2D, or GDI+ on older Windows, in `Shells/CodeBreaker.App/src/app/window_*`).
   New code uses the portable layer in `Kernel/Runtime` (`cb::fs`, `cb::process`, `cb::dynlib`,
   ...), not the Windows API directly, so it can build on Linux too.
 - **Every compiler.** Code must compile with MSVC (warnings are errors), clang-cl and GCC. `.\Build.cmd all Release` builds all three.

@@ -272,20 +272,9 @@ void ww_fill_settings(Model& m, const std::vector<settings::Row>& rows, settings
 
 // A file or folder the person chooses ("" when they cancel).
 std::string ww_choose_path(HWND owner, bool folder) {
-    ComPtr<IFileOpenDialog> dialog;
-    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(dialog.put())))) return {};
-    DWORD options = 0;
-    dialog->GetOptions(&options);
-    dialog->SetOptions(options | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | (folder ? FOS_PICKFOLDERS : FOS_FILEMUSTEXIST));
-    dialog->SetTitle(folder ? L"Choose a folder" : L"Choose a file");
-    if (FAILED(dialog->Show(owner))) return {};
-    ComPtr<IShellItem> item;
-    if (FAILED(dialog->GetResult(item.put()))) return {};
-    PWSTR path = nullptr;
-    if (FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &path)) || path == nullptr) return {};
-    const std::string chosen = narrow(path);
-    CoTaskMemFree(path);
-    return chosen;
+    if (folder) return fs::to_text(choose_folder(owner, L"Choose a folder"));
+    const std::vector<stdfs::path> file = choose_files(owner, L"Choose a file", {}, false);
+    return file.empty() ? std::string() : fs::to_text(file.front());
 }
 
 // A UTF-8 string one character before / after byte `at`.
