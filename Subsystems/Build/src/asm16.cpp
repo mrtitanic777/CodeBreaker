@@ -1,5 +1,7 @@
 #include "build/asm16.hpp"
 
+#include "decompile/describe.hpp"
+
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -598,6 +600,7 @@ void Function::build(const ne::Module& module, const Request& request, const Sym
         return;
     }
     if (bits_ == 16) far_pointer_offsets(md, symbol_for, internal_selector, seg);   // (its numbers are imm16s: see there)
+    if (bits_ == 16) near_pointer_offsets(blob_, symbol_for, seg);
     raw_far_pointers(symbol_for, internal_selector);
     module_ = module.module_name();
     seg_ = seg;
@@ -827,6 +830,26 @@ void Function::far_pointer_offsets(const platforms::Decoder& md, const SymbolFor
             if (!beside || away < (*beside > number ? *beside - number : number - *beside)) beside = o;
         }
         if (beside) selector_names(*beside, name);
+    }
+}
+
+// A near pointer to a function of the segment kept in a word of the data (`mov word [1579h], 3EFh`, SUWIN's segment 10), or one compared with it: the
+// function's offset, by its name.
+void Function::near_pointer_offsets(ByteView segment, const SymbolFor& symbol_for, std::uint16_t seg) {
+    std::optional<std::set<std::pair<std::uint16_t, std::uint16_t>>> kept;
+    const std::vector<std::pair<std::uint32_t, Insn>> all(ins_.begin(), ins_.end());
+    for (const auto& [at, i] : all) {
+        const Bytes& data = i.bytes;
+        if (data.size() != 6 || !((data[0] == 0xC7 && data[1] == 0x06) || (data[0] == 0x81 && data[1] == 0x3E))) continue;
+        if (!kept) kept = decompile::describe::near_pointer_targets(segment);
+        const std::uint16_t word = static_cast<std::uint16_t>(data[2] | data[3] << 8), value = static_cast<std::uint16_t>(data[4] | data[5] << 8);
+        if (!kept->contains({word, value})) continue;
+        const auto name = named(symbol_for(FunctionRef{seg, value}));
+        if (!name) continue;
+        const auto replaced = offset_in_place_of_immediate(mnemonic(at), value, *name);
+        if (!replaced) continue;
+        externs_.emplace(*name, Linkage::Near);
+        symbolic_[at] = Directive{static_cast<std::uint32_t>(data.size()), *replaced};
     }
 }
 

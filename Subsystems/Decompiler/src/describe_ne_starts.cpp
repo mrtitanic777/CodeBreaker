@@ -444,6 +444,30 @@ static std::vector<std::int64_t> near_entry_stub_targets(ByteView code) {
     return out;
 }
 
+// SETUPX's decompressor keeps which of two routines it calls in DS:9A44 and DS:9A46, by numbers: not seen, 28:0234 and 28:04C2 were the tails of the functions
+// before them, and the others' numbers went to whatever had their old places (a buffer's size was made of the length of a match: 16 MB).
+std::set<std::pair<std::uint16_t, std::uint16_t>> near_pointer_targets(ByteView code) {
+    std::set<std::uint16_t> called;
+    const std::int64_t n = static_cast<std::int64_t>(code.size());
+    const auto b = [&](std::int64_t at) -> int { return at >= 0 && at < n ? code[static_cast<std::size_t>(at)] : -1; };
+    for (std::int64_t i = 0; i + 4 <= n; ++i)
+        if (b(i) == 0xFF && b(i + 1) == 0x16) called.insert(static_cast<std::uint16_t>(word_at(code, i + 2)));   // call word [disp16]
+    std::set<std::pair<std::uint16_t, std::uint16_t>> out;
+    if (called.empty()) return out;
+    for (std::int64_t i = 0; i + 6 <= n; ++i) {
+        if (b(i) != 0xC7 || b(i + 1) != 0x06) continue;   // mov word [disp16], imm16
+        const std::uint16_t word = static_cast<std::uint16_t>(word_at(code, i + 2));
+        const std::int64_t to = word_at(code, i + 4);
+        if (!called.contains(word) || to < 0x10 || to >= n) continue;
+        std::int64_t end = to;
+        while (end > 0 && to - end < 16 && (b(end - 1) == 0x90 || b(end - 1) == 0xCC)) --end;   // (what fills up to it)
+        if (b(end - 1) == 0xCB || b(end - 1) == 0xC3 || b(end - 3) == 0xCA || b(end - 3) == 0xC2 || (b(end - 2) == 0xFF && b(end - 1) >= 0xE0 && b(end - 1) <= 0xE7) ||
+            b(end - 2) == 0xEB || b(end - 3) == 0xE9)   // (after a return or a jump: KEYBOARD's 9:0214 follows a `jmp short`)
+            out.emplace(word, static_cast<std::uint16_t>(to));
+    }
+    return out;
+}
+
 // Every function start that can be established.
 std::map<SegOff, Distance> find_functions(const formats::ne::Module& m) {
     const std::vector<Segment> seglist = m.segments();
@@ -474,6 +498,7 @@ std::map<SegOff, Distance> find_functions(const formats::ne::Module& m) {
         for (std::int64_t off : near_call_targets(stored)) out.try_emplace(SegOff{s.index, static_cast<std::uint32_t>(off)}, Distance::Near);
         for (const SegOff& place : far_pointer_targets(m, s, stored, segs)) out.try_emplace(place, Distance::Far);
         for (std::int64_t off : near_entry_stub_targets(stored)) out.try_emplace(SegOff{s.index, static_cast<std::uint32_t>(off)}, Distance::Far);
+        for (const auto& [word, off] : near_pointer_targets(stored)) out.try_emplace(SegOff{s.index, off}, Distance::Near);
         // a function nothing visibly reaches (through a table, a pointer computed or kept in data): its entry sequence
         // right after another function's end. Taken for that one's tail, it was erased with it when that one was rebuilt
         // from C (USER had 95)

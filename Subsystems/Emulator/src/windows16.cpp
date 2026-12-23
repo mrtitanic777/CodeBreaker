@@ -220,7 +220,8 @@ void patch_chain(Window& w, const formats::ne::Relocation& r, std::uint32_t targ
         else if (source == 3) {
             w.write16(at, w.read16(at) + target_offset);
             w.write16(at + 2, w.read16(at + 2) + target_selector);
-        } else w.write16(at, w.read16(at) + target_offset);
+        } else if (source == 0) w.write8(at, w.read16(at) + target_offset);   // (the byte alone: no carry into the next)
+        else w.write16(at, w.read16(at) + target_offset);
         return;
     }
     std::uint32_t off = r.offset;
@@ -301,9 +302,9 @@ std::shared_ptr<const Loaded> load_module(const std::filesystem::path& path, uns
                     target_selector = m.selector_of(internal->segment);
                     target_offset = internal->entry;
                 }
-            } else if (r.source == 5 && !std::holds_alternative<formats::ne::OsFixupRef>(r.target) &&
+            } else if ((r.source == 5 || r.source == 0) && !std::holds_alternative<formats::ne::OsFixupRef>(r.target) &&
                        kernel_constant(namer.api(r)).has_value()) {
-                // KERNEL's plain numbers (__AHSHIFT 3, __AHINCR 8): written in as the loader does
+                // KERNEL's plain numbers (__AHSHIFT 3, __AHINCR 8): written in as the loader does, a word or a byte (`mov cl, __AHSHIFT`)
                 target_selector = 0;
                 target_offset = *kernel_constant(namer.api(r));
             } else {   // IMPORTORD / IMPORTNAME / OSFIXUP

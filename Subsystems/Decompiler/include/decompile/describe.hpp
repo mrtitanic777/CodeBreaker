@@ -340,6 +340,9 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
 // --- NE: finding functions and how they return ---------------------------------------------------------------------
 // Every function start that can be established, and whether it is far or near.
 std::map<SegOff, Distance> find_functions(const formats::ne::Module& module);
+// The places in a code segment kept as near pointers in words of the data it calls through (`mov word [9A44h], 282h` ... `call word [9A44h]`): the word,
+// and the function's offset in the segment.
+std::set<std::pair<std::uint16_t, std::uint16_t>> near_pointer_targets(ByteView code);
 // Entry sequences after an end that are not among `known`.
 std::vector<SegOff> hidden_functions(const formats::ne::Module& module, const std::set<SegOff>& known);
 // Offsets in one code segment where an entry sequence follows the end of code.

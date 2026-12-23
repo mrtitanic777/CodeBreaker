@@ -334,6 +334,24 @@ CB_TEST("build.asm16.a_near_entry_through_the_far_helper_names_its_function", []
     CB_CHECK(!has(*g.text(), "offset _f1_c"));
 });
 
+// A near pointer to a function kept in the data is the function's name, set and compared (SUWIN's DS:1579).
+CB_TEST("build.asm16.a_near_pointer_kept_in_data_names_its_function", [] {
+    const Bytes code{0xC7, 0x06, 0x79, 0x15, 0x20, 0x00, 0x81, 0x3E, 0x79, 0x15, 0x20, 0x00, 0xC7, 0x06, 0x80, 0x15, 0x20, 0x00,
+                     0xFF, 0x16, 0x79, 0x15, 0xC3, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x33, 0xC0, 0xC3};
+    const ne::Module m = ne::Module::open(tiny_ne(code, {}));
+    platforms::DecoderSet decoders;
+    asm16::Request r;
+    r.seg = 1;
+    r.start = 0;
+    r.end = 0x17;
+    r.publics = {{0, "_f1_0"}};
+    const asm16::Function f(m, r, answer_symbols, decoders);
+    CB_CHECK_EQ(f.why(), std::string());
+    std::size_t named = 0;
+    for (std::size_t at = f.text()->find("offset _f1_20"); at != std::string::npos; at = f.text()->find("offset _f1_20", at + 1)) ++named;
+    CB_CHECK_EQ(named, std::size_t{2});   // (not the word nothing calls through)
+});
+
 // What the assembly of a whole segment reads through CS by number, or by a register, holds only where it was: its pieces are not packed (SYSDETMG's
 // sub_5_C3F2 took other code's bytes for the far pointers of its table).
 CB_TEST("build.asm16.what_a_whole_segment_reads_through_cs_by_number_is_told", [] {

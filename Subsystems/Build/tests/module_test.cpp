@@ -151,6 +151,16 @@ CB_TEST("build.module.name_function_numbers_names_a_place_set_passed_or_compared
         CB_CHECK_EQ(name_function_numbers(same, lookup), same);
 });
 
+CB_TEST("build.module.a_near_pointer_kept_in_a_word_of_the_data_is_the_functions_name", [] {
+    const auto lookup = [](std::uint16_t word, std::uint16_t offset) -> std::optional<std::string> {
+        if (word == 0x9a44 && offset == 0x282) return "sub_28_0282";
+        if (word == 0x526 && offset == 0x9447) return "sub_18_9447";
+        return std::nullopt;
+    };
+    CB_CHECK_EQ(name_near_pointers("  g_9a44 = 0x282;\n  g_9a46 = 0x282;\n  g_9a44 = 0x283;\n", lookup), "  g_9a44 = (uint2)sub_28_0282;\n  g_9a46 = 0x282;\n  g_9a44 = 0x283;\n");
+    CB_CHECK_EQ(name_near_pointers("if (g_0526 == -0x6bb9) {", lookup), "if (g_0526 == (uint2)sub_18_9447) {");
+});
+
 CB_TEST("build.module.kept_as_asm_reads_module_function_and_reason", [] {
     const std::string text =
         "# functions the gate passes that a run of the whole module showed wrong\n"

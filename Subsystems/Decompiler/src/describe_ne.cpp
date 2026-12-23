@@ -218,6 +218,9 @@ NeDescription describe16(const formats::ne::Module& m, const std::filesystem::pa
                         sel = tsel;
                     }
                     put16(img, off, sel);
+                } else if (src == 0 && is_import && kernel_constant(bare_name(nm))) {
+                    // the same number in one byte: `mov cl, __AHSHIFT` (SETUPX's decompressor finds where a buffer over 64K ends with it)
+                    img[static_cast<std::size_t>(off)] = static_cast<std::uint8_t>((*kernel_constant(bare_name(nm)) + add) & 0xFF);
                 } else if (src == 5 && is_import && kernel_constant(bare_name(nm))) {
                     // a number that is the same in every protected-mode Windows (__AHSHIFT 3, __AHINCR 8: a huge pointer's step):
                     // the number itself -- a made-up one would be folded into the arithmetic as if it were the value

@@ -284,6 +284,7 @@ void compile_functions(Ctx16& c) {
     for (const formats::ne::Entry& e : c.ne.entries())
         if (e.kind != formats::ne::Entry::Kind::Unused && (e.flags & 1)) exported.insert(Place{e.segment, e.offset});
     const bool real_mode_loader = c.ne.header().linker_version < 5;
+    std::map<std::uint32_t, std::set<std::pair<std::uint16_t, std::uint16_t>>> near_pointers;   // {segment: the near pointers it keeps in the data}
     // A call the decompiler left as an address goes to the function reconstructed at that address -- when it can be reached from this segment.
     for (const auto& [name, seg] : c.segment_of) {
         c.texts[name] = name_addressed_calls(c.mtexts.at(name), [&](std::uint64_t va) -> std::optional<std::string> {
@@ -337,6 +338,14 @@ void compile_functions(Ctx16& c) {
                     return at->second;
                 };
                 c.texts[name] = name_function_numbers(name_segment_function_pointers(c.texts[name], function_at), function_at);
+                // (and a near function's, kept in a word the segment calls through)
+                const std::uint32_t own = static_cast<std::uint32_t>(home->second);
+                if (!near_pointers.contains(own)) near_pointers[own] = desc::near_pointer_targets(c.segment_bytes(c.segs.at(home->second)));
+                if (const auto& kept = near_pointers.at(own); !kept.empty())
+                    c.texts[name] = name_near_pointers(c.texts[name], [&](std::uint16_t word, std::uint16_t offset) -> std::optional<std::string> {
+                        const auto at = kept.contains({word, offset}) ? c.at.find(Place{own, offset}) : c.at.end();
+                        return at == c.at.end() || !c.segment_of.contains(at->second) ? std::nullopt : std::optional<std::string>(at->second);
+                    });
             }
         }
         {

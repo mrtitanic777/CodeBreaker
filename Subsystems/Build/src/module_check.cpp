@@ -393,6 +393,28 @@ std::string name_segment_function_pointers(std::string_view text,
     return named + out.substr(done);
 }
 
+std::string name_near_pointers(std::string_view text, const std::function<std::optional<std::string>(std::uint16_t word, std::uint16_t offset)>& lookup) {
+    static const Regex kKept("(\\bg_([0-9a-f]{4}) (?:=|==|!=) )(-?0x[0-9a-fA-F]{1,4}|[0-9]{2,5})(?=[;)\\s])");
+    std::string made;
+    std::size_t done = 0;
+    kKept.for_each_match(text, [&](const RegexMatch& m) {
+        std::string_view digits = m.group(3);
+        const bool below = digits.starts_with("-");
+        if (below) digits.remove_prefix(1);
+        const bool hex = digits.starts_with("0x");
+        const auto word = text::parse_int<std::uint64_t>(m.group(2), 16), value = text::parse_int<std::uint64_t>(hex ? digits.substr(2) : digits, hex ? 16 : 10);
+        if (!word || !value || *value > 0xFFFF) return true;
+        const auto f = lookup(static_cast<std::uint16_t>(*word), static_cast<std::uint16_t>(below ? 0x10000 - *value : *value));
+        if (!f) return true;
+        const std::size_t at = m.start() + m.group(1).size();
+        made.append(text.substr(done, at - done));
+        made += "(uint2)" + *f;
+        done = at + m.group(3).size();
+        return true;
+    });
+    return made + std::string(text.substr(done));
+}
+
 std::string name_function_numbers(std::string_view text,
                                   const std::function<std::optional<std::string>(std::string_view anchor, std::uint64_t offset)>& lookup) {
     // the segment: a function's by name (its word type in group 1 of the piece, its name in 3), CS, or a variable that is CS all along

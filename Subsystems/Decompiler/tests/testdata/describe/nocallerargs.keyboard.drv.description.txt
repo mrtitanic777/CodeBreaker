@@ -34,8 +34,12 @@ F	10300000	MAPVIRTUALKEY	8	__stdcall16far	2
 F	10300013	MAPVIRTUALKEYEX	8	__stdcall16far	2
 F	10380000	GETKEYNAMETEXT	10	__stdcall16far	2
 F	1040002e	GETBIOSKEYPROC	0	__cdecl16far	4
-F	10400367	sub_9_0367	0	__cdecl16near	2
-F	10400430	sub_9_0430	0	__fastcall16near	2
+F	10400214	sub_9_0214	0	__fastcall16near	2
+F	10400367	sub_9_0367	0	__cdecl16near
+F	1040037d	sub_9_037D	0	__fastcall16near	2
+F	10400416	sub_9_0416	0	__fastcall16near	2
+F	10400430	sub_9_0430	0	__fastcall16near
+F	10400434	sub_9_0434	0	__fastcall16near	2
 F	1040048e	sub_9_048E	0	__cdecl16far	4
 F	104004b4	sub_9_04B4	0	__fastcall16far	2
 F	104004c6	INQUIREEX	8	__stdcall16far	4
@@ -82,9 +86,9 @@ F	104010f2	sub_9_10F2	0	__cdecl16near	2
 F	10401100	___EXPORTEDSTUB	0	__cdecl16far	2
 O	10380096	10380000	10	__stdcall16far
 O	10400084	1040002e	4	__stdcall16far
-O	10400337	1040002e	4	__stdcall16far
+O	10400337	10400214	4	__stdcall16far
 O	1040036f	10400367	4	__stdcall16far
-O	10400408	10400367	4	__stdcall16far
+O	10400408	1040037d	4	__stdcall16far
 O	10401074	1040103a	2	__cdecl16near
 J	10080411	10080428,1008043d,10080447,1008041a,1008041f,10080423
 U	10400df8	sub_9_0DF8

@@ -719,6 +719,55 @@ CB_TEST("decompile.describe.an_imports_offset_and_its_selector_are_told_apart", 
     CB_CHECK_EQ(offset, std::size_t{1});
 });
 
+// Which of two routines a segment calls, kept in a word of the data by its offset: both are functions; a number in a word nothing calls through, or one that
+// is not where a function ended, is none.
+CB_TEST("decompile.describe.a_near_pointer_kept_in_data_names_a_function", [] {
+    Bytes code(0x40, 0x90);
+    const auto put = [&](std::size_t at, const Bytes& b) { std::copy(b.begin(), b.end(), code.begin() + static_cast<std::ptrdiff_t>(at)); };
+    put(0x00, {0xC7, 0x06, 0x44, 0x9A, 0x20, 0x00});   // mov word [9A44h], 20h
+    put(0x06, {0xC7, 0x06, 0x44, 0x9A, 0x31, 0x00});   // ... 31h: inside the second
+    put(0x0C, {0xC7, 0x06, 0x50, 0x9A, 0x30, 0x00});   // a word nothing calls through
+    put(0x12, {0xFF, 0x16, 0x44, 0x9A, 0xC3});         // call word [9A44h] / ret
+    put(0x20, {0x8B, 0x0E, 0x66, 0x9A, 0xC3});
+    put(0x30, {0x33, 0xC0, 0xC3});
+    put(0x33, {0xC7, 0x06, 0x44, 0x9A, 0x3B, 0x00, 0xEB, 0xE5, 0xF8, 0xC3});   // (one after a jump: KEYBOARD's DS:2C)
+    CB_CHECK(dsc::near_pointer_targets(code) == (std::set<std::pair<std::uint16_t, std::uint16_t>>{{std::uint16_t{0x9A44}, std::uint16_t{0x20}}, {std::uint16_t{0x9A44}, std::uint16_t{0x3B}}}));
+});
+
+// KERNEL's __AHSHIFT taken as one byte (`mov cl, __AHSHIFT`) is the number the loader writes, 3: a made-up one shifted the high word of a size away, and
+// SETUPX's decompressor lost the end of its buffer.
+CB_TEST("decompile.describe.a_kernel_constant_in_one_byte_is_its_number", [] {
+    Bytes file = data("formats/testdata/lzexpand.dll");
+    const auto word = [&](std::size_t at) { return static_cast<std::size_t>(file[at] | file[at + 1] << 8); };
+    const std::size_t ne = word(0x3C), segments = ne + word(ne + 0x22), shift = word(ne + 0x32);
+    std::size_t place = 0, segment = 0;
+    for (std::size_t s = 0; s < word(ne + 0x1C) && !segment; ++s) {
+        const std::size_t entry = segments + 8 * s, start = word(entry) << shift, records = start + word(entry + 2);
+        if (!(word(entry + 4) & 0x100)) continue;
+        for (std::size_t r = 0; r < word(records) && !segment; ++r) {
+            const std::size_t at = records + 2 + 8 * r;
+            if (file[at] != 3 || (file[at + 1] & 3) != 1) continue;
+            file[at] = 0, file[at + 1] = 5;   // (the low byte, added to what is there)
+            file[at + 4] = 1, file[at + 5] = 0, file[at + 6] = 113, file[at + 7] = 0;
+            place = word(at + 2), segment = s + 1;
+            file[start + place] = 0;
+        }
+    }
+    CB_CHECK(segment != 0);
+    cb::fs::ScopedTempDir dir("describe");
+    Recorded knowledge;
+    (void)dsc::describe16(formats::ne::Module::open(file), dir.path(), knowledge, {});
+    const Bytes blob = cb::fs::read_file(dir.path() / "describe.bin");
+    const string text = cb::fs::read_text(dir.path() / "description.txt");
+    std::size_t nth = 0;
+    for (std::string_view line : cb::text::split(text, '\n')) {
+        const std::vector<std::string_view> f = cb::text::split(line, '\t');
+        if (f[0] != "bytes" || ++nth != segment) continue;
+        CB_CHECK_EQ(int{blob.at(std::stoull(string(f[3]), nullptr, 16) + place)}, 3);
+    }
+    CB_CHECK(nth >= segment);
+});
+
 // A function of variable arguments in another module (SETUPX.132, _wsprintf) leaves them to its caller: `add sp, n` after a call to one says so,
 // and a call the function ends after, which leaves them to LEAVE, was given all it pushed. One whose module removes arguments itself is not one.
 CB_TEST("decompile.describe.an_import_that_leaves_its_arguments_to_the_caller", [] {

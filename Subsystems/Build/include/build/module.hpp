@@ -234,8 +234,11 @@ std::string name_function_pointer_stores(std::string_view text, const std::funct
 // current function's -- anchor "" -- or F's): that function's address, by its name.
 std::string name_segment_function_pointers(std::string_view text,
                                            const std::function<std::optional<std::string>(std::string_view anchor, std::uint64_t offset)>& lookup);
-// A function's place left as a number where its segment is known, named (`lookup` as above): a variable set to it and passed beside the segment
-// (USER's INITAPP: `iVar2 = 0x100d; ... KERNEL_67(iVar2,((WORD)((DWORD)(void __far *)&F >> 16)),3,0,a1)`), the number beside a copy of its own CS
+// A near pointer to a function kept in a word of the data by its number, set or compared (`g_9a44 = 0x282;`, `g_0526 == 0x14e5`): the function's name.
+// `lookup` gives the near function a word called through has at that offset, or nothing.
+std::string name_near_pointers(std::string_view text, const std::function<std::optional<std::string>(std::uint16_t word, std::uint16_t offset)>& lookup);
+// A function's place left as a number where its segment is known, named (`lookup` as for name_segment_function_pointers): a variable set to it and passed beside the
+// segment (USER's INITAPP: `iVar2 = 0x100d; ... KERNEL_67(iVar2,((WORD)((DWORD)(void __far *)&F >> 16)),3,0,a1)`), the number beside a copy of its own CS
 // (`f(0x2293,unaff_CS)`), and one compared with a comparison of the segment next to it (`p->f_20 != 0x6ca0 || (p->f_22 != <segment>)`).
 std::string name_function_numbers(std::string_view text,
                                   const std::function<std::optional<std::string>(std::string_view anchor, std::uint64_t offset)>& lookup);
