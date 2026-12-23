@@ -151,7 +151,8 @@ private:
                 out_.log.push_back(std::format("{:>6}s  wizard: an Application Error box after {}",
                                                std::chrono::duration_cast<seconds>(c_.clock()).count(), page));
                 gone_ = true;
-                press("ret");   // (Close: the box after it names the module and the address)
+                c_.keep("fault-box");   // (it may name them itself, and Close end Setup)
+                press("ret");           // (Close: the box after it names the module and the address)
                 nap(seconds(4));
                 look();
                 c_.keep("fault");

@@ -867,17 +867,27 @@ std::map<std::string, std::uint32_t> Function::raw_calls_into_holes() {
         }
         std::uint32_t stop = at;
         while (stop < end_ && !decoded.contains(stop) && !in_hole(stop)) ++stop;
-        for (const platforms::Insn& ins : md.disasm(ByteView(blob_).subspan(at, stop - at), at)) {
-            if ((ins.bytes[0] == 0xE8 || ins.bytes[0] == 0xE9) && ins.size == size && bits_ == 16) {
-                const auto rel = static_cast<std::int16_t>(ins.bytes[1] | (ins.bytes[2] << 8));
-                const std::uint32_t target = static_cast<std::uint32_t>(static_cast<std::int64_t>(ins.address) + 3 + rel) & 0xFFFF;
-                const auto h = hole_symbol.find(target);
-                if (h != hole_symbol.end()) {
-                    out.emplace(h->second, static_cast<std::uint32_t>(ins.address));
-                    raw_hole_calls_[static_cast<std::uint32_t>(ins.address)] = HoleCall{h->second, ins.bytes[0]};
-                }
+        const auto call_at = [&](std::uint32_t a, std::uint8_t op, std::uint8_t lo8, std::uint8_t hi8) {
+            const auto rel = static_cast<std::int16_t>(lo8 | (hi8 << 8));
+            const auto h = hole_symbol.find(static_cast<std::uint32_t>(static_cast<std::int64_t>(a) + 3 + rel) & 0xFFFF);
+            if (h == hole_symbol.end()) return;
+            out.emplace(h->second, a);
+            raw_hole_calls_[a] = HoleCall{h->second, op};
+        };
+        // (texts and tables lie between such code, and their bytes are not all instructions: read on after the one that is not. The first of them
+        // ended the reading, and SYSDETMG's 4:0EE2, behind a table of its strings' addresses, called into the C placed where 4:1070 had been)
+        for (std::uint32_t from = at; from < stop;) {
+            std::uint32_t next = from;
+            for (const platforms::Insn& ins : md.disasm(ByteView(blob_).subspan(from, stop - from), from)) {
+                if ((ins.bytes[0] == 0xE8 || ins.bytes[0] == 0xE9) && ins.size == size && bits_ == 16)
+                    call_at(static_cast<std::uint32_t>(ins.address), ins.bytes[0], ins.bytes[1], ins.bytes[2]);
+                next = static_cast<std::uint32_t>(ins.address + ins.size);
             }
+            from = next + 1;
         }
+        // (`push cs / call`, a far function called in its own segment, wherever the reading stood when it came there)
+        for (std::uint32_t a = at; bits_ == 16 && a + 4 <= stop; ++a)
+            if (blob_[a] == 0x0E && blob_[a + 1] == 0xE8) call_at(a + 1, 0xE8, blob_[a + 2], blob_[a + 3]);
         at = stop;
     }
     return out;

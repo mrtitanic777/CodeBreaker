@@ -334,6 +334,30 @@ CB_TEST("build.asm16.a_near_entry_through_the_far_helper_names_its_function", []
     CB_CHECK(!has(*g.text(), "offset _f1_c"));
 });
 
+// A call in bytes not followed as code, behind bytes that are no instruction (SYSDETMG's 4:0EE2, after a table of its strings' addresses): still
+// written by the name of the function it enters, which is rebuilt from C and placed elsewhere.
+CB_TEST("build.asm16.a_call_behind_bytes_that_are_no_code_names_the_function_rebuilt_from_c", [] {
+    //            0: ret  1: no code (0F FF, F0 F0 ..)        7: push cs / call 0010 / ret    c: ..   10: the function rebuilt from C
+    const Bytes code{0xC3, 0x0F, 0xFF, 0xF0, 0xF0, 0x0F, 0xFF, 0x0E, 0xE8, 0x05, 0x00, 0xC3, 0x90, 0x90, 0x90, 0x90, 0x55, 0x5D, 0xCB};
+    const ne::Module m = ne::Module::open(tiny_ne(code, {}));
+    platforms::DecoderSet decoders;
+    asm16::Request r;
+    r.seg = 1;
+    r.start = 0;
+    r.end = static_cast<std::uint32_t>(code.size());
+    r.publics = {{0, "_f1_0"}};
+    r.holes = {{0x10, 0x13, "_made_from_c"}};
+    asm16::Function f(m, r, answer_symbols, decoders);
+    CB_CHECK_EQ(f.why(), std::string());
+    const std::string text = f.write(std::nullopt);
+    CB_CHECK(has(text, "call   near ptr _made_from_c") || has(text, "call near ptr _made_from_c"));
+    // the same call to a place that is no function's start stays the bytes it is
+    asm16::Request other = r;
+    other.holes = {{0x11, 0x13, "_made_from_c"}};
+    asm16::Function g(m, other, answer_symbols, decoders);
+    CB_CHECK(!has(g.write(std::nullopt), "near ptr _made_from_c"));
+});
+
 CB_TEST("build.asm16.a_code_segment_that_is_not_there_is_refused", [] {
     // the module's data segment is no code: a request into it finds no bytes to follow
     const ne::Module& m = lzexpand();
