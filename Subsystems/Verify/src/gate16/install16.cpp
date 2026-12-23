@@ -140,6 +140,7 @@ private:
             if (text_looks >= 5) {
                 out_.log.push_back(std::format("{:>6}s  wizard: Setup went back to DOS after {}",
                                                std::chrono::duration_cast<seconds>(c_.clock()).count(), page));
+                gone_ = true;
                 return false;
             }
             // A box in front of the wizard that stays a minute is one Setup waits on (its "Setup Detection Warning"): no page comes either.
@@ -149,6 +150,7 @@ private:
             if (from_wizard && is_fault_box(*now)) {
                 out_.log.push_back(std::format("{:>6}s  wizard: an Application Error box after {}",
                                                std::chrono::duration_cast<seconds>(c_.clock()).count(), page));
+                gone_ = true;
                 return false;
             }
             if (next == Next::Page && is_box_over_wizard(*now)) {
@@ -174,6 +176,11 @@ private:
     }
     // A step's page counted (Timing::wizard_pages): false when the run ends here, at the page asked for (PASS) or at one that did not come.
     bool on(bool came, std::string_view after) {
+        // (Setup gone: keys typed on went to the DOS prompt, and the run said the copy was done)
+        if (!came && gone_) {
+            fail(Verdict::FailStuck, "wizard", std::format("Setup ended after {}", after));
+            return false;
+        }
         if (t_.wizard_pages <= 0) return true;
         if (!came) {
             fail(Verdict::FailStuck, "wizard", std::format("page {} (the page after {}) did not come", pages_ + 1, after));
@@ -253,6 +260,7 @@ private:
     std::optional<Picture> last_;
     Outcome out_;
     bool concluded_ = false;
+    bool gone_ = false;   // Setup went back to DOS, or faulted, in the wizard
     int pages_ = 0;   // the wizard's pages seen (Timing::wizard_pages)
 };
 

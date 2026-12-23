@@ -506,6 +506,14 @@ CB_TEST("verify.gate16.install16.setup_back_in_dos_or_waiting_on_a_box_in_the_wi
     CB_CHECK(std::any_of(g.log.begin(), g.log.end(),
                          [](const std::string& l) { return l.find("an Application Error box after Analyzing Your Computer") != std::string::npos; }));
     CB_CHECK(faults.clock() < std::chrono::minutes(5));
+    // a whole install, not one asked to end at a page: over too, when Setup is (the keys went on to the DOS prompt, and the copy was said to be done)
+    for (const FakeSetup::Ends ends : {FakeSetup::Ends::DetectionQuits, FakeSetup::Ends::DetectionFaults}) {
+        FakeSetup over(ends);
+        const Outcome whole = drive(over, "fix95cpu.ima", Timing{});
+        CB_CHECK_EQ(std::string(word(whole.verdict)), "FAIL(stuck)");
+        CB_CHECK_EQ(whole.stage, "wizard");
+        CB_CHECK(over.clock() < std::chrono::minutes(5));
+    }
     CB_CHECK(!is_box_over_wizard(wizard_page(3, true)));
     CB_CHECK(!is_box_over_wizard(text_screen(3, std::nullopt)));
 });
