@@ -1228,6 +1228,9 @@ public:
   }
   bool any() const { return any_; }
   bool is(const HighVariable* h) const { return any_ && (h == nullptr || segmented_.count(h) == 0); }
+  // A declared variable: one nothing has whole is no 32-bit offset, which is loaded whole -- its halves are read apart, an offset and a segment
+  // (USER's 9:0AEC, `mov di, [bp+4] / mov es, [bp+6]`: declared __near32, its cast to a far pointer was one to its place in DS)
+  bool declared(const HighVariable* h) const { return h != nullptr && is(h); }
 private:
   // Does the instruction there address memory with 32-bit registers (an address-size prefix, in 16-bit code)?
   static bool addressed32(Architecture& m, const Address& a) {
@@ -1355,7 +1358,7 @@ std::string l2Function(Architecture& m, Funcdata* fd, bool flat, const Near32& n
   for (int i = 0; i < p.numParams(); ++i) {
     ProtoParameter* q = p.getParam(i);
     if (!params.empty()) params += ",";
-    params += "{\"name\":" + jsonText(q->getName()) + ",\"type\":" + l2Type(q->getType(), flat, 0, near32.is(parameterHigh(fd, i))) +
+    params += "{\"name\":" + jsonText(q->getName()) + ",\"type\":" + l2Type(q->getType(), flat, 0, near32.declared(parameterHigh(fd, i))) +
               ",\"at\":" + l2Location(m, q->getAddress(), q->getType() ? (int)q->getType()->getSize() : 0) + "}";
   }
   ProtoParameter* o = p.getOutput();
@@ -2092,7 +2095,7 @@ class PrintL2 : public PrintC {
         if (me != nullptr) at = ",\"at\":" + l2Location(*glb, me->getAddr(), me->getSize());   // (a dynamic entry has no storage of its own)
       }
       locals += (locals.empty() ? "" : ",") + ("{\"node\":\"Local\",\"sym\":" + sym("local", s->getDisplayName()) +
-                ",\"type\":" + type(s->getType(), symbolHigh(fd, s)) + at + "}");
+                ",\"type\":" + l2Type(s->getType(), flat_, 0, near32_->declared(symbolHigh(fd, s))) + at + "}");
     }
     std::string stmts = array(lists_.back());
     lists_.clear();
@@ -2111,7 +2114,7 @@ std::string l2Document(Architecture& m, Funcdata* fd, bool flat, int* unsupporte
   for (int i = 0; i < p.numParams(); ++i) {
     ProtoParameter* q = p.getParam(i);
     params += (params.empty() ? "" : ",") + ("{\"node\":\"Param\",\"sym\":{\"kind\":\"param\",\"name\":" +
-              jsonText(q->getName()) + "},\"type\":" + l2Type(q->getType(), flat, 0, near32.is(parameterHigh(fd, i))) + "}");
+              jsonText(q->getName()) + "},\"type\":" + l2Type(q->getType(), flat, 0, near32.declared(parameterHigh(fd, i))) + "}");
   }
   std::string body, comments;
   try {
