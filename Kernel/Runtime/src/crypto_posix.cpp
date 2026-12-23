@@ -1,7 +1,7 @@
 // cb-unity: alone
 // The portable implementation of cb::crypto::Hasher (MD5, SHA-1, SHA-256, SHA-512), used where the system has no hash API
-// of its own to call (Windows uses CNG: crypto_win.cpp). Each hash is a block function and the usual padding.
-#ifndef _WIN32
+// of its own to call: POSIX, and 32-bit Windows, which may be XP (64-bit Windows uses CNG: crypto_win.cpp). Each hash is a block function and the usual padding.
+#ifndef _WIN64
 
 #include <array>
 #include <bit>
@@ -262,4 +262,4 @@ Bytes Hasher::finish() {
 
 }  // namespace cb::crypto
 
-#endif  // !_WIN32
+#endif  // !_WIN64

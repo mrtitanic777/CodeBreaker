@@ -75,7 +75,15 @@ Host host_op(H op, bool single, std::uint64_t a, std::uint64_t b, unsigned ppc_r
                 r = _mm_cvtss_sd(x, s);
                 break;
             }
-            case H::Fcfid: r = _mm_cvtsi64_sd(x, static_cast<std::int64_t>(vb)); break;
+            case H::Fcfid:
+#if defined(_M_X64) || defined(__x86_64__)
+                r = _mm_cvtsi64_sd(x, static_cast<std::int64_t>(vb));
+#else   // (no such instruction in 32-bit code: the two halves are exact, so their sum is rounded once, as it would be)
+                r = _mm_add_sd(_mm_set_sd(static_cast<double>(static_cast<std::int32_t>(vb >> 32)) * 4294967296.0),
+                               _mm_set_sd(static_cast<double>(static_cast<std::uint32_t>(vb))));
+                if (vb == 0) r = _mm_setzero_pd();   // (0 + -0 rounded down is -0; the conversion of 0 is 0)
+#endif
+                break;
         }
         h.bits = bits_of(_mm_cvtsd_f64(r));
     }

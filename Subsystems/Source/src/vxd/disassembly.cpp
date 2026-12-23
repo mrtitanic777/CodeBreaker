@@ -188,7 +188,7 @@ private:
     // The first instruction of `window` read as code of the object's width at `address`, nullopt when nothing decodes.
     std::optional<platforms::Insn> decode(std::uint32_t object, std::uint64_t address) {
         const Bytes& code = r_.code[object - 1];
-        const ByteView window = ByteView(code).subspan(address, std::min(kWindow, code.size() - address));
+        const ByteView window = ByteView(code).subspan(static_cast<std::size_t>(address), std::min(kWindow, code.size() - static_cast<std::size_t>(address)));
         std::vector<platforms::Insn> insns = decoders_.get(platforms::Arch::X86, is_32bit(object) ? 32 : 16).disasm(window, address, 1);
         if (insns.empty()) return std::nullopt;
         return std::move(insns.front());

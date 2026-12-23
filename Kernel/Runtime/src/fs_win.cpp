@@ -393,17 +393,17 @@ std::optional<std::string> get_env(std::string_view name) {
     return win::from_wide(value);
 }
 // Both copies of the environment change: the system's (SetEnvironmentVariableW, what child processes and GetEnvironmentVariable
-// see) and the C runtime's (_wputenv_s, what getenv/_wgetenv see -- the C runtime copies the environment once, so a variable
+// see) and the C runtime's (_wputenv, what getenv/_wgetenv see -- the C runtime copies the environment once, so a variable
 // set only in the system's copy is invisible to code that reads it through the C runtime).
 void set_env(std::string_view name, std::optional<std::string_view> value) {
     const std::wstring wname = win::to_wide(name);
     if (value) {
         const std::wstring wvalue = win::to_wide(*value);
         SetEnvironmentVariableW(wname.c_str(), wvalue.c_str());
-        _wputenv_s(wname.c_str(), wvalue.c_str());   // (the C runtime cannot hold an empty value: it removes the variable)
+        _wputenv((wname + L"=" + wvalue).c_str());   // (the C runtime cannot hold an empty value: it removes the variable)
     } else {
         SetEnvironmentVariableW(wname.c_str(), nullptr);
-        _wputenv_s(wname.c_str(), L"");
+        _wputenv((wname + L"=").c_str());
     }
 }
 

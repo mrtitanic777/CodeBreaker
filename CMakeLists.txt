@@ -34,6 +34,7 @@ endif()
 
 # The layers, lowest first.
 add_subdirectory(Kernel/Platform)
+add_subdirectory(Shells/CodeBreaker.Start)
 add_subdirectory(Kernel/Core)
 add_subdirectory(Sdk/CodeBreaker)
 

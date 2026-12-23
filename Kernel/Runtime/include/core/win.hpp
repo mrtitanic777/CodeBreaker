@@ -21,6 +21,14 @@ std::string error_message(std::uint32_t code);
 // GetLastError().
 std::uint32_t last_error();
 
+// A function of a system DLL, or nullptr where this Windows is too old to have it: how a function newer than Windows XP is called.
+// The DLL is one the program has loaded ("kernel32.dll").
+void* find_function(const wchar_t* module, const char* name);
+template <typename Function>
+Function* find_function(const wchar_t* module, const char* name) {
+    return reinterpret_cast<Function*>(find_function(module, name));
+}
+
 // Put the console in UTF-8 (code page 65001) for input and output. Called once at startup.
 void use_utf8_console();
 

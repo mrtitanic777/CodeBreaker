@@ -122,3 +122,7 @@ CMake, one target per component named for its binary, each buildable alone; outp
 `Build.cmd` builds with MSVC, clang and GCC in `Release` and `Checked`. Every build first runs
 `RuleCheck`, which enforces the rules and regenerates [`INDEX.md`](../INDEX.md), the map of
 every component, export and dependency.
+
+`Build.cmd gcc32 Release` builds the same source as a 32-bit program for Windows XP and later. `CodeBreaker.Start` finds out what
+computer it is on and runs the 64-bit or the 32-bit program ([USB stick](guides/usb.md)). A Windows function newer than XP is
+loaded when it is first called (`Migration/DelayImports.cmake`) or looked up with `win::find_function`, never imported outright.

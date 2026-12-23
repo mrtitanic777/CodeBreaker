@@ -123,15 +123,15 @@ uc_err locked_uc_close(uc_engine* uc) {
     const std::lock_guard<std::mutex> hold(g_global_state);
     return g_library->uc_close(uc);
 }
-uc_err locked_uc_mem_map(uc_engine* uc, std::uint64_t address, std::size_t size, std::uint32_t perms) {
+uc_err locked_uc_mem_map(uc_engine* uc, std::uint64_t address, std::uint64_t size, std::uint32_t perms) {
     const std::lock_guard<std::mutex> hold(g_global_state);
     return g_library->uc_mem_map(uc, address, size, perms);
 }
-uc_err locked_uc_mem_map_ptr(uc_engine* uc, std::uint64_t address, std::size_t size, std::uint32_t perms, void* ptr) {
+uc_err locked_uc_mem_map_ptr(uc_engine* uc, std::uint64_t address, std::uint64_t size, std::uint32_t perms, void* ptr) {
     const std::lock_guard<std::mutex> hold(g_global_state);
     return g_library->uc_mem_map_ptr(uc, address, size, perms, ptr);
 }
-uc_err locked_uc_mem_unmap(uc_engine* uc, std::uint64_t address, std::size_t size) {
+uc_err locked_uc_mem_unmap(uc_engine* uc, std::uint64_t address, std::uint64_t size) {
     const std::lock_guard<std::mutex> hold(g_global_state);
     return g_library->uc_mem_unmap(uc, address, size);
 }

@@ -1,0 +1,46 @@
+[Documentation](../README.md) / Guides
+
+# CodeBreaker on a USB stick
+
+One stick that runs on any Windows computer from Windows XP on. The program at its top finds out what computer it is on and starts
+the CodeBreaker built for it.
+
+## Make the stick
+
+Build both programs, commit, and make the folder:
+
+```
+Build.cmd msvc Release codebreaker
+Build.cmd gcc32 Release codebreaker CodeBreaker.Start.exe
+Tools\Scripts\src\make_usb.cmd
+```
+
+Copy what is in `build\usb` to the top of the stick. `gcc32` is the 32-bit MinGW of MSYS2 (`CB_MINGW32` says where, default
+`C:\msys64\mingw32`): Microsoft's current compiler no longer makes programs for Windows XP.
+
+## Use it
+
+Double-click `CodeBreaker.exe` on the stick, or run it with a command (`E:\CodeBreaker.exe decompile FILE`). Windows XP can offer to
+start it when the stick goes in. Windows 7 and later never start a program from a USB stick by themselves, whatever is on it: that
+is a protection against viruses, and one double click is the least there can be.
+
+`CodeBreaker.exe --this-computer` says what was found and which build runs.
+
+| The computer | Mode | With no command |
+|---|---|---|
+| Windows 10 and 11, 64-bit; Windows 11 on ARM | 64-bit | the window |
+| Windows 10, 32-bit or on ARM | 32-bit | the window |
+| Windows XP, Vista, 7, 8, 8.1, 32-bit or 64-bit | 32-bit | a command prompt |
+
+The rule is `Shells/CodeBreaker.Start/src/ProgramChoice.cpp`. The processor must be a Pentium 4 or later (SSE2).
+
+## What the 32-bit mode does not have
+
+- The checks that run code in Unicorn, and the ones that use Z3: both libraries are here as 64-bit programs only. What needs them says so.
+- More than 2 GB of memory on 32-bit Windows, or 4 GB on 64-bit Windows: very large programs need the 64-bit mode.
+- On Windows XP: the window, and AES, DES and RSA (they come with Windows Vista).
+
+## How the 32-bit program was tested
+
+`cb_tests` runs in both builds. In 32-bit on Windows 11 (2026-12-23) 6,480 tests passed; what failed needs Unicorn or Z3, needs more
+memory than a 32-bit program has, or ran into the 10 minutes each part was given.

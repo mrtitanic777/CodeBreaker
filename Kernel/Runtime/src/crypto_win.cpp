@@ -1,5 +1,5 @@
-// The Windows implementation of cb::crypto::Hasher: CNG.
-#ifdef _WIN32
+// The 64-bit Windows implementation of cb::crypto::Hasher: CNG. (The 32-bit program runs on Windows XP, which has no CNG: crypto_posix.cpp.)
+#ifdef _WIN64
 #include "core/crypto.hpp"
 
 #include <windows.h>
@@ -77,4 +77,4 @@ Bytes Hasher::finish() {
 
 }  // namespace cb::crypto
 
-#endif  // _WIN32
+#endif  // _WIN64

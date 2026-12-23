@@ -54,7 +54,12 @@ void run_on_big_stack_impl(const std::function<void()>& work, std::size_t stack_
 
     bool converted = false;
     LPVOID me = nullptr;
-    if (IsThreadAFiber()) {
+#ifdef _WIN64
+    const bool already = IsThreadAFiber() != FALSE;
+#else   // (Windows XP has no IsThreadAFiber: a thread that is no fiber has this mark, or nothing, in the fiber's place)
+    const bool already = GetCurrentFiber() != nullptr && GetCurrentFiber() != reinterpret_cast<LPVOID>(0x1E00);
+#endif
+    if (already) {
         me = GetCurrentFiber();
     } else {
         me = ConvertThreadToFiber(nullptr);

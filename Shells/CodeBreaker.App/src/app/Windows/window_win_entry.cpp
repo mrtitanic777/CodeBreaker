@@ -2,6 +2,8 @@
 // cb-unity: alone
 #include "app/Windows/window_win_app.hpp"
 
+#include "core/win.hpp"
+
 namespace cb::app::window {
 
 namespace native {
@@ -24,7 +26,11 @@ bool ww_start_detached_copy(const std::string& file, const std::string& board) {
 
 using namespace native;
 
-bool available() { return true; }
+// The window uses functions of Windows 10; before it, CodeBreaker is its command line.
+bool available() {
+    static const bool there = cb::win::find_function(L"user32.dll", "GetDpiForWindow") != nullptr;
+    return there;
+}
 
 // What `codebreaker app` says for --help (on stdout, exit 0) and for a mistake in its command line (on stderr, exit 2).
 constexpr const char* kWwAppUsage = "usage: codebreaker app [FILE] [--screenshot OUT.png [--state welcome|idle|working|done|unsupported|failed|language|translating|tools|settings|advanced|recent|batch|preview|dragout|functions|check|compare|palette|board|board-expanded|board-flow|board-trace|board-library|board-library-hover|board-library-function|board-filter|board-inspect|board-hover|board-orphans|board-history|board-leaders|board-leaders-compare|board-leaders-bytes|board-leaders-search|board-compare|board-c-identical|board-c-near|board-c-nocompile|board-c-unscored|board-deck|board-empty|board-scanning] [--board FOLDER] [--theme light|dark] [--size WxH] [--scale N]] [--board IMAGE] [--board-scan IMAGE [--board-out FOLDER]] [--board-trace TRACE --board-trace-disk IMAGE --board-out FOLDER]\n";

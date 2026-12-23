@@ -24,6 +24,9 @@
 #ifdef _WIN32
 #include <io.h>
 #include <share.h>
+#ifdef _MSC_VER
+#pragma warning(disable : 4996)   // (_wsopen, _wfsopen: Windows XP's C runtime has none of the _s functions MSVC wants in their place)
+#endif
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #else
@@ -277,7 +280,8 @@ static int64_t sys_tell(int fd) { return _telli64(fd); }
 static int sys_truncate(int fd, int64_t size) { return _chsize_s(fd, size); }   // (0, or the error)
 static void sys_close(int fd) { _close(fd); }
 static int sys_open(const std::wstring &p, int flags, int &fd) {   // (0, or the error)
-    return _wsopen_s(&fd, p.c_str(), flags | _O_BINARY | _O_NOINHERIT, _SH_DENYNO, _S_IREAD | _S_IWRITE);
+    fd = _wsopen(p.c_str(), flags | _O_BINARY | _O_NOINHERIT, _SH_DENYNO, _S_IREAD | _S_IWRITE);
+    return fd < 0 ? errno : 0;
 }
 #else
 static PyErr last_error(const std::wstring &filename) { return errno_error(errno, filename); }

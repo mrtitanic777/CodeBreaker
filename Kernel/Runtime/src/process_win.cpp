@@ -5,6 +5,9 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <limits>
+#include <mutex>
+#include <type_traits>
 #include <format>
 #include <thread>
 
@@ -192,7 +195,7 @@ Handle make_job(const ProcessSpec& spec) {
     if (!job.valid()) throw ToolError("<job>", 0, win::error_message(GetLastError()), "cannot create job object");
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
     limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-    if (spec.memory_limit != 0) {
+    if (spec.memory_limit != 0 && spec.memory_limit <= std::numeric_limits<SIZE_T>::max()) {   // (a 32-bit program cannot ask for 4 GB or more, which no program it starts on 32-bit Windows reaches)
         limits.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_JOB_MEMORY;
         limits.JobMemoryLimit = static_cast<SIZE_T>(spec.memory_limit);
     }
@@ -215,10 +218,23 @@ struct Process::Impl {
 
 namespace {
 
+// The calls that name the handles a child inherits (Windows Vista and later).
+struct AttributeCalls {
+    decltype(&InitializeProcThreadAttributeList) initialize = win::find_function<std::remove_pointer_t<decltype(&InitializeProcThreadAttributeList)>>(L"kernel32.dll", "InitializeProcThreadAttributeList");
+    decltype(&UpdateProcThreadAttribute) update = win::find_function<std::remove_pointer_t<decltype(&UpdateProcThreadAttribute)>>(L"kernel32.dll", "UpdateProcThreadAttribute");
+    decltype(&DeleteProcThreadAttributeList) remove = win::find_function<std::remove_pointer_t<decltype(&DeleteProcThreadAttributeList)>>(L"kernel32.dll", "DeleteProcThreadAttributeList");
+    bool available() const { return initialize != nullptr && update != nullptr && remove != nullptr; }
+};
+
 // Start the child. `stdin_pipe`: give it a pipe on stdin (streaming) rather than NUL. `detached`: no job (it outlives us),
 // a process group of its own.
 std::unique_ptr<Process::Impl> launch(const ProcessSpec& spec, bool stdin_pipe, bool detached = false) {
     if (spec.argv.empty()) throw UsageError("process: empty argv");
+    // Windows XP cannot say which handles a child inherits: it gets every inheritable one, so children are started one at a time.
+    static const AttributeCalls attributes;
+    static std::mutex one_at_a_time;
+    std::unique_lock<std::mutex> alone(one_at_a_time, std::defer_lock);
+    if (!attributes.available()) alone.lock();
     auto impl = std::make_unique<Process::Impl>();
     impl->tool = spec.argv[0];
 
@@ -267,20 +283,22 @@ std::unique_ptr<Process::Impl> launch(const ProcessSpec& spec, bool stdin_pipe, 
     if (err_handle != child_out.get()) inherit.push_back(err_handle);
 
     SIZE_T attr_size = 0;
-    InitializeProcThreadAttributeList(nullptr, 1, 0, &attr_size);
+    if (attributes.available()) attributes.initialize(nullptr, 1, 0, &attr_size);
     std::vector<char> attr_storage(attr_size);
-    auto* attrs = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attr_storage.data());
-    if (!InitializeProcThreadAttributeList(attrs, 1, 0, &attr_size)) cannot_start(impl->tool, GetLastError());
+    auto* attrs = attributes.available() ? reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attr_storage.data()) : nullptr;
+    if (attrs != nullptr && !attributes.initialize(attrs, 1, 0, &attr_size)) cannot_start(impl->tool, GetLastError());
     struct AttrGuard {
         LPPROC_THREAD_ATTRIBUTE_LIST a;
-        ~AttrGuard() { DeleteProcThreadAttributeList(a); }
+        ~AttrGuard() {
+            if (a != nullptr) attributes.remove(a);
+        }
     } attr_guard{attrs};
-    if (!UpdateProcThreadAttribute(attrs, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherit.data(),
-                                   inherit.size() * sizeof(HANDLE), nullptr, nullptr))
+    if (attrs != nullptr && !attributes.update(attrs, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherit.data(),
+                                               inherit.size() * sizeof(HANDLE), nullptr, nullptr))
         cannot_start(impl->tool, GetLastError());
 
     STARTUPINFOEXW si{};
-    si.StartupInfo.cb = sizeof(si);
+    si.StartupInfo.cb = attrs != nullptr ? sizeof(si) : sizeof(si.StartupInfo);
     si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
     si.StartupInfo.hStdInput = child_in.get();
     si.StartupInfo.hStdOutput = child_out.get();
@@ -294,7 +312,7 @@ std::unique_ptr<Process::Impl> launch(const ProcessSpec& spec, bool stdin_pipe, 
     cmdline.push_back(L'\0');
     const std::wstring block = env_block(env);
 
-    DWORD flags = CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT;
+    DWORD flags = CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | (attrs != nullptr ? EXTENDED_STARTUPINFO_PRESENT : 0);
     if (spec.priority == Priority::BelowNormal) flags |= BELOW_NORMAL_PRIORITY_CLASS;
     if (spec.out.mode != Capture::Inherit) flags |= CREATE_NO_WINDOW;
 

@@ -15,8 +15,25 @@ namespace cb::crypto {
 
 void random_bytes(ByteSpan out) {
     if (out.empty()) return;
+#ifndef _WIN64   // (Windows XP has no CNG: its own generator, which every later Windows keeps)
+    static const auto generate = reinterpret_cast<BOOLEAN(WINAPI*)(PVOID, ULONG)>(reinterpret_cast<void*>(GetProcAddress(LoadLibraryW(L"advapi32.dll"), "SystemFunction036")));   // (RtlGenRandom)
+    if (generate == nullptr || !generate(out.data(), static_cast<ULONG>(out.size()))) throw InternalError("Windows gave no random bytes");
+    return;
+#endif
     if (BCryptGenRandom(nullptr, out.data(), static_cast<ULONG>(out.size()), BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0) throw InternalError("CNG: no random bytes");
 }
+
+namespace {
+
+// CNG came with Windows Vista. The 32-bit program loads it at its first use, so XP is told here, before one.
+void need_cng() {
+#ifndef _WIN64
+    static const bool there = LoadLibraryW(L"bcrypt.dll") != nullptr;
+    if (!there) throw UsageError("AES, DES and RSA need Windows Vista or later");
+#endif
+}
+
+}  // namespace
 
 // ---- block ciphers -----------------------------------------------------------------------------------------------
 
@@ -39,6 +56,7 @@ Cipher::Cipher(Algorithm algorithm, ByteView key, bool cbc) : impl_(std::make_un
         case Algorithm::Des3: name = BCRYPT_3DES_ALGORITHM; break;
     }
     impl_->cbc = cbc;
+    need_cng();
     if (BCryptOpenAlgorithmProvider(&impl_->alg, name, nullptr, 0) != 0) throw InternalError("CNG: no such cipher");
     const wchar_t* chain = cbc ? BCRYPT_CHAIN_MODE_CBC : BCRYPT_CHAIN_MODE_ECB;
     if (BCryptSetProperty(impl_->alg, BCRYPT_CHAINING_MODE, reinterpret_cast<PUCHAR>(const_cast<wchar_t*>(chain)), static_cast<ULONG>((wcslen(chain) + 1) * sizeof(wchar_t)), 0) != 0)
@@ -70,6 +88,7 @@ namespace {
 struct Provider {
     BCRYPT_ALG_HANDLE h = nullptr;
     Provider() {
+        need_cng();
         if (BCryptOpenAlgorithmProvider(&h, BCRYPT_RSA_ALGORITHM, nullptr, 0) != 0) throw InternalError("CNG: no RSA provider");
     }
     ~Provider() { BCryptCloseAlgorithmProvider(h, 0); }

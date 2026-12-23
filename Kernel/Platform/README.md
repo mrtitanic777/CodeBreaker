@@ -15,13 +15,14 @@ It also owns the two headers every layer shares:
 
 | Export | Does |
 |---|---|
-| `CbPlatform_GetInfo` | operating system name, pointer width, processor count |
+| `CbPlatform_GetInfo` | the operating system and its version, 32 or 64 bits, the processor, memory |
 | `CbPlatform_GetStatusName` | the name of a status code (`CB_STATUS_NOT_FOUND`) |
 | `CbPlatform_QuerySystemTime` | now, in 100 ns units since 1601-01-01 UTC |
 | `CbPlatform_QueryMonotonicTime` | a clock that never goes back, in 100 ns units |
 | `CbPlatform_DebugPrint` | a line to the debugger and standard error |
 | `CbPlatform_OpenFile`, `GetFileSize`, `ReadFile`, `CloseFile` | read a file by UTF-8 path, at any offset |
 | `CbPlatform_LoadModule`, `GetModuleSymbol`, `UnloadModule` | load a DLL and find its exports (drivers) |
+| `CbPlatform_RunProgram` | run another program on this console, or detached |
 | `CbPlatform_GetProgramFolder`, `FindFiles` | where the program is, and the files in a folder (finding drivers) |
 
 The ordinals are in `component.json`.

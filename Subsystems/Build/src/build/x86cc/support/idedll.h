@@ -33,6 +33,7 @@
 #ifndef IDEDLL_H_INCLUDED
 #define IDEDLL_H_INCLUDED
 
+#include <stdint.h>
 #include <stdlib.h>
 #include <sys/stat.h>
 
@@ -210,8 +211,8 @@ typedef unsigned        IDEInfoType;
 // character values passed in the code parameter of IDEJavaSrcDepFile
 // callback function
 
-typedef unsigned __int64 IDEGetInfoWParam;
-typedef unsigned __int64 IDEGetInfoLParam;
+typedef uintptr_t       IDEGetInfoWParam;
+typedef uintptr_t       IDEGetInfoLParam;
 
 typedef IDEBool IDEAPI (*IDERunBatchFn)( IDECBHdl hdl, const char *cmdline,
                                 BatchFilter cb, void *cookie );

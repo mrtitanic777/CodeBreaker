@@ -26,10 +26,8 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
-#ifdef _MSC_VER
-#include <intrin.h>
-#endif
 
+#include "core/wide_multiply.hpp"
 #include "emulate/tracer/cbtrace.h"
 #include "emulate/tracer/shadow.hpp"
 
@@ -100,13 +98,7 @@ struct U128 {
 
 static U128 mul128(const U128 &a, const U128 &b) {
     uint64_t h;
-#ifdef _MSC_VER
-    uint64_t l = _umul128(a.lo, b.lo, &h);
-#else
-    unsigned __int128 p = (unsigned __int128)a.lo * b.lo;
-    uint64_t l = uint64_t(p);
-    h = uint64_t(p >> 64);
-#endif
+    uint64_t l = cb::multiply_64x64(a.lo, b.lo, &h);
     h += a.lo * b.hi + a.hi * b.lo;
     return U128(l, h);
 }

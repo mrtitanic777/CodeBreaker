@@ -26,6 +26,17 @@ void TestInformation() {
     EXPECT(info.pointerBits == sizeof(void*) * 8);
     EXPECT(info.processorCount >= 1);
     EXPECT(std::strlen(info.operatingSystem) > 0);
+    EXPECT(info.nativeBits >= info.pointerBits);
+    EXPECT(info.memoryBytes > (1u << 24));
+#if defined(_WIN32)
+    EXPECT(info.systemMajor >= 5 && info.systemBuild >= 2600);
+    EXPECT(std::strlen(info.processor) > 0);
+#endif
+    // a caller built before the newer fields: only its own are written
+    CbPlatformInfo older{};
+    older.size = CB_PLATFORM_INFO_SIZE_1;
+    EXPECT(CbPlatform_GetInfo(&older) == CB_STATUS_SUCCESS);
+    EXPECT(older.processorCount >= 1 && older.nativeBits == 0 && older.memoryBytes == 0);
     EXPECT(std::strcmp(CbPlatform_GetStatusName(CB_STATUS_OBJECT_NAME_NOT_FOUND), "CB_STATUS_OBJECT_NAME_NOT_FOUND") == 0);
     EXPECT(std::strcmp(CbPlatform_GetStatusName(0x12345), "CB_STATUS_UNKNOWN") == 0);
     CbPlatform_DebugPrint("PlatformTest: CbPlatform_DebugPrint");
@@ -84,7 +95,19 @@ void TestFolders() {
     EXPECT(std::strcmp(name, "PlatformTest.cpp") == 0);
     EXPECT(CbPlatform_FindFiles(tests.c_str(), "*.cpp", 1, name, sizeof name, &required) == CB_STATUS_NO_MORE_ENTRIES);
 }
+
+void TestProgram() {
+    uint32_t code = 0;
+    EXPECT(CbPlatform_RunProgram("cmd.exe", "/c exit 7", 0, &code) == CB_STATUS_SUCCESS && code == 7);
+    EXPECT(CbPlatform_RunProgram("CbNoSuchProgram.exe", nullptr, 0, &code) == CB_STATUS_FILE_NOT_FOUND);
+    EXPECT(CbPlatform_RunProgram(nullptr, nullptr, 0, &code) == CB_STATUS_INVALID_PARAMETER);
+}
 #else
+void TestProgram() {
+    uint32_t code = 0;
+    EXPECT(CbPlatform_RunProgram("x", nullptr, 0, &code) == CB_STATUS_NOT_IMPLEMENTED);
+}
+
 void TestFile() {
     CbPlatformFileHandle file = nullptr;
     uint64_t size = 0;
@@ -119,6 +142,7 @@ int main() {
     TestFile();
     TestModule();
     TestFolders();
+    TestProgram();
     if (failures != 0) {
         std::fprintf(stderr, "%d checks failed\n", failures);
         return 1;

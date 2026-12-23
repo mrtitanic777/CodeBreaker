@@ -75,10 +75,10 @@ int Reader::read_head(Request& req) {
 int Reader::read_body(Request& req) {
     std::size_t want = 0;
     if (const auto it = req.headers.find("content-length"); it != req.headers.end()) {
-        const std::optional<std::size_t> n = text::parse_int<std::size_t>(it->second);
+        const std::optional<std::uint64_t> n = text::parse_int<std::uint64_t>(it->second);
         if (!n) return 400;
         if (*n > kMaxBody) return 413;   // (before a byte of the body is kept)
-        want = *n;
+        want = static_cast<std::size_t>(*n);
     }
     const std::size_t start = head_end_ + 4;
     while (buffer_.size() < start + want)

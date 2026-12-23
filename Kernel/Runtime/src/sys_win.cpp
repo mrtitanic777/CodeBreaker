@@ -7,6 +7,9 @@
 #include <fcntl.h>
 #include <io.h>
 #include <share.h>
+#ifdef _MSC_VER
+#pragma warning(disable : 4996)   // (_wsopen, _wfsopen: Windows XP's C runtime has none of the _s functions MSVC wants in their place)
+#endif
 #include <sys/stat.h>
 
 #include <algorithm>
@@ -63,8 +66,8 @@ struct StreamRedirect::Impl {
 StreamRedirect::StreamRedirect(Stream which, const std::filesystem::path& path) : impl_(std::make_unique<Impl>()) {
     impl_->fd = which == Stream::In ? 0 : which == Stream::Out ? 1 : 2;
     impl_->stream = which == Stream::In ? stdin : which == Stream::Out ? stdout : stderr;
-    int file = -1;
-    if (_wsopen_s(&file, path.c_str(), _O_RDWR | _O_BINARY | _O_CREAT | _O_TRUNC, _SH_DENYNO, _S_IREAD | _S_IWRITE) != 0) return;
+    const int file = _wsopen(path.c_str(), _O_RDWR | _O_BINARY | _O_CREAT | _O_TRUNC, _SH_DENYNO, _S_IREAD | _S_IWRITE);
+    if (file < 0) return;
     std::fflush(impl_->stream);
     impl_->saved = _dup(impl_->fd);
     _dup2(file, impl_->fd);
@@ -104,7 +107,14 @@ bool limit_cores(int cores) {
 
 std::optional<double> total_memory_gb() {
     ULONGLONG kilobytes = 0;
-    if (!GetPhysicallyInstalledSystemMemory(&kilobytes)) return std::nullopt;
+    // (Windows XP does not say what is installed, only what it uses)
+    static auto* const installed = win::find_function<BOOL WINAPI(ULONGLONG*)>(L"kernel32.dll", "GetPhysicallyInstalledSystemMemory");
+    if (installed == nullptr || !installed(&kilobytes)) {
+        MEMORYSTATUSEX memory{};
+        memory.dwLength = sizeof memory;
+        if (!GlobalMemoryStatusEx(&memory)) return std::nullopt;
+        kilobytes = memory.ullTotalPhys / 1024;
+    }
     return static_cast<double>(kilobytes) / (1024.0 * 1024.0);
 }
 
@@ -190,8 +200,14 @@ void PrivateStdout::write(std::string_view bytes) const { _write(file_, bytes.da
 
 std::string ui_language() {
     wchar_t name[LOCALE_NAME_MAX_LENGTH] = {};
-    if (LCIDToLocaleName(MAKELCID(GetUserDefaultUILanguage(), SORT_DEFAULT), name, LOCALE_NAME_MAX_LENGTH, 0) <= 0) return {};
-    return win::from_wide(name);
+    const LCID locale = MAKELCID(GetUserDefaultUILanguage(), SORT_DEFAULT);
+    static auto* const locale_name = win::find_function<int WINAPI(LCID, LPWSTR, int, DWORD)>(L"kernel32.dll", "LCIDToLocaleName");
+    if (locale_name != nullptr) return locale_name(locale, name, LOCALE_NAME_MAX_LENGTH, 0) > 0 ? win::from_wide(name) : std::string();
+    // (Windows XP: the name is made from its two halves)
+    wchar_t country[LOCALE_NAME_MAX_LENGTH] = {};
+    if (GetLocaleInfoW(locale, LOCALE_SISO639LANGNAME, name, LOCALE_NAME_MAX_LENGTH) <= 0) return {};
+    if (GetLocaleInfoW(locale, LOCALE_SISO3166CTRYNAME, country, LOCALE_NAME_MAX_LENGTH) <= 0) return win::from_wide(name);
+    return win::from_wide(name) + "-" + win::from_wide(country);
 }
 
 OsVersion os_version() {
@@ -220,8 +236,7 @@ OsVersion os_version() {
 }
 
 std::FILE* create_file(const std::filesystem::path& file) {
-    std::FILE* f = nullptr;
-    return _wfopen_s(&f, file.c_str(), L"wb") == 0 ? f : nullptr;
+    return _wfsopen(file.c_str(), L"wb", _SH_DENYRW);   // (shared with no one, as _wfopen_s opens it)
 }
 
 namespace {

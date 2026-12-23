@@ -24,7 +24,8 @@ namespace small_blocks {
 
 constexpr std::size_t kLargest = 1024, kStep = 16, kClasses = kLargest / kStep + 1;
 constexpr std::size_t kPage = std::size_t{1} << 16, kSpan = 16 * kPage;       // (a thread takes 1 MB of pages at a time)
-constexpr std::size_t kRange = std::size_t{1} << 36;                          // 64 GB of addresses, taken from the system as used
+// 64 GB of addresses, taken from the system as used; a 32-bit program has 2 to 4 in all, and gives a quarter of one to these
+constexpr std::size_t kRange = std::size_t{1} << (sizeof(void*) == 8 ? 36 : 28);
 
 inline char* range = nullptr;                      // null: no such range could be had (or it is not yet asked for)
 inline std::atomic<std::size_t> range_used{0};

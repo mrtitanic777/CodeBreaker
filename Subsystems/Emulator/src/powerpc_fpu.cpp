@@ -12,6 +12,8 @@
 #include <cstdint>
 #include <cstring>
 
+#include "core/wide_multiply.hpp"
+
 namespace cb::emulate::powerpc::fpu {
 
 namespace {
@@ -73,15 +75,9 @@ bool any_below(U128 a, unsigned k) {   // a bit of 0..k-1 is set
 }
 
 U128 multiply(std::uint64_t a, std::uint64_t b) {
-#if defined(__SIZEOF_INT128__)
-    const unsigned __int128 p = static_cast<unsigned __int128>(a) * b;
-    return {static_cast<std::uint64_t>(p >> 64), static_cast<std::uint64_t>(p)};
-#else
-    const std::uint64_t a0 = a & 0xFFFFFFFFull, a1 = a >> 32, b0 = b & 0xFFFFFFFFull, b1 = b >> 32;
-    const std::uint64_t p00 = a0 * b0, p01 = a0 * b1, p10 = a1 * b0, p11 = a1 * b1;
-    const std::uint64_t mid = (p00 >> 32) + (p01 & 0xFFFFFFFFull) + (p10 & 0xFFFFFFFFull);
-    return {p11 + (p01 >> 32) + (p10 >> 32) + (mid >> 32), (mid << 32) | (p00 & 0xFFFFFFFFull)};
-#endif
+    U128 product{};
+    product.lo = multiply_64x64(a, b, &product.hi);
+    return product;
 }
 
 // ---- numbers -----------------------------------------------------------------------------------------------------------------------------------------------------------

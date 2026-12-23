@@ -1,12 +1,10 @@
 #include "translate/frontends/python/wide.hpp"
 
-#if defined(_MSC_VER)
-#include <intrin.h>
-#endif
-
 #include <algorithm>
 #include <bit>
 #include <limits>
+
+#include "core/wide_multiply.hpp"
 
 namespace cb::translate::frontends::python {
 
@@ -14,17 +12,6 @@ namespace {
 
 using Mag = std::array<std::uint64_t, 4>;
 constexpr std::uint64_t kAllOnes = std::numeric_limits<std::uint64_t>::max();
-
-// The full 128-bit product of two 64-bit words: the low word returned, the high word through `high`.
-std::uint64_t mul_64x64(std::uint64_t a, std::uint64_t b, std::uint64_t* high) {
-#if defined(_MSC_VER)
-    return _umul128(a, b, high);
-#else
-    const unsigned __int128 product = static_cast<unsigned __int128>(a) * b;
-    *high = static_cast<std::uint64_t>(product >> 64);
-    return static_cast<std::uint64_t>(product);
-#endif
-}
 
 // a + b + carry_in into `out`, returning the carry out (0 or 1).
 unsigned char add_carry(unsigned char carry_in, std::uint64_t a, std::uint64_t b, std::uint64_t* out) {
@@ -80,7 +67,7 @@ Mag mul_mag(const Mag& a, const Mag& b, bool& overflow) {
         std::uint64_t carry = 0;
         for (int j = 0; j < 4; ++j) {
             std::uint64_t high = 0;
-            const std::uint64_t low = mul_64x64(a[i], b[j], &high);
+            const std::uint64_t low = multiply_64x64(a[i], b[j], &high);
             std::uint64_t sum = 0;
             const unsigned char c1 = add_carry(0, r[i + j], low, &sum);
             std::uint64_t with_carry = 0;

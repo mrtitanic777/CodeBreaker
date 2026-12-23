@@ -8,6 +8,7 @@
 #include <mutex>
 
 #ifdef _WIN32
+#define _WINSOCK_DEPRECATED_NO_WARNINGS   // (inet_addr: make_address)
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #else
@@ -39,8 +40,15 @@ void start_sockets() {
 }
 void close_handle(Handle h) { closesocket(h); }
 int poll_one(Handle h, short events, int ms) {
-    WSAPOLLFD p{h, events, 0};
-    return WSAPoll(&p, 1, ms);
+    // (Windows XP has no WSAPoll; select waits for one socket as well)
+    fd_set wanted, failed;
+    FD_ZERO(&wanted);
+    FD_ZERO(&failed);
+    FD_SET(h, &wanted);
+    FD_SET(h, &failed);
+    timeval tv{ms / 1000, (ms % 1000) * 1000};
+    const bool reading = (events & (POLLRDNORM | POLLRDBAND)) != 0;
+    return ::select(0, reading ? &wanted : nullptr, reading ? nullptr : &wanted, &failed, ms < 0 ? nullptr : &tv);
 }
 // Wait for a connect to finish, one way or the other (WSAPoll does not report a refused connection until its time is out
 // on older Windows; select's except set does): >0 finished (SO_ERROR says how), 0 time ran out.
@@ -120,7 +128,12 @@ bool make_address(const std::string& host, std::uint16_t port, sockaddr_in& out)
     out.sin_family = AF_INET;
     out.sin_port = htons(port);
     const std::string name = host == "localhost" || host.empty() ? "127.0.0.1" : host;
+#ifdef _WIN32   // (Windows XP has no inet_pton; inet_addr also takes shorter forms, which are refused here)
+    out.sin_addr.s_addr = inet_addr(name.c_str());
+    return std::count(name.begin(), name.end(), '.') == 3 && (out.sin_addr.s_addr != INADDR_NONE || name == "255.255.255.255");
+#else
     return inet_pton(AF_INET, name.c_str(), &out.sin_addr) == 1;
+#endif
 }
 
 }  // namespace

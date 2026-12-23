@@ -5,16 +5,27 @@
 
 #include "CbPlatform.h"
 
+#include <algorithm>
 #include <cstdio>
+#include <cstring>
 
 extern "C" CbStatus CB_CALL CbPlatform_GetInfo(CbPlatformInfo* info) {
-    if (info == nullptr || info->size < sizeof(CbPlatformInfo)) {
+    if (info == nullptr || info->size < CB_PLATFORM_INFO_SIZE_1) {
         return CB_STATUS_INVALID_PARAMETER;
     }
     long processors = sysconf(_SC_NPROCESSORS_ONLN);
-    info->pointerBits = static_cast<uint32_t>(sizeof(void*) * 8);
-    info->processorCount = processors > 0 ? static_cast<uint32_t>(processors) : 1;
-    std::snprintf(info->operatingSystem, sizeof info->operatingSystem, "%s", "POSIX");
+    CbPlatformInfo filled{};
+    filled.size = info->size;
+    filled.pointerBits = static_cast<uint32_t>(sizeof(void*) * 8);
+    filled.processorCount = processors > 0 ? static_cast<uint32_t>(processors) : 1;
+    std::snprintf(filled.operatingSystem, sizeof filled.operatingSystem, "%s", "POSIX");
+    filled.nativeBits = filled.pointerBits;
+    const long pages = sysconf(_SC_PHYS_PAGES);
+    const long pageBytes = sysconf(_SC_PAGESIZE);
+    if (pages > 0 && pageBytes > 0) {
+        filled.memoryBytes = static_cast<uint64_t>(pages) * static_cast<uint64_t>(pageBytes);
+    }
+    std::memcpy(info, &filled, std::min<std::size_t>(info->size, sizeof filled));
     return CB_STATUS_SUCCESS;
 }
 
@@ -72,5 +83,9 @@ extern "C" CbStatus CB_CALL CbPlatform_GetProgramFolder(char*, size_t, size_t*) 
 }
 
 extern "C" CbStatus CB_CALL CbPlatform_FindFiles(const char*, const char*, uint32_t, char*, size_t, size_t*) {
+    return CB_STATUS_NOT_IMPLEMENTED;
+}
+
+extern "C" CbStatus CB_CALL CbPlatform_RunProgram(const char*, const char*, uint32_t, uint32_t*) {
     return CB_STATUS_NOT_IMPLEMENTED;
 }

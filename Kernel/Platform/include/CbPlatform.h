@@ -9,10 +9,20 @@ CB_EXTERN_C_BEGIN
 
 typedef struct CbPlatformInfo {
     uint32_t size;            /* the caller sets sizeof(CbPlatformInfo): newer fields are added at the end */
-    uint32_t pointerBits;     /* 32 or 64 */
+    uint32_t pointerBits;     /* this program's: 32 or 64 */
     uint32_t processorCount;
     char operatingSystem[32]; /* "Windows", "Linux", ... */
+    uint32_t nativeBits;      /* the operating system's own: 64 for a 32-bit program on 64-bit Windows */
+    uint32_t systemMajor;     /* the operating system's real version: 5.1.2600 is Windows XP, 10.0.22000 Windows 11 */
+    uint32_t systemMinor;
+    uint32_t systemBuild;
+    uint32_t ownsConsole;     /* 1 when this program is the only one on its console: it was started by a double click */
+    uint64_t memoryBytes;     /* the computer's memory */
+    char processor[16];       /* the computer's, not the program's: "x86", "x64", "arm64" */
 } CbPlatformInfo;
+
+/* The size of CbPlatformInfo before nativeBits: the least a caller may pass. */
+#define CB_PLATFORM_INFO_SIZE_1 44u
 
 /* Opaque handles to an open file and a loaded module; Platform owns what they point to. */
 typedef struct CbPlatformFile* CbPlatformFileHandle;
@@ -53,6 +63,14 @@ CB_API CbStatus CB_CALL CbPlatform_GetProgramFolder(char* path, size_t capacity,
    CB_STATUS_NO_MORE_ENTRIES past the last; `required` as above. */
 CB_API CbStatus CB_CALL CbPlatform_FindFiles(const char* folder, const char* pattern, uint32_t index, char* name,
                                              size_t capacity, size_t* required);
+
+#define CB_RUN_OWN_ARGUMENTS 1u /* after `arguments`, the arguments this program was given, exactly as they were typed */
+#define CB_RUN_DETACHED 2u      /* without a console and without waiting; `exitCode` is not written */
+
+/* Runs a program (a UTF-8 path, or a name the system finds) on this program's console and waits for it. `arguments` is
+   command-line text, or null. */
+CB_API CbStatus CB_CALL CbPlatform_RunProgram(const char* program, const char* arguments, uint32_t flags,
+                                              uint32_t* exitCode);
 
 CB_EXTERN_C_END
 

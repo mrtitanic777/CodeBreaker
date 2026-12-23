@@ -43,6 +43,11 @@ std::string error_message(std::uint32_t code) {
 
 std::uint32_t last_error() { return GetLastError(); }
 
+void* find_function(const wchar_t* module, const char* name) {
+    const HMODULE loaded = GetModuleHandleW(module);
+    return loaded == nullptr ? nullptr : reinterpret_cast<void*>(GetProcAddress(loaded, name));
+}
+
 void use_utf8_console() {
     SetConsoleOutputCP(CP_UTF8);
     SetConsoleCP(CP_UTF8);
