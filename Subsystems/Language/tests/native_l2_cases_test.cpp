@@ -627,6 +627,35 @@ CB_TEST("translate.native_l2.c_backend.the_upper_half_of_a_byte_in_ax_is_not_the
     if (alone.find("CONCAT11") != std::string::npos) cb::testing::record_failure(__FILE__, __LINE__, alone);
 });
 
+// ((a || b) && c) as the right half of a condition: its brackets stay, or && takes b (SYSDETMG's DMSREGHW refused every device given no key).
+CB_TEST("translate.native_l2.c_backend.an_or_before_an_and_keeps_its_brackets", [] {
+    const auto found = l2cases_recorded().find("c_backend/moved_far_addresses");
+    CB_CHECK(found != l2cases_recorded().end() && !found->second.empty());
+    if (found == l2cases_recorded().end() || found->second.empty()) return;
+    const cb::Json word = {{"kind", "u16"}}, truth = {{"kind", "bool"}};
+    const auto name = [&](const char* n) { return cb::Json{{"node", "Name"}, {"type", word}, {"sym", {{"kind", "local"}, {"name", n}}}}; };
+    const auto two = [&](const char* op, cb::Json l, cb::Json r) {
+        return cb::Json{{"node", "Binary"}, {"op", op}, {"type", truth}, {"left", std::move(l)}, {"right", std::move(r)}};
+    };
+    const auto in = [](cb::Json x) { return cb::Json{{"node", "Paren"}, {"x", std::move(x)}}; };
+    const auto written = [&](const char* inner, const char* join) {
+        const cb::Json pair = two(inner, name("wa"), name("wb"));
+        const cb::Json test = two("||", in(name("wd")), in(two(join, in(pair), in(name("wc")))));
+        cb::Json args = cb::json::parse(found->second[0].args);
+        cb::Json body = cb::Json::array();
+        for (const char* n : {"wa", "wb", "wc", "wd"}) body.push_back({{"node", "Local"}, {"sym", {{"kind", "local"}, {"name", n}}}, {"type", word}});
+        body.push_back({{"node", "If"}, {"cond", test}, {"then", cb::Json::array({{{"node", "Return"}}})}});
+        args[0]["$v"]["body"] = body;
+        const auto [status, text] = cb::translate::ctree::call(found->second[0].fn, args.dump());
+        CB_CHECK_EQ(status, 0);
+        return status != 0 ? std::string() : cb::json::parse(text)["$t"][0].get<std::string>();
+    };
+    const std::string mixed = written("||", "&&");
+    CB_CHECK(mixed.find("((wa || wb) && (wc))") != std::string::npos);
+    if (mixed.find("((wa || wb) && (wc))") == std::string::npos) cb::testing::record_failure(__FILE__, __LINE__, mixed);
+    CB_CHECK(written("&&", "||").find("(wa && wb || (wc))") != std::string::npos);   // (&& binds first there: as before)
+});
+
 // A byte argument pushed in a word whose upper half a call left (mov al, x / push ax after one) is the byte; where that half is read elsewhere it stays.
 CB_TEST("translate.native_l2.c_backend.a_byte_argument_is_not_given_what_a_call_left_in_ah", [] {
     const auto found = l2cases_recorded().find("c_backend/moved_far_addresses");

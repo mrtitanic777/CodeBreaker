@@ -668,12 +668,38 @@ void listed(const X& e, std::vector<X>& out) {
     out.push_back(e);
 }
 
+// A condition's expressions with commas between them and no brackets around them. before_and: `&&` follows, which takes an `||` in the last one apart
+// unless that has brackets: `((a5 != 0 || a4 != 0 && (a3 == 0 && a2 == 0)))` was SYSDETMG's DMSREGHW, which refused every device with no key.
+void items(Em* em, const X& e, bool before_and) {
+    std::vector<X> all;
+    listed(e, all);
+    for (size_t i = 0; i < all.size(); i++) {
+        if (i) {
+            em->print(",");
+            em->spaces(1);
+        }
+        em->open_group();
+        if (i == all.size() - 1) {
+            const bool brackets = before_and && all[i].get("node") == "Binary" && all[i].get("op") == "||";
+            em->open_group();
+            if (brackets) em->open_paren("(");
+            put(em, all[i]);
+            if (brackets) em->close_paren(")");
+            em->close_group();
+        } else
+            put(em, all[i]);
+        em->close_group();
+    }
+}
+
 }  // namespace
 
 void cond(Em* em, const X& e, bool comma) {
     if (joined(e)) {
         em->open_paren("(");
-        cond(em, at(at(e, "left"), "x"), comma);
+        const X left = at(at(e, "left"), "x");
+        if (comma && !joined(left)) items(em, left, at(e, "op") == "&&");
+        else cond(em, left, comma);
         em->spaces(1);
         em->print(at(e, "op").str());
         em->spaces(1);
@@ -689,22 +715,7 @@ void cond(Em* em, const X& e, bool comma) {
         em->close_paren(")");
         return;
     }
-    std::vector<X> items;
-    listed(e, items);
-    for (size_t i = 0; i < items.size(); i++) {
-        if (i) {
-            em->print(",");
-            em->spaces(1);
-        }
-        em->open_group();
-        if (i == items.size() - 1) {
-            em->open_group();
-            put(em, items[i]);
-            em->close_group();
-        } else
-            put(em, items[i]);
-        em->close_group();
-    }
+    items(em, e, false);
 }
 
 std::string condition(const X& e, bool inner) {
