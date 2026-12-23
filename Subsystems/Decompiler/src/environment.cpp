@@ -42,7 +42,7 @@ std::string lower_ascii(std::string_view s) { return text::lower(s); }
 
 // The version of the reading of an export (api_arguments' arg_bytes, describe's returns and forwards): a table made by another reading
 // is not used again. Changed with any of them.
-constexpr std::string_view kReading = "api_arguments.arg_bytes/describe.returns/describe.forwards:typed-cpp-4";   // (2: a stub whose first move is a number under 10, written in decimal: Win95 USER.173)
+constexpr std::string_view kReading = "api_arguments.arg_bytes/describe.returns/describe.forwards:typed-cpp-5";   // (2: a stub whose first move is a number under 10, written in decimal: Win95 USER.173; 5: a stub that jumps to another segment: Win95 KEYBOARD.1)
 
 }  // namespace
 
@@ -170,6 +170,7 @@ std::optional<api::Win16Exports::Found> CorpusModules::find(std::string_view mod
     dsc::NeDescription own;
     for (const auto& [index, s] : ne->segments)
         if (!s.is_data() && s.file_offset != 0) own.segment_bytes[index] = code_of(s);
+    dsc::relocate_far_pointers(own, ne->module, entry->second.segment);
     const std::int64_t offset = entry->second.offset;
     api::ExportReturn how;
     if (const std::optional<std::int64_t> forwarded = dsc::forwards(own, entry->second.segment, offset, dsc::Distance::Far); forwarded && *forwarded >= 0)

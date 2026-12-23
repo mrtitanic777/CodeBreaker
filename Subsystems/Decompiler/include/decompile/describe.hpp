@@ -374,6 +374,10 @@ std::map<SegOff, Remover> callers_say(const NeDescription& d);
 // Bytes of arguments a thunk's caller has removed, for a thunk that puts more arguments under its return address and
 // jumps on; nullopt when it is not such a thunk.
 std::optional<std::int64_t> forwards(const NeDescription& d, std::int64_t seg, std::int64_t off, Distance kind);
+// For `forwards` on a module that is not described whole: segment `seg`'s bytes (`d.segment_bytes`) with the far pointers the loader fills in, as
+// `d.images` -- a thunk's far jump to another segment then goes where it goes (Win95 KEYBOARD's Inquire, `pop eax / pop ebx / push 1 / push ebx / push 0 /
+// push eax / jmp far`), and one to another module is told from it.
+void relocate_far_pointers(NeDescription& d, const formats::ne::Module& m, std::int64_t seg);
 // The bytes of arguments a function of Windows takes by its published prototype, for the few whose code does not show it to `returns` and `forwards`.
 std::optional<std::int64_t> published_arguments(std::string_view module, std::int64_t ordinal);
 // A near entry to a far function of its own segment (`lea bx, [x] / jmp h`, h: `pop ax / push cs / push ax / jmp bx`).

@@ -143,6 +143,7 @@ private:
                 const ByteView bytes = data.subspan(from, std::min<std::size_t>(g.length, data.size() - from));
                 own.segment_bytes[g.index] = Bytes(bytes.begin(), bytes.end());
             }
+            decompile::describe::relocate_far_pointers(own, ne, seg);
             const std::optional<std::int64_t> forwarded = decompile::describe::forwards(own, seg, off, decompile::describe::Distance::Far);
             // (memory past the file's bytes is zeros when loaded, and a linker leaves trailing zeros out of the file: Windows 1.01 GDI's
             // GetTextMetrics ends its segment with `retf 6` whose last byte, 00, is not in the file -- read short, it had no return)
@@ -258,8 +259,9 @@ struct ArgumentSizes::Impl {
             // not find -- every DISPLAY export of Windows 1.01, whose display drivers are CGA.DRV, EGAHIRES.DRV, ... -- is not kept as unknown)
             // (and "3": an export that takes its arguments off by hand or is a far jump to its body -- Windows 1.01 USER's IsWindow and
             // MessageBeep -- is read again, no longer as removing none; "4": a stub whose first move is a number under 10 -- Win95 USER.173;
-            // "5": a return address popped into one 32-bit register -- Win95 USER's IsWindow; "6": SetTimer, KillTimer and DestroyIcon as published)
-            const std::string scope = "6:" + corpus.current() + ":" + kit_lower(fs::to_text(corpus.root()));
+            // "5": a return address popped into one 32-bit register -- Win95 USER's IsWindow; "6": SetTimer, KillTimer and DestroyIcon as published;
+            // "7": a stub that jumps far to its body in another segment -- Win95 KEYBOARD.1, Inquire)
+            const std::string scope = "7:" + corpus.current() + ":" + kit_lower(fs::to_text(corpus.root()));
             memory16 = symbols::win16_memory(kb, scope);
         }
         return *memory16;

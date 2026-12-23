@@ -440,6 +440,21 @@ CB_TEST("decompile.describe.an_entry_that_pushes_words_of_its_own_under_its_retu
     CB_CHECK_EQ(dsc::forwards(window, 1, 0, dsc::Distance::Far).value_or(-1), 14);
 });
 
+// Win95 KEYBOARD's Inquire (2:03E4), `pop eax / pop ebx / push 1 / push ebx / push 0 / push eax / jmp far` to a body in segment 9 that ends `retf 8`: its
+// callers push a far pointer. The jump's target is the loader's to fill in; as the file has it, nothing was known, and USER's 3:0308 passed half the pointer.
+CB_TEST("decompile.describe.a_thunk_that_jumps_to_another_segment_takes_what_its_callers_push", [] {
+    const auto m = formats::ne::Module::open(data(describe_data("keyboard.drv")));
+    dsc::NeDescription d;
+    const ByteView file = m.data();
+    for (const formats::ne::Segment& s : m.segments()) {
+        const ByteView part = file.subspan(s.file_offset, s.length);
+        d.segment_bytes[s.index] = Bytes(part.begin(), part.end());
+    }
+    CB_CHECK(dsc::forwards(d, 2, 0x3E4, dsc::Distance::Far).value_or(-1) != 4);
+    dsc::relocate_far_pointers(d, m, 2);
+    CB_CHECK_EQ(dsc::forwards(d, 2, 0x3E4, dsc::Distance::Far).value_or(-1), 4);
+});
+
 // Of f(int a, char b, char far *p): b is read as a byte; one also read whole, or whose place is taken, is told whole.
 CB_TEST("decompile.describe.the_argument_words_read_as_bytes", [] {
     // enter 0, 0 / mov ax, [bp+6] / mov cl, [bp+8] / les bx, [bp+0Ah] / leave / retf

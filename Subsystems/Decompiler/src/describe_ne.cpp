@@ -88,6 +88,43 @@ std::map<std::string, std::string> import_names16(const formats::ne::Module& m, 
     return out;
 }
 
+void relocate_far_pointers(NeDescription& d, const formats::ne::Module& m, std::int64_t seg) {
+    const auto bytes = d.segment_bytes.find(seg);
+    if (bytes == d.segment_bytes.end()) return;
+    Bytes img = bytes->second;
+    const std::int64_t len = static_cast<std::int64_t>(img.size());
+    std::optional<std::map<std::uint32_t, Entry>> entries;
+    for (const Segment& s : m.segments()) {
+        if (s.index != seg) continue;
+        for (const formats::ne::Relocation& r : m.relocations(s)) {
+            if (r.source != 2 && r.source != 3) continue;   // (a segment alone, its offset in the file already; a whole far pointer)
+            const bool whole = r.source == 3;
+            Va tsel = kExternSelector, toff = 0;
+            if (const auto* in = std::get_if<formats::ne::InternalRef>(&r.target)) {
+                Va tseg = in->segment;
+                toff = in->entry;
+                if (in->segment == 0xFF) {   // by entry-table ordinal
+                    if (!entries) entries = entry_table(m);
+                    const auto e = entries->find(in->entry);
+                    if (e == entries->end()) continue;
+                    tseg = e->second.segment;
+                    toff = e->second.offset;
+                }
+                tsel = selector(tseg);
+            }
+            std::int64_t off = r.offset;
+            for (std::int64_t hops = 0; off != 0xFFFF && off + (whole ? 3 : 1) < len && hops < 0x10000; ++hops) {   // (one target's places are a chain)
+                const std::int64_t next = word_at(img, off);
+                if (whole) put16(img, off, (toff + (r.additive() ? next : 0)) & 0xFFFF);
+                put16(img, whole ? off + 2 : off, tsel);
+                if (r.additive()) break;
+                off = next;
+            }
+        }
+    }
+    d.images[seg] = std::move(img);
+}
+
 // Write the description (and the relocated image it points at).
 NeDescription describe16(const formats::ne::Module& m, const std::filesystem::path& outdir, Knowledge& knowledge, const Policy& policy) {
     const std::vector<Segment> segs = m.segments();
