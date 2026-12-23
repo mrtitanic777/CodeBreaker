@@ -1,5 +1,5 @@
 // cb-unity: alone
-// The portable implementation of cb::crypto::Hasher (MD5, SHA-1, SHA-256, SHA-512), used where the system has no hash API
+// The portable implementation of cb::crypto::Hasher (MD5, SHA-1, SHA-256, SHA-384, SHA-512), used where the system has no hash API
 // of its own to call: POSIX, and 32-bit Windows, which may be XP (64-bit Windows uses CNG: crypto_win.cpp). Each hash is a block function and the usual padding.
 #ifndef _WIN64
 
@@ -149,7 +149,7 @@ void sha512_block(std::array<std::uint64_t, 8>& s, const std::uint8_t* block) {
 
 }  // namespace
 
-// One streaming hash of any of the four: the state words, the block buffer and the length.
+// One streaming hash of any of the five: the state words, the block buffer and the length.
 struct Hasher::Impl {
     Algorithm algorithm;
     std::array<std::uint32_t, 8> s32{};
@@ -166,13 +166,17 @@ struct Hasher::Impl {
             case Algorithm::Sha256:
                 s32 = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
                 break;
+            case Algorithm::Sha384:   // SHA-512 from another start, its last two words left out
+                s64 = {0xcbbb9d5dc1059ed8, 0x629a292a367cd507, 0x9159015a3070dd17, 0x152fecd8f70e5939,
+                       0x67332667ffc00b31, 0x8eb44a8768581511, 0xdb0c2e0d64f98fa7, 0x47b5481dbefa4fa4};
+                break;
             case Algorithm::Sha512:
                 s64 = {0x6a09e667f3bcc908, 0xbb67ae8584caa73b, 0x3c6ef372fe94f82b, 0xa54ff53a5f1d36f1,
                        0x510e527fade682d1, 0x9b05688c2b3e6c1f, 0x1f83d9abfb41bd6b, 0x5be0cd19137e2179};
                 break;
         }
     }
-    std::size_t block_size() const { return algorithm == Algorithm::Sha512 ? 128 : 64; }
+    std::size_t block_size() const { return algorithm == Algorithm::Sha384 || algorithm == Algorithm::Sha512 ? 128 : 64; }
     void block(const std::uint8_t* p) {
         switch (algorithm) {
             case Algorithm::Md5: {
@@ -188,6 +192,7 @@ struct Hasher::Impl {
                 break;
             }
             case Algorithm::Sha256: sha256_block(s32, p); break;
+            case Algorithm::Sha384:
             case Algorithm::Sha512: sha512_block(s64, p); break;
         }
     }
@@ -252,9 +257,10 @@ Bytes Hasher::finish() {
             out.resize(32);
             for (int i = 0; i < 8; ++i) store_be32(out.data() + 4 * i, h.s32[static_cast<std::size_t>(i)]);
             break;
+        case Algorithm::Sha384:
         case Algorithm::Sha512:
-            out.resize(64);
-            for (int i = 0; i < 8; ++i) store_be64(out.data() + 8 * i, h.s64[static_cast<std::size_t>(i)]);
+            out.resize(h.algorithm == Algorithm::Sha384 ? 48 : 64);
+            for (int i = 0; i < static_cast<int>(out.size() / 8); ++i) store_be64(out.data() + 8 * i, h.s64[static_cast<std::size_t>(i)]);
             break;
     }
     return out;

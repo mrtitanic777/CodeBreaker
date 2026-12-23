@@ -27,6 +27,7 @@ Digest digest_of(Hasher::Algorithm a, ByteView data) {
 Md5Digest md5(ByteView data) { return digest_of<Md5Digest>(Hasher::Algorithm::Md5, data); }
 Sha1Digest sha1(ByteView data) { return digest_of<Sha1Digest>(Hasher::Algorithm::Sha1, data); }
 Sha256Digest sha256(ByteView data) { return digest_of<Sha256Digest>(Hasher::Algorithm::Sha256, data); }
+Sha384Digest sha384(ByteView data) { return digest_of<Sha384Digest>(Hasher::Algorithm::Sha384, data); }
 Sha512Digest sha512(ByteView data) { return digest_of<Sha512Digest>(Hasher::Algorithm::Sha512, data); }
 
 // ---- hex ----------------------------------------------------------------------------------------------
@@ -93,7 +94,7 @@ std::uint32_t adler32(ByteView data, std::uint32_t seed) {
 }
 
 Bytes hmac(Hasher::Algorithm algorithm, ByteView key, std::span<const ByteView> parts) {
-    const std::size_t block = algorithm == Hasher::Algorithm::Sha512 ? 128 : 64;
+    const std::size_t block = algorithm == Hasher::Algorithm::Sha384 || algorithm == Hasher::Algorithm::Sha512 ? 128 : 64;
     Bytes k(key.begin(), key.end());
     if (k.size() > block) {
         Hasher h(algorithm);

@@ -7,6 +7,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **Downloads work on Windows XP, and on every Windows before 10** (2026-12-23): CodeBreaker has a TLS 1.2 of its own (elliptic-curve key exchange,
+  AES-GCM, certificates checked against Mozilla's list of authorities), used where Windows' own is too old for today's servers.
 - **The window and all of the cryptography on every Windows from XP on** (2026-12-23): where Windows has no Direct2D the window is drawn with
   GDI+, every page of it, and where Windows has no AES, DES, 3DES or RSA of its own CodeBreaker does them itself.
 - **Converting into a folder with a space in its path works** (2026-12-23), as does a file with one in its name. On a write-protected USB stick the

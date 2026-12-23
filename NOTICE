@@ -72,6 +72,10 @@ Third-party code compiled into CodeBreaker's programs, each under its own licenc
   - Subsystems/Language.L2/src/l2/support/pyre.cc
                                error messages and checks that follow CPython's Lib/re/_parser.py (Python Software
                                Foundation License 2; Subsystems/Language.L2/src/l2/support/LICENSE-CPython.txt)
+  - Kernel/Runtime/include/core/trusted_roots.inc
+                               the certificate authorities CodeBreaker's own TLS trusts: Mozilla's list (Mozilla Public
+                               License 2.0, https://mozilla.org/MPL/2.0/; its source is certdata.txt of Mozilla's NSS),
+                               as Git for Windows ships it
   - ThirdParty/Bundled/nlohmann   nlohmann/json (MIT, in its header)
   - ThirdParty/Bundled/sqlite     SQLite (public domain)
   - ThirdParty/Bundled/zlib       zlib (zlib licence; ThirdParty/Bundled/zlib/LICENSE)

@@ -7,7 +7,8 @@
 // "CodeBreaker" and nothing about the user or the machine is sent. A status of 400 or more, a connection that
 // fails, or a body shorter than its Content-Length is an http::HttpError. The response is not decompressed
 // (a jar served with a Content-Encoding comes back as sent). Safe to call from many threads at once.
-// The request is WinHTTP's on Windows (http_win.cpp) and OpenSSL's over sockets elsewhere (http_posix.cpp, which uses no proxy).
+// The request is WinHTTP's on Windows 10 and later (http_win.cpp), CodeBreaker's own on an older Windows (http_own.cpp, tls.hpp) and OpenSSL's over sockets
+// elsewhere (http_posix.cpp). Only the first uses a proxy.
 #pragma once
 
 #include <cstdint>

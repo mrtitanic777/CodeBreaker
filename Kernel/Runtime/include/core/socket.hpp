@@ -1,4 +1,4 @@
-// core/socket.hpp -- TCP streams over IPv4, one interface (Winsock on Windows, BSD sockets elsewhere).
+// core/socket.hpp -- TCP streams, one interface (Winsock on Windows, BSD sockets elsewhere).
 //
 // What the service, the MCP server and the QEMU monitor client need and nothing more: listen on a port (0 asks the system for
 // one), accept with a timeout, connect, and read and write bytes. A Socket is one connected stream and closes with the object.
@@ -79,5 +79,8 @@ private:
 // whether the time ran out, as against the connection being refused).
 std::optional<Socket> connect(const std::string& host, std::uint16_t port, std::chrono::milliseconds wait = std::chrono::seconds(5),
                               bool* timed_out = nullptr);
+
+// The same to a host by its name, each of its addresses in turn; if none answers, `*why` says what happened, for a message.
+std::optional<Socket> connect_to_host(const std::string& host, std::uint16_t port, std::chrono::milliseconds wait, std::string* why = nullptr);
 
 }  // namespace cb::net

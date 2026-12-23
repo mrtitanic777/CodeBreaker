@@ -204,7 +204,7 @@ The output is the same.
 | `CB_NORMAL_PRIORITY` | flag | Do not raise the game runtime's process priority *(game runtime)* |
 | `CB_NO_BACKDROP` | flag | Windows app: no translucent window backdrop |
 | `CB_NO_WORKERS` | flag | Do not start worker programs; do the work in this process |
-| `CB_OLD_WINDOWS` | flag | Do without what came after Windows XP, as on it: CodeBreaker's own AES, DES and RSA, and the window drawn with GDI+ (to try both on a newer Windows) |
+| `CB_OLD_WINDOWS` | flag | Do without what came after Windows XP, as on it: CodeBreaker's own AES, DES, RSA and TLS, and the window drawn with GDI+ (to try both on a newer Windows) |
 | `CB_SHADER_CACHE` | flag | Cache translated shaders on disk (on by default; 0 turns it off) *(game runtime)* |
 | `CB_WATCHDOG` | number | Seconds without a frame before the game runtime stops itself (default 30) *(game runtime)* |
 
@@ -420,6 +420,7 @@ Read only by tests and test harnesses: opt-in proofs, golden updates, sample fol
 | `CB_TEST_OPT_IN_PROBE` | text | Tests of the opt-in rule: a variable they set and unset *(tests)* |
 | `CB_TEST_STRICT` | flag | Tests: a test skipped for want of something it needs fails (cb_tests --strict) *(tests)* |
 | `CB_TEST_XEX` | path | LZX test: a real XEX file to decompress *(tests)* |
+| `CB_TLS_SITES` | text | TLS tests: download these https addresses with CodeBreaker's own TLS (opt-in; separated by spaces) *(tests)* |
 | `CB_UPDATE_CASES` | flag | C# lowering tests: rewrite the recorded cases *(tests)* |
 | `CB_VB6_CONFORM` | text | VB6 lane test: run the whole corpus through the reference (opt-in, any value) *(tests)* |
 | `CB_VB6_DUMP` | path | VB6 lane test: write the corpus to this folder (opt-in) *(tests)* |

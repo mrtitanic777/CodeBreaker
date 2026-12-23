@@ -143,11 +143,11 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 114,
-      "lines": 17986,
-      "publicHeaderLines": 4377,
-      "largestFile": "src/regex.cpp",
-      "largestFileLines": 1136
+      "files": 126,
+      "lines": 23907,
+      "publicHeaderLines": 8339,
+      "largestFile": "include/core/trusted_roots.inc",
+      "largestFileLines": 3699
     },
     {
       "binary": "Core.dll",
@@ -1820,7 +1820,7 @@
   ],
   "totals": {
     "components": 52,
-    "lines": 1590911,
+    "lines": 1596832,
     "exports": 52
   }
 }

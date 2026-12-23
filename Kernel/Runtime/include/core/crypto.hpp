@@ -1,4 +1,4 @@
-// core/crypto.hpp -- hashes and checksums (MD5, SHA-1, SHA-256, SHA-512 through Windows CNG, or in-tree elsewhere;
+// core/crypto.hpp -- hashes and checksums (MD5, SHA-1, SHA-256, SHA-384, SHA-512 through Windows CNG, or in-tree elsewhere;
 // CRC-32 and Adler-32 in-tree), and the three things the Xbox formats take from the system: random bytes, block ciphers
 // (AES, DES, 3DES) and RSA keys (CNG on Windows, OpenSSL's libcrypto elsewhere: crypto_cipher_win.cpp and
 // crypto_cipher_posix.cpp).
@@ -23,11 +23,13 @@ namespace cb::crypto {
 using Md5Digest = std::array<std::uint8_t, 16>;
 using Sha1Digest = std::array<std::uint8_t, 20>;
 using Sha256Digest = std::array<std::uint8_t, 32>;
+using Sha384Digest = std::array<std::uint8_t, 48>;
 using Sha512Digest = std::array<std::uint8_t, 64>;
 
 Md5Digest md5(ByteView data);
 Sha1Digest sha1(ByteView data);
 Sha256Digest sha256(ByteView data);
+Sha384Digest sha384(ByteView data);
 Sha512Digest sha512(ByteView data);
 
 // Lowercase hex of any bytes ("deadbeef").
@@ -43,7 +45,7 @@ std::uint32_t adler32(ByteView data, std::uint32_t seed = 1);
 // Streaming digest.
 class Hasher {
 public:
-    enum class Algorithm { Md5, Sha1, Sha256, Sha512 };
+    enum class Algorithm { Md5, Sha1, Sha256, Sha384, Sha512 };
     explicit Hasher(Algorithm a);
     Hasher(Hasher&&) noexcept;
     Hasher& operator=(Hasher&&) noexcept;
@@ -58,7 +60,7 @@ private:
 };
 
 // HMAC (RFC 2104) of the concatenation of `parts` under `key`, with the digest `algorithm`. A key longer than the
-// algorithm's block (64 bytes; 128 for SHA-512) is hashed first, a shorter one zero-padded.
+// algorithm's block (64 bytes; 128 for SHA-384 and SHA-512) is hashed first, a shorter one zero-padded.
 Bytes hmac(Hasher::Algorithm algorithm, ByteView key, std::span<const ByteView> parts);
 Sha1Digest hmac_sha1(ByteView key, ByteView data);
 

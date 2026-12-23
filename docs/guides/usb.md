@@ -44,7 +44,10 @@ The rule is `Shells/CodeBreaker.Start/src/ProgramChoice.cpp`. The processor must
 
 - The checks that run code in Unicorn, and the ones that use Z3: both libraries are here as 64-bit programs only. What needs them says so.
 - More than 2 GB of memory on 32-bit Windows, or 4 GB on 64-bit Windows: very large programs need the 64-bit mode.
-- On Windows XP, downloads over HTTPS from most sites: its own HTTPS stops at TLS 1.0. Everything that works on files works offline.
+
+Downloads work there too. Windows XP's own HTTPS stops at TLS 1.0 and that of Windows 7 and 8 lacks what most servers ask for, so before
+Windows 10 CodeBreaker uses its own (TLS 1.2; `Kernel/Runtime/src/tls.cpp`). It checks a server's certificate against a list of authorities it
+carries, so the computer's clock must be about right. It does not use a proxy.
 
 ## How the 32-bit program was tested
 

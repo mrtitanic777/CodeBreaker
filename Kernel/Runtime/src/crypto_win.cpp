@@ -37,6 +37,7 @@ const wchar_t* algorithm_name(Hasher::Algorithm a) {
         case Hasher::Algorithm::Md5: return BCRYPT_MD5_ALGORITHM;
         case Hasher::Algorithm::Sha1: return BCRYPT_SHA1_ALGORITHM;
         case Hasher::Algorithm::Sha256: return BCRYPT_SHA256_ALGORITHM;
+        case Hasher::Algorithm::Sha384: return BCRYPT_SHA384_ALGORITHM;
         case Hasher::Algorithm::Sha512: return BCRYPT_SHA512_ALGORITHM;
     }
     return BCRYPT_SHA256_ALGORITHM;

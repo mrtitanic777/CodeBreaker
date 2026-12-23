@@ -14,6 +14,7 @@
 #else
 #include <arpa/inet.h>
 #include <fcntl.h>
+#include <netdb.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <poll.h>
@@ -240,16 +241,15 @@ void Listener::close() { impl_.reset(); }
 
 // ---- connect --------------------------------------------------------------------------------------------------
 
-std::optional<Socket> connect(const std::string& host, std::uint16_t port, std::chrono::milliseconds wait, bool* timed_out) {
-    if (timed_out) *timed_out = false;
-    start_sockets();
-    sockaddr_in address{};
-    if (!make_address(host, port, address)) return std::nullopt;
+namespace {
+
+// A stream to one address, if somebody answers there within `wait`.
+std::optional<Socket> connect_to(int family, const sockaddr* address, Length size, std::chrono::milliseconds wait, bool* timed_out) {
     auto impl = std::make_unique<Socket::Impl>();
-    impl->handle = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    impl->handle = ::socket(family, SOCK_STREAM, IPPROTO_TCP);
     if (impl->handle == kNone) return std::nullopt;
     set_nonblocking(impl->handle, true);
-    if (::connect(impl->handle, reinterpret_cast<sockaddr*>(&address), sizeof address) != 0) {
+    if (::connect(impl->handle, address, size) != 0) {
         if (!would_block()) return std::nullopt;
         const int ready = poll_connect(impl->handle, static_cast<int>(wait.count()));
         if (ready <= 0) {
@@ -257,12 +257,40 @@ std::optional<Socket> connect(const std::string& host, std::uint16_t port, std::
             return std::nullopt;
         }
         int error = 0;
-        Length size = sizeof error;
-        ::getsockopt(impl->handle, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&error), &size);
+        Length error_size = sizeof error;
+        ::getsockopt(impl->handle, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&error), &error_size);
         if (error != 0) return std::nullopt;
     }
     set_nonblocking(impl->handle, false);
     return Socket(std::move(impl));
+}
+
+}  // namespace
+
+std::optional<Socket> connect(const std::string& host, std::uint16_t port, std::chrono::milliseconds wait, bool* timed_out) {
+    if (timed_out) *timed_out = false;
+    start_sockets();
+    sockaddr_in address{};
+    if (!make_address(host, port, address)) return std::nullopt;
+    return connect_to(AF_INET, reinterpret_cast<const sockaddr*>(&address), sizeof address, wait, timed_out);
+}
+
+std::optional<Socket> connect_to_host(const std::string& host, std::uint16_t port, std::chrono::milliseconds wait, std::string* why) {
+    start_sockets();
+    addrinfo hints{};
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    addrinfo* found = nullptr;
+    if (::getaddrinfo(host.c_str(), std::to_string(port).c_str(), &hints, &found) != 0 || found == nullptr) {
+        if (why) *why = "cannot find " + host + " (is this computer online?)";
+        return std::nullopt;
+    }
+    const std::unique_ptr<addrinfo, void (*)(addrinfo*)> list(found, [](addrinfo* a) { ::freeaddrinfo(a); });
+    bool timed_out = false;
+    for (const addrinfo* a = found; a != nullptr; a = a->ai_next)
+        if (std::optional<Socket> s = connect_to(a->ai_family, a->ai_addr, static_cast<Length>(a->ai_addrlen), wait, &timed_out)) return s;
+    if (why) *why = "cannot connect to " + host + ":" + std::to_string(port) + (timed_out ? " (no answer in time)" : "");
+    return std::nullopt;
 }
 
 }  // namespace cb::net

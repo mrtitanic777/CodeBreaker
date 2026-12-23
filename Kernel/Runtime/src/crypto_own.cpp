@@ -308,6 +308,100 @@ Bytes sealed_sha1(ByteView digest, std::size_t size) {
 Bytes run_blocks(const Aes& cipher, ByteView data, bool encrypt, Bytes* iv) { return run_all(cipher, data, encrypt, iv); }
 Bytes run_blocks(const Des& cipher, ByteView data, bool encrypt, Bytes* iv) { return run_all(cipher, data, encrypt, iv); }
 
+// ---- AES-GCM ---------------------------------------------------------------------------------------------------------
+
+AesGcm::AesGcm(ByteView key) : cipher_(key), table_(16 * 256) {
+    std::array<std::uint8_t, 16> zero{}, h{};
+    cipher_.encrypt(zero.data(), h.data());
+    // A block is a polynomial over GF(2), its first bit x^0; times x is a shift to the right, x^128 = x^7 + x^2 + x + 1.
+    Block power{std::uint64_t{load_be(h.data())} << 32 | load_be(h.data() + 4), std::uint64_t{load_be(h.data() + 8)} << 32 | load_be(h.data() + 12)};
+    for (std::size_t place = 0; place < 16; ++place) {
+        Block* row = table_.data() + 256 * place;
+        for (std::size_t bit = 0x80; bit != 0; bit >>= 1) {
+            row[bit] = power;
+            const bool out = (power.low & 1) != 0;
+            power.low = power.low >> 1 | power.high << 63;
+            power.high = power.high >> 1 ^ (out ? 0xE100000000000000u : 0);
+        }
+        for (std::size_t v = 1; v < 256; ++v) {
+            const std::size_t lowest = v & (~v + 1);
+            if (lowest != v) row[v] = {row[v ^ lowest].high ^ row[lowest].high, row[v ^ lowest].low ^ row[lowest].low};
+        }
+    }
+}
+
+void AesGcm::hash(Block& state, ByteView data) const {
+    for (std::size_t at = 0; at < data.size(); at += 16) {
+        std::uint8_t b[16] = {};
+        std::memcpy(b, data.data() + at, std::min<std::size_t>(16, data.size() - at));
+        store_be(b, load_be(b) ^ static_cast<std::uint32_t>(state.high >> 32));
+        store_be(b + 4, load_be(b + 4) ^ static_cast<std::uint32_t>(state.high));
+        store_be(b + 8, load_be(b + 8) ^ static_cast<std::uint32_t>(state.low >> 32));
+        store_be(b + 12, load_be(b + 12) ^ static_cast<std::uint32_t>(state.low));
+        state = {};
+        for (std::size_t i = 0; i < 16; ++i) {
+            const Block& t = table_[256 * i + b[i]];
+            state.high ^= t.high;
+            state.low ^= t.low;
+        }
+    }
+}
+
+std::array<std::uint8_t, 16> AesGcm::tag(ByteView nonce, ByteView extra, ByteView ciphertext) const {
+    Block state;
+    hash(state, extra);
+    hash(state, ciphertext);
+    std::array<std::uint8_t, 16> sizes{}, out{}, counter{};
+    const auto store64 = [](std::uint8_t* p, std::uint64_t v) {
+        store_be(p, static_cast<std::uint32_t>(v >> 32));
+        store_be(p + 4, static_cast<std::uint32_t>(v));
+    };
+    store64(sizes.data(), std::uint64_t{extra.size()} * 8);
+    store64(sizes.data() + 8, std::uint64_t{ciphertext.size()} * 8);
+    hash(state, sizes);
+    store64(out.data(), state.high);
+    store64(out.data() + 8, state.low);
+    std::memcpy(counter.data(), nonce.data(), kNonce);
+    counter[15] = 1;
+    cipher_.encrypt(counter.data(), counter.data());
+    for (std::size_t i = 0; i < 16; ++i) out[i] ^= counter[i];
+    return out;
+}
+
+void AesGcm::apply_keystream(ByteView nonce, ByteView in, std::uint8_t* out) const {
+    std::uint8_t counter[16], stream[16];
+    std::memcpy(counter, nonce.data(), kNonce);
+    std::uint32_t number = 2;   // (1 is the tag's)
+    for (std::size_t at = 0; at < in.size(); at += 16) {
+        store_be(counter + 12, number++);
+        cipher_.encrypt(counter, stream);
+        const std::size_t n = std::min<std::size_t>(16, in.size() - at);
+        for (std::size_t i = 0; i < n; ++i) out[at + i] = in[at + i] ^ stream[i];
+    }
+}
+
+Bytes AesGcm::seal(ByteView nonce, ByteView extra, ByteView data) const {
+    if (nonce.size() != kNonce) throw UsageError("an AES-GCM nonce is 12 bytes");
+    Bytes out(data.size());
+    apply_keystream(nonce, data, out.data());
+    const std::array<std::uint8_t, 16> t = tag(nonce, extra, out);
+    append(out, t);
+    return out;
+}
+
+std::optional<Bytes> AesGcm::open(ByteView nonce, ByteView extra, ByteView sealed) const {
+    if (nonce.size() != kNonce) throw UsageError("an AES-GCM nonce is 12 bytes");
+    if (sealed.size() < kTag) return std::nullopt;
+    const ByteView data = sealed.first(sealed.size() - kTag), given = sealed.last(kTag);
+    const std::array<std::uint8_t, 16> t = tag(nonce, extra, data);
+    std::uint8_t differs = 0;   // (every byte is looked at, wherever the first difference is)
+    for (std::size_t i = 0; i < kTag; ++i) differs = static_cast<std::uint8_t>(differs | (t[i] ^ given[i]));
+    if (differs != 0) return std::nullopt;
+    Bytes out(data.size());
+    apply_keystream(nonce, data, out.data());
+    return out;
+}
+
 // ---- RSA -------------------------------------------------------------------------------------------------------------
 
 RsaNumbers rsa_generate(unsigned bits, RandomSource& random) {

@@ -1,7 +1,10 @@
-// core/http_win.cpp -- http::get over WinHTTP (see core/http.hpp; http_posix.cpp is the same over OpenSSL).
+// core/http_win.cpp -- http::get over WinHTTP (see core/http.hpp; http_posix.cpp is the same over OpenSSL). Before Windows 10 it is CodeBreaker's own
+// TLS that downloads (http_own.cpp): XP and Vista stop at TLS 1.0, and 7 to 8.1 have none of the ciphers most servers ask for with an RSA certificate.
 // cb-unity: alone (file-local helpers of the port)
 #ifdef _WIN32
+#include "core/env.hpp"
 #include "core/http.hpp"
+#include "core/http_exchange.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -58,14 +61,29 @@ HINTERNET session() {
     return s.get();
 }
 
-[[noreturn]] void fail(std::string_view url, int status, DWORD os_code, const std::string& what) {
+[[noreturn]] void winhttp_failed(std::string_view url, int status, DWORD os_code, const std::string& what) {
     throw HttpError(url, status, os_code, what + (os_code != 0 ? " (WinHTTP error " + std::to_string(os_code) + ")" : ""));
+}
+
+// Whether this Windows is older than 10, by its own word (GetVersionEx gives older programs an older number). CB_OLD_WINDOWS=1 says so anywhere.
+bool before_windows_10() {
+    static const bool before = [] {
+        if (env::flag("CB_OLD_WINDOWS")) return true;
+        using RtlGetVersion = LONG(WINAPI*)(OSVERSIONINFOW*);
+        const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+        const auto get_version = ntdll == nullptr ? nullptr : reinterpret_cast<RtlGetVersion>(reinterpret_cast<void*>(GetProcAddress(ntdll, "RtlGetVersion")));
+        OSVERSIONINFOW version{};
+        version.dwOSVersionInfoSize = sizeof(version);
+        return get_version != nullptr && get_version(&version) == 0 && version.dwMajorVersion < 10;
+    }();
+    return before;
 }
 
 }  // namespace
 
 Bytes get(std::string_view url, const Options& options) {
     if (!is_http_url(url)) throw HttpError(url, 0, 0, "not an http or https URL");
+    if (before_windows_10()) return own::get(url, options);
     const std::wstring wurl = widen(url);
 
     URL_COMPONENTS parts{};
@@ -74,7 +92,7 @@ Bytes get(std::string_view url, const Options& options) {
     parts.dwHostNameLength = static_cast<DWORD>(-1);
     parts.dwUrlPathLength = static_cast<DWORD>(-1);
     parts.dwExtraInfoLength = static_cast<DWORD>(-1);
-    if (!WinHttpCrackUrl(wurl.c_str(), static_cast<DWORD>(wurl.size()), 0, &parts)) fail(url, 0, GetLastError(), "malformed URL");
+    if (!WinHttpCrackUrl(wurl.c_str(), static_cast<DWORD>(wurl.size()), 0, &parts)) winhttp_failed(url, 0, GetLastError(), "malformed URL");
 
     const std::wstring host(parts.lpszHostName, parts.dwHostNameLength);
     std::wstring object(parts.lpszUrlPath, parts.dwUrlPathLength);
@@ -82,12 +100,12 @@ Bytes get(std::string_view url, const Options& options) {
     if (object.empty()) object = L"/";
     const bool secure = parts.nScheme == INTERNET_SCHEME_HTTPS;
 
-    if (session() == nullptr) fail(url, 0, GetLastError(), "WinHTTP could not start");
+    if (session() == nullptr) winhttp_failed(url, 0, GetLastError(), "WinHTTP could not start");
     Handle connection(WinHttpConnect(session(), host.c_str(), parts.nPort, 0));
-    if (!connection) fail(url, 0, GetLastError(), "cannot connect");
+    if (!connection) winhttp_failed(url, 0, GetLastError(), "cannot connect");
     Handle request(WinHttpOpenRequest(connection.get(), L"GET", object.c_str(), nullptr, WINHTTP_NO_REFERER,
                                       WINHTTP_DEFAULT_ACCEPT_TYPES, secure ? WINHTTP_FLAG_SECURE : 0));
-    if (!request) fail(url, 0, GetLastError(), "cannot open the request");
+    if (!request) winhttp_failed(url, 0, GetLastError(), "cannot open the request");
 
     WinHttpSetTimeouts(request.get(), options.connect_timeout_ms, options.connect_timeout_ms, options.connect_timeout_ms,
                        options.receive_timeout_ms);
@@ -99,13 +117,13 @@ Bytes get(std::string_view url, const Options& options) {
     const std::wstring agent = L"User-Agent: " + widen(options.user_agent);
     WinHttpAddRequestHeaders(request.get(), agent.c_str(), static_cast<DWORD>(-1L), WINHTTP_ADDREQ_FLAG_REPLACE | WINHTTP_ADDREQ_FLAG_ADD);
 
-    if (!WinHttpSendRequest(request.get(), WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0)) fail(url, 0, GetLastError(), "request failed");
-    if (!WinHttpReceiveResponse(request.get(), nullptr)) fail(url, 0, GetLastError(), "no response");
+    if (!WinHttpSendRequest(request.get(), WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0)) winhttp_failed(url, 0, GetLastError(), "request failed");
+    if (!WinHttpReceiveResponse(request.get(), nullptr)) winhttp_failed(url, 0, GetLastError(), "no response");
 
     DWORD status = 0, size = sizeof(status);
     if (!WinHttpQueryHeaders(request.get(), WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &size,
                              WINHTTP_NO_HEADER_INDEX))
-        fail(url, 0, GetLastError(), "no status");
+        winhttp_failed(url, 0, GetLastError(), "no status");
     if (status >= 300) throw HttpError(url, static_cast<int>(status), 0, "HTTP status " + std::to_string(status));
 
     std::uint64_t expected = 0;
@@ -123,12 +141,12 @@ Bytes get(std::string_view url, const Options& options) {
     if (known) body.reserve(static_cast<std::size_t>(std::min<std::uint64_t>(expected, 1ull << 30)));
     for (;;) {
         DWORD available = 0;
-        if (!WinHttpQueryDataAvailable(request.get(), &available)) fail(url, static_cast<int>(status), GetLastError(), "the response broke off");
+        if (!WinHttpQueryDataAvailable(request.get(), &available)) winhttp_failed(url, static_cast<int>(status), GetLastError(), "the response broke off");
         if (available == 0) break;
         const std::size_t at = body.size();
         body.resize(at + available);
         DWORD read = 0;
-        if (!WinHttpReadData(request.get(), body.data() + at, available, &read)) fail(url, static_cast<int>(status), GetLastError(), "the response broke off");
+        if (!WinHttpReadData(request.get(), body.data() + at, available, &read)) winhttp_failed(url, static_cast<int>(status), GetLastError(), "the response broke off");
         body.resize(at + read);
         if (read == 0) break;
     }
