@@ -375,6 +375,12 @@ bool Driver::copy() {
             return false;
         }
         if (before && still(*before, *now)) {
+            // (DOS's screen, and it stays: Windows ended under Setup. It is as still as the Finish page, and was taken for it)
+            if (now->width() == kTextWidth && c_.clock() - since >= seconds(15)) {
+                c_.keep("copy-dos");
+                fail(Verdict::FailStuck, "copy", "Setup went back to DOS during the copy");
+                return false;
+            }
             if (c_.clock() - since >= std::chrono::duration_cast<milliseconds>(scaled(t_.copy_still)) &&
                 (!t_.recognise || c_.clock() - start >= std::chrono::duration_cast<milliseconds>(scaled(t_.copy_at_least)))) {
                 stage_ends("copy", std::format("the copy is done after {}s: Finish", std::chrono::duration_cast<seconds>(c_.clock() - start).count()));

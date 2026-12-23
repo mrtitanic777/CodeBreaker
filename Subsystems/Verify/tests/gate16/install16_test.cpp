@@ -89,7 +89,7 @@ Picture text_screen(unsigned lines, std::optional<Rgb> colour) {
 // the long copy, the restart into FIX95CPU's disk and the Windows that comes up after.
 class FakeSetup final : public Console {
 public:
-    enum class Ends { Desktop, PreApplied, FloppyBox, SetupFloppyAgain, FixError, StaysDos, CopyNeverEnds, WindowsErrorBox, WizardStops, DetectionQuits, DetectionWarns, DetectionFaults, CopyFaults };
+    enum class Ends { Desktop, PreApplied, FloppyBox, SetupFloppyAgain, FixError, StaysDos, CopyNeverEnds, WindowsErrorBox, WizardStops, DetectionQuits, DetectionWarns, DetectionFaults, CopyFaults, CopyQuits };
     explicit FakeSetup(Ends ends) : ends_(ends) {}
 
     std::vector<std::string> keys;
@@ -204,6 +204,7 @@ private:
             return wizard_page(page_, true);
         case Phase::Copy:
             if (ends_ == Ends::CopyFaults && in_phase() > std::chrono::seconds(30)) return fault_over(page(3));
+            if (ends_ == Ends::CopyQuits && in_phase() > std::chrono::seconds(30)) return text_screen(1, std::nullopt);
             return page(looks_);   // the bar moves with every look
         case Phase::Finish: return with_print(page(3), kFinishPrint);
         case Phase::Box: return page(9);
@@ -375,6 +376,14 @@ CB_TEST("verify.gate16.install16.a_fault_box_during_the_copy_fails_at_once", [] 
     CB_CHECK_EQ(std::string(word(o.verdict)), "FAIL(error box)");
     CB_CHECK_EQ(o.stage, "copy");
     CB_CHECK(std::find(machine.kept.begin(), machine.kept.end(), "copy-box") != machine.kept.end());
+    CB_CHECK(machine.commands.empty());   // (no Finish, no disk)
+});
+
+CB_TEST("verify.gate16.install16.setup_back_in_dos_during_the_copy_is_not_its_end", [] {
+    FakeSetup machine(FakeSetup::Ends::CopyQuits);
+    const Outcome o = drive(machine, "fix95cpu.ima");
+    CB_CHECK_EQ(std::string(word(o.verdict)), "FAIL(stuck)");
+    CB_CHECK_EQ(o.stage, "copy");
     CB_CHECK(machine.commands.empty());   // (no Finish, no disk)
 });
 
