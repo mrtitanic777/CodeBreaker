@@ -12,7 +12,7 @@ licensing, the record of how its SLEIGH descriptions were checked, and rebasing 
 |---|---|
 | Where is it from? | Ghidra's decompiler core, Apache License 2.0, vendored as source |
 | What base? | Core: master `f0774b72f2` (2026-09-01), 12.2-DEV. Language files: release 12.1.3 |
-| What did we change? | 27 changes to the core (C1 to C27) and 16 to the language files (L1 to L16) |
+| What did we change? | 28 changes to the core (C1 to C28) and 16 to the language files (L1 to L16) |
 | How are they marked? | A `CodeBreaker:` comment at the place in the source, plus an entry on this page |
 | Can IDs change? | No. Change IDs (`C1`, `L5`) are cited from the code and stay stable |
 
@@ -90,6 +90,7 @@ All files are in `Subsystems/Decompiler/src/decompile/engine/core/cpp`. Symbol n
 | C25 | Up to 48 operands per constructor (20 upstream) |
 | C26 | A compiled description is read a little faster |
 | C27 | A description's p-code and decision branches are decoded when they are first reached |
+| C28 | Lists of PcodeOps without a separate end node; the Varnode sets carry what they are sorted by |
 
 ### C1 to C12: safety, 16-bit code and threads
 
@@ -307,6 +308,18 @@ corpus's, from [Decompiler](decompiler.md), "Structuring and gotos".
   decodes everything at once, as upstream.
 - **Why:** every thread has a translator of its own, and one function uses a small part of it: loading took longer than decompiling
   a function (2026-12-22; numbers in [speed.md](../development/speed.md)). A damaged file is now found when its part is reached, not when it is loaded.
+
+**C28: Lists and sorted sets with fewer trips to memory**
+
+- **Files:** `oplist.hh` (ours; `error.hh` and `marshal.hh` include it for `list`), `varnode.hh`, `varnode.cc` (`VarnodeEntry`,
+  `VarnodeLocEntry`, `VarnodeDefEntry`, `Varnode::hasHigh`).
+- **What:** `list<PcodeOp *>` is a list of our own that works as `std::list` does, but keeps its end in itself; any other `list<T>` is
+  still `std::list`. An entry of the two sets of Varnodes holds, beside the pointer, two numbers made from what the set is sorted by;
+  the Varnodes are compared only when both numbers are equal. `hasHigh` says whether `getHigh` would throw, so our code need not catch it.
+- **Why:** Microsoft's `std::list` allocates a node for its end, one for every Varnode made, and each comparison in the sets went to a Varnode and
+  often on to the PcodeOp that defines it. 8 to 12% fewer processor cycles (2026-12-22; [speed.md](../development/speed.md)), with the same output.
+  The numbers must sort as the comparators do: checked on 69 million comparisons of four DLLs' functions, none different. If upstream changes
+  `VarnodeCompareLocDef` or `VarnodeCompareDefLoc`, change the entries' constructors with it.
 
 ### Unnumbered changes
 
@@ -634,7 +647,7 @@ Six steps. Each change above is small and marked, so re-applying them is mechani
 
 1. Clone upstream: `git clone --filter=blob:none --no-checkout https://github.com/NationalSecurityAgency/ghidra.git`.
 2. Copy its `cpp/` over `core/cpp` and its language files over ours.
-   - Re-apply C1 to C24 and L1 to L12; each is small and marked (`git grep -l CodeBreaker -- Subsystems/Decompiler/src/decompile/engine/core`, and the
+   - Re-apply C1 to C28 and L1 to L16; each is small and marked (`git grep -l CodeBreaker -- Subsystems/Decompiler/src/decompile/engine/core`, and the
      entries above).
    - Drop any change upstream has fixed itself, C2, C6, C7, C9, C10, C21, C23 and C24 first.
    - Keep our `languages/src` additions (the `*exact` and Xenon descriptions).

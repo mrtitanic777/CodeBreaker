@@ -239,10 +239,8 @@ So for an instruction as text the reader is 1.6 to 1.8 times as fast as Zydis on
 it has. `at()` also gives how control leaves the instruction and where to; it does not give Zydis's structured operands (`detail()`
 does, see below). Zydis's minimal decode, which makes no text, is still faster than a first `at()`.
 
-**Next, by expected gain:**
-
-1. **The decompiler's rules.** Making p-code (0.5 M insn/s) was first on this list by assumption. Measured, it is 6 to 9% of a
-   decompile, so it is not where the time is.
+**Next:** nothing in the decompiler stands out. Making p-code is 6 to 9% of a decompile; no function of the core has more than 8% of
+the time to itself (`decprof`, below). What is left is in doing less: fewer passes over a function, not faster ones.
 
 **Done (2026-12-22): starting.** A description was decoded whole by every thread of the decompiler and every reader (64-bit x86: 11 MB, 190 ms,
 and 84 ms to take down again), and a reader then made its tables (65 ms) for its first instruction. Now the file is unpacked once for a
@@ -263,6 +261,20 @@ What is left of a start is mostly the 25,000 operand symbols, and finding where 
 lists kept per thread (`small_blocks.hh`), and the memory budget is told every 64 KB, not at each. Output is the same byte for byte. One
 thread: 26 to 30% less CPU time (`mpr.dll` 17.7 to 13.1 s). Six threads: 1.8 to 2.4 times as fast, since they no longer wait for one heap.
 
+**Done (2026-12-22): the decompiler's lists and sorted sets** (C28 in [the fork's record](../design/decompiler-fork.md)), **and a profiled
+release.** `Tools/Scripts/src/speed/profiled_decompiler.cmd` makes `decompiler.exe` with link-time code generation and a profile of itself
+at work on `winmm.dll`, in about two minutes; `package_release.cmd` runs it, so a release has it and an everyday build does not. Processor cycles
+for functions of `mpr.dll`, which the profile did not see (the mean of the best three of six alternating runs), with the same output:
+
+| | Before | C28 | C28, profiled |
+|---|---:|---:|---:|
+| 64-bit, 186 functions, one thread | 4,827 M | 4,305 M (1.12x) | 3,754 M (1.29x) |
+| 32-bit, 209 functions, one thread | 6,655 M | 6,105 M (1.09x) | 5,392 M (1.23x) |
+| 64-bit, 186 functions, six threads | 5,654 M | 5,234 M (1.08x) | 4,459 M (1.27x) |
+
+Tried and left out, each with the same output but 1% or nothing gained: an operation's inputs kept in the operation itself; the passes over all
+Varnodes in the order they were made, fetched ahead; and a pool of rules that stops where the pass before made its last change.
+
 **Done (2026-12-22): `detail()` from kept shapes.** Structured operands are filled in from the shape, as the text is: 3.7 times as fast on code
 not seen before and 6.7 times on code seen. `x86prof dcheck` found no difference from the runtime in 2 million instructions (16-, 32- and 64-bit).
 
@@ -279,6 +291,11 @@ symbols. `x86prof <16|32|64> <at|text|length|detail|open|load|tables|dump|check|
 the last -- a thread suspends the worker every 100 microseconds and walks its stack (no administrator rights or kernel tracing) --
 then prints the functions with the most samples, exclusive and inclusive. `dump` (with `X86PROF_DUMP=<file>`) writes every
 instruction as read, to compare two builds; `check` reads every instruction by the tables and by the runtime and prints what differs; compiled with `X86PROF_BASE` it calls `at()` without a `Part`, for an older reader.
+
+`decprof.cmd` builds `build\decprof\decprof.exe`: `decompiler.exe` with the same sampler. It takes a description (`describe_dll.ps1` makes one
+from a DLL) and writes the C to stdout and the profile to stderr. `DECPROF_LINES` sets how many functions it lists,
+`DECPROF_OF=<text;text>` shows who calls the functions with that in their names, and `DECPROF_AT` their source lines with the most samples. It needs
+`CB_LANGUAGES` set to the languages folder.
 
 ## Open opportunities
 

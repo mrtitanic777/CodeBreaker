@@ -38,21 +38,55 @@ extern AttributeId ATTRIB_INPUT;	///< Marshaling attribute "input"
 extern AttributeId ATTRIB_PERSISTS;	///< Marshaling attribute "persists"
 extern AttributeId ATTRIB_UNAFF;	///< Marshaling attribute "unaff"
 
+/// \brief (CodeBreaker) A Varnode in one of the sorted sets, with the first part of what it is sorted by
+///
+/// Finding a place in a set compares with an entry at each level, and each comparison went to the Varnode and often on to
+/// the PcodeOp that defines it: places in memory far apart. The two numbers here are in the set's order as far as they
+/// differ; only where both are equal are the Varnodes themselves compared. What a Varnode is sorted by does not change
+/// while it is in a set (VarnodeBank takes it out first). To its users an entry is the Varnode pointer.
+struct VarnodeEntry {
+  Varnode *vn;			///< The Varnode
+  uint8 major;			///< What decides first
+  uint8 minor;			///< What decides next
+  operator Varnode *(void) const { return vn; }
+  Varnode *operator->(void) const { return vn; }
+};
+
+/// \brief An entry of the set sorted by location then definition
+struct VarnodeLocEntry : VarnodeEntry {
+  VarnodeLocEntry(Varnode *v);
+};
+
+/// \brief An entry of the set sorted by definition then location
+struct VarnodeDefEntry : VarnodeEntry {
+  VarnodeDefEntry(Varnode *v);
+};
+
 /// \brief Compare two Varnode pointers by location then definition
 struct VarnodeCompareLocDef {
   bool operator()(const Varnode *a,const Varnode *b) const;	///< Functional comparison operator
+  bool operator()(const VarnodeLocEntry &a,const VarnodeLocEntry &b) const {
+    if (a.major != b.major) return a.major < b.major;
+    if (a.minor != b.minor) return a.minor < b.minor;
+    return (*this)((const Varnode *)a.vn,(const Varnode *)b.vn);
+  }
 };
 
 /// \brief Compare two Varnode pointers by definition then location
 struct VarnodeCompareDefLoc {
   bool operator()(const Varnode *a,const Varnode *b) const;	///< Functional comparison operator
+  bool operator()(const VarnodeDefEntry &a,const VarnodeDefEntry &b) const {
+    if (a.major != b.major) return a.major < b.major;
+    if (a.minor != b.minor) return a.minor < b.minor;
+    return (*this)((const Varnode *)a.vn,(const Varnode *)b.vn);
+  }
 };
 
 /// A set of Varnodes sorted by location (then by definition)
-typedef set<Varnode *,VarnodeCompareLocDef> VarnodeLocSet;
+typedef set<VarnodeLocEntry,VarnodeCompareLocDef> VarnodeLocSet;
 
 /// A set of Varnodes sorted by definition (then location)
-typedef set<Varnode *,VarnodeCompareDefLoc> VarnodeDefSet;
+typedef set<VarnodeDefEntry,VarnodeCompareDefLoc> VarnodeDefSet;
 
 /// \brief A low-level variable or contiguous set of bytes described by an Address and a size
 ///
@@ -188,6 +222,7 @@ public:
   int2 getMergeGroup(void) const { return mergegroup; }	///< Get the \e forced \e merge group of this Varnode
   PcodeOp *getDef(void) { return def; }	///< Get the defining PcodeOp of this Varnode
   const PcodeOp *getDef(void) const { return (const PcodeOp *) def; } ///< Get the defining PcodeOp
+  bool hasHigh(void) const { return (high != (HighVariable *)0); }	///< (CodeBreaker) Is there a high-level variable: getHigh() throws if not
   HighVariable *getHigh(void) const; ///< Get the high-level variable associated with this Varnode
   SymbolEntry *getSymbolEntry(void) const { return mapentry; } ///< Get symbol and scope information associated with this Varnode
   uint4 getFlags(void) const { return flags; } ///< Get all the boolean attributes

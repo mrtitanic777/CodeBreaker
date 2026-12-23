@@ -18,13 +18,12 @@
 
 #include "decompile/engine/core/cpp/xml.hh"
 #include "decompile/engine/core/cpp/opcodes.hh"
-#include <list>
+#include "decompile/engine/core/cpp/oplist.hh"
 #include <memory>
 #include <unordered_map>
 
 namespace ghidra {
 
-using std::list;
 using std::unordered_map;
 
 /// \brief An annotation for a data element to being transferred to/from a stream

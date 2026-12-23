@@ -75,11 +75,13 @@ Tools\Scripts\src\package_release.cmd X.Y.Z
 ```
 
 This makes `build\release\CodeBreaker-X.Y.Z-win64.zip` from the **committed** source and the programs in `build`. Files marked
-`export-ignore` in `.gitattributes`, such as the tests, are left out. Packaging stops if:
+`export-ignore` in `.gitattributes`, such as the tests, are left out. `decompiler.exe` is made again, optimized by a profile of itself
+at work, which takes about two minutes ([speed](speed.md)). Packaging stops if:
 
 - the source, the `keys` folder or a program is missing
 - the package contains a `.key` file, or anything except the README in `keys`
 - the packaged program doesn't start
+- the optimized `decompiler.exe` answers otherwise than the built one
 
 Before you publish:
 

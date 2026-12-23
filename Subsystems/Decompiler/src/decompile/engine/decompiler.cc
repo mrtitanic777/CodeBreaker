@@ -1186,7 +1186,7 @@ std::string jsonText(const std::string& s) {
 // segment: a SEGMENTOP's halves, the address of a load or store its instruction makes with 16-bit registers.
 // The variable a value belongs to (none before the core has merged them: it throws).
 const HighVariable* highOf(const Varnode* v) {
-  try { return v != nullptr ? v->getHigh() : nullptr; } catch (LowlevelError&) { return nullptr; }
+  return v != nullptr && v->hasHigh() ? v->getHigh() : nullptr;
 }
 
 class Near32 {
@@ -2187,7 +2187,7 @@ struct Sketch {
 
 // The high-level variable a varnode belongs to, or null (an annotation has none)
 HighVariable* highOf(Varnode* vn) {
-  try { return vn->getHigh(); } catch (LowlevelError&) { return nullptr; }
+  return vn->hasHigh() ? vn->getHigh() : nullptr;
 }
 
 // The variable an address is `base + offset` of, through constant additions

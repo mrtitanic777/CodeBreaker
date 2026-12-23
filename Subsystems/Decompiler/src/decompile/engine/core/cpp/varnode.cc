@@ -31,7 +31,7 @@ AttributeId ATTRIB_UNAFF = AttributeId("unaff",34);
 /// \param a is the first Varnode to compare
 /// \param b is the second Varnode to compare
 /// \return true if \b a occurs earlier than \b b
-inline bool VarnodeCompareLocDef::operator()(const Varnode *a,const Varnode *b) const
+bool VarnodeCompareLocDef::operator()(const Varnode *a,const Varnode *b) const
 
 {
   uint4 f1,f2;
@@ -57,7 +57,7 @@ inline bool VarnodeCompareLocDef::operator()(const Varnode *a,const Varnode *b) 
 /// \param a is the first Varnode to compare
 /// \param b is the second Varnode to compare
 /// \return true if \b a occurs earlier than \b b
-inline bool VarnodeCompareDefLoc::operator()(const Varnode *a,const Varnode *b) const
+bool VarnodeCompareDefLoc::operator()(const Varnode *a,const Varnode *b) const
 
 {
   uint4 f1,f2;
@@ -76,6 +76,62 @@ inline bool VarnodeCompareDefLoc::operator()(const Varnode *a,const Varnode *b) 
     //    return (a<b);		// Compare pointers
     return (a->getCreateIndex() < b->getCreateIndex());
   return false;
+}
+
+/// A space's place in the order of addresses (Address::operator<): none first, then the spaces by index, the maximal last
+static inline uint8 orderOfSpace(const AddrSpace *spc,uint8 most)
+
+{
+  if (spc == (const AddrSpace *)0) return 0;
+  if (spc == (const AddrSpace *) ~((uintp)0)) return most;
+  uint8 ind = (uint8)spc->getIndex() + 1;
+  return (ind < most) ? ind : most;
+}
+
+/// Location, size and kind go into \b major (space 12 bits, offset 32, size 12, kind 2, the definition's space 6) and the
+/// address of the definition (or a free Varnode's number) into \b minor. A part too large for its bits is written as the
+/// largest number, and so is everything after it: such entries are equal here, and the Varnodes are compared.
+VarnodeLocEntry::VarnodeLocEntry(Varnode *v)
+
+{
+  vn = v;
+  minor = 0;
+  const Address &loc(v->getAddr());
+  major = orderOfSpace(loc.getSpace(),0xfff) << 52;
+  if ((major >> 52) == 0xfff || loc.getOffset() >= 0xffffffff) {
+    major |= ((uint8)1 << 52) - 1;
+    return;
+  }
+  major |= (uint8)loc.getOffset() << 20;
+  if (v->getSize() < 0 || v->getSize() >= 0xfff) {
+    major |= (v->getSize() < 0) ? 0 : 0xfffff;
+    return;
+  }
+  major |= (uint8)v->getSize() << 8;
+  uint4 f = v->getFlags() & (Varnode::input|Varnode::written);
+  major |= (uint8)((f == 0) ? 3 : ((f == Varnode::input) ? 1 : 2)) << 6;
+  if (f == Varnode::written) {
+    const Address &pc(v->getDef()->getAddr());
+    uint8 spc = orderOfSpace(pc.getSpace(),0x3f);
+    major |= spc;
+    if (spc != 0x3f)
+      minor = pc.getOffset();
+  }
+  else if (f == 0)
+    minor = v->getCreateIndex();
+}
+
+/// \b major is the kind (2 bits), then the space of the definition's address (or, of a Varnode with none, of its own), and
+/// \b minor the offset of that address.
+VarnodeDefEntry::VarnodeDefEntry(Varnode *v)
+
+{
+  vn = v;
+  uint4 f = v->getFlags() & (Varnode::input|Varnode::written);
+  const Address &addr((f == Varnode::written) ? v->getDef()->getAddr() : v->getAddr());
+  uint8 spc = orderOfSpace(addr.getSpace(),0xffffffff);
+  major = ((uint8)((f == 0) ? 3 : ((f == Varnode::input) ? 1 : 2)) << 62) | spc;
+  minor = (spc != 0xffffffff) ? addr.getOffset() : 0;
 }
 
 /// During the course of analysis Varnodes are merged into high-level variables that are intended

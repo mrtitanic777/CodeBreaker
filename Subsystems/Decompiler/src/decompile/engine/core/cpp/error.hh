@@ -34,13 +34,13 @@
 #include <cstring>
 #include <cctype>
 #include <memory>
+#include "decompile/engine/core/cpp/oplist.hh"
 
 namespace ghidra {
 
 using std::string;
 using std::map;
 using std::set;
-using std::list;
 using std::vector;
 using std::deque;
 using std::pair;
