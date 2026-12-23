@@ -198,6 +198,38 @@ CB_TEST("build.module.pack_holes_keeps_what_was_below_the_cut_below_it", [] {
     CB_CHECK_EQ(cut.no_room_far[0], "low");
 });
 
+// A function whose place is a number in the segment's data (SUWIN's table of window procedures at 1:0082) starts there, or a jump to it does.
+CB_TEST("build.module.pack_holes_keeps_a_pinned_function_at_its_place", [] {
+    using namespace cb::build::module::internal;
+    const std::vector<HoleSpec> holes = {{0x10, 0x20, "a"}, {0x20, 0x30, "b"}, {0x30, 0x60, "c"}};
+    OrderedMap<std::string, std::uint32_t> size;
+    size.insert_or_assign("a", 0x18);
+    size.insert_or_assign("b", 0x8);
+    size.insert_or_assign("c", 0x10);
+    for (const bool joined : {false, true}) {
+        const Packed fits = pack_holes(holes, size, {}, {}, std::nullopt, true, joined, {"b"});
+        bool at_b = false;
+        for (const Bin& bin : fits.bins) at_b |= bin.lo == 0x20 && !bin.objects.empty() && bin.objects[0].second == "b" && bin.objects[0].first == 0;
+        CB_CHECK(at_b);
+        const Packed jumps = pack_holes(holes, size, {}, {}, std::nullopt, true, joined, {"a"});
+        CB_CHECK(!jumps.bins.empty() && !jumps.bins[0].objects.empty() && jumps.bins[0].lo == 0x10 && jumps.bins[0].objects[0].second == kJumpMark + "a");
+        std::size_t times = 0;
+        for (const Bin& bin : jumps.bins)
+            for (const auto& [pad, name] : bin.objects) times += name == "a";
+        CB_CHECK_EQ(times, 1u);
+    }
+});
+
+CB_TEST("build.module.places_in_data_are_the_words_no_instruction_holds", [] {
+    Bytes blob(0x40, 0);
+    blob[2] = 0x20;   // (in an instruction)
+    blob[9] = 0x30;   // (in the data, at an odd place)
+    blob[0x22] = 0x20;   // (in a hole)
+    std::vector<bool> known(0x40, false);
+    for (int k = 0; k < 8; ++k) known[static_cast<std::size_t>(k)] = true;
+    CB_CHECK(cb::build::module::internal::places_in_data(blob, known, 0, {{0x20, 0x30}, {0x30, 0x40}}) == std::set<std::uint32_t>{0x30});
+});
+
 CB_TEST("build.module.pack_holes_joins_the_holes_side_by_side", [] {
     using namespace internal;
     OrderedMap<std::string, std::uint32_t> size;

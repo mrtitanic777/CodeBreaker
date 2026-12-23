@@ -14,15 +14,31 @@
 namespace cb::build::module::internal {
 
 Packed pack_holes(const std::vector<HoleSpec>& holes, const OrderedMap<std::string, std::uint32_t>& size,
-                  const std::set<std::string>& near, const std::set<std::string>& aside, std::optional<std::uint32_t> limit, bool word_aligned, bool joined) {
+                  const std::set<std::string>& near, const std::set<std::string>& aside, std::optional<std::uint32_t> limit, bool word_aligned, bool joined,
+                  const std::set<std::string>& pinned) {
     Packed out;
+    // (one whose place is a number in the segment's data: at that place itself, or a jump to it there)
+    const auto pin = [&](const HoleSpec& h, Bin& bin) {
+        if (!h.name || !pinned.contains(*h.name) || !size.contains(*h.name) || aside.contains(*h.name)) return false;
+        if (!(word_aligned && (h.lo & 1) != 0) && size.at(*h.name) <= h.hi - h.lo) {
+            bin.objects.emplace_back(0u, *h.name);
+            bin.used += size.at(*h.name);
+            return true;
+        }
+        if (h.hi - h.lo >= kJumpBytes) {
+            bin.objects.emplace_back(0u, kJumpMark + *h.name);
+            bin.used += kJumpBytes;
+        }
+        return false;
+    };
     std::vector<std::string> rest;
     if (joined) {
         // (holes side by side are one room: only the assembly around them has to stay where it was)
         for (const HoleSpec& h : holes) {
-            const bool with_last = !out.bins.empty() && out.bins.back().hi == h.lo && !(limit && h.lo == *limit);
+            const bool with_last = !out.bins.empty() && out.bins.back().hi == h.lo && !(limit && h.lo == *limit) && !(h.name && pinned.contains(*h.name));
             if (with_last) out.bins.back().hi = h.hi;
             else out.bins.push_back(Bin{.lo = h.lo, .hi = h.hi, .objects = {}, .used = h.lo});
+            if (pin(h, out.bins.back())) continue;
             if (h.name && size.contains(*h.name) && !aside.contains(*h.name) && std::find(rest.begin(), rest.end(), *h.name) == rest.end())
                 rest.push_back(*h.name);
         }
@@ -36,8 +52,11 @@ Packed pack_holes(const std::vector<HoleSpec>& holes, const OrderedMap<std::stri
         bin.hi = h.hi;
         bin.used = h.lo;
         if (h.name && size.contains(*h.name) && !aside.contains(*h.name)) {
+            const bool there = pin(h, bin);
             const std::uint32_t pad = word_aligned ? bin.used & 1 : 0;   // (OpenWatcom aligns its code to a word, unless it is compiled for size: -os)
-            if (pad + size.at(*h.name) <= h.hi - h.lo) {
+            if (there) {
+                // (at its own place already)
+            } else if (bin.used == bin.lo && pad + size.at(*h.name) <= h.hi - h.lo) {
                 bin.objects.emplace_back(pad, *h.name);
                 bin.used += pad + size.at(*h.name);
             } else {
@@ -107,6 +126,44 @@ static bool tight_frame(std::uint32_t seg) {
     return list.find("," + std::to_string(seg) + ",") != std::string::npos;
 }
 
+// Whether CB_JOIN_HOLES asks for segment `seg`'s holes to be one room where they stand side by side (they are anyway when its functions would not fit).
+static bool join_holes(std::uint32_t seg) {
+    const std::string v = env::text("CB_JOIN_HOLES");
+    if (v.empty() || env::is_off(v)) return false;
+    return v == "on" || ("," + v + ",").find("," + std::to_string(seg) + ",") != std::string::npos;
+}
+
+// The bytes of a frame that are an instruction followed as code, or written by a name.
+static std::vector<bool> followed(const asm16::Function& f) {
+    std::vector<bool> known(f.end() > f.start() ? f.end() - f.start() : 0, false);
+    const auto mark = [&](std::uint32_t at, std::uint32_t n) {
+        for (std::uint32_t k = 0; k < n; ++k) {
+            if (at + k >= f.start() && at + k < f.end()) known[at + k - f.start()] = true;
+        }
+    };
+    for (const auto& [at, i] : f.insns()) mark(at, static_cast<std::uint32_t>(i.bytes.size()));
+    for (const auto& [at, d] : f.calls()) mark(at, d.size);
+    for (const auto& [at, d] : f.symbolic()) mark(at, d.size);
+    for (const std::uint32_t t : f.tables()) mark(t, 2);
+    for (const auto& [at, h] : f.raw_hole_calls()) mark(at, 3);
+    return known;
+}
+
+std::set<std::uint32_t> places_in_data(ByteView blob, const std::vector<bool>& known, std::uint32_t start, const std::vector<std::pair<std::uint32_t, std::uint32_t>>& holes) {
+    std::set<std::uint32_t> starts, out;
+    std::vector<bool> code = known;
+    for (const auto& [lo, hi] : holes) {
+        if (lo >= 0x10) starts.insert(lo);   // (a small number is a count far sooner than a place)
+        for (std::uint32_t at = std::max(lo, start); at < hi && at - start < code.size(); ++at) code[at - start] = true;
+    }
+    for (std::size_t k = 0; k + 1 < code.size() && start + k + 1 < blob.size(); ++k) {
+        if (code[k] || code[k + 1]) continue;
+        const std::uint32_t v = blob[start + k] | (static_cast<std::uint32_t>(blob[start + k + 1]) << 8);
+        if (starts.contains(v)) out.insert(v);
+    }
+    return out;
+}
+
 // Whether the assembly of a frame holds no number for a place in its segment, so that a piece may move up into the room a
 // function rebuilt from C leaves: every byte of it is an instruction followed as code (or a jump table's entry, written as
 // its label), and every jump, call or CS read that leaves its piece is a near call or jump to a function the assembler writes by name. PAINT's
@@ -127,22 +184,12 @@ static bool moves_whole(const asm16::Function& f) {
     std::set<std::uint32_t> starts;
     for (const asm16::PublicSymbol& p : f.publics()) starts.insert(p.offset);
     for (const asm16::Hole& h : holes) starts.insert(h.start);
-    std::vector<bool> known(f.end() > f.start() ? f.end() - f.start() : 0, false);
-    const auto mark = [&](std::uint32_t at, std::uint32_t n) {
-        for (std::uint32_t k = 0; k < n; ++k) {
-            if (at + k >= f.start() && at + k < f.end()) known[at + k - f.start()] = true;
-        }
-    };
+    const std::vector<bool> known = followed(f);
     for (const auto& [at, i] : f.insns()) {
-        mark(at, static_cast<std::uint32_t>(i.bytes.size()));
         if (i.target && piece_of(*i.target) != piece_of(at) &&
             !(starts.contains(*i.target) && !i.bytes.empty() && (i.bytes[0] == 0xE8 || i.bytes[0] == 0xE9)))
             return false;   // (a short jump keeps its bytes: GDI's DMBITBLT `jmp short` 0CE over DMENUMDFONTS' place)
     }
-    for (const auto& [at, d] : f.calls()) mark(at, d.size);
-    for (const auto& [at, d] : f.symbolic()) mark(at, d.size);
-    for (const std::uint32_t t : f.tables()) mark(t, 2);
-    for (const auto& [at, h] : f.raw_hole_calls()) mark(at, 3);
     for (const auto& [at, t] : f.cs_labels()) {
         if (piece_of(t) != piece_of(at)) return false;
     }
@@ -203,7 +250,29 @@ std::optional<std::vector<std::string>> frame_pieces(Built& b, Piece& piece, std
 
     std::vector<HoleSpec> holes;
     for (const asm16::Hole& h : f.holes()) holes.push_back({h.start, h.end, name_for(h.symbol)});
-    const auto place = [&](const std::set<std::string>& aside) { return pack_holes(holes, size, near, aside, limit, !b.byte_aligned_code, !moves); };
+    // (SUWIN's table of the window procedures it puts before the controls' own, 1:0082, has their places as numbers: the box of its first page went to one
+    // that had left its place)
+    std::set<std::string> pinned;
+    if (!moves) {
+        std::vector<std::pair<std::uint32_t, std::uint32_t>> rooms;
+        for (const asm16::Hole& h : f.holes()) rooms.emplace_back(h.start, h.end);
+        const std::set<std::uint32_t> places = places_in_data(f.blob(), followed(f), f.start(), rooms);
+        for (const HoleSpec& h : holes) {
+            if (h.name && size.contains(*h.name) && places.contains(h.lo)) pinned.insert(*h.name);
+        }
+        near.insert(pinned.begin(), pinned.end());
+        for (const std::string& name : pinned) {
+            const std::string stem = std::format("asm/jump{:02d}_{}", seg, name), symbol = b.publics.at(name).symbol;
+            const Assembler::Result made = assembler.assemble(stem, std::format("CODE{0} segment byte public 'MCODE'\n        extrn {1}:near\n        jmp  near ptr {1}\nCODE{0} ends\nend\n", seg, symbol), {"-q"});
+            if (made.code != 0 || toolchain::msc6::object_code(fs::read_file(folder / (stem + ".obj"))).code.size() != kJumpBytes) {
+                b.frame_why = std::format("{}: {}", stem, made.message);
+                return std::nullopt;
+            }
+            cstem[kJumpMark + name] = stem;
+        }
+    }
+    bool joined = !moves && join_holes(seg);
+    const auto place = [&](const std::set<std::string>& aside) { return pack_holes(holes, size, near, aside, limit, !b.byte_aligned_code, joined, pinned); };
 
     // A near function with no room goes after the frame and makes the segment bigger than the original's -- past 64K, in the end. A far
     // one can go to the segment beside instead: the far ones give up their places, largest first, while near ones are still left over.
@@ -218,6 +287,11 @@ std::optional<std::vector<std::string>> frame_pieces(Built& b, Piece& piece, std
             for (const std::string& n : *left) all += size.at(n) + 1;
         return all > 0xFE00;
     };
+    // (each in its own place while there is room: only a segment that has none takes its holes together)
+    if (!moves && !joined && too_big()) {
+        joined = true;
+        packed = place(aside);
+    }
     std::map<std::string, std::string> gone;   // {name: its stem in the segment beside}
     while (elsewhere && ((!packed.no_room_near.empty() && env::flag("CB_ASIDE")) || (!moves && too_big()))) {
         std::vector<std::string> placed_far;
@@ -297,6 +371,10 @@ std::optional<std::vector<std::string>> frame_pieces(Built& b, Piece& piece, std
         for (const auto& [pad, name] : bin.objects) {
             if (pad != 0) out.push_back(write_filler(assembler, seg, std::format("pad{:02d}_{:04x}", seg, pos), pad));
             out.push_back(cstem.at(name));
+            if (name.starts_with(kJumpMark)) {
+                pos += pad + kJumpBytes;
+                continue;
+            }
             if (!moves && name != data_name) b.fixed_c.insert(name);
             pos += pad + size.at(name);
         }

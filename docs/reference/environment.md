@@ -60,6 +60,7 @@ Set them the same way in the runs you compare.
 | `CB_INSTALL_DISK` | path | Install regression: keep each run's installed hard disk (650 MB) in this folder |
 | `CB_INVERT_MSC6_NATIVE` | flag | Invert: compile with Microsoft C 6 on CodeBreaker's DOS executive |
 | `CB_INVERT_MSC6_PROFILE` | path | Invert: a toolchain profile file for the Microsoft C 6 route |
+| `CB_JOIN_HOLES` | text | Module build: the places functions rebuilt from C leave side by side are one room in these segments (numbers, comma-separated, or on); without it only in a segment that would pass 64K |
 | `CB_KIT_<NAME>` | path | CB_KIT_<NAME>: the folder of the old compiler kit <NAME> (CB_KIT_MSC300, CB_KIT_MSPASCAL, ...); overrides the settings' kits |
 | `CB_L2` | flag | Decompile through L2, the typed intermediate form (also read by the decompiler engine) |
 | `CB_LANGUAGES` | text | Decompiler engine: the processor descriptions to load (spec list the program passes) *(decompiler engine)* |

@@ -171,7 +171,13 @@ struct Packed {
 // function from below it goes only into a hole that ends below it too (KERNEL keeps only the first A940h bytes of its segment 1).
 Packed pack_holes(const std::vector<HoleSpec>& holes, const OrderedMap<std::string, std::uint32_t>& size,
                   const std::set<std::string>& near, const std::set<std::string>& aside, std::optional<std::uint32_t> limit,
-                  bool word_aligned = true, bool joined = false);
+                  bool word_aligned = true, bool joined = false, const std::set<std::string>& pinned = {});
+// A function in `pinned` starts where it started, or a jump to it stands there: the object kJumpMark + its name, of kJumpBytes.
+inline constexpr std::string_view kJumpText = "=";
+inline const std::string kJumpMark{kJumpText};
+inline constexpr std::uint32_t kJumpBytes = 3;
+// The holes' starts that stand as a word in the bytes of a frame that are no instruction followed as code (`known`: which are, from `start` on).
+std::set<std::uint32_t> places_in_data(ByteView blob, const std::vector<bool>& known, std::uint32_t start, const std::vector<std::pair<std::uint32_t, std::uint32_t>>& holes);
 
 // ---- assembly in a 16-bit module -----------------------------------------------------------------------------------------------
 
