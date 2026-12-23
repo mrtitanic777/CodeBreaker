@@ -87,6 +87,11 @@ CB_TEST("decompile.origin.what_c_never_emits", [] {
     // the 32-bit register is no evidence in a module their linker made (C 7/8 under /G3), where it only addresses memory
     const Origin g3 = origin_judged({0x55, 0x8B, 0xEC, 0x66, 0xB8, 0x01, 0x00, 0x00, 0x00, 0x5D, 0xC3}, true);
     CB_CHECK(!origin_has(g3, "32-bit register"));
+    // nor where one addresses memory (USER's 9:2CAC, `mov eax, [bp+8] / mov ax, [eax+54h]`: C with 32-bit pointers), but for the stack's own
+    const Bytes window = {0x55, 0x8B, 0xEC, 0x66, 0x8B, 0x46, 0x08, 0x67, 0x8B, 0x40, 0x54, 0x5D, 0xC3};
+    CB_CHECK(!origin_has(origin_judged(window, true), "32-bit register"));
+    CB_CHECK(origin_has(origin_judged(window), "32-bit register"));
+    CB_CHECK(origin_has(origin_judged({0x55, 0x8B, 0xEC, 0x67, 0x8B, 0x44, 0x24, 0x04, 0x5D, 0xC3}, true), "32-bit register"));   // mov ax, [esp+4]
 });
 
 CB_TEST("decompile.origin.a_register_kept_for_the_caller_is_no_argument", [] {

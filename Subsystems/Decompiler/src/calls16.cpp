@@ -61,7 +61,7 @@ std::optional<int> c16_words(const Json& n) {
     }
     if (kind == "ptr") {
         const std::string space = t.value("space", "");
-        if (space == "far") return 2;
+        if (space == "far" || space == "near32") return 2;
         if (space == "near") return 1;
     }
     return std::nullopt;

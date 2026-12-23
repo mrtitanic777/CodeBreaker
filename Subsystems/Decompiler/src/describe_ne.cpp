@@ -1,6 +1,7 @@
 // decompile/describe_ne.cpp -- describe16: a 16-bit Windows module to the decompiler (see describe.hpp).
 // cb-unity: alone
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "decompile/describe_internal.hpp"
 
@@ -341,6 +342,12 @@ NeDescription describe16(const formats::ne::Module& m, const std::filesystem::pa
     }
     d.lines = std::move(lines);
     d.write(outdir / "description.txt");
+    if (const auto keep = env::get("CB_DESCRIBE_KEEP")) {   // (the description kept, for decompiler.exe on one function of it: --at)
+        fs::make_dirs(fs::from_text(*keep));
+        fs::write_text(fs::from_text(*keep) / "description.txt", fs::read_text(d.path));
+        for (const auto& f : std::filesystem::directory_iterator(outdir))
+            if (f.path().extension() == ".bin") std::filesystem::copy_file(f.path(), fs::from_text(*keep) / f.path().filename(), std::filesystem::copy_options::overwrite_existing);
+    }
     return d;
 }
 

@@ -1047,7 +1047,7 @@ std::string far_record(Locals& lv, std::string region, int64_t place, const std:
 static bool four_bytes(const X& type) {
     if (!py::truthy(type)) return false;
     const std::string kind = py::str_of(type.get("kind"));
-    if (kind == "ptr") return type.get("space") == "far";
+    if (kind == "ptr") return type.get("space") == "far" || type.get("space") == "near32";
     if (kind == "class") return py::endswith(py::str_of(type.get("name")), "4");
     return kind == "i32" || kind == "u32";
 }

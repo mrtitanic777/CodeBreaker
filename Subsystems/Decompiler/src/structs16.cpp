@@ -47,7 +47,7 @@ int s16_size(const Json& t) {
         const std::string n = t.value("name", "");
         return n == "xunknown1" ? 1 : n == "xunknown2" ? 2 : n == "xunknown4" ? 4 : 0;
     }
-    if (k == "ptr") return t.value("space", "") == "far" ? 4 : 2;
+    if (k == "ptr") return t.value("space", "") == "far" || t.value("space", "") == "near32" ? 4 : 2;
     return 0;
 }
 bool s16_bytes(const Json& t) { return t.is_object() && t.value("kind", "") == "class" && t.value("name", "").starts_with("xunknown"); }

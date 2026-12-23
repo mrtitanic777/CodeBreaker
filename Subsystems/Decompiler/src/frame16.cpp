@@ -101,7 +101,7 @@ std::int64_t class_size(std::string_view name) {
 std::int64_t type_bytes(const Json* t) {
     const std::string_view kind = text(t, "kind");
     if (kind == "array") return type_bytes(member(t, "elem")) * l2tree::integer(t, "count").value_or(0);
-    if (kind == "ptr") return text(t, "space") == "far" ? 4 : 2;
+    if (kind == "ptr") return text(t, "space") == "far" || text(t, "space") == "near32" ? 4 : 2;
     if (kind == "class") return class_size(text(t, "name"));
     if (kind == "u8" || kind == "i8" || kind == "char" || kind == "bool") return 1;
     if (kind == "u16" || kind == "i16") return 2;

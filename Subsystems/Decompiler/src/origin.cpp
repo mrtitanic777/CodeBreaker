@@ -514,13 +514,14 @@ void judge(Origin& o, const Code16& code, std::int64_t start, std::int64_t end, 
         } else if (const auto machine = kMachineOps.find(mn); machine != kMachineOps.end()) {
             add(std::string(machine->second) + " (" + at4 + ")");
         }
-        // Microsoft C 7 and 8 under /G3 move and compute longs in 32-bit registers, but address memory with 16-bit registers only: in a module
-        // their linker made, a 32-bit register as an operand says nothing, one that addresses memory still says assembly.
+        // Microsoft C 7 and 8 under /G3 move and compute longs in 32-bit registers, and Windows 95's own compiler addresses memory with them too
+        // (USER's window structures, past 64 KB of its data segment: `mov eax, [bp+8] / mov ax, [eax+54h]`; our C's __near32). In a module
+        // their linker made neither says assembly, but the stack addressed through ESP still does.
         {
             bool any32 = false;
             for (const dsc::Operand& op : ops) {
                 if (op.kind == OperandKind::Register && !g3 && kRegs32.contains(op.reg)) any32 = true;
-                if (op.kind == OperandKind::Memory && (kRegs32.contains(op.base) || kRegs32.contains(op.index))) any32 = true;
+                if (op.kind == OperandKind::Memory && (kRegs32.contains(op.base) || kRegs32.contains(op.index)) && (!g3 || op.base == X86_REG_ESP)) any32 = true;
             }
             if (any32) add("32-bit register (" + at4 + " " + mn + " " + ins.op_str + ")");   // (not the stack pointer push and call imply)
         }

@@ -28,7 +28,7 @@ std::string_view to_text(Prim prim) {
 }
 
 std::string_view to_text(AddressSpace space) {
-    constexpr string_view names[] = {"flat", "near", "far", "huge", "real", "io"};
+    constexpr string_view names[] = {"flat", "near", "far", "huge", "real", "io", "near32"};
     return names[static_cast<std::size_t>(space)];
 }
 

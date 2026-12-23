@@ -28,7 +28,8 @@ constexpr std::array kPrims = {ir::Prim::Bool, ir::Prim::I8,  ir::Prim::I16, ir:
                                ir::Prim::U8,   ir::Prim::U16, ir::Prim::U32, ir::Prim::U64, ir::Prim::F32,
                                ir::Prim::F64,  ir::Prim::F80, ir::Prim::Char};
 constexpr std::array kSpaces = {ir::AddressSpace::Flat, ir::AddressSpace::Near, ir::AddressSpace::Far,
-                                ir::AddressSpace::Huge, ir::AddressSpace::Real, ir::AddressSpace::Io};
+                                ir::AddressSpace::Huge, ir::AddressSpace::Real, ir::AddressSpace::Io,
+                                ir::AddressSpace::Near32};
 constexpr std::array kMemory = {ir::MemoryModel::Gc,     ir::MemoryModel::Owned,  ir::MemoryModel::Borrowed,
                                 ir::MemoryModel::Stack,  ir::MemoryModel::Manual, ir::MemoryModel::Emulated};
 constexpr std::array kOverflows = {ir::Overflow::Wrap, ir::Overflow::Saturate, ir::Overflow::Trap};

@@ -66,7 +66,7 @@ std::string_view to_text(Prim prim);   // "bool", "i8", ..., "char"
 enum class CharEncoding : std::uint8_t { Utf16, Utf8, Utf32 };
 
 // docs/design/l2.md section 1: a pointer's address space.
-enum class AddressSpace : std::uint8_t { Flat, Near, Far, Huge, Real, Io };
+enum class AddressSpace : std::uint8_t { Flat, Near, Far, Huge, Real, Io, Near32 };   // (Near32: a 32-bit offset in 16-bit code's DS)
 std::string_view to_text(AddressSpace space);
 
 // The memory model of an allocation.

@@ -181,6 +181,7 @@
 {"CB_CPP_L2_TRACE", T, D, "Trace the C++ L2 writer; a number selects what: 2 to 7 each trace one stage"},
 {"CB_CPP_L2_DUMP", P, D, "Write the C++ L2 lowering to this file"},
 {"CB_CPP_CHECK_KEEP", P, D, "Keep the compile checker's sources and reasons in this folder"},
+{"CB_DESCRIBE_KEEP", P, D, "Keep a 16-bit module's description for the decompiler in this folder"},
 {"CB_CPP_CHECK_TRACE", F, D, "Trace the C++ compile checker"},
 {"CB_L2CC_MEASURE", F, D, "Keep the C written by the L2 C compiler check, to measure it"},
 {"CB_LANE_KIT_TRACE", F, D, "Trace the lane kit's argument-count lookups"},

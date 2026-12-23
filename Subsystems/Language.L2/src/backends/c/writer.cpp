@@ -128,6 +128,24 @@ static bool to_far_pointer(const ir::Type* t) {
     return inner != nullptr && inner->space == ir::AddressSpace::Far;
 }
 
+// A pointer that is a 32-bit offset (`__near32`), or one to such a pointer, as C declares it but for its last star: `int2 __near32`,
+// `int2 __far * __near32`. Nothing for any other type.
+static Opt near32_base(const ir::Type* t, const std::string& base) {
+    std::vector<const char*> words;   // the outermost star's first
+    bool wide = false;
+    for (; t != nullptr;) {
+        const auto* p = std::get_if<ir::PtrType>(&t->body);
+        if (p == nullptr) break;
+        wide = wide || p->space == ir::AddressSpace::Near32;
+        words.push_back(p->space == ir::AddressSpace::Near32 ? " __near32" : p->space == ir::AddressSpace::Far ? " __far" : "");
+        t = p->to.get();
+    }
+    if (!wide || (t != nullptr && (std::holds_alternative<ir::ArrayType>(t->body) || std::holds_alternative<ir::FnPtrType>(t->body)))) return std::nullopt;
+    std::string s = base;
+    for (std::size_t k = words.size(); k-- > 0;) s += std::string(words[k]) + (k > 0 ? " *" : "");
+    return s;
+}
+
 void push_type(Stack& st, const ir::Type* t, const Opt& name, bool far, const Opt& word0, const Opt& shown_name,
                const Opt& shown_base, bool) {
     TypeStack ts = type_stack(t);
@@ -136,7 +154,9 @@ void push_type(Stack& st, const ir::Type* t, const Opt& name, bool far, const Op
     bool all_ptr = true;
     for (bool p : ts.is_ptr) all_ptr = all_ptr && p;
     Opt shown;
-    if (now->sixteen && now->has("far_casts") && all_ptr && ts.mods.size() == 2 && to_far_pointer(t))
+    if (const Opt wide = now->sixteen ? near32_base(t, shown_base && !shown_base->empty() ? *shown_base : ts.base) : Opt())
+        shown = wide, ts.mods.resize(1), ts.is_ptr.resize(1);
+    else if (now->sixteen && now->has("far_casts") && all_ptr && ts.mods.size() == 2 && to_far_pointer(t))
         shown = (shown_base && !shown_base->empty() ? *shown_base : ts.base) + " __far *" + (word ? *word : std::string()), ts.mods.pop_back(), ts.is_ptr.pop_back();
     else if (word && !word->empty() && !ts.mods.empty() && all_ptr)
         shown = (shown_base && !shown_base->empty() ? *shown_base : ts.base) + *word;

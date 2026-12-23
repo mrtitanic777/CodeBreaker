@@ -59,7 +59,7 @@ int g16_size(const Json& t) {
         const std::string name = t.value("name", "");
         return name == "xunknown1" ? 1 : name == "xunknown2" ? 2 : name == "xunknown4" ? 4 : 0;
     }
-    if (kind == "ptr") return t.value("space", "") == "far" ? 4 : 2;
+    if (kind == "ptr") return t.value("space", "") == "far" || t.value("space", "") == "near32" ? 4 : 2;
     return 0;
 }
 // The decompiler's "bytes, nothing more known" (xunknown<n>).
@@ -266,7 +266,7 @@ std::string c_type(const Json& t) {
     if (kind == "ptr") {
         const auto to = t.find("to");
         const std::string pointee = to != t.end() && to->is_object() && to->value("kind", "") != "void" ? c_type(*to) : "void";
-        return pointee + (t.value("space", "") == "far" ? " __far *" : " *");
+        return pointee + (t.value("space", "") == "far" ? " __far *" : t.value("space", "") == "near32" ? " __near32 *" : " *");
     }
     return "xunknown2";
 }

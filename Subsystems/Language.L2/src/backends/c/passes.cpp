@@ -847,7 +847,7 @@ static bool long_result(const X& call) {
     const X ty = call.get("type");
     if (!py::truthy(ty)) return false;
     const X kind = ty.get("kind");
-    return kind == "i32" || kind == "u32" || (kind == "ptr" && ty.get("space") == "far") || (kind == "class" && (ty.get("name") == "xunknown4" || ty.get("name") == "undefined4"));
+    return kind == "i32" || kind == "u32" || (kind == "ptr" && (ty.get("space") == "far" || ty.get("space") == "near32")) || (kind == "class" && (ty.get("name") == "xunknown4" || ty.get("name") == "undefined4"));
 }
 
 void p_joined_arguments(Nodes& nodes, const std::set<std::string>&) {

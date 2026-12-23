@@ -175,7 +175,7 @@ std::optional<std::int64_t> win16_pushed_bytes(const ir::TypeP& type) {
         }
     }
     if (const auto* pointer = std::get_if<ir::PtrType>(&t.body)) {
-        if (pointer->space == ir::AddressSpace::Far || pointer->space == ir::AddressSpace::Huge) return 4;
+        if (pointer->space == ir::AddressSpace::Far || pointer->space == ir::AddressSpace::Huge || pointer->space == ir::AddressSpace::Near32) return 4;
         if (pointer->space == ir::AddressSpace::Near) return 2;
         return std::nullopt;
     }

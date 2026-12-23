@@ -796,6 +796,29 @@ CB_TEST("decompile.decompiler.a_sum_of_bytes_is_handed_on_as_a_byte", [] {
     CB_CHECK_EQ(dt_has(text, "(uint1)((") ? string() : text, string());
 });
 
+// Windows 95's USER, 9:2CAC: a four-byte argument that is a 32-bit offset in DS, beside one that is a far pointer: each read as what its instruction says.
+CB_TEST("decompile.decompiler.a_32_bit_offset_is_not_a_far_pointer", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "Subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    // push bp / mov bp, sp / mov eax, [bp+6] / mov ax, [eax+54h] / les bx, [bp+10] / add ax, es:[bx] / pop bp / retf
+    const cb::Bytes code = {0x55, 0x8B, 0xEC, 0x66, 0x8B, 0x46, 0x06, 0x67, 0x8B, 0x40, 0x54, 0xC4, 0x5E, 0x0A, 0x26, 0x03, 0x07, 0x5D, 0xCB};
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:16:Protected Mode:default\nbytes\t10000000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                          "\t0\t13\nF\t10000000\tasks\t8\t__stdcall16far\t2\n");
+    const dc::Run r = dc::Decompiler(c).run(f.description, {}, dc::RunOptions{.l2 = true, .write = false});
+    CB_CHECK(r.notes.at("asks").l2 != nullptr);
+    const string tree = cb::translate::l2::to_json(*r.notes.at("asks").l2).dump();
+    const std::size_t wide = tree.find("near32");
+    CB_CHECK(wide != string::npos);
+    CB_CHECK(tree.find("near32", wide + 1) == string::npos);   // (one of the two)
+    CB_CHECK(dt_has(tree, "\"space\":\"far\"") || dt_has(tree, "MK_FP"));   // (the other)
+});
+
 // NETDI's 45:02AE: a byte less 1, compared with 6 as a word without sign: an int in C, below zero when the byte is 0, where the word is FFFFh.
 CB_TEST("decompile.decompiler.a_byte_less_one_is_compared_without_sign", [] {
     const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
