@@ -1,3 +1,2 @@
-# Engine: migrated from src/engine; its target (cb_engine) is made by
-# Migration/Build.cmake until it meets the rules (docs/MIGRATION.md).
+# Engine: a library of the program; Migration/Build.cmake builds it (cb_engine).
 cb_component()

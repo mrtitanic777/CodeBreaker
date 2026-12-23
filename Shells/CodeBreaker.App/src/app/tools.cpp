@@ -28,6 +28,14 @@ constexpr ToolRow kToolRows[] = {
 // The commands of the table that are no tool's command: why each makes no sense as a drop-and-Run form.
 const std::vector<LeftOut> kLeftOut = {
     {"app", "it is the window itself"},
+    {"open", "Look inside a program shows the same and more; this one goes through the kernel's drivers"},
+    {"disasm", "it reads at an address a person types (the command line has it)"},
+    {"list", "Take files out lists a disc's or an archive's files"},
+    {"extract-file", "it takes the path of one file inside a disc, typed (the command line has it)"},
+    {"processors", "it lists what CodeBreaker reads, for the command line"},
+    {"drivers", "it lists the kernel's format drivers, for the command line"},
+    {"namespace", "it shows the kernel's objects, for the command line"},
+    {"version", "it prints the program's version, for the command line"},
     {"mcp", "it is a server that talks to an assistant over its standard input and output, which a form cannot be on the other end of"},
     {"nasm", "it is the assembler for scripts and tests, with NASM's own command line"},
     {"x360-sdk-import", "it reads the user's own Xbox 360 SDK folder once and writes only to the state folder; there is no file to drop (the command line has it)"},

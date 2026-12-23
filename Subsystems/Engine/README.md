@@ -4,13 +4,11 @@
 
 The per-lane pipelines and the loop that drives them (to become subsystem registrations and Core's request routing).
 
-Migrated from CodeBreaker's `src/engine` as it was (docs/MIGRATION.md, stage 1): the code is the old code, in its old
-folders under `src/`, built by `Migration/Build.cmake` as the static library `cb_engine`. It leaves the
-migrated state when it meets every rule of RULES.md (its own binary, a C ABI at its edges, the naming rules).
+A library linked into the program (RULES.md, "Linked components"), built by `Migration/Build.cmake` as `cb_engine`.
 
 ## Exports
 
-None yet: other components use its C++ headers directly while it is migrated.
+Its C++ headers, under `include/`.
 
 ## Dependencies
 

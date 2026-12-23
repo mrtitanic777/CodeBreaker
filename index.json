@@ -134,7 +134,7 @@
         "Verify.Exact.lib",
         "Xna.lib",
         "CodeBreaker.Sdk.lib",
-        "CodeBreaker.App.exe"
+        "CodeBreaker.App.lib"
       ],
       "exports": [],
       "linked": true,
@@ -316,7 +316,7 @@
         "Verify.Exact.lib",
         "Xna.lib",
         "CodeBreaker.Sdk.lib",
-        "CodeBreaker.App.exe"
+        "CodeBreaker.App.lib"
       ],
       "exports": [],
       "linked": true,
@@ -341,7 +341,7 @@
         "Engine.lib",
         "Source.lib",
         "Verify.lib",
-        "CodeBreaker.App.exe"
+        "CodeBreaker.App.lib"
       ],
       "exports": [],
       "linked": true,
@@ -374,7 +374,7 @@
         "Symbols.lib",
         "Symbols.Naming.lib",
         "Verify.lib",
-        "CodeBreaker.App.exe"
+        "CodeBreaker.App.lib"
       ],
       "exports": [],
       "linked": true,
@@ -404,7 +404,7 @@
         "Verify.lib",
         "Verify.Coverage.lib",
         "CodeBreaker.Sdk.lib",
-        "CodeBreaker.App.exe"
+        "CodeBreaker.App.lib"
       ],
       "exports": [],
       "linked": true,
@@ -441,15 +441,15 @@
         "Verify.lib",
         "Verify.Coverage.lib",
         "Xna.lib",
-        "CodeBreaker.App.exe"
+        "CodeBreaker.App.lib"
       ],
       "exports": [],
-      "migrated": {
-        "from": [
-          "src/formats"
-        ]
-      },
-      "files": 40
+      "linked": true,
+      "files": 40,
+      "lines": 9007,
+      "publicHeaderLines": 1158,
+      "largestFile": "src/format_engine.cpp",
+      "largestFileLines": 1456
     },
     {
       "binary": "Formats.Archives.dll",
@@ -474,7 +474,7 @@
         "Verify.lib",
         "Verify.Exact.lib",
         "Xna.lib",
-        "CodeBreaker.App.exe"
+        "CodeBreaker.App.lib"
       ],
       "exports": [
         {
@@ -482,12 +482,12 @@
           "ordinal": 1
         }
       ],
-      "migrated": {
-        "from": [
-          "src/formats"
-        ]
-      },
-      "files": 29
+      "linked": true,
+      "files": 29,
+      "lines": 5169,
+      "publicHeaderLines": 757,
+      "largestFile": "src/cab.cpp",
+      "largestFileLines": 679
     },
     {
       "binary": "Formats.Consoles.dll",
@@ -516,12 +516,12 @@
           "ordinal": 1
         }
       ],
-      "migrated": {
-        "from": [
-          "src/formats"
-        ]
-      },
-      "files": 179
+      "linked": true,
+      "files": 179,
+      "lines": 19708,
+      "publicHeaderLines": 3997,
+      "largestFile": "tests/driver/SegaAndOthersTest.cpp",
+      "largestFileLines": 527
     },
     {
       "binary": "Formats.Media.dll",
@@ -545,7 +545,7 @@
         "Verify.lib",
         "Verify.Coverage.lib",
         "Xna.lib",
-        "CodeBreaker.App.exe"
+        "CodeBreaker.App.lib"
       ],
       "exports": [
         {
@@ -592,7 +592,7 @@
         "Verify.Coverage.lib",
         "Xna.lib",
         "CodeBreaker.Sdk.lib",
-        "CodeBreaker.App.exe"
+        "CodeBreaker.App.lib"
       ],
       "exports": [],
       "linked": true,
@@ -637,7 +637,7 @@
         "Verify.Exact.lib",
         "Xna.lib",
         "CodeBreaker.Sdk.lib",
-        "CodeBreaker.App.exe"
+        "CodeBreaker.App.lib"
       ],
       "exports": [
         {
@@ -679,7 +679,7 @@
         "Symbols.lib",
         "Symbols.Naming.lib",
         "Xna.lib",
-        "CodeBreaker.App.exe"
+        "CodeBreaker.App.lib"
       ],
       "exports": [
         {
@@ -716,7 +716,7 @@
         "Engine.lib",
         "Source.lib",
         "Symbols.Naming.lib",
-        "CodeBreaker.App.exe"
+        "CodeBreaker.App.lib"
       ],
       "exports": [],
       "linked": true,
@@ -747,7 +747,7 @@
       "usedBy": [
         "Engine.lib",
         "Verify.lib",
-        "CodeBreaker.App.exe"
+        "CodeBreaker.App.lib"
       ],
       "exports": [],
       "migrated": {
@@ -777,7 +777,7 @@
       ],
       "usedBy": [
         "Source.lib",
-        "CodeBreaker.App.exe"
+        "CodeBreaker.App.lib"
       ],
       "exports": [],
       "linked": true,
@@ -820,7 +820,7 @@
         "Symbols.Naming.lib",
         "Verify.lib",
         "CodeBreaker.Sdk.lib",
-        "CodeBreaker.App.exe",
+        "CodeBreaker.App.lib",
         "Scripts.exe"
       ],
       "exports": [],
@@ -892,7 +892,7 @@
         "Recompile.lib",
         "Source.lib",
         "Xna.lib",
-        "CodeBreaker.App.exe"
+        "CodeBreaker.App.lib"
       ],
       "exports": [],
       "linked": true,
@@ -1020,15 +1020,15 @@
       ],
       "usedBy": [
         "CodeBreaker.Sdk.lib",
-        "CodeBreaker.App.exe"
+        "CodeBreaker.App.lib"
       ],
       "exports": [],
-      "migrated": {
-        "from": [
-          "src/engine"
-        ]
-      },
-      "files": 194
+      "linked": true,
+      "files": 194,
+      "lines": 30265,
+      "publicHeaderLines": 3300,
+      "largestFile": "src/analysis/observe.cpp",
+      "largestFileLines": 841
     },
     {
       "binary": "Invert.lib",
@@ -1047,7 +1047,7 @@
         "Verify.Exact.lib"
       ],
       "usedBy": [
-        "CodeBreaker.App.exe"
+        "CodeBreaker.App.lib"
       ],
       "exports": [],
       "linked": true,
@@ -1079,7 +1079,7 @@
         "Engine.lib",
         "Verify.lib",
         "Xna.lib",
-        "CodeBreaker.App.exe"
+        "CodeBreaker.App.lib"
       ],
       "exports": [],
       "migrated": {
@@ -1094,7 +1094,7 @@
       "folder": "Subsystems/Language",
       "layer": "subsystem",
       "kind": "lib",
-      "description": "L2 and the translator: front ends, the typed tree and every language back end (to be split into Language.L2 and one subsystem per language).",
+      "description": "The translator every language shares: its front ends, the typed tree and the back ends without a part of their own.",
       "dependencies": [
         "Core.Base.lib",
         "Language.L2.lib",
@@ -1111,12 +1111,12 @@
         "Verify.lib"
       ],
       "exports": [],
-      "migrated": {
-        "from": [
-          "src/translate"
-        ]
-      },
-      "files": 115
+      "linked": true,
+      "files": 115,
+      "lines": 28696,
+      "publicHeaderLines": 1418,
+      "largestFile": "src/backends/proc_l2.cpp",
+      "largestFileLines": 2672
     },
     {
       "binary": "Language.CSharp.lib",
@@ -1137,7 +1137,7 @@
         "Language.Python.lib",
         "Language.Rust.lib",
         "Verify.lib",
-        "CodeBreaker.App.exe"
+        "CodeBreaker.App.lib"
       ],
       "exports": [],
       "linked": true,
@@ -1221,12 +1221,12 @@
         "CodeBreaker.Sdk.lib"
       ],
       "exports": [],
-      "migrated": {
-        "from": [
-          "src/translate (its L2 hub)"
-        ]
-      },
-      "files": 50
+      "linked": true,
+      "files": 50,
+      "lines": 27144,
+      "publicHeaderLines": 3796,
+      "largestFile": "src/backends/cpp17_tree/native.cpp",
+      "largestFileLines": 2638
     },
     {
       "binary": "Language.Python.lib",
@@ -1242,7 +1242,7 @@
       ],
       "usedBy": [
         "Verify.lib",
-        "CodeBreaker.App.exe"
+        "CodeBreaker.App.lib"
       ],
       "exports": [],
       "migrated": {
@@ -1293,7 +1293,7 @@
       "exports": [],
       "linked": true,
       "files": 754,
-      "lines": 44540,
+      "lines": 44543,
       "publicHeaderLines": 4180,
       "largestFile": "src/mend.cpp",
       "largestFileLines": 1617
@@ -1315,7 +1315,7 @@
         "Symbols.lib"
       ],
       "usedBy": [
-        "CodeBreaker.App.exe"
+        "CodeBreaker.App.lib"
       ],
       "exports": [],
       "migrated": {
@@ -1362,7 +1362,7 @@
         "Engine.lib",
         "Symbols.Naming.lib",
         "CodeBreaker.Sdk.lib",
-        "CodeBreaker.App.exe"
+        "CodeBreaker.App.lib"
       ],
       "exports": [],
       "linked": true,
@@ -1398,7 +1398,7 @@
         "Source.lib",
         "Symbols.Naming.lib",
         "Verify.lib",
-        "CodeBreaker.App.exe"
+        "CodeBreaker.App.lib"
       ],
       "exports": [],
       "linked": true,
@@ -1430,7 +1430,7 @@
       ],
       "usedBy": [
         "Engine.lib",
-        "CodeBreaker.App.exe"
+        "CodeBreaker.App.lib"
       ],
       "exports": [],
       "linked": true,
@@ -1465,7 +1465,7 @@
         "Symbols.Naming.lib",
         "Verify.lib",
         "Verify.Exact.lib",
-        "CodeBreaker.App.exe"
+        "CodeBreaker.App.lib"
       ],
       "exports": [],
       "linked": true,
@@ -1511,7 +1511,7 @@
         "Engine.lib",
         "Source.lib",
         "CodeBreaker.Sdk.lib",
-        "CodeBreaker.App.exe"
+        "CodeBreaker.App.lib"
       ],
       "exports": [],
       "linked": true,
@@ -1537,7 +1537,7 @@
         "Runtime.lib"
       ],
       "usedBy": [
-        "CodeBreaker.App.exe"
+        "CodeBreaker.App.lib"
       ],
       "exports": [],
       "linked": true,
@@ -1565,7 +1565,7 @@
         "Engine.lib",
         "Invert.lib",
         "Port.lib",
-        "CodeBreaker.App.exe"
+        "CodeBreaker.App.lib"
       ],
       "exports": [],
       "linked": true,
@@ -1611,7 +1611,7 @@
         "Runtime.lib"
       ],
       "usedBy": [
-        "CodeBreaker.App.exe"
+        "CodeBreaker.App.lib"
       ],
       "exports": [],
       "linked": true,
@@ -1693,15 +1693,16 @@
       "folder": "Shells/CodeBreaker",
       "layer": "shell",
       "kind": "exe",
-      "description": "The command-line shell. Today it lists the namespace; every command is a program over CodeBreaker.lib.",
+      "description": "The one program: every command, the window and the servers (CodeBreaker.App.lib), and the shell's own commands over the kernel (CodeBreaker.lib).",
       "dependencies": [
+        "CodeBreaker.App.lib",
         "CodeBreaker.lib",
         "CodeBreaker.Sdk.lib"
       ],
       "usedBy": [],
       "exports": [],
       "files": 10,
-      "lines": 660,
+      "lines": 682,
       "publicHeaderLines": 0,
       "largestFile": "src/ProcessorCommand.cpp",
       "largestFileLines": 160,
@@ -1709,11 +1710,11 @@
       "longestFunctionLines": 79
     },
     {
-      "binary": "CodeBreaker.App.exe",
+      "binary": "CodeBreaker.App.lib",
       "folder": "Shells/CodeBreaker.App",
       "layer": "shell",
-      "kind": "exe",
-      "description": "The program: codebreaker.exe's commands, the window, the MCP and HTTP servers (to join the CodeBreaker shell).",
+      "kind": "lib",
+      "description": "CodeBreaker.exe's commands, the window, the MCP and HTTP servers: the library Shells/CodeBreaker makes the program of.",
       "dependencies": [
         "Analysis.lib",
         "Build.lib",
@@ -1746,7 +1747,9 @@
         "Verify.lib",
         "Xna.lib"
       ],
-      "usedBy": [],
+      "usedBy": [
+        "CodeBreaker.exe"
+      ],
       "exports": [],
       "migrated": {
         "from": [
@@ -1754,7 +1757,7 @@
           "src/ui"
         ]
       },
-      "files": 192
+      "files": 193
     },
     {
       "binary": "RuleCheck.exe",
@@ -1766,7 +1769,7 @@
       "usedBy": [],
       "exports": [],
       "files": 19,
-      "lines": 2958,
+      "lines": 2961,
       "publicHeaderLines": 0,
       "largestFile": "tests/RuleCheckTest.cpp",
       "largestFileLines": 407,
@@ -1794,8 +1797,8 @@
   ],
   "totals": {
     "components": 51,
-    "lines": 521648,
+    "lines": 641665,
     "exports": 51,
-    "migratedComponents": 19
+    "migratedComponents": 13
   }
 }

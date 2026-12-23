@@ -4,9 +4,7 @@
 
 Go: the back end that writes Go from L2, from C and from Java.
 
-Split from `Subsystems/Language`: the code is the migrated code, moved here with `git mv`. Its headers
-keep their names (`translate/<x>.hpp`), and it is built into the static library `cb_translate` with `Subsystems/Language` by
-`Migration/Build.cmake` until it becomes its own driver binary with a C ABI at its edges (RULES.md).
+A library linked into the program (RULES.md, "Linked components"), built by `Migration/Build.cmake` as `cb_translate`.
 
 ## Exports
 

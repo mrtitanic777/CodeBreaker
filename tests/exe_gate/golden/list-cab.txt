@@ -1,0 +1,8 @@
+exit: 0
+--- stdout
+Volume 0: cab (3 entries)
+  <time>         1800  a.txt
+  <time>            3  b/c.txt
+  <time>            0  empty
+--- files
+--- stderr (not compared)

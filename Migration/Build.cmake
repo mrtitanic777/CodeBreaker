@@ -833,17 +833,14 @@ if(NOT WIN32)
 endif()
 set_source_files_properties(${CB_REPO}/Kernel/Runtime/src/testing.cpp PROPERTIES COMPILE_DEFINITIONS CB_SOURCE_DIR="${CB_REPO}/src")
 
-# codebreaker: THE program (<build folder>/Migrated/bin/<config>/codebreaker.exe, the path every tool
-# uses). main is cb::app's command table; it hosts its own workers (app/host_hook.cpp); with no command it is the Windows app (app/window_*.cpp).
-if(WIN32)
-  add_executable(codebreaker ${CB_REPO}/Shells/CodeBreaker.App/src/app/codebreaker_main.cpp ${CB_REPO}/Shells/CodeBreaker.App/src/app/allocator_main.cpp ${CB_REPO}/Shells/CodeBreaker.App/src/app/codebreaker.rc ${CB_MANIFEST})   # (the icon and version information are ${CB_REPO}/Shells/CodeBreaker.App/src/app/codebreaker.rc; the small-block allocator reserves address space with VirtualAlloc: Windows only, malloc elsewhere)
-else()
-  add_executable(codebreaker ${CB_REPO}/Shells/CodeBreaker.App/src/app/codebreaker_main.cpp)
+# The program itself, codebreaker.exe, is Shells/CodeBreaker (<build folder>/Migrated/bin/<config>, the path every tool uses).
+set(CB_PROGRAM_MANIFEST "")
+if(CB_MANIFEST)
+  get_filename_component(CB_PROGRAM_MANIFEST "${CB_MANIFEST}" ABSOLUTE)
 endif()
-cb_apply_flags(codebreaker)
-target_link_libraries(codebreaker PRIVATE cb_app cb_core)
-cb_copy_prebuilt_dlls(codebreaker)
-add_dependencies(codebreaker decompiler pcodecheck)   # (the programs it starts, beside it)
+foreach(name CB_REPO CB_ROOT CB_PREBUILT_LIBS CB_PROGRAM_MANIFEST)   # (what its CMakeLists.txt uses of this file)
+  set(${name} "${${name}}" PARENT_SCOPE)
+endforeach()
 
 # exe_gate: runs the real codebreaker.exe on the command cases of tests/exe_gate and compares goldens (tools\gate.cmd).
 add_executable(cb_exe_gate EXCLUDE_FROM_ALL ${CB_REPO}/Shells/CodeBreaker.App/src/app/exe_gate_main.cpp ${CB_REPO}/Shells/CodeBreaker.App/src/app/gate_changed.cpp)
@@ -887,8 +884,6 @@ endforeach()
 # Windows libraries, linked by name so that every compiler links them (MSVC's #pragma comment(lib) is MSVC's alone).
 target_link_libraries(cb_port PUBLIC ${CB_PROCESS_LIBS})
 target_link_libraries(cb_ui PUBLIC ${CB_SOCKET_LIBS})
-
-cb_replace_running(codebreaker)
 
 # The .NET port's work in progress (dotnet/**/*.cxx, tests *_test.cxx): built only where -DCB_DOTNET_WIP=ON (work/ilspy-port's private
 # build), so a piece not yet finished never breaks another build. A finished piece is renamed .cpp and joins cb_area(dotnet) above.

@@ -27,7 +27,7 @@ git -C "%ROOT%" archive --format=tar --prefix=%NAME%/ -o "%REL%\%NAME%.tar" HEAD
 del /q "%REL%\%NAME%.tar"
 
 mkdir "%OUT%\bin"
-for %%F in (codebreaker.exe cb_lane_worker.exe cb_observe_worker.exe decompiler.exe pcodecheck.exe unicorn.dll libz3.dll) do copy /y "%EXE%\%%F" "%OUT%\bin\" >nul || exit /b 1
+for %%F in (codebreaker.exe cb_lane_worker.exe cb_observe_worker.exe decompiler.exe pcodecheck.exe unicorn.dll libz3.dll Core.dll Platform.dll Formats.Archives.dll Formats.Consoles.dll Formats.Media.dll Formats.Windows.dll Formats.Xbox.dll) do copy /y "%EXE%\%%F" "%OUT%\bin\" >nul || exit /b 1
 rem decompiler.exe is made again, optimized by a profile of itself at work (about two minutes; its output is checked against the built one's)
 call "%HERE%speed\profiled_decompiler.cmd" || exit /b 1
 copy /y "%ROOT%\build\profiled\decompiler.exe" "%OUT%\bin\" >nul || exit /b 1

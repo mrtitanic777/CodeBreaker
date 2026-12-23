@@ -21,7 +21,7 @@ constexpr const char* Usage =
     "  disasm <file> [--address <hex>]    a program's instructions [--processor <p>] [--count <n>]\n"
     "  processors                         every processor CodeBreaker reads\n"
     "  list <file>                        the volumes in a disc, disk or package, and their files\n"
-    "  extract <file> <path> <output>     one file out of a volume [--volume <n>]\n"
+    "  extract-file <file> <path> <out>   one file out of a volume [--volume <n>]\n"
     "  version                            the shell's and Core's versions\n"
     "  help                               this text\n";
 
@@ -68,6 +68,10 @@ int ShowVersion(std::ostream& out) {
 
 int RunCommand(const std::vector<std::string>& arguments, std::ostream& out, std::ostream& errors) {
     const std::string command = arguments.empty() ? "namespace" : arguments[0];
+    if (command == "help" || (arguments.size() > 1 && (arguments[1] == "--help" || arguments[1] == "-h")) || command == "--help" || command == "-h") {
+        out << Usage;
+        return 0;
+    }
     if (command == "namespace") {
         return ListNamespace(arguments, out, errors);
     }
@@ -86,15 +90,11 @@ int RunCommand(const std::vector<std::string>& arguments, std::ostream& out, std
     if (command == "list") {
         return ListVolumes(arguments, out, errors);
     }
-    if (command == "extract") {
+    if (command == "extract-file") {
         return ExtractEntry(arguments, out, errors);
     }
     if (command == "version") {
         return ShowVersion(out);
-    }
-    if (command == "help" || command == "--help" || command == "-h") {
-        out << Usage;
-        return 0;
     }
     errors << "CodeBreaker: unknown command '" << command << "'\n" << Usage;
     return 2;

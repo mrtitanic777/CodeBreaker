@@ -29,6 +29,9 @@ void CheckDeclaredDependencies(const SystemModel& model, const ComponentModel& c
         if (manifest.IsInternal() && target->manifest.IsInternal() && (theirs == own || manifest.layer == "tool")) {
             continue;  // parts of one program may use their neighbours (without a cycle: CheckCycles); a script's program, any part
         }
+        if (manifest.kind == "exe" && target->manifest.IsInternal() && theirs == own) {
+            continue;  // the program is made of its own layer's libraries
+        }
         if (manifest.layer == "tool" || theirs < 0 || theirs >= own) {
             report.Add(3, path, 0, "depends on '" + dependency + "' (layer " + target->manifest.layer +
                                        "): dependencies point only to lower layers");

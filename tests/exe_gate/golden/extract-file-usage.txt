@@ -1,0 +1,5 @@
+exit: 2
+--- stdout
+--- files
+--- stderr (not compared)
+usage: CodeBreaker extract-file <file> <path in the volume> <output file> [--volume <n>]

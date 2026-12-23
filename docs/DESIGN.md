@@ -9,7 +9,7 @@ way are in [`RULES.md`](../RULES.md); how the first repository's code came here 
 ## The layers
 
 ```
-  Shells        CodeBreaker.exe, and codebreaker.exe (the full app, commands, MCP server)
+  Shells        CodeBreaker.exe    the one program: commands, window, MCP server
      |
   SDK           CodeBreaker.lib + CodeBreaker.h            what every program links
      |
@@ -110,9 +110,11 @@ subsystem of its own, `Language.L2.dll`, when it moves).
 
 `CodeBreaker.lib` with `CodeBreaker.h` is what every program links: start and stop the system, walk the namespace,
 open a module, decompile a function, name a status. It is a static library over Core's exports, like
-`kernel32.lib` over `ntdll`. The shells are programs over the SDK and nothing else: `CodeBreaker.exe` first
-(today it lists the namespace), then the Windows app and the MCP server as they move. A shell never includes a
-Core header directly.
+`kernel32.lib` over `ntdll`.
+
+There is one program, `CodeBreaker.exe` (`Shells/CodeBreaker`): one command table with the app's commands, window and
+servers (the library `Shells/CodeBreaker.App`) and the shell's own over the kernel (`open`, `list`, `namespace` ...). The
+kernel and the drivers are loaded by the first command that asks for them. A shell never includes a Core header directly.
 
 ## Building and checking
 

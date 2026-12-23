@@ -1,0 +1,66 @@
+exit: 0
+--- stdout
+x86-16     Intel 8086 and up in real mode: DOS, Win16, VxD real-mode parts
+             also: x86 8086 i86 real-mode
+x86-32     Intel 80386 and up, 32-bit: Win32, VxD, DOS extenders
+             also: i386 x86_32 ia32 win32
+x86-64     AMD64 / Intel 64
+             also: amd64 x64 x86_64
+masm       x86 in MASM's syntax (x86asm's MASM mode)
+             also: x86-masm
+6502       MOS 6502: NES, Atari 2600/7800, Commodore
+             also: m6502 nmos6502 nes atari2600 2600
+65c02      the CMOS 6502 (65C02 / 65SC02): Atari Lynx, Apple IIc
+             also: cmos6502 65sc02 lynx
+huc6280    Hudson HuC6280: PC Engine / TurboGrafx-16
+             also: pce pcengine turbografx
+65816      WDC 65C816: SNES, Apple IIgs (read with 8-bit A and X; `.context m16=1 x16=1` widens them)
+             also: w65816 65c816 snes
+z80        Zilog Z80: Master System, Game Gear, MSX, Spectrum
+             also: sms gamegear msx zx spectrum coleco cpc
+sm83       Sharp SM83 (LR35902): Game Boy, Game Boy Color
+             also: gbz80 gb gameboy lr35902
+m68k       Motorola 68000: Genesis / Mega Drive, Neo Geo, Atari Jaguar's host
+             also: 68000 68k genesis megadrive neogeo
+m6809      Motorola 6809: Vectrex
+             also: 6809 vectrex
+mips       MIPS R3000A (little-endian): PlayStation
+             also: r3000 r3000a ps1 psx
+r4300      MIPS R4300i (big-endian): Nintendo 64
+             also: n64 mips3
+r5900      MIPS R5900 Emotion Engine: PlayStation 2
+             also: ee ps2 emotion-engine
+arm        ARM7TDMI (ARMv4T, ARM state): Game Boy Advance, the DS's second CPU
+             also: armv4t arm7 arm7tdmi gba
+thumb      ARM7TDMI in Thumb state
+             also: armv4t-thumb gba-thumb
+arm9       ARM946E-S (ARMv5TE): Nintendo DS
+             also: armv5te arm946 nds
+thumb9     ARM946E-S (ARMv5TE) in Thumb state
+             also: armv5te-thumb nds-thumb
+arm11      ARM11 MPCore (ARMv6K): Nintendo 3DS
+             also: armv6k 3ds
+armv7      ARMv7-A (Cortex-A9): PlayStation Vita
+             also: armv7a cortex-a9 vita
+armv7t     ARMv7-A (Cortex-A9) in Thumb state (Thumb-2): PlayStation Vita
+             also: armv7a-thumb vita-thumb
+a64        ARMv8-A AArch64: Nintendo Switch
+             also: arm64 aarch64 switch
+ppc        PowerPC (32-bit, big-endian): GameCube, Wii, Xbox 360
+             also: powerpc ppc32 gekko broadway gamecube wii xenon x360
+sh2        Hitachi SH-2 (big-endian): Sega 32X, Saturn
+             also: superh sh-2 32x saturn
+sh4        Hitachi SH-4 (little-endian): Dreamcast
+             also: sh-4 dreamcast
+v810       NEC V810: Virtual Boy
+             also: nec-v810 virtualboy vb
+cp1610     General Instrument CP1610: Intellivision (16-bit words, big-endian in the file)
+             also: intellivision intv
+i8048      Intel 8048: Magnavox Odyssey 2
+             also: 8048 odyssey2 o2
+f8         Fairchild F8: Channel F
+             also: fairchild-f8 channelf chf
+tlcs900    Toshiba TLCS-900/H: Neo Geo Pocket
+             also: tlcs-900h ngp neogeopocket
+--- files
+--- stderr (not compared)

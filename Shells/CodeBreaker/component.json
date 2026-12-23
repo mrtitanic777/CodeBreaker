@@ -3,8 +3,9 @@
   "kind": "exe",
   "layer": "shell",
   "prefix": "",
-  "description": "The command-line shell. Today it lists the namespace; every command is a program over CodeBreaker.lib.",
+  "description": "The one program: every command, the window and the servers (CodeBreaker.App.lib), and the shell's own commands over the kernel (CodeBreaker.lib).",
   "dependencies": [
+    "CodeBreaker.App.lib",
     "CodeBreaker.lib",
     "CodeBreaker.Sdk.lib"
   ],

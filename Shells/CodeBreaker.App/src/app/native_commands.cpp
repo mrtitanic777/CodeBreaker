@@ -402,13 +402,14 @@ void register_native_commands(CommandTable& table, std::shared_ptr<base::Corpus>
     roles::register_role_commands(table, corpus);
 }
 
-int run_native_command(std::span<const std::string> args) {
+int run_native_command(std::span<const std::string> args, const std::function<void(CommandTable&)>& add_commands) {
     std::shared_ptr<base::Corpus> corpus = corpus_of(config::current());
     Environment env;
     env.use_corpus = [corpus](const std::string& name) { corpus->use(name); };
     env.corpus_names = [corpus] { return corpus->names(); };
     CommandTable table(std::move(env));
     register_native_commands(table, corpus);
+    if (add_commands) add_commands(table);
     const int code = table.main(std::vector<std::string>(args.begin(), args.end()));
     flush_out();
     return code;

@@ -293,3 +293,20 @@ x360-sdk-import-missing: x360-sdk-import --sdk {work}/no_such_sdk
 boot-image-usage: boot-image
 boot-image-missing: boot-image {work}/no_such/WIN100.BIN {out}/boot
 boot-image-no-overlay: boot-image {fmt}/choice.com {out}/boot
+
+# --- over the kernel and its format drivers (Shells/CodeBreaker): open, disasm, list, extract-file, processors, drivers, namespace, version
+open-pe: open {fmt}/lz32.dll
+open-ne: open {fmt}/lzexpand.dll --no-functions
+open-missing: open {work}/no_such_file.dll
+instructions-pe: inspect {fmt}/lz32.dll --instructions --count 12
+instructions-usage: disasm
+list-iso: list {fmt}/iso9660/mini_setup.iso
+list-cab: list {fmt}/cab/w_text.cab
+list-help: list --help
+extract-file-usage: extract-file {fmt}/cab/w_text.cab
+extract-file-missing: extract {fmt}/cab/w_text.cab --file no_such_file {out}/x
+processors: processors
+drivers: drivers
+namespace-depth: namespace --depth 1
+namespace-missing: namespace \Missing
+version: version

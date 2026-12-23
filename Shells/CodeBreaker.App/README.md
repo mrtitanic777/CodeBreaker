@@ -2,11 +2,11 @@
 
 ## Purpose
 
-The program: codebreaker.exe's commands, the window, the MCP and HTTP servers (to join the CodeBreaker shell).
+CodeBreaker.exe's commands, the window, the MCP and HTTP servers: the library `Shells/CodeBreaker` makes the program of.
 
 Migrated from CodeBreaker's `src/app`, `src/ui` as it was (docs/MIGRATION.md, stage 1): the code is the old code, in its old
-folders under `src/`, built by `Migration/Build.cmake` as the static library `codebreaker`. It leaves the
-migrated state when it meets every rule of RULES.md (its own binary, a C ABI at its edges, the naming rules).
+folders under `src/`, built by `Migration/Build.cmake` as the static library `cb_app`. It leaves the
+migrated state when it meets the rules of RULES.md for linked components.
 
 ## Exports
 

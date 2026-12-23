@@ -1,0 +1,5 @@
+exit: 1
+--- stdout
+--- files
+--- stderr (not compared)
+CodeBreaker: /Missing: CB_STATUS_OBJECT_NAME_NOT_FOUND

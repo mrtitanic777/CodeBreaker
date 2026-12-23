@@ -15,6 +15,12 @@ usage: codebreaker <command> [arguments]
     xbox                            Xbox 360 tools: edit and re-sign a program, crypto, recompiler setup
 
 Also:
+    open FILE                       a program through its format driver: its sections and functions
+    list FILE                       the volumes in a disc, disk or package, and their files
+    processors                      every processor CodeBreaker reads
+    drivers                         the format drivers loaded
+    namespace                       the kernel's objects as a tree
+    version                         the versions of the program and its kernel
     settings                        every setting, and whether what it names is there
     cache                           what the cache keeps; prune or clear it (--tidy cleans <state>)
     regress <all15|setup|slow>      the milestone regression: the 15 MINI.CAB modules rebuilt and booted to Setup's

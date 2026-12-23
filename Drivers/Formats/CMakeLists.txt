@@ -1,3 +1,2 @@
-# Formats: migrated from src/formats; its target (cb_formats) is made by
-# Migration/Build.cmake until it meets the rules (docs/MIGRATION.md).
+# Formats: a library of the program; Migration/Build.cmake builds it (cb_formats).
 cb_component()

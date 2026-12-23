@@ -1,5 +1,4 @@
-// app/codebreaker_main.cpp -- THE `codebreaker` program: main is the command table of cb::app directly. It runs every native command
-// as codebreaker.exe does, and hosts the worker processes of the lane kit and of analyze (it launches ITSELF as the worker: host_hook.cpp).
+// app/program.cpp -- see program.hpp. It runs every command of the command table, and hosts the worker processes of the lane kit and of analyze (it launches ITSELF as the worker: host_hook.cpp).
 //
 //     codebreaker [--corpus NAME] <command> [arguments]
 //     codebreaker                 no command: the window (app/window.hpp); `app` likewise
@@ -13,6 +12,8 @@
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "app/program.hpp"
 
 #include "app/commands.hpp"
 #include "app/native_commands.hpp"
@@ -133,7 +134,7 @@ void state_beside_input(const std::vector<std::string>& args) {
 
 }  // namespace
 
-int main(int argc, char** argv) {
+int cb::app::run_program(int argc, char** argv, const std::function<void(CommandTable&)>& add_commands) {
 #ifdef _WIN32
     SetUnhandledExceptionFilter(&report_crash);
 #endif
@@ -155,5 +156,5 @@ int main(int argc, char** argv) {
     if (!has_command && cb::app::window::available()) return cb::app::window::run({}, true);
     // no command, help, or a word that is no command: the table prints the catalog or the usage
     state_beside_input(args);
-    return cb::app::run_native_command(args);
+    return cb::app::run_native_command(args, add_commands);
 }

@@ -286,7 +286,7 @@ std::string Config::corpora_text() const {
 
 // The folder a run keeps what it makes in: setting "state" (the work folder names its own in codebreaker.json), else the work
 // folder's codebreaker/, else <checkout>/work/state (a command run on no target; the program sets CB_STATE beside a file it is
-// given when there is no work folder: app/codebreaker_main.cpp).
+// given when there is no work folder: app/program.cpp).
 stdfs::path Config::converted_root() const {
     if (auto c = path("converted")) return *c;
     if (auto w = work_folder()) return *w / "converted";

@@ -8,10 +8,7 @@
     "Runtime.lib"
   ],
   "exports": [],
-  "migrated": {
-    "from": [
-      "src/formats"
-    ],
+  "linked": {
     "target": "cb_formats"
   }
 }

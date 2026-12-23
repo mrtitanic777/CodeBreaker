@@ -327,7 +327,7 @@ only uses the layers below it, and every build checks that.
 
 | Folder | What's there |
 |---|---|
-| [`Shells`](Shells) | The programs: `CodeBreaker.exe` over the new kernel, and the full app, commands and MCP server |
+| [`Shells`](Shells) | The program, `CodeBreaker.exe`: its commands, window and MCP server |
 | [`Sdk`](Sdk) | The SDK: `CodeBreaker.lib`, and the C and C++ library with its headers |
 | [`Subsystems`](Subsystems) | Decompilers, languages, .NET, Java, Xbox 360, building, emulation and checking |
 | [`Drivers`](Drivers) | File formats: Windows, Xbox, consoles, disc and disk images, archives |

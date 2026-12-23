@@ -35,7 +35,7 @@ bool available();
 std::string_view identity();
 
 // From now on process::run runs `wcc` / `wcc386` (with or without .exe) with these compilers instead of starting them,
-// unless CB_WCC=exe. The program calls it at startup (app/codebreaker_main.cpp), after x86link::install().
+// unless CB_WCC=exe. The program calls it at startup (app/program.cpp), after x86link::install().
 void install();
 
 // One compile: the compiler's arguments (what follows its name on the command line), run in `folder`. `bodies`: the function

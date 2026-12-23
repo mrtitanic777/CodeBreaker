@@ -472,21 +472,24 @@ CB_TEST("port.verify.run_cases", [] {
     const v::Config config = f.config(R"([
         {"name":"hello","cmd":"/c echo hi","then":[{"name":"after","cmd":"/c type OUT.TXT"}]},
         {"name":"ghost","program":"ghost","cmd":"/c echo no"},
-        {"name":"env","cmd":"/c echo %CB_VERIFY_A%%CB_VERIFY_B%"},
-        {"name":"hang","cmd":"/c ping -n 30 127.0.0.1"}])",
+        {"name":"env","cmd":"/c echo %CB_VERIFY_A%%CB_VERIFY_B%"}])",
                                        std::format(R"("env":{{"CB_VERIFY_A":"from the file"}},"programs":{{"ghost":{{"original":"x.exe","port":"{}"}}}})",
                                                    cb::fs::to_text(f.base() / "not-built.exe")));
     v::Services services;
-    services.port_timeout = std::chrono::milliseconds(8000);   // (long enough for `echo` on a machine running the whole gate; "hang" pings for 30 s)
+    services.port_timeout = std::chrono::minutes(2);   // (`echo` is held up on a machine running the whole gate; only a hang waits this long)
     const auto consoles = v::run_cases(config, f.base(), cmd_exe(), {{"CB_VERIFY_B", " and more"}}, services);
-    CB_CHECK_EQ(consoles.size(), std::size_t{4});   // (the ghost's case is left out)
+    CB_CHECK_EQ(consoles.size(), std::size_t{3});   // (the ghost's case is left out)
     CB_CHECK_EQ(consoles[0].name, "hello");
     CB_CHECK_EQ(consoles[0].console, "hi\r\n");
     CB_CHECK_EQ(consoles[1].name, "after");
     CB_CHECK_EQ(consoles[2].name, "env");
     CB_CHECK_EQ(consoles[2].console, "from the file and more\r\n");
-    CB_CHECK_EQ(consoles[3].name, "hang");
-    CB_CHECK(consoles[3].console.ends_with("\n(did not end)"));
+    const v::Config hang = f.config(R"([{"name":"hang","cmd":"/c ping -n 30 127.0.0.1"}])", "");
+    services.port_timeout = std::chrono::seconds(3);
+    const auto stopped = v::run_cases(hang, f.base(), cmd_exe(), {}, services);
+    CB_CHECK_EQ(stopped.size(), std::size_t{1});
+    CB_CHECK_EQ(stopped.at(0).name, "hang");
+    CB_CHECK(stopped.at(0).console.ends_with("\n(did not end)"));
 });
 
 // ---- the original's run, kept -------------------------------------------------------------------------------------------

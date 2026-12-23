@@ -1,0 +1,17 @@
+exit: 0
+--- stdout
+PE x86, read as x86-32
+  BFEA1000  55                       push ebp
+  BFEA1001  8B EC                    mov ebp, esp
+  BFEA1003  8B 45 0C                 mov eax, dword ptr [ebp + 0xc]
+  BFEA1006  83 F8 01                 cmp eax, 1
+  BFEA1009  75 27                    jne 0xbfea1032
+  BFEA100B  B0 00                    mov al, 0
+  BFEA100D  86 05 16 20 EA BF        xchg byte ptr [0xbfea2016], al
+  BFEA1013  0A C0                    or al, al
+  BFEA1015  74 1B                    je 0xbfea1032
+  BFEA1017  FF 75 08                 push dword ptr [ebp + 8]
+  BFEA101A  E8 DB 03 00 00           call 0xbfea13fa
+  BFEA101F  68 0D 20 EA BF           push 0xbfea200d
+--- files
+--- stderr (not compared)

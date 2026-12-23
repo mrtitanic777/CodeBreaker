@@ -1,9 +1,9 @@
 {
   "name": "CodeBreaker.App",
-  "kind": "exe",
+  "kind": "lib",
   "layer": "shell",
   "prefix": "",
-  "description": "The program: codebreaker.exe's commands, the window, the MCP and HTTP servers (to join the CodeBreaker shell).",
+  "description": "CodeBreaker.exe's commands, the window, the MCP and HTTP servers: the library Shells/CodeBreaker makes the program of.",
   "dependencies": [
     "Analysis.lib",
     "Build.lib",
@@ -42,6 +42,6 @@
       "src/app",
       "src/ui"
     ],
-    "target": "codebreaker"
+    "target": "cb_app"
   }
 }

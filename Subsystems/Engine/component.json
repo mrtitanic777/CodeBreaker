@@ -32,10 +32,7 @@
     "Verify.lib"
   ],
   "exports": [],
-  "migrated": {
-    "from": [
-      "src/engine"
-    ],
+  "linked": {
     "target": "cb_engine"
   }
 }

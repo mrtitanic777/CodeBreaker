@@ -10,8 +10,9 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **CodeBreaker lives in a new repository, CodeBreakerV2 (2026-12-17),** rebuilt as layers: a platform layer, a kernel, drivers, subsystems,
   an SDK and shells. The code moved; what the commands do did not change. `src/<folder>` in the entries below is now a component
   (`docs/MIGRATION.md`).
-- **`CodeBreaker.exe`, a new shell over the kernel,** opens, lists, extracts and disassembles through five format drivers: Windows,
-  Xbox, consoles, media and archives.
+- **One program** (2026-12-22): `CodeBreaker.exe` has every command, the window and the servers, and the commands over the kernel, which
+  were a second program: `open`, `list`, `processors`, `drivers`, `namespace`, `version`, `extract FILE --file PATH OUT` and
+  `inspect FILE --instructions`. They go through five format drivers: Windows, Xbox, consoles, media and archives.
 - **The disassembler is faster than Zydis at turning x86 code into text** (2026-12-21): 1.6 to 1.8 times as fast on code it has not
   seen, 2.1 to 2.5 times on code it has ([speed](docs/development/speed.md)). Every processor's descriptions are read the new way.
 - **The x86 disassembler reads what Zydis reads** (2026-12-22): wrong registers, memory sizes, vector lengths and instruction lengths fixed,

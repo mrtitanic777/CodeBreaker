@@ -1,0 +1,5 @@
+exit: 2
+--- stdout
+--- files
+--- stderr (not compared)
+usage: CodeBreaker disasm <file> [--processor <name>] [--address <hex>] [--count <n>]

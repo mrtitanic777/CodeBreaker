@@ -1,0 +1,20 @@
+exit: 0
+--- stdout
+NE x86, 16-bit, module LZEXPAND
+Entry point none
+
+Sections (12)
+  0001:0000  memory 456, file 456 at 0x300  code  Segment 1
+  0002:0000  memory 1882, file 1882 at 0x7E0  code  Segment 2
+  0003:0000  memory 24, file 24 at 0xFD0  code  Segment 3
+  0004:0000  memory 504, file 504 at 0xFF0  code  Segment 4
+  0005:0000  memory 402, file 402 at 0x1220  code  Segment 5
+  0006:0000  memory 268, file 268 at 0x13C0  code  Segment 6
+  0007:0000  memory 752, file 752 at 0x14E0  code  Segment 7
+  0008:0000  memory 584, file 584 at 0x1840  code  Segment 8
+  0009:0000  memory 826, file 826 at 0x1AB0  code  Segment 9
+  000A:0000  memory 760, file 760 at 0x1E10  code  Segment 10
+  000B:0000  memory 882, file 882 at 0x2140  code  Segment 11
+  000C:0000  memory 644, file 644 at 0x520  data, writable  Segment 12
+--- files
+--- stderr (not compared)

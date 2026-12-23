@@ -53,9 +53,14 @@ int main() {
     EXPECT(Shell::ProcessorOf("x86", 16) == "x86-16" && Shell::ProcessorOf("x86", 32) == "x86-32");
     EXPECT(Shell::ProcessorOf("Z80", 16) == "z80" && Shell::ProcessorOf("Nothing", 32).empty());
     EXPECT(Run({"list", "NoSuchDisc.iso"}, out, errors) == 1 && errors.find("CB_STATUS_FILE_NOT_FOUND") != std::string::npos);
-    EXPECT(Run({"extract", "NoSuchDisc.iso", "A.TXT"}, out, errors) == 2);
+    EXPECT(Run({"extract-file", "NoSuchDisc.iso", "A.TXT"}, out, errors) == 2);
     EXPECT(Run({"version"}, out, errors) == 0 && out.find("Core 0.1") != std::string::npos);
     EXPECT(Run({"help"}, out, errors) == 0 && out.find("usage") != std::string::npos);
+    EXPECT(Run({"list", "--help"}, out, errors) == 0 && out.find("usage") != std::string::npos);
+    for (const char* command : Shell::Commands) {
+        Run({command}, out, errors);
+        EXPECT(errors.find("unknown command") == std::string::npos);
+    }
     EXPECT(Run({"frobnicate"}, out, errors) == 2);
     EXPECT(Run({"namespace", "--depth", "x"}, out, errors) == 2);
     if (failures != 0) {

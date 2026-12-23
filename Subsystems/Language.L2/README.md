@@ -11,7 +11,7 @@ library, `cb_l2`; now they have their own folder too. It leaves the migrated sta
 
 ## Exports
 
-None yet: other components use its C++ headers directly while it is migrated.
+Its C++ headers, under `include/`.
 
 ## Dependencies
 

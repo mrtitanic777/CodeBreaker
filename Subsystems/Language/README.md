@@ -2,15 +2,13 @@
 
 ## Purpose
 
-L2 and the translator: front ends, the typed tree and every language back end (to be split into Language.L2 and one subsystem per language).
+The translator every language shares: its front ends, the typed tree and the back ends without a part of their own.
 
-Migrated from CodeBreaker's `src/translate` as it was (docs/MIGRATION.md, stage 1): the code is the old code, in its old
-folders under `src/`, built by `Migration/Build.cmake` as the static library `cb_translate`. It leaves the
-migrated state when it meets every rule of RULES.md (its own binary, a C ABI at its edges, the naming rules).
+A library linked into the program (RULES.md, "Linked components"), built by `Migration/Build.cmake` as `cb_translate`.
 
 ## Exports
 
-None yet: other components use its C++ headers directly while it is migrated.
+Its C++ headers, under `include/`.
 
 ## Dependencies
 

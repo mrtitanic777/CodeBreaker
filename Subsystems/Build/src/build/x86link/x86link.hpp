@@ -25,7 +25,7 @@ using Run = owide::Run;   // exit_code, out (wlink.exe's stdout) and err (its st
 bool available();
 
 // From now on process::run runs `wlink` / `wlink.exe` with this linker instead of starting it (every caller: the build
-// driver, the lanes, the writers), unless CB_WLINK=exe. The program calls it at startup (app/codebreaker_main.cpp).
+// driver, the lanes, the writers), unless CB_WLINK=exe. The program calls it at startup (app/program.cpp).
 void install();
 
 // One link: wlink's arguments (what follows `wlink` on its command line), run in `folder`.

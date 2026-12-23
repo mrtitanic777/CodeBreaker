@@ -18,11 +18,7 @@
       "ordinal": 1
     }
   ],
-  "migrated": {
-    "from": [
-      "src/formats"
-    ],
-    "target": "cb_formats",
-    "split_from": "Drivers/Formats"
+  "linked": {
+    "target": "cb_formats"
   }
 }

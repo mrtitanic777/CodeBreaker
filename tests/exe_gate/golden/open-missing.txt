@@ -1,0 +1,5 @@
+exit: 1
+--- stdout
+--- files
+--- stderr (not compared)
+CodeBreaker: <work>/no_such_file.dll: CB_STATUS_FILE_NOT_FOUND

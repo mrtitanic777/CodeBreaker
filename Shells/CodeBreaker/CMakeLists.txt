@@ -1,2 +1,25 @@
-# CodeBreaker.exe: the command-line shell, a program over CodeBreaker.lib and nothing else.
+# CodeBreaker.exe: the one program. It goes where every tool looks for it (Migrated/bin), with the kernel and the format
+# drivers beside it; the kernel is loaded by the first command that uses it, so the others start as fast as before.
 cb_component()
+set_target_properties(CodeBreaker.exe PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/Migrated/bin")
+if(WIN32)
+  # the icon and version information, the manifest, and the allocator for small blocks (it reserves address space with VirtualAlloc)
+  target_sources(CodeBreaker.exe PRIVATE "${CB_REPO}/Shells/CodeBreaker.App/src/app/allocator_main.cpp"
+                 "${CB_REPO}/Shells/CodeBreaker.App/src/app/codebreaker.rc" ${CB_PROGRAM_MANIFEST})
+else()
+  set_target_properties(CodeBreaker.exe PROPERTIES OUTPUT_NAME codebreaker)
+endif()
+target_link_libraries(CodeBreaker.exe PRIVATE cb_app cb_core)
+if(MSVC)
+  target_link_libraries(CodeBreaker.exe PRIVATE delayimp)
+  target_link_options(CodeBreaker.exe PRIVATE /DELAYLOAD:Core.dll /DELAYLOAD:Platform.dll)
+endif()
+cb_copy_prebuilt_dlls(CodeBreaker.exe)
+cb_replace_running(CodeBreaker.exe)
+set(kernel Core.dll Platform.dll Formats.Archives.dll Formats.Consoles.dll Formats.Media.dll Formats.Windows.dll Formats.Xbox.dll)
+add_dependencies(CodeBreaker.exe decompiler pcodecheck ${kernel})   # (the programs it starts, and what it loads)
+list(TRANSFORM kernel REPLACE "(.+)" "$<TARGET_FILE:\\1>")
+add_custom_command(TARGET CodeBreaker.exe POST_BUILD
+                   COMMAND ${CMAKE_COMMAND} -E copy_if_different ${kernel} "$<TARGET_FILE_DIR:CodeBreaker.exe>")
+add_custom_target(codebreaker)   # (the name every script builds it by)
+add_dependencies(codebreaker CodeBreaker.exe)

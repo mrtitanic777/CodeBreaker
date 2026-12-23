@@ -95,7 +95,7 @@ int ExtractEntry(const std::vector<std::string>& arguments, std::ostream& out, s
         }
     }
     if (plain.size() != 3) {
-        errors << "usage: CodeBreaker extract <file> <path in the volume> <output file> [--volume <n>]\n";
+        errors << "usage: CodeBreaker extract-file <file> <path in the volume> <output file> [--volume <n>]\n";
         return 2;
     }
     Handle volume;

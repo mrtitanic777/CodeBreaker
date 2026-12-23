@@ -1,0 +1,10 @@
+exit: 0
+--- stdout
+/Drivers                                 Directory
+  Formats.Archives.dll                   Driver
+  Formats.Consoles.dll                   Driver
+  Formats.Media.dll                      Driver
+  Formats.Windows.dll                    Driver
+  Formats.Xbox.dll                       Driver
+--- files
+--- stderr (not compared)

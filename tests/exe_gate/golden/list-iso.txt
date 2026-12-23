@@ -1,0 +1,11 @@
+exit: 0
+--- stdout
+Volume 0: iso9660, label MINI_SETUP (6 entries)
+  <time>        <dir>  Docs
+  <time>           14  Docs/Hello.txt
+  <time>        <dir>  Win95
+  <time>         2321  Win95/Mini.cab
+  <time>           15  Win95/Readme
+  <time>          420  Win95/Setup.exe
+--- files
+--- stderr (not compared)

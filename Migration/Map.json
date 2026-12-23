@@ -465,7 +465,7 @@
         "app",
         "ui"
       ],
-      "target": "codebreaker",
+      "target": "cb_app",
       "description": "The program: codebreaker.exe's commands, the window, the MCP and HTTP servers (to join the CodeBreaker shell)."
     }
   ],

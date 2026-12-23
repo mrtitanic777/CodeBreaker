@@ -21,7 +21,7 @@ CodeBreakerV2/
   Drivers/<Name>/         Formats.Windows.dll ... format drivers (one family of formats each)
   Subsystems/<Name>/      Decompiler, Language.L2, Emulator ...
   Sdk/CodeBreaker/        CodeBreaker.lib    the SDK library programs link against
-  Shells/CodeBreaker/     CodeBreaker.exe    the command-line shell
+  Shells/CodeBreaker/     CodeBreaker.exe    the program: every command, the window, the servers
   Tools/<Name>/           build-time programs (RuleCheck)
   ThirdParty/<name>/      other people's code, unmodified
   CMake/                  the build's shared CMake functions
@@ -35,7 +35,7 @@ CodeBreakerV2/
 ```
 
 The group folder (`Kernel`, `Drivers`, ...) names the layer, so a path says where a component sits. The SDK
-library and the shell are both named `CodeBreaker`; the group folder keeps their folders apart.
+library and the program are both named `CodeBreaker`; the group folder keeps their folders apart.
 
 ## 1. One component = one folder = one binary
 
@@ -210,7 +210,7 @@ folders. Such a part is a static library whose interface is its C++ headers, mar
 | Rule | For a linked component |
 |---|---|
 | 1, 2, 9, 10, 12, 13 | As for any other; `kind` is `lib` in any layer (or the layer's own kind), and `prefix` is empty |
-| 3 | As for any other, but it may also depend on another part of the program in its own layer, without a cycle. It may not include a private file of another part. Its tests are part of one program, `cb_tests`, and may use any part that is not above it without declaring it |
+| 3 | As for any other, but it may also depend on another part of the program in its own layer, without a cycle. It may not include a private file of another part. Its tests are part of one program, `cb_tests`, and may use any part that is not above it without declaring it. A program (`exe`) may depend on the linked parts of its own layer: it is made of them |
 | 4, 7, 8, 11 | Not asked: they are about a binary's C functions and registries |
 | 6 | Not asked: the code keeps the file names it came with (`tidy_state.cpp`) |
 

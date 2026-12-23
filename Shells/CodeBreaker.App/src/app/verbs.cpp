@@ -21,7 +21,7 @@ namespace {
 namespace stdfs = std::filesystem;
 
 constexpr std::array<std::string_view, 9> kVerbs = {"convert", "inspect", "extract", "build", "check", "compare", "corpus", "lookup", "xbox"};
-constexpr std::array<std::string_view, 12> kKept = {"settings", "cache", "regress", "serve", "mcp", "report", "app", "disassemble", "assemble", "compile", "link", "translate"};   // ("disassemble" .. "link": the front door of each role, app/role_commands; "translate": the translator's own commands, conform first)
+constexpr std::array<std::string_view, 18> kKept = {"open", "list", "processors", "drivers", "namespace", "version", "settings", "cache", "regress", "serve", "mcp", "report", "app", "disassemble", "assemble", "compile", "link", "translate"};   // ("disassemble" .. "link": the front door of each role, app/role_commands; "translate": the translator's own commands, conform first)
 
 // The modes: verb, flag (or word), the older command, the kind of input that picks it (when rows share a flag).
 // clang-format off
@@ -56,7 +56,9 @@ constexpr Mode kModes[] = {
     {"inspect", "--calls",         "ppc-calls",       std::nullopt},
     {"inspect", "--switch-tables", "switch-tables",   std::nullopt},
     {"inspect", "--facts",         "facts",           std::nullopt},
+    {"inspect", "--instructions",  "disasm",          std::nullopt},
     // extract FILE [OUT]: files out of any container (--list lists instead)
+    {"extract", "--file",        "extract-file",      std::nullopt},   // extract DISC --file PATH OUT: one file out of a volume
     {"extract", "--media",       "media",             std::nullopt},
     {"extract", "--cab",         "cab",               std::nullopt},
     {"extract", "--xbox-disc",   "xbox-disc",         std::nullopt},

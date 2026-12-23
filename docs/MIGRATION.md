@@ -13,14 +13,14 @@ plan, its steps and the scripts that did it are in this repository's history (up
 
 | File | What it is |
 |---|---|
-| `Build.cmake`, `Components.cmake` | The build of the moved components: libraries, engines, `codebreaker.exe` and `cb_tests`. Edited by hand now |
+| `Build.cmake`, `Components.cmake` | The build of the moved components: libraries, engines and `cb_tests`; the program is `Shells/CodeBreaker`. Edited by hand now |
 | `Map.json` | Which old folder went to which component |
 | `Measure.py` | Runs the tests in shards, and measures builds and tests |
 
 An old path in a commit or a comment, such as `src/decompile/origin.cpp`, is found through the map: `decompile` is
 `Subsystems/Decompiler`, so it is `Subsystems/Decompiler/src/origin.cpp`.
 
-A component still marked `migrated` in its `component.json` has not been brought under every rule ([RULES.md](../RULES.md), "Migrated
+A component marked `linked` in its `component.json` meets the rules for a part of the program. One still marked `migrated` in its `component.json` has not been brought under every rule ([RULES.md](../RULES.md), "Migrated
 components"). [INDEX.md](../INDEX.md) lists them.
 
 ## Where the restructure ended (2026-12-18)
