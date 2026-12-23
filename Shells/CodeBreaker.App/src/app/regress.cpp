@@ -236,7 +236,7 @@ Report run(Tier tier, const Services& s, const Options& o) {
 
     // build: the working folders of a module (<state>/build/<name>) are one for the checkout, so one regress run builds at a time; the
     // lock is let go before the boots (they use this run's own copies of the images)
-    file_lock::FileLock build_lock = hold(s, "build", "its build folders are in use");
+    file_lock::FileLock build_lock = o.built ? file_lock::FileLock{} : hold(s, "build", "its build folders are in use");   // (kept images need no build folder)
     setup16::Replace replace;
     bool all_linked = true;
     const auto build_set = [&](const std::vector<std::string>& names, const stdfs::path& originals, bool all_assembly, std::string_view set) {

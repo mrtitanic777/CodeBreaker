@@ -156,6 +156,15 @@ CB_TEST("decompile.origin.a_call_with_another_segment_in_ds_is_assembly", [] {
                          "calls with another segment in DS"));
 });
 
+// KEYBOARD.DRV's GetBIOSKeyProc and the interrupt handler after it, which only a vector knows: the function's own place ends at its return.
+CB_TEST("decompile.origin.what_follows_a_function_unreached_is_not_its_own", [] {
+    const auto rest = [](const Bytes& bytes) { return origin_rest(dsc::Code16(bytes), 0, static_cast<std::int64_t>(bytes.size())); };
+    CB_CHECK_EQ(rest({0xA1, 0x08, 0x01, 0xCB, 0x1E, 0x50, 0x06, 0xE4, 0x60, 0x07, 0x58, 0x1F, 0xCF}), std::int64_t{4});   // mov ax,[108h] ; retf ; push ds ; ..
+    CB_CHECK_EQ(rest({0xA1, 0x08, 0x01, 0xCB, 0x90, 0x00, 0xCC}), std::int64_t{0});                                          // only what fills up
+    // mov bx,[bp+4] ; cmp ax,1 ; ja 13h ; mov bx,ax ; shl bx,1 ; jmp cs:[bx+13h] ; ret ; ret ; (0013) the switch's table: its own
+    CB_CHECK_EQ(rest({0x3D, 0x01, 0x00, 0x77, 0x09, 0x8B, 0xD8, 0xD1, 0xE3, 0x2E, 0xFF, 0xA7, 0x10, 0x00, 0xC3, 0xC3, 0x0E, 0x00, 0x0F, 0x00}), std::int64_t{0});
+});
+
 CB_TEST("decompile.origin.es_read_as_it_came_is_an_argument", [] {
     // push di ; mov di,dx ; mov dx,es:[di] ; pop di ; ret -- KRNL386's 1:51F2
     CB_CHECK(origin_has(origin_judged({0x57, 0x8B, 0xFA, 0x26, 0x8B, 0x15, 0x5F, 0xC3}), "argument in ES (0003)"));

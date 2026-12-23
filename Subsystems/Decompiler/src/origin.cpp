@@ -731,6 +731,23 @@ void judge(Origin& o, const Code16& code, std::int64_t start, std::int64_t end, 
     o.language = o.evidence.empty() ? Language::C : Language::Assembly;
 }
 
+std::int64_t origin_rest(const Code16& code, std::int64_t start, std::int64_t end) {
+    const std::vector<Insn> body = origin_body(code, start, end);
+    if (body.empty()) return 0;
+    std::int64_t own = start;
+    for (std::size_t k = 0; k < body.size(); ++k) {
+        own = std::max(own, body[k].end());
+        if (const auto table = origin_switch_table(body, k); table && table->second <= end) own = std::max(own, table->second);
+    }
+    const ByteView image = code.bytes();
+    end = std::min<std::int64_t>(end, static_cast<std::int64_t>(image.size()));
+    for (std::int64_t at = own; at < end; ++at) {   // (0, NOP and INT 3 are what lies between functions)
+        const std::uint8_t b = image[static_cast<std::size_t>(at)];
+        if (b != 0 && b != 0x90 && b != 0xCC) return own;
+    }
+    return 0;
+}
+
 Result module16(const formats::ne::Module& module, const std::filesystem::path& workdir, dsc::Knowledge& knowledge, const std::map<std::int64_t, std::string>* more,
                 const dsc::Policy& policy) {
     dsc::NeDescription d = dsc::describe16(module, workdir, knowledge, policy);
@@ -765,6 +782,7 @@ Result module16(const formats::ne::Module& module, const std::filesystem::path& 
         o.va = va;
         o.name = name;
         judge(o, code, place.off, end, std::set<std::int64_t>(offsets.begin(), offsets.end()), g3, names, dsc::address(place.seg, 0));
+        o.rest = origin_rest(code, place.off, end);
         if (g3) compiler_forms(o, code, place.off, end);
         res.functions.emplace(va, std::move(o));
     }

@@ -731,6 +731,21 @@ void decide_forced(Ctx16& c) {
             if (c.stems.contains(n) && !kept.contains(n)) c.forced.insert(n);
         }
     }
+    // Code or data after a function's end that no name is known for (Origin::rest) stays in the frame of its segment, and only a segment with a function
+    // in assembly has one: where all are C, the first with such a rest is kept as its instructions.
+    std::map<std::uint32_t, std::string> first_rest;
+    std::set<std::uint32_t> framed;
+    for (const std::string& n : c.order) {
+        const auto sg = c.segment_of.find(n);
+        if (sg == c.segment_of.end() || !c.stems.contains(n)) continue;
+        if (c.forced.contains(n)) framed.insert(sg->second);
+        else if (const auto o = b.origins.find(n); o != b.origins.end() && o->second.rest != 0) first_rest.emplace(sg->second, n);
+    }
+    for (const auto& [seg, n] : first_rest) {
+        if (framed.contains(seg)) continue;
+        c.forced.insert(n);
+        c.evidence(n, "what follows its end is no function known, and its segment has no assembly to keep it in -- kept as its instructions");
+    }
 }
 
 // Where a self-loading module cuts its segments after start-up, and which functions find no room below it.

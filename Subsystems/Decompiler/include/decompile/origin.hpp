@@ -47,6 +47,10 @@ struct Origin {
     Language language = Language::C;
     std::vector<std::string> evidence;   // why assembly (one piece makes it so), each "<kind> (<detail>)"
     std::vector<std::string> compiler;   // the C compiler's fingerprints
+    // Where in its segment what is not its own begins, before the next function known (0: nowhere): code no way through the function reaches and no
+    // name is known for. KEYBOARD.DRV's GetBIOSKeyProc ends at 10:0036, where the keyboard's interrupt handler starts, whose address only a vector has.
+    // A function rebuilt from C takes its own place, not that.
+    std::int64_t rest = 0;
 
     // "<name language: evidence; ...>" -- the evidence, else the compiler's fingerprints, else "nothing either way".
     std::string describe() const;
@@ -76,6 +80,7 @@ Result module16(const formats::ne::Module& module, const std::filesystem::path& 
 void judge(Origin& o, const decompile::describe::Code16& code, std::int64_t start, std::int64_t end, const std::set<std::int64_t>& starts, bool g3,
            const std::map<std::int64_t, std::string>& names, std::int64_t base);
 // After it, for a module of C 7 or 8: one judged assembly by nothing but what that compiler makes for _fastcall or an _asm block is C.
+std::int64_t origin_rest(const decompile::describe::Code16& code, std::int64_t start, std::int64_t end);   // Origin::rest of the function at `start`
 void compiler_forms(Origin& o, const decompile::describe::Code16& code, std::int64_t start, std::int64_t end);
 
 // The text `codebreaker origin <module>` prints: "<name>: N functions -- C C, A assembly", the twelve commonest reasons, and with `list` a

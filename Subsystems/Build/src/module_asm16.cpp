@@ -367,7 +367,9 @@ std::map<std::string, asm16::Import> assemble16(AssemblyJob& job) {
                 for (std::size_t k = 0; k < offsets.size(); ++k) {
                     const std::string& n = at.at(Place{seg, offsets[k]});
                     if (names.contains(n)) continue;
-                    const std::uint32_t hi = k + 1 < offsets.size() ? offsets[k + 1] : end;
+                    std::uint32_t hi = k + 1 < offsets.size() ? offsets[k + 1] : end;
+                    // (its own place ends where what is not its own begins -- Origin::rest: that stays, as its bytes, where it was)
+                    if (const auto o = b.origins.find(n); o != b.origins.end() && o->second.rest > offsets[k] && o->second.rest < hi) hi = static_cast<std::uint32_t>(o->second.rest);
                     holes.push_back({offsets[k], hi, publics.contains(n) ? publics.at(n).symbol : "_" + n});
                 }
             }

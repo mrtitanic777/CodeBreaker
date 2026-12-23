@@ -216,6 +216,10 @@ CB_TEST("app.regress.built_boots_kept_images_and_builds_nothing", [] {
     CB_CHECK_EQ(ours.size(), std::size_t{2});                                          // (the thirteen others stay the originals)
     CB_CHECK(has(r.text(), "nothing was built; ours: GDI.EXE, USER.EXE"));
     CB_CHECK(rsfs::exists(keep / "GDI.EXE"));                                          // (the run's cleanup leaves the kept images)
+    {
+        const auto other = file_lock::try_acquire(s.lock_dir / "build.lock", "pid 5150");   // (another run is building: no wait)
+        CB_CHECK(run(Tier::All15, s, {.runs = 1, .built = keep}).pass);
+    }
     CB_CHECK_THROWS_AS(UsageError, run(Tier::Setup, s, {.only = {"SUWIN.EXE"}, .built = keep}));   // (no image of it there)
     CB_CHECK_THROWS_AS(UsageError, run(Tier::All15, s, {.built = f.dir.path() / "nothing"}));
 });
