@@ -50,7 +50,12 @@ struct Api {
 // this table are the library's own, each taken under one program-wide lock: a caller never has to remember it. The lock guards the library,
 // not any engine; an engine itself still belongs to one thread.
 const Api& api();
-// The library, for its path (messages, the third-party report).
+// CodeBreaker's own answer to the table, for where the library cannot be loaded (it is 64-bit; the program may be the 32-bit one) or CB_UNICORN_DLL is "none":
+// the emulators offer theirs (emulate/cpu/own_x86.hpp), before the first call of api().
+void offer_own(const Api& (*table)());
+// Whether the table in force is CodeBreaker's own, not the library's.
+bool is_own();
+// The library, for its path (messages, the third-party report). NotFoundError when the table is CodeBreaker's own.
 const DynLib& library();
 
 // An open engine for one scope: opened under the lock, closed under it. UC_ERR is thrown as EmulationError (check below).

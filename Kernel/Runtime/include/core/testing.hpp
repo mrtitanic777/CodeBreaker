@@ -77,6 +77,11 @@ std::string opt_in(std::string_view variable, std::string_view what);
 // `path` when it exists; otherwise the test is skipped as Missing, naming it and `what` it is.
 std::filesystem::path require(const std::filesystem::path& path, std::string_view what);
 
+// For a test that compares with Unicorn, or runs what only it has: skipped as Missing where CodeBreaker's own machines answer in its place (core/unicorn_api.hpp).
+void require_unicorn();
+// For a test that needs the Z3 solver (core/z3_api.hpp), which a 32-bit program cannot load.
+void require_z3();
+
 // CB_REQUIRE_INPUTS lists what the machine running the tests must have, as comma-separated phrases that appear in a skip's reason
 // ("a JDK", "the .NET SDK"; the reason is what the test passed to Skipped or require, "needs <phrase>"). A test skipped as Missing
 // for a listed phrase (case does not matter) fails instead. Continuous integration lists what it provides (.github/workflows/build.yml),

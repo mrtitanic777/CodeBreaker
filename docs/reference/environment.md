@@ -77,7 +77,7 @@ Set them the same way in the runs you compare.
 | `CB_NET_PORT_OFFSET` | number | Move the title's network ports up by this number (to run two copies on one computer) *(game runtime)* |
 | `CB_NO_CACHE` | flag | Do not read or write the build cache (results are the same, only slower; set it to rule the cache out) |
 | `CB_NO_CALL_OVERRIDES` | flag | Describe: ignore the recorded per-call overrides (set it to compare with and without them) |
-| `CB_NO_CONCOLIC` | flag | Verify lanes: skip the concolic input search |
+| `CB_NO_CONCOLIC` | flag | Verify lanes: skip the concolic input search (it is skipped too where Z3 cannot be loaded) |
 | `CB_NO_DS_OWN` | flag | Module scan: do not excuse code that owns the data segment |
 | `CB_NO_FP_CACHE` | flag | Verify lanes: do not reuse a verdict recorded for the same fingerprint |
 | `CB_NO_GATE` | flag | Gate: skip the Win16 gate (the regress command sets it for its child runs) |
@@ -170,7 +170,7 @@ A tool, a folder or a file CodeBreaker would otherwise look for itself.
 | `CB_THIRD_PARTY_BIN` | path | A folder of third-party DLLs to look in first (capstone, unicorn, zstd, ...) |
 | `CB_TOOLCHAINS` | path | The folder of toolchains (default: toolchains/ in the checkout) |
 | `CB_TOOLS_FILE` | path | A tool catalog file to use instead of config/tools.json |
-| `CB_UNICORN_DLL` | path | The Unicorn emulator library to load |
+| `CB_UNICORN_DLL` | path | The Unicorn emulator library to load; `none`: do without it, on CodeBreaker's own x86 machines (as the 32-bit program does) |
 | `CB_VB6` | path | The Visual Basic 6 compiler the VB6 lane runs |
 | `CB_VCVARS` | path | The vcvars batch file to build with (default: found in Visual Studio) |
 | `CB_VISUAL_STUDIO` | path | The Visual Studio folder to build with (default: found on this computer) |

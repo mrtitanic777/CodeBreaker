@@ -24,6 +24,7 @@
 #include "decompile/engine/core/cpp/loadimage.hh"
 #include "decompile/engine/core/cpp/opbehavior.hh"
 #include "decompile/engine/core/cpp/pcoderaw.hh"
+#include "decompile/engine/sla_globals.hh"
 #include "decompile/engine/core/cpp/sleigh.hh"
 #include "decompile/engine/pcode_wide_float.hh"
 
@@ -247,15 +248,6 @@ public:
     void dump(const ghidra::Address&, const std::string& mnem, const std::string& body) override { text = body.empty() ? mnem : mnem + " " + body; }
     std::string text;
 };
-
-void initialize_once() {
-    static const bool done = [] {
-        ghidra::AttributeId::initialize();
-        ghidra::ElementId::initialize();
-        return true;
-    }();
-    (void)done;
-}
 
 std::atomic<int> g_blocks_override{-1};   // -1: the environment (CB_PCODE_BLOCKS=0 turns blocks off); 0 / 1: forced
 
@@ -1269,15 +1261,13 @@ void Emulator::Impl::execWideOp(const Decoded& d, const Op& op) {
 }
 
 Emulator::Emulator(const std::filesystem::path& sla, const std::vector<std::pair<std::string, int>>& context) : impl_(std::make_unique<Impl>()) {
-    initialize_once();
+    cb::decompile::sleigh::initialize_core();
     Impl& o = *impl_;
     o.self = this;
     if (!std::filesystem::is_regular_file(sla)) throw std::runtime_error("no processor description " + sla.string());
     o.trans = std::make_unique<ghidra::Sleigh>(&o.image, &o.context);
     try {
-        std::istringstream name("<sleigh>" + sla.generic_string() + "</sleigh>");
-        ghidra::Element* root = o.store.parseDocument(name)->getRoot();
-        o.store.registerTag(root);
+        cb::decompile::sleigh::name_description(o.store, sla);
         o.trans->initialize(o.store);
         for (const auto& [variable, value] : context) o.context.setVariableDefault(variable, static_cast<ghidra::uintm>(value));
         o.trans->setDefaultFloatFormats();

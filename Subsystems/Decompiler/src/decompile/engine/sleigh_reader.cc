@@ -13,6 +13,7 @@
 
 #include "decompile/engine/core/cpp/loadimage.hh"
 #include "decompile/engine/core/cpp/opcodes.hh"
+#include "decompile/engine/sla_globals.hh"
 #include "decompile/engine/core/cpp/sleigh.hh"
 #include "decompile/engine/core/cpp/slghpatexpress.hh"
 #include "decompile/engine/core/cpp/slghsymbol.hh"
@@ -465,14 +466,6 @@ private:
     std::size_t used_ = 0;
 };
 
-void initialize_once() {
-    static std::once_flag once;
-    std::call_once(once, [] {
-        ghidra::AttributeId::initialize();
-        ghidra::ElementId::initialize();
-    });
-}
-
 }  // namespace
 
 struct Reader::Impl {
@@ -558,19 +551,11 @@ struct Reader::Impl {
 };
 
 Reader::Reader(const std::filesystem::path& sla, const std::vector<std::pair<std::string, int>>& context) : impl_(std::make_unique<Impl>()) {
-    initialize_once();
+    cb::decompile::sleigh::initialize_core();
     if (!std::filesystem::is_regular_file(sla)) throw std::runtime_error("no processor description " + sla.string());
     impl_->trans = std::make_unique<Translator>(&impl_->window, &impl_->context);
     try {
-        std::istringstream name("<sleigh>" + sla.generic_string() + "</sleigh>");
-        ghidra::Element* root = nullptr;
-        {
-            // (the decompiler's XML parser keeps its state in globals: two readers made at once on two threads corrupted each other)
-            static std::mutex xml;
-            std::lock_guard<std::mutex> hold(xml);
-            root = impl_->store.parseDocument(name)->getRoot();
-        }
-        impl_->store.registerTag(root);
+        cb::decompile::sleigh::name_description(impl_->store, sla);
         impl_->trans->initialize(impl_->store);
         if (sla.filename().string().rfind("x86", 0) == 0) impl_->longest = 15;
         for (const auto& [variable, value] : context) impl_->context.setVariableDefault(variable, static_cast<ghidra::uintm>(value));

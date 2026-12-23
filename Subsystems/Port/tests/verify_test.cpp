@@ -653,7 +653,7 @@ CB_TEST("port.verify.cbdos_original_against_a_port_in_cases", [] {
     CB_CHECK(report.rows[1].verdict == cb::store::Verdict::Divergent);
 });
 
-CB_TEST("port.verify.cbdos_missing_files", [] {
+CB_TEST("port.verify.cbdos_missing_files", [] { cb::testing::require_unicorn();
     v::CbdosRunner::Settings s;
     s.unicorn = "C:/no/such/unicorn.dll";
     CB_CHECK_THROWS_AS(cb::NotFoundError, (void)v::CbdosRunner::load(s));

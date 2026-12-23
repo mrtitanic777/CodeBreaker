@@ -19,7 +19,7 @@ int reg(const char* name) { return *uu::x86_register(name); }
 
 }  // namespace
 
-CB_TEST("emulate.pcode_cpu.x86_probe_unicorn", [] {
+CB_TEST("emulate.pcode_cpu.x86_probe_unicorn", [] { cb::testing::require_unicorn();
     const std::optional<std::string> filter = testing::opt_in("CB_X86_PROBE", "x86 programs to probe");
     // CB_X86_PROBE = programs separated by ';', each hex bytes with '+' between instructions
     std::string list = *filter;
@@ -74,7 +74,7 @@ CB_TEST("emulate.pcode_cpu.x86_probe_unicorn", [] {
 });
 
 // Unicorn's CPUID, leaf by leaf and sub-leaf by sub-leaf, printed as rows for the adapter's table (CB_X86_CPUID_DUMP=1).
-CB_TEST("emulate.pcode_cpu.x86_probe_unicorn_cpuid_table", [] {
+CB_TEST("emulate.pcode_cpu.x86_probe_unicorn_cpuid_table", [] { cb::testing::require_unicorn();
     (void)testing::opt_in("CB_X86_CPUID_DUMP", "the CPUID table dump");
     for (const bool extended : {false, true})
         for (unsigned index = 0; index <= 0x40; ++index)
@@ -96,7 +96,7 @@ CB_TEST("emulate.pcode_cpu.x86_probe_unicorn_cpuid_table", [] {
 });
 
 // Which instructions Unicorn refuses when a LOCK prefix is put in front of them (CB_X86_LOCK_DUMP=1): by opcode map (one byte, 0F) and whether the ModRM operand is a register.
-CB_TEST("emulate.pcode_cpu.x86_probe_unicorn_lock", [] {
+CB_TEST("emulate.pcode_cpu.x86_probe_unicorn_lock", [] { cb::testing::require_unicorn();
     (void)testing::opt_in("CB_X86_LOCK_DUMP", "the LOCK prefix dump");
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     const auto run = [&](const Bytes& code) {

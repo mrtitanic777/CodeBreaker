@@ -5,6 +5,7 @@
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
+#include "core/z3_api.hpp"
 
 namespace {
 
@@ -37,7 +38,7 @@ CB_TEST("verify.lane_common.switches_read_the_environment", [] {
     {
         fs::ScopedEnv a("CB_NO_FP_CACHE", std::nullopt), b("CB_NO_GUIDED", std::nullopt), c("CB_NO_CONCOLIC", std::nullopt),
             d("CB_PLAIN", std::nullopt);
-        CB_CHECK(lc::fp_cache_on() && lc::guided_on() && lc::concolic_on() && !lc::plain());
+        CB_CHECK(lc::fp_cache_on() && lc::guided_on() && lc::concolic_on() == cb::z3::available() && !lc::plain());
     }
     {
         fs::ScopedEnv a("CB_NO_FP_CACHE", "1"), b("CB_NO_GUIDED", "1"), c("CB_NO_CONCOLIC", "1"), d("CB_PLAIN", "1");
@@ -362,7 +363,7 @@ CB_TEST("verify.lane_common.guided_finds_inputs_for_branches_no_seed_took", [] {
     CB_CHECK(static_cast<int>(found.size()) <= lc::kMaxGuided);
 });
 
-CB_TEST("verify.lane_common.explored_limits_and_path_limits", [] {
+CB_TEST("verify.lane_common.explored_limits_and_path_limits", [] { cb::testing::require_z3();
     // an exploration of a function with no jumps: one path, and nothing more to find
     struct Seed {
         int id = 0;

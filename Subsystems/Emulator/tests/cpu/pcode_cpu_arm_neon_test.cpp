@@ -127,7 +127,7 @@ const char* const kOpNames[] = {
 
 // The lane library against Unicorn on random instructions: the number of instructions run, of differences, of words Unicorn runs that the decoder does not read, and of words the
 // decoder reads that Unicorn refuses.
-CB_TEST("emulate.pcode_cpu_arm_neon.the_lane_library_matches_unicorn_on_random_instructions", [] {
+CB_TEST("emulate.pcode_cpu_arm_neon.the_lane_library_matches_unicorn_on_random_instructions", [] { cb::testing::require_unicorn();
     uc::Unicorn unicorn;
     std::mt19937 rng(20261124);
     const unsigned count = runs_from_env("CB_ARM_NEON_RUNS", 20000);
@@ -201,7 +201,7 @@ CB_TEST("emulate.pcode_cpu_arm_neon.the_lane_library_matches_unicorn_on_random_i
 
 // The adapter on a program: d0-d31 are loaded from memory, one instruction runs, d0-d31 and the status register are stored; its stores are compared
 // with Unicorn's result for the instruction from the same registers.
-CB_TEST("emulate.pcode_cpu_arm_neon.the_adapter_matches_unicorn_on_programs", [] {
+CB_TEST("emulate.pcode_cpu_arm_neon.the_adapter_matches_unicorn_on_programs", [] { cb::testing::require_unicorn();
     uc::Unicorn unicorn;
     std::mt19937 rng(7161124);
     constexpr u32 kCode = 0x81000000, kData = 0x82000000, kStack = 0x83000000, kReturn = 0x100;

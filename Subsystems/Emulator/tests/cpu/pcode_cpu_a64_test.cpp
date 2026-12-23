@@ -395,10 +395,10 @@ void compare_and_swap() {
 
 }  // namespace cb
 
-CB_TEST("emulate.pcode_cpu.a64_instructions_run_as_on_unicorn", [] { cb::compare_random(true, "a64 instructions"); });
+CB_TEST("emulate.pcode_cpu.a64_instructions_run_as_on_unicorn", [] { cb::testing::require_unicorn(); cb::compare_random(true, "a64 instructions"); });
 
-CB_TEST("emulate.pcode_cpu.a64_programs_run_as_on_unicorn", [] { cb::compare_random(false, "a64 programs"); });
+CB_TEST("emulate.pcode_cpu.a64_programs_run_as_on_unicorn", [] { cb::testing::require_unicorn(); cb::compare_random(false, "a64 programs"); });
 
-CB_TEST("emulate.pcode_cpu.a64_exclusives_run_as_on_unicorn", [] { cb::compare_exclusives(); });
+CB_TEST("emulate.pcode_cpu.a64_exclusives_run_as_on_unicorn", [] { cb::testing::require_unicorn(); cb::compare_exclusives(); });
 
-CB_TEST("emulate.pcode_cpu.a64_compare_and_swap_runs_as_the_manual_says", [] { cb::compare_and_swap(); });
+CB_TEST("emulate.pcode_cpu.a64_compare_and_swap_runs_as_the_manual_says", [] { cb::testing::require_unicorn(); cb::compare_and_swap(); });

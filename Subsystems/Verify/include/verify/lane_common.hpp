@@ -50,7 +50,7 @@ namespace cb::verify::lane_common {
 bool fp_cache_on();
 // False when CB_NO_GUIDED is set: no branch-guided inputs (to measure what they add).
 bool guided_on();
-// False when CB_NO_CONCOLIC is set: the branch-guided inputs are guessed (verify/guided) rather than solved for along
+// False when CB_NO_CONCOLIC is set, or where Z3 cannot be loaded (a 32-bit CodeBreaker): the branch-guided inputs are guessed (verify/guided) rather than solved for along
 // each path (verify/concolic) -- to compare the two.
 bool concolic_on();
 // CB_PLAIN=1: one instruction at a time on a fresh machine each run -- the slow way the fast one must agree with (the

@@ -9,6 +9,7 @@
 #include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
+#include "core/z3_api.hpp"
 
 namespace cb::verify::lane_common {
 
@@ -38,7 +39,7 @@ std::string single_quoted(std::string_view s) {
 
 bool fp_cache_on() { return !env::flag("CB_NO_FP_CACHE"); }
 bool guided_on() { return !env::flag("CB_NO_GUIDED"); }
-bool concolic_on() { return !env::flag("CB_NO_CONCOLIC"); }
+bool concolic_on() { return !env::flag("CB_NO_CONCOLIC") && z3::available(); }
 bool plain() { return env::flag("CB_PLAIN"); }
 
 // ---- fingerprints kept across runs ----------------------------------------------------------------------------------

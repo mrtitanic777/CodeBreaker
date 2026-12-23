@@ -155,7 +155,7 @@ CB_TEST("emulate.symbolic.inputs_are_the_variables_an_expression_is_over", [] {
     CB_CHECK(inputs(chain, big) == (std::set<std::string_view>{"a"}));
 });
 
-CB_TEST("emulate.symbolic.z3_finds_the_input_that_satisfies_a_compare", [] {
+CB_TEST("emulate.symbolic.z3_finds_the_input_that_satisfies_a_compare", [] { cb::testing::require_z3();
     ExprPool p;
     const Expr* x = p.var("x", 32);
     // x + 1 == 5
@@ -168,7 +168,7 @@ CB_TEST("emulate.symbolic.z3_finds_the_input_that_satisfies_a_compare", [] {
     CB_CHECK(!solve({eq, p.nonzero(p.binary(Op::Xor, x, p.constant(4, 32)))}).sat);
 });
 
-CB_TEST("emulate.symbolic.z3_terms_agree_with_the_arithmetic", [] {
+CB_TEST("emulate.symbolic.z3_terms_agree_with_the_arithmetic", [] { cb::testing::require_z3();
     // For each operation: a condition `op(5, 3) == expected` over constants must be satisfiable, and `!= expected` not.
     struct Case { Op op; std::uint64_t a, b, expected; };
     const Case cases[] = {
@@ -204,7 +204,7 @@ CB_TEST("emulate.symbolic.z3_terms_agree_with_the_arithmetic", [] {
     CB_CHECK(equals(p.to_bool(p.negate(is_big)), 0, 8));
 });
 
-CB_TEST("emulate.symbolic.z3_comparisons_signed_and_unsigned", [] {
+CB_TEST("emulate.symbolic.z3_comparisons_signed_and_unsigned", [] { cb::testing::require_z3();
     ExprPool p;
     const Expr* minus_one = p.constant(0xFF, 8);
     const Expr* one = p.constant(1, 8);
@@ -220,7 +220,7 @@ CB_TEST("emulate.symbolic.z3_comparisons_signed_and_unsigned", [] {
     CB_CHECK(!solve({p.nonzero(p.constant(0, 8))}).sat);
 });
 
-CB_TEST("emulate.symbolic.z3_terms_are_made_once_per_node", [] {
+CB_TEST("emulate.symbolic.z3_terms_are_made_once_per_node", [] { cb::testing::require_z3();
     ExprPool p;
     Z3Context context;
     Z3Terms terms(context.handle());
@@ -232,7 +232,7 @@ CB_TEST("emulate.symbolic.z3_terms_are_made_once_per_node", [] {
     CB_CHECK(terms.term(p.var("x", 16)) == terms.term(x));
 });
 
-CB_TEST("emulate.symbolic.mismatched_widths_are_an_internal_error_not_a_crash", [] {
+CB_TEST("emulate.symbolic.mismatched_widths_are_an_internal_error_not_a_crash", [] { cb::testing::require_z3();
     ExprPool p;
     Z3Context context;
     Z3Terms terms(context.handle());

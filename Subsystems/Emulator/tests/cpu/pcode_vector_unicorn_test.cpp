@@ -341,7 +341,7 @@ std::vector<A64Case> a64Cases() {
 
 }  // namespace
 
-CB_TEST("emulate.pcode_vector.aarch64_integer_simd_matches_unicorn", [] {
+CB_TEST("emulate.pcode_vector.aarch64_integer_simd_matches_unicorn", [] { cb::testing::require_unicorn();
     g_fails = 0;
     g_a64Missing = 0;
     Engine e(UC_ARCH_ARM64, UC_MODE_ARM);
@@ -517,7 +517,7 @@ std::vector<A64FpCase> a64FpCases() {
 
 }  // namespace
 
-CB_TEST("emulate.pcode_vector.aarch64_float_simd_matches_unicorn", [] {
+CB_TEST("emulate.pcode_vector.aarch64_float_simd_matches_unicorn", [] { cb::testing::require_unicorn();
     g_fpFails = 0;
     Engine e(UC_ARCH_ARM64, UC_MODE_ARM);
     std::uint64_t cpacr = 3u << 20;
@@ -685,7 +685,7 @@ std::vector<X86Case> x86Cases() {
 
 }  // namespace
 
-CB_TEST("emulate.pcode_vector.x86_sse_integer_simd_matches_unicorn", [] {
+CB_TEST("emulate.pcode_vector.x86_sse_integer_simd_matches_unicorn", [] { cb::testing::require_unicorn();
     g_fails = 0;
     g_x86Missing = 0;
     Engine e(UC_ARCH_X86, UC_MODE_64);

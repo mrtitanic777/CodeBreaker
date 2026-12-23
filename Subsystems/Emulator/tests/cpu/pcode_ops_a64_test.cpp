@@ -141,7 +141,7 @@ std::string describe(const ea::Registers& want, const ea::Registers& got) {
 
 }  // namespace
 
-CB_TEST("emulate.pcode_ops.aarch64_simd_and_fp_words_run_on_the_description_as_on_unicorn", [] {
+CB_TEST("emulate.pcode_ops.aarch64_simd_and_fp_words_run_on_the_description_as_on_unicorn", [] { cb::testing::require_unicorn();
     const auto given = env::get("CB_PCODE_EXHAUSTIVE");
     const unsigned scale = given && !given->empty() && *given != "0" ? static_cast<unsigned>(std::strtoul(given->c_str(), nullptr, 10)) : 1u;
     Unicorn uni;

@@ -155,7 +155,7 @@ CbdosRunner::CbdosRunner(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 CbdosRunner::~CbdosRunner() = default;
 
 std::unique_ptr<CbdosRunner> CbdosRunner::load(const Settings& settings) {
-    if (!stdfs::exists(settings.unicorn)) throw NotFoundError(settings.unicorn, 2, "the DOS emulator needs this file");
+    if (!stdfs::exists(settings.unicorn) && !cb::emu::unicorn::is_own()) throw NotFoundError(settings.unicorn, 2, "the DOS emulator needs this file");
     auto impl = std::make_unique<Impl>(settings);
     impl->run = &cbd_run;
     impl->free_result = &cbd_free;

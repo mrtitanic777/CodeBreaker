@@ -7,6 +7,7 @@
 #include <deque>
 #include <format>
 #include <mutex>
+#include <optional>
 #include <utility>
 
 #include "core/env.hpp"
@@ -136,6 +137,8 @@ uc_err locked_uc_mem_unmap(uc_engine* uc, std::uint64_t address, std::uint64_t s
     return g_library->uc_mem_unmap(uc, address, size);
 }
 
+const Api& (*g_own)() = nullptr;   // (offer_own)
+
 // The one Unicorn every caller runs on: CB_UNICORN_DLL when it names one, else the copy beside the program
 // (libunicorn.so off Windows).
 DynLib open_library() {
@@ -146,11 +149,22 @@ DynLib open_library() {
 // The library and its tables, built together on first use. They live to the end of the program: unloading an
 // emulator library while another thread might still call into it is never worth the tidiness.
 struct Loaded {
-    DynLib lib;
+    std::optional<DynLib> lib;   // none: the table is CodeBreaker's own
     Api raw;   // the library's own functions
     Api api;   // the same, but with the five calls above in place of the library's (the table callers get)
-    Loaded() : lib(open_library()) {
-#define CB_X(name) raw.name = lib.function<decltype(&::name)>(#name);
+    Loaded() {
+        const bool without = env::get("CB_UNICORN_DLL").value_or("") == "none";
+        try {
+            if (!without) lib.emplace(open_library());
+        } catch (const Error&) {
+            if (g_own == nullptr || !env::get("CB_UNICORN_DLL").value_or("").empty()) throw;   // (one that was asked for by name is not replaced in silence)
+        }
+        if (!lib) {
+            if (g_own == nullptr) throw NotFoundError("unicorn.dll", 0);
+            api = g_own();
+            return;
+        }
+#define CB_X(name) raw.name = lib->function<decltype(&::name)>(#name);
         CB_UNICORN_FUNCTIONS(CB_X)
 #undef CB_X
         g_library = &raw;
@@ -180,7 +194,12 @@ const Loaded& loaded() {
 }  // namespace
 
 const Api& api() { return loaded().api; }
-const DynLib& library() { return loaded().lib; }
+void offer_own(const Api& (*table)()) { g_own = table; }
+bool is_own() { return !loaded().lib; }
+const DynLib& library() {
+    if (is_own()) throw NotFoundError("unicorn.dll", 0);
+    return *loaded().lib;
+}
 
 void commit_code_buffer_to_its_end() {
 #ifdef _WIN32

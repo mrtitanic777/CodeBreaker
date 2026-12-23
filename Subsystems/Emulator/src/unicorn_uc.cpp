@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "core/unicorn_api.hpp"
+#include "emulate/cpu/own_x86.hpp"
 
 #pragma warning(push, 0)
 #include <unicorn/x86.h>
@@ -24,6 +25,8 @@ constexpr std::pair<std::string_view, int> kX86Registers[] = {
 };
 
 class UnicornUc;
+
+[[maybe_unused]] const bool offered = (own_x86::offer(), true);   // (before main: ahead of the first use of the table)
 
 struct CodeHook {
     UnicornUc* owner;

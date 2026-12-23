@@ -111,7 +111,7 @@ CB_TEST("core.capstone.disassembles_x86", [] {
     disasm::capstone::check(cs.cs_close(&handle), "cs_close");
 });
 
-CB_TEST("core.z3.solves_a_bitvector_equation", [] {
+CB_TEST("core.z3.solves_a_bitvector_equation", [] { testing::require_z3();
     const auto& z = z3::api();
     CB_CHECK(!z3::version_string().empty());
     Z3_config cfg = z.Z3_mk_config();

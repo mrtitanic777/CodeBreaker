@@ -7,6 +7,10 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **Checking works in the 32-bit program, so on Windows XP too** (2026-12-23): where the Unicorn library cannot be loaded, 16-, 32- and 64-bit x86 programs and DOS
+  programs run on an x86 processor of CodeBreaker's own (`Subsystems/Emulator/src/cpu/own_x86.cpp`). It was compared with Unicorn on 144,000 random
+  instructions. Without the Z3 solver a check tries guessed inputs instead of giving up.
+- **Two processor descriptions loaded at the same moment no longer damage each other** (2026-12-23): a crash when several threads opened emulators at once.
 - **Downloads work on Windows XP, and on every Windows before 10** (2026-12-23): CodeBreaker has a TLS 1.2 of its own (elliptic-curve key exchange,
   AES-GCM, certificates checked against Mozilla's list of authorities), used where Windows' own is too old for today's servers.
 - **The window and all of the cryptography on every Windows from XP on** (2026-12-23): where Windows has no Direct2D the window is drawn with

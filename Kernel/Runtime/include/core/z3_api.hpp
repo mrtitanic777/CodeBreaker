@@ -57,6 +57,9 @@ struct Api {
 const Api& api();
 const DynLib& library();
 
+// Whether the library can be loaded here (it is a 64-bit program: a 32-bit CodeBreaker has none). Asked once in a program.
+bool available();
+
 // Z3's version as "major.minor.build.revision".
 std::string version_string();
 

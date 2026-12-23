@@ -215,7 +215,7 @@ void write_unicorn_xmm(core16::Uc& uc, unsigned index, ByteView bytes) {
 
 class PcodeUc final : public core16::Uc {
 public:
-    explicit PcodeUc(int bits) : m_(acquire(bits, own_)), emu_(m_->emu), bits_(bits) {
+    PcodeUc(int bits, bool alone) : m_(acquire(bits, own_)), emu_(m_->emu), bits_(bits), alone_(alone) {
         static const std::unordered_map<int, std::string_view> names = register_names();
         names_ = &names;
         // a fresh machine: every register zero but the flags' bit 1, and what the processor starts its floating point and vector units with
@@ -412,7 +412,7 @@ public:
             trail_[1] = trail_[0];
             trail_[0] = pc;
             special_ = Special::None;
-            if (const char* why = machine_instruction(pc)) return hand_off(why, until, count, executed);
+            if (const char* why = machine_instruction(pc); why != nullptr && !alone_) return hand_off(why, until, count, executed);
             if (special_ != Special::None) {   // the machine's own instructions, which the adapter carries out as Unicorn does
                 switch (special_) {
                     case Special::Invalid: ++g_stats.opcodes["refused " + bytes_text(pc)]; fail(kErrInsnInvalid, "uc_emu_start");
@@ -493,7 +493,14 @@ public:
                 return hand_off(unserved_, until, count, executed);
             }
             if (status == sl::Emulator::Status::Ok && fault_ == 0 && scan_.on && source_is_zero(scan_, before)) {
+                const u64 next = emu_.pc();
                 restore(before);
+                if (alone_) {   // (the register stays as it was)
+                    emu_.setReg(m_->flag[6], 1);
+                    emu_.setPc(next);
+                    ++executed;
+                    continue;
+                }
                 return hand_off("bit scan of zero", until, count, executed);
             }
             if (status == sl::Emulator::Status::Ok && fault_ == 0 && division_.on && division_faults(before)) {
@@ -1482,6 +1489,7 @@ private:
     // The rest of the run on Unicorn: a engine made to be the machine as it is now.
     void hand_off(const char* why, u64 until, u64 count, u64 executed) {
         ++g_stats.handoffs[why];
+        if (alone_) fail(kErrInsnInvalid, why);
         const u64 pc = emu_.pc();
         twin_ = uu::open_x86(bits_);
         for (const Region& r : regions_) twin_->mem_map(r.begin, r.end - r.begin);
@@ -1539,6 +1547,7 @@ private:
         if (name == "pause" || name == "mfence" || name == "lfence" || name == "sfence" || name == "clflush" || name == "clflushopt" || name == "clwb" || name == "cldemote" ||
             name.rfind("prefetch", 0) == 0)
             return true;   // (no effect on the machine's registers or memory)
+        if (alone_ && (name == "in" || name == "out")) return true;   // (no device: zero, as Unicorn)
         ++g_stats.unserved[name];
         if (unserved_ == nullptr) unserved_ = "an operation the emulator does not carry";
         return false;
@@ -1567,6 +1576,7 @@ private:
     std::unique_ptr<Machine> own_;
     sl::Emulator& emu_;
     int bits_;
+    bool alone_;   // no Unicorn to hand anything to
     const std::unordered_map<int, std::string_view>* names_ = nullptr;
     std::vector<Region> regions_;
     std::vector<CodeHook> code_hooks_;
@@ -1663,8 +1673,10 @@ private:
 
 std::unique_ptr<core16::Uc> open_x86_emulator(int bits) {
     if (bits != 16 && bits != 64) throw UsageError("the p-code x86 engine is 16 or 64 bits");
-    return std::make_unique<PcodeUc>(bits);
+    return std::make_unique<PcodeUc>(bits, false);
 }
+
+std::unique_ptr<core16::Uc> open_x86_alone(int bits) { return std::make_unique<PcodeUc>(bits, true); }
 
 std::unique_ptr<core16::Uc> open_x86(int bits) {
     if (enabled() && (bits == 16 || bits == 64)) return open_x86_emulator(bits);

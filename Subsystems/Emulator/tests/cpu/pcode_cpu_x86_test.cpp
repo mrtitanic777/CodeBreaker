@@ -429,15 +429,15 @@ void compare_random(const char* title, int bits, bool single) {
 
 }  // namespace
 
-CB_TEST("emulate.pcode_cpu.x86_64_instructions_run_as_unicorn_does", [] { compare_random("64-bit instructions", 64, true); });
-CB_TEST("emulate.pcode_cpu.x86_64_programs_run_as_unicorn_does", [] { compare_random("64-bit programs", 64, false); });
-CB_TEST("emulate.pcode_cpu.x86_16_instructions_run_as_unicorn_does", [] { compare_random("16-bit instructions", 16, true); });
-CB_TEST("emulate.pcode_cpu.x86_16_programs_run_as_unicorn_does", [] { compare_random("16-bit programs", 16, false); });
+CB_TEST("emulate.pcode_cpu.x86_64_instructions_run_as_unicorn_does", [] { cb::testing::require_unicorn(); compare_random("64-bit instructions", 64, true); });
+CB_TEST("emulate.pcode_cpu.x86_64_programs_run_as_unicorn_does", [] { cb::testing::require_unicorn(); compare_random("64-bit programs", 64, false); });
+CB_TEST("emulate.pcode_cpu.x86_16_instructions_run_as_unicorn_does", [] { cb::testing::require_unicorn(); compare_random("16-bit instructions", 16, true); });
+CB_TEST("emulate.pcode_cpu.x86_16_programs_run_as_unicorn_does", [] { cb::testing::require_unicorn(); compare_random("16-bit programs", 16, false); });
 
 
 // Every two-byte opcode with each legacy prefix and a register form and a memory form of the ModRM byte, on random registers and vector registers: the vector instructions one
 // by one (a random byte string reaches each of the thousand only now and then).
-CB_TEST("emulate.pcode_cpu.x86_64_two_byte_opcodes_run_as_unicorn_does", [] {
+CB_TEST("emulate.pcode_cpu.x86_64_two_byte_opcodes_run_as_unicorn_does", [] { cb::testing::require_unicorn();
     std::mt19937 rng(77);
     std::map<std::string, unsigned> bad;
     std::map<std::string, std::string> example;
@@ -510,7 +510,7 @@ void report_stats(const char* lane) {
 
 // The lanes' homebrew on both engines: every program's functions in every state of the lane on Unicorn and on the emulator, and each function judged against copies with one of its first
 // bytes turned over, the verdicts compared. (An ELF is a plain file: a function's first bytes are where its segment puts them.)
-CB_TEST("emulate.pcode_cpu.the_playstation_4_lane_runs_homebrew_the_same_on_both_engines", [] {
+CB_TEST("emulate.pcode_cpu.the_playstation_4_lane_runs_homebrew_the_same_on_both_engines", [] { cb::testing::require_unicorn();
     const VexLikeUnicorn vex;
     pc::x86_stats().clear();
     pc::x86_stats().count_tail = env::flag("CB_X86_COUNT_TAIL");   // (a hook on every instruction Unicorn runs: not for the timing)
@@ -518,7 +518,7 @@ CB_TEST("emulate.pcode_cpu.the_playstation_4_lane_runs_homebrew_the_same_on_both
     report_stats("ps4");
 });
 
-CB_TEST("emulate.pcode_cpu.the_playstation_5_lane_runs_homebrew_the_same_on_both_engines", [] {
+CB_TEST("emulate.pcode_cpu.the_playstation_5_lane_runs_homebrew_the_same_on_both_engines", [] { cb::testing::require_unicorn();
     const VexLikeUnicorn vex;
     pc::x86_stats().clear();
     pc::x86_stats().count_tail = env::flag("CB_X86_COUNT_TAIL");   // (a hook on every instruction Unicorn runs: not for the timing)
@@ -528,7 +528,7 @@ CB_TEST("emulate.pcode_cpu.the_playstation_5_lane_runs_homebrew_the_same_on_both
 
 // (The Xbox One's programs are in a .msixbundle, a zip whose members are compressed: a function's first bytes are nowhere in the file, so no edited copies are judged; the functions'
 // effects are compared.)
-CB_TEST("emulate.pcode_cpu.the_xbox_one_lane_runs_homebrew_the_same_on_both_engines", [] {
+CB_TEST("emulate.pcode_cpu.the_xbox_one_lane_runs_homebrew_the_same_on_both_engines", [] { cb::testing::require_unicorn();
     const VexLikeUnicorn vex;
     pc::x86_stats().clear();
     pc::x86_stats().count_tail = env::flag("CB_X86_COUNT_TAIL");   // (a hook on every instruction Unicorn runs: not for the timing)
@@ -638,7 +638,7 @@ HookedResult hooked_run(bool emulator, bool stop_at_stub, const Bytes& code) {
 
 }  // namespace
 
-CB_TEST("emulate.pcode_cpu.x86_64_stubs_syscalls_and_the_thread_block_run_as_on_unicorn", [] {
+CB_TEST("emulate.pcode_cpu.x86_64_stubs_syscalls_and_the_thread_block_run_as_on_unicorn", [] { cb::testing::require_unicorn();
     // mov rdi,9 ; mov rax,0x70000010 ; call rax ; mov rbx,[fs:0] ; syscall ; mov rcx,5 ; ret (to nowhere)
     const Bytes code = {0x48, 0xC7, 0xC7, 0x09, 0x00, 0x00, 0x00, 0x48, 0xB8, 0x10, 0x00, 0x00, 0x70, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xD0, 0x64, 0x48, 0x8B, 0x1C, 0x25, 0x00, 0x00, 0x00, 0x00,
                         0x0F, 0x05, 0x48, 0xC7, 0xC1, 0x05, 0x00, 0x00, 0x00, 0xC3};
@@ -700,7 +700,7 @@ CB_TEST("emulate.pcode_cpu.x86_replay_a_saved_scenario", [] {
 
 // The cause of the one 64-bit program difference that never repeated: C5 5A 31 (a VEX prefix, then opcode 31) is not an AVX instruction on Unicorn, whose decoder reads it as RDTSC,
 // so EAX and EDX are the host's clock. Two runs of Unicorn alone on it differ, as they do on the plain RDTSC (0F 31): the random programs leave such instructions out.
-CB_TEST("emulate.pcode_cpu.x86_64_vex_opcode_31_is_unicorns_clock_and_not_repeatable", [] {
+CB_TEST("emulate.pcode_cpu.x86_64_vex_opcode_31_is_unicorns_clock_and_not_repeatable", [] { cb::testing::require_unicorn();
     const auto clock_of = [](Bytes code) {
         Scenario s;
         s.code = std::move(code);
@@ -720,7 +720,7 @@ CB_TEST("emulate.pcode_cpu.x86_64_vex_opcode_31_is_unicorns_clock_and_not_repeat
 });
 
 // Instructions with a segment-override prefix, whose AF the adapter works out from the operands.
-CB_TEST("emulate.pcode_cpu.x86_16_flags_of_arithmetic_with_a_prefix_are_unicorns", [] {
+CB_TEST("emulate.pcode_cpu.x86_16_flags_of_arithmetic_with_a_prefix_are_unicorns", [] { cb::testing::require_unicorn();
     for (const Bytes& code : {Bytes{0x26, 0x04, 0xC0}, Bytes{0x04, 0xC0}, Bytes{0x2E, 0x26, 0x04, 0xC0}, Bytes{0x40}, Bytes{0x26, 0x40}}) {
         Scenario s;
         s.bits = 16;
@@ -864,11 +864,11 @@ void lockstep_programs(const char* title, int bits) {
 
 }  // namespace
 
-CB_TEST("emulate.pcode_cpu.x86_64_programs_in_lockstep_run_as_unicorn_does", [] { lockstep_programs("64-bit", 64); });
-CB_TEST("emulate.pcode_cpu.x86_16_programs_in_lockstep_run_as_unicorn_does", [] { lockstep_programs("16-bit", 16); });
+CB_TEST("emulate.pcode_cpu.x86_64_programs_in_lockstep_run_as_unicorn_does", [] { cb::testing::require_unicorn(); lockstep_programs("64-bit", 64); });
+CB_TEST("emulate.pcode_cpu.x86_16_programs_in_lockstep_run_as_unicorn_does", [] { cb::testing::require_unicorn(); lockstep_programs("16-bit", 16); });
 
 // The one-byte and two-byte opcodes with REX.W (64-bit operands: where the description's arithmetic may be wider than the emulator's word), a register and a memory form of ModRM.
-CB_TEST("emulate.pcode_cpu.x86_64_rex_w_opcodes_run_as_unicorn_does", [] {
+CB_TEST("emulate.pcode_cpu.x86_64_rex_w_opcodes_run_as_unicorn_does", [] { cb::testing::require_unicorn();
     std::mt19937 rng(88);
     std::map<std::string, unsigned> bad;
     std::map<std::string, std::string> example;
@@ -911,7 +911,7 @@ CB_TEST("emulate.pcode_cpu.x86_64_rex_w_opcodes_run_as_unicorn_does", [] {
 });
 
 // The WonderSwan lane's own small cartridge (the one machine_wonderswan_test.cpp writes: ports in and out, a call, a store to RAM) through the lane's effects on both engines.
-CB_TEST("emulate.pcode_cpu.the_wonderswan_lane_runs_its_cartridge_the_same_on_both_engines", [] {
+CB_TEST("emulate.pcode_cpu.the_wonderswan_lane_runs_its_cartridge_the_same_on_both_engines", [] { cb::testing::require_unicorn();
     Bytes rom(0x10000, 0xFF);
     const Bytes code = {0xB8, 0x34, 0x12, 0xE6, 0x00, 0xE8, 0x06, 0x00, 0xEB, 0xF6, 0x90, 0x90, 0x90, 0x90, 0xE4, 0xB5, 0xA2, 0x00, 0x08, 0xC3};
     std::copy(code.begin(), code.end(), rom.begin());
@@ -938,7 +938,7 @@ CB_TEST("emulate.pcode_cpu.the_wonderswan_lane_runs_its_cartridge_the_same_on_bo
 
 // RCR of a 64-bit register: the description rotates a 128-bit value (carry flag and register), which the emulator's 64-bit values cannot hold, so the adapter hands it to Unicorn. Every
 // register and count, with the carry set and clear, runs as Unicorn does.
-CB_TEST("emulate.pcode_cpu.x86_64_rcr_of_a_64_bit_register_runs_as_unicorn_does", [] {
+CB_TEST("emulate.pcode_cpu.x86_64_rcr_of_a_64_bit_register_runs_as_unicorn_does", [] { cb::testing::require_unicorn();
     unsigned different = 0;
     for (const Bytes& code : {Bytes{0x48, 0xD1, 0xDD}, Bytes{0x4A, 0xD1, 0xDD}, Bytes{0x48, 0xD3, 0xDD}, Bytes{0x48, 0xC1, 0xDD, 0x05}, Bytes{0x49, 0xD1, 0x1B}, Bytes{0x4C, 0xC1, 0xDB, 0x3F}})
         for (const u64 flags : {u64{0x486}, u64{0x487}})

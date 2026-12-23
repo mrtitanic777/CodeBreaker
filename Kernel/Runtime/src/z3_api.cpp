@@ -28,6 +28,18 @@ const Loaded& loaded() {
 const Api& api() { return loaded().api; }
 const DynLib& library() { return loaded().lib; }
 
+bool available() {
+    static const bool there = [] {
+        try {
+            (void)loaded();
+            return true;
+        } catch (const Error&) {
+            return false;
+        }
+    }();
+    return there;
+}
+
 std::string version_string() {
     unsigned major = 0, minor = 0, build = 0, revision = 0;
     api().Z3_get_version(&major, &minor, &build, &revision);

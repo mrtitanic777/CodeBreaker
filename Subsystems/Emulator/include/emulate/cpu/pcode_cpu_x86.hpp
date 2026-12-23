@@ -25,6 +25,10 @@ namespace cb::emulate::pcode_cpu {
 // An engine on the emulator, always. `bits` is 16 (real mode, x86.sla) or 64 (x86-64.sla); UsageError for another.
 std::unique_ptr<core16::Uc> open_x86_emulator(int bits);
 
+// The same with no Unicorn to hand anything to, where there is none (own_x86.hpp): what the description leaves to the machine it does as the description has it, and an instruction that
+// it cannot run at all is an invalid one.
+std::unique_ptr<core16::Uc> open_x86_alone(int bits);
+
 // open_x86_emulator() or emulate::unicorn_uc::open_x86(), by enabled() (CB_PCODE_EMU=0 gives Unicorn): the emulator is on by default, about as fast as Unicorn on the lanes' runs.
 std::unique_ptr<core16::Uc> open_x86(int bits);
 

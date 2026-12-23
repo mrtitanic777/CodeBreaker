@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "decompile/engine/core/cpp/loadimage.hh"
+#include "decompile/engine/sla_globals.hh"
 #include "decompile/engine/core/cpp/sleigh.hh"
 
 namespace cb::decompile::sleigh {
@@ -66,14 +67,6 @@ public:
     }
     std::string mnemonic, operands;
 };
-
-void initialize_once() {
-    static std::once_flag once;
-    std::call_once(once, [] {
-        AttributeId::initialize();
-        ElementId::initialize();
-    });
-}
 
 // (CB_ASM_TRACE=1 in the environment: what the placing of each tree does, on stderr)
 bool tracing() {
@@ -1392,14 +1385,12 @@ struct Assembler::Impl {
 };
 
 Assembler::Assembler(const std::filesystem::path& sla, const std::vector<std::pair<std::string, int>>& context) : impl_(std::make_unique<Impl>()) {
-    initialize_once();
+    cb::decompile::sleigh::initialize_core();
     if (!std::filesystem::is_regular_file(sla)) throw std::runtime_error("no processor description " + sla.string());
     impl_->initial = context;
     impl_->trans = std::make_unique<Sleigh>(&impl_->window, &impl_->context);
     try {
-        std::istringstream name("<sleigh>" + sla.generic_string() + "</sleigh>");
-        Element* root = impl_->store.parseDocument(name)->getRoot();
-        impl_->store.registerTag(root);
+        cb::decompile::sleigh::name_description(impl_->store, sla);
         impl_->trans->initialize(impl_->store);
         for (const auto& [variable, value] : context) impl_->context.setVariableDefault(variable, static_cast<uintm>(value));
     } catch (const LowlevelError& e) {

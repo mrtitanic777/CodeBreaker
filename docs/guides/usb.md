@@ -42,8 +42,12 @@ The rule is `Shells/CodeBreaker.Start/src/ProgramChoice.cpp`. The processor must
 
 ## What the 32-bit mode does not have
 
-- The checks that run code in Unicorn, and the ones that use Z3: both libraries are here as 64-bit programs only. What needs them says so.
+- The Z3 solver, which is here as a 64-bit program only. A check that runs code then tries guessed inputs instead of inputs solved for each path, and does
+  not claim to have seen all paths.
 - More than 2 GB of memory on 32-bit Windows, or 4 GB on 64-bit Windows: very large programs need the 64-bit mode.
+
+Code is run on an x86 processor of CodeBreaker's own (`Subsystems/Emulator/src/cpu/own_x86.cpp`): 16-bit, 32-bit and 64-bit Windows programs and DOS programs.
+`CB_UNICORN_DLL=none` makes the 64-bit program use it as well.
 
 Downloads work there too. Windows XP's own HTTPS stops at TLS 1.0 and that of Windows 7 and 8 lacks what most servers ask for, so before
 Windows 10 CodeBreaker uses its own (TLS 1.2; `Kernel/Runtime/src/tls.cpp`). It checks a server's certificate against a list of authorities it
@@ -51,8 +55,8 @@ carries, so the computer's clock must be about right. It does not use a proxy.
 
 ## How the 32-bit program was tested
 
-`cb_tests` runs in both builds. In 32-bit on Windows 11 (2026-12-23) 6,480 tests passed; what failed needs Unicorn or Z3, needs more
-memory than a 32-bit program has, or ran into the 10 minutes each part was given.
+`cb_tests` runs in both builds. In 32-bit on Windows 11 (2026-12-23) every test of the emulators, of verification, of DOS programs and of ports passed on the
+processor of CodeBreaker's own, but one, which needs a Java compiler; the solver's own tests were skipped. That processor has not been tried on Windows XP itself yet.
 
 On Windows XP itself (5.1.2600, in a virtual machine, from a read-only disc) the starter chose the 32-bit program, and `version`,
 `inspect`, `compile` and `decompile` worked: 91 of the 91 functions of XP's own `version.dll`. In the window there, that file was converted from

@@ -79,7 +79,7 @@ CB_TEST("exact.emu.native_dosexec.unicorn_is_found_by_environment_or_in_the_chec
     CB_CHECK(fs::same_path(nd::locate(config::Config::load(dir.path())).unicorn, "C:/mine/unicorn.dll"));
 });
 
-CB_TEST("exact.emu.native_dosexec.a_unicorn_that_is_not_there_is_a_reason_not_a_crash", [] {
+CB_TEST("exact.emu.native_dosexec.a_unicorn_that_is_not_there_is_a_reason_not_a_crash", [] { cb::testing::require_unicorn();
     CleanEnvironment clean;
     const nd::Opened opened = nd::open({"C:/no/such/unicorn.dll"});
     CB_CHECK(!opened.usable());

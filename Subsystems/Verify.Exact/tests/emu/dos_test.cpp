@@ -243,7 +243,7 @@ CB_TEST("exact.emu.dos.the_summary_line", [] {
     CB_CHECK_EQ(dos::Executive::summary(r), "[exit none, 12 basic blocks executed, 3 distinct]");
 });
 
-CB_TEST("exact.emu.dos.an_executive_needs_its_files", [] {
+CB_TEST("exact.emu.dos.an_executive_needs_its_files", [] { cb::testing::require_unicorn();
     CB_CHECK_THROWS_AS(NotFoundError, (void)dos::Executive::load("C:/no/such/unicorn.dll"));
 });
 

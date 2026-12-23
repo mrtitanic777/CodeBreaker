@@ -327,7 +327,7 @@ Executive::Executive(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 Executive::~Executive() = default;
 
 std::unique_ptr<Executive> Executive::load(const stdfs::path& unicorn_dll, const Limits& limits) {
-    if (!stdfs::exists(unicorn_dll)) throw NotFoundError(unicorn_dll, 2, "the DOS executive needs this file");
+    if (!stdfs::exists(unicorn_dll) && !cb::emu::unicorn::is_own()) throw NotFoundError(unicorn_dll, 2, "the DOS executive needs this file");
     auto impl = std::make_unique<Impl>(limits);
     Impl& i = *impl;
     i.run = &cbd_run;
