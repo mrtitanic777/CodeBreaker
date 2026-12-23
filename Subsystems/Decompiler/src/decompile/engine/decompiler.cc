@@ -2811,7 +2811,9 @@ int main(int argc, char** argv) {
 #ifdef _WIN32
   if (std::getenv("CB_CRASH_TRACE")) {
     ULONG room = 256 * 1024;                          // (stack left for the handler after an overflow)
-    SetThreadStackGuarantee(&room);
+    using Guarantee = BOOL(WINAPI*)(PULONG);   // (looked up: the first Windows XP has none)
+    void* const found = reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "SetThreadStackGuarantee"));
+    if (found != nullptr) reinterpret_cast<Guarantee>(found)(&room);
     AddVectoredExceptionHandler(0, crash_trace);
   }
 #endif

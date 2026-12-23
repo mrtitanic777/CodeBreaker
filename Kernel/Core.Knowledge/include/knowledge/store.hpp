@@ -81,7 +81,8 @@ public:
     Store(const Store&) = delete;
     Store& operator=(const Store&) = delete;
 
-    // `$CB_KNOWLEDGE_DB` when set, else the folders' index (<checkout>/build/knowledge.v2.sqlite).
+    // `$CB_KNOWLEDGE_DB` when set, else the folders' index (<checkout>/build/knowledge.v2.sqlite), or a file in the
+    // temporary folder when that one cannot be written (CodeBreaker on a disc or a write-protected stick).
     static std::filesystem::path default_path(const DataFolders& folders);
     // The knowledge base of the state folder a function store is in (a test's own store in a folder of its own has a
     // knowledge base of its own).

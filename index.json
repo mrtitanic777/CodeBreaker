@@ -384,10 +384,10 @@
       "exports": [],
       "linked": true,
       "files": 24,
-      "lines": 4591,
-      "publicHeaderLines": 965,
+      "lines": 4620,
+      "publicHeaderLines": 966,
       "largestFile": "src/store.cpp",
-      "largestFileLines": 673
+      "largestFileLines": 691
     },
     {
       "binary": "Core.Store.lib",
@@ -757,7 +757,7 @@
       "exports": [],
       "linked": true,
       "files": 1348,
-      "lines": 308206,
+      "lines": 308240,
       "publicHeaderLines": 2383,
       "largestFile": "src/build/x86cc/front/scan/sjis2unc.h",
       "largestFileLines": 7264
@@ -831,8 +831,8 @@
       "exports": [],
       "linked": true,
       "files": 115,
-      "lines": 97013,
-      "publicHeaderLines": 3594,
+      "lines": 97070,
+      "publicHeaderLines": 3598,
       "largestFile": "src/decompile/engine/capstone_a64_tables.inc",
       "largestFileLines": 26772
     },
@@ -1030,7 +1030,7 @@
       "exports": [],
       "linked": true,
       "files": 194,
-      "lines": 30265,
+      "lines": 30267,
       "publicHeaderLines": 3300,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
@@ -1118,7 +1118,7 @@
       "exports": [],
       "linked": true,
       "files": 115,
-      "lines": 28696,
+      "lines": 28724,
       "publicHeaderLines": 1418,
       "largestFile": "src/backends/proc_l2.cpp",
       "largestFileLines": 2672
@@ -1228,7 +1228,7 @@
       "exports": [],
       "linked": true,
       "files": 50,
-      "lines": 27144,
+      "lines": 27150,
       "publicHeaderLines": 3796,
       "largestFile": "src/backends/cpp17_tree/native.cpp",
       "largestFileLines": 2638
@@ -1521,7 +1521,7 @@
       "exports": [],
       "linked": true,
       "files": 133,
-      "lines": 36106,
+      "lines": 36127,
       "publicHeaderLines": 5186,
       "largestFile": "tests/translate/java_ports_test.cpp",
       "largestFileLines": 1578
@@ -1820,7 +1820,7 @@
   ],
   "totals": {
     "components": 52,
-    "lines": 1588235,
+    "lines": 1588412,
     "exports": 52
   }
 }

@@ -32,6 +32,9 @@ is a protection against viruses, and one double click is the least there can be.
 | Windows 10, 32-bit or on ARM | 32-bit | the window |
 | Windows XP, Vista, 7, 8, 8.1, 32-bit or 64-bit | 32-bit | a command prompt |
 
+CodeBreaker writes what it makes beside itself on the stick. When the stick is write-protected, its knowledge base goes to the
+temporary folder, and `set CB_CONVERTED=C:\folder` says where `decompile` puts its results.
+
 The rule is `Shells/CodeBreaker.Start/src/ProgramChoice.cpp`. The processor must be a Pentium 4 or later (SSE2).
 
 ## What the 32-bit mode does not have
@@ -44,3 +47,6 @@ The rule is `Shells/CodeBreaker.Start/src/ProgramChoice.cpp`. The processor must
 
 `cb_tests` runs in both builds. In 32-bit on Windows 11 (2026-12-23) 6,480 tests passed; what failed needs Unicorn or Z3, needs more
 memory than a 32-bit program has, or ran into the 10 minutes each part was given.
+
+On Windows XP itself (5.1.2600, in a virtual machine, from a read-only disc) the starter chose the 32-bit program, and `version`,
+`inspect`, `compile` and `decompile` worked: 91 of the 91 functions of XP's own `version.dll`.

@@ -146,9 +146,27 @@ Store::Store(const std::filesystem::path& file, DataFolders folders)
 
 Store::~Store() = default;
 
+namespace {
+
+// Whether `file` can be written, or made in its folder. (Tried, not read from attributes: a write-protected stick has none.)
+bool can_write(const std::filesystem::path& file) {
+    std::error_code ec;
+    if (std::filesystem::exists(file, ec)) return std::ofstream(file, std::ios::binary | std::ios::app).is_open();
+    std::filesystem::create_directories(file.parent_path(), ec);
+    std::filesystem::path trial = file;
+    trial += ".trial";
+    const bool made = std::ofstream(trial, std::ios::binary | std::ios::app).is_open();
+    std::filesystem::remove(trial, ec);
+    return made;
+}
+
+}  // namespace
+
 std::filesystem::path Store::default_path(const DataFolders& folders) {
     if (const auto env = env::path("CB_KNOWLEDGE_DB")) return *env;
-    return folders.index;
+    std::error_code ec;
+    if (folders.index.empty() || !std::filesystem::is_directory(folders.described, ec) || can_write(folders.index)) return folders.index;
+    return std::filesystem::temp_directory_path() / "CodeBreaker" / folders.index.filename();
 }
 
 // ---- the kept text ------------------------------------------------------------------------------------------------------

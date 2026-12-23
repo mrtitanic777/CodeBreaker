@@ -288,6 +288,16 @@ CB_TEST("knowledge.store.default_path_and_beside", [] {
         fs::ScopedEnv env("CB_KNOWLEDGE_DB", testing::rooted("elsewhere/k.sqlite"));
         CB_CHECK_EQ(fs::to_text(Store::default_path(folders)), testing::rooted("elsewhere/k.sqlite"));
     }
+    {   // a checkout that cannot be written (here a file is in the way of its build folder)
+        fs::ScopedEnv env("CB_KNOWLEDGE_DB", std::nullopt);
+        const fs::ScopedTempDir dir{"readonly"};
+        const DataFolders here = DataFolders::under(dir.path());
+        std::filesystem::create_directories(here.described);
+        CB_CHECK(Store::default_path(here) == here.index);
+        std::filesystem::remove_all(here.index.parent_path());
+        fs::write_text(here.index.parent_path(), "in the way");
+        CB_CHECK(Store::default_path(here) == std::filesystem::temp_directory_path() / "CodeBreaker" / "knowledge.v2.sqlite");
+    }
     const auto beside = Store::beside(std::filesystem::path(testing::rooted("work/state/functions.sqlite")));
     CB_CHECK_EQ(fs::to_text(beside.lexically_normal().generic_string()), testing::rooted("work/state/db/knowledge.v2.sqlite"));
 });
