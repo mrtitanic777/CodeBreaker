@@ -703,6 +703,39 @@ CB_TEST("translate.native_l2.c_backend.a_place_between_the_fields_of_a_local_is_
     CB_CHECK_EQ(c.find("puVar1 = ((uint2 __far *)MK_FP(codebreaker_ss(), puVar4));") != std::string::npos ? std::string() : c, std::string());
 });
 
+// ... and one stepped in a near pointer between two uses of a far one, which holds places in the frame alone, has SS when it is put back (NETDI's 39:24C2);
+// where the far one is also set from elsewhere, nothing is known of its segment.
+CB_TEST("translate.native_l2.c_backend.a_far_pointer_into_the_frame_stepped_as_a_near_one", [] {
+    const auto found = l2cases_recorded().find("c_backend/moved_buffer_fields");
+    CB_CHECK(found != l2cases_recorded().end() && !found->second.empty());
+    if (found == l2cases_recorded().end() || found->second.empty()) return;
+    const cb::Json word = {{"kind", "u16"}}, near = {{"kind", "ptr"}, {"space", "near"}, {"to", word}}, far = {{"kind", "ptr"}, {"space", "far"}, {"to", word}};
+    const auto name = [](const char* n, const cb::Json& t) { return cb::Json{{"node", "Name"}, {"type", t}, {"sym", {{"kind", "local"}, {"name", n}}}}; };
+    const auto local = [](const char* n, const cb::Json& t) { return cb::Json{{"node", "Local"}, {"sym", {{"kind", "local"}, {"name", n}}}, {"type", t}}; };
+    const auto stmt = [](cb::Json t, cb::Json v) { return cb::Json{{"node", "ExprStmt"}, {"expr", {{"node", "Assign"}, {"target", std::move(t)}, {"value", std::move(v)}}}}; };
+    const cb::Json one = {{"node", "Lit"}, {"type", word}, {"value", 1}, {"text", "1"}};
+    const cb::Json place = {{"node", "Unary"}, {"op", "&"}, {"x", name("xStack_80", word)}, {"type", near}};
+    const auto made = [&](bool elsewhere) {
+        cb::Json args = cb::json::parse(found->second[0].args);
+        cb::Json body = cb::Json::array({local("xStack_80", word), local("puVar8", near), local("puVar7", far), local("puVar9", far), stmt(name("puVar7", far), place)});
+        if (elsewhere) body.push_back(stmt(name("puVar7", far), name("puVar9", far)));
+        body.push_back(stmt(name("puVar8", near), {{"node", "Binary"}, {"op", "+"}, {"type", far}, {"left", name("puVar7", far)}, {"right", one}}));
+        body.push_back(stmt(name("puVar7", far), {{"node", "Cast"}, {"type", far}, {"x", name("puVar8", near)}}));
+        body.push_back(stmt({{"node", "Unary"}, {"op", "*"}, {"type", word}, {"x", name("puVar7", far)}}, one));
+        body.push_back(stmt(name("puVar7", far), {{"node", "Binary"}, {"op", "+"}, {"type", near}, {"left", name("puVar7", far)}, {"right", name("xStack_80", word)}}));
+        args[0]["$v"]["body"] = std::move(body);
+        args.back()["stack_apart"] = true;
+        args.back()["selector_structs"] = true;
+        const auto [status, text] = cb::translate::ctree::call(found->second[0].fn, args.dump());
+        CB_CHECK_EQ(status, 0);
+        return status != 0 ? std::string() : cb::json::parse(text)["$t"][0].get<std::string>();
+    };
+    const std::string c = made(false), other = made(true);
+    CB_CHECK_EQ(c.find("puVar7 = ((uint2 __far *)MK_FP(codebreaker_ss(), puVar8));") != std::string::npos ? std::string() : c, std::string());
+    CB_CHECK_EQ(c.find("puVar7 = puVar7 + xStack_80;") != std::string::npos ? std::string() : c, std::string());   // (it keeps its own)
+    CB_CHECK_EQ(other.find("codebreaker_ss()") == std::string::npos ? std::string() : other, std::string());
+});
+
 // Read through a far pointer, a cast is a far one also where it points at far pointers (SYSDETMG's sub_2_2B90: `*(WORD __far * *)((int __far *)MK_FP(s, p + 2))`
 // is a near pointer, and read the word at p + 4 of DS).
 CB_TEST("translate.native_l2.c_backend.a_far_pointer_read_through_a_far_pointer", [] {
