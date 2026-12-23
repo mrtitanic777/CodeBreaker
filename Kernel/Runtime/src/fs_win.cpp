@@ -394,17 +394,13 @@ std::optional<std::string> get_env(std::string_view name) {
 }
 // Both copies of the environment change: the system's (SetEnvironmentVariableW, what child processes and GetEnvironmentVariable
 // see) and the C runtime's (_wputenv, what getenv/_wgetenv see -- the C runtime copies the environment once, so a variable
-// set only in the system's copy is invisible to code that reads it through the C runtime).
+// set only in the system's copy is invisible to code that reads it through the C runtime). The C runtime's goes first: it changes
+// the system's too, and Windows XP's frees its text of a variable twice when the system's copy has already lost that variable.
 void set_env(std::string_view name, std::optional<std::string_view> value) {
     const std::wstring wname = win::to_wide(name);
-    if (value) {
-        const std::wstring wvalue = win::to_wide(*value);
-        SetEnvironmentVariableW(wname.c_str(), wvalue.c_str());
-        _wputenv((wname + L"=" + wvalue).c_str());   // (the C runtime cannot hold an empty value: it removes the variable)
-    } else {
-        SetEnvironmentVariableW(wname.c_str(), nullptr);
-        _wputenv((wname + L"=").c_str());
-    }
+    const std::wstring wvalue = value ? win::to_wide(*value) : std::wstring();
+    _wputenv((wname + L"=" + wvalue).c_str());   // (the C runtime cannot hold an empty value: it removes the variable)
+    SetEnvironmentVariableW(wname.c_str(), value ? wvalue.c_str() : nullptr);
 }
 
 std::uint32_t process_id() { return GetCurrentProcessId(); }
