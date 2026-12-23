@@ -163,6 +163,9 @@ CB_TEST("source.flat_rounds.assemble_gives_the_image_and_the_map", [] {
     CB_CHECK((read_all(*a.file) == Bytes{0x90, 0xC3}));
     const LabelMap labels = read_map(a.map);
     CB_CHECK(labels.at("start").address == 0 && labels.at("next").address == 1);
+    const Assembled spaced = assemble("bits 32\nstart: nop\nnext: ret\n", dir.path() / "a folder", "my game.dll");   // (Documents and Settings)
+    CB_CHECK(spaced.file.has_value());
+    CB_CHECK_EQ(read_map(spaced.map).size(), 2u);
     const Assembled bad = assemble("bits 32\nmov eax, ebx, ecx\n", dir.path(), "bad");
     CB_CHECK(!bad.file.has_value());
     CB_CHECK(!error_lines(bad.said).empty());

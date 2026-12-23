@@ -2,6 +2,7 @@
 
 #include "source/flat_rounds.hpp"
 
+#include <algorithm>
 #include <format>
 
 #include "toolchain/x86asm/x86asm.hpp"
@@ -30,9 +31,11 @@ Assembled assemble(std::string_view source, const std::filesystem::path& work_gi
     Assembled out;
     const std::filesystem::path asm_file = work / (std::string(name) + ".asm");
     const std::filesystem::path image = work / std::string(name);
-    out.map = work / (std::string(name) + ".map");
+    std::string map_name = std::string(name) + ".map";   // (named to the assembler without its folder: a [map] line ends a name at a space)
+    std::ranges::replace(map_name, ' ', '_');
+    out.map = work / map_name;
     fs::make_dirs(work);
-    const auto text = text::to_latin1("[map symbols " + fs::to_text(out.map) + "]\n" + std::string(source));
+    const auto text = text::to_latin1("[map symbols " + map_name + "]\n" + std::string(source));
     fs::write_file(asm_file, text);   // (the source is kept: the writers hand it over)
     std::filesystem::remove(image);
     std::filesystem::remove(out.map);
@@ -48,7 +51,7 @@ Assembled assemble(std::string_view source, const std::filesystem::path& work_gi
         return fs::read_file(fs::from_text(path));
     };
     const build::x86asm::Result r = build::x86asm::assemble(request);
-    for (const auto& [file, bytes] : r.files) fs::write_file(fs::from_text(file), bytes);
+    for (const auto& [file, bytes] : r.files) fs::write_file(work / fs::from_text(file), bytes);   // (the map's name is relative)
     out.said = r.messages;
     if (r.exit == 0 && std::filesystem::is_regular_file(image)) out.file = image;
     return out;
