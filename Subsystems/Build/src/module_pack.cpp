@@ -42,9 +42,11 @@ Packed pack_holes(const std::vector<HoleSpec>& holes, const OrderedMap<std::stri
             if (h.name && size.contains(*h.name) && !aside.contains(*h.name) && std::find(rest.begin(), rest.end(), *h.name) == rest.end())
                 rest.push_back(*h.name);
         }
-        for (const auto& [name, bytes] : size) {   // (what has no hole of its own looks for room as well)
-            if (!aside.contains(name) && std::none_of(holes.begin(), holes.end(), [&](const HoleSpec& h) { return h.name && *h.name == name; })) rest.push_back(name);
-        }
+    }
+    // (what has no hole of its own looks for room as well: the segment's own data its C reads. Left out where functions keep their places, SETUPX's
+    // "Class" read as other bytes, and Setup said it had no class key)
+    for (const auto& [name, bytes] : size) {
+        if (!aside.contains(name) && std::none_of(holes.begin(), holes.end(), [&](const HoleSpec& h) { return h.name && *h.name == name; })) rest.push_back(name);
     }
     for (const HoleSpec& h : joined ? std::vector<HoleSpec>() : holes) {
         Bin bin;

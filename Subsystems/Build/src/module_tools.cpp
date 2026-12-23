@@ -153,6 +153,11 @@ std::optional<stdfs::path> link_resolving(Built& b, const stdfs::path& linker, c
             forgiving.push_back("option undefsok");
             linked = link_image(linker, env, folder, forgiving);
         }
+        // (a name this build makes itself is one it lost: the image would read other bytes for it)
+        if (const auto own = std::find_if(b.undefined.begin(), b.undefined.end(), [](const std::string& s) { return s.starts_with("_codebreaker_"); }); own != b.undefined.end()) {
+            b.error = "link: " + *own + ", which this build writes itself, is in none of its objects";
+            return std::nullopt;
+        }
     }
     if (!linked.image) {
         const std::string said = trimmed_tail(linked.log, 400);

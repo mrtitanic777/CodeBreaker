@@ -253,6 +253,23 @@ CB_TEST("build.module.places_in_data_are_the_words_no_instruction_holds", [] {
     CB_CHECK(cb::build::module::internal::places_in_data(blob, known, 0, {{0x20, 0x30}, {0x30, 0x40}}) == std::set<std::uint32_t>{0x30});
 });
 
+CB_TEST("build.module.pack_holes_finds_room_for_what_has_no_hole_of_its_own", [] {
+    using namespace cb::build::module::internal;
+    const std::vector<HoleSpec> holes = {{0x10, 0x20, "a"}, {0x20, 0x40, "b"}};
+    OrderedMap<std::string, std::uint32_t> size;
+    size.insert_or_assign("a", 0x10u);
+    size.insert_or_assign("b", 0x10u);
+    size.insert_or_assign("code05", 0x8u);
+    for (const bool joined : {false, true}) {
+        const Packed packed = pack_holes(holes, size, {"code05"}, {}, std::nullopt, true, joined);
+        CB_CHECK(std::any_of(packed.bins.begin(), packed.bins.end(), [](const Bin& bin) {
+            return std::any_of(bin.objects.begin(), bin.objects.end(), [](const auto& o) { return o.second == "code05"; });
+        }));
+    }
+    size.insert_or_assign("code05", 0x80u);
+    CB_CHECK_EQ(pack_holes(holes, size, {"code05"}, {}, std::nullopt).no_room_near.size(), 1u);
+});
+
 CB_TEST("build.module.pack_holes_joins_the_holes_side_by_side", [] {
     using namespace internal;
     OrderedMap<std::string, std::uint32_t> size;
