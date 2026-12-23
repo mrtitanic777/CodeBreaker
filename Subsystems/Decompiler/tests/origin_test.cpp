@@ -163,6 +163,10 @@ CB_TEST("decompile.origin.what_follows_a_function_unreached_is_not_its_own", [] 
     CB_CHECK_EQ(rest({0xA1, 0x08, 0x01, 0xCB, 0x90, 0x00, 0xCC}), std::int64_t{0});                                          // only what fills up
     // mov bx,[bp+4] ; cmp ax,1 ; ja 13h ; mov bx,ax ; shl bx,1 ; jmp cs:[bx+13h] ; ret ; ret ; (0013) the switch's table: its own
     CB_CHECK_EQ(rest({0x3D, 0x01, 0x00, 0x77, 0x09, 0x8B, 0xD8, 0xD1, 0xE3, 0x2E, 0xFF, 0xA7, 0x10, 0x00, 0xC3, 0xC3, 0x0E, 0x00, 0x0F, 0x00}), std::int64_t{0});
+    // cmp ax,1 ; jbe 8 ; jmp 15h ; (0008) shl ax,1 ; mov bx,ax ; jmp cs:[bx+11h] ; (0011) the table ; (0015) ret ; nop ; push bp ; .. -- the switch's
+    // bound is not on the way that ends in its jump, and what comes after is another function (SUWIN's 1:24BA and the window procedure at 2B48)
+    CB_CHECK_EQ(rest({0x3D, 0x01, 0x00, 0x76, 0x03, 0xE9, 0x0D, 0x00, 0xD1, 0xE0, 0x8B, 0xD8, 0x2E, 0xFF, 0xA7, 0x11, 0x00, 0x15, 0x00, 0x15, 0x00, 0xC3, 0x90,
+                      0x55, 0x8B, 0xEC, 0x5D, 0xC3}), std::int64_t{0x16});
 });
 
 CB_TEST("decompile.origin.es_read_as_it_came_is_an_argument", [] {

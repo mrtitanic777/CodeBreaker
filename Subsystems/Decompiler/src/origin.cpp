@@ -208,6 +208,18 @@ std::vector<Insn> origin_body(const Code16& code, std::int64_t start, std::int64
     const ByteView image = code.bytes();
     std::map<std::int64_t, Insn> found;
     std::vector<std::int64_t> todo{start};
+    // The table of the jump that ends `run`. Its bound is on the way there, or before it by address: `cmp ax, 9 / jbe L / jmp default / L: shl ax, 1 /
+    // mov bx, ax / jmp cs:[bx + table]` takes the jump to L as a way of its own (SUWIN's 1:24BA, read to the next function known for want of it).
+    auto bounded = [&](const std::vector<Insn>& run) {
+        auto table = origin_switch_table(run, run.size() - 1);
+        if (table) return table;
+        std::vector<Insn> before;
+        for (auto i = found.find(run.back().address); before.size() < 8; --i) {
+            before.insert(before.begin(), i->second);
+            if (i == found.begin()) break;
+        }
+        return origin_switch_table(before, before.size() - 1);
+    };
     while (!todo.empty()) {
         std::int64_t at = todo.back();
         todo.pop_back();
@@ -232,7 +244,7 @@ std::vector<Insn> origin_body(const Code16& code, std::int64_t start, std::int64
             if (!jumps) continue;
             if (!i.operands.empty() && i.operands[0].kind == OperandKind::Immediate) {
                 todo.push_back(i.operands[0].imm & 0xFFFF);
-            } else if (const auto table = origin_switch_table(run, run.size() - 1)) {
+            } else if (const auto table = bounded(run)) {
                 for (std::int64_t e = table->first; e < table->second && e + 1 < static_cast<std::int64_t>(image.size()); e += 2)
                     todo.push_back(image[static_cast<std::size_t>(e)] | (image[static_cast<std::size_t>(e) + 1] << 8));
             } else {
