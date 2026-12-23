@@ -1242,6 +1242,10 @@ void frame_pointers_through_ss(Nodes& nodes, const std::set<std::string>& arrays
     // Whether `e` is a place in the frame, the pointers of `held` holding one.
     std::function<bool(const X&, const std::set<std::string>&)> placed = [&](const X& e, const std::set<std::string>& held) -> bool {
         const X node = e.is_none() ? X() : e.get("node");
+        // (`&p->field_0x8`, a place between the fields, written already as so many bytes past p: SYSDETMG's sub_5_8EFA stored its range's end through DS)
+        if (!e.is_none()) {
+            if (const auto gap = now->gap_base.find(id(e)); gap != now->gap_base.end()) return placed(gap->second, held);
+        }
         // (a name written as a place in a buffer of the frame, `(*(char * *)((uint1 *)acStack_10a + 0x100))`, is the variable still: NETDI's 8:1034)
         if (e.is_none() || (in_whole(e) && node != "Name") || mark(e) == "_far" || mark(e) == "_ds") return false;
         if (node == "Paren") return placed(at(e, "x"), held);
@@ -1939,7 +1943,9 @@ bool far_place(const X& x) {
     auto it = now->whole.find(id(x));
     if (it != now->whole.end()) return (bool)FP.fullmatch(py::strip(it->second(x)));
     if (x.get("node") == "Paren") {
-        const X inner = at(x, "x");
+        X inner = at(x, "x");
+        // (some bytes on from one: `*(BYTE **)((BYTE __far *)a1 + 4)`, KRNL386's 3:3CF4)
+        if (inner.get("node") == "Binary" && !in_whole(inner) && (inner.get("op") == "+" || inner.get("op") == "-")) inner = at(inner, "left");
         return inner.get("node") == "Cast" && !in_whole(inner) && (bool)FC.fullmatch(cast_type(inner));
     }
     return false;
@@ -1961,7 +1967,9 @@ void p_far_reads(Nodes& nodes, const std::set<std::string>&) {
         if (in_whole(e)) continue;
         std::string ty = cast_type(e);
         re::Match near = NEAR.fullmatch(ty);
-        if (!near || ty.find("__far") != std::string::npos || !far_place(at(e, "x"))) continue;
+        // (a type whose own outer pointer is far already; not `WORD __far * *`, a near pointer to far ones: SYSDETMG's sub_2_2B90 read its list's node
+        // through that cast at its offset in DS)
+        if (!near || py::endswith(ty, "__far *") || ty.find("__near32") != std::string::npos || !far_place(at(e, "x"))) continue;
         if (near.group(1) + " *" == ty)
             now->marks[id(e)] = "_far";
         else {

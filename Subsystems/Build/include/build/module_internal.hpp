@@ -126,6 +126,10 @@ std::map<std::string, PublicSymbol> publics_of(const Services& services, const s
 // instructions, the first one writing AX (or a call: what the callee left there goes back to the caller as it came) -- one past the
 // prologue's (`mov ax, ds` / `push ds; pop ax` / `mov ax, DGROUP` ahead of `mov ds, ax`), and not a `pop ax` (its own AX given back).
 std::optional<std::uint32_t> result_in_ax(ByteView code, std::uint32_t start, std::uint32_t end);
+
+// What the function at code[start, end) does that no C of ours says, or empty: CLI and STI, which the decompiled C leaves out without a word, and an answer in the
+// carry from a routine called through a pointer (`call far [bp-6] / jnc`: DOS' vendor entry, which also takes its question in AX).
+std::string beyond_c(ByteView code, std::uint32_t start, std::uint32_t end);
 // Whether every fix-up the original makes to a place of its own is by the segment's number -- none through the entry table (a
 // movable segment's), none a far pointer.
 bool segment_number_fixups(const formats::ne::Module& ne);

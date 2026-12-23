@@ -482,6 +482,25 @@ void decide_forced(Ctx16& c) {
             c.forced.insert(n);
         }
     }
+    // C that leaves out what the function does to the machine: SYSDETMG's GetKbdType reads the keyboard's own bytes between CLI and STI, and without them
+    // the keyboard's interrupt took them first; its sub_2_DD8E asks DOS for its descriptor table by AX and learns by the carry whether it was given
+    for (const std::string& n : c.order) {
+        if (!c.stems.contains(n) || c.forced.contains(n)) continue;
+        const auto where = c.segment_of.find(n);
+        const auto place = std::find_if(c.at.begin(), c.at.end(), [&](const auto& e) { return e.second == n; });
+        const auto info = where == c.segment_of.end() ? c.segs.end() : c.segs.find(where->second);
+        if (place == c.at.end() || info == c.segs.end() || info->second.file_offset == 0) continue;
+        const ByteView code = c.segment_bytes(info->second);
+        std::vector<std::uint32_t>& all = starts[where->second];
+        std::uint32_t end = static_cast<std::uint32_t>(code.size());
+        for (const std::uint32_t o : all) {
+            if (o > place->first.off) end = std::min(end, o);
+        }
+        if (const std::string why = beyond_c(code, place->first.off, end); !why.empty()) {
+            c.evidence(n, why + " (not trusted as C)");
+            c.forced.insert(n);
+        }
+    }
     // C one of whose decompiled calls gives the caller's CS as an argument (a far call whose arguments it read a word off): until that is put
     // right, such a function is rebuilt from its own instructions rather than from C that would pass the wrong arguments. CS after a place in the
     // segment's own data (codebreaker_code_<n>, itself or in a variable set to one) is a far pointer to it -- the messages SYSDETMG keeps beside its

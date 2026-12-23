@@ -235,6 +235,17 @@ CB_TEST("build.module.result_in_ax_is_where_the_function_loads_what_it_returns",
     CB_CHECK(!result_in_ax(gives_back, 0, 3));
 });
 
+CB_TEST("build.module.beyond_c_is_interrupts_off_and_an_answer_in_the_carry", [] {
+    using namespace internal;
+    const Bytes off = {0xFA, 0xFF, 0x5E, 0xFC, 0xFB, 0xCB};   // cli / call far [bp-4] / sti / retf
+    CB_CHECK(beyond_c(off, 0, 6).starts_with("turns interrupts off"));
+    const Bytes asks = {0xB8, 0x00, 0x01, 0xFF, 0x5E, 0xFA, 0x73, 0x00, 0xCB};   // mov ax, 100h / call far [bp-6] / jnc
+    CB_CHECK(beyond_c(asks, 0, 9).starts_with("a routine it calls through a pointer"));
+    const Bytes plain = {0xFF, 0x5E, 0xFA, 0x0B, 0xC0, 0x74, 0x00, 0xCB};   // call far [bp-6] / or ax, ax / jz
+    CB_CHECK(beyond_c(plain, 0, 8).empty());
+    CB_CHECK(beyond_c(off, 1, 4).empty());
+});
+
 CB_TEST("build.module.stand_in_from_header_declares_what_the_header_declares", [] {
     using namespace internal;
     const std::string header = "#define X 1\nint __stdcall Foo(int a, int b);\nextern long Bar(void);\n";

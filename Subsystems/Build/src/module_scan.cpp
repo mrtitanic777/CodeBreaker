@@ -120,6 +120,18 @@ std::optional<std::uint32_t> result_in_ax(ByteView code, std::uint32_t start, st
     return std::nullopt;
 }
 
+std::string beyond_c(ByteView code, std::uint32_t start, std::uint32_t end) {
+    const std::size_t to = std::min<std::size_t>(end, code.size()), from = std::min<std::size_t>(start, to);
+    const std::vector<desc::Insn> ins = desc::decode16(code.subspan(from, to - from), start, true);
+    for (std::size_t k = 0; k < ins.size(); ++k) {
+        if (ins[k].mn == "cli" || ins[k].mn == "sti") return std::format("turns interrupts off or on ({} at {:04x}), which its C does not say", ins[k].mn, ins[k].address);
+        if (k + 1 < ins.size() && ins[k].in_group(desc::kGroupCall) && !ins[k].imm_first() &&
+            (ins[k + 1].mn == "jb" || ins[k + 1].mn == "jae" || ins[k + 1].mn == "jc" || ins[k + 1].mn == "jnc"))
+            return std::format("a routine it calls through a pointer answers in the carry ({:04x})", ins[k].address);
+    }
+    return {};
+}
+
 bool segment_number_fixups(const formats::ne::Module& ne) {
     bool seen = false;
     for (const formats::ne::Segment& s : ne.segments()) {
