@@ -441,6 +441,7 @@ struct Now {
     IdSet room, gone;
     std::map<std::string, std::string> far_pointers;
     std::unordered_map<Id, X> gap_base;
+    IdSet gap_local;   // (the addresses of a place between the fields of a record that is a local itself, `&sStack_80.field_0x8`: places in the frame)
     std::unordered_map<std::string, std::string> decls;
     IdSet seen;
     bool seeing = false;

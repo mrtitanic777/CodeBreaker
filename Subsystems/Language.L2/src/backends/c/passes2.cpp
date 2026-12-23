@@ -1245,6 +1245,8 @@ void frame_pointers_through_ss(Nodes& nodes, const std::set<std::string>& arrays
         // (`&p->field_0x8`, a place between the fields, written already as so many bytes past p: SYSDETMG's sub_5_8EFA stored its range's end through DS)
         if (!e.is_none()) {
             if (const auto gap = now->gap_base.find(id(e)); gap != now->gap_base.end()) return placed(gap->second, held);
+            // (... and past a record that is a local: NETDI's 36:15F8 clears a table of its frame, `rep stosw` with ES = SS, and its C cleared DS's bytes)
+            if (now->gap_local.count(id(e)) != 0) return true;
         }
         // (a name written as a place in a buffer of the frame, `(*(char * *)((uint1 *)acStack_10a + 0x100))`, is the variable still: NETDI's 8:1034)
         if (e.is_none() || (in_whole(e) && node != "Name") || mark(e) == "_far" || mark(e) == "_ds") return false;

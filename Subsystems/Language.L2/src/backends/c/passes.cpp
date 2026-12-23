@@ -1139,6 +1139,7 @@ void p_struct_gaps(Nodes& nodes, const std::set<std::string>&) {
         if (unary_as_read(p, "&", parent)) {
             rewrite(p, [base, ptr, k, dot, ee, far_already](const X&) { return "(" + gap_cast(ptr, gap_base(ee, base, dot), far_already) + " + 0x" + k + ")"; });
             if (!dot && in_whole(p)) now->gap_base[id(p)] = base;
+            if (local && in_whole(p)) now->gap_local.insert(id(p));
         } else
             rewrite(e, [base, ptr, k, dot, ee, far_already](const X&) { return "(*(" + gap_cast(ptr, gap_base(ee, base, dot), far_already) + " + 0x" + k + "))"; });
     }
