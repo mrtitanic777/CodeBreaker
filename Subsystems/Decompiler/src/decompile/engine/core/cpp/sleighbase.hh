@@ -66,6 +66,7 @@ protected:
   uint4 maxdelayslotbytes;	///< Maximum number of bytes in a delay-slot directive
   uint4 unique_allocatemask;	///< Bits that are guaranteed to be zero in the unique allocation scheme
   uint4 numSections;		///< Number of \e named sections
+  std::unique_ptr<Decoder> description;	///< CodeBreaker: what elements left for later are decoded from (null if there are none)
   SourceFileIndexer indexer;    ///< source file index used when generating SLEIGH constructor debug info
   void buildXrefs(vector<string> &errorPairs);	///< Build register map. Collect user-ops and context-fields.
   void reregisterContext(void);	///< Reregister context fields for a new executable
@@ -76,6 +77,8 @@ public:
   static const uint4 MAX_UNIQUE_SIZE;    ///< Maximum size of a varnode in the unique space (should match value in SleighBase.java)
   SleighBase(void);		///< Construct an uninitialized translator
   bool isInitialized(void) const { return (root != (SubtableSymbol *)0); }	///< Return \b true if \b this is initialized
+  std::shared_ptr<const void> getSharedData(void) const { return description ? description->sharedData() : std::shared_ptr<const void>(); }	///< CodeBreaker: the same for every translator of one file
+  void decodeAllAtOnce(bool val) const { if (description) description->setAsideNothing(val); }	///< CodeBreaker: decode what is left for later in whole pieces
   SubtableSymbol *getRoot(void) const { return root; }	// (the root decoding table, for the assembler)
   virtual ~SleighBase(void) {}	///< Destructor
   virtual const VarnodeData &getRegister(const string &nm) const;

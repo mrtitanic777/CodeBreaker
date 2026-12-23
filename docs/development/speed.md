@@ -241,10 +241,23 @@ does, see below). Zydis's minimal decode, which makes no text, is still faster t
 
 **Next, by expected gain:**
 
-1. **Reading the description** at each start of a program: about 0.2 s for 64-bit x86, whose description grew by 43% with APX and
-   AVX10.2 (40 to 60 ms more a start; 32-bit less). An image of it ready in memory would remove most of that.
-2. **The decompiler's rules.** Making p-code (0.5 M insn/s) was first on this list by assumption. Measured, it is 6 to 9% of a
+1. **The decompiler's rules.** Making p-code (0.5 M insn/s) was first on this list by assumption. Measured, it is 6 to 9% of a
    decompile, so it is not where the time is.
+
+**Done (2026-12-22): starting.** A description was decoded whole by every thread of the decompiler and every reader (64-bit x86: 11 MB, 190 ms,
+and 84 ms to take down again), and a reader then made its tables (65 ms) for its first instruction. Now the file is unpacked once for a
+process, and p-code and decision branches are decoded when they are first reached (C27 in [the fork's record](../design/decompiler-fork.md));
+the tables are made once for all readers, and only when one of them has read 20,000 instructions. Medians or best of alternating runs, 64-bit
+x86, with the same output:
+
+| | Before | Now |
+|---|---:|---:|
+| A reader made and one instruction read (`x86prof load`) | 345 ms | 71 ms |
+| `decompiler.exe`, 1 function | 262 ms | 124 ms |
+| `decompiler.exe`, 40 functions on 6 threads | 1,041 ms | 435 ms |
+| its peak memory, 40 functions on 6 threads | 429 MB | 108 MB |
+
+What is left of a start is mostly the 25,000 operand symbols, and finding where each part of the description ends.
 
 **Done (2026-12-22): the decompiler's small blocks.** The engine makes and frees many small objects; blocks up to 1,024 bytes now come from
 lists kept per thread (`small_blocks.hh`), and the memory budget is told every 64 KB, not at each. Output is the same byte for byte. One
@@ -262,7 +275,7 @@ Capstone both read and this reader does not fell from 7,166 to 0 in 64-bit code.
 such have an EVEX bit set that only APX defines, and are most likely data.)
 
 **The profiler.** `Tools/Scripts/src/speed/x86prof.cmd` builds `build\x86prof\x86prof.exe`: the reader compiled from source with
-symbols. `x86prof <16|32|64> <at|text|length|detail|load|dump|check|dcheck> <PE files>` reads their code sections (up to 2 MB), times five passes and samples
+symbols. `x86prof <16|32|64> <at|text|length|detail|open|load|tables|dump|check|dcheck> <PE files>` reads their code sections (up to 2 MB), times five passes and samples
 the last -- a thread suspends the worker every 100 microseconds and walks its stack (no administrator rights or kernel tracing) --
 then prints the functions with the most samples, exclusive and inclusive. `dump` (with `X86PROF_DUMP=<file>`) writes every
 instruction as read, to compare two builds; `check` reads every instruction by the tables and by the runtime and prints what differs; compiled with `X86PROF_BASE` it calls `at()` without a `Part`, for an older reader.

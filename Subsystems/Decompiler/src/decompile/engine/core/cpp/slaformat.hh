@@ -20,6 +20,7 @@
 
 #include "decompile/engine/core/cpp/compression.hh"
 #include "decompile/engine/core/cpp/marshal.hh"
+#include <memory>
 
 namespace ghidra {
 namespace sla {
@@ -193,10 +194,13 @@ public:
 class FormatDecode : public PackedDecode {
   static const int4 IN_BUFFER_SIZE;	///< The size of the \e input buffer
   uint1 *inBuffer;			///< The \e input buffer
+  std::shared_ptr<const vector<uint1> > unpacked;	///< CodeBreaker: the data of ingestFile(), for every decoder of that file
 public:
   FormatDecode(const AddrSpaceManager *spcManager);	///< Initialize the decoder
   virtual ~FormatDecode(void);				///< Destructor
   virtual void ingestStream(istream &s);
+  virtual std::shared_ptr<const void> sharedData(void) const { return unpacked; }
+  void ingestFile(const string &path);			///< CodeBreaker: ingest a file, unpacked once for all who read it at the time
 };
 
 }	// End namespace sla

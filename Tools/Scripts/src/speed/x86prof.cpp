@@ -1,6 +1,6 @@
 // x86prof -- how fast the SLEIGH reader reads x86, and where its time goes (docs/development/speed.md). Built by x86prof.cmd.
-//   x86prof <bits> <mode> <file>...      bits 32|64 (PE files) or 16 (any file); mode at | text | length | detail | load (the description
-//                                        read and one instruction: what each program start pays) | dump (X86PROF_DUMP=<file>: every
+//   x86prof <bits> <mode> <file>...      bits 32|64 (PE files) or 16 (any file); mode at | text | length | detail | open (the description read) | load (and one
+//                                        instruction: what a program start pays) | tables (and the reader's tables made) | dump (X86PROF_DUMP=<file>: every
 //                                        instruction as read, to compare two builds) | check (every instruction, and 3 million
 //                                        random ones, read from the tables and by the runtime alike); X86PROF_NOSAMPLE=1: time only
 // Reads the code sections of the files (up to 2 MB), walks them instruction by instruction with Reader::at() (or the part the mode
@@ -147,7 +147,7 @@ std::string name_of(DWORD64 address, std::unordered_map<DWORD64, std::string>& c
 
 int main(int argc, char** argv) {
     if (argc < 4) {
-        std::fprintf(stderr, "x86prof <16|32|64> <at|text|length|detail|load|dump|check|dcheck> <file>...\n");
+        std::fprintf(stderr, "x86prof <16|32|64> <at|text|length|detail|open|load|tables|dump|check|dcheck> <file>...\n");
         return 2;
     }
     // (a busy machine's other work must not decide the numbers: this process and its thread before others)
@@ -175,8 +175,26 @@ int main(int argc, char** argv) {
 #define AT(code, size, base, address, into) reader.at(code, size, base, address, into, part)
 #endif
 
+#ifndef X86PROF_BASE
+    if (mode != "open" && mode != "load" && mode != "tables") reader.use_tables(true);   // (from the first instruction: what is measured is the reading)
+#endif
     const bool warm_passes = std::getenv("X86PROF_WARM") != nullptr;
     auto walk = [&](std::size_t& count) {
+        if (mode == "open") {
+            for (int k = 0; k < 5; ++k, ++count) (void)made();
+            return;
+        }
+#ifndef X86PROF_BASE
+        if (mode == "tables") {
+            static const std::uint8_t kReturn[] = {0xC3, 0x90};
+            for (int k = 0; k < 5; ++k, ++count) {
+                const sl::Reader r = made();
+                r.use_tables(true);
+                (void)r.at(kReturn, sizeof kReturn, 0x1000, 0x1000);
+            }
+            return;
+        }
+#endif
         if (mode == "load") {
             static const std::uint8_t kReturn[] = {0xC3, 0x90};
             for (int k = 0; k < 5; ++k, ++count) (void)made().at(kReturn, sizeof kReturn, 0x1000, 0x1000);

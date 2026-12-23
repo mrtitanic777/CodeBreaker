@@ -10,6 +10,7 @@
 #include <string>
 #include <tuple>
 #include <utility>
+#include <thread>
 #include <vector>
 
 #include "base/config.hpp"
@@ -163,6 +164,30 @@ CB_TEST("decompile.sleigh_tables.a_jump_to_before_address_0_has_the_runtimes_det
         const sl::Detail a = detail(static_cast<std::uint8_t>(d), 0x31);
         reader.use_tables(false);
         CB_CHECK(sl::same(a, detail(static_cast<std::uint8_t>(d), 0x31)));
+    }
+});
+
+// A new reader reads from the description, whose parts are decoded when they are first reached, and changes to its tables after some
+// reading: each way, and with several readers of one description at once, it is the same instruction.
+CB_TEST("decompile.sleigh_tables.a_reader_reads_the_same_before_it_has_its_tables", [] {
+    const std::vector<std::uint8_t> bytes = noise(6000, 21, {0x0F, 0x66, 0x48, 0x8B, 0xE8, 0x74});
+    for (const char* file : {"x86-64.sla", "x86.sla", "6502.sla", "ARM7_le.sla", "ppc_64_xenon_be.sla"}) {
+        const std::filesystem::path sla = languages_dir() / file;
+        const sl::Reader with(sla, {});
+        with.use_tables(true);
+        std::vector<sl::Instruction> expected;
+        for (std::size_t at = 0; at + 16 < bytes.size(); at += 4) expected.push_back(with.at(bytes.data(), bytes.size(), 0x1000, 0x1000 + at));
+        std::vector<std::size_t> differ(3, 0);
+        std::vector<std::thread> threads;
+        for (std::size_t t = 0; t < differ.size(); ++t)
+            threads.emplace_back([&, t] {
+                const sl::Reader reader(sla, {});
+                if (t == 2) reader.use_tables(false);
+                for (std::size_t k = 0; k < expected.size(); ++k)
+                    if (!sl::same(expected[k], reader.at(bytes.data(), bytes.size(), 0x1000, 0x1000 + 4 * k))) ++differ[t];
+            });
+        for (std::thread& t : threads) t.join();
+        for (const std::size_t d : differ) CB_CHECK_EQ(d, 0u);
     }
 });
 

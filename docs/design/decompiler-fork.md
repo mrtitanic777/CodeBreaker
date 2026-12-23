@@ -12,7 +12,7 @@ licensing, the record of how its SLEIGH descriptions were checked, and rebasing 
 |---|---|
 | Where is it from? | Ghidra's decompiler core, Apache License 2.0, vendored as source |
 | What base? | Core: master `f0774b72f2` (2026-09-01), 12.2-DEV. Language files: release 12.1.3 |
-| What did we change? | 26 changes to the core (C1 to C26) and 16 to the language files (L1 to L16) |
+| What did we change? | 27 changes to the core (C1 to C27) and 16 to the language files (L1 to L16) |
 | How are they marked? | A `CodeBreaker:` comment at the place in the source, plus an entry on this page |
 | Can IDs change? | No. Change IDs (`C1`, `L5`) are cited from the code and stay stable |
 
@@ -89,6 +89,7 @@ All files are in `Subsystems/Decompiler/src/decompile/engine/core/cpp`. Symbol n
 | C24 | The SLEIGH compiler rejects a subtable used as a value that exports nothing (candidate for upstream) |
 | C25 | Up to 48 operands per constructor (20 upstream) |
 | C26 | A compiled description is read a little faster |
+| C27 | A description's p-code and decision branches are decoded when they are first reached |
 
 ### C1 to C12: safety, 16-bit code and threads
 
@@ -295,6 +296,17 @@ corpus's, from [Decompiler](decompiler.md), "Structuring and gotos".
 - **What:** an attribute asked for by its id is looked for first after the last one read, where it mostly is; attributes are skipped on
   plain pointers; a pattern's words are allocated once.
 - **Why:** each start of the decompiler reads the description. About 5 to 10% less time (2026-12-22).
+
+**C27: A description's parts are decoded when they are first reached**
+
+- **Files:** `marshal.hh`, `marshal.cc` (`Decoder::setAside`, `moveTo`), `slaformat.cc` (`FormatDecode::ingestFile`), `sleigh.cc`
+  (`Sleigh::initialize`), `sleighbase.hh` (`description`), `slghsymbol.hh`, `slghsymbol.cc` (`Constructor::decodeLate`,
+  `DecisionNode::decodeLate`).
+- **What:** the unpacked `.sla` is kept as one array, shared by every translator of that file in the process. A constructor's p-code sections and
+  a decision node's content are passed over, and decoded the first time something asks for them. A decoder that cannot come back (a stream, XML)
+  decodes everything at once, as upstream.
+- **Why:** every thread has a translator of its own, and one function uses a small part of it: loading took longer than decompiling
+  a function (2026-12-22; numbers in [speed.md](../development/speed.md)). A damaged file is now found when its part is reached, not when it is loaded.
 
 ### Unnumbered changes
 

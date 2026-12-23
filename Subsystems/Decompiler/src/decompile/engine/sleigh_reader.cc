@@ -489,7 +489,11 @@ struct Reader::Impl {
     std::vector<std::vector<std::int8_t>> leaves;   // may_leave, kept per constructor: by its table's id and its own (-1: not yet known)
     std::vector<std::vector<std::int8_t>> wheres;   // reads_where, kept the same way
     Kept kept;
-    std::unique_ptr<Compiled> tables;   // made at the first at()
+    // The tables take as long to make as reading 100,000 (32-bit x86) to 200,000 (64-bit) instructions without them: a reader has them
+    // once it has read a part of that, or another reader of the description has made them, or it is told to use them.
+    static constexpr std::size_t kReadsBeforeTables = 20'000;
+    std::unique_ptr<Compiled> tables;
+    std::size_t reads = 0;
     bool use_tables = true;
     std::size_t asked_runtime = 0;
     // detail(): what is known of each of the tables' shapes (the counts of a generation of them)
@@ -629,8 +633,8 @@ void Reader::Impl::read(const std::uint8_t* code, std::size_t size, std::uint64_
         const std::size_t words = static_cast<std::size_t>(context.getContextSize());
         // (from the tables, but for what they do not know; an address the processor cannot start an instruction at is the runtime's)
         if (use_tables && at % static_cast<std::uint64_t>(trans->getAlignment()) == 0) {
-            if (tables == nullptr) tables = std::make_unique<Compiled>(*trans, words);
-            if (tables->usable()) {
+            if (tables == nullptr && (++reads > kReadsBeforeTables || (reads % 256 == 1 && Compiled::made(*trans, words)))) tables = std::make_unique<Compiled>(*trans, words);
+            if (tables != nullptr && tables->usable()) {
                 Compiled::Result r;
                 const Compiled::Part what = part == Part::All ? Compiled::Part::All : part == Part::Text ? Compiled::Part::Text : Compiled::Part::Length;
                 switch (tables->read(near_end ? here.data() : code + at, words_of, address, what, r)) {
@@ -710,6 +714,7 @@ void Reader::drop_kept() const {
 void Reader::use_tables(bool use) const {
     std::lock_guard hold(impl_->lock);
     impl_->use_tables = use;
+    if (use) impl_->reads = Impl::kReadsBeforeTables;   // (from the next one on)
 }
 
 std::size_t Reader::asked_runtime() const {
@@ -979,6 +984,7 @@ Detail Reader::detail(const std::uint8_t* code, std::size_t size, std::uint64_t 
     Detail d;
     r.read(code, size, base, address, d.instruction, Part::All);
     if (d.instruction.length == 0) return d;
+    if (r.tables == nullptr) r.reads += 10;   // (a detail read without them takes as long as that many instructions)
     if (r.shape != 0) {
         constexpr std::size_t kMostDetails = 1u << 14;   // (a bound on memory: start again)
         if (r.details_of != r.tables->generation() || r.details.size() >= kMostDetails) {

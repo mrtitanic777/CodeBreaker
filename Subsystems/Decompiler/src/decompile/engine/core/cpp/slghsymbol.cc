@@ -1425,6 +1425,7 @@ Constructor::Constructor(void)
   firstwhitespace = -1;
   flowthruindex = -1;
   inerror = false;
+  late = (const uint1 *)0;
 }
 
 Constructor::Constructor(SubtableSymbol *p)
@@ -1436,6 +1437,7 @@ Constructor::Constructor(SubtableSymbol *p)
   templ = (ConstructTpl *)0;
   firstwhitespace = -1;
   inerror = false;
+  late = (const uint1 *)0;
 }
 
 Constructor::~Constructor(void)
@@ -1520,6 +1522,7 @@ void Constructor::setNamedSection(ConstructTpl *tpl,int4 id)
 ConstructTpl *Constructor::getNamedTempl(int4 secnum) const
 
 {
+  if (late != (const uint1 *)0) decodeLate();
   if (secnum < namedtempl.size())
     return namedtempl[secnum];
   return (ConstructTpl *)0;
@@ -1612,6 +1615,7 @@ void Constructor::markSubtableOperands(vector<int4> &check) const
 void Constructor::collectLocalExports(vector<uintb> &results) const
 
 {
+  if (late != (const uint1 *)0) decodeLate();
   if (templ == (ConstructTpl *)0) return;
   HandleTpl *handle = templ->getResult();
   if (handle == (HandleTpl *)0) return;
@@ -1645,6 +1649,7 @@ bool Constructor::isRecursive(void) const
 void Constructor::encode(Encoder &encoder) const
 
 {
+  if (late != (const uint1 *)0) decodeLate();
   encoder.openElement(sla::ELEM_CONSTRUCTOR);
   encoder.writeUnsignedInteger(sla::ATTRIB_PARENT, parent->getId());
   encoder.writeSignedInteger(sla::ATTRIB_FIRST, firstwhitespace);
@@ -1679,6 +1684,38 @@ void Constructor::encode(Encoder &encoder) const
     namedtempl[i]->encode(encoder,i);
   }
   encoder.closeElement(sla::ELEM_CONSTRUCTOR);
+}
+
+/// (CodeBreaker) Decode one p-code section, the next element
+void Constructor::decodeSection(Decoder &decoder)
+
+{
+  unique_ptr<ConstructTpl> cur(new ConstructTpl());
+  int4 sectionid = cur->decode(decoder);
+  if (sectionid < 0) {
+	if (templ != (ConstructTpl *)0)
+	  throw LowlevelError("Duplicate main section");
+	templ = cur.release();
+  }
+  else {
+	while(namedtempl.size() <= sectionid)
+	  namedtempl.push_back((ConstructTpl *)0);
+	if (namedtempl[sectionid] != (ConstructTpl *)0)
+	  throw LowlevelError("Duplicate named section");
+	namedtempl[sectionid] = cur.release();
+  }
+}
+
+/// (CodeBreaker) Decode the p-code sections decode() left for later
+void Constructor::decodeLate(void) const
+
+{
+  Constructor *self = const_cast<Constructor *>(this);
+  Decoder &decoder(parent->getSource());
+  decoder.moveTo(late);
+  late = (const uint1 *)0;
+  while(decoder.peekElement() != 0)
+    self->decodeSection(decoder);
 }
 
 void Constructor::decode(Decoder &decoder,SleighBase *trans)
@@ -1724,20 +1761,12 @@ void Constructor::decode(Decoder &decoder,SleighBase *trans)
       c_op->decode(decoder,trans);
     }
     else {
-      unique_ptr<ConstructTpl> cur(new ConstructTpl());
-      int4 sectionid = cur->decode(decoder);
-      if (sectionid < 0) {
-	if (templ != (ConstructTpl *)0)
-	  throw LowlevelError("Duplicate main section");
-	templ = cur.release();
-      }
-      else {
-	while(namedtempl.size() <= sectionid)
-	  namedtempl.push_back((ConstructTpl *)0);
-	if (namedtempl[sectionid] != (ConstructTpl *)0)
-	  throw LowlevelError("Duplicate named section");
-	namedtempl[sectionid] = cur.release();
-      }
+      // CodeBreaker: the p-code sections come last, and most constructors are never used: they are decoded with the first use
+      const uint1 *section = decoder.setAside();
+      if (section == (const uint1 *)0)
+	decodeSection(decoder);
+      else if (late == (const uint1 *)0)
+	late = section;
     }
     subel = decoder.peekElement();
   }
@@ -1926,6 +1955,7 @@ SubtableSymbol::SubtableSymbol(const string &nm) : TripleSymbol(nm)
   beingbuilt = false;
   pattern = (TokenPattern *)0;
   decisiontree = (DecisionNode *)0;
+  source = (Decoder *)0;
   errors = 0;
 }
 
@@ -1972,6 +2002,7 @@ void SubtableSymbol::encodeHeader(Encoder &encoder) const
 void SubtableSymbol::decode(Decoder &decoder,SleighBase *trans)
 
 {
+  source = &decoder;
   int4 numct = decoder.readSignedInteger(sla::ATTRIB_NUMCT);
   construct.reserve(numct);
   uint4 subel = decoder.peekElement();
@@ -2077,6 +2108,8 @@ DecisionNode::DecisionNode(DecisionNode *p)
   startbit = 0;
   bitsize = 0;
   contextdecision = false;
+  owner = (SubtableSymbol *)0;
+  late = (const uint1 *)0;
 }
 
 DecisionNode::~DecisionNode(void)
@@ -2366,6 +2399,7 @@ void DecisionNode::orderPatterns(DecisionProperties &props)
 Constructor *DecisionNode::resolve(ParserWalker &walker) const
 
 {
+  if (late != (const uint1 *)0) decodeLate();
   if (bitsize == 0) {		// The node is terminal
     vector<pair<DisjointPattern *,Constructor *> >::const_iterator iter;
     for(iter=list.begin();iter!=list.end();++iter)
@@ -2389,10 +2423,12 @@ Constructor *DecisionNode::resolveOrNull(ParserWalker &walker) const
 
 {
   const DecisionNode *node = this;
+  if (late != (const uint1 *)0) decodeLate();
   while(node->bitsize != 0) {
     const uintm val = node->contextdecision ? walker.getContextBits(node->startbit,node->bitsize)
                                             : walker.getInstructionBits(node->startbit,node->bitsize);
     node = node->children[val];
+    if (node->late != (const uint1 *)0) node->decodeLate();
   }
   for(const auto &entry : node->list)
     if (entry.first->isMatch(walker))
@@ -2403,6 +2439,7 @@ Constructor *DecisionNode::resolveOrNull(ParserWalker &walker) const
 void DecisionNode::collectPatterns(vector<pair<const DisjointPattern *,const Constructor *> > &out) const
 
 {
+  if (late != (const uint1 *)0) decodeLate();
   for(int4 i=0;i<list.size();++i)
     out.push_back(pair<const DisjointPattern *,const Constructor *>(list[i].first,list[i].second));
   for(int4 i=0;i<children.size();++i)
@@ -2412,6 +2449,7 @@ void DecisionNode::collectPatterns(vector<pair<const DisjointPattern *,const Con
 void DecisionNode::encode(Encoder &encoder) const
 
 {
+  if (late != (const uint1 *)0) decodeLate();
   encoder.openElement(sla::ELEM_DECISION);
   encoder.writeSignedInteger(sla::ATTRIB_NUMBER, num);
   encoder.writeBool(sla::ATTRIB_CONTEXT, contextdecision);
@@ -2433,19 +2471,36 @@ void DecisionNode::decode(Decoder &decoder,DecisionNode *par,SubtableSymbol *sub
 {
   uint4 el = decoder.openElement(sla::ELEM_DECISION);
   parent = par;
+  owner = sub;
   num = decoder.readSignedInteger(sla::ATTRIB_NUMBER);
   contextdecision = decoder.readBool(sla::ATTRIB_CONTEXT);
   startbit = decoder.readSignedInteger(sla::ATTRIB_STARTBIT);
   bitsize = decoder.readSignedInteger(sla::ATTRIB_SIZE);
+  // CodeBreaker: a program reaches few of the branches, so they are decoded one level at a time, with the first use
+  if (decoder.peekElement() != 0)
+    late = decoder.setAside();
+  if (late == (const uint1 *)0)
+    decodeContent(decoder);
+  else {
+    while(decoder.peekElement() != 0)
+      decoder.setAside();
+  }
+  decoder.closeElement(el);
+}
+
+/// (CodeBreaker) Decode the patterns, or the children (whose content may be left for later in turn)
+void DecisionNode::decodeContent(Decoder &decoder)
+
+{
   uint4 subel = decoder.peekElement();
   while(subel != 0) {
     if (subel == sla::ELEM_PAIR) {
       decoder.openElement();
       uintm id = decoder.readSignedInteger(sla::ATTRIB_ID);
-      if (id >= sub->getNumConstructors()) {
+      if (id >= owner->getNumConstructors()) {
         throw DecoderError("Invalid constructor id");
       }
-      Constructor *ct = sub->getConstructor(id);
+      Constructor *ct = owner->getConstructor(id);
       DisjointPattern *pat = DisjointPattern::decodeDisjoint(decoder);
       list.push_back(pair<DisjointPattern *,Constructor *>(pat,ct));
       decoder.closeElement(subel);
@@ -2453,11 +2508,20 @@ void DecisionNode::decode(Decoder &decoder,DecisionNode *par,SubtableSymbol *sub
     else if (subel == sla::ELEM_DECISION) {
       DecisionNode *subnode = new DecisionNode();
       children.push_back(subnode);
-      subnode->decode(decoder,this,sub);
+      subnode->decode(decoder,this,owner);
     }
     subel = decoder.peekElement();
   }
-  decoder.closeElement(el);
+}
+
+/// (CodeBreaker) Decode the content decode() left for later
+void DecisionNode::decodeLate(void) const
+
+{
+  Decoder &decoder(owner->getSource());
+  decoder.moveTo(late);
+  late = (const uint1 *)0;
+  const_cast<DecisionNode *>(this)->decodeContent(decoder);
 }
 
 static void calc_maskword(int4 sbit,int4 ebit,int4 &num,int4 &shift,uintm &mask)

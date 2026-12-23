@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 #include "decompile/engine/core/cpp/slaformat.hh"
+#include <filesystem>
+#include <mutex>
 
 namespace ghidra {
 namespace sla {
@@ -252,6 +254,56 @@ void FormatDecode::ingestStream(istream &s)
 
   }
   endIngest(BUFFER_SIZE - outAvail);
+}
+
+/// (CodeBreaker) Each thread of the decompiler, and each reader, has a translator of its own, made from the same file. Its data is unpacked
+/// into one array, kept while any of them uses it, so elements can also be decoded when they are first needed (Decoder::setAside).
+/// \param path is the .sla file
+void FormatDecode::ingestFile(const string &path)
+
+{
+  static std::mutex guard;
+  static map<string,std::weak_ptr<const vector<uint1> > > files;
+
+  ifstream s(path, std::ios_base::binary | std::ios_base::ate);
+  if (!s)
+    throw LowlevelError("Could not open .sla file: " + path);
+  const std::streamoff packed = s.tellg();
+  std::error_code err;
+  const std::filesystem::file_time_type written = std::filesystem::last_write_time(path,err);
+  ostringstream key;
+  key << path << '|' << packed << '|' << written.time_since_epoch().count();	// (a file written anew is another file)
+
+  std::lock_guard<std::mutex> lock(guard);	// (held while unpacking: the others want the same file)
+  std::weak_ptr<const vector<uint1> > &known(files[key.str()]);
+  unpacked = known.lock();
+  if (!unpacked) {
+    s.seekg(0);
+    if (!isSlaFormat(s))
+      throw LowlevelError("Missing SLA format header");
+    vector<uint1> input((size_t)std::max<std::streamoff>(packed - 4,0));
+    s.read((char *)input.data(),input.size());
+    input.resize(s.gcount());
+    if (input.empty())
+      throw DecoderError("Ended ingestion without any input");
+    std::shared_ptr<vector<uint1> > data = std::make_shared<vector<uint1> >(input.size() * 16);
+    size_t used = 0;
+    Decompress decompressor;
+    decompressor.input(input.data(),input.size());
+    while(!decompressor.isFinished()) {
+      if (used == data->size()) data->resize(used * 2);
+      const int4 room = (int4)std::min<size_t>(data->size() - used,1 << 30);
+      const int4 got = room - decompressor.inflate(data->data() + used,room);
+      if (got == 0) break;	// (the file is cut short: reading on finds no more elements)
+      used += got;
+    }
+    data->resize(used);
+    data->push_back(PackedFormat::ELEMENT_END);	// (at least one byte after the data)
+    data->shrink_to_fit();
+    unpacked = data;
+    known = unpacked;
+  }
+  borrowInput(unpacked->data(),unpacked->data() + unpacked->size());
 }
 
 }	// End sla namespace

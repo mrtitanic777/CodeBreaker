@@ -19,6 +19,7 @@
 #include "decompile/engine/core/cpp/xml.hh"
 #include "decompile/engine/core/cpp/opcodes.hh"
 #include <list>
+#include <memory>
 #include <unordered_map>
 
 namespace ghidra {
@@ -104,6 +105,21 @@ public:
 
   const AddrSpaceManager *getAddrSpaceManager(void) const { return spcManager; }	///< Get the manager used for address space decoding
   virtual ~Decoder(void) {}	///< Destructor
+
+  /// \brief (CodeBreaker) Skip over the next child element, to decode it later
+  ///
+  /// The decoder must then be kept as long as anything may still be decoded from it.
+  /// \return where the element starts, for moveTo(), or null (and nothing is skipped) if \b this decoder cannot come back to it
+  virtual const uint1 *setAside(void) { return (const uint1 *)0; }
+
+  /// \brief (CodeBreaker) Make an element that setAside() skipped the next child element
+  virtual void moveTo(const uint1 *element) {}
+
+  /// \brief (CodeBreaker) From now on leave nothing for later (or do again): for one who is going to use all of it
+  virtual void setAsideNothing(bool val) {}
+
+  /// \brief (CodeBreaker) The data being decoded, if every decoder of the same file shares it (otherwise null)
+  virtual std::shared_ptr<const void> sharedData(void) const { return std::shared_ptr<const void>(); }
 
   /// \brief Prepare to decode a given stream
   ///
@@ -534,6 +550,8 @@ private:
   Position endPos;			///< Ending position after all attributes in current open element
   Position aheadPos;			///< CodeBreaker: past the last attribute read by its id (the next one asked for is mostly there)
   bool attributeRead;			///< Has the last attribute returned by getNextAttributeId been read
+  bool allAtOnce;			///< CodeBreaker: setAside() leaves nothing for later
+  bool borrowed;			///< CodeBreaker: the input is one byte array that belongs to someone else
   uint1 getByte(Position &pos) { return *pos.current; }	///< Get the byte at the current position, do not advance
   uint1 getBytePlus1(Position &pos);	///< Get the byte following the current byte, do not advance position
   uint1 getNextByte(Position &pos);	///< Get the byte at the current position and advance to the next byte
@@ -548,10 +566,14 @@ private:
 protected:
   uint1 *allocateNextInputBuffer(int4 pad);	///< Allocate the next chunk of space in the input stream
   void endIngest(int4 bufPos);		///< Finish set up for reading input stream
+  void borrowInput(const uint1 *start,const uint1 *end);	///< CodeBreaker: read from an array that outlives \b this
 public:
-  PackedDecode(const AddrSpaceManager *spcManager) : Decoder(spcManager) {}	///< Constructor
+  PackedDecode(const AddrSpaceManager *spcManager) : Decoder(spcManager) { borrowed = false; allAtOnce = false; }	///< Constructor
   virtual ~PackedDecode(void);
   virtual void ingestStream(istream &s);
+  virtual const uint1 *setAside(void);
+  virtual void moveTo(const uint1 *element);
+  virtual void setAsideNothing(bool val) { allAtOnce = val; }
   virtual uint4 peekElement(void);
   virtual uint4 openElement(void);
   virtual uint4 openElement(const ElementId &elemId);

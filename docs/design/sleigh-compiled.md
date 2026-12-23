@@ -12,7 +12,9 @@ through virtual calls and streams (`printAssembly`), and for a branch or call ma
 
 ## The design
 
-`Compiled` turns a loaded description into two things, at the first instruction read with it:
+`Compiled` turns a loaded description into two things. The tables are made once for all readers of a description in the process; a reader
+gets them when another has them already, or when it has read 20,000 instructions (making them takes as long as reading 100,000 to 200,000
+without them, by the runtime, so a program that reads a few never pays for them). `use_tables(true)` asks for them from the next instruction on.
 
 1. **Tables.** The decision trees, patterns, each constructor's operands, context changes, print pieces and way out, as flat
    arrays. Reading from them allocates nothing and calls nothing virtual.

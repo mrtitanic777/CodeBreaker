@@ -39,11 +39,14 @@ public:
     };
     enum class Part : std::uint8_t { Length, Text, All };
 
-    // `context_words`: how many words the context is, as read() is given it.
+    // `context_words`: how many words the context is, as read() is given it. The tables are made once for all who use them at the time.
     Compiled(const ghidra::Sleigh& description, std::size_t context_words);
     ~Compiled();
     Compiled(const Compiled&) = delete;
     Compiled& operator=(const Compiled&) = delete;
+
+    // Whether the tables of this description are made already (making them takes as long as reading 100,000 to 200,000 instructions without).
+    static bool made(const ghidra::Sleigh& description, std::size_t context_words);
 
     // Whether any reading can be answered from the tables (not a description of a word-addressed processor).
     bool usable() const;
@@ -60,7 +63,8 @@ private:
     Answer parse(const std::uint8_t* code, const std::uint32_t* context, std::uint64_t address, Part part, Result& out, bool keep);
     template <class R>
     Answer parse(R& reading, const std::uint32_t* context, Part part, Result& out) const;
-    std::unique_ptr<Tables> t_;
+    struct Known;
+    std::shared_ptr<const Tables> t_;
     std::unique_ptr<Shapes> s_;
 };
 

@@ -735,10 +735,71 @@ void PackedDecode::endIngest(int4 bufPos)
 PackedDecode::~PackedDecode(void)
 
 {
+  if (borrowed) return;
   list<ByteChunk>::const_iterator iter;
   for(iter=inStream.begin();iter!=inStream.end();++iter) {
     delete [] (*iter).start;
   }
+}
+
+/// \param start is the first byte
+/// \param end is past the last byte, which must be an ELEMENT_END added after the encoded data
+void PackedDecode::borrowInput(const uint1 *start,const uint1 *end)
+
+{
+  borrowed = true;
+  inStream.clear();
+  inStream.emplace_back(const_cast<uint1 *>(start),const_cast<uint1 *>(end));	// (never written through)
+  endPos.seqIter = inStream.begin();
+  endPos.current = (*endPos.seqIter).start;
+  endPos.end = (*endPos.seqIter).end;
+}
+
+const uint1 *PackedDecode::setAside(void)
+
+{
+  if (!borrowed || allAtOnce) return (const uint1 *)0;
+  const uint1 *const start = endPos.current;
+  const uint1 *const end = endPos.end;
+  const uint1 *ptr = start;
+  int4 depth = 0;
+  do {
+    if (ptr == end)
+      throw DecoderError("Unexpected end of stream");
+    const uint1 header = *ptr;
+    ptr += ((header & HEADEREXTEND_MASK) != 0) ? 2 : 1;
+    if ((header & HEADER_MASK) == ELEMENT_START)
+      depth += 1;
+    else if ((header & HEADER_MASK) == ELEMENT_END)
+      depth -= 1;
+    else if ((header & HEADER_MASK) == ATTRIBUTE && ptr < end) {
+      const uint1 typeByte = *ptr++;
+      const uint1 attribType = typeByte >> TYPECODE_SHIFT;
+      if (attribType == TYPECODE_BOOLEAN || attribType == TYPECODE_SPECIALSPACE) continue;
+      uint8 length = readLengthCode(typeByte);
+      if (attribType == TYPECODE_STRING) {
+	uint8 size = 0;
+	for(;length > 0 && ptr < end;--length)
+	  size = (size << RAWDATA_BITSPERBYTE) | (*ptr++ & RAWDATA_MASK);
+	length = size;
+      }
+      if (length >= (uint8)(end - ptr))
+	throw DecoderError("Unexpected end of stream");
+      ptr += length;
+    }
+    else
+      throw DecoderError("Corrupt stream");
+  } while(depth > 0);
+  if (depth < 0 || ptr >= end)
+    throw DecoderError("Corrupt stream");
+  endPos.current = const_cast<uint1 *>(ptr);
+  return start;
+}
+
+void PackedDecode::moveTo(const uint1 *element)
+
+{
+  endPos.current = const_cast<uint1 *>(element);
 }
 
 void PackedDecode::ingestStream(istream &s)

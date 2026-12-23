@@ -18,8 +18,9 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   and XOP, FMA4, TBM, LWP, AMX, AVX-VNNI-INT8/16, Key Locker and others added.
 - **x86's newest instructions: APX, AVX10.2 and the newest AMX** (2026-12-22), read and, for APX, decompiled. Invalid x86 encodings that used
   to be read as instructions are refused, `LOCK` where it cannot be among them.
-- **Decompiling takes 26 to 30% less CPU time, and scales with threads** (2026-12-22): 1.8 to 2.4 times as fast with six. Each start on a
-  64-bit x86 program takes about 0.05 s longer, for the larger instruction set.
+- **Decompiling takes 26 to 30% less CPU time, and scales with threads** (2026-12-22): 1.8 to 2.4 times as fast with six.
+- **Starting takes half the time** (2026-12-22): a processor's description is decoded as it is needed, not whole for each thread. One 64-bit
+  function decompiles in 0.12 s, not 0.26; 40 of them on six threads in 0.44 s, not 1.04, in less memory.
 - **The gate, packaging, Linux build and SDK scripts work in the new repository** (`Tools/Scripts`).
 - **The SDK reads x86 again and installs its processor descriptions**: since the move, `cbsdk.dll` could not decompile, analyse or
   judge an x86 program.

@@ -6,6 +6,8 @@
 #include <array>
 #include <cstdlib>
 #include <cstring>
+#include <map>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -179,6 +181,7 @@ struct Compiled::Tables {
     std::vector<SpaceOf> spaces;
     std::int16_t code_space = 0, constant_space = 0;
     Expression start, next;                 // the instruction's address, and the next one's
+    std::shared_ptr<const void> made_from;  // the description's data: while the tables are used, nothing else is where it is
 };
 
 namespace {
@@ -1266,9 +1269,49 @@ Number number_of(const T& t, S& s, const Reading<T>& r, const typename Reading<T
 
 }  // namespace
 
-Compiled::Compiled(const ghidra::Sleigh& description, std::size_t context_words) : t_(std::make_unique<Tables>()), s_(std::make_unique<Shapes>()) {
-    t_->context_words = context_words;
-    if (context_words <= kContextWords) Maker<Tables>(description, *t_).make();
+// The tables in use, by the description's data (one array for all translators of a file) and the size of the context.
+struct Compiled::Known {
+    std::mutex lock;
+    std::map<std::pair<const void*, std::size_t>, std::weak_ptr<const Tables>> tables;
+    static Known& all() {
+        static Known known;
+        return known;
+    }
+};
+
+Compiled::Compiled(const ghidra::Sleigh& description, std::size_t context_words) : s_(std::make_unique<Shapes>()) {
+    auto make = [&] {
+        auto t = std::make_shared<Tables>();
+        t->context_words = context_words;
+        struct AllAtOnce {   // (the whole description is looked at)
+            const ghidra::Sleigh& of;
+            explicit AllAtOnce(const ghidra::Sleigh& d) : of(d) { of.decodeAllAtOnce(true); }
+            ~AllAtOnce() { of.decodeAllAtOnce(false); }
+        } whole(description);
+        if (context_words <= kContextWords) Maker<Tables>(description, *t).make();
+        t->made_from = description.getSharedData();
+        return t;
+    };
+    const std::shared_ptr<const void> data = description.getSharedData();
+    if (data == nullptr) {
+        t_ = make();
+        return;
+    }
+    Known& known = Known::all();
+    std::lock_guard hold(known.lock);   // (held while they are made: the others want the same)
+    std::weak_ptr<const Tables>& kept = known.tables[{data.get(), context_words}];
+    t_ = kept.lock();
+    if (t_ == nullptr) kept = t_ = make();
+}
+
+bool Compiled::made(const ghidra::Sleigh& description, std::size_t context_words) {
+    const std::shared_ptr<const void> data = description.getSharedData();
+    if (data == nullptr) return false;
+    Known& known = Known::all();
+    std::unique_lock hold(known.lock, std::try_to_lock);
+    if (!hold.owns_lock()) return false;   // (being made: nobody waits for that who can read without)
+    const auto it = known.tables.find({data.get(), context_words});
+    return it != known.tables.end() && !it->second.expired();
 }
 
 Compiled::~Compiled() = default;

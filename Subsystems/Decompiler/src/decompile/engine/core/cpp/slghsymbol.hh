@@ -501,6 +501,9 @@ class Constructor {		// This is NOT a symbol
   int4 lineno;
   int4 src_index;           //source file index
   mutable bool inerror;                 // An error is associated with this Constructor
+  mutable const uint1 *late;	// CodeBreaker: where the p-code sections are, while they are not decoded yet (or null)
+  void decodeSection(Decoder &decoder);
+  void decodeLate(void) const;
   void orderOperands(void);
 public:
   Constructor(void);		// For use with decode
@@ -532,9 +535,9 @@ public:
   int4 getNumOperands(void) const { return operands.size(); }
   OperandSymbol *getOperand(int4 i) const { return operands[i]; }
   PatternEquation *getPatternEquation(void) const { return pateq; }
-  ConstructTpl *getTempl(void) const { return templ; }
+  ConstructTpl *getTempl(void) const { if (late != (const uint1 *)0) decodeLate(); return templ; }
   ConstructTpl *getNamedTempl(int4 secnum) const;
-  int4 getNumSections(void) const { return namedtempl.size(); }
+  int4 getNumSections(void) const { if (late != (const uint1 *)0) decodeLate(); return namedtempl.size(); }
   void printInfo(ostream &s) const;
   void print(ostream &s,ParserWalker &pos) const;
   void printMnemonic(ostream &s,ParserWalker &walker) const;
@@ -571,13 +574,17 @@ class DecisionNode {
   bool contextdecision;		// True if this is decision based on context
   int4 startbit,bitsize;        // Bits in the stream on which to base the decision
   DecisionNode *parent;
+  SubtableSymbol *owner;	// CodeBreaker: the table, for decoding later
+  mutable const uint1 *late;	// CodeBreaker: where the patterns or children are, while they are not decoded yet (or null)
+  void decodeContent(Decoder &decoder);
+  void decodeLate(void) const;
   void chooseOptimalField(void);
   double getScore(int4 low,int4 size,bool context);
   int4 getNumFixed(int4 low,int4 size,bool context);
   int4 getMaximumLength(bool context);
   void consistentValues(vector<uint4> &bins,DisjointPattern *pat);
 public:
-  DecisionNode(void) {}		// For use with decode
+  DecisionNode(void) { owner = (SubtableSymbol *)0; late = (const uint1 *)0; }		// For use with decode
   DecisionNode(DecisionNode *p);
   ~DecisionNode(void);
   Constructor *resolve(ParserWalker &walker) const;
@@ -588,8 +595,8 @@ public:
   bool isContextDecision(void) const { return contextdecision; }
   int4 getStartBit(void) const { return startbit; }
   int4 getBitSize(void) const { return bitsize; }
-  const vector<DecisionNode *> &getChildren(void) const { return children; }
-  const vector<pair<DisjointPattern *,Constructor *> > &getPatterns(void) const { return list; }
+  const vector<DecisionNode *> &getChildren(void) const { if (late != (const uint1 *)0) decodeLate(); return children; }
+  const vector<pair<DisjointPattern *,Constructor *> > &getPatterns(void) const { if (late != (const uint1 *)0) decodeLate(); return list; }
   void split(DecisionProperties &props);
   void orderPatterns(DecisionProperties &props);
   void encode(Encoder &encoder) const;
@@ -601,8 +608,9 @@ class SubtableSymbol : public TripleSymbol {
   bool beingbuilt,errors;
   vector<Constructor *> construct; // All the Constructors in this table
   DecisionNode *decisiontree;
+  Decoder *source;		// CodeBreaker: what \b this was decoded from
 public:
-  SubtableSymbol(void) { pattern = (TokenPattern *)0; decisiontree = (DecisionNode *)0; } // For use with decode
+  SubtableSymbol(void) { pattern = (TokenPattern *)0; decisiontree = (DecisionNode *)0; source = (Decoder *)0; } // For use with decode
   SubtableSymbol(const string &nm);
   virtual ~SubtableSymbol(void);
   bool isBeingBuilt(void) const { return beingbuilt; }
@@ -612,6 +620,7 @@ public:
   TokenPattern *buildPattern(ostream &s);
   TokenPattern *getPattern(void) const { return pattern; }
   int4 getNumConstructors(void) const { return construct.size(); }
+  Decoder &getSource(void) const { return *source; }
   void collectPatterns(vector<pair<const DisjointPattern *,const Constructor *> > &out) const { if (decisiontree != (DecisionNode *)0) decisiontree->collectPatterns(out); }	// (for the assembler)
   Constructor *getConstructor(uintm id) const { return construct[id]; }
   const DecisionNode *getDecisionTree(void) const { return decisiontree; }	// (CodeBreaker: for sleigh_compiled.cc)
