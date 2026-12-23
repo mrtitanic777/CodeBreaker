@@ -2398,6 +2398,45 @@ bool falls_into_far(const Code16& code, std::int64_t off) {
     return next != nullptr && !(next->mn == "jmp" && !is_hex_lit(next->op_str));
 }
 
+// Whether the function takes nothing on the stack: straight on to a plain return, SP never copied or moved, BP no base, no call, and nothing
+// popped it did not push. (USER's 5:05B2 gives a far pointer to a table: `push ds / mov ax, seg / mov ds, ax / mov ax, 558h / mov dx, ds /
+// pop ds / retf`. Its callers have pushed the next call's arguments by then, and the decompiler gave it those.)
+bool takes_nothing(const Code16& code, std::int64_t off) {
+    int depth = 0;
+    for (const Insn& ins : code.decode(off, std::min<std::int64_t>(off + 64, code.size()), true)) {
+        const Insn* i = &ins;
+        if (!i->regs_ok) return false;
+        if (i->mn == "ret" || i->mn == "retf") return i->op_str.empty() && depth == 0;
+        if (i->mn == "push") {
+            ++depth;
+        } else if (i->mn == "pop") {
+            if (--depth < 0) return false;
+        } else if (i->mn.starts_with("j") || eq_any(i->mn, {"call", "lcall", "ljmp", "int", "iret", "loop", "pushf", "popf"})) {
+            return false;
+        }
+        for (const Operand& op : i->operands) {
+            if (op.kind == OperandKind::Register && (op.reg == X86_REG_SP || op.reg == X86_REG_ESP)) return false;
+            if (op.kind == OperandKind::Memory && (op.base == X86_REG_BP || op.base == X86_REG_EBP || op.base == X86_REG_ESP || op.segment == X86_REG_SS)) return false;
+        }
+    }
+    return false;
+}
+
+// Whether a direct call of the function is followed by its caller taking words off the stack (`add sp, n`, or `pop cx`): it was passed
+// arguments, though it reads none.
+static bool some_caller_cleans(const NeDescription& d, SegOff place) {
+    for (const auto& [seg, image] : d.images) {
+        if (image.empty()) continue;
+        const std::vector<Insn> ins = segment_code(d, seg, false);
+        for (std::size_t k = 0; k + 1 < ins.size(); ++k) {
+            if (!is_direct_call(ins[k]) || direct_call_target(ins[k], seg) != std::optional<SegOff>(place)) continue;
+            const Insn& next = ins[k + 1];
+            if ((next.mn == "add" && next.op_str.starts_with("sp, ")) || (next.mn == "pop" && next.op_str == "cx")) return true;
+        }
+    }
+    return false;
+}
+
 // The description line for a function at `va`.
 std::string model_line(const NeDescription& d, Va va, const std::string& name, Distance dflt) {
     const SegOff w = where(va);
@@ -2476,8 +2515,9 @@ std::string model_line(const NeDescription& d, Va va, const std::string& name, D
         }
     }
     if (conv == "__lshift16") result = 4;   // (a long, in DX:AX)
-    return std::format("F\t{}\t{}\t{}\t{}{}{}", hx(va), name, pop, conv, distance_name(kind.value_or(dflt)),
-                       result ? "\t" + std::to_string(result) : std::string());
+    const bool nothing = pop == 0 && conv == "__cdecl16" && takes_nothing(code, off) && !some_caller_cleans(d, w);
+    return std::format("F\t{}\t{}\t{}\t{}{}{}{}", hx(va), name, pop, conv, distance_name(kind.value_or(dflt)),
+                       result ? "\t" + std::to_string(result) : std::string(nothing ? "\t" : ""), nothing ? "\t0" : "");
 }
 
 }  // namespace cb::decompile::describe

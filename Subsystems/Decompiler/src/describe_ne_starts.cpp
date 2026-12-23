@@ -351,14 +351,21 @@ Return returns(const Code16& code, std::int64_t off, std::int64_t limit, std::op
     // into one `retf 8` that may lie BEFORE them), and straight down from a jump is often someone else's code and
     // someone else's return. The nearest return by the paths the function takes is its own.
     // (one instruction at a time, every path abreast: the return fewest instructions away)
-    std::deque<std::int64_t> work{off};
-    std::set<std::int64_t> seen;
+    // (`owed`: a return address of its own is on the stack on this path, so the next return goes there and is not the function's. USER's 3:8275
+    // pushes 82E7h, then the window procedure's address, and `retf`s to the procedure; at 82E7h is its own `retf 0Eh`)
+    struct Path {
+        std::int64_t at;
+        bool owed;
+        auto operator<=>(const Path&) const = default;
+    };
+    std::deque<Path> work{{off, false}};
+    std::set<Path> seen;
     std::int64_t n = 0;
     while (!work.empty() && n < limit) {
-        const std::int64_t at = work.front();
+        const auto [at, already_owed] = work.front();
         work.pop_front();
-        if (!(0 <= at && at < len) || seen.count(at)) continue;
-        seen.insert(at);
+        bool owed = already_owed;
+        if (!(0 <= at && at < len) || !seen.insert({at, owed}).second) continue;
         const Insn* insp = code.one(at);
         if (!insp) continue;
         const Insn& ins = *insp;
@@ -368,12 +375,14 @@ Return returns(const Code16& code, std::int64_t off, std::int64_t limit, std::op
             continue;
         }
         if (ins.mn == "ret" || ins.mn == "retf" || ins.mn == "lret") {
+            if (owed) continue;
             const Distance kind = ins.mn == "ret" ? Distance::Near : Distance::Far;
             const std::int64_t pop = ins.op_str.empty() ? 0 : number_of(ins.op_str).value_or(0);
             if ((pop & 1) || pop > 0x7E) continue;   // (no function removes an odd count or so many: bytes that are not code, decoded)
             if (!want || kind == *want) return {kind, pop};
             continue;
         }
+        if (ins.mn == "call" || ins.mn == "lcall") owed = false;   // (a call took it: a procedure passed on, GDI's 1:9710 and NETDI's 35:0446)
         std::optional<std::int64_t> target;
         if (ins.op_str.size() > 2 && ins.op_str.starts_with("0x") &&
             std::all_of(ins.op_str.begin() + 2, ins.op_str.end(), [](unsigned char c) { return std::isalnum(c) != 0; }))
@@ -389,25 +398,27 @@ Return returns(const Code16& code, std::int64_t off, std::int64_t limit, std::op
             // of its own segment ends in a plain `ret` -- its `ret 4` was never read, and its callers' stack came back wrong)
             // (or a few straight instructions before it: GetMessage's is `mov ax, -1` / `retf 0Ah`; or a shared tail with
             // a frame of its own: GetWindowText pushes AB36h, `push bp / mov bp, sp ...`, which ends in its `retf 8`)
-            if (is_prologue(bytes, *target)) work.push_back(*target);
-            const std::vector<Insn> there = code.decode(*target, *target + 16, false, 4);
+            if (is_prologue(bytes, *target)) work.push_back({*target, false}), owed = true;
+            const std::vector<Insn> there = code.decode(*target, *target + 24, false, 8);
             int k = 0;
             for (const Insn& t : there) {
                 if (t.mn == "ret" || t.mn == "retf") {
-                    work.push_back(*target);
+                    work.push_back({*target, false});
+                    owed = true;
                     break;
                 }
+                if (t.mn == "pop") continue;   // (the registers it saved, taken back first)
                 if (k >= 2 || t.mn.starts_with("j") || t.mn == "call" || t.mn == "lcall") break;
                 ++k;
             }
         }
         if (ins.mn == "jmp") {
-            if (target) work.push_back(*target);   // (through a table or register: not followed)
+            if (target) work.push_back({*target, owed});   // (through a table or register: not followed)
             continue;
         }
         if (ins.mn == "ljmp" || ins.mn == "iret") continue;   // (a far jump leaves: what is after it is someone else's)
-        if ((ins.mn.starts_with("j") || eq_any(ins.mn, {"loop", "loope", "loopne", "jcxz"})) && target) work.push_back(*target);
-        work.push_back(ins.address + ins.size);
+        if ((ins.mn.starts_with("j") || eq_any(ins.mn, {"loop", "loope", "loopne", "jcxz"})) && target) work.push_back({*target, owed});
+        work.push_back({ins.address + ins.size, owed});
     }
     return {std::nullopt, -1};
 }

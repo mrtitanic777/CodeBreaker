@@ -45,7 +45,7 @@ F	10400553	TOASCIIEX	18	__stdcall16far	2
 F	10400871	sub_9_0871	0	__cdecl16near
 F	10400881	sub_9_0881	0	__cdecl16near	2
 F	10400889	sub_9_0889	0	__fastcall16near	2
-F	104009e8	GETKBCODEPAGE	0	__cdecl16far	2
+F	104009e8	GETKBCODEPAGE	0	__cdecl16far	2	0
 F	104009ed	ANSITOOEM	8	__stdcall16far	2
 F	10400a16	OEMTOANSI	8	__stdcall16far	2
 F	10400a62	sub_9_0A62	0	__cdecl16near	2
@@ -71,7 +71,7 @@ F	10400df8	sub_9_0DF8	0	__cdecl16near	2
 F	10400e62	sub_9_0E62	2	__stdcall16near	2
 F	10400e8d	sub_9_0E8D	2	__stdcall16near	2
 F	10400e9e	sub_9_0E9E	0	__fastcall16near	4
-F	10400eca	sub_9_0ECA	0	__cdecl16near	2
+F	10400eca	sub_9_0ECA	0	__cdecl16near	2	0
 F	10400fa3	sub_9_0FA3	0	__fastcall16near	2
 F	10401009	sub_9_1009	0	__fastcall16near	2
 F	1040102a	sub_9_102A	0	__cdecl16near	2

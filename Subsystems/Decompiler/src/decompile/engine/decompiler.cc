@@ -1016,6 +1016,7 @@ void setUp(Analysis& a, const Description& d) {
         for (size_t i = 0; i < sizes.size(); ++i) {
           // (`...` last: its callers pass different numbers of words past these -- each call passes what it pushes)
           if (sizes[i] == "...") { pieces.firstVarArgSlot = (int)i; break; }
+          if (sizes[i] == "0") continue;   // (`0`: it takes no arguments, and the words on the stack at its calls are another call's)
           // (`4p`: a far pointer -- as a 4-byte number it was dereferenced as a near one)
           if (sizes[i] == "4p")
             pieces.intypes.push_back(m.types->getTypePointer(4, m.types->getBase(1, TYPE_UNKNOWN),
