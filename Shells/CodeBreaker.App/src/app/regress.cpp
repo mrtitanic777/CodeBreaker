@@ -244,6 +244,13 @@ Report run(Tier tier, const Services& s, const Options& o) {
         for (const std::string& n : names)
             if (o.only.empty() || in_list(o.only, n)) wanted.push_back(n);
         if (wanted.empty()) return;
+        if (o.built) {
+            for (const std::string& n : wanted) {
+                if (stdfs::is_regular_file(*o.built / n)) replace[n] = *o.built / n;
+                else if (!o.only.empty()) throw UsageError(std::format("--built: no {} in {}", n, fs::to_text(*o.built)));
+            }
+            return;
+        }
         const Clock::time_point built_from = Clock::now();
         std::vector<Built> made = s.build(wanted, originals, folder, all_assembly);
         r.build_took.emplace_back(std::format("{}'s {}", set, wanted.size()), since(built_from));
@@ -254,7 +261,13 @@ Report run(Tier tier, const Services& s, const Options& o) {
         }
     };
     build_set(all15_names(), s.mini_original, false, "MINI.CAB");
-    if (tier == Tier::Setup || tier == Tier::Install) {
+    if (o.built) {
+        build_set(setup_names(), s.setup_original, false, "Setup");
+        if (replace.empty()) throw UsageError(std::format("--built: no module of {} in {}", word(tier), fs::to_text(*o.built)));
+        std::vector<std::string> ours;
+        for (const auto& [n, image] : replace) ours.push_back(n);
+        r.notes.push_back(std::format("--built {}: nothing was built; ours: {}", fs::to_text(*o.built), text::join(ours, ", ")));
+    } else if (tier == Tier::Setup || tier == Tier::Install) {
         std::vector<std::string> as_asm, as_c;
         for (const std::string& n : setup_names()) (in_list(o.from_c, n) || in_list(setup_c_names(), n) ? as_c : as_asm).push_back(n);
         build_set(as_asm, s.setup_original, true, "Setup");
@@ -468,8 +481,14 @@ Services production_services(const config::Config& config) {
         return machine;
     };
 
-    s.boot = [machine_config](const setup16::Replace& replace, const std::string& tag) {
-        return setup16::continue_test(machine_config(), replace, tag);
+    // (setting regress_welcome_seconds: how long a boot may take to Setup's Welcome dialog. It shows within a minute; a hunt for the module or function
+    // that hangs it need not wait the regression's four)
+    const std::optional<std::int64_t> welcome_seconds = config.integer("regress_welcome_seconds");
+    s.boot = [machine_config, welcome_seconds](const setup16::Replace& replace, const std::string& tag) {
+        setup16::Options options;
+        if (welcome_seconds && *welcome_seconds > 0)
+            options.timing.welcome_polls = static_cast<int>(std::max<std::int64_t>(1, *welcome_seconds * 1000 / options.timing.welcome_poll.count()));
+        return setup16::continue_test(machine_config(), replace, tag, options);
     };
 
     // FIX95CPU's disk: the Windows 95 design folder's (beside the corpus)
@@ -570,6 +589,7 @@ cli::Command command(const config::Config& config) {
                     cli::Option{"--vms", "", "boots at once, 1 to 3 (default 1)", cli::Arg::Value, "N"},
                     cli::Option{"--only", "", "rebuild only these modules, the rest stay the originals (a look, not the regression)", cli::Arg::Value, "NAME,..."},
                     cli::Option{"--keep-built", "", "keep the built images in this folder", cli::Arg::Value, "DIR"},
+                    cli::Option{"--built", "", "build nothing: boot the images kept in this folder by --keep-built (those --only names, or all)", cli::Arg::Value, "DIR"},
                     cli::Option{"--to-page", "", "install: end each run at this page of Setup's wizard (License 1 ... Start Copying 10), PASS when it shows", cli::Arg::Value, "N"},
                     cli::Option{"--c", "", "setup, install: build these of Setup's programs from C, gated, as well as SETUP.EXE, W95INF16.DLL and SUEXPAND.DLL", cli::Arg::Value, "NAME,..."},
                     cli::Option{"--tag", "", "the name the boots' screenshots are filed under (default regress)", cli::Arg::Value, "TAG"},
@@ -595,6 +615,7 @@ cli::Command command(const config::Config& config) {
         for (const std::string& list : args.values("only"))
             for (const std::string_view part : text::split_trim(list, ',')) o.only.push_back(text::upper(part));
         if (const auto v = args.value("keep-built")) o.keep_built = fs::from_text(*v);
+        if (const auto v = args.value("built")) o.built = fs::from_text(*v);
         if (const auto v = args.integer<int>("to-page")) o.to_page = *v;
         for (const std::string& list : args.values("c"))
             for (const std::string_view part : text::split_trim(list, ',')) o.from_c.push_back(text::upper(part));

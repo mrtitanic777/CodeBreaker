@@ -199,6 +199,27 @@ CB_TEST("app.regress.keep_built_keeps_the_images", [] {
     CB_CHECK(rsfs::exists(keep / "WIN87EM.DLL"));
 });
 
+CB_TEST("app.regress.built_boots_kept_images_and_builds_nothing", [] {
+    RegressFake f;
+    const rsfs::path keep = f.dir.path() / "kept";
+    CB_CHECK(run(Tier::All15, f.services(), {.runs = 1, .keep_built = keep}).pass);
+    f.built_names.clear();
+    std::vector<std::string> ours;
+    Services s = f.services();
+    s.boot = [&](const setup16::Replace& replace, const std::string&) {
+        for (const auto& [name, image] : replace) ours.push_back(name);
+        return setup16::Outcome{setup16::Verdict::Pass, {}};
+    };
+    const Report r = run(Tier::All15, s, {.runs = 1, .only = {"GDI.EXE", "USER.EXE"}, .built = keep});
+    CB_CHECK(r.pass);
+    CB_CHECK(f.built_names.empty());
+    CB_CHECK_EQ(ours.size(), std::size_t{2});                                          // (the thirteen others stay the originals)
+    CB_CHECK(has(r.text(), "nothing was built; ours: GDI.EXE, USER.EXE"));
+    CB_CHECK(rsfs::exists(keep / "GDI.EXE"));                                          // (the run's cleanup leaves the kept images)
+    CB_CHECK_THROWS_AS(UsageError, run(Tier::Setup, s, {.only = {"SUWIN.EXE"}, .built = keep}));   // (no image of it there)
+    CB_CHECK_THROWS_AS(UsageError, run(Tier::All15, s, {.built = f.dir.path() / "nothing"}));
+});
+
 CB_TEST("app.regress.slow_cases_pass_on_exit_and_output_and_skip_what_is_not_there", [] {
     RegressFake f;
     const rsfs::path cases = f.dir.path() / "slow.json";

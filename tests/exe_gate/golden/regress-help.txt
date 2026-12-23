@@ -14,6 +14,7 @@ options:
       --vms N           boots at once, 1 to 3 (default 1)
       --only NAME,...   rebuild only these modules, the rest stay the originals (a look, not the regression)
       --keep-built DIR  keep the built images in this folder
+      --built DIR       build nothing: boot the images kept in this folder by --keep-built (those --only names, or all)
       --to-page N       install: end each run at this page of Setup's wizard (License 1 ... Start Copying 10), PASS when it shows
       --c NAME,...      setup, install: build these of Setup's programs from C, gated, as well as SETUP.EXE, W95INF16.DLL and SUEXPAND.DLL
       --tag TAG         the name the boots' screenshots are filed under (default regress)

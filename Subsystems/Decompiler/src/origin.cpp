@@ -712,6 +712,16 @@ void judge(Origin& o, const Code16& code, std::int64_t start, std::int64_t end, 
         const std::string tail = reg.substr(reg.size() - 2);
         if (!saved.contains(tail) && !saved.contains("e" + tail)) add("gives " + origin_upper(tail) + " back changed (never saved)");
     }
+    // ES read as it came in, on the way straight from the start: an argument in a register no C passes one in (KRNL386's 1:51F2, `mov di, dx / mov dx,
+    // es:[di]`; its caller 1:848E is `mov es, [bp+4] / mov bx, 226h / mov dx, 0 / call`, and the C of that call left the block out: Windows hung)
+    for (const Insn& ins : body) {
+        if (ins.op_str.find("es:[") != std::string::npos || (ins.mn == "mov" && ins.op_str.ends_with(", es"))) {
+            add("argument in ES (" + text::hex(static_cast<std::uint64_t>(ins.address), 4) + ")");
+            break;
+        }
+        if (ins.mn == "les" || ((ins.mn == "mov" || ins.mn == "pop") && (ins.op_str == "es" || ins.op_str.starts_with("es,")))) break;
+        if (origin_one_of(ins.mn, {"call", "lcall", "int", "jmp", "ljmp", "ret", "retf", "iret"})) break;
+    }
     // de-duplicate, keep the first of each kind
     std::set<std::string_view> seen;
     o.evidence.clear();

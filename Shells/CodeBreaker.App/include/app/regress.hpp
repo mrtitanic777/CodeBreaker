@@ -115,6 +115,9 @@ struct Options {
     std::size_t vms = 1;                   // boots at once; at most 3
     std::vector<std::string> only;         // rebuild only these (the others stay the originals): a quick look, not the regression
     std::optional<std::filesystem::path> keep_built;   // put the built images here and keep them
+    // Nothing is built: the images of this folder (an earlier run's keep_built) are booted, those of them `only` names or all; a module with no
+    // image there stays the original. The way to find which module of a failed run breaks it, a boot at a time.
+    std::optional<std::filesystem::path> built;
     // Setup's programs to build from C, gated as MINI.CAB's are, instead of all assembly (setup and install): the way to win their C
     // back a module at a time
     std::vector<std::string> from_c;
