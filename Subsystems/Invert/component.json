@@ -9,7 +9,6 @@
     "Decompiler.lib",
     "Formats.Platforms.lib",
     "Formats.Windows.dll",
-    "Formats.lib",
     "Runtime.lib",
     "Symbols.lib",
     "Toolchain.lib",

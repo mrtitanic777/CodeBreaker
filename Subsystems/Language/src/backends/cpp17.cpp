@@ -8,7 +8,7 @@
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/text.hpp"
-#include "translate/java/paths.hpp"
+#include "base/java_data.hpp"
 #include "l2/desugar.hpp"
 #include "l2/l2.hpp"
 

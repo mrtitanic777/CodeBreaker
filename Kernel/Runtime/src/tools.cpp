@@ -85,6 +85,14 @@ std::optional<stdfs::path> probe_visual_studio() {
 
 std::optional<stdfs::path> on_path(std::string_view name) { return fs::which(fs::program_file(name)); }
 
+std::string python_command() {
+    if (const auto env = env::get("CB_PYTHON"); env && !env->empty()) return *env;
+#ifndef _WIN32
+    if (fs::which("python3")) return "python3";
+#endif
+    return "python";
+}
+
 std::optional<stdfs::path> in_toolchains(std::string_view relative) {
     std::error_code ec;
     if (const auto root = env_path("CB_TOOLCHAINS")) {

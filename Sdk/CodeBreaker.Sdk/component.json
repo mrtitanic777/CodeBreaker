@@ -9,10 +9,9 @@
     "Core.Store.lib",
     "Decompiler.lib",
     "Engine.lib",
+    "Formats.Platforms.lib",
     "Formats.Windows.dll",
-    "Formats.lib",
     "Language.L2.lib",
-    "Language.lib",
     "Runtime.lib",
     "Source.lib",
     "Verify.lib"

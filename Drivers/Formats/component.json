@@ -5,12 +5,6 @@
   "prefix": "",
   "description": "Every binary, archive, image and console format CodeBreaker reads and writes (to be split into one driver per format).",
   "dependencies": [
-    "Core.Base.lib",
-    "Core.Knowledge.lib",
-    "Formats.Archives.dll",
-    "Formats.Consoles.dll",
-    "Formats.Windows.dll",
-    "Formats.Xbox.dll",
     "Runtime.lib"
   ],
   "exports": [],

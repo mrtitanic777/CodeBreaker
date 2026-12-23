@@ -17,6 +17,7 @@
     "Formats.Media.dll",
     "Formats.Platforms.lib",
     "Formats.Windows.dll",
+    "Formats.lib",
     "Java.lib",
     "Language.CSharp.lib",
     "Language.Go.lib",

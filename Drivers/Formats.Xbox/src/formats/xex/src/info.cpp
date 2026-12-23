@@ -19,11 +19,7 @@ static std::string format_filetime(uint32_t t) {
     // The timestamp is rendered in local time.
     time_t tt = (time_t)t;
     std::tm g{};
-#if defined(_WIN32)
-    localtime_s(&g, &tt);
-#else
-    localtime_r(&tt, &g);
-#endif
+    if (const std::tm* local = std::localtime(&tt)) g = *local;
     char buf[64];
     std::snprintf(buf, sizeof(buf), "%s %s %2d %02d:%02d:%02d %d",
                   wd[g.tm_wday], mo[g.tm_mon], g.tm_mday,

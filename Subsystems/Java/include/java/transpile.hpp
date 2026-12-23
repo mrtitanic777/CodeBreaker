@@ -32,7 +32,7 @@
 #include "java/emit/source.hpp"
 #include "java/ir.hpp"
 #include "java/ledger.hpp"
-#include "translate/java/paths.hpp"
+#include "base/java_data.hpp"
 #include "java/profiles/package.hpp"
 #include "java/projects/package.hpp"
 #include "java/reflection_factory.hpp"

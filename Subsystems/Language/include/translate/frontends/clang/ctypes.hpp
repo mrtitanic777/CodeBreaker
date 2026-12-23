@@ -24,15 +24,15 @@
 
 #include "l2/ir.hpp"
 
+#include "core/sys.hpp"
+
 namespace cb::translate::frontends::clang::ctypes {
 
 // The target clang builds for when it is given none: the machine's own.
-#if defined(_WIN32)
-inline constexpr const char* kHostTriple = "x86_64-pc-windows-msvc";
-#elif defined(__aarch64__)
-inline constexpr const char* kHostTriple = "aarch64-unknown-linux-gnu";
+#if defined(__aarch64__)
+inline constexpr const char* kHostTriple = sys::kWindows ? "aarch64-pc-windows-msvc" : "aarch64-unknown-linux-gnu";
 #else
-inline constexpr const char* kHostTriple = "x86_64-pc-linux-gnu";
+inline constexpr const char* kHostTriple = sys::kWindows ? "x86_64-pc-windows-msvc" : "x86_64-pc-linux-gnu";
 #endif
 
 // Widths (in bytes) the target gives the types C leaves open.

@@ -7,9 +7,9 @@
   "dependencies": [
     "Core.Base.lib",
     "Formats.Archives.dll",
-    "Formats.Media.dll",
     "Formats.Windows.dll",
     "Formats.Xbox.dll",
+    "Formats.lib",
     "Language.Java.lib",
     "Language.L2.lib",
     "Language.lib",

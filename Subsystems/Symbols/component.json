@@ -10,7 +10,6 @@
     "Formats.Platforms.lib",
     "Formats.Windows.dll",
     "Formats.Xbox.dll",
-    "Formats.lib",
     "Runtime.lib",
     "Toolchain.lib"
   ],

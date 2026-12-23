@@ -12,4 +12,4 @@ Its C++ headers, under `include/`.
 
 ## Dependencies
 
-Core.Base.lib, Decompiler.PowerPC.lib, DotNet.lib, Formats.Archives.dll, Formats.Media.dll, Formats.Platforms.lib, Formats.Windows.dll, Formats.Xbox.dll, Java.lib, Runtime.lib
+Core.Base.lib, Decompiler.PowerPC.lib, DotNet.lib, Formats.Archives.dll, Formats.Media.dll, Formats.Platforms.lib, Formats.Windows.dll, Formats.Xbox.dll, Formats.lib, Java.lib, Runtime.lib

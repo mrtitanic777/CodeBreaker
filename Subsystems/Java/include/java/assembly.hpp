@@ -22,7 +22,7 @@
 #include <vector>
 
 #include "core/arena.hpp"
-#include "translate/java/paths.hpp"
+#include "base/java_data.hpp"
 #include "java/profiles/package.hpp"
 #include "java/projects/package.hpp"
 #include "java/runtime.hpp"

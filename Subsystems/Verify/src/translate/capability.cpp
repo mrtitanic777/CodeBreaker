@@ -8,6 +8,7 @@
 #include "base/config.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
+#include "core/sys.hpp"
 #include "core/text.hpp"
 #include "core/tools.hpp"
 #include "translate/frontends/java/jar.hpp"
@@ -58,26 +59,11 @@ bool cap_is_file(const stdfs::path& p) {
     return stdfs::is_regular_file(p, ec);
 }
 
-}  // namespace
-
-std::string python_command() {
-    if (const auto env = env::get("CB_PYTHON"); env && !env->empty()) return *env;
-#ifndef _WIN32
-    if (fs::which("python3")) return "python3";
-#endif
-    return "python";
-}
-
-namespace {
-
 // `python` found the way judge-py-cpp finds it: CB_PYTHON, else the PATH.
 bool cap_has_python() {
     if (const auto env = env::get("CB_PYTHON")) return cap_is_file(fs::from_text(*env));
-#ifdef _WIN32
-    return tools::on_path("python").has_value();
-#else
+    if constexpr (sys::kWindows) return tools::on_path("python").has_value();
     return tools::on_path("python3").has_value() || tools::on_path("python").has_value();
-#endif
 }
 
 bool cap_on_path(std::string_view name) { return tools::on_path(name).has_value(); }

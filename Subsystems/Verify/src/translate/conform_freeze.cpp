@@ -10,6 +10,7 @@
 #include "core/json.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
+#include "core/tools.hpp"
 #include "translate/frontends/java/frontend.hpp"
 #include "translate/frontends/java/jar.hpp"
 #include "verify/translate/conform_internal.hpp"
@@ -125,7 +126,7 @@ Frozen cfz_python(Shared&, Arena&, const Case& c, const stdfs::path& work) {
     for (const std::string& r : runs) driver += "print(json.dumps(attempt(m." + r + ")))\n";
     fs::write_text(work / "py" / "driver.py", driver);
     process::ProcessSpec py;
-    py.argv = {capability::python_command(), "-I", "-X", "utf8", fs::to_text(work / "py" / "driver.py"), fs::to_text(work / "py")};
+    py.argv = {tools::python_command(), "-I", "-X", "utf8", fs::to_text(work / "py" / "driver.py"), fs::to_text(work / "py")};
     py.timeout = std::chrono::minutes(2);
     const process::ProcessResult r = process::run(py);
     f.original.ok = true;

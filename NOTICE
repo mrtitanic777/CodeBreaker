@@ -39,9 +39,9 @@ Third-party code compiled into CodeBreaker's programs, each under its own licenc
                                reader adapted from xVerter (MIT; Drivers/Formats.Xbox/src/xbox/THIRD_PARTY.txt)
   - Drivers/Formats.Xbox/src/xbox/crypto    Xbox 360 cryptography tools by GoobyCorp, ported to C++ (BSD-3-Clause;
                                Drivers/Formats.Xbox/src/xbox/crypto/LICENSE, ATTRIBUTION.md)
-  - Drivers/Formats/src/formats/xex/src/patch.cpp
+  - Drivers/Formats.Xbox/src/formats/xex/src/patch.cpp
                                the XEX delta-patch algorithm as documented by Xenia (BSD-3-Clause, Ben Vanik;
-                               Drivers/Formats/src/formats/xex/LICENSE-Xenia.txt)
+                               Drivers/Formats.Xbox/src/formats/xex/LICENSE-Xenia.txt)
   - Subsystems/Xbox360/src/xbox360/runtime/ppc_shared
                                ppc_context.h, ppc_config.h and ppc_lookup.h, from XenonRecomp by hedge-dev and
                                contributors (MIT; Subsystems/Xbox360/src/xbox360/runtime/ppc_shared/LICENSE-XenonRecomp.md), with changes
@@ -102,4 +102,4 @@ licence texts are beside them). Versions and hashes are in ThirdParty/Bundled/RE
 
 By the same author, under the MIT License:
   - Subsystems/Java                   the Java transpiler (config/java/LICENSE)
-  - Drivers/Formats/src/formats/xex            the XEX engine (Drivers/Formats/src/formats/xex/LICENSE)
+  - Drivers/Formats.Xbox/src/formats/xex            the XEX engine (Drivers/Formats.Xbox/src/formats/xex/LICENSE)

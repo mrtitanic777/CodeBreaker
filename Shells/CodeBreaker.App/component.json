@@ -25,7 +25,6 @@
     "Java.lib",
     "Language.CSharp.lib",
     "Language.Python.lib",
-    "Language.lib",
     "Recompile.lib",
     "Runtime.lib",
     "Source.lib",

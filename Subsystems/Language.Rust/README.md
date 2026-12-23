@@ -14,4 +14,4 @@ Its C++ headers, under `include/`.
 
 ## Dependencies
 
-Language.CSharp.lib, Language.Java.lib, Language.L2.lib, Language.lib, Runtime.lib
+Core.Base.lib, Language.CSharp.lib, Language.L2.lib, Language.lib, Runtime.lib

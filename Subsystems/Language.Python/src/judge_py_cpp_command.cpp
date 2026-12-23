@@ -12,11 +12,11 @@
 #include "core/log.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
+#include "core/tools.hpp"
 #include "translate/backends/cpp17.hpp"
 #include "translate/frontends/python/methods.hpp"
 #include "translate/frontends/python/package.hpp"
 #include "l2/native_l2.hpp"
-#include "translate/capability.hpp"
 
 namespace cb::translate::judge_py_cpp {
 
@@ -139,7 +139,7 @@ Score judge_module(const Environment& environment, const judge_cs_cpp::Cxx& cxx,
     for (const std::string& r : runs) driver += "print(json.dumps(attempt(m." + r + ")))\n";
     fs::write_text(module_dir / "driver.py", driver);
     process::ProcessSpec py;
-    py.argv = {capability::python_command(), "-I", "-X", "utf8", fs::to_text(module_dir / "driver.py"), fs::to_text(module_dir)};
+    py.argv = {tools::python_command(), "-I", "-X", "utf8", fs::to_text(module_dir / "driver.py"), fs::to_text(module_dir)};
     py.timeout = std::chrono::minutes(2);
     process::ProcessResult original;
     try {

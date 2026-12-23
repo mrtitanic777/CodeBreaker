@@ -5,8 +5,8 @@
   "prefix": "",
   "description": "Go: the back end that writes Go from L2, from C and from Java.",
   "dependencies": [
+    "Core.Base.lib",
     "Language.CSharp.lib",
-    "Language.Java.lib",
     "Language.L2.lib",
     "Language.lib",
     "Runtime.lib"

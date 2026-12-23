@@ -16,7 +16,7 @@
 #include "core/text.hpp"
 #include "dotnet/decompiler/csharp/l2_syntax_builder.hpp"
 #include "java/assembly.hpp"
-#include "translate/java/paths.hpp"
+#include "base/java_data.hpp"
 #include "java/backends/c_java.hpp"
 #include "translate/backends/cpp17.hpp"
 #include "translate/backends/csharp_cpp17.hpp"

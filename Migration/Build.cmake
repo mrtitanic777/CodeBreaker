@@ -509,7 +509,7 @@ endfunction()
 # CodeBreaker's XEX engine (formats/xex: the parser, the basefile's decryption and decompression, the conversions), the
 # library cb_xex: cb::formats::xex parses, writes basefiles and runs `codebreaker xex` with it; the tests of
 # cb::formats::lzx use its decoder as the independent oracle.
-include("${CB_REPO}/Drivers/Formats/src/formats/xex/CMakeLists.txt")
+include("${CB_REPO}/Drivers/Formats.Xbox/src/formats/xex/CMakeLists.txt")
 
 # zlib 1.3.1 (MSZIP; third_party/zlib, with crc32() from its zcrc32.c): the program's and the decompiler engine's; a C
 # library compiled as it is.
@@ -612,9 +612,9 @@ cb_embed_file("${CMAKE_BINARY_DIR}/language_embedded.cpp" cb::formats::language 
 cb_embed_folder("${CMAKE_BINARY_DIR}/nids_embedded.cpp" cb::formats::nids EmbeddedNids kEmbeddedNids kEmbeddedNidsCount "${CB_CONFIG}/nids/*.nids")   # (formats/nid_data: the consoles' function-ID tables)
 target_sources(cb_formats PRIVATE "${CMAKE_BINARY_DIR}/formats_embedded.cpp" "${CMAKE_BINARY_DIR}/language_embedded.cpp" "${CMAKE_BINARY_DIR}/nids_embedded.cpp")
 include("${CB_REPO}/Drivers/Formats/src/generate_formats.cmake")   # the descriptions as typed C++ readers (format_gen; docs/development/format-readers.md)
-add_executable(format_check EXCLUDE_FROM_ALL ${CB_REPO}/Drivers/Formats/src/format_check_main.cpp)   # the format engine's tree of a file, diffed against the hand-written reader
+add_executable(format_check EXCLUDE_FROM_ALL ${CB_REPO}/Drivers/Formats.Platforms/src/format_check_main.cpp)   # the format engine's tree of a file, diffed against the hand-written reader
 cb_apply_flags(format_check)
-target_link_libraries(format_check PRIVATE cb_formats cb_core)
+target_link_libraries(format_check PRIVATE cb_platforms cb_formats cb_core)
 
 # The linker (build/x86link: began as OpenWatcom's wlink, from its own source; Windows: its file layer is Win32)
 if(WIN32)
@@ -688,7 +688,7 @@ cb_area(dotnet)
 # The translator's back ends, front ends and the whole-program judge; the interface's helpers (the window is
 # app/window_*: docs/development/cpp-guide.md, section 16).
 # pyfront: the Python parser the translator's Python front end reads programs with (translate/frontends/python/pyfront).
-include("${CB_REPO}/Subsystems/Language/src/translate/frontends/python/pyfront/CMakeLists.txt")
+include("${CB_REPO}/Subsystems/Language.Python/src/translate/frontends/python/pyfront/CMakeLists.txt")
 # pysupport: Python's value semantics (py::V, str, json, re) and the L2 schema check, which the back ends on the typed tree use (translate/support).
 include("${CB_REPO}/Subsystems/Language.L2/src/l2/support/CMakeLists.txt")
 
@@ -784,7 +784,7 @@ target_link_libraries(cb_owide PUBLIC cb_core)
 target_link_libraries(cb_platforms PUBLIC cb_base cb_core cb_formats)
 target_link_libraries(cb_port PUBLIC cb_base cb_core cb_dosexec cb_store cb_translate cb_verify)
 target_link_libraries(cb_recompile PUBLIC cb_base cb_core cb_decompile cb_decompiler cb_formats cb_platforms cb_store cb_symbols)
-target_link_libraries(cb_sdk PUBLIC cb_base cb_core cb_decompile cb_decompiler cb_engine cb_formats cb_l2 cb_source cb_store cb_translate)
+target_link_libraries(cb_sdk PUBLIC cb_base cb_core cb_decompile cb_decompiler cb_engine cb_formats cb_l2 cb_source cb_store cb_translate cb_verify)
 target_link_libraries(cb_source PUBLIC cb_analyze cb_base cb_build cb_compare cb_core cb_decompile cb_decompiler cb_emulate cb_exact cb_formats cb_jobs cb_knowledge cb_l2 cb_platforms cb_store cb_symbols cb_toolchain cb_translate)
 target_link_libraries(cb_store PUBLIC cb_base cb_core cb_formats cb_knowledge)
 target_link_libraries(cb_symbols PUBLIC cb_base cb_core cb_formats cb_knowledge cb_platforms cb_store)

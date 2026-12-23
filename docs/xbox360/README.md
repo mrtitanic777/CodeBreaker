@@ -43,7 +43,7 @@ the console's files to a program that runs on a PC:
 | The runtime | `Subsystems/Xbox360/src/xbox360/runtime` | 277 files | What a converted game runs on: kernel, XAM, GPU, audio, input, system UI. Built into each game by `x360.cmake`. In the repository since 2026-12-04 |
 | The LIVE server | Not in CodeBreaker | | Only its client is (`Subsystems/Xbox360/src/xbox360/runtime/system/live`), and it is off unless a server is named |
 
-The executables' code is `Drivers/Formats/src/formats/xex` (a library of its own), `formats/xex.*`, `formats/xex_imports.*` and `build/xex_edit.*`.
+The executables' code is `Drivers/Formats.Xbox/src/formats/xex` (a library of its own), `formats/xex.*`, `formats/xex_imports.*` and `build/xex_edit.*`.
 
 CodeBreaker's Xbox 360 support is its own: an independent project, not a fork or front end of XenonRecomp or ReXGlue, and not
 affiliated with or endorsed by either. The README's [Not XenonRecomp, not ReXGlue](../../README.md#not-xenonrecomp-not-rexglue)

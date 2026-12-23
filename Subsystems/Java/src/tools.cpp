@@ -32,7 +32,7 @@
 #include "java/decompiler/decompiler.hpp"
 #include "translate/frontends/java/frontend.hpp"
 #include "java/ledger.hpp"
-#include "translate/java/paths.hpp"
+#include "base/java_data.hpp"
 #include "java/port.hpp"
 #include "formats/pe.hpp"
 #include "java/probe.hpp"

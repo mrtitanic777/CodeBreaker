@@ -16,7 +16,7 @@
 #include "base/config.hpp"
 #include "java/assembly.hpp"
 #include "translate/frontends/java/frontend.hpp"
-#include "translate/java/paths.hpp"
+#include "base/java_data.hpp"
 
 namespace cb::java::production {
 

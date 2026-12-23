@@ -9,7 +9,6 @@
     "Platform.dll",
     "Core.Knowledge.lib",
     "Formats.Archives.dll",
-    "Formats.Xbox.dll",
     "Formats.lib",
     "Runtime.lib"
   ],

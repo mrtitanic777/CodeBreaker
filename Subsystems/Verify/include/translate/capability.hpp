@@ -61,10 +61,6 @@ std::string missing_tool(const std::string& tool);
 // The first tool the path needs that this computer lacks, as missing_tool's phrase; empty when all are present.
 std::string missing_tool(const Path& path);
 
-// The Python the judges run the original module with: CB_PYTHON, else python on Windows, python3 elsewhere when it is on PATH
-// (else python).
-std::string python_command();
-
 // One entry of a target list.
 struct Target {
     std::string id;           // "original", "cpp17"

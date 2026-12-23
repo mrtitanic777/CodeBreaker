@@ -139,8 +139,8 @@
       "exports": [],
       "linked": true,
       "files": 107,
-      "lines": 16498,
-      "publicHeaderLines": 4159,
+      "lines": 16510,
+      "publicHeaderLines": 4163,
       "largestFile": "src/regex.cpp",
       "largestFileLines": 1136
     },
@@ -291,8 +291,8 @@
       "usedBy": [
         "Core.Knowledge.lib",
         "Core.Store.lib",
-        "Formats.lib",
         "Formats.Platforms.lib",
+        "Formats.Windows.dll",
         "Analysis.lib",
         "Build.lib",
         "Compare.lib",
@@ -303,6 +303,8 @@
         "Java.lib",
         "Language.lib",
         "Language.CSharp.lib",
+        "Language.Go.lib",
+        "Language.Rust.lib",
         "Port.lib",
         "Recompile.lib",
         "Source.lib",
@@ -318,9 +320,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 47,
-      "lines": 7070,
-      "publicHeaderLines": 1391,
+      "files": 49,
+      "lines": 7139,
+      "publicHeaderLines": 1423,
       "largestFile": "src/cache.cpp",
       "largestFileLines": 948
     },
@@ -362,8 +364,8 @@
       "usedBy": [
         "Core.Jobs.lib",
         "Core.Store.lib",
-        "Formats.lib",
         "Formats.Consoles.dll",
+        "Formats.Platforms.lib",
         "Analysis.lib",
         "Decompiler.lib",
         "Emulator.lib",
@@ -419,12 +421,6 @@
       "kind": "lib",
       "description": "Every binary, archive, image and console format CodeBreaker reads and writes (to be split into one driver per format).",
       "dependencies": [
-        "Core.Base.lib",
-        "Core.Knowledge.lib",
-        "Formats.Archives.dll",
-        "Formats.Consoles.dll",
-        "Formats.Windows.dll",
-        "Formats.Xbox.dll",
         "Runtime.lib"
       ],
       "usedBy": [
@@ -438,14 +434,13 @@
         "Build.lib",
         "Compare.lib",
         "Decompiler.lib",
+        "DotNet.lib",
         "Engine.lib",
-        "Invert.lib",
-        "Recompile.lib",
+        "Java.lib",
         "Source.lib",
-        "Symbols.lib",
-        "Symbols.Naming.lib",
+        "Verify.lib",
         "Verify.Coverage.lib",
-        "CodeBreaker.Sdk.lib",
+        "Xna.lib",
         "CodeBreaker.App.exe"
       ],
       "exports": [],
@@ -454,7 +449,7 @@
           "src/formats"
         ]
       },
-      "files": 88
+      "files": 40
     },
     {
       "binary": "Formats.Archives.dll",
@@ -469,11 +464,10 @@
         "Runtime.lib"
       ],
       "usedBy": [
-        "Formats.lib",
         "Formats.Consoles.dll",
         "Formats.Media.dll",
+        "Formats.Platforms.lib",
         "Formats.Xbox.dll",
-        "DotNet.lib",
         "Engine.lib",
         "Java.lib",
         "Source.lib",
@@ -493,7 +487,7 @@
           "src/formats"
         ]
       },
-      "files": 31
+      "files": 29
     },
     {
       "binary": "Formats.Consoles.dll",
@@ -506,13 +500,11 @@
         "Platform.dll",
         "Core.Knowledge.lib",
         "Formats.Archives.dll",
-        "Formats.Xbox.dll",
         "Formats.lib",
         "Runtime.lib"
       ],
       "usedBy": [
-        "Formats.lib",
-        "Formats.Xbox.dll",
+        "Formats.Platforms.lib",
         "Decompiler.lib",
         "Emulator.lib",
         "Engine.lib",
@@ -529,7 +521,7 @@
           "src/formats"
         ]
       },
-      "files": 173
+      "files": 179
     },
     {
       "binary": "Formats.Media.dll",
@@ -547,9 +539,7 @@
         "Runtime.lib"
       ],
       "usedBy": [
-        "Formats.Xbox.dll",
         "Build.lib",
-        "Java.lib",
         "Recompile.lib",
         "Source.lib",
         "Verify.lib",
@@ -568,7 +558,7 @@
           "src/formats"
         ]
       },
-      "files": 25
+      "files": 23
     },
     {
       "binary": "Formats.Platforms.lib",
@@ -578,6 +568,9 @@
       "description": "What CodeBreaker knows of each target machine (Win16, VxD, consoles), beside the formats that carry it.",
       "dependencies": [
         "Core.Base.lib",
+        "Core.Knowledge.lib",
+        "Formats.Archives.dll",
+        "Formats.Consoles.dll",
         "Formats.Windows.dll",
         "Formats.Xbox.dll",
         "Formats.lib",
@@ -598,15 +591,16 @@
         "Verify.lib",
         "Verify.Coverage.lib",
         "Xna.lib",
+        "CodeBreaker.Sdk.lib",
         "CodeBreaker.App.exe"
       ],
       "exports": [],
       "linked": true,
-      "files": 47,
-      "lines": 3341,
-      "publicHeaderLines": 600,
-      "largestFile": "tests/package_test.cpp",
-      "largestFileLines": 395
+      "files": 58,
+      "lines": 8496,
+      "publicHeaderLines": 1121,
+      "largestFile": "src/inspect.cpp",
+      "largestFileLines": 1396
     },
     {
       "binary": "Formats.Windows.dll",
@@ -617,11 +611,11 @@
       "dependencies": [
         "Core.dll",
         "Platform.dll",
+        "Core.Base.lib",
         "Formats.lib",
         "Runtime.lib"
       ],
       "usedBy": [
-        "Formats.lib",
         "Formats.Media.dll",
         "Formats.Platforms.lib",
         "Formats.Xbox.dll",
@@ -656,7 +650,7 @@
           "src/formats"
         ]
       },
-      "files": 60
+      "files": 63
     },
     {
       "binary": "Formats.Xbox.dll",
@@ -668,15 +662,11 @@
         "Core.dll",
         "Platform.dll",
         "Formats.Archives.dll",
-        "Formats.Consoles.dll",
-        "Formats.Media.dll",
         "Formats.Windows.dll",
         "Formats.lib",
         "Runtime.lib"
       ],
       "usedBy": [
-        "Formats.lib",
-        "Formats.Consoles.dll",
         "Formats.Media.dll",
         "Formats.Platforms.lib",
         "Analysis.lib",
@@ -702,7 +692,7 @@
           "src/formats"
         ]
       },
-      "files": 208
+      "files": 242
     },
     {
       "binary": "Analysis.lib",
@@ -943,8 +933,8 @@
       "kind": "lib",
       "description": "The .NET metadata reader and the decompiler ported from ILSpy.",
       "dependencies": [
-        "Formats.Archives.dll",
         "Formats.Windows.dll",
+        "Formats.lib",
         "Java.lib",
         "Language.CSharp.lib",
         "Language.Java.lib",
@@ -1051,7 +1041,6 @@
         "Decompiler.lib",
         "Formats.Platforms.lib",
         "Formats.Windows.dll",
-        "Formats.lib",
         "Runtime.lib",
         "Symbols.lib",
         "Toolchain.lib",
@@ -1077,9 +1066,9 @@
       "dependencies": [
         "Core.Base.lib",
         "Formats.Archives.dll",
-        "Formats.Media.dll",
         "Formats.Windows.dll",
         "Formats.Xbox.dll",
+        "Formats.lib",
         "Language.Java.lib",
         "Language.L2.lib",
         "Language.lib",
@@ -1108,8 +1097,6 @@
       "description": "L2 and the translator: front ends, the typed tree and every language back end (to be split into Language.L2 and one subsystem per language).",
       "dependencies": [
         "Core.Base.lib",
-        "Language.CSharp.lib",
-        "Language.Java.lib",
         "Language.L2.lib",
         "Runtime.lib"
       ],
@@ -1121,9 +1108,7 @@
         "Language.Rust.lib",
         "Port.lib",
         "Source.lib",
-        "Verify.lib",
-        "CodeBreaker.Sdk.lib",
-        "CodeBreaker.App.exe"
+        "Verify.lib"
       ],
       "exports": [],
       "migrated": {
@@ -1131,7 +1116,7 @@
           "src/translate"
         ]
       },
-      "files": 140
+      "files": 115
     },
     {
       "binary": "Language.CSharp.lib",
@@ -1147,7 +1132,6 @@
       ],
       "usedBy": [
         "DotNet.lib",
-        "Language.lib",
         "Language.Go.lib",
         "Language.Java.lib",
         "Language.Python.lib",
@@ -1157,9 +1141,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 25,
-      "lines": 9011,
-      "publicHeaderLines": 785,
+      "files": 27,
+      "lines": 9075,
+      "publicHeaderLines": 804,
       "largestFile": "src/frontends/csharp/lower.cpp",
       "largestFileLines": 2237
     },
@@ -1170,8 +1154,8 @@
       "kind": "lib",
       "description": "Go: the back end that writes Go from L2, from C and from Java.",
       "dependencies": [
+        "Core.Base.lib",
         "Language.CSharp.lib",
-        "Language.Java.lib",
         "Language.L2.lib",
         "Language.lib",
         "Runtime.lib"
@@ -1201,16 +1185,13 @@
       "usedBy": [
         "DotNet.lib",
         "Java.lib",
-        "Language.lib",
-        "Language.Go.lib",
-        "Language.Rust.lib",
         "Verify.lib"
       ],
       "exports": [],
       "linked": true,
       "files": 30,
-      "lines": 11262,
-      "publicHeaderLines": 1347,
+      "lines": 11743,
+      "publicHeaderLines": 1357,
       "largestFile": "src/backends/java_fn.cpp",
       "largestFileLines": 1460
     },
@@ -1245,7 +1226,7 @@
           "src/translate (its L2 hub)"
         ]
       },
-      "files": 45
+      "files": 50
     },
     {
       "binary": "Language.Python.lib",
@@ -1269,7 +1250,7 @@
           "src/translate"
         ]
       },
-      "files": 49
+      "files": 63
     },
     {
       "binary": "Language.Rust.lib",
@@ -1278,8 +1259,8 @@
       "kind": "lib",
       "description": "Rust: the back end that writes Rust from L2, from C and from Java.",
       "dependencies": [
+        "Core.Base.lib",
         "Language.CSharp.lib",
-        "Language.Java.lib",
         "Language.L2.lib",
         "Language.lib",
         "Runtime.lib"
@@ -1330,7 +1311,6 @@
         "Formats.Media.dll",
         "Formats.Platforms.lib",
         "Formats.Xbox.dll",
-        "Formats.lib",
         "Runtime.lib",
         "Symbols.lib"
       ],
@@ -1404,7 +1384,6 @@
         "Formats.Platforms.lib",
         "Formats.Windows.dll",
         "Formats.Xbox.dll",
-        "Formats.lib",
         "Runtime.lib",
         "Toolchain.lib"
       ],
@@ -1444,7 +1423,6 @@
         "Formats.Platforms.lib",
         "Formats.Windows.dll",
         "Formats.Xbox.dll",
-        "Formats.lib",
         "Runtime.lib",
         "Source.lib",
         "Symbols.lib",
@@ -1516,6 +1494,7 @@
         "Formats.Media.dll",
         "Formats.Platforms.lib",
         "Formats.Windows.dll",
+        "Formats.lib",
         "Java.lib",
         "Language.CSharp.lib",
         "Language.Go.lib",
@@ -1536,9 +1515,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 131,
-      "lines": 35770,
-      "publicHeaderLines": 5098,
+      "files": 133,
+      "lines": 36106,
+      "publicHeaderLines": 5186,
       "largestFile": "tests/translate/java_ports_test.cpp",
       "largestFileLines": 1578
     },
@@ -1627,6 +1606,7 @@
         "Formats.Platforms.lib",
         "Formats.Windows.dll",
         "Formats.Xbox.dll",
+        "Formats.lib",
         "Java.lib",
         "Runtime.lib"
       ],
@@ -1690,10 +1670,9 @@
         "Core.Store.lib",
         "Decompiler.lib",
         "Engine.lib",
+        "Formats.Platforms.lib",
         "Formats.Windows.dll",
-        "Formats.lib",
         "Language.L2.lib",
-        "Language.lib",
         "Runtime.lib",
         "Source.lib",
         "Verify.lib"
@@ -1756,7 +1735,6 @@
         "Java.lib",
         "Language.CSharp.lib",
         "Language.Python.lib",
-        "Language.lib",
         "Recompile.lib",
         "Runtime.lib",
         "Source.lib",
@@ -1816,7 +1794,7 @@
   ],
   "totals": {
     "components": 51,
-    "lines": 515531,
+    "lines": 521648,
     "exports": 51,
     "migratedComponents": 19
   }

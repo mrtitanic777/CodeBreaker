@@ -32,6 +32,10 @@ inline std::string exe_name(std::string_view stem) {
 // A program of `name` on the PATH (name.exe on Windows).
 std::optional<std::filesystem::path> on_path(std::string_view name);
 
+// The Python the judges run the original module with: CB_PYTHON, else python on Windows, python3 elsewhere when it is on PATH
+// (else python).
+std::string python_command();
+
 // `<toolchains>/<relative>` when it exists: CB_TOOLCHAINS first, then the toolchains/ folder of every folder above the current one.
 std::optional<std::filesystem::path> in_toolchains(std::string_view relative);
 

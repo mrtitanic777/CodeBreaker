@@ -1,6 +1,6 @@
 // translate/backends/rust_c_program.cpp -- reading the tree, the types, and the program of the Rust back end's C rule set (see rust_c.hpp).
 
-#include "translate/java/paths.hpp"
+#include "base/java_data.hpp"
 #include "translate/backends/rust_c_internal.hpp"
 
 namespace cb::translate::backends::rust_c {

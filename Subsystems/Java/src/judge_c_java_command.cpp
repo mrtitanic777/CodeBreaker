@@ -11,7 +11,7 @@
 #include "core/tools.hpp"
 #include "translate/java/apimap.hpp"
 #include "java/assembly.hpp"
-#include "translate/java/paths.hpp"
+#include "base/java_data.hpp"
 #include "java/production.hpp"
 #include "translate/backends/java_libc.hpp"
 #include "translate/backends/java_objects.hpp"

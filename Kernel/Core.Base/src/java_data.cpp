@@ -1,4 +1,4 @@
-#include "translate/java/paths.hpp"
+#include "base/java_data.hpp"
 
 #include <string>
 

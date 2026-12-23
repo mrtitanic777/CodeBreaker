@@ -6,6 +6,9 @@
   "description": "What CodeBreaker knows of each target machine (Win16, VxD, consoles), beside the formats that carry it.",
   "dependencies": [
     "Core.Base.lib",
+    "Core.Knowledge.lib",
+    "Formats.Archives.dll",
+    "Formats.Consoles.dll",
     "Formats.Windows.dll",
     "Formats.Xbox.dll",
     "Formats.lib",

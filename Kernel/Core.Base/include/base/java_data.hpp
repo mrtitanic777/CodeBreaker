@@ -1,4 +1,4 @@
-// java/paths.hpp -- where the data the Java transpiler ships with is found: the platform layer
+// base/java_data.hpp -- where the data the Java transpiler ships with is found: the platform layer
 // (platform/canonical, reference, companions, assets) and the API maps (api_maps/), all inside the lane's
 // java folder. Machine locations (the XDK, Java, the decompiler jar, overlays) are settings, not here.
 //

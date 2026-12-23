@@ -39,7 +39,7 @@ source.c / .cpp
 
 CodeBreaker works this chain backwards:
 
-1. `Drivers/Formats/src/formats/xex` unpacks the XEX2 to the PE, the basefile ([XEX files](xex.md)).
+1. `Drivers/Formats.Xbox/src/formats/xex` unpacks the XEX2 to the PE, the basefile ([XEX files](xex.md)).
 2. `Drivers/Formats.Xbox/src/powerpc_image.cpp` reads the PE.
 3. The decompiler turns the PE's functions back into C.
 4. `Subsystems/Build/src/functions.cpp` compiles that C with the same `cl.exe` and links it with the same `link.exe`.

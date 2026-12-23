@@ -11,7 +11,6 @@
     "Formats.Media.dll",
     "Formats.Platforms.lib",
     "Formats.Xbox.dll",
-    "Formats.lib",
     "Runtime.lib",
     "Symbols.lib"
   ],

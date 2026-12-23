@@ -16,4 +16,4 @@ directly by the rest of CodeBreaker while it is migrated.
 
 ## Dependencies
 
-Core.dll, Platform.dll, Formats.lib, Runtime.lib
+Core.dll, Platform.dll, Core.Base.lib, Formats.lib, Runtime.lib

@@ -20,7 +20,7 @@
 
 #include "core/error.hpp"
 #include "java/console/xact.hpp"
-#include "translate/java/paths.hpp"
+#include "base/java_data.hpp"
 #include "java/port.hpp"
 #include "java/profiles/package.hpp"
 #include "java/projects/package.hpp"

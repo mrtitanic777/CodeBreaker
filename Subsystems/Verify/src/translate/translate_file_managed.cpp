@@ -10,6 +10,7 @@
 #include "core/fs.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
+#include "core/tools.hpp"
 #include "translate/frontends/java/jar.hpp"
 #include "dotnet/decompiler/csharp/l2_syntax_builder.hpp"
 #include "java/backends/c_java.hpp"
@@ -481,7 +482,7 @@ Result python_to(const std::string& to, const stdfs::path& input, const stdfs::p
     for (const std::string& r : lowered.runs) driver += "print(json.dumps(attempt(m." + r + ")))\n";
     fs::write_text(module_dir / "driver.py", driver);
     process::ProcessSpec py;
-    py.argv = {capability::python_command(), "-I", "-X", "utf8", fs::to_text(module_dir / "driver.py"), fs::to_text(module_dir)};
+    py.argv = {tools::python_command(), "-I", "-X", "utf8", fs::to_text(module_dir / "driver.py"), fs::to_text(module_dir)};
     py.timeout = std::chrono::minutes(2);
     const process::ProcessResult original = process::run(py);
     if (original.exit_code != 0) {

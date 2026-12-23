@@ -14,4 +14,4 @@ None yet: other components use its C++ headers directly while it is migrated.
 
 ## Dependencies
 
-Core.Base.lib, Formats.Archives.dll, Formats.Media.dll, Formats.Windows.dll, Formats.Xbox.dll, Language.Java.lib, Language.L2.lib, Language.lib, Runtime.lib
+Core.Base.lib, Formats.Archives.dll, Formats.Windows.dll, Formats.Xbox.dll, Formats.lib, Language.Java.lib, Language.L2.lib, Language.lib, Runtime.lib

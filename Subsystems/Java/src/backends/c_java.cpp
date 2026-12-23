@@ -12,7 +12,7 @@
 #include "core/parallel.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
-#include "translate/java/paths.hpp"
+#include "base/java_data.hpp"
 #include "java/backends/c_java_internal.hpp"
 
 namespace cb::translate::backends::c_java {

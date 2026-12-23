@@ -13,7 +13,7 @@
 #include "java/bugfix_ledger.hpp"
 #include "java/console/platform_equivalents.hpp"
 #include "java/debug.hpp"
-#include "translate/java/paths.hpp"
+#include "base/java_data.hpp"
 #include "java/reflection_factory.hpp"
 
 namespace cb::java::run {

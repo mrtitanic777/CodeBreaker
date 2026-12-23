@@ -24,7 +24,7 @@
 #include <optional>
 #include <vector>
 
-#include "formats/media.hpp"
+#include "formats/volume.hpp"
 
 namespace cb::formats::xbox::volumes {
 
