@@ -52,4 +52,6 @@ The rule is `Shells/CodeBreaker.Start/src/ProgramChoice.cpp`. The processor must
 memory than a 32-bit program has, or ran into the 10 minutes each part was given.
 
 On Windows XP itself (5.1.2600, in a virtual machine, from a read-only disc) the starter chose the 32-bit program, and `version`,
-`inspect`, `compile` and `decompile` worked: 91 of the 91 functions of XP's own `version.dll`.
+`inspect`, `compile` and `decompile` worked: 91 of the 91 functions of XP's own `version.dll`. In the window there, that file was converted from
+start to finish and built again from its source, with the results in `C:\Documents and Settings`. 130 of the 132 cryptography tests passed: the
+other two need `where.exe`, which XP does not have, and a test file that was not on the disc. On Vista, 7 and 8 nothing has been tried yet.

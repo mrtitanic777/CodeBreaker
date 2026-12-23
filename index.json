@@ -831,7 +831,7 @@
       "exports": [],
       "linked": true,
       "files": 115,
-      "lines": 97244,
+      "lines": 97254,
       "publicHeaderLines": 3604,
       "largestFile": "src/decompile/engine/capstone_a64_tables.inc",
       "largestFileLines": 26772
@@ -1372,7 +1372,7 @@
       "exports": [],
       "linked": true,
       "files": 274,
-      "lines": 57991,
+      "lines": 57997,
       "publicHeaderLines": 8116,
       "largestFile": "src/vxd/idiom.cpp",
       "largestFileLines": 1274
@@ -1758,7 +1758,7 @@
       "exports": [],
       "linked": true,
       "files": 202,
-      "lines": 44266,
+      "lines": 44288,
       "publicHeaderLines": 5313,
       "largestFile": "src/app/Windows/window_render_win.cpp",
       "largestFileLines": 2466
@@ -1820,7 +1820,7 @@
   ],
   "totals": {
     "components": 52,
-    "lines": 1590873,
+    "lines": 1590911,
     "exports": 52
   }
 }
