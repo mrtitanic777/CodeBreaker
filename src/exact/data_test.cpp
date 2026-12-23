@@ -56,7 +56,7 @@ struct FixtureToolchain final : modules::Toolchain {
 };
 
 struct Fixture final : data::Project {
-    stdfs::path dir = testing::data_path("exact/testdata/data/p0");
+    stdfs::path dir = testing::data_path("exact/testdata/data/p0/image.bin").parent_path();
     stdfs::path source_dir = dir / "src";
     std::shared_ptr<FixtureToolchain> tc = std::make_shared<FixtureToolchain>();
     std::map<std::string, Bytes> header_map;
