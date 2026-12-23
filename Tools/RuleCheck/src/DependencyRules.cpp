@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <filesystem>
 #include <map>
 #include <set>
 
@@ -26,10 +27,10 @@ void CheckDeclaredDependencies(const SystemModel& model, const ComponentModel& c
         }
         int own = LayerRank(manifest.layer);
         int theirs = LayerRank(target->manifest.layer);
-        if (manifest.IsInternal() && target->manifest.IsInternal() && (theirs == own || manifest.layer == "tool")) {
+        if (manifest.linked && target->manifest.linked && (theirs == own || manifest.layer == "tool")) {
             continue;  // parts of one program may use their neighbours (without a cycle: CheckCycles); a script's program, any part
         }
-        if (manifest.kind == "exe" && target->manifest.IsInternal() && theirs == own) {
+        if (manifest.kind == "exe" && target->manifest.linked && theirs == own) {
             continue;  // the program is made of its own layer's libraries
         }
         if (manifest.layer == "tool" || theirs < 0 || theirs >= own) {
@@ -55,11 +56,6 @@ bool FindCycle(const SystemModel& model, const std::string& binary, std::set<std
     }
     onPath.insert(binary);
     for (const std::string& dependency : component->manifest.dependencies) {
-        const ComponentModel* target = model.FindByBinary(dependency);
-        if (target != nullptr && component->manifest.IsInternal() && target->manifest.IsInternal() &&
-            (component->manifest.migrated || target->manifest.migrated)) {
-            continue;  // a cycle among the program's parts is the migrated one's to break: it cannot be linked before
-        }
         if (FindCycle(model, dependency, onPath, done, cycle)) {
             cycle.push_back(binary);
             return true;
@@ -113,7 +109,7 @@ std::map<std::string, std::string> PublicHeaderOwners(const SystemModel& model, 
 std::map<std::string, std::string> PrivateFileOwners(const SystemModel& model) {
     std::map<std::string, std::string> owners;
     for (const ComponentModel& component : model.components) {
-        if (!component.manifest.IsInternal()) {
+        if (!component.manifest.linked) {
             continue;
         }
         for (const ScannedSource& source : component.sources) {
@@ -127,12 +123,22 @@ std::map<std::string, std::string> PrivateFileOwners(const SystemModel& model) {
     return owners;
 }
 
+// An apart folder's own "../" includes, as long as they stay inside it.
+bool StaysInApartFolder(const ComponentModel& component, const ScannedSource& source, const std::string& target) {
+    const std::string folder = component.ApartFolderOf(source.relativePath);
+    if (folder.empty() || target.find("../") == std::string::npos) {
+        return false;
+    }
+    const std::filesystem::path reached = (std::filesystem::path(source.relativePath).parent_path() / target).lexically_normal();
+    return reached.generic_string().rfind(folder + "/", 0) == 0;
+}
+
 void CheckIncludes(const SystemModel& model, const ComponentModel& component, const std::map<std::string, std::string>& owners,
                    const std::map<std::string, std::string>& privateOwners, Report& report) {
     const ComponentManifest& manifest = component.manifest;
     const std::string own = manifest.BinaryName();
     std::set<std::string> ownFiles;
-    if (manifest.IsInternal()) {
+    if (manifest.linked) {
         for (const ScannedSource& source : component.sources) {
             ownFiles.insert(source.relativePath.substr(source.relativePath.find('/') + 1));
         }
@@ -142,8 +148,8 @@ void CheckIncludes(const SystemModel& model, const ComponentModel& component, co
             if (ownFiles.count(include.target) != 0) {
                 continue;
             }
-            if (manifest.migrated && include.target.find("../") != std::string::npos) {
-                continue;  // the old code's own paths
+            if (StaysInApartFolder(component, source, include.target)) {
+                continue;
             }
             if (include.target.find("../") != std::string::npos || include.target.find("..\\") != std::string::npos) {
                 report.Add(3, SourcePath(component, source), include.line,
@@ -160,7 +166,7 @@ void CheckIncludes(const SystemModel& model, const ComponentModel& component, co
             if (owner == owners.end() || owner->second == own) {
                 continue;
             }
-            if (manifest.IsInternal() && source.IsTest()) {
+            if (manifest.linked && source.IsTest()) {
                 // The parts' tests are one program, cb_tests: they may use any part that is not above their own.
                 const ComponentModel* used = model.FindByBinary(owner->second);
                 if (used != nullptr && LayerRank(used->manifest.layer) <= LayerRank(manifest.layer)) {
@@ -178,7 +184,7 @@ void CheckIncludes(const SystemModel& model, const ComponentModel& component, co
 }
 
 void CheckHasTests(const ComponentModel& component, Report& report) {
-    if (component.manifest.migrated) {
+    if (component.IsWhollyApart()) {
         return;
     }
     for (const ScannedSource& source : component.sources) {
@@ -216,11 +222,21 @@ bool TestsPlatformMacro(const std::string& line) {
     return false;
 }
 
+// A linked component keeps the operating-system code only it needs in folders named Windows and Posix.
+bool InPlatformFolder(const std::string& path) {
+    return path.find("/Windows/") != std::string::npos || path.find("/Posix/") != std::string::npos ||
+           path.find("/testdata/") != std::string::npos;  // (a test's input is no code of the component)
+}
+
 void CheckPlatformCode(const ComponentModel& component, Report& report) {
-    if (component.manifest.layer == "platform" || component.manifest.migrated) {
+    if (component.manifest.layer == "platform") {
         return;
     }
     for (const ScannedSource& source : component.sources) {
+        if (component.manifest.linked &&
+            (InPlatformFolder(SourcePath(component, source)) || !component.ApartFolderOf(source.relativePath).empty())) {
+            continue;
+        }
         for (const IncludeDirective& include : source.includes) {
             if (IsOperatingSystemHeader(include.target)) {
                 report.Add(13, SourcePath(component, source), include.line,

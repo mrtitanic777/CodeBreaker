@@ -16,20 +16,9 @@
 #include "core/json.hpp"
 #include "core/parallel.hpp"
 #include "core/regex.hpp"
+#include "core/sys.hpp"
 #include "java/decompiler/java_util.hpp"
 #include "java/projects/minecraft/prep/setup.hpp"
-
-#ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#else
-#include <sys/utsname.h>
-#endif
 
 namespace cb::java::minecraft::prep {
 
@@ -147,37 +136,10 @@ std::string lib_path(const std::string& name, const std::optional<std::string>& 
 
 Host detect_host() {
     Host h;
-#ifdef _WIN32
-    h.os = Os::Windows;
-#if defined(_M_ARM64)
-    h.arch = "aarch64";
-#elif defined(_M_ARM)
-    h.arch = "arm";
-#elif defined(_M_IX86)
-    h.arch = "x86";
-#else
-    h.arch = "amd64";
-#endif
-    // os.version is major.minor of the real version (RtlGetVersion: GetVersionEx lies to a program with no manifest)
-    using RtlGetVersionFn = LONG(WINAPI*)(OSVERSIONINFOW*);
-    h.version = "10.0";
-    if (HMODULE ntdll = GetModuleHandleW(L"ntdll.dll")) {
-        if (auto fn = reinterpret_cast<RtlGetVersionFn>(reinterpret_cast<void*>(GetProcAddress(ntdll, "RtlGetVersion")))) {
-            OSVERSIONINFOW info{};
-            info.dwOSVersionInfoSize = sizeof(info);
-            if (fn(&info) == 0) h.version = std::to_string(info.dwMajorVersion) + "." + std::to_string(info.dwMinorVersion);
-        }
-    }
-#else
-    struct utsname u {};
-    if (uname(&u) == 0) {
-        const std::string sys = u.sysname;
-        h.os = sys == "Darwin" ? Os::Osx : sys == "Linux" ? Os::Linux : Os::Unknown;
-        const std::string m = u.machine;
-        h.arch = m == "x86_64" ? "amd64" : m == "arm64" ? "aarch64" : m;
-        h.version = u.release;
-    }
-#endif
+    const sys::OsVersion os = sys::os_version();
+    h.os = os.name == "windows" ? Os::Windows : os.name == "osx" ? Os::Osx : os.name == "linux" ? Os::Linux : Os::Unknown;
+    h.arch = os.machine == "x86_64" ? "amd64" : os.machine == "arm64" ? "aarch64" : os.machine;   // (as Java names them)
+    h.version = os.version;
     return h;
 }
 

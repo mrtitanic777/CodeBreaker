@@ -1,4 +1,4 @@
-# The command cases of cb_exe_gate (Shells/CodeBreaker.App/src/app/exe_gate_main.cpp, run by Tools\Scripts\src\gate.cmd): codebreaker.exe is run on each line and
+# The command cases of cb_exe_gate (Shells/CodeBreaker.App/src/app/Windows/exe_gate_main.cpp, run by Tools\Scripts\src\gate.cmd): codebreaker.exe is run on each line and
 # its exit code, stdout and the files it leaves in {out} are compared with tests/exe_gate/golden/<name>.txt. Every command of the
 # table in Shells/CodeBreaker.App/src/app/commands_catalog.inc has two to four cases here (usage, a real run, an error); `app` and `boot-floppy` are the exceptions:
 # `app` is the window (its smoke is the screenshot step of Tools\Scripts\src\gate.cmd, not a command line), and `boot-floppy` rebuilds the whole Setup floppy

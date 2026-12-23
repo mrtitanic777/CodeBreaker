@@ -17,10 +17,17 @@
     "Verify.Exact.lib"
   ],
   "exports": [],
-  "migrated": {
-    "from": [
-      "src/build"
-    ],
-    "target": "cb_build"
+  "linked": {
+    "target": "cb_build",
+    "apart": [
+      {
+        "folder": "src/build/x86cc",
+        "why": "OpenWatcom's source, kept close to its origin so its fixes and ours can be compared (OPEN_WATCOM.md); its file layer is its own."
+      },
+      {
+        "folder": "src/build/x86link",
+        "why": "OpenWatcom's source, kept close to its origin so its fixes and ours can be compared (OPEN_WATCOM.md); its file layer is its own."
+      }
+    ]
   }
 }

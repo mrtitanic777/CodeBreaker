@@ -11,6 +11,7 @@
 
 #include "core/fs.hpp"
 #include "core/json.hpp"
+#include "core/sys.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
 
@@ -30,11 +31,8 @@ namespace {
 
 // A launcher that prints its arguments and ends: the system's echo.
 std::vector<std::string> echo_launcher() {
-#ifdef _WIN32
-    return {"cmd.exe", "/c", "echo"};
-#else
+    if constexpr (sys::kWindows) return {"cmd.exe", "/c", "echo"};
     return {"/bin/echo"};
-#endif
 }
 
 Environment environment_in(const std::filesystem::path& state, std::vector<std::string> launcher = {}) {

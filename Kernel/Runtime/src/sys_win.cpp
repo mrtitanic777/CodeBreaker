@@ -12,6 +12,8 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
+#include <functional>
 #include <thread>
 
 #include "core/sys.hpp"
@@ -176,6 +178,78 @@ std::filesystem::path module_file(const void* address) {
 
 std::wstring to_wide(std::string_view utf8) { return win::to_wide(utf8); }
 std::string from_wide(std::wstring_view wide) { return win::from_wide(wide); }
+
+std::shared_ptr<PrivateStdout> take_stdout() {
+    std::fflush(stdout);
+    const int file = _dup(1);
+    _dup2(2, 1);
+    _setmode(file, _O_BINARY);
+    return std::make_shared<PrivateStdout>(file);
+}
+void PrivateStdout::write(std::string_view bytes) const { _write(file_, bytes.data(), static_cast<unsigned>(bytes.size())); }
+
+std::string ui_language() {
+    wchar_t name[LOCALE_NAME_MAX_LENGTH] = {};
+    if (LCIDToLocaleName(MAKELCID(GetUserDefaultUILanguage(), SORT_DEFAULT), name, LOCALE_NAME_MAX_LENGTH, 0) <= 0) return {};
+    return win::from_wide(name);
+}
+
+OsVersion os_version() {
+    OsVersion os;
+    os.name = "windows";
+#if defined(_M_ARM64) || defined(__aarch64__)
+    os.machine = "arm64";
+#elif defined(_M_ARM) || defined(__arm__)
+    os.machine = "arm";
+#elif defined(_M_IX86) || defined(__i386__)
+    os.machine = "x86";
+#else
+    os.machine = "x86_64";
+#endif
+    // major.minor of the real version (RtlGetVersion: GetVersionEx lies to a program with no manifest)
+    using RtlGetVersionFn = LONG(WINAPI*)(OSVERSIONINFOW*);
+    os.version = "10.0";
+    if (HMODULE ntdll = GetModuleHandleW(L"ntdll.dll")) {
+        if (auto fn = reinterpret_cast<RtlGetVersionFn>(reinterpret_cast<void*>(GetProcAddress(ntdll, "RtlGetVersion")))) {
+            OSVERSIONINFOW info{};
+            info.dwOSVersionInfoSize = sizeof(info);
+            if (fn(&info) == 0) os.version = std::to_string(info.dwMajorVersion) + "." + std::to_string(info.dwMinorVersion);
+        }
+    }
+    return os;
+}
+
+std::FILE* create_file(const std::filesystem::path& file) {
+    std::FILE* f = nullptr;
+    return _wfopen_s(&f, file.c_str(), L"wb") == 0 ? f : nullptr;
+}
+
+namespace {
+
+struct StackRun {
+    const std::function<void()>* work;
+    std::exception_ptr error;
+    static DWORD WINAPI entry(LPVOID self) {
+        auto* run = static_cast<StackRun*>(self);
+        try {
+            (*run->work)();
+        } catch (...) {
+            run->error = std::current_exception();
+        }
+        return 0;
+    }
+};
+
+}  // namespace
+
+void run_with_stack(std::size_t bytes, const std::function<void()>& work) {
+    StackRun run{&work, nullptr};
+    HANDLE thread = CreateThread(nullptr, bytes, &StackRun::entry, &run, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
+    if (thread == nullptr) return work();
+    WaitForSingleObject(thread, INFINITE);
+    CloseHandle(thread);
+    if (run.error) std::rethrow_exception(run.error);
+}
 
 std::string error_message(std::int64_t code) { return win::error_message(static_cast<std::uint32_t>(code)); }
 

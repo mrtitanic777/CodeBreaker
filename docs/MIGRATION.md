@@ -20,8 +20,8 @@ plan, its steps and the scripts that did it are in this repository's history (up
 An old path in a commit or a comment, such as `src/decompile/origin.cpp`, is found through the map: `decompile` is
 `Subsystems/Decompiler`, so it is `Subsystems/Decompiler/src/origin.cpp`.
 
-A component marked `linked` in its `component.json` meets the rules for a part of the program. One still marked `migrated` in its `component.json` has not been brought under every rule ([RULES.md](../RULES.md), "Migrated
-components"). [INDEX.md](../INDEX.md) lists them.
+Since 2026-12-22 every component is under the rules: the parts of the program as linked components, the rest as binaries of their own
+([RULES.md](../RULES.md)). The state in between, `migrated`, is gone. [INDEX.md](../INDEX.md) lists them all.
 
 ## Where the restructure ended (2026-12-18)
 

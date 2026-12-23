@@ -15,14 +15,12 @@
 #include <string>
 #include <string_view>
 
+#include "core/sys.hpp"
+
 namespace cb::dotnet::decompiler::util {
 
 // true when file names compare ignoring case (Windows).
-#ifdef _WIN32
-inline constexpr bool kFileNamesIgnoreCase = true;
-#else
-inline constexpr bool kFileNamesIgnoreCase = false;
-#endif
+inline constexpr bool kFileNamesIgnoreCase = sys::kWindows;
 
 // OrdinalIgnoreCase: -1, 0 or 1; compares the invariant upper-case forms of the characters, as code points.
 int compare_ordinal_ignore_case(std::string_view a, std::string_view b);

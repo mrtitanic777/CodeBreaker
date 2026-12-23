@@ -16,10 +16,7 @@
     "Runtime.lib"
   ],
   "exports": [],
-  "migrated": {
-    "from": [
-      "src/java"
-    ],
+  "linked": {
     "target": "cb_java"
   }
 }

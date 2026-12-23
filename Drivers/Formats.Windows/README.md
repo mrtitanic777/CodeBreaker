@@ -4,15 +4,12 @@
 
 Windows and DOS programs: PE, NE, LE/LX and VxD, MZ and its packers (EXEPACK, PKLITE, UPX), OMF, resources.
 
-Split from `Drivers/Formats`: the code is the migrated code, moved here with `git mv`. Its headers
-keep their names (`formats/<x>.hpp`), and it is built into the static library `cb_formats` with `Drivers/Formats` by
-`Migration/Build.cmake` until it becomes its own driver binary with a C ABI at its edges (RULES.md).
+A library linked into the program (RULES.md, "Linked components"), built by `Migration/Build.cmake` as `cb_formats`.
+Its driver, `Formats.Windows.dll`, is `src/driver/`.
 
 ## Exports
 
-`CbFormatsWindows_DriverEntry` (ordinal 1, `include/CbFormatsWindows.h`): Formats.Windows.dll's entry point, which fills
-Core's dispatch table (`CbDriver.h`) for PE and NE files. Its readers' C++ headers (`formats/<x>.hpp`) are still used
-directly by the rest of CodeBreaker while it is migrated.
+Its C++ headers, under `include/`.
 
 ## Dependencies
 

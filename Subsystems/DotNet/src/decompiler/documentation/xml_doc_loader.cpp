@@ -7,12 +7,9 @@
 #include <system_error>
 #include <tuple>
 
-#ifdef _WIN32
-#include <windows.h>
-#endif
-
 #include "core/env.hpp"
 #include "core/fs.hpp"
+#include "core/sys.hpp"
 #include "dotnet/decompiler/metadata/universal_assembly_resolver.hpp"
 #include "dotnet/decompiler/bcl/dotnet_path.hpp"
 #include "dotnet/decompiler/bcl/platform.hpp"
@@ -39,19 +36,7 @@ struct Culture {
 // The user interface culture: what CultureInfo.CurrentUICulture is for ilspycmd on this machine.
 Culture current_ui_culture() {
     Culture culture;
-#ifdef _WIN32
-    wchar_t buffer[LOCALE_NAME_MAX_LENGTH] = {};
-    if (LCIDToLocaleName(MAKELCID(GetUserDefaultUILanguage(), SORT_DEFAULT), buffer, LOCALE_NAME_MAX_LENGTH, 0) > 0) {
-        for (const wchar_t* p = buffer; *p != 0; ++p) culture.name.push_back(*p < 0x80 ? static_cast<char>(*p) : '?');
-    }
-#else
-    std::string lang = get_environment_variable("LANG");
-    const std::size_t cut = lang.find_first_of(".@");
-    if (cut != std::string::npos) lang = lang.substr(0, cut);
-    for (char& c : lang)
-        if (c == '_') c = '-';
-    if (lang != "C" && lang != "POSIX") culture.name = lang;
-#endif
+    culture.name = sys::ui_language();
     const std::size_t dash = culture.name.find('-');
     culture.two_letter_name = dash == std::string::npos ? culture.name : culture.name.substr(0, dash);
     return culture;

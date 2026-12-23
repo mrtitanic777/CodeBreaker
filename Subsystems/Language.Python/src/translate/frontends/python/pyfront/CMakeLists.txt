@@ -5,6 +5,7 @@
 set(PYFRONT_DIR "${CMAKE_CURRENT_LIST_DIR}")
 add_library(cb_pyfront STATIC
   "${PYFRONT_DIR}/src/lexer.cpp" "${PYFRONT_DIR}/src/literals.cpp" "${PYFRONT_DIR}/src/unicode.cpp"
+  "${PYFRONT_DIR}/src/${CB_PLATFORM_FOLDER}/unicode_system.cpp"
   "${PYFRONT_DIR}/src/parser.cpp" "${PYFRONT_DIR}/src/dump.cpp" "${PYFRONT_DIR}/src/capi.cpp")
 set_target_properties(cb_pyfront PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF
   MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")

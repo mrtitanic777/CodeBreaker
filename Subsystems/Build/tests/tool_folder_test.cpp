@@ -73,8 +73,6 @@ CB_TEST("build.tool_folder.each_thread_has_its_own_folder", [] {
     CB_CHECK_EQ(seen_two, std::string("C:\\two\\f.c"));
 });
 
-#ifdef _WIN32
-
 // What one compile of `source` in `folder` gives.
 struct Compiled {
     int exit_code = -1;
@@ -169,8 +167,6 @@ CB_TEST("build.tool_folder.links_in_two_folders_on_two_threads_leave_the_working
     stdfs::remove_all(one, ec);
     stdfs::remove_all(two, ec);
 });
-
-#endif
 
 }  // namespace
 }  // namespace cb::build

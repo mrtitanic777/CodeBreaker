@@ -4,6 +4,7 @@
 
 #include "StructureScan.hpp"
 
+#include <algorithm>
 #include <cctype>
 
 namespace RuleCheck {
@@ -25,6 +26,34 @@ std::vector<std::string> SplitLines(std::string_view text) {
         start = end + 1;
     }
     return lines;
+}
+
+// A raw string's lines after its first are text the program writes: a directive there is not the file's own.
+void ClearRawStringLines(std::string_view text, std::vector<std::string>& lines) {
+    std::size_t line = 0;
+    std::size_t counted = 0;
+    for (std::size_t at = text.find("R\""); at != std::string_view::npos; at = text.find("R\"", at)) {
+        const std::size_t open = text.find('(', at + 2);
+        const bool isRaw = open != std::string_view::npos && open - at - 2 <= 16 &&
+                           text.substr(at + 2, open - at - 2).find_first_of(" \")\\\n") == std::string_view::npos;
+        if (!isRaw) {
+            at += 2;
+            continue;
+        }
+        const std::string end = ")" + std::string(text.substr(at + 2, open - at - 2)) + "\"";
+        const std::size_t close = text.find(end, open);
+        if (close == std::string_view::npos) {
+            return;
+        }
+        line += static_cast<std::size_t>(std::count(text.begin() + counted, text.begin() + open, '\n'));
+        const std::size_t last = line + static_cast<std::size_t>(std::count(text.begin() + open, text.begin() + close, '\n'));
+        for (std::size_t i = line + 1; i <= last && i < lines.size(); ++i) {
+            lines[i].clear();
+        }
+        line = last;
+        counted = close;
+        at = close + end.size();
+    }
 }
 
 std::vector<IncludeDirective> FindIncludes(const std::vector<std::string>& lines) {
@@ -206,6 +235,7 @@ ScannedSource ScanIncludes(std::string relativePath, std::string_view text) {
     ScannedSource source;
     source.relativePath = std::move(relativePath);
     source.lines = SplitLines(text);
+    ClearRawStringLines(text, source.lines);
     source.includes = FindIncludes(source.lines);
     return source;
 }

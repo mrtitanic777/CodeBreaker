@@ -9,6 +9,7 @@
 
 #include "core/fs.hpp"
 #include "core/parallel.hpp"
+#include "core/sys.hpp"
 #include "dotnet/decompiler/csharp/annotations.hpp"
 #include "dotnet/decompiler/csharp/output_visitor/csharp_output_visitor.hpp"
 #include "dotnet/decompiler/csharp/output_visitor/error_tolerant_output_visitor.hpp"
@@ -161,11 +162,7 @@ std::string clean_up_name(const std::string& text_utf8, bool separate_at_dots, b
     // Whitelist allowed characters, replace everything else:
     std::u16string b;
     b.reserve(text.size() + (extension ? extension->size() : 0));
-#ifdef _WIN32
-    const bool count_bytes = false;
-#else
-    const bool count_bytes = true;
-#endif
+    const bool count_bytes = !sys::kWindows;
     int segment_start = 0;
     int base_name_end = -1;
     for (char16_t c : text) {

@@ -1,3 +1,2 @@
-# Build: migrated from src/build; its target (cb_build) is made by
-# Migration/Build.cmake until it meets the rules (docs/MIGRATION.md).
+# Build: a linked component (RULES.md); Migration/Build.cmake makes its library.
 cb_component()

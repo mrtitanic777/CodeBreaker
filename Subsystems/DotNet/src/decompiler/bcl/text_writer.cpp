@@ -3,16 +3,12 @@
 #include <cerrno>
 
 #include "core/error.hpp"
+#include "core/sys.hpp"
 
 namespace cb::dotnet::decompiler::util {
 
 StreamWriter::StreamWriter(const std::filesystem::path& path, bool utf8_bom) : path_(path) {
-#ifdef _WIN32
-    errno_t err = _wfopen_s(&file_, path.c_str(), L"wb");
-    if (err != 0) file_ = nullptr;
-#else
-    file_ = std::fopen(path.c_str(), "wb");
-#endif
+    file_ = sys::create_file(path);
     if (file_ == nullptr) throw IoError(path_, errno, "cannot create the file");
     if (utf8_bom) write("\xEF\xBB\xBF");   // the byte order mark of Encoding.UTF8's preamble
 }

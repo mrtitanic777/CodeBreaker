@@ -1,3 +1,2 @@
-# Xbox360: migrated from src/xbox360; its target () is made by
-# Migration/Build.cmake until it meets the rules (docs/MIGRATION.md).
+# Xbox360: a linked component (RULES.md); built with the converted games, not here.
 cb_component()

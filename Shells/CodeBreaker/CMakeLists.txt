@@ -4,7 +4,7 @@ cb_component()
 set_target_properties(CodeBreaker.exe PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/Migrated/bin")
 if(WIN32)
   # the icon and version information, the manifest, and the allocator for small blocks (it reserves address space with VirtualAlloc)
-  target_sources(CodeBreaker.exe PRIVATE "${CB_REPO}/Shells/CodeBreaker.App/src/app/allocator_main.cpp"
+  target_sources(CodeBreaker.exe PRIVATE "${CB_REPO}/Shells/CodeBreaker.App/src/app/Windows/allocator_main.cpp"
                  "${CB_REPO}/Shells/CodeBreaker.App/src/app/codebreaker.rc" ${CB_PROGRAM_MANIFEST})
 else()
   set_target_properties(CodeBreaker.exe PROPERTIES OUTPUT_NAME codebreaker)

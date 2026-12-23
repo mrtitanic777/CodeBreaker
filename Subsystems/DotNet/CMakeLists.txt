@@ -1,3 +1,2 @@
-# DotNet: migrated from src/dotnet; its target (cb_dotnet) is made by
-# Migration/Build.cmake until it meets the rules (docs/MIGRATION.md).
+# DotNet: a library of the program; Migration/Build.cmake builds it (cb_dotnet).
 cb_component()

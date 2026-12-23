@@ -27,15 +27,9 @@
 
 #include "cb/version.h"
 
-/* CB_API marks a function of the library. A program linking cbsdk.lib needs nothing; CB_SDK_STATIC (the library's own tests) and
- * CB_SDK_BUILD (the library itself) make it empty. */
-#if defined(CB_SDK_STATIC) || defined(CB_SDK_BUILD)
+/* CB_API marks a function of the library. It is empty on every system: the library exports only functions, and cbsdk.lib holds
+ * what a call to one needs. */
 #define CB_API
-#elif defined(_WIN32)
-#define CB_API __declspec(dllimport)
-#else
-#define CB_API
-#endif
 
 #ifdef __cplusplus
 extern "C" {

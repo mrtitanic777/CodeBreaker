@@ -14,10 +14,7 @@
     "Runtime.lib"
   ],
   "exports": [],
-  "migrated": {
-    "from": [
-      "src/dotnet"
-    ],
+  "linked": {
     "target": "cb_dotnet"
   }
 }

@@ -15,10 +15,7 @@
     "Symbols.lib"
   ],
   "exports": [],
-  "migrated": {
-    "from": [
-      "src/recompile"
-    ],
+  "linked": {
     "target": "cb_recompile"
   }
 }

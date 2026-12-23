@@ -77,7 +77,7 @@ void CheckExports(const SystemModel& model, Report& report) {
     for (const ComponentModel& component : model.components) {
         const ComponentManifest& manifest = component.manifest;
         const std::string path = manifest.folder + "/component.json";
-        if (manifest.IsInternal()) {
+        if (manifest.linked) {
             continue;
         }
         for (const ExportEntry& entry : manifest.exports) {
@@ -115,7 +115,7 @@ bool DefinesWithPrefix(const std::string& line, const std::string& prefix) {
 // A `#define <prefix>...` anywhere but `registry` is a second registry.
 void CheckRegistry(const SystemModel& model, const std::string& prefix, const std::string& registry, Report& report) {
     for (const ComponentModel& component : model.components) {
-        if (component.manifest.IsInternal()) {
+        if (component.manifest.linked) {
             continue;
         }
         for (const ScannedSource& source : component.sources) {
@@ -171,7 +171,7 @@ std::map<std::string, std::string> ReadObjectTypeOwners(const SystemModel& model
 void CheckObjectTypeOwners(const SystemModel& model, Report& report) {
     std::map<std::string, std::string> owners = ReadObjectTypeOwners(model, report);
     for (const ComponentModel& component : model.components) {
-        if (component.manifest.IsInternal()) {
+        if (component.manifest.linked) {
             continue;
         }
         for (const ScannedSource& source : component.sources) {
@@ -195,7 +195,7 @@ void CheckObjectTypeOwners(const SystemModel& model, Report& report) {
 
 void CheckInterfaces(const SystemModel& model, Report& report) {
     for (const ComponentModel& component : model.components) {
-        if (component.manifest.IsInternal()) {
+        if (component.manifest.linked) {
             continue;
         }
         for (const ScannedSource& source : component.sources) {

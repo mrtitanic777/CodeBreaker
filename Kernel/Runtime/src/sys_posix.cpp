@@ -4,7 +4,9 @@
 
 #include <dlfcn.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <sched.h>
+#include <sys/utsname.h>
 #include <sys/resource.h>
 #include <sys/sysinfo.h>
 #include <sys/syscall.h>
@@ -17,6 +19,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <exception>
+#include <functional>
 #include <thread>
 
 #include "core/sys.hpp"
@@ -208,6 +212,66 @@ std::string from_wide(std::wstring_view s) {
         else { out.push_back(static_cast<char>(0xF0 | (cp >> 18))); out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F))); out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F))); out.push_back(static_cast<char>(0x80 | (cp & 0x3F))); }
     }
     return out;
+}
+
+std::shared_ptr<PrivateStdout> take_stdout() {
+    std::fflush(stdout);
+    const int file = ::dup(1);
+    ::dup2(2, 1);
+    return std::make_shared<PrivateStdout>(file);
+}
+void PrivateStdout::write(std::string_view bytes) const { [[maybe_unused]] const ssize_t written = ::write(file_, bytes.data(), bytes.size()); }
+
+std::string ui_language() {
+    const char* lang = std::getenv("LANG");   // "en_US.UTF-8"
+    std::string name = lang != nullptr ? lang : "";
+    if (const std::size_t cut = name.find_first_of(".@"); cut != std::string::npos) name.resize(cut);
+    for (char& c : name)
+        if (c == '_') c = '-';
+    return name == "C" || name == "POSIX" ? std::string() : name;
+}
+
+OsVersion os_version() {
+    OsVersion os;
+    struct utsname u {};
+    if (::uname(&u) != 0) return os;
+    const std::string_view system = u.sysname;
+    os.name = system == "Darwin" ? "osx" : system == "Linux" ? "linux" : "";
+    os.machine = u.machine;
+    os.version = u.release;
+    return os;
+}
+
+std::FILE* create_file(const std::filesystem::path& file) { return std::fopen(file.c_str(), "wb"); }
+
+namespace {
+
+struct StackRun {
+    const std::function<void()>* work;
+    std::exception_ptr error;
+    static void* entry(void* self) {
+        auto* run = static_cast<StackRun*>(self);
+        try {
+            (*run->work)();
+        } catch (...) {
+            run->error = std::current_exception();
+        }
+        return nullptr;
+    }
+};
+
+}  // namespace
+
+void run_with_stack(std::size_t bytes, const std::function<void()>& work) {
+    StackRun run{&work, nullptr};
+    pthread_attr_t attributes;
+    pthread_t thread;
+    if (::pthread_attr_init(&attributes) != 0) return work();
+    const bool started = ::pthread_attr_setstacksize(&attributes, bytes) == 0 && ::pthread_create(&thread, &attributes, &StackRun::entry, &run) == 0;
+    ::pthread_attr_destroy(&attributes);
+    if (!started) return work();
+    ::pthread_join(thread, nullptr);
+    if (run.error) std::rethrow_exception(run.error);
 }
 
 std::string error_message(std::int64_t code) { return std::strerror(static_cast<int>(code)); }

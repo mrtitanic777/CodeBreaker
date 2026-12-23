@@ -17,10 +17,7 @@
     "Verify.lib"
   ],
   "exports": [],
-  "migrated": {
-    "from": [
-      "src/sdk"
-    ],
+  "linked": {
     "target": "cb_sdk"
   }
 }

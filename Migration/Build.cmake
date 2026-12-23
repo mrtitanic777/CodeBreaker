@@ -185,7 +185,7 @@ set(CB_SRC_port "${CB_REPO}/Subsystems/Port/src")
 set(CB_TESTS_port "${CB_REPO}/Subsystems/Port/tests")
 set(CB_ONE_AREA_Port "port")
 set(CB_SRC_recompile "${CB_REPO}/Subsystems/Recompile/src")
-set(CB_TESTS_recompile "${CB_REPO}/Subsystems/Recompile/tests")
+set(CB_TESTS_recompile "${CB_REPO}/Subsystems/Recompile/tests" "${CB_REPO}/Subsystems/Xbox360/tests")
 set(CB_ONE_AREA_Recompile "recompile")
 set(CB_SRC_verify "${CB_REPO}/Subsystems/Verify/src")
 set(CB_TESTS_verify "${CB_REPO}/Subsystems/Verify/tests")
@@ -443,7 +443,7 @@ function(cb_unity target sources)
     # windows.h defines macros (far, near, pascal, min, LoadLibrary...) that would leak into the next file of the unit
     # (or the source says so itself: a "cb-unity: alone" comment)
     # (unicorn.h includes windows.h on Windows, so a source using the emulator's table is alone too)
-    if(rel IN_LIST CB_UNITY_ALONE OR text MATCHES "<[Ww]indows\\.h>" OR text MATCHES "unicorn_api\\.hpp|<unicorn/" OR text MATCHES "cb-unity: alone")
+    if(rel IN_LIST CB_UNITY_ALONE OR rel MATCHES "(^|/)Windows/" OR text MATCHES "<[Ww]indows\\.h>" OR text MATCHES "unicorn_api\\.hpp|<unicorn/" OR text MATCHES "cb-unity: alone")
       set_source_files_properties("${src}" PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
     else()
       string(MD5 hash "${rel}")
@@ -474,7 +474,7 @@ set_property(GLOBAL PROPERTY CB_AREAS "")
 # area's library never takes their sources; each is added below with add_subdirectory or compiled by its own rules.
 set(CB_ENGINE_DIRS
   decompile/engine exact/emu/dosexec l2/support translate/frontends/python/pyfront formats/xex
-  app/memcap third_party build/x86link build/x86cc build/owide build/replay)
+  third_party build/x86link build/x86cc build/owide build/replay)
 # The L2 hub (app/layers_test.cpp, area_of): the typed tree, its index, rewriting helpers and desugaring, and its documents, the library facade every caller writes C and C++17
 # through (native_l2), the C and C++17 back ends on the tree, the Java object model they share and the literal and tree helpers every L2 back end uses (l2_kit). It lives in translate/ but is
 # its own library, cb_l2, a layer below everything that emits into it (the decompiler included), so translate's library is not
@@ -482,6 +482,14 @@ set(CB_ENGINE_DIRS
 file(GLOB_RECURSE CB_L2_SOURCES CONFIGURE_DEPENDS "${CB_SRC_l2}/*.cpp")   # (stage 2: the hub has its own area, l2/)
 list(FILTER CB_L2_SOURCES EXCLUDE REGEX "/src/l2/support/|/testdata/")
 list(FILTER CB_L2_SOURCES EXCLUDE REGEX "_test\\.cpp$")
+# A component's operating-system code is in folders named Windows and Posix (RULES.md, rule 13): only this system's is built.
+if(WIN32)
+  set(CB_PLATFORM_FOLDER Windows)
+  set(CB_OTHER_PLATFORM Posix)
+else()
+  set(CB_PLATFORM_FOLDER Posix)
+  set(CB_OTHER_PLATFORM Windows)
+endif()
 function(cb_area dir)
   string(REGEX REPLACE "([][+.*()^$?|{}\\])" "\\\\\\1" area_root_re "${CB_ROOT}")   # the checkout path as a literal inside a regex
   list(TRANSFORM CB_SRC_${dir} APPEND "/*.cpp" OUTPUT_VARIABLE source_globs)   # (an area may span folders: formats and its drivers)
@@ -490,8 +498,10 @@ function(cb_area dir)
   file(GLOB_RECURSE tests CONFIGURE_DEPENDS ${test_globs})
   list(FILTER sources EXCLUDE REGEX "(_test|_main)\\.cpp$")
   list(FILTER sources EXCLUDE REGEX "/testdata/")   # test inputs, not the area's code
+  list(FILTER sources EXCLUDE REGEX "/src/(.*/)?${CB_OTHER_PLATFORM}/")
   list(FILTER sources EXCLUDE REGEX "/src/driver/")   # a family's driver DLL (its own CMakeLists.txt), not the area's library
   list(FILTER tests EXCLUDE REGEX "/testdata/")
+  list(FILTER tests EXCLUDE REGEX "/tests/(.*/)?${CB_OTHER_PLATFORM}/")
   foreach(engine IN LISTS CB_ENGINE_DIRS)
     list(FILTER sources EXCLUDE REGEX "/src/${engine}/")
     list(FILTER tests EXCLUDE REGEX "/src/${engine}/")
@@ -561,9 +571,9 @@ cb_area(platforms)
 # function store's tally reach it through Services.
 cb_area(coverage)
 
-# memcap <MB> <program> [args...]: runs a program in a job object with a commit limit (app/memcap; Windows). Built on request.
+# memcap <MB> <program> [args...]: runs a program in a job object with a commit limit (app/Windows/memcap_main.cpp). Built on request.
 if(WIN32)
-  add_executable(memcap EXCLUDE_FROM_ALL ${CB_REPO}/Shells/CodeBreaker.App/src/app/memcap/memcap.cpp)
+  add_executable(memcap EXCLUDE_FROM_ALL ${CB_REPO}/Shells/CodeBreaker.App/src/app/Windows/memcap_main.cpp)
   set_target_properties(memcap PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
   target_compile_options(memcap PRIVATE ${CB_FLAGS_LIB})   # (a standalone Win32 program: its own flags, narrow Win32 calls)
 endif()
@@ -622,23 +632,25 @@ if(WIN32)
   # OpenWatcom's C compilers from their own source (build/x86cc: wcc and wcc386, their globals renamed per target)
   add_subdirectory(${CB_REPO}/Subsystems/Build/src/build/x86cc "${CMAKE_BINARY_DIR}/x86cc")
 endif()
-# owide: the host side of the OpenWatcom IDE interface, the one both tools are driven through (build/owide/ide_host.cpp)
-add_library(cb_owide STATIC ${CB_REPO}/Subsystems/Build/src/build/owide/ide_host.cpp)
-cb_apply_flags(cb_owide)
-target_link_libraries(cb_owide PUBLIC cb_core)
+# owide: the host side of the OpenWatcom IDE interface, the one both tools are driven through (build/owide/Windows/ide_host.cpp; Windows only, as the tools are)
+if(WIN32)
+  add_library(cb_owide STATIC ${CB_REPO}/Subsystems/Build/src/build/owide/Windows/ide_host.cpp)
+  cb_apply_flags(cb_owide)
+  target_link_libraries(cb_owide PUBLIC cb_core)
+endif()
 # x86link: the linker as CodeBreaker calls it (build/x86link/x86link.cpp)
 add_library(cb_x86link STATIC ${CB_REPO}/Subsystems/Build/src/build/x86link/x86link.cpp)
 cb_apply_flags(cb_x86link)
-target_link_libraries(cb_x86link PRIVATE cb_owide)
+target_link_libraries(cb_x86link PRIVATE cb_core)
 if(WIN32)
-  target_link_libraries(cb_x86link PRIVATE cb_wlink)
+  target_link_libraries(cb_x86link PRIVATE cb_owide cb_wlink)
 endif()
 # x86cc: the C compilers as CodeBreaker calls them (build/x86cc/x86cc.cpp)
 add_library(cb_x86cc STATIC ${CB_REPO}/Subsystems/Build/src/build/x86cc/x86cc.cpp)
 cb_apply_flags(cb_x86cc)
-target_link_libraries(cb_x86cc PRIVATE cb_owide)
+target_link_libraries(cb_x86cc PRIVATE cb_core)
 if(WIN32)
-  target_link_libraries(cb_x86cc PRIVATE cb_wcc_i86 cb_wcc_386)
+  target_link_libraries(cb_x86cc PRIVATE cb_owide cb_wcc_i86 cb_wcc_386)
 endif()
 # (what the compilers are made of, for the keys of cached compiles: build/x86cc/identity.cmake)
 file(GLOB_RECURSE CB_X86CC_FILES CONFIGURE_DEPENDS "${CB_REPO}/Subsystems/Build/src/build/x86cc/*")
@@ -703,9 +715,10 @@ cb_area(ui)
 
 target_link_libraries(cb_verify PRIVATE ${CB_SOCKET_LIBS})
 
-# The native program the decompiler's tests start in place of decompiler.exe (decompile/fake_decompiler_main.cpp), built beside cb_tests.
-add_executable(cb_fake_decompiler ${CB_REPO}/Subsystems/Decompiler/src/fake_decompiler_main.cpp)
+# The native program the decompiler's tests start in place of decompiler.exe (Subsystems/Decompiler/tests), built beside cb_tests.
+add_executable(cb_fake_decompiler ${CB_REPO}/Subsystems/Decompiler/tests/fake_decompiler_main.cpp)
 cb_apply_flags(cb_fake_decompiler)
+target_link_libraries(cb_fake_decompiler PRIVATE cb_core)
 
 # The machine setup16's tests start in place of QEMU (verify/gate16/fake_qemu_main.cpp), built beside cb_tests.
 add_executable(cb_fake_qemu ${CB_REPO}/Subsystems/Verify/src/gate16/fake_qemu_main.cpp)
@@ -780,7 +793,6 @@ target_link_libraries(cb_jobs PUBLIC cb_core cb_knowledge)
 target_link_libraries(cb_knowledge PUBLIC cb_base cb_core)
 target_link_libraries(cb_l2 PUBLIC cb_core cb_pysupport)
 target_link_libraries(cb_naming PUBLIC cb_analyze cb_base cb_build cb_compare cb_core cb_decompile cb_formats cb_knowledge cb_platforms cb_source cb_store cb_symbols cb_toolchain)
-target_link_libraries(cb_owide PUBLIC cb_core)
 target_link_libraries(cb_platforms PUBLIC cb_base cb_core cb_formats)
 target_link_libraries(cb_port PUBLIC cb_base cb_core cb_dosexec cb_store cb_translate cb_verify)
 target_link_libraries(cb_recompile PUBLIC cb_base cb_core cb_decompile cb_decompiler cb_formats cb_platforms cb_store cb_symbols)
@@ -843,7 +855,7 @@ foreach(name CB_REPO CB_ROOT CB_PREBUILT_LIBS CB_PROGRAM_MANIFEST)   # (what its
 endforeach()
 
 # exe_gate: runs the real codebreaker.exe on the command cases of tests/exe_gate and compares goldens (tools\gate.cmd).
-add_executable(cb_exe_gate EXCLUDE_FROM_ALL ${CB_REPO}/Shells/CodeBreaker.App/src/app/exe_gate_main.cpp ${CB_REPO}/Shells/CodeBreaker.App/src/app/gate_changed.cpp)
+add_executable(cb_exe_gate EXCLUDE_FROM_ALL ${CB_REPO}/Shells/CodeBreaker.App/src/app/Windows/exe_gate_main.cpp ${CB_REPO}/Shells/CodeBreaker.App/src/app/gate_changed.cpp)
 cb_apply_flags(cb_exe_gate)
 target_link_libraries(cb_exe_gate PRIVATE cb_core)
 

@@ -1,3 +1,2 @@
-# Recompile: migrated from src/recompile; its target (cb_recompile) is made by
-# Migration/Build.cmake until it meets the rules (docs/MIGRATION.md).
+# Recompile: a library of the program; Migration/Build.cmake builds it (cb_recompile).
 cb_component()

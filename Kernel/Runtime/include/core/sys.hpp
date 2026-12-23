@@ -5,8 +5,10 @@
 #pragma once
 
 #include <cstdint>
+#include <cstdio>
 #include <ctime>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -49,6 +51,20 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
+// Standard output kept for one writer: from take_stdout() on, what anything else prints goes to stderr, and only write() reaches
+// the pipe or file that was standard output (bytes, unbuffered).
+class PrivateStdout {
+public:
+    explicit PrivateStdout(int file) : file_(file) {}
+    PrivateStdout(const PrivateStdout&) = delete;
+    PrivateStdout& operator=(const PrivateStdout&) = delete;
+    void write(std::string_view bytes) const;
+
+private:
+    int file_;
+};
+std::shared_ptr<PrivateStdout> take_stdout();
+
 struct LocalTime {
     int year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0, millisecond = 0;
 };
@@ -86,6 +102,19 @@ std::filesystem::path module_file(const void* address);
 // Text for a C interface that takes wchar_t: UTF-16 on Windows, UTF-32 elsewhere.
 std::wstring to_wide(std::string_view utf8);
 std::string from_wide(std::wstring_view wide);
+
+// The language of the user interface ("en-US"); empty if the system does not say.
+std::string ui_language();
+// The operating system: `name` is "windows", "linux", "osx" or empty; `machine` is the processor's name ("x86_64", "arm64", "x86" ...).
+struct OsVersion {
+    std::string name, version, machine;
+};
+OsVersion os_version();
+// Makes (or empties) a file for writing bytes; nullptr if it cannot be made (errno says why).
+std::FILE* create_file(const std::filesystem::path& file);
+// Runs `work` on a thread of its own with a stack of `bytes`, which are reserved and used only as needed, and waits for it; an
+// exception it throws is thrown here. When there is no thread to be had, `work` runs on the caller's stack.
+void run_with_stack(std::size_t bytes, const std::function<void()>& work);
 
 // The text of an operating-system error code, without a trailing newline (Windows: GetLastError codes; elsewhere: errno).
 std::string error_message(std::int64_t code);

@@ -1,6 +1,7 @@
 // java/decompiler/context.cpp -- see context.hpp. Ported from Fernflower (DecompilerContext, IFernflowerPreferences), Copyright 2000-2015 JetBrains
 // s.r.o., Apache License 2.0.
 #include "java/decompiler/context.hpp"
+#include "core/sys.hpp"
 
 #include <stdexcept>
 
@@ -20,11 +21,7 @@ std::map<std::string, std::string> pref::defaults() {
              {FINALLY_DEINLINE, "1"}, {IDEA_NOT_NULL_ANNOTATION, "1"}, {LAMBDA_TO_ANONYMOUS_CLASS, "0"}, {BYTECODE_SOURCE_MAPPING, "0"},
              {USE_DEBUG_LINE_NUMBERS, "0"}, {NO_COMMENT_OUTPUT, "0"}, {OVERRIDE_ANNOTATION, "0"}, {LOG_LEVEL, "INFO"}, {MAX_PROCESSING_METHOD, "0"},
              {RENAME_ENTITIES, "0"},
-#ifdef _WIN32
-             {NEW_LINE_SEPARATOR, "0"},
-#else
-             {NEW_LINE_SEPARATOR, "1"},
-#endif
+             {NEW_LINE_SEPARATOR, sys::kWindows ? "0" : "1"},
              {INDENT_STRING, "   "}, {BANNER, ""}, {UNIT_TEST_MODE, "0"}, {DUMP_ORIGINAL_LINES, "0"}})
         d.emplace(k, v);
     return d;

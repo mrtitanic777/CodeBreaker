@@ -9,6 +9,7 @@
 #include <sstream>
 
 #include "core/fs.hpp"
+#include "core/sys.hpp"
 #include "core/testing.hpp"
 #include "dotnet/decompiler/ilspycmd/command_line.hpp"
 #include "dotnet/decompiler/ilspycmd/dotnet_enum.hpp"
@@ -73,10 +74,8 @@ std::string current_directory_text() { return util::path::native_text(std::files
 std::string render(const RunResult& r) {
     std::string text = "exit=" + std::to_string(r.exit_code) + "\r\n--stdout--\r\n" + r.out + "--stderr--\r\n" + r.err;
     text = replace_all(text, input_path(), "{INPUT}");
-#ifndef _WIN32
     // (the goldens are the Windows tool's, which joins a relative path to the current directory with a backslash)
-    text = replace_all(text, current_directory_text() + "/", current_directory_text() + "\\");
-#endif
+    if constexpr (!sys::kWindows) text = replace_all(text, current_directory_text() + "/", current_directory_text() + "\\");
     return replace_all(text, current_directory_text(), "{CWD}");
 }
 

@@ -10,15 +10,11 @@
 #include <stdexcept>
 
 #include "core/fs.hpp"
+#include "core/sys.hpp"
 #include "formats/zip.hpp"
 #include "java/decompiler/classes.hpp"
 #include "java/decompiler/context.hpp"
 #include "java/decompiler/text_buffer.hpp"
-
-#ifdef _WIN32
-#include <windows.h>
-#undef ERROR   // (wingdi's, against Severity::ERROR)
-#endif
 
 namespace cb::java::decompiler {
 
@@ -267,38 +263,12 @@ DecompileResult decompile_here(const DecompileRequest& request) {
 // than ours: a big client jar overflows a program's usual 1 MB. The run gets a stack of its own, reserved (not committed) as it needs it.
 constexpr std::size_t kRunStack = std::size_t{512} << 20;
 
-#ifdef _WIN32
-struct RunOnBigStack {
-    const DecompileRequest* request;
-    DecompileResult result;
-    std::exception_ptr error;
-    static DWORD WINAPI entry(LPVOID self) {
-        auto* run = static_cast<RunOnBigStack*>(self);
-        try {
-            run->result = decompile_here(*run->request);
-        } catch (...) {
-            run->error = std::current_exception();
-        }
-        return 0;
-    }
-};
-#endif
-
 }  // namespace
 
 DecompileResult decompile(const DecompileRequest& request) {
-#ifdef _WIN32
-    RunOnBigStack run{&request, {}, nullptr};
-    HANDLE thread = CreateThread(nullptr, kRunStack, &RunOnBigStack::entry, &run, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
-    if (thread == nullptr) return decompile_here(request);   // (no thread to be had: the caller's stack)
-    WaitForSingleObject(thread, INFINITE);
-    CloseHandle(thread);
-    if (run.error) std::rethrow_exception(run.error);
-    return std::move(run.result);
-#else
-    (void)kRunStack;
-    return decompile_here(request);
-#endif
+    DecompileResult result;
+    sys::run_with_stack(kRunStack, [&] { result = decompile_here(request); });
+    return result;
 }
 
 int save_into_folder(const DecompileResult& result, const std::filesystem::path& folder) {

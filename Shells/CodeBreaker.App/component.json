@@ -37,11 +37,7 @@
     "Xna.lib"
   ],
   "exports": [],
-  "migrated": {
-    "from": [
-      "src/app",
-      "src/ui"
-    ],
+  "linked": {
     "target": "cb_app"
   }
 }

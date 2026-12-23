@@ -1,3 +1,2 @@
-# CodeBreaker.Sdk: migrated from src/sdk; its target (cb_sdk) is made by
-# Migration/Build.cmake until it meets the rules (docs/MIGRATION.md).
+# CodeBreaker.Sdk: a library of the program; Migration/Build.cmake builds it (cb_sdk).
 cb_component()

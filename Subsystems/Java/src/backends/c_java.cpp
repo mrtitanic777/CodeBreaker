@@ -11,6 +11,7 @@
 #include "core/fs.hpp"
 #include "core/parallel.hpp"
 #include "core/process.hpp"
+#include "core/sys.hpp"
 #include "core/text.hpp"
 #include "base/java_data.hpp"
 #include "java/backends/c_java_internal.hpp"
@@ -130,9 +131,7 @@ Built build(Arena& arena, std::span<ir::Node* const> units, const stdfs::path& o
     process::ProcessSpec link;
     link.argv.push_back(compiler);
     for (const std::string& arg : {"@" + fs::to_text(response), std::string("-o"), fs::to_text(exe)}) link.argv.push_back(arg);
-#ifndef _WIN32
-    link.argv.emplace_back("-lm");   // (the runtime's floor, ceil, sqrt and log: libm is its own library there)
-#endif
+    if constexpr (!sys::kWindows) link.argv.emplace_back("-lm");   // (the runtime's floor, ceil, sqrt and log: libm is its own library there)
     link.err = process::Capture::Merge;
     link.timeout = options.timeout;
     process::ProcessResult linked;

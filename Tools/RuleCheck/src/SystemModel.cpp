@@ -75,16 +75,24 @@ bool ReadExports(const JsonValue& json, std::vector<ExportEntry>& out) {
     return true;
 }
 
-// Reads "migrated": {"from": ["src/formats", ...]}. Returns false when it is there but is not that.
-bool ReadMigrated(const JsonValue& json, ComponentManifest& manifest) {
-    const JsonValue* value = json.Find("migrated");
+// Reads linked's "apart": [{"folder": "src/build/x86cc", "why": "..."}, ...]. False when it is there but is not that.
+bool ReadApart(const JsonValue& linked, const fs::path& folder, ComponentManifest& manifest) {
+    const JsonValue* value = linked.Find("apart");
     if (value == nullptr) {
         return true;
     }
-    if (!value->IsObject() || !ReadStringArray(*value, "from", manifest.migratedFrom, true)) {
+    if (!value->IsArray()) {
         return false;
     }
-    manifest.migrated = true;
+    for (const JsonValue& item : value->Elements()) {
+        std::string path;
+        std::string why;
+        if (!item.IsObject() || !ReadStringMember(item, "folder", path) || !ReadStringMember(item, "why", why) || why.empty() ||
+            (path != "src" && path.rfind("src/", 0) != 0) || !fs::is_directory(folder / path)) {
+            return false;
+        }
+        manifest.apart.push_back(path);
+    }
     return true;
 }
 
@@ -102,14 +110,18 @@ void LoadManifest(ComponentModel& component, const fs::path& folder, Report& rep
         return;
     }
     ComponentManifest& manifest = component.manifest;
-    if (!ReadMigrated(*json, manifest)) {
-        report.Add(2, manifestPath, 0, "'migrated' must be an object with 'from', an array of the old folders");
+    if (json->Find("migrated") != nullptr) {
+        report.Add(2, manifestPath, 0, "'migrated' is no longer a kind of component: make it 'linked' (RULES.md, Linked components)");
         return;
     }
     const JsonValue* linked = json->Find("linked");
     std::string target;
-    if (linked != nullptr && (manifest.migrated || !linked->IsObject() || !ReadStringMember(*linked, "target", target))) {
-        report.Add(2, manifestPath, 0, "'linked' must be an object with 'target', and not beside 'migrated'");
+    if (linked != nullptr && (!linked->IsObject() || !ReadStringMember(*linked, "target", target))) {
+        report.Add(2, manifestPath, 0, "'linked' must be an object with 'target'");
+        return;
+    }
+    if (linked != nullptr && !ReadApart(*linked, folder, manifest)) {
+        report.Add(2, manifestPath, 0, "'apart' must be an array of {folder, why}: a folder under src/ and the reason");
         return;
     }
     manifest.linked = linked != nullptr;
@@ -143,14 +155,11 @@ void ScanSources(ComponentModel& component, const fs::path& folder) {
                 continue;
             }
             std::string relative = RelativeText(entry.path(), folder);
-            if (!component.manifest.IsInternal()) {
+            if (!component.manifest.linked) {
                 component.sources.push_back(ScanSource(std::move(relative), text));
                 continue;
             }
             component.sources.push_back(ScanIncludes(std::move(relative), text));
-            if (component.manifest.migrated) {
-                component.sources.back().lines = {};
-            }
         }
     }
     std::sort(component.sources.begin(), component.sources.end(),
@@ -213,6 +222,21 @@ bool InternalKindAllowed(const std::string& kind, const std::string& layer) {
     return kind == "lib" || kind == KindOfLayer(layer);
 }
 
+std::string ComponentModel::ApartFolderOf(const std::string& relativePath) const {
+    for (const std::string& folder : manifest.apart) {
+        if (relativePath.rfind(folder + "/", 0) == 0) {
+            return folder;
+        }
+    }
+    return {};
+}
+
+bool ComponentModel::IsWhollyApart() const {
+    return !manifest.apart.empty() && std::all_of(sources.begin(), sources.end(), [this](const ScannedSource& source) {
+        return source.IsTest() || !ApartFolderOf(source.relativePath).empty();
+    });
+}
+
 std::string KindOfLayer(const std::string& layer) {
     if (layer == "sdk") return "lib";
     if (layer == "shell") return "exe";
@@ -232,7 +256,7 @@ bool ReadTextFile(const fs::path& path, std::string& text) {
     return static_cast<bool>(file);
 }
 
-SystemModel LoadSystem(const fs::path& root, Report& report, bool migratedAsLinked) {
+SystemModel LoadSystem(const fs::path& root, Report& report) {
     SystemModel model;
     model.root = root;
     for (const std::string& group : GroupNames()) {
@@ -241,10 +265,6 @@ SystemModel LoadSystem(const fs::path& root, Report& report, bool migratedAsLink
             component.manifest.group = group;
             component.manifest.folder = RelativeText(folder, root);
             LoadManifest(component, folder, report);
-            if (migratedAsLinked && component.manifest.migrated) {
-                component.manifest.migrated = false;
-                component.manifest.linked = true;
-            }
             model.components.push_back(std::move(component));
         }
     }

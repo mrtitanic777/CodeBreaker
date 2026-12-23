@@ -21,10 +21,7 @@
     "Toolchain.lib"
   ],
   "exports": [],
-  "migrated": {
-    "from": [
-      "src/decompile"
-    ],
+  "linked": {
     "target": "cb_decompile"
   }
 }

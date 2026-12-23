@@ -76,10 +76,9 @@ using cb::text::is_word;
 // own, or run where the libraries are not) -- or that write programs which read it. Anything else goes through core/env.hpp.
 const std::map<std::string, std::string>& env_test_own_readers() {
     static const std::map<std::string, std::string> files = {
-        {"app/allocator_main.cpp", "the allocator test program: no libraries"},
-        {"app/exe_gate_main.cpp", "the exe gate: dependency-free so it can test the built program"},
-        {"app/memcap/memcap.cpp", "the memory-cap helper program: no libraries"},
-        {"decompile/fake_decompiler_main.cpp", "a stand-in decompiler program: no libraries"},
+        {"app/Windows/allocator_main.cpp", "the allocator test program: no libraries"},
+        {"app/Windows/exe_gate_main.cpp", "the exe gate: dependency-free so it can test the built program"},
+        {"app/Windows/memcap_main.cpp", "the memory-cap helper program: no libraries"},
         {"decompile/engine/decompiler.cc", "the decompiler engine's own program"},
         {"decompile/engine/pcode_emulator.cc", "the decompiler engine's own program"},
         {"decompile/engine/sleigh_asmcheck.cc", "the decompiler engine's own program"},

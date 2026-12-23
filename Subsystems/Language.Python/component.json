@@ -11,11 +11,7 @@
     "Runtime.lib"
   ],
   "exports": [],
-  "migrated": {
-    "from": [
-      "src/translate"
-    ],
-    "target": "cb_translate",
-    "split_from": "Subsystems/Language"
+  "linked": {
+    "target": "cb_translate"
   }
 }

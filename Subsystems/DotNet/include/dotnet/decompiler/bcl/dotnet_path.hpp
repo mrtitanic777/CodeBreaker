@@ -15,13 +15,11 @@
 #include <string>
 #include <string_view>
 
+#include "core/sys.hpp"
+
 namespace cb::dotnet::decompiler::util::path {
 
-#ifdef _WIN32
-inline constexpr char kDirectorySeparatorChar = '\\';
-#else
-inline constexpr char kDirectorySeparatorChar = '/';
-#endif
+inline constexpr char kDirectorySeparatorChar = sys::kWindows ? '\\' : '/';
 inline constexpr char kAltDirectorySeparatorChar = '/';
 
 bool is_directory_separator(char c);

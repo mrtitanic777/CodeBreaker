@@ -6,7 +6,9 @@
 
 #include <mutex>
 
-#include "build/owide/ide_host.hpp"
+#ifdef _WIN32
+#include "build/owide/Windows/ide_host.hpp"
+#endif
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/process.hpp"

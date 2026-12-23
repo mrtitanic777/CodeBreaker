@@ -4,13 +4,12 @@
 
 Building programs again from source: the assemblers, the x86 compiler and linker, and disc and boot images.
 
-Migrated from CodeBreaker's `src/build` as it was (docs/MIGRATION.md, stage 1): the code is the old code, in its old
-folders under `src/`, built by `Migration/Build.cmake` as the static library `cb_build`. It leaves the
-migrated state when it meets every rule of RULES.md (its own binary, a C ABI at its edges, the naming rules).
+A library linked into the program (RULES.md, "Linked components"), built by `Migration/Build.cmake` as `cb_build`.
+The compilers and the linker in `src/build/x86cc` and `src/build/x86link` are OpenWatcom's source, kept apart as it came.
 
 ## Exports
 
-None yet: other components use its C++ headers directly while it is migrated.
+Its C++ headers, under `include/`.
 
 ## Dependencies
 

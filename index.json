@@ -139,8 +139,8 @@
       "exports": [],
       "linked": true,
       "files": 107,
-      "lines": 16510,
-      "publicHeaderLines": 4163,
+      "lines": 16676,
+      "publicHeaderLines": 4192,
       "largestFile": "src/regex.cpp",
       "largestFileLines": 1136
     },
@@ -553,12 +553,12 @@
           "ordinal": 1
         }
       ],
-      "migrated": {
-        "from": [
-          "src/formats"
-        ]
-      },
-      "files": 23
+      "linked": true,
+      "files": 24,
+      "lines": 5177,
+      "publicHeaderLines": 724,
+      "largestFile": "src/media.cpp",
+      "largestFileLines": 965
     },
     {
       "binary": "Formats.Platforms.lib",
@@ -645,12 +645,12 @@
           "ordinal": 1
         }
       ],
-      "migrated": {
-        "from": [
-          "src/formats"
-        ]
-      },
-      "files": 63
+      "linked": true,
+      "files": 63,
+      "lines": 16078,
+      "publicHeaderLines": 2347,
+      "largestFile": "src/upx.cpp",
+      "largestFileLines": 904
     },
     {
       "binary": "Formats.Xbox.dll",
@@ -687,12 +687,12 @@
           "ordinal": 1
         }
       ],
-      "migrated": {
-        "from": [
-          "src/formats"
-        ]
-      },
-      "files": 242
+      "linked": true,
+      "files": 243,
+      "lines": 37114,
+      "publicHeaderLines": 7223,
+      "largestFile": "src/formats/xex/src/compress/lzx_encode.cpp",
+      "largestFileLines": 1701
     },
     {
       "binary": "Analysis.lib",
@@ -750,12 +750,12 @@
         "CodeBreaker.App.lib"
       ],
       "exports": [],
-      "migrated": {
-        "from": [
-          "src/build"
-        ]
-      },
-      "files": 1348
+      "linked": true,
+      "files": 1348,
+      "lines": 308188,
+      "publicHeaderLines": 2383,
+      "largestFile": "src/build/x86cc/front/scan/sjis2unc.h",
+      "largestFileLines": 7264
     },
     {
       "binary": "Compare.lib",
@@ -824,12 +824,12 @@
         "Scripts.exe"
       ],
       "exports": [],
-      "migrated": {
-        "from": [
-          "src/decompile"
-        ]
-      },
-      "files": 115
+      "linked": true,
+      "files": 115,
+      "lines": 96946,
+      "publicHeaderLines": 3589,
+      "largestFile": "src/decompile/engine/capstone_a64_tables.inc",
+      "largestFileLines": 26772
     },
     {
       "binary": "Decompiler.Arm.lib",
@@ -946,12 +946,12 @@
         "Xna.lib"
       ],
       "exports": [],
-      "migrated": {
-        "from": [
-          "src/dotnet"
-        ]
-      },
-      "files": 885
+      "linked": true,
+      "files": 888,
+      "lines": 190426,
+      "publicHeaderLines": 63889,
+      "largestFile": "include/dotnet/decompiler/bcl/culture_compare_golden.inc",
+      "largestFileLines": 9884
     },
     {
       "binary": "Emulator.lib",
@@ -1082,12 +1082,12 @@
         "CodeBreaker.App.lib"
       ],
       "exports": [],
-      "migrated": {
-        "from": [
-          "src/java"
-        ]
-      },
-      "files": 771
+      "linked": true,
+      "files": 771,
+      "lines": 101013,
+      "publicHeaderLines": 17194,
+      "largestFile": "src/decompiler/lower_l2.cpp",
+      "largestFileLines": 1568
     },
     {
       "binary": "Language.lib",
@@ -1245,12 +1245,12 @@
         "CodeBreaker.App.lib"
       ],
       "exports": [],
-      "migrated": {
-        "from": [
-          "src/translate"
-        ]
-      },
-      "files": 63
+      "linked": true,
+      "files": 66,
+      "lines": 18983,
+      "publicHeaderLines": 2151,
+      "largestFile": "src/translate/frontends/python/pyfront/src/parser.cpp",
+      "largestFileLines": 1979
     },
     {
       "binary": "Language.Rust.lib",
@@ -1318,12 +1318,12 @@
         "CodeBreaker.App.lib"
       ],
       "exports": [],
-      "migrated": {
-        "from": [
-          "src/recompile"
-        ]
-      },
-      "files": 63
+      "linked": true,
+      "files": 62,
+      "lines": 18079,
+      "publicHeaderLines": 4697,
+      "largestFile": "src/pcode_emit.cpp",
+      "largestFileLines": 1783
     },
     {
       "binary": "Source.lib",
@@ -1584,12 +1584,12 @@
       "dependencies": [],
       "usedBy": [],
       "exports": [],
-      "migrated": {
-        "from": [
-          "src/xbox360"
-        ]
-      },
-      "files": 269
+      "linked": true,
+      "files": 270,
+      "lines": 103831,
+      "publicHeaderLines": 0,
+      "largestFile": "src/xbox360/runtime/system/xui/xui/system_ui.cpp",
+      "largestFileLines": 6594
     },
     {
       "binary": "Xna.lib",
@@ -1681,12 +1681,12 @@
         "CodeBreaker.exe"
       ],
       "exports": [],
-      "migrated": {
-        "from": [
-          "src/sdk"
-        ]
-      },
-      "files": 29
+      "linked": true,
+      "files": 29,
+      "lines": 5845,
+      "publicHeaderLines": 2298,
+      "largestFile": "include/cb/cb.hpp",
+      "largestFileLines": 574
     },
     {
       "binary": "CodeBreaker.exe",
@@ -1751,13 +1751,12 @@
         "CodeBreaker.exe"
       ],
       "exports": [],
-      "migrated": {
-        "from": [
-          "src/app",
-          "src/ui"
-        ]
-      },
-      "files": 193
+      "linked": true,
+      "files": 196,
+      "lines": 43351,
+      "publicHeaderLines": 5310,
+      "largestFile": "src/app/Windows/window_render_win.cpp",
+      "largestFileLines": 2617
     },
     {
       "binary": "RuleCheck.exe",
@@ -1772,9 +1771,9 @@
       "lines": 2961,
       "publicHeaderLines": 0,
       "largestFile": "tests/RuleCheckTest.cpp",
-      "largestFileLines": 407,
-      "longestFunction": "CheckIncludes",
-      "longestFunctionLines": 48
+      "largestFileLines": 365,
+      "longestFunction": "TestLinkedComponents",
+      "longestFunctionLines": 52
     },
     {
       "binary": "Scripts.exe",
@@ -1787,18 +1786,17 @@
       ],
       "usedBy": [],
       "exports": [],
-      "migrated": {
-        "from": [
-          "tools"
-        ]
-      },
-      "files": 4
+      "linked": true,
+      "files": 4,
+      "lines": 609,
+      "publicHeaderLines": 0,
+      "largestFile": "src/speed/x86prof.cpp",
+      "largestFileLines": 274
     }
   ],
   "totals": {
     "components": 51,
-    "lines": 641665,
-    "exports": 51,
-    "migratedComponents": 13
+    "lines": 1587471,
+    "exports": 51
   }
 }

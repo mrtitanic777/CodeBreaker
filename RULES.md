@@ -6,8 +6,8 @@ subsystems, an SDK library and shells. The first repository's `src/` held 6,949 
 from becoming that again. Every rule is checked by a tool; `Tools/RuleCheck/` checks them on every build,
 and a build with a violation fails.
 
-Code moved in from the old `src/` is exempt from some rules until it is brought under them: see
-"Migrated components" at the end.
+The parts of the program itself, which came from the old `src/`, are libraries that meet through C++ headers: which rules they
+keep is in "Linked components" at the end.
 
 Each rule below gives the rule, why, and how it is checked. "RuleCheck" means the checker; the rule numbers are
 the ones it prints.
@@ -49,7 +49,7 @@ piles up; `src/core` and `src/base` became that.
 **Checked by RuleCheck (rule 1):** every folder in a group holds a `component.json` whose `name` is the folder's
 name; its `CMakeLists.txt` calls `cb_component()` exactly once and declares no other library or executable; the
 group allows the component's layer; no folder anywhere in the repository has a catch-all name (except inside `config/`, `tests/`, `samples/` and
-`Migration/`, which are data and script, and inside a migrated component's `src/`, see the end).
+`Migration/`, which are data and script, and a linked component's apart folders, see the end).
 
 ## 2. Every component has the same shape
 
@@ -186,12 +186,13 @@ dead or untested); one role per component is enforced by rule 1 and review.
 - Output goes to `build/<compiler>/`, never into the source folders.
 - Two configurations: `Release`, and `Checked` (optimized, with assertions and `CB_CHECKED=1`).
 - Builds with MSVC and with clang and GCC.
-- Platform-specific code lives only in `Platform`.
+- Platform-specific code lives only in `Platform`. A linked component may keep what only it needs (a serial port, reading
+  another process's memory) in folders named `Windows` and `Posix`; the build takes one side.
 
 **Why:** a component that builds alone can be worked on alone; one platform layer means porting touches one place.
 
 **Checked by RuleCheck (rule 13):** operating-system headers (`windows.h`, `unistd.h`, `dlfcn.h`, `pthread.h`,
-`sys/...`) and `_WIN32` / `__linux__` / `__APPLE__` tests appear only in the `platform` layer. The build itself
+`sys/...`) and `_WIN32` / `__linux__` / `__APPLE__` tests appear only in the `platform` layer and those folders. The build itself
 checks the rest: `Build.cmd` builds each compiler and configuration.
 
 ## Linked components
@@ -217,25 +218,17 @@ folders. Such a part is a static library whose interface is its C++ headers, mar
 **Why:** a C interface is worth its cost where something is loaded, replaced or called from another language. Between two parts of
 one program it would mean writing two million lines of working code again, for slower calls.
 
-## Migrated components
+### Folders kept apart
 
-The old CodeBreaker `src/` (about 2 million lines) is reused, not rewritten. Each old `src/<folder>` became one or more
-components (`Migration/Map.json`). One that does not yet meet the rules for linked components has `migrated` in the place of
-`linked`:
+A linked component may hold a folder that is not written, or not built, as part of the program: a compiler taken from another project, or
+the library that converted games are built with. It says so, with the reason:
 
 ```json
-"migrated": { "from": ["src/formats"], "target": "cb_formats" }
+"linked": { "target": "cb_build", "apart": [ { "folder": "src/build/x86cc", "why": "OpenWatcom's source, kept close to its origin ..." } ] }
 ```
 
-**What the mark relaxes**, beyond what a linked component is not asked:
+Inside it, rule 13 is not asked, folders keep their names, and `../` may be used as long as it stays inside the folder. A component
+that is nothing but such folders needs no `include/` and no `tests/` of its own. Use it only for code whose shape is decided elsewhere:
+our own code that needs the operating system goes to `Platform`, `Runtime`, or a `Windows`/`Posix` folder.
 
-- Rule 1 and 2: `include/` and `tests/` may be missing, and folders inside its `src/` may have the old names (`common`, `shared`).
-- Rule 3: a cycle that passes through a migrated component is not an error (it is the migrated one's to break), and it may include another part's private files and use `../`. Its
-  dependencies must still be declared, and never point to a higher layer.
-- Rules 10 and 13 are skipped. The index counts its files, not its lines.
-
-**The mark is the list of what is left to do.** A component's `migrated` becomes `linked` in the change that makes it meet the
-rules. `RuleCheck --remaining` lists what each still has to do (it exits with 1 while anything is left); when none is left the mark and this section go.
-
-**Checked by RuleCheck:** both marks are read from `component.json` (`migrated` must be an object whose `from` is an array of the
-old folders, `linked` an object with `target`, and never both); the relaxations above are the only ones.
+**Checked by RuleCheck:** `linked` must be an object with `target`, and each `apart` folder must exist under `src/` and give its reason.

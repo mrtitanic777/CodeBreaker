@@ -1,3 +1,2 @@
-# Java: migrated from src/java; its target (cb_java) is made by
-# Migration/Build.cmake until it meets the rules (docs/MIGRATION.md).
+# Java: a library of the program; Migration/Build.cmake builds it (cb_java).
 cb_component()

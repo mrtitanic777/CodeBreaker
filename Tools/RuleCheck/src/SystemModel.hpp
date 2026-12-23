@@ -33,16 +33,12 @@ struct ComponentManifest {
     std::vector<std::string> dependencies;  // binary names: Platform.dll
     std::vector<ExportEntry> exports;
     std::vector<std::string> thirdParty;
-    // Set when component.json has a "migrated" object: old CodeBreaker code moved in as it was (RULES.md,
-    // "Migrated components"). `migratedFrom` is the list of old src/ folders the component holds.
-    bool migrated = false;
-    std::vector<std::string> migratedFrom;
     // Set when component.json has a "linked" object: a library linked into the program, whose interface is its C++
     // headers (RULES.md, "Linked components"). It is held to every rule but those of a binary's C interface.
     bool linked = false;
-
-    // Part of the program, not a binary of its own with a C interface: migrated or linked.
-    bool IsInternal() const { return migrated || linked; }
+    // Its "apart" folders, from the component: code kept as its origin or its use has it (an engine taken from another
+    // project, a library built into the programs CodeBreaker makes). Not held to rule 13; "../" stays inside the folder.
+    std::vector<std::string> apart;
 
     // The file the component builds: Core.dll, CodeBreaker.lib, CodeBreaker.exe; a tool builds <name>.exe.
     std::string BinaryName() const;
@@ -51,9 +47,14 @@ struct ComponentManifest {
 struct ComponentModel {
     ComponentManifest manifest;
     bool manifestValid = false;
-    // Every source under include/, src/ and tests/. Of an internal component's only the lines and #includes are read
-    // (no rule asks for its functions or types), and of a migrated one's only the #includes are kept.
+    // Every source under include/, src/ and tests/. Of a linked component's only the lines and #includes are read
+    // (no rule asks for its functions or types).
     std::vector<ScannedSource> sources;
+
+    // The apart folder that holds a file (its path in the component), or empty.
+    std::string ApartFolderOf(const std::string& relativePath) const;
+    // True when every source under src/ is in an apart folder.
+    bool IsWhollyApart() const;
 };
 
 struct SystemModel {
@@ -78,8 +79,7 @@ bool InternalKindAllowed(const std::string& kind, const std::string& layer);
 std::string KindOfLayer(const std::string& layer);
 
 // Loads the repository from `root`; problems reading a component.json are reported as rule 2 violations.
-// With `migratedAsLinked`, a migrated component is loaded as a linked one, to see what it still has to do.
-SystemModel LoadSystem(const std::filesystem::path& root, Report& report, bool migratedAsLinked = false);
+SystemModel LoadSystem(const std::filesystem::path& root, Report& report);
 
 // Reads a whole file; returns false when it cannot be read.
 bool ReadTextFile(const std::filesystem::path& path, std::string& text);

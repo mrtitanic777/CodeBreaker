@@ -9,6 +9,7 @@
 #include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
+#include "core/sys.hpp"
 #include "dotnet/decompiler/metadata/metadata_extensions.hpp"
 #include "dotnet/decompiler/srm_extensions.hpp"
 #include "dotnet/decompiler/typesystem/known_attributes.hpp"
@@ -486,13 +487,8 @@ std::optional<fs::path> DotNetCorePathFinder::try_resolve_dot_net_core_shared(co
 std::optional<fs::path> DotNetCorePathFinder::find_dot_net_exe_directory() {
     const std::optional<std::string> path = cb::env::get("PATH");
     if (!path) return std::nullopt;
-#ifdef _WIN32
-    constexpr char kSeparator = ';';
-    const char* exe_name = "dotnet.exe";
-#else
-    constexpr char kSeparator = ':';
-    const char* exe_name = "dotnet";
-#endif
+    constexpr char kSeparator = sys::kWindows ? ';' : ':';
+    const char* exe_name = sys::kWindows ? "dotnet.exe" : "dotnet";
     for (const std::string_view item : split_text(*path, kSeparator)) {
         if (item.empty()) continue;
         const fs::path file_name = fs::u8path(std::string(item)) / exe_name;
@@ -596,9 +592,7 @@ std::optional<fs::path> UniversalAssemblyResolver::find_assembly_file_core(const
 }
 
 std::optional<fs::path> UniversalAssemblyResolver::find_windows_metadata_file(const IAssemblyReference& name) const {
-#ifndef _WIN32
-    return std::nullopt;   // (only on Windows)
-#else
+    if constexpr (!sys::kWindows) return std::nullopt;   // (only on Windows)
     const auto in_system_directory = [&]() -> std::optional<fs::path> {
         const std::optional<fs::path> windir = env_path("WINDIR");
         if (!windir) return std::nullopt;
@@ -619,7 +613,6 @@ std::optional<fs::path> UniversalAssemblyResolver::find_windows_metadata_file(co
     const fs::path file = base_path / fs::u8path(name.name() + ".winmd");
     if (!file_exists(file)) return in_system_directory();
     return file;
-#endif
 }
 
 std::optional<fs::path> UniversalAssemblyResolver::resolve_silverlight(const IAssemblyReference& name, const AssemblyVersion& version) const {

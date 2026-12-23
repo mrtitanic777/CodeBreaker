@@ -81,7 +81,7 @@ CB_TEST("app.gate_changed.an_area_runs_the_cases_whose_commands_reach_it_and_the
 
 CB_TEST("app.gate_changed.the_foundations_and_the_unknown_run_everything", [] {
     for (const char* path : {"Kernel/Runtime/src/fs.cpp", "Kernel/Core.Base/src/cache.cpp", "CMakeLists.txt", "Migration/Build.cmake", "Tools/Scripts/src/gate.cmd", "Kernel/Platform/src/File.cpp",
-                             "Shells/CodeBreaker.App/src/app/exe_gate_main.cpp", "Shells/CodeBreaker.App/src/app/commands_catalog.inc", "Shells/CodeBreaker.App/src/app/native_commands.cpp",
+                             "Shells/CodeBreaker.App/src/app/Windows/exe_gate_main.cpp", "Shells/CodeBreaker.App/src/app/commands_catalog.inc", "Shells/CodeBreaker.App/src/app/native_commands.cpp",
                              "Drivers/Formats/tests/testdata/lz32.dll", "tests/exe_gate/in/x.txt", "tests/fixtures/y", "data/mystery/z.json", "ThirdParty/Bundled/bin/a.dll",
                              "native/nasm/whatever.c", "case-vars"}) {
         const Selection s = select({path});

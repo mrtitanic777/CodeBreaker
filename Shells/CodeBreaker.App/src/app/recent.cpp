@@ -10,6 +10,7 @@
 
 #include "core/fs.hpp"
 #include "core/json.hpp"
+#include "core/sys.hpp"
 
 namespace cb::app::recent {
 
@@ -93,12 +94,9 @@ std::int64_t now_seconds() {
 
 int utc_offset_seconds(std::int64_t at) {
     const std::time_t t = static_cast<std::time_t>(at);
-    std::tm local{};
-#ifdef _WIN32
-    if (localtime_s(&local, &t) != 0) return 0;
-#else
-    if (localtime_r(&t, &local) == nullptr) return 0;
-#endif
+    const std::optional<std::tm> read = sys::try_local_tm(t);
+    if (!read) return 0;
+    const std::tm& local = *read;
     // the local clock's reading as if it were UTC, less the real time: the offset
     std::int64_t y = local.tm_year + 1900, m = local.tm_mon + 1;
     // days from civil

@@ -11,6 +11,7 @@
 #include "app/settings_edit.hpp"
 #include "app/tools_run.hpp"
 #include "core/fs.hpp"
+#include "core/sys.hpp"
 #include "core/testing.hpp"
 
 namespace cb::app::tools {
@@ -201,8 +202,8 @@ CB_TEST("app.tools.a_percentage_at_the_start_of_a_line_is_the_progress", [] {
     CB_CHECK_EQ(percent_of_line(""), -1);
 });
 
-#ifdef _WIN32
 CB_TEST("app.tools.a_run_streams_the_output_reports_percentages_and_ends_with_the_exit_code", [] {
+    if constexpr (!sys::kWindows) throw testing::Skipped("runs cmd.exe");
     Run run({"/c", "echo  40%  half&& echo done"}, "cmd");
     RunState s = run.state();
     for (int i = 0; i < 200 && s.running; ++i) {
@@ -217,6 +218,7 @@ CB_TEST("app.tools.a_run_streams_the_output_reports_percentages_and_ends_with_th
 });
 
 CB_TEST("app.tools.stop_ends_the_child_it_started", [] {
+    if constexpr (!sys::kWindows) throw testing::Skipped("runs cmd.exe");
     Run run({"/c", "ping -n 30 127.0.0.1 >nul"}, "cmd");
     CB_CHECK(run.state().running);
     run.stop();
@@ -233,7 +235,6 @@ CB_TEST("app.tools.a_program_that_cannot_start_says_why", [] {
     const RunState s = run.state();
     CB_CHECK(!s.running && !s.failure.empty() && s.exit_code != 0);
 });
-#endif
 
 CB_TEST("app.tools.advanced_shows_each_tool_by_its_state_and_attaches_what_a_person_picks", [] {
     fs::ScopedTempDir dir{"cb_settings_tools"};

@@ -4,13 +4,11 @@
 
 CodeBreaker.exe's commands, the window, the MCP and HTTP servers: the library `Shells/CodeBreaker` makes the program of.
 
-Migrated from CodeBreaker's `src/app`, `src/ui` as it was (docs/MIGRATION.md, stage 1): the code is the old code, in its old
-folders under `src/`, built by `Migration/Build.cmake` as the static library `cb_app`. It leaves the
-migrated state when it meets the rules of RULES.md for linked components.
+A library linked into the program (RULES.md, "Linked components"), built by `Migration/Build.cmake` as `cb_app`.
 
 ## Exports
 
-None yet: other components use its C++ headers directly while it is migrated.
+Its C++ headers, under `include/`.
 
 ## Dependencies
 

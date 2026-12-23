@@ -7,18 +7,14 @@ namespace cb::dotnet::decompiler::util::path {
 namespace {
 
 bool is_sep(char c) {
-#ifdef _WIN32
-    return c == '\\' || c == '/';
-#else
-    return c == '/';
-#endif
+    return c == '/' || (sys::kWindows && c == '\\');
 }
 
 bool is_ascii_letter(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
 
 // PathInternal.GetRootLength (Windows): "C:", "C:\", "\", "\\server\share", "\\?\C:\".
 std::size_t root_length(std::string_view path) {
-#ifdef _WIN32
+    if constexpr (!sys::kWindows) return !path.empty() && path[0] == '/' ? 1 : 0;
     const std::size_t n = path.size();
     std::size_t i = 0;
     const bool device = n >= 4 && is_sep(path[0]) && is_sep(path[1]) && (path[2] == '.' || path[2] == '?') && is_sep(path[3]);
@@ -59,14 +55,11 @@ std::size_t root_length(std::string_view path) {
         return i;
     }
     return 0;
-#else
-    return !path.empty() && path[0] == '/' ? 1 : 0;
-#endif
 }
 
 // PathInternal.NormalizeDirectorySeparators: '/' becomes '\' (Windows) and repeated separators one, except the two that start a UNC path.
 std::string normalize_separators(std::string_view path) {
-#ifdef _WIN32
+    if constexpr (!sys::kWindows) return std::string(path);
     std::string result;
     result.reserve(path.size());
     bool previous_sep = false;
@@ -82,9 +75,6 @@ std::string normalize_separators(std::string_view path) {
         }
     }
     return result;
-#else
-    return std::string(path);
-#endif
 }
 
 }  // namespace
@@ -92,11 +82,7 @@ std::string normalize_separators(std::string_view path) {
 bool is_directory_separator(char c) { return is_sep(c); }
 
 bool is_path_rooted(std::string_view path) {
-#ifdef _WIN32
-    return (path.size() >= 1 && is_sep(path[0])) || (path.size() >= 2 && path[1] == ':');
-#else
-    return !path.empty() && path[0] == '/';
-#endif
+    return (path.size() >= 1 && is_sep(path[0])) || (sys::kWindows && path.size() >= 2 && path[1] == ':');
 }
 
 std::string combine(std::string_view path1, std::string_view path2) {
@@ -166,10 +152,8 @@ std::string change_extension(std::string_view path, std::optional<std::string_vi
 
 std::string native_text(const std::filesystem::path& path) {
     std::string text = cb::fs::to_text(path);
-#ifdef _WIN32
     for (char& c : text)
         if (c == '/') c = kDirectorySeparatorChar;
-#endif
     return text;
 }
 

@@ -8,10 +8,13 @@
     "Decompiler.lib"
   ],
   "exports": [],
-  "migrated": {
-    "from": [
-      "tools"
-    ],
-    "target": ""
+  "linked": {
+    "target": "",
+    "apart": [
+      {
+        "folder": "src",
+        "why": "Scripts and profilers for developing CodeBreaker, started by hand: no part of its program."
+      }
+    ]
   }
 }

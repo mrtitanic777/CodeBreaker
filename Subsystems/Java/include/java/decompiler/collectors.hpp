@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "java/decompiler/context.hpp"
+#include "core/sys.hpp"
 #include "java/decompiler/java_util.hpp"
 #include "java/decompiler/keyed_list.hpp"
 #include "java/decompiler/text_buffer.hpp"
@@ -118,12 +119,7 @@ private:
 // The original's util.InterpreterUtil comparisons (null-aware equality) and its unique member key.
 class InterpreterUtil {
 public:
-    static constexpr bool IS_WINDOWS =
-#ifdef _WIN32
-        true;
-#else
-        false;
-#endif
+    static constexpr bool IS_WINDOWS = sys::kWindows;
     // "name descriptor" (keyed_list.hpp's unique_key).
     static std::string make_unique_key(const std::string& name, const std::string& descriptor) { return unique_key(name, descriptor); }
     // The same members, any order (the original's equalSets: sizes equal and no member of one missing from the other).

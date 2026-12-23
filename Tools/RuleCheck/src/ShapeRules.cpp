@@ -40,11 +40,13 @@ bool IsDataRootFolder(const std::string& name) {
            name == "toolchains" || name == "test-inputs" || name == "keys" || name == "Converted";
 }
 
-// The src/ of a migrated component: old folder names (include paths) stay as they were.
-bool IsMigratedSource(const SystemModel& model, const fs::path& folder) {
+// An apart folder of a linked component (component.json): it keeps the folder names it came with.
+bool IsApartFolder(const SystemModel& model, const fs::path& folder) {
     for (const ComponentModel& component : model.components) {
-        if (component.manifest.migrated && (model.root / component.manifest.folder / "src").lexically_normal() == folder.lexically_normal()) {
-            return true;
+        for (const std::string& apart : component.manifest.apart) {
+            if ((model.root / component.manifest.folder / apart).lexically_normal() == folder.lexically_normal()) {
+                return true;
+            }
         }
     }
     return false;
@@ -71,8 +73,8 @@ void CheckCatchAllFolders(const SystemModel& model, Report& report) {
             continue;
         }
         // (test inputs keep the names of the programs they copy: a Gradle wrapper's org/gradle/util)
-        if (name == "build" || name == "ThirdParty" || name[0] == '.' || name == "testdata" || name == "test_data" ||
-            IsMigratedSource(model, entry->path()) ||
+        if ((name == "build" && entry.depth() == 0) || name == "ThirdParty" || name[0] == '.' || name == "testdata" || name == "test_data" ||
+            IsApartFolder(model, entry->path()) ||
             (entry.depth() == 0 && IsDataRootFolder(name))) {
             entry.disable_recursion_pending();
             continue;
@@ -119,12 +121,12 @@ void CheckManifestValues(const ComponentModel& component, Report& report) {
     if (!GroupAllowsLayer(manifest.group, manifest.layer)) {
         report.Add(1, path, 0, "layer '" + manifest.layer + "' does not belong in " + manifest.group + "/");
     }
-    if (manifest.IsInternal() ? !InternalKindAllowed(manifest.kind, manifest.layer)
+    if (manifest.linked ? !InternalKindAllowed(manifest.kind, manifest.layer)
                           : manifest.kind != KindOfLayer(manifest.layer)) {
         report.Add(2, path, 0, "kind '" + manifest.kind + "' must be '" + KindOfLayer(manifest.layer) +
-                                   (manifest.IsInternal() ? "' or 'lib" : "") + "' in layer '" + manifest.layer + "'");
+                                   (manifest.linked ? "' or 'lib" : "") + "' in layer '" + manifest.layer + "'");
     }
-    bool needsPrefix = !manifest.IsInternal() && (manifest.kind == "dll" || manifest.kind == "lib");
+    bool needsPrefix = !manifest.linked && (manifest.kind == "dll" || manifest.kind == "lib");
     if (needsPrefix && (manifest.prefix.size() < 4 || manifest.prefix.rfind("Cb", 0) != 0 ||
                         manifest.prefix.back() != '_')) {
         report.Add(2, path, 0, "prefix must look like CbCore_: 'Cb', the component, '_'");
@@ -151,10 +153,9 @@ void CheckReadme(const SystemModel& model, const ComponentModel& component, Repo
 
 void CheckComponentShape(const SystemModel& model, const ComponentModel& component, Report& report) {
     const fs::path folder = model.root / component.manifest.folder;
-    // A migrated component needs only src/: its tests are the *_test.cpp files inside it.
-    const bool migrated = component.manifest.migrated;
+    // (a component that is all apart folders has only src/)
     for (const char* part : {"include", "src", "tests"}) {
-        if (migrated && std::string_view(part) != "src") {
+        if (component.IsWhollyApart() && std::string_view(part) != "src") {
             continue;
         }
         if (!fs::is_directory(folder / part)) {
@@ -230,7 +231,7 @@ void CheckShape(const SystemModel& model, Report& report) {
     CheckCatchAllFolders(model, report);
     for (const ComponentModel& component : model.components) {
         CheckComponentShape(model, component, report);
-        if (component.manifest.IsInternal()) {
+        if (component.manifest.linked) {
             continue;
         }
         for (const ScannedSource& source : component.sources) {

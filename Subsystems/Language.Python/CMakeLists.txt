@@ -1,3 +1,2 @@
-# Language.Python: split from Subsystems/Language; its code is built into cb_translate by
-# Migration/Build.cmake with Subsystems/Language until it meets the rules (docs/MIGRATION.md).
+# Language.Python: a library of the program; Migration/Build.cmake builds it (cb_translate).
 cb_component()

@@ -28,6 +28,7 @@
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/process.hpp"
+#include "core/sys.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
 #include "core/tools.hpp"
@@ -295,15 +296,9 @@ void runs_as_the_jvm_under_stress(const std::string& name, const std::string& go
 
 namespace {
 
-#ifdef _WIN32
-constexpr char kPathSeparator = ';';
-constexpr const char* kGccProgram = "gcc.exe";
-const std::vector<const char*> kMathLibrary;
-#else
-constexpr char kPathSeparator = ':';
-constexpr const char* kGccProgram = "gcc";
-const std::vector<const char*> kMathLibrary{"-lm"};
-#endif
+constexpr char kPathSeparator = cb::sys::kWindows ? ';' : ':';
+constexpr const char* kGccProgram = cb::sys::kWindows ? "gcc.exe" : "gcc";
+const std::vector<const char*> kMathLibrary = cb::sys::kWindows ? std::vector<const char*>{} : std::vector<const char*>{"-lm"};
 
 // The first gcc on PATH, else the one of the checkout's toolchains.
 std::optional<std::filesystem::path> gcc_here() {
