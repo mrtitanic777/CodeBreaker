@@ -5,6 +5,6 @@ lzexpand.dll: 2242 instructions, 85 (3%) written as bytes; 1 round; builds back 
   source: <work>/out/lzexpand.dll.asm
 --- files
 lzexpand.dll 9936 faf467ce496dd59655ccd91c26c8ea694551f54fa6bbf5f480f398fc54d12fdd
-lzexpand.dll.asm 86758 63536d6dae50036cb92b3ca9096510a4fbca951bbf24bec8a9af1ab99537405b
+lzexpand.dll.asm 86747 4155ea1ff3e0248cc7b5031ffab64d687b3e6da4c968c530729acd076e1becef
 lzexpand.dll.map 22867 461769971cb64aa4fb1de94d0d9e2eadef1ec7d33de1743dc5a8b23e2652f32d
 --- stderr (not compared)
