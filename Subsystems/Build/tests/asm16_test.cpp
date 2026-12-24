@@ -424,6 +424,27 @@ CB_TEST("build.asm16.the_segment_of_a_far_address_is_its_functions", [] {
     CB_CHECK(!has(*g.text(), "seg _seg1"));
 });
 
+// A jump into the middle of a call written by name (one read from the middle of another instruction: USER's 28:1200) is its bytes, not a jump to a label
+// nothing defines.
+CB_TEST("build.asm16.a_jump_into_a_call_written_by_name_is_its_bytes", [] {
+    //            0: jz 4  2: call 0010  5: ret  6: ret  10: the function rebuilt from C
+    const Bytes code{0x74, 0x02, 0xE8, 0x0B, 0x00, 0xC3, 0xC3, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x55, 0x5D, 0xC3};
+    const ne::Module m = ne::Module::open(tiny_ne(code, {}));
+    platforms::DecoderSet decoders;
+    asm16::Request r;
+    r.seg = 1;
+    r.start = 0;
+    r.end = static_cast<std::uint32_t>(code.size());
+    r.publics = {{0, "_f1_0"}};
+    r.holes = {{0x10, 0x13, "_made_from_c"}};
+    asm16::Function f(m, r, answer_symbols, decoders);
+    CB_CHECK_EQ(f.why(), std::string());
+    const std::string text = f.write(std::nullopt);
+    CB_CHECK(has(text, "near ptr _made_from_c"));
+    CB_CHECK(!has(text, "short L_0004"));
+    CB_CHECK(has(text, "db   074h, 002h") || has(text, "db   74h, 02h") || has(text, "db   074h,002h"));
+});
+
 // A call in bytes not followed as code, behind bytes that are no instruction (SYSDETMG's 4:0EE2, after a table of its strings' addresses): still
 // written by the name of the function it enters, which is rebuilt from C and placed elsewhere.
 CB_TEST("build.asm16.a_call_behind_bytes_that_are_no_code_names_the_function_rebuilt_from_c", [] {

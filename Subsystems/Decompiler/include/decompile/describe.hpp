@@ -392,6 +392,9 @@ std::optional<std::int64_t> popped_by_hand(const Code16& code, std::int64_t off,
 std::optional<std::int64_t> args_read(const Code16& code, std::int64_t start, std::int64_t end, Distance kind);
 // Is this the prologue of a far function that Windows calls (exports, callbacks)?
 bool windows_far_prologue(ByteView code, std::int64_t off);
+// Whether the function at `off` begins with the three bytes Windows makes `mov ax, DGROUP` when it loads an exported function (`mov ax, ds / nop`,
+// `push ds / pop ax / nop`).
+bool loader_gives_data(ByteView code, std::int64_t off);
 
 // What a function passes on of its result: another function's (a near call in its segment, or unknown for a call whose
 // callee is not known), or a jump on into the middle of one.

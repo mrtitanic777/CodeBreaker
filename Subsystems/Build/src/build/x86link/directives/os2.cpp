@@ -631,6 +631,12 @@ bool ProcNonDiscardable(Link& link) {
     return true;
 }
 
+// CodeBreaker: the segment holds 32-bit code (the flag 2000h of a Windows module's segment: its loader makes a 32-bit descriptor for it)
+bool ProcUse32(Link& link) {
+    link.FmtData.u.os2fam.seg_flags->flags |= SEG_32_BIT;
+    return true;
+}
+
 bool ProcInvalid(Link& link) {
     link.FmtData.u.os2fam.seg_flags->flags = static_cast<seg_flags_type>( link.FmtData.u.os2fam.seg_flags->flags | ( SEG_INVALID ) );
     return true;
@@ -703,6 +709,7 @@ constexpr Entry SegModel[] = {
     {"FIXed",           ProcFixed,          MK_WIN_NE},
     {"DIScardable",     ProcDiscardable,    MK_WIN_NE | MK_WIN_VXD},
     {"NONDiscardable",  ProcNonDiscardable, MK_WIN_VXD},
+    {"USE32",           ProcUse32,          MK_WIN_NE},
     {"INValid",         ProcInvalid,        MK_OS2_FLAT},
     {"RESident",        ProcPermanent,      MK_OS2_FLAT | MK_WIN_VXD},
     {"CONTiguous",      ProcContiguous,     MK_OS2_FLAT},

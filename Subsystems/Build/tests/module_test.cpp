@@ -724,6 +724,8 @@ CB_TEST("build.module.reads_original_frame_sees_a_local_named_by_the_originals_f
     CB_CHECK(reads_original_frame("  (*((code __far *)MK_FP(*(uint2 *)(((uint1 *)codebreaker_entry_sp() + (int2)0xfffa) + 2), pcVar2)))();"));
     CB_CHECK(reads_original_frame("  x = *(int *)((BYTE *)codebreaker_entry_sp() + -0x2c);"));
     CB_CHECK(reads_original_frame("  p = (BYTE *)codebreaker_entry_sp() + iVar20 + -0x2a;"));
+    CB_CHECK(reads_original_frame("  codebreaker_stack(int2 *, 0xffa6) = (int2 *)0x9c79;"));
+    CB_CHECK(!reads_original_frame("  x = codebreaker_stack(int2, 0xa);\n  y = codebreaker_stack(int2, 0x8004a);"));
     CB_CHECK(!reads_original_frame("  x = *(int *)((BYTE *)codebreaker_entry_sp() + 2);"));            // (an argument)
     CB_CHECK(!reads_original_frame("  x = *(int *)((BYTE *)codebreaker_entry_sp() + (int)0x8);"));     // (one digit: positive)
     CB_CHECK(!reads_original_frame("  y = f(codebreaker_entry_sp() + 4, a + -1);"));                   // (the -1 is another argument's)

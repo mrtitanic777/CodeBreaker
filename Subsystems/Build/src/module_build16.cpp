@@ -595,6 +595,21 @@ void decide_forced(Ctx16& c) {
             c.evidence(n, "its C reads ES as the function was entered (not trusted as C)");
         }
     }
+    // ... and C of a function Windows gives its own data segment on the way in (an exported one, whose first three bytes the loader makes `mov ax, DGROUP`)
+    // that neither has that start nor loads DS itself: it would run on its caller's. GDI's GetDCState, called by USER, gave out a drawing context of no use.
+    for (const formats::ne::Entry& e : c.ne.entries()) {
+        if (e.kind == formats::ne::Entry::Kind::Unused || (e.flags & 1) == 0) continue;
+        const auto own = c.at.find(Place{e.segment, e.offset});
+        const auto info = c.segs.find(e.segment);
+        if (own == c.at.end() || info == c.segs.end() || info->second.is_data() || c.forced.contains(own->second) || !c.stems.contains(own->second)) continue;
+        const ByteView bytes = c.segment_bytes(info->second);
+        if (!decompile::describe::loader_gives_data(bytes, e.offset)) continue;
+        const std::string& text = c.texts.at(own->second);
+        const std::string_view heading = std::string_view(text).substr(0, text.find('{'));
+        if (heading.find("__export") != std::string_view::npos || heading.find("__loadds") != std::string_view::npos) continue;
+        c.forced.insert(own->second);
+        c.evidence(own->second, "Windows gives it the module's data segment as it is entered, and its C runs on its caller's (not trusted as C)");
+    }
     const std::map<std::string, std::string> mtexts_by_name(c.mtexts.begin(), c.mtexts.end());
     std::set<std::string> unread_dx;
     if (m.description)
@@ -1089,7 +1104,9 @@ void write_source_form(Ctx16& c, const std::map<std::string, asm16::Import>& imp
                     unit.off = o->value("offset", 0u);
                 }
                 unit.c = u.value("node", std::string()) == "MethodDecl";
-                unit.reason = u.value("reason", std::string());
+                // (C that is there because its instructions did not assemble, not because it was found right, says so)
+                const std::string* refused = b.assembly_refused.find(unit.name);
+                unit.reason = !unit.c ? u.value("reason", std::string()) : refused != nullptr ? "NOT TRUSTED: its instructions do not assemble: " + *refused : std::string();
                 if (!unit.name.empty()) r.units.push_back(std::move(unit));
             }
         }
@@ -1345,6 +1362,8 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
             const char* pick = (flags & o.bit) ? o.set : o.clear;
             if (*pick != 0) opts.push_back(pick);
         }
+        // (GDI has four segments of 32-bit code, called through far pointers: loaded as 16-bit code they fault at once)
+        if (info != c.segs.end() && formats::ne::is_32bit_code(c.ne.header(), info->second)) opts.push_back("use32");
         lines.push_back(std::format("segment 'CODE{}' {}", seg, text::join(opts, " ")));
     }
     // The runtime's code (_TEXT, class CODE: the long multiply and divide C calls) is fixed for a real-mode loader: the build reaches its

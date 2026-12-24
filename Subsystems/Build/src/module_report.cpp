@@ -72,7 +72,7 @@ std::string Built::report() const {
         std::string lines;
         for (std::size_t i = 0; i < std::min<std::size_t>(8, reasons.size()); ++i)
             lines += std::format("\n              {}: {}", first_of(reasons[i].second, 4), reasons[i].first.substr(0, 200));
-        out.push_back(std::format("  assembly    {} functions could not be rebuilt from their instructions (kept as C){}", assembly_refused.size(), lines));
+        out.push_back(std::format("  assembly    {} functions could not be rebuilt from their instructions (kept as C that is NOT TRUSTED){}", assembly_refused.size(), lines));
     }
     if (!hidden.empty()) {
         std::vector<std::string> parts;

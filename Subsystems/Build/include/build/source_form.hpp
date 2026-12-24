@@ -134,7 +134,7 @@ struct RecoveryInput {
         std::string name;                // as the build named it
         std::uint32_t seg = 0, off = 0;
         bool c = false;                  // rebuilt from C (else its instructions, as assembly)
-        std::string reason;              // why it is assembly
+        std::string reason;              // why it is assembly; of C, why it is not trusted (else empty)
     };
     std::vector<Unit> units;             // in address order
     std::map<std::string, std::string> import_of;   // build symbol of an import by number -> "MODULE.ordinal"

@@ -4,6 +4,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <format>
 #include <functional>
 #include <iostream>
 #include <map>
@@ -16,6 +17,7 @@
 #include "build/x86link/x86link.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
+#include "formats/ne.hpp"
 
 namespace cb::build {
 namespace {
@@ -120,6 +122,29 @@ CB_TEST("build.tool_folder.compiles_in_two_folders_on_two_threads_leave_the_work
     std::error_code ec;
     stdfs::remove_all(one, ec);
     stdfs::remove_all(two, ec);
+});
+
+// GDI's four segments of 32-bit code: Windows' loader makes a 32-bit descriptor for a segment whose flags hold 2000h.
+CB_TEST("build.tool_folder.a_segment_of_32_bit_code_is_marked_so_in_a_windows_module", [] {
+    if (!x86cc::available() || !x86link::available()) return;
+    std::error_code ec;
+    const stdfs::path folder = fresh("ln-use32");
+    for (const char* n : {"1", "2"}) {
+        fs::write_text(folder / (std::string("f") + n + ".c"), std::format("int __far f{}(int a) {{ return a + {}; }}\n", n, n));
+        const x86cc::Run r = x86cc::compile(x86cc::Target::i86, {"-zq", "-s", "-ml", "-bt=windows", "-zl", std::format("-nt=CODE{}", n),
+                                                                 std::format("-fo=f{}.obj", n), std::format("f{}.c", n)}, folder);
+        CB_CHECK_EQ(r.exit_code, 0);
+    }
+    fs::write_text(folder / "t.lnk", "format windows dll\nname t.dll\noption quiet, nodefaultlibs, packcode=1, start=f1_\nfile f1.obj\nfile f2.obj\n"
+                                     "segment 'CODE1' preload moveable discardable\nsegment 'CODE2' preload moveable discardable use32\n");
+    const auto linked = x86link::link({"@t.lnk"}, folder, {});
+    CB_CHECK_EQ(linked.exit_code, 0);
+    CB_CHECK(stdfs::is_regular_file(folder / "t.dll"));
+    const formats::ne::Module made = formats::ne::Module::open_file(folder / "t.dll");
+    CB_CHECK(made.segments().size() >= 2);
+    CB_CHECK_EQ(made.segments()[0].flags & 0x3000, 0x1000);
+    CB_CHECK_EQ(made.segments()[1].flags & 0x3000, 0x3000);
+    stdfs::remove_all(folder, ec);
 });
 
 CB_TEST("build.tool_folder.links_in_two_folders_on_two_threads_leave_the_working_folder_alone", [] {

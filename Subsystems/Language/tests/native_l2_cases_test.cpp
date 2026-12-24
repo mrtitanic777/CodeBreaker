@@ -372,6 +372,43 @@ CB_TEST("translate.native_l2.c_backend.a_text_walked_from_its_first_byte_is_in_t
     CB_CHECK(head != std::string::npos && first != std::string::npos && rest != std::string::npos && head < first && first < rest);
 });
 
+// Fields set by themselves, with room between them, above a local whose address a pointer keeps are one record with it: USER's 21:17CE makes up the window
+// metrics so and reads them through the pointer; as locals of their own Windows started with scroll bars 1736h wide.
+CB_TEST("translate.native_l2.c_backend.a_record_kept_in_a_pointer_is_in_the_packed_frame", [] {
+    const auto found = l2cases_recorded().find("c_backend/moved_buffer_fields");
+    CB_CHECK(found != l2cases_recorded().end() && found->second.size() == 3);
+    if (found == l2cases_recorded().end() || found->second.size() != 3) return;
+    const cb::Json one = {{"kind", "class"}, {"name", "xunknown1"}}, near = {{"kind", "ptr"}, {"space", "near"}, {"to", one}}, word = {{"kind", "i16"}};
+    const cb::Json four = {{"kind", "array"}, {"elem", one}, {"count", 4}};
+    const auto name = [](const std::string& n, const cb::Json& type) {
+        return cb::Json{{"node", "Name"}, {"sym", {{"kind", "local"}, {"name", n}}}, {"type", type}};
+    };
+    const auto set = [&](const cb::Json& to, const cb::Json& value) {
+        return cb::Json{{"node", "ExprStmt"}, {"expr", {{"node", "Assign"}, {"target", to}, {"value", value}}}};
+    };
+    const auto written = [&](bool read) {
+        cb::Json args = cb::json::parse(found->second[2].args);
+        cb::Json body = cb::Json::array();
+        for (const auto& [n, type] : std::vector<std::pair<std::string, cb::Json>>{{"pcVar8", near}, {"iVar2", word}, {"axStack_56", four}, {"iStack_52", word}, {"iStack_20", word}})
+            body.push_back({{"node", "Local"}, {"sym", {{"kind", "local"}, {"name", n}}}, {"type", type}});
+        const cb::Json seven = {{"node", "Lit"}, {"value", 7}, {"text", "7"}, {"type", word}};
+        body.push_back(set(name("iStack_52", word), seven));
+        body.push_back(set(name("iStack_20", word), seven));
+        body.push_back(set(name("pcVar8", near), name("axStack_56", read ? four : near)));   // (typed as it is used, too)
+        body.push_back(set(name("iVar2", word), name("iStack_52", word)));
+        if (read) body.push_back(set(name("iVar2", word), name("iStack_20", word)));
+        args[0]["$v"]["body"] = body;
+        const auto [status, text] = cb::translate::ctree::call(found->second[2].fn, args.dump());
+        CB_CHECK_EQ(status, 0);
+        return status == 0 ? cb::json::parse(text)["$t"][0].get<std::string>() : std::string();
+    };
+    const std::string c = written(false);
+    CB_CHECK(c.find("codebreaker_frame.iStack_52 = 7;") != std::string::npos);
+    CB_CHECK(c.find("codebreaker_frame.iStack_20 = 7;") != std::string::npos);
+    CB_CHECK(c.find("codebreaker_rest [30];") != std::string::npos);
+    CB_CHECK(written(true).find("codebreaker_frame") == std::string::npos);   // (nothing here is read through the pointer alone)
+});
+
 // A far pointer's own segment at its offset widened to a number plus k, through a pointer cast on the way, is the bytes k past it:
 // SUWIN 8:0000 read the field at +6 of the record it was handed as `(T __far *)((int)(T __far *)p + 6)`, through segment 0.
 CB_TEST("translate.native_l2.c_backend.a_far_pointers_own_segment_at_its_offset_plus_k_is_the_bytes_past_it", [] {

@@ -1144,7 +1144,7 @@ std::string recovery(const RecoveryInput& in, const SourceForm& form) {
                        in.units.size(), c, in.units.size() - c);
     out += "| function | place | form | why |\n|---|---|---|---|\n";
     for (const RecoveryInput::Unit& u : in.units) {
-        std::string why = u.c ? std::string() : u.reason;
+        std::string why = u.reason;
         why = text::replace_all(text::replace_all(why, "|", "/"), "\n", " ");
         if (why.size() > 160) why = why.substr(0, 157) + "...";
         out += std::format("| {} | {}:{:04X} | {} | {} |\n", written(u.name), u.seg, u.off, u.c ? "C" : "assembly", why);

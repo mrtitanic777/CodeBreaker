@@ -607,6 +607,14 @@ ir::Node* module_document32(Arena& arena, std::string_view module, const ct::Com
 }
 
 bool reads_original_frame(std::string_view text) {
+    // (`codebreaker_stack(int2 *, 0xffa6)`, a place written so: GDI's 1:9900 pushes a driver's arguments round another call, which its C left there and called the
+    // driver without them, and the driver took them from what it was returning through)
+    static constexpr std::string_view kPlace = "codebreaker_stack(";
+    for (std::size_t at = text.find(kPlace); at != std::string_view::npos; at = text.find(kPlace, at + 1)) {
+        const std::size_t comma = text.find(", 0x", at), end = text.find_first_of(";\n", at);
+        if (comma == std::string_view::npos || comma > end || comma + 8 >= text.size()) continue;
+        if (text[comma + 8] == ')' && std::string_view("89abcdef").find(text[comma + 4]) != std::string_view::npos) return true;
+    }
     static constexpr std::string_view kAnchor = "codebreaker_entry_sp()";
     for (std::size_t at = text.find(kAnchor); at != std::string_view::npos; at = text.find(kAnchor, at + kAnchor.size())) {
         std::size_t end = at + kAnchor.size(), depth = 0;

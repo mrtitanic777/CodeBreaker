@@ -271,7 +271,7 @@ void Function::build(const ne::Module& module, const Request& request, const Sym
     // immediate and the `mov gs, ax` after it became a near call far past the segment's end. It is written into the
     // 16-bit code class all the same, each instruction as its bytes with its 32-bit spelling beside them: the linker
     // keeps a class's 16- and 32-bit segments apart, and a use32 segment went after all of the original's, renumbering
-    // both (and it sets no 2000h flag in a Windows module either way -- docs/design/architecture.md, "Limits and open problems")
+    // both (the 2000h flag is the segment's link option: docs/design/architecture.md, "Limits and open problems")
     bits_ = ne::is_32bit_code(module.header(), s) ? 32 : 16;
     if (s.file_offset != 0) {
         // (a file cut short gives a shorter segment: the range check below says so)
@@ -1039,6 +1039,7 @@ std::string Function::write(const Good& good_in, std::optional<std::pair<std::ui
     for (const auto& [a, i] : ins_) {
         if (inside(a) && any_in(targets, a + 1, a + static_cast<std::uint32_t>(i.bytes.size()))) split.insert(a);
     }
+    std::map<std::size_t, std::uint32_t> jumps;   // where in the text a jump to a label is -> the jump
     Bytes run;
     const auto flush = [&] {
         for (std::size_t i = 0; i < run.size(); i += 16) {
@@ -1087,6 +1088,7 @@ std::string Function::write(const Good& good_in, std::optional<std::pair<std::ui
             at += c->second.size;
         } else if (ins_.contains(at) && good_has(at) && !split.contains(at) && stays_inside(at, lo, hi)) {
             flush();
+            if (ins_.at(at).target) jumps.emplace(out.size(), at);
             out.push_back("        " + mnemonic(at));
             at += static_cast<std::uint32_t>(ins_.at(at).bytes.size());
         } else if (const auto other = ins_.find(at); other != ins_.end() && !split.contains(at) && other->second.target &&
@@ -1151,6 +1153,13 @@ std::string Function::write(const Good& good_in, std::optional<std::pair<std::ui
             const bool four_hex = std::all_of(label.begin() + 2, label.end(), [](char c) { return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F'); });
             if (four_hex && !defined.contains(label)) line = std::string(kTableWord) + "0" + label.substr(2) + "h";
         }
+    }
+    // (nor is a jump into the middle of what is written as one piece -- a call the loader fixes -- a jump: it was read from the middle of another
+    // instruction. USER's 28:1200, the `74 F4` of `push word ptr ss:[si-0Ch]`, goes into the far call at 11F2: one label that was not there, and none
+    // of the segment's 66 functions could be its instructions)
+    for (const auto& [n, place] : jumps) {
+        const Insn& i = ins_.at(place);
+        if (!defined.contains(std::format("L_{:04X}", *i.target))) out[n] = std::format("        db   {} ; {} {}", pad_right(db_bytes(i.bytes), 40), i.mnemonic, i.operands);
     }
     return text::join(out, "\n");
 }

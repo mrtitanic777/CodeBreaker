@@ -1475,8 +1475,28 @@ static std::map<std::string, int64_t> open_walks(const Nodes& nodes, const std::
     return out;
 }
 
+// The locals a variable is set to, by themselves, and whether to their address: `p = &x`, `p = &x[0]`; `p = x`, an array's address too (which of them are
+// arrays their declarations say: the name's own type may be the pointer it is used as).
+static std::map<std::string, bool> kept_places(const Nodes& nodes) {
+    std::map<std::string, bool> out;
+    const auto plain = [](X e) {
+        while (e.get("node") == "Paren" || e.get("node") == "Cast") e = e.get("x");
+        return e;
+    };
+    for (const auto& np : nodes) {
+        const X& a = np.e;
+        if (a.get("node") != "Assign" || py::truthy(a.get("op")) || a.get("target").get("node") != "Name") continue;
+        X from = plain(a.get("value"));
+        const bool address = from.get("node") == "Unary" && from.get("op") == "&";
+        if (address) from = plain(from.get("x"));
+        if (address && from.get("node") == "Index" && from.get("index").get("node") == "Lit" && lit(from.get("index")) == "0") from = plain(from.get("arr"));
+        if (from.get("node") == "Name") out[name_of(from)] |= address;
+    }
+    return out;
+}
+
 void p_buffer_fields(Nodes& nodes, const std::set<std::string>&) {
-    static const re::Regex LOCAL16("(?m)^  (\\w+?)(\\d)?(\\s+__far\\s*\\*+\\s*|\\s*\\*+\\s*|\\s+)(\\w*Stack_([0-9a-f]+))( \\[(\\d+)\\])?;\\s*$");
+    static const re::Regex LOCAL16("(?m)^  (\\w+?)(\\d)?(\\s+__(?:far|near32)\\s*\\*+\\s*|\\s*\\*+\\s*|\\s+)(\\w*Stack_([0-9a-f]+))( \\[(\\d+)\\])?;\\s*$");
     std::vector<X> locs = live_locals();
     if (locs.empty()) return;
     Locals lv(nodes, locs);
@@ -1525,7 +1545,7 @@ void p_buffer_fields(Nodes& nodes, const std::set<std::string>&) {
         // (a far pointer -- `char __far *_pcStack_e`, Windows 1.01 NOTEPAD's -- is four bytes: inside a buffer's bytes it is folded into the buffer too)
         const auto record = stars.empty() ? records.find(name) : records.end();
         if (record != records.end()) record_types[typ + width] = record->second;
-        int64_t elem = stars.find("__far") != std::string::npos ? 4 : !stars.empty() ? 2 : record != records.end() ? record->second : !width.empty() ? elem_of_width(width, 2) : elem16(typ);
+        int64_t elem = stars.find("__far") != std::string::npos || stars.find("__near32") != std::string::npos ? 4 : !stars.empty() ? 2 : record != records.end() ? record->second : !width.empty() ? elem_of_width(width, 2) : elem16(typ);
         int64_t size = !count.empty() ? py::int_parse(count, 10) * elem : elem;
         dset(name, {py::int_parse(off, 16), size, !count.empty(), mm.group(0), typ + width + (stars.empty() ? "" : " " + stars)});
     }
@@ -1823,6 +1843,46 @@ void p_buffer_fields(Nodes& nodes, const std::set<std::string>&) {
         if (run.size() < 2 || (!table && !run.back().second.is_array)) continue;
         for (const auto& r : run)
             if (!in_arrays(r.first)) arrays.push_back(r);
+    }
+    // A local whose address is kept or passed on, with scalars above it that are set and never read by name: they are read through that address, and are one
+    // record with it, with all that lies between (a field may be read by name as well, `style.f_6 = style.f_4 >> 15`), and with what comes next where room is left. USER's 21:17CE makes up the window metrics so where it is given none: apart, its C handed on whatever the frame
+    // held, and Windows' scroll bars were 1736h wide.
+    const std::map<std::string, bool> kept = kept_places(nodes);
+    for (const auto& nd : decl) {
+        const D& d = nd.second;
+        const auto place = kept.find(nd.first);
+        if (d.off <= 0 || lowest_buffer > d.off || ((place == kept.end() || !(place->second || d.is_array)) && !(lv.passed(nd.first) && (d.is_array || lv.addressed(nd.first))))) continue;
+        std::vector<std::pair<std::string, D>> rest;
+        std::size_t of_record = 0;   // (how many of them, up to the last one never read)
+        int64_t atb = d.off - d.size;
+        bool last = true;
+        for (const auto& od : order) {
+            const D* const next = od.first == nd.first ? nullptr : dfind(od.first);
+            if (!next || next->off <= 0 || next->off >= d.off) continue;
+            if (next->off > atb || next->is_array || lv.addressed(od.first)) {
+                last = false;
+                break;
+            }
+            rest.push_back({od.first, *next});
+            atb = next->off - next->size;
+            if (only_stored(od.first)) of_record = rest.size();
+        }
+        if (of_record == 0) continue;
+        if (of_record < rest.size() && rest[of_record].second.off < rest[of_record - 1].second.off - rest[of_record - 1].second.size) ++of_record;
+        if (of_record < rest.size()) last = false;
+        rest.resize(of_record);
+        // (not where a segment is stored in a room between: the words of a far pointer, which segment_stores puts in a record of their own)
+        rest.push_back(nd);
+        const auto stored_in_a_room = [&](const std::vector<std::int64_t>& places) {
+            return std::any_of(places.begin(), places.end(), [&](std::int64_t place) {
+                return place < d.off && place > rest[of_record - 1].second.off &&
+                       std::none_of(rest.begin(), rest.end(), [&](const auto& r) { return place <= r.second.off && place > r.second.off - r.second.size; });
+            });
+        };
+        if (stored_in_a_room(now->f.ss_stores) || stored_in_a_room(now->f.ds_stores)) continue;
+        for (const auto& r : rest)
+            if (!in_arrays(r.first)) arrays.push_back(r);
+        if (last) to_the_top = true;
     }
     // A scalar whose address is passed on, with room after it that nothing names: the first bytes of a buffer the callee fills, up to the next local. NETDI's
     // 5:045E gives IPGetProfileString 40h bytes at [bp-4Ah] and uses the first six by name; of six bytes, the text went over the variables beside it.

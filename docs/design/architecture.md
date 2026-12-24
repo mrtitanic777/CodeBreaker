@@ -380,8 +380,8 @@ runs `recompile-project --check` on three Xbox 360 titles. It was last recorded 
 - **A `paths-all` verdict is not a proof of equivalence.** It covers the inputs the explorer may set, with pointers held where the
   inputs put them. A function whose loop count comes from an input has more paths than any budget, so its paths are a sample.
 - **Linking a 32-bit segment into a 16-bit Windows module.** The segment is written into the 16-bit code class, each instruction as
-  bytes with its 32-bit spelling beside it, because the linker keeps a class's 16- and 32-bit segments apart; and no 2000h flag is
-  set in a Windows module either way.
+  bytes with its 32-bit spelling beside it, because the linker keeps a class's 16- and 32-bit segments apart; the
+  link file's `use32` on that segment sets the 2000h flag that Windows' loader reads.
 - **Writing such segments as `use32` source** would need the linker's ordering and its Windows writer extended
   (`Subsystems/Build/src/asm16.cpp`).
 

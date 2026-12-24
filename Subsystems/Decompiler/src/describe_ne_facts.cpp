@@ -311,7 +311,17 @@ bool windows_far_prologue(ByteView code, std::int64_t off) {
     auto starts = [&](std::initializer_list<int> p) {
         return head.size() >= p.size() && std::equal(p.begin(), p.end(), head.begin());
     };
-    return starts({0x8C, 0xD8, 0x90, 0x45}) || starts({0x1E, 0x58, 0x90, 0x45}) || starts({0x45, 0x55});
+    // (with its `inc bp`, or, as GDI's and the drivers' assembly has it, without: the three bytes before are what Windows rewrites at load to take DS
+    // from the module's own data. Its AX is that and no argument: GDI's GetDCState, taken for a _fastcall by the `push ax` that follows, ran on its
+    // caller's data segment as C)
+    return starts({0x8C, 0xD8, 0x90, 0x45}) || starts({0x1E, 0x58, 0x90, 0x45}) || starts({0x45, 0x55}) || starts({0x8C, 0xD8, 0x90, 0x55}) ||
+           starts({0x1E, 0x58, 0x90, 0x55});
+}
+
+bool loader_gives_data(ByteView code, std::int64_t off) {
+    if (off < 0 || static_cast<std::size_t>(off) + 3 > code.size()) return false;
+    const ByteView head = code.subspan(static_cast<std::size_t>(off), 3);
+    return head[2] == 0x90 && ((head[0] == 0x8C && head[1] == 0xD8) || (head[0] == 0x1E && head[1] == 0x58));
 }
 
 // The bytes of arguments a function reads -- through BP, after the prologue sets it (`enter`, or `push bp / mov bp, sp`)

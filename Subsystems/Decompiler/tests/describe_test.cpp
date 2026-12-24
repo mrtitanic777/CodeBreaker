@@ -308,6 +308,12 @@ CB_TEST("decompile.describe.prologues_and_windows_far_prologue", [] {
     CB_CHECK(!dsc::windows_far_prologue(far_frame, 1));
     CB_CHECK(!dsc::windows_far_prologue(far_frame, 100));   // past the end
     CB_CHECK(dsc::windows_far_prologue(Bytes{0x45, 0x55}, 0));
+    CB_CHECK(dsc::windows_far_prologue(Bytes{0x8C, 0xD8, 0x90, 0x55, 0x8B, 0xEC, 0x1E, 0x8E, 0xD8}, 0));   // (GDI's, without `inc bp`)
+    CB_CHECK(dsc::loader_gives_data(Bytes{0x8C, 0xD8, 0x90, 0x55}, 0));
+    CB_CHECK(dsc::loader_gives_data(Bytes{0x1E, 0x58, 0x90}, 0));
+    CB_CHECK(!dsc::loader_gives_data(Bytes{0x1E, 0x58, 0x55}, 0));
+    CB_CHECK(!dsc::loader_gives_data(Bytes{0x8C, 0xD8}, 0));
+    CB_CHECK(!dsc::windows_far_prologue(Bytes{0x8C, 0xD8, 0x55, 0x8B, 0xEC}, 0));                          // (nothing for the loader to rewrite)
 });
 
 CB_TEST("decompile.describe.what_a_function_returns", [] {

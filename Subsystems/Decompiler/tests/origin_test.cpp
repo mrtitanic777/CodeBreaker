@@ -153,6 +153,48 @@ CB_TEST("decompile.origin.a_result_read_in_the_whole_of_eax", [] {
     CB_CHECK_EQ(read({0x89, 0x46, 0xFA, 0xC3}), std::int64_t{-1});                    // mov [bp-6], ax
 });
 
+// GDI's 11:233D calls 11:006C, which gives the place it made in DI; its C went on with the DI it had, and wrote past a segment's end as Windows started.
+CB_TEST("decompile.origin.a_result_given_back_in_di", [] {
+    const auto decoded = [](Bytes code) { return dsc::Code16(code).decode(0, static_cast<std::int64_t>(code.size()), true); };
+    const auto reads = [&](Bytes after, const Bytes& callee) {
+        Bytes code{0xE8, 0x00, 0x00};
+        code.insert(code.end(), after.begin(), after.end());
+        const auto left = register_given_back(decoded(code), 0, decoded(callee));
+        return left ? left->first + " " + std::to_string(left->second) : std::string();
+    };
+    const Bytes gives{0x56, 0x8E, 0x06, 0xF2, 0x01, 0x26, 0x8B, 0x3E, 0x08, 0x00, 0x5E, 0xC3};   // push si / mov es, [1F2h] / mov di, es:[8] / pop si / ret
+    const Bytes keeps{0x57, 0x33, 0xFF, 0x5F, 0xC3};                                             // push di / xor di, di / pop di / ret
+    const Bytes swaps{0x87, 0xFB, 0x33, 0xC0, 0xAB, 0x8B, 0xFB, 0xC3};                           // xchg bx, di / xor ax, ax / stosw / mov di, bx / ret
+    CB_CHECK_EQ(reads({0x85, 0xFF, 0xC3}, gives), std::string("di 3"));                          // test di, di
+    CB_CHECK_EQ(reads({0x85, 0xFF, 0xC3}, keeps), std::string());
+    CB_CHECK_EQ(reads({0x85, 0xFF, 0xC3}, swaps), std::string());
+    CB_CHECK_EQ(reads({0x33, 0xFF, 0x85, 0xFF, 0xC3}, gives), std::string());                    // xor di, di first
+    CB_CHECK_EQ(reads({0x26, 0x8B, 0x07, 0xC3}, gives), std::string("es 3"));                    // mov ax, es:[bx]
+    CB_CHECK_EQ(reads({0xC4, 0x5E, 0x04, 0x26, 0x8B, 0x07, 0xC3}, gives), std::string());        // les bx, [bp+4] first
+    // (what C compilers write after any call: sbb cx, cx, all the carry; a switch's xchg ax, bx)
+    const Bytes both{0x33, 0xC9, 0x33, 0xDB, 0xC3};
+    CB_CHECK_EQ(reads({0x1B, 0xC9, 0xC3}, both), std::string());
+    CB_CHECK_EQ(reads({0x93, 0xC3}, both), std::string());
+});
+
+// GDI's 1:3C02 calls 36A2 and returns; its own caller reads the flags 36A2 put in BL.
+CB_TEST("decompile.origin.a_register_handed_on_by_a_caller", [] {
+    const auto decoded = [](Bytes code) { return dsc::Code16(code).decode(0, static_cast<std::int64_t>(code.size()), true); };
+    const auto handed = [&](Bytes after, const Bytes& callee) {
+        Bytes code{0xE8, 0x00, 0x00};
+        code.insert(code.end(), after.begin(), after.end());
+        return register_handed_on(decoded(code), 0, decoded(callee), "bx").value_or("");
+    };
+    const Bytes flags{0x33, 0xC0, 0xB3, 0x10, 0xC2, 0x08, 0x00};                                  // xor ax, ax / mov bl, 10h / ret 8
+    CB_CHECK_EQ(handed({0xEB, 0x01, 0x90, 0x07, 0xC9, 0xC2, 0x08, 0x00}, flags), std::string("bx"));   // jmp / pop es / leave / ret 8
+    CB_CHECK_EQ(handed({0xC3}, Bytes{0x53, 0xE8, 0x00, 0x00, 0xB3, 0x10, 0xC3}), std::string("bx"));     // (push bx / call: an argument)
+    CB_CHECK_EQ(handed({0xC3}, Bytes{0x53, 0xB3, 0x10, 0x5B, 0xC3}), std::string());              // (push bx .. pop bx: kept)
+    CB_CHECK_EQ(handed({0x5B, 0xC3}, flags), std::string());                                      // pop bx / ret
+    CB_CHECK_EQ(handed({0x33, 0xDB, 0xC3}, flags), std::string());                                // xor bx, bx / ret
+    CB_CHECK_EQ(handed({0xC3}, Bytes{0x33, 0xC0, 0xC3}), std::string());                          // (a callee that leaves BX alone)
+    CB_CHECK_EQ(handed({0x75, 0x03, 0x33, 0xDB, 0xC3, 0xC3}, flags), std::string("bx"));          // jnz: one way out with it
+});
+
 // KRNL386's 3:143C puts its result in AX and calls 1:7FA4, which gives AX back as it came; its C returned whatever the call left.
 CB_TEST("decompile.origin.a_result_a_callee_keeps", [] {
     // push bp / mov bp, sp / push ds / push dx / push ax / .. / pop ax / pop dx / pop ds / pop bp / retf 4, and one that gives a result there
@@ -176,6 +218,12 @@ CB_TEST("decompile.origin.a_register_swapped_with_memory_is_assembly", [] {
     CB_CHECK(origin_has(origin_judged({0x55, 0x8B, 0xEC, 0x8B, 0x46, 0x06, 0x87, 0x46, 0x04, 0x89, 0x46, 0x06, 0x5D, 0xC2, 0x04, 0x00}), "swaps a register with memory ("));
     // enter 2,0 ; mov bx,[bp+4] ; xchg [bp-2],bx ; mov word [bx],0 ; xchg [bp-2],bx ; leave ; ret 2: a register lent by the compiler
     CB_CHECK(!origin_has(origin_judged({0xC8, 0x02, 0x00, 0x00, 0x8B, 0x5E, 0x04, 0x87, 0x5E, 0xFE, 0xC7, 0x07, 0x00, 0x00, 0x87, 0x5E, 0xFE, 0xC9, 0xC2, 0x02, 0x00}), "swaps a register with memory"));
+});
+
+CB_TEST("decompile.origin.ax_kept_for_the_caller_is_assembly", [] {
+    // push ax / xor ax, ax / mov es, ax / and byte es:[16h], 7Fh / pop ax / ret (GDI's 1:4BF8), and without the pop
+    CB_CHECK(origin_has(origin_judged({0x50, 0x33, 0xC0, 0x8E, 0xC0, 0x26, 0x80, 0x26, 0x16, 0x00, 0x7F, 0x58, 0xC3}), "keeps AX for its caller (0000 push)"));
+    CB_CHECK(!origin_has(origin_judged({0x55, 0x8B, 0xEC, 0x8B, 0x46, 0x04, 0x50, 0xE8, 0x00, 0x00, 0x58, 0x5D, 0xC3}), "keeps AX for its caller"));
 });
 
 CB_TEST("decompile.origin.a_register_kept_for_the_caller_is_no_argument", [] {
@@ -422,8 +470,8 @@ CB_TEST("decompile.origin.registers_handed_on_to_an_inner_routine_are_arguments"
     };
     CB_CHECK(says(0x0B73, "argument in ES"));
     CB_CHECK(says(0x0B3C, "with arguments in registers"));
-    // (and one after which its caller, hand-written, goes on with ES as it was: TOASCIIEX calls 9:0871 and writes at ES:DI)
-    CB_CHECK(says(0x0871, "its caller reads what it left in ES (TOASCIIEX"));
+    // (TOASCIIEX calls 9:0871 and writes at ES:DI, which it loads again first with `les di, [bp+0Ch]`: nothing 9:0871 left is read)
+    CB_CHECK(!says(0x0871, "its caller reads what it left in ES"));
 });
 
 // Calls to compiler helpers: near and far calls to the C compiler's own helpers (named)

@@ -62,7 +62,7 @@ F	10400aff	ENABLEKBSYSREQ	2	__stdcall16far	2
 F	10400b3c	ENABLE	8	__stdcall16far	2
 F	10400b73	sub_9_0B73	0	__cdecl16near
 F	10400baa	sub_9_0BAA	0	__cdecl16near
-F	10400bb7	DISABLE	0	__cdecl16far	2
+F	10400bb7	DISABLE	0	__cdecl16far
 F	10400c04	WEP	2	__stdcall16far	2
 F	10400cd7	sub_9_0CD7	10	__stdcall16far	2
 F	10400cf0	sub_9_0CF0	0	__cdecl16near	2

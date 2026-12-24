@@ -127,6 +127,95 @@ bool origin_keeps_ax(const Code16& code, std::int64_t start) {
     return false;
 }
 
+// The registers a call may leave something in besides AX and DX: the bits of the two functions below.
+constexpr std::array<std::string_view, 5> kLeft = {"bx", "cx", "es", "si", "di"};
+
+bool origin_touches(std::span<const std::uint16_t> regs, std::string_view name) {
+    return std::any_of(regs.begin(), regs.end(), [&](std::uint16_t reg) {
+        const std::string n = dsc::register_name16(reg);
+        return n == name || (n.size() == 3 && n[0] == 'e' && n.substr(1) == name) || ((name == "bx" || name == "cx") && n.size() == 2 && n[0] == name[0] && (n[1] == 'l' || n[1] == 'h'));
+    });
+}
+
+// Which of them (bits of kLeft) a function with this body changes and never puts away.
+unsigned registers_changed(const std::vector<Insn>& body) {
+    unsigned changed = 0, saved = 0, pushed = 0;   // (pushed and never popped: an argument. GDI's 1:36A2 hands BX on so, and gives a result in BL)
+    for (const Insn& i : body) {
+        for (std::size_t b = 0; b < kLeft.size(); ++b) {
+            const bool names = i.op_str == kLeft[b] || i.op_str == "e" + std::string(kLeft[b]);
+            if (i.mn.starts_with("pusha") || (i.mn == "push" && names)) pushed |= 1u << b;
+            // (SI and DI every compiler keeps, and the pop may be in the end two functions share: USER's 6:18D0 jumps into 18FC's)
+            if (b >= 3 || i.mn.starts_with("popa") || (i.mn == "pop" && names)) saved |= pushed & 1u << b;
+            if (i.regs_ok && !origin_one_of(i.mn, {"int", "call", "lcall", "pop"}) && (origin_touches(origin_regs_of(i).written, kLeft[b]) || (i.mn == "les" && kLeft[b] == "es"))) changed |= 1u << b;
+            // (put away in another register, and taken back from it: SETRECTEMPTY's `xchg bx, di / .. / stosd / mov di, bx`)
+            if (!origin_one_of(i.mn, {"mov", "xchg"}) || i.operands.size() != 2 || !i.op_str.ends_with(", " + std::string(kLeft[b]))) continue;
+            const std::string back = std::string(kLeft[b]) + ", " + i.op_str.substr(0, i.op_str.find(','));
+            if (std::any_of(body.begin(), body.end(), [&](const Insn& later) { return later.address > i.address && later.mn == "mov" && later.op_str == back; })) saved |= 1u << b;
+        }
+    }
+    return changed & ~saved;
+}
+
+// The first instruction after the call body[call], on some way from it, that reads one of `regs` (bits of kLeft) as the function called left it.
+std::optional<std::pair<std::string_view, const Insn*>> read_as_left(const std::vector<Insn>& body, std::size_t call, unsigned regs) {
+    std::set<std::pair<std::size_t, unsigned>> seen;   // (instruction, the registers still as left)
+    std::vector<std::pair<std::size_t, unsigned>> work{{call + 1, regs}};
+    while (!work.empty() && seen.size() < 200) {
+        auto [q, left] = work.back();
+        work.pop_back();
+        if (q >= body.size() || !seen.insert({q, left}).second) continue;
+        const Insn& i = body[q];
+        if (!i.regs_ok || origin_one_of(i.mn, {"call", "lcall", "ljmp", "int", "ret", "retf", "iret"}) || i.mn.starts_with("pusha")) continue;
+        Regs r = origin_regs_of(i);
+        if (origin_one_of(i.mn, {"xor", "sub", "sbb"}) && i.operands.size() == 2 && i.operands[0].kind == OperandKind::Register && i.operands[1].kind == OperandKind::Register &&
+            i.operands[0].reg == i.operands[1].reg)
+            r.read = {};   // (made zero, or all the carry)
+        if (i.mn == "xchg" && (i.op_str == "ax, bx" || i.op_str == "bx, ax")) r.read = {};   // (a C switch's `xchg ax, bx / jmp cs:[bx+..]`: what BX held is not used)
+        const bool loads_es = i.mn == "les";   // (its registers name ES as read, never as written)
+        for (std::size_t b = 0; b < kLeft.size(); ++b) {
+            if (!(left >> b & 1)) continue;
+            const bool memory = kLeft[b] == "es" && std::any_of(i.operands.begin(), i.operands.end(), [](const dsc::Operand& op) { return op.kind == OperandKind::Memory && op.segment == X86_REG_ES; });
+            // (`push cx` makes room as often as it reads)
+            if (((origin_touches(r.read, kLeft[b]) && !(loads_es && kLeft[b] == "es")) || memory) && (i.mn != "push" || b >= 3)) return std::pair{kLeft[b], &i};
+            if (origin_touches(r.written, kLeft[b]) || (loads_es && kLeft[b] == "es")) left &= ~(1u << b);
+        }
+        if (left == 0) continue;
+        if (i.in_group(X86_GRP_JUMP) && !i.operands.empty() && i.operands[0].kind == OperandKind::Immediate) {
+            const std::int64_t target = i.operands[0].imm & 0xFFFF;
+            const auto there = std::lower_bound(body.begin(), body.end(), target, [](const Insn& x, std::int64_t at) { return x.address < at; });
+            if (there != body.end() && there->address == target) work.push_back({static_cast<std::size_t>(there - body.begin()), left});
+        }
+        if (i.mn != "jmp") work.push_back({q + 1, left});
+    }
+    return std::nullopt;
+}
+
+// Which of `regs` (bits of kLeft) hold what the call body[call] left there at a return of this function, on some way to it.
+unsigned returned_as_left(const std::vector<Insn>& body, std::size_t call, unsigned regs) {
+    unsigned out = 0;
+    std::set<std::pair<std::size_t, unsigned>> seen;
+    std::vector<std::pair<std::size_t, unsigned>> work{{call + 1, regs}};
+    while (!work.empty() && seen.size() < 200) {
+        auto [q, left] = work.back();
+        work.pop_back();
+        if (q >= body.size() || !seen.insert({q, left}).second) continue;
+        const Insn& i = body[q];
+        if (origin_one_of(i.mn, {"ret", "retf"})) out |= left;
+        if (!i.regs_ok || origin_one_of(i.mn, {"call", "lcall", "ljmp", "int", "ret", "retf", "iret"})) continue;
+        const Regs r = origin_regs_of(i);
+        for (std::size_t b = 0; b < kLeft.size(); ++b)
+            if (origin_touches(r.written, kLeft[b]) || (kLeft[b] == "es" && i.mn == "les") || (i.mn == "pop" && i.op_str == kLeft[b])) left &= ~(1u << b);
+        if (left == 0) continue;
+        if (i.in_group(X86_GRP_JUMP) && !i.operands.empty() && i.operands[0].kind == OperandKind::Immediate) {
+            const std::int64_t target = i.operands[0].imm & 0xFFFF;
+            const auto there = std::lower_bound(body.begin(), body.end(), target, [](const Insn& x, std::int64_t at) { return x.address < at; });
+            if (there != body.end() && there->address == target) work.push_back({static_cast<std::size_t>(there - body.begin()), left});
+        }
+        if (i.mn != "jmp") work.push_back({q + 1, left});
+    }
+    return out;
+}
+
 // Whether the number `to` that body[k] pushes is a place to come back to: an instruction of the function, pushed just before a jump that leaves the
 // function or that `to` comes right after. Not what a call takes: NETDI pushes a text's offset, 0114h, for GetPrivateProfileString, and a number
 // for the push that two ways share (`push 0D6Ah / jmp` to it).
@@ -466,6 +555,9 @@ void judge(Origin& o, const Code16& code, std::int64_t start, std::int64_t end, 
             }
         }
     }
+    // AX put away first and given back last: no C compiler keeps it, and its caller goes back with what it had there. GDI's 1:4BF8, `push ax / call / .. / pop ax / ret`,
+    // called right before one's return with a driver's answer in AX: its C gave back 0.
+    if (origin_keeps_ax(code, start)) add("keeps AX for its caller (" + text::hex(static_cast<std::uint64_t>(start), 4) + " push)");
     // A register's other half: a caller's ESI or EDI saved whole where nothing here uses it (KRNL386's 1:7346, round a call that goes on to 32-bit code), a
     // result put together in EAX (1:743E, `ror eax, 10h / mov ax, dx / ror eax, 10h`), and a result left in the flags: a comparison that nothing reads
     // before the return (1:5112, `cmp ebx, eax / pop ebx / pop eax / leave / ret 4`). Compilers of 16-bit C do none of them, and their C lost them.
@@ -851,6 +943,19 @@ std::optional<std::int64_t> eax_read_whole_after(const std::vector<dsc::Insn>& b
     return std::nullopt;
 }
 
+std::optional<std::pair<std::string, std::int64_t>> register_given_back(const std::vector<dsc::Insn>& body, std::size_t call, const std::vector<dsc::Insn>& callee) {
+    const unsigned changed = registers_changed(callee);
+    const auto left = changed != 0 ? read_as_left(body, call, changed) : std::nullopt;
+    if (!left) return std::nullopt;
+    return std::pair{std::string(left->first), left->second->address};
+}
+
+std::optional<std::string> register_handed_on(const std::vector<dsc::Insn>& body, std::size_t call, const std::vector<dsc::Insn>& callee, std::string_view wanted) {
+    for (std::size_t b = 0; b < kLeft.size(); ++b)
+        if (kLeft[b] == wanted && (registers_changed(callee) >> b & 1) && returned_as_left(body, call, 1u << b) != 0) return std::string(kLeft[b]);
+    return std::nullopt;
+}
+
 std::optional<std::int64_t> ax_kept_by_callee(const std::vector<dsc::Insn>& body, std::size_t call, const Code16& callee, std::int64_t start) {
     if (!origin_keeps_ax(callee, start)) return std::nullopt;
     const auto is_ax = [](std::uint16_t reg) { return origin_one_of(dsc::register_name16(reg), {"ax", "al", "ah", "eax"}); };
@@ -1013,6 +1118,13 @@ Result module16(const formats::ne::Module& module, const std::filesystem::path& 
     // whatever flags its last instruction left, and GDI did not load). Neither side is C, which has no word for it.
     std::map<std::int64_t, std::int64_t> va_at;   // segment * 0x10000 + offset -> the function there
     for (const auto& [va, o] : res.functions) va_at[d.where_map.at(va).seg * 0x10000 + d.where_map.at(va).off] = va;
+    struct HandedOn {
+        std::int64_t caller, callee;   // the caller returns with registers as the callee left them
+        std::int64_t at;               // the call
+        unsigned regs;                 // bits of kLeft
+    };
+    std::vector<HandedOn> handed_on;
+    std::map<std::int64_t, unsigned> read_later;   // function -> the registers some caller reads as it left them
     for (const auto& [va, o] : res.functions) {
         const dsc::SegOff place = d.where_map.at(va);
         const Code16& code = code_of(place.seg);
@@ -1054,49 +1166,50 @@ Result module16(const formats::ne::Module& module, const std::filesystem::path& 
             if (const auto read = eax_read_whole_after(body, k))
                 found.emplace_back(callee->second, "gives its result in the whole of EAX (" + o.name + " " + text::hex(static_cast<std::uint64_t>(call.address), 4) + ", then " +
                                                        text::hex(static_cast<std::uint64_t>(*read), 4) + " reads it)");
+            // The other side of it: a register the function gives back changed, read after the call. GDI's 11:233D, `call 006C / test di, di`, 006C giving
+            // the place it made in DI: the C called it and went on with its own DI, and GDI wrote through it to a segment's end as Windows started.
+            if (o.language != Language::Assembly) {
+                const dsc::SegOff there = d.where_map.at(callee->second);
+                const Code16& its = code_of(there.seg);
+                const std::vector<Insn> callee_body = origin_body(its, there.off, origin_end_of(starts.at(there.seg), there.off, its.size()));
+                const unsigned changed = registers_changed(callee_body);
+                for (std::size_t b = 0; b < kLeft.size(); ++b)
+                    if ((changed >> b & 1) && read_as_left(body, k, 1u << b)) read_later[callee->second] |= 1u << b;
+                if (const auto left = register_given_back(body, k, callee_body))
+                    found.emplace_back(va, "reads the " + origin_upper(left->first) + " that " + res.functions.at(callee->second).name + " gives back (" +
+                                               text::hex(static_cast<std::uint64_t>(call.address), 4) + ", then " + text::hex(static_cast<std::uint64_t>(left->second), 4) + ")");
+            }
+            if (const unsigned regs = returned_as_left(body, k, (1u << kLeft.size()) - 1)) handed_on.push_back({va, callee->second, call.address, regs});
             // BX, CX or ES read after the call, on some way from it, as the function left it: no C function promises to keep them, nor gives a result there,
             // and hand-written code reads them (KRNL386's callers of its own functions; no C compiler's code reads one after a call before it sets it)
             if (o.language != Language::Assembly) continue;
-            std::set<std::pair<std::size_t, unsigned>> seen;                 // (instruction, the registers still as left: bits of kLeft)
-            std::vector<std::pair<std::size_t, unsigned>> work{{k + 1, 7}};
-            static constexpr std::array<std::string_view, 3> kLeft = {"bx", "cx", "es"};
-            std::string read_as_left;
-            while (!work.empty() && read_as_left.empty() && seen.size() < 200) {
-                auto [q, left] = work.back();
-                work.pop_back();
-                if (q >= body.size() || !seen.insert({q, left}).second) continue;
-                const Insn& i = body[q];
-                if (!i.regs_ok || origin_one_of(i.mn, {"call", "lcall", "ljmp", "int", "ret", "retf", "iret"})) continue;
-                Regs r = origin_regs_of(i);
-                if (origin_one_of(i.mn, {"xor", "sub"}) && i.operands.size() == 2 && i.operands[0].kind == OperandKind::Register && i.operands[1].kind == OperandKind::Register &&
-                    i.operands[0].reg == i.operands[1].reg)
-                    r.read = {};   // (made zero)
-                const auto touches = [](const auto& regs, std::string_view name) {
-                    return std::any_of(regs.begin(), regs.end(), [&](std::uint16_t reg) {
-                        const std::string n = dsc::register_name16(reg);
-                        return n == name || (name != "es" && n.size() == 2 && n[0] == name[0] && (n[1] == 'l' || n[1] == 'h'));
-                    });
-                };
-                for (std::size_t b = 0; b < kLeft.size(); ++b) {
-                    if (!(left >> b & 1)) continue;
-                    const bool memory = kLeft[b] == "es" && std::any_of(i.operands.begin(), i.operands.end(), [](const dsc::Operand& op) { return op.kind == OperandKind::Memory && op.segment == X86_REG_ES; });
-                    // (`push cx` makes room as often as it reads)
-                    if ((touches(r.read, kLeft[b]) || memory) && i.mn != "push") {
-                        read_as_left = origin_upper(std::string(kLeft[b])) + " (" + o.name + " " + text::hex(static_cast<std::uint64_t>(call.address), 4) + ", then " +
-                                       text::hex(static_cast<std::uint64_t>(i.address), 4) + " " + i.mn + " " + i.op_str + ")";
-                        break;
-                    }
-                    if (touches(r.written, kLeft[b])) left &= ~(1u << b);
-                }
-                if (left == 0) continue;
-                if (i.in_group(X86_GRP_JUMP) && !i.operands.empty() && i.operands[0].kind == OperandKind::Immediate) {
-                    const std::int64_t target = i.operands[0].imm & 0xFFFF;
-                    const auto there = std::lower_bound(body.begin(), body.end(), target, [](const Insn& x, std::int64_t at) { return x.address < at; });
-                    if (there != body.end() && there->address == target) work.push_back({static_cast<std::size_t>(there - body.begin()), left});
-                }
-                if (i.mn != "jmp") work.push_back({q + 1, left});
-            }
-            if (!read_as_left.empty()) found.emplace_back(callee->second, "its caller reads what it left in " + read_as_left);
+            for (std::size_t b = 0; b < 3; ++b)
+                if (read_as_left(body, k, 1u << b)) read_later[callee->second] |= 1u << b;
+            if (const auto left = read_as_left(body, k, 7))
+                found.emplace_back(callee->second, "its caller reads what it left in " + origin_upper(std::string(left->first)) + " (" + o.name + " " +
+                                                       text::hex(static_cast<std::uint64_t>(call.address), 4) + ", then " + text::hex(static_cast<std::uint64_t>(left->second->address), 4) + " " +
+                                                       left->second->mn + " " + left->second->op_str + ")");
+        }
+    }
+    // ... and one a caller reads that only calls another function and returns: what that one left there. GDI's 1:36A2 gives a font's flags in BL to
+    // 3C02, which goes back with them to 22AA's `or cl, bl`: its C left anything there, and the first thing drawn called through a null pointer.
+    for (bool again = true; again;) {
+        again = false;
+        for (const HandedOn& h : handed_on) {
+            const auto wanted = read_later.find(h.caller);
+            if (wanted == read_later.end()) continue;
+            const unsigned regs = wanted->second & h.regs & ~read_later[h.callee];
+            if (regs == 0) continue;
+            const dsc::SegOff there = d.where_map.at(h.callee);
+            const Code16& its = code_of(there.seg);
+            const unsigned given = regs & registers_changed(origin_body(its, there.off, origin_end_of(starts.at(there.seg), there.off, its.size())));
+            if (given == 0) continue;   // (it does not touch them, or puts them away)
+            read_later[h.callee] |= given;
+            again = true;
+            for (std::size_t b = 0; b < kLeft.size(); ++b)
+                if (given >> b & 1)
+                    found.emplace_back(h.callee, "a caller of its caller reads what it left in " + origin_upper(std::string(kLeft[b])) + " (" + res.functions.at(h.caller).name + " " +
+                                                     text::hex(static_cast<std::uint64_t>(h.at), 4) + " returns with it)");
         }
     }
     for (auto& [va, o] : res.functions) {

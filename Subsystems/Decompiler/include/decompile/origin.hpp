@@ -89,6 +89,14 @@ std::optional<std::int64_t> ax_kept_by_callee(const std::vector<decompile::descr
 // Where the whole of EAX is read after body[call], as that call left it: a result in 32 bits, which 16-bit C gives back in DX:AX (KRNL386's 3:18BA,
 // `call 17B0 / or eax, eax / jnz`: the C of 17B0 left the high half as it was).
 std::optional<std::int64_t> eax_read_whole_after(const std::vector<decompile::describe::Insn>& body, std::size_t call);
+// The register (BX, CX, ES, SI or DI) that a function with the body `callee` changes and never puts away, and where, after the call body[call], it is
+// read as that function left it: C has no way to take a result there.
+std::optional<std::pair<std::string, std::int64_t>> register_given_back(const std::vector<decompile::describe::Insn>& body, std::size_t call,
+                                                                        const std::vector<decompile::describe::Insn>& callee);
+// `wanted` (one of those registers) when the function called at body[call] changes it and this one returns with it as it was left: a caller that reads it
+// reads that function's.
+std::optional<std::string> register_handed_on(const std::vector<decompile::describe::Insn>& body, std::size_t call, const std::vector<decompile::describe::Insn>& callee,
+                                              std::string_view wanted);
 
 // The text `codebreaker origin <module>` prints: "<name>: N functions -- C C, A assembly", the twelve commonest reasons, and with `list` a
 // line for each function.
