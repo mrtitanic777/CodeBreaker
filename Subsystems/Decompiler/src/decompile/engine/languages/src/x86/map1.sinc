@@ -1129,8 +1129,8 @@ with : lockprefx=0 {
 :TPAUSE Rmr32    is $(MAP1)  & $(PRE_66) $(ESC0F) byte=0xAE; reg_opcode=6 & mod=3 & Rmr32 {
     tpause(Rmr32, EDX, EAX);
 }
-:VERR rm16      is $(MAP1) $(ESC0F) byte=0x0; rm16 & reg_opcode=4 ...      { ZF = verr(); }
-:VERW rm16      is $(MAP1) $(ESC0F) byte=0x0; rm16 & reg_opcode=5 ...      { ZF = verw(); }
+:VERR rm16      is $(MAP1) $(ESC0F) byte=0x0; rm16 & reg_opcode=4 ...      { ZF = verr(rm16); }
+:VERW rm16      is $(MAP1) $(ESC0F) byte=0x0; rm16 & reg_opcode=5 ...      { ZF = verw(rm16); }
 # MFL added VMX opcodes
 #
 # AMD hardware assisted virtualization opcodes

@@ -267,6 +267,8 @@ ModuleFacts module_facts16(std::optional<ByteView> code, std::int64_t off, std::
 
 namespace {
 
+constexpr Va kFirstInstruction = 3;   // the bytes of `mov ax, DGROUP`, which Windows writes over an exported function's first three
+
 // A 16-bit module being made compilable: each step of compilable16 reads what the steps before it decided, and adds what it decides, to these.
 struct Compile16 {
     Services& services;
@@ -313,6 +315,7 @@ struct Compile16 {
     SharedSelectorStructs shared;
     std::set<std::int64_t> data_bytes;   // (the data segment's bytes a far address was written as: g_01e0)
     std::set<std::int64_t> other_data;
+    std::map<Va, std::string> byte_functions;   // (whose first instruction some function reads as bytes)
     std::vector<NamesUsed> used;
     std::set<std::string> called;
     std::vector<std::string> macros;
@@ -785,17 +788,34 @@ void Compile16::collect_texts() {
         return v;
     }();
     for (const Va va : final_vas) {
-        const std::string& name = by_va.at(va);
-        const std::string body = with_interrupt_local(std::string(text::trim(texts.at(name))));
-        const auto f = found_of.find(name);
-        const ModuleFacts found = f != found_of.end() ? f->second : ModuleFacts();
-        const FunctionNotes known = d.notes.contains(name) ? d.notes.at(name) : FunctionNotes();
-        struct_notes.insert(struct_notes.end(), known.structs.begin(), known.structs.end());
-        for (const core16::GlobalNote& g : known.globals) {
+        const auto known = d.notes.find(by_va.at(va));
+        if (known == d.notes.end()) continue;
+        for (const core16::GlobalNote& g : known->second.globals) {
             const auto have = sizes.find(g.address);
             sizes[g.address] = g.bytes <= 4 ? std::max<std::int64_t>(have == sizes.end() ? 0 : have->second, g.bytes) : (have == sizes.end() ? 2 : have->second);
             if (g.elem == 1 || g.elem == 2 || g.elem == 4) elems[g.address] = g.elem;
         }
+    }
+    std::set<std::string> read_as_bytes;
+    for (const Va va : final_vas) {
+        const std::string& name = by_va.at(va);
+        std::map<Va, std::int64_t> own;   // {a global: the bytes of it this function uses}
+        if (const auto known = d.notes.find(name); known != d.notes.end())
+            for (const core16::GlobalNote& g : known->second.globals) own[g.address] = std::max<std::int64_t>(own[g.address], g.bytes);
+        // (a word of a long another function uses whole: passed as the long it is declared as, COMPOBJ's CallObjectInWOW pushed four bytes for two)
+        const auto narrower = [&](std::string_view prefix, std::uint32_t address) -> std::optional<std::string> {
+            const auto used_here = own.find(address);
+            if (used_here == own.end() || used_here->second <= 0 || used_here->second >= sizes.at(address) || prefix == "pc") return std::nullopt;
+            const bool near = (address >> 16) == 0 || core16::where(address).seg == static_cast<std::uint32_t>(d.data_segment);
+            return internal::global_type16(prefix, used_here->second, std::nullopt) + (near ? " *" : " __far *");
+        };
+        const std::string plain = with_split_parameters(with_interrupt_local(std::string(text::trim(texts.at(name)))));
+        const std::string body = with_narrower_globals(
+            with_function_bytes(plain, [&](std::string_view word) { return texts.contains(std::string(word)); }, read_as_bytes), narrower);
+        const auto f = found_of.find(name);
+        const ModuleFacts found = f != found_of.end() ? f->second : ModuleFacts();
+        const FunctionNotes known = d.notes.contains(name) ? d.notes.at(name) : FunctionNotes();
+        struct_notes.insert(struct_notes.end(), known.structs.begin(), known.structs.end());
         if (const auto fl = flags_of.find(name); fl != flags_of.end()) {
             for (const std::string& flag : fl->second) {
                 if (flag == "near") m.near.insert(name);
@@ -815,6 +835,8 @@ void Compile16::collect_texts() {
         // (an import's value used bare is the import: backends/c._selector_imports)
         for (const auto& [import, how] : found.selector_imports) m.selector_imports[import] = how;
     }
+    for (const Va va : final_vas)
+        if (read_as_bytes.contains(by_va.at(va))) byte_functions[va] = by_va.at(va);
     for (const auto& [seg, bytes] : d.images)
         if (!d.code.contains(seg) && seg != d.data_segment) other_data.insert(seg);
     m.code_data = cd.defs;
@@ -881,7 +903,11 @@ void Compile16::declare_globals() {
         const std::string key = prefix + "Ram" + addr;
         if (called_through.contains(key)) ty = size == 4 ? "code __far *" : "code __near *";
         const auto selector_import = d.selector_imports.find(va >> 16);
-        if (place.seg == static_cast<std::uint32_t>(d.data_segment) || (va >> 16) == 0) {
+        const auto beside = byte_functions.lower_bound(va);   // (the operand of an instruction read as bytes: in the function, where the build puts it)
+        const auto patched = beside == byte_functions.begin() ? byte_functions.end() : std::prev(beside);
+        if (patched != byte_functions.end() && va - patched->first < kFirstInstruction) {
+            macros.push_back(std::format("#define {} (*({} __far *)((uint1 __far *){} + {}))", key, ty, patched->second, va - patched->first));
+        } else if (place.seg == static_cast<std::uint32_t>(d.data_segment) || (va >> 16) == 0) {
             // (segment 0: an address the core folded to a constant -- a table index after it copied a shared tail, LZEXPAND's sub_11_00AB
             // `cRam00000095` -- an offset through DS like the rest; it was declared nowhere and the C did not compile)
             macros.push_back("#define " + key + " (*(" + ty + " *)0x" + text::signed_hex((va >> 16) == 0 ? (va & 0xFFFF) : place.off) + ")");

@@ -332,6 +332,16 @@ std::string interrupt_helper_name(std::uint32_t vector, std::span<const std::str
 std::vector<std::string> interrupt_helpers(const Interrupts& used);
 // A function's text with the record of its interrupts' registers as its first local, when it takes any.
 std::string with_interrupt_local(std::string text);
+// `f == (code)0xb8`, the first byte of a function's instructions compared, written as a read of that byte: `*(uint1 __far *)f == 0xb8`. For each word
+// `is_function` accepts; those read so are added to `read`. (The C runtime of a DLL reads its data segment's selector out of an exported function
+// Windows has patched: `mov ax, DGROUP`.)
+std::string with_function_bytes(std::string text, const std::function<bool(std::string_view)>& is_function, std::set<std::string>& read);
+// `stack0x0007`, the decompiler's name for the upper bytes of a parameter that it splits, as a local of its own, where the function sets it before it
+// reads it. Read first, they are the caller's: the text stays, and does not compile.
+std::string with_split_parameters(std::string text);
+// The variables a function uses fewer bytes of than others do, each written as those bytes: `(*(uint2 *)&xRam101803dc)`. `narrower` answers with the
+// type for a name (`uint2 *`), or with nothing where the name is used whole.
+std::string with_narrower_globals(std::string text, const std::function<std::optional<std::string>(std::string_view prefix, std::uint32_t address)>& narrower);
 // Assembly for the routines the interrupt helpers call. `vectors` are the interrupt vectors taken.
 // (`segment`, `segment_class`: where they go)
 std::string interrupt_routines(const std::set<std::uint32_t>& vectors, const std::string& segment = "_TEXT", const std::string& segment_class = "XCODE");

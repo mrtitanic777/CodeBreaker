@@ -689,7 +689,7 @@ CB_TEST("build.functions.build16_links_and_says_where_each_function_is", [] {
     CB_CHECK_EQ(lnk.size(), expected.size());
     for (std::size_t i = 0; i < lnk.size() && i < expected.size(); ++i) CB_CHECK_EQ(std::string(lnk[i]), expected[i]);
     // the data segment, the original's code segment, and the data of the code segment were compiled in
-    CB_CHECK(fs::read_text(dir / "data.c").find("char codebreaker_data_segment = 1;") != std::string::npos);
+    CB_CHECK(fs::read_text(dir / "data.c").find("unsigned char codebreaker_data_start[] = {1};") != std::string::npos);
     CB_CHECK(fs::read_text(dir / "data.c").find("CODEBREAKER_SEGMENT_2\")) codebreaker_segment_2[] = {\n1,2,3\n};") != std::string::npos);
     CB_CHECK(fs::read_text(dir / "image01.c").find("codebreaker_code_image_1[] = {\n9,9,9") != std::string::npos);
     CB_CHECK(fs::read_text(dir / "calls.txt").find("-nt=CODE1 image01.c") != std::string::npos);

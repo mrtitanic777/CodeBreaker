@@ -211,8 +211,9 @@ struct Win16LaneSpec {
 class Win16Lane final : public Kind {
 public:
     // Bump when what is built or compared changes. 23: the branch-guided inputs found path by path; a fingerprint carries its path; paths= limits; what
-    // the deeper inputs showed of the judge itself. 24: the C++ lane's own digests and guessing.
-    static constexpr int kRev = 24;
+    // the deeper inputs showed of the judge itself. 24: the C++ lane's own digests and guessing. 25: a module whose C uses its data segment's value builds; the pointers in
+    // the data are the rebuild's. 26: CallProc32W removes the parameters it is told to.
+    static constexpr int kRev = 26;
 
     explicit Win16Lane(Win16LaneSpec spec);
 
@@ -244,7 +245,7 @@ public:
     // What judge_function is handed for every function of a build.
     struct Context {
         std::filesystem::path module, dll;
-        Bytes data_image;                         // the original's data segment, as the file holds it
+        Bytes data_image;                         // the original's data segment, its pointers the rebuild's (rebuilt_data)
         std::map<std::uint32_t, std::uint32_t> order;       // rebuilt code segment -> the original's
     };
 
@@ -263,6 +264,11 @@ public:
     // {segment: the original's bytes of it} for each code segment some of whose C still reads it through CS at the original's offsets -- what c_text
     // could not name, or, with the naming turned off (CB_CODE_DATA=0), every segment whose C reads through CS.
     static std::map<int, Bytes> code_images(const decompile::c_text::Module16& module, const formats::ne::Module& ne);
+    // The original's data segment for the rebuild to run on: its pointers into the module name the same things where the build put them -- a function
+    // of `built` ({its place in the original: in the rebuild}), a code segment of `order`, the data segment itself (`data_segment`, the rebuild's).
+    // Left as the file holds them they were links of the relocation chain, and what followed one faulted.
+    static Bytes rebuilt_data(const formats::ne::Module& original, const std::map<core16::SegOff, build::functions::SegmentOffset>& built,
+                              const std::map<std::uint32_t, std::uint32_t>& order, std::uint32_t data_segment);
     bool concolic_ready() const;
     const Win16LaneSpec& spec() const { return spec_; }
 

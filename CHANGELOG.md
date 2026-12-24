@@ -7,6 +7,9 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **More of Windows 95's 16-bit code is C that matches** (2026-12-23): 1,667 of the 2,221 functions of 25 modules, was 1,435 with SHELL.DLL and TOOLHELP.DLL
+  uncheckable (now 92 of 113 and 58 of 86). A module's data is checked with its pointers aimed at the rebuilt functions, `VERR` and `VERW` say which selector
+  they test, a word of a long is used as a word, and `CallProc32W` removes the parameters it is told to. A data file that does not compile says so.
 - **The solver is CodeBreaker's own; Z3 is gone** (2026-12-23): `emulate/bit_solver` finds the inputs that take each path of a function, or proves there are
   none. Asked 39,500 questions from real modules beside Z3 it never contradicted it, settled 187 that Z3 gave up on (Z3 settled 23 that it did not) and took less
   than half the time. The 32-bit program has it too, so a check on Windows XP explores paths as on Windows 11. It turns a zero test with 2 rather than 1 where

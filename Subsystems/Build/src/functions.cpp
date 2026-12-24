@@ -890,11 +890,11 @@ Built16 FunctionBuilder::build16(const Tools16& tools, const Build16Input& in) {
     for (const std::string& n : in.order)
         if (!dropped.contains(n)) live.push_back(n);
     // One initialised byte, so the DLL has a data segment at all: that segment is where the original's data is put when
-    // the DLL is run for judging.
-    std::vector<std::string> data = {"char codebreaker_data_segment = 1;"};
+    // the DLL is run for judging. (Its name is the one a module's header declares when its C uses the segment's value.)
+    std::vector<std::string> data = {"unsigned char codebreaker_data_start[] = {1};"};
     for (const auto& [n, image] : in.segments)   // other segments the code reads from
         data.push_back(std::format("uint1 __based(__segname(\"CODEBREAKER_SEGMENT_{0}\")) codebreaker_segment_{0}[] = {{\n{1}\n}};", n, chunked(image)));
-    (void)compile(wcc, cflags16(), outdir, "data", text::join(data, "\n"));
+    const std::string data_problem = compile(wcc, cflags16(), outdir, "data", text::join(data, "\n"));
     std::vector<std::string> lines = {"system windows dll", "name m.dll", "option quiet, map, nodefaultlibs, caseexact, undefsok",
                                       "libpath " + fs::to_text(tools.lib_dir)};
     std::vector<std::pair<int, std::string>> images;   // (first in their segments: at offset 0)
@@ -993,7 +993,7 @@ Built16 FunctionBuilder::build16(const Tools16& tools, const Build16Input& in) {
     Built16 built;
     if (!dll) {
         built.dropped = std::move(dropped);
-        for (const std::string& n : live) built.dropped.insert_or_assign(n, "link: " + why);
+        for (const std::string& n : live) built.dropped.insert_or_assign(n, data_problem.empty() ? "link: " + why : "the module's data does not compile: " + data_problem);
         return built;
     }
     built.dll = dll;
@@ -1006,12 +1006,13 @@ Built16 FunctionBuilder::build16(const Tools16& tools, const Build16Input& in) {
     }
     // lines of the map: <segment>:<offset>[+*] <symbol>
     static const Regex symbol_line(R"((?m)^([0-9A-Fa-f]{4}):([0-9A-Fa-f]{4,8})[+*]?\s+(\S+)\s*$)");
-    const std::set<std::string> live_set(live.begin(), live.end());
+    std::map<std::string, std::string> live_set;   // (a name as plain_symbol leaves it, `EXPORTEDSTUB`: the function, `___EXPORTEDSTUB`)
+    for (const std::string& n : live) live_set.try_emplace(plain_symbol(n), n);
     symbol_line.for_each_match(map_text, [&](const RegexMatch& m) {
         const std::string name = plain_symbol(m.group(3));
         const auto seg = text::parse_int<std::uint16_t>(m.group(1), 16);
         const auto off = text::parse_int<std::uint32_t>(m.group(2), 16);
-        if (seg && off && live_set.contains(name)) built.where.try_emplace(name, SegmentOffset{*seg, *off});
+        if (const auto n = live_set.find(name); seg && off && n != live_set.end()) built.where.try_emplace(n->second, SegmentOffset{*seg, *off});
         return true;
     });
     return built;

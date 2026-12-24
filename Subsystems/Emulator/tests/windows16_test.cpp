@@ -688,6 +688,28 @@ CB_TEST("emulate.windows16.trace_answers_the_imports_it_is_given_and_probe_the_m
     CB_CHECK(u.imports_hit.front().n > 0);
 });
 
+// CallProc32W's last argument says how many parameters of four bytes it removes beside its own three.
+CB_TEST("emulate.windows16.callproc32w_removes_as_many_parameters_as_it_is_told", [] {
+    const auto removed = [](std::uint32_t count) {
+        World w;
+        ProbeOptions o;
+        o.function = CodePoint{4, 0x13A};
+        o.args = {1, 2};
+        std::optional<std::int64_t> bytes;
+        o.stub = [&](ImportHit& hit, core16::Uc&, HeapContext&) -> StubResult {
+            hit.api = "KERNEL.CALLPROC32W";
+            hit.args_stack = {static_cast<std::int64_t>(count), 0, 0};
+            return StubResult{0, 0, std::nullopt};
+        };
+        const Trace16 t = w.runner.probe(module_path("lz"), o);
+        if (!t.imports_hit.empty() && t.imports_hit.front().arg_bytes) bytes = *t.imports_hit.front().arg_bytes;
+        return bytes;
+    };
+    CB_CHECK_EQ(removed(3).value_or(-1), std::int64_t{24});
+    CB_CHECK_EQ(removed(0).value_or(-1), std::int64_t{12});
+    CB_CHECK(!removed(0x7FFF).has_value());   // (no such call: not known)
+});
+
 CB_TEST("emulate.windows16.heap_blocks_are_distinct_selectors_over_real_windows", [] {
     fs::ScopedTempDir dir("cb-windows16-heap");
     auto machine = unicorn_uc::open_x86(32);

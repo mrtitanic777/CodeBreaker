@@ -55,10 +55,14 @@ const OrderedMap<std::string, std::string>& intrinsics16() {
         {"out", "void out(uint2 port, uint1 value);\n#pragma aux out = 0xEE parm [dx] [al];"},
         {"LOCK", "#define LOCK()    /* the next instruction carries a LOCK prefix */"},
         {"UNLOCK", "#define UNLOCK()  /* (the end of that instruction) */"},
-        // LSL: the limit of a selector's segment, 32 bits (lsl eax,eax; edx = its high half)
+        // LSL, as the description of the processor says it: the limit's low 16 bits, and above them whether the selector has one (ZF)
+        // -- lsl ax, ax / mov dx, 1 / jz over / dec dx
         {"SegmentLimit",
-         "uint4 SegmentLimit(uint2 selector);\n#pragma aux SegmentLimit = 0x66 0x0f 0x03 0xc0 "
-         "0x66 0x8b 0xd0 0x66 0xc1 0xea 0x10 parm [ax] value [dx ax] modify exact [ax dx];"},
+         "uint4 SegmentLimit(uint2 selector);\n#pragma aux SegmentLimit = 0x0f 0x03 0xc0 0xba 0x01 0x00 0x74 0x01 0x4a "
+         "parm [ax] value [dx ax] modify exact [ax dx];"},
+        // VERR, VERW: whether the selector's segment can be read, written -- verr ax / mov al, 1 / jz over / dec al
+        {"verr", "uint1 verr(uint2 selector);\n#pragma aux verr = 0x0f 0x00 0xe0 0xb0 0x01 0x74 0x02 0xfe 0xc8 parm [ax] value [al] modify exact [ax];"},
+        {"verw", "uint1 verw(uint2 selector);\n#pragma aux verw = 0x0f 0x00 0xe8 0xb0 0x01 0x74 0x02 0xfe 0xc8 parm [ax] value [al] modify exact [ax];"},
         {"POPCOUNT", "static uint2 POPCOUNT(uint4 x) { uint2 n = 0; while (x) { n += (uint2)(x & 1); x >>= 1; } return n; }"},
     };
     return table;
@@ -124,6 +128,60 @@ std::string with_interrupt_local(std::string text) {
     CB_ASSERT(open != std::string::npos, "a function that takes an interrupt has no body");
     const std::size_t after = text.find('{', open) + 2;
     return text.insert(after, "  volatile struct codebreaker_registers codebreaker_int;\n");
+}
+
+std::string with_function_bytes(std::string text, const std::function<bool(std::string_view)>& is_function, std::set<std::string>& read) {
+    static const Regex compared(R"(\b(\w+) ([!=]=) \(code\)(0x[0-9a-f]+|\d+)\b)");
+    if (text.find("(code)") == std::string::npos) return text;
+    std::string out;
+    std::size_t at = 0;
+    compared.for_each_match(text, [&](const RegexMatch& c) {
+        if (!is_function(c[1])) return true;
+        read.emplace(c[1]);
+        out.append(text, at, c.start() - at);
+        out += std::format("*(uint1 __far *){} {} {}", c[1], c[2], c[3]);
+        at = c.end();
+        return true;
+    });
+    return out.append(text, at, std::string::npos);
+}
+
+std::string with_split_parameters(std::string text) {
+    static const Regex word(R"(\bstack0x([0-9a-f]{4})\b)");
+    const std::size_t body = text.find("\n{\n");
+    if (body == std::string::npos || text.find("stack0x") == std::string::npos) return text;
+    std::map<std::string, std::string> local;   // {the decompiler's name: ours}
+    bool set_first = true;
+    word.for_each_match(text, [&](const RegexMatch& w) {
+        if (local.contains(std::string(w[0]))) return true;
+        const std::size_t line = text.rfind('\n', w.start()) + 1;
+        set_first = text::trim(std::string_view(text).substr(line, w.start() - line)).empty() && std::string_view(text).substr(w.end(), 3) == " = ";
+        local.emplace(w[0], std::format("param_bytes_{:x}", text::parse_int<std::uint32_t>(w[1], 16).value_or(0)));
+        return set_first;
+    });
+    if (!set_first) return text;
+    std::string declared;
+    for (const auto& [theirs, ours] : local) {
+        text = text::replace_all(text, theirs, ours);
+        declared += "  uint4 " + ours + ";\n";
+    }
+    return text.insert(body + 3, declared);
+}
+
+std::string with_narrower_globals(std::string text, const std::function<std::optional<std::string>(std::string_view, std::uint32_t)>& narrower) {
+    static const Regex global(R"(\b([a-z]+)Ram([0-9a-f]{8})\b)");
+    if (text.find("Ram") == std::string::npos) return text;
+    std::string out;
+    std::size_t at = 0;
+    global.for_each_match(text, [&](const RegexMatch& g) {
+        const auto type = narrower(g[1], text::parse_int<std::uint32_t>(g[2], 16).value_or(0));
+        if (!type) return true;
+        out.append(text, at, g.start() - at);
+        out += std::format("(*({})&{})", *type, g[0]);
+        at = g.end();
+        return true;
+    });
+    return out.append(text, at, std::string::npos);
 }
 
 // codebreaker_int<n> loads the registers the helper set (`set`, a bit each in the registers' order) from the record its caller has on the stack, which it

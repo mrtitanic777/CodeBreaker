@@ -181,6 +181,30 @@ CB_TEST("decompile.c_text.a_function_that_takes_an_interrupt_has_its_registers",
     CB_CHECK_EQ(ct::with_interrupt_local("int f()\n{\n  return print_AX;\n}"), "int f()\n{\n  return print_AX;\n}");
 });
 
+CB_TEST("decompile.c_text.a_functions_first_byte_is_read_as_a_byte", [] {
+    std::set<std::string> read;
+    const auto is_function = [](std::string_view w) { return w == "stub"; };
+    CB_CHECK_EQ(ct::with_function_bytes("  if (stub == (code)0xb8) {\n  if (other != (code)0x0) {", is_function, read),
+                "  if (*(uint1 __far *)stub == 0xb8) {\n  if (other != (code)0x0) {");
+    CB_CHECK(read == std::set<std::string>{"stub"});
+});
+
+CB_TEST("decompile.c_text.the_upper_bytes_of_a_parameter_are_a_local", [] {
+    CB_CHECK_EQ(ct::with_split_parameters("int2 f(a3)\nint2 a3;\n{\n  xunknown4 x;\n  stack0x0007 = SUB43(x,1);\n  x = CONCAT31(stack0x0007,1);\n}"),
+                "int2 f(a3)\nint2 a3;\n{\n  uint4 param_bytes_7;\n  xunknown4 x;\n  param_bytes_7 = SUB43(x,1);\n  x = CONCAT31(param_bytes_7,1);\n}");
+    const std::string read_first = "int2 f(a3)\nint2 a3;\n{\n  x = stack0x0007;\n  stack0x0007 = 1;\n}";
+    CB_CHECK_EQ(ct::with_split_parameters(read_first), read_first);
+});
+
+CB_TEST("decompile.c_text.a_word_of_a_long_is_used_as_a_word", [] {
+    const auto narrower = [](std::string_view prefix, std::uint32_t address) -> std::optional<string> {
+        if (address != 0x101803dc) return std::nullopt;
+        return string(prefix == "i" ? "int2" : "uint2") + " *";
+    };
+    CB_CHECK_EQ(ct::with_narrower_globals("f(3,xRam101803dc,xRam101803de);\n  iRam101803dc = 1;", narrower),
+                "f(3,(*(uint2 *)&xRam101803dc),xRam101803de);\n  (*(int2 *)&iRam101803dc) = 1;");
+});
+
 CB_TEST("decompile.c_text.interrupt_routines", [] {
     const string r = ct::interrupt_routines({0x21});
     CB_CHECK(has(r, "_codebreaker_int21 proc far"));
@@ -261,7 +285,7 @@ CB_TEST("decompile.c_text.constants", [] {
     CB_CHECK(ct::header16().starts_with("typedef long long int8;"));
     CB_CHECK(ct::seg_ptr().starts_with("#define SEG_PTR(T, s)"));
     CB_CHECK_EQ(ct::interrupt_registers().size(), std::size_t(8));
-    CB_CHECK_EQ(ct::intrinsics16().size(), std::size_t(6));
+    CB_CHECK_EQ(ct::intrinsics16().size(), std::size_t(8));
     CB_CHECK(has(ct::intrinsics16().at("in"), "0xEC"));
 });
 

@@ -12,6 +12,7 @@
 #include "core/fs.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
+#include "decompile/describe.hpp"
 #include "emulate/native_shadow.hpp"
 #include "platforms/win16.hpp"
 #include "l2/backends/c.hpp"
@@ -785,6 +786,40 @@ std::map<int, Bytes> Win16Lane::code_images(const decompile::c_text::Module16& m
     return out;
 }
 
+Bytes Win16Lane::rebuilt_data(const formats::ne::Module& original, const std::map<core16::SegOff, build::functions::SegmentOffset>& built,
+                              const std::map<std::uint32_t, std::uint32_t>& order, std::uint32_t data_segment) {
+    const unsigned auto_seg = original.header().autodata_segment;
+    const std::vector<formats::ne::Segment> segments = original.segments();
+    if (auto_seg == 0 || auto_seg > segments.size()) return {};
+    const formats::ne::Segment& s = segments[auto_seg - 1];
+    if (s.file_offset == 0 || s.file_offset >= original.data().size()) return {};
+    const ByteView file = original.data().subspan(s.file_offset, std::min<std::uint64_t>(s.length, original.data().size() - s.file_offset));
+    Bytes out(file.begin(), file.end());
+    const auto put = [&](std::size_t at, std::uint32_t value) {
+        if (at + 2 > out.size()) return;
+        out[at] = static_cast<std::uint8_t>(value);
+        out[at + 1] = static_cast<std::uint8_t>(value >> 8);
+    };
+    std::map<std::uint32_t, std::uint32_t> segment_of;   // the original's segment -> the rebuild's
+    for (const auto& [mine, theirs] : order) segment_of.try_emplace(theirs, mine);
+    if (data_segment != 0) segment_of[auto_seg] = data_segment;
+    for (const formats::ne::InternalPlace& p : original.internal_places(s)) {
+        // (a selector alone after a zero word: a pointer to what is first in the segment, or no pointer. The word stays)
+        const auto function = built.find(core16::SegOff{p.segment, p.offset});
+        const bool to_function = function != built.end() && !(p.source == 2 && p.offset == 0);
+        if (to_function || p.source != 2) put(p.site, to_function ? function->second.offset : p.offset);
+        if (p.source == 5) continue;
+        const auto segment = segment_of.find(p.segment);
+        if (to_function) put(p.site + 2, w16::selector(w16::kModuleSlot + function->second.segment - 1u));
+        else if (segment != segment_of.end()) put(p.site + 2, w16::selector(w16::kModuleSlot + segment->second - 1));
+    }
+    std::set<core16::SegOff> starts;   // (and the words of a table of near code pointers, which no relocation marks)
+    for (const auto& [at, place] : built) starts.insert(at);
+    for (const auto& [site, place] : decompile::describe::near_code_tables(original, starts).sites)
+        if (const auto function = built.find(core16::SegOff{place.seg, place.off}); function != built.end()) put(site, function->second.offset);
+    return out;
+}
+
 Built Win16Lane::build(const Prepared& prepared, const stdfs::path& module_path, const stdfs::path& work) const {
     const auto& m = static_cast<const PreparedWin16&>(prepared);
     const decompile::c_text::Module16& module = *m.module;
@@ -793,16 +828,6 @@ Built Win16Lane::build(const Prepared& prepared, const stdfs::path& module_path,
     const Win16LaneSpec::Rebuilt rebuilt = spec_.build_dll(module, work, code_images(module, nef));
     Built built;
     std::map<std::string, std::string> dropped(rebuilt.dropped.begin(), rebuilt.dropped.end());
-    // the original's data segment, as the file holds it
-    Bytes data_image;
-    if (const unsigned auto_seg = nef.header().autodata_segment; auto_seg != 0) {
-        const std::vector<formats::ne::Segment> segments = nef.segments();
-        if (auto_seg <= segments.size() && segments[auto_seg - 1].file_offset != 0 && segments[auto_seg - 1].file_offset < nef.data().size()) {
-            const formats::ne::Segment& s = segments[auto_seg - 1];
-            const ByteView bytes = nef.data().subspan(s.file_offset, std::min<std::uint64_t>(s.length, nef.data().size() - s.file_offset));
-            data_image.assign(bytes.begin(), bytes.end());
-        }
-    }
     std::map<std::uint64_t, core16::SegOff> where;
     for (const auto& [va, name] : module.made.by_va()) {
         const auto at = module.where.find(static_cast<std::int64_t>(va));
@@ -838,8 +863,14 @@ Built Win16Lane::build(const Prepared& prepared, const stdfs::path& module_path,
     auto context = std::make_shared<Context>();
     context->module = module_path;
     if (rebuilt.dll) context->dll = *rebuilt.dll;
-    context->data_image = std::move(data_image);
-    for (const std::string& fn : built.items) context->order.try_emplace(items->at(fn).built_segment, items->at(fn).segment);   // rebuilt code segment -> the original's
+    std::map<core16::SegOff, build::functions::SegmentOffset> places;
+    for (const std::string& fn : built.items) {
+        const Item& item = items->at(fn);
+        context->order.try_emplace(item.built_segment, item.segment);   // rebuilt code segment -> the original's
+        places[core16::SegOff{item.segment, item.offset}] = {static_cast<std::uint16_t>(item.built_segment), item.built_offset};
+    }
+    if (rebuilt.dll && !built.items.empty())
+        context->data_image = rebuilt_data(nef, places, context->order, formats::ne::Module::open_file(*rebuilt.dll).header().autodata_segment);
     built.judge = [this, items, context](const std::string& name) { return judge_function(*context, items->at(name)); };
     for (const auto& [fn, why] : dropped) built.missing[fn] = why;
     return built;

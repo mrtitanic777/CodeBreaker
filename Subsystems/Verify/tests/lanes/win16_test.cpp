@@ -345,6 +345,32 @@ CB_TEST("verify.win16.prepare_and_build_make_the_functions_the_units_judged", []
     CB_CHECK_THROWS_AS(UsageError, (void)Win16Lane(no_build).build(*prepared, w16_module(), work.path()));
 });
 
+CB_TEST("verify.win16.the_pointers_in_the_data_are_the_rebuilds", [] {
+    // LZEXPAND's data segment as a rebuild gets it: each pointer to a function that was built names it where the build put it, one to anything else
+    // keeps its offset, and all other bytes are the file's
+    const formats::ne::Module nef = formats::ne::Module::open_file(w16_module());
+    const unsigned data = nef.header().autodata_segment;
+    const formats::ne::Segment s = nef.segments()[data - 1];
+    const auto pointers = nef.internal_places(s);
+    std::map<core16::SegOff, build::functions::SegmentOffset> built;
+    for (const auto& p : pointers)
+        if (p.segment != data && p.offset != 0) built[{p.segment, p.offset}] = {7, p.offset + 0x100};
+    const std::map<std::uint32_t, std::uint32_t> order = {{7, 1}};
+    const Bytes got = Win16Lane::rebuilt_data(nef, built, order, 9);
+    CB_CHECK_EQ(got.size(), static_cast<std::size_t>(s.length));
+    const auto word = [&](std::size_t at) { return static_cast<std::uint32_t>(got[at] | got[at + 1] << 8); };
+    std::set<std::size_t> written;
+    for (const auto& p : pointers) {
+        for (std::size_t k = 0; k < (p.source == 5 ? 2u : 4u); ++k) written.insert(p.site + k);
+        const bool function = built.contains({p.segment, p.offset});
+        CB_CHECK_EQ(word(p.site), function ? p.offset + 0x100 : p.offset);
+        if (p.source != 5 && function) CB_CHECK_EQ(word(p.site + 2), std::uint32_t{w16::selector(w16::kModuleSlot + 6)});
+        if (p.source != 5 && p.segment == data) CB_CHECK_EQ(word(p.site + 2), std::uint32_t{w16::selector(w16::kModuleSlot + 8)});
+    }
+    for (std::size_t i = 0; i < got.size(); ++i)
+        if (!written.contains(i) && got[i] != nef.data()[s.file_offset + i]) CB_CHECK_EQ(i, std::size_t(0));
+});
+
 CB_TEST("verify.win16.code_segments_the_c_still_reads_are_given_to_the_build", [] {
     const formats::ne::Module nef = formats::ne::Module::open_file(w16_module());
     auto m = fake_module(3);

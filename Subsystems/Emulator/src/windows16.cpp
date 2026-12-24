@@ -1679,7 +1679,14 @@ Trace16 Runner::probe(const std::filesystem::path& path, const ProbeOptions& opt
         }
         if (!res.pop) {   // remove the arguments, as the real function would
             std::optional<std::uint32_t> size;
-            if (impl_->env.argument_bytes) size = impl_->env.argument_bytes(hit.api);
+            if (hit.api == "KERNEL.CALLPROC32W" || hit.api == "KERNEL.@517") {
+                // CallProc32W removes what its last argument says: that many parameters of four bytes, and its own three. (Read as removing none, a
+                // function of COMPOBJ that keeps no BP frame returned to one of them)
+                constexpr std::int64_t kMostParameters = 32;
+                if (!hit.args_stack.empty() && hit.args_stack[0] <= kMostParameters) size = static_cast<std::uint32_t>(4 * hit.args_stack[0] + 12);
+            } else if (impl_->env.argument_bytes) {
+                size = impl_->env.argument_bytes(hit.api);
+            }
             if (size) hit.arg_bytes = *size;
             else hit.arg_bytes.reset();
             if (size && *size) res.pop = *size;

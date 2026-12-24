@@ -358,6 +358,7 @@ languages added or fixed since were committed without IDs: the `*exact` variants
 | L14 | x86 decoding fixes found against Zydis: operands, vector lengths, prefixes, reserved fields, the 15-byte limit |
 | L15 | The x86 instruction sets that were missing: XOP, FMA4, TBM, LWP, AMX, AVX-VNNI-INT8/16, Key Locker and others |
 | L16 | APX, AVX10.2 and the newest AMX; EVEX fields, displacement scales and LOCK read as the processor does |
+| L17 | `VERR` and `VERW` name the selector they test (`src/x86/map1.sinc`): without it the C tested nothing, in every Windows 95 pointer check |
 
 ### L1 to L6: x86 and PowerPC basics
 
@@ -647,7 +648,7 @@ Six steps. Each change above is small and marked, so re-applying them is mechani
 
 1. Clone upstream: `git clone --filter=blob:none --no-checkout https://github.com/NationalSecurityAgency/ghidra.git`.
 2. Copy its `cpp/` over `core/cpp` and its language files over ours.
-   - Re-apply C1 to C28 and L1 to L16; each is small and marked (`git grep -l CodeBreaker -- Subsystems/Decompiler/src/decompile/engine/core`, and the
+   - Re-apply C1 to C28 and L1 to L17; each is small and marked (`git grep -l CodeBreaker -- Subsystems/Decompiler/src/decompile/engine/core`, and the
      entries above).
    - Drop any change upstream has fixed itself, C2, C6, C7, C9, C10, C21, C23 and C24 first.
    - Keep our `languages/src` additions (the `*exact` and Xenon descriptions).
