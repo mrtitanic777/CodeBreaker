@@ -4,7 +4,7 @@
 
 Matching two builds of a program function by function.
 
-A library linked into the program (RULES.md, "Linked components"), built by `migration/Build.cmake` as `cb_compare`.
+A library linked into the program (RULES.md, "Linked components"), built by `cmake/Build.cmake` as `cb_compare`.
 
 ## Exports
 

@@ -4,7 +4,7 @@
 
 Facts about a module: call graph, classes, calling conventions, globals, strings, structures.
 
-A library linked into the program (RULES.md, "Linked components"), built by `migration/Build.cmake` as `cb_analyze`.
+A library linked into the program (RULES.md, "Linked components"), built by `cmake/Build.cmake` as `cb_analyze`.
 
 ## Exports
 

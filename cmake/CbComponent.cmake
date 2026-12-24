@@ -101,7 +101,7 @@ function(cb_linked_driver manifest_json)
   endforeach()
 endfunction()
 
-# A dependency on a linked component (one migration/Build.cmake builds: "Source.lib") is its target there
+# A dependency on a linked component (one cmake/Build.cmake builds: "Source.lib") is its target there
 # (cb_source), whose headers are that code's: included as system headers, so the component's own warnings
 # (cb_strict_warnings) are about its own code. Every other dependency is a target of its own name.
 function(cb_link_dependencies target scope)
@@ -130,7 +130,7 @@ endfunction()
 
 function(cb_component)
   cb_read_manifest(manifest)
-  # A linked component (RULES.md, "Linked components") is a library of the program, which migration/Build.cmake builds.
+  # A linked component (RULES.md, "Linked components") is a library of the program, which cmake/Build.cmake builds.
   # One of kind "dll" is a driver as well: its driver is src/driver/, over that library, and carries its own static C
   # runtime as that code is built: nothing of the C++ library crosses the C interface (CbDriver.h). Its tests are
   # tests/driver/<Name>Test.cpp, one program each.

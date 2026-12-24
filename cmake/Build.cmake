@@ -1,7 +1,7 @@
-# migration/Build.cmake: builds the components moved from the first repository's src/ (docs/MIGRATION.md) as that tree did:
+# cmake/Build.cmake: builds the components moved from the first repository's src/ (docs/MIGRATION.md) as that tree did:
 # the same targets, flags, unity batches and engines. A component leaves it when it meets every rule (RULES.md).
 get_filename_component(CB_REPO "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
-set(CB_ROOT "${CB_REPO}/migration")
+set(CB_ROOT "${CB_REPO}/cmake")
 set(CB_AREA_ROOTS
   ${CB_REPO}/kernel/Runtime/include
   ${CB_REPO}/kernel/Core.Base/include
@@ -842,7 +842,7 @@ if(TARGET cb_build_replay)
 endif()
 endif()
 # A running program cannot be overwritten but can be renamed: before codebreaker.exe and cb_tests.exe are linked, a running
-# one is moved aside (migration/ReplaceRunning.cmd), so a build never fails because the service or a test run holds it.
+# one is moved aside (cmake/ReplaceRunning.cmd), so a build never fails because the service or a test run holds it.
 function(cb_replace_running target)
   if(WIN32)
     add_custom_command(TARGET ${target} PRE_LINK COMMAND cmd /c "${CB_ROOT}/ReplaceRunning.cmd" "$<TARGET_FILE:${target}>" VERBATIM)

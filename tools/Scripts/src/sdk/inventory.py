@@ -1,5 +1,5 @@
 # SDK phase 0 (docs/sdk/README.md, "Status"): what each area of the code is actually used for by the others.
-# Reads every source file's #include "..." lines, maps files to areas (the components of migration/Map.json), and writes the raw facts as
+# Reads every source file's #include "..." lines, maps files to areas (the components of cmake/Map.json), and writes the raw facts as
 # JSON for report.py. Run it from the repository's folder: python tools/Scripts/src/sdk/inventory.py [repository] [facts.json]
 import json, os, re, sys
 from collections import defaultdict
@@ -20,7 +20,7 @@ def area_of(rel):
     return parts[0] if len(parts) > 1 else '(root)'
 
 files = {}   # "<area>/<path>" -> the file: a component's include/, src/ and tests/ are one area's files
-for comp in json.load(open(os.path.join(REPO, 'migration', 'Map.json'), encoding='utf-8'))['components']:
+for comp in json.load(open(os.path.join(REPO, 'cmake', 'Map.json'), encoding='utf-8'))['components']:
     areas = comp['areas']
     for side in ('include', 'src', 'tests'):
         top = os.path.join(REPO, comp['group'], comp['name'], side)

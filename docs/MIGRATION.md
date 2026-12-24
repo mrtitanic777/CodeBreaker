@@ -1,21 +1,21 @@
-# How CodeBreaker's `src/` moved here
+# How CodeBreaker's `src/` became components
 
-The first repository, [CodeBreaker](https://github.com/mrtitanic777/CodeBreaker), kept two million lines in one `src/` folder. They were
+Up to 3.1.0, CodeBreaker kept two million lines in one `src/` folder. They were
 reused, not written again: the code moved as it was, then took the shape of [the design](DESIGN.md). This page is the record. The full
-plan, its steps and the scripts that did it are in this repository's history (up to 5912e73c).
+plan, its steps and the scripts that did it are in this repository's history.
 
-- **2026-12-17, the cutover.** `src/` as of CodeBreaker's commit be0b3fbcf became this repository's code, and the old `src/` was retired.
+- **2026-12-17, the cutover.** `src/` as of commit be0b3fbcf became the components' code, and the old `src/` was retired.
 - **2026-12-17 and 18, the shape.** Every folder became components with `include/`, `src/` and `tests/`; formats were split by family, the
   decompiler by processor family, and translation into L2 and the languages.
 - **Since 2026-12-18** there is one build, `Build.cmd`.
 
-`migration/` holds what the build still uses:
+What the build still uses is in `cmake/` (a folder of its own, `migration/`, until 2026-12-23):
 
 | File | What it is |
 |---|---|
 | `Build.cmake`, `Components.cmake` | The build of the moved components: libraries, engines and `cb_tests`; the program is `shells/CodeBreaker`. Edited by hand now |
 | `Map.json` | Which old folder went to which component |
-| `Measure.py` | Runs the tests in shards, and measures builds and tests |
+| `tools/Scripts/src/Measure.py` | Runs the tests in shards, and measures builds and tests |
 
 An old path in a commit or a comment, such as `src/decompile/origin.cpp`, is found through the map: `decompile` is
 `subsystems/Decompiler`, so it is `subsystems/Decompiler/src/origin.cpp`.

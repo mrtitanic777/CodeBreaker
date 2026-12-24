@@ -28,7 +28,7 @@ sections by number, so keep the numbers when you edit the page.
 - The language is **C++20**. Code must build with MSVC, clang-cl and GCC (MinGW-w64). `Build.cmd all Release` builds all three.
 - MSVC builds with `/W4 /WX`, so its warnings are errors. Fix warnings instead of hiding them. A `#pragma warning` that's really
   needed has a comment saying why.
-- Programs use the static C++ runtime. `migration/Build.cmake` sets the flags for each compiler (`CB_FLAGS_STRICT`).
+- Programs use the static C++ runtime. `cmake/Build.cmake` sets the flags for each compiler (`CB_FLAGS_STRICT`).
 - `std::expected` (C++23) isn't used. `cb::Result<T>` does that job ([section 6](#6-errors)).
 - For a closed set of kinds, use `std::variant` with `std::visit`. Use virtual functions only for real extension points. Don't
   build designs on chains of `dynamic_cast`.
@@ -213,7 +213,7 @@ std::string log = text::from_latin1(r.out);
   large headers such as `json.hpp`, `<windows.h>`, Unicorn or SQLite in a public one.
 - Split a large file by job, and keep one public header.
 - Comments say **what the code does and why**, not what it used to be. Start each header by saying what the module is.
-- `migration/.clang-format` sets the layout.
+- `.clang-format` sets the layout.
 
 ## 14. Tests
 
@@ -252,11 +252,11 @@ Run only what a change can affect:
 | `Build.cmd msvc Release cb_tests` | Builds the tests and what they need |
 | `build\msvc\Migrated\bin\Release\cb_tests.exe --filter formats.pe` | Runs the tests whose names contain this text (`--filter formats.` is one area) |
 | `Build.cmd msvc Release` | Builds everything, checks the rules and runs the components' tests |
-| `python migration\Measure.py test --shards 8` | Runs every test of `cb_tests` in eight parts at once |
+| `python tools\Scripts\src\Measure.py test --shards 8` | Runs every test of `cb_tests` in eight parts at once |
 
 Only one build runs in a build folder at a time. A second one prints `waiting for another build in ... to finish` and starts when the
 first ends. Two at once would cut ninja's log short, and the next build would then rebuild everything. The lock is in
-`migration/build_lock.cmake`, and `cmake --build` takes it. Calling `ninja -C build` directly skips it, so don't.
+`cmake/build_lock.cmake`, and `cmake --build` takes it. Calling `ninja -C build` directly skips it, so don't.
 
 > [!IMPORTANT]
 > Check that your filter ran some tests. "0 passed, 0 failed" means it matched none. An empty filter runs everything.
@@ -266,7 +266,7 @@ improve in the way you intended. Changes to the Windows 95 build also need the b
 
 ## 15. Build
 
-`migration/Build.cmake` builds the whole program:
+`cmake/Build.cmake` builds the whole program:
 
 - Each area becomes a static library, such as `cb_core` or `cb_formats`. The libraries are linked into `codebreaker` and `cb_tests`.
 - **To add a module,** put its files in an area's folder. CMake finds new files the next time it configures the build.

@@ -1,2 +1,2 @@
-# Compare: a library of the program; migration/Build.cmake builds it (cb_compare).
+# Compare: a library of the program; cmake/Build.cmake builds it (cb_compare).
 cb_component()

@@ -1,2 +1,2 @@
-# Formats: a library of the program; migration/Build.cmake builds it (cb_formats).
+# Formats: a library of the program; cmake/Build.cmake builds it (cb_formats).
 cb_component()

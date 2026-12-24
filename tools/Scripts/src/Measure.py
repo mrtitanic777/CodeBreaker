@@ -1,19 +1,19 @@
-"""migration/Measure.py: measure how fast the build and the tests are, so every claim about speed is a number.
+"""tools/Scripts/src/Measure.py: measure how fast the build and the tests are, so every claim about speed is a number.
 
-    python migration/Measure.py build [--dir build/msvc] [--top 15]
+    python tools/Scripts/src/Measure.py build [--dir build/msvc] [--top 15]
         The last build in the folder, read from ninja's own log (.ninja_log: each output's start and end, ms):
         wall time, CPU time of the compiles, the parallelism reached against the jobs asked for, the slowest units,
         time per target (cb_decompile, cb_tests ...) and per component, and the critical tail (what ran alone at the end).
 
-    python migration/Measure.py test [--shards 16] [--area a,b] [--filter text] [--exe path]
+    python tools/Scripts/src/Measure.py test [--shards 16] [--area a,b] [--filter text] [--exe path]
         Runs cb_tests split into shards (--shard K/N), all at once, and reports wall time, the sum of the shards' times,
         each shard's time (the slowest sets the wall), pass/fail counts, the failures, and the slowest tests (--times).
         This is also the fast way to run the tests.
 
-    python migration/Measure.py progress [--log build/build.log]
+    python tools/Scripts/src/Measure.py progress [--log build/build.log]
         A build that is running: steps done of all, the rate of the last minutes (from ninja's log), and when it ends.
 
-    python migration/Measure.py history [--last 20]
+    python tools/Scripts/src/Measure.py history [--last 20]
         Every measurement so far (build/measure-history.jsonl), oldest first: watch a change make things faster or slower.
 """
 import argparse
@@ -27,7 +27,7 @@ import time
 from collections import defaultdict
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[3]
 HISTORY = ROOT / "build" / "measure-history.jsonl"
 
 

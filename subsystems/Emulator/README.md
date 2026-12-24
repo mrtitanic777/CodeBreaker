@@ -4,7 +4,7 @@
 
 Running programs: the emulators, the tracer and the p-code machine.
 
-A library linked into the program (RULES.md, "Linked components"), built by `migration/Build.cmake` as `cb_emulate`.
+A library linked into the program (RULES.md, "Linked components"), built by `cmake/Build.cmake` as `cb_emulate`.
 
 ## Exports
 

@@ -315,7 +315,7 @@ void TestLinkedShapeRules() {
 
 void TestRootFolders() {
     Fixture fixture("roots");
-    for (const char* folder : {"migration", "config", "tools/tests/common", "samples", "docs", "cmake"}) {
+    for (const char* folder : {"config", "tools/tests/common", "samples", "docs", "cmake"}) {
         fixture.Write(std::string(folder) + "/file.txt", "x\n");
     }
     fixture.Write("config/java/util/data.txt", "x\n");  // old data keeps its folder names

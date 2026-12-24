@@ -1830,7 +1830,7 @@
       "usedBy": [],
       "exports": [],
       "files": 19,
-      "lines": 2961,
+      "lines": 2967,
       "publicHeaderLines": 0,
       "largestFile": "tests/RuleCheckTest.cpp",
       "largestFileLines": 365,
@@ -1858,7 +1858,7 @@
   ],
   "totals": {
     "components": 53,
-    "lines": 1602188,
+    "lines": 1602194,
     "exports": 54
   }
 }

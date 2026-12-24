@@ -4,7 +4,7 @@
 
 Compiler models that recover source from what a known compiler wrote.
 
-A library linked into the program (RULES.md, "Linked components"), built by `migration/Build.cmake` as `cb_invert`.
+A library linked into the program (RULES.md, "Linked components"), built by `cmake/Build.cmake` as `cb_invert`.
 
 ## Exports
 

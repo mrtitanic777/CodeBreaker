@@ -4,7 +4,7 @@
 
 The per-lane pipelines and the loop that drives them (to become subsystem registrations and Core's request routing).
 
-A library linked into the program (RULES.md, "Linked components"), built by `migration/Build.cmake` as `cb_engine`.
+A library linked into the program (RULES.md, "Linked components"), built by `cmake/Build.cmake` as `cb_engine`.
 
 ## Exports
 

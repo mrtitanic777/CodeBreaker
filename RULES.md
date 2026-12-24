@@ -25,9 +25,8 @@ CodeBreaker/
   tools/<Name>/           RuleCheck, and Scripts: the scripts and baselines (tools/Scripts/src)
   tools/tests/            the end-to-end tests: command cases, recorded results, inputs (each component's own tests are beside it)
   thirdparty/<name>/      other people's code, unmodified
-  cmake/                  the build's shared CMake functions
+  cmake/                  the build: its shared CMake functions, and the build of the linked components (cmake/Build.cmake)
   docs/                   the documentation, its drawings and the record of the move
-  migration/              the build of the code moved from the old src/, its map, and Measure.py (tests in shards)
   config/ samples/        the old CodeBreaker's data, which keep their names (the moved code reads them)
   work/                   the moved code's scratch folder (its tests and runs write there): never committed
   toolchains/ test-inputs/ keys/ Converted/   this machine's period tools, inputs, keys and outputs: never committed
@@ -49,8 +48,7 @@ piles up; `src/core` and `src/base` became that.
 
 **Checked by RuleCheck (rule 1):** every folder in a group holds a `component.json` whose `name` is the folder's
 name; its `CMakeLists.txt` calls `cb_component()` exactly once and declares no other library or executable; the
-group allows the component's layer; no folder anywhere in the repository has a catch-all name (except inside `config/`, `tools/tests/`, `samples/` and
-`migration/`, which are data and script, and a linked component's apart folders, see the end).
+group allows the component's layer; no folder anywhere in the repository has a catch-all name (except inside `config/`, `tools/tests/` and `samples/`, which are data and script, and a linked component's apart folders, see the end).
 
 ## 2. Every component has the same shape
 
@@ -207,7 +205,7 @@ folders. Such a part is a static library whose interface is its C++ headers, mar
   "dependencies": ["Runtime.lib"], "exports": [], "linked": { "target": "cb_base" } }
 ```
 
-`target` is its library in `migration/Build.cmake`, which builds it; its tests are part of `cb_tests`.
+`target` is its library in `cmake/Build.cmake`, which builds it; its tests are part of `cb_tests`.
 
 | Rule | For a linked component |
 |---|---|

@@ -4,7 +4,7 @@
 
 The consoles driver: Formats.Consoles.dll opens console programs through Core (about 40 systems, from the Atari 7800 to the PS4, each console an adapter from its reader, claimed only by a signature in its bytes), with where the program sits in the CPU's address space and its entry points; its readers (every cartridge, disc and console executable reader, the NID tables) are also the migrated C++ readers the rest of CodeBreaker calls.
 
-A library linked into the program (RULES.md, "Linked components"), built by `migration/Build.cmake` as `cb_formats`. Its driver,
+A library linked into the program (RULES.md, "Linked components"), built by `cmake/Build.cmake` as `cb_formats`. Its driver,
 `src/driver/`, is a DLL with a C interface that Core loads (`CbDriver.h`).
 
 ## Exports

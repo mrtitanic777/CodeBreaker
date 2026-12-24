@@ -4,7 +4,7 @@
 
 The source writers: placement, assembly listings and each platform's source tree.
 
-A library linked into the program (RULES.md, "Linked components"), built by `migration/Build.cmake` as `cb_source`.
+A library linked into the program (RULES.md, "Linked components"), built by `cmake/Build.cmake` as `cb_source`.
 
 ## Exports
 

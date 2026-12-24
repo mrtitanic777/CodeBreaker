@@ -1,2 +1,2 @@
-# DotNet: a library of the program; migration/Build.cmake builds it (cb_dotnet).
+# DotNet: a library of the program; cmake/Build.cmake builds it (cb_dotnet).
 cb_component()

@@ -131,4 +131,4 @@ every component, export and dependency.
 
 `Build.cmd gcc32 Release` builds the same source as a 32-bit program for Windows XP and later. `CodeBreaker.Start` finds out what
 computer it is on and runs the 64-bit or the 32-bit program ([USB stick](guides/usb.md)). A Windows function newer than XP is
-loaded when it is first called (`migration/DelayImports.cmake`) or looked up with `win::find_function`, never imported outright.
+loaded when it is first called (`cmake/DelayImports.cmake`) or looked up with `win::find_function`, never imported outright.

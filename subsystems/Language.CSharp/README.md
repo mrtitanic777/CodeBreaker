@@ -4,7 +4,7 @@
 
 C#: the C# front end, C# to C++17, the C# rules and the .NET judge and packaging.
 
-A library linked into the program (RULES.md, "Linked components"), built by `migration/Build.cmake` as `cb_translate`.
+A library linked into the program (RULES.md, "Linked components"), built by `cmake/Build.cmake` as `cb_translate`.
 
 ## Exports
 

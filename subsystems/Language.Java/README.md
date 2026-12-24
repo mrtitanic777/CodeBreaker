@@ -4,7 +4,7 @@
 
 Java: the Java front end and JAR reader, the Java back end with its object model and libc, the API map, and the judges.
 
-A library linked into the program (RULES.md, "Linked components"), built by `migration/Build.cmake` as `cb_translate`.
+A library linked into the program (RULES.md, "Linked components"), built by `cmake/Build.cmake` as `cb_translate`.
 
 ## Exports
 

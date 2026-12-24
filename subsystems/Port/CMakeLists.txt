@@ -1,2 +1,2 @@
-# Port: a library of the program; migration/Build.cmake builds it (cb_port).
+# Port: a library of the program; cmake/Build.cmake builds it (cb_port).
 cb_component()

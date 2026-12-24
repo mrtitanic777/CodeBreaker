@@ -657,5 +657,5 @@ Six steps. Each change above is small and marked, so re-applying them is mechani
 4. Compare with upstream file by file, ignoring line endings (`git diff --no-index --ignore-cr-at-eol`). Only the files named in the
    entries above may differ. There is no script for this any more.
 5. Run the tests that touch the engine (`build\msvc\Migrated\bin\Release\cb_tests.exe --filter decompile.`, `--filter emulate.pcode`) and the full suite
-   (`python migration\Measure.py test`), and explain every difference in the decompiled C.
+   (`python tools\Scripts\src\Measure.py test`), and explain every difference in the decompiled C.
 6. Update this page: base commit, dates and the entries.

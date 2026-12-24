@@ -4,7 +4,7 @@
 
 The function store: bodies, verdicts and versions of every function CodeBreaker has read.
 
-A library linked into the program (RULES.md, "Linked components"), built by `migration/Build.cmake` as `cb_store`.
+A library linked into the program (RULES.md, "Linked components"), built by `cmake/Build.cmake` as `cb_store`.
 
 ## Exports
 

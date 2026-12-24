@@ -49,7 +49,7 @@ void count_check();
 // `testdata/` folders next to the `_test.cpp` that uses them; `data_path("formats/testdata/x.bin")`. For a file of another company
 // that the repository does not hold (tools/tests/kept_outside.txt) and this machine does not have either, it throws Skipped.
 std::filesystem::path data_path(std::string_view relative);
-// (Migration) The folders that hold the old src/'s folders now, one per component (migration/Map.json).
+// (Migration) The folders that hold the old src/'s folders now, one per component (cmake/Map.json).
 std::vector<std::filesystem::path> migrated_source_roots();
 // (Migration) A file of a component named as it was under the old src/ ("decompile/x86.cpp").
 std::string migrated_area_relative(const std::filesystem::path& file);

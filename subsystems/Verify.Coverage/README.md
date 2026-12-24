@@ -4,7 +4,7 @@
 
 What CodeBreaker made of every program it was given: the coverage ledgers.
 
-A library linked into the program (RULES.md, "Linked components"), built by `migration/Build.cmake` as `cb_coverage`.
+A library linked into the program (RULES.md, "Linked components"), built by `cmake/Build.cmake` as `cb_coverage`.
 
 ## Exports
 

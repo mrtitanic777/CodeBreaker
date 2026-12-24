@@ -23,7 +23,7 @@ if(MINGW)
   link_libraries(cb_mingw_thread_exit)
   if(CMAKE_SIZEOF_VOID_P EQUAL 4)
     add_compile_definitions(PSAPI_VERSION=1)   # (psapi.dll's functions, not kernel32.dll's, which Windows XP does not have)
-    # In the flags, not add_compile_options, which migration/ empties for the code it builds. Floating point as the 64-bit program
+    # In the flags, not add_compile_options, which cmake/CMakeLists.txt empties for the code it builds. Floating point as the 64-bit program
     # computes it, not in the x87 unit's 80 bits (a Pentium 4 or later); the stack realigned, since Windows calls back with one
     # aligned to 4 bytes and SSE instructions need 16.
     string(APPEND CMAKE_C_FLAGS " -msse2 -mfpmath=sse -mstackrealign")
@@ -46,7 +46,7 @@ foreach(kind EXE SHARED STATIC MODULE)
 endforeach()
 
 # The language every target is compiled in; the warnings are for the system's own components (cb_component), not
-# for the migrated code, which migration/Build.cmake builds with the flags it always had.
+# for the migrated code, which cmake/Build.cmake builds with the flags it always had.
 if(MSVC)
   add_compile_options(/permissive- /utf-8 /Zc:__cplusplus /EHsc)
   set(CB_STRICT_WARNINGS /W4)

@@ -27,7 +27,7 @@ bool starts(std::string_view s, std::string_view p) { return s.substr(0, p.size(
 std::string node_of(const std::string& area) { return area.substr(0, area.find(':')); }
 
 // The folders of the checkout that the gate depends on (what is built, what it reads, and what builds and runs it).
-constexpr const char* kFolders[] = {"kernel", "drivers", "subsystems", "sdk", "shells", "thirdparty", "migration", "cmake", "tools", "config", "samples"};
+constexpr const char* kFolders[] = {"kernel", "drivers", "subsystems", "sdk", "shells", "thirdparty", "cmake", "tools", "config", "samples"};
 constexpr const char* kComponentFolders[] = {"kernel", "drivers", "subsystems", "sdk", "shells"};
 
 // A component's file by its area: "subsystems/Decompiler/src/x86.cpp" -> "src/decompile/x86.cpp", the names the rules below are written in.

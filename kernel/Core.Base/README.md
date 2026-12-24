@@ -4,7 +4,7 @@
 
 Configuration, settings, the cache, SQLite access and the command registry.
 
-A library linked into the program (RULES.md, "Linked components"), built by `migration/Build.cmake` as `cb_base`.
+A library linked into the program (RULES.md, "Linked components"), built by `cmake/Build.cmake` as `cb_base`.
 
 ## Exports
 

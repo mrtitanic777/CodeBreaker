@@ -4,7 +4,7 @@
 
 Building programs again from source: the assemblers, the x86 compiler and linker, and disc and boot images.
 
-A library linked into the program (RULES.md, "Linked components"), built by `migration/Build.cmake` as `cb_build`.
+A library linked into the program (RULES.md, "Linked components"), built by `cmake/Build.cmake` as `cb_build`.
 The compilers and the linker in `src/build/x86cc` and `src/build/x86link` are OpenWatcom's source, kept apart as it came.
 
 ## Exports

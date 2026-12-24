@@ -1,2 +1,2 @@
-# Analysis: a library of the program; migration/Build.cmake builds it (cb_analyze).
+# Analysis: a library of the program; cmake/Build.cmake builds it (cb_analyze).
 cb_component()

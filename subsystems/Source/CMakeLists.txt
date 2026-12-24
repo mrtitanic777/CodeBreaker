@@ -1,2 +1,2 @@
-# Source: a library of the program; migration/Build.cmake builds it (cb_source).
+# Source: a library of the program; cmake/Build.cmake builds it (cb_source).
 cb_component()

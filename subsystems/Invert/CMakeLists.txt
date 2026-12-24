@@ -1,2 +1,2 @@
-# Invert: a library of the program; migration/Build.cmake builds it (cb_invert).
+# Invert: a library of the program; cmake/Build.cmake builds it (cb_invert).
 cb_component()

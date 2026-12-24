@@ -80,7 +80,7 @@ CB_TEST("app.gate_changed.an_area_runs_the_cases_whose_commands_reach_it_and_the
 });
 
 CB_TEST("app.gate_changed.the_foundations_and_the_unknown_run_everything", [] {
-    for (const char* path : {"kernel/Runtime/src/fs.cpp", "kernel/Core.Base/src/cache.cpp", "CMakeLists.txt", "migration/Build.cmake", "tools/Scripts/src/gate.cmd", "kernel/Platform/src/File.cpp",
+    for (const char* path : {"kernel/Runtime/src/fs.cpp", "kernel/Core.Base/src/cache.cpp", "CMakeLists.txt", "cmake/Build.cmake", "tools/Scripts/src/gate.cmd", "kernel/Platform/src/File.cpp",
                              "shells/CodeBreaker.App/src/app/Windows/exe_gate_main.cpp", "shells/CodeBreaker.App/src/app/commands_catalog.inc", "shells/CodeBreaker.App/src/app/native_commands.cpp",
                              "drivers/Formats/tests/testdata/lz32.dll", "tools/tests/exe_gate/in/x.txt", "tools/tests/fixtures/y", "data/mystery/z.json", "thirdparty/Bundled/bin/a.dll",
                              "native/nasm/whatever.c", "case-vars"}) {

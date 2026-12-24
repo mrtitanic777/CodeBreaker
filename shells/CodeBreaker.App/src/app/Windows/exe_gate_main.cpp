@@ -459,7 +459,7 @@ std::string first_differences(const std::string& want, const std::string& got) {
 
 stdfs::path find_repo(stdfs::path from) {
     for (from = stdfs::absolute(from); !from.empty(); from = from.parent_path()) {
-        if (stdfs::exists(from / "migration" / "Map.json")) return from;
+        if (stdfs::exists(from / "cmake" / "Build.cmake")) return from;
         if (from == from.root_path()) break;
     }
     return {};

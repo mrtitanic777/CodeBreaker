@@ -4,7 +4,7 @@
 
 Class files and jars, bytecode to L2, Fernflower and the Minecraft ports.
 
-A library linked into the program (RULES.md, "Linked components"), built by `migration/Build.cmake` as `cb_java`.
+A library linked into the program (RULES.md, "Linked components"), built by `cmake/Build.cmake` as `cb_java`.
 
 ## Exports
 

@@ -1,2 +1,2 @@
-# Symbols.Naming: a library of the program; migration/Build.cmake builds it (cb_naming).
+# Symbols.Naming: a library of the program; cmake/Build.cmake builds it (cb_naming).
 cb_component()

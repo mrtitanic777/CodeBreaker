@@ -1,2 +1,2 @@
-# Recompile: a library of the program; migration/Build.cmake builds it (cb_recompile).
+# Recompile: a library of the program; cmake/Build.cmake builds it (cb_recompile).
 cb_component()

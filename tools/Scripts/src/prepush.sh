@@ -76,7 +76,7 @@ LC_ALL=C awk '/^build [^:]*\.obj: / { obj = $2; sub(/:$/, "", obj); src = $4; gs
     sed "s|^[^ ]*/$(basename "$root")/||" > "$tmp/objects"
 object_of() { awk -v f="$1" '$1 == f { print $2; exit }' "$tmp/objects"; }
 # a source that shares a unit with others is compiled in the .cxx that includes it
-find build/msvc/migration/CMakeFiles -path '*/Unity/*.cxx' ! -path '*cb_tests_*' -exec grep -H '^#include "' {} + > "$tmp/units" 2>/dev/null
+find build/msvc/cmake/CMakeFiles -path '*/Unity/*.cxx' ! -path '*cb_tests_*' -exec grep -H '^#include "' {} + > "$tmp/units" 2>/dev/null
 object_of_unit() {
     unit=$(grep -F "/$1\"" "$tmp/units" | head -1 | sed 's/\.cxx:.*/.cxx/')
     [ -n "$unit" ] && object_of "$unit"
@@ -91,7 +91,7 @@ done
 [ -z "$objs" ] && exit 0
 log=build/msvc/prepush.log
 # Other sessions build in the same folder, so it is rarely idle: build only these objects (through cmake --build, which waits for
-# the folder's lock: migration/build_lock.cmake), and when another build holds a file
+# the folder's lock: cmake/build_lock.cmake), and when another build holds a file
 # (LNK1104, C1083 on a compiler-generated file) build again -- ninja keeps what finished, so each try gets further.
 tries=0
 until cmd //c "call VcVars.cmd >nul && cmake --build build/msvc --config Release -j 8 -- -k 0 $objs" > "$log" 2>&1; do

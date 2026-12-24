@@ -4,7 +4,7 @@
 
 XNA games: content, effects and their ports.
 
-A library linked into the program (RULES.md, "Linked components"), built by `migration/Build.cmake` as `cb_xna`.
+A library linked into the program (RULES.md, "Linked components"), built by `cmake/Build.cmake` as `cb_xna`.
 
 ## Exports
 

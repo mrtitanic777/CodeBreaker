@@ -4,7 +4,7 @@
 
 The ARM processors: AArch64 with its SIMD, ARM and Thumb with Thumb-2 and NEON, and the extensions.
 
-A library linked into the program (RULES.md, "Linked components"), built by `migration/Build.cmake` as `cb_decompile`.
+A library linked into the program (RULES.md, "Linked components"), built by `cmake/Build.cmake` as `cb_decompile`.
 
 ## Exports
 

@@ -4,7 +4,7 @@
 
 What CodeBreaker knows of each target machine (Win16, VxD, consoles), beside the formats that carry it.
 
-A library linked into the program (RULES.md, "Linked components"), built by `migration/Build.cmake` as `cb_platforms`.
+A library linked into the program (RULES.md, "Linked components"), built by `cmake/Build.cmake` as `cb_platforms`.
 
 ## Exports
 

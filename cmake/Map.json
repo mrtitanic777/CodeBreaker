@@ -586,7 +586,7 @@
   "extra_files": [
     [
       "tools/replace_running.cmd",
-      "migration/ReplaceRunning.cmd"
+      "cmake/ReplaceRunning.cmd"
     ],
     [
       "LICENSE",
@@ -597,7 +597,7 @@
     {
       "file": "core/testing.hpp",
       "old": "std::filesystem::path data_path(std::string_view relative);",
-      "new": "std::filesystem::path data_path(std::string_view relative);\n// (Migration) The folders that hold the old src/'s folders now, one per component (migration/Map.json).\nstd::vector<std::filesystem::path> migrated_source_roots();"
+      "new": "std::filesystem::path data_path(std::string_view relative);\n// (Migration) The folders that hold the old src/'s folders now, one per component (cmake/Map.json).\nstd::vector<std::filesystem::path> migrated_source_roots();"
     },
     {
       "file": "core/env_test.cpp",

@@ -57,7 +57,7 @@ CodeBreaker's changes to OpenWatcom are on the `codebreaker` branch of
 ```
 
 ```powershell
-python migration\Measure.py test --shards 8
+python tools\Scripts\src\Measure.py test --shards 8
 ```
 
 Read every failure. A test that failed before your change does not count against it, but say so. Commit `INDEX.md` and

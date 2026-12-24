@@ -1,4 +1,4 @@
-# The migrated components' build (migration/Build.cmake), in a folder scope of its own: the old tree's flags, not the
+# The migrated components' build (cmake/Build.cmake), in a folder scope of its own: the old tree's flags, not the
 # compile options the rules set for the system's own components (cmake/CbBuildSettings.cmake), and its own output folder
 # (build/<name>/Migrated/bin), the path every tool uses: the program (shells/CodeBreaker) goes there too.
 set_property(DIRECTORY PROPERTY COMPILE_OPTIONS "")

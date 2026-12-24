@@ -4,7 +4,7 @@
 
 Behavioural equivalence: running the original and the rebuild and comparing them, lane by lane.
 
-A library linked into the program (RULES.md, "Linked components"), built by `migration/Build.cmake` as `cb_verify`.
+A library linked into the program (RULES.md, "Linked components"), built by `cmake/Build.cmake` as `cb_verify`.
 
 ## Exports
 

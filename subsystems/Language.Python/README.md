@@ -4,7 +4,7 @@
 
 Python: the Python front end (inference and lowering to L2) and its rules.
 
-A library linked into the program (RULES.md, "Linked components"), built by `migration/Build.cmake` as `cb_translate`.
+A library linked into the program (RULES.md, "Linked components"), built by `cmake/Build.cmake` as `cb_translate`.
 
 ## Exports
 

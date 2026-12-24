@@ -3,7 +3,7 @@
 ## Purpose
 
 The gate, packaging, the Linux build, clean-up, the pre-push check, the SDK's scripts and its baselines. The build is `Build.cmd` at
-the root, and `migration/Measure.py` runs the unit tests on their own.
+the root, and `tools/Scripts/src/Measure.py` runs the unit tests on their own.
 
 | In `src/` | What it does |
 |---|---|

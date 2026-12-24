@@ -4,7 +4,7 @@
 
 Byte-exact rebuilding: drafts, the DOS executive and the period tools' runs.
 
-A library linked into the program (RULES.md, "Linked components"), built by `migration/Build.cmake` as `cb_exact`.
+A library linked into the program (RULES.md, "Linked components"), built by `cmake/Build.cmake` as `cb_exact`.
 
 ## Exports
 

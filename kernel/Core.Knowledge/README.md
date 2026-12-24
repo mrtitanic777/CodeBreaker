@@ -4,7 +4,7 @@
 
 The knowledge base: API and library facts, values, the program database's tables.
 
-A library linked into the program (RULES.md, "Linked components"), built by `migration/Build.cmake` as `cb_knowledge`.
+A library linked into the program (RULES.md, "Linked components"), built by `cmake/Build.cmake` as `cb_knowledge`.
 
 ## Exports
 
