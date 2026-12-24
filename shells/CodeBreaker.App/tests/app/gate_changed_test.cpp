@@ -135,7 +135,7 @@ CB_TEST("app.gate_changed.a_record_is_the_exact_difference_of_two_trees_by_conte
     extra2["case:info-pe"] = "bb";
     std::vector<std::string> changed = changed_paths(round, scan_tree(r, &round, extra2));
     std::sort(changed.begin(), changed.end());
-    CB_CHECK(changed == (std::vector<std::string>{"shells/CodeBreaker.App/src/app/window_win.cpp", "case:info-pe", "config/build/new.txt"}));
+    CB_CHECK(changed == (std::vector<std::string>{"case:info-pe", "config/build/new.txt", "shells/CodeBreaker.App/src/app/window_win.cpp"}));
     // a file removed counts too
     fs::remove_tree(r / "subsystems" / "Xna" / "src");
     changed = changed_paths(round, scan_tree(r, &round, extra));
