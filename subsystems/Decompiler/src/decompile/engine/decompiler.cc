@@ -1201,8 +1201,14 @@ public:
         else if (op->getIn(1)->getSize() == 4) segmented.push_back(op->getIn(1));
       } else if (op->code() == CPUI_SEGMENTOP) {
         if (op->getOut() != nullptr) segmented.push_back(op->getOut());
-        for (int i = 1; i < op->numInput(); ++i)
-          if (op->getIn(i)->isWritten() && op->getIn(i)->getDef()->code() == CPUI_SUBPIECE) segmented.push_back(op->getIn(i)->getDef()->getIn(0));
+        for (int i = 1; i < op->numInput(); ++i) half(op->getIn(i), segmented, 0);
+      } else if (op->code() == CPUI_INT_LEFT && op->getOut()->getSize() == 4 && op->getIn(1)->isConstant() && op->getIn(1)->getOffset() == 16) {
+        // a segment put above an offset of 0: a far pointer to the segment's start (USER's 3:6CEA keeps the task it is given so, and declared __near32
+        // it lost the segment; a 32-bit offset has its lower half added)
+        const Varnode* out = op->getOut();
+        bool alone = true;
+        for (auto to = out->beginDescend(); to != out->endDescend(); ++to) alone = alone && ((*to)->code() == CPUI_COPY || (*to)->code() == CPUI_CAST || (*to)->code() == CPUI_INDIRECT || (*to)->code() == CPUI_MULTIEQUAL || (*to)->code() == CPUI_SUBPIECE);
+        if (alone) segmented.push_back(out);
       }
     }
     if (!any_) return;
@@ -1226,11 +1232,21 @@ public:
       }
     }
   }
+  // The four-byte value a segment or an offset is a half of, the offset with something added or not.
+  static void half(const Varnode* v, std::vector<const Varnode*>& out, int depth) {
+    if (v->getSize() != 2 || !v->isWritten() || depth > 6) return;
+    const PcodeOp* def = v->getDef();
+    if (def->code() == CPUI_SUBPIECE) out.push_back(def->getIn(0));
+    else if (def->code() == CPUI_COPY || def->code() == CPUI_CAST || def->code() == CPUI_INT_ADD || def->code() == CPUI_PTRADD || def->code() == CPUI_PTRSUB || def->code() == CPUI_INDIRECT) half(def->getIn(0), out, depth + 1);
+  }
   bool any() const { return any_; }
   bool is(const HighVariable* h) const { return any_ && (h == nullptr || segmented_.count(h) == 0); }
   // A declared variable: one nothing has whole is no 32-bit offset, which is loaded whole -- its halves are read apart, an offset and a segment
-  // (USER's 9:0AEC, `mov di, [bp+4] / mov es, [bp+6]`: declared __near32, its cast to a far pointer was one to its place in DS)
-  bool declared(const HighVariable* h) const { return h != nullptr && is(h); }
+  // (USER's 9:0AEC, `mov di, [bp+4] / mov es, [bp+6]`: declared __near32, its cast to a far pointer was one to its place in DS). One variable may be
+  // several of the core's: a far pointer in one of them is one in all (USER's 3:6CEA)
+  bool declared(const std::vector<const HighVariable*>& parts) const {
+    return !parts.empty() && std::all_of(parts.begin(), parts.end(), [&](const HighVariable* h) { return is(h); });
+  }
 private:
   // Does the instruction there address memory with 32-bit registers (an address-size prefix, in 16-bit code)?
   static bool addressed32(Architecture& m, const Address& a) {
@@ -1307,20 +1323,21 @@ std::string l2Type(Datatype* t, bool flat, int depth = 0, bool near32 = false) {
 }
 
 // The variable a name of the function's own is, where its code has one (nullptr where not).
-const HighVariable* symbolHigh(Funcdata* fd, const Symbol* s) {
+std::vector<const HighVariable*> symbolHighs(Funcdata* fd, const Symbol* s) {
+  std::vector<const HighVariable*> out;
   for (auto it = fd->beginLoc(); it != fd->endLoc(); ++it) {
     const Varnode* v = *it;
     if (v->isAnnotation() || v->isConstant()) continue;
     const HighVariable* h = highOf(v);
-    if (h != nullptr && h->getSymbol() == s) return h;
+    if (h != nullptr && h->getSymbol() == s && std::find(out.begin(), out.end(), h) == out.end()) out.push_back(h);
   }
-  return nullptr;
+  return out;
 }
-const HighVariable* parameterHigh(Funcdata* fd, int i) {
+std::vector<const HighVariable*> parameterHighs(Funcdata* fd, int i) {
   ProtoParameter* q = fd->getFuncProto().getParam(i);
-  if (q == nullptr || q->getType() == nullptr || q->getType()->getMetatype() != TYPE_PTR || q->getType()->getSize() != 4) return nullptr;
+  if (q == nullptr || q->getType() == nullptr || q->getType()->getMetatype() != TYPE_PTR || q->getType()->getSize() != 4) return {};
   const SymbolEntry* e = fd->getScopeLocal()->queryContainer(q->getAddress(), q->getSize(), Address());
-  return e != nullptr && e->getSymbol() != nullptr ? symbolHigh(fd, e->getSymbol()) : nullptr;
+  return e != nullptr && e->getSymbol() != nullptr ? symbolHighs(fd, e->getSymbol()) : std::vector<const HighVariable*>();
 }
 
 std::string l2Location(Architecture& m, const Address& a, int size) {
@@ -1358,7 +1375,7 @@ std::string l2Function(Architecture& m, Funcdata* fd, bool flat, const Near32& n
   for (int i = 0; i < p.numParams(); ++i) {
     ProtoParameter* q = p.getParam(i);
     if (!params.empty()) params += ",";
-    params += "{\"name\":" + jsonText(q->getName()) + ",\"type\":" + l2Type(q->getType(), flat, 0, near32.declared(parameterHigh(fd, i))) +
+    params += "{\"name\":" + jsonText(q->getName()) + ",\"type\":" + l2Type(q->getType(), flat, 0, near32.declared(parameterHighs(fd, i))) +
               ",\"at\":" + l2Location(m, q->getAddress(), q->getType() ? (int)q->getType()->getSize() : 0) + "}";
   }
   ProtoParameter* o = p.getOutput();
@@ -2095,7 +2112,7 @@ class PrintL2 : public PrintC {
         if (me != nullptr) at = ",\"at\":" + l2Location(*glb, me->getAddr(), me->getSize());   // (a dynamic entry has no storage of its own)
       }
       locals += (locals.empty() ? "" : ",") + ("{\"node\":\"Local\",\"sym\":" + sym("local", s->getDisplayName()) +
-                ",\"type\":" + l2Type(s->getType(), flat_, 0, near32_->declared(symbolHigh(fd, s))) + at + "}");
+                ",\"type\":" + l2Type(s->getType(), flat_, 0, near32_->declared(symbolHighs(fd, s))) + at + "}");
     }
     std::string stmts = array(lists_.back());
     lists_.clear();
@@ -2114,7 +2131,7 @@ std::string l2Document(Architecture& m, Funcdata* fd, bool flat, int* unsupporte
   for (int i = 0; i < p.numParams(); ++i) {
     ProtoParameter* q = p.getParam(i);
     params += (params.empty() ? "" : ",") + ("{\"node\":\"Param\",\"sym\":{\"kind\":\"param\",\"name\":" +
-              jsonText(q->getName()) + "},\"type\":" + l2Type(q->getType(), flat, 0, near32.declared(parameterHigh(fd, i))) + "}");
+              jsonText(q->getName()) + "},\"type\":" + l2Type(q->getType(), flat, 0, near32.declared(parameterHighs(fd, i))) + "}");
   }
   std::string body, comments;
   try {
