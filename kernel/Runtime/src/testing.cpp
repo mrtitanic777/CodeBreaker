@@ -152,8 +152,9 @@ std::filesystem::path data_path(std::string_view relative) {
     if (!std::filesystem::exists(p, ec)) {
         if (kept_outside(in_repository))
             throw Skipped("needs " + in_repository + ", a file of another company's that the repository does not hold (tools/tests/kept_outside.txt)");
-    } else if (std::filesystem::is_directory(p, ec)) {
-        // (a folder a test reads whole: each file of it kept outside must be here too)
+    }
+    if (!std::filesystem::exists(p, ec) || std::filesystem::is_directory(p, ec)) {
+        // (a folder a test reads whole, there or not: each file of it kept outside must be here too)
         for (const std::string& kept : kept_outside_list())
             if (kept.starts_with(in_repository + "/") && !std::filesystem::exists(repository() / std::filesystem::path(kept), ec))
                 throw Skipped("needs " + kept + ", a file of another company's that the repository does not hold (tools/tests/kept_outside.txt)");

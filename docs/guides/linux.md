@@ -13,7 +13,7 @@ How to build and test CodeBreaker on 64-bit Linux, and what doesn't work there y
 |---|---|
 | Is it supported? | Experimental; releases are for Windows only |
 | How do I build it? | `tools/Scripts/src/build_linux.sh` |
-| How well does it work? | 6,463 tests passed, 1 failed, 1,086 skipped (Ubuntu 24.04, a fresh clone, 2026-12-22) |
+| How well does it work? | 6,588 tests passed, none failed, 1,130 skipped (Ubuntu 24.04, a fresh copy, 2026-12-24) |
 | Biggest limit | The window and the 16-bit compiler and linker run on Windows only |
 
 ## Build it
@@ -56,16 +56,16 @@ build/linux/Migrated/bin/Release/cb_tests --filter "formats."   # one area
 build/linux/Migrated/bin/Release/cb_tests --shard 0/8           # one eighth of them (0 to 7), to run eight at once
 ```
 
-On 2026-12-22, in a fresh clone, **6,463 tests passed, 1 failed and 1,086 were skipped**. The one that failed
-(`source.writers.homebrew.samples_are_here`) looks for a sample program that is not kept in the repository; many of the skipped ones need
-files like it too.
+On 2026-12-24, in a fresh copy, **6,588 tests passed, none failed and 1,130 were skipped**. Set `CB_HOMEBREW_SAMPLES=none` first: the sample
+programs that `source.writers.homebrew.samples_are_here` looks for are not kept in the repository, and without the setting it fails. Many of
+the skipped tests need files like them too.
 
 Tests that need what Linux doesn't have yet are reported as passed with
 "(not run off Windows ...)" (`CB_WINDOWS_ONLY`) or skipped with what they need (a JDK, the .NET runtime, a period toolchain).
 
 What works on Linux and is tested there includes:
 
-- The decompilers and the file-format readers, with Capstone and Unicorn.
+- The decompilers and the file-format readers, with Unicorn, and opening ZIP files and disc images.
 - The DOS executive (`subsystems/Verify.Exact/src/exact/emu/dosexec`): it runs DOS programs on Unicorn, with DOS file names matched to Linux files whatever
   their case.
 - The translators' judges: a Python program translated to C++17 is built with `g++` and checked against `python3`; C and Java run with

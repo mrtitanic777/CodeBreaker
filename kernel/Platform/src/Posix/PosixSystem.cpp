@@ -1,5 +1,4 @@
-// Platform on POSIX: information and time are real; files and modules are stubbed until a POSIX build needs them
-// (they report CB_STATUS_NOT_IMPLEMENTED).
+// Platform on POSIX: information and time. Running a program is not here yet (CB_STATUS_NOT_IMPLEMENTED).
 #include <time.h>
 #include <unistd.h>
 
@@ -50,42 +49,7 @@ extern "C" void CB_CALL CbPlatform_DebugPrint(const char* text) {
     }
 }
 
-extern "C" CbStatus CB_CALL CbPlatform_OpenFile(const char*, CbPlatformFileHandle*) {
-    return CB_STATUS_NOT_IMPLEMENTED;
-}
-
-extern "C" CbStatus CB_CALL CbPlatform_GetFileSize(CbPlatformFileHandle, uint64_t*) {
-    return CB_STATUS_NOT_IMPLEMENTED;
-}
-
-extern "C" CbStatus CB_CALL CbPlatform_ReadFile(CbPlatformFileHandle, uint64_t, void*, size_t, size_t*) {
-    return CB_STATUS_NOT_IMPLEMENTED;
-}
-
-extern "C" CbStatus CB_CALL CbPlatform_CloseFile(CbPlatformFileHandle) {
-    return CB_STATUS_NOT_IMPLEMENTED;
-}
-
-extern "C" CbStatus CB_CALL CbPlatform_LoadModule(const char*, CbPlatformModuleHandle*) {
-    return CB_STATUS_NOT_IMPLEMENTED;
-}
-
-extern "C" CbStatus CB_CALL CbPlatform_GetModuleSymbol(CbPlatformModuleHandle, const char*, void**) {
-    return CB_STATUS_NOT_IMPLEMENTED;
-}
-
-extern "C" CbStatus CB_CALL CbPlatform_UnloadModule(CbPlatformModuleHandle) {
-    return CB_STATUS_NOT_IMPLEMENTED;
-}
-
-extern "C" CbStatus CB_CALL CbPlatform_GetProgramFolder(char*, size_t, size_t*) {
-    return CB_STATUS_NOT_IMPLEMENTED;
-}
-
-extern "C" CbStatus CB_CALL CbPlatform_FindFiles(const char*, const char*, uint32_t, char*, size_t, size_t*) {
-    return CB_STATUS_NOT_IMPLEMENTED;
-}
-
+// (only the starter runs programs through Platform, and it is a Windows program)
 extern "C" CbStatus CB_CALL CbPlatform_RunProgram(const char*, const char*, uint32_t, uint32_t*) {
     return CB_STATUS_NOT_IMPLEMENTED;
 }

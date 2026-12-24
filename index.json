@@ -7,7 +7,7 @@
       "folder": "kernel/Platform",
       "layer": "platform",
       "kind": "dll",
-      "description": "The HAL: files, modules, time and debug output over the operating system, and the status-code registry. Windows first; the POSIX side is stubbed.",
+      "description": "The HAL: files, modules, time and debug output over the operating system, and the status-code registry. Windows and POSIX; on POSIX it does not run programs yet.",
       "dependencies": [],
       "usedBy": [
         "Core.dll",
@@ -81,11 +81,11 @@
           "ordinal": 15
         }
       ],
-      "files": 10,
-      "lines": 843,
+      "files": 11,
+      "lines": 966,
       "publicHeaderLines": 140,
-      "largestFile": "tests/PlatformTest.cpp",
-      "largestFileLines": 152,
+      "largestFile": "src/Posix/PosixFile.cpp",
+      "largestFileLines": 175,
       "longestFunction": "CbPlatform_RunProgram",
       "longestFunctionLines": 47
     },
@@ -145,7 +145,7 @@
       "exports": [],
       "linked": true,
       "files": 124,
-      "lines": 23848,
+      "lines": 23849,
       "publicHeaderLines": 8284,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
@@ -1858,7 +1858,7 @@
   ],
   "totals": {
     "components": 53,
-    "lines": 1602624,
+    "lines": 1602748,
     "exports": 54
   }
 }

@@ -3,7 +3,7 @@
   "kind": "dll",
   "layer": "platform",
   "prefix": "CbPlatform_",
-  "description": "The HAL: files, modules, time and debug output over the operating system, and the status-code registry. Windows first; the POSIX side is stubbed.",
+  "description": "The HAL: files, modules, time and debug output over the operating system, and the status-code registry. Windows and POSIX; on POSIX it does not run programs yet.",
   "dependencies": [],
   "exports": [
     { "name": "CbPlatform_GetInfo", "ordinal": 1 },

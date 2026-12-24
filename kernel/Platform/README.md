@@ -3,8 +3,8 @@
 ## Purpose
 
 The HAL: the only component that includes `windows.h` or `unistd.h` (rule 13). Everything above it reaches the
-operating system through these exports. Windows is implemented in `src/Windows/`; `src/Posix/` has time and
-reports `CB_STATUS_NOT_IMPLEMENTED` for files and modules until a POSIX build is needed.
+operating system through these exports. Windows is implemented in `src/Windows/`; `src/Posix/` has all of it
+but running a program, which reports `CB_STATUS_NOT_IMPLEMENTED`: only the starter needs it, and that is a Windows program.
 
 It also owns the two headers every layer shares:
 

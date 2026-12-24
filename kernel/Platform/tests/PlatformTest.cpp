@@ -50,7 +50,6 @@ void TestTime() {
     EXPECT(second >= first);
 }
 
-#if defined(_WIN32)
 void TestFile() {
     const std::string path = std::string(CB_TEST_SOURCE_DIR) + "/tests/PlatformTest.cpp";
     CbPlatformFileHandle file = nullptr;
@@ -68,7 +67,16 @@ void TestFile() {
 
 void TestModule() {
     CbPlatformModuleHandle module = nullptr;
-    EXPECT(CbPlatform_LoadModule("Platform.dll", &module) == CB_STATUS_SUCCESS);
+#if defined(_WIN32)
+    const std::string path = "Platform.dll";
+#else
+    // (the loader looks in the working folder for a bare name on Windows only)
+    char folder[1024];
+    EXPECT(CbPlatform_GetProgramFolder(folder, sizeof folder, nullptr) == CB_STATUS_SUCCESS);
+    const std::string path = std::string(folder) + "/Platform.so";
+#endif
+    EXPECT(CbPlatform_LoadModule((path + ".missing").c_str(), &module) == CB_STATUS_FILE_NOT_FOUND);
+    EXPECT(CbPlatform_LoadModule(path.c_str(), &module) == CB_STATUS_SUCCESS);
     void* address = nullptr;
     EXPECT(CbPlatform_GetModuleSymbol(module, "CbPlatform_GetInfo", &address) == CB_STATUS_SUCCESS);
     auto getInfo = reinterpret_cast<CbStatus(CB_CALL*)(CbPlatformInfo*)>(address);
@@ -96,6 +104,7 @@ void TestFolders() {
     EXPECT(CbPlatform_FindFiles(tests.c_str(), "*.cpp", 1, name, sizeof name, &required) == CB_STATUS_NO_MORE_ENTRIES);
 }
 
+#if defined(_WIN32)
 void TestProgram() {
     uint32_t code = 0;
     EXPECT(CbPlatform_RunProgram("cmd.exe", "/c exit 7", 0, &code) == CB_STATUS_SUCCESS && code == 7);
@@ -106,31 +115,6 @@ void TestProgram() {
 void TestProgram() {
     uint32_t code = 0;
     EXPECT(CbPlatform_RunProgram("x", nullptr, 0, &code) == CB_STATUS_NOT_IMPLEMENTED);
-}
-
-void TestFile() {
-    CbPlatformFileHandle file = nullptr;
-    uint64_t size = 0;
-    size_t read = 0;
-    EXPECT(CbPlatform_OpenFile("x", &file) == CB_STATUS_NOT_IMPLEMENTED);
-    EXPECT(CbPlatform_GetFileSize(file, &size) == CB_STATUS_NOT_IMPLEMENTED);
-    EXPECT(CbPlatform_ReadFile(file, 0, nullptr, 0, &read) == CB_STATUS_NOT_IMPLEMENTED);
-    EXPECT(CbPlatform_CloseFile(file) == CB_STATUS_NOT_IMPLEMENTED);
-}
-
-void TestModule() {
-    CbPlatformModuleHandle module = nullptr;
-    void* address = nullptr;
-    EXPECT(CbPlatform_LoadModule("x", &module) == CB_STATUS_NOT_IMPLEMENTED);
-    EXPECT(CbPlatform_GetModuleSymbol(module, "x", &address) == CB_STATUS_NOT_IMPLEMENTED);
-    EXPECT(CbPlatform_UnloadModule(module) == CB_STATUS_NOT_IMPLEMENTED);
-}
-
-void TestFolders() {
-    char text[8];
-    size_t required = 0;
-    EXPECT(CbPlatform_GetProgramFolder(text, sizeof text, &required) == CB_STATUS_NOT_IMPLEMENTED);
-    EXPECT(CbPlatform_FindFiles(".", "*", 0, text, sizeof text, &required) == CB_STATUS_NOT_IMPLEMENTED);
 }
 #endif
 

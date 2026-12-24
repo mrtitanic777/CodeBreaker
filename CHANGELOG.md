@@ -77,7 +77,7 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **`identify` knows Visual C++ 2005 (8.0)**: 1,427 new signatures from its run-time libraries.
 - **.NET programs packed with Costura.Fody** convert to C# that builds, from the program alone.
 - **`dos-run` runs .COM programs.**
-- **Linux:** CodeBreaker builds and runs natively, and every unit test passes on Ubuntu 24.04.
+- **Linux:** CodeBreaker builds and runs natively, opens ZIP files and disc images too, and every unit test that can run there passes on Ubuntu 24.04.
 
 ### Changed
 
