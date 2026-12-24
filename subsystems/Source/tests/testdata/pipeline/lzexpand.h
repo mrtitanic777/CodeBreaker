@@ -279,7 +279,7 @@ int2 __cdecl16far __export sub_8_00AA();
 int2 __cdecl16far __export sub_8_01A2(int2 param_1, xunknown2 param_2);
 int2 __cdecl16far __export sub_8_01EC(void __far * param_1, xunknown1 param_3, xunknown1 param_4);
 int2 __cdecl16far __export sub_9_0000();
-int2 __cdecl16far __export sub_10_0000();
+int4 __cdecl16far __export sub_10_0000();
 int4 __cdecl16far __export sub_10_004E();
 int2 __cdecl16far __export sub_10_00A2(uint1 __far * param_1, int2 param_3, int2 param_4);
 int2 __cdecl16far __export sub_10_0124(int2 param_1, int2 param_2);
