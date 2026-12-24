@@ -472,6 +472,13 @@ void decide_forced(Ctx16& c) {
             c.evidence(n, std::format("in a 32-bit code segment ({}): not 16-bit C", sg->second));
         }
     }
+    // One the decompiler made nothing of is its own bytes, not the empty C written so that the rest compiles: SYSTHUNK's segments 1 and 3 are a few words of
+    // data its entries point at, and shipped as functions that return 0
+    for (const auto& [n, why] : m.failed) {
+        if (!c.stems.contains(n) || c.forced.contains(n)) continue;
+        c.evidence(n, why + " (not trusted as C)");
+        c.forced.insert(n);
+    }
     // C with no result for a function whose instructions leave one in AX: the decompiler saw nothing in the module read it (an export: Windows
     // reads it -- KEYBOARD's Inquire returns the size it copied), and compiled C leaves its own AX, not the original's
     std::map<std::uint32_t, std::vector<std::uint32_t>> starts;
