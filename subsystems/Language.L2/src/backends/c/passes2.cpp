@@ -872,6 +872,11 @@ struct Locals {
         }
         return false;
     }
+    // `&x` itself: not a half of it read or set through its address.
+    bool address_taken(const std::string& name) const {
+        const auto used = occurs(name);
+        return std::any_of(used.begin(), used.end(), [&](const auto& ef) { return x_unary_parent(ef.first, parent, "&"); });
+    }
     bool passed(const std::string& name) const {
         static const re::Regex R("[(,]\\s*(?:\\(\\w+\\s*\\*?\\))?\\s*&?\\s*\\Z");
         for (auto& ef : occurs(name)) {
@@ -1883,6 +1888,21 @@ void p_buffer_fields(Nodes& nodes, const std::set<std::string>&) {
         for (const auto& r : rest)
             if (!in_arrays(r.first)) arrays.push_back(r);
         if (last) to_the_top = true;
+    }
+    // A scalar whose address is passed on, with others of any width against it: one record, as those of one width are (above). USER's 16:0CDE sets a far
+    // pointer's offset at [bp-0Eh], its selector and a count, a long to the decompiler, and passes the first one's address: apart, the routine it was for
+    // took the pointer's selector from whatever lay beside it, and Windows died with a blue screen as it started.
+    for (const auto& nd : decl) {
+        const D& d = nd.second;
+        if (d.is_array || d.size <= 0 || lowest_buffer > d.off || in_arrays(nd.first) || !lv.addressed(nd.first) || !lv.passed(nd.first)) continue;
+        std::vector<std::pair<std::string, D>> run{nd};
+        for (int64_t atb = d.off - d.size; atb > 0;) {
+            const auto next = std::find_if(decl.begin(), decl.end(), [&](const auto& a) { return a.second.off == atb && a.second.size > 0; });
+            if (next == decl.end() || next->second.is_array || in_arrays(next->first) || lv.address_taken(next->first)) break;
+            run.push_back(*next);
+            atb -= next->second.size;
+        }
+        if (run.size() > 1) arrays.insert(arrays.end(), run.begin(), run.end());
     }
     // A scalar whose address is passed on, with room after it that nothing names: the first bytes of a buffer the callee fills, up to the next local. NETDI's
     // 5:045E gives IPGetProfileString 40h bytes at [bp-4Ah] and uses the first six by name; of six bytes, the text went over the variables beside it.

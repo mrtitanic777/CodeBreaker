@@ -568,6 +568,26 @@ CB_TEST("decompile.data.data16_names_the_functions_of_a_near_table", [] {
     CB_CHECK(cb::decompile::describe::near_code_tables(m, at).sites.empty());
 });
 
+// A routine given by its offset as a number, that nothing else reaches (GDI's 1:973A); not one that is called as well, nor a number that is no function's.
+CB_TEST("decompile.data.functions_named_by_number", [] {
+    Bytes file = fs::read_file(testing::data_path("formats/testdata/lzexpand.dll"));
+    const ne::Segment code = ne::Module::open(file).segments().front();
+    const std::uint32_t start = code.length - 0x30;
+    const auto low = [](std::uint32_t v) { return static_cast<std::uint8_t>(v); };
+    const auto high = [](std::uint32_t v) { return static_cast<std::uint8_t>(v >> 8); };
+    const std::uint32_t f = start + 0x10, g = start + 0x18;
+    const auto found = [&](bool called) {
+        const Bytes text = {0x68, low(f), high(f), 0xBA, low(g), high(g), 0x68, 0x11, 0x11,   // push f / mov dx, g / push 1111h
+                            static_cast<std::uint8_t>(called ? 0xE8 : 0xB8), 0x0C, 0x00, 0xC3, 0x90, 0x90, 0x90,   // call g / ret
+                            0x33, 0xC0, 0xC3, 0x90, 0x90, 0x90, 0x90, 0x90, 0x33, 0xC0, 0xC3};
+        std::copy(text.begin(), text.end(), file.begin() + code.file_offset + start);
+        const ne::Module m = ne::Module::open(file);
+        return cb::decompile::describe::named_by_number(m, {{code.index, start}, {code.index, f}, {code.index, g}});
+    };
+    CB_CHECK(found(false) == (std::set<core16::SegOff>{{code.index, f}, {code.index, g}}));
+    CB_CHECK(found(true) == (std::set<core16::SegOff>{{code.index, f}}));
+});
+
 // ---- cut-off modules ---------------------------------------------------------------------------------------------
 
 CB_TEST("decompile.data.data32_of_a_module_cut_in_its_data", [] {

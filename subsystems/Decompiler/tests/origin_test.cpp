@@ -109,6 +109,10 @@ CB_TEST("decompile.origin.memory_by_a_32_bit_offset_in_another_segment_is_assemb
     own.erase(own.begin() + 12);
     CB_CHECK(origin_has(origin_judged(other, true), "reaches memory by a 32-bit offset in another segment ("));
     CB_CHECK(!origin_has(origin_judged(own, true), "reaches memory by"));
+    // GDI's 8:0976: push bp / mov bp, sp / les di, [bp+0Eh] / rep movsb with 32-bit offsets / leave / retf 0Ch; with push ds / pop es, C with 32-bit pointers
+    CB_CHECK(origin_has(origin_judged({0x55, 0x8B, 0xEC, 0xC4, 0x7E, 0x0E, 0xF3, 0x67, 0xA4, 0xC9, 0xCA, 0x0C, 0x00}, true), "reaches memory by a 32-bit offset in another segment ("));
+    CB_CHECK(!origin_has(origin_judged({0x55, 0x8B, 0xEC, 0x1E, 0x07, 0x90, 0xF3, 0x67, 0xA4, 0xC9, 0xCA, 0x0C, 0x00}, true), "reaches memory by"));
+    CB_CHECK(!origin_has(origin_judged({0x55, 0x8B, 0xEC, 0xC4, 0x7E, 0x0E, 0xF3, 0xA4, 0xC9, 0xCA, 0x0C, 0x00}, true), "reaches memory by"));
 });
 
 // What 16-bit C has no word for, each lost in the C of KRNL386's functions for its hand-written and 32-bit callers.

@@ -500,6 +500,28 @@ CB_TEST("decompile.describe.a_segment_is_read_past_a_jump_table", [] {
     CB_CHECK(dsc::callers_read_dx(d, nullptr) == (std::set<dsc::SegOff>{{1, 0x30}}));
 });
 
+// DX set to push an argument, and read after the call: the result's upper half where the function called sets DX itself (USER's 6:598A), the caller's own
+// where it leaves DX alone or puts it back.
+CB_TEST("decompile.describe.dx_read_after_a_call_that_sets_it_is_its_result", [] {
+    dsc::NeDescription d;
+    Bytes code(0x80, 0x90);
+    const auto put = [&](std::size_t at, std::initializer_list<std::uint8_t> bytes) { std::copy(bytes.begin(), bytes.end(), code.begin() + static_cast<std::ptrdiff_t>(at)); };
+    put(0x00, {0x8B, 0x16, 0x02, 0x00, 0x52, 0xE8, 0x38, 0x00, 0x8B, 0xF2, 0xC3});   // mov dx, [2] / push dx / call 40h / mov si, dx / ret
+    put(0x10, {0x8B, 0x16, 0x02, 0x00, 0x52, 0xE8, 0x38, 0x00, 0x8B, 0xF2, 0xC3});   // the same, call 50h
+    put(0x20, {0x8B, 0x16, 0x02, 0x00, 0x52, 0xE8, 0x38, 0x00, 0x8B, 0xF2, 0xC3});   // the same, call 60h
+    put(0x40, {0xA1, 0x04, 0x00, 0x8B, 0x16, 0x06, 0x00, 0xC2, 0x02, 0x00});         // mov ax, [4] / mov dx, [6] / ret 2
+    put(0x30, {0x8B, 0x16, 0x02, 0x00, 0x52, 0xE8, 0x38, 0x00, 0x8B, 0xF2, 0xC3});   // the same, call 70h
+    put(0x70, {0x8B, 0x16, 0x02, 0x00, 0x52, 0xE8, 0xC8, 0xFF, 0x8B, 0x16, 0x06, 0x00, 0xC2, 0x02, 0x00});   // mov dx, [2] / push dx (an argument) / call 40h / mov dx, [6] / ret 2
+    put(0x50, {0xA1, 0x04, 0x00, 0xC2, 0x02, 0x00});                                 // mov ax, [4] / ret 2
+    put(0x60, {0x52, 0x8B, 0x16, 0x06, 0x00, 0x8B, 0xC2, 0x5A, 0xC2, 0x02, 0x00});   // push dx / mov dx, [6] / mov ax, dx / pop dx / ret 2
+    d.images[1] = d.segment_bytes[1] = code;
+    for (const std::uint32_t off : {0x00u, 0x10u, 0x20u, 0x30u, 0x40u, 0x50u, 0x60u, 0x70u}) d.names[dsc::address(1, off)] = "f" + std::to_string(off);
+    CB_CHECK(dsc::callers_read_dx(d, nullptr) == (std::set<dsc::SegOff>{{1, 0x40}, {1, 0x70}}));
+    dsc::DxReturns own(d);
+    CB_CHECK(own.every_way({1, 0x70}, {}, false));
+    CB_CHECK(!own.every_way({1, 0x60}, {}, false));
+});
+
 // Two functions that leave `or dx, ax` in DX: one's caller stores AX alone and returns two bytes, the other's stores DX too.
 CB_TEST("decompile.describe.a_high_word_no_caller_reads_is_no_result", [] {
     dsc::NeDescription d;
@@ -755,6 +777,46 @@ CB_TEST("decompile.describe.a_segment_pushed_and_never_popped_is_an_argument", [
     };
     CB_CHECK(line(false).find("\t6\t__stdcall16far") != string::npos);
     CB_CHECK(line(true).find("\t4\t__stdcall16far") != string::npos);
+});
+
+// A call through a pointer takes what was pushed before a call made to compute its last arguments (GDI's 7:075C); not what a later call takes.
+CB_TEST("decompile.describe.arguments_pushed_before_a_call_for_the_others", [] {
+    const auto line = [](const Bytes& after) {
+        Bytes code{0x55, 0x8B, 0xEC, 0x90, 0x6A, 1, 0x6A, 2, 0x6A, 3, 0xE8, 0x13, 0x00,   // push 1 / push 2 / push 3 / call 20h (it takes a word)
+                   0x52, 0x50, 0xFF, 0x5E, 0x08};                                     // push dx / push ax / call far [bp+8]
+        code.insert(code.end(), after.begin(), after.end());
+        code.resize(0x20, 0x90);
+        code.insert(code.end(), {0x33, 0xC0, 0xC2, 0x02, 0x00, 0x33, 0xC0, 0xC2, 0x04, 0x00});   // 20h: ret 2; 25h: ret 4
+        dsc::NeDescription d;
+        d.images[1] = d.segment_bytes[1] = code;
+        d.code[1] = static_cast<std::int64_t>(code.size());
+        for (const std::int64_t at : {0x00, 0x20, 0x25}) {
+            d.names[dsc::address(1, at)] = "f" + std::to_string(at);
+            d.where_map[dsc::address(1, at)] = {1, static_cast<std::uint32_t>(at)};
+        }
+        const std::vector<string> lines = dsc::call_overrides(d);
+        return lines.empty() ? string() : lines.front();
+    };
+    CB_CHECK(line({0xC9, 0xC3}).find("\t8\t__stdcall16far") != string::npos);
+    CB_CHECK(line({0x50, 0xE8, 0x0F, 0x00, 0xC9, 0xC3}).find("\t6\t__stdcall16far") != string::npos);   // (push ax / call 25h: it takes 1 and what came back)
+    CB_CHECK(line({0x50, 0xFF, 0x5E, 0x0C, 0xC9, 0xC3}).find("\t4\t__stdcall16far") != string::npos);   // (push ax / call far [bp+0Ch]: not told whose)
+    // ... and before a choice, one way of it a call: test ax, ax / jz / push 3 / call 20h / jmp / mov ax, dx
+    const auto choice = [](std::uint8_t taken) {
+        Bytes code{0x55, 0x8B, 0xEC, 0x90, 0x6A, 1, 0x6A, 2, 0x85, 0xC0, 0x74, 0x07, 0x6A, 3, 0xE8, 0x0F, 0x00, 0xEB, 0x02, 0x8B, 0xC2, 0x52, 0x50, 0xFF, 0x5E, 0x08, 0xC9, 0xC3};
+        code.resize(0x20, 0x90);
+        code.insert(code.end(), {0x33, 0xC0, 0xC2, taken, 0x00});
+        dsc::NeDescription d;
+        d.images[1] = d.segment_bytes[1] = code;
+        d.code[1] = static_cast<std::int64_t>(code.size());
+        for (const std::int64_t at : {0x00, 0x20}) {
+            d.names[dsc::address(1, at)] = "f" + std::to_string(at);
+            d.where_map[dsc::address(1, at)] = {1, static_cast<std::uint32_t>(at)};
+        }
+        const std::vector<string> lines = dsc::call_overrides(d);
+        return lines.empty() ? string() : lines.front();
+    };
+    CB_CHECK(choice(2).find("\t8\t__stdcall16far") != string::npos);
+    CB_CHECK(choice(4).find("\t4\t__stdcall16far") != string::npos);   // (the ways disagree)
 });
 
 // Which DOS services leave DS and ES alone, where the number is seen: SETUPX's 22:36EC sets the disk transfer address (1Ah) and reads ES after.

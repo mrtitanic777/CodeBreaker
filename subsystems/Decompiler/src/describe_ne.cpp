@@ -364,7 +364,7 @@ NeDescription describe16(const formats::ne::Module& m, const std::filesystem::pa
     };
     d.caller_cleaned = caller_cleaned_imports(d, import_bytes);
     if (policy.call_overrides)
-        for (std::string& l : call_overrides(d)) lines.push_back(std::move(l));
+        for (std::string& l : call_overrides(d, import_bytes)) lines.push_back(std::move(l));
     for (std::string& l : jump_tables(d)) lines.push_back(std::move(l));
     // (each return that is a jump -- jump_by_return -- is a call through the address pushed, followed by a return: the
     // decompiler's CALL_RETURN flow override, `R <address>`)

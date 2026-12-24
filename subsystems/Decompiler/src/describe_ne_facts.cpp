@@ -817,6 +817,173 @@ std::int64_t pushed_through_joins(const std::vector<Insn>& ins, std::size_t j, c
     return crossed.empty() ? pushed : crossed.front().pushed;
 }
 
+// The bytes the direct call ins[k] takes off the stack, its callee known; nothing for any other call.
+std::optional<std::int64_t> taken_off(const NeDescription& d, std::int64_t sg, const std::vector<Insn>& ins, std::size_t k, const ArgumentBytes& removes) {
+    const Insn& i = ins[k];
+    std::optional<SegOff> callee;
+    if (i.mn == "call" && i.imm_first()) {
+        callee = SegOff{static_cast<std::uint32_t>(sg), static_cast<std::uint32_t>(i.first_imm() & 0xFFFF)};
+    } else if (const Insn* r = d.relocated(sg).one(i.address); r != nullptr && i.mn == "lcall") {   // (the far address is a fix-up: read relocated)
+        if (const std::string* import = import_called(d, *r)) return d.caller_cleaned.contains(*import) ? 0 : removes ? removes(*import) : std::nullopt;
+        callee = direct_call_target(*r, sg);
+    }
+    if (!callee || !d.images.contains(callee->seg)) return std::nullopt;
+    const std::int64_t pops = returns(d.loaded(callee->seg), callee->off).pops;
+    return pops < 0 ? std::nullopt : std::optional(pops);
+}
+
+std::int64_t push_size(const Insn& p) { return p.first_size() == 4 ? 4 : 2; }
+std::optional<std::int64_t> added_to_sp(const Insn& p) {   // `add sp, n`
+    if (p.mn != "add" || p.operands.size() != 2 || !p.op_str.starts_with("sp, ") || p.operands[1].kind != OperandKind::Immediate) return std::nullopt;
+    return p.operands[1].imm;
+}
+// `push cs` for the near call after it: the return address's segment, which the callee's far return takes
+bool pushes_return_segment(const std::vector<Insn>& ins, std::size_t k) { return ins[k].op_str == "cs" && k + 1 < ins.size() && ins[k + 1].mn == "call"; }
+
+// How many bytes the calls through a pointer of one function take, where some of them were pushed before another call or a choice made to compute the rest:
+// `push a / push b / call f / push dx / push ax / call far [p]`, f taking b. GDI's 7:075C gives a display driver ten words, eight of them pushed before it
+// calls 1:46B5 for the last two, and USER's 4:286E gives a driver eight, the last two from a call or from its own arguments. Their C gave each two.
+class PushedForPointers {
+public:
+    PushedForPointers(const NeDescription& d, std::int64_t sg, const std::vector<Insn>& ins, std::int64_t prologue, const std::set<std::int64_t>& targets, const ArgumentBytes& removes)
+        : ins_(ins), targets_(targets), taken_(ins.size()) {
+        for (std::size_t k = 0; k < ins.size(); ++k) {
+            place_[ins[k].address] = k;
+            if (ins[k].in_group(kGroupCall)) taken_[k] = taken_off(d, sg, ins, k, removes);
+            if (ins[k].address < prologue && ins[k].mn == "push" && ins[k].op_str != "bp") saved_ += push_size(ins[k]);
+        }
+        if (const auto first = place_.find(prologue); first != place_.end()) follow(first->second);
+    }
+    // ... the call ins[j]; nothing where it cannot be told, or nothing was pushed before another call.
+    std::optional<std::int64_t> of(std::size_t j) const {
+        const auto known = depth_.find(j);
+        const std::optional<std::int64_t> there = known != depth_.end() && known->second ? known->second : straight(j);
+        const auto later = there ? needed_later(j) : std::nullopt;
+        return later && *there > *later ? std::optional(*there - *later) : std::nullopt;
+    }
+
+private:
+    static constexpr std::int64_t kUnknown = -1;
+
+    // The bytes on the stack before each instruction, over the registers the prologue saves, on every way from its end; none where ways disagree.
+    void follow(std::size_t first) {
+        std::vector<std::pair<std::size_t, std::int64_t>> work{{first, 0}};
+        while (!work.empty()) {
+            auto [k, depth] = work.back();
+            work.pop_back();
+            for (; k < ins_.size(); ++k) {
+                const auto [at, fresh] = depth_.try_emplace(k, depth == kUnknown ? std::nullopt : std::optional(depth));
+                if (!fresh) {
+                    if (!at->second || (depth != kUnknown && *at->second == depth)) break;
+                    at->second = std::nullopt;   // (ways that disagree: not known from here on)
+                    depth = kUnknown;
+                }
+                const Insn& p = ins_[k];
+                if (eq_any(p.mn, {"ret", "retf", "iret", "leave"})) break;
+                if (p.in_group(kGroupJump)) {
+                    if (p.imm_first())
+                        if (const auto to = place_.find(p.first_imm() & 0xFFFF); to != place_.end()) work.emplace_back(to->second, depth);
+                    if (p.mn == "jmp" || p.mn == "ljmp") break;
+                    continue;
+                }
+                if (depth == kUnknown) continue;
+                std::optional<std::int64_t> change = 0;
+                if (p.mn == "push") {
+                    if (!pushes_return_segment(ins_, k)) change = push_size(p);
+                } else if (p.mn == "pop") {
+                    change = -push_size(p);
+                } else if (const auto n = added_to_sp(p)) {
+                    change = -*n;
+                } else if (p.in_group(kGroupCall)) {
+                    change = taken_[k] ? std::optional(-*taken_[k]) : std::nullopt;
+                    if (!change)
+                        if (const auto later = needed_later(k)) change = *later - depth;   // (one through a pointer: it leaves what is needed after it)
+                } else if (!p.regs_ok || writes_sp(p)) {
+                    change = std::nullopt;
+                }
+                depth = change && depth + *change >= 0 ? depth + *change : kUnknown;
+            }
+        }
+    }
+
+    // The bytes pushed for the call ins[j] with no way in or out between, those of the calls between taken off; none where no call is.
+    std::optional<std::int64_t> straight(std::size_t j) const {
+        std::int64_t pushed = 0, owed = 0;   // (owed: to the calls between, which took what was pushed last before them)
+        bool round = false;
+        for (std::size_t q = j; q-- > 0;) {
+            const Insn& p = ins_[q];
+            if (p.mn == "push") {
+                if (owed > 0) owed -= push_size(p);
+                else pushed += push_size(p);
+                if (owed < 0) return std::nullopt;
+            } else if (const auto n = added_to_sp(p)) {
+                owed += *n;
+            } else if (p.in_group(kGroupCall)) {
+                if (!taken_[q]) break;
+                owed += *taken_[q];
+                round = true;
+                if (q > 0 && ins_[q - 1].mn == "push" && pushes_return_segment(ins_, q - 1)) --q;
+            } else if (p.in_group(kGroupJump) || eq_any(p.mn, {"ret", "retf", "pop", "leave", "enter"}) || !p.regs_ok || writes_sp(p)) {
+                break;
+            }
+            if (targets_.contains(ins_[q].address)) break;
+        }
+        return round && owed == 0 ? std::optional(pushed) : std::nullopt;
+    }
+
+    // The bytes there before the call ins[j] that are for one after it (`push a / push b / call far [p] / push ax / call f`): what those on every way from
+    // it take off beyond what is pushed for them. Nothing where another call through a pointer comes straight after: what this one returned may be for it.
+    std::optional<std::int64_t> needed_later(std::size_t j) const {
+        struct Way { std::size_t at; std::int64_t depth; bool jumped; };
+        std::vector<Way> ways{{j + 1, 0, false}};
+        std::set<std::pair<std::size_t, std::int64_t>> seen;
+        std::int64_t later = 0;
+        while (!ways.empty()) {
+            Way w = ways.back();
+            ways.pop_back();
+            for (; w.at < ins_.size() && seen.emplace(w.at, w.depth).second; ++w.at) {
+                if (seen.size() > 4000) return std::nullopt;
+                const Insn& p = ins_[w.at];
+                if (p.mn == "push") {
+                    if (!pushes_return_segment(ins_, w.at)) w.depth += push_size(p);
+                } else if (p.mn == "pop") {
+                    std::size_t end = w.at;   // (the registers given back at the end: the prologue's, but for any saved after it)
+                    std::int64_t given_back = 0;
+                    for (; end < ins_.size() && eq_any(ins_[end].mn, {"pop", "nop"}); ++end)
+                        if (ins_[end].mn == "pop" && ins_[end].op_str != "bp") given_back += push_size(ins_[end]);
+                    if (end < ins_.size() && (eq_any(ins_[end].mn, {"leave", "ret", "retf"}) || ins_[end].op_str == "sp, bp")) {
+                        later = std::max(later, given_back - saved_ - w.depth);
+                        break;
+                    }
+                    w.depth -= push_size(p);
+                } else if (const auto n = added_to_sp(p)) {
+                    w.depth -= *n;
+                } else if (p.in_group(kGroupCall)) {
+                    if (!taken_[w.at] && !w.jumped) return std::nullopt;
+                    if (!taken_[w.at]) break;
+                    w.depth -= *taken_[w.at];
+                } else if (p.in_group(kGroupJump)) {
+                    if (!p.imm_first()) break;
+                    w.jumped = true;
+                    if (const auto to = place_.find(p.first_imm() & 0xFFFF); to != place_.end()) ways.push_back({to->second, w.depth, true});
+                    if (p.mn == "jmp") break;
+                } else if (eq_any(p.mn, {"ret", "retf", "leave", "enter"}) || !p.regs_ok || writes_sp(p)) {
+                    break;
+                }
+                later = std::max(later, -w.depth);
+            }
+        }
+        return later;
+    }
+
+    const std::vector<Insn>& ins_;
+    const std::set<std::int64_t>& targets_;
+    std::vector<std::optional<std::int64_t>> taken_;   // (by the call at each place, its callee known)
+    std::map<std::int64_t, std::size_t> place_;        // an address: its instruction
+    std::map<std::size_t, std::optional<std::int64_t>> depth_;
+    std::int64_t saved_ = 0;                           // the bytes of registers the prologue pushes
+};
+
 }  // namespace
 
 std::set<std::string> caller_cleaned_imports(const NeDescription& d, const std::function<std::optional<std::int64_t>(const std::string&)>& removes) {
@@ -857,7 +1024,7 @@ bool dos_keeps_segments(const std::vector<Insn>& ins, std::size_t at, const std:
 // `O` lines: for each call through a pointer (a driver's dispatch table, a callback), the words the code pushed for it just
 // before -- the callee is unknown, so the analysis cannot tell what it takes, and drops what was pushed. Removed by the
 // callee (Pascal: Windows' drivers and callbacks) unless the caller takes them off itself right after (`add sp, n`).
-std::vector<std::string> call_overrides(const NeDescription& d) {
+std::vector<std::string> call_overrides(const NeDescription& d, const ArgumentBytes& removes) {
     std::map<SegOff, bool> unknown_callee;   // does it jump on to where its return is not seen?
     std::vector<std::int64_t> segorder;
     std::map<std::int64_t, std::vector<std::pair<std::int64_t, Va>>> by_seg;
@@ -900,6 +1067,7 @@ std::vector<std::string> call_overrides(const NeDescription& d) {
             }
             const std::set<std::int64_t> joins = targets;   // (the places jumped to: the end of the prologue is not one)
             targets.insert(prologue);
+            std::optional<PushedForPointers> for_pointers;   // (made for the first call through a pointer)
             for (std::size_t j = 0; j < ins.size(); ++j) {
                 const Insn& i = ins[j];
                 // A DOS service that leaves DS and ES alone says so: they are read after it as they were before (SETUPX's 22:36EC takes the segment
@@ -990,10 +1158,14 @@ std::vector<std::string> call_overrides(const NeDescription& d) {
                     }
                     continue;
                 }
-                const std::int64_t pushed = pushed_through_joins(ins, j, targets, prologue);
-                if (!pushed) continue;
+                std::int64_t pushed = pushed_through_joins(ins, j, targets, prologue);
                 const bool is_far = i.mn == "lcall" || (i.mn == "call" && contains(i.op_str, "dword"));
                 const bool caller_pops = j + 1 < ins.size() && ins[j + 1].mn == "add" && ins[j + 1].op_str.starts_with("sp,");
+                if (!caller_pops) {
+                    if (!for_pointers) for_pointers.emplace(d, sg, ins, prologue, targets, removes);
+                    pushed = std::max(pushed, for_pointers->of(j).value_or(0));
+                }
+                if (!pushed) continue;
                 lines.push_back(std::format("O\t{}\t{}\t{}\t{}{}", hx(address(sg, i.address)), hx(va), pushed,
                                             conventions::name_of(caller_pops ? conventions::Convention::Cdecl : conventions::Convention::Stdcall,
                                                                  is_far ? conventions::Distance::Far : conventions::Distance::Near),
@@ -1523,6 +1695,42 @@ std::uint32_t byte_argument_words(const Code16& code, std::int64_t off, bool far
     return low & ~whole;
 }
 
+std::set<SegOff> named_by_number(const formats::ne::Module& ne, const std::set<SegOff>& at) {
+    std::set<SegOff> named, reached;
+    for (const formats::ne::Entry& e : ne.entries())
+        if (e.kind != formats::ne::Entry::Kind::Unused) reached.insert(SegOff{e.segment, e.offset});
+    std::set<std::uint64_t> placed;   // (a fix-up's word is no number: its place in the file)
+    std::map<std::uint32_t, std::vector<std::uint32_t>> starts;
+    for (const SegOff& place : at) starts[static_cast<std::uint32_t>(place.seg)].push_back(static_cast<std::uint32_t>(place.off));
+    for (const formats::ne::Segment& s : ne.segments()) {
+        for (const formats::ne::InternalPlace& p : ne.internal_places(s)) {
+            reached.insert(SegOff{p.segment, p.offset});
+            placed.insert(s.file_offset + p.site);
+        }
+    }
+    const ByteView file = ne.data();
+    for (const formats::ne::Segment& s : ne.segments()) {
+        const auto own = starts.find(s.index);
+        if (s.is_data() || s.file_offset == 0 || own == starts.end()) continue;
+        const std::size_t from = std::min<std::size_t>(s.file_offset, file.size());
+        const ByteView bytes = file.subspan(from, std::min<std::size_t>(s.length, file.size() - from));
+        const Code16 code(Bytes(bytes.begin(), bytes.end()));
+        std::vector<std::uint32_t>& offs = own->second;
+        std::sort(offs.begin(), offs.end());
+        for (std::size_t k = 0; k < offs.size(); ++k) {
+            for (const Insn& i : code.decode(offs[k], k + 1 < offs.size() ? offs[k + 1] : code.size(), true)) {
+                if (i.operands.empty() || i.operands.back().kind != OperandKind::Immediate) continue;
+                const std::int64_t value = i.operands.back().imm & 0xFFFF;
+                const SegOff place{s.index, static_cast<std::uint32_t>(value)};
+                if ((i.in_group(kGroupCall) || i.in_group(kGroupJump)) && i.imm_first()) reached.insert(place);
+                else if (eq_any(i.mn, {"push", "mov"}) && value != 0 && at.contains(place) && !placed.contains(s.file_offset + static_cast<std::uint64_t>(i.end()) - 2)) named.insert(place);
+            }
+        }
+    }
+    std::erase_if(named, [&](const SegOff& place) { return reached.contains(place); });
+    return named;
+}
+
 NearCodeTables near_code_tables(const formats::ne::Module& ne, const std::set<SegOff>& at) {
     NearCodeTables out;
     const std::uint32_t auto_seg = ne.header().autodata_segment;
@@ -1795,9 +2003,32 @@ std::set<SegOff> callers_read_dx(const NeDescription& d, std::vector<std::pair<S
         starts[w.seg].push_back(w.off);
     }
     for (auto& [seg, offs] : starts) std::sort(offs.begin(), offs.end());
+    // does a function set DX, and never put it away first? What its caller had there is gone then.
+    std::map<std::int64_t, std::vector<Insn>> code;
+    const auto code_of = [&](std::int64_t seg) -> const std::vector<Insn>& {
+        const auto [body, unread] = code.try_emplace(seg);
+        if (unread) body->second = segment_code(d, seg, true);
+        return body->second;
+    };
+    std::map<SegOff, bool> known;
+    const auto loses_dx = [&](const SegOff& f) {
+        const auto [place, fresh] = known.try_emplace(f, false);
+        if (!fresh || !d.images.contains(f.seg) || !starts.contains(f.seg)) return place->second;
+        const auto& st = starts[f.seg];
+        const auto next = std::upper_bound(st.begin(), st.end(), static_cast<std::int64_t>(f.off));
+        const std::int64_t end = next == st.end() ? 0x10000 : *next;
+        bool put_away = false;   // (pushed alone it is an argument)
+        for (const Insn& i : code_of(f.seg)) {
+            if (i.address < f.off || i.address >= end) continue;
+            put_away = put_away || (i.mn == "push" && eq_any(i.op_str, {"dx", "edx"}));
+            if (eq_any(i.mn, {"popa", "popaw", "popal", "popad"}) || (put_away && i.mn == "pop" && eq_any(i.op_str, {"dx", "edx"}))) return place->second = false;
+            if (i.regs_ok && hits_dx(i.regs_write) && !i.in_group(kGroupCall)) place->second = true;
+        }
+        return place->second;
+    };
     for (const auto& [seg, image] : d.images) {
         if (!d.code.empty() && !d.code.contains(seg)) continue;   // (a data segment: no calls in it)
-        const std::vector<Insn> ins = segment_code(d, seg, true);
+        const std::vector<Insn>& ins = code_of(seg);
         std::unordered_map<std::int64_t, std::size_t> at;
         for (std::size_t q = 0; q < ins.size(); ++q) at[ins[q].address] = q;
         for (std::size_t k = 0; k + 1 < ins.size(); ++k) {
@@ -1842,7 +2073,9 @@ std::set<SegOff> callers_read_dx(const NeDescription& d, std::vector<std::pair<S
             bool set_before = false;
             for (std::size_t q = k >= 6 ? k - 6 : 0; q < k; ++q)
                 if (ins[q].regs_ok && hits_dx(ins[q].regs_write)) set_before = true;
-            if (set_before) continue;
+            // (one that sets DX itself left nothing of the caller's: USER's 6:598A, a window found by its thread, called `push dx / push ax / push di / call`
+            // and read `mov si, dx / shl esi, 10h`: described as a word, its C lost the pointer's upper half)
+            if (set_before && !loses_dx(*target)) continue;
             if (d.segment_bytes.contains(target->seg) && register_arguments(d.loaded(target->seg), target->off)) continue;
             for (std::size_t q = k + 1; q < std::min(ins.size(), k + 8); ++q) {
                 const Insn& s = ins[q];

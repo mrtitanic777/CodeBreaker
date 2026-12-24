@@ -609,6 +609,7 @@ void judge(Origin& o, const Code16& code, std::int64_t start, std::int64_t end, 
         return std::any_of(switch_tables.begin(), switch_tables.end(), [&](const auto& t) { return t.first <= a && a < t.second; });
     };
     const Insn* before = nullptr;   // the instruction before this one
+    bool es_loaded = false;         // (with anything but what DS holds)
     for (const Insn& ins : body) {
         if (in_switch_table(ins.address)) continue;
         const std::string& mn = ins.mn;
@@ -762,11 +763,14 @@ void judge(Origin& o, const Code16& code, std::int64_t start, std::int64_t end, 
             if (origin_one_of(given, {"ax", "bx", "cx", "dx"}) && !read_names.contains(given))
                 add("calls through a pointer with an argument in " + origin_upper(given) + " (" + at4 + " call " + ins.op_str + ")");
         }
+        if (mn == "les" || (mn == "mov" && ins.op_str.starts_with("es,"))) es_loaded = true;
+        else if (mn == "pop" && ins.op_str == "es") es_loaded = !(before != nullptr && before->mn == "push" && before->op_str == "ds");
         before = &ins;
         // memory reached by a 32-bit offset in ES, FS or GS: no pointer of 16-bit C says it (KRNL386's 3:06CA, `cmp es:[eax], ecx` with ES the flat selector:
-        // its C read at DS)
+        // its C read at DS). A string instruction does so without saying ES (GDI's 8:0976, `les di, [bp+0Eh] / rep movsb` by 32-bit offsets, copies a font's
+        // characters: its C wrote them into GDI's own data segment); not where ES is DS.
         for (const dsc::Operand& op : ops) {
-            if (op.kind == OperandKind::Memory && (op.segment == X86_REG_ES || op.segment == X86_REG_FS || op.segment == X86_REG_GS) && !string_op &&
+            if (op.kind == OperandKind::Memory && (op.segment == X86_REG_ES || op.segment == X86_REG_FS || op.segment == X86_REG_GS) && (!string_op || es_loaded || op.segment != X86_REG_ES) &&
                 (kRegs32.contains(op.base) || kRegs32.contains(op.index)))
                 add("reaches memory by a 32-bit offset in another segment (" + at4 + " " + mn + " " + ins.op_str + ")");
         }

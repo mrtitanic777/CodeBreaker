@@ -772,6 +772,17 @@ void decide_forced(Ctx16& c) {
             c.evidence(at->second, "its address may be in a table of near code pointers in the data segment, whose words are another segment's functions too -- kept as its instructions, at its place");
         }
     }
+    // (one given by its offset as a number, in instructions kept or in C: placed elsewhere, the number is the filler where it was. GDI's 1:9710 gives
+    // 1:605C the routine at 973A for each object, and it ran the filler into 1:9788: Explorer died in a General Protection Fault)
+    std::set<core16::SegOff> places;
+    for (const auto& [place, name] : c.at) places.insert({place.seg, place.off});
+    for (const core16::SegOff& place : decompile::describe::named_by_number(c.ne, places)) {
+        const std::string& n = c.at.at(Place{static_cast<std::uint32_t>(place.seg), static_cast<std::uint32_t>(place.off)});
+        if (c.stems.contains(n) && !c.forced.contains(n)) {
+            c.forced.insert(n);
+            c.evidence(n, "its offset is given as a number, and nothing else reaches it -- kept as its instructions, at its place");
+        }
+    }
     for (const std::string& n : register_argument_calls(c.ne, c.at)) {
         // (a call through a pointer that takes an argument in a register: C cannot say it)
         const auto t = c.texts.find(n);

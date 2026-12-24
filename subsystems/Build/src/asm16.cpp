@@ -696,9 +696,20 @@ void Function::raw_far_pointers(const SymbolFor& symbol_for, const std::map<std:
         const std::int64_t p = place;
         if (p < start_ || p + 2 > end_) continue;
         const std::uint32_t q = static_cast<std::uint32_t>(p);
-        if (sites_.contains(q) || sites_.contains(q + 1) || covered.contains(q) || covered.contains(q + 1)) continue;
+        if (sites_.contains(q) || sites_.contains(q + 1)) continue;
         const std::uint16_t value = blob_u16(q);
-        if (const auto name = named(symbol_for(FunctionRef{tseg, value}))) {
+        const auto name = named(symbol_for(FunctionRef{tseg, value}));
+        if (covered.contains(q) || covered.contains(q + 1)) {
+            // no instruction begins with a fix-up: what runs up to a selector's, over the offset of a function of that segment, is a table read as code
+            // (USER exports one by name, FT_USRFTHKTHKCONNECTIONDATA at 29:04FA: `jmp far [bp + si]` was the end of one pointer and the start of
+            // INITTHREADINPUT's, whose number stayed, and KERNEL32 called the function that had come to lie there)
+            if (!name || place != static_cast<std::int64_t>(off) - 2 || covered.contains(off) || symbolic_.contains(q)) continue;
+            bool named_already = false;
+            for (const auto& [a, d] : symbolic_) named_already = named_already || (a < off && a + d.size > q);
+            if (named_already) continue;
+            std::erase_if(ins_, [&](const auto& i) { return i.first < off && i.first + i.second.bytes.size() > q; });
+        }
+        if (name) {
             externs_.emplace(*name, Linkage::Far);
             sites_[q] = Directive{2, "dw   offset " + *name};
             selector_names(off, *name);

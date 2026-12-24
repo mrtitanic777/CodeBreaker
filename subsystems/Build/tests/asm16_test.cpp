@@ -445,6 +445,28 @@ CB_TEST("build.asm16.a_jump_into_a_call_written_by_name_is_its_bytes", [] {
     CB_CHECK(has(text, "db   074h, 002h") || has(text, "db   74h, 02h") || has(text, "db   074h,002h"));
 });
 
+// A table taken for a function (USER's 29:04FA, exported by name): the pointer an instruction seems to run over is a pointer all the same.
+CB_TEST("build.asm16.a_pointer_in_a_table_read_as_code_names_its_function", [] {
+    //            0: add di, di  2: jmp far [bx + si], its second byte the low one of 0028h  3: 0028h, seg 1
+    const Bytes code = [] {
+        Bytes b{0x01, 0xFF, 0xFF, 0x28, 0x00, 0xFF, 0xFF};
+        b.resize(0x28, 0x90);
+        b.push_back(0xCB);
+        return b;
+    }();
+    const ne::Module m = ne::Module::open(tiny_ne(code, {{2, 0, 5, 1, 0}}));
+    platforms::DecoderSet decoders;
+    asm16::Request r;
+    r.seg = 1;
+    r.start = 0;
+    r.end = 7;
+    r.publics = {{0, "_f1_0"}};
+    const asm16::Function f(m, r, answer_symbols, decoders);
+    CB_CHECK_EQ(f.why(), std::string());
+    CB_CHECK(has(*f.text(), "dw   offset _f1_28"));
+    CB_CHECK(has(*f.text(), "dw   seg _f1_28"));
+});
+
 // A call in bytes not followed as code, behind bytes that are no instruction (SYSDETMG's 4:0EE2, after a table of its strings' addresses): still
 // written by the name of the function it enters, which is rebuilt from C and placed elsewhere.
 CB_TEST("build.asm16.a_call_behind_bytes_that_are_no_code_names_the_function_rebuilt_from_c", [] {
