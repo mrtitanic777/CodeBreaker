@@ -57,7 +57,7 @@ the code is portable and the rest is reported.
 The hub is **L2**, one typed tree for every source language and for the decompiler's output. [L2](l2.md) describes it. For the
 translator it matters that:
 
-- **Who uses it:** front ends build it, passes rewrite it, back ends read it (`Subsystems/Language.L2/include/l2/ir.hpp`). It keeps the source's intent: a
+- **Who uses it:** front ends build it, passes rewrite it, back ends read it (`subsystems/Language.L2/include/l2/ir.hpp`). It keeps the source's intent: a
   lambda stays a lambda, a for-each stays a for-each. Lowering is left to the back end, which knows what its target can say.
 - **Document form:** JSON, defined by `config/translate/l2.schema.json`. A test keeps the schema and `ir.cpp` in step.
 - **Origins:** every node can carry where it came from (file, line and column, or module and address), so a refusal and a judge's
@@ -95,7 +95,7 @@ Each target language has one emitter, plus one **rule set** per source language.
 - **The rule set** says what the source's arithmetic, integers, strings, collection order and construction mean in the target, and
   which runtime holds the rest.
 
-Back ends and rule sets are registered in `Subsystems/Language/src/registry.cpp` and `Subsystems/Language/src/backends/registration.cpp`. A route exists
+Back ends and rule sets are registered in `subsystems/Language/src/registry.cpp` and `subsystems/Language/src/backends/registration.cpp`. A route exists
 only when a front end for the source and a back end for the target are both registered, so no hand-kept table of pairs exists. A file-level path also needs a runner in `translate_file.cpp`.
 
 | Target | Emitter | Takes (rule sets) |
@@ -154,7 +154,7 @@ Rule sets that restate one language as another's shape are small modules:
 
 ### Passes
 
-Passes are done once for every language, on the tree. Today these exist in `Subsystems/Language`:
+Passes are done once for every language, on the tree. Today these exist in `subsystems/Language`:
 
 - `desugar`: for-each, switch expressions, switches on strings and `instanceof` patterns lowered into core statements, for back ends
   that cannot say them, such as C++03 and C.
@@ -185,7 +185,7 @@ For C++17, Java gets a cycle collector when a program's classes can form a cycle
 
 ## Project profiles
 
-Everything that knows one program sits behind a **project profile** (`Subsystems/Java/src/projects`): console passes, overlays, hand fixes, name
+Everything that knows one program sits behind a **project profile** (`subsystems/Java/src/projects`): console passes, overlays, hand fixes, name
 lists and stand-ins for libraries a program shipped modified.
 
 - A project is found by its `manifest.json`, read as data, and only then loaded.
@@ -208,7 +208,7 @@ builds with the target's own toolchain, runs both and compares standard output a
 | `convert FILE --to LANG` | One source file | The same steps on one file (`translate_file`); a translation that does not agree is not kept |
 
 The Java corpus (Minecraft Alpha and Beta, and the modern-Java programs under `tests/translate/fixtures/java_modern`) is judged class
-by class beside the JVM by the Java judge (`Subsystems/Language.Java/include/translate/javajudge.hpp`).
+by class beside the JVM by the Java judge (`subsystems/Language.Java/include/translate/javajudge.hpp`).
 
 Round trips are judged too: A to B to A must still match A. A result is one of `agrees` (equivalent), `refused`, `wrong` (divergent),
 `no-compile`, `not-wired` or `skipped` (see the suite).
@@ -284,7 +284,7 @@ to C++ to Java through the Java lane's C++03 writer is judged as a round trip.
 
 - 184 of 187 judged C programs equivalent (161 idiomatic, 23 faithful), 3 refused and none divergent.
 - 7 of 9 C++ programs equivalent, the other 2 refused as intended (the C++ standard library and RAII).
-- The corpus manifest is retired; the C++ programs are in `Subsystems/Language/tests/frontends/clang/testdata/cpp`.
+- The corpus manifest is retired; the C++ programs are in `subsystems/Language/tests/frontends/clang/testdata/cpp`.
 
 **Not yet written:** bit-fields, files (`fopen`), `setjmp`, RAII with destructors, the C++ standard library, multiple inheritance,
 lambdas, exceptions in the faithful tier, and a C++ program that needs the faithful tier.
@@ -352,7 +352,7 @@ with gotos cannot jump into a `try` block, which is where C# puts `yield return`
 - Lifted `++` and `--`, three-valued `bool?` operators, `dynamic`, `unsafe` code, arrays of three or more dimensions and static fields
   of a generic class.
 
-The front end's own refusals are in `Subsystems/Language.CSharp/src/frontends/csharp/lower.cpp`. A declined program is not written; the judge says
+The front end's own refusals are in `subsystems/Language.CSharp/src/frontends/csharp/lower.cpp`. A declined program is not written; the judge says
 what and where.
 
 **Known departures** (C# behaviour the translation does not reproduce, none met by the corpus):
@@ -410,18 +410,18 @@ languages that need runtime models of their own (laziness, macros, actors, logic
 
 1. Write the front end and register it (`register_<lang>_front_end`, its extensions and the tool it uses), or the back end (an
    emitter plus a `RuleSet` for each source language, with the judge and the tools it needs). Add the registration to the one list
-   in `Subsystems/Language/src/registry.cpp`.
+   in `subsystems/Language/src/registry.cpp`.
 2. Put the back end in the conformance suite: add its `Adapter` (target, source language, tools, a function that writes, builds and
-   runs) to `Subsystems/Verify/src/translate/conform_adapters.cpp`. It shows up in the matrix at once as `not-wired` and gets results with its adapter.
+   runs) to `subsystems/Verify/src/translate/conform_adapters.cpp`. It shows up in the matrix at once as `not-wired` and gets results with its adapter.
 3. Add corpus programs for what it must prove (one feature each; see [Languages](languages.md#part-2-the-conformance-suite)).
 4. To make a pair work for one file (`convert FILE --to LANG`), give its rule set `file_level = true` and a runner in
-   `Subsystems/Verify/src/translate/translate_file.cpp`. The window, `convert --languages` and the SDK's `cb/translate.h` pick it up with no change.
+   `subsystems/Verify/src/translate/translate_file.cpp`. The window, `convert --languages` and the SDK's `cb/translate.h` pick it up with no change.
 5. To name a native program's original language, add lines to `config/knowledge/language/signatures.txt` (a `backend` line says
    which target language it comes back as).
 
 ## The capability API
 
-A window or a command line must never hold a table of language pairs. It asks the translator: `Subsystems/Language/include/translate/capability.hpp` answers,
+A window or a command line must never hold a table of language pairs. It asks the translator: `subsystems/Language/include/translate/capability.hpp` answers,
 for an input, which target languages are supported and, for each that is not, a short reason.
 
 ```cpp

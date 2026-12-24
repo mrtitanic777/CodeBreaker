@@ -18,5 +18,5 @@ A call that succeeds does not change it.
 
 **Samples.** [samples/framework/framework.c](../../../../samples/framework/framework.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp), [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp), [sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../../sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 

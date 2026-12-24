@@ -577,7 +577,7 @@ tables.
 
 | Program | Functions | Classes | Methods | Methods verified |
 |---|---:|---:|---:|---|
-| shapes.exe (test program, `Subsystems/Symbols/tests/testdata/x64_classes`) | 46 | 5 | 20 | 18 |
+| shapes.exe (test program, `subsystems/Symbols/tests/testdata/x64_classes`) | 46 | 5 | 20 | 18 |
 | SecurityHealthHost.exe (130 KB) | 295 | 6 | 13 | 10 (8, 2 weak) |
 
 | Program | Verified | Weak | Unverified | Does not compile |
@@ -626,7 +626,7 @@ titles, what each did and what it needed are in [Xbox 360 games](../xbox360/game
 
 ### .NET (since 2026-11-27)
 
-The .NET lane's decompiler is CodeBreaker's C++ port of ILSpy 11 (`Subsystems/DotNet/src/decompiler`, with ilspycmd's command line); no ilspycmd and
+The .NET lane's decompiler is CodeBreaker's C++ port of ILSpy 11 (`subsystems/DotNet/src/decompiler`, with ilspycmd's command line); no ilspycmd and
 no .NET are needed. Its C# is ilspycmd 11.0's, byte for byte, on what follows. That shows the port is faithful; the C# is the decompiler's reading, not the author's source.
 
 | Program | Platform | Result |

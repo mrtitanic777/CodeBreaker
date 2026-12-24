@@ -4,7 +4,7 @@ rem script that calls it. With no arch, an environment already loaded (VCINSTALL
 rem
 rem   call "<checkout>\VcVars.cmd" || exit /b 1
 rem
-rem The same order as CodeBreaker's own lookup (Kernel/Runtime/include/core/tools.hpp): the folder of CB_VCVARS when it is set, else the latest Visual
+rem The same order as CodeBreaker's own lookup (kernel/Runtime/include/core/tools.hpp): the folder of CB_VCVARS when it is set, else the latest Visual
 rem Studio with the C++ x64 tools as vswhere names it, else the first of versions 18 and 2022 (Community, Professional, Enterprise,
 rem BuildTools) that is installed. No machine's own path is written here.
 if defined VCINSTALLDIR if "%~1"=="" exit /b 0

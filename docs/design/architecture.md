@@ -44,39 +44,39 @@ Three ideas run through the design:
 
 | Stage | What happens | Code |
 |---|---|---|
-| Unpack | Open containers (discs, packages, cabinets, packers) and read the executable's format. | `Drivers/Formats` |
-| Identify | Find the processor, OS, SDK and compiler; recognise runtime-library code by signature instead of rebuilding it; name what is known. | `Subsystems/Symbols`, `Subsystems/Analysis`, `Subsystems/Symbols.Naming` |
-| Decompile | Turn machine code into the typed tree, L2, with types, structures and far pointers. | `Subsystems/Decompiler`, `Subsystems/Language` |
-| Write source | Write each function in the language it was written in: C where it was compiled, assembly where it was hand-written. | `Subsystems/Source`, `Subsystems/Port`, `Subsystems/Verify.Exact` |
-| Build | Compile and link the source again, per function or as a whole module. | `Subsystems/Build`, `Subsystems/Toolchain` |
-| Judge | Run the original and the rebuild on the same inputs and compare them. | `Subsystems/Emulator`, `Subsystems/Compare`, `Subsystems/Verify` |
+| Unpack | Open containers (discs, packages, cabinets, packers) and read the executable's format. | `drivers/Formats` |
+| Identify | Find the processor, OS, SDK and compiler; recognise runtime-library code by signature instead of rebuilding it; name what is known. | `subsystems/Symbols`, `subsystems/Analysis`, `subsystems/Symbols.Naming` |
+| Decompile | Turn machine code into the typed tree, L2, with types, structures and far pointers. | `subsystems/Decompiler`, `subsystems/Language` |
+| Write source | Write each function in the language it was written in: C where it was compiled, assembly where it was hand-written. | `subsystems/Source`, `subsystems/Port`, `subsystems/Verify.Exact` |
+| Build | Compile and link the source again, per function or as a whole module. | `subsystems/Build`, `subsystems/Toolchain` |
+| Judge | Run the original and the rebuild on the same inputs and compare them. | `subsystems/Emulator`, `subsystems/Compare`, `subsystems/Verify` |
 
-Around the path: `Subsystems/Verify.Coverage` scores it, `Subsystems/Invert`, `Subsystems/Verify.Exact` and `Subsystems/Verify/src/authored` move a function's body toward the source
-the original authors wrote, and `Kernel/Core.Store` keeps every function with its verdict. The path is the same for every kind of program.
+Around the path: `subsystems/Verify.Coverage` scores it, `subsystems/Invert`, `subsystems/Verify.Exact` and `subsystems/Verify/src/authored` move a function's body toward the source
+the original authors wrote, and `kernel/Core.Store` keeps every function with its verdict. The path is the same for every kind of program.
 What differs between kinds is one lane each (see [platforms and lanes](#platforms-and-lanes)).
 
-A hand-written assembly function stays assembly. Telling the two apart is the job of the origin analysis (`Subsystems/Decompiler/src/origin`): the
+A hand-written assembly function stays assembly. Telling the two apart is the job of the origin analysis (`subsystems/Decompiler/src/origin`): the
 functions written in assembly are kept as assembly, and the rest come back as C. Output in other languages (C++, Java, C#, ...) is the
 translator's work: [the translator](translator.md).
 
 ## Where the code lives
 
-The code is in components under `Kernel/`, `Drivers/`, `Subsystems/`, `Sdk/` and `Shells/` ([INDEX.md](../../INDEX.md) lists them), and each
+The code is in components under `kernel/`, `drivers/`, `subsystems/`, `sdk/` and `shells/` ([INDEX.md](../../INDEX.md) lists them), and each
 belongs to an area. Each area is one static library (`cb_<area>`); a few engines inside an area (`cb_x86cc`, `cb_x86link`) are libraries of their own. All of them link into `codebreaker.exe` and into the
 test program `cb_tests`, which runs every `*_test.cpp` file. Each folder is documented by its headers: every `.hpp` starts with a
 comment that says what it is for and shows a use.
 
-Areas are layered, lowest first. An `#include` that points up is a failing test (`app.layers`, `Shells/CodeBreaker.App/tests/app/layers_test.cpp`), and
-`Tools/Scripts/src/sdk/layer_baseline.txt`, the list of permitted exceptions, is empty today.
+Areas are layered, lowest first. An `#include` that points up is a failing test (`app.layers`, `shells/CodeBreaker.App/tests/app/layers_test.cpp`), and
+`tools/Scripts/src/sdk/layer_baseline.txt`, the list of permitted exceptions, is empty today.
 
 | Layer | Areas | What they are |
 |---|---|---|
 | 0 | `core`, `base` | Bytes, files, JSON, regular expressions, processes, threads, settings, the cache. |
-| 1 | `formats`, `platforms`, `l2`, `symbols`, `store`, `knowledge`, `jobs`, `toolchain` | File-format readers; platform descriptors; the typed tree (`cb_l2`, with its C and C++17 back ends; it sits in `Subsystems/Language/` but is its own library so the decompiler can write into it); data tables; the function store; the knowledge base; worker processes; compiler drivers. |
+| 1 | `formats`, `platforms`, `l2`, `symbols`, `store`, `knowledge`, `jobs`, `toolchain` | File-format readers; platform descriptors; the typed tree (`cb_l2`, with its C and C++17 back ends; it sits in `subsystems/Language/` but is its own library so the decompiler can write into it); data tables; the function store; the knowledge base; worker processes; compiler drivers. |
 | 2 | `decompile`, `emulate`, `analyze`, `invert`, `exact`, `coverage`, `compare` | The decompiler's host and decoders; the emulators; analyses; compiler models; the byte-exact ledger; scoring; comparing builds. |
 | 3 | `translate`, `source`, `build`, `naming`, `dotnet`, `java`, `xna`, `recompile`, `port`, `verify` | L2 and its back ends; the source writers; the build drivers (assembler, compiler, linker); the judge and its lanes; the language and platform lanes. |
 | 4 | `engine` | The program database, the incremental engine and the lane registry. |
-| 5 | `app`, `ui`, `sdk` | The command table, the window, the service and MCP server, and the C library (`include/cb`, `Sdk/CodeBreaker.Sdk`). |
+| 5 | `app`, `ui`, `sdk` | The command table, the window, the service and MCP server, and the C library (`include/cb`, `sdk/CodeBreaker.Sdk`). |
 
 The layer 1 drivers are those for OpenWatcom and the period compilers. Layer 2's analyses work over a decoded image.
 
@@ -87,10 +87,10 @@ Other places:
 | `include/cb` | The public C header of the SDK. See [the SDK](../sdk/README.md). |
 | `config/` | Tables people write: symbols, knowledge, platform descriptions, translation rules and runtimes. Read as data. |
 | `tests/` | The gate's command cases and goldens (`tests/exe_gate`), the regression cases (`tests/regress`), SDK and translator data. |
-| `Tools/Scripts/src/` | Build, gate and release scripts ([what each does](../../Tools/Scripts/README.md)); `Build.cmd` at the root is the build. |
+| `tools/Scripts/src/` | Build, gate and release scripts ([what each does](../../tools/Scripts/README.md)); `Build.cmd` at the root is the build. |
 | `build/` | The build output: `codebreaker.exe`, the programs it starts, and the generated knowledge index. |
 | `toolchains/` | The compilers, assemblers and linkers a lane uses. |
-| `ThirdParty/Bundled` | Vendored libraries (SQLite, zlib, nlohmann JSON) and the Unicorn library. |
+| `thirdparty/Bundled` | Vendored libraries (SQLite, zlib, nlohmann JSON) and the Unicorn library. |
 
 The C++ rules for writing code in these areas are in [the C++ guide](../development/cpp-guide.md).
 
@@ -100,13 +100,13 @@ The C++ rules for writing code in these areas are in [the C++ guide](../developm
 
 ### One command table
 
-`Shells/CodeBreaker.App/include/app/commands_catalog.inc` lists every command by name (98 on 2026-12-08). `codebreaker --help` shows the nine verbs and the
+`shells/CodeBreaker.App/include/app/commands_catalog.inc` lists every command by name (98 on 2026-12-08). `codebreaker --help` shows the nine verbs and the
 commands that stay as they are; the older commands the verbs took over still run, but are hidden. Nothing is found by scanning folders. The window, the command line and the MCP server all reach the same
 commands.
 
 ### The window
 
-`codebreaker` with no command opens the Windows app (`Shells/CodeBreaker.App/src/app/window_*.cpp`, drawn with Direct2D, or with GDI+ where Windows has none). `codebreaker app
+`codebreaker` with no command opens the Windows app (`shells/CodeBreaker.App/src/app/window_*.cpp`, drawn with Direct2D, or with GDI+ where Windows has none). `codebreaker app
 --screenshot FILE.png` draws it to a file. The gate does this for every state and both themes.
 
 ### The service
@@ -132,7 +132,7 @@ read, 2 that run and stop jobs and 2 that write names and proposals. See [MCP](.
 Threads are the default way to run things side by side (`core/parallel`). The number is `CB_JOBS`, else the `workers` setting, else
 the processors minus two. With `low_load` on, or `CB_LOW_LOAD`, it is held to four.
 
-Work that runs an emulator goes to worker processes instead (`Kernel/Core.Jobs/src/workers.cpp`): Unicorn and the tracer keep state per process,
+Work that runs an emulator goes to worker processes instead (`kernel/Core.Jobs/src/workers.cpp`): Unicorn and the tracer keep state per process,
 and a guest that crashes the host should take only its own process with it.
 
 A worker is the same program started as `codebreaker.exe --cb-worker <kind>`; each runs in a Job Object so a timeout ends exactly
@@ -182,7 +182,7 @@ See [naming](../guides/naming.md).
 
 ## Facts and steps: the engine
 
-`Subsystems/Engine` is a small incremental-computation library. It is the design CodeBreaker was built around, and its rules are worth
+`subsystems/Engine` is a small incremental-computation library. It is the design CodeBreaker was built around, and its rules are worth
 knowing even where a command does not yet use all of it.
 
 A **fact** is anything known about a binary: a function's C, its compiled object, its verdict. It is stored as (kind, key, value),
@@ -215,7 +215,7 @@ Three mechanisms keep a repeat run cheap. They are independent.
    function's *built signature*: its compiled code and what it reaches.
    - A comment added to the C changes nothing a judge sees, so nothing is judged again.
    - A changed profile (a different judge version or setting) judges again.
-2. **The cache** (`Kernel/Core.Base/src/cache.cpp`). Each result is filed under a hash of everything it depends on: the tool (its bytes), its
+2. **The cache** (`kernel/Core.Base/src/cache.cpp`). Each result is filed under a hash of everything it depends on: the tool (its bytes), its
    options and its input. It is looked up before the tool starts, so nothing is ever stale: a different input is a different name.
    - Kinds are kept in SQLite files per *generation* of the code that makes them; when a kind is first used, the files of other
      generations go.
@@ -235,7 +235,7 @@ still spends a second or two decompiling. [Speed](../development/speed.md) has t
 
 ![Platforms and lanes](../images/architecture/06-platforms-and-lanes.svg)
 
-A **platform** is what a program was made for. Its descriptor (`Drivers/Formats.Platforms`) is data in five records:
+A **platform** is what a program was made for. Its descriptor (`drivers/Formats.Platforms`) is data in five records:
 
 | Record | Says |
 |---|---|
@@ -261,14 +261,14 @@ supported and how far.
 ![Inside the decompiler](../images/architecture/04-decompiler.svg)
 
 The decompiler is a separate program, `decompiler.exe`, built beside `codebreaker.exe` from a fork of Ghidra's decompiler core in
-`Subsystems/Decompiler/src/decompile/engine`. C# comes from CodeBreaker's C++ port of ILSpy and Java from its C++ port of Fernflower. It reads each processor from a SLEIGH specification and turns machine code into p-code, one intermediate code
+`subsystems/Decompiler/src/decompile/engine`. C# comes from CodeBreaker's C++ port of ILSpy and Java from its C++ port of Fernflower. It reads each processor from a SLEIGH specification and turns machine code into p-code, one intermediate code
 for every CPU.
 
-`codebreaker.exe` hosts it: the loaders (`Subsystems/Decompiler/src/describe*`) describe each file (PE, NE, LE, MZ, XEX), the host feeds the
+`codebreaker.exe` hosts it: the loaders (`subsystems/Decompiler/src/describe*`) describe each file (PE, NE, LE, MZ, XEX), the host feeds the
 program its description, and it passes each function's L2 document back.
 
 L2 is the typed tree every writer reads. The decompiler's passes (calling conventions and far pointers, loops, structures, globals,
-SDK argument types, names from the store) are tree passes. The C writer is one back end on it (`Subsystems/Language.L2/src/backends/c`); the
+SDK argument types, names from the store) are tree passes. The C writer is one back end on it (`subsystems/Language.L2/src/backends/c`); the
 assembly writers and the translator's other back ends are others.
 
 Names are placeholders unless something names them: members are `f_<offset>`, virtual functions `vf<slot>` and functions `sub_<address>`, unless a
@@ -288,7 +288,7 @@ meaning of each instruction (`pcodecheck.exe`, [below](#the-judge-and-its-verdic
 The judge runs the original function and the rebuilt one under the same emulator, from the same state, with the same arguments, and
 compares them event by event.
 
-Every platform's emulator hands back one run record (`Subsystems/Emulator/include/emulate/run.hpp`): how it ended, the result registers, the memory written
+Every platform's emulator hands back one run record (`subsystems/Emulator/include/emulate/run.hpp`): how it ended, the result registers, the memory written
 (with what was there before), the calls out with their arguments, device accesses, how far the stack moved, the registers that must
 be preserved, the path taken and the step count.
 
@@ -299,9 +299,9 @@ SH-4's FPU, the RSP's vector unit, DMA).
 
 ### Where the inputs come from
 
-Fixed and random inputs are the start. Then a path explorer (`Subsystems/Verify/src/concolic.cpp`) follows each run of the original with a symbolic
+Fixed and random inputs are the start. Then a path explorer (`subsystems/Verify/src/concolic.cpp`) follows each run of the original with a symbolic
 shadow: the p-code of every instruction is evaluated over the inputs, and each condition a path went by is turned and asked of
-CodeBreaker's own solver (`Subsystems/Emulator/src/bit_solver.cpp`). The answer is an input that takes the other side. One input is kept per new path and run on both sides.
+CodeBreaker's own solver (`subsystems/Emulator/src/bit_solver.cpp`). The answer is an input that takes the other side. One input is kept per new path and run on both sides.
 
 When every condition of every path found was turned or proved impossible, the verdict says `paths-all`: all paths of the original
 were reached and matched, for the inputs the explorer may set. This says nothing about values a path does not branch on.
@@ -312,7 +312,7 @@ Where the solver gives up or a run is cut off, the explorer says so and the path
 ### Verdicts
 
 
-One vocabulary (`Kernel/Core.Store/include/store/verdicts.hpp`), in three parts:
+One vocabulary (`kernel/Core.Store/include/store/verdicts.hpp`), in three parts:
 
 | Part | Words |
 |---|---|
@@ -334,7 +334,7 @@ or in the inputs.
 
 ![How CodeBreaker is tested](../images/architecture/10-testing.svg)
 
-`Tools\Scripts\src\gate.cmd` is the gate before a push. It builds incrementally, then in one parallel run (8 jobs, `CB_GATE_JOBS`) runs the
+`tools\Scripts\src\gate.cmd` is the gate before a push. It builds incrementally, then in one parallel run (8 jobs, `CB_GATE_JOBS`) runs the
 unit tests and the command cases that the change can reach, then the window's screenshot step and the SDK samples. `--full` runs
 everything, for milestones.
 
@@ -383,7 +383,7 @@ runs `recompile-project --check` on three Xbox 360 titles. It was last recorded 
   bytes with its 32-bit spelling beside it, because the linker keeps a class's 16- and 32-bit segments apart; the
   link file's `use32` on that segment sets the 2000h flag that Windows' loader reads.
 - **Writing such segments as `use32` source** would need the linker's ordering and its Windows writer extended
-  (`Subsystems/Build/src/asm16.cpp`).
+  (`subsystems/Build/src/asm16.cpp`).
 
 The full record, as of 3.0.0: [ARCHITECTURE.md](https://github.com/mrtitanic777/CodeBreaker/blob/v3.0.0/docs/ARCHITECTURE.md) and
 [NATIVE.md](https://github.com/mrtitanic777/CodeBreaker/blob/v3.0.0/docs/NATIVE.md).

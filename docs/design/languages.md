@@ -131,7 +131,7 @@ proved range.
 
 ## Part 2: the conformance suite
 
-Every back end is measured by the same programs. `Subsystems/Verify/src/translate/conform*.cpp` runs them; the corpus is `Subsystems/Language/tests/testdata/conform`.
+Every back end is measured by the same programs. `subsystems/Verify/src/translate/conform*.cpp` runs them; the corpus is `subsystems/Language/tests/testdata/conform`.
 
 ```powershell
 codebreaker translate conform                         # every program through every back end: a matrix and totals

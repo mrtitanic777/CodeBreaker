@@ -19,7 +19,7 @@ A VxD is a ring 0 driver: it runs inside Windows 95's kernel layer. The drivers 
 
 ## The tools
 
-`codebreaker vxd` lists the tools; their code is in `Subsystems/Source/src/vxd/`.
+`codebreaker vxd` lists the tools; their code is in `subsystems/Source/src/vxd/`.
 
 | Tool | What it does |
 |---|---|
@@ -34,7 +34,7 @@ A VxD is a ring 0 driver: it runs inside Windows 95's kernel layer. The drivers 
 `finalize` adds fix-ups grouped as Microsoft's LINK groups them, the real-mode entry, flags and the version resource.
 
 A loadable driver can also be written straight from the recovered disassembly: `build_le` and `build_w3`
-(`Subsystems/Source/src/vxd/le_writer.cpp`) write the file through the LE writer in `Drivers/Formats.Windows/src/le.cpp`.
+(`subsystems/Source/src/vxd/le_writer.cpp`) write the file through the LE writer in `drivers/Formats.Windows/src/le.cpp`.
 
 ## Does Windows start with it? `vxd boot`
 
@@ -51,7 +51,7 @@ Other options: `--disk IMAGE`, `--wait SECONDS` (default 300) and `--tag NAME`. 
 
 1. **Builds** each named driver (a corpus file name, extension optional). With `--vmm32` it also builds the corpus `VMM32.VXD`
    (VMM alone). `--retail` takes the corpus files as they are.
-2. **Copies the installed disk** into a run folder of its own and writes the files into the copy (`Drivers/Formats.Media/src/media`, no WSL tools
+2. **Copies the installed disk** into a run folder of its own and writes the files into the copy (`drivers/Formats.Media/src/media`, no WSL tools
    needed). A driver the corpus keeps in `WINDOWS\SYSTEM` goes to `WINDOWS\SYSTEM\VMM32\NAME.VXD`, where Windows loads it in place
    of the copy inside the installed bundle.
    - The corpus `VMM32.VXD` holds VMM alone, so every other driver of the installed bundle is put there too (the corpus original).

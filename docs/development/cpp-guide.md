@@ -17,7 +17,7 @@ sections by number, so keep the numbers when you edit the page.
 ## The short version
 
 1. Write ordinary, typed C++20 that also builds with clang-cl and MinGW GCC.
-2. Use `Kernel/Runtime` for files, processes, text and libraries. Don't call Windows directly.
+2. Use `kernel/Runtime` for files, processes, text and libraries. Don't call Windows directly.
 3. Treat every input file as untrusted: check each offset and size before using it.
 4. Keep state in objects that are passed down. Don't use mutable globals.
 5. Put tests beside the code. A change must not make anything slower, or change the judge's results unless that's its purpose.
@@ -28,7 +28,7 @@ sections by number, so keep the numbers when you edit the page.
 - The language is **C++20**. Code must build with MSVC, clang-cl and GCC (MinGW-w64). `Build.cmd all Release` builds all three.
 - MSVC builds with `/W4 /WX`, so its warnings are errors. Fix warnings instead of hiding them. A `#pragma warning` that's really
   needed has a comment saying why.
-- Programs use the static C++ runtime. `Migration/Build.cmake` sets the flags for each compiler (`CB_FLAGS_STRICT`).
+- Programs use the static C++ runtime. `migration/Build.cmake` sets the flags for each compiler (`CB_FLAGS_STRICT`).
 - `std::expected` (C++23) isn't used. `cb::Result<T>` does that job ([section 6](#6-errors)).
 - For a closed set of kinds, use `std::variant` with `std::visit`. Use virtual functions only for real extension points. Don't
   build designs on chains of `dynamic_cast`.
@@ -213,7 +213,7 @@ std::string log = text::from_latin1(r.out);
   large headers such as `json.hpp`, `<windows.h>`, Unicorn or SQLite in a public one.
 - Split a large file by job, and keep one public header.
 - Comments say **what the code does and why**, not what it used to be. Start each header by saying what the module is.
-- `Migration/.clang-format` sets the layout.
+- `migration/.clang-format` sets the layout.
 
 ## 14. Tests
 
@@ -252,11 +252,11 @@ Run only what a change can affect:
 | `Build.cmd msvc Release cb_tests` | Builds the tests and what they need |
 | `build\msvc\Migrated\bin\Release\cb_tests.exe --filter formats.pe` | Runs the tests whose names contain this text (`--filter formats.` is one area) |
 | `Build.cmd msvc Release` | Builds everything, checks the rules and runs the components' tests |
-| `python Migration\Measure.py test --shards 8` | Runs every test of `cb_tests` in eight parts at once |
+| `python migration\Measure.py test --shards 8` | Runs every test of `cb_tests` in eight parts at once |
 
 Only one build runs in a build folder at a time. A second one prints `waiting for another build in ... to finish` and starts when the
 first ends. Two at once would cut ninja's log short, and the next build would then rebuild everything. The lock is in
-`Migration/build_lock.cmake`, and `cmake --build` takes it. Calling `ninja -C build` directly skips it, so don't.
+`migration/build_lock.cmake`, and `cmake --build` takes it. Calling `ninja -C build` directly skips it, so don't.
 
 > [!IMPORTANT]
 > Check that your filter ran some tests. "0 passed, 0 failed" means it matched none. An empty filter runs everything.
@@ -266,7 +266,7 @@ improve in the way you intended. Changes to the Windows 95 build also need the b
 
 ## 15. Build
 
-`Migration/Build.cmake` builds the whole program:
+`migration/Build.cmake` builds the whole program:
 
 - Each area becomes a static library, such as `cb_core` or `cb_formats`. The libraries are linked into `codebreaker` and `cb_tests`.
 - **To add a module,** put its files in an area's folder. CMake finds new files the next time it configures the build.
@@ -274,7 +274,7 @@ improve in the way you intended. Changes to the Windows 95 build also need the b
 - Sources are compiled in batches (unity builds) with shared precompiled headers. If a file's names clash with another's, mark it
   `// cb-unity: alone`.
 - `Build.cmd msvc Release codebreaker` builds the program alone, as `build\msvc\Migrated\bin\Release\codebreaker.exe`.
-- Libraries from other projects are in `ThirdParty/Bundled`, whose README lists their versions and licences.
+- Libraries from other projects are in `thirdparty/Bundled`, whose README lists their versions and licences.
 - Tools to install and the first build are in [Contributing](../../CONTRIBUTING.md#setting-up).
 
 Delete extra build folders when you've finished with them. Each one can be several gigabytes.
@@ -285,13 +285,13 @@ Most were made on 2026-11-11, when CodeBreaker moved to C++. The numbers are cit
 
 1. **Unicorn and Capstone are prebuilt DLLs**, kept beside `codebreaker.exe` and opened by one loader (`core/dynlib.hpp`).
 2. **The solver is CodeBreaker's own**, `emulate/bit_solver` (2026-12-23). Until then it was Z3, a prebuilt DLL.
-3. **The app is native C++** (2026-11-18): Win32, Direct2D and DirectWrite (GDI+ on older Windows), in `Shells/CodeBreaker.App/src/app/window_*`. It doesn't use .NET, Qt or a web view. The app and
+3. **The app is native C++** (2026-11-18): Win32, Direct2D and DirectWrite (GDI+ on older Windows), in `shells/CodeBreaker.App/src/app/window_*`. It doesn't use .NET, Qt or a web view. The app and
    `codebreaker convert` use the same conversion code, `app/convert`.
 4. **PCRE2 isn't used.** Adding it would need measurements showing that `cb::Regex` is too slow.
 5. **nlohmann's JSON types are forward-declared by hand**, in `core/json_fwd.hpp`.
 6. **Saved files use CodeBreaker's own versioned formats.** The old Python formats aren't read.
 7. **The code is C++20.**
-8. **The source is in components** under `Kernel`, `Drivers`, `Subsystems`, `Sdk` and `Shells`, and its namespace is `cb`.
+8. **The source is in components** under `kernel`, `drivers`, `subsystems`, `sdk` and `shells`, and its namespace is `cb`.
 
 The program doesn't use Python. The Python files that remain are test inputs, one-time generators and the SDK's Python sample.
 

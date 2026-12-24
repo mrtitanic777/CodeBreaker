@@ -9,7 +9,7 @@ change we made to it is in [Decompiler core](decompiler-fork.md); the tree the d
 
 | Question | Answer |
 |---|---|
-| What is it? | One decompiler for every executable: Ghidra's decompiler core, kept as source in `Subsystems/Decompiler/src/decompile/engine/core` |
+| What is it? | One decompiler for every executable: Ghidra's decompiler core, kept as source in `subsystems/Decompiler/src/decompile/engine/core` |
 | What does it write? | Each function as an L2 tree, then C from the C back end ([L2](l2.md)) |
 | What keeps it safe? | A governor (memory and time limits per function) and bounded analysis inside the core |
 | What was measured? | Gotos 6,923 to 5,034 (-27%) and structures in 1,701 functions, on 2026-10-18/19 |
@@ -21,7 +21,7 @@ change we made to it is in [Decompiler core](decompiler-fork.md); the tree the d
 
 ## How it works now
 
-The native decompiler is a fork of Ghidra's decompiler core: C++, about 190,000 lines, Apache 2.0, driven by our own `Subsystems/Decompiler/src/decompile/engine/decompiler.cc`.
+The native decompiler is a fork of Ghidra's decompiler core: C++, about 190,000 lines, Apache 2.0, driven by our own `subsystems/Decompiler/src/decompile/engine/decompiler.cc`.
 C# comes from CodeBreaker's C++ port of ILSpy and Java from its C++ port of Fernflower ([the .NET decompiler](dotnet.md)).
 The core was written for flat memory. Win16 programs are segmented, DOS programs run in real mode and VxDs call the system with
 `int 20h`, so the core was changed where that matters.
@@ -39,15 +39,15 @@ flowchart LR
   G --> H[source that builds]
 ```
 
-1. **Read.** The readers in `Drivers/Formats` take the file apart, and `Subsystems/Decompiler/src/describe*.cpp` writes a *description* (table below).
+1. **Read.** The readers in `drivers/Formats` take the file apart, and `subsystems/Decompiler/src/describe*.cpp` writes a *description* (table below).
 2. **Decompile.** `decompiler.exe` reads the description. The core turns each instruction into *p-code* (a small, exact account of
    what it does) through a SLEIGH description of the processor, then analyses and structures the function.
 3. **Notes.** Before each function's C the program writes lines for what C cannot carry (`split_notes`, `decompile/decompiler.hpp`).
 4. **Write.** The C back end writes each function's C from its L2 tree. For 16-bit and 32-bit x86 and for PowerPC this is the only
    path. A function the back end declines is reported as not decompiled.
 
-The SLEIGH descriptions are in `Subsystems/Decompiler/src/decompile/engine/languages` (compiled `.sla` files; their `.slaspec` source is under
-`languages/src`). What a module decides over all its functions is decided in `Subsystems/Decompiler/src/c_text*.cpp` from what each function was
+The SLEIGH descriptions are in `subsystems/Decompiler/src/decompile/engine/languages` (compiled `.sla` files; their `.slaspec` source is under
+`languages/src`). What a module decides over all its functions is decided in `subsystems/Decompiler/src/c_text*.cpp` from what each function was
 found to use: the globals' types, structures, the selectors a 16-bit module uses as values, and the declarations ahead of everything.
 
 ### The description file
@@ -172,7 +172,7 @@ Left alone, memory is typed by what each single access reads, so a structure sho
 - **Selectors:** 16-bit code reached through a selector (`*MK_FP(sel, 0x3e)`) reads as one packed structure per selector. A selector
   that is a module global (KRNL386's, in 28 functions) is one structure for the module, every function's fields together.
 
-The setting `struct_recovery` is `off`, `32` (32-bit x86 only) or `all`. **The default is `all`** (`Kernel/Core.Base/src/config.cpp`); 16-bit
+The setting `struct_recovery` is `off`, `32` (32-bit x86 only) or `all`. **The default is `all`** (`kernel/Core.Base/src/config.cpp`); 16-bit
 structures were held back until the Win16 gate and the VM approved them. The setting is part of the cache key.
 
 <details>

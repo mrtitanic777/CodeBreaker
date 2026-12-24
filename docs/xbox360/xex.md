@@ -11,7 +11,7 @@ converts, patches and signs these files.
 |---|---|
 | What is a XEX | A basefile in a header. The image is compressed (LZX, or in blocks) and usually encrypted with a per-title key |
 | Where the header names things | The libraries the imports come from are in the header, not in the image |
-| The engine | `Drivers/Formats.Xbox/src/formats/xex`, the library `cb_xex`, C++. No separate `xex.exe` |
+| The engine | `drivers/Formats.Xbox/src/formats/xex`, the library `cb_xex`, C++. No separate `xex.exe` |
 | The command | `codebreaker xex <command> <file.xex> [args]` |
 | Signing | No private key ships. Changing a devkit file needs your own key file |
 | The biggest gap | `special` is not shown to produce files a console accepts |
@@ -22,14 +22,14 @@ converts, patches and signs these files.
 ## On CodeBreaker's path
 
 Any command takes a `.xex` where it takes a module. The corpus code hands every stage the basefile instead
-(`Drivers/Formats.Xbox/src/xex.cpp`). It extracts it once under `<state>/unpacked/xex/<name>-<hash>.exe`, with the header's facts beside it in
+(`drivers/Formats.Xbox/src/xex.cpp`). It extracts it once under `<state>/unpacked/xex/<name>-<hash>.exe`, with the header's facts beside it in
 a `.json` file. From there it is a PowerPC image like any other: decompiled, rebuilt, and run beside the original
-(`Subsystems/Verify/src/lanes/powerpc.cpp`).
+(`subsystems/Verify/src/lanes/powerpc.cpp`).
 
 What the header adds to the basefile alone:
 
 - **Import libraries.** The image numbers its imports by library (`import0_ord_16`), and the header says which library each
-  number is. `codebreaker module` names the calls from it (`Subsystems/Source/src/module_writer.cpp` and
+  number is. `codebreaker module` names the calls from it (`subsystems/Source/src/module_writer.cpp` and
   `config/knowledge/xbox360/ordinals.json`) instead of assuming kernel first, then system library.
 - **Static libraries.** What the image was built with, with versions (Direct3D, the C runtime, the application library, the
   linker). This identifies the toolchain and SDK code inside a title.
@@ -44,11 +44,11 @@ The engine is a library linked into `codebreaker.exe`. To build it:
 
 There is no separate `xex.exe` and no setting for one. `codebreaker xex <command>` runs its command line in the same process.
 
-The parsing and the basefile (`xex_file`, `basefile`, LZX decoding, the crypto) are the reader, `Drivers/Formats.Xbox/src/formats/xex/reader.cmake`.
+The parsing and the basefile (`xex_file`, `basefile`, LZX decoding, the crypto) are the reader, `drivers/Formats.Xbox/src/formats/xex/reader.cmake`.
 It is compiled into `cb_xex`. The recompiled-game runtime has no XEX reader: CodeBreaker writes each module's image into the
 project's source (runtime contract 3, [Runtime](runtime.md)).
 
-`test_lzxenc` and `test_sign` in `Drivers/Formats.Xbox/src/formats/xex/tools` are byte-identity harnesses to run by hand. They need sample files kept
+`test_lzxenc` and `test_sign` in `drivers/Formats.Xbox/src/formats/xex/tools` are byte-identity harnesses to run by hand. They need sample files kept
 outside the repository (`src/formats/xex/_re/`, which Git ignores).
 
 ## Commands
@@ -132,5 +132,5 @@ Facts recorded nowhere else.
 - **Machine type and `xam.xex`.** On a file that uses Microsoft's compression, `machine d` gives the same bytes as `compress c`,
   because the file is decompressed and recompressed with CodeBreaker's own encoder. It is not a header-only change.
 
-Copies of games and system files never enter the repository (`Drivers/Formats.Xbox/src/formats/xex/.gitignore`). The engine is under the MIT licence
-(`Drivers/Formats.Xbox/src/formats/xex/LICENSE`).
+Copies of games and system files never enter the repository (`drivers/Formats.Xbox/src/formats/xex/.gitignore`). The engine is under the MIT licence
+(`drivers/Formats.Xbox/src/formats/xex/LICENSE`).

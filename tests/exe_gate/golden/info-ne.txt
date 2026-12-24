@@ -1,6 +1,6 @@
 exit: 0
 --- stdout
-<repo>/Drivers/Formats/tests/testdata/lzexpand.dll  (NE, 9936 bytes)
+<repo>/drivers/Formats/tests/testdata/lzexpand.dll  (NE, 9936 bytes)
 
 summary:
   format          NE

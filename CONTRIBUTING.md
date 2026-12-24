@@ -12,7 +12,7 @@ change what the judge decides unless that is the point of the change.
   the [roadmap](docs/development/roadmap.md) for where it is going. If you plan something large, open an issue first so it
   can fit the roadmap.
 - New platforms: [Adding a platform](docs/development/adding-a-platform.md) is the lane interface, with worked examples and a checklist; a lane is one registration object
-  (`register_lane({...})` in its own `Subsystems/Engine/src/machine_<name>.cpp`) and one line in `Subsystems/Engine/src/lane_list.cpp`.
+  (`register_lane({...})` in its own `subsystems/Engine/src/machine_<name>.cpp`) and one line in `subsystems/Engine/src/lane_list.cpp`.
 - C++ style: the [C++ guide](docs/development/cpp-guide.md). Every other document is in the [documentation index](docs/README.md).
 
 ## Setting up
@@ -38,8 +38,8 @@ CodeBreaker's changes to OpenWatcom are on the `codebreaker` branch of
 
 ## Making a change
 
-- **C++ only, idiomatic and typed.** CodeBreaker is C++20, with no Python in the program (the window is Win32 with Direct2D, or GDI+ on older Windows, in `Shells/CodeBreaker.App/src/app/window_*`).
-  New code uses the portable layer in `Kernel/Runtime` (`cb::fs`, `cb::process`, `cb::dynlib`,
+- **C++ only, idiomatic and typed.** CodeBreaker is C++20, with no Python in the program (the window is Win32 with Direct2D, or GDI+ on older Windows, in `shells/CodeBreaker.App/src/app/window_*`).
+  New code uses the portable layer in `kernel/Runtime` (`cb::fs`, `cb::process`, `cb::dynlib`,
   ...), not the Windows API directly, so it can build on Linux too.
 - **Every compiler.** Code must compile with MSVC (warnings are errors), clang-cl and GCC. `.\Build.cmd all Release` builds all three.
 - **Tests with the component.** A change comes with `*_test.cpp` tests in its component's `tests/` folder; inputs go in
@@ -57,7 +57,7 @@ CodeBreaker's changes to OpenWatcom are on the `codebreaker` branch of
 ```
 
 ```powershell
-python Migration\Measure.py test --shards 8
+python migration\Measure.py test --shards 8
 ```
 
 Read every failure. A test that failed before your change does not count against it, but say so. Commit `INDEX.md` and

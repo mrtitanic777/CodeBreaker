@@ -109,7 +109,7 @@ cb_status cb_cpu_create(const char* arch, cb_cpu** out);
 
 **Samples.** [samples/Emulate/main.c](../../../samples/Emulate/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 
 [The page of cb_cpu_create](functions/cb_cpu_create.md)
 
@@ -131,7 +131,7 @@ void cb_cpu_free(cb_cpu* cpu);
 
 **Samples.** [samples/Emulate/main.c](../../../samples/Emulate/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 
 [The page of cb_cpu_free](functions/cb_cpu_free.md)
 
@@ -155,7 +155,7 @@ const char* cb_cpu_arch(const cb_cpu* cpu);
 
 **Samples.** [samples/Emulate/main.c](../../../samples/Emulate/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 
 [The page of cb_cpu_arch](functions/cb_cpu_arch.md)
 
@@ -182,7 +182,7 @@ cb_status cb_cpu_load(cb_cpu* cpu, uint64_t address, const uint8_t* data, size_t
 
 **Samples.** [samples/Emulate/main.c](../../../samples/Emulate/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 
 [The page of cb_cpu_load](functions/cb_cpu_load.md)
 
@@ -209,7 +209,7 @@ cb_status cb_cpu_read(const cb_cpu* cpu, uint64_t address, uint8_t* out, size_t 
 
 **Samples.** [samples/Emulate/main.c](../../../samples/Emulate/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 
 [The page of cb_cpu_read](functions/cb_cpu_read.md)
 
@@ -234,7 +234,7 @@ const cb_register* cb_cpu_registers(const cb_cpu* cpu, size_t* count);
 
 **Samples.** [samples/Emulate/main.c](../../../samples/Emulate/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 
 [The page of cb_cpu_registers](functions/cb_cpu_registers.md)
 
@@ -260,7 +260,7 @@ cb_status cb_cpu_reg_get(const cb_cpu* cpu, const char* name, uint64_t* value);
 
 **Samples.** [samples/Emulate/main.c](../../../samples/Emulate/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 
 [The page of cb_cpu_reg_get](functions/cb_cpu_reg_get.md)
 
@@ -286,7 +286,7 @@ cb_status cb_cpu_reg_set(cb_cpu* cpu, const char* name, uint64_t value);
 
 **Samples.** [samples/Emulate/main.c](../../../samples/Emulate/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 
 [The page of cb_cpu_reg_set](functions/cb_cpu_reg_set.md)
 
@@ -310,7 +310,7 @@ uint64_t cb_cpu_pc(const cb_cpu* cpu);
 
 **Samples.** [samples/Emulate/main.c](../../../samples/Emulate/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 
 [The page of cb_cpu_pc](functions/cb_cpu_pc.md)
 
@@ -335,7 +335,7 @@ cb_status cb_cpu_set_pc(cb_cpu* cpu, uint64_t pc);
 
 **Samples.** [samples/Emulate/main.c](../../../samples/Emulate/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 
 [The page of cb_cpu_set_pc](functions/cb_cpu_set_pc.md)
 
@@ -360,7 +360,7 @@ cb_status cb_cpu_step(cb_cpu* cpu, cb_cpu_stop* stop);
 
 **Samples.** [samples/Emulate/main.c](../../../samples/Emulate/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 
 [The page of cb_cpu_step](functions/cb_cpu_step.md)
 
@@ -387,7 +387,7 @@ cb_status cb_cpu_run(cb_cpu* cpu, uint64_t max_steps, const uint64_t* until, cb_
 
 **Samples.** [samples/Emulate/main.c](../../../samples/Emulate/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 
 [The page of cb_cpu_run](functions/cb_cpu_run.md)
 
@@ -411,7 +411,7 @@ uint64_t cb_cpu_steps(const cb_cpu* cpu);
 
 **Samples.** [samples/Emulate/main.c](../../../samples/Emulate/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 
 [The page of cb_cpu_steps](functions/cb_cpu_steps.md)
 
@@ -447,7 +447,7 @@ cb_status cb_cpu_trace(cb_cpu* cpu, cb_cpu_trace_fn trace, void* user);
 
 **Samples.** [samples/Emulate/main.c](../../../samples/Emulate/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 
 [The page of cb_cpu_trace](functions/cb_cpu_trace.md)
 
@@ -486,7 +486,7 @@ cb_status cb_cpu_watch_writes(cb_cpu* cpu, cb_cpu_write_fn watch, void* user);
 
 **Samples.** [samples/Emulate/main.c](../../../samples/Emulate/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 
 [The page of cb_cpu_watch_writes](functions/cb_cpu_watch_writes.md)
 

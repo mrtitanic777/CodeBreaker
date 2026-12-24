@@ -21,5 +21,5 @@ const cb_register* cb_cpu_registers(const cb_cpu* cpu, size_t* count);
 
 **Samples.** [samples/Emulate/main.c](../../../../samples/Emulate/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 

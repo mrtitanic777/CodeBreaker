@@ -2,7 +2,7 @@
 
 `src/` here is the first CodeBreaker repository's, where this was measured ([where it went](MIGRATION.md)).
 
-2026-12-17. Can CB's own disassembler (the SLEIGH reader, `Subsystems/Decompiler/src/decompile/engine/sleigh_reader.*` with
+2026-12-17. Can CB's own disassembler (the SLEIGH reader, `subsystems/Decompiler/src/decompile/engine/sleigh_reader.*` with
 `languages/x86.sla` and `x86-64.sla`) do everything Capstone does, so that Capstone can go?
 
 **Answer, first run: not yet.** It decoded almost all real code identically and was right in places where Capstone
@@ -10,7 +10,7 @@ is wrong, but it had confirmed bugs and no equivalent of the Capstone detail API
 
 **Update, later the same day: the gaps are closed.**
 - **The 11 bugs, plus 4 more found while fixing them, are fixed in the descriptions:** L13 in
-  `docs/design/decompiler-fork.md`, tests in `Subsystems/Decompiler/tests/sleigh_x86_test.cpp`.
+  `docs/design/decompiler-fork.md`, tests in `subsystems/Decompiler/tests/sleigh_x86_test.cpp`.
   - Instructions Capstone reads and SLEIGH did not: 32-bit 1,485 to 1,472 (nearly all now `LOCK` on a register destination,
     which the processor refuses); 64-bit 592 to 37.
 - **The reader has the detail API**, `sl::Reader::detail()`: operands, registers read and written, and the immediate and

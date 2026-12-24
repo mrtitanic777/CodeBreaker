@@ -63,7 +63,7 @@ const cb_language* cb_language_list(size_t* count);
 
 **Samples.** [samples/Translate/main.c](../../../samples/Translate/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 
 [The page of cb_language_list](functions/cb_language_list.md)
 
@@ -109,7 +109,7 @@ const cb_translate_path* cb_translate_path_list(size_t* count);
 
 **Samples.** [samples/Translate/main.c](../../../samples/Translate/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 
 [The page of cb_translate_path_list](functions/cb_translate_path_list.md)
 
@@ -195,7 +195,7 @@ cb_status cb_file_translate(const char* input, const char* to, const char* out_d
 
 **Samples.** [samples/Translate/main.c](../../../samples/Translate/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 
 [The page of cb_file_translate](functions/cb_file_translate.md)
 
@@ -219,7 +219,7 @@ cb_translation_verdict_kind cb_translation_verdict(const cb_translation* transla
 
 **Samples.** [samples/Translate/main.c](../../../samples/Translate/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 
 [The page of cb_translation_verdict](functions/cb_translation_verdict.md)
 
@@ -243,7 +243,7 @@ const char* cb_translation_detail(const cb_translation* translation);
 
 **Samples.** [samples/Translate/main.c](../../../samples/Translate/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 
 [The page of cb_translation_detail](functions/cb_translation_detail.md)
 
@@ -267,7 +267,7 @@ const char* cb_translation_checked(const cb_translation* translation);
 
 **Samples.** [samples/Translate/main.c](../../../samples/Translate/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 
 [The page of cb_translation_checked](functions/cb_translation_checked.md)
 
@@ -292,7 +292,7 @@ const char* const* cb_translation_files(const cb_translation* translation, size_
 
 **Samples.** [samples/Translate/main.c](../../../samples/Translate/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 
 [The page of cb_translation_files](functions/cb_translation_files.md)
 
@@ -314,7 +314,7 @@ void cb_translation_free(cb_translation* translation);
 
 **Samples.** [samples/Translate/main.c](../../../samples/Translate/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 
 [The page of cb_translation_free](functions/cb_translation_free.md)
 

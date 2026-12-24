@@ -4,8 +4,8 @@
 # The MSVC job also runs the command cases (cb_exe_gate: a case that needs what is not in the repository skips itself), the SDK samples
 # and a configure of the release package's source. The milestone regression needs the period toolchains and the original binaries
 # (docs/development/not-in-repo.md), so it stays on the developer's machine (codebreaker regress).
-# The Linux job builds with GCC on Ubuntu (Tools/Scripts/src/build_linux.sh) and runs the unit tests there (docs/guides/linux.md).
-# A test that skips for want of something CI provides fails instead: CB_REQUIRE_INPUTS (Kernel/Runtime/include/core/testing.hpp) names it per job. What CI provides: the JDK 21
+# The Linux job builds with GCC on Ubuntu (tools/Scripts/src/build_linux.sh) and runs the unit tests there (docs/guides/linux.md).
+# A test that skips for want of something CI provides fails instead: CB_REQUIRE_INPUTS (kernel/Runtime/include/core/testing.hpp) names it per job. What CI provides: the JDK 21
 # (every job), and on Linux also the .NET SDK, g++ and objdump. The corpora, the games and the period toolchains stay out of CI: they skip.
 name: build
 
@@ -51,7 +51,7 @@ jobs:
         run: build\msvc\Migrated\bin\Release\cb_exe_gate.exe --repo "%GITHUB_WORKSPACE%" --exe build\msvc\Migrated\bin\Release\codebreaker.exe --jobs 4
       - name: SDK samples
         shell: cmd
-        run: call Tools\Scripts\src\sdk\samples.cmd
+        run: call tools\Scripts\src\sdk\samples.cmd
       # (the release package is the committed source without its tests: it must configure on its own)
       - name: The release package's source configures
         shell: cmd
@@ -134,8 +134,8 @@ jobs:
         with:
           path: work/linux-deps/prefix
           key: linux-deps-ubuntu-24.04-unicorn-2.1.4
-      - name: codebreaker, the unit tests and the decompiler engine (Tools/Scripts/src/build_linux.sh)
-        run: CB_BUILD_JOBS=4 bash Tools/Scripts/src/build_linux.sh
+      - name: codebreaker, the unit tests and the decompiler engine (tools/Scripts/src/build_linux.sh)
+        run: CB_BUILD_JOBS=4 bash tools/Scripts/src/build_linux.sh
       # (kept once built, whatever the tests do)
       - uses: actions/cache/save@v4
         if: steps.deps.outputs.cache-hit != 'true'

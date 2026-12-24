@@ -6,7 +6,7 @@ exit: 0
  "deleted": [],
  "exit": 0,
  "files": [],
- "program": "<repo>/Drivers/Formats/tests/testdata/extract.exe",
+ "program": "<repo>/drivers/Formats/tests/testdata/extract.exe",
  "stdout": "Microsoft (R) Diamond Extraction Tool - Version (16) 1.00.0530 (04/3/95)/r/nCopyright (c) Microsoft Corp 1994-1995. All rights reserved./r/n/r/n Cabinet w_text.cab/r/n/r/n11-11-2026  3:22:24a A---         1,800 a.txt/r/n11-11-2026  3:22:24a A---             3 b//c.txt/r/n                 2 Files          1,803 bytes/r/n"
 }
 --- files

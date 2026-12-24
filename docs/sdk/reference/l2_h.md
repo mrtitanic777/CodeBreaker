@@ -78,7 +78,7 @@ cb_status cb_l2_open_function(const cb_function* function, const cb_work* work, 
 
 **Samples.** [samples/WalkL2/main.cpp](../../../samples/WalkL2/main.cpp)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 
 [The page of cb_l2_open_function](functions/cb_l2_open_function.md)
 
@@ -106,7 +106,7 @@ cb_status cb_l2_read(const char* json, size_t size, cb_l2_doc** out);
 
 **Samples.** [samples/WalkL2/main.cpp](../../../samples/WalkL2/main.cpp)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 
 [The page of cb_l2_read](functions/cb_l2_read.md)
 
@@ -134,7 +134,7 @@ cb_status cb_l2_write(const cb_l2_doc* doc, const cb_l2_node* node, cb_string* o
 
 **Samples.** [samples/WalkL2/main.cpp](../../../samples/WalkL2/main.cpp)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 
 [The page of cb_l2_write](functions/cb_l2_write.md)
 
@@ -154,7 +154,7 @@ void cb_l2_free(cb_l2_doc* doc);
 
 **Thread safety.** The document's thread.
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 
 [The page of cb_l2_free](functions/cb_l2_free.md)
 
@@ -176,7 +176,7 @@ const cb_l2_node* cb_l2_root(const cb_l2_doc* doc);
 
 **Thread safety.** The document's thread.
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 
 [The page of cb_l2_root](functions/cb_l2_root.md)
 
@@ -198,7 +198,7 @@ const char* cb_l2_node_kind(const cb_l2_node* node);
 
 **Thread safety.** The document's thread.
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 
 [The page of cb_l2_node_kind](functions/cb_l2_node_kind.md)
 
@@ -220,7 +220,7 @@ cb_l2_category cb_l2_node_category(const cb_l2_node* node);
 
 **Thread safety.** The document's thread.
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 
 [The page of cb_l2_node_category](functions/cb_l2_node_category.md)
 
@@ -242,7 +242,7 @@ size_t cb_l2_node_child_count(const cb_l2_node* node);
 
 **Thread safety.** The document's thread.
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 
 [The page of cb_l2_node_child_count](functions/cb_l2_node_child_count.md)
 
@@ -265,7 +265,7 @@ const cb_l2_node* cb_l2_node_child(const cb_l2_node* node, size_t index);
 
 **Thread safety.** The document's thread.
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 
 [The page of cb_l2_node_child](functions/cb_l2_node_child.md)
 
@@ -287,7 +287,7 @@ const char* cb_l2_node_name(const cb_l2_node* node);
 
 **Thread safety.** The document's thread.
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 
 [The page of cb_l2_node_name](functions/cb_l2_node_name.md)
 
@@ -311,7 +311,7 @@ Of a declaration, the type of what it declares, where L2 keeps one on the node.
 
 **Thread safety.** The document's thread.
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 
 [The page of cb_l2_node_type](functions/cb_l2_node_type.md)
 
@@ -333,7 +333,7 @@ uint32_t cb_l2_node_line(const cb_l2_node* node);
 
 **Thread safety.** The document's thread.
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 
 [The page of cb_l2_node_line](functions/cb_l2_node_line.md)
 

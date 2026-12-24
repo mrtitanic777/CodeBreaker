@@ -2,7 +2,7 @@
 
 # The Ghidra fork
 
-Where the decompiler core in `Subsystems/Decompiler/src/decompile/engine` came from, and every change we made to it. This page is for provenance,
+Where the decompiler core in `subsystems/Decompiler/src/decompile/engine` came from, and every change we made to it. This page is for provenance,
 licensing, the record of how its SLEIGH descriptions were checked, and rebasing onto a newer Ghidra; how the decompiler works is in
 [Decompiler](decompiler.md).
 
@@ -21,7 +21,7 @@ licensing, the record of how its SLEIGH descriptions were checked, and rebasing 
 
 ## Upstream and licence
 
-The native decompiler is Ghidra's decompiler core, vendored as source and driven by our `Subsystems/Decompiler/src/decompile/engine/decompiler.cc`.
+The native decompiler is Ghidra's decompiler core, vendored as source and driven by our `subsystems/Decompiler/src/decompile/engine/decompiler.cc`.
 Upstream is https://github.com/NationalSecurityAgency/ghidra, under the Apache License 2.0.
 
 - `core/LICENSE` and `core/NOTICE` are upstream's, unchanged.
@@ -31,7 +31,7 @@ Upstream is https://github.com/NationalSecurityAgency/ghidra, under the Apache L
 | Part | Upstream path | Base | State now |
 |---|---|---|---|
 | `core/cpp` | `Ghidra/Features/Decompiler/src/decompile/cpp` | **master `f0774b72f2` (2026-09-01), version 12.2-DEV**, cpp tree `c35e0406` | 174 files (the Ghidra-GUI protocol, the console and its command language, BFD, XML and raw-binary architectures, Java printing, the rule compiler and the call-graph and parameter-ID analyses: never built or never linked, removed 2026-12-08) |
-| zlib | `.../decompile/zlib` | Same commit, unchanged since 12.1 | Not vendored here: the engine links our `ThirdParty/Bundled/zlib` |
+| zlib | `.../decompile/zlib` | Same commit, unchanged since 12.1 | Not vendored here: the engine links our `thirdparty/Bundled/zlib` |
 | `languages/` | `Ghidra/Processors/{x86,PowerPC}/data/languages`, later more processors | **Release `Ghidra_12.1.3_build`** | 38 compiled `.sla` files (2026-12-08); counts below are not redone |
 
 ### How the base was found
@@ -58,7 +58,7 @@ in the source are listed after the C entries.
 
 ## Changes to the core
 
-All files are in `Subsystems/Decompiler/src/decompile/engine/core/cpp`. Symbol names were checked against the source on 2026-11-30. Entries marked
+All files are in `subsystems/Decompiler/src/decompile/engine/core/cpp`. Symbol names were checked against the source on 2026-11-30. Entries marked
 "upstream bug" fix something wrong in Ghidra itself; those marked "candidate for upstream" could be sent back.
 
 | ID | What changed |
@@ -336,9 +336,9 @@ Marked `CodeBreaker` in the source, but not in the old table.
 
 ## Changes to the language files
 
-Folders are under `Subsystems/Decompiler/src/decompile/engine/languages`; `.sla` files are built from `languages/src`. The old table stopped at L12;
+Folders are under `subsystems/Decompiler/src/decompile/engine/languages`; `.sla` files are built from `languages/src`. The old table stopped at L12;
 languages added or fixed since were committed without IDs: the `*exact` variants for the 6502, Z80, TLCS-900, V810 and Xenon, the
-6809 fixes, and more. `git log -- Subsystems/Decompiler/src/decompile/engine/languages` is their record.
+6809 fixes, and more. `git log -- subsystems/Decompiler/src/decompile/engine/languages` is their record.
 
 | ID | What changed |
 |---|---|
@@ -411,7 +411,7 @@ languages added or fixed since were committed without IDs: the `*exact` variants
   table (same decode on 100,000 words; only line numbers moved).
 - **What:** AltiVec plus VMX128 (77 instructions, registers v32 to v127). Upstream has no VMX128: its words decoded as other
   instructions (`lvx128` as `vucmprlb`).
-- **Generated file:** `vmx128.sinc` is generated from the decode table in `Subsystems/Decompiler.PowerPC/src/vmx128.cpp`. The tests `decompile.vmx128.*`
+- **Generated file:** `vmx128.sinc` is generated from the decode table in `subsystems/Decompiler.PowerPC/src/vmx128.cpp`. The tests `decompile.vmx128.*`
   check it (17,875 distinct VMX128 words of one game decoded as the table says, every other word as before).
 - **Machine type:** `describe.cpp` gives the decompiler `PowerPC:BE:64:Xenon:homed` for machine type 0x1F2.
 
@@ -479,7 +479,7 @@ languages added or fixed since were committed without IDs: the `*exact` variants
   `x86-64.sla`.
 - **How found:** every code section of 17 binaries (about 11 million 16-, 32- and 64-bit instructions) read by the SLEIGH reader and by
   Capstone 5.0.7, instruction by instruction; each difference confirmed on chosen bytes (2026-12-17,
-  [the comparison](../disassembler-vs-capstone.md); the cases are `Subsystems/Decompiler/tests/sleigh_x86_test.cpp`).
+  [the comparison](../disassembler-vs-capstone.md); the cases are `subsystems/Decompiler/tests/sleigh_x86_test.cpp`).
 - **What:**
   - A repeated `66` or `67` prefix counts once (two toggled the size back: `66 66 69 ...` read a 32-bit immediate). New context bits
     `opsizeOverridden`, `addrsizeOverridden`.
@@ -579,7 +579,7 @@ analysis is built on the wrong meaning, so descriptions were checked against a r
 
 ### The tools
 
-- **`pcodecheck.exe`** (`Subsystems/Decompiler/src/decompile/engine/pcodecheck.cc`, built beside `codebreaker.exe`) runs one instruction's p-code with the
+- **`pcodecheck.exe`** (`subsystems/Decompiler/src/decompile/engine/pcodecheck.cc`, built beside `codebreaker.exe`) runs one instruction's p-code with the
   core's own emulator from a given state (registers, flags, memory) and prints what it left. Cases come on stdin.
   - Modes: `x86-16-real` (`segment() = base * 16 + offset`, as `x86-16-real.pspec` says), `x86-32-flat`, `ppc-be-64`, `6502`, each
     also with `-lift` (the p-code, for the judge's path explorer) and `asm`.
@@ -648,7 +648,7 @@ Six steps. Each change above is small and marked, so re-applying them is mechani
 
 1. Clone upstream: `git clone --filter=blob:none --no-checkout https://github.com/NationalSecurityAgency/ghidra.git`.
 2. Copy its `cpp/` over `core/cpp` and its language files over ours.
-   - Re-apply C1 to C28 and L1 to L17; each is small and marked (`git grep -l CodeBreaker -- Subsystems/Decompiler/src/decompile/engine/core`, and the
+   - Re-apply C1 to C28 and L1 to L17; each is small and marked (`git grep -l CodeBreaker -- subsystems/Decompiler/src/decompile/engine/core`, and the
      entries above).
    - Drop any change upstream has fixed itself, C2, C6, C7, C9, C10, C21, C23 and C24 first.
    - Keep our `languages/src` additions (the `*exact` and Xenon descriptions).
@@ -657,5 +657,5 @@ Six steps. Each change above is small and marked, so re-applying them is mechani
 4. Compare with upstream file by file, ignoring line endings (`git diff --no-index --ignore-cr-at-eol`). Only the files named in the
    entries above may differ. There is no script for this any more.
 5. Run the tests that touch the engine (`build\msvc\Migrated\bin\Release\cb_tests.exe --filter decompile.`, `--filter emulate.pcode`) and the full suite
-   (`python Migration\Measure.py test`), and explain every difference in the decompiled C.
+   (`python migration\Measure.py test`), and explain every difference in the decompiled C.
 6. Update this page: base commit, dates and the entries.

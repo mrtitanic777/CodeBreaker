@@ -85,7 +85,7 @@ cb_status cb_decompiler_check(void);
 
 **Thread safety.** Any thread.
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 
 [The page of cb_decompiler_check](functions/cb_decompiler_check.md)
 
@@ -113,7 +113,7 @@ cb_status cb_function_decompile(const cb_function* function, const cb_decompile_
 
 **Samples.** [samples/HelloDecompile/main.cpp](../../../samples/HelloDecompile/main.cpp)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 
 [The page of cb_function_decompile](functions/cb_function_decompile.md)
 
@@ -142,7 +142,7 @@ cb_status cb_module_decompile(cb_binary* binary, const cb_decompile_options* opt
 
 **Samples.** [samples/HelloDecompile/main.cpp](../../../samples/HelloDecompile/main.cpp)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 
 [The page of cb_module_decompile](functions/cb_module_decompile.md)
 

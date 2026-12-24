@@ -23,7 +23,7 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **32-bit code that loads a segment register is checked on the right stack** (2026-12-23): after `push ds / pop es` or LES, Unicorn wrote every push at the
   low 16 bits of the stack pointer. Stored verdicts of 32-bit programs and drivers are judged again.
 - **Checking works in the 32-bit program, so on Windows XP too** (2026-12-23): where the Unicorn library cannot be loaded, 16-, 32- and 64-bit x86 programs and DOS
-  programs run on an x86 processor of CodeBreaker's own (`Subsystems/Emulator/src/cpu/own_x86.cpp`). It was compared with Unicorn on 144,000 random
+  programs run on an x86 processor of CodeBreaker's own (`subsystems/Emulator/src/cpu/own_x86.cpp`). It was compared with Unicorn on 144,000 random
   instructions.
 - **Two processor descriptions loaded at the same moment no longer damage each other** (2026-12-23): a crash when several threads opened emulators at once.
 - **Downloads work on Windows XP, and on every Windows before 10** (2026-12-23): CodeBreaker has a TLS 1.2 of its own (elliptic-curve key exchange,
@@ -49,7 +49,7 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   function decompiles in 0.12 s, not 0.26; 40 of them on six threads in 0.44 s, not 1.04, in less memory.
 - **Decompiling takes another 8 to 12% less processor time, and about 20% less in a released build** (2026-12-22): the release's decompiler is
   optimized by a profile of itself at work.
-- **The gate, packaging, Linux build and SDK scripts work in the new repository** (`Tools/Scripts`).
+- **The gate, packaging, Linux build and SDK scripts work in the new repository** (`tools/Scripts`).
 - **The SDK reads x86 again and installs its processor descriptions**: since the move, `cbsdk.dll` could not decompile, analyse or
   judge an x86 program.
 - **Windows 95 installs to the desktop with SUWIN, Setup's main program, built from C** (2026-12-21, one run): 468 of its 473 functions.

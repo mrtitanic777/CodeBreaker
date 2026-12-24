@@ -19,5 +19,5 @@ const cb_l2_node* cb_l2_node_child(const cb_l2_node* node, size_t index);
 
 **Thread safety.** The document's thread.
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 

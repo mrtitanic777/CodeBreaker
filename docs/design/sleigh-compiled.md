@@ -1,7 +1,7 @@
 # The fast instruction decoder
 
 How CodeBreaker reads an instruction from its SLEIGH description quickly. Built 2026-12-21, in
-`Subsystems/Decompiler/src/decompile/engine/sleigh_compiled.hh` and `.cc`; the numbers are in [speed](../development/speed.md),
+`subsystems/Decompiler/src/decompile/engine/sleigh_compiled.hh` and `.cc`; the numbers are in [speed](../development/speed.md),
 "The disassembler against Zydis".
 
 ## Why

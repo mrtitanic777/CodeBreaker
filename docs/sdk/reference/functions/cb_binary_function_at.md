@@ -23,5 +23,5 @@ until cb_binary_analyze finds it).
 
 **Thread safety.** One thread at a time per binary.
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../../sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 

@@ -13,14 +13,14 @@ implemented**.
 | The command | `codebreaker xbox nand` (old name `x360-nand`) |
 | What it does | Identifies an image, checks its ECC, bad blocks and boot chain, converts spare layouts, and reads a console through a PicoFlasher |
 | Writes | Only with `--confirm-write`. No test opens a real port |
-| Code | `Drivers/Formats.Xbox/src/xbox/nand360/` |
+| Code | `drivers/Formats.Xbox/src/xbox/nand360/` |
 | Not done | Building RGH or JTAG images (design only, below) |
 
 **Jump to:** [The tool](#the-tool) · [The facts](#the-facts) · [Building images: design only](#building-images-design-only)
 
 ## The tool
 
-Code: `Drivers/Formats.Xbox/src/xbox/nand360/` (library `image`, `synth`, `pico`, `serial`, command `command`). Facts: [the facts](#the-facts).
+Code: `drivers/Formats.Xbox/src/xbox/nand360/` (library `image`, `synth`, `pico`, `serial`, command `command`). Facts: [the facts](#the-facts).
 Registered as `codebreaker xbox nand` (old name `x360-nand`).
 
 ### What it does

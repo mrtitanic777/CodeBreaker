@@ -1,6 +1,6 @@
 exit: 0
 --- stdout
-<repo>/Drivers/Formats/tests/testdata/fastadd.obj  (OMF object, 505 bytes)
+<repo>/drivers/Formats/tests/testdata/fastadd.obj  (OMF object, 505 bytes)
 
 summary:
   format     OMF object

@@ -112,11 +112,11 @@ subsystem of its own, `Language.L2.dll`, when it moves).
 open a module, decompile a function, name a status. It is a static library over Core's exports, like
 `kernel32.lib` over `ntdll`.
 
-There is one program, `CodeBreaker.exe` (`Shells/CodeBreaker`): one command table with the app's commands, window and
-servers (the library `Shells/CodeBreaker.App`) and the shell's own over the kernel (`open`, `list`, `namespace` ...). The
+There is one program, `CodeBreaker.exe` (`shells/CodeBreaker`): one command table with the app's commands, window and
+servers (the library `shells/CodeBreaker.App`) and the shell's own over the kernel (`open`, `list`, `namespace` ...). The
 kernel and the drivers are loaded by the first command that asks for them. A shell never includes a Core header directly.
 
-The window, the commands, the MCP server and `cbsdk.dll` open a person's file through `Sdk/CodeBreaker.Files`. A disc, disk
+The window, the commands, the MCP server and `cbsdk.dll` open a person's file through `sdk/CodeBreaker.Files`. A disc, disk
 image, cabinet or archive is always opened by Core and read by its driver. A program is described by the driver that claims it:
 when that is one of CodeBreaker's own, by the reader the driver is made of, which knows more than the driver interface carries
 (and with no other driver loaded, Core need not be asked). So a format is added by putting a `Formats.<Name>.dll` beside the
@@ -131,4 +131,4 @@ every component, export and dependency.
 
 `Build.cmd gcc32 Release` builds the same source as a 32-bit program for Windows XP and later. `CodeBreaker.Start` finds out what
 computer it is on and runs the 64-bit or the 32-bit program ([USB stick](guides/usb.md)). A Windows function newer than XP is
-loaded when it is first called (`Migration/DelayImports.cmake`) or looked up with `win::find_function`, never imported outright.
+loaded when it is first called (`migration/DelayImports.cmake`) or looked up with `win::find_function`, never imported outright.

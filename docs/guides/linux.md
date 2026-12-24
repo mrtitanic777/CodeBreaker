@@ -12,7 +12,7 @@ How to build and test CodeBreaker on 64-bit Linux, and what doesn't work there y
 | Question | Answer |
 |---|---|
 | Is it supported? | Experimental; releases are for Windows only |
-| How do I build it? | `Tools/Scripts/src/build_linux.sh` |
+| How do I build it? | `tools/Scripts/src/build_linux.sh` |
 | How well does it work? | 6,463 tests passed, 1 failed, 1,086 skipped (Ubuntu 24.04, a fresh clone, 2026-12-22) |
 | Biggest limit | The window and the 16-bit compiler and linker run on Windows only |
 
@@ -28,7 +28,7 @@ sudo apt-get install git cmake ninja-build g++ libssl-dev
 Then, from CodeBreaker's folder:
 
 ```bash
-Tools/Scripts/src/build_linux.sh
+tools/Scripts/src/build_linux.sh
 ```
 
 The script builds Unicorn **2.1.4** into `work/linux-deps/prefix` the first time (Ubuntu's package is another
@@ -66,7 +66,7 @@ Tests that need what Linux doesn't have yet are reported as passed with
 What works on Linux and is tested there includes:
 
 - The decompilers and the file-format readers, with Capstone and Unicorn.
-- The DOS executive (`Subsystems/Verify.Exact/src/exact/emu/dosexec`): it runs DOS programs on Unicorn, with DOS file names matched to Linux files whatever
+- The DOS executive (`subsystems/Verify.Exact/src/exact/emu/dosexec`): it runs DOS programs on Unicorn, with DOS file names matched to Linux files whatever
   their case.
 - The translators' judges: a Python program translated to C++17 is built with `g++` and checked against `python3`; C and Java run with
   GCC; Objective-C, D and Swift use `clang`, `ldc2` and `swiftc` when they are on the `PATH`.
@@ -74,7 +74,7 @@ What works on Linux and is tested there includes:
 
 ## How the code stays portable
 
-Other code uses `Kernel/Runtime` for anything that differs between systems. These headers don't contain Windows or Linux types. Where the code
+Other code uses `kernel/Runtime` for anything that differs between systems. These headers don't contain Windows or Linux types. Where the code
 is very different, files ending in `_win.cpp` and `_posix.cpp` hold each version.
 
 | Header | What it covers |

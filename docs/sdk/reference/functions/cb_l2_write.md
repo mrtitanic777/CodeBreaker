@@ -24,5 +24,5 @@ cb_status cb_l2_write(const cb_l2_doc* doc, const cb_l2_node* node, cb_string* o
 
 **Samples.** [samples/WalkL2/main.cpp](../../../../samples/WalkL2/main.cpp)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 

@@ -26,7 +26,7 @@ is proven to leave the judge's input alone.
 
 ## Where a name comes from
 
-`cb::naming::names::Namer::of_module` (`Subsystems/Symbols.Naming/src/names.cpp`) gives every function the first of these that has one, and says which
+`cb::naming::names::Namer::of_module` (`subsystems/Symbols.Naming/src/names.cpp`) gives every function the first of these that has one, and says which
 (the second column of `codebreaker names <module>`):
 
 | Order | Source | What it is |
@@ -44,17 +44,17 @@ is proven to leave the judge's input alone.
 The same function is linked into many modules: the C runtime, helper libraries, the 16- and 32-bit halves of a component. A
 function's **body** is recognised by a digest of its bytes with everything the linker fills in left out (addresses inside the
 module, calls and jumps out of the function). So the digest is the same wherever the code sits (`body_digest`, `bodies32` and
-`bodies16` in `Subsystems/Symbols/src/names_bodies.cpp`).
+`bodies16` in `subsystems/Symbols/src/names_bodies.cpp`).
 
 Bodies shorter than 24 bytes or with fewer than six instructions of their own are everybody's and have no digest.
 
-The knowledge base (`<state>/db/knowledge.v2.sqlite`, `Kernel/Core.Knowledge/src/store.cpp`) keeps two tables:
+The knowledge base (`<state>/db/knowledge.v2.sqlite`, `kernel/Core.Knowledge/src/store.cpp`) keeps two tables:
 
 - `body(module, addr, hash, name, source)`: a function's body in one module, with the name the module itself gives it;
 - `body_name(hash, name, source, ts)`: a name given to a body. It is kept once, read back for every module that has the body, and
   never dropped.
 
-`store::BodyStore` (`Kernel/Core.Store/include/store/bodies.hpp`) is the interface the readers use, and `store::KnowledgeBodies` implements it over the
+`store::BodyStore` (`kernel/Core.Store/include/store/bodies.hpp`) is the interface the readers use, and `store::KnowledgeBodies` implements it over the
 knowledge base. Naming a function (`Namer::set_name`) writes `body_name` for its digest, so every module holding that body has the
 name the next time anyone asks.
 
@@ -62,12 +62,12 @@ The names are read by `names` (the command and the MCP tool), by the source writ
 one build to the next.
 
 The source writer replaces a `sub_...` placeholder with the recovered name only after the module is
-reconstructed and judged, and only where the name is free (`plan_names` in `Subsystems/Source/src/module_writer.cpp`; the pipeline is
-`Subsystems/Engine/src/pipeline_module.cpp`). The judge reads no names.
+reconstructed and judged, and only where the name is free (`plan_names` in `subsystems/Source/src/module_writer.cpp`; the pipeline is
+`subsystems/Engine/src/pipeline_module.cpp`). The judge reads no names.
 
 ## Proposed names
 
-A proposal is a `store::Proposal` (`Kernel/Core.Store/include/store/proposals.hpp`):
+A proposal is a `store::Proposal` (`kernel/Core.Store/include/store/proposals.hpp`):
 
 | Field | Meaning |
 |---|---|
@@ -89,7 +89,7 @@ reads names sees a proposed name. `names` shows an unnamed function as unnamed, 
   provenance. A name another function already has is refused.
 - **Rejecting** keeps the record as `rejected`, and the rules do not propose it again.
 - A rule replaces its own earlier proposals when it runs again. It never overwrites an assistant's, an accepted one or a rejected one.
-- A confidence below 80% (`kReviewBelow` in `Subsystems/Symbols.Naming/include/naming/proposals.hpp`) is shown for a person to accept. `--accept all` takes only
+- A confidence below 80% (`kReviewBelow` in `subsystems/Symbols.Naming/include/naming/proposals.hpp`) is shown for a person to accept. `--accept all` takes only
   80% and over, or what `--min-confidence` says.
 
 ### Commands
@@ -157,7 +157,7 @@ Three layers, each checked:
    in the layering ([the SDK rules](../sdk/README.md#the-rules)), so the decompiler cannot include the namer. Verification runs
    before the writer applies names, and proposals never reach `body_name` until accepted.
 2. **A unit test**, `naming.names.accepting_a_name_changes_what_names_shows_and_nothing_the_judge_reads`
-   (`Subsystems/Symbols.Naming/tests/names_test.cpp`), on the real `LZEXPAND.DLL` and `LZ32.DLL`. It proposes and accepts every proposal.
+   (`subsystems/Symbols.Naming/tests/names_test.cpp`), on the real `LZEXPAND.DLL` and `LZ32.DLL`. It proposes and accepts every proposal.
    - It checks that the body digests, the facts the analyses read of every function, and the namer the judge side uses (one with no
      body store) are identical before and after.
    - `names` changes for exactly the proposed functions.

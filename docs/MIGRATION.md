@@ -9,16 +9,16 @@ plan, its steps and the scripts that did it are in this repository's history (up
   decompiler by processor family, and translation into L2 and the languages.
 - **Since 2026-12-18** there is one build, `Build.cmd`.
 
-`Migration/` holds what the build still uses:
+`migration/` holds what the build still uses:
 
 | File | What it is |
 |---|---|
-| `Build.cmake`, `Components.cmake` | The build of the moved components: libraries, engines and `cb_tests`; the program is `Shells/CodeBreaker`. Edited by hand now |
+| `Build.cmake`, `Components.cmake` | The build of the moved components: libraries, engines and `cb_tests`; the program is `shells/CodeBreaker`. Edited by hand now |
 | `Map.json` | Which old folder went to which component |
 | `Measure.py` | Runs the tests in shards, and measures builds and tests |
 
 An old path in a commit or a comment, such as `src/decompile/origin.cpp`, is found through the map: `decompile` is
-`Subsystems/Decompiler`, so it is `Subsystems/Decompiler/src/origin.cpp`.
+`subsystems/Decompiler`, so it is `subsystems/Decompiler/src/origin.cpp`.
 
 Since 2026-12-22 every component is under the rules: the parts of the program as linked components, the rest as binaries of their own
 ([RULES.md](../RULES.md)). The state in between, `migrated`, is gone. [INDEX.md](../INDEX.md) lists them all.

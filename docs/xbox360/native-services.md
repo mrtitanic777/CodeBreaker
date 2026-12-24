@@ -29,7 +29,7 @@ instead of filling it one crash at a time.
 
 **System services (phase 1).** Profiles, saves and content, achievements, the Guide, the on-screen keyboard, XUI,
 notifications and Xbox LIVE. NativeDash (`Dashboard\Native`) and `Dashboard\Shared\runtime` already have these as plain
-C++; the runtime has an older copy of the same libraries in `Subsystems/Xbox360/src/xbox360/runtime/system/` that has drifted (xui 20.4k
+C++; the runtime has an older copy of the same libraries in `subsystems/Xbox360/src/xbox360/runtime/system/` that has drifted (xui 20.4k
 lines against Shared's 26.5k; guide, live and stfs differ too).
 
 **Libraries (phase 2).** Every game links Microsoft's Direct3D 9 for Xbox 360, XAudio2/XACT and XAPI into its own code
@@ -44,7 +44,7 @@ dashboard; it is not the main route.
 
 ## Phase 1: system services from NativeDash
 
-1. **One copy of the shared libraries.** CodeBreaker's `Subsystems/Xbox360/src/xbox360/runtime/system/` and `Dashboard\Shared\runtime` become
+1. **One copy of the shared libraries.** CodeBreaker's `subsystems/Xbox360/src/xbox360/runtime/system/` and `Dashboard\Shared\runtime` become
    one: Shared's code moves into CodeBreaker (it is public there, under CodeBreaker's licence), and NativeDash builds
    from CodeBreaker's copy. Nothing Microsoft's comes with it (Shared's rule already forbids it); XUI assets stay the
    user's own. The Chinese and Japanese IME that only Shared has come along.

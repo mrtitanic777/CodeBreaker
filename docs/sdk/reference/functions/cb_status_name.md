@@ -20,5 +20,5 @@ const char* cb_status_name(cb_status status);
 
 **Samples.** [samples/HelloDecompile/main.cpp](../../../../samples/HelloDecompile/main.cpp), [samples/WalkL2/main.cpp](../../../../samples/WalkL2/main.cpp), [samples/framework/framework.c](../../../../samples/framework/framework.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../../sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 

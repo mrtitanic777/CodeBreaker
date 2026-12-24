@@ -2,4 +2,4 @@ exit: 2
 --- stdout
 --- files
 --- stderr (not compared)
-codebreaker: boot-image: no overlay (.OVL) beside '<repo>/Drivers/Formats/tests/testdata/choice.com'
+codebreaker: boot-image: no overlay (.OVL) beside '<repo>/drivers/Formats/tests/testdata/choice.com'

@@ -12,7 +12,7 @@ Build both programs, commit, and make the folder:
 ```
 Build.cmd msvc Release codebreaker
 Build.cmd gcc32 Release codebreaker CodeBreaker.Start.exe
-Tools\Scripts\src\make_usb.cmd
+tools\Scripts\src\make_usb.cmd
 ```
 
 Copy what is in `build\usb` to the top of the stick. `gcc32` is the 32-bit MinGW of MSYS2 (`CB_MINGW32` says where, default
@@ -38,17 +38,17 @@ same pages, colours and board, with the icons drawn by CodeBreaker, the fonts th
 CodeBreaker writes what it makes beside itself on the stick. When the stick is write-protected, that goes into `CodeBreaker` in your own
 folder on the computer (`C:\Users\you`, on Windows XP `C:\Documents and Settings\you`), and its knowledge base into the temporary folder.
 
-The rule is `Shells/CodeBreaker.Start/src/ProgramChoice.cpp`. The processor must be a Pentium 4 or later (SSE2).
+The rule is `shells/CodeBreaker.Start/src/ProgramChoice.cpp`. The processor must be a Pentium 4 or later (SSE2).
 
 ## What the 32-bit mode does not have
 
 - More than 2 GB of memory on 32-bit Windows, or 4 GB on 64-bit Windows: very large programs need the 64-bit mode.
 
-Code is run on an x86 processor of CodeBreaker's own (`Subsystems/Emulator/src/cpu/own_x86.cpp`): 16-bit, 32-bit and 64-bit Windows programs and DOS programs.
+Code is run on an x86 processor of CodeBreaker's own (`subsystems/Emulator/src/cpu/own_x86.cpp`): 16-bit, 32-bit and 64-bit Windows programs and DOS programs.
 `CB_UNICORN_DLL=none` makes the 64-bit program use it as well.
 
 Downloads work there too. Windows XP's own HTTPS stops at TLS 1.0 and that of Windows 7 and 8 lacks what most servers ask for, so before
-Windows 10 CodeBreaker uses its own (TLS 1.2; `Kernel/Runtime/src/tls.cpp`). It checks a server's certificate against a list of authorities it
+Windows 10 CodeBreaker uses its own (TLS 1.2; `kernel/Runtime/src/tls.cpp`). It checks a server's certificate against a list of authorities it
 carries, so the computer's clock must be about right. It does not use a proxy.
 
 ## How the 32-bit program was tested

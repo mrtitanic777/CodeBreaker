@@ -12,15 +12,15 @@ what existing commands do or write.
 ## 1. Update the version
 
 1. In `CHANGELOG.md`, rename **Unreleased** to the new version and date. Add a new, empty **Unreleased** section above it.
-2. Change the four version values in `Shells/CodeBreaker.App/src/app/codebreaker.rc`, and what `version` prints: `ShowVersion` in
-   `Shells/CodeBreaker/src/Shell.cpp` and `tests/exe_gate/golden/version.txt`.
+2. Change the four version values in `shells/CodeBreaker.App/src/app/codebreaker.rc`, and what `version` prints: `ShowVersion` in
+   `shells/CodeBreaker/src/Shell.cpp` and `tests/exe_gate/golden/version.txt`.
 3. Change the MCP server's version, its tests and its saved results:
-   - `Shells/CodeBreaker.App/src/ui/mcp_symbols.cpp`
-   - `Shells/CodeBreaker.App/tests/ui/mcp_server_test.cpp` and `Shells/CodeBreaker.App/tests/ui/mcp_services_test.cpp`
-   - `Shells/CodeBreaker.App/tests/ui/testdata/mcp_python.golden.json`
+   - `shells/CodeBreaker.App/src/ui/mcp_symbols.cpp`
+   - `shells/CodeBreaker.App/tests/ui/mcp_server_test.cpp` and `shells/CodeBreaker.App/tests/ui/mcp_services_test.cpp`
+   - `shells/CodeBreaker.App/tests/ui/testdata/mcp_python.golden.json`
    - `tests/exe_gate/golden/mcp-session.txt`
 4. Check the README's version, download size, screenshots and limits.
-5. If the SDK's version (`include/cb/version.h`) changed, add a `# <SDK version>` section to `Tools/Scripts/src/sdk/abi_baseline.txt` listing every
+5. If the SDK's version (`include/cb/version.h`) changed, add a `# <SDK version>` section to `tools/Scripts/src/sdk/abi_baseline.txt` listing every
    function the headers now export that the file does not list yet. The `sdk.abi` test then fails if a later change removes one.
 6. Commit these changes together.
 
@@ -29,7 +29,7 @@ The SDK has its own version. See the [SDK guide](../sdk/README.md).
 ## 2. Test it
 
 ```powershell
-Tools\Scripts\src\gate.cmd --full
+tools\Scripts\src\gate.cmd --full
 ```
 
 This builds CodeBreaker and runs every unit test, command case, SDK sample and screenshot check. Read the result at the end of the log, and
@@ -37,7 +37,7 @@ compare any failures with `tests/exe_gate/known_failures.txt`. **Push only after
 for all of GitHub's builds (MSVC, Clang, GCC and Linux) to finish.
 
 If the Windows 95 build has changed since it last passed, also start Windows 95 from the rebuilt modules. That build uses the code in
-`Subsystems/Build`, `Subsystems/Decompiler`, `Subsystems/Emulator/src/windows16*`, `Subsystems/Verify/src/gate16` and `config/build`, along with OpenWatcom.
+`subsystems/Build`, `subsystems/Decompiler`, `subsystems/Emulator/src/windows16*`, `subsystems/Verify/src/gate16` and `config/build`, along with OpenWatcom.
 
 | Change since the last pass | Run |
 |---|---|
@@ -72,7 +72,7 @@ Build the program from the release commit:
 Then make the package:
 
 ```powershell
-Tools\Scripts\src\package_release.cmd X.Y.Z
+tools\Scripts\src\package_release.cmd X.Y.Z
 ```
 
 This makes `build\release\CodeBreaker-X.Y.Z-win64.zip` from the **committed** source and the programs in `build`. Files marked

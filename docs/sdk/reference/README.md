@@ -1,6 +1,6 @@
 # The CodeBreaker SDK reference
 
-Made from the comments of `include/cb` by `Tools\Scripts\src\sdk\reference.cmd` (Sdk/CodeBreaker.Sdk/src/reference.cpp); do not edit these pages, edit the headers. The guide and the rules are in [docs/sdk/README.md](../README.md); the samples are in [samples/](../../../samples/).
+Made from the comments of `include/cb` by `tools\Scripts\src\sdk\reference.cmd` (sdk/CodeBreaker.Sdk/src/reference.cpp); do not edit these pages, edit the headers. The guide and the rules are in [docs/sdk/README.md](../README.md); the samples are in [samples/](../../../samples/).
 
 ## Headers
 

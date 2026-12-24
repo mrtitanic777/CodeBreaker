@@ -66,7 +66,7 @@ version and a minor version at least the headers' is compatible.
 
 **Samples.** [samples/framework/framework.c](../../../samples/framework/framework.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 
 [The page of cb_version](functions/cb_version.md)
 
@@ -86,7 +86,7 @@ const char* cb_version_string(void);
 
 **Samples.** [samples/framework/framework.c](../../../samples/framework/framework.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 
 [The page of cb_version_string](functions/cb_version_string.md)
 
@@ -110,7 +110,7 @@ const char* cb_status_name(cb_status status);
 
 **Samples.** [samples/HelloDecompile/main.cpp](../../../samples/HelloDecompile/main.cpp), [samples/WalkL2/main.cpp](../../../samples/WalkL2/main.cpp), [samples/framework/framework.c](../../../samples/framework/framework.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 
 [The page of cb_status_name](functions/cb_status_name.md)
 
@@ -132,7 +132,7 @@ A call that succeeds does not change it.
 
 **Samples.** [samples/framework/framework.c](../../../samples/framework/framework.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp), [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp), [sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 
 [The page of cb_last_error](functions/cb_last_error.md)
 
@@ -189,7 +189,7 @@ has them, CB_LANGUAGES_DIR, CB_DECOMPILER_BIN and CB_THIRD_PARTY_BIN: the settin
 
 **Samples.** [samples/framework/framework.c](../../../samples/framework/framework.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp), [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp), [sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 
 [The page of cb_init](functions/cb_init.md)
 
@@ -209,7 +209,7 @@ Close every handle before the last cb_shutdown; a handle used after it is undefi
 
 **Samples.** [samples/framework/framework.c](../../../samples/framework/framework.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp), [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp), [sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 
 [The page of cb_shutdown](functions/cb_shutdown.md)
 
@@ -249,7 +249,7 @@ void cb_string_free(cb_string* string);
 
 **Thread safety.** Any thread, at any time (cb_init is not needed).
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp), [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp), [sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 
 [The page of cb_string_free](functions/cb_string_free.md)
 
@@ -283,7 +283,7 @@ cb_status cb_cancel_create(cb_cancel** out);
 
 **Thread safety.** Any thread, at any time (cb_init is not needed).
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp), [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp), [sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 
 [The page of cb_cancel_create](functions/cb_cancel_create.md)
 
@@ -306,7 +306,7 @@ judge's results stay in the state folder, so asking again goes on from there). T
 
 **Thread safety.** Any thread, at any time, also while calls are using the token.
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp), [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp), [sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 
 [The page of cb_cancel_request](functions/cb_cancel_request.md)
 
@@ -324,7 +324,7 @@ int cb_cancel_requested(const cb_cancel* cancel);
 
 **Thread safety.** Any thread, at any time.
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 
 [The page of cb_cancel_requested](functions/cb_cancel_requested.md)
 
@@ -344,7 +344,7 @@ void cb_cancel_free(cb_cancel* cancel);
 
 **Thread safety.** Any thread.
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp), [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp), [sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 
 [The page of cb_cancel_free](functions/cb_cancel_free.md)
 

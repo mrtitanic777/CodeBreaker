@@ -21,12 +21,12 @@ numbers were when last measured, what was learned fixing it, and what is still o
 
 - **`codebreaker measure <module>`** reconstructs and judges one module and prints the stage split:
   `(Ns: decompile Ns, build Ns, judge Ns)`. Run it in a fresh state folder for a cold time and again at once for a warm time.
-- **`CB_PROFILE=1`** adds a table of the judge's stages on stderr (`Kernel/Core.Base/include/base/stage_timer.hpp`): seconds summed over every thread,
+- **`CB_PROFILE=1`** adds a table of the judge's stages on stderr (`kernel/Core.Base/include/base/stage_timer.hpp`): seconds summed over every thread,
   and calls. Off, a timer costs one cached boolean. A judging worker is a process of its own and prints its own table.
 - **Writers:** `cb_tests_source --filter source.writers_speed` with `CB_WRITER_SPEED_FILES=a;b` and `CB_WRITER_SPEED_OUT=<folder>`
   writes each file as source, builds it again, and prints one line per file: seconds, and the SHA-256 of the source and of the
   rebuilt file, so two runs can be diffed.
-- **`Tools/Scripts/src/prof_sampler.cpp`** is an in-process sampling profiler: add it to a harness built with debug information.
+- **`tools/Scripts/src/prof_sampler.cpp`** is an in-process sampling profiler: add it to a harness built with debug information.
   `PROF_FOCUS=<fn>` lists a function's callers.
 - **Noise.** Timings here were taken on a shared machine, usually with other builds running, so a single number is good to about
   20%. Compare before and after back to back, and keep the same load.
@@ -105,7 +105,7 @@ that did not scale with the work, because the translated code was dropped again 
 - Every run put its hooks on and took them off. Every run that had to go one instruction at a time stopped the engine, added the
   instruction hook, flushed, and started again. In msacm32.dll 40% of the runs were such runs.
 
-The fix is in `Subsystems/Emulator/src/native_trace.cpp`:
+The fix is in `subsystems/Emulator/src/native_trace.cpp`:
 
 1. `HookHost`, kept by each machine: hooks stay on the engine between runs while the runs ask for the same set. Plain runs fell from
    4-5 ms to 0.15-0.6 ms.
@@ -144,7 +144,7 @@ another module's file.
 Measured 2026-11-10 to 2026-11-13. The Python program is gone, so the comparisons with it cannot be repeated:
 
 - The system heap was about a quarter of the typed ports' CPU. A per-thread free-list allocator for small blocks (16-byte classes
-  up to 1 KiB) cut one port's CPU from 52 to 39 s. It lives in `Shells/CodeBreaker.App/src/app/allocator_main.cpp`, and only in the programs, never in a
+  up to 1 KiB) cut one port's CPU from 52 to 39 s. It lives in `shells/CodeBreaker.App/src/app/allocator_main.cpp`, and only in the programs, never in a
   library.
 - A regular-expression engine needs an ASCII path (a one-character instruction tests a byte from a table, no UTF-8 decode), a check
   of the literal after a greedy loop, and an inline backtrack stack. `^#define` over 14.6 MB went from 454 ms to 21 ms (CPython:
@@ -262,7 +262,7 @@ lists kept per thread (`small_blocks.hh`), and the memory budget is told every 6
 thread: 26 to 30% less CPU time (`mpr.dll` 17.7 to 13.1 s). Six threads: 1.8 to 2.4 times as fast, since they no longer wait for one heap.
 
 **Done (2026-12-22): the decompiler's lists and sorted sets** (C28 in [the fork's record](../design/decompiler-fork.md)), **and a profiled
-release.** `Tools/Scripts/src/speed/profiled_decompiler.cmd` makes `decompiler.exe` with link-time code generation and a profile of itself
+release.** `tools/Scripts/src/speed/profiled_decompiler.cmd` makes `decompiler.exe` with link-time code generation and a profile of itself
 at work on `winmm.dll`, in about two minutes; `package_release.cmd` runs it, so a release has it and an everyday build does not. Processor cycles
 for functions of `mpr.dll`, which the profile did not see (the mean of the best three of six alternating runs), with the same output:
 
@@ -286,7 +286,7 @@ lengths 13.0 and 12.3; 32-bit 10.9 and 10.8, its lengths 17.5 and 17.0): the acc
 Capstone both read and this reader does not fell from 7,166 to 0 in 64-bit code. (EVEX VNNI was never missing: the hits counted as
 such have an EVEX bit set that only APX defines, and are most likely data.)
 
-**The profiler.** `Tools/Scripts/src/speed/x86prof.cmd` builds `build\x86prof\x86prof.exe`: the reader compiled from source with
+**The profiler.** `tools/Scripts/src/speed/x86prof.cmd` builds `build\x86prof\x86prof.exe`: the reader compiled from source with
 symbols. `x86prof <16|32|64> <at|text|length|detail|open|load|tables|dump|check|dcheck> <PE files>` reads their code sections (up to 2 MB), times five passes and samples
 the last -- a thread suspends the worker every 100 microseconds and walks its stack (no administrator rights or kernel tracing) --
 then prints the functions with the most samples, exclusive and inclusive. `dump` (with `X86PROF_DUMP=<file>`) writes every

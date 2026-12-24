@@ -26,5 +26,5 @@ cb_status cb_file_translate(const char* input, const char* to, const char* out_d
 
 **Samples.** [samples/Translate/main.c](../../../../samples/Translate/main.c)
 
-**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
+**Tests.** [sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../../sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 

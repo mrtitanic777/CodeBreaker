@@ -7,7 +7,7 @@ standard way an assistant talks to tools. The server shows what a file is, its h
 what refers to what, the reconstructed C and its verdict, and two builds side by side.
 
 It has 34 tools, one resource and one prompt. It works with any MCP client, such as Claude Code, Claude Desktop, VS Code or Cursor.
-Its source is `Shells/CodeBreaker.App/src/ui/mcp_*.cpp`, and its tests are `Shells/CodeBreaker.App/tests/ui/mcp_server_test.cpp` and `mcp_services_test.cpp`.
+Its source is `shells/CodeBreaker.App/src/ui/mcp_*.cpp`, and its tests are `shells/CodeBreaker.App/tests/ui/mcp_server_test.cpp` and `mcp_services_test.cpp`.
 
 ## At a glance
 

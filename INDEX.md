@@ -604,7 +604,7 @@ The one program: every command, the window and the servers (CodeBreaker.App.lib)
 
 ## CodeBreaker.App.lib
 
-CodeBreaker.exe's commands, the window, the MCP and HTTP servers: the library Shells/CodeBreaker makes the program of.
+CodeBreaker.exe's commands, the window, the MCP and HTTP servers: the library shells/CodeBreaker makes the program of.
 
 - Folder: `Shells/CodeBreaker.App/` (layer shell)
 - Depends on: Analysis.lib, Build.lib, CodeBreaker.Files.lib, Compare.lib, Core.Base.lib, Core.Jobs.lib, Core.Knowledge.lib, Core.Store.lib, Decompiler.PowerPC.lib, Decompiler.lib, Engine.lib, Formats.Archives.dll, Formats.Media.dll, Formats.Platforms.lib, Formats.Windows.dll, Formats.Xbox.dll, Formats.lib, Invert.lib, Java.lib, Language.CSharp.lib, Language.Python.lib, Recompile.lib, Runtime.lib, Source.lib, Symbols.Naming.lib, Symbols.lib, Toolchain.lib, Verify.Coverage.lib, Verify.Exact.lib, Verify.lib, Xna.lib

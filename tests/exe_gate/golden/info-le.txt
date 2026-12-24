@@ -1,6 +1,6 @@
 exit: 0
 --- stdout
-<repo>/Drivers/Formats/tests/testdata/bios.vxd  (LE, 21429 bytes)
+<repo>/drivers/Formats/tests/testdata/bios.vxd  (LE, 21429 bytes)
 
 summary:
   format          LE

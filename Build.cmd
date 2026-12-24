@@ -2,7 +2,7 @@
 rem Build.cmd [msvc|clang|gcc|gcc32|all] [Release|Checked] [target ...]
 rem Builds CodeBreaker -- all of it, the migrated components too -- into build\<compiler> and runs its tests (with
 rem targets, up to seven: builds only those, and runs no tests). CB_JOBS sets how many compile at once (default 16). cb_tests, the
-rem migrated components' tests, is run apart: python Migration\Measure.py test --shards 16. Visual Studio's environment (VcVars.cmd)
+rem migrated components' tests, is run apart: python migration\Measure.py test --shards 16. Visual Studio's environment (VcVars.cmd)
 rem gives CMake, Ninja, MSVC and clang; gcc is the MinGW-w64 g++ on the PATH;
 rem gcc32 the 32-bit one of MSYS2 (CB_MINGW32, default C:\msys64\mingw32), whose program runs on Windows XP and later. RuleCheck runs first in every build.
 setlocal
@@ -30,12 +30,12 @@ if "%CB_MINGW32%"=="" set "CB_MINGW32=C:\msys64\mingw32"
 if /i "%CB_COMPILER%"=="gcc32" set "PATH=%CB_MINGW32%\bin;%PATH%"
 if /i "%CB_COMPILER%"=="gcc32" set "CB_TOOLS=-DCMAKE_C_COMPILER=%CB_MINGW32:\=/%/bin/gcc.exe -DCMAKE_CXX_COMPILER=%CB_MINGW32:\=/%/bin/g++.exe"
 if /i "%CB_COMPILER%"=="gcc" set "CB_TOOLS=-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++"
-rem (once made, the build configures itself again when it must, behind the folder's lock: Migration\build_lock.cmake)
+rem (once made, the build configures itself again when it must, behind the folder's lock: migration\build_lock.cmake)
 if not exist "%CB_BUILD%\build.ninja" cmake -S "%CB_SYSTEM%" -B "%CB_BUILD%" -G "Ninja Multi-Config" -DCB_MIGRATED=ON %CB_TOOLS% || exit /b 1
 if not "%CB_TARGET%"=="" (
   cmake --build "%CB_BUILD%" --config %CB_CONFIG% --target %CB_TARGET% -- -j %CB_JOBS% -k 0 || exit /b 1
   exit /b 0
 )
 cmake --build "%CB_BUILD%" --config %CB_CONFIG% -- -j %CB_JOBS% -k 0 || exit /b 1
-rem (cb_tests runs apart, in shards: Migration\Measure.py; pyfront_grammar is built on request)
+rem (cb_tests runs apart, in shards: migration\Measure.py; pyfront_grammar is built on request)
 ctest --test-dir "%CB_BUILD%" -C %CB_CONFIG% --output-on-failure -E "^(cb_tests|pyfront_grammar)$" || exit /b 1

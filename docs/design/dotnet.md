@@ -22,7 +22,7 @@ C# through the one C# back end.
 ## The .NET decompiler
 
 Any PE file with a CLR header (32- or 64-bit, an `.exe` or a `.dll`) is decompiled in the program, with no .NET and no `ilspycmd`
-installed. Convert's `dotnet` route and the XNA lane call it in-process (`Subsystems/Xna/src/run.cpp`).
+installed. Convert's `dotnet` route and the XNA lane call it in-process (`subsystems/Xna/src/run.cpp`).
 
 - If the `ilspycmd` setting names a program, that program runs instead, which is how its output is compared.
 - An obfuscated assembly is cleaned by `de4dot` first, which is still a separate program.
@@ -30,15 +30,15 @@ installed. Convert's `dotnet` route and the XNA lane call it in-process (`Subsys
 ### Provenance and licence
 
 - **Upstream:** [ILSpy](https://github.com/icsharpcode/ILSpy), tag v11.0 (commit `cdeae656f`), its engine `ICSharpCode.Decompiler`. The
-  licence is MIT, copyright the ILSpy team. `Subsystems/DotNet/src/decompiler/NOTICE` keeps both, and every header names the upstream classes it
+  licence is MIT, copyright the ILSpy team. `subsystems/DotNet/src/decompiler/NOTICE` keeps both, and every header names the upstream classes it
   ports.
 - **The oracle:** the installed `ilspycmd` 11.0.0.9375 is the oracle for every stage: the same version as the port.
 - **Size:** ILSpy's engine at v11.0 is about 86,000 lines of C# code (not counting blank lines, comments and lone braces).
-  `Subsystems/DotNet` is about 180,000 lines of C++ today, tests and goldens included.
-- **Language:** the decompiler is typed C++20, ported the way Fernflower was ported to `Subsystems/Java/src/decompiler`.
+  `subsystems/DotNet` is about 180,000 lines of C++ today, tests and goldens included.
+- **Language:** the decompiler is typed C++20, ported the way Fernflower was ported to `subsystems/Java/src/decompiler`.
 
 ILSpy does not read metadata itself. It uses .NET's `System.Reflection.Metadata`, which is part of .NET, not of ILSpy. So
-`Subsystems/DotNet/src/metadata` is CodeBreaker's own reader, written from the ECMA-335 standard on top of `formats/pe`. It uses the same names
+`subsystems/DotNet/src/metadata` is CodeBreaker's own reader, written from the ECMA-335 standard on top of `formats/pe`. It uses the same names
 as `System.Reflection.Metadata` where the port calls it, so the ported code reads like the original.
 
 ### Rules for the port
@@ -58,7 +58,7 @@ as `System.Reflection.Metadata` where the port calls it, so the ported code read
 ### Left out of the plan
 
 Nothing CodeBreaker does needs these: PDB writing (`DebugInfo/`), `Instrumentation/`, `DebugSteps/` and WebCil. Only the interface
-headers of debug information and instrumentation exist in `Subsystems/DotNet/src/decompiler`.
+headers of debug information and instrumentation exist in `subsystems/DotNet/src/decompiler`.
 
 The solution writer and the single-file bundle reader were also left out of the plan but are there: `ilspycmd/solution_writer`,
 `single_file_bundle`.
@@ -92,11 +92,11 @@ Stages 0 to 4 are in `dotnet/metadata` and `dotnet/decompiler/{metadata,disassem
 
 The finish line, for every test assembly: the C# the port writes is the C# `ilspycmd` 11.0 writes, byte for byte.
 
-- **The oracle.** Small C# programs in `Subsystems/DotNet/tests/testdata/oracle/` (like Java's `GraphDump.java`) dump what each stage makes. They
+- **The oracle.** Small C# programs in `subsystems/DotNet/tests/testdata/oracle/` (like Java's `GraphDump.java`) dump what each stage makes. They
   are built against ICSharpCode.Decompiler 11.0 from NuGet.
 - **The oracle programs:** `MetadataDump` (tables), `TypeSystemDump` (the type system), `DecompilerDump` (the ILAst, after a named
   transform), `NetText` (.NET's text rules).
-- **Making the inputs:** `Subsystems\DotNet\tests\testdata\build.cmd` makes the inputs and goldens and needs the .NET 9 SDK and `ilspycmd` 11.0.
+- **Making the inputs:** `subsystems\DotNet\tests\testdata\build.cmd` makes the inputs and goldens and needs the .NET 9 SDK and `ilspycmd` 11.0.
   The tests themselves need neither.
 - **The goldens in the repository** are for the test assembly `Sample` (32-bit and 64-bit): its metadata, IL, type system and ILAst,
   and the text `ilspycmd` writes for 87 command cases (`golden/ilspycmd`: its help, listings, table dumps and errors).

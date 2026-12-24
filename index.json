@@ -1756,7 +1756,7 @@
       "folder": "Shells/CodeBreaker.App",
       "layer": "shell",
       "kind": "lib",
-      "description": "CodeBreaker.exe's commands, the window, the MCP and HTTP servers: the library Shells/CodeBreaker makes the program of.",
+      "description": "CodeBreaker.exe's commands, the window, the MCP and HTTP servers: the library shells/CodeBreaker makes the program of.",
       "dependencies": [
         "Analysis.lib",
         "Build.lib",
