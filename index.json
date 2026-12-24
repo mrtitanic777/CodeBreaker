@@ -140,13 +140,14 @@
         "Xna.lib",
         "CodeBreaker.Files.lib",
         "CodeBreaker.Sdk.lib",
+        "CodeBreaker.exe",
         "CodeBreaker.App.lib"
       ],
       "exports": [],
       "linked": true,
-      "files": 124,
-      "lines": 23849,
-      "publicHeaderLines": 8284,
+      "files": 125,
+      "lines": 23866,
+      "publicHeaderLines": 8296,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
     },
@@ -997,7 +998,7 @@
       "exports": [],
       "linked": true,
       "files": 243,
-      "lines": 67070,
+      "lines": 67079,
       "publicHeaderLines": 8278,
       "largestFile": "src/cpu/own_x86.cpp",
       "largestFileLines": 1796
@@ -1337,7 +1338,7 @@
       "exports": [],
       "linked": true,
       "files": 62,
-      "lines": 18079,
+      "lines": 18092,
       "publicHeaderLines": 4697,
       "largestFile": "src/pcode_emit.cpp",
       "largestFileLines": 1783
@@ -1533,7 +1534,7 @@
       "exports": [],
       "linked": true,
       "files": 133,
-      "lines": 36270,
+      "lines": 36296,
       "publicHeaderLines": 5193,
       "largestFile": "tests/translate/java_ports_test.cpp",
       "largestFileLines": 1578
@@ -1603,7 +1604,7 @@
       "exports": [],
       "linked": true,
       "files": 270,
-      "lines": 103831,
+      "lines": 103833,
       "publicHeaderLines": 0,
       "largestFile": "src/xbox360/runtime/system/xui/xui/system_ui.cpp",
       "largestFileLines": 6594
@@ -1739,12 +1740,13 @@
       "dependencies": [
         "CodeBreaker.App.lib",
         "CodeBreaker.lib",
-        "CodeBreaker.Sdk.lib"
+        "CodeBreaker.Sdk.lib",
+        "Runtime.lib"
       ],
       "usedBy": [],
       "exports": [],
       "files": 10,
-      "lines": 682,
+      "lines": 683,
       "publicHeaderLines": 0,
       "largestFile": "src/ProcessorCommand.cpp",
       "largestFileLines": 160,
@@ -1795,11 +1797,11 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 202,
-      "lines": 44309,
-      "publicHeaderLines": 5313,
+      "files": 210,
+      "lines": 46007,
+      "publicHeaderLines": 5481,
       "largestFile": "src/app/Windows/window_render_win.cpp",
-      "largestFileLines": 2466
+      "largestFileLines": 2501
     },
     {
       "binary": "CodeBreaker.Start.exe",
@@ -1858,7 +1860,7 @@
   ],
   "totals": {
     "components": 53,
-    "lines": 1602748,
+    "lines": 1604514,
     "exports": 54
   }
 }

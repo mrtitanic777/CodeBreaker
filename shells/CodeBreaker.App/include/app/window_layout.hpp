@@ -207,6 +207,21 @@ struct PreviewFileItem {
 // The hint under the output box: what the box is for.
 inline constexpr const char* kDragHint = "Drag the folder anywhere: Explorer, VS Code, a USB drive.";
 
+// The box that says a newer CodeBreaker is out, and shows the update being made (window_update.hpp).
+enum class UpdateButton;
+struct UpdateBox {
+    enum class Phase { Working, Asking, Message, Failed, Installed };
+    bool open = false;
+    Phase phase = Phase::Working;
+    std::string title, subtitle;
+    std::vector<std::string> notes;    // Asking: what is new
+    std::string message;               // the text of every other phase
+    float fraction = 0;                // Working: how far; below 0: not known
+    bool can_install = false;          // Asking: there is a package for this copy
+    bool can_stop = false;             // Working
+    UpdateButton hot{}, focus{};
+};
+
 // Everything the window draws that changes.
 struct Model {
     View view = View::Idle;
@@ -258,6 +273,7 @@ struct Model {
     int palette_selected = 0;          // the choosable row (palette::Result::picks)
     std::vector<palette::Item> palette_items;
     palette::Result palette_result;
+    UpdateBox update;                  // a newer CodeBreaker: the box over the window (window_update.hpp)
     // ---- the fades, moved by the window's own timer (1 = fully shown). The Convert page shows one card: Program, or Source when Done; when the
     // card changes the old one fades out, then the new one fades in.
     float card_alpha = 1;              // the card of `view`

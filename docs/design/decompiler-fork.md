@@ -2,8 +2,8 @@
 
 # The Ghidra fork
 
-Where the decompiler core in `subsystems/Decompiler/src/decompile/engine` came from, and every change we made to it. This page is for provenance,
-licensing, the record of how its SLEIGH descriptions were checked, and rebasing onto a newer Ghidra; how the decompiler works is in
+The provenance and licence record of the decompiler core in `subsystems/Decompiler/src/decompile/engine`: its upstream base, every
+change made to it, how its SLEIGH descriptions were checked, and how to rebase. How the decompiler works is in
 [Decompiler](decompiler.md).
 
 ## At a glance
@@ -12,7 +12,7 @@ licensing, the record of how its SLEIGH descriptions were checked, and rebasing 
 |---|---|
 | Where is it from? | Ghidra's decompiler core, Apache License 2.0, vendored as source |
 | What base? | Core: master `f0774b72f2` (2026-09-01), 12.2-DEV. Language files: release 12.1.3 |
-| What did we change? | 28 changes to the core (C1 to C28) and 16 to the language files (L1 to L16) |
+| What did we change? | 28 changes to the core (C1 to C28) and 17 to the language files (L1 to L17) |
 | How are they marked? | A `CodeBreaker:` comment at the place in the source, plus an entry on this page |
 | Can IDs change? | No. Change IDs (`C1`, `L5`) are cited from the code and stay stable |
 
@@ -30,9 +30,9 @@ Upstream is https://github.com/NationalSecurityAgency/ghidra, under the Apache L
 
 | Part | Upstream path | Base | State now |
 |---|---|---|---|
-| `core/cpp` | `Ghidra/Features/Decompiler/src/decompile/cpp` | **master `f0774b72f2` (2026-09-01), version 12.2-DEV**, cpp tree `c35e0406` | 174 files (the Ghidra-GUI protocol, the console and its command language, BFD, XML and raw-binary architectures, Java printing, the rule compiler and the call-graph and parameter-ID analyses: never built or never linked, removed 2026-12-08) |
+| `core/cpp` | `Ghidra/Features/Decompiler/src/decompile/cpp` | **master `f0774b72f2` (2026-09-01), version 12.2-DEV**, cpp tree `c35e0406` | 175 files (the Ghidra-GUI protocol, the console and its command language, BFD, XML and raw-binary architectures, Java printing, the rule compiler and the call-graph and parameter-ID analyses: never built or never linked, removed 2026-12-08; plus our `oplist.hh`) |
 | zlib | `.../decompile/zlib` | Same commit, unchanged since 12.1 | Not vendored here: the engine links our `thirdparty/Bundled/zlib` |
-| `languages/` | `Ghidra/Processors/{x86,PowerPC}/data/languages`, later more processors | **Release `Ghidra_12.1.3_build`** | 38 compiled `.sla` files (2026-12-08); counts below are not redone |
+| `languages/` | `Ghidra/Processors/{x86,PowerPC}/data/languages`, later more processors | **Release `Ghidra_12.1.3_build`** | 38 compiled `.sla` files (2026-12-24); the match counts below are of 2026-10-17 and were not redone |
 
 ### How the base was found
 
@@ -52,13 +52,13 @@ directory since 12.0 by how many files were byte-identical to ours, line endings
 > SLEIGH compiler. That works because the `.sla` format (`slaformat.cc/.hh`) did not change between the two. A rebase must check it
 > again and should recompile the `.sla` files with our compiler.
 
-On 2026-12-08, 30 files in `core/cpp` have a `CodeBreaker` comment. C1, C23 and C24 also change files whose comment does not say so
+On 2026-12-24, 53 files in `core/cpp` have a `CodeBreaker` comment. C1, C23 and C24 also change files whose comment does not say so
 (`action.cc`, `context.cc`, `semantics.cc`, `slgh_compile.cc/.hh`). Each C entry below names its files; **unnumbered changes** found
 in the source are listed after the C entries.
 
 ## Changes to the core
 
-All files are in `subsystems/Decompiler/src/decompile/engine/core/cpp`. Symbol names were checked against the source on 2026-11-30. Entries marked
+All files are in `subsystems/Decompiler/src/decompile/engine/core/cpp`. Symbol names were checked against the source on 2026-12-24. Entries marked
 "upstream bug" fix something wrong in Ghidra itself; those marked "candidate for upstream" could be sent back.
 
 | ID | What changed |
@@ -323,7 +323,7 @@ corpus's, from [Decompiler](decompiler.md), "Structuring and gotos".
 
 ### Unnumbered changes
 
-Marked `CodeBreaker` in the source, but not in the old table.
+Marked `CodeBreaker` in the source, without a C number.
 
 - **Files:** `globalcontext.hh` (`defaultValues`, `ContextInternal::clearChangePoints`, a `forget()` for the database's cached blob)
   and `sleigh.hh/.cc` (`forgetParses`, `forgetContextRange`, `DisassemblyCache::forget`).
@@ -336,8 +336,8 @@ Marked `CodeBreaker` in the source, but not in the old table.
 
 ## Changes to the language files
 
-Folders are under `subsystems/Decompiler/src/decompile/engine/languages`; `.sla` files are built from `languages/src`. The old table stopped at L12;
-languages added or fixed since were committed without IDs: the `*exact` variants for the 6502, Z80, TLCS-900, V810 and Xenon, the
+Folders are under `subsystems/Decompiler/src/decompile/engine/languages`; `.sla` files are built from `languages/src`. Some languages
+added or fixed were committed without IDs: the `*exact` variants for the 6502, Z80, TLCS-900, V810 and Xenon, the
 6809 fixes, and more. `git log -- subsystems/Decompiler/src/decompile/engine/languages` is their record.
 
 | ID | What changed |
@@ -479,7 +479,7 @@ languages added or fixed since were committed without IDs: the `*exact` variants
   `x86-64.sla`.
 - **How found:** every code section of 17 binaries (about 11 million 16-, 32- and 64-bit instructions) read by the SLEIGH reader and by
   Capstone 5.0.7, instruction by instruction; each difference confirmed on chosen bytes (2026-12-17,
-  [the comparison](../disassembler-vs-capstone.md); the cases are `subsystems/Decompiler/tests/sleigh_x86_test.cpp`).
+  [the comparison](disassembler.md#against-capstone); the cases are `subsystems/Decompiler/tests/sleigh_x86_test.cpp`).
 - **What:**
   - A repeated `66` or `67` prefix counts once (two toggled the size back: `66 66 69 ...` read a 32-bit immediate). New context bits
     `opsizeOverridden`, `addrsizeOverridden`.
@@ -588,7 +588,7 @@ analysis is built on the wrong meaning, so descriptions were checked against a r
   - It tried up to 3 encodings of each, from 8 random states each.
   - It ran each in Unicorn and through the p-code, and compared registers, flags (except those Intel leaves undefined), bytes
     written and the next instruction.
-- **`sleigh.exe`** (target `sleigh`, built on request into `build`) is the core's own SLEIGH compiler:
+- **`sleigh.exe`** (built on request: `Build.cmd msvc Release sleigh`, into `build\msvc\Migrated\bin\Release`) is the core's own SLEIGH compiler:
   `sleigh [options] x.slaspec [x.sla]` (`-a` scans a folder, `-y` writes the XML debug form).
   - Unchanged, it compiles 12.1.3's `x86.slaspec` byte for byte to the `.sla` the decompiler shipped with.
   - That became true once it could read a 64-bit constant on Windows (C10).
@@ -627,20 +627,19 @@ The x86 items (AF, far `call`/`jmp`/`retf`, the address-size prefix) are under "
 
 ### What exists today
 
-The Python scripts (`tools/sleigh_verify.py`, `sleigh_verify_ppc.py`, `sleigh_verify_6502.py`) and their reports are gone. The results
-above are kept with their dates and were not re-run for this page. What runs now:
+The Python harness and its reports are gone, so the results above have not been re-run. What runs now:
 
 | What | How |
 |---|---|
 | x86 description against Unicorn, random instructions and programs | `build\msvc\Migrated\bin\Release\cb_tests.exe --filter emulate.pcode_cpu.x86` |
-| The p-code emulator against Unicorn on a binary, after every instruction | `build\pcode_emucheck.exe unicorn <x86.sla> <16\|32> <binary> <steps>` (target `pcode_emucheck`, built on request) |
+| The p-code emulator against Unicorn on a binary, after every instruction | `pcode_emucheck.exe unicorn <x86.sla> <16\|32> <binary> <steps>` (target `pcode_emucheck`, built on request) |
 | The translator never faults on any word of any description | `--filter emulate.pcode_translator` |
 | PowerPC lanes against the interpreter; PowerPC vector operations against a second model | `--filter emulate.pcode_cpu.ppc`, `--filter emulate.pcode_ops_ppc` |
 | VMX128's decode table and its generated `vmx128.sinc` | `--filter decompile.vmx128` |
-| The assembler as the reader's inverse on real code | `build\sleigh_asmcheck.exe <file.sla> <binary> <offset> <base> <count>` |
+| The assembler as the reader's inverse on real code | `sleigh_asmcheck.exe <file.sla> <binary> <offset> <base> <count>` (target `sleigh_asmcheck`) |
 
 `pcodecheck.exe` is still built and used (the judge's path explorer lifts through it), but nothing drives its run-one-instruction
-mode over a corpus any more.
+mode over a corpus.
 
 ## Rebasing onto a newer upstream
 
@@ -652,7 +651,7 @@ Six steps. Each change above is small and marked, so re-applying them is mechani
      entries above).
    - Drop any change upstream has fixed itself, C2, C6, C7, C9, C10, C21, C23 and C24 first.
    - Keep our `languages/src` additions (the `*exact` and Xenon descriptions).
-3. Recompile each `.sla` with `build\sleigh.exe x.slaspec x.sla` (target `sleigh`). A description we did not change must come back
+3. Recompile each `.sla` with `sleigh.exe x.slaspec x.sla` (above). A description we did not change must come back
    byte for byte; check the `.sla` format version still reads (the mixed-base note above).
 4. Compare with upstream file by file, ignoring line endings (`git diff --no-index --ignore-cr-at-eol`). Only the files named in the
    entries above may differ. There is no script for this any more.

@@ -23,10 +23,11 @@ constexpr std::string_view kUsage =
     "the binary's project folder (Converted/<name>/) unless -o names another. <title> is a .xex, or\n"
     "the title as it comes: a LIVE/CON package, a disc image, a Games-on-Demand folder, a\n"
     "folder of its files, or a folder holding one; its files are unpacked into the project's assets/.\n"
-    "Building uses CodeBreaker's own Xbox 360 runtime (src/xbox360/runtime); the setting xbox360_runtime\n"
+    "Building uses CodeBreaker's own Xbox 360 runtime (subsystems/Xbox360/src/xbox360/runtime); the setting xbox360_runtime\n"
     "names another (the folder with x360.cmake).\n"
     "--build builds the program (4 compiles at a time); --check builds it and runs it headless for\n"
-    "the seconds given (default 60), reporting frames presented, unimplemented imports and any stop.\n"
+    "the seconds given (default 60), reporting frames presented, unimplemented imports and any stop\n"
+    "(exit 1 when the title stopped or presented no frame).\n"
     "Every instruction is written by the p-code translator (recompile/pcode_emit, from the Xenon's SLEIGH description;\n"
     "docs/xbox360/recompiler.md). XenonRecomp, the translator before it, was retired on 2026-12-06.";
 
@@ -159,6 +160,10 @@ int run_command(const CommandHooks& hooks, std::span<const std::string> args, co
             for (const auto& [import, calls] : unimplemented) say(std::format("  unimplemented import {} ({} calls)", import, calls));
             if (!r.fatal.empty()) say("  stopped: " + std::string(clip(r.fatal, 400)));
             say("  log: " + native_text(r.log));
+            if (!r.fatal.empty() || r.frames == 0) {
+                say("check: FAILED (" + std::string(r.fatal.empty() ? "no frame was presented" : "the title stopped") + ")");
+                return 1;
+            }
         }
         return 0;
     }

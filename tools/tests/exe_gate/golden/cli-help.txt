@@ -21,6 +21,7 @@ Also:
     drivers                         the format drivers loaded
     namespace                       the kernel's objects as a tree
     version                         the versions of the program and its kernel
+    update                          a newer CodeBreaker: whether there is one, what is new in it, and installing it
     settings                        every setting, and whether what it names is there
     cache                           what the cache keeps; prune or clear it (--tidy cleans <state>)
     regress <all15|setup|slow>      the milestone regression: the 15 MINI.CAB modules rebuilt and booted to Setup's

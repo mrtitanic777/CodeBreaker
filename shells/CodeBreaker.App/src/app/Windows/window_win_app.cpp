@@ -145,6 +145,8 @@ int WwApp::run() {
     set_language_list(convert::targets_for({}));
     if (!create_window()) return kWwExitCannotStart;
     refresh_recent();
+    update_here_ = update::this_installation();
+    update_tick();
     SetTimer(hwnd_, kWwMinuteTimer, kWwMinuteMs, nullptr);
     SetTimer(hwnd_, kWwScoresTimer, kWwScoresMs, nullptr);
     if (initial_file_.empty()) start_welcome();   // (a window opened on a file goes straight to work)
@@ -157,6 +159,12 @@ int WwApp::run() {
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
+    }
+    update_cancel_ = true;
+    if (update_worker_.joinable()) {
+        if (model_.update.open && model_.update.phase == UpdateBox::Phase::Working && model_.update.fraction >= 0) update_worker_.join();   // (files may be moving)
+        else if (update_worker_busy_) ExitProcess(static_cast<UINT>(msg.wParam));   // (only a question to GitHub, which can take long to fail)
+        else update_worker_.join();
     }
     leaders_cancel_ = true;
     if (leaders_worker_.joinable()) leaders_worker_.join();

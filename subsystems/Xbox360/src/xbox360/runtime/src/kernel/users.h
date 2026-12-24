@@ -71,7 +71,7 @@ namespace kernel::users
     void SignOut(uint32_t user);
 
     // The live service (kernel/xam_live.cpp): SignIn / SignOut tell it, so the profile is online on the ports' own
-    // Xbox LIVE server while signed in (docs/x360/network_protocol.md).
+    // Xbox LIVE server while signed in (the server's protocol document, not in this repository).
     void LiveSignIn(uint32_t user, const Profile& profile);
     void LiveSignOut(uint32_t user);
 

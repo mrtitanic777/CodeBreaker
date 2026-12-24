@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-// A title's XSession* calls on our Xbox LIVE (Shared/docs/network_protocol.md "Sessions", "Matchmaking"): the XGI
+// A title's XSession* calls on our Xbox LIVE (the server's protocol document, not in this repository, "Sessions", "Matchmaking"): the XGI
 // messages XAM answers (app 0xFB) mapped to the live client's session requests, and XSessionSearch(Ex) answered
 // from the server's index of the title's matchmaking sessions. kernel/xam_msg.cpp dispatches here.
 //

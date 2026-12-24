@@ -270,9 +270,12 @@ InstructionTestResult Xenon::instruction_tests(const emit::Translator& translate
 
     std::vector<ppc_tests::Test> tests;
     for (const stdfs::path& s : sources) {
-        const std::string name = s.stem().string();
+        std::string name = s.stem().string();
         const bool wanted = options.names.empty() || std::find(options.names.begin(), options.names.end(), name) != options.names.end();
         if (!wanted || std::find(kSkipTests.begin(), kSkipTests.end(), name) != kSkipTests.end()) continue;
+        // (two groups may test one instruction: each file has a name of its own, or the second's functions replace the first's)
+        const auto same_name = [&name](const ppc_tests::Test& t) { return t.name == name; };
+        if (std::any_of(tests.begin(), tests.end(), same_name)) name = s.parent_path().filename().string() + "_" + name;
         const stdfs::path o = objs / (name + ".o"), text_bin = objs / (name + ".text");
         const Run asm_run = run_program(config_, {as.string(), "-a32", "-be", "-mregnames", "-mpower7", "-maltivec", "-mvsx", "-mvmx128", "-R",
                                          "-o" + slashes(o), slashes(s)},

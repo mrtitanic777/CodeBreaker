@@ -23,7 +23,7 @@ options:
       verbose         print each result as it comes in
       list            list the programs of the corpus and stop
       freeze          make the selected programs again from their source: the front end's L2 and the original's output
-      corpus DIR      another corpus folder (default src/translate/testdata/conform)
+      corpus DIR      another corpus folder (default subsystems/Language/tests/testdata/conform)
   -h, --help          show this help
 --- files
 --- stderr (not compared)

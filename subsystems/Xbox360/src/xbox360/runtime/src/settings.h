@@ -49,7 +49,7 @@ struct ConsoleSettings
     // XContentGetLicenseMask for this XBLA title: bit 0 is the full-game license (0 = trial).
     uint32_t licenseMask = 1;
 
-    // The ports' own Xbox LIVE server (docs/x360/network_protocol.md), "host:port"; empty = no network.
+    // The ports' own Xbox LIVE server (the server's protocol document, not in this repository), "host:port"; empty = no network.
     std::string liveServer = "127.0.0.1:36074";
     // Live debugging (testers' copies): every log line also goes to that server as it is written (live/client.h
     // SendLog), which keeps it in live_logs/ on the server's PC.

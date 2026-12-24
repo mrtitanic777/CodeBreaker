@@ -1,4 +1,4 @@
-# cmake/Build.cmake: builds the components moved from the first repository's src/ (docs/MIGRATION.md) as that tree did:
+# cmake/Build.cmake: builds the components moved from the first repository's src/ (docs/history.md) as that tree did:
 # the same targets, flags, unity batches and engines. A component leaves it when it meets every rule (RULES.md).
 get_filename_component(CB_REPO "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 set(CB_ROOT "${CB_REPO}/cmake")
@@ -597,6 +597,13 @@ if(WIN32)
   add_executable(memcap EXCLUDE_FROM_ALL ${CB_REPO}/shells/CodeBreaker.App/src/app/Windows/memcap_main.cpp)
   set_target_properties(memcap PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
   target_compile_options(memcap PRIVATE ${CB_FLAGS_LIB})   # (a standalone Win32 program: its own flags, narrow Win32 calls)
+endif()
+
+# CodeBreaker.exe at the top of a download: opens the window without a console (app/Windows/window_starter_main.cpp).
+if(WIN32)
+  add_executable(cb_window_starter WIN32 ${CB_REPO}/shells/CodeBreaker.App/src/app/Windows/window_starter_main.cpp ${CB_REPO}/shells/CodeBreaker.App/src/app/codebreaker.rc)
+  set_target_properties(cb_window_starter PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_compile_options(cb_window_starter PRIVATE ${CB_FLAGS_LIB})
 endif()
 
 # The host the worker tests start: a program with a few kinds of share (jobs/worker_probe_main.cpp).

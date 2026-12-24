@@ -276,6 +276,7 @@ Logs, traces, dumps and kept scratch files.
 | `CB_TRACE_NOTIFY` | flag | Game runtime: log notifications *(game runtime)* |
 | `CB_TRACE_STACK` | flag | Game runtime: add the stack to the import trace *(game runtime)* |
 | `CB_UI_SOUND_LOG` | flag | Game runtime: log UI sounds *(game runtime)* |
+| `CB_UPDATE_FROM` | text | Updates: ask this address for the newest release instead of GitHub, and download from where its answer says |
 | `CB_WATCH` | text | Game runtime: watch these guest addresses and log writes *(game runtime)* |
 | `CB_WATCH_LIMIT` | number | Game runtime: most watch hits to log *(game runtime)* |
 | `CB_WIN64_TRACE` | flag | Win64 lane: say where it faulted; no cached verdicts |

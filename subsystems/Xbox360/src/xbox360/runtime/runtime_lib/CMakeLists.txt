@@ -14,7 +14,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if (NOT X360_SETTINGS_DIR)
     message(FATAL_ERROR "X360_SETTINGS_DIR is required (the folder holding x360_ppc_settings.h)")
 endif()
-if (NOT X360_CODEBREAKER OR NOT EXISTS "${X360_CODEBREAKER}/src/third_party/simde")
+if (NOT X360_CODEBREAKER OR NOT EXISTS "${X360_CODEBREAKER}/thirdparty/Bundled/simde")
     message(FATAL_ERROR "X360_CODEBREAKER must name CodeBreaker's folder (it is \"${X360_CODEBREAKER}\").")
 endif()
 set(X360_MARCH "haswell" CACHE STRING "-march of the build")
@@ -23,7 +23,7 @@ get_filename_component(X360_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 set(X360_RUNTIME "${X360_ROOT}")
 set(X360_PPC_SHARED "${X360_RUNTIME}/ppc_shared")
 # SIMDe, the headers ppc_context.h (ppc_shared) is written on
-set(X360_SIMDE "${X360_CODEBREAKER}/src/third_party/simde")
+set(X360_SIMDE "${X360_CODEBREAKER}/thirdparty/Bundled/simde")
 # the system UI, LIVE client, package, controller and transition libraries
 set(X360_LIBRARIES "${X360_ROOT}/system")
 

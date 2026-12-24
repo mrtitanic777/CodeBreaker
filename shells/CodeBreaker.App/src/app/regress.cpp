@@ -583,7 +583,7 @@ Services production_services(const config::Config& config) {
 
 cli::Command command(const config::Config& config) {
     cli::Command c{"regress",
-                   "Logan's milestone regression: the all-15 Setup boot, the Setup chain, the full install, the slow cases",
+                   "the milestone regression: the all-15 Setup boot, the Setup chain, the full install, the slow cases",
                    {cli::Positional{"tier", "all15 | setup | install | slow"},
                     cli::Option{"--runs", "", "boots, each from a fresh CD and disk (default 2; install: 1)", cli::Arg::Value, "N"},
                     cli::Option{"--vms", "", "boots at once, 1 to 3 (default 1)", cli::Arg::Value, "N"},

@@ -2,202 +2,130 @@
 
 # Adding a platform
 
-How a platform plugs into CodeBreaker: the pieces it provides, how a file finds its lane, the one registration object, a worked example
-(the Fairchild Channel F), the tests, and a checklist. Paths name the area and file, as an `#include` does: `formats/chf.hpp` is
-in `drivers/`, and [the map](../MIGRATION.md) says which component holds each area. Paths that start with `config/` or `docs/` are as written.
+How a platform plugs into CodeBreaker: the pieces it provides, how a file finds its lane, how its source is written, the tests and a
+checklist. Platforms are built into CodeBreaker; they are not loaded as plug-ins (format drivers are: see [RULES](../../RULES.md)).
 
-## At a glance
+**Jump to:** [Lanes](#lanes) · [The pieces](#the-pieces-of-a-machine-platform) · [Finding a lane](#how-a-file-finds-its-lane) ·
+[Registration](#the-registration-object) · [Platform description](#the-platform-description) · [The source writer](#the-source-writer) ·
+[The judge](#what-the-lane-says-to-the-judge) · [Example](#worked-example-the-channel-f) · [Tests](#tests) · [Checklist](#checklist) · [Limits](#limits)
 
-| Question | Answer |
-|---|---|
-| What is a lane? | The path one kind of program takes from its file to judged source |
-| Which kinds exist? | Machine lanes (45 platforms today, a spec for the shared `ImageLane`) and bespoke lanes (a `Kind` subclass) |
-| What does a new console write? | A file reader, a processor description if the CPU is new, a machine model, a platform description and a lane |
-| What does it edit in shared files? | The loader table, the lane list, and the processor table only for a new processor |
-| What does it prove? | A rebuild-identical case and an edited-function case, over an open-source program when one exists |
+## Where files are
 
-**Jump to:** [The pieces of a machine platform](#the-pieces-of-a-machine-platform) · [How a file finds its lane](#how-a-file-finds-its-lane) ·
-[The registration object](#the-registration-object) · [The platform description](#the-platform-description) ·
-[Worked example: the Channel F](#worked-example-the-channel-f) · [Tests](#tests) · [Checklist](#checklist) · [Limits](#limits)
+Paths below are written by area, as an `#include` writes them. An area's folder is a component:
 
-## Terms and the two kinds of lane
+| Area | Component | Area | Component |
+|---|---|---|---|
+| `formats/`, `platforms/` | `drivers/Formats*` | `source/` | `subsystems/Source` |
+| `emulate/` | `subsystems/Emulator` | `engine/` | `subsystems/Engine` |
+| `decompile/` | `subsystems/Decompiler*` | `verify/` | `subsystems/Verify` |
 
-A **platform** is what a program was made for. A **lane** is the path one kind of program takes from its file to judged source: the
-program is written back as source, rebuilt, and each function is run beside the original's. Two kinds exist, and the difference decides
-how much a new platform has to write.
+Headers are in the component's `include/`, sources in `src/`, tests in `tests/`. `config/` paths are as written.
 
-- **Machine lanes** are for programs written in assembly, which come back as assembly: cartridges, discs, snapshots, tapes. One shared
-  class, `verify::lanes::ImageLane` (`verify/lanes/image_lane.hpp`), is the lane; a platform gives it a *spec*.
-  - Forty-five platforms are machine lanes today.
-  - This is the path for a new console or home computer, and most of this page is about it.
-- **Bespoke lanes** (`pe`, `ne`, `le`, `powerpc`, `dos`, `java`, `win64`) are each their own `verify::lanes::Kind` subclass
-  (`verify/lanes/win32.hpp`, `win16.hpp`, `driver.hpp`, `powerpc.hpp`, `dos.hpp`, `java.hpp`, `win64.hpp`).
-  - They are wired in `engine/lane_kit*.cpp` with compilers, the decompiler and tools.
-  - A new compiled-language platform writes a `Kind`. They are not registrations.
+## Lanes
 
-Every lane meets the contract in `verify/lanes/kind.hpp`:
+A **lane** is the path one kind of program takes from its file to judged source: the program is written back as source, rebuilt, and each
+function is run beside the original's. There are two kinds:
 
-- `name()`, `profile(path)`, `prepare(path, work)`.
-- `build(prepared, path, work)` returning `Built{items, judge, missing}`, with `judge(name)` safe to call from several threads.
+- **Machine lanes**, for cartridges, discs, snapshots and tapes written back as assembly. One shared class, `verify::lanes::ImageLane`
+  (`verify/lanes/image_lane.hpp`), is the lane; a platform gives it a *spec*. There are 45. This is the path for a new console or home
+  computer.
+- **Bespoke lanes** (`pe`, `ne`, `le`, `powerpc`, `dos`, `java`, `win64`): each is its own `verify::lanes::Kind` subclass, wired in
+  `engine/lane_kit*.cpp` with its compilers, decompiler and tools. A new compiled-language platform writes a `Kind`; it is not a
+  registration.
 
-`Written` is what a platform's `Writer` returns: the source file, the function addresses and names, whether it linked, the build's notes,
-whether the built program is the original (`same`), and the built file.
+Every lane meets `verify/lanes/kind.hpp`: `name()`, `profile(path)`, `prepare(path, work)`, and `build(prepared, path, work)`, which
+returns `Built{items, judge, missing}`. `judge(name)` must be safe to call from several threads.
 
 ## The pieces of a machine platform
 
 | Piece | Where | What it is |
 |---|---|---|
-| File reader | `formats/<name>.{hpp,cpp}` | `probe(path)`, `parse(ByteView)`, `read(path)`: the image the CPU sees at power-on |
-| Processor description | `decompile/engine/languages/` | The SLEIGH description: `src/<cpu>/<cpu>.slaspec`, with `<cpu>.ldefs`, `.pspec`, `.cspec` and the compiled `.sla` |
-| Processor row | `source/processors.cpp` | One row: name and aliases, description, whether code continues after halting instructions |
-| Flow table | `decompile/<cpu>.{hpp,cpp}` | `decode`, `text`, `assemble` and the flow of each instruction (`Next`, `Branch`, `Jump`, `Call`, `Return`, `Indirect`) |
-| Dialect | `config/dialects/<dialect>.json` | The period assembler's syntax as data: how a number, a directive, a label and a block are written |
-| Knowledge | `config/knowledge/<platform>/registers.json` | The hardware's own names: registers, ports, BIOS entry points |
-| Machine model | `emulate/<cpu>.{hpp,cpp}`, `emulate/cpu/pcode_cpu_<cpu>.{hpp,cpp}` | A `Bus` with logged device ranges, `RunOptions`, `RunResult`, and the p-code adapter |
-| Platform description | `config/platforms/<name>.json` | What the platform is, and how its source is written, as data (below) |
-| Loader | `source/console_platforms.cpp` | A function from file to `Loaded`: the bytes, where they sit, the entry points and the header's values |
-| Lane | `engine/machine_<name>.{hpp,cpp}` | The `ImageLaneSpec` (starting states, `effects`) and `register_<name>_lane()` |
+| File reader | `formats/<name>.{hpp,cpp}` | `probe(path)`, `parse(ByteView)`, `read(path)`: the image the CPU sees at power-on. Optionally `config/formats/<name>.fmt` ([format readers](format-readers.md)) |
+| Processor description | `decompile/engine/languages/` | SLEIGH: `src/<cpu>/<cpu>.slaspec` with `.ldefs`, `.pspec`, `.cspec`, `.sla`. The one source of how instructions read, assemble and run ([decompiler fork](../design/decompiler-fork.md)) |
+| Processor row | `source/processors.cpp` | Name, aliases, description, whether code continues after halting instructions. `disassemble` and `assemble` work from the row |
+| Flow table | `decompile/<cpu>.{hpp,cpp}` | `decode`, `text`, `assemble` and each instruction's flow (`Next`, `Branch`, `Jump`, `Call`, `Return`, `Indirect`) |
+| Dialect | `config/dialects/<dialect>.json` | The period assembler's syntax as data (RGBDS, WLA-DX, ca65, dasm, GNU as ...) |
+| Knowledge | `config/knowledge/<platform>/registers.json` | The hardware's names: registers, ports, BIOS entry points |
+| Machine model | `emulate/<cpu>.{hpp,cpp}`, `emulate/cpu/pcode_cpu_<cpu>.{hpp,cpp}` | A `Bus` with logged device ranges, `RunOptions`, `RunResult`, and the adapter to the p-code emulator |
+| Platform description | `config/platforms/<name>.json` | What the platform is and how its source is written |
+| Loader | `source/console_platforms.cpp` (`kLoaders`) | File to `Loaded`: bytes, where they sit, entry points, header values |
+| Lane | `engine/machine_<name>.{hpp,cpp}` | The `ImageLaneSpec` and `register_<name>_lane()` |
 | The list | `engine/lane_list.cpp` | One include and one call |
 
-Notes on the pieces:
+`cmake/Build.cmake` globs each area, so a new file in an existing area needs no CMake edit.
 
-- **File reader:** optionally add `config/formats/<name>.fmt`, a description of the layout and of how `info` tells the file.
-- **Processor description:** it is the one source of how the CPU's instructions read, assemble and run. See
-  [Decompiler fork](../design/decompiler-fork.md).
-- **Processor row:** `codebreaker disassemble` and `assemble` are the same command for every row.
-- **Flow table:** the writer and the function finder use it.
-- **Dialect:** RGBDS, WLA-DX, ca65, dasm, GNU as and others. One printer and one parser read it.
-- **Machine model:** the adapter runs the processor's description on the one p-code emulator (`emulate::pcode_cpu::run(bus, entry, options)`).
-- **Loader:** a dozen lines.
-- **Lane:** it is one `register_lane({...})`.
-
-The writer itself is shared: `source/console_writer.{hpp,cpp}` reads the description and writes the program through the **shape** it
-names, over `source/image_writer`'s `CodeModel` and `Listing`. A platform that sits in memory like one already written needs no writer
-code; only a new shape or a new processor adds code. See [Source writer](source-writer.md).
-
-The code lives in the area libraries `cb_formats`, `cb_platforms`, `cb_decompile`, `cb_build`, `cb_emulate`, `cb_source`, `cb_engine` and
-`cb_verify`. `cmake/Build.cmake` globs each area, so a new file in an existing area needs no CMake edit.
-
-`source/image_writer.hpp` holds the machinery a writer shares:
-
-- A `CodeModel<Insn>` says how to decode and where flow goes; a `Listing<Insn>` says how one stretch is written.
-- Then `walk`, `name_functions`, `make_labels`, `emit`, `finish`, and `assembled`, which assembles and sets `same` when the bytes equal the
-  original.
-
-Code is what flow reaches; everything else is data.
-
-`formats/code_scan.hpp` finds function starts without running anything. The format knows the vectors and the address layout
-(`CodeSpace`), the caller supplies a `formats::Decoder` (a `std::function` giving a `DecodedInsn{size, flow, target}`), and
-`find_functions` follows the code.
+`formats/code_scan.hpp` finds function starts without running anything: the format knows the vectors and address layout (`CodeSpace`), the
+caller supplies a `formats::Decoder`, and `find_functions` follows the code.
 
 > [!NOTE]
-> A `probe` must say false, never throw, for a file that is not the format (the platform registry also catches `IoError` and
-> `FormatError`).
+> A `probe` must say false, never throw, for a file that is not the format.
 
 ## How a file finds its lane
 
 Every step is deterministic.
 
-**`codebreaker corpus reach <path>`** (`coverage/reach.cpp`, `app/reach_command.cpp`):
+- **`codebreaker corpus reach <path>`:** `Registry::identify` tries the platforms in `kOrder` (Java, Xbox 360, original Xbox, the machines
+  in lane-list order, 32-bit Windows, 16-bit Windows, drivers, DOS). The first probe that takes the file wins; a file none takes is
+  "unknown". With `--judge` each program picked is measured by a process of its own, stopped after `--timeout`.
+- **`codebreaker check <file>`** (also `convert`): `LaneKit` asks for the kind of file (PE, NE, LE and DOS by the corpus's lane, a PE of
+  x86-64 being `win64` and a PowerPC one `powerpc`; Java; otherwise each registered lane's probe in list order). The lane `prepare`s the
+  source, `build`s it and `judge`s each function, and the verdicts go to the function store.
 
-1. `standard_registry()` calls `engine::register_all_lanes()`, adds the bespoke platforms' descriptors in a fixed order, then adds
-   `engine::lane_platform(lane)` for every registered lane, in the order of `engine/lane_list.cpp`.
-2. `Registry::identify(path)` tries the platforms in `kOrder` (Java, Xbox 360, original Xbox, the machines, 32-bit Windows, 16-bit
-   Windows, drivers, DOS; the machines in list order).
-   - The first platform whose probe takes the file is its platform. A file no platform takes is "unknown".
-   - A platform with `lane.has_value()` has a lane.
-3. With `--judge`, each program picked is checked by a process of its own, which runs `codebreaker measure <path>` (the same as `check`),
-   stopped after `--timeout`. The tally comes from the function store.
-
-**`codebreaker check <file>`** (also `convert`):
-
-1. `LaneKit::add_lanes` adds every lane that can be made on this machine (the machine lanes need no external tools).
-2. `LaneKit::reconstruct_services` supplies `kind_of_file`: the corpus's lane for PE, NE, LE and DOS files (a PE of x86-64 is `win64`, a
-   PowerPC one `powerpc`); Java; otherwise `machine_of_file`, which asks each registered lane's probe in list order.
-3. The lane is found by name; `prepare` writes the source, `build` assembles it, `judge` runs per function, and the verdicts go to
-   the function store.
-
-Judging also runs in worker processes (`engine/lane_kit_workers.cpp`): a worker makes its own `LaneKit` and finds a lane by name, so
-the lane must be registered there too. `register_all_lanes()` is idempotent and every entry point calls it.
+Judging also runs in worker processes (`engine/lane_kit_workers.cpp`), which find a lane by name in their own `LaneKit`. So every entry
+point calls `register_all_lanes()`, which is idempotent.
 
 ## The registration object
 
-A lane is one `LaneRegistration` (`engine/lane_registry.hpp`), defined in the lane's own file, and the shared places iterate the
-registry.
+A lane is one `LaneRegistration` (`engine/lane_registry.hpp`), defined in the lane's own file:
 
 ```cpp
 void register_chf_lane() {                                                  // engine/machine_chf.cpp
     register_lane({
-        .name = "chf",                                                      // results are filed under it; platform and lane share it
+        .name = "chf",                                                      // results are filed under it
         .platform = [] { return platforms::described("chf"); },             // the descriptor
-        .probe = [](const std::filesystem::path& p) { return formats::chf::probe(p); },   // is this file one of the lane's?
+        .probe = [](const std::filesystem::path& p) { return formats::chf::probe(p); },
         .make_spec = chf_lane_spec,                                         // what ImageLane runs
-        .detectors = {{.priority = 330, .detect = formats::detect::info_chf}},   // what `inspect` says of its files
+        .detectors = {{.priority = 330, .detect = formats::detect::info_chf}},
     });
 }
 ```
 
 | Field | Meaning |
 |---|---|
-| `name` | lower-case letters and digits; unique; the platform's `name` and `lane`, and the lane's kind |
-| `platform` | Makes the `platforms::Platform`: `platforms::described("<name>")`, or a function for a descriptor kept in C++ |
-| `probe` | true for a file of the platform; false for any other, unreadable or damaged file |
-| `make_spec` | the `ImageLaneSpec`; empty only for the ten machines the lane kit builds itself (`built_in_machine`) |
-| `detectors` | what `codebreaker inspect` prints for the lane's files; `priority` lower is tried first (existing lanes hold 10 to 410; the default is 1000) |
-| `program_extensions` | the extensions `reach` takes for programs found inside a container (`".gba"`), lower case with the dot |
+| `name` | Lower-case letters and digits, unique: the platform's `name` and `lane`, and the lane's kind |
+| `platform` | Makes the `platforms::Platform` |
+| `probe` | True for a file of the platform; false for any other, unreadable or damaged file |
+| `make_spec` | The `ImageLaneSpec`; empty only for the ten machines the lane kit builds itself |
+| `detectors` | What `codebreaker inspect` prints for the files. Lower `priority` is tried first (existing lanes hold 10 to 410; default 1000) |
+| `program_extensions` | Extensions `reach` takes for programs inside a container (`".gba"`), lower case with the dot |
 
-`engine/lane_list.cpp` names each `register_<name>_lane` once, in the order the platforms are tried. The list is explicit on purpose: a
-lane that registered itself from a static initialiser would be dropped, with its object file, by the linker of a static library that
-nothing else refers to. Put a lane after the ones whose files it must not take.
+`engine/lane_list.cpp` calls each `register_<name>_lane` once, in the order the platforms are tried; put a lane after the ones whose files it
+must not take. The list is explicit on purpose: the linker would drop a self-registering object file that nothing else refers to.
 
-What the registry fills, and who asks it:
+The registry feeds everything else: the platform registry (`reach`, the MCP server), `formats::detect::identify` (`inspect`), the machine
+lane table (`engine/machine_lanes.hpp`), `reach`'s program extensions, and the verifier profiles. No other list needs the lane's name.
 
-| Place | Filled from | Asked by |
-|---|---|---|
-| platform registry (`platforms::Registry`) | `lane_platform(lane)`, with `recognise` set to the probe; kept in list order | `app/reach_command.cpp` (`reach`, the MCP server) |
-| `formats::detect::identify` | `detectors`, in priority order | `inspect`, `reach` |
-| machine lane table (`engine/machine_lanes.hpp`) | `make_spec` and the probe | `LaneKit::machine_lane`, `lane_named`, `add_lanes`, `machine_of_file` |
-| `reach`'s program extensions | `program_extensions` | `coverage/reach.hpp` `Services` |
-| verifier profiles, `written_as_assembly` | the name | `ui/mcp_standard.cpp`, `engine/pipeline_module.cpp` |
-
-A detector is a function `std::optional<std::vector<Detected>>(const DetectInput&)` (`formats/detect.hpp`). `DetectInput` holds the
-mapped file, its first 0x400 bytes, its size and its name; the helpers `one`, `name_ends_with` and `be32_or_zero` build the answer. It
-returns `nullopt` for a file that is not the lane's. A detector may answer for a format its lane shares with another (the PlayStation
-2's covers the PSP's ELF).
+A detector is a function `std::optional<std::vector<Detected>>(const DetectInput&)` (`formats/detect.hpp`), returning `nullopt` for a file
+that is not the lane's. It may answer for a format its lane shares with another (the PlayStation 2's covers the PSP's ELF).
 
 ## The platform description
 
-A `platforms::Platform` (`platforms/package.hpp`) is data: five records and a few names.
+A `platforms::Platform` (`platforms/package.hpp`) is data, costs nothing and names no function of another area (the layers that own the
+work key their own tables on `Id`). Every registered machine is `Id::Machine` and is told apart by `name`.
 
 | Field | Meaning |
 |---|---|
-| `id` | the enum `Id { Java, Xbox360, Xbox, Machine, Win32, Win16, Vxd, Dos }`; every registered machine is `Id::Machine` and is told apart by name |
-| `name` | what results are filed under in the function store ("pe" is 32-bit Windows, "ne" 16-bit, "le" drivers, "powerpc" Xbox 360, "gb") |
-| `title`, `family` | for people and for `reach` ("Game Boy / Game Boy Color", "sm83") |
-| `source`, `lane`, `steps` | what the functions come back as; the lane that judges it; the engine's steps |
-| `cpu` | `Cpu`: SLEIGH language id, bits, endianness, decoder, the registers a run starts from and is compared on, the stack pointer |
-| `loader` | `Loader`: the container name and what the stages read (`Readable::Itself`, `XexBasefile`, `XbeToPe`) |
-| `convention` | `Convention`: how a function is called: argument count and word size, order, who pops, result registers, preserved registers |
-| `emulator` | `Emulator`: the engine (`Unicorn`, `OwnInterpreter`, `Jvm`) and whether CodeBreaker can run this platform's code |
-| `compiler` | `Compiler`: the language of the source and whose tools rebuild it |
-| `recognise` | the probe; set for registered machines, while the others are told by the registry's `Probes` |
+| `name`, `title`, `family` | What results are filed under; names for people and `reach` |
+| `source`, `lane`, `steps` | What functions come back as; the lane that judges them; the engine's steps |
+| `cpu` | SLEIGH language id, bits, endianness, decoder, the registers a run starts from and is compared on, stack pointer |
+| `loader` | Container name and what the stages read |
+| `convention` | How a function is called: arguments, order, who pops, result and preserved registers |
+| `emulator`, `compiler` | Which engine runs the code; the source's language and whose tools rebuild it |
+| `recognise` | The probe, set for registered machines |
 
-- **`platform`, in C++:** `platforms::wonderswan`, `ps4`, `ps5` and `xboxone` are descriptors kept in C++.
-- **`cpu`, decoder:** Capstone or one of CodeBreaker's own.
-
-The record names no function of another area; the layers that own the work key their own tables on `Id`. A descriptor costs nothing
-and depends on nothing. `Registry::identify(path)` opens a file once and returns the one platform that recognises it; `named`, `of`,
-`for_machine`, `readable`, `lanes` and `runners` answer the other questions stages ask.
-
-A machine is described in **one file**, `config/platforms/<name>.json`.
-
-- `platforms::described(name)` reads its `title` and `machine` section (`family`, `container`, `cpu`: `language`, `bits`, `endian`,
-  `decoder`, `registers`, `stack`; `results`; `toolchain`).
-- `platforms::machine(spec)` makes the descriptor: `source` assembly, `lane` the name, a register convention with the caller popping, and
-  CodeBreaker's own interpreter.
-- The rest of the file says how the source is written, for [the source writer](source-writer.md).
-
-The Channel F's file:
+A machine is described in one file, `config/platforms/<name>.json`. `platforms::described(name)` reads its `title` and `machine` section and
+makes a descriptor with assembly source, a caller-pops register convention and CodeBreaker's own interpreter. The rest of the file is read
+by the source writer. The Channel F's:
 
 ```json
 {
@@ -219,10 +147,70 @@ The Channel F's file:
 }
 ```
 
-`decoder` is a name from `OwnDecoder` (`z80`, `sm83`, `m6502`, `m68k`, `mips`, `arm`, `huc6280`, `w65816`, `sh2`, `sh4`, `m6809`, `v810`,
-`cp1610`, `i8048`, `f8`, `tlcs900`, `a64`, `jar`, `powerpc`). A platform whose descriptor needs more than the data holds writes it in C++
-(`platforms/wonderswan.cpp`, `ps4.cpp`, `ps5.cpp`, `xboxone.cpp`, `win16.cpp`, `vxd.cpp`, `dos.cpp`, `java.cpp`, and `package.cpp` for Xbox 360, the
-original Xbox and 32-bit Windows).
+`decoder` is one of `OwnDecoder`'s names (`z80`, `sm83`, `m6502`, `m68k`, `mips`, `arm`, `huc6280`, `w65816`, `sh2`, `sh4`, `m6809`,
+`v810`, `cp1610`, `i8048`, `f8`, `tlcs900`, `a64`, `jar`, `powerpc`). A descriptor that needs more than the data holds is written in C++
+(for example `platforms/wonderswan.cpp` or `ps4.cpp`).
+
+## The source writer
+
+One writer turns every console program back into assembly: `source::console_writer::reconstruct("<platform>", module, out)` reads the
+description, asks the platform's **loader** for the program and writes it through the **shape** the description names. It reads code through
+the one disassembler, builds through the one assembler in the platform's dialect, and takes hardware names from the knowledge base. The
+result (`image_writer::Written`) says whether the source builds back the original byte for byte (`same`). A platform that sits in memory
+like one already written needs no writer code.
+
+There are 46 description files: the 45 lanes and the Neo Geo's sound program.
+
+### The shapes
+
+| Shape | How the image lies | Platforms |
+|---|---|---|
+| `z80-block` | One block at one address, flow from the entries | ZX Spectrum, MSX, ColecoVision, Amstrad CPC, the Neo Geo's sound CPU |
+| `banked` | Fixed-size banks, a header range that is data, vectors at fixed places | Game Boy, Master System, Game Gear, SG-1000 |
+| `cart6502` | A 6502 cartridge's banks, each seen in a window | Atari 2600, 5200, 7800 |
+| `segmented` | The file cut into pieces, each a ca65 segment in an ld65 memory area | NES, Atari Lynx, PC Engine, Super Nintendo |
+| `vectored` | A vector table or entry header, pieces each at an `.org` | Genesis (and the 32X's 68000 side), Jaguar, Neo Geo, PlayStation, Nintendo 64, Game Boy Advance, Virtual Boy |
+| `flat` | A cartridge ROM written whole by its processor's engine (`flat.cpu`) | Odyssey 2, Channel F, Neo Geo Pocket, Vectrex, Intellivision, WonderSwan |
+| `executable` | A loader-format executable with sections, written by its container's engine | PS2, PSP, PS3, PS4, PS5, Vita, 3DS, DS, Switch, GameCube, Wii, Wii U, Xbox One, Saturn, Dreamcast, Sega CD, 32X, 3DO, CD-i |
+
+The shapes and engines are `source/console_<name>.cpp` (the reader of descriptions and `z80-block` are in `console_writer.cpp`; loaders in
+`console_platforms.cpp`). The shared machinery is `source/image_writer.hpp`: a `CodeModel<Insn>` says how to decode and where flow goes, a
+`Listing<Insn>` how a stretch is written; then `walk`, `name_functions`, `make_labels`, `emit`, `finish` and `assembled`. Code is what flow
+reaches; everything else is data. The processor is a parameter, not part of the shape.
+
+### What a description says
+
+Every description has `platform` (the knowledge base's name), `title`, `description`, `shape`, `machine`, `dialect`, `head`, and its shape's
+section. `ports` names the knowledge section for I/O ports; `fixed` the table of addresses outside the image (BIOS entries, system RAM).
+
+A head line is a template: `{name}` is a value, `{name:04X}` a number in `std::format`'s spec, `{name?yes|no}` a choice on whether the value
+is set. A line object may say `when` (only if that value is set) or `each` (once per list element, `{it}`). Every program gets `file`,
+`stem`, `size`, `kb` and `origin`; the loader gives the header's values by name.
+
+The fields of each shape's section (the structs are in `source/console_writer.hpp`):
+
+| Section | Fields |
+|---|---|
+| `banked` | `cpu`, `assembler`, `bank_size`, `slots`, `power_on`, `bank_blocks`, `header_fields` (`{at, size, what}`), `vectors`, `data`, `data_floor`, `no_data_labels`, hardware tables, `variants` |
+| `cart` (6502) | `ext`, `prologue`, `bank_block`, `part`, `tail`, `tail_lines` (the vectors), `chips` (read and write names) |
+| `segmented` | `cpu`, `assembler`, `built`, `registers`, `data_floor`, `tail`, `roles` (`rows`, `row` or `incbin`) |
+| `vectored` | `cpu` (`m68k`, `mips`, `r4300`, `arm`, `v810`), `immediate_floor`, `org_digits`, `vector_names`, `vectors_plain`, header `fields` (`{at, size, what, as, when}`); for MIPS `endian`, `prologue`, `bare_region`, `other_suffix`, `variables`, `built_what` |
+| `executable` | `container`, `cpu`, `variant`, `description`, `extension`, `views`, `ram`, `registers`, `built`, `prologue`, `fields`; `chip_registers` and `sh4` for SuperH |
+| `flat` | `cpu`, `built` |
+
+A `segmented` loader cuts the file into pieces and says which image offset each address shows. Where flow keeps state it also gives a
+`SegmentCode`: the PC Engine's follows the mapping registers (`TAM`), the Super Nintendo's the register widths and emulation mode, writing
+`.a16` / `.i8` where the widths change. An `executable` loader gives its program in `Loaded::contained` (`contained_as<T>`).
+
+### What stays code
+
+- The loaders (a dozen lines each). Reading a file is the format's job; the loader says which bytes are the image, where it sits, the entry
+  points and the header's values.
+- A rule that is really the hardware's and appears once (the SG-1000 has no memory control port): a named rule the shape offers and a
+  description switches on, never a branch on the platform's name.
+- DOS, drivers, NE, LE, PE, x64, Java and class writers are not console writers.
+
+A new shape or container is a new `source/console_<name>.cpp` and a dispatch line in `console_writer.cpp` or `console_executable.cpp`.
 
 ## What the lane says to the judge
 
@@ -230,146 +218,94 @@ An `ImageLaneSpec` (`verify/lanes/image_lane.hpp`):
 
 | Field | Meaning |
 |---|---|
-| `kind` | the name results are filed under (`Platform::name`) |
-| `rev` | bump it when what a verdict depends on changes; it is part of the profile digest, and `reach --again` re-measures |
-| `states` | where each run starts: a `State` is a map of register name to value, plus `fill`, a seed for RAM. At least three, one all zero, with different seeds |
-| `effects(subject, entry, state)` | load the program, run the function at `entry`, return what it showed: an `Effects` vector of numbers, text, bytes or lines |
-| `what` | a name for each place in the effects, so a divergence says which ("RAM", "flags") |
-| `start(state)` | the state as a verdict's detail says it |
-| `writer` | the platform's `Writer`: `(module, out_dir) -> lanes::Written`, normally one call to `source::console_writer::reconstruct("<name>", module, out)` |
-| `subjects` | optional: the two programs `effects` runs (default: the original path and the built file) |
-| `key_digits` | hex digits of an address in the store's keys (4 by default) |
+| `kind` | The name results are filed under |
+| `rev` | Bump it when what a verdict depends on changes; it is in the profile digest, and `reach --again` re-measures |
+| `states` | Where runs start: register values plus `fill`, a RAM seed. At least three, one all zero, with different seeds |
+| `effects(subject, entry, state)` | Load, run the function at `entry`, return what it showed |
+| `what` | A name for each place in the effects, so a divergence says which |
+| `start(state)` | The state as a verdict's detail says it |
+| `writer` | Normally one call to `console_writer::reconstruct` |
+| `subjects` | Optional: the two programs `effects` runs (default: original and built) |
+| `key_digits` | Hex digits of an address in the store's keys (default 4) |
 
-Judging (`ImageLane::judge_function`) works in two cases:
-
-- **Byte-identical rebuild:** every function is Equivalent ("the cartridge built from this source is the original").
-- **Otherwise:** each function runs in both programs from every state, and the first differing place makes the verdict Divergent, with that
-  place's name.
-
-A machine, in the judge's terms, is exactly this: which memory is compared, which hardware answers, which accesses are logged. An `effects`
-that does not show a place cannot catch a difference there.
+A byte-identical rebuild makes every function Equivalent. Otherwise each function runs in both programs from every state, and the first
+differing place makes it Divergent. So a machine is, to the judge, which memory is compared, which hardware answers and which accesses are
+logged: **an `effects` that does not show a place cannot catch a difference there.**
 
 ## Worked example: the Channel F
 
-The Fairchild Channel F (F8 CPU, cartridge at $0800, no header) is the smallest lane. It reuses the shared writer (`source/console_flat8.cpp`,
-also the Odyssey 2's) and the one p-code emulator. **New** means the platform wrote it; **edit** means a line in a shared file.
+The Fairchild Channel F (F8 CPU, cartridge at $0800, no header) is the smallest lane. It reuses the `flat` engine (`console_flat8.cpp`, also
+the Odyssey 2's). Its own files are the processor description, `decompile/f8`, `formats/chf` (with `bios()`, the BIOS routines by
+address), `emulate/f8` and its adapter, `config/dialects/asmf8.json`, `config/knowledge/chf/registers.json`,
+`config/platforms/chf.json`, `engine/machine_chf` and their tests. The three shared files it edits are the processor table (only for a new
+processor), the loader table and the lane list.
 
-| # | File | Role | |
-|---|---|---|---|
-| 1 | `decompile/engine/languages/src/f8/f8.slaspec`, and `f8.ldefs`, `.pspec`, `.cspec`, `.sla` in `languages/` | the CPU's description | new |
-| 2 | `source/processors.cpp` | the `f8` row (`described_row("f8", ...)`, its `.sla`, its language id) | edit |
-| 3 | `decompile/f8.{hpp,cpp}`, `decompile/f8_test.cpp` | `decode`, `text`, `assemble`, flow | new |
-| 4 | `formats/chf.{hpp,cpp}`, `chf_test.cpp`, `chf_test_image.hpp` | `kBase`, `parse`, `read`, `probe`, `bios()` (the BIOS routines by address) | new |
-| 5 | `emulate/f8.{hpp,cpp}`, `emulate/cpu/pcode_cpu_f8.{hpp,cpp}` and its test | `Bus` (64 KB, ports with a log), `RunOptions`, `RunResult`; `run` on the emulator | new |
-| 6 | `config/dialects/asmf8.json` | the F8 source's syntax | new |
-| 7 | `config/knowledge/chf/registers.json` | the hardware's names: the BIOS entries (`fixed: bios` in the description) | new |
-| 8 | `config/platforms/chf.json` | the platform and how its source is written: `flat` shape, `cpu: f8` | new |
-| 9 | `source/console_flat8.cpp` | the engine that writes an F8 cartridge whole | shared |
-| 10 | `source/console_platforms.cpp` | `load_chf` (image, origin $0800) and its line in `kLoaders` | edit |
-| 11 | `engine/machine_chf.{hpp,cpp}` | `chf_state`, `chf_effects`, `chf_lane_spec`, the detector `info_chf`, `register_chf_lane()` | new |
-| 12 | `engine/lane_list.cpp` | `register_chf_lane();` and its include | edit |
-| 13 | tests: `platforms/chf_test.cpp`, `source/console_writer_chf_test.cpp`, `engine/machine_chf_test.cpp` | descriptor, writer, lane | new |
+For `codebreaker check game.chf`: the lane probes pick `chf`; `prepare` writes the source (flow starts at the cartridge's first byte, a DCI
+constant pointing into the cartridge becomes a label, BIOS routines are named); `build` records whether the bytes are the original; `judge`
+says identical or runs both with `chf_effects`, which models:
 
-`cmake/Build.cmake` needs no change. The three shared files a new lane edits are the processor table (only for a new processor), the loader
-table and the lane list.
+- cartridge ROM at $0800 (writes dropped), 2 KB cartridge RAM at $2800;
+- BIOS at $0000 to $07FF as stubs (every byte a POP, so a `PI` into it returns), each entry noted by name;
+- every port access logged, ports reading $FF (no key down);
+- compared: how it ended, A, W, ISAR, DC0, DC1, scratchpad, cartridge RAM, port accesses in order, BIOS entries.
 
-For `codebreaker check game.chf` the flow is:
-
-1. `machine_of_file` asks each lane's probe in list order (`formats::chf::probe`, row 4); the first to say yes gives "chf".
-2. `Kinds::find("chf")` is the `ImageLane` made from row 11's spec.
-3. `prepare` calls the writer (`console_writer::reconstruct("chf", ...)`):
-   - The loader (row 10) gives the image and origin.
-   - Flow starts at the cartridge's first byte; a DCI constant that points into the cartridge becomes a label, and BIOS routines are named
-     from row 7.
-   - The text of each instruction is read through the processor (rows 1 to 3), the dialect (row 6) prints it, and the assembler builds it back.
-4. `build` records whether the bytes are the original.
-5. `judge(name)` is either "identical" or runs the function in both programs with `chf_effects`.
-
-What `chf_effects` models:
-
-- **Cartridge ROM:** at $0800, writes dropped.
-- **Cartridge RAM:** 2 KB at $2800 to $2FFF (state).
-- **BIOS:** $0000 to $07FF as stubs, every byte a POP, so a `PI` into it returns, and each entry is noted by name.
-- **Ports:** every `IN`, `OUT`, `INS` and `OUTS` is a logged port access; ports read $FF (no key down).
-- **Call:** a function is called with A and R0 to R3 from the state and PC1 holding the return address.
-- **Compared:** how it ended, A, W, ISAR, DC0, DC1, the scratchpad, the cartridge RAM, every port access in order and the BIOS entries.
-
-A platform that brings a new processor also brings rows 1 to 3 and 5; one with a new container may bring a new shape or container
-engine (see [Source writer](source-writer.md)). Particular cases the other lanes met:
-
-- **Two instruction sets** (the ARM's Thumb): the state is carried in the address's lowest bit through the function finder and the assembler.
-- **Instruction length that depends on flags** (the 65816's M and X): a memo of state is kept beside the walk.
-- **Several programs in one file:** the Nintendo DS's two, the 32X's SH-2 and 68000.
-- **Big-endian machine on a little-endian emulator:** it works on the image with each word reversed (the 3DO).
+Cases other lanes met: ARM and Thumb carry the state in an address's lowest bit; the 65816's instruction length depends on flags, so a memo
+of state is kept beside the walk; the Nintendo DS and 32X hold several programs in one file; a big-endian machine on a little-endian
+emulator works on the image with each word reversed (the 3DO).
 
 ## Tests
 
-Tests are in the tree (`core/testing.hpp`): `CB_TEST("area.module.case", [] { CB_CHECK(...); })` in a `<name>_test.cpp` beside the
-code. `cb_area(<dir>)` in `cmake/Build.cmake` globs each area into the library `cb_<dir>` and links every `*_test.cpp` into the one `cb_tests`
-program, so a new test file needs no CMake edit. Run a module by name from the repository root:
+`CB_TEST("area.module.case", ...)` in a `<name>_test.cpp` in the component's `tests/`; all are linked into `cb_tests`, so a new file needs no
+CMake edit.
 
 ```powershell
 .\Build.cmd msvc Release cb_tests
 build\msvc\Migrated\bin\Release\cb_tests.exe --filter engine.machine_chf
-build\msvc\Migrated\bin\Release\cb_tests.exe --filter engine.      # one area's tests
 ```
 
-A Channel F lane has these tests, and a new lane has the same:
+A new lane has what the Channel F has:
 
 - `formats.chf.*`: a synthetic image, so it runs without ROMs.
 - `decompile.f8.*` and the processor's emulator tests.
 - `platforms.chf.descriptor`.
-- `source.console_writer.chf.*`: a cartridge comes back as source that builds the same file; an edited source builds a different one.
-- `engine.machine_chf.*`: the lane is registered and takes its files; a cartridge comes back identical and an edited function diverges.
+- `source.console_writer.chf.*`: a cartridge comes back as source that builds the same file; edited source builds a different one.
+- `engine.machine_chf.*`: the lane takes its files; a cartridge comes back identical and an edited function diverges.
 
-`engine/lane_registry_test.cpp` checks, for every lane in the list, that:
+`subsystems/Engine/tests/lane_registry_test.cpp` checks every listed lane (names unique and well formed, platform matching, a probe, a
+complete spec, order kept), so adding a lane edits no test list. `subsystems/Verify/tests/lanes/image_lane_test.cpp` tests `ImageLane` with a
+fake machine and is the cheapest model of a lane test.
 
-- Its name is unique and well formed.
-- Its platform has that name as `name` and `lane`, a title and a family, and runs code.
-- Its probe is set.
-- A lane the table builds has a spec whose `kind` is the name, with starting states, `effects`, `what` and a `writer`.
-- The platform registry built from the lanes keeps their order.
-
-No test lists the lanes by name, so adding a lane edits no list. `verify/lanes/image_lane_test.cpp` tests `ImageLane` with a fake machine and
-is the cheapest model of a lane test.
-
-Work expected values out by hand from the processor's manual, not from the code under test. Programs that are not in the repository
-(open-source homebrew) are found with `cb::testing::local_input(...)`, `beside_checkout(...)` or the folder `CB_HOMEBREW_SAMPLES` names;
-a test skips them when they are missing. Record each program in [Tested software](../guides/tested-software.md).
+Work expected values out from the processor's manual, not from the code under test. Some platforms also have a golden file
+(`subsystems/Source/tests/testdata/writers/`). Programs that are not in the repository are found with `cb::testing::local_input(...)`,
+`beside_checkout(...)` or `CB_HOMEBREW_SAMPLES`; a test that lacks one is skipped. Record each in
+[Tested software](../guides/tested-software.md).
 
 ## Checklist
 
-1. **Processor.** If the CPU has no row in `source/processors.cpp`, add its SLEIGH description under
-   `decompile/engine/languages/src/<cpu>/`, its row, and a flow table `decompile/<cpu>.{hpp,cpp}` with its test. Reuse the nearest
-   existing processor first.
-2. **File reader.** `formats/<name>.{hpp,cpp}`: `probe`, `parse`, `read`; test with an image built in the test.
-3. **Hardware names.** `config/knowledge/<platform>/registers.json`; the dialect `config/dialects/<dialect>.json` if the platform's
-   period assembler is new.
-4. **Machine model.** `emulate/<cpu>` (`Bus`, `RunOptions`, `RunResult`) and its adapter in `emulate/cpu/` if the processor has none, with
-   its test.
-5. **Description.** `config/platforms/<name>.json`: the `machine` section, a `shape` and its section, `dialect`, `head`.
-6. **Loader.** A function in `source/console_platforms.cpp` and its line in `kLoaders`. A shape the platform does not fit needs a new
-   shape or container engine (see [Source writer](source-writer.md)).
-7. **Lane.** `engine/machine_<name>.{hpp,cpp}`: the spec (`kind`, `rev`, at least three `states`, `effects`, `what`, `start`, `writer`,
-   `key_digits`), a detector if the format can be told from its bytes, and `register_<name>_lane()`.
-8. **The list.** One include and one `register_<name>_lane();` in `engine/lane_list.cpp`, after the lanes whose files this one must not
-   take. Nothing else is edited: not the platform enum, `reach`'s probes or extensions, `inspect`'s detection, the lane kit's lists, or
-   any test's name list.
-9. **Lane test.** A rebuild-identical case and an edited-function case in `engine/machine_<name>_test.cpp`, over an open-source program
-   when one exists.
-10. **Verify.** `cb_tests --filter <area>.<name>` for each area; then `codebreaker inspect <sample>`, `codebreaker corpus reach <sample>
-    --judge` and `codebreaker check <sample>`.
-11. **Document.** Add the platform to [Platforms](../guides/platforms.md) and each program tried to [Tested
-    software](../guides/tested-software.md), with its source and licence.
+1. **Processor.** If there is no row in `source/processors.cpp`, add the SLEIGH description, the row and the flow table with its test.
+   Reuse the nearest existing processor first.
+2. **File reader** (`formats/<name>`), tested with an image built in the test.
+3. **Hardware names** and, for a new period assembler, the **dialect**.
+4. **Machine model** (`emulate/<cpu>` and its adapter) if the processor has none, with its test.
+5. **Description** `config/platforms/<name>.json`: `machine`, `shape` and its section, `dialect`, `head`.
+6. **Loader** and its line in `kLoaders`. A platform no shape fits needs a new shape or container engine.
+7. **Lane** `engine/machine_<name>`: the spec, a detector if the format can be told from its bytes, `register_<name>_lane()`.
+8. **The list:** include and call in `engine/lane_list.cpp`.
+9. **Lane test:** a rebuild-identical case and an edited-function case, over an open-source program when one exists.
+10. **Verify:** `cb_tests --filter` for each area, then `codebreaker inspect`, `corpus reach --judge` and `check` on a sample.
+11. **Document:** add it to [Platforms](../guides/platforms.md) and each program tried to [Tested software](../guides/tested-software.md),
+    with source and licence.
 
 ## Limits
 
-- A third party's lane in another binary is not supported. The registration is a struct of `std::function`s and strings, so a DLL that
-  calls `register_lane` would work only when built with the same compiler and runtime; a C interface would be the contract otherwise.
-  Not started.
-- Bespoke lanes are not registrations; each is a `Kind` wired in `engine/lane_kit*.cpp`.
+- A third party's lane in another binary is not supported: the registration is `std::function`s and strings, so it would need the same
+  compiler and runtime. A third party cannot add a shape without editing `console_writer.cpp`.
+- Bespoke lanes are not registrations.
 - The specs of the lane kit's first ten machines (NES, Master System, Game Boy, Genesis, PlayStation, Game Boy Advance, ZX Spectrum, MSX,
-  ColecoVision, Amstrad CPC) stay in `engine/lane_kit_machines.cpp`; they register without a `make_spec`.
-- `reach`'s `--max-size` is one setting for all lanes; a per-lane default would be a field of the registration.
-- `coverage/reach.cpp` `gap_of` still names some platforms that have lanes now (PlayStation, Nintendo 64, Game Boy Advance, DS, Super
-  Nintendo) as "no lane yet"; it matters only for a file that no platform's probe takes.
+  ColecoVision, Amstrad CPC) stay in `engine/lane_kit_machines.cpp`.
+- `reach`'s `--max-size` is one setting for all lanes.
+- `gap_of` in `subsystems/Verify.Coverage/src/reach.cpp` still names some platforms that have lanes (PlayStation, Nintendo 64, Game Boy
+  Advance, DS, Super Nintendo) as gaps; it matters only for a file no platform's probe takes.
+- The Atari 5200 writes its source in a neutral text and converts it to DASM at the end (`whole`); the 2600 writes each line as it goes.
+  Data rows break differently around strings, so both stay.
+- The writers' limits are the platforms' limits ([Platforms](../guides/platforms.md)).

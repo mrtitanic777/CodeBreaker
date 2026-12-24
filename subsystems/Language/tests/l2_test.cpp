@@ -449,7 +449,7 @@ std::string first_difference(const Json& a, const Json& b, const std::string& at
 }  // namespace
 
 // The decompiler's own documents (lz32.dll's 93 functions and the 16-bit lzexpand.dll's 46, as the engine writes them with CB_L2=1) read into the typed tree and
-// written back lose nothing: the typed tree can stand for the document wherever the document is used (docs/design/engines.md
+// written back lose nothing: the typed tree can stand for the document wherever the document is used (docs/design/architecture.md
 // item 1, step 1).
 CB_TEST("translate.l2.decompiler_documents_lose_nothing", [] {
     const std::string all = cb::fs::read_text(cb::testing::data_path("translate/testdata/l2_decompiler_lz32.jsonl")) +

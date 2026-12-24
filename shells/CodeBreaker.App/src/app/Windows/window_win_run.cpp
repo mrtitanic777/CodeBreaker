@@ -275,6 +275,7 @@ void WwApp::fade_frame() {
         if (t >= kWwWelcomeEnd) {
             model_.welcome = false;
             model_.chrome_alpha = 1;
+            if (update_waits_) update_show();   // (it came during the welcome)
         }
     }
     if (card_fading_) {

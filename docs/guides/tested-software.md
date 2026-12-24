@@ -3,65 +3,34 @@
 # Tested software
 
 Every real program put through a CodeBreaker lane: where it came from, its licence, and what came out. Hand-written test programs
-(`tests/`) are not listed. [Platforms](platforms.md) says what each platform is; this page says how far real programs got.
+(`tests/`) are not listed. [Platforms](platforms.md) says what each platform is.
 
-## At a glance
+Numbers are from the day each program was downloaded or last checked (2026-10-23 to 2026-11-30, unless a section gives a later
+date). Unless a row says otherwise, a console program was written back as assembly source and built again with CodeBreaker's own
+assembler; nothing downloaded was run directly on the PC.
 
-| Family | Listed | Result (assembly rebuilt to the original's bytes unless stated) |
-|---|---|---|
-| [Z80 machines and the Game Boy](#z80-machines-and-the-game-boy) | 12 rows | All identical; 10 also verified |
-| [6502 family](#6502-family) | 15 rows | All real programs identical; the Atari 7800 has none yet |
-| [68000 machines](#68000-machines) | 9 rows | All identical, verified |
-| [Other 8-bit and 16-bit consoles](#other-8-bit-and-16-bit-consoles) | 8 rows | 5 rows of real programs identical, verified; none found for WonderSwan and 3DO |
-| [MIPS consoles](#mips-consoles) | 58 PlayStation programs (6,107 functions); 79 Nintendo 64 ROMs (8,114 functions) | All identical, verified |
-| [ARM consoles](#arm-consoles) | 41 Game Boy Advance programs (4,075 functions); 3 `.3dsx` files (14,249 functions) | All identical |
-| [SuperH and PowerPC consoles](#superh-and-powerpc-consoles) | 3 Sega 32X and Saturn programs (1,460 functions) | Identical, 100% verified |
-| [x86-64 consoles](#x86-64-consoles) | 8 rows | All identical |
-| [Windows and DOS](#windows-and-dos) | The Windows 95 files; counts in [Windows 95](../windows95/README.md) | Rebuilt modules take Windows 95 to the desktop; most of their code is assembly |
-| [Xbox 360 titles](#xbox-360-titles) | See [Xbox 360 games](../xbox360/games.md#how-titles-run) | Ran on the retired translator (2026-11-18); none on the p-code translator yet |
-| [.NET, XNA, Java and the translator](#net-xna-java-and-the-translator) | 112 ILSpy test programs; 2 XNA games | Same C# as ilspycmd 11 on all 112 (the port is faithful) |
+| Result word | Meaning |
+|---|---|
+| identical | The assembly source CodeBreaker writes assembles back to the original's bytes. It shows the disassembly is complete; it is not the author's source |
+| verified | `check` judged every function equivalent. For an identical rebuild this is true by definition; the "diverge" figures show the judge can see a change |
+| diverge | A copy with a function's first instruction changed differed from the original when run ("11 of 12 diverge": 11 of 12 judged functions) |
+| runs equal | The original's and the rebuild's functions, run from the same states in the platform's interpreter, showed the same |
 
-> [!NOTE]
-> Numbers are from the day each program was downloaded or last checked (2026-10-23 to 2026-11-30). "Identical" means the assembly
-> source CodeBreaker writes assembles back to the original's bytes. It shows the disassembly is complete; it is not the author's
-> source (see [Platforms](platforms.md#how-a-platform-is-checked)). Edited source is judged function by function in the platform's model.
-
-**Jump to:** [How to add an entry](#how-to-add-an-entry) · [Z80 machines and the Game Boy](#z80-machines-and-the-game-boy) ·
-[6502 family](#6502-family) · [68000 machines](#68000-machines) · [MIPS consoles](#mips-consoles) · [ARM consoles](#arm-consoles) ·
-[Windows and DOS](#windows-and-dos) · [Xbox 360 titles](#xbox-360-titles) · [.NET, XNA, Java and the translator](#net-xna-java-and-the-translator)
+**Jump to:** [Z80 and Game Boy](#z80-machines-and-the-game-boy) · [6502](#6502-family) · [68000](#68000-machines) ·
+[Other 8/16-bit](#other-8-bit-and-16-bit-consoles) · [MIPS](#mips-consoles) · [ARM](#arm-consoles) · [SuperH and PowerPC](#superh-and-powerpc-consoles) ·
+[x86-64](#x86-64-consoles) · [Windows and DOS](#windows-and-dos) · [Xbox 360](#xbox-360-titles) ·
+[.NET, XNA, Java, translator](#net-xna-java-and-the-translator) · [How to add an entry](#how-to-add-an-entry)
 
 ## How to add an entry
 
-This list is kept current: add a row when a new program goes through a lane, and change the row when its result changes.
-
-1. Use only open-source programs with published source and a licence that allows it (homebrew for consoles). Never add a retail game
-   or any other copyrighted binary to the repository.
-2. Keep the file outside the repository, in a `homebrew-samples` folder beside the checkout (one folder per platform or program, such
-   as `gba/` or `genesis-2048/`), or in the folder the environment variable `CB_HOMEBREW_SAMPLES` names. A test that cannot find its
-   sample skips it.
-   - The one check that the folder exists (`source.writers.homebrew.samples_are_here`) fails when it is missing, except on GitHub's CI or
-     with `CB_HOMEBREW_SAMPLES=none`.
-3. Put it through its lane (`codebreaker check FILE`; `codebreaker corpus reach FOLDER --judge` for a folder) and note the functions
-   found and the result.
-4. Add one row to the family's table: program and version, the author's repository (and release or folder), the licence as stated there
-   ("none stated" when it states none), the functions, and the result in the words below.
-5. If a test reads the file, give it the file name used here. Tests cite this page for URLs, versions and names.
-
-The words used in the Result columns:
-
-| Word | Meaning |
-|---|---|
-| identical | The assembly source CodeBreaker writes assembles back to the original's bytes ("rebuilds identical"). It shows the disassembly is complete; it is not the author's source |
-| verified | `check` judged every function equivalent. For an identical rebuild this is true by definition and adds nothing; the "diverge" figures show the judge can see a change |
-| diverge | A copy with a function's first instruction changed was run beside the original and the difference was found |
-| runs equal | The original's and the rebuild's functions were run from the same states in the platform's interpreter and showed the same |
-
-- **verified:** for an identical rebuild that is the rebuild itself. Edited source is judged function by function in the platform's model.
-- **diverge:** a sign the judge has teeth. "11 of 12 diverge" means 11 of 12 judged functions.
-
-Unless a row says otherwise, a console program was written back as assembly source and built again with CodeBreaker's own assembler; nothing
-downloaded was run directly on the PC. Numbers are from the day each program was downloaded or last checked (2026-10-23 to
-2026-11-30).
+1. Use only open-source programs with published source and a licence that allows it. Never add a retail game or other copyrighted
+   binary to the repository.
+2. Keep the file outside the repository, in a `homebrew-samples` folder beside the checkout (one folder per platform or program) or
+   in the folder `CB_HOMEBREW_SAMPLES` names. A test that cannot find its sample skips it; only
+   `source.writers.homebrew.samples_are_here` fails for a missing folder (not on GitHub's CI or with `CB_HOMEBREW_SAMPLES=none`).
+3. Put it through its lane (`codebreaker check FILE`; `codebreaker corpus reach FOLDER --judge` for a folder).
+4. Add a row: program and version, author's repository (and release or folder), licence as stated there ("none stated" if none),
+   functions, result. Keep the file name a test reads: tests cite this page for URLs, versions and names.
 
 ## Z80 machines and the Game Boy
 
@@ -82,7 +51,6 @@ Downloaded 2026-10-23 from the authors' repositories.
 | Icarus (tape) | ZX Spectrum | MmmPT/icarus-zx-spectrum; see its ASSET-LICENSE | 95 | Identical, verified |
 | Mezz-Estate audio driver 1.1.1b (driver.m1, 24 KB M-ROM) | Neo Geo sound Z80 | neogeo-mzs/Mezz-Estate-NeoGeo-Audio-Driver (release); MIT | 56 | Identical; not judged |
 
-- **World Rally:** found along the way: a header at $4000, lone DD/FD prefixes, NEG mirrors.
 - **ROMDump:** load address $0000.
 - **Mezz-Estate:** the YM2610 and 68000-link ports are named; it is not judged because there is no Neo Geo sound model.
 
@@ -136,7 +104,6 @@ Not done: the Atari 5200's 40 KB banked cartridges are not modelled.
 | yarc.cof (128 KB) and yarc.j64 (1 MB) | Atari Jaguar | 42Bastian/JaguarDemos (yarc/); Unlicense | 8 each | Identical, verified (8 and 7 of 8 diverge) |
 | CDI_FROG (the game's CD-RTOS module, 20,642 bytes) | Philips CD-i (module) | gameblabla/superquartet-cdi (src/Disk/); MIT | 4 | Identical, verified (4 of 4 diverge) |
 
-- **2048:** found along the way: indexed addressing with a long index register.
 - **Refrain:** each function diverges when its first instruction changes. Most of the game is reached through function pointers
   (`JSR (A3)`), which flow does not follow: 5.4 KB of 1 MB is code.
 - **minimalcd.iso:** a system area with the EUR security code, the IP that starts the sub CPU, and an SP with an empty jump table.
@@ -274,7 +241,6 @@ compressed payload, so nothing of the program is code to read.
 | EBOOT.PBP (llama2psp 1.0) | PSP | sixf0ur/llama2psp; MIT | 528 | Identical; 120 of 120 equal |
 | EBOOT.PBP (DOSBox 0.72 for the PSP, 3 MB) | PSP | PSP-Archive/dosbox_psp (0.72-psp-0.0.5); GPL-2.0 | Not finished | Skipped unless `CB_PS2_PSP_ALL` is set |
 
-- **quake.elf:** running its functions found the scratchpad bounds bug.
 - **psplink PRX files:** psplink.prx, usbhostfs.prx, usbgdb.prx, remotejoy.prx, debugmenu.prx, scrkprintf.prx, siokprintf.prx, usbkprintf.prx and
   psplink_user.prx. Imports are named by NID.
 - **DOSBox for the PSP:** the writer's analysis of this stripped module takes over 25 minutes (the function search re-reads every
@@ -488,14 +454,19 @@ No retail game, firmware, key or decrypted file is used: encrypted formats are r
 
 ### Windows 95 corpus
 
-The Windows 95 files (kept outside the repository) go through the native decompiler in every class. Counts, dates and what stays assembly
-are in [Windows 95](../windows95/README.md) and [its drivers](../windows95/vxd.md).
+The Windows 95 files are the user's own and kept outside the repository. What is rebuilt, how far each part is checked and what
+stays assembly are in [Windows 95](../windows95/README.md).
 
-- **Rebuilt and running:** the 15 MINI.CAB modules (KRNL386, USER, GDI ...) boot together to Setup's wizard and install Windows to the
-  desktop (2026-10-30). The 7 Setup programs are rebuilt too.
-- **Drivers:** all 222 re-assemble byte for byte (audit of 2026-11-27); 13 booted rebuilt (below, 2026-10-28), the rest never booted rebuilt.
-- **Booting an installed Windows 95 (2026-10-28):** VMM32.VXD, DOSMGR, IFSMGR, SHELL, VDMAD, VFAT, VMPOLL, VPICD, VTD, VTDAPI and VXDLDR, each
-  loaded and started, boot it to the desktop. DRVSPACX and VDHCP rebuilt too but not loaded on that machine.
+- **The 15 MINI.CAB modules** (KRNL386, USER, GDI ...): rebuilt, boot to Setup's License page (2026-12-24, 4.0.0).
+- **All 22 with Setup's seven programs:** installed Windows to the desktop (2026-12-23, one run, before 4.0.0's final build).
+- **Drivers:** all 222 re-assemble byte for byte (audit of 2026-11-27). VMM32.VXD, DOSMGR, IFSMGR, SHELL, VDMAD, VFAT, VMPOLL, VPICD,
+  VTD, VTDAPI and VXDLDR, rebuilt, boot an installed Windows 95 to the desktop (2026-10-28); DRVSPACX and VDHCP were rebuilt too but
+  not loaded on that machine. The other 209 never booted rebuilt.
+
+### Windows 1.01
+
+The user's own copy. Its boot modules and applications (WRITE, CARDFILE, CALENDAR, NOTEPAD, CLOCK and more) rebuild from C or from
+their instructions and boot or run as the originals (release 3.1.0, 2026-12-10).
 
 ### Open-source C (ground truth for the C lanes)
 
@@ -524,48 +495,24 @@ As C, built with Visual C++ x64 and judged by the win64 lane (`codebreaker check
 2. Every other function is decompiled, compiled on its own with Visual C++ 14.51's `cl`, and linked into one DLL beside the original.
 3. It is run beside the original's in Unicorn's x64, one function at a time.
 
-Weak means equivalent with a limit (low coverage, a stand-in callee, or only ever faulting alike).
+Weak means equivalent with a limit (low coverage, a stand-in callee, or only ever faulting alike). Latest results (2026-11-27,
+lane revision 8, still the current revision; calc.exe was last run at revision 6):
 
-| Program, latest lane revision | Functions | Runtime library | Verified | Weak |
-|---|---:|---:|---:|---:|
-| notepad.exe, revision 8 (2026-11-27) | 386 | 24 | 166 | 77 |
-| cmd.exe, revision 8 | 665 | 23 | 249 | 174 |
-| kernel32.dll, revision 8 | 2,414 | 4 | 750 | 383 |
-| user32.dll, revision 8 | 3,033 | 7 | 1,166 | 1,186 |
-| ntdll.dll, revision 8 | 4,355 | 23 | 1,216 | 2,344 |
-| calc.exe, revision 6 | 22 | 4 | 5 | 5 |
+| Program | Functions | Runtime library | Verified | Weak | Unverified | Does not compile | No source |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| notepad.exe | 386 | 24 | 166 | 77 | 122 | 0 | 13 |
+| cmd.exe | 665 | 23 | 249 | 174 | 200 | 0 | 20 |
+| kernel32.dll | 2,414 | 4 | 750 | 383 | 1,255 | 0 | 22 |
+| user32.dll | 3,033 | 7 | 1,166 | 1,186 | 598 | 0 | 76 |
+| ntdll.dll | 4,355 | 23 | 1,216 | 2,344 | 751 | 15 | 6 |
+| calc.exe | 22 | 4 | 5 | 5 | 5 | 2 | 1 |
 
-The rest of the same results:
-
-| Program | Unverified | Does not compile | No source |
-|---|---:|---:|---:|
-| notepad.exe | 122 | 0 | 13 |
-| cmd.exe | 200 | 0 | 20 |
-| kernel32.dll | 1,255 | 0 | 22 |
-| user32.dll | 598 | 0 | 76 |
-| ntdll.dll | 751 | 15 | 6 |
-| calc.exe | 5 | 2 | 1 |
-
-Teeth are `check --teeth`: functions deliberately broken, and the share the judge caught. Last measured at revision 7:
-
-- **notepad:** 110 of 139 (79%) in all (86 of 105 among verified, 24 of 34 among weak).
-- **cmd:** 79 of 118 (67%) (61 of 86, 18 of 32).
-
-How the lane improved:
-
-- Verified functions rose with the lane: notepad 117 (revision 6), 141 (7), 166 (8); cmd 143, 143, 249.
-- Revision 7 added guided inputs (`CB_NO_GUIDED=1` turns them off).
-- Revision 8 gives the code a thread's environment and records system calls: each of ntdll's 509 system-call stubs is written as what it does,
-  and all 509 verify.
-
-Still not compiling in ntdll:
-
-- SSE4.2 and AVX string routines (pcmpistri, pshuflw, vpcmpeq*_avx2, an AVX-512 move: 10).
-- KiUserApcDispatcher (it moves the stack pointer).
-- Two unnamed fields of an indexed cast, two structures compared or cast as numbers, and a 16-byte value shifted as one.
-
-The memory a check needs no longer grows (the small-block allocator gives an ending thread's lists back). Peak working set: ntdll 5,625 MB
-to 907 MB, user32 3,374 to 485 MB, kernel32 2,461 to 353 MB, with the same verdicts and faster judging (kernel32 778 s to 317 s).
+- **Teeth** (`check --teeth`, deliberately broken functions the judge caught; last measured at revision 7): notepad 110 of 139 (79%;
+  86 of 105 verified, 24 of 34 weak), cmd 79 of 118 (67%; 61 of 86, 18 of 32).
+- ntdll's 509 system-call stubs are written as what they do, and all 509 verify.
+- **Still not compiling in ntdll:** SSE4.2 and AVX string routines (pcmpistri, pshuflw, vpcmpeq*_avx2, an AVX-512 move: 10),
+  KiUserApcDispatcher (it moves the stack pointer), two unnamed fields of an indexed cast, two structures compared or cast as numbers,
+  and a 16-byte value shifted as one.
 
 As C++, its classes from run-time type information (2026-11-26): `symbols/cpp_classes` reads Visual C++'s x64 RTTI and virtual function
 tables.
@@ -619,8 +566,10 @@ that comes back is `upx -d`'s, byte for byte.
 
 ## Xbox 360 titles
 
-Games that ran (2026-11-18) used XenonRecomp, retired 2026-12-06; no game has been run from the p-code translator's output yet. The
-titles, what each did and what it needed are in [Xbox 360 games](../xbox360/games.md#how-titles-run).
+The titles, what each did and what it needed are in [Xbox 360 games](../xbox360/games.md#how-titles-run). The last sweep of every
+title (2026-11-18) used XenonRecomp, retired 2026-12-06. Minecraft and Up ran headless on the p-code translator (2026-11-28).
+Pacific Rim was converted, built and run headless on 2026-12-24 (2,400 frames in 60 seconds); the others have not run since the
+translator's output changed (2026-12-05 and 12-06).
 
 ## .NET, XNA, Java and the translator
 
@@ -639,7 +588,7 @@ no .NET are needed. Its C# is ilspycmd 11.0's, byte for byte, on what follows. T
 - **ILSpy's test suite:** the ILAst after each of ILSpy's 39 IL transforms is identical too.
 - **System.Private.Xml:** 6.8 MB of C#.
 - **System.Private.CoreLib:** 958,000 ILAst lines, 2.4 s against ILSpy's 4.5 s.
-- **Microsoft.Xna.Framework 3.1:** its C# differs from ilspycmd's in the order of two `using` lines (being fixed).
+- **Microsoft.Xna.Framework 3.1:** its C# differs from ilspycmd's in the order of two `using` lines (not checked again).
 - **J-Runner with Extras 3.4.0 r8** (Octal450/J-Runner-with-Extras; WinForms, .NET Framework 4.5.2, its libraries packed by Costura.Fody):
   `codebreaker convert JRunner.exe --check` from the program alone: 6 packed assemblies unpacked and given to the decompiler, 263 C# files,
   its WAV resources written as files, the project built with the .NET SDK, 262 of the original's 262 types defined again (2026-12-06).

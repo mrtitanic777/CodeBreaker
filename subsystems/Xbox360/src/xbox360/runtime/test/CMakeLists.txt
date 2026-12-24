@@ -14,7 +14,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 get_filename_component(X360_RUNTIME "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 # xex.cpp as the runtime compiles it, with the guest memory it places modules in (Load; ReadImage does not use it)
 add_executable(xex_image_test xex_image_test.cpp "${X360_RUNTIME}/src/xex.cpp" "${X360_RUNTIME}/src/memory.cpp"
-    "${X360_RUNTIME}/src/pool.cpp")
+    "${X360_RUNTIME}/src/pool.cpp" "${X360_RUNTIME}/src/platform/win32/platform_win32.cpp")
 target_include_directories(xex_image_test PRIVATE "${X360_RUNTIME}/src" "${X360_RUNTIME}/ppc_shared")
 target_compile_options(xex_image_test PRIVATE -fno-strict-aliasing /EHsc /utf-8)
 target_compile_definitions(xex_image_test PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)

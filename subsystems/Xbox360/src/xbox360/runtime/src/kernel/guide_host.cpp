@@ -1,4 +1,4 @@
-// The dashboard runtime's side of the shared Xbox Guide (native/x360/system/guide, guide/host.h): profiles and sign-in
+// The dashboard runtime's side of the shared Xbox Guide (system/guide, guide/host.h): profiles and sign-in
 // (kernel/users.h), the profile store, the SPA's achievements, the dashboard and the DVD tray. The system UI slot
 // (OpenSystemUi / EndSystemUiInput) is in kernel/xam_ui.cpp with the other dialogs.
 

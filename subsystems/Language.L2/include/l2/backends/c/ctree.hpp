@@ -1,5 +1,5 @@
 // translate/backends/c/ctree.hpp -- the C back end on the typed tree: an L2 function, held as translate::ir nodes, written as C in
-// the decompiler's own dialect, laid out as PrintC lays it out, with c_text's passes done on the tree (docs/design/engines.md
+// the decompiler's own dialect, laid out as PrintC lays it out, with c_text's passes done on the tree (docs/design/architecture.md
 // item 1). A port line by line of the former L2 core library's C back end (translate/l2/src/cback*, cpasses*, cmodule; deleted 2026-11-27), itself a port of
 // the Python reference: the same names, the same order of work, the same text. What moved is the tree it reads: the nodes are
 // translate::ir's, read by the names their documents give their slots (l2::slot), the types and symbols ir's structs; what the

@@ -107,7 +107,7 @@ Response request(const Carrier& carry, std::string_view url, const Url& u, const
     const bool default_port = (u.secure && u.port == "443") || (!u.secure && u.port == "80");
     const std::string host = (u.host.find(':') != std::string::npos ? "[" + u.host + "]" : u.host) + (default_port ? "" : ":" + u.port);
     Received received = carry(url, u, "GET " + u.target + " HTTP/1.1\r\nHost: " + host + "\r\nUser-Agent: " + options.user_agent +
-                "\r\nAccept: */*\r\nConnection: close\r\n\r\n");
+                (options.range.empty() ? "" : "\r\nRange: bytes=" + options.range) + "\r\nAccept: */*\r\nConnection: close\r\n\r\n");
     const std::string& raw = received.bytes;
     const std::size_t end = raw.find("\r\n\r\n");
     if (end == std::string::npos) fail(url, 0, 0, raw.empty() ? "no response" : "the response's header broke off");

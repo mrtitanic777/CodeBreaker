@@ -12,15 +12,13 @@ shared pipeline ([Adding a platform](../development/adding-a-platform.md)).
 
 | Family | Reads | Source written | Checked on |
 |---|---|---|---|
-| Windows, DOS, drivers, Xbox | MZ, COM, SYS, NE, LE, PE, PE32+, XBE, XEX | C, C++, assembly | Windows 95 modules; Xbox 360 games ran on the older translator (see below) |
-| Java and .NET | Source folders, jars, CIL assemblies | C++, C#, C and more | The JVM; ILSpy's 112 test programs |
-| 8-bit and 16-bit machines | Cartridge and disc images | The period assembler | Real programs on most lanes |
-| 32-bit and 64-bit consoles | ELF, EXE, disc images, ROMs | GNU as or NASM | Real programs on most lanes |
+| Windows, DOS, drivers, Xbox | MZ, COM, SYS, NE, LE, PE, PE32+, XBE, XEX | C, C++, assembly | Windows 95 modules; Windows x64 system files |
+| Java and .NET | source folders, jars, CIL assemblies | C++, C#, C and more | the JVM; ILSpy's 112 test programs |
+| 8-bit and 16-bit machines | cartridge and disc images | the period assembler | real programs on most lanes |
+| 32-bit and 64-bit consoles | ELF, EXE, disc images, ROMs | GNU as or NASM | real programs on most lanes |
 
-- Lane counts and what is not supported are in [Status](#status).
-- The biggest limit: a judge cannot catch a difference in a place it cannot see (a device, a memory region).
-
-**Jump to:** [How a platform is checked](#how-a-platform-is-checked) · [Windows, DOS and the Xbox family](#windows-dos-and-the-xbox-family) · [Bytecode: Java and .NET](#bytecode-java-and-net) · [Z80 machines and the Game Boy](#z80-machines-and-the-game-boy) · [6502 family](#6502-family) · [68000 machines](#68000-machines) · [32-bit and 64-bit consoles](#32-bit-and-64-bit-consoles) · [Status](#status)
+The biggest limit: a judge cannot catch a difference in a place it cannot see (a device, a memory region). What is not supported is
+in [Status](#status).
 
 ## How a platform is checked
 
@@ -32,34 +30,35 @@ model of the machine. What comes back depends on the platform:
 - **Consoles:** assembly source for the period assembler, whatever language the program was written in.
 - **Bytecode (Java, .NET):** source.
 
-Every console lane is judged the same way. The source written from a program is built again with CodeBreaker's own assembler.
+Every console lane is judged the same way. The source written from a program is built again (with CodeBreaker's own assembler;
+NASM for the x86-64 consoles).
 
-- **Identical:** the assembly source CodeBreaker writes assembles back to the original's bytes. It shows the disassembly is complete;
-  it is not the author's source. Every function is then equivalent, because the rebuild is the original.
-- **Edited source:** each function runs in the original and in the rebuild on a model of the machine, from several starting states. The first
-  difference found names the place (a register, RAM, a hardware access).
+- **Identical:** the assembly source assembles back to the original's bytes. It shows the disassembly is complete; it is not the
+  author's source. Every function is then equivalent, because the rebuild is the original.
+- **Edited source:** each function runs in the original and in the rebuild on a model of the machine, from several starting states.
+  The first difference found names the place (a register, RAM, a hardware access).
 
-A judge that cannot see a place (a device, a memory region) cannot catch a difference there. "Real programs" below counts the programs in
-[Tested software](tested-software.md); "none" means the lane is tested only on cartridges and discs the tests build.
+"Real programs" below counts the programs in [Tested software](tested-software.md); "none" means the lane is tested only on
+cartridges and discs the tests build.
 
 ## Windows, DOS and the Xbox family
 
 | Platform | Reads | Source written | Checked on | Main limits |
 |---|---|---|---|---|
-| DOS programs | MZ, COM, SYS | C for compiled programs, or assembly that rebuilds byte for byte | Windows 95's DOS modules; counts in [Windows 95](../windows95/README.md) | real-mode code |
-| 16-bit Windows | NE | C or assembly | Windows 95's NE modules; rebuilt ones boot Setup and Windows (counts and dates in [Windows 95](../windows95/README.md)) | most Win16 code stays assembly; see [Windows 95 lessons](../windows95/lessons.md) |
-| Drivers (VxD) | LE, and VMM32 bundles | assembly (MASM) | Windows 95's drivers: all 222 re-assemble byte for byte (audit of 2026-11-27); 13 booted rebuilt (2026-10-28); see [drivers](../windows95/vxd.md) | the other drivers never booted rebuilt |
-| 32-bit Windows | PE (x86) | C, or NASM assembly of the whole file | Windows 95's PE modules (counts in [Windows 95](../windows95/README.md)); Unicorn judges function by function | see [Exact rebuilds](exact-rebuilds.md) for byte-exact |
-| 64-bit Windows | PE32+ (x86-64) | C, C++ (classes from run-time type information), or NASM of the whole file | notepad, cmd, kernel32, user32, ntdll and others; a retail launcher | weak and unverified functions remain; packed code is refused (UPX is unpacked first) |
+| DOS programs | MZ, COM, SYS | C for compiled programs, or assembly that rebuilds byte for byte | Windows 95's DOS programs | real-mode code |
+| 16-bit Windows | NE | C or assembly | Windows 95's NE modules, rebuilt ones boot Setup and Windows ([Windows 95](../windows95/README.md)); Windows 1.01's boot modules and applications boot or run rebuilt (3.1.0, 2026-12-10) | most Win16 code stays assembly; see [Windows 95 lessons](../windows95/lessons.md) |
+| Drivers (VxD) | LE, and VMM32 bundles | assembly (MASM) | Windows 95's drivers: all 222 re-assemble byte for byte (audit of 2026-11-27); 13 booted rebuilt (2026-10-28); see [Drivers](../windows95/README.md#drivers) | the other drivers never booted rebuilt |
+| 32-bit Windows | PE (x86) | C, or NASM assembly of the whole file | Windows 95's PE modules; functions judged one by one in an emulator | see [Exact rebuilds](exact-rebuilds.md) for byte-exact |
+| 64-bit Windows | PE32+ (x86-64) | C, C++ (classes from run-time type information), or NASM of the whole file | notepad, cmd, kernel32, user32, ntdll and others; a retail launcher ([counts](tested-software.md#windows-x64-64-bit-pe32)) | weak and unverified functions remain; packed code is refused (UPX is unpacked first) |
 | Original Xbox | XBE, read as a PE image with kernel imports named | as 32-bit Windows (it has no lane of its own) | the XBE reader's tests on a test-built file; no real title | not tried on a real game; no rebuild or judge |
-| Xbox 360 | XEX, STFS, discs, GoD, FATX | C for single functions; a whole game as a C++ project that keeps the original's behaviour and is not meant to be read (building it needs a separate runtime) | Games that ran (2026-11-18, [results](../xbox360/games.md#how-titles-run)) used XenonRecomp, retired 2026-12-06; no game has been run from the p-code translator's output yet. Single functions are judged by CodeBreaker's own PowerPC interpreter | see [Xbox 360](../xbox360/README.md) |
+| Xbox 360 | XEX, STFS, discs, GoD, FATX | C for single functions; a whole game as a C++ project that keeps the original's behaviour and is not meant to be read (it is built on the runtime that comes with CodeBreaker) | The big title sweep (2026-11-18, [results](../xbox360/games.md#how-titles-run)) used XenonRecomp, retired 2026-12-06. Minecraft and Up ran headless on the p-code translator (2026-11-28); no title has run since its output changed (2026-12-05 and 12-06), and in 4.0.0 building a converted game does not work as far as the code reads. Single functions are judged by CodeBreaker's own PowerPC interpreter | see [Xbox 360](../xbox360/README.md) |
 
 ## Bytecode: Java and .NET
 
 | Platform | Reads | Source written | Checked on | Main limits |
 |---|---|---|---|---|
 | Java | source folder, jar | Java from a jar by CodeBreaker's C++ port of Fernflower; C++03, C++17, C, C#, Go, Rust and more ([Languages](../design/languages.md)) | run beside the JVM; Minecraft Alpha | see [Java](java.md) |
-| .NET | CIL assemblies; XNA games (Xbox 360 Indie and Arcade, PC): STFS, folders, XNB content, XACT banks | C# by CodeBreaker's C++ port of ILSpy 11 (same output as ilspycmd 11); `xna port` makes a MonoGame project | ILSpy's 112 test programs and large framework assemblies; 2 XNA games | no per-function judge for XNA: the port builds and runs |
+| .NET | CIL assemblies; XNA games (Xbox 360 Indie and Arcade, PC): STFS, folders, XNB content, XACT banks | C# by CodeBreaker's C++ port of ILSpy 11 (same output as ilspycmd 11, [one known difference](tested-software.md#net-since-2026-11-27)); `xna port` makes a MonoGame project | ILSpy's 112 test programs and large framework assemblies; 2 XNA games | no per-function judge for XNA: the port builds and runs |
 
 ## Z80 machines and the Game Boy
 

@@ -26,6 +26,7 @@ struct Options {
     int connect_timeout_ms = 30000;   // name resolution, connect and send, each
     int receive_timeout_ms = 60000;   // waiting for the next part of the response
     int max_redirects = 10;
+    std::string range;                // "0-1023": only these bytes of the body (a server that does not do that sends all of it)
 };
 
 // A request that did not give a body: status is the HTTP status (0 when no response came at all: the connection, the

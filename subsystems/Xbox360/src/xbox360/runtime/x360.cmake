@@ -1,6 +1,6 @@
 # CodeBreaker's Xbox 360 runtime: builds a recompiled title into a Windows program.
 #
-#   include(<CodeBreaker>/src/xbox360/runtime/x360.cmake)
+#   include(<CodeBreaker>/subsystems/Xbox360/src/xbox360/runtime/x360.cmake)
 #   x360_title(<target> <recompiled library dir> <module_info.cpp>)
 #
 # X360_CODEBREAKER (CodeBreaker's folder: SIMDe, the XEX reader and the console's export names are read from it) is the
@@ -22,17 +22,17 @@ set(X360_CONTRACT 3)
 set(X360_ROOT "${CMAKE_CURRENT_LIST_DIR}")
 set(X360_RUNTIME "${X360_ROOT}")
 if (NOT X360_CODEBREAKER)
-    get_filename_component(X360_CODEBREAKER "${X360_ROOT}/../../.." ABSOLUTE)
+    get_filename_component(X360_CODEBREAKER "${X360_ROOT}/../../../../.." ABSOLUTE)
 endif()
 if (NOT X360_BUILD_ROOT)
     set(X360_BUILD_ROOT "${X360_CODEBREAKER}/build/x360-runtime")
 endif()
 set(X360_PPC_SHARED "${X360_RUNTIME}/ppc_shared")
-if (NOT X360_CODEBREAKER OR NOT EXISTS "${X360_CODEBREAKER}/src/third_party/simde")
+if (NOT X360_CODEBREAKER OR NOT EXISTS "${X360_CODEBREAKER}/thirdparty/Bundled/simde")
     message(FATAL_ERROR "X360_CODEBREAKER must name CodeBreaker's folder (it is \"${X360_CODEBREAKER}\").")
 endif()
 # SIMDe, the headers ppc_context.h (ppc_shared) is written on
-set(X360_SIMDE "${X360_CODEBREAKER}/src/third_party/simde")
+set(X360_SIMDE "${X360_CODEBREAKER}/thirdparty/Bundled/simde")
 # CPU level of the build: haswell (x86-64-v3) by default; x86-64-v2 for older CPUs.
 set(X360_MARCH "haswell" CACHE STRING "-march of the build (haswell or x86-64-v2)")
 
@@ -104,9 +104,9 @@ namespace kernel
 ")
 
     # The runtime itself is built once for every title with the same register settings, compiler and -march
-    # (runtime_lib/CMakeLists.txt) and the same CodeBreaker, in X360_BUILD_ROOT/runtime-<key>: a title's build only checks it is up to date.
+    # (runtime_lib/CMakeLists.txt) and the same CodeBreaker and runtime folder, in X360_BUILD_ROOT/runtime-<key>: a title's build only checks it is up to date.
     file(READ "${settings_dir}/x360_ppc_settings.h" settings_text)
-    string(SHA1 runtime_key "${settings_text}|${CMAKE_CXX_COMPILER}|${X360_MARCH}|${CMAKE_BUILD_TYPE}|${X360_CODEBREAKER}")
+    string(SHA1 runtime_key "${settings_text}|${CMAKE_CXX_COMPILER}|${X360_MARCH}|${CMAKE_BUILD_TYPE}|${X360_CODEBREAKER}|${X360_ROOT}")
     string(SUBSTRING "${runtime_key}" 0 12 runtime_key)
     set(runtime_dir "${X360_BUILD_ROOT}/runtime-${runtime_key}")
     if (NOT EXISTS "${runtime_dir}/CMakeCache.txt")
@@ -129,7 +129,7 @@ namespace kernel
     add_executable(${target} "${stubs}" "${linked}")
     add_dependencies(${target} ${target}_runtime)
     target_include_directories(${target} PRIVATE "${X360_RUNTIME}/src" "${X360_PPC_SHARED}" "${settings_dir}"
-        "${X360_CODEBREAKER}/src" "${X360_SIMDE}")
+        "${X360_SIMDE}")
     # the whole library: objects nothing names directly (static registrations) must still be linked
     target_link_options(${target} PRIVATE "/WHOLEARCHIVE:${runtime_lib}")
     target_link_libraries(${target} PRIVATE ${target}_title ${module_libraries} "${runtime_lib}" winmm xinput bcrypt d3d12 dxgi d3dcompiler ole32 ws2_32)
@@ -178,7 +178,7 @@ namespace kernel
     set_target_properties(${target}_module PROPERTIES OUTPUT_NAME "${target}.title")
     add_dependencies(${target}_module ${target}_runtime)
     target_include_directories(${target}_module PRIVATE "${X360_RUNTIME}/src" "${X360_PPC_SHARED}" "${settings_dir}"
-        "${X360_CODEBREAKER}/src" "${X360_SIMDE}")
+        "${X360_SIMDE}")
     target_link_options(${target}_module PRIVATE "/WHOLEARCHIVE:${runtime_lib}" /DEBUG)
     target_link_libraries(${target}_module PRIVATE ${target}_title ${module_libraries} "${runtime_lib}" winmm xinput bcrypt d3d12 dxgi d3dcompiler ole32 ws2_32)
     target_compile_options(${target}_module PRIVATE -fno-strict-aliasing -march=${X360_MARCH} /fp:strict /Z7)

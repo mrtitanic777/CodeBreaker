@@ -1,5 +1,5 @@
 // A recompiled title's code as a library of a native program in Native Dashboard's process (TU0's Windows build,
-// Minecraft/Xbox360-Edition/TU0-Snapshot docs/online.md): the program calls guest functions of the title (the console's
+// the port's own notes, not in this repository): the program calls guest functions of the title (the console's
 // QNet, XRNM and XHV as the title linked them) and gives the guest code host functions to call back (its interfaces'
 // callbacks). StartTitleLibrary (main.cpp) brings up the console without the title's own thread; one guest thread here
 // (16 MiB host stack, as every guest thread) runs the title's C runtime start-up (the routines its entry calls before

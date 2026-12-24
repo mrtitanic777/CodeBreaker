@@ -978,7 +978,7 @@ GUEST_IMPORT(XamContentGetDeviceState)
 // 0x40000 hides cloud storage (here never shown); 0x8000 asks for memory-unit kinds (not handled: stops). The
 // current device is not removed (the dash's Storage transfer rejects the same device itself). The XDK: with exactly
 // one device and no XCONTENTFLAG_FORCE_SHOW_UI, it is chosen without UI.
-// When it would show, the selector UI (native/x360/system/xui ShowDeviceSelector, XAM's own scene) lets the player pick;
+// When it would show, the selector UI (system/xui ShowDeviceSelector, XAM's own scene) lets the player pick;
 // CB_DEVICE_SELECTOR=<device ID> (tests) picks without it.
 GUEST_IMPORT(XamShowDeviceSelectorUI)
 {

@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <string>
 
-// XStorage on our Xbox LIVE (Shared/docs/network_protocol.md "Storage"): files at XStorage server paths. The XStorage
+// XStorage on our Xbox LIVE (the server's protocol document, not in this repository, "Storage"): files at XStorage server paths. The XStorage
 // functions are the title's own code (xonline.lib); what reaches XAM, as 17559 handles it:
 //
 // XStorageBuildServerPath / ...ByXuid: XMsgInProcessCall(0xFC, 0x58035, args) (XAM 0x818EE968), args = { user index (0xFE:

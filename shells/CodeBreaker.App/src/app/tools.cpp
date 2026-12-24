@@ -36,6 +36,7 @@ const std::vector<LeftOut> kLeftOut = {
     {"drivers", "it lists the kernel's format drivers, for the command line"},
     {"namespace", "it shows the kernel's objects, for the command line"},
     {"version", "it prints the program's version, for the command line"},
+    {"update", "Check for updates in the command palette does it, with its own box"},
     {"mcp", "it is a server that talks to an assistant over its standard input and output, which a form cannot be on the other end of"},
     {"nasm", "it is the assembler for scripts and tests, with NASM's own command line"},
     {"x360-sdk-import", "it reads the user's own Xbox 360 SDK folder once and writes only to the state folder; there is no file to drop (the command line has it)"},

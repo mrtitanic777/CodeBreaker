@@ -2,7 +2,7 @@ exit: 2
 --- stdout
 --- files
 --- stderr (not compared)
-usage: codebreaker xbox [xex|edit|crypto|config|match] ...
+usage: codebreaker xbox [xex|edit|crypto|config|image|sdk-import|nand|match] ...
 
 Xbox 360 tools: edit and re-sign a program, crypto, recompiler setup
 

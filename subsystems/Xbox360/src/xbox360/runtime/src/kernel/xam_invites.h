@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <optional>
 
-// Game invites on our Xbox LIVE (Shared/docs/network_protocol.md "Invites and joining"): what the title sees of an invite
+// Game invites on our Xbox LIVE (the server's protocol document, not in this repository, "Invites and joining"): what the title sees of an invite
 // the player accepted in the Guide (XN_LIVE_INVITE_ACCEPTED, XInviteGetAcceptedInfo), and the game session this console
 // hosts that friends may be invited to (the Guide's Invite to Game).
 namespace kernel::invites

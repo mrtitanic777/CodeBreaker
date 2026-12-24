@@ -74,7 +74,7 @@ namespace live
             std::array<uint8_t, 16> onlineKey{}; // SetOnlineKey (console_proof)
         };
 
-        // ---- TLS (Windows Schannel; docs/network_protocol.md "Encryption") ----
+        // ---- TLS (Windows Schannel; the server's protocol document, not in this repository, "Encryption") ----
         // One session at a time (one connection). Encrypt / Decrypt calls are serialised by `mutex` (never held while
         // blocking on the socket); the send side is also under State::sendMutex, the receive side is the read thread's.
         struct TlsSession

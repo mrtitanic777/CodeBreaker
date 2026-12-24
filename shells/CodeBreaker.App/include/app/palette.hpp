@@ -1,5 +1,5 @@
 // app/palette.hpp -- the command palette (Ctrl+K): what it lists for what has been typed. Three sections, in this order: Tools (every tool of tools::all()),
-// Recent (the conversions kept in Recent) and Go to (the pages of the window and Settings: Advanced). Typing filters them and ranks what is left; the
+// Recent (the conversions kept in Recent) and Go to (the pages of the window, Settings: Advanced, Check for updates). Typing filters them and ranks what is left; the
 // arrow keys move through the result; Enter runs the one chosen. This is only the model (no window, no operating-system API: tested on every system,
 // palette_test.cpp); where the rows sit is window_palette.hpp, the events and the drawing are window_win.cpp and window_render_win.cpp.
 //
@@ -19,7 +19,7 @@ namespace cb::app::palette {
 
 enum class Kind { Tool, Recent, GoTo };
 // What a Go to item opens.
-enum class Place { Convert, Tools, Settings, SettingsAdvanced };
+enum class Place { Convert, Tools, Settings, SettingsAdvanced, Update };
 
 struct Item {
     Kind kind = Kind::Tool;
@@ -53,7 +53,7 @@ struct Result {
 };
 
 // The most each section shows.
-inline constexpr std::size_t kMaxTools = 5, kMaxRecent = 3, kMaxPlaces = 4;
+inline constexpr std::size_t kMaxTools = 5, kMaxRecent = 3, kMaxPlaces = 5;
 
 // How well `text` matches the words of `query`: 0 not at all (some word is missing), else higher is better (whole text starts with it > a word starts with
 // it > inside a word). Case is ignored. An empty query matches everything with 1.

@@ -101,7 +101,7 @@ cli::Command command(const Environment& environment) {
         cli::Option{.name = "verbose", .help = "print each result as it comes in"},
         cli::Option{.name = "list", .help = "list the programs of the corpus and stop"},
         cli::Option{.name = "freeze", .help = "make the selected programs again from their source: the front end's L2 and the original's output"},
-        cli::Option{.name = "corpus", .help = "another corpus folder (default src/translate/testdata/conform)", .arg = cli::Arg::Value, .value_name = "DIR"}};
+        cli::Option{.name = "corpus", .help = "another corpus folder (default subsystems/Language/tests/testdata/conform)", .arg = cli::Arg::Value, .value_name = "DIR"}};
     conform.handler = [environment](const cli::Args& args) { return cfc_conform(args, environment); };
     cli::Command translate;
     translate.name = "translate";

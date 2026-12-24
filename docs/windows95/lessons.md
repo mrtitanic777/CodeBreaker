@@ -2,290 +2,151 @@
 
 # Lessons from the Windows 95 rebuild
 
-What went wrong while rebuilding Windows 95's 16-bit modules from source, what the tool does about each problem now, and what is
-still left for a person to notice. Read it before you rebuild another module: each entry cost days the first time.
-
-## At a glance
-
-| Topic | The lesson | Where |
-|---|---|---|
-| Unsafe C | Some compiled functions cannot be shipped as C and are kept as instructions, with a recorded reason | [What makes a function unsafe in C](#what-makes-a-function-unsafe-in-c) |
-| Moved code | When a function moves, every reference to its old offset must be symbolic | [Moving code](#moving-code) |
-| Bad checks | A check that passes broken code is worse than none: measure the judge | [Checks that lied](#checks-that-lied) |
-| VM-only bugs | Static reading missed them; the CPU's own exception trace found them | [Finding a bug that only the VM shows](#finding-a-bug-that-only-the-vm-shows) |
-| Biggest open item | Setup's seven programs are all assembly, and SETUPX has 14 functions bisected with the cause unknown | [Status](#status) |
+What went wrong while rebuilding Windows 95's 16-bit modules from source, what the tool does about each problem, and what a person
+still has to notice. Read it before rebuilding another module. Where the project stands is on [the Windows 95 page](README.md).
 
 **Jump to:** [Status words](#status-words) · [Unsafe in C](#what-makes-a-function-unsafe-in-c) ·
 [Calling contracts](#calling-contracts-and-results) · [Moving code](#moving-code) · [Fitting the layout](#fitting-the-originals-layout) ·
 [Checks that lied](#checks-that-lied) · [VM bugs](#finding-a-bug-that-only-the-vm-shows) · [How to work](#how-to-work)
 
-The work started in 2026-10 (the 15 modules of Setup's MINI.CAB reached Setup's License page on 2026-10-14 to 2026-10-17) and
-continued through the 2026-11-14 audit and the conversion work after it. For where the project stands, see
-[the Windows 95 page](README.md).
-
 ## Status words
 
-Each entry is marked with one of these:
-
-- **Automatic:** the build handles it with no one looking.
+- **Automatic:** the build handles it.
 - **Detected:** the build notices and reports it.
-- **Manual:** found only by someone booting and digging. Each "still manual" entry is a backlog item for the tool.
+- **Manual:** found only by booting and digging. Each is a backlog item for the tool.
 
-Words used below:
-
-- **Gate:** the build's check that runs a function's C beside the original's instructions and compares what they do.
-- **Fix-up:** a loader record that patches a selector or offset into the code when Windows loads the module.
-- **Kept function:** a function whose C compiled but whose original instructions are shipped instead.
+Also: the **gate** is the build's check that runs a function's C beside the original's instructions and compares; a **fix-up** is a
+loader record that patches a selector or offset into the code at load; a **kept function** is one whose original instructions are
+shipped instead of its C.
 
 ## What makes a function unsafe in C
 
-A function whose origin is hand-written assembly stays assembly (the project's rule). Beyond that, these shapes make a *compiled*
-function unsafe to ship as C. The build (`decide_forced` in `subsystems/Build/src/module_build16.cpp`) keeps such a function as its
-instructions, and records the reason in the module's `module.l2.json`.
+Hand-written assembly stays assembly. Beyond that, these shapes make a *compiled* function unsafe to ship as C. The build
+(`decide_forced` in `subsystems/Build/src/module_build16.cpp`) keeps such a function as its instructions and records the reason in
+`module.l2.json`.
 
-| Shape | Why C cannot do it | Where it is handled |
+| Shape | Why C cannot do it | Where |
 |---|---|---|
-| Fault-range table: three words (start, end, resume) naming instructions inside a function | the instructions must sit where the table says; KERNEL's `IsBadStringPtr` chain is one | `subsystems/Decompiler/src/origin.cpp` (calls it assembly) |
+| Fault-range table: three words (start, end, resume) naming instructions inside a function | the instructions must sit where the table says (KERNEL's `IsBadStringPtr` chain) | `subsystems/Decompiler/src/origin.cpp` |
 | "DS keeper": `push ds`, call, `pop ds` without loading DS; the callee may change DS | C cannot promise to keep DS | `subsystems/Build/src/module_scan.cpp` |
-| Hand-popped arguments, call-and-return stubs, argument-inserting thunks | the stack layout is not a C function's | `subsystems/Decompiler/src/origin.cpp`, `subsystems/Decompiler/src/describe_ne_facts.cpp` |
-| Reads ES as entered; passes the caller's CS | no C expression for either | `subsystems/Build/src/module_build16.cpp` (`module_scan.cpp` for an ES result a callee leaves) |
-| Leaves a result in a register the callers read (AX, DX, ES, flags) that the C does not set | the C returns something else | `subsystems/Build/src/module_build16.cpp` |
-| Reads a variable nothing sets (a register live in at entry) | the C reads an undefined value | `subsystems/Build/src/module_build16.cpp` |
-| Its address is in a near-pointer table of the data segment | the table holds the old offset | `subsystems/Build/src/module_build16.cpp` |
-| Its segment is 32-bit (GDI's flat-thunk segments 36 and 38) | thunk-compiler assembly is correct as assembly | `subsystems/Symbols/src/flat_thunk.cpp` |
-| No room: the segment is fixed-size or self-loading and the C is bigger than the original's code | the segment must keep the original's size | `decide_resident` in `module_build16.cpp` |
-| The gate says its C differs from the original's | see [Checks that lied](#checks-that-lied) | `subsystems/Build/src/module_gate.cpp` |
-| A whole-module run showed it wrong although the gate passed it | found by bisecting a boot | `config/build/kept_as_asm.txt` |
+| Hand-popped arguments, call-and-return stubs, argument-inserting thunks | not a C stack layout | `origin.cpp`, `subsystems/Decompiler/src/describe_ne_facts.cpp` |
+| Reads ES as entered; passes the caller's CS | no C expression for either | `module_build16.cpp`, `module_scan.cpp` |
+| Leaves a result the callers read in AX, DX, ES or flags that the C does not set | the C returns something else | `module_build16.cpp` |
+| Reads a variable nothing sets (a register live in at entry) | the C reads an undefined value | `module_build16.cpp` |
+| Its address is in a near-pointer table of the data segment | the table holds the old offset | `module_build16.cpp` |
+| Its segment is 32-bit (GDI's flat-thunk segments 36 and 38) | thunk-compiler assembly | `subsystems/Symbols/src/flat_thunk.cpp` |
+| No room: a fixed-size or self-loading segment and C bigger than the original code | the segment must keep its size | `decide_resident` in `module_build16.cpp` |
+| The gate says its C differs | see [Checks that lied](#checks-that-lied) | `subsystems/Build/src/module_gate.cpp` |
+| A whole-module run showed it wrong although the gate passed it | found by bisecting a boot | `config/build/kept_as_asm.txt` (empty on 2026-12-24) |
 
-Two shapes turned out not to be what they looked like.
+Two shapes were not what they looked like:
 
-**A `push` popped back before the return is a save, not an argument.** WIN87EM's `WEP` was described as taking a register argument,
-so the callee-pops count was wrong. `register_arguments` in `subsystems/Decompiler/src/describe_ne_facts.cpp` now ignores it.
+- **A `push` popped back before the return is a save, not an argument.** WIN87EM's `WEP` was described as taking a register argument,
+  so the callee-pops count was wrong (`register_arguments` in `describe_ne_facts.cpp`). The reverse also happens: DS, SI or DI pushed
+  at the start and never popped is an argument of the first call.
+- **"Reads a variable nothing sets" is often not a live-in register.** In GDI and USER it was mostly the second word (DX) of a
+  callee's DX:AX result, or a path where the original left AX as it came in.
+  - Callers' reads of DX make a callee's result four bytes (`results()`; `CB_CALLER_RESULTS=0` turns it off).
+  - A result left unspecified is written `return 0;` where no caller can read it (`unspecified_entry_result`).
+  - The same for GDI's shared-body entries: `CB_DX_SHARED`, `CB_DX_UNSPECIFIED` (on by default; `=0` turns each off).
 
-**"Reads a variable nothing sets" is often not a live-in register.** In GDI and USER most cases were one of two things: the second
-word (DX) of a callee's DX:AX result, or a path where the original left AX as it came in.
-
-- Callers' reads of DX now make a callee's result four bytes (`results()` in `describe_ne_facts.cpp`; `CB_CALLER_RESULTS=0` turns it
-  off).
-- A result left unspecified is written as `return 0;` where no caller can read it (`unspecified_entry_result` in
-  `module_build16.cpp`).
-- The same decision for GDI's shared-body entries is `CB_DX_SHARED` and `CB_DX_UNSPECIFIED` (on by default; `=0` turns each off).
-
-The DS rule above was a blanket at first. A caller of a callee that leaves DS changed is fine as C when it loads its own data
-segment before the call. `leaves_ds` and `loads_own_ds_before` in `module_scan.cpp` say so, tested; `CB_NO_DS_OWN=1` turns the
-excuse off. Two callers still broke the boot as C (see [window procedures](#moving-code)).
+The DS rule was first a blanket. A caller of a function that leaves DS changed is fine as C when it loads its own data segment before
+the call (`leaves_ds`, `loads_own_ds_before` in `module_scan.cpp`; `CB_NO_DS_OWN=1` turns the excuse off).
 
 ## Calling contracts and results
 
-Each entry is a symptom, its real cause, and how it is handled now.
-
-**Crash "Invalid DPMI return" at boot**
-
-- Cause: OpenWatcom's default convention passes arguments in registers; an unnamed `typedef int code();` did so for every indirect
-  call.
-- Automatic: every emitted prototype names `__cdecl` or `__stdcall` (`subsystems/Decompiler/src/c_text_win16.cpp`).
-- Still wanted: a lint that refuses C text with an unnamed convention.
-
-**Caller's stack off after a call**
-
-- Cause: the bytes a callee removes were guessed from the C.
-- Automatic: `describe_ne_facts.cpp` reads `retf N`, hand-popped arguments, thunks (`forwards`) and the callers' consensus
-  (`callers_say`).
-- Also: `subsystems/Verify/src/gate16/contract16.cpp` compares the caller's cleanup with the original's.
-
-**Results cut to 16 bits**
-
-- Cause: a DX:AX result where DX comes from a segment register before AX.
-- Automatic: `segment_in_dx` in `describe_ne_facts.cpp` locks result sizes from the instructions.
-
-**Arguments shifted in far calls**
-
-- Cause: callers decompiled before the callee was found.
-- Automatic: callers are decompiled again when new functions appear.
-
-**Wrong far reads**
-
-- Cause: `*MK_FP(seg, p+2)` typed by a near cast.
-- Automatic: typed by the pointer's element type (`far_addresses` in `subsystems/Language.L2/src/backends/c/`).
-
-**Stack records (WNDCLASS, BITMAP, PAINTSTRUCT) split or half filled**
-
-- Cause: a structure passed by address looked like separate locals; the decompiler core cut aliases off at level 0; `mov [bp-x], ss`
-  stores were dropped.
-- Automatic: `buffer_fields` and `stack_segment_stores` (`subsystems/Language.L2/src/backends/c/passes2.cpp`).
-- Also: the alias fix in `subsystems/Decompiler/src/decompile/engine/core/cpp/varmap.cc`.
-
-**Registers clobbered across calls**
-
-- Cause: Watcom used FS and GS as scratch.
-- Automatic: `-zfp -zgp` (`subsystems/Build/src/functions.cpp`).
-
-**`__loadds` took effect too late**
-
-- Cause: the DS load came after the frame setup.
-- Automatic.
-
-**"Call to Undefined Dynalink" in KRNL386**
-
-- Cause: a self-loading module (its MZ part covers the whole file) got extra `CODE<n>X` segments.
-- Automatic: none for self-loaders.
-- Also: the linker options `STUBVERBATIM` and `SELECTORFIXUPS` (`subsystems/Build/src/build/x86link/link/formats.h`) keep the stub and chain the
-  selector fix-ups.
-
-**Calls of Windows functions with arguments in the wrong order**
-
-- Cause: Windows functions are Pascal (first argument pushed first); the decompiler lists words as they lie on the stack.
-- Automatic where every call of the module fits the SDK prototype: `subsystems/Decompiler/src/calls16.cpp`.
+| Symptom | Cause | Now |
+|---|---|---|
+| "Invalid DPMI return" at boot | OpenWatcom passes arguments in registers by default; an unnamed `typedef int code();` did so for every indirect call | Automatic: every prototype names `__cdecl` or `__stdcall` (`subsystems/Decompiler/src/c_text_win16.cpp`). Still wanted: a lint |
+| Caller's stack off after a call | the bytes a callee removes were guessed from the C | Automatic: `describe_ne_facts.cpp` reads `retf N`, hand-popped arguments, thunks (`forwards`) and the callers' consensus (`callers_say`); `subsystems/Verify/src/gate16/contract16.cpp` compares the cleanup |
+| Results cut to 16 bits | a DX:AX result where DX comes from a segment register before AX | Automatic: `segment_in_dx` |
+| Arguments shifted in far calls | callers decompiled before the callee was found | Automatic: callers are decompiled again |
+| Wrong far reads | `*MK_FP(seg, p+2)` typed by a near cast | Automatic: typed by the pointer's element type |
+| Stack records (WNDCLASS, BITMAP, PAINTSTRUCT) split or half filled | a structure passed by address looked like separate locals; aliases were cut off; `mov [bp-x], ss` stores were dropped | Automatic: `buffer_fields`, `stack_segment_stores` (`subsystems/Language.L2/src/backends/c/passes.cpp`), and the alias fix in the decompiler core's `varmap.cc` |
+| Registers clobbered across calls | Watcom used FS and GS as scratch | Automatic: `-zfp -zgp` (`subsystems/Build/src/functions.cpp`) |
+| `__loadds` took effect too late | DS was loaded after the frame setup | Automatic |
+| "Call to Undefined Dynalink" in KRNL386 | a self-loading module (its MZ part covers the whole file) got extra segments, which are never loaded | Automatic: its C goes into the original's segments; `STUBVERBATIM` and `SELECTORFIXUPS` keep the stub and chain the selector fix-ups |
+| Windows calls with arguments in the wrong order | Windows functions are Pascal (first argument pushed first); the decompiler lists words as they lie on the stack | Automatic where every call of the module fits the SDK prototype (`subsystems/Decompiler/src/calls16.cpp`) |
 
 ## Moving code
 
-A function rebuilt from C goes after its segment's assembly frame. Its old place becomes `int 3` filler, and anything that still
-reaches the old place runs the filler into the next function. These were the last USER failures, and none was the C.
+A function rebuilt from C may not fit its old place. It then goes elsewhere in the segment and the old place is `int 3` filler, so
+anything still reaching the old place runs the filler into the next function. These were the last USER failures, and none was the C.
+A function keeps its own place when it fits; neighbouring places are joined only where the segment would pass 64 KB without it
+(`CB_JOIN_HOLES` names segments to join anyway).
 
 > [!IMPORTANT]
 > When a function moves, every reference to its old offset must be symbolic.
 
-**Raw near calls into a moved function**
+| Symptom | Cause | Now |
+|---|---|---|
+| Raw near calls into a moved function | `E8`/`E9` bytes in code kept raw (reached only through a table) | Automatic: `raw_calls_into_holes` (`subsystems/Build/src/asm16.cpp`) |
+| One window procedure in C kills Windows (`pop ds` takes garbage inside `CreateWindowEx`) | it was registered as a far pointer built in code (`mov [bp-18h], 1587h` plus a selector fix-up); only the selector moved | Automatic: `far_pointer_offsets` writes `offset SYMBOL` |
+| Setup quits cleanly once three functions are C | a raw `call far 12:085E` (offset a number, selector a fix-up) | Automatic: `raw_far_pointers` |
+| A helper renumbers segments | the runtime's long division was linked before the original's second data segment | Automatic: link order keeps the original's segment numbers, additions last |
+| Far calls land in filler | a second entry point merged into the function before it | Automatic: `raw_far_entries` makes it a label or keeps the container as assembly |
+| Functions that fail only together | far C that did not fit was put in a new segment, which renumbers every selector loaded after it | Automatic: a function stays in its own segment; a new one starts only past 64 KB |
+| USER's BEAR306 and `sub_25_0429` window procedures break the boot as C though the gate passes them | a WNDCLASS built on the stack stores `lpfnWndProc` as two plain words; only the selector was symbolic | Automatic: `name_function_offsets_beside_selectors`, `name_function_pointer_stores` (`subsystems/Build/src/module_check.cpp`; `CB_FN_PTR_STORES=0` turns it off) |
+| A moved function's offset kept as a number in a data segment | a near-pointer table | Automatic where found (2026-12-23): the word names its function, or the function starts there, or a jump to it does. Otherwise manual |
 
-- Cause: `E8`/`E9` bytes in code kept raw (reached only through a table).
-- Automatic: `raw_calls_into_holes` in `subsystems/Build/src/asm16.cpp`.
-
-**One window procedure in C kills Windows (`pop ds` takes garbage inside `CreateWindowEx`)**
-
-- Cause: the procedure was registered as a far pointer built in code: `mov [bp-18h], 1587h` plus a selector fix-up. Only the
-  selector moved.
-- Automatic: `far_pointer_offsets` writes the number as `offset SYMBOL`.
-
-**Setup quits cleanly after three functions are C**
-
-- Cause: a raw `call far 12:085E` (offset a number, selector a fix-up) ran filler into the next function.
-- Automatic: `raw_far_pointers` (offset before the selector, or `push seg / push off`).
-
-**A helper renumbers segments**
-
-- Cause: the runtime's long division was linked before the original's second data segment (44 became 46).
-- Automatic: link order keeps the original's segment numbers, additions last (`module_build16.cpp`).
-
-**Far calls land in `int 3` filler**
-
-- Cause: a second entry point merged into the function before it; once that is C, the entry is gone.
-- Automatic: `raw_far_entries` makes the entry a label or keeps the container as assembly.
-
-**Pairs that fail only together**
-
-- Cause: far C that did not fit its slot was put in a new segment; a segment the original lacks renumbers every selector loaded
-  after it.
-- Automatic: a function stays in its own segment and a new one starts only past 64 KB.
-- Left: the C runtime's helpers still make one extra segment at the end.
-
-**BEAR306 and `sub_25_0429` (USER window procedures) break the boot as C, though the gate passes them**
-
-- Cause: seven functions in C build a WNDCLASS on the stack and store `lpfnWndProc` as two plain words. The offset kept the
-  original's number; the selector was symbolic.
-- Automatic since 2026-11-18: `name_function_offsets_beside_selectors` and `name_function_pointer_stores` in
-  `subsystems/Build/src/module_check.cpp` (`CB_FN_PTR_STORES=0` turns it off).
-
-**(Latent) a moved function's offset stored in a data segment with no fix-up beside it**
-
-- Cause: a near pointer table.
-- Manual: scan data segments for words equal to moved offsets that code references and report them.
-
-Still wanted: after linking, look for any word in the image equal to a moved function's old offset that sits beside a selector
-fix-up or is used as a call target, and fail the build if one is left.
+Still wanted: after linking, fail the build if a word equal to a moved function's old offset sits beside a selector fix-up or is used
+as a call target.
 
 ## Fitting the original's layout
 
-KERNEL, GDI and USER's segment 1 must keep the original's size. This is the largest class of kept functions (104 of the 306 kept in
-the 15 boot modules on 2026-11-23). What helped:
+KERNEL, GDI and USER's segment 1 must keep the original's size. This was the largest class of kept functions (104 of 306 on
+2026-11-23).
 
-- **OpenWatcom writes a Windows prologue** (14 bytes) for a far function; the original had none. A function that finds no room and
-  whose original has no Windows far prologue is compiled again with `-zW` (`refit_without_prologue`, `windows_far_prologue` in
-  `module_build16.cpp`).
-- **A stub that takes parameters still got a frame.** The compiler built a BP frame for any routine with stack parameters, whatever
-  the flags (measured with every `-o` switch and calling convention). The compiler is ours, so it was fixed there.
-- **The fix:** `NeedBPProlog` in `subsystems/Build/src/build/x86cc/codegen/x86/shared/x86proc.cpp` now asks for BP only when an instruction names a
-  stack parameter, so the 6-byte stub `mov ax,1 / retf 2` fits its 6-byte place.
-- **A pad byte that was not needed.** Objects compiled `-os` have byte-aligned code, but the packer put one pad byte before an
-  object at an odd offset. `pack_holes` (`subsystems/Build/src/module_pack.cpp`) takes `word_aligned`, and the 16-bit build passes false.
-- **A budget, not a rule:** USER's segment 1 grown by about 1.5 KB still ran Setup, a larger growth did not. Whether to allow growth
+- **OpenWatcom writes a 14-byte Windows prologue** for a far function. A function that finds no room, and whose original had no
+  Windows far prologue, is compiled again with `-zW` (`refit_without_prologue`, `windows_far_prologue` in `module_build16.cpp`).
+- **A stub that takes parameters got a BP frame** whatever the flags (measured with every `-o` switch and convention). Fixed in our
+  compiler: `NeedBPProlog` (`subsystems/Build/src/build/x86cc/codegen/x86/shared/x86proc.cpp`) asks for BP only when an instruction
+  names a stack parameter, so `mov ax,1 / retf 2` fits its 6 bytes.
+- **An unneeded pad byte:** `-os` code is byte aligned, but the packer padded an object at an odd offset. `pack_holes`
+  (`subsystems/Build/src/module_pack.cpp`) takes `word_aligned`; the 16-bit build passes false.
+- **A budget, not a rule:** USER's segment 1 grown by about 1.5 KB still ran Setup; a larger growth did not. Whether to allow growth
   is open (the install gate, not `all15`, would have to decide).
 
 ## Checks that lied
 
-Each entry is a symptom, its real cause, and how it is handled now.
-
-**Hours of hunt results void**
-
-- Cause: the VM verdict "screen is 640x480 graphical" counted Windows' error boxes as passes.
-- Automatic: the verdict passes only on the License page's grey pixels, with early exit on DOS or an error box
-  (`subsystems/Verify/src/gate16/setup16.cpp`).
-- Still manual: it reads pixels, not Setup's state.
-
-**"Gated 0" while the gate crashed**
-
-- Cause: worker processes crashed; "not run" was cached as "same".
-- Automatic: worker errors are captured and shown; "not run" is never cached.
-
-**Stale gate verdicts**
-
-- Cause: the cache key held the function's C but not the descriptions of the callees the checker fakes calls with.
-- Automatic: keys include the callee descriptions and the gate's modes (`subsystems/Build/src/module_gate.cpp`).
-- Rule: audit every cache's inputs whenever its producer changes.
-
-**The regression passed a build that faults**
-
-- Cause: the harness pressed Enter during Setup's DOS phase, which hid the fault; its "Welcome" check took a white error box for
-  the Welcome dialog.
-- Automatic: no keys before Welcome, and an error box before Welcome is `FAIL(error box before Welcome)` (`setup16.cpp`).
-
-**"USER alone passes" while USER is broken**
-
-- Cause: the original KERNEL's fault handler skips a faulting instruction, so USER's fault was silently recovered; with our KERNEL
-  too it was not.
-- Detected only by a verdict by the CPU: any ring 3 #GP, #DE or #UD outside KERNEL's own handlers in a QEMU `-d int` trace. Not
-  built in as a command yet.
-
-**A "fix" blamed for a regression it did not cause**
-
-- Cause: compared against the wrong baseline.
-- Manual: run old, new and control in the same harness.
-
-**The gate passes functions that break Windows**
-
-- Cause: the gate runs one function with its callees faked; it cannot see far pointers, init-time state or callee side effects.
-- Detected only in the VM. Wanted: a gate that dumps the running VM and replays functions in it.
+| Symptom | Cause | Now |
+|---|---|---|
+| Hours of hunt results void | the VM verdict "screen is 640x480 graphical" counted Windows' error boxes as passes | Automatic: pass only on the License page's grey pixels, early exit on DOS or an error box (`subsystems/Verify/src/gate16/setup16.cpp`). It still reads pixels, not Setup's state |
+| "Gated 0" while the gate crashed | worker processes crashed and "not run" was cached as "same" | Automatic: worker errors are shown; "not run" is never cached |
+| Stale gate verdicts | the cache key held the function's C but not the descriptions of the callees the checker fakes | Automatic: keys include them and the gate's modes. Rule: audit a cache's inputs whenever its producer changes |
+| The regression passed a build that faults | the harness pressed Enter in Setup's DOS phase, hiding the fault, and took a white error box for the Welcome dialog | Automatic: no keys before Welcome; an error box before it is `FAIL(error box before Welcome)` |
+| "USER alone passes" while USER is broken | the original KERNEL's fault handler skips a faulting instruction; with our KERNEL it does not | Manual: judge by the CPU (any ring 3 #GP, #DE or #UD outside KERNEL's handlers in a QEMU `-d int` trace). No command does this |
+| A "fix" blamed for a regression it did not cause | compared against the wrong baseline | Manual: run old, new and control in the same harness |
+| The gate passes functions that break Windows | it runs one function with callees faked; it cannot see far pointers, init-time state or callee side effects | Detected only in the VM. Wanted: a gate that dumps the running VM and replays functions in it |
 
 ### What the gate cannot see
 
-Three ideas were tried to make it see more, and none explained the two window-procedure failures (the cause was the stored offset
-above):
+Three ideas for making it see more did not explain the two window-procedure failures (the cause was the stored offset above):
 
-- **A model of Windows calls that fill a structure** (13 calls: `BeginPaint`, `GetClientRect`, `GetMessage` and others), in
-  `config/knowledge/models/win16.json` (`fill`), on with `CB_FILL=1`. It moved no verdict.
-- **A sequence-aware gate** that runs a script of messages through the same function and data segment (`CB_SEQ=1`,
-  `judge_sequences` in `subsystems/Verify/src/gate16/isolated16.cpp`). It passed both functions, so state kept in the data segment between
-  messages was not the cause.
-- **Its `chain` mode** blames a caller for its callees' C and is a lead, not a gate. Neither the fill model nor the sequence gate is on by default.
-- **Reading a window procedure's C against the original by hand** found nothing, because the C was right.
+- **A model of Windows calls that fill a structure** (`BeginPaint`, `GetClientRect` and others; `fill` in
+  `config/knowledge/models/win16.json`, on with `CB_FILL=1`). Moved no verdict.
+- **A sequence gate** that runs a script of messages through one function and data segment (`judge_sequences` in
+  `subsystems/Verify/src/gate16/isolated16.cpp`, `CB_SEQ`). It passed both functions, so state kept between messages was not the cause.
+  Its `chain` mode, which also runs the module's other functions, is a lead, not a gate. Neither is on by default.
+- **Reading the procedure's C against the original** found nothing, because the C was right.
 
-Before relaxing the gate for a class of false alarms (it blocks `DISABLE` and `POWEREVENTPROC` of the mouse drivers by answering a
-call through a data-segment pointer with `INQUIRE`), prove it keeps its teeth with `codebreaker teeth <module>`.
+Before relaxing the gate for a class of false alarms, prove it keeps its teeth with `codebreaker teeth <module>`.
 
 ## Finding a bug that only the VM shows
 
-Static reading did not find the moved-offset bugs: the functions blamed were correct. What did:
+Static reading did not find the moved-offset bugs. What did:
 
-1. **`qemu -d int`** on the failing run. Look for CPU exceptions at ring 3: `v=0d` (general protection: the faulting CS:IP and
-   selector), `v=00` (divide), and **runs of `v=03`**, which is the filler of a moved function being executed.
-2. **Name the code.** The CS base and limit in the log give the module segment (by length, then by its bytes in a memory dump).
-   USER's selectors in the Setup VM are `81Fh + 8 * segment`.
-3. **Break in the live VM** through QEMU's gdb stub. Find the segment in the LDT by its bytes (mask the fix-up sites), set
-   breakpoints, log each call's arguments and AX/DX, and diff ours against the original. Attach **from power-on**: USER loads its
-   bitmaps and icons at start, before anything shows.
-4. **Catch the fault**: a breakpoint on the faulting instruction with a condition (BX = 0 at a `div bx`), then walk the BP frames
-   (far frames keep the return CS at `[bp+4]`) to the caller.
-5. **Bisect by message** for a window procedure: keep the original assembly under another name and let the C answer only a chosen
-   set of messages. About five boots find the case among 28.
+1. **`qemu -d int`** on the failing run. Look for ring 3 exceptions: `v=0d` (general protection: faulting CS:IP and selector), `v=00`
+   (divide), and **runs of `v=03`**, the filler of a moved function being executed.
+2. **Name the code.** The CS base and limit in the log give the module segment (by length, then by its bytes in a memory dump). In the
+   Setup VM, USER's selectors are `81Fh + 8 * segment`.
+3. **Break in the live VM** through QEMU's gdb stub. Find the segment in the LDT by its bytes (mask fix-up sites), set breakpoints,
+   log each call's arguments and AX/DX, and diff ours against the original. Attach **from power-on**: USER loads its bitmaps and icons
+   before anything shows.
+4. **Catch the fault:** a conditional breakpoint on the faulting instruction (BX = 0 at a `div bx`), then walk the BP frames (far
+   frames keep the return CS at `[bp+4]`).
+5. **Bisect by message** for a window procedure: keep the original under another name and let the C answer only chosen messages. About
+   five boots find the case among 28.
 
 Pitfalls:
 
@@ -293,83 +154,45 @@ Pitfalls:
 - An LDT copy read early is stale for selectors made later.
 - An error box can look like "Setup's graphical screen".
 - The VM runs without paging (CR0 = 11h), so linear equals physical.
-- Bisecting with subsets of forced-assembly functions (`CB_ASM_ONLY`) is not reliable, because forcing a subset moves other
-  functions.
+- Bisecting with subsets of forced-assembly functions (`CB_ASM_ONLY`) is unreliable, because forcing a subset moves other functions.
 
 > [!WARNING]
 > A probe that writes to an I/O port does not work: the guest cannot execute `out` at ring 3, so the probe itself stops Setup. Log
 > through memory instead (a ring buffer in a block the probe allocates, saved with the monitor's `pmemsave`), or use the gdb stub.
 
-These are scratch scripts that never became commands. They belong in `subsystems/Verify` as `watch`, `catch` and `trace`, beside the
-snapshot gate. They do not exist yet.
+These steps were done with scratch scripts. No command does them yet.
 
 ## Bugs the boot gate cannot see
 
-Reaching Setup's License page never calls most of a module's code, and `build --check-source` compares the source form with the
-build, not with the original. Four bugs of the readable-source work were found only by reading the output against the original:
+Reaching the License page never calls most of a module's code, and `build --check-source` compares the source form with the build,
+not with the original. Bugs found only by reading the output against the original:
 
 - **A field read as a byte.** The C back end read `*MK_FP(seg, &x->f)` as bytes where the original reads a word, so LZSeek past 255
   bytes was wrong (`far_target` in `subsystems/Language.L2/src/backends/c/passes.cpp`).
-- **A store through a near cast.** In the medium model a near cast stores through DS, not the far pointer's segment. A cast of a
-  four-byte number, of far pointer arithmetic or of a field's address is now written `__far` (`far_concat_casts` in
-  `passes2.cpp`).
-- **Two words paired as one far pointer when they were not** (`subsystems/Decompiler/src/farptr16.cpp`). Three USER functions' C differed from
-  the original because of it. Words are now paired only at a far pointer of the SDK prototype.
-- **`MK_FP(0, n)` is folded by Watcom to the near pointer `n`**, which it makes far with DS. `MAKEINTRESOURCE` arguments came out
-  as `DS:n`. The gate caught four USER functions this way; such calls keep their form (`subsystems/Decompiler/src/calls16.cpp`,
-  `subsystems/Decompiler/src/globals16.cpp`).
+- **A store through a near cast.** In the medium model it stores through DS, not the far pointer's segment. A cast of a four-byte
+  number, of far pointer arithmetic or of a field's address is written `__far` (`far_concat_casts`).
+- **Two words paired as one far pointer when they were not** (`subsystems/Decompiler/src/farptr16.cpp`). Words are paired only at a
+  far pointer of the SDK prototype.
+- **`MK_FP(0, n)` is folded by Watcom to the near pointer `n`**, which it makes far with DS, so `MAKEINTRESOURCE` arguments came out
+  as `DS:n`. Such calls keep their form (`calls16.cpp`, `globals16.cpp`).
 
-The same lesson in general: when a pass changes how code is *written* without changing a byte, prove the image is unchanged. When it
-changes code, run the gate and `regress all15`, and read the diff against the original for functions the boot never reaches.
+When a pass changes how code is *written* without changing a byte, prove the image is unchanged. When it changes code, run the gate
+and `regress all15`, and read the diff against the original for functions the boot never reaches.
 
 ## How to work
 
-Each entry is a problem and the rule it led to.
-
-**A boot test leaked 650 MB per run; about 230 runs filled the drive**
-
-- Every harness deletes its per-run images when it ends.
-- `regress` refuses to start under 30 GB free (`shells/CodeBreaker.App/src/app/regress.cpp`); `tools\Scripts\src\disk_guard.cmd` guards the build scripts.
-
-**A change to shared machinery broke modules that had passed**
-
-- After any change to describe, origin, the C text, the decompiler, the build or a cache, rebuild and run **all** MINI.CAB modules
-  through `regress all15`, and say what was not re-verified.
-
-**Cold rebuilds of USER cost minutes per step**
-
-- Every expensive step is cached on its real inputs (`kernel/Core.Base/include/base/cache.hpp`).
-
-**Hunts ran stale code while sources were edited**
-
-- Stop a hunt before a shared change.
-
-**Six VMs at once strained the PC**
-
+- **Delete per-run disk images.** A boot test once leaked 650 MB a run and filled the drive. `regress` refuses to start under 30 GB
+  free (`shells/CodeBreaker.App/src/app/regress.cpp`); `tools\Scripts\src\disk_guard.cmd` guards the build scripts.
+- **A change to shared machinery breaks modules that had passed.** After any change to describe, origin, the C text, the decompiler,
+  the build or a cache, run **all** MINI.CAB modules through `regress all15`, and say what was not re-verified.
+- **A fix for one function's reason must not widen a class silently.** Prove each rule with `regress all15 --runs 2`, then
+  `regress install`. A rule that moves a verdict for a third function sends that function back to assembly.
+- **Cache every expensive step on its real inputs** (`kernel/Core.Base/include/base/cache.hpp`): cold rebuilds of USER cost minutes
+  per step.
+- **Stop a hunt before a shared change**, or it runs stale code.
 - `regress` runs at most 3 machines (`--vms`, default 1) and stops only the machines it started.
+- **Run one `regress` at a time.** The decompile slots (lock files, `kernel/Core.Base/src/budget.cpp`) are shared by the whole
+  machine, so an install can wait behind other decompiles. Retry; do not kill it.
 
-**Two sessions collided on one build folder**
-
-- Run one `regress` at a time; use a private copy of the exe.
-- The decompile slots (four lock files, `kernel/Core.Base/src/budget.cpp`) are shared by the whole machine, so an install can wait behind
-  other decompiles. Retry; do not kill it.
-
-**A regex named `_LOCAL` in two places; the 16-bit one shadowed the 32-bit one**
-
-- Use unique names. The 32-bit lane was not re-verified after that fix.
-
-**A fix for one function's reason must not widen a class silently**
-
-- Prove each rule with `regress all15 --runs 2`, then `regress install --runs 1`.
-- A rule that moves a verdict for a third function sends that function back to assembly.
-
-## Status
-
-- The classes above are handled in the build, except the entries marked manual or "still wanted".
-- The 2026-11-23 build records still keep 306 compiled functions of the 15 boot modules as instructions
-  ([the Windows 95 page](README.md#why-306-functions-are-still-instructions)).
-- Setup's seven programs are built as all assembly because every C version crashes. SETUPX alone has 14 functions bisected to
-  assembly (`config/build/kept_as_asm.txt`) with the cause unknown.
-
-The full record, as of 3.0.0: [WIN16_LESSONS.md](https://github.com/mrtitanic777/CodeBreaker/blob/v3.0.0/docs/WIN16_LESSONS.md),
+The full record as of 3.0.0: [WIN16_LESSONS.md](https://github.com/mrtitanic777/CodeBreaker/blob/v3.0.0/docs/WIN16_LESSONS.md),
 [WIN95_COMPLETION.md](https://github.com/mrtitanic777/CodeBreaker/blob/v3.0.0/docs/WIN95_COMPLETION.md).

@@ -7,7 +7,7 @@
 #include <vector>
 
 // Title servers (XLSP) on our Xbox LIVE: what the title's XTitleServerCreateEnumerator and XNetServerToInAddr
-// calls come to (XboxLIVEServer docs/cpp_design.md "Title servers (XLSP)"). The title side is the XDK's own code (xonline.lib, xnet); what reaches XAM, as 17559
+// calls come to (the server's design document, not in this repository, "Title servers (XLSP)"). The title side is the XDK's own code (xonline.lib, xnet); what reaches XAM, as 17559
 // handles it (read from xam.xex; tests/ports/xon_schema.py describe '#239'):
 //
 // XTitleServerCreateEnumerator(info, count, &bytes, &handle) (xonline.lib lsp.obj): the info string is at most 199

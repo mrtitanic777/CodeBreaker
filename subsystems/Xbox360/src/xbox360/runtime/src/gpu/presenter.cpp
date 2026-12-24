@@ -475,7 +475,7 @@ float4 PixelMain(Interpolants i) : SV_Target
                         uint32_t(device_->GetDeviceRemovedReason()));
                 g_firstPresent.Set();
                 // A process that started this one covers the screen until its boot animation is ready
-                // (native/x360/system/transition).
+                // (system/transition).
                 if (texture)
                     transition::FramePresented();
                 // The fade is done once a black frame is on the screen (the second Present after it returns).

@@ -58,6 +58,7 @@ LRESULT WwApp::handle(UINT msg, WPARAM wp, LPARAM lp) {
         case kWmBoardProgress: on_board_progress(); return 0;
         case kWmBoardDone: on_board_done(); return 0;
         case kWmBoardLeaders: on_leaders_done(); return 0;
+        case kWmUpdate: on_update_news(); return 0;
         case kWmToast: on_toast(wp); return 0;
         case kWmTray:
             if (notifier_) notifier_->on_tray(lp);
@@ -304,6 +305,7 @@ std::optional<LRESULT> WwApp::on_timer(WPARAM wp) {
     }
     if (wp == kWwMinuteTimer) {   // "2 minutes ago" moves on
         if (model_.page == Page::Convert && model_.view == View::Idle && !model_.recent.empty()) refresh_recent();
+        update_tick();
         return 0;
     }
     return std::nullopt;

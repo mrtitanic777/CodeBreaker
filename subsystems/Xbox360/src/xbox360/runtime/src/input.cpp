@@ -374,7 +374,7 @@ namespace input
             g.xinputConnected[user] = g.hostConnected[user];
             if (!g.hostConnected[user])
             {
-                // A PlayStation controller (native/x360/system/pads) for a player without an XInput
+                // A PlayStation controller (system/pads) for a player without an XInput
                 // controller: the n-th such player gets the n-th one.
                 uint32_t n = 0;
                 for (uint32_t u = 0; u < user; u++)
@@ -554,7 +554,7 @@ namespace input
         }
         mirror::Start(g.scripted); // CB_INPUT_MIRROR_TO / CB_INPUT_MIRROR_FROM (input_mirror.h)
         if (!g.scripted)
-            pads::Start(); // PlayStation controllers (native/x360/system/pads)
+            pads::Start(); // PlayStation controllers (system/pads)
         if (const char* s = std::getenv("CB_MOUSE_SENSITIVITY"); s && *s)
             g.mouseSensitivity = std::strtof(s, nullptr);
     }

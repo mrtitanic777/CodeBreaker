@@ -198,6 +198,9 @@ rcfg::Title driver_title(const stdfs::path& basic, const pi::Image& image) {
     } else {   // (a file laid out by sections: each where it loads)
         std::uint64_t end = image.base();
         for (const pi::Section& s : image.sections()) end = std::max<std::uint64_t>(end, std::uint64_t{s.va} + s.size);
+        // (an .xex's basefile is as long as the image is in memory: its last page goes on past the last section, and the runtime holds
+        // the module it loads against this size)
+        if (formats::xex::probe(basic)) end = std::max<std::uint64_t>(end, std::uint64_t{image.base()} + image.file().size());
         title.memory.assign(static_cast<std::size_t>(end - image.base()), 0);
         for (const pi::Section& s : image.sections()) {
             const ByteView bytes = image.bytes_at(s.va, s.size);
@@ -481,11 +484,12 @@ void recompile_config(const stdfs::path& toml, const Environment& environment, x
 }  // namespace
 
 int xenon_recompile(std::span<const std::string> args, const Environment& environment) {
-    xenon::Xenon tool(xenon_config(environment.config));
-    if (args.size() != 1) {
+    const bool help = args.size() == 1 && (args[0] == "--help" || args[0] == "-h");
+    if (args.size() != 1 || help) {
         out("usage: codebreaker xenon-recompile <config.toml>\n");
-        return kExitUsage;
+        return help ? kExitOk : kExitUsage;
     }
+    xenon::Xenon tool(xenon_config(environment.config));
     try {
         recompile_config(fs::from_text(args[0]), environment, tool);
     } catch (const UsageError& e) {

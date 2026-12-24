@@ -35,10 +35,11 @@ std::string pl_titles(const std::vector<Item>& items, const Result& r) {
 
 CB_TEST("app.palette.items_are_the_tools_the_recent_conversions_still_there_and_the_places", [] {
     const auto items = make_items(pl_tools(), pl_recent());
-    CB_CHECK_EQ(items.size(), 4u + 1u + 4u);   // (the missing folder is not listed)
+    CB_CHECK_EQ(items.size(), 4u + 1u + 5u);   // (the missing folder is not listed)
     CB_CHECK(items[0].kind == Kind::Tool && items[0].index == 0 && items[0].note == "Inspect");
     CB_CHECK(items[4].kind == Kind::Recent && items[4].title == "lz32.dll" && items[4].index == 0);
     CB_CHECK(items[8].kind == Kind::GoTo && items[8].title == "Settings: Advanced" && items[8].hint == "Ctrl+,");
+    CB_CHECK(items[9].kind == Kind::GoTo && items[9].title == "Check for updates");
 });
 
 CB_TEST("app.palette.scores_rank_a_prefix_over_a_word_start_over_the_middle_of_a_word", [] {
@@ -86,7 +87,7 @@ CB_TEST("app.palette.every_section_is_capped", [] {
     }
     CB_CHECK_EQ(tools, static_cast<int>(kMaxTools));
     CB_CHECK_EQ(recents, static_cast<int>(kMaxRecent));
-    CB_CHECK_EQ(r.picks.size(), kMaxTools + kMaxRecent + 4u);   // an empty query: the first of each, and all four places
+    CB_CHECK_EQ(r.picks.size(), kMaxTools + kMaxRecent + 5u);   // an empty query: the first of each, and all five places
 });
 
 CB_TEST("app.palette.ties_keep_the_order_of_the_list", [] {

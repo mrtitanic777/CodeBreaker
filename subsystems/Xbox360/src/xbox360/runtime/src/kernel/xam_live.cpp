@@ -1,4 +1,4 @@
-// The ports' own Xbox LIVE (native/x360/system/live, protocol docs/x360/network_protocol.md): owner's plan
+// The ports' own Xbox LIVE (system/live, protocol: the server's document, not in this repository): owner's plan
 // (2026-10-15): a profile that signs in connects to the server (console_settings.ini live_server, default
 // 127.0.0.1:36074) and is online there with the title it is in. Without a server everything stays as on a console
 // without network.

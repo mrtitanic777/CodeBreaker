@@ -1,6 +1,6 @@
 #pragma once
 
-// The client of the ports' own Xbox LIVE replacement (Shared/docs/network_protocol.md): one TCP connection per running
+// The client of the ports' own Xbox LIVE replacement (the server's protocol document, not in this repository): one TCP connection per running
 // port, kept by a background thread that reconnects when the server comes back. Users are not signed in again after a
 // reconnect by themselves (SignIn / Reconnect). The XAM side of a runtime reads the cached state (friends, messages,
 // party) without blocking and is told about changes through the event handler; requests that need the server's
@@ -202,7 +202,7 @@ namespace live
         // server binds an account to the key that first signs it in and refuses other PCs without one
         // (XboxLIVEServer src/ports/access_keys.h). Empty: none sent.
         std::string key;
-        // Encryption (docs/network_protocol.md "Encryption"): the connection is TLS (Windows Schannel) when the
+        // Encryption (the server's protocol document, not in this repository, "Encryption"): the connection is TLS (Windows Schannel) when the
         // server speaks it. The server's certificate is checked by pinning, not by a certificate authority:
         // - pinnedFingerprint (the SHA-256 of the server's certificate, hex, ':' / spaces ignored) set: the server must
         //   present that certificate (any address of this config);
@@ -312,7 +312,7 @@ namespace live
     // The profile's online key (XAMACCOUNTINFO +0x68, 16 bytes), set before SignIn: our server's console accounts
     // need a proof made with it at every sign-in (protocol "One account": console_proof). All zero: none sent.
     void SetOnlineKey(uint32_t user, const std::array<uint8_t, 16>& key);
-    // console_proof (XboxLIVEServer docs/cpp_design.md "One account"): lower-case hex of
+    // console_proof (the server's design document, not in this repository, "One account"): lower-case hex of
     // HMAC-SHA256(HMAC-SHA256(onlineKey, "XLS-LINK-v1 key"), "XLS-LINK-v1 signin" 0x00 nonce XUID-as-16-upper-hex).
     std::string ConsoleProof(const std::array<uint8_t, 16>& onlineKey, const std::array<uint8_t, 16>& nonce, uint64_t xuid);
     // Whether `user` is kept offline (see SignIn), and whether SignIn / Reconnect is signing them in now.

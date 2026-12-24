@@ -6,6 +6,7 @@
 #include "xex.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 
 // The test's stand-in for the runtime's log (log.cpp writes the program's log file and talks to the LIVE server): lines
@@ -16,6 +17,7 @@ namespace logging
     void Flush() { std::fflush(stderr); }
     void PauseIfOwnConsole() {}
     void ShowFatal(const std::string&) {}
+    [[noreturn]] void EndProcess(unsigned code) { std::exit(int(code)); }
 }
 
 int main(int argc, char** argv)

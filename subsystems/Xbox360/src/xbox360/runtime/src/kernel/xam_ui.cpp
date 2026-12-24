@@ -11,7 +11,7 @@
 // logged) a native dialog shows the same text and buttons in the game window instead; it can be answered with the
 // mouse or keyboard, and whichever answer comes first closes both.
 // The Xbox Guide's screens (Community, Profiles, sign-in pane ...) are the shared Guide library
-// (native/x360/system/guide); its system UI is a Dialog here (guide::host::OpenSystemUi), the rest of its host is
+// (system/guide); its system UI is a Dialog here (guide::host::OpenSystemUi), the rest of its host is
 // kernel/guide_host.cpp.
 
 #include "kernel/kernel.h"
@@ -401,7 +401,7 @@ namespace
         return true;
     }
 
-    // ---- The Xbox Guide (native/x360/system/guide): its system UI is a Dialog here ----
+    // ---- The Xbox Guide (system/guide): its system UI is a Dialog here ----
 
     // The Guide's system UI (guide/host.h): the open Dialog of kind "Xbox Guide" it got from OpenSystemUi.
     class GuideUi : public guide::SystemUi

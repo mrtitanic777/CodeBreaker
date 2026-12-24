@@ -1,49 +1,39 @@
+[Documentation](../README.md) / Development
+
 # What isn't in the repository
 
-The repository has CodeBreaker's source and the data it needs. It doesn't include the programs you study, the tools or private keys you
-supply, or your results. This page explains how to connect them and where results go.
-
-Most features work without these extras. If a command needs something that's missing, it usually tells you which setting to change.
+The repository has CodeBreaker's source and the data it needs, not the programs you study, the tools and private keys you supply, or your
+results. Most features work without these; a command that needs one usually says which setting to change.
 
 ## Connect your files and tools
 
-Use **Settings** in the app, or copy `settings.example.json` to `settings.json`. Git ignores `settings.json`. To see every setting and check
-whether its path exists, run:
+Use **Settings** in the app, or copy `settings.example.json` to `settings.json` (Git ignores it). See every setting and whether its path
+exists:
 
 ```powershell
 codebreaker settings
 ```
 
-CodeBreaker looks for each setting in this order:
+A setting is taken from the first of: the environment variable `CB_<NAME>` (such as `CB_OPENWATCOM`); `settings.json`; `codebreaker.json` in
+the work folder; a tool attached in the app; a tool found on the computer (a JDK, Visual Studio); the default. Relative paths in
+`settings.json` start from CodeBreaker's folder, those in `codebreaker.json` from the work folder.
 
-1. An environment variable named `CB_` plus the setting's name in capitals, such as `CB_OPENWATCOM`
-2. `settings.json`
-3. `codebreaker.json` in your work folder
-4. A tool you've attached in the app
-5. A tool found on your computer, such as a JDK or Visual Studio
-6. The default
+A **work folder** (the `work_folder` setting) holds everything for one program or product: originals, results and settings.
 
-Relative paths in `settings.json` start from CodeBreaker's folder. Those in a work folder's `codebreaker.json` start from that work folder.
-
-A **work folder** holds everything for one program or product you're studying: its original files, results and settings. Choose one with
-`work_folder`.
-
-## What you can add
-
-None of these come with CodeBreaker. Only use files you have the right to use.
+Only use files you have the right to use.
 
 ### Programs and reference files
 
-| What | Setting | Usual place |
-|---|---|---|
-| Original programs to study | `corpus`, `corpora` | Your work folder |
-| SDKs, driver kits and debug symbols from the program's time | `reference` | Your work folder |
-| Windows 95 Setup disc, boot disk and installed disk image | `win95_setup_iso`, `win95_boot`, `win95_installed_hd` | Your work folder |
-| Xbox 360 games, for the tests that read a real title | `xbox360_games` (or `CB_GAMES`) | Any folder |
+| What | Setting |
+|---|---|
+| Original programs | `corpus`, `corpora` (your work folder) |
+| SDKs, driver kits and debug symbols of the program's time | `reference` |
+| Windows 95 Setup disc, boot disk, installed disk image | `win95_setup_iso`, `win95_boot`, `win95_installed_hd` |
+| Xbox 360 games, for tests that read a real title | `xbox360_games` (or `CB_GAMES`) |
 
 ### Compilers and build tools
 
-The `toolchains` folder is not in Git. Put the tools there, or point each setting at them.
+`toolchains/` is not in Git. Put tools there, or point each setting elsewhere.
 
 | What | Setting | Usual place |
 |---|---|---|
@@ -51,99 +41,89 @@ The `toolchains` folder is not in Git. Put the tools there, or point each settin
 | Microsoft C 6.0a | `msc6` | `toolchains/microsoft/compilers/msc-6.0a` |
 | Visual C++ 1.52c | `msvc152` | `toolchains/microsoft/compilers/msvc-1.52c` |
 | Visual C++ 2.0 | `period_compiler` | `toolchains/microsoft/compilers/msvc-2.0/BIN` |
-| Microsoft C 2.03 and Microsoft's XENIX C compiler | `kits` (`msc203`, `xenix86`) and `xenix_c` | Any folder |
+| Microsoft C 2.03, XENIX C | `kits` (`msc203`, `xenix86`), `xenix_c` | Any folder |
 | Microsoft Macro Assembler | `masm` | `toolchains/masm` |
-| Visual Studio, MSBuild and CMake | `visual_studio`, `msbuild`, `cmake` | Found automatically |
+| Visual Studio, MSBuild, CMake | `visual_studio`, `msbuild`, `cmake` | Found automatically |
 | C++ compiler for checking translated code | `host_cxx` | Found automatically, or `g++` on `PATH` |
-| JDK 11 or newer (the unit tests use JDK 21) | `java` | Found automatically, including through `JAVA_HOME` |
+| JDK 11 or newer (the tests use 21) | `java` | Found automatically, including `JAVA_HOME` |
 | PowerPC compiler and libraries | `powerpc_tools`, `powerpc_lib` | Any folder |
-| PowerPC tools that support the Xbox 360's VMX128 instructions, for the recompiler's tests | `ppc_binutils` | `toolchains/powerpc-binutils` |
-| Windows 3.1 DLL kit | None | `toolchains/microsoft/libs/win31-kit` |
-| Visual C++ 4.0 libraries, for learning to recognise library code (`identify --learn`) | None: give the path in the command | `toolchains/microsoft/compilers/msvc-4.0/LIB` |
+| PowerPC binutils with VMX128, for the recompiler's tests | `ppc_binutils` | `toolchains/powerpc-binutils` |
+| Windows 3.1 DLL kit | none | `toolchains/microsoft/libs/win31-kit` |
+| Visual C++ 4.0 libraries, for `identify --learn` | none (give the path) | `toolchains/microsoft/compilers/msvc-4.0/LIB` |
 
-The language tests also look for compilers such as Free Pascal, Swift, Zig, Kotlin and Scala in `toolchains`. See
-[Languages](../design/languages.md).
-
-CodeBreaker's changes to OpenWatcom are on the `codebreaker` branch of
+The language tests also look in `toolchains` for compilers such as Free Pascal, Swift, Zig, Kotlin and Scala
+([Languages](../design/languages.md)). CodeBreaker's changes to OpenWatcom are on the `codebreaker` branch of
 [open-watcom-v2](https://github.com/mrtitanic777/open-watcom-v2).
 
 ### Xbox 360
 
-| What | Setting | Usual place |
-|---|---|---|
-| Runtime for building converted games (the folder with `x360.cmake`). Without it, CodeBreaker still converts games | `xbox360_runtime` | Any folder |
-| Your own private signing keys | `xbox360_keys` | `keys` in CodeBreaker's folder |
-| Xbox 360 SDK, for converted Java games | `xbox360_sdk` | Found automatically |
-| Extra programs for the `crypto` tools | `xbox360_crypto_bin` | Any folder |
+| What | Setting |
+|---|---|
+| A runtime for converted games other than CodeBreaker's own (the folder with `x360.cmake`) | `xbox360_runtime` |
+| Your private signing keys (default `keys/`) | `xbox360_keys` |
+| Xbox 360 SDK, for converted Java games | `xbox360_sdk` (found automatically) |
+| Extra programs for the `crypto` tools | `xbox360_crypto_bin` |
 
-You don't need a private key to open or convert XEX files. [Xbox 360 executables](../xbox360/xex.md) explains signing.
+No private key is needed to open or convert XEX files; [Xbox 360 formats](../xbox360/formats.md#xex) explains signing.
 
 > [!WARNING]
-> Keep private keys to yourself. Git ignores all `.key` files and everything in `keys` except its README.
+> Keep private keys to yourself. Git ignores everything in `keys` except its README.
 
 ### .NET and XNA
 
-CodeBreaker has its own .NET decompiler. These tools are optional, unless the feature you're using needs them:
+CodeBreaker has its own .NET decompiler. These tools are optional unless the feature needs them:
 
-| What | Setting | Where CodeBreaker looks |
+| What | Setting | Else found |
 |---|---|---|
-| ILSpy's `ilspycmd`, to use or compare instead of the built-in decompiler | `ilspycmd` | Found automatically |
+| ILSpy's `ilspycmd`, to use or compare | `ilspycmd` | automatically |
 | de4dot, for obfuscated programs | `de4dot` | `PATH`, or `../_tools/de4dot` |
-| MonoGame's effect compiler, for XNA ports | `mgfxc` | `PATH` |
-| ffmpeg, for converting game audio | `ffmpeg` | `PATH` |
-| MonoGame DesktopGL and the .NET 8 SDK, for building XNA ports | None | The .NET SDK and NuGet |
-| XNA Game Studio 4.0, for making stand-ins for XNA's online features | None | Windows' shared .NET libraries |
+| MonoGame's effect compiler | `mgfxc` | `PATH` |
+| ffmpeg, for game audio | `ffmpeg` | `PATH` |
+| MonoGame DesktopGL and the .NET 8 SDK, to build XNA ports | none | the .NET SDK and NuGet |
+| XNA Game Studio 4.0, for stand-ins for XNA's online features | none | Windows' shared .NET libraries |
 
 ### Your own fixes
 
-| What | Setting |
-|---|---|
-| Fixes added to converted Java games | `java_overlays` (no default) |
-| Fixes and shaders added to XNA ports | `xna_overlays` (default: `xna/overlays` in the state folder) |
+`java_overlays` (no default) adds fixes to converted Java games; `xna_overlays` (default `xna/overlays` in the state folder) adds fixes and
+shaders to XNA ports.
 
 ### Test files
 
-Private test files go in `test-inputs`, which Git ignores. Some tests also look beside CodeBreaker's folder for `Windows95` and other folders. A test skips
-itself when its files are missing. Every real program tested is listed in [Tested software](../guides/tested-software.md).
+Private test files go in `test-inputs/`, which Git ignores; some tests also look beside CodeBreaker's folder (for `Windows95` and others). A
+test skips itself when its files are missing. Every real program tested is listed in [Tested software](../guides/tested-software.md).
 
 ## Where results go
 
-`convert` puts its results beside the file you convert, in `<name>-codebreaker`. To put them somewhere else, use `--out` or the `converted`
-setting.
+`convert` puts results beside the input, in `<name>-codebreaker`; `--out` or the `converted` setting moves them.
 
-Some longer-running tools, including Xbox 360 recompilation and XNA ports, use **project folders**. These go in the folder set by
-`converted`, or `converted` in your work folder. If you haven't set either, they go in `work/converted`. Each project has the same layout:
+Longer-running tools (Xbox 360 recompilation, XNA ports) use **project folders**, in `converted`, else `converted` in the work folder, else
+`work/converted`:
 
 ```text
 <name>/
   README.txt     what the program is, what was done, and how to build the result
-  project.json   the same record for tools, including the program's SHA-1
-  original/      a copy of the original program
+  project.json   the same for tools, including the program's SHA-1
+  original/      a copy of the program
   src/           source code and build files
   assets/        extracted resources and data
   build/         programs built from the source
   reports/       reports, listings and logs
 ```
 
-CodeBreaker finds a project by its program's SHA-1, so using several of these tools on the same file adds to one folder.
+A project is found by its program's SHA-1, so several tools on one file fill one folder.
 
-The **state folder** holds recovered function records, caches and temporary builds. It's the folder in `state`, or `codebreaker` in your work folder.
-If you haven't set either, it's `work/state`.
+The **state folder** (function records, caches, temporary builds) is the `state` setting, else `codebreaker` in the work folder, else
+`work/state`.
 
 > [!WARNING]
-> Deleting the state folder resets CodeBreaker. You'll lose its saved analysis, including function names and results, not just its caches.
+> Deleting the state folder loses the saved analysis, including function names and results, not just caches.
 
-| Cache | Default limit | Setting |
-|---|---|---|
-| State caches | 2 GB | `cache_max_gb` |
-| Shared build cache | 6 GB | `build_cache_max_gb` |
-
-To see what's using space, and what could be removed, without deleting anything:
+State caches are capped at 2 GB (`cache_max_gb`) and the shared build cache at 6 GB (`build_cache_max_gb`).
 
 ```powershell
 codebreaker tidy-state --dry
 ```
 
-Without `--dry`, it removes old caches, files left by stopped runs, and compiler object files from projects that haven't been built for two
-weeks. It keeps your records, your own fixes and any programs you've built. Use `--keep-builds` to keep the object files too. Files it
-doesn't recognise are only removed if you add `--stray`, so check the list first.
+shows what is used and could be removed. Without `--dry` it removes old caches, files of stopped runs, and compiler object files of projects
+not built for two weeks; records, your fixes and built programs stay (`--keep-builds` also keeps object files). Files it doesn't recognise
+are removed only with `--stray`, so check the list first.

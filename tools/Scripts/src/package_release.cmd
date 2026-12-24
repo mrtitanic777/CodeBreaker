@@ -3,6 +3,7 @@ rem package_release.cmd VERSION -- the release package, build\release\CodeBreake
 rem
 rem     the committed source without its tests (git archive honours .gitattributes' export-ignore: every tests\
 rem     folder), plus what runs it:
+rem       CodeBreaker.exe    opens the window (app\Windows\window_starter_main.cpp)
 rem       bin\               codebreaker.exe, the DLLs it loads and the programs it starts (decompiler.exe, pcodecheck.exe)
 rem
 rem Build first (Build.cmd msvc Release codebreaker cb_lane_worker cb_observe_worker) and commit: the package is made from HEAD and the built program.
@@ -31,6 +32,8 @@ for %%F in (codebreaker.exe cb_lane_worker.exe cb_observe_worker.exe decompiler.
 rem decompiler.exe is made again, optimized by a profile of itself at work (about two minutes; its output is checked against the built one's)
 call "%HERE%speed\profiled_decompiler.cmd" || exit /b 1
 copy /y "%ROOT%\build\profiled\decompiler.exe" "%OUT%\bin\" >nul || exit /b 1
+rem what a person double-clicks: it opens the window and no console
+copy /y "%EXE%\cb_window_starter.exe" "%OUT%\CodeBreaker.exe" >nul || exit /b 1
 rem the DLLs' licence texts go beside them (Unicorn's GPL-2.0, Capstone's BSD and LLVM texts), and NOTICE
 copy /y "%ROOT%\thirdparty\Bundled\bin\*.txt" "%OUT%\bin\" >nul || exit /b 1
 copy /y "%ROOT%\NOTICE" "%OUT%\bin\NOTICE.txt" >nul || exit /b 1
@@ -54,5 +57,7 @@ if exist "%OUT%\build" rmdir /s /q "%OUT%\build"
 rem no private key may be in the package, and the keys folder holds only its README
 dir /a-d /b /s "%OUT%\*.key" >nul 2>&1 && (echo a .key file must not be in the package& exit /b 1)
 for /f "delims=" %%F in ('dir /a /b "%OUT%\keys"') do if /i not "%%F"=="README.txt" (echo keys\%%F must not be in the package& exit /b 1)
+rem what an update needs to know of this version: its files and their SHA-256 (the built program writes it, so that the packaged one leaves nothing behind)
+"%EXE%\codebreaker.exe" update --write-list "%OUT%" || exit /b 1
 "%TAR%" -a -cf "%REL%\%NAME%.zip" -C "%REL%" %NAME% || exit /b 1
 echo packaged %REL%\%NAME%.zip

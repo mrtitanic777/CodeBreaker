@@ -43,7 +43,7 @@
 
 // The runtime's heap hooks. A platform with a garbage collector (the PC's CbjGc.cpp, which replaces operator new) fills them in
 // when its heap starts; while they are null (the Xbox 360, the converter's syntax gate) the heap is plain operator new and
-// nothing collects. docs/design/java-runtime.md.
+// nothing collects. docs/guides/java.md.
 struct CbjHeapHooks {
 	void* (*allocAtomic)(std::size_t n);         // a block that holds no pointers: the collector never scans it
 	void (*collect)();                           // System.gc()

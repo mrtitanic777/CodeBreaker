@@ -8,7 +8,7 @@
 #include <optional>
 #include <vector>
 
-// A title's leaderboards on our Xbox LIVE (Shared/docs/network_protocol.md "Stats"): XUserReadStats,
+// A title's leaderboards on our Xbox LIVE (the server's protocol document, not in this repository, "Stats"): XUserReadStats,
 // XUserResetStatsView, XSessionWriteStats / XSessionFlushStats (cached per session and sent at the flush or at
 // XSessionEnd) and the stats enumerators (XUserCreateStatsEnumeratorByRank / ByXuid / ByRating, XamUserCreateStatsEnumerator:
 // kernel/xam_stats_enum.cpp). kernel/xam_msg.cpp dispatches the XGI messages here.

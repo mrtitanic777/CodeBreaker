@@ -420,7 +420,7 @@ stdfs::path choose_runtime(const std::optional<stdfs::path>& setting, const stdf
 
 std::optional<std::string> runtime_problem(const stdfs::path& runtime) {
     constexpr std::string_view kFix = "Set xbox360_runtime in CodeBreaker's settings to the folder with x360.cmake (or leave it unset for "
-                                      "CodeBreaker's own, src/xbox360/runtime), then run this command again.";
+                                      "CodeBreaker's own, subsystems/Xbox360/src/xbox360/runtime), then run this command again.";
     if (runtime.empty()) return std::format("The game was converted, but building it needs the Xbox 360 runtime, which is not set. {}", kFix);
     std::error_code ec;
     const stdfs::path cmake = runtime / "x360.cmake";

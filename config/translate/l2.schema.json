@@ -2,7 +2,7 @@
  "$schema": "https://json-schema.org/draft/2020-12/schema",
  "$id": "codebreaker/l2.schema.json",
  "title": "L2: the translator hub IR (docs/design/translator.md, docs/design/l2.md)",
- "description": "One typed tree for every source language and for decompiled binaries. ir.py implements it in Python; the Rust core implements the same schema (serde). A document is a Node, usually a Module or a Unit. A lane that lowers a bytecode or binary also states stk/fl/info on nodes, entities and variables in tables at the root (docs: docs/design/dotnet.md (section The ILAst in L2)).",
+ "description": "One typed tree for every source language and for decompiled binaries. subsystems/Language.L2 implements it (ir.hpp, l2.cpp). A document is a Node, usually a Module or a Unit. A lane that lowers a bytecode or binary also states stk/fl/info on nodes, entities and variables in tables at the root (docs: docs/design/dotnet.md (section The ILAst in L2)).",
  "$ref": "#/$defs/Node",
  "$defs": {
   "Prim": {

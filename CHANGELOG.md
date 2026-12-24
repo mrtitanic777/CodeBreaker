@@ -7,8 +7,26 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
-## 4.0.0 — 2026-12-23
+## 4.0.0 — 2026-12-24
 
+- **CodeBreaker tells you about new versions and can update itself** (2026-12-24): once a day the window asks GitHub for the newest release. When there is one, a
+  box says what is new in it, with Update now, Later and Skip this version. `codebreaker update` does the same on the command line. The download is checked
+  against the SHA-256 GitHub states, your settings, work and converted projects stay, and an update that fails is taken back. A switch in Settings turns
+  the daily question off. The first 4.0.0 download, replaced the same day, does not have it.
+- **No console opens with the window** (2026-12-24): `CodeBreaker.exe` at the top of each download opens the window and nothing else, and the compilers and tools
+  the window runs open none either. `bin\codebreaker.exe` is the program for a command prompt; opened from Explorer it shows no console from Windows 11 24H2 on.
+  On a USB stick the commands are `CodeBreaker.com`'s. The first 4.0.0 download, replaced the same day, flashed a console at each start.
+- **Converted Xbox 360 games build again** (2026-12-24): with the first 4.0.0 download, replaced the same day, `recompile-project --build` and `--check` stopped at CMake's configure step, because the
+  runtime's CMake files still looked for SIMDe and nlohmann JSON in the folders of before 4.0.0. The conversion itself was not affected. The shared build of
+  the runtime is also kept apart by the runtime's folder, so one left by an older version is not picked up. Pacific Rim converted, built and presented
+  2,400 frames in 60 seconds with it.
+- **An Xbox 360 program whose sections lie in the file as in memory starts** (2026-12-24): its size was written without the last page's padding, and the
+  runtime stopped with "does not match the recompiled".
+- **`recompile-project --check` exits 1 when the title stopped or presented no frame** (2026-12-24); it exited 0 whatever the run did.
+  `xenon-recompile --help` prints its help, and `xbox --help` names `image`, `sdk-import` and `nand` in its first line.
+- **The documentation was audited against the code and condensed** (2026-12-24): 51 written pages and 129,000 words became 36 pages and about 80,000, one page
+  a subject. The design, the engines and the architecture are one page; XEX, STFS, NAND and the cryptography are [one](docs/xbox360/formats.md); so are the
+  [disassembler](docs/design/disassembler.md)'s two. The notices of the OpenWatcom compilers and linker name the folders their source is in now.
 - **More of Windows 95's 16-bit code is C that matches** (2026-12-23): 1,667 of the 2,221 functions of 25 modules, was 1,435 with SHELL.DLL and TOOLHELP.DLL
   uncheckable (now 92 of 113 and 58 of 86). A module's data is checked with its pointers aimed at the rebuilt functions, `VERR` and `VERW` say which selector
   they test, a word of a long is used as a word, and `CallProc32W` removes the parameters it is told to. A data file that does not compile says so.
@@ -32,9 +50,9 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   GDI+, every page of it, and where Windows has no AES, DES, 3DES or RSA of its own CodeBreaker does them itself.
 - **Converting into a folder with a space in its path works** (2026-12-23), as does a file with one in its name. On a write-protected USB stick the
   results go into `CodeBreaker` in the user's own folder.
-- **CodeBreaker is rebuilt as layers**: a platform layer, a kernel, drivers, subsystems, an SDK and shells ([the design](docs/DESIGN.md)). The code
+- **CodeBreaker is rebuilt as layers**: a platform layer, a kernel, drivers, subsystems, an SDK and shells ([the design](docs/design/architecture.md)). The code
   moved; what the commands do did not change. The rebuild was made in a repository of its own, CodeBreakerV2, whose history is joined with this one's.
-  `src/<folder>` in the entries below is now a component (`docs/MIGRATION.md`). The end-to-end tests are in `tools/tests`
+  `src/<folder>` in the entries below is now a component (`docs/history.md`). The end-to-end tests are in `tools/tests`
   and the build is in `cmake`. A copy of the source without its tests, such as a release's, configures.
 - **One program** (2026-12-22): `CodeBreaker.exe` has every command, the window and the servers, and the commands over the kernel, which
   were a second program: `open`, `list`, `processors`, `drivers`, `namespace`, `version`, `extract FILE --file PATH OUT` and

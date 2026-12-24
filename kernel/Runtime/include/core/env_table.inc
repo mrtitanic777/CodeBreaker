@@ -299,6 +299,7 @@
 {"CB_PCODE_FILES", N, X, "p-code compare tests: how many programs to run (default 16)", "tests"},
 {"CB_PCODE_FUNCTIONS", N, X, "p-code compare tests: how many functions of each program (default 20)", "tests"},
 {"CB_PCODE_EMIT_DUMP", F, X, "Pcode emit tests: print the emitted C", "tests"},
+{"CB_UPDATE_FROM", T, D, "Updates: ask this address for the newest release instead of GitHub, and download from where its answer says"},
 {"CB_TLS_SITES", T, X, "TLS tests: download these https addresses with CodeBreaker's own TLS (opt-in; separated by spaces)", "tests"},
 {"CB_X86_COUNT_TAIL", F, X, "x86 tests: count each instruction Unicorn runs (slow)", "tests"},
 {"CB_X86_SAVE_DIR", P, X, "x86 tests: keep each scenario in this folder", "tests"},

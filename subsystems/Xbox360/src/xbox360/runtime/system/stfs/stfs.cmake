@@ -1,4 +1,4 @@
-# The STFS package library: reads, verifies and writes Xbox 360 CON / LIVE / PIRS packages (docs/stfs.md).
+# The STFS package library: reads, verifies and writes Xbox 360 CON / LIVE / PIRS packages (docs/xbox360/formats.md).
 #
 # Use from a runtime's CMakeLists.txt:
 #   include("<runtime>/system/stfs/stfs.cmake")

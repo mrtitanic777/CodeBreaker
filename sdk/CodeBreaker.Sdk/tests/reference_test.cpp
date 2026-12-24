@@ -1,5 +1,5 @@
 // sdk/reference_test.cpp -- what keeps the SDK honest: the reference is what the headers say (docs/sdk/reference), every function has a
-// sample or a test, no exported name of a release goes away (tools/sdk/abi_baseline.txt), and src/sdk includes only the engines'
+// sample or a test, no exported name of a release goes away (tools/Scripts/src/sdk/abi_baseline.txt), and src/sdk includes only the engines'
 // public faces.
 #include <algorithm>
 #include <filesystem>
@@ -48,7 +48,7 @@ CB_TEST("sdk.reference.is_current", [] {
         if (it->is_regular_file() && !pages.contains(cb::fs::to_text(stdfs::relative(it->path(), out)))) stale.push_back(cb::fs::to_text(it->path().filename()) + " (no longer made)");
     if (!stale.empty())
         ::cb::testing::record_failure(__FILE__, __LINE__,
-                                      "docs/sdk/reference is not what include/cb says (run tools\\sdk\\reference.cmd, or CB_SDK_REFERENCE_UPDATE=1): " + stale.front() +
+                                      "docs/sdk/reference is not what include/cb says (run tools\\Scripts\\src\\sdk\\reference.cmd, or CB_SDK_REFERENCE_UPDATE=1): " + stale.front() +
                                           (stale.size() > 1 ? " and " + std::to_string(stale.size() - 1) + " more" : ""));
 });
 
@@ -115,9 +115,9 @@ CB_TEST("sdk.abi.no_name_of_a_release_is_gone", [] {
     }
     CB_CHECK(names > 0);
     // every exported function is in the baseline too, so none goes unchecked: a function added to include/cb is listed under its
-    // SDK version in tools/sdk/abi_baseline.txt in the same change
+    // SDK version in tools/Scripts/src/sdk/abi_baseline.txt in the same change
     for (const std::string& name : now)
-        if (!baseline.contains(name)) ::cb::testing::record_failure(__FILE__, __LINE__, name + " is exported by include/cb but not in tools/sdk/abi_baseline.txt");
+        if (!baseline.contains(name)) ::cb::testing::record_failure(__FILE__, __LINE__, name + " is exported by include/cb but not in tools/Scripts/src/sdk/abi_baseline.txt");
 });
 
 CB_TEST("sdk.includes.only_public_faces", [] {

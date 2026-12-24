@@ -207,7 +207,7 @@ namespace
     }
     wchar_t directory[MAX_PATH];
     GetCurrentDirectoryW(MAX_PATH, directory);
-    // Seamless (native/x360/system/transition): black over the screen until the new dashboard shows its first frame.
+    // Seamless (system/transition): black over the screen until the new dashboard shows its first frame.
     transition::CoverScreen();
     uint32_t pid = 0, error = 0;
     const auto result = transition::Launch(self, directory, 0, std::chrono::seconds(30), &pid, &error,

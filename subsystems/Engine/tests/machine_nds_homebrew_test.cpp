@@ -54,9 +54,9 @@ void judge(std::string_view relative) {
     CB_CHECK_EQ(same, runs);
 }
 
-CB_TEST("engine.machine_nds.homebrew", [] {
-    for (const char* name : {"DinoDS.nds", "dldi_benchmark_blocksds.nds", "dldi_benchmark_dkA.nds"}) judge(name);
-});
+CB_TEST("engine.machine_nds.homebrew.dinods", [] { judge("DinoDS.nds"); });
+CB_TEST("engine.machine_nds.homebrew.dldi_benchmark_blocksds", [] { judge("dldi_benchmark_blocksds.nds"); });
+CB_TEST("engine.machine_nds.homebrew.dldi_benchmark_dka", [] { judge("dldi_benchmark_dkA.nds"); });
 
 }  // namespace
 }  // namespace cb::engine

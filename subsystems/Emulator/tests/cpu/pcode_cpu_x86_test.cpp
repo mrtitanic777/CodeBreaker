@@ -510,13 +510,20 @@ void report_stats(const char* lane) {
 
 // The lanes' homebrew on both engines: every program's functions in every state of the lane on Unicorn and on the emulator, and each function judged against copies with one of its first
 // bytes turned over, the verdicts compared. (An ELF is a plain file: a function's first bytes are where its segment puts them.)
-CB_TEST("emulate.pcode_cpu.the_playstation_4_lane_runs_homebrew_the_same_on_both_engines", [] { cb::testing::require_unicorn();
+namespace {
+void compare_ps4(unsigned part) {
+    cb::testing::require_unicorn();
     const VexLikeUnicorn vex;
     pc::x86_stats().clear();
     pc::x86_stats().count_tail = env::flag("CB_X86_COUNT_TAIL");   // (a hook on every instruction Unicorn runs: not for the timing)
-    emulate::pcode_compare::compare_homebrew("ps4", "ps4", ".elf", orbis_offset);
+    emulate::pcode_compare::compare_homebrew("ps4", "ps4", ".elf", orbis_offset, {}, part, 4);
     report_stats("ps4");
-});
+}
+}  // namespace
+CB_TEST("emulate.pcode_cpu.the_playstation_4_lane_runs_homebrew_the_same_on_both_engines_1", [] { compare_ps4(0); });
+CB_TEST("emulate.pcode_cpu.the_playstation_4_lane_runs_homebrew_the_same_on_both_engines_2", [] { compare_ps4(1); });
+CB_TEST("emulate.pcode_cpu.the_playstation_4_lane_runs_homebrew_the_same_on_both_engines_3", [] { compare_ps4(2); });
+CB_TEST("emulate.pcode_cpu.the_playstation_4_lane_runs_homebrew_the_same_on_both_engines_4", [] { compare_ps4(3); });
 
 CB_TEST("emulate.pcode_cpu.the_playstation_5_lane_runs_homebrew_the_same_on_both_engines", [] { cb::testing::require_unicorn();
     const VexLikeUnicorn vex;

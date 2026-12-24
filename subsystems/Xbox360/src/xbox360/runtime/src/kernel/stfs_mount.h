@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-// STFS package files (CON / LIVE / PIRS) as content packages (native/x360/system/stfs, docs/stfs.md). The runtime's
+// STFS package files (CON / LIVE / PIRS) as content packages (system/stfs, docs/xbox360/formats.md). The runtime's
 // file I/O works on host folders, so a package is mounted through its mirror: its files extracted once into
 // <data directory>/stfs_mirror/<id>/files (kept while the package file's size and time do not change). A writable
 // mount (CON packages only) is written back into the package file on XamContentFlush / XamContentClose, rehashed

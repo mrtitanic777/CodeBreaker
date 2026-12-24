@@ -314,7 +314,7 @@ std::unique_ptr<Process::Impl> launch(const ProcessSpec& spec, bool stdin_pipe, 
 
     DWORD flags = CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | (attrs != nullptr ? EXTENDED_STARTUPINFO_PRESENT : 0);
     if (spec.priority == Priority::BelowNormal) flags |= BELOW_NORMAL_PRIORITY_CLASS;
-    if (spec.out.mode != Capture::Inherit) flags |= CREATE_NO_WINDOW;
+    if (spec.out.mode != Capture::Inherit || GetConsoleCP() == 0) flags |= CREATE_NO_WINDOW;   // (without a console here, the child would open one of its own)
 
     if (detached) flags |= CREATE_NEW_PROCESS_GROUP;
     else impl->job = make_job(spec);

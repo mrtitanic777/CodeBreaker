@@ -2,7 +2,7 @@ exit: 0
 --- stdout
 usage: codebreaker regress [options] <tier>
 
-Logan's milestone regression: the all-15 Setup boot, the Setup chain, the full install, the slow cases
+the milestone regression: the all-15 Setup boot, the Setup chain, the full install, the slow cases
 
 all15 rebuilds the 15 modules of Setup's MINI.CAB from source, puts them on Setup's CD and boots Windows 95 Setup in QEMU to the License page (PASS in every run). setup adds Setup's own seven 16-bit programs: SETUP.EXE, W95INF16.DLL and SUEXPAND.DLL from C (gated), the other four as all assembly (--c builds more of them from C). install builds both sets and installs Windows 95 on them in QEMU to the desktop (the copy, the restart, FIX95CPU's disk, Windows finishing its setup; ten minutes or more a run on WHPX, an hour on TCG; the last screen of each stage is kept under <state>/phase3/shots). slow runs the commands of the cases file. At most 3 machines at once; only the machines this run started are stopped; the run's copies are deleted; nothing starts with under 30 GB free. Exit 0 on PASS, 1 on FAIL or a run that could not start.
 

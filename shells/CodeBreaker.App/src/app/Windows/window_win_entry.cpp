@@ -7,10 +7,10 @@ namespace cb::app::window {
 namespace native {
 
 // A copy of this program that has no console, running the window.
-bool ww_start_detached_copy(const std::string& file, const std::string& board) {
+bool ww_start_detached_copy(const std::string& file, const std::string& board, bool updated) {
     wchar_t exe[MAX_PATH * 2] = {};
     GetModuleFileNameW(nullptr, exe, static_cast<DWORD>(std::size(exe)));
-    std::wstring command = L"\"" + std::wstring(exe) + L"\" app --in-process" + (board.empty() ? std::wstring() : L" --board \"" + widen(board) + L"\"") + (file.empty() ? std::wstring() : L" \"" + widen(file) + L"\"");
+    std::wstring command = L"\"" + std::wstring(exe) + L"\" app --in-process" + (updated ? L" --updated" : L"") + (board.empty() ? std::wstring() : L" --board \"" + widen(board) + L"\"") + (file.empty() ? std::wstring() : L" \"" + widen(file) + L"\"");
     STARTUPINFOW si{};
     si.cb = sizeof si;
     PROCESS_INFORMATION pi{};
@@ -31,12 +31,12 @@ bool available() {
 }
 
 // What `codebreaker app` says for --help (on stdout, exit 0) and for a mistake in its command line (on stderr, exit 2).
-constexpr const char* kWwAppUsage = "usage: codebreaker app [FILE] [--screenshot OUT.png [--state welcome|idle|working|done|unsupported|failed|language|translating|tools|settings|advanced|recent|batch|preview|dragout|functions|check|compare|palette|board|board-expanded|board-flow|board-trace|board-library|board-library-hover|board-library-function|board-filter|board-inspect|board-hover|board-orphans|board-history|board-leaders|board-leaders-compare|board-leaders-bytes|board-leaders-search|board-compare|board-c-identical|board-c-near|board-c-nocompile|board-c-unscored|board-deck|board-empty|board-scanning] [--board FOLDER] [--theme light|dark] [--size WxH] [--scale N]] [--board IMAGE] [--board-scan IMAGE [--board-out FOLDER]] [--board-trace TRACE --board-trace-disk IMAGE --board-out FOLDER]\n";
+constexpr const char* kWwAppUsage = "usage: codebreaker app [FILE] [--screenshot OUT.png [--state welcome|idle|working|done|unsupported|failed|language|translating|tools|settings|advanced|recent|batch|preview|dragout|functions|check|compare|palette|update|update-working|board|board-expanded|board-flow|board-trace|board-library|board-library-hover|board-library-function|board-filter|board-inspect|board-hover|board-orphans|board-history|board-leaders|board-leaders-compare|board-leaders-bytes|board-leaders-search|board-compare|board-c-identical|board-c-near|board-c-nocompile|board-c-unscored|board-deck|board-empty|board-scanning] [--board FOLDER] [--theme light|dark] [--size WxH] [--scale N]] [--board IMAGE] [--board-scan IMAGE [--board-out FOLDER]] [--board-trace TRACE --board-trace-disk IMAGE --board-out FOLDER]\n";
 
 int run(std::span<const std::string> args, bool no_command_given) {
     (void)no_command_given;
     WwShot shot;
-    bool screenshot = false, in_process = false;
+    bool screenshot = false, in_process = false, updated = false;
     std::string open_file, open_board_image, board_scan, board_out, board_trace, board_trace_disk, board_batch, board_jobs, board_one;
     for (std::size_t i = 0; i < args.size(); ++i) {
         const std::string& a = args[i];
@@ -82,6 +82,8 @@ int run(std::span<const std::string> args, bool no_command_given) {
             board_trace_disk = value();
         } else if (a == "--in-process") {
             in_process = true;
+        } else if (a == "--updated") {   // (the old version starts the new one with it)
+            updated = true;
         } else if (a == "--help" || a == "-h") {
             out_text(kWwAppUsage);
             return kExitOk;
@@ -103,12 +105,12 @@ int run(std::span<const std::string> args, bool no_command_given) {
         }
         return ww_screenshot(shot);
     }
-    if (!in_process) {
+    {
         // Started from Explorer or a shortcut (the only process on its console): the console goes away and the window runs here. Started from a
         // terminal: the window runs in a detached copy and the prompt comes back at once.
         DWORD ids[4] = {};
         const DWORD attached = GetConsoleProcessList(ids, static_cast<DWORD>(std::size(ids)));
-        if (attached >= 2) {
+        if (attached >= 2 && !in_process) {
             if (ww_start_detached_copy(open_file, open_board_image)) return kExitOk;
         } else if (attached == 1) {
             ShowWindow(GetConsoleWindow(), SW_HIDE);
@@ -116,6 +118,7 @@ int run(std::span<const std::string> args, bool no_command_given) {
         }
     }
     WwApp app;
+    if (updated) app.say_updated();
     if (!open_file.empty()) app.open_at_start(fs::from_text(open_file));
     if (!open_board_image.empty()) app.open_board_at_start(fs::from_text(open_board_image));
     return app.run();

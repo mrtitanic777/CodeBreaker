@@ -13,7 +13,7 @@ no crossplay with real consoles.
   ("Playing Alone\nRiding a pig"); the runtime sends it with `SetPresence`. Needs `system/xui` (inflate) in the
   same target. `RunTest(spaFile)` prints a SPA's modes formatted.
 - `live.cmake` — `include()` it, add `${X360_LIVE_SOURCES}`, `${X360_LIVE_INCLUDE_DIRS}`, link `ws2_32`.
-- nlohmann/json 3.10.5 (MIT): CodeBreaker's copy, `src/third_party/nlohmann`.
+- nlohmann/json 3.10.5 (MIT): CodeBreaker's copy, `thirdparty/Bundled/nlohmann`.
 
 The XAM side (XFriends*, XPresence*, XMessage*, XParty*, the LIVE sign-in) stays in the runtime's kernel. One
 connection per running port; the server keeps the user's presence on whichever port signed in last.

@@ -1,6 +1,6 @@
 #pragma once
 
-// Title servers (XLSP) through our Xbox LIVE server (Shared/docs/network_protocol.md "Title servers"): the title
+// Title servers (XLSP) through our Xbox LIVE server (the server's protocol document, not in this repository, "Title servers"): the title
 // servers a title has, and TCP streams and UDP datagrams to them, which the server forwards to the backends its operator
 // configured. Runtime-neutral like the rest of live/: the runtime's XNet layer calls these.
 

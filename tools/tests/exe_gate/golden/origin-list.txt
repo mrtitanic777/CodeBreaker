@@ -48,7 +48,7 @@ lzexpand.dll: 46 functions -- 34 C, 12 assembly
   sub_11_01C5                  assembly  jumps into the middle of other code (01d2 -> 01f4)
   sub_11_01D4                  assembly  jumps into the middle of other code (01e3 -> 01f4)
   sub_11_01E5                  assembly  takes back a pushed word as a value (022c pop ax); reads its code segment (0236); INT 0x21 (0246)
-  sub_11_0253                  assembly  JCXZ (0257); reads its code segment (0268); INT 0x21 (0278)
+  sub_11_0253                  assembly  JCXZ (0257); calls through a pointer with an argument in BX (025c call [0xee]); reads its code segment (0268)
   sub_11_02A0                  assembly  argument in SI (02a0); argument in DI (02a0); gives DI back changed (never saved)
   sub_11_02E2                  assembly  LODSW without REP (02f6)
   sub_11_0319                  c         

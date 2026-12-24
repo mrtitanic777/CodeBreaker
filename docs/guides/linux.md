@@ -2,38 +2,23 @@
 
 # CodeBreaker on Linux
 
-How to build and test CodeBreaker on 64-bit Linux, and what doesn't work there yet.
-
 > [!NOTE]
-> Linux support is **experimental**: releases are for Windows only. The results below are from Ubuntu 24.04 in WSL on 2026-12-22.
+> Linux support is **experimental**: releases are for Windows only. The results below are from Ubuntu 24.04 in WSL.
 
-## At a glance
-
-| Question | Answer |
-|---|---|
-| Is it supported? | Experimental; releases are for Windows only |
-| How do I build it? | `tools/Scripts/src/build_linux.sh` |
-| How well does it work? | 6,588 tests passed, none failed, 1,130 skipped (Ubuntu 24.04, a fresh copy, 2026-12-24) |
-| Biggest limit | The window and the 16-bit compiler and linker run on Windows only |
+The window and the built-in C compilers and linker run on Windows only, and 64-bit Windows programs can't be checked.
 
 ## Build it
 
-You need Git, CMake 3.20 or newer, Ninja, a C++20 compiler and OpenSSL's development files (`libssl-dev`). GCC 13 is the only
-compiler that has been tested. On Ubuntu:
+You need Git, CMake 3.20 or newer, Ninja, a C++20 compiler (only GCC 13 is tested) and OpenSSL's development files. On Ubuntu:
 
 ```bash
 sudo apt-get install git cmake ninja-build g++ libssl-dev
-```
-
-Then, from CodeBreaker's folder:
-
-```bash
 tools/Scripts/src/build_linux.sh
 ```
 
-The script builds Unicorn **2.1.4** into `work/linux-deps/prefix` the first time (Ubuntu's package is another
-version and doesn't work properly), then builds `codebreaker`, `cb_tests` and the decompiler engine's programs into `build/linux`.
-Give it another folder under `build` as its argument to build there; `CB_BUILD_JOBS` sets how many jobs it runs (8 by default).
+The script builds Unicorn **2.1.4** into `work/linux-deps/prefix` the first time (Ubuntu's package is another version and doesn't work
+properly), then `codebreaker`, `cb_tests` and the decompiler programs into `build/linux`. Its argument names another folder under `build`;
+`CB_BUILD_JOBS` sets the jobs (default 8).
 
 ## Run it
 
@@ -41,8 +26,8 @@ Give it another folder under `build` as its argument to build there; `CB_BUILD_J
 build/linux/Migrated/bin/Release/codebreaker --help
 ```
 
-The knowledge database (SQLite) doesn't work on Windows drives in WSL, such as `/mnt/c`. If CodeBreaker's folder is on one, put its
-working files on a Linux drive:
+The knowledge database (SQLite) doesn't work on Windows drives in WSL (`/mnt/c`). If the folder is on one, put working files on a Linux
+drive:
 
 ```bash
 export CB_STATE=~/cb-state CB_KNOWLEDGE_DB=~/cb-state/knowledge.v2.sqlite
@@ -53,58 +38,30 @@ export CB_STATE=~/cb-state CB_KNOWLEDGE_DB=~/cb-state/knowledge.v2.sqlite
 ```bash
 build/linux/Migrated/bin/Release/cb_tests                       # everything
 build/linux/Migrated/bin/Release/cb_tests --filter "formats."   # one area
-build/linux/Migrated/bin/Release/cb_tests --shard 0/8           # one eighth of them (0 to 7), to run eight at once
+build/linux/Migrated/bin/Release/cb_tests --shard 0/8           # one eighth (0 to 7), to run eight at once
 ```
 
-On 2026-12-24, in a fresh copy, **6,588 tests passed, none failed and 1,130 were skipped**. Set `CB_HOMEBREW_SAMPLES=none` first: the sample
-programs that `source.writers.homebrew.samples_are_here` looks for are not kept in the repository, and without the setting it fails. Many of
-the skipped tests need files like them too.
+On 2026-12-24, in a fresh copy, **6,588 tests passed, none failed, 1,130 were skipped**. Set `CB_HOMEBREW_SAMPLES=none` first, or
+`source.writers.homebrew.samples_are_here` fails (the samples are not in the repository). Many skipped tests need such files. Tests that need
+what Linux lacks report as passed with "(not run off Windows ...)" (`CB_WINDOWS_ONLY`) or are skipped with what they need (a JDK, the .NET
+runtime, a period toolchain).
 
-Tests that need what Linux doesn't have yet are reported as passed with
-"(not run off Windows ...)" (`CB_WINDOWS_ONLY`) or skipped with what they need (a JDK, the .NET runtime, a period toolchain).
+Tested on Linux: the decompilers and format readers with Unicorn, ZIP files and disc images, the DOS executive
+(`subsystems/Verify.Exact/src/exact/emu/dosexec`, which matches DOS file names whatever their case), the translators' judges (Python to C++17
+with `g++` against `python3`; C and Java with GCC; Objective-C, D and Swift with `clang`, `ldc2`, `swiftc` when on the `PATH`), and downloads
+(OpenSSL instead of WinHTTP).
 
-What works on Linux and is tested there includes:
+## Keeping code portable
 
-- The decompilers and the file-format readers, with Unicorn, and opening ZIP files and disc images.
-- The DOS executive (`subsystems/Verify.Exact/src/exact/emu/dosexec`): it runs DOS programs on Unicorn, with DOS file names matched to Linux files whatever
-  their case.
-- The translators' judges: a Python program translated to C++17 is built with `g++` and checked against `python3`; C and Java run with
-  GCC; Objective-C, D and Swift use `clang`, `ldc2` and `swiftc` when they are on the `PATH`.
-- Downloads (OpenSSL instead of WinHTTP).
-
-## How the code stays portable
-
-Other code uses `kernel/Runtime` for anything that differs between systems. These headers don't contain Windows or Linux types. Where the code
-is very different, files ending in `_win.cpp` and `_posix.cpp` hold each version.
-
-| Header | What it covers |
-|---|---|
-| `fs.hpp`, `random_file.hpp` | Files, folders, mapped files, temporary folders and environment variables |
-| `file_lock.hpp` | Locks shared between processes |
-| `process.hpp` | Starting programs, reading their output and stopping them after a time limit |
-| `dynlib.hpp` | Loading Unicorn |
-| `sys.hpp` | Terminals, time, memory, processor use and priorities |
-| `socket.hpp` | TCP connections |
-| `crypto.hpp` | Hashes, encryption and random data, using Windows CNG or OpenSSL |
-
-In code outside `core`:
-
-- Don't include `<windows.h>`, or use wide strings or Windows' `_w` functions.
-- Don't make paths with drive letters or backslashes, and don't call `cmd`.
-- If an area must use Windows directly, keep it in a matching `_win.cpp` file and add a `_posix.cpp` one.
-
-Some code outside `core` still uses Windows directly. That includes the app's window, which only works on Windows. Other code
-*describes* Windows programs, which is fine on any system.
-
-Programs the tests start keep names ending in `.exe` on Linux, such as `cb_worker_probe.exe`, but they're ordinary Linux programs.
+Use `kernel/Runtime` for whatever differs between systems; its headers (`fs.hpp`, `file_lock.hpp`, `process.hpp`, `dynlib.hpp`, `sys.hpp`,
+`socket.hpp`, `crypto.hpp`) expose no Windows or Linux types, and `_win.cpp` / `_posix.cpp` files hold each version. Outside the platform
+layer, no `<windows.h>`, wide strings, drive letters, backslashes or `cmd` ([RULES](../../RULES.md), rule 13). Test programs keep `.exe`
+names on Linux but are ordinary Linux programs.
 
 ## What's next
 
-1. Settings that hold Windows paths (the period toolchains under `toolchains/`) stop the DOS compilers' tests on Linux: the toolchain
-   locator should find them in the checkout on any system.
-2. The 16-bit compiler and linker (`x86cc`, `x86link`) run in-process on Windows only.
-3. The app's window is Windows-only; on Linux, use `codebreaker` from a terminal or its MCP server.
-4. Test features that need outside programs, such as starting Windows 95 in QEMU.
-
-The full record, including the 2026-11-14 list of Windows-only code, as of 3.0.0:
-[LINUX.md](https://github.com/mrtitanic777/CodeBreaker/blob/v3.0.0/docs/LINUX.md).
+1. Windows paths in settings (the period toolchains under `toolchains/`) stop the DOS compilers' tests on Linux; the toolchain locator should
+   find them in the checkout on any system.
+2. The in-process compiler and linker (`x86cc`, `x86link`) are Windows only.
+3. The window is Windows only; use the command line or the MCP server.
+4. Features needing outside programs, such as starting Windows 95 in QEMU, are untested.

@@ -26,6 +26,7 @@ std::optional<LRESULT> WwApp::on_sys_key_down(WPARAM wp) {
 }
 
 std::optional<LRESULT> WwApp::on_char(WPARAM wp) {
+    if (model_.update.open) return 0;
     if (model_.palette_open) {   // typing in the palette
         if (wp >= 32 && wp != 127) {
             const wchar_t unit = static_cast<wchar_t>(wp);
@@ -68,6 +69,10 @@ const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
 }
 
 bool WwApp::key_global(WPARAM wp, bool ctrl) {
+if (model_.update.open) {
+    update_key(wp);
+    return true;
+}
 if (ctrl && wp == 'K') {   // Ctrl+K: the command palette, anywhere
     if (model_.palette_open) close_palette();
     else open_palette();

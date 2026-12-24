@@ -7,6 +7,10 @@ namespace cb::app::window::native {
 LRESULT WwApp::on_mouse_move(WPARAM wp, LPARAM lp) {
     const float mx = ww_dip(GET_X_LPARAM(lp), dpi_), my = ww_dip(GET_Y_LPARAM(lp), dpi_);
     if (const std::optional<LRESULT> dragged = mouse_move_drags(wp, lp, mx, my)) return *dragged;
+    if (model_.update.open) {
+        update_mouse(mx, my, false);
+        return 0;
+    }
     if (model_.palette_open) {   // the row under the pointer is the chosen one
         mouse_move_palette(mx, my);
         return 0;
@@ -142,6 +146,10 @@ LRESULT WwApp::on_left_down(LPARAM lp) {
 bool WwApp::left_down_overlay(float mx, float my) {
     if (model_.welcome && my >= kTitleBarHeight) {   // a click below the title bar during the welcome: on to the page (the caption buttons still work)
         skip_welcome();
+        return true;
+    }
+    if (model_.update.open) {   // (only its buttons do anything)
+        update_mouse(mx, my, true);
         return true;
     }
     if (model_.palette_open) {   // a click on a row runs it; a click outside the box closes the palette

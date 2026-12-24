@@ -35,7 +35,8 @@ struct ForcedCore {
 // `file_offset(path, address)`: where in the file a function's first bytes are (SIZE_MAX: nowhere, no edited copies are judged).
 inline void compare_homebrew(const char* kind_name, const char* folder, const char* extension,
                              const std::function<std::size_t(const std::filesystem::path&, std::uint32_t)>& file_offset,
-                             const std::function<bool(std::uint32_t)>& wanted = {}) {   // (`wanted`: which functions are of the processor under test)
+                             const std::function<bool(std::uint32_t)>& wanted = {},   // (`wanted`: which functions are of the processor under test)
+                             unsigned part = 0, unsigned parts = 1) {   // (of the programs, every `parts`th from `part`: tests that run side by side)
     namespace stdfs = std::filesystem;
     fs::ScopedTempDir dir(std::string("cb_pcode_") + kind_name);
     std::optional<fs::ScopedEnv> scoped;
@@ -70,6 +71,7 @@ inline void compare_homebrew(const char* kind_name, const char* folder, const ch
             --files;
             break;
         }
+        if ((files - 1) % parts != part) continue;
         const stdfs::path work = dir.path() / std::to_string(files);
         stdfs::create_directories(work);
         std::unique_ptr<verify::lanes::Prepared> prepared;

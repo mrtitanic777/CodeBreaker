@@ -395,6 +395,17 @@ Model ww_model_for(const std::string& state, bool dark, const std::string& board
         m.palette_query = "s";
         m.palette_items = palette::make_items(tools::all(), {{"lz32.dll", "converted 2 minutes ago", false}});
         m.palette_result = palette::search(m.palette_items, m.palette_query);
+    } else if (state == "update" || state == "update-working") {   // the box about a newer version (a sample one)
+        m.update.open = true;
+        m.update.phase = state == "update" ? UpdateBox::Phase::Asking : UpdateBox::Phase::Working;
+        m.update.title = state == "update" ? "CodeBreaker 4.1.0 is out" : "Updating to 4.1.0";
+        m.update.subtitle = state == "update" ? "You have " + std::string(kVersion) + ". The update is 112 MB." : "";
+        m.update.notes = {"Decompiler: Loops with two exits come back as loops, and a switch keeps the order its cases had in the original.", "Window: Compare shows both sides at the same address.",
+                          "Your own formats: A driver can list the functions it knows."};
+        m.update.message = "Downloading: 41 MB of 112 MB";
+        m.update.fraction = 0.37f;
+        m.update.can_install = m.update.can_stop = true;
+        m.update.focus = state == "update" ? UpdateButton::Install : UpdateButton::Stop;
     }
     return m;
 }

@@ -21,8 +21,8 @@
 <line x1="262" y1="350" x2="330" y2="270" stroke="#8b949e" stroke-width="1.6" marker-end="url(#a)"/>
 <rect x="330" y="110" width="250" height="80" rx="9" fill="#21262d" stroke="#8b949e" stroke-width="1.4"/>
 <text x="455.0" y="134" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="15" fill="#e6edf3" text-anchor="middle" font-weight="600">Command table</text>
-<text x="455.0" y="154" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#8b949e" text-anchor="middle" font-weight="normal">app/native_commands</text>
-<text x="455.0" y="171.5" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#8b949e" text-anchor="middle" font-weight="normal">94 commands, one catalog</text>
+<text x="455.0" y="154" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#8b949e" text-anchor="middle" font-weight="normal">what each command runs</text>
+<text x="455.0" y="171.5" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#8b949e" text-anchor="middle" font-weight="normal">one catalog</text>
 <line x1="262" y1="150" x2="330" y2="150" stroke="#8b949e" stroke-width="1.6" marker-end="url(#a)"/>
 <line x1="455" y1="210" x2="455" y2="190" stroke="#8b949e" stroke-width="1.6" marker-end="url(#a)"/>
 <rect x="650" y="110" width="250" height="80" rx="9" fill="#3d2f12" stroke="#d29922" stroke-width="1.4"/>
@@ -42,7 +42,7 @@
 <line x1="580" y1="250" x2="650" y2="250" stroke="#8b949e" stroke-width="1.6" marker-end="url(#a)"/>
 <line x1="775" y1="290" x2="775" y2="310" stroke="#8b949e" stroke-width="1.6" marker-end="url(#a)"/>
 <rect x="970" y="110" width="238" height="280" rx="9" fill="#21262d" stroke="#8b949e" stroke-width="1.4"/>
-<text x="1089.0" y="134" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="15" fill="#e6edf3" text-anchor="middle" font-weight="600">State  (state/)</text>
+<text x="1089.0" y="134" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="15" fill="#e6edf3" text-anchor="middle" font-weight="600">State folder</text>
 <text x="1089.0" y="154" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#8b949e" text-anchor="middle" font-weight="normal">function store + program DBs</text>
 <text x="1089.0" y="171.5" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#8b949e" text-anchor="middle" font-weight="normal">facts with what made them</text>
 <text x="1089.0" y="189.0" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#8b949e" text-anchor="middle" font-weight="normal">knowledge base (names, sigs)</text>
@@ -53,5 +53,5 @@
 <text x="1089.0" y="276.5" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#8b949e" text-anchor="middle" font-weight="normal">settings.json: where things are</text>
 <line x1="900" y1="250" x2="970" y2="250" stroke="#8b949e" stroke-width="1.6" marker-end="url(#a)"/>
 <text x="32" y="440" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#8b949e" text-anchor="start" font-weight="normal">The MCP server is a client of the service. Every client answers in process when no service runs, so nothing needs it to work.</text>
-<text x="32" y="464" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#8b949e" text-anchor="start" font-weight="normal">Emulator runs go out to worker processes (jobs/workers), apart from the service.</text>
+<text x="32" y="464" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#8b949e" text-anchor="start" font-weight="normal">Emulator runs go out to worker processes, apart from the service.</text>
 </svg>

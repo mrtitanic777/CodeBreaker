@@ -5,7 +5,7 @@
 // Each is a function of `Services`; the tools page, cut and combine the documents these make (mcp_tools.cpp). The documents are the ones the tools show.
 //
 // Design notes:
-//   * the version of the program is a fixed "4.0.0".
+//   * the version of the program is core/version.hpp's.
 #include <algorithm>
 #include <chrono>
 #include <format>
@@ -17,6 +17,7 @@
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
+#include "core/version.hpp"
 #include "coverage/ledger.hpp"
 #include "store/function_store.hpp"
 #include "java/corpus.hpp"
@@ -206,7 +207,7 @@ void fill_symbols(Services& services, const std::shared_ptr<Context>& context) {
         return {d.folder, std::string(source::placement::how_name(d.how))};
     };
     services.java_classes = [](const std::filesystem::path& p) { return static_cast<std::int64_t>(java::corpus::discover(p).size()); };
-    services.version = [] { return std::string("4.0.0"); };
+    services.version = [] { return std::string(kVersion); };
 }
 
 }  // namespace cb::ui::mcp::wiring

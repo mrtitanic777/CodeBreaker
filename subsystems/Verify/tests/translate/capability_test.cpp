@@ -39,6 +39,88 @@ tf::Result capt_run(const std::string& from, const std::string& to, const stdfs:
     return tf::run(*cap::find_path(from, to), input, out, work, environment);
 }
 
+// Java programs that must become C, C++17 and C# programs that print the same: the back end and the program.
+constexpr std::pair<const char*, const char*> kCaptJava[] = {
+    {"cpp17", "Streams"}, {"csharp", "Shapes"}, {"csharp", "Streams"}, {"csharp", "StreamKit"}, {"csharp", "Recs"}, {"csharp", "CollectionKit"}, {"csharp", "LocalKit"}, {"csharp", "LibraryKit"}, {"csharp", "BoxKit"},
+    {"cpp17", "StreamKit"}, {"cpp17", "CollectionKit"}, {"cpp17", "LocalKit"}, {"cpp17", "LibraryKit"}, {"cpp17", "Library"},
+    {"c", "TryKit"}, {"cpp17", "TryKit"}, {"csharp", "TryKit"}, {"cpp17", "JumpKit"}, {"csharp", "JumpKit"}, {"c", "SwitchTry"}, {"csharp", "HeldKit"}, {"csharp", "AnonLibKit"}, {"c", "ClientKit"}, {"cpp17", "ClientKit"}, {"csharp", "ClientKit"}, {"c", "ReflectKit"}, {"cpp17", "ReflectKit"}, {"csharp", "ReflectKit"}, {"c", "DataKit"}, {"cpp17", "DataKit"}, {"csharp", "DataKit"}, {"c", "LibKit"}, {"cpp17", "LibKit"}, {"c", "AsListKit"}, {"cpp17", "AsListKit"}, {"c", "ToArrayKit"}, {"cpp17", "ToArrayKit"}, {"csharp", "ToArrayKit"}, {"c", "MapKeyKit"}, {"cpp17", "MapKeyKit"}, {"csharp", "MapKeyKit"}, {"c", "FormatKit"}, {"cpp17", "FormatKit"}, {"csharp", "FormatKit"}, {"csharp", "LibKit"}, {"c", "ExtKit"}, {"cpp17", "ExtKit"}, {"csharp", "ExtKit"}, {"c", "BoxStep"}, {"cpp17", "BoxStep"}, {"csharp", "BoxStep"}, {"c", "BoxKit"}, {"cpp17", "BoxKit"}, {"c", "JumpKit"}, {"c", "Printable"}, {"cpp17", "Printable"}, {"csharp", "Printable"}, {"c", "CollectionKit"}, {"c", "LocalKit"}, {"c", "LibraryKit"}, {"c", "Library"}};
+constexpr std::size_t kCaptJavaGroups = 8;
+
+void capt_write_java(const stdfs::path& work) {
+    cb::fs::write_text(work / "Streams.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/cpp03/streams/src/000_Streams.java")));
+    cb::fs::write_text(work / "Shapes.java", "public class Shapes {\n    interface Shape { double area(); }\n"
+                                             "    static class Square implements Shape { final double width; Square(double w) { width = w; } public double area() { return width * width; } }\n"
+                                             "    public static void main(String[] args) {\n        Shape s = new Square(1.5);\n        System.out.println(s.area());\n    }\n}\n");
+    cb::fs::write_text(work / "StreamKit.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/c_java/streamkit/StreamKit.java")));
+    cb::fs::write_text(work / "Recs.java",
+                       "import java.util.*;\n"
+                       "public class Recs {\n"
+                       "    record P(String name, int age, double w, long id, boolean on, char c) {}\n"
+                       "    public static void main(String[] args) {\n"
+                       "        P a = new P(\"Ada\", 36, 1.5, 5000000000L, true, 'x');\n"
+                       "        P b = new P(\"Ada\", 36, 1.5, 5000000000L, true, 'x');\n"
+                       "        P n = new P(null, -1, Double.NaN, -1L, false, 'y');\n"
+                       "        System.out.println(a + \" \" + a.hashCode() + \" \" + a.equals(b) + \" \" + a.equals(n) + \" \" + a.equals(null));\n"
+                       "        System.out.println(n + \" \" + n.hashCode() + \" \" + n.equals(new P(null, -1, Double.NaN, -1L, false, 'y')));\n"
+                       "        System.out.println(Optional.of(a.age()) + \" \" + Optional.empty() + \" \" + Optional.ofNullable(n.name()).isPresent());\n"
+                       "        List<P> ps = new ArrayList<>();\n        ps.add(a);\n        ps.add(n);\n"
+                       "        ps.sort(Comparator.comparingInt(P::age).reversed());\n"
+                       "        System.out.println(ps.get(0).age() + \" \" + ps.stream().mapToInt(P::age).max().getAsInt());\n"
+                       "    }\n"
+                       "}\n");
+    cb::fs::write_text(work / "CollectionKit.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/csharp_java/kit/CollectionKit.java")));
+    cb::fs::write_text(work / "LocalKit.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/csharp_java/kit/LocalKit.java")));
+    cb::fs::write_text(work / "LibraryKit.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/csharp_java/kit/LibraryKit.java")));
+    cb::fs::write_text(work / "BoxKit.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/csharp_java/kit/BoxKit.java")));
+    cb::fs::write_text(work / "HeldKit.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/csharp_java/kit/HeldKit.java")));
+    cb::fs::write_text(work / "AnonLibKit.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/csharp_java/kit/AnonLibKit.java")));
+    cb::fs::write_text(work / "TryKit.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/c_java/trykit/TryKit.java")));
+    cb::fs::write_text(work / "JumpKit.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/c_java/trykit/JumpKit.java")));
+    cb::fs::write_text(work / "SwitchTry.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/c_java/trykit/SwitchTry.java")));
+    cb::fs::write_text(work / "BoxStep.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/c_java/trykit/BoxStep.java")));
+    cb::fs::write_text(work / "DataKit.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/c_java/trykit/DataKit.java")));
+    cb::fs::write_text(work / "ExtKit.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/c_java/trykit/ExtKit.java")));
+    cb::fs::write_text(work / "LibKit.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/c_java/trykit/LibKit.java")));
+    cb::fs::write_text(work / "AsListKit.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/c_java/trykit/AsListKit.java")));
+    cb::fs::write_text(work / "ToArrayKit.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/c_java/trykit/ToArrayKit.java")));
+    cb::fs::write_text(work / "MapKeyKit.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/c_java/trykit/MapKeyKit.java")));
+    cb::fs::write_text(work / "FormatKit.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/c_java/trykit/FormatKit.java")));
+    cb::fs::write_text(work / "ReflectKit.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/c_java/trykit/ReflectKit.java")));
+    cb::fs::write_text(work / "ClientKit.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/c_java/trykit/ClientKit.java")));
+    cb::fs::write_text(work / "Printable.java", cb::fs::read_text(cb::testing::data_path("java/decompiler/testdata/oracle/Printable.java")));
+    cb::fs::write_text(work / "Library.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/cpp03/modernlib/src/000_Library.java")));
+}
+
+// Every eighth of them, from `group`: tests of their own, so the gate's processes share them out by the time each takes.
+void capt_java_group(std::size_t group) {
+    const stdfs::path work = capt_work("java-others-" + std::to_string(group));
+    capt_write_java(work);
+    std::vector<std::size_t> mine;
+    for (std::size_t i = group; i < std::size(kCaptJava); i += kCaptJavaGroups) mine.push_back(i);
+    // each program translated, built and run by both sides on its own (folders of its own), as many side by side as this process may; checked here after
+    std::vector<std::optional<tf::Result>> results(mine.size());
+    {
+        cb::parallel::ThreadPool pool(static_cast<std::size_t>(std::clamp(cb::parallel::workers(), 1, 4)));
+        cb::parallel::parallel_for(pool, mine.size(), [&](std::size_t i) {
+            const auto& [to, program] = kCaptJava[mine[i]];
+            const cap::Path* path = cap::find_path("java", to);
+            if (path == nullptr || !cap::missing_tool(*path).empty()) return;   // (no JDK, C++ compiler or .NET SDK here)
+            const std::string run = std::string(to) + "-" + program;
+            results[i] = capt_run("java", to, work / (std::string(program) + ".java"), work / ("out-" + run), work / ("scratch-" + run));
+        });
+    }
+    for (std::size_t i = 0; i < mine.size(); ++i) {
+        CB_CHECK(cap::find_path("java", kCaptJava[mine[i]].first) != nullptr);
+        if (!results[i]) continue;
+        const tf::Result& r = *results[i];
+        if (r.verdict != tf::Verdict::Agrees) std::cerr << kCaptJava[mine[i]].first << " " << kCaptJava[mine[i]].second << ": " << r.detail.substr(0, 1800) << std::endl;
+        CB_CHECK(r.verdict == tf::Verdict::Agrees);
+        CB_CHECK(!r.files.empty());
+    }
+    std::error_code ec;
+    stdfs::remove_all(work, ec);
+}
+
 }  // namespace
 
 CB_TEST("translate.capability.every_path_joins_a_front_end_to_a_back_end_and_has_a_runner", [] {
@@ -114,74 +196,18 @@ CB_TEST("translate.capability.java_source_becomes_c_only_when_both_programs_agre
     stdfs::remove_all(work, ec);
 });
 
-CB_TEST("translate.capability.java_source_becomes_cpp17_and_csharp_when_both_programs_agree", [] {
-    const stdfs::path work = capt_work("java-others");
-    cb::fs::write_text(work / "Streams.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/cpp03/streams/src/000_Streams.java")));
-    cb::fs::write_text(work / "Shapes.java", "public class Shapes {\n    interface Shape { double area(); }\n"
-                                             "    static class Square implements Shape { final double width; Square(double w) { width = w; } public double area() { return width * width; } }\n"
-                                             "    public static void main(String[] args) {\n        Shape s = new Square(1.5);\n        System.out.println(s.area());\n    }\n}\n");
-    cb::fs::write_text(work / "StreamKit.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/c_java/streamkit/StreamKit.java")));
-    cb::fs::write_text(work / "Recs.java",
-                       "import java.util.*;\n"
-                       "public class Recs {\n"
-                       "    record P(String name, int age, double w, long id, boolean on, char c) {}\n"
-                       "    public static void main(String[] args) {\n"
-                       "        P a = new P(\"Ada\", 36, 1.5, 5000000000L, true, 'x');\n"
-                       "        P b = new P(\"Ada\", 36, 1.5, 5000000000L, true, 'x');\n"
-                       "        P n = new P(null, -1, Double.NaN, -1L, false, 'y');\n"
-                       "        System.out.println(a + \" \" + a.hashCode() + \" \" + a.equals(b) + \" \" + a.equals(n) + \" \" + a.equals(null));\n"
-                       "        System.out.println(n + \" \" + n.hashCode() + \" \" + n.equals(new P(null, -1, Double.NaN, -1L, false, 'y')));\n"
-                       "        System.out.println(Optional.of(a.age()) + \" \" + Optional.empty() + \" \" + Optional.ofNullable(n.name()).isPresent());\n"
-                       "        List<P> ps = new ArrayList<>();\n        ps.add(a);\n        ps.add(n);\n"
-                       "        ps.sort(Comparator.comparingInt(P::age).reversed());\n"
-                       "        System.out.println(ps.get(0).age() + \" \" + ps.stream().mapToInt(P::age).max().getAsInt());\n"
-                       "    }\n"
-                       "}\n");
-    cb::fs::write_text(work / "CollectionKit.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/csharp_java/kit/CollectionKit.java")));
-    cb::fs::write_text(work / "LocalKit.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/csharp_java/kit/LocalKit.java")));
-    cb::fs::write_text(work / "LibraryKit.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/csharp_java/kit/LibraryKit.java")));
-    cb::fs::write_text(work / "BoxKit.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/csharp_java/kit/BoxKit.java")));
-    cb::fs::write_text(work / "HeldKit.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/csharp_java/kit/HeldKit.java")));
-    cb::fs::write_text(work / "AnonLibKit.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/csharp_java/kit/AnonLibKit.java")));
-    cb::fs::write_text(work / "TryKit.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/c_java/trykit/TryKit.java")));
-    cb::fs::write_text(work / "JumpKit.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/c_java/trykit/JumpKit.java")));
-    cb::fs::write_text(work / "SwitchTry.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/c_java/trykit/SwitchTry.java")));
-    cb::fs::write_text(work / "BoxStep.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/c_java/trykit/BoxStep.java")));
-    cb::fs::write_text(work / "DataKit.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/c_java/trykit/DataKit.java")));
-    cb::fs::write_text(work / "ExtKit.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/c_java/trykit/ExtKit.java")));
-    cb::fs::write_text(work / "LibKit.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/c_java/trykit/LibKit.java")));
-    cb::fs::write_text(work / "AsListKit.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/c_java/trykit/AsListKit.java")));
-    cb::fs::write_text(work / "ToArrayKit.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/c_java/trykit/ToArrayKit.java")));
-    cb::fs::write_text(work / "MapKeyKit.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/c_java/trykit/MapKeyKit.java")));
-    cb::fs::write_text(work / "FormatKit.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/c_java/trykit/FormatKit.java")));
-    cb::fs::write_text(work / "ReflectKit.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/c_java/trykit/ReflectKit.java")));
-    cb::fs::write_text(work / "ClientKit.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/c_java/trykit/ClientKit.java")));
-    cb::fs::write_text(work / "Printable.java", cb::fs::read_text(cb::testing::data_path("java/decompiler/testdata/oracle/Printable.java")));
-    const std::pair<const char*, const char*> cases[] = {{"cpp17", "Streams"}, {"csharp", "Shapes"}, {"csharp", "Streams"}, {"csharp", "StreamKit"}, {"csharp", "Recs"}, {"csharp", "CollectionKit"}, {"csharp", "LocalKit"}, {"csharp", "LibraryKit"}, {"csharp", "BoxKit"},
-                                                         {"cpp17", "StreamKit"}, {"cpp17", "CollectionKit"}, {"cpp17", "LocalKit"}, {"cpp17", "LibraryKit"}, {"cpp17", "Library"},
-                                                         {"c", "TryKit"}, {"cpp17", "TryKit"}, {"csharp", "TryKit"}, {"cpp17", "JumpKit"}, {"csharp", "JumpKit"}, {"c", "SwitchTry"}, {"csharp", "HeldKit"}, {"csharp", "AnonLibKit"}, {"c", "ClientKit"}, {"cpp17", "ClientKit"}, {"csharp", "ClientKit"}, {"c", "ReflectKit"}, {"cpp17", "ReflectKit"}, {"csharp", "ReflectKit"}, {"c", "DataKit"}, {"cpp17", "DataKit"}, {"csharp", "DataKit"}, {"c", "LibKit"}, {"cpp17", "LibKit"}, {"c", "AsListKit"}, {"cpp17", "AsListKit"}, {"c", "ToArrayKit"}, {"cpp17", "ToArrayKit"}, {"csharp", "ToArrayKit"}, {"c", "MapKeyKit"}, {"cpp17", "MapKeyKit"}, {"csharp", "MapKeyKit"}, {"c", "FormatKit"}, {"cpp17", "FormatKit"}, {"csharp", "FormatKit"}, {"csharp", "LibKit"}, {"c", "ExtKit"}, {"cpp17", "ExtKit"}, {"csharp", "ExtKit"}, {"c", "BoxStep"}, {"cpp17", "BoxStep"}, {"csharp", "BoxStep"}, {"c", "BoxKit"}, {"cpp17", "BoxKit"}, {"c", "JumpKit"}, {"c", "Printable"}, {"cpp17", "Printable"}, {"csharp", "Printable"}, {"c", "CollectionKit"}, {"c", "LocalKit"}, {"c", "LibraryKit"}, {"c", "Library"}};
-    cb::fs::write_text(work / "Library.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/cpp03/modernlib/src/000_Library.java")));
-    // each program translated, built and run by both sides on its own (folders of its own), a few side by side; checked here after
-    constexpr std::size_t kCases = std::size(cases);
-    std::array<std::optional<tf::Result>, kCases> results;
-    for (const auto& [to, program] : cases) CB_CHECK(cap::find_path("java", to) != nullptr);
-    {
-        cb::parallel::ThreadPool pool(static_cast<std::size_t>(std::clamp(cb::parallel::workers() / 3, 1, 4)));
-        cb::parallel::parallel_for(pool, kCases, [&](std::size_t i) {
-            const auto& [to, program] = cases[i];
-            const cap::Path* path = cap::find_path("java", to);
-            if (path == nullptr || !cap::missing_tool(*path).empty()) return;   // (no JDK, C++ compiler or .NET SDK here)
-            const std::string run = std::string(to) + "-" + program;
-            results[i] = capt_run("java", to, work / (std::string(program) + ".java"), work / ("out-" + run), work / ("scratch-" + run));
-        });
-    }
-    for (std::size_t i = 0; i < kCases; ++i) {
-        if (!results[i]) continue;
-        const tf::Result& r = *results[i];
-        if (r.verdict != tf::Verdict::Agrees) std::cerr << cases[i].first << ": " << r.detail.substr(0, 1800) << std::endl;
-        CB_CHECK(r.verdict == tf::Verdict::Agrees);
-        CB_CHECK(!r.files.empty());
-    }
+CB_TEST("translate.capability.java_source_becomes_c_cpp17_and_csharp_when_both_programs_agree_1", [] { capt_java_group(0); });
+CB_TEST("translate.capability.java_source_becomes_c_cpp17_and_csharp_when_both_programs_agree_2", [] { capt_java_group(1); });
+CB_TEST("translate.capability.java_source_becomes_c_cpp17_and_csharp_when_both_programs_agree_3", [] { capt_java_group(2); });
+CB_TEST("translate.capability.java_source_becomes_c_cpp17_and_csharp_when_both_programs_agree_4", [] { capt_java_group(3); });
+CB_TEST("translate.capability.java_source_becomes_c_cpp17_and_csharp_when_both_programs_agree_5", [] { capt_java_group(4); });
+CB_TEST("translate.capability.java_source_becomes_c_cpp17_and_csharp_when_both_programs_agree_6", [] { capt_java_group(5); });
+CB_TEST("translate.capability.java_source_becomes_c_cpp17_and_csharp_when_both_programs_agree_7", [] { capt_java_group(6); });
+CB_TEST("translate.capability.java_source_becomes_c_cpp17_and_csharp_when_both_programs_agree_8", [] { capt_java_group(7); });
+
+CB_TEST("translate.capability.java_source_whose_meaning_would_change_is_refused", [] {
+    const stdfs::path work = capt_work("java-refused");
+    capt_write_java(work);
     // Java throws on adding to Arrays.asList; a C# List would not, so the program is refused rather than changed
     if (const cap::Path* path = cap::find_path("java", "csharp"); path != nullptr && cap::missing_tool(*path).empty()) {
         cb::fs::write_text(work / "Fixed.java", "import java.util.*;\npublic class Fixed {\n    public static void main(String[] args) {\n"

@@ -7,6 +7,7 @@
 #include "app/window_convert.hpp"
 #include "app/window_functions.hpp"
 #include "app/window_pages.hpp"
+#include "app/window_update.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
 
@@ -2253,6 +2254,39 @@ void rd_picker(RdDraw& d, const Layout& l) {
     }
 }
 
+// The box about a newer version, over a scrim over the window.
+void rd_update_box(RdDraw& d, const Layout& l) {
+    const UpdateBox& m = d.model.update;
+    const RdPalette& pal = d.pal;
+    d.fill(Rect{0, 0, l.width, l.height}, 0, rd_color(0x000000, pal.dark ? 0.38f : 0.20f));
+    const UpdateLayout u = compute_update_layout(l, m);
+    for (int i = 4; i >= 1; --i)
+        d.fill(Rect{u.box.x - static_cast<float>(i), u.box.y - static_cast<float>(i) + 3, u.box.w + 2.0f * static_cast<float>(i), u.box.h + 2.0f * static_cast<float>(i)}, kCardRadius + 2,
+               rd_color(0x000000, pal.dark ? 0.12f : 0.06f));
+    d.fill(u.box, kCardRadius, pal.dark ? rd_color(0x2B2B2B) : rd_color(0xFBFBFB));
+    d.stroke(u.box, kCardRadius, pal.dark ? rd_color(0xFFFFFF, 0.12f) : rd_color(0x000000, 0.12f));
+    d.text(widen(m.title), u.title, 1, 20, DWRITE_FONT_WEIGHT_SEMI_BOLD, pal.text);
+    if (u.subtitle.w > 0) d.text(widen(m.subtitle), u.subtitle, 0, 14, DWRITE_FONT_WEIGHT_NORMAL, pal.text2);
+    if (u.heading.w > 0) d.text(L"What's new", u.heading, 0, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, pal.text);
+    for (const UpdateLayout::Line& line : u.lines) {
+        if (line.bullet) d.circle(Rect{line.at.x - 14, line.at.y + line.at.h / 2 - 2, 4, 4}, pal.accent);
+        d.text(widen(line.text), line.at, 0, 14, DWRITE_FONT_WEIGHT_NORMAL, m.phase == UpdateBox::Phase::Asking ? pal.text : pal.text2);
+    }
+    if (u.bar.w > 0) {
+        d.fill(u.bar, 2, pal.stroke2);
+        if (m.fraction > 0) d.fill(Rect{u.bar.x, u.bar.y, u.bar.w * std::min(1.0f, m.fraction), u.bar.h}, 2, pal.accent);
+    }
+    for (const UpdateLayout::Button& b : u.buttons) {
+        const bool first = &b == &u.buttons.front() && b.button != UpdateButton::Stop && b.button != UpdateButton::Close;   // what the box is for, in the accent colour
+        const bool over = m.hot == b.button;
+        const D2D1_COLOR_F plain = pal.dark ? rd_color(0xFFFFFF, over ? 0.11f : 0.08f) : rd_mix(pal.field, pal.text, over ? 0.035f : 0.0f);
+        d.fill(b.at, 4, first ? (over ? rd_mix(pal.accent, pal.dark ? D2D1::ColorF(1, 1, 1) : D2D1::ColorF(0, 0, 0), 0.10f) : pal.accent) : plain);
+        if (!first) d.stroke(b.at, 4, pal.stroke2);
+        d.text(widen(update_button_text(b.button)), b.at, 0, 14, first ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL, first ? pal.accent_text : pal.text, DWRITE_TEXT_ALIGNMENT_CENTER);
+        if (m.focus == b.button) d.stroke(Rect{b.at.x - 3, b.at.y - 3, b.at.w + 6, b.at.h + 6}, 6, pal.text, 2.0f);
+    }
+}
+
 // The command palette: a scrim over the window and the box near its top with the search and the rows.
 void rd_palette_overlay(RdDraw& d, const Layout& l) {
     const Model& m = d.model;
@@ -2461,6 +2495,7 @@ void Painter::paint(Canvas* rt, const Model& model, const Layout& l, const Appea
     }
     // ---- the command palette, over a scrim over everything
     if (model.palette_open) rd_palette_overlay(d, l);
+    if (model.update.open) rd_update_box(d, l);
 }
 
 }  // namespace cb::app::window

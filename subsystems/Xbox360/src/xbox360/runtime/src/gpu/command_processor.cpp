@@ -937,7 +937,7 @@ namespace gpu
                 g_counter++;
                 TraceSwap(frame);
                 // A launcher's cover goes once the first frame with content is up (the boot animation is ready;
-                // native/x360/system/transition): signalled here when headless, by the presenter with a window.
+                // system/transition): signalled here when headless, by the presenter with a window.
                 transition::FrameShown(Physical(frontBuffer), size_t(width) * height * 4, gpu::PresenterActive());
                 // Decodes the front buffer by fetch constant 0 (VdSwap wrote it just before this packet), applies the
                 // display gamma and hands the result to the window (renderer.cpp, Renderer::Swap).

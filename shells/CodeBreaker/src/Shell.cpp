@@ -5,6 +5,7 @@
 #include "ImageCommand.hpp"
 #include "ProcessorCommand.hpp"
 #include "VolumeCommand.hpp"
+#include "core/version.hpp"
 
 #include <exception>
 #include <iomanip>
@@ -62,7 +63,7 @@ int ListNamespace(const std::vector<std::string>& arguments, std::ostream& out, 
 int ShowVersion(std::ostream& out) {
     uint32_t core = 0;
     CbCore_GetVersion(&core);
-    out << "CodeBreaker 4.0.0, Core " << (core >> 16) << '.' << (core & 0xFFFF) << '\n';
+    out << "CodeBreaker " << cb::kVersion << ", Core " << (core >> 16) << '.' << (core & 0xFFFF) << '\n';
     return 0;
 }
 

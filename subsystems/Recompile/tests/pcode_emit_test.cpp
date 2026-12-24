@@ -64,6 +64,7 @@ CB_TEST("recompile.pcode_emit.integer_instructions_are_statements_on_the_context
     }
     CB_CHECK_EQ(pe_text(0x7C642A14).value_or("?"), std::string("\tctx.r3.u64 = ctx.r4.u64 + ctx.r5.u64;\n"));   // add r3,r4,r5
     CB_CHECK_EQ(pe_text(0x7C6803A6).value_or("?"), std::string("\tctx.lr = ctx.r3.u64;\n"));                                         // mtlr r3
+    CB_CHECK_EQ(pe_text(0xFC400834).value_or("?"), std::string("\tctx.f2.f64 = (double(int64_t(1ull))) / ((double)__builtin_sqrt(ctx.f1.f64));\n"));   // frsqrte f2,f1
 });
 
 CB_TEST("recompile.pcode_emit.what_the_recompiler_writes_itself_is_declined", [] {

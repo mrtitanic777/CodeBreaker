@@ -1,4 +1,4 @@
-// app/regress.hpp -- Logan's milestone regression, run for real: `codebreaker regress <all15|setup|slow>`.
+// app/regress.hpp -- the milestone regression, run for real: `codebreaker regress <all15|setup|slow>`.
 //
 // What the quick gate does not cover, and what is run before a milestone:
 //

@@ -117,6 +117,11 @@ Bytes get(std::string_view url, const Options& options) {
     const std::wstring agent = L"User-Agent: " + widen(options.user_agent);
     WinHttpAddRequestHeaders(request.get(), agent.c_str(), static_cast<DWORD>(-1L), WINHTTP_ADDREQ_FLAG_REPLACE | WINHTTP_ADDREQ_FLAG_ADD);
 
+    if (!options.range.empty()) {
+        const std::wstring range = L"Range: bytes=" + widen(options.range);
+        WinHttpAddRequestHeaders(request.get(), range.c_str(), static_cast<DWORD>(-1L), WINHTTP_ADDREQ_FLAG_ADD);
+    }
+
     if (!WinHttpSendRequest(request.get(), WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0)) winhttp_failed(url, 0, GetLastError(), "request failed");
     if (!WinHttpReceiveResponse(request.get(), nullptr)) winhttp_failed(url, 0, GetLastError(), "no response");
 

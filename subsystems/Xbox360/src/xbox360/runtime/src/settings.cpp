@@ -63,7 +63,7 @@ namespace
             << "; mac_address = 00:1D:D8:00:00:00\n\n"
             << "; Xbox LIVE Arcade license bits (XContentGetLicenseMask): 1 = full game, 0 = trial\n"
             << "license_mask = " << d.licenseMask << "\n\n"
-            << "; Xbox LIVE server (the ports' own, native/x360/server/live_server.py), host:port; several separated by\n"
+            << "; Xbox LIVE server (the ports' own), host:port; several separated by\n"
             << "; commas are tried in order; empty = no network\n"
             << "live_server = " << d.liveServer << "\n\n"
             << "; 1 = the log (<program>.log) also goes to the Xbox LIVE server as it is written, so the developer\n"

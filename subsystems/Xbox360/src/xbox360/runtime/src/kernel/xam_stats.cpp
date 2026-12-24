@@ -100,7 +100,7 @@ namespace
     // u16 n, n x view entry {u16 view, u16 m, m x (u8 wire type, value)}}, little-endian; an entry is one player's:
     // the header (7 = the XUID, 3 = a u32 0: INFER a session context, 2 = a u16 0), then pairs (2 = the column id,
     // the value: 3 int32, 4 int64 / FILETIME, 5 double). At most 100 entries a request, 256 values an entry; the
-    // view id cut to 16 bits as XAM does (XboxLIVEServer docs/cpp_design.md "Leaderboards and stats").
+    // view id cut to 16 bits as XAM does (the server's design document, not in this repository, "Leaderboards and stats").
     using HostStatsPost = int (*)(const uint8_t* body, size_t size);
     HostStatsPost HostPoster()
     {

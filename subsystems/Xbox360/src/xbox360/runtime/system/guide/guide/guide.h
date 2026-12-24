@@ -4,7 +4,7 @@
 // Achievements, the Community (friends, messages, party with voice, over our Xbox LIVE: Shared/runtime/live), a
 // player's Profile, the user's own Profile and Edit Profile, Gamer Zone, the dashboard items and Turn Off Console.
 // Drawn by the XUI library (Shared/runtime/xui); everything runtime-specific goes through guide/host.h.
-// Interface and how to adopt it: Shared/docs/shared_guide.md.
+// Interface and how to adopt it: system/guide/README.md.
 //
 // The entry points open the Guide as the runtime's one system UI (host::OpenSystemUi); a title's XamShow*UI gets
 // their result: 0 (ERROR_SUCCESS) once open, or when the user is not on Xbox LIVE and the screen needs it (nothing

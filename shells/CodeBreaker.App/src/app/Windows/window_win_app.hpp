@@ -52,6 +52,8 @@
 #include "app/source_preview.hpp"
 #include "app/tools.hpp"
 #include "app/tools_run.hpp"
+#include "app/update.hpp"
+#include "app/window_update.hpp"
 #include "app/window_board.hpp"
 #include "app/window_pages.hpp"
 #include "app/window.hpp"
@@ -72,6 +74,7 @@
 #include "core/process.hpp"
 #include "formats/media.hpp"
 #include "core/text.hpp"
+#include "core/version.hpp"
 
 namespace cb::app::window {
 
@@ -115,6 +118,7 @@ constexpr UINT kWmTray = WM_APP + 4;       // the balloon's callbacks (where the
 constexpr UINT kWmBoardProgress = WM_APP + 5;   // the board's extraction has progress to show
 constexpr UINT kWmBoardDone = WM_APP + 6;       // the board's extraction or load has ended
 constexpr UINT kWmBoardLeaders = WM_APP + 7;    // the whole OS's closest functions have been read
+constexpr UINT kWmUpdate = WM_APP + 8;          // the update's worker has something to say
 constexpr UINT_PTR kWwTaskbarTimer = 4;    // a failure shown on the taskbar button while the window is in front: cleared after a few seconds
 constexpr UINT kWwTaskbarErrorMs = 4000;
 constexpr UINT_PTR kWwMinuteTimer = 5;     // the Recent list's "when" words are made new
@@ -151,6 +155,7 @@ void ww_fill_tool_rows(Model& m);
 void ww_load_tool(Model& m, int tool, const tools::Values& values);
 // The key the Settings page's "Show developer tools" row is known by (a preference of this window, kept per user beside the theme: no settings.json key).
 constexpr std::string_view kWwDeveloperKey = "#developer_tools";
+constexpr std::string_view kWwUpdateKey = "#update_check";
 
 // The Settings page from the settings: the main view is Theme, the output folder and Keep the computer responsive, and what this computer can
 // convert; Advanced (m.settings_advanced) is the tools attached to this computer by group, then Performance, Folders and Developer.
@@ -198,11 +203,12 @@ public:
     // the drop target's calls
     void drag_changed(bool over);
     // (not while the folder is being dragged out of this window, nor once Cancel was pressed)
-    bool can_take_files() const { return !drag_out_active_ && !(running_ && cancel_); }
+    bool can_take_files() const { return !drag_out_active_ && !model_.update.open && !(running_ && cancel_); }
     // Files to convert: they start a run, or join the queue of the run under way.
     void add_files(const std::vector<stdfs::path>& files);
     bool drop_on_tool(const std::vector<stdfs::path>& files);
     bool drop_on_board(const std::vector<stdfs::path>& files);
+    void say_updated() { model_.status_text = "CodeBreaker " + std::string(kVersion) + " is installed"; }
     void open_board_at_start(const stdfs::path& image) { initial_board_ = image; }
 
 private:
@@ -236,6 +242,25 @@ private:
     LRESULT on_mouse_leave();
     LRESULT on_mouse_wheel(WPARAM wp, LPARAM lp);
     LRESULT on_left_down(LPARAM lp);
+    // ---- a newer CodeBreaker (window_win_update.cpp)
+    struct UpdateNews {
+        enum class Kind { Looked, Progress, Ended } kind = Kind::Looked;
+        std::optional<update::Release> release;
+        update::Report report;
+        update::Installed installed;
+        std::string failure;
+    };
+    void update_tick();
+    void update_look(bool asked);
+    void update_say(HWND window, UpdateNews news);
+    void on_update_news();
+    void update_show();
+    void update_start();
+    void update_restart();
+    void update_press(UpdateButton button);
+    void update_key(WPARAM key);
+    void update_mouse(float x, float y, bool pressed);
+
     bool left_down_overlay(float mx, float my);
     bool left_down_board_panels(const PageHit& h, float mx, float my);
     void left_down_focus(const PageHit& h);
@@ -431,6 +456,16 @@ private:
     std::optional<board::Board> board_result_;
     std::optional<board::Index> board_result_index_;
     std::optional<board::Signals> board_result_signals_;
+    update::Installation update_here_;
+    std::thread update_worker_;        // asks GitHub, or makes the update
+    bool update_worker_busy_ = false;
+    std::atomic<bool> update_cancel_{false};
+    std::mutex update_lock_;
+    std::optional<UpdateNews> update_news_;             // (under update_lock_) the last thing it said
+    std::optional<update::Release> update_found_;
+    bool update_asked_ = false;        // a person asked: the answer is shown whatever it is
+    bool update_waits_ = false;        // update_found_ is still to be shown
+    bool update_installed_ = false;    // this process is the old version now
     std::thread leaders_worker_;       // reads every program's results, at low priority
     std::atomic<bool> leaders_cancel_{false};
     std::optional<board::CLeaders> leaders_result_;     // (under board_lock_)
@@ -465,7 +500,7 @@ int ww_board_convert_one(const std::string& file, const std::string& board_folde
 int ww_board_batch(std::size_t count, const std::string& board_folder, std::size_t jobs);
 int ww_board_trace(const std::string& trace, const std::string& disk, const std::string& board_folder);
 // A copy of this program that has no console, running the window.
-bool ww_start_detached_copy(const std::string& file, const std::string& board);
+bool ww_start_detached_copy(const std::string& file, const std::string& board, bool updated = false);
 
 }  // namespace native
 

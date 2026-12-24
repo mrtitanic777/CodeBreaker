@@ -5,7 +5,7 @@
 // - "log.h" on the include path with Log(fmt, ...) and Fatal(fmt, ...) (std::format style), as both runtimes have;
 // - the XUI library (Shared/runtime/xui: the drawing) and the live client (Shared/runtime/live: friends, messages,
 //   party, voice) in the same target; the Guide calls both directly.
-// Interface and how to adopt it: Shared/docs/shared_guide.md.
+// Interface and how to adopt it: system/guide/README.md.
 
 #include <cstdint>
 #include <functional>

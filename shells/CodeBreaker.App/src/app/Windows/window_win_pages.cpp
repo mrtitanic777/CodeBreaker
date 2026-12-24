@@ -120,6 +120,11 @@ void WwApp::commit_setting(int field) {
         model_.status_text = model_.developer_tools ? "Developer tools are shown" : "Developer tools are hidden";
         return;
     }
+    if (key == kWwUpdateKey) {
+        update::remember_looks_by_itself(!f.text.empty());
+        model_.status_text = f.text.empty() ? "CodeBreaker will not look for new versions by itself" : "CodeBreaker looks for a new version once a day";
+        return;
+    }
     if (key.empty()) {   // the theme
         theme_ = f.text == "Light" ? settings::Theme::Light : f.text == "Dark" ? settings::Theme::Dark : settings::Theme::System;
         settings::remember_theme(theme_);

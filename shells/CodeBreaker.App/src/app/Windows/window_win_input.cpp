@@ -60,6 +60,7 @@ void WwApp::palette_run(int pick) {
                     set_page(Page::Settings);
                     open_advanced(true);
                     break;
+                case palette::Place::Update: update_look(true); break;
             }
             break;
     }

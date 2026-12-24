@@ -267,6 +267,9 @@ void ww_fill_settings(Model& m, const std::vector<settings::Row>& rows, settings
     m.setting_fields.push_back({"Show developer tools", 4, m.developer_tools ? "1" : "", {}, false, "",
                                 "The batch, check and maintenance tools are listed on the Tools page too."});
     m.setting_keys.push_back(std::string(kWwDeveloperKey));
+    m.setting_fields.push_back({"Tell me about new versions", 4, update::looks_by_itself() ? "1" : "", {}, false, "",
+                                "Asks GitHub once a day. Nothing about you is sent. You have " + std::string(kVersion) + "."});
+    m.setting_keys.push_back(std::string(kWwUpdateKey));
     for (const settings::Capability& c : settings::capabilities(rows)) m.capabilities.push_back({c.label, c.note, c.ready, c.key, c.folder});
 }
 
