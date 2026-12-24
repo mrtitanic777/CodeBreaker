@@ -63,7 +63,6 @@ private:
     void ReadTables(const cb::formats::pe::Image& image);
 
     const std::uint8_t* bytes_;
-    std::size_t size_;
     std::uint16_t machine_ = 0;
     bool is64Bit_ = false;
     std::uint64_t imageBase_ = 0;

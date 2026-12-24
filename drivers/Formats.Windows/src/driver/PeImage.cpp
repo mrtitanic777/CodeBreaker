@@ -63,7 +63,7 @@ bool PeImage::IsPe(const std::uint8_t* bytes, std::size_t size) {
     return probe && (probe->magic == Pe32Magic || probe->magic == Pe32PlusMagic);
 }
 
-PeImage::PeImage(const std::uint8_t* bytes, std::size_t size) : bytes_(bytes), size_(size) {
+PeImage::PeImage(const std::uint8_t* bytes, std::size_t size) : bytes_(bytes) {
     if (!IsPe(bytes, size)) {
         throw PeFormatError("no PE header");
     }

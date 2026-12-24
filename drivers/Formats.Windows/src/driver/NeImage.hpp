@@ -62,7 +62,6 @@ private:
     void ReadTables(const cb::formats::ne::Module& module);
 
     const std::uint8_t* bytes_;
-    std::size_t size_;
     std::string moduleName_;
     std::uint64_t entryPoint_ = 0;
     std::vector<NeSegment> segments_;

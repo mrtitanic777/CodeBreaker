@@ -665,7 +665,7 @@
       ],
       "linked": true,
       "files": 63,
-      "lines": 16078,
+      "lines": 16076,
       "publicHeaderLines": 2347,
       "largestFile": "src/upx.cpp",
       "largestFileLines": 904
@@ -770,7 +770,7 @@
       "exports": [],
       "linked": true,
       "files": 1348,
-      "lines": 309266,
+      "lines": 309277,
       "publicHeaderLines": 2418,
       "largestFile": "src/build/x86cc/front/scan/sjis2unc.h",
       "largestFileLines": 7264
@@ -844,7 +844,7 @@
       "exports": [],
       "linked": true,
       "files": 115,
-      "lines": 98835,
+      "lines": 98850,
       "publicHeaderLines": 3645,
       "largestFile": "src/decompile/engine/capstone_a64_tables.inc",
       "largestFileLines": 26772
@@ -1860,7 +1860,7 @@
   ],
   "totals": {
     "components": 53,
-    "lines": 1606509,
+    "lines": 1606533,
     "exports": 54
   }
 }
