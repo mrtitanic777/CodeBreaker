@@ -447,6 +447,36 @@ CB_TEST("translate.native_l2.c_backend.fields_of_other_widths_beside_a_passed_sc
     CB_CHECK(written(true).find("codebreaker_frame") == std::string::npos);
 });
 
+// A local in the room between two parts of the frame's record is a part of it as well (USER's 7:4D34, a menu item's text pointer).
+CB_TEST("translate.native_l2.c_backend.a_local_in_the_room_of_a_record_is_part_of_it", [] {
+    const auto found = l2cases_recorded().find("c_backend/moved_buffer_fields");
+    CB_CHECK(found != l2cases_recorded().end() && found->second.size() == 3);
+    if (found == l2cases_recorded().end() || found->second.size() != 3) return;
+    const cb::Json word = {{"kind", "i16"}}, wide = {{"kind", "i32"}}, words = {{"kind", "array"}, {"elem", word}, {"count", 4}};
+    const auto name = [](const std::string& kind, const std::string& n, const cb::Json& type) {
+        return cb::Json{{"node", "Name"}, {"sym", {{"kind", kind}, {"name", n}}}, {"type", type}};
+    };
+    const auto statement = [](const cb::Json& e) { return cb::Json{{"node", "ExprStmt"}, {"expr", e}}; };
+    const auto call = [&](const cb::Json& x) {
+        return statement({{"node", "Call"}, {"fn", name("func", "sub_7_35B2", {{"kind", "func"}, {"ret", word}})}, {"args", cb::Json::array({x})}, {"type", word}});
+    };
+    cb::Json args = cb::json::parse(found->second[2].args), body = cb::Json::array();
+    const std::vector<std::pair<std::string, cb::Json>> locals = {{"iStack_20", word}, {"iStack_1e", wide}, {"iStack_1a", word}, {"iStack_16", wide}, {"aiStack_10", words}};
+    for (const auto& [n, type] : locals) body.push_back({{"node", "Local"}, {"sym", {{"kind", "local"}, {"name", n}}}, {"type", type}});
+    for (const auto& [n, type] : locals)
+        if (type != words) body.push_back(statement({{"node", "Assign"}, {"target", name("local", n, type)}, {"value", {{"node", "Lit"}, {"value", 2}, {"text", "2"}, {"type", word}}}}));
+    body.push_back(call({{"node", "Unary"}, {"op", "&"}, {"x", name("local", "iStack_20", word)}, {"type", {{"kind", "ptr"}, {"space", "near"}, {"to", word}}}}));
+    body.push_back(call(name("local", "aiStack_10", words)));
+    body.push_back(call(name("local", "iStack_1a", word)));   // (read as well as set)
+    body.push_back(call(name("local", "iStack_16", wide)));
+    args[0]["$v"]["body"] = body;
+    const auto [status, text] = cb::translate::ctree::call(found->second[2].fn, args.dump());
+    CB_CHECK_EQ(status, 0);
+    if (status != 0) return;
+    const std::string written = cb::json::parse(text)["$t"][0].get<std::string>();
+    CB_CHECK_EQ(written.find("codebreaker_frame.iStack_16 = 2;") != std::string::npos ? std::string() : written, std::string());
+});
+
 // A far pointer's own segment at its offset widened to a number plus k, through a pointer cast on the way, is the bytes k past it:
 // SUWIN 8:0000 read the field at +6 of the record it was handed as `(T __far *)((int)(T __far *)p + 6)`, through segment 0.
 CB_TEST("translate.native_l2.c_backend.a_far_pointers_own_segment_at_its_offset_plus_k_is_the_bytes_past_it", [] {

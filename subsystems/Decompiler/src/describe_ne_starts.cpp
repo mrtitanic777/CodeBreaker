@@ -311,13 +311,24 @@ std::vector<std::int64_t> prologues_after_ends(const Code16& code) {
 
 // Whether what was pushed just before `at` is an argument: only more pushes and the loading of registers come between it and a far call, or one
 // within the segment (`push cs / call`: SYSDETMG's 5:3534 pushes a text's place, 4862h, for its 5:41B2; what lies there of its own segment ends in a
-// `retf 0Ch`, and its own `retf 12h` was never read).
-static bool pushed_for_a_call(const Code16& code, std::int64_t at) {
+// `retf 0Ch`, and its own `retf 12h` was never read). A short jump forward to the call is gone along: two arms push a different number each for
+// one call (USER's 19:0C28: `push 200Fh / jmp / .. / push E00Fh / lcall`; at 200Fh, inside an instruction, a `ret 2` is met: its own is `ret 4`).
+// (`value`, the number pushed: the place just after that jump is where the code jumped to comes back -- USER's 4:4B80)
+static bool pushed_for_a_call(const Code16& code, std::int64_t at, std::int64_t value) {
     bool cs = false;   // (CS was pushed last)
+    bool jumped = false;
     for (int n = 0; n < 12; ++n) {
         const Insn* i = code.one(at);
         if (i == nullptr) return false;
         if (i->mn == "lcall" || (i->mn == "call" && cs)) return true;
+        if (i->mn == "jmp" && i->size == 2 && !jumped) {
+            const std::int64_t to = number_of(i->op_str).value_or(-1);
+            if (to <= at || to - at > 0x40 || value == i->end()) return false;
+            jumped = true;
+            at = to;
+            continue;
+        }
+        if (jumped && i->mn == "push" && i->op_str == "bp") return false;   // (a function's start: the worker of a stub)
         cs = i->mn == "push" && i->op_str == "cs";
         if (!eq_any(i->mn, {"push", "mov", "lea", "les", "xor", "sub", "add"})) return false;
         at = i->end();
@@ -389,7 +400,7 @@ Return returns(const Code16& code, std::int64_t off, std::int64_t limit, std::op
             target = number_of(ins.op_str);
         else if (!ins.op_str.empty() && std::all_of(ins.op_str.begin(), ins.op_str.end(), [](unsigned char c) { return std::isdigit(c) != 0; }))
             target = number_of(ins.op_str);   // (below 10 the decoder writes the place in decimal: `jmp 8`)
-        if (ins.mn == "push" && target && off < *target && *target < len && !pushed_for_a_call(code, ins.address + ins.size)) {
+        if (ins.mn == "push" && target && off < *target && *target < len && !pushed_for_a_call(code, ins.address + ins.size, *target)) {
             // a return address it pushes -- the stubs push the place of a `retf N` (KRNL386's LoadResource: push 13Dh ...
             // jmp worker; at 13Dh, retf 4) -- only when a return is what is there: a constant pushed as an argument is not
             // one (USER sub_24_00F6's `push 98Bh` was followed into the function after it, to a `ret 0EEBh` in its bytes,
@@ -400,7 +411,11 @@ Return returns(const Code16& code, std::int64_t off, std::int64_t limit, std::op
             // a frame of its own: GetWindowText pushes AB36h, `push bp / mov bp, sp ...`, which ends in its `retf 8`)
             if (is_prologue(bytes, *target)) work.push_back({*target, false}), owed = true;
             const std::vector<Insn> there = code.decode(*target, *target + 24, false, 8);
-            int k = 0;
+            // (code of its own just past a jump over it, a little longer: USER's 4:4B80 pushes 4B9Dh, does its work and jumps past `xor ax, ax / cmp dx, 0 /
+            // jl / inc ax / pop ds / leave / retf 8`. Not read, it took nothing, and its callers' C gave it one word of four)
+            const bool jumped_over = *target > ins.address + ins.size && *target - ins.address < 0x40 && bytes[static_cast<std::size_t>(*target) - 2] == 0xEB &&
+                                     static_cast<std::int8_t>(bytes[static_cast<std::size_t>(*target) - 1]) > 0;
+            int k = jumped_over ? -4 : 0;
             for (const Insn& t : there) {
                 if (t.mn == "ret" || t.mn == "retf") {
                     work.push_back({*target, false});
@@ -408,7 +423,7 @@ Return returns(const Code16& code, std::int64_t off, std::int64_t limit, std::op
                     break;
                 }
                 if (t.mn == "pop") continue;   // (the registers it saved, taken back first)
-                if (k >= 2 || t.mn.starts_with("j") || t.mn == "call" || t.mn == "lcall") break;
+                if (k >= 2 || (t.mn.starts_with("j") && (!jumped_over || t.mn == "jmp")) || t.mn == "call" || t.mn == "lcall") break;
                 ++k;
             }
         }

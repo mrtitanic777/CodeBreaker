@@ -358,11 +358,33 @@ NeDescription describe16(const formats::ne::Module& m, const std::filesystem::pa
         }
         lines.push_back(model_line(d, va, nm, dist));
     }
-    const auto import_bytes = [&](const std::string& name) {   // (one imported by name is asked for as `VERX.GETFILEVERSIONINFO`)
+    std::map<std::string, std::int64_t> by_calls;
+    const auto import_bytes = [&](const std::string& name) -> std::optional<std::int64_t> {   // (one imported by name is asked for as `VERX.GETFILEVERSIONINFO`)
+        if (const auto told = by_calls.find(name); told != by_calls.end()) return told->second;
         const auto named = d.named_imports.find(name);
         return knowledge.win16_argument_bytes(named != d.named_imports.end() ? named->second.first + "." + named->second.second : name);
     };
     d.caller_cleaned = caller_cleaned_imports(d, import_bytes);
+    // An import whose module does not show what it takes -- KRNL386's entries to 32-bit code, `mov cx, n / jmp 41F8` -- takes what the calls here push for
+    // it, where most say the same. USER calls KERNEL.485 with three words, and without their number the C gave none: the stack was six bytes off after it.
+    // A function of its own whose return is not seen (one that goes on through a table) is told the same way.
+    if (policy.call_overrides) {
+        std::map<std::string, std::vector<std::int64_t>> said;
+        call_overrides(d, import_bytes, &said);
+        for (auto& [nm, sizes] : said) {
+            std::sort(sizes.begin(), sizes.end());
+            const std::int64_t middle = sizes[sizes.size() / 2];   // (what more than half say is the middle one)
+            if (std::count(sizes.begin(), sizes.end(), middle) * 2 > static_cast<std::ptrdiff_t>(sizes.size())) by_calls[nm] = middle;
+        }
+        for (std::string& l : lines) {
+            const auto f = text::split(l, '\t');
+            if (f.size() < 5 || f[0] != "F" || f[3] != "-1" || !f[4].starts_with("__stdcall16")) continue;
+            const auto told = by_calls.find(std::string(f[1]));
+            if (told == by_calls.end() || told->second == 0) continue;
+            const std::size_t at = f[0].size() + f[1].size() + f[2].size() + 3;
+            l.replace(at, 2, std::to_string(told->second));
+        }
+    }
     if (policy.call_overrides)
         for (std::string& l : call_overrides(d, import_bytes)) lines.push_back(std::move(l));
     for (std::string& l : jump_tables(d)) lines.push_back(std::move(l));
