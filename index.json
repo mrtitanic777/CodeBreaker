@@ -146,7 +146,7 @@
       "exports": [],
       "linked": true,
       "files": 125,
-      "lines": 24089,
+      "lines": 24113,
       "publicHeaderLines": 8296,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
@@ -395,10 +395,10 @@
       "exports": [],
       "linked": true,
       "files": 24,
-      "lines": 4620,
-      "publicHeaderLines": 966,
+      "lines": 4646,
+      "publicHeaderLines": 968,
       "largestFile": "src/store.cpp",
-      "largestFileLines": 691
+      "largestFileLines": 697
     },
     {
       "binary": "Core.Store.lib",
@@ -770,7 +770,7 @@
       "exports": [],
       "linked": true,
       "files": 1348,
-      "lines": 309218,
+      "lines": 309266,
       "publicHeaderLines": 2418,
       "largestFile": "src/build/x86cc/front/scan/sjis2unc.h",
       "largestFileLines": 7264
@@ -844,7 +844,7 @@
       "exports": [],
       "linked": true,
       "files": 115,
-      "lines": 98819,
+      "lines": 98835,
       "publicHeaderLines": 3645,
       "largestFile": "src/decompile/engine/capstone_a64_tables.inc",
       "largestFileLines": 26772
@@ -1421,7 +1421,7 @@
       "exports": [],
       "linked": true,
       "files": 70,
-      "lines": 16375,
+      "lines": 16374,
       "publicHeaderLines": 2766,
       "largestFile": "src/flat_thunk.cpp",
       "largestFileLines": 1453
@@ -1534,7 +1534,7 @@
       "exports": [],
       "linked": true,
       "files": 133,
-      "lines": 36688,
+      "lines": 36689,
       "publicHeaderLines": 5224,
       "largestFile": "tests/translate/java_ports_test.cpp",
       "largestFileLines": 1578
@@ -1860,7 +1860,7 @@
   ],
   "totals": {
     "components": 53,
-    "lines": 1606395,
+    "lines": 1606509,
     "exports": 54
   }
 }

@@ -106,6 +106,8 @@ public:
     Rows table(std::string_view platform, std::string_view kind);
     // The kind's authored file loaded again first when it changed, then the rows.
     Rows authored_table(const KindId& kind);
+    // One value of such a kind, brought up to date the same way: the whole kind is read only when its file has changed.
+    std::optional<Value> authored_value(const KindId& kind, std::string_view key);
 
     // The stamp a whole kind was made under, or nullopt.
     std::optional<std::string> stamp_of(std::string_view platform, std::string_view kind);

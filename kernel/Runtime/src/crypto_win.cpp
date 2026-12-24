@@ -15,14 +15,12 @@ namespace cb::crypto {
 // ---- CNG hashes ---------------------------------------------------------------------------------------
 
 struct Hasher::Impl {
-    BCRYPT_ALG_HANDLE alg = nullptr;
     BCRYPT_HASH_HANDLE hash = nullptr;
     std::size_t digest_size = 0;
     bool finished = false;
 
     ~Impl() {
         if (hash != nullptr) BCryptDestroyHash(hash);
-        if (alg != nullptr) BCryptCloseAlgorithmProvider(alg, 0);
     }
 };
 
@@ -43,15 +41,41 @@ const wchar_t* algorithm_name(Hasher::Algorithm a) {
     return BCRYPT_SHA256_ALGORITHM;
 }
 
+// An algorithm's provider, opened at its first hash and kept: opening one costs more than hashing a small text.
+struct Provider {
+    explicit Provider(Hasher::Algorithm a) {
+        check(BCryptOpenAlgorithmProvider(&alg, algorithm_name(a), nullptr, 0), "open provider");
+        ULONG got = 0;
+        check(BCryptGetProperty(alg, BCRYPT_HASH_LENGTH, reinterpret_cast<PUCHAR>(&digest_size), sizeof(digest_size), &got, 0),
+              "hash length");
+    }
+    BCRYPT_ALG_HANDLE alg = nullptr;   // (never closed: hashes are made until the process ends, on any thread)
+    ULONG digest_size = 0;
+};
+
+template <Hasher::Algorithm A>
+const Provider& kept_provider() {
+    static const Provider provider(A);
+    return provider;
+}
+
+const Provider& provider_of(Hasher::Algorithm a) {
+    switch (a) {
+        case Hasher::Algorithm::Md5: return kept_provider<Hasher::Algorithm::Md5>();
+        case Hasher::Algorithm::Sha1: return kept_provider<Hasher::Algorithm::Sha1>();
+        case Hasher::Algorithm::Sha256: return kept_provider<Hasher::Algorithm::Sha256>();
+        case Hasher::Algorithm::Sha384: return kept_provider<Hasher::Algorithm::Sha384>();
+        case Hasher::Algorithm::Sha512: return kept_provider<Hasher::Algorithm::Sha512>();
+    }
+    return kept_provider<Hasher::Algorithm::Sha256>();
+}
+
 }  // namespace
 
 Hasher::Hasher(Algorithm a) : impl_(std::make_unique<Impl>()) {
-    check(BCryptOpenAlgorithmProvider(&impl_->alg, algorithm_name(a), nullptr, 0), "open provider");
-    ULONG size = 0, got = 0;
-    check(BCryptGetProperty(impl_->alg, BCRYPT_HASH_LENGTH, reinterpret_cast<PUCHAR>(&size), sizeof(size), &got, 0),
-          "hash length");
-    impl_->digest_size = size;
-    check(BCryptCreateHash(impl_->alg, &impl_->hash, nullptr, 0, nullptr, 0, 0), "create hash");
+    const Provider& provider = provider_of(a);
+    impl_->digest_size = provider.digest_size;
+    check(BCryptCreateHash(provider.alg, &impl_->hash, nullptr, 0, nullptr, 0, 0), "create hash");
 }
 
 Hasher::Hasher(Hasher&&) noexcept = default;

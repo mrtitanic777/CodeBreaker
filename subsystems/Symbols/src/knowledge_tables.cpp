@@ -93,9 +93,8 @@ public:
 
     std::optional<std::uint32_t> header_bytes(std::string_view name) override {
         record("win32", "argument_bytes.header", name);
-        const Rows header = store_.authored_table({"win32", "argument_bytes.header"});
-        const Value* v = header.find(std::string(name));
-        return v != nullptr ? bytes_of(*v) : std::nullopt;
+        const std::optional<Value> v = store_.authored_value({"win32", "argument_bytes.header"}, name);   // (asked for every import)
+        return v ? bytes_of(*v) : std::nullopt;
     }
     std::optional<api_arguments::Known> scanned(std::string_view stem, std::string_view name) override {
         const std::string key = std::string(stem) + "." + std::string(name);

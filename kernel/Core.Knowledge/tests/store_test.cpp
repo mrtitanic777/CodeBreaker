@@ -316,6 +316,24 @@ CB_TEST("knowledge.store.authored_kinds_load_from_the_checkouts_files", [] {
     CB_CHECK(t.store.authored_table({"win16", "no-such-kind"}).empty());
 });
 
+CB_TEST("knowledge.store.one_authored_value_is_what_the_whole_kind_has", [] {
+    TestStore t;
+    // the first question reads the kind's file; the answers are the table's, and a key it does not have is none
+    const std::optional<Value> first = t.store.authored_value({"win16", "api_model"}, "GLOBALLOCK");
+    const Rows api = t.store.authored_table({"win16", "api_model"});
+    CB_CHECK_EQ(api.size(), win16_model_count());
+    for (const auto& [key, value] : api) CB_CHECK(t.store.authored_value({"win16", "api_model"}, key) == std::optional<Value>(value));
+    CB_CHECK(first == std::optional<Value>(*api.find("GLOBALLOCK")));
+    CB_CHECK(!t.store.authored_value({"win16", "api_model"}, "NOSUCHFUNCTION"));
+    // rows made under another stamp are not answered from: the file is read again
+    (void)t.store.ensure({"win16", "api_model"}, "another file's", [] { return Rows(); }, "a test", Origin::Authored);
+    CB_CHECK(t.store.authored_value({"win16", "api_model"}, "GLOBALLOCK") == first);
+    // a kind no file holds is the base's rows alone
+    CB_CHECK(!t.store.authored_value({"win16", "no-such-kind"}, "x"));
+    t.store.put("win16", "no-such-kind", "x", Value(3), "a test");
+    CB_CHECK(t.store.authored_value({"win16", "no-such-kind"}, "x") == std::optional<Value>(Value(3)));
+});
+
 CB_TEST("knowledge.store.kinds_listing_counts_by_origin", [] {
     TestStore t;
     (void)t.store.authored_table({"win16", "api_model"});

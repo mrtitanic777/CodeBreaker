@@ -408,6 +408,12 @@ Rows Store::authored_table(const KindId& kind) {
     return table(kind.platform, kind.kind);
 }
 
+std::optional<Value> Store::authored_value(const KindId& kind, std::string_view key) {
+    const std::optional<AuthoredKind> authored = sources_.lookup(kind);
+    if (authored && stamp_of(kind.platform, kind.kind) != sources_.stamp(*authored)) (void)sources_.authored(kind, *this);
+    return get(kind.platform, kind.kind, key);
+}
+
 std::optional<std::string> Store::stamp_of(std::string_view platform, std::string_view kind) {
     std::lock_guard lock(mutex_);
     const auto rows = db_->database.query("SELECT stamp FROM loaded WHERE platform=? AND kind=?",

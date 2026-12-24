@@ -93,6 +93,14 @@ Making p-code is 6 to 9% of a decompile and no function of the core has more tha
 passes, not faster ones. Tried with nothing or 1% gained: operation inputs kept in the operation; fetching Varnodes ahead; a rule pool that
 stops where the last pass made its last change.
 
+### `decompile`, the program's own share (2026-12-24)
+
+`avifil32.dll` (32-bit, 775 functions), without the time of `decompiler.exe`: 14.0 to 9.8 s of processor time; `version.dll` as a whole,
+4.1 to 1.6 s (machine shared, same output). The size of each import's arguments was found by reading its whole table of 7,279 rows
+(`Store::authored_value` reads one), and the system's hash provider was opened for every hash.
+
+Reading instructions was 1 to 9% of the program's own time in `decompile` and `pe-source`, so a faster first `at()` would not show there.
+
 ### Modules, writers, emulators
 
 Measured 2026-11-14, cold and warm (`measure`, fresh state folder):
