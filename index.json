@@ -146,7 +146,7 @@
       "exports": [],
       "linked": true,
       "files": 125,
-      "lines": 23866,
+      "lines": 24089,
       "publicHeaderLines": 8296,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
@@ -1043,8 +1043,8 @@
       "exports": [],
       "linked": true,
       "files": 194,
-      "lines": 30292,
-      "publicHeaderLines": 3300,
+      "lines": 30326,
+      "publicHeaderLines": 3322,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
     },
@@ -1851,8 +1851,8 @@
       "usedBy": [],
       "exports": [],
       "linked": true,
-      "files": 4,
-      "lines": 609,
+      "files": 5,
+      "lines": 751,
       "publicHeaderLines": 0,
       "largestFile": "src/speed/x86prof.cpp",
       "largestFileLines": 274
@@ -1860,7 +1860,7 @@
   ],
   "totals": {
     "components": 53,
-    "lines": 1605379,
+    "lines": 1605778,
     "exports": 54
   }
 }

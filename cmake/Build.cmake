@@ -804,6 +804,13 @@ cb_unity(cb_tests "${CB_ALL_TESTS}")
 if(MSVC)
   target_compile_options(cb_tests PRIVATE /Od)
 endif()
+# The programs' allocator for small blocks: without it a quarter of a long test's time is the system heap's. (A library of its own: optimized.
+# 64-bit only, as in shells/CodeBreaker.)
+if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+  add_library(cb_tests_allocator OBJECT ${CB_REPO}/shells/CodeBreaker.App/src/app/Windows/allocator_main.cpp)
+  cb_apply_flags(cb_tests_allocator)
+  target_sources(cb_tests PRIVATE $<TARGET_OBJECTS:cb_tests_allocator>)
+endif()
 # Every area library (cb_area records it in CB_AREAS), so a new area needs no edit here.
 get_property(CB_ALL_AREAS GLOBAL PROPERTY CB_AREAS)
 # ---- the libraries each library links to: A names B when code of A calls code B defines. The graph has no cycles, and GNU ld reads each library once,

@@ -24,6 +24,10 @@ learned, and what is open.
   tables against the runtime. The comparisons with Zydis and Capstone used a program that is not in the repository.
 - **The decompiler:** `speed\decprof.cmd` builds `decompiler.exe` with the same sampler; it takes a description (`describe_dll.ps1` makes one
   from a DLL). `DECPROF_LINES`, `DECPROF_OF` (callers) and `DECPROF_AT` (source lines) choose the report; set `CB_LANGUAGES`.
+- **A test or any other program:** `speed\testprof.cmd [program]` links the last Release build's objects again with function names, into
+  `build\testprof`, and builds `testprof.exe`, which starts a program and samples it from outside:
+  `testprof.exe -lines 30 -seconds 45 build\testprof\cb_tests.exe --filter NAME` (`-of NAME` lists a function's callers). Give the program's
+  path with backslashes. `cb_tests --filter NAME --times` gives the seconds.
 - **Timing tests** that print and do not check: `pcode_cpu_bench_test` (p-code emulator against the own core), `asset_bench_test`
   (`CB_XBOX_BENCH_DIR`), `fixes_speed_test` (a loose bound that catches an accidental quadratic), `port.arith16.bench` (`CB_BENCH_JSON`,
   `CB_BENCH_SOURCE`), `CB_P2_TIME` (old-C port passes), and `cb_sdk_bench` (each SDK call against the internal one: the SDK may add no
@@ -117,6 +121,21 @@ results are kept by signature and object-code digest.
 
 The floating-point change does the operation first and applies the ARM manual's NaN rule, out of line, only when the result is a NaN (same
 bits on 16 million cases with MSVC, clang-cl and GCC).
+
+### Tests (2026-12-24)
+
+The longest tests, alone in the program, beside other builds that kept the machine about 90% busy:
+
+| Test | Before | After | What was slow |
+|---|---:|---:|---|
+| Nintendo DS homebrew (DinoDS, 1,588 runs) | 126 s | 25 s | memory compared a byte at a time after each run (now `lane_kit::add_changes`, by blocks) |
+| C to Java and back | 289 s | 100 s | clang's JSON: an object's members copied each time it grew (now `QuickReader` in `core/json`) |
+| NASM corpus (234 runs, 317 MB) | 195-230 s | 155 s | the system heap |
+| PlayStation 4 homebrew, part 2 of 4 | 210 s | 144 s | the system heap |
+
+`cb_tests` now has the programs' small-block allocator, which every test gains from. What is left of the last two is the x86 assembler, with no
+function above 5%. Tried there with no gain that could be measured in the program: expressions of two terms held without the heap, labels
+looked up without copying the name, lines read in runs.
 
 ## Lessons worth keeping
 

@@ -79,9 +79,7 @@ vl::Effects threedo_effects(const stdfs::path& path, std::uint32_t entry, const 
     const emulate::arm::RunResult run = emulate::pcode_cpu::run(bus, kLoad + entry, options);   // (the one emulator, on the big-endian ARMv4T description)
 
     std::vector<std::string> changed;
-    for (std::size_t i = 0; i < before.size() && lane_kit::has_room(changed); ++i) {
-        if (before[i] != ram[i]) lane_kit::add_change(changed, std::format("{:08x}={:02x}", kLoad + i, ram[i]));
-    }
+    lane_kit::add_changes(changed, before, ram, [&](std::size_t i, std::uint8_t v) { return std::format("{:08x}={:02x}", kLoad + i, v); });
     Bytes saved;
     for (std::size_t i = 4; i < 12; ++i) {
         for (int shift = 0; shift < 32; shift += 8) saved.push_back(static_cast<std::uint8_t>(run.r[i] >> shift));

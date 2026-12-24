@@ -85,8 +85,7 @@ vl::Effects nds_effects(const stdfs::path& path, std::uint32_t entry, const vl::
     // what the run changed in the memories of the machine (the program is in main RAM: its own bytes are not an effect unless the run rewrote them)
     std::vector<std::string> changed;
     for (std::size_t k = 0; k < regions.size(); ++k)
-        for (std::size_t i = 0; i < before[k].size() && lane_kit::has_room(changed); ++i)
-            if (before[k][i] != regions[k].memory[i]) lane_kit::add_change(changed, std::format("{:08x}={:02x}", regions[k].base + i, regions[k].memory[i]));
+        lane_kit::add_changes(changed, before[k], regions[k].memory, [&](std::size_t i, std::uint8_t v) { return std::format("{:08x}={:02x}", regions[k].base + i, v); });
     Bytes saved;
     for (std::size_t i = 4; i < 12; ++i)
         for (int shift = 0; shift < 32; shift += 8) saved.push_back(static_cast<std::uint8_t>(run.r[i] >> shift));

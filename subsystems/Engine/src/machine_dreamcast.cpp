@@ -159,8 +159,7 @@ vl::Effects outcome(const sh2::RunResult& run, const std::vector<Watched>& watch
     put_word(status, run.fpul);
     std::vector<std::string> changed;
     for (const Watched& w : watched)
-        for (std::size_t i = 0; i < w.before.size() && lane_kit::has_room(changed); ++i)
-            if (w.before[i] != w.memory[i]) lane_kit::add_change(changed, std::format("{:08x}={:02x}", w.base + i, w.memory[i]));
+        lane_kit::add_changes(changed, w.before, w.memory, [&](std::size_t i, std::uint8_t v) { return std::format("{:08x}={:02x}", w.base + i, v); });
     std::vector<std::string> io;
     for (const sh2::BusAccess& x : run.io) {
         if (!lane_kit::add_line(io, lane_kit::io_line(x.text(), x.address, x.value))) break;

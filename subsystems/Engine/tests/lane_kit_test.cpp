@@ -263,6 +263,29 @@ CB_TEST("engine.lane_kit.shared.a_log_past_the_cap_ends_with_its_marker", [] {
     CB_CHECK_EQ(changes.back(), std::string(verify::lanes::kWritesCappedLine));
 });
 
+CB_TEST("engine.lane_kit.shared.the_changes_of_a_run_are_every_byte_that_differs", [] {
+    // against the plain way, a byte at a time, on memories with changes at the ends, at block edges and at random
+    std::uint32_t random = 12345;
+    const auto line = [](std::size_t i, std::uint8_t v) { return std::format("{:x}={:02x}", i, v); };
+    for (const std::size_t size : {std::size_t(0), std::size_t(1), std::size_t(4095), std::size_t(4096), std::size_t(4097), std::size_t(20000)})
+        for (const std::size_t count : {std::size_t(0), std::size_t(1), std::size_t(7), std::size_t(300), std::size_t(20000)}) {
+            Bytes before(size), after;
+            for (std::size_t i = 0; i < size; ++i) before[i] = static_cast<std::uint8_t>(i * 31);
+            after = before;
+            if (size != 0 && count != 0) {
+                after.front() ^= 1;
+                after.back() ^= 2;
+                if (size > 4096) after[4095] ^= 4, after[4096] ^= 8;
+                for (std::size_t k = 0; k < count; ++k) after[(random = random * 1664525 + 1013904223) % size] ^= static_cast<std::uint8_t>(random >> 24);
+            }
+            std::vector<std::string> plain, quick;
+            for (std::size_t i = 0; i < size && lane_kit::has_room(plain); ++i)
+                if (before[i] != after[i]) lane_kit::add_change(plain, line(i, after[i]));
+            lane_kit::add_changes(quick, before, after, line);
+            CB_CHECK(plain == quick);
+        }
+});
+
 CB_TEST("engine.lane_kit.shared.detect_parts_are_the_inputs_of_a_detector", [] {
     const Bytes file = {1, 2, 3, 4, 5, 6};
     formats::detect::DetectInput in;

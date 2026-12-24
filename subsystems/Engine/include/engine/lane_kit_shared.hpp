@@ -2,8 +2,10 @@
 // starting state is read, the loaded-program cache, the log cap and the detectors' view of a file. One version each, here.
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <format>
 #include <functional>
@@ -53,6 +55,26 @@ inline bool add_line(std::vector<std::string>& log, std::string line, std::strin
 inline bool add_change(std::vector<std::string>& log, std::string line) { return add_line(log, std::move(line), verify::lanes::kWritesCappedLine); }
 // True until the log has been ended with its marker: a loop that finds the lines can stop when this is false (and so does not format what would be dropped).
 inline bool has_room(const std::vector<std::string>& log) { return log.size() <= verify::lanes::kLogCap; }
+
+// The first place at or after `from` where the two memories (of one size) differ; their size when there is none. A run changes a few bytes of megabytes:
+// equal stretches are compared a block at a time.
+inline std::size_t next_change(ByteView before, ByteView after, std::size_t from) {
+    constexpr std::size_t kBlock = 4096;
+    const std::size_t size = before.size();
+    while (from < size) {
+        const std::size_t n = std::min(kBlock, size - from);
+        if (std::memcmp(before.data() + from, after.data() + from, n) != 0)
+            return static_cast<std::size_t>(std::mismatch(before.begin() + static_cast<std::ptrdiff_t>(from), before.end(), after.begin() + static_cast<std::ptrdiff_t>(from)).first - before.begin());
+        from += n;
+    }
+    return size;
+}
+// Adds a line to `changed` for every byte a run changed, in order, while there is room; `line(i, value)` writes the one of byte `i`.
+template <class Line>
+void add_changes(std::vector<std::string>& changed, ByteView before, ByteView after, Line line) {
+    if (after.size() < before.size()) before = before.first(after.size());
+    for (std::size_t i = next_change(before, after, 0); i < before.size() && has_room(changed); i = next_change(before, after, i + 1)) add_change(changed, line(i, after[i]));
+}
 
 // ---- a line of a run's hardware-access log, and the platform's writer ---------------------------------------------------------------------
 

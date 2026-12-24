@@ -217,8 +217,7 @@ lanes::Effects ps1_effects(const stdfs::path& path, std::uint32_t entry, const l
     // what the run changed (the program lives in this memory: an edited byte the function does not write is the source's difference, not the function's)
     std::vector<std::string> changed;
     const ByteView after = bus.memory();
-    for (std::size_t i = 0; i < before.size() && lane_kit::has_room(changed); ++i)
-        if (before[i] != after[i]) lane_kit::add_change(changed, std::format("{:06x}={:02x}", i, after[i]));
+    lane_kit::add_changes(changed, before, after, [&](std::size_t i, std::uint8_t v) { return std::format("{:06x}={:02x}", i, v); });
     Bytes saved;
     for (std::size_t i = 16; i < 24; ++i)
         for (int shift = 0; shift < 32; shift += 8) saved.push_back(static_cast<std::uint8_t>(run.r[i] >> shift));
@@ -279,8 +278,7 @@ lanes::Effects gba_effects(const stdfs::path& path, std::uint32_t entry, const l
     // what the run changed in the machine's memories (the program is in the ROM, which a run cannot write)
     std::vector<std::string> changed;
     for (std::size_t k = 0; k < regions.size(); ++k)
-        for (std::size_t i = 0; i < before[k].size() && lane_kit::has_room(changed); ++i)
-            if (before[k][i] != regions[k].memory[i]) lane_kit::add_change(changed, std::format("{:08x}={:02x}", regions[k].base + i, regions[k].memory[i]));
+        lane_kit::add_changes(changed, before[k], regions[k].memory, [&](std::size_t i, std::uint8_t v) { return std::format("{:08x}={:02x}", regions[k].base + i, v); });
     Bytes saved;
     for (std::size_t i = 4; i < 12; ++i)
         for (int shift = 0; shift < 32; shift += 8) saved.push_back(static_cast<std::uint8_t>(run.r[i] >> shift));

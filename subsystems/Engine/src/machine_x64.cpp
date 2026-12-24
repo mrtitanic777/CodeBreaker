@@ -317,9 +317,7 @@ vl::Effects effects(const std::string& kind, const Loader& loader, const stdfs::
     std::vector<std::string> changed;
     for (std::size_t w = 0; w < watched.size() && lane_kit::has_room(changed); ++w) {
         const Bytes after = uc->mem_read(watched[w].first, watched[w].second);
-        for (std::size_t i = 0; i < after.size() && lane_kit::has_room(changed); ++i) {
-            if (after[i] != before[w][i]) lane_kit::add_change(changed, std::format("{:x}={:02x}", watched[w].first + i, after[i]));
-        }
+        lane_kit::add_changes(changed, before[w], after, [&](std::size_t i, std::uint8_t v) { return std::format("{:x}={:02x}", watched[w].first + i, v); });
     }
     Bytes saved;
     for (const char* r : {"RBX", "RBP", "R12", "R13", "R14", "R15"}) {

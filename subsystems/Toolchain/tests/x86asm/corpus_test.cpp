@@ -41,7 +41,7 @@ CB_TEST("build.x86asm.corpus_loads_a_case_and_compares_outputs", [] {
 });
 
 CB_TEST("build.x86asm.corpus_replays_like_nasm", [] {
-    // the cases: CB_X86ASM_CORPUS's folder, else the gate's own (test-inputs/x86asm/gate: 234 runs, a few seconds; the
+    // the cases: CB_X86ASM_CORPUS's folder, else the gate's own (test-inputs/x86asm/gate: 234 runs, two to four minutes; the
     // 6,236 MASM runs beside it, x86asm/masm, are named by the variable when wanted -- they take minutes)
     std::optional<std::filesystem::path> root;
     if (const auto env = env::get("CB_X86ASM_CORPUS"); env && !env->empty()) root = fs::from_text(*env);

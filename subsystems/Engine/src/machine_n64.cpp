@@ -102,10 +102,8 @@ vl::Effects effects(const stdfs::path& path, std::uint32_t entry, const vl::Stat
     const emulate::r4300::RunResult run = cb::emulate::pcode_cpu::run(bus, entry, options);
     // what the run changed in RDRAM and SP memory (the program is in RDRAM: its own bytes are not an effect unless the run rewrote them)
     std::vector<std::string> changed;
-    for (std::size_t i = 0; i < ram.size() && lane_kit::has_room(changed); ++i)
-        if (ram_before[i] != bus.rdram()[i]) lane_kit::add_change(changed, std::format("{:08x}={:02x}", i, bus.rdram()[i]));
-    for (std::size_t i = 0; i < sp_before.size() && lane_kit::has_room(changed); ++i)
-        if (sp_before[i] != bus.sp_memory()[i]) lane_kit::add_change(changed, std::format("{:08x}={:02x}", emulate::r4300::kDmem + i, bus.sp_memory()[i]));
+    lane_kit::add_changes(changed, ram_before, bus.rdram(), [&](std::size_t i, std::uint8_t v) { return std::format("{:08x}={:02x}", i, v); });
+    lane_kit::add_changes(changed, sp_before, bus.sp_memory(), [&](std::size_t i, std::uint8_t v) { return std::format("{:08x}={:02x}", emulate::r4300::kDmem + i, v); });
     Bytes saved;
     for (std::size_t i = 16; i < 24; ++i)
         for (int shift = 56; shift >= 0; shift -= 8) saved.push_back(static_cast<std::uint8_t>(run.r[i] >> shift));
