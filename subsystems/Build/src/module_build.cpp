@@ -95,12 +95,14 @@ Built ModuleBuilder::build(std::string_view module, const BuildOptions& options)
             for (const auto& nw : not_run) {
                 if (nw.second.starts_with("the checker failed")) failed.push_back(nw);
             }
-            // (a function kept as C without a verdict is said to be so: silence read as "all agree")
+            // (a function whose C could not be judged is not kept as C: its instructions are known to be right. MCIWAVE's 5:004A stayed C on nothing)
             if (not_run.size() > failed.size()) {
                 std::vector<std::string> some;
                 for (const auto& [name, why] : not_run)
                     if (some.size() < 12 && !why.starts_with("the checker failed")) some.push_back(name + " (" + why.substr(0, 80) + ")");
-                say(log, std::format("{}: {} functions have no verdict and stay C: {}", b.name, not_run.size() - failed.size(), text::join(some, ", ")));
+                say(log, std::format("{}: {} functions have no verdict: rebuilt from their instructions: {}", b.name, not_run.size() - failed.size(), text::join(some, ", ")));
+                for (const auto& [name, why] : not_run)
+                    if (!why.starts_with("the checker failed")) differ.insert_or_assign(name, "its C could not be judged: " + why);
             }
             if (!failed.empty()) {
                 b.gate_error = std::format("{} functions ({})", failed.size(), failed[0].second.substr(0, 120));
@@ -138,7 +140,9 @@ Built ModuleBuilder::build(std::string_view module, const BuildOptions& options)
                 say(log, std::format("{}: {} do not do what the original does: rebuilt from their instructions", b.name, differ.size()));
                 OrderedMap<std::string, std::string> merged = gated ? *gated : OrderedMap<std::string, std::string>();
                 for (const auto& [name, why] : differ) merged.insert_or_assign(name, why);
-                return again(std::move(merged), false);
+                // (and the gate once more, for what is C only now: with others gone to assembly a function finds room it did not have, or compiles.
+                // WINFILE's 8:0BDE came in so, never run beside the original, and called CREATETOOLBAREX with 10 of its 30 bytes. The rest is kept)
+                return again(std::move(merged), s.cache != nullptr);
             }
         }
     }

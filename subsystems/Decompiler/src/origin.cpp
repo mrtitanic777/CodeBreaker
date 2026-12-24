@@ -631,7 +631,10 @@ void judge(Origin& o, const Code16& code, std::int64_t start, std::int64_t end, 
         } else if (kStringOps.contains(mn) && !origin_has_rep(ins) && !origin_one_of(mn, {"movsb", "movsw", "movsd"})) {
             add(origin_upper(mn) + " without REP (" + at4 + ")");
         } else if (mn == "int") {
-            add("INT " + ins.op_str + " (" + at4 + ")");
+            // (DOS's reads and writes of a disk's sectors return with the caller's flags still on the stack, for it to take off: no C does, not even around an
+            // _asm block. Read as C, WINFILE's 3:0B90 took back the wrong words after it, and its locals were reached through another segment)
+            if (origin_one_of(ins.op_str, {"0x25", "0x26"})) add("leaves a word on the stack: INT " + ins.op_str + " (" + at4 + ")");
+            else add("INT " + ins.op_str + " (" + at4 + ")");
         } else if (mn == "mov" && ops.size() == 2 && ops[1].kind == OperandKind::Register && ops[1].reg == X86_REG_SP &&
                    !(ops[0].kind == OperandKind::Register && ops[0].reg == X86_REG_BP)) {
             // SP copied to reach the stack through another register (no frame): hand-written

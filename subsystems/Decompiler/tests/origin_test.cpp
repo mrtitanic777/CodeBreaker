@@ -56,6 +56,18 @@ CB_TEST("decompile.origin.nothing_but_a_return_is_assembly", [] {
     CB_CHECK_EQ(o.describe(), "<f assembly: does nothing but return (0000 retf)>");
 });
 
+// INT 25h and 26h return with the flags left on the stack: assembly whatever surrounds them (WINFILE's 3:0B90), where another INT is an _asm block in C.
+CB_TEST("decompile.origin.a_read_of_a_disks_sectors_is_assembly", [] {
+    // enter 200h, 0 / push ds / push bp / int n / lahf / popf / pop bp / pop ds / leave / retf
+    const auto read = [](std::uint8_t vector) { return origin_judged({0xC8, 0x00, 0x02, 0x00, 0x1E, 0x55, 0xCD, vector, 0x9F, 0x9D, 0x5D, 0x1F, 0xC9, 0xCB}); };
+    for (const std::uint8_t vector : {std::uint8_t{0x25}, std::uint8_t{0x26}}) {
+        const Origin o = read(vector);
+        CB_CHECK(o.language == Language::Assembly);
+        CB_CHECK(origin_has(o, "leaves a word on the stack: INT 0x2"));
+    }
+    CB_CHECK(!origin_has(read(0x21), "leaves a word on the stack"));
+});
+
 CB_TEST("decompile.origin.what_c_never_emits", [] {
     struct Case {
         Bytes code;
