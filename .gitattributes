@@ -8,6 +8,8 @@
 # Test data is kept byte for byte.
 **/testdata/** -text
 **/test_data/** -text
+# (compared with the program's own text)
+docs/reference/** text eol=lf
 config/translate/judge_c_java/** text eol=lf
 
 # What a release's source archive leaves out: the tests and their data, and the scripts' first Windows 95 experiment.
