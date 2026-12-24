@@ -41,16 +41,18 @@ git ls-files --others --exclude-standard > "$tmp/untracked"
 sources=$(printf '%s\n' "$changed" | grep -E '\.(c|cc|cpp|cxx|h|hh|hpp|inc|inl)$')
 tab=$(printf '\t')
 
-for f in $sources; do
-    git show "$sha:$f" > "$tmp/one" 2>/dev/null || continue
-    # 1. the includes, as "<file><tab><include>" lines
-    sed -n 's/^[[:space:]]*#[[:space:]]*include[[:space:]]*"\([^"]*\)".*/\1/p' "$tmp/one" | sed "s|^|$f$tab|" >> "$tmp/includes"
-    # 2. a carriage return inside a line
-    if LC_ALL=C awk '/\r./ { found = 1 } END { exit !found }' "$tmp/one"; then
-        note "$f holds a carriage return inside a line (clang and GCC do not read it as MSVC does)"
-        fail=1
-    fi
-done
+printf '%s\n' "$sources" > "$tmp/sources"
+# (one search of the pushed commit for all of them, not one for each file: a push of the whole tree is 10,000 sources)
+only_changed() { LC_ALL=C awk -F '\t' 'FILENAME == ARGV[1] { want[$1] = 1; next } $1 in want' "$tmp/sources" -; }
+# 1. the includes, as "<file><tab><include>" lines
+git grep -E '^[[:space:]]*#[[:space:]]*include[[:space:]]*"[^"]*"' "$sha" |
+    sed -n "s|^$sha:\([^:]*\):[^\"]*\"\([^\"]*\)\".*|\1$tab\2|p" | only_changed > "$tmp/includes"
+# 2. a carriage return inside a line
+git grep -lP '\r.' "$sha" | sed "s|^$sha:||" | only_changed > "$tmp/returns"
+if [ -s "$tmp/returns" ]; then
+    while read -r f; do note "$f holds a carriage return inside a line (clang and GCC do not read it as MSVC does)"; done < "$tmp/returns"
+    fail=1
+fi
 # 1. an include resolves when a tracked path ends with it; one that only an untracked file here answers was never added
 if [ -s "$tmp/includes" ]; then
     missing=$(LC_ALL=C awk -F '\t' '
