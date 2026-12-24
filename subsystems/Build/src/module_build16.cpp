@@ -783,24 +783,6 @@ void decide_forced(Ctx16& c) {
             c.evidence(n, "its offset is given as a number, and nothing else reaches it -- kept as its instructions, at its place");
         }
     }
-    // (one that takes its own faults: USER's 4:4EA6 looks at es:[56h] of what may be no selector, and where that faults KERNEL goes on at 4EBF, which gives 0
-    // back. Its C, at a place no row of the table names, was the end of the program: Windows died with a blue screen as it started)
-    for (const decompile::describe::FaultRange& r : decompile::describe::fault_ranges(c.ne)) {
-        auto in = c.at.upper_bound(Place{r.segment, r.start});
-        if (in == c.at.begin() || (--in)->first.seg != r.segment) continue;
-        const std::string& n = in->second;
-        if (c.stems.contains(n) && !c.forced.contains(n)) {
-            c.forced.insert(n);
-            c.evidence(n, std::format("a fault from {:04X} to {:04X} in it goes on at {:04X} (the module's __GP table) -- kept as its instructions, at its place", r.start, r.end, r.resume));
-        }
-    }
-    // (one that calls with DS the stack's segment, or another it loaded: USER's 8:2E2E gives a window procedure DS = ES = SS, and its C the module's own: Windows
-    // stopped as the Start menu's Run opened)
-    for (const auto& [n, call] : other_ds_calls(c.ne, c.at)) {
-        if (!c.stems.contains(n) || c.forced.contains(n)) continue;
-        c.forced.insert(n);
-        c.evidence(n, std::format("it calls with a segment of its own choice in DS ({:04X}) -- kept as its instructions", call));
-    }
     for (const std::string& n : register_argument_calls(c.ne, c.at)) {
         // (a call through a pointer that takes an argument in a register: C cannot say it)
         const auto t = c.texts.find(n);

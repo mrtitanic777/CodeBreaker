@@ -413,8 +413,7 @@ std::set<std::string> caller_cleaned_imports(const NeDescription& d, const std::
 // How many bytes of arguments an import takes off the stack, by its symbol; nothing where it is not known.
 using ArgumentBytes = std::function<std::optional<std::int64_t>(const std::string& symbol)>;
 // `O` lines: for each call through a pointer, the words the code pushed for it, those before a call made to compute the others too.
-// (`unsized`: what each call to an import of a size not known says of it, by its symbol)
-std::vector<std::string> call_overrides(const NeDescription& d, const ArgumentBytes& removes = {}, std::map<std::string, std::vector<std::int64_t>>* unsized = nullptr);
+std::vector<std::string> call_overrides(const NeDescription& d, const ArgumentBytes& removes = {});
 // Whether the `int 21h` at `ins[at]` asks for a DOS service that leaves DS and ES as they were: its number is put in AH just before, with no way in between
 // (`joins`: the places jumped to).
 bool dos_keeps_segments(const std::vector<Insn>& ins, std::size_t at, const std::set<std::int64_t>& joins);
@@ -480,13 +479,6 @@ NearCodeTables near_code_tables(const formats::ne::Module& module, const std::se
 // The functions the code of their own segment gives by their offset as a number (`push 973Ah`, a routine to call for each object: GDI's 1:9710), and that
 // nothing calls, jumps to, exports or has a fix-up of: that number is the only way to them.
 std::set<SegOff> named_by_number(const formats::ne::Module& module, const std::set<SegOff>& starts);
-// The places of its code where a module of Windows 95 takes a fault itself: KERNEL looks a faulting address up in the table the module exports as __GP
-// (rows of a selector, two offsets and the place to go on at) before it ends the program.
-struct FaultRange {
-    std::uint32_t segment = 0, start = 0, end = 0, resume = 0;
-    friend bool operator==(const FaultRange&, const FaultRange&) = default;
-};
-std::vector<FaultRange> fault_ranges(const formats::ne::Module& module);
 // Whether it takes any.
 bool register_arguments(const Code16& code, std::int64_t off);
 // Whether the function at `off` is one of the C runtime's long shifts (DX:AX shifted CL places: _LSHL, _aNulshr).

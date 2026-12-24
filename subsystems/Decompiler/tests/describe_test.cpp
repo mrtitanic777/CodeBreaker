@@ -216,13 +216,6 @@ CB_TEST("decompile.describe.returns", [] {
     CB_CHECK(!dsc::returns(code_of({0x90, 0x90, 0x90}), 0).kind);   // runs off the end
     // push 0Eh / lcall / jmp / ... ret 4, and at 0Eh a plain ret: the number is the call's argument, not a place to come back to (SETUPX's 3:056C)
     CB_CHECK_EQ(dsc::returns(code_of({0x68, 0x0E, 0x00, 0x9A, 0x00, 0x00, 0x00, 0xE0, 0x90, 0x90, 0x90, 0xC2, 0x04, 0x00, 0xC3}), 0).pops, 4);
-    // push 10h / jmp to the call another arm shares: an argument too (USER's 19:0C28); at 10h, ret 2
-    CB_CHECK_EQ(dsc::returns(code_of({0x68, 0x10, 0x00, 0xEB, 0x03, 0x68, 0x00, 0xE0, 0x9A, 0x00, 0x00, 0x00, 0xE0, 0xC2, 0x04, 0x00, 0xC2, 0x02, 0x00}), 0).pops, 4);
-    // ... but a short jump to a worker with a frame of its own leaves it a place to come back to
-    CB_CHECK_EQ(dsc::returns(code_of({0x68, 0x10, 0x00, 0xEB, 0x01, 0x90, 0x55, 0x8B, 0xEC, 0x9A, 0x00, 0x00, 0x00, 0xE0, 0x5D, 0xC3, 0xC2, 0x02, 0x00}), 0).pops, 2);
-    // ... and so is the place just after the jump, whatever is called there (USER's 4:4B80): xor ax, ax / cmp dx, 0 / jl / inc ax / pop ds / leave / retf 8
-    CB_CHECK_EQ(dsc::returns(code_of({0x68, 0x07, 0x00, 0x6A, 0x0C, 0xEB, 0x0D, 0x33, 0xC0, 0x83, 0xFA, 0x00, 0x7C, 0x01, 0x40, 0x1F, 0xC9, 0xCA, 0x08, 0x00,
-                                      0x6A, 0x00, 0x9A, 0x00, 0x00, 0x00, 0xE0, 0xC3}), 0, 600, dsc::Distance::Far).pops, 8);
     // push 8 / jmp: a place to come back to
     CB_CHECK_EQ(dsc::returns(code_of({0x68, 0x08, 0x00, 0xE9, 0x05, 0x00, 0x90, 0x90, 0xC2, 0x04, 0x00, 0xC3}), 0).pops, 4);
     // push 0Bh / push dword [si] / retf -- a jump to the procedure pushed -- and at 0Bh what it comes back to: pop edi, pop esi, pop ds,
@@ -527,68 +520,6 @@ CB_TEST("decompile.describe.dx_read_after_a_call_that_sets_it_is_its_result", []
     dsc::DxReturns own(d);
     CB_CHECK(own.every_way({1, 0x70}, {}, false));
     CB_CHECK(!own.every_way({1, 0x60}, {}, false));
-});
-
-// A function that pops its return address and jumps back through the register returns there (USER's 12:4E5A).
-CB_TEST("decompile.describe.a_jump_back_through_the_popped_return_address_is_a_return", [] {
-    dsc::NeDescription d;
-    Bytes code(0x60, 0x90);
-    const auto put = [&](std::size_t at, std::initializer_list<std::uint8_t> bytes) { std::copy(bytes.begin(), bytes.end(), code.begin() + static_cast<std::ptrdiff_t>(at)); };
-    put(0x00, {0x50, 0x52, 0xE8, 0x3B, 0x00, 0x8B, 0xD8, 0x8E, 0xC2, 0xC3});   // push ax / push dx / call 40h / mov bx, ax / mov es, dx / ret
-    put(0x40, {0x59, 0x58, 0x5A, 0x05, 0x04, 0x00, 0xFF, 0xE1});               // pop cx / pop ax / pop dx / add ax, 4 / jmp cx
-    put(0x50, {0x59, 0x58, 0x5A, 0x8B, 0xC8, 0xFF, 0xE1});                     // the same with CX set since: a jump somewhere else
-    d.images[1] = d.segment_bytes[1] = code;
-    for (const std::uint32_t off : {0x00u, 0x40u, 0x50u}) d.names[dsc::address(1, off)] = "f" + std::to_string(off);
-    CB_CHECK(dsc::callers_read_dx(d, nullptr) == (std::set<dsc::SegOff>{{1, 0x40}}));
-    dsc::DxReturns own(d);
-    CB_CHECK(own.every_way({1, 0x40}, {}, false));
-    CB_CHECK(!own.every_way({1, 0x50}, {}, false));
-});
-
-// An entry to 32-bit code gives back DX:AX where its caller reads DX (USER's 20:0888), and a word where none does.
-CB_TEST("decompile.describe.an_entry_to_32_bit_code_gives_a_long_its_caller_reads", [] {
-    dsc::NeDescription d;
-    d.policy.caller_results = true;
-    Bytes code(0x80, 0x90);
-    const auto put = [&](std::size_t at, std::initializer_list<std::uint8_t> bytes) { std::copy(bytes.begin(), bytes.end(), code.begin() + static_cast<std::ptrdiff_t>(at)); };
-    put(0x00, {0xE8, 0x1D, 0x00, 0x8B, 0xD8, 0x8B, 0xF2, 0xC3});   // call 20h / mov bx, ax / mov si, dx / ret
-    put(0x10, {0xE8, 0x12, 0x00, 0x8B, 0xD8, 0xC3});               // call 25h / mov bx, ax / ret
-    put(0x20, {0xB9, 0x00, 0x00, 0xEB, 0x0B, 0xB9, 0x04, 0x00, 0xEB, 0x06});   // mov cx, 0 / jmp 30h / mov cx, 4 / jmp 30h
-    put(0x30, {0xEB, 0x1E});
-    std::fill(code.begin() + 0x32, code.begin() + 0x50, static_cast<std::uint8_t>(0xCC));
-    d.images[1] = d.segment_bytes[1] = code;
-    for (const std::uint32_t off : {0x00u, 0x10u, 0x20u, 0x25u}) d.names[dsc::address(1, off)] = "f" + std::to_string(off);
-    const auto got = dsc::results(d);
-    CB_CHECK_EQ(got.at(dsc::address(1, 0x20)), 4);
-    CB_CHECK(got.at(dsc::address(1, 0x25)) != 4);
-});
-
-// Two callers push `push dword 0` and a word for a function that goes on through a table: six bytes (GDI's 42:084F lost four of its twelve).
-CB_TEST("decompile.describe.a_pushed_dword_number_is_four_bytes", [] {
-    dsc::NeDescription d;
-    Bytes code(0x40, 0x90);
-    const auto put = [&](std::size_t at, std::initializer_list<std::uint8_t> bytes) { std::copy(bytes.begin(), bytes.end(), code.begin() + static_cast<std::ptrdiff_t>(at)); };
-    put(0x00, {0x66, 0x6A, 0x00, 0x6A, 0x01, 0xE8, 0x18, 0x00, 0xC3});   // push dword 0 / push 1 / call 20h / ret
-    put(0x10, {0x66, 0x6A, 0x01, 0x6A, 0x01, 0xE8, 0x08, 0x00, 0xC3});
-    put(0x20, {0xFF, 0x27});                                             // jmp [bx]
-    d.images[1] = d.segment_bytes[1] = code;
-    for (const std::uint32_t off : {0x00u, 0x10u, 0x20u}) d.names[dsc::address(1, off)] = "f" + std::to_string(off);
-    CB_CHECK(dsc::model_line(d, dsc::address(1, 0x20), "f", dsc::Distance::Near).find("\tf\t6\t") != std::string::npos);
-});
-
-// ... of one that takes DX as an argument as well, when it sets it (USER's 8:29A0); one that only reads it gives the caller's own back.
-CB_TEST("decompile.describe.dx_an_argument_and_a_result", [] {
-    dsc::NeDescription d;
-    Bytes code(0x60, 0x90);
-    const auto put = [&](std::size_t at, std::initializer_list<std::uint8_t> bytes) { std::copy(bytes.begin(), bytes.end(), code.begin() + static_cast<std::ptrdiff_t>(at)); };
-    put(0x00, {0x8B, 0x16, 0x02, 0x00, 0xE8, 0x39, 0x00, 0x8B, 0xF2, 0xC3});   // mov dx, [2] / call 40h / mov si, dx / ret
-    put(0x10, {0x8B, 0x16, 0x02, 0x00, 0xE8, 0x39, 0x00, 0x8B, 0xF2, 0xC3});   // the same, call 50h
-    put(0x40, {0x55, 0x8B, 0xEC, 0x52, 0x50, 0x8B, 0x46, 0xFC, 0x8B, 0x16, 0x06, 0x00, 0xC9, 0xC3});   // push bp / mov bp, sp / push dx / push ax / mov ax, [bp-4] / mov dx, [6] / leave / ret
-    put(0x50, {0x55, 0x8B, 0xEC, 0x52, 0x50, 0x8B, 0x46, 0xFC, 0xC9, 0xC3});
-    d.images[1] = d.segment_bytes[1] = code;
-    for (const std::uint32_t off : {0x00u, 0x10u, 0x40u, 0x50u}) d.names[dsc::address(1, off)] = "f" + std::to_string(off);
-    CB_CHECK(dsc::register_arguments(d.loaded(1), 0x40) && dsc::register_arguments(d.loaded(1), 0x50));
-    CB_CHECK(dsc::callers_read_dx(d, nullptr) == (std::set<dsc::SegOff>{{1, 0x40}}));
 });
 
 // Two functions that leave `or dx, ax` in DX: one's caller stores AX alone and returns two bytes, the other's stores DX too.
@@ -1049,25 +980,6 @@ CB_TEST("decompile.describe.ne_policy_from_the_environment", [] {
     cb::fs::ScopedEnv a("CB_FASTCALL", "0"), b("CB_CALLER_RESULTS", "0"), c("CB_NO_CALL_OVERRIDES", "1"), e("CB_DX_SHARED", "0"), f("CB_DX_UNSPECIFIED", "0");
     const dsc::Policy p = dsc::Policy::from_environment();
     CB_CHECK(!p.fastcall && !p.caller_results && !p.call_overrides && p.caller_args && !p.dx_shared_bodies && !p.dx_unspecified);
-});
-
-// An import whose module does not show what it takes (KRNL386's entries to 32-bit code) takes what the calls push for it: each of these, not known, is
-// found again from LZEXPAND's calls.
-CB_TEST("decompile.describe.an_import_of_a_size_not_known_takes_what_is_pushed_for_it", [] {
-    class Without : public Recorded {
-    public:
-        std::optional<std::int64_t> win16_argument_bytes(std::string_view api) override { return api == missing ? std::nullopt : Recorded::win16_argument_bytes(api); }
-        string missing;
-    };
-    const auto m = formats::ne::Module::open(data("formats/testdata/lzexpand.dll"));
-    for (const auto& [import, bytes] : std::vector<std::pair<string, string>>{{"KERNEL_82", "8"}, {"KERNEL_84", "8"}, {"KERNEL_81", "2"}, {"KERNEL_74", "10"}, {"KERNEL_15", "6"}, {"KERNEL_178", "-1"}}) {
-        cb::fs::ScopedTempDir dir("describe");
-        Without knowledge;
-        knowledge.missing = import;
-        dsc::describe16(m, dir.path(), knowledge, {});
-        const string text = cb::fs::read_text(dir.path() / "description.txt");
-        CB_CHECK_EQ(import + (text.find("\t" + import + "\t" + bytes + "\t__stdcall16far") != string::npos ? string() : text.substr(text.find("\t" + import + "\t"), 40)), import);   // (178: a constant, never called)
-    }
 });
 
 CB_TEST("decompile.describe.ne_decorated_and_import_names", [] {

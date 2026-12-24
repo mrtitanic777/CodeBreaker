@@ -126,7 +126,6 @@ std::vector<Insn> segment_code(const NeDescription& d, std::int64_t seg, bool de
 // Bytes a push puts on the 16-bit stack (2, or 4 for a 32-bit one), 0 for anything else.
 std::int64_t push_bytes(const Insn& i) {
     if (i.mn != "push") return 0;
-    if (i.imm_first()) return !i.bytes.empty() && i.bytes[0] == 0x66 ? 4 : 2;   // (`push dword 0` reads "0": GDI's 42:084F lost four of its twelve bytes)
     return (i.op_str.starts_with("e") || i.op_str.starts_with("dword")) ? 4 : 2;
 }
 // Bytes a plain `ret` / `retf` takes off for the address it goes to (none when it also removes arguments: `retf 6` is a
@@ -356,25 +355,6 @@ std::optional<std::int64_t> args_read(const Code16& code, std::int64_t start, st
     return most + (most & 1);
 }
 
-// A function that takes its return address off first and goes back by a jump through the register it took it into -- `pop cx / .. / jmp cx`, with nothing
-// put in it between -- returns there: its jump is made a `ret` (USER's 12:4E5A, a huge pointer's sum in DX:AX: no return seen, its callers' C
-// took a word, and WINFILE's drive list read segment 0).
-void jumps_back_as_returns(std::vector<Insn>& ins) {
-    if (ins.empty() || ins[0].mn != "pop" || !eq_any(ins[0].op_str, {"ax", "bx", "cx", "dx", "si", "di"})) return;
-    const std::string r = ins[0].op_str, wide = "e" + r, low = r.substr(0, 1) + "l", high = r.substr(0, 1) + "h";
-    const bool halves = r.back() == 'x';
-    for (std::size_t k = 1; k < ins.size(); ++k) {   // (up to the first thing put in it: what is read may run on into the next function)
-        Insn& i = ins[k];
-        for (const std::uint16_t w : i.regs_write)
-            if (const std::string n = register_name16(w); n == r || n == wide || (halves && (n == low || n == high))) return;
-        if (i.mn != "jmp" || i.op_str != r) continue;
-        i.mn = "ret";
-        i.op_str.clear();
-        i.operands.clear();
-        i.groups = 1u << kGroupRet;
-    }
-}
-
 // What a function returns, by its instructions: 2 when on a way to one of its returns the last thing to set AX is its own
 // (past the prologue's `mov ax, ds` / `push ds; pop ax` / `mov ax, DGROUP` ahead of `mov ds, ax`, and not a `pop ax` -- AX
 // given back as it came) or a call (what the callee left there goes back as it came); 4 when DX is set there as well.
@@ -387,8 +367,7 @@ void jumps_back_as_returns(std::vector<Insn>& ins) {
 // (results() keeps that where a caller reads AX after all), and `passes` is emptied.
 std::int64_t result_bytes(const Code16& code, std::int64_t start, std::int64_t end, std::vector<PassOn>* passes,
                           std::vector<std::int64_t>* voided) {
-    std::vector<Insn> ins = decode_resynced(code, start, end);
-    jumps_back_as_returns(ins);
+    const std::vector<Insn> ins = decode_resynced(code, start, end);
     const std::int64_t N = static_cast<std::int64_t>(ins.size());
     auto insn = [&](std::int64_t q) -> const Insn& { return ins[static_cast<std::size_t>(q)]; };
     // (Windows' own prologue loads DS seventh or eighth: `mov ax, ds` or `push ds; pop ax`, `nop`, `inc bp; push bp; mov bp,
@@ -882,13 +861,6 @@ public:
         const auto later = there ? needed_later(j) : std::nullopt;
         return later && *there > *later ? std::optional(*there - *later) : std::nullopt;
     }
-    // ... the call ins[j], the bytes all there is on the stack before it says: none too.
-    std::optional<std::int64_t> all_of(std::size_t j) const {
-        const auto known = depth_.find(j);
-        if (known == depth_.end() || !known->second) return std::nullopt;
-        const auto later = needed_later(j);
-        return later && *known->second >= *later ? std::optional(*known->second - *later) : std::nullopt;
-    }
 
 private:
     static constexpr std::int64_t kUnknown = -1;
@@ -979,8 +951,7 @@ private:
                     std::int64_t given_back = 0;
                     for (; end < ins_.size() && eq_any(ins_[end].mn, {"pop", "nop"}); ++end)
                         if (ins_[end].mn == "pop" && ins_[end].op_str != "bp") given_back += push_size(ins_[end]);
-                    if (end < ins_.size() && (eq_any(ins_[end].mn, {"leave", "ret", "retf"}) || ins_[end].op_str == "sp, bp" ||
-                                               (ins_[end].mn == "dec" && ins_[end].op_str == "bp") || (ins_[end].mn == "lea" && ins_[end].op_str.starts_with("sp, ")))) {   // (dec bp, twice / mov sp, bp: with DS saved below BP)
+                    if (end < ins_.size() && (eq_any(ins_[end].mn, {"leave", "ret", "retf"}) || ins_[end].op_str == "sp, bp")) {
                         later = std::max(later, given_back - saved_ - w.depth);
                         break;
                     }
@@ -1053,7 +1024,7 @@ bool dos_keeps_segments(const std::vector<Insn>& ins, std::size_t at, const std:
 // `O` lines: for each call through a pointer (a driver's dispatch table, a callback), the words the code pushed for it just
 // before -- the callee is unknown, so the analysis cannot tell what it takes, and drops what was pushed. Removed by the
 // callee (Pascal: Windows' drivers and callbacks) unless the caller takes them off itself right after (`add sp, n`).
-std::vector<std::string> call_overrides(const NeDescription& d, const ArgumentBytes& removes, std::map<std::string, std::vector<std::int64_t>>* unsized) {
+std::vector<std::string> call_overrides(const NeDescription& d, const ArgumentBytes& removes) {
     std::map<SegOff, bool> unknown_callee;   // does it jump on to where its return is not seen?
     std::vector<std::int64_t> segorder;
     std::map<std::int64_t, std::vector<std::pair<std::int64_t, Va>>> by_seg;
@@ -1099,22 +1070,6 @@ std::vector<std::string> call_overrides(const NeDescription& d, const ArgumentBy
             std::optional<PushedForPointers> for_pointers;   // (made for the first call through a pointer)
             for (std::size_t j = 0; j < ins.size(); ++j) {
                 const Insn& i = ins[j];
-                if (unsized != nullptr && (i.mn == "lcall" || (i.mn == "call" && i.imm_first()))) {
-                    std::string callee;   // (an import by its symbol, a function by its address)
-                    if (const Insn* r = i.mn == "lcall" ? d.relocated(sg).one(i.address) : &i; r != nullptr) {
-                        if (const std::string* import = i.mn == "lcall" ? import_called(d, *r) : nullptr) {
-                            if (!d.caller_cleaned.contains(*import) && !removes(*import)) callee = *import;
-                        } else if (const auto to = direct_call_target(*r, sg); to && d.images.contains(to->seg) && !taken_off(d, sg, ins, j, removes)) {
-                            callee = hx(address(to->seg, to->off));
-                        }
-                    }
-                    if (!callee.empty()) {
-                        if (!for_pointers) for_pointers.emplace(d, sg, ins, prologue, targets, removes);
-                        std::optional<std::int64_t> bytes = for_pointers->all_of(j);
-                        if (!bytes && (j + 1 == ins.size() || ins[j + 1].mn != "pop")) bytes = std::max(for_pointers->of(j).value_or(0), pushed_through_joins(ins, j, targets, prologue));
-                        if (bytes) (*unsized)[callee].push_back(*bytes);
-                    }
-                }
                 // A DOS service that leaves DS and ES alone says so: they are read after it as they were before (SETUPX's 22:36EC takes the segment
                 // of the old disk transfer address from ES after setting the new one, and its C read what the compiler had left there: Setup faulted
                 // at the end of the copy).
@@ -1776,34 +1731,6 @@ std::set<SegOff> named_by_number(const formats::ne::Module& ne, const std::set<S
     return named;
 }
 
-std::vector<FaultRange> fault_ranges(const formats::ne::Module& ne) {
-    std::vector<FaultRange> out;
-    std::optional<std::uint32_t> ordinal;
-    for (const auto& names : {ne.resident_names(), ne.nonresident_names()})
-        for (const formats::ne::Name& n : names)
-            if (!ordinal && n.name == "__GP" && n.ordinal != 0) ordinal = n.ordinal;
-    if (!ordinal) return out;
-    SegOff table{0, 0};
-    for (const formats::ne::Entry& e : ne.entries())
-        if (e.kind != formats::ne::Entry::Kind::Unused && e.ordinal == *ordinal) table = SegOff{e.segment, e.offset};
-    const ByteView file = ne.data();
-    for (const formats::ne::Segment& s : ne.segments()) {
-        if (s.index != table.seg || s.file_offset == 0) continue;
-        const std::size_t from = std::min<std::size_t>(s.file_offset, file.size());
-        const ByteView bytes = file.subspan(from, std::min<std::size_t>(s.length, file.size() - from));
-        const auto word = [&](std::size_t p) { return static_cast<std::uint32_t>(bytes[p] | bytes[p + 1] << 8); };
-        std::map<std::size_t, std::uint32_t> selectors;   // (where a segment's selector alone is written)
-        for (const formats::ne::Relocation& r : ne.relocations(s)) {
-            const auto* ref = std::get_if<formats::ne::InternalRef>(&r.target);
-            if (ref == nullptr || r.source != 2 || ref->segment == 0xFF) continue;
-            for (std::size_t site = r.offset; site + 1 < bytes.size() && selectors.try_emplace(site, ref->segment).second && !r.additive();) site = word(site);
-        }
-        for (std::size_t row = table.off; row + 8 <= bytes.size() && selectors.contains(row); row += 8)
-            out.push_back({selectors.at(row), word(row + 2), word(row + 4), word(row + 6)});
-    }
-    return out;
-}
-
 NearCodeTables near_code_tables(const formats::ne::Module& ne, const std::set<SegOff>& at) {
     NearCodeTables out;
     const std::uint32_t auto_seg = ne.header().autodata_segment;
@@ -2149,8 +2076,7 @@ std::set<SegOff> callers_read_dx(const NeDescription& d, std::vector<std::pair<S
             // (one that sets DX itself left nothing of the caller's: USER's 6:598A, a window found by its thread, called `push dx / push ax / push di / call`
             // and read `mov si, dx / shl esi, 10h`: described as a word, its C lost the pointer's upper half)
             if (set_before && !loses_dx(*target)) continue;
-            // (but one that sets it as well: USER's 8:29A0 takes a long in DX:AX and gives a pointer back in them)
-            if (d.segment_bytes.contains(target->seg) && register_arguments(d.loaded(target->seg), target->off) && !loses_dx(*target)) continue;
+            if (d.segment_bytes.contains(target->seg) && register_arguments(d.loaded(target->seg), target->off)) continue;
             for (std::size_t q = k + 1; q < std::min(ins.size(), k + 8); ++q) {
                 const Insn& s = ins[q];
                 // (under dx_unspecified a conditional jump is gone through, on the way that falls on: GDI's 1:5FC1 `call 1268 / cmp / je / les / mov
@@ -2279,7 +2205,6 @@ bool DxReturns::every_way(const SegOff& place, const std::set<SegOff>& four, boo
                     for (const Insn& x : img.decode(target, stop, true)) ins.push_back(x);
                 }
             }
-            jumps_back_as_returns(ins);
             f = std::make_shared<Impl::Func>();
             for (std::size_t k = 0; k < ins.size(); ++k) f->at[ins[k].address] = k;
             // (a switch's table inside it, `jmp word ptr cs:[bx + 029Dh]`, is words, not code: decoded, its bytes ran on into the return after
@@ -2469,22 +2394,6 @@ bool DxReturns::every_way(const SegOff& place, const std::set<SegOff>& four, boo
     return sets_dx(std::move(work));
 }
 
-// An entry to 32-bit code, one of a table: `mov cx, n / jmp A`, at A a short jump over thirty bytes of int 3 to where the thunk compiler's code is patched
-// in when first run. What the 32-bit function returns comes back in DX:AX.
-bool flat_thunk_entry(ByteView code, std::int64_t off) {
-    const auto n = static_cast<std::int64_t>(code.size());
-    const auto u8 = [&](std::int64_t p) { return code[static_cast<std::size_t>(p)]; };
-    if (off < 0 || off + 5 > n || u8(off) != 0xB9) return false;   // mov cx, n
-    std::int64_t a;
-    if (u8(off + 3) == 0xEB) a = off + 5 + static_cast<std::int8_t>(u8(off + 4));
-    else if (u8(off + 3) == 0xE9 && off + 6 <= n) a = off + 6 + static_cast<std::int16_t>(u8(off + 4) | (u8(off + 5) << 8));
-    else return false;
-    if (a < 0 || a + 0x20 > n || u8(a) != 0xEB || u8(a + 1) != 0x1E) return false;
-    for (std::int64_t p = a + 2; p < a + 0x20; ++p)
-        if (u8(p) != 0xCC) return false;
-    return true;
-}
-
 // {address: bytes it returns} for every function described: its own (result_bytes), or for one that passes on a callee's
 // result, the callee's -- four bytes passed on are four bytes (a near callee in its segment; any other call counts as two).
 std::map<Va, std::int64_t> results(const NeDescription& d) {
@@ -2587,9 +2496,6 @@ std::map<Va, std::int64_t> results(const NeDescription& d) {
             if (it != size.end() && it->second < 4) handed.insert(e.second);
         }
         DxReturns own_dx(d);
-        const auto gives_dx = [&](const SegOff& p, const std::set<SegOff>& four) {
-            return own_dx.every_way(p, four, d.policy.dx_unspecified) || (d.images.contains(p.seg) && flat_thunk_entry(d.loaded(p.seg).bytes(), p.off));
-        };
         // (all taken as four-byte, then each that does not hand back a DX of its own under that dropped, until none is left to
         // drop: a wrapper's DX is its callee's, and the callee is four-byte only through the wrapper's callers -- USER's
         // 25:107F `call 1:1292 / leave / ret 8`, 1292 handing back GDI's GetTextExtent)
@@ -2603,9 +2509,9 @@ std::map<Va, std::int64_t> results(const NeDescription& d) {
             four.insert(made.begin(), made.end());
             std::set<SegOff> keep;
             for (const SegOff& p : read)
-                if (gives_dx(p, four)) keep.insert(p);
+                if (own_dx.every_way(p, four, d.policy.dx_unspecified)) keep.insert(p);
             for (const auto& [caller, callee] : edges)
-                if (four.count(caller) && handed.count(callee) && gives_dx(callee, four)) keep.insert(callee);
+                if (four.count(caller) && handed.count(callee) && own_dx.every_way(callee, four, d.policy.dx_unspecified)) keep.insert(callee);
             std::set<SegOff> kept;
             for (const SegOff& x : keep)
                 if (made.count(x)) kept.insert(x);

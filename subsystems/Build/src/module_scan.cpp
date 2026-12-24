@@ -432,51 +432,6 @@ std::map<std::string, std::string> registers_c_cannot_carry(const formats::ne::M
     return out;
 }
 
-std::optional<std::uint32_t> calls_on_another_ds(const std::vector<desc::Insn>& ins) {
-    std::string stack;     // (the register that holds SS)
-    bool other = false;    // (DS is another segment)
-    std::map<std::int64_t, bool> jumped;   // (a place jumped to from before it: whether DS was then)
-    for (std::size_t k = 0; k < ins.size(); ++k) {
-        const desc::Insn& i = ins[k];
-        if (const auto from = jumped.find(i.address); from != jumped.end()) other = other || from->second;
-        const std::string to = first_operand(i.op_str);
-        if (i.mn == "mov" && to == "ds") {
-            other = !stack.empty() && i.op_str == "ds, " + stack;
-        } else if (i.mn == "lds") {
-            other = true;
-        } else if (i.mn == "pop" && to == "ds") {
-            other = k > 0 && ins[k - 1].mn == "push" && ins[k - 1].op_str == "ss";
-        } else if (i.mn == "call" || i.mn == "lcall") {
-            if (other) return static_cast<std::uint32_t>(i.address);
-            stack.clear();
-        } else if (i.mn == "ret" || i.mn == "retf" || i.in_group(desc::kGroupJump)) {
-            if (i.in_group(desc::kGroupJump) && i.imm_first()) jumped[i.first_imm() & 0xFFFF] |= other;
-            if (i.mn == "ret" || i.mn == "retf" || i.mn == "jmp") other = false;   // (what follows is reached from elsewhere)
-        }
-        if (i.mn == "mov" && i.op_str == to + ", ss") stack = to;
-        else if (!stack.empty() && to == stack && i.mn != "push" && i.mn != "cmp" && i.mn != "test") stack.clear();
-    }
-    return std::nullopt;
-}
-
-std::map<std::string, std::uint32_t> other_ds_calls(const formats::ne::Module& ne, const Places& at) {
-    std::map<std::string, std::uint32_t> out;
-    const ByteView file = ne.data();
-    for (const formats::ne::Segment& s : ne.segments()) {
-        if (s.file_offset == 0) continue;
-        const std::size_t from = std::min<std::size_t>(s.file_offset, file.size());
-        const ByteView code = file.subspan(from, std::min<std::size_t>(s.length, file.size() - from));
-        for (auto it = at.begin(); it != at.end(); ++it) {
-            if (it->first.seg != s.index) continue;
-            const auto next = std::next(it);
-            const std::size_t off = it->first.off, end = next != at.end() && next->first.seg == it->first.seg ? next->first.off : code.size();
-            if (end > code.size() || off >= end) continue;
-            if (const auto call = calls_on_another_ds(desc::decode16(code.subspan(off, end - off), off, false))) out[it->second] = *call;
-        }
-    }
-    return out;
-}
-
 std::set<std::string> register_argument_calls(const formats::ne::Module& ne, const Places& at) {
     std::map<std::uint32_t, formats::ne::Segment> segs;
     for (const formats::ne::Segment& s : ne.segments()) segs[s.index] = s;

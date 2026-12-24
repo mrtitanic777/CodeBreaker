@@ -588,42 +588,6 @@ CB_TEST("decompile.data.functions_named_by_number", [] {
     CB_CHECK(found(true) == (std::set<core16::SegOff>{{code.index, f}}));
 });
 
-// The rows of the table a module exports as __GP: a selector, where a fault may come and where it goes on (USER's at 1:0F52).
-CB_TEST("decompile.data.fault_ranges_of_the_exported_table", [] {
-    Bytes file = fs::read_file(testing::data_path("formats/testdata/lzexpand.dll"));
-    const ne::Module before = ne::Module::open(file);
-    CB_CHECK(cb::decompile::describe::fault_ranges(before).empty());
-    const auto put = [&](std::size_t at, std::uint32_t v) {
-        file[at] = static_cast<std::uint8_t>(v);
-        file[at + 1] = static_cast<std::uint8_t>(v >> 8);
-    };
-    const std::string name = "___EXPORTEDSTUB";
-    const auto at = std::search(file.begin(), file.end(), name.begin(), name.end());
-    CB_CHECK(at != file.end());
-    if (at == file.end()) return;
-    const std::size_t place = static_cast<std::size_t>(at - file.begin());
-    const std::uint32_t ordinal = file[place + name.size()] | file[place + name.size() + 1] << 8;
-    std::uint32_t segment = 0, offset = 0;
-    for (const ne::Entry& e : before.entries())
-        if (e.ordinal == ordinal) segment = e.segment, offset = e.offset;
-    for (const ne::Segment& s : before.segments()) {
-        if (s.index != segment) continue;
-        CB_CHECK(!before.relocations(s).empty());
-        const std::size_t record = s.file_offset + s.length + 2, row = s.file_offset + offset;
-        file[record] = 2, file[record + 1] = 0;   // (its first fix-up: the selector of segment 1, in the row)
-        put(record + 2, offset), put(record + 4, 1), put(record + 6, 0);
-        put(row, 0xFFFF), put(row + 2, 0x10), put(row + 4, 0x18), put(row + 6, 0x20), put(row + 8, 0);
-    }
-    // the name in the table made two: __GP, and one of what is left
-    file[place - 1] = 4;
-    const std::string shorter = "__GP";
-    std::copy(shorter.begin(), shorter.end(), file.begin() + static_cast<std::ptrdiff_t>(place));
-    put(place + 4, ordinal);
-    file[place + 6] = static_cast<std::uint8_t>(name.size() - 7);
-    using Ranges = std::vector<cb::decompile::describe::FaultRange>;
-    CB_CHECK(cb::decompile::describe::fault_ranges(ne::Module::open(file)) == (Ranges{{1, 0x10, 0x18, 0x20}}));
-});
-
 // ---- cut-off modules ---------------------------------------------------------------------------------------------
 
 CB_TEST("decompile.data.data32_of_a_module_cut_in_its_data", [] {

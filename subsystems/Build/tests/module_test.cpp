@@ -697,22 +697,6 @@ CB_TEST("build.module.leaves_ds_is_a_ds_load_that_nothing_puts_back", [] {
     CB_CHECK(!leaves_ds(decode({0x8C, 0xDA, 0x8E, 0xD8, 0x8E, 0xDA, 0xCB})));
 });
 
-CB_TEST("build.module.a_call_with_another_segment_in_ds", [] {
-    using namespace internal;
-    const auto where = [](const Bytes& code) { return calls_on_another_ds(decompile::describe::decode16(ByteView(code), 0, false)); };
-    // push ds / mov ax, ss / mov ds, ax / mov es, ax / push ax / call far [bp-6] / pop ds (USER's 8:2E2E)
-    CB_CHECK_EQ(where({0x1E, 0x8C, 0xD0, 0x8E, 0xD8, 0x8E, 0xC0, 0x50, 0xFF, 0x5E, 0xFA, 0x1F, 0xC3}).value_or(0), 8u);
-    // push ds / push ss / pop ds / call; lds si, [bp+4] / call
-    CB_CHECK(where({0x1E, 0x16, 0x1F, 0xE8, 0x00, 0x00, 0x1F, 0xC3}).has_value());
-    CB_CHECK(where({0xC5, 0x76, 0x04, 0xE8, 0x00, 0x00, 0xC3}).has_value());
-    // mov ax, ss / mov ds, ax / je 2 / nop / jmp 3 / 2: nop / 3: call (its own: after a jump to the call)
-    CB_CHECK_EQ(where({0x8C, 0xD0, 0x8E, 0xD8, 0x74, 0x03, 0x90, 0xEB, 0x01, 0x90, 0xE8, 0x00, 0x00, 0xC3}).value_or(0), 10u);
-    // the module's own data, its DS put back before the call, or SS read for an argument: none
-    CB_CHECK(!where({0xB8, 0x00, 0x00, 0x8E, 0xD8, 0xE8, 0x00, 0x00, 0xC3}).has_value());
-    CB_CHECK(!where({0x1E, 0xC5, 0x76, 0x04, 0xA5, 0x1F, 0xE8, 0x00, 0x00, 0xC3}).has_value());
-    CB_CHECK(!where({0x8C, 0xD0, 0x50, 0xE8, 0x00, 0x00, 0xC3}).has_value());
-});
-
 CB_TEST("build.module.a_self_loading_modules_data_has_the_originals_room", [] {
     using namespace internal;
     const std::string map = "Group                           Address              Size\n\nDGROUP                          0004:0000            00002da6\n";

@@ -152,10 +152,6 @@ std::map<std::string, std::string> registers_c_cannot_carry(const formats::ne::M
                                                             const std::map<std::string, std::string>& texts);
 // The functions whose original loads AX from its frame just before a far call through a pointer in its frame (a VxD's API entry).
 std::set<std::string> register_argument_calls(const formats::ne::Module& ne, const Places& at);
-// Where a function makes a call with DS not the segment it runs on but one it loaded -- the stack's, or a far pointer's by LDS; none where it makes no such call.
-std::optional<std::uint32_t> calls_on_another_ds(const std::vector<decompile::describe::Insn>& ins);
-// ... of the module's functions: {name: the call's offset}.
-std::map<std::string, std::uint32_t> other_ds_calls(const formats::ne::Module& ne, const Places& at);
 
 // ---- packing the functions rebuilt from C into the holes of a frame -----------------------------------------------------------
 

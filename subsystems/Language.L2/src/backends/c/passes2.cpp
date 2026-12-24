@@ -1999,21 +1999,6 @@ void p_buffer_fields(Nodes& nodes, const std::set<std::string>&) {
             *afind(owner) = {a.off, need, true, newline, a.typ};
         }
     }
-    // A local in the room between two of them is part of the record that room makes of them: USER's 7:4D34 fills a menu item of 30 bytes, sets the pointer to its
-    // text at [bp-16h] and gives the first one's address; that pointer kept apart, each item of the Start menu showed the text at whatever address lay there.
-    if (arrays.size() >= 2) {
-        const std::vector<std::pair<std::string, D>> fixed = arrays;
-        for (const auto& nd : decl) {
-            const D& d = nd.second;
-            const int64_t end = d.off - d.size;
-            if (d.size <= 0 || end <= 0 || afind(nd.first) || lv.occurs(nd.first).empty()) continue;
-            const auto over = [&](const auto& x) { return x.first != nd.first && x.second.off > end && x.second.off - x.second.size < d.off; };
-            if (std::any_of(decl.begin(), decl.end(), over) || std::any_of(fixed.begin(), fixed.end(), over)) continue;
-            const bool above = std::any_of(fixed.begin(), fixed.end(), [&](const auto& x) { return x.second.off <= end; });
-            const bool below = std::any_of(fixed.begin(), fixed.end(), [&](const auto& x) { return x.second.off - x.second.size >= d.off; });
-            if (above && below) arrays.push_back(nd);
-        }
-    }
     if (arrays.size() >= 2 || (to_the_top && !arrays.empty())) {
         auto ord = arrays;
         std::stable_sort(ord.begin(), ord.end(), [](const std::pair<std::string, D>& a, const std::pair<std::string, D>& b) {
