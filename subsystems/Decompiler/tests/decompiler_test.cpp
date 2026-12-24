@@ -1175,6 +1175,12 @@ CB_TEST("decompile.decompiler.command", [] {
 
     CB_CHECK_THROWS_AS(cb::UsageError, dc::command(f.decompiler, corpus, store, std::vector<string>{cb::fs::to_text(f.dir.path() / "nothing.dll")}));
     CB_CHECK_THROWS_AS(cb::UsageError, dc::command(f.decompiler, corpus, store, std::vector<string>{cb::fs::to_text(program), "--out"}));
+    // --help anywhere is the usage and a success; -o is --out; a word it does not know is refused before anything is written
+    CB_CHECK_EQ(dc::command(f.decompiler, corpus, store, std::vector<string>{"--help"}), 0);
+    const auto short_out = f.dir.path() / "short.c";
+    CB_CHECK_EQ(dc::command(f.decompiler, corpus, store, std::vector<string>{cb::fs::to_text(program), "-o", cb::fs::to_text(short_out)}), 0);
+    CB_CHECK(std::filesystem::exists(short_out));
+    CB_CHECK_THROWS_AS(cb::UsageError, dc::command(f.decompiler, corpus, store, std::vector<string>{cb::fs::to_text(program), "--output", "x.c"}));
 });
 
 }  // namespace

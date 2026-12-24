@@ -1,0 +1,5 @@
+exit: 2
+--- stdout
+--- files
+--- stderr (not compared)
+codebreaker: decompile does not know '--output' (codebreaker decompile --help)

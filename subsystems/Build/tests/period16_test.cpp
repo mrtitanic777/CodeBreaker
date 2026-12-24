@@ -143,6 +143,13 @@ CB_TEST("build.period16.build_errors", [] {
     period16::Tools t = f.tools;
     t.msc6 = f.dir.path() / "nope";
     CB_CHECK_THROWS_AS(NotFoundError, (void)period16::build(runner, t, f.folder));
+    t.msc6.clear();   // (not in the settings at all: the message names the settings file, not an empty path)
+    try {
+        (void)period16::build(runner, t, f.folder);
+        CB_CHECK(false);
+    } catch (const NotFoundError& e) {
+        CB_CHECK_EQ(std::string(e.what()), "settings.json: msc6 is not set up (settings.json: msc6)");
+    }
     t = f.tools;
     t.msvc152 = f.dir.path() / "gone";
     CB_CHECK_THROWS_AS(NotFoundError, (void)period16::build(runner, t, f.folder));

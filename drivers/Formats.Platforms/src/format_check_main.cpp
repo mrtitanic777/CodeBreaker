@@ -63,7 +63,7 @@ int main(int argc, char** argv) {
         else inputs.emplace_back(a);
     }
     if (inputs.empty()) {
-        std::fprintf(stderr, "usage: format_check [--formats DIR] [--tree] [--max N] [--quiet] FILE-OR-FOLDER...\n");
+        std::fprintf(stderr, "usage: format_check [--formats DIR] [--tree] [--max N] [--quiet] [--readers | --readers-text | --gen] FILE-OR-FOLDER...\n");
         return 2;
     }
     try {

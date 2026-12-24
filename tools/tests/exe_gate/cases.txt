@@ -33,6 +33,8 @@ demangle-plain: demangle plain_name
 decompile-pe: decompile {fmt}/lz32.dll --out {out}/lz32.c
 decompile-ne: decompile {fmt}/lzexpand.dll --out {out}/lzexpand.c
 decompile-missing: decompile {work}/no_such_file.dll
+decompile-help: decompile --help
+decompile-unknown: decompile {fmt}/lz32.dll --output {out}/lz32.c
 analyze-pe: analyze {fmt}/lz32.dll @mask="\d+\.\d+s"
 analyze-strings: analyze {fmt}/lz32.dll --what strings,conventions @mask="\d+\.\d+s"
 analyze-ne: analyze {fmt}/lzexpand.dll @mask="\d+\.\d+s"

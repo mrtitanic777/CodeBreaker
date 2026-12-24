@@ -489,6 +489,7 @@ constexpr Picks kPicks[] = {
      "FILE is a Windows, DOS or driver program, a disc image, a cabinet, an Xbox 360 game or a source file: convert looks at what it is and takes the\n"
      "steps itself, showing each stage as it goes. Name a step to take just that one:\n"
      "  --to LANG        also translate the source into another language (cpp17, csharp ...), proved by running both\n"
+     "  --languages      only list the languages FILE can be translated to, and why it cannot be to the others\n"
      "  --asm            the program as assembly source, built again and compared (Windows, DOS and driver files)\n"
      "  --check          build the result and judge it (an Xbox 360 game: also compile it)\n"},
     {"inspect",

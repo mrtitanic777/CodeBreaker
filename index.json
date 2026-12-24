@@ -770,7 +770,7 @@
       "exports": [],
       "linked": true,
       "files": 1348,
-      "lines": 309192,
+      "lines": 309200,
       "publicHeaderLines": 2418,
       "largestFile": "src/build/x86cc/front/scan/sjis2unc.h",
       "largestFileLines": 7264
@@ -844,7 +844,7 @@
       "exports": [],
       "linked": true,
       "files": 115,
-      "lines": 98689,
+      "lines": 98708,
       "publicHeaderLines": 3644,
       "largestFile": "src/decompile/engine/capstone_a64_tables.inc",
       "largestFileLines": 26772
@@ -1488,7 +1488,7 @@
       "exports": [],
       "linked": true,
       "files": 126,
-      "lines": 97613,
+      "lines": 97614,
       "publicHeaderLines": 31556,
       "largestFile": "src/x86asm/insns_table.cpp",
       "largestFileLines": 18704
@@ -1588,7 +1588,7 @@
       "exports": [],
       "linked": true,
       "files": 326,
-      "lines": 52853,
+      "lines": 52874,
       "publicHeaderLines": 6458,
       "largestFile": "src/draft/forms.cpp",
       "largestFileLines": 2295
@@ -1798,7 +1798,7 @@
       "exports": [],
       "linked": true,
       "files": 210,
-      "lines": 46007,
+      "lines": 46009,
       "publicHeaderLines": 5481,
       "largestFile": "src/app/Windows/window_render_win.cpp",
       "largestFileLines": 2501
@@ -1860,7 +1860,7 @@
   ],
   "totals": {
     "components": 53,
-    "lines": 1605778,
+    "lines": 1605829,
     "exports": 54
   }
 }

@@ -25,7 +25,8 @@ bool has_extension(const std::string& name, std::initializer_list<std::string_vi
 
 void require_tool(const stdfs::path& p, std::string_view setting) {
     std::error_code ec;
-    if (p.empty() || !stdfs::exists(p, ec)) throw NotFoundError(p, 2, std::format("{} is not set up (settings.json: {})", setting, setting));
+    if (p.empty()) throw NotFoundError("settings.json", 0, std::format("{} is not set up (settings.json: {})", setting, setting));   // (no folder to name)
+    if (!stdfs::exists(p, ec)) throw NotFoundError(p, 2, std::format("{} is not set up (settings.json: {})", setting, setting));
 }
 
 // The sector alignment shift of an NE header at `ne`.

@@ -1473,32 +1473,45 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
 // ---- the command ---------------------------------------------------------------------------------------------------------------
 
 int command(Decompiler& decompiler, const base::Corpus& corpus, const store::converted::Store& converted, std::span<const std::string> args) {
-    if (args.empty()) {
+    const bool help = std::any_of(args.begin(), args.end(), [](const std::string& a) { return a == "--help" || a == "-h"; });
+    if (args.empty() || help) {
         out_text(
             "codebreaker decompile <module> [--out FILE] [--by-class]\n\n"
             "Decompile any module the corpus or a path names -- a 32-bit or 16-bit Windows module, a\n"
             "virtual device driver, a DOS program, a PowerPC image, a NES cartridge -- and write its functions as C. "
             "Nothing is built or judged; `module` does that.\n"
+            "--out FILE  where the C goes, also -o (without it: the module's own project folder, which the last line names)\n"
             "--by-class  a C++ program as a header and a source file a class, beside FILE (<name>.h, <Class>.h,\n"
             "            <Class>.cpp, <name>_data.cpp, <name>.cpp) in place of the one file\n");
         flush_out();
-        return 2;
+        return help ? 0 : 2;
+    }
+    // every word read before the work, and one that is not known refused: a mistyped option must not send the C to the project folder
+    std::optional<std::filesystem::path> out_file;
+    bool by_class = false;
+    for (std::size_t i = 1; i < args.size(); ++i) {
+        if (args[i] == "--out" || args[i] == "-o") {
+            if (i + 1 == args.size()) throw UsageError(args[i] + " needs a file name");
+            out_file = fs::from_text(args[++i]);
+        } else if (args[i] == "--by-class") {
+            by_class = true;
+        } else {
+            throw UsageError("decompile does not know '" + args[i] + "' (codebreaker decompile --help)");
+        }
     }
     const std::optional<std::filesystem::path> path = corpus.retail(args[0]);
     if (!path) throw UsageError("no module '" + args[0] + "'");
     const AsC c = decompiler.as_c(*path);
     std::optional<store::converted::Project> project;
     std::filesystem::path out;
-    const auto flag = std::find(args.begin(), args.end(), "--out");
-    if (flag != args.end()) {
-        if (flag + 1 == args.end()) throw UsageError("--out needs a file name");
-        out = fs::from_text(*(flag + 1));
+    if (out_file) {
+        out = *out_file;
     } else {   // the binary's project folder: Converted/<name>/src/
         project = converted.project(*path);
         out = project->src() / (text::lower(fs::to_text(path->stem())) + ".c");
         if (c.files.size() == 1 && c.files.front().first.ends_with(".cpp")) out.replace_extension(".cpp");   // (a C++ program)
     }
-    if (std::find(args.begin(), args.end(), "--by-class") != args.end() && !c.class_files.empty())
+    if (by_class && !c.class_files.empty())
         for (const auto& [name, body] : c.class_files) fs::write_text(out.parent_path() / name, body);
     else
         fs::write_text(out, c.text);

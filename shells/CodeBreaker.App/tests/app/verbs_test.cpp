@@ -116,6 +116,7 @@ CB_TEST("app.verbs.each_verb_says_what_it_does_and_ends_with_its_old_names", [] 
     CB_CHECK(cap.out().find("usage: codebreaker convert") != std::string::npos);
     CB_CHECK(cap.out().find("usage: codebreaker extract") != std::string::npos);
     CB_CHECK(cap.out().find("--asm") != std::string::npos);
+    CB_CHECK(cap.out().find("--languages") != std::string::npos);
 });
 
 CB_TEST("app.verbs.every_mode_routes_to_the_command_it_is_the_alias_of", [] {

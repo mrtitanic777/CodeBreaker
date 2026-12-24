@@ -346,7 +346,8 @@ std::vector<std::size_t> refused(std::string_view compiler_text, std::span<const
 std::vector<std::optional<Code>> compile_many(const Context& ctx, std::span<const Source> sources, std::string_view header,
                                               std::string_view flags, const CompileOptions& options) {
     if (!available(ctx.tools, options.compiler)) {
-        throw NotFoundError(ctx.tools.home(options.compiler), 2,
+        const std::filesystem::path home = ctx.tools.home(options.compiler);
+        throw NotFoundError(home.empty() ? std::filesystem::path("settings.json") : home, home.empty() ? 0 : 2,   // (no folder to name: the file that would)
                             std::format("{} is not set up (settings.json: {})",
                                         options.compiler == Compiler::Msc6 ? "msc6" : "msvc152",
                                         options.compiler == Compiler::Msc6 ? "msc6" : "msvc152"));

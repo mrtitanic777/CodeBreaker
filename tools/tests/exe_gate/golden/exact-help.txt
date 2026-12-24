@@ -7,16 +7,37 @@ exact: a compiled program rebuilt byte for byte from its source (docs/guides/exa
     codebreaker exact --compile PROFILE[:VARIANT] FILE.c [switches]
                                                one file compiled, its functions listed
 
-PROJECT is a folder with a project.json. Stages:
+PROJECT is a folder with a project.json. Stages, each with its options (--write puts what was found into the project;
+draft keeps what it proves, and --learn and --fit what they find, without it):
 
-    ledger      every one-function source compiled and put against the program
+    ledger      every one-function source compiled and put against the program (no STAGE: this one)
+                --learn  -v  --write
     carve       where the program's own functions begin and end
+                -v  --write
     modules     each source file put together, compiled whole, its functions and data checked
+                [NAME...]  -v
     draft       functions written by the compiler's inverse model, kept when the compiler proves them
+                --all  --limit N  -v
     data        a module's initialized data: where it stands, definitions drafted
+                [NAME...]  --draft  --write
     bss         the variables without a value at their places: src/BSS
+                --write
     link        the program linked from its sources by the period linker, compared, diagnosed
+                --fit  --map  --keep DIR  -v
     library     the library modules found in the program, in the linker's order; stand-ins
+                --write
+    identify    the toolchain and switches that give the most sources their bytes
+                --try PROFILE[:VARIANT]  --sample N  --write
+    repair      sources whose code differs from the program's mended, kept when the compiler proves them
+                --write
+    names       the names of another version of the program carried over
+                --from PROJECT  -v  --write
+    seed        sources of another version of the program for the functions they fit
+                --from PROJECT  --write
+    readable    the names SYMBOLS has put into the sources, their code proven the same
+                --write
+    bench       what the inverse model drafts from no source, beside the sources there are
+                [ADDRESS...]  --show  --out FILE
 
 --- files
 --- stderr (not compared)
