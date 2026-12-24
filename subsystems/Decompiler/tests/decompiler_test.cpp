@@ -1130,6 +1130,26 @@ CB_TEST("decompile.decompiler.not_an_executable", [] {
     CB_CHECK_THROWS_AS(cb::UsageError, f.decompiler.as_c(file));
 });
 
+// USER's 7:6F80: SendMessage's result, of which the low word is a near pointer. Its C must say so: as a far pointer it took DX for a segment.
+CB_TEST("decompile.decompiler.the_low_word_of_a_four_byte_result_is_a_near_pointer", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "Subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    // push bp / mov bp, sp / call 20h / mov bx, ax / mov eax, [bp+4] / mov [bx], eax / pop bp / ret 4; at 20h: ret
+    cb::Bytes code = {0x55, 0x8B, 0xEC, 0xE8, 0x1A, 0x00, 0x8B, 0xD8, 0x66, 0x8B, 0x46, 0x04, 0x66, 0x89, 0x07, 0x5D, 0xC2, 0x04, 0x00};
+    code.resize(0x20, 0x90);
+    code.push_back(0xC3);
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:16:Protected Mode:default\nbytes\t10000000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                          "\t0\t21\nF\t10000000\tputs\t4\t__stdcall16near\t2\nF\t10000020\tmade\t0\t__stdcall16near\t4\n");
+    const dc::Run r = dc::Decompiler(c).run(f.description, {}, dc::RunOptions{.l2 = false, .write = false});
+    CB_CHECK(dt_has(r.texts.at("puts"), "*)(int2)"));
+});
+
 CB_TEST("decompile.decompiler.command", [] {
     Fixture f;
     const stdfs::path program = f.dir.path() / "TINY.COM";

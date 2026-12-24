@@ -1162,9 +1162,18 @@ void p_own_segment_calls(Nodes& nodes, const std::set<std::string>&) {
         if (fn.get("node") != "Unary" || (fn.get("op") != "*" && fn.get("op") != "&") || py::truthy(fn.get("postfix"))) continue;
         X target = strip_paren(at(fn, "x"));
         auto parts = mk_fp(target);
+        // (behind casts too, `(code __far *)(uint1 __far *)MK_FP(cs, param_3)`: VER's 4:091E called the callback it is handed far, which returns near)
+        while (!parts && target.get("node") == "Cast" && !in_whole(target)) {
+            const X inner = strip_paren(at(target, "x"));
+            target = inner;
+            parts = mk_fp(target);
+        }
         if (at(fn, "op") == "*" && parts && ours(parts->first)) {
             X off = parts->second;
-            rewrite(fn, [off](const X&) { return "(*(" + pops("code __near *") + ")" + expr(off) + ")"; });
+            const bool wide = long_result(e);   // (four bytes come back: `code` answers an int)
+            rewrite(fn, [off, wide](const X&) {
+                return "(*(" + (wide ? std::string(now->pops ? "code4_callee_pops __near *" : "code4 __near *") : pops("code __near *")) + ")" + expr(off) + ")";
+            });
         }
     }
     for (auto& np : nodes) {
@@ -1589,9 +1598,16 @@ void p_far_casts(Nodes& nodes, const std::set<std::string>&) {
             }
         }
         const bool global = x.get("node") == "Unary" && x.get("op") == "&" && !in_whole(x) && at(x, "x").get("node") == "Name" && !field_sym(at(x, "x")) && !own.count(name_of(at(x, "x")));
-        if (x.get("node") != "Name" && !(global && at(p, "node") == "Call")) continue;
         const bool read = at(p, "node") == "Unary" && at(p, "op") == "*" && !py::truthy(p.get("postfix"));
-        if ((!read && (at(p, "node") != "Call" || same(at(p, "target"), e))) || !is_far(e.get("type")) || !is_far(at(e, "x").get("type"))) continue;
+        // (a far pointer kept in memory as four bytes and read through, or handed to a function, `*(int4 *)*(xunknown4 *)(param_4 + 0x16)`: DDEML's
+        // DdeEnableCallback read it through DS)
+        const X held = x.get("type");
+        const std::string kind = held.is_dict() ? py::str_of(held.get("kind")) : std::string();
+        const bool four = is_far(held) || kind == "i32" || kind == "u32" || (kind == "class" && py::endswith(py::str_of(held.get("name")), "4"));
+        // (or as a structure's field, whose own type may say near: a cast changes no width, so what is made a far pointer is four bytes)
+        const bool field = x.get("node") == "Select" ? four || kind == "ptr" : x.get("node") == "Unary" && x.get("op") == "*" && !py::truthy(x.get("postfix")) && four;
+        if (x.get("node") != "Name" && !field && !(global && at(p, "node") == "Call")) continue;
+        if ((!read && (at(p, "node") != "Call" || same(at(p, "target"), e))) || !is_far(e.get("type")) || !(field || is_far(at(e, "x").get("type")))) continue;
         if (!NEAR.fullmatch(cast_type(e))) continue;
         // (a global of the data segment is a number to the compiler, `(*(int2 *)0x1506)`, and a near number made far has segment 0)
         const re::Match place = global ? RAM.fullmatch(name_of(at(x, "x"))) : re::Match();

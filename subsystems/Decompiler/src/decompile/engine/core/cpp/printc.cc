@@ -898,8 +898,21 @@ void PrintC::opSubpiece(const PcodeOp *op)
   }
   if (castStrategy->isSubpieceCast(op->getOut()->getHighTypeDefFacing(),
 				   op->getIn(0)->getHighTypeReadFacing(op),
-				   (uint4)op->getIn(1)->getOffset()))
+				   (uint4)op->getIn(1)->getOffset())) {
+    // A four-byte pointer's low half made a two-byte one is a near pointer (its offset, through DS): written `(int4 *)(int2)p`, for `(int4 *)p` alone
+    // reads as another view of the same far pointer, and was used as one (USER's 7:6F80, SendMessage's result).
+    Datatype *outtype = op->getOut()->getHighTypeDefFacing();
+    Datatype *intype = op->getIn(0)->getHighTypeReadFacing(op);
+    if (!option_nocasts && outtype->getMetatype() == TYPE_PTR && intype->getMetatype() == TYPE_PTR && outtype->getSize() == 2 && intype->getSize() == 4) {
+      pushOp(&typecast,op);
+      pushType(outtype);
+      pushOp(&typecast,op);
+      pushType(glb->types->getBase(2,TYPE_INT));
+      pushVn(op->getIn(0),op,mods);
+      return;
+    }
     opTypeCast(op);
+  }
   else
     opFunc(op);
 }

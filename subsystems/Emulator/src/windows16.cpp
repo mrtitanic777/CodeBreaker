@@ -1276,7 +1276,11 @@ private:
                     put_word(uc_, kStackBase + words[i] + 2, (made ^ 0x5A3Bu * (setup_.fill_salt + 1)) & 0xFFFF);
             }
         }
-        std::uint32_t result = setup_.vary != 0 ? varied_answer(callee.name, asked_[callee.name]++, setup_.vary) : h;
+        const std::uint32_t nth = asked_[callee.name]++;
+        std::uint32_t result = setup_.vary != 0 ? varied_answer(callee.name, nth, setup_.vary) : h;
+        std::string asked = std::format("{}#{}", callee.name, nth);
+        if (const auto told = setup_.answers.find(asked); told != setup_.answers.end()) result = told->second;
+        rec_.answered.emplace_back(std::move(asked), result);
         if (callee.gives_service && result != 0) result = static_cast<std::uint32_t>(kImportSelector) << 16 | kServiceSlot;
         uc_.reg_write(r.eax, result & 0xFFFF);
         uc_.reg_write(r.edx, (result >> 16) & 0xFFFF);
@@ -1660,13 +1664,20 @@ Trace16 Runner::probe(const std::filesystem::path& path, const ProbeOptions& opt
     if (options.cdecl_args) std::reverse(setup.args.begin(), setup.args.end());   // pushed in Pascal order: C's right to left needs them turned
     std::optional<Heaps> heaps;   // made with the machine, at the first call
     std::map<std::string, std::uint32_t> asked;   // how often each was called (Setup::vary)
+    std::vector<std::pair<std::string, std::uint32_t>> answered;   // (what the stand-ins made up: Trace16::answered)
     auto wrapped = [&](ImportHit& hit, Uc& machine) -> std::optional<StubResult> {
         if (!heaps) heaps.emplace(machine);
         StubResult res = options.stub ? options.stub(hit, machine, *heaps) : default_stub(hit, *heaps);
         hit.unmodelled = !res.pop.has_value();   // its result: stub_ret, for the path explorer
         fill_structures(hit, machine);
         std::optional<std::uint32_t> result = options.stub_ret;
-        if (options.vary != 0) result = varied_answer(hit.api, asked[hit.api]++, options.vary);
+        const std::uint32_t nth = asked[hit.api]++;
+        if (options.vary != 0) result = varied_answer(hit.api, nth, options.vary);
+        if (!res.pop) {
+            std::string which = std::format("{}#{}", hit.api, nth);
+            if (const auto told = options.answers.find(which); told != options.answers.end()) result = told->second;
+            answered.emplace_back(std::move(which), result.value_or(0));
+        }
         if (!res.pop && result) {      // not modelled: the result asked for
             res.ax = *result & 0xFFFF;
             res.dx = (*result >> 16) & 0xFFFF;
@@ -1709,6 +1720,7 @@ Trace16 Runner::probe(const std::filesystem::path& path, const ProbeOptions& opt
         return bad;
     }
     Trace16 rec = run.run(*where, ordinal);
+    rec.answered.insert(rec.answered.end(), std::make_move_iterator(answered.begin()), std::make_move_iterator(answered.end()));
     if (heaps) {
         for (const auto& [sel, block] : heaps->blocks()) rec.heap_sels[sel] = block.base;
     }

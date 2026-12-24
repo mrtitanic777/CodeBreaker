@@ -145,6 +145,50 @@ CB_TEST("translate.native_l2.function_text", [] {
     CB_CHECK_EQ(lib->type_text(parse(R"({"kind":"i16"})"), "x"), std::string("int2 x"));
 });
 
+// A call through a pointer into the function's own code segment is near, casts around it or not: VER's 4:091E is handed a near callback, and its C called it far.
+CB_TEST("translate.native_l2.a_call_through_a_near_callback_is_near", [] {
+    const nl::Library* lib = library();
+    if (lib == nullptr) return;
+    const Json a2 = Json{{"node", "Name"}, {"sym", Json{{"kind", "param"}, {"name", "a2"}}}, {"type", Json{{"kind", "i16"}}}};
+    const Json far_code = Json{{"kind", "fnptr"}, {"space", "far"}, {"fn", Json{{"kind", "fn"}}}};
+    const auto text_with = [&](std::int64_t segment) {
+        const Json place = Json{{"node", "Call"}, {"target", name("MK_FP")}, {"args", Json::array({lit(segment), a2})}};
+        const Json call = Json{{"node", "Call"},
+                               {"target", Json{{"node", "Unary"}, {"op", "*"},
+                                               {"x", Json{{"node", "Cast"}, {"type", far_code}, {"x", Json{{"node", "Cast"}, {"type", ptr(Json{{"kind", "u8"}}, "far")}, {"x", place}}}}}}},
+                               {"args", Json::array()}};
+        Json doc = parse(R"({"node":"MethodDecl","name":"f","kind":"function","ret":{"kind":"void"},"origin":{"module":"","segment":1,"offset":0}})");
+        doc["params"] = Json::array({Json{{"node", "Param"}, {"sym", Json{{"kind", "param"}, {"name", "a2"}}}, {"type", Json{{"kind", "i16"}}}}});
+        doc["body"] = Json::array({Json{{"node", "ExprStmt"}, {"expr", call}}});
+        cb::translate::ctree::Given given;
+        given.lane = cb::translate::ctree::Lane::win16;
+        given.selector = 0x1018;
+        return lib->function(doc, moved_all(), given, nullptr);
+    };
+    CB_CHECK(text_with(0x1018).find("(*(code __near *)a2)") != std::string::npos);
+    CB_CHECK(text_with(0x1020).find("__near") == std::string::npos);   // (another segment's: far, as it was)
+});
+
+// A far pointer kept in memory as four bytes is read through whole: DDEML's DdeEnableCallback took its offset alone, and read through DS.
+CB_TEST("translate.native_l2.a_far_pointer_in_memory_is_read_through_whole", [] {
+    const nl::Library* lib = library();
+    if (lib == nullptr) return;
+    const Json a4 = Json{{"node", "Name"}, {"sym", Json{{"kind", "param"}, {"name", "a4"}}}, {"type", Json{{"kind", "i16"}}}};
+    const Json four = Json{{"kind", "class"}, {"name", "xunknown4"}};
+    const Json place = Json{{"node", "Binary"}, {"op", "+"}, {"type", Json{{"kind", "i16"}}}, {"left", a4}, {"right", lit(0x16)}};
+    const Json kept = Json{{"node", "Unary"}, {"op", "*"}, {"type", four}, {"x", Json{{"node", "Cast"}, {"type", ptr(four, "near")}, {"x", place}}}};
+    const Json through = Json{{"node", "Unary"}, {"op", "*"}, {"type", Json{{"kind", "i32"}}}, {"x", Json{{"node", "Cast"}, {"type", ptr(Json{{"kind", "i32"}}, "far")}, {"x", kept}}}};
+    Json doc = function_doc(Json::array({Json{{"node", "If"}, {"cond", binary("==", through, lit(0))}, {"then", Json::array({Json{{"node", "Return"}, {"expr", lit(1)}}})}},
+                                         Json{{"node", "Return"}, {"expr", lit(0)}}}));
+    doc["params"] = Json::array({Json{{"node", "Param"}, {"sym", Json{{"kind", "param"}, {"name", "a4"}}}, {"type", Json{{"kind", "i16"}}}}});
+    doc["origin"] = parse(R"({"module":"","segment":1,"offset":0})");
+    cb::translate::ctree::Given given;
+    given.lane = cb::translate::ctree::Lane::win16;
+    given.selector = 0x1018;
+    const std::string text = lib->function(doc, moved_all(), given, nullptr);
+    CB_CHECK(text.find("*(int4 __far *)*(xunknown4 *)") != std::string::npos);
+});
+
 CB_TEST("translate.native_l2.passes_moved_onto_the_tree", [] {
     // c_text's far and near-call passes done on the tree: a four-byte pointer is written __far where it is declared and in the
     // cast assigned to it; a call through a word is near

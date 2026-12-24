@@ -70,6 +70,7 @@ struct Vector16 : compare::Input {
     bool guided = false;                                            // found by the explorer
     bool noisy = false;                                             // run over a patterned data segment
     std::uint32_t vary = 0;                                         // not 0: each call answers differently (Setup::vary), from this seed
+    std::map<std::string, std::uint32_t> answers;                   // what single calls answer (Setup::answers)
     std::shared_ptr<const emulate::windows16::RecordedCall> context;   // a call recorded in the running system, replayed (the arguments are then not pushed)
 
     std::vector<std::uint16_t> words() const;                       // `args` as the words pushed
@@ -105,6 +106,14 @@ public:
     // [(site, taken)] -- the function's own conditional jumps in the order a run took them, from the run's instructions (linear addresses): the path it
     // went, as the explorer names one (verify/concolic), for a run made without a shadow.
     concolic::Trail trail(CodeSpan span, std::span<const std::uint64_t> path);
+
+    // How much of a function some runs went through: its instructions as its own jumps lead to them (one that jumps through a table: up to there), how many
+    // of them ran, and the calls that did not, by offset. `ran`: the runs' instructions, linear addresses.
+    struct Reach {
+        std::size_t instructions = 0, ran = 0, calls = 0;
+        std::vector<std::uint32_t> calls_not_run;
+    };
+    Reach reach(CodeSpan span, const std::set<std::uint64_t>& ran);
 
 private:
     struct Jump {
@@ -164,6 +173,11 @@ Win16Print win16_fingerprint(emulate::windows16::Runner& runner, const emulate::
                              const Vector16& v, const Win16Side& side, const emulate::Run* ran = nullptr);
 
 // ---- the path explorer --------------------------------------------------------------------------------------------------------------------------
+
+// Inputs that take the original where none of `from` did: its arguments, its memory and what each single call answers changed, aimed at the jumps that went
+// one way only (verify/guided), over many more runs than the explorer has. For a function whose inputs left parts of it unrun.
+std::vector<Vector16> win16_reach(emulate::windows16::Runner& runner, const emulate::windows16::ProbeOptions& base, const Win16Target& target,
+                                  std::span<const Vector16> from);
 
 struct Win16Explored {
     std::vector<Vector16> inputs;                                        // inputs taking paths of the original no seed took

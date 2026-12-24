@@ -75,6 +75,9 @@ struct Isolated16Answer {
     std::string name;
     store::Verdict verdict = store::Verdict::Inconclusive;
     std::string why;
+    // Of a function that passed: how much of the original its inputs ran -- instructions, calls, and the calls none of them reached, by offset.
+    // What did not run was not compared.
+    std::string ran;
 };
 
 struct Isolated16Spec {

@@ -71,6 +71,8 @@ guided::Input w16_to_explorer(const Vector16& v, std::optional<std::uint32_t> ds
         g.mem_init = std::move(blocks);
     }
     if (v.stub_ret) g.stub_ret = static_cast<std::uint64_t>(*v.stub_ret);
+    if (v.vary != 0) g.extra["vary"] = static_cast<std::int64_t>(v.vary);
+    for (const auto& [call, answer] : v.answers) g.answers[call] = answer;
     return g;
 }
 
@@ -81,11 +83,15 @@ Vector16 w16_from_explorer(const guided::Input& g, std::optional<std::uint32_t> 
         for (const guided::MemInit& m : *g.mem_init) {
             if (ds && *ds <= m.address && m.address < static_cast<std::uint64_t>(*ds) + 0x10000)
                 v.mem.push_back({w16::DataOffset{static_cast<std::uint32_t>(m.address - *ds)}, m.data});
+            else if (w16::kOtherBase <= m.address && m.address < static_cast<std::uint64_t>(w16::kOtherBase) + 0x10000)
+                v.mem.push_back({static_cast<std::uint32_t>(m.address), m.data});
             else if (w16::kScratchBase <= m.address && m.address < static_cast<std::uint64_t>(w16::kScratchBase) + 0x10000)
                 v.mem.push_back({static_cast<std::uint32_t>(m.address), m.data});
         }
     }
     if (g.stub_ret) v.stub_ret = static_cast<std::int64_t>(*g.stub_ret & 0xFFFFFFFF);
+    if (const auto it = g.extra.find("vary"); it != g.extra.end()) v.vary = static_cast<std::uint32_t>(std::get<std::int64_t>(it->second));
+    for (const auto& [call, answer] : g.answers) v.answers[call] = static_cast<std::uint32_t>(answer);
     return v;
 }
 
@@ -115,6 +121,7 @@ guided::Observation w16_observed(const w16::Trace16& r, const Vector16& v) {
         }
     }
     o.reach.insert(r.observed.path.begin(), r.observed.path.end());
+    for (const auto& [call, answer] : r.answered) o.answered.emplace_back(call, answer);
     o.args_at = static_cast<std::uint64_t>(w16::kStackBase) + w16::kFarReturn - 2 * v.args.size();
     o.stack_low = w16::kStackBase + (r.layout.data_base == w16::kStackBase ? w16::kSharedStackLow : 0);
     o.stack_high = static_cast<std::uint64_t>(w16::kStackBase) + 0x10000;
@@ -341,6 +348,42 @@ std::optional<Frame16> win16_frame_slots(std::string_view text, std::string_view
 
 JumpTable::JumpTable(Bytes segment_code, std::uint32_t segment) : code_(std::move(segment_code)), segment_(segment) {}
 
+JumpTable::Reach JumpTable::reach(CodeSpan span, const std::set<std::uint64_t>& ran) {
+    const std::uint64_t base = w16::segment_base(segment_);
+    Reach out;
+    std::set<std::uint32_t> seen;
+    std::vector<std::uint32_t> open{span.start};
+    for (const std::uint64_t a : ran)   // (what a jump through a table led to is known from the runs)
+        if (a >= base + span.start && a < base + span.end) open.push_back(static_cast<std::uint32_t>(a - base));
+    while (!open.empty()) {
+        std::uint32_t off = open.back();
+        open.pop_back();
+        while (off >= span.start && off < span.end && off < code_.size() && seen.insert(off).second) {
+            const ByteView window = ByteView(code_).subspan(off, std::min<std::size_t>(16, code_.size() - off));
+            const std::vector<platforms::Insn> decoded = decoders_.get(platforms::Arch::X86, 16).disasm(window, off, 1);
+            if (decoded.empty()) break;
+            const platforms::Insn& ins = decoded.front();
+            const bool went = ran.contains(base + off);
+            ++out.instructions;
+            out.ran += went;
+            const std::string& m = ins.mnemonic;
+            if (m == "call" || m == "lcall") {
+                ++out.calls;
+                if (!went) out.calls_not_run.push_back(off);
+            }
+            if (m.starts_with("ret") || m == "iret" || m == "ljmp") break;
+            if (m.starts_with('j') || m.starts_with("loop")) {
+                const auto target = ins.op_str.starts_with("0x") ? text::parse_int<std::uint32_t>(ins.op_str, 16) : std::nullopt;
+                if (target) open.push_back(*target);
+                if (m == "jmp") break;
+            }
+            off += ins.size;
+        }
+    }
+    std::ranges::sort(out.calls_not_run);
+    return out;
+}
+
 concolic::Trail JumpTable::trail(CodeSpan span, std::span<const std::uint64_t> path) {
     const std::uint64_t base = w16::segment_base(segment_);
     const std::uint64_t lo = base + span.start, hi = base + span.end;
@@ -389,6 +432,7 @@ w16::ProbeOptions win16_run_options(const w16::ProbeOptions& base, const Win16Ta
     o.stub_ret = v.stub_ret ? std::optional<std::uint32_t>(static_cast<std::uint32_t>(*v.stub_ret)) : std::nullopt;
     o.mem_init = v.mem;
     o.vary = v.vary;
+    o.answers = v.answers;
     if (v.context) o.context = v.context.get();
     if (side.steps) o.insn_cap = *side.steps;
     if (side.frame) {   // (a caller-frame helper: see kWin16CallerBp)
@@ -546,6 +590,43 @@ Win16Print win16_fingerprint(w16::Runner& runner, const w16::ProbeOptions& base,
 
 bool win16_concolic_ready(emulate::pcode::LifterSet* lifters) {
     return lifters != nullptr && lane_common::guided_on() && lane_common::concolic_on() && lifters->get(emulate::pcode::Mode::X86Real16) != nullptr;
+}
+
+std::vector<Vector16> win16_reach(w16::Runner& runner, const w16::ProbeOptions& base, const Win16Target& target, std::span<const Vector16> from) {
+    const CodeSpan span = target.span.value_or(CodeSpan{target.offset, target.offset});
+    std::optional<std::uint32_t> ds = w16_data_base(target.module);
+    if (ds && base.data_place != w16::DataPlace::Window) ds = base.data_place == w16::DataPlace::Stack ? w16::kStackBase : w16::kApartBase;
+    std::int64_t work = 0;
+    const guided::Run run = [&](const guided::Input& g) -> std::optional<guided::Observation> {
+        if (work > lane_common::kReachWork) return std::nullopt;
+        const Vector16 v = w16_from_explorer(g, ds);
+        w16::ProbeOptions o = win16_run_options(base, target, v, Win16Side{});
+        o.branches = w16::OffsetRange{span.start, span.end};
+        try {
+            const w16::Trace16 trace = runner.probe(target.module, o);
+            work += static_cast<std::int64_t>(trace.observed.path.size());
+            return w16_observed(trace, v);
+        } catch (const NotFoundError&) {
+            throw;
+        } catch (const Error&) {   // isolation boundary: a run that cannot be made is no observation
+            return std::nullopt;
+        }
+    };
+    std::vector<guided::Input> seeds;
+    for (const Vector16& v : from) seeds.push_back(w16_to_explorer(v, ds));
+    guided::Options options;
+    options.budget = lane_common::kReachBudget;
+    options.keep = lane_common::kReachKept;
+    options.seed = target.offset;
+    options.machine = {guided::ByteOrder::Little, 2};
+    options.answer_values = {0, 1, 0xFFFFFFFF, 2, 0x40, std::uint64_t{w16::kSafeSelector} << 16 | 0x400, std::uint64_t{w16::kOtherSelector} << 16 | 0x800, 0x400, w16::kSafeSelector};
+    options.patience = 24;
+    std::vector<Vector16> out;
+    for (const guided::Input& g : guided::guided_inputs(run, seeds, options)) {
+        out.push_back(w16_from_explorer(g, ds));
+        out.back().guided = true;
+    }
+    return out;
 }
 
 Win16Explored win16_explore(w16::Runner& runner, emulate::pcode::LifterSet* lifters, const w16::ProbeOptions& base, const Win16Target& target,
@@ -926,6 +1007,8 @@ store::Judgement Win16Lane::judge_function(const Context& c, const Item& item) c
                                                                     : std::format(";D{:x}=", std::get<w16::DataOffset>(m.where).offset);
                 k += w16_hex(m.data);
             }
+            if (v.vary != 0) k += std::format(";v{:x}", v.vary);
+            for (const auto& [call, answer] : v.answers) k += std::format(";{}={:x}", call, answer);
             return k;
         };
         const auto original = [&](const Vector16& v, const emulate::Run* ran = nullptr) -> Win16Print {

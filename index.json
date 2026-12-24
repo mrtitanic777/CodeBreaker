@@ -770,7 +770,7 @@
       "exports": [],
       "linked": true,
       "files": 1348,
-      "lines": 309177,
+      "lines": 309192,
       "publicHeaderLines": 2418,
       "largestFile": "src/build/x86cc/front/scan/sjis2unc.h",
       "largestFileLines": 7264
@@ -844,7 +844,7 @@
       "exports": [],
       "linked": true,
       "files": 115,
-      "lines": 98669,
+      "lines": 98689,
       "publicHeaderLines": 3644,
       "largestFile": "src/decompile/engine/capstone_a64_tables.inc",
       "largestFileLines": 26772
@@ -998,10 +998,10 @@
       "exports": [],
       "linked": true,
       "files": 243,
-      "lines": 67079,
-      "publicHeaderLines": 8278,
-      "largestFile": "src/cpu/own_x86.cpp",
-      "largestFileLines": 1796
+      "lines": 67093,
+      "publicHeaderLines": 8280,
+      "largestFile": "src/windows16.cpp",
+      "largestFileLines": 1801
     },
     {
       "binary": "Engine.lib",
@@ -1043,7 +1043,7 @@
       "exports": [],
       "linked": true,
       "files": 194,
-      "lines": 30265,
+      "lines": 30292,
       "publicHeaderLines": 3300,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
@@ -1241,7 +1241,7 @@
       "exports": [],
       "linked": true,
       "files": 50,
-      "lines": 27245,
+      "lines": 27305,
       "publicHeaderLines": 3798,
       "largestFile": "src/backends/cpp17_tree/java.cpp",
       "largestFileLines": 2634
@@ -1534,8 +1534,8 @@
       "exports": [],
       "linked": true,
       "files": 133,
-      "lines": 36296,
-      "publicHeaderLines": 5193,
+      "lines": 36607,
+      "publicHeaderLines": 5221,
       "largestFile": "tests/translate/java_ports_test.cpp",
       "largestFileLines": 1578
     },
@@ -1860,7 +1860,7 @@
   ],
   "totals": {
     "components": 53,
-    "lines": 1604932,
+    "lines": 1605379,
     "exports": 54
   }
 }

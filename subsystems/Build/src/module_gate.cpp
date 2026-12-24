@@ -175,6 +175,8 @@ OrderedMap<std::string, std::string> ModuleBuilder::gate(const stdfs::path& modu
     const std::map<std::string, std::string> keys = internal::gate_keys(services_, module, names, m);
     OrderedMap<std::string, std::string> differ;
     std::vector<std::string> run;
+    // What each function that passed was judged on (how much of the original ran), beside the build: checked.txt.
+    std::map<std::string, std::string> passed;
     // (a function build --diverge names is run whatever is kept for it: what is asked for is how it differs, which a kept verdict does not say)
     std::set<std::string> diverge;
     if (const std::optional<std::string> asked = env::get("CB_DIVERGE"))
@@ -189,9 +191,20 @@ OrderedMap<std::string, std::string> ModuleBuilder::gate(const stdfs::path& modu
             run.push_back(n);
         } else if (!had->empty() && (*had)[0] == 'D') {
             differ.insert_or_assign(n, std::string(as_text(ByteView(*had).subspan(1))));
+        } else if (had->size() > 1) {
+            passed.insert_or_assign(n, std::string(as_text(ByteView(*had).subspan(1))));
         }
     }
-    if (run.empty() || !services_.gate_check) return differ;
+    const auto write_passed = [&] {
+        if (passed.empty()) return;
+        std::string text;
+        for (const auto& [n, why] : passed) text += n + "\t" + why + "\n";
+        fs::write_text(folder / "checked.txt", text);
+    };
+    if (run.empty() || !services_.gate_check) {
+        write_passed();
+        return differ;
+    }
     const std::vector<GateResult> results = services_.gate_check(module, folder, run);
     // (what --diverge wrote is told with the C that ran: the build puts a stub in the place of a function that stays assembly)
     if (!diverge.empty()) {
@@ -207,11 +220,13 @@ OrderedMap<std::string, std::string> ModuleBuilder::gate(const stdfs::path& modu
             continue;
         }
         if (services_.cache != nullptr) {
-            const std::string kept = r.verdict == GateResult::Verdict::Divergent ? "D" + r.why : "S";
+            const std::string kept = r.verdict == GateResult::Verdict::Divergent ? "D" + r.why : "S" + r.why;
             services_.cache->put("gate16", keys.at(r.name), ByteView(reinterpret_cast<const std::uint8_t*>(kept.data()), kept.size()));
         }
         if (r.verdict == GateResult::Verdict::Divergent) differ.insert_or_assign(r.name, r.why);
+        else passed.insert_or_assign(r.name, r.why);
     }
+    write_passed();
     return differ;
 }
 

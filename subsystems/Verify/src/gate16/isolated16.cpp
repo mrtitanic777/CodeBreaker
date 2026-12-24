@@ -82,7 +82,7 @@ std::string iso_result_text(GatePrint::ResultKind kind, std::int64_t value) {
 
 // The same fingerprints of an input the original and the rebuild made: equal where they agree.
 bool iso_same_input(const Vector16& a, const Vector16& b) {
-    if (a.args != b.args || a.stub_ret != b.stub_ret || a.vary != b.vary || a.mem.size() != b.mem.size()) return false;
+    if (a.args != b.args || a.stub_ret != b.stub_ret || a.vary != b.vary || a.answers != b.answers || a.mem.size() != b.mem.size()) return false;
     for (std::size_t i = 0; i < a.mem.size(); ++i) {
         if (a.mem[i].data != b.mem[i].data) return false;
         const auto* la = std::get_if<std::uint32_t>(&a.mem[i].where);
@@ -519,6 +519,7 @@ std::string gate_input_text(const Vector16& v) {
     std::vector<std::string> words;
     for (std::size_t i = 0; i < v.args.size() && i < 4; ++i) words.push_back(std::format("{:x}", v.args[i]));
     std::string out = "args " + text::join(words, " ");
+    for (const auto& [call, answer] : v.answers) out += std::format(", {} answers {:x}", call, answer);
     if (v.vary != 0) return std::format("varied {}{}, {}", v.vary, v.noisy ? " over patterned data" : "", out);
     if (v.guided) {
         std::vector<std::string> extra;
@@ -888,6 +889,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             bool past_tables = false;   // it read its code segment outside the data the C has a copy of
         };
         std::map<std::size_t, concolic::Trail> trails;
+        std::set<std::uint64_t> last_path, agreed;   // the original's instructions: its last run's, and those of every run on which the two did the same
         std::shared_ptr<concolic::Exploration<Vector16>> exploration;
         std::vector<std::pair<Vector16, emulate::Run>> explored_runs;
 
@@ -919,6 +921,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             Original out;
             out.print = gate_print(r, wide, data.size(), places_orig);
             out.trail = jumps.trail(span, r.path);
+            last_path = std::set<std::uint64_t>(r.path.begin(), r.path.end());
             const auto* trace = std::any_cast<std::shared_ptr<const w16::Trace16>>(&r.raw);
             if (trace == nullptr || !*trace) return out;
             const w16::Trace16& t = **trace;
@@ -1007,6 +1010,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
         };
 
         bool original_returned = false;
+        bool original_pops = false;    // the original has been seen to remove the bytes it is known to take
         std::optional<std::string> faulting_difference;   // what the first run to fault on both sides left otherwise
         bool original_keeps = false;   // the original has been seen to give SI, DI and DS back
         bool looked_up = false;   // the input judged last had the original ask GetProcAddress for a function
@@ -1014,6 +1018,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
         const auto judge_one = [&](const Vector16& v, bool is_seed, std::size_t seed_index) -> std::optional<Isolated16Answer> {
             Original fa;
             GatePrint fb;
+            std::set<std::uint64_t> went;
             try {
                 // (a call recorded in the running system keeps its data segment as it was then; a noisy input runs over the patterned data)
                 static const Bytes kNone;
@@ -1026,6 +1031,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
                             break;
                         }
                 fa = original_run(v, dimg, ran);
+                went = std::move(last_path);
                 if (is_seed) trails[seed_index] = fa.trail;
                 looked_up = std::any_of(fa.print.calls.begin(), fa.print.calls.end(), [](const std::string& c) { return c.find("KERNEL.@50(") != std::string::npos; });
                 try {
@@ -1082,6 +1088,12 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
                 fb.calls.size() <= fa.print.calls.size() && std::equal(fb.calls.begin(), fb.calls.end(), fa.print.calls.begin()))
                 return std::nullopt;
             const bool whole = fa.print.kept && *fa.print.kept == std::array<bool, 3>{true, true, true};
+            // (nor one the original "returns" from with another number of bytes removed than it takes: it went off through a made-up pointer and came back by
+            // chance -- VER's 4:091E, handed a callback of 6A06:4001)
+            if (fa.print.exit == "ret" && fa.print.pop) {
+                if (whole && fn->removes >= 0 && *fa.print.pop == fn->removes + (far ? 4 : 2)) original_pops = true;   // (seen to: what is known of it holds)
+                else if (original_pops && *fa.print.pop != fn->removes + (far ? 4 : 2)) return std::nullopt;
+            }
             if (fa.print.exit == "ret" && whole) original_keeps = true;
             if (fa.print.exit == "ret") original_returned = true;
             if (const std::optional<std::string> d = gate_difference(fa.print, fb)) {
@@ -1105,6 +1117,34 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
                         throw;
                     } catch (const Error&) {   // (the emulator fell over on it: the difference stands)
                         unmoved = false;
+                    }
+                    last_ours = kept;
+                }
+                // (an answer or an argument picked because the original compares it with the address of one of the module's own functions -- the window procedure
+                // DDEML's 2:6F80 asks a window for -- is that function: elsewhere in the build)
+                if (v.guided) {
+                    std::vector<Vector16> with;
+                    for (const auto& [function, at] : s.tables.place) {
+                        const auto mine = s.ours.find(function);
+                        if (mine == s.ours.end() || mine->second.off == at.off || at.off < 0x100 || with.size() >= 4) continue;
+                        Vector16 there = v;
+                        bool any = false;
+                        for (auto& [call, answer] : there.answers)
+                            if ((answer & 0xFFFF) == at.off) answer = (answer & 0xFFFF0000u) | static_cast<std::uint32_t>(mine->second.off), any = true;
+                        for (std::int64_t& word : there.args)
+                            if ((word & 0xFFFF) == static_cast<std::int64_t>(at.off)) word = static_cast<std::int64_t>(mine->second.off), any = true;
+                        if (any) with.push_back(std::move(there));
+                    }
+                    const emulate::Run kept = last_ours;
+                    for (const Vector16& there : with) {
+                        try {
+                            if (!gate_difference(fa.print, ours_run(there, v.noisy ? noisy : Bytes()))) {
+                                return std::nullopt;
+                            }
+                        } catch (const NotFoundError&) {
+                            throw;
+                        } catch (const Error&) {   // (the emulator fell over on it: the difference stands)
+                        }
                     }
                     last_ours = kept;
                 }
@@ -1138,6 +1178,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
                 if (diverging) diverge_write(s.image, name, gate_input_text(v), *d, last_orig, fa.print, last_ours, fb);
                 return Isolated16Answer{name, store::Verdict::Divergent, gate_input_text(v) + ": " + *d};
             }
+            agreed.insert(went.begin(), went.end());
             if (diverging && (!last_same || fa.print.calls.size() > std::get<1>(*last_same).calls.size())) last_same.emplace(gate_input_text(v), fa.print, fb);
             // A local it reads and never set: both sides find the same bytes below their frames, so a store the C lost (SUWIN's 2:7DDE: the first word
             // of a table its loop reads, cut as dead) reads the same nothing on both. Run once more with other bytes there: a function whose original
@@ -1328,6 +1369,23 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
                 }
             }
         }
+        // (and, where what agreed left parts of the original unrun, inputs aimed at them: USER's 7:6F80 passed with 26 of its 307 instructions run, and its C
+        // used the low word of SendMessage's answer as a far pointer in the rest)
+        if (!verdict && !s.given && lane_common::guided_on())
+            if (const lanes::JumpTable::Reach now = jumps.reach(span, agreed); now.ran < now.instructions) {
+                std::vector<Vector16> from = seeds;
+                for (const Vector16& v : varied_runs)
+                    if (!v.noisy) from.push_back(v);
+                for (const auto& [v, record] : explored_runs) from.push_back(v);
+                try {
+                    for (const Vector16& v : lanes::win16_reach(runner, base_orig, original_target, from))
+                        if ((verdict = judge_input(v, false, 0))) break;
+                } catch (const NotFoundError&) {
+                    throw;
+                } catch (const Error& e) {   // isolation boundary: as the explorer's
+                    if (why.empty()) why = std::format("the emulator: {}", e.kind());
+                }
+            }
         if (!verdict && !s.given && fn->removes == 10 && !data.empty() && env::get("CB_SEQ").has_value()) verdict = judge_sequences();
         if (!verdict && faulting_difference && !original_returned) verdict = Isolated16Answer{name, store::Verdict::Divergent, *faulting_difference};
         if (verdict) {
@@ -1339,7 +1397,13 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
         // (and, when it passes, how much of the original that was: the paths of its own jumps the runs took -- all there are, when the explorer found no more)
         std::string seen;
         if (exploration && !s.given) seen = std::format("paths {}{}", exploration->paths, exploration->complete ? " (all)" : "");
-        answers.push_back({name, why.empty() ? store::Verdict::Equivalent : store::Verdict::Inconclusive, why.empty() ? seen : why});
+        const lanes::JumpTable::Reach reach = jumps.reach(span, agreed);
+        std::string ran = std::format("ran {} of {} instructions, {} of {} calls", reach.ran, reach.instructions, reach.calls - reach.calls_not_run.size(), reach.calls);
+        if (!reach.calls_not_run.empty()) {
+            ran += "; not run:";
+            for (const std::uint32_t at : reach.calls_not_run) ran += std::format(" {:04X}", at);
+        }
+        answers.push_back({name, why.empty() ? store::Verdict::Equivalent : store::Verdict::Inconclusive, why.empty() ? seen : why, std::move(ran)});
     }
     return answers;
 }

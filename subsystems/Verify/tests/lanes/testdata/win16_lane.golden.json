@@ -20697,7 +20697,7 @@
    "equivalent",
    "",
    [
-    "coverage=51"
+    "coverage=96"
    ],
    ""
   ],
@@ -20711,7 +20711,7 @@
    "equivalent",
    "",
    [
-    "coverage=17",
+    "coverage=57",
     "low-coverage"
    ],
    ""

@@ -206,6 +206,9 @@ using Pattern = std::variant<std::uint64_t, std::function<std::uint64_t(std::siz
 std::vector<std::uint64_t> alternating(std::size_t n, const Pattern& even, const Pattern& odd);
 
 inline constexpr int kMaxGuided = 16;       // branch-guided inputs kept per function (verify/guided)
+inline constexpr int kReachBudget = 1000;   // runs spent on reaching what no input ran yet (win16_reach)
+inline constexpr std::int64_t kReachWork = 3'000'000; // instructions those runs may take together (a function that runs long gets fewer of them)
+inline constexpr int kReachKept = 64;       // inputs kept of them
 inline constexpr int kGuidedBudget = 96;    // runs of the original they may spend finding them
 
 // Inputs that take branches of the original no seed took (guided_inputs, with these limits; `machine` says how wide a

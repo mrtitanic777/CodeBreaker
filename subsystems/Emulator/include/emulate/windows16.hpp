@@ -265,6 +265,7 @@ struct Setup {
     bool ports = false;                            // `in` and `out` reach the UARTs and interrupt controllers (ports16); else they read 0
     native_shadow::Shadow* shadow = nullptr;       // the path explorer's, kept up beside the run; not owned
     std::uint32_t vary = 0;                        // not 0: each call's answer is one of several by its name, how often it was made and this (varied_answer)
+    std::map<std::string, std::uint32_t> answers;  // these calls answer this instead, in DX:AX: by name and how often it was made before ("KERNEL.@625#0")
     // Any interrupt the code takes is answered and recorded with its registers, instead of ending the run: AX and DX (INT 31h, the DOS protected-mode
     // interface: what the function returns), carry and zero clear -- or as `vary` has them. `interrupt_routines`: a rebuild's
     // own (segment, offset), which take the registers from a record BP points at (m.h's codebreaker_int): the mask in it says which are set.
@@ -339,6 +340,7 @@ struct Trace16 {
     std::vector<ImportHit> imports_hit;
     Layout layout;
     std::vector<CalleeCall> calls_out;
+    std::vector<std::pair<std::string, std::uint32_t>> answered;       // each made-up answer, in order, under its name in Setup::answers
     bool unsure = false;                          // how many bytes a callee removes was not known
     std::optional<std::uint8_t> interrupt;        // an interrupt (other than int 21h) that ended the run
     std::optional<std::vector<native_trace::BranchEntry>> branches;   // asked for with Setup::branches

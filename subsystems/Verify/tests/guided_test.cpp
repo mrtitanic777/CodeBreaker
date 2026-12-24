@@ -259,6 +259,51 @@ CB_TEST("verify.guided.finds_the_branches_the_seeds_miss", [] {
     CB_CHECK(guided_inputs(run, seeds) == got);
 });
 
+// With patience: a loop over a text in memory that leaves at the first byte that differs, then a far pointer's null test, then a call's answer: each step is
+// followed up though it opens no new jump (LZEXPAND's sub_11_05A8, eight bytes of "SZDD").
+CB_TEST("verify.guided.patience_goes_step_by_step", [] {
+    const std::string_view magic = "MAGIC!";
+    bool matched = false, opened = false;
+    const Run run = [&](const Input& in) -> std::optional<Observation> {
+        std::map<std::uint64_t, std::uint8_t> memory;
+        if (in.mem_init)
+            for (const MemInit& m : *in.mem_init)
+                for (std::size_t i = 0; i < m.data.size(); ++i)
+                    memory[m.address + i] = m.data[i];
+        const auto at = [&](std::uint64_t a) { return memory.contains(a) ? memory[a] : std::uint8_t{0}; };
+        Observation o = base_observation();
+        for (std::size_t i = 0; i < magic.size(); ++i) {
+            const auto want = static_cast<std::uint8_t>(magic[i]);
+            const bool same = at(0x5000 + i) == want;
+            o.branches.push_back({0x200, !same, cmp(CompareOp::Other, 1, want, at(0x5000 + i), std::nullopt, 0x5000 + i)});
+            if (!same)
+                return o;
+        }
+        matched = true;
+        const std::uint64_t pointer = at(0x6000) | at(0x6001) << 8;
+        o.branches.push_back({0x210, pointer == 0, cmp(CompareOp::Or, 2, pointer, pointer, std::nullopt, 0x6000)});
+        if (pointer == 0)
+            return o;
+        const auto told = in.answers.find("opens#0");
+        const std::uint64_t answer = told != in.answers.end() ? told->second : 0x9999;
+        o.answered.emplace_back("opens#0", answer);
+        o.branches.push_back({0x220, answer == 0x1234, cmp(CompareOp::Other, 2, answer & 0xFFFF, 0x1234)});
+        opened |= answer == 0x1234;
+        return o;
+    };
+    const std::vector<Input> seeds{args({1})};
+    Options options;
+    options.budget = 400;
+    options.keep = 20;
+    options.machine = {ByteOrder::Little, 2};
+    guided_inputs(run, seeds, options);
+    CB_CHECK(!matched);   // (without it the second byte is never looked at)
+    options.patience = 24;
+    guided_inputs(run, seeds, options);
+    CB_CHECK(matched);
+    CB_CHECK(opened);
+});
+
 CB_TEST("verify.guided.limits", [] {
     std::vector<Input> seeds = {args({0, 0})};
     Run run = program;

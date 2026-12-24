@@ -72,6 +72,7 @@ struct Input {
         mem_init; // absent: the lane's own memory; present (even empty): the input sets it
     std::optional<std::uint64_t> stub_ret;
     std::map<std::string, Extra> extra; // sorted by key: part of the input's identity
+    std::map<std::string, std::uint64_t> answers; // what single calls return, by the name the lane gives each (Observation::answered)
     auto operator<=>(const Input&) const = default;
 };
 
@@ -102,6 +103,7 @@ struct Observation {
     std::unordered_set<std::uint64_t> reach; // every address that ran (membership only)
     std::optional<std::uint64_t> args_at;    // where the first argument is on the stack
     std::uint64_t stack_low = 0, stack_high = 0;
+    std::vector<std::pair<std::string, std::uint64_t>> answered; // what each call the run made was answered, in order
 };
 
 // An input already run, and what was seen: taken as a seed without running it again.
@@ -118,6 +120,9 @@ struct Options {
     std::uint64_t seed = 0;
     Machine machine;
     std::span<const Seen> observed; // inputs already run, taken as seeds without running them again
+    // Values to try as the answer of single calls when nothing aimed opens a branch; and rounds of that which may open nothing before it is given up.
+    std::vector<std::uint64_t> answer_values = {};
+    int patience = 0;
 };
 
 // Inputs (beyond `seeds`) that take branch directions, or run instructions, the seeds did not.
@@ -143,17 +148,20 @@ enum class PlaceKind : std::uint8_t {
     Addr,    // `index` = an address of memory the input does not set yet (added to mem_init)
     StubRet, // the value imported calls return
     Mem,     // `index` = the mem_init block, `offset` = the byte within it
+    Answer,  // what the call `name` returns, `whole` as it is now; `offset` = the byte within it
 };
 struct Place {
     PlaceKind kind = PlaceKind::Arg;
     std::uint64_t index = 0;
     std::uint64_t offset = 0;
+    std::string name = {};
+    std::uint64_t whole = 0;
     friend bool operator==(const Place&, const Place&) = default;
 };
 
 // Places in input `v` to put a new value for operand `k` of comparison `cmp`: first where that operand was read
 // from (an argument's stack slot -- also one past those given -- or any other memory the input can set), then
-// every place in the input that holds the value it had. At most six.
+// every place in the input that holds the value it had, at most six; then the last calls answered with it.
 std::vector<Place> places(const Input& v, const Observation& obs, const Compare& cmp, int operand, std::uint64_t value,
                           unsigned size, const Machine& machine);
 
