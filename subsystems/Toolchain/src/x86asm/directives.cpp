@@ -150,6 +150,7 @@ bool Directives::process_directives(std::string_view line) {
     bool bad_param = false;
 
     const Directive d = parse_directive_line(as_, dl, line);
+    if (d == D_none) return false;
     std::string& s = dl.text;
     const std::string directive(cstr(s, dl.directive));
     std::string value(cstr(s, dl.value));

@@ -143,6 +143,7 @@ struct SMacro {
     bool varadic = false;
     bool casesense = false;
     bool alias = false;
+    bool by_pass = false;             // __?PASS?__: its value is not the same in every pass
 };
 
 enum NoListFlags : int { NL_LIST = 1, NL_LINE = 2 };
@@ -244,6 +245,11 @@ public:
     // pp_cleanup_pass / pp_cleanup_session.
     void cleanup_pass();
     void cleanup_session();
+    // Keep the lines of the first pass and hand them out again in the later ones, with their places, in place of reading the
+    // source again. A source whose lines may differ between passes (a line that said something, used a label's value or
+    // `$`, or __?PASS?__; %stacksize and what counts on it) is read again in every pass. Not for a listing, a dependency list or MASM
+    // (whose lines use the sizes the pass before found): the caller leaves it off.
+    void keep_lines(bool on) { keep_lines_ = on; }
     // pp_include_path: the -I directories (each used as a prefix as written).
     void include_path(std::vector<std::string> dirs) { ipath_ = std::move(dirs); }
     // pp_pre_include / pp_pre_define / pp_pre_undefine / pp_pre_command: lines run before the source (-P, -D, -U, -p).
@@ -543,6 +549,32 @@ private:
     std::uint64_t active_list_options_ = 0;
     std::uint64_t cmdline_list_options_ = 0;
     Tok tok_pop_;   // the marker pp_tokline returns for "a level was popped"
+
+    // The lines of the first pass (keep_lines).
+    struct KeptLine {
+        std::size_t text_end;     // in `text`; it begins where the line before ends
+        std::size_t frames_end;   // in `frames`, the same
+    };
+    struct Kept {
+        enum class State { None, Writing, Ready } state = State::None;
+        std::string text;
+        std::vector<SourcePosition::Frame> frames;   // the source position after each line, and (last) at the end of the input
+        std::vector<KeptLine> lines;
+        std::deque<MMacro> macros;                   // of the macros in `frames`, what a message says of them
+        std::unordered_map<const void*, const MMacro*> by_macro;
+        std::size_t next = 0;                        // the line to hand out
+        int stack_size = 0, arg_offset = 0, local_offset = 0;   // at the start of the first pass
+        std::string stack_pointer;
+        std::array<std::int64_t, LIMIT_MAX> limits{};
+    };
+    std::optional<std::string> read_getline();
+    std::optional<std::string> kept_getline();
+    void keep(const std::optional<std::string>& line);
+    void keep_place();
+    bool keep_lines_ = false;
+    bool replaying_ = false;
+    bool used_pass_ = false;   // __?PASS?__ was expanded
+    Kept kept_;
 };
 
 }  // namespace cb::build::x86asm

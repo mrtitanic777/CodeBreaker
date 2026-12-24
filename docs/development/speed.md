@@ -133,9 +133,22 @@ The longest tests, alone in the program, beside other builds that kept the machi
 | NASM corpus (234 runs, 317 MB) | 195-230 s | 155 s | the system heap |
 | PlayStation 4 homebrew, part 2 of 4 | 210 s | 144 s | the system heap |
 
-`cb_tests` now has the programs' small-block allocator, which every test gains from. What is left of the last two is the x86 assembler, with no
-function above 5%. Tried there with no gain that could be measured in the program: expressions of two terms held without the heap, labels
-looked up without copying the name, lines read in runs.
+`cb_tests` now has the programs' small-block allocator, which every test gains from.
+
+### The x86 assembler (2026-12-24)
+
+A program written whole (`pe-source`, `ne-source`, `le-source`) is assembled once a round, and each time the assembler goes over the source four
+times or more. mfc40.dll (199,210 instructions, two rounds and the last writing), the old and the new program one after the other:
+
+| Step | Time |
+|---|---:|
+| before | 19.6 s |
+| the lines of the first pass handed out again in the later ones (`Preproc::keep_lines`) | 15.0 s |
+| the parsed form of a text kept (`Engine::parse`) | 11.6-13.4 s |
+
+Both keep only what cannot differ: anything that said something, used a label or the current place counts up `Assembly::pass_dependent`, and
+such a line is read or parsed again. MASM source is always read again (its lines use the sizes found so far). Tried with no gain that could
+be measured: expressions of two terms held without the heap, labels looked up without copying the name, lines read in runs.
 
 ## Lessons worth keeping
 

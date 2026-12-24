@@ -733,6 +733,7 @@ EvalRun::Opt EvalRun::expr6() {
         case TokenType::INSN:
         case TokenType::HERE:
         case TokenType::BASE: {
+            ++as_.pass_dependent;
             // If !location.known, no symbol, Here or Base references are valid because we are in preprocess-only mode.
             if (!as_.location.known) {
                 as_.nonfatal("{} not supported in preprocess-only mode",

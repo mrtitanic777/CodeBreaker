@@ -747,6 +747,8 @@ SMacro* Preproc::expand_one_smacro(Tok*** tpp) {
         }
     }
 
+    used_pass_ |= m->by_pass;
+
     // Expand it, unless it is already being expanded (and is not marked recursive)
     if (m->in_progress && !m->recursive) goto not_a_macro;
 

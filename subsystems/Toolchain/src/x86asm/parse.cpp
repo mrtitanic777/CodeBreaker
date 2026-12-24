@@ -278,6 +278,7 @@ void Parser::mref_set_optype(Operand& op) {
             } else {
                 if (as_.globl.rel & op.eaflags) flag = opf::IP_REL;
                 if (!(as_.globl.reldef & op.eaflags)) {
+                    ++as_.pass_dependent;   // (said once a pass: not of the text alone)
                     if (as_.pass_count() != pass_last_seen_) {
                         as_.warn(WARN_IMPLICIT_ABS_DEPRECATED, "implicit DEFAULT ABS is deprecated");
                         pass_last_seen_ = as_.pass_count();

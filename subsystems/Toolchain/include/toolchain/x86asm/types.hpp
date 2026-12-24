@@ -804,6 +804,8 @@ struct GlobalOpt {
     int reldef = 0;             // default rel/abs explicitly defined? (EaFlags)
     bool bnd = false;           // default to using bnd prefix?
     bool dollarhex = false;     // $-prefixed hexadecimal numbers?
+
+    friend bool operator==(const GlobalOpt& a, const GlobalOpt& b) = default;
 };
 
 // ---- labels ----

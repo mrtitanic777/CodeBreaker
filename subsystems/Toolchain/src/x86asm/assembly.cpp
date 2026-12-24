@@ -911,6 +911,7 @@ ErrFlags Assembly::error_hold_pop(ErrHold hold, bool issue) {
 // Common error reporting: the common back end of the error reporting schemes. It records the nature of the warning
 // and then the specific error message, and may or may not return (it does not return for FATAL and worse).
 void Assembly::report(ErrFlags severity, std::string message) {
+    ++pass_dependent;
     const int c_errno = errno;
     const ErrFlags true_type = true_error_type(severity);
 

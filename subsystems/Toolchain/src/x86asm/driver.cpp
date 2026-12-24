@@ -19,6 +19,7 @@
 #include <ctime>
 #include <format>
 #include <functional>
+#include <list>
 #include <memory>
 #include <optional>
 #include <unordered_map>
@@ -426,6 +427,7 @@ private:
 
     // ---- the work ----
     void assemble_file(const std::string& fname);
+    void parse(const std::string& line, Insn& ins);
     void forward_refs_and_process(Insn& ins);
     void preprocess_only();
     void depend_only();
@@ -479,6 +481,19 @@ private:
     Listing listing_;
     SegmentAllocator segs_;
     std::unique_ptr<Preproc> pp_;
+
+    // The texts parse() has met, each with its parsed form, by all that a directive can change of what a text means.
+    struct ParsedTexts {
+        GlobalOpt globl;
+        bool daz = false;
+        FloatRound rounding = FloatRound::Near;
+        decltype(Assembly::warning_state) warnings{};
+        decltype(Assembly::nasm_limit) limits{};
+        std::unordered_map<std::string, Insn> by_text;
+    };
+    std::list<ParsedTexts> parsed_;
+    ParsedTexts* parsed_now_ = nullptr;   // the ones of the mode in force; null: to be looked for (after a directive)
+    std::size_t parsed_count_ = 0;
     std::unique_ptr<Directives> directives_;
     std::unique_ptr<Parser> parser_;
     std::unique_ptr<Encoder> encoder_;
@@ -1181,6 +1196,34 @@ void Engine::emit_dependencies() {
 
 // ---- the work ----
 
+// The parsed form of a line. The form of a text is kept, for this pass and the later ones, unless the line defines or uses a label,
+// uses the current place or had something said about it: compiled code repeats its instructions very often.
+void Engine::parse(const std::string& line, Insn& ins) {
+    constexpr std::size_t most = 32768;    // texts kept in all (an Insn is near 1 KB)
+    constexpr std::size_t longest = 100;   // characters of a text worth keeping
+    if (as_.masm_mode || line.size() > longest) {   // (MASM: a name's meaning counts on the sizes seen so far)
+        parser_->parse_line(line, ins, as_.globl.bits);
+        return;
+    }
+    if (!parsed_now_) {
+        const auto same = std::ranges::find_if(parsed_, [&](const ParsedTexts& p) {
+            return p.globl == as_.globl && p.daz == floats_.daz() && p.rounding == floats_.rounding() && p.warnings == as_.warning_state && p.limits == as_.nasm_limit;
+        });
+        parsed_now_ = same != parsed_.end() ? &*same : &parsed_.emplace_back(as_.globl, floats_.daz(), floats_.rounding(), as_.warning_state, as_.nasm_limit);
+    }
+    if (const auto hit = parsed_now_->by_text.find(line); hit != parsed_now_->by_text.end()) {
+        ins = hit->second;
+        ins.loc = as_.location;
+        return;
+    }
+    const std::uint64_t before = as_.pass_dependent;
+    parser_->parse_line(line, ins, as_.globl.bits);
+    if (as_.pass_dependent == before && ins.label.empty() && parsed_count_ < most) {
+        parsed_now_->by_text.emplace(line, ins);
+        ++parsed_count_;
+    }
+}
+
 void Engine::forward_refs_and_process(Insn& ins) {
     as_.forward_refs(ins);
     encoder_->process_insn(ins);
@@ -1209,6 +1252,8 @@ void Engine::assemble_file(const std::string& fname) {
 
     Insn output_ins;
 
+    pp_->keep_lines(!listname_ && !depend_list_ && !as_.masm_mode && !as_.tasm_compatible_mode);
+
     while (!terminate_after_phase() && !as_.pass_final()) {
         as_.begin_pass();
 
@@ -1229,6 +1274,7 @@ void Engine::assemble_file(const std::string& fname) {
         pp_->reset(fname, PP_NORMAL, depend_list_ ? &*depend_list_ : nullptr);
 
         as_.globallineno = 0;
+        parsed_now_ = nullptr;
 
         while (true) {
             std::optional<std::string> line = pp_->getline();
@@ -1238,10 +1284,13 @@ void Engine::assemble_file(const std::string& fname) {
                 as_.fatal("overall line count exceeds the maximum {}\n", as_.nasm_limit[LIMIT_LINES]);
 
             // Here we parse our directives; this is not handled by the main parser.
-            if (directives_->process_directives(*line)) continue;   // just do final cleanup
+            if (directives_->process_directives(*line)) {
+                parsed_now_ = nullptr;   // (it may have changed what a text means)
+                continue;                // just do final cleanup
+            }
 
             // Not a directive, or even something that starts with [.
-            parser_->parse_line(*line, output_ins, as_.globl.bits);
+            parse(*line, output_ins);
             forward_refs_and_process(output_ins);
         }
 

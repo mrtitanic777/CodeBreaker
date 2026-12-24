@@ -158,11 +158,15 @@ public:
     // A file name kept for the whole run (so its characters stay valid).
     std::string_view intern(std::string_view name);
 
-private:
     struct Frame {
         SrcLocation where;
         const void* macro = nullptr;
     };
+    // The whole stack, and putting one back as it was (the preprocessor replays the positions of an earlier pass).
+    const std::vector<Frame>& frames() const { return frames_; }
+    void restore(const Frame* frames, std::size_t count) { frames_.assign(frames, frames + count); }
+
+private:
     std::vector<Frame> frames_;   // [0] is the top level, back() the innermost
     std::size_t error_;           // the frame error messages use
     std::unordered_set<std::string> names_;
@@ -327,6 +331,9 @@ public:
     // The common back end of all reporting (nasm_verror): `severity` carries the severity, the flags and the warning
     // class; `message` is the finished text. A FATAL, CRITICAL or PANIC severity (after a warning's promotion) throws.
     void report(ErrFlags severity, std::string message);
+    // How often something was said or held back for the final pass, and how often an expression used a label or the current
+    // place: what may differ between passes. The preprocessor compares it around each line (Preproc::keep_lines).
+    std::uint64_t pass_dependent = 0;
 
     // nasm_error with a format: the severity is the flags' own.
     template <class... A>
@@ -363,6 +370,7 @@ public:
     template <class... A>
     void warn(ErrFlags warn_class, std::format_string<A...> fmt, A&&... args) {
         if (warn_active(warn_class)) report(ERR_WARNING | warn_class, std::format(fmt, std::forward<A>(args)...));
+        else if (warn_class & erropt.never) ++pass_dependent;
     }
     // Informational and debug messages, enabled by their level.
     template <class... A>

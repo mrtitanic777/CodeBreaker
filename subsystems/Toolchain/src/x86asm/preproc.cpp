@@ -326,10 +326,26 @@ void Preproc::pp_reset_stdmac(PreprocMode mode) {
         case PP_PREPROC: apass = 3; break;
         default: as_.panic_here();
     }
-    define_smacro("__?PASS?__", true, make_tok_num(nullptr, apass), nullptr);
+    define_smacro("__?PASS?__", true, make_tok_num(nullptr, apass), nullptr)->by_pass = true;
 }
 
 void Preproc::reset(std::string_view file, PreprocMode mode, std::vector<std::string>* dep_list) {
+    replaying_ = kept_.state == Kept::State::Ready && mode == PP_NORMAL;
+    if (replaying_) {
+        kept_.next = 0;
+        as_.src.set(0, file);
+        return;
+    }
+    kept_ = Kept();
+    if (keep_lines_ && mode == PP_NORMAL && as_.pass_first()) {
+        kept_.state = Kept::State::Writing;
+        kept_.stack_size = stack_size_;
+        kept_.arg_offset = arg_offset_;
+        kept_.local_offset = local_offset_;
+        kept_.stack_pointer = stack_pointer_;
+        kept_.limits = as_.nasm_limit;
+        used_pass_ = false;
+    }
     cstk_ = nullptr;
     defining_ = nullptr;
     nested_mac_count_ = 0;
@@ -519,6 +535,52 @@ Tok* Preproc::pp_tokline() {
 }
 
 std::optional<std::string> Preproc::getline() {
+    if (replaying_) return kept_getline();
+    if (kept_.state != Kept::State::Writing) return read_getline();
+    const std::uint64_t before = as_.pass_dependent;
+    std::optional<std::string> line = read_getline();
+    if (as_.pass_dependent != before || used_pass_) kept_ = Kept();   // (may differ in the next pass)
+    else keep(line);
+    return line;
+}
+
+// Put a line away with the source position it left; no line: the end of the input.
+void Preproc::keep(const std::optional<std::string>& line) {
+    if (line) kept_.text += *line;
+    keep_place();
+    kept_.lines.push_back({kept_.text.size(), kept_.frames.size()});
+}
+
+void Preproc::keep_place() {
+    for (SourcePosition::Frame frame : as_.src.frames()) {
+        if (frame.macro) {
+            // The macro goes with the pass: what a message says of it stays. (A macro made later may stand at the same address.)
+            const MMacro* m = static_cast<const MMacro*>(frame.macro);
+            const MMacro*& k = kept_.by_macro[m];
+            if (!k || k->name != m->name || k->nolist != m->nolist || !(k->where == m->where)) {
+                MMacro& copy = kept_.macros.emplace_back();
+                copy.name = m->name;
+                copy.nolist = m->nolist;
+                copy.where = m->where;
+                k = &copy;
+            }
+            frame.macro = k;
+        }
+        kept_.frames.push_back(frame);
+    }
+}
+
+std::optional<std::string> Preproc::kept_getline() {
+    const std::size_t i = kept_.next;
+    const KeptLine from = i ? kept_.lines[i - 1] : KeptLine{0, 0};
+    const KeptLine to = kept_.lines[i];
+    as_.src.restore(kept_.frames.data() + from.frames_end, to.frames_end - from.frames_end);
+    if (i + 1 == kept_.lines.size()) return std::nullopt;   // (the last is the end of the input)
+    ++kept_.next;
+    return kept_.text.substr(from.text_end, to.text_end - from.text_end);
+}
+
+std::optional<std::string> Preproc::read_getline() {
     std::optional<std::string> line;
     while (true) {
         Tok* tline = pp_tokline();
@@ -536,6 +598,8 @@ std::optional<std::string> Preproc::getline() {
 }
 
 void Preproc::cleanup_pass() {
+    if (replaying_) return;   // (nothing was opened or defined)
+    const std::uint64_t before = as_.pass_dependent;
     if (defining_) {
         if (defining_->has_name) as_.nonfatal("end of input while still defining macro `{}'", defining_->name);
         else as_.nonfatal("end of input while still in %rep");
@@ -548,6 +612,13 @@ void Preproc::cleanup_pass() {
     while (istk_) {
         Include* i = pop_include_stack();
         delete i;
+    }
+    if (kept_.state == Kept::State::Writing) {
+        // (what %stacksize, %arg and %local count on is not set back between passes, nor what %pragma limit sets)
+        const bool same = as_.pass_dependent == before && !kept_.lines.empty() && kept_.stack_size == stack_size_ && kept_.arg_offset == arg_offset_ &&
+                          kept_.local_offset == local_offset_ && kept_.stack_pointer == stack_pointer_ && kept_.limits == as_.nasm_limit;
+        if (same) kept_.state = Kept::State::Ready;
+        else kept_ = Kept();
     }
 }
 
