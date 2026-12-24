@@ -21,7 +21,7 @@ change made to it, how its SLEIGH descriptions were checked, and how to rebase. 
 
 ## Upstream and licence
 
-The native decompiler is Ghidra's decompiler core, vendored as source and driven by our `kernel/Core.Decompiler/src/decompile/engine/decompiler.cc`.
+The native decompiler is Ghidra's decompiler core, vendored as source and driven by our `kernel/Core.Decompiler/src/decompile/engine/session.cc`.
 Upstream is https://github.com/NationalSecurityAgency/ghidra, under the Apache License 2.0.
 
 - `core/LICENSE` and `core/NOTICE` are upstream's, unchanged.
@@ -171,7 +171,7 @@ All files are in `kernel/Core.Decompiler/src/decompile/engine/core/cpp`. Symbol 
 - **What:** C1's `cb_action`, `cb_rule`, `cb_steps` and `SleighArchitecture::translators` (the cache of loaded `.sla` translators)
   are `thread_local`.
 - **Why:** parallel analysis in one process. Each thread builds its own Architecture, and a Sleigh translator is not safe to share.
-  Setting up (which runs the p-code snippet compiler, whose parser state is global) is done one thread at a time by `decompiler.cc`.
+  Setting up (which runs the p-code snippet compiler, whose parser state is global) is done one thread at a time by `session.cc`.
 
 **C12: Packed structures from known fields**
 

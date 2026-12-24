@@ -33,7 +33,7 @@ target_include_directories(cb_decompiler PUBLIC ${CB_AREA_ROOTS})   # (its heade
 target_include_directories(cb_decompiler PRIVATE "${CB_THIRD_PARTY}/include")   # (capstone_x86.cc: capstone.h's records)
 target_compile_definitions(cb_decompiler PUBLIC NO_GZIP _CRT_SECURE_NO_WARNINGS)
 if(MINGW)
-  target_link_libraries(cb_decompiler PUBLIC psapi)   # (decompiler.cc: the memory in use; MSVC finds it by its #pragma)
+  target_link_libraries(cb_decompiler PUBLIC psapi)   # (governor.cc: the memory in use; MSVC finds it by its #pragma)
 endif()
 if(WIN32)
   target_compile_definitions(cb_decompiler PUBLIC _WINDOWS WINDOWS)
@@ -64,7 +64,7 @@ foreach(t cb_decompiler_session decompiler pcodecheck sleigh)
   endif()
 endforeach()
 if(MINGW)
-  # decompiler.cc replaces the global operator new/delete (the memory governor: each block carries a size header). MinGW's
+  # governor.cc replaces the global operator new/delete (the memory governor: each block carries a size header). MinGW's
   # libstdc++ is a DLL by default, whose own operator new serves what the library allocates (std::getline growing a string)
   # while the program's operator delete frees it with the header removed: a corrupted heap. The static library takes the
   # program's operators in its place.

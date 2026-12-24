@@ -1,4 +1,4 @@
-// decompile/engine/small_blocks.hh -- the memory of the decompiler program's small objects (decompiler.cc's operator new).
+// decompile/engine/small_blocks.hh -- the memory of the decompiler program's small objects (governor.cc's operator new).
 //
 // An analysis makes and drops millions of small objects (varnodes, operations, the nodes of sets and lists), and a third of its
 // time was the general heap finding room for them. Here a block of up to 1024 bytes comes from its thread's own list of blocks of
