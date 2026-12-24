@@ -373,7 +373,8 @@ JumpTable::Reach JumpTable::reach(CodeSpan span, const std::set<std::uint64_t>& 
             }
             if (m.starts_with("ret") || m == "iret" || m == "ljmp") break;
             if (m.starts_with('j') || m.starts_with("loop")) {
-                const auto target = ins.op_str.starts_with("0x") ? text::parse_int<std::uint32_t>(ins.op_str, 16) : std::nullopt;
+                // (a place below 10 is written in decimal, `jmp 8`)
+                const auto target = !ins.op_str.empty() && ins.op_str[0] >= '0' && ins.op_str[0] <= '9' ? text::parse_int<std::uint32_t>(ins.op_str, 16) : std::nullopt;
                 if (target) open.push_back(*target);
                 if (m == "jmp") break;
             }
@@ -401,7 +402,7 @@ concolic::Trail JumpTable::trail(CodeSpan span, std::span<const std::uint64_t> p
                 if (!decoded.empty()) {
                     const platforms::Insn& ins = decoded.front();
                     const bool conditional = (ins.mnemonic.starts_with('j') && ins.mnemonic != "jmp") || ins.mnemonic.starts_with("loop");
-                    if (conditional && ins.op_str.starts_with("0x")) {
+                    if (conditional && !ins.op_str.empty() && ins.op_str[0] >= '0' && ins.op_str[0] <= '9') {
                         if (const auto target = text::parse_int<std::uint32_t>(ins.op_str, 16)) jump = Jump{*target, off + ins.size};
                     }
                 }

@@ -139,12 +139,16 @@ std::int64_t return_pops(const Insn& i) {
 // "ax, 0x1f" / "ax, 31"
 bool ax_const(std::string_view os) { return os.starts_with("ax, ") && is_num_lit(os.substr(4)); }
 
+// Does an operand begin with a number: a place in the code? (Below 10 the decoder writes it in decimal: `call 0` is the function at the start of its
+// segment, and looked for as "0x" no caller of LZEXPAND's 10:0000 was seen, whose far pointer lost its segment.)
+bool names_place(std::string_view op) { return !op.empty() && op.front() >= '0' && op.front() <= '9'; }
+
 // The direct call at `i` by its target place ("call 0x.." near, "lcall 0x.., 0x.." far into the module), or none. A far
 // call to an import (selector >= 0xE000) is none, as the callers write it.
 std::optional<SegOff> direct_call_target(const Insn& i, std::int64_t seg) {
-    if (i.mn == "call" && i.op_str.starts_with("0x") && !contains(i.op_str, ","))
+    if (i.mn == "call" && names_place(i.op_str) && !contains(i.op_str, ","))
         return SegOff{static_cast<std::uint32_t>(seg), static_cast<std::uint32_t>(number_of(i.op_str).value_or(0) & 0xFFFF)};
-    if (i.mn == "lcall" && contains(i.op_str, ",") && i.op_str.starts_with("0x")) {
+    if (i.mn == "lcall" && contains(i.op_str, ",") && names_place(i.op_str)) {
         const std::vector<std::string_view> parts = text::split(i.op_str, ", ");
         const std::int64_t s = number_of(parts[0]).value_or(0), o = number_of(parts.at(1)).value_or(0);
         if (s < kExternSelector) return where((s << 16) | o);
@@ -153,15 +157,15 @@ std::optional<SegOff> direct_call_target(const Insn& i, std::int64_t seg) {
 }
 // The import a far call goes to (relocated code: its stand-in address), or none.
 const std::string* import_called(const NeDescription& d, const Insn& i) {
-    if (i.mn != "lcall" || !contains(i.op_str, ",") || !i.op_str.starts_with("0x")) return nullptr;
+    if (i.mn != "lcall" || !contains(i.op_str, ",") || !names_place(i.op_str)) return nullptr;
     const std::vector<std::string_view> parts = text::split(i.op_str, ", ");
     const std::int64_t at = (number_of(parts[0]).value_or(0) << 16 | number_of(parts.at(1)).value_or(0)) - (static_cast<std::int64_t>(kExternSelector) << 16);
     if (at < 0 || at % 16 != 0 || static_cast<std::size_t>(at / 16) >= d.imports.size()) return nullptr;
     return &d.imports[static_cast<std::size_t>(at / 16)];
 }
 bool is_direct_call(const Insn& i) {
-    return (i.mn == "call" && i.op_str.starts_with("0x") && !contains(i.op_str, ",")) ||
-           (i.mn == "lcall" && contains(i.op_str, ",") && i.op_str.starts_with("0x"));
+    return (i.mn == "call" && names_place(i.op_str) && !contains(i.op_str, ",")) ||
+           (i.mn == "lcall" && contains(i.op_str, ",") && names_place(i.op_str));
 }
 
 }  // namespace
@@ -242,7 +246,7 @@ std::optional<std::int64_t> popped_by_hand(const Code16& code, std::int64_t off,
     };
     std::size_t k = 0;
     while (k < ins.size() && k < 3 && quiet(ins[k])) ++k;   // (IsIconic: `mov cl, 20h / test ax, ...` first)
-    if (k < ins.size() && ins[k].mn == "call" && ins[k].op_str.starts_with("0x") && !contains(ins[k].op_str, ",")) {
+    if (k < ins.size() && ins[k].mn == "call" && names_place(ins[k].op_str) && !contains(ins[k].op_str, ",")) {
         // a helper does it for it (USER's PostQuitMessage, GetSysColor: `call 8128`, which pops its own return address, this
         // one's, and the arguments, pushes this one's back and `jmp bx` home): the helper's pops past its own return address
         // are this function's own
@@ -2136,7 +2140,7 @@ std::set<SegOff> callers_read_dx(const NeDescription& d, std::vector<std::pair<S
                         through = true;
                         break;
                     }
-                    if (q.mn == "jmp" && q.op_str.starts_with("0x") && at.count(number_of(q.op_str).value_or(-1))) {
+                    if (q.mn == "jmp" && names_place(q.op_str) && at.count(number_of(q.op_str).value_or(-1))) {
                         n = at[number_of(q.op_str).value_or(-1)];
                         ++hops;
                         continue;
@@ -2149,9 +2153,9 @@ std::set<SegOff> callers_read_dx(const NeDescription& d, std::vector<std::pair<S
                 }
                 if (through) {
                     std::optional<SegOff> tgt;
-                    if (i.mn == "call" && i.op_str.starts_with("0x") && !contains(i.op_str, ","))
+                    if (i.mn == "call" && names_place(i.op_str) && !contains(i.op_str, ","))
                         tgt = SegOff{static_cast<std::uint32_t>(seg), static_cast<std::uint32_t>(number_of(i.op_str).value_or(0) & 0xFFFF)};
-                    else if (i.mn == "lcall" && contains(i.op_str, ",") && i.op_str.starts_with("0x")) tgt = direct_call_target(i, seg);
+                    else if (i.mn == "lcall" && contains(i.op_str, ",") && names_place(i.op_str)) tgt = direct_call_target(i, seg);
                     if (tgt) edges->push_back({SegOff{static_cast<std::uint32_t>(seg), static_cast<std::uint32_t>(*own)}, *tgt});
                 }
             }

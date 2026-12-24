@@ -231,6 +231,27 @@ CB_TEST("build.asm16.candidates_are_the_instructions_the_assembler_is_asked_abou
     CB_CHECK_EQ(f.mnemonic(0x16 + 0), "mov    ax, 1");
 });
 
+CB_TEST("build.asm16.a_floating_point_instruction_keeps_its_emulator_fixup", [] {
+    // fwait / fld dword ptr es:[bx] / fwait / fstp qword ptr [bp-6] / nop / fwait / retf, as DIALER has them: types 4 (ES), 5 (none) and 6 (fwait)
+    const Bytes code{0x9B, 0x26, 0xD9, 0x07, 0x9B, 0xDD, 0x5E, 0xFA, 0x90, 0x9B, 0xCB};
+    platforms::DecoderSet decoders;
+    asm16::Request r;
+    r.seg = 1;
+    r.start = 0;
+    r.end = static_cast<std::uint32_t>(code.size());
+    r.publics = {{0, "_f"}};
+    const ne::Module m = ne::Module::open(tiny_ne(code, {{5, 7, 0, 4, 0}, {5, 7, 4, 5, 0}, {5, 7, 8, 6, 0}}));
+    const asm16::Function f(m, r, answer_symbols, decoders);
+    CB_CHECK_EQ(f.why(), std::string());
+    CB_CHECK(has(*f.text(), "extrn FIERQQ:abs"));
+    CB_CHECK(has(*f.text(), "dw   FIERQQ + 0269Bh"));
+    CB_CHECK(has(*f.text(), "dw   FIDRQQ + 0DD9Bh"));
+    CB_CHECK(has(*f.text(), "dw   FIWRQQ + 09B90h"));
+    // a type that is none of the six is refused
+    const ne::Module odd = ne::Module::open(tiny_ne(code, {{5, 7, 0, 9, 0}}));
+    CB_CHECK(has(asm16::Function(odd, r, answer_symbols, decoders).why(), "type 9"));
+});
+
 CB_TEST("build.asm16.a_function_is_refused_with_its_reason", [] {
     // no symbol for any import: the first call of the function says why it cannot be written
     const asm16::Function f = make(request(1, 4, 178), [](const asm16::Reference& ref) -> std::optional<std::string> {

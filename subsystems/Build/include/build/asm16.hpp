@@ -93,7 +93,7 @@ struct Request {
     std::vector<Hole> holes;
 };
 
-enum class Linkage { Near, Far, Byte };   // how an external symbol is declared
+enum class Linkage { Near, Far, Byte, Absolute };   // how an external symbol is declared
 
 struct Import {
     std::string module;

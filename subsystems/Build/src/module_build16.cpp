@@ -1534,6 +1534,21 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
             constants.clear();
         }
     }
+    // The names a floating-point instruction's fix-up is of (asm16.cpp; the compiler's own code has them too), where the original has such fix-ups: the
+    // loader makes those instructions calls of the emulator where there is no coprocessor. Undefined, the linker left the fix-ups out.
+    if (std::any_of(c.segs.begin(), c.segs.end(), [&](const auto& s) {
+            const std::vector<formats::ne::Relocation> records = c.ne.relocations(s.second);
+            return std::any_of(records.begin(), records.end(), [](const formats::ne::Relocation& r) { return std::holds_alternative<formats::ne::OsFixupRef>(r.target); });
+        })) {
+        std::string src = "; the emulator's fix-ups: the values are the loader's to add\n";
+        for (const char* name : {"FIARQQ", "FISRQQ", "FICRQQ", "FIERQQ", "FIDRQQ", "FIWRQQ"}) src += std::format("public {0}\n{0} equ 0\n", name);
+        src += "end\n";
+        fs::write_text(folder / "emulator.asm", src);
+        if (run_tool(c.wasm, {"-q", "emulator.asm"}, folder, env, std::chrono::minutes(10)).code == 0) {
+            c.builder().note_made(folder / "emulator.obj", {fs::to_text(c.wasm.stem()), {"-q"}, "emulator.asm", src, folder});
+            lines.push_back("file emulator.obj");
+        }
+    }
     const definitions::SymbolAt symbol_at = [&](const definitions::Export& e) -> std::optional<std::string> {
         if (constants.contains(e.ordinal)) return const_symbol(e);
         const auto* far = std::get_if<Far16>(&e.address);

@@ -3,6 +3,7 @@
 #include "decompile/describe.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <format>
@@ -101,6 +102,7 @@ std::string_view linkage_text(Linkage k) {
         case Linkage::Near: return "near";
         case Linkage::Far: return "far";
         case Linkage::Byte: return "byte";
+        case Linkage::Absolute: return "abs";
     }
     return "near";
 }
@@ -389,8 +391,18 @@ void Function::build(const ne::Module& module, const Request& request, const Sym
             sym = *found;
             internal = true;
         } else {
-            why_ = std::format("an operating-system fix-up (floating point) at {:04x}", off);
-            return;
+            // a floating-point instruction the loader makes a call of the emulator where there is no coprocessor: its first two bytes (`fwait` and the
+            // next) with the name of its kind added, which the linker makes the same fix-up of
+            static constexpr std::array<const char*, 6> kEmulated = {"FIARQQ", "FISRQQ", "FICRQQ", "FIERQQ", "FIDRQQ", "FIWRQQ"};   // (types 1 to 6)
+            const std::uint16_t type = std::get<ne::OsFixupRef>(r.target).fixup_type;
+            if (src != kSourceOffset || type < 1 || type > kEmulated.size()) {
+                why_ = std::format("an operating-system fix-up (floating point, type {}) at {:04x}", type, off);
+                return;
+            }
+            const std::string name = kEmulated[type - 1];
+            externs_[name] = Linkage::Absolute;
+            sites_[off] = Directive{width, std::format("dw   {} + 0{:04X}h", name, blob_u16(off))};
+            continue;
         }
         std::string text;
         switch (src) {

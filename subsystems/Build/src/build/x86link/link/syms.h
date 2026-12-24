@@ -160,7 +160,7 @@ typedef enum {
 #define SET_SYM_ADDR(sym,o,s)   (sym)->addr.seg=s;(sym)->addr.off=o
 
 #define SET_SYM_2_FPP(sym,value) ((sym)->info = (sym_info)(((sym)->info & ~SYM_2_FPP_MASK)|((value) << SYM_2_FPP_SHIFT)))
-#define GET_SYM_2_FPP(sym)      (((sym)->info & SYM_2_FPP_MASK) >> SYM_2_FPP_SHIFT)
+#define GET_SYM_2_FPP(sym)      ((static_cast<unsigned>((sym)->info) & static_cast<unsigned>(SYM_2_FPP_MASK)) >> SYM_2_FPP_SHIFT)  // (unsigned: an enum of Microsoft's compiler is an int, and 4 to 6 came out as -4 to -2)
 
 /* note that OVL_VECTOR && OVL_FORCE can be thought of as a two-bit field.
  * OVL_NO_VECTOR == 0 && OVL_FORCE == 0 means undecided.

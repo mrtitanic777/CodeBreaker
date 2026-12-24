@@ -511,6 +511,18 @@ CB_TEST("decompile.describe.a_segment_is_read_past_a_jump_table", [] {
     CB_CHECK(dsc::callers_read_dx(d, nullptr) == (std::set<dsc::SegOff>{{1, 0x30}}));
 });
 
+// The function at the very start of its segment, whose callers the decoder writes as `call 0` (LZEXPAND's 10:0000: its far pointer came back a word).
+CB_TEST("decompile.describe.a_call_to_the_start_of_the_segment_is_seen", [] {
+    dsc::NeDescription d;
+    Bytes code(0x20, 0x90);
+    const auto put = [&](std::size_t at, std::initializer_list<std::uint8_t> bytes) { std::copy(bytes.begin(), bytes.end(), code.begin() + static_cast<std::ptrdiff_t>(at)); };
+    put(0x00, {0xA1, 0x04, 0x00, 0x8B, 0x16, 0x06, 0x00, 0xC3});   // mov ax, [4] / mov dx, [6] / ret
+    put(0x10, {0xE8, 0xED, 0xFF, 0x8E, 0xC2, 0x8B, 0xD8, 0xC3});   // call 0 / mov es, dx / mov bx, ax / ret
+    d.images[1] = d.segment_bytes[1] = code;
+    for (const std::uint32_t off : {0x00u, 0x10u}) d.names[dsc::address(1, off)] = "f" + std::to_string(off);
+    CB_CHECK(dsc::callers_read_dx(d, nullptr) == (std::set<dsc::SegOff>{{1, 0x00}}));
+});
+
 // DX set to push an argument, and read after the call: the result's upper half where the function called sets DX itself (USER's 6:598A), the caller's own
 // where it leaves DX alone or puts it back.
 CB_TEST("decompile.describe.dx_read_after_a_call_that_sets_it_is_its_result", [] {

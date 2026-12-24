@@ -6,12 +6,12 @@ exit: 0
   segment 4   msvc152  /AM /G2sw /Ox    (1.9 of a sample of 4)
   segment 5   msvc152  /AM /G2sw /Ox    (0.9 of a sample of 3)
   segment 6   msvc152  /AM /G2sw /Ox    (0.6 of a sample of 2)
-  segment 7   msvc152  /AM /G2sw /Ox    (1.0 of a sample of 3)
+  segment 7   msvc152  /AM /G2s /Ox     (1.0 of a sample of 3)
   segment 8   msvc152  /AM /G2sw /Ox    (0.4 of a sample of 3)
   segment 9   msvc152  /AM /G2sw /Ox    (0.3 of a sample of 1)
-  segment 10  msvc152  /AM /G2sw /Ox    (1.4 of a sample of 6)
-  segment 11  msvc152  /AM /G2sw /Ox    (1.0 of a sample of 6)
-  2 functions nearer under another of their segment's switches than its first
+  segment 10  msvc152  /AM /G2sw /Ox    (1.2 of a sample of 6)
+  segment 11  msvc152  /AM /G2sw /Ox    (0.9 of a sample of 6)
+  3 functions nearer under another of their segment's switches than its first
 3 functions (runtime library aside)
   C        Microsoft C 8 gives the original's bytes:    0   (decompiler's work: 3)
   compiler OpenWatcom -zmsc gives Microsoft C 8's:      0   (compiler's work: 3)
