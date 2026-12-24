@@ -38,7 +38,7 @@ void check_system_library() {
     DynLib system = DynLib::load("kernel32.dll");
     using GetTick = unsigned long (__stdcall*)();
     const char* const first = "GetTickCount";
-    const char* const second = "GetTickCount64";
+    const char* const second = "GetCurrentProcessId";
     CB_CHECK_EQ(DynLib::file_name_for("capstone"), "capstone.dll");
 #else
     DynLib system = DynLib::load("libc.so.6");

@@ -56,7 +56,11 @@ carries, so the computer's clock must be about right. It does not use a proxy.
 ## How the 32-bit program was tested
 
 `cb_tests` runs in both builds. In 32-bit on Windows 11 (2026-12-23) every test of the emulators, of verification, of DOS programs and of ports passed on the
-processor of CodeBreaker's own, but one, which needs a Java compiler; the solver's own tests were skipped. That processor has not been tried on Windows XP itself yet.
+processor of CodeBreaker's own, but one, which needs a Java compiler; the solver's own tests were skipped.
+
+On Windows XP itself the same day, in a virtual machine, the tests of that processor, of 16-bit Windows and DOS programs, and of verification
+(16-bit, 32-bit and driver functions) all passed, and CodeBreaker's own TLS 1.2 downloaded from github.com. The tests that need OpenSSL, Unicorn, Z3
+or Microsoft's compilers were skipped there.
 
 On Windows XP itself (5.1.2600, in a virtual machine, from a read-only disc) the starter chose the 32-bit program, and `version`,
 `inspect`, `compile` and `decompile` worked: 91 of the 91 functions of XP's own `version.dll`. In the window there, that file was converted from
