@@ -1,0 +1,33 @@
+{
+  "name": "Build",
+  "kind": "lib",
+  "layer": "subsystem",
+  "prefix": "",
+  "description": "Building programs again from source: the assemblers, the x86 compiler and linker, and disc and boot images.",
+  "dependencies": [
+    "Core.Base.lib",
+    "Decompiler.lib",
+    "Formats.Media.dll",
+    "Formats.Platforms.lib",
+    "Formats.Windows.dll",
+    "Formats.lib",
+    "Language.L2.lib",
+    "Runtime.lib",
+    "Toolchain.lib",
+    "Verify.Exact.lib"
+  ],
+  "exports": [],
+  "linked": {
+    "target": "cb_build",
+    "apart": [
+      {
+        "folder": "src/build/x86cc",
+        "why": "OpenWatcom's source, kept close to its origin so its fixes and ours can be compared (OPEN_WATCOM.md); its file layer is its own."
+      },
+      {
+        "folder": "src/build/x86link",
+        "why": "OpenWatcom's source, kept close to its origin so its fixes and ours can be compared (OPEN_WATCOM.md); its file layer is its own."
+      }
+    ]
+  }
+}

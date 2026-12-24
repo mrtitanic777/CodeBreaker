@@ -1,0 +1,10 @@
+define pcodeop clwb;
+
+
+define pcodeop clflushopt;
+
+
+# Note: PCOMMIT was deprecated prior to it ever being implemented in production processors.
+# I never found the encoding for it.  Therefore, no constructor.
+
+# CodeBreaker (L14): changed in many places against Zydis; docs/design/decompiler-fork.md says what and why

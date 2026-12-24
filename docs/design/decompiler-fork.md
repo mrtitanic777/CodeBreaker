@@ -2,7 +2,7 @@
 
 # The Ghidra fork
 
-Where the decompiler core in `src/decompile/engine` came from, and every change we made to it. This page is for provenance,
+Where the decompiler core in `Subsystems/Decompiler/src/decompile/engine` came from, and every change we made to it. This page is for provenance,
 licensing, the record of how its SLEIGH descriptions were checked, and rebasing onto a newer Ghidra; how the decompiler works is in
 [Decompiler](decompiler.md).
 
@@ -12,7 +12,7 @@ licensing, the record of how its SLEIGH descriptions were checked, and rebasing 
 |---|---|
 | Where is it from? | Ghidra's decompiler core, Apache License 2.0, vendored as source |
 | What base? | Core: master `f0774b72f2` (2026-09-01), 12.2-DEV. Language files: release 12.1.3 |
-| What did we change? | 24 changes to the core (C1 to C24) and 13 to the language files (L1 to L13) |
+| What did we change? | 28 changes to the core (C1 to C28) and 16 to the language files (L1 to L16) |
 | How are they marked? | A `CodeBreaker:` comment at the place in the source, plus an entry on this page |
 | Can IDs change? | No. Change IDs (`C1`, `L5`) are cited from the code and stay stable |
 
@@ -21,7 +21,7 @@ licensing, the record of how its SLEIGH descriptions were checked, and rebasing 
 
 ## Upstream and licence
 
-The native decompiler is Ghidra's decompiler core, vendored as source and driven by our `src/decompile/engine/decompiler.cc`.
+The native decompiler is Ghidra's decompiler core, vendored as source and driven by our `Subsystems/Decompiler/src/decompile/engine/decompiler.cc`.
 Upstream is https://github.com/NationalSecurityAgency/ghidra, under the Apache License 2.0.
 
 - `core/LICENSE` and `core/NOTICE` are upstream's, unchanged.
@@ -31,7 +31,7 @@ Upstream is https://github.com/NationalSecurityAgency/ghidra, under the Apache L
 | Part | Upstream path | Base | State now |
 |---|---|---|---|
 | `core/cpp` | `Ghidra/Features/Decompiler/src/decompile/cpp` | **master `f0774b72f2` (2026-09-01), version 12.2-DEV**, cpp tree `c35e0406` | 174 files (the Ghidra-GUI protocol, the console and its command language, BFD, XML and raw-binary architectures, Java printing, the rule compiler and the call-graph and parameter-ID analyses: never built or never linked, removed 2026-12-08) |
-| zlib | `.../decompile/zlib` | Same commit, unchanged since 12.1 | Not vendored here: the engine links our `src/third_party/zlib` |
+| zlib | `.../decompile/zlib` | Same commit, unchanged since 12.1 | Not vendored here: the engine links our `ThirdParty/Bundled/zlib` |
 | `languages/` | `Ghidra/Processors/{x86,PowerPC}/data/languages`, later more processors | **Release `Ghidra_12.1.3_build`** | 38 compiled `.sla` files (2026-12-08); counts below are not redone |
 
 ### How the base was found
@@ -58,7 +58,7 @@ in the source are listed after the C entries.
 
 ## Changes to the core
 
-All files are in `src/decompile/engine/core/cpp`. Symbol names were checked against the source on 2026-11-30. Entries marked
+All files are in `Subsystems/Decompiler/src/decompile/engine/core/cpp`. Symbol names were checked against the source on 2026-11-30. Entries marked
 "upstream bug" fix something wrong in Ghidra itself; those marked "candidate for upstream" could be sent back.
 
 | ID | What changed |
@@ -87,6 +87,10 @@ All files are in `src/decompile/engine/core/cpp`. Symbol names were checked agai
 | C22 | `ZEXT(PTRSUB(sp,#c1)) + #c2` folds; the alias checker follows the stack pointer through ZEXT and SUBPIECE |
 | C23 | A bad instruction instead of an access violation when an operand has no address space (upstream bug) |
 | C24 | The SLEIGH compiler rejects a subtable used as a value that exports nothing (candidate for upstream) |
+| C25 | Up to 48 operands per constructor (20 upstream) |
+| C26 | A compiled description is read a little faster |
+| C27 | A description's p-code and decision branches are decoded when they are first reached |
+| C28 | Lists of PcodeOps without a separate end node; the Varnode sets carry what they are sorted by |
 
 ### C1 to C12: safety, 16-bit code and threads
 
@@ -287,6 +291,36 @@ corpus's, from [Decompiler](decompiler.md), "Structuring and gotos".
   the parser threw "SLEIGH parser out of state space", so every PowerPC description except the `xenonexact` one read none of them,
   in the disassembler and in the decompiler alike (found 2026-12-17, comparing the PowerPC disassembler with Capstone).
 
+**C26: A compiled description is read a little faster**
+
+- **Files:** `marshal.cc`, `marshal.hh` (`PackedDecode::attributeAt`, `skipAttributesInChunk`), `slghpattern.cc` (`PatternBlock::decode`).
+- **What:** an attribute asked for by its id is looked for first after the last one read, where it mostly is; attributes are skipped on
+  plain pointers; a pattern's words are allocated once.
+- **Why:** each start of the decompiler reads the description. About 5 to 10% less time (2026-12-22).
+
+**C27: A description's parts are decoded when they are first reached**
+
+- **Files:** `marshal.hh`, `marshal.cc` (`Decoder::setAside`, `moveTo`), `slaformat.cc` (`FormatDecode::ingestFile`), `sleigh.cc`
+  (`Sleigh::initialize`), `sleighbase.hh` (`description`), `slghsymbol.hh`, `slghsymbol.cc` (`Constructor::decodeLate`,
+  `DecisionNode::decodeLate`).
+- **What:** the unpacked `.sla` is kept as one array, shared by every translator of that file in the process. A constructor's p-code sections and
+  a decision node's content are passed over, and decoded the first time something asks for them. A decoder that cannot come back (a stream, XML)
+  decodes everything at once, as upstream.
+- **Why:** every thread has a translator of its own, and one function uses a small part of it: loading took longer than decompiling
+  a function (2026-12-22; numbers in [speed.md](../development/speed.md)). A damaged file is now found when its part is reached, not when it is loaded.
+
+**C28: Lists and sorted sets with fewer trips to memory**
+
+- **Files:** `oplist.hh` (ours; `error.hh` and `marshal.hh` include it for `list`), `varnode.hh`, `varnode.cc` (`VarnodeEntry`,
+  `VarnodeLocEntry`, `VarnodeDefEntry`, `Varnode::hasHigh`).
+- **What:** `list<PcodeOp *>` is a list of our own that works as `std::list` does, but keeps its end in itself; any other `list<T>` is
+  still `std::list`. An entry of the two sets of Varnodes holds, beside the pointer, two numbers made from what the set is sorted by;
+  the Varnodes are compared only when both numbers are equal. `hasHigh` says whether `getHigh` would throw, so our code need not catch it.
+- **Why:** Microsoft's `std::list` allocates a node for its end, one for every Varnode made, and each comparison in the sets went to a Varnode and
+  often on to the PcodeOp that defines it. 8 to 12% fewer processor cycles (2026-12-22; [speed.md](../development/speed.md)), with the same output.
+  The numbers must sort as the comparators do: checked on 69 million comparisons of four DLLs' functions, none different. If upstream changes
+  `VarnodeCompareLocDef` or `VarnodeCompareDefLoc`, change the entries' constructors with it.
+
 ### Unnumbered changes
 
 Marked `CodeBreaker` in the source, but not in the old table.
@@ -302,9 +336,9 @@ Marked `CodeBreaker` in the source, but not in the old table.
 
 ## Changes to the language files
 
-Folders are under `src/decompile/engine/languages`; `.sla` files are built from `languages/src`. The old table stopped at L12;
+Folders are under `Subsystems/Decompiler/src/decompile/engine/languages`; `.sla` files are built from `languages/src`. The old table stopped at L12;
 languages added or fixed since were committed without IDs: the `*exact` variants for the 6502, Z80, TLCS-900, V810 and Xenon, the
-6809 fixes, and more. `git log -- src/decompile/engine/languages` is their record.
+6809 fixes, and more. `git log -- Subsystems/Decompiler/src/decompile/engine/languages` is their record.
 
 | ID | What changed |
 |---|---|
@@ -321,6 +355,10 @@ languages added or fixed since were committed without IDs: the `*exact` variants
 | L11 | AArch64, microMIPS and ARMv8-M operands that exported nothing now export their value |
 | L12 | The Xenon as the console runs a title, for the recompiler (`XENON_EXACT`) |
 | L13 | 15 x86 decoding fixes found against Capstone: prefixes, `MOV Sreg`, prefetch, invalid forms, 64-bit mode checks, broadcast, BND/NOTRACK |
+| L14 | x86 decoding fixes found against Zydis: operands, vector lengths, prefixes, reserved fields, the 15-byte limit |
+| L15 | The x86 instruction sets that were missing: XOP, FMA4, TBM, LWP, AMX, AVX-VNNI-INT8/16, Key Locker and others |
+| L16 | APX, AVX10.2 and the newest AMX; EVEX fields, displacement scales and LOCK read as the processor does |
+| L17 | `VERR` and `VERW` name the selector they test (`src/x86/map1.sinc`): without it the C tested nothing, in every Windows 95 pointer check |
 
 ### L1 to L6: x86 and PowerPC basics
 
@@ -373,7 +411,7 @@ languages added or fixed since were committed without IDs: the `*exact` variants
   table (same decode on 100,000 words; only line numbers moved).
 - **What:** AltiVec plus VMX128 (77 instructions, registers v32 to v127). Upstream has no VMX128: its words decoded as other
   instructions (`lvx128` as `vucmprlb`).
-- **Generated file:** `vmx128.sinc` is generated from the decode table in `src/decompile/vmx128.cpp`. The tests `decompile.vmx128.*`
+- **Generated file:** `vmx128.sinc` is generated from the decode table in `Subsystems/Decompiler.PowerPC/src/vmx128.cpp`. The tests `decompile.vmx128.*`
   check it (17,875 distinct VMX128 words of one game decoded as the table says, every other word as before).
 - **Machine type:** `describe.cpp` gives the decompiler `PowerPC:BE:64:Xenon:homed` for machine type 0x1F2.
 
@@ -441,7 +479,7 @@ languages added or fixed since were committed without IDs: the `*exact` variants
   `x86-64.sla`.
 - **How found:** every code section of 17 binaries (about 11 million 16-, 32- and 64-bit instructions) read by the SLEIGH reader and by
   Capstone 5.0.7, instruction by instruction; each difference confirmed on chosen bytes (2026-12-17,
-  [the comparison](https://github.com/mrtitanic777/CodeBreakerV2/blob/master/docs/disassembler-vs-capstone.md) in CodeBreakerV2; the cases are `src/decompile/sleigh_x86_test.cpp`).
+  [the comparison](https://github.com/mrtitanic777/CodeBreakerV2/blob/master/docs/disassembler-vs-capstone.md) in CodeBreakerV2; the cases are `Subsystems/Decompiler/tests/sleigh_x86_test.cpp`).
 - **What:**
   - A repeated `66` or `67` prefix counts once (two toggled the size back: `66 66 69 ...` read a 32-bit immediate). New context bits
     `opsizeOverridden`, `addrsizeOverridden`.
@@ -460,8 +498,72 @@ languages added or fixed since were committed without IDs: the `*exact` variants
   - In 64-bit mode `VMREAD` and `VMWRITE` are 64-bit without REX.W.
   - EVEX `VPBROADCASTB/W/D/Q` from a general register (`7A`, `7B`, `7C`): the generated constructors had no source operand (upstream's
     "did not recognize operand r32"); they now name it and their p-code reads it.
-- **Left:** AMD's XOP, FMA4, TBM and LWP and Knights Mill's AVX512_4FMAPS/4VNNIW are not described (Capstone has them; AMD dropped
-  them with Zen).
+- **Left:** nothing: XOP, FMA4, TBM, LWP and AVX512_4FMAPS/4VNNIW came with L15.
+
+**L14: x86 decoding fixes found against Zydis**
+
+- **Files:** all of `src/x86` but `adx`, `lockable`, `macros`, `mpx`, `pclmulqdq`, `rao`, `smx` and `cmpccxadd`; `x86.sla`, `x86-64.sla`;
+  the 15-byte limit is in `sleigh_reader.cc`.
+- **How found:** about 1.6 million generated encodings (every opcode map, ModRM shape, prefix and VEX/EVEX payload that changes how an
+  instruction is read, in 16-, 32- and 64-bit code) and the 17 binaries of L13, each read by the SLEIGH reader, Zydis 5.0 and Capstone
+  5.0.7 (2026-12-22). First the length and mnemonic were compared, then the registers and the size of the memory operand.
+- **Result:** encodings both others read and ours did not, or whose length was wrong:
+
+  | Sweep | Not read before | Now | Wrong length before | Now |
+  |---|---:|---:|---:|---:|
+  | 16-bit | 4,413 | 2 | 95 | 0 |
+  | 32-bit | 2,575 | 2 | 352 | 0 |
+  | 64-bit | 7,166 | 0 | 1,007 | 0 |
+
+- **What:**
+  - Wrong operands, wrong p-code with them: `MOVDQ2Q` and `INVPCID` named the wrong register; `VPEXTRW` (`0F3A`) and the EVEX `VPEXTRB` wrote the
+    register of the source field; `EXTRACTPS`, `SLDT`, `SMSW`, `LAR`, `LSL` and `PINSRB` used 4 or 8 bytes of memory for 1, 2 or 4;
+    the EVEX `VCVTPD2DQ` of a YMM wrote a YMM; the ZMM register forms of `VMOVUPS`/`VMOVUPD`/`VPCOMPRESSD`/`VPCOMPRESSQ` moved 16 bytes;
+    EVEX gathers and scatters used a general register as the index.
+  - EVEX.b with a register operand is a rounding mode, and the vector is then 512 bits: these read as XMM, YMM or ZMM by the mode.
+  - Mandatory prefixes: `66` no longer selects the plain form (`66 0F AE /6` is `CLWB`), and forms that take none refuse one.
+  - Fields the processor checks: VEX.vvvv and EVEX.vvvv/V' unused must be 1111b; vector length 3 does not exist; zeroing needs a
+    mask, gathers need a mask; VEX.L is ignored by scalars; register-only and memory-only forms ask for theirs.
+  - `GF2P8MULB` has no immediate; `VGETMANTSS/SD`, `VREDUCESS/SD` and `VRNDSCALESS` have one (all had the wrong length).
+  - `MOV` to and from CR and DR: only the registers there are, ModRM.mod ignored. `66` before a near branch in 64-bit code is ignored.
+  - `RDSSPD` and `RDSSPQ` instead of `NOP`; byte registers under a `67` prefix (`67 43 B6 A5` was refused).
+  - FMA, 256-bit VAES and VPCLMULQDQ, `CLFLUSHOPT` and SGX in 32-bit code. Six x87 aliases (`DC D0`, `DC D8`, `DE D0`, `DD C8`, `DF C8`, `DF D0`/`D8`).
+  - An x86 instruction longer than 15 bytes is none.
+- **Left:** nothing that L16 did not settle.
+
+**L15: the x86 instruction sets that were missing**
+
+- **Files:** `src/x86/newer.sinc` (new), the XOP prefix and the tile registers in `src/x86/ia.sinc`.
+- **What:** XOP, FMA4, TBM and LWP (AMD); AMX; AVX-VNNI and AVX-IFMA in their VEX forms; AVX-VNNI-INT8 and INT16; AVX-NE-CONVERT; the VEX
+  SHA512, SM3 and SM4; Key Locker; TDX, `XSUSLDTRK`/`XRESLDTRK`, `MCOMMIT`, `RDPRU`, `INVLPGB`/`TLBSYNC`, `PCOMMIT`; AVX512_4FMAPS and 4VNNIW.
+- **P-code:** TBM and `BEXTR` are written out. The vector, tile and key operations are calls of a named operation on their operands, as
+  the rest of this description does for AVX; an AMX tile is an opaque 64-byte register.
+- **Left:** Knights Corner's forms (a processor no longer made, whose encodings overlap others').
+
+**L16: APX, AVX10.2 and the newest AMX; what EVEX still read wrongly**
+
+- **Files:** `src/x86/avx10.sinc`, `apx.sinc` and `map1.sinc` (new); `ia.sinc`, `avx512.sinc`, `avx512_manual.sinc` and most others; `x86.sla`, `x86-64.sla`.
+- **How found:** L14's sweep, with REX2, EVEX maps 4 and 7 and random payloads added, and the operands compared too: registers, memory,
+  displacements, immediates (2026-12-22; 721,300 encodings Zydis reads in 64-bit code, 549,164 in 32-bit code).
+- **New:**
+  - APX: registers R16 to R31, by REX2 and by EVEX; the third register (NDD) and flags left alone (`{NF}` after the name); `CCMPcc`,
+    `CTESTcc`, `CFCMOVcc`, `SETZUcc`, `IMULZU`, `PUSH2`/`POP2`, `PUSHP`/`POPP`, `JMPABS`; the BMI, `CMPccXADD`, mask and tile moves in EVEX.
+  - AVX10.2 (FP8, saturating conversions, `VMINMAX`, `VCOMX`, VNNI in EVEX and others), SM4 in EVEX, `MOVRS`, AMX-AVX512, AMX-MOVRS and ACE.
+  - The instructions after an `0F` byte are in `map1.sinc`, which `x86.slaspec` includes twice: with that byte, and for REX2, whose M0
+    bit stands for it.
+- **Fixed:**
+  - 19 mask instructions (`KANDB` and its like) refused every second source but K0: L14's own mistake.
+  - 299 forms scaled an EVEX 8-bit displacement by the wrong size.
+  - EVEX.b where there is no rounding or broadcast, zeroing without a mask or in memory, register numbers that do not exist, and LOCK
+    before an instruction that cannot be locked are refused.
+  - In 32-bit code: the fourth register of FMA4 and the VEX blends, quadword-indexed scatters, W ignored where the processor ignores it.
+  - `LZCNT` with one register as source and result took CF from the result.
+- **Result:** what Zydis reads and this does not: Knights Corner's forms, register forms of reserved NOPs and prefetches, and prefixes on
+  `PCOMMIT` and `RDPRU` that only Zydis takes. Generated encodings read that Zydis and Capstone refuse, reserved NOPs aside: 16- and
+  32-bit 3,016 to 850 (548 of them `MOV` with the 386's and 486's test registers, on purpose), 64-bit 2,378 to 282 (mostly forms whose
+  result register is also a source, which the processor refuses).
+- **P-code:** APX's is written out. Each form with an older self was run beside it on random registers, flags and memory: 610,203 runs of
+  149 forms, all alike. AVX10.2 and the tiles are calls of a named operation, as in L15.
 
 ### Left on purpose in the x86 description
 
@@ -477,7 +579,7 @@ analysis is built on the wrong meaning, so descriptions were checked against a r
 
 ### The tools
 
-- **`pcodecheck.exe`** (`src/decompile/engine/pcodecheck.cc`, built beside `codebreaker.exe`) runs one instruction's p-code with the
+- **`pcodecheck.exe`** (`Subsystems/Decompiler/src/decompile/engine/pcodecheck.cc`, built beside `codebreaker.exe`) runs one instruction's p-code with the
   core's own emulator from a given state (registers, flags, memory) and prints what it left. Cases come on stdin.
   - Modes: `x86-16-real` (`segment() = base * 16 + offset`, as `x86-16-real.pspec` says), `x86-32-flat`, `ppc-be-64`, `6502`, each
     also with `-lift` (the p-code, for the judge's path explorer) and `asm`.
@@ -530,7 +632,7 @@ above are kept with their dates and were not re-run for this page. What runs now
 
 | What | How |
 |---|---|
-| x86 description against Unicorn, random instructions and programs | `build\cb_tests.exe --filter emulate.pcode_cpu.x86` |
+| x86 description against Unicorn, random instructions and programs | `build\msvc\Migrated\bin\Release\cb_tests.exe --filter emulate.pcode_cpu.x86` |
 | The p-code emulator against Unicorn on a binary, after every instruction | `build\pcode_emucheck.exe unicorn <x86.sla> <16\|32> <binary> <steps>` (target `pcode_emucheck`, built on request) |
 | The translator never faults on any word of any description | `--filter emulate.pcode_translator` |
 | PowerPC lanes against the interpreter; PowerPC vector operations against a second model | `--filter emulate.pcode_cpu.ppc`, `--filter emulate.pcode_ops_ppc` |
@@ -546,7 +648,7 @@ Six steps. Each change above is small and marked, so re-applying them is mechani
 
 1. Clone upstream: `git clone --filter=blob:none --no-checkout https://github.com/NationalSecurityAgency/ghidra.git`.
 2. Copy its `cpp/` over `core/cpp` and its language files over ours.
-   - Re-apply C1 to C24 and L1 to L12; each is small and marked (`git grep -l CodeBreaker -- src/decompile/engine/core`, and the
+   - Re-apply C1 to C28 and L1 to L17; each is small and marked (`git grep -l CodeBreaker -- Subsystems/Decompiler/src/decompile/engine/core`, and the
      entries above).
    - Drop any change upstream has fixed itself, C2, C6, C7, C9, C10, C21, C23 and C24 first.
    - Keep our `languages/src` additions (the `*exact` and Xenon descriptions).
@@ -554,6 +656,6 @@ Six steps. Each change above is small and marked, so re-applying them is mechani
    byte for byte; check the `.sla` format version still reads (the mixed-base note above).
 4. Compare with upstream file by file, ignoring line endings (`git diff --no-index --ignore-cr-at-eol`). Only the files named in the
    entries above may differ. There is no script for this any more.
-5. Run the tests that touch the engine (`build\cb_tests.exe --filter decompile.`, `--filter emulate.pcode`) and the gate
-   (`tools\gate.cmd`), and explain every difference in the decompiled C.
+5. Run the tests that touch the engine (`build\msvc\Migrated\bin\Release\cb_tests.exe --filter decompile.`, `--filter emulate.pcode`) and the full suite
+   (`python Migration\Measure.py test`), and explain every difference in the decompiled C.
 6. Update this page: base commit, dates and the entries.

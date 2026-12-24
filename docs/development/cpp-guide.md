@@ -1,6 +1,6 @@
 # C++ guide
 
-How CodeBreaker's C++ is written, tested and built. Read this before changing anything in `src`. Comments in the code cite these
+How CodeBreaker's C++ is written, tested and built. Read this before changing any code. Comments in the code cite these
 sections by number, so keep the numbers when you edit the page.
 
 ## On this page
@@ -17,7 +17,7 @@ sections by number, so keep the numbers when you edit the page.
 ## The short version
 
 1. Write ordinary, typed C++20 that also builds with clang-cl and MinGW GCC.
-2. Use `src/core` for files, processes, text and libraries. Don't call Windows directly.
+2. Use `Kernel/Runtime` for files, processes, text and libraries. Don't call Windows directly.
 3. Treat every input file as untrusted: check each offset and size before using it.
 4. Keep state in objects that are passed down. Don't use mutable globals.
 5. Put tests beside the code. A change must not make anything slower, or change the judge's results unless that's its purpose.
@@ -25,10 +25,10 @@ sections by number, so keep the numbers when you edit the page.
 
 ## 1. Language, compilers and flags
 
-- The language is **C++20**. Code must build with MSVC, clang-cl and GCC (MinGW-w64). GitHub builds all three on Windows, and GCC on Ubuntu.
+- The language is **C++20**. Code must build with MSVC, clang-cl and GCC (MinGW-w64). `Build.cmd all Release` builds all three.
 - MSVC builds with `/W4 /WX`, so its warnings are errors. Fix warnings instead of hiding them. A `#pragma warning` that's really
   needed has a comment saying why.
-- Programs use the static C++ runtime. `src/CMakeLists.txt` sets the flags for each compiler (`CB_FLAGS_STRICT`).
+- Programs use the static C++ runtime. `Migration/Build.cmake` sets the flags for each compiler (`CB_FLAGS_STRICT`).
 - `std::expected` (C++23) isn't used. `cb::Result<T>` does that job ([section 6](#6-errors)).
 - For a closed set of kinds, use `std::variant` with `std::visit`. Use virtual functions only for real extension points. Don't
   build designs on chains of `dynamic_cast`.
@@ -213,7 +213,7 @@ std::string log = text::from_latin1(r.out);
   large headers such as `json.hpp`, `<windows.h>`, Unicorn or SQLite in a public one.
 - Split a large file by job, and keep one public header.
 - Comments say **what the code does and why**, not what it used to be. Start each header by saying what the module is.
-- `src/.clang-format` sets the layout.
+- `Migration/.clang-format` sets the layout.
 
 ## 14. Tests
 
@@ -249,15 +249,14 @@ Run only what a change can affect:
 
 | Command | What it does |
 |---|---|
-| `tools\build_cb.cmd area formats` | Builds and tests one area |
-| `tools\build_cb.cmd -- --filter formats.pe` | Builds everything, then runs the tests whose names contain this text |
-| `tools\build_cb.cmd asan` | Builds in `build-asan` and runs the tests with AddressSanitizer, which finds memory errors |
-| `tools\gate.cmd` | Builds everything, then tests what changed since the last passing run |
-| `tools\gate.cmd --full` | Builds everything and runs every test and command case |
+| `Build.cmd msvc Release cb_tests` | Builds the tests and what they need |
+| `build\msvc\Migrated\bin\Release\cb_tests.exe --filter formats.pe` | Runs the tests whose names contain this text (`--filter formats.` is one area) |
+| `Build.cmd msvc Release` | Builds everything, checks the rules and runs the components' tests |
+| `python Migration\Measure.py test --shards 8` | Runs every test of `cb_tests` in eight parts at once |
 
 Only one build runs in a build folder at a time. A second one prints `waiting for another build in ... to finish` and starts when the
 first ends. Two at once would cut ninja's log short, and the next build would then rebuild everything. The lock is in
-`src/build_lock.cmake`, and `cmake --build` takes it. Calling `ninja -C build` directly skips it, so don't.
+`Migration/build_lock.cmake`, and `cmake --build` takes it. Calling `ninja -C build` directly skips it, so don't.
 
 > [!IMPORTANT]
 > Check that your filter ran some tests. "0 passed, 0 failed" means it matched none. An empty filter runs everything.
@@ -267,15 +266,15 @@ improve in the way you intended. Changes to the Windows 95 build also need the b
 
 ## 15. Build
 
-`src/CMakeLists.txt` builds the whole program:
+`Migration/Build.cmake` builds the whole program:
 
 - Each area becomes a static library, such as `cb_core` or `cb_formats`. The libraries are linked into `codebreaker` and `cb_tests`.
 - **To add a module,** put its files in an area's folder. CMake finds new files the next time it configures the build.
 - **To add an area,** add a `cb_area(<folder>)` line and place it in the layers.
 - Sources are compiled in batches (unity builds) with shared precompiled headers. If a file's names clash with another's, mark it
   `// cb-unity: alone`.
-- `tools\build_codebreaker_exe.cmd` builds the program as `build\codebreaker.exe`. `tools\build_native.cmd` also builds the engines.
-- Libraries from other projects are in `src/third_party`, whose README lists their versions and licences.
+- `Build.cmd msvc Release codebreaker` builds the program alone, as `build\msvc\Migrated\bin\Release\codebreaker.exe`.
+- Libraries from other projects are in `ThirdParty/Bundled`, whose README lists their versions and licences.
 - Tools to install and the first build are in [Contributing](../../CONTRIBUTING.md#setting-up).
 
 Delete extra build folders when you've finished with them. Each one can be several gigabytes.
@@ -285,14 +284,14 @@ Delete extra build folders when you've finished with them. Each one can be sever
 Most were made on 2026-11-11, when CodeBreaker moved to C++. The numbers are cited in the code.
 
 1. **Unicorn and Capstone are prebuilt DLLs**, kept beside `codebreaker.exe` and opened by one loader (`core/dynlib.hpp`).
-2. **Z3 is a prebuilt DLL** too, `libz3.dll`.
-3. **The app is native C++** (2026-11-18): Win32, Direct2D and DirectWrite, in `src/app/window_*`. It doesn't use .NET, Qt or a web view. The app and
+2. **The solver is CodeBreaker's own**, `emulate/bit_solver` (2026-12-23). Until then it was Z3, a prebuilt DLL.
+3. **The app is native C++** (2026-11-18): Win32, Direct2D and DirectWrite (GDI+ on older Windows), in `Shells/CodeBreaker.App/src/app/window_*`. It doesn't use .NET, Qt or a web view. The app and
    `codebreaker convert` use the same conversion code, `app/convert`.
 4. **PCRE2 isn't used.** Adding it would need measurements showing that `cb::Regex` is too slow.
 5. **nlohmann's JSON types are forward-declared by hand**, in `core/json_fwd.hpp`.
 6. **Saved files use CodeBreaker's own versioned formats.** The old Python formats aren't read.
 7. **The code is C++20.**
-8. **The source is in `src`**, and its namespace is `cb`.
+8. **The source is in components** under `Kernel`, `Drivers`, `Subsystems`, `Sdk` and `Shells`, and its namespace is `cb`.
 
 The program doesn't use Python. The Python files that remain are test inputs, one-time generators and the SDK's Python sample.
 

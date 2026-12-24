@@ -24,5 +24,5 @@ cb_status cb_function_decompile(const cb_function* function, const cb_decompile_
 
 **Samples.** [samples/HelloDecompile/main.cpp](../../../../samples/HelloDecompile/main.cpp)
 
-**Tests.** [src/sdk/sdk_test.cpp](../../../../src/sdk/sdk_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 

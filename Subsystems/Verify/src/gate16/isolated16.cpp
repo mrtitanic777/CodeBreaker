@@ -1,0 +1,1390 @@
+#include "verify/gate16/isolated16.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cstdio>
+#include <format>
+#include <mutex>
+#include <set>
+
+#include "core/error.hpp"
+#include "core/env.hpp"
+#include "core/fs.hpp"
+#include "core/regex.hpp"
+#include "core/text.hpp"
+#include "decompile/describe.hpp"
+#include "formats/ne.hpp"
+#include "jobs/pool.hpp"
+
+namespace cb::verify::gate16 {
+
+namespace {
+
+namespace w16 = emulate::windows16;
+namespace stdfs = std::filesystem;
+using lanes::Vector16;
+
+using Places = std::map<std::pair<std::uint32_t, std::uint32_t>, std::string>;   // (segment, offset) -> the module's function there
+
+constexpr std::uint32_t kImports = 0xFFFF;   // the segment of Places the imports' own addresses are under
+
+// The module's own function a far pointer (offset, selector) names, if it names one -- or the import (NETDI's 36:03D4 hands VCPOPEN the address of
+// SETUPX's 213, which each build's loader puts elsewhere).
+std::optional<std::string> iso_place(std::int64_t offset, std::int64_t selector, const Places& places) {
+    if (selector == w16::kImportSelector) {
+        const auto import = places.find({kImports, static_cast<std::uint32_t>(offset)});
+        return import != places.end() ? std::optional<std::string>(import->second) : std::nullopt;
+    }
+    const std::int64_t segment = (selector >> 3) - static_cast<std::int64_t>(w16::kModuleSlot) + 1;
+    if (places.empty() || segment < 1 || offset < 0) return std::nullopt;
+    // (a selector as the loader gives it, its low bits 0: the number 969h after a 0 is not "segment 2's first function" -- SUWIN's 6:74A2, whose
+    // pointers' offsets are such numbers, and another function starts the rebuild's segment)
+    if ((selector & 7) != 0) return std::nullopt;
+    const auto it = places.find({static_cast<std::uint32_t>(segment), static_cast<std::uint32_t>(offset)});
+    return it != places.end() ? std::optional<std::string>(it->second) : std::nullopt;
+}
+
+// An argument word as what it is, where two builds legitimately differ in its bits.
+std::string iso_word(std::int64_t w, const w16::EntryRegisters& entry, std::optional<std::int64_t> next, const Places& places) {
+    if (!places.empty() && next) {
+        // (the offset half of a far pointer to one of the module's own functions -- a timer's or an enumeration's callback -- is that function: it sits
+        // elsewhere in a rebuild. USER's SetCaretBlinkTime passes 13:0D65 in the original, 13:04B6 in the build: the same one)
+        if (const std::optional<std::string> function = iso_place(w, *next, places)) return "&" + *function;
+    }
+    if (w == entry.ds) return "DS";
+    if (w == entry.ss) return "SS";
+    if ((next && *next == entry.ss) || (0xE000 <= w && w < 0xFFF0)) return "stack";   // a place in the stack (frames differ)
+    return std::format("{:x}", w);
+}
+
+std::string iso_hex(ByteView bytes) {
+    std::string s;
+    for (std::uint8_t b : bytes) s += std::format("{:02x}", b);
+    return s;
+}
+
+std::string iso_list(const std::vector<std::string>& items, std::size_t from) {
+    std::vector<std::string> part;
+    for (std::size_t i = from; i < items.size() && i < from + 2; ++i) part.push_back(items[i]);
+    return "[" + text::join(part, ", ") + "]";
+}
+
+std::string iso_result_text(GatePrint::ResultKind kind, std::int64_t value) {
+    switch (kind) {
+    case GatePrint::ResultKind::Absent: return "none";
+    case GatePrint::ResultKind::Number: return std::format("{:x}", value);
+    case GatePrint::ResultKind::DataSelector: return "DS";
+    case GatePrint::ResultKind::NoResult: return "no result";
+    case GatePrint::ResultKind::Byte: return std::format("byte {:x}", value);
+    }
+    return "?";
+}
+
+// The same fingerprints of an input the original and the rebuild made: equal where they agree.
+bool iso_same_input(const Vector16& a, const Vector16& b) {
+    if (a.args != b.args || a.stub_ret != b.stub_ret || a.vary != b.vary || a.mem.size() != b.mem.size()) return false;
+    for (std::size_t i = 0; i < a.mem.size(); ++i) {
+        if (a.mem[i].data != b.mem[i].data) return false;
+        const auto* la = std::get_if<std::uint32_t>(&a.mem[i].where);
+        const auto* lb = std::get_if<std::uint32_t>(&b.mem[i].where);
+        if ((la == nullptr) != (lb == nullptr)) return false;
+        if (la != nullptr ? *la != *lb : std::get<w16::DataOffset>(a.mem[i].where).offset != std::get<w16::DataOffset>(b.mem[i].where).offset) return false;
+    }
+    return true;
+}
+
+}  // namespace
+
+// ---- tables ----------------------------------------------------------------------------------------------------------------------------------
+
+knowledge::Value IsolatedTables::to_value() const {
+    using KV = knowledge::Value;
+    KV::Map f, p;
+    for (const auto& [name, fn] : funcs) f.insert_or_assign(name, KV(KV::List{KV(fn.removes), KV(fn.far)}));
+    for (const auto& [name, at] : place) p.insert_or_assign(name, KV(KV::List{KV(static_cast<std::int64_t>(at.seg)), KV(static_cast<std::int64_t>(at.off))}));
+    KV::List w;
+    for (const std::string& n : wide) w.emplace_back(n);
+    return KV(KV::Map{{"funcs", KV(std::move(f))}, {"wide", KV(std::move(w))}, {"place", KV(std::move(p))}});
+}
+
+IsolatedTables IsolatedTables::from_value(const knowledge::Value& doc) {
+    IsolatedTables out;
+    const knowledge::Value* f = doc.get("funcs");
+    const knowledge::Value* w = doc.get("wide");
+    const knowledge::Value* p = doc.get("place");
+    if (f == nullptr || f->map() == nullptr || w == nullptr || w->list() == nullptr || p == nullptr || p->map() == nullptr)
+        throw FormatError("gate tables", 0, "the document has no funcs, wide and place");
+    for (const auto& [name, row] : *f->map()) {
+        const knowledge::Value::List* l = row.list();
+        if (l == nullptr || l->size() < 2 || !(*l)[0].integer() || !(*l)[1].boolean()) throw FormatError("gate tables", 0, "a function is not [removes, far]: " + name);
+        out.funcs.insert_or_assign(name, Function{*(*l)[0].integer(), *(*l)[1].boolean()});
+    }
+    for (const knowledge::Value& n : *w->list()) {
+        if (n.text() == nullptr) throw FormatError("gate tables", 0, "a wide function is not a name");
+        out.wide.push_back(*n.text());
+    }
+    for (const auto& [name, row] : *p->map()) {
+        const knowledge::Value::List* l = row.list();
+        if (l == nullptr || l->size() < 2 || !(*l)[0].integer() || !(*l)[1].integer()) throw FormatError("gate tables", 0, "a place is not [segment, offset]: " + name);
+        out.place[name] = {static_cast<std::uint32_t>(*(*l)[0].integer()), static_cast<std::uint32_t>(*(*l)[1].integer())};
+    }
+    return out;
+}
+
+std::map<std::string, core16::SegOff> built_places(const stdfs::path& folder) {
+    // `0001:0000049e  _NAME@8` -- a line of the linker's map: the segment, the offset, the symbol (its underscore and `@bytes` are the compiler's).
+    static const Regex line_re(R"(^([0-9a-f]{4}):([0-9a-f]{4,8})[+*]?\s+_?([A-Za-z_]\w*?)(?:@\d+)?\s*$)");
+    const std::string map = fs::read_text(folder / "m.map");
+    std::map<std::string, core16::SegOff> out;
+    for (const std::string_view raw : text::lines(map)) {
+        const std::string_view line = text::trim(raw);
+        const auto m = line_re.match(line);
+        if (!m) continue;
+        const auto seg = text::parse_int<std::uint32_t>(m->group(1), 16);
+        const auto off = text::parse_int<std::uint32_t>(m->group(2), 16);
+        if (seg && off) out.try_emplace(std::string(m->group(3)), core16::SegOff{*seg, *off});
+    }
+    return out;
+}
+
+// ---- what a run did ---------------------------------------------------------------------------------------------------------------------------
+
+CodeDataPlaces code_data_places(const stdfs::path& folder, const std::map<std::string, core16::SegOff>& built) {
+    static const Regex structure(R"(_Packed struct codebreaker_code_(\d+) \{([^}]*)\})");
+    static const Regex member(R"(((?:__far )?\*?)\bat_([0-9a-f]{4})\[(\d+)\])");
+    CodeDataPlaces out;
+    const stdfs::path header = folder / "m.h";
+    if (std::error_code ec; !stdfs::exists(header, ec)) return out;
+    const std::string text = fs::read_text(header);
+    structure.for_each_match(text, [&](const RegexMatch& s) {
+        const std::uint32_t segment = text::parse_int<std::uint32_t>(s.group(1), 10).value_or(0);
+        const auto base = built.find("codebreaker_code_" + std::string(s.group(1)));
+        if (base == built.end()) return true;   // (no function of the segment is C: nothing holds the data)
+        std::uint32_t at = 0;
+        member.for_each_match(std::string(s.group(2)), [&](const RegexMatch& m) {
+            const std::uint32_t was = text::parse_int<std::uint32_t>(m.group(2), 16).value_or(0);
+            const std::uint32_t size = text::parse_int<std::uint32_t>(m.group(3), 10).value_or(0) * (m.group(1).empty() ? 1 : m.group(1).starts_with("__far") ? 4 : 2);
+            for (std::uint32_t k = 0; k < size; ++k) {
+                const std::string name = std::format("code data {:04x}", was + k);
+                out.original[{segment, was + k}] = name;
+                out.built[{base->second.seg, base->second.off + at + k}] = name;
+            }
+            at += size;
+            return true;
+        });
+        return true;
+    });
+    return out;
+}
+
+// DOS functions (INT 21h, by AH) that take nothing in AL
+static bool dos_leaves_al(int ah) {
+    static constexpr std::uint8_t kFunctions[] = {0x02, 0x09, 0x0D, 0x0E, 0x19, 0x1A, 0x2A, 0x2C, 0x2F, 0x34, 0x36, 0x39, 0x3A, 0x3B, 0x3C, 0x3E, 0x3F, 0x40, 0x41,
+                                                  0x45, 0x46, 0x47, 0x48, 0x49, 0x4A, 0x4D, 0x4F, 0x50, 0x51, 0x54, 0x56, 0x59, 0x5A, 0x5B, 0x62, 0x68};
+    return std::find(std::begin(kFunctions), std::end(kFunctions), ah) != std::end(kFunctions);
+}
+
+// The registers a DOS function takes nothing in, as bits in the order AX BX CX DX SI DI DS ES (IOCTL's questions of a drive or a handle, which is in BX:
+// SETUPX's 24:02DE asks one, and its C hands on the DX the call before left).
+static unsigned dos_ignores(std::uint16_t ax) {
+    constexpr unsigned kBx = 2, kCx = 4, kDx = 8, kSi = 16, kDi = 32, kDs = 64, kEs = 128, kAll = 0xFE;
+    // (the ones that take only a drive, a handle, a name: SETUPX's 22:6B92 sets a file's attributes and date, and its C hands SI and DI on as they came)
+    switch (ax >> 8) {
+    case 0x0E: case 0x36: return kAll & ~kDx;
+    case 0x19: case 0x2A: case 0x2C: case 0x2F: case 0x30: case 0x35: case 0x4D: case 0x54: return kAll;
+    case 0x1A: case 0x25: case 0x39: case 0x3A: case 0x3B: case 0x3D: case 0x41: return kAll & ~(kDx | kDs);
+    case 0x3C: case 0x43: case 0x4E: return kAll & ~(kCx | kDx | kDs);
+    case 0x3E: return kAll & ~kBx;
+    case 0x3F: case 0x40: return kAll & ~(kBx | kCx | kDx | kDs);
+    case 0x42: return kAll & ~(kBx | kCx | kDx);
+    case 0x47: return kAll & ~(kDx | kSi | kDs);
+    case 0x56: return kAll & ~(kDx | kDs | kDi | kEs);
+    case 0x57: return (ax & 0xFF) <= 1 ? kAll & ~(kBx | kCx | kDx) : 0;
+    default: break;
+    }
+    switch (ax) {
+    case 0x4400: case 0x4406: case 0x4407: case 0x4408: case 0x4409: case 0x440A: case 0x440E: case 0x440F: return 0b11111100;
+    default: return 0;
+    }
+}
+
+// The register whose low byte alone a DOS function takes (a drive in DL, or in BL), by its place in that order; 0 when there is none.
+static std::size_t dos_low_byte(std::uint16_t ax) {
+    switch (ax >> 8) {
+    case 0x0E: case 0x36: case 0x47: return 3;
+    default: break;
+    }
+    switch (ax) {
+    case 0x4404: case 0x4405: case 0x4408: case 0x4409: case 0x440D: case 0x440E: case 0x440F: return 1;
+    default: return 0;
+    }
+}
+
+GatePrint gate_print(const emulate::Run& r, bool wide, std::size_t data_length, const Places& places) {
+    const auto trace = std::any_cast<std::shared_ptr<const w16::Trace16>>(&r.raw);
+    if (trace == nullptr || !*trace) throw InternalError("a 16-bit run without its record");
+    const w16::Trace16& t = **trace;
+    const w16::EntryRegisters& entry = t.entry_regs;
+    GatePrint out;
+    out.exit = t.exit_text();
+    if (out.exit.find("exception") != std::string::npos || out.exit.find("fault") != std::string::npos) out.exit = "fault";
+    // (the calls in the order they were made, the module's own and Windows' together, by the instruction each was made at: listed one kind and then
+    // the other, a run cut off by the cap compared its Windows calls from where its own calls ended -- CONTROL's sub_6_06EA, whose loop made more calls
+    // to its own functions in the original before the cap, "called" USER where the original called sub_9_02C1)
+    struct Made {
+        std::int64_t first;
+        std::string second;
+        std::optional<GatePrint::Open> open;
+        std::optional<GatePrint::Interrupt> interrupt = std::nullopt;
+    };
+    std::vector<Made> made;
+    // (what a call is handed the address of, where that is among the function's own arguments: they are at the same places in both builds)
+    const auto own = [&](const std::vector<std::pair<std::size_t, std::vector<std::uint16_t>>>& all, std::size_t count) {
+        std::string out;
+        for (const auto& [k, there] : all) {
+            if (k >= count) continue;
+            std::vector<std::string> words;
+            for (std::size_t i = 0; i < there.size(); ++i)
+                words.push_back(iso_word(there[i], entry, i + 1 < there.size() ? std::optional<std::int64_t>(there[i + 1]) : std::nullopt, places));
+            out += std::format(" with [{}] at argument {}", text::join(words, ","), k + 1);
+        }
+        return out;
+    };
+    for (const w16::CalleeCall& c : t.calls_out) {
+        std::vector<std::string> words;
+        for (std::size_t i = 0; i < c.args.size(); ++i) {
+            // (where the next two words name one of its functions too, they are the pointer -- offset, selector -- and this word with the offset after it
+            // only looks like one: MakeProcInstance's hInstance 0 before the procedure's offset is "segment 14's first function" when that offset happens
+            // to be segment 14's selector)
+            const bool later = i + 2 < c.args.size() && iso_place(c.args[i + 1], c.args[i + 2], places).has_value();
+            const std::optional<std::int64_t> next = i + 1 < c.args.size() && !later ? std::optional<std::int64_t>(c.args[i + 1]) : std::nullopt;
+            words.push_back(iso_word(c.args[i], entry, next, places));
+        }
+        made.push_back({c.n, std::format("{}({})", c.name, text::join(words, ",")) + own(c.own_arguments, c.args.size()), std::nullopt});
+    }
+    // (a callback passed to Windows -- MakeProcInstance's procedure, an enumeration's -- is the function it names, as one passed to the module's own)
+    const lanes::PointerName callback = [&places](std::int64_t offset, std::int64_t selector) { return iso_place(offset, selector, places); };
+    for (const emulate::ImportHit& h : t.imports_hit) {
+        Made call{h.n, "api " + lanes::win16_call_text(h, {}, entry, {}, callback) + (h.arg_bytes ? own(h.own_arguments, static_cast<std::size_t>(*h.arg_bytes) / 2) : std::string()), std::nullopt};
+        if (h.arg_bytes && *h.arg_bytes == 0 && !h.interrupt) {   // (it removes nothing: none, or the caller's to remove -- told by the caller)
+            call.open.emplace();
+            // (of more words than were kept, not the last: whether it is a pointer into the stack is told by the word after it)
+            call.open->words = h.cleaned / 2 > h.args_stack.size() ? h.args_stack.size() - 1 : h.cleaned / 2;
+            emulate::ImportHit with = h;
+            for (std::size_t k = 0; k <= h.args_stack.size(); ++k) {
+                with.arg_bytes = static_cast<std::uint32_t>(2 * k);
+                call.open->as.push_back("api " + lanes::win16_call_text(with, {}, entry, {}, callback));
+            }
+        }
+        if (!h.registers.empty()) {
+            GatePrint::Interrupt& interrupt = call.interrupt.emplace();
+            interrupt.set = h.registers_set;
+            const std::uint16_t first[8] = {entry.ax, entry.bx, entry.cx, entry.dx, entry.si, entry.di, entry.ds, entry.es};
+            for (std::size_t k = 0; k < 8; ++k)
+                if (h.registers[k] == first[k]) interrupt.entered |= static_cast<std::uint16_t>(1u << k);
+            // (a register that holds an offset is told with the segment it is used with: ES:BX and ES:DI, DS:SI and DS:DX)
+            const std::int64_t ds = h.registers[6], es = h.registers[7];
+            const std::optional<std::int64_t> beside[8] = {std::nullopt, es, std::nullopt, ds, ds, es, std::nullopt, std::nullopt};
+            for (std::size_t k = 0; k < 8; ++k) interrupt.registers.push_back(iso_word(h.registers[k], entry, beside[k], places));
+            // (a DOS function that takes nothing in AL has whatever was there: `mov ah, 19h / int 21h`, whose C passes 1900h)
+            if (h.interrupt == 0x21 && dos_leaves_al(h.registers[0] >> 8)) interrupt.registers[0] = std::format("{:x}xxh", h.registers[0] >> 8);
+            if (const std::size_t k = h.interrupt == 0x21 ? dos_low_byte(h.registers[0]) : 0; k != 0)
+                interrupt.registers[k] = std::format("xx{:02x}h", h.registers[k] & 0xFF);
+            if (h.interrupt == 0x21)
+                for (std::size_t k = 1; k < 8; ++k)
+                    if (dos_ignores(h.registers[0]) & (1u << k)) interrupt.registers[k] = "any";
+        }
+        made.push_back(std::move(call));
+    }
+    std::stable_sort(made.begin(), made.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
+    for (Made& call : made) {
+        if (call.interrupt) out.interrupts.emplace(out.calls.size(), std::move(*call.interrupt));
+        if (call.open) out.open.emplace(out.calls.size(), std::move(*call.open));
+        out.calls.push_back(std::move(call.second));
+    }
+    const std::optional<std::uint32_t> ds = t.layout.data_base;
+    // (and what it leaves anywhere else but its stack: a caller's buffer reached through a far pointer, a block it was given -- the same place on both
+    // sides, the module's own segments sitting at the same bases. The data segment alone hid a function filling a RECT wrongly)
+    std::map<std::int64_t, std::uint8_t> state, before, far, far_before;
+    // (the GDT and the LDT after it: a descriptor's accessed bit is the CPU's, not the function's)
+    const std::uint64_t gdt_low = w16::kGdtAddress, gdt_high = static_cast<std::uint64_t>(w16::kScratchLdtAddress) + w16::kGdtSlots * 8;
+    for (const emulate::MemoryWrite& w : r.writes) {
+        std::map<std::int64_t, std::uint8_t>* into = nullptr;
+        std::map<std::int64_t, std::uint8_t>* at = nullptr;
+        std::uint64_t base = 0;
+        if (ds && *ds <= w.address && w.address < static_cast<std::uint64_t>(*ds) + data_length) {
+            into = &state;
+            at = &before;
+            base = *ds;
+        } else if (w16::kStackBase <= w.address && w.address < static_cast<std::uint64_t>(w16::kStackBase) + 0x10000) {
+            continue;   // (its frame, its arguments)
+        } else if (ds && *ds + std::max<std::uint64_t>(data_length, 0xE000) <= w.address && w.address < static_cast<std::uint64_t>(*ds) + 0x10000) {
+            // (its frame seen through DS: an application's stack is in its data segment, SS == DS, so `lea ax, [bp-6]` handed on is a near
+            // pointer its callee writes through DS. The run's stack is a segment of its own, from FFF0h down, and the place written is past the
+            // data, where each build's frame puts the local -- WRITE's DialogCharFormats cleared 0FFA2h in the original and 0FF9Ch in its C, whose
+            // frame saves SI and DI before its locals)
+            continue;
+        } else if (gdt_low <= w.address && w.address < gdt_high) {
+            // (the processor marking a descriptor accessed as a selector is loaded -- `lds si, p` sets a bit at GDT+400h for selector 400h -- is not the
+            // function's doing: GDI's sub_9_1110 loads DS before a loop that does not run; its C loads nothing)
+            continue;
+        } else {
+            into = &far;
+            at = &far_before;
+        }
+        for (std::uint32_t i = 0; i < std::min<std::uint32_t>(w.size, 4); ++i) {
+            const std::int64_t k = static_cast<std::int64_t>(w.address - base) + i;
+            at->try_emplace(k, static_cast<std::uint8_t>(w.old.value_or(0) >> (8 * i)));
+            (*into)[k] = static_cast<std::uint8_t>(w.value >> (8 * i));
+        }
+    }
+    // (a far pointer to one of the module's own functions it stored -- offset, then selector -- is the function it names: the function sits elsewhere
+    // in a rebuild. PAINT's RegisterPaletteClass puts PALETTEWNDPROC, 2:0DCF in the original, into the class it registers, and its C "differed")
+    const auto code_pointers = [&](std::map<std::int64_t, std::uint8_t>& written, std::int64_t kind) {
+        std::vector<std::int64_t> at;
+        for (const auto& kv : written) {
+            const std::int64_t k = kv.first;
+            const auto byte = [&](std::int64_t i) -> std::optional<std::int64_t> {
+                const auto it = written.find(k + i);
+                return it == written.end() ? std::nullopt : std::optional<std::int64_t>(it->second);
+            };
+            const auto b0 = byte(0), b1 = byte(1), b2 = byte(2), b3 = byte(3);
+            if (!b1 || !b2 || !b3) continue;
+            if (const auto name = iso_place(*b0 | (*b1 << 8), *b2 | (*b3 << 8), places)) {
+                out.code_pointers[k * 2 + kind] = *name;
+                at.push_back(k);
+            }
+        }
+        for (const std::int64_t k : at)
+            for (std::int64_t i = 0; i < 4; ++i) written.erase(k + i);
+    };
+    code_pointers(state, 0);
+    code_pointers(far, 1);
+    // (and a far pointer to one of its own locals it stored is a place in its frame, which each build lays out its own way: SUWIN's 3:434A keeps two of its
+    // buffers' addresses in globals)
+    const auto frame_pointers = [&](std::map<std::int64_t, std::uint8_t>& written) {
+        std::vector<std::int64_t> at;
+        for (const auto& [k, low] : written) {
+            const auto b1 = written.find(k + 1), b2 = written.find(k + 2), b3 = written.find(k + 3);
+            if (b1 == written.end() || b2 == written.end() || b3 == written.end()) continue;
+            const int offset = low | b1->second << 8;
+            if ((b2->second | b3->second << 8) == entry.ss && 0xE000 <= offset && offset < 0xFFF0) at.push_back(k);
+        }
+        for (const std::int64_t k : at) {
+            written.erase(k);
+            written.erase(k + 1);
+        }
+    };
+    frame_pointers(state);
+    frame_pointers(far);
+    for (const auto& [k, x] : state) {
+        const auto was = before.find(k);
+        if (was == before.end() || was->second != x) out.data[k] = x;
+    }
+    // (through a far pointer: what is written, not whether it changed what was there -- the place may be in the module's own segments, whose bytes the two
+    // builds lay out differently: USER's GetCaretPos wrote 0 over 56F8h in the original and over 007Bh in the build, and its high byte "changed" on one side only)
+    out.far = far;
+    for (const auto& [k, x] : far)
+        if (const auto was = far_before.find(k); was != far_before.end() && was->second == x) out.far_kept.insert(k);
+    if (out.exit != "ret") return out;
+    std::int64_t result = static_cast<std::int64_t>(wide ? t.dx_ax : t.ax);
+    out.result_kind = GatePrint::ResultKind::Number;
+    out.result = result;
+    if (t.unsure) return out;   // a callee removing it is not known how many bytes: the stack after it says nothing
+    if (wide && result == ((static_cast<std::int64_t>(entry.dx) << 16) | w16::kEntryAx)) {
+        out.result_kind = GatePrint::ResultKind::NoResult;   // (DX:AX as they came in)
+    } else if (wide) {
+        out.low_word_only = entry.dx == w16::kEntryDx && (result >> 16) == w16::kEntryDx;
+        out.result_place = iso_place(result & 0xFFFF, (result >> 16) & 0xFFFF, places);   // (the function sits elsewhere in a rebuild: SYSDETMG's 5:37FA looks one up)
+    } else if ((result & 0xFFFF) == entry.ds && !wide) {
+        out.result_kind = GatePrint::ResultKind::DataSelector;
+    } else if ((result & 0xFFFF) == w16::kEntryAx && !wide) {
+        out.result_kind = GatePrint::ResultKind::NoResult;   // (AX as it came in: no result set)
+    } else if (!wide && (((result & 0xFFFF) == w16::kEntryBx && entry.bx == w16::kEntryBx) || ((result & 0xFFFF) == w16::kEntryCx && entry.cx == w16::kEntryCx))) {
+        out.result_kind = GatePrint::ResultKind::NoResult;   // (BX as it came in: SETUPX's 22:231C goes into its table with `xchg bx, ax`)
+    } else if ((result & 0xFF00) == (w16::kEntryAx & 0xFF00) && !wide) {
+        out.result_kind = GatePrint::ResultKind::Byte;       // (AL set, AH the caller's: a byte result)
+        out.result = result & 0xFF;
+    }
+    out.pop = t.sp_delta;
+    out.kept = std::array<bool, 3>{t.exit_regs.si == entry.si, t.exit_regs.di == entry.di, t.exit_regs.ds == entry.ds};
+    return out;
+}
+
+// The first call of a function that leaves its arguments to the caller made with other arguments, of the first `calls`, which are the same
+// functions': as many words as the original takes off after it, or, where it leaves them to its LEAVE, as ours does. (They were not compared at all:
+// such a function removes nothing, and was shown with no arguments -- SUWIN's sub_3_5E72 passed SETUPX.132 three words of nine)
+static std::optional<std::string> open_difference(const GatePrint& a, const GatePrint& b, std::size_t calls) {
+    for (const auto& [i, x] : a.open) {
+        const auto y = b.open.find(i);
+        if (i >= calls || y == b.open.end()) continue;
+        const std::size_t words = x.words != 0 ? x.words : y->second.words;
+        if (words < x.as.size() && words < y->second.as.size() && x.as[words] != y->second.as[words])
+            return std::format("calls: original [{}], ours [{}]", x.as[words], y->second.as[words]);
+    }
+    return std::nullopt;
+}
+
+// The first interrupt, of the first `calls`, taken with another value in a register the build set for it. (What it did not set, the original only
+// happens to have something in, as its code was read -- but every one is told what is asked of it, in AH: INT 11h and 12h apart, which take nothing.)
+static std::optional<std::string> interrupt_difference(const GatePrint& a, const GatePrint& b, std::size_t calls) {
+    static constexpr const char* kNames[8] = {"AX", "BX", "CX", "DX", "SI", "DI", "DS", "ES"};
+    // (what a register the build did not set held at an interrupt, on each side: read after it and set for the next, it is what the interrupt before left, and
+    // still what each side happened to have there -- SETUPX's 37:0000, whose C hands on the DI it found after the first of two)
+    std::array<std::optional<std::pair<std::string, std::string>>, 8> passing;
+    for (const auto& [i, x] : a.interrupts) {
+        const auto y = b.interrupts.find(i);
+        if (i >= calls || y == b.interrupts.end()) continue;
+        if (!(y->second.set & 1) && a.calls[i] != "api INT 11h" && a.calls[i] != "api INT 12h") return std::format("{}: ours does not set AX", a.calls[i]);
+        for (std::size_t k = 0; k < 8; ++k)
+            if (!(y->second.set & (1u << k))) {
+                if (x.entered & (1u << k)) passing[k] = {x.registers[k], y->second.registers[k]};
+            } else if ((x.set & (1u << k)) && x.registers[k] != y->second.registers[k] && passing[k] != std::pair(x.registers[k], y->second.registers[k]))
+                return std::format("{}: original {} = {}, ours {}", a.calls[i], kNames[k], x.registers[k], y->second.registers[k]);
+    }
+    return std::nullopt;
+}
+
+std::optional<std::string> gate_difference(const GatePrint& a, const GatePrint& b) {
+    if (a.exit == "truncated" || b.exit == "truncated") {
+        // (a run stopped at the instruction cap says nothing past where it stopped: a long loop -- a count read from the patterned memory -- ran its
+        // 1,052nd pass in the original and not in the build, whose body is a few instructions longer. What both did, the calls up to the shorter run's last,
+        // is what compares)
+        const std::size_t n = std::min(a.calls.size(), b.calls.size());
+        for (std::size_t i = 0; i < n; ++i)
+            if (a.calls[i] != b.calls[i]) return std::format("calls: original {}, ours {}", iso_list(a.calls, i), iso_list(b.calls, i));
+        if (const std::optional<std::string> interrupt = interrupt_difference(a, b, n)) return interrupt;
+        return open_difference(a, b, n);
+    }
+    if (a.exit != b.exit) return std::format("ends: original {}, ours {}", a.exit, b.exit);
+    if (a.calls != b.calls) {
+        std::size_t i = 0;
+        while (i < a.calls.size() && i < b.calls.size() && a.calls[i] == b.calls[i]) ++i;
+        return std::format("calls: original {}, ours {}", iso_list(a.calls, i), iso_list(b.calls, i));
+    }
+    if (const std::optional<std::string> open = open_difference(a, b, a.calls.size())) return open;
+    if (const std::optional<std::string> interrupt = interrupt_difference(a, b, a.calls.size())) return interrupt;
+    if (a.code_pointers != b.code_pointers) {
+        const auto show = [](const std::map<std::int64_t, std::string>& m) {
+            std::vector<std::string> out;
+            for (const auto& [k, n] : m) out.push_back(std::format("{}{:04x}=&{}", k & 1 ? "" : "DS:", k >> 1, n));
+            return text::join(out, ", ");
+        };
+        return std::format("stores pointers to functions: original [{}], ours [{}]", show(a.code_pointers), show(b.code_pointers));
+    }
+    for (const auto& [what, x, y] : {std::tuple{"leaves in the data segment", &a.data, &b.data}, std::tuple{"leaves through a far pointer", &a.far, &b.far}}) {
+        if (*x == *y) continue;
+        std::set<std::int64_t> at;
+        // (a byte one side alone writes, with the value it has: `or dword ptr es:[si+22Eh], 1020008h` is a byte's and a word's `or` to the compiler, which
+        // leaves the byte between alone -- SETUPX's 5:633E)
+        const bool far = x == &a.far;
+        for (const auto& [o, v] : *x)
+            if (y->contains(o) ? y->at(o) != v : !(far && a.far_kept.contains(o))) at.insert(o);
+        for (const auto& [o, v] : *y)
+            if (x->contains(o) ? x->at(o) != v : !(far && b.far_kept.contains(o))) at.insert(o);
+        if (at.empty()) continue;
+        std::vector<std::string> mine, theirs;
+        for (const std::int64_t o : at) {
+            if (mine.size() == 4) break;
+            mine.push_back(std::format("{:04x}={}", o, x->contains(o) ? std::to_string(x->at(o)) : "none"));
+            theirs.push_back(std::format("{:04x}={}", o, y->contains(o) ? std::to_string(y->at(o)) : "none"));
+        }
+        return std::format("{}: original [{}], ours [{}]", what, text::join(mine, ", "), text::join(theirs, ", "));
+    }
+    // the result: a function that sets none matches anything; a byte result is matched by its low byte
+    // (nor does one that leaves its own data selector in AX where it came in with it: a far function's Windows prologue loads AX with DS -- `push ds / pop
+    // ax`, `mov ax, ds` -- and a function that sets no result leaves it there: WRITE's sub_18_0483, all of whose returns are bare, "returned" DS and its C
+    // the 5 last in AX)
+    if (a.result_kind != GatePrint::ResultKind::NoResult && a.result_kind != GatePrint::ResultKind::DataSelector) {
+        bool same = a.result_kind == b.result_kind && a.result == b.result;
+        if (!same && a.result_kind == GatePrint::ResultKind::Byte) {   // (the original returns a byte: AL is all)
+            const std::int64_t low = b.result_kind == GatePrint::ResultKind::Byte ? b.result : b.result_kind == GatePrint::ResultKind::Number ? (b.result & 0xFF) : -1;
+            same = low == a.result;
+        }
+        if (!same && a.result_place && a.result_place == b.result_place) same = true;
+        if (!same && a.low_word_only && b.result_kind == GatePrint::ResultKind::Number) same = (a.result & 0xFFFF) == (b.result & 0xFFFF);
+        if (!same) return std::format("returns: original {}, ours {}", iso_result_text(a.result_kind, a.result), iso_result_text(b.result_kind, b.result));
+    }
+    if (a.pop != b.pop) return std::format("removes argument bytes: original {}, ours {}", a.pop ? std::to_string(*a.pop) : "none", b.pop ? std::to_string(*b.pop) : "none");
+    if (a.kept != b.kept) {
+        const auto show = [](const std::optional<std::array<bool, 3>>& k) {
+            return k ? std::format("{}/{}/{}", (*k)[0] ? "kept" : "changed", (*k)[1] ? "kept" : "changed", (*k)[2] ? "kept" : "changed") : std::string("none");
+        };
+        return std::format("keeps SI, DI, DS: original {}, ours {}", show(a.kept), show(b.kept));
+    }
+    return std::nullopt;
+}
+
+std::string gate_input_text(const Vector16& v) {
+    std::vector<std::string> words;
+    for (std::size_t i = 0; i < v.args.size() && i < 4; ++i) words.push_back(std::format("{:x}", v.args[i]));
+    std::string out = "args " + text::join(words, " ");
+    if (v.vary != 0) return std::format("varied {}{}, {}", v.vary, v.noisy ? " over patterned data" : "", out);
+    if (v.guided) {
+        std::vector<std::string> extra;
+        for (std::size_t i = 0; i < v.mem.size() && i < 2; ++i) {
+            if (const auto* linear = std::get_if<std::uint32_t>(&v.mem[i].where)) extra.push_back(std::format("{:x}={}", *linear, iso_hex(v.mem[i].data)));
+            else extra.push_back(std::format("DS:{:04x}={}", std::get<w16::DataOffset>(v.mem[i].where).offset, iso_hex(v.mem[i].data)));
+        }
+        if (v.stub_ret) extra.push_back(std::format("windows returns {:x}", *v.stub_ret));
+        out = "guided " + out;
+        for (const std::string& e : extra) out += ", " + e;
+    }
+    return out;
+}
+
+// ---- the check -----------------------------------------------------------------------------------------------------------------------------------
+
+Isolated16::Isolated16(Isolated16Spec spec) : spec_(std::move(spec)) {}
+
+namespace {
+
+// Everything one share of a check shares: the original's side of each run, kept within the check.
+struct IsoShare {
+    const Isolated16Spec& spec;
+    stdfs::path original, image;
+    const IsolatedTables& tables;
+    const std::map<std::string, core16::SegOff>& ours;
+    const CodeDataPlaces& code_data;
+    const std::optional<std::vector<Vector16>>& given;
+    bool chain = false;
+};
+
+// The functions CB_DIVERGE names (build --diverge): each input they differ on is written out whole, both sides beside each other.
+bool diverge_asked(const std::string& name) {
+    const std::optional<std::string> asked = env::get("CB_DIVERGE");
+    if (!asked) return false;
+    for (std::string_view n : text::split(*asked, ','))
+        if (n == name) return true;
+    return false;
+}
+
+// Whether an instruction loads ES or DS.
+bool loads_segment(std::string_view insn) {
+    for (const std::string_view start : {"mov es, ", "mov ds, ", "les ", "lds ", "pop es", "pop ds"})
+        if (insn.starts_with(start)) return true;
+    return false;
+}
+
+// One side of a run as the divergence report shows it: how it ended (and where, for a fault), its result, its calls, what it left in the data
+// segment, and the last places it ran, by segment and offset.
+std::string diverge_side(std::string_view title, const emulate::Run& r, const GatePrint& p) {
+    std::string out = std::format("--- {} ---\n", title);
+    const auto trace = std::any_cast<std::shared_ptr<const w16::Trace16>>(&r.raw);
+    const w16::Trace16* t = trace != nullptr ? trace->get() : nullptr;
+    const auto place = [&](std::uint64_t at) {
+        if (t != nullptr) {
+            const std::vector<std::uint32_t>& bases = t->layout.segment_bases;
+            for (std::size_t i = 0; i < bases.size(); ++i)
+                if (at >= bases[i] && at < static_cast<std::uint64_t>(bases[i]) + 0x10000) return std::format("{}:{:04X}", i + 1, at - bases[i]);
+        }
+        return std::format("@{:X}", at);
+    };
+    out += std::format("ends     {}", p.exit);
+    if (t != nullptr && t->fault) {
+        out += std::format(" at {:04X}:{:04X}", t->fault->cs, t->fault->eip);
+        if (t->fault->insn) out += " (" + *t->fault->insn + ")";
+        out += " bytes " + t->fault->bytes;
+    }
+    if (t != nullptr && !t->fault_text.empty()) out += " -- " + t->fault_text;
+    out += "\n";
+    static constexpr std::array<const char*, 5> kKinds = {"absent", "number", "DS", "none", "byte"};
+    out += std::format("result   {} {:#x}", kKinds[static_cast<std::size_t>(p.result_kind)], p.result);
+    if (p.pop) out += std::format(", removes {}", *p.pop);
+    if (p.kept) out += std::format(", keeps SI {} DI {} DS {}", (*p.kept)[0], (*p.kept)[1], (*p.kept)[2]);
+    out += "\n";
+    out += std::format("calls    {}\n", p.calls.empty() ? std::string("(none)") : text::join(p.calls, "\n         "));
+    std::string data;
+    for (const auto& [off, byte] : p.data) data += std::format(" {:04X}={:02X}", off, byte);
+    out += std::format("data    {}\n", data.empty() ? std::string(" (unchanged)") : data);
+    if (!p.far.empty()) out += std::format("far      {} bytes written outside the data segment and stack\n", p.far.size());
+    std::string path;
+    const std::size_t from = r.path.size() > 40 ? r.path.size() - 40 : 0;
+    for (std::size_t i = from; i < r.path.size(); ++i) path += " " + place(r.path[i]);
+    out += std::format("last ran{}{}\n", from > 0 ? " ..." : "", path);
+    return out;
+}
+
+// Writes `name`'s divergence on one input beside the image, diverge/<name>.txt (one file a function: the first input it differs on).
+void diverge_write(const stdfs::path& image, const std::string& name, const std::string& input, const std::string& difference, const emulate::Run& orig,
+                   const GatePrint& po, const emulate::Run& ours, const GatePrint& pu) {
+    const stdfs::path folder = image.parent_path() / "diverge";
+    std::error_code ec;
+    stdfs::create_directories(folder, ec);
+    const stdfs::path file = folder / (name + ".txt");
+    std::string text = std::format("{}: {}\n{}\n\n", name, input, difference);
+    text += diverge_side("the original", orig, po) + "\n" + diverge_side("ours (its C)", ours, pu);
+    fs::write_text(file, text);
+    std::fputs(std::format("{}: how it differs is in {}\n", name, fs::to_text(file)).c_str(), stderr);
+}
+
+std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector<std::string>& names) {
+    std::vector<Isolated16Answer> answers;
+    emulate::native_trace::Governor governor;
+    w16::Environment env = s.spec.environment ? s.spec.environment(governor) : w16::Environment{};
+    env.governor = &governor;
+    w16::Runner runner(env);
+    const formats::ne::Module nef = formats::ne::Module::open_file(s.original);
+    const std::vector<formats::ne::Segment> segments = nef.segments();
+    const unsigned auto_seg = nef.header().autodata_segment;
+    const formats::ne::Segment* seg = auto_seg >= 1 && auto_seg <= segments.size() ? &segments[auto_seg - 1] : nullptr;   // (a driver may have none)
+    const Bytes data = seg != nullptr && seg->file_offset != 0 ? runner.relocated_data(s.original) : Bytes();   // (fixed up, as loaded)
+    // (and the scattered inputs once more over a data segment whose zeros are a pattern, the same on both sides: much of it is zeros at load, and a C function
+    // reading the global beside the one it should read the zero beside a zero)
+    Bytes noisy = data;
+    for (std::size_t i = 0; i < noisy.size(); ++i)
+        if (noisy[i] == 0) noisy[i] = static_cast<std::uint8_t>((((static_cast<std::uint64_t>(i) * 0x9E3779B1ULL) >> 13) & 0xFF) | 1);
+    std::vector<Vector16> noisy_runs;
+    if (!data.empty()) {
+        const std::vector<Vector16> fixed = lanes::win16_vectors();
+        for (std::size_t i = fixed.size() - 4; i < fixed.size(); ++i) {
+            Vector16 v = fixed[i];
+            v.noisy = true;
+            noisy_runs.push_back(std::move(v));
+        }
+    }
+    // (and runs in which the calls answer differently from one another, with something behind every far pointer. A callee's answer is else a number never 0
+    // and an unmodelled Windows call's always 0, so what follows `if (sub_x() == 0)` ran in no function, and a loop over a list a far pointer leads to
+    // -- SUWIN's 4:2406, whose C compared strings through the wrong segment -- in few)
+    std::vector<Vector16> varied_runs;
+    if (!env::flag("CB_NO_VARIED")) {
+        // What is behind the pointers, another for each run: most words a scratch segment's selector (one of two), so that two words anywhere are often a far pointer
+        // back into it (a record's pointer to a record, a list's next); of the others some 0, some small, the rest places in it.
+        const auto behind = [](std::uint32_t seed) {
+            Bytes out(0x10000);
+            std::uint32_t h = seed * 0x9E3779B1u;
+            for (std::size_t i = 0; i + 1 < out.size(); i += 2) {
+                h = h * 1664525u + 1013904223u;
+                const std::uint32_t kind = h >> 29, some = (h >> 8) & 0xFFFF;
+                const std::uint32_t word = kind < 3 ? w16::kSafeSelector : kind < 5 ? w16::kOtherSelector : kind == 5 ? 0 : kind == 6 ? some & 0xFF : some & 0x7FFE;
+                out[i] = static_cast<std::uint8_t>(word);
+                out[i + 1] = static_cast<std::uint8_t>(word >> 8);
+            }
+            return out;
+        };
+        // The arguments, pushed in order: far pointers (selector, offset) from the last word back, the same a word off, and a mixture. The last word pushed is
+        // the first a function finds; a word that is no selector, loaded as one, ends the run.
+        const std::size_t count = lanes::win16_vectors().front().args.size();
+        for (std::uint32_t k = 0; k < 48; ++k) {
+            const Bytes words = behind(k + 101);
+            Vector16 v;
+            for (std::size_t i = 0; i < count; ++i) {
+                // (never 0: a null pointer read before it is tested -- SUWIN's 4:4504 -- faults on the machine, and here does not; the inputs of zeros have it)
+                const std::int64_t some = std::max(1, words[2 * i] | words[2 * i + 1] << 8);
+                const std::int64_t place = ((words[2 * i + 64] | words[2 * i + 65] << 8) * 37 + 0x100) & 0x7FFE;
+                const bool selector_here = (count - i) % 2 == (k % 3 == 0 ? 0 : 1);
+                v.args.push_back(k % 3 == 2 ? some : selector_here ? std::int64_t{k / 3 % 2 != 0 && (count - i) / 2 % 2 != 0 ? w16::kOtherSelector : w16::kSafeSelector} : place);
+            }
+            v.vary = k + 1;
+            v.noisy = !data.empty() && k % 2 == 1;
+            v.guided = true;
+            v.mem.push_back({w16::kScratchBase, behind(k + 1)});
+            v.mem.push_back({w16::kOtherBase, behind(k + 201)});
+            varied_runs.push_back(std::move(v));
+        }
+    }
+    // (where the original's data ends and its segment ends: past them both sides hold the same)
+    std::optional<w16::DataEnd> data_end;
+    if (seg != nullptr) {
+        const std::uint32_t end = std::max(seg->length, seg->min_alloc);
+        data_end = w16::DataEnd{seg->length, end != 0 ? end : 0x10000};
+    }
+    // (functions both sides know by name: a data symbol -- the build's codebreaker_data at DS:0 -- or a name only one side's map has would make "0, DS" a
+    // pointer on one side alone)
+    Places places_orig = s.code_data.original, places_ours = s.code_data.built;
+    for (const auto& [n, fn] : s.tables.funcs) {
+        const auto o = s.tables.place.find(n);
+        const auto b = s.ours.find(n);
+        if (o == s.tables.place.end() || b == s.ours.end()) continue;
+        places_orig[{o->second.seg, o->second.off}] = n;
+        places_ours[{b->second.seg, b->second.off}] = n;
+    }
+    for (const auto& [offset, api] : runner.import_places(s.original)) places_orig[{kImports, offset}] = "api " + api;
+    for (const auto& [offset, api] : runner.import_places(s.image)) places_ours[{kImports, offset}] = "api " + api;
+    // Our C runs over the original's data, where a pointer to one of the module's functions holds the original's place for it: in ours that is the middle of
+    // something else, or the padding between two functions (SETUPX's 22:756C calls the function its table names; 20 of its functions "faulted" so). So
+    // each such pointer names, in ours, the function where the build put it; and the pattern over the zeros leaves the pointers whole, on both sides.
+    std::map<std::string, std::pair<std::uint32_t, std::uint32_t>> built_at;
+    for (const auto& [at, n] : places_ours) built_at.emplace(n, at);
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> moved;   // (where in the data, the offset it holds in ours)
+    if (!data.empty())
+        for (const formats::ne::InternalPlace& p : nef.internal_places(*seg)) {
+            const std::uint32_t size = p.source == 5 ? 2 : 4;
+            if (p.site + size > data.size()) continue;
+            std::copy_n(data.begin() + p.site, size, noisy.begin() + p.site);
+            const auto known = places_orig.find({p.segment, data[p.site] | static_cast<std::uint32_t>(data[p.site + 1]) << 8});
+            if (known == places_orig.end()) continue;
+            const auto built = built_at.find(known->second);
+            if (built != built_at.end() && built->second.first == p.segment) moved.emplace_back(p.site, built->second.second);
+        }
+    // (and the words of a table of near code pointers, which no relocation marks)
+    if (!data.empty()) {
+        std::set<core16::SegOff> starts;
+        for (const auto& [n, at] : s.tables.place) starts.insert(at);
+        for (const auto& [site, place] : decompile::describe::near_code_tables(nef, starts).sites) {
+            const auto known = places_orig.find({static_cast<std::uint32_t>(place.seg), static_cast<std::uint32_t>(place.off)});
+            const auto built = known == places_orig.end() ? built_at.end() : built_at.find(known->second);
+            if (built != built_at.end() && built->second.first == static_cast<std::uint32_t>(place.seg)) moved.emplace_back(site, built->second.second);
+        }
+    }
+    Bytes data_ours = data, noisy_ours = noisy;
+    for (const auto& [site, off] : moved)
+        for (Bytes* const image : {&data_ours, &noisy_ours}) {
+            (*image)[site] = static_cast<std::uint8_t>(off);
+            (*image)[site + 1] = static_cast<std::uint8_t>(off >> 8);
+        }
+    w16::ProbeOptions base_orig, base_ours;
+    const auto callees_of = [&](const std::map<std::string, core16::SegOff>& where) {
+        w16::Callees out;
+        for (const auto& [n, fn] : s.tables.funcs) {
+            const auto at = where.find(n);
+            if (at == where.end()) continue;
+            out[at->second] = w16::Callee{n, fn.removes >= 0 ? std::optional<std::uint32_t>(static_cast<std::uint32_t>(fn.removes)) : std::nullopt, fn.far};
+        }
+        return out;
+    };
+    // (chained: the module's other functions run for real on both sides -- what one function leaves for another, through the stack, registers or memory, is
+    // then seen)
+    if (!s.chain) {
+        base_orig.callees = callees_of(s.tables.place);
+        base_ours.callees = callees_of(s.ours);
+        // (Windows 1.x's frame helper runs for real, on both sides: a function framed by it begins `call helper / db locals, arguments`, and
+        // the helper calls the function's body -- answered as a call, the body never ran: USER's 35 functions framed by TEXT_NEARFRAME, 1:885C,
+        // "differed" from C that made its own frame; their C is now framed by the same helper, x86cc's -zfh)
+        const auto run_helpers = [](w16::Callees& callees, const formats::ne::Module& m) {
+            const std::vector<formats::ne::Segment> segs = m.segments();
+            for (auto it = callees.begin(); it != callees.end();) {
+                const formats::ne::Segment* cs = it->first.seg >= 1 && it->first.seg <= segs.size() ? &segs[it->first.seg - 1] : nullptr;
+                const bool helper = cs != nullptr && !cs->is_data() && cs->file_offset != 0 && cs->file_offset + cs->length <= m.data().size() &&
+                                    decompile::describe::is_frame_helper(m.data().subspan(cs->file_offset, cs->length), it->first.off);
+                it = helper ? callees.erase(it) : std::next(it);
+            }
+        };
+        run_helpers(base_orig.callees, nef);
+        run_helpers(base_ours.callees, formats::ne::Module::open_file(s.image));
+        // (what a function that leaves its arguments to its caller takes, from the original's own calls of it: both sides' calls are then told with them, and
+        // the place in the caller's frame one hands it is filled. SUWIN's sub_2_410C was shown with none, whatever it was given)
+        const std::map<core16::SegOff, std::uint32_t> cleaned = runner.cleaned_after(s.original);
+        for (const auto& [n, fn] : s.tables.funcs) {
+            const auto o = s.tables.place.find(n);
+            if (fn.removes != 0 || o == s.tables.place.end()) continue;
+            const auto bytes = cleaned.find(o->second);
+            if (bytes == cleaned.end()) continue;
+            for (w16::Callees* callees : {&base_orig.callees, &base_ours.callees})
+                for (auto& [at, callee] : *callees)
+                    if (callee.name == n) callee.takes = bytes->second;
+        }
+        // (and what one takes in registers, from its own start in the original: SUWIN's 7:0056 hands 7:0000 each character in AL. Its C passed none, the
+        // two "agreed", no name had a dot, and Setup lost MSDOS.SYS)
+        std::map<std::uint32_t, decompile::describe::Code16> code_of;
+        std::map<std::string, decompile::describe::RegisterArguments> in_registers;
+        std::map<std::string, std::uint32_t> in_bytes;   // (a char argument's upper half is what the caller's register held: no C gives it)
+        for (const formats::ne::Segment& cs : segments)
+            if (!cs.is_data() && cs.file_offset != 0 && cs.file_offset + cs.length <= nef.data().size()) {
+                const ByteView bytes = nef.data().subspan(cs.file_offset, cs.length);
+                code_of.emplace(cs.index, decompile::describe::Code16(Bytes(bytes.begin(), bytes.end())));
+            }
+        std::set<std::string> gives_service;             // (a driver's entry: SETUPX's 5:0000, NETDI's 10:0000)
+        for (const auto& [n, place] : s.tables.place) {
+            const auto code = code_of.find(place.seg);
+            const auto asks = code == code_of.end() ? std::nullopt : decompile::describe::driver_service(code->second.bytes(), place.off);
+            if (!asks) continue;
+            for (const auto& [g, at] : s.tables.place)
+                if (at.seg == place.seg && at.off == asks->getter) gives_service.insert(g);
+        }
+        std::map<std::string, std::uint32_t> byte_out;   // (a byte handed over to be set: SYSDETMG's 4:02BC has three side by side in its frame)
+        for (const auto& [n, fn] : s.tables.funcs) {
+            const auto o = s.tables.place.find(n);
+            if (o == s.tables.place.end()) continue;
+            const auto code = code_of.find(o->second.seg);
+            if (code == code_of.end()) continue;
+            if (const std::uint32_t words = decompile::describe::byte_written_words(code->second, o->second.off, fn.far)) byte_out.emplace(n, words);
+            if (const std::uint32_t bytes = decompile::describe::byte_argument_words(code->second, o->second.off, fn.far)) in_bytes.emplace(n, bytes);
+            if ((fn.far && decompile::describe::windows_far_prologue(code->second.bytes(), o->second.off))) continue;
+            const auto taken = decompile::describe::register_argument_bits(code->second, o->second.off);
+            if (taken.any()) in_registers.emplace(n, taken);
+        }
+        for (w16::Callees* callees : {&base_orig.callees, &base_ours.callees})
+            for (auto& [at, callee] : *callees) {
+                if (const auto it = in_bytes.find(callee.name); it != in_bytes.end()) callee.bytes = it->second;
+                if (const auto it = byte_out.find(callee.name); it != byte_out.end()) callee.writes_byte = it->second;
+                callee.gives_service = gives_service.contains(callee.name);
+                if (const auto it = in_registers.find(callee.name); it != in_registers.end()) {
+                    callee.ax = it->second.ax;
+                    callee.dx = it->second.dx;
+                    callee.bx = it->second.bx;
+                }
+            }
+    }
+    base_orig.insn_cap = base_ours.insn_cap = s.chain ? 200000 : 20000;
+    base_orig.data_end = base_ours.data_end = data_end;
+    // An application's stack is in its data segment, and its code reads a local through DS as well as SS (SUWIN's 1:24BA copies a RECT with movsw, its 2:7DDE
+    // walks a table with lodsw): with a stack apart, the original read what the data segment has at the local's offset. (A library's caller has the stack.)
+    constexpr std::uint16_t kLibrary = 0x8000;
+    const bool shared_stack = auto_seg != 0 && (nef.header().flags & kLibrary) == 0 && data_end && data_end->segment_end <= 0xE000;
+    const std::uint32_t stack_from = shared_stack ? std::max(w16::kSharedStackLow, (data_end->segment_end + 15) & ~15u) : 0x8000;
+    base_orig.data_place = base_ours.data_place = shared_stack ? w16::DataPlace::Stack : w16::DataPlace::Apart;
+    base_orig.interrupts = base_ours.interrupts = true;
+    for (const auto& [name, at] : s.ours)
+        if (name.starts_with("codebreaker_int")) base_ours.interrupt_routines.emplace_back(at.seg, at.off);
+
+    // A recorded call's context for one side: the module's own code its far pointers reach (a callback in the recorded memory) sent to that side's function of
+    // the same name.
+    std::map<std::pair<const w16::RecordedCall*, bool>, std::shared_ptr<const w16::RecordedCall>> sided;
+    const auto side_context = [&](const std::shared_ptr<const w16::RecordedCall>& c, bool original_side) -> std::shared_ptr<const w16::RecordedCall> {
+        if (!c || c->own.empty()) return c;
+        auto& kept = sided[{c.get(), original_side}];
+        if (!kept) {
+            auto copy = std::make_shared<w16::RecordedCall>(*c);
+            const auto& where = original_side ? s.tables.place : s.ours;
+            for (const auto& [n, fn] : s.tables.funcs) {
+                const auto o = s.tables.place.find(n);
+                const auto b = s.ours.find(n);
+                if (o == s.tables.place.end() || b == s.ours.end() || where.find(n) == where.end()) continue;
+                copy->redirect[{o->second.seg, o->second.off}] = w16::Redirect{where.at(n).seg, where.at(n).off, n};
+            }
+            kept = copy;
+        }
+        return kept;
+    };
+
+    const std::set<std::string> wide_set(s.tables.wide.begin(), s.tables.wide.end());
+    for (const std::string& name : names) {
+        const auto fn = s.tables.funcs.find(name);
+        const auto place = s.tables.place.find(name);
+        const auto built = s.ours.find(name);
+        if (place == s.tables.place.end() || built == s.ours.end() || fn == nullptr) {
+            answers.push_back({name, store::Verdict::Inconclusive, "not found on both sides"});
+            continue;
+        }
+        const bool far = fn->far;
+        const bool wide = wide_set.contains(name);
+        const std::uint32_t oseg = place->second.seg, ooff = place->second.off, bseg = built->second.seg, boff = built->second.off;
+        std::string why;
+        // (and inputs aimed at what its own code tests: the constants it compares with)
+        std::uint32_t later = 0x10000;
+        for (const auto& [other, at] : s.tables.place)
+            if (at.seg == oseg && at.off > ooff) later = std::min(later, at.off);
+        const lanes::CodeSpan span{ooff, later};
+        const std::vector<Vector16> aimed = lanes::win16_directed(nef, oseg, span, 12);
+        std::vector<Vector16> seeds = lanes::win16_vectors();
+        seeds.insert(seeds.end(), aimed.begin(), aimed.end());
+        Bytes code;
+        if (oseg >= 1 && oseg <= segments.size() && segments[oseg - 1].file_offset < nef.data().size()) {
+            const formats::ne::Segment& sg = segments[oseg - 1];
+            const ByteView bytes = nef.data().subspan(sg.file_offset, std::min<std::uint64_t>(sg.length, nef.data().size() - sg.file_offset));
+            code.assign(bytes.begin(), bytes.end());
+        }
+        const Bytes code_bytes = code;
+        lanes::JumpTable jumps(std::move(code), oseg);
+        lanes::Win16Target original_target{s.original, oseg, ooff, !far, wide, span};
+        lanes::Win16Target ours_target{s.image, bseg, boff, !far, wide, std::nullopt};
+
+        // The original's side of a run: what it did, and the path its own jumps took (the explorer's seeds).
+        struct Original {
+            GatePrint print;
+            concolic::Trail trail;
+            bool overran = false;       // it wrote over its own return address
+            bool past_tables = false;   // it read its code segment outside the data the C has a copy of
+        };
+        std::map<std::size_t, concolic::Trail> trails;
+        std::shared_ptr<concolic::Exploration<Vector16>> exploration;
+        std::vector<std::pair<Vector16, emulate::Run>> explored_runs;
+
+        // (build --diverge: the two runs of the input judged last, kept to be written out when they differ)
+        const bool diverging = diverge_asked(name);
+        emulate::Run last_orig, last_ours;
+        std::optional<std::tuple<std::string, GatePrint, GatePrint>> last_same;   // (the input it did the most on, of those judged the same)
+        std::uint32_t fill_salt = 0;     // (Setup::fill_salt)
+        bool unmoved = false;            // (our C over the original's data to the byte: its function pointers too)
+        std::string ours_fault;          // the instruction our C's last run faulted on, if it did
+        std::uint32_t fill_locals = 0;   // (Setup::fill_locals of the runs made now)
+        w16::ProbeOptions::Fill fill_with{};   // (Setup::fill_with)
+        const auto filling = [&](const w16::ProbeOptions& base) {
+            w16::ProbeOptions o = base;
+            o.fill_locals = fill_locals;
+            o.fill_salt = fill_salt;
+            o.fill_with = fill_with;
+            return o;
+        };
+        const auto original_run = [&](const Vector16& input, const Bytes& dimg, const emulate::Run* ran) -> Original {
+            Vector16 v = input;
+            v.context = side_context(input.context, true);
+            lanes::Win16Side side;
+            side.data_image = dimg;
+            emulate::Run r;
+            if (ran != nullptr) r = *ran;
+            else r = runner.recorded(s.original, lanes::win16_run_options(fill_locals != 0 ? filling(base_orig) : base_orig, original_target, v, side));
+            if (diverging) last_orig = r;
+            Original out;
+            out.print = gate_print(r, wide, data.size(), places_orig);
+            out.trail = jumps.trail(span, r.path);
+            const auto* trace = std::any_cast<std::shared_ptr<const w16::Trace16>>(&r.raw);
+            if (trace == nullptr || !*trace) return out;
+            const w16::Trace16& t = **trace;
+            out.overran = t.overran;
+            const std::uint32_t segment = t.segment;
+            const auto held = s.code_data.original.lower_bound({segment, 0});
+            if (segment == 0 || segment > t.layout.segment_bases.size() || held == s.code_data.original.end() || held->first.first != segment) return out;
+            const std::uint64_t base = t.layout.segment_bases[segment - 1];
+            for (const auto& read : t.observed.mem_reads) {
+                if (read.addr < base || read.addr >= base + 0x10000 || s.code_data.original.contains({segment, static_cast<std::uint32_t>(read.addr - base)})) continue;
+                // (a jump through its own table reads that beside the code too)
+                const auto at = read.pc - base;
+                const bool jumps_through = read.pc >= base && at + 2 < code_bytes.size() && code_bytes[at] == 0x2E && code_bytes[at + 1] == 0xFF && ((code_bytes[at + 2] >> 3) & 7) >= 4;
+                if (!jumps_through) out.past_tables = true;
+            }
+            return out;
+        };
+        std::optional<GatePrint> by_original_names;   // the last run over the original's data, with the original's names for what it holds
+        const auto ours_run = [&](const Vector16& input, const Bytes& dimg) -> GatePrint {
+            Vector16 v = input;
+            v.context = side_context(input.context, false);
+            lanes::Win16Side side;
+            side.data_image = unmoved ? (!dimg.empty() ? noisy : data) : !dimg.empty() ? noisy_ours : data_ours;   // (dimg: `noisy`, or nothing)
+            const emulate::Run r = runner.recorded(s.image, lanes::win16_run_options(fill_locals != 0 ? filling(base_ours) : base_ours, ours_target, v, side));
+            if (diverging) last_ours = r;
+            const auto trace = std::any_cast<std::shared_ptr<const w16::Trace16>>(&r.raw);
+            ours_fault = trace != nullptr && *trace && (*trace)->fault && (*trace)->fault->insn ? *(*trace)->fault->insn : std::string();
+            by_original_names.reset();
+            if (unmoved) by_original_names = gate_print(r, wide, data.size(), places_orig);
+            return gate_print(r, wide, data.size(), places_ours);
+        };
+
+        // The same input with other bytes in the stack below its arguments and return. (Any two bits beside each other are, over the four salts, each of the four
+        // things they can be: NETDI's 16:0F28 tests bits 5 and 6 of a byte, and over masks that never made them 1 and 0 it seemed not to mind.)
+        const auto over_junk = [stack_from](const Vector16& v, std::uint32_t salt = 0) {
+            Vector16 w = v;
+            const std::uint32_t low = stack_from, high = 0xFFF0 - 2 * static_cast<std::uint32_t>(w.args.size()) - 4;
+            constexpr std::uint8_t kMasks[] = {0x00, 0x6D, 0xB6, 0xDB};
+            Bytes junk(high - low);
+            for (std::uint32_t i = 0; i < junk.size(); ++i) junk[i] = static_cast<std::uint8_t>(0xA5 ^ ((low + i) * 7) ^ kMasks[salt % 4]);
+            if (salt >= 4)   // (every two words a far pointer that can be read through)
+                for (std::uint32_t i = 0; i < junk.size(); ++i) junk[i] = static_cast<std::uint8_t>(w16::kSafeSelector >> 8 * (i % 2));
+            w.mem.push_back({static_cast<std::uint32_t>(w16::kStackBase + low), std::move(junk)});
+            return w;
+        };
+
+        // Both sides once more over an input they differ on, with what a Windows function was handed in the frame filled -- when the original itself does
+        // something else over other bytes in its frame: it reads what Windows would have put there (NETDI's 38:0B22 closes the key SURegOpenKey opened,
+        // whose handle no stand-in writes: 0 in the original's untouched frame, the AX that made room for the local in ours). A word, then two: with the
+        // first at which the original no longer minds its frame, whether the two agree there, over other bytes too; nullopt when it minds at each. Then a far pointer that
+        // can be read through (the list NETDI's 39:0868 has from DIGetClassDevs and walks: at two made-up words the original faults), and a short text.
+        const auto agree_filled = [&](const Vector16& v, const Bytes& dimg, const GatePrint& unfilled) -> std::optional<bool> {
+            const emulate::Run kept_orig = last_orig, kept_ours = last_ours;
+            struct Restore {
+                const std::function<void()> back;
+                ~Restore() { back(); }
+            } restore{[&] { fill_locals = fill_salt = 0, fill_with = {}, last_orig = kept_orig, last_ours = kept_ours; }};
+            // (over a few fillings, each: a yes or no made of one bit is the same over the first by chance -- NETDI's 16:0F28 tests two bits of the flags
+            // SUGetSetSetupFlags writes. A loop that goes on as long as the stand-in answers so is compared as far as both ran)
+            constexpr std::uint32_t kSalts = 4;
+            std::vector<Vector16> frames{v};
+            for (std::uint32_t salt = 0; salt < kSalts; ++salt) frames.push_back(over_junk(v, salt));
+            bool minds_unfilled = false;
+            for (std::size_t k = 1; k < frames.size() && !minds_unfilled; ++k) minds_unfilled = gate_difference(unfilled, original_run(frames[k], dimg, nullptr).print).has_value();
+            if (!minds_unfilled) return std::nullopt;
+            using Fill = w16::ProbeOptions::Fill;
+            for (const auto& [words, kind] : {std::pair{1u, Fill::Numbers}, {2u, Fill::Numbers}, {2u, Fill::FarPointer}, {2u, Fill::Text}}) {
+                fill_locals = words;
+                fill_with = kind;
+                bool minds = false;
+                for (fill_salt = 0; fill_salt < kSalts && !minds; ++fill_salt) {
+                    const GatePrint first = original_run(v, dimg, nullptr).print;
+                    // (one that faults later on faults with its frame filled too: SUWIN's 4:5C02, its last argument a pointer made of 1 and 2)
+                    minds = first.exit != "ret" && first.exit != "truncated" && first.exit != unfilled.exit;
+                    for (std::size_t k = 1; k < frames.size() && !minds; ++k) minds = gate_difference(first, original_run(frames[k], dimg, nullptr).print).has_value();
+                }
+                if (minds) continue;
+                for (fill_salt = 0; fill_salt < kSalts; ++fill_salt) {
+                    const GatePrint first = original_run(v, dimg, nullptr).print;
+                    for (const std::size_t k : {std::size_t{0}, std::size_t{1} + fill_salt})
+                        if (gate_difference(first, ours_run(frames[k], dimg))) return false;
+                }
+                return true;
+            }
+            return std::nullopt;
+        };
+
+        bool original_returned = false;
+        std::optional<std::string> faulting_difference;   // what the first run to fault on both sides left otherwise
+        bool original_keeps = false;   // the original has been seen to give SI, DI and DS back
+        bool looked_up = false;   // the input judged last had the original ask GetProcAddress for a function
+        // One input beside the other: nullopt to go on, else the verdict that ends it.
+        const auto judge_one = [&](const Vector16& v, bool is_seed, std::size_t seed_index) -> std::optional<Isolated16Answer> {
+            Original fa;
+            GatePrint fb;
+            try {
+                // (a call recorded in the running system keeps its data segment as it was then; a noisy input runs over the patterned data)
+                static const Bytes kNone;
+                const Bytes& dimg = v.noisy ? noisy : kNone;
+                const emulate::Run* ran = nullptr;
+                if (v.guided && v.vary == 0)
+                    for (const auto& [made, record] : explored_runs)
+                        if (iso_same_input(made, v)) {
+                            ran = &record;
+                            break;
+                        }
+                fa = original_run(v, dimg, ran);
+                if (is_seed) trails[seed_index] = fa.trail;
+                looked_up = std::any_of(fa.print.calls.begin(), fa.print.calls.end(), [](const std::string& c) { return c.find("KERNEL.@50(") != std::string::npos; });
+                try {
+                    fb = ours_run(v, dimg);
+                } catch (const NotFoundError&) {
+                    throw;
+                } catch (const Error& e) {
+                    // (the emulator falls over on ours alone, on an input the original returns from: its C went where the original does not -- it was
+                    // no verdict, and the C was kept. SUWIN's sub_6_62D8 left nine words on the stack and returned to one of them)
+                    if (fa.print.exit != "ret") throw;
+                    const std::string fell = std::format("ends: original ret, ours could not be run on ({}: {})", e.kind(), e.what());
+                    return Isolated16Answer{name, store::Verdict::Divergent, gate_input_text(v) + ": " + fell};
+                }
+            } catch (const NotFoundError&) {
+                throw;
+            } catch (const Error& e) {   // isolation boundary: the emulator itself fell over; the function goes on to its next input
+                if (why.empty()) why = std::format("the emulator: {}", e.kind());
+                return std::nullopt;
+            }
+            // An input on which the original writes over its own return address -- a text with no end copied into 128 bytes, NETDI's 16:068A -- is no behavior to
+            // match: what lies in the way is the compiler's order of the locals. (Unless it returns on no input at all, and the two differ.)
+            if (fa.overran && fa.print.exit != "ret") {
+                if (const std::optional<std::string> d = gate_difference(fa.print, fb); d && !faulting_difference) faulting_difference = gate_input_text(v) + ": " + *d;
+                return std::nullopt;
+            }
+            // (nor one that takes it past the end of a table beside its code, into the code: SYSDETMG's 4:165A, asked for record 42h of its 20)
+            if (fa.past_tables) {
+                if (const std::optional<std::string> d = gate_difference(fa.print, fb); d || fa.print.exit != fb.exit) {
+                    if (!faulting_difference) faulting_difference = gate_input_text(v) + ": " + d.value_or("it ends " + fb.exit);
+                    return std::nullopt;
+                }
+            }
+            if (fa.print.exit == "fault" && (fb.exit != "fault" || fb.calls.size() > fa.print.calls.size())) {
+                // An input the original faults on (a selector it loads at once, `lds si, p`, that no caller would pass) is no behavior to match: its C, loading
+                // a selector only to use it, went on (to its end, or to a later load of the same: SYSDETMG's 5:D98E loads its argument's pointer once for
+                // nothing). What the original did before it faulted must still be done.
+                const std::vector<std::string>& x = fa.print.calls;
+                const std::vector<std::string>& y = fb.calls;
+                // (ours ran out of steps on the way there: a `rep stosw` over thousands of words is one instruction and its loop in C is many. SYSDETMG's 4:5484)
+                if (fb.exit == "truncated" && y.size() < x.size() && std::equal(y.begin(), y.end(), x.begin())) return std::nullopt;
+                if (!std::equal(x.begin(), x.end(), y.begin(), y.begin() + static_cast<std::ptrdiff_t>(std::min(x.size(), y.size()))) || y.size() < x.size()) {
+                    std::vector<std::string> x2(x.begin(), x.begin() + static_cast<std::ptrdiff_t>(std::min<std::size_t>(2, x.size())));
+                    std::vector<std::string> y2(y.begin(), y.begin() + static_cast<std::ptrdiff_t>(std::min<std::size_t>(2, y.size())));
+                    const std::string calls_differ = std::format("{}: calls: original {}, ours {}", gate_input_text(v), iso_list(x2, 0), iso_list(y2, 0));
+                    if (diverging) diverge_write(s.image, name, gate_input_text(v), calls_differ, last_orig, fa.print, last_ours, fb);
+                    return Isolated16Answer{name, store::Verdict::Divergent, calls_differ};
+                }
+                return std::nullopt;
+            }
+            // (nor one on which our C alone loads a selector no caller would pass: small numbers with no segment among them. NETDI's 36:34B0 loads its string's
+            // segment ahead of the loop it is used in, where the original's loop is not entered. The inputs that hold real segments judge what it does)
+            if (fa.print.exit == "ret" && fb.exit == "fault" && !v.context && !v.guided && v.vary == 0 && loads_segment(ours_fault) &&
+                std::all_of(v.args.begin(), v.args.end(), [](std::int64_t a) { return a > 0 && a < 0x400 && a != w16::kSafeSelector; }) &&
+                fb.calls.size() <= fa.print.calls.size() && std::equal(fb.calls.begin(), fb.calls.end(), fa.print.calls.begin()))
+                return std::nullopt;
+            const bool whole = fa.print.kept && *fa.print.kept == std::array<bool, 3>{true, true, true};
+            if (fa.print.exit == "ret" && whole) original_keeps = true;
+            if (fa.print.exit == "ret") original_returned = true;
+            if (const std::optional<std::string> d = gate_difference(fa.print, fb)) {
+                // (the original gives SI, DI and DS back, but not here: it wrote past its own locals, over where it keeps them, and what is there in the build is
+                // something else -- SETUPX's 18:0472, a '\\' stored at the end of a path whose length was answered as 13Eh, in 104h bytes)
+                if (!whole && original_keeps && fa.print.exit == "ret" && d->starts_with("keeps SI")) return std::nullopt;
+                // (a made-up argument or answer can pick a pointer to one of the module's functions out of the data and work on it as a number, and the build has
+                // that function elsewhere: SETUPX's 2:94D0 reads a table far past its end, its 10:0034 clears bits of memory "allocated" at such a pointer. Over
+                // the original's data to the byte the two do the same, or they differ)
+                if (!moved.empty() && !v.context && fb.exit == "ret") {
+                    const emulate::Run kept = last_ours;
+                    unmoved = true;
+                    try {
+                        const GatePrint same_data = ours_run(v, v.noisy ? noisy : Bytes());
+                        unmoved = false;
+                        if (!gate_difference(fa.print, same_data)) return std::nullopt;
+                        // (a number out of that data is the original's, and means what it means there: SETUPX's 6:591A copies one that is KERNEL.19 by
+                        // the original's list of imports and GDI.91 by the build's)
+                        if (by_original_names && !gate_difference(fa.print, *by_original_names)) return std::nullopt;
+                    } catch (const NotFoundError&) {
+                        throw;
+                    } catch (const Error&) {   // (the emulator fell over on it: the difference stands)
+                        unmoved = false;
+                    }
+                    last_ours = kept;
+                }
+                // (both fault, at the same place among the calls: which stores were made before it is the compiler's order -- SETUPX's 33:1C02 clears a variable
+                // before the load of a segment that ends the run, and the original after. Nothing said, unless no input at all has the original return)
+                if (fa.print.exit == "fault" && fb.exit == "fault" && fa.print.calls == fb.calls && d->starts_with("leaves ")) {
+                    if (!faulting_difference) faulting_difference = gate_input_text(v) + ": " + *d;
+                    return std::nullopt;
+                }
+                // (a varied run in which the original itself does something else over other bytes in its frame says nothing: it reads what a callee, answered
+                // here and not run, would have put there -- SUWIN's 4:2DC6, a record sub_4_4504 fills)
+                if (v.vary != 0) {
+                    const emulate::Run kept = last_orig;
+                    try {
+                        // (five fillings: a pointer in it that leads to nothing by the first can be read through in the last -- SYSDETMG's 2:48AA)
+                        for (std::uint32_t salt = 0; salt < 5; ++salt)
+                            if (gate_difference(fa.print, original_run(over_junk(v, salt), v.noisy ? noisy : Bytes(), nullptr).print)) return std::nullopt;
+                    } catch (const NotFoundError&) {
+                        throw;
+                    } catch (const Error&) {   // (the emulator fell over on it: the difference stands)
+                    }
+                    last_orig = kept;
+                } else if (!v.context && (fa.print.exit == "ret" || fa.print.exit == "truncated" || (fa.print.exit == "fault" && fb.exit == "fault"))) {
+                    try {
+                        if (agree_filled(v, v.noisy ? noisy : Bytes(), fa.print).value_or(false)) return std::nullopt;
+                    } catch (const NotFoundError&) {
+                        throw;
+                    } catch (const Error&) {   // (the emulator fell over on it: the difference stands)
+                    }
+                }
+                if (diverging) diverge_write(s.image, name, gate_input_text(v), *d, last_orig, fa.print, last_ours, fb);
+                return Isolated16Answer{name, store::Verdict::Divergent, gate_input_text(v) + ": " + *d};
+            }
+            if (diverging && (!last_same || fa.print.calls.size() > std::get<1>(*last_same).calls.size())) last_same.emplace(gate_input_text(v), fa.print, fb);
+            // A local it reads and never set: both sides find the same bytes below their frames, so a store the C lost (SUWIN's 2:7DDE: the first word
+            // of a table its loop reads, cut as dead) reads the same nothing on both. Run once more with other bytes there: a function whose original
+            // does the same over them and whose C does not reads what it should have written. (Not for a recorded call, whose stack is the system's;
+            // nor a guided input, whose seed was run so. CB_NO_UNSET=1 leaves it out)
+            if (!v.context && !v.guided && !env::flag("CB_NO_UNSET")) {
+                const Vector16 w = over_junk(v);
+                try {
+                    static const Bytes kNone;
+                    const Bytes& dimg = v.noisy ? noisy : kNone;
+                    const Original fa2 = original_run(w, dimg, nullptr);
+                    if (!gate_difference(fa.print, fa2.print) && fa2.print.exit == fa.print.exit) {
+                        const GatePrint fb2 = ours_run(w, dimg);
+                        // (beside the original over the same bytes: AX as it came in is no result, and what ours leaves there is not either -- SYSDETMG's 4:BFCE,
+                        // void, its C ends `return in_AX` --; nor is AH in one that returns AL, SUWIN's 6:1E12)
+                        std::optional<std::string> d = gate_difference(fa2.print, fb2);
+                        bool minds = d || fb2.exit != fb.exit;
+                        // (a byte compared with one value is that value by chance in one filling of 256: NETDI's NWLINKNDIPROC asks whether the text SETUPX.210 did
+                        // not write begins with '1', in its original too. What was lost is seen over the other fillings, or the original minds one of them)
+                        if (minds) {
+                            int more = 0;
+                            for (std::uint32_t salt = 1; salt < 4 && minds; ++salt) {
+                                const Vector16 other = over_junk(v, salt);
+                                const GatePrint theirs = original_run(other, dimg, nullptr).print;
+                                if (gate_difference(fa.print, theirs) || theirs.exit != fa.print.exit) minds = false;
+                                const GatePrint again = ours_run(other, dimg);
+                                if (gate_difference(theirs, again) || again.exit != fb.exit) ++more;
+                            }
+                            minds = minds && more > 0;
+                        }
+                        if (minds) {
+                            const std::string text = std::format("{}: reads a local it never set (other bytes below its frame change what it does, "
+                                                                 "not the original's): {}", gate_input_text(v), d ? *d : "it ends " + fb2.exit);
+                            if (diverging) diverge_write(s.image, name, gate_input_text(v), text, last_orig, fa2.print, last_ours, fb2);
+                            return Isolated16Answer{name, store::Verdict::Divergent, text};
+                        }
+                    }
+                } catch (const NotFoundError&) {
+                    throw;
+                } catch (const Error&) {   // (the emulator fell over: no more said than without the second run)
+                }
+            }
+            return std::nullopt;
+        };
+
+        // (and an input that has GetProcAddress asked once more with the function found: answered with 0, what is done with it was run by neither side)
+        const auto judge_input = [&](const Vector16& v, bool is_seed, std::size_t seed_index) -> std::optional<Isolated16Answer> {
+            looked_up = false;
+            if (std::optional<Isolated16Answer> verdict = judge_one(v, is_seed, seed_index)) return verdict;
+            if (!looked_up || v.vary != 0 || v.stub_ret.value_or(0) != 0) return std::nullopt;
+            Vector16 found = v;
+            found.guided = true;
+            found.stub_ret = 1;
+            return judge_one(found, false, 0);
+        };
+
+        // A window procedure's life: a run of messages through the same function, the data segment each side leaves carried to its next call (a message
+        // sets what a later one reads -- a window's own structure, a flag, a count). One call at a time, from a data segment as the loader left it, says
+        // nothing of that. CB_SEQ=1 turns it on (off by default until the all-15 and install proofs). Only for a function taking five words (a window
+        // procedure's pwnd, message, wParam, lParam), those being the last five words pushed.
+        const auto judge_sequences = [&]() -> std::optional<Isolated16Answer> {
+            // (CB_SEQ=chain: the module's other functions run for real on both sides, so what a message leaves through a callee -- a window word set by
+            // one function and read by the next message's -- is carried too; else the callees are answered alike, as in the one-call gate)
+            const std::string seq_mode = env::get("CB_SEQ").value_or("");
+            w16::ProbeOptions seq_orig = base_orig, seq_ours = base_ours;
+            const bool real_callees = seq_mode.find("chain") != std::string::npos;
+            if (real_callees) {
+                seq_orig.callees.clear();
+                seq_ours.callees.clear();
+                seq_orig.insn_cap = seq_ours.insn_cap = 200000;
+            }
+            const std::uint32_t pwnd = data_end ? std::min<std::uint32_t>(data_end->image_end + 0x100, 0xF000) : 0x4000;
+            std::vector<std::uint16_t> messages = {0x81, 0x01, 0x83, 0x05, 0x03, 0x18, 0x06, 0x07, 0x14, 0x0F};
+            std::set<std::uint16_t> rest;
+            for (const Vector16& a : aimed)
+                if (!a.args.empty() && std::all_of(a.args.begin(), a.args.end(), [&](std::int64_t w) { return w == a.args[0]; }))
+                    rest.insert(static_cast<std::uint16_t>(a.args[0]));
+            for (const std::uint16_t m : rest)
+                if (std::find(messages.begin(), messages.end(), m) == messages.end() && m != 2 && m != 0x82) messages.push_back(m);
+            messages.push_back(0x02);
+            messages.push_back(0x82);
+            struct Script {
+                std::uint16_t wparam, lparam_hi, lparam_lo;
+                std::int64_t stub;
+                bool noisy_data;
+            };
+            const std::vector<Script> scripts = {{0, 0, 0, 0, false}, {1, 4, 3, 0, true}, {0, 0, 0, 1, false}};
+            for (std::size_t k = 0; k < scripts.size(); ++k) {
+                const Script& sc = scripts[k];
+                const Bytes& dimg = sc.noisy_data ? noisy : data;
+                std::map<std::int64_t, std::uint8_t> carry_o, carry_u;
+                std::vector<std::string> sent;
+                for (int round = 0; round < 2; ++round) {
+                    for (const std::uint16_t msg : messages) {
+                        Vector16 step;
+                        step.args = {0, 0, 0, static_cast<std::int64_t>(pwnd), msg, sc.wparam, sc.lparam_hi, sc.lparam_lo};
+                        step.stub_ret = sc.stub;
+                        if (sent.empty()) step.mem.push_back({w16::DataOffset{pwnd}, Bytes(0x60, 0)});   // (a fresh window's structure)
+                        const auto one = [&](bool original_side, std::map<std::int64_t, std::uint8_t>& carry, GatePrint& print) {
+                            Vector16 v = step;
+                            for (auto it = carry.begin(); it != carry.end();) {
+                                std::int64_t next = it->first;
+                                const std::int64_t first = next;
+                                Bytes run;
+                                while (it != carry.end() && it->first == next) {
+                                    run.push_back(it->second);
+                                    ++next;
+                                    ++it;
+                                }
+                                v.mem.push_back({w16::DataOffset{static_cast<std::uint32_t>(first)}, std::move(run)});
+                            }
+                            lanes::Win16Side side;
+                            side.data_image = original_side ? dimg : sc.noisy_data ? noisy_ours : data_ours;
+                            const emulate::Run r = runner.recorded(original_side ? s.original : s.image,
+                                                                   lanes::win16_run_options(original_side ? seq_orig : seq_ours,original_side ? original_target : ours_target, v, side));
+                            print = gate_print(r, wide, data.size(), original_side ? places_orig : places_ours);
+                            // (through real callees the result may be what a callee left in AX and defines no result -- USER's sub_35_187A returns whatever
+                            // sub_35_085C leaves, the near pointer sub_2_0B27 gave it, in the original and 0 in the build: no behaviour to match. The calls and
+                            // the data segment are still compared)
+                            if (real_callees) print.result_kind = GatePrint::ResultKind::NoResult;
+                            const auto trace = std::any_cast<std::shared_ptr<const w16::Trace16>>(&r.raw);
+                            if (trace == nullptr || !*trace || !(*trace)->layout.data_base) return;
+                            const std::uint64_t ds = *(*trace)->layout.data_base;
+                            for (const emulate::MemoryWrite& w : r.writes) {
+                                if (w.address < ds || w.address >= ds + 0x10000) continue;
+                                for (std::uint32_t i = 0; i < std::min<std::uint32_t>(w.size, 4); ++i)
+                                    carry[static_cast<std::int64_t>(w.address - ds) + i] = static_cast<std::uint8_t>(w.value >> (8 * i));
+                            }
+                        };
+                        GatePrint po, pu;
+                        try {
+                            one(true, carry_o, po);
+                            one(false, carry_u, pu);
+                        } catch (const NotFoundError&) {
+                            throw;
+                        } catch (const Error&) {
+                            return std::nullopt;
+                        }
+                        std::vector<std::string> lately(sent.end() - static_cast<std::ptrdiff_t>(std::min<std::size_t>(3, sent.size())), sent.end());
+                        const std::string where = std::format("sequence {} step {} (message {:x} after {})", k + 1, sent.size() + 1, msg, lately.empty() ? std::string("none") : text::join(lately, " "));
+                        if (seq_mode.find("trace") != std::string::npos &&(po.exit != "ret" || pu.exit != "ret" || sent.size() == 5))
+                            std::fprintf(stderr, "seq %s: %s original %s ours %s\n", name.c_str(), where.c_str(), po.exit.c_str(), pu.exit.c_str());
+                        if (po.exit != "ret" || pu.exit != "ret") {
+                            if (po.exit != pu.exit && po.exit != "fault") return Isolated16Answer{name, store::Verdict::Divergent, where + std::format(": ends: original {}, ours {}", po.exit, pu.exit)};
+                            return std::nullopt;   // (a step that did not return leaves no state to go on from)
+                        }
+                        if (const std::optional<std::string> d = gate_difference(po, pu)) return Isolated16Answer{name, store::Verdict::Divergent, where + ": " + *d};
+                        // (what each left in the data segment, in all: a byte written the value it held shows nothing in a step, and one that differs shows here)
+                        std::vector<std::string> differ;
+                        for (std::int64_t o = 0; o < static_cast<std::int64_t>(data.size()) && differ.size() < 4; ++o) {
+                            const auto a = carry_o.find(o);
+                            const auto b = carry_u.find(o);
+                            const std::optional<std::uint8_t> x = a != carry_o.end() ? std::optional<std::uint8_t>(a->second) : std::nullopt;
+                            const std::optional<std::uint8_t> y = b != carry_u.end() ? std::optional<std::uint8_t>(b->second) : std::nullopt;
+                            if (x != y) differ.push_back(std::format("{:04x}={} vs {}", o, x ? std::to_string(*x) : "unwritten", y ? std::to_string(*y) : "unwritten"));
+                        }
+                        if (!differ.empty()) return Isolated16Answer{name, store::Verdict::Divergent, where + ": data segment (original vs ours): " + text::join(differ, ", ")};
+                        sent.push_back(std::format("{:x}", msg));
+                    }
+                }
+            }
+            return std::nullopt;
+        };
+
+        std::optional<Isolated16Answer> verdict;
+        if (s.given) {
+            for (const Vector16& v : *s.given)
+                if ((verdict = judge_input(v, false, 0))) break;
+        } else {
+            for (std::size_t i = 0; i < seeds.size() && !verdict; ++i) verdict = judge_input(seeds[i], true, i);
+            for (std::size_t i = 0; i < noisy_runs.size() && !verdict; ++i) verdict = judge_input(noisy_runs[i], false, 0);
+            for (std::size_t i = 0; i < varied_runs.size() && !verdict; ++i) verdict = judge_input(varied_runs[i], false, 0);
+            // (and the guided ones the judge runs: a branch no fixed or aimed input takes -- a global tested before anything is done, a Windows call's result --
+            // hid the path behind it. Looked for only once the others all agree: a function found to differ needs no more)
+            if (!verdict && lane_common::guided_on()) {
+                try {
+                    lanes::Win16Explored got = lanes::win16_explore(runner, s.spec.lifters, base_orig, original_target, seeds, trails);
+                    exploration = got.exploration;
+                    explored_runs = std::move(got.made);
+                    for (Vector16& g : got.inputs) {
+                        g.guided = true;
+                        if (!verdict) verdict = judge_input(g, false, 0);
+                    }
+                } catch (const NotFoundError&) {
+                    throw;
+                } catch (const Error& e) {   // isolation boundary: the explorer fell over; what the fixed inputs said stands, with the reason
+                    if (why.empty()) why = std::format("the emulator: {}", e.kind());
+                }
+            }
+        }
+        if (!verdict && !s.given && fn->removes == 10 && !data.empty() && env::get("CB_SEQ").has_value()) verdict = judge_sequences();
+        if (!verdict && faulting_difference && !original_returned) verdict = Isolated16Answer{name, store::Verdict::Divergent, *faulting_difference};
+        if (verdict) {
+            answers.push_back(*verdict);
+            continue;
+        }
+        // (a function asked for by name that passes shows what it was judged on: a pass can mean the calls that matter were never made)
+        if (last_same) diverge_write(s.image, name, std::get<0>(*last_same), "the same on every input; this is the one it made the most calls on", {}, std::get<1>(*last_same), {}, std::get<2>(*last_same));
+        // (and, when it passes, how much of the original that was: the paths of its own jumps the runs took -- all there are, when the explorer found no more)
+        std::string seen;
+        if (exploration && !s.given) seen = std::format("paths {}{}", exploration->paths, exploration->complete ? " (all)" : "");
+        answers.push_back({name, why.empty() ? store::Verdict::Equivalent : store::Verdict::Inconclusive, why.empty() ? seen : why});
+    }
+    return answers;
+}
+
+}  // namespace
+
+std::vector<Isolated16Answer> Isolated16::check(const stdfs::path& original, const stdfs::path& folder, const std::vector<std::string>& names,
+                                                const Isolated16Options& options) const {
+    IsolatedTables tables;
+    if (options.tables) {
+        tables = *options.tables;
+    } else {
+        if (!spec_.tables) throw UsageError("the 16-bit gate is not given the tables of the module");
+        tables = spec_.tables(original);
+    }
+    const std::map<std::string, core16::SegOff> ours = built_places(folder);
+    stdfs::path image;
+    if (options.image) {
+        image = *options.image;
+    } else {
+        const std::string want = text::lower(fs::to_text(original.filename()));
+        std::error_code ec;
+        for (const auto& entry : stdfs::directory_iterator(folder, ec))
+            if (text::lower(fs::to_text(entry.path().filename())) == want) image = entry.path();
+        if (image.empty()) throw NotFoundError(folder / original.filename(), 0);
+    }
+    const CodeDataPlaces code_data = code_data_places(folder, ours);
+    const IsoShare share{spec_, original, image, tables, ours, code_data, options.inputs, options.chain};
+    const int workers = std::max(1, options.workers > 0 ? options.workers : jobs::default_jobs());
+    std::map<std::string, Isolated16Answer> by_name;
+    if (workers > 1 && names.size() > static_cast<std::size_t>(2 * workers) && !options.inputs && !options.chain) {
+        // (shares of a few functions each, `workers` running at once, the next started as one ends: one function can take a minute and another a second, and
+        // equal shares made at the start had the others idle while the slowest went on -- USER, 646 functions)
+        const std::size_t count = std::min<std::size_t>(names.size(), static_cast<std::size_t>(workers) * 4);
+        std::vector<std::vector<std::string>> shares(count);
+        for (std::size_t k = 0; k < names.size(); ++k) shares[k % count].push_back(names[k]);
+        const auto done = jobs::threads(shares, [&](const std::vector<std::string>& part) { return iso_run_share(share, part); }, workers);
+        for (const std::vector<Isolated16Answer>& part : done)
+            for (const Isolated16Answer& a : part) by_name[a.name] = a;
+    } else {
+        for (const Isolated16Answer& a : iso_run_share(share, names)) by_name[a.name] = a;
+    }
+    std::vector<Isolated16Answer> out;
+    for (const std::string& n : names) out.push_back(by_name.at(n));
+    return out;
+}
+
+}  // namespace cb::verify::gate16

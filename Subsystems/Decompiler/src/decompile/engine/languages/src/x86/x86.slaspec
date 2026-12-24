@@ -1,0 +1,41 @@
+@include "ia.sinc"
+@include "lockable.sinc"
+with : lockprefx=0 {
+@include "avx.sinc"
+@include "avx_manual.sinc"
+@include "avx2.sinc"
+@include "avx2_manual.sinc"
+@include "avx512.sinc"
+@include "avx512_manual.sinc"
+@include "gfni.sinc"
+@include "adx.sinc"
+@include "clwb.sinc"
+@include "pclmulqdq.sinc"
+@include "mpx.sinc"
+@include "lzcnt.sinc"
+@include "bmi1.sinc"
+@include "bmi2.sinc"
+@include "fma.sinc"
+@include "sha.sinc"
+@include "smx.sinc"
+@include "cet.sinc"
+@include "rdrand.sinc"
+@include "rao.sinc"
+@include "newer.sinc"
+@ifdef IA64
+@include "sgx.sinc"
+@endif
+@include "avx10.sinc"
+}
+
+# CodeBreaker (L14): changed in many places against Zydis; docs/design/decompiler-fork.md says what and why
+
+# CodeBreaker (L16): the 0F opcodes, once as they are and once for REX2 (APX)
+@define MAP1 "vexMode=0"
+@define ESC0F "& byte=0x0F;"
+@include "map1.sinc"
+@ifdef IA64
+@define MAP1 "vexMode=3"
+@define ESC0F "&"
+@include "map1.sinc"
+@endif

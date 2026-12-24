@@ -1,0 +1,20 @@
+{
+  "name": "DotNet",
+  "kind": "lib",
+  "layer": "subsystem",
+  "prefix": "",
+  "description": "The .NET metadata reader and the decompiler ported from ILSpy.",
+  "dependencies": [
+    "Formats.Windows.dll",
+    "Formats.lib",
+    "Java.lib",
+    "Language.CSharp.lib",
+    "Language.Java.lib",
+    "Language.L2.lib",
+    "Runtime.lib"
+  ],
+  "exports": [],
+  "linked": {
+    "target": "cb_dotnet"
+  }
+}

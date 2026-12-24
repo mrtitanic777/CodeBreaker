@@ -1,0 +1,54 @@
+#
+# Instructions based on Intel Control-flow Enforcement Technology Preview
+#
+# Note: Shadow Stack semantics is not currently implemented correctly in these instructions
+#       nor in the instructions affected by CET
+#
+
+
+define pcodeop ShadowStackPush8B;
+define pcodeop ShadowStackPush4B;
+
+define pcodeop ShadowStackLoad8B;
+define pcodeop ShadowStackLoad4B;
+
+@ifdef IA64
+@endif
+
+@ifdef IA64
+@endif
+
+   
+
+
+define pcodeop writeToShadowStack;
+define pcodeop writeToUserShadowStack;
+
+
+:WRSSD m32,Reg32 is vexMode=0 & mandover=0 & byte=0x0f; byte=0x38; byte=0xf6; m32 & Reg32 ... { 
+    writeToShadowStack(m32, Reg32);
+}
+@ifdef IA64
+:WRSSQ m64,Reg64 is $(LONGMODE_ON) & vexMode=0 & mandover=0 & $(REX_W) & byte=0x0f; byte=0x38; byte=0xf6; m64 & Reg64 ...  {
+    writeToShadowStack(m64, Reg64);
+}
+@endif
+
+:WRUSSD m32,Reg32 is vexMode=0 & $(PRE_66) & byte=0x0f; byte=0x38; byte=0xf5; m32 & Reg32 ... { 
+    writeToUserShadowStack(m32, Reg32);
+}
+@ifdef IA64
+:WRUSSQ m64,Reg64 is $(LONGMODE_ON) & vexMode=0 & $(PRE_66) & $(REX_W) & byte=0x0f; byte=0x38; byte=0xf5; m64 & Reg64 ...  {
+    writeToUserShadowStack(m64, Reg64);
+}
+@endif
+
+define pcodeop markShadowStackBusy;
+define pcodeop clearShadowStackBusy;
+
+
+
+@ifdef IA64
+@endif
+
+# CodeBreaker (L14): changed in many places against Zydis; docs/design/decompiler-fork.md says what and why

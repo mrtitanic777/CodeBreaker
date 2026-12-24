@@ -1,0 +1,16 @@
+{
+  "name": "Decompiler.PowerPC",
+  "kind": "lib",
+  "layer": "subsystem",
+  "prefix": "",
+  "description": "PowerPC with the Xbox 360's VMX128, and the Xbox 360's GPU programs (Xenos shaders, effects) as HLSL.",
+  "dependencies": [
+    "Formats.Xbox.dll",
+    "Runtime.lib",
+    "Toolchain.lib"
+  ],
+  "exports": [],
+  "linked": {
+    "target": "cb_decompile"
+  }
+}

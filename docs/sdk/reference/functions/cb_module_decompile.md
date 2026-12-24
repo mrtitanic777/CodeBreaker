@@ -25,5 +25,5 @@ cb_status cb_module_decompile(cb_binary* binary, const cb_decompile_options* opt
 
 **Samples.** [samples/HelloDecompile/main.cpp](../../../../samples/HelloDecompile/main.cpp)
 
-**Tests.** [src/sdk/sdk_test.cpp](../../../../src/sdk/sdk_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 

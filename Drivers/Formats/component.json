@@ -1,0 +1,14 @@
+{
+  "name": "Formats",
+  "kind": "lib",
+  "layer": "driver",
+  "prefix": "",
+  "description": "Every binary, archive, image and console format CodeBreaker reads and writes (to be split into one driver per format).",
+  "dependencies": [
+    "Runtime.lib"
+  ],
+  "exports": [],
+  "linked": {
+    "target": "cb_formats"
+  }
+}

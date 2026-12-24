@@ -1,0 +1,15 @@
+{
+  "name": "Core.Jobs",
+  "kind": "lib",
+  "layer": "core",
+  "prefix": "",
+  "description": "The worker pool: jobs, their workers and their shares.",
+  "dependencies": [
+    "Core.Knowledge.lib",
+    "Runtime.lib"
+  ],
+  "exports": [],
+  "linked": {
+    "target": "cb_jobs"
+  }
+}

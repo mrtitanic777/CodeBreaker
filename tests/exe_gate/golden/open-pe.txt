@@ -1,0 +1,29 @@
+exit: 0
+--- stdout
+PE x86, 32-bit, module LZ32.dll
+Entry point 0xBFEA1000
+
+Sections (6)
+  0xBFEA1000  memory 1130, file 1536 at 0x400  code  .text
+  0xBFEA2000  memory 138, file 512 at 0xA00  data, writable  .data
+  0xBFEA3000  memory 382, file 512 at 0xC00  data  .idata
+  0xBFEA4000  memory 289, file 512 at 0xE00  data  .edata
+  0xBFEA5000  memory 916, file 1024 at 0x1000  data  .rsrc
+  0xBFEA6000  memory 138, file 512 at 0x1400  data  .reloc
+
+Functions (13)
+  0xBFEA1000  entry  
+  0xBFEA1123  export @7  LZStart
+  0xBFEA115B  export @9  LZDone
+  0xBFEA1198  export @12  GetExpandedNameW
+  0xBFEA11A1  export @11  LZOpenFileW
+  0xBFEA11AA  export @1  LZCopy
+  0xBFEA11DD  export @6  LZClose
+  0xBFEA1201  export @3  LZInit
+  0xBFEA1238  export @2  LZOpenFileA
+  0xBFEA12D8  export @10  GetExpandedNameA
+  0xBFEA1330  export @8  CopyLZFile
+  0xBFEA1363  export @5  LZRead
+  0xBFEA13D4  export @4  LZSeek
+--- files
+--- stderr (not compared)

@@ -1,0 +1,24 @@
+{
+  "name": "Xna",
+  "kind": "lib",
+  "layer": "subsystem",
+  "prefix": "",
+  "description": "XNA games: content, effects and their ports.",
+  "dependencies": [
+    "Core.Base.lib",
+    "Decompiler.PowerPC.lib",
+    "DotNet.lib",
+    "Formats.Archives.dll",
+    "Formats.Media.dll",
+    "Formats.Platforms.lib",
+    "Formats.Windows.dll",
+    "Formats.Xbox.dll",
+    "Formats.lib",
+    "Java.lib",
+    "Runtime.lib"
+  ],
+  "exports": [],
+  "linked": {
+    "target": "cb_xna"
+  }
+}

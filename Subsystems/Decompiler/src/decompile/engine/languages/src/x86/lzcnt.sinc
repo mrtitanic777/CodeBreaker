@@ -1,0 +1,17 @@
+macro lzcntflags(input, output) {
+ ZF = (output == 0);
+ CF = (input == 0);
+ # OF, SF, PF, AF are undefined
+}
+
+####
+#### LZCNT instructions
+####
+
+
+
+
+@ifdef IA64
+@endif
+
+# CodeBreaker (L14): changed in many places against Zydis; docs/design/decompiler-fork.md says what and why

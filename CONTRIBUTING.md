@@ -7,14 +7,12 @@ change what the judge decides unless that is the point of the change.
 ## Before you start
 
 - Everyone taking part is expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
-- Bugs and ideas go in the issue tracker; the bug and feature templates ask for what helps (the file, the command,
-  what you expected).
-
+- Bugs and ideas go in the issue tracker. Say what helps: the file, the command, and what you expected.
 - Read the [README](README.md) for what CodeBreaker does and how it is laid out, and
   the [roadmap](docs/development/roadmap.md) for where it is going. If you plan something large, open an issue first so it
   can fit the roadmap.
 - New platforms: [Adding a platform](docs/development/adding-a-platform.md) is the lane interface, with worked examples and a checklist; a lane is one registration object
-  (`register_lane({...})` in its own `engine/machine_<name>.cpp`) and one line in `engine/lane_list.cpp`.
+  (`register_lane({...})` in its own `Subsystems/Engine/src/machine_<name>.cpp`) and one line in `Subsystems/Engine/src/lane_list.cpp`.
 - C++ style: the [C++ guide](docs/development/cpp-guide.md). Every other document is in the [documentation index](docs/README.md).
 
 ## Setting up
@@ -23,13 +21,12 @@ You need Windows 10 or 11 (x64), Git, CMake and Ninja, and a C++20 compiler: MSV
 Clang (`clang-cl`) or GCC (MinGW-w64). The Java lane needs JDK 21.
 The program does not need Python. The Python files that remain are test inputs, one-time generators and the SDK's Python sample.
 
-```bash
-tools\build_native.cmd
+```powershell
+.\Build.cmd msvc Release
 ```
 
-```bash
-tools\build_codebreaker_exe.cmd
-```
+This builds everything into `build\msvc`, checks [the rules](RULES.md) and runs the components' tests. The program is
+`build\msvc\Migrated\bin\Release\codebreaker.exe`. To build one target, name it: `.\Build.cmd msvc Release cb_tests`.
 
 Copy `settings.example.json` to `settings.json` and point it at your tools; `codebreaker settings` shows what was
 found. Copyrighted inputs (original binaries, period compilers) are never in the repository: see
@@ -41,12 +38,12 @@ CodeBreaker's changes to OpenWatcom are on the `codebreaker` branch of
 
 ## Making a change
 
-- **C++ only, idiomatic and typed.** CodeBreaker is C++20 in `src`, with no Python in the program (the window is Win32 with Direct2D, in `src/app/window_*`).
-  New code uses the portable layer in `src/core` (`cb::fs`, `cb::process`, `cb::dynlib`,
+- **C++ only, idiomatic and typed.** CodeBreaker is C++20, with no Python in the program (the window is Win32 with Direct2D, or GDI+ on older Windows, in `Shells/CodeBreaker.App/src/app/window_*`).
+  New code uses the portable layer in `Kernel/Runtime` (`cb::fs`, `cb::process`, `cb::dynlib`,
   ...), not the Windows API directly, so it can build on Linux too.
-- **Every compiler.** Code must compile with MSVC (warnings are errors), clang-cl and GCC. CI builds all three on Windows, and GCC on Linux.
-- **Tests beside the code.** A change comes with `*_test.cpp` tests next to the code it changes; inputs go in a
-  `testdata/` folder beside them. Tests that need a file that is not in the repository skip themselves without it.
+- **Every compiler.** Code must compile with MSVC (warnings are errors), clang-cl and GCC. `.\Build.cmd all Release` builds all three.
+- **Tests with the component.** A change comes with `*_test.cpp` tests in its component's `tests/` folder; inputs go in
+  `tests/testdata/`. Tests that need a file that is not in the repository skip themselves without it.
 - **Comments say what the code does and why,** not its history.
 - **Behaviour is proven, not assumed.** A change to the decompiler, the builder or the judge must leave verdicts the
   same unless changing them is the point; say which and show it (the same `measure` output before and after, or the
@@ -55,16 +52,16 @@ CodeBreaker's changes to OpenWatcom are on the `codebreaker` branch of
 
 ## Before you open a pull request
 
-```bash
-tools\gate.cmd
+```powershell
+.\Build.cmd msvc Release
 ```
 
-The gate builds everything and runs what your change can affect since the last passing gate: the unit tests of the areas that
-depend on the changed files and the command cases whose code reaches them (`tests/exe_gate`, each against its reviewed golden
-output), then the interface's screenshots. `tools\gate.cmd --full` runs every test and case (at a milestone, or when in doubt).
-It must pass; the failures listed in `tests/exe_gate/known_failures.txt` do not count, and a run that
-passes becomes the next one's base. If your change rightly changes a command's output,
-re-record that case's golden with `tools\gate.cmd --update --filter <case>` and review the diff before committing it.
+```powershell
+python Migration\Measure.py test --shards 8
+```
+
+Read every failure. A test that failed before your change does not count against it, but say so. Commit `INDEX.md` and
+`index.json` when the build rewrites them.
 Changes to the Windows 95 modules also need `codebreaker regress all15 --runs 2` (and `setup` / `install` where they
 are touched).
 

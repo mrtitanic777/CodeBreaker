@@ -25,22 +25,22 @@ A recompiler translates a whole program ahead of time, so a PC can run it as nat
 
 | Piece | Where | What it does |
 |---|---|---|
-| CodeBreaker's analysis | `src/recompile/discover`, `function_list`, `switches`, `config` | Finds every function, the save and restore runs, `setjmp` and `longjmp`, and the switch tables |
-| The p-code translator | `src/recompile/pcode_emit`, `pcode_emit_vmx`, `emit`, `driver`, `standalone` | Writes C++ from the instructions' p-code. The only translator: `recompile`, `recompile-project` and `xenon-recompile` all use it |
-| A title's configuration | `src/recompile/title_config` | Reads a configuration in XenonRecomp's TOML form for `xenon-recompile` |
-| The instruction tests | `src/recompile/ppc_tests` | Xenia's PowerPC instruction tests and ours, run through the one translator |
-| Xenia's export tables | `src/recompile/import_tables` | `xam_table.inc` and `xboxkrnl_table.inc`, read by `recompile/import_names`, with Xenia's licence beside them |
-| The runtime | `src/xbox360/runtime` | Runs the result. In the repository and the download ([Runtime](runtime.md)). The setting `xbox360_runtime` can name another |
+| CodeBreaker's analysis | `Subsystems/Recompile/src/discover`, `function_list`, `switches`, `config` | Finds every function, the save and restore runs, `setjmp` and `longjmp`, and the switch tables |
+| The p-code translator | `Subsystems/Recompile/src/pcode_emit`, `pcode_emit_vmx`, `emit`, `driver`, `standalone` | Writes C++ from the instructions' p-code. The only translator: `recompile`, `recompile-project` and `xenon-recompile` all use it |
+| A title's configuration | `Subsystems/Recompile/src/title_config` | Reads a configuration in XenonRecomp's TOML form for `xenon-recompile` |
+| The instruction tests | `Subsystems/Recompile/src/ppc_tests` | Xenia's PowerPC instruction tests and ours, run through the one translator |
+| Xenia's export tables | `Subsystems/Recompile/include/recompile/import_tables` | `xam_table.inc` and `xboxkrnl_table.inc`, read by `recompile/import_names`, with Xenia's licence beside them |
+| The runtime | `Subsystems/Xbox360/src/xbox360/runtime` | Runs the result. In the repository and the download ([Runtime](runtime.md)). The setting `xbox360_runtime` can name another |
 
 XenonRecomp (hedge-dev's, under the MIT licence), XenonAnalyse and binutils' PowerPC decoder were retired on 2026-12-06, and
 `src/recompile/xenonrecomp` was deleted with its `CHANGES.md`. What stays of it moved:
 
-- the runtime's `ppc_context.h` to `src/xbox360/runtime/ppc_shared`, with the MIT licence beside it as `LICENSE-XenonRecomp.md`.
+- the runtime's `ppc_context.h` to `Subsystems/Xbox360/src/xbox360/runtime/ppc_shared`, with the MIT licence beside it as `LICENSE-XenonRecomp.md`.
   The licence also covers the code ported from XenonRecomp: `pcode_emit_vmx.cpp`, `emit.*` and `function_list.*` (see
   [Where the code comes from](README.md#where-the-code-comes-from));
-- SIMDe to `src/third_party/simde`;
-- Xenia's export tables to `src/recompile/import_tables`;
-- the PowerPC instruction tests, Xenia's and ours, to `src/recompile/ppc_tests`.
+- SIMDe to `ThirdParty/Bundled/simde`;
+- Xenia's export tables to `Subsystems/Recompile/include/recompile/import_tables`;
+- the PowerPC instruction tests, Xenia's and ours, to `Subsystems/Recompile/src/ppc_tests`.
 
 The shared core already holds the Xbox 360's CPU as a description. `ppc_64_xenon_be.slaspec` is the Power ISA with AltiVec and
 VMX128. The decompiler lifts from it, `sleigh_reader` reads instructions from it, and the one p-code emulator runs it.

@@ -21,5 +21,5 @@ cb_status cb_cpu_set_pc(cb_cpu* cpu, uint64_t pc);
 
 **Samples.** [samples/Emulate/main.c](../../../../samples/Emulate/main.c)
 
-**Tests.** [src/sdk/sdk_engines_test.cpp](../../../../src/sdk/sdk_engines_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 

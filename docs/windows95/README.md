@@ -11,10 +11,10 @@ what stays assembly, and what is left to do. Related pages: [lessons from the 16
 
 | Question | Answer | When |
 |---|---|---|
-| What boots? | 22 rebuilt modules take Windows 95 from Setup to the desktop (`regress install`) | PASS on 2026-11-30, one run. Not rerun since the 16-bit gate changes of 2026-12-05 to 12-07 |
+| What boots? | 22 rebuilt modules take Windows 95 from Setup to the desktop (`regress install`) | PASS on 2026-12-21, one run, with SUWIN from C |
 | How much is C? | 808 of 8,727 functions (9%) of those 22 are built from C | Records of 2026-11-23 (the build of 2026-11-30 has 812 C functions in the 15) |
 | How much is assembly? | 4,433 (51%) are called hand-written (a heuristic); 3,486 (40%) are compiled code shipped as instructions | Records of 2026-11-23 |
-| What has no C at all? | Four of Setup's seven programs: SUWIN, SETUPX, SYSDETMG, NETDI (SETUP.EXE, W95INF16 and SUEXPAND have 36 functions as C since 2026-12-16) | Records of 2026-11-23; `regress install` of 2026-12-16 |
+| What has no C at all? | Three of Setup's seven programs: SETUPX, SYSDETMG and NETDI (SETUP.EXE, W95INF16 and SUEXPAND have 36 functions as C since 2026-12-16, and SUWIN 468 of its 473 since 2026-12-21) | Records of 2026-11-23; `regress install` of 2026-12-16 and 2026-12-21 |
 | What about the rest? | About 1,150 more modules are in the tree as older decompiler output; none is rebuilt or run | Audit of 2026-11-27 |
 | Are the drivers done? | 222 drivers re-assemble byte for byte; 13 have booted rebuilt | Results of 2026-10-28 |
 
@@ -42,13 +42,12 @@ Each run uses a fresh CD and a fresh copy of the prepared disk.
 |---|---|---|---|
 | `regress all15` | the 15 modules of Setup's MINI.CAB | Setup's License Agreement page is on the screen | PASS on 2026-11-29 (5 min 2 s, one run, from the author's notes; no log in this checkout). The `regress setup` of 2026-11-30 also booted the 15 to the License page (57 s) |
 | `regress setup` | the 15, plus Setup's seven 16-bit programs | the same | PASS on 2026-12-16 (one run all assembly, 35 min 39 s with the decompile cache cold; one run with SETUP.EXE, W95INF16 and SUEXPAND from C, 10 min 38 s with it warm) |
-| `regress install` | all 22: Setup's wizard, the copy, FIX95CPU's disk, the restart, Windows finishing its setup | the desktop is on the screen | PASS on 2026-12-16, two runs (10 min 26 s and 10 min 57 s of machine time) with SETUP.EXE, W95INF16 and SUEXPAND from C |
+| `regress install` | all 22: Setup's wizard, the copy, FIX95CPU's disk, the restart, Windows finishing its setup | the desktop is on the screen | PASS on 2026-12-21, one run (10 min 21 s) with 468 of SUWIN's functions from C; on 2026-12-16, two runs (10 min 26 s and 10 min 57 s of machine time) with SETUP.EXE, W95INF16 and SUEXPAND from C |
 | `vxd boot` | 12 drivers and `VMM32.VXD` | the desktop | PASS on 2026-10-28 ([drivers](vxd.md)); not repeated since |
 
 - **Released 1.0.0 (2026-11-14):** gated with two runs of each: all15 2 of 2, setup 2 of 2, install 2 of 2.
 - **The regression's rule is two runs.** Later work used one run per change to save machine time.
 - **The 2026-11-30 runs** (Setup and install) were release checks, made between 12:11 AM and 12:51 AM, before that day's release commit.
-- **Not rerun since the 16-bit gate changes of 2026-12-05 to 12-07** (27dec56be, ca6ead34f and others). No `regress` result after 2026-11-30 is recorded.
 
 The screenshots below are from 2026-11-14.
 

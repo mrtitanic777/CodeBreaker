@@ -1,0 +1,16 @@
+define pcodeop rdrand;
+define pcodeop rdrandIsValid;
+
+macro rdflags(){
+	OF = 0; SF = 0; ZF = 0; AF = 0; PF = 0;
+}
+
+@ifdef IA64
+@endif
+
+define pcodeop rdseed;
+define pcodeop rdseedIsValid;
+@ifdef IA64
+@endif
+
+# CodeBreaker (L14): changed in many places against Zydis; docs/design/decompiler-fork.md says what and why

@@ -16,5 +16,5 @@ const char* cb_version_string(void);
 
 **Samples.** [samples/framework/framework.c](../../../../samples/framework/framework.c)
 
-**Tests.** [src/sdk/sdk_test.cpp](../../../../src/sdk/sdk_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 

@@ -1,6 +1,6 @@
 # The CodeBreaker SDK reference
 
-Made from the comments of `include/cb` by `tools\sdk\reference.cmd` (src/sdk/reference.cpp); do not edit these pages, edit the headers. The guide and the rules are in [docs/sdk/README.md](../README.md); the samples are in [samples/](../../../samples/).
+Made from the comments of `include/cb` by `Tools\Scripts\src\sdk\reference.cmd` (Sdk/CodeBreaker.Sdk/src/reference.cpp); do not edit these pages, edit the headers. The guide and the rules are in [docs/sdk/README.md](../README.md); the samples are in [samples/](../../../samples/).
 
 ## Headers
 
@@ -50,7 +50,7 @@ Made from the comments of `include/cb` by `tools\sdk\reference.cmd` (src/sdk/ref
 | [cb_binary_function_find](functions/cb_binary_function_find.md) | function | binary.h | 0.1 | The function with this name (an export's name, "entry"), compared exactly. |
 | [cb_binary_image_base](functions/cb_binary_image_base.md) | function | binary.h | 0.1 | Where the executable asks to be loaded (a PE's image base); 0 for a format without one. |
 | [cb_binary_imports](functions/cb_binary_imports.md) | function | binary.h | 0.1 | Every function the binary imports, module by module, in the order the file lists them. |
-| [cb_binary_kind](functions/cb_binary_kind.md) | function | binary.h | 0.1 | The lane that reads the file ("pe", "ne", "le", "dos"), or the family of a file that is not an executable. |
+| [cb_binary_kind](functions/cb_binary_kind.md) | function | binary.h | 0.1 | The lane that reads the file ("pe", "ne", "le", "dos"), or the family of a file that is not an executable; |
 | [cb_binary_open](functions/cb_binary_open.md) | function | binary.h | 0.1 | Open a file and read what it is. |
 | [cb_binary_open_memory](functions/cb_binary_open_memory.md) | function | binary.h | 0.2 | Open a file that is in memory (a download, a member of an archive) and read what it is, as cb_binary_open does. |
 | [cb_binary_path](functions/cb_binary_path.md) | function | binary.h | 0.1 | The path the binary was opened from. |

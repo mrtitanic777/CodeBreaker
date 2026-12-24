@@ -24,5 +24,5 @@ cb_status cb_function_verdict(const cb_function* function, const cb_judge_option
 
 **Samples.** [samples/JudgeTwoBuilds/main.c](../../../../samples/JudgeTwoBuilds/main.c)
 
-**Tests.** [src/sdk/sdk_engines_test.cpp](../../../../src/sdk/sdk_engines_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 

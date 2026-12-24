@@ -164,7 +164,7 @@ No game code (no decompiled `net.minecraft` tree), no game assets, and no platfo
   `PlatformSDKs`, `overlays`).
 - Third-party class and API names appear as data so they can be recognised and translated.
 - `java decompile` takes the version list, jars and assets from the network. The code that does it is a port of the original tool's setup
-  (MIT licence, files beside it in `src/java/projects/minecraft/prep`).
+  (MIT licence, files beside it in `Subsystems/Java/src/projects/minecraft/prep`).
 
 ## Limits
 

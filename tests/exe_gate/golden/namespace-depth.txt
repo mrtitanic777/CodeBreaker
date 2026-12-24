@@ -1,0 +1,10 @@
+exit: 0
+--- stdout
+/                                        Directory
+  Drivers                                Directory
+  Modules                                Directory
+  ObjectTypes                            Directory
+  Subsystems                             Directory
+  Volumes                                Directory
+--- files
+--- stderr (not compared)

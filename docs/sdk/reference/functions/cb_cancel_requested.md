@@ -14,5 +14,5 @@ int cb_cancel_requested(const cb_cancel* cancel);
 
 **Thread safety.** Any thread, at any time.
 
-**Tests.** [src/sdk/sdk_test.cpp](../../../../src/sdk/sdk_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 

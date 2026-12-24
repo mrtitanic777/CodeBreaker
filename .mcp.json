@@ -1,9 +1,0 @@
-{
-  "mcpServers": {
-    "codebreaker": {
-      "type": "stdio",
-      "command": "${CB_EXE:-build/codebreaker.exe}",
-      "args": ["mcp"]
-    }
-  }
-}

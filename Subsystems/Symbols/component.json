@@ -1,0 +1,20 @@
+{
+  "name": "Symbols",
+  "kind": "lib",
+  "layer": "subsystem",
+  "prefix": "",
+  "description": "Names: demangling, symbol files, library signatures and the names as data.",
+  "dependencies": [
+    "Core.Base.lib",
+    "Core.Knowledge.lib",
+    "Formats.Platforms.lib",
+    "Formats.Windows.dll",
+    "Formats.Xbox.dll",
+    "Runtime.lib",
+    "Toolchain.lib"
+  ],
+  "exports": [],
+  "linked": {
+    "target": "cb_symbols"
+  }
+}

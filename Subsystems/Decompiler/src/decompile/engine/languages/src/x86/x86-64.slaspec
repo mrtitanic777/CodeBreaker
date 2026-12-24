@@ -1,0 +1,9 @@
+@define IA64 "IA64"
+@include "x86.slaspec"
+with : lockprefx=0 {
+
+@include "cmpccxadd.sinc"
+@include "apx.sinc"
+}
+
+# CodeBreaker (L14): changed in many places against Zydis; docs/design/decompiler-fork.md says what and why

@@ -1,0 +1,17 @@
+{
+  "name": "Language.CSharp",
+  "kind": "lib",
+  "layer": "subsystem",
+  "prefix": "",
+  "description": "C#: the C# front end, C# to C++17, the C# rules and the .NET judge and packaging.",
+  "dependencies": [
+    "Core.Base.lib",
+    "Language.L2.lib",
+    "Language.lib",
+    "Runtime.lib"
+  ],
+  "exports": [],
+  "linked": {
+    "target": "cb_translate"
+  }
+}

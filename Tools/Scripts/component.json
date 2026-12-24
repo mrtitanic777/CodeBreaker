@@ -1,0 +1,20 @@
+{
+  "name": "Scripts",
+  "kind": "tool",
+  "layer": "tool",
+  "prefix": "",
+  "description": "The scripts (gate, build, packaging, hooks) and the SDK's baselines, which the moved code reads by name.",
+  "dependencies": [
+    "Decompiler.lib"
+  ],
+  "exports": [],
+  "linked": {
+    "target": "",
+    "apart": [
+      {
+        "folder": "src",
+        "why": "Scripts and profilers for developing CodeBreaker, started by hand: no part of its program."
+      }
+    ]
+  }
+}

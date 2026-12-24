@@ -130,7 +130,7 @@ A judge that cannot see a place (a device, a memory region) cannot catch a diffe
 
 ## Status
 
-- 45 console and home-computer lanes are registered (`src/engine/lane_list.cpp`), plus the Windows, DOS, driver, Xbox 360, Java and
+- 45 console and home-computer lanes are registered (`Subsystems/Engine/src/lane_list.cpp`), plus the Windows, DOS, driver, Xbox 360, Java and
   win64 lanes.
 - Real programs are checked on 38 of the 45; the other 7 (NES, Atari 7800, Odyssey 2, Channel F, WonderSwan, 3DO, PlayStation 3) are
   tested on cartridges, discs and ELF files the tests build.

@@ -19,5 +19,5 @@ const cb_symbol* cb_binary_symbols(const cb_binary* binary, size_t* count);
 
 **Samples.** [samples/HelloBinary/main.c](../../../../samples/HelloBinary/main.c)
 
-**Tests.** [src/sdk/sdk_test.cpp](../../../../src/sdk/sdk_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 

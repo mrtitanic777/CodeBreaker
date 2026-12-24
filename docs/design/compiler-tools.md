@@ -34,8 +34,8 @@ All three run inside the program, with no process of their own. A run's state is
 - **x86cc and x86link** work in a folder and take one shared lock on the process's working folder, so their runs go one at a time.
 
 The OpenWatcom source is CodeBreaker's fork of OpenWatcom v2, checked out at `toolchains/openwatcom` (branch `codebreaker`). That
-folder is not part of the repository or the download. The licence texts are `src/build/x86asm/LICENSE.txt` (NASM's),
-`src/build/x86cc/LICENSE.txt` and `src/build/x86link/LICENSE.txt`.
+folder is not part of the repository or the download. The licence texts are `Subsystems/Toolchain/src/x86asm/LICENSE.txt` (NASM's),
+`Subsystems/Build/src/build/x86cc/LICENSE.txt` and `Subsystems/Build/src/build/x86link/LICENSE.txt`.
 
 Three commands reach them from the command line:
 
@@ -50,7 +50,7 @@ programs instead.
 
 ## x86asm: the assembler
 
-x86asm is `src/build/x86asm`. It replaced the separate `nasm.exe` (the `native/nasm` fork and the `nasm` setting), which
+x86asm is `Subsystems/Toolchain/src/x86asm`. It replaced the separate `nasm.exe` (the `native/nasm` fork and the `nasm` setting), which
 CodeBreaker used to start as a child process. Both are deleted, and no code starts a separate NASM.
 
 ### What "done" meant
@@ -93,7 +93,7 @@ A case that differs is a bug in x86asm; nothing is ever "close enough". Three se
   and the reference's output, exit code and messages. It has 6,470 cases (the PE, NE, LE, x64 and WonderSwan writers' flat images,
   the boot floppy, the Win16 idioms, the VxD sources).
 - **The instruction cases.** About 15,000 encodings (`encode_cases.inc`, `encode_masm_cases.inc`).
-- **NASM's own MASM-mode tests.** 85 fixtures and their golden bytes in `src/build/testdata/masm`.
+- **NASM's own MASM-mode tests.** 85 fixtures and their golden bytes in `Subsystems/Build/tests/testdata/masm`.
 
 x86asm reproduces all 6,470 captured cases byte for byte; the COFF header's time stamp is set aside. They can no longer be
 captured, because `nasm.exe` is gone, so they are the record x86asm is held to.
@@ -114,7 +114,7 @@ inputs are gone); they are kept at tag v3.0.0 in `docs/history/x86asm-generators
 
 ## x86link: the linker
 
-x86link is `src/build/x86link`. It replaced `wlink`, which CodeBreaker started as a child process from about fifteen places
+x86link is `Subsystems/Build/src/build/x86link`. It replaced `wlink`, which CodeBreaker started as a child process from about fifteen places
 (the build driver, the module builds, flat thunks, the lane kit, the VxD and DOS writers). Those callers now link in memory.
 
 ### What it links
@@ -139,7 +139,7 @@ Nothing was rewritten from scratch first. The same route was taken for x86cc.
 
 ### The modules
 
-They live in `src/build/x86link/`; each ports `wlink`'s files of the same job.
+They live in `Subsystems/Build/src/build/x86link/`; each ports `wlink`'s files of the same job.
 
 | Module | Job |
 |---|---|
@@ -173,7 +173,7 @@ built.
 
 ### Proof
 
-With `CB_WLINK_CAPTURE=<folder>` set (`src/build/capture.cpp`), every `wlink` run saves what it needs to be replayed:
+With `CB_WLINK_CAPTURE=<folder>` set (`Subsystems/Build/src/capture.cpp`), every `wlink` run saves what it needs to be replayed:
 
 - its arguments and its link scripts;
 - every object and library it reads (found as `wlink` finds them), and the environment it reads;
@@ -221,7 +221,7 @@ gone), and a link given no command reads an empty one (`wlink` read the host pro
 
 ## x86cc: the C compilers
 
-x86cc is `src/build/x86cc`: OpenWatcom's `wcc386` (32-bit flat code) and `wcc` (16-bit segmented code), built from their own
+x86cc is `Subsystems/Build/src/build/x86cc`: OpenWatcom's `wcc386` (32-bit flat code) and `wcc` (16-bit segmented code), built from their own
 source as the libraries `cb_wcc_386` and `cb_wcc_i86` and run in-process. The compiler's every global is renamed per target
 (`cbnames.h`, written at configure time from `generated/common/cbnames.txt`), so both compilers and the linker live in one program.
 
@@ -263,6 +263,17 @@ recorded object, messages and exit code (test `x86cc.replay.every_captured_compi
 
 An options corpus (`test-inputs/x86cc/options`, 2,967 compiles) was 2,741 the same on that date; the other 226 differ only by
 their scratch path. x86cc has not been refactored into CodeBreaker modules the way x86link was.
+
+### `__near32`: 32-bit pointers in 16-bit code
+
+CodeBreaker's own addition to the 16-bit compiler. `T __near32 *p` is a 4-byte pointer: a 32-bit offset in DS. Windows 95's USER
+was compiled with such pointers (its window structures sit past 64 KB of its data segment), and OpenWatcom had no word for them.
+
+- A read or write of 1, 2 or 4 bytes is a burst of inline code (`front/pragma/pdefni86.h`: `.read32_2`, `.write32_4`, ...); the
+  generator holds the address as a 32-bit number in register pairs. Only the high half of EDX is used beyond the 16-bit registers.
+- Indexes and differences are 32-bit. To another kind of pointer goes the offset's low half (in DS), from one its offset.
+- A structure, bit field, floating number or 8-byte value through one is error E1081: no burst carries it.
+- Tests: `build.near32`. Code without the keyword compiles as before.
 
 ## Compiling from L2
 

@@ -1,0 +1,20 @@
+{
+  "name": "Verify.Coverage",
+  "kind": "lib",
+  "layer": "subsystem",
+  "prefix": "",
+  "description": "What CodeBreaker made of every program it was given: the coverage ledgers.",
+  "dependencies": [
+    "Core.Base.lib",
+    "Core.Store.lib",
+    "Formats.Media.dll",
+    "Formats.Platforms.lib",
+    "Formats.Windows.dll",
+    "Formats.lib",
+    "Runtime.lib"
+  ],
+  "exports": [],
+  "linked": {
+    "target": "cb_coverage"
+  }
+}

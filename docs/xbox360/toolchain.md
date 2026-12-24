@@ -39,11 +39,11 @@ source.c / .cpp
 
 CodeBreaker works this chain backwards:
 
-1. `src/formats/xex` unpacks the XEX2 to the PE, the basefile ([XEX files](xex.md)).
-2. `src/formats/powerpc_image.cpp` reads the PE.
+1. `Drivers/Formats.Xbox/src/formats/xex` unpacks the XEX2 to the PE, the basefile ([XEX files](xex.md)).
+2. `Drivers/Formats.Xbox/src/powerpc_image.cpp` reads the PE.
 3. The decompiler turns the PE's functions back into C.
-4. `src/build/functions.cpp` compiles that C with the same `cl.exe` and links it with the same `link.exe`.
-5. `src/verify/lanes/powerpc.cpp` runs both images side by side.
+4. `Subsystems/Build/src/functions.cpp` compiles that C with the same `cl.exe` and links it with the same `link.exe`.
+5. `Subsystems/Verify/src/lanes/powerpc.cpp` runs both images side by side.
 
 ## What the lane takes from each stage
 
@@ -68,7 +68,7 @@ class and encoding word. The back end picks the twin whenever the register alloc
 allocator colours the whole 128-register file. That is why most vector code in a title is `*128` code (Minecraft: 33,163 of its
 38,074 vector words).
 
-- The decode table is `src/decompile/vmx128.cpp` (77 rows). Its base encodings agree with the compiler's own table:
+- The decode table is `Subsystems/Decompiler.PowerPC/src/vmx128.cpp` (77 rows). Its base encodings agree with the compiler's own table:
   `vperm128 14000000`, `vor128 140002D0`, `vand128 14000210`, `vxor128 14000310`.
 - The SLEIGH description (`PowerPC:BE:64:Xenon`) is generated from that table.
 - `vsel128` has an operand-format class of its own, because its destination is also the selector. The table writes it as
@@ -120,7 +120,7 @@ a function at the first zero word.
 
 Run-time type information sits beside each virtual table. The locator (signature 0) before the table points at the type
 descriptor, which holds the decorated class name. Where that chain survives, `powerpc_image.virtual_methods` names every slot
-(`Class_vfN`). C++ names use Microsoft's decoration scheme, which `src/symbols/demangle.cpp` reads.
+(`Class_vfN`). C++ names use Microsoft's decoration scheme, which `Subsystems/Symbols/src/demangle.cpp` reads.
 
 ### The packager
 
@@ -132,10 +132,10 @@ The same study covers the tools around the build chain.
 
 - **The shader compiler** (`fxc`, `vsa`, `psa`) turns HLSL into Xenos GPU microcode. The microcode is the console's second
   instruction set: 96-bit ALU words that pair a vector and a scalar operation, plus fetch and control-flow words.
-  `src/decompile/xenos_hlsl.hpp` reads it.
+  `Subsystems/Decompiler.PowerPC/include/decompile/xenos_hlsl.hpp` reads it.
 - **The patch builder** (`deltaxex`): a title update is an LZX delta over the decompressed base image.
-- **The audio encoder** (`xma2encode`) writes the XMA2 container. The XMA reader is in `src/formats/xbox/`.
-- **The UI compiler** (`XuiTool`) turns `.xui` scenes into XUR files. `src/formats/xbox/xur.cpp` reads them.
+- **The audio encoder** (`xma2encode`) writes the XMA2 container. The XMA reader is in `Drivers/Formats.Xbox/src/xbox/`.
+- **The UI compiler** (`XuiTool`) turns `.xui` scenes into XUR files. `Drivers/Formats.Xbox/src/xbox/xur.cpp` reads them.
 
 ## Limits
 

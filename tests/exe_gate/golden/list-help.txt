@@ -1,0 +1,14 @@
+exit: 0
+--- stdout
+usage: CodeBreaker <command>
+  namespace [<path>] [--depth <n>]   the namespace as a tree, from <path> (default /)
+  drivers                            the drivers loaded
+  open <file> [--no-functions]       a program through its driver: sections, functions
+  disasm <file> [--address <hex>]    a program's instructions [--processor <p>] [--count <n>]
+  processors                         every processor CodeBreaker reads
+  list <file>                        the volumes in a disc, disk or package, and their files
+  extract-file <file> <path> <out>   one file out of a volume [--volume <n>]
+  version                            the shell's and Core's versions
+  help                               this text
+--- files
+--- stderr (not compared)

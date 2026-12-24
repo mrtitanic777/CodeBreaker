@@ -5,16 +5,15 @@
 How to build and test CodeBreaker on 64-bit Linux, and what doesn't work there yet.
 
 > [!NOTE]
-> Linux support is **experimental**: releases are for Windows only. GitHub builds and tests every push to master and every pull request on Ubuntu 24.04 (the `linux`
-> job in `.github/workflows/build.yml`). The results below are from Ubuntu 24.04 in WSL on 2026-12-04.
+> Linux support is **experimental**: releases are for Windows only. The results below are from Ubuntu 24.04 in WSL on 2026-12-22.
 
 ## At a glance
 
 | Question | Answer |
 |---|---|
 | Is it supported? | Experimental; releases are for Windows only |
-| How do I build it? | `tools/build_linux.sh` |
-| How well does it work? | 7,156 tests passed, none failed, 331 skipped (Ubuntu 24.04, 2026-12-04) |
+| How do I build it? | `Tools/Scripts/src/build_linux.sh` |
+| How well does it work? | 6,463 tests passed, 1 failed, 1,086 skipped (Ubuntu 24.04, a fresh clone, 2026-12-22) |
 | Biggest limit | The window and the 16-bit compiler and linker run on Windows only |
 
 ## Build it
@@ -29,17 +28,17 @@ sudo apt-get install git cmake ninja-build g++ libssl-dev
 Then, from CodeBreaker's folder:
 
 ```bash
-tools/build_linux.sh
+Tools/Scripts/src/build_linux.sh
 ```
 
-The script builds Capstone **5.0.7** and Unicorn **2.1.4** into `work/linux-deps/prefix` the first time (Ubuntu's packages are other
-versions and don't work properly), then builds `codebreaker`, `cb_tests` and the decompiler engine's programs into `work/linux-build`.
-Give it another folder as its argument to build there; `CB_BUILD_JOBS` sets how many jobs it runs (8 by default).
+The script builds Unicorn **2.1.4** into `work/linux-deps/prefix` the first time (Ubuntu's package is another
+version and doesn't work properly), then builds `codebreaker`, `cb_tests` and the decompiler engine's programs into `build/linux`.
+Give it another folder under `build` as its argument to build there; `CB_BUILD_JOBS` sets how many jobs it runs (8 by default).
 
 ## Run it
 
 ```bash
-work/linux-build/codebreaker --help
+build/linux/Migrated/bin/Release/codebreaker --help
 ```
 
 The knowledge database (SQLite) doesn't work on Windows drives in WSL, such as `/mnt/c`. If CodeBreaker's folder is on one, put its
@@ -52,18 +51,22 @@ export CB_STATE=~/cb-state CB_KNOWLEDGE_DB=~/cb-state/knowledge.v2.sqlite
 ## Test it
 
 ```bash
-work/linux-build/cb_tests                       # everything
-work/linux-build/cb_tests --filter "formats."   # one area
-work/linux-build/cb_tests --shard 0/8           # one eighth of them (0 to 7), to run eight at once
+build/linux/Migrated/bin/Release/cb_tests                       # everything
+build/linux/Migrated/bin/Release/cb_tests --filter "formats."   # one area
+build/linux/Migrated/bin/Release/cb_tests --shard 0/8           # one eighth of them (0 to 7), to run eight at once
 ```
 
-On 2026-12-04, **7,156 tests passed and none failed**; 331 were skipped. Tests that need what Linux doesn't have yet are reported as passed with
+On 2026-12-22, in a fresh clone, **6,463 tests passed, 1 failed and 1,086 were skipped**. The one that failed
+(`source.writers.homebrew.samples_are_here`) looks for a sample program that is not kept in the repository; many of the skipped ones need
+files like it too.
+
+Tests that need what Linux doesn't have yet are reported as passed with
 "(not run off Windows ...)" (`CB_WINDOWS_ONLY`) or skipped with what they need (a JDK, the .NET runtime, a period toolchain).
 
 What works on Linux and is tested there includes:
 
 - The decompilers and the file-format readers, with Capstone and Unicorn.
-- The DOS executive (`src/exact/emu/dosexec`): it runs DOS programs on Unicorn, with DOS file names matched to Linux files whatever
+- The DOS executive (`Subsystems/Verify.Exact/src/exact/emu/dosexec`): it runs DOS programs on Unicorn, with DOS file names matched to Linux files whatever
   their case.
 - The translators' judges: a Python program translated to C++17 is built with `g++` and checked against `python3`; C and Java run with
   GCC; Objective-C, D and Swift use `clang`, `ldc2` and `swiftc` when they are on the `PATH`.
@@ -71,7 +74,7 @@ What works on Linux and is tested there includes:
 
 ## How the code stays portable
 
-Other code uses `src/core` for anything that differs between systems. These headers don't contain Windows or Linux types. Where the code
+Other code uses `Kernel/Runtime` for anything that differs between systems. These headers don't contain Windows or Linux types. Where the code
 is very different, files ending in `_win.cpp` and `_posix.cpp` hold each version.
 
 | Header | What it covers |
@@ -79,7 +82,7 @@ is very different, files ending in `_win.cpp` and `_posix.cpp` hold each version
 | `fs.hpp`, `random_file.hpp` | Files, folders, mapped files, temporary folders and environment variables |
 | `file_lock.hpp` | Locks shared between processes |
 | `process.hpp` | Starting programs, reading their output and stopping them after a time limit |
-| `dynlib.hpp` | Loading Unicorn, Capstone and Z3 |
+| `dynlib.hpp` | Loading Unicorn |
 | `sys.hpp` | Terminals, time, memory, processor use and priorities |
 | `socket.hpp` | TCP connections |
 | `crypto.hpp` | Hashes, encryption and random data, using Windows CNG or OpenSSL |

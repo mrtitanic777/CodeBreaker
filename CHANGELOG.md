@@ -7,6 +7,51 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **More of Windows 95's 16-bit code is C that matches** (2026-12-23): 1,667 of the 2,221 functions of 25 modules, was 1,435 with SHELL.DLL and TOOLHELP.DLL
+  uncheckable (now 92 of 113 and 58 of 86). A module's data is checked with its pointers aimed at the rebuilt functions, `VERR` and `VERW` say which selector
+  they test, a word of a long is used as a word, and `CallProc32W` removes the parameters it is told to. A data file that does not compile says so.
+- **The solver is CodeBreaker's own; Z3 is gone** (2026-12-23): `emulate/bit_solver` finds the inputs that take each path of a function, or proves there are
+  none. Asked 39,500 questions from real modules beside Z3 it never contradicted it, settled 187 that Z3 gave up on (Z3 settled 23 that it did not) and took less
+  than half the time. The 32-bit program has it too, so a check on Windows XP explores paths as on Windows 11. It turns a zero test with 2 rather than 1 where
+  it can: `x != 0` rebuilt as `x == 1` is caught. `libz3.dll` (17 MB) is no longer part of a download. Stored verdicts are judged again.
+- **The window, the commands, the MCP server and the SDK open files through the kernel** (2026-12-23): put a format driver of your own
+  (`Formats.<Name>.dll`, `CbDriver.h`) beside the program and `info`, the window and `cb_binary_open` read its files too. The window opens ZIP
+  archives as it does discs and disk images. `CbCore_OpenImageBytes`, `CbCore_QueryDriverName` and `CB_OBJECT_UNIQUE_NAME` are new;
+  the installed SDK's `bin` holds the kernel and the drivers.
+- **32-bit code that loads a segment register is checked on the right stack** (2026-12-23): after `push ds / pop es` or LES, Unicorn wrote every push at the
+  low 16 bits of the stack pointer. Stored verdicts of 32-bit programs and drivers are judged again.
+- **Checking works in the 32-bit program, so on Windows XP too** (2026-12-23): where the Unicorn library cannot be loaded, 16-, 32- and 64-bit x86 programs and DOS
+  programs run on an x86 processor of CodeBreaker's own (`Subsystems/Emulator/src/cpu/own_x86.cpp`). It was compared with Unicorn on 144,000 random
+  instructions.
+- **Two processor descriptions loaded at the same moment no longer damage each other** (2026-12-23): a crash when several threads opened emulators at once.
+- **Downloads work on Windows XP, and on every Windows before 10** (2026-12-23): CodeBreaker has a TLS 1.2 of its own (elliptic-curve key exchange,
+  AES-GCM, certificates checked against Mozilla's list of authorities), used where Windows' own is too old for today's servers.
+- **The window and all of the cryptography on every Windows from XP on** (2026-12-23): where Windows has no Direct2D the window is drawn with
+  GDI+, every page of it, and where Windows has no AES, DES, 3DES or RSA of its own CodeBreaker does them itself.
+- **Converting into a folder with a space in its path works** (2026-12-23), as does a file with one in its name. On a write-protected USB stick the
+  results go into `CodeBreaker` in the user's own folder.
+- **CodeBreaker lives in a new repository, CodeBreakerV2 (2026-12-17),** rebuilt as layers: a platform layer, a kernel, drivers, subsystems,
+  an SDK and shells. The code moved; what the commands do did not change. `src/<folder>` in the entries below is now a component
+  (`docs/MIGRATION.md`).
+- **One program** (2026-12-22): `CodeBreaker.exe` has every command, the window and the servers, and the commands over the kernel, which
+  were a second program: `open`, `list`, `processors`, `drivers`, `namespace`, `version`, `extract FILE --file PATH OUT` and
+  `inspect FILE --instructions`. They go through five format drivers: Windows, Xbox, consoles, media and archives.
+- **The disassembler is faster than Zydis at turning x86 code into text** (2026-12-21): 1.6 to 1.8 times as fast on code it has not
+  seen, 2.1 to 2.5 times on code it has ([speed](docs/development/speed.md)). Every processor's descriptions are read the new way.
+- **The x86 disassembler reads what Zydis reads** (2026-12-22): wrong registers, memory sizes, vector lengths and instruction lengths fixed,
+  and XOP, FMA4, TBM, LWP, AMX, AVX-VNNI-INT8/16, Key Locker and others added.
+- **x86's newest instructions: APX, AVX10.2 and the newest AMX** (2026-12-22), read and, for APX, decompiled. Invalid x86 encodings that used
+  to be read as instructions are refused, `LOCK` where it cannot be among them.
+- **Decompiling takes 26 to 30% less CPU time, and scales with threads** (2026-12-22): 1.8 to 2.4 times as fast with six.
+- **Starting takes half the time** (2026-12-22): a processor's description is decoded as it is needed, not whole for each thread. One 64-bit
+  function decompiles in 0.12 s, not 0.26; 40 of them on six threads in 0.44 s, not 1.04, in less memory.
+- **Decompiling takes another 8 to 12% less processor time, and about 20% less in a released build** (2026-12-22): the release's decompiler is
+  optimized by a profile of itself at work.
+- **The gate, packaging, Linux build and SDK scripts work in the new repository** (`Tools/Scripts`).
+- **The SDK reads x86 again and installs its processor descriptions**: since the move, `cbsdk.dll` could not decompile, analyse or
+  judge an x86 program.
+- **Windows 95 installs to the desktop with SUWIN, Setup's main program, built from C** (2026-12-21, one run): 468 of its 473 functions.
+
 ## 3.1.0 — 2026-12-10
 
 ### Added

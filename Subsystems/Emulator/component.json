@@ -1,0 +1,24 @@
+{
+  "name": "Emulator",
+  "kind": "lib",
+  "layer": "subsystem",
+  "prefix": "",
+  "description": "Running programs: the emulators, the tracer and the p-code machine.",
+  "dependencies": [
+    "Core.Base.lib",
+    "Core.Knowledge.lib",
+    "Decompiler.Arm.lib",
+    "Decompiler.Mips.lib",
+    "Decompiler.Retro.lib",
+    "Decompiler.lib",
+    "Formats.Consoles.dll",
+    "Formats.Platforms.lib",
+    "Formats.Windows.dll",
+    "Runtime.lib",
+    "Symbols.lib"
+  ],
+  "exports": [],
+  "linked": {
+    "target": "cb_emulate"
+  }
+}

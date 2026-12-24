@@ -18,5 +18,5 @@ cb_l2_category cb_l2_node_category(const cb_l2_node* node);
 
 **Thread safety.** The document's thread.
 
-**Tests.** [src/sdk/sdk_engines_test.cpp](../../../../src/sdk/sdk_engines_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 

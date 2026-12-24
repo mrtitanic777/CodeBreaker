@@ -1,0 +1,25 @@
+{
+  "name": "Platform",
+  "kind": "dll",
+  "layer": "platform",
+  "prefix": "CbPlatform_",
+  "description": "The HAL: files, modules, time and debug output over the operating system, and the status-code registry. Windows first; the POSIX side is stubbed.",
+  "dependencies": [],
+  "exports": [
+    { "name": "CbPlatform_GetInfo", "ordinal": 1 },
+    { "name": "CbPlatform_GetStatusName", "ordinal": 2 },
+    { "name": "CbPlatform_QuerySystemTime", "ordinal": 3 },
+    { "name": "CbPlatform_QueryMonotonicTime", "ordinal": 4 },
+    { "name": "CbPlatform_DebugPrint", "ordinal": 5 },
+    { "name": "CbPlatform_OpenFile", "ordinal": 6 },
+    { "name": "CbPlatform_GetFileSize", "ordinal": 7 },
+    { "name": "CbPlatform_ReadFile", "ordinal": 8 },
+    { "name": "CbPlatform_CloseFile", "ordinal": 9 },
+    { "name": "CbPlatform_LoadModule", "ordinal": 10 },
+    { "name": "CbPlatform_GetModuleSymbol", "ordinal": 11 },
+    { "name": "CbPlatform_UnloadModule", "ordinal": 12 },
+    { "name": "CbPlatform_GetProgramFolder", "ordinal": 13 },
+    { "name": "CbPlatform_FindFiles", "ordinal": 14 },
+    { "name": "CbPlatform_RunProgram", "ordinal": 15 }
+  ]
+}

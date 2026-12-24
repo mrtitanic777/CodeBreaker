@@ -1,0 +1,3 @@
+#!/bin/sh
+# git's pre-push hook: Tools/Scripts/src/prepush.sh. Installed with `git config core.hooksPath Tools/Scripts/src/hooks`.
+exec sh "$(git rev-parse --show-toplevel)/Tools/Scripts/src/prepush.sh" "$@"

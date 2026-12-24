@@ -26,5 +26,5 @@ the file names it. Calling it again does nothing.
 
 **Samples.** [samples/HelloBinary/main.c](../../../../samples/HelloBinary/main.c)
 
-**Tests.** [src/sdk/sdk_test.cpp](../../../../src/sdk/sdk_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp](../../../../Sdk/CodeBreaker.Sdk/tests/sdk_test.cpp)
 

@@ -1,0 +1,38 @@
+# CodeBreaker.exe: the one program. It goes where every tool looks for it (Migrated/bin), with the kernel and the format
+# drivers beside it; the kernel is loaded by the first command that uses it, so the others start as fast as before.
+cb_component()
+set_target_properties(CodeBreaker.exe PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/Migrated/bin")
+if(WIN32)
+  # the icon and version information, the manifest, and the allocator for small blocks (it reserves address space with VirtualAlloc)
+  if(CMAKE_SIZEOF_VOID_P EQUAL 8)   # (a 32-bit program has no 64 GB of addresses to reserve: it uses the system's heap)
+    target_sources(CodeBreaker.exe PRIVATE "${CB_REPO}/Shells/CodeBreaker.App/src/app/Windows/allocator_main.cpp")
+  endif()
+  set_source_files_properties("${CB_REPO}/Shells/CodeBreaker.App/src/app/codebreaker.rc" PROPERTIES
+                              OBJECT_DEPENDS "${CB_REPO}/Shells/CodeBreaker.App/src/app/res/codebreaker.ico")
+  target_sources(CodeBreaker.exe PRIVATE "${CB_REPO}/Shells/CodeBreaker.App/src/app/codebreaker.rc" ${CB_PROGRAM_MANIFEST})
+else()
+  set_target_properties(CodeBreaker.exe PROPERTIES OUTPUT_NAME codebreaker)
+endif()
+target_link_libraries(CodeBreaker.exe PRIVATE cb_app cb_core)
+if(MSVC)
+  target_link_libraries(CodeBreaker.exe PRIVATE delayimp)
+  target_link_options(CodeBreaker.exe PRIVATE /DELAYLOAD:Core.dll /DELAYLOAD:Platform.dll)
+endif()
+cb_copy_prebuilt_dlls(CodeBreaker.exe)
+cb_replace_running(CodeBreaker.exe)
+set(kernel Core.dll Platform.dll Formats.Archives.dll Formats.Consoles.dll Formats.Media.dll Formats.Windows.dll Formats.Xbox.dll)
+add_dependencies(CodeBreaker.exe decompiler pcodecheck ${kernel})   # (the programs it starts, and what it loads)
+list(TRANSFORM kernel REPLACE "(.+)" "$<TARGET_FILE:\\1>")
+# (a step of its own, not one after the program's link: a driver that changed is copied though the program did not)
+set(copied "${CMAKE_CURRENT_BINARY_DIR}/kernel-beside-$<CONFIG>.stamp")
+add_custom_command(OUTPUT "${copied}" DEPENDS ${kernel}
+                   COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:CodeBreaker.exe>"
+                   COMMAND ${CMAKE_COMMAND} -E copy_if_different ${kernel} "$<TARGET_FILE_DIR:CodeBreaker.exe>"
+                   COMMAND ${CMAKE_COMMAND} -E touch "${copied}" VERBATIM)
+add_custom_target(kernel_beside DEPENDS "${copied}")
+add_dependencies(CodeBreaker.exe kernel_beside)
+if(TARGET cb_tests)
+  add_dependencies(cb_tests kernel_beside)   # (its tests open files through the kernel)
+endif()
+add_custom_target(codebreaker)   # (the name every script builds it by)
+add_dependencies(codebreaker CodeBreaker.exe)

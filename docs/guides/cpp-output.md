@@ -103,10 +103,10 @@ and stops.
 
 ## How it is checked
 
-The test programs have known source: `src/decompile/testdata/native_cpp` (`zoo.cpp`, `catches.cpp`, `strings.cpp`, `errors.cpp`),
+The test programs have known source: `Subsystems/Decompiler/tests/testdata/native_cpp` (`zoo.cpp`, `catches.cpp`, `strings.cpp`, `errors.cpp`),
 built by `build.cmd` for x64 and x86, at `/O2` and `/Od`.
 
-- **`engine.native_cpp.*`** (`src/engine/native_cpp_test.cpp`) decompiles each with `convert`, compiles the result with Visual C++,
+- **`engine.native_cpp.*`** (`Subsystems/Engine/tests/native_cpp_test.cpp`) decompiles each with `convert`, compiles the result with Visual C++,
   runs it beside the original and compares what it prints.
 - **`engine.native_vector.*`** compiles one probe program with every vector instruction written as an intrinsic and compares each
   with the emulator on random registers (2,860 calls, none differ).

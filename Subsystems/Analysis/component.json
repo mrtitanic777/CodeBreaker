@@ -1,0 +1,21 @@
+{
+  "name": "Analysis",
+  "kind": "lib",
+  "layer": "subsystem",
+  "prefix": "",
+  "description": "Facts about a module: call graph, classes, calling conventions, globals, strings, structures.",
+  "dependencies": [
+    "Core.Base.lib",
+    "Core.Knowledge.lib",
+    "Formats.Platforms.lib",
+    "Formats.Windows.dll",
+    "Formats.Xbox.dll",
+    "Formats.lib",
+    "Runtime.lib",
+    "Symbols.lib"
+  ],
+  "exports": [],
+  "linked": {
+    "target": "cb_analyze"
+  }
+}

@@ -10,7 +10,7 @@ header of a Games-on-Demand title. It holds a small file system in 4 KB blocks, 
 | Question | Answer |
 |---|---|
 | What CodeBreaker does | Reads and unpacks packages, packs files into one, and re-signs one with your own key vault |
-| Where the code is | `src/formats/xbox/stfs.cpp` and `stfs.hpp`, written to the public description of the format (Free60 and community notes) |
+| Where the code is | `Drivers/Formats.Xbox/src/xbox/stfs.cpp` and `stfs.hpp`, written to the public description of the format (Free60 and community notes) |
 | Commands | None named `stfs`. `extract`, `recompile-project` and format detection use the library |
 | Re-signing needs | A decrypted key vault of a console you own. CodeBreaker ships none |
 | The biggest limit | Re-signing and packing are in the library only, with no command-line verb |
@@ -18,7 +18,7 @@ header of a Games-on-Demand title. It holds a small file system in 4 KB blocks, 
 **Jump to:** [Package kinds](#package-kinds) · [What uses it](#what-uses-it) · [The format](#the-format) · [Packing](#packing) ·
 [Re-signing](#re-signing) · [Limits](#limits)
 
-The code follows the public format notes. Files that came from other projects are listed in `NOTICE` (`src/formats/xbox` holds code from iso2god-rs and xVerter).
+The code follows the public format notes. Files that came from other projects are listed in `NOTICE` (`Drivers/Formats.Xbox/src/xbox` holds code from iso2god-rs and xVerter).
 
 ## Package kinds
 

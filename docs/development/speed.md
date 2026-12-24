@@ -21,12 +21,12 @@ numbers were when last measured, what was learned fixing it, and what is still o
 
 - **`codebreaker measure <module>`** reconstructs and judges one module and prints the stage split:
   `(Ns: decompile Ns, build Ns, judge Ns)`. Run it in a fresh state folder for a cold time and again at once for a warm time.
-- **`CB_PROFILE=1`** adds a table of the judge's stages on stderr (`src/base/stage_timer.hpp`): seconds summed over every thread,
+- **`CB_PROFILE=1`** adds a table of the judge's stages on stderr (`Kernel/Core.Base/include/base/stage_timer.hpp`): seconds summed over every thread,
   and calls. Off, a timer costs one cached boolean. A judging worker is a process of its own and prints its own table.
 - **Writers:** `cb_tests_source --filter source.writers_speed` with `CB_WRITER_SPEED_FILES=a;b` and `CB_WRITER_SPEED_OUT=<folder>`
   writes each file as source, builds it again, and prints one line per file: seconds, and the SHA-256 of the source and of the
   rebuilt file, so two runs can be diffed.
-- **`tools/prof_sampler.cpp`** is an in-process sampling profiler: add it to a harness built with debug information.
+- **`Tools/Scripts/src/prof_sampler.cpp`** is an in-process sampling profiler: add it to a harness built with debug information.
   `PROF_FOCUS=<fn>` lists a function's callers.
 - **Noise.** Timings here were taken on a shared machine, usually with other builds running, so a single number is good to about
   20%. Compare before and after back to back, and keep the same load.
@@ -105,7 +105,7 @@ that did not scale with the work, because the translated code was dropped again 
 - Every run put its hooks on and took them off. Every run that had to go one instruction at a time stopped the engine, added the
   instruction hook, flushed, and started again. In msacm32.dll 40% of the runs were such runs.
 
-The fix is in `src/emulate/native_trace.cpp`:
+The fix is in `Subsystems/Emulator/src/native_trace.cpp`:
 
 1. `HookHost`, kept by each machine: hooks stay on the engine between runs while the runs ask for the same set. Plain runs fell from
    4-5 ms to 0.15-0.6 ms.
@@ -144,7 +144,7 @@ another module's file.
 Measured 2026-11-10 to 2026-11-13. The Python program is gone, so the comparisons with it cannot be repeated:
 
 - The system heap was about a quarter of the typed ports' CPU. A per-thread free-list allocator for small blocks (16-byte classes
-  up to 1 KiB) cut one port's CPU from 52 to 39 s. It lives in `src/app/allocator_main.cpp`, and only in the programs, never in a
+  up to 1 KiB) cut one port's CPU from 52 to 39 s. It lives in `Shells/CodeBreaker.App/src/app/allocator_main.cpp`, and only in the programs, never in a
   library.
 - A regular-expression engine needs an ASCII path (a one-character instruction tests a byte from a table, no UTF-8 decode), a check
   of the literal after a greedy loop, and an inline backtrack stack. `^#define` over 14.6 MB went from 454 ms to 21 ms (CPython:
@@ -175,6 +175,127 @@ Measured 2026-11-10 to 2026-11-13. The Python program is gone, so the comparison
 On 2026-11-30 the floating-point operations were changed to do the operation first and apply the ARM manual's NaN rule only when
 the result is a NaN, in a function of its own kept out of line. The results are the same bits as before on 16 million cases with
 MSVC, clang-cl and GCC. The ARM, PowerPC and SH-4 emulator tests take 30.4 s against 30.3 s with the earlier code.
+
+## The disassembler against Zydis (the speed program, from 2026-12-18)
+
+The goal: CodeBreaker's x86 reader faster than Zydis, as accurate, and reading every newer instruction set. The comparison it starts
+from is `work/zydis-compare/REPORT.md` (Zydis 5.0, Capstone 5.0.7 and the SLEIGH reader on 11 million real instructions); it is
+measured with that folder's `Compare3.exe --bench`, and the reader alone with `x86prof` (below).
+
+**Where `Reader::at()` spent its time** (64-bit, 2 MB of ntdll, ucrtbase and D3DCompiler_47; a sampling profile): text 54% -- two
+`ostringstream`s made for every instruction, and the hex and names written through the stream's formatting; the p-code made only to
+find how control leaves the instruction 31%; decoding (`Sleigh::resolve`, the decision tree) 21%; heap traffic about 25% across them,
+a map insert per instruction among it.
+
+**Done (round 1):** the streams are made once per thread; an instruction whose parse tree has no constructor whose p-code can take
+control falls through without its p-code being made (most instructions; anything that could differ -- a context change for the
+instructions after it, a delay slot, a constructor with no p-code, an unaligned address -- still makes it); hex and names go straight
+to the stream's buffer; the text is written to a string kept per thread and reaches the reader as views (one copy, not three); the per-instruction map of the bytes each parse
+was made from is gone (a parse keeps its bytes: `Sleigh::staleParse`). `Reader::at` also takes a `Part`: `Text` (no flow) and
+`Length` (the length alone, for a sweep). Output is the same on 1.39 million instructions (`x86prof dump`, before and after).
+
+| | before | after |
+|---|---:|---:|
+| 64-bit, `at()` | 0.66 M insn/s | 1.93-1.98 M insn/s (3.0x) |
+| 32-bit, `at()` | 0.68-0.71 M insn/s | 2.41-2.62 M insn/s (3.6x) |
+
+(A and B run alternately on the same machine; other sessions' builds make any one run noisy, so the pairs are what to compare.)
+Zydis, for the same work (decode and text): 6.2-9.4 M insn/s; decode alone 14-23 M insn/s.
+
+**Done (round 2): the reader keeps what it read.** 72% of the instructions of the three 64-bit DLLs repeat bytes read before. `at()`
+keeps each instruction whose reading does not depend on where it is (no constructor of its tree reads `inst_start`, `inst_next`
+or a flow's destination in its operands, text or p-code: so not a relative branch, a call or a RIP-relative operand), under its
+bytes and the context, in a trie a root per context; the same bytes are then answered from it. The key is every byte the decoder
+looked at, not only the instruction's own: x86's `9B` is WAIT alone and the first byte of FSTSW before an FNSTSW, so its reading
+looks at the byte after it. A parse counts how far its reads reached (`ParserContext::getReach`); a pattern block reads whole words
+but counts only the bytes its mask compares. `Reader::drop_kept` forgets it all, and `x86prof` drops it before each pass, so the
+numbers are of reading, with hits only from repeats inside the 2 MB:
+
+| | before both rounds | after round 1 | after round 2 |
+|---|---:|---:|---:|
+| 64-bit, `at()` | 0.58-0.66 M insn/s | 1.93-1.98 | 2.99 (about 5x) |
+| 32-bit, `at()` | 0.62-0.71 M insn/s | 2.41-2.62 | 3.82-4.24 (about 6x) |
+
+A bug found on the way: an instruction longer than the 16 bytes a parse loads (`67` x13 then `68` and an imm32) took its last bytes
+from whatever memory followed the parse's buffer, so the same bytes read differently from run to run. The buffer now has 8 zero bytes
+after it (a decision may read a token that starts in the instruction and ends past it), and an instruction longer than 16 bytes is
+refused, as Zydis and Capstone refuse it.
+
+**Done (round 3): tables and shapes** ([design](../design/sleigh-compiled.md)). The description is read from flat tables instead of
+the runtime's objects, and an instruction read before with other numbers in it is answered from its shape. Side by side with Zydis
+5.0 and Capstone 5.0.7 in one run of `Compare3 --bench` on 2026-12-21 (the median of five passes, 2 MB of code per mode; the machine
+was 85% busy with other work, so compare within a column and not with the tables above):
+
+| M insn/s | 64-bit | 32-bit |
+|---|---:|---:|
+| Capstone, decode and text | 3.34 | 3.50 |
+| Zydis, decode and text | 5.75 | 6.28 |
+| **`at()`, nothing kept from the pass before** | **9.27** | **11.43** |
+| **`at()`, with what it kept** | **14.61** | **13.33** |
+| Zydis, full decode, no text | 8.00 | 10.44 |
+| Zydis, minimal decode (length and mnemonic) | 12.99 | 16.04 |
+
+So for an instruction as text the reader is 1.6 to 1.8 times as fast as Zydis on code it has not seen, and 2.1 to 2.5 times on code
+it has. `at()` also gives how control leaves the instruction and where to; it does not give Zydis's structured operands (`detail()`
+does, see below). Zydis's minimal decode, which makes no text, is still faster than a first `at()`.
+
+**Next:** nothing in the decompiler stands out. Making p-code is 6 to 9% of a decompile; no function of the core has more than 8% of
+the time to itself (`decprof`, below). What is left is in doing less: fewer passes over a function, not faster ones.
+
+**Done (2026-12-22): starting.** A description was decoded whole by every thread of the decompiler and every reader (64-bit x86: 11 MB, 190 ms,
+and 84 ms to take down again), and a reader then made its tables (65 ms) for its first instruction. Now the file is unpacked once for a
+process, and p-code and decision branches are decoded when they are first reached (C27 in [the fork's record](../design/decompiler-fork.md));
+the tables are made once for all readers, and only when one of them has read 20,000 instructions. Medians or best of alternating runs, 64-bit
+x86, with the same output:
+
+| | Before | Now |
+|---|---:|---:|
+| A reader made and one instruction read (`x86prof load`) | 345 ms | 71 ms |
+| `decompiler.exe`, 1 function | 262 ms | 124 ms |
+| `decompiler.exe`, 40 functions on 6 threads | 1,041 ms | 435 ms |
+| its peak memory, 40 functions on 6 threads | 429 MB | 108 MB |
+
+What is left of a start is mostly the 25,000 operand symbols, and finding where each part of the description ends.
+
+**Done (2026-12-22): the decompiler's small blocks.** The engine makes and frees many small objects; blocks up to 1,024 bytes now come from
+lists kept per thread (`small_blocks.hh`), and the memory budget is told every 64 KB, not at each. Output is the same byte for byte. One
+thread: 26 to 30% less CPU time (`mpr.dll` 17.7 to 13.1 s). Six threads: 1.8 to 2.4 times as fast, since they no longer wait for one heap.
+
+**Done (2026-12-22): the decompiler's lists and sorted sets** (C28 in [the fork's record](../design/decompiler-fork.md)), **and a profiled
+release.** `Tools/Scripts/src/speed/profiled_decompiler.cmd` makes `decompiler.exe` with link-time code generation and a profile of itself
+at work on `winmm.dll`, in about two minutes; `package_release.cmd` runs it, so a release has it and an everyday build does not. Processor cycles
+for functions of `mpr.dll`, which the profile did not see (the mean of the best three of six alternating runs), with the same output:
+
+| | Before | C28 | C28, profiled |
+|---|---:|---:|---:|
+| 64-bit, 186 functions, one thread | 4,827 M | 4,305 M (1.12x) | 3,754 M (1.29x) |
+| 32-bit, 209 functions, one thread | 6,655 M | 6,105 M (1.09x) | 5,392 M (1.23x) |
+| 64-bit, 186 functions, six threads | 5,654 M | 5,234 M (1.08x) | 4,459 M (1.27x) |
+
+Tried and left out, each with the same output but 1% or nothing gained: an operation's inputs kept in the operation itself; the passes over all
+Varnodes in the order they were made, fetched ahead; and a pool of rules that stops where the pass before made its last change.
+
+**Done (2026-12-22): `detail()` from kept shapes.** Structured operands are filled in from the shape, as the text is: 3.7 times as fast on code
+not seen before and 6.7 times on code seen. `x86prof dcheck` found no difference from the runtime in 2 million instructions (16-, 32- and 64-bit).
+
+**Done (2026-12-22): APX and AVX10.2** (L16 in [the fork's record](../design/decompiler-fork.md)), with no change in reading speed beyond
+the noise (best of three runs, before and after: 64-bit 10.5 and 10.7 M insn/s, 32-bit 12.1 and 12.6).
+
+L14 and L15, on 2026-12-22, came at little cost in speed (M insn/s before and after, medians of 12 alternating runs: 64-bit 8.8 and 8.9, its
+lengths 13.0 and 12.3; 32-bit 10.9 and 10.8, its lengths 17.5 and 17.0): the accuracy defects and the missing instruction sets, L14 and L15 in [the fork's record](../design/decompiler-fork.md). In the generated encodings, what Zydis and
+Capstone both read and this reader does not fell from 7,166 to 0 in 64-bit code. (EVEX VNNI was never missing: the hits counted as
+such have an EVEX bit set that only APX defines, and are most likely data.)
+
+**The profiler.** `Tools/Scripts/src/speed/x86prof.cmd` builds `build\x86prof\x86prof.exe`: the reader compiled from source with
+symbols. `x86prof <16|32|64> <at|text|length|detail|open|load|tables|dump|check|dcheck> <PE files>` reads their code sections (up to 2 MB), times five passes and samples
+the last -- a thread suspends the worker every 100 microseconds and walks its stack (no administrator rights or kernel tracing) --
+then prints the functions with the most samples, exclusive and inclusive. `dump` (with `X86PROF_DUMP=<file>`) writes every
+instruction as read, to compare two builds; `check` reads every instruction by the tables and by the runtime and prints what differs; compiled with `X86PROF_BASE` it calls `at()` without a `Part`, for an older reader.
+
+`decprof.cmd` builds `build\decprof\decprof.exe`: `decompiler.exe` with the same sampler. It takes a description (`describe_dll.ps1` makes one
+from a DLL) and writes the C to stdout and the profile to stderr. `DECPROF_LINES` sets how many functions it lists,
+`DECPROF_OF=<text;text>` shows who calls the functions with that in their names, and `DECPROF_AT` their source lines with the most samples. It needs
+`CB_LANGUAGES` set to the languages folder.
 
 ## Open opportunities
 

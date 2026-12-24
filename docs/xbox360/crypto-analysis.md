@@ -3,7 +3,7 @@
 # Xbox 360 Cryptographic Analysis
 
 A first-principles analysis of every cryptographic primitive the Xbox 360 uses,
-tested against our own implementations in `src/formats/xbox/crypto/`. The test code and the key solver named below are not in
+tested against our own implementations in `Drivers/Formats.Xbox/src/xbox/crypto/`. The test code and the key solver named below are not in
 the repository, and no one else has reproduced the results. This page prints no keys.
 
 This is not a vulnerability report. This is a catalog of what each primitive is,

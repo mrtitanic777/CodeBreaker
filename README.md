@@ -19,7 +19,7 @@
 
 <img src="docs/images/readme/reverse.gif" width="900" alt="Animation: the 74 bytes of a C++ constructor become 16 instructions, then recovered C++ source. The original program prints 26 lines.">
 
-<sub>A real result: one function from a <a href="src/decompile/testdata/native_cpp/zoo.cpp">C++ test program</a> in this repository.<br>The animation is made from CodeBreaker's own output on 2026-11-30.</sub>
+<sub>A real result: one function from a <a href="Subsystems/Decompiler/tests/testdata/native_cpp/zoo.cpp">C++ test program</a> in this repository.<br>The animation is made from CodeBreaker's own output on 2026-11-30.</sub>
 
 </div>
 
@@ -220,9 +220,10 @@ installs all the way to the desktop with **22 rebuilt modules**: 15 from Setup's
 
 <img src="docs/images/readme/windows95.gif" width="900" alt="Animated slideshow of Windows 95 running on rebuilt modules: Setup starts, shows the license page, gets ready to copy, copies files and reaches the desktop.">
 
-<sub>These screenshots are from November 14, 2026. The Setup and full-install tests last passed on November 30 (one run). They have not been run again since.</sub>
+<sub>These screenshots are from November 14, 2026. The latest full install to the desktop was on December 21, 2026 (one run), with 468 of the
+473 functions of SUWIN, Setup's main program, built from C.</sub>
 
-**That doesn't mean Windows 95 is all C.** In the [results for these modules](docs/windows95/README.md#latest-state) (2026-11-23), 9% of their 8,727 functions
+**That doesn't mean Windows 95 is all C.** In the [last full count of these modules](docs/windows95/README.md#latest-state) (2026-11-23, before SUWIN came back as C), 9% of their 8,727 functions
 were C, 51% were assembly that looks hand-written (a heuristic), and 40% were compiled code kept as instructions. The other Windows 95 modules are still in progress.
 
 ## Translate code between languages
@@ -253,6 +254,8 @@ support different amounts of code. VB6 can be written too, but there's no compil
 
 ### Download
 
+The releases so far (up to 3.1.0) come from the first CodeBreaker repository. None has been made from this one yet.
+
 1. Download the latest ZIP from [**Releases**](https://github.com/mrtitanic777/CodeBreaker/releases/latest) and unzip it.
    You need 64-bit Windows 10 or 11.
 2. Open `bin\codebreaker.exe` to start the app.
@@ -273,18 +276,18 @@ folder, as in the other examples here, add `bin` to your `PATH`.
 
 ### Build from source
 
-You need 64-bit Windows 10 or 11, Git, CMake 3.20 or newer, Ninja, and Visual Studio with **Desktop development with C++**.
-Some tests also need JDK 21.
+You need 64-bit Windows 10 or 11, Git, Python 3 (to run the tests in shards), and Visual Studio with **Desktop development with C++**,
+which brings CMake and Ninja. Some tests also need JDK 21.
 
 ```powershell
-git clone https://github.com/mrtitanic777/CodeBreaker.git
-cd CodeBreaker
-tools\build_native.cmd
-tools\build_codebreaker_exe.cmd
-build\codebreaker.exe
+git clone https://github.com/mrtitanic777/CodeBreakerV2.git
+cd CodeBreakerV2
+.\Build.cmd msvc Release
+.\build\msvc\Migrated\bin\Release\codebreaker.exe
 ```
 
-The build scripts use MSVC. See [CONTRIBUTING.md](CONTRIBUTING.md) for the other compilers, tests and optional tools.
+`Build.cmd` builds everything, checks the [rules](RULES.md) and runs the components' tests. The full test suite is run apart:
+`python Migration\Measure.py test --shards 8`. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Commands
 
@@ -317,24 +320,24 @@ To see how to connect it, run:
 codebreaker mcp --setup
 ```
 
-<details>
-<summary><b>Find your way around the code</b></summary>
+## How the code is laid out
 
-<br>
+CodeBreaker is built like a small operating system: a platform layer, a kernel, drivers, subsystems, an SDK and shells. A layer
+only uses the layers below it, and every build checks that.
 
 | Folder | What's there |
 |---|---|
-| [`src/app`](src/app), [`src/ui`](src/ui) | The app, commands and MCP server |
-| [`src/formats`](src/formats), [`src/symbols`](src/symbols), [`src/analyze`](src/analyze) | File formats, names, signatures and analysis |
-| [`src/decompile`](src/decompile), [`src/dotnet`](src/dotnet), [`src/java`](src/java) | The native, .NET and Java decompilers |
-| [`src/source`](src/source), [`src/translate`](src/translate) | Source writers and language translation |
-| [`src/build`](src/build), [`src/emulate`](src/emulate), [`src/verify`](src/verify) | Building, running and checking code |
-| [`src/recompile`](src/recompile), [`src/xbox360`](src/xbox360), [`src/xna`](src/xna) | Xbox 360 recompilation, its runtime, and XNA projects |
-| [`include/cb`](include/cb), [`samples`](samples) | The SDK and its samples |
-| [`config`](config) | Platform, language, signature and library data |
-| [`tests`](tests), [`tools`](tools) | End-to-end tests, and scripts to build, test and package CodeBreaker |
+| [`Shells`](Shells) | The program, `CodeBreaker.exe`: its commands, window and MCP server |
+| [`Sdk`](Sdk) | The SDK: `CodeBreaker.lib`, and the C and C++ library with its headers |
+| [`Subsystems`](Subsystems) | Decompilers, languages, .NET, Java, Xbox 360, building, emulation and checking |
+| [`Drivers`](Drivers) | File formats: Windows, Xbox, consoles, disc and disk images, archives |
+| [`Kernel`](Kernel) | `Platform.dll` (the operating system), `Core.dll` (objects and drivers), settings, storage and jobs |
+| [`ThirdParty`](ThirdParty) | Other people's code, with its licences |
+| [`config`](config), [`samples`](samples), [`tests`](tests) | Data tables, SDK samples and end-to-end tests |
+| [`Tools`](Tools), [`Migration`](Migration) | The rule checker and scripts, and the build of the code moved from the first repository |
 
-</details>
+[INDEX.md](INDEX.md) lists every component and is generated by the build. [The design](docs/DESIGN.md) explains the layers, and
+[RULES.md](RULES.md) has the rules.
 
 ## Where it stands
 
@@ -343,7 +346,7 @@ CodeBreaker is in active development. Here are its main limits:
 - **Xbox 360 games have not been run from the new recompiler.** XenonRecomp was retired on 2026-12-06; the p-code translator
   is the only recompiler. Its output matches XenonRecomp's function for function on the Dashboard's modules, but no game or the
   Dashboard has been run from it yet. Games that ran (2026-11-18) used XenonRecomp. The runtime's source is in
-  `src/xbox360/runtime`, in the repository and in the 3.1.0 download (3.0.0's did not include it). See [the runtime](docs/xbox360/runtime.md) and
+  [`Subsystems/Xbox360/src/xbox360/runtime`](Subsystems/Xbox360/src/xbox360/runtime). See [the runtime](docs/xbox360/runtime.md) and
   [games](docs/xbox360/games.md).
 - **Recovered names are placeholders.** `f_10`, `vf3`, `sub_<address>` and `param_1` stand in unless a symbol, import or
   signature gives the real name.

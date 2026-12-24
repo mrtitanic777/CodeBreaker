@@ -30,8 +30,8 @@ This is how the pieces stack:
 ```mermaid
 flowchart TB
   P["Your program<br/>(include/cb, cbsdk.lib)"] --> D["cbsdk.dll<br/>exports only the cb_* functions"]
-  D --> S["src/sdk: a thin layer"]
-  S --> E["the engines under src/<br/>formats, decompile, emulate, translate, verify ..."]
+  D --> S["Sdk/CodeBreaker.Sdk: a thin layer"]
+  S --> E["the engines<br/>formats, decompile, emulate, translate, verify ..."]
 ```
 
 - **A C interface underneath, C++ on top.** The headers in `include/cb` are plain C: opaque handles (`cb_binary*`,
@@ -41,7 +41,7 @@ flowchart TB
   - `cb.hpp` adds RAII handles, `std::string_view`, `std::span` and exceptions to C++ callers, and nothing else.
 - **One DLL, one version.** `cbsdk.dll` exports only the `cb_*` functions the headers declare. The list is read from the headers
   at configure time, so a header and the DLL cannot disagree.
-- **Everything else is internal.** The areas under `src/` keep their own headers; `src/sdk` is a thin layer over them, and the test
+- **Everything else is internal.** The areas keep their own headers; `Sdk/CodeBreaker.Sdk` is a thin layer over them, and the test
   `sdk.includes.only_public_faces` keeps it from reaching into anything but an engine's public face.
 - **Plain conventions.**
   - Text is UTF-8, paths included.
@@ -64,7 +64,7 @@ Visual Studio. The download holds the SDK's headers, samples and source, but not
    ```
 
    The prefix gets:
-   - `bin\` (`cbsdk.dll`, `decompiler.exe`, the engine DLLs);
+   - `bin\` (`cbsdk.dll`, `decompiler.exe`, the kernel and the format drivers, the engine DLLs);
    - `include\cb`;
    - `lib\` (the import library);
    - `lib\cmake\CodeBreaker` (for `find_package`);
@@ -127,7 +127,7 @@ beside the folder `cbsdk.dll` is in, else in the checkout the library was built 
 ### The samples
 
 `samples/` has one small program per feature, each built against the installed SDK and sharing a small
-[framework](../../samples/framework/) (arguments, starting the SDK, errors, `--time`). `tools\sdk\samples.cmd` installs the SDK,
+[framework](../../samples/framework/) (arguments, starting the SDK, errors, `--time`). `Tools\Scripts\src\sdk\samples.cmd` installs the SDK,
 builds all of them and compares each output with `tests/sdk/golden`. The download leaves out the tests and their data, so
 there you run the samples by hand.
 
@@ -176,8 +176,8 @@ These rules are for the SDK and for the code base. Code and tests cite them by n
      through the private one. The `app.layers` test enforces it with no list of exceptions.
    - The headers that other areas include are, nearly all, one per component (a format's reader, a CPU, a machine), which is a
      public face already, so there is no `api/` folder: moving them would rewrite thousands of includes and gain nothing.
-3. **Layers point one way.** An include that points up is a build error. The test `app.layers` reads every `#include` under `src/`,
-   and `tools/sdk/layer_baseline.txt` lists the upward includes still allowed; it is empty. The layers, lowest first:
+3. **Layers point one way.** An include that points up is a build error. The test `app.layers` reads every `#include`,
+   and `Tools/Scripts/src/sdk/layer_baseline.txt` lists the upward includes still allowed; it is empty. The layers, lowest first:
 
    | Layer | Areas |
    |---:|---|
@@ -215,10 +215,10 @@ versioning: a minor release only adds, and a major release may remove, with the 
 What keeps these promises:
 
 - **The gate builds every sample against the installed SDK** (not the source tree) and runs it against the recorded outputs in
-  `tests/sdk/golden`. A sample that rots is a failing test. It runs in `tools\gate.cmd` (skip it with `--no-sdk`).
+  `tests/sdk/golden`. A sample that rots is a failing test. It runs in `Tools\Scripts\src\gate.cmd` (skip it with `--no-sdk`).
 - **The reference cannot go stale.** `sdk.reference.is_current` fails when `docs/sdk/reference` is not what the headers say.
-  Regenerate it with `tools\sdk\reference.cmd`, or run the test with `CB_SDK_REFERENCE_UPDATE=1`.
-- **An ABI check.** `sdk.abi.no_name_of_a_release_is_gone` fails when a name in `tools/sdk/abi_baseline.txt` has left the headers.
+  Regenerate it with `Tools\Scripts\src\sdk\reference.cmd`, or run the test with `CB_SDK_REFERENCE_UPDATE=1`.
+- **An ABI check.** `sdk.abi.no_name_of_a_release_is_gone` fails when a name in `Tools/Scripts/src/sdk/abi_baseline.txt` has left the headers.
   - The baseline lists every exported name, with a section for each SDK version (0.1, 0.2, 0.3). A release that adds names adds its
     section (see [releasing](../development/releasing.md)).
   - The check works only for names that are in it, not for changed signatures.
@@ -249,11 +249,11 @@ could be built, tested or understood alone. There were four causes:
 The function store and verdict vocabulary moved down into `store`, the naming pipeline split from `symbols` into `naming`, and the
 toolchain drivers became `toolchain`. Upward includes went from 116 to 0 on 2026-11-27.
 
-To measure again, run this, then `python tools/sdk/report.py`; it writes `inventory.md` and `inventory_raw.tsv` under
+To measure again, run this, then `python Tools/Scripts/src/sdk/report.py`; it writes `inventory.md` and `inventory_raw.tsv` under
 `work/sdk-inventory/`:
 
 ```powershell
-python tools/sdk/inventory.py src work/sdk-inventory/facts.json
+python Tools/Scripts/src/sdk/inventory.py src work/sdk-inventory/facts.json
 ```
 
 ### Known limits of 0.3

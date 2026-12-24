@@ -1,0 +1,15 @@
+{
+  "name": "Decompiler.Arm",
+  "kind": "lib",
+  "layer": "subsystem",
+  "prefix": "",
+  "description": "The ARM processors: AArch64 with its SIMD, ARM and Thumb with Thumb-2 and NEON, and the extensions.",
+  "dependencies": [
+    "Runtime.lib",
+    "Toolchain.lib"
+  ],
+  "exports": [],
+  "linked": {
+    "target": "cb_decompile"
+  }
+}

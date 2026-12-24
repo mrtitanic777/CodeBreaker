@@ -148,7 +148,7 @@ cb_status cb_module_judge(cb_binary* binary, const cb_judge_options* options, cb
 
 **Samples.** [samples/JudgeTwoBuilds/main.c](../../../samples/JudgeTwoBuilds/main.c)
 
-**Tests.** [src/sdk/sdk_engines_test.cpp](../../../src/sdk/sdk_engines_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 
 [The page of cb_module_judge](functions/cb_module_judge.md)
 
@@ -176,7 +176,7 @@ cb_status cb_function_verdict(const cb_function* function, const cb_judge_option
 
 **Samples.** [samples/JudgeTwoBuilds/main.c](../../../samples/JudgeTwoBuilds/main.c)
 
-**Tests.** [src/sdk/sdk_engines_test.cpp](../../../src/sdk/sdk_engines_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 
 [The page of cb_function_verdict](functions/cb_function_verdict.md)
 

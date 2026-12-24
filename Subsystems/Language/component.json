@@ -1,0 +1,16 @@
+{
+  "name": "Language",
+  "kind": "lib",
+  "layer": "subsystem",
+  "prefix": "",
+  "description": "The translator every language shares: its front ends, the typed tree and the back ends without a part of their own.",
+  "dependencies": [
+    "Core.Base.lib",
+    "Language.L2.lib",
+    "Runtime.lib"
+  ],
+  "exports": [],
+  "linked": {
+    "target": "cb_translate"
+  }
+}

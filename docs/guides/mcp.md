@@ -7,7 +7,7 @@ standard way an assistant talks to tools. The server shows what a file is, its h
 what refers to what, the reconstructed C and its verdict, and two builds side by side.
 
 It has 34 tools, one resource and one prompt. It works with any MCP client, such as Claude Code, Claude Desktop, VS Code or Cursor.
-Its source is `src/ui/mcp_*.cpp`, and its tests are `src/ui/mcp_server_test.cpp` and `mcp_services_test.cpp`.
+Its source is `Shells/CodeBreaker.App/src/ui/mcp_*.cpp`, and its tests are `Shells/CodeBreaker.App/tests/ui/mcp_server_test.cpp` and `mcp_services_test.cpp`.
 
 ## At a glance
 
@@ -43,7 +43,7 @@ Then ask the assistant, for example: "Use codebreaker to triage C:\Windows\notep
 the program collection when Settings names one.
 
 In this repository `.mcp.json` registers the server for Claude Code in the checkout: it runs the program that `CB_EXE` names, or
-else the `build/codebreaker.exe` path written in the file (edit it for your checkout). Approve the `codebreaker` server once.
+else the `build/msvc/Migrated/bin/Release/codebreaker.exe` path written in the file (edit it for your checkout). Approve the `codebreaker` server once.
 A session keeps the server it started with: after the server is rebuilt, start a new session or reconnect it.
 
 Claude Code's Connectors settings are not needed for this. They are for servers on the internet.

@@ -1,0 +1,18 @@
+{
+  "name": "Xbox360",
+  "kind": "lib",
+  "layer": "subsystem",
+  "prefix": "",
+  "description": "The Xbox 360 runtime that recompiled programs link, and its system libraries (built by its own CMake files).",
+  "dependencies": [],
+  "exports": [],
+  "linked": {
+    "target": "",
+    "apart": [
+      {
+        "folder": "src/xbox360/runtime",
+        "why": "The library that converted Xbox 360 games are built with, by its own CMake files: it is not part of CodeBreaker's program, and has its own platform folders."
+      }
+    ]
+  }
+}

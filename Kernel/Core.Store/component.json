@@ -1,0 +1,16 @@
+{
+  "name": "Core.Store",
+  "kind": "lib",
+  "layer": "core",
+  "prefix": "",
+  "description": "The function store: bodies, verdicts and versions of every function CodeBreaker has read.",
+  "dependencies": [
+    "Core.Base.lib",
+    "Core.Knowledge.lib",
+    "Runtime.lib"
+  ],
+  "exports": [],
+  "linked": {
+    "target": "cb_store"
+  }
+}

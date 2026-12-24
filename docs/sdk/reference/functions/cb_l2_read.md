@@ -24,5 +24,5 @@ cb_status cb_l2_read(const char* json, size_t size, cb_l2_doc** out);
 
 **Samples.** [samples/WalkL2/main.cpp](../../../../samples/WalkL2/main.cpp)
 
-**Tests.** [src/sdk/sdk_engines_test.cpp](../../../../src/sdk/sdk_engines_test.cpp)
+**Tests.** [Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp](../../../../Sdk/CodeBreaker.Sdk/tests/sdk_engines_test.cpp)
 

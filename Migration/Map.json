@@ -1,0 +1,628 @@
+{
+  "components": [
+    {
+      "group": "Kernel",
+      "name": "Runtime",
+      "layer": "platform",
+      "areas": [
+        "core"
+      ],
+      "target": "cb_core",
+      "description": "The C++ helpers every component uses: files, errors, text, bytes, JSON, logging, the environment, processes, sockets, crypto and the test framework.",
+      "thirdParty": [
+        "Bundled"
+      ]
+    },
+    {
+      "group": "Kernel",
+      "name": "Core.Base",
+      "layer": "core",
+      "areas": [
+        "base"
+      ],
+      "target": "cb_base",
+      "description": "Configuration, settings, the cache, SQLite access and the command registry."
+    },
+    {
+      "group": "Kernel",
+      "name": "Core.Knowledge",
+      "layer": "core",
+      "areas": [
+        "knowledge"
+      ],
+      "target": "cb_knowledge",
+      "description": "The knowledge base: API and library facts, values, the program database's tables."
+    },
+    {
+      "group": "Kernel",
+      "name": "Core.Store",
+      "layer": "core",
+      "areas": [
+        "store"
+      ],
+      "target": "cb_store",
+      "description": "The function store: bodies, verdicts and versions of every function CodeBreaker has read."
+    },
+    {
+      "group": "Kernel",
+      "name": "Core.Jobs",
+      "layer": "core",
+      "areas": [
+        "jobs"
+      ],
+      "target": "cb_jobs",
+      "description": "The worker pool: jobs, their workers and their shares."
+    },
+    {
+      "group": "Drivers",
+      "name": "Formats",
+      "layer": "driver",
+      "areas": [
+        "formats"
+      ],
+      "target": "cb_formats",
+      "description": "Every binary, archive, image and console format CodeBreaker reads and writes (to be split into one driver per format)."
+    },
+    {
+      "group": "Drivers",
+      "name": "Formats.Windows",
+      "layer": "driver",
+      "areas": [
+        "formats"
+      ],
+      "target": "cb_formats",
+      "description": "Every binary, archive, image and console format CodeBreaker reads and writes (to be split into one driver per format).",
+      "split_from": "Drivers/Formats"
+    },
+    {
+      "group": "Drivers",
+      "name": "Formats.Archives",
+      "layer": "driver",
+      "areas": [
+        "formats"
+      ],
+      "target": "cb_formats",
+      "description": "Every binary, archive, image and console format CodeBreaker reads and writes (to be split into one driver per format).",
+      "split_from": "Drivers/Formats"
+    },
+    {
+      "group": "Drivers",
+      "name": "Formats.Xbox",
+      "layer": "driver",
+      "areas": [
+        "formats"
+      ],
+      "target": "cb_formats",
+      "description": "Every binary, archive, image and console format CodeBreaker reads and writes (to be split into one driver per format).",
+      "split_from": "Drivers/Formats"
+    },
+    {
+      "group": "Drivers",
+      "name": "Formats.Consoles",
+      "layer": "driver",
+      "areas": [
+        "formats"
+      ],
+      "target": "cb_formats",
+      "description": "Every binary, archive, image and console format CodeBreaker reads and writes (to be split into one driver per format).",
+      "split_from": "Drivers/Formats"
+    },
+    {
+      "group": "Drivers",
+      "name": "Formats.Media",
+      "layer": "driver",
+      "areas": [
+        "formats"
+      ],
+      "target": "cb_formats",
+      "description": "Every binary, archive, image and console format CodeBreaker reads and writes (to be split into one driver per format).",
+      "split_from": "Drivers/Formats"
+    },
+    {
+      "group": "Drivers",
+      "name": "Formats.Platforms",
+      "layer": "driver",
+      "areas": [
+        "platforms"
+      ],
+      "target": "cb_platforms",
+      "description": "What CodeBreaker knows of each target machine (Win16, VxD, consoles), beside the formats that carry it."
+    },
+    {
+      "group": "Subsystems",
+      "name": "Toolchain",
+      "layer": "subsystem",
+      "areas": [
+        "toolchain"
+      ],
+      "target": "cb_toolchain",
+      "description": "Where each period compiler and assembler is and how it runs (OpenWatcom, Microsoft C 6, MASM), and their DOS hosting."
+    },
+    {
+      "group": "Subsystems",
+      "name": "Build",
+      "layer": "subsystem",
+      "areas": [
+        "build"
+      ],
+      "target": "cb_build",
+      "description": "Building programs again from source: the assemblers, the x86 compiler and linker, and disc and boot images."
+    },
+    {
+      "group": "Subsystems",
+      "name": "Symbols",
+      "layer": "subsystem",
+      "areas": [
+        "symbols"
+      ],
+      "target": "cb_symbols",
+      "description": "Names: demangling, symbol files, library signatures and the names as data."
+    },
+    {
+      "group": "Subsystems",
+      "name": "Symbols.Naming",
+      "layer": "subsystem",
+      "areas": [
+        "naming"
+      ],
+      "target": "cb_naming",
+      "description": "The naming pipeline: putting a function's names together, identification, proposals."
+    },
+    {
+      "group": "Subsystems",
+      "name": "Analysis",
+      "layer": "subsystem",
+      "areas": [
+        "analyze"
+      ],
+      "target": "cb_analyze",
+      "description": "Facts about a module: call graph, classes, calling conventions, globals, strings, structures."
+    },
+    {
+      "group": "Subsystems",
+      "name": "Compare",
+      "layer": "subsystem",
+      "areas": [
+        "compare"
+      ],
+      "target": "cb_compare",
+      "description": "Matching two builds of a program function by function."
+    },
+    {
+      "group": "Subsystems",
+      "name": "Verify.Coverage",
+      "layer": "subsystem",
+      "areas": [
+        "coverage"
+      ],
+      "target": "cb_coverage",
+      "description": "What CodeBreaker made of every program it was given: the coverage ledgers."
+    },
+    {
+      "group": "Subsystems",
+      "name": "Decompiler",
+      "layer": "subsystem",
+      "areas": [
+        "decompile"
+      ],
+      "target": "cb_decompile",
+      "description": "The decompiler: the SLEIGH engine, every instruction set's lane, and the C and C++ writers (to be split into one subsystem per instruction set)."
+    },
+    {
+      "group": "Subsystems",
+      "name": "Decompiler.Arm",
+      "layer": "subsystem",
+      "areas": [
+        "decompile"
+      ],
+      "target": "cb_decompile",
+      "description": "The decompiler: the SLEIGH engine, every instruction set's lane, and the C and C++ writers (to be split into one subsystem per instruction set).",
+      "split_from": "Subsystems/Decompiler"
+    },
+    {
+      "group": "Subsystems",
+      "name": "Decompiler.Mips",
+      "layer": "subsystem",
+      "areas": [
+        "decompile"
+      ],
+      "target": "cb_decompile",
+      "description": "The decompiler: the SLEIGH engine, every instruction set's lane, and the C and C++ writers (to be split into one subsystem per instruction set).",
+      "split_from": "Subsystems/Decompiler"
+    },
+    {
+      "group": "Subsystems",
+      "name": "Decompiler.PowerPC",
+      "layer": "subsystem",
+      "areas": [
+        "decompile"
+      ],
+      "target": "cb_decompile",
+      "description": "The decompiler: the SLEIGH engine, every instruction set's lane, and the C and C++ writers (to be split into one subsystem per instruction set).",
+      "split_from": "Subsystems/Decompiler"
+    },
+    {
+      "group": "Subsystems",
+      "name": "Decompiler.Retro",
+      "layer": "subsystem",
+      "areas": [
+        "decompile"
+      ],
+      "target": "cb_decompile",
+      "description": "The decompiler: the SLEIGH engine, every instruction set's lane, and the C and C++ writers (to be split into one subsystem per instruction set).",
+      "split_from": "Subsystems/Decompiler"
+    },
+    {
+      "group": "Subsystems",
+      "name": "Emulator",
+      "layer": "subsystem",
+      "areas": [
+        "emulate"
+      ],
+      "target": "cb_emulate",
+      "description": "Running programs: the emulators, the tracer and the p-code machine."
+    },
+    {
+      "group": "Subsystems",
+      "name": "Language.L2",
+      "layer": "subsystem",
+      "areas": [
+        "l2"
+      ],
+      "target": "cb_l2",
+      "description": "L2, the typed tree every front end writes and every back end reads: the tree and its index, rewriting and desugaring, the C and C++17 back ends on the tree, and native_l2, the facade the decompiler writes C and C++ through. A layer below the decompiler."
+    },
+    {
+      "group": "Subsystems",
+      "name": "Language",
+      "layer": "subsystem",
+      "areas": [
+        "translate"
+      ],
+      "target": "cb_translate",
+      "description": "L2 and the translator: front ends, the typed tree and every language back end (to be split into Language.L2 and one subsystem per language)."
+    },
+    {
+      "group": "Subsystems",
+      "name": "Language.Go",
+      "layer": "subsystem",
+      "areas": [
+        "translate"
+      ],
+      "target": "cb_translate",
+      "description": "L2 and the translator: front ends, the typed tree and every language back end (to be split into Language.L2 and one subsystem per language).",
+      "split_from": "Subsystems/Language"
+    },
+    {
+      "group": "Subsystems",
+      "name": "Language.Rust",
+      "layer": "subsystem",
+      "areas": [
+        "translate"
+      ],
+      "target": "cb_translate",
+      "description": "L2 and the translator: front ends, the typed tree and every language back end (to be split into Language.L2 and one subsystem per language).",
+      "split_from": "Subsystems/Language"
+    },
+    {
+      "group": "Subsystems",
+      "name": "Language.CSharp",
+      "layer": "subsystem",
+      "areas": [
+        "translate"
+      ],
+      "target": "cb_translate",
+      "description": "L2 and the translator: front ends, the typed tree and every language back end (to be split into Language.L2 and one subsystem per language).",
+      "split_from": "Subsystems/Language"
+    },
+    {
+      "group": "Subsystems",
+      "name": "Language.Python",
+      "layer": "subsystem",
+      "areas": [
+        "translate"
+      ],
+      "target": "cb_translate",
+      "description": "L2 and the translator: front ends, the typed tree and every language back end (to be split into Language.L2 and one subsystem per language).",
+      "split_from": "Subsystems/Language"
+    },
+    {
+      "group": "Subsystems",
+      "name": "Language.Java",
+      "layer": "subsystem",
+      "areas": [
+        "translate"
+      ],
+      "target": "cb_translate",
+      "description": "L2 and the translator: front ends, the typed tree and every language back end (to be split into Language.L2 and one subsystem per language).",
+      "split_from": "Subsystems/Language"
+    },
+    {
+      "group": "Subsystems",
+      "name": "Java",
+      "layer": "subsystem",
+      "areas": [
+        "java"
+      ],
+      "target": "cb_java",
+      "description": "Class files and jars, bytecode to L2, Fernflower and the Minecraft ports."
+    },
+    {
+      "group": "Subsystems",
+      "name": "DotNet",
+      "layer": "subsystem",
+      "areas": [
+        "dotnet"
+      ],
+      "target": "cb_dotnet",
+      "description": "The .NET metadata reader and the decompiler ported from ILSpy."
+    },
+    {
+      "group": "Subsystems",
+      "name": "Xna",
+      "layer": "subsystem",
+      "areas": [
+        "xna"
+      ],
+      "target": "cb_xna",
+      "description": "XNA games: content, effects and their ports."
+    },
+    {
+      "group": "Subsystems",
+      "name": "Xbox360",
+      "layer": "subsystem",
+      "areas": [
+        "xbox360"
+      ],
+      "target": "",
+      "description": "The Xbox 360 runtime that recompiled programs link, and its system libraries (built by its own CMake files)."
+    },
+    {
+      "group": "Subsystems",
+      "name": "Invert",
+      "layer": "subsystem",
+      "areas": [
+        "invert"
+      ],
+      "target": "cb_invert",
+      "description": "Compiler models that recover source from what a known compiler wrote."
+    },
+    {
+      "group": "Subsystems",
+      "name": "Verify.Exact",
+      "layer": "subsystem",
+      "areas": [
+        "exact"
+      ],
+      "target": "cb_exact",
+      "description": "Byte-exact rebuilding: drafts, the DOS executive and the period tools' runs."
+    },
+    {
+      "group": "Subsystems",
+      "name": "Port",
+      "layer": "subsystem",
+      "areas": [
+        "port"
+      ],
+      "target": "cb_port",
+      "description": "Porting recovered source to modern compilers."
+    },
+    {
+      "group": "Subsystems",
+      "name": "Recompile",
+      "layer": "subsystem",
+      "areas": [
+        "recompile"
+      ],
+      "target": "cb_recompile",
+      "description": "Static recompilation: the Xbox 360 recompiler and its title projects."
+    },
+    {
+      "group": "Subsystems",
+      "name": "Verify",
+      "layer": "subsystem",
+      "areas": [
+        "verify"
+      ],
+      "target": "cb_verify",
+      "description": "Behavioural equivalence: running the original and the rebuild and comparing them, lane by lane."
+    },
+    {
+      "group": "Subsystems",
+      "name": "Source",
+      "layer": "subsystem",
+      "areas": [
+        "source"
+      ],
+      "target": "cb_source",
+      "description": "The source writers: placement, assembly listings and each platform's source tree."
+    },
+    {
+      "group": "Subsystems",
+      "name": "Engine",
+      "layer": "subsystem",
+      "areas": [
+        "engine"
+      ],
+      "target": "cb_engine",
+      "description": "The per-lane pipelines and the loop that drives them (to become subsystem registrations and Core's request routing)."
+    },
+    {
+      "group": "Sdk",
+      "name": "CodeBreaker.Files",
+      "layer": "sdk",
+      "areas": [
+        "files"
+      ],
+      "target": "cb_files",
+      "description": "The one way the window, the commands, the MCP server and the SDK open a person's file: through the kernel and the format drivers beside the program, a driver someone added included."
+    },
+    {
+      "group": "Sdk",
+      "name": "CodeBreaker.Sdk",
+      "layer": "sdk",
+      "areas": [
+        "sdk"
+      ],
+      "target": "cb_sdk",
+      "description": "The SDK as CodeBreaker ships it (cbsdk.dll and include/cb), to join CodeBreaker.lib."
+    },
+    {
+      "group": "Shells",
+      "name": "CodeBreaker.App",
+      "layer": "shell",
+      "areas": [
+        "app",
+        "ui"
+      ],
+      "target": "cb_app",
+      "description": "The program: codebreaker.exe's commands, the window, the MCP and HTTP servers (to join the CodeBreaker shell)."
+    }
+  ],
+  "not_areas": [
+    "third_party"
+  ],
+  "data_folders": [
+    "config",
+    "tests",
+    "samples",
+    {
+      "from": "include",
+      "to": "Sdk/CodeBreaker.Sdk/include"
+    },
+    {
+      "from": "tools",
+      "to": "Tools/Scripts/src"
+    }
+  ],
+  "root_files": [
+    "build_lock.cmake",
+    "cb.manifest",
+    ".clang-format"
+  ],
+  "rewrites": [
+    {
+      "pattern": "\"\\$\\{CB_NATIVE_ROOT\\}/third_party/include\"",
+      "replacement": "\"${CB_THIRD_PARTY}/include\""
+    },
+    {
+      "pattern": "(target_include_directories\\([^)\\n]*?)\"\\$\\{CB_NATIVE_ROOT\\}\"",
+      "replacement": "\\1${CB_AREA_ROOTS}"
+    },
+    {
+      "pattern": "\\$\\{CMAKE_CURRENT_LIST_DIR\\}/\\.\\./\\.\\./config",
+      "replacement": "${CB_REPO}/config"
+    },
+    {
+      "pattern": "\\$\\{CB_NATIVE_ROOT\\}/\\.\\./include",
+      "replacement": "${CB_REPO}/Sdk/CodeBreaker.Sdk/include"
+    },
+    {
+      "pattern": "/ \"include\" / \"cb\"",
+      "replacement": "/ \"Sdk\" / \"CodeBreaker.Sdk\" / \"include\" / \"cb\""
+    },
+    {
+      "pattern": "/ \"src\" / \"decompile\" / \"engine\" / \"languages\"",
+      "replacement": "/ \"Subsystems\" / \"Decompiler\" / \"src\" / \"decompile\" / \"engine\" / \"languages\""
+    },
+    {
+      "pattern": "/ \"src\" / \"third_party\"",
+      "replacement": "/ \"ThirdParty\" / \"Bundled\""
+    },
+    {
+      "pattern": "\"C:/co/src/third_party/",
+      "replacement": "\"C:/co/ThirdParty/Bundled/"
+    },
+    {
+      "pattern": "/ \"tools\" / \"sdk\" /",
+      "replacement": "/ \"Tools\" / \"Scripts\" / \"src\" / \"sdk\" /"
+    },
+    {
+      "pattern": "sdk_checkout\\(\\) / \"src\"\\)\\.c_str\\(\\)",
+      "replacement": "sdk_checkout() / \"Subsystems\").c_str()"
+    }
+  ],
+  "build_rewrites": [
+    [
+      "set(CB_THIRD_PARTY \"${CB_ROOT}/third_party\")",
+      "set(CB_THIRD_PARTY \"${CB_REPO}/ThirdParty/Bundled\")"
+    ],
+    [
+      "target_include_directories(${target} PUBLIC \"${CB_NATIVE_ROOT}\" ",
+      "target_include_directories(${target} PUBLIC ${CB_AREA_ROOTS} "
+    ],
+    [
+      "\"${CB_ROOT}/../config\"",
+      "\"${CB_REPO}/config\""
+    ],
+    [
+      "\"${CB_ROOT}/../tools/replace_running.cmd\"",
+      "\"${CB_ROOT}/ReplaceRunning.cmd\""
+    ],
+    [
+      "list(APPEND CB_L2_SOURCES \"${CB_ROOT}/${f}\")",
+      "list(APPEND CB_L2_SOURCES \"${CB_REPO}/Subsystems/Language/src/${f}\")"
+    ],
+    [
+      "\"${CB_ROOT}/${dir}/*.cpp\"",
+      "\"${CB_AREA_${dir}}/${dir}/*.cpp\""
+    ],
+    [
+      "\"${CB_ROOT}/${dir}/*_test.cpp\"",
+      "\"${CB_AREA_${dir}}/${dir}/*_test.cpp\""
+    ],
+    [
+      "\"^${area_root_re}/${engine}/\"",
+      "\"/src/${engine}/\""
+    ],
+    [
+      "get_filename_component(CB_NATIVE_ROOT \"${CB_ROOT}\" ABSOLUTE)",
+      "set(CB_NATIVE_ROOT \"${CB_REPO}/src\")   # (Migration: the old src/ folder, which is no folder here; its parent is the repository)"
+    ]
+  ],
+  "extra_files": [
+    [
+      "tools/replace_running.cmd",
+      "Migration/ReplaceRunning.cmd"
+    ],
+    [
+      "LICENSE",
+      "LICENSE"
+    ]
+  ],
+  "patches": [
+    {
+      "file": "core/testing.hpp",
+      "old": "std::filesystem::path data_path(std::string_view relative);",
+      "new": "std::filesystem::path data_path(std::string_view relative);\n// (Migration) The folders that hold the old src/'s folders now, one per component (Migration/Map.json).\nstd::vector<std::filesystem::path> migrated_source_roots();"
+    },
+    {
+      "file": "core/env_test.cpp",
+      "old": "        const stdfs::path root = testing::data_path(\"\");\n        std::error_code ec;\n        for (stdfs::recursive_directory_iterator it(root, ec), end; it != end; it.increment(ec)) {",
+      "new": "        std::error_code ec;\n        for (const stdfs::path& root : testing::migrated_source_roots())   // (Migration: the old src/ is in the components)\n        for (stdfs::recursive_directory_iterator it(root, ec), end; it != end; it.increment(ec)) {"
+    },
+    {
+      "file": "app/layers_test.cpp",
+      "old": "    std::set<std::string> files;\n    for (auto it = stdfs::recursive_directory_iterator(src); it != stdfs::recursive_directory_iterator(); ++it) {",
+      "new": "    std::set<std::string> files;\n    std::map<std::string, stdfs::path> where;   // (Migration: the old src/ is one src/ per component; rel -> the file)\n    for (const stdfs::path& root : cb::testing::migrated_source_roots())\n    for (auto it = stdfs::recursive_directory_iterator(root); it != stdfs::recursive_directory_iterator(); ++it) {"
+    },
+    {
+      "file": "app/layers_test.cpp",
+      "old": "        if (it->is_regular_file() && is_source(it->path())) files.insert(normal(stdfs::relative(it->path(), src)));",
+      "new": "        if (it->is_regular_file() && is_source(it->path())) {\n            files.insert(normal(stdfs::relative(it->path(), root)));\n            where[normal(stdfs::relative(it->path(), root))] = it->path();\n        }"
+    },
+    {
+      "file": "app/layers_test.cpp",
+      "old": "        std::ifstream in(src / rel);",
+      "new": "        std::ifstream in(where.at(rel));"
+    },
+    {
+      "file": "app/layers_test.cpp",
+      "old": "std::vector<Edge> includes(const stdfs::path& src) {",
+      "new": "std::vector<Edge> includes(const stdfs::path& /*src: Migration walks every component's src/*/) {"
+    }
+  ],
+  "merged_folders": [
+    "docs"
+  ]
+}
