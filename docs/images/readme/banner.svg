@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 340" width="1200" height="340" role="img" aria-label="CodeBreaker: turn compiled programs back into source code, then run both to check it">
+<style>
+.m{font:15px Consolas,Menlo,'DejaVu Sans Mono',monospace}.t{font-family:'Segoe UI',system-ui,-apple-system,Helvetica,Arial,sans-serif}
+.b{fill:#3d5a73;animation:b 9s infinite}@keyframes b{0%,18%{fill:#3d5a73}26%{fill:#4cc2ff}40%,88%{fill:#22303d}100%{fill:#3d5a73}}
+.l{opacity:0;animation:l 9s infinite}@keyframes l{0%,30%{opacity:0;transform:translateX(-14px)}38%,90%{opacity:1;transform:none}98%,100%{opacity:0}}
+.s{animation:s 9s infinite}@keyframes s{0%,14%{transform:translateX(0);opacity:0}18%{opacity:.9}44%{transform:translateX(690px);opacity:.9}50%,100%{transform:translateX(690px);opacity:0}}
+.c{opacity:0;animation:c 9s infinite}@keyframes c{0%,62%{opacity:0;transform:scale(.6)}68%{opacity:1;transform:scale(1.08)}72%,90%{opacity:1;transform:none}98%,100%{opacity:0}}
+.c{transform-box:fill-box;transform-origin:center}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}.l,.c{opacity:1}.s{opacity:0}}
+</style>
+<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#10202e"/><stop offset=".55" stop-color="#0d1117"/><stop offset="1" stop-color="#0f1b2b"/></linearGradient>
+<linearGradient id="h" x1="0" x2="1"><stop offset="0" stop-color="#4cc2ff" stop-opacity="0"/><stop offset="1" stop-color="#4cc2ff" stop-opacity=".55"/></linearGradient>
+<clipPath id="r"><rect width="1200" height="340" rx="18"/></clipPath></defs>
+<g clip-path="url(#r)"><rect width="1200" height="340" fill="url(#g)"/>
+<g><rect x="56" y="70" width="76" height="76" rx="19" fill="#4cc2ff"/><rect x="77" y="91" width="34" height="34" rx="8" fill="#0d1117"/><rect x="86" y="100" width="16" height="16" rx="2.5" fill="#4cc2ff"/></g>
+<text class="t" x="154" y="127" font-size="54" font-weight="700" fill="#f0f6fc">CodeBreaker</text>
+<text class="t" x="56" y="196" font-size="23" fill="#c9d1d9">Turn compiled programs back into source code.</text>
+<text class="t" x="56" y="228" font-size="23" fill="#4cc2ff">Then run both to check it.</text>
+<text class="t" x="56" y="284" font-size="15.5" fill="#8b949e">Opens Windows, DOS, .NET, Java, Xbox and about 45 consoles</text>
+<text class="m b" style="animation-delay:0.00s" x="610" y="62">48</text>
+<text class="m b" style="animation-delay:0.05s" x="637" y="62">89</text>
+<text class="m b" style="animation-delay:0.10s" x="664" y="62">4C</text>
+<text class="m b" style="animation-delay:0.15s" x="691" y="62">24</text>
+<text class="m b" style="animation-delay:0.20s" x="718" y="62">08</text>
+<text class="m b" style="animation-delay:0.25s" x="745" y="62">48</text>
+<text class="m b" style="animation-delay:0.30s" x="772" y="62">83</text>
+<text class="m b" style="animation-delay:0.35s" x="799" y="62">EC</text>
+<text class="m b" style="animation-delay:0.07s" x="610" y="87">28</text>
+<text class="m b" style="animation-delay:0.12s" x="637" y="87">BA</text>
+<text class="m b" style="animation-delay:0.17s" x="664" y="87">04</text>
+<text class="m b" style="animation-delay:0.22s" x="691" y="87">00</text>
+<text class="m b" style="animation-delay:0.27s" x="718" y="87">00</text>
+<text class="m b" style="animation-delay:0.32s" x="745" y="87">00</text>
+<text class="m b" style="animation-delay:0.37s" x="772" y="87">48</text>
+<text class="m b" style="animation-delay:0.42s" x="799" y="87">8B</text>
+<text class="m b" style="animation-delay:0.14s" x="610" y="112">4C</text>
+<text class="m b" style="animation-delay:0.19s" x="637" y="112">24</text>
+<text class="m b" style="animation-delay:0.24s" x="664" y="112">30</text>
+<text class="m b" style="animation-delay:0.29s" x="691" y="112">E8</text>
+<text class="m b" style="animation-delay:0.34s" x="718" y="112">38</text>
+<text class="m b" style="animation-delay:0.39s" x="745" y="112">FF</text>
+<text class="m b" style="animation-delay:0.44s" x="772" y="112">FF</text>
+<text class="m b" style="animation-delay:0.49s" x="799" y="112">FF</text>
+<text class="m b" style="animation-delay:0.21s" x="610" y="137">48</text>
+<text class="m b" style="animation-delay:0.26s" x="637" y="137">8B</text>
+<text class="m b" style="animation-delay:0.31s" x="664" y="137">44</text>
+<text class="m b" style="animation-delay:0.36s" x="691" y="137">24</text>
+<text class="m b" style="animation-delay:0.41s" x="718" y="137">30</text>
+<text class="m b" style="animation-delay:0.46s" x="745" y="137">48</text>
+<text class="m b" style="animation-delay:0.51s" x="772" y="137">8D</text>
+<text class="m b" style="animation-delay:0.56s" x="799" y="137">0D</text>
+<text class="m b" style="animation-delay:0.28s" x="610" y="162">24</text>
+<text class="m b" style="animation-delay:0.33s" x="637" y="162">1D</text>
+<text class="m b" style="animation-delay:0.38s" x="664" y="162">00</text>
+<text class="m b" style="animation-delay:0.43s" x="691" y="162">00</text>
+<text class="m b" style="animation-delay:0.48s" x="718" y="162">48</text>
+<text class="m b" style="animation-delay:0.53s" x="745" y="162">89</text>
+<text class="m b" style="animation-delay:0.58s" x="772" y="162">08</text>
+<text class="m b" style="animation-delay:0.63s" x="799" y="162">48</text>
+<text class="m b" style="animation-delay:0.35s" x="610" y="187">8B</text>
+<text class="m b" style="animation-delay:0.40s" x="637" y="187">44</text>
+<text class="m b" style="animation-delay:0.45s" x="664" y="187">24</text>
+<text class="m b" style="animation-delay:0.50s" x="691" y="187">30</text>
+<text class="m b" style="animation-delay:0.55s" x="718" y="187">C7</text>
+<text class="m b" style="animation-delay:0.60s" x="745" y="187">40</text>
+<text class="m b" style="animation-delay:0.65s" x="772" y="187">10</text>
+<text class="m b" style="animation-delay:0.70s" x="799" y="187">00</text>
+<text class="m b" style="animation-delay:0.42s" x="610" y="212">00</text>
+<text class="m b" style="animation-delay:0.47s" x="637" y="212">00</text>
+<text class="m b" style="animation-delay:0.52s" x="664" y="212">00</text>
+<text class="m b" style="animation-delay:0.57s" x="691" y="212">48</text>
+<text class="m b" style="animation-delay:0.62s" x="718" y="212">8D</text>
+<text class="m b" style="animation-delay:0.67s" x="745" y="212">0D</text>
+<text class="m b" style="animation-delay:0.72s" x="772" y="212">2E</text>
+<text class="m b" style="animation-delay:0.77s" x="799" y="212">1D</text>
+<text class="m b" style="animation-delay:0.49s" x="610" y="237">00</text>
+<text class="m b" style="animation-delay:0.54s" x="637" y="237">00</text>
+<text class="m b" style="animation-delay:0.59s" x="664" y="237">E8</text>
+<text class="m b" style="animation-delay:0.64s" x="691" y="237">B1</text>
+<text class="m b" style="animation-delay:0.69s" x="718" y="237">04</text>
+<text class="m b" style="animation-delay:0.74s" x="745" y="237">00</text>
+<text class="m b" style="animation-delay:0.79s" x="772" y="237">00</text>
+<text class="m b" style="animation-delay:0.84s" x="799" y="237">90</text>
+<text class="m b" style="animation-delay:0.56s" x="610" y="262">48</text>
+<text class="m b" style="animation-delay:0.61s" x="637" y="262">8B</text>
+<text class="m b" style="animation-delay:0.66s" x="664" y="262">44</text>
+<text class="m b" style="animation-delay:0.71s" x="691" y="262">24</text>
+<text class="m b" style="animation-delay:0.76s" x="718" y="262">30</text>
+<text class="m b" style="animation-delay:0.81s" x="745" y="262">48</text>
+<text class="m b" style="animation-delay:0.86s" x="772" y="262">83</text>
+<text class="m b" style="animation-delay:0.91s" x="799" y="262">C4</text>
+<text class="m b" style="animation-delay:0.63s" x="610" y="287">28</text>
+<text class="m b" style="animation-delay:0.68s" x="637" y="287">C3</text>
+<rect x="840" y="38" width="322" height="238" rx="12" fill="#0b1016" stroke="#26313d"/>
+<text class="m l" xml:space="preserve" font-size="14" style="animation-delay:0.00s;font-size:13.6px" x="858" y="70"><tspan fill="#4ec9b0">Dog</tspan><tspan fill="#c9d1d9">::</tspan><tspan fill="#dcdcaa">Dog</tspan><tspan fill="#c9d1d9">() : ::</tspan><tspan fill="#4ec9b0">Animal</tspan><tspan fill="#c9d1d9">(</tspan><tspan fill="#b5cea8">4</tspan><tspan fill="#c9d1d9">) {</tspan></text>
+<text class="m l" xml:space="preserve" font-size="14" style="animation-delay:0.16s;font-size:13.6px" x="858" y="96"><tspan fill="#569cd6">    this</tspan><tspan fill="#c9d1d9">->f_10 = </tspan><tspan fill="#b5cea8">0</tspan><tspan fill="#c9d1d9">;</tspan></text>
+<text class="m l" xml:space="preserve" font-size="14" style="animation-delay:0.32s;font-size:13.6px" x="858" y="122"><tspan fill="#dcdcaa">    printf</tspan><tspan fill="#c9d1d9">(</tspan><tspan fill="#ce9178">"Dog\n"</tspan><tspan fill="#c9d1d9">);</tspan></text>
+<text class="m l" xml:space="preserve" font-size="14" style="animation-delay:0.48s;font-size:13.6px" x="858" y="148"><tspan fill="#c9d1d9">}</tspan></text>
+<text class="m l" xml:space="preserve" font-size="14" style="animation-delay:0.80s;font-size:13.6px" x="858" y="200"><tspan fill="#569cd6">void </tspan><tspan fill="#4ec9b0">Dog</tspan><tspan fill="#c9d1d9">::</tspan><tspan fill="#dcdcaa">vf3</tspan><tspan fill="#c9d1d9">() {</tspan></text>
+<text class="m l" xml:space="preserve" font-size="14" style="animation-delay:0.96s;font-size:13.6px" x="858" y="226"><tspan fill="#569cd6">    this</tspan><tspan fill="#c9d1d9">->f_10 = </tspan><tspan fill="#569cd6">this</tspan><tspan fill="#c9d1d9">->f_10 + </tspan><tspan fill="#b5cea8">1</tspan><tspan fill="#c9d1d9">;</tspan></text>
+<text class="m l" xml:space="preserve" font-size="14" style="animation-delay:1.12s;font-size:13.6px" x="858" y="252"><tspan fill="#c9d1d9">}</tspan></text>
+<rect class="s" x="470" y="30" width="80" height="252" fill="url(#h)"/>
+<g class="c"><rect x="858" y="292" width="286" height="30" rx="15" fill="#12351f"/><path d="M876 307l5 5 9-10" stroke="#6ccb5f" stroke-width="2.4" fill="none" stroke-linecap="round"/><text class="t" x="900" y="312" font-size="14.5" fill="#6ccb5f">Behaves like the original</text></g></g></svg>
