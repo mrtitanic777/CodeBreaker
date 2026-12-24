@@ -516,7 +516,25 @@ void decide_forced(Ctx16& c) {
     // right, such a function is rebuilt from its own instructions rather than from C that would pass the wrong arguments. CS after a place in the
     // segment's own data (codebreaker_code_<n>, itself or in a variable set to one) is a far pointer to it -- the messages SYSDETMG keeps beside its
     // code -- and is right.
-    static const Regex unaff_cs(R"(\w+\([^;{}]*\bunaff_CS\b[^;{}]*\))");
+    // (looked for from each unaff_CS out to the ends of its statement: a pattern that starts at every call before it took WINOA386's longest too many steps)
+    const auto call_given_cs = [](const std::string& text) -> std::string {   // (that call and what follows it in its statement; "" for none)
+        static const std::string kName = "unaff_CS";
+        const auto word = [&](std::size_t i) { return i < text.size() && (std::isalnum(static_cast<unsigned char>(text[i])) != 0 || text[i] == '_'); };
+        for (std::size_t at = text.find(kName); at != std::string::npos; at = text.find(kName, at + 1)) {
+            if ((at > 0 && word(at - 1)) || word(at + kName.size())) continue;
+            const std::size_t end = text.find_first_of(";{})", at);
+            if (end == std::string::npos || text[end] != ')') continue;
+            const std::size_t before = text.find_last_of(";{}", at);
+            for (std::size_t i = before == std::string::npos ? 1 : before + 2; i < at; ++i) {
+                if (text[i] != '(' || !word(i - 1)) continue;
+                std::size_t from = i - 1;
+                while (from > 0 && word(from - 1)) --from;
+                const std::size_t close = text.find_last_of(')', std::min(text.find_first_of(";{}", at), text.size() - 1));
+                return text.substr(from, close + 1 - from);
+            }
+        }
+        return "";
+    };
     static const Regex own_data(R"(((?:\(\w+\)\s*)?&?codebreaker_code_\d+\.at_[0-9a-f]{4}(?:\[\d+\])?|\b(\w+))\s*,\s*unaff_CS\b)");
     // (... and read through CS where it stands: `MK_FP(unaff_CS,pcVar8)`, 2:A0C6's strings beside its code)
     static const Regex own_read(R"(\b(?:MK_FP|CONCAT22)\(\s*unaff_CS\s*,\s*(?:\([\w *]+\)\s*)?(&?codebreaker_code_\d+\.at_[0-9a-f]{4}(?:\[\d+\])?|\(*(\w+)))");
@@ -572,13 +590,13 @@ void decide_forced(Ctx16& c) {
     std::vector<std::string> untrusted;
     for (const std::string& n : c.order) {
         const std::string* text = c.mtexts.find(n);
-        if (!c.stems.contains(n) || text == nullptr || !unaff_cs.test(*text)) continue;
+        if (!c.stems.contains(n) || text == nullptr || call_given_cs(*text).empty()) continue;
         const std::string rest = without_own_data(*text);
-        const auto call = unaff_cs.search(rest);
-        if (!call) continue;
+        const std::string call = call_given_cs(rest);
+        if (call.empty()) continue;
         untrusted.push_back(n);
         std::string shown;   // (the call, on one line)
-        for (const char ch : std::string(call->group(0)))
+        for (const char ch : call)
             if (ch != '\n' && (ch != ' ' || (!shown.empty() && shown.back() != ' '))) shown += ch;
         if (!c.forced.contains(n)) c.evidence(n, "its decompiled calls pass the caller's CS (not trusted as C): " + shown.substr(0, 160));
     }

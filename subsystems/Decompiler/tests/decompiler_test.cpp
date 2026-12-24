@@ -909,6 +909,32 @@ CB_TEST("decompile.decompiler.a_loops_character_is_not_the_buffers_first", [] {
     CB_CHECK_EQ(dt_has(text, "cVar1 = psVar2->f_0;") && !dt_has(text, "f_0 = psVar2") ? string() : text, string());
 });
 
+// LZEXPAND's LZCOPY: `mov si, [bp+4]`, SI given another value on one way and used after both. That is the parameter given another value. The offset of a far
+// pointer moved on beside its segment (SETUPX's 5:9668) is not: it stays a variable of its own.
+CB_TEST("decompile.decompiler.a_word_parameter_moved_to_a_register_is_the_parameter", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    const auto text_of = [&](cb::Bytes code, const string& words) {
+        Fixture f;
+        dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+        c.settings.program = program;
+        c.settings.languages = c.settings.checkout / "subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages";
+        if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+        code.resize(0x40, 0x90);
+        for (const int x : {0x55, 0x8B, 0xEC, 0x5D, 0xC2, 0x02, 0x00}) code.push_back(static_cast<std::uint8_t>(x));   // g
+        cb::fs::write_file(f.dir.path() / "describe.bin", code);
+        cb::fs::write_text(f.description, "arch\tx86:LE:16:Protected Mode:default\nbytes\t10000000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                              "\t0\t47\nF\t10000000\tasks\t" + words + "\t__stdcall16near\t2\nF\t10000040\tg\t2\t__stdcall16near\t2\n");
+        return dc::Decompiler(c).run(f.description).texts.at("asks");
+    };
+    // push bp / mov bp, sp / push si / mov si, [bp+4] / cmp si, 400h / jl on / mov si, [si+10h] / on: push si / call g / pop si / pop bp / ret 2
+    const string word = text_of({0x55, 0x8B, 0xEC, 0x56, 0x8B, 0x76, 0x04, 0x81, 0xFE, 0, 0x04, 0x7C, 0x03, 0x8B, 0x74, 0x10, 0x56, 0xE8, 0x2C, 0, 0x5E, 0x5D, 0xC2, 0x02, 0}, "2");
+    CB_CHECK_EQ(dt_has(word, "g(a1);") && !dt_has(word, "= a1;") ? string() : word, string());
+    // push bp / mov bp, sp / push si / mov si, [bp+4] / mov es, [bp+6] / again: cmp byte ptr es:[si], 0 / je out / inc si / jmp again / out: push si / call g / ..
+    const string far_offset = text_of({0x55, 0x8B, 0xEC, 0x56, 0x8B, 0x76, 0x04, 0x8E, 0x46, 0x06, 0x26, 0x80, 0x3C, 0, 0x74, 0x03, 0x46, 0xEB, 0xF7, 0x56, 0xE8, 0x29, 0, 0x5E, 0x5D, 0xC2, 0x04, 0}, "4");
+    CB_CHECK_EQ(dt_has(far_offset, "a1_00 = (char *)a1;") ? string() : far_offset, string());
+});
+
 // SETUPX's 4:1036 keeps a table of far pointers in its frame: `mov [bp-6], ds` is half of one, no place DS is saved in, and its store was cut.
 CB_TEST("decompile.decompiler.the_segment_of_a_far_pointer_kept_in_a_local_is_stored", [] {
     const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");

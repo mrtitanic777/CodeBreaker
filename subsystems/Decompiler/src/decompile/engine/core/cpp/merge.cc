@@ -186,18 +186,68 @@ static bool addressTaken(Varnode *vn)
   return false;
 }
 
+// (CodeBreaker) A segment that is the same all through the function: a constant one, or a segment register as the function was entered with it (DS, SS).
+static bool standingSegment(Varnode *vn)
+
+{
+  while(vn->isWritten() && (vn->getDef()->code() == CPUI_COPY || vn->getDef()->code() == CPUI_CAST))
+    vn = vn->getDef()->getIn(0);
+  return vn->isConstant() || (vn->isInput() && vn->getSpace()->getType() != IPTR_SPACEBASE);
+}
+
+// (CodeBreaker) Is some value of the variable, moved on or not, one of the two words of a far pointer whose segment is not such a one?
+static bool halfOfFar(HighVariable *high)
+
+{
+  if (high->getType()->getMetatype() == TYPE_PTR) return true;
+  vector<Varnode *> work;
+  set<Varnode *> seen;
+  for(int4 i=0;i<high->numInstances();++i)
+    work.push_back(high->getInstance(i));
+  while(!work.empty()) {
+    if (seen.size() >= 200) return true;	// (not followed to its end: kept apart)
+    Varnode *vn = work.back();
+    work.pop_back();
+    if (!seen.insert(vn).second) continue;
+    list<PcodeOp *>::const_iterator iter;
+    for(iter=vn->beginDescend();iter!=vn->endDescend();++iter) {
+      PcodeOp *op = *iter;
+      switch(op->code()) {
+      case CPUI_SEGMENTOP:
+	if (!standingSegment(op->getIn(1))) return true;
+	break;
+      case CPUI_PIECE:
+	if (!standingSegment(op->getIn(0))) return true;
+	break;
+      case CPUI_COPY:
+      case CPUI_CAST:
+      case CPUI_INDIRECT:
+      case CPUI_MULTIEQUAL:
+      case CPUI_PTRADD:
+      case CPUI_PTRSUB:
+      case CPUI_INT_ADD:
+	work.push_back(op->getOut());
+	break;
+      default:
+	break;
+      }
+    }
+  }
+  return false;
+}
+
 // (CodeBreaker) A local on the stack that pointers reach (its Varnodes are address tied). So is every parameter's, but no buffer runs into one: a
-// pointer reaches it where its own address is taken (LZ32's LZRead counts its third down, in the parameter). In 16-bit code one stays apart: it may be the
-// offset of a far pointer whose segment moves on in a variable of its own (SETUPX's 5:9668).
+// pointer reaches it where its own address is taken (LZ32's LZRead counts its third down, in the parameter). In 16-bit code one that is half of a far
+// pointer stays apart too: its other half may move on in a variable of its own (SETUPX's 5:9668).
 static bool reachedLocal(HighVariable *high)
 
 {
   if (!high->isAddrTied() || high->isPersist()) return false;
   Varnode *vn = high->getTiedVarnode();
   if (vn->getSpace()->getType() != IPTR_SPACEBASE) return false;
-  if (vn->getSpace()->getSpacebase(0).size < 4) return true;
   Symbol *sym = high->getSymbol();
-  return sym == (Symbol *)0 || sym->getCategory() != Symbol::function_parameter || addressTaken(vn);
+  if (sym == (Symbol *)0 || sym->getCategory() != Symbol::function_parameter || addressTaken(vn)) return true;
+  return vn->getSpace()->getSpacebase(0).size < 4 && (sym->getType()->getSize() != vn->getSize() || halfOfFar(high));
 }
 
 // (CodeBreaker) A value of the function's own that begins as what a local on the stack holds is not that local, where pointers reach it: merged, each
