@@ -149,6 +149,36 @@ __pycache__/
 /Subsystems/Xna/tests/testdata/xnb_real/MotionBlurBlend.xnb
 /Subsystems/Xna/tests/testdata/xnb_real/font_12.xnb
 /tests/exe_gate/in/choice_src/choice.com
+/Drivers/Formats/tests/testdata/resources/comctl32_bitmap_133.bin
+/Drivers/Formats/tests/testdata/resources/comctl32_cursor_1.bin
+/Drivers/Formats/tests/testdata/resources/comctl32_dialog_1006.bin
+/Drivers/Formats/tests/testdata/resources/comctl32_groupcursor_102.bin
+/Drivers/Formats/tests/testdata/resources/comctl32_string_2050.bin
+/Drivers/Formats/tests/testdata/resources/comctl32_string_65.bin
+/Drivers/Formats/tests/testdata/resources/comctl32_version_1.bin
+/Drivers/Formats/tests/testdata/resources/shell32_accelerator_2.bin
+/Drivers/Formats/tests/testdata/resources/shell32_dialog_1069.bin
+/Drivers/Formats/tests/testdata/resources/shell32_dialog_1078.bin
+/Drivers/Formats/tests/testdata/resources/shell32_menu_226_ext.bin
+/Drivers/Formats/tests/testdata/resources/shell32_menu_351.bin
+/Drivers/Formats/tests/testdata/resources/shell32_string_267.bin
+/Drivers/Formats/tests/testdata/resources/shell32_string_277.bin
+/Drivers/Formats/tests/testdata/resources/shell32_version_1.bin
+/Drivers/Formats/tests/testdata/resources/wmsui32_accelerator_3972.bin
+/Drivers/Formats/tests/testdata/resources/wmsui32_dialog_2202.bin
+/Drivers/Formats/tests/testdata/resources/wmsui32_dialog_2206.bin
+/Drivers/Formats/tests/testdata/resources/wmsui32_menu_1110.bin
+/Drivers/Formats/tests/testdata/resources/wmsui32_menu_3000_ext.bin
+/Drivers/Formats/tests/testdata/resources/wmsui32_string_1331.bin
+/Drivers/Formats/tests/testdata/resources/wmsui32_string_1393.bin
+/Drivers/Formats/tests/testdata/resources/wmsui32_version_1.bin
+/Subsystems/Symbols/tests/testdata/driver_kit/MMDEVLDR.INC
+/Subsystems/Symbols/tests/testdata/driver_kit/NETVXD.INC
+/Subsystems/Symbols/tests/testdata/driver_kit/PAGESWAP.INC
+/Subsystems/Symbols/tests/testdata/driver_kit/VCACHE.INC
+/Subsystems/Symbols/tests/testdata/driver_kit/VKD.INC
+/Subsystems/Symbols/tests/testdata/driver_kit/VMM.INC
+/Subsystems/Verify.Exact/tests/testdata/data/p0/image.bin
 # --- end of kept outside ---
 # this machine's own resources (moved from the old checkout at the cutover): never committed
 /settings.json

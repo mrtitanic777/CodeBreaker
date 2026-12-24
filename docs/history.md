@@ -58,6 +58,7 @@ Histories merged with their commits kept:
 | 2026-10-21 | NASM fork (MASM mode) | The base of x86asm, the built-in assembler. The separate NASM was removed ([compiler tools](design/compiler-tools.md)). |
 | 2026-10-21 | XexTool-RE | The Xbox 360 XEX reader. |
 | 2026-10-21 | RetroMCP-Java (an MCPHackers fork) | Retired on 2026-11-20: CodeBreaker prepares a Minecraft version itself, with the MIT licence files kept beside that code. |
+| 2026-12-23 | CodeBreakerV2 (the second of the name) | CodeBreaker 4: the code of `src/` moved into layers and components since 2026-12-17 ([the move](MIGRATION.md)). Its tree replaced the old one. |
 | 2026-10-21 | Microsoft C 4.0, 5.0 and 6.0a projects | The period compilers' work (Microsoft's disks and runtime sources were left out). |
 
 On 2026-10-22 and 2026-10-23 the 29 folders of an older `Projects/` workspace were absorbed. The aim was to keep each project's

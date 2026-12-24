@@ -1,0 +1,149 @@
+# Build CodeBreaker with every compiler it supports and run its unit tests, on every push and pull request.
+# MSVC builds everything (the engines too) and runs the unit tests against them; Clang (clang-cl) and GCC (MinGW-w64)
+# build the program and its tests and run the tests (a test whose engine or input is not there skips itself).
+# The MSVC job also runs the command cases (cb_exe_gate: a case that needs what is not in the repository skips itself), the SDK samples
+# and a configure of the release package's source. The milestone regression needs the period toolchains and the original binaries
+# (docs/development/not-in-repo.md), so it stays on the developer's machine (codebreaker regress).
+# The Linux job builds with GCC on Ubuntu (Tools/Scripts/src/build_linux.sh) and runs the unit tests there (docs/guides/linux.md).
+# A test that skips for want of something CI provides fails instead: CB_REQUIRE_INPUTS (Kernel/Runtime/include/core/testing.hpp) names it per job. What CI provides: the JDK 21
+# (every job), and on Linux also the .NET SDK, g++ and objdump. The corpora, the games and the period toolchains stay out of CI: they skip.
+name: build
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  # (a run on master finishes, so that frequent pushes cannot keep every compiler from ever reporting; the newest waiting push runs next)
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CB_JOBS: 4
+  CB_MIN_FREE_GB: 0   # (disk_guard.cmd is for the developer's machine)
+
+jobs:
+  msvc:
+    runs-on: windows-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4   # the Java lane's front end reads JDK 21's trees
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Build
+        shell: cmd
+        run: call Build.cmd msvc Release codebreaker cb_tests cb_exe_gate cb_lane_worker cb_observe_worker
+      - name: Unit tests
+        shell: cmd
+        env:
+          CB_REQUIRE_INPUTS: needs a JDK   # (setup-java above)
+        run: build\msvc\Migrated\bin\Release\cb_tests.exe
+      # (a case that needs the corpus, the games, the period toolchains or the translator's tools skips itself: @needs in cases.txt)
+      - name: Command cases (cb_exe_gate)
+        shell: cmd
+        run: build\msvc\Migrated\bin\Release\cb_exe_gate.exe --repo "%GITHUB_WORKSPACE%" --exe build\msvc\Migrated\bin\Release\codebreaker.exe --jobs 4
+      - name: SDK samples
+        shell: cmd
+        run: call Tools\Scripts\src\sdk\samples.cmd
+      # (the release package is the committed source without its tests: it must configure on its own)
+      - name: The release package's source configures
+        shell: cmd
+        run: |
+          git archive --format=tar --prefix=pkg/ -o "%RUNNER_TEMP%\pkg.tar" HEAD || exit /b 1
+          "%SystemRoot%\System32\tar.exe" -xf "%RUNNER_TEMP%\pkg.tar" -C "%RUNNER_TEMP%" || exit /b 1
+          call VcVars.cmd || exit /b 1
+          cmake -S "%RUNNER_TEMP%\pkg" -B "%RUNNER_TEMP%\pkg-build" -G "Ninja Multi-Config" -DCB_MIGRATED=ON || exit /b 1
+
+  clang:
+    runs-on: windows-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4   # the Java lane's front end reads JDK 21's trees
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      # (the runner's Visual Studio STL needs a newer Clang than the clang-cl it ships, whose <format> does not compile against it)
+      - name: A current clang-cl
+        shell: cmd
+        run: choco upgrade llvm --version=22.1.8 -y --no-progress --allow-downgrade
+      - name: Build
+        shell: cmd
+        run: |
+          set "PATH=C:\Program Files\LLVM\bin;%PATH%"
+          call Build.cmd clang Release codebreaker cb_tests
+      - name: Unit tests
+        shell: cmd
+        env:
+          CB_REQUIRE_INPUTS: needs a JDK
+        run: build\clang\Migrated\bin\Release\cb_tests.exe
+
+  gcc:
+    runs-on: windows-latest
+    timeout-minutes: 300
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4   # the Java lane's front end reads JDK 21's trees
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          path-type: inherit   # (Windows' PATH too: the JDK, and the Windows tools the tests start)
+          install: mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja
+      - name: codebreaker.exe and the unit tests (GCC, MinGW-w64)
+        run: |
+          cmake -S . -B build/gcc -G "Ninja Multi-Config" -DCB_MIGRATED=ON -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+          cmake --build build/gcc --config Release --target codebreaker cb_tests -j 4
+      - name: Unit tests
+        env:
+          CB_REQUIRE_INPUTS: needs a JDK
+        run: ./build/gcc/Migrated/bin/Release/cb_tests.exe
+
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ninja and OpenSSL's development files
+        run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build libssl-dev
+      - uses: actions/setup-dotnet@v4   # the .NET 9 runtime the .NET decompiler's goldens resolved their references against
+        with:
+          dotnet-version: '9.0.x'
+      - uses: actions/setup-java@v4   # the Java lane's front end reads JDK 21's trees (the runner's own java is 17)
+        with:
+          distribution: temurin
+          java-version: '21'
+      # (Unicorn 2.1.4, built once by build_linux.sh: Ubuntu's package is another version)
+      - uses: actions/cache/restore@v4
+        id: deps
+        with:
+          path: work/linux-deps/prefix
+          key: linux-deps-ubuntu-24.04-unicorn-2.1.4
+      - name: codebreaker, the unit tests and the decompiler engine (Tools/Scripts/src/build_linux.sh)
+        run: CB_BUILD_JOBS=4 bash Tools/Scripts/src/build_linux.sh
+      # (kept once built, whatever the tests do)
+      - uses: actions/cache/save@v4
+        if: steps.deps.outputs.cache-hit != 'true'
+        with:
+          path: work/linux-deps/prefix
+          key: linux-deps-ubuntu-24.04-unicorn-2.1.4
+      # (the knowledge database needs a Linux file system; the runner's temp folder is one)
+      - name: Unit tests
+        env:
+          CB_REQUIRE_INPUTS: needs a JDK,needs the .NET SDK,needs g++ on PATH,needs a host C++ compiler that runs,needs objdump
+        run: CB_STATE="$RUNNER_TEMP/cb-state" build/linux/Migrated/bin/Release/cb_tests

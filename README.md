@@ -254,10 +254,9 @@ support different amounts of code. VB6 can be written too, but there's no compil
 
 ### Download
 
-The releases so far (up to 3.1.0) come from the first CodeBreaker repository. None has been made from this one yet.
-
 1. Download the latest ZIP from [**Releases**](https://github.com/mrtitanic777/CodeBreaker/releases/latest) and unzip it.
-   You need 64-bit Windows 10 or 11.
+   You need 64-bit Windows 10 or 11. For anything older, back to Windows XP, or to carry CodeBreaker on a USB stick, take the
+   `usb` ZIP instead: copy what is in it to the top of the stick and start `CodeBreaker.exe`, which picks the build for the computer.
 2. Open `bin\codebreaker.exe` to start the app.
 3. To use the command line, open PowerShell in the unzipped folder:
 
@@ -280,8 +279,8 @@ You need 64-bit Windows 10 or 11, Git, Python 3 (to run the tests in shards), an
 which brings CMake and Ninja. Some tests also need JDK 21.
 
 ```powershell
-git clone https://github.com/mrtitanic777/CodeBreakerV2.git
-cd CodeBreakerV2
+git clone https://github.com/mrtitanic777/CodeBreaker.git
+cd CodeBreaker
 .\Build.cmd msvc Release
 .\build\msvc\Migrated\bin\Release\codebreaker.exe
 ```

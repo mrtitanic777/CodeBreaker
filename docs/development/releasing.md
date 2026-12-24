@@ -12,7 +12,8 @@ what existing commands do or write.
 ## 1. Update the version
 
 1. In `CHANGELOG.md`, rename **Unreleased** to the new version and date. Add a new, empty **Unreleased** section above it.
-2. Change the four version values in `Shells/CodeBreaker.App/src/app/codebreaker.rc`.
+2. Change the four version values in `Shells/CodeBreaker.App/src/app/codebreaker.rc`, and what `version` prints: `ShowVersion` in
+   `Shells/CodeBreaker/src/Shell.cpp` and `tests/exe_gate/golden/version.txt`.
 3. Change the MCP server's version, its tests and its saved results:
    - `Shells/CodeBreaker.App/src/ui/mcp_symbols.cpp`
    - `Shells/CodeBreaker.App/tests/ui/mcp_server_test.cpp` and `Shells/CodeBreaker.App/tests/ui/mcp_services_test.cpp`

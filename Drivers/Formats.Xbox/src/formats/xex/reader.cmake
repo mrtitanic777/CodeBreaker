@@ -4,7 +4,7 @@
 # compile it; neither has a reader of its own.
 #
 # Use from a CMakeLists.txt:
-#   include("<CodeBreakerV2>/Drivers/Formats.Xbox/src/formats/xex/reader.cmake")
+#   include("<CodeBreaker>/Drivers/Formats.Xbox/src/formats/xex/reader.cmake")
 #   target_sources(<target> PRIVATE ${XEX_READER_SOURCES})
 #   target_include_directories(<target> PRIVATE ${XEX_READER_INCLUDE_DIR})
 # The sources compile with the including target's flags. Headers are included by their path under src/

@@ -62,7 +62,7 @@ int ListNamespace(const std::vector<std::string>& arguments, std::ostream& out, 
 int ShowVersion(std::ostream& out) {
     uint32_t core = 0;
     CbCore_GetVersion(&core);
-    out << "CodeBreaker shell 0.1, Core " << (core >> 16) << '.' << (core & 0xFFFF) << '\n';
+    out << "CodeBreaker 4.0.0, Core " << (core >> 16) << '.' << (core & 0xFFFF) << '\n';
     return 0;
 }
 

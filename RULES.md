@@ -1,8 +1,8 @@
-# The rules of CodeBreakerV2
+# The rules of CodeBreaker
 
-CodeBreakerV2 is CodeBreaker rebuilt as an NT-like system: a platform layer, a kernel (`Core.dll`), drivers,
-subsystems, an SDK library and shells. The first repository's `src/` held 6,949 source files in 32 folders, 19 of them over
-200 KB, with folders that overlapped in meaning: too big to index, search or build upon. These rules keep CodeBreakerV2
+Since version 4 CodeBreaker is built as an NT-like system: a platform layer, a kernel (`Core.dll`), drivers,
+subsystems, an SDK library and shells. The old `src/`, up to 3.1.0, held 6,949 source files in 32 folders, 19 of them over
+200 KB, with folders that overlapped in meaning: too big to index, search or build upon. These rules keep CodeBreaker
 from becoming that again. Every rule is checked by a tool; `Tools/RuleCheck/` checks them on every build,
 and a build with a violation fails.
 
@@ -15,7 +15,7 @@ the ones it prints.
 ## The layout
 
 ```
-CodeBreakerV2/
+CodeBreaker/
   Kernel/Platform/        Platform.dll       the HAL: the only code that knows the operating system
   Kernel/Core/            Core.dll           the kernel: object manager, handles, the namespace
   Drivers/<Name>/         Formats.Windows.dll ... format drivers (one family of formats each)

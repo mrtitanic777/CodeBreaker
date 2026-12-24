@@ -45,7 +45,7 @@ foreach(kind EXE SHARED STATIC MODULE)
       "${kind} linker flags of the Checked configuration")
 endforeach()
 
-# The language every target is compiled in; the warnings are for CodeBreakerV2's own components (cb_component), not
+# The language every target is compiled in; the warnings are for the system's own components (cb_component), not
 # for the migrated code, which Migration/Build.cmake builds with the flags it always had.
 if(MSVC)
   add_compile_options(/permissive- /utf-8 /Zc:__cplusplus /EHsc)

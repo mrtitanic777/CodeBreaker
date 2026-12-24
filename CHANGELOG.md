@@ -7,6 +7,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+## 4.0.0 — 2026-12-23
+
 - **More of Windows 95's 16-bit code is C that matches** (2026-12-23): 1,667 of the 2,221 functions of 25 modules, was 1,435 with SHELL.DLL and TOOLHELP.DLL
   uncheckable (now 92 of 113 and 58 of 86). A module's data is checked with its pointers aimed at the rebuilt functions, `VERR` and `VERW` say which selector
   they test, a word of a long is used as a word, and `CallProc32W` removes the parameters it is told to. A data file that does not compile says so.
@@ -30,9 +32,9 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   GDI+, every page of it, and where Windows has no AES, DES, 3DES or RSA of its own CodeBreaker does them itself.
 - **Converting into a folder with a space in its path works** (2026-12-23), as does a file with one in its name. On a write-protected USB stick the
   results go into `CodeBreaker` in the user's own folder.
-- **CodeBreaker lives in a new repository, CodeBreakerV2 (2026-12-17),** rebuilt as layers: a platform layer, a kernel, drivers, subsystems,
-  an SDK and shells. The code moved; what the commands do did not change. `src/<folder>` in the entries below is now a component
-  (`docs/MIGRATION.md`).
+- **CodeBreaker is rebuilt as layers**: a platform layer, a kernel, drivers, subsystems, an SDK and shells ([the design](docs/DESIGN.md)). The code
+  moved; what the commands do did not change. The rebuild was made in a repository of its own, CodeBreakerV2, whose history is joined with this one's.
+  `src/<folder>` in the entries below is now a component (`docs/MIGRATION.md`).
 - **One program** (2026-12-22): `CodeBreaker.exe` has every command, the window and the servers, and the commands over the kernel, which
   were a second program: `open`, `list`, `processors`, `drivers`, `namespace`, `version`, `extract FILE --file PATH OUT` and
   `inspect FILE --instructions`. They go through five format drivers: Windows, Xbox, consoles, media and archives.

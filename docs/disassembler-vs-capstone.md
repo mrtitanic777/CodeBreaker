@@ -27,7 +27,7 @@ The comparison program and its raw output are kept in the CodeBreaker repository
 (`work/system-rewrite/disasm-compare/`:
 `Compare.cpp`, `build.cmd`, `coverage.py`, `results*.txt`), which Git does not keep.
 
-- `Compare.exe <files>`: opens each file through CodeBreakerV2 (Core.dll with Formats.NE / Formats.PE), decodes every
+- `Compare.exe <files>`: opens each file through CodeBreaker (Core.dll with Formats.NE / Formats.PE), decodes every
   code section with both decoders in lockstep, and compares length, mnemonic (Intel synonyms such as je/jz are
   treated as the same), flow and branch target.
 - `Compare.exe --hex <bits> <bytes>...`: one chosen encoding through both decoders. Every bug below was confirmed

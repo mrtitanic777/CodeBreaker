@@ -1,6 +1,6 @@
 @echo off
 rem Build.cmd [msvc|clang|gcc|gcc32|all] [Release|Checked] [target ...]
-rem Builds CodeBreakerV2 -- all of it, the migrated components too -- into build\<compiler> and runs its tests (with
+rem Builds CodeBreaker -- all of it, the migrated components too -- into build\<compiler> and runs its tests (with
 rem targets, up to seven: builds only those, and runs no tests). CB_JOBS sets how many compile at once (default 16). cb_tests, the
 rem migrated components' tests, is run apart: python Migration\Measure.py test --shards 16. Visual Studio's environment (VcVars.cmd)
 rem gives CMake, Ninja, MSVC and clang; gcc is the MinGW-w64 g++ on the PATH;

@@ -1,6 +1,6 @@
 # CodeBreaker as a system: the design
 
-CodeBreaker turns binaries back into readable source. CodeBreakerV2 rebuilds it the way Windows NT is built: a platform
+CodeBreaker turns binaries back into readable source. Version 4 rebuilt it the way Windows NT is built: a platform
 layer that hides the operating system, a kernel that owns every object, drivers that understand binary formats,
 subsystems that decompile and write languages, an SDK library, and shells on top. The rules that keep it that
 way are in [`RULES.md`](../RULES.md); how the first repository's code came here is in
