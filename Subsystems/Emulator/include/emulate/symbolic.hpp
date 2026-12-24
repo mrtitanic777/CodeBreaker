@@ -2,7 +2,7 @@
 //
 // The shadow of a run (the path explorer's) makes an expression for every value an instruction derives from an input
 // -- a compare's six flags, most of which no jump ever reads. Built as solver terms they cost the run more than the
-// run itself, so an expression here is a plain node, and `Z3Terms` makes the solver's term of only those a path's
+// run itself, so an expression here is a plain node, and the solver (bit_solver.hpp) makes a circuit of only those a path's
 // conditions use (once each).
 //
 //     a bit-vector   bits > 0     Var Const Add Sub And Or Xor Mul UDiv URem SDiv SRem Neg Not Shl LShr AShr ZExt SExt
@@ -26,9 +26,6 @@
 #include <unordered_map>
 
 #include "core/arena.hpp"
-
-struct _Z3_context;   // Z3's handles (z3.h), declared here so the header stays light
-struct _Z3_ast;
 
 namespace cb::emulate::symbolic {
 
@@ -98,32 +95,5 @@ private:
 // shared sub-expression is walked once; one memo is for one pool.
 using InputsMemo = std::unordered_map<const Expr*, std::set<std::string_view>>;
 const std::set<std::string_view>& inputs(const Expr* e, InputsMemo& memo);
-
-// A Z3 context made for the terms, deleted with this object.
-class Z3Context {
-public:
-    Z3Context();
-    Z3Context(const Z3Context&) = delete;
-    Z3Context& operator=(const Z3Context&) = delete;
-    ~Z3Context();
-    _Z3_context* handle() const { return ctx_; }
-
-private:
-    _Z3_context* ctx_;
-};
-
-// The solver terms of expressions in one Z3 context, each made once (by node identity). The terms belong to the
-// context, which the caller keeps alive for as long as it uses them. The context is made without reference counting
-// (Z3_mk_context): its terms live until it is deleted.
-class Z3Terms {
-public:
-    explicit Z3Terms(_Z3_context* ctx) : ctx_(ctx) {}
-    // The term of `e`. A node that is not an expression of consistent widths is an InternalError.
-    _Z3_ast* term(const Expr* e);
-
-private:
-    _Z3_context* ctx_;
-    std::unordered_map<const Expr*, _Z3_ast*> memo_;
-};
 
 }  // namespace cb::emulate::symbolic

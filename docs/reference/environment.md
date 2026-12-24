@@ -77,7 +77,7 @@ Set them the same way in the runs you compare.
 | `CB_NET_PORT_OFFSET` | number | Move the title's network ports up by this number (to run two copies on one computer) *(game runtime)* |
 | `CB_NO_CACHE` | flag | Do not read or write the build cache (results are the same, only slower; set it to rule the cache out) |
 | `CB_NO_CALL_OVERRIDES` | flag | Describe: ignore the recorded per-call overrides (set it to compare with and without them) |
-| `CB_NO_CONCOLIC` | flag | Verify lanes: skip the concolic input search (it is skipped too where Z3 cannot be loaded) |
+| `CB_NO_CONCOLIC` | flag | Verify lanes: skip the concolic input search |
 | `CB_NO_DS_OWN` | flag | Module scan: do not excuse code that owns the data segment |
 | `CB_NO_FP_CACHE` | flag | Verify lanes: do not reuse a verdict recorded for the same fingerprint |
 | `CB_NO_GATE` | flag | Gate: skip the Win16 gate (the regress command sets it for its child runs) |

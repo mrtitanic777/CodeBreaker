@@ -102,7 +102,6 @@ licence texts are beside them). Versions and hashes are in ThirdParty/Bundled/RE
   - Unicorn 2.1.4 (GPL-2.0; parts LGPL-2.0, LGPL-2.1 and QEMU's per-file licences; unicorn-LICENSE.txt). Its
     complete source, its licence files, its authors and a written offer are in ThirdParty/Bundled/unicorn
     (unicorn-2.1.4-source.zip, in the repository and in every download) - https://github.com/unicorn-engine/unicorn
-  - Z3 5.3.2 (MIT, Microsoft Corporation; z3-LICENSE.txt) - https://github.com/Z3Prover/z3
 
 By the same author, under the MIT License:
   - Subsystems/Java                   the Java transpiler (config/java/LICENSE)

@@ -42,8 +42,6 @@ The rule is `Shells/CodeBreaker.Start/src/ProgramChoice.cpp`. The processor must
 
 ## What the 32-bit mode does not have
 
-- The Z3 solver, which is here as a 64-bit program only. A check that runs code then tries guessed inputs instead of inputs solved for each path, and does
-  not claim to have seen all paths.
 - More than 2 GB of memory on 32-bit Windows, or 4 GB on 64-bit Windows: very large programs need the 64-bit mode.
 
 Code is run on an x86 processor of CodeBreaker's own (`Subsystems/Emulator/src/cpu/own_x86.cpp`): 16-bit, 32-bit and 64-bit Windows programs and DOS programs.
@@ -56,7 +54,7 @@ carries, so the computer's clock must be about right. It does not use a proxy.
 ## How the 32-bit program was tested
 
 `cb_tests` runs in both builds. In 32-bit on Windows 11 (2026-12-23) every test of the emulators, of verification, of DOS programs and of ports passed on the
-processor of CodeBreaker's own, but one, which needs a Java compiler; the solver's own tests were skipped.
+processor of CodeBreaker's own, but one, which needs a Java compiler; the solver of that day, Z3, was missing there. CodeBreaker's own, which took its place, runs in both.
 
 On Windows XP itself the same day, in a virtual machine, the tests of that processor, of 16-bit Windows and DOS programs, and of verification
 (16-bit, 32-bit and driver functions) all passed, and CodeBreaker's own TLS 1.2 downloaded from github.com. The tests that need OpenSSL, Unicorn, Z3

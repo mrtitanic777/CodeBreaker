@@ -694,7 +694,7 @@ Profile Win16Lane::profile(const stdfs::path&) const {
         inputs += "| ";
     }
     const std::string settings = std::format("kind=ne judge={} comparer={} options={} inputs=[{}] guided={},{} paths={},{},{},{}", kRev, compare::kRevision,
-                                             spec_.compiler_options, inputs, lane_common::kGuidedBudget, lane_common::kMaxGuided, ready,
+                                             spec_.compiler_options, inputs, lane_common::kGuidedBudget, lane_common::kMaxGuided, ready ? concolic::kRevision : 0,
                                              lane_common::kPathBudget, lane_common::kMaxPaths, stamp);
     const Bytes bytes(settings.begin(), settings.end());
     return {crypto::to_hex(crypto::sha1(bytes)).substr(0, 12), settings};

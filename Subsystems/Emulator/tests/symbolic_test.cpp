@@ -1,44 +1,32 @@
-// emulate/symbolic_test.cpp -- the expression pool's folding rules, the inputs of an expression, and the Z3 terms
+// emulate/symbolic_test.cpp -- the expression pool's folding rules, the inputs of an expression, and what they mean
 // checked by asking the solver real questions.
 #include "emulate/symbolic.hpp"
 
 #include <optional>
+#include <vector>
 
 #include "core/error.hpp"
 #include "core/testing.hpp"
-#include "core/z3_api.hpp"
+#include "emulate/bit_solver.hpp"
 
 using namespace cb;
 using namespace cb::emulate::symbolic;
 
 namespace {
 
-// Whether the conditions can all hold at once (Z3 says sat), and the value of `var` in the model when they can.
+// Whether the conditions can all hold at once, and the value of input `wanted` when they can.
 struct Answer {
     bool sat = false;
     std::optional<std::uint64_t> value;
 };
 
 Answer solve(const std::vector<const Expr*>& conditions, const Expr* wanted = nullptr) {
-    const auto& z = z3::api();
-    Z3Context context;
-    Z3Terms terms(context.handle());
-    Z3_solver solver = z.Z3_mk_solver(context.handle());
-    z.Z3_solver_inc_ref(context.handle(), solver);
-    for (const Expr* c : conditions) z.Z3_solver_assert(context.handle(), solver, terms.term(c));
+    BitSolver solver;
+    std::vector<BitSolver::Literal> asked;
+    for (const Expr* c : conditions) asked.push_back(solver.literal(c));
     Answer a;
-    a.sat = z.Z3_solver_check(context.handle(), solver) == Z3_L_TRUE;
-    if (a.sat && wanted != nullptr) {
-        Z3_model model = z.Z3_solver_get_model(context.handle(), solver);
-        z.Z3_model_inc_ref(context.handle(), model);
-        Z3_ast value = nullptr;
-        if (z.Z3_model_eval(context.handle(), model, terms.term(wanted), true, &value)) {
-            std::uint64_t v = 0;
-            if (z.Z3_get_numeral_uint64(context.handle(), value, &v)) a.value = v;
-        }
-        z.Z3_model_dec_ref(context.handle(), model);
-    }
-    z.Z3_solver_dec_ref(context.handle(), solver);
+    a.sat = solver.check(asked, 10'000'000) == BitSolver::Answer::Sat;
+    if (a.sat && wanted != nullptr) a.value = solver.value(wanted->name, wanted->bits);
     return a;
 }
 
@@ -155,7 +143,7 @@ CB_TEST("emulate.symbolic.inputs_are_the_variables_an_expression_is_over", [] {
     CB_CHECK(inputs(chain, big) == (std::set<std::string_view>{"a"}));
 });
 
-CB_TEST("emulate.symbolic.z3_finds_the_input_that_satisfies_a_compare", [] { cb::testing::require_z3();
+CB_TEST("emulate.symbolic.the_solver_finds_the_input_that_satisfies_a_compare", [] {
     ExprPool p;
     const Expr* x = p.var("x", 32);
     // x + 1 == 5
@@ -168,7 +156,7 @@ CB_TEST("emulate.symbolic.z3_finds_the_input_that_satisfies_a_compare", [] { cb:
     CB_CHECK(!solve({eq, p.nonzero(p.binary(Op::Xor, x, p.constant(4, 32)))}).sat);
 });
 
-CB_TEST("emulate.symbolic.z3_terms_agree_with_the_arithmetic", [] { cb::testing::require_z3();
+CB_TEST("emulate.symbolic.the_solver_agrees_with_the_arithmetic", [] {
     // For each operation: a condition `op(5, 3) == expected` over constants must be satisfiable, and `!= expected` not.
     struct Case { Op op; std::uint64_t a, b, expected; };
     const Case cases[] = {
@@ -204,7 +192,7 @@ CB_TEST("emulate.symbolic.z3_terms_agree_with_the_arithmetic", [] { cb::testing:
     CB_CHECK(equals(p.to_bool(p.negate(is_big)), 0, 8));
 });
 
-CB_TEST("emulate.symbolic.z3_comparisons_signed_and_unsigned", [] { cb::testing::require_z3();
+CB_TEST("emulate.symbolic.comparisons_signed_and_unsigned", [] {
     ExprPool p;
     const Expr* minus_one = p.constant(0xFF, 8);
     const Expr* one = p.constant(1, 8);
@@ -220,22 +208,14 @@ CB_TEST("emulate.symbolic.z3_comparisons_signed_and_unsigned", [] { cb::testing:
     CB_CHECK(!solve({p.nonzero(p.constant(0, 8))}).sat);
 });
 
-CB_TEST("emulate.symbolic.z3_terms_are_made_once_per_node", [] { cb::testing::require_z3();
+CB_TEST("emulate.symbolic.a_condition_is_one_literal_however_often_it_is_made", [] {
     ExprPool p;
-    Z3Context context;
-    Z3Terms terms(context.handle());
+    BitSolver solver;
     const Expr* x = p.var("x", 16);
-    const Expr* sum = p.binary(Op::Add, x, x);
-    CB_CHECK(terms.term(sum) == terms.term(sum));
-    CB_CHECK(terms.term(x) == terms.term(x));
-    // two nodes of the same shape are two terms in the pool's eyes but Z3 itself shares structurally equal terms
-    CB_CHECK(terms.term(p.var("x", 16)) == terms.term(x));
-});
-
-CB_TEST("emulate.symbolic.mismatched_widths_are_an_internal_error_not_a_crash", [] { cb::testing::require_z3();
-    ExprPool p;
-    Z3Context context;
-    Z3Terms terms(context.handle());
-    const Expr* bad = p.binary(Op::Add, p.var("x", 8), p.var("y", 16));
-    CB_CHECK_THROWS_AS(InternalError, (void)terms.term(bad));
+    const Expr* odd = p.nonzero(p.binary(Op::And, x, p.constant(1, 16)));
+    CB_CHECK(solver.literal(odd) == solver.literal(odd));
+    // two nodes of the same shape are two in the pool's eyes; the solver sees one circuit
+    const Expr* again = p.nonzero(p.binary(Op::And, p.var("x", 16), p.constant(1, 16)));
+    CB_CHECK(again != odd && solver.literal(again) == solver.literal(odd));
+    CB_CHECK(solver.literal(p.negate(odd)) == BitSolver::negated(solver.literal(odd)));
 });

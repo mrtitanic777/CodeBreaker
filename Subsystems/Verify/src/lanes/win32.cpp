@@ -66,7 +66,7 @@ Profile Win32Lane::profile(const stdfs::path&) const {
     std::string settings = std::format("win32 rev {} compare {} max_calls {} max_support {} directed {} {} guided {} {}", kRev, compare::kRevision, kMaxCalls,
                                        kMaxSupport, kMaxDirected, kHarvestDepth, lane_common::kGuidedBudget, lane_common::kMaxGuided);
     // (and whether the paths are explored, and with what: the lifter and its specification)
-    settings += std::format(" paths {} {} {} {} {}", paths, lane_common::kPathBudget, lane_common::kMaxPaths, lane_common::kGuidedRest,
+    settings += std::format(" paths {} {} {} {} {} {}", paths ? concolic::kRevision : 0, lane_common::kPathBudget, lane_common::kMaxPaths, lane_common::kGuidedRest, concolic::kSolverSteps,
                             paths && services_.lifters != nullptr ? file_stamp(services_.lifters->config().exe) : std::string());
     settings += " inputs";
     for (const Vector& v : vectors()) settings += " [" + win32::vector_text(v) + "]";

@@ -90,7 +90,7 @@ Other places:
 | `Tools/Scripts/src/` | Build, gate and release scripts ([what each does](../../Tools/Scripts/README.md)); `Build.cmd` at the root is the build. |
 | `build/` | The build output: `codebreaker.exe`, the programs it starts, and the generated knowledge index. |
 | `toolchains/` | The compilers, assemblers and linkers a lane uses. |
-| `ThirdParty/Bundled` | Vendored libraries (SQLite, zlib, nlohmann JSON) and the Unicorn, Capstone and Z3 libraries. |
+| `ThirdParty/Bundled` | Vendored libraries (SQLite, zlib, nlohmann JSON) and the Unicorn library. |
 
 The C++ rules for writing code in these areas are in [the C++ guide](../development/cpp-guide.md).
 
@@ -300,8 +300,8 @@ SH-4's FPU, the RSP's vector unit, DMA).
 ### Where the inputs come from
 
 Fixed and random inputs are the start. Then a path explorer (`Subsystems/Verify/src/concolic.cpp`) follows each run of the original with a symbolic
-shadow: the p-code of every instruction is evaluated over the inputs, and each condition a path went by is turned and asked of the
-Z3 solver. The answer is an input that takes the other side. One input is kept per new path and run on both sides.
+shadow: the p-code of every instruction is evaluated over the inputs, and each condition a path went by is turned and asked of
+CodeBreaker's own solver (`Subsystems/Emulator/src/bit_solver.cpp`). The answer is an input that takes the other side. One input is kept per new path and run on both sides.
 
 When every condition of every path found was turned or proved impossible, the verdict says `paths-all`: all paths of the original
 were reached and matched, for the inputs the explorer may set. This says nothing about values a path does not branch on.

@@ -82,7 +82,7 @@ is very different, files ending in `_win.cpp` and `_posix.cpp` hold each version
 | `fs.hpp`, `random_file.hpp` | Files, folders, mapped files, temporary folders and environment variables |
 | `file_lock.hpp` | Locks shared between processes |
 | `process.hpp` | Starting programs, reading their output and stopping them after a time limit |
-| `dynlib.hpp` | Loading Unicorn, Capstone and Z3 |
+| `dynlib.hpp` | Loading Unicorn |
 | `sys.hpp` | Terminals, time, memory, processor use and priorities |
 | `socket.hpp` | TCP connections |
 | `crypto.hpp` | Hashes, encryption and random data, using Windows CNG or OpenSSL |

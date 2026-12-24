@@ -546,7 +546,7 @@ Profile DriverLane::profile(const stdfs::path&) const {
     const std::string settings = std::format(
         "kind=le judge={} comparer={} cap={} inputs={},{},{},{} segments={} tools=[{}] services={},{},{} paths={},{},{},{}", kRev, compare::kRevision,
         edrv::kInstructionCap, control.first.size(), control.more.size(), service.first.size(), service.more.size(), spec_.segment_classes,
-        text::join(tools, ";"), size.service_tables, size.services_named, size.devices_named, ready, lane_common::kPathBudget, lane_common::kMaxPaths, stamp);
+        text::join(tools, ";"), size.service_tables, size.services_named, size.devices_named, ready ? concolic::kRevision : 0, lane_common::kPathBudget, lane_common::kMaxPaths, stamp);
     const Bytes bytes(settings.begin(), settings.end());
     return {crypto::to_hex(crypto::sha1(bytes)).substr(0, 12), settings};
 }

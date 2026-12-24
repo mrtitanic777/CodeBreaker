@@ -284,7 +284,7 @@ Delete extra build folders when you've finished with them. Each one can be sever
 Most were made on 2026-11-11, when CodeBreaker moved to C++. The numbers are cited in the code.
 
 1. **Unicorn and Capstone are prebuilt DLLs**, kept beside `codebreaker.exe` and opened by one loader (`core/dynlib.hpp`).
-2. **Z3 is a prebuilt DLL** too, `libz3.dll`.
+2. **The solver is CodeBreaker's own**, `emulate/bit_solver` (2026-12-23). Until then it was Z3, a prebuilt DLL.
 3. **The app is native C++** (2026-11-18): Win32, Direct2D and DirectWrite (GDI+ on older Windows), in `Shells/CodeBreaker.App/src/app/window_*`. It doesn't use .NET, Qt or a web view. The app and
    `codebreaker convert` use the same conversion code, `app/convert`.
 4. **PCRE2 isn't used.** Adding it would need measurements showing that `cb::Regex` is too slow.

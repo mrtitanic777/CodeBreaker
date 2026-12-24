@@ -144,9 +144,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 126,
-      "lines": 24000,
-      "publicHeaderLines": 8352,
+      "files": 124,
+      "lines": 23848,
+      "publicHeaderLines": 8284,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
     },
@@ -996,9 +996,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 240,
-      "lines": 66087,
-      "publicHeaderLines": 8243,
+      "files": 243,
+      "lines": 67041,
+      "publicHeaderLines": 8278,
       "largestFile": "src/cpu/own_x86.cpp",
       "largestFileLines": 1796
     },
@@ -1533,8 +1533,8 @@
       "exports": [],
       "linked": true,
       "files": 133,
-      "lines": 36210,
-      "publicHeaderLines": 5184,
+      "lines": 36207,
+      "publicHeaderLines": 5187,
       "largestFile": "tests/translate/java_ports_test.cpp",
       "largestFileLines": 1578
     },
@@ -1858,7 +1858,7 @@
   ],
   "totals": {
     "components": 53,
-    "lines": 1600802,
+    "lines": 1601601,
     "exports": 54
   }
 }

@@ -284,7 +284,7 @@ epp::Region needs_a_relation(std::uint32_t at, std::uint32_t two = 0x38600002) {
                      kBlr});
 }
 
-CB_TEST("verify.lanes.powerpc.the_paths_of_the_original_are_found_by_following_the_run_with_the_lifter", [] { cb::testing::require_z3();
+CB_TEST("verify.lanes.powerpc.the_paths_of_the_original_are_found_by_following_the_run_with_the_lifter", [] {
     emulate::pcode::Lifter* lifter = ppc_lifter_here();
     if (lifter == nullptr) return;   // (no pcodecheck on this machine)
     const epp::Region original = needs_a_relation(kOriginal);

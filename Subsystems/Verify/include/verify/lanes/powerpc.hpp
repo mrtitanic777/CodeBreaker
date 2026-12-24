@@ -55,8 +55,8 @@ public:
     static constexpr std::size_t kArguments = 8;                      // r3-r10
     static constexpr std::uint32_t kRebuiltOffset = 0x01000000;       // the rebuilt image sits at least this far above the original
     // A question over 64-bit registers is a bigger one for the solver than the 16-bit lane's: those it cannot answer cost it four times as
-    // long before it gives up. A quarter of concolic::kSolverSteps -- still z3's own steps, the same on any machine.
-    static constexpr std::uint32_t kSolverSteps = 500000;
+    // long before it gives up. A quarter of concolic::kSolverSteps -- still the solver's own steps, the same on any machine.
+    static constexpr std::uint32_t kSolverSteps = 5'000'000;
 
     using Region = emulate::powerpc::Region;
     using Span = emulate::powerpc::AddressRange;                       // [lo, hi)

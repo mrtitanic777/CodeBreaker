@@ -27,11 +27,11 @@ git -C "%ROOT%" archive --format=tar --prefix=%NAME%/ -o "%REL%\%NAME%.tar" HEAD
 del /q "%REL%\%NAME%.tar"
 
 mkdir "%OUT%\bin"
-for %%F in (codebreaker.exe cb_lane_worker.exe cb_observe_worker.exe decompiler.exe pcodecheck.exe unicorn.dll libz3.dll Core.dll Platform.dll Formats.Archives.dll Formats.Consoles.dll Formats.Media.dll Formats.Windows.dll Formats.Xbox.dll) do copy /y "%EXE%\%%F" "%OUT%\bin\" >nul || exit /b 1
+for %%F in (codebreaker.exe cb_lane_worker.exe cb_observe_worker.exe decompiler.exe pcodecheck.exe unicorn.dll Core.dll Platform.dll Formats.Archives.dll Formats.Consoles.dll Formats.Media.dll Formats.Windows.dll Formats.Xbox.dll) do copy /y "%EXE%\%%F" "%OUT%\bin\" >nul || exit /b 1
 rem decompiler.exe is made again, optimized by a profile of itself at work (about two minutes; its output is checked against the built one's)
 call "%HERE%speed\profiled_decompiler.cmd" || exit /b 1
 copy /y "%ROOT%\build\profiled\decompiler.exe" "%OUT%\bin\" >nul || exit /b 1
-rem the DLLs' licence texts go beside them (Unicorn's GPL-2.0, Capstone's BSD and LLVM texts, Z3's MIT), and NOTICE
+rem the DLLs' licence texts go beside them (Unicorn's GPL-2.0, Capstone's BSD and LLVM texts), and NOTICE
 copy /y "%ROOT%\ThirdParty\Bundled\bin\*.txt" "%OUT%\bin\" >nul || exit /b 1
 copy /y "%ROOT%\NOTICE" "%OUT%\bin\NOTICE.txt" >nul || exit /b 1
 if not exist "%OUT%\CMakeLists.txt" (echo the package has no source& exit /b 1)

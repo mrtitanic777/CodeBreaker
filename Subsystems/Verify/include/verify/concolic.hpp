@@ -9,7 +9,7 @@
 // input could hold it. This one knows: each run of the original is followed by its symbolic shadow (the decompiler's
 // own p-code of each instruction, evaluated over the inputs), so the run hands back the conditions its path went by,
 // as expressions over the inputs (arguments, bytes of memory, what an unmodelled Windows call returns). One condition
-// turned the other way, with all those before it kept, is a question for an SMT solver (Z3): an input that answers it
+// turned the other way, with all those before it kept, is a question for the solver (emulate/bit_solver): an input that answers it
 // takes the same way to that jump and then the other way -- a new path, and often a jump direction no input took yet.
 // Asked again of each new run, this walks the tree of the function's paths (generational search):
 //
@@ -19,6 +19,7 @@
 //   * a condition the solver proves cannot be turned is a path that does not exist;
 //   * of the inputs that turn a comparison, one at its bound is taken where there is one (what was compared equal to
 //     what it was compared with, or one off it), so that a bound written one off in a rebuild shows;
+//   * a zero test is turned with 2 rather than 1 where it can be, so that one rebuilt as a test for 1 shows;
 //   * one input is kept for each new path, to be run on both sides by the judge.
 //
 // `complete` is the strong claim: every condition of every path found was turned or proved impossible, the solver
@@ -36,8 +37,8 @@
 // by those). `known` holds the trails of seeds already run without a shadow (by the judge, for their verdicts): of
 // seeds that took the same path only the first is run again with one.
 //
-// The solver's limits are counted in its own steps (Z3's rlimit), not in time: the same function is then explored the
-// same way on any machine, however busy -- a verdict must not depend on the load. Each exploration has a Z3 context of
+// The solver's limits are counted in its own steps, not in time: the same function is then explored the
+// same way on any machine, however busy -- a verdict must not depend on the load. Each exploration has a solver of
 // its own, so what it finds does not depend on what was explored before in the same process.
 #pragma once
 
@@ -55,7 +56,9 @@
 
 namespace cb::verify::concolic {
 
-inline constexpr std::uint32_t kSolverSteps = 2'000'000;   // one question's
+inline constexpr std::uint32_t kSolverSteps = 20'000'000;  // one question's
+// Which inputs the explorer finds: part of what a kept verdict depends on. 1: Z3's; 2: CodeBreaker's own solver.
+inline constexpr int kRevision = 2;
 inline constexpr int kQuestions = 256;                     // questions asked of one function at most
 
 // One decision of a run: the jump at `site`, taken or not.

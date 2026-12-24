@@ -8,7 +8,6 @@
 #include "core/error.hpp"
 #include "core/testing.hpp"
 #include "core/unicorn_api.hpp"
-#include "core/z3_api.hpp"
 
 using namespace cb;
 
@@ -46,7 +45,7 @@ void check_system_library() {
     const char* const first = "getpid";
     const char* const second = "getppid";
     CB_CHECK_EQ(DynLib::file_name_for("capstone"), "libcapstone.so");
-    CB_CHECK_EQ(DynLib::file_name_for("libz3"), "libz3.so");
+    CB_CHECK_EQ(DynLib::file_name_for("libunicorn"), "libunicorn.so");
 #endif
     CB_CHECK(system.function<GetTick>(first) != nullptr);
     CB_CHECK_THROWS_AS(NotFoundError, system.function<GetTick>("NoSuchFunctionAtAll"));
@@ -109,33 +108,4 @@ CB_TEST("core.capstone.disassembles_x86", [] {
     csh unused = 0;
     CB_CHECK_THROWS_AS(Error, disasm::capstone::check(cs.cs_open(static_cast<cs_arch>(99), CS_MODE_32, &unused), "cs_open"));
     disasm::capstone::check(cs.cs_close(&handle), "cs_close");
-});
-
-CB_TEST("core.z3.solves_a_bitvector_equation", [] { testing::require_z3();
-    const auto& z = z3::api();
-    CB_CHECK(!z3::version_string().empty());
-    Z3_config cfg = z.Z3_mk_config();
-    Z3_context ctx = z.Z3_mk_context(cfg);
-    z.Z3_del_config(cfg);
-    Z3_sort bv32 = z.Z3_mk_bv_sort(ctx, 32);
-    Z3_ast x = z.Z3_mk_const(ctx, z.Z3_mk_string_symbol(ctx, "x"), bv32);
-    Z3_ast one = z.Z3_mk_unsigned_int64(ctx, 1, bv32);
-    Z3_ast five = z.Z3_mk_unsigned_int64(ctx, 5, bv32);
-    Z3_solver solver = z.Z3_mk_solver(ctx);
-    z.Z3_solver_inc_ref(ctx, solver);
-    z.Z3_solver_assert(ctx, solver, z.Z3_mk_eq(ctx, z.Z3_mk_bvadd(ctx, x, one), five));   // x + 1 == 5
-    CB_CHECK_EQ(static_cast<int>(z.Z3_solver_check(ctx, solver)), static_cast<int>(Z3_L_TRUE));
-    Z3_model model = z.Z3_solver_get_model(ctx, solver);
-    z.Z3_model_inc_ref(ctx, model);
-    Z3_ast value = nullptr;
-    CB_CHECK(z.Z3_model_eval(ctx, model, x, true, &value));
-    std::uint64_t result = 0;
-    CB_CHECK(z.Z3_get_numeral_uint64(ctx, value, &result));
-    CB_CHECK_EQ(result, 4u);
-    // adding a contradiction makes it unsatisfiable
-    z.Z3_solver_assert(ctx, solver, z.Z3_mk_bvugt(ctx, x, five));
-    CB_CHECK_EQ(static_cast<int>(z.Z3_solver_check(ctx, solver)), static_cast<int>(Z3_L_FALSE));
-    z.Z3_model_dec_ref(ctx, model);
-    z.Z3_solver_dec_ref(ctx, solver);
-    z.Z3_del_context(ctx);
 });

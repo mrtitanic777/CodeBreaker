@@ -7,6 +7,10 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **The solver is CodeBreaker's own; Z3 is gone** (2026-12-23): `emulate/bit_solver` finds the inputs that take each path of a function, or proves there are
+  none. Asked 39,500 questions from real modules beside Z3 it never contradicted it, settled 187 that Z3 gave up on (Z3 settled 23 that it did not) and took less
+  than half the time. The 32-bit program has it too, so a check on Windows XP explores paths as on Windows 11. It turns a zero test with 2 rather than 1 where
+  it can: `x != 0` rebuilt as `x == 1` is caught. `libz3.dll` (17 MB) is no longer part of a download. Stored verdicts are judged again.
 - **The window, the commands, the MCP server and the SDK open files through the kernel** (2026-12-23): put a format driver of your own
   (`Formats.<Name>.dll`, `CbDriver.h`) beside the program and `info`, the window and `cb_binary_open` read its files too. The window opens ZIP
   archives as it does discs and disk images. `CbCore_OpenImageBytes`, `CbCore_QueryDriverName` and `CB_OBJECT_UNIQUE_NAME` are new;
@@ -15,7 +19,7 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   low 16 bits of the stack pointer. Stored verdicts of 32-bit programs and drivers are judged again.
 - **Checking works in the 32-bit program, so on Windows XP too** (2026-12-23): where the Unicorn library cannot be loaded, 16-, 32- and 64-bit x86 programs and DOS
   programs run on an x86 processor of CodeBreaker's own (`Subsystems/Emulator/src/cpu/own_x86.cpp`). It was compared with Unicorn on 144,000 random
-  instructions. Without the Z3 solver a check tries guessed inputs instead of giving up.
+  instructions.
 - **Two processor descriptions loaded at the same moment no longer damage each other** (2026-12-23): a crash when several threads opened emulators at once.
 - **Downloads work on Windows XP, and on every Windows before 10** (2026-12-23): CodeBreaker has a TLS 1.2 of its own (elliptic-curve key exchange,
   AES-GCM, certificates checked against Mozilla's list of authorities), used where Windows' own is too old for today's servers.

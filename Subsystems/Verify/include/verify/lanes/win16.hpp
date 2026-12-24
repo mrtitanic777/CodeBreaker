@@ -17,7 +17,7 @@
 //
 // Besides the fixed inputs and the directed ones (the constants the code compares with), each function is run on inputs found path by path
 // (verify/concolic): the original is run with its symbolic shadow (emulate/native_shadow: the decompiler's own p-code over the arguments, the words
-// of the data segment and of the scratch segment, and what an unmodelled Windows call returns), and z3 is asked for inputs that turn each condition
+// of the data segment and of the scratch segment, and what an unmodelled Windows call returns), and the solver is asked for inputs that turn each condition
 // of its path -- one input kept per new path, and the verdict's limits say how many paths there were (`paths=N`) and whether those are all
 // (`paths-all`). Where the lifter is not there (the lane is given none), or with CB_NO_CONCOLIC=1, the inputs are guessed instead (verify/guided).
 //

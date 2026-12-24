@@ -8,7 +8,7 @@
 #include <unordered_set>
 
 #include "core/error.hpp"
-#include "core/z3_api.hpp"
+#include "emulate/bit_solver.hpp"
 
 namespace cb::verify::concolic {
 
@@ -38,128 +38,112 @@ struct TrailHash {
 };
 using TrailSet = std::unordered_set<Trail, TrailHash>;
 
-// One exploration's solver: a context of its own, the terms of the conditions (made once each), and a solver per run.
+// One exploration's solver. The questions of one run come mostly in the order of its path, each one condition further
+// on: one solver for them all makes each condition once and keeps what it learned of them.
 class Solver {
 public:
-    Solver() : terms_(context_.handle()) {}
-    ~Solver() {
-        for (auto& [run, held] : solvers_) release(held.solver);
-    }
-    Solver(const Solver&) = delete;
-    Solver& operator=(const Solver&) = delete;
-
-    // The questions of one run come mostly in the order of its path, each one condition further on, so one solver
-    // per run keeps the conditions of its path asserted as far as asked. A question about condition `j` of the run's
-    // path: its first `j` conditions as they went, and this one the other way. The inputs that answer it, or the
-    // result when they cannot.
     enum class Answer { Sat, Unsat, Unknown };
     struct Result {
         Answer answer = Answer::Unknown;
         Values values;
     };
-    Result ask(std::size_t run, const std::vector<PathEntry>& path, std::size_t j, const Vars& vars, std::uint32_t steps) {
-        const auto& z = z3::api();
-        Z3_context c = context_.handle();
-        Held* held = nullptr;
-        if (auto it = solvers_.find(run); it != solvers_.end()) held = &it->second;
-        if (held == nullptr || held->asserted > j) {
-            if (held != nullptr) release(held->solver);
-            Held fresh;
-            fresh.solver = z.Z3_mk_solver(c);
-            z.Z3_solver_inc_ref(c, fresh.solver);
-            Z3_params params = z.Z3_mk_params(c);
-            z.Z3_params_inc_ref(c, params);
-            z.Z3_params_set_uint(c, params, z.Z3_mk_string_symbol(c, "rlimit"), steps);
-            z.Z3_solver_set_params(c, fresh.solver, params);
-            z.Z3_params_dec_ref(c, params);
-            held = &(solvers_[run] = fresh);
+
+    // A question about condition `j` of a run's path: its first `j` conditions as they went, and this one the other way.
+    // The inputs that answer it, or the result when they cannot.
+    Result ask(const std::vector<PathEntry>& path, std::size_t j, const Vars& vars, std::uint32_t steps) {
+        using Of = symbolic::BitSolver::Answer;
+        std::vector<symbolic::BitSolver::Literal> asked;
+        for (std::size_t p = 0; p <= j; ++p) {
+            const symbolic::BitSolver::Literal l = solver_.literal(path[p].cond);
+            asked.push_back(path[p].taken == (p < j) ? l : symbolic::BitSolver::negated(l));
         }
-        for (std::size_t p = held->asserted; p < j; ++p) z.Z3_solver_assert(c, held->solver, as_went(path[p]));
-        held->asserted = j;
-        const Z3_solver s = held->solver;
-        z.Z3_solver_push(c, s);
-        z.Z3_solver_assert(c, s, z.Z3_mk_not(c, as_went(path[j])));
         Result r;
-        const Z3_lbool first = z.Z3_solver_check(c, s);
-        if (first == Z3_L_TRUE) {
-            r.answer = Answer::Sat;
-            r.values = model_values(s, vars);
-            // (and on the edge: of the inputs that turn it, one where what was compared is what it was compared with,
-            // or one past -- a bound written one off is seen there)
-            for (Z3_ast edge : edges(path[j].cond)) {
-                z.Z3_solver_push(c, s);
-                z.Z3_solver_assert(c, s, edge);
-                const bool sat = z.Z3_solver_check(c, s) == Z3_L_TRUE;
-                if (sat) r.values = model_values(s, vars);
-                z.Z3_solver_pop(c, s, 1);
-                if (sat) break;
-            }
-        } else if (first == Z3_L_FALSE) {
-            r.answer = Answer::Unsat;
+        const Of first = solver_.check(asked, steps);
+        if (first == Of::Unsat) r.answer = Answer::Unsat;
+        if (first != Of::Sat) return r;
+        r.answer = Answer::Sat;
+        r.values = values(vars);
+        // Of the inputs that turn it, one on the edge: what was compared is what it was compared with, or one past -- a
+        // bound written one off is seen there.
+        for (const Expr* edge : edges(path[j].cond)) {
+            if (narrowed(asked, edge, vars, steps, r)) break;
         }
-        z.Z3_solver_pop(c, s, 1);
+        // And no argument or answer of a call 1 where it can be 2: `x != 0` rebuilt as `x == 1` is seen there.
+        int tried = 0;
+        for (const std::string_view name : symbolic::inputs(path[j].cond, inputs_)) {
+            const auto var = vars.find(std::string(name));
+            if (var == vars.end() || var->second.place == InputVar::Place::Mem || var->second.bits < 2) continue;
+            const auto value = r.values.find(var->first);
+            if (value == r.values.end() || value->second != 1) continue;
+            if (++tried > kPlainInputs) break;
+            (void)narrowed(asked, pool_.compare(Op::Eq, pool_.var(name, var->second.bits), number(2, var->second.bits)), vars, steps / 8, r);
+        }
         return r;
     }
 
 private:
-    struct Held {
-        Z3_solver solver = nullptr;
-        std::size_t asserted = 0;   // how many of the run's conditions the solver holds
-    };
-
-    void release(Z3_solver s) { z3::api().Z3_solver_dec_ref(context_.handle(), s); }
-
-    // The term of a condition as the run went: itself if the jump was taken, else its negation.
-    Z3_ast as_went(const PathEntry& e) {
-        Z3_ast t = terms_.term(e.cond);
-        return e.taken ? t : z3::api().Z3_mk_not(context_.handle(), t);
+    // The question with `more` as well: whether it still has an answer, which is then the one taken.
+    bool narrowed(std::vector<symbolic::BitSolver::Literal>& asked, const Expr* more, const Vars& vars, std::uint32_t steps, Result& r) {
+        asked.push_back(solver_.literal(more));
+        if (solver_.check(asked, steps) == symbolic::BitSolver::Answer::Sat) {
+            r.values = values(vars);
+            return true;
+        }
+        asked.pop_back();
+        return false;
     }
 
     // For a comparison, the inputs at its bound: what was compared equal to what it was compared with, one above, one
-    // below (a zero test: the value 1) -- as conditions to try in turn.
-    std::vector<Z3_ast> edges(const Expr* cond) {
-        const auto& z = z3::api();
-        Z3_context c = context_.handle();
+    // below (a zero test: the value 2, or 1) -- as conditions to try in turn.
+    std::vector<const Expr*> edges(const Expr* cond) {
         switch (cond->op) {
             case Op::BNot: return edges(cond->arg[0]);
-            case Op::Nz: {
-                Z3_ast x = terms_.term(cond->arg[0]);
-                return {z.Z3_mk_eq(c, x, z.Z3_mk_unsigned_int64(c, 1, z.Z3_get_sort(c, x)))};
+            case Op::BAnd: case Op::BOr: case Op::BXor: {   // (below or equal, as flags: the bounds of what it is made of)
+                std::vector<const Expr*> both = edges(cond->arg[0]);
+                for (const Expr* e : edges(cond->arg[1])) both.push_back(e);
+                if (both.size() > kEdges) both.resize(kEdges);
+                return both;
             }
+            case Op::Nz: return zero_edges(cond->arg[0]);
             case Op::Eq: case Op::ULt: case Op::ULe: case Op::SLt: case Op::SLe: {
-                Z3_ast a = terms_.term(cond->arg[0]);
-                Z3_ast b = terms_.term(cond->arg[1]);
-                Z3_ast one = z.Z3_mk_unsigned_int64(c, 1, z.Z3_get_sort(c, b));
-                // (`a == b` as z3 writes it: a numeral on the right goes first)
-                const bool swap = cond->arg[1]->op == Op::Const && cond->arg[0]->op != Op::Const;
-                Z3_ast same = swap ? z.Z3_mk_eq(c, b, a) : z.Z3_mk_eq(c, a, b);
-                return {same, z.Z3_mk_eq(c, a, z.Z3_mk_bvadd(c, b, one)), z.Z3_mk_eq(c, a, z.Z3_mk_bvsub(c, b, one))};
+                if (cond->op == Op::Eq && cond->arg[1]->op == Op::Const && cond->arg[1]->value == 0) return zero_edges(cond->arg[0]);
+                const Expr* a = cond->arg[0];
+                const Expr* b = cond->arg[1];
+                return {pool_.compare(Op::Eq, a, b), pool_.compare(Op::Eq, a, pool_.binary(Op::Add, b, number(1, b->bits))),
+                        pool_.compare(Op::Eq, a, pool_.binary(Op::Sub, b, number(1, b->bits)))};
             }
             default: return {};
         }
     }
 
-    // What the model gives the named inputs that it constrains.
-    Values model_values(Z3_solver s, const Vars& vars) {
-        const auto& z = z3::api();
-        Z3_context c = context_.handle();
-        Z3_model m = z.Z3_solver_get_model(c, s);
-        z.Z3_model_inc_ref(c, m);
-        Values values;
-        for (const auto& [name, var] : vars) {
-            Z3_ast input = z.Z3_mk_const(c, z.Z3_mk_string_symbol(c, name.c_str()), z.Z3_mk_bv_sort(c, var.bits));
-            Z3_ast value = nullptr;
-            if (!z.Z3_model_eval(c, m, input, false, &value) || value == nullptr || !z.Z3_is_numeral_ast(c, value)) continue;   // unconstrained
-            std::uint64_t v = 0;
-            if (z.Z3_get_numeral_uint64(c, value, &v)) values[name] = v;
-        }
-        z.Z3_model_dec_ref(c, m);
-        return values;
+    // A value found to be zero or not: the difference of two values compared (then one past the bound is 1), or a value
+    // tested by itself.
+    std::vector<const Expr*> zero_edges(const Expr* e) {
+        const Expr* is_1 = pool_.compare(Op::Eq, e, number(1, e->bits));
+        if (e->bits < 2 || (e->op == Op::Sub && !(e->arg[1]->op == Op::Const && e->arg[1]->value == 0))) return {is_1};
+        return {pool_.compare(Op::Eq, e, number(2, e->bits)), is_1};
     }
 
-    symbolic::Z3Context context_;
-    symbolic::Z3Terms terms_;
-    std::unordered_map<std::size_t, Held> solvers_;   // by the number of the run whose path they hold
+    // A small number of any width.
+    const Expr* number(std::uint64_t value, std::uint32_t bits) {
+        return bits <= symbolic::kMaxConstBits ? pool_.constant(value, bits) : pool_.zext(pool_.constant(value, symbolic::kMaxConstBits), bits);
+    }
+
+    // What the answer gives the named inputs the question was about; their other bits stay what the run had.
+    Values values(const Vars& vars) const {
+        Values out;
+        for (const auto& [name, var] : vars) {
+            if (const auto v = solver_.value(name, var.bits, static_cast<std::uint64_t>(var.value))) out[name] = *v;
+        }
+        return out;
+    }
+
+    static constexpr std::size_t kEdges = 6;
+    static constexpr int kPlainInputs = 4;
+
+    symbolic::ExprPool pool_;        // the edges' expressions
+    symbolic::BitSolver solver_;
+    symbolic::InputsMemo inputs_;
 };
 
 struct QueueItem {
@@ -274,7 +258,7 @@ IdExploration Search::run(std::size_t seeds, const std::map<std::size_t, Trail>&
             break;
         }
         ++stats_.queries;
-        const Solver::Result r = solver.ask(item.observation, o.path, item.index, o.vars, options_.steps);
+        const Solver::Result r = solver.ask(o.path, item.index, o.vars, options_.steps);
         explored_.insert(item.node);   // (asked: whatever the answer)
         if (r.answer == Solver::Answer::Unsat) {
             ++stats_.unsat;

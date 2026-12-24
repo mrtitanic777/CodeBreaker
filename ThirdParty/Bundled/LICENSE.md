@@ -7,7 +7,6 @@ licence, listed here. README.md says which library each file belongs to.
 - `bin/capstone-LICENSE.txt`
 - `bin/capstone-LICENSE_LLVM.txt`
 - `bin/unicorn-LICENSE.txt`
-- `bin/z3-LICENSE.txt`
 - `simde/COPYING`
 - `unicorn/COPYING`
 - `unicorn/COPYING.LGPL2`

@@ -79,8 +79,6 @@ std::filesystem::path require(const std::filesystem::path& path, std::string_vie
 
 // For a test that compares with Unicorn, or runs what only it has: skipped as Missing where CodeBreaker's own machines answer in its place (core/unicorn_api.hpp).
 void require_unicorn();
-// For a test that needs the Z3 solver (core/z3_api.hpp), which a 32-bit program cannot load.
-void require_z3();
 
 // CB_REQUIRE_INPUTS lists what the machine running the tests must have, as comma-separated phrases that appear in a skip's reason
 // ("a JDK", "the .NET SDK"; the reason is what the test passed to Skipped or require, "needs <phrase>"). A test skipped as Missing

@@ -12,7 +12,7 @@
 // compiler's stubs -- is recorded beside it (verdicts.json) and given here as answers: the lane's own work is what is compared. The fingerprint
 // cache is off on both sides.
 //
-// They need the symbolic lifter (decompile/engine: pcodecheck.exe and its languages) and the emulator's libraries (unicorn, z3, cbtrace);
+// They need the symbolic lifter (decompile/engine: pcodecheck.exe and its languages) and the emulator's libraries (unicorn, cbtrace);
 // without the lifter they say so and pass.
 //
 // Design notes:
@@ -36,7 +36,6 @@
 #include "core/json.hpp"
 #include "core/testing.hpp"
 #include "core/unicorn_api.hpp"
-#include "core/z3_api.hpp"
 #include "core/text.hpp"
 #include "emulate/pcode.hpp"
 #include "formats/pe.hpp"
@@ -289,10 +288,8 @@ void check_module(const std::string& folder, const stdfs::path& original) {
         const cb::store::Judgement got = Win32Lane::judge_function(context, item);
         ++judged;
         const std::vector<std::string> want_limits = want["limits"].get<std::vector<std::string>>();
-        // (without Z3 the inputs are guessed: the verdict is the same, what it says of the paths is not)
-        const bool solved = cb::z3::available();
         const bool same = word_of(got.verdict) == want["verdict"].get<std::string>() && got.reason == want["reason"].get<std::string>() &&
-                          (!solved || (got.limits == want_limits && got.detail == want["detail"].get<std::string>()));
+                          got.limits == want_limits && got.detail == want["detail"].get<std::string>();
         if (same) ++matched;
         else {
             std::string limits;
@@ -358,7 +355,7 @@ CB_TEST("verify.win32.the_kind", [] {
     CB_CHECK_EQ(a.digest.size(), std::size_t(12));
     CB_CHECK_EQ(a.digest, b.digest);   // one profile for the kind
     CB_CHECK(a.settings.starts_with("win32 rev 50 compare "));
-    CB_CHECK(a.settings.find("paths false ") != std::string::npos);   // no lifter: the inputs are guessed, and the profile says so
+    CB_CHECK(a.settings.find(" paths 0 ") != std::string::npos);   // no lifter: the inputs are guessed, and the profile says so
     // the inputs are part of it: a profile is what a verdict depends on besides the source
     CB_CHECK(a.settings.find("[args 0 0 0 0 ret 0]") != std::string::npos);
 });
@@ -472,7 +469,7 @@ CB_TEST("verify.win32.a_32_bit_run_with_its_shadow_is_the_same_run", [] {
 });
 
 // LZOpenFileA through the x86-32-flat p-code: its paths found, said to be all, and each input kept takes one no seed took.
-CB_TEST("verify.win32.the_explorer_finds_every_path_of_lzopenfile", [] { cb::testing::require_z3();
+CB_TEST("verify.win32.the_explorer_finds_every_path_of_lzopenfile", [] {
     const stdfs::path exe = w32sh_pcodecheck();
     if (exe.empty()) {
         throw cb::testing::Skipped("win32 explorer test: no pcodecheck (decompile/engine)");

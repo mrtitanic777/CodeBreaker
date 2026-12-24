@@ -35,7 +35,7 @@
 {"CB_INLINE_HELPERS", F, R, "Describe: inline the compiler's helper calls (on by default; 0 turns it off)"},
 {"CB_NO_CALL_OVERRIDES", F, R, "Describe: ignore the recorded per-call overrides (set it to compare with and without them)"},
 {"CB_PORT_RULES", T, R, "Which port rewrite rules are on: a list of rule names, '-name' drops one (all are on by default)"},
-{"CB_NO_CONCOLIC", F, R, "Verify lanes: skip the concolic input search (it is skipped too where Z3 cannot be loaded)"},
+{"CB_NO_CONCOLIC", F, R, "Verify lanes: skip the concolic input search"},
 {"CB_NO_GUIDED", F, R, "Verify lanes: skip the guided input search"},
 {"CB_NO_FP_CACHE", F, R, "Verify lanes: do not reuse a verdict recorded for the same fingerprint"},
 {"CB_PLAIN", F, R, "Verify lanes: judge plainly, with no searches"},

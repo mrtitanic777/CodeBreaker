@@ -7,7 +7,6 @@
 #include "core/sys.hpp"
 #include "core/text.hpp"
 #include "core/unicorn_api.hpp"
-#include "core/z3_api.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -170,10 +169,6 @@ std::string opt_in(std::string_view variable, std::string_view what) {
 
 void require_unicorn() {
     if (emu::unicorn::is_own()) throw Skipped("needs Unicorn");
-}
-
-void require_z3() {
-    if (!z3::available()) throw Skipped("needs Z3");
 }
 
 std::filesystem::path require(const std::filesystem::path& path, std::string_view what) {

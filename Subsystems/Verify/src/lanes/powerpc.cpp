@@ -554,7 +554,7 @@ Profile PowerPcLane::profile(const stdfs::path&) const {
     for (const std::string& o : build::functions::cflags_powerpc()) settings += " " + o;
     settings += " vectors";
     for (const Vector& v : vectors()) settings += " [" + vector_text(v) + "]";
-    settings += std::format(" paths {} {} {} {} {}", paths, lane_common::kPathBudget, lane_common::kMaxPaths, lane_common::kGuidedRest, kSolverSteps);
+    settings += std::format(" paths {} {} {} {} {}", paths ? concolic::kRevision : 0, lane_common::kPathBudget, lane_common::kMaxPaths, lane_common::kGuidedRest, kSolverSteps);
     return {crypto::to_hex(crypto::sha1(as_bytes(settings))).substr(0, 12), settings};
 }
 
