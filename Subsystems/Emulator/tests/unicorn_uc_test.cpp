@@ -155,6 +155,23 @@ CB_TEST("emulate.unicorn_uc.saved_context_is_put_back", [] {
     uc->ctl_flush_tb();   // (no code translated yet: nothing to do, nothing to fail)
 });
 
+// (Unicorn alone takes the stack for a 16-bit one after any load of a segment register: core's uc_open describes SS to it)
+CB_TEST("emulate.unicorn_uc.the_stack_stays_32_bit_after_a_segment_load", [] {
+    auto uc = open_x86(32);
+    for (const char* name : {"SS", "EAX", "EIP", "ESP"}) CB_CHECK_EQ(uc->reg_read(reg(name)), 0u);
+    uc->mem_map(kCode, 0x1000);
+    uc->mem_map(0x120000, 0x10000);
+    for (const Bytes& load : {Bytes{0x1E, 0x07}, Bytes{0x16, 0x07}, Bytes{0x31, 0xC0, 0x8E, 0xE8}}) {   // push ds, pop es; push ss, pop es; xor eax, eax, mov gs, ax
+        Bytes code = load;
+        for (const std::uint8_t b : Bytes{0x68, 0x78, 0x56, 0x34, 0x12}) code.push_back(b);   // push 12345678h
+        uc->mem_write(kCode, code);
+        uc->reg_write(reg("ESP"), 0x128000);
+        uc->emu_start(kCode, kCode + code.size());
+        CB_CHECK_EQ(uc->reg_read(reg("ESP")), 0x127FFCu);
+        CB_CHECK(uc->mem_read(0x127FFC, 4) == Bytes({0x78, 0x56, 0x34, 0x12}));
+    }
+});
+
 CB_TEST("emulate.unicorn_uc.descriptor_table_register", [] {
     auto uc = open_x86(32);
     uc->reg_write_descriptor(reg("GDTR"), {0, 0x1000, 0xFF, 0});

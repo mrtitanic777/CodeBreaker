@@ -134,7 +134,7 @@
    "verdict": "divergent",
    "reason": "writes-differ",
    "limits": [],
-   "detail": "writes 15 vs 14  [input 206000,206040,206080,2060c0,0,0,7001 ret=7000]"
+   "detail": "writes 10 vs 10  [input 206000,206040,206080,2060c0,0,0,7001 ret=7000]"
   },
   "LZSeek": {
    "key": "bfea13d4",

@@ -278,9 +278,6 @@ void check_module(const std::string& folder, const stdfs::path& original) {
     for (const auto& [hex, name] : golden["stubs"].items()) context.stubs.at[std::stoull(hex, nullptr, 16)] = name.get<std::string>();
     for (const auto& [name, n] : golden["stub_argc"].items()) context.stubs.argc[name] = n.is_null() ? std::nullopt : std::optional<std::int64_t>(n.get<std::int64_t>());
 
-    // LZRead's difference comes from runs that go on into data after the function returned. The recorded counts of what those wrote are of Unicorn, whose 32-bit machine
-    // takes the stack for a 16-bit one after any load of a segment register (LES, POP ES); CodeBreaker's own machine does not, and counts others.
-    const bool runs_into_data = cb::emu::unicorn::is_own();
     std::size_t judged = 0, matched = 0;
     for (const auto& [name, want] : golden["items"].items()) {
         Win32Lane::Item item;
@@ -295,7 +292,7 @@ void check_module(const std::string& folder, const stdfs::path& original) {
         // (without Z3 the inputs are guessed: the verdict is the same, what it says of the paths is not)
         const bool solved = cb::z3::available();
         const bool same = word_of(got.verdict) == want["verdict"].get<std::string>() && got.reason == want["reason"].get<std::string>() &&
-                          (!solved || (got.limits == want_limits && (got.detail == want["detail"].get<std::string>() || (runs_into_data && name == "LZRead"))));
+                          (!solved || (got.limits == want_limits && got.detail == want["detail"].get<std::string>()));
         if (same) ++matched;
         else {
             std::string limits;
@@ -360,7 +357,7 @@ CB_TEST("verify.win32.the_kind", [] {
     const cb::verify::lanes::Profile a = lane.profile("lz32.dll"), b = lane.profile("version.dll");
     CB_CHECK_EQ(a.digest.size(), std::size_t(12));
     CB_CHECK_EQ(a.digest, b.digest);   // one profile for the kind
-    CB_CHECK(a.settings.starts_with("win32 rev 49 compare "));
+    CB_CHECK(a.settings.starts_with("win32 rev 50 compare "));
     CB_CHECK(a.settings.find("paths false ") != std::string::npos);   // no lifter: the inputs are guessed, and the profile says so
     // the inputs are part of it: a profile is what a verdict depends on besides the source
     CB_CHECK(a.settings.find("[args 0 0 0 0 ret 0]") != std::string::npos);

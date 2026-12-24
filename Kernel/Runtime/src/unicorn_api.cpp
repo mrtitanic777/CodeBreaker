@@ -116,9 +116,48 @@ void hold_handler_pages(HMODULE unicorn) {
 std::mutex g_global_state;
 const Api* g_library = nullptr;   // the library's own functions, set once by Loaded
 
+// Unicorn opens a 32-bit x86 machine with a 32-bit stack but describes SS as a 16-bit one, and works the stack's size out of that description
+// again at every load of any segment register: after `push ds / pop es`, or LES, every push wrote at SP, not ESP. SS is described as what it is
+// here: loaded from a descriptor of a flat 32-bit stack, then given its selector of 0 back by a load in real mode, which leaves the rest of the
+// description alone. Everything a caller can read is as the library left it.
+uc_err describe_flat_stack(uc_engine* uc) {
+    const Api& lib = *g_library;
+    constexpr std::uint64_t kPage = 0x1000;
+    constexpr std::uint16_t kSelector = 8;
+    constexpr std::uint8_t kPageBytes[] = {0,    0,    0, 0, 0,    0,    0,    0,        // no descriptor
+                                           0xFF, 0xFF, 0, 0, 0, 0x93, 0xCF, 0,           // data, written to, 4 GB, 32-bit
+                                           0x8E, 0xD0, 0x90};                            // mov ss, ax; nop
+    constexpr std::uint64_t kCode = kPage + 16, kEnd = kPage + sizeof kPageBytes;
+    std::uint64_t cr0 = 0, real = 0;
+    const std::uint32_t zero = 0;
+    uc_x86_mmr before{}, table{};
+    table.base = kPage;
+    table.limit = 15;
+    uc_err e = lib.uc_mem_map(uc, kPage, 0x1000, UC_PROT_ALL);
+    const auto then = [&](uc_err next) { if (e == UC_ERR_OK) e = next; };
+    if (e != UC_ERR_OK) return e;
+    then(lib.uc_mem_write(uc, kPage, kPageBytes, sizeof kPageBytes));
+    then(lib.uc_reg_read(uc, UC_X86_REG_GDTR, &before));
+    then(lib.uc_reg_read(uc, UC_X86_REG_CR0, &cr0));
+    then(lib.uc_reg_write(uc, UC_X86_REG_GDTR, &table));
+    if (e == UC_ERR_OK) e = lib.uc_reg_write(uc, UC_X86_REG_SS, &kSelector);
+    real = cr0 & ~std::uint64_t{1};
+    then(lib.uc_reg_write(uc, UC_X86_REG_CR0, &real));
+    if (e == UC_ERR_OK) e = lib.uc_emu_start(uc, kCode, kEnd, 0, 0);
+    then(lib.uc_reg_write(uc, UC_X86_REG_CR0, &cr0));
+    then(lib.uc_reg_write(uc, UC_X86_REG_GDTR, &before));
+    then(lib.uc_reg_write(uc, UC_X86_REG_EIP, &zero));
+    then(lib.uc_mem_unmap(uc, kPage, 0x1000));
+    return e;
+}
+
 uc_err locked_uc_open(uc_arch arch, uc_mode mode, uc_engine** uc) {
     const std::lock_guard<std::mutex> hold(g_global_state);
-    return g_library->uc_open(arch, mode, uc);
+    uc_err e = g_library->uc_open(arch, mode, uc);
+    if (e != UC_ERR_OK || arch != UC_ARCH_X86 || mode != UC_MODE_32) return e;
+    e = describe_flat_stack(*uc);
+    if (e != UC_ERR_OK) g_library->uc_close(*uc);
+    return e;
 }
 uc_err locked_uc_close(uc_engine* uc) {
     const std::lock_guard<std::mutex> hold(g_global_state);

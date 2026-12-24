@@ -7,6 +7,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **32-bit code that loads a segment register is checked on the right stack** (2026-12-23): after `push ds / pop es` or LES, Unicorn wrote every push at the
+  low 16 bits of the stack pointer. Stored verdicts of 32-bit programs and drivers are judged again.
 - **Checking works in the 32-bit program, so on Windows XP too** (2026-12-23): where the Unicorn library cannot be loaded, 16-, 32- and 64-bit x86 programs and DOS
   programs run on an x86 processor of CodeBreaker's own (`Subsystems/Emulator/src/cpu/own_x86.cpp`). It was compared with Unicorn on 144,000 random
   instructions. Without the Z3 solver a check tries guessed inputs instead of giving up.
