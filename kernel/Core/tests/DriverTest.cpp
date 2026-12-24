@@ -197,141 +197,141 @@ void WriteFile(const char* path, const char* text) {
 }
 
 void TestVolumes() {
-    EXPECT(CbCore_RegisterDriver(VolumeDriverEntry) == CB_STATUS_SUCCESS);
-    EXPECT(CbCore_RegisterDriver(HalfVolumeEntry) == CB_STATUS_INVALID_PARAMETER);
+    EXPECT(IoRegisterDriver(VolumeDriverEntry) == CB_STATUS_SUCCESS);
+    EXPECT(IoRegisterDriver(HalfVolumeEntry) == CB_STATUS_INVALID_PARAMETER);
     // (registered at all only because its stray ProbeVolume was dropped: half a set of volume requests is refused)
-    EXPECT(CbCore_RegisterDriver(VersionTwoEntry) == CB_STATUS_SUCCESS);
+    EXPECT(IoRegisterDriver(VersionTwoEntry) == CB_STATUS_SUCCESS);
     WriteFile("DriverTest.volume", "TESTVOL-text\nmore");
     CbHandle volume = CB_INVALID_HANDLE;
-    EXPECT(CbCore_OpenVolume("DriverTest.volume", 0, 0, &volume) == CB_STATUS_SUCCESS);
+    EXPECT(IoOpenVolume("DriverTest.volume", 0, 0, &volume) == CB_STATUS_SUCCESS);
     CbVolumeInfo info{};
     info.size = sizeof info;
-    EXPECT(CbCore_QueryVolume(volume, &info) == CB_STATUS_SUCCESS);
+    EXPECT(IoQueryVolume(volume, &info) == CB_STATUS_SUCCESS);
     EXPECT(info.entryCount == 2 && std::strcmp(info.kind, "test") == 0 && std::strcmp(info.label, "VOLUME0") == 0);
     CbEntryInfo entry{};
     entry.size = sizeof entry;
-    EXPECT(CbCore_EnumerateEntries(volume, 0, &entry) == CB_STATUS_SUCCESS);
+    EXPECT(IoEnumerateEntries(volume, 0, &entry) == CB_STATUS_SUCCESS);
     EXPECT(std::strcmp(entry.path, "DIR") == 0 && (entry.flags & CB_ENTRY_DIRECTORY) != 0);
-    EXPECT(CbCore_EnumerateEntries(volume, 1, &entry) == CB_STATUS_SUCCESS);
+    EXPECT(IoEnumerateEntries(volume, 1, &entry) == CB_STATUS_SUCCESS);
     EXPECT(std::strcmp(entry.path, "DIR/A.TXT") == 0 && entry.fileSize == 6);
-    EXPECT(CbCore_EnumerateEntries(volume, 2, &entry) == CB_STATUS_NO_MORE_ENTRIES);
+    EXPECT(IoEnumerateEntries(volume, 2, &entry) == CB_STATUS_NO_MORE_ENTRIES);
     char text[16] = {};
     size_t read = 0;
-    EXPECT(CbCore_ReadEntry(volume, 1, 1, text, sizeof text, &read) == CB_STATUS_SUCCESS && read == 5);
+    EXPECT(IoReadEntry(volume, 1, 1, text, sizeof text, &read) == CB_STATUS_SUCCESS && read == 5);
     EXPECT(std::memcmp(text, "-text", 5) == 0);
     CbObjectInfo object{};
     object.size = sizeof object;
-    EXPECT(CbCore_QueryObjectByPath("\\Volumes\\DriverTest.volume", &object) == CB_STATUS_SUCCESS);
+    EXPECT(ObQueryObjectByPath("\\Volumes\\DriverTest.volume", &object) == CB_STATUS_SUCCESS);
     EXPECT(std::strcmp(object.typeName, CB_OBJECT_TYPE_VOLUME) == 0);
     // a volume handle is not a module's, nor a module's a volume's
     CbImageInfo image{};
     image.size = sizeof image;
-    EXPECT(CbCore_QueryImage(volume, &image) == CB_STATUS_OBJECT_TYPE_MISMATCH);
+    EXPECT(IoQueryImage(volume, &image) == CB_STATUS_OBJECT_TYPE_MISMATCH);
 
     char driver[64] = {};
     size_t required = 0;
-    EXPECT(CbCore_QueryDriverName(volume, driver, sizeof driver, &required) == CB_STATUS_SUCCESS);
+    EXPECT(IoQueryDriverName(volume, driver, sizeof driver, &required) == CB_STATUS_SUCCESS);
     EXPECT(std::strcmp(driver, "Test.Volumes.dll") == 0);
 
     CbHandle second = CB_INVALID_HANDLE;
-    EXPECT(CbCore_OpenVolume("DriverTest.volume", 1, 0, &second) == CB_STATUS_SUCCESS);
-    EXPECT(CbCore_QueryVolume(second, &info) == CB_STATUS_SUCCESS && std::strcmp(info.label, "VOLUME1") == 0);
-    EXPECT(CbCore_QueryObjectByPath("\\Volumes\\DriverTest.volume:1", &object) == CB_STATUS_SUCCESS);
+    EXPECT(IoOpenVolume("DriverTest.volume", 1, 0, &second) == CB_STATUS_SUCCESS);
+    EXPECT(IoQueryVolume(second, &info) == CB_STATUS_SUCCESS && std::strcmp(info.label, "VOLUME1") == 0);
+    EXPECT(ObQueryObjectByPath("\\Volumes\\DriverTest.volume:1", &object) == CB_STATUS_SUCCESS);
     CbHandle third = CB_INVALID_HANDLE;
-    EXPECT(CbCore_OpenVolume("DriverTest.volume", 2, 0, &third) == CB_STATUS_NO_MORE_ENTRIES);
-    EXPECT(CbCore_CloseHandle(second) == CB_STATUS_SUCCESS);
-    EXPECT(CbCore_CloseHandle(volume) == CB_STATUS_SUCCESS);
+    EXPECT(IoOpenVolume("DriverTest.volume", 2, 0, &third) == CB_STATUS_NO_MORE_ENTRIES);
+    EXPECT(ObCloseHandle(second) == CB_STATUS_SUCCESS);
+    EXPECT(ObCloseHandle(volume) == CB_STATUS_SUCCESS);
     // closed: gone from the namespace
-    EXPECT(CbCore_QueryObjectByPath("\\Volumes\\DriverTest.volume", &object) == CB_STATUS_OBJECT_NAME_NOT_FOUND);
+    EXPECT(ObQueryObjectByPath("\\Volumes\\DriverTest.volume", &object) == CB_STATUS_OBJECT_NAME_NOT_FOUND);
 
     // a file no volume driver claims (an image driver's file is not a volume)
     WriteFile("DriverTest.novolume", "TEST-image-bytes");
-    EXPECT(CbCore_OpenVolume("DriverTest.novolume", 0, 0, &volume) == CB_STATUS_INVALID_IMAGE_FORMAT);
+    EXPECT(IoOpenVolume("DriverTest.novolume", 0, 0, &volume) == CB_STATUS_INVALID_IMAGE_FORMAT);
     std::remove("DriverTest.volume");
     std::remove("DriverTest.novolume");
 }
 
 void TestRegistration() {
-    EXPECT(CbCore_RegisterDriver(TestDriverEntry) == CB_STATUS_SUCCESS);
-    EXPECT(CbCore_RegisterDriver(TestDriverEntry) == CB_STATUS_OBJECT_NAME_COLLISION);
-    EXPECT(CbCore_RegisterDriver(WrongVersionEntry) == CB_STATUS_REVISION_MISMATCH);
+    EXPECT(IoRegisterDriver(TestDriverEntry) == CB_STATUS_SUCCESS);
+    EXPECT(IoRegisterDriver(TestDriverEntry) == CB_STATUS_OBJECT_NAME_COLLISION);
+    EXPECT(IoRegisterDriver(WrongVersionEntry) == CB_STATUS_REVISION_MISMATCH);
     CbObjectInfo info{};
     info.size = sizeof info;
-    EXPECT(CbCore_QueryObjectByPath("\\Drivers\\Test.Driver.dll", &info) == CB_STATUS_SUCCESS);
+    EXPECT(ObQueryObjectByPath("\\Drivers\\Test.Driver.dll", &info) == CB_STATUS_SUCCESS);
     EXPECT(std::strcmp(info.typeName, CB_OBJECT_TYPE_DRIVER) == 0);
     // Platform.dll is a DLL but not a driver: it has no CbPlatform_DriverEntry.
-    EXPECT(CbCore_LoadDriver("Platform.dll") == CB_STATUS_SYMBOL_NOT_FOUND);
-    EXPECT(CbCore_LoadDriver("NoSuchDriver.dll") == CB_STATUS_FILE_NOT_FOUND);
+    EXPECT(IoLoadDriver("Platform.dll") == CB_STATUS_SYMBOL_NOT_FOUND);
+    EXPECT(IoLoadDriver("NoSuchDriver.dll") == CB_STATUS_FILE_NOT_FOUND);
 }
 
 void TestOpenImage() {
     WriteFile("DriverTest.image", "TEST-image-bytes");
     WriteFile("DriverTest.other", "not a known format");
     CbHandle module = CB_INVALID_HANDLE;
-    EXPECT(CbCore_OpenImage("DriverTest.other", 0, &module) == CB_STATUS_INVALID_IMAGE_FORMAT);
-    EXPECT(CbCore_OpenImage("DriverTest.missing", 0, &module) == CB_STATUS_FILE_NOT_FOUND);
-    EXPECT(CbCore_OpenImage("DriverTest.image", 0, &module) == CB_STATUS_SUCCESS);
+    EXPECT(IoOpenImage("DriverTest.other", 0, &module) == CB_STATUS_INVALID_IMAGE_FORMAT);
+    EXPECT(IoOpenImage("DriverTest.missing", 0, &module) == CB_STATUS_FILE_NOT_FOUND);
+    EXPECT(IoOpenImage("DriverTest.image", 0, &module) == CB_STATUS_SUCCESS);
 
     CbImageInfo image{};
     image.size = sizeof image;
-    EXPECT(CbCore_QueryImage(module, &image) == CB_STATUS_SUCCESS);
+    EXPECT(IoQueryImage(module, &image) == CB_STATUS_SUCCESS);
     EXPECT(std::strcmp(image.format, "TEST") == 0 && image.entryPoint == 0x1004);
     CbSectionInfo section{};
     section.size = sizeof section;
-    EXPECT(CbCore_EnumerateSections(module, 0, &section) == CB_STATUS_SUCCESS && section.fileSize == 16);
-    EXPECT(CbCore_EnumerateSections(module, 1, &section) == CB_STATUS_NO_MORE_ENTRIES);
+    EXPECT(IoEnumerateSections(module, 0, &section) == CB_STATUS_SUCCESS && section.fileSize == 16);
+    EXPECT(IoEnumerateSections(module, 1, &section) == CB_STATUS_NO_MORE_ENTRIES);
     char bytes[8] = {};
     size_t read = 0;
-    EXPECT(CbCore_ReadImage(module, 0x1005, bytes, 5, &read) == CB_STATUS_SUCCESS && read == 5);
+    EXPECT(IoReadImage(module, 0x1005, bytes, 5, &read) == CB_STATUS_SUCCESS && read == 5);
     EXPECT(std::memcmp(bytes, "image", 5) == 0);
     CbFunctionInfo function{};
     function.size = sizeof function;
-    EXPECT(CbCore_EnumerateFunctions(module, 0, &function) == CB_STATUS_SUCCESS);
+    EXPECT(IoEnumerateFunctions(module, 0, &function) == CB_STATUS_SUCCESS);
     EXPECT(std::strcmp(function.name, "start") == 0 && function.address == 0x1004);
     CbImportInfo import{};   // a driver without the version-2 requests
     import.size = sizeof import;
-    EXPECT(CbCore_EnumerateImports(module, 0, &import) == CB_STATUS_NOT_IMPLEMENTED);
+    EXPECT(IoEnumerateImports(module, 0, &import) == CB_STATUS_NOT_IMPLEMENTED);
     CbRelocationInfo relocation{};
     relocation.size = sizeof relocation;
-    EXPECT(CbCore_EnumerateRelocations(module, 0, &relocation) == CB_STATUS_NOT_IMPLEMENTED);
+    EXPECT(IoEnumerateRelocations(module, 0, &relocation) == CB_STATUS_NOT_IMPLEMENTED);
     CbResourceInfo resource{};
     resource.size = sizeof resource;
-    EXPECT(CbCore_EnumerateResources(module, 0, &resource) == CB_STATUS_NOT_IMPLEMENTED);
+    EXPECT(IoEnumerateResources(module, 0, &resource) == CB_STATUS_NOT_IMPLEMENTED);
 
     CbObjectInfo info{};
     info.size = sizeof info;
-    EXPECT(CbCore_QueryObjectByPath("\\Modules\\DriverTest.image", &info) == CB_STATUS_SUCCESS);
+    EXPECT(ObQueryObjectByPath("\\Modules\\DriverTest.image", &info) == CB_STATUS_SUCCESS);
     EXPECT(std::strcmp(info.typeName, CB_OBJECT_TYPE_MODULE) == 0);
     CbHandle root = CB_INVALID_HANDLE;
-    EXPECT(CbCore_OpenObject("\\", &root) == CB_STATUS_SUCCESS);
-    EXPECT(CbCore_QueryImage(root, &image) == CB_STATUS_OBJECT_TYPE_MISMATCH);
-    CbCore_CloseHandle(root);
+    EXPECT(ObOpenObject("\\", &root) == CB_STATUS_SUCCESS);
+    EXPECT(IoQueryImage(root, &image) == CB_STATUS_OBJECT_TYPE_MISMATCH);
+    ObCloseHandle(root);
 
     char driver[64] = {};
     size_t required = 0;
-    EXPECT(CbCore_QueryDriverName(module, driver, 4, &required) == CB_STATUS_BUFFER_TOO_SMALL && required == 16);
-    EXPECT(CbCore_QueryDriverName(module, driver, sizeof driver, &required) == CB_STATUS_SUCCESS);
+    EXPECT(IoQueryDriverName(module, driver, 4, &required) == CB_STATUS_BUFFER_TOO_SMALL && required == 16);
+    EXPECT(IoQueryDriverName(module, driver, sizeof driver, &required) == CB_STATUS_SUCCESS);
     EXPECT(std::strcmp(driver, "Test.Driver.dll") == 0);
     // a second file of that name: refused, or given a name of its own; the same from memory
     CbHandle twin = CB_INVALID_HANDLE;
-    EXPECT(CbCore_OpenImage("DriverTest.image", 0, &twin) == CB_STATUS_OBJECT_NAME_COLLISION);
-    EXPECT(CbCore_OpenImage("DriverTest.image", CB_OBJECT_UNIQUE_NAME, &twin) == CB_STATUS_SUCCESS);
+    EXPECT(IoOpenImage("DriverTest.image", 0, &twin) == CB_STATUS_OBJECT_NAME_COLLISION);
+    EXPECT(IoOpenImage("DriverTest.image", CB_OBJECT_UNIQUE_NAME, &twin) == CB_STATUS_SUCCESS);
     CbHandle fromMemory = CB_INVALID_HANDLE;
-    EXPECT(CbCore_OpenImageBytes("folder/DriverTest.image", "TEST-memory", 11, CB_OBJECT_UNIQUE_NAME, &fromMemory) == CB_STATUS_SUCCESS);
-    EXPECT(CbCore_QueryObjectByPath("\\Modules\\DriverTest.image~2", &info) == CB_STATUS_SUCCESS);
-    EXPECT(CbCore_QueryObjectByPath("\\Modules\\DriverTest.image~3", &info) == CB_STATUS_SUCCESS);
-    EXPECT(CbCore_EnumerateSections(fromMemory, 0, &section) == CB_STATUS_SUCCESS && section.fileSize == 11);
-    EXPECT(CbCore_OpenImageBytes("empty", nullptr, 0, 0, &fromMemory) == CB_STATUS_INVALID_IMAGE_FORMAT);
-    EXPECT(CbCore_OpenImageBytes("empty", nullptr, 4, 0, &fromMemory) == CB_STATUS_INVALID_PARAMETER);
+    EXPECT(IoOpenImageBytes("folder/DriverTest.image", "TEST-memory", 11, CB_OBJECT_UNIQUE_NAME, &fromMemory) == CB_STATUS_SUCCESS);
+    EXPECT(ObQueryObjectByPath("\\Modules\\DriverTest.image~2", &info) == CB_STATUS_SUCCESS);
+    EXPECT(ObQueryObjectByPath("\\Modules\\DriverTest.image~3", &info) == CB_STATUS_SUCCESS);
+    EXPECT(IoEnumerateSections(fromMemory, 0, &section) == CB_STATUS_SUCCESS && section.fileSize == 11);
+    EXPECT(IoOpenImageBytes("empty", nullptr, 0, 0, &fromMemory) == CB_STATUS_INVALID_IMAGE_FORMAT);
+    EXPECT(IoOpenImageBytes("empty", nullptr, 4, 0, &fromMemory) == CB_STATUS_INVALID_PARAMETER);
     closedImages = 0;
-    EXPECT(CbCore_CloseHandle(twin) == CB_STATUS_SUCCESS);
-    EXPECT(CbCore_CloseHandle(fromMemory) == CB_STATUS_SUCCESS);
+    EXPECT(ObCloseHandle(twin) == CB_STATUS_SUCCESS);
+    EXPECT(ObCloseHandle(fromMemory) == CB_STATUS_SUCCESS);
     EXPECT(closedImages == 2);
     closedImages = 0;
 
-    EXPECT(CbCore_CloseHandle(module) == CB_STATUS_SUCCESS);
+    EXPECT(ObCloseHandle(module) == CB_STATUS_SUCCESS);
     EXPECT(closedImages == 1);
-    EXPECT(CbCore_QueryObjectByPath("\\Modules\\DriverTest.image", &info) == CB_STATUS_OBJECT_NAME_NOT_FOUND);
+    EXPECT(ObQueryObjectByPath("\\Modules\\DriverTest.image", &info) == CB_STATUS_OBJECT_NAME_NOT_FOUND);
     std::remove("DriverTest.image");
     std::remove("DriverTest.other");
 }
@@ -339,17 +339,17 @@ void TestOpenImage() {
 }  // namespace
 
 int RunDriverTests() {
-    EXPECT(CbCore_Initialize() == CB_STATUS_SUCCESS);
+    EXPECT(KeInitialize() == CB_STATUS_SUCCESS);
     TestRegistration();
     TestOpenImage();
     TestVolumes();
     // A permanent module stays until shutdown, which closes it in its driver.
     WriteFile("DriverTest.image", "TEST-kept");
     CbHandle kept = CB_INVALID_HANDLE;
-    EXPECT(CbCore_OpenImage("DriverTest.image", CB_OBJECT_PERMANENT, &kept) == CB_STATUS_SUCCESS);
-    CbCore_CloseHandle(kept);
+    EXPECT(IoOpenImage("DriverTest.image", CB_OBJECT_PERMANENT, &kept) == CB_STATUS_SUCCESS);
+    ObCloseHandle(kept);
     EXPECT(closedImages == 1);
-    EXPECT(CbCore_Shutdown() == CB_STATUS_SUCCESS);
+    EXPECT(KeShutdown() == CB_STATUS_SUCCESS);
     EXPECT(closedImages == 2);
     std::remove("DriverTest.image");
     return failures;

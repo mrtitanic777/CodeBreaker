@@ -53,19 +53,19 @@ void PutText(Image& file, std::size_t at, const char* text) {
 // Opens `path` through Core and queries it; the caller closes the handle.
 bool Open(const char* path, CbHandle* module, CbImageInfo* info) {
     *module = CB_INVALID_HANDLE;
-    if (CbCore_OpenImage(path, 0, module) != CB_STATUS_SUCCESS) {
+    if (IoOpenImage(path, 0, module) != CB_STATUS_SUCCESS) {
         return false;
     }
     *info = CbImageInfo{};
     info->size = sizeof *info;
-    return CbCore_QueryImage(*module, info) == CB_STATUS_SUCCESS;
+    return IoQueryImage(*module, info) == CB_STATUS_SUCCESS;
 }
 
 // The `count` bytes the CPU reads at `address` equal `expected`.
 bool Reads(CbHandle module, std::uint64_t address, const std::vector<std::uint8_t>& expected) {
     std::vector<std::uint8_t> bytes(expected.size());
     std::size_t read = 0;
-    return CbCore_ReadImage(module, address, bytes.data(), bytes.size(), &read) == CB_STATUS_SUCCESS && read == bytes.size() && bytes == expected;
+    return IoReadImage(module, address, bytes.data(), bytes.size(), &read) == CB_STATUS_SUCCESS && read == bytes.size() && bytes == expected;
 }
 
 // 512 bytes: a branch to $080000C0 at the entry, the logo, title "CBTEST", the fixed $96 and the header's complement;
@@ -92,9 +92,9 @@ void TestGba() {
     EXPECT(Reads(module, 0x080000C0, {0x07, 0x00, 0xA0, 0xE3}));
     CbFunctionInfo function{};
     function.size = sizeof function;
-    EXPECT(CbCore_EnumerateFunctions(module, 0, &function) == CB_STATUS_SUCCESS);
+    EXPECT(IoEnumerateFunctions(module, 0, &function) == CB_STATUS_SUCCESS);
     EXPECT(std::strcmp(function.name, "entry") == 0 && function.address == 0x08000000 && (function.flags & CB_FUNCTION_ENTRY_POINT) != 0);
-    EXPECT(CbCore_CloseHandle(module) == CB_STATUS_SUCCESS);
+    EXPECT(ObCloseHandle(module) == CB_STATUS_SUCCESS);
     std::remove("NintendoTest.gba");
 }
 
@@ -119,7 +119,7 @@ void TestN64() {
     EXPECT(std::strcmp(info.format, "N64") == 0 && std::strcmp(info.machine, "MIPS R4300") == 0 && info.addressBits == 32);
     EXPECT(std::strcmp(info.moduleName, "CBTEST") == 0 && info.entryPoint == 0x80000400 && info.sectionCount == 1 && info.functionCount == 1);
     EXPECT(Reads(module, 0x80000400, {0x24, 0x02, 0x00, 0x07}));
-    EXPECT(CbCore_CloseHandle(module) == CB_STATUS_SUCCESS);
+    EXPECT(ObCloseHandle(module) == CB_STATUS_SUCCESS);
     std::remove("NintendoTest.z64");
 
     // The same ROM as a .v64 (every pair of bytes swapped): still a Nintendo 64 ROM, with the same entry.
@@ -130,7 +130,7 @@ void TestN64() {
     Write("NintendoTest.v64", swapped);
     EXPECT(Open("NintendoTest.v64", &module, &info));
     EXPECT(std::strcmp(info.format, "N64") == 0 && info.entryPoint == 0x80000400 && info.sectionCount == 1);
-    EXPECT(CbCore_CloseHandle(module) == CB_STATUS_SUCCESS);
+    EXPECT(ObCloseHandle(module) == CB_STATUS_SUCCESS);
     std::remove("NintendoTest.v64");
 }
 
@@ -164,7 +164,7 @@ void TestNds() {
     EXPECT(std::strcmp(info.moduleName, "CBTEST") == 0 && info.entryPoint == 0x02000000 && info.sectionCount == 2 && info.functionCount == 2);
     EXPECT(Reads(module, 0x02000000, {0x07, 0x00, 0xA0, 0xE3}));
     EXPECT(Reads(module, 0x02380000, {0x11, 0x22, 0x33, 0x44}));
-    EXPECT(CbCore_CloseHandle(module) == CB_STATUS_SUCCESS);
+    EXPECT(ObCloseHandle(module) == CB_STATUS_SUCCESS);
     std::remove("NintendoTest.nds");
 }
 
@@ -193,7 +193,7 @@ void Test3ds() {
     EXPECT(info.entryPoint == 0x00100000 && info.sectionCount == 3 && info.functionCount == 1);
     EXPECT(Reads(module, 0x00100000, {0x07, 0x00, 0xA0, 0xE3}));
     EXPECT(Reads(module, 0x00101000, {0x88, 0x77, 0x66, 0x55}));   // the read-only data, a page on
-    EXPECT(CbCore_CloseHandle(module) == CB_STATUS_SUCCESS);
+    EXPECT(ObCloseHandle(module) == CB_STATUS_SUCCESS);
     std::remove("NintendoTest.3dsx");
 }
 
@@ -207,7 +207,7 @@ void TestSnes() {
     EXPECT(info.functionCount == 5);   // reset, then the native NMI, IRQ, COP and BRK (the emulation ones repeat them)
     EXPECT(Reads(module, 0x8000, {0x78, 0x18, 0xFB}));   // SEI, CLC, XCE
     EXPECT(Reads(module, 0x8060, {0x40}));                // RTI
-    EXPECT(CbCore_CloseHandle(module) == CB_STATUS_SUCCESS);
+    EXPECT(ObCloseHandle(module) == CB_STATUS_SUCCESS);
     std::remove("NintendoTest.sfc");
 
     // Behind a 512-byte copier header the program is the same at the same addresses.
@@ -215,7 +215,7 @@ void TestSnes() {
     EXPECT(Open("NintendoTest.smc", &module, &info));
     EXPECT(std::strcmp(info.format, "SNES") == 0 && info.entryPoint == 0x8000);
     EXPECT(Reads(module, 0x8000, {0x78, 0x18, 0xFB}));
-    EXPECT(CbCore_CloseHandle(module) == CB_STATUS_SUCCESS);
+    EXPECT(ObCloseHandle(module) == CB_STATUS_SUCCESS);
     std::remove("NintendoTest.smc");
 }
 
@@ -245,7 +245,7 @@ void TestDol() {
     EXPECT(info.entryPoint == 0x80003100 && info.sectionCount == 3 && info.functionCount == 1);   // text0, data0, bss
     EXPECT(Reads(module, 0x80003100, {0x38, 0x60, 0x00, 0x01}));
     EXPECT(Reads(module, 0x80004000, {0xAA, 0xAA}));
-    EXPECT(CbCore_CloseHandle(module) == CB_STATUS_SUCCESS);
+    EXPECT(ObCloseHandle(module) == CB_STATUS_SUCCESS);
     std::remove("NintendoTest.dol");
 }
 
@@ -276,15 +276,15 @@ void TestNro() {
     EXPECT(info.entryPoint == 0 && info.sectionCount == 3 && info.functionCount == 1);
     EXPECT(Reads(module, 0x80, {0xE0, 0x00, 0x80, 0xD2}));
     EXPECT(Reads(module, 0x2000, {0x78, 0x56, 0x34, 0x12}));
-    EXPECT(CbCore_CloseHandle(module) == CB_STATUS_SUCCESS);
+    EXPECT(ObCloseHandle(module) == CB_STATUS_SUCCESS);
     std::remove("NintendoTest.nro");
 }
 
 }  // namespace
 
 int main() {
-    EXPECT(CbCore_Initialize() == CB_STATUS_SUCCESS);
-    EXPECT(CbCore_RegisterDriver(CbFormatsConsoles_DriverEntry) == CB_STATUS_SUCCESS);
+    EXPECT(KeInitialize() == CB_STATUS_SUCCESS);
+    EXPECT(IoRegisterDriver(CbFormatsConsoles_DriverEntry) == CB_STATUS_SUCCESS);
     TestGba();
     TestN64();
     TestNds();
@@ -292,7 +292,7 @@ int main() {
     TestSnes();
     TestDol();
     TestNro();
-    EXPECT(CbCore_Shutdown() == CB_STATUS_SUCCESS);
+    EXPECT(KeShutdown() == CB_STATUS_SUCCESS);
     if (failures != 0) {
         return 1;
     }

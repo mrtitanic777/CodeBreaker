@@ -5,6 +5,8 @@
   "prefix": "",
   "description": "The scripts (gate, build, packaging, hooks) and the SDK's baselines, which the moved code reads by name.",
   "dependencies": [
+    "Core.Decompiler.lib",
+    "Core.dll",
     "Decompiler.lib"
   ],
   "exports": [],

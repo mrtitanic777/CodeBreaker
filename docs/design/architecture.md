@@ -274,7 +274,7 @@ corpus.
 
 | Job | The engine | Not yet one |
 |---|---|---|
-| Decompile native code | Ghidra's C++ core, forked: `subsystems/Decompiler/src/decompile/engine` | Runs as `decompiler.exe` |
+| Decompile native code | Ghidra's C++ core, forked: `kernel/Core.Decompiler/src/decompile/engine` | Runs as `decompiler.exe` |
 | Disassemble | The SLEIGH reader ([the disassembler](disassembler.md)) | |
 | Decompile Java bytecode | Fernflower ported to C++: `subsystems/Java/src/decompiler` | Its own writer still prints Java text (item 4) |
 | Decompile .NET | ILSpy ported to C++: `subsystems/DotNet` ([.NET](dotnet.md)) | |

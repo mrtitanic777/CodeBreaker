@@ -12,7 +12,7 @@ tests read are not in the repository either: tools/tests/kept_outside.txt lists 
 are missing.
 
 Third-party code compiled into CodeBreaker's programs, each under its own licence:
-  - subsystems/Decompiler/src/decompile/engine/core
+  - kernel/Core.Decompiler/src/decompile/engine/core
                                the Ghidra decompiler core (Apache-2.0; its LICENSE and NOTICE beside it), with
                                zlib (zlib licence; thirdparty/Bundled/zlib)
   - subsystems/Toolchain/src/x86asm           NASM's assembler engine, with CodeBreaker's MASM-compatibility changes, ported to

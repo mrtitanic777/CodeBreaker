@@ -20,11 +20,11 @@ std::string_view FileName(std::string_view path) {
 
 }  // namespace
 
-extern "C" CbStatus CB_CALL CbCore_RegisterDriver(CbDriverEntryRoutine entry) {
+extern "C" CbStatus CB_CALL IoRegisterDriver(CbDriverEntryRoutine entry) {
     return WithManager([&](Core::ObjectManager& objects) { return objects.RegisterDriver(entry, nullptr); });
 }
 
-extern "C" CbStatus CB_CALL CbCore_LoadDriver(const char* path) {
+extern "C" CbStatus CB_CALL IoLoadDriver(const char* path) {
     if (path == nullptr) {
         return CB_STATUS_INVALID_PARAMETER;
     }
@@ -46,7 +46,7 @@ extern "C" CbStatus CB_CALL CbCore_LoadDriver(const char* path) {
     });
 }
 
-extern "C" CbStatus CB_CALL CbCore_OpenImage(const char* path, uint32_t flags, CbHandle* module) {
+extern "C" CbStatus CB_CALL IoOpenImage(const char* path, uint32_t flags, CbHandle* module) {
     if (path == nullptr || module == nullptr) {
         return CB_STATUS_INVALID_PARAMETER;
     }
@@ -57,7 +57,7 @@ extern "C" CbStatus CB_CALL CbCore_OpenImage(const char* path, uint32_t flags, C
     });
 }
 
-extern "C" CbStatus CB_CALL CbCore_OpenImageBytes(const char* name, const void* bytes, size_t size, uint32_t flags,
+extern "C" CbStatus CB_CALL IoOpenImageBytes(const char* name, const void* bytes, size_t size, uint32_t flags,
                                                   CbHandle* module) {
     if (name == nullptr || (bytes == nullptr && size != 0) || module == nullptr) {
         return CB_STATUS_INVALID_PARAMETER;
@@ -68,7 +68,7 @@ extern "C" CbStatus CB_CALL CbCore_OpenImageBytes(const char* name, const void* 
     });
 }
 
-extern "C" CbStatus CB_CALL CbCore_QueryImage(CbHandle module, CbImageInfo* info) {
+extern "C" CbStatus CB_CALL IoQueryImage(CbHandle module, CbImageInfo* info) {
     if (info == nullptr || info->size < sizeof(CbImageInfo)) {
         return CB_STATUS_INVALID_PARAMETER;
     }
@@ -77,7 +77,7 @@ extern "C" CbStatus CB_CALL CbCore_QueryImage(CbHandle module, CbImageInfo* info
     });
 }
 
-extern "C" CbStatus CB_CALL CbCore_EnumerateSections(CbHandle module, uint32_t index, CbSectionInfo* section) {
+extern "C" CbStatus CB_CALL IoEnumerateSections(CbHandle module, uint32_t index, CbSectionInfo* section) {
     if (section == nullptr || section->size < sizeof(CbSectionInfo)) {
         return CB_STATUS_INVALID_PARAMETER;
     }
@@ -88,7 +88,7 @@ extern "C" CbStatus CB_CALL CbCore_EnumerateSections(CbHandle module, uint32_t i
     });
 }
 
-extern "C" CbStatus CB_CALL CbCore_ReadImage(CbHandle module, uint64_t address, void* buffer, size_t size,
+extern "C" CbStatus CB_CALL IoReadImage(CbHandle module, uint64_t address, void* buffer, size_t size,
                                              size_t* bytesRead) {
     if ((buffer == nullptr && size != 0) || bytesRead == nullptr) {
         return CB_STATUS_INVALID_PARAMETER;
@@ -100,7 +100,7 @@ extern "C" CbStatus CB_CALL CbCore_ReadImage(CbHandle module, uint64_t address, 
     });
 }
 
-extern "C" CbStatus CB_CALL CbCore_EnumerateFunctions(CbHandle module, uint32_t index, CbFunctionInfo* function) {
+extern "C" CbStatus CB_CALL IoEnumerateFunctions(CbHandle module, uint32_t index, CbFunctionInfo* function) {
     if (function == nullptr || function->size < sizeof(CbFunctionInfo)) {
         return CB_STATUS_INVALID_PARAMETER;
     }
@@ -111,7 +111,7 @@ extern "C" CbStatus CB_CALL CbCore_EnumerateFunctions(CbHandle module, uint32_t 
     });
 }
 
-extern "C" CbStatus CB_CALL CbCore_EnumerateImports(CbHandle module, uint32_t index, CbImportInfo* import) {
+extern "C" CbStatus CB_CALL IoEnumerateImports(CbHandle module, uint32_t index, CbImportInfo* import) {
     if (import == nullptr || import->size < sizeof(CbImportInfo)) {
         return CB_STATUS_INVALID_PARAMETER;
     }
@@ -123,7 +123,7 @@ extern "C" CbStatus CB_CALL CbCore_EnumerateImports(CbHandle module, uint32_t in
     });
 }
 
-extern "C" CbStatus CB_CALL CbCore_EnumerateRelocations(CbHandle module, uint32_t index, CbRelocationInfo* relocation) {
+extern "C" CbStatus CB_CALL IoEnumerateRelocations(CbHandle module, uint32_t index, CbRelocationInfo* relocation) {
     if (relocation == nullptr || relocation->size < sizeof(CbRelocationInfo)) {
         return CB_STATUS_INVALID_PARAMETER;
     }
@@ -135,7 +135,7 @@ extern "C" CbStatus CB_CALL CbCore_EnumerateRelocations(CbHandle module, uint32_
     });
 }
 
-extern "C" CbStatus CB_CALL CbCore_EnumerateResources(CbHandle module, uint32_t index, CbResourceInfo* resource) {
+extern "C" CbStatus CB_CALL IoEnumerateResources(CbHandle module, uint32_t index, CbResourceInfo* resource) {
     if (resource == nullptr || resource->size < sizeof(CbResourceInfo)) {
         return CB_STATUS_INVALID_PARAMETER;
     }

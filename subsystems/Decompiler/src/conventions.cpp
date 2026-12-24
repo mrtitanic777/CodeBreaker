@@ -223,7 +223,7 @@ std::vector<Model> read_spec(const stdfs::path& file) {
 
 stdfs::path default_folder() {
     if (const std::optional<string> env = env::get("CB_LANGUAGES_DIR"); env && !env->empty()) return fs::from_text(*env);
-    return config::current().checkout_root() / "subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages";
+    return config::current().checkout_root() / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
 }
 
 }  // namespace

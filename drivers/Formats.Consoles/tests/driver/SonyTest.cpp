@@ -53,17 +53,17 @@ struct Opened {
 Opened Open(const char* path, const File& bytes) {
     Write(path, bytes);
     Opened opened;
-    opened.ok = CbCore_OpenImage(path, 0, &opened.module) == CB_STATUS_SUCCESS;
+    opened.ok = IoOpenImage(path, 0, &opened.module) == CB_STATUS_SUCCESS;
     opened.info.size = sizeof opened.info;
     if (opened.ok) {
-        opened.ok = CbCore_QueryImage(opened.module, &opened.info) == CB_STATUS_SUCCESS;
+        opened.ok = IoQueryImage(opened.module, &opened.info) == CB_STATUS_SUCCESS;
     }
     return opened;
 }
 
 void Close(Opened& opened, const char* path) {
     if (opened.module != CB_INVALID_HANDLE) {
-        EXPECT(CbCore_CloseHandle(opened.module) == CB_STATUS_SUCCESS);
+        EXPECT(ObCloseHandle(opened.module) == CB_STATUS_SUCCESS);
     }
     std::remove(path);
 }
@@ -71,7 +71,7 @@ void Close(Opened& opened, const char* path) {
 bool Reads(const Opened& opened, std::uint64_t address, const std::vector<std::uint8_t>& expected) {
     std::vector<std::uint8_t> bytes(expected.size(), 0);
     std::size_t read = 0;
-    return CbCore_ReadImage(opened.module, address, bytes.data(), bytes.size(), &read) == CB_STATUS_SUCCESS && read == expected.size() && bytes == expected;
+    return IoReadImage(opened.module, address, bytes.data(), bytes.size(), &read) == CB_STATUS_SUCCESS && read == expected.size() && bytes == expected;
 }
 
 bool Is(const Opened& opened, const char* format, const char* machine) {
@@ -205,7 +205,7 @@ void TestPsx() {
     EXPECT(Reads(opened, 0x80010000, {0x01, 0x80, 0x08, 0x3C}));
     CbSectionInfo bss{};
     bss.size = sizeof bss;
-    EXPECT(CbCore_EnumerateSections(opened.module, 1, &bss) == CB_STATUS_SUCCESS && bss.address == 0x80020000 && bss.memorySize == 0x100 && bss.fileSize == 0);
+    EXPECT(IoEnumerateSections(opened.module, 1, &bss) == CB_STATUS_SUCCESS && bss.address == 0x80020000 && bss.memorySize == 0x100 && bss.fileSize == 0);
     Close(opened, "SonyTest.psx");
 }
 
@@ -252,7 +252,7 @@ void TestVita() {
     EXPECT(Reads(opened, 0x81000080, {0x70, 0x47}));
     CbFunctionInfo stop{};
     stop.size = sizeof stop;
-    EXPECT(CbCore_EnumerateFunctions(opened.module, 1, &stop) == CB_STATUS_SUCCESS && stop.address == 0x81000090 && std::strcmp(stop.name, "module_stop") == 0);
+    EXPECT(IoEnumerateFunctions(opened.module, 1, &stop) == CB_STATUS_SUCCESS && stop.address == 0x81000090 && std::strcmp(stop.name, "module_stop") == 0);
     Close(opened, "SonyTest.vita.velf");
 }
 
@@ -269,13 +269,13 @@ void TestPs4() {
     EXPECT(Is(fake, "PS4", "x86-64") && fake.info.entryPoint == cb::formats::orbis_test::kStart);
     CbSectionInfo text{};
     text.size = sizeof text;
-    EXPECT(CbCore_EnumerateSections(fake.module, 0, &text) == CB_STATUS_SUCCESS && text.fileSize == 0);
+    EXPECT(IoEnumerateSections(fake.module, 0, &text) == CB_STATUS_SUCCESS && text.fileSize == 0);
     Close(fake, "SonyTest.ps4.self");
 
     // A Linux program (it names libc, not the system's libraries) is not a PlayStation one.
     Write("SonyTest.linux.elf", cb::formats::orbis_test::elf("libc.so.6"));
     CbHandle module = CB_INVALID_HANDLE;
-    EXPECT(CbCore_OpenImage("SonyTest.linux.elf", 0, &module) == CB_STATUS_INVALID_IMAGE_FORMAT);
+    EXPECT(IoOpenImage("SonyTest.linux.elf", 0, &module) == CB_STATUS_INVALID_IMAGE_FORMAT);
     std::remove("SonyTest.linux.elf");
 }
 
@@ -299,8 +299,8 @@ void TestConsolesNotGeneric() {
 }  // namespace
 
 int main() {
-    EXPECT(CbCore_Initialize() == CB_STATUS_SUCCESS);
-    EXPECT(CbCore_RegisterDriver(CbFormatsConsoles_DriverEntry) == CB_STATUS_SUCCESS);
+    EXPECT(KeInitialize() == CB_STATUS_SUCCESS);
+    EXPECT(IoRegisterDriver(CbFormatsConsoles_DriverEntry) == CB_STATUS_SUCCESS);
     TestPsx();
     TestPs2();
     TestPsp();
@@ -309,7 +309,7 @@ int main() {
     TestPs4();
     TestMipsElf();
     TestConsolesNotGeneric();
-    EXPECT(CbCore_Shutdown() == CB_STATUS_SUCCESS);
+    EXPECT(KeShutdown() == CB_STATUS_SUCCESS);
     if (failures != 0) {
         return 1;
     }

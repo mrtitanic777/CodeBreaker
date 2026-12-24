@@ -36,7 +36,7 @@ void Write(const char* path, const cb::Bytes& bytes) {
 // The entry named `path`, or -1.
 int Find(CbHandle volume, const char* path, CbEntryInfo& entry) {
     entry.size = sizeof entry;
-    for (std::uint32_t i = 0; CbCore_EnumerateEntries(volume, i, &entry) == CB_STATUS_SUCCESS; ++i) {
+    for (std::uint32_t i = 0; IoEnumerateEntries(volume, i, &entry) == CB_STATUS_SUCCESS; ++i) {
         if (std::strcmp(entry.path, path) == 0) {
             return static_cast<int>(i);
         }
@@ -47,7 +47,7 @@ int Find(CbHandle volume, const char* path, CbEntryInfo& entry) {
 std::string ReadAll(CbHandle volume, int index, std::uint64_t offset = 0) {
     std::string text(64, '\0');
     std::size_t read = 0;
-    if (CbCore_ReadEntry(volume, static_cast<std::uint32_t>(index), offset, text.data(), text.size(), &read) != CB_STATUS_SUCCESS) {
+    if (IoReadEntry(volume, static_cast<std::uint32_t>(index), offset, text.data(), text.size(), &read) != CB_STATUS_SUCCESS) {
         return "<failed>";
     }
     text.resize(read);
@@ -56,10 +56,10 @@ std::string ReadAll(CbHandle volume, int index, std::uint64_t offset = 0) {
 
 void CheckDisc(const char* path) {
     CbHandle volume = CB_INVALID_HANDLE;
-    EXPECT(CbCore_OpenVolume(path, 0, 0, &volume) == CB_STATUS_SUCCESS);
+    EXPECT(IoOpenVolume(path, 0, 0, &volume) == CB_STATUS_SUCCESS);
     CbVolumeInfo info{};
     info.size = sizeof info;
-    EXPECT(CbCore_QueryVolume(volume, &info) == CB_STATUS_SUCCESS);
+    EXPECT(IoQueryVolume(volume, &info) == CB_STATUS_SUCCESS);
     EXPECT(std::strcmp(info.kind, "iso9660") == 0 && info.entryCount == 2);
     CbEntryInfo entry{};
     const int text = Find(volume, "README.TXT", entry);
@@ -69,8 +69,8 @@ void CheckDisc(const char* path) {
     const int program = Find(volume, "GAME.EXE", entry);
     EXPECT(program >= 0 && ReadAll(volume, program) == "MZ-program");
     CbHandle second = CB_INVALID_HANDLE;
-    EXPECT(CbCore_OpenVolume(path, 1, 0, &second) == CB_STATUS_NO_MORE_ENTRIES);   // no boot floppy on it
-    EXPECT(CbCore_CloseHandle(volume) == CB_STATUS_SUCCESS);
+    EXPECT(IoOpenVolume(path, 1, 0, &second) == CB_STATUS_NO_MORE_ENTRIES);   // no boot floppy on it
+    EXPECT(ObCloseHandle(volume) == CB_STATUS_SUCCESS);
 }
 
 void TestDisc() {
@@ -115,24 +115,24 @@ void TestFloppy() {
     const cb::formats::media::NewFile files[] = {{"SETUP/README.TXT", cb::Bytes{'f', 'l', 'o', 'p', 'p', 'y'}}};
     cb::formats::media::put("MediaTest.img", files);
     CbHandle volume = CB_INVALID_HANDLE;
-    EXPECT(CbCore_OpenVolume("MediaTest.img", 0, 0, &volume) == CB_STATUS_SUCCESS);
+    EXPECT(IoOpenVolume("MediaTest.img", 0, 0, &volume) == CB_STATUS_SUCCESS);
     CbVolumeInfo info{};
     info.size = sizeof info;
-    EXPECT(CbCore_QueryVolume(volume, &info) == CB_STATUS_SUCCESS);
+    EXPECT(IoQueryVolume(volume, &info) == CB_STATUS_SUCCESS);
     EXPECT(std::strcmp(info.kind, "fat12") == 0 && std::strcmp(info.label, "CBFLOPPY") == 0);
     CbEntryInfo entry{};
     EXPECT(Find(volume, "SETUP", entry) >= 0 && (entry.flags & CB_ENTRY_DIRECTORY) != 0);
     const int text = Find(volume, "SETUP/README.TXT", entry);
     EXPECT(text >= 0 && entry.fileSize == 6 && entry.when[0] != '\0');
     EXPECT(ReadAll(volume, text) == "floppy");
-    EXPECT(CbCore_CloseHandle(volume) == CB_STATUS_SUCCESS);
+    EXPECT(ObCloseHandle(volume) == CB_STATUS_SUCCESS);
     std::remove("MediaTest.img");
 }
 
 void TestNotAVolume() {
     Write("MediaTest.txt", disc::bytes_of("just some text, no volume in it"));
     CbHandle volume = CB_INVALID_HANDLE;
-    EXPECT(CbCore_OpenVolume("MediaTest.txt", 0, 0, &volume) == CB_STATUS_INVALID_IMAGE_FORMAT);
+    EXPECT(IoOpenVolume("MediaTest.txt", 0, 0, &volume) == CB_STATUS_INVALID_IMAGE_FORMAT);
     std::remove("MediaTest.txt");
     // no parameter block, and a DOS 1.x floppy's media word at 512 -- but not a floppy's size: a sound's samples (a
     // WAV of Windows' passed the reader's own test)
@@ -142,19 +142,19 @@ void TestNotAVolume() {
     samples[513] = 0xFF;
     samples[514] = 0xFF;
     Write("MediaTest.wav", samples);
-    EXPECT(CbCore_OpenVolume("MediaTest.wav", 0, 0, &volume) == CB_STATUS_INVALID_IMAGE_FORMAT);
+    EXPECT(IoOpenVolume("MediaTest.wav", 0, 0, &volume) == CB_STATUS_INVALID_IMAGE_FORMAT);
     std::remove("MediaTest.wav");
 }
 
 }  // namespace
 
 int main() {
-    EXPECT(CbCore_Initialize() == CB_STATUS_SUCCESS);
-    EXPECT(CbCore_RegisterDriver(CbFormatsMedia_DriverEntry) == CB_STATUS_SUCCESS);
+    EXPECT(KeInitialize() == CB_STATUS_SUCCESS);
+    EXPECT(IoRegisterDriver(CbFormatsMedia_DriverEntry) == CB_STATUS_SUCCESS);
     TestDisc();
     TestFloppy();
     TestNotAVolume();
-    EXPECT(CbCore_Shutdown() == CB_STATUS_SUCCESS);
+    EXPECT(KeShutdown() == CB_STATUS_SUCCESS);
     if (failures != 0) {
         return 1;
     }

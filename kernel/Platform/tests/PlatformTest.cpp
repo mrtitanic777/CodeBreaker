@@ -85,6 +85,8 @@ void TestModule() {
     EXPECT(getInfo != nullptr && getInfo(&info) == CB_STATUS_SUCCESS && info.processorCount >= 1);
     EXPECT(CbPlatform_GetModuleSymbol(module, "NoSuchExport", &address) == CB_STATUS_SYMBOL_NOT_FOUND);
     EXPECT(CbPlatform_UnloadModule(module) == CB_STATUS_SUCCESS);
+    EXPECT(CbPlatform_KeepModuleLoaded(nullptr) == CB_STATUS_INVALID_PARAMETER);
+    EXPECT(CbPlatform_KeepModuleLoaded(reinterpret_cast<const void*>(getInfo)) == CB_STATUS_SUCCESS);
 }
 
 void TestFolders() {

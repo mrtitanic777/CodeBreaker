@@ -67,6 +67,30 @@ CbStatus ObjectManager::OpenVolume(std::string_view name, const char* path, cons
     return Publish("\\Volumes\\" + objectName, CB_OBJECT_TYPE_VOLUME, flags, std::move(body), handle);
 }
 
+CbStatus ObjectManager::OpenProgram(std::string_view name, std::shared_ptr<OpenedProgram> program, std::uint32_t flags,
+                                    CbHandle& handle) {
+    if (!IsValidName(name) || (flags & ~OpenFlags) != 0) {
+        return CB_STATUS_INVALID_PARAMETER;
+    }
+    std::lock_guard guard(lock_);
+    return Publish("\\Programs\\" + std::string(name), CB_OBJECT_TYPE_PROGRAM, flags,
+                   std::make_unique<ProgramBody>(std::move(program)), handle);
+}
+
+CbStatus ObjectManager::FindProgram(CbHandle handle, std::shared_ptr<OpenedProgram>& program) {
+    std::lock_guard guard(lock_);
+    Object* object = handles_.Lookup(handle);
+    if (object == nullptr) {
+        return CB_STATUS_INVALID_HANDLE;
+    }
+    auto* body = dynamic_cast<ProgramBody*>(object->body.get());
+    if (body == nullptr) {
+        return CB_STATUS_OBJECT_TYPE_MISMATCH;
+    }
+    program = body->program;
+    return CB_STATUS_SUCCESS;
+}
+
 std::string ObjectManager::FreePath(const std::string& path, std::uint32_t flags) {
     std::string candidate = path;
     Object* taken = nullptr;

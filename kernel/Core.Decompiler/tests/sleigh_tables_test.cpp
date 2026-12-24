@@ -27,7 +27,7 @@ using Context = std::vector<std::pair<std::string, int>>;
 
 std::filesystem::path languages_dir() {
     if (const auto env = env::path("CB_LANGUAGES_DIR")) return *env;
-    return config::current().checkout_root() / "subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages";
+    return config::current().checkout_root() / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
 }
 
 std::string shown(const sl::Instruction& i) {

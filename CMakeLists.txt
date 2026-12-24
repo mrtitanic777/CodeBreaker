@@ -32,15 +32,16 @@ if(CB_RULECHECK)
   add_test(NAME RuleCheck.Index COMMAND RuleCheck.exe --root "${CMAKE_CURRENT_SOURCE_DIR}" --check-index)
 endif()
 
+# The code that was CodeBreaker's src/ (docs/history.md): its components, and the build that makes them
+# (cmake/Build.cmake). The kernel's decompiler engine is one of them.
+option(CB_MIGRATED "Build the components migrated from CodeBreaker's src/ (all of CodeBreaker's code: on)" ON)
+
 # The layers, lowest first.
 add_subdirectory(kernel/Platform)
 add_subdirectory(shells/CodeBreaker.Start)
 add_subdirectory(kernel/Core)
 add_subdirectory(sdk/CodeBreaker)
 
-# The old CodeBreaker src/, moved here as it was (docs/history.md): its components, and the build that makes
-# them (cmake/Build.cmake).
-option(CB_MIGRATED "Build the components migrated from CodeBreaker's src/ (all of CodeBreaker's code: on)" ON)
 if(CB_MIGRATED AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Components.cmake")
   include(cmake/Components.cmake)
   add_subdirectory(cmake)

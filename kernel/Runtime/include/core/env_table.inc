@@ -76,7 +76,7 @@
 {"WT_DATA_ROOT", P, W, "A last-resort folder of corpus files, tried after CB_CORPUS_ROOT and the sibling corpus folder (an older name, still read)"},
 {"CB_APP_SETTINGS", P, W, "The settings file of the Windows app (default: the one in the state folder)"},
 {"CB_TOOLS_FILE", P, W, "A tool catalog file to use instead of config/tools.json"},
-{"CB_LANGUAGES_DIR", P, W, "The folder of processor descriptions (default: the checkout's subsystems/Decompiler/src/decompile/engine/languages)"},
+{"CB_LANGUAGES_DIR", P, W, "The folder of processor descriptions (default: the checkout's kernel/Core.Decompiler/src/decompile/engine/languages)"},
 {"CB_DECOMPILER_BIN", P, W, "The folder holding the decompiler engine's programs (default: the build folder)"},
 {"CB_THIRD_PARTY_BIN", P, W, "A folder of third-party DLLs to look in first (capstone, unicorn, zstd, ...)"},
 {"CB_KNOWLEDGE_DB", P, W, "The knowledge database file (default: in the state folder)"},

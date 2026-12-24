@@ -65,58 +65,58 @@ std::vector<std::uint8_t> MakeGameBoy() {
 void TestNes() {
     Write("ConsoleTest.nes", MakeNes());
     CbHandle module = CB_INVALID_HANDLE;
-    EXPECT(CbCore_OpenImage("ConsoleTest.nes", 0, &module) == CB_STATUS_SUCCESS);
+    EXPECT(IoOpenImage("ConsoleTest.nes", 0, &module) == CB_STATUS_SUCCESS);
     CbImageInfo info{};
     info.size = sizeof info;
-    EXPECT(CbCore_QueryImage(module, &info) == CB_STATUS_SUCCESS);
+    EXPECT(IoQueryImage(module, &info) == CB_STATUS_SUCCESS);
     EXPECT(std::strcmp(info.format, "NES") == 0 && std::strcmp(info.machine, "6502") == 0 && info.addressBits == 16);
     EXPECT(info.entryPoint == 0xC000 && info.sectionCount == 2 && info.functionCount == 3);
     std::uint8_t bytes[2] = {};
     std::size_t read = 0;
-    EXPECT(CbCore_ReadImage(module, 0xC000, bytes, 2, &read) == CB_STATUS_SUCCESS && read == 2);
+    EXPECT(IoReadImage(module, 0xC000, bytes, 2, &read) == CB_STATUS_SUCCESS && read == 2);
     EXPECT(bytes[0] == 0xA9 && bytes[1] == 0x2A);
-    EXPECT(CbCore_ReadImage(module, 0x8000, bytes, 2, &read) == CB_STATUS_SUCCESS && read == 2 && bytes[0] == 0xA9);   // the mirror
+    EXPECT(IoReadImage(module, 0x8000, bytes, 2, &read) == CB_STATUS_SUCCESS && read == 2 && bytes[0] == 0xA9);   // the mirror
     CbFunctionInfo function{};
     function.size = sizeof function;
-    EXPECT(CbCore_EnumerateFunctions(module, 0, &function) == CB_STATUS_SUCCESS);
+    EXPECT(IoEnumerateFunctions(module, 0, &function) == CB_STATUS_SUCCESS);
     EXPECT(std::strcmp(function.name, "reset") == 0 && function.address == 0xC000 && (function.flags & CB_FUNCTION_ENTRY_POINT) != 0);
-    EXPECT(CbCore_CloseHandle(module) == CB_STATUS_SUCCESS);
+    EXPECT(ObCloseHandle(module) == CB_STATUS_SUCCESS);
     std::remove("ConsoleTest.nes");
 }
 
 void TestGameBoy() {
     Write("ConsoleTest.gb", MakeGameBoy());
     CbHandle module = CB_INVALID_HANDLE;
-    EXPECT(CbCore_OpenImage("ConsoleTest.gb", 0, &module) == CB_STATUS_SUCCESS);
+    EXPECT(IoOpenImage("ConsoleTest.gb", 0, &module) == CB_STATUS_SUCCESS);
     CbImageInfo info{};
     info.size = sizeof info;
-    EXPECT(CbCore_QueryImage(module, &info) == CB_STATUS_SUCCESS);
+    EXPECT(IoQueryImage(module, &info) == CB_STATUS_SUCCESS);
     EXPECT(std::strcmp(info.format, "GB") == 0 && std::strcmp(info.machine, "SM83") == 0);
     EXPECT(std::strcmp(info.moduleName, "CBTEST") == 0 && info.entryPoint == 0x100 && info.sectionCount == 2);
     EXPECT(info.functionCount == 2);   // the entry and the VBlank vector (the others are $FF)
     std::uint8_t bytes[4] = {};
     std::size_t read = 0;
-    EXPECT(CbCore_ReadImage(module, 0x101, bytes, 3, &read) == CB_STATUS_SUCCESS && read == 3 && bytes[0] == 0xC3);
-    EXPECT(CbCore_CloseHandle(module) == CB_STATUS_SUCCESS);
+    EXPECT(IoReadImage(module, 0x101, bytes, 3, &read) == CB_STATUS_SUCCESS && read == 3 && bytes[0] == 0xC3);
+    EXPECT(ObCloseHandle(module) == CB_STATUS_SUCCESS);
     std::remove("ConsoleTest.gb");
 }
 
 void TestNeither() {
     Write("ConsoleTest.bin", std::vector<std::uint8_t>(0x1000, 0x55));
     CbHandle module = CB_INVALID_HANDLE;
-    EXPECT(CbCore_OpenImage("ConsoleTest.bin", 0, &module) == CB_STATUS_INVALID_IMAGE_FORMAT);
+    EXPECT(IoOpenImage("ConsoleTest.bin", 0, &module) == CB_STATUS_INVALID_IMAGE_FORMAT);
     std::remove("ConsoleTest.bin");
 }
 
 }  // namespace
 
 int main() {
-    EXPECT(CbCore_Initialize() == CB_STATUS_SUCCESS);
-    EXPECT(CbCore_RegisterDriver(CbFormatsConsoles_DriverEntry) == CB_STATUS_SUCCESS);
+    EXPECT(KeInitialize() == CB_STATUS_SUCCESS);
+    EXPECT(IoRegisterDriver(CbFormatsConsoles_DriverEntry) == CB_STATUS_SUCCESS);
     TestNes();
     TestGameBoy();
     TestNeither();
-    EXPECT(CbCore_Shutdown() == CB_STATUS_SUCCESS);
+    EXPECT(KeShutdown() == CB_STATUS_SUCCESS);
     if (failures != 0) {
         return 1;
     }

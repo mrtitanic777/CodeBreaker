@@ -74,7 +74,7 @@ constexpr int kErrException = 21;
 
 std::filesystem::path languages() {
     if (const auto env = cb::env::path("CB_LANGUAGES_DIR")) return *env;
-    return config::current().checkout_root() / "subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages";
+    return config::current().checkout_root() / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
 }
 
 [[noreturn]] void fail(int code, std::string_view what) { throw uu::UcFault(code, std::format("{}: {}", what, uu::describe_error(code))); }

@@ -26,7 +26,7 @@ sfs::path find_exe() {
     return sfs::exists(beside) ? beside : sfs::path();
 }
 
-sfs::path languages() { return sfs::path(CB_SOURCE_DIR).parent_path() / "subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages"; }
+sfs::path languages() { return sfs::path(CB_SOURCE_DIR).parent_path() / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages"; }
 
 PcodeConfig config() { return PcodeConfig{find_exe(), languages()}; }
 

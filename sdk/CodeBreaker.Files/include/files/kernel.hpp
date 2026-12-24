@@ -18,24 +18,24 @@ public:
     static const Kernel* get();
 
     // The requests, as CbCore.h declares them.
-    decltype(&CbCore_Initialize) Initialize;
-    decltype(&CbCore_LoadDriver) LoadDriver;
-    decltype(&CbCore_RegisterDriver) RegisterDriver;
-    decltype(&CbCore_OpenObject) OpenObject;
-    decltype(&CbCore_CloseHandle) CloseHandle;
-    decltype(&CbCore_EnumerateDirectory) EnumerateDirectory;
-    decltype(&CbCore_QueryDriverName) QueryDriverName;
-    decltype(&CbCore_OpenImage) OpenImage;
-    decltype(&CbCore_OpenImageBytes) OpenImageBytes;
-    decltype(&CbCore_QueryImage) QueryImage;
-    decltype(&CbCore_EnumerateSections) EnumerateSections;
-    decltype(&CbCore_EnumerateFunctions) EnumerateFunctions;
-    decltype(&CbCore_EnumerateImports) EnumerateImports;
-    decltype(&CbCore_EnumerateResources) EnumerateResources;
-    decltype(&CbCore_OpenVolume) OpenVolume;
-    decltype(&CbCore_QueryVolume) QueryVolume;
-    decltype(&CbCore_EnumerateEntries) EnumerateEntries;
-    decltype(&CbCore_ReadEntry) ReadEntry;
+    decltype(&KeInitialize) Initialize;
+    decltype(&IoLoadDriver) LoadDriver;
+    decltype(&IoRegisterDriver) RegisterDriver;
+    decltype(&ObOpenObject) OpenObject;
+    decltype(&ObCloseHandle) CloseHandle;
+    decltype(&ObEnumerateDirectory) EnumerateDirectory;
+    decltype(&IoQueryDriverName) QueryDriverName;
+    decltype(&IoOpenImage) OpenImage;
+    decltype(&IoOpenImageBytes) OpenImageBytes;
+    decltype(&IoQueryImage) QueryImage;
+    decltype(&IoEnumerateSections) EnumerateSections;
+    decltype(&IoEnumerateFunctions) EnumerateFunctions;
+    decltype(&IoEnumerateImports) EnumerateImports;
+    decltype(&IoEnumerateResources) EnumerateResources;
+    decltype(&IoOpenVolume) OpenVolume;
+    decltype(&IoQueryVolume) QueryVolume;
+    decltype(&IoEnumerateEntries) EnumerateEntries;
+    decltype(&IoReadEntry) ReadEntry;
 
     std::vector<std::string> driver_names() const;
     // The driver that serves an open module or volume.

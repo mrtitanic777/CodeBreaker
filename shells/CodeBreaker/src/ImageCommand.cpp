@@ -32,7 +32,7 @@ void PrintSections(CbHandle module, const CbImageInfo& image, std::ostream& out)
     for (uint32_t index = 0;; ++index) {
         CbSectionInfo section{};
         section.size = sizeof section;
-        if (CbCore_EnumerateSections(module, index, &section) != CB_STATUS_SUCCESS) {
+        if (IoEnumerateSections(module, index, &section) != CB_STATUS_SUCCESS) {
             return;
         }
         out << "  " << FormatAddress(section.address, image.addressBits) << "  memory " << section.memorySize
@@ -46,7 +46,7 @@ void PrintFunctions(CbHandle module, const CbImageInfo& image, std::ostream& out
     for (uint32_t index = 0;; ++index) {
         CbFunctionInfo function{};
         function.size = sizeof function;
-        if (CbCore_EnumerateFunctions(module, index, &function) != CB_STATUS_SUCCESS) {
+        if (IoEnumerateFunctions(module, index, &function) != CB_STATUS_SUCCESS) {
             return;
         }
         out << "  " << FormatAddress(function.address, image.addressBits);
@@ -68,16 +68,16 @@ int ShowImage(const std::vector<std::string>& arguments, std::ostream& out, std:
         return 2;
     }
     CbHandle module = CB_INVALID_HANDLE;
-    CbStatus status = CbCore_OpenImage(arguments[1].c_str(), 0, &module);
+    CbStatus status = IoOpenImage(arguments[1].c_str(), 0, &module);
     CbImageInfo image{};
     image.size = sizeof image;
     if (CB_SUCCEEDED(status)) {
-        status = CbCore_QueryImage(module, &image);
+        status = IoQueryImage(module, &image);
     }
     if (CB_FAILED(status)) {
         errors << "CodeBreaker: " << arguments[1] << ": " << CbSdk_GetStatusName(status) << '\n';
         if (module != CB_INVALID_HANDLE) {
-            CbCore_CloseHandle(module);
+            ObCloseHandle(module);
         }
         return 1;
     }
@@ -91,7 +91,7 @@ int ShowImage(const std::vector<std::string>& arguments, std::ostream& out, std:
     if (arguments.size() == 2) {
         PrintFunctions(module, image, out);
     }
-    CbCore_CloseHandle(module);
+    ObCloseHandle(module);
     return 0;
 }
 

@@ -33,6 +33,12 @@ void CheckDeclaredDependencies(const SystemModel& model, const ComponentModel& c
         if (manifest.kind == "exe" && target->manifest.linked && theirs == own) {
             continue;  // the program is made of its own layer's libraries
         }
+        if (!manifest.managers.empty() && target->manifest.linked && theirs == own) {
+            continue;  // the kernel holds its parts
+        }
+        if (manifest.linked && manifest.layer == "tool") {
+            continue;  // a script's program may use any binary
+        }
         if (manifest.layer == "tool" || theirs < 0 || theirs >= own) {
             report.Add(3, path, 0, "depends on '" + dependency + "' (layer " + target->manifest.layer +
                                        "): dependencies point only to lower layers");

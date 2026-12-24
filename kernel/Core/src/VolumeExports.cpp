@@ -18,7 +18,7 @@ std::string_view FileName(std::string_view path) {
 
 }  // namespace
 
-extern "C" CbStatus CB_CALL CbCore_OpenVolume(const char* path, uint32_t index, uint32_t flags, CbHandle* volume) {
+extern "C" CbStatus CB_CALL IoOpenVolume(const char* path, uint32_t index, uint32_t flags, CbHandle* volume) {
     if (path == nullptr || volume == nullptr) {
         return CB_STATUS_INVALID_PARAMETER;
     }
@@ -31,7 +31,7 @@ extern "C" CbStatus CB_CALL CbCore_OpenVolume(const char* path, uint32_t index, 
     });
 }
 
-extern "C" CbStatus CB_CALL CbCore_QueryVolume(CbHandle volume, CbVolumeInfo* info) {
+extern "C" CbStatus CB_CALL IoQueryVolume(CbHandle volume, CbVolumeInfo* info) {
     if (info == nullptr || info->size < sizeof(CbVolumeInfo)) {
         return CB_STATUS_INVALID_PARAMETER;
     }
@@ -40,7 +40,7 @@ extern "C" CbStatus CB_CALL CbCore_QueryVolume(CbHandle volume, CbVolumeInfo* in
     });
 }
 
-extern "C" CbStatus CB_CALL CbCore_EnumerateEntries(CbHandle volume, uint32_t index, CbEntryInfo* entry) {
+extern "C" CbStatus CB_CALL IoEnumerateEntries(CbHandle volume, uint32_t index, CbEntryInfo* entry) {
     if (entry == nullptr || entry->size < sizeof(CbEntryInfo)) {
         return CB_STATUS_INVALID_PARAMETER;
     }
@@ -51,7 +51,7 @@ extern "C" CbStatus CB_CALL CbCore_EnumerateEntries(CbHandle volume, uint32_t in
     });
 }
 
-extern "C" CbStatus CB_CALL CbCore_ReadEntry(CbHandle volume, uint32_t index, uint64_t offset, void* buffer, size_t size,
+extern "C" CbStatus CB_CALL IoReadEntry(CbHandle volume, uint32_t index, uint64_t offset, void* buffer, size_t size,
                                              size_t* bytesRead) {
     if ((buffer == nullptr && size != 0) || bytesRead == nullptr) {
         return CB_STATUS_INVALID_PARAMETER;

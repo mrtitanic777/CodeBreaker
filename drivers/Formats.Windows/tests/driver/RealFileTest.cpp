@@ -30,7 +30,7 @@ std::vector<CbImportInfo> Imports(CbHandle module) {
     for (std::uint32_t index = 0;; ++index) {
         CbImportInfo import{};
         import.size = sizeof import;
-        if (CbCore_EnumerateImports(module, index, &import) != CB_STATUS_SUCCESS) {
+        if (IoEnumerateImports(module, index, &import) != CB_STATUS_SUCCESS) {
             return all;
         }
         all.push_back(import);
@@ -52,7 +52,7 @@ std::vector<CbResourceInfo> Resources(CbHandle module) {
     for (std::uint32_t index = 0;; ++index) {
         CbResourceInfo resource{};
         resource.size = sizeof resource;
-        if (CbCore_EnumerateResources(module, index, &resource) != CB_STATUS_SUCCESS) {
+        if (IoEnumerateResources(module, index, &resource) != CB_STATUS_SUCCESS) {
             return all;
         }
         all.push_back(resource);
@@ -72,7 +72,7 @@ bool Imports(const std::vector<CbImportInfo>& imports, const char* module, const
 
 void TestPe() {
     CbHandle module = CB_INVALID_HANDLE;
-    EXPECT(CbCore_OpenImage((TestData + "lz32.dll").c_str(), 0, &module) == CB_STATUS_SUCCESS);
+    EXPECT(IoOpenImage((TestData + "lz32.dll").c_str(), 0, &module) == CB_STATUS_SUCCESS);
     const auto imports = Imports(module);
     EXPECT(imports.size() == 17);   // all from KERNEL32.dll, as `codebreaker inspect --section imports` lists them
     EXPECT(Imports(imports, "KERNEL32.dll", "OpenFile", 0));
@@ -80,15 +80,15 @@ void TestPe() {
     for (const CbImportInfo& import : imports) {
         EXPECT(import.address >= 0x400000);   // an import's slot, in the image
     }
-    EXPECT(Count(CbCore_EnumerateRelocations, module) > 0);
+    EXPECT(Count(IoEnumerateRelocations, module) > 0);
     const auto resources = Resources(module);
     EXPECT(!resources.empty() && resources.front().typeId == 16);   // RT_VERSION
-    EXPECT(CbCore_CloseHandle(module) == CB_STATUS_SUCCESS);
+    EXPECT(ObCloseHandle(module) == CB_STATUS_SUCCESS);
 }
 
 void TestNe() {
     CbHandle module = CB_INVALID_HANDLE;
-    EXPECT(CbCore_OpenImage((TestData + "charmap.exe").c_str(), 0, &module) == CB_STATUS_SUCCESS);
+    EXPECT(IoOpenImage((TestData + "charmap.exe").c_str(), 0, &module) == CB_STATUS_SUCCESS);
     const auto imports = Imports(module);
     EXPECT(!imports.empty());
     bool user = false, gdi = false, kernel = false;
@@ -99,10 +99,10 @@ void TestNe() {
         EXPECT((import.address >> 16) >= 1 && (import.address >> 16) <= 2);   // segment:offset, in its two segments
     }
     EXPECT(user && gdi && kernel);
-    EXPECT(Count(CbCore_EnumerateRelocations, module) >= imports.size());
+    EXPECT(Count(IoEnumerateRelocations, module) >= imports.size());
     const auto resources = Resources(module);
     EXPECT(!resources.empty());
-    EXPECT(CbCore_CloseHandle(module) == CB_STATUS_SUCCESS);
+    EXPECT(ObCloseHandle(module) == CB_STATUS_SUCCESS);
 }
 
 }  // namespace
@@ -114,11 +114,11 @@ int main() {
             return 77;   // CTest's "skipped" (cmake/CbComponent.cmake)
         }
     }
-    EXPECT(CbCore_Initialize() == CB_STATUS_SUCCESS);
-    EXPECT(CbCore_RegisterDriver(CbFormatsWindows_DriverEntry) == CB_STATUS_SUCCESS);
+    EXPECT(KeInitialize() == CB_STATUS_SUCCESS);
+    EXPECT(IoRegisterDriver(CbFormatsWindows_DriverEntry) == CB_STATUS_SUCCESS);
     TestPe();
     TestNe();
-    CbCore_Shutdown();
+    KeShutdown();
     if (failures != 0) {
         return 1;
     }

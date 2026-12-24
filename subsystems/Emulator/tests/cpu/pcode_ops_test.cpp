@@ -26,7 +26,7 @@ using Bytes = std::vector<std::uint8_t>;
 
 std::filesystem::path languages_dir() {
     if (const auto env = env::path("CB_LANGUAGES_DIR")) return *env;
-    return config::current().checkout_root() / "subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages";
+    return config::current().checkout_root() / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
 }
 
 std::unique_ptr<Emu> x86_64() {

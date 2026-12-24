@@ -112,7 +112,7 @@ void TestImage(CbHandle module, bool is64Bit) {
     const std::uint64_t base = is64Bit ? ImageBase : 0x400000;
     CbImageInfo image{};
     image.size = sizeof image;
-    EXPECT(CbCore_QueryImage(module, &image) == CB_STATUS_SUCCESS);
+    EXPECT(IoQueryImage(module, &image) == CB_STATUS_SUCCESS);
     EXPECT(std::strcmp(image.format, "PE") == 0 && std::strcmp(image.moduleName, "TEST.dll") == 0);
     EXPECT(std::strcmp(image.machine, is64Bit ? "x64" : "x86") == 0);
     EXPECT(image.addressBits == (is64Bit ? 64u : 32u) && image.imageBase == base);
@@ -120,51 +120,51 @@ void TestImage(CbHandle module, bool is64Bit) {
 
     CbSectionInfo section{};
     section.size = sizeof section;
-    EXPECT(CbCore_EnumerateSections(module, 0, &section) == CB_STATUS_SUCCESS);
+    EXPECT(IoEnumerateSections(module, 0, &section) == CB_STATUS_SUCCESS);
     EXPECT(std::strcmp(section.name, ".text") == 0 && section.address == base + 0x1000);
     EXPECT(section.flags == (CB_SECTION_CODE | CB_SECTION_READABLE | CB_SECTION_EXECUTABLE));
-    EXPECT(CbCore_EnumerateSections(module, 1, &section) == CB_STATUS_SUCCESS);
+    EXPECT(IoEnumerateSections(module, 1, &section) == CB_STATUS_SUCCESS);
     EXPECT(section.flags == (CB_SECTION_DATA | CB_SECTION_READABLE) && section.fileOffset == 0x400);
-    EXPECT(CbCore_EnumerateSections(module, 2, &section) == CB_STATUS_NO_MORE_ENTRIES);
+    EXPECT(IoEnumerateSections(module, 2, &section) == CB_STATUS_NO_MORE_ENTRIES);
 
     std::uint8_t bytes[4] = {};
     size_t read = 0;
-    EXPECT(CbCore_ReadImage(module, base + 0x1010, bytes, 4, &read) == CB_STATUS_SUCCESS && read == 4);
+    EXPECT(IoReadImage(module, base + 0x1010, bytes, 4, &read) == CB_STATUS_SUCCESS && read == 4);
     EXPECT(bytes[0] == 0x10 && bytes[3] == 0x13);
-    EXPECT(CbCore_ReadImage(module, base + 0x11FE, bytes, 4, &read) == CB_STATUS_SUCCESS && read == 2);
-    EXPECT(CbCore_ReadImage(module, base + 0x5000, bytes, 4, &read) == CB_STATUS_SUCCESS && read == 0);
+    EXPECT(IoReadImage(module, base + 0x11FE, bytes, 4, &read) == CB_STATUS_SUCCESS && read == 2);
+    EXPECT(IoReadImage(module, base + 0x5000, bytes, 4, &read) == CB_STATUS_SUCCESS && read == 0);
 
     CbFunctionInfo function{};
     function.size = sizeof function;
-    EXPECT(CbCore_EnumerateFunctions(module, 0, &function) == CB_STATUS_SUCCESS);
+    EXPECT(IoEnumerateFunctions(module, 0, &function) == CB_STATUS_SUCCESS);
     EXPECT(function.address == base + 0x1010 && function.ordinal == 5 && function.name[0] == '\0');
     EXPECT(function.flags == (CB_FUNCTION_ENTRY_POINT | CB_FUNCTION_EXPORTED));
-    EXPECT(CbCore_EnumerateFunctions(module, 1, &function) == CB_STATUS_SUCCESS);
+    EXPECT(IoEnumerateFunctions(module, 1, &function) == CB_STATUS_SUCCESS);
     EXPECT(function.address == base + 0x1020 && function.ordinal == 6 && std::strcmp(function.name, "Exported") == 0);
-    EXPECT(CbCore_EnumerateFunctions(module, 2, &function) == CB_STATUS_NO_MORE_ENTRIES);
+    EXPECT(IoEnumerateFunctions(module, 2, &function) == CB_STATUS_NO_MORE_ENTRIES);
 }
 
 void TestThroughCore() {
-    EXPECT(CbCore_Initialize() == CB_STATUS_SUCCESS);
-    EXPECT(CbCore_RegisterDriver(CbFormatsWindows_DriverEntry) == CB_STATUS_SUCCESS);
+    EXPECT(KeInitialize() == CB_STATUS_SUCCESS);
+    EXPECT(IoRegisterDriver(CbFormatsWindows_DriverEntry) == CB_STATUS_SUCCESS);
     for (bool is64Bit : {false, true}) {
         WriteFile("PeTest.dll", MakePeFile(is64Bit));
         CbHandle module = CB_INVALID_HANDLE;
-        EXPECT(CbCore_OpenImage("PeTest.dll", 0, &module) == CB_STATUS_SUCCESS);
+        EXPECT(IoOpenImage("PeTest.dll", 0, &module) == CB_STATUS_SUCCESS);
         TestImage(module, is64Bit);
-        CbCore_CloseHandle(module);
+        ObCloseHandle(module);
     }
     std::vector<std::uint8_t> file = MakePeFile(false);
     file[0x46] = 200;  // more sections than a PE file may have
     WriteFile("PeTest.dll", file);
     CbHandle module = CB_INVALID_HANDLE;
-    EXPECT(CbCore_OpenImage("PeTest.dll", 0, &module) == CB_STATUS_INVALID_IMAGE_FORMAT);
+    EXPECT(IoOpenImage("PeTest.dll", 0, &module) == CB_STATUS_INVALID_IMAGE_FORMAT);
     std::vector<std::uint8_t> truncated(file.begin(), file.begin() + 0x150);  // the section table cut short
     truncated[0x46] = 2;
     WriteFile("PeTest.dll", truncated);
-    EXPECT(CbCore_OpenImage("PeTest.dll", 0, &module) == CB_STATUS_INVALID_IMAGE_FORMAT);
+    EXPECT(IoOpenImage("PeTest.dll", 0, &module) == CB_STATUS_INVALID_IMAGE_FORMAT);
     std::remove("PeTest.dll");
-    EXPECT(CbCore_Shutdown() == CB_STATUS_SUCCESS);
+    EXPECT(KeShutdown() == CB_STATUS_SUCCESS);
 }
 
 }  // namespace

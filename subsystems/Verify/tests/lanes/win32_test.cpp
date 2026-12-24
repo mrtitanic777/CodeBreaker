@@ -385,7 +385,7 @@ struct W32ShRig {
     stdfs::path module = cb::testing::data_path("formats/testdata/lz32.dll");
 
     explicit W32ShRig(const stdfs::path& exe)
-        : lifters(cb::emulate::pcode::PcodeConfig::from_environment(exe.parent_path(), stdfs::path(CB_SOURCE_DIR).parent_path() / "subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages")),
+        : lifters(cb::emulate::pcode::PcodeConfig::from_environment(exe.parent_path(), stdfs::path(CB_SOURCE_DIR).parent_path() / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages")),
           services{decompiler, builder, {}, {}, nullptr, nullptr, &lifters, {}, nullptr} {
         const Json golden = cb::json::load(data("lz32/verdicts.json"));
         for (const auto& [key, value] : golden["environment"]["argc"].items())

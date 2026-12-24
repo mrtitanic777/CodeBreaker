@@ -47,11 +47,14 @@ endif()
 
 # The programs. The core registers its printers and architectures through static objects, so the whole library is linked
 # into each (a linker that pulls only referenced members would drop them).
-add_executable(decompiler "${DECOMPILER_DIR}/decompiler.cc")
+# The session (an opened program and its analyses) and the governor (memory and time limits; it replaces operator new), for the two
+# binaries that run the engine: decompiler.exe and Core.dll.
+add_library(cb_decompiler_session OBJECT "${DECOMPILER_DIR}/session.cc" "${DECOMPILER_DIR}/governor.cc")
+add_executable(decompiler "${DECOMPILER_DIR}/decompiler.cc" $<TARGET_OBJECTS:cb_decompiler_session>)
 add_executable(pcodecheck "${DECOMPILER_DIR}/pcodecheck.cc")
 add_executable(sleigh EXCLUDE_FROM_ALL "${DECOMPILER_DIR}/core/cpp/slgh_compile.cc" "${DECOMPILER_DIR}/core/cpp/slghparse.cc"
                "${DECOMPILER_DIR}/core/cpp/slghscan.cc")
-foreach(t decompiler pcodecheck sleigh)
+foreach(t cb_decompiler_session decompiler pcodecheck sleigh)
   set_target_properties(${t} PROPERTIES CXX_STANDARD 17 MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
   target_include_directories(${t} PRIVATE ${CB_AREA_ROOTS})   # (elsewhere the library is linked by flags, which carry no includes)
   if(MSVC)
@@ -88,6 +91,7 @@ else()
   target_compile_options(pcode_emucheck PRIVATE ${CB_FLAGS_QUIET})
 endif()
 target_link_libraries(pcode_emucheck PRIVATE cb_decompiler cb_core)   # (cb_core: the one Unicorn binding, core/unicorn_api.hpp)
+target_link_libraries(cb_decompiler_session PRIVATE cb_decompiler)   # (its definitions and folders: an object library links nothing itself)
 foreach(t decompiler pcodecheck)
   if(MSVC)
     target_link_libraries(${t} PRIVATE cb_decompiler)

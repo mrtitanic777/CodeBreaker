@@ -154,7 +154,7 @@ A tool, a folder or a file CodeBreaker would otherwise look for itself.
 | `CB_INVERT_CHECKOUT` | path | The checkout the real-corpus invert proof reads its configuration from *(tests)* |
 | `CB_KNOWLEDGE_DB` | path | The knowledge database file (default: in the state folder) |
 | `CB_KOTLINC` | path | The Kotlin compiler the Kotlin lane runs |
-| `CB_LANGUAGES_DIR` | path | The folder of processor descriptions (default: the checkout's subsystems/Decompiler/src/decompile/engine/languages) |
+| `CB_LANGUAGES_DIR` | path | The folder of processor descriptions (default: the checkout's kernel/Core.Decompiler/src/decompile/engine/languages) |
 | `CB_LDC2` | path | The D compiler (ldc2) the D lane runs |
 | `CB_MAIN_CHECKOUT` | path | The main checkout when you work in another copy (tests that need the shared test inputs) *(tests)* |
 | `CB_MCP_LAUNCHER` | text | The command that starts the background service for the MCP server (default: this program) |

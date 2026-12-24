@@ -113,6 +113,16 @@ extern "C" CbStatus CB_CALL CbPlatform_GetModuleSymbol(CbPlatformModuleHandle mo
     return CB_STATUS_SUCCESS;
 }
 
+extern "C" CbStatus CB_CALL CbPlatform_KeepModuleLoaded(const void* address) {
+    HMODULE module = nullptr;
+    if (address == nullptr ||
+        !GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+                            static_cast<LPCWSTR>(address), &module)) {
+        return CB_STATUS_INVALID_PARAMETER;
+    }
+    return CB_STATUS_SUCCESS;
+}
+
 extern "C" CbStatus CB_CALL CbPlatform_UnloadModule(CbPlatformModuleHandle module) {
     if (module == nullptr || !FreeLibrary(reinterpret_cast<HMODULE>(module))) {
         return CB_STATUS_INVALID_HANDLE;

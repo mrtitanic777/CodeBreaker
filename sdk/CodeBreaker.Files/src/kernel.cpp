@@ -42,25 +42,25 @@ bool read_text(Request request, std::string& out) {
 
 // (Platform first, by its full path: Core's own import of it then finds it loaded, wherever the program was started from)
 Kernel::Kernel(const std::filesystem::path& folder) : platform_(component(folder, "Platform")), core_(component(folder, "Core")) {
-#define CB_REQUEST(name) name = core_.function<decltype(name)>("CbCore_" #name)
-    CB_REQUEST(Initialize);
-    CB_REQUEST(LoadDriver);
-    CB_REQUEST(RegisterDriver);
-    CB_REQUEST(OpenObject);
-    CB_REQUEST(CloseHandle);
-    CB_REQUEST(EnumerateDirectory);
-    CB_REQUEST(QueryDriverName);
-    CB_REQUEST(OpenImage);
-    CB_REQUEST(OpenImageBytes);
-    CB_REQUEST(QueryImage);
-    CB_REQUEST(EnumerateSections);
-    CB_REQUEST(EnumerateFunctions);
-    CB_REQUEST(EnumerateImports);
-    CB_REQUEST(EnumerateResources);
-    CB_REQUEST(OpenVolume);
-    CB_REQUEST(QueryVolume);
-    CB_REQUEST(EnumerateEntries);
-    CB_REQUEST(ReadEntry);
+#define CB_REQUEST(manager, name) name = core_.function<decltype(name)>(#manager #name)
+    CB_REQUEST(Ke, Initialize);
+    CB_REQUEST(Io, LoadDriver);
+    CB_REQUEST(Io, RegisterDriver);
+    CB_REQUEST(Ob, OpenObject);
+    CB_REQUEST(Ob, CloseHandle);
+    CB_REQUEST(Ob, EnumerateDirectory);
+    CB_REQUEST(Io, QueryDriverName);
+    CB_REQUEST(Io, OpenImage);
+    CB_REQUEST(Io, OpenImageBytes);
+    CB_REQUEST(Io, QueryImage);
+    CB_REQUEST(Io, EnumerateSections);
+    CB_REQUEST(Io, EnumerateFunctions);
+    CB_REQUEST(Io, EnumerateImports);
+    CB_REQUEST(Io, EnumerateResources);
+    CB_REQUEST(Io, OpenVolume);
+    CB_REQUEST(Io, QueryVolume);
+    CB_REQUEST(Io, EnumerateEntries);
+    CB_REQUEST(Io, ReadEntry);
 #undef CB_REQUEST
     if (CB_FAILED(Initialize())) throw IoError("Core", 0, "the kernel did not start");
     std::vector<std::filesystem::path> found;

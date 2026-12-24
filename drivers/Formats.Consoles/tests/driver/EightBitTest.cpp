@@ -36,10 +36,10 @@ void Write(const char* path, const File& bytes) {
 CbHandle Open(const char* path, const File& bytes, const char* format, const char* machine, std::uint64_t entry, CbImageInfo* info) {
     Write(path, bytes);
     CbHandle module = CB_INVALID_HANDLE;
-    EXPECT(CbCore_OpenImage(path, 0, &module) == CB_STATUS_SUCCESS);
+    EXPECT(IoOpenImage(path, 0, &module) == CB_STATUS_SUCCESS);
     *info = CbImageInfo{};
     info->size = sizeof *info;
-    EXPECT(CbCore_QueryImage(module, info) == CB_STATUS_SUCCESS);
+    EXPECT(IoQueryImage(module, info) == CB_STATUS_SUCCESS);
     EXPECT(std::strcmp(info->format, format) == 0 && std::strcmp(info->machine, machine) == 0 && info->addressBits == 16);
     EXPECT(info->entryPoint == entry);
     return module;
@@ -49,19 +49,19 @@ CbHandle Open(const char* path, const File& bytes, const char* format, const cha
 void ExpectBytes(CbHandle module, std::uint64_t address, const File& expected) {
     File bytes(expected.size(), 0);
     std::size_t read = 0;
-    EXPECT(CbCore_ReadImage(module, address, bytes.data(), bytes.size(), &read) == CB_STATUS_SUCCESS && read == expected.size());
+    EXPECT(IoReadImage(module, address, bytes.data(), bytes.size(), &read) == CB_STATUS_SUCCESS && read == expected.size());
     EXPECT(bytes == expected);
 }
 
 void ExpectFirstFunction(CbHandle module, const char* name, std::uint64_t address) {
     CbFunctionInfo function{};
     function.size = sizeof function;
-    EXPECT(CbCore_EnumerateFunctions(module, 0, &function) == CB_STATUS_SUCCESS);
+    EXPECT(IoEnumerateFunctions(module, 0, &function) == CB_STATUS_SUCCESS);
     EXPECT(std::strcmp(function.name, name) == 0 && function.address == address && (function.flags & CB_FUNCTION_ENTRY_POINT) != 0);
 }
 
 void Finish(CbHandle module, const char* path) {
-    EXPECT(CbCore_CloseHandle(module) == CB_STATUS_SUCCESS);
+    EXPECT(ObCloseHandle(module) == CB_STATUS_SUCCESS);
     std::remove(path);
 }
 
@@ -218,8 +218,8 @@ void TestAmstradCpc() {
 }  // namespace
 
 int main() {
-    EXPECT(CbCore_Initialize() == CB_STATUS_SUCCESS);
-    EXPECT(CbCore_RegisterDriver(CbFormatsConsoles_DriverEntry) == CB_STATUS_SUCCESS);
+    EXPECT(KeInitialize() == CB_STATUS_SUCCESS);
+    EXPECT(IoRegisterDriver(CbFormatsConsoles_DriverEntry) == CB_STATUS_SUCCESS);
     TestAtari7800();
     TestColecoVision();
     TestMsx();
@@ -227,7 +227,7 @@ int main() {
     TestChannelF();
     TestIntellivision();
     TestAmstradCpc();
-    EXPECT(CbCore_Shutdown() == CB_STATUS_SUCCESS);
+    EXPECT(KeShutdown() == CB_STATUS_SUCCESS);
     if (failures != 0) {
         return 1;
     }

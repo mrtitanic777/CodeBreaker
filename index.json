@@ -79,13 +79,17 @@
         {
           "name": "CbPlatform_RunProgram",
           "ordinal": 15
+        },
+        {
+          "name": "CbPlatform_KeepModuleLoaded",
+          "ordinal": 16
         }
       ],
       "files": 11,
-      "lines": 966,
-      "publicHeaderLines": 140,
+      "lines": 989,
+      "publicHeaderLines": 142,
       "largestFile": "src/Posix/PosixFile.cpp",
-      "largestFileLines": 175,
+      "largestFileLines": 184,
       "longestFunction": "CbPlatform_RunProgram",
       "longestFunctionLines": 47
     },
@@ -98,6 +102,7 @@
       "dependencies": [],
       "usedBy": [
         "Core.Base.lib",
+        "Core.Decompiler.lib",
         "Core.Jobs.lib",
         "Core.Knowledge.lib",
         "Core.Store.lib",
@@ -156,9 +161,10 @@
       "folder": "kernel/Core",
       "layer": "core",
       "kind": "dll",
-      "description": "The kernel: the object manager, handles with reference counts, the namespace (\\Drivers, \\Modules, \\ObjectTypes, \\Subsystems, \\Volumes), and the driver model that opens files as modules (programs) and volumes (containers of files).",
+      "description": "The kernel: the object manager, handles with reference counts, the namespace (\\Drivers, \\Modules, \\ObjectTypes, \\Subsystems, \\Volumes), and the driver model that opens files as modules (programs) and volumes (containers of files), and the decompiler, which keeps opened programs ready.",
       "dependencies": [
-        "Platform.dll"
+        "Platform.dll",
+        "Core.Decompiler.lib"
       ],
       "usedBy": [
         "Formats.Archives.dll",
@@ -167,129 +173,158 @@
         "Formats.Windows.dll",
         "Formats.Xbox.dll",
         "CodeBreaker.lib",
-        "CodeBreaker.Files.lib"
+        "CodeBreaker.Files.lib",
+        "Scripts.exe"
       ],
       "exports": [
         {
-          "name": "CbCore_Initialize",
+          "name": "KeInitialize",
           "ordinal": 1
         },
         {
-          "name": "CbCore_Shutdown",
+          "name": "KeShutdown",
           "ordinal": 2
         },
         {
-          "name": "CbCore_GetVersion",
+          "name": "KeGetVersion",
           "ordinal": 3
         },
         {
-          "name": "CbCore_RegisterObjectType",
+          "name": "ObRegisterObjectType",
           "ordinal": 4
         },
         {
-          "name": "CbCore_CreateObject",
+          "name": "ObCreateObject",
           "ordinal": 5
         },
         {
-          "name": "CbCore_OpenObject",
+          "name": "ObOpenObject",
           "ordinal": 6
         },
         {
-          "name": "CbCore_DuplicateHandle",
+          "name": "ObDuplicateHandle",
           "ordinal": 7
         },
         {
-          "name": "CbCore_CloseHandle",
+          "name": "ObCloseHandle",
           "ordinal": 8
         },
         {
-          "name": "CbCore_MakeTemporary",
+          "name": "ObMakeTemporary",
           "ordinal": 9
         },
         {
-          "name": "CbCore_QueryObject",
+          "name": "ObQueryObject",
           "ordinal": 10
         },
         {
-          "name": "CbCore_QueryObjectByPath",
+          "name": "ObQueryObjectByPath",
           "ordinal": 11
         },
         {
-          "name": "CbCore_QueryObjectPath",
+          "name": "ObQueryObjectPath",
           "ordinal": 12
         },
         {
-          "name": "CbCore_EnumerateDirectory",
+          "name": "ObEnumerateDirectory",
           "ordinal": 13
         },
         {
-          "name": "CbCore_RegisterDriver",
+          "name": "IoRegisterDriver",
           "ordinal": 14
         },
         {
-          "name": "CbCore_LoadDriver",
+          "name": "IoLoadDriver",
           "ordinal": 15
         },
         {
-          "name": "CbCore_OpenImage",
+          "name": "IoOpenImage",
           "ordinal": 16
         },
         {
-          "name": "CbCore_QueryImage",
+          "name": "IoQueryImage",
           "ordinal": 17
         },
         {
-          "name": "CbCore_EnumerateSections",
+          "name": "IoEnumerateSections",
           "ordinal": 18
         },
         {
-          "name": "CbCore_ReadImage",
+          "name": "IoReadImage",
           "ordinal": 19
         },
         {
-          "name": "CbCore_EnumerateFunctions",
+          "name": "IoEnumerateFunctions",
           "ordinal": 20
         },
         {
-          "name": "CbCore_EnumerateImports",
+          "name": "IoEnumerateImports",
           "ordinal": 21
         },
         {
-          "name": "CbCore_EnumerateRelocations",
+          "name": "IoEnumerateRelocations",
           "ordinal": 22
         },
         {
-          "name": "CbCore_EnumerateResources",
+          "name": "IoEnumerateResources",
           "ordinal": 23
         },
         {
-          "name": "CbCore_OpenVolume",
+          "name": "IoOpenVolume",
           "ordinal": 24
         },
         {
-          "name": "CbCore_QueryVolume",
+          "name": "IoQueryVolume",
           "ordinal": 25
         },
         {
-          "name": "CbCore_EnumerateEntries",
+          "name": "IoEnumerateEntries",
           "ordinal": 26
         },
         {
-          "name": "CbCore_ReadEntry",
+          "name": "IoReadEntry",
           "ordinal": 27
         },
         {
-          "name": "CbCore_OpenImageBytes",
+          "name": "IoOpenImageBytes",
           "ordinal": 28
         },
         {
-          "name": "CbCore_QueryDriverName",
+          "name": "IoQueryDriverName",
           "ordinal": 29
+        },
+        {
+          "name": "DcInitialize",
+          "ordinal": 100
+        },
+        {
+          "name": "DcOpenProgram",
+          "ordinal": 101
+        },
+        {
+          "name": "DcQueryProgram",
+          "ordinal": 102
+        },
+        {
+          "name": "DcEnumerateFunctions",
+          "ordinal": 103
+        },
+        {
+          "name": "DcDecompileFunction",
+          "ordinal": 104
+        },
+        {
+          "name": "DcDecompileProgram",
+          "ordinal": 105
+        },
+        {
+          "name": "DcDiscardResults",
+          "ordinal": 106
         }
       ],
-      "files": 25,
-      "lines": 2190,
-      "publicHeaderLines": 313,
+      "files": 31,
+      "lines": 2786,
+      "publicHeaderLines": 372,
       "largestFile": "tests/DriverTest.cpp",
       "largestFileLines": 356,
       "longestFunction": "TestOpenImage",
@@ -341,6 +376,32 @@
       "publicHeaderLines": 1423,
       "largestFile": "src/cache.cpp",
       "largestFileLines": 948
+    },
+    {
+      "binary": "Core.Decompiler.lib",
+      "folder": "kernel/Core.Decompiler",
+      "layer": "core",
+      "kind": "lib",
+      "description": "The decompiler engine inside the kernel: SLEIGH (reading, writing and running instructions), the analysis, the C printer, and the session that keeps an opened program ready.",
+      "dependencies": [
+        "Runtime.lib"
+      ],
+      "usedBy": [
+        "Core.dll",
+        "Decompiler.lib",
+        "Emulator.lib",
+        "Recompile.lib",
+        "Source.lib",
+        "CodeBreaker.Sdk.lib",
+        "Scripts.exe"
+      ],
+      "exports": [],
+      "linked": true,
+      "files": 9,
+      "lines": 59695,
+      "publicHeaderLines": 0,
+      "largestFile": "src/decompile/engine/capstone_a64_tables.inc",
+      "largestFileLines": 26772
     },
     {
       "binary": "Core.Jobs.lib",
@@ -814,6 +875,7 @@
       "dependencies": [
         "Analysis.lib",
         "Core.Base.lib",
+        "Core.Decompiler.lib",
         "Core.Knowledge.lib",
         "Decompiler.PowerPC.lib",
         "Decompiler.Retro.lib",
@@ -843,11 +905,11 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 115,
-      "lines": 98835,
+      "files": 106,
+      "lines": 39140,
       "publicHeaderLines": 3645,
-      "largestFile": "src/decompile/engine/capstone_a64_tables.inc",
-      "largestFileLines": 26772
+      "largestFile": "src/cpp_l2.cpp",
+      "largestFileLines": 3636
     },
     {
       "binary": "Decompiler.Arm.lib",
@@ -979,6 +1041,7 @@
       "description": "Running programs: the emulators, the tracer and the p-code machine.",
       "dependencies": [
         "Core.Base.lib",
+        "Core.Decompiler.lib",
         "Core.Knowledge.lib",
         "Decompiler.Arm.lib",
         "Decompiler.Mips.lib",
@@ -1324,6 +1387,7 @@
       "description": "Static recompilation: the Xbox 360 recompiler and its title projects.",
       "dependencies": [
         "Core.Base.lib",
+        "Core.Decompiler.lib",
         "Decompiler.PowerPC.lib",
         "Decompiler.lib",
         "Formats.Media.dll",
@@ -1353,6 +1417,7 @@
         "Analysis.lib",
         "Compare.lib",
         "Core.Base.lib",
+        "Core.Decompiler.lib",
         "Core.Jobs.lib",
         "Core.Knowledge.lib",
         "Core.Store.lib",
@@ -1710,6 +1775,7 @@
       "dependencies": [
         "CodeBreaker.Files.lib",
         "Core.Base.lib",
+        "Core.Decompiler.lib",
         "Core.Store.lib",
         "Decompiler.lib",
         "Engine.lib",
@@ -1832,7 +1898,7 @@
       "usedBy": [],
       "exports": [],
       "files": 19,
-      "lines": 2967,
+      "lines": 2994,
       "publicHeaderLines": 0,
       "largestFile": "tests/RuleCheckTest.cpp",
       "largestFileLines": 365,
@@ -1846,21 +1912,23 @@
       "kind": "tool",
       "description": "The scripts (gate, build, packaging, hooks) and the SDK's baselines, which the moved code reads by name.",
       "dependencies": [
+        "Core.Decompiler.lib",
+        "Core.dll",
         "Decompiler.lib"
       ],
       "usedBy": [],
       "exports": [],
       "linked": true,
-      "files": 5,
-      "lines": 751,
+      "files": 6,
+      "lines": 847,
       "publicHeaderLines": 0,
       "largestFile": "src/speed/x86prof.cpp",
       "largestFileLines": 274
     }
   ],
   "totals": {
-    "components": 53,
-    "lines": 1606509,
-    "exports": 54
+    "components": 54,
+    "lines": 1607251,
+    "exports": 62
   }
 }

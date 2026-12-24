@@ -261,7 +261,7 @@ void PrintC::emitSymbolScope(const Symbol *symbol)
 /// Store off array sizes for printing after the identifier
 /// \param ct is the data-type to push
 /// \param noident is \b true if an identifier will not be pushed as part of the declaration
-bool print_near_pointers16 = false;
+thread_local bool print_near_pointers16 = false;
 
 void PrintC::pushTypeStart(const Datatype *ct,bool noident)
 
@@ -1219,8 +1219,8 @@ bool PrintC::enteredSegment(const Varnode *vn,const char *only) const
   return true;
 }
 
-bool PrintC::dataSegmentKnown = false;
-uintb PrintC::dataSegment = 0;
+thread_local bool PrintC::dataSegmentKnown = false;
+thread_local uintb PrintC::dataSegment = 0;
 
 /// CodeBreaker: the data and stack segments as the function was entered with them, or the
 /// module's data segment as a constant (DS is given one value throughout), are the ones C's near

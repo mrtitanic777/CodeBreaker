@@ -189,7 +189,7 @@ std::shared_ptr<const Run> follow(pcode::Lifter& lifter, std::uint64_t eax, std:
 
 CB_TEST("emulate.native_shadow.follows_a_compare_and_jump", [] {
     const sfs::path exe = find_pcodecheck();
-    const sfs::path languages = sfs::path(CB_SOURCE_DIR).parent_path() / "subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages";
+    const sfs::path languages = sfs::path(CB_SOURCE_DIR).parent_path() / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
     if (exe.empty() || !sfs::exists(languages / "x86.sla")) {
         throw testing::Skipped("needs a built pcodecheck (and x86.sla) for the live native_shadow run");
     }

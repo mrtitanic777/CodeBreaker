@@ -1,6 +1,6 @@
 /* CbFormatsXbox.h: Formats.Xbox.dll, the driver of the Xbox family's programs: Xbox 360 XEX files, decoded (decrypted,
    decompressed) into the image the console loads. Its one export is its entry point; everything else goes through Core
-   (CbCore_OpenImage and the requests of CbDriver.h). */
+   (IoOpenImage and the requests of CbDriver.h). */
 #ifndef CB_FORMATS_XBOX_H
 #define CB_FORMATS_XBOX_H
 

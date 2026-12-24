@@ -6,6 +6,7 @@
 #include "DriverTable.hpp"
 #include "HandleTable.hpp"
 #include "ImageBody.hpp"
+#include "ProgramBody.hpp"
 #include "VolumeBody.hpp"
 #include "Object.hpp"
 #include "ObjectTypeTable.hpp"
@@ -42,6 +43,12 @@ public:
     // Creates \Volumes\<name> for the index-th volume of the file at `path`, opened by the driver that claims it.
     CbStatus OpenVolume(std::string_view name, const char* path, const std::vector<std::uint8_t>& head,
                         std::uint64_t fileSize, std::uint32_t index, std::uint32_t flags, CbHandle& handle);
+
+    // Creates \Programs\<name> holding a program opened for decompiling.
+    CbStatus OpenProgram(std::string_view name, std::shared_ptr<OpenedProgram> program, std::uint32_t flags, CbHandle& handle);
+    // The program a Program handle refers to. The caller works on it without the lock: decompiling takes long, and the
+    // program lives until its last user lets go, though its handle is closed.
+    CbStatus FindProgram(CbHandle handle, std::shared_ptr<OpenedProgram>& program);
 
     // Runs `request(body)` with the lock held, on the image a Module handle refers to.
     template <typename Request>

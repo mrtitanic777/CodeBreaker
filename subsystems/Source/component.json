@@ -8,6 +8,7 @@
     "Analysis.lib",
     "Compare.lib",
     "Core.Base.lib",
+    "Core.Decompiler.lib",
     "Core.Jobs.lib",
     "Core.Knowledge.lib",
     "Core.Store.lib",

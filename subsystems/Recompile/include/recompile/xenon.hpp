@@ -110,7 +110,7 @@ public:
     // the SIMDe headers ppc_context.h includes
     stdfs::path simde_dir() const { return config_.checkout_root / "thirdparty" / "Bundled" / "simde"; }
     // the Xenon's SLEIGH description as the console computes (XENON_EXACT): what the p-code translator reads
-    stdfs::path sla() const { return config_.checkout_root / "subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages" / "ppc_64_xenonexact_be.sla"; }
+    stdfs::path sla() const { return config_.checkout_root / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages" / "ppc_64_xenonexact_be.sla"; }
 
     // The Visual Studio install that has clang-cl (the setting, else the newest vswhere finds). ToolError if none.
     stdfs::path visual_studio() const;

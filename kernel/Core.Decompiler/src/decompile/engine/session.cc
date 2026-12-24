@@ -1,59 +1,5 @@
-// decompiler -- CodeBreaker's decompiler: machine code in, C out, for any processor it has a
-// language description for and any file format someone can describe to it.
-//
-// It does not read executables. Whoever calls it has already taken the file apart and says, in a
-// plain description, where the bytes go in memory and what is known for certain about the code:
-//
-//   arch   <language id>                      e.g. x86:LE:32:default:windows
-//                                                  PowerPC:BE:64:Xenon:homed
-//   bytes  <hexVA> <file> <hexOffset> <hexSize>    these bytes of that file are at this address
-//   F      <hexVA> <name> <pop>               a function; pop = bytes of arguments it removes on
-//                                             return (x86 `ret N`), -1 when unknown/not applicable
-//   I      <hexVA> <name> <pop>               an import slot (a pointer the loader fills in) and
-//                                             the function it will hold
-//   X      <hexVA> <name> <pop> [<model>]     a function outside the image, at an address the
-//                                             describer chose (16-bit imports are patched in as
-//                                             far pointers to such addresses)
-//   reg    <register> <hexValue>              a register's value everywhere, e.g. DS = the data
-//                                             segment of a 16-bit module
-//   P      <hexVA> <result> <args> [noreturn] the prototype of the F or X function at hexVA (or of the I import whose slot it is), for
-//                                             code that does not state it (PowerPC). Types are
-//                                             <bytes>[i|u|p|x|f][:name] (signed, unsigned,
-//                                             pointer, unknown, float), comma separated, `...`
-//                                             last for varargs, `void`, or `-` (left to the
-//                                             analysis). Stated parts are locked. noreturn: a
-//                                             call to it ends the caller's path.
-//                                             e.g. P 800716e8 void 4u:Code,4u,4u,4u,4u noreturn
-//                                             A type may also be a structure by name, `*<type>`
-//                                             (pointer), `[N]<type>` (array): `*IRP:Irp`.
-//   T      <Name> <hexSize> <hexOff>:<type>:<field> ...   a structure (each field its own column)
-//   G      <hexVA> <type> <name>              a global variable's name and type
-//   regtype <register> <type> <name>          a register's value on entry to every function, as
-//                                             a variable of that type: regtype r13 *KPCR pcr
-//
-// F may carry a fifth field, the calling-convention model by name (e.g. __stdcall16far), or
-// the word `inline`: a compiler helper that is part of every caller's prologue or epilogue
-// (PowerPC register save/restore runs), whose instructions are read as the caller's own.
-//
-// (tab separated). The analysis itself -- exact instruction semantics, data flow, stack and type
-// recovery, control-flow structuring, C printing -- is the Ghidra decompiler core in core/,
-// linked in (Apache-2.0; see core/LICENSE and core/NOTICE). What is added here is that nothing
-// is guessed that the binary states: function starts and names, calling convention and argument
-// count from each function's own return, and imports resolved to named functions.
-//
-//   decompiler <description> [--at <hexVA>...]      every function listed, or only those
-//
-// CB_STRUCTS=1 recovers structures from field accesses (the section "Structures" below).
-// CB_THREADS=N analyses N functions at once (each thread its own analysis of the whole
-// description); the output is the same, in the same order.
-//
-// For processors other than 32-bit x86, each pointer-typed local or parameter is reported as
-// `/*@P <name> <bytes> */` (16-bit code has near and far pointers; the C text does not say which).
-// Each function is preceded by `/*@@ <name> <hexVA> */`; each global it touches is reported as
-// `/*@G <hexVA> <bytes> <bytes pointed at, or 0> */` (the printed name of an unnamed global
-// carries neither its size nor, for a pointer, the size of what it points at).
-// CB_LANGUAGES names the folder of language files (*.sla, *.ldefs, *.pspec, *.cspec).
-// CB_CRASH_TRACE=1: a crash writes where it happened on stderr (crash_trace, below).
+// decompile/engine/session.cc -- see session.hh. The analysis of one function, the L2 and C it is written as, and the description they
+// are made from (its lines: decompiler.cc).
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -79,348 +25,16 @@
 #include <mutex>
 #include <new>
 #include <thread>
-#ifdef _WIN32
-#define NOMINMAX
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
-#include <psapi.h>
-#include <io.h>
-#pragma comment(lib, "psapi.lib")
-#undef LoadImage                // (a Windows macro: the decompiler core has a class by that name)
-#else
-#include <unistd.h>
-#endif
+#include <stdexcept>
 
-#include "decompile/engine/small_blocks.hh"
-
-// ---- The governor: one function may not take the machine down -------------------------------
-// A wrong function start (the middle of an instruction, data that decodes) sends the analysis
-// through "flow" that never ends, and its data structures grow with the square of what it saw:
-// once, one run grew to 27 GB and the machine went down with it. So the program keeps its own
-// account of the memory it holds (every new and delete), and a function that takes more than its
-// budget (CB_MEMORY_MB, 1536 by default) or runs longer than CB_FUNCTION_SECONDS (120) is ended
-// where it is: its failure is written after its marker, and the program exits. Whoever runs it
-// starts it again from the next function (codebreaker/decompile/decompiler.py: _run_resuming).
-// And the operating system holds it to a hard ceiling besides (a Windows job), for what the
-// account does not see.
-//
-// With CB_THREADS=N (N > 1) N functions are analysed at once, each thread with its own analysis
-// (main, below). CB_MEMORY_MB is then the whole process's: a function over its share stops
-// cleanly at the analysis's next check (the one holding the most, once the process is past three
-// quarters of the budget), and so does one over its time; only what the checks cannot reach
-// ends the process -- with nothing written to the output, so the caller does that function
-// again as it would any cut-off one.
-namespace governor {
-std::atomic<long long> held{0};          // bytes held now
-long long budget = 0;                    // 0: not yet set up (before main) -- no limit
-std::atomic<bool> tripping{false};
-int threads = 1;                         // CB_THREADS
-
-// What each analysing thread is doing, for the watchdog. (The analysis's own record of where it
-// is -- cb_action, cb_rule, cb_steps -- is per thread: core/cpp/action.hh. The watchdog reads it
-// only to say where a function was when it was stopped.)
-struct Slot {
-  const char* const* action = nullptr;
-  const char* const* rule = nullptr;
-  const unsigned long long* steps = nullptr;
-  std::atomic<long long> held{0};        // what this thread's allocations hold
-  std::atomic<long long> base_held{0};   // ...when its function began
-  std::atomic<long long> started_ms{0};  // when its function began (0: none)
-  std::atomic<long long> expired{0};     // past the time limit: the start (started_ms) of the function
-                                         // to stop at its next check -- that function's, not the next one's
-};
-const int kMaxSlots = 64;
-Slot slots[kMaxSlots];
-std::atomic<int> nslots{0};
-thread_local Slot* my_slot = nullptr;
-
-void fail_and_exit(const char* why, int code, const Slot* s) {
-  if (tripping.exchange(true)) return;
-  // (no allocation here: the stream library would come back into operator new)
-  const char* act = s && s->action ? *s->action : "";
-  const char* rule = s && s->rule ? *s->rule : "";
-  char buf[400];
-  int n;
-  std::fflush(stdout);
-  if (threads == 1) {
-    n = std::snprintf(buf, sizeof(buf), "/* decompile failed: %s, in %s / %s */\n\n", why, act, rule);
-#ifdef _WIN32
-    _write(1, buf, n);
-#else
-    ::write(1, buf, n);
-#endif
-  } else {                               // (the output holds only whole functions)
-    n = std::snprintf(buf, sizeof(buf), "[decompiler stopped: %s, in %s / %s]\n", why, act, rule);
-#ifdef _WIN32
-    _write(2, buf, n);
-#else
-    ::write(2, buf, n);
-#endif
-  }
-  std::_Exit(code);
-}
-}  // namespace governor
-
-namespace governor {
-// (each thread counts what it takes and gives back, and tells the account every 64 KB: one count that every thread changed at every
-// allocation held them all up)
-thread_local long long untold = 0;
-void tell() {
-  const long long n = untold;
-  untold = 0;
-  const long long now = held.fetch_add(n, std::memory_order_relaxed) + n;
-  if (my_slot) my_slot->held.fetch_add(n, std::memory_order_relaxed);
-  if (n > 0 && budget && now > budget) fail_and_exit("over the memory budget (CB_MEMORY_MB)", 3, my_slot);
-}
-inline void count(long long n) {
-  untold += n;
-  if (untold > 65536 || untold < -65536) tell();
-}
-}  // namespace governor
-
-void* operator new(std::size_t n) {
-  if (n <= small_blocks::kLargest) {
-    if (void* const p = small_blocks::take(n)) {
-      governor::count((long long)small_blocks::rounded(n));
-      return p;
-    }
-  }
-  governor::count((long long)n);
-  void* p = std::malloc(n + 16);
-  if (!p) {
-    governor::count(-(long long)n);
-    throw std::bad_alloc();
-  }
-  *(std::size_t*)p = n;
-  return (char*)p + 16;
-}
-void operator delete(void* p) noexcept {
-  if (!p) return;
-  if (small_blocks::holds(p)) {
-    governor::count(-(long long)small_blocks::give(p));
-    return;
-  }
-  char* q = (char*)p - 16;
-  governor::count(-(long long)*(std::size_t*)q);
-  std::free(q);
-}
-void operator delete(void* p, std::size_t) noexcept { operator delete(p); }
-void* operator new[](std::size_t n) { return operator new(n); }
-void operator delete[](void* p) noexcept { operator delete(p); }
-void operator delete[](void* p, std::size_t) noexcept { operator delete(p); }
-
-namespace governor {
-long long now_ms();
-
-long long process_bytes() {
-#ifdef _WIN32
-  PROCESS_MEMORY_COUNTERS_EX pm = {};
-  if (GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&pm, sizeof(pm)))
-    return (long long)pm.PrivateUsage;
-#endif
-  return held.load();
-}
-
-// Bounded analysis (docs/design/decompiler.md, "Bounded analysis"): the analysis asks, at the places it can stop
-// cleanly, whether it must. A function past three quarters of the memory budget -- what the
-// process held when it began, and then some -- or past CB_MAX_STEPS rule tests fails there, like
-// any analysis error: its memory freed, and the next function goes on in the same process.
-long long base_bytes = 0;                // what the account held when the function began (one thread)
-long long soft_bytes = 0;
-unsigned long long max_steps = 0;
-thread_local char soft_why[200];
-
-const char* over_budget() {
-  if (max_steps && ghidra::cb_steps > max_steps) {
-    std::snprintf(soft_why, sizeof(soft_why), "over the analysis budget (%llu rule tests) in %s / %s",
-                  ghidra::cb_steps, ghidra::cb_action, ghidra::cb_rule);
-    return soft_why;
-  }
-  if (threads == 1) {
-    long long now = held.load();         // (not the process's: the small blocks keep what an earlier function gave back)
-    if (soft_bytes && now - base_bytes > soft_bytes) {
-      std::snprintf(soft_why, sizeof(soft_why), "over the analysis budget (%lld MB) in %s / %s",
-                    (now - base_bytes) >> 20, ghidra::cb_action, ghidra::cb_rule);
-      return soft_why;
-    }
-    return nullptr;
-  }
-  Slot* s = my_slot;
-  if (s == nullptr) return nullptr;
-  if (s->expired.load() != 0 && s->expired.load() == s->started_ms.load()) {
-    std::snprintf(soft_why, sizeof(soft_why), "over the time limit (CB_FUNCTION_SECONDS) in %s / %s",
-                  ghidra::cb_action, ghidra::cb_rule);
-    return soft_why;
-  }
-  long long own = s->held.load() - s->base_held.load();
-  bool stop = soft_bytes && own > soft_bytes;
-  if (!stop && soft_bytes && held.load() > soft_bytes) {
-    // the account is past three quarters of its budget: the function holding the most stops
-    stop = true;
-    for (int i = 0, n = nslots.load(); i < n; ++i)
-      if (&slots[i] != s && slots[i].started_ms.load() && slots[i].held.load() - slots[i].base_held.load() > own)
-        stop = false;
-  }
-  if (stop) {
-    std::snprintf(soft_why, sizeof(soft_why), "over the analysis budget (%lld MB) in %s / %s",
-                  own >> 20, ghidra::cb_action, ghidra::cb_rule);
-    return soft_why;
-  }
-  return nullptr;
-}
-
-// This thread analyses functions: the watchdog is to look at it
-void claim_slot() {
-  int i = nslots.fetch_add(1);
-  if (i >= kMaxSlots) { nslots = kMaxSlots; return; }
-  slots[i].action = &ghidra::cb_action;
-  slots[i].rule = &ghidra::cb_rule;
-  slots[i].steps = &ghidra::cb_steps;
-  my_slot = &slots[i];
-}
-
-void begin_function() {
-  ghidra::cb_steps = 0;
-  if (threads == 1) base_bytes = held.load();
-  if (Slot* s = my_slot) {
-    s->base_held = s->held.load();
-    s->started_ms = now_ms();
-  }
-}
-
-void end_function() {
-  if (Slot* s = my_slot) s->started_ms = 0;
-}
-
-long long now_ms() {
-  return std::chrono::duration_cast<std::chrono::milliseconds>(
-             std::chrono::steady_clock::now().time_since_epoch()).count();
-}
-
-void set_up() {
-  const char* th = std::getenv("CB_THREADS");
-  threads = th ? std::atoi(th) : 1;
-  if (threads < 1) threads = 1;
-  if (threads > kMaxSlots) threads = kMaxSlots;
-  const char* mb = std::getenv("CB_MEMORY_MB");
-  long long limit = (mb ? std::atoll(mb) : 1536) * 1024 * 1024;
-  budget = limit;
-#ifdef _WIN32
-  // the operating system's ceiling: the budget and room for what is not counted (the
-  // runtime's own, the stream buffers)
-  HANDLE job = CreateJobObjectA(nullptr, nullptr);
-  if (job) {
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION li = {};
-    li.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY;
-    li.ProcessMemoryLimit = (SIZE_T)(limit + 512LL * 1024 * 1024);
-    if (SetInformationJobObject(job, JobObjectExtendedLimitInformation, &li, sizeof(li)))
-      AssignProcessToJobObject(job, GetCurrentProcess());
-  }
-#endif
-  soft_bytes = limit / 4 * 3;
-  const char* st = std::getenv("CB_MAX_STEPS");
-  max_steps = st ? std::strtoull(st, nullptr, 10) : 400000000ULL;
-  ghidra::cb_over_budget = over_budget;
-  const char* sec = std::getenv("CB_FUNCTION_SECONDS");
-  const long long max_ms = (sec ? std::atoll(sec) : 120) * 1000;
-  // (the count above is what was asked for; what the process really holds is more -- the
-  // allocator's own overhead, memory freed but kept by the heap: one function reached the
-  // operating system's ceiling with its count still under budget. So what Windows says the
-  // process holds is looked at too, ten times a second.)
-  // CB_TRACE=1: what the analysis is doing, five times a second, on stderr -- where a function
-  // that runs long or grows spends it (the action, the rule last applied, the steps, the memory)
-  const bool trace = std::getenv("CB_TRACE") != nullptr;
-  std::thread([max_ms, limit, trace] {
-    int tick = 0;
-    for (;;) {
-      std::this_thread::sleep_for(std::chrono::milliseconds(100));
-      const bool show = trace && (++tick & 1) == 0;
-      for (int i = 0, n = nslots.load(); i < n; ++i) {
-        Slot& sl = slots[i];
-        long long s = sl.started_ms.load();
-        if (!s) continue;
-        if (show)
-          std::fprintf(stderr, "[trace %d] %6lld ms  %-24s %-24s steps %llu  %lld MB\n", i, now_ms() - s,
-                       *sl.action, *sl.rule, *sl.steps, process_bytes() >> 20);
-        if (now_ms() - s > max_ms) {
-          // one thread: the process ends here, as it always has. Several: the function stops at
-          // its next check; one the checks do not reach (twice the limit) ends the process
-          if (threads == 1) fail_and_exit("over the time limit (CB_FUNCTION_SECONDS)", 4, &sl);
-          sl.expired = s;
-          if (now_ms() - s > 2 * max_ms) fail_and_exit("over twice the time limit (CB_FUNCTION_SECONDS)", 4, &sl);
-        }
-      }
-#ifdef _WIN32
-      PROCESS_MEMORY_COUNTERS_EX pm = {};
-      if (GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&pm, sizeof(pm)) &&
-          (long long)pm.PrivateUsage > limit)
-        fail_and_exit("over the memory budget (CB_MEMORY_MB)", 3, nullptr);
-#endif
-    }
-  }).detach();
-}
-}  // namespace governor
-
-// CB_CRASH_TRACE=1: a crash (an access violation, a stack overflow) writes where it happened on
-// stderr -- each frame's function, file and line, read from the program's .pdb where there is one
-// (a RelWithDebInfo build) -- before the process ends as it would. Where the native program dies
-// on a function, this says in what part of the analysis or the printers.
-#ifdef _WIN32
-LONG WINAPI crash_trace(EXCEPTION_POINTERS* ep) {
-  DWORD code = ep->ExceptionRecord->ExceptionCode;
-  // (a crash only: the analysis's own C++ exceptions pass through here too, and are caught)
-  if (code != EXCEPTION_ACCESS_VIOLATION && code != EXCEPTION_STACK_OVERFLOW && code != EXCEPTION_INT_DIVIDE_BY_ZERO &&
-      code != EXCEPTION_ILLEGAL_INSTRUCTION && code != EXCEPTION_ARRAY_BOUNDS_EXCEEDED)
-    return EXCEPTION_CONTINUE_SEARCH;
-  HMODULE dh = LoadLibraryA("dbghelp.dll");
-  char buf[600];
-  int n = std::snprintf(buf, sizeof buf, "[crash: exception %08lx at %p]\n",
-                        ep->ExceptionRecord->ExceptionCode, ep->ExceptionRecord->ExceptionAddress);
-  _write(2, buf, n);
-  if (dh == nullptr) return EXCEPTION_CONTINUE_SEARCH;
-  // (DbgHelp by its entry points, so the program needs no import library for it)
-  typedef BOOL(WINAPI * Init)(HANDLE, PCSTR, BOOL);
-  typedef DWORD(WINAPI * Opt)(DWORD);
-  typedef BOOL(WINAPI * FromAddr)(HANDLE, DWORD64, PDWORD64, void*);
-  typedef BOOL(WINAPI * Line)(HANDLE, DWORD64, PDWORD, void*);
-  typedef USHORT(WINAPI * Capture)(ULONG, ULONG, PVOID*, PULONG);
-  auto init = (Init)GetProcAddress(dh, "SymInitialize");
-  auto opt = (Opt)GetProcAddress(dh, "SymSetOptions");
-  auto from = (FromAddr)GetProcAddress(dh, "SymFromAddr");
-  auto line = (Line)GetProcAddress(dh, "SymGetLineFromAddr64");
-  if (!init || !opt || !from || !line) return EXCEPTION_CONTINUE_SEARCH;
-  HANDLE proc = GetCurrentProcess();
-  opt(0x00000002 | 0x00000010);                       // SYMOPT_UNDNAME | SYMOPT_LOAD_LINES
-  init(proc, nullptr, TRUE);
-  // the faulting instruction first, then the stack as it stands from the handler: the exception
-  // dispatcher's frames, then the crashed ones
-  void* frames[64];
-  USHORT got = RtlCaptureStackBackTrace(0, 64, frames, nullptr);
-  for (int k = -1; k < (int)got; ++k) {
-    void* pc = k < 0 ? ep->ExceptionRecord->ExceptionAddress : frames[k];
-    alignas(8) char symbuf[sizeof(DWORD) * 32 + 512];
-    std::memset(symbuf, 0, sizeof symbuf);
-    struct Sym { ULONG SizeOfStruct, TypeIndex; ULONG64 Reserved[2]; ULONG Index, Size; ULONG64 ModBase;
-                 ULONG Flags; ULONG64 Value, Address; ULONG Register, Scope, Tag, NameLen, MaxNameLen; CHAR Name[1]; };
-    Sym* s = (Sym*)symbuf;
-    s->SizeOfStruct = 88;                              // sizeof(SYMBOL_INFO)
-    s->MaxNameLen = 400;
-    DWORD64 disp = 0;
-    struct { DWORD SizeOfStruct; PVOID Key; DWORD LineNumber; PCHAR FileName; DWORD64 Address; } ln = {sizeof ln};
-    DWORD d2 = 0;
-    const char* name = from(proc, (DWORD64)pc, &disp, s) ? s->Name : "?";
-    bool hasLine = line(proc, (DWORD64)pc, &d2, &ln) != 0;
-    n = std::snprintf(buf, sizeof buf, "  %p %s%s%s:%lu\n", pc, name, hasLine ? "  " : "",
-                      hasLine ? ln.FileName : "", hasLine ? ln.LineNumber : 0);
-    _write(2, buf, n);
-  }
-  return EXCEPTION_CONTINUE_SEARCH;
-}
-#endif
+#include "decompile/engine/governor.hh"
+#include "decompile/engine/session.hh"
 
 using namespace ghidra;
 
 namespace {
+
+thread_local unsigned g_max_instructions = 20000;
 
 struct Fact { uint64_t va; std::string name; int pop; std::string model; int result = -1; std::vector<std::string> args;
               bool result_float = false; };   // result_float: `4f`/`8f`, a float or double in ST0 (32-bit x86)   // result: bytes it returns in AX (DX:AX), when known
@@ -535,6 +149,13 @@ void unguardCalls(std::vector<Span>& spans, bool x64, uint64_t check, uint64_t d
 
 class Machine : public SleighArchitecture {
   Image* image_;
+  // Its own instruction reader. The core shares one per language and thread, and a second program of the same processor took it from
+  // the first: harmless in a program that opens one description, wrong in the kernel, which keeps many open.
+  std::unique_ptr<Sleigh> reader_;
+  Translate* buildTranslator(DocumentStorage&) override {
+    reader_.reset(new Sleigh(loader, context));
+    return reader_.get();
+  }
   void buildLoader(DocumentStorage&) override {
     collectSpecFiles(*errorstream);
     loader = image_;
@@ -893,9 +514,7 @@ void setUp(Analysis& a, const Description& d) {
   // the callee writes, not as the array the analysis guessed (KRNL386 fills a struct and reads
   // a field past what it sized as the array -- read as a variable never set)
   m.alias_block_level = 0;
-  m.max_instructions = 20000;                    // a wrong function start must fail quickly, not walk memory
-  if (const char* mx = std::getenv("CB_MAX_INSTRUCTIONS"))  // (a large function is tried again with more)
-    m.max_instructions = (uint4)std::atoi(mx);
+  m.max_instructions = g_max_instructions;       // a wrong function start must fail quickly, not walk memory
   AddrSpace* code = m.getDefaultCodeSpace();
   Scope* glb = m.symboltab->getGlobalScope();
   // An import slot never changes while the module runs: reading one gives a constant, so a
@@ -1157,7 +776,7 @@ void forgetGlobals(Analysis& a) {
 // The function's prototype is put back afterwards: what one function learned about its own
 // parameters does not change how the next one sees its calls (each function from the description
 // alone, as with the globals).
-bool g_structs = false;
+thread_local bool g_structs = false;
 
 // ----------------------------------------------------------------------------------------------- L2
 // PrintIR, first stage (docs/design/l2.md): with CB_L2=1, each
@@ -1166,8 +785,8 @@ bool g_structs = false;
 // register), the result's type and where it is. Pointers carry their address space. Off by
 // default: the C is not changed. The body follows (PrintL2, below); codebreaker.translate.l2.validate
 // judges the document.
-bool g_l2 = false;
-bool g_frame16 = false;        // (CB_FRAME16: each L2 Local says where the original keeps it)
+thread_local bool g_l2 = false;
+thread_local bool g_frame16 = false;        // (CB_FRAME16: each L2 Local says where the original keeps it)
 
 std::string jsonText(const std::string& s) {
   std::string out = "\"";
@@ -2820,33 +2439,68 @@ void decompileOne(Analysis& a, const Description& d, size_t i, std::ostream& out
   forgetGlobals(a);
 }
 
+std::string said(const char* format, const char* a = "", const char* b = "") {
+  char text[1000];
+  std::snprintf(text, sizeof text, format, a, b);
+  return text;
+}
+
+struct OpenProgram : decompiler_session::Program {
+  Description d;
+  decompiler_session::Options options;
+  std::vector<const Fact*> todo;                   // the functions to write: setUp's `todo`, in its order
+  bool near16 = false;                             // (a DOS program: its near pointers say so)
+  bool data_segment_known = false;
+  uintb data_segment = 0;
+
+  std::size_t count() const override { return todo.size(); }
+  std::uint64_t address(std::size_t i) const override { return todo[i]->va; }
+  const std::string& name(std::size_t i) const override { return todo[i]->name; }
+
+  // What the analysis and the printer read from this thread, as this program has it
+  void enter() const {
+    g_structs = options.structs;
+    g_l2 = options.l2;
+    g_frame16 = options.frame16;
+    g_max_instructions = options.max_instructions;
+    print_near_pointers16 = near16;
+    PrintC::dataSegmentKnown = data_segment_known;
+    PrintC::dataSegment = data_segment;
+  }
+};
+
+std::mutex set_up_lock;                            // (setting up runs the core's p-code compiler, whose parser state is global: one at a time)
+
 }  // namespace
 
-int main(int argc, char** argv) {
-  if (argc < 2) {
-    std::fprintf(stderr, "usage: %s <description> [--at <hexVA>...]\n", argv[0]);
-    return 2;
-  }
-  const char* specs = std::getenv("CB_LANGUAGES");
-  if (!specs) { std::fprintf(stderr, "FAIL: CB_LANGUAGES is not set\n"); return 1; }
-#ifdef _WIN32
-  if (std::getenv("CB_CRASH_TRACE")) {
-    ULONG room = 256 * 1024;                          // (stack left for the handler after an overflow)
-    using Guarantee = BOOL(WINAPI*)(PULONG);   // (looked up: the first Windows XP has none)
-    void* const found = reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "SetThreadStackGuarantee"));
-    if (found != nullptr) reinterpret_cast<Guarantee>(found)(&room);
-    AddVectoredExceptionHandler(0, crash_trace);
-  }
-#endif
-  governor::set_up();
+namespace decompiler_session {
 
-  Description d;
-  d.path = argv[1];
+bool start(const std::string& languages, std::string& error) {
+  static std::mutex once;
+  static bool started = false;
+  std::lock_guard<std::mutex> lock(once);
+  if (started) return true;
+  try {
+    startDecompilerLibrary(std::vector<std::string>{});
+    SleighArchitecture::specpaths.addDir2Path(languages);
+  } catch (LowlevelError& e) {
+    error = e.explain;
+    return false;
+  }
+  started = true;
+  return true;
+}
+
+std::shared_ptr<const Program> read(std::istream& in, const std::string& name, const std::set<std::uint64_t>& only, const Options& options,
+                                    std::string& error) {
+  auto program = std::make_shared<OpenProgram>();
+  program->options = options;
+  Description& d = program->d;
+  d.path = name;
+  d.only = only;
   {
     auto spans = std::make_shared<std::vector<Span>>();
     uint64_t guard_check = 0, guard_dispatch = 0;   // (`cfg <check slot> <dispatch slot>`: Control Flow Guard's two pointers)
-    std::ifstream in(argv[1]);
-    if (!in) { std::fprintf(stderr, "FAIL: cannot read %s\n", argv[1]); return 1; }
     std::string line;
     while (std::getline(in, line)) {
       std::vector<std::string> f = split(line);
@@ -2855,8 +2509,8 @@ int main(int argc, char** argv) {
         Span s;
         s.va = strtoull(f[1].c_str(), nullptr, 16);
         if (!readFile(f[2], strtoull(f[3].c_str(), nullptr, 16), strtoull(f[4].c_str(), nullptr, 16), s.data)) {
-          std::fprintf(stderr, "FAIL: cannot read %s\n", f[2].c_str());
-          return 1;
+          error = said("cannot read %s", f[2].c_str());
+          return nullptr;
         }
         spans->push_back(std::move(s));
       } else if (f.size() >= 3 && (f[0] == "F" || f[0] == "I" || f[0] == "X")) {
@@ -2888,8 +2542,8 @@ int main(int argc, char** argv) {
         d.retjumps.push_back(strtoull(f[1].c_str(), nullptr, 16));
       } else if (f[0] == "regtype") {
         if (f.size() < 4 || !typeSpecOk(f[2], &d.typeNames) || f[3].empty()) {
-          std::fprintf(stderr, "FAIL: bad regtype line: %s\n", line.c_str());
-          return 1;
+          error = said("bad regtype line: %s", line.c_str());
+          return nullptr;
         }
         d.regtypes.push_back({f[1], f[2], f[3]});
       } else if (f.size() >= 3 && f[0] == "reg") {
@@ -2898,8 +2552,8 @@ int main(int argc, char** argv) {
         Proto p;
         std::string why = "too few fields";
         if (f.size() < 4 || !parseProto(f, p, why, &d.typeNames)) {
-          std::fprintf(stderr, "FAIL: bad P line (%s): %s\n", why.c_str(), line.c_str());
-          return 1;
+          error = said("bad P line (%s): %s", why.c_str(), line.c_str());
+          return nullptr;
         }
         d.protos[strtoull(f[1].c_str(), nullptr, 16)] = p;
       } else if (f[0] == "T") {
@@ -2916,12 +2570,12 @@ int main(int argc, char** argv) {
           ok = typeSpecOk(fd.spec, &d.typeNames) && !fd.name.empty();
           sd.fields.push_back(fd);
         }
-        if (!ok) { std::fprintf(stderr, "FAIL: bad T line: %s\n", line.c_str()); return 1; }
+        if (!ok) { error = said("bad T line: %s", line.c_str()); return nullptr; }
         d.structs.push_back(sd);
       } else if (f[0] == "G") {
         if (f.size() < 4 || !typeSpecOk(f[2], &d.typeNames) || f[3].empty()) {
-          std::fprintf(stderr, "FAIL: bad G line: %s\n", line.c_str());
-          return 1;
+          error = said("bad G line: %s", line.c_str());
+          return nullptr;
         }
         d.globals.push_back({strtoull(f[1].c_str(), nullptr, 16), f[2], f[3], f.size() > 4 ? f[4] : std::string()});
       }
@@ -2932,115 +2586,48 @@ int main(int argc, char** argv) {
   for (const auto& n : d.typeNames) {              // every structure a type names is defined
     bool found = false;
     for (const auto& sd : d.structs) found = found || sd.name == n;
-    if (!found) { std::fprintf(stderr, "FAIL: no T line defines %s\n", n.c_str()); return 1; }
+    if (!found) { error = said("no T line defines %s", n.c_str()); return nullptr; }
   }
-  if (d.arch.empty() || d.spans->empty()) { std::fprintf(stderr, "FAIL: the description names no arch or no bytes\n"); return 1; }
-  for (int i = 2; i < argc; ++i)
-    if (std::string(argv[i]) == "--at")
-      for (++i; i < argc && argv[i][0] != '-'; ++i) d.only.insert(strtoull(argv[i], nullptr, 16));
+  if (d.arch.empty() || d.spans->empty()) { error = said("the description names no arch or no bytes"); return nullptr; }
   d.x86_32 = d.arch.rfind("x86:LE:32", 0) == 0;
   d.flat = d.arch.rfind("x86:LE:16", 0) != 0;      // (PowerPC's L2 too: flat pointers, a function by its address)
-  print_near_pointers16 = d.arch.find(":16:Real Mode") != std::string::npos;   // (a DOS program: its near pointers say so)
-  if (const char* sv = std::getenv("CB_STRUCTS")) g_structs = std::atoi(sv) != 0;
-  if (const char* lv = std::getenv("CB_L2")) g_l2 = std::atoi(lv) != 0;
-  if (const char* fv = std::getenv("CB_FRAME16")) g_frame16 = std::atoi(fv) != 0;
-
-  try {
-    startDecompilerLibrary(std::vector<std::string>{});
-    SleighArchitecture::specpaths.addDir2Path(specs);
-  } catch (LowlevelError& e) {
-    std::fprintf(stderr, "FAIL: %s\n", e.explain.c_str());
-    return 1;
-  }
-
-  // CB_PROGRESS_FILE: a line appended for each function finished, so the caller can count them while this works
-  FILE* progress = nullptr;
-  if (const char* p = std::getenv("CB_PROGRESS_FILE"); p != nullptr && *p) progress = std::fopen(p, "ab");
-  auto note_finished = [progress] {
-    if (progress == nullptr) return;
-    std::fputc('\n', progress);
-    std::fflush(progress);
-  };
-
-  if (governor::threads == 1) {
-    // One thread: each function's marker is written before it is analysed, so a process that
-    // dies on a function shows which (codebreaker/decompile/decompiler.py: _run_resuming)
-    // (The marker's std::endl writes it out; the text after it waits for the function's end.)
-    std::setvbuf(stdout, nullptr, _IOFBF, 1 << 16);
-    governor::claim_slot();
-    try {
-      Analysis a;
-      setUp(a, d);
-      for (size_t i = 0; i < a.todo.size(); ++i) {
-        decompileOne(a, d, i, std::cout);
-        std::cout.flush();
-        note_finished();
-      }
-      if (!a.errs.str().empty()) std::fprintf(stderr, "%s\n", a.errs.str().c_str());
-    } catch (LowlevelError& e) {
-      std::fprintf(stderr, "FAIL: %s\n", e.explain.c_str());
-      return 1;
-    } catch (DecoderError& e) {
-      std::fprintf(stderr, "FAIL: %s\n", e.explain.c_str());
-      return 1;
+  program->near16 = d.arch.find(":16:Real Mode") != std::string::npos;
+  for (const auto& r : d.regs)
+    if (r.first == "DS") {
+      program->data_segment_known = true;
+      program->data_segment = (uintb)r.second;
     }
-    return 0;
-  }
-
-  // CB_THREADS=N: N threads, each with its own analysis of the whole description, take the
-  // functions in turn. Each function's text is written whole, in the description's order, as soon
-  // as it and every one before it are done -- the output is what one thread writes.
-  size_t total = 0;
-  for (const auto& f : d.funcs)
-    if (f.model != "inline" && (d.only.empty() || d.only.count(f.va))) ++total;
-  std::mutex set_up_mu, out_mu;                    // (setting up runs the core's p-code compiler,
-  std::atomic<size_t> next{0};                     //  whose parser state is global: one at a time)
-  std::vector<std::string> text(total);
-  std::vector<char> ready(total, 0);
-  size_t written = 0;
-  std::string failed, warnings;
-  auto work = [&] {
-    governor::claim_slot();
-    try {
-      Analysis a;
-      {
-        std::lock_guard<std::mutex> lock(set_up_mu);
-        setUp(a, d);
-      }
-      for (size_t i; (i = next.fetch_add(1)) < total;) {
-        std::ostringstream out;
-        decompileOne(a, d, i, out);
-        std::lock_guard<std::mutex> lock(out_mu);
-        text[i] = out.str();
-        ready[i] = 1;
-        for (; written < total && ready[written]; ++written) {
-          std::fwrite(text[written].data(), 1, text[written].size(), stdout);
-          std::string().swap(text[written]);
-          note_finished();
-        }
-        std::fflush(stdout);
-      }
-      std::lock_guard<std::mutex> lock(out_mu);
-      if (warnings.empty()) warnings = a.errs.str();  // (every analysis reads the same files)
-    } catch (LowlevelError& e) {
-      std::lock_guard<std::mutex> lock(out_mu);
-      failed = e.explain;
-      next = total;
-    } catch (DecoderError& e) {
-      std::lock_guard<std::mutex> lock(out_mu);
-      failed = e.explain;
-      next = total;
-    }
-  };
-  const int n = (int)std::min<size_t>((size_t)governor::threads, std::max<size_t>(total, 1));
-  std::vector<std::thread> pool;
-  for (int k = 0; k < n; ++k) pool.emplace_back(work);
-  for (auto& th : pool) th.join();
-  if (!warnings.empty()) std::fprintf(stderr, "%s\n", warnings.c_str());
-  if (!failed.empty()) {
-    std::fprintf(stderr, "FAIL: %s\n", failed.c_str());
-    return 1;
-  }
-  return 0;
+  for (const Fact& f : d.funcs)
+    if (f.model != "inline" && (d.only.empty() || d.only.count(f.va))) program->todo.push_back(&f);
+  return program;
 }
 
+struct Analyst::Parts {
+  std::shared_ptr<const OpenProgram> program;
+  Analysis analysis;
+};
+
+Analyst::Analyst(std::shared_ptr<const Program> program) : parts_(new Parts) {
+  parts_->program = std::static_pointer_cast<const OpenProgram>(std::move(program));
+  std::lock_guard<std::mutex> lock(set_up_lock);
+  parts_->program->enter();
+  try {
+    setUp(parts_->analysis, parts_->program->d);
+  } catch (LowlevelError& e) {
+    throw std::runtime_error(e.explain);
+  } catch (DecoderError& e) {
+    throw std::runtime_error(e.explain);
+  }
+  if (parts_->analysis.todo.size() != parts_->program->count()) throw std::runtime_error("the analysis lists other functions than the program");
+}
+
+Analyst::~Analyst() = default;
+
+void Analyst::decompile(std::size_t i, std::ostream& out) {
+  parts_->program->enter();
+  decompileOne(parts_->analysis, parts_->program->d, i, out);
+}
+
+std::string Analyst::messages() const { return parts_->analysis.errs.str(); }
+
+}  // namespace decompiler_session

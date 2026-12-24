@@ -65,7 +65,7 @@ struct PartialSymbolEntry {
 ///  - etc.
 /// CodeBreaker: a real-mode program's 2-byte pointers print as `T __near *` -- an offset in the data segment, as the
 /// original used it; its C is compiled with far data pointers (the large model), where a bare `T *` is a far pointer
-extern bool print_near_pointers16;
+extern thread_local bool print_near_pointers16;
 
 class PrintC : public PrintLanguage {
 protected:
@@ -346,8 +346,8 @@ public:
   bool enteredSegment(const Varnode *vn,const char *only=(const char *)0) const;	///< CodeBreaker: the entry DS/SS (or DS alone), carried unchanged?
   bool nearSegment(const Varnode *vn,const Varnode *off=(const Varnode *)0) const;	///< CodeBreaker: a segment C's near pointers already mean?
   bool frameAddress(const Varnode *vn) const;	///< CodeBreaker: an address in a frame (this function's, or BP's)?
-  static bool dataSegmentKnown;			///< CodeBreaker: the module's data segment is given
-  static uintb dataSegment;			///< CodeBreaker: ... and is this selector
+  static thread_local bool dataSegmentKnown;			///< CodeBreaker: the module's data segment is given
+  static thread_local uintb dataSegment;			///< CodeBreaker: ... and is this selector
   virtual void opCpoolRefOp(const PcodeOp *op);
   virtual void opNewOp(const PcodeOp *op);
   virtual void opInsertOp(const PcodeOp *op);

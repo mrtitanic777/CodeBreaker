@@ -128,6 +128,15 @@ extern "C" CbStatus CB_CALL CbPlatform_GetModuleSymbol(CbPlatformModuleHandle mo
     return CB_STATUS_SUCCESS;
 }
 
+extern "C" CbStatus CB_CALL CbPlatform_KeepModuleLoaded(const void* address) {
+    Dl_info module = {};
+    if (address == nullptr || dladdr(address, &module) == 0) {
+        return CB_STATUS_INVALID_PARAMETER;
+    }
+    // (never closed, so its count never reaches zero)
+    return dlopen(module.dli_fname, RTLD_NOW | RTLD_LOCAL) != nullptr ? CB_STATUS_SUCCESS : CB_STATUS_IO_ERROR;
+}
+
 extern "C" CbStatus CB_CALL CbPlatform_UnloadModule(CbPlatformModuleHandle module) {
     if (module == nullptr || dlclose(reinterpret_cast<void*>(module)) != 0) {
         return CB_STATUS_INVALID_HANDLE;

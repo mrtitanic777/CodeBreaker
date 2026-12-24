@@ -18,7 +18,7 @@ public:
     Handle() = default;
     ~Handle() {
         if (handle_ != CB_INVALID_HANDLE) {
-            CbCore_CloseHandle(handle_);
+            ObCloseHandle(handle_);
         }
     }
     Handle(const Handle&) = delete;
@@ -33,7 +33,7 @@ private:
 void PrintVolume(CbHandle volume, std::uint32_t index, std::ostream& out) {
     CbVolumeInfo info{};
     info.size = sizeof info;
-    if (CB_FAILED(CbCore_QueryVolume(volume, &info))) {
+    if (CB_FAILED(IoQueryVolume(volume, &info))) {
         return;
     }
     out << "Volume " << index << ": " << info.kind;
@@ -47,7 +47,7 @@ void PrintVolume(CbHandle volume, std::uint32_t index, std::ostream& out) {
     for (std::uint32_t i = 0;; ++i) {
         CbEntryInfo entry{};
         entry.size = sizeof entry;
-        if (CbCore_EnumerateEntries(volume, i, &entry) != CB_STATUS_SUCCESS) {
+        if (IoEnumerateEntries(volume, i, &entry) != CB_STATUS_SUCCESS) {
             break;
         }
         out << "  " << std::left << std::setw(16) << entry.when << ' ' << std::right << std::setw(12);
@@ -69,7 +69,7 @@ int ListVolumes(const std::vector<std::string>& arguments, std::ostream& out, st
     }
     for (std::uint32_t index = 0;; ++index) {
         Handle volume;
-        const CbStatus status = CbCore_OpenVolume(arguments[1].c_str(), index, 0, &volume);
+        const CbStatus status = IoOpenVolume(arguments[1].c_str(), index, 0, &volume);
         if (status == CB_STATUS_NO_MORE_ENTRIES && index > 0) {
             return 0;
         }
@@ -99,7 +99,7 @@ int ExtractEntry(const std::vector<std::string>& arguments, std::ostream& out, s
         return 2;
     }
     Handle volume;
-    CbStatus status = CbCore_OpenVolume(plain[0].c_str(), volumeIndex, 0, &volume);
+    CbStatus status = IoOpenVolume(plain[0].c_str(), volumeIndex, 0, &volume);
     if (CB_FAILED(status)) {
         errors << "CodeBreaker: " << plain[0] << ": " << CbSdk_GetStatusName(status) << '\n';
         return 1;
@@ -107,7 +107,7 @@ int ExtractEntry(const std::vector<std::string>& arguments, std::ostream& out, s
     for (std::uint32_t i = 0;; ++i) {
         CbEntryInfo entry{};
         entry.size = sizeof entry;
-        if (CbCore_EnumerateEntries(volume, i, &entry) != CB_STATUS_SUCCESS) {
+        if (IoEnumerateEntries(volume, i, &entry) != CB_STATUS_SUCCESS) {
             break;
         }
         if (plain[1] != entry.path || (entry.flags & CB_ENTRY_DIRECTORY) != 0) {
@@ -118,7 +118,7 @@ int ExtractEntry(const std::vector<std::string>& arguments, std::ostream& out, s
         std::uint64_t offset = 0;
         for (;;) {
             std::size_t read = 0;
-            status = CbCore_ReadEntry(volume, i, offset, buffer.data(), buffer.size(), &read);
+            status = IoReadEntry(volume, i, offset, buffer.data(), buffer.size(), &read);
             if (CB_FAILED(status)) {
                 errors << "CodeBreaker: " << plain[1] << ": " << CbSdk_GetStatusName(status) << '\n';
                 return 1;

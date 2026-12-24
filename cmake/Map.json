@@ -526,7 +526,7 @@
     },
     {
       "pattern": "/ \"src\" / \"decompile\" / \"engine\" / \"languages\"",
-      "replacement": "/ \"subsystems\" / \"Decompiler\" / \"src\" / \"decompile\" / \"engine\" / \"languages\""
+      "replacement": "/ \"kernel\" / \"Core.Decompiler\" / \"src\" / \"decompile\" / \"engine\" / \"languages\""
     },
     {
       "pattern": "/ \"src\" / \"third_party\"",

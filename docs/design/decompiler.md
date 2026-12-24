@@ -9,7 +9,7 @@ change made to it is in [the fork's record](decompiler-fork.md); the tree it wri
 
 | Question | Answer |
 |---|---|
-| What is it? | One decompiler for every native executable: Ghidra's decompiler core, kept as source in `subsystems/Decompiler/src/decompile/engine/core` |
+| What is it? | One decompiler for every native executable: Ghidra's decompiler core, kept as source in `kernel/Core.Decompiler/src/decompile/engine/core` |
 | What does it write? | Each function as an L2 tree, then C from the C back end |
 | What keeps it safe? | A governor (memory and time limits per function) and bounded analysis inside the core |
 | Biggest limit | About 1,980 gotos were left on the test corpus (2026-10-19); the gotos and structure counts were not re-measured |
@@ -21,7 +21,7 @@ change made to it is in [the fork's record](decompiler-fork.md); the tree it wri
 
 ![Inside the decompiler](../images/architecture/04-decompiler.svg)
 
-The core is Ghidra's C++ decompiler (Apache 2.0), driven by our `engine/decompiler.cc`. It was written for flat memory; Win16 is
+The core is Ghidra's C++ decompiler (Apache 2.0), driven by our `engine/session.cc`. It was written for flat memory; Win16 is
 segmented, DOS runs in real mode and VxDs call the system with `int 20h`, so the core was changed where that matters.
 .NET and Java have their own decompilers ([.NET](dotnet.md)).
 
@@ -98,7 +98,7 @@ is decompiled alone.
 A wrong function start (middle of an instruction, data that decodes) sends analysis through flow that never ends, and its structures
 grow with the square of what it saw. A bad function must fail early and cheaply.
 
-**The governor** (`decompiler.cc`) counts every `new` and `delete`. A function over its memory budget (`CB_MEMORY_MB`, 1536) or its
+**The governor** (`governor.cc`) counts every `new` and `delete`. A function over its memory budget (`CB_MEMORY_MB`, 1536) or its
 time (`CB_FUNCTION_SECONDS`, 120) is ended and its failure written after its marker. A Windows job object adds a hard ceiling (the
 budget plus 512 MB) for what the count misses.
 
@@ -125,7 +125,7 @@ so a function's C depended on what was decompiled before it. Keeping this true i
 
 ## Structures
 
-Memory is typed by what each access reads, so a structure shows as `*(int4 *)(p + 8)`. `decompiler.cc` ("Structures") recovers it from
+Memory is typed by what each access reads, so a structure shows as `*(int4 *)(p + 8)`. `session.cc` ("Structures") recovers it from
 the function's own accesses:
 
 - Every load and store through `v + c` says `v` points at something with a field of that size at offset `c`. The address is followed

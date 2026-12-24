@@ -34,7 +34,7 @@ namespace rc = recompile;
 constexpr std::uint32_t kProgramVa = 0x82100000;   // where the made program of config_code.bin loads
 
 std::filesystem::path sa_xenon_sla() {
-    std::filesystem::path dir = config::current().checkout_root() / "subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages";
+    std::filesystem::path dir = config::current().checkout_root() / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
     if (const std::optional<std::string> env = env::get("CB_LANGUAGES_DIR"); env && !env->empty()) dir = fs::from_text(env.value());
     return dir / "ppc_64_xenonexact_be.sla";
 }

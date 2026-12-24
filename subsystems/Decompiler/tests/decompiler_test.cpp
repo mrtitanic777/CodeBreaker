@@ -764,7 +764,7 @@ CB_TEST("decompile.decompiler.a_register_that_is_argument_and_result_is_passed",
     Fixture f;
     dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
     c.settings.program = program;
-    c.settings.languages = c.settings.checkout / "subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages";
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
     if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
     const cb::Bytes code = {0x3C, 0x2E, 0x75, 0x03, 0x33, 0xC0, 0xC3, 0xB8, 0x01, 0x00, 0xC3,           // cmp al, '.' / jne / xor ax, ax / ret / mov ax, 1 / ret
                             0x55, 0x8B, 0xEC, 0x8B, 0x5E, 0x04, 0x8A, 0x07, 0xE8, 0xEA, 0xFF, 0x5D, 0xC2, 0x02, 0x00};   // mov bx, [bp+4] / mov al, [bx] / call 0
@@ -785,7 +785,7 @@ CB_TEST("decompile.decompiler.a_sum_of_bytes_is_handed_on_as_a_byte", [] {
     Fixture f;
     dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
     c.settings.program = program;
-    c.settings.languages = c.settings.checkout / "subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages";
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
     if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
     // enter 0, 0 / mov ax, 150Bh / xor bx, bx / mov cl, [bp+6] / xor ch, ch / and cl, 5Fh / sub cl, 41h / int 2Fh / leave / retf
     const cb::Bytes code = {0xC8, 0, 0, 0, 0xB8, 0x0B, 0x15, 0x33, 0xDB, 0x8A, 0x4E, 0x06, 0x32, 0xED, 0x80, 0xE1, 0x5F, 0x80, 0xE9, 0x41, 0xCD, 0x2F, 0xC9, 0xCB};
@@ -803,7 +803,7 @@ CB_TEST("decompile.decompiler.a_32_bit_offset_is_not_a_far_pointer", [] {
     Fixture f;
     dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
     c.settings.program = program;
-    c.settings.languages = c.settings.checkout / "subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages";
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
     if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
     // push bp / mov bp, sp / mov eax, [bp+6] / mov ax, [eax+54h] / les bx, [bp+10] / add ax, es:[bx] / pop bp / retf
     const cb::Bytes code = {0x55, 0x8B, 0xEC, 0x66, 0x8B, 0x46, 0x06, 0x67, 0x8B, 0x40, 0x54, 0xC4, 0x5E, 0x0A, 0x26, 0x03, 0x07, 0x5D, 0xCB};
@@ -826,7 +826,7 @@ CB_TEST("decompile.decompiler.a_far_pointer_loaded_in_halves_is_not_a_32_bit_off
     Fixture f;
     dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
     c.settings.program = program;
-    c.settings.languages = c.settings.checkout / "subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages";
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
     if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
     // push bp / mov bp, sp / push di / mov di, [bp+4] / mov es, [bp+6] / mov eax, es:[di] / mov ax, [eax+38h] / pop di / pop bp / ret 4
     const cb::Bytes code = {0x55, 0x8B, 0xEC, 0x57, 0x8B, 0x7E, 0x04, 0x8E, 0x46, 0x06, 0x66, 0x26, 0x8B, 0x05, 0x67, 0x8B, 0x40, 0x38, 0x5F, 0x5D, 0xC2, 0x04, 0x00};
@@ -849,7 +849,7 @@ CB_TEST("decompile.decompiler.a_segment_above_an_offset_of_0_is_not_a_32_bit_off
     Fixture f;
     dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
     c.settings.program = program;
-    c.settings.languages = c.settings.checkout / "Subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages";
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
     if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
     // push bp / mov bp, sp / sub sp, 4 / push si / mov dx, [bp+4] / mov word [bp-4], 0 / mov [bp-2], dx / mov eax, [bp+6] / 1: les si, [bp-4] /
     // mov cx, es:[si+10h] / mov si, es:[si] / mov [bp-4], si / add cx, [eax+38h] / jnz 1 / mov ax, cx / pop si / leave / ret 6
@@ -876,7 +876,7 @@ CB_TEST("decompile.decompiler.a_byte_less_one_is_compared_without_sign", [] {
     Fixture f;
     dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
     c.settings.program = program;
-    c.settings.languages = c.settings.checkout / "subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages";
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
     if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
     // push bp / mov bp, sp / les bx, [bp+6] / sub ah, ah / mov al, es:[bx] / dec ax / cmp ax, 6 / ja two / mov ax, 1 / jmp out / two: mov ax, 2 / out: pop bp / retf
     const cb::Bytes code = {0x55, 0x8B, 0xEC, 0xC4, 0x5E, 0x06, 0x2A, 0xE4, 0x26, 0x8A, 0x07, 0x48, 0x3D, 0x06, 0, 0x77, 0x05, 0xB8, 0x01, 0, 0xEB, 0x03, 0xB8, 0x02, 0, 0x5D, 0xCB};
@@ -895,7 +895,7 @@ CB_TEST("decompile.decompiler.a_loops_character_is_not_the_buffers_first", [] {
     Fixture f;
     dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
     c.settings.program = program;
-    c.settings.languages = c.settings.checkout / "subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages";
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
     if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
     // g(buf); for (p = buf; *p && *p != 0x2e; p++) ; g(buf); return p -- the first byte read as [bp-10h], the others through SI
     cb::Bytes code = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x10, 0x56, 0x8D, 0x46, 0xF0, 0x50, 0xE8, 0x32, 0, 0x8D, 0x76, 0xF0, 0x80, 0x7E, 0xF0, 0, 0x74, 0x0D, 0x36, 0x80, 0x3C, 0x2E, 0x74, 0x07,
@@ -918,7 +918,7 @@ CB_TEST("decompile.decompiler.a_word_parameter_moved_to_a_register_is_the_parame
         Fixture f;
         dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
         c.settings.program = program;
-        c.settings.languages = c.settings.checkout / "subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages";
+        c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
         if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
         code.resize(0x40, 0x90);
         for (const int x : {0x55, 0x8B, 0xEC, 0x5D, 0xC2, 0x02, 0x00}) code.push_back(static_cast<std::uint8_t>(x));   // g
@@ -942,7 +942,7 @@ CB_TEST("decompile.decompiler.the_segment_of_a_far_pointer_kept_in_a_local_is_st
     Fixture f;
     dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
     c.settings.program = program;
-    c.settings.languages = c.settings.checkout / "subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages";
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
     if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
     // push bp / mov bp, sp / sub sp, 8 / mov word ptr [bp-8], 1111h / mov [bp-6], ds / lea ax, [bp-8] / push ax / call g / leave / ret
     cb::Bytes code = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08, 0xC7, 0x46, 0xF8, 0x11, 0x11, 0x8C, 0x5E, 0xFA, 0x8D, 0x46, 0xF8, 0x50, 0xE8, 0x2B, 0, 0xC9, 0xC3};
@@ -962,7 +962,7 @@ CB_TEST("decompile.decompiler.an_interrupt_is_given_the_segment_put_in_ds", [] {
     Fixture f;
     dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
     c.settings.program = program;
-    c.settings.languages = c.settings.checkout / "subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages";
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
     if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
     // push bp / mov bp, sp / sub sp, 20h / push ds / mov ax, ss / mov ds, ax / lea dx, [bp-20h] / mov ah, 1Ah / int 21h / pop ds / leave / ret
     cb::Bytes code = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x20, 0x1E, 0x8C, 0xD0, 0x8E, 0xD8, 0x8D, 0x56, 0xE0, 0xB4, 0x1A, 0xCD, 0x21, 0x1F, 0xC9, 0xC3};
@@ -988,7 +988,7 @@ CB_TEST("decompile.decompiler.what_an_interrupt_left_is_read_before_the_next_cal
     Fixture f;
     dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
     c.settings.program = program;
-    c.settings.languages = c.settings.checkout / "subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages";
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
     if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
     const auto of = [&](const cb::Bytes& code, const char* other) {
         cb::fs::write_file(f.dir.path() / "describe.bin", code);
@@ -1012,7 +1012,7 @@ CB_TEST("decompile.decompiler.a_segment_a_dos_service_leaves_alone_is_the_one_be
     Fixture f;
     dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
     c.settings.program = program;
-    c.settings.languages = c.settings.checkout / "subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages";
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
     if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
     // enter 0, 0 / mov ah, 2Fh / int 21h / push ds / lds dx, [bp+4] / mov ah, 1Ah / int 21h / pop ds / mov dx, es / xchg ax, bx / leave / ret 4
     const cb::Bytes code = {0xC8, 0, 0, 0, 0xB4, 0x2F, 0xCD, 0x21, 0x1E, 0xC5, 0x56, 0x04, 0xB4, 0x1A, 0xCD, 0x21, 0x1F, 0x8C, 0xC2, 0x93, 0xC9, 0xC2, 4, 0};
@@ -1032,7 +1032,7 @@ CB_TEST("decompile.decompiler.a_far_pointer_parameter_takes_its_segments_place",
     Fixture f;
     dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
     c.settings.program = program;
-    c.settings.languages = c.settings.checkout / "subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages";
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
     if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
     // if ((long)p == 0) p = g(); return (p->f_2 | p->f_4) + p->f_2 + n
     cb::Bytes code = {0x55, 0x8B, 0xEC, 0x56, 0x66, 0x83, 0x7E, 0x04, 0, 0x75, 0x09, 0xE8, 0x32, 0, 0x89, 0x46, 0x04, 0x89, 0x56, 0x06, 0xC4, 0x5E, 0x04, 0x26, 0x8B, 0x47, 0x02,
@@ -1051,7 +1051,7 @@ CB_TEST("decompile.decompiler.settings", [] {
     cb::fs::write_text(dir.path() / "settings.json", R"({"decompiler_bin": "tools/bin", "struct_recovery": "32", "threads": 4})");
     const dc::Settings s = dc::Settings::from_config(cb::config::Config::load(dir.path()));
     CB_CHECK(cb::fs::same_path(s.program, dir.path() / "tools" / "bin" / cb::fs::program_file("decompiler")));
-    CB_CHECK(cb::fs::same_path(s.languages, dir.path() / "subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages") || cb::env::get("CB_LANGUAGES_DIR").has_value());
+    CB_CHECK(cb::fs::same_path(s.languages, dir.path() / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages") || cb::env::get("CB_LANGUAGES_DIR").has_value());
     CB_CHECK(cb::fs::same_path(s.checkout, dir.path()));
     CB_CHECK_EQ(s.struct_recovery, "32");
     CB_CHECK_EQ(s.threads, "4");
@@ -1163,7 +1163,7 @@ CB_TEST("decompile.decompiler.the_low_word_of_a_four_byte_result_is_a_near_point
     Fixture f;
     dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
     c.settings.program = program;
-    c.settings.languages = c.settings.checkout / "Subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages";
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
     if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
     // push bp / mov bp, sp / call 20h / mov bx, ax / mov eax, [bp+4] / mov [bx], eax / pop bp / ret 4; at 20h: ret
     cb::Bytes code = {0x55, 0x8B, 0xEC, 0xE8, 0x1A, 0x00, 0x8B, 0xD8, 0x66, 0x8B, 0x46, 0x04, 0x66, 0x89, 0x07, 0x5D, 0xC2, 0x04, 0x00};

@@ -83,7 +83,7 @@ endif()
 # the data root (cb_init): the configuration and the processors' compiled descriptions
 install(DIRECTORY "${CB_SDK_CHECKOUT}/config/" DESTINATION share/codebreaker/config COMPONENT sdk
   PATTERN "app.json" EXCLUDE PATTERN "app.recent.json" EXCLUDE PATTERN "attached_tools.json" EXCLUDE)
-set(CB_SDK_LANGUAGES "${CB_REPO}/subsystems/Decompiler/src/decompile/engine/languages")
+set(CB_SDK_LANGUAGES "${CB_REPO}/kernel/Core.Decompiler/src/decompile/engine/languages")
 if(NOT IS_DIRECTORY "${CB_SDK_LANGUAGES}")   # (an install rule for a folder that is not there installs nothing and says nothing)
   message(FATAL_ERROR "the processors' descriptions are not in ${CB_SDK_LANGUAGES}")
 endif()

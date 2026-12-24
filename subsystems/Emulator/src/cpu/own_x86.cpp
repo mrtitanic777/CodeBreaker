@@ -57,7 +57,7 @@ enum Vector { kDivide = 0, kBound = 5, kInvalid = 6, kNotPresent = 11, kStackFau
 
 std::filesystem::path languages() {
     if (const auto env = cb::env::path("CB_LANGUAGES_DIR")) return *env;
-    return config::current().checkout_root() / "subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages";
+    return config::current().checkout_root() / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
 }
 
 // The processor's description, read once and lent to one machine at a time.

@@ -103,16 +103,16 @@ int Disassemble(const std::vector<std::string>& arguments, std::ostream& out, st
         return 2;
     }
     CbHandle module = CB_INVALID_HANDLE;
-    CbStatus status = CbCore_OpenImage(file.c_str(), 0, &module);
+    CbStatus status = IoOpenImage(file.c_str(), 0, &module);
     CbImageInfo image{};
     image.size = sizeof image;
     if (CB_SUCCEEDED(status)) {
-        status = CbCore_QueryImage(module, &image);
+        status = IoQueryImage(module, &image);
     }
     if (CB_FAILED(status)) {
         errors << "CodeBreaker: " << file << ": " << CbSdk_GetStatusName(status) << '\n';
         if (module != CB_INVALID_HANDLE) {
-            CbCore_CloseHandle(module);
+            ObCloseHandle(module);
         }
         return 1;
     }
@@ -124,8 +124,8 @@ int Disassemble(const std::vector<std::string>& arguments, std::ostream& out, st
     }
     std::vector<uint8_t> bytes(static_cast<std::size_t>(count) * 16);
     std::size_t bytesRead = 0;
-    status = CbCore_ReadImage(module, address, bytes.data(), bytes.size(), &bytesRead);
-    CbCore_CloseHandle(module);
+    status = IoReadImage(module, address, bytes.data(), bytes.size(), &bytesRead);
+    ObCloseHandle(module);
     if (processor.empty()) {
         errors << "CodeBreaker: " << file << ": no processor reads a " << image.machine << " image's code; name one with --processor\n";
         return 1;

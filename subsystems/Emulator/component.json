@@ -6,6 +6,7 @@
   "description": "Running programs: the emulators, the tracer and the p-code machine.",
   "dependencies": [
     "Core.Base.lib",
+    "Core.Decompiler.lib",
     "Core.Knowledge.lib",
     "Decompiler.Arm.lib",
     "Decompiler.Mips.lib",

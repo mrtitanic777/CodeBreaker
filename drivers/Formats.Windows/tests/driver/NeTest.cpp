@@ -106,55 +106,55 @@ void TestEntry() {
 void TestImage(CbHandle module) {
     CbImageInfo image{};
     image.size = sizeof image;
-    EXPECT(CbCore_QueryImage(module, &image) == CB_STATUS_SUCCESS);
+    EXPECT(IoQueryImage(module, &image) == CB_STATUS_SUCCESS);
     EXPECT(std::strcmp(image.format, "NE") == 0 && std::strcmp(image.moduleName, "TEST") == 0);
     EXPECT(image.addressBits == 16 && image.entryPoint == 0x10010);
     EXPECT(image.sectionCount == 2 && image.functionCount == 2);
 
     CbSectionInfo section{};
     section.size = sizeof section;
-    EXPECT(CbCore_EnumerateSections(module, 0, &section) == CB_STATUS_SUCCESS);
+    EXPECT(IoEnumerateSections(module, 0, &section) == CB_STATUS_SUCCESS);
     EXPECT(section.address == 0x10000 && section.fileOffset == 0x100 && section.fileSize == 0x30);
     EXPECT((section.flags & CB_SECTION_CODE) != 0 && std::strcmp(section.name, "Segment 1") == 0);
-    EXPECT(CbCore_EnumerateSections(module, 1, &section) == CB_STATUS_SUCCESS);
+    EXPECT(IoEnumerateSections(module, 1, &section) == CB_STATUS_SUCCESS);
     EXPECT((section.flags & CB_SECTION_DATA) != 0 && section.fileSize == 0 && section.memorySize == 0x100);
-    EXPECT(CbCore_EnumerateSections(module, 2, &section) == CB_STATUS_NO_MORE_ENTRIES);
+    EXPECT(IoEnumerateSections(module, 2, &section) == CB_STATUS_NO_MORE_ENTRIES);
 
     std::uint8_t bytes[8] = {};
     size_t read = 0;
-    EXPECT(CbCore_ReadImage(module, 0x10010, bytes, sizeof bytes, &read) == CB_STATUS_SUCCESS && read == 8);
+    EXPECT(IoReadImage(module, 0x10010, bytes, sizeof bytes, &read) == CB_STATUS_SUCCESS && read == 8);
     EXPECT(bytes[0] == 0x90 && bytes[7] == 0x97);
-    EXPECT(CbCore_ReadImage(module, 0x1002C, bytes, sizeof bytes, &read) == CB_STATUS_SUCCESS && read == 4);
-    EXPECT(CbCore_ReadImage(module, 0x20000, bytes, sizeof bytes, &read) == CB_STATUS_SUCCESS && read == 0);
+    EXPECT(IoReadImage(module, 0x1002C, bytes, sizeof bytes, &read) == CB_STATUS_SUCCESS && read == 4);
+    EXPECT(IoReadImage(module, 0x20000, bytes, sizeof bytes, &read) == CB_STATUS_SUCCESS && read == 0);
 
     CbFunctionInfo function{};
     function.size = sizeof function;
-    EXPECT(CbCore_EnumerateFunctions(module, 0, &function) == CB_STATUS_SUCCESS);
+    EXPECT(IoEnumerateFunctions(module, 0, &function) == CB_STATUS_SUCCESS);
     EXPECT(function.address == 0x10010 && function.ordinal == 1 && std::strcmp(function.name, "Main") == 0);
     EXPECT(function.flags == (CB_FUNCTION_ENTRY_POINT | CB_FUNCTION_EXPORTED));
-    EXPECT(CbCore_EnumerateFunctions(module, 1, &function) == CB_STATUS_SUCCESS);
+    EXPECT(IoEnumerateFunctions(module, 1, &function) == CB_STATUS_SUCCESS);
     EXPECT(function.address == 0x10020 && function.ordinal == 2 && std::strcmp(function.name, "Second") == 0);
-    EXPECT(CbCore_EnumerateFunctions(module, 2, &function) == CB_STATUS_NO_MORE_ENTRIES);
+    EXPECT(IoEnumerateFunctions(module, 2, &function) == CB_STATUS_NO_MORE_ENTRIES);
 }
 
 void TestThroughCore() {
-    EXPECT(CbCore_Initialize() == CB_STATUS_SUCCESS);
-    EXPECT(CbCore_RegisterDriver(CbFormatsWindows_DriverEntry) == CB_STATUS_SUCCESS);
+    EXPECT(KeInitialize() == CB_STATUS_SUCCESS);
+    EXPECT(IoRegisterDriver(CbFormatsWindows_DriverEntry) == CB_STATUS_SUCCESS);
     std::vector<std::uint8_t> file = MakeNeFile();
     WriteFile("NeTest.exe", file);
     CbHandle module = CB_INVALID_HANDLE;
-    EXPECT(CbCore_OpenImage("NeTest.exe", 0, &module) == CB_STATUS_SUCCESS);
+    EXPECT(IoOpenImage("NeTest.exe", 0, &module) == CB_STATUS_SUCCESS);
     TestImage(module);
-    CbCore_CloseHandle(module);
+    ObCloseHandle(module);
 
     std::vector<std::uint8_t> truncated(file.begin(), file.begin() + 0x110);  // segment 1 cut short
     WriteFile("NeTest.exe", truncated);
-    EXPECT(CbCore_OpenImage("NeTest.exe", 0, &module) == CB_STATUS_INVALID_IMAGE_FORMAT);
+    EXPECT(IoOpenImage("NeTest.exe", 0, &module) == CB_STATUS_INVALID_IMAGE_FORMAT);
     file[0x40 + 0x32] = 30;  // an alignment shift no file has
     WriteFile("NeTest.exe", file);
-    EXPECT(CbCore_OpenImage("NeTest.exe", 0, &module) == CB_STATUS_INVALID_IMAGE_FORMAT);
+    EXPECT(IoOpenImage("NeTest.exe", 0, &module) == CB_STATUS_INVALID_IMAGE_FORMAT);
     std::remove("NeTest.exe");
-    EXPECT(CbCore_Shutdown() == CB_STATUS_SUCCESS);
+    EXPECT(KeShutdown() == CB_STATUS_SUCCESS);
 }
 
 }  // namespace

@@ -1,6 +1,6 @@
 /* CbFormatsConsoles.h: Formats.Consoles.dll, the driver of the consoles' programs: cartridge images and console
    executables, each through its console's adapter (the NES, the Game Boy ... src/driver/). Its one export is its entry
-   point; everything else goes through Core (CbCore_OpenImage and the requests of CbDriver.h). */
+   point; everything else goes through Core (IoOpenImage and the requests of CbDriver.h). */
 #ifndef CB_FORMATS_CONSOLES_H
 #define CB_FORMATS_CONSOLES_H
 

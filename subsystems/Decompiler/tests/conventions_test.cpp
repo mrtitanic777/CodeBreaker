@@ -200,7 +200,7 @@ CB_TEST("decompile.conventions.extra_facts_live_beside_the_specs", [] {
     // The core refuses an element it does not know inside a <prototype> (so a fact the specs lack cannot be added there): this
     // holds that reason in place, and that no shipped spec carries a CodeBreaker element the core would choke on.
     const Service& s = Service::get();
-    const stdfs::path core = config::current().checkout_root() / "subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "core" / "cpp" / "fspec.cc";
+    const stdfs::path core = config::current().checkout_root() / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "core" / "cpp" / "fspec.cc";
     if (stdfs::exists(core)) CB_CHECK(fs::read_text(core).find("Unknown element in prototype") != string::npos);
     for (const string& stem : s.specs()) {
         const string text = fs::read_text(s.folder() / (stem + ".cspec"));

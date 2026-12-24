@@ -52,7 +52,7 @@ std::filesystem::path engine_bin(const config::Config& config) {
 }
 
 std::filesystem::path own_languages(const std::filesystem::path& checkout) {
-    return checkout / "subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages";
+    return checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
 }
 
 std::filesystem::path languages(const config::Config& config) {

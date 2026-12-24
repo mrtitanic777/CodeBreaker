@@ -8,6 +8,7 @@ set(CB_AREA_ROOTS
   ${CB_REPO}/kernel/Core.Knowledge/include
   ${CB_REPO}/kernel/Core.Store/include
   ${CB_REPO}/kernel/Core.Jobs/include
+  ${CB_REPO}/kernel/Core.Decompiler/include
   ${CB_REPO}/drivers/Formats/include
   ${CB_REPO}/drivers/Formats.Windows/include
   ${CB_REPO}/drivers/Formats.Archives/include
@@ -56,6 +57,7 @@ set(CB_AREA_ROOTS
   ${CB_REPO}/kernel/Core.Knowledge/src
   ${CB_REPO}/kernel/Core.Store/src
   ${CB_REPO}/kernel/Core.Jobs/src
+  ${CB_REPO}/kernel/Core.Decompiler/src
   ${CB_REPO}/drivers/Formats/src
   ${CB_REPO}/drivers/Formats.Windows/src
   ${CB_REPO}/drivers/Formats.Archives/src
@@ -146,7 +148,7 @@ set(CB_SRC_coverage "${CB_REPO}/subsystems/Verify.Coverage/src")
 set(CB_TESTS_coverage "${CB_REPO}/subsystems/Verify.Coverage/tests")
 set(CB_ONE_AREA_Verify.Coverage "coverage")
 set(CB_SRC_decompile "${CB_REPO}/subsystems/Decompiler/src" "${CB_REPO}/subsystems/Decompiler.Arm/src" "${CB_REPO}/subsystems/Decompiler.Mips/src" "${CB_REPO}/subsystems/Decompiler.PowerPC/src" "${CB_REPO}/subsystems/Decompiler.Retro/src")   # (and its driver folders)
-set(CB_TESTS_decompile "${CB_REPO}/subsystems/Decompiler/tests" "${CB_REPO}/subsystems/Decompiler.Arm/tests" "${CB_REPO}/subsystems/Decompiler.Mips/tests" "${CB_REPO}/subsystems/Decompiler.PowerPC/tests" "${CB_REPO}/subsystems/Decompiler.Retro/tests")
+set(CB_TESTS_decompile "${CB_REPO}/kernel/Core.Decompiler/tests" "${CB_REPO}/subsystems/Decompiler/tests" "${CB_REPO}/subsystems/Decompiler.Arm/tests" "${CB_REPO}/subsystems/Decompiler.Mips/tests" "${CB_REPO}/subsystems/Decompiler.PowerPC/tests" "${CB_REPO}/subsystems/Decompiler.Retro/tests")
 set(CB_ONE_AREA_Decompiler "decompile")
 set(CB_ONE_AREA_Decompiler.Arm "decompile")
 set(CB_ONE_AREA_Decompiler.Mips "decompile")
@@ -622,7 +624,7 @@ if(WIN32)
   cb_delay_import(cb_late_dwrite dwrite)
   cb_delay_import(cb_late_gdiplus gdiplus)
   target_link_libraries(cb_app PUBLIC cb_late_d2d1 cb_late_dwrite cb_late_gdiplus gdiplus windowscodecs comdlg32 ole32 oleaut32 shell32 uuid user32 advapi32)   # (the window: Direct2D, DirectWrite, GDI+, WIC, the file dialogs, drag and drop; gdiplus itself has a few objects of its C++ classes in MinGW)
-  if(MSVC)   # (MSVC and clang-cl: the notification is a Windows toast, made with the Windows Runtime; MinGW's is a balloon: window_shell_win.cpp)
+  if(NOT MINGW)   # (MSVC and Clang: the notification is a Windows toast, made with the Windows Runtime; MinGW's is a balloon: window_shell_win.cpp)
     target_link_libraries(cb_app PUBLIC runtimeobject)
   endif()
 endif()
@@ -633,7 +635,7 @@ cb_area(java)
 
 # The decompiler engine (decompile/engine): cb_decompiler, and decompiler.exe and pcodecheck.exe, which cb::decompile and
 # cb::emulate::pcode start (they are built beside the program and its tests).
-include("${CB_REPO}/subsystems/Decompiler/src/decompile/engine/CMakeLists.txt")
+include("${CB_REPO}/kernel/Core.Decompiler/src/decompile/engine/CMakeLists.txt")
 cb_area(decompile)
 
 cb_area(analyze)

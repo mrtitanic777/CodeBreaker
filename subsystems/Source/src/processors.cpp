@@ -193,7 +193,7 @@ std::vector<Processor> make_table() {
 
 std::filesystem::path languages() {
     if (const auto env = cb::env::path("CB_LANGUAGES_DIR")) return *env;
-    return config::current().checkout_root() / "subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages";
+    return config::current().checkout_root() / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
 }
 
 std::vector<Line> read_described(const Processor& processor, ByteView code, std::uint64_t base, std::size_t count) {

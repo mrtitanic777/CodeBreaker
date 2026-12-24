@@ -28,7 +28,9 @@ struct ComponentManifest {
     std::string name;    // Core
     std::string kind;    // dll, lib, exe or tool
     std::string layer;   // platform, core, driver, subsystem, sdk, shell or tool
-    std::string prefix;  // CbCore_
+    std::string prefix;  // CbPlatform_; empty for a binary with managers
+    // The kernel's managers (Ob, Io, Dc ...): each of its exports starts with one of them, as ntoskrnl's do.
+    std::vector<std::string> managers;
     std::string description;
     std::vector<std::string> dependencies;  // binary names: Platform.dll
     std::vector<ExportEntry> exports;

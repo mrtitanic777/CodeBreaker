@@ -1,0 +1,14 @@
+{
+  "name": "Core.Decompiler",
+  "kind": "lib",
+  "layer": "core",
+  "prefix": "",
+  "description": "The decompiler engine inside the kernel: SLEIGH (reading, writing and running instructions), the analysis, the C printer, and the session that keeps an opened program ready.",
+  "dependencies": [
+    "Runtime.lib"
+  ],
+  "exports": [],
+  "linked": {
+    "target": "cb_decompiler"
+  }
+}
