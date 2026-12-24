@@ -190,7 +190,7 @@ CB_TEST("decompile.xenos_hlsl.what_it_refuses", [] {
     CB_CHECK(empty.text.find("return output;") != string::npos);
 });
 
-// The 16 shaders of the SDK's sample effects (tests/data/xbox_effects), with the recorded translation: the text was read through (registers, constants, predicates, a loop and forward
+// The 16 shaders of the SDK's sample effects (tools/tests/data/xbox_effects), with the recorded translation: the text was read through (registers, constants, predicates, a loop and forward
 // jumps are among them).
 CB_TEST("decompile.xenos_hlsl.sdk_shaders_translate_as_recorded", [] {
     const cb::Json all = cb::json::load(cb::testing::data_path("decompile/testdata/xenos_hlsl_sdk.json"));

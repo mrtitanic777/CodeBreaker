@@ -123,10 +123,10 @@ std::filesystem::path repository() { return std::filesystem::path(CB_SOURCE_DIR)
 }
 
 const std::set<std::string>& kept_outside_list() {
-    // tests/kept_outside.txt: "<path in the repository>\t<sha-256>" per line, read once
+    // tools/tests/kept_outside.txt: "<path in the repository>\t<sha-256>" per line, read once
     static const std::set<std::string> kept = [] {
         std::set<std::string> out;
-        std::ifstream in(repository() / "tests" / "kept_outside.txt", std::ios::binary);
+        std::ifstream in(repository() / "tools" / "tests" / "kept_outside.txt", std::ios::binary);
         for (std::string line; std::getline(in, line);) {
             if (line.empty() || line[0] == '#') continue;
             const std::size_t tab = line.find('\t');
@@ -151,12 +151,12 @@ std::filesystem::path data_path(std::string_view relative) {
     const std::string in_repository = p.lexically_relative(repository()).generic_string();
     if (!std::filesystem::exists(p, ec)) {
         if (kept_outside(in_repository))
-            throw Skipped("needs " + in_repository + ", a file of another company's that the repository does not hold (tests/kept_outside.txt)");
+            throw Skipped("needs " + in_repository + ", a file of another company's that the repository does not hold (tools/tests/kept_outside.txt)");
     } else if (std::filesystem::is_directory(p, ec)) {
         // (a folder a test reads whole: each file of it kept outside must be here too)
         for (const std::string& kept : kept_outside_list())
             if (kept.starts_with(in_repository + "/") && !std::filesystem::exists(repository() / std::filesystem::path(kept), ec))
-                throw Skipped("needs " + kept + ", a file of another company's that the repository does not hold (tests/kept_outside.txt)");
+                throw Skipped("needs " + kept + ", a file of another company's that the repository does not hold (tools/tests/kept_outside.txt)");
     }
     return p;
 }

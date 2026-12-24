@@ -319,7 +319,7 @@ int run_judge(const cli::Args& args, const Environment& environment) {
     const auto cxx = find_cxx(args.value_or("cxx", ""));
     if (!cxx) throw ToolError("c++", 0, "", "judge-cs-cpp needs a C++17 compiler (g++, clang++ or Visual Studio's cl): none found");
     const stdfs::path work = stdfs::absolute(args.value("work") ? fs::from_text(*args.value("work")) : environment.config.state() / "translate" / "judge-cs-cpp");
-    const std::vector<Program> programs = programs_of(args.values("files"), environment.config.checkout_root() / "tests" / "translate" / "corpus" / "csharp");
+    const std::vector<Program> programs = programs_of(args.values("files"), environment.config.checkout_root() / "tools" / "tests" / "translate" / "corpus" / "csharp");
     std::vector<Score> scores;
     for (const Program& p : programs) scores.push_back(judge_program(*sdk, environment, *cxx, p.name, p.files, work / p.name, args.flag("l2")));
     cb::out("{}", table(scores));

@@ -13,7 +13,7 @@
 //           Windows 95 finishing its setup (verify/gate16/install16). PASS = the desktop on the screen. An install is an hour or more of
 //           machine time, so one run is the default (--runs 2 for the milestone's rule); the last screen of each stage is kept in
 //           <state>/phase3/shots/<tag>-<stage>.png.
-//   slow    the commands of a cases file (tests/regress/slow.json) run through the codebreaker program: the Xbox 360
+//   slow    the commands of a cases file (tools/tests/regress/slow.json) run through the codebreaker program: the Xbox 360
 //           recompile of the sample titles (`recompile-project --check`) and whatever else is slow enough to wait
 //           for a milestone. A case passes when the exit code is the one it expects and its output has the lines it names.
 //

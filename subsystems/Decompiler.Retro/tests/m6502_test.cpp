@@ -194,7 +194,7 @@ CB_TEST("decompile.m6502.roundtrip_every_opcode", [] {
     CB_CHECK_EQ(checked, 151 * 9);
 });
 
-// The real program tests/data/nes/demo.s (hand-written for the NES lane): assembled with labels from a two-pass
+// The real program tools/tests/data/nes/demo.s (hand-written for the NES lane): assembled with labels from a two-pass
 // pass of the same assembler, disassembled again, and each line must read back as it was written.
 CB_TEST("decompile.m6502.nes_demo_program", [] {
     const std::string source = cb::fs::read_text(cb::testing::data_path("decompile/testdata/m6502_demo.s"));

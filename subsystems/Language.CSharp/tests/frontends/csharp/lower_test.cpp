@@ -1,7 +1,7 @@
 // Tests of the C# front end's lowering (Roslyn's bound tree into the IR).
 //
 // Two kinds of input. The real ones: testdata/csharp_<program>.dump.json is what CsTreeDump (the .NET SDK's own Roslyn) wrote for
-// a corpus program of tests/translate/corpus/csharp, and testdata/csharp_<program>.l2.json the checked-in L2 document for it (reviewed: units, members, properties, enum constants, a sample of bodies, no Unsupported); the lowering
+// a corpus program of tools/tests/translate/corpus/csharp, and testdata/csharp_<program>.l2.json the checked-in L2 document for it (reviewed: units, members, properties, enum constants, a sample of bodies, no Unsupported); the lowering
 // here must give the same document. The made ones: testdata/csharp_cases.json holds small trees written as Roslyn writes them,
 // each with the document the lowering must give and the refusals it must list, so that every construct that is refused, every
 // hoist rule, every parenthesis rule and every shape the corpus does not reach has a case.

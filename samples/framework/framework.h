@@ -11,7 +11,7 @@
  *     }
  *
  * Plain C, so a sample in C and one in C++ both use it. Timings (--time) go to stderr, so what a sample prints on stdout is the same on
- * every run and every machine (the gate compares it with tests/sdk/golden).
+ * every run and every machine (the gate compares it with tools/tests/sdk/golden).
  */
 #ifndef CB_SAMPLES_FRAMEWORK_H
 #define CB_SAMPLES_FRAMEWORK_H

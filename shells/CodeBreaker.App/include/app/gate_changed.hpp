@@ -8,15 +8,15 @@
 //
 // THE RULES (select()). Err toward running:
 //   - core/, base/, the build system (CMakeLists, *.cmake, ThirdParty, Tools), the gate's own sources, the command table and its wiring in app/,
-//     test inputs (testdata, tests/exe_gate/in, tests/fixtures), a data/ folder that no area owns, an unknown path: EVERYTHING.
+//     test inputs (testdata, tools/tests/exe_gate/in, tools/tests/fixtures), a data/ folder that no area owns, an unknown path: EVERYTHING.
 //   - a component's file (subsystems/Decompiler/src/x86.cpp is src/<area>/x86.cpp here, the area decompile: core/migrated_areas.inc): that area. Its unit tests run, and those of every area that includes it (directly or through another area): the include
 //     graph of the sources, read from the `#include "<area>/..."` lines. A command case runs when the area is one the command's code reaches:
-//     the areas listed for its command in tests/exe_gate/areas.txt (plus `@areas=` on the case), and every area their sources include, transitively.
+//     the areas listed for its command in tools/tests/exe_gate/areas.txt (plus `@areas=` on the case), and every area their sources include, transitively.
 //     A command with no line there is always run.
 //   - app/window_*, tools*, settings_edit*: the window's own files ("app:window"): the unit tests of app and of what includes it, and no command case.
 //     app/convert*: "app:convert". A *_test.cpp: its area's unit tests only.
 //   - config/<area>/...: that area, as its code. A document (*.md): nothing.
-//   - tests/exe_gate/golden/NAME.txt or the line of case NAME: that case.
+//   - tools/tests/exe_gate/golden/NAME.txt or the line of case NAME: that case.
 //
 // Every function here is pure over text, so the rules are tested without a tree (gate_changed_test.cpp).
 #pragma once
@@ -72,7 +72,7 @@ std::set<std::string> reach_up(const std::map<std::string, std::set<std::string>
 
 // ---- the command map -----------------------------------------------------------------------------------------------------
 
-// tests/exe_gate/areas.txt: `command: area area ...` lines; `#` comments.
+// tools/tests/exe_gate/areas.txt: `command: area area ...` lines; `#` comments.
 struct CommandAreas {
     std::map<std::string, std::vector<std::string>> by_command;
 };

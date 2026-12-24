@@ -1,6 +1,6 @@
 # Files of other companies' (Microsoft's, and games') that tests read, kept outside the repository: each stays at its path on a
 # machine that has it, Git ignores it (.gitignore), and a test that needs one is skipped where it is missing (cb_tests,
-# tests/exe_gate, tools/Scripts/src/sdk/samples.cmd). A line is the file's path in the repository and its SHA-256, so a copy put
+# tools/tests/exe_gate, tools/Scripts/src/sdk/samples.cmd). A line is the file's path in the repository and its SHA-256, so a copy put
 # back can be checked. Never commit these files.
 drivers/Formats/tests/testdata/aspi2hlp.sys	07629c938c1c2ce784153755717abe38f76309f0ec3ffd71e22d8c9c635233e9
 drivers/Formats/tests/testdata/bios.vxd	bd8692f12726954398747b1ab986f450c9ae09cae7851a40da592623a6f9f7ee
@@ -162,4 +162,4 @@ subsystems/Xna/tests/testdata/xnb_real/FadeToBlack.xnb	ffc5c31a6014c1f3486c68445
 subsystems/Xna/tests/testdata/xnb_real/GridSelectorRed_CM.xnb	e6495ee3f59bf7d9c38515e6aa84c2fb38c4c13fe2675e6077eb8b531fca9c92
 subsystems/Xna/tests/testdata/xnb_real/MotionBlurBlend.xnb	d8568bb4763910a18f3a303b45fbe6a9bab67a676196a9acce1f1eaf4f839163
 subsystems/Xna/tests/testdata/xnb_real/font_12.xnb	29991aebc6ac9f562ad94b15c2a5f5cc128d68391c595a4d417fe23f4b7cd021
-tests/exe_gate/in/choice_src/choice.com	90905c80ad0ebb995ed42ec0b19672ec25a319f0fb400d697e87215f7002aec2
+tools/tests/exe_gate/in/choice_src/choice.com	90905c80ad0ebb995ed42ec0b19672ec25a319f0fb400d697e87215f7002aec2

@@ -26,17 +26,17 @@ bool IsCatchAllName(const std::string& folderName) {
 }
 
 // Root folders that are not groups: build output, third-party code, the build's CMake, the docs, the migration
-// script and its map, and the old CodeBreaker's data (config, tests, samples), which keep their names.
+// script and its map, and the old CodeBreaker's data (config, samples), which keep their names.
 bool IsPlainRootFolder(const std::string& name) {
-    static const std::array<const char*, 13> names = {"build", "thirdparty", "cmake",  "docs",
-                                                      "migration", "config", "tests", "samples", "work",
+    static const std::array<const char*, 12> names = {"build", "thirdparty", "cmake",  "docs",
+                                                      "migration", "config", "samples", "work",
                                                       "toolchains", "test-inputs", "keys", "Converted"};
     return std::find(names.begin(), names.end(), name) != names.end();
 }
 
 // The old CodeBreaker's data and the migration script are not code: their folder names (config/.../java/util) stay.
 bool IsDataRootFolder(const std::string& name) {
-    return name == "migration" || name == "config" || name == "tests" || name == "samples" || name == "work" ||
+    return name == "migration" || name == "config" || name == "samples" || name == "work" ||
            name == "toolchains" || name == "test-inputs" || name == "keys" || name == "Converted";
 }
 
@@ -75,7 +75,7 @@ void CheckCatchAllFolders(const SystemModel& model, Report& report) {
         // (test inputs keep the names of the programs they copy: a Gradle wrapper's org/gradle/util)
         if ((name == "build" && entry.depth() == 0) || name == "thirdparty" || name[0] == '.' || name == "testdata" || name == "test_data" ||
             IsApartFolder(model, entry->path()) ||
-            (entry.depth() == 0 && IsDataRootFolder(name))) {
+            entry->path() == model.root / ToolTestsFolder || (entry.depth() == 0 && IsDataRootFolder(name))) {
             entry.disable_recursion_pending();
             continue;
         }

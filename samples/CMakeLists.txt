@@ -4,7 +4,7 @@
 #   cmake --build build/samples
 #
 # Each sample is one folder with one main.c or main.cpp and a README, and also builds on its own (cmake -S samples/HelloBinary ...).
-# tools\sdk\samples.cmd installs the SDK, builds them all and runs each against tests/sdk/golden: a sample that rots fails the gate.
+# tools\sdk\samples.cmd installs the SDK, builds them all and runs each against tools/tests/sdk/golden: a sample that rots fails the gate.
 cmake_minimum_required(VERSION 3.20)
 project(CodeBreakerSamples LANGUAGES C CXX)
 find_package(CodeBreaker 0.3 REQUIRED)

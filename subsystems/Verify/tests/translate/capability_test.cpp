@@ -283,7 +283,7 @@ CB_TEST("translate.translate_file.csharp_to_cpp17_is_written_and_proved_by_runni
     cb::translate::judge_cs_cpp::Observer observer;
     observer.translating = [&](std::uint64_t done, std::uint64_t total, std::string_view) { translating.push_back(std::to_string(done) + "/" + std::to_string(total)); };
     observer.checking = [&](std::uint64_t done, std::uint64_t total, std::string_view) { checking.push_back(std::to_string(done) + "/" + std::to_string(total)); };
-    const tf::Result r = capt_run("csharp", "cpp17", cb::testing::data_path("../tests/translate/corpus/csharp/Sieve.cs"), work / "out", work / "scratch", observer);
+    const tf::Result r = capt_run("csharp", "cpp17", cb::testing::data_path("../tools/tests/translate/corpus/csharp/Sieve.cs"), work / "out", work / "scratch", observer);
     CB_CHECK(r.verdict == tf::Verdict::Agrees);
     CB_CHECK(!r.checked.empty());
     CB_CHECK(stdfs::exists(work / "out" / "Sieve.cpp"));
@@ -299,7 +299,7 @@ CB_TEST("translate.translate_file.csharp_to_cpp17_is_written_and_proved_by_runni
 CB_TEST("translate.translate_file.csharp_to_csharp_is_proved_by_running_both", [] {
     if (const std::string missing = cap::missing_tool(*cap::find_path("csharp", "csharp")); !missing.empty()) throw cb::testing::Skipped("needs " + missing);
     const stdfs::path work = capt_work("cs-cs");
-    const tf::Result r = capt_run("csharp", "csharp", cb::testing::data_path("../tests/translate/corpus/csharp/Sieve.cs"), work / "out", work / "scratch");
+    const tf::Result r = capt_run("csharp", "csharp", cb::testing::data_path("../tools/tests/translate/corpus/csharp/Sieve.cs"), work / "out", work / "scratch");
     CB_CHECK(r.verdict == tf::Verdict::Agrees);
     CB_CHECK(stdfs::exists(work / "out" / "Sieve.cs"));
 });
@@ -307,7 +307,7 @@ CB_TEST("translate.translate_file.csharp_to_csharp_is_proved_by_running_both", [
 CB_TEST("translate.translate_file.python_to_cpp17_is_proved_by_running_both", [] {
     if (const std::string missing = cap::missing_tool(*cap::find_path("python", "cpp17")); !missing.empty()) throw cb::testing::Skipped("needs " + missing);
     const stdfs::path work = capt_work("py-cpp17");
-    const tf::Result r = capt_run("python", "cpp17", cb::testing::data_path("../tests/translate/corpus/python/Generators.py"), work / "out", work / "scratch");
+    const tf::Result r = capt_run("python", "cpp17", cb::testing::data_path("../tools/tests/translate/corpus/python/Generators.py"), work / "out", work / "scratch");
     CB_CHECK(r.verdict == tf::Verdict::Agrees);
     if (r.verdict != tf::Verdict::Agrees) std::cerr << r.detail.substr(0, 1500) << std::endl;
     CB_CHECK(stdfs::exists(work / "out" / "Generators.cpp"));

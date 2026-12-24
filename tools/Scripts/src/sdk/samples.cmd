@@ -1,7 +1,7 @@
 @echo off
 rem samples.cmd [--update] [--no-build] -- the SDK's step of the gate (gate.cmd): builds cbsdk.dll, installs the SDK (build\sdk: bin,
 rem include\cb, lib, lib\cmake\CodeBreaker, share\codebreaker), builds samples\ against that installed SDK, never the source tree
-rem (build\samples), runs every case below and compares what it prints with tests\sdk\golden\<case>.txt.
+rem (build\samples), runs every case below and compares what it prints with tools\tests\sdk\golden\<case>.txt.
 rem
 rem     samples.cmd               a case passes when it exits 0 and prints its golden
 rem     samples.cmd --update      records the goldens from what the samples print now (review the diff before committing)
@@ -15,7 +15,7 @@ set B=%ROOT%\build
 set PREFIX=%B%\sdk
 set SB=%B%\samples
 set RUN=%B%\sdk-run
-set GOLD=%ROOT%\tests\sdk\golden
+set GOLD=%ROOT%\tools\tests\sdk\golden
 set FMT=%ROOT%\drivers\Formats\tests\testdata
 set UPDATE=0
 set BUILD=1
@@ -94,7 +94,7 @@ set ARGS=%ARGS% %1
 shift
 goto pycase_args
 :pycase_run
-rem a case whose input is a file of Microsoft's that this machine does not have (tests\kept_outside.txt) is skipped
+rem a case whose input is a file of Microsoft's that this machine does not have (tools\tests\kept_outside.txt) is skipped
 for %%A in (%ARGS%) do if not exist "%%~A" if /i "%%~xA"==".dll" (echo   %NAME%: skipped, it needs %%~A, which is kept outside the repository& exit /b 0)
 python -I "%ROOT%\samples\%NAME%\main.py" --sdk "%PREFIX%" --state "%RUN%\state"%ARGS% > "%RUN%\out\%NAME%.txt" 2> "%RUN%\out\%NAME%.err"
 goto case_check
@@ -112,7 +112,7 @@ set ARGS=%ARGS% %1
 shift
 goto case_args
 :case_run
-rem a case whose input is a file of Microsoft's that this machine does not have (tests\kept_outside.txt) is skipped
+rem a case whose input is a file of Microsoft's that this machine does not have (tools\tests\kept_outside.txt) is skipped
 for %%A in (%ARGS%) do if not exist "%%~A" if /i "%%~xA"==".dll" (echo   %NAME%: skipped, it needs %%~A, which is kept outside the repository& exit /b 0)
 "%SB%\%EXE%" --state "%RUN%\state"%ARGS% > "%RUN%\out\%NAME%.txt" 2> "%RUN%\out\%NAME%.err"
 :case_check
@@ -129,7 +129,7 @@ if "%UPDATE%"=="1" (
 )
 fc /L "%RUN%\out\%NAME%.txt" "%GOLD%\%NAME%.txt" >nul 2>&1
 if errorlevel 1 (
-  echo   %NAME%: FAIL, its output is not tests\sdk\golden\%NAME%.txt:
+  echo   %NAME%: FAIL, its output is not tools\tests\sdk\golden\%NAME%.txt:
   fc /L /N "%RUN%\out\%NAME%.txt" "%GOLD%\%NAME%.txt"
   set FAILED=1
   exit /b 0

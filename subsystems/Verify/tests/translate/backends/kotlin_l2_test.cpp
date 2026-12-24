@@ -76,7 +76,7 @@ std::vector<kir::Node*> kt_frozen(cb::Arena& arena, const std::string& name, con
         const cb::config::Config config = cb::config::Config::load(cb::testing::data_path(".."));
         const cb::translate::frontends::csharp::Frontend frontend(*sdk, config.checkout_root() / "config" / "translate" / "frontends" / "csharp" / "CsTreeDump.cs", config.state());
         cb::translate::dotnet::pairs::Pairs pairs{.sdk = *sdk, .csharp = frontend, .arena = arena};
-        const auto program = pairs.units({cb::testing::data_path(std::string("../tests/translate/corpus/") + source)}, cb::testing::data_path("../work/kotlin-freeze/" + name));
+        const auto program = pairs.units({cb::testing::data_path(std::string("../tools/tests/translate/corpus/") + source)}, cb::testing::data_path("../work/kotlin-freeze/" + name));
         const auto lowered = cb::translate::rules::csharp_java::lower(arena, program.units);
         CB_CHECK(lowered.declined.empty());
         cb::Json docs = cb::Json::array();
@@ -106,7 +106,7 @@ std::string kt_build_compare(const std::string& name, const char* source) {
     } catch (const kl::Decline& d) {
         return std::string("declined: ") + d.what();
     }
-    const stdfs::path input = cb::testing::data_path(std::string("../tests/translate/corpus/") + source);
+    const stdfs::path input = cb::testing::data_path(std::string("../tools/tests/translate/corpus/") + source);
     const stdfs::path work = cb::testing::data_path("../work/translate-file-tests/kotlin-run-" + name);
     std::error_code ec;
     stdfs::remove_all(work, ec);

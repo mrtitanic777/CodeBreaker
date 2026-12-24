@@ -47,7 +47,7 @@ void count_check();
 
 // The directory holding test data files for the module under test: <source>/src. Test inputs live in
 // `testdata/` folders next to the `_test.cpp` that uses them; `data_path("formats/testdata/x.bin")`. For a file of another company
-// that the repository does not hold (tests/kept_outside.txt) and this machine does not have either, it throws Skipped.
+// that the repository does not hold (tools/tests/kept_outside.txt) and this machine does not have either, it throws Skipped.
 std::filesystem::path data_path(std::string_view relative);
 // (Migration) The folders that hold the old src/'s folders now, one per component (migration/Map.json).
 std::vector<std::filesystem::path> migrated_source_roots();
@@ -89,7 +89,7 @@ std::vector<std::string> required_inputs(const std::string& list);
 bool skip_is_required(const std::string& reason, const std::vector<std::string>& required);
 
 // Whether `relative` (a path in the repository, "drivers/Formats/tests/testdata/lz32.dll") names a file kept outside it
-// (tests/kept_outside.txt), and so may be missing.
+// (tools/tests/kept_outside.txt), and so may be missing.
 bool kept_outside(std::string_view relative);
 
 // A text golden to compare `actual` with. With the environment variable CB_REGOLD set, `actual` is written to `golden` first (after a

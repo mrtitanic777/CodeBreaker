@@ -12,7 +12,7 @@
 //     agrees     CPython and the C++ gave the same answer for every run_* function
 //
 // The result is a table, one row per module (the same as judge-cs-cpp's), and the exit code is 0 when every module agrees. The default
-// corpus is tests/translate/corpus/python, one module per file. Needs a `python` on the PATH (or in the CB_PYTHON environment variable).
+// corpus is tools/tests/translate/corpus/python, one module per file. Needs a `python` on the PATH (or in the CB_PYTHON environment variable).
 #pragma once
 
 #include <filesystem>

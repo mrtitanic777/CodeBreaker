@@ -112,7 +112,7 @@ Each step lands on its own with its proof. A step that leaves the generated C++ 
 proof is the byte comparison. A step that changes the generated C++ is proven by running the titles. A step that changes
 behaviour also needs a person to play each title on a controller, because a headless run does not press buttons.
 
-"Plays" means what the slow regression tier checks (`tests/regress/slow.json`): `recompile-project <title> --check` exits 0, meaning
+"Plays" means what the slow regression tier checks (`tools/tests/regress/slow.json`): `recompile-project <title> --check` exits 0, meaning
 the title built, presented frames for the whole run, called no unimplemented import and did not stop.
 
 | Step | What | State |

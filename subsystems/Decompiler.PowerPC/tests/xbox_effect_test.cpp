@@ -22,7 +22,7 @@ Bytes effect_file(const std::string& name) { return fs::read_file(testing::data_
 
 }  // namespace
 
-// The SDK sample effect `sprite` (tests/data/xbox_effects/sprite.fx; fxc's output beside it is the input here): the .fx text
+// The SDK sample effect `sprite` (tools/tests/data/xbox_effects/sprite.fx; fxc's output beside it is the input here): the .fx text
 // it comes back as, read through against the source: the parameters with their defaults, the sampler and its states, the two
 // shaders, and the technique with its render states.
 CB_TEST("decompile.xbox_effect.sprite_effect_comes_back_as_its_fx_source", [] {

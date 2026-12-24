@@ -188,7 +188,7 @@ int run_judge(const cli::Args& args, const Environment& environment) {
     const stdfs::path work = stdfs::absolute(args.value("work") ? fs::from_text(*args.value("work")) : environment.config.state() / "translate" / "judge-py-cpp");
     std::vector<stdfs::path> files;
     if (args.values("files").empty()) {
-        const stdfs::path corpus = environment.config.checkout_root() / "tests" / "translate" / "corpus" / "python";
+        const stdfs::path corpus = environment.config.checkout_root() / "tools" / "tests" / "translate" / "corpus" / "python";
         for (const auto& e : stdfs::directory_iterator(corpus)) {
             if (e.path().extension() == ".py") files.push_back(e.path());
         }

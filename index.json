@@ -1,10 +1,10 @@
 {
-  "generatedBy": "Tools/RuleCheck: do not edit",
+  "generatedBy": "tools/RuleCheck: do not edit",
   "rules": "RULES.md",
   "components": [
     {
       "binary": "Platform.dll",
-      "folder": "Kernel/Platform",
+      "folder": "kernel/Platform",
       "layer": "platform",
       "kind": "dll",
       "description": "The HAL: files, modules, time and debug output over the operating system, and the status-code registry. Windows first; the POSIX side is stubbed.",
@@ -91,7 +91,7 @@
     },
     {
       "binary": "Runtime.lib",
-      "folder": "Kernel/Runtime",
+      "folder": "kernel/Runtime",
       "layer": "platform",
       "kind": "lib",
       "description": "The C++ helpers every component uses: files, errors, text, bytes, JSON, logging, the environment, processes, sockets, crypto and the test framework.",
@@ -152,7 +152,7 @@
     },
     {
       "binary": "Core.dll",
-      "folder": "Kernel/Core",
+      "folder": "kernel/Core",
       "layer": "core",
       "kind": "dll",
       "description": "The kernel: the object manager, handles with reference counts, the namespace (\\Drivers, \\Modules, \\ObjectTypes, \\Subsystems, \\Volumes), and the driver model that opens files as modules (programs) and volumes (containers of files).",
@@ -296,7 +296,7 @@
     },
     {
       "binary": "Core.Base.lib",
-      "folder": "Kernel/Core.Base",
+      "folder": "kernel/Core.Base",
       "layer": "core",
       "kind": "lib",
       "description": "Configuration, settings, the cache, SQLite access and the command registry.",
@@ -343,7 +343,7 @@
     },
     {
       "binary": "Core.Jobs.lib",
-      "folder": "Kernel/Core.Jobs",
+      "folder": "kernel/Core.Jobs",
       "layer": "core",
       "kind": "lib",
       "description": "The worker pool: jobs, their workers and their shares.",
@@ -368,7 +368,7 @@
     },
     {
       "binary": "Core.Knowledge.lib",
-      "folder": "Kernel/Core.Knowledge",
+      "folder": "kernel/Core.Knowledge",
       "layer": "core",
       "kind": "lib",
       "description": "The knowledge base: API and library facts, values, the program database's tables.",
@@ -401,7 +401,7 @@
     },
     {
       "binary": "Core.Store.lib",
-      "folder": "Kernel/Core.Store",
+      "folder": "kernel/Core.Store",
       "layer": "core",
       "kind": "lib",
       "description": "The function store: bodies, verdicts and versions of every function CodeBreaker has read.",
@@ -431,7 +431,7 @@
     },
     {
       "binary": "Formats.lib",
-      "folder": "Drivers/Formats",
+      "folder": "drivers/Formats",
       "layer": "driver",
       "kind": "lib",
       "description": "Every binary, archive, image and console format CodeBreaker reads and writes (to be split into one driver per format).",
@@ -468,7 +468,7 @@
     },
     {
       "binary": "Formats.Archives.dll",
-      "folder": "Drivers/Formats.Archives",
+      "folder": "drivers/Formats.Archives",
       "layer": "driver",
       "kind": "dll",
       "description": "The archives driver: Formats.Archives.dll opens cabinets (every compression, folders continued across a set) and zip files (stored, deflated, zip64, self-extracting) through Core as volumes, and lists and reads their files; its readers (CAB, ZIP, deflate, LZX, ISO 9660, disc images, CD-i) are also the migrated C++ readers the rest of CodeBreaker calls.",
@@ -506,7 +506,7 @@
     },
     {
       "binary": "Formats.Consoles.dll",
-      "folder": "Drivers/Formats.Consoles",
+      "folder": "drivers/Formats.Consoles",
       "layer": "driver",
       "kind": "dll",
       "description": "The consoles driver: Formats.Consoles.dll opens console programs through Core (about 40 systems, from the Atari 7800 to the PS4, each console an adapter from its reader, claimed only by a signature in its bytes), with where the program sits in the CPU's address space and its entry points; its readers (every cartridge, disc and console executable reader, the NID tables) are also the migrated C++ readers the rest of CodeBreaker calls.",
@@ -540,7 +540,7 @@
     },
     {
       "binary": "Formats.Media.dll",
-      "folder": "Drivers/Formats.Media",
+      "folder": "drivers/Formats.Media",
       "layer": "driver",
       "kind": "dll",
       "description": "The media driver: Formats.Media.dll opens install media through Core as volumes -- CD/DVD images (ISO 9660, cooked or raw, and a bootable disc's floppy), floppy and hard disk images (FAT12/16/32, partitioned or not), module bundles and the Xbox containers -- and lists and reads their files; its readers (media volumes and writing into FAT, fonts, GFX, PNG, screen capture) are also the migrated C++ readers the rest of CodeBreaker calls.",
@@ -578,7 +578,7 @@
     },
     {
       "binary": "Formats.Platforms.lib",
-      "folder": "Drivers/Formats.Platforms",
+      "folder": "drivers/Formats.Platforms",
       "layer": "driver",
       "kind": "lib",
       "description": "What CodeBreaker knows of each target machine (Win16, VxD, consoles), beside the formats that carry it.",
@@ -621,7 +621,7 @@
     },
     {
       "binary": "Formats.Windows.dll",
-      "folder": "Drivers/Formats.Windows",
+      "folder": "drivers/Formats.Windows",
       "layer": "driver",
       "kind": "dll",
       "description": "The Windows family driver: Windows and DOS programs. Formats.Windows.dll answers Core's requests for PE and NE files (more of the family to follow); its readers (PE, NE, LE/LX and VxD, MZ and its packers EXEPACK, PKLITE and UPX, OMF, resources) are also the migrated C++ readers the rest of CodeBreaker calls.",
@@ -671,7 +671,7 @@
     },
     {
       "binary": "Formats.Xbox.dll",
-      "folder": "Drivers/Formats.Xbox",
+      "folder": "drivers/Formats.Xbox",
       "layer": "driver",
       "kind": "dll",
       "description": "The Xbox family driver: Formats.Xbox.dll opens Xbox 360 XEX files through Core, decoded into the image the console loads (its sections, entry point, exports, imports by library and ordinal, resources); its readers (XEX and its imports, the 360 module image, STFS/GDF/FATX volumes and the rest of xbox/, XWB banks, the PowerPC images) are also the migrated C++ readers the rest of CodeBreaker calls.",
@@ -713,7 +713,7 @@
     },
     {
       "binary": "Analysis.lib",
-      "folder": "Subsystems/Analysis",
+      "folder": "subsystems/Analysis",
       "layer": "subsystem",
       "kind": "lib",
       "description": "Facts about a module: call graph, classes, calling conventions, globals, strings, structures.",
@@ -745,7 +745,7 @@
     },
     {
       "binary": "Build.lib",
-      "folder": "Subsystems/Build",
+      "folder": "subsystems/Build",
       "layer": "subsystem",
       "kind": "lib",
       "description": "Building programs again from source: the assemblers, the x86 compiler and linker, and disc and boot images.",
@@ -776,7 +776,7 @@
     },
     {
       "binary": "Compare.lib",
-      "folder": "Subsystems/Compare",
+      "folder": "subsystems/Compare",
       "layer": "subsystem",
       "kind": "lib",
       "description": "Matching two builds of a program function by function.",
@@ -806,7 +806,7 @@
     },
     {
       "binary": "Decompiler.lib",
-      "folder": "Subsystems/Decompiler",
+      "folder": "subsystems/Decompiler",
       "layer": "subsystem",
       "kind": "lib",
       "description": "The decompiler: the SLEIGH engine, every instruction set's lane, and the C and C++ writers (to be split into one subsystem per instruction set).",
@@ -850,7 +850,7 @@
     },
     {
       "binary": "Decompiler.Arm.lib",
-      "folder": "Subsystems/Decompiler.Arm",
+      "folder": "subsystems/Decompiler.Arm",
       "layer": "subsystem",
       "kind": "lib",
       "description": "The ARM processors: AArch64 with its SIMD, ARM and Thumb with Thumb-2 and NEON, and the extensions.",
@@ -872,7 +872,7 @@
     },
     {
       "binary": "Decompiler.Mips.lib",
-      "folder": "Subsystems/Decompiler.Mips",
+      "folder": "subsystems/Decompiler.Mips",
       "layer": "subsystem",
       "kind": "lib",
       "description": "The MIPS processors: R3000 to R4300, the PS2's Emotion Engine, the PSP's Allegrex and the N64's RSP.",
@@ -894,7 +894,7 @@
     },
     {
       "binary": "Decompiler.PowerPC.lib",
-      "folder": "Subsystems/Decompiler.PowerPC",
+      "folder": "subsystems/Decompiler.PowerPC",
       "layer": "subsystem",
       "kind": "lib",
       "description": "PowerPC with the Xbox 360's VMX128, and the Xbox 360's GPU programs (Xenos shaders, effects) as HLSL.",
@@ -921,7 +921,7 @@
     },
     {
       "binary": "Decompiler.Retro.lib",
-      "folder": "Subsystems/Decompiler.Retro",
+      "folder": "subsystems/Decompiler.Retro",
       "layer": "subsystem",
       "kind": "lib",
       "description": "The 8- and 16-bit processors of consoles and home computers: 6502, 65816, HuC6280, Z80, SM83, 6809, 68000, CP1610, F8, 8048, SH-2/SH-4, V810, TLCS-900.",
@@ -945,7 +945,7 @@
     },
     {
       "binary": "DotNet.lib",
-      "folder": "Subsystems/DotNet",
+      "folder": "subsystems/DotNet",
       "layer": "subsystem",
       "kind": "lib",
       "description": "The .NET metadata reader and the decompiler ported from ILSpy.",
@@ -972,7 +972,7 @@
     },
     {
       "binary": "Emulator.lib",
-      "folder": "Subsystems/Emulator",
+      "folder": "subsystems/Emulator",
       "layer": "subsystem",
       "kind": "lib",
       "description": "Running programs: the emulators, the tracer and the p-code machine.",
@@ -1004,7 +1004,7 @@
     },
     {
       "binary": "Engine.lib",
-      "folder": "Subsystems/Engine",
+      "folder": "subsystems/Engine",
       "layer": "subsystem",
       "kind": "lib",
       "description": "The per-lane pipelines and the loop that drives them (to become subsystem registrations and Core's request routing).",
@@ -1049,7 +1049,7 @@
     },
     {
       "binary": "Invert.lib",
-      "folder": "Subsystems/Invert",
+      "folder": "subsystems/Invert",
       "layer": "subsystem",
       "kind": "lib",
       "description": "Compiler models that recover source from what a known compiler wrote.",
@@ -1076,7 +1076,7 @@
     },
     {
       "binary": "Java.lib",
-      "folder": "Subsystems/Java",
+      "folder": "subsystems/Java",
       "layer": "subsystem",
       "kind": "lib",
       "description": "Class files and jars, bytecode to L2, Fernflower and the Minecraft ports.",
@@ -1108,7 +1108,7 @@
     },
     {
       "binary": "Language.lib",
-      "folder": "Subsystems/Language",
+      "folder": "subsystems/Language",
       "layer": "subsystem",
       "kind": "lib",
       "description": "The translator every language shares: its front ends, the typed tree and the back ends without a part of their own.",
@@ -1137,7 +1137,7 @@
     },
     {
       "binary": "Language.CSharp.lib",
-      "folder": "Subsystems/Language.CSharp",
+      "folder": "subsystems/Language.CSharp",
       "layer": "subsystem",
       "kind": "lib",
       "description": "C#: the C# front end, C# to C++17, the C# rules and the .NET judge and packaging.",
@@ -1166,7 +1166,7 @@
     },
     {
       "binary": "Language.Go.lib",
-      "folder": "Subsystems/Language.Go",
+      "folder": "subsystems/Language.Go",
       "layer": "subsystem",
       "kind": "lib",
       "description": "Go: the back end that writes Go from L2, from C and from Java.",
@@ -1190,7 +1190,7 @@
     },
     {
       "binary": "Language.Java.lib",
-      "folder": "Subsystems/Language.Java",
+      "folder": "subsystems/Language.Java",
       "layer": "subsystem",
       "kind": "lib",
       "description": "Java: the Java front end and JAR reader, the Java back end with its object model and libc, the API map, and the judges.",
@@ -1214,7 +1214,7 @@
     },
     {
       "binary": "Language.L2.lib",
-      "folder": "Subsystems/Language.L2",
+      "folder": "subsystems/Language.L2",
       "layer": "subsystem",
       "kind": "lib",
       "description": "L2, the typed tree every front end writes and every back end reads: the tree and its index, rewriting and desugaring, the C and C++17 back ends on the tree, and native_l2, the facade the decompiler writes C and C++ through. A layer below the decompiler.",
@@ -1247,7 +1247,7 @@
     },
     {
       "binary": "Language.Python.lib",
-      "folder": "Subsystems/Language.Python",
+      "folder": "subsystems/Language.Python",
       "layer": "subsystem",
       "kind": "lib",
       "description": "Python: the Python front end (inference and lowering to L2) and its rules.",
@@ -1271,7 +1271,7 @@
     },
     {
       "binary": "Language.Rust.lib",
-      "folder": "Subsystems/Language.Rust",
+      "folder": "subsystems/Language.Rust",
       "layer": "subsystem",
       "kind": "lib",
       "description": "Rust: the back end that writes Rust from L2, from C and from Java.",
@@ -1295,7 +1295,7 @@
     },
     {
       "binary": "Port.lib",
-      "folder": "Subsystems/Port",
+      "folder": "subsystems/Port",
       "layer": "subsystem",
       "kind": "lib",
       "description": "Porting recovered source to modern compilers.",
@@ -1317,7 +1317,7 @@
     },
     {
       "binary": "Recompile.lib",
-      "folder": "Subsystems/Recompile",
+      "folder": "subsystems/Recompile",
       "layer": "subsystem",
       "kind": "lib",
       "description": "Static recompilation: the Xbox 360 recompiler and its title projects.",
@@ -1344,7 +1344,7 @@
     },
     {
       "binary": "Source.lib",
-      "folder": "Subsystems/Source",
+      "folder": "subsystems/Source",
       "layer": "subsystem",
       "kind": "lib",
       "description": "The source writers: placement, assembly listings and each platform's source tree.",
@@ -1391,7 +1391,7 @@
     },
     {
       "binary": "Symbols.lib",
-      "folder": "Subsystems/Symbols",
+      "folder": "subsystems/Symbols",
       "layer": "subsystem",
       "kind": "lib",
       "description": "Names: demangling, symbol files, library signatures and the names as data.",
@@ -1427,7 +1427,7 @@
     },
     {
       "binary": "Symbols.Naming.lib",
-      "folder": "Subsystems/Symbols.Naming",
+      "folder": "subsystems/Symbols.Naming",
       "layer": "subsystem",
       "kind": "lib",
       "description": "The naming pipeline: putting a function's names together, identification, proposals.",
@@ -1459,7 +1459,7 @@
     },
     {
       "binary": "Toolchain.lib",
-      "folder": "Subsystems/Toolchain",
+      "folder": "subsystems/Toolchain",
       "layer": "subsystem",
       "kind": "lib",
       "description": "Where each period compiler and assembler is and how it runs (OpenWatcom, Microsoft C 6, MASM), and their DOS hosting.",
@@ -1494,7 +1494,7 @@
     },
     {
       "binary": "Verify.lib",
-      "folder": "Subsystems/Verify",
+      "folder": "subsystems/Verify",
       "layer": "subsystem",
       "kind": "lib",
       "description": "Behavioural equivalence: running the original and the rebuild and comparing them, lane by lane.",
@@ -1540,7 +1540,7 @@
     },
     {
       "binary": "Verify.Coverage.lib",
-      "folder": "Subsystems/Verify.Coverage",
+      "folder": "subsystems/Verify.Coverage",
       "layer": "subsystem",
       "kind": "lib",
       "description": "What CodeBreaker made of every program it was given: the coverage ledgers.",
@@ -1566,7 +1566,7 @@
     },
     {
       "binary": "Verify.Exact.lib",
-      "folder": "Subsystems/Verify.Exact",
+      "folder": "subsystems/Verify.Exact",
       "layer": "subsystem",
       "kind": "lib",
       "description": "Byte-exact rebuilding: drafts, the DOS executive and the period tools' runs.",
@@ -1594,7 +1594,7 @@
     },
     {
       "binary": "Xbox360.lib",
-      "folder": "Subsystems/Xbox360",
+      "folder": "subsystems/Xbox360",
       "layer": "subsystem",
       "kind": "lib",
       "description": "The Xbox 360 runtime that recompiled programs link, and its system libraries (built by its own CMake files).",
@@ -1610,7 +1610,7 @@
     },
     {
       "binary": "Xna.lib",
-      "folder": "Subsystems/Xna",
+      "folder": "subsystems/Xna",
       "layer": "subsystem",
       "kind": "lib",
       "description": "XNA games: content, effects and their ports.",
@@ -1640,7 +1640,7 @@
     },
     {
       "binary": "CodeBreaker.lib",
-      "folder": "Sdk/CodeBreaker",
+      "folder": "sdk/CodeBreaker",
       "layer": "sdk",
       "kind": "lib",
       "description": "The SDK library and its header CodeBreaker.h: what every program and shell links. Starts and stops the system (loading the drivers beside the program), names statuses and walks the namespace, over Core's exports.",
@@ -1678,7 +1678,7 @@
     },
     {
       "binary": "CodeBreaker.Files.lib",
-      "folder": "Sdk/CodeBreaker.Files",
+      "folder": "sdk/CodeBreaker.Files",
       "layer": "sdk",
       "kind": "lib",
       "description": "The one way the window, the commands, the MCP server and the SDK open a person's file: through the kernel and the format drivers beside the program, a driver someone added included.",
@@ -1702,7 +1702,7 @@
     },
     {
       "binary": "CodeBreaker.Sdk.lib",
-      "folder": "Sdk/CodeBreaker.Sdk",
+      "folder": "sdk/CodeBreaker.Sdk",
       "layer": "sdk",
       "kind": "lib",
       "description": "The SDK as CodeBreaker ships it (cbsdk.dll and include/cb), to join CodeBreaker.lib.",
@@ -1732,7 +1732,7 @@
     },
     {
       "binary": "CodeBreaker.exe",
-      "folder": "Shells/CodeBreaker",
+      "folder": "shells/CodeBreaker",
       "layer": "shell",
       "kind": "exe",
       "description": "The one program: every command, the window and the servers (CodeBreaker.App.lib), and the shell's own commands over the kernel (CodeBreaker.lib).",
@@ -1753,7 +1753,7 @@
     },
     {
       "binary": "CodeBreaker.App.lib",
-      "folder": "Shells/CodeBreaker.App",
+      "folder": "shells/CodeBreaker.App",
       "layer": "shell",
       "kind": "lib",
       "description": "CodeBreaker.exe's commands, the window, the MCP and HTTP servers: the library shells/CodeBreaker makes the program of.",
@@ -1803,7 +1803,7 @@
     },
     {
       "binary": "CodeBreaker.Start.exe",
-      "folder": "Shells/CodeBreaker.Start",
+      "folder": "shells/CodeBreaker.Start",
       "layer": "shell",
       "kind": "exe",
       "description": "The starter at the top of a USB stick: finds out what computer and Windows it is on and runs the CodeBreaker built for them.",
@@ -1822,7 +1822,7 @@
     },
     {
       "binary": "RuleCheck.exe",
-      "folder": "Tools/RuleCheck",
+      "folder": "tools/RuleCheck",
       "layer": "tool",
       "kind": "tool",
       "description": "Checks the rules of RULES.md on every build and writes INDEX.md and index.json.",
@@ -1839,7 +1839,7 @@
     },
     {
       "binary": "Scripts.exe",
-      "folder": "Tools/Scripts",
+      "folder": "tools/Scripts",
       "layer": "tool",
       "kind": "tool",
       "description": "The scripts (gate, build, packaging, hooks) and the SDK's baselines, which the moved code reads by name.",

@@ -1,6 +1,6 @@
 // cb-unity: alone (test helpers named for this module)
 // Tests of the C# paths whose target is written from Java-shaped L2 (translate_file_managed.hpp): C# to Java and C# to C. Each program of the corpus
-// (tests/translate/corpus/csharp_java, and the C# corpus's Shapes and Accounts) runs as C# and as its translation, and the two must print the same; the
+// (tools/tests/translate/corpus/csharp_java, and the C# corpus's Shapes and Accounts) runs as C# and as its translation, and the two must print the same; the
 // programs the rule set cannot carry are refused with the reason named.
 #include "verify/translate/translate_file_managed.hpp"
 
@@ -38,7 +38,7 @@ tf::Result mt_run(const std::string& to, const stdfs::path& input, const std::st
     return r;
 }
 
-stdfs::path mt_corpus(const std::string& file) { return cb::testing::data_path("../tests/translate/corpus/" + file); }
+stdfs::path mt_corpus(const std::string& file) { return cb::testing::data_path("../tools/tests/translate/corpus/" + file); }
 
 void mt_agrees(const std::string& to, const std::string& file) {
     const cap::Path* path = cap::find_path("csharp", to);

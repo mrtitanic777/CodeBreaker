@@ -86,7 +86,7 @@ Other places:
 |---|---|
 | `include/cb` | The public C header of the SDK. See [the SDK](../sdk/README.md). |
 | `config/` | Tables people write: symbols, knowledge, platform descriptions, translation rules and runtimes. Read as data. |
-| `tests/` | The gate's command cases and goldens (`tests/exe_gate`), the regression cases (`tests/regress`), SDK and translator data. |
+| `tools/tests/` | The gate's command cases and goldens (`tools/tests/exe_gate`), the regression cases (`tools/tests/regress`), SDK and translator data. |
 | `tools/Scripts/src/` | Build, gate and release scripts ([what each does](../../tools/Scripts/README.md)); `Build.cmd` at the root is the build. |
 | `build/` | The build output: `codebreaker.exe`, the programs it starts, and the generated knowledge index. |
 | `toolchains/` | The compilers, assemblers and linkers a lane uses. |
@@ -341,12 +341,12 @@ everything, for milestones.
 | Layer | What |
 |---|---|
 | Unit tests | `cb_tests`: every `*_test.cpp`, in 8 shards. All 7,475 passed in the last full gate of the 3.0.0 tree (2026-11-30); the count has grown since. |
-| Command cases | `tests/exe_gate/cases.txt`: 265 cases (2026-12-08) that run `codebreaker.exe` as a user would and compare output with reviewed goldens. |
+| Command cases | `tools/tests/exe_gate/cases.txt`: 265 cases (2026-12-08) that run `codebreaker.exe` as a user would and compare output with reviewed goldens. |
 | Window and SDK | The window drawn in every state and both themes; the SDK installed, its samples built and run against their goldens. |
 | Milestone regression | `codebreaker regress all15 / setup / install / slow`: see below. |
 
 Goldens change only after their diff is reviewed. A run passes when its only failures are the ones in
-`tests/exe_gate/known_failures.txt`, each with a reason.
+`tools/tests/exe_gate/known_failures.txt`, each with a reason.
 
 The **milestone regression** is the hard proof. `regress all15` rebuilds the 15 MINI.CAB modules of Windows 95 from source and boots
 them to Setup's License page; `setup` runs the Setup chain; `install` carries Setup to the desktop; `slow`

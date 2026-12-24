@@ -82,7 +82,7 @@ CB_TEST("app.gate_changed.an_area_runs_the_cases_whose_commands_reach_it_and_the
 CB_TEST("app.gate_changed.the_foundations_and_the_unknown_run_everything", [] {
     for (const char* path : {"kernel/Runtime/src/fs.cpp", "kernel/Core.Base/src/cache.cpp", "CMakeLists.txt", "migration/Build.cmake", "tools/Scripts/src/gate.cmd", "kernel/Platform/src/File.cpp",
                              "shells/CodeBreaker.App/src/app/Windows/exe_gate_main.cpp", "shells/CodeBreaker.App/src/app/commands_catalog.inc", "shells/CodeBreaker.App/src/app/native_commands.cpp",
-                             "drivers/Formats/tests/testdata/lz32.dll", "tests/exe_gate/in/x.txt", "tests/fixtures/y", "data/mystery/z.json", "thirdparty/Bundled/bin/a.dll",
+                             "drivers/Formats/tests/testdata/lz32.dll", "tools/tests/exe_gate/in/x.txt", "tools/tests/fixtures/y", "data/mystery/z.json", "thirdparty/Bundled/bin/a.dll",
                              "native/nasm/whatever.c", "case-vars"}) {
         const Selection s = select({path});
         CB_CHECK(s.everything);
@@ -94,7 +94,7 @@ CB_TEST("app.gate_changed.data_is_its_area_s_code_a_golden_or_a_case_line_is_tha
     const Selection d = select({"config/build/kept_as_asm.txt"});
     CB_CHECK(!d.everything && d.areas == std::set<std::string>({"build"}));
     CB_CHECK(runs({"config/build/kept_as_asm.txt"}, "info-pe", "info"));   // formats -> build
-    const Selection g = select({"tests/exe_gate/golden/info-pe.txt", "case:info-ne"});
+    const Selection g = select({"tools/tests/exe_gate/golden/info-pe.txt", "case:info-ne"});
     CB_CHECK(!g.everything && g.areas.empty() && g.cases == std::set<std::string>({"info-pe", "info-ne"}));
     CB_CHECK(case_selected(g, toy(), toy_map(), "info-pe", "info", {}) && case_selected(g, toy(), toy_map(), "info-ne", "info", {}));
     CB_CHECK(!case_selected(g, toy(), toy_map(), "info-le", "info", {}));
@@ -107,15 +107,15 @@ CB_TEST("app.gate_changed.a_record_is_the_exact_difference_of_two_trees_by_conte
     fs::make_dirs(r / "subsystems" / "Xna" / "src");
     fs::make_dirs(r / "shells" / "CodeBreaker.App" / "src" / "app");
     fs::make_dirs(r / "config" / "build");
-    fs::make_dirs(r / "tests" / "exe_gate");
+    fs::make_dirs(r / "tools" / "tests" / "exe_gate");
     fs::write_text(r / "subsystems" / "Xna" / "src" / "a.cpp", "int a;\n");
     fs::write_text(r / "shells" / "CodeBreaker.App" / "src" / "app" / "window_win.cpp", "int w;\n");
     fs::write_text(r / "config" / "build" / "k.txt", "k\n");
-    fs::write_text(r / "tests" / "exe_gate" / "cases.txt", "info-pe: info x\n");   // not a file of the record: its lines are
+    fs::write_text(r / "tools" / "tests" / "exe_gate" / "cases.txt", "info-pe: info x\n");   // not a file of the record: its lines are
     const std::map<std::string, std::string> extra = {{"case:info-pe", "aa"}, {"case-vars", "vv"}};
     const Record first = scan_tree(r, nullptr, extra);
     CB_CHECK(first.files.contains("subsystems/Xna/src/a.cpp") && first.files.contains("config/build/k.txt") && first.files.contains("case:info-pe"));
-    CB_CHECK(!first.files.contains("tests/exe_gate/cases.txt"));
+    CB_CHECK(!first.files.contains("tools/tests/exe_gate/cases.txt"));
     const Record round = read_record(record_text(first));
     CB_CHECK(round.files == first.files);
     CB_CHECK(changed_paths(round, scan_tree(r, &round, extra)).empty());

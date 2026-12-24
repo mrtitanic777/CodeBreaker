@@ -18,7 +18,7 @@
 // the one the originals were linked with; Visual C++ 1.52c's own is a third larger.
 //
 // The comparison is per segment, byte for byte: LINK lays out the code exactly as the original was laid out when
-// the source is the source. tests/fixtures/lzexpand is a reconstruction of LZEXPAND.DLL made this way. Its notes
+// the source is the source. tools/tests/fixtures/lzexpand is a reconstruction of LZEXPAND.DLL made this way. Its notes
 // said eight of twelve segments came out identical; against the corpus's copies today it builds eleven segments,
 // several the original's length, none identical (the old tool gives the same) -- a measure of what is left, not
 // of the build.

@@ -3,7 +3,7 @@
 // Each program is compiled with javac (--release 8, as the corpus was), its classes decompiled with lower_l2::decompile, and the Java text of that
 // run read back through the javac front end (java/frontend, TreeDump). The two units of each class must be the same document, apart from what
 // only the text has (source positions, javac's Paren nodes) and what only the bytecode has (a node's bytecode span). The programs are the
-// translator's Java corpus (tests/translate/corpus/java) and the kits the Java -> C# capability test runs. A run without a JDK has nothing to
+// translator's Java corpus (tools/tests/translate/corpus/java) and the kits the Java -> C# capability test runs. A run without a JDK has nothing to
 // compare and passes.
 #include "java/decompiler/lower_l2.hpp"
 
@@ -199,7 +199,7 @@ std::vector<stdfs::path> ll_java_files(const stdfs::path& dir) { return cb::java
 CB_TEST("java.decompiler.lower_l2.the_corpus_lowers_as_javac_lowers_its_text", [] {
     const std::optional<LlJdk> jdk = ll_jdk();
     if (!jdk) throw cb::testing::Skipped("needs a JDK");
-    const stdfs::path corpus = cb::testing::data_path("../tests/translate/corpus/java");
+    const stdfs::path corpus = cb::testing::data_path("../tools/tests/translate/corpus/java");
     for (const char* name : {"calc", "fixtures"}) CB_CHECK_EQ(ll_compare(*jdk, name, ll_java_files(corpus / name)), std::size_t{0});
     (void)ll_compare(*jdk, "modern", ll_java_files(corpus / "modern"));
 });

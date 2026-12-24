@@ -594,7 +594,7 @@ cli::Command command(const config::Config& config) {
                     cli::Option{"--c", "", "setup, install: build these of Setup's programs from C, gated, as well as SETUP.EXE, W95INF16.DLL and SUEXPAND.DLL", cli::Arg::Value, "NAME,..."},
                     cli::Option{"--tag", "", "the name the boots' screenshots are filed under (default regress)", cli::Arg::Value, "TAG"},
                     cli::Option{"--reuse", "", "a pass without booting when every input is byte-identical to a run that passed (also the setting regress_reuse)"},
-                    cli::Option{"--cases", "", "slow: the cases file (default tests/regress/slow.json)", cli::Arg::Value, "FILE"},
+                    cli::Option{"--cases", "", "slow: the cases file (default tools/tests/regress/slow.json)", cli::Arg::Value, "FILE"},
                     cli::Option{"--exe", "", "slow: the codebreaker program the cases run (default: this one)", cli::Arg::Value, "FILE"}},
                    {},
                    {},
@@ -621,7 +621,7 @@ cli::Command command(const config::Config& config) {
             for (const std::string_view part : text::split_trim(list, ',')) o.from_c.push_back(text::upper(part));
         if (const auto v = args.value("tag")) o.tag = *v;
         o.reuse = args.flag("reuse") || config.truthy("regress_reuse");
-        o.cases = args.value("cases") ? fs::from_text(*args.value("cases")) : config.checkout_root() / "tests" / "regress" / "slow.json";
+        o.cases = args.value("cases") ? fs::from_text(*args.value("cases")) : config.checkout_root() / "tools" / "tests" / "regress" / "slow.json";
         if (const auto v = args.value("exe")) o.exe = fs::from_text(*v);
         else {                                                                       // this program
             if (const stdfs::path self = fs::executable_path(); !self.empty()) o.exe = self;

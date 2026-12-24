@@ -11,7 +11,7 @@
 config/translate/judge_c_java/** text eol=lf
 
 # What a release's source archive leaves out: the tests and their data, and the scripts' first Windows 95 experiment.
-/tests/** export-ignore
+/tools/tests/** export-ignore
 /drivers/**/tests/** export-ignore
 /kernel/**/tests/** export-ignore
 /sdk/**/tests/** export-ignore

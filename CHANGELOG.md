@@ -34,7 +34,7 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   results go into `CodeBreaker` in the user's own folder.
 - **CodeBreaker is rebuilt as layers**: a platform layer, a kernel, drivers, subsystems, an SDK and shells ([the design](docs/DESIGN.md)). The code
   moved; what the commands do did not change. The rebuild was made in a repository of its own, CodeBreakerV2, whose history is joined with this one's.
-  `src/<folder>` in the entries below is now a component (`docs/MIGRATION.md`).
+  `src/<folder>` in the entries below is now a component (`docs/MIGRATION.md`). The end-to-end tests are in `tools/tests`.
 - **One program** (2026-12-22): `CodeBreaker.exe` has every command, the window and the servers, and the commands over the kernel, which
   were a second program: `open`, `list`, `processors`, `drivers`, `namespace`, `version`, `extract FILE --file PATH OUT` and
   `inspect FILE --instructions`. They go through five format drivers: Windows, Xbox, consoles, media and archives.

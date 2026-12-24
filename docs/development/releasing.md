@@ -13,12 +13,12 @@ what existing commands do or write.
 
 1. In `CHANGELOG.md`, rename **Unreleased** to the new version and date. Add a new, empty **Unreleased** section above it.
 2. Change the four version values in `shells/CodeBreaker.App/src/app/codebreaker.rc`, and what `version` prints: `ShowVersion` in
-   `shells/CodeBreaker/src/Shell.cpp` and `tests/exe_gate/golden/version.txt`.
+   `shells/CodeBreaker/src/Shell.cpp` and `tools/tests/exe_gate/golden/version.txt`.
 3. Change the MCP server's version, its tests and its saved results:
    - `shells/CodeBreaker.App/src/ui/mcp_symbols.cpp`
    - `shells/CodeBreaker.App/tests/ui/mcp_server_test.cpp` and `shells/CodeBreaker.App/tests/ui/mcp_services_test.cpp`
    - `shells/CodeBreaker.App/tests/ui/testdata/mcp_python.golden.json`
-   - `tests/exe_gate/golden/mcp-session.txt`
+   - `tools/tests/exe_gate/golden/mcp-session.txt`
 4. Check the README's version, download size, screenshots and limits.
 5. If the SDK's version (`include/cb/version.h`) changed, add a `# <SDK version>` section to `tools/Scripts/src/sdk/abi_baseline.txt` listing every
    function the headers now export that the file does not list yet. The `sdk.abi` test then fails if a later change removes one.
@@ -33,7 +33,7 @@ tools\Scripts\src\gate.cmd --full
 ```
 
 This builds CodeBreaker and runs every unit test, command case, SDK sample and screenshot check. Read the result at the end of the log, and
-compare any failures with `tests/exe_gate/known_failures.txt`. **Push only after you've read the passing result.** Then wait
+compare any failures with `tools/tests/exe_gate/known_failures.txt`. **Push only after you've read the passing result.** Then wait
 for all of GitHub's builds (MSVC, Clang, GCC and Linux) to finish.
 
 If the Windows 95 build has changed since it last passed, also start Windows 95 from the rebuilt modules. That build uses the code in

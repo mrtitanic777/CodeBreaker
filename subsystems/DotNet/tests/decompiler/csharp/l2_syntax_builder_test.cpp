@@ -1,7 +1,7 @@
 // Tests of the C# back end's plain lowering (dotnet/decompiler/csharp/l2_syntax_builder): L2 units with no IL facts written as C# through
 // ILSpy's syntax tree and output visitor.
 //
-// The corpus programs are the C# front end's lowering of tests/translate/corpus/csharp (translate/testdata/csharp_NAME.l2.json, the inputs
+// The corpus programs are the C# front end's lowering of tools/tests/translate/corpus/csharp (translate/testdata/csharp_NAME.l2.json, the inputs
 // the old writer's goldens were made from; the old writer, translate/backends/csharp, is retired). The expected C# (dotnet/testdata/l2_csharp/NAME.cs.txt) was reviewed against the old writer's
 // golden: the same program, in the output visitor's layout. Each was also compiled with Roslyn and run against its original, with the same
 // output (work/stage15/judge_cs.sh).

@@ -484,7 +484,10 @@
   ],
   "data_folders": [
     "config",
-    "tests",
+    {
+      "from": "tests",
+      "to": "tools/tests"
+    },
     "samples",
     {
       "from": "include",

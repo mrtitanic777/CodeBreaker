@@ -61,7 +61,7 @@ CB_TEST("translate.structfmt.repeat_counts", [] {
 // DIVERGES from the Python: it accepted "<4" and "<H3" (a count with no code: its leftover check removed digits, so the
 // count was simply dropped) and "<4 H" (white space between a count and its code, which CPython's struct refuses; read as four
 // H). All three are refused now, as is a repeat count past 2**20 or a struct past 2**31-1 bytes (the Python built the list
-// however long). The Python is fixed the same way (tests/translate/test_pytypes.py).
+// however long). The Python is fixed the same way (tools/tests/translate/test_pytypes.py).
 CB_TEST("translate.structfmt.refused", [] {
     CB_CHECK(!sf::parse("<P"));               // a code outside the list
     CB_CHECK(!sf::parse("<H,H"));             // a character that is not a format character

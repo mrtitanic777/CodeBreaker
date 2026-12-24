@@ -507,7 +507,7 @@ namespace cap = cb::translate::capability;
 // A fixture whose input is a source file of the repository's translator corpus, and whose output folder is under work.
 struct CvTranslateFixture : CvFixture {
     CvTranslateFixture(const std::string& corpus_file) {
-        input = testing::data_path("../tests/translate/corpus/" + corpus_file);
+        input = testing::data_path("../tools/tests/translate/corpus/" + corpus_file);
     }
 };
 

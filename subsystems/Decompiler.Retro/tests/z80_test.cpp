@@ -373,7 +373,7 @@ CB_TEST("decompile.z80.operand_helpers", [] {
     CB_CHECK(!z::balanced("(a") && !z::balanced("a)") && !z::balanced(")("));
 });
 
-// The real program tests/data/sms/demo.asm (a Master System program written by hand for the SMS lane): assembled with
+// The real program tools/tests/data/sms/demo.asm (a Master System program written by hand for the SMS lane): assembled with
 // labels from a two-pass pass of the same assembler, and read back by the disassembler.
 CB_TEST("decompile.z80.sms_demo_program", [] {
     const string source = cb::fs::read_text(cb::testing::data_path("decompile/testdata/z80_demo.asm"));

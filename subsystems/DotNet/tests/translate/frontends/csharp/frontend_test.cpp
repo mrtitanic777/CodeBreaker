@@ -1,4 +1,4 @@
-// Tests of the C# front end's tool runner and of the C# kit's pairs, on the repo's C# corpus (tests/translate/corpus/csharp: the
+// Tests of the C# front end's tool runner and of the C# kit's pairs, on the repo's C# corpus (tools/tests/translate/corpus/csharp: the
 // programs the kit was written against) and on programs written here.
 //
 // CsTreeDump is a C# program, so the tree it dumps for a corpus file is
@@ -36,7 +36,7 @@ stdfs::path csf_state_folder() {
 }
 
 stdfs::path csf_corpus(const std::string& name = "") {
-    return cb::testing::data_path("../tests/translate/corpus/csharp") / (name.empty() ? "" : name + ".cs");
+    return cb::testing::data_path("../tools/tests/translate/corpus/csharp") / (name.empty() ? "" : name + ".cs");
 }
 
 stdfs::path csf_tool_source() { return cb::testing::data_path("../config/translate/frontends/csharp/CsTreeDump.cs"); }
@@ -214,7 +214,7 @@ CB_TEST("translate.csharp.pairs.every_corpus_program_round_trips_to_equivalent",
 CB_TEST("translate.csharp.pairs.language_features_round_trip_to_equivalent", [] {
     const dn::Sdk* sdk = csf_installed();
     const cs::Frontend frontend = csf_frontend_of(*sdk);
-    const stdfs::path dir = cb::testing::data_path("../tests/translate/corpus/csharp_features");
+    const stdfs::path dir = cb::testing::data_path("../tools/tests/translate/corpus/csharp_features");
     std::size_t programs = 0;
     for (const auto& entry : stdfs::directory_iterator(dir)) {
         if (entry.path().extension() != ".cs") continue;
@@ -272,7 +272,7 @@ CB_TEST("translate.csharp.pairs.java_programs_round_trip_to_equivalent", [] {
     for (const Case& c : {Case{"calc", "CalcMain", "17 lines"}, Case{"fixtures", "sample.FixtureMain", "15 lines"}, Case{"modern", "Library", "20 lines"}}) {
         CsfWork work(std::string("java-") + c.folder);
         cb::Arena arena;
-        const dn::pairs::Verdict v = dn::pairs::Pairs{*sdk, frontend, arena}.java_to_csharp(cb::testing::data_path(std::string("../tests/translate/corpus/java/") + c.folder), c.main,
+        const dn::pairs::Verdict v = dn::pairs::Pairs{*sdk, frontend, arena}.java_to_csharp(cb::testing::data_path(std::string("../tools/tests/translate/corpus/java/") + c.folder), c.main,
                                                                                             work.path, side);
         if (v.verdict != dn::judge::Verdict::Equivalent) std::fprintf(stderr, "%s: %s\n", c.folder, v.detail.c_str());
         CB_CHECK(v.verdict == dn::judge::Verdict::Equivalent);
@@ -305,7 +305,7 @@ CB_TEST("translate.csharp.pairs.decompiled_java_programs_round_trip_to_equivalen
     for (const Case& c : {Case{"calc", "CalcMain", "17 lines"}, Case{"fixtures", "sample.FixtureMain", "15 lines"}, Case{"modern", "Library", nullptr}}) {
         CsfWork work(std::string("jvm-") + c.folder);
         cb::Arena arena;
-        const dn::pairs::Verdict v = dn::pairs::Pairs{*sdk, frontend, arena}.jvm_to_csharp(cb::testing::data_path(std::string("../tests/translate/corpus/java/") + c.folder), c.main,
+        const dn::pairs::Verdict v = dn::pairs::Pairs{*sdk, frontend, arena}.jvm_to_csharp(cb::testing::data_path(std::string("../tools/tests/translate/corpus/java/") + c.folder), c.main,
                                                                                            work.path, side);
         if (v.verdict != dn::judge::Verdict::Equivalent) std::fprintf(stderr, "%s: %s\n", c.folder, v.detail.substr(0, 400).c_str());
         if (c.lines == nullptr) continue;

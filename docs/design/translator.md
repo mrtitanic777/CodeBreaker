@@ -201,13 +201,13 @@ builds with the target's own toolchain, runs both and compares standard output a
 
 | Judge | Pair | Notes |
 |---|---|---|
-| `judge-cs-cpp [--cxx gcc\|clang\|msvc\|PATH] [--keep] [--l2] [--work DIR] [FILE.cs\|DIR ...]` | C# to C++17 | Default corpus `tests/translate/corpus/csharp` |
-| `judge-py-cpp [FILE.py ...]` | Python to C++17 | Compares the JSON answer of each zero-argument `run_*` function with CPython's; default corpus `tests/translate/corpus/python` |
+| `judge-cs-cpp [--cxx gcc\|clang\|msvc\|PATH] [--keep] [--l2] [--work DIR] [FILE.cs\|DIR ...]` | C# to C++17 | Default corpus `tools/tests/translate/corpus/csharp` |
+| `judge-py-cpp [FILE.py ...]` | Python to C++17 | Compares the JSON answer of each zero-argument `run_*` function with CPython's; default corpus `tools/tests/translate/corpus/python` |
 | `judge-c-java roundtrip` | Java to C++03 to Java | The Java lane's fixture classes through C++ and back; judged on the JVM |
 | `translate conform` | Every back end | See [Languages](languages.md#part-2-the-conformance-suite) |
 | `convert FILE --to LANG` | One source file | The same steps on one file (`translate_file`); a translation that does not agree is not kept |
 
-The Java corpus (Minecraft Alpha and Beta, and the modern-Java programs under `tests/translate/fixtures/java_modern`) is judged class
+The Java corpus (Minecraft Alpha and Beta, and the modern-Java programs under `tools/tests/translate/fixtures/java_modern`) is judged class
 by class beside the JVM by the Java judge (`subsystems/Language.Java/include/translate/javajudge.hpp`).
 
 Round trips are judged too: A to B to A must still match A. A result is one of `agrees` (equivalent), `refused`, `wrong` (divergent),
@@ -363,7 +363,7 @@ what and where.
 
 ### Results
 
-- **2026-11-15:** all 23 programs of `tests/translate/corpus/csharp` (10), `csharp_cpp` (2) and `csharp_features` (11) lowered, wrote,
+- **2026-11-15:** all 23 programs of `tools/tests/translate/corpus/csharp` (10), `csharp_cpp` (2) and `csharp_features` (11) lowered, wrote,
   compiled and agreed with .NET 9 under g++ 15, clang 22 and MSVC 14.51. The 11 feature programs also round-tripped through the C#
   back end.
 - **A bug fixed:** a parenthesised `(a || b) && c` was once written `a || b && c`.

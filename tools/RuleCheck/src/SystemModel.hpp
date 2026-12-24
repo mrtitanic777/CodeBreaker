@@ -67,6 +67,9 @@ struct SystemModel {
 
 // The groups, and the layers each one may hold.
 const std::vector<std::string>& GroupNames();
+// The end-to-end tests' data: the one folder of tools/ that is not a component.
+inline constexpr const char* ToolTestsFolder = "tools/tests";
+
 bool GroupAllowsLayer(const std::string& group, const std::string& layer);
 
 // The rank of a layer, lowest first (platform 0 ... shell 4); -1 for a tool or an unknown layer.

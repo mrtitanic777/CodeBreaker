@@ -8,7 +8,7 @@
 //   --exe-root the checkout the program belongs to, when --exe is a wrapper (its paths are printed as <root>)
 //   --exe      the program (default: <repo>/build/msvc/Migrated/bin/Release/codebreaker.exe)
 //   --repo     where inputs and cases live (default: the folder holding src/CMakeLists.txt, found from the current directory)
-//   --cases    default <repo>/tests/exe_gate/cases.txt        --golden  default <repo>/tests/exe_gate/golden
+//   --cases    default <repo>/tools/tests/exe_gate/cases.txt        --golden  default <repo>/tools/tests/exe_gate/golden
 //   --corpus   the corpus files (default: the CB_CORPUS environment variable, else the "corpus" of the work folder that
 //              <repo>/settings.json names: its codebreaker.json, relative to it);
 //              cases that need it are skipped, and counted as skipped, when it is not there
@@ -19,7 +19,7 @@
 //              the record (--record FILE, default <repo>/work/gate-last.txt) -- gate_changed.hpp has the rules. Nothing recorded: everything runs.
 //   --no-record  do not write the record after a passing run (a run on an exe not built from this tree)
 //   A passing whole run (no --filter or --update, with --unit) writes the record: the tree it started on. A run passes when its only failures are
-//   the known ones (<repo>/tests/exe_gate/known_failures.txt: case names, and "test NAME" for unit tests); a known case that passes is reported.
+//   the known ones (<repo>/tools/tests/exe_gate/known_failures.txt: case names, and "test NAME" for unit tests); a known case that passes is reported.
 //   --update   record the goldens of the selected cases from the program's current behaviour (review the diff!)
 //   --unit     also run the module tests (cb_tests) as N shards (default 8) in the same pool, so the whole gate is one run
 //   --keep     leave each case's scratch folder (work/exe_gate/run-PID) for inspection
@@ -125,7 +125,7 @@ struct Case {
     bool needs_translator_cs = false;   // the translator can write C++17 from C# on this machine (the .NET SDK and a C++ compiler)
     bool needs_translator_py = false;   // ... from Python (python, a C++ compiler and the L2 library)
     std::string line;                   // the case's line as written (--changed notices a case whose line changed)
-    std::vector<std::string> areas;     // @areas=a,b: areas of src the case depends on besides its command's (tests/exe_gate/areas.txt)
+    std::vector<std::string> areas;     // @areas=a,b: areas of src the case depends on besides its command's (tools/tests/exe_gate/areas.txt)
     int timeout_s = 120;
     std::string stdin_file;
     std::vector<std::string> masks;
@@ -141,7 +141,7 @@ struct Env {
     stdfs::path exe, repo, cases, golden, corpus, games, scratch;
     stdfs::path exe_root;   // the checkout the exe lives in (its settings, its corpus)
     bool have_corpus = false, have_games = false, have_toolchains = false, have_translator_cs = false, have_translator_py = false;
-    std::vector<std::string> kept_outside;   // tests/kept_outside.txt: files of other companies' that this machine does not have
+    std::vector<std::string> kept_outside;   // tools/tests/kept_outside.txt: files of other companies' that this machine does not have
     int jobs = 4;
     bool update = false, keep = false, times = false;
 };
@@ -490,7 +490,7 @@ std::string head_commit(const stdfs::path& repo) {
     return {};
 }
 
-// The known failures (tests/exe_gate/known_failures.txt): a case's name, or "test NAME" for a unit test, one a line, then `# the reason it fails`;
+// The known failures (tools/tests/exe_gate/known_failures.txt): a case's name, or "test NAME" for a unit test, one a line, then `# the reason it fails`;
 // a line starting with '#' is a comment. An entry without a reason is refused: a failure nobody can explain is not known.
 std::set<std::string> read_known(const stdfs::path& file) {
     std::set<std::string> out;
@@ -582,8 +582,8 @@ int main(int argc, char** argv) {
         if (env.repo.empty()) return usage("no repository found (run from inside it, or pass --repo)");
         env.repo = stdfs::absolute(env.repo).lexically_normal();
         if (!env.repo.has_filename()) env.repo = env.repo.parent_path();
-        env.cases = cases ? *cases : env.repo / "tests" / "exe_gate" / "cases.txt";
-        env.golden = golden ? *golden : env.repo / "tests" / "exe_gate" / "golden";
+        env.cases = cases ? *cases : env.repo / "tools" / "tests" / "exe_gate" / "cases.txt";
+        env.golden = golden ? *golden : env.repo / "tools" / "tests" / "exe_gate" / "golden";
         env.scratch = env.repo / "work" / "exe_gate" / ("run-" + std::to_string(fs::process_id()));   // one gate at a time per process
         if (exe) env.exe = *exe;
         else {
@@ -602,8 +602,8 @@ int main(int argc, char** argv) {
         env.have_corpus = stdfs::exists(env.corpus);
         env.games = env_var("CB_GAMES").empty() ? configured_games(env.repo) : stdfs::path(env_var("CB_GAMES"));
         env.have_games = stdfs::exists(env.games);
-        {   // the files kept outside the repository (tests/kept_outside.txt) that this machine does not have: a case naming one is skipped
-            std::ifstream in(env.repo / "tests" / "kept_outside.txt", std::ios::binary);
+        {   // the files kept outside the repository (tools/tests/kept_outside.txt) that this machine does not have: a case naming one is skipped
+            std::ifstream in(env.repo / "tools" / "tests" / "kept_outside.txt", std::ios::binary);
             for (std::string line; std::getline(in, line);) {
                 if (line.empty() || line[0] == '#') continue;
                 const std::string path = line.substr(0, line.find('\t'));
@@ -629,7 +629,7 @@ int main(int argc, char** argv) {
         // start, so the edit counts as changed next time. See gate_changed.hpp.
         namespace gc = cb::app::gate_changed;
         const stdfs::path record_file = record_file_arg ? *record_file_arg : env.repo / "work" / "gate-last.txt";
-        const std::set<std::string> known = read_known(env.repo / "tests" / "exe_gate" / "known_failures.txt");
+        const std::set<std::string> known = read_known(env.repo / "tools" / "tests" / "exe_gate" / "known_failures.txt");
         const bool whole_run = !env.update && filter.empty() && !list_only;
         std::optional<gc::Record> tree;
         std::vector<std::string> unit_areas_to_run;   // empty with units_all false: none
@@ -656,7 +656,7 @@ int main(int argc, char** argv) {
                 }
                 const gc::Graph graph = gc::read_graph(env.repo);
                 gc::CommandAreas map;
-                if (const stdfs::path af = env.repo / "tests" / "exe_gate" / "areas.txt"; stdfs::exists(af)) map = gc::parse_areas(fs::read_text(af));
+                if (const stdfs::path af = env.repo / "tools" / "tests" / "exe_gate" / "areas.txt"; stdfs::exists(af)) map = gc::parse_areas(fs::read_text(af));
                 std::vector<const Case*> keep;
                 for (const Case* c : picked)
                     if (gc::case_selected(sel, graph, map, c->name, c->argv.empty() ? std::string() : c->argv[0], c->areas)) keep.push_back(c);
@@ -791,7 +791,7 @@ int main(int argc, char** argv) {
                 }
             if (!missing.empty()) {
                 res.verdict = Verdict::Skip;
-                res.detail = "needs " + missing + ", a file of Microsoft's that the repository does not hold (tests/kept_outside.txt)";
+                res.detail = "needs " + missing + ", a file of Microsoft's that the repository does not hold (tools/tests/kept_outside.txt)";
             } else if (!missing_game.empty()) {
                 res.verdict = Verdict::Skip;
                 res.detail = "needs " + missing_game + " (the games folder does not hold it)";
@@ -891,9 +891,9 @@ int main(int argc, char** argv) {
         }
         if (!env.keep) fs::remove_tree(env.scratch);
         if (env.update) std::printf("\n%zu goldens recorded (%.1f s)\n", rec, total);
-        else std::printf("%zu passed, %zu failed, %zu known failures (tests/exe_gate/known_failures.txt), %zu skipped of %zu cases (%.1f s)\n", pass, fail,
+        else std::printf("%zu passed, %zu failed, %zu known failures (tools/tests/exe_gate/known_failures.txt), %zu skipped of %zu cases (%.1f s)\n", pass, fail,
                          known_failed, skip, picked.size(), total);
-        for (const std::string& name : now_passing) std::printf("now passes: %s (take it off tests/exe_gate/known_failures.txt)\n", name.c_str());
+        for (const std::string& name : now_passing) std::printf("now passes: %s (take it off tools/tests/exe_gate/known_failures.txt)\n", name.c_str());
         if (!env.update) {   // what this run learned of how long things take, for the next run's ordering and shards
             try {
                 auto merge = [&](const stdfs::path& file, const std::vector<std::pair<double, std::string>>& now) {

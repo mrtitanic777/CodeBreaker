@@ -1,15 +1,15 @@
 # The command cases of cb_exe_gate (shells/CodeBreaker.App/src/app/Windows/exe_gate_main.cpp, run by tools\Scripts\src\gate.cmd): codebreaker.exe is run on each line and
-# its exit code, stdout and the files it leaves in {out} are compared with tests/exe_gate/golden/<name>.txt. Every command of the
+# its exit code, stdout and the files it leaves in {out} are compared with tools/tests/exe_gate/golden/<name>.txt. Every command of the
 # table in shells/CodeBreaker.App/src/app/commands_catalog.inc has two to four cases here (usage, a real run, an error); `app` and `boot-floppy` are the exceptions:
 # `app` is the window (its smoke is the screenshot step of tools\Scripts\src\gate.cmd, not a command line), and `boot-floppy` rebuilds the whole Setup floppy
 # (80 s). Goldens were recorded from the exe that ran the translated Python for the commands not yet native (2026-11-13), then each
 # command's output was read: where a native command differs from the Python only in wording, the golden is re-recorded after review
 # (`tools\Scripts\src\gate.cmd --update --filter NAME`), and that diff is what a reviewer reads.
 #
-# Inputs are small real files kept in the repository (*/*/tests/testdata, tests/fixtures, tests/exe_gate/in) and, for what only
+# Inputs are small real files kept in the repository (*/*/tests/testdata, tools/tests/fixtures, tools/tests/exe_gate/in) and, for what only
 # exists on the owner's machine, the Win95 corpus (@needs=corpus) and the Xbox 360 games folder (@needs=games: skipped when absent).
 fmt = {repo}/drivers/Formats/tests/testdata
-td = {repo}/tests/exe_gate/in
+td = {repo}/tools/tests/exe_gate/in
 
 # --- what a file is: info, names, identify, decompile, analyze -------------------------------------------------------------------
 info-pe: info {fmt}/lz32.dll
@@ -157,7 +157,7 @@ vxd-masm: vxd masm {fmt}/splitter.vxd
 vxd-usage: vxd
 ne-asm-idiom: ne-asm idiom lzexpand.dll 1 0 whole @needs=corpus @needs=toolchains
 ne-asm-usage: ne-asm
-build16-lzexpand: build16 {repo}/tests/fixtures/lzexpand @timeout=300 @mask="build16[-_][\w-]+" @needs=toolchains
+build16-lzexpand: build16 {repo}/tools/tests/fixtures/lzexpand @timeout=300 @mask="build16[-_][\w-]+" @needs=toolchains
 build16-usage: build16
 flat-thunk-classify: flat-thunk {fmt}/lz32.dll
 flat-thunk-recover: flat-thunk {fmt}/lz32.dll --recover {out}
@@ -186,7 +186,7 @@ compile-missing: compile {work}/no_such_file.c @mask="(?m)^Version .*$"
 link-usage: link
 link-com: link format dos com option quiet,nodefaultlibs file {td}/choice_src/choice.obj name {out}/choice.com @needs=toolchains
 link-missing: link option quiet file {work}/no_such_file.obj name {out}/x.exe @mask="(?m)^Open Watcom Linker Version .*$"
-source-score-self: source-score {repo}/tests/fixtures/lzexpand {repo}/tests/fixtures/lzexpand
+source-score-self: source-score {repo}/tools/tests/fixtures/lzexpand {repo}/tools/tests/fixtures/lzexpand
 source-score-usage: source-score
 source-score-missing: source-score {work}/no_such_folder {work}/no_such_folder_either @stderr
 
@@ -201,7 +201,7 @@ check-bytes: check {fmt}/lz32.dll --bytes
 check-usage: check
 check-missing: check {work}/no_such_file.dll
 compare-same: compare {fmt}/lz32.dll {fmt}/lz32.dll @mask="\(\d+\.\d+s\)"
-compare-source-score: compare {repo}/tests/fixtures/lzexpand {repo}/tests/fixtures/lzexpand --source-score
+compare-source-score: compare {repo}/tools/tests/fixtures/lzexpand {repo}/tools/tests/fixtures/lzexpand --source-score
 compare-usage: compare
 compare-missing: compare {fmt}/lz32.dll {work}/no_such_file.dll @stderr
 match-pe: match {fmt}/lz32.dll
@@ -259,9 +259,9 @@ judge-c-java-help: judge-c-java roundtrip --help
 judge-c-java-missing: judge-c-java roundtrip --main sample.RoundTrip {work}/no_such_file.java
 judge-cs-cpp-help: judge-cs-cpp --help
 judge-cs-cpp-missing: judge-cs-cpp {work}/no_such_program.cs @needs=translator-cs @stderr
-judge-cs-cpp-sieve: judge-cs-cpp {repo}/tests/translate/corpus/csharp/Sieve.cs @needs=translator-cs @timeout=300
+judge-cs-cpp-sieve: judge-cs-cpp {repo}/tools/tests/translate/corpus/csharp/Sieve.cs @needs=translator-cs @timeout=300
 judge-py-cpp-help: judge-py-cpp --help
-judge-py-cpp-generators: judge-py-cpp {repo}/tests/translate/corpus/python/Generators.py @needs=translator-py @timeout=300
+judge-py-cpp-generators: judge-py-cpp {repo}/tools/tests/translate/corpus/python/Generators.py @needs=translator-py @timeout=300
 judge-py-cpp-missing: judge-py-cpp {work}/no_such_file.py
 
 # --- the command line itself --------------------------------------------------------------------------------------------------
@@ -275,12 +275,12 @@ convert-unsupported: convert {td}/pixel.png
 convert-unknown: convert {td}/noise.dat
 convert-missing: convert {work}/no_such_file.dll
 convert-usage: convert
-convert-to-cpp17: convert {repo}/tests/translate/corpus/csharp/Sieve.cs --to cpp17 --out {out}/sieve @needs=translator-cs @timeout=300 @sizeonly=.cpp,.hpp,.txt
-convert-python-to-cpp17: convert {repo}/tests/translate/corpus/python/Generators.py --to cpp17 --out {out}/generators @needs=translator-py @timeout=300 @sizeonly=.cpp,.hpp,.txt
-convert-to-unsupported: convert {repo}/tests/translate/corpus/csharp/Sieve.cs --to python @needs=translator-cs
-convert-to-unknown: convert {repo}/tests/translate/corpus/csharp/Sieve.cs --to cobol @needs=translator-cs
-convert-source-as-original: convert {repo}/tests/translate/corpus/csharp/Sieve.cs @needs=translator-cs
-convert-languages: convert {repo}/tests/translate/corpus/csharp/Sieve.cs --languages @needs=translator-cs
+convert-to-cpp17: convert {repo}/tools/tests/translate/corpus/csharp/Sieve.cs --to cpp17 --out {out}/sieve @needs=translator-cs @timeout=300 @sizeonly=.cpp,.hpp,.txt
+convert-python-to-cpp17: convert {repo}/tools/tests/translate/corpus/python/Generators.py --to cpp17 --out {out}/generators @needs=translator-py @timeout=300 @sizeonly=.cpp,.hpp,.txt
+convert-to-unsupported: convert {repo}/tools/tests/translate/corpus/csharp/Sieve.cs --to python @needs=translator-cs
+convert-to-unknown: convert {repo}/tools/tests/translate/corpus/csharp/Sieve.cs --to cobol @needs=translator-cs
+convert-source-as-original: convert {repo}/tools/tests/translate/corpus/csharp/Sieve.cs @needs=translator-cs
+convert-languages: convert {repo}/tools/tests/translate/corpus/csharp/Sieve.cs --languages @needs=translator-cs
 convert-program-to-java: convert {fmt}/lz32.dll --to java
 
 # --- the commands of the Xbox 360 module image, the SDK import and the Windows 1.x boot image: their usage and what they refuse ----------------------

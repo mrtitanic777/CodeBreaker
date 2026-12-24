@@ -8,7 +8,7 @@ rem     gate.cmd                 build (build\msvc, incremental), then in ONE pa
 rem                              passing gate (cb_exe_gate --changed: shells\CodeBreaker.App\include\app\gate_changed.hpp): the cb_tests
 rem                              areas and the command cases that depend on the changed files; then the screenshots and the samples
 rem     gate.cmd --full          everything: cb_tests in shards and every command case (a milestone, or when in doubt)
-rem   A run passes when its only failures are tests\exe_gate\known_failures.txt; a passing run is the next one's base.
+rem   A run passes when its only failures are tools\tests\exe_gate\known_failures.txt; a passing run is the next one's base.
 rem     gate.cmd --no-build      skip the build (the programs are current)
 rem     gate.cmd --exe PATH      test this codebreaker.exe (default CB_EXE, else the one built here, build\msvc\Migrated\bin\Release)
 rem     gate.cmd --no-unit       only the command cases, the screenshots and the samples

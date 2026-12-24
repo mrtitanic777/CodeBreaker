@@ -880,7 +880,7 @@ foreach(name CB_REPO CB_ROOT CB_PREBUILT_LIBS CB_PROGRAM_MANIFEST)   # (what its
   set(${name} "${${name}}" PARENT_SCOPE)
 endforeach()
 
-# exe_gate: runs the real codebreaker.exe on the command cases of tests/exe_gate and compares goldens (tools\gate.cmd).
+# exe_gate: runs the real codebreaker.exe on the command cases of tools/tests/exe_gate and compares goldens (tools\gate.cmd).
 add_executable(cb_exe_gate EXCLUDE_FROM_ALL ${CB_REPO}/shells/CodeBreaker.App/src/app/Windows/exe_gate_main.cpp ${CB_REPO}/shells/CodeBreaker.App/src/app/gate_changed.cpp)
 cb_apply_flags(cb_exe_gate)
 target_link_libraries(cb_exe_gate PRIVATE cb_core)

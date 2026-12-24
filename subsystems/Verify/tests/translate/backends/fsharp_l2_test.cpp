@@ -26,7 +26,7 @@ namespace fir = cb::translate::ir;
 std::string fl_compare(const std::string& file) {
     const auto sdk = cb::translate::dotnet::Sdk::find();
     if (!sdk || !fl::available(*sdk)) return "";   // (no .NET SDK with F#)
-    const stdfs::path input = cb::testing::data_path("../tests/translate/corpus/" + file);
+    const stdfs::path input = cb::testing::data_path("../tools/tests/translate/corpus/" + file);
     const stdfs::path work = cb::testing::data_path("../work/translate-file-tests/fsharp-" + input.stem().string());
     std::error_code ec;
     stdfs::remove_all(work, ec);

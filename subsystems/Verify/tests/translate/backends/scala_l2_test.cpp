@@ -91,7 +91,7 @@ std::string st_build_compare(const std::string& name, const char* source) {
     } catch (const sl::Decline& d) {
         return std::string("declined: ") + d.what();
     }
-    const stdfs::path input = cb::testing::data_path(std::string("../tests/translate/corpus/") + source);
+    const stdfs::path input = cb::testing::data_path(std::string("../tools/tests/translate/corpus/") + source);
     const stdfs::path work = cb::testing::data_path("../work/translate-file-tests/scala-run-" + name);
     std::error_code ec;
     stdfs::remove_all(work, ec);

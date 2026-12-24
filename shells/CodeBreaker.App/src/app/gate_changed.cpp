@@ -27,7 +27,7 @@ bool starts(std::string_view s, std::string_view p) { return s.substr(0, p.size(
 std::string node_of(const std::string& area) { return area.substr(0, area.find(':')); }
 
 // The folders of the checkout that the gate depends on (what is built, what it reads, and what builds and runs it).
-constexpr const char* kFolders[] = {"kernel", "drivers", "subsystems", "sdk", "shells", "thirdparty", "migration", "cmake", "tools", "config", "tests", "samples"};
+constexpr const char* kFolders[] = {"kernel", "drivers", "subsystems", "sdk", "shells", "thirdparty", "migration", "cmake", "tools", "config", "samples"};
 constexpr const char* kComponentFolders[] = {"kernel", "drivers", "subsystems", "sdk", "shells"};
 
 // A component's file by its area: "subsystems/Decompiler/src/x86.cpp" -> "src/decompile/x86.cpp", the names the rules below are written in.
@@ -40,7 +40,7 @@ std::string by_area(const std::string& path) {
 // Folders that are build output or somebody else's code, never part of what the gate depends on.
 // ("build" is output next to other people's code, but a folder of ours in the components (the build area), config and tests.)
 bool skipped_folder(const std::string& name, const std::string& rel) {
-    if (name == "build") return starts(rel, "thirdparty/") || starts(rel, "tools/") || starts(rel, "samples/");
+    if (name == "build") return starts(rel, "thirdparty/") || (starts(rel, "tools/") && !starts(rel, "tools/tests/")) || starts(rel, "samples/");
     return name == ".git" || name == "state" || name == ".gradle" || name == "__pycache__" || name == "node_modules";
 }
 
@@ -57,7 +57,7 @@ void walk(const stdfs::path& repo, const stdfs::path& root, bool recurse, const 
     auto stamp_file = [&](const stdfs::path& file) {
         std::error_code e;
         const std::string rel = slashes(fs::to_text(stdfs::relative(file, repo, e)));
-        if (rel == "tests/exe_gate/cases.txt") return;   // its lines are the entries "case:NAME"
+        if (rel == "tools/tests/exe_gate/cases.txt") return;   // its lines are the entries "case:NAME"
         if (machine_local(rel)) return;
         FileStamp st;
         st.size = static_cast<std::uint64_t>(stdfs::file_size(file, e));
@@ -272,8 +272,8 @@ Selection select(const std::vector<std::string>& changed) {
             s.cases.insert(path.substr(5));
         } else if (path == "case-vars") {
             all(path);
-        } else if (starts(path, "tests/exe_gate/golden/")) {
-            std::string name = path.substr(22);
+        } else if (starts(path, "tools/tests/exe_gate/golden/")) {
+            std::string name = path.substr(28);
             if (name.ends_with(".txt")) name.resize(name.size() - 4);
             s.cases.insert(name);
         } else if (starts(path, "src/")) {
@@ -309,7 +309,7 @@ Selection select(const std::vector<std::string>& changed) {
             if (owned.contains(owner)) s.areas.insert(owner);
             else all(path);
         } else {
-            all(path);   // the build system, Tools, ThirdParty, a component with no area, tests/exe_gate/in, tests/fixtures, any other folder
+            all(path);   // the build system, Tools, ThirdParty, a component with no area, tools/tests/exe_gate/in, tools/tests/fixtures, any other folder
         }
     }
     return s;

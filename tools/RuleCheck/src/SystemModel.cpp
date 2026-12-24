@@ -261,6 +261,9 @@ SystemModel LoadSystem(const fs::path& root, Report& report) {
     model.root = root;
     for (const std::string& group : GroupNames()) {
         for (const fs::path& folder : SortedSubfolders(root / group)) {
+            if (RelativeText(folder, root) == ToolTestsFolder) {
+                continue;
+            }
             ComponentModel component;
             component.manifest.group = group;
             component.manifest.folder = RelativeText(folder, root);

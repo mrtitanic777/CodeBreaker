@@ -6,7 +6,7 @@ exit: 0
  "deleted": [],
  "exit": 0,
  "files": [],
- "program": "<repo>/tests/exe_gate/in/tiny/tiny.com",
+ "program": "<repo>/tools/tests/exe_gate/in/tiny/tiny.com",
  "stdout": "hi/r/n"
 }
 --- files

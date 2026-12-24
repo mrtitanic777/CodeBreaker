@@ -1,4 +1,4 @@
-// The `build16` command: the LZEXPAND reconstruction (tests/fixtures/lzexpand) built on the DOS executive is the
+// The `build16` command: the LZEXPAND reconstruction (tools/tests/fixtures/lzexpand) built on the DOS executive is the
 // golden (build/testdata/build16): the command writes the same file, with and without the original's
 // DOS stub in front. Skipped when the period tools are not set up (a machine without MS C 6 and VC++ 1.52).
 
@@ -29,7 +29,7 @@ P16Setup p16_setup() {
         return !p.empty() && stdfs::exists(p, ec);
     };
     for (const stdfs::path& root : {s.config.checkout_root(), s.config.main_checkout()}) {
-        if (s.fixture.empty() && exists(root / "tests" / "fixtures" / "lzexpand")) s.fixture = root / "tests" / "fixtures" / "lzexpand";
+        if (s.fixture.empty() && exists(root / "tools" / "tests" / "fixtures" / "lzexpand")) s.fixture = root / "tools" / "tests" / "fixtures" / "lzexpand";
     }
     if (const auto boot = s.config.path("win95_boot"); boot && exists(*boot / "mini" / "original" / "LZEXPAND.DLL")) s.original = *boot / "mini" / "original" / "LZEXPAND.DLL";
     s.ready = exists(tools.msc6) && exists(tools.msvc152) && tools.win31_kit && !s.fixture.empty() && !s.original.empty();

@@ -128,7 +128,7 @@ beside the folder `cbsdk.dll` is in, else in the checkout the library was built 
 
 `samples/` has one small program per feature, each built against the installed SDK and sharing a small
 [framework](../../samples/framework/) (arguments, starting the SDK, errors, `--time`). `tools\Scripts\src\sdk\samples.cmd` installs the SDK,
-builds all of them and compares each output with `tests/sdk/golden`. The download leaves out the tests and their data, so
+builds all of them and compares each output with `tools/tests/sdk/golden`. The download leaves out the tests and their data, so
 there you run the samples by hand.
 
 | Sample | Language | Shows |
@@ -215,7 +215,7 @@ versioning: a minor release only adds, and a major release may remove, with the 
 What keeps these promises:
 
 - **The gate builds every sample against the installed SDK** (not the source tree) and runs it against the recorded outputs in
-  `tests/sdk/golden`. A sample that rots is a failing test. It runs in `tools\Scripts\src\gate.cmd` (skip it with `--no-sdk`).
+  `tools/tests/sdk/golden`. A sample that rots is a failing test. It runs in `tools\Scripts\src\gate.cmd` (skip it with `--no-sdk`).
 - **The reference cannot go stale.** `sdk.reference.is_current` fails when `docs/sdk/reference` is not what the headers say.
   Regenerate it with `tools\Scripts\src\sdk\reference.cmd`, or run the test with `CB_SDK_REFERENCE_UPDATE=1`.
 - **An ABI check.** `sdk.abi.no_name_of_a_release_is_gone` fails when a name in `tools/Scripts/src/sdk/abi_baseline.txt` has left the headers.

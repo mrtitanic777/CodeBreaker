@@ -449,7 +449,7 @@ CB_TEST("formats.format_engine.real_files_agree_with_the_readers", [] {
         for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec))
             if (it->is_regular_file(ec) && it->file_size(ec) < (64u << 20)) files.push_back(it->path());
     }
-    // An NE and an LE file git holds (formats/testdata's own are kept outside the repository: tests/kept_outside.txt).
+    // An NE and an LE file git holds (formats/testdata's own are kept outside the repository: tools/tests/kept_outside.txt).
     for (const char* own : {"build/testdata/build16/lzexpand_python.dll", "source/testdata/writers/dsvxd.vxd"}) {
         std::error_code own_ec;
         if (const std::filesystem::path p = testing::data_path(own); std::filesystem::is_regular_file(p, own_ec)) files.push_back(p);

@@ -1,6 +1,6 @@
 // cb-unity: alone (test helpers named for this module)
 // Tests of `judge-py-cpp`: the command's shape, and, where the machine has a C++ compiler and a `python`, every module of
-// the Python corpus (tests/translate/corpus/python) judged by running CPython beside its C++17 translation.
+// the Python corpus (tools/tests/translate/corpus/python) judged by running CPython beside its C++17 translation.
 #include "translate/judge_py_cpp_command.hpp"
 
 #include <algorithm>
@@ -43,7 +43,7 @@ CB_TEST("translate.judge_py_cpp.the_command_is_named_and_documented", [] {
 CB_TEST("translate.judge_py_cpp.the_python_corpus_agrees", [] {
     const auto cxx = cb::translate::judge_cs_cpp::find_cxx("");
     if (!cxx || !jpct_python_present()) throw cb::testing::Skipped("needs a C++ compiler and python");
-    const stdfs::path corpus = cb::testing::data_path("../tests/translate/corpus/python");
+    const stdfs::path corpus = cb::testing::data_path("../tools/tests/translate/corpus/python");
     std::vector<stdfs::path> files;
     for (const auto& e : stdfs::directory_iterator(corpus)) {
         if (e.path().extension() == ".py") files.push_back(e.path());

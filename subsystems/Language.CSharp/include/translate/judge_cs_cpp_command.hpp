@@ -2,7 +2,7 @@
 //
 //     codebreaker judge-cs-cpp [--cxx gcc|clang|msvc|PATH] [--keep] [--work DIR] [--l2] [FILE.cs | DIR ...]
 //
-// Each program (a file, or a folder of files that make one program; the default is the repo's C# corpus, tests/translate/corpus/csharp,
+// Each program (a file, or a folder of files that make one program; the default is the repo's C# corpus, tools/tests/translate/corpus/csharp,
 // one program per file) goes through the whole path and is scored at each step:
 //
 //     lowers     the Roslyn front end lowered all of it to IR (no Unsupported node)

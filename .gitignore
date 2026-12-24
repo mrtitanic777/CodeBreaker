@@ -17,7 +17,7 @@ __pycache__/
 /dist/
 !**/testdata/**
 
-# --- kept outside (tests/kept_outside.txt): files of other companies', never committed ---
+# --- kept outside (tools/tests/kept_outside.txt): files of other companies', never committed ---
 /drivers/Formats/tests/testdata/aspi2hlp.sys
 /drivers/Formats/tests/testdata/bios.vxd
 /drivers/Formats/tests/testdata/cab/cut_mini1.cab
@@ -148,7 +148,7 @@ __pycache__/
 /subsystems/Xna/tests/testdata/xnb_real/GridSelectorRed_CM.xnb
 /subsystems/Xna/tests/testdata/xnb_real/MotionBlurBlend.xnb
 /subsystems/Xna/tests/testdata/xnb_real/font_12.xnb
-/tests/exe_gate/in/choice_src/choice.com
+/tools/tests/exe_gate/in/choice_src/choice.com
 /drivers/Formats/tests/testdata/resources/comctl32_bitmap_133.bin
 /drivers/Formats/tests/testdata/resources/comctl32_cursor_1.bin
 /drivers/Formats/tests/testdata/resources/comctl32_dialog_1006.bin

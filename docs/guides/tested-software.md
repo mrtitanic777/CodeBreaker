@@ -678,13 +678,13 @@ Minecraft Alpha (PC): its classes as C++03 through the Java lane, built and runn
 
 Its NoiseGenerator, NoiseGeneratorPerlin, NoiseGeneratorOctaves and MathHelper (decompiled source) as C#, through the javac front end and the
 C# back end, judged beside the JVM with a driver of seeded world-generation calls. The output is the same, `java.util.Random` and Java's text
-for doubles included (the C# kit's tests under `tests/translate`).
+for doubles included (the C# kit's tests under `tools/tests/translate`).
 
 ### The universal translator (C# and Python inputs)
 
 | Input | Licence | Result |
 |---|---|---|
-| `tests/translate/corpus/csharp` (10), `csharp_cpp` (2), `csharp_features` (11) | Written for the kit | C# to C++17: 23 of 23 lower, write, compile and agree with g++, clang and MSVC |
+| `tools/tests/translate/corpus/csharp` (10), `csharp_cpp` (2), `csharp_features` (11) | Written for the kit | C# to C++17: 23 of 23 lower, write, compile and agree with g++, clang and MSVC |
 | CPython standard library: bisect, heapq, colorsys, keyword, operator, fnmatch, genericpath, posixpath, shlex, textwrap, reprlib | PSF-2.0 | Python front-end census: 11 modules, 184 functions, 2 translate, 182 refused |
 | C# from Reko (Win16-Research/reko) and ExtremeLauncher | GPL | Not used: not permissive |
 

@@ -8,7 +8,7 @@ The third-party code listed below stays under its own licence; nothing here chan
 --------------------------------------------------------------------------------
 CodeBreaker is a reverse-engineering toolkit. It works on inputs that the user supplies, kept outside version
 control (see docs/development/not-in-repo.md). The downloads contain no test data. The Microsoft programs some
-tests read are not in the repository either: tests/kept_outside.txt lists them, and the tests skip them when they
+tests read are not in the repository either: tools/tests/kept_outside.txt lists them, and the tests skip them when they
 are missing.
 
 Third-party code compiled into CodeBreaker's programs, each under its own licence:
