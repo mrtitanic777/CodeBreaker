@@ -600,9 +600,11 @@ if(WIN32)
 endif()
 
 # The host the worker tests start: a program with a few kinds of share (jobs/worker_probe_main.cpp).
-add_executable(cb_worker_probe ${CB_REPO}/kernel/Core.Jobs/tests/worker_probe_main.cpp)
-cb_apply_flags(cb_worker_probe)
-target_link_libraries(cb_worker_probe PRIVATE cb_jobs cb_core)
+if(EXISTS ${CB_REPO}/kernel/Core.Jobs/tests/worker_probe_main.cpp)   # (a source tree without its test files, such as an archive, has none)
+  add_executable(cb_worker_probe ${CB_REPO}/kernel/Core.Jobs/tests/worker_probe_main.cpp)
+  cb_apply_flags(cb_worker_probe)
+  target_link_libraries(cb_worker_probe PRIVATE cb_jobs cb_core)
+endif()
 
 cb_area(verify)
 
@@ -741,9 +743,11 @@ cb_area(ui)
 target_link_libraries(cb_verify PRIVATE ${CB_SOCKET_LIBS})
 
 # The native program the decompiler's tests start in place of decompiler.exe (subsystems/Decompiler/tests), built beside cb_tests.
-add_executable(cb_fake_decompiler ${CB_REPO}/subsystems/Decompiler/tests/fake_decompiler_main.cpp)
-cb_apply_flags(cb_fake_decompiler)
-target_link_libraries(cb_fake_decompiler PRIVATE cb_core)
+if(EXISTS ${CB_REPO}/subsystems/Decompiler/tests/fake_decompiler_main.cpp)   # (a source tree without its test files, such as an archive, has none)
+  add_executable(cb_fake_decompiler ${CB_REPO}/subsystems/Decompiler/tests/fake_decompiler_main.cpp)
+  cb_apply_flags(cb_fake_decompiler)
+  target_link_libraries(cb_fake_decompiler PRIVATE cb_core)
+endif()
 
 # The machine setup16's tests start in place of QEMU (verify/gate16/fake_qemu_main.cpp), built beside cb_tests.
 add_executable(cb_fake_qemu ${CB_REPO}/subsystems/Verify/src/gate16/fake_qemu_main.cpp)
@@ -867,7 +871,11 @@ if(TARGET cb_tests)
 endif()
 if(NOT WIN32)
   # (the tests name these helper programs with .exe, as on Windows; an ELF file takes any name)
-  set_target_properties(cb_worker_probe cb_fake_qemu cb_fake_decompiler cb_lane_worker cb_observe_worker PROPERTIES SUFFIX ".exe")
+  foreach(helper cb_worker_probe cb_fake_qemu cb_fake_decompiler cb_lane_worker cb_observe_worker)
+    if(TARGET ${helper})
+      set_target_properties(${helper} PROPERTIES SUFFIX ".exe")
+    endif()
+  endforeach()
 endif()
 set_source_files_properties(${CB_REPO}/kernel/Runtime/src/testing.cpp PROPERTIES COMPILE_DEFINITIONS CB_SOURCE_DIR="${CB_REPO}/src")
 
