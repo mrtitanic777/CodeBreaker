@@ -133,3 +133,11 @@ extern "C" CbStatus CB_CALL CbCore_EnumerateDirectory(CbHandle handle, uint32_t 
         return status != CB_STATUS_SUCCESS ? status : CopyOut(text, name, capacity, required);
     });
 }
+
+extern "C" CbStatus CB_CALL CbCore_QueryDriverName(CbHandle object, char* name, size_t capacity, size_t* required) {
+    return WithManager([&](Core::ObjectManager& objects) {
+        auto copy = [&](auto& body) { return CopyOut(body.driver->name, name, capacity, required); };
+        CbStatus status = objects.WithImage(object, copy);
+        return status == CB_STATUS_OBJECT_TYPE_MISMATCH ? objects.WithVolume(object, copy) : status;
+    });
+}

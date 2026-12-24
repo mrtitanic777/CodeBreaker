@@ -23,7 +23,16 @@ cb_replace_running(CodeBreaker.exe)
 set(kernel Core.dll Platform.dll Formats.Archives.dll Formats.Consoles.dll Formats.Media.dll Formats.Windows.dll Formats.Xbox.dll)
 add_dependencies(CodeBreaker.exe decompiler pcodecheck ${kernel})   # (the programs it starts, and what it loads)
 list(TRANSFORM kernel REPLACE "(.+)" "$<TARGET_FILE:\\1>")
-add_custom_command(TARGET CodeBreaker.exe POST_BUILD
-                   COMMAND ${CMAKE_COMMAND} -E copy_if_different ${kernel} "$<TARGET_FILE_DIR:CodeBreaker.exe>")
+# (a step of its own, not one after the program's link: a driver that changed is copied though the program did not)
+set(copied "${CMAKE_CURRENT_BINARY_DIR}/kernel-beside-$<CONFIG>.stamp")
+add_custom_command(OUTPUT "${copied}" DEPENDS ${kernel}
+                   COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:CodeBreaker.exe>"
+                   COMMAND ${CMAKE_COMMAND} -E copy_if_different ${kernel} "$<TARGET_FILE_DIR:CodeBreaker.exe>"
+                   COMMAND ${CMAKE_COMMAND} -E touch "${copied}" VERBATIM)
+add_custom_target(kernel_beside DEPENDS "${copied}")
+add_dependencies(CodeBreaker.exe kernel_beside)
+if(TARGET cb_tests)
+  add_dependencies(cb_tests kernel_beside)   # (its tests open files through the kernel)
+endif()
 add_custom_target(codebreaker)   # (the name every script builds it by)
 add_dependencies(codebreaker CodeBreaker.exe)

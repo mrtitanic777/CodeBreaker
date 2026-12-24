@@ -1,0 +1,17 @@
+{
+  "name": "CodeBreaker.Files",
+  "kind": "lib",
+  "layer": "sdk",
+  "prefix": "",
+  "description": "The one way the window, the commands, the MCP server and the SDK open a person's file: through the kernel and the format drivers beside the program, a driver someone added included.",
+  "dependencies": [
+    "Core.dll",
+    "Formats.Media.dll",
+    "Formats.Platforms.lib",
+    "Runtime.lib"
+  ],
+  "exports": [],
+  "linked": {
+    "target": "cb_files"
+  }
+}

@@ -18,6 +18,9 @@ typedef uint32_t CbHandle;
 
 /* Object flags. A permanent object stays in the namespace with no handle open. */
 #define CB_OBJECT_PERMANENT ((uint32_t)0x00000001)
+/* For CbCore_OpenImage, OpenImageBytes and OpenVolume: a name that is taken gets "~2", "~3" ... after it, so two files
+   of one name (two versions of a program) can be open at once. Without it that is CB_STATUS_OBJECT_NAME_COLLISION. */
+#define CB_OBJECT_UNIQUE_NAME ((uint32_t)0x00000002)
 
 #define CB_OBJECT_NAME_LIMIT 255
 #define CB_TYPE_NAME_LIMIT 31
@@ -69,8 +72,11 @@ CB_API CbStatus CB_CALL CbCore_RegisterDriver(CbDriverEntryRoutine entry);
 CB_API CbStatus CB_CALL CbCore_LoadDriver(const char* path);
 
 /* Reads the file at `path` (UTF-8), asks every driver which of them it belongs to, and opens it in that driver as
-   \Modules\<file name>; `flags` 0 or CB_OBJECT_PERMANENT. CB_STATUS_INVALID_IMAGE_FORMAT when no driver claims it. */
+   \Modules\<file name>; `flags` 0, CB_OBJECT_PERMANENT, CB_OBJECT_UNIQUE_NAME or both. CB_STATUS_INVALID_IMAGE_FORMAT when no driver claims it. */
 CB_API CbStatus CB_CALL CbCore_OpenImage(const char* path, uint32_t flags, CbHandle* module);
+/* The same for a file that is in memory: `name` is its file name. Core keeps a copy of the bytes. */
+CB_API CbStatus CB_CALL CbCore_OpenImageBytes(const char* name, const void* bytes, size_t size, uint32_t flags,
+                                              CbHandle* module);
 
 /* Requests on an open module, answered by its driver. Enumerations end with CB_STATUS_NO_MORE_ENTRIES. */
 CB_API CbStatus CB_CALL CbCore_QueryImage(CbHandle module, CbImageInfo* info);
@@ -83,6 +89,10 @@ CB_API CbStatus CB_CALL CbCore_EnumerateFunctions(CbHandle module, uint32_t inde
 CB_API CbStatus CB_CALL CbCore_EnumerateImports(CbHandle module, uint32_t index, CbImportInfo* import);
 CB_API CbStatus CB_CALL CbCore_EnumerateRelocations(CbHandle module, uint32_t index, CbRelocationInfo* relocation);
 CB_API CbStatus CB_CALL CbCore_EnumerateResources(CbHandle module, uint32_t index, CbResourceInfo* resource);
+
+/* The name of the driver that serves an open module or volume ("Formats.Windows.dll"). `required` gets the size the
+   name takes with its NUL; CB_STATUS_BUFFER_TOO_SMALL when `capacity` is less. */
+CB_API CbStatus CB_CALL CbCore_QueryDriverName(CbHandle object, char* name, size_t capacity, size_t* required);
 
 /* Volumes (CbDriver.h): opens the index-th volume of a file as \Volumes\<file name> (":<index>" after it for any but
    the first), through the driver most sure of it. CB_STATUS_INVALID_IMAGE_FORMAT when none claims the file;

@@ -35,6 +35,7 @@
 #include "build/period16.hpp"
 #include "source/xex_edit.hpp"
 #include "core/json.hpp"
+#include "files/files.hpp"
 #include "formats/fonts.hpp"
 #include "formats/gfx.hpp"
 #include "formats/media.hpp"
@@ -142,6 +143,7 @@ void lazy_runner(CommandTable& table, std::string name, std::function<std::funct
 void register_native_commands(CommandTable& table, std::shared_ptr<base::Corpus> corpus) {
     formats::inspect::InfoEnvironment env;
     env.resolve = [corpus](std::string_view name) -> std::optional<std::filesystem::path> { return corpus->retail(name); };
+    env.describe = [](const std::filesystem::path& file, const formats::inspect::DescribeHooks& hooks) { return files::describe(file, hooks); };
     table.set(formats::inspect::info_command(std::move(env)));
 
     const config::Config& config = config::current();

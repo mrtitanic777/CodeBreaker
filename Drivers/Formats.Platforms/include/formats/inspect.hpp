@@ -342,6 +342,8 @@ struct InfoEnvironment {
     // A corpus module name -> its retail file; an existing path is returned as it is. Without it only paths work.
     std::function<std::optional<std::filesystem::path>(std::string_view)> resolve;
     DescribeHooks hooks;
+    // What describes the file, given the hooks; describe() when empty. The program asks the kernel first (files/files.hpp).
+    std::function<Description(const std::filesystem::path&, const DescribeHooks&)> describe;
 };
 // `codebreaker info <file-or-module|folder> [--json] [--section NAME] [--offset N] [--length N] [--min N]
 // [--markdown] [--out FILE.md] [--unpack OUT.exe]`. Writes through cb::out; returns the exit code.

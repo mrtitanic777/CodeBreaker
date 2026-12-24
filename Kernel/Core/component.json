@@ -115,6 +115,14 @@
     {
       "name": "CbCore_ReadEntry",
       "ordinal": 27
+    },
+    {
+      "name": "CbCore_OpenImageBytes",
+      "ordinal": 28
+    },
+    {
+      "name": "CbCore_QueryDriverName",
+      "ordinal": 29
     }
   ]
 }

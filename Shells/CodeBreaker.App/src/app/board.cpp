@@ -15,6 +15,7 @@
 #include "core/crypto.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
+#include "files/files.hpp"
 #include "formats/cab.hpp"
 #include "formats/media.hpp"
 #include "formats/pe.hpp"
@@ -352,21 +353,21 @@ Board scan(const stdfs::path& image, const stdfs::path& root, const ScanReport& 
     };
 
     // ---- the disc: every volume, each after the first in a folder of its own (as `media extract` lays them out)
-    auto volumes = formats::media::volumes(image);
+    const std::vector<files::Volume> volumes = files::volumes(image);
     std::uint64_t disc_total = 0, disc_done = 0;
-    for (const auto& v : volumes)
-        for (const formats::media::Entry& e : v->files()) disc_total += e.is_dir ? 0 : 1;
+    for (const files::Volume& v : volumes)
+        for (const files::Entry& e : v.files()) disc_total += e.is_dir ? 0 : 1;
     progress.stage = "Extracting the disc";
     for (std::size_t vi = 0; vi < volumes.size() && !cancel; ++vi) {
         const stdfs::path base = vi == 0 ? files_root : files_root / std::format("volume{}", vi + 1);
-        for (const formats::media::Entry& e : volumes[vi]->files()) {
+        for (const files::Entry& e : volumes[vi].files()) {
             if (cancel) break;
             if (e.is_dir) continue;
             ++disc_done;
             try {
                 const stdfs::path target = base / formats::media::safe_relative_path(e.path);
                 std::error_code ec;
-                if (stdfs::file_size(fs::long_path(target), ec) != e.size || ec) fs::write_file(target, volumes[vi]->read(e));
+                if (stdfs::file_size(fs::long_path(target), ec) != e.size || ec) fs::write_file(target, volumes[vi].read(e));
                 add_file(target, {}, 0);
             } catch (const std::exception& error) {
                 board.failures.push_back({e.path, error.what()});

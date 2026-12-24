@@ -103,13 +103,15 @@ CB_API void cb_binary_close(cb_binary* binary);
 CB_API const char* cb_binary_path(const cb_binary* binary);
 
 /** cb_binary_format: what the file is: "PE", "NE", "LE", "LX", "W3" or "MZ" for an executable.
- * Any other file CodeBreaker identified gives the format line of what it was ("NES ROM", "Xbox 360 XEX" ...).
+ * Any other file CodeBreaker identified gives the format line of what it was ("NES ROM", "Xbox 360 XEX" ...). A file that a format
+ * driver you added claims (a Formats.*.dll beside cbsdk.dll) gives the driver's name for it.
  * @return a string the binary owns; "" when the file is not one CodeBreaker knows, or for a NULL binary.
  * @since 0.1
  */
 CB_API const char* cb_binary_format(const cb_binary* binary);
 
-/** cb_binary_kind: the lane that reads the file ("pe", "ne", "le", "dos"), or the family of a file that is not an executable.
+/** cb_binary_kind: the lane that reads the file ("pe", "ne", "le", "dos"), or the family of a file that is not an executable;
+ * the driver's own name ("Formats.Acme.dll") for a file of a driver you added.
  * @return a string the binary owns; "" when not known.
  * @since 0.1
  */

@@ -1,4 +1,4 @@
-// sdk/binary.cpp -- binary.h over the format readers' one description of a file (formats/inspect), and the functions found by reading the
+// sdk/binary.cpp -- binary.h over the one description of a file (files/files.hpp: by the driver that claims it), and the functions found by reading the
 // code (formats/pe_functions for a PE, decompile/describe for an NE).
 #include <algorithm>
 #include <cstring>
@@ -12,6 +12,7 @@
 #include "core/crypto.hpp"
 #include "core/fs.hpp"
 #include "decompile/describe.hpp"
+#include "files/files.hpp"
 #include "formats/inspect.hpp"
 #include "formats/ne.hpp"
 #include "formats/pe.hpp"
@@ -76,7 +77,7 @@ std::string arch_of(const inspect::Description& d) {
             if constexpr (std::is_same_v<H, inspect::PeHeaders>) return pe_arch(h.machine_id);
             else if constexpr (std::is_same_v<H, inspect::NeHeaders> || std::is_same_v<H, formats::detect::DosHeader>) return "x86-16";
             else if constexpr (std::is_same_v<H, inspect::LeHeaders> || std::is_same_v<H, inspect::W3Headers>) return "x86-32";
-            else return d.kind == std::optional<std::string>("dos") ? "x86-16" : "";
+            else return d.kind == std::optional<std::string>("dos") ? "x86-16" : d.summary ? d.summary->machine : "";   // (an added driver's own word)
         },
         d.headers);
 }
@@ -227,7 +228,7 @@ cb_status cb_binary_open(const char* path, cb_binary** out) {
         auto b = std::make_unique<cb_binary>();
         b->file = file;
         b->path = path;
-        b->description = cb::formats::inspect::describe(file);
+        b->description = cb::files::describe(file);
         if (!b->description.ok) {   // (only then is it asked why: a file that reads costs no look at the file system besides the read)
             std::error_code ec;
             if (!std::filesystem::exists(file, ec))
@@ -253,7 +254,7 @@ cb_status cb_binary_open_memory(const void* data, size_t size, const char* name,
         b->path = name != nullptr ? name : "memory";
         const auto* first = static_cast<const std::uint8_t*>(data);
         b->memory = cb::Bytes(first, first + size);
-        b->description = cb::formats::inspect::describe(*b->memory, cb::fs::to_text(cb::fs::from_text(b->path).filename()));
+        b->description = cb::files::describe(*b->memory, cb::fs::to_text(cb::fs::from_text(b->path).filename()));
         b->description.path = b->path;
         fill(*b);
         *out = b.release();

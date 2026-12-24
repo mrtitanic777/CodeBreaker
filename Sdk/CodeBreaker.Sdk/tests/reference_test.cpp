@@ -122,7 +122,7 @@ CB_TEST("sdk.abi.no_name_of_a_release_is_gone", [] {
 
 CB_TEST("sdk.includes.only_public_faces", [] {
     // src/sdk is a thin layer: what it may include of the engines (docs/sdk/README.md, "Status")
-    const std::set<std::string> faces = {"base/config.hpp",          "formats/inspect.hpp", "formats/pe.hpp",         "formats/ne.hpp",
+    const std::set<std::string> faces = {"base/config.hpp",          "files/files.hpp", "formats/inspect.hpp", "formats/pe.hpp",         "formats/ne.hpp",
                                          "formats/pe_functions.hpp", "source/processors.hpp", "decompile/decompiler.hpp", "decompile/describe.hpp",
                                          "decompile/capstone_provider.hpp",   // (cb_init installs it, as a program's main does)
                                          "engine/lane_kit.hpp",      "engine/pipeline.hpp", "store/verdicts.hpp",    "verify/reconstruct.hpp",

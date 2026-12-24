@@ -64,7 +64,7 @@ Visual Studio. The download holds the SDK's headers, samples and source, but not
    ```
 
    The prefix gets:
-   - `bin\` (`cbsdk.dll`, `decompiler.exe`, the engine DLLs);
+   - `bin\` (`cbsdk.dll`, `decompiler.exe`, the kernel and the format drivers, the engine DLLs);
    - `include\cb`;
    - `lib\` (the import library);
    - `lib\cmake\CodeBreaker` (for `find_package`);

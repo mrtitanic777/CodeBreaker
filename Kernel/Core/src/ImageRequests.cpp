@@ -5,6 +5,11 @@
 #include "ObjectPath.hpp"
 
 namespace Core {
+namespace {
+
+constexpr std::uint32_t OpenFlags = CB_OBJECT_PERMANENT | CB_OBJECT_UNIQUE_NAME;
+
+}  // namespace
 
 CbStatus ObjectManager::RegisterDriver(CbDriverEntryRoutine entry, CbPlatformModuleHandle module) {
     if (entry == nullptr) {
@@ -22,7 +27,7 @@ CbStatus ObjectManager::RegisterDriver(CbDriverEntryRoutine entry, CbPlatformMod
 
 CbStatus ObjectManager::OpenImage(std::string_view name, std::vector<std::uint8_t> bytes, std::uint32_t flags,
                                   CbHandle& handle) {
-    if (!IsValidName(name) || (flags & ~CB_OBJECT_PERMANENT) != 0) {
+    if (!IsValidName(name) || (flags & ~OpenFlags) != 0) {
         return CB_STATUS_INVALID_PARAMETER;
     }
     std::lock_guard guard(lock_);
@@ -45,7 +50,7 @@ CbStatus ObjectManager::OpenVolume(std::string_view name, const char* path, cons
     if (index != 0) {
         objectName += ":" + std::to_string(index);
     }
-    if (!IsValidName(objectName) || (flags & ~CB_OBJECT_PERMANENT) != 0) {
+    if (!IsValidName(objectName) || (flags & ~OpenFlags) != 0) {
         return CB_STATUS_INVALID_PARAMETER;
     }
     std::lock_guard guard(lock_);
@@ -62,12 +67,21 @@ CbStatus ObjectManager::OpenVolume(std::string_view name, const char* path, cons
     return Publish("\\Volumes\\" + objectName, CB_OBJECT_TYPE_VOLUME, flags, std::move(body), handle);
 }
 
+std::string ObjectManager::FreePath(const std::string& path, std::uint32_t flags) {
+    std::string candidate = path;
+    Object* taken = nullptr;
+    for (std::uint32_t number = 2; (flags & CB_OBJECT_UNIQUE_NAME) != 0 && CB_SUCCEEDED(Lookup(candidate, taken)); ++number) {
+        candidate = path + "~" + std::to_string(number);
+    }
+    return candidate;
+}
+
 // Puts what a driver opened in the namespace and opens a handle to it. On failure the body is destroyed, which closes
 // it in its driver.
 CbStatus ObjectManager::Publish(const std::string& path, const char* typeName, std::uint32_t flags,
                                 std::unique_ptr<ObjectBody> body, CbHandle& handle) {
     Object* created = nullptr;
-    CbStatus status = CreateLocked(path, types_.Find(typeName), flags, created);
+    CbStatus status = CreateLocked(FreePath(path, flags), types_.Find(typeName), flags, created);
     if (CB_FAILED(status)) {
         return status;
     }

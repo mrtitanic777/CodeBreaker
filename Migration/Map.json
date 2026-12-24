@@ -449,6 +449,16 @@
     },
     {
       "group": "Sdk",
+      "name": "CodeBreaker.Files",
+      "layer": "sdk",
+      "areas": [
+        "files"
+      ],
+      "target": "cb_files",
+      "description": "The one way the window, the commands, the MCP server and the SDK open a person's file: through the kernel and the format drivers beside the program, a driver someone added included."
+    },
+    {
+      "group": "Sdk",
       "name": "CodeBreaker.Sdk",
       "layer": "sdk",
       "areas": [

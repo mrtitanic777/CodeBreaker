@@ -138,13 +138,14 @@
         "Verify.Coverage.lib",
         "Verify.Exact.lib",
         "Xna.lib",
+        "CodeBreaker.Files.lib",
         "CodeBreaker.Sdk.lib",
         "CodeBreaker.App.lib"
       ],
       "exports": [],
       "linked": true,
       "files": 126,
-      "lines": 23961,
+      "lines": 24000,
       "publicHeaderLines": 8352,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
@@ -164,7 +165,8 @@
         "Formats.Media.dll",
         "Formats.Windows.dll",
         "Formats.Xbox.dll",
-        "CodeBreaker.lib"
+        "CodeBreaker.lib",
+        "CodeBreaker.Files.lib"
       ],
       "exports": [
         {
@@ -274,15 +276,23 @@
         {
           "name": "CbCore_ReadEntry",
           "ordinal": 27
+        },
+        {
+          "name": "CbCore_OpenImageBytes",
+          "ordinal": 28
+        },
+        {
+          "name": "CbCore_QueryDriverName",
+          "ordinal": 29
         }
       ],
       "files": 25,
-      "lines": 2118,
-      "publicHeaderLines": 303,
+      "lines": 2190,
+      "publicHeaderLines": 313,
       "largestFile": "tests/DriverTest.cpp",
-      "largestFileLines": 329,
-      "longestFunction": "DriverTable::Register",
-      "longestFunctionLines": 49
+      "largestFileLines": 356,
+      "longestFunction": "TestOpenImage",
+      "longestFunctionLines": 71
     },
     {
       "binary": "Core.Base.lib",
@@ -550,6 +560,7 @@
         "Verify.lib",
         "Verify.Coverage.lib",
         "Xna.lib",
+        "CodeBreaker.Files.lib",
         "CodeBreaker.App.lib"
       ],
       "exports": [
@@ -560,7 +571,7 @@
       ],
       "linked": true,
       "files": 24,
-      "lines": 5177,
+      "lines": 5187,
       "publicHeaderLines": 724,
       "largestFile": "src/media.cpp",
       "largestFileLines": 965
@@ -596,14 +607,15 @@
         "Verify.lib",
         "Verify.Coverage.lib",
         "Xna.lib",
+        "CodeBreaker.Files.lib",
         "CodeBreaker.Sdk.lib",
         "CodeBreaker.App.lib"
       ],
       "exports": [],
       "linked": true,
       "files": 58,
-      "lines": 8496,
-      "publicHeaderLines": 1121,
+      "lines": 8498,
+      "publicHeaderLines": 1123,
       "largestFile": "src/inspect.cpp",
       "largestFileLines": 1396
     },
@@ -757,8 +769,8 @@
       "exports": [],
       "linked": true,
       "files": 1348,
-      "lines": 308926,
-      "publicHeaderLines": 2416,
+      "lines": 308958,
+      "publicHeaderLines": 2414,
       "largestFile": "src/build/x86cc/front/scan/sjis2unc.h",
       "largestFileLines": 7264
     },
@@ -831,8 +843,8 @@
       "exports": [],
       "linked": true,
       "files": 115,
-      "lines": 97340,
-      "publicHeaderLines": 3604,
+      "lines": 97745,
+      "publicHeaderLines": 3610,
       "largestFile": "src/decompile/engine/capstone_a64_tables.inc",
       "largestFileLines": 26772
     },
@@ -985,8 +997,8 @@
       "exports": [],
       "linked": true,
       "files": 240,
-      "lines": 66066,
-      "publicHeaderLines": 8244,
+      "lines": 66087,
+      "publicHeaderLines": 8243,
       "largestFile": "src/cpu/own_x86.cpp",
       "largestFileLines": 1796
     },
@@ -1030,7 +1042,7 @@
       "exports": [],
       "linked": true,
       "files": 194,
-      "lines": 30267,
+      "lines": 30265,
       "publicHeaderLines": 3300,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
@@ -1228,10 +1240,10 @@
       "exports": [],
       "linked": true,
       "files": 50,
-      "lines": 27188,
-      "publicHeaderLines": 3797,
-      "largestFile": "src/backends/cpp17_tree/native.cpp",
-      "largestFileLines": 2638
+      "lines": 27150,
+      "publicHeaderLines": 3798,
+      "largestFile": "src/backends/cpp17_tree/java.cpp",
+      "largestFileLines": 2634
     },
     {
       "binary": "Language.Python.lib",
@@ -1372,7 +1384,7 @@
       "exports": [],
       "linked": true,
       "files": 274,
-      "lines": 57997,
+      "lines": 58004,
       "publicHeaderLines": 8116,
       "largestFile": "src/vxd/idiom.cpp",
       "largestFileLines": 1274
@@ -1521,8 +1533,8 @@
       "exports": [],
       "linked": true,
       "files": 133,
-      "lines": 36187,
-      "publicHeaderLines": 5186,
+      "lines": 36210,
+      "publicHeaderLines": 5184,
       "largestFile": "tests/translate/java_ports_test.cpp",
       "largestFileLines": 1578
     },
@@ -1665,12 +1677,37 @@
       "longestFunctionLines": 25
     },
     {
+      "binary": "CodeBreaker.Files.lib",
+      "folder": "Sdk/CodeBreaker.Files",
+      "layer": "sdk",
+      "kind": "lib",
+      "description": "The one way the window, the commands, the MCP server and the SDK open a person's file: through the kernel and the format drivers beside the program, a driver someone added included.",
+      "dependencies": [
+        "Core.dll",
+        "Formats.Media.dll",
+        "Formats.Platforms.lib",
+        "Runtime.lib"
+      ],
+      "usedBy": [
+        "CodeBreaker.Sdk.lib",
+        "CodeBreaker.App.lib"
+      ],
+      "exports": [],
+      "linked": true,
+      "files": 6,
+      "lines": 765,
+      "publicHeaderLines": 141,
+      "largestFile": "tests/files_test.cpp",
+      "largestFileLines": 234
+    },
+    {
       "binary": "CodeBreaker.Sdk.lib",
       "folder": "Sdk/CodeBreaker.Sdk",
       "layer": "sdk",
       "kind": "lib",
       "description": "The SDK as CodeBreaker ships it (cbsdk.dll and include/cb), to join CodeBreaker.lib.",
       "dependencies": [
+        "CodeBreaker.Files.lib",
         "Core.Base.lib",
         "Core.Store.lib",
         "Decompiler.lib",
@@ -1688,8 +1725,8 @@
       "exports": [],
       "linked": true,
       "files": 29,
-      "lines": 5845,
-      "publicHeaderLines": 2298,
+      "lines": 5848,
+      "publicHeaderLines": 2300,
       "largestFile": "include/cb/cb.hpp",
       "largestFileLines": 574
     },
@@ -1723,6 +1760,7 @@
       "dependencies": [
         "Analysis.lib",
         "Build.lib",
+        "CodeBreaker.Files.lib",
         "Compare.lib",
         "Core.Base.lib",
         "Core.Jobs.lib",
@@ -1758,7 +1796,7 @@
       "exports": [],
       "linked": true,
       "files": 202,
-      "lines": 44288,
+      "lines": 44309,
       "publicHeaderLines": 5313,
       "largestFile": "src/app/Windows/window_render_win.cpp",
       "largestFileLines": 2466
@@ -1819,8 +1857,8 @@
     }
   ],
   "totals": {
-    "components": 52,
-    "lines": 1599442,
-    "exports": 52
+    "components": 53,
+    "lines": 1600802,
+    "exports": 54
   }
 }

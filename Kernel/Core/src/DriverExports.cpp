@@ -57,6 +57,17 @@ extern "C" CbStatus CB_CALL CbCore_OpenImage(const char* path, uint32_t flags, C
     });
 }
 
+extern "C" CbStatus CB_CALL CbCore_OpenImageBytes(const char* name, const void* bytes, size_t size, uint32_t flags,
+                                                  CbHandle* module) {
+    if (name == nullptr || (bytes == nullptr && size != 0) || module == nullptr) {
+        return CB_STATUS_INVALID_PARAMETER;
+    }
+    return WithManager([&](Core::ObjectManager& objects) {
+        const auto* first = static_cast<const std::uint8_t*>(bytes);
+        return objects.OpenImage(FileName(name), std::vector<std::uint8_t>(first, first + size), flags, *module);
+    });
+}
+
 extern "C" CbStatus CB_CALL CbCore_QueryImage(CbHandle module, CbImageInfo* info) {
     if (info == nullptr || info->size < sizeof(CbImageInfo)) {
         return CB_STATUS_INVALID_PARAMETER;

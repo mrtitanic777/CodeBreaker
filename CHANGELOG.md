@@ -7,6 +7,10 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **The window, the commands, the MCP server and the SDK open files through the kernel** (2026-12-23): put a format driver of your own
+  (`Formats.<Name>.dll`, `CbDriver.h`) beside the program and `info`, the window and `cb_binary_open` read its files too. The window opens ZIP
+  archives as it does discs and disk images. `CbCore_OpenImageBytes`, `CbCore_QueryDriverName` and `CB_OBJECT_UNIQUE_NAME` are new;
+  the installed SDK's `bin` holds the kernel and the drivers.
 - **32-bit code that loads a segment register is checked on the right stack** (2026-12-23): after `push ds / pop es` or LES, Unicorn wrote every push at the
   low 16 bits of the stack pointer. Stored verdicts of 32-bit programs and drivers are judged again.
 - **Checking works in the 32-bit program, so on Windows XP too** (2026-12-23): where the Unicorn library cannot be loaded, 16-, 32- and 64-bit x86 programs and DOS

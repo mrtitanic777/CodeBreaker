@@ -5,6 +5,7 @@
   "prefix": "",
   "description": "The SDK as CodeBreaker ships it (cbsdk.dll and include/cb), to join CodeBreaker.lib.",
   "dependencies": [
+    "CodeBreaker.Files.lib",
     "Core.Base.lib",
     "Core.Store.lib",
     "Decompiler.lib",

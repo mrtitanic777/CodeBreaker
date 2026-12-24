@@ -92,7 +92,7 @@ int main(int argc, char** argv) {
         o.data_root = checkout.c_str();
         o.state_dir = state.c_str();
         bench_ok(cb_init(&o), "cb_init");
-        const std::filesystem::path testdata = cb::fs::from_text(checkout) / "src" / "formats" / "testdata";
+        const std::filesystem::path testdata = cb::fs::from_text(checkout) / "Drivers" / "Formats" / "tests" / "testdata";
         std::printf("%-44s %15s %15s %9s\n", "call (per call, fastest of rounds)", "SDK", "internal", "cost");
 
         for (const char* name : {"lz32.dll", "lzexpand.dll"}) {
@@ -206,7 +206,7 @@ int main(int argc, char** argv) {
 
         // L2: a C# program's document read and walked
         {
-            const std::string sieve = cb::fs::read_text(cb::fs::from_text(checkout) / "src" / "translate" / "testdata" / "csharp_sieve.l2.json");
+            const std::string sieve = cb::fs::read_text(cb::fs::from_text(checkout) / "Subsystems" / "Language" / "tests" / "testdata" / "csharp_sieve.l2.json");
             const auto [sdk_l2, int_l2] = bench_pair(7, 20, [&] {
                 cb_l2_doc* doc = nullptr;
                 bench_ok(cb_l2_read(sieve.data(), sieve.size(), &doc), "cb_l2_read");

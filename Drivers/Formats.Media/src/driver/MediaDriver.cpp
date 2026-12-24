@@ -54,6 +54,16 @@ std::uint32_t ConfidenceOf(cb::formats::media::VolumeKind kind) {
     }
 }
 
+// A DOS 1.x floppy's size (160, 180, 320 or 360 KB), with less than a sector after it: some imaging programs add a few bytes.
+bool IsOldFloppySize(std::uint64_t fileSize) {
+    for (const std::uint64_t kilobytes : {160, 180, 320, 360}) {
+        if (fileSize >= kilobytes * 1024 && fileSize < kilobytes * 1024 + 512) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // A whole-file FAT volume as its first bytes show it. The reader takes a boot sector with a plausible parameter block,
 // or none at all (DOS 1.x floppies) when the FAT's media word follows it -- enough to read a disk known to be one, too
 // little to tell one among other files (a WAV's samples passed). A volume claimed here also has its FAT begin with the
@@ -73,7 +83,7 @@ bool LooksLikeWholeFat(const std::uint8_t* head, std::size_t headSize, std::uint
     if (parameterBlock) {
         fatAt = static_cast<std::uint64_t>(u16(14)) * bytesPerSector;
         media = head[21];
-    } else if (fileSize != 160 * 1024 && fileSize != 180 * 1024 && fileSize != 320 * 1024 && fileSize != 360 * 1024) {
+    } else if (!IsOldFloppySize(fileSize)) {
         return false;
     }
     return fatAt + 3 <= headSize && head[fatAt] == media && head[fatAt + 1] == 0xFF && head[fatAt + 2] == 0xFF;

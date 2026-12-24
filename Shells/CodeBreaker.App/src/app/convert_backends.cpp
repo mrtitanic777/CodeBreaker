@@ -42,10 +42,10 @@
 #include "engine/lane_kit.hpp"
 #include "engine/lane_registry.hpp"
 #include "engine/machine_lanes.hpp"
+#include "files/files.hpp"
 #include "formats/language.hpp"
 #include "formats/cab.hpp"
 #include "formats/detect.hpp"
-#include "formats/media.hpp"
 #include "formats/pe.hpp"
 #include "symbols/cpp_classes.hpp"
 #include "formats/upx.hpp"
@@ -497,6 +497,13 @@ private:
 
 Plan cv_plan(const stdfs::path& input);
 
+// Whether the file is a Windows cabinet, by its first bytes (a disc image is not read whole for it).
+bool cv_is_cabinet(const stdfs::path& input) {
+    std::ifstream in(input, std::ios::binary);
+    char head[4] = {};
+    return in.read(head, sizeof head) && std::string_view(head, sizeof head) == "MSCF";
+}
+
 // The programs of a container written under `unpacked`; their source goes to `work/<program>/`.
 void cv_container_run(Reporter& r, const stdfs::path& input, const stdfs::path& work) {
     const stdfs::path unpacked = work / ".unpacked";
@@ -506,11 +513,7 @@ void cv_container_run(Reporter& r, const stdfs::path& input, const stdfs::path& 
 
     r.enter(State::Unpacking);
     std::vector<stdfs::path> programs;
-    const std::string head = [&] {
-        const Bytes b = fs::read_file(input);
-        return std::string(reinterpret_cast<const char*>(b.data()), std::min<std::size_t>(b.size(), 4));
-    }();
-    if (head == "MSCF") {
+    if (cv_is_cabinet(input)) {
         r.count(0, 1, "cabinet");
         const auto files = formats::cab::extract(input, unpacked);
         std::uint64_t n = 0;
@@ -519,24 +522,24 @@ void cv_container_run(Reporter& r, const stdfs::path& input, const stdfs::path& 
             if (cv_program_name(f.name, lane_extensions) && programs.size() < kCvMostPrograms) programs.push_back(f.path);
         }
     } else {
-        for (const std::unique_ptr<formats::media::Volume>& volume : formats::media::volumes(input)) {
-            std::vector<const formats::media::Entry*> wanted;
-            for (const formats::media::Entry& e : volume->files())
+        for (const files::Volume& volume : files::volumes(input)) {
+            std::vector<const files::Entry*> wanted;
+            for (const files::Entry& e : volume.files())
                 if (!e.is_dir && e.size > 0 && e.size <= kCvLargestProgram && cv_program_name(e.path, lane_extensions)) wanted.push_back(&e);
             std::sort(wanted.begin(), wanted.end(), [](auto* a, auto* b) { return a->size < b->size; });   // the small ones first: the most programs
             std::uint64_t n = 0;
-            for (const formats::media::Entry* e : wanted) {
+            for (const files::Entry* e : wanted) {
                 if (programs.size() >= kCvMostPrograms) break;
                 r.count(n++, wanted.size(), e->path);
                 const stdfs::path target = unpacked / std::format("{:03}", programs.size()) / fs::from_text(e->path).filename();
                 fs::make_dirs(target.parent_path());
-                fs::write_file(target, volume->read(*e));
+                fs::write_file(target, volume.read(*e));
                 programs.push_back(target);
             }
             r.count(wanted.size(), wanted.size());
         }
     }
-    if (programs.empty()) throw NotConvertible("There are no programs inside this image that CodeBreaker can read.");
+    if (programs.empty()) throw NotConvertible("There are no programs in this file that CodeBreaker can read.");
 
     r.enter(State::Disassembling);
     std::uint64_t done = 0, converted = 0;
@@ -708,13 +711,12 @@ Plan cv_plan(const stdfs::path& input) {
     }
     // a container: a cabinet, or an image with volumes of files
     try {
-        const Bytes b = fs::read_file(input);
-        if (b.size() >= 4 && std::string_view(reinterpret_cast<const char*>(b.data()), 4) == "MSCF") {
+        if (cv_is_cabinet(input)) {
             plan.route = cv_container_route();
             return plan;
         }
-        if (!formats::media::volumes(input).empty()) {
-            if (plan.what.empty()) plan.what = "disc or disk image";
+        if (!files::volumes(input).empty()) {
+            if (plan.what.empty()) plan.what = "disc, disk image or archive";
             plan.route = cv_container_route();
             return plan;
         }
@@ -896,7 +898,7 @@ std::vector<cap::Target> targets_for(const stdfs::path& file) {
 
 std::vector<std::string> program_extensions() {
     engine::register_all_lanes();
-    std::vector<std::string> out = {".exe", ".dll", ".com", ".sys", ".vxd", ".drv", ".cpl", ".ocx", ".scr", ".386", ".xex", ".xbe", ".cab", ".iso", ".img", ".bin"};
+    std::vector<std::string> out = {".exe", ".dll", ".com", ".sys", ".vxd", ".drv", ".cpl", ".ocx", ".scr", ".386", ".xex", ".xbe", ".cab", ".zip", ".iso", ".img", ".bin"};
     for (const std::string& e : engine::lane_program_extensions())
         if (std::find(out.begin(), out.end(), e) == out.end()) out.push_back(e);
     for (const std::string& e : cap::source_extensions())
@@ -907,7 +909,7 @@ std::vector<std::string> program_extensions() {
 std::string drop_hint() {
     std::string sources;
     for (const std::string& e : cap::source_extensions()) sources += (sources.empty() ? "" : " ") + e;
-    return ".exe, .dll, ROMs, disc images, source code (" + sources + ")";
+    return ".exe, .dll, ROMs, disc images, archives, source code (" + sources + ")";
 }
 
 Planner standard_planner(const std::string& target) {

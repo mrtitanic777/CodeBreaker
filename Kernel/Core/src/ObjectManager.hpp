@@ -69,6 +69,8 @@ public:
 
 private:
     CbStatus RegisterTypeLocked(std::string_view name, std::string_view owner);
+    // `path`, or with CB_OBJECT_UNIQUE_NAME the first of it, "<path>~2", "<path>~3" ... that is not taken.
+    std::string FreePath(const std::string& path, std::uint32_t flags);
     CbStatus Publish(const std::string& path, const char* typeName, std::uint32_t flags,
                      std::unique_ptr<ObjectBody> body, CbHandle& handle);
     CbStatus CreateLocked(std::string_view path, const ObjectType* type, std::uint32_t flags, Object*& created);

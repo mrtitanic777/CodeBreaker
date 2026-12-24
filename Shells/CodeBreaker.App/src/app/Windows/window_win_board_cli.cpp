@@ -1,6 +1,7 @@
 // app/Windows/window_win_board_cli.cpp -- the Board's command line: scan, convert, batch and trace a disc image or a trace without the window.
 // cb-unity: alone
 #include "app/Windows/window_win_app.hpp"
+#include "files/files.hpp"
 
 namespace cb::app::window::native {
 
@@ -278,7 +279,7 @@ int ww_board_trace(const std::string& trace, const std::string& disk, const std:
             installed = root / "trace_installed";
             if (!stdfs::is_directory(installed, ec)) {
                 const std::vector<std::string> kinds{"*.dll", "*.exe", "*.drv", "*.cpl", "*.ocx", "*.scr", "*.acm", "*.ax", "*.tlb", "*.ime"};
-                formats::media::extract(source, installed, kinds);
+                files::extract(source, installed, kinds);
             }
         }
         const std::vector<board::InstalledImage> images = board::read_installed(installed);

@@ -34,7 +34,7 @@ module's last handle closes the image in its driver.
 
 `CbCore_Initialize`, `Shutdown`, `GetVersion`; `RegisterObjectType`; `CreateObject`, `OpenObject`,
 `DuplicateHandle`, `CloseHandle`, `MakeTemporary`; `QueryObject`, `QueryObjectByPath`, `QueryObjectPath`;
-`EnumerateDirectory`; `RegisterDriver`, `LoadDriver`; `OpenImage`, `QueryImage`, `EnumerateSections`,
+`EnumerateDirectory`; `RegisterDriver`, `LoadDriver`; `OpenImage`, `OpenImageBytes`, `QueryDriverName`, `QueryImage`, `EnumerateSections`,
 `ReadImage`, `EnumerateFunctions`. Declared in `CbCore.h`; ordinals in `component.json`.
 
 ## Dependencies

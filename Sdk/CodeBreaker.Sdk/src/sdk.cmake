@@ -70,6 +70,12 @@ target_link_libraries(cb_sdk_reference PRIVATE cb_core)
 # ---- the installed SDK -----------------------------------------------------------------------------------------------------
 install(TARGETS cbsdk RUNTIME DESTINATION bin COMPONENT sdk LIBRARY DESTINATION lib COMPONENT sdk ARCHIVE DESTINATION lib COMPONENT sdk)
 install(FILES ${CB_SDK_HEADERS} DESTINATION include/cb COMPONENT sdk)
+# the kernel and the format drivers cb_binary_open asks (files/files.hpp), beside cbsdk.dll
+set(CB_SDK_KERNEL Core.dll Platform.dll Formats.Archives.dll Formats.Consoles.dll Formats.Media.dll Formats.Windows.dll Formats.Xbox.dll)
+add_dependencies(cbsdk ${CB_SDK_KERNEL})
+foreach(part IN LISTS CB_SDK_KERNEL)
+  install(PROGRAMS "$<TARGET_FILE:${part}>" DESTINATION $<IF:$<BOOL:${WIN32}>,bin,lib> COMPONENT sdk)   # (beside the library itself)
+endforeach()
 install(PROGRAMS "$<TARGET_FILE:decompiler>" DESTINATION bin COMPONENT sdk)
 if(CB_PREBUILT_LIBS)
   install(FILES ${CB_PREBUILT_LIBS} DESTINATION bin COMPONENT sdk)

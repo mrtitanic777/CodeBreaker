@@ -116,6 +116,12 @@ There is one program, `CodeBreaker.exe` (`Shells/CodeBreaker`): one command tabl
 servers (the library `Shells/CodeBreaker.App`) and the shell's own over the kernel (`open`, `list`, `namespace` ...). The
 kernel and the drivers are loaded by the first command that asks for them. A shell never includes a Core header directly.
 
+The window, the commands, the MCP server and `cbsdk.dll` open a person's file through `Sdk/CodeBreaker.Files`. A disc, disk
+image, cabinet or archive is always opened by Core and read by its driver. A program is described by the driver that claims it:
+when that is one of CodeBreaker's own, by the reader the driver is made of, which knows more than the driver interface carries
+(and with no other driver loaded, Core need not be asked). So a format is added by putting a `Formats.<Name>.dll` beside the
+program: `info`, `open`, the window, the MCP server and the SDK all read it then.
+
 ## Building and checking
 
 CMake, one target per component named for its binary, each buildable alone; output in `build/`.

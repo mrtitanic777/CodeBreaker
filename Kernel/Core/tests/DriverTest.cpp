@@ -228,6 +228,11 @@ void TestVolumes() {
     image.size = sizeof image;
     EXPECT(CbCore_QueryImage(volume, &image) == CB_STATUS_OBJECT_TYPE_MISMATCH);
 
+    char driver[64] = {};
+    size_t required = 0;
+    EXPECT(CbCore_QueryDriverName(volume, driver, sizeof driver, &required) == CB_STATUS_SUCCESS);
+    EXPECT(std::strcmp(driver, "Test.Volumes.dll") == 0);
+
     CbHandle second = CB_INVALID_HANDLE;
     EXPECT(CbCore_OpenVolume("DriverTest.volume", 1, 0, &second) == CB_STATUS_SUCCESS);
     EXPECT(CbCore_QueryVolume(second, &info) == CB_STATUS_SUCCESS && std::strcmp(info.label, "VOLUME1") == 0);
@@ -301,6 +306,28 @@ void TestOpenImage() {
     EXPECT(CbCore_OpenObject("\\", &root) == CB_STATUS_SUCCESS);
     EXPECT(CbCore_QueryImage(root, &image) == CB_STATUS_OBJECT_TYPE_MISMATCH);
     CbCore_CloseHandle(root);
+
+    char driver[64] = {};
+    size_t required = 0;
+    EXPECT(CbCore_QueryDriverName(module, driver, 4, &required) == CB_STATUS_BUFFER_TOO_SMALL && required == 16);
+    EXPECT(CbCore_QueryDriverName(module, driver, sizeof driver, &required) == CB_STATUS_SUCCESS);
+    EXPECT(std::strcmp(driver, "Test.Driver.dll") == 0);
+    // a second file of that name: refused, or given a name of its own; the same from memory
+    CbHandle twin = CB_INVALID_HANDLE;
+    EXPECT(CbCore_OpenImage("DriverTest.image", 0, &twin) == CB_STATUS_OBJECT_NAME_COLLISION);
+    EXPECT(CbCore_OpenImage("DriverTest.image", CB_OBJECT_UNIQUE_NAME, &twin) == CB_STATUS_SUCCESS);
+    CbHandle fromMemory = CB_INVALID_HANDLE;
+    EXPECT(CbCore_OpenImageBytes("folder/DriverTest.image", "TEST-memory", 11, CB_OBJECT_UNIQUE_NAME, &fromMemory) == CB_STATUS_SUCCESS);
+    EXPECT(CbCore_QueryObjectByPath("\\Modules\\DriverTest.image~2", &info) == CB_STATUS_SUCCESS);
+    EXPECT(CbCore_QueryObjectByPath("\\Modules\\DriverTest.image~3", &info) == CB_STATUS_SUCCESS);
+    EXPECT(CbCore_EnumerateSections(fromMemory, 0, &section) == CB_STATUS_SUCCESS && section.fileSize == 11);
+    EXPECT(CbCore_OpenImageBytes("empty", nullptr, 0, 0, &fromMemory) == CB_STATUS_INVALID_IMAGE_FORMAT);
+    EXPECT(CbCore_OpenImageBytes("empty", nullptr, 4, 0, &fromMemory) == CB_STATUS_INVALID_PARAMETER);
+    closedImages = 0;
+    EXPECT(CbCore_CloseHandle(twin) == CB_STATUS_SUCCESS);
+    EXPECT(CbCore_CloseHandle(fromMemory) == CB_STATUS_SUCCESS);
+    EXPECT(closedImages == 2);
+    closedImages = 0;
 
     EXPECT(CbCore_CloseHandle(module) == CB_STATUS_SUCCESS);
     EXPECT(closedImages == 1);

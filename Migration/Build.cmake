@@ -46,6 +46,9 @@ set(CB_AREA_ROOTS
   ${CB_REPO}/Subsystems/Verify/include
   ${CB_REPO}/Subsystems/Source/include
   ${CB_REPO}/Subsystems/Engine/include
+  ${CB_REPO}/Sdk/CodeBreaker.Files/include
+  ${CB_REPO}/Kernel/Core/include
+  ${CB_REPO}/Kernel/Platform/include
   ${CB_REPO}/Sdk/CodeBreaker.Sdk/include
   ${CB_REPO}/Shells/CodeBreaker.App/include
   ${CB_REPO}/Kernel/Runtime/src
@@ -196,6 +199,9 @@ set(CB_ONE_AREA_Source "source")
 set(CB_SRC_engine "${CB_REPO}/Subsystems/Engine/src")
 set(CB_TESTS_engine "${CB_REPO}/Subsystems/Engine/tests")
 set(CB_ONE_AREA_Engine "engine")
+set(CB_SRC_files "${CB_REPO}/Sdk/CodeBreaker.Files/src")
+set(CB_TESTS_files "${CB_REPO}/Sdk/CodeBreaker.Files/tests")
+set(CB_ONE_AREA_CodeBreaker.Files "files")
 set(CB_SRC_sdk "${CB_REPO}/Sdk/CodeBreaker.Sdk/src")
 set(CB_TESTS_sdk "${CB_REPO}/Sdk/CodeBreaker.Sdk/tests")
 set(CB_ONE_AREA_CodeBreaker.Sdk "sdk")
@@ -215,6 +221,7 @@ set(CB_AREA_dotnet "${CB_REPO}/Subsystems/DotNet/src")
 set(CB_AREA_emulate "${CB_REPO}/Subsystems/Emulator/src")
 set(CB_AREA_engine "${CB_REPO}/Subsystems/Engine/src")
 set(CB_AREA_exact "${CB_REPO}/Subsystems/Verify.Exact/src")
+set(CB_AREA_files "${CB_REPO}/Sdk/CodeBreaker.Files/src")
 set(CB_AREA_formats "${CB_REPO}/Drivers/Formats/src")
 set(CB_AREA_invert "${CB_REPO}/Subsystems/Invert/src")
 set(CB_AREA_java "${CB_REPO}/Subsystems/Java/src")
@@ -630,6 +637,7 @@ cb_area(compare)
 cb_area(emulate)
 
 cb_area(formats)
+cb_area(files)
 include("${CB_REPO}/Drivers/Formats/src/embed.cmake")   # text files of config/ built into the program as character arrays
 set(CB_CONFIG "${CB_REPO}/config")
 file(GLOB CB_FMT_FILES CONFIGURE_DEPENDS "${CB_CONFIG}/formats/*.fmt")   # (also read by generate_formats.cmake)
@@ -790,7 +798,7 @@ get_property(CB_ALL_AREAS GLOBAL PROPERTY CB_AREAS)
 # ---- the libraries each library links to: A names B when code of A calls code B defines. The graph has no cycles, and GNU ld reads each library once,
 # in order, so a call that makes one fails the Linux link: move the shared piece down, or invert the call. ----
 target_link_libraries(cb_analyze PUBLIC cb_base cb_core cb_formats cb_jobs cb_knowledge cb_platforms cb_symbols)
-target_link_libraries(cb_app PUBLIC cb_analyze cb_base cb_build cb_compare cb_core cb_coverage cb_decompile cb_engine cb_exact cb_formats cb_invert cb_java cb_jobs cb_knowledge cb_naming cb_platforms cb_recompile cb_source cb_store cb_symbols cb_toolchain cb_translate cb_ui cb_verify cb_x86cc cb_x86link cb_xna)
+target_link_libraries(cb_app PUBLIC cb_analyze cb_base cb_build cb_compare cb_core cb_coverage cb_decompile cb_engine cb_exact cb_files cb_formats cb_invert cb_java cb_jobs cb_knowledge cb_naming cb_platforms cb_recompile cb_source cb_store cb_symbols cb_toolchain cb_translate cb_ui cb_verify cb_x86cc cb_x86link cb_xna)
 target_link_libraries(cb_base PUBLIC cb_core cb_sqlite3)
 target_link_libraries(cb_build PUBLIC cb_base cb_core cb_decompile cb_exact cb_formats cb_l2 cb_platforms cb_store cb_symbols cb_toolchain cb_x86cc cb_x86link)
 target_link_libraries(cb_build_replay PUBLIC cb_core cb_x86cc cb_x86link)
@@ -803,6 +811,7 @@ target_link_libraries(cb_dotnet PUBLIC cb_core cb_formats cb_l2)
 target_link_libraries(cb_emulate PUBLIC cb_base cb_core cb_decompile cb_decompiler cb_formats cb_knowledge cb_platforms cb_symbols)
 target_link_libraries(cb_engine PUBLIC cb_analyze cb_base cb_build cb_core cb_decompile cb_emulate cb_exact cb_formats cb_java cb_jobs cb_knowledge cb_l2 cb_naming cb_platforms cb_source cb_store cb_symbols cb_toolchain cb_translate cb_verify)
 target_link_libraries(cb_exact PUBLIC cb_base cb_core cb_dosexec cb_formats cb_java cb_toolchain)
+target_link_libraries(cb_files PUBLIC cb_core cb_formats cb_platforms)   # (Core.dll itself is loaded when it is first asked, not linked)
 target_link_libraries(cb_formats PUBLIC cb_core cb_knowledge cb_xex cb_zlib ${CB_PROCESS_LIBS})   # (psapi: formats/capture reads a running process's module image)
 target_link_libraries(cb_invert PUBLIC cb_base cb_build cb_core cb_decompile cb_exact cb_formats cb_knowledge cb_platforms cb_symbols cb_toolchain)
 target_link_libraries(cb_java PUBLIC cb_base cb_core cb_decompile cb_formats cb_l2 cb_zlib)
@@ -813,7 +822,7 @@ target_link_libraries(cb_naming PUBLIC cb_analyze cb_base cb_build cb_compare cb
 target_link_libraries(cb_platforms PUBLIC cb_base cb_core cb_formats)
 target_link_libraries(cb_port PUBLIC cb_base cb_core cb_dosexec cb_store cb_translate cb_verify)
 target_link_libraries(cb_recompile PUBLIC cb_base cb_core cb_decompile cb_decompiler cb_formats cb_platforms cb_store cb_symbols)
-target_link_libraries(cb_sdk PUBLIC cb_base cb_core cb_decompile cb_decompiler cb_engine cb_formats cb_l2 cb_source cb_store cb_translate cb_verify)
+target_link_libraries(cb_sdk PUBLIC cb_base cb_core cb_decompile cb_decompiler cb_engine cb_files cb_formats cb_l2 cb_source cb_store cb_translate cb_verify)
 target_link_libraries(cb_source PUBLIC cb_analyze cb_base cb_build cb_compare cb_core cb_decompile cb_decompiler cb_emulate cb_exact cb_formats cb_jobs cb_knowledge cb_l2 cb_platforms cb_store cb_symbols cb_toolchain cb_translate)
 target_link_libraries(cb_store PUBLIC cb_base cb_core cb_formats cb_knowledge)
 target_link_libraries(cb_symbols PUBLIC cb_base cb_core cb_formats cb_knowledge cb_platforms cb_store)

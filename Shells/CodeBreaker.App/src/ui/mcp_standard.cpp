@@ -13,6 +13,7 @@
 #include "engine/lane_kit.hpp"
 #include "engine/lane_registry.hpp"
 #include "engine/machine_lanes.hpp"
+#include "files/files.hpp"
 #include "formats/detect.hpp"
 #include "store/functions.hpp"
 #include "verify/reconstruct.hpp"
@@ -101,7 +102,7 @@ Services standard_services(const config::Config& config, const base::Corpus& cor
         return lane ? std::string(base::lane_name(*lane)) : std::string();
     };
     s.inspect = [](const std::filesystem::path& file) {
-        Json out = formats::inspect::to_json(formats::inspect::describe(file));
+        Json out = formats::inspect::to_json(files::describe(file));
         if (out.is_object() && out.contains("path") && out["path"].is_string()) {   // (the path as the system writes it: the tools show it so)
             std::filesystem::path shown(out["path"].get<std::string>());
             out["path"] = shown.make_preferred().string();

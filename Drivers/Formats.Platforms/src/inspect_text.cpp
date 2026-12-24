@@ -700,7 +700,7 @@ struct InfoRun {
         }
         if (section == "strings") return strings_view(*path);
 
-        Description d = describe(*path, env.hooks);
+        Description d = env.describe ? env.describe(*path, env.hooks) : describe(*path, env.hooks);
         d.xex = xex_head;
         if (args.flag("markdown")) {
             emit(markdown(d));

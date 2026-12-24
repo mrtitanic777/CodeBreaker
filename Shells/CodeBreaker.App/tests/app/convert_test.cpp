@@ -10,6 +10,7 @@
 #include "core/testing.hpp"
 #include "formats/gb.hpp"
 #include "formats/xboxone_test_image.hpp"
+#include "formats/zip.hpp"
 #include "java/production.hpp"
 
 namespace cb::app::convert {
@@ -310,6 +311,19 @@ CB_TEST("app.convert.a_game_boy_cartridge_becomes_assembly_source", [] {
     CB_CHECK(f.percent_never_goes_down());
     CB_CHECK(stdfs::exists(done.output / "demo.asm"));
     CB_CHECK(!stdfs::exists(done.output / "demo.built.gb"));   // the program the writer built again to check itself is not source
+});
+
+CB_TEST("app.convert.a_game_in_a_zip_is_found_and_converted", [] {
+    CvFixture f;
+    f.input = f.dir.path() / "games.zip";
+    formats::ZipWriter zip;
+    zip.add("old/demo.gb", cv_cartridge());
+    zip.add("readme.txt", Bytes{'h', 'i'});
+    fs::write_file(f.input, zip.finish());
+    const Outcome done = convert(f.request(), standard_planner(), f.listener(), f.cancel);
+    CB_CHECK(done.state == State::Done);
+    CB_CHECK_EQ(done.route, "container");
+    CB_CHECK(stdfs::exists(done.output / "demo" / "demo.asm"));
 });
 
 CB_TEST("app.convert.random_bytes_are_unsupported", [] {
