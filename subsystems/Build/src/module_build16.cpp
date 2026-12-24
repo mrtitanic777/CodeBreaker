@@ -519,7 +519,7 @@ void decide_forced(Ctx16& c) {
     static const Regex unaff_cs(R"(\w+\([^;{}]*\bunaff_CS\b[^;{}]*\))");
     static const Regex own_data(R"(((?:\(\w+\)\s*)?&?codebreaker_code_\d+\.at_[0-9a-f]{4}(?:\[\d+\])?|\b(\w+))\s*,\s*unaff_CS\b)");
     // (... and read through CS where it stands: `MK_FP(unaff_CS,pcVar8)`, 2:A0C6's strings beside its code)
-    static const Regex own_read(R"(\bMK_FP\(\s*unaff_CS\s*,\s*(?:\([\w *]+\)\s*)?(&?codebreaker_code_\d+\.at_[0-9a-f]{4}(?:\[\d+\])?|\(*(\w+)))");
+    static const Regex own_read(R"(\b(?:MK_FP|CONCAT22)\(\s*unaff_CS\s*,\s*(?:\([\w *]+\)\s*)?(&?codebreaker_code_\d+\.at_[0-9a-f]{4}(?:\[\d+\])?|\(*(\w+)))");
     // (... and at a place worked out from one: `iVar1 = codebreaker_code_5.at_b32f; piVar2 = (LONG *)(iVar1 + 4); MK_FP(unaff_CS, piVar2)`, SYSDETMG's
     // sub_5_C3F2, whose table is read by number in its assembly)
     static const Regex takes_place(R"(\b(\w+) = ((?:\([\w ]+\**\)\s*|[\w.&+*\[\]() -])+);)");

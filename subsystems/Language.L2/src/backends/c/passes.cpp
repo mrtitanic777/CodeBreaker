@@ -572,6 +572,32 @@ void p_frame_through_ss(Nodes& nodes, const std::set<std::string>& arrays) {
     }
 }
 
+// Whether what `e` holds is a signed number (its type says) that something above it uses as one: a division, a shift right, a comparison, or a
+// conversion to a wider number, met before anything that takes the same bits either way. A half of a long, or two argument words read as one, is written as a
+// read of its place, whose type is made up here: unsigned, MMSYSTEM's MMIOSETBUFFER compared `_a2 < iVar6` and COMMCTRL's 8:0804 halved a width that way.
+static bool used_signed(const X& e, const ParentMap& parent) {
+    const auto kind_of = [](const X& n) {
+        const X t = n.get("type");
+        return t.is_dict() ? py::str_of(t.get("kind")) : std::string();
+    };
+    const auto bits = [](const std::string& kind) { return kind == "i8" ? 8 : kind == "i16" ? 16 : kind == "i32" ? 32 : 0; };
+    const int own = bits(kind_of(e));
+    if (own == 0) return false;
+    static const std::set<std::string> SIGNED = {"/", "%", "<", ">", "<=", ">="}, SAME = {"+", "-", "*", "&", "|", "^"};
+    X n = e;
+    for (X up = parent_of(parent, n); !up.is_none(); n = up, up = X(parent_of(parent, n))) {
+        if (up.get("node") == "Paren") continue;
+        if (up.get("node") == "Unary" && up.get("op") == "-" && !py::truthy(up.get("postfix"))) continue;
+        if (up.get("node") == "Cast") return bits(kind_of(up)) > own || kind_of(up) == "u32";
+        if (up.get("node") != "Binary") return false;
+        const std::string op = py::str_of(up.get("op"));
+        if (SIGNED.count(op)) return true;
+        if (op == ">>") return same(at(up, "left"), n);
+        if (!SAME.count(op) || bits(kind_of(up)) == 0) return false;
+    }
+    return false;
+}
+
 void p_pieces(Nodes& nodes, const std::set<std::string>&) {
     static const re::Regex PIECE("_(\\d+)_(\\d+)_");
     ParentMap parent = parents(nodes);
@@ -593,7 +619,9 @@ void p_pieces(Nodes& nodes, const std::set<std::string>&) {
         } else {
             bool ord = !p.is_none() && at(p, "node") == "Binary" &&
                        (at(p, "op") == "<" || at(p, "op") == ">" || at(p, "op") == "<=" || at(p, "op") == ">=");
-            if (ord) table = {{1, "int1"}, {2, "int2"}, {4, "int4"}};
+            const X own = e.get("type");
+            const std::string kind = own.is_dict() ? py::str_of(own.get("kind")) : std::string();
+            if ((ord && !py::startswith(kind, "u")) || used_signed(e, parent)) table = {{1, "int1"}, {2, "int2"}, {4, "int4"}};
             else table = {{1, "uint1"}, {2, "uint2"}, {4, "uint4"}};
             other = "uint2";
         }
@@ -818,7 +846,16 @@ void p_global_pointer_steps(Nodes& nodes, const std::set<std::string>&) {
             continue;
         else
             lb = last_name(at(e, "left"));
-        if (!lb.first.is_none() && lb.second != "*" && lb.second != ")" && PG.fullmatch(name_of(lb.first)))
+        if (lb.first.is_none() || lb.second == "*" || lb.second == ")" || !PG.fullmatch(name_of(lb.first))) continue;
+        // (a step from a pointer to more than a byte is counted in what it points at: `piRam10f8029c + -4` is 8 bytes back in USER's 5:0A6E, and as
+        // `(uint1 *)piRam10f8029c + -4` it was 4; EnumClipboardFormats looked for the end of its list half way through it)
+        const X type = at(lb.first, "type");
+        const std::string to = at(type, "kind") == "ptr" ? type_text(type.get("to"), "", false) : std::string();
+        const bool bytes = to.empty() || to == "uint1" || to == "int1" || to == "xunknown1" || to == "char" || to == "bool" || to == "code" || to == "void";
+        if (at(e, "node") == "Binary" && !bytes) {
+            if (now->sixteen) continue;   // (its module's header gives the global this type)
+            rewrite(lb.first, [type](const X& x) { return "(" + type_text(type, "", false) + ")" + name_of(x); });
+        } else
             rewrite(lb.first, [](const X& x) { return "(uint1 *)" + name_of(x); });
     }
 }
@@ -880,9 +917,19 @@ void p_joined_arguments(Nodes& nodes, const std::set<std::string>&) {
                 });
                 continue;
             }
-            rewrite(p, [a, one](const X&) { return "*(*(" + std::string(one ? "char" : "int2") + " __far * *)&" + a + ")"; });
-        } else
-            rewrite(e, [a](const X&) { return "(*(uint4 *)&" + a + ")"; });
+            // (four bytes where the read or the store is of four: MMSYSTEM's 3:0476 stores a long, `*_a3 = *(xunknown4 *)(iStack_a + 0xe)`, and half of it was
+            // written)
+            // (a store's own place has no type: what the pointer is to says it)
+            const X held = e.get("type");
+            const X ty = py::truthy(p.get("type")) ? p.get("type") : held.is_dict() ? held.get("to") : X();
+            const std::string kind = ty.is_dict() ? py::str_of(ty.get("kind")) : std::string();
+            const bool four = kind == "i32" || kind == "u32" || (kind == "class" && py::endswith(py::str_of(ty.get("name")), "4"));
+            const std::string of = four ? (kind == "i32" ? "int4" : "uint4") : one ? "char" : "int2";
+            rewrite(p, [a, of](const X&) { return "*(*(" + of + " __far * *)&" + a + ")"; });
+        } else {
+            const std::string as = used_signed(e, parent) ? "int4" : "uint4";
+            rewrite(e, [a, as](const X&) { return "(*(" + as + " *)&" + a + ")"; });
+        }
     }
 }
 
@@ -1607,6 +1654,13 @@ void p_far_casts(Nodes& nodes, const std::set<std::string>&) {
         // (or as a structure's field, whose own type may say near: a cast changes no width, so what is made a far pointer is four bytes)
         const bool field = x.get("node") == "Select" ? four || kind == "ptr" : x.get("node") == "Unary" && x.get("op") == "*" && !py::truthy(x.get("postfix")) && four;
         if (x.get("node") != "Name" && !field && !(global && at(p, "node") == "Call")) continue;
+        // (or compared with a far pointer: COMMCTRL's 6:30B6 and 6:2106, `a5 == (void *)a7->f_e`, where the near cast took the segment off)
+        const bool equals = field && at(p, "node") == "Binary" && (at(p, "op") == "==" || at(p, "op") == "!=");
+        const X beside = equals ? (same(at(p, "left"), e) ? at(p, "right") : at(p, "left")) : X();
+        if (equals && beside.get("node") == "Name" && now->far.count(name_of(beside)) != 0 && NEAR.fullmatch(cast_type(e))) {
+            make_far(e);
+            continue;
+        }
         if ((!read && (at(p, "node") != "Call" || same(at(p, "target"), e))) || !is_far(e.get("type")) || !(field || is_far(at(e, "x").get("type")))) continue;
         if (!NEAR.fullmatch(cast_type(e))) continue;
         // (a global of the data segment is a number to the compiler, `(*(int2 *)0x1506)`, and a near number made far has segment 0)

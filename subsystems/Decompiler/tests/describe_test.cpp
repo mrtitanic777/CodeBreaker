@@ -402,6 +402,10 @@ CB_TEST("decompile.describe.the_small_readers", [] {
     CB_CHECK_EQ(dsc::returns(code_of({0x6A, 0x0B, 0x0E, 0xE8, 0x08, 0x00, 0x90, 0x90, 0xCA, 0x06, 0x00, 0xCA, 0x02, 0x00, 0xCB}), 0).pops, 6);
     const dsc::RegisterArguments near_pointer = dsc::register_argument_bits(code_of({0xC8, 0x42, 0x00, 0x00, 0x53, 0x56, 0x53, 0xE8, 0x04, 0x00, 0x5B, 0x5E, 0xC9, 0xC3, 0xC3}), 0);
     CB_CHECK(near_pointer.bx != 0 && near_pointer.ax == 0 && near_pointer.dx == 0);
+    // enter 4, 0 / push si / push si / push bx / mov ax, [bp+0Ah] / les bx, [bp+6] / call far [bp+0Ch] / pop bx / pop si / cwd / pop si / leave / retf 0Ah:
+    // kept round a call through a pointer (VMODCTL's 2:05AA); with BX read after the pop, an argument kept over the call
+    CB_CHECK(!dsc::register_arguments(code_of({0xC8, 4, 0, 0, 0x56, 0x56, 0x53, 0x8B, 0x46, 0x0A, 0xC4, 0x5E, 0x06, 0xFF, 0x5E, 0x0C, 0x5B, 0x5E, 0x99, 0x5E, 0xC9, 0xCA, 0x0A, 0x00}), 0));
+    CB_CHECK_EQ(dsc::register_argument_bits(code_of({0x55, 0x8B, 0xEC, 0x53, 0xFF, 0x5E, 0x0C, 0x5B, 0x8B, 0x07, 0x5D, 0xC3}), 0).bx != 0, true);
     // cmp word ptr [282h], 0 / je / push bx / push 8 / call / ret: BX past the first jump is an argument (NETDI's 12:04D0); AX there is not
     CB_CHECK_EQ(dsc::register_argument_bits(code_of({0x83, 0x3E, 0x82, 0x02, 0x00, 0x74, 0x06, 0x53, 0x6A, 0x08, 0xE8, 0x01, 0x00, 0xC3, 0xC3}), 0).bx, 0xFFFF);
     CB_CHECK(!dsc::register_arguments(code_of({0x83, 0x3E, 0x82, 0x02, 0x00, 0x74, 0x06, 0x50, 0x6A, 0x08, 0xE8, 0x01, 0x00, 0xC3, 0xC3}), 0));
@@ -527,6 +531,38 @@ CB_TEST("decompile.describe.dx_read_after_a_call_that_sets_it_is_its_result", []
     dsc::DxReturns own(d);
     CB_CHECK(own.every_way({1, 0x70}, {}, false));
     CB_CHECK(!own.every_way({1, 0x60}, {}, false));
+});
+
+// DX read only where a conditional jump lands, after a call of a function that jumps on through a far pointer: POWER's 1:0108 and its way into the APM driver.
+CB_TEST("decompile.describe.dx_read_where_a_jump_lands_after_a_call_through_a_pointer", [] {
+    dsc::NeDescription d;
+    d.policy.dx_unspecified = true;
+    Bytes code(0x60, 0x90);
+    const auto put = [&](std::size_t at, std::initializer_list<std::uint8_t> bytes) { std::copy(bytes.begin(), bytes.end(), code.begin() + static_cast<std::ptrdiff_t>(at)); };
+    put(0x00, {0xE8, 0x3D, 0x00, 0x3D, 0x00, 0x04, 0x74, 0x03, 0x33, 0xC0, 0xC3, 0x0B, 0xD2, 0xC3});   // call 40h / cmp ax, 400h / jz 0Bh / xor ax, ax / ret / or dx, dx / ret
+    put(0x40, {0x33, 0xC0, 0xFF, 0x2E, 0x60, 0x00});                                                   // xor ax, ax / jmp far [60h]
+    d.images[1] = d.segment_bytes[1] = code;
+    for (const std::uint32_t off : {0x00u, 0x40u}) d.names[dsc::address(1, off)] = "f" + std::to_string(off);
+    CB_CHECK(dsc::callers_read_dx(d, nullptr) == (std::set<dsc::SegOff>{{1, 0x40}}));
+    dsc::DxReturns own(d);
+    CB_CHECK(own.every_way({1, 0x40}, {}, true));
+});
+
+// USER's 11:0A50 tests DX after KERNEL.354 (GetAppCompatFlags), which no SDK declares: it returns four bytes.
+CB_TEST("decompile.describe.an_import_after_which_dx_is_read_returns_four_bytes", [] {
+    dsc::NeDescription d;
+    Bytes code(0x60, 0x90);
+    const auto put = [&](std::size_t at, std::initializer_list<std::uint8_t> bytes) { std::copy(bytes.begin(), bytes.end(), code.begin() + static_cast<std::ptrdiff_t>(at)); };
+    put(0x00, {0x9A, 0x10, 0x00, 0x00, 0xE0, 0x89, 0x46, 0xF2, 0x89, 0x56, 0xF4, 0xC3});   // lcall E000:0010 / mov [bp-0Eh], ax / mov [bp-0Ch], dx / ret
+    put(0x20, {0x9A, 0x00, 0x00, 0x00, 0xE0, 0x89, 0x46, 0xF2, 0xC3});                     // lcall E000:0000 / mov [bp-0Eh], ax / ret
+    put(0x40, {0x33, 0xD2, 0x9A, 0x20, 0x00, 0x00, 0xE0, 0x89, 0x56, 0xF4, 0xC3});         // xor dx, dx / lcall E000:0020 / mov [bp-0Ch], dx / ret: its own DX
+    d.images[1] = d.segment_bytes[1] = code;
+    d.imports = {"KERNEL_1", "KERNEL_354", "KERNEL_2"};
+    for (const std::uint32_t off : {0x00u, 0x20u, 0x40u}) d.names[dsc::address(1, off)] = "f" + std::to_string(off);
+    std::set<std::string> read;
+    CB_CHECK(dsc::callers_read_dx(d, nullptr, &read).empty());
+    CB_CHECK(read == std::set<std::string>{"KERNEL_354"});
+    CB_CHECK(dsc::callers_read_dx(d, nullptr).empty());
 });
 
 // A function that pops its return address and jumps back through the register returns there (USER's 12:4E5A).

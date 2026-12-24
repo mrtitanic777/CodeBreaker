@@ -1589,10 +1589,33 @@ void take_registers(const Insn& i, const std::set<std::string_view>& saved, std:
 
 RegisterArguments register_arguments_within(const Code16& code, std::int64_t off, int depth) {
     const std::set<std::string_view> saved = given_back(code, off);
+    // (BX pushed to be kept round something and popped again before the way leaves, nothing reading it after: NETDI's 39:0000 round its `int 2Fh`, VMODCTL's
+    // 2:05AA round a call through a pointer -- taken for its argument, each caller's C handed on a BX it never had)
+    const auto kept_round = [&code](const Insn& i) {
+        if (i.mn != "push" || i.op_str != "bx") return false;
+        bool popped = false;
+        int above = 0;   // words pushed since: the pop is of this push where there are none
+        for (const Insn& on : code.decode(i.end(), i.end() + 64, true)) {
+            if (on.in_group(kGroupJump) || on.in_group(kGroupRet) || !on.regs_ok) break;
+            const auto touches = [&](const auto& registers) {
+                return std::any_of(registers.begin(), registers.end(), [](std::uint16_t r) { return argument_register(register_name16(r)) == "bx"; });
+            };
+            if (popped && touches(on.regs_read)) return false;
+            if (popped && touches(on.regs_write)) break;
+            if (popped) continue;
+            if (on.mn == "push") ++above;
+            else if (on.mn == "pop" && above-- == 0) {
+                if (on.op_str != "bx") return false;
+                popped = true;
+            }
+        }
+        return popped;
+    };
     RegisterArguments first;
     std::set<std::string_view> set;
     for (const Insn& i : code.decode(off, off + 64, true)) {
         if (i.in_group(kGroupJump) || i.in_group(kGroupCall) || i.in_group(kGroupRet) || eq_any(i.mn, {"int", "iret", "retf"}) || !i.regs_ok) break;
+        if (!set.count("bx") && kept_round(i)) continue;
         take_registers(i, saved, set, first);
     }
     // It takes some: what else it takes may be read past its first jump, or by a near function it calls with them as they came. One that takes none there may
@@ -1618,14 +1641,7 @@ RegisterArguments register_arguments_within(const Code16& code, std::int64_t off
                 }
                 break;   // (it leaves its own in all three)
             }
-            // (pushed to be kept, popped again before the way leaves: NETDI's 39:0000 around its `int 2Fh`)
-            bool kept = false;
-            if (i.mn == "push" && i.op_str == "bx" && !written.count("bx"))
-                for (const Insn& on : code.decode(i.end(), i.end() + 64, true)) {
-                    if (on.in_group(kGroupJump) || on.in_group(kGroupRet)) break;
-                    if (on.mn == "pop" && on.op_str == "bx") kept = true;
-                }
-            if (!kept) take_registers(i, saved, written, taken);
+            if (written.count("bx") || !kept_round(i)) take_registers(i, saved, written, taken);
             if (i.in_group(kGroupJump)) {
                 if (!i.imm_first()) break;
                 const std::int64_t to = i.first_imm() & 0xFFFF;
@@ -2067,8 +2083,9 @@ std::set<SegOff> callers_read_ax(const NeDescription& d, const std::set<SegOff>&
 // it returned (SETUPX's 4:6C9C: `lcall SUREGCREATEKEY / or dx, ax`, the key's LONG result, read as an int and a DX nothing in
 // the C had set). `edges`, given, has (caller, callee) added for each call whose AX and DX go back to the caller's own caller
 // as they are (nothing writes either before the return, a jump to it followed): if the caller returns four bytes, so does
-// the callee (SUREGQUERYVALUEEX hands back sub_31_002A's).
-std::set<SegOff> callers_read_dx(const NeDescription& d, std::vector<std::pair<SegOff, SegOff>>* edges) {
+// the callee (SUREGQUERYVALUEEX hands back sub_31_002A's). `imports`, given, has the imports read so added, by symbol: one the SDK has no
+// declaration of was taken to return a word, and USER's 11:0A50 lost the upper half of KERNEL.354's (GetAppCompatFlags: `test dx, 800h`).
+std::set<SegOff> callers_read_dx(const NeDescription& d, std::vector<std::pair<SegOff, SegOff>>* edges, std::set<std::string>* imports) {
     std::set<SegOff> out;
     std::map<std::int64_t, std::vector<std::int64_t>> starts;   // segment -> sorted function offsets
     for (const auto& [va, name] : d.names) {
@@ -2138,9 +2155,10 @@ std::set<SegOff> callers_read_dx(const NeDescription& d, std::vector<std::pair<S
                     if (tgt) edges->push_back({SegOff{static_cast<std::uint32_t>(seg), static_cast<std::uint32_t>(*own)}, *tgt});
                 }
             }
-            if (!is_direct_call(i)) continue;
-            const std::optional<SegOff> target = direct_call_target(i, seg);
-            if (!target) continue;
+            const std::string* import = imports ? import_called(d, i) : nullptr;
+            if (!import && !is_direct_call(i)) continue;
+            const std::optional<SegOff> target = import ? std::nullopt : direct_call_target(i, seg);
+            if (!import && !target) continue;
             // (not when the caller set DX itself just before: what it reads may be its own, kept -- KEYBOARD's 9:0367 saves AX
             // and BX and leaves DX alone -- nor for a _fastcall callee, whose DX may be its argument)
             bool set_before = false;
@@ -2148,19 +2166,27 @@ std::set<SegOff> callers_read_dx(const NeDescription& d, std::vector<std::pair<S
                 if (ins[q].regs_ok && hits_dx(ins[q].regs_write)) set_before = true;
             // (one that sets DX itself left nothing of the caller's: USER's 6:598A, a window found by its thread, called `push dx / push ax / push di / call`
             // and read `mov si, dx / shl esi, 10h`: described as a word, its C lost the pointer's upper half)
-            if (set_before && !loses_dx(*target)) continue;
+            if (set_before && (import || !loses_dx(*target))) continue;
             // (but one that sets it as well: USER's 8:29A0 takes a long in DX:AX and gives a pointer back in them)
-            if (d.segment_bytes.contains(target->seg) && register_arguments(d.loaded(target->seg), target->off) && !loses_dx(*target)) continue;
-            for (std::size_t q = k + 1; q < std::min(ins.size(), k + 8); ++q) {
+            if (target && d.segment_bytes.contains(target->seg) && register_arguments(d.loaded(target->seg), target->off) && !loses_dx(*target)) continue;
+            // (both ways of a conditional jump: POWER's 1:0108 calls the APM driver, `cmp ax, 400h / jz`, and reads DX where the jump lands)
+            std::vector<std::size_t> ways{k + 1};
+            std::set<std::size_t> gone;
+            for (std::size_t way = 0; way < ways.size() && way < 4; ++way)
+            for (std::size_t q = ways[way], last = std::min(ins.size(), q + 7); q < last; ++q) {
+                if (!gone.insert(q).second) break;
                 const Insn& s = ins[q];
                 // (under dx_unspecified a conditional jump is gone through, on the way that falls on: GDI's 1:5FC1 `call 1268 / cmp / je / les / mov
                 // es:[bx], ax / mov es:[bx+2], dx` reads the DX on one way only)
                 const bool conditional = d.policy.dx_unspecified && s.in_group(kGroupJump) && s.mn != "jmp" && s.mn != "ljmp" && s.mn.starts_with('j');
+                if (conditional && s.imm_first())
+                    if (const auto landing = at.find(s.first_imm() & 0xFFFF); landing != at.end()) ways.push_back(landing->second);
                 if ((s.in_group(kGroupJump) && !conditional) || s.in_group(kGroupCall) || s.in_group(kGroupRet) || eq_any(s.mn, {"int", "iret", "leave"})) break;
                 if (!s.regs_ok) break;
                 if ((s.mn == "xor" || s.mn == "sub") && s.op_str == "dx, dx") break;   // (cleared: written, not read)
                 if (hits_dx(s.regs_read)) {
-                    out.insert(*target);
+                    if (import) imports->insert(*import);
+                    else out.insert(*target);
                     break;
                 }
                 if (hits_dx(s.regs_write)) break;
@@ -2408,6 +2434,8 @@ bool DxReturns::every_way(const SegOff& place, const std::set<SegOff>& four, boo
         if (!reach.count(i.address)) continue;
         if (i.mn == "jmp" || i.mn == "ljmp") {
             const Target t = target_of(i);
+            // (through a far pointer, `jmp far [60h]`, POWER's way into the APM driver: what is there returns for it, DX as it leaves it)
+            if (i.mn == "ljmp" && t.kind == Kind::None) jumped_on = true;
             if (t.kind == Kind::Out || (t.kind == Kind::Place && t.place != place && !(t.place.seg == sg && off <= t.place.off && t.place.off < end) &&
                                         !(t.place.seg == sg && f->at.count(t.place.off)))) {
                 if (!handed_on(i)) return false;
@@ -2462,7 +2490,7 @@ bool DxReturns::every_way(const SegOff& place, const std::set<SegOff>& four, boo
             preds_of(r, one);
             if (sets_dx(std::move(one))) return true;
         }
-        return false;
+        return jumped_on;
     }
     std::vector<std::optional<std::int64_t>> work;
     for (const Insn* r : ends) preds_of(r, work);

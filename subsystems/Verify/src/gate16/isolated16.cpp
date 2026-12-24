@@ -445,6 +445,30 @@ static std::optional<std::string> interrupt_difference(const GatePrint& a, const
     return std::nullopt;
 }
 
+// Whether two runs' calls differ in nothing but words one side has a name for (`&sub_8_0000`, `stack`) and the other has not, or names another way.
+bool names_alone_differ(const std::vector<std::string>& a, const std::vector<std::string>& b) {
+    if (a.size() != b.size()) return false;
+    const auto named = [](std::string_view w) { return w.starts_with('&') || w == "stack" || w == "DS" || w == "SS"; };
+    bool any = false;
+    for (std::size_t k = 0; k < a.size(); ++k) {
+        if (a[k] == b[k]) continue;
+        const std::vector<std::string_view> x = text::split(a[k], ","), y = text::split(b[k], ",");
+        if (x.size() != y.size()) return false;
+        for (std::size_t w = 0; w < x.size(); ++w) {
+            if (x[w] == y[w]) continue;
+            const auto bare = [](std::string_view s) {
+                if (const std::size_t open = s.find('('); open != std::string_view::npos && !s.ends_with('(')) s.remove_prefix(open + 1);
+                while (s.ends_with(')')) s.remove_suffix(1);
+                return s;
+            };
+            if (w == 0 && x[0].substr(0, x[0].find('(')) != y[0].substr(0, y[0].find('('))) return false;
+            if (!named(bare(x[w])) && !named(bare(y[w]))) return false;
+            any = true;
+        }
+    }
+    return any;
+}
+
 std::optional<std::string> gate_difference(const GatePrint& a, const GatePrint& b) {
     if (a.exit == "truncated" || b.exit == "truncated") {
         // (a run stopped at the instruction cap says nothing past where it stopped: a long loop -- a count read from the patterned memory -- ran its
@@ -1073,6 +1097,25 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
                 // (ours ran out of steps on the way there: a `rep stosw` over thousands of words is one instruction and its loop in C is many. SYSDETMG's 4:5484)
                 if (fb.exit == "truncated" && y.size() < x.size() && std::equal(y.begin(), y.end(), x.begin())) return std::nullopt;
                 if (!std::equal(x.begin(), x.end(), y.begin(), y.begin() + static_cast<std::ptrdiff_t>(std::min(x.size(), y.size()))) || y.size() < x.size()) {
+                    // (one on which the original calls something else when its stack only begins elsewhere reads its own frames through a made-up pointer, and the
+                    // frames of the build lie otherwise: USER's 9:2712, which calls itself over and over until it walks a list in its own stack)
+                    if (!v.context) {
+                        const emulate::Run kept = last_orig;
+                        bool minds = false;
+                        try {
+                            for (const std::size_t more : {6u, 17u}) {
+                                Vector16 lower = v;
+                                lower.args.resize(lower.args.size() + more, 0);
+                                minds = minds || original_run(lower, v.noisy ? noisy : Bytes(), nullptr).print.calls != x;
+                            }
+                        } catch (const NotFoundError&) {
+                            throw;
+                        } catch (const Error&) {   // (the emulator fell over on it: the difference stands)
+                            minds = false;
+                        }
+                        last_orig = kept;
+                        if (minds) return std::nullopt;
+                    }
                     std::vector<std::string> x2(x.begin(), x.begin() + static_cast<std::ptrdiff_t>(std::min<std::size_t>(2, x.size())));
                     std::vector<std::string> y2(y.begin(), y.begin() + static_cast<std::ptrdiff_t>(std::min<std::size_t>(2, y.size())));
                     const std::string calls_differ = std::format("{}: calls: original {}, ours {}", gate_input_text(v), iso_list(x2, 0), iso_list(y2, 0));
@@ -1146,6 +1189,31 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
                         } catch (const Error&) {   // (the emulator fell over on it: the difference stands)
                         }
                     }
+                    last_ours = kept;
+                }
+                // (nor when a number made of an answer happens to look like a place: USER's 13:0AA4 halves one until it is 0000:D040, "the first function of
+                // segment 8", and its 15:1D24 passes one that lies where the stack is. With each answer a little off the same calls are made, and the two do
+                // the same; a place the C has wrong is wrong whatever was answered)
+                if (v.guided && !v.answers.empty() && d->starts_with("calls: ") && names_alone_differ(fa.print.calls, fb.calls)) {
+                    const emulate::Run kept_orig = last_orig, kept = last_ours;
+                    bool chance = true;
+                    try {
+                        for (const std::uint32_t off : {0x0002u, 0x0016u, 0x010Au}) {
+                            Vector16 near = v;
+                            for (auto& [call, answer] : near.answers) {
+                                const std::uint32_t low = answer & 0xFFFF, high = answer >> 16;
+                                answer = (low >= 0x100 ? (low + off) & 0xFFFF : low) | (high >= 0x100 ? (high + off) & 0xFFFF : high) << 16;
+                            }
+                            const GatePrint there = original_run(near, v.noisy ? noisy : Bytes(), nullptr).print;
+                            chance = chance && there.exit == fa.print.exit && there.calls.size() == fa.print.calls.size() && !gate_difference(there, ours_run(near, v.noisy ? noisy : Bytes()));
+                        }
+                    } catch (const NotFoundError&) {
+                        throw;
+                    } catch (const Error&) {   // (the emulator fell over on it: the difference stands)
+                        chance = false;
+                    }
+                    if (chance) return std::nullopt;
+                    last_orig = kept_orig;
                     last_ours = kept;
                 }
                 // (both fault, at the same place among the calls: which stores were made before it is the compiler's order -- SETUPX's 33:1C02 clears a variable

@@ -249,6 +249,7 @@ struct NeDescription : Description {
     std::set<SegOff> far_called;                         // (seg, off) a far call reaches
     std::set<std::string> caller_cleaned;                // imports that leave their arguments to the caller (caller_cleaned_imports)
     std::map<std::string, std::string> import_names;     // symbol -> the import's real name
+    std::set<std::string> long_undeclared;               // the imports with no SDK declaration whose callers read DX: four bytes returned
     std::set<Va> long_imports;                           // the imports that return four bytes, by the address calls of them have
     std::set<Va> unread;                                 // the functions whose DX no caller reads (results: 2, see unread_dx)
     std::map<std::string, Declared> import_declared;     // symbol -> how the 16-bit SDK declares it (Pascal functions only)
@@ -443,7 +444,7 @@ private:
 
 // The functions a call to which is followed, before anything else could set it, by a read of DX. `edges`, when given,
 // has (caller, callee) added.
-std::set<SegOff> callers_read_dx(const NeDescription& d, std::vector<std::pair<SegOff, SegOff>>* edges = nullptr);
+std::set<SegOff> callers_read_dx(const NeDescription& d, std::vector<std::pair<SegOff, SegOff>>* edges = nullptr, std::set<std::string>* imports = nullptr);
 // Is the function at `off` a helper whose effect is on its caller's registers (a short straight run to a plain `ret`
 // that leaves SI, DI or DS changed)?
 bool register_helper(const Code16& code, std::int64_t off, std::optional<std::int64_t> end = std::nullopt);

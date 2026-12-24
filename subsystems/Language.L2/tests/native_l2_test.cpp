@@ -189,6 +189,72 @@ CB_TEST("translate.native_l2.a_far_pointer_in_memory_is_read_through_whole", [] 
     CB_CHECK(text.find("*(int4 __far *)*(xunknown4 *)") != std::string::npos);
 });
 
+// What a 16-bit function's C must keep of its numbers' kinds, from bodies MMSYSTEM and COMMCTRL have.
+static std::string win16_text(const nl::Library* lib, const Json& body, const std::vector<std::pair<std::string, Json>>& params, const std::set<std::string>& locals4 = {}) {
+    Json doc = function_doc(body);
+    Json given_params = Json::array();
+    for (const auto& [n, type] : params) given_params.push_back(Json{{"node", "Param"}, {"sym", Json{{"kind", "param"}, {"name", n}}}, {"type", type}});
+    doc["params"] = given_params;
+    Json all = Json::array();
+    for (const std::string& n : locals4) all.push_back(Json{{"node", "Local"}, {"sym", Json{{"kind", "local"}, {"name", n}}}, {"type", Json{{"kind", "class"}, {"name", "xunknown4"}}}});
+    for (const Json& s : body) all.push_back(s);
+    doc["body"] = all;
+    doc["origin"] = parse(R"({"module":"","segment":1,"offset":0})");
+    cb::translate::ctree::Given given;
+    given.lane = cb::translate::ctree::Lane::win16;
+    given.selector = 0x1018;
+    return lib->function(doc, moved_all(), given, nullptr);
+}
+
+CB_TEST("translate.native_l2.a_signed_number_read_by_place_stays_signed", [] {
+    const nl::Library* lib = library();
+    if (lib == nullptr) return;
+    const auto typed = [](Json n, const char* kind) {
+        n["type"] = Json{{"kind", kind}};
+        return n;
+    };
+    const auto less = [&](const char* kind) {
+        const Json a = typed(Json{{"node", "Name"}, {"sym", Json{{"kind", "param"}, {"name", "_a1"}}}}, kind);
+        return win16_text(lib, Json::array({Json{{"node", "Return"}, {"expr", binary("<", a, typed(lit(1), kind))}}}), {{"a1", Json{{"kind", "i16"}}}, {"a2", Json{{"kind", "i16"}}}});
+    };
+    CB_CHECK(less("i32").find("(*(int4 *)&a1)") != std::string::npos);   // (MMIOSETBUFFER)
+    CB_CHECK(less("u32").find("(*(uint4 *)&a1)") != std::string::npos);
+    const auto halved = [&](const char* kind) {
+        const Json x = Json{{"node", "Name"}, {"sym", Json{{"kind", "local"}, {"name", "xStack_2c"}}}, {"type", Json{{"kind", "class"}, {"name", "xunknown4"}}}};
+        const Json half = Json{{"node", "Select"}, {"obj", x}, {"sym", Json{{"kind", "field"}, {"name", "_2_2_"}}}, {"type", Json{{"kind", kind}}}};
+        const Json sum = typed(binary("-", half, typed(lit(3), kind)), kind);
+        return win16_text(lib, Json::array({Json{{"node", "Return"}, {"expr", typed(binary("/", Json{{"node", "Paren"}, {"x", sum}}, typed(lit(2), kind)), kind)}}}), {}, {"xStack_2c"});
+    };
+    CB_CHECK(halved("i16").find("*(int2 *)((char *)&") != std::string::npos);   // (COMMCTRL's 8:0804)
+    CB_CHECK(halved("u16").find("*(uint2 *)((char *)&") != std::string::npos);
+});
+
+CB_TEST("translate.native_l2.a_step_from_a_global_pointer_is_counted_in_what_it_points_at", [] {
+    const nl::Library* lib = library();
+    if (lib == nullptr) return;
+    const auto step = [&](const Json& to) {
+        const Json p = Json{{"node", "Name"}, {"sym", Json{{"kind", "global"}, {"name", "piRam10f8029c"}}}, {"type", ptr(to, "near")}};
+        Json sum = binary("+", p, lit(-4));
+        sum["type"] = ptr(to, "near");
+        return win16_text(lib, Json::array({Json{{"node", "Return"}, {"expr", sum}}}), {});
+    };
+    CB_CHECK(step(Json{{"kind", "i16"}}).find("(uint1 *)piRam10f8029c") == std::string::npos);   // (USER's 5:0A6E: 8 bytes back, not 4)
+    CB_CHECK(step(Json{{"kind", "i16"}}).find("piRam10f8029c + -4") != std::string::npos);
+    CB_CHECK(step(Json{{"kind", "class"}, {"name", "xunknown1"}}).find("(uint1 *)piRam10f8029c + -4") != std::string::npos);
+});
+
+CB_TEST("translate.native_l2.a_store_through_joined_words_is_as_wide_as_it_was", [] {
+    const nl::Library* lib = library();
+    if (lib == nullptr) return;
+    const auto store = [&](const Json& type) {
+        const Json a = Json{{"node", "Name"}, {"sym", Json{{"kind", "param"}, {"name", "_a1"}}}, {"type", ptr(type, "far")}};
+        const Json set = Json{{"node", "Assign"}, {"target", Json{{"node", "Unary"}, {"op", "*"}, {"x", a}}}, {"value", lit(5)}};
+        return win16_text(lib, Json::array({Json{{"node", "ExprStmt"}, {"expr", set}}}), {{"a1", Json{{"kind", "i16"}}}, {"a2", Json{{"kind", "i16"}}}});
+    };
+    CB_CHECK(store(Json{{"kind", "class"}, {"name", "xunknown4"}}).find("*(*(uint4 __far * *)&a1)") != std::string::npos);   // (MMSYSTEM's 3:0476)
+    CB_CHECK(store(Json{{"kind", "i16"}}).find("*(*(int2 __far * *)&a1)") != std::string::npos);
+});
+
 CB_TEST("translate.native_l2.passes_moved_onto_the_tree", [] {
     // c_text's far and near-call passes done on the tree: a four-byte pointer is written __far where it is declared and in the
     // cast assigned to it; a call through a word is near

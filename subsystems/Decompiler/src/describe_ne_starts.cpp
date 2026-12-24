@@ -22,6 +22,16 @@ ByteView stored_bytes(const formats::ne::Module& m, const Segment& s) {
     return whole.subspan(s.file_offset, std::min<std::uint64_t>(s.length, whole.size() - s.file_offset));
 }
 
+// The same as the loader leaves them, with the zeros the file leaves out: MMSYSTEM's segment 11 ends `ret 4` stored as C2 04, and read without its last
+// byte the function there had no return and was taken for far.
+Bytes loaded_bytes(const formats::ne::Module& m, const Segment& s) {
+    const ByteView stored = stored_bytes(m, s);
+    Bytes out(stored.begin(), stored.end());
+    constexpr std::uint32_t kInstructionTail = 4;
+    if (!out.empty() && s.min_alloc > s.length) out.resize(out.size() + std::min<std::uint32_t>(s.min_alloc - s.length, kInstructionTail), 0);
+    return out;
+}
+
 // Offsets inside one code segment that two or more `call rel16` sites agree on. A stray 0xE8 in data does not
 // coincide with another, so an agreed target is a real function start.
 std::vector<std::int64_t> near_call_targets(ByteView code) {
@@ -518,7 +528,7 @@ std::map<SegOff, Distance> find_functions(const formats::ne::Module& m) {
         // right after another function's end. Taken for that one's tail, it was erased with it when that one was rebuilt
         // from C (USER had 95)
         auto& slot = codes[s.index];
-        slot = std::make_unique<Code16>(Bytes(stored.begin(), stored.end()));
+        slot = std::make_unique<Code16>(loaded_bytes(m, s));
         for (std::int64_t off : prologues_after_ends(*slot)) {
             const Return how = returns(*slot, off, 600);
             out.try_emplace(SegOff{s.index, static_cast<std::uint32_t>(off)}, how.kind.value_or(Distance::Far));
@@ -537,7 +547,7 @@ std::map<SegOff, Distance> find_functions(const formats::ne::Module& m) {
             const Code16 code(s.file_offset != 0 ? Bytes(stored_bytes(m, s).begin(), stored_bytes(m, s).end()) : Bytes{});
             // (a segment of texts is far: its selector is taken as this one's -- NETDI's C passed 11A8h, the number the description gives segment 54,
             // with each of its strings)
-            out[SegOff{s.index, 0}] = of_texts(code.bytes()) ? Distance::Far : returns(code, 0, 600).kind.value_or(Distance::Far);
+            out[SegOff{s.index, 0}] = of_texts(code.bytes()) ? Distance::Far : returns(Code16(loaded_bytes(m, s)), 0, 600).kind.value_or(Distance::Far);
         }
     }
     // what the code calls, followed from every start known -- one call is enough when it is in code that is followed (a

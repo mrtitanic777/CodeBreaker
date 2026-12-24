@@ -199,6 +199,9 @@ void p_code_segment_reads(Nodes& nodes, const std::set<std::string>&) {
                 up = p;
             }
             reads.push_back({args[1], called ? "call" : ""});
+        } else if (fn && *fn == "CONCAT22" && args.size() == 2 && is_cs(args[0])) {
+            // (its two halves joined as a number, for a parameter declared one: WinHelp's data, the list of topics SYSCLASS keeps at 1:02F3)
+            if (!is_cs(args[1])) far.push_back(args[1]);
         } else if (!fn || *fn != "MK_FP") {
             for (size_t k = 0; k + 1 < args.size(); k++)
                 if (is_cs(args[k + 1]) && !is_cs(args[k])) far.push_back(args[k]);
@@ -265,7 +268,36 @@ void p_code_segment_reads(Nodes& nodes, const std::set<std::string>&) {
                 if (std::any_of(held.begin(), held.end(), [&](const std::string& name) { return with_cs.count(name) != 0; })) far.push_back(value);
             }
     }
-    if (reads.empty() && far.empty() && variables.empty()) return;
+    // ... and in two variables set apart from each other: `iVar12 = 0x2e4; .. iVar8 = unaff_CS; .. KERNEL_226(.., iVar12, iVar8, ..)` (MMSYSTEM's 3:1116, whose
+    // text kept the place it had in the original). The segment's variable holds CS at that call, whatever it holds elsewhere.
+    std::vector<X> apart;
+    std::map<std::string, Reaching> reach;
+    const auto reach_of = [&](const std::string& sym) -> const Reaching& {
+        if (!reach.count(sym)) reach.emplace(sym, reaching(now->doc.get("body"), sym));
+        return reach.at(sym);
+    };
+    const auto holds_cs = [&](const X& n) {
+        const X use = bare(n);
+        if (use.is_none() || use.get("node") != "Name" || !ident(use) || is_cs(use)) return false;
+        const Reaching& r = reach_of(name_of(use));
+        const auto defs = r.uses.find(id(use));
+        if (r.escapes || defs == r.uses.end() || defs->second.empty()) return false;
+        std::size_t set = 0;
+        for (auto& np : nodes)
+            if (at(np.e, "node") == "Assign" && !py::truthy(np.e.get("op")) && defs->second.count(id(np.e)) && is_cs(at(np.e, "value"))) ++set;
+        return set == defs->second.size();
+    };
+    for (auto& e : shown) {
+        if (at(e, "node") != "Call" || !e.get("args").is_list()) continue;
+        const X t = e.get("target");
+        if (!t.is_none() && t.get("node") == "Name" && name_of(t) == "MK_FP") continue;
+        std::vector<X> args;
+        for (auto& a : e.get("args").seq())
+            if (printed(a)) args.push_back(a);
+        for (std::size_t k = 0; k + 1 < args.size(); ++k)
+            if (!is_cs(args[k]) && holds_cs(args[k + 1]) && !holds_cs(args[k])) apart.push_back(args[k]);
+    }
+    if (reads.empty() && far.empty() && variables.empty() && apart.empty()) return;
     CodeReads out;
     auto place = [&](std::int64_t k, std::int64_t v) {   // (a dict: the first place, the last value)
         for (auto& kv : out.places)
@@ -463,15 +495,14 @@ void p_code_segment_reads(Nodes& nodes, const std::set<std::string>&) {
     std::set<Id> offsets;
     for (auto& e : far)
         if (const X n = bare(e); !n.is_none()) offsets.insert(id(n));
-    std::map<std::string, Reaching> reach;
-    auto chosen = [&](const X& e) {
+    for (auto& e : apart)
+        if (const X n = bare(e); !n.is_none()) offsets.insert(id(n));
+    auto chosen = [&](const X& e, bool any = false) {
         std::set<std::pair<int64_t, int64_t>> found;
         const X use = bare(e);
         const Opt name = use.is_none() ? std::nullopt : ident(use);
-        if (!name || !is_index(*name)) return found;
-        const std::string sym = name_of(use);
-        if (!reach.count(sym)) reach.emplace(sym, reaching(now->doc.get("body"), sym));
-        const Reaching& r = reach.at(sym);
+        if (!name || (!any && !is_index(*name))) return found;
+        const Reaching& r = reach_of(name_of(use));
         const auto defs = r.uses.find(id(use));
         if (r.escapes || defs == r.uses.end()) return found;
         for (auto& np : nodes) {
@@ -496,11 +527,12 @@ void p_code_segment_reads(Nodes& nodes, const std::set<std::string>&) {
         got.merge(chosen(e));
         out.each.push_back(pairs(got));
     }
+    for (auto& e : apart) out.each.push_back(pairs(chosen(e, true)));
     for (const auto& [k, v] : variables) {
         place(k, v);
         out.each.push_back({{k, v}});
     }
-    out.reads = static_cast<std::int64_t>(reads.size() + far.size() + variables.size());
+    out.reads = static_cast<std::int64_t>(reads.size() + far.size() + apart.size() + variables.size());
     now->out.code_reads = std::move(out);
 }
 

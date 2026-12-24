@@ -150,6 +150,9 @@ struct GatePrint {
 // The first way two prints differ, in words, or nullopt.
 std::optional<std::string> gate_difference(const GatePrint& original, const GatePrint& ours);
 
+// Whether two runs' calls differ in nothing but words one side has a name for (`&sub_8_0000`, `stack`, `DS`) and the other has not, or names another way.
+bool names_alone_differ(const std::vector<std::string>& a, const std::vector<std::string>& b);
+
 // What the run `r` of a function did; `wide`: four-byte result; `data_length`: bytes of the data segment; `places`: the module's own functions by the
 // (segment, offset) a far pointer to one names, as callbacks are told.
 GatePrint gate_print(const emulate::Run& r, bool wide, std::size_t data_length, const std::map<std::pair<std::uint32_t, std::uint32_t>, std::string>& places);

@@ -226,6 +226,16 @@ CB_TEST("verify.isolated16.the_tables_are_a_document_and_back", [] {
                                                                                                            {"place", knowledge::Value(knowledge::Value::Map{})}})));
 });
 
+// USER's 13:0AA4: an answer halved until it is 0000:D040 looked like the first function of segment 8 in the original, another in the build.
+CB_TEST("verify.isolated16.calls_that_differ_in_names_alone", [] {
+    CB_CHECK(names_alone_differ({"sub_13_0462(ce12,&sub_8_0000,d040)"}, {"sub_13_0462(ce12,&sub_8_48FA,d040)"}));
+    CB_CHECK(names_alone_differ({"sub_9_02EA(14,b03c)"}, {"sub_9_02EA(14,stack)"}));
+    CB_CHECK(!names_alone_differ({"sub_9_02EA(14,b03c)"}, {"sub_9_02EA(15,stack)"}));
+    CB_CHECK(!names_alone_differ({"sub_9_02EA(&sub_1_0000,1)"}, {"sub_9_02EB(&sub_1_0010,1)"}));
+    CB_CHECK(!names_alone_differ({"sub_9_02EA(1)"}, {"sub_9_02EA(1)"}));
+    CB_CHECK(!names_alone_differ({"sub_9_02EA(1)"}, {}));
+});
+
 CB_TEST("verify.isolated16.what_a_difference_says", [] {
     GatePrint a, b;
     a.exit = b.exit = "ret";

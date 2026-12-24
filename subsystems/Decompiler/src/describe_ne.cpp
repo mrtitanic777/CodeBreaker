@@ -326,6 +326,15 @@ NeDescription describe16(const formats::ne::Module& m, const std::filesystem::pa
     }
     for (const auto& [symbol, at] : imports)
         if (const auto declared = d.import_declared.find(symbol); declared != d.import_declared.end() && returns_long16(declared->second.returns)) d.long_imports.insert(at);
+    if (policy.caller_results) {   // (one the SDK does not declare, as its callers use it)
+        std::set<std::string> read;
+        callers_read_dx(d, nullptr, &read);
+        for (const std::string& symbol : read)
+            if (!d.import_declared.contains(symbol)) {
+                d.long_undeclared.insert(symbol);
+                d.long_imports.insert(imports.at(symbol));
+            }
+    }
     d.results = results(d);
     {
         std::set<SegOff> outside;
@@ -401,6 +410,7 @@ NeDescription describe16(const formats::ne::Module& m, const std::filesystem::pa
         // Four bytes returned, where the SDK says so: left to the analysis each call was guessed for itself, and NETDI's 46:0000 lost the
         // segment of what GlobalLock returned
         if (const auto declared = d.import_declared.find(nm); declared != d.import_declared.end() && returns_long16(declared->second.returns)) lines.back() += "\t4";
+        else if (d.long_undeclared.contains(nm)) lines.back() += "\t4";
     }
     d.lines = std::move(lines);
     d.write(outdir / "description.txt");
