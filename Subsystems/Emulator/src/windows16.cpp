@@ -952,7 +952,6 @@ public:
         rec_.args = args;
         rec_.layout.segment_bases = mod_->bases;
         rec_.layout.data_base = data_base;
-        rec_.interrupt_block = setup_.interrupt_block;
         rec_.layout.autodata_segment = mod_->autodata;
         for (std::uint32_t i = 1; i <= mod_->bases.size(); ++i) {
             if (i != mod_->autodata) code_at_[static_cast<std::uint16_t>(mod_->selector_of(i) & ~3)] = mod_->bases[i - 1];
@@ -1438,7 +1437,13 @@ private:
         const RegIds& r = regs();
         for (const int id : {r.eax, r.ebx, r.ecx, r.edx, r.esi, r.edi, r.ds, r.es}) hit.registers.push_back(static_cast<std::uint16_t>(uc_.reg_read(id)));
         hit.registers_set = 0xFF;
-        if (setup_.interrupt_block && rec_.layout.data_base) hit.registers_set = word_at(uc_, *rec_.layout.data_base + *setup_.interrupt_block + 18);
+        constexpr std::uint32_t kIntAt = 0x60;   // (the routine's INT comes before this many of its bytes: decompile/c_text interrupt_routines)
+        const std::uint32_t eip = static_cast<std::uint32_t>(uc_.reg_read(r.eip) & 0xFFFF), cs = static_cast<std::uint32_t>(uc_.reg_read(r.cs));
+        for (const auto& [segment, offset] : setup_.interrupt_routines) {
+            if (segment == 0 || segment > mod_->bases.size() || mod_->selector_of(segment) != cs || eip < offset || eip - offset > kIntAt) continue;
+            hit.registers_set = word_at(uc_, kStackBase + ((uc_.reg_read(r.ebp) + 18) & 0xFFFF));
+            break;
+        }
     }
 
     void flags(bool carry, bool zero) {

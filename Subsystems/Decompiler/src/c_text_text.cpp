@@ -7,6 +7,7 @@
 #include "core/error.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
+#include "core/regex.hpp"
 #include "core/text.hpp"
 #include "decompile/c_text_internal.hpp"
 
@@ -81,7 +82,9 @@ std::vector<std::string> interrupt_helpers(const Interrupts& used) {
     std::vector<std::string> out;
     if (used.empty()) return out;
     out.push_back("struct codebreaker_registers { uint2 ax, bx, cx, dx, si, di, ds, es; uint1 cf, zf; uint2 set; };");
-    out.push_back("extern struct codebreaker_registers codebreaker_int;   /* as the last interrupt left them */");
+    // The registers are a local of each function that takes an interrupt (interrupt_local), as the last one left them: in the data segment they were
+    // lost where a module trims its own (KRNL386's first read of WIN.INI stored past the end), and an interrupt taken inside another shared them.
+    out.push_back("#define codebreaker_int_here ((volatile struct codebreaker_registers __far *)(((uint4)codebreaker_ss() << 16) | (uint2)&codebreaker_int))");
     std::vector<std::string> regs(std::begin(kCtInterruptRegisters), std::end(kCtInterruptRegisters));
     regs.push_back("cf");
     regs.push_back("zf");
@@ -89,83 +92,70 @@ std::vector<std::string> interrupt_helpers(const Interrupts& used) {
     for (const char* r : {"ax", "bx", "cx", "dx"}) {   // and their bytes: AL AH, BL BH ...
         const std::string name = r;
         const std::string up = text::upper(name.substr(0, 1));
-        out.push_back("#define int_" + up + "L (*(uint1 *)&codebreaker_int." + name + ")");
-        out.push_back("#define int_" + up + "H (*((uint1 *)&codebreaker_int." + name + " + 1))");
+        out.push_back("#define int_" + up + "L (*(volatile uint1 *)&codebreaker_int." + name + ")");
+        out.push_back("#define int_" + up + "H (*((volatile uint1 *)&codebreaker_int." + name + " + 1))");
     }
     std::set<std::uint32_t> vectors;
     for (const Interrupt& i : used) vectors.insert(i.vector);
-    for (const std::uint32_t v : vectors) out.push_back(std::format("void __far codebreaker_int{:02x}(void);              /* INT {:02X}h */", v, v));
+    for (const std::uint32_t v : vectors) out.push_back(std::format("void __far __cdecl codebreaker_int{:02x}(volatile struct codebreaker_registers __far *r);   /* INT {:02X}h */", v, v));
     for (const Interrupt& i : used) {
-        std::vector<std::string> params, sets;
+        std::vector<std::string> params{"volatile struct codebreaker_registers __far *r"}, sets;
         std::uint32_t mask = 0;
         for (const std::string& r : i.registers) {
             params.push_back("uint2 " + r);
-            sets.push_back("codebreaker_int." + r + " = " + r + ";");
+            sets.push_back("r->" + r + " = " + r + ";");
             const auto* where = std::find(std::begin(kCtInterruptRegisters), std::end(kCtInterruptRegisters), r);
             CB_ASSERT(where != std::end(kCtInterruptRegisters), "an interrupt sets a register the record has no place for: " + r);
             mask += 1u << (where - std::begin(kCtInterruptRegisters));
         }
-        out.push_back("static uint4 " + interrupt_helper_name(i.vector, i.registers) + "(" + (params.empty() ? std::string("void") : text::join(params, ", ")) +
-                      ") { " + text::join(sets, " ") + std::format(" codebreaker_int.set = 0x{:02x}; codebreaker_int{:02x}(); ", mask, i.vector) +
-                      "return (uint4)codebreaker_int.dx << 16 | codebreaker_int.ax; }");
+        const std::string name = interrupt_helper_name(i.vector, i.registers);
+        out.push_back("static uint4 codebreaker_" + name + "(" + text::join(params, ", ") + ") { " + text::join(sets, " ") +
+                      std::format(" r->set = 0x{:02x}; codebreaker_int{:02x}(r); return (uint4)r->dx << 16 | r->ax; }}", mask, i.vector));
+        out.push_back("#define " + name + "(" + text::join(i.registers, ", ") + ") codebreaker_" + name + "(codebreaker_int_here" +
+                      (i.registers.empty() ? std::string() : ", " + text::join(i.registers, ", ")) + ")");
     }
     return out;
 }
 
-// codebreaker_int<n> loads the registers the helper set (codebreaker_int.set, a bit each in the registers' order) from
-// codebreaker_int -- the others keep what they hold, DS and ES the caller's -- takes INT n, and stores every register and CF and ZF
-// back.
-InterruptRoutines interrupt_routines(const std::set<std::uint32_t>& vectors) {
+std::string with_interrupt_local(std::string text) {
+    static const Regex takes(R"(\bint[0-9a-f]{2}_[a-z]|\bint_[A-Z]{2}\b)");
+    if (!takes.test(text)) return text;
+    const std::size_t open = text.starts_with("{\n") ? 0 : text.find("\n{\n");
+    CB_ASSERT(open != std::string::npos, "a function that takes an interrupt has no body");
+    const std::size_t after = text.find('{', open) + 2;
+    return text.insert(after, "  volatile struct codebreaker_registers codebreaker_int;\n");
+}
+
+// codebreaker_int<n> loads the registers the helper set (`set`, a bit each in the registers' order) from the record its caller has on the stack, which it
+// reaches through BP -- the others keep what they hold, DS and ES the caller's -- takes INT n, and stores every register and CF and ZF back.
+std::string interrupt_routines(const std::set<std::uint32_t>& vectors, const std::string& segment, const std::string& segment_class) {
     std::map<std::string, int> off, bit;
     for (int i = 0; i < 8; ++i) {
         off[std::string(kCtInterruptRegisters[i])] = 2 * i;
         bit[std::string(kCtInterruptRegisters[i])] = 1 << i;
     }
     std::vector<std::string> out{"; the software interrupts the module takes, each as the original takes it: the registers",
-                                 "; from codebreaker_int, INT n, the registers and the carry and zero flags back into it",
-                                 ".286", "DGROUP group _DATA", "_DATA segment word public 'DATA'", "        extrn _codebreaker_int:word",
-                                 "_DATA ends", "_TEXT segment word public 'XCODE'", "        assume cs:_TEXT, ds:DGROUP"};
+                                 "; from the caller's codebreaker_int, INT n, the registers and the carry and zero flags back into it",
+                                 ".286", segment + " segment word public '" + segment_class + "'", "        assume cs:" + segment};
     for (const std::uint32_t v : vectors) {
         const std::string name = std::format("_codebreaker_int{:02x}", v);
-        for (const std::string& l : {"        public " + name, name + " proc far", std::string("        push bp"), std::string("        push si"),
-                                     std::string("        push di"), std::string("        push ds"), std::string("        push es"),
-                                     std::string("        mov  bp, ds                                   ; DGROUP, to come back to"),
-                                     std::string("        push ds                                       ; DS as the caller has it")})
-            out.push_back(l);
-        constexpr const char* kOrder[] = {"es", "ax", "bx", "cx", "dx", "si", "di", "ds"};
-        for (int k = 0; k < 8; ++k) {
-            const std::string r = kOrder[k];
-            const std::string skip = std::format("L_{:02x}_{}", v, k);
-            out.push_back("        test word ptr _codebreaker_int+18, " + std::to_string(bit[r]));
-            out.push_back("        jz   short " + skip);
-            if (r == "ds") {   // (DS last: it is what the others are read through)
-                out.push_back("        pop  ax");
-                out.push_back("        push word ptr _codebreaker_int+" + std::to_string(off["ds"]));
-            } else {
-                out.push_back("        mov  " + r + ", word ptr _codebreaker_int+" + std::to_string(off[r]));
-            }
-            out.push_back(skip + ":");
+        const auto add = [&](std::initializer_list<std::string> lines) { out.insert(out.end(), lines); };
+        const auto at = [&](int offset) { return std::format("[bp+{}]", offset); };
+        add({"        public " + name, name + " proc far", "        push bp", "        mov  bp, sp", "        push si", "        push di", "        push ds", "        push es",
+             "        mov  bp, " + at(6) + "                              ; the record, in the caller's frame"});
+        for (const char* r : {"bx", "cx", "dx", "si", "di", "ds", "es", "ax"}) {
+            const std::string skip = std::format("L_{:02x}_{}", v, r);
+            add({"        test word ptr " + at(18) + ", " + std::to_string(bit[r]), "        jz   short " + skip, std::format("        mov  {}, word ptr {}", r, at(off[r])), skip + ":"});
         }
-        const std::string lax = std::format("L_{:02x}_ax", v);
-        for (const std::string& l : {"        test word ptr _codebreaker_int+18, " + std::to_string(bit["ax"]), "        jz   short " + lax,
-                                     "        mov  ax, word ptr _codebreaker_int+" + std::to_string(off["ax"]), lax + ":", std::string("        pop  ds"),
-                                     std::format("        int  {:03X}h", v), std::string("        pushf"), std::string("        push ds"),
-                                     std::string("        mov  ds, bp")})
-            out.push_back(l);
-        for (const char* r : {"ax", "bx", "cx", "dx", "si", "di", "es"})
-            out.push_back("        mov  word ptr _codebreaker_int+" + std::to_string(off[r]) + ", " + r);
-        for (const std::string& l : {"        pop  word ptr _codebreaker_int+" + std::to_string(off["ds"]), std::string("        pop  ax"),
-                                     std::string("        mov  byte ptr _codebreaker_int+16, al"), std::string("        and  byte ptr _codebreaker_int+16, 1"),
-                                     std::string("        shr  ax, 6"), std::string("        and  al, 1"),
-                                     std::string("        mov  byte ptr _codebreaker_int+17, al"), std::string("        pop  es"),
-                                     std::string("        pop  ds"), std::string("        pop  di"), std::string("        pop  si"),
-                                     std::string("        pop  bp"), std::string("        retf"), name + " endp"})
-            out.push_back(l);
+        add({std::format("        int  {:03X}h", v), "        pushf"});
+        for (const char* r : {"ax", "bx", "cx", "dx", "si", "di", "ds", "es"}) add({std::format("        mov  word ptr {}, {}", at(off[r]), r)});
+        add({"        pop  ax", "        mov  byte ptr " + at(16) + ", al", "        and  byte ptr " + at(16) + ", 1", "        shr  ax, 6", "        and  al, 1",
+             "        mov  byte ptr " + at(17) + ", al", "        pop  es", "        pop  ds", "        pop  di", "        pop  si", "        pop  bp", "        retf", name + " endp"});
     }
-    out.push_back("_TEXT ends");
+    out.push_back(segment + " ends");
     out.push_back("end");
     out.push_back("");
-    return {text::join(out, "\n"), "#include \"m.h\"\nstruct codebreaker_registers codebreaker_int;\n"};
+    return text::join(out, "\n");
 }
 
 // ---- strings and selectors ---------------------------------------------------------------------------------------------------

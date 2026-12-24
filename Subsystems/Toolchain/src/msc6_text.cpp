@@ -256,7 +256,7 @@ std::vector<std::string> far_pairs(const std::vector<std::string>& args) {
             k += 2;
             continue;
         }
-        if (k + 1 < args.size() && in_set(text::trim(args[k + 1]), {"unaff_SS", "codebreaker_ss()", "unaff_DS", "codebreaker_ds()"})) {
+        if (k + 1 < args.size() && in_set(text::trim(args[k + 1]), {"unaff_SS", "codebreaker_ss()", "unaff_DS", "codebreaker_ds()", "codebreaker_data_segment()"})) {
             const std::string off(text::trim(cast_prefix.replace_first(args[k], "")));
             out.push_back(" (void __far *)" + (off.starts_with("&") ? off : "(char __near *)(" + off + ")"));
             k += 2;
@@ -326,7 +326,7 @@ std::string join_commas(const std::vector<std::string>& parts) { return text::jo
 std::string dialect(std::string_view header) {
     static constexpr std::string_view kSaid[] = {
         "#define __far _far", "#define __near _near", "#define __stdcall _pascal", "#define __cdecl _cdecl",
-        "#define codebreaker_ss() 0", "#define codebreaker_ds() 0", "#define codebreaker_cs() 0",
+        "#define codebreaker_ss() 0", "#define codebreaker_ds() 0", "#define codebreaker_data_segment() 0", "#define codebreaker_cs() 0",
         // OpenWatcom's spellings of what Microsoft C 6 has with one underscore, and the far-pointer macros OpenWatcom's i86.h
         // gives (here without a header)
         "#define __based _based", "#define __segname _segname", "#define __export _export", "#define __loadds _loadds",

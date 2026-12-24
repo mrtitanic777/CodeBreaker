@@ -171,6 +171,7 @@ struct SegmentPlanInput {
     std::map<std::int64_t, std::vector<std::pair<std::int64_t, std::int64_t>>> sites;
     std::vector<std::int64_t> code;
     std::int64_t data_segment = 0;
+    std::set<std::int64_t> data_as_value;   // functions (by address) that take the data segment's selector as a number and do not set DS to it
     std::set<std::int64_t> other_data;
     std::int64_t first_selector = 0;
 };

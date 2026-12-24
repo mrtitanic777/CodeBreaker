@@ -875,6 +875,23 @@ void decide_resident(Ctx16& c, bool self_loading) {
                 c.evidence(n, std::format("it reads data beside its code through CS, in a segment cut after start-up ({:04x})", b.resident_limit.at(sg->second)));
             }
         }
+        // (nor is a segment added: its start-up sets up the original's and no more. KRNL386's functions that divide a long called OpenWatcom's __U4D in a fifth
+        // segment, and Windows ended there)
+        static const Regex helper(R"(^__(?:[IU][48][A-Z]\w*|F[DS][A-Z]\w*|CHP|STK\w*|P[A-Z]{2,3}|SCMP)$)");
+        for (const std::string& n : c.order) {
+            const auto stem = c.stems.find(n);
+            if (stem == c.stems.end() || stem->second.starts_with("asm/") || c.forced.contains(n)) continue;
+            try {
+                for (const std::string& sym : formats::omf::externs(fs::read_file(c.folder / (stem->second + ".obj")))) {
+                    if (!helper.test(sym)) continue;
+                    c.forced.insert(n);
+                    c.evidence(n, std::format("it calls the compiler's {}, in a segment the module's own start-up does not load", sym));
+                    break;
+                }
+            } catch (const IoError&) {
+                // (no object for it: it is not built from C)
+            }
+        }
     }
     for (const auto& [n, s] : c.segs) {
         // A FIXED code segment is no bigger than the original's: Windows puts a fixed segment as low in memory as it can -- below 1 MB, where every
@@ -1268,20 +1285,23 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         const std::string* text = c.mtexts.find(n);
         return text != nullptr && takes_interrupt.test(*text);
     });
+    // (in a segment of their own; for a module that loads itself, whose start-up sets up the original's segments and no more, at the end of its last code
+    // segment: KRNL386's 2:564C, run at every read of WIN.INI, called INT 21h's in a fifth segment that was never loaded)
+    bool interrupts_last = false;
     if (!m.interrupts.empty() && uses_interrupts) {
         // the interrupts the module's C takes (none, with every function rebuilt from its instructions: then nothing is added to the original's segments)
         std::set<std::uint32_t> vectors;
         for (const ct::Interrupt& i : m.interrupts) vectors.insert(i.vector);
-        const ct::InterruptRoutines routines = ct::interrupt_routines(vectors);
-        fs::write_text(folder / "interrupts.asm", routines.assembly);
+        const std::string routines = self_loading && !c.by_segment.empty() ? ct::interrupt_routines(vectors, std::format("CODE{}", c.by_segment.rbegin()->first), "MCODE")
+                                                                                     : ct::interrupt_routines(vectors);
+        interrupts_last = self_loading;
+        fs::write_text(folder / "interrupts.asm", routines);
         const ToolRun r = run_tool(c.wasm, {"-q", "interrupts.asm"}, folder, env, std::chrono::minutes(10));
-        const std::string why = c.extra("interrupt_registers", text::replace_all(routines.c, "#include \"m.h\"\n", ""));
-        if (r.code == 0 && why.empty()) {
-            c.builder().note_made(folder / "interrupts.obj", {fs::to_text(c.wasm.stem()), {"-q"}, "interrupts.asm", routines.assembly, folder});
-            lines.push_back("file interrupts.obj");
-            lines.push_back("file interrupt_registers.obj");
+        if (r.code == 0) {
+            c.builder().note_made(folder / "interrupts.obj", {fs::to_text(c.wasm.stem()), {"-q"}, "interrupts.asm", routines, folder});
+            if (!interrupts_last) lines.push_back("file interrupts.obj");
         } else {
-            b.error = "the interrupt routines: " + (!why.empty() ? why : trimmed_tail(!r.out.empty() ? r.out : r.err, 200));
+            b.error = "the interrupt routines: " + trimmed_tail(!r.out.empty() ? r.out : r.err, 200);
         }
     }
     for (const std::string& stem : b.lead_ins) lines.push_back("file " + stem + ".obj");   // each code segment starts with its lead-in
@@ -1315,6 +1335,7 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
             b.code_data.push_back({seg, readers});
         }
     }
+    if (interrupts_last && b.error.empty()) lines.push_back("file interrupts.obj");
     if (cs != 0 && !entry_rebuilt) lines.push_back("file entry.obj");
     for (const auto& [seg, names] : c.by_segment) {   // each code segment loaded as the original's was
         const auto info = c.segs.find(seg);
@@ -1595,6 +1616,7 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         const auto g = group.search(map_text);
         const auto k = mine.search(map_text);
         if (!(g && k && g->group(1) == k->group(1) && g->group(2) == k->group(2))) b.data_error = "the data did not land at the start of the automatic data segment";
+        if (self_loading && b.data_error.empty() && c.segs.contains(c.autodata)) b.data_error = data_past_its_room(map_text, c.segs.at(c.autodata).min_alloc);
     }
     // (each export declared as the back end wrote its function's heading from L2: m.declarations)
     const std::string file_name = original.filename().string();

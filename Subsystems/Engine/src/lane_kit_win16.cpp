@@ -51,9 +51,7 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::win16_lane() {
     tools.wasm = ow.tool("wasm");
     tools.lib_dir = ow.lib_dir(toolchain::watcom::Target::Win16);
     tools.interrupt_routines = [](const std::set<int>& vectors) {
-        const std::set<std::uint32_t> v(vectors.begin(), vectors.end());
-        const decompile::c_text::InterruptRoutines r = decompile::c_text::interrupt_routines(v);
-        return build::functions::Tools16::InterruptCode{r.assembly, r.c};
+        return decompile::c_text::interrupt_routines({vectors.begin(), vectors.end()});
     };
     spec.build_dll = [&builder, tools](const decompile::c_text::Module16& m, const stdfs::path& work, const std::map<int, Bytes>& code_images) {
         const OrderedMap<std::string, std::string> made_texts = m.made.texts();

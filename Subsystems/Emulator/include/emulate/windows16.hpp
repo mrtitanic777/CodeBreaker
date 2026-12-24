@@ -266,10 +266,10 @@ struct Setup {
     native_shadow::Shadow* shadow = nullptr;       // the path explorer's, kept up beside the run; not owned
     std::uint32_t vary = 0;                        // not 0: each call's answer is one of several by its name, how often it was made and this (varied_answer)
     // Any interrupt the code takes is answered and recorded with its registers, instead of ending the run: AX and DX (INT 31h, the DOS protected-mode
-    // interface: what the function returns), carry and zero clear -- or as `vary` has them. `interrupt_block`: where a rebuild keeps the registers it
-    // takes interrupts with, an offset in the data segment (m.h's codebreaker_int): the mask in it says which are set.
+    // interface: what the function returns), carry and zero clear -- or as `vary` has them. `interrupt_routines`: a rebuild's
+    // own (segment, offset), which take the registers from a record BP points at (m.h's codebreaker_int): the mask in it says which are set.
     bool interrupts = false;
-    std::optional<std::uint32_t> interrupt_block;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> interrupt_routines;
     // Not 0: a place in the stack handed to a Windows function (`&local, SS`) that the function's stand-in leaves alone gets this many words, made up from
     // the function's name and which argument it is -- the same in every build. (Windows would have filled it; left alone it is what the frame held before.)
     std::uint32_t fill_locals = 0;
@@ -340,7 +340,6 @@ struct Trace16 {
     Layout layout;
     std::vector<CalleeCall> calls_out;
     bool unsure = false;                          // how many bytes a callee removes was not known
-    std::optional<std::uint32_t> interrupt_block; // Setup::interrupt_block
     std::optional<std::uint8_t> interrupt;        // an interrupt (other than int 21h) that ended the run
     std::optional<std::vector<native_trace::BranchEntry>> branches;   // asked for with Setup::branches
     std::size_t prelude_ran = 0;

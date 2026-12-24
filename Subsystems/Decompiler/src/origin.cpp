@@ -117,6 +117,16 @@ bool origin_restored_before_return(const Code16& code, std::int64_t from, const 
     return false;
 }
 
+// Whether the function at `start` puts AX away before it does anything with it and gives it back before it returns.
+bool origin_keeps_ax(const Code16& code, std::int64_t start) {
+    for (const Insn& i : code.decode(start, start + 0x20, true)) {
+        if (i.mn == "push" && (i.op_str == "ax" || i.op_str == "eax")) return origin_restored_before_return(code, i.end(), i.op_str);
+        if (!i.regs_ok || i.in_group(dsc::kGroupCall) || i.in_group(dsc::kGroupJump) || origin_one_of(i.mn, {"int", "ret", "retf"})) return false;
+        if (i.op_str.find("ax") != std::string::npos || i.op_str.starts_with("al") || i.op_str.starts_with("ah")) return false;
+    }
+    return false;
+}
+
 // Whether the number `to` that body[k] pushes is a place to come back to: an instruction of the function, pushed just before a jump that leaves the
 // function or that `to` comes right after. Not what a call takes: NETDI pushes a text's offset, 0114h, for GetPrivateProfileString, and a number
 // for the push that two ways share (`push 0D6Ah / jmp` to it).
@@ -456,6 +466,32 @@ void judge(Origin& o, const Code16& code, std::int64_t start, std::int64_t end, 
             }
         }
     }
+    // A register's other half: a caller's ESI or EDI saved whole where nothing here uses it (KRNL386's 1:7346, round a call that goes on to 32-bit code), a
+    // result put together in EAX (1:743E, `ror eax, 10h / mov ax, dx / ror eax, 10h`), and a result left in the flags: a comparison that nothing reads
+    // before the return (1:5112, `cmp ebx, eax / pop ebx / pop eax / leave / ret 4`). Compilers of 16-bit C do none of them, and their C lost them.
+    for (std::size_t k = 0; k < body.size(); ++k) {
+        const Insn& i = body[k];
+        const std::string at4 = text::hex(static_cast<std::uint64_t>(i.address), 4);
+        if (i.mn == "push" && (i.op_str == "esi" || i.op_str == "edi")) {
+            const std::string half = i.op_str.substr(1);
+            const bool used = std::any_of(body.begin(), body.end(), [&](const Insn& u) { return u.mn != "push" && u.mn != "pop" && u.op_str.find(half) != std::string::npos; });
+            const bool given_back = std::any_of(body.begin(), body.end(), [&](const Insn& u) { return u.mn == "pop" && u.op_str == i.op_str; });
+            if (!used && given_back) add("keeps the whole of " + origin_upper(i.op_str) + " for its caller (" + at4 + " push)");
+        }
+        // (what is after it, straight on to the return: the frame's end, and what puts registers back)
+        const auto then_returns = [&](std::size_t from) {
+            for (std::size_t q = from; q < body.size(); ++q) {
+                if (body[q].mn == "ret" || body[q].mn == "retf") return true;
+                if (!origin_one_of(body[q].mn, {"pop", "leave", "nop"})) return false;
+            }
+            return false;
+        };
+        const bool turned = origin_one_of(i.mn, {"ror", "rol"}) && i.op_str == "eax, 0x10" && then_returns(k + 1);
+        const bool joined = i.mn == "mov" && i.op_str.starts_with("ax, ") && k > 0 && body[k - 1].mn == "shl" && body[k - 1].op_str == "eax, 0x10" && then_returns(k + 1);
+        const bool widened = i.mn == "movzx" && i.op_str == "eax, ax" && then_returns(k + 1);
+        if (turned || joined || widened) add("gives its result in the whole of EAX (" + at4 + " " + i.mn + " " + i.op_str + ")");
+        if (origin_one_of(i.mn, {"cmp", "test"}) && then_returns(k + 1)) add("leaves its result in the flags (" + at4 + " " + i.mn + " " + i.op_str + ")");
+    }
     // Microsoft C's switch: `cmp ax, n / ja default / add ax, ax / xchg bx, ax / jmp cs:[bx + table]`, its table of n + 1 offsets in the
     // code -- read as instructions, data (TERMINAL's sub_2_2827: "argument in SI" at 29CF, inside its table at 29CD); and the XCHG reads no
     // BX of the caller's, only puts the index there.
@@ -480,6 +516,7 @@ void judge(Origin& o, const Code16& code, std::int64_t start, std::int64_t end, 
     auto in_switch_table = [&](std::int64_t a) {
         return std::any_of(switch_tables.begin(), switch_tables.end(), [&](const auto& t) { return t.first <= a && a < t.second; });
     };
+    const Insn* before = nullptr;   // the instruction before this one
     for (const Insn& ins : body) {
         if (in_switch_table(ins.address)) continue;
         const std::string& mn = ins.mn;
@@ -608,11 +645,39 @@ void judge(Origin& o, const Code16& code, std::int64_t start, std::int64_t end, 
                 else add("argument in " + origin_upper(r) + " (" + at4 + " push)");
             }
         }
+        // The whole of a 32-bit register read as it came, but by a push or a SHLD (`shld edx, eax, 10h` takes a long apart): an argument in 32 bits, where a 16-bit compiler passes words (KRNL386's 1:528E,
+        // `mov eax, [eax + 8]`, called with a pointer in EAX: its C took AX and read nothing)
+        if (ins.regs_ok && !origin_one_of(mn, {"push", "shld", "shrd"}) && !(origin_one_of(mn, {"xor", "sub"}) && ops.size() == 2 && ops[0].kind == OperandKind::Register && ops[1].kind == OperandKind::Register && ops[0].reg == ops[1].reg)) {
+            for (const char* r : {"eax", "ebx", "ecx", "edx", "esi", "edi"}) {
+                const std::string whole = r, half = whole.substr(1);
+                const bool set = written.contains(whole) || written.contains(half) || written.contains(half.substr(0, 1) + "l") || written.contains(half.substr(0, 1) + "h");
+                const bool reads = std::any_of(ins.regs_read.begin(), ins.regs_read.end(), [&](std::uint16_t x) { return dsc::register_name16(x) == whole; });
+                if (!set && reads && ins.op_str.find(whole) != std::string::npos && origin_reaches(code, body, start, half, ins.address))
+                    add("argument in the whole of " + origin_upper(whole) + " (" + at4 + " " + mn + " " + ins.op_str + ")");
+            }
+        }
         // SI or DI pushed, as it came, right after a segment register: a far pointer made of it to pass on
         if (mn == "push" && origin_one_of(ins.op_str, {"si", "di"}) && !written.contains(ins.op_str) && last_push_seg && origin_reaches(code, body, start, ins.op_str, ins.address)) {
             add("argument in " + origin_upper(ins.op_str) + " (" + at4 + " push after a segment)");
         }
         last_push_seg = mn == "push" && origin_one_of(ins.op_str, {"ss", "ds", "es", "cs"});
+        // a number put in AX, BX, CX or DX as the last thing before a call through a pointer: the function called takes it there (KRNL386's registry functions,
+        // 2:6AB8 and on, `mov ax, 106h / call far [12A8h]`: their C called it with no number, and Windows ended). No C compiler sets one for nothing: a
+        // call does not keep them.
+        if ((mn == "call" || mn == "lcall") && !ops.empty() && ops[0].kind != OperandKind::Immediate && before != nullptr && before->mn == "mov" &&
+            before->operands.size() == 2 && before->operands[0].kind == OperandKind::Register && before->operands[1].kind == OperandKind::Immediate) {
+            const std::string given = dsc::register_name16(before->operands[0].reg);
+            if (origin_one_of(given, {"ax", "bx", "cx", "dx"}) && !read_names.contains(given))
+                add("calls through a pointer with an argument in " + origin_upper(given) + " (" + at4 + " call " + ins.op_str + ")");
+        }
+        before = &ins;
+        // memory reached by a 32-bit offset in ES, FS or GS: no pointer of 16-bit C says it (KRNL386's 3:06CA, `cmp es:[eax], ecx` with ES the flat selector:
+        // its C read at DS)
+        for (const dsc::Operand& op : ops) {
+            if (op.kind == OperandKind::Memory && (op.segment == X86_REG_ES || op.segment == X86_REG_FS || op.segment == X86_REG_GS) && !string_op &&
+                (kRegs32.contains(op.base) || kRegs32.contains(op.index)))
+                add("reaches memory by a 32-bit offset in another segment (" + at4 + " " + mn + " " + ins.op_str + ")");
+        }
         // a code address put in a register and called through it (with arguments in others)
         if (mn == "mov" && ops.size() == 2 && ops[0].kind == OperandKind::Register && ops[1].kind == OperandKind::Immediate && starts.contains(ops[1].imm)) {
             code_in[dsc::register_name16(ops[0].reg)] = ops[1].imm;
@@ -761,6 +826,42 @@ std::int64_t origin_rest(const Code16& code, std::int64_t start, std::int64_t en
         if (b != 0 && b != 0x90 && b != 0xCC) return own;
     }
     return 0;
+}
+
+std::optional<std::int64_t> eax_read_whole_after(const std::vector<dsc::Insn>& body, std::size_t call) {
+    const auto among = [](const auto& regs, std::string_view name) {
+        return std::any_of(regs.begin(), regs.end(), [&](std::uint16_t r) { return dsc::register_name16(r) == name; });
+    };
+    for (std::size_t q = call + 1; q < body.size() && q < call + 9; ++q) {
+        const Insn& i = body[q];
+        if (!i.regs_ok || origin_one_of(i.mn, {"call", "lcall", "jmp", "ljmp", "int", "ret", "retf", "iret"})) return std::nullopt;
+        const bool turned = origin_one_of(i.mn, {"ror", "rol"}) && i.op_str == "eax, 0x10";
+        if (turned) {   // (mov ax, dx next: DX:AX put together)
+            if (q + 1 < body.size() && body[q + 1].op_str.starts_with("ax, ")) return std::nullopt;
+            return i.address;
+        }
+        if (i.op_str == "eax, 0x10" && i.mn == "shl") return std::nullopt;               // (the high half lost)
+        if (i.op_str == "eax, eax" && origin_one_of(i.mn, {"xor", "sub"})) return std::nullopt;
+        const Regs r = origin_regs_of(i);
+        const bool named = i.op_str.find("eax") != std::string::npos;
+        const bool only_written = i.op_str.starts_with("eax, ") && i.op_str.find("eax", 5) == std::string::npos && origin_one_of(i.mn, {"mov", "movzx", "movsx", "lea", "pop"});
+        if (named && !only_written && i.mn != "pop" && (among(r.read, "eax") || i.mn == "push")) return i.address;
+        if (among(r.written, "eax") || among(r.written, "ax") || (named && only_written) || i.mn == "pop" && i.op_str == "eax") return std::nullopt;
+    }
+    return std::nullopt;
+}
+
+std::optional<std::int64_t> ax_kept_by_callee(const std::vector<dsc::Insn>& body, std::size_t call, const Code16& callee, std::int64_t start) {
+    if (!origin_keeps_ax(callee, start)) return std::nullopt;
+    const auto is_ax = [](std::uint16_t reg) { return origin_one_of(dsc::register_name16(reg), {"ax", "al", "ah", "eax"}); };
+    for (std::size_t q = call; q-- > 0;) {
+        const Insn& i = body[q];
+        if (!i.regs_ok || i.in_group(dsc::kGroupCall) || i.in_group(dsc::kGroupJump) || origin_one_of(i.mn, {"int", "ret", "retf"})) break;
+        const Regs r = origin_regs_of(i);
+        if (std::any_of(r.read.begin(), r.read.end(), is_ax)) break;
+        if (std::any_of(r.written.begin(), r.written.end(), is_ax)) return i.mn == "mov" ? std::optional(i.address) : std::nullopt;
+    }
+    return std::nullopt;
 }
 
 Result module16(const formats::ne::Module& module, const std::filesystem::path& workdir, dsc::Knowledge& knowledge, const std::map<std::int64_t, std::string>* more,
@@ -940,6 +1041,62 @@ Result module16(const formats::ne::Module& module, const std::filesystem::path& 
                 }
                 if (has(i.regs_write)) break;
             }
+            // AX given a value that nothing reads before the call, and read after it or handed back as the result: the callee keeps it (KRNL386's 3:143C,
+            // `mov ax, es:[si+2] / .. / call 1:7FA4 / .. / ret`, 7FA4 pushing AX and popping it before its return). In C a call takes AX with it: its C
+            // gave back what 7FA4 left there for a result.
+            if (o.language != Language::Assembly && k > 0) {
+                const dsc::SegOff callee_place = d.where_map.at(callee->second);
+                if (const auto set_at = ax_kept_by_callee(body, k, code_of(callee_place.seg), callee_place.off)) {
+                    found.emplace_back(va, "counts on " + res.functions.at(callee->second).name + " to keep AX (" + text::hex(static_cast<std::uint64_t>(*set_at), 4) + ", then " +
+                                               text::hex(static_cast<std::uint64_t>(call.address), 4) + ")");
+                }
+            }
+            if (const auto read = eax_read_whole_after(body, k))
+                found.emplace_back(callee->second, "gives its result in the whole of EAX (" + o.name + " " + text::hex(static_cast<std::uint64_t>(call.address), 4) + ", then " +
+                                                       text::hex(static_cast<std::uint64_t>(*read), 4) + " reads it)");
+            // BX, CX or ES read after the call, on some way from it, as the function left it: no C function promises to keep them, nor gives a result there,
+            // and hand-written code reads them (KRNL386's callers of its own functions; no C compiler's code reads one after a call before it sets it)
+            if (o.language != Language::Assembly) continue;
+            std::set<std::pair<std::size_t, unsigned>> seen;                 // (instruction, the registers still as left: bits of kLeft)
+            std::vector<std::pair<std::size_t, unsigned>> work{{k + 1, 7}};
+            static constexpr std::array<std::string_view, 3> kLeft = {"bx", "cx", "es"};
+            std::string read_as_left;
+            while (!work.empty() && read_as_left.empty() && seen.size() < 200) {
+                auto [q, left] = work.back();
+                work.pop_back();
+                if (q >= body.size() || !seen.insert({q, left}).second) continue;
+                const Insn& i = body[q];
+                if (!i.regs_ok || origin_one_of(i.mn, {"call", "lcall", "ljmp", "int", "ret", "retf", "iret"})) continue;
+                Regs r = origin_regs_of(i);
+                if (origin_one_of(i.mn, {"xor", "sub"}) && i.operands.size() == 2 && i.operands[0].kind == OperandKind::Register && i.operands[1].kind == OperandKind::Register &&
+                    i.operands[0].reg == i.operands[1].reg)
+                    r.read = {};   // (made zero)
+                const auto touches = [](const auto& regs, std::string_view name) {
+                    return std::any_of(regs.begin(), regs.end(), [&](std::uint16_t reg) {
+                        const std::string n = dsc::register_name16(reg);
+                        return n == name || (name != "es" && n.size() == 2 && n[0] == name[0] && (n[1] == 'l' || n[1] == 'h'));
+                    });
+                };
+                for (std::size_t b = 0; b < kLeft.size(); ++b) {
+                    if (!(left >> b & 1)) continue;
+                    const bool memory = kLeft[b] == "es" && std::any_of(i.operands.begin(), i.operands.end(), [](const dsc::Operand& op) { return op.kind == OperandKind::Memory && op.segment == X86_REG_ES; });
+                    // (`push cx` makes room as often as it reads)
+                    if ((touches(r.read, kLeft[b]) || memory) && i.mn != "push") {
+                        read_as_left = origin_upper(std::string(kLeft[b])) + " (" + o.name + " " + text::hex(static_cast<std::uint64_t>(call.address), 4) + ", then " +
+                                       text::hex(static_cast<std::uint64_t>(i.address), 4) + " " + i.mn + " " + i.op_str + ")";
+                        break;
+                    }
+                    if (touches(r.written, kLeft[b])) left &= ~(1u << b);
+                }
+                if (left == 0) continue;
+                if (i.in_group(X86_GRP_JUMP) && !i.operands.empty() && i.operands[0].kind == OperandKind::Immediate) {
+                    const std::int64_t target = i.operands[0].imm & 0xFFFF;
+                    const auto there = std::lower_bound(body.begin(), body.end(), target, [](const Insn& x, std::int64_t at) { return x.address < at; });
+                    if (there != body.end() && there->address == target) work.push_back({static_cast<std::size_t>(there - body.begin()), left});
+                }
+                if (i.mn != "jmp") work.push_back({q + 1, left});
+            }
+            if (!read_as_left.empty()) found.emplace_back(callee->second, "its caller reads what it left in " + read_as_left);
         }
     }
     for (auto& [va, o] : res.functions) {
@@ -947,10 +1104,23 @@ Result module16(const formats::ne::Module& module, const std::filesystem::path& 
         const dsc::SegOff place = d.where_map.at(va);
         const Code16& code = code_of(place.seg);
         const std::int64_t end = origin_end_of(starts.at(place.seg), place.off, code.size());
-        for (const Insn& ins : code.decode(place.off, end, true)) {
+        const std::vector<Insn> body = code.decode(place.off, end, true);
+        for (std::size_t k = 0; k < body.size(); ++k) {
+            const Insn& ins = body[k];
+            const Insn* const before = k > 0 ? &body[k - 1] : nullptr;
             if (ins.mn == "call" && !ins.operands.empty() && ins.operands[0].kind == OperandKind::Immediate) {
                 const std::int64_t to = ins.operands[0].imm & 0xFFFF;   // (a call back down wraps round)
                 const auto callee = by_place.find({place.seg, to});
+                // (or a number put in a register right before: no C compiler sets one for nothing. KRNL386's 1:9A81, `mov ax, 0Eh / call 9B0D`)
+                if (before != nullptr && callee != by_place.end() && !origin_is_compiler_helper(callee->second->name) && before->mn == "mov" && before->operands.size() == 2 &&
+                    before->operands[0].kind == OperandKind::Register && before->operands[1].kind == OperandKind::Immediate) {
+                    const std::string given = dsc::register_name16(before->operands[0].reg);
+                    const dsc::RegisterArguments taken = dsc::register_argument_bits(code, to);
+                    if ((given == "ax" && taken.ax == 0) || (given == "bx" && taken.bx == 0) || (given == "dx" && taken.dx == 0) || given == "cx") {
+                        found.emplace_back(va, "calls " + callee->second->name + " with an argument in " + origin_upper(given) + " (" + text::hex(static_cast<std::uint64_t>(ins.address), 4) + ")");
+                        break;
+                    }
+                }
                 if (takes_registers.contains({place.seg, to}) && callee != by_place.end()) {
                     // (whether it put them there or passes its own caller's on: C can do neither)
                     found.emplace_back(va, "calls " + callee->second->name + " with arguments in registers (" + text::hex(static_cast<std::uint64_t>(ins.address), 4) + ")");

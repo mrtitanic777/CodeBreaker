@@ -94,6 +94,83 @@ CB_TEST("decompile.origin.what_c_never_emits", [] {
     CB_CHECK(origin_has(origin_judged({0x55, 0x8B, 0xEC, 0x67, 0x8B, 0x44, 0x24, 0x04, 0x5D, 0xC3}, true), "32-bit register"));   // mov ax, [esp+4]
 });
 
+CB_TEST("decompile.origin.a_number_in_a_register_for_a_pointers_function_is_assembly", [] {
+    // push bp / mov bp, sp / mov ax, 106h / call far [12A8h] / leave / ret 4: KRNL386's registry functions
+    CB_CHECK(origin_has(origin_judged({0x55, 0x8B, 0xEC, 0xB8, 0x06, 0x01, 0xFF, 0x1E, 0xA8, 0x12, 0xC9, 0xC2, 0x04, 0x00}, true), "calls through a pointer with an argument in AX ("));
+    // the number pushed is C's, and one the pointer is found by
+    CB_CHECK(!origin_has(origin_judged({0x55, 0x8B, 0xEC, 0xB8, 0x06, 0x01, 0x50, 0xFF, 0x1E, 0xA8, 0x12, 0xC9, 0xC2, 0x04, 0x00}, true), "calls through a pointer with"));
+    CB_CHECK(!origin_has(origin_judged({0x55, 0x8B, 0xEC, 0xBB, 0xA8, 0x12, 0xFF, 0x1F, 0xC9, 0xC2, 0x04, 0x00}, true), "calls through a pointer with"));
+});
+
+CB_TEST("decompile.origin.memory_by_a_32_bit_offset_in_another_segment_is_assembly", [] {
+    // push bp / mov bp, sp / mov eax, [bp+4] / mov es, [13A6h] / cmp es:[eax], ecx ... KRNL386's 3:06CA; the same at DS is C with 32-bit pointers
+    const Bytes other{0x55, 0x8B, 0xEC, 0x66, 0x8B, 0x46, 0x04, 0x8E, 0x06, 0xA6, 0x13, 0x67, 0x26, 0x8B, 0x00, 0x5D, 0xC3};
+    Bytes own = other;
+    own.erase(own.begin() + 12);
+    CB_CHECK(origin_has(origin_judged(other, true), "reaches memory by a 32-bit offset in another segment ("));
+    CB_CHECK(!origin_has(origin_judged(own, true), "reaches memory by"));
+});
+
+// What 16-bit C has no word for, each lost in the C of KRNL386's functions for its hand-written and 32-bit callers.
+CB_TEST("decompile.origin.whole_registers_and_flags_handed_back_are_assembly", [] {
+    // push bp / mov bp, sp / push esi / push [bp+6] / call 14h / pop esi / pop bp / retf 2 (1:7D17's), and with ESI used, C's own
+    CB_CHECK(origin_has(origin_judged({0x55, 0x8B, 0xEC, 0x66, 0x56, 0xFF, 0x76, 0x06, 0xE8, 0x09, 0x00, 0x66, 0x5E, 0x5D, 0xCA, 0x02, 0x00}, true), "keeps the whole of ESI for its caller ("));
+    CB_CHECK(!origin_has(origin_judged({0x55, 0x8B, 0xEC, 0x66, 0x56, 0x66, 0x8B, 0x76, 0x06, 0x66, 0x5E, 0x5D, 0xCA, 0x02, 0x00}, true), "keeps the whole of ESI"));
+    // ror eax, 10h / mov ax, dx / ror eax, 10h / pop bp / retf 4 (1:743E); shl eax, 10h / mov ax, dx / leave / ret (1:354C); movzx eax, ax / pop bp / ret (1:7420)
+    const std::string_view whole = "gives its result in the whole of EAX (";
+    CB_CHECK(origin_has(origin_judged({0x55, 0x8B, 0xEC, 0x66, 0xC1, 0xC8, 0x10, 0x8B, 0xC2, 0x66, 0xC1, 0xC8, 0x10, 0x5D, 0xCA, 0x04, 0x00}, true), whole));
+    CB_CHECK(origin_has(origin_judged({0x55, 0x8B, 0xEC, 0x66, 0xC1, 0xE0, 0x10, 0x8B, 0xC2, 0xC9, 0xC3}, true), whole));
+    CB_CHECK(origin_has(origin_judged({0x55, 0x8B, 0xEC, 0x66, 0x0F, 0xB7, 0xC0, 0x5D, 0xC3}, true), whole));
+    // (a long given back in DX:AX: mov eax, [bp+4] / shld edx, eax, 10h / pop bp / ret)
+    CB_CHECK(!origin_has(origin_judged({0x55, 0x8B, 0xEC, 0x66, 0x8B, 0x46, 0x04, 0x66, 0x0F, 0xA4, 0xC2, 0x10, 0x5D, 0xC3}, true), whole));
+    // mov ax, [bp+4] / cmp ax, [bp+6] / leave / ret (1:5112), and the same with a jump that reads it
+    CB_CHECK(origin_has(origin_judged({0x55, 0x8B, 0xEC, 0x8B, 0x46, 0x04, 0x3B, 0x46, 0x06, 0xC9, 0xC3}), "leaves its result in the flags ("));
+    CB_CHECK(!origin_has(origin_judged({0x55, 0x8B, 0xEC, 0x8B, 0x46, 0x04, 0x3B, 0x46, 0x06, 0x74, 0x01, 0x40, 0xC9, 0xC3}), "leaves its result in the flags"));
+});
+
+CB_TEST("decompile.origin.an_argument_in_the_whole_of_eax", [] {
+    const std::string_view whole = "argument in the whole of EAX (";
+    // enter 8, 0 / mov eax, [eax+8] / mov [bp-6], ax / leave / ret (1:528E's)
+    CB_CHECK(origin_has(origin_judged({0xC8, 0x08, 0x00, 0x00, 0x67, 0x66, 0x8B, 0x40, 0x08, 0x89, 0x46, 0xFA, 0xC9, 0xC3}, true), whole));
+    // mov ax, [bp+4] / shl eax, 10h: the compiler's own way to put a long together; and xor eax, eax
+    CB_CHECK(!origin_has(origin_judged({0x55, 0x8B, 0xEC, 0x8B, 0x46, 0x04, 0x66, 0xC1, 0xE0, 0x10, 0x5D, 0xC3}, true), whole));
+    CB_CHECK(!origin_has(origin_judged({0x55, 0x8B, 0xEC, 0x66, 0x33, 0xC0, 0x66, 0x89, 0x46, 0xFC, 0x5D, 0xC3}, true), whole));
+});
+
+// KRNL386's 3:18BA tests a function's result as one 32-bit number; its C gave it back in DX:AX and left EAX's high half as it was.
+CB_TEST("decompile.origin.a_result_read_in_the_whole_of_eax", [] {
+    const auto read = [](std::initializer_list<std::uint8_t> after) {
+        Bytes code{0xE8, 0x00, 0x00};
+        code.insert(code.end(), after);
+        return eax_read_whole_after(dsc::Code16(code).decode(0, static_cast<std::int64_t>(code.size()), true), 0).value_or(-1);
+    };
+    CB_CHECK_EQ(read({0x66, 0x0B, 0xC0, 0x74, 0x02}), std::int64_t{3});               // or eax, eax / jz
+    CB_CHECK_EQ(read({0x66, 0x89, 0x46, 0xFA, 0xC3}), std::int64_t{3});               // mov [bp-6], eax
+    CB_CHECK_EQ(read({0x8B, 0xF1, 0x66, 0x50, 0xC3}), std::int64_t{5});               // mov si, cx / push eax
+    CB_CHECK_EQ(read({0x0B, 0xC0, 0x66, 0x33, 0xC0, 0xC3}), std::int64_t{-1});        // or ax, ax / xor eax, eax
+    CB_CHECK_EQ(read({0x66, 0x0F, 0xB7, 0xC0, 0x66, 0x50}), std::int64_t{-1});        // movzx eax, ax / push eax
+    CB_CHECK_EQ(read({0x66, 0xC1, 0xC8, 0x10, 0x8B, 0xC2, 0x66, 0xC1, 0xC8, 0x10}), std::int64_t{-1});   // ror eax, 10h / mov ax, dx / ror eax, 10h
+    CB_CHECK_EQ(read({0x89, 0x46, 0xFA, 0xC3}), std::int64_t{-1});                    // mov [bp-6], ax
+});
+
+// KRNL386's 3:143C puts its result in AX and calls 1:7FA4, which gives AX back as it came; its C returned whatever the call left.
+CB_TEST("decompile.origin.a_result_a_callee_keeps", [] {
+    // push bp / mov bp, sp / push ds / push dx / push ax / .. / pop ax / pop dx / pop ds / pop bp / retf 4, and one that gives a result there
+    const dsc::Code16 keeps(Bytes{0x55, 0x8B, 0xEC, 0x1E, 0x52, 0x50, 0xC5, 0x5E, 0x06, 0x33, 0xC0, 0x58, 0x5A, 0x1F, 0x5D, 0xCA, 0x04, 0x00});
+    const dsc::Code16 gives(Bytes{0x55, 0x8B, 0xEC, 0x1E, 0x52, 0x33, 0xC0, 0x5A, 0x1F, 0x5D, 0xCA, 0x04, 0x00});
+    const auto kept = [](const Bytes& caller, const dsc::Code16& callee) {
+        const std::vector<dsc::Insn> body = dsc::Code16(caller).decode(0, static_cast<std::int64_t>(caller.size()), true);
+        const auto call = std::find_if(body.begin(), body.end(), [](const dsc::Insn& i) { return i.mn == "lcall"; });
+        return ax_kept_by_callee(body, static_cast<std::size_t>(call - body.begin()), callee, 0);
+    };
+    // mov ax, es:[si+2] / xor cx, cx / mov es, cx / push ds / push 1364h / lcall / ret
+    const Bytes result = {0x26, 0x8B, 0x44, 0x02, 0x33, 0xC9, 0x8E, 0xC1, 0x1E, 0x68, 0x64, 0x13, 0x9A, 0, 0, 0, 0, 0xC3};
+    CB_CHECK_EQ(kept(result, keeps).value_or(-1), std::int64_t{0});
+    CB_CHECK(!kept(result, gives));
+    // mov ax, [2] / push ax / push 1364h / lcall / ret: AX was for the argument
+    CB_CHECK(!kept({0xA1, 0x02, 0x00, 0x50, 0x68, 0x64, 0x13, 0x9A, 0, 0, 0, 0, 0xC3}, keeps));
+});
+
 CB_TEST("decompile.origin.a_register_swapped_with_memory_is_assembly", [] {
     // push bp ; mov bp,sp ; mov ax,[bp+6] ; xchg [bp+4],ax ; mov [bp+6],ax ; pop bp ; ret 4 (GDI CREATERECTRGN swaps its four so)
     CB_CHECK(origin_has(origin_judged({0x55, 0x8B, 0xEC, 0x8B, 0x46, 0x06, 0x87, 0x46, 0x04, 0x89, 0x46, 0x06, 0x5D, 0xC2, 0x04, 0x00}), "swaps a register with memory ("));
@@ -345,6 +422,8 @@ CB_TEST("decompile.origin.registers_handed_on_to_an_inner_routine_are_arguments"
     };
     CB_CHECK(says(0x0B73, "argument in ES"));
     CB_CHECK(says(0x0B3C, "with arguments in registers"));
+    // (and one after which its caller, hand-written, goes on with ES as it was: TOASCIIEX calls 9:0871 and writes at ES:DI)
+    CB_CHECK(says(0x0871, "its caller reads what it left in ES (TOASCIIEX"));
 });
 
 // Calls to compiler helpers: near and far calls to the C compiler's own helpers (named)

@@ -467,6 +467,7 @@ OrderedMap<std::string, std::string> prototypes_of(const std::vector<std::pair<s
 // {function: {"segment_values" | "segment_of" | "segment_places": the plan, written}}: the module's own segments where a function's
 // code holds a loader fix-up for one (its made-up selector: the segment's value as C), and the functions at each place in them.
 Plans segment_plan_of(const SegmentPlanInput& in) {
+    static const std::string kDataSegmentValue = "codebreaker_data_segment()";
     const std::int64_t fs = in.first_selector;
     auto made_up = [fs](std::int64_t sg) { return fs + 8 * (sg - 1); };
     std::map<std::int64_t, std::string> own;   // {segment: the first function in it that is not near}
@@ -515,8 +516,11 @@ Plans segment_plan_of(const SegmentPlanInput& in) {
         std::set<std::int64_t> segs_here;
         for (const auto& [v, text] : sel_expr) {
             if (!wanted.count(v)) continue;
-            values["0x" + pyx(v)] = text;
-            seg_of[text] = (v - fs) / 8 + 1;
+            // (the data segment's selector as the number the loader writes, where DS may be the caller's: KRNL386's 3:0668 pushes it for the address of a name,
+            // and its C pushed DS, a program's own)
+            const std::string& as = v == made_up(in.data_segment) && in.data_as_value.count(va) ? kDataSegmentValue : text;
+            values["0x" + pyx(v)] = as;
+            seg_of[as] = (v - fs) / 8 + 1;
             segs_here.insert((v - fs) / 8 + 1);
         }
         // (the data segment as the high word of a far address, in any function: `push ds / push 3AA6h` for a long parameter leaves no fix-up)

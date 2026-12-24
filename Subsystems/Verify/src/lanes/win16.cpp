@@ -481,8 +481,6 @@ Win16Print win16_fingerprint(w16::Runner& runner, const w16::ProbeOptions& base,
         }
         if (ds && *ds <= a && a < static_cast<std::uint64_t>(*ds) + 0x10000) {
             const std::uint64_t offset = a - *ds;
-            for (const w16::OffsetRange& range : side.own)
-                if (range.lo <= offset && offset < range.hi) return lane_common::Skip{};
             return lane_common::Place(lane_common::TaggedPlace{"D", static_cast<std::int64_t>(offset)});
         }
         if (w16::kHeapBase <= a && a < static_cast<std::uint64_t>(w16::kHeapBase) + 64 * w16::kHeapStride)
@@ -787,19 +785,6 @@ std::map<int, Bytes> Win16Lane::code_images(const decompile::c_text::Module16& m
     return out;
 }
 
-std::vector<w16::OffsetRange> Win16Lane::own_data(const stdfs::path& work) {
-    constexpr std::uint32_t kInterruptRegisters = 20;   // sizeof(struct codebreaker_registers): eight words, CF, ZF, a word
-    std::error_code ec;
-    if (!stdfs::is_regular_file(work / "m.map", ec)) return {};
-    const std::string map = fs::read_text(work / "m.map");
-    static const Regex int_helper(R"(^[0-9A-Fa-f]{4}:([0-9A-Fa-f]{4,8})[+*]?\s+_codebreaker_int\s*$)", RegexFlags::Multiline);
-    const auto m = int_helper.search(map);
-    if (!m) return {};
-    const auto at = text::parse_int<std::uint32_t>(m->group(1), 16);
-    if (!at) return {};
-    return {w16::OffsetRange{*at, *at + kInterruptRegisters}};
-}
-
 Built Win16Lane::build(const Prepared& prepared, const stdfs::path& module_path, const stdfs::path& work) const {
     const auto& m = static_cast<const PreparedWin16&>(prepared);
     const decompile::c_text::Module16& module = *m.module;
@@ -854,7 +839,6 @@ Built Win16Lane::build(const Prepared& prepared, const stdfs::path& module_path,
     context->module = module_path;
     if (rebuilt.dll) context->dll = *rebuilt.dll;
     context->data_image = std::move(data_image);
-    context->own = own_data(work);
     for (const std::string& fn : built.items) context->order.try_emplace(items->at(fn).built_segment, items->at(fn).segment);   // rebuilt code segment -> the original's
     built.judge = [this, items, context](const std::string& name) { return judge_function(*context, items->at(name)); };
     for (const auto& [fn, why] : dropped) built.missing[fn] = why;
@@ -891,13 +875,11 @@ store::Judgement Win16Lane::judge_function(const Context& c, const Item& item) c
         Win16Target original_target{c.module, item.segment, item.offset, item.near_entry, item.wide, item.span};
         Win16Target rebuilt_target{c.dll, item.built_segment, item.built_offset, item.near_entry, item.wide, std::nullopt};
         Win16Side original_side;
-        original_side.own = c.own;
         original_side.frame = item.frame;
         original_side.segs = original_names;
         original_side.jumps = &jumps;
         Win16Side rebuilt_side;
         rebuilt_side.data_image = c.data_image;
-        rebuilt_side.own = c.own;
         rebuilt_side.frame = item.frame;
         rebuilt_side.segs = rebuilt_names;
 

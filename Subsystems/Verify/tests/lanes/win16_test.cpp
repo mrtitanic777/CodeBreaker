@@ -277,18 +277,6 @@ CB_TEST("verify.win16.the_keys_the_profile_and_the_names_of_segments", [] {
     CB_CHECK_EQ(rebuilt.size(), std::size_t(2));
 });
 
-CB_TEST("verify.win16.the_rebuilds_own_data_is_read_from_its_map", [] {
-    fs::ScopedTempDir dir("cb-win16-lane-map");
-    CB_CHECK(Win16Lane::own_data(dir.path()).empty());   // no map: nothing of the build's own
-    fs::write_text(dir.path() / "m.map", "0001:0000       _first\n0003:01a4+      _codebreaker_int\n0003:01c0       _other\n");
-    const auto own = Win16Lane::own_data(dir.path());
-    CB_CHECK_EQ(own.size(), std::size_t(1));
-    CB_CHECK_EQ(own[0].lo, 0x1a4u);
-    CB_CHECK_EQ(own[0].hi, 0x1a4u + 20);
-    fs::write_text(dir.path() / "m.map", "0001:0000       _first\n");
-    CB_CHECK(Win16Lane::own_data(dir.path()).empty());
-});
-
 namespace {
 
 // A module as the lane's compile step would hand it: the exports of LZEXPAND as functions f0 ... of a header and their texts.

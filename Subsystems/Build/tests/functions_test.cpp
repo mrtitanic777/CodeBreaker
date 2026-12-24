@@ -635,7 +635,7 @@ Tools16 tools16(Kit& k) {
     t.interrupt_routines = [](const std::set<int>& vectors) {
         std::string vs;
         for (int v : vectors) vs += std::to_string(v) + " ";
-        return Tools16::InterruptCode{"; interrupts " + vs + "\n", "#include \"m.h\"\nint interrupt_registers(void) { return 5; }\n"};
+        return "; interrupts " + vs + "\n";
     };
     return t;
 }
@@ -684,7 +684,7 @@ CB_TEST("build.functions.build16_links_and_says_where_each_function_is", [] {
         "system windows dll", "name m.dll", "option quiet, map, nodefaultlibs, caseexact, undefsok",
         "libpath C:/watcom/lib286/win", "option packcode=0", "file image01.obj",
         "file f0000.obj", "file f0001.obj", "file f0002.obj", "file f0003.obj",   // (the broken one is stood in for)
-        "file code01.obj", "file data.obj", "library clibm.lib", "file interrupts.obj", "file interrupt_registers.obj",
+        "file code01.obj", "file data.obj", "library clibm.lib", "file interrupts.obj",
         "import _Alloc KERNEL.15", "import _GetVersion KERNEL.3"};
     CB_CHECK_EQ(lnk.size(), expected.size());
     for (std::size_t i = 0; i < lnk.size() && i < expected.size(); ++i) CB_CHECK_EQ(std::string(lnk[i]), expected[i]);

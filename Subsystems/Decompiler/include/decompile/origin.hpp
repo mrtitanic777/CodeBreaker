@@ -83,6 +83,13 @@ void judge(Origin& o, const decompile::describe::Code16& code, std::int64_t star
 std::int64_t origin_rest(const decompile::describe::Code16& code, std::int64_t start, std::int64_t end);   // Origin::rest of the function at `start`
 void compiler_forms(Origin& o, const decompile::describe::Code16& code, std::int64_t start, std::int64_t end);
 
+// Where AX was given the value that is read by nothing before the call body[call] and that the callee, at `start` of its segment, keeps: a caller that
+// has it after the call. Nullopt when the callee does not keep AX or AX held nothing of use.
+std::optional<std::int64_t> ax_kept_by_callee(const std::vector<decompile::describe::Insn>& body, std::size_t call, const decompile::describe::Code16& callee, std::int64_t start);
+// Where the whole of EAX is read after body[call], as that call left it: a result in 32 bits, which 16-bit C gives back in DX:AX (KRNL386's 3:18BA,
+// `call 17B0 / or eax, eax / jnz`: the C of 17B0 left the high half as it was).
+std::optional<std::int64_t> eax_read_whole_after(const std::vector<decompile::describe::Insn>& body, std::size_t call);
+
 // The text `codebreaker origin <module>` prints: "<name>: N functions -- C C, A assembly", the twelve commonest reasons, and with `list` a
 // line for each function.
 std::string report(std::string_view module_name, const Result& result, bool list);

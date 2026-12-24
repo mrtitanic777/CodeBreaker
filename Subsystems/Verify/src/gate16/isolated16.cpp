@@ -309,8 +309,6 @@ GatePrint gate_print(const emulate::Run& r, bool wide, std::size_t data_length, 
     // (the GDT and the LDT after it: a descriptor's accessed bit is the CPU's, not the function's)
     const std::uint64_t gdt_low = w16::kGdtAddress, gdt_high = static_cast<std::uint64_t>(w16::kScratchLdtAddress) + w16::kGdtSlots * 8;
     for (const emulate::MemoryWrite& w : r.writes) {
-        // (where a build keeps the registers of its interrupts is its own: the original has them in the registers)
-        if (ds && t.interrupt_block && *ds + *t.interrupt_block <= w.address && w.address < static_cast<std::uint64_t>(*ds) + *t.interrupt_block + 20) continue;
         std::map<std::int64_t, std::uint8_t>* into = nullptr;
         std::map<std::int64_t, std::uint8_t>* at = nullptr;
         std::uint64_t base = 0;
@@ -827,7 +825,8 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
     const std::uint32_t stack_from = shared_stack ? std::max(w16::kSharedStackLow, (data_end->segment_end + 15) & ~15u) : 0x8000;
     base_orig.data_place = base_ours.data_place = shared_stack ? w16::DataPlace::Stack : w16::DataPlace::Apart;
     base_orig.interrupts = base_ours.interrupts = true;
-    if (const auto block = s.ours.find("codebreaker_int"); block != s.ours.end()) base_ours.interrupt_block = block->second.off;
+    for (const auto& [name, at] : s.ours)
+        if (name.starts_with("codebreaker_int")) base_ours.interrupt_routines.emplace_back(at.seg, at.off);
 
     // A recorded call's context for one side: the module's own code its far pointers reach (a callback in the recorded memory) sent to that side's function of
     // the same name.

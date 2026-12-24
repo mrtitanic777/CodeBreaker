@@ -238,6 +238,34 @@ CodeData code_segment_data(const std::vector<std::pair<std::string, const CodeRe
             report[sg].left.push_back("tables of the code's own addresses, called: " + text::join(cs, ", "));
         }
         for (const std::int64_t c : calls) bases.erase(c);
+        // (what comes before the segment's first function stays where it is, with the loader's fix-ups: a word there that the loader writes, or that the
+        // module writes itself -- 0 in the file -- is read where it is. KRNL386 keeps its data segment's selector at 2 in each of its code segments, the
+        // loader's in 2 and 3, its own start-up's in 1: a copy of the word held 0)
+        const auto at_starts = starts.find(sg);
+        const std::int64_t lead_in = at_starts == starts.end() || at_starts->second.empty() ? 0 : *std::min_element(at_starts->second.begin(), at_starts->second.end());
+        std::set<std::int64_t> in_place;
+        std::erase_if(bases, [&](std::int64_t v) {
+            if (v + 2 > lead_in || static_cast<std::size_t>(v) + 2 > image.size()) return false;
+            const std::vector<std::int64_t>& rel = relocated[sg];
+            const bool loaded = std::binary_search(rel.begin(), rel.end(), v);
+            if (!loaded && (image[static_cast<std::size_t>(v)] != 0 || image[static_cast<std::size_t>(v) + 1] != 0)) return false;
+            in_place.insert(v);
+            return true;
+        });
+        const auto write_in_place = [&](const Per& p, std::map<std::int64_t, std::string>& written) {
+            for (const auto& [k, place] : p.places)
+                if (in_place.contains(place.second)) written.insert_or_assign(k, std::format("(uint2)0x{:x}", place.second));
+        };
+        if (!in_place.empty()) {
+            std::vector<std::string> words;
+            for (const std::int64_t v : in_place) words.push_back(std::format("{:04x}", v));
+            report[sg].left.push_back("words before the first function, read where they are: " + text::join(words, ", "));
+            for (const Per& p : pers) {   // (all of a function's places where the segment has no other data: else below, with the rest)
+                std::map<std::int64_t, std::string> written;
+                write_in_place(p, written);
+                if (!written.empty()) out.plan.emplace_back(p.name, std::move(written));
+            }
+        }
         // what each table of places holds: words, each a place in the data, up to the first of those places that is after it (the
         // strings it points at, after the table)
         std::map<std::int64_t, std::vector<std::int64_t>> pointers;
@@ -410,6 +438,7 @@ CodeData code_segment_data(const std::vector<std::pair<std::string, const CodeRe
         out.defs[sg] = std::string(of_data ? "extern uint1 codebreaker_data[];\n" : "") + "_Packed struct " + struct_name + " __based(__segname(\"_CODE\")) " + struct_name + " = {\n" + text::join(inits, ",\n") + "\n};\n";
         for (const Per& p : pers) {
             std::map<std::int64_t, std::string> written;
+            write_in_place(p, written);
             for (const auto& [k, place_of_k] : p.places) {
                 const std::int64_t v = place_of_k.second;
                 if (ok_place.contains(v)) written.insert_or_assign(k, "(uint2)" + place(v));

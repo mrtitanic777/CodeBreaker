@@ -330,12 +330,11 @@ SharedSelectorStructs shared_selector_structs(const translate::native_l2::Librar
 std::string interrupt_helper_name(std::uint32_t vector, std::span<const std::string> registers);
 // The header's part for the interrupts a module takes.
 std::vector<std::string> interrupt_helpers(const Interrupts& used);
-// Assembly for the routines the interrupt helpers call, and the C that defines codebreaker_int. `vectors` are the interrupt vectors
-// taken.
-struct InterruptRoutines {
-    std::string assembly, c;
-};
-InterruptRoutines interrupt_routines(const std::set<std::uint32_t>& vectors);
+// A function's text with the record of its interrupts' registers as its first local, when it takes any.
+std::string with_interrupt_local(std::string text);
+// Assembly for the routines the interrupt helpers call. `vectors` are the interrupt vectors taken.
+// (`segment`, `segment_class`: where they go)
+std::string interrupt_routines(const std::set<std::uint32_t>& vectors, const std::string& segment = "_TEXT", const std::string& segment_class = "XCODE");
 
 // ---- PowerPC -------------------------------------------------------------------------------------------------------------
 

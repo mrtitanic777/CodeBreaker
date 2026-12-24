@@ -241,7 +241,14 @@ std::map<std::size_t, Pushed> stack_at_calls(const std::vector<Insn>& ins, unsig
                 }
                 continue;
             }
-            take_off(pend, removes ? removes(*key).value_or(0) : 0);
+            const std::int64_t removed = removes ? removes(*key).value_or(0) : 0;
+            const Insn* nxt = k + 1 < ins.size() ? &ins[k + 1] : nullptr;
+            if (removed < 0 && !(nxt && nxt->mnemonic == "add" && nxt->op_str.starts_with("sp"))) {
+                pend.clear();   // (its own return is not seen: as through a pointer)
+                exact = false;
+                continue;
+            }
+            take_off(pend, removed);
             continue;
         }
         if (i.is_jump) {
@@ -405,7 +412,7 @@ std::vector<Call> calls(const platforms::Decoder& decoder, ByteView image, unsig
             ++after;   // (OpenWatcom's `nop` after a near call)
         const Insn* nxt = after < ins.size() ? &ins[after] : nullptr;
         bool later = false;
-        if (nxt && !(nxt->mnemonic == "add" && nxt->op_str.starts_with("sp, ")) && (!removes || removes(*key).value_or(0) == 0)) {
+        if (nxt && !(nxt->mnemonic == "add" && nxt->op_str.starts_with("sp, ")) && (!removes || removes(*key).value_or(0) <= 0)) {
             if (const Insn* cleanup = cleanup_from(after)) {
                 nxt = cleanup;
                 later = true;
@@ -476,6 +483,14 @@ std::vector<Call> calls(const platforms::Decoder& decoder, ByteView image, unsig
         else if (at_leave && !put_away)
             args = total;
         std::optional<std::int64_t> pushed;
+        // (a callee whose return is not seen, a jump into 32-bit code: all that is pushed for it, as through a pointer. KRNL386's 2:564C gives 3:4194
+        // three far pointers, its C gave one near one, and Windows never came up)
+        if (took < 0 && !args && pushed_here.exact && !put_away) {
+            const bool saves = std::any_of(ins.begin(), ins.begin() + static_cast<std::ptrdiff_t>(k), [&](const Insn& p) {
+                return p.address >= prologue && p.mnemonic == "push" && (p.op_str == "ds" || p.op_str == "es" || p.op_str == "si" || p.op_str == "di") && restored_at_return(ins, p.op_str);
+            });
+            if (!saves) pushed = total;
+        }
         if (args) {
             if (*args <= total) {
                 pushed = *args;
@@ -531,7 +546,7 @@ Removes removes_of(const Described& d, const DescribedFacts& facts) {
         const std::uint32_t va = far ? std::get<FarCall>(key).address
                                      : address_of(std::get<NearCall>(key).segment, std::get<NearCall>(key).offset);
         if (const auto it = facts.pops.find(va); it != facts.pops.end())
-            return it->second;
+            return it->second.value_or(-1);   // (described, and what it removes not known)
         const Place where = place_of(va);
         if (where.segment <= 0 || !d.returns)
             return std::nullopt;

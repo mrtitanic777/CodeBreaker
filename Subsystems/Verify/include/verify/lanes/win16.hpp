@@ -130,7 +130,6 @@ struct Win16Target {
 // What the side of a comparison is given besides the target.
 struct Win16Side {
     Bytes data_image;                           // written over the start of the data segment (a rebuilt module gets the original's data)
-    std::vector<emulate::windows16::OffsetRange> own;   // ranges of the data segment that are the build's own: their writes are left out
     std::optional<Frame16> frame;               // a caller-frame helper's places, whose writes are compared
     std::map<std::uint16_t, std::string> segs;  // the module's code segment selectors as a call's text names them
     std::optional<std::int64_t> steps;          // the instructions a run may take, when not the emulator's own limit
@@ -246,7 +245,6 @@ public:
     struct Context {
         std::filesystem::path module, dll;
         Bytes data_image;                         // the original's data segment, as the file holds it
-        std::vector<emulate::windows16::OffsetRange> own;   // the rebuild's own places in its data segment
         std::map<std::uint32_t, std::uint32_t> order;       // rebuilt code segment -> the original's
     };
 
@@ -265,10 +263,6 @@ public:
     // {segment: the original's bytes of it} for each code segment some of whose C still reads it through CS at the original's offsets -- what c_text
     // could not name, or, with the naming turned off (CB_CODE_DATA=0), every segment whose C reads through CS.
     static std::map<int, Bytes> code_images(const decompile::c_text::Module16& module, const formats::ne::Module& ne);
-    // The offsets in the rebuild's data segment of what the build itself keeps there and the original does not: the registers an interrupt helper
-    // hands its routine. Writing them is the build's bookkeeping, not the function's effect.
-    static std::vector<emulate::windows16::OffsetRange> own_data(const std::filesystem::path& work);
-
     bool concolic_ready() const;
     const Win16LaneSpec& spec() const { return spec_; }
 

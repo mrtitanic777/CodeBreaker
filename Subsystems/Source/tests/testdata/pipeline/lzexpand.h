@@ -102,7 +102,7 @@ typedef int2 __far codebreaker_service(uint2);
 #define CODEBREAKER_FAR(seg, off) ((void __far *)(((uint4)(uint2)(seg) << 16) | (uint2)(off)))
 
 struct codebreaker_registers { uint2 ax, bx, cx, dx, si, di, ds, es; uint1 cf, zf; uint2 set; };
-extern struct codebreaker_registers codebreaker_int;   /* as the last interrupt left them */
+#define codebreaker_int_here ((volatile struct codebreaker_registers __far *)(((uint4)codebreaker_ss() << 16) | (uint2)&codebreaker_int))
 #define int_AX codebreaker_int.ax
 #define int_BX codebreaker_int.bx
 #define int_CX codebreaker_int.cx
@@ -113,22 +113,29 @@ extern struct codebreaker_registers codebreaker_int;   /* as the last interrupt 
 #define int_ES codebreaker_int.es
 #define int_CF codebreaker_int.cf
 #define int_ZF codebreaker_int.zf
-#define int_AL (*(uint1 *)&codebreaker_int.ax)
-#define int_AH (*((uint1 *)&codebreaker_int.ax + 1))
-#define int_BL (*(uint1 *)&codebreaker_int.bx)
-#define int_BH (*((uint1 *)&codebreaker_int.bx + 1))
-#define int_CL (*(uint1 *)&codebreaker_int.cx)
-#define int_CH (*((uint1 *)&codebreaker_int.cx + 1))
-#define int_DL (*(uint1 *)&codebreaker_int.dx)
-#define int_DH (*((uint1 *)&codebreaker_int.dx + 1))
-void __far codebreaker_int21(void);              /* INT 21h */
-static uint4 int21_ax(uint2 ax) { codebreaker_int.ax = ax; codebreaker_int.set = 0x01; codebreaker_int21(); return (uint4)codebreaker_int.dx << 16 | codebreaker_int.ax; }
-static uint4 int21_ax_bx(uint2 ax, uint2 bx) { codebreaker_int.ax = ax; codebreaker_int.bx = bx; codebreaker_int.set = 0x03; codebreaker_int21(); return (uint4)codebreaker_int.dx << 16 | codebreaker_int.ax; }
-static uint4 int21_ax_bx_cx_dx(uint2 ax, uint2 bx, uint2 cx, uint2 dx) { codebreaker_int.ax = ax; codebreaker_int.bx = bx; codebreaker_int.cx = cx; codebreaker_int.dx = dx; codebreaker_int.set = 0x0f; codebreaker_int21(); return (uint4)codebreaker_int.dx << 16 | codebreaker_int.ax; }
-static uint4 int21_ax_cx_dx(uint2 ax, uint2 cx, uint2 dx) { codebreaker_int.ax = ax; codebreaker_int.cx = cx; codebreaker_int.dx = dx; codebreaker_int.set = 0x0d; codebreaker_int21(); return (uint4)codebreaker_int.dx << 16 | codebreaker_int.ax; }
-static uint4 int21_ax_cx_dx_ds(uint2 ax, uint2 cx, uint2 dx, uint2 ds) { codebreaker_int.ax = ax; codebreaker_int.cx = cx; codebreaker_int.dx = dx; codebreaker_int.ds = ds; codebreaker_int.set = 0x4d; codebreaker_int21(); return (uint4)codebreaker_int.dx << 16 | codebreaker_int.ax; }
-static uint4 int21_ax_cx_si_di(uint2 ax, uint2 cx, uint2 si, uint2 di) { codebreaker_int.ax = ax; codebreaker_int.cx = cx; codebreaker_int.si = si; codebreaker_int.di = di; codebreaker_int.set = 0x35; codebreaker_int21(); return (uint4)codebreaker_int.dx << 16 | codebreaker_int.ax; }
-static uint4 int21_ax_dx_ds(uint2 ax, uint2 dx, uint2 ds) { codebreaker_int.ax = ax; codebreaker_int.dx = dx; codebreaker_int.ds = ds; codebreaker_int.set = 0x49; codebreaker_int21(); return (uint4)codebreaker_int.dx << 16 | codebreaker_int.ax; }
+#define int_AL (*(volatile uint1 *)&codebreaker_int.ax)
+#define int_AH (*((volatile uint1 *)&codebreaker_int.ax + 1))
+#define int_BL (*(volatile uint1 *)&codebreaker_int.bx)
+#define int_BH (*((volatile uint1 *)&codebreaker_int.bx + 1))
+#define int_CL (*(volatile uint1 *)&codebreaker_int.cx)
+#define int_CH (*((volatile uint1 *)&codebreaker_int.cx + 1))
+#define int_DL (*(volatile uint1 *)&codebreaker_int.dx)
+#define int_DH (*((volatile uint1 *)&codebreaker_int.dx + 1))
+void __far __cdecl codebreaker_int21(volatile struct codebreaker_registers __far *r);   /* INT 21h */
+static uint4 codebreaker_int21_ax(volatile struct codebreaker_registers __far *r, uint2 ax) { r->ax = ax; r->set = 0x01; codebreaker_int21(r); return (uint4)r->dx << 16 | r->ax; }
+#define int21_ax(ax) codebreaker_int21_ax(codebreaker_int_here, ax)
+static uint4 codebreaker_int21_ax_bx(volatile struct codebreaker_registers __far *r, uint2 ax, uint2 bx) { r->ax = ax; r->bx = bx; r->set = 0x03; codebreaker_int21(r); return (uint4)r->dx << 16 | r->ax; }
+#define int21_ax_bx(ax, bx) codebreaker_int21_ax_bx(codebreaker_int_here, ax, bx)
+static uint4 codebreaker_int21_ax_bx_cx_dx(volatile struct codebreaker_registers __far *r, uint2 ax, uint2 bx, uint2 cx, uint2 dx) { r->ax = ax; r->bx = bx; r->cx = cx; r->dx = dx; r->set = 0x0f; codebreaker_int21(r); return (uint4)r->dx << 16 | r->ax; }
+#define int21_ax_bx_cx_dx(ax, bx, cx, dx) codebreaker_int21_ax_bx_cx_dx(codebreaker_int_here, ax, bx, cx, dx)
+static uint4 codebreaker_int21_ax_cx_dx(volatile struct codebreaker_registers __far *r, uint2 ax, uint2 cx, uint2 dx) { r->ax = ax; r->cx = cx; r->dx = dx; r->set = 0x0d; codebreaker_int21(r); return (uint4)r->dx << 16 | r->ax; }
+#define int21_ax_cx_dx(ax, cx, dx) codebreaker_int21_ax_cx_dx(codebreaker_int_here, ax, cx, dx)
+static uint4 codebreaker_int21_ax_cx_dx_ds(volatile struct codebreaker_registers __far *r, uint2 ax, uint2 cx, uint2 dx, uint2 ds) { r->ax = ax; r->cx = cx; r->dx = dx; r->ds = ds; r->set = 0x4d; codebreaker_int21(r); return (uint4)r->dx << 16 | r->ax; }
+#define int21_ax_cx_dx_ds(ax, cx, dx, ds) codebreaker_int21_ax_cx_dx_ds(codebreaker_int_here, ax, cx, dx, ds)
+static uint4 codebreaker_int21_ax_cx_si_di(volatile struct codebreaker_registers __far *r, uint2 ax, uint2 cx, uint2 si, uint2 di) { r->ax = ax; r->cx = cx; r->si = si; r->di = di; r->set = 0x35; codebreaker_int21(r); return (uint4)r->dx << 16 | r->ax; }
+#define int21_ax_cx_si_di(ax, cx, si, di) codebreaker_int21_ax_cx_si_di(codebreaker_int_here, ax, cx, si, di)
+static uint4 codebreaker_int21_ax_dx_ds(volatile struct codebreaker_registers __far *r, uint2 ax, uint2 dx, uint2 ds) { r->ax = ax; r->dx = dx; r->ds = ds; r->set = 0x49; codebreaker_int21(r); return (uint4)r->dx << 16 | r->ax; }
+#define int21_ax_dx_ds(ax, dx, ds) codebreaker_int21_ax_dx_ds(codebreaker_int_here, ax, dx, ds)
 #define MK_FP(s, o) ((void __far *)(((uint4)(uint2)(s) << 16) | (uint2)(o)))
 #define FP_SEG(p) ((uint2)((uint4)(void __far *)(p) >> 16))
 #define FP_OFF(p) ((uint2)(uint4)(void __far *)(p))

@@ -166,6 +166,15 @@ std::optional<stdfs::path> link_resolving(Built& b, const stdfs::path& linker, c
     return linked.image;
 }
 
+std::string data_past_its_room(std::string_view map, std::uint32_t room) {
+    // (KRNL386: 20 bytes of the build's own after its data were cut off at start-up, and the first DOS call from C stored there: "a general protection fault")
+    static const Regex group(R"(^DGROUP\s+[0-9a-fA-F]{4}:[0-9a-fA-F]{4}\s+([0-9a-fA-F]{8})\b)", RegexFlags::Multiline);
+    const auto size = group.search(map);
+    if (!size) return {};
+    const std::uint32_t have = text::parse_int<std::uint32_t>(size->group(1), 16).value_or(0);
+    return have <= room ? std::string() : std::format("the data segment is {} bytes longer than the original's, and the module cuts it there when it starts", have - room);
+}
+
 std::optional<std::string> stand_in_from_header(std::string_view header, std::string_view symbol) {
     const std::string name = functions::plain_symbol(symbol);
     if (!text::is_identifier(name)) return std::nullopt;

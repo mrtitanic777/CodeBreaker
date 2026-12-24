@@ -697,6 +697,14 @@ CB_TEST("build.module.leaves_ds_is_a_ds_load_that_nothing_puts_back", [] {
     CB_CHECK(!leaves_ds(decode({0x8C, 0xDA, 0x8E, 0xD8, 0x8E, 0xDA, 0xCB})));
 });
 
+CB_TEST("build.module.a_self_loading_modules_data_has_the_originals_room", [] {
+    using namespace internal;
+    const std::string map = "Group                           Address              Size\n\nDGROUP                          0004:0000            00002da6\n";
+    CB_CHECK_EQ(data_past_its_room(map, 0x2d92), std::string("the data segment is 20 bytes longer than the original's, and the module cuts it there when it starts"));
+    CB_CHECK_EQ(data_past_its_room(map, 0x2da6), std::string());
+    CB_CHECK_EQ(data_past_its_room("no groups", 0), std::string());
+});
+
 CB_TEST("build.module.loads_own_ds_before_says_the_caller_had_its_own_data_in_ds_at_a_call", [] {
     using namespace internal;
     namespace desc = decompile::describe;

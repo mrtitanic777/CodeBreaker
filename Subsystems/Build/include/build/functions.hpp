@@ -172,12 +172,8 @@ struct Tools16 {
     std::filesystem::path wlink;
     std::filesystem::path wasm;       // assembles the interrupt helpers
     std::filesystem::path lib_dir;    // OpenWatcom's 16-bit Windows libraries
-    // The assembler and C text of the routines the interrupt helpers call (decompile/c_text interrupt_routines).
-    struct InterruptCode {
-        std::string assembly;
-        std::string c;
-    };
-    std::function<InterruptCode(const std::set<int>& vectors)> interrupt_routines;
+    // The assembler text of the routines the interrupt helpers call (decompile/c_text interrupt_routines).
+    std::function<std::string(const std::set<int>& vectors)> interrupt_routines;
 };
 
 // OpenWatcom's 32-bit tools, and the knowledge of formats the link needs.

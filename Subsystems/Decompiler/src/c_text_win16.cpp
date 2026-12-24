@@ -689,6 +689,25 @@ void Compile16::plan_segments() {
         for (const auto& [seg, list] : internal::selector_sites(module)) in.sites.emplace(seg, list);
         for (const auto& [seg, length] : d.code) in.code.push_back(seg);
         in.data_segment = d.data_segment;
+        for (const auto& [seg, list] : in.sites) {
+            const auto image = d.images.find(seg);
+            if (image == d.images.end()) continue;
+            std::map<std::int64_t, std::int64_t> function_at;   // offset -> address
+            for (const auto& [va, place] : d.where_map)
+                if (place.seg == seg) function_at.emplace(place.off, va);
+            std::set<std::int64_t> sets_ds;
+            for (const auto& [at, target] : list) {
+                const auto after = function_at.upper_bound(at);
+                if (target != d.data_segment || after == function_at.begin()) continue;
+                const Bytes& code = image->second;
+                const std::int64_t va = std::prev(after)->second;
+                // mov ax, DGROUP / mov ds, ax
+                const auto k = static_cast<std::size_t>(at);
+                if (k >= 1 && k + 3 < code.size() && code[k - 1] == 0xB8 && code[k + 2] == 0x8E && code[k + 3] == 0xD8) sets_ds.insert(va);
+                else in.data_as_value.insert(va);
+            }
+            for (const std::int64_t va : sets_ds) in.data_as_value.erase(va);
+        }
         for (const auto& [seg, bytes] : d.images)
             if (!d.code.contains(seg) && seg != d.data_segment) in.other_data.insert(seg);
         in.first_selector = core16::kFirstSelector;
@@ -767,7 +786,7 @@ void Compile16::collect_texts() {
     }();
     for (const Va va : final_vas) {
         const std::string& name = by_va.at(va);
-        const std::string body(text::trim(texts.at(name)));
+        const std::string body = with_interrupt_local(std::string(text::trim(texts.at(name))));
         const auto f = found_of.find(name);
         const ModuleFacts found = f != found_of.end() ? f->second : ModuleFacts();
         const FunctionNotes known = d.notes.contains(name) ? d.notes.at(name) : FunctionNotes();
@@ -831,6 +850,15 @@ void Compile16::declare_globals() {
     if (ds_arrays)
         for (const auto& [offset, a] : *ds_arrays)   // (an array: the place it starts, indexed)
             macros.push_back("#define " + a.name + " ((" + globals16::c_type(json::parse(a.elem)) + " *)0x" + text::signed_hex(offset) + ")");
+    const OrderedMap<std::string, std::string> made_c = m.made.texts();
+    for (const std::string& name : m.made.order()) {   // (its selector, where a function takes it as a number: segment_plan)
+        const std::string* text = made_c.find(name);
+        if (text == nullptr || text->find("codebreaker_data_segment()") == std::string::npos) continue;
+        // (by a name of its own: the file that holds the data declares codebreaker_data as what it is)
+        macros.push_back("extern uint1 codebreaker_data_start[];\n#pragma aux codebreaker_data_start \"_codebreaker_data\";");
+        macros.push_back("uint2 codebreaker_data_segment(void);\n#pragma aux codebreaker_data_segment = \"mov ax,seg codebreaker_data_start\" value [ax] modify exact [ax];");
+        break;
+    }
     for (const std::int64_t offset : data_bytes)   // (bytes of it a far address points at: the place they start)
         if (!(ds_globals && ds_globals->contains(offset)) && !(ds_arrays && ds_arrays->contains(offset)))
             macros.push_back(std::format("#define g_{:04x} ((uint1 __far *)MK_FP(codebreaker_ds(), 0x{}))", offset, text::signed_hex(offset)));

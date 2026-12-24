@@ -848,6 +848,7 @@ bool dos_keeps_segments(const std::vector<Insn>& ins, std::size_t at, const std:
 // before -- the callee is unknown, so the analysis cannot tell what it takes, and drops what was pushed. Removed by the
 // callee (Pascal: Windows' drivers and callbacks) unless the caller takes them off itself right after (`add sp, n`).
 std::vector<std::string> call_overrides(const NeDescription& d) {
+    std::map<SegOff, bool> unknown_callee;   // does it jump on to where its return is not seen?
     std::vector<std::int64_t> segorder;
     std::map<std::int64_t, std::vector<std::pair<std::int64_t, Va>>> by_seg;
     for (const auto& [va, name] : d.names) {
@@ -944,6 +945,31 @@ std::vector<std::string> call_overrides(const NeDescription& d) {
                             // SUWIN's 2:5686 pushes a far pointer on three ways that meet just before the pushes they share, and counted
                             // back to the join the call came out a far pointer short -- the analysis's own count, without the line, had it)
                             if (took && joins.count(stopped)) took = pushed_on_all_ways(ins, j, prologue).value_or(0);
+                        }
+                    }
+                    // (or to one that jumps on to where its return is not seen, and says nothing of what it takes: KRNL386's entries to 32-bit code, 3:4080 and
+                    // on, `mov cx, n / jmp 41F8`. All that is pushed is the arguments: 2:564C gives 3:4194 three far pointers, and its C gave one near one.)
+                    if (!took && d.policy.caller_args) {
+                        std::optional<SegOff> callee;
+                        if (i.mn == "call") callee = SegOff{static_cast<std::uint32_t>(sg), static_cast<std::uint32_t>(i.first_imm() & 0xFFFF)};
+                        else if (const Insn* r = d.relocated(sg).one(i.address)) callee = direct_call_target(*r, sg);
+                        if (callee && d.images.count(callee->seg)) {
+                            auto known = unknown_callee.find(*callee);
+                            if (known == unknown_callee.end()) {
+                                const Code16& there = d.loaded(callee->seg);
+                                const bool far = i.mn == "lcall" || (j > 0 && ins[j - 1].mn == "push" && ins[j - 1].op_str == "cs");
+                                const Insn* first = there.one(callee->off);
+                                const Insn* second = first != nullptr ? there.one(first->end()) : nullptr;
+                                const bool jumps_on = first != nullptr && second != nullptr && first->mn == "mov" && second->mn == "jmp" && is_num_lit(second->op_str);
+                                known = unknown_callee.emplace(*callee, jumps_on && returns(there, callee->off, 10000).pops < 0 &&
+                                                                            !forwards(d, callee->seg, callee->off, far ? Distance::Far : Distance::Near)).first;
+                            }
+                            if (known->second) {
+                                const bool far = i.mn == "lcall" || (j > 0 && ins[j - 1].mn == "push" && ins[j - 1].op_str == "cs");
+                                if (const std::int64_t pushed = pushed_through_joins(ins, j, targets, prologue); pushed != 0)
+                                    lines.push_back(std::format("O\t{}\t{}\t{}\t__stdcall16{}", hx(address(sg, i.address)), hx(va), pushed, far ? "far" : "near"));
+                                continue;
+                            }
                         }
                     }
                     if (took) {

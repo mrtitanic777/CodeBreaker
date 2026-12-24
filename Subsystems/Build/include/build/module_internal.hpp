@@ -135,6 +135,8 @@ std::string beyond_c(ByteView code, std::uint32_t start, std::uint32_t end);
 bool segment_number_fixups(const formats::ne::Module& ne);
 // Whether the original leaves the offset of one of its own movable entries to the loader (source 5, through the entry table), as LINK 4 did.
 bool entry_offset_fixups(const formats::ne::Module& ne);
+// Why a self-loading module cannot have the data segment its link map shows: longer than the original's `room`, to which its start-up cuts it. Empty: it can.
+std::string data_past_its_room(std::string_view map, std::uint32_t room);
 // Whether a function's instructions load DS and do not put it back (`own_data_loads`: the `mov ax, imm` instructions that are fixed to the
 // module's own data segment, whose `mov ds, ax` changes nothing for a caller that has it already).
 bool leaves_ds(const std::vector<decompile::describe::Insn>& ins, const std::set<std::int64_t>& own_data_loads = {});

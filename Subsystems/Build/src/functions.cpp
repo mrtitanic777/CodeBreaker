@@ -916,17 +916,12 @@ Built16 FunctionBuilder::build16(const Tools16& tools, const Build16Input& in) {
     lines.push_back("file data.obj");
     lines.push_back("library clibm.lib");
     // The link lines for the routines the interrupt helpers call, when the module's C takes an interrupt (the helpers
-    // are in the header): without them a helper's call went to 0:0 and its registers to offset 0 of the data segment.
+    // are in the header): without them a helper's call went to 0:0.
     if (!in.interrupts.empty() && tools.interrupt_routines) {
-        const Tools16::InterruptCode code = tools.interrupt_routines(in.interrupts);
-        write_source(outdir / "interrupts.asm", code.assembly);
+        write_source(outdir / "interrupts.asm", tools.interrupt_routines(in.interrupts));
         const std::vector<std::string> args = {"-q", "interrupts.asm"};
         const process::ProcessResult r = run_tool(tools.wasm, args, outdir, wcc.env, kAssemblerTimeout);
-        const std::string c_text = text::replace_all(code.c, "#include \"m.h\"\n", "");
-        if (r.exit_code == 0 && compile(wcc, cflags16(), outdir, "interrupt_registers", c_text).empty()) {
-            lines.push_back("file interrupts.obj");
-            lines.push_back("file interrupt_registers.obj");
-        }
+        if (r.exit_code == 0) lines.push_back("file interrupts.obj");
     }
     // a C name compiled as __stdcall with an open argument list is the symbol `_name`
     // (one declared __pascal, called in the SDK's order, is NAME: decompile/calls16)

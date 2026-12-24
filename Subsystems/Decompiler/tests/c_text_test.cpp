@@ -10,6 +10,8 @@
 //  - a flag the back end reports that the module has no place for is an InternalError;
 //  - sizes, addresses and offsets are fixed-width integers, and an address past what the 16-bit layout holds is not carried as a bignum.
 #include "decompile/c_text.hpp"
+#include "decompile/c_text_internal.hpp"
+#include "l2/backends/c/ctree.hpp"
 
 #include <cstdlib>
 #include <cstring>
@@ -159,24 +161,39 @@ CB_TEST("decompile.c_text.interrupt_helpers", [] {
     CB_CHECK(has(all, "struct codebreaker_registers { uint2 ax, bx, cx, dx, si, di, ds, es; uint1 cf, zf; uint2 set; };"));
     CB_CHECK(has(all, "#define int_AX codebreaker_int.ax"));
     CB_CHECK(has(all, "#define int_ZF codebreaker_int.zf"));
-    CB_CHECK(has(all, "#define int_BH (*((uint1 *)&codebreaker_int.bx + 1))"));
-    CB_CHECK(has(all, "void __far codebreaker_int21(void);              /* INT 21h */"));
+    CB_CHECK(has(all, "#define int_BH (*((volatile uint1 *)&codebreaker_int.bx + 1))"));
+    CB_CHECK(has(all, "void __far __cdecl codebreaker_int21(volatile struct codebreaker_registers __far *r);   /* INT 21h */"));
     // the registers it sets are the bits of `set`, in the record's order: ax is bit 0, dx bit 3
-    CB_CHECK(has(all, "static uint4 int21_ax_dx(uint2 ax, uint2 dx) { codebreaker_int.ax = ax; codebreaker_int.dx = dx; codebreaker_int.set = 0x09; "
-                      "codebreaker_int21(); return (uint4)codebreaker_int.dx << 16 | codebreaker_int.ax; }"));
-    CB_CHECK(has(all, "static uint4 int10_none(void) {  codebreaker_int.set = 0x00; codebreaker_int10(); return"));
+    CB_CHECK(has(all, "static uint4 codebreaker_int21_ax_dx(volatile struct codebreaker_registers __far *r, uint2 ax, uint2 dx) { r->ax = ax; r->dx = dx; r->set = 0x09; "
+                      "codebreaker_int21(r); return (uint4)r->dx << 16 | r->ax; }"));
+    CB_CHECK(has(all, "#define int21_ax_dx(ax, dx) codebreaker_int21_ax_dx(codebreaker_int_here, ax, dx)"));
+    // (the record is in the function's own frame, reached through SS: nothing of the build's in the module's data segment)
+    CB_CHECK(has(all, "#define codebreaker_int_here ((volatile struct codebreaker_registers __far *)(((uint4)codebreaker_ss() << 16) | (uint2)&codebreaker_int))"));
+    CB_CHECK(!has(all, "extern struct codebreaker_registers"));
+    CB_CHECK(has(all, "#define int10_none() codebreaker_int10_none(codebreaker_int_here)"));
     // sorted: INT 10h before INT 21h
-    CB_CHECK(all.find("codebreaker_int10(void)") < all.find("codebreaker_int21(void)"));
+    CB_CHECK(all.find("codebreaker_int10(volatile") < all.find("codebreaker_int21(volatile"));
+});
+
+CB_TEST("decompile.c_text.a_function_that_takes_an_interrupt_has_its_registers", [] {
+    CB_CHECK_EQ(ct::with_interrupt_local("int f(a1)\nint a1;\n{\n  int x;\n  int21_ax(a1);\n  return int_BX;\n}"),
+                "int f(a1)\nint a1;\n{\n  volatile struct codebreaker_registers codebreaker_int;\n  int x;\n  int21_ax(a1);\n  return int_BX;\n}");
+    CB_CHECK_EQ(ct::with_interrupt_local("int f()\n{\n  return print_AX;\n}"), "int f()\n{\n  return print_AX;\n}");
 });
 
 CB_TEST("decompile.c_text.interrupt_routines", [] {
-    const ct::InterruptRoutines r = ct::interrupt_routines({0x21});
-    CB_CHECK(has(r.assembly, "_codebreaker_int21 proc far"));
-    CB_CHECK(has(r.assembly, "        int  021h"));
-    CB_CHECK(has(r.assembly, "        mov  bx, word ptr _codebreaker_int+2"));
-    CB_CHECK(has(r.assembly, "L_21_7:"));
-    CB_CHECK(r.assembly.ends_with("_TEXT ends\nend\n"));
-    CB_CHECK_EQ(r.c, "#include \"m.h\"\nstruct codebreaker_registers codebreaker_int;\n");
+    const string r = ct::interrupt_routines({0x21});
+    CB_CHECK(has(r, "_codebreaker_int21 proc far"));
+    CB_CHECK(has(r, "        int  021h"));
+    CB_CHECK(has(r, "        mov  bx, word ptr [bp+2]"));
+    CB_CHECK(has(r, "L_21_es:"));
+    CB_CHECK(r.ends_with("_TEXT ends\nend\n"));
+    CB_CHECK(!has(r, "DGROUP"));
+    // (in a segment of the module's, for one that loads itself)
+    const string own = ct::interrupt_routines({0x21}, "CODE3", "MCODE");
+    CB_CHECK(has(own, "CODE3 segment word public 'MCODE'"));
+    CB_CHECK(has(own, "assume cs:CODE3\n"));
+    CB_CHECK(own.ends_with("CODE3 ends\nend\n"));
 });
 
 // ---- strings and selectors ----------------------------------------------------------------------------------------------------
@@ -428,4 +445,47 @@ CB_TEST("decompile.c_text.compilable16_on_lzexpand", [] {
     CB_CHECK(plain.prototyped.empty());
     for (const string& n : made_names) CB_CHECK(has(plain.made.header(), "int2 " + n + "();"));   // (else each by its heading)
     CB_CHECK(!m.prototyped.empty());
+});
+
+// KRNL386 keeps its data segment's selector at 2 in each of its code segments, before the first function: that word is read where it is. A table with bytes in the
+// file is carried by name as before.
+CB_TEST("decompile.c_text.words_before_the_first_function_are_read_where_they_are", [] {
+    const std::filesystem::path module = cb::testing::data_path("formats/testdata/lzexpand.dll");
+    cb::fs::ScopedTempDir dir;
+    dsc::NoKnowledge knowledge;
+    dsc::NeDescription d = dsc::describe16(cb::formats::ne::Module::open_file(module), dir.path(), knowledge);
+    d.where_map.clear();
+    d.where_map.emplace(0x10000010, ct::SegOff{1, 0x10});
+    cb::Bytes& code = d.images[1];
+    code.assign(0x20, 0x90);
+    std::fill_n(code.begin(), 0x10, std::uint8_t{0});
+    code[8] = 0x12, code[9] = 0x34;
+    code[0x10] = 0xC3;   // ret
+    cb::translate::ctree::CodeReads reads;
+    reads.reads = 2;
+    reads.places = {{100, 2}, {200, 8}};
+    reads.events = {{"read", {100, 2}}, {"read", {200, 8}}};
+    reads.each = {{{100, 2}}, {{200, 8}}};
+    const ct::internal::CodeData cd = ct::internal::code_segment_data({{"f", &reads}}, {{"f", ct::SegOff{1, 0x10}}}, d, module);
+    CB_CHECK_EQ(cd.plan.size(), std::size_t(1));
+    if (cd.plan.empty()) return;
+    CB_CHECK_EQ(cd.plan[0].second.at(100), "(uint2)0x2");
+    CB_CHECK_EQ(cd.plan[0].second.at(200), "(uint2)codebreaker_code_1.at_0008");
+    // (what the check reads the original's segment for)
+    CB_CHECK(!cd.report.at(1).left.empty() && cd.report.at(1).left[0] == "words before the first function, read where they are: 0002");
+});
+
+// The data segment's selector taken as a number is that number, not DS, in a function that does not set DS itself.
+CB_TEST("decompile.c_text.the_data_segments_selector_as_a_number", [] {
+    cb::translate::ctree::SegmentPlanInput in;
+    in.functions = {{0x10000010, "f"}, {0x10000020, "g"}};
+    in.where = {{0x10000010, {1, 0x10}}, {0x10000020, {1, 0x20}}};
+    in.sites[1] = {{0x14, 2}, {0x24, 2}};
+    in.code = {1};
+    in.data_segment = 2;
+    in.first_selector = 0x1000;
+    in.data_as_value = {0x10000010};
+    const cb::translate::ctree::Plans plans = cb::translate::ctree::segment_plan_of(in);
+    CB_CHECK(has(plans.at("f").at("segment_values"), "codebreaker_data_segment()"));
+    CB_CHECK(has(plans.at("g").at("segment_values"), "codebreaker_ds()"));
 });

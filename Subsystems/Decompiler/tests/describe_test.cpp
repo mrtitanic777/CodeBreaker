@@ -862,6 +862,21 @@ CB_TEST("decompile.describe.a_call_whose_arguments_are_pushed_on_two_ways", [] {
     CB_CHECK(lines({0x6A, 2, 0x6A, 2}).empty());
 });
 
+// A callee that only jumps on, to where no return is seen (KRNL386's entries to its 32-bit code), says nothing of what it takes: each call is given
+// all that is pushed for it.
+CB_TEST("decompile.describe.a_callee_whose_return_is_not_seen", [] {
+    dsc::NeDescription d;
+    const Bytes code = {0x55, 0x8B, 0xEC, 0x33, 0xC0, 0x16, 0x50, 0x16, 0x50, 0x16, 0x50, 0xE8, 4, 0, 0x0B, 0xC0, 0xC9, 0xC3,   // (xor ax, ax / push ss / push ax, three times / call 12h / or ax, ax / leave / ret)
+                        0xB9, 4, 0, 0xE9, 0, 0, 0xFF, 0x27};                                                                    // (mov cx, 4 / jmp 18h / jmp [bx])
+    d.images[1] = d.segment_bytes[1] = code;
+    d.code[1] = static_cast<std::int64_t>(code.size());
+    d.names = {{dsc::address(1, 0), "caller"}, {dsc::address(1, 0x12), "entry"}};
+    d.where_map = {{dsc::address(1, 0), {1, 0}}, {dsc::address(1, 0x12), {1, 0x12}}};
+    const std::vector<string> lines = dsc::call_overrides(d);
+    CB_CHECK_EQ(lines.size(), std::size_t{1});
+    CB_CHECK(!lines.empty() && lines[0].find("\t12\t__stdcall16near") != string::npos);
+});
+
 CB_TEST("decompile.describe.ne_driver_and_every_policy_switch", [] {
     struct Case {
         const char* golden;

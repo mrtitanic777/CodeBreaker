@@ -270,6 +270,17 @@ CB_TEST("verify.gate16.contract16.fewer_bytes_pushed_for_a_call_through_a_pointe
     CB_CHECK(mismatches(described(body(true, false)), described(body(true, false)), kMap, kNames).empty());
 });
 
+CB_TEST("verify.gate16.contract16.fewer_bytes_pushed_for_a_callee_whose_return_is_not_seen", [] {
+    // push 1 / [push 2] / call / pop bp / ret, the callee described with nothing known of what it removes (KRNL386's 3:4194, a jump into 32-bit code)
+    const auto unknown = [](Bytes image) { return described(std::move(image), "F\t10000040\tcallee\t-1\t__stdcall16near\n"); };
+    const Bytes two = module_image({0x55, 0x8B, 0xEC, 0x6A, 0x01, 0x6A, 0x02, 0xE8, 0x36, 0x00, 0x5D, 0xC3});
+    const Bytes one = module_image({0x55, 0x8B, 0xEC, 0x6A, 0x01, 0xE8, 0x38, 0x00, 0x5D, 0xC3});
+    const auto found = mismatches(unknown(two), unknown(one), kMap, kNames);
+    CB_CHECK_EQ(found.size(), 1u);
+    if (found.contains("caller")) CB_CHECK_EQ(found.at("caller"), "it pushes [2] argument bytes for callee, the original [4]");
+    CB_CHECK(mismatches(unknown(two), unknown(two), kMap, kNames).empty());
+});
+
 CB_TEST("verify.gate16.contract16.a_register_put_away_first_is_no_argument_of_a_later_call", [] {
     // enter 4, 0 / push bx / push ss / push ax / call / leave / ret beside push 1 / push 2 / call / add sp, 4
     const Bytes away = module_image({0xC8, 0x04, 0x00, 0x00, 0x53, 0x16, 0x50, 0xE8, 0x36, 0x00, 0xC9, 0xC3});
