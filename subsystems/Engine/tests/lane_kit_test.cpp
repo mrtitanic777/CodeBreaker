@@ -97,27 +97,48 @@ CB_TEST("engine.lane_kit.the_worker_kinds_are_registered_and_no_launcher_means_t
     CB_CHECK(kit.lane_named("powerpc") == kit.powerpc_lane());
 });
 
-CB_TEST("engine.lane_kit.a_build_handed_over_is_judged_as_where_it_was_made", [] {
-    const stdfs::path module = "C:/Windows/SysWOW64/version.dll";
-    if (!stdfs::exists(module)) throw cb::testing::Skipped("needs a 64-bit Windows' 32-bit version.dll");
+namespace {
+
+// The functions of `module`, every `step`th of them, get the verdict from a build handed over that they get where it was made.
+void kit_check_handed_over(std::string_view lane, const stdfs::path& module, std::size_t least, std::size_t step) {
     const std::optional<config::Config> config = kit_main_config();
     if (!config) throw cb::testing::Skipped("needs the checkout's configuration");
+    if (!stdfs::exists(module)) throw cb::testing::Skipped("needs " + fs::to_text(module));
     fs::ScopedTempDir state("cb-lane-kit");
     const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
     LaneKit maker(config::Config::load(config->checkout_root())), judge(config::Config::load(config->checkout_root()));
-    if (!maker.win32_lane()) throw cb::testing::Skipped("needs the tools of the win32 lane");
-    const auto prepared = maker.win32_lane()->prepare(module, state.path() / "work");
-    const verify::lanes::Built made = maker.win32_lane()->build(*prepared, module, state.path() / "work");
+    const auto makes = maker.lane_named(lane), judges = judge.lane_named(lane);
+    if (!makes || !judges) throw cb::testing::Skipped("needs the lane's tools");
+    const auto prepared = makes->prepare(module, state.path() / "work");
+    const verify::lanes::Built made = makes->build(*prepared, module, state.path() / "work");
     CB_CHECK(!made.handed.empty());
-    const verify::lanes::Built opened = judge.win32_lane()->reopen(made.handed, module);
+    const verify::lanes::Built opened = judges->reopen(made.handed, module);
     CB_CHECK(std::set<std::string>(opened.items.begin(), opened.items.end()) == std::set<std::string>(made.items.begin(), made.items.end()));
-    CB_CHECK(made.items.size() > 50);
-    for (std::size_t i = 0; i < made.items.size(); i += 6) {
+    CB_CHECK(made.items.size() >= least);
+    for (std::size_t i = 0; i < made.items.size(); i += step) {
         const store::Judgement here = made.judge(made.items[i]), there = opened.judge(made.items[i]);
         CB_CHECK(here.verdict == there.verdict && here.reason == there.reason && here.limits == there.limits && here.detail == there.detail);
     }
-    // a kind that cannot hand its builds over says so
-    if (const auto win16 = judge.lane_named("ne")) CB_CHECK_THROWS_AS(UsageError, win16->reopen("", module));
+}
+
+}  // namespace
+
+CB_TEST("engine.lane_kit.a_32_bit_build_handed_over_is_judged_as_where_it_was_made", [] { kit_check_handed_over("pe", "C:/Windows/SysWOW64/version.dll", 50, 6); });
+CB_TEST("engine.lane_kit.a_64_bit_build_handed_over_is_judged_as_where_it_was_made", [] { kit_check_handed_over("win64", "C:/Windows/System32/version.dll", 20, 4); });
+CB_TEST("engine.lane_kit.a_16_bit_build_handed_over_is_judged_as_where_it_was_made", [] {
+    kit_check_handed_over("ne", testing::data_path("formats/testdata/lzexpand.dll"), 10, 1);
+});
+CB_TEST("engine.lane_kit.a_driver_handed_over_is_judged_as_where_it_was_made", [] {
+    kit_check_handed_over("le", testing::data_path("formats/testdata/bios.vxd"), 6, 1);
+});
+
+CB_TEST("engine.lane_kit.a_kind_that_hands_no_build_over_says_so", [] {
+    const std::optional<config::Config> config = kit_main_config();
+    if (!config) throw cb::testing::Skipped("needs the checkout's configuration");
+    LaneKit kit(config::Config::load(config->checkout_root()));
+    const auto gb = kit.lane_named("gb");
+    CB_CHECK(gb != nullptr);
+    CB_CHECK_THROWS_AS(UsageError, gb->reopen("", "x.gb"));
 });
 
 CB_TEST("engine.lane_kit.an_import_by_name_has_the_size_its_module_says", [] {

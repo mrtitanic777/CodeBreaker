@@ -197,6 +197,7 @@ public:
     Profile profile(const std::filesystem::path& module_path) const override;
     std::unique_ptr<Prepared> prepare(const std::filesystem::path& module_path, const std::filesystem::path& work) const override;
     Built build(const Prepared& prepared, const std::filesystem::path& module_path, const std::filesystem::path& work) const override;
+    Built reopen(const std::string& handed, const std::filesystem::path& module_path) const override;
 
     struct PreparedX64 final : Prepared {
         decompile::c_text::ModuleX64 module;

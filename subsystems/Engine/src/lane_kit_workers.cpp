@@ -34,7 +34,6 @@ int kit_judge_share(const jobs::Args& args) {
     jobs::TokenReader in(fs::read_text(fs::from_text(args.at(0))));
     const std::string checkout = in.text(), lane_name = in.text();
     const stdfs::path module = fs::from_text(in.text());
-    const stdfs::path work = fs::from_text(in.text()) / ("share" + (args.size() > 3 ? args.at(3) : std::string("0")));   // (a folder of each worker's own)
     std::vector<std::string> names;
     for (std::int64_t n = in.integer(); n > 0; --n) names.push_back(in.text());
     const std::string handed = in.text();
@@ -44,16 +43,9 @@ int kit_judge_share(const jobs::Args& args) {
     LaneKit kit(config::Config::load(fs::from_text(checkout)));
     const std::shared_ptr<const verify::lanes::Kind> lane = kit.lane_named(lane_name);
     if (!lane) throw UsageError("worker: no lane '" + lane_name + "' is set up here");
-    std::unique_ptr<verify::lanes::Prepared> prepared;   // (kept while its build is judged)
-    verify::lanes::Built built;
-    if (!handed.empty()) {
-        built = lane->reopen(handed, module);
-    } else {
-        prepared = lane->prepare(module, work);
-        built = lane->build(*prepared, module, work);
-    }
+    const verify::lanes::Built built = lane->reopen(handed, module);   // (the asking program's build: one made again here could lack functions it has)
     const std::set<std::string_view> have(built.items.begin(), built.items.end());
-    if (trace) std::fprintf(stderr, "judge share: %zu names, prepared and built after %.2f s\n", names.size(), since());
+    if (trace) std::fprintf(stderr, "judge share: %zu names, the build opened after %.2f s\n", names.size(), since());
     // The workers of one batch share its names: each takes the next one nobody has (a folder made under `claims` is the claim: only one process
     // can make it), so a worker that is given quick functions takes more of them and all finish together.
     const stdfs::path claims = args.size() > 2 ? fs::from_text(args.at(2)) : stdfs::path();
@@ -141,6 +133,7 @@ void LaneKit::set_worker_launcher(jobs::WorkerLauncher launcher) { impl_->launch
 
 std::optional<std::map<std::string, store::Judgement>> LaneKit::judge_apart(const verify::reconstruct::Services::JudgeBatch& batch) {
     if (!impl_->launcher || !impl_->launcher->enabled()) return std::nullopt;
+    if (batch.built.handed.empty()) return std::nullopt;
     // Only the lanes that run Unicorn have a lock to get round; the real-mode and cartridge lanes compare images or run CodeBreaker's own interpreters
     // (cheap, and a worker would assemble the whole program again for nothing).
     const std::string_view kind = batch.kind.name();
@@ -151,7 +144,7 @@ std::optional<std::map<std::string, store::Judgement>> LaneKit::judge_apart(cons
     // One hand-over for the batch: the names, and the folder the workers claim them in (see kit_judge_share).
     jobs::Handover hand("judge");
     jobs::TokenWriter in;
-    in.text(fs::to_text(impl_->config.checkout_root())).text(std::string(batch.kind.name())).text(fs::to_text(batch.module)).text(fs::to_text(batch.work))
+    in.text(fs::to_text(impl_->config.checkout_root())).text(std::string(batch.kind.name())).text(fs::to_text(batch.module))
         .integer(static_cast<std::int64_t>(batch.names.size()));
     for (const std::string& n : batch.names) in.text(n);
     in.text(batch.built.handed);
@@ -164,14 +157,14 @@ std::optional<std::map<std::string, store::Judgement>> LaneKit::judge_apart(cons
         running.emplace_back([&, s] {
             try {
                 const jobs::WorkerResult r = impl_->launcher->run("lane-judge", {fs::to_text(hand.file("in.txt")), fs::to_text(hand.file("out" + std::to_string(s) + ".txt")),
-                                                                                  fs::to_text(claims), std::to_string(s)});
+                                                                                  fs::to_text(claims)});
                 ok[s] = r.ok();
             } catch (const Error& e) {
                 log::warn(std::format("reconstruct: a judging worker did not start: {}", e.what()));
             }
         });
     }
-    // The parent judges too, from the build it already has (the workers are still making theirs), taking names from the same claims.
+    // The parent judges too, from the build it has open (the workers are still opening theirs), taking names from the same claims.
     std::map<std::string, store::Judgement> out;
     for (std::size_t i = 0; i < batch.names.size(); ++i) {
         std::error_code ec;

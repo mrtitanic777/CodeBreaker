@@ -16,6 +16,7 @@
 #include "emulate/native_shadow.hpp"
 #include "formats/le.hpp"
 #include "jobs/pool.hpp"
+#include "jobs/workers.hpp"
 #include "platforms/decoder.hpp"
 #include "platforms/vxd.hpp"
 #include "verify/teeth.hpp"
@@ -626,6 +627,20 @@ Built DriverLane::build(const Prepared& prepared, const stdfs::path& module_path
         rebuilt = r.image;
     }
     built.items = m.order;
+    jobs::TokenWriter handed;
+    handed.text(fs::to_text(rebuilt)).integer(static_cast<std::int64_t>(m.order.size()));
+    for (const std::string& label : m.order) handed.text(label);
+    built.handed = handed.str();
+    built.judge = [this, original = module_path, rebuilt](const std::string& label) { return judge_entry(original, rebuilt, label); };
+    return built;
+}
+
+Built DriverLane::reopen(const std::string& handed, const stdfs::path& module_path) const {
+    jobs::TokenReader in(handed);
+    const stdfs::path rebuilt = fs::from_text(in.text());
+    Built built;
+    for (std::int64_t n = in.integer(); n > 0; --n) built.items.push_back(in.text());
+    built.handed = handed;
     built.judge = [this, original = module_path, rebuilt](const std::string& label) { return judge_entry(original, rebuilt, label); };
     return built;
 }

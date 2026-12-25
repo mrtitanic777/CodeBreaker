@@ -244,6 +244,7 @@ public:
     };
     std::unique_ptr<Prepared> prepare(const std::filesystem::path& module_path, const std::filesystem::path& work) const override;
     Built build(const Prepared& prepared, const std::filesystem::path& module_path, const std::filesystem::path& work) const override;
+    Built reopen(const std::string& handed, const std::filesystem::path& module_path) const override;
 
     // One function to judge.
     struct Item {

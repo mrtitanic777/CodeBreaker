@@ -169,6 +169,7 @@ public:
     std::unique_ptr<Prepared> prepare(const std::filesystem::path& module_path, const std::filesystem::path& work) const override;
     // Compile every function, link one image, and place it beside the original. The functions the compiler rejected are `missing`.
     Built build(const Prepared& prepared, const std::filesystem::path& module_path, const std::filesystem::path& work) const override;
+    Built reopen(const std::string& handed, const std::filesystem::path& module_path) const override;
 
     struct PreparedPowerPc final : Prepared {
         decompile::c_text::ModulePPC module;
@@ -182,6 +183,9 @@ public:
     static reconstruct::KindTraits traits();
 
 private:
+    // The images of a build in memory, and what of the original its judge reads; not the names of the calls out of it.
+    std::shared_ptr<Context> context_of(const Image& original, const std::optional<std::filesystem::path>& rebuilt, const std::filesystem::path& module_path) const;
+
     Services services_;
 };
 

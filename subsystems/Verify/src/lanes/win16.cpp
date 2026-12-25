@@ -16,6 +16,7 @@
 #include "emulate/native_shadow.hpp"
 #include "platforms/win16.hpp"
 #include "l2/backends/c.hpp"
+#include "jobs/workers.hpp"
 
 namespace cb::verify::lanes {
 
@@ -902,6 +903,26 @@ Bytes Win16Lane::rebuilt_data(const formats::ne::Module& original, const std::ma
     return out;
 }
 
+namespace {
+
+// A build as its judge needs it: the rebuilt DLL, the data segment it runs on, and where each function is in it and in the original.
+std::string handed_over(const Win16Lane::Context& context, const std::map<std::string, Win16Lane::Item>& items) {
+    jobs::TokenWriter out;
+    out.text(fs::to_text(context.dll)).bytes(context.data_image).integer(static_cast<std::int64_t>(context.order.size()));
+    for (const auto& [rebuilt, original] : context.order) out.integer(rebuilt).integer(original);
+    out.integer(static_cast<std::int64_t>(items.size()));
+    for (const auto& [name, item] : items) {
+        out.text(name).text(item.key).integer(item.segment).integer(item.offset).integer(item.near_entry ? 1 : 0)
+            .integer(!item.wide ? -1 : *item.wide ? 1 : 0).integer(item.span.start).integer(item.span.end).integer(item.insns)
+            .integer(item.built_segment).integer(item.built_offset).integer(item.frame ? static_cast<std::int64_t>(item.frame->size()) : -1);
+        if (!item.frame) continue;
+        for (const auto& [place, size] : *item.frame) out.integer(place).integer(size);
+    }
+    return out.str();
+}
+
+}  // namespace
+
 Built Win16Lane::build(const Prepared& prepared, const stdfs::path& module_path, const stdfs::path& work) const {
     const auto& m = static_cast<const PreparedWin16&>(prepared);
     const decompile::c_text::Module16& module = *m.module;
@@ -953,8 +974,50 @@ Built Win16Lane::build(const Prepared& prepared, const stdfs::path& module_path,
     }
     if (rebuilt.dll && !built.items.empty())
         context->data_image = rebuilt_data(nef, places, context->order, formats::ne::Module::open_file(*rebuilt.dll).header().autodata_segment);
+    built.handed = handed_over(*context, *items);
     built.judge = [this, items, context](const std::string& name) { return judge_function(*context, items->at(name)); };
     for (const auto& [fn, why] : dropped) built.missing[fn] = why;
+    return built;
+}
+
+Built Win16Lane::reopen(const std::string& handed, const stdfs::path& module_path) const {
+    jobs::TokenReader in(handed);
+    const auto number = [&in] { return static_cast<std::uint32_t>(in.integer()); };
+    auto context = std::make_shared<Context>();
+    context->module = module_path;
+    context->dll = fs::from_text(in.text());
+    context->data_image = in.bytes();
+    for (std::int64_t n = in.integer(); n > 0; --n) {
+        const std::uint32_t rebuilt = number();
+        context->order[rebuilt] = number();
+    }
+    Built built;
+    auto items = std::make_shared<std::map<std::string, Item>>();
+    for (std::int64_t n = in.integer(); n > 0; --n) {
+        std::string name = in.text();
+        Item item;
+        item.key = in.text();
+        item.segment = number();
+        item.offset = number();
+        item.near_entry = in.integer() != 0;
+        if (const std::int64_t wide = in.integer(); wide >= 0) item.wide = wide != 0;
+        item.span.start = number();
+        item.span.end = number();
+        item.insns = in.integer();
+        item.built_segment = number();
+        item.built_offset = number();
+        if (const std::int64_t places = in.integer(); places >= 0) {
+            item.frame.emplace();
+            for (std::int64_t k = 0; k < places; ++k) {
+                const std::uint32_t place = number();
+                item.frame->emplace_back(place, number());
+            }
+        }
+        built.items.push_back(name);
+        items->emplace(std::move(name), std::move(item));
+    }
+    built.handed = handed;
+    built.judge = [this, items, context](const std::string& name) { return judge_function(*context, items->at(name)); };
     return built;
 }
 
