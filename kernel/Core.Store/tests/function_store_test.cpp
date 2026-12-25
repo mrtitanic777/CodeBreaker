@@ -73,6 +73,18 @@ CB_TEST("store.function_store.record_and_read_candidates", [] {
     CB_CHECK(store.addresses("zz").empty());
 });
 
+CB_TEST("store.function_store.an_address_no_function_begins_at_any_more_goes_unless_something_was_recorded_for_it", [] {
+    Fixture fx;
+    FunctionStore store = fx.open();
+    store.add_module("m1", "lz32.dll", "C:/lz32.dll", "pe");
+    store.add_profile("p1", "{}");
+    store.record_many("m1", "decompile", "rev7", "p1", std::vector<Record>{rec("10", "_a", "int a(){}", "s1", "equivalent")});
+    store.add_functions("m1", std::vector<std::string>{"20", "30", "40"});
+    store.set_identified("m1", {{"40", {"_strlen", "LIBC"}}});
+    store.set_functions("m1", std::vector<std::string>{"30", "50"});
+    CB_CHECK(store.addresses("m1") == (std::vector<std::string>{"10", "30", "40", "50"}));
+});
+
 CB_TEST("store.function_store.best_goes_by_class_then_by_the_engine_named_first", [] {
     Fixture fx;
     FunctionStore store = fx.open();

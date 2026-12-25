@@ -118,10 +118,10 @@ CB_TEST("symbols.knowledge_tables.win32_memory", [] {
     CB_CHECK(unknown.has_value() && !unknown->bytes.has_value());
     // another object over the same base sees them
     CB_CHECK(symbols::win32_memory(*t.kb)->scanned("USER32", "Odd")->bytes == std::optional<std::uint32_t>(12));
-    CB_CHECK_EQ(t.store.provenance("win32", "argument_bytes.code", "USER32.Odd")->origin, "learned");
+    CB_CHECK_EQ(t.store.provenance("win32", "argument_bytes.code", "2:USER32.Odd")->origin, "learned");
     // that none was found holds for this run alone, and one an older build kept in the base is looked for again
     CB_CHECK(!symbols::win32_memory(*t.kb)->scanned("USER32", "Unknown"));
-    t.store.put("win32", "argument_bytes.code", "USER32.Kept", knowledge::Value(), "an older build", knowledge::Origin::Learned);
+    t.store.put("win32", "argument_bytes.code", "2:USER32.Kept", knowledge::Value(), "an older build", knowledge::Origin::Learned);
     CB_CHECK(!symbols::win32_memory(*t.kb)->scanned("USER32", "Kept"));
 });
 

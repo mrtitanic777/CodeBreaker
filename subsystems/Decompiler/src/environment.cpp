@@ -7,6 +7,7 @@
 #include "analyze/call_graph.hpp"
 #include "analyze/classes.hpp"
 #include "analyze/conventions.hpp"
+#include "analyze/pointer_calls.hpp"
 #include "analyze/image.hpp"
 #include "analyze/structures.hpp"
 #include "toolchain/watcom.hpp"
@@ -270,6 +271,18 @@ describe::Knowledge::Conventions conventions_of(const analyze::conventions::Fact
     return out;
 }
 
+describe::Knowledge::Conventions conventions_of(analyze::Image& image, const analyze::conventions::Facts& facts, describe::Knowledge& knowledge) {
+    describe::Knowledge::Conventions out = conventions_of(facts);
+    const auto bytes = [&](const std::string& name) -> std::optional<std::int64_t> {   // ("USER32!MessageBoxA", "SHELL32!#18")
+        const std::size_t at = name.find('!');
+        return at == std::string::npos ? std::nullopt : knowledge.win32_argument_bytes(name.substr(0, at), name.substr(at + 1));
+    };
+    for (const analyze::Va start : std::vector<analyze::Va>(image.functions()))
+        for (const auto& [site, call] : analyze::pointer_calls::of_function(image, start, facts, bytes))
+            out.pointer_calls[site] = {call.bytes, call.caller_removes, call.object, start};
+    return out;
+}
+
 symbols::ordinals::ShippedTables shipped_tables(knowledge::Knowledge& knowledge) {
     symbols::ordinals::ShippedTables out;
     for (const auto& [module, entry] : knowledge.table("windows", "ordinal_names")) {
@@ -349,7 +362,8 @@ struct CorpusEnvironment::Impl {
         }
         Conventions conventions(const std::filesystem::path& module) override {
             std::lock_guard hold(owner_.analysis_lock);
-            return conventions_of(owner_.analysis_of(module).facts);
+            Analysis& found = owner_.analysis_of(module);
+            return conventions_of(found.image, found.facts, *this);
         }
         std::optional<std::int64_t> pe_function_pop(const std::filesystem::path& module, std::uint32_t rva) override {
             std::lock_guard hold(owner_.args_lock);

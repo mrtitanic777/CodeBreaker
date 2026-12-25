@@ -153,7 +153,7 @@ Lbfeb1000:
     push dword [ebp + 8]
     push dword Dbfeb2008
     push dword Dbfeb2000
-    call Lbfeb12e0+1
+    call Lbfeb12e1
     or_ eax, eax
     je short Lbfeb1040
     push dword [ebp + 0xc]
@@ -182,19 +182,12 @@ Lbfeb1040:
     jmp near Lbfeb16b0
 Lbfeb1068:
     pop edx
-    push dword Lbfeb1079
+    push dword Dbfeb1079
     push dword Dbfeb2014
     push edx
     jmp near Lbfeb16ec
-Lbfeb1079:
-    push esi
-    db 0x65,0x72                            ; jb 0xbfeb10c3
-    db Lbfeb10c3-($+1)
-    push esp
-    push 0x68545f6b
-    jne short Lbfeb10f3
-    db 0x6b,0x44,0x61,0x74,0x61             ; imul eax, dword ptr [ecx + 0x74], 0x61
-    xor dword [esi], esi
+Dbfeb1079:
+            db   'VerFThk_ThunkData16'
             db   000h
 Dbfeb108d:
     dd Dbfeb2038
@@ -215,9 +208,7 @@ Lbfeb1095:
     call Lbfeb1710
     call Lbfeb16e6
     leave
-            db   0C2h
-Lbfeb10c3:
-    or byte [eax], al
+    ret 8
 Lbfeb10c5:
     mov cl, 4
     push ebp
@@ -235,9 +226,7 @@ Lbfeb10c5:
     call Lbfeb1710
     call Lbfeb16f2
     leave
-            db   0C2h
-Lbfeb10f3:
-    adc byte [eax], al
+    ret 0x10
 Lbfeb10f5:
     mov cl, 3
     push ebp
@@ -406,22 +395,16 @@ Lbfeb12b4:
             db   0CCh, 0CCh
     dd Lbfeb1301
     dd Lbfeb1359
-Lbfeb12cc:
-    push esi
-    db 0x65,0x72                            ; jb 0xbfeb1324
-    db Lbfeb1322+2-($+1)
-    push 0x5f4c536b
-    push esp
-    push 0x446b6e75
-    db 0x61                                 ; popal
-    je short Lbfeb133e+1
-    xor dword [esi], esi
-Lbfeb12e0:
-    add byte [edx + 0x68], bl
-    dd Lbfeb12cc
-            db   068h
-    dd Dbfeb2078
-            db   052h, 0E9h, 0FAh, 003h, 000h, 000h, 08Bh, 0C0h
+Dbfeb12cc:
+            db   'VerThkSL_ThunkData16'
+            db   000h
+Lbfeb12e1:
+    pop edx
+    push dword Dbfeb12cc
+    push dword Dbfeb2078
+    push edx
+    jmp near Lbfeb16ec
+            db   08Bh, 0C0h
 Lbfeb12f4:
     mov cl, 0x10
     mov_ esp, ebp
@@ -447,7 +430,6 @@ Lbfeb1301:
     mov eax, dword [ebx + 0x22]
     mov dword [esp + 0x10], eax
     push eax
-Lbfeb1322:
     call Lbfeb1722
     push eax
     mov eax, dword [ebx + 0x26]
@@ -458,7 +440,6 @@ Lbfeb1322:
     mov eax, dword [ebx + 0x2a]
     mov dword [esp + 0x20], eax
     push eax
-Lbfeb133e:
     call Lbfeb1722
     push eax
     call Lbfeb13fb

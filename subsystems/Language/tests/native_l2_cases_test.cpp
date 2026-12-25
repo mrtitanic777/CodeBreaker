@@ -336,6 +336,50 @@ CB_TEST("translate.native_l2.c_backend.a_record_passed_by_its_first_fields_addre
     CB_CHECK(c.find("codebreaker_frame.xStack_6 = 7;") != std::string::npos);
 });
 
+// A buffer of which only the first words are named, and a local far above it: the room between is the buffer's, and is declared (SYSDETMG's 2:9998 has a
+// path of 104h bytes filled at [bp-108h]; declared as the four it names, the path went over the saved registers).
+CB_TEST("translate.native_l2.c_backend.the_room_after_a_buffers_named_words_is_the_buffers", [] {
+    const auto found = l2cases_recorded().find("c_backend/moved_buffer_fields");
+    CB_CHECK(found != l2cases_recorded().end() && found->second.size() == 3);
+    if (found == l2cases_recorded().end() || found->second.size() != 3) return;
+    cb::Json args = cb::json::parse(found->second[2].args);
+    const cb::Json word = {{"kind", "i16"}}, wide = {{"kind", "i32"}}, two = {{"kind", "array"}, {"elem", {{"kind", "i8"}}}, {"count", 2}};
+    const auto name = [](const std::string& n, const cb::Json& type) {
+        return cb::Json{{"node", "Name"}, {"sym", {{"kind", "local"}, {"name", n}}}, {"type", type}};
+    };
+    const auto address = [&](const std::string& n, const cb::Json& type) { return cb::Json{{"node", "Unary"}, {"op", "&"}, {"x", name(n, type)}}; };
+    const auto call = [&](const char* callee, cb::Json argument) {
+        cb::Json c = {{"node", "Call"}, {"target", {{"node", "Name"}, {"sym", {{"kind", "function"}, {"name", callee}}}}}};
+        c["args"] = cb::Json::array({std::move(argument)});
+        return cb::Json{{"node", "ExprStmt"}, {"expr", std::move(c)}};
+    };
+    cb::Json body = cb::Json::array();
+    body.push_back({{"node", "Local"}, {"sym", {{"kind", "local"}, {"name", "acStack_10a"}}}, {"type", two}});
+    body.push_back({{"node", "Local"}, {"sym", {{"kind", "local"}, {"name", "xStack_108"}}}, {"type", word}});
+    body.push_back({{"node", "Local"}, {"sym", {{"kind", "local"}, {"name", "xStack_6"}}}, {"type", wide}});
+    body.push_back(call("h", address("xStack_6", wide)));
+    body.push_back(call("g", name("acStack_10a", two)));
+    body.push_back({{"node", "ExprStmt"}, {"expr", {{"node", "Assign"}, {"target", name("xStack_108", word)}, {"value", {{"node", "Lit"}, {"value", 1}, {"text", "1"}}}}}});
+    body.push_back(call("g", name("acStack_10a", two)));
+    args[0]["$v"]["body"] = body;
+    const auto [status, text] = cb::translate::ctree::call(found->second[2].fn, args.dump());
+    CB_CHECK_EQ(status, 0);
+    if (status != 0) return;
+    const std::string c = cb::json::parse(text)["$t"][0].get<std::string>();
+    CB_CHECK(c.find("codebreaker_rest [256];") != std::string::npos);
+    if (c.find("codebreaker_rest [256];") == std::string::npos) cb::testing::record_failure(__FILE__, __LINE__, c);
+    // (and a local that lies against them is one of the buffer's words: SETUPX's 22:3D64 reads the third of its record's after the callee filled it)
+    body.insert(body.begin(), cb::Json{{"node", "Local"}, {"sym", {{"kind", "local"}, {"name", "iStack_106"}}}, {"type", word}});
+    body.push_back({{"node", "Return"}, {"value", name("iStack_106", word)}, {"expr", name("iStack_106", word)}});
+    args[0]["$v"]["body"] = body;
+    const auto [again, more] = cb::translate::ctree::call(found->second[2].fn, args.dump());
+    CB_CHECK_EQ(again, 0);
+    if (again != 0) return;
+    const std::string with = cb::json::parse(more)["$t"][0].get<std::string>();
+    CB_CHECK(with.find("codebreaker_rest [254];") != std::string::npos && with.find("codebreaker_frame.iStack_106") != std::string::npos);
+    if (with.find("codebreaker_rest [254];") == std::string::npos) cb::testing::record_failure(__FILE__, __LINE__, with);
+});
+
 // A text whose first bytes are set by themselves and which is then read on from the first is one object, up to its array: kept as locals of their own the
 // compiler laid them out where it liked (NETDI's 35:2402, `path[0] = drive; path[1] = ':'; .. strlen(path)`).
 CB_TEST("translate.native_l2.c_backend.a_text_walked_from_its_first_byte_is_in_the_packed_frame", [] {

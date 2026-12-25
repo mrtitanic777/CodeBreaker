@@ -134,8 +134,8 @@ struct Built {
     std::size_t with_text = 0;                         // given C by the decompiler
     OrderedMap<std::string, std::string> rejected;     // {function: why the compiler rejected it} -- stand-ins
     std::vector<std::string> absent;                   // called, but nothing reconstructed: stand-ins too
-    OrderedMap<std::string, std::string> assembled;    // 16-bit: {function: why} rejected C, written as its own instructions
-    OrderedMap<std::string, std::string> assembly_refused;   // 16-bit: why a rejected function could not be
+    OrderedMap<std::string, std::string> assembled;    // {function: why} rejected C, written as its own instructions
+    OrderedMap<std::string, std::string> assembly_refused;   // why a rejected function could not be
     std::vector<std::string> undefined;                // left unresolved in the image
     std::shared_ptr<const decompile::data::Data> data;
     std::string data_error;
@@ -164,10 +164,11 @@ struct Built {
     std::set<std::string> moved_c;                     // 16-bit: functions moved to the segment beside theirs
     std::set<std::string> bound_names;   // 16-bit: far functions whose C only works in their own segment (it calls near ones, or reads the segment's bytes)
     std::map<std::uint32_t, std::uint32_t> code_data_size;   // 16-bit: a code segment -> how many bytes of its own its C reads (codebreaker_code_<n>)
+    std::map<std::uint32_t, std::set<std::string>> code_data_readers;   // ... the functions whose C reads them
     std::set<std::uint32_t> code_data_placed;                // ... the segments whose frame has them in a hole
     std::set<std::string> fixed_c;   // functions rebuilt from C in a hole of a frame whose places are numbers in its assembly: none leaves its place
     std::map<std::pair<std::uint32_t, std::uint32_t>, std::string> mid_entries;   // 16-bit: (segment, offset) entered mid-run -> its label
-    OrderedMap<std::string, std::string> resident_overflow;   // {function: why its C finds no room below where a segment is cut}
+    OrderedMap<std::string, std::string> resident_overflow;   // {function: why its C finds no room: below where a segment is cut, or in its 64K}
     std::vector<FrameFit> frame_fit;
     std::string frame_why;                             // why a frame's pieces did not assemble back
     std::map<std::string, std::string> elsewhere_why;  // {function: why the compiler rejected its far copy}
@@ -306,6 +307,19 @@ struct ReadableNames {
     std::map<std::string, std::string> headers;
 };
 
+// A 32-bit module's code as assembly that gives the original's bytes back (source/pe_writer), a label on every instruction: `L<address>:`, `D<address>:`.
+struct Assembly32 {
+    struct Line {
+        std::uint64_t at = 0;   // the label's address, or the last one's before it
+        int section = 0;
+        bool label = false;
+        std::string text;
+    };
+    std::vector<std::string> prelude;   // the macros its instructions use
+    std::vector<Line> lines;
+    std::map<std::string, std::pair<std::string, std::string>> imports;   // {the label of an import's slot: (module, name or #ordinal)}
+};
+
 struct Services {
     // ---- the tools
     functions::FunctionBuilder* builder = nullptr;       // compiles, and keeps what compiles made
@@ -330,6 +344,11 @@ struct Services {
         origins16;
     // The starts of the functions the lane carves from a 32-bit module (for the address constants of its code).
     std::function<std::vector<std::uint64_t>(const std::filesystem::path&)> functions32;
+    // A 32-bit module as assembly, for the functions C does not say (none given: they stay stand-ins).
+    std::function<Assembly32(const std::filesystem::path&)> assembly32;
+    // The functions of a 32-bit module whose C was not seen to behave as the original does: {start: why}. Each function is run beside the
+    // original on the same inputs (the verifier's 32-bit lane), and what was found is kept while the function's C stays the same.
+    std::function<std::map<std::uint64_t, std::string>(const std::filesystem::path&)> unproven32;
     // The link lines (import statements) an object file of a 32-bit module needs for the imports its code calls.
     std::function<std::vector<std::string>(ByteView object, const std::filesystem::path& module, const std::set<std::string>& used)>
         import_lines32;

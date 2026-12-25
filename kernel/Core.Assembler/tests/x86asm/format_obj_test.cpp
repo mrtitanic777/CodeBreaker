@@ -437,3 +437,35 @@ CB_TEST("x86asm.obj.record_builder_names", [] {
     up.emit2(o2.get());
     CB_CHECK_EQ(dump_omf(out2).substr(0, 23), std::string("THEADR 80 len=8 ok 074d"));
 });
+
+// A 16-bit field that begins a record because the one before is full still makes it a record of 16-bit fields: a 32-bit one
+// after it begins the next (GDI32's public names, whose addresses pass 64K, were one record of both)
+CB_TEST("x86asm.obj.a_field_that_overflows_a_record_keeps_its_size", [] {
+    Assembly a;
+    Bytes out;
+    ObjWriter w(a, out);
+    auto orp = w.make();
+    ObjRecord* r = orp.get();
+    r->type = omf::PUBDEF;
+    for (int i = 0; i < ObjRecord::kRecordMax - 1; ++i) r = w.commit(w.byte(r, 0));
+    r = w.commit(w.x(r, 5));
+    r = w.x(r, 0x12345);
+    w.emit2(r);
+    std::vector<int> types;
+    for (std::size_t o = 0; o + 3 <= out.size(); o += 3u + out[o + 1] + (out[o + 2] << 8)) types.push_back(out[o]);
+    CB_CHECK(types == (std::vector<int>{0x90, 0x90, 0x91}));
+
+    // (and one the byte after it moves on)
+    Bytes moved;
+    ObjWriter w2(a, moved);
+    auto second = w2.make();
+    r = second.get();
+    r->type = omf::PUBDEF;
+    for (int i = 0; i < ObjRecord::kRecordMax - 2; ++i) r = w2.commit(w2.byte(r, 0));
+    r = w2.commit(w2.byte(w2.x(r, 5), 0));
+    r = w2.x(r, 0x12345);
+    w2.emit2(r);
+    types.clear();
+    for (std::size_t o = 0; o + 3 <= moved.size(); o += 3u + moved[o + 1] + (moved[o + 2] << 8)) types.push_back(moved[o]);
+    CB_CHECK(types == (std::vector<int>{0x90, 0x90, 0x91}));
+});

@@ -110,17 +110,24 @@ struct Section {
     std::string name;
     std::uint64_t va = 0;
     std::uint32_t size = 0;
+    bool shared = false;      // every process that loads the module writes the same copy of it
 };
+// The segment the shared sections are written in, away from the module's own data: the linker marks it shared. The file that defines them is
+// compiled with this name defined (kDefinesShared), so that their declarations say the segment too.
+inline constexpr std::string_view kSharedSegment = "CODEBREAKER_SHARED", kDefinesShared = "CODEBREAKER_DEFINES_SHARED";
 // One C object written: a section, or a piece of one cut out for an exported name.
 struct Part {
     std::string symbol;
     std::uint64_t va = 0;
     std::uint32_t size = 0;
     std::uint32_t section = 0; // the section's number
+    bool shared = false;       // of a shared section
+    bool apart = false;        // a range of a code section, on its own: nothing says where it lies beside the others
 };
 // A pointer left as a number: where it is and why.
 struct Unresolved {
     std::string where, why;
+    std::uint64_t target = 0;   // the place it points at, of a 32-bit module's
 };
 // An import a data segment names that no function does: by ordinal or by name.
 struct Import {
@@ -173,8 +180,17 @@ std::map<std::uint64_t, std::set<std::uint64_t>> address_constants(const formats
 // `named` is {address -> C name} for places that must be objects of their own
 // (exported data): a section is then written as several objects one after another, which only works if the compiler
 // keeps them together -- `layout_holds` checks that on the compiled object.
+//
+// `read_only` carries what a linker put beside the code as well: the texts, identifiers and tables the compiler kept in a
+// code section, between the functions or before the first, and a .rdata section that begins with the export directory.
+// `wanted` is the addresses the functions' C uses that no data section holds; what the carried data points to there is
+// found here. Each is carried up to the next function of `starts` (every function of the module).
+struct ReadOnly {
+    std::set<std::uint64_t> wanted;
+    std::vector<std::uint64_t> starts;
+};
 Data data32(const formats::pe::Image& pe, std::string_view file_name, const FunctionAt32& function_at,
-            const std::map<std::uint64_t, std::string>& named = {});
+            const std::map<std::uint64_t, std::string>& named = {}, const ReadOnly* read_only = nullptr);
 
 // Whether, in the compiled data object (an OMF .obj), the objects a section was written as lie one after another as
 // they do in the original. False too for an object that cannot be read.
@@ -192,8 +208,12 @@ Relocated relocate_header(std::string_view header, const Data& d);
 
 // The address constants of one function (its text after the first `{`). `addresses` is what its code refers to (see
 // address_constants); only those constants are rewritten.
+//
+// The C may name a place beside the one the code does (`mov [esi + table - 1]` with ESI from 1 is `table[i]`): a number inside the module
+// (`module_begin` to `module_end`; 0, 0: not asked) within `kBeside` of one of the addresses is one as well, and any other is `lost`.
+inline constexpr std::uint64_t kBeside = 0x100;
 Relocated relocate_text(std::string_view text, const std::set<std::uint64_t>& addresses, const Data& d,
-                        const FunctionAt32& function_at);
+                        const FunctionAt32& function_at, std::uint64_t module_begin = 0, std::uint64_t module_end = 0);
 
 // ---- 16-bit ------------------------------------------------------------------------------------------------------
 

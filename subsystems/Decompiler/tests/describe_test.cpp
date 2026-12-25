@@ -770,6 +770,36 @@ CB_TEST("decompile.describe.a_text_in_a_code_segment_is_no_function", [] {
     CB_CHECK(block != texts.end() && block->second == dsc::Distance::Far);
 });
 
+// A function only its offset names, by a fix-up of its own beside the selector's (NETDI's 49:1A26, a dialog's procedure), its frame made by the other encoding
+// of `mov bp, sp`; an offset of what is no function's start names none.
+CB_TEST("decompile.describe.an_offset_with_its_own_fix_up_names_a_function", [] {
+    Bytes f(0x400, 0);
+    const auto w = [&](std::size_t at, unsigned v) { f[at] = static_cast<std::uint8_t>(v); f[at + 1] = static_cast<std::uint8_t>(v >> 8); };
+    const auto put = [&](std::size_t at, const Bytes& b) { std::copy(b.begin(), b.end(), f.begin() + static_cast<std::ptrdiff_t>(at)); };
+    put(0, {'M', 'Z'});
+    w(0x3C, 0x40);
+    put(0x40, {'N', 'E', 6, 1});
+    w(0x40 + 0x04, 0x60);
+    w(0x40 + 0x06, 2);
+    w(0x40 + 0x1C, 1);
+    w(0x40 + 0x22, 0x40);
+    w(0x40 + 0x24, 0x50);
+    w(0x40 + 0x26, 0x50);
+    w(0x40 + 0x28, 0x58);
+    w(0x40 + 0x2A, 0x58);
+    w(0x40 + 0x32, 4);
+    f[0x40 + 0x36] = 2;
+    w(0x80, 0x20); w(0x82, 0x20); w(0x84, 0x100); w(0x86, 0x20);   // segment 1, code, at 200h, with fix-ups
+    put(0x200, {0x68, 0xFF, 0xFF, 0x68, 0xFF, 0xFF, 0xCB, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0x55, 0x89, 0xE5, 0x5D, 0xCB});
+    w(0x220, 2);
+    put(0x222, {5, 0, 1, 0, 1, 0, 0x10, 0});
+    put(0x22A, {5, 0, 4, 0, 1, 0, 0x08, 0});
+    const auto found = dsc::find_functions(formats::ne::Module::open(f));
+    const auto at = found.find(cb::core16::SegOff{1, 0x10});
+    CB_CHECK(at != found.end() && at->second == dsc::Distance::Far);
+    CB_CHECK(!found.contains(cb::core16::SegOff{1, 8}));
+});
+
 // A function with no frame that only a table in the data names, by an offset beside a selector fix-up, is one (SYSDETMG's DS:6394); a number beside a
 // selector that is no function's start is not.
 CB_TEST("decompile.describe.a_far_pointer_kept_in_data_names_a_function", [] {

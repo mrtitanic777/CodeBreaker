@@ -31,6 +31,7 @@ std::string Built::report() const {
     out.push_back(std::format("  functions   {} in the module, {} with reconstructed C, {} compiled, {} rejected by the compiler (stand-ins)", functions,
                               with_text, with_text - rejected.size(), rejected.size()));
     out.push_back(std::format("              {} called but not reconstructed (stand-ins), {} left unresolved", absent.size(), undefined.size()));
+    if (kind == "pe" && !assembled.empty()) out.push_back(std::format("              {} linked as the module's own instructions", assembled.size()));
     if (!undefined.empty()) out.push_back("  undefined   " + text::join(undefined, ", ") + ": in none of the objects, and 0 in the image");
     if (!data_error.empty()) {
         out.push_back("  data        NOT CARRIED: " + data_error);

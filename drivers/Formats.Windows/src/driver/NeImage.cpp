@@ -75,7 +75,7 @@ bool NeImage::IsNe(const std::uint8_t* bytes, std::size_t size) {
     return header != 0 && header + NeHeaderSize <= size && std::memcmp(bytes + header, "NE", 2) == 0;
 }
 
-NeImage::NeImage(const std::uint8_t* bytes, std::size_t size) : bytes_(bytes), size_(size) {
+NeImage::NeImage(const std::uint8_t* bytes, std::size_t size) : bytes_(bytes) {
     if (!IsNe(bytes, size)) {
         throw ImageFormatError("no NE header");
     }

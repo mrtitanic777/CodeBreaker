@@ -488,6 +488,53 @@ CB_TEST("build.asm16.a_pointer_in_a_table_read_as_code_names_its_function", [] {
     CB_CHECK(has(*f.text(), "dw   seg _f1_28"));
 });
 
+// A far call the linker made near, `push cs / ds: call` (SYSDETMG's 5:DCAB): by the name of the function it calls, the prefix kept.
+CB_TEST("build.asm16.a_near_call_behind_a_prefix_is_by_name", [] {
+    const Bytes code{0x0E, 0x3E, 0xE8, 0x03, 0x00, 0xCB, 0x90, 0x90, 0x33, 0xC0, 0xCB};
+    const ne::Module m = ne::Module::open(tiny_ne(code, {}));
+    platforms::DecoderSet decoders;
+    asm16::Request r;
+    r.seg = 1;
+    r.start = 0;
+    r.end = 11;
+    r.publics = {{0, "_f"}};
+    r.whole = true;
+    r.holes = {{8, 11, "_g"}};
+    const asm16::Function f(m, r, answer_symbols, decoders);
+    CB_CHECK_EQ(f.why(), std::string());
+    CB_CHECK(has(f.text().value_or(""), "db   03Eh"));
+    CB_CHECK(has(f.text().value_or(""), "call near ptr _g"));
+});
+
+// A pointer to a place no function begins at (SYSDETMG's tables of far pointers to the texts beside them): every such place is told, and with a label there
+// it is written by that name; the place is not read as code.
+CB_TEST("build.asm16.a_pointer_to_a_text_beside_the_code_is_told_and_then_named", [] {
+    const Bytes code{0xCB, 0x90, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 'e', 'g', 'a', 0, 'v', 'g', 'a', 0};
+    const ne::Module m = ne::Module::open(tiny_ne(code, {{3, 4, 2, 1, 8}, {3, 4, 6, 1, 12}}));
+    platforms::DecoderSet decoders;
+    std::set<std::uint32_t> named;
+    const auto symbols = [&](const asm16::Reference& ref) -> std::optional<std::string> {
+        const auto* fn = std::get_if<asm16::FunctionRef>(&ref);
+        if (fn == nullptr) return answer_symbols(ref);
+        return named.contains(fn->off) ? std::optional<std::string>(std::format("_at_{}", fn->off)) : std::nullopt;
+    };
+    asm16::Request r;
+    r.seg = 1;
+    r.start = 0;
+    r.end = 16;
+    r.publics = {{0, "_f"}};
+    const asm16::Function refused(m, r, symbols, decoders);
+    CB_CHECK(!refused.text().has_value());
+    CB_CHECK_EQ(refused.pointed_missing().size(), 2u);
+    named = {8, 12};
+    r.publics = {{0, "_f"}, {8, "_at_8"}, {12, "_at_12"}};
+    r.data_places = {8, 12};
+    const asm16::Function f(m, r, symbols, decoders);
+    CB_CHECK_EQ(f.why(), std::string());
+    CB_CHECK(has(f.text().value_or(""), "dd   _at_8"));
+    CB_CHECK(has(f.text().value_or(""), "public _at_12"));
+});
+
 // A call in bytes not followed as code, behind bytes that are no instruction (SYSDETMG's 4:0EE2, after a table of its strings' addresses): still
 // written by the name of the function it enters, which is rebuilt from C and placed elsewhere.
 CB_TEST("build.asm16.a_call_behind_bytes_that_are_no_code_names_the_function_rebuilt_from_c", [] {

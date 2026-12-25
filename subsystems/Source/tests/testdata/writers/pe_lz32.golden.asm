@@ -158,7 +158,7 @@ Lbfea1000:
     call Lbfea13fa
     push dword Dbfea200d
     push dword Dbfea2000
-    call Lbfea1056+1
+    call Lbfea1057
     or_ eax, eax
     je short Lbfea1035
 Lbfea1032:
@@ -168,27 +168,13 @@ Lbfea1035:
     leave
     ret 0xc
             db   0CCh, 0CCh, 0CCh
-Lbfea103c:
-    inc esi
-    push esp
-    pop edi
-    dec esp
-    jp short Lbfea1088
-    push esp
-    push 0x6b68546b
-    inc ebx
-    outsd
-    outsb
-    outsb
-    arpl word [gs:ecx + ebp*2 + 0x6f], si
-    outsb
-    inc esp
-    db 0x61                                 ; popal
-    je short Lbfea10b7
-Lbfea1056:
-    add byte [edx + 0x68], bl
-    db 0xc1,0x77,0x00,0x00                  ; sal dword ptr [edi], 0
-    push dword Lbfea103c
+Dbfea103c:
+            db   'FT_LzFThkThkConnectionData'
+            db   000h
+Lbfea1057:
+    pop edx
+    push 0x77c1
+    push dword Dbfea103c
     push dword Dbfea2018
     push edx
     jmp near Lbfea1418
@@ -203,10 +189,9 @@ Lbfea1075:
     sub esp, 0x3c
     call Lbfea140c
     push eax
-            db   0E8h, 077h, 003h, 000h
-Lbfea1088:
-    add byte [eax + 0x66], dl
-    push dword [ebp + 0x10]
+    call Lbfea1400
+    push eax
+    push word [ebp + 0x10]
     call dword [Dbfea106d]
     movzx eax, ax
     call Lbfea1424
@@ -220,12 +205,14 @@ Lbfea10a5:
     push ecx
     sub esp, 0x3c
     push word [ebp + 8]
-            db   0FFh, 015h
-            db   06Dh, 010h, 0EAh
-Lbfea10b7:
-    mov edi, 0x4c2c998
-Lbfea10bc:
-    add byte [dword ecx - 0x1374aafa], dh
+    call dword [Dbfea106d]
+    cwde
+    leave
+    ret 4
+Lbfea10bd:
+    mov cl, 6
+    push ebp
+    mov_ ebp, esp
     push ecx
     sub esp, 0x3c
     push word [ebp + 8]
@@ -555,7 +542,7 @@ Lbfea13cd:
     push dword [esp + 0xc]
     push dword [esp + 0xc]
     push ecx
-    call Lbfea10bc+1
+    call Lbfea10bd
 Lbfea13f7:
     ret 0xc
 Lbfea13fa:

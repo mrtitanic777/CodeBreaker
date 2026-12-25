@@ -2046,6 +2046,33 @@ void p_buffer_fields(Nodes& nodes, const std::set<std::string>&) {
             if (above && below) arrays.push_back(nd);
         }
     }
+    // Room after the last of them that nothing names, up to the next local, is the buffer's own, and so are the locals lying between: SYSDETMG's 2:9998 has
+    // a path of 104h bytes at [bp-108h] filled for it and names the first four; SETUPX's 22:3D64 has a record of 3Ah bytes and names three words. Declared
+    // as those alone, what the callee wrote went over the saved DS and the return address, and Setup stopped.
+    int64_t room_after = 0;
+    if (arrays.size() >= 2 && !to_the_top) {
+        constexpr std::int64_t kRoom = 8;   // (less is what the compiler left between two locals)
+        const auto last = std::min_element(arrays.begin(), arrays.end(), [](const auto& a, const auto& b) { return a.second.off < b.second.off; });
+        int64_t end = last->second.off - last->second.size;
+        std::vector<std::pair<std::string, D>> run;
+        for (bool more = true; more;) {
+            more = false;
+            for (const auto& nd : decl) {
+                if (nd.second.off != end || end <= 0 || nd.second.size <= 0 || nd.second.is_array || afind(nd.first) || lv.addressed(nd.first)) continue;
+                run.push_back(nd);
+                end -= nd.second.size;
+                more = true;
+                break;
+            }
+        }
+        std::int64_t next = 0;
+        for (const auto& nd : decl)
+            if (nd.second.off <= end && !afind(nd.first)) next = std::max(next, nd.second.off);
+        if (end - next >= kRoom) {
+            room_after = end - next;
+            arrays.insert(arrays.end(), run.begin(), run.end());
+        }
+    }
     if (arrays.size() >= 2 || (to_the_top && !arrays.empty())) {
         auto ord = arrays;
         std::stable_sort(ord.begin(), ord.end(), [](const std::pair<std::string, D>& a, const std::pair<std::string, D>& b) {
@@ -2064,6 +2091,7 @@ void p_buffer_fields(Nodes& nodes, const std::set<std::string>&) {
             fields.push_back("  " + py::strip(d.line));
             atb = d.off - d.size;
         }
+        if (room_after > 0 && !to_the_top && atb) fields.push_back("    uint1 codebreaker_rest [" + std::to_string(room_after) + "];");
         if (to_the_top && atb && *atb > 0) fields.push_back("    uint1 codebreaker_rest [" + std::to_string(*atb) + "];");
         if (ok) {
             for (auto& x : ord) replace(x.second.line, "");
@@ -2224,6 +2252,33 @@ void p_compare_as_numbers(Nodes& nodes, const std::set<std::string>&) {
         if (n.get("node") == "Name" && !field_sym(n)) return {3, name_of(n)};
         return {0, ""};
     };
+    // In a 32-bit module: 0 no address, 1 a pointer, 2 an array's or a function's name, which no cast of the other side alone makes comparable
+    // (`(uint4)piVar5 < _f.aiStack_100`, `(uint4)pcVar1 == sub_01168C`: the compiler refused some hundred functions of Windows 95 for it).
+    static const re::Regex ARRAY_LINE("[A-Za-z_][\\w ]*?[\\s*]+(\\w+) \\[\\d+\\]");
+    std::set<std::string> arrays_named;
+    if (!now->sixteen)
+        for (auto& v : now->locals)
+            if (const re::Match m = ARRAY_LINE.fullmatch(decl_now(v)); m && !now->drop.count(sym_name_of(v).value_or("\x01None"))) arrays_named.insert(m.group(1));
+    std::function<int(const X&)> address_kind = [&](const X& n) -> int {
+        if (in_whole(n)) return 0;
+        if (n.get("node") == "Paren") return address_kind(at(n, "x"));
+        if (n.get("node") == "Cast") return py::endswith(py::replace(cast_type(n), " ", ""), "*") ? 1 : 0;
+        if (n.get("node") == "Name" && !field_sym(n)) {
+            const std::string name = name_of(n);
+            if (arrays_named.count(name) || (now->f.functions != nullptr && now->f.functions->count(name))) return 2;
+            return ptrs.count(name) ? 1 : 0;
+        }
+        if (n.get("node") == "Binary" && (n.get("op") == "+" || n.get("op") == "-")) {
+            const int left = address_kind(at(n, "left")), right = address_kind(at(n, "right"));
+            return (left != 0) != (right != 0) ? 1 : 0;
+        }
+        return 0;
+    };
+    const auto number_cast = [&](const X& n) {
+        if (in_whole(n) || n.get("node") != "Cast") return false;
+        const std::string type = cast_type(n);
+        return type == "int4" || type == "uint4";
+    };
     IdSet seen = seen_now();
     for (auto& np : nodes) {
         const X& e = np.e;
@@ -2232,6 +2287,16 @@ void p_compare_as_numbers(Nodes& nodes, const std::set<std::string>&) {
             !(op == "<=" || op == ">=" || op == "<" || op == ">" || op == "==" || op == "!=") || in_whole(e) || !seen.count(id(e)))
             continue;
         X sides[2] = {at(e, "left"), at(e, "right")};
+        if (!now->sixteen) {
+            const int kinds[2] = {address_kind(sides[0]), address_kind(sides[1])};
+            const bool both = kinds[0] != 0 && kinds[1] != 0 && (kinds[0] == 2 || kinds[1] == 2);
+            const bool one = (kinds[0] != 0 && number_cast(sides[1])) || (kinds[1] != 0 && number_cast(sides[0]));
+            if (both || one) {
+                for (int k = 0; k < 2; k++)
+                    if (kinds[k] != 0) rewrite(sides[k], [](const X& x) { return x.get("node") == "Binary" ? "(uint4)(" + raw_now(x) + ")" : "(uint4)" + raw_now(x); });
+                continue;
+            }
+        }
         Opd names[2] = {operand(sides[0]), operand(sides[1])};
         bool has_none = names[0].kind == 0 || names[1].kind == 0;
         bool has_cast = names[0].kind == 2 || names[1].kind == 2;

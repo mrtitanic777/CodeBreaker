@@ -472,6 +472,13 @@ void decide_forced(Ctx16& c) {
             c.evidence(n, std::format("in a 32-bit code segment ({}): not 16-bit C", sg->second));
         }
     }
+    // One the decompiler made nothing of is its own bytes, not the empty C written so that the rest compiles: SYSTHUNK's segments 1 and 3 are a few words of
+    // data its entries point at, and shipped as functions that return 0
+    for (const auto& [n, why] : m.failed) {
+        if (!c.stems.contains(n) || c.forced.contains(n)) continue;
+        c.evidence(n, why + " (not trusted as C)");
+        c.forced.insert(n);
+    }
     // C with no result for a function whose instructions leave one in AX: the decompiler saw nothing in the module read it (an export: Windows
     // reads it -- KEYBOARD's Inquire returns the size it copied), and compiled C leaves its own AX, not the original's
     std::map<std::uint32_t, std::vector<std::uint32_t>> starts;
@@ -1269,8 +1276,12 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
     for (const auto& [seg, c_text] : m.code_data) {   // (linked after the segment's code, below: the frame leaves room for it)
         const std::uint32_t n = static_cast<std::uint32_t>(seg);
         const std::string stem = std::format("code{:02d}", seg);
-        if (c.builder().compile(c.cc, c.flags_for(n), folder, stem, c_text).empty())
+        if (c.builder().compile(c.cc, c.flags_for(n), folder, stem, c_text).empty()) {
             b.code_data_size[n] = static_cast<std::uint32_t>(toolchain::msc6::object_code(fs::read_file(folder / (stem + ".obj"))).code.size());
+            if (const auto names = c.by_segment.find(n); names != c.by_segment.end())
+                for (const std::string& name : names->second)
+                    if (const auto text = c.texts.find(name); text != c.texts.end() && reads_code_data(text->second, seg)) b.code_data_readers[n].insert(name);
+        }
     }
     const Assembler assembler(s, c.wasm, env, folder);
     AssemblyJob job{s, b, c.ne, c.at, c.segs, c.stems, c.publics, folder, assembler, c.carried, c.forced, elsewhere};
@@ -1660,9 +1671,24 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
                 image = link_resolving(b, wlink, env, folder, lines, stand_in, compile_extra);
                 continue;
             }
+            // Then the largest that stand after the segment's frame as C go back to their instructions, which fill the places left for them: the module is
+            // built again with those (segment 5 of a SYSDETMG built by OpenWatcom, FDB8h bytes of 64K, came to 2451 too many)
             cands.clear();
             for (const std::string& n : names) {
-                if (c.stems.contains(n) && !b.rejected.contains(n)) cands.emplace_back(object_size(n), n);
+                if (c.stems.contains(n) && !b.rejected.contains(n) && !b.moved_c.contains(n) && !b.assembled.contains(n) && !b.fixed_c.contains(n) && !b.gated.contains(n) &&
+                    !c.stems.at(n).starts_with("asm/"))
+                    cands.emplace_back(toolchain::msc6::object_code(fs::read_file(folder / (c.stems.at(n) + ".obj"))).code.size(), n);
+            }
+            std::sort(cands.begin(), cands.end(), largest_first);
+            for (const auto& [bytes, n] : cands) {
+                if (freed >= need) break;
+                b.resident_overflow.insert_or_assign(n, "too large: the functions of its segment do not fit in 64K when rebuilt");
+                freed += bytes;
+            }
+            if (!b.resident_overflow.empty()) return image;
+            cands.clear();
+            for (const std::string& n : names) {   // (one in assembly is the original's size already, and the file it is in may hold others)
+                if (c.stems.contains(n) && !b.rejected.contains(n) && !b.assembled.contains(n) && !c.stems.at(n).starts_with("asm/")) cands.emplace_back(object_size(n), n);
             }
             std::sort(cands.begin(), cands.end(), largest_first);
             for (const auto& [bytes, n] : cands) {

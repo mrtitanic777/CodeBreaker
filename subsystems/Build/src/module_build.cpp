@@ -70,7 +70,7 @@ Built ModuleBuilder::build(std::string_view module, const BuildOptions& options)
         return build(module, next);
     };
     if (!b.resident_overflow.empty()) {
-        say(log, std::format("{}: {} placed past where a segment is cut: rebuilt from their instructions", b.name, b.resident_overflow.size()));
+        say(log, std::format("{}: {} find no room in their segment as C: rebuilt from their instructions", b.name, b.resident_overflow.size()));
         // (and the gate still runs on what is left as C, if this build was to run it: the overflow is found before the gate, and a build handed its gated set runs none)
         OrderedMap<std::string, std::string> merged = b.gated;
         for (const auto& [name, why] : b.resident_overflow) merged.insert_or_assign(name, why);
@@ -95,12 +95,14 @@ Built ModuleBuilder::build(std::string_view module, const BuildOptions& options)
             for (const auto& nw : not_run) {
                 if (nw.second.starts_with("the checker failed")) failed.push_back(nw);
             }
-            // (a function kept as C without a verdict is said to be so: silence read as "all agree")
+            // (a function whose C could not be judged is not kept as C: its instructions are known to be right. MCIWAVE's 5:004A stayed C on nothing)
             if (not_run.size() > failed.size()) {
                 std::vector<std::string> some;
                 for (const auto& [name, why] : not_run)
                     if (some.size() < 12 && !why.starts_with("the checker failed")) some.push_back(name + " (" + why.substr(0, 80) + ")");
-                say(log, std::format("{}: {} functions have no verdict and stay C: {}", b.name, not_run.size() - failed.size(), text::join(some, ", ")));
+                say(log, std::format("{}: {} functions have no verdict: rebuilt from their instructions: {}", b.name, not_run.size() - failed.size(), text::join(some, ", ")));
+                for (const auto& [name, why] : not_run)
+                    if (!why.starts_with("the checker failed")) differ.insert_or_assign(name, "its C could not be judged: " + why);
             }
             if (!failed.empty()) {
                 b.gate_error = std::format("{} functions ({})", failed.size(), failed[0].second.substr(0, 120));
@@ -134,11 +136,18 @@ Built ModuleBuilder::build(std::string_view module, const BuildOptions& options)
                 for (const auto& [name, why] : differ) merged.insert_or_assign(name, why);
                 return again(std::move(merged), true);
             }
-            if (!differ.empty()) {
+            // (one that differed before and is C again could not be rebuilt from its instructions: building once more changes nothing. SYSDETMG was built
+            // so for an hour, the same 213 each time. RECOVERY.md names them as not trusted)
+            const bool progress = std::any_of(differ.begin(), differ.end(), [&](const auto& nw) { return !gated || !gated->contains(nw.first); });
+            if (!differ.empty() && !progress) {
+                say(log, std::format("{}: {} do not do what the original does, and could not be rebuilt from their instructions", b.name, differ.size()));
+            } else if (!differ.empty()) {
                 say(log, std::format("{}: {} do not do what the original does: rebuilt from their instructions", b.name, differ.size()));
                 OrderedMap<std::string, std::string> merged = gated ? *gated : OrderedMap<std::string, std::string>();
                 for (const auto& [name, why] : differ) merged.insert_or_assign(name, why);
-                return again(std::move(merged), false);
+                // (and the gate once more, for what is C only now: with others gone to assembly a function finds room it did not have, or compiles.
+                // WINFILE's 8:0BDE came in so, never run beside the original, and called CREATETOOLBAREX with 10 of its 30 bytes. The rest is kept)
+                return again(std::move(merged), s.cache != nullptr);
             }
         }
     }

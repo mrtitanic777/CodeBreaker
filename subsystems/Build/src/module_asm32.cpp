@@ -1,0 +1,464 @@
+// build/module_asm32.cpp -- the functions of a 32-bit module that C does not say, linked as the module's own instructions.
+//
+// The whole module is known as assembly that gives the original's bytes back (source/pe_writer; Services::assembly32). The functions a build cannot
+// make from C are cut out of it, everything they name outside themselves said as the symbol the rest of the build knows it by: another function as
+// its C declaration decorates it, a place of the data as its object and a distance, an import as the slot the loader would fill.
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <format>
+
+#include "build/module_internal.hpp"
+#include "core/fs.hpp"
+#include "core/text.hpp"
+#include "toolchain/x86asm/x86asm.hpp"
+
+namespace cb::build::module::internal {
+
+namespace {
+
+bool word_byte(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
+
+// `L7fcb1010`, `D7fcb3000`: a label of the listing, by the address it stands at.
+std::optional<std::uint64_t> label_address(std::string_view word) {
+    if (word.size() < 5 || word.size() > 9 || (word[0] != 'L' && word[0] != 'D')) return std::nullopt;
+    for (const char c : word.substr(1))
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return std::nullopt;
+    return text::parse_int<std::uint64_t>(word.substr(1), 16);
+}
+
+// Each identifier of an instruction's text (not of its comment, nor of a quoted text), given to `f`; what `f` returns is put in its place.
+template <class F>
+std::string each_word(std::string_view line, F f) {
+    std::string out;
+    std::size_t i = 0;
+    char quote = 0;
+    while (i < line.size()) {
+        const char c = line[i];
+        if (quote == 0 && c == ';') return out + std::string(line.substr(i));
+        if (c == '\'' || c == '"') quote = quote == 0 ? c : quote == c ? '\0' : quote;
+        if (quote != 0 || !word_byte(c)) {
+            out += c;
+            ++i;
+            continue;
+        }
+        std::size_t j = i;
+        while (j < line.size() && (word_byte(line[j]) || line[j] == '?' || line[j] == '@' || line[j] == '$')) ++j;   // (`__imp_??3@YAXPAX@Z`)
+        const std::string_view word = line.substr(i, j - i);
+        out += std::isdigit(static_cast<unsigned char>(c)) != 0 ? std::string(word) : f(word);
+        i = j;
+    }
+    return out;
+}
+
+std::string_view mnemonic_of(std::string_view line) {
+    line = text::trim(line);
+    return line.substr(0, line.find(' '));
+}
+
+// A call or a jump the listing gives as its five bytes (what it goes to has no label there, being read as data): their distance is right only where
+// the original has them. -> `call` or `jmp near`, and where it goes.
+std::optional<std::pair<std::string_view, std::uint64_t>> call_in_bytes(const Assembly32::Line& line) {
+    const std::string_view text = text::trim(std::string_view(line.text).substr(0, line.text.find(';')));
+    if (!text.starts_with("db 0xe8,") && !text.starts_with("db 0xe9,")) return std::nullopt;
+    const std::vector<std::string_view> bytes = text::split(text.substr(3), ',');
+    if (bytes.size() != 5) return std::nullopt;
+    std::uint32_t distance = 0;
+    for (std::size_t i = 1; i < 5; ++i) {
+        const auto b = text::parse_int<std::uint32_t>(text::trim(bytes[i]).substr(2), 16);
+        if (!b) return std::nullopt;
+        distance |= *b << (8 * (i - 1));
+    }
+    return std::pair{text[6] == '8' ? std::string_view("call") : std::string_view("jmp near"),
+                     static_cast<std::uint64_t>(static_cast<std::uint32_t>(line.at + 5 + distance))};
+}
+
+}  // namespace
+
+Pieces32::Pieces32(Assembly32 listing, std::vector<std::uint64_t> starts, Read bytes)
+    : listing_(std::move(listing)), starts_(std::move(starts)), bytes_(std::move(bytes)) {
+    std::ranges::sort(starts_);
+    for (std::size_t i = 0; i < listing_.lines.size(); ++i) {
+        Assembly32::Line& line = listing_.lines[i];
+        if (line.label) at_.try_emplace(line.at, i);
+        else if (const auto call = call_in_bytes(line); call && std::ranges::binary_search(starts_, call->second)) line.text = std::format("    {} L{:x}", call->first, call->second);
+    }
+}
+
+bool Pieces32::in_table(std::uint64_t a) const {
+    // (the last line at or before it that is not a label: a `dd` or a `db` without the comment an instruction's bytes carry)
+    auto line = std::ranges::upper_bound(listing_.lines, a, {}, &Assembly32::Line::at);
+    while (line != listing_.lines.begin()) {
+        --line;
+        if (line->label) continue;
+        const std::string_view text = text::trim(line->text);
+        return text.starts_with("dd ") || (text.starts_with("db ") && text.find(';') == std::string_view::npos);
+    }
+    return false;
+}
+
+std::vector<std::uint64_t> Pieces32::code_after_data() const {
+    std::vector<std::uint64_t> out;
+    bool data = false;
+    for (const Assembly32::Line& line : listing_.lines) {
+        if (!line.label) continue;
+        if (data && line.text[0] == 'L') out.push_back(line.at);
+        data = line.text[0] == 'D';
+    }
+    return out;
+}
+
+std::optional<std::uint64_t> Pieces32::holder(std::uint64_t address) const {
+    const auto it = std::ranges::upper_bound(starts_, address);
+    if (it == starts_.begin()) return std::nullopt;
+    const auto first = at_.find(*std::prev(it));
+    if (first == at_.end() || listing_.lines[first->second].section != section(address)) return std::nullopt;
+    return *std::prev(it);
+}
+
+int Pieces32::section(std::uint64_t address) const {
+    const auto it = at_.upper_bound(address);
+    return it == at_.begin() ? -1 : listing_.lines[std::prev(it)->second].section;
+}
+
+std::pair<std::size_t, std::size_t> Pieces32::lines(std::uint64_t start) const {
+    const auto first = at_.find(start);
+    if (first == at_.end()) return {0, 0};
+    const auto next = std::ranges::upper_bound(starts_, start);
+    std::size_t end = first->second;
+    while (end < listing_.lines.size() && listing_.lines[end].section == listing_.lines[first->second].section &&
+           (next == starts_.end() || listing_.lines[end].at < *next))
+        ++end;
+    return {first->second, end};
+}
+
+// `mov edx, table / .. / add edx, 18h / cmp edx, end / jb`: `end` is where the next function began in the original (or, with a loop that walks a field in
+// the middle of the elements, some bytes into it), and here that function is somewhere else (MSJAVA's table of classes ran on into code).
+void Pieces32::table_ends(std::size_t first, std::size_t end, Uses& out) const {
+    static constexpr std::uint64_t kPast = 0x40;   // (how far into an element the walked field is)
+    std::map<std::uint64_t, std::uint64_t> tables;   // {where instructions go on behind a table the function names: the table}
+    const auto each_label = [&](const Assembly32::Line& line, const auto& f) {
+        (void)each_word(line.text, [&](std::string_view w) {
+            if (const auto a = label_address(w)) f(*a, w);
+            return std::string(w);
+        });
+    };
+    for (std::size_t i = first; i < end; ++i) {
+        if (listing_.lines[i].label) continue;
+        each_label(listing_.lines[i], [&](std::uint64_t a, std::string_view w) {
+            if (w[0] != 'D') return;
+            auto it = at_.find(a);
+            if (it == at_.end()) return;
+            const int in = listing_.lines[it->second].section;
+            while (it != at_.end() && listing_.lines[it->second].text[0] == 'D' && listing_.lines[it->second].section == in) ++it;
+            if (it != at_.end() && listing_.lines[it->second].section == in) tables.try_emplace(it->first, a);
+        });
+    }
+    for (std::size_t i = first; i < end && !tables.empty(); ++i) {
+        const Assembly32::Line& line = listing_.lines[i];
+        if (line.label || mnemonic_of(line.text) != "cmp") continue;
+        each_label(line, [&](std::uint64_t a, std::string_view w) {
+            const std::size_t at = line.text.rfind(w);
+            if (w[0] != 'L' || line.text.find(']', at) != std::string::npos || (a >= listing_.lines[first].at && end < listing_.lines.size() && a < listing_.lines[end].at)) return;
+            std::uint64_t place = a;
+            if (at + w.size() < line.text.size() && line.text[at + w.size()] == '+') place += std::strtoull(line.text.c_str() + at + w.size() + 1, nullptr, 0);
+            const auto behind = tables.upper_bound(place);
+            if (behind == tables.begin() || place - std::prev(behind)->first >= kPast) return;
+            out.ends[a] = std::prev(behind)->second;
+            out.past.insert(place);
+        });
+    }
+}
+
+Pieces32::Uses Pieces32::uses(std::uint64_t start) const {
+    Uses out;
+    const auto [first, end] = lines(start);
+    if (first == end) return out;
+    const auto next = std::ranges::upper_bound(starts_, start);
+    table_ends(first, end, out);
+    // What ECX holds at a call through a pointer: the object, unless it is the pointer's own base, was pushed (an argument on its way) or was used as a
+    // number. What it held at the start says something only where the method's table is read through it.
+    bool written = false, used = false;
+    std::string table;   // the register `mov reg, [ecx]` read last
+    bool pushed = false;
+    std::set<std::string, std::less<>> saved;   // the registers its first push of saves
+    bool ecx = true;   // (a method that goes on to its class's base hands over what it was given)
+    for (std::size_t i = first; i < end; ++i) {
+        const Assembly32::Line& line = listing_.lines[i];
+        if (line.label) continue;
+        const std::string_view m = mnemonic_of(line.text);
+        if (const std::size_t at = line.text.find(" ecx"); at != std::string::npos && m != "push" && m != "cmp" && m != "test" && line.text.find_first_not_of(' ', line.text.find(m) + m.size()) == at + 1) ecx = true;
+        const std::string_view operands = std::string_view(line.text).substr(line.text.find(m) + m.size());
+        const std::size_t given = operands.find_first_not_of(' ');
+        const std::string_view first_operand = given == std::string_view::npos ? std::string_view() : operands.substr(given);
+        const std::size_t comma = first_operand.find(',');
+        if (const std::size_t open = operands.find('['); (m == "call" || m == "jmp") && operands.find("__imp_") == std::string_view::npos && operands.find('*') == std::string_view::npos &&
+                                                         (open != std::string_view::npos || (first_operand.size() == 3 && first_operand[0] == 'e'))) {
+            const std::string_view base = open == std::string_view::npos ? first_operand : operands.substr(open + 1, 3);
+            if (base != "ecx" && !used && (written || (!table.empty() && base == table))) out.object = true;
+        } else if (m == "call" || m == "jmp" || m == "test") {
+        } else if (m == "push" || m == "cmp" || m.starts_with("rep") || operands.find(" cl") != std::string_view::npos) {
+            if (m.starts_with("rep") || first_operand.starts_with("ecx") || operands.find(", ecx") != std::string_view::npos || operands.find(" cl") != std::string_view::npos) used = true;
+        } else if (first_operand.starts_with("ecx,")) {
+            if (m.starts_with("mov") || m == "lea") {
+                written = true;
+                used = false;
+                table.clear();
+            }
+        } else if (comma != std::string_view::npos && first_operand.substr(comma) == ", dword [ecx]")
+            table = std::string(first_operand.substr(0, comma));
+        else if (comma != std::string_view::npos && first_operand.substr(comma).starts_with(", ecx") && first_operand[0] == '[')
+            used = true;
+        if (m == "call") {
+            written = used = false;
+            table.clear();
+        }
+        if (ecx && (m == "call" || m == "jmp"))
+            (void)each_word(line.text, [&](std::string_view w) {
+                if (const auto a = label_address(w)) out.given_to.insert(*a);
+                if (w.starts_with("__imp_")) out.given.insert(std::string(w));
+                return std::string(w);
+            });
+        if (m == "push") {
+            static constexpr std::array<std::string_view, 5> kKept = {"ebx", "esi", "edi", "ebp", "ecx"};
+            const std::string_view what = text::trim(operands);
+            if (std::ranges::find(kKept, what) == kKept.end() || !saved.emplace(what).second) pushed = true;
+        }
+        if (m == "call") {
+            if (pushed)
+                (void)each_word(line.text, [&](std::string_view w) {
+                    if (const auto a = label_address(w)) out.pushed_to.insert(*a);
+                    if (w.starts_with("__imp_")) out.pushed.insert(std::string(w));
+                    return std::string(w);
+                });
+            pushed = false;
+            ecx = false;
+        }
+        const bool branch = (m == "call" || m.starts_with("j") || m.starts_with("loop")) && line.text.find('[') == std::string::npos;
+        if (line.text.find("fs:") != std::string::npos && line.text.find("db ") == std::string::npos) out.frame_chain = true;
+        if (m == "lds" || m == "les" || m == "lfs" || m == "lgs" || m == "lss" || line.text.find("mov ds,") != std::string::npos ||
+            line.text.find("mov es,") != std::string::npos || line.text.find("mov ss,") != std::string::npos)
+            out.segments = true;
+        (void)each_word(line.text, [&](std::string_view w) {
+            if (const auto a = label_address(w); a && (*a < start || (next != starts_.end() && *a >= *next)) && !(m == "cmp" && out.ends.contains(*a))) (branch ? out.branches : out.data).insert(*a);
+            if (w.starts_with("__imp_")) out.imports.insert(std::string(w));
+            return std::string(w);
+        });
+    }
+    // (`jmp [slot]` and nothing else: an import's stub)
+    std::size_t i = first;
+    while (i < end && listing_.lines[i].label) ++i;
+    out.stub = i < end && listing_.lines[i].text.find("jmp dword [__imp_") != std::string::npos;
+    if (out.stub) {   // (that import alone: stubs nothing names follow it, and are no functions of their own -- MSPAINT's of CWnd::Default)
+        out.imports.clear();
+        (void)each_word(listing_.lines[i].text, [&](std::string_view w) {
+            if (w.starts_with("__imp_")) out.imports.insert(std::string(w));
+            return std::string(w);
+        });
+    }
+    return out;
+}
+
+Pieces32::Object Pieces32::write(const std::map<std::uint64_t, std::string>& wanted, const std::set<std::uint64_t>& middles,
+                                 const std::function<std::optional<std::string>(std::uint64_t)>& function,
+                                 const std::function<std::optional<std::string>(std::uint64_t)>& data) const {
+    Object out;
+    std::map<std::uint64_t, std::string> as, pieces;
+    std::set<std::string> externs, slots;
+    std::set<std::uint64_t> labels;
+    for (bool again = true; again;) {   // (again without the ones that could not be written, which others may have gone on into)
+        again = false;
+        as.clear();
+        pieces.clear();
+        externs.clear();
+        slots.clear();
+        labels = middles;
+        std::vector<std::uint64_t> pending;
+        for (const auto& [start, symbol] : wanted)
+            if (!out.refused.contains(start)) {
+                as.emplace(start, symbol);
+                pending.push_back(start);
+            }
+        while (!pending.empty()) {
+            const std::uint64_t start = pending.back();
+            pending.pop_back();
+            const auto [first, end] = lines(start);
+            const auto next = std::ranges::upper_bound(starts_, start);
+            std::string why, body;
+            Uses found;
+            table_ends(first, end, found);
+            if (first == end) why = "no instruction of the listing begins there";
+            std::size_t instruction = 0;   // where in `body` the last label's instruction begins
+            for (std::size_t i = first; i < end && why.empty(); ++i) {
+                const Assembly32::Line& line = listing_.lines[i];
+                if (line.label) {
+                    body += std::format("@{:x}\n", line.at);   // (written if something names it: known at the end)
+                    instruction = body.size();
+                    continue;
+                }
+                const std::string_view m = mnemonic_of(line.text);
+                const bool through = line.text.find('[') != std::string::npos;   // (`call dword [table]` reads data: it goes to no place it names)
+                const bool jump = !through && m.starts_with("j"), near_jump = jump && m != "jecxz" && m != "jcxz";
+                const bool branch = jump || (m == "call" && !through) || m.starts_with("loop") || line.text.find("-($+") != std::string::npos;
+                if (line.text.find(" equ $") != std::string::npos) {   // (a label for the inside of the instruction before it)
+                    body += line.text + "\n";
+                    continue;
+                }
+                bool outside = false, no_code = false;
+                std::string said = each_word(line.text, [&](std::string_view w) -> std::string {
+                    const std::string same(w);
+                    if (w.starts_with("__imp_")) slots.insert(same);
+                    if (w == "IMAGE") why = "it names a place the listing has no label for";
+                    const auto a = label_address(w);
+                    if (!a) return same;
+                    if (*a >= start && (next == starts_.end() || *a < *next) && at_.contains(*a)) {
+                        labels.insert(*a);
+                        return same;
+                    }
+                    if (const auto table = found.ends.find(*a); m == "cmp" && table != found.ends.end()) {
+                        if (table->second >= start && (next == starts_.end() || table->second < *next)) {   // (its own, behind its instructions)
+                            labels.insert(table->second);
+                            return std::format("(D{:x}+0x{:x})", table->second, *a - table->second);
+                        }
+                        if (const auto place = data(table->second)) {
+                            externs.insert(place->substr(0, place->find_first_of("+-")));
+                            return std::format("({}+0x{:x})", *place, *a - table->second);
+                        }
+                    }
+                    const bool begins = std::ranges::binary_search(starts_, *a);
+                    if (begins && !as.contains(*a) && (near_jump || m == "call" || !(jump || m.starts_with("loop")))) {
+                        if (const auto symbol = function(*a)) {
+                            outside = true;
+                            externs.insert(*symbol);
+                            return *symbol;
+                        }
+                    }
+                    if (!begins && !code(*a)) {
+                        if (const auto place = data(*a)) {
+                            if (branch) {   // (a jump to a text: a text itself, read as instructions)
+                                no_code = true;
+                                return same;
+                            }
+                            externs.insert(place->substr(0, place->find_first_of("+-")));
+                            return "(" + *place + ")";
+                        }
+                    }
+                    const auto in = holder(*a);   // (a place inside another function: that one too, from here)
+                    if (branch && !at_.contains(*a) && begins) {
+                        why = std::format("it goes to {:x}, a function the listing has no instruction of", *a);
+                        return same;
+                    }
+                    if (branch && (!in || !at_.contains(*a))) {
+                        no_code = true;
+                        return same;
+                    }
+                    if (!in || !at_.contains(*a) || out.refused.contains(*in)) {
+                        why = std::format("nothing of the build is at {:x}, which it names", *a);
+                        return same;
+                    }
+                    if (as.try_emplace(*in, std::string()).second) pending.push_back(*in);
+                    labels.insert(*a);
+                    outside = true;
+                    return same;
+                });
+                // (a jump out of the module: a table read as instructions, its bytes)
+                if (branch && !no_code && (line.text.find(" 0x") != std::string::npos || line.text.find("dd 0x") != std::string::npos)) no_code = true;
+                if (no_code) {
+                    std::size_t last = i;
+                    while (last + 1 < end && !listing_.lines[last + 1].label) ++last;
+                    const std::uint64_t stop = last + 1 < listing_.lines.size() && listing_.lines[last + 1].label ? listing_.lines[last + 1].at : line.at;
+                    const std::optional<ByteView> raw = stop > line.at && stop - line.at < 16 ? bytes_(line.at, stop - line.at) : std::nullopt;
+                    if (!raw) {
+                        why = std::format("the bytes at {:x} are neither code nor data", line.at);
+                        continue;
+                    }
+                    body.resize(instruction);
+                    std::string listed;
+                    for (const std::uint8_t x : *raw) listed += std::format("{}0x{:02x}", listed.empty() ? "" : ",", x);
+                    body += "    db " + listed + "\n";
+                    i = last;
+                    continue;
+                }
+                if (outside && near_jump)
+                    if (const std::size_t s = said.find(" short "); s != std::string::npos) said.replace(s, 7, " near ");
+                body += said + "\n";
+            }
+            if (!why.empty()) {
+                out.refused[start] = why;
+                again = true;
+                break;
+            }
+            pieces[start] = std::move(body);
+            // (one whose last instruction goes on into the next function: that one follows it here too)
+            std::string_view last;
+            for (std::size_t i = end; i > first && last.empty(); --i)
+                if (const std::string_view m = mnemonic_of(listing_.lines[i - 1].text); !listing_.lines[i - 1].label && m != "nop" && m != "int3" && m != "align") last = m;
+            const bool ends = last.starts_with("jmp") || last.starts_with("ret") || last.starts_with("iret") || last.starts_with("d") && last.size() == 2 || last == "times" || last.empty();
+            if (!ends && next != starts_.end() && at_.contains(*next) && section(*next) == listing_.lines[first].section && !out.refused.contains(*next) &&
+                as.try_emplace(*next, std::string()).second)
+                pending.push_back(*next);
+        }
+    }
+    std::string code;
+    std::set<std::string> publics;
+    for (const auto& [start, body] : pieces) {
+        const std::string symbol = as.at(start).empty() ? function(start).value_or(std::string()) : as.at(start);
+        code += "\n";
+        if (!symbol.empty() && publics.insert(symbol).second) {
+            code += std::format("global {}\n{}:\n", symbol, symbol);
+            out.symbols[start] = symbol;
+        }
+        for (const std::string_view l : text::split(body, '\n')) {
+            if (l.empty()) continue;
+            if (l[0] != '@') {
+                code += std::string(l) + "\n";
+                continue;
+            }
+            const std::uint64_t a = text::parse_int<std::uint64_t>(l.substr(1), 16).value_or(0);
+            if (middles.contains(a)) code += std::format("global _codebreaker_at_{:x}\n_codebreaker_at_{:x}:\n", a, a);
+            if (a == start || labels.contains(a)) code += listing_.lines[at_.at(a)].text + "\n";
+        }
+    }
+    std::string& t = out.source;
+    t = "; the functions C does not say, as the module's own instructions\nbits 32\n";
+    for (const std::string& p : listing_.prelude) t += p + "\n";
+    for (const std::string& e : externs)
+        if (!publics.contains(e)) t += "extern " + e + "\n";
+    // (`call [slot]` reads the linker's own slot, which it calls __imp_ and the import's symbol: a slot holds a variable's address as well as a function's,
+    // MSVCRT20's _commode in CDPLAYER's start)
+    std::map<std::string, std::string, std::less<>> own;
+    std::size_t n = 0;
+    for (const std::string& s : slots) {
+        const auto import = listing_.imports.find(s);
+        if (import == listing_.imports.end()) continue;
+        const std::string symbol = std::format("_codebreaker_import_{}", n++);
+        own[s] = "__imp_" + symbol;
+        t += "extern " + own[s] + "\n";
+        const std::string& name = import->second.second;
+        out.link.push_back(name.starts_with("#") ? std::format("import '{}' '{}'.{}", symbol, import->second.first, name.substr(1))
+                                                 : std::format("import '{}' '{}'.'{}'", symbol, import->second.first, name));
+    }
+    t += "\nsegment _TEXT use32 class=CODE align=16\n";
+    for (const std::string_view line : text::split(code, '\n')) {
+        t += each_word(line, [&](std::string_view w) {
+            const auto slot = own.find(w);
+            return slot == own.end() ? std::string(w) : slot->second;
+        });
+        t += '\n';
+    }
+    return out;
+}
+
+std::string assemble32(const stdfs::path& folder, const std::string& stem, const std::string& source) {
+    fs::write_text(folder / (stem + ".asm"), source);
+    x86asm::Request request;
+    request.cwd = stdfs::absolute(folder).generic_string();
+    request.args = {"-f", "obj", "-w-all", "-o", stem + ".obj", stem + ".asm"};
+    request.files[request.cwd + "/" + stem + ".asm"] = Bytes(source.begin(), source.end());
+    const x86asm::Result r = x86asm::assemble(request);
+    for (const auto& [file, bytes] : r.files) fs::write_file(folder / fs::from_text(file), bytes);
+    return r.exit == 0 ? std::string() : trimmed_tail(r.messages.empty() ? "the assembler failed" : r.messages, 600);
+}
+
+}  // namespace cb::build::module::internal

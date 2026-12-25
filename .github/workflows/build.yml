@@ -59,7 +59,7 @@ jobs:
           git archive --format=tar --prefix=pkg/ -o "%RUNNER_TEMP%\pkg.tar" HEAD || exit /b 1
           "%SystemRoot%\System32\tar.exe" -xf "%RUNNER_TEMP%\pkg.tar" -C "%RUNNER_TEMP%" || exit /b 1
           call VcVars.cmd || exit /b 1
-          cmake -S "%RUNNER_TEMP%\pkg" -B "%RUNNER_TEMP%\pkg-build" -G "Ninja Multi-Config" -DCB_MIGRATED=ON || exit /b 1
+          cmake -S "%RUNNER_TEMP%\pkg" -B "%RUNNER_TEMP%\pkg\build\msvc" -G "Ninja Multi-Config" -DCB_MIGRATED=ON || exit /b 1
 
   clang:
     runs-on: windows-latest

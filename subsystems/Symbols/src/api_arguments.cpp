@@ -146,13 +146,30 @@ struct Path {
 
 }  // namespace
 
+std::optional<std::uint32_t> ExportingModule::service_gate_bytes(std::uint64_t ordinal) const {
+    const auto rva = export_by_ordinal(ordinal);
+    if (!rva) return std::nullopt;
+    // mov eax, [esp + 4] / pop [esp] / call far [the gate]
+    static constexpr std::array<std::uint8_t, 9> kGate = {0x8B, 0x44, 0x24, 0x04, 0x8F, 0x04, 0x24, 0xFF, 0x1D};
+    ByteView code = bytes_at(*rva, kGate.size() + 1);
+    Bytes read(code.begin(), code.end());
+    if (read.size() > 7 && read[7] == 0x2E) read.erase(read.begin() + 7);   // (its CS prefix, where it has one)
+    if (read.size() < kGate.size() || !std::equal(kGate.begin(), kGate.end(), read.begin())) return std::nullopt;
+    std::uint64_t first = ordinal;
+    while (first > 0 && export_by_ordinal(first - 1) == rva) --first;
+    return static_cast<std::uint32_t>(4 * (ordinal - first + 1));
+}
+
 std::optional<std::uint32_t> StackScanner::resolve(std::string_view dll, std::string_view name, int hops) {
     const std::shared_ptr<const ExportingModule> module = modules_.find(stem(dll));
     if (!module || name.empty()) return std::nullopt;
     std::optional<std::uint32_t> rva;
     if (name.starts_with('#')) {
         const auto ordinal = aa_text::parse_int<std::uint64_t>(name.substr(1), 10);
-        if (ordinal) rva = module->export_by_ordinal(*ordinal);
+        if (ordinal) {
+            rva = module->export_by_ordinal(*ordinal);
+            if (const auto gate = module->service_gate_bytes(*ordinal)) return gate;
+        }
     } else {
         rva = module->export_by_name(name);
     }

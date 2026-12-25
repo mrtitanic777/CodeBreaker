@@ -190,6 +190,10 @@ private:
 // The functions PeCarve finds, with the same answer, without keeping anything for every instruction of the module.
 std::vector<Function> function_spans(const pe::Image& image);
 
+// Where the image holds addresses of its own (RVAs, ascending): its relocation table; of one that has none and lies where hardly another number does (at
+// 1000000h and up: KERNEL32 at BFF70000h, WELCOME), the operands of its instructions and the words of its data that name a place in it.
+std::vector<std::uint64_t> address_words(const pe::Image& image, bool by_table = true);   // (`by_table` false: as if it had none)
+
 // Linearly decodes the blob as 32-bit code; one row per instruction with CONTIGUOUS coverage (a byte that does not
 // decode becomes a 1-byte "(bad)" row, which the byte-exact reconcile turns into `db`). Capstone is used because
 // objdump's linear sweep splits prefixed instructions (a segment or operand-size prefix is peeled onto its own row),

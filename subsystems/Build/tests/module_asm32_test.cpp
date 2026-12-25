@@ -1,0 +1,222 @@
+// A 32-bit module's functions linked as their own instructions (module_asm32.cpp): cut out of the module's listing, every place they name given
+// by the symbol that has it in the build.
+#include <map>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "build/module.hpp"
+#include "build/module_internal.hpp"
+#include "core/testing.hpp"
+
+namespace {
+
+using cb::build::module::Assembly32;
+using cb::build::module::internal::Pieces32;
+using Symbol = std::function<std::optional<std::string>(std::uint64_t)>;
+
+// 1000: calls 1020, calls through the table at 2000, jumps on a table of its own at 1010. 1020: goes on into 1030. 1030: ends. 1040: a text, then code.
+Assembly32 listing() {
+    Assembly32 a;
+    const auto label = [&](std::uint64_t at, const char* text) { a.lines.push_back({at, 0, true, text}); };
+    const auto line = [&](std::uint64_t at, const char* text) { a.lines.push_back({at, 0, false, text}); };
+    label(0x1000, "L1000:");
+    line(0x1000, "    call L1020");
+    line(0x1000, "    call dword [D2000]");
+    line(0x1000, "    jmp dword [eax*4 + D1010]");
+    label(0x1010, "D1010:");
+    line(0x1010, "    dd L1018");
+    label(0x1018, "L1018:");
+    line(0x1018, "    call dword [__imp_??3@YAXPAX@Z]");
+    line(0x1018, "    ret");
+    label(0x1020, "L1020:");
+    line(0x1020, "    inc eax");
+    label(0x1030, "L1030:");
+    line(0x1030, "    ret");
+    label(0x1040, "D1040:");
+    line(0x1040, "            db   'text'");
+    line(0x1040, "            db   000h");
+    label(0x1045, "L1045:");
+    line(0x1045, "    ret");
+    a.imports["__imp_??3@YAXPAX@Z"] = {"MSVCRT20", "??3@YAXPAX@Z"};
+    return a;
+}
+
+Pieces32 pieces() {
+    return Pieces32(listing(), {0x1000, 0x1020, 0x1030, 0x1045}, [](std::uint64_t, std::uint64_t) { return std::optional<cb::ByteView>(); });
+}
+
+const Symbol kFunction = [](std::uint64_t at) -> std::optional<std::string> {
+    if (at == 0x1020) return "_other@4";
+    return std::nullopt;
+};
+const Symbol kData = [](std::uint64_t at) -> std::optional<std::string> {
+    if (at >= 0x2000 && at < 0x2100) return std::format("_data+0x{:x}", at - 0x2000);
+    return std::nullopt;
+};
+
+bool has(const std::string& text, std::string_view what) { return text.find(what) != std::string::npos; }
+
+}  // namespace
+
+CB_TEST("build.module_asm32.a_call_goes_by_symbol_and_a_call_through_a_table_reads_the_carried_data", [] {
+    const Pieces32::Object o = pieces().write({{0x1000, "_first@0"}}, {}, kFunction, kData);
+    CB_CHECK(o.refused.empty());
+    CB_CHECK(has(o.source, "global _first@0"));
+    CB_CHECK(has(o.source, "extern _other@4"));
+    CB_CHECK(has(o.source, "call _other@4"));
+    CB_CHECK(has(o.source, "call dword [(_data+0x0)]"));   // (not the instruction's old bytes: `call [table]` goes to no place it names)
+    CB_CHECK(has(o.source, "dd L1018"));                    // (its own cases move with it)
+    CB_CHECK(!o.symbols.contains(0x1020));
+    CB_CHECK_EQ(o.link.size(), 1u);                         // (a C++ name is one word: its slot was named and never made)
+    CB_CHECK(has(o.source, "call dword [__imp__codebreaker_import_0]"));   // (the slot itself: it may be a variable's)
+});
+
+CB_TEST("build.module_asm32.a_function_that_goes_on_into_the_next_brings_it", [] {
+    const Pieces32::Object o = pieces().write({{0x1020, "_other@4"}}, {}, kFunction, kData);
+    CB_CHECK(o.symbols.contains(0x1020));
+    const std::size_t inc = o.source.find("inc eax"), ret = o.source.find("    ret", inc);   // (nothing names it: no symbol, its instructions follow)
+    CB_CHECK(inc != std::string::npos && ret != std::string::npos);
+});
+
+CB_TEST("build.module_asm32.a_place_inside_that_the_data_points_at_is_public", [] {
+    const Pieces32::Object o = pieces().write({{0x1000, "_first@0"}}, {0x1018}, kFunction, kData);
+    CB_CHECK(has(o.source, "global _codebreaker_at_1018"));
+});
+
+CB_TEST("build.module_asm32.tables_and_texts_are_told_from_instructions", [] {
+    const Pieces32 p = pieces();
+    CB_CHECK(p.in_table(0x1010));
+    CB_CHECK(!p.in_table(0x1018));
+    CB_CHECK(p.in_table(0x1040));
+    CB_CHECK(p.code_after_data() == (std::vector<std::uint64_t>{0x1018, 0x1045}));
+    CB_CHECK_EQ(p.holder(0x1018).value_or(0), std::uint64_t{0x1000});
+    const Pieces32::Uses uses = p.uses(0x1000);
+    CB_CHECK(uses.branches.contains(0x1020));
+    CB_CHECK(uses.data.contains(0x2000) && !uses.branches.contains(0x2000));
+});
+
+// `[table - one element + ecx]`: the table is the first of the data, the place one no section reaches.
+CB_TEST("build.module_asm32.a_place_before_a_table_is_said_from_the_table", [] {
+    Assembly32 a;
+    a.lines.push_back({0x1000, 0, true, "L1000:"});
+    a.lines.push_back({0x1000, 0, false, "    lea eax, [ecx + D1ffc]"});
+    a.lines.push_back({0x1000, 0, false, "    ret"});
+    const Pieces32 one(a, {0x1000}, [](std::uint64_t, std::uint64_t) { return std::optional<cb::ByteView>(); });
+    const Pieces32::Object o = one.write({{0x1000, "_f"}}, {}, kFunction, [](std::uint64_t at) -> std::optional<std::string> {
+        return at == 0x1ffc ? std::optional<std::string>("_data-0x4") : std::nullopt;
+    });
+    CB_CHECK(o.refused.empty());
+    CB_CHECK(has(o.source, "[ecx + (_data-0x4)]"));
+    CB_CHECK(has(o.source, "extern _data\n"));
+});
+
+CB_TEST("build.module_asm32.what_is_given_in_ecx_since_the_call_before_is_known", [] {
+    Assembly32 a;
+    const auto line = [&](std::uint64_t at, const char* text) { a.lines.push_back({at, 0, std::string_view(text).ends_with(":"), text}); };
+    line(0x1000, "L1000:");
+    line(0x1000, "    call dword [__imp_first]");
+    line(0x1000, "    call dword [__imp_Beep]");
+    line(0x1000, "    mov ecx, D2000");
+    line(0x1000, "    call L1020");
+    line(0x1000, "    push ecx");
+    line(0x1000, "    call dword [__imp_Beep]");
+    line(0x1000, "    lea ecx, [ebp - 4]");
+    line(0x1000, "    jmp dword [__imp_#12]");
+    line(0x1020, "L1020:");
+    line(0x1020, "    ret");
+    const Pieces32 p(a, {0x1000, 0x1020}, [](std::uint64_t, std::uint64_t) { return std::optional<cb::ByteView>(); });
+    const Pieces32::Uses uses = p.uses(0x1000);
+    CB_CHECK(uses.given_to == (std::set<std::uint64_t>{0x1020}));
+    CB_CHECK(uses.given.contains("__imp_first"));
+    CB_CHECK_EQ(uses.given.size(), 2u);
+    CB_CHECK(!uses.given.contains("__imp_Beep"));
+    CB_CHECK(!uses.segments);
+});
+
+CB_TEST("build.module_asm32.instructions_an_address_is_taken_of_stay_instructions", [] {
+    Assembly32 a;
+    const auto line = [&](std::uint64_t at, const char* text) { a.lines.push_back({at, 0, std::string_view(text).ends_with(":"), text}); };
+    line(0x1000, "L1000:");
+    line(0x1000, "    push dword L1024");
+    line(0x1005, "    ret");
+    line(0x1020, "L1020:");
+    line(0x1020, "    ret");
+    line(0x1024, "L1024:");
+    line(0x1024, "    ret");
+    const Pieces32 p(a, {0x1000, 0x1020}, [](std::uint64_t, std::uint64_t) { return std::optional<cb::ByteView>(); });
+    CB_CHECK(p.code(0x1024));
+    CB_CHECK(!Pieces32(a, {0x1020}, [](std::uint64_t, std::uint64_t) { return std::optional<cb::ByteView>(); }).code(0x1000));   // (no function has it)
+    // (a data object laid over the place is not what the push names)
+    const auto made = p.write({{0x1000, "_first"}}, {}, [](std::uint64_t) { return std::optional<std::string>(); }, [](std::uint64_t) { return std::optional<std::string>("_data+0x4"); });
+    CB_CHECK((made.source.find("push dword L1024") != std::string::npos));
+    CB_CHECK((made.source.find("L1024:") != std::string::npos));
+    CB_CHECK(!(made.source.find("_data") != std::string::npos));
+});
+
+CB_TEST("build.module_asm32.what_is_pushed_for_a_call_is_told_from_a_register_saved", [] {
+    Assembly32 a;
+    a.lines.push_back({0x1000, 0, true, "L1000:"});
+    for (const char* l : {"    push esi", "    push edi", "    call dword [__imp_GetLastError]", "    push eax", "    push esi", "    call L2000", "    call L3000", "    push edi", "    call dword [__imp_wcscpy]"})
+        a.lines.push_back({0x1000, 0, false, l});
+    const auto uses = Pieces32(a, {0x1000}, [](std::uint64_t, std::uint64_t) { return std::optional<cb::ByteView>(); }).uses(0x1000);
+    CB_CHECK(uses.pushed == (std::set<std::string>{"__imp_wcscpy"}));
+    CB_CHECK(uses.pushed_to == (std::set<std::uint64_t>{0x2000}));
+});
+
+CB_TEST("build.module_asm32.an_imports_stub_is_of_its_own_import_alone", [] {
+    Assembly32 a;
+    a.lines = {{0x1000, 0, true, "L1000:"}, {0x1000, 0, false, "    jmp dword [__imp_first]"}, {0x1006, 0, true, "L1006:"}, {0x1006, 0, false, "    jmp dword [__imp_second]"}};
+    const auto uses = Pieces32(a, {0x1000}, [](std::uint64_t, std::uint64_t) { return std::optional<cb::ByteView>(); }).uses(0x1000);
+    CB_CHECK(uses.stub);
+    CB_CHECK(uses.imports == (std::set<std::string>{"__imp_first"}));
+});
+
+// The end of a table between two functions is written as the next function's place, which is somewhere else in what is built (MSJAVA's classes)
+CB_TEST("build.module_asm32.a_table_that_ends_where_code_begins_ends_there_wherever_that_code_is", [] {
+    Assembly32 a;
+    const auto line = [&](std::uint64_t at, const char* text) { a.lines.push_back({at, 0, std::string_view(text).ends_with(":"), text}); };
+    line(0x1000, "D1000:");
+    line(0x1000, "    dd 1");
+    line(0x1010, "D1010:");
+    line(0x1010, "    dd 2");
+    line(0x1020, "L1020:");
+    line(0x1020, "    ret");
+    line(0x1030, "L1030:");
+    line(0x1030, "    mov edx, D1000");
+    line(0x1035, "    cmp edx, L1020");
+    line(0x103b, "    cmp esi, L1020+4");
+    line(0x1041, "    cmp edi, L1030");
+    line(0x1047, "    ret");
+    line(0x1050, "L1050:");
+    line(0x1050, "    cmp edx, L1020");
+    line(0x1056, "    ret");
+    const Pieces32 p(a, {0x1020, 0x1030, 0x1050}, [](std::uint64_t, std::uint64_t) { return std::optional<cb::ByteView>(); });
+    const auto uses = p.uses(0x1030);
+    CB_CHECK(uses.ends == (std::map<std::uint64_t, std::uint64_t>{{0x1020, 0x1000}}));
+    CB_CHECK(uses.past == (std::set<std::uint64_t>{0x1020, 0x1024}));
+    CB_CHECK(uses.data == (std::set<std::uint64_t>{0x1000}));
+    CB_CHECK(p.uses(0x1050).ends.empty());   // (a function compared with, no table named)
+    const auto made = p.write({{0x1030, "_walk"}}, {}, [](std::uint64_t) { return std::optional<std::string>("_next"); }, [](std::uint64_t at) { return std::optional<std::string>(std::format("_data+0x{:x}", at - 0x1000)); });
+    CB_CHECK((made.source.find("cmp edx, (_data+0x0+0x20)") != std::string::npos));
+    CB_CHECK((made.source.find("cmp esi, (_data+0x0+0x20)+4") != std::string::npos));
+    CB_CHECK(!(made.source.find("_next") != std::string::npos));
+});
+
+CB_TEST("build.module_asm32.a_virtual_method_called_with_its_object_in_ecx_is_told_from_a_plain_pointer", [] {
+    const auto object = [](std::vector<std::string> lines) {
+        Assembly32 a;
+        a.lines.push_back({0x1000, 0, true, "L1000:"});
+        for (const std::string& l : lines) a.lines.push_back({0x1000, 0, false, "    " + l});
+        return Pieces32(a, {0x1000}, [](std::uint64_t, std::uint64_t) { return std::optional<cb::ByteView>(); }).uses(0x1000).object;
+    };
+    CB_CHECK(object({"mov ecx, dword [esi + 4]", "test ecx, ecx", "push 1", "mov eax, dword [ecx]", "call dword [eax]"}));   // (MSVCRT40's ios)
+    CB_CHECK(object({"mov_ ecx, esi", "call edi"}));
+    CB_CHECK(object({"mov eax, dword [ecx]", "jmp dword [eax + 8]"}));   // (what it was called with)
+    CB_CHECK(!object({"mov ecx, dword [eax]", "push eax", "call dword [ecx + 8]"}));   // (COM: the table)
+    CB_CHECK(!object({"mov ecx, dword [ebp + 8]", "push ecx", "call dword [D2000]"}));
+    CB_CHECK(!object({"mov ecx, dword [ebp + 8]", "call dword [__imp_Beep]", "call esi"}));
+    CB_CHECK(!object({"mov ecx, 5", "rep movsd", "call esi"}));
+    CB_CHECK(!object({"call dword [D2000]"}));
+});

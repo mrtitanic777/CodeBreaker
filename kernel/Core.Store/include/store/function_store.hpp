@@ -138,6 +138,8 @@ public:
     void add_module(std::string_view sha, std::string_view name, std::string_view path = "", std::string_view kind = "");
     void add_profile(std::string_view digest, std::string_view settings);
     void add_functions(std::string_view module, std::span<const std::string> addrs);
+    // These are all the functions the module has: they are added, and an address known from before that nothing was ever recorded or identified for goes.
+    void set_functions(std::string_view module, std::span<const std::string> addrs);
     // What an engine made of the functions, judged under `profile`: a candidate whose sig changed loses its verdicts under
     // other profiles. The module's summary is brought up to date.
     void record_many(std::string_view module, std::string_view engine, std::optional<std::string_view> rev,

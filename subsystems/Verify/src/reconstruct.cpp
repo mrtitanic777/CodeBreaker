@@ -617,7 +617,7 @@ Outcome Reconstructor::judge(const std::filesystem::path& module_path, Made made
 
     store.add_module(sha, name, module_path.generic_string(), kind.name());
     store.add_profile(profile.digest, profile.settings);
-    store.add_functions(sha, m.all_keys);
+    store.set_functions(sha, m.all_keys);
     store.put_text(sha, kSource, "header", m.header);
     if (made.identified)
         store.set_identified(sha, *made.identified);

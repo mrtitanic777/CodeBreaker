@@ -385,8 +385,10 @@ void Function::build(const ne::Module& module, const Request& request, const Sym
                 if (found) externs_[*found] = Linkage::Far;
             }
             if (!found) {
-                why_ = std::format("a fix-up to {}:{:04x}, where nothing has a symbol", tseg, toff);
-                return;
+                if (why_.empty()) why_ = std::format("a fix-up to {}:{:04x}, where nothing has a symbol", tseg, toff);
+                if (src == kSourceSelector || is_data) return;
+                pointed_missing_.insert({tseg, toff});   // (every such place is told, for the build to give each a label)
+                continue;
             }
             sym = *found;
             internal = true;
@@ -417,6 +419,7 @@ void Function::build(const ne::Module& module, const Request& request, const Sym
         if (internal && (src == kSourceSelector || src == kSourceOffset) && !(tseg > 0 && tseg <= segs.size() && segs[tseg - 1].is_data()))
             halves[off] = Half{src == kSourceSelector, tseg, sym.substr(0, sym.find(' '))};
     }
+    if (!pointed_missing_.empty()) return;
     // The two words of a far address, each with a fix-up of its own (`call far` to 3:8B64: the offset, then the segment; `push seg / push offset`): the
     // segment is the one the function is in. By the segment's first symbol it was where the function had been, and a function of more code than its
     // segment holds goes to another: SYSDETMG called 3:0000 for DMSQUERYIOMEM, placed at the start of a segment of its own.
@@ -453,6 +456,7 @@ void Function::build(const ne::Module& module, const Request& request, const Sym
     std::set<std::uint32_t> entry_points;
     for (const PublicSymbol& p : publics_) entry_points.insert(p.offset);
     for (const std::uint32_t e : request.extra_entries) entry_points.insert(e);
+    for (const std::uint32_t p : request.data_places) entry_points.erase(p);
     std::vector<std::uint32_t> work(entry_points.begin(), entry_points.end());
     // A segment the file calls code that holds text and nothing else -- NETDI's segment 54 is 12554 bytes of strings ("NONET",
     // "NETDI: Nothing selected in CB.") that far pointers name -- has no code to follow: read as instructions the strings gave 666
@@ -557,9 +561,16 @@ void Function::build(const ne::Module& module, const Request& request, const Sym
                 const std::uint32_t t = static_cast<std::uint32_t>(ins.operands[0].imm) & mask_address;
                 target = t;
                 const Hole* h = hole_at(t);
-                if (h && t == h->start && (b0 == 0xE8 || b0 == 0xE9)) {
+                // (`push cs / ds: call`, five bytes: a far call wlink made near -- seen in our own builds of SETUPX, SYSDETMG and NETDI; the prefix kept, the call by its name.
+                // Taken for a jump, it made every function it calls assembly, one a pass, and SYSDETMG's segment 5 never came to an end)
+                const bool prefixed = b0 == 0x3E && ins.size == 4 && (ins.bytes[1] == 0xE8 || ins.bytes[1] == 0xE9);
+                const int op = prefixed ? ins.bytes[1] : b0;
+                const auto by_name = [&](const std::string& symbol) {
+                    return Directive{ins.size, (prefixed ? "db   03Eh\n        " : "") + transfer_text(op == 0xE8, symbol)};
+                };
+                if (h && t == h->start && (op == 0xE8 || op == 0xE9)) {
                     externs_[h->symbol] = Linkage::Near;   // a function rebuilt from C: by its name
-                    calls_[at] = Directive{ins.size, transfer_text(b0 == 0xE8, h->symbol)};
+                    calls_[at] = by_name(h->symbol);
                 } else if (h) {
                     why_ = std::format("a jump into the middle of {}, rebuilt from C ({} at {:04x})", h->symbol, mn, at);
                     reaches_ = t;
@@ -574,7 +585,7 @@ void Function::build(const ne::Module& module, const Request& request, const Sym
                     // near call there was taken for one to a function at that place: an entry no piece defines, a
                     // stand-in in another segment, and a link that failed -- "relocation not in the same segment")
                     break;
-                } else if (b0 != 0xE8 && b0 != 0xE9) {
+                } else if (op != 0xE8 && op != 0xE9) {
                     why_ = std::format("a short jump out of itself ({} at {:04x})", mn, at);
                     reaches_ = t;
                     return;
@@ -584,7 +595,7 @@ void Function::build(const ne::Module& module, const Request& request, const Sym
                         missing_.insert(t);
                     } else {
                         externs_[*sym] = Linkage::Near;
-                        calls_[at] = Directive{ins.size, transfer_text(b0 == 0xE8, *sym)};
+                        calls_[at] = by_name(*sym);
                     }
                 }
             } else if (!covered) {

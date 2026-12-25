@@ -9,6 +9,7 @@
 #include "core/text.hpp"
 #include "emulate/emulator.hpp"
 #include "emulate/windows16.hpp"
+#include "engine/judge_program.hpp"
 #include "engine/lane_kit_internal.hpp"
 #include "formats/ne.hpp"
 #include "formats/pe.hpp"
@@ -19,6 +20,9 @@
 #include "verify/gate16/contract16.hpp"
 #include "verify/lanes/win16.hpp"
 #include "verify/lanes/win32.hpp"
+#include "verify/reconstruct.hpp"
+#include "source/pe_writer.hpp"
+#include "store/judge_seat.hpp"
 #include "symbols/knowledge_tables.hpp"
 
 namespace cb::engine {
@@ -229,6 +233,52 @@ build::module::Services LaneKit::module_services() {
     s.functions32 = [](const stdfs::path& file) {
         std::vector<std::uint64_t> out;
         for (const std::uint32_t a : verify::lanes::Win32Lane::functions(file)) out.push_back(a);
+        return out;
+    };
+    s.assembly32 = [work = scratch() / "assembly32"](const stdfs::path& file) {
+        source::pe_writer::Listing l = source::pe_writer::listing(file, work / fs::to_text(file.filename()));
+        build::module::Assembly32 out;
+        out.prelude = std::move(l.prelude);
+        out.imports = std::move(l.imports);
+        out.lines.reserve(l.lines.size());
+        for (source::pe_writer::Listing::Line& line : l.lines) out.lines.push_back({line.at, line.section, line.label, std::move(line.text)});
+        return out;
+    };
+    s.unproven32 = [this, &corpus, &env, config](const stdfs::path& file) {
+        verify::reconstruct::Kinds kinds;
+        if (auto lane = win32_lane()) kinds.add(std::move(lane), verify::lanes::Win32Lane::traits());
+        // (an index of the module's own: several modules are built at once, each in its process)
+        const stdfs::path kept = config.state() / "build32" / "judged" / (fs::to_text(file.filename()) + "-" + corpus.sha(file).value_or("unknown").substr(0, 12));
+        fs::make_dirs(kept);
+        store::FunctionStore store(kept / "functions.sqlite", kept / "db");
+        verify::reconstruct::Services services = reconstruct_services(kinds, store);
+        if (!store::in_judge_seat())   // (only the judge records a match, in this store as in any other)
+            services.judge_program = [&](const stdfs::path& module, const verify::reconstruct::Made& made, const verify::reconstruct::Services& asked) {
+                return judge_in_program(config, module, made, asked, hosting_workers(), kept);
+            };
+        const verify::reconstruct::Outcome done = verify::reconstruct::Reconstructor(std::move(services)).run(file);
+        std::map<std::uint64_t, std::string> out;
+        // (C has no way to hand a method its object in ECX: the call is written as if it took none. And a function C calls through a pointer removes its
+        // own arguments, as Windows' do)
+        for (const auto& [site, call] : env.knowledge().conventions(file).pointer_calls)
+            if (call.object || call.caller_removes || call.bytes < 0)
+                out[static_cast<std::uint64_t>(call.function)] = call.object           ? "it calls a method that takes its object in a register"
+                                                                 : call.caller_removes ? "it calls a C function through a pointer"
+                                                                                       : "it calls through a pointer, and nothing says with how many arguments";
+        for (const store::Candidate& c : store.candidates(done.sha, done.profile)) {
+            const std::uint64_t at = std::stoull(c.addr, nullptr, 16);
+            const std::optional<store::Verdict> verdict = c.verdict ? store::parse_verdict(*c.verdict) : std::nullopt;
+            const bool same = verdict == store::Verdict::Equivalent || verdict == store::Verdict::Consistent;
+            if (!same) {
+                out[at] = "its C is not seen to do what it does: " + (c.reason.empty() ? std::string(verdict ? store::word(*verdict) : "not judged") : c.reason);
+                continue;
+            }
+            for (const std::string_view limit : {"fault-only", "low-coverage", "truncated"})
+                if (c.limits.find(limit) != std::string::npos) {
+                    out[at] = "too little of it ran to say its C does what it does: " + std::string(limit);
+                    break;
+                }
+        }
         return out;
     };
     s.import_lines32 = [&env, ow](ByteView object, const stdfs::path& file, const std::set<std::string>& used) {

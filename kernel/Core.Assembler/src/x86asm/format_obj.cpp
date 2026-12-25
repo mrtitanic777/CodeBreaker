@@ -62,6 +62,7 @@ ObjRecord* ObjWriter::clear(ObjRecord* orp) {
     orp->used = 0;
     orp->committed = 0;
     orp->x_size = 0;
+    orp->sized = 0;
     orp->child.reset();
     orp->up = nullptr;
     orp->back.reset();
@@ -92,7 +93,7 @@ ObjRecord* ObjWriter::emit2(ObjRecord* orp) {
 // moved into the next record.
 ObjRecord* ObjWriter::bump(ObjRecord* orp) {
     int used = orp->used;
-    const int committed = orp->committed;
+    const int committed = orp->committed, size = orp->sized > committed ? orp->x_size : 0;
     ObjRecord* nxt;
     if (orp->up) {
         std::unique_ptr<ObjRecord>& slot = *orp->up;
@@ -115,6 +116,10 @@ ObjRecord* ObjWriter::bump(ObjRecord* orp) {
         nxt->committed = nxt->used;
         std::memmove(nxt->buf.data() + nxt->committed, orp->buf.data() + committed, static_cast<std::size_t>(used));
         nxt->used = nxt->committed + used;
+    }
+    if (size != 0) {   // (GDI32's 964 public names: a 16-bit address moved on by the byte after it, then one past 64K, were one record of both)
+        nxt->x_size = size;
+        nxt->sized = nxt->used;
     }
     return nxt;
 }
@@ -186,10 +191,14 @@ ObjRecord* ObjWriter::x(ObjRecord* orp, std::uint32_t val) {
     if (orp->x_size == 32) {
         ObjRecord* nxt = dword(orp, val);
         nxt->x_size = 32;   // x_size is cleared when a record overflows
+        nxt->sized = nxt->used;
         return nxt;
     }
     orp->x_size = 16;
-    return word(orp, val);
+    ObjRecord* nxt = word(orp, val);
+    nxt->x_size = 16;   // (the same)
+    nxt->sized = nxt->used;
+    return nxt;
 }
 
 ObjRecord* ObjWriter::index(ObjRecord* orp, unsigned val) {

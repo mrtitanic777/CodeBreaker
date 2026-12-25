@@ -240,6 +240,25 @@ CB_TEST("decompile.data.data32_without_function_names", [] {
     CB_CHECK_EQ(e.unresolved.size(), 2u);
 });
 
+CB_TEST("decompile.data.data32_carries_what_the_code_section_holds", [] {
+    // a text between two functions, used by a function's C, is carried up to the next function; a function's own address is not
+    const pe::Image img = image("lz32.dll");
+    const std::uint64_t lo = img.header().image_base + 0x1000;
+    ReadOnly used;
+    used.starts = {lo + 0x200, lo, lo + 0x100};
+    used.wanted = {lo + 0x40, lo + 0x20, lo + 0x100, lo + 0x9000000};
+    const Data plain = data32(img, "lz32.dll", nullptr), d = data32(img, "lz32.dll", nullptr, {}, &used);
+    const auto part = std::find_if(d.parts.begin(), d.parts.end(), [](const Part& p) { return p.apart; });
+    CB_CHECK(part != d.parts.end());
+    if (part == d.parts.end()) return;
+    CB_CHECK_EQ(part->va, lo + 0x20);
+    CB_CHECK_EQ(part->size, 0xe0u);
+    CB_CHECK_EQ(std::count_if(d.parts.begin(), d.parts.end(), [](const Part& p) { return p.apart; }), 1);
+    CB_CHECK(!plain.place(lo + 0x40).has_value());
+    CB_CHECK_EQ(d.place(lo + 0x40).value_or(""), "((char *)&codebreaker_code_data_1_20 + 0x20)");
+    CB_CHECK(!d.place(lo + 0x100).has_value());
+});
+
 CB_TEST("decompile.data.relocated_words_and_address_constants", [] {
     const pe::Image img = image("lz32.dll");
     const RelocatedWords words = relocated_words(img);
@@ -323,8 +342,19 @@ CB_TEST("decompile.data.relocate_text_rules", [] {
     CB_CHECK_EQ(relocate_text("int x = 0x1010; { y = 0x1010; }", addresses, d, fn).text,
                 "int x = 0x1010; { y = " + place + "; }");
     CB_CHECK(relocate_text("", addresses, d, fn).text.empty());
+    // an address taken away is written as its negative (MSVCRT40's number of a stream: `stream + 0x82944a10 >> 5`)
+    d.parts = {{"_iob", 0x7d6bb5f0, 0x260, 2}};
+    const Relocated away = relocate_text("{ x = a + 0x82944a10; y = a + -0x7d6bb5f0; z = 0x82900000; }", {0x7d6bb5f0}, d, fn, 0x7d671000, 0x7d6d0000);
+    CB_CHECK_EQ(away.text, "{ x = a + (-(int4)((char *)&_iob + 0x0)); y = a + (-(int4)((char *)&_iob + 0x0)); z = 0x82900000; }");
+    CB_CHECK(away.lost.empty());
+    d.parts = {{"codebreaker_data_2", 0x1000, 0x100, 2}};
     // an address not among the function's own is not an address
     CB_CHECK_EQ(relocate_text("{ 0x1010 }", {}, d, fn).text, "{ 0x1010 }");
+    // ... unless the module's bounds are given: beside one of the function's own it is (`[esi + table - 1]` with ESI from 1), else it is lost
+    const Relocated near = relocate_text("{ p[i + -0xFFFFEFF0] = 0x7; }", {0x100F}, d, fn, 0x1000, 0x9000);
+    CB_CHECK_EQ(near.text, "{ p[i + " + place + "] = 0x7; }");
+    CB_CHECK(near.lost.empty());
+    CHECK_SAME(relocate_text("{ x = 0x1010; }", {0x8000}, d, fn, 0x1000, 0x9000).lost, (std::vector<std::uint64_t>{0x1010}));
 });
 
 CB_TEST("decompile.data.relocate_header_rules", [] {

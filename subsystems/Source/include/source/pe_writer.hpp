@@ -87,6 +87,8 @@ public:
     const std::set<Va>& function_starts() const { return starts_; }
     // The places the base-relocation table names: the address of each relocated dword, and the address it holds.
     const std::map<Va, std::uint32_t>& relocated() const { return sites_; }
+    // The label of each import address table slot.
+    const std::unordered_map<Va, std::string>& import_labels() const { return imports_; }
     // The last writing, as one L2 tree (each function and section a fragment); build the document with `assembly().document(arena)`.
     const translate::l2::Assembly& assembly() const { return assembly_; }
 
@@ -106,7 +108,10 @@ private:
     std::map<std::size_t, std::uint32_t> import_rva_fields() const;
 
     void decode_code();
+    bool text_at(Va va) const;
+    bool reads_as_code(const platforms::Decoder& decoder, Va va) const;
     bool fits(const x86_flat::Insn& insn) const;
+    bool in_a_word(Va va) const;
     std::set<Va> wanted() const;
     std::string name(Va va) const;                              // the name an address would have
     std::string ref(Va va) const;                               // how the source spells an address
@@ -133,6 +138,21 @@ private:
     std::map<Va, std::string> placed_;                           // the labelled addresses of the last writing
     translate::l2::Assembly assembly_;
 };
+
+// The program's code as assembly that gives its bytes back, a label on every instruction, for whoever needs some of its functions.
+struct Listing {
+    struct Line {
+        Va at = 0;
+        int section = 0;
+        bool label = false;
+        std::string text;
+    };
+    std::vector<std::string> prelude;
+    std::vector<Line> lines;
+    std::map<std::string, std::pair<std::string, std::string>> imports;   // {a slot's label: (module, name or #ordinal)}
+};
+// The rounds are made in `work`.
+Listing listing(const std::filesystem::path& program, const std::filesystem::path& work);
 
 struct Result {
     std::filesystem::path source;

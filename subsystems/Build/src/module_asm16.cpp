@@ -317,6 +317,8 @@ std::map<std::string, asm16::Import> assemble16(AssemblyJob& job) {
             seeded.insert(place);
         }
     }
+    std::map<std::string, std::string> waiting;   // (a function whose run waits for a place to be given a label -> what it waits for: why, when that never comes)
+    std::set<Place> pointed;   // (of the entries, the ones only a pointer names: data, or code nothing follows)
     for (int pass = 0; pass < 40; ++pass) {   // (each pass may find a place entered mid-run: its run is written again)
         std::vector<std::vector<std::string>> runs;
         for (std::uint32_t seg : whole) {   // one frame per such segment
@@ -378,7 +380,7 @@ std::map<std::string, asm16::Import> assemble16(AssemblyJob& job) {
             for (const auto& [place, symbol] : entries) {
                 if (place.seg == seg && off <= place.off && place.off < end) {
                     request.publics.push_back({place.off, symbol});
-                    request.extra_entries.push_back(place.off);
+                    (pointed.contains(place) ? request.data_places : request.extra_entries).push_back(place.off);
                 }
             }
             if (const auto l = lead.find(seg); l != lead.end()) request.cs_ok = l->second;
@@ -394,11 +396,29 @@ std::map<std::string, asm16::Import> assemble16(AssemblyJob& job) {
             if (!done.contains(run_key(run))) todo.push_back(run);
         parallel::ThreadPool pool(std::max<std::size_t>(1, std::min<std::size_t>(todo.size(), static_cast<std::size_t>(parallel::workers()))));
         const std::vector<Made> made = parallel::parallel_map(pool, todo, one);
+        waiting.clear();
         for (const auto& [run, piece] : made) {
             const asm16::Function& f = *piece->f;
+            if (!f.text())
+                for (const std::string& n : run) waiting.insert_or_assign(n, f.why());
             const std::uint32_t seg = where.at(run[0]).seg;
             for (const auto& [far_seg, far_off] : f.raw_far_entries()) {   // (from its bytes: a far call into a middle)
                 if (!entries.contains(Place{far_seg, far_off})) wanted.insert(Place{far_seg, far_off});
+            }
+            if (!f.text() && !f.pointed_missing().empty()) {
+                // a pointer in it goes into the middle of a function or to the tables and texts after one (our build of SYSDETMG's tables of far pointers to the texts
+                // beside them: each address is the place where another began plus a number): a label there. A run refused for the first such place left
+                // every function of the segment as C, differing or not
+                bool found = false;
+                for (const auto& [far_seg, far_off] : f.pointed_missing()) {
+                    const Place place{far_seg, far_off};
+                    const auto info = segs.find(far_seg);
+                    if (entries.contains(place) || info == segs.end() || far_off >= std::max(info->second.length, info->second.min_alloc) || !inside_function(far_seg, far_off)) continue;
+                    wanted.insert(place);
+                    pointed.insert(place);
+                    found = true;
+                }
+                if (found) continue;
             }
             if (!f.text() && (!f.missing().empty() || !f.far_missing().empty())) {
                 // it calls into the middle of a run of assembly (in its segment, or far in another): that place is an entry of its own
@@ -443,7 +463,15 @@ std::map<std::string, asm16::Import> assemble16(AssemblyJob& job) {
             }
             // (nor does a place past the segment's end: no piece would define it -- a stand-in elsewhere, and the link refused the near call)
             if (name == nullptr || info == segs.end() || t >= std::max(info->second.length, info->second.min_alloc)) continue;
-            if (forced.contains(*name)) {
+            const auto origin = b.origins.find(*name);   // (what follows a C function's own end stays in its segment's frame: the label needs no assembly of it)
+            const bool after = whole.contains(seg) && origin != b.origins.end() && origin->second.rest != 0 && t >= origin->second.rest;
+            if (after && !forced.contains(*name)) {
+                entries[Place{seg, t}] = std::format("_sub_{}_{:04X}", seg, t);
+                std::vector<std::string> gone;
+                for (const auto& [key, result] : done)
+                    if (where.at(result.run[0]).seg == seg) gone.push_back(key);
+                for (const std::string& key : gone) done.erase(key);
+            } else if (forced.contains(*name)) {
                 entries[Place{seg, t}] = std::format("_sub_{}_{:04X}", seg, t);
                 std::vector<std::string> gone;
                 for (const auto& [key, result] : done) {
@@ -492,6 +520,8 @@ std::map<std::string, asm16::Import> assemble16(AssemblyJob& job) {
             if (!claimed.contains(name)) b.assembly_refused.insert_or_assign(name, result.why);
         }
     }
+    for (const auto& [name, why] : waiting)
+        if (!claimed.contains(name) && !b.assembly_refused.contains(name)) b.assembly_refused.insert_or_assign(name, why);
     return out;
 }
 

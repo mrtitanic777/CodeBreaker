@@ -922,6 +922,26 @@ Decompiler::Texts Decompiler::run_functions(const std::filesystem::path& descrip
         }
         return *every_line;
     };
+    // What a text says of the addresses it uses as data still holds: `_sub_00108D` is a word where a function starts (none does now: another text), and
+    // `pcRambfeb108d` one where none does. (VERSION's thunks call through a word that was taken for a function once: they kept its name.)
+    auto data_holds = [&](std::string_view text) {
+        for (std::size_t i = 0; i < text.size();) {
+            if (!is_word_char(text[i])) {
+                ++i;
+                continue;
+            }
+            std::size_t j = i;
+            while (j < text.size() && is_word_char(text[j])) ++j;
+            const std::string_view word = text.substr(i, j - i);
+            i = j;
+            const std::string_view bare = word.starts_with('_') ? word.substr(1) : word;
+            if (bare.starts_with("sub_") && bare.size() == 10 && bare.find('_', 4) == std::string_view::npos && !name_line.contains(std::string(bare))) return false;
+            const std::size_t ram = word.find("Ram");
+            if (ram == std::string_view::npos || ram > 4 || word.size() != ram + 11) continue;
+            if (const auto at = text::parse_int<std::int64_t>(word.substr(ram + 3), 16); at && fn_line.contains(*at)) return false;
+        }
+        return true;
+    };
     // an entry: name, text (none: the function failed, as it does each time), then the callees it was made with (name, line) and the
     // placeholders it showed. Is it one for the description of now?
     auto entry_holds = [&](const std::vector<std::string>& e) {
@@ -940,7 +960,7 @@ Decompiler::Texts Decompiler::run_functions(const std::filesystem::path& descrip
             const std::optional<std::int64_t> unknown = text::parse_int<std::int64_t>(e[i], 16);
             ok = unknown && !fn_line.contains(*unknown);
         }
-        return ok;
+        return ok && data_holds(e[1]);
     };
     struct Reused {
         std::string name, text;

@@ -1,6 +1,6 @@
 // Tests of formats/pe_functions.hpp on a real Windows 95 module (testdata/lz32.dll) and on small blobs of code.
 //
-// The numbers asserted for lz32.dll were each read against the disassembly before they were written down here: 39 functions,
+// The numbers asserted for lz32.dll were each read against the disassembly before they were written down here: 41 functions,
 // 623 decoded instructions, 69 of them calls or jumps that resolve to a name, 11 functions that reference data.
 //
 // Behaviour pinned here: a PE32+ image is an UnsupportedError (its bytes are not 32-bit code);
@@ -47,7 +47,7 @@ CB_TEST("formats.pe_functions.lz32_layout", [] {
 CB_TEST("formats.pe_functions.lz32_functions", [] {
     const pf::PeCarve& c = carved();
     const auto& fns = c.functions();
-    CB_CHECK_EQ(fns.size(), 39u);
+    CB_CHECK_EQ(fns.size(), 41u);
     CB_CHECK_EQ(fns.begin()->first, 3219787776u);
     // each function ends where the next begins; the last at the end of the section
     for (auto it = fns.begin(); it != fns.end(); ++it) {
@@ -193,7 +193,7 @@ CB_TEST("formats.pe_functions.the_cache_keeps_one_carve_per_file", [] {
     const auto a = cache.get(lz32());
     const auto b = cache.get(lz32());
     CB_CHECK(a.get() == b.get());
-    CB_CHECK_EQ(a->functions().size(), 39u);
+    CB_CHECK_EQ(a->functions().size(), 41u);
 });
 
 CB_TEST("formats.pe_functions.pe_seg_of_lz32", [] {
@@ -209,7 +209,7 @@ CB_TEST("formats.pe_functions.pe_seg_of_lz32", [] {
     // the listing is contiguous: each row starts where the previous one's bytes end
     CB_CHECK_EQ(seg.rows.back().at < seg.code.size(), true);
     // functions are offsets in the section
-    CB_CHECK_EQ(seg.funcs.size(), 39u);
+    CB_CHECK_EQ(seg.funcs.size(), 41u);
     CB_CHECK_EQ(seg.funcs.at(0).end, 87u);
     CB_CHECK_EQ(seg.export_names.at(3219788067u - 3219787776u), std::string("LZStart"));
     // base relocations: every covered byte lies in groups of four, and the section has some
@@ -247,10 +247,70 @@ CB_TEST("formats.pe_functions.listing_keeps_prefixed_instructions_whole_and_step
     CB_CHECK_EQ(cut_rows.size(), 2u);
 });
 
+// A module of one section of code: its function pushes the addresses of an identifier that begins with the byte of a `ret` (as HLINK's), of rows of numbers
+// that begin as a jump out of the module would (REGEDIT's) and of a function.
+CB_TEST("formats.pe_functions.an_identifier_and_a_table_the_code_pushes_are_no_functions", [] {
+    Bytes file(0x400, 0);
+    const auto put = [&](std::size_t at, std::initializer_list<int> bytes) { for (const int b : bytes) file[at++] = static_cast<std::uint8_t>(b); };
+    const auto word = [&](std::size_t at, std::uint32_t value, int size = 4) { for (int k = 0; k < size; ++k) file[at + static_cast<std::size_t>(k)] = static_cast<std::uint8_t>(value >> (8 * k)); };
+    put(0, {'M', 'Z'});
+    word(0x3C, 0x40);
+    put(0x40, {'P', 'E', 0, 0, 0x4C, 1, 1, 0});
+    word(0x54, 0xE0, 2);
+    word(0x56, 0x0102, 2);
+    word(0x58, 0x10B, 2);           // the optional header: PE32
+    word(0x68, 0x1000);             // the entry point
+    word(0x74, 0x400000);
+    word(0x78, 0x1000);
+    word(0x7C, 0x200);
+    word(0x90, 0x2000);
+    word(0x94, 0x200);
+    word(0xB4, 16);
+    put(0x138, {'.', 't', 'e', 'x', 't'});
+    word(0x140, 0x200);
+    word(0x144, 0x1000);
+    word(0x148, 0x200);
+    word(0x14C, 0x200);
+    word(0x15C, 0x60000020);
+    std::fill(file.begin() + 0x200, file.end(), std::uint8_t{0xCC});
+    put(0x200, {0x55, 0x8B, 0xEC, 0x68, 0x40, 0x10, 0x40, 0, 0x68, 0x60, 0x10, 0x40, 0, 0x68, 0x80, 0x10, 0x40, 0, 0x5D, 0xC3});
+    put(0x240, {0xC3, 0xC9, 0xEA, 0x79, 0xF9, 0xBA, 0xCE, 0x11, 0x8C, 0x82, 0x00, 0xAA, 0x00, 0x4B, 0xA9, 0x0B});
+    put(0x260, {0xE9, 3, 0, 0, 0xEC, 3, 0, 0, 0xE8, 3, 0, 0, 0xEB, 3, 0, 0});
+    put(0x280, {0x33, 0xC0, 0xC3});
+    const pf::PeCarve carve = pf::PeCarve::from_image(pe::Image::parse(file));
+    std::vector<pf::Va> starts;
+    for (const auto& [at, function] : carve.functions()) starts.push_back(at);
+    CB_CHECK(starts == (std::vector<pf::Va>{0x401000, 0x401080}));
+
+    // The case numbers of a `switch` (`mov dl, [eax + 401040h]`) are no function, and the window procedure right behind them is one (JOY.CPL)
+    std::fill(file.begin() + 0x200, file.end(), std::uint8_t{0xCC});
+    put(0x200, {0x55, 0x8B, 0xEC, 0x8A, 0x90, 0x40, 0x10, 0x40, 0, 0xC7, 0x00, 0x48, 0x10, 0x40, 0, 0x5D, 0xC3});
+    put(0x240, {0, 1, 5, 5, 4, 5, 2, 5, 0x8B, 0x44, 0x24, 0x08, 0xC2, 0x10, 0x00});
+    word(0xE0, 0x1100);   // the relocation table: the two operands
+    word(0xE4, 12);
+    word(0x300, 0x1000);
+    word(0x304, 12);
+    word(0x308, 0x3005, 2);
+    word(0x30A, 0x300B, 2);
+    starts.clear();
+    const pf::PeCarve behind = pf::PeCarve::from_image(pe::Image::parse(file));
+    for (const auto& [at, function] : behind.functions()) starts.push_back(at);
+    CB_CHECK(starts == (std::vector<pf::Va>{0x401000, 0x401048}));
+});
+
 CB_TEST("formats.pe_functions.errors", [] {
     fs::ScopedTempDir dir("pe-functions-test");
     fs::write_file(dir.path() / "junk.dll", to_bytes("this is not a PE image at all"));
     CB_CHECK_THROWS_AS(FormatError, (void)pf::PeCarve::open(dir.path() / "junk.dll"));
     CB_CHECK_THROWS_AS(NotFoundError, (void)pf::PeCarve::open(dir.path() / "missing.dll"));
     CB_CHECK_THROWS_AS(FormatError, (void)pf::function_spans(pe::Image::parse(to_bytes("MZ"))));
+});
+
+// Of a module without a relocation table the places are read off its instructions and its data; one with a table says how well.
+CB_TEST("formats.pe_functions.the_addresses_of_a_module_without_a_table_are_found", [] {
+    const pe::Image lz32 = pe::Image::parse(cb::fs::read_file(cb::testing::data_path("formats/testdata/lz32.dll")));
+    const std::vector<std::uint64_t> told = lz32.base_relocs(), found = pf::address_words(lz32, false);
+    CB_CHECK(!told.empty());
+    CB_CHECK(pf::address_words(lz32) == told);
+    CB_CHECK(found == told);
 });

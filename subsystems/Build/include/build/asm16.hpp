@@ -87,6 +87,8 @@ struct Request {
     std::uint32_t cs_ok = 0;
     // Other places of the run that are called into from outside (each must also be among `publics`).
     std::vector<std::uint32_t> extra_entries;
+    // Places of the run that only a pointer names (each must also be among `publics`): labels, not code to follow.
+    std::vector<std::uint32_t> data_places;
     // The run is a whole segment, which the build keeps where it was: any place of it may be read through CS by its number.
     bool whole = false;
     // Functions inside it rebuilt from C: their bytes here are filler, and a call to one is a call by its name.
@@ -136,6 +138,7 @@ public:
     const std::set<std::uint32_t>& missing() const { return missing_; }    // near-call targets without a symbol
     const std::set<std::uint32_t>& tables() const { return tables_; }      // places that are entries of a jump table
     const std::set<std::pair<std::uint16_t, std::uint32_t>>& far_missing() const { return far_missing_; }   // a far call or jump reaches mid-run
+    const std::set<std::pair<std::uint16_t, std::uint32_t>>& pointed_missing() const { return pointed_missing_; }   // (segment, offset) a fix-up points to, without a symbol
     const std::optional<std::uint32_t>& reaches() const { return reaches_; }   // refused for jumping into the middle of this offset's function
     const std::vector<Hole>& holes() const { return holes_; }              // sorted
     const std::map<std::uint32_t, HoleCall>& raw_hole_calls() const { return raw_hole_calls_; }   // offset -> the call (see raw_calls_into_holes)
@@ -200,7 +203,7 @@ private:
     std::map<std::string, Import> imports_;
     std::map<std::string, Linkage> externs_;
     std::set<std::uint32_t> missing_, tables_;
-    std::set<std::pair<std::uint16_t, std::uint32_t>> far_missing_, raw_far_entries_;
+    std::set<std::pair<std::uint16_t, std::uint32_t>> far_missing_, raw_far_entries_, pointed_missing_;
     std::optional<std::uint32_t> reaches_;
     std::vector<Hole> holes_;
     std::map<std::uint32_t, HoleCall> raw_hole_calls_;
