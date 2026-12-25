@@ -1,4 +1,4 @@
-// files/kernel.hpp -- Core.dll as this program uses it: loaded once with the drivers beside it, its requests by name, and an open
+// files/kernel.hpp -- the kernel as this program uses it, through CodeBreaker.dll: loaded once with the drivers beside it, its requests by name, and an open
 // handle that closes itself. Loaded by hand rather than linked, so a program without the kernel still starts.
 #pragma once
 
@@ -43,7 +43,7 @@ public:
 
 private:
     explicit Kernel(const std::filesystem::path& folder);
-    DynLib platform_, core_;
+    DynLib platform_, core_, door_;
 };
 
 // A handle of the kernel's, closed with the object.

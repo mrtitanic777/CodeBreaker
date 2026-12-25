@@ -1,4 +1,4 @@
-// files/kernel.cpp -- loading Core.dll and the drivers beside it.
+// files/kernel.cpp -- loading CodeBreaker.dll, the kernel behind it and the drivers beside it.
 #include "files/kernel.hpp"
 
 #include <algorithm>
@@ -40,9 +40,10 @@ bool read_text(Request request, std::string& out) {
 
 }  // namespace
 
-// (Platform first, by its full path: Core's own import of it then finds it loaded, wherever the program was started from)
-Kernel::Kernel(const std::filesystem::path& folder) : platform_(component(folder, "Platform")), core_(component(folder, "Core")) {
-#define CB_REQUEST(manager, name) name = core_.function<decltype(name)>(#manager #name)
+// (Platform and Core first, by their full paths: what the next one needs is then loaded, wherever the program was started from)
+Kernel::Kernel(const std::filesystem::path& folder) : platform_(component(folder, "Platform")), core_(component(folder, "Core")),
+      door_(component(folder, "CodeBreaker")) {
+#define CB_REQUEST(manager, name) name = door_.function<decltype(name)>(#manager #name)
     CB_REQUEST(Ke, Initialize);
     CB_REQUEST(Io, LoadDriver);
     CB_REQUEST(Io, RegisterDriver);

@@ -34,6 +34,7 @@
 #endif
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -332,6 +333,10 @@ public:
     // A 32-bit module made compilable. No functions given: those the carve finds. No folder: the build's scratch.
     c_text::Compilable32 compilable32(const std::filesystem::path& module, const std::optional<std::vector<Va>>& functions = std::nullopt,
                                       const std::optional<std::filesystem::path>& outdir = std::nullopt);
+    // A few functions of a 32-bit x86 module someone is looking through, one request after another. The module is described once, whole, and
+    // the description kept for a minute (a name given since then is seen after that): each function costs its own analysis, and its C calls
+    // the others as the whole module's C does. compilable32 describes only the functions it is given.
+    c_text::Compilable32 functions32(const std::filesystem::path& module, std::span<const Va> functions);
     // A virtual device driver file: one LE image, or every member of a container.
     std::vector<LeMember> decompile_le(const std::filesystem::path& module, const std::optional<std::filesystem::path>& outdir = std::nullopt);
     // A DOS program.
@@ -399,6 +404,15 @@ private:
     Context context_;
     std::shared_ptr<Arena> arena_ = std::make_shared<Arena>();
     std::mutex arena_lock_;
+    // The modules functions32 has described: the last used first.
+    struct Described {
+        std::string module;   // its path, size and time
+        std::chrono::steady_clock::time_point made;
+        std::set<Va> starts;
+        describe::PeDescription description;
+    };
+    std::mutex described_lock_;
+    std::vector<std::shared_ptr<const Described>> described_;
     std::function<void(std::size_t, std::size_t)> progress_;
     std::function<void(std::string_view)> phase_;
     mutable std::atomic<std::uint64_t> progress_runs_{0};   // (each run of the native program its own folder of progress notes)

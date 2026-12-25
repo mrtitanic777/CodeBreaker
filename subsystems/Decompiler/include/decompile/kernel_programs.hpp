@@ -28,6 +28,13 @@ struct Request {
     std::uint32_t max_instructions = 0;   // 0: the engine's own
 };
 
+// decompiler.exe's own limits (engine/governor.cc), so a function gives up in the kernel where it does there.
+inline constexpr std::uint32_t kMemoryMegabytes = 1536;
+inline constexpr std::uint32_t kSecondsPerFunction = 120;
+
+// Whether `program` is decompiler.exe with no setting of its own in force: then the kernel, here or in a worker, does the same work.
+bool may_replace(const std::filesystem::path& program);
+
 // Core.dll beside `program` (decompiler.exe) when the kernel may do its work: the description is of an x86 processor (for the others it is
 // not yet shown that the order functions are asked in never matters) and no setting of the program's own is in force.
 std::optional<std::filesystem::path> kernel_for(const std::filesystem::path& program, std::string_view description);

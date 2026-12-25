@@ -369,7 +369,7 @@
   "result": {
    "content": [
     {
-     "text": "{\n  \"name\": \"sub_001000\",\n  \"text\": \"int4 sub_001000(int4 a1,int4 a2,int4 a3)\\n\\n{\\n  char cVar1;\\n  int4 iVar2;\\n  \\n  cVar1 = cRambfea2016;\\n  if (a2 == 1) {\\n    LOCK();\\n    cRambfea2016 = '\\\\0';\\n    UNLOCK();\\n    if (cVar1 != '\\\\0') {\\n      func_0xbfea13fa(a1);\\n      iVar2 = func_0xbfea1057(0xbfea2000,0xbfea200d);\\n      if (iVar2 == 0) {\\n        return 0;\\n      }\\n    }\\n  }\\n  return 1;\\n}\",\n  \"module\": \"lz32.dll\",\n  \"addr\": \"bfea1000\",\n  \"note\": \"decompiled now; not built or judged\"\n}",
+     "text": "{\n  \"name\": \"sub_001000\",\n  \"text\": \"int4 sub_001000(int4 a1,int4 a2,int4 a3)\\n\\n{\\n  char cVar1;\\n  int4 iVar2;\\n  \\n  cVar1 = cRambfea2016;\\n  if (a2 == 1) {\\n    LOCK();\\n    cRambfea2016 = '\\\\0';\\n    UNLOCK();\\n    if (cVar1 != '\\\\0') {\\n      sub_0013FA(a1);\\n      iVar2 = sub_001057(-0x4015e000,-0x4015dff3);\\n      if (iVar2 == 0) {\\n        return 0;\\n      }\\n    }\\n  }\\n  return 1;\\n}\",\n  \"module\": \"lz32.dll\",\n  \"addr\": \"bfea1000\",\n  \"note\": \"decompiled now; not built or judged\"\n}",
      "type": "text"
     }
    ],

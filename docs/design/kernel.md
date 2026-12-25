@@ -30,7 +30,8 @@ separate program that decides what counts as proven.
 | CodeBreaker's commands using `Dc` | done for up to 64 functions of an x86 program at a time; a larger module, another processor, or a second try at an oversized function still starts `decompiler.exe` |
 | Judge.exe | done: it judges in its own process, and the store takes a match from no other; on `lz32.dll` every verdict, reason and source is as before |
 | A small Judge.exe (only the emulator, the comparison and the formats) | not yet: it links the whole engine, 29 MB |
-| CodeBreaker.dll, worker processes | not yet |
+| CodeBreaker.dll, the only door into the kernel | done for the shells and the SDK, which RuleCheck holds to it. The engine's own decompile calls still open Core.dll directly |
+| `Worker.exe`: a worker process with its own copy of the kernel, for a module's functions | done |
 | The other managers below | not yet: their code is still in the linked components |
 
 ## What goes where
@@ -60,6 +61,12 @@ Every export of Core.dll starts with its manager's two letters, so one search fi
 
 An ordinal is never given to another function, even after its function is gone.
 
+## The door
+
+`CodeBreaker.dll` passes on every export of `Core.dll` under its own name and number, as `kernel32.dll` does `ntdll.dll`'s: the loader sends the
+call straight to the kernel, so it costs nothing. The build writes the list from `Core.dll`'s `component.json`; nothing is kept twice. Its own
+calls (`CbSdk_`) start at 1000. A program links `CodeBreaker.lib` and includes `CodeBreaker.h`, and that is all it needs.
+
 ## Rules for a kernel function
 
 - **Coarse calls.** A call does a whole function or a whole step. Reading bytes and decoding instructions stay direct C++ calls
@@ -71,7 +78,7 @@ An ordinal is never given to another function, even after its function is gone.
 
 A crash while one function is decompiled (a bad address, the stack used up) ends that function only: `DcDecompileFunction` answers
 `CB_STATUS_UNHANDLED_EXCEPTION`, the analysis is thrown away, and CodeBreaker asks `decompiler.exe` instead ([CrashGuard.hpp](../../kernel/Core/src/CrashGuard.hpp);
-Visual C++ builds and Clang's). A crash anywhere else in the kernel still ends its process. Big jobs will therefore run in a few worker processes, each with its own copy of the
+Visual C++ builds and Clang's). A crash anywhere else in the kernel still ends its process. Big jobs therefore run in a few worker processes (`Worker.exe`), each with its own copy of the
 kernel, so a crash loses one function.
 
 ## How the decompiler works in the kernel
@@ -93,6 +100,13 @@ Measured on 2026-12-24, 8 threads, Release, with other work running on the compu
 
 So the gain is in asking for one function at a time (the window, an editor, a rebuild after one change). A whole module takes as long
 as before, because the work is the same. To measure again: `tools\Scripts\src\speed\kernel_decompile.cmd`.
+
+In the window and the MCP server a function of `lz32.dll` took 480-790 ms with the kernel and 720-980 ms with `decompiler.exe`: every request described the
+module anew with only the function asked for, so the kernel never had the program open already. The module is now described once and kept for a minute
+(`Decompiler::functions32`): 47-66 ms for each function after the first, against 307-327 ms with `decompiler.exe`.
+
+The workers are for safety, not speed. On the same 64 functions of `mpr.dll` a worker took 0.96-1.25 s and `decompiler.exe` 1.15-1.56 s; for whole modules
+the two took about as long. Nearly all of it is the analysis itself.
 
 ## How the commands reach it
 

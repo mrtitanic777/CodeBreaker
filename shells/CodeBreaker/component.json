@@ -3,10 +3,10 @@
   "kind": "exe",
   "layer": "shell",
   "prefix": "",
-  "description": "The one program: every command, the window and the servers (CodeBreaker.App.lib), and the shell's own commands over the kernel (CodeBreaker.lib).",
+  "description": "The one program: every command, the window and the servers (CodeBreaker.App.lib), and the shell's own commands over the kernel (CodeBreaker.dll).",
   "dependencies": [
     "CodeBreaker.App.lib",
-    "CodeBreaker.lib",
+    "CodeBreaker.dll",
     "CodeBreaker.Sdk.lib",
     "Runtime.lib"
   ],

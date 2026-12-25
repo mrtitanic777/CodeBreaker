@@ -313,6 +313,24 @@ void TestLinkedShapeRules() {
     EXPECT(fixture.Check().empty());
 }
 
+// The SDK and the shells reach the kernel through the component that passes its exports on.
+void TestDoor() {
+    Fixture fixture("door");
+    fixture.Ordinary("kernel/Core", "Core", "dll", "core", "CbCore_", "");
+    fixture.Write("kernel/Core/include/CbCore.h", "int x;\n");
+    fixture.Ordinary("sdk/Door", "Door", "dll", "sdk", "CbDoor_", "");
+    fixture.Component("sdk/Door", "Door", "dll", "sdk", "CbDoor_", "\"Core.dll\"", ", \"forwards\": \"Core.dll\"");
+    fixture.Ordinary("shells/Window", "Window", "exe", "shell", "", "\"Door.dll\"");
+    fixture.Write("shells/Window/src/Use.cpp", "#include \"CbCore.h\"\nint Use() { return 1; }\n");
+    fixture.Linked("sdk/Files", "Files", "sdk", "\"Door.dll\"");
+    EXPECT(fixture.Check().empty());
+    fixture.Component("shells/Window", "Window", "exe", "shell", "", "\"Core.dll\"");
+    EXPECT(Has(fixture.Check(), 3, "shells/Window/component.json"));
+    fixture.Component("shells/Window", "Window", "exe", "shell", "", "\"Door.dll\"");
+    fixture.Component("sdk/Door", "Door", "dll", "sdk", "CbDoor_", "", ", \"forwards\": \"Core.dll\"");
+    EXPECT(Has(fixture.Check(), 4, "sdk/Door/component.json"));  // it passes on a DLL it does not depend on
+}
+
 void TestRootFolders() {
     Fixture fixture("roots");
     for (const char* folder : {"config", "tools/tests/common", "samples", "docs", "cmake"}) {
@@ -354,6 +372,7 @@ int main() {
     TestUnmarkedComponentIsHeldToEveryRule();
     TestUnmarkedComponentKeepsRule3();
     TestLinkedShapeRules();
+    TestDoor();
     TestRootFolders();
     TestLinkedIndex();
     if (failures != 0) {

@@ -34,6 +34,8 @@ struct ComponentManifest {
     std::string description;
     std::vector<std::string> dependencies;  // binary names: Platform.dll
     std::vector<ExportEntry> exports;
+    // The DLL whose exports this one passes on under their own names and ordinals (the door into the kernel); empty for the others.
+    std::string forwards;
     std::vector<std::string> thirdParty;
     // Set when component.json has a "linked" object: a library linked into the program, whose interface is its C++
     // headers (RULES.md, "Linked components"). It is held to every rule but those of a binary's C interface.

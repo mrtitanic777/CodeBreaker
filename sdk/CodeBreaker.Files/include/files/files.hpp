@@ -1,4 +1,4 @@
-// files/files.hpp -- opening a person's file through the kernel (Core.dll) and the format drivers beside the program.
+// files/files.hpp -- opening a person's file through the kernel (Core.dll, through CodeBreaker.dll) and the format drivers beside the program.
 //
 //     files::describe(path)                       what the file is and holds, by the driver that claims it
 //     for (files::Volume& v : files::volumes(path))   every volume of files in it: a disc, a disk, a cabinet, an archive

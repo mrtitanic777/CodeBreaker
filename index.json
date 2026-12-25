@@ -16,7 +16,7 @@
         "Formats.Media.dll",
         "Formats.Windows.dll",
         "Formats.Xbox.dll",
-        "CodeBreaker.lib",
+        "CodeBreaker.dll",
         "CodeBreaker.Start.exe"
       ],
       "exports": [
@@ -174,8 +174,7 @@
         "Formats.Windows.dll",
         "Formats.Xbox.dll",
         "Decompiler.lib",
-        "CodeBreaker.lib",
-        "CodeBreaker.Files.lib",
+        "CodeBreaker.dll",
         "Scripts.exe"
       ],
       "exports": [
@@ -325,7 +324,7 @@
         }
       ],
       "files": 33,
-      "lines": 2885,
+      "lines": 2894,
       "publicHeaderLines": 373,
       "largestFile": "tests/DriverTest.cpp",
       "largestFileLines": 356,
@@ -911,9 +910,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 109,
-      "lines": 39439,
-      "publicHeaderLines": 3685,
+      "files": 112,
+      "lines": 39810,
+      "publicHeaderLines": 3752,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 3636
     },
@@ -1712,40 +1711,47 @@
       "largestFileLines": 1033
     },
     {
-      "binary": "CodeBreaker.lib",
+      "binary": "CodeBreaker.dll",
       "folder": "sdk/CodeBreaker",
       "layer": "sdk",
-      "kind": "lib",
-      "description": "The SDK library and its header CodeBreaker.h: what every program and shell links. Starts and stops the system (loading the drivers beside the program), names statuses and walks the namespace, over Core's exports.",
+      "kind": "dll",
+      "description": "The door into the kernel, as kernel32.dll is into ntdll: a program links CodeBreaker.lib and includes CodeBreaker.h. It passes on every export of Core.dll under its own name and number, and adds what a program wants done in one call: start and stop the system with its drivers, name a status, walk the namespace.",
       "dependencies": [
         "Core.dll",
         "Platform.dll"
       ],
       "usedBy": [
-        "CodeBreaker.exe"
+        "CodeBreaker.Files.lib",
+        "CodeBreaker.exe",
+        "Worker.exe"
       ],
       "exports": [
         {
-          "name": "CbSdk_Start"
+          "name": "CbSdk_Start",
+          "ordinal": 1000
         },
         {
-          "name": "CbSdk_Stop"
+          "name": "CbSdk_Stop",
+          "ordinal": 1001
         },
         {
-          "name": "CbSdk_GetStatusName"
+          "name": "CbSdk_GetStatusName",
+          "ordinal": 1002
         },
         {
-          "name": "CbSdk_WalkNamespace"
+          "name": "CbSdk_WalkNamespace",
+          "ordinal": 1003
         },
         {
-          "name": "CbSdk_LoadDrivers"
+          "name": "CbSdk_LoadDrivers",
+          "ordinal": 1004
         }
       ],
       "files": 5,
-      "lines": 250,
+      "lines": 262,
       "publicHeaderLines": 30,
       "largestFile": "tests/SdkTest.cpp",
-      "largestFileLines": 83,
+      "largestFileLines": 95,
       "longestFunction": "CbSdk_LoadDrivers",
       "longestFunctionLines": 25
     },
@@ -1756,7 +1762,7 @@
       "kind": "lib",
       "description": "The one way the window, the commands, the MCP server and the SDK open a person's file: through the kernel and the format drivers beside the program, a driver someone added included.",
       "dependencies": [
-        "Core.dll",
+        "CodeBreaker.dll",
         "Formats.Media.dll",
         "Formats.Platforms.lib",
         "Runtime.lib"
@@ -1768,7 +1774,7 @@
       "exports": [],
       "linked": true,
       "files": 6,
-      "lines": 765,
+      "lines": 766,
       "publicHeaderLines": 141,
       "largestFile": "tests/files_test.cpp",
       "largestFileLines": 234
@@ -1809,10 +1815,10 @@
       "folder": "shells/CodeBreaker",
       "layer": "shell",
       "kind": "exe",
-      "description": "The one program: every command, the window and the servers (CodeBreaker.App.lib), and the shell's own commands over the kernel (CodeBreaker.lib).",
+      "description": "The one program: every command, the window and the servers (CodeBreaker.App.lib), and the shell's own commands over the kernel (CodeBreaker.dll).",
       "dependencies": [
         "CodeBreaker.App.lib",
-        "CodeBreaker.lib",
+        "CodeBreaker.dll",
         "CodeBreaker.Sdk.lib",
         "Runtime.lib"
       ],
@@ -1919,6 +1925,25 @@
       "longestFunctionLines": 24
     },
     {
+      "binary": "Worker.exe",
+      "folder": "shells/Worker",
+      "layer": "shell",
+      "kind": "exe",
+      "description": "A worker process with a kernel of its own: it answers one program's requests, so a crash or a full memory costs one function and not the program that asked.",
+      "dependencies": [
+        "CodeBreaker.dll"
+      ],
+      "usedBy": [],
+      "exports": [],
+      "files": 5,
+      "lines": 219,
+      "publicHeaderLines": 4,
+      "largestFile": "src/WorkerProgram.cpp",
+      "largestFileLines": 143,
+      "longestFunction": "main",
+      "longestFunctionLines": 29
+    },
+    {
       "binary": "RuleCheck.exe",
       "folder": "tools/RuleCheck",
       "layer": "tool",
@@ -1928,11 +1953,11 @@
       "usedBy": [],
       "exports": [],
       "files": 19,
-      "lines": 2994,
+      "lines": 3066,
       "publicHeaderLines": 0,
       "largestFile": "tests/RuleCheckTest.cpp",
-      "largestFileLines": 365,
-      "longestFunction": "TestLinkedComponents",
+      "largestFileLines": 384,
+      "longestFunction": "CheckIncludes",
       "longestFunctionLines": 52
     },
     {
@@ -1957,8 +1982,8 @@
     }
   ],
   "totals": {
-    "components": 55,
-    "lines": 1608008,
+    "components": 56,
+    "lines": 1608692,
     "exports": 62
   }
 }

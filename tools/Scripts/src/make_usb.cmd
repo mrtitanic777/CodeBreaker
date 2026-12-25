@@ -30,7 +30,7 @@ del /q "%OUT%\source.tar"
 for /f "delims=" %%D in ('dir /ad /b /s "%OUT%\CodeBreaker" ^| %SystemRoot%\System32\sort.exe /r') do rd "%%D" 2>nul
 if not exist "%OUT%\CodeBreaker\win64" mkdir "%OUT%\CodeBreaker\win64" "%OUT%\CodeBreaker\win32"
 
-set PROGRAM=codebreaker.exe Judge.exe decompiler.exe pcodecheck.exe Core.dll Platform.dll Formats.Archives.dll Formats.Consoles.dll Formats.Media.dll Formats.Windows.dll Formats.Xbox.dll
+set PROGRAM=codebreaker.exe Judge.exe Worker.exe decompiler.exe pcodecheck.exe CodeBreaker.dll Core.dll Platform.dll Formats.Archives.dll Formats.Consoles.dll Formats.Media.dll Formats.Windows.dll Formats.Xbox.dll
 for %%F in (%PROGRAM% unicorn.dll) do copy /y "%WIN64%\%%F" "%OUT%\CodeBreaker\win64\" >nul || exit /b 1
 for %%F in (%PROGRAM%) do copy /y "%WIN32%\%%F" "%OUT%\CodeBreaker\win32\" >nul || exit /b 1
 copy /y "%ROOT%\thirdparty\Bundled\bin\*.txt" "%OUT%\CodeBreaker\win64\" >nul || exit /b 1

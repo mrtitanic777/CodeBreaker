@@ -32,7 +32,7 @@ CodeBreaker is laid out like Windows NT. A layer calls only the layers below it.
 
 ```
   Shells        CodeBreaker.exe (commands, window, MCP server), CodeBreaker.Start.exe (USB stick starter)
-  SDK           CodeBreaker.lib + CodeBreaker.h, the file opener (CodeBreaker.Files), the SDK (cbsdk.dll, include/cb)
+  SDK           CodeBreaker.dll + CodeBreaker.h, the file opener (CodeBreaker.Files), the SDK (cbsdk.dll, include/cb)
   Drivers       Formats.*                               Subsystems   Decompiler, Language.*, Emulator, Verify ...
   Kernel        Core.dll (objects, handles, namespace, driver model), Core.Base, Core.Store, Core.Knowledge, Core.Jobs
   Platform      Platform.dll (the operating system), Runtime (C++ helpers)
@@ -93,7 +93,8 @@ records do not carry everything (forwarded exports; LE, W3 and DOS images) and g
 
 ### The SDK
 
-`CodeBreaker.lib` with `CodeBreaker.h` starts and stops the system, loads the drivers and walks the namespace. The disassembler,
+`CodeBreaker.dll` with `CodeBreaker.h` is the door into the kernel: it passes on every export of `Core.dll`, and starts and stops the
+system, loads the drivers and walks the namespace. The disassembler,
 the translator and the decompiler are not drivers, so programs reach them through the library SDK (`cb/disasm.h`,
 `cb/translate.h`, `cb/l2.h`, `cb/decompile.h`). See [the SDK](../sdk/README.md).
 

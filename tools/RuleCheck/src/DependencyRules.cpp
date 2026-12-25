@@ -16,6 +16,39 @@ std::string SourcePath(const ComponentModel& component, const ScannedSource& sou
     return component.manifest.folder + "/" + source.relativePath;
 }
 
+// The component that passes on a DLL's exports (component.json's "forwards"), or null: the door into the kernel.
+const ComponentModel* DoorTo(const SystemModel& model, const std::string& binary) {
+    for (const ComponentModel& component : model.components) {
+        if (component.manifest.forwards == binary) {
+            return &component;
+        }
+    }
+    return nullptr;
+}
+
+// Its ordinals are its own and those it passes on, so neither may use the other's.
+void CheckForwards(const SystemModel& model, const ComponentModel& component, Report& report) {
+    const ComponentManifest& manifest = component.manifest;
+    if (manifest.forwards.empty()) {
+        return;
+    }
+    const std::string path = manifest.folder + "/component.json";
+    const ComponentModel* target = model.FindByBinary(manifest.forwards);
+    const auto& declared = manifest.dependencies;
+    if (manifest.kind != "dll" || target == nullptr || target->manifest.kind != "dll" ||
+        std::find(declared.begin(), declared.end(), manifest.forwards) == declared.end()) {
+        report.Add(4, path, 0, "'forwards' names a DLL among its dependencies, and only a DLL passes exports on");
+        return;
+    }
+    for (const ExportEntry& own : manifest.exports) {
+        for (const ExportEntry& passed : target->manifest.exports) {
+            if (own.ordinal == passed.ordinal) {
+                report.Add(4, path, 0, own.name + " has the ordinal of " + passed.name + ", which it passes on");
+            }
+        }
+    }
+}
+
 void CheckDeclaredDependencies(const SystemModel& model, const ComponentModel& component, Report& report) {
     const ComponentManifest& manifest = component.manifest;
     const std::string path = manifest.folder + "/component.json";
@@ -27,6 +60,15 @@ void CheckDeclaredDependencies(const SystemModel& model, const ComponentModel& c
         }
         int own = LayerRank(manifest.layer);
         int theirs = LayerRank(target->manifest.layer);
+        const ComponentModel* door = DoorTo(model, dependency);
+        if (door != nullptr && door != &component && (manifest.layer == "sdk" || manifest.layer == "shell")) {
+            report.Add(3, path, 0, "depends on '" + dependency + "': the SDK and the shells reach it through " +
+                                       door->manifest.BinaryName());
+            continue;
+        }
+        if (!target->manifest.forwards.empty() && theirs == own) {
+            continue;  // the rest of the SDK goes through the door as the shells do
+        }
         if (manifest.linked && target->manifest.linked && (theirs == own || manifest.layer == "tool")) {
             continue;  // parts of one program may use their neighbours (without a cycle: CheckCycles); a script's program, any part
         }
@@ -180,6 +222,10 @@ void CheckIncludes(const SystemModel& model, const ComponentModel& component, co
                 }
             }
             const auto& allowed = manifest.dependencies;
+            const ComponentModel* door = DoorTo(model, owner->second);
+            if (door != nullptr && std::find(allowed.begin(), allowed.end(), door->manifest.BinaryName()) != allowed.end()) {
+                continue;  // the door's users read the headers of what it passes on
+            }
             if (std::find(allowed.begin(), allowed.end(), owner->second) == allowed.end()) {
                 report.Add(3, SourcePath(component, source), include.line,
                            "includes " + include.target + " of " + owner->second +
@@ -266,6 +312,7 @@ void CheckDependencies(const SystemModel& model, Report& report) {
     for (const ComponentModel& component : model.components) {
         if (component.manifestValid) {
             CheckDeclaredDependencies(model, component, report);
+            CheckForwards(model, component, report);
             CheckIncludes(model, component, owners, privateOwners, report);
         }
         CheckHasTests(component, report);

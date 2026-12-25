@@ -262,6 +262,8 @@ struct Compilable32 {
 };
 Compilable32 compilable32(Services& services, const std::filesystem::path& module, std::span<const Va> functions,
                           const std::filesystem::path& outdir);
+// The same from what the decompiler already made of them.
+Compilable32 compilable32(Services& services, const std::filesystem::path& module, Decompiled made);
 
 // ---- 16-bit --------------------------------------------------------------------------------------------------------------
 

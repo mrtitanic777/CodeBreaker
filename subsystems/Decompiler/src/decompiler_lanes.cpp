@@ -1,6 +1,7 @@
 // decompile/decompiler_lanes.cpp -- the decompiler's lanes: a 32-bit module (PE) and a PowerPC image through the description of the
 // module, a virtual device driver, a DOS program, a NES cartridge; any executable as the text of one .c file; and the command.
 #include <algorithm>
+#include <chrono>
 #include <cctype>
 #include <format>
 #include <set>
@@ -887,6 +888,49 @@ c_text::Compilable32 Decompiler::compilable32(const std::filesystem::path& modul
     const std::vector<Va> starts = functions ? *functions : lanes_carved_functions(module);
     const std::filesystem::path folder = outdir ? *outdir : scratch_for({"decompiler", text::lower(fs::to_text(module.filename()))});
     return c_text::compilable32(*this, module, starts, folder);
+}
+
+c_text::Compilable32 Decompiler::functions32(const std::filesystem::path& module, std::span<const Va> functions) {
+    constexpr std::size_t kKept = 4;
+    constexpr std::chrono::minutes kAge{1};
+    const std::string key = std::format("{}|{}|{}", fs::to_text(module), std::filesystem::file_size(module), std::filesystem::last_write_time(module).time_since_epoch().count());
+    std::shared_ptr<const Described> described;
+    {
+        // (held while a module is described: two threads asking for functions of one module wait for the one description)
+        const std::lock_guard<std::mutex> hold(described_lock_);
+        const auto now = std::chrono::steady_clock::now();
+        std::erase_if(described_, [&](const auto& d) { return now - d->made > kAge; });
+        const auto found = std::ranges::find_if(described_, [&](const auto& d) {
+            return d->module == key && std::ranges::all_of(functions, [&](Va va) { return d->starts.contains(va); });
+        });
+        if (found != described_.end()) {
+            described = *found;
+            std::rotate(described_.begin(), found, found + 1);
+        } else {
+            const std::vector<Va> carved = lanes_carved_functions(module);
+            auto made = std::make_shared<Described>();
+            made->module = key;
+            made->made = now;
+            made->starts.insert(carved.begin(), carved.end());
+            made->starts.insert(functions.begin(), functions.end());
+            const std::vector<Va> starts(made->starts.begin(), made->starts.end());
+            const std::filesystem::path folder = scratch_for({"decompiler_open", base::cache::key({key}), text::lower(fs::to_text(module.filename()))});
+            made->description = describe_module(module, formats::pe::Image::open(module), starts, folder);
+            described = made;
+            std::erase_if(described_, [&](const auto& d) { return d->module == key; });
+            described_.insert(described_.begin(), std::move(made));
+            if (described_.size() > kKept) described_.pop_back();
+        }
+    }
+    Run r = run(described->description.path, functions, RunOptions{.l2 = true, .write = false});
+    c_text::Decompiled out;
+    out.arena = arena_;
+    out.texts = std::move(r.texts);
+    out.order = std::move(r.order);
+    out.by_va = std::move(r.by_va);
+    out.notes = std::move(r.notes);
+    out.numbered = described->description.by_number;
+    return c_text::compilable32(*this, module, std::move(out));
 }
 
 // ---- a virtual device driver ----------------------------------------------------------------------------------------------------

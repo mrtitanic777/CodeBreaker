@@ -70,7 +70,7 @@ public:
         const bool x86 = corpus_->lane(module) == base::Lane::Pe && formats::pe::Image::open(module).header().machine == formats::pe::kMachineI386;
         if (x86) {
             const std::vector<decompile::decompiler::Va> vas(starts.begin(), starts.end());
-            const decompile::c_text::Compilable32 made = decompiler.compilable32(module, vas);
+            const decompile::c_text::Compilable32 made = decompiler.functions32(module, vas);
             for (const std::uint64_t start : starts) {
                 const auto name = made.by_va.find(static_cast<decompile::decompiler::Va>(start));
                 if (name != made.by_va.end() && made.texts.contains(name->second)) out[start] = made.texts.at(name->second);

@@ -22,9 +22,7 @@ namespace cb::decompile::kernel_programs {
 namespace {
 
 constexpr std::size_t kProgramsOpen = 4;
-// decompiler.exe's own limits (engine/governor.cc), so a function gives up in the kernel where it does there
-constexpr std::uint64_t kMemory = std::uint64_t{1536} << 20;
-constexpr std::uint32_t kSeconds = 120;
+constexpr std::uint64_t kMemory = std::uint64_t{kMemoryMegabytes} << 20;
 
 // Core.dll, loaded and started when first asked for. It stays for the life of the process: its watch over the limits runs in it.
 class Kernel {
@@ -83,7 +81,7 @@ const Kernel* kernel_of(State& s, const std::filesystem::path& core, const std::
         s.languages = languages;
         try {
             auto kernel = std::make_unique<Kernel>(core);
-            if (CB_SUCCEEDED(kernel->initialize(fs::to_text(languages).c_str(), kMemory, kSeconds))) s.kernel = std::move(kernel);
+            if (CB_SUCCEEDED(kernel->initialize(fs::to_text(languages).c_str(), kMemory, kSecondsPerFunction))) s.kernel = std::move(kernel);
         } catch (const Error&) {   // no kernel here, or an older one: the program does the work
         }
     }
@@ -124,10 +122,15 @@ bool depends_on_load(std::string_view text) {
 
 }  // namespace
 
-std::optional<std::filesystem::path> kernel_for(const std::filesystem::path& program, std::string_view description) {
-    if (fs::to_text(program.filename()) != fs::program_file("decompiler") || env::flag("CB_DECOMPILER_PROCESS")) return std::nullopt;
+bool may_replace(const std::filesystem::path& program) {
+    if (fs::to_text(program.filename()) != fs::program_file("decompiler") || env::flag("CB_DECOMPILER_PROCESS")) return false;
     for (const char* own : {"CB_MEMORY_MB", "CB_MAX_STEPS", "CB_FUNCTION_SECONDS", "CB_MAX_INSTRUCTIONS", "CB_TRACE", "CB_CRASH_TRACE"})
-        if (env::is_set(own)) return std::nullopt;
+        if (env::is_set(own)) return false;
+    return true;
+}
+
+std::optional<std::filesystem::path> kernel_for(const std::filesystem::path& program, std::string_view description) {
+    if (!may_replace(program)) return std::nullopt;
     if (!description.starts_with("arch\tx86:") && description.find("\narch\tx86:") == std::string_view::npos) return std::nullopt;
     constexpr std::string_view kName = sys::kWindows ? "Core.dll" : "Core.so";
     const std::filesystem::path core = program.parent_path() / std::string(kName);

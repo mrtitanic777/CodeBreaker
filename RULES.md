@@ -21,7 +21,7 @@ CodeBreaker/
   kernel/Core.Decompiler/ (in Core.dll)      the decompiler engine
   drivers/<Name>/         Formats.Windows.dll ... format drivers (one family of formats each)
   subsystems/<Name>/      Decompiler, Language.L2, Emulator ...
-  sdk/CodeBreaker/        CodeBreaker.lib    the SDK library programs link against
+  sdk/CodeBreaker/        CodeBreaker.dll    the door into the kernel, and CodeBreaker.lib, which programs link
   shells/CodeBreaker/     CodeBreaker.exe    the program: every command, the window, the servers
   tools/<Name>/           RuleCheck, and Scripts: the scripts and baselines (tools/Scripts/src)
   tools/tests/            the end-to-end tests: command cases, recorded results, inputs (each component's own tests are beside it)
@@ -35,8 +35,8 @@ CodeBreaker/
 ```
 
 The folders at the top are lowercase; a component's folder is spelled as the binary it builds (`Formats.Windows`).
-The group folder (`kernel`, `drivers`, ...) names the layer, so a path says where a component sits. The SDK
-library and the program are both named `CodeBreaker`; the group folder keeps their folders apart.
+The group folder (`kernel`, `drivers`, ...) names the layer, so a path says where a component sits. The SDK's
+DLL and the program are both named `CodeBreaker`; the group folder keeps their folders apart.
 
 ## 1. One component = one folder = one binary
 
@@ -75,6 +75,8 @@ and tests are.
   `component.json` `dependencies`.
 - No cycles.
 - The kernel is made of parts: `Core.dll` may link the linked components of its own layer (`Core.Decompiler`).
+- The SDK and the shells reach the kernel through its door, `CodeBreaker.dll`, which passes on `Core.dll`'s exports under their own
+  names and ordinals (`"forwards"` in its `component.json`). They never depend on `Core.dll` itself.
 
 **Why:** a downward graph can be built, tested and understood one layer at a time; an undeclared include is a
 dependency nobody can see.
