@@ -3,6 +3,7 @@
 
 #include <cstdio>
 #include <filesystem>
+#include <random>
 #include <string>
 #include <thread>
 #include <vector>
@@ -23,7 +24,7 @@ void Expect(bool condition, const char* what, int line) {
 // A folder for the cache's files, removed at the end.
 struct Folder {
     Folder() : path(std::filesystem::temp_directory_path() /
-                    ("cb_core_cc_" + std::to_string(std::hash<std::thread::id>{}(std::this_thread::get_id())))) {}
+                    ("cb_core_cc_" + std::to_string(std::random_device{}()))) {}
     ~Folder() {
         std::error_code ignored;
         std::filesystem::remove_all(path, ignored);

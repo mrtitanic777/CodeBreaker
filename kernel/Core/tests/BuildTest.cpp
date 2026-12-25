@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <random>
 #include <string>
 #include <thread>
 #include <vector>
@@ -26,7 +27,7 @@ void Expect(bool condition, const char* what, int line) {
 struct Folder {
     explicit Folder(const char* name)
         : path(std::filesystem::temp_directory_path() /
-               (std::string("cb_core_bd_") + name + std::to_string(std::hash<std::thread::id>{}(std::this_thread::get_id())))) {
+               (std::string("cb_core_bd_") + name + std::to_string(std::random_device{}()))) {
         std::filesystem::create_directories(path);
     }
     ~Folder() {
@@ -157,7 +158,6 @@ void TestBodies() {
     };
     EXPECT(!linked("text.obj").empty() && linked("text.obj") == linked("calls.obj"));
     const std::string calls = folder.Read("calls.obj");
-#if defined(_MSC_VER)
     // a run that crashes ends alone
     for (int i = 0; i < 2; ++i) {
         adding.crash = true;
@@ -167,7 +167,6 @@ void TestBodies() {
         EXPECT(Compile(folder, {"-zq", "-s", "-nm=m", "-fo=calls.obj", "calls.c"}, &source).exitCode == 0);
         EXPECT(folder.Read("calls.obj") == calls);
     }
-#endif
 }
 
 void TestAtTheSameTime() {

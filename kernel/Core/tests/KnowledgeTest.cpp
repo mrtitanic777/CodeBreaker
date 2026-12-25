@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <random>
 #include <string>
 #include <thread>
 #include <vector>
@@ -152,7 +153,7 @@ void TestThreads(CbHandle base) {
 
 int RunKnowledgeTests() {
     const auto folder = std::filesystem::temp_directory_path() /
-                        ("cb_core_cm_" + std::to_string(std::hash<std::thread::id>{}(std::this_thread::get_id())));
+                        ("cb_core_cm_" + std::to_string(std::random_device{}()));
     const std::string file = (folder / "base.sqlite").generic_string();
     CbKnowledgeRequest request{sizeof request, CB_OBJECT_UNIQUE_NAME, "test", file.c_str()};
     CbHandle base = CB_INVALID_HANDLE;

@@ -5,20 +5,19 @@
 // its size: taking one and giving one back is a few instructions, with no lock and nothing written beside the block. A page of
 // 64 KB holds blocks of one size, and all pages lie in one reserved range of addresses, so a block's place says its size.
 // The memory a page takes is kept until the program ends: it serves the next function. A block given back on another thread than
-// it was taken on goes to that thread's list.
+// it was taken on goes to that thread's list. What a thread has left when it ends serves the threads after it (Rest). When the
+// range is used up, the general heap serves the rest.
 #pragma once
 
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #if defined(_M_X64) || defined(__x86_64__)
 #include <xmmintrin.h>
 #endif
-#ifdef _WIN32
-#include <windows.h>
-#else
-#include <sys/mman.h>
-#endif
+
+#include "core/process_memory.hpp"
 
 namespace small_blocks {
 
@@ -44,17 +43,57 @@ struct Thread {
 };
 inline thread_local Thread mine;                   // (all zero: no constructor, so no check at each use)
 
+// What ended threads left, by class (class 0, which no block has: pages not yet given out). A thread in need of a page looks here first.
+struct Rest {
+  Class blocks;
+  Rest* next;
+};
+inline std::atomic<Rest*> rests[kClasses];
+inline std::atomic_flag rests_held = ATOMIC_FLAG_INIT;
+struct Holding {
+  Holding() { while (rests_held.test_and_set(std::memory_order_acquire)) {} }
+  ~Holding() { rests_held.clear(std::memory_order_release); }
+};
+
+inline void leave_rest(std::size_t c, const Class& blocks) {
+  if (blocks.free == nullptr && blocks.next == blocks.end) return;
+  Rest* const rest = (Rest*)std::malloc(sizeof(Rest));
+  if (rest == nullptr) return;
+  rest->blocks = blocks;
+  const Holding held;
+  rest->next = rests[c].load(std::memory_order_relaxed);
+  rests[c].store(rest, std::memory_order_relaxed);
+}
+inline bool take_rest(std::size_t c, Class& blocks) {
+  if (rests[c].load(std::memory_order_relaxed) == nullptr) return false;
+  Rest* rest;
+  {
+    const Holding held;
+    rest = rests[c].load(std::memory_order_relaxed);
+    if (rest == nullptr) return false;
+    rests[c].store(rest->next, std::memory_order_relaxed);
+  }
+  blocks = rest->blocks;
+  std::free(rest);
+  return true;
+}
+
+struct Leaving {                                   // (made at the thread's first page, destroyed as the thread ends)
+  bool here = false;
+  ~Leaving() {
+    Thread& t = mine;
+    for (std::size_t c = 1; c < kClasses; ++c) leave_rest(c, t.classes[c]);
+    leave_rest(0, {nullptr, t.span, t.span_end});
+    t = Thread{};
+  }
+};
+inline thread_local Leaving leaving;
+
 inline bool ready() {
   int s = range_state.load(std::memory_order_acquire);
   if (s == 2) return true;
   if (s == 0 && range_state.compare_exchange_strong(s, 1)) {
-#ifdef _WIN32
-    char* r = (char*)VirtualAlloc(nullptr, kRange, MEM_RESERVE, PAGE_NOACCESS);
-#else
-    void* m = mmap(nullptr, kRange, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-    char* r = m == MAP_FAILED ? nullptr : (char*)m;
-    if (r != nullptr) r += (kPage - (std::uintptr_t)r % kPage) % kPage;       // (Windows gives 64 KB places; here the last page is lost)
-#endif
+    char* const r = cb::process_memory::reserve(kRange);
     range = r;
     range_state.store(r != nullptr ? 2 : 3, std::memory_order_release);
     return r != nullptr;
@@ -63,18 +102,36 @@ inline bool ready() {
   return s == 2;
 }
 
-// A new page for blocks of size class `c`, and its first block; null when there is no more memory.
+// The next kSpan bytes of the range, from its start; false when it is used up. (The count stops there: one that went on with each
+// refusal came round to 0 in a 32-bit program, and gave memory in use out again.)
+inline bool next_span(std::size_t& at) {
+  at = range_used.load(std::memory_order_relaxed);
+  do {
+    if (at > kRange - kPage - kSpan) return false;
+  } while (!range_used.compare_exchange_weak(at, at + kSpan));
+  return true;
+}
+
+// More blocks of size class `c` for this thread, which has none, and the first of them; null when there is no more memory.
 inline void* refill(Class& k, std::size_t c) {
   if (!ready()) return nullptr;
   Thread& t = mine;
+  leaving.here = true;
+  if (take_rest(c, k)) {
+    void* const p = k.free != nullptr ? k.free : k.next;
+    if (k.free != nullptr) k.free = *(void**)p;
+    else k.next += c * kStep;
+    return p;
+  }
+  Class pages;
+  if (t.span == t.span_end && take_rest(0, pages)) {
+    t.span = pages.next;
+    t.span_end = pages.end;
+  }
   if (t.span == t.span_end) {
-    const std::size_t at = range_used.fetch_add(kSpan);
-    if (at + kSpan > kRange - kPage) return nullptr;
-#ifdef _WIN32
-    if (VirtualAlloc(range + at, kSpan, MEM_COMMIT, PAGE_READWRITE) == nullptr) return nullptr;
-#else
-    if (mprotect(range + at, kSpan, PROT_READ | PROT_WRITE) != 0) return nullptr;
-#endif
+    std::size_t at;
+    if (!next_span(at)) return nullptr;
+    if (!cb::process_memory::use(range + at, kSpan)) return nullptr;
     t.span = range + at;
     t.span_end = t.span + kSpan;
   }

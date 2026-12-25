@@ -18,7 +18,8 @@
     "Core.BuildTools.lib",
     "Core.Cache.lib",
     "Core.KnowledgeBase.lib",
-    "Core.Decompiler.lib"
+    "Core.Decompiler.lib",
+    "Runtime.lib"
   ],
   "exports": [
     {

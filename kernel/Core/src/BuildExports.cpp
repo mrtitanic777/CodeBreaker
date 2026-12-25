@@ -51,7 +51,7 @@ CbStatus RunTool(CbToolRun& run, Operation operation) {
         std::optional<tools::Run> done;
         auto work = [&] { done = operation(arguments, folder, variables); };
         try {
-            if (Core::RunGuarded([](void* context) { (*static_cast<decltype(work)*>(context))(); }, &work) != 0) {
+            if (cb::run_guarded([](void* context) { (*static_cast<decltype(work)*>(context))(); }, &work) != 0) {
                 Tell(run, CB_TOOL_ERRORS, "the tool crashed");
                 return CB_STATUS_UNHANDLED_EXCEPTION;
             }

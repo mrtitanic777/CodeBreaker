@@ -31,7 +31,7 @@ module's last handle closes the image in its driver.
 | `CacheBody` | an open cache of results (`Core.Cache`) |
 | `KnowledgeBody` | an open knowledge base (`Core.KnowledgeBase`) |
 | `BodyCalls` | function bodies a compile's caller gives as calls (`Core.BuildTools`) |
-| `CrashGuard` | a crash in the decompiler or a build tool comes back as a code |
+| `CrashGuard.hpp` | an analysis that crashed (the guard itself is `core/crash_guard.hpp`, in Runtime) |
 | `ExportGate.hpp` | the gate every export goes through: no exception crosses it |
 | `CoreExports.cpp`, `DriverExports.cpp`, `VolumeExports.cpp`, `DecompilerExports.cpp`, `CacheExports.cpp`, `KnowledgeExports.cpp`, `BuildExports.cpp` | the C exports |
 
@@ -46,4 +46,5 @@ the linker) in `CbBuild.h`.
 
 `Platform.dll`: the time an object is created, the status codes, reading files and loading driver DLLs. `Core.Decompiler.lib`: the decompiler
 engine, linked in whole. `Core.Cache.lib`: the cache of results. `Core.KnowledgeBase.lib`: the knowledge base.
-`Core.BuildTools.lib`: the C compilers and the linker.
+`Core.BuildTools.lib`: the C compilers and the linker. `Runtime.lib`: running
+an operation so that a crash in it comes back as a code.

@@ -101,6 +101,7 @@
       "description": "The C++ helpers every component uses: files, errors, text, bytes, JSON, logging, the environment, processes, sockets, crypto and the test framework.",
       "dependencies": [],
       "usedBy": [
+        "Core.dll",
         "Core.Base.lib",
         "Core.BuildTools.lib",
         "Core.Cache.lib",
@@ -155,9 +156,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 125,
-      "lines": 24122,
-      "publicHeaderLines": 8303,
+      "files": 132,
+      "lines": 24521,
+      "publicHeaderLines": 8356,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
     },
@@ -172,7 +173,8 @@
         "Core.BuildTools.lib",
         "Core.Cache.lib",
         "Core.KnowledgeBase.lib",
-        "Core.Decompiler.lib"
+        "Core.Decompiler.lib",
+        "Runtime.lib"
       ],
       "usedBy": [
         "Core.Base.lib",
@@ -461,8 +463,8 @@
           "ordinal": 402
         }
       ],
-      "files": 46,
-      "lines": 4652,
+      "files": 45,
+      "lines": 4591,
       "publicHeaderLines": 719,
       "largestFile": "tests/DriverTest.cpp",
       "largestFileLines": 356,
@@ -605,8 +607,8 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 9,
-      "lines": 59695,
+      "files": 10,
+      "lines": 59747,
       "publicHeaderLines": 0,
       "largestFile": "src/decompile/engine/capstone_a64_tables.inc",
       "largestFileLines": 26772
@@ -2217,7 +2219,7 @@
   ],
   "totals": {
     "components": 60,
-    "lines": 1611897,
+    "lines": 1612287,
     "exports": 94
   }
 }

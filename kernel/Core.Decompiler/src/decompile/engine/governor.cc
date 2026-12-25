@@ -7,21 +7,9 @@
 #include <thread>
 
 #include "decompile/engine/core/cpp/action.hh"
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
-#include <psapi.h>
-#include <io.h>
-#pragma comment(lib, "psapi.lib")
-#else
-#include <unistd.h>
-#endif
 
+#include "core/crash_trace.hpp"
+#include "core/process_memory.hpp"
 #include "decompile/engine/governor.hh"
 #include "decompile/engine/small_blocks.hh"
 
@@ -79,18 +67,10 @@ void fail_and_exit(const char* why, int code, const Slot* s) {
   std::fflush(stdout);
   if (threads == 1) {
     n = std::snprintf(buf, sizeof(buf), "/* decompile failed: %s, in %s / %s */\n\n", why, act, rule);
-#ifdef _WIN32
-    _write(1, buf, n);
-#else
-    ::write(1, buf, n);
-#endif
+    cb::crash_trace::write(1, buf, (std::size_t)n);
   } else {                               // (the output holds only whole functions)
     n = std::snprintf(buf, sizeof(buf), "[decompiler stopped: %s, in %s / %s]\n", why, act, rule);
-#ifdef _WIN32
-    _write(2, buf, n);
-#else
-    ::write(2, buf, n);
-#endif
+    cb::crash_trace::write(2, buf, (std::size_t)n);
   }
   std::_Exit(code);
 }
@@ -148,12 +128,8 @@ namespace governor {
 long long now_ms();
 
 long long process_bytes() {
-#ifdef _WIN32
-  PROCESS_MEMORY_COUNTERS_EX pm = {};
-  if (GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&pm, sizeof(pm)))
-    return (long long)pm.PrivateUsage;
-#endif
-  return held.load();
+  const long long said = cb::process_memory::held();
+  return said >= 0 ? said : held.load();
 }
 
 // Bounded analysis (docs/design/decompiler.md, "Bounded analysis"): the analysis asks, at the places it can stop
@@ -256,18 +232,9 @@ void set_up() {
   const char* mb = std::getenv("CB_MEMORY_MB");
   long long limit = (mb ? std::atoll(mb) : 1536) * 1024 * 1024;
   budget = limit;
-#ifdef _WIN32
   // the operating system's ceiling: the budget and room for what is not counted (the
   // runtime's own, the stream buffers)
-  HANDLE job = CreateJobObjectA(nullptr, nullptr);
-  if (job) {
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION li = {};
-    li.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY;
-    li.ProcessMemoryLimit = (SIZE_T)(limit + 512LL * 1024 * 1024);
-    if (SetInformationJobObject(job, JobObjectExtendedLimitInformation, &li, sizeof(li)))
-      AssignProcessToJobObject(job, GetCurrentProcess());
-  }
-#endif
+  cb::process_memory::set_ceiling((unsigned long long)limit + 512ULL * 1024 * 1024);
   soft_bytes = limit / 4 * 3;
   const char* st = std::getenv("CB_MAX_STEPS");
   max_steps = st ? std::strtoull(st, nullptr, 10) : 400000000ULL;
@@ -301,12 +268,7 @@ void set_up() {
           if (now_ms() - s > 2 * max_ms) fail_and_exit("over twice the time limit (CB_FUNCTION_SECONDS)", 4, &sl);
         }
       }
-#ifdef _WIN32
-      PROCESS_MEMORY_COUNTERS_EX pm = {};
-      if (GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&pm, sizeof(pm)) &&
-          (long long)pm.PrivateUsage > limit)
-        fail_and_exit("over the memory budget (CB_MEMORY_MB)", 3, nullptr);
-#endif
+      if (cb::process_memory::held() > limit) fail_and_exit("over the memory budget (CB_MEMORY_MB)", 3, nullptr);
     }
   }).detach();
 }

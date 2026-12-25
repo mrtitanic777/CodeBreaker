@@ -78,8 +78,8 @@ calls (`CbSdk_`) start at 1000. A program links `CodeBreaker.lib` and includes `
 - **The answer is kept.** A second request for the same thing copies it.
 
 A crash while one function is decompiled (a bad address, the stack used up) ends that function only: `DcDecompileFunction` answers
-`CB_STATUS_UNHANDLED_EXCEPTION`, the analysis is thrown away, and CodeBreaker asks `decompiler.exe` instead ([CrashGuard.hpp](../../kernel/Core/src/CrashGuard.hpp);
-Visual C++ builds and Clang's). A crash anywhere else in the kernel still ends its process. Big jobs therefore run in a few worker processes (`Worker.exe`), each with its own copy of the
+`CB_STATUS_UNHANDLED_EXCEPTION`, the analysis is thrown away, and CodeBreaker asks `decompiler.exe` instead ([crash_guard.hpp](../../kernel/Runtime/include/core/crash_guard.hpp);
+on Windows, whichever compiler built it). A crash anywhere else in the kernel still ends its process. Big jobs therefore run in a few worker processes (`Worker.exe`), each with its own copy of the
 kernel, so a crash loses one function.
 
 ## How the decompiler works in the kernel

@@ -61,7 +61,7 @@ std::string OpenedProgram::Run(std::size_t index) {
             const Work& asked = *static_cast<Work*>(context);
             asked.analyst.decompile(asked.index, asked.out);
         };
-        if (const std::uint32_t crash = RunGuarded(run, &work); crash != 0) {
+        if (const std::uint32_t crash = cb::run_guarded(run, &work); crash != 0) {
             static_cast<void>(analyst.release());
             throw AnalysisCrash{crash};
         }

@@ -1,11 +1,11 @@
 // Core.dll's Dc functions: opening programs, one function at a time and all at once, two programs side by side.
 #include "CbDecompiler.h"
-#include "CrashGuard.hpp"
 
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <random>
 #include <string>
 #include <thread>
 #include <vector>
@@ -27,7 +27,7 @@ void Expect(bool condition, const char* what, int line) {
 struct CodeFile {
     explicit CodeFile(const std::string& bytes)
         : path(std::filesystem::temp_directory_path() /
-               ("cb_core_dc_" + std::to_string(std::hash<std::thread::id>{}(std::this_thread::get_id())) + ".bin")) {
+               ("cb_core_dc_" + std::to_string(std::random_device{}()) + ".bin")) {
         std::ofstream(path, std::ios::binary).write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
     }
     ~CodeFile() {
@@ -126,29 +126,9 @@ void TestRunsPastTheEnd(const std::string& cut) {
     EXPECT(ObCloseHandle(program) == CB_STATUS_SUCCESS);
 }
 
-// A crash comes back as its code, twice, and an exception as itself.
-void TestCrashGuard() {
-    int ran = 0;
-    EXPECT(Core::RunGuarded([](void* count) { ++*static_cast<int*>(count); }, &ran) == 0 && ran == 1);
-    bool caught = false;
-    try {
-        Core::RunGuarded([](void*) { throw 1; }, nullptr);
-    } catch (int) {
-        caught = true;
-    }
-    EXPECT(caught);
-#if defined(_MSC_VER)
-    for (int i = 0; i < 2; ++i) {
-        volatile int* nowhere = nullptr;
-        EXPECT(Core::RunGuarded([](void* address) { **static_cast<volatile int**>(address) = 1; }, &nowhere) == 0xC0000005);
-    }
-#endif
-}
-
 }  // namespace
 
 int RunDecompilerTests() {
-    TestCrashGuard();
     // sum(a, b): mov eax,[esp+4]; add eax,[esp+8]; ret -- subtract the same with sub; then 16-bit: push bp; mov bp,sp;
     // mov ax,[bp+4]; add ax,[bp+6]; pop bp; ret
     const std::string code("\x8b\x44\x24\x04\x03\x44\x24\x08\xc3\x8b\x44\x24\x04\x2b\x44\x24\x08\xc3"
