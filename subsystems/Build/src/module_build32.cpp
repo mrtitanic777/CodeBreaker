@@ -478,8 +478,25 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         };
         std::map<std::uint64_t, std::string> wanted;
         for (const auto& [start, why] : by_code) wanted[start] = function(start).value_or(std::string());
-        const Pieces32::Object made = pieces->write(wanted, middles, function, data);
-        const std::string failed = made.symbols.empty() ? std::string() : assemble32(folder, "asm", made.source);
+        Pieces32::Object made = pieces->write(wanted, middles, function, data);
+        std::string failed = made.symbols.empty() ? std::string() : assemble32(folder, "asm", made.source);
+        // (a jump whose short form does not reach any more: what lies between names something of another length here -- WINHLP32's)
+        for (int rounds = 0; rounds < 32 && failed.find("short jump is out of range") != std::string::npos; ++rounds) {
+            static const Regex far_off(R"(asm\.asm:(\d+): error: short jump is out of range)");
+            std::set<std::size_t> at_lines;
+            far_off.for_each_match(failed, [&](const RegexMatch& c) { at_lines.insert(text::parse_int<std::size_t>(c.group(1)).value_or(0)); return true; });
+            std::string longer;
+            std::size_t number = 0, changed = 0;
+            for (const std::string_view line : text::split(made.source, '\n')) {
+                if (number++ != 0) longer += '\n';
+                const std::size_t cut = at_lines.contains(number) ? line.find(" short ") : std::string_view::npos;
+                if (cut == std::string_view::npos) longer += line;
+                else longer += std::string(line.substr(0, cut)) + " near " + std::string(line.substr(cut + 7)), ++changed;
+            }
+            if (changed == 0) break;
+            made.source = std::move(longer);
+            failed = assemble32(folder, "asm", made.source);
+        }
         if (!failed.empty()) {
             b.assembly_refused["(the module)"] = failed;
         } else {

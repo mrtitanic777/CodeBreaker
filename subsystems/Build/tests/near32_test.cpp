@@ -84,3 +84,19 @@ CB_TEST("build.x86cc.a_parameter_declared_the_old_way_keeps_its_volatile", [] {
     CB_CHECK(holds(prototype, store));
     CB_CHECK(!holds(plain, store));
 });
+
+// A __stdcall name ends in the bytes of its arguments: a hundred and more were spelled `@:0` (10 taken for one digit), as
+// OpenWatcom's own xtoa has it, and no assembler or linker took the name
+CB_TEST("build.x86cc.a_stdcall_name_counts_a_hundred_bytes_of_arguments", [] {
+    if (!x86cc::available()) return;
+    const stdfs::path folder = cb::testing::data_path("../work/near32-test/stdcall");
+    std::error_code ec;
+    stdfs::create_directories(folder);
+    cb::fs::write_text(folder / "t.c", "struct s { char b[104]; };\nint __stdcall f(struct s a) { return a.b[3]; }\nint __stdcall g(struct s a, int b) { return b; }\n");
+    const x86cc::Run run = x86cc::compile(x86cc::Target::i386, {"-bt=nt", "-zq", "-zl", "t.c"}, folder);
+    CB_CHECK_EQ(run.exit_code, 0);
+    const std::string object = run.exit_code == 0 ? cb::fs::read_text(folder / "t.obj") : std::string();
+    stdfs::remove_all(folder, ec);
+    CB_CHECK(object.find("_f@104") != std::string::npos);
+    CB_CHECK(object.find("_g@108") != std::string::npos);
+});

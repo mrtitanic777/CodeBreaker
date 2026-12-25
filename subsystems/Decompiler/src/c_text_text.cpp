@@ -402,6 +402,7 @@ std::vector<std::string> struct_decls(const std::vector<StructNote>& structs, st
             if (!known.contains(base)) base = (stars.empty() && whole_width) ? "xunknown" + std::to_string(f.bytes) : "xunknown1";
             if (stars.empty() && found.contains(base))   // (a structure held whole: its bytes)
                 base = whole_width ? "xunknown" + std::to_string(f.bytes) : "xunknown1";
+            if (stars.empty() && (base == "code" || base == "void")) base = "xunknown1";   // (a function held whole: C has no such field, and JSCRIPT no header with it)
             std::string pointer;
             for (const char c : stars) pointer += (c == '^') ? " __far *" : " *";
             body.push_back(base + pointer + " f_" + text::signed_hex(f.offset) + ";");
