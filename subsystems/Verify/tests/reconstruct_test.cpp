@@ -71,7 +71,6 @@ public:
         b.judge = judge();
         return b;
     }
-    bool hands_over() const override { return true; }
     lanes::Built reopen(const std::string& handed, const std::filesystem::path&) const override {
         lanes::Built b;
         std::istringstream names(handed);
@@ -249,9 +248,8 @@ CB_TEST("verify.reconstruct.what_was_made_in_one_process_is_judged_in_another", 
     (void)here.rec->run("m.fk");
 
     Services asks = maker.rec->services();
-    asks.judge_program = [&](const std::filesystem::path& module, const Made* made, const Services&) {
-        CB_CHECK(made != nullptr);
-        return judge.rec->judge(module, Made::read(made->written()));
+    asks.judge_program = [&](const std::filesystem::path& module, const Made& made, const Services&) {
+        return judge.rec->judge(module, Made::read(made.written()));
     };
     const Reconstructor asking(std::move(asks));
     const Outcome o = asking.run("m.fk");

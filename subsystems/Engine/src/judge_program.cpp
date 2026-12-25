@@ -15,6 +15,7 @@
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "engine/lane_kit.hpp"
+#include "engine/lane_kit_internal.hpp"
 #include "engine/pipeline_world.hpp"
 
 namespace cb::engine {
@@ -58,12 +59,13 @@ rc::Outcome outcome_of(jobs::TokenReader& in) {
 int judge_module(const jobs::Args& args) {
     const stdfs::path folder = fs::from_text(args.at(0));
     jobs::TokenReader in(fs::read_text(folder / "job.txt"));
-    const std::string checkout = in.text(), state = in.text(), module = in.text();
+    config::Config config = kit_detail::read_settings(in);
+    const std::string state = in.text(), module = in.text();
     const bool workers = in.integer() != 0;
     const fs::ScopedEnv same_state("CB_STATE", state);   // (the store the asking program reads, whatever told it where)
     std::string answer;
     try {
-        pipeline::World world(pipeline::Environment{.config = config::Config::load(fs::from_text(checkout)), .corpus = nullptr, .workers = workers});
+        pipeline::World world(pipeline::Environment{.config = std::move(config), .corpus = nullptr, .workers = workers});
         rc::Services services = world.reconstructor().services();
         std::ofstream steps(folder / "steps.txt", std::ios::app);
         rc::Step last_step{};
@@ -79,9 +81,7 @@ int judge_module(const jobs::Args& args) {
             return stdfs::exists(folder / "stop", ec);
         };
         const rc::Reconstructor judge(std::move(services));
-        const stdfs::path made = folder / "made.txt", path = fs::from_text(module);
-        std::error_code ec;
-        answer = answer_of(stdfs::exists(made, ec) ? judge.judge(path, rc::Made::read(fs::read_text(made))) : judge.run(path));
+        answer = answer_of(judge.judge(fs::from_text(module), rc::Made::read(fs::read_text(folder / "made.txt"))));
     } catch (const rc::Stopped&) {
         answer = jobs::TokenWriter().text("stopped").str();
     } catch (const std::exception& e) {   // isolation boundary: the asking program is told
@@ -151,16 +151,17 @@ stdfs::path judge_program() {
     return fs::executable_path().parent_path() / name;
 }
 
-rc::Outcome judge_in_program(const config::Config& config, const stdfs::path& module, const rc::Made* made, const rc::Services& services, bool workers) {
+rc::Outcome judge_in_program(const config::Config& config, const stdfs::path& module, const rc::Made& made, const rc::Services& services, bool workers) {
     const stdfs::path program = judge_program();
     std::error_code ec;
     if (!stdfs::is_regular_file(program, ec))
         throw ToolError("Judge", 0, "", std::format("{} is missing: it is the program that judges, and comes with CodeBreaker", fs::to_text(program)));
     const jobs::Handover hand("judge-module");
     jobs::TokenWriter job;
-    job.text(fs::to_text(config.checkout_root())).text(fs::to_text(stdfs::absolute(config.state()))).text(fs::to_text(stdfs::absolute(module))).integer(workers ? 1 : 0);
+    kit_detail::write_settings(job, config);
+    job.text(fs::to_text(stdfs::absolute(config.state()))).text(fs::to_text(stdfs::absolute(module))).integer(workers ? 1 : 0);
     hand.write("job.txt", job.str());
-    if (made) hand.write("made.txt", made->written());
+    hand.write("made.txt", made.written());
     process::ProcessSpec spec;
     spec.argv = {fs::to_text(program), std::string(jobs::kWorkerFlag), std::string(kKind), fs::to_text(hand.path())};
     spec.out = process::Capture::Discard;

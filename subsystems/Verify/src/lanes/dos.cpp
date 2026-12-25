@@ -6,8 +6,27 @@
 
 #include "core/crypto.hpp"
 #include "core/fs.hpp"
+#include "jobs/workers.hpp"
 
 namespace cb::verify::lanes {
+
+namespace {
+
+// The build of a program that is the original (`same`) or is not (`why`).
+Built opened(bool same, std::string why, std::vector<std::string> items) {
+    jobs::TokenWriter handed;
+    handed.integer(same ? 1 : 0).text(why).integer(static_cast<std::int64_t>(items.size()));
+    for (const std::string& name : items)
+        handed.text(name);
+    Built out;
+    out.items = std::move(items);
+    out.handed = handed.str();
+    out.judge = [same, why = std::move(why)](const std::string&) { return DosLane::judge_function(same, why); };
+    return out;
+}
+
+}  // namespace
+
 const std::string& DosLane::name() const {
     static const std::string kName = "dos";
     return kName;
@@ -65,9 +84,17 @@ Built DosLane::build(const Prepared& prepared, const std::filesystem::path&, con
             out.missing[n] = why;
         return out;
     }
-    out.items = prepared.order;
-    out.judge = [same = r.same, why = why_differs(r)](const std::string&) { return judge_function(same, why); };
-    return out;
+    return opened(r.same, why_differs(r), prepared.order);
+}
+
+Built DosLane::reopen(const std::string& handed, const std::filesystem::path&) const {
+    jobs::TokenReader in(handed);
+    const bool same = in.integer() != 0;
+    std::string why = in.text();
+    std::vector<std::string> items;
+    for (std::int64_t n = in.integer(); n > 0; --n)
+        items.push_back(in.text());
+    return opened(same, std::move(why), std::move(items));
 }
 
 std::string DosLane::why_not_built(const Written& written) {

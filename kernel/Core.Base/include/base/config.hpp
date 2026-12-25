@@ -89,6 +89,9 @@ public:
     std::map<std::string, std::string> found_on_host() const;
     // Look on this computer for what the settings do not say (current() turns this on).
     void look_on_host();
+    // Take what another process of this program found (its found_on_host()) as what is on this computer, without looking: the two then have
+    // the same settings. A judge or a worker is given it by the program that starts it.
+    void take_found(const std::map<std::string, std::string>& found);
     // Where a setting's value comes from: CB_<KEY>, settings.json, the work folder, config/attached_tools.json (a tool attached on this
     // computer: base/tool_catalog.hpp), what was found on this computer, the default, or nowhere.
     enum class Source { Environment, SettingsFile, WorkFolder, Attached, Host, Default, None };

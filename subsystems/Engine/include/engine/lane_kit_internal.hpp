@@ -20,6 +20,7 @@
 #include "engine/argument_sizes.hpp"
 #include "engine/lane_kit.hpp"
 #include "formats/pe.hpp"
+#include "jobs/workers.hpp"
 #include "emulate/windows16.hpp"
 #include "knowledge/package.hpp"
 #include "toolchain/asm/assembly.hpp"
@@ -31,6 +32,10 @@ namespace cb::engine::kit_detail {
 
 // The corpus over the configuration's products, the lane of a file from formats/detect.
 std::shared_ptr<base::Corpus> corpus_of(const config::Config& config);
+
+// The settings a process this one starts is to work with, for its hand-over: the checkout, and the tools found on this computer.
+void write_settings(jobs::TokenWriter& out, const config::Config& config);
+config::Config read_settings(jobs::TokenReader& in);
 
 // The shared cache as the function builder's build cache.
 class KitBuildCache final : public build::functions::BuildCache {

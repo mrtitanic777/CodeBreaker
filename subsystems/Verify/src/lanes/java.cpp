@@ -13,6 +13,7 @@
 #include "core/ascii.hpp"
 #include "java/corpus.hpp"
 #include "java/parse.hpp"
+#include "jobs/workers.hpp"
 #include "translate/java/textutil.hpp"
 #include "verify/lane_common.hpp"
 
@@ -196,9 +197,69 @@ std::unique_ptr<Prepared> JavaLane::prepare(const stdfs::path& module_path, cons
     return m;
 }
 
+std::shared_ptr<JavaLane::Context> JavaLane::context_of(const stdfs::path& include_dir, const stdfs::path& work) const {
+    auto context = std::make_shared<Context>();
+    context->tools = tools_();
+    context->standard = options_.standard;
+    context->include_dir = include_dir;
+    context->work = work;
+    java::probe::Toolchain& tc = context->toolchain;
+    tc.cxx = context->tools.cxx;
+    tc.javac = context->tools.javac;
+    tc.java = context->tools.java;
+    tc.cxx_std = options_.standard;
+    tc.libraries = context->tools.libraries;
+    tc.shim_sources = context->tools.shim_sources;
+    return context;
+}
+
+namespace {
+
+// The build of the classes `items`, judged in `context`, with what `reopen` needs of both.
+Built opened(std::shared_ptr<const JavaLane::Context> context, std::vector<std::string> order, std::map<std::string, JavaLane::Item> items) {
+    jobs::TokenWriter handed;
+    handed.text(fs::to_text(context->include_dir)).text(fs::to_text(context->work))
+        .text(context->toolchain.prefix ? fs::to_text(*context->toolchain.prefix) : std::string())
+        .text(context->tree ? fs::to_text(context->tree->dir()) : std::string())
+        .integer(static_cast<std::int64_t>(context->compiled.size()));
+    for (const auto& [name, harness] : context->compiled) handed.text(name).text(fs::to_text(harness.classes_dir)).text(harness.main_class).text(harness.why);
+    handed.integer(static_cast<std::int64_t>(order.size()));
+    for (const std::string& name : order) handed.text(name).text(fs::to_text(items.at(name).unit)).text(fs::to_text(items.at(name).source));
+    Built built;
+    built.items = std::move(order);
+    built.handed = handed.str();
+    built.judge = [context = std::move(context), items = std::move(items)](const std::string& name) { return JavaLane::judge_class(*context, items.at(name)); };
+    return built;
+}
+
+}  // namespace
+
+Built JavaLane::reopen(const std::string& handed, const stdfs::path&) const {
+    jobs::TokenReader in(handed);
+    const stdfs::path include_dir = fs::from_text(in.text());
+    const auto context = context_of(include_dir, fs::from_text(in.text()));
+    if (const std::string prefix = in.text(); !prefix.empty()) context->toolchain.prefix = fs::from_text(prefix);
+    if (const std::string staged = in.text(); !staged.empty()) context->tree = std::make_shared<java::probe::SourceTree>(fs::from_text(staged));
+    for (std::int64_t n = in.integer(); n > 0; --n) {
+        java::probe::CompiledHarness& harness = context->compiled[in.text()];
+        harness.classes_dir = fs::from_text(in.text());
+        harness.main_class = in.text();
+        harness.why = in.text();
+    }
+    std::vector<std::string> order;
+    std::map<std::string, Item> items;
+    for (std::int64_t n = in.integer(); n > 0; --n) {
+        order.push_back(in.text());
+        Item& item = items[order.back()];
+        item.name = order.back();
+        item.unit = fs::from_text(in.text());
+        item.source = fs::from_text(in.text());
+    }
+    return opened(context, std::move(order), std::move(items));
+}
+
 Built JavaLane::build(const Prepared& prepared, const stdfs::path&, const stdfs::path& work) const {
     const auto& m = static_cast<const PreparedJava&>(prepared);
-    const Tools tools = tools_();
     const stdfs::path units = work / "units";
     fs::make_dirs(units);
     std::map<std::string, Item> items;
@@ -211,20 +272,10 @@ Built JavaLane::build(const Prepared& prepared, const stdfs::path&, const stdfs:
         const auto source = m.sources.find(c);
         items[c] = Item{c, unit, source == m.sources.end() ? stdfs::path() : source->second};
     }
-    auto context = std::make_shared<Context>();
-    context->tools = tools;
-    context->standard = options_.standard;
-    context->include_dir = m.out;
-    context->work = work;
+    const auto context = context_of(m.out, work);
     java::probe::Toolchain& tc = context->toolchain;
-    tc.cxx = tools.cxx;
-    tc.javac = tools.javac;
-    tc.java = tools.java;
-    tc.cxx_std = options_.standard;
-    tc.libraries = tools.libraries;
-    tc.shim_sources = tools.shim_sources;
-    tc.prefix = precompile(tools.cxx, m.out, work, options_.standard);
-    if (!tools.javac.empty()) {
+    tc.prefix = precompile(tc.cxx, m.out, work, options_.standard);
+    if (!tc.javac.empty()) {
         const stdfs::path staged = work / "javasrc";
         java::probe::stage_sources(m.src, staged);
         context->tree = std::make_shared<java::probe::SourceTree>(staged);
@@ -232,10 +283,7 @@ Built JavaLane::build(const Prepared& prepared, const stdfs::path&, const stdfs:
         // every class's Java harness, compiled in batches here rather than one javac per class there
         context->compiled = java::probe::compile_java(*context->tree, java::probe::plan(*context->tree, m.out, m.order), work, tc);
     }
-    Built built;
-    built.items = m.order;
-    built.judge = [context, items = std::move(items)](const std::string& name) { return judge_class(*context, items.at(name)); };
-    return built;
+    return opened(context, m.order, std::move(items));
 }
 
 store::Judgement JavaLane::judge_class(const Context& context, const Item& item) {

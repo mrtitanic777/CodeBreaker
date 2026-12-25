@@ -70,6 +70,10 @@ public:
     // One translation unit per class: its .cpp, or for a header-only class a unit that includes it.
     Built build(const Prepared& prepared, const std::filesystem::path& module_path, const std::filesystem::path& work) const override;
 
+    // `handed`: the folders, the precompiled header, the Java harnesses and each class's unit. The tools are this program's own
+    // (the profile says they are the same ones).
+    Built reopen(const std::string& handed, const std::filesystem::path& module_path) const override;
+
     // What prepare() carries to build().
     struct PreparedJava final : Prepared {
         std::filesystem::path out;                           // the emitted C++
@@ -130,6 +134,9 @@ public:
     static store::Judgement judge_class(const Context& context, const Item& item);
 
 private:
+    // The context of a build whose C++ is in `include_dir` and which was made in `work`: the tools and how they are asked.
+    std::shared_ptr<Context> context_of(const std::filesystem::path& include_dir, const std::filesystem::path& work) const;
+
     ToolsFn tools_;
     Convert convert_;
     Options options_;

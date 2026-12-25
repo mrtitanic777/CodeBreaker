@@ -110,6 +110,20 @@ CB_TEST("verify.lanes.dos.different_program_says_how", [] {
     CB_CHECK_EQ(q.judge("b").detail, "the built program differs from the original");
 });
 
+CB_TEST("verify.lanes.dos.a_build_handed_over_is_judged_the_same", [] {
+    fs::ScopedTempDir tmp("cb-dos");
+    for (const bool same : {true, false}) {
+        const DosLane lane(fake_writer("x", true, same, {"the relocation tables differ at entry 4"}), tools_at(tmp.path()));
+        const Built made = lane.build(*lane.prepare("prog.exe", tmp.path()), "prog.exe", tmp.path());
+        const Built opened = lane.reopen(made.handed, "prog.exe");
+        CB_CHECK(opened.items == made.items);
+        const Judgement a = made.judge("a"), b = opened.judge("a");
+        CB_CHECK(b.verdict == (same ? Verdict::Equivalent : Verdict::Divergent));
+        CB_CHECK_EQ(b.reason, a.reason);
+        CB_CHECK_EQ(b.detail, a.detail);
+    }
+});
+
 CB_TEST("verify.lanes.dos.program_that_did_not_build", [] {
     fs::ScopedTempDir tmp("cb-dos");
     DosLane lane(fake_writer("x", false, false, {"wasm: error", "wlink: unresolved external _main"}), tools_at(tmp.path()));

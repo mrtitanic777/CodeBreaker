@@ -65,7 +65,7 @@ struct Built {
     std::vector<std::string> items;                         // the names that can be judged, in build order
     std::function<store::Judgement(const std::string& name)> judge; // thread-safe; valid while the Kind and this Built live
     std::map<std::string, std::string> missing;             // name -> why it is not in the build (sorted: reports)
-    std::string handed;                                     // all `reopen` needs besides the files of the build; empty: the kind cannot
+    std::string handed;                                     // all `reopen` needs besides the files of the build
 };
 
 class Kind {
@@ -79,8 +79,6 @@ public:
                                               const std::filesystem::path& work) const = 0;
     virtual Built build(const Prepared& prepared, const std::filesystem::path& module_path,
                         const std::filesystem::path& work) const = 0;
-    // Whether its builds can be judged in another process: `build` says `handed`, and `reopen` takes it.
-    virtual bool hands_over() const { return false; }
     // The build another process made, while its files are there: the same items and the same judge (`missing` is not carried).
     virtual Built reopen(const std::string&, const std::filesystem::path&) const { throw UsageError("a build of the kind '" + name() + "' is not handed over"); }
 };

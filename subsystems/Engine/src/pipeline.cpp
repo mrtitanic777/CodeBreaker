@@ -46,7 +46,7 @@ const verify::reconstruct::Reconstructor& World::reconstructor() {
     if (!reconstructor_) {
         verify::reconstruct::Services services = kit_.reconstruct_services(kinds(), store());
         if (!store::in_judge_seat())
-            services.judge_program = [this](const stdfs::path& module, const verify::reconstruct::Made* made, const verify::reconstruct::Services& asked) {
+            services.judge_program = [this](const stdfs::path& module, const verify::reconstruct::Made& made, const verify::reconstruct::Services& asked) {
                 return judge_in_program(config_, module, made, asked, workers_);
             };
         if (verbose) services.log = [](std::string_view line) { cb::out("{}\n", line); };

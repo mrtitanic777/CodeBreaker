@@ -2,9 +2,8 @@
 //
 // Unicorn keeps state per process and cb::emulate serialises every call into it, so judging on threads never uses more than about one core. The
 // reconstruction path therefore offers `Services::judge_batch`: here the names to judge are shared out over worker processes of the host program
-// (jobs/workers.hpp), each of which makes its own kit, opens the build that is handed over and judges its share. A kind that cannot hand its
-// build over yet (Built::handed) has it prepared and built again by each worker, in a folder of its own. What travels in files is a line of
-// tokens each way.
+// (jobs/workers.hpp), each of which makes its own kit, opens the build that is handed over (Built::handed) and judges its share.
+// What travels in files is a line of tokens each way.
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -32,7 +31,8 @@ constexpr std::size_t kNamesPerShare = 4;
 
 int kit_judge_share(const jobs::Args& args) {
     jobs::TokenReader in(fs::read_text(fs::from_text(args.at(0))));
-    const std::string checkout = in.text(), lane_name = in.text();
+    config::Config config = read_settings(in);
+    const std::string lane_name = in.text();
     const stdfs::path module = fs::from_text(in.text());
     std::vector<std::string> names;
     for (std::int64_t n = in.integer(); n > 0; --n) names.push_back(in.text());
@@ -40,7 +40,7 @@ int kit_judge_share(const jobs::Args& args) {
     const auto t0 = std::chrono::steady_clock::now();
     const bool trace = env::flag("CB_LANE_KIT_TRACE");
     const auto since = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); };
-    LaneKit kit(config::Config::load(fs::from_text(checkout)));
+    LaneKit kit(std::move(config));
     const std::shared_ptr<const verify::lanes::Kind> lane = kit.lane_named(lane_name);
     if (!lane) throw UsageError("worker: no lane '" + lane_name + "' is set up here");
     const verify::lanes::Built built = lane->reopen(handed, module);   // (the asking program's build: one made again here could lack functions it has)
@@ -82,9 +82,10 @@ int kit_judge_share(const jobs::Args& args) {
 // One build's answer, as lines of tokens: the report, the image, the folder, and what the builds found.
 int kit_build_share(const jobs::Args& args) {
     jobs::TokenReader in(fs::read_text(fs::from_text(args.at(0))));
-    const std::string checkout = in.text(), module = in.text(), outdir = in.text();
+    config::Config config = read_settings(in);
+    const std::string module = in.text(), outdir = in.text();
     const bool call = in.integer() != 0;
-    LaneKit kit(config::Config::load(fs::from_text(checkout)));
+    LaneKit kit(std::move(config));
     const build::module::ModuleBuilder builder(kit.module_services());
     build::module::BuildOptions options;
     if (!outdir.empty()) options.outdir = fs::from_text(outdir);
@@ -108,6 +109,23 @@ int kit_build_share(const jobs::Args& args) {
 }
 
 }  // namespace
+
+void kit_detail::write_settings(jobs::TokenWriter& out, const config::Config& config) {
+    const std::map<std::string, std::string> found = config.found_on_host();
+    out.text(fs::to_text(config.checkout_root())).integer(static_cast<std::int64_t>(found.size()));
+    for (const auto& [key, value] : found) out.text(key).text(value);
+}
+
+config::Config kit_detail::read_settings(jobs::TokenReader& in) {
+    config::Config config = config::Config::load(fs::from_text(in.text()));
+    std::map<std::string, std::string> found;
+    for (std::int64_t n = in.integer(); n > 0; --n) {
+        std::string key = in.text();
+        found.insert_or_assign(std::move(key), in.text());
+    }
+    config.take_found(found);
+    return config;
+}
 
 namespace {
 std::atomic<bool> g_hosting{false};
@@ -144,7 +162,8 @@ std::optional<std::map<std::string, store::Judgement>> LaneKit::judge_apart(cons
     // One hand-over for the batch: the names, and the folder the workers claim them in (see kit_judge_share).
     jobs::Handover hand("judge");
     jobs::TokenWriter in;
-    in.text(fs::to_text(impl_->config.checkout_root())).text(std::string(batch.kind.name())).text(fs::to_text(batch.module))
+    write_settings(in, impl_->config);
+    in.text(std::string(batch.kind.name())).text(fs::to_text(batch.module))
         .integer(static_cast<std::int64_t>(batch.names.size()));
     for (const std::string& n : batch.names) in.text(n);
     in.text(batch.built.handed);
@@ -203,7 +222,8 @@ std::optional<build::module::Built> LaneKit::build_apart(const std::string& modu
     if (!found) return std::nullopt;
     jobs::Handover hand("build");
     jobs::TokenWriter in;
-    in.text(fs::to_text(impl_->config.checkout_root())).text(module).text(outdir ? fs::to_text(*outdir) : std::string()).integer(call ? 1 : 0);
+    write_settings(in, impl_->config);
+    in.text(module).text(outdir ? fs::to_text(*outdir) : std::string()).integer(call ? 1 : 0);
     hand.write("in.txt", in.str());
     const jobs::WorkerResult r = impl_->launcher->run("lane-build", {fs::to_text(hand.file("in.txt")), fs::to_text(hand.file("out.txt"))});
     std::string answer;

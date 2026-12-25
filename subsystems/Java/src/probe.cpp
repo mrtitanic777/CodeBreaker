@@ -160,9 +160,10 @@ struct ToolRun {
 
 enum class Streams { Stdout, Merged, StderrOnly };
 
-ToolRun run_tool(std::vector<std::string> argv, std::chrono::seconds timeout, Streams streams) {
+ToolRun run_tool(std::vector<std::string> argv, std::chrono::seconds timeout, Streams streams, const std::optional<stdfs::path>& cwd = std::nullopt) {
     process::ProcessSpec spec;
     spec.argv = std::move(argv);
+    spec.cwd = cwd;
     spec.timeout = std::chrono::duration_cast<std::chrono::milliseconds>(timeout);
     switch (streams) {
         case Streams::Stdout: spec.err = process::Capture::Discard; break;
@@ -175,12 +176,21 @@ ToolRun run_tool(std::vector<std::string> argv, std::chrono::seconds timeout, St
 
 std::string path_arg(const stdfs::path& p) { return fs::to_text(p); }
 
+// Where the program being judged runs: a folder of its own (a game makes its folders where it is started).
+stdfs::path run_folder(const stdfs::path& work, const std::string& class_name) {
+    const stdfs::path folder = stdfs::absolute(work / "probe" / class_name / "run");
+    fs::make_dirs(folder);
+    return folder;
+}
+// A program by its full path, wherever it is started from; a bare name is looked up as it is.
+std::string program_arg(const stdfs::path& p) { return path_arg(p.has_parent_path() ? stdfs::absolute(p) : p); }
+
 // The classpath of a run: these folders, the stand-ins (ahead of the library they stand in for), the libraries.
 std::string classpath(const stdfs::path& work, const Toolchain& tools, const std::vector<stdfs::path>& dirs) {
     std::string out;
     auto add = [&](const stdfs::path& p) {
         if (!out.empty()) out += kClasspathSeparator;
-        out += path_arg(p);
+        out += path_arg(stdfs::absolute(p));   // (the runs are started in folders of their own)
     };
     for (const stdfs::path& d : dirs) add(d);
     const stdfs::path shim = work / "probe" / "_shims";
@@ -1024,8 +1034,8 @@ std::optional<std::map<std::string, std::string>> java_again(const SourceTree& t
                                        path_arg(tree.dir()), "-d", path_arg(kdir), path_arg(path)},
                                       tools.run_timeout * 3, Streams::Stdout);
     if (!compiled.ok()) return std::nullopt;
-    const ToolRun ran = run_tool({path_arg(tools.java), "-cp", classpath(work, tools, {kdir, jdir}), (cls.package ? *cls.package + "." : "") + name},
-                                 tools.run_timeout, Streams::Stdout);
+    const ToolRun ran = run_tool({program_arg(tools.java), "-cp", classpath(work, tools, {kdir, jdir}), (cls.package ? *cls.package + "." : "") + name},
+                                 tools.run_timeout, Streams::Stdout, run_folder(work, cls.name));
     if (ran.timed_out) return std::nullopt;
     return parse_results(ran.out);
 }
@@ -1081,8 +1091,8 @@ RunResult run(const SourceTree& tree, const stdfs::path& cpp_dir, const ir::JCla
     // the time, an identity hash) is left out whole.
     std::vector<std::map<std::string, std::string>> runs;
     for (int twice = 0; twice < 2; ++twice) {
-        const ToolRun r = run_tool({path_arg(tools.java), "-cp", classpath(work, tools, {harness.classes_dir}), harness.main_class}, tools.run_timeout,
-                                   Streams::Stdout);
+        const ToolRun r = run_tool({program_arg(tools.java), "-cp", classpath(work, tools, {harness.classes_dir}), harness.main_class}, tools.run_timeout,
+                                   Streams::Stdout, run_folder(work, cls.name));
         if (r.timed_out) {
             res.why = "the Java side did not finish";
             return res;
@@ -1176,7 +1186,7 @@ RunResult run(const SourceTree& tree, const stdfs::path& cpp_dir, const ir::JCla
         res.why = "did not link: " + built.why;
         return res;
     }
-    const ToolRun ran = run_tool({path_arg(exe)}, tools.run_timeout, Streams::Stdout);
+    const ToolRun ran = run_tool({program_arg(exe)}, tools.run_timeout, Streams::Stdout, run_folder(work, cls.name));
     if (ran.timed_out) {
         res.why = "the C++ side did not finish";
         return res;

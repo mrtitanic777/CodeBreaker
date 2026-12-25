@@ -132,13 +132,13 @@ CB_TEST("engine.lane_kit.a_driver_handed_over_is_judged_as_where_it_was_made", [
     kit_check_handed_over("le", testing::data_path("formats/testdata/bios.vxd"), 6, 1);
 });
 
-CB_TEST("engine.lane_kit.a_kind_that_hands_no_build_over_says_so", [] {
-    const std::optional<config::Config> config = kit_main_config();
-    if (!config) throw cb::testing::Skipped("needs the checkout's configuration");
-    LaneKit kit(config::Config::load(config->checkout_root()));
-    const auto gb = kit.lane_named("gb");
-    CB_CHECK(gb != nullptr);
-    CB_CHECK_THROWS_AS(UsageError, gb->reopen("", "x.gb"));
+CB_TEST("engine.lane_kit.a_console_program_handed_over_is_judged_as_where_it_was_made", [] {
+    fs::ScopedTempDir dir("cb-lane-kit-gb");
+    Bytes rom(0x8000, 0);
+    rom[0x100] = 0xC3, rom[0x101] = 0x50, rom[0x102] = 0x01;   // jp 0150h
+    rom[0x150] = 0x3C, rom[0x151] = 0xC9;                      // inc a; ret
+    fs::write_file(dir.path() / "x.gb", rom);
+    kit_check_handed_over("gb", dir.path() / "x.gb", 1, 1);
 });
 
 CB_TEST("engine.lane_kit.an_import_by_name_has_the_size_its_module_says", [] {

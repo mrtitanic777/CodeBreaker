@@ -112,7 +112,7 @@ public:
 struct Outcome;
 
 // A module decompiled and built, ready to be judged: all the judge needs besides the files of the module and of the build. It can be
-// written down for another process (a kind that hands over) and opened there.
+// written down for another process and opened there.
 struct Made {
     std::string kind;
     std::string profile;                                          // the digest of the settings in force where it was made
@@ -159,9 +159,8 @@ struct Services {
     // How far a run is (unset: told nowhere): each step as it begins (done 0), and while judging each function as it is judged (`total` the
     // functions judged now). Called from the judging threads too, never two at once; it must not throw.
     std::function<void(Step step, std::size_t done, std::size_t total)> progress = {};
-    // Judges what was made in Judge.exe, the program that may record a match (engine/judge_program.hpp); null for a kind that does not
-    // hand over, whose whole run is done there. Unset: here.
-    std::function<Outcome(const std::filesystem::path& module, const Made* made, const Services& services)> judge_program = {};
+    // Judges what was made in Judge.exe, the program that may record a match (engine/judge_program.hpp). Unset: here.
+    std::function<Outcome(const std::filesystem::path& module, const Made& made, const Services& services)> judge_program = {};
     // Asked before each function is judged (unset: never): true stops the run, which then leaves by `Stopped` and records nothing.
     std::function<bool()> stop = {};
 };

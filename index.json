@@ -604,8 +604,8 @@
       "exports": [],
       "linked": true,
       "files": 48,
-      "lines": 6274,
-      "publicHeaderLines": 1341,
+      "lines": 6295,
+      "publicHeaderLines": 1344,
       "largestFile": "tests/cache_test.cpp",
       "largestFileLines": 669
     },
@@ -1437,8 +1437,8 @@
       "exports": [],
       "linked": true,
       "files": 196,
-      "lines": 30599,
-      "publicHeaderLines": 3351,
+      "lines": 30623,
+      "publicHeaderLines": 3354,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
     },
@@ -1496,7 +1496,7 @@
       "exports": [],
       "linked": true,
       "files": 771,
-      "lines": 101013,
+      "lines": 101023,
       "publicHeaderLines": 17194,
       "largestFile": "src/decompiler/lower_l2.cpp",
       "largestFileLines": 1568
@@ -1932,8 +1932,8 @@
       "exports": [],
       "linked": true,
       "files": 133,
-      "lines": 37156,
-      "publicHeaderLines": 5274,
+      "lines": 37301,
+      "publicHeaderLines": 5283,
       "largestFile": "tests/translate/java_ports_test.cpp",
       "largestFileLines": 1578
     },
@@ -2310,7 +2310,7 @@
   ],
   "totals": {
     "components": 62,
-    "lines": 1614983,
+    "lines": 1615183,
     "exports": 106
   }
 }

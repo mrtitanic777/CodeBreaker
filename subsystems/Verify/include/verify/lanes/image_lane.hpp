@@ -86,6 +86,9 @@ public:
     Built build(const Prepared& prepared, const std::filesystem::path& module_path,
                 const std::filesystem::path& work) const override;
 
+    // `handed`: whether the program is the original, the two programs' files, and where each function begins.
+    Built reopen(const std::string& handed, const std::filesystem::path& module_path) const override;
+
     // The two programs a function is run in: the lane's `subjects` of the module and the written program, else the
     // module's own path and the built file.
     std::pair<std::filesystem::path, std::filesystem::path> subjects_of(const std::filesystem::path& module_path,
@@ -100,6 +103,10 @@ public:
     const ImageLaneSpec& spec() const { return spec_; }
 
 private:
+    // The build of functions that begin at `by_name`, judged by running `original` and `rebuilt`.
+    Built opened(bool same, std::filesystem::path original, std::filesystem::path rebuilt, std::vector<std::string> items,
+                 std::unordered_map<std::string, std::uint32_t> by_name) const;
+
     ImageLaneSpec spec_;
 };
 

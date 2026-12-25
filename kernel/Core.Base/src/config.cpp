@@ -183,6 +183,12 @@ void Config::look_on_host() {
     host_->root = root_;
 }
 
+void Config::take_found(const std::map<std::string, std::string>& found) {
+    host_ = std::make_shared<Host>();
+    host_->root = root_;
+    std::call_once(host_->once, [&] { host_->found.insert(found.begin(), found.end()); });
+}
+
 std::map<std::string, std::string> Config::found_on_host() const {
     std::map<std::string, std::string> out;
     if (!host_) return out;

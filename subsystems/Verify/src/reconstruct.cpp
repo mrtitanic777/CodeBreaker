@@ -519,11 +519,9 @@ void Reconstructor::tell(Step step, std::size_t done, std::size_t total) const {
 }
 
 Outcome Reconstructor::run(const std::filesystem::path& module_path) const {
-    if (services_.judge_program && !kind_of(module_path).hands_over())
-        return services_.judge_program(module_path, nullptr, services_);
     Made made = make(module_path);
     if (services_.judge_program && made.was_built)   // (nothing built: nothing to judge, and no match to record)
-        return services_.judge_program(module_path, &made, services_);
+        return services_.judge_program(module_path, made, services_);
     return judge(module_path, std::move(made));
 }
 

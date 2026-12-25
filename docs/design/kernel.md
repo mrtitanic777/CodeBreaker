@@ -29,7 +29,7 @@ separate program that decides what counts as proven.
 | The decompiler in Core.dll (`Dc`) | done; its text is `decompiler.exe`'s, byte for byte, on the modules measured below |
 | CodeBreaker's commands using `Dc` | done for up to 64 functions of an x86 program at a time; a larger module, another processor, or a second try at an oversized function still starts `decompiler.exe` |
 | Judge.exe | done: it judges in its own process, and the store takes a match from no other; on `lz32.dll` every verdict, reason and source is as before |
-| A small Judge.exe (only the emulator, the comparison and the formats) | begun: Windows programs (16-, 32- and 64-bit), Windows 95 drivers and Xbox 360 programs come to it decompiled and built, and it opens, judges and records them; it still links the whole engine (25 MB) for the kinds that do not hand over yet: DOS, the consoles, Java |
+| A small Judge.exe (only the emulator, the comparison and the formats) | begun: every kind of program comes to it decompiled and built, and it opens, judges and records it. It still links the whole engine (25 MB): each kind's judge and its maker are one class |
 | CodeBreaker.dll, the only door into the kernel | done for the shells and the SDK, which RuleCheck holds to it. The engine's own decompile calls still open Core.dll directly |
 | `Worker.exe`: a worker process with its own copy of the kernel, for a module's functions | done |
 | The cache (`Cc`), names and types (`Cm`), and the C compilers, linker and assembler (`Bd`) in Core.dll | done |
@@ -193,7 +193,8 @@ same. Other processors wait for the same check.
 A command or the SDK asks for a module to be judged. `Reconstructor::make` decompiles it and builds what has no verdict; what was made
 (`Made`: the source, where each function is in the build) is written down for `Judge.exe`
 ([judge_program.hpp](../../subsystems/Engine/include/engine/judge_program.hpp)), and `Reconstructor::judge` there opens the build, runs the original and the
-rebuild, and records the verdicts. The asking program is told each step, can stop it, and reads the results from the store.
+rebuild, and records the verdicts. For a console or DOS program whose source builds back byte for byte, that it does is what the maker found
+and said; the judge does not compare the files again. The asking program is told each step, can stop it, and reads the results from the store.
 
 The store keeps the rule, not the callers: `FunctionStore::record_many` refuses "equivalent" and "consistent" from a process that is
 not in the judge's seat ([judge_seat.hpp](../../kernel/Core.Store/include/store/judge_seat.hpp)). `Judge.exe` takes the seat, and so

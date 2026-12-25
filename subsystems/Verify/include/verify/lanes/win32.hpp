@@ -181,7 +181,6 @@ public:
     // those the link did not place, are `missing`; a flat thunk's stubs are left to the original.
     Built build(const Prepared& prepared, const std::filesystem::path& module_path, const std::filesystem::path& work) const override;
 
-    bool hands_over() const override { return true; }
     Built reopen(const std::string& handed, const std::filesystem::path& module_path) const override;
 
     struct PreparedModule final : Prepared {
