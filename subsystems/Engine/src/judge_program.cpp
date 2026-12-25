@@ -78,7 +78,10 @@ int judge_module(const jobs::Args& args) {
             std::error_code ec;
             return stdfs::exists(folder / "stop", ec);
         };
-        answer = answer_of(rc::Reconstructor(std::move(services)).run(fs::from_text(module)));
+        const rc::Reconstructor judge(std::move(services));
+        const stdfs::path made = folder / "made.txt", path = fs::from_text(module);
+        std::error_code ec;
+        answer = answer_of(stdfs::exists(made, ec) ? judge.judge(path, rc::Made::read(fs::read_text(made))) : judge.run(path));
     } catch (const rc::Stopped&) {
         answer = jobs::TokenWriter().text("stopped").str();
     } catch (const std::exception& e) {   // isolation boundary: the asking program is told
@@ -148,7 +151,7 @@ stdfs::path judge_program() {
     return fs::executable_path().parent_path() / name;
 }
 
-rc::Outcome judge_in_program(const config::Config& config, const stdfs::path& module, const rc::Services& services, bool workers) {
+rc::Outcome judge_in_program(const config::Config& config, const stdfs::path& module, const rc::Made* made, const rc::Services& services, bool workers) {
     const stdfs::path program = judge_program();
     std::error_code ec;
     if (!stdfs::is_regular_file(program, ec))
@@ -157,6 +160,7 @@ rc::Outcome judge_in_program(const config::Config& config, const stdfs::path& mo
     jobs::TokenWriter job;
     job.text(fs::to_text(config.checkout_root())).text(fs::to_text(stdfs::absolute(config.state()))).text(fs::to_text(stdfs::absolute(module))).integer(workers ? 1 : 0);
     hand.write("job.txt", job.str());
+    if (made) hand.write("made.txt", made->written());
     process::ProcessSpec spec;
     spec.argv = {fs::to_text(program), std::string(jobs::kWorkerFlag), std::string(kKind), fs::to_text(hand.path())};
     spec.out = process::Capture::Discard;

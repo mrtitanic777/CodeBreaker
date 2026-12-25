@@ -83,13 +83,13 @@ CB_TEST("engine.lane_kit.the_worker_kinds_are_registered_and_no_launcher_means_t
     const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
     LaneKit kit(config::Config::load(config->checkout_root()));
     const std::vector<std::string> names{"a", "b", "c", "d", "e", "f", "g", "h"};
-    const stdfs::path module = "m.dll", work = "w";
+    const stdfs::path module = "m.dll";
     if (!kit.win32_lane()) throw cb::testing::Skipped("needs the tools of the win32 lane");
     const verify::lanes::Built built;
     // no launcher: the threads of the caller judge, which is what nullopt says; a program with workers disabled is the same
-    CB_CHECK(!kit.judge_apart({*kit.win32_lane(), built, names, module, work}));
+    CB_CHECK(!kit.judge_apart({*kit.win32_lane(), built, names, module}));
     kit.set_worker_launcher(jobs::WorkerLauncher(stdfs::path()));
-    CB_CHECK(!kit.judge_apart({*kit.win32_lane(), built, names, module, work}));
+    CB_CHECK(!kit.judge_apart({*kit.win32_lane(), built, names, module}));
     CB_CHECK(!kit.build_apart("lz32.dll", std::nullopt, true));
     // a lane is found by the name results are filed under
     CB_CHECK(kit.lane_named("nonesuch") == nullptr);
