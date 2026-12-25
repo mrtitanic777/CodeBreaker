@@ -307,7 +307,8 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
             const auto in = pieces->holder(target);
             if (!in || !pieces->instruction(target)) continue;
             // (a table in a data section is in no function, though the last of the code is the one before it: URLMON's exception tables)
-            const auto from = in_code(site) ? pieces->holder(site) : std::nullopt;
+            // (nor is one in front of the first function: KERNEL32's, which KRNL386 calls it through)
+            const auto from = in_code(site) && !at.empty() && site >= at.begin()->first ? pieces->holder(site) : std::nullopt;
             if (from) {
                 // (an instruction's own: the piece it is in brings the other. A table of a function's cases stays beside its instructions, and is
                 // no more needed where the function is C)
@@ -432,6 +433,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
     }
     functions::Compiled compiled = builder.compile_all(cc, cflags, header, texts, placed, folder);
     std::vector<std::string> asm_lines;
+    bool has_front = false;   // (front.obj: a table at the module's very beginning)
     std::map<std::string, std::string> asm_symbols;   // {function: the symbol it is linked under} of those written as instructions
     if (pieces && data_object) {
         for (const auto& [name, why] : compiled.dropped) by_code.try_emplace(va.at(name), "the compiler rejects its C: " + why);
@@ -513,6 +515,46 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
                 b.assembled[name->second] = why != by_code.end() ? why->second : "another of them goes on into it";
             }
         }
+        // The front of a module that always lies at one address, when it is a table and no function: another module reads it there by number
+        // (KRNL386 calls KERNEL32 through the words at BFF71000h). It is linked first, so it stays the front.
+        const auto sections = pe.sections();
+        if (pe.base_relocs().empty() && !sections.empty() && sections.front().is_code() && !address_words.empty()) {
+            const std::uint64_t from = image_base + sections.front().virtual_address;
+            const auto first = at.lower_bound(from);
+            const auto word = std::ranges::lower_bound(address_words, from - image_base);
+            if (first != at.end() && first->first > from && word != address_words.end() && image_base + *word + 4 <= first->first) {
+                const ByteView bytes = pe.section_data(sections.front());
+                std::set<std::string> names;
+                std::string body, why;
+                for (std::uint64_t place = from; place < first->first;) {
+                    const std::size_t k = static_cast<std::size_t>(place - from);
+                    if (!std::ranges::binary_search(address_words, place - image_base)) {
+                        body += std::format("    db 0x{:02x}\n", bytes[k]);
+                        ++place;
+                        continue;
+                    }
+                    const std::uint64_t target = bytes[k] | (bytes[k + 1] << 8) | (bytes[k + 2] << 16) | (static_cast<std::uint64_t>(bytes[k + 3]) << 24);
+                    const auto under = made.symbols.find(target);
+                    const auto name = failed.empty() && under != made.symbols.end() ? std::optional<std::string>(under->second)
+                                      : failed.empty() && middles.contains(target)  ? std::optional<std::string>(std::format("_codebreaker_at_{:x}", target))
+                                      : function(target)                            ? function(target)
+                                                                                    : data(target);
+                    if (!name) {
+                        why = std::format("nothing of the build is at {:x}, which the front of the module names", target);
+                        break;
+                    }
+                    names.insert(name->substr(0, name->find_first_of("+-")));
+                    body += "    dd " + *name + "\n";
+                    place += 4;
+                }
+                std::string front;
+                for (const std::string& n : names) front += "extern " + n + "\n";
+                front += "\nsegment _FRONT use32 class=CODE align=16\n" + body;
+                if (why.empty()) why = assemble32(folder, "front", front);
+                if (why.empty()) has_front = true;
+                else b.assembly_refused["(the front)"] = why;
+            }
+        }
         for (const auto& [start, why] : made.refused) b.assembly_refused[at.contains(start) ? at.at(start) : std::format("{:x}", start)] = why;
     }
     const std::map<std::string, std::string>& stems = compiled.stems;
@@ -561,6 +603,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
                                       "libpath " + fs::to_text(ow.lib_dir(toolchain::watcom::Target::Win32)),
                                       "libpath " + fs::to_text(ow.lib_dir(toolchain::watcom::Target::Win32).parent_path())};   // (the libraries of floating point)
     if (start && !start->empty()) lines.push_back("option start=" + quote_symbol(*start));
+    if (has_front) lines.push_back("file front.obj");
     for (const std::string& o : objects) lines.push_back("file " + o);
     if (data_object && std::ranges::any_of(d->parts, &decompile::data::Part::shared)) lines.push_back("segment " + std::string(decompile::data::kSharedSegment) + " shared");
     const bool all_shared = data_object && shares_all_it_writes(pe);
