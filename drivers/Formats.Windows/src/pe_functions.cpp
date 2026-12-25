@@ -227,16 +227,22 @@ bool reads_as_data(Decoder& decoder, std::span<const std::uint8_t> data, std::si
     const std::uint8_t* p = data.data() + at;
     std::size_t left = data.size() - at;
     std::uint64_t address = at;
-    bool pushed = false;
+    bool pushed = false, alone = false;
     for (int n = 0; n < 6; ++n) {
         const std::uint8_t* const here = p;
         const cs_insn* ins = decoder.next(p, left, address);
         if (ins == nullptr) return true;
         const std::string_view m = ins->mnemonic, ops = ins->op_str;
+        if ((here[0] == 0xE8 || here[0] == 0xE9) && here[4] != 0 && here[4] != 0xFF) return true;   // (to a place 16 MB away: REGEDIT's rows of numbers from 03E9h)
         if (odd.contains(m) || (here[0] == 0 && p - here >= 2 && here[1] == 0)) return true;
         if (m == "pop" && !pushed && (ops == "ds" || ops == "es" || ops == "ss")) return true;
         if (m == "push") pushed = true;
-        if (m == "ret" || m == "jmp") return false;
+        // (an identifier may begin with the byte of a `ret`, HLINK's 79EAC9C3: a function of nothing else has another behind it, or padding)
+        if (m == "ret" && n == 0 && left > 1 && p[0] != 0 && p[0] != 0xCC && p[0] != 0x90) {
+            alone = true;
+            continue;
+        }
+        if (m == "ret" || m == "jmp" || (alone && left > 0 && p[0] == 0)) return false;
     }
     return false;
 }
@@ -370,14 +376,22 @@ Carved carve_sections(std::span<const CodeSection> sections, const std::map<Va, 
         }
     }
 
+    // (a call of a place inside an instruction, which a table read as instructions makes: a function only if it begins as one)
+    for (Va t : called) {
+        const CodeSection* sec = section_holding(sections, t);
+        if (sec == nullptr || decoded.contains(t) || exports.contains(t) || also.contains(t) || followed.contains(t) || (entry && t == *entry)) continue;
+        if (reads_as_data(decoder, sec->data, t - sec->va) || !begins_a_function(decoder, sec->data, t - sec->va)) starts.erase(t);
+    }
     for (const Va word : kept.words) starts.erase(word);   // (a table of pointers whose address the code pushes: GDI32 gives its thunks one)
 
     // A start the sweep did not decode (it began inside another instruction): decode from it until the sweep's listing.
     // Only a start something vouches for -- an export, the entry point, a call target -- is followed; a prologue is not.
+    Decoder decoder_ahead(false);
     std::vector<Va> pending;
     for (Va s : starts)
         if (!decoded.contains(s)) pending.push_back(s);
-    for (Va start : pending) {
+    for (std::size_t next = 0; next < pending.size(); ++next) {
+        const Va start = pending[next];
         if (!(exports.contains(start) || called.contains(start) || also.contains(start) || followed.contains(start) || (entry && start == *entry))) continue;
         const CodeSection* sec = section_holding(sections, start);
         if (sec == nullptr) continue;
@@ -390,8 +404,16 @@ Carved carve_sections(std::span<const CodeSection> sections, const std::map<Va, 
             if (ins == nullptr) break;
             const Va at = static_cast<Va>(ins->address);
             if (decoded.contains(at) && at != start) break;
-            if (detail) {
-                if (auto t = call_target_of(*ins, detail)) called.insert(*t);
+            if (auto t = call_target_of(*ins, detail)) {
+                if (detail) called.insert(*t);
+                // (a function only such code calls: a table before it had led the sweep astray, NAC's 7D5357A0)
+                const CodeSection* const holds = section_holding(sections, *t);
+                if (holds != nullptr && !starts.contains(*t) && !std::ranges::binary_search(kept.words, *t) && !reads_as_data(decoder_ahead, holds->data, *t - holds->va) &&
+                    begins_a_function(decoder_ahead, holds->data, *t - holds->va)) {
+                    starts.insert(*t);
+                    followed.insert(*t);
+                    if (!decoded.contains(*t)) pending.push_back(*t);
+                }
             }
             decoded.insert(at);
         }

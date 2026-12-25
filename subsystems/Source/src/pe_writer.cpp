@@ -362,6 +362,10 @@ bool Image::reads_as_code(const platforms::Decoder& decoder, Va va) const {
         const std::optional<std::uint32_t> target = xf::branch_target(*one);
         if (target && (prefix || !in_code(*target))) return false;
         if (n == 0 && one->mnemonic == "int3") return false;
+        if (n == 0 && one->mnemonic == "ret" && one->size == 1) {   // (or the first byte of an identifier: code or padding goes on behind a function of nothing else)
+            const ByteView behind = bytes(*o + 1, *o + 2);
+            return behind.empty() || behind[0] == 0 || behind[0] == 0xCC || behind[0] == 0x90 || reads_as_code(decoder, a + 1);
+        }
         if (ends_flow(one->mnemonic)) return true;
         a += one->size;
     }

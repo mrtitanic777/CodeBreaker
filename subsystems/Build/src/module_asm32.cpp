@@ -224,7 +224,7 @@ Pieces32::Object Pieces32::write(const std::map<std::uint64_t, std::string>& wan
                                 no_code = true;
                                 return same;
                             }
-                            externs.insert(place->substr(0, place->find('+')));
+                            externs.insert(place->substr(0, place->find_first_of("+-")));
                             return "(" + *place + ")";
                         }
                     }

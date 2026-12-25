@@ -96,3 +96,18 @@ CB_TEST("build.module_asm32.tables_and_texts_are_told_from_instructions", [] {
     CB_CHECK(uses.branches.contains(0x1020));
     CB_CHECK(uses.data.contains(0x2000) && !uses.branches.contains(0x2000));
 });
+
+// `[table - one element + ecx]`: the table is the first of the data, the place one no section reaches.
+CB_TEST("build.module_asm32.a_place_before_a_table_is_said_from_the_table", [] {
+    Assembly32 a;
+    a.lines.push_back({0x1000, 0, true, "L1000:"});
+    a.lines.push_back({0x1000, 0, false, "    lea eax, [ecx + D1ffc]"});
+    a.lines.push_back({0x1000, 0, false, "    ret"});
+    const Pieces32 one(a, {0x1000}, [](std::uint64_t, std::uint64_t) { return std::optional<cb::ByteView>(); });
+    const Pieces32::Object o = one.write({{0x1000, "_f"}}, {}, kFunction, [](std::uint64_t at) -> std::optional<std::string> {
+        return at == 0x1ffc ? std::optional<std::string>("_data-0x4") : std::nullopt;
+    });
+    CB_CHECK(o.refused.empty());
+    CB_CHECK(has(o.source, "[ecx + (_data-0x4)]"));
+    CB_CHECK(has(o.source, "extern _data\n"));
+});

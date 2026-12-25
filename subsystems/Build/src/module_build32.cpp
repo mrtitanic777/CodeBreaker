@@ -70,7 +70,9 @@ void measure_through_l2_32(const std::string& module, const ct::Compilable32& m,
 // What the decompiler writes for a value nothing in the function gave: a register its caller left, the stack's own address, an exception frame's place.
 // (Not `in_EAX`: a function with nothing to return gives back what was there.)
 bool says_less_than_the_code(std::string_view text) {
-    static const Regex unset(R"(\b(?:in_(?!EAX\b)[A-Z]\w*|unaff_\w+|extraout_\w+|_?register0x\w+|_?unique0x\w+|_?stack0x\w+)\b|\bswi\()");   // (`swi(20h)`: an interrupt)
+    static const Regex unset(R"(\b(?:in_(?!EAX\b)[A-Z]\w*|unaff_\w+|extraout_\w+|_?register0x\w+|_?unique0x\w+|_?stack0x\w+)\b|)"
+                             R"(\b(?:builtin_\w+|swi|in|out|segment|LOCK|UNLOCK|cpuid\w*|SegmentLimit|TaskRegister|\w+DescriptorTableRegister|rdtsc|rdmsr|wrmsr|clts|invlpg|swap_bytes|)"
+                             R"(f2xm1|from_bcd|to_bcd|fcos|fsin|ffree|fldenv|fpatan|fptan|fscale|extract_significand|extract_exponent|log2)\()");   // (`swi(20h)`: an instruction with no C)
     return unset.search(text).has_value();
 }
 
@@ -365,7 +367,27 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
                 if (p.va <= address && address < p.va + p.size) return std::format("_{}+0x{:x}", p.symbol, address - p.va);
             for (const decompile::data::Part& p : d->parts)
                 if (!p.apart && address == p.va + p.size) return std::format("_{}+0x{:x}", p.symbol, address - p.va);   // (the end of a table)
-            return std::nullopt;
+            // (a place no section reaches: the end of a table that is the last of its section, SAGE's, or `[table - one element + ecx]` of one that is
+            // the first of the next, DPLAY's)
+            static constexpr std::uint64_t kBeside = 0x1000;
+            const formats::pe::Section* before = nullptr;
+            for (const formats::pe::Section& s : pe.sections()) {
+                const std::uint64_t from = image_base + s.virtual_address;
+                if (address >= from && address < from + s.virtual_size) return std::nullopt;
+                if (address >= from && (before == nullptr || s.virtual_address > before->virtual_address)) before = &s;
+            }
+            const auto beside = [&](bool after) -> std::optional<std::string> {
+                const decompile::data::Part* best = nullptr;
+                for (const decompile::data::Part& p : d->parts) {
+                    if (p.apart || (after ? p.va <= address || p.va - address > kBeside : p.va + p.size > address || address - p.va - p.size > kBeside)) continue;
+                    if (best == nullptr || (after ? p.va < best->va : p.va > best->va)) best = &p;
+                }
+                if (best == nullptr) return std::nullopt;
+                return after ? std::format("_{}-0x{:x}", best->symbol, best->va - address) : std::format("_{}+0x{:x}", best->symbol, address - best->va);
+            };
+            const bool code = before != nullptr && (before->characteristics & 0x20u) != 0;   // (IMAGE_SCN_CNT_CODE)
+            const auto place = beside(code);
+            return place ? place : beside(!code);
         };
         std::map<std::uint64_t, std::string> wanted;
         for (const auto& [start, why] : by_code) wanted[start] = function(start).value_or(std::string());
@@ -430,7 +452,8 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
                                       "option quiet, map, caseexact",
                                       std::format("option modname='{}'", iface.name),
                                       std::format("option offset=0x{:X}", image_base),
-                                      "libpath " + fs::to_text(ow.lib_dir(toolchain::watcom::Target::Win32))};
+                                      "libpath " + fs::to_text(ow.lib_dir(toolchain::watcom::Target::Win32)),
+                                      "libpath " + fs::to_text(ow.lib_dir(toolchain::watcom::Target::Win32).parent_path())};   // (the libraries of floating point)
     if (start && !start->empty()) lines.push_back("option start=" + quote_symbol(*start));
     for (const std::string& o : objects) lines.push_back("file " + o);
     if (data_object && std::ranges::any_of(d->parts, &decompile::data::Part::shared)) lines.push_back("segment " + std::string(decompile::data::kSharedSegment) + " shared");
