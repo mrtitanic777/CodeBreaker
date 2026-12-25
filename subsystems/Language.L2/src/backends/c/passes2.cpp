@@ -2046,6 +2046,33 @@ void p_buffer_fields(Nodes& nodes, const std::set<std::string>&) {
             if (above && below) arrays.push_back(nd);
         }
     }
+    // Room after the last of them that nothing names, up to the next local, is the buffer's own, and so are the locals lying between: SYSDETMG's 2:9998 has
+    // a path of 104h bytes at [bp-108h] filled for it and names the first four; SETUPX's 22:3D64 has a record of 3Ah bytes and names three words. Declared
+    // as those alone, what the callee wrote went over the saved DS and the return address, and Setup stopped.
+    int64_t room_after = 0;
+    if (arrays.size() >= 2 && !to_the_top) {
+        constexpr std::int64_t kRoom = 8;   // (less is what the compiler left between two locals)
+        const auto last = std::min_element(arrays.begin(), arrays.end(), [](const auto& a, const auto& b) { return a.second.off < b.second.off; });
+        int64_t end = last->second.off - last->second.size;
+        std::vector<std::pair<std::string, D>> run;
+        for (bool more = true; more;) {
+            more = false;
+            for (const auto& nd : decl) {
+                if (nd.second.off != end || end <= 0 || nd.second.size <= 0 || nd.second.is_array || afind(nd.first) || lv.addressed(nd.first)) continue;
+                run.push_back(nd);
+                end -= nd.second.size;
+                more = true;
+                break;
+            }
+        }
+        std::int64_t next = 0;
+        for (const auto& nd : decl)
+            if (nd.second.off <= end && !afind(nd.first)) next = std::max(next, nd.second.off);
+        if (end - next >= kRoom) {
+            room_after = end - next;
+            arrays.insert(arrays.end(), run.begin(), run.end());
+        }
+    }
     if (arrays.size() >= 2 || (to_the_top && !arrays.empty())) {
         auto ord = arrays;
         std::stable_sort(ord.begin(), ord.end(), [](const std::pair<std::string, D>& a, const std::pair<std::string, D>& b) {
@@ -2064,6 +2091,7 @@ void p_buffer_fields(Nodes& nodes, const std::set<std::string>&) {
             fields.push_back("  " + py::strip(d.line));
             atb = d.off - d.size;
         }
+        if (room_after > 0 && !to_the_top && atb) fields.push_back("    uint1 codebreaker_rest [" + std::to_string(room_after) + "];");
         if (to_the_top && atb && *atb > 0) fields.push_back("    uint1 codebreaker_rest [" + std::to_string(*atb) + "];");
         if (ok) {
             for (auto& x : ord) replace(x.second.line, "");
