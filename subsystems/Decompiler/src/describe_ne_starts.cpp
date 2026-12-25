@@ -105,6 +105,10 @@ std::set<std::int64_t> calls_followed(const Code16& code, std::int64_t start, st
                 const auto rel = static_cast<std::int16_t>(ins->bytes[1] | (ins->bytes[2] << 8));
                 const std::int64_t t = (at + 3 + rel) & 0xFFFF;
                 if (t < n) calls.insert(t);
+            } else if (b0 == 0x3E && ins->size == 4 && ins->bytes[1] == 0xE8) {   // (`push cs / ds: call`: a far call the linker made near)
+                const auto rel = static_cast<std::int16_t>(ins->bytes[2] | (ins->bytes[3] << 8));
+                const std::int64_t t = (at + 4 + rel) & 0xFFFF;
+                if (t < n) calls.insert(t);
             } else if (b0 == 0xEB || b0 == 0xE9 || (0x70 <= b0 && b0 <= 0x7F) || (0xE0 <= b0 && b0 <= 0xE3) ||
                        (b0 == 0x0F && 0x80 <= ins->bytes[1] && ins->bytes[1] <= 0x8F)) {
                 if (auto v = hex_of(ins->op_str)) {

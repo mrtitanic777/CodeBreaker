@@ -70,7 +70,7 @@ Built ModuleBuilder::build(std::string_view module, const BuildOptions& options)
         return build(module, next);
     };
     if (!b.resident_overflow.empty()) {
-        say(log, std::format("{}: {} placed past where a segment is cut: rebuilt from their instructions", b.name, b.resident_overflow.size()));
+        say(log, std::format("{}: {} find no room in their segment as C: rebuilt from their instructions", b.name, b.resident_overflow.size()));
         // (and the gate still runs on what is left as C, if this build was to run it: the overflow is found before the gate, and a build handed its gated set runs none)
         OrderedMap<std::string, std::string> merged = b.gated;
         for (const auto& [name, why] : b.resident_overflow) merged.insert_or_assign(name, why);
@@ -136,7 +136,12 @@ Built ModuleBuilder::build(std::string_view module, const BuildOptions& options)
                 for (const auto& [name, why] : differ) merged.insert_or_assign(name, why);
                 return again(std::move(merged), true);
             }
-            if (!differ.empty()) {
+            // (one that differed before and is C again could not be rebuilt from its instructions: building once more changes nothing. SYSDETMG was built
+            // so for an hour, the same 213 each time. RECOVERY.md names them as not trusted)
+            const bool progress = std::any_of(differ.begin(), differ.end(), [&](const auto& nw) { return !gated || !gated->contains(nw.first); });
+            if (!differ.empty() && !progress) {
+                say(log, std::format("{}: {} do not do what the original does, and could not be rebuilt from their instructions", b.name, differ.size()));
+            } else if (!differ.empty()) {
                 say(log, std::format("{}: {} do not do what the original does: rebuilt from their instructions", b.name, differ.size()));
                 OrderedMap<std::string, std::string> merged = gated ? *gated : OrderedMap<std::string, std::string>();
                 for (const auto& [name, why] : differ) merged.insert_or_assign(name, why);
