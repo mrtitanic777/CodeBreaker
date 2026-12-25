@@ -80,6 +80,8 @@ const std::map<std::string, std::string>& env_test_own_readers() {
         {"app/Windows/exe_gate_main.cpp", "the exe gate: dependency-free so it can test the built program"},
         {"app/Windows/memcap_main.cpp", "the memory-cap helper program: no libraries"},
         {"decompile/engine/decompiler.cc", "the decompiler engine's own program"},
+        {"decompile/engine/governor.cc", "the decompiler engine: its limits"},
+        {"decompile/engine/session.cc", "the decompiler engine: its debugging switches"},
         {"decompile/engine/pcode_emulator.cc", "the decompiler engine's own program"},
         {"decompile/engine/sleigh_asmcheck.cc", "the decompiler engine's own program"},
         {"decompile/engine/sleigh_assembler.cc", "the decompiler engine's own program"},

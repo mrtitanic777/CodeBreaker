@@ -25,6 +25,10 @@ namespace stdfs = std::filesystem;
 std::string to_text(const stdfs::path& p);
 stdfs::path from_text(std::string_view utf8);
 
+// Whether `text` is a path of another system, which can name nothing here: off Windows, one with a drive ("C:/WATCOM", "C:\WATCOM") or a
+// server ("\\server\share"). Never on Windows.
+bool is_foreign_path(std::string_view text);
+
 // What separates the folders of a search list such as a Java classpath or PATH: ';' on Windows, ':' elsewhere.
 #ifdef _WIN32
 inline constexpr char kPathListSeparator = ';';

@@ -62,7 +62,7 @@ int ListNamespace(const std::vector<std::string>& arguments, std::ostream& out, 
 
 int ShowVersion(std::ostream& out) {
     uint32_t core = 0;
-    CbCore_GetVersion(&core);
+    KeGetVersion(&core);
     out << "CodeBreaker " << cb::kVersion << ", Core " << (core >> 16) << '.' << (core & 0xFFFF) << '\n';
     return 0;
 }

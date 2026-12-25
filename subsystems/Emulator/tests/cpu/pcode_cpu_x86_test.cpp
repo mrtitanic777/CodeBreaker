@@ -562,7 +562,7 @@ CB_TEST("emulate.pcode_cpu.x86_64_speed_of_a_loop", [] {
         iterations = uc->reg_read(reg("RAX"));
     }
     for (int blocks = 0; blocks < 2; ++blocks) {   // the emulator alone
-        decompile::sleigh::Emulator emu(config::current().checkout_root() / "subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages" / "x86-64.sla",
+        decompile::sleigh::Emulator emu(config::current().checkout_root() / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages" / "x86-64.sla",
                                         std::vector<std::pair<std::string, int>>{{"longMode", 1}, {"addrsize", 2}, {"bit64", 1}, {"opsize", 1}});
         emu.write(kCode64, code.data(), code.size());
         emu.setPc(kCode64);

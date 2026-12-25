@@ -148,6 +148,8 @@ public:
                 std::string_view profile, const Record& record);
     void put_text(std::string_view module, std::string_view engine, std::string_view kind, std::string_view body);
     void set_built(std::string_view module, std::string_view profile, const std::map<std::string, std::string>& sigs);
+    // The functions of `module` whose sig (set_built) holds for any program that has the same, by sig: found again by same_built.
+    void share_built(std::string_view module, std::string_view profile, const std::map<std::string, std::string>& addrs);
     // Which functions are runtime library's, by name and library (replaces the module's list).
     void set_identified(std::string_view module, const std::map<std::string, std::pair<std::string, std::string>>& found);
     // The variant's id.
@@ -190,6 +192,11 @@ public:
     MatchTally match_tally(std::string_view module, std::string_view compiler);
 
     // ---- across modules (the index)
+    // {sig: where} of those of `sigs` that a function of another module was judged at under `profile`.
+    struct Place {
+        std::string module, addr;
+    };
+    std::map<std::string, Place> same_built(std::string_view profile, std::span<const std::string> sigs, std::string_view but);
     std::map<std::string, Summary> summaries();
     // {sha, name} of every module by name; with a profile, those judged under it.
     std::vector<ModuleRow> modules(std::optional<std::string_view> profile = std::nullopt);

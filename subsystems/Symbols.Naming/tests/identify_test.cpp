@@ -114,7 +114,7 @@ CB_TEST("naming.identify.a_flat_thunk_is_identified_stub_by_stub_and_its_compile
     int code = -1;
     const std::string text = w.run(cb::naming::identify::command(w.environment), {"lz32.dll"}, &code);
     CB_CHECK_EQ(code, 0);
-    CB_CHECK_EQ(text, idn_golden("identify_lz32.dll.txt"));   // (19 of 39 functions, all the thunk compiler's)
+    CB_CHECK_EQ(text, idn_golden("identify_lz32.dll.txt"));   // (19 of 41 functions, all the thunk compiler's)
 });
 
 CB_TEST("naming.identify.a_16_bit_module_is_identified_by_signature_with_segment_and_offset_addresses", [] {
@@ -147,7 +147,7 @@ CB_TEST("naming.identify.the_identifier_answers_in_the_addresses_the_decompiler_
     CB_CHECK_EQ(lz32.size(), 19U);
     CB_CHECK_EQ(lz32.begin()->first, 0xBFEA1075ULL);
     CB_CHECK_EQ(lz32.begin()->second.name, "thunk stub");
-    CB_CHECK_EQ(identifier.function_count(w.dir.path() / "corpus" / "lz32.dll"), 39U);
+    CB_CHECK_EQ(identifier.function_count(w.dir.path() / "corpus" / "lz32.dll"), 41U);
     const cb::naming::identify::Found lzexpand = identifier.identify(w.dir.path() / "corpus" / "lzexpand.dll");
     CB_CHECK_EQ(lzexpand.size(), 4U);
     const cb::naming::identify::Address first = static_cast<cb::naming::identify::Address>(cb::core16::address(11, 0x10));

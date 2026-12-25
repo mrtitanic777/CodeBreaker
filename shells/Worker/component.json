@@ -1,0 +1,9 @@
+{
+  "name": "Worker",
+  "kind": "exe",
+  "layer": "shell",
+  "prefix": "",
+  "description": "A worker process with a kernel of its own: it answers one program's requests, so a crash or a full memory costs one function and not the program that asked.",
+  "dependencies": ["CodeBreaker.dll"],
+  "exports": []
+}

@@ -1,11 +1,10 @@
-# CodeBreaker.lib
+# CodeBreaker.dll
 
 ## Purpose
 
-The SDK: the static library and header (`CodeBreaker.h`) that programs link to use CodeBreaker, as `kernel32.lib`
-sits over `ntdll`. It wraps Core's exports in the operations a program wants, and includes `CbCore.h`, so a
-program that includes `CodeBreaker.h` has the whole public API and links only `CodeBreaker.lib` (CMake adds
-`Core.dll`'s and `Platform.dll`'s import libraries).
+The door into the kernel, as `kernel32.dll` is into `ntdll.dll`. A program includes `CodeBreaker.h`, links `CodeBreaker.lib`, and has the
+whole public API: every export of `Core.dll`, passed on under its own name and ordinal, and the calls below, which do in one what a
+program wants. The shells and the rest of the SDK reach the kernel only through it (RULES.md, rule 3).
 
 ## Exports
 
@@ -16,7 +15,8 @@ program that includes `CodeBreaker.h` has the whole public API and links only `C
 | `CbSdk_GetStatusName` | a status code's name, for messages |
 | `CbSdk_WalkNamespace` | visits an object and everything under it, depth first, in name order |
 
-A static library has no ordinals; its exports are in `component.json` for the index and the checks.
+Their ordinals start at 1000; those below are the kernel's ([the managers](../../docs/design/kernel.md)). `"forwards"` in
+`component.json` names the DLL passed on, and the build writes the list from that DLL's own `component.json`.
 
 ## Dependencies
 

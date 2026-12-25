@@ -3,8 +3,8 @@
 //     codebreaker <command> [arguments]
 //     codebreaker                 with no command: the window (`app`)
 //
-// Every command is listed in the catalog, by name, with how it is written and what it does; nothing is discovered
-// by scanning folders. The catalog is what `help` prints and what the MCP `commands`/`command_help` tools read.
+// Every command is listed in the catalog, by name, with how it is written and what it does: the program's own in
+// commands_catalog.inc, the others by the part they come from (base/part.hpp). The catalog is what `help` prints and what the MCP `commands`/`command_help` tools read.
 // A command RUNS when something registers a runner for it: a `cli::Command` (declared: parsed, validated and
 // documented by cb::cli) or a raw runner (hands the words after the command name to code that parses them itself --
 // the transition's way for a command whose module is not yet declared). A command with a catalog row and no runner
@@ -25,24 +25,21 @@
 #include <unordered_map>
 #include <vector>
 
+#include "base/part.hpp"
 #include "core/cli.hpp"
 
 namespace cb::app {
 
-// One catalog row.
-struct CommandDoc {
-    std::string_view name;     // "decompile"
-    std::string_view synopsis; // "decompile <name> [--out FILE]"
-    std::string_view summary;  // "decompile any module (32-bit, 16-bit, PowerPC) to C; nothing is built"
-};
+// One catalog row (base/part.hpp).
+using parts::CommandDoc;
 
-// Every command, in the order `help` lists them.
+// Every command: the program's own, then each part's.
 std::span<const CommandDoc> command_docs();
 // A command's row, or null.
 const CommandDoc* find_command_doc(std::string_view name);
 
 // Runs a command from the words after its name (any fixed arguments the registrant needs are bound into it).
-using RawRunner = std::function<int(std::span<const std::string> args)>;
+using RawRunner = parts::Commands::Runner;
 
 // What dispatch needs of the rest of the program, none of which lives here.
 struct Environment {
@@ -62,14 +59,14 @@ struct CorpusOption {
 // UsageError if `--corpus` is the last word (it needs a name; `known` is listed in the message).
 CorpusOption take_corpus_option(std::span<const std::string> args, std::span<const std::string> known = {});
 
-class CommandTable {
+class CommandTable final : public parts::Commands {
 public:
     explicit CommandTable(Environment env = {});
 
     // Register how a command runs. The name must be in the catalog (a name that is not is a bug: InternalError).
     // A later registration of the same name replaces the earlier.
-    void set(std::string_view name, RawRunner runner);
-    void set(cli::Command command);
+    void set(std::string_view name, RawRunner runner) override;
+    void set(cli::Command command) override;
     // What a command with a catalog row and no runner is handed to: the whole command line, the command's name first
     // (the receiving program finds the command again by name).
     void set_fallback(RawRunner runner);

@@ -5,5 +5,10 @@
  "role": "compiler",
  "setting": "msvc152",
  "developer": true,
- "description": "The period compiler for 16-bit Windows 95 code."
+ "description": "The period compiler for 16-bit Windows 95 code.",
+ "find": [
+  {
+   "toolchains": "microsoft/compilers/msvc-1.52c"
+  }
+ ]
 }

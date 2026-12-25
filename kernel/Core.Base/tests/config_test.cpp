@@ -61,6 +61,17 @@ CB_TEST("base.config.settings_file_values_and_kinds", [] {
     CB_CHECK(b.slot_dir == cfg.state() / "slots");
 });
 
+// settings.json is shared by both systems: off Windows a path with a drive names nothing, so the tool is looked for as if it were not set.
+CB_TEST("base.config.a_windows_path_is_a_setting_on_windows_only", [] {
+    const cb::fs::ScopedEnv o("CB_OPENWATCOM", std::nullopt), t("CB_TARGET", std::nullopt);
+    const Checkout co(R"({"openwatcom": "C:/WATCOM", "target": "C:/x"})");
+    const Config cfg = co.load();
+    const bool windows = !cb::fs::is_foreign_path("C:/WATCOM");
+    CB_CHECK(cfg.path("openwatcom").has_value() == windows);
+    CB_CHECK(cfg.source("openwatcom") == (windows ? Config::Source::SettingsFile : Config::Source::None));
+    CB_CHECK_EQ(cfg.text("target"), "C:/x");   // (no path setting: text as it is)
+});
+
 CB_TEST("base.config.the_environment_wins", [] {
     const Checkout co(R"({"target": "win98", "workers": 3})");
     const cb::fs::ScopedEnv t("CB_TARGET", "win1.0"), w("CB_WORKERS", "9"), e("CB_TARGET_EMPTY", std::nullopt);
@@ -141,6 +152,19 @@ CB_TEST("base.config.main_checkout_of_a_worktree", [] {
     CB_CHECK(wt.load().main_checkout() == main_co.dir.path().lexically_normal());
     cb::fs::write_text(wt.dir.path() / ".git", "gitdir: C:/somewhere/else\n");   // not a worktree of a main checkout
     CB_CHECK(wt.load().main_checkout() == wt.dir.path());
+});
+
+CB_TEST("base.config.another_process_has_the_tools_this_one_found", [] {
+    const cb::fs::ScopedEnv j("CB_JAVA", std::nullopt), v("CB_VISUAL_STUDIO", std::nullopt);
+    const std::string mine = cb::fs::is_foreign_path("C:/mine") ? "/mine/java" : "C:/mine/java.exe";   // (a path of this system)
+    const Checkout co("{\"java\": \"" + mine + "\"}");
+    Config cfg = co.load();
+    cfg.take_found({{"java", "C:/found/java.exe"}, {"visual_studio", "C:/found/vs"}});
+    CB_CHECK_EQ(cfg.text("visual_studio"), "C:/found/vs");
+    CB_CHECK(cfg.source("visual_studio") == Config::Source::Host);
+    CB_CHECK_EQ(cfg.text("java"), mine);   // settings.json wins, as over what is found by looking
+    // what it hands on is what it was given, less what the settings say themselves
+    CB_CHECK(cfg.found_on_host() == (std::map<std::string, std::string>{{"visual_studio", "C:/found/vs"}}));
 });
 
 CB_TEST("base.config.find_checkout_honours_the_environment", [] {

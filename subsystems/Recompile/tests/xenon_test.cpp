@@ -191,7 +191,7 @@ CB_TEST("recompile.xenon.locations_come_from_the_checkout", [] {
     CB_CHECK_EQ(fs::to_text(x.tests_dir()), "C:/co/subsystems/Recompile/src/ppc_tests");
     CB_CHECK_EQ(fs::to_text(x.context_header()), "C:/co/subsystems/Xbox360/src/xbox360/runtime/ppc_shared/ppc_context.h");
     CB_CHECK_EQ(fs::to_text(x.simde_dir()), "C:/co/thirdparty/Bundled/simde");
-    CB_CHECK_EQ(fs::to_text(x.sla()), "C:/co/subsystems/Decompiler/src/decompile/engine/languages/ppc_64_xenonexact_be.sla");
+    CB_CHECK_EQ(fs::to_text(x.sla()), "C:/co/kernel/Core.Decompiler/src/decompile/engine/languages/ppc_64_xenonexact_be.sla");
     CB_CHECK_EQ(skipped_instruction_tests().size(), 2u);
     CB_CHECK_EQ(skipped_instruction_tests()[0], "ppc_testing_native_thunks");
     CB_CHECK_EQ(skipped_instruction_tests()[1], "seq_jumptable_constants");

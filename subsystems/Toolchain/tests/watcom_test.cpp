@@ -52,6 +52,16 @@ CB_TEST("toolchain.watcom.tools_and_environment", [] {
     CB_CHECK(env.contains("NoDefaultCurrentDirectoryInExePath"));
 });
 
+CB_TEST("toolchain.watcom.the_32_bit_tools_serve_where_the_64_bit_ones_are_missing_or_cannot_run", [] {
+    fs::ScopedTempDir dir("watcom");
+    CB_CHECK(fs::same_path(OpenWatcom(dir.path()).bin_dir(), dir.path() / "binnt64"));   // (neither is there)
+    fs::write_file(dir.path() / "binnt" / "wcc386.exe", Bytes{1});
+    const OpenWatcom ow(dir.path());
+    CB_CHECK(fs::same_path(ow.cc(Target::Win32), dir.path() / "binnt" / "wcc386.exe"));
+    CB_CHECK(ow.environment(Target::Win32).at("PATH").starts_with(fs::to_text(dir.path() / "binnt")));
+    CB_CHECK(fs::same_path(ow.environment(Target::Win32).at("WLINK_LNK"), dir.path() / "binnt" / "wlink.lnk"));
+});
+
 CB_TEST("toolchain.watcom.root_from_settings_or_environment", [] {
     {
         const fs::ScopedEnv unset("CB_OPENWATCOM", std::nullopt);

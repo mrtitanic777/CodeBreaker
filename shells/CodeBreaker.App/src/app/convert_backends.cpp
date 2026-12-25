@@ -32,6 +32,7 @@
 
 #include "app/convert.hpp"
 #include "app/convert_judge.hpp"
+#include "app/parts.hpp"
 #include "base/config.hpp"
 #include "toolchain/watcom.hpp"
 #include "core/error.hpp"
@@ -49,19 +50,12 @@
 #include "formats/pe.hpp"
 #include "symbols/cpp_classes.hpp"
 #include "formats/upx.hpp"
-#include "java/port.hpp"
-#include "java/projects/contribution.hpp"
-#include "java/tools.hpp"
-#include "recompile/command.hpp"
-#include "recompile/title.hpp"
 #include "source/dos_writer.hpp"
 #include "source/le_writer.hpp"
 #include "source/ne_writer.hpp"
 #include "source/pe_writer.hpp"
-#include "verify/translate/translate_file.hpp"
+#include "conform/translate_file.hpp"
 #include "verify/lanes/image_lane.hpp"
-#include "xna/buildable.hpp"
-#include "xna/run.hpp"
 
 namespace cb::app::convert {
 
@@ -370,57 +364,6 @@ Route cv_upx_route(Route inner) {
 // A .NET program: its C#, as ILSpy writes it (a project: .csproj and a .cs file per class), after de4dot when an obfuscator was over it. The
 // assemblies a Costura-packed program carries are unpacked first and given to ILSpy (they lie in references/ beside the project), the project
 // is made to build (xna/buildable.hpp), and the Building stage builds it with the .NET SDK and sets its types beside the original's.
-Route cv_dotnet_route() {
-    Route route;
-    route.name = "dotnet";
-    route.stages = {State::Opening, State::Decompiling};
-    auto program = std::make_shared<stdfs::path>();   // the assembly decompiled, for the Building stage
-    route.build = [program](Reporter& r, const stdfs::path& out) {
-        if (program->empty()) return;
-        r.count(0, 1, "building the C# with the .NET SDK");
-        const xna::buildable::Built built = xna::buildable::build(out, *program, out.parent_path() / (fs::to_text(out.filename()) + ".build"));
-        r.note(xna::buildable::summary(built));
-        r.count(1, 1, xna::buildable::summary(built));
-    };
-    route.run = [program](Reporter& r, const stdfs::path& input, const stdfs::path& work) {
-        const config::Config& config = config::current();
-        r.enter(State::Opening);
-        xna::run::Tools tools;
-        const auto setting = [&config](std::string_view key) -> std::optional<stdfs::path> {
-            const std::string value = config.text(key);
-            if (value.empty()) return std::nullopt;
-            return fs::from_text(value);
-        };
-        tools.ilspycmd = setting("ilspycmd");
-        tools.de4dot = setting("de4dot");
-        tools.checkout_root = config.checkout_root();
-        tools.state = config.state();
-        r.count(1, 1, fs::to_text(input.filename()));
-
-        r.enter(State::Decompiling);
-        r.count(0, 1, "ILSpy");
-        const xna::run::Cleaned cleaned = xna::run::deobfuscated(input, tools);
-        r.check();
-        const stdfs::path references = work / xna::buildable::kReferencesFolder;
-        const std::vector<stdfs::path> packed = xna::buildable::unpack_costura(cleaned.path, references);
-        if (!packed.empty()) r.count(0, 1, std::format("{} assemblies unpacked from Costura", packed.size()));
-        xna::run::decompile(cleaned.path, work, tools, packed.empty() ? std::nullopt : std::optional<stdfs::path>(references));
-        r.check();
-        std::size_t files = 0;
-        std::error_code ec;
-        for (stdfs::recursive_directory_iterator it(work, ec), end; !ec && it != end; it.increment(ec))
-            if (cv_lower(fs::to_text(it->path().extension())) == ".cs") ++files;
-        if (files == 0) throw NotConvertible("ILSpy wrote no C# for this .NET program.");
-        r.count(1, 1, std::format("{} C# files{}", files, cleaned.obfuscator ? " (cleaned of " + *cleaned.obfuscator + " first)" : ""));
-        const xna::buildable::Changes changes = xna::buildable::make_buildable(work, cleaned.path);
-        if (changes.stream_resources + changes.references_added + changes.hint_paths > 0 || changes.sdk_renamed)
-            r.note(std::format("Made to build: {} assemblies unpacked from Costura, {} stream resources as files, {} references added.", packed.size(),
-                               changes.stream_resources, changes.references_added));
-        *program = cleaned.path;
-    };
-    return route;
-}
-
 // Is it a PE32+ for x64? (Read from the headers; anything unreadable is not.)
 bool cv_is_pe64(const stdfs::path& input) {
     try {
@@ -617,43 +560,14 @@ std::string cv_language_note(const stdfs::path& input) {
     }
 }
 
-// An Xbox 360 title: a .xex, or a file (a LIVE/CON package, a disc image) whose volume holds default.xex at its top. Folders are left to
-// `convert --project`, which searches them.
-bool cv_xbox360_title(const stdfs::path& input) {
-    std::error_code ec;
-    if (!stdfs::is_regular_file(input, ec)) return false;
-    try {
-        char head[4] = {};
-        std::ifstream file(input, std::ios::binary);
-        if (file.read(head, 4) && std::string_view(head, 4) == "XEX2") return true;
-        return recompile::title::locate(input).has_value();
-    } catch (const std::exception&) {
-        return false;
+// A part's plan for the file (base/part.hpp), the first there is.
+std::optional<Plan> cv_claimed(const cb::convert::File& file, bool last) {
+    for (const cb::parts::Part* part : parts()) {
+        const auto claim = last ? part->claim_last : part->claim;
+        if (claim == nullptr) continue;
+        if (std::optional<Plan> plan = claim(file)) return plan;
     }
-}
-
-// An Xbox 360 title as `convert --project` writes it: the whole program recompiled to C++ on CodeBreaker's Xbox 360 runtime, a project
-// with its Build- and Play- scripts and the title's files in assets/.
-Route cv_xbox360_route() {
-    Route route;
-    route.name = "xbox360-project";
-    route.stages = {State::Opening, State::Translating};
-    route.weights = {{State::Opening, 10}, {State::Translating, 90}};
-    route.run = [](Reporter& r, const stdfs::path& input, const stdfs::path& work) {
-        r.enter(State::Opening);
-        r.count(1, 1, fs::to_text(input.filename()));
-        r.enter(State::Translating);
-        const std::vector<std::string> args = {fs::to_text(input), "-o", fs::to_text(work)};
-        std::string said;
-        const int code = recompile::command::recompile_project(args, recompile::command::Environment{config::current()}, [&](std::string_view line) {
-            said += std::string(line) + "\n";
-            r.count(0, 1, line);
-        });
-        r.check();
-        if (code != 0) throw NotConvertible(said.empty() ? std::string("The Xbox 360 title could not be recompiled.") : said);
-        r.note(said);
-    };
-    return route;
+    return std::nullopt;
 }
 
 Plan cv_plan(const stdfs::path& input) {
@@ -665,6 +579,8 @@ Plan cv_plan(const stdfs::path& input) {
     } catch (const std::exception&) {   // unreadable: an ordinary "unknown"
     }
     if (!identified.empty()) plan.what = identified.front().format;
+    const cb::convert::File file{input, "original", plan.what};
+    if (std::optional<Plan> claimed = cv_claimed(file, false)) return std::move(*claimed);
 
     std::optional<formats::detect::Lane> lane;
     try {
@@ -676,11 +592,8 @@ Plan cv_plan(const stdfs::path& input) {
         if (plan.what.empty()) plan.what = std::string("Windows or DOS program (") + formats::detect::lane_name(*lane) + ")";
         switch (*lane) {
             case formats::detect::Lane::Pe: {
-                // (.NET first: its code is the CLR's, whatever processor the header names)
-                const bool dotnet = formats::pe::is_dotnet_file(input);
-                if (dotnet) plan.language = "Written for .NET: it comes back as C#, a project as ILSpy writes it, built with the .NET SDK.";
-                Route route = dotnet ? cv_dotnet_route() : cv_is_pe64(input) ? cv_pe64_route() : cv_mz_route(CvMz::Pe, "pe", cv_code_bytes(input) <= kCvWholeFileCode);
-                if (!dotnet && cv_upx_packed(input)) {
+                Route route = cv_is_pe64(input) ? cv_pe64_route() : cv_mz_route(CvMz::Pe, "pe", cv_code_bytes(input) <= kCvWholeFileCode);
+                if (cv_upx_packed(input)) {
                     plan.what += ", packed by UPX";
                     route = cv_upx_route(std::move(route));
                 }
@@ -703,12 +616,7 @@ Plan cv_plan(const stdfs::path& input) {
         plan.route = cv_machine_route(machine);
         return plan;
     }
-    if (cv_xbox360_title(input)) {
-        if (plan.what.empty()) plan.what = "Xbox 360 game";
-        plan.language = "An Xbox 360 game: it comes back as a C++ project that builds and runs on a PC (Build- and Play- scripts beside it).";
-        plan.route = cv_xbox360_route();
-        return plan;
-    }
+    if (std::optional<Plan> claimed = cv_claimed(file, true)) return std::move(*claimed);
     // a container: a cabinet, or an image with volumes of files
     try {
         if (cv_is_cabinet(input)) {
@@ -756,7 +664,7 @@ Route cv_translate_route(const cap::Path& path, std::string from_name, std::stri
         r.count(1, 1, fs::to_text(input.filename()));
 
         r.enter(State::Translating);
-        translate::judge_cs_cpp::Environment environment{config::current(), {}};
+        translate::translation_score::Environment environment{config::current(), {}};
         bool checking = false;
         environment.observer.translating = [&r](std::uint64_t done, std::uint64_t total, std::string_view what) {
             r.count(done, total, total > 0 ? std::format("{} of {} functions", done, total) : std::string(what));
@@ -800,78 +708,12 @@ Plan cv_plan_source(const cap::Language& language, const std::string& target) {
     return plan;
 }
 
-// ---- a Java game's folder ----------------------------------------------------------------------------------------------------------------
-
-// A folder with a Java game's source (java/port.hpp finds it: a project's workspace from any folder inside it, a decompiled game folder, a source
-// tree) is converted whole: `java port` for PC, without the build, into the work folder. A folder with no Java source has no plan here.
-std::optional<Plan> cv_plan_java_folder(const stdfs::path& input, const std::string& target) {
-    std::error_code ec;
-    if (!stdfs::is_directory(input, ec)) return std::nullopt;
-    const java::port::Plan p = java::port::plan(input, java::port::Platform::Pc, std::nullopt, java::projects::builtin_port_recogniser());
-    if (!p.problem.empty() || !p.java_src) return std::nullopt;   // (no source in it: a game folder that would need the network to decompile)
-    Plan plan;
-    switch (p.kind) {
-        case java::port::SourceKind::ProjectWorkspace: plan.what = p.what.empty() ? std::string("project workspace") : p.what; break;
-        case java::port::SourceKind::GameFolder: plan.what = "decompiled game folder (Java source)"; break;
-        default: plan.what = "folder of Java source code"; break;
-    }
-    const std::string t = cv_lower(target);
-    if (!(t.empty() || t == "original" || t == "cpp03" || t == "c++03" || t == "c++")) {
-        plan.refusal = "A Java game's folder is converted to C++03 (choose Original or C++03); other languages are not available for a whole game yet.";
-        return plan;
-    }
-    plan.output_name = p.name;
-    Route route;
-    route.name = "java-port";
-    route.stages = {State::Opening, State::Translating};
-    route.weights = {{State::Opening, 2}, {State::Translating, 20}, {State::Building, 70}};
-    route.run = [p](Reporter& r, const stdfs::path& input, const stdfs::path& work) {
-        r.enter(State::Opening);
-        r.count(1, 1, p.entry_class.empty() ? fs::to_text(p.java_src->filename()) : "entry " + p.entry_class);
-        r.enter(State::Translating);
-        r.count(0, 1, std::format("{} Java files", p.java_files));
-        // the port writes <work>/<name>/... (the C++, its CMakeLists.txt, Content); the build is left to the person
-        const std::vector<std::string> args = {"port", fs::to_text(input), "--platform", "pc", "--out", fs::to_text(work), "--no-build"};
-        const int code = java::tools::main(args, java::tools::Environment{config::current()});
-        r.check();
-        if (code != 0) throw std::runtime_error(std::format("The Java to C++ conversion stopped (exit {}); run `codebreaker java port` on the folder for the details.", code));
-        r.count(1, 1, std::format("{} Java files", p.java_files));
-        r.note(p.kind == java::port::SourceKind::ProjectWorkspace
-                   ? std::format("{} from {}, against {} libraries.", p.converted, fs::to_text(*p.java_src), p.libraries.size())
-                   : std::string());
-    };
-    // Building: the C++ is compiled where it now lies (<out>/<name>, with CMake: java::tools::build_pc_project), so its build folder stays usable
-    route.build = [p](Reporter& r, const stdfs::path& out) {
-        const stdfs::path project = out / p.name;
-        r.count(0, 1, "CMake: " + p.name);
-        // the build's own "[ 42%] Building CXX object ..." lines are the stage's count (no count would leave the bar where Building began)
-        const java::tools::PcBuild b = java::tools::build_pc_project(project, true, [&r](std::string_view line) {
-            if (const int pct = java::tools::build_percent_of_line(line); pct >= 0) {
-                const std::size_t close = line.find(']');
-                r.count(static_cast<std::uint64_t>(pct), 100, text::trim(line.substr(close + 1)));
-            }
-        });
-        r.check();
-        const std::string converted = p.kind == java::port::SourceKind::ProjectWorkspace ? p.converted + ". " : std::format("Converted {} Java files. ", p.java_files);
-        switch (b.status) {
-            case java::tools::PcBuild::Status::NoCMake:
-                throw std::runtime_error("CMake is not installed, so the converted C++ was not built (its CMakeLists.txt is written).");
-            case java::tools::PcBuild::Status::Failed:
-                throw std::runtime_error(std::format("The converted C++ did not build (exit {}; the log is {}):\n{}", b.exit_code, fs::to_text(b.log), b.tail));
-            case java::tools::PcBuild::Status::Built:
-                r.count(1, 1, b.exe.empty() ? std::string("built") : fs::to_text(b.exe.filename()));
-                r.note(converted + "Built " + (b.exe.empty() ? fs::to_text(project) : fs::to_text(b.exe)) + ".");
-                break;
-        }
-    };
-    plan.route = std::move(route);
-    return plan;
-}
-
 // The plan with a language asked for.
 Plan cv_plan_for(const stdfs::path& input, const std::string& target) {
     const bool original = target.empty() || cv_lower(target) == "original";
-    if (std::optional<Plan> java_folder = cv_plan_java_folder(input, target)) return std::move(*java_folder);
+    std::error_code ec;
+    if (stdfs::is_directory(input, ec))
+        if (std::optional<Plan> claimed = cv_claimed({input, target, {}}, false)) return std::move(*claimed);
     if (const cap::Language* language = cap::language_of_file(input)) return cv_plan_source(*language, original ? std::string("original") : target);
     Plan plan = cv_plan(input);
     if (original || !plan.route) return plan;   // (Original is today's behaviour; a file with no route is refused as before)

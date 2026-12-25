@@ -1,4 +1,4 @@
-// files/kernel.hpp -- Core.dll as this program uses it: loaded once with the drivers beside it, its requests by name, and an open
+// files/kernel.hpp -- the kernel as this program uses it, through CodeBreaker.dll: loaded once with the drivers beside it, its requests by name, and an open
 // handle that closes itself. Loaded by hand rather than linked, so a program without the kernel still starts.
 #pragma once
 
@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "CbCore.h"
+#include "CbEmulator.h"
 #include "core/dynlib.hpp"
 
 namespace cb::files {
@@ -17,25 +18,36 @@ public:
     // The kernel, loaded and started at the first call; null when it is not beside this code or does not start.
     static const Kernel* get();
 
-    // The requests, as CbCore.h declares them.
-    decltype(&CbCore_Initialize) Initialize;
-    decltype(&CbCore_LoadDriver) LoadDriver;
-    decltype(&CbCore_RegisterDriver) RegisterDriver;
-    decltype(&CbCore_OpenObject) OpenObject;
-    decltype(&CbCore_CloseHandle) CloseHandle;
-    decltype(&CbCore_EnumerateDirectory) EnumerateDirectory;
-    decltype(&CbCore_QueryDriverName) QueryDriverName;
-    decltype(&CbCore_OpenImage) OpenImage;
-    decltype(&CbCore_OpenImageBytes) OpenImageBytes;
-    decltype(&CbCore_QueryImage) QueryImage;
-    decltype(&CbCore_EnumerateSections) EnumerateSections;
-    decltype(&CbCore_EnumerateFunctions) EnumerateFunctions;
-    decltype(&CbCore_EnumerateImports) EnumerateImports;
-    decltype(&CbCore_EnumerateResources) EnumerateResources;
-    decltype(&CbCore_OpenVolume) OpenVolume;
-    decltype(&CbCore_QueryVolume) QueryVolume;
-    decltype(&CbCore_EnumerateEntries) EnumerateEntries;
-    decltype(&CbCore_ReadEntry) ReadEntry;
+    // The requests, as CbCore.h and CbEmulator.h declare them.
+    decltype(&KeInitialize) Initialize;
+    decltype(&IoLoadDriver) LoadDriver;
+    decltype(&IoRegisterDriver) RegisterDriver;
+    decltype(&ObOpenObject) OpenObject;
+    decltype(&ObCloseHandle) CloseHandle;
+    decltype(&ObEnumerateDirectory) EnumerateDirectory;
+    decltype(&IoQueryDriverName) QueryDriverName;
+    decltype(&IoOpenImage) OpenImage;
+    decltype(&IoOpenImageBytes) OpenImageBytes;
+    decltype(&IoQueryImage) QueryImage;
+    decltype(&IoEnumerateSections) EnumerateSections;
+    decltype(&IoEnumerateFunctions) EnumerateFunctions;
+    decltype(&IoEnumerateImports) EnumerateImports;
+    decltype(&IoEnumerateResources) EnumerateResources;
+    decltype(&IoOpenVolume) OpenVolume;
+    decltype(&IoQueryVolume) QueryVolume;
+    decltype(&IoEnumerateEntries) EnumerateEntries;
+    decltype(&IoReadEntry) ReadEntry;
+    decltype(&EmOpenMachine) OpenMachine;
+    decltype(&EmQueryMachine) QueryMachine;
+    decltype(&EmEnumerateRegisters) EnumerateRegisters;
+    decltype(&EmReadRegister) ReadRegister;
+    decltype(&EmWriteRegister) WriteRegister;
+    decltype(&EmSetProgramCounter) SetProgramCounter;
+    decltype(&EmReadMemory) ReadMemory;
+    decltype(&EmWriteMemory) WriteMemory;
+    decltype(&EmRunMachine) RunMachine;
+    decltype(&EmSetTraceRoutine) SetTraceRoutine;
+    decltype(&EmSetMemoryRoutines) SetMemoryRoutines;
 
     std::vector<std::string> driver_names() const;
     // The driver that serves an open module or volume.
@@ -43,7 +55,7 @@ public:
 
 private:
     explicit Kernel(const std::filesystem::path& folder);
-    DynLib platform_, core_;
+    DynLib platform_, core_, door_;
 };
 
 // A handle of the kernel's, closed with the object.

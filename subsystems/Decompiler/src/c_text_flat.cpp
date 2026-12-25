@@ -96,8 +96,11 @@ bool flat_is_width(std::int64_t w) { return w == 1 || w == 2 || w == 4 || w == 8
 
 Compilable32 compilable32(Services& services, const std::filesystem::path& module, std::span<const Va> functions,
                           const std::filesystem::path& outdir) {
+    return compilable32(services, module, services.raw(module, functions, outdir));
+}
+
+Compilable32 compilable32(Services& services, const std::filesystem::path& module, Decompiled got) {
     const translate::native_l2::Library& library = services.library();
-    Decompiled got = services.raw(module, functions, outdir);
     OrderedMap<std::string, std::string> out = got.texts;
     const std::vector<std::string>& order = got.order;
     std::map<std::string, std::string> imports = services.import_dlls(module);

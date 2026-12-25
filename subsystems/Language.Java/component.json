@@ -5,8 +5,8 @@
   "prefix": "",
   "description": "Java: the Java front end and JAR reader, the Java back end with its object model and libc, the API map, and the judges.",
   "dependencies": [
-    "Language.CSharp.lib",
     "Language.L2.lib",
+    "Language.lib",
     "Runtime.lib"
   ],
   "exports": [],

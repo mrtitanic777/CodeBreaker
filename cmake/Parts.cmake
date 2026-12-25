@@ -1,0 +1,25 @@
+# The parts of the program that introduce themselves (kernel/Core.Base/include/base/part.hpp): each component with a file src/part.cpp. The list is
+# made here, from the folders, so a new language or console needs no change to the program.
+#
+# cb_find_parts(target): writes parts_found.inc for `target` and links the parts' libraries to it.
+function(cb_find_parts target)
+  file(GLOB files CONFIGURE_DEPENDS "${CB_REPO}/drivers/*/src/part.cpp" "${CB_REPO}/subsystems/*/src/part.cpp")
+  list(SORT files)
+  set(lines "")
+  set(libraries "")
+  foreach(file IN LISTS files)
+    cmake_path(GET file PARENT_PATH folder)
+    cmake_path(GET folder PARENT_PATH folder)
+    cmake_path(GET folder FILENAME component)
+    string(REPLACE "." "_" name "${component}")
+    string(APPEND lines "CB_PART(${name})\n")
+    file(READ "${folder}/component.json" manifest)
+    string(JSON library GET "${manifest}" linked target)
+    list(APPEND libraries "${library}")
+  endforeach()
+  list(REMOVE_DUPLICATES libraries)
+  set(made "${CMAKE_BINARY_DIR}/parts")
+  file(CONFIGURE OUTPUT "${made}/parts_found.inc" CONTENT "${lines}" @ONLY)
+  target_include_directories(${target} PRIVATE "${made}")
+  target_link_libraries(${target} PUBLIC ${libraries})
+endfunction()

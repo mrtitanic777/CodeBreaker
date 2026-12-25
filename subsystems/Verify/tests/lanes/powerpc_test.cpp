@@ -263,10 +263,10 @@ CB_TEST("verify.lanes.powerpc.the_guided_search_finds_the_input_that_takes_the_o
 emulate::pcode::Lifter* ppc_lifter_here() {
     static const std::optional<emulate::pcode::PcodeConfig> config = []() -> std::optional<emulate::pcode::PcodeConfig> {
         if (const auto env = env::get("CB_PCODECHECK"); env && !env->empty()) {
-            return emulate::pcode::PcodeConfig{fs::from_text(*env), std::filesystem::path(CB_SOURCE_DIR).parent_path() / "subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages"};
+            return emulate::pcode::PcodeConfig{fs::from_text(*env), std::filesystem::path(CB_SOURCE_DIR).parent_path() / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages"};
         }
         const std::filesystem::path exe = fs::executable_path().parent_path() / "pcodecheck.exe";
-        if (std::filesystem::is_regular_file(exe)) return emulate::pcode::PcodeConfig{exe, std::filesystem::path(CB_SOURCE_DIR).parent_path() / "subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages"};
+        if (std::filesystem::is_regular_file(exe)) return emulate::pcode::PcodeConfig{exe, std::filesystem::path(CB_SOURCE_DIR).parent_path() / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages"};
         return std::nullopt;
     }();
     static emulate::pcode::LifterSet set(config.value_or(emulate::pcode::PcodeConfig{}));

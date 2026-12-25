@@ -2,6 +2,7 @@
 // of their run and never move the process's working folder, so two threads can run them in two folders at once.
 #include "build/tool_folder.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <format>
@@ -15,8 +16,11 @@
 #include "build/tool_folder_scope.hpp"
 #include "build/x86cc/x86cc.hpp"
 #include "build/x86link/x86link.hpp"
+#include "core/crypto.hpp"
+#include "core/dos_name.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
+#include "core/tools.hpp"
 #include "formats/ne.hpp"
 
 namespace cb::build {
@@ -35,24 +39,24 @@ stdfs::path fresh(const std::string& name) {
 }
 
 CB_TEST("build.tool_folder.names_are_made_absolute_against_the_run", [] {
-    CB_CHECK_EQ(tf::resolve("a.obj"), std::string("a.obj"));   // (outside a run: as given)
+    CB_CHECK_EQ(tf::resolve("a.obj"), fs::dos_name("a.obj"));   // (outside a run: as given)
     {
         const tf::Scope in("C:\\work\\one");
-        CB_CHECK_EQ(tf::resolve("a.obj"), std::string("C:\\work\\one\\a.obj"));
-        CB_CHECK_EQ(tf::resolve("sub\\a.obj"), std::string("C:\\work\\one\\sub\\a.obj"));
-        CB_CHECK_EQ(tf::resolve("D:\\x\\a.obj"), std::string("D:\\x\\a.obj"));
-        CB_CHECK_EQ(tf::resolve("\\x\\a.obj"), std::string("\\x\\a.obj"));
-        CB_CHECK_EQ(tf::resolve("//server/x"), std::string("//server/x"));
+        CB_CHECK_EQ(tf::resolve("a.obj"), fs::dos_name("C:\\work\\one\\a.obj"));
+        CB_CHECK_EQ(tf::resolve("sub\\a.obj"), fs::dos_name("C:\\work\\one\\sub\\a.obj"));
+        CB_CHECK_EQ(tf::resolve("D:\\x\\a.obj"), fs::dos_name("D:\\x\\a.obj"));
+        CB_CHECK_EQ(tf::resolve("\\x\\a.obj"), fs::dos_name("\\x\\a.obj"));
+        CB_CHECK_EQ(tf::resolve("//server/x"), fs::dos_name("//server/x"));
         char buffer[64];
         CB_CHECK_EQ(std::string(tf::current_folder(buffer, sizeof(buffer))), std::string("C:\\work\\one"));
         CB_CHECK(tf::current_folder(buffer, 4) == nullptr);   // (does not fit)
         {
             const tf::Scope inner("C:\\work\\two");
-            CB_CHECK_EQ(tf::resolve("a.obj"), std::string("C:\\work\\two\\a.obj"));
+            CB_CHECK_EQ(tf::resolve("a.obj"), fs::dos_name("C:\\work\\two\\a.obj"));
         }
-        CB_CHECK_EQ(tf::resolve("a.obj"), std::string("C:\\work\\one\\a.obj"));   // (given back)
+        CB_CHECK_EQ(tf::resolve("a.obj"), fs::dos_name("C:\\work\\one\\a.obj"));   // (given back)
     }
-    CB_CHECK_EQ(tf::resolve("a.obj"), std::string("a.obj"));
+    CB_CHECK_EQ(tf::resolve("a.obj"), fs::dos_name("a.obj"));
 });
 
 CB_TEST("build.tool_folder.each_thread_has_its_own_folder", [] {
@@ -71,8 +75,8 @@ CB_TEST("build.tool_folder.each_thread_has_its_own_folder", [] {
     std::thread b(run, "C:\\two", std::ref(seen_two));
     a.join();
     b.join();
-    CB_CHECK_EQ(seen_one, std::string("C:\\one\\f.c"));
-    CB_CHECK_EQ(seen_two, std::string("C:\\two\\f.c"));
+    CB_CHECK_EQ(seen_one, fs::dos_name("C:\\one\\f.c"));
+    CB_CHECK_EQ(seen_two, fs::dos_name("C:\\two\\f.c"));
 });
 
 // What one compile of `source` in `folder` gives.
@@ -147,10 +151,40 @@ CB_TEST("build.tool_folder.a_segment_of_32_bit_code_is_marked_so_in_a_windows_mo
     stdfs::remove_all(folder, ec);
 });
 
+// The compilers and the linker make the same bytes on every system: these were made on Windows. (An edit to them that changes what they
+// make changes these too, on every system alike.)
+CB_TEST("build.tool_folder.the_same_source_makes_the_same_program_on_every_system", [] {
+    if (!x86cc::available() || !x86link::available()) return;
+    std::error_code ec;
+    const stdfs::path folder = fresh("same");
+    fs::write_text(folder / "Shared.H", "#define BIAS 0x80000001UL\n");
+    fs::write_text(folder / "t.c",
+                   "#include \"shared.h\"\nstatic const char *words[] = {\"one\", \"two\", \"three\"};\ndouble scale = 1.0 / 3.0;\n"
+                   "unsigned long hash(const char *s, long n) { unsigned long h = BIAS; while (n-- > 0) h = (h << 5) + (h >> 27) + *s++; return h; }\n"
+                   "long pick(int i, long d) { switch (i) { case 0: return d / 7; case 1: return d % 1000L; case 2: return -d >> 3; case 9: return "
+                   "hash(words[d % 3], 3); } return i * 1.5; }\nint start(int a) { return (int)pick(a, a * 100000L) + (int)(scale * a); }\n");
+    const auto made = [&](x86cc::Target target, std::vector<std::string> cflags, std::vector<std::string> format) {
+        cflags.insert(cflags.end(), {"-zq", "-zl", "-ox", "-fpi87", "-fo=t.obj", "t.c"});
+        CB_CHECK_EQ(x86cc::compile(target, cflags, folder).exit_code, 0);
+        format.insert(format.end(), {"option", "quiet,nodefaultlibs,start=start_,undefsok,map", "file", "T.OBJ", "name", "t.exe"});
+        x86link::link(format, folder);
+        Bytes image = fs::read_file(folder / "t.exe");
+        if (const std::size_t pe = as_text(image).find(std::string_view("PE\0\0", 4)); pe < image.size() - 12)
+            std::fill_n(image.begin() + static_cast<std::ptrdiff_t>(pe) + 8, 4, std::uint8_t{0});   // (when it was linked)
+        const auto digest = crypto::sha256(image);
+        const Bytes map = fs::read_file(folder / "t.map");
+        CB_CHECK(as_text(map).find("\r\n") != std::string_view::npos);
+        return crypto::to_hex(ByteView(digest.data(), digest.size())).substr(0, 16);
+    };
+    CB_CHECK_EQ(made(x86cc::Target::i386, {"-bt=nt"}, {"format", "windows", "nt"}), "3c7d3a093e108eab");
+    CB_CHECK_EQ(made(x86cc::Target::i86, {"-bt=dos", "-ml"}, {"format", "dos"}), "3fa6a892ae23600f");
+    stdfs::remove_all(folder, ec);
+});
+
 CB_TEST("build.tool_folder.links_in_two_folders_on_two_threads_leave_the_working_folder_alone", [] {
     if (!x86cc::available() || !x86link::available()) return;
     std::error_code ec;
-    const stdfs::path watcom = stdfs::absolute(testing::data_path("../toolchains/openwatcom/rel")).lexically_normal();
+    const stdfs::path watcom = tools::in_toolchains("openwatcom/rel").value_or(testing::data_path("../toolchains/openwatcom/rel"));
     if (!stdfs::is_regular_file(watcom / "binnt64" / "wlink.lnk", ec)) {
         throw cb::testing::Skipped("needs OpenWatcom (" + fs::to_text(watcom) + ")");
     }

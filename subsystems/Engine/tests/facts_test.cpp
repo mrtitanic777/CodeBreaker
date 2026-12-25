@@ -3,7 +3,7 @@
 #include <chrono>
 #include <limits>
 
-#include "base/sqlite.hpp"
+#include "database/sqlite.hpp"
 #include "core/crypto.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"

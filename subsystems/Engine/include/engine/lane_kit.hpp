@@ -16,8 +16,9 @@
 // share each other (one decompiler, one function builder, one knowledge base).
 //
 // What a lane's tools need that is particular to a module (the imports a 32-bit build binds, by the number the module calls them) is
-// kept here as the decompiler describes each module (Environment::described) and given to the lane's build through
-// `Win32Lane::Services::import_lines_for`.
+// kept here as the decompiler describes each module (Environment::described) and used by the lane's build (lane_makers.cpp).
+//
+// What makes builds is apart from what judges them: a program that decompiles and builds calls `install_lane_makers` at the start of main.
 //
 // Wired besides: "dos" and the machines' lanes (lane_kit_machines).
 // Not wired: the Java lane (the transpiler's Services have no production assembly yet): `add_lanes` leaves "java" out and `java_missing()` says why.
@@ -113,9 +114,14 @@ public:
     std::optional<build::module::Built> build_apart(const std::string& module, const std::optional<std::filesystem::path>& outdir, bool call);
 
 private:
+    friend struct KitMakers;   // (engine/lane_makers.cpp)
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };
+
+// Gives this program's lanes what makes the builds they judge: the decompiler, the source writers and the compilers. Every program that makes
+// builds calls it at the start of main; Judge.exe, which is handed them made, does not and so does not contain any of it.
+void install_lane_makers();
 
 // ---- the host program ------------------------------------------------------------------------------------------------
 // What a program that hosts the kit's workers does first in main (codebreaker.exe adds these two lines at the top of its main):

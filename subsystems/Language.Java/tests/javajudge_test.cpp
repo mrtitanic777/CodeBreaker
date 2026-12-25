@@ -327,7 +327,7 @@ CB_TEST("translate.javajudge.judge_program", [] {
     cb::fs::write_text(src / "Calc.java", kCalc);
 
     jj::ProgramHost host;
-    host.jdk = cb::translate::dotnet::judge::Jdk{javac, java};
+    host.jdk = cb::translate::java_judge::Jdk{javac, java};
     host.probe = fake_inputs();
     // the front end that is made up: the program's one class, as the IR would hold it
     host.lower = [&](Arena& arena, const stdfs::path&, const stdfs::path&) {
@@ -400,7 +400,7 @@ CB_TEST("translate.javajudge.judge_program_needs_what_it_runs", [] {
     if (javac.empty() || java.empty()) throw cb::testing::Skipped("needs a JDK (java and javac)");
     cb::fs::ScopedTempDir tmp("jj-bad");
     cb::fs::write_text(tmp.path() / "src" / "Bad.java", "public class Bad { this is not java }\n");
-    host.jdk = cb::translate::dotnet::judge::Jdk{javac, java};
+    host.jdk = cb::translate::java_judge::Jdk{javac, java};
     host.lower = [](Arena&, const stdfs::path&, const stdfs::path&) { return std::vector<Node*>{}; };
     host.build = [](std::span<Node* const>, const stdfs::path&, std::string_view) { return jj::Built{std::nullopt, "unused"}; };
     const jj::ProgramVerdict bad = jj::judge_program(host, tmp.path() / "src", tmp.path() / "work");

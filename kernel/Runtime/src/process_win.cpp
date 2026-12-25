@@ -5,6 +5,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <limits>
 #include <mutex>
 #include <type_traits>
@@ -13,6 +14,7 @@
 
 #include "core/error.hpp"
 #include "core/fs.hpp"
+#include "core/sys.hpp"
 #include "core/text.hpp"
 #include "core/win.hpp"
 
@@ -190,11 +192,25 @@ Handle inherit_std(DWORD which) {
     return Handle(dup);
 }
 
+// Windows 8 and later let one job be inside another. Before, a process is in one job for good and what it starts is in that job too: a program
+// started from a job has to be let out of it to get a job of its own.
+bool jobs_nest() {
+    static const bool nest = [] {
+        const std::string version = sys::os_version().version;   // "5.1", "6.2", "10.0"
+        const std::size_t dot = version.find('.');
+        const int major = std::atoi(version.c_str()), minor = dot == std::string::npos ? 0 : std::atoi(version.c_str() + dot + 1);
+        return major > 6 || (major == 6 && minor >= 2);
+    }();
+    return nest;
+}
+
 Handle make_job(const ProcessSpec& spec) {
     Handle job(CreateJobObjectW(nullptr, nullptr));
     if (!job.valid()) throw ToolError("<job>", 0, win::error_message(GetLastError()), "cannot create job object");
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
     limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    // (what the child starts may leave for jobs of its own; they end with the child, whose handles hold them)
+    if (!jobs_nest()) limits.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_BREAKAWAY_OK;
     if (spec.memory_limit != 0 && spec.memory_limit <= std::numeric_limits<SIZE_T>::max()) {   // (a 32-bit program cannot ask for 4 GB or more, which no program it starts on 32-bit Windows reaches)
         limits.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_JOB_MEMORY;
         limits.JobMemoryLimit = static_cast<SIZE_T>(spec.memory_limit);
@@ -214,6 +230,12 @@ struct Process::Impl {
     Handle in_w, out_r, err_r;        // our ends (each may be unset)
     std::string tool;
     Clock::time_point started;
+
+    // End the child and what it started (without a job of its own: the child alone).
+    void end(UINT code) {
+        if (job.valid()) TerminateJobObject(job.get(), code);
+        else TerminateProcess(process.get(), code);
+    }
 };
 
 namespace {
@@ -325,9 +347,9 @@ std::unique_ptr<Process::Impl> launch(const ProcessSpec& spec, bool stdin_pipe, 
         return CreateProcessW(is_batch ? nullptr : program->c_str(), cmdline.data(), nullptr, nullptr, TRUE, flags | more,
                               const_cast<wchar_t*>(block.c_str()), spec.cwd ? cwd.c_str() : nullptr, &si.StartupInfo, &pi);
     };
-    // A detached child leaves our own Job Object (so it outlives the program that started it); a Job Object that forbids
-    // leaving is lived in.
-    BOOL created = detached ? create(CREATE_BREAKAWAY_FROM_JOB) : FALSE;
+    // A detached child leaves our own Job Object (so it outlives the program that started it), and so does one that could not have a job of its
+    // own inside ours; a Job Object that forbids leaving is lived in.
+    BOOL created = detached || !jobs_nest() ? create(CREATE_BREAKAWAY_FROM_JOB) : FALSE;
     if (!created) created = create(0);
     if (!created) cannot_start(impl->tool, GetLastError());
     impl->process = Handle(pi.hProcess);
@@ -336,8 +358,11 @@ std::unique_ptr<Process::Impl> launch(const ProcessSpec& spec, bool stdin_pipe, 
     // Into the job before it runs a single instruction, so that nothing it starts can escape.
     if (impl->job.valid() && !AssignProcessToJobObject(impl->job.get(), impl->process.get())) {
         const DWORD code = GetLastError();
-        TerminateProcess(impl->process.get(), 1);
-        cannot_start(impl->tool, code);
+        if (jobs_nest() || code != ERROR_ACCESS_DENIED) {
+            TerminateProcess(impl->process.get(), 1);
+            cannot_start(impl->tool, code);
+        }
+        impl->job.reset();   // (somebody else's job, which it may not leave: it runs there)
     }
     ResumeThread(thread.get());
     impl->started = Clock::now();
@@ -400,14 +425,14 @@ ProcessResult run(const ProcessSpec& spec) {
     const DWORD wait_ms = spec.timeout.count() > 0 ? static_cast<DWORD>(spec.timeout.count()) : INFINITE;
     if (WaitForSingleObject(impl->process.get(), wait_ms) == WAIT_TIMEOUT) {
         result.timed_out = true;
-        TerminateJobObject(impl->job.get(), 1);
+        impl->end(1);
         WaitForSingleObject(impl->process.get(), INFINITE);
     }
     // The program is done; whatever it left running goes with the job so the pipes can reach their end.
-    TerminateJobObject(impl->job.get(), result.timed_out ? 1 : 0);
+    if (impl->job.valid()) TerminateJobObject(impl->job.get(), result.timed_out ? 1 : 0);
     // (the CPU time of every process the job ran, user and kernel, in 100 ns units)
     JOBOBJECT_BASIC_ACCOUNTING_INFORMATION accounting{};
-    if (QueryInformationJobObject(impl->job.get(), JobObjectBasicAccountingInformation, &accounting, sizeof accounting, nullptr)) {
+    if (impl->job.valid() && QueryInformationJobObject(impl->job.get(), JobObjectBasicAccountingInformation, &accounting, sizeof accounting, nullptr)) {
         result.cpu = std::chrono::milliseconds((accounting.TotalUserTime.QuadPart + accounting.TotalKernelTime.QuadPart) / 10000);
     }
     helpers.clear();   // joins
@@ -438,7 +463,7 @@ Process& Process::operator=(Process&& other) noexcept {
 Process::~Process() { kill(); }
 
 void Process::kill() {
-    if (impl_ && impl_->job.valid()) TerminateJobObject(impl_->job.get(), 1);
+    if (impl_ && impl_->process.valid()) impl_->end(1);
 }
 
 std::size_t Process::read(Stream which, ByteSpan buf) {

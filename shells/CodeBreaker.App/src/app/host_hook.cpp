@@ -9,6 +9,7 @@
 #include "app/analyze_command.hpp"
 
 extern "C" int cb_host_main_hook(int argc, char** argv) {
+    cb::engine::install_lane_makers();   // (it and its workers make the builds that Judge.exe judges)
     cb::jobs::WorkerKinds kinds;
     cb::engine::LaneKit::register_worker_kinds(kinds);
     cb::app::analyze_command::register_worker_kinds(kinds, cb::app::analyze_command::Environment{cb::config::current(), nullptr});

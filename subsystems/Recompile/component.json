@@ -6,6 +6,7 @@
   "description": "Static recompilation: the Xbox 360 recompiler and its title projects.",
   "dependencies": [
     "Core.Base.lib",
+    "Core.Decompiler.lib",
     "Decompiler.PowerPC.lib",
     "Decompiler.lib",
     "Formats.Media.dll",

@@ -1,7 +1,7 @@
 /* CbFormatsMedia.h: Formats.Media.dll, the driver of install media and the containers they are: CD and DVD images
    (ISO 9660, cooked or raw), floppy and hard disk images (FAT12/16/32, partitioned or not), module bundles, and the
    Xbox and Xbox 360 containers (STFS, XDVDFS, Games on Demand, FATX ...). It serves volumes: everything goes through
-   Core (CbCore_OpenVolume and the requests of CbDriver.h). Its one export is its entry point. */
+   Core (IoOpenVolume and the requests of CbDriver.h). Its one export is its entry point. */
 #ifndef CB_FORMATS_MEDIA_H
 #define CB_FORMATS_MEDIA_H
 

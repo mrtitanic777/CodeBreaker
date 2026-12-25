@@ -435,6 +435,7 @@ int run_all(int argc, char** argv) {
             }
             xml += "  </testcase>\n";
         }
+        std::fflush(stdout);   // (what a crash in the next test must not lose)
     }
     xml += "</testsuite>\n";
     if (list_only) return 0;

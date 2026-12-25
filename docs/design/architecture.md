@@ -32,7 +32,7 @@ CodeBreaker is laid out like Windows NT. A layer calls only the layers below it.
 
 ```
   Shells        CodeBreaker.exe (commands, window, MCP server), CodeBreaker.Start.exe (USB stick starter)
-  SDK           CodeBreaker.lib + CodeBreaker.h, the file opener (CodeBreaker.Files), the SDK (cbsdk.dll, include/cb)
+  SDK           CodeBreaker.dll + CodeBreaker.h, the file opener (CodeBreaker.Files), the SDK (cbsdk.dll, include/cb)
   Drivers       Formats.*                               Subsystems   Decompiler, Language.*, Emulator, Verify ...
   Kernel        Core.dll (objects, handles, namespace, driver model), Core.Base, Core.Store, Core.Knowledge, Core.Jobs
   Platform      Platform.dll (the operating system), Runtime (C++ helpers)
@@ -41,10 +41,11 @@ CodeBreaker is laid out like Windows NT. A layer calls only the layers below it.
 Two kinds of component exist ([RULES.md](../../RULES.md)):
 
 - **Binaries** (`Platform.dll`, `Core.dll`, the drivers `Formats.Windows.dll`, `Formats.Xbox.dll`, `Formats.Consoles.dll`,
-  `Formats.Media.dll`, `Formats.Archives.dll`, and the programs) meet through exported C functions with fixed ordinals, opaque
+  `Formats.Media.dll`, `Formats.Archives.dll`, `DotNet.dll`, and the programs) meet through exported C functions with fixed ordinals, opaque
   handles and caller-owned buffers.
 - **Linked components** (the decompiler, the languages, the emulator and the rest of the subsystems) are static libraries linked
-  into the program. Their interface is their C++ headers. There are no subsystem DLLs.
+  into the program. Their interface is their C++ headers. One subsystem is a DLL: `DotNet.dll`, which the rest of the program calls
+  through the library `DotNet.Client` ([kernel.md](kernel.md)).
 
 Each component is a folder with `include/`, `src/` and `tests/`, and a `README.md`. The C++ rules are in
 [the C++ guide](../development/cpp-guide.md).
@@ -93,7 +94,8 @@ records do not carry everything (forwarded exports; LE, W3 and DOS images) and g
 
 ### The SDK
 
-`CodeBreaker.lib` with `CodeBreaker.h` starts and stops the system, loads the drivers and walks the namespace. The disassembler,
+`CodeBreaker.dll` with `CodeBreaker.h` is the door into the kernel: it passes on every export of `Core.dll`, and starts and stops the
+system, loads the drivers and walks the namespace. The disassembler,
 the translator and the decompiler are not drivers, so programs reach them through the library SDK (`cb/disasm.h`,
 `cb/translate.h`, `cb/l2.h`, `cb/decompile.h`). See [the SDK](../sdk/README.md).
 
@@ -144,7 +146,7 @@ L2 is the typed tree every writer reads. No pass parses C text back. Names are p
 
 ![One program, one service](../images/architecture/05-program-and-service.svg)
 
-**Commands.** `shells/CodeBreaker.App/include/app/commands_catalog.inc` lists every command by name. `codebreaker --help` shows the
+**Commands.** Each part brings its own commands and what `help` says of them, in its `src/part.cpp` ([part.hpp](../../kernel/Core.Base/include/base/part.hpp)); the program's own are in `shells/CodeBreaker.App/include/app/commands_catalog.inc`. `codebreaker --help` shows the
 nine verbs (`convert`, `inspect`, `extract`, `build`, `check`, `compare`, `corpus`, `lookup`, `xbox`) and the commands that stay
 as they are; older command names still run but are hidden. The window, the command line and the MCP server use the same table.
 
@@ -190,9 +192,13 @@ body, so it is known in every module with that body ([naming](../guides/naming.m
 
 ### Caching and incremental work
 
-1. **The function store.** A function is not built or judged again if its *built signature* (compiled code and what it reaches)
-   and its profile are unchanged, so a comment added to its C changes nothing.
-2. **The cache** (`kernel/Core.Base/src/cache.cpp`). A result is filed under a hash of everything it depends on (the tool's bytes,
+1. **The function store.** A function is not judged again if its *built signature* and its profile are unchanged. The signature is its
+   compiled code and that of everything it reaches, each function by its address and not its name: a comment, a rename or an unused
+   declaration changes nothing. For 32-bit Windows it also holds the function's *footprint*: the part of the original its runs can
+   use (`subsystems/Verify/src/lanes/win32_footprint.cpp`). A function with the same signature in another version of the program, at
+   the same address, takes the verdict from there. A footprint is worked out from the bytes and may miss something, so each run is
+   checked against it; a verdict whose runs left the footprint is kept for that one program only.
+2. **The cache** (the kernel's: `kernel/Core.Cache`; keys: `kernel/Core.Base/src/cache.cpp`). A result is filed under a hash of everything it depends on (the tool's bytes,
    options, input), so it cannot go stale. State caches are capped (`cache_max_gb`, 2 GiB), the build cache shared by every
    checkout too (`build_cache_max_gb`, 6 GiB). Results of an older code generation are dropped. `codebreaker cache` shows, prunes
    and clears it. A cached compiler object is keyed by bytes, never by path or date, and rewritten for the folder it is used in.
@@ -274,7 +280,7 @@ corpus.
 
 | Job | The engine | Not yet one |
 |---|---|---|
-| Decompile native code | Ghidra's C++ core, forked: `subsystems/Decompiler/src/decompile/engine` | Runs as `decompiler.exe` |
+| Decompile native code | Ghidra's C++ core, forked: `kernel/Core.Decompiler/src/decompile/engine` | Runs as `decompiler.exe` |
 | Disassemble | The SLEIGH reader ([the disassembler](disassembler.md)) | |
 | Decompile Java bytecode | Fernflower ported to C++: `subsystems/Java/src/decompiler` | Its own writer still prints Java text (item 4) |
 | Decompile .NET | ILSpy ported to C++: `subsystems/DotNet` ([.NET](dotnet.md)) | |

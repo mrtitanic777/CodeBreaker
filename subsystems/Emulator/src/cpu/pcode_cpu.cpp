@@ -34,7 +34,7 @@ std::atomic<int> g_force{-1};   // -1: the environment; 0 / 1: forced
 
 std::filesystem::path languages() {
     if (const auto env = cb::env::path("CB_LANGUAGES_DIR")) return *env;
-    return config::current().checkout_root() / "subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages";
+    return config::current().checkout_root() / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
 }
 
 constexpr std::pair<const char*, std::uint8_t> kFlags[] = {{"N", m::status::N}, {"V", m::status::V}, {"B", m::status::B}, {"D", m::status::D},

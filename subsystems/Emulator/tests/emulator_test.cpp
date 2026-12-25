@@ -48,7 +48,8 @@ constexpr std::uint32_t kText = 0x1000, kIdata = 0x2000;   // the sections' RVAs
 constexpr std::uint32_t kSleepSlot = kBase + 0x2050;       // the import address table slot of kernel32.dll!Sleep
 
 // The functions of the module, as offsets in its code section.
-constexpr std::uint32_t kAdd = 0x00, kSleepy = 0x20, kLoop = 0x50, kInvalid = 0x70, kClobber = 0x90, kReadMem = 0xB0, kCaller = 0x100;
+constexpr std::uint32_t kAdd = 0x00, kSleepy = 0x20, kLoop = 0x50, kInvalid = 0x70, kClobber = 0x90, kReadMem = 0xB0, kCaller = 0x100,
+                        kGiven = 0x120, kReadScratch = 0x140;
 
 // The code section of the main module.
 Bytes emu_main_text() {
@@ -68,6 +69,9 @@ Bytes emu_main_text() {
     emu_place(t, kReadMem, {0x55, 0x8B, 0xEC, 0xA1, 0x00, 0x00, 0x60, 0x00, 0x5D, 0xC3});   // return *(int*)0x600000
     // int caller(void) { return f_in_the_overlay(); }   (call 10001000h: rel32 = 10001000h - 401108h = 0FBFFEF8h)
     emu_place(t, kCaller, {0x55, 0x8B, 0xEC, 0xE8, 0xF8, 0xFE, 0xBF, 0x0F, 0x5D, 0xC3});
+    // void given(void) { Sleep((HANDLE*)0x200010); }   int read_scratch(void) { return *(int*)0x200010; }
+    emu_place(t, kGiven, {0x55, 0x8B, 0xEC, 0x68, 0x10, 0x00, 0x20, 0x00, 0xFF, 0x15, 0x50, 0x20, 0x40, 0x00, 0x5D, 0xC3});
+    emu_place(t, kReadScratch, {0x55, 0x8B, 0xEC, 0xA1, 0x10, 0x00, 0x20, 0x00, 0x5D, 0xC3});
     return t;
 }
 
@@ -495,6 +499,27 @@ CB_TEST("emulate.emulator.the_stand_ins_answers_come_from_the_environment", [] {
     for (int i = 0; i < 3; ++i) (void)tracer.trace("main.dll", FuncSelector{std::uint64_t{kSleepy}}, o);
     CB_CHECK_EQ(asked.size(), std::size_t{1});   // (cached after the first)
     CB_CHECK_EQ(asked[0], "Sleep");
+});
+
+CB_TEST("emulate.emulator.what_an_import_gave_back_through_a_pointer_is_gone_for_the_next_run", [] {
+    Modules mods;
+    Environment env = mods.environment();
+    env.prototype = [](std::string_view) {
+        symbols::prototypes::Prototype p;
+        p.parameters = {{"PHANDLE", "result"}};
+        return std::optional(p);
+    };
+    Tracer tracer(env);
+    for (const bool lean : {false, true}) {
+        TraceOptions o;
+        o.stub_externals = o.reuse = o.fast = true;
+        o.lean = lean;
+        o.argc = emu_argc_of_sleep();
+        const auto left = [&] { return tracer.trace("main.dll", FuncSelector{std::uint64_t{kReadScratch}}, o).ret.value_or(1); };
+        CB_CHECK_EQ(left(), 0u);
+        CB_CHECK(tracer.trace("main.dll", FuncSelector{std::uint64_t{kGiven}}, o).exit == Exit::Returned);
+        CB_CHECK_EQ(left(), 0u);   // (the machine is kept: nothing else ever cleared it)
+    }
 });
 
 CB_TEST("emulate.emulator.builtin_argc_reads_the_win32_model", [] {

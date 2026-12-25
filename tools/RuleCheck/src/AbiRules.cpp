@@ -2,6 +2,7 @@
 // registered ordinals and tested; status codes and object types each live in their one registry.
 #include "Rules.hpp"
 
+#include <cctype>
 #include <map>
 #include <set>
 
@@ -72,6 +73,17 @@ bool UsedByTests(const ComponentModel& component, const std::string& name) {
     return false;
 }
 
+// Whether an export starts with its component's prefix or, in a binary with managers, with one of them: ObOpenObject.
+bool CarriesItsPrefix(const ComponentManifest& manifest, const std::string& name) {
+    for (const std::string& manager : manifest.managers) {
+        if (name.size() > manager.size() && name.rfind(manager, 0) == 0 &&
+            std::isupper(static_cast<unsigned char>(name[manager.size()])) != 0) {
+            return true;
+        }
+    }
+    return !manifest.prefix.empty() && name.rfind(manifest.prefix, 0) == 0;
+}
+
 void CheckExports(const SystemModel& model, Report& report) {
     std::map<std::string, std::string> seen;  // export -> the binary that exports it
     for (const ComponentModel& component : model.components) {
@@ -81,8 +93,8 @@ void CheckExports(const SystemModel& model, Report& report) {
             continue;
         }
         for (const ExportEntry& entry : manifest.exports) {
-            if (entry.name.rfind(manifest.prefix, 0) != 0 || manifest.prefix.empty()) {
-                report.Add(7, path, 0, entry.name + " does not start with the prefix " + manifest.prefix);
+            if (!CarriesItsPrefix(manifest, entry.name)) {
+                report.Add(7, path, 0, entry.name + " does not start with the prefix " + manifest.prefix + " or a manager");
             }
             if (!DeclaredInPublicHeader(component, entry.name)) {
                 report.Add(7, path, 0, entry.name + " is not declared in any of its public headers");
@@ -177,7 +189,7 @@ void CheckObjectTypeOwners(const SystemModel& model, Report& report) {
         for (const ScannedSource& source : component.sources) {
             for (std::size_t i = 0; i < source.codeLines.size(); ++i) {
                 const std::string& line = source.codeLines[i];
-                if (line.find("CbCore_RegisterObjectType") == std::string::npos) {
+                if (line.find("ObRegisterObjectType") == std::string::npos) {
                     continue;
                 }
                 for (const auto& [type, owner] : owners) {

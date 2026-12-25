@@ -1,7 +1,6 @@
 // cb-unity: alone (test helpers named for this module)
 // Tests of `judge-cs-cpp`: the command's shape, the score table, the C# -> C++17 back end on a program's checked-in IR (no SDK needed), and,
 // where the machine has the .NET SDK and a C++ compiler, whole programs judged by running the C# and its C++17 translation side by side.
-#include "translate/judge_cs_cpp_command.hpp"
 
 #include <algorithm>
 #include <iostream>
@@ -14,6 +13,9 @@
 #include "core/testing.hpp"
 #include "translate/backends/csharp_cpp17.hpp"
 #include "l2/l2.hpp"
+#include "translate/host_cxx.hpp"
+#include "translate/judge_cs_cpp_command.hpp"
+#include "translate/translation_score.hpp"
 
 namespace {
 
@@ -41,7 +43,7 @@ struct JcctTools {
 JcctTools jcct_tools() {
     JcctTools t;
     t.sdk = cb::translate::dotnet::Sdk::find();
-    t.cxx = jcc::find_cxx("");
+    t.cxx = cb::translate::host_cxx::find_cxx("");
     return t;
 }
 
@@ -56,13 +58,13 @@ CB_TEST("translate.judge_cs_cpp.the_command_is_named_and_documented", [] {
 });
 
 CB_TEST("translate.judge_cs_cpp.a_missing_compiler_is_none", [] {
-    CB_CHECK(!jcc::find_cxx("no-such-folder/no-such-compiler.exe").has_value());
+    CB_CHECK(!cb::translate::host_cxx::find_cxx("no-such-folder/no-such-compiler.exe").has_value());
 });
 
 CB_TEST("translate.judge_cs_cpp.the_table_has_a_row_per_program", [] {
     jcc::Score a{.program = "Alpha", .lowers = true, .writes = true, .compiles = true, .agrees = true};
     jcc::Score b{.program = "Beta", .lowers = true, .writes = false, .detail = "declined: Beta.Run goto: a goto into a block | with a bar"};
-    const std::string t = jcc::table({a, b});
+    const std::string t = cb::translate::translation_score::table({a, b});
     CB_CHECK(t.starts_with("| program | lowers | writes | compiles | agrees | detail |\n"));
     CB_CHECK(t.find("| Alpha | yes | yes | yes | yes |  |\n") != std::string::npos);
     CB_CHECK(t.find("| Beta | yes | NO | - | - | declined: Beta.Run goto: a goto into a block \\| with a bar |\n") != std::string::npos);

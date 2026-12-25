@@ -30,6 +30,8 @@
 #include "decompile/frame16.hpp"
 #include "decompile/calls16.hpp"
 #include "decompile/globals16.hpp"
+#include "decompile/kernel_programs.hpp"
+#include "decompile/kernel_workers.hpp"
 #include "decompile/locals16.hpp"
 #include "decompile/shape16.hpp"
 #include "decompile/structs16.hpp"
@@ -52,7 +54,7 @@ std::filesystem::path engine_bin(const config::Config& config) {
 }
 
 std::filesystem::path own_languages(const std::filesystem::path& checkout) {
-    return checkout / "subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages";
+    return checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
 }
 
 std::filesystem::path languages(const config::Config& config) {
@@ -509,6 +511,8 @@ std::size_t noted_finished(const std::filesystem::path& folder) {
     return lines;
 }
 
+std::string keyed_text(const std::string& description_text);
+
 }  // namespace
 
 // Run the native program on the description; chunks of functions as processes of their own. -> (stdout, stderr, whether every
@@ -540,6 +544,33 @@ Decompiler::NativeOutput Decompiler::run_native(const std::filesystem::path& des
     }
     if (wanted.empty()) return {};   // (no code: a font or resource-only module)
     if (progress_) progress_(0, wanted.size());
+    // A few functions: the kernel, where the program's analysis is kept ready. Not one tried again with room for a large function: it may take
+    // more memory than anything else here, and over the limit only a process of its own can say so.
+    if (threads.empty() && wanted.size() <= kChunk && !max_instructions) {
+        const std::string text = fs::read_text(description);
+        if (const auto core = kernel_programs::kernel_for(context_.settings.program, text)) {
+            const std::string key = base::cache::key({keyed_text(text)});
+            const kernel_programs::Request request{.key = key, .description = text, .structures = env["CB_STRUCTS"] == "1", .l2 = l2 || env::flag("CB_L2"),
+                                                   .frame16 = env::flag("CB_FRAME16")};
+            const auto told = [&](std::size_t done) {
+                if (progress_) progress_(done, wanted.size());
+            };
+            if (const auto out = kernel_programs::decompile(*core, context_.settings.languages, request, wanted, told)) return {program_text(as_bytes(*out)), {}, true};
+        }
+    }
+    // Else the kernels of worker processes, kept ready between requests. Whatever they cannot do, the program does.
+    const std::optional<std::filesystem::path> worker = threads.empty() ? kernel_workers::worker_for(context_.settings.program) : std::nullopt;
+    std::atomic<std::size_t> by_workers{0};
+    const auto run_chunk = [&](std::span<const Va> functions, bool named, const std::map<std::string, std::string>& chunk_env) -> NativeOutput {
+        if (worker) {
+            const kernel_workers::Request request{.description = description, .structures = env.at("CB_STRUCTS") == "1", .l2 = l2 || env::flag("CB_L2"),
+                                                  .frame16 = env::flag("CB_FRAME16"),
+                                                  .max_instructions = max_instructions ? static_cast<std::uint32_t>(*max_instructions) : 0};
+            if (auto made = kernel_workers::decompile(*worker, context_.settings.languages, request, functions, [&] { ++by_workers; }))
+                return {program_text(as_bytes(made->text)), std::move(made->notes), made->whole};
+        }
+        return resuming(description, named, chunk_env, std::vector<Va>(functions.begin(), functions.end()));
+    };
     // each process notes the functions it finishes in a file of this run's own folder: the count reaches the window while it works
     const std::filesystem::path notes = description.parent_path() / std::format("progress-{:x}-{}", static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count()) ^ reinterpret_cast<std::uintptr_t>(this), progress_runs_.fetch_add(1));
     std::error_code notes_ec;
@@ -552,7 +583,7 @@ Decompiler::NativeOutput Decompiler::run_native(const std::filesystem::path& des
             std::filesystem::remove_all(folder, ec);
         }
     } notes_gone{notes};
-    const auto noted = [&] { return std::min(wanted.size(), noted_finished(notes)); };
+    const auto noted = [&] { return std::min(wanted.size(), by_workers.load() + noted_finished(notes)); };
     if (!threads.empty() || wanted.size() <= kChunk) {   // (set by hand: as it says)
         env["CB_PROGRESS_FILE"] = fs::to_text(notes / "whole.txt");
         NativeOutput whole_run;
@@ -561,7 +592,7 @@ Decompiler::NativeOutput Decompiler::run_native(const std::filesystem::path& des
         // (one dedicated side thread, not a pool: the caller polls the notes for progress while this one runs the whole program)
         std::thread runner([&] {
             try {
-                whole_run = resuming(description, !only.empty(), env, wanted);
+                whole_run = run_chunk(wanted, !only.empty(), env);
             } catch (...) {
                 failed = std::current_exception();
             }
@@ -599,7 +630,7 @@ Decompiler::NativeOutput Decompiler::run_native(const std::filesystem::path& des
             try {
                 std::map<std::string, std::string> chunk_env = env;
                 chunk_env["CB_PROGRESS_FILE"] = fs::to_text(notes / std::format("chunk-{}.txt", i));
-                parts[i] = resuming(description, true, chunk_env, chunks[i]);
+                parts[i] = run_chunk(chunks[i], true, chunk_env);
             } catch (...) {   // (handed to the caller below, once every process has ended)
                 failed[i] = std::current_exception();
             }

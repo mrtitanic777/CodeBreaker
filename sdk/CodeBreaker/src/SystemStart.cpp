@@ -4,7 +4,7 @@
 #include "CodeBreaker.h"
 
 extern "C" CbStatus CbSdk_Start(void) {
-    CbStatus status = CbCore_Initialize();
+    CbStatus status = KeInitialize();
     if (CB_FAILED(status)) {
         return status;
     }
@@ -18,7 +18,7 @@ extern "C" CbStatus CbSdk_Start(void) {
 }
 
 extern "C" CbStatus CbSdk_Stop(void) {
-    return CbCore_Shutdown();
+    return KeShutdown();
 }
 
 extern "C" const char* CbSdk_GetStatusName(CbStatus status) {

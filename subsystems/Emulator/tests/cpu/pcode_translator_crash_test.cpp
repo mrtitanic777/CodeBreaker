@@ -32,7 +32,7 @@ namespace sl = decompile::sleigh;
 
 std::filesystem::path languages_dir() {
     if (const auto env = env::path("CB_LANGUAGES_DIR")) return *env;
-    return config::current().checkout_root() / "subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages";
+    return config::current().checkout_root() / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
 }
 
 std::vector<std::uint8_t> le_bytes(std::uint32_t w) {

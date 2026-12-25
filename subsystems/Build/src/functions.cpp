@@ -12,6 +12,7 @@
 #include "core/crypto.hpp"
 #include "core/error.hpp"
 #include "core/env.hpp"
+#include "core/dos_name.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
 #include "core/process.hpp"
@@ -378,7 +379,7 @@ std::optional<Bytes> omf_here(ByteView object, const stdfs::path& folder) {
                 Bytes moved = now;
                 moved.insert(moved.end(), dep.begin() + static_cast<std::ptrdiff_t>(was.size()), dep.end());
                 if (moved.size() > 255) return std::nullopt;
-                const stdfs::path there = fs::from_text(text::from_latin1(moved));
+                const stdfs::path there = fs::from_text(fs::dos_name(text::from_latin1(moved)));
                 std::error_code ec;
                 if (!stdfs::is_regular_file(there, ec)) return std::nullopt;
                 const auto stamp = dos_stamp(there);
@@ -416,7 +417,59 @@ std::string message_here(ByteView kept, const stdfs::path& folder) {
     return text::replace_all(text::sanitize_utf8(as_text(kept)), kMarkedFolder, folder_text(folder));
 }
 
-std::optional<std::string> object_digest(const stdfs::path& object) {
+namespace {
+
+// The names an OMF record holds, with those of `labels` replaced: an external's or a public's symbol, decoration kept (`_name@8`).
+// A record of another kind, or one that does not read as its kind says, is taken as it is.
+void hash_omf_record(crypto::Hasher& h, std::uint8_t kind, ByteView body, const Labels& labels) {
+    constexpr std::uint8_t kExtdef = 0x8C, kPubdef = 0x90, kPubdef32 = 0x91;
+    const bool external = kind == kExtdef, is_public = kind == kPubdef || kind == kPubdef32;
+    const auto add = [&](ByteView what) {   // (the kind and the length first: two records never read as one)
+        const std::string head = std::format("{:x}:{}:", kind, what.size());
+        h.update(ByteView(reinterpret_cast<const std::uint8_t*>(head.data()), head.size()));
+        h.update(what);
+    };
+    if (labels.empty() || (!external && !is_public)) {
+        add(body);
+        return;
+    }
+    std::vector<std::uint8_t> out;
+    std::size_t at = 0;
+    const auto copy = [&](std::size_t n) {
+        if (at + n > body.size()) return false;
+        out.insert(out.end(), body.begin() + static_cast<std::ptrdiff_t>(at), body.begin() + static_cast<std::ptrdiff_t>(at + n));
+        at += n;
+        return true;
+    };
+    const auto index = [&] { return at < body.size() && copy((body[at] & 0x80) != 0 ? 2 : 1); };   // (an OMF index: one byte, or two)
+    bool reads = true;
+    if (is_public) {
+        const std::size_t base = at;
+        reads = index() && index();
+        if (reads && body[base] == 0 && at == base + 2 && body[base + 1] == 0) reads = copy(2);   // (no segment: a frame number)
+    }
+    while (reads && at < body.size()) {
+        const std::size_t length = body[at];
+        if (at + 1 + length > body.size()) {
+            reads = false;
+            break;
+        }
+        const std::string symbol(reinterpret_cast<const char*>(body.data()) + at + 1, length);
+        const std::string plain = plain_symbol(symbol);
+        const auto label = labels.find(plain);
+        std::string said = symbol;
+        if (label != labels.end() && !plain.empty()) said.replace(said.find(plain), plain.size(), "{" + label->second + "}");
+        out.insert(out.end(), said.begin(), said.end());
+        out.push_back(0);
+        at += 1 + length;
+        reads = (!is_public || copy(kind == kPubdef32 ? 4 : 2)) && index();
+    }
+    add(reads ? ByteView(out.data(), out.size()) : body);
+}
+
+}  // namespace
+
+std::optional<std::string> object_digest(const stdfs::path& object, const Labels& labels) {
     Bytes data;
     try {
         data = fs::read_file(object);
@@ -431,7 +484,7 @@ std::optional<std::string> object_digest(const stdfs::path& object) {
             const std::size_t size = data[p + 1] | (static_cast<std::size_t>(data[p + 2]) << 8);
             if (kind != kOmfTheadr && kind != kOmfComent && kind != kOmfModend && kind != kOmfModend32) {
                 const std::size_t end = std::min(data.size(), p + 3 + size - (size > 0 ? 1 : 0));   // (without the record's checksum)
-                h.update(ByteView(data.data() + p, end - p));
+                hash_omf_record(h, kind, ByteView(data.data() + p + 3, end > p + 3 ? end - p - 3 : 0), labels);
             }
             p += 3 + size;
         }
@@ -506,8 +559,6 @@ struct FunctionBuilder::Impl {
     int serve_depth = 0;
     ServedCounts counts;
 
-    mutable std::mutex digests_mutex;
-    std::map<stdfs::path, std::map<std::string, std::string>> digests;   // the last build of each folder
 
     std::mutex links_mutex;
     std::map<stdfs::path, std::string> link_logs;   // what the linker said last, by folder
@@ -545,16 +596,15 @@ struct FunctionBuilder::Impl {
         return it == link_logs.end() ? std::string() : it->second;
     }
 
-    void note_objects(const stdfs::path& outdir, const std::map<std::string, std::string>& stems, const Reasons& dropped,
-                      const std::vector<std::string>& gone = {}) {
+    static std::map<std::string, std::string> note_objects(const stdfs::path& outdir, const std::map<std::string, std::string>& stems, const Reasons& dropped,
+                                                    const Labels& labels = {}, const std::vector<std::string>& gone = {}) {
         std::map<std::string, std::string> out;
         for (const auto& [name, stem] : stems) {
-            const auto digest = object_digest(outdir / (stem + ".obj"));
+            const auto digest = object_digest(outdir / (stem + ".obj"), labels);
             out[name] = (dropped.contains(name) ? "stand-in:" : "") + digest.value_or("none");
         }
         for (const std::string& name : gone) out[name] = "the original's";
-        std::lock_guard lock(digests_mutex);
-        digests[outdir] = std::move(out);
+        return out;
     }
 };
 
@@ -843,13 +893,6 @@ std::vector<Compiled> FunctionBuilder::compile_groups(const Compiler& cc, std::s
     return out;
 }
 
-std::optional<std::map<std::string, std::string>> FunctionBuilder::object_digests(const stdfs::path& outdir) const {
-    std::lock_guard lock(impl_->digests_mutex);
-    const auto it = impl_->digests.find(outdir);
-    if (it == impl_->digests.end()) return std::nullopt;
-    return it->second;
-}
-
 // ---- building a DLL -------------------------------------------------------------------------------------------------
 
 namespace {
@@ -989,8 +1032,10 @@ Built16 FunctionBuilder::build16(const Tools16& tools, const Build16Input& in) {
         live = std::move(kept);
         std::tie(dll, why) = impl_->link(tools.wlink, wcc.env, outdir, lines);
     }
-    impl_->note_objects(outdir, stems, dropped);
     Built16 built;
+    Labels labels;
+    for (const auto& [name, label] : in.labels) labels[plain_symbol(name)] = label;
+    built.objects = impl_->note_objects(outdir, stems, dropped, labels);
     if (!dll) {
         built.dropped = std::move(dropped);
         for (const std::string& n : live) built.dropped.insert_or_assign(n, data_problem.empty() ? "link: " + why : "the module's data does not compile: " + data_problem);
@@ -1089,7 +1134,10 @@ Built32 FunctionBuilder::build32(const Tools32& tools, const Build32Input& in) {
         if (in.originals.contains(name) && stems.contains(name)) gone.push_back(name);
     }
     for (const std::string& n : gone) stems.erase(n);   // no stand-in where the original itself can be called
-    impl_->note_objects(outdir, stems, dropped, gone);
+    Labels labels;   // (a function is its address: the name it was given says nothing of its code)
+    for (const auto& [name, va] : in.originals) labels[plain_symbol(name)] = std::format("{:x}", va);
+    Built32 built;
+    built.objects = impl_->note_objects(outdir, stems, dropped, labels, gone);
     // undefsok: a call to a function that is not there is left unresolved (it then fails its test)
     std::vector<std::string> lines = {"system nt_dll", "name m.dll", "option quiet", "option undefsok"};
     lines.insert(lines.end(), tools.link_head.begin(), tools.link_head.end());
@@ -1137,7 +1185,6 @@ Built32 FunctionBuilder::build32(const Tools32& tools, const Build32Input& in) {
             }
         }
     }
-    Built32 built;
     built.dropped = std::move(dropped);
     if (!dll) {
         for (const std::string& n : live) built.dropped.insert_or_assign(n, "link: " + why);
@@ -1449,28 +1496,37 @@ BuiltPowerPc FunctionBuilder::build_msvc(const MsvcBuild& tools, std::string_vie
         for (const std::string& n : extern_names) parts.push_back(std::format("#pragma optimize(\"\", off)\nuint8 {}() {{ return {}; }}", n, e++));
         if (!parts.empty()) (void)compile_ppc("externs", text::join(parts, "\n"));
     }
-    impl_->note_objects(outdir, stems, dropped);
+    BuiltPowerPc built;
+    built.objects = impl_->note_objects(outdir, stems, dropped);
     std::vector<std::string> objects;
     for (const std::string& n : order)
         if (stems.contains(n)) objects.push_back(stems.at(n) + ".obj");
     if (!extern_names.empty()) objects.push_back("externs.obj");
     write_source(outdir / "m.rsp", text::join(objects, "\n") + "\n");
-    remove_quietly(outdir / "m.dll");
-    remove_quietly(outdir / "m.map");
     std::vector<std::string> link_args = {"/nologo", "/DLL", "/NOENTRY", "/NODEFAULTLIB", "/FIXED", "/OPT:NOREF", "/OPT:NOICF", "/FORCE",
                                           "/IGNORE:4006,4088", "/MAP:m.map", std::format("/BASE:0x{:X}", base), "/OUT:m.dll", "@m.rsp"};
     link_args.insert(link_args.begin() + 5, tools.link_flags.begin(), tools.link_flags.end());
     if (!tools.lib.empty()) link_args.push_back(fs::to_text(tools.lib));
-    const process::ProcessResult r = run_tool(tools.link, link_args, outdir, {}, kLinkTimeout);
+    // The map is what says where each function is, and the linker writes it last. One that stopped before that (the Xbox 360's did, beside another
+    // CodeBreaker linking the same program: an image, and a map of no bytes) is run again; the second time its answer stands.
+    std::error_code ec;
+    const auto linked = [&] {
+        return stdfs::is_regular_file(outdir / "m.dll", ec) && stdfs::is_regular_file(outdir / "m.map", ec) && stdfs::file_size(outdir / "m.map", ec) > 0;
+    };
+    process::ProcessResult r;
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        remove_quietly(outdir / "m.dll");
+        remove_quietly(outdir / "m.map");
+        r = run_tool(tools.link, link_args, outdir, {}, kLinkTimeout);
+        if (r.timed_out || linked()) break;
+    }
     std::vector<std::string> live;
     for (const std::string& n : order)
         if (!dropped.contains(n)) live.push_back(n);
-    BuiltPowerPc built;
     built.dropped = std::move(dropped);
-    std::error_code ec;
-    if (r.timed_out || !stdfs::is_regular_file(outdir / "m.dll", ec)) {
+    if (r.timed_out || !linked()) {
         std::string why = r.timed_out ? "the linker ran past its time limit and was stopped" : tail_of(text::trim(log_of(r)), kMaxLinkLogTail);
-        if (why.empty()) why = "the linker produced nothing";
+        if (why.empty()) why = std::format("the linker stopped before it was done (exit {})", r.exit_code);
         for (const std::string& n : live) built.dropped.insert_or_assign(n, "link: " + why);
         return built;
     }

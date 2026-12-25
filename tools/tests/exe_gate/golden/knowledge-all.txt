@@ -1,10 +1,64 @@
 exit: 0
 --- stdout
 <work>/state/db/knowledge.v2.sqlite
+  atari2600 registers                     69      10.2 KB  authored 69                  config/knowledge/atari2600/registers.json
+  atari5200 registers                     98      15.1 KB  authored 98                  config/knowledge/atari5200/registers.json
+  atari7800 registers                     55       7.8 KB  authored 55                  config/knowledge/atari7800/registers.json
+  cdi      registers                     37       5.1 KB  authored 37                  config/knowledge/cdi/registers.json
+  chf      registers                      5       0.7 KB  authored 5                   config/knowledge/chf/registers.json
+  coleco   registers                     56       7.5 KB  authored 56                  config/knowledge/coleco/registers.json
+  cpc      registers                    216      31.6 KB  authored 216                 config/knowledge/cpc/registers.json
+  dos      interrupt                     27      22.8 KB  authored 27                  config/symbols/dos_interrupts.json
+  dos      services                     107      12.1 KB  authored 107                 config/knowledge/dos/services.json
+  dreamcast registers                   1593     261.8 KB  authored 1593                config/knowledge/dreamcast/registers.json
+  gamecube registers                    134      21.2 KB  authored 134                 config/knowledge/gamecube/registers.json
+  gb       registers                     59       9.7 KB  authored 59                  config/knowledge/gb/registers.json
+  gba      registers                     97      16.0 KB  authored 97                  config/knowledge/gba/registers.json
+  genesis  registers                     17       2.5 KB  authored 17                  config/knowledge/genesis/registers.json
+  intv     registers                     58       9.6 KB  authored 58                  config/knowledge/intv/registers.json
+  jaguar   registers                    107      16.2 KB  authored 107                 config/knowledge/jaguar/registers.json
+  lynx     registers                    203      31.7 KB  authored 203                 config/knowledge/lynx/registers.json
+  msx      registers                     47       6.2 KB  authored 47                  config/knowledge/msx/registers.json
+  n3ds     registers                      8       1.3 KB  authored 8                   config/knowledge/n3ds/registers.json
+  n64      registers                     74      12.1 KB  authored 74                  config/knowledge/n64/registers.json
+  nds      registers                    360      58.3 KB  authored 360                 config/knowledge/nds/registers.json
+  neogeo   registers                     62      10.2 KB  authored 62                  config/knowledge/neogeo/registers.json
+  nes      registers                     30       4.3 KB  authored 30                  config/knowledge/nes/registers.json
+  ngp      registers                     71      11.5 KB  authored 71                  config/knowledge/ngp/registers.json
+  o2       registers                      4       0.6 KB  authored 4                   config/knowledge/o2/registers.json
+  pce      registers                     35       5.3 KB  authored 35                  config/knowledge/pce/registers.json
+  ps1      registers                     69      11.1 KB  authored 69                  config/knowledge/ps1/registers.json
+  ps2      registers                    199      31.8 KB  authored 199                 config/knowledge/ps2/registers.json
+  psp      registers                      7       1.0 KB  authored 7                   config/knowledge/psp/registers.json
+  saturn   registers                    180      29.0 KB  authored 180                 config/knowledge/saturn/registers.json
+  sega32x  registers                     37       6.3 KB  authored 37                  config/knowledge/sega32x/registers.json
+  segacd   registers                     27       4.3 KB  authored 27                  config/knowledge/segacd/registers.json
+  sh2      registers                     52       8.9 KB  authored 52                  config/knowledge/sh2/registers.json
+  sms      registers                     14       2.1 KB  authored 14                  config/knowledge/sms/registers.json
+  snes     registers                    192      29.2 KB  authored 192                 config/knowledge/snes/registers.json
+  threedo  registers                     19       3.2 KB  authored 19                  config/knowledge/threedo/registers.json
+  vb       registers                     87      13.8 KB  authored 87                  config/knowledge/vb/registers.json
+  vectrex  registers                     76      10.3 KB  authored 76                  config/knowledge/vectrex/registers.json
+  vxd      api_model                      6       0.2 KB  authored 6                   config/knowledge/models/vxd.json
   vxd      device                       109       1.7 KB  authored 109                 config/symbols/driver_services.json
   vxd      driver                        25       0.4 KB  authored 25                  config/symbols/driver_services.json
   vxd      message                       51       1.2 KB  authored 51                  config/symbols/driver_services.json
+  vxd      messages                      51       5.6 KB  authored 51                  config/knowledge/vxd/messages.json
   vxd      service_table                 38      28.3 KB  authored 38                  config/symbols/driver_services.json
+  wii      registers                     25       3.9 KB  authored 25                  config/knowledge/wii/registers.json
+  wiiu     registers                      1       0.2 KB  authored 1                   config/knowledge/wiiu/registers.json
+  win16    api_model                     27       2.5 KB  authored 27                  config/knowledge/models/win16.json
+  win16    kernel_ordinal                17       0.3 KB  authored 17                  config/knowledge/models/win16.json
+  win16    signature                  10292    1735.3 KB  authored 10292               config/symbols/runtime_signatures.json
+  win32    api_model                     97       2.6 KB  authored 97                  config/knowledge/models/win32.json
+  win32    argument_bytes.header       7279      99.5 KB  authored 7279                config/symbols/win32_arguments.json
+  win32    signature                  10712    2058.1 KB  authored 10712               config/symbols/runtime_signatures.json
+  win64    signature                  10418    2271.8 KB  authored 10418               config/symbols/runtime_signatures.json
+  windows  messages                     130      11.3 KB  authored 130                 config/knowledge/windows/messages.json
+  windows  ordinal_names                  9     249.9 KB  authored 9                   config/symbols/ordinal_names.json
+  wonderswan registers                     78      11.7 KB  authored 78                  config/knowledge/wonderswan/registers.json
+  xbox360  ordinals                    2252     289.2 KB  authored 2252                config/knowledge/xbox360/ordinals.json
+  zx       registers                     23       3.1 KB  authored 23                  config/knowledge/zx/registers.json
   (bodies) 0 recorded, 0 distinct, 0 in two or more modules
 --- files
 --- stderr (not compared)

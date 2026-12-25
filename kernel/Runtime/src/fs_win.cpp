@@ -1,6 +1,7 @@
 // The Windows implementation of core/fs.hpp (Win32 W calls; paths are UTF-16 inside, UTF-8 at the interface).
 #ifdef _WIN32
 #include <cstdlib>
+#include "core/dos_name.hpp"
 #include "core/fs.hpp"
 
 #include <windows.h>
@@ -93,6 +94,10 @@ std::string to_text(const stdfs::path& p) { return win::from_wide(p.generic_wstr
 
 stdfs::path from_text(std::string_view utf8) { return stdfs::path(win::to_wide(utf8)); }
 
+bool is_foreign_path(std::string_view) { return false; }
+
+std::string dos_name(std::string name) { return name; }
+
 stdfs::path full_names(const stdfs::path& p) {
     const std::wstring w = p.native();
     const DWORD need = GetLongPathNameW(w.c_str(), nullptr, 0);
@@ -166,8 +171,15 @@ void write_file_atomic(const stdfs::path& p, ByteView data) {
     tmp += ".tmp-" + unique_suffix();
     try {
         write_all(tmp, data);
-        if (!MoveFileExW(native(tmp).c_str(), native(p).c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-            throw_io(p, GetLastError(), "cannot replace");
+        // A virus scanner or the search index opens a file just written, for a moment, and it cannot be replaced meanwhile: tried again for
+        // about a second. (a folder or a read-only file in the way stays in the way)
+        for (DWORD wait = 1; !MoveFileExW(native(tmp).c_str(), native(p).c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH); wait *= 2) {
+            const DWORD error = GetLastError();
+            const DWORD there = GetFileAttributesW(native(p).c_str());
+            const bool stays = there != INVALID_FILE_ATTRIBUTES && (there & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_READONLY)) != 0;
+            if ((error != ERROR_ACCESS_DENIED && error != ERROR_SHARING_VIOLATION) || stays || wait > 512) throw_io(p, error, "cannot replace");
+            Sleep(wait);
+        }
     } catch (...) {
         DeleteFileW(native(tmp).c_str());   // best effort: the temp file must not stay behind
         throw;
@@ -187,6 +199,13 @@ void make_dirs(const stdfs::path& p) {
     DWORD error = GetLastError();
     if (error == ERROR_PATH_NOT_FOUND && p.has_parent_path() && p.parent_path() != p) {
         make_dirs(p.parent_path());   // the parents first
+        if (CreateDirectoryW(native(p).c_str(), nullptr)) return;
+        error = GetLastError();
+    }
+    // A folder just deleted keeps its name while a virus scanner or the search index still has it open: Windows refuses the name until
+    // they let go. Tried again for about a second.
+    for (DWORD wait = 1; error == ERROR_ACCESS_DENIED && wait <= 512; wait *= 2) {
+        Sleep(wait);
         if (CreateDirectoryW(native(p).c_str(), nullptr)) return;
         error = GetLastError();
     }

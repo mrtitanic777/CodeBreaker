@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Configuration, settings, the cache, SQLite access and the command registry.
+Configuration, settings, the keys of cached results (the results themselves are the kernel's, reached by `base/kernel.hpp`) and the command registry.
 
 A library linked into the program (RULES.md, "Linked components"), built by `cmake/Build.cmake` as `cb_base`.
 

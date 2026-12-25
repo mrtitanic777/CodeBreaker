@@ -4,7 +4,7 @@ rem
 rem     the committed source without its tests (git archive honours .gitattributes' export-ignore: every tests\
 rem     folder), plus what runs it:
 rem       CodeBreaker.exe    opens the window (app\Windows\window_starter_main.cpp)
-rem       bin\               codebreaker.exe, the DLLs it loads and the programs it starts (decompiler.exe, pcodecheck.exe)
+rem       bin\               codebreaker.exe, the DLLs it loads and the programs it starts (Judge.exe, decompiler.exe, pcodecheck.exe)
 rem
 rem Build first (Build.cmd msvc Release codebreaker cb_lane_worker cb_observe_worker) and commit: the package is made from HEAD and the built program.
 setlocal
@@ -28,7 +28,7 @@ git -C "%ROOT%" archive --format=tar --prefix=%NAME%/ -o "%REL%\%NAME%.tar" HEAD
 del /q "%REL%\%NAME%.tar"
 
 mkdir "%OUT%\bin"
-for %%F in (codebreaker.exe cb_lane_worker.exe cb_observe_worker.exe decompiler.exe pcodecheck.exe unicorn.dll Core.dll Platform.dll Formats.Archives.dll Formats.Consoles.dll Formats.Media.dll Formats.Windows.dll Formats.Xbox.dll) do copy /y "%EXE%\%%F" "%OUT%\bin\" >nul || exit /b 1
+for %%F in (codebreaker.exe Judge.exe Worker.exe cb_lane_worker.exe cb_observe_worker.exe decompiler.exe pcodecheck.exe unicorn.dll CodeBreaker.dll Core.dll Platform.dll Formats.Archives.dll Formats.Consoles.dll Formats.Media.dll Formats.Windows.dll Formats.Xbox.dll DotNet.dll) do copy /y "%EXE%\%%F" "%OUT%\bin\" >nul || exit /b 1
 rem decompiler.exe is made again, optimized by a profile of itself at work (about two minutes; its output is checked against the built one's)
 call "%HERE%speed\profiled_decompiler.cmd" || exit /b 1
 copy /y "%ROOT%\build\profiled\decompiler.exe" "%OUT%\bin\" >nul || exit /b 1

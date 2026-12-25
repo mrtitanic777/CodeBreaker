@@ -3,7 +3,7 @@
 # The disassembler
 
 CodeBreaker reads every instruction, of every processor, with one reader over SLEIGH descriptions
-(`subsystems/Decompiler/src/decompile/engine/sleigh_reader.*`), the same descriptions the decompiler lifts to p-code and the
+(`kernel/Core.Decompiler/src/decompile/engine/sleigh_reader.*`), the same descriptions the decompiler lifts to p-code and the
 emulator runs. This page covers its two front ends, how it is made fast, and how it compares with Capstone and Zydis. Timing
 numbers are in [speed](../development/speed.md), "The disassembler against Zydis".
 

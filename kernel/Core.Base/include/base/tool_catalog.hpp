@@ -17,7 +17,8 @@
 //     pick                   "newest" (needs version): of every copy found, the newest; else the first found
 //     needed_for, download   what does not work without it; where to get it
 //     developer              shown only once attached (period compilers and the like)
-//     find                   where to look, in order: {"env": VAR}, {"program_files": "Vendor/Sub", "children": true},
+//     find                   where to look, in order: {"env": VAR}, {"toolchains": "openwatcom/rel"} (under the checkout's toolchains/, or
+//                            CB_TOOLCHAINS: core/tools.hpp), {"program_files": "Vendor/Sub", "children": true},
 //                            {"user": ".jdks", "children": true} (under the user's profile), {"dir": "C:/WATCOM"},
 //                            {"on_path": "javac.exe", "up": 1} (the folder on PATH holding it, `up` folders higher),
 //                            {"vswhere": component} (Visual Studio with it), {"under_tool": id, "sub": "MSBuild/Current/Bin"}
@@ -33,7 +34,7 @@
 namespace cb::config::tools {
 
 struct Rule {
-    std::string kind;    // env, program_files, user, dir, on_path, vswhere, under_tool
+    std::string kind;    // env, toolchains, program_files, user, dir, on_path, vswhere, under_tool
     std::string what;    // the variable, folder, program, component or tool id
     std::string sub;     // under_tool: the folder inside it
     int up = 0;          // on_path: how many folders above the one holding the program
@@ -75,6 +76,21 @@ struct Detected {
 };
 // Every tool of the catalog that is on this computer (built-in tools are not looked for).
 std::vector<Detected> scan(const std::vector<Tool>& catalog);
+
+// The same, a tool at a time: asked for one, it looks for that one and those its rules look inside (under_tool), and remembers. Asking for a
+// tool no rule of which runs the Visual Studio Installer's finder does not run it. One thread at a time.
+class Finder {
+public:
+    explicit Finder(std::vector<Tool> catalog) : catalog_(std::move(catalog)) {}
+    const std::vector<Tool>& catalog() const { return catalog_; }
+    const std::optional<Detected>& find(const std::string& id);
+    // The value found for a setting: of the tools that fill it, in the catalog's order, the first that is here.
+    std::optional<std::string> value_of(std::string_view setting);
+
+private:
+    std::vector<Tool> catalog_;
+    std::map<std::string, std::optional<Detected>> known_;
+};
 
 // The tools attached to this person's computer: {id: Attached}.
 struct Attached {

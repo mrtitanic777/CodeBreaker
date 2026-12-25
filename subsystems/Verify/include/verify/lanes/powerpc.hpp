@@ -151,13 +151,17 @@ public:
     using ReadImage = std::function<Image(const std::filesystem::path&)>;
 
     struct Services {
-        decompile::c_text::Services& decompiler;
-        build::functions::FunctionBuilder& builder;
-        build::functions::PowerPcTools tools;
-        ReadImage read_image;
+        // What makes a build; a program that only judges has neither.
+        // The module decompiled and made compilable, in `work`.
+        std::function<decompile::c_text::ModulePPC(const std::filesystem::path& module, const std::filesystem::path& work)> compilable = {};
+        // The functions in `order` compiled and linked into one image at `base`.
+        std::function<build::functions::BuiltPowerPc(const decompile::c_text::ModulePPC& made, const std::vector<std::string>& order,
+                                                     const std::filesystem::path& work, std::uint64_t base)>
+            build_dll = {};
+        ReadImage read_image = {};
         emulate::pcode::LifterSet* lifters = nullptr;                  // none: inputs are guessed, not found path by path
-        lane_common::FingerprintStore fingerprints;                    // unset: nothing is kept
-        std::function<std::optional<std::string>(const std::filesystem::path&)> content_sha;   // the corpus's SHA-256
+        lane_common::FingerprintStore fingerprints = {};               // unset: nothing is kept
+        std::function<std::optional<std::string>(const std::filesystem::path&)> content_sha = {};   // the corpus's SHA-256
     };
 
     explicit PowerPcLane(Services services) : services_(std::move(services)) {}
@@ -169,6 +173,7 @@ public:
     std::unique_ptr<Prepared> prepare(const std::filesystem::path& module_path, const std::filesystem::path& work) const override;
     // Compile every function, link one image, and place it beside the original. The functions the compiler rejected are `missing`.
     Built build(const Prepared& prepared, const std::filesystem::path& module_path, const std::filesystem::path& work) const override;
+    Built reopen(const std::string& handed, const std::filesystem::path& module_path) const override;
 
     struct PreparedPowerPc final : Prepared {
         decompile::c_text::ModulePPC module;
@@ -182,6 +187,9 @@ public:
     static reconstruct::KindTraits traits();
 
 private:
+    // The images of a build in memory, and what of the original its judge reads; not the names of the calls out of it.
+    std::shared_ptr<Context> context_of(const Image& original, const std::optional<std::filesystem::path>& rebuilt, const std::filesystem::path& module_path) const;
+
     Services services_;
 };
 

@@ -1,0 +1,14 @@
+{
+  "name": "Core.Assembler",
+  "kind": "lib",
+  "layer": "core",
+  "prefix": "",
+  "description": "The assembler inside the kernel: x86asm, NASM's engine with a MASM mode, run in memory.",
+  "dependencies": [
+    "Runtime.lib"
+  ],
+  "exports": [],
+  "linked": {
+    "target": "cb_assembler"
+  }
+}

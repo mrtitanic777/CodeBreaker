@@ -12,4 +12,4 @@ Its C++ headers, under `include/`.
 
 ## Dependencies
 
-Core.Base.lib, Formats.Windows.dll, Runtime.lib
+Core.Assembler.lib (the headers of a run), Core.Base.lib, Core.dll, Formats.Windows.dll, Runtime.lib

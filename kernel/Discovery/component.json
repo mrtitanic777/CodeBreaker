@@ -1,0 +1,9 @@
+{
+  "name": "Discovery",
+  "kind": "exe",
+  "layer": "platform",
+  "prefix": "",
+  "description": "Discovery Mode's probe: says what an unknown computer has, what CodeBreaker needs that it lacks, and how CodeBreaker can run there.",
+  "dependencies": [],
+  "exports": []
+}

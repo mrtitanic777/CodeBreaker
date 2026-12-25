@@ -79,6 +79,13 @@ std::optional<stdfs::path> checkout_at_or_above(stdfs::path dir) {
 
 stdfs::path running_executable() { return fs::executable_path(); }
 
+// Whether a file's value for a setting is one this system can use: a Windows path with a drive ("C:/WATCOM", "C:\\WATCOM") names nothing
+// anywhere else, so off Windows such a path setting is passed over and the tool is found as if it said nothing (settings.json is shared by both).
+bool usable_here(std::string_view key, const Value& v) {
+    const auto* s = std::get_if<std::string>(&v);
+    return s == nullptr || !Config::is_path_setting(key) || !fs::is_foreign_path(*s);
+}
+
 }  // namespace
 
 bool Config::is_path_setting(std::string_view key) {
@@ -166,15 +173,39 @@ void Config::load_attached() {
     }
 }
 
+// What this computer has for a setting is looked for when that setting is asked for, and only that: a command that asks where its state goes
+// must not wait for the Visual Studio Installer to be asked where Visual Studio is (that was two thirds of the time CodeBreaker took to start).
 struct Config::Host {
-    std::once_flag once;
+    std::mutex lock;
     std::filesystem::path root;
-    std::map<std::string, std::string, std::less<>> found;
-    const std::map<std::string, std::string, std::less<>>& get() {
-        std::call_once(once, [this] {
-            for (host_tools::Found& f : host_tools::scan(root)) found.emplace(std::move(f.key), std::move(f.value));
-        });
-        return found;
+    std::optional<tools::Finder> finder;                             // made when first needed
+    std::optional<std::map<std::string, std::string>> given;         // what another process found (take_found): nothing is looked for
+
+    std::optional<std::string> find(std::string_view key) {
+        const std::lock_guard hold(lock);
+        if (given) {
+            const auto it = given->find(std::string(key));
+            return it == given->end() ? std::nullopt : std::optional<std::string>(it->second);
+        }
+        // (a tool that fills a setting is described in the file of that name, so any other setting, such as "state", reads no file of the catalog)
+        std::error_code ec;
+        if (key.empty() || !finder && !stdfs::exists(root / "config" / "tools" / fs::from_text(std::string(key) + ".json"), ec)) return std::nullopt;
+        return tools_here().value_of(key);
+    }
+    std::map<std::string, std::string> all() {
+        const std::lock_guard hold(lock);
+        if (given) return *given;
+        std::map<std::string, std::string> out;
+        for (const tools::Tool& t : tools_here().catalog())
+            if (!t.setting.empty() && !out.contains(t.setting))
+                if (auto v = finder->value_of(t.setting)) out.emplace(t.setting, std::move(*v));
+        return out;
+    }
+
+private:
+    tools::Finder& tools_here() {
+        if (!finder) finder.emplace(tools::catalog_of(root));
+        return *finder;
     }
 };
 
@@ -183,21 +214,26 @@ void Config::look_on_host() {
     host_->root = root_;
 }
 
+void Config::take_found(const std::map<std::string, std::string>& found) {
+    host_ = std::make_shared<Host>();
+    host_->root = root_;
+    host_->given = found;
+}
+
 std::map<std::string, std::string> Config::found_on_host() const {
     std::map<std::string, std::string> out;
     if (!host_) return out;
-    for (const auto& [key, value] : host_->get())
+    for (const auto& [key, value] : host_->all())
         if (source(key) == Source::Host) out.emplace(key, value);
     return out;
 }
 
 Config::Source Config::source(std::string_view key) const {
     if (auto env = env::family("CB_", text::upper(key)); env && !env->empty()) return Source::Environment;
-    if (file_.contains(key)) return Source::SettingsFile;
-    if (work_.contains(key)) return Source::WorkFolder;
-    if (attached_.contains(key)) return Source::Attached;
-    if (host_)
-        if (const auto& found = host_->get(); found.contains(key)) return Source::Host;
+    if (auto it = file_.find(key); it != file_.end() && usable_here(key, it->second)) return Source::SettingsFile;
+    if (auto it = work_.find(key); it != work_.end() && usable_here(key, it->second)) return Source::WorkFolder;
+    if (auto it = attached_.find(key); it != attached_.end() && usable_here(key, it->second)) return Source::Attached;
+    if (host_ && host_->find(key)) return Source::Host;
     for (const Default& d : kDefaults)
         if (d.key == key) return Source::Default;
     return Source::None;
@@ -205,11 +241,11 @@ Config::Source Config::source(std::string_view key) const {
 
 Value Config::value(std::string_view key) const {
     if (auto env = env::family("CB_", text::upper(key)); env && !env->empty()) return *env;
-    if (auto it = file_.find(key); it != file_.end()) return it->second;
-    if (auto it = work_.find(key); it != work_.end()) return it->second;
-    if (auto it = attached_.find(key); it != attached_.end()) return it->second;
+    if (auto it = file_.find(key); it != file_.end() && usable_here(key, it->second)) return it->second;
+    if (auto it = work_.find(key); it != work_.end() && usable_here(key, it->second)) return it->second;
+    if (auto it = attached_.find(key); it != attached_.end() && usable_here(key, it->second)) return it->second;
     if (host_)
-        if (const auto& found = host_->get(); found.contains(key)) return found.find(key)->second;
+        if (auto found = host_->find(key)) return std::move(*found);
     for (const Default& d : kDefaults)
         if (d.key == key) return std::string(d.value);
     return std::monostate{};

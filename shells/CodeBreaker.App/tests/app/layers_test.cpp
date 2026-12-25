@@ -36,7 +36,7 @@ const std::vector<std::vector<std::string_view>>& layers() {
         {"core", "base"},
         {"formats", "platforms", "l2", "toolchain", "symbols", "store", "knowledge", "jobs"},
         {"decompile", "emulate", "analyze", "invert", "exact", "coverage", "compare"},
-        {"translate", "source", "build", "naming", "dotnet", "java", "xna", "recompile", "port", "verify"},
+        {"translate", "source", "build", "naming", "dotnet", "dotnet_client", "java", "xna", "recompile", "port", "verify", "conform"},
         {"engine", "files"},
         {"app", "ui", "sdk"},
     };

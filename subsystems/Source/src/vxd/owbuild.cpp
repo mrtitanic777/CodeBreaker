@@ -18,6 +18,7 @@
 #include "core/process.hpp"
 #include "core/text.hpp"
 #include "source/vxd/tree.hpp"
+#include "toolchain/watcom.hpp"
 
 namespace cb::source::vxd::owbuild {
 
@@ -35,7 +36,7 @@ bool is_file(const stdfs::path& p) {
 
 std::map<std::string, std::string> tool_environment(const Tools& tools) {
     const std::string path = env::get("PATH").value_or("");
-    return {{"WATCOM", fs::to_text(tools.watcom)}, {"PATH", fs::to_text(tools.watcom / "binnt64") + ";" + path}};
+    return {{"WATCOM", fs::to_text(tools.watcom)}, {"PATH", fs::to_text(toolchain::watcom::OpenWatcom(tools.watcom).bin_dir()) + ";" + path}};
 }
 
 // One tree file assembled by x86asm (NASM's MASM mode, built in) to a COFF object beside it: true when it assembled.
@@ -62,7 +63,7 @@ Tools tools_from_settings(const stdfs::path& checkout_root, std::string_view ope
                                                         : fs::from_text(openwatcom_setting).parent_path();
     Tools tools;
     tools.wasm = tree / "bld" / "wasm" / "nt386" / "wasm.exe";
-    tools.wlink = tree / "rel" / "binnt64" / "wlink.exe";
+    tools.wlink = toolchain::watcom::OpenWatcom(tree / "rel").bin_dir() / "wlink.exe";
     tools.watcom = tree / "rel";
     return tools;
 }

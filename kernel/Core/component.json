@@ -2,127 +2,352 @@
   "name": "Core",
   "kind": "dll",
   "layer": "core",
-  "prefix": "CbCore_",
-  "description": "The kernel: the object manager, handles with reference counts, the namespace (\\Drivers, \\Modules, \\ObjectTypes, \\Subsystems, \\Volumes), and the driver model that opens files as modules (programs) and volumes (containers of files).",
+  "prefix": "",
+  "managers": [
+    "Bd",
+    "Cc",
+    "Cm",
+    "Dc",
+    "Em",
+    "Io",
+    "Ke",
+    "Ob",
+    "Vf"
+  ],
+  "description": "The kernel: the object manager, handles with reference counts, the namespace (\\Caches, \\Drivers, \\Knowledge, \\Machines, \\Modules, \\ObjectTypes, \\Subsystems, \\Volumes), and the driver model that opens files as modules (programs) and volumes (containers of files), the decompiler, which keeps opened programs ready, the cache of results, the knowledge base, the build tools, the machines that run a processor's code, and asking the judge.",
   "dependencies": [
-    "Platform.dll"
+    "Platform.dll",
+    "Core.Assembler.lib",
+    "Core.BuildTools.lib",
+    "Core.Cache.lib",
+    "Core.KnowledgeBase.lib",
+    "Core.Decompiler.lib",
+    "Runtime.lib"
   ],
   "exports": [
     {
-      "name": "CbCore_Initialize",
+      "name": "KeInitialize",
       "ordinal": 1
     },
     {
-      "name": "CbCore_Shutdown",
+      "name": "KeShutdown",
       "ordinal": 2
     },
     {
-      "name": "CbCore_GetVersion",
+      "name": "KeGetVersion",
       "ordinal": 3
     },
     {
-      "name": "CbCore_RegisterObjectType",
+      "name": "ObRegisterObjectType",
       "ordinal": 4
     },
     {
-      "name": "CbCore_CreateObject",
+      "name": "ObCreateObject",
       "ordinal": 5
     },
     {
-      "name": "CbCore_OpenObject",
+      "name": "ObOpenObject",
       "ordinal": 6
     },
     {
-      "name": "CbCore_DuplicateHandle",
+      "name": "ObDuplicateHandle",
       "ordinal": 7
     },
     {
-      "name": "CbCore_CloseHandle",
+      "name": "ObCloseHandle",
       "ordinal": 8
     },
     {
-      "name": "CbCore_MakeTemporary",
+      "name": "ObMakeTemporary",
       "ordinal": 9
     },
     {
-      "name": "CbCore_QueryObject",
+      "name": "ObQueryObject",
       "ordinal": 10
     },
     {
-      "name": "CbCore_QueryObjectByPath",
+      "name": "ObQueryObjectByPath",
       "ordinal": 11
     },
     {
-      "name": "CbCore_QueryObjectPath",
+      "name": "ObQueryObjectPath",
       "ordinal": 12
     },
     {
-      "name": "CbCore_EnumerateDirectory",
+      "name": "ObEnumerateDirectory",
       "ordinal": 13
     },
     {
-      "name": "CbCore_RegisterDriver",
+      "name": "IoRegisterDriver",
       "ordinal": 14
     },
     {
-      "name": "CbCore_LoadDriver",
+      "name": "IoLoadDriver",
       "ordinal": 15
     },
     {
-      "name": "CbCore_OpenImage",
+      "name": "IoOpenImage",
       "ordinal": 16
     },
     {
-      "name": "CbCore_QueryImage",
+      "name": "IoQueryImage",
       "ordinal": 17
     },
     {
-      "name": "CbCore_EnumerateSections",
+      "name": "IoEnumerateSections",
       "ordinal": 18
     },
     {
-      "name": "CbCore_ReadImage",
+      "name": "IoReadImage",
       "ordinal": 19
     },
     {
-      "name": "CbCore_EnumerateFunctions",
+      "name": "IoEnumerateFunctions",
       "ordinal": 20
     },
     {
-      "name": "CbCore_EnumerateImports",
+      "name": "IoEnumerateImports",
       "ordinal": 21
     },
     {
-      "name": "CbCore_EnumerateRelocations",
+      "name": "IoEnumerateRelocations",
       "ordinal": 22
     },
     {
-      "name": "CbCore_EnumerateResources",
+      "name": "IoEnumerateResources",
       "ordinal": 23
     },
     {
-      "name": "CbCore_OpenVolume",
+      "name": "IoOpenVolume",
       "ordinal": 24
     },
     {
-      "name": "CbCore_QueryVolume",
+      "name": "IoQueryVolume",
       "ordinal": 25
     },
     {
-      "name": "CbCore_EnumerateEntries",
+      "name": "IoEnumerateEntries",
       "ordinal": 26
     },
     {
-      "name": "CbCore_ReadEntry",
+      "name": "IoReadEntry",
       "ordinal": 27
     },
     {
-      "name": "CbCore_OpenImageBytes",
+      "name": "IoOpenImageBytes",
       "ordinal": 28
     },
     {
-      "name": "CbCore_QueryDriverName",
+      "name": "IoQueryDriverName",
       "ordinal": 29
+    },
+    {
+      "name": "DcInitialize",
+      "ordinal": 100
+    },
+    {
+      "name": "DcOpenProgram",
+      "ordinal": 101
+    },
+    {
+      "name": "DcQueryProgram",
+      "ordinal": 102
+    },
+    {
+      "name": "DcEnumerateFunctions",
+      "ordinal": 103
+    },
+    {
+      "name": "DcDecompileFunction",
+      "ordinal": 104
+    },
+    {
+      "name": "DcDecompileProgram",
+      "ordinal": 105
+    },
+    {
+      "name": "DcDiscardResults",
+      "ordinal": 106
+    },
+    {
+      "name": "CcOpenCache",
+      "ordinal": 200
+    },
+    {
+      "name": "CcDeclareKind",
+      "ordinal": 201
+    },
+    {
+      "name": "CcReadResult",
+      "ordinal": 202
+    },
+    {
+      "name": "CcWriteResult",
+      "ordinal": 203
+    },
+    {
+      "name": "CcQueryResultPath",
+      "ordinal": 204
+    },
+    {
+      "name": "CcHoldLimit",
+      "ordinal": 205
+    },
+    {
+      "name": "CcEnumerateKinds",
+      "ordinal": 206
+    },
+    {
+      "name": "CcEnumerateLookups",
+      "ordinal": 207
+    },
+    {
+      "name": "CcPruneCache",
+      "ordinal": 208
+    },
+    {
+      "name": "CcClearCache",
+      "ordinal": 209
+    },
+    {
+      "name": "CcCloseFiles",
+      "ordinal": 210
+    },
+    {
+      "name": "CmOpenBase",
+      "ordinal": 300
+    },
+    {
+      "name": "CmReadValue",
+      "ordinal": 301
+    },
+    {
+      "name": "CmEnumerateValues",
+      "ordinal": 302
+    },
+    {
+      "name": "CmWriteValues",
+      "ordinal": 303
+    },
+    {
+      "name": "CmReplaceKind",
+      "ordinal": 304
+    },
+    {
+      "name": "CmQueryStamp",
+      "ordinal": 305
+    },
+    {
+      "name": "CmSetStamp",
+      "ordinal": 306
+    },
+    {
+      "name": "CmQueryDigest",
+      "ordinal": 307
+    },
+    {
+      "name": "CmEnumerateKinds",
+      "ordinal": 308
+    },
+    {
+      "name": "CmQueryMark",
+      "ordinal": 309
+    },
+    {
+      "name": "CmSetMark",
+      "ordinal": 310
+    },
+    {
+      "name": "CmRegisterModule",
+      "ordinal": 311
+    },
+    {
+      "name": "CmSetBodies",
+      "ordinal": 312
+    },
+    {
+      "name": "CmEnumerateBodies",
+      "ordinal": 313
+    },
+    {
+      "name": "CmNameBodies",
+      "ordinal": 314
+    },
+    {
+      "name": "CmQueryBodyName",
+      "ordinal": 315
+    },
+    {
+      "name": "CmEnumerateBodyNames",
+      "ordinal": 316
+    },
+    {
+      "name": "CmQueryBodyCounts",
+      "ordinal": 317
+    },
+    {
+      "name": "BdQueryTools",
+      "ordinal": 400
+    },
+    {
+      "name": "BdCompileSource",
+      "ordinal": 401
+    },
+    {
+      "name": "BdLinkProgram",
+      "ordinal": 402
+    },
+    {
+      "name": "BdAssembleSource",
+      "ordinal": 403
+    },
+    {
+      "name": "EmOpenMachine",
+      "ordinal": 500
+    },
+    {
+      "name": "EmQueryMachine",
+      "ordinal": 501
+    },
+    {
+      "name": "EmEnumerateRegisters",
+      "ordinal": 502
+    },
+    {
+      "name": "EmReadRegister",
+      "ordinal": 503
+    },
+    {
+      "name": "EmWriteRegister",
+      "ordinal": 504
+    },
+    {
+      "name": "EmSetProgramCounter",
+      "ordinal": 505
+    },
+    {
+      "name": "EmReadMemory",
+      "ordinal": 506
+    },
+    {
+      "name": "EmWriteMemory",
+      "ordinal": 507
+    },
+    {
+      "name": "EmRunMachine",
+      "ordinal": 508
+    },
+    {
+      "name": "EmSetTraceRoutine",
+      "ordinal": 509
+    },
+    {
+      "name": "EmSetMemoryRoutines",
+      "ordinal": 510
+    },
+    {
+      "name": "VfAskJudge",
+      "ordinal": 800
     }
   ]
 }

@@ -35,6 +35,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <span>
@@ -69,9 +70,6 @@ struct KindTraits {
     std::optional<std::string> source_rev;
     // What a module's results are filed under when it is not the file's SHA-256 (a Java program is a folder).
     std::function<std::optional<std::string>(const std::filesystem::path&)> sha;
-    // {function name: digest of the function's compiled code} of the build in `work` (a per-function kind): with it a
-    // function whose text changed to no effect on its code keeps its verdict.
-    std::function<std::map<std::string, std::string>(const std::filesystem::path& work)> object_digests;
 };
 
 // The lanes by the name results are filed under, in the order added.
@@ -108,6 +106,25 @@ public:
     const char* what() const noexcept override { return "the run was stopped"; }
 };
 
+struct Outcome;
+
+// A module decompiled and built, ready to be judged: all the judge needs besides the files of the module and of the build. It can be
+// written down for another process and opened there.
+struct Made {
+    std::string kind;
+    std::string profile;                                          // the digest of the settings in force where it was made
+    std::shared_ptr<const lanes::Prepared> source;
+    std::map<std::string, std::string> signatures;                // name -> what a verdict on it is reached for
+    std::optional<std::map<std::string, std::pair<std::string, std::string>>> identified;   // the runtime library's functions, when they were asked for
+    bool was_built = false;                                       // no: every function had a verdict for its text
+    lanes::Built built;                                           // (its judge is not written down: `Kind::reopen` makes it again)
+    std::map<std::string, std::string> built_signatures;          // what `built_signatures` says; empty: not known
+    double decompile_seconds = 0, build_seconds = 0;
+
+    std::string written() const;
+    static Made read(std::string_view text);
+};
+
 struct Services {
     const Kinds& kinds;
     store::FunctionStore& store;
@@ -125,14 +142,13 @@ struct Services {
     // How many functions are judged at once: 1 judges one at a time in the calling thread.
     int judge_threads = 1;
     // Judges the named functions of a build. Unset, or answering nullopt: `judge_threads` threads call built.judge. A caller
-    // that keeps emulators in worker processes (jobs/workers.hpp) does it here -- `module` and `work` are what a worker prepares and
-    // builds the module again from -- and a function it gives no answer for is not run.
+    // that keeps emulators in worker processes (jobs/workers.hpp) does it here -- a worker opens the build from `built.handed` -- and a
+    // function it gives no answer for is not run.
     struct JudgeBatch {
         const lanes::Kind& kind;
         const lanes::Built& built;
         const std::vector<std::string>& names;
         const std::filesystem::path& module;
-        const std::filesystem::path& work;
     };
     std::function<std::optional<std::map<std::string, store::Judgement>>(const JudgeBatch&)> judge_batch = {};
     // Where the one line about a run goes (nullopt: nowhere).
@@ -140,6 +156,8 @@ struct Services {
     // How far a run is (unset: told nowhere): each step as it begins (done 0), and while judging each function as it is judged (`total` the
     // functions judged now). Called from the judging threads too, never two at once; it must not throw.
     std::function<void(Step step, std::size_t done, std::size_t total)> progress = {};
+    // Judges what was made in Judge.exe, the program that may record a match (engine/judge_program.hpp). Unset: here.
+    std::function<Outcome(const std::filesystem::path& module, const Made& made, const Services& services)> judge_program = {};
     // Asked before each function is judged (unset: never): true stops the run, which then leaves by `Stopped` and records nothing.
     std::function<bool()> stop = {};
 };
@@ -185,11 +203,18 @@ public:
 
     // Reconstruct and judge a module: the results are in the store.
     Outcome run(const std::filesystem::path& module_path) const;
+    // Its two halves. `make` decompiles the module and builds the functions that have no verdict for their text; it records nothing.
+    // `judge` judges what was made, here or in another process, and records it.
+    Made make(const std::filesystem::path& module_path) const;
+    Outcome judge(const std::filesystem::path& module_path, Made made) const;
 
     const Services& services() const { return services_; }
 
 private:
+    void tell(Step step, std::size_t done, std::size_t total) const;   // Services::progress, one caller at a time
+
     Services services_;
+    mutable std::mutex telling_;
     mutable std::map<std::string, std::optional<std::string>> digests_;
     mutable std::uint64_t digests_generation_ = ~std::uint64_t{0};
 };
@@ -214,9 +239,15 @@ std::function<std::optional<Id>(const std::filesystem::path&)> identity_hook(con
 //
 // With `own` {name: digest of the function's compiled code}, that stands in the signature in place of the function's text
 // and the header: the signature is then of what was BUILT, and does not change when the source changes to no effect on the
-// code (a declaration added to the header, a comment, a rename).
+// code (a declaration added to the header, a comment, a rename: a function counts by its key, not its name).
 std::map<std::string, std::string> signatures(const lanes::Prepared& prepared, std::string_view whole,
                                               const std::map<std::string, std::string>* own = nullptr);
+
+// {name: what a verdict on that function of the build is reached on}: its compiled code and that of all it reaches, and its footprint in the
+// original (lanes::Built). Where a function of any program has the same, the verdict is the same. A kind that says no footprint gets signatures
+// that hold for this one program (`holds_anywhere`); one that says no compiled code gets none.
+std::map<std::string, std::string> built_signatures(const lanes::Prepared& prepared, const lanes::Built& built);
+bool holds_anywhere(std::string_view built_signature);
 
 // The names in `built` that call a function that was dropped (now a stand-in), directly or through others.
 std::set<std::string> reaches(const std::unordered_map<std::string, std::string>& texts, std::span<const std::string> built,

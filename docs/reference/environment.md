@@ -155,7 +155,7 @@ A tool, a folder or a file CodeBreaker would otherwise look for itself.
 | `CB_INVERT_CHECKOUT` | path | The checkout the real-corpus invert proof reads its configuration from *(tests)* |
 | `CB_KNOWLEDGE_DB` | path | The knowledge database file (default: in the state folder) |
 | `CB_KOTLINC` | path | The Kotlin compiler the Kotlin lane runs |
-| `CB_LANGUAGES_DIR` | path | The folder of processor descriptions (default: the checkout's subsystems/Decompiler/src/decompile/engine/languages) |
+| `CB_LANGUAGES_DIR` | path | The folder of processor descriptions (default: the checkout's kernel/Core.Decompiler/src/decompile/engine/languages) |
 | `CB_LDC2` | path | The D compiler (ldc2) the D lane runs |
 | `CB_MAIN_CHECKOUT` | path | The main checkout when you work in another copy (tests that need the shared test inputs) *(tests)* |
 | `CB_MCP_LAUNCHER` | text | The command that starts the background service for the MCP server (default: this program) |
@@ -196,6 +196,7 @@ The output is the same.
 | `CB_ASYNC_SHADERS` | flag | Translate shaders on a background thread (on by default; 0 turns it off) *(game runtime)* |
 | `CB_BUILD_JOBS` | number | How many compile jobs a build runs at once: a recompiled title's build (set by CodeBreaker), and tools/Scripts/src/build_linux.sh (default 8) |
 | `CB_BUILD_THREADS` | flag | Module build: build the modules on threads, not one process at a time |
+| `CB_DECOMPILER_PROCESS` | flag | Start decompiler.exe for every function instead of asking the kernel for a few at a time (the C is the same) |
 | `CB_DXC` | flag | Compile shaders with DXC (on by default; 0 uses the older compiler) *(game runtime)* |
 | `CB_GATE_JOBS` | number | How many gate cases run at once (default 8) *(helper program)* |
 | `CB_HOST_1X` | flag | Render at one sample per pixel instead of the title's multisampling *(game runtime)* |
@@ -418,6 +419,7 @@ Read only by tests and test harnesses: opt-in proofs, golden updates, sample fol
 | `CB_SWIFT_CONFORM` | text | Swift lane test: run the whole corpus through the reference (opt-in, any value) *(tests)* |
 | `CB_SWIFT_DUMP` | path | Swift lane test: write the corpus to this folder (opt-in) *(tests)* |
 | `CB_SWITCH_KEEP` | path | Switch tests: keep what was written in this folder *(tests)* |
+| `CB_TEST_CRASH_TRACE` | flag | Tests: on a crash, write where it was (the test that uses the stack up ends the run then) *(tests)* |
 | `CB_TEST_ENV_VAR` | text | Environment tests: a variable they set and read back (never set outside a test) *(tests)* |
 | `CB_TEST_OPT_IN_PROBE` | text | Tests of the opt-in rule: a variable they set and unset *(tests)* |
 | `CB_TEST_STRICT` | flag | Tests: a test skipped for want of something it needs fails (cb_tests --strict) *(tests)* |
@@ -493,6 +495,7 @@ Not CodeBreaker's: it reads them to find things.
 | `LOCALAPPDATA` | path | The user's local application data folder (Windows) |
 | `PATH` | list | Where programs are found (CodeBreaker also puts toolchain folders in front for the programs it runs) |
 | `PATHEXT` | list | The file extensions that make a file a program (Windows) |
+| `PROCESSOR_ARCHITEW6432` | text | The computer's own processor, seen from a 32-bit program on 64-bit Windows |
 | `ProgramFiles` | path | The Program Files folder (Windows) |
 | `ProgramFiles(x86)` | path | The 32-bit Program Files folder (Windows) |
 | `ProgramW6432` | path | The 64-bit Program Files folder seen from a 32-bit program (Windows) |

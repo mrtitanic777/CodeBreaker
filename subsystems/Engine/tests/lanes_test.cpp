@@ -145,10 +145,7 @@ public:
             if (t.find('x') == std::string::npos) b.items.push_back(n);
             else b.missing[n] = "it does not compile";
         }
-        {
-            const std::lock_guard<std::mutex> lock(mutex);
-            objects[fs::to_text(work)] = digits;
-        }
+        b.objects = std::move(digits);
         const auto key = p.key;
         b.judge = [this, key, work](const std::string& n) {
             if (!std::filesystem::is_regular_file(work / "m.dll")) throw InternalError("the build's files are gone");
@@ -173,17 +170,10 @@ public:
         judged.clear();
         return out;
     }
-    std::map<std::string, std::string> digits_of(const std::filesystem::path& work) const {
-        const std::lock_guard<std::mutex> lock(mutex);
-        const auto it = objects.find(fs::to_text(work));
-        return it == objects.end() ? std::map<std::string, std::string>{} : it->second;
-    }
-
     std::string name_;
     mutable std::mutex mutex;
     mutable int prepares = 0, builds = 0;
     mutable std::vector<std::string> judged;
-    mutable std::map<std::string, std::map<std::string, std::string>> objects;   // work folder -> {name: digits of its body}
     std::string digest = "p1";
     std::string crash_on;
 };
@@ -216,8 +206,6 @@ struct World {
         setup.platform = "tfake";
         setup.traits.per_function = per_function;
         setup.traits.identifies_library = false;
-        const auto k = kind;
-        setup.traits.object_digests = [k](const std::filesystem::path& work) { return k->digits_of(work); };
         ls.declare(std::move(setup));
     }
 

@@ -43,7 +43,9 @@ void finish(Outcome& o, const Case& c, const std::string& tool, const std::vecto
             const std::string& err);
 
 // Every case of `corpus` (a folder of <id>/case.json), through `one`; a case that throws is a difference, said.
+// `jobs` cases at once, each on a thread of its own; the outcomes are in the order of the cases' names.
 std::vector<Outcome> run_all(const std::filesystem::path& corpus,
-                             const std::function<Outcome(const std::filesystem::path& case_dir, const std::filesystem::path& blobs)>& one);
+                             const std::function<Outcome(const std::filesystem::path& case_dir, const std::filesystem::path& blobs)>& one,
+                             unsigned jobs = 1);
 
 }  // namespace cb::build::replay

@@ -7,6 +7,19 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **CodeBreaker has a kernel** (2026-12-25): `Core.dll` opens programs, keeps their analyses, decompiles, compiles, links, assembles and runs a processor's
+  code, by one numbered list of functions. `CodeBreaker.dll` is the one door into it for the window, the commands and the SDK, and `Platform.dll` holds what
+  belongs to the system. .NET is `DotNet.dll`, loaded when first asked for ([the design](docs/design/kernel.md)).
+- **Only `Judge.exe` records that a function behaves like the original** (2026-12-25): it decompiles and compiles nothing itself. `Worker.exe` decompiles a
+  module's functions in a process of its own.
+- **Only what changed is judged again** (2026-12-25): after a small change to a 32-bit program, a function keeps its verdict while its code, its build and the
+  data its runs read are the same. One changed function in MPR.DLL: 71 of 230 judged again, in 17 seconds rather than 36.
+- **It starts in a third of the time and with a fifth of the memory** (2026-12-25): languages and consoles are looked for when needed.
+- **`Discovery.exe` reports on an unknown computer** (2026-12-25): what it has, and which functions CodeBreaker needs that its Windows lacks. It changes nothing.
+- **The C compilers and the linker run on Linux** (2026-12-25), as does the assembler, and the period toolchains are found under `toolchains/` on any system.
+- **More of Windows 95's 32-bit programs run rebuilt** (2026-12-25): Paint and the Java viewer among them. What C cannot hand on stays assembly.
+- **A folder deleted a moment before can be made again on Windows** (2026-12-25): "Access is denied" came up while a virus scanner still had it open.
+
 ## 4.0.0 — 2026-12-24
 
 - **CodeBreaker tells you about new versions and can update itself** (2026-12-24): once a day the window asks GitHub for the newest release. When there is one, a

@@ -20,6 +20,7 @@
     { "name": "CbPlatform_UnloadModule", "ordinal": 12 },
     { "name": "CbPlatform_GetProgramFolder", "ordinal": 13 },
     { "name": "CbPlatform_FindFiles", "ordinal": 14 },
-    { "name": "CbPlatform_RunProgram", "ordinal": 15 }
+    { "name": "CbPlatform_RunProgram", "ordinal": 15 },
+    { "name": "CbPlatform_KeepModuleLoaded", "ordinal": 16 }
   ]
 }

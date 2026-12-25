@@ -1,0 +1,15 @@
+{
+  "name": "Judge",
+  "kind": "exe",
+  "layer": "shell",
+  "prefix": "",
+  "description": "The judge: runs an original program's functions and their rebuilds itself, and is the only program that can record that a function is right.",
+  "dependencies": [
+    "Core.Jobs.lib",
+    "Core.Store.lib",
+    "Decompiler.lib",
+    "Engine.lib",
+    "Runtime.lib"
+  ],
+  "exports": []
+}

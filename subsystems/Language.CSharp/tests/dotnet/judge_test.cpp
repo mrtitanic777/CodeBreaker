@@ -1,4 +1,6 @@
 #include "translate/dotnet/judge.hpp"
+#include "translate/java_judge.hpp"
+#include "translate/program_judge.hpp"
 
 #include <fstream>
 
@@ -19,7 +21,9 @@ bool contains(const Haystack& haystack, const Needle& needle) {
     else
         return haystack.contains(needle);
 }
-namespace jd = cb::translate::dotnet::judge;
+namespace jd = cb::translate::program_judge;
+namespace dotnet_judge = cb::translate::dotnet::judge;
+namespace java_judge = cb::translate::java_judge;
 namespace dn = cb::translate::dotnet;
 namespace stdfs = std::filesystem;
 
@@ -121,7 +125,7 @@ CB_TEST("translate.judge.csharp_real", [] {
           "using System;\nclass P { static int Main(string[] a) { Console.WriteLine(\"hi \" + a.Length); Console.Error.WriteLine(\"e\"); return 4; } }\n");
     stdfs::create_directories(dir.path() / "work");
     touch(dir.path() / "work" / "stale.txt", "left over");
-    const auto r = jd::csharp(jd::CSharpToolchain::of(*sdk), {dir.path() / "src" / "Prog.cs"}, dir.path() / "work", {.args = {"a", "b"}});
+    const auto r = dotnet_judge::csharp(dotnet_judge::CSharpToolchain::of(*sdk), {dir.path() / "src" / "Prog.cs"}, dir.path() / "work", {.args = {"a", "b"}});
     CB_CHECK(r.ok);
     CB_CHECK_EQ(r.exit.value(), std::uint32_t{4});
     CB_CHECK_EQ(r.out, std::string("hi 2") + kCSharpNewLine);
@@ -129,7 +133,7 @@ CB_TEST("translate.judge.csharp_real", [] {
     CB_CHECK(!stdfs::exists(dir.path() / "work" / "stale.txt"));   // the work folder is made new
     // a program that does not compile: only the error lines
     touch(dir.path() / "src" / "Bad.cs", "class P { static void Main() { int x = \"no\"; } }\n");
-    const auto bad = jd::csharp(jd::CSharpToolchain::of(*sdk), {dir.path() / "src" / "Bad.cs"}, dir.path() / "work");
+    const auto bad = dotnet_judge::csharp(dotnet_judge::CSharpToolchain::of(*sdk), {dir.path() / "src" / "Bad.cs"}, dir.path() / "work");
     CB_CHECK(!bad.ok);
     CB_CHECK(contains(bad.log, "error CS0029"));
     CB_CHECK(!contains(bad.log, "Build succeeded"));
@@ -147,16 +151,16 @@ CB_TEST("translate.judge.java_real", [] {
     touch(dir.path() / "src" / "demo" / "Main.java",
           "package demo;\npublic class Main { public static void main(String[] a) { System.out.println(\"java \" + a.length + \" \" + Util.twice(21)); System.exit(7); } }\n");
     touch(dir.path() / "src" / "demo" / "Util.java", "package demo;\nclass Util { static int twice(int x) { return 2 * x; } }\n");
-    const jd::Jdk jdk{javac, java};
-    const auto r = jd::java(jdk, dir.path() / "src", "demo.Main", dir.path() / "work", {.args = {"q"}});
+    const java_judge::Jdk jdk{javac, java};
+    const auto r = java_judge::java(jdk, dir.path() / "src", "demo.Main", dir.path() / "work", {.args = {"q"}});
     CB_CHECK(r.ok);
     CB_CHECK_EQ(r.exit.value(), std::uint32_t{7});
     CB_CHECK_EQ(cb::text::trim(r.out), std::string_view("java 1 42"));
     // does not compile
     touch(dir.path() / "bad" / "A.java", "class A { void f() { int x = \"s\"; } }\n");
-    const auto bad = jd::java(jdk, dir.path() / "bad", "A", dir.path() / "work");
+    const auto bad = java_judge::java(jdk, dir.path() / "bad", "A", dir.path() / "work");
     CB_CHECK(!bad.ok);
     CB_CHECK(contains(bad.log, "incompatible types"));
     // no JDK
-    CB_CHECK_EQ(jd::java(std::nullopt, dir.path() / "src", "demo.Main", dir.path() / "work").log, std::string("no JDK"));
+    CB_CHECK_EQ(java_judge::java(std::nullopt, dir.path() / "src", "demo.Main", dir.path() / "work").log, std::string("no JDK"));
 });

@@ -31,8 +31,10 @@ bfea1363   LZRead                                           export
 bfea13d4   LZSeek                                           export
 bfea13fa   sub_bfea13fa                                     (none)
 bfea1400   sub_bfea1400                                     (none)
+bfea1406   sub_bfea1406                                     (none)
 bfea140c   sub_bfea140c                                     (none)
 bfea1412   sub_bfea1412                                     (none)
+bfea141e   sub_bfea141e                                     (none)
 bfea1424   sub_bfea1424                                     (none)
 bfea1430   sub_bfea1430                                     (none)
 bfea1436   sub_bfea1436                                     (none)
@@ -54,6 +56,6 @@ import KERNEL32            SMapLS_IP_EBP_8                          imported by 
 import KERNEL32            SUnMapLS_IP_EBP_12                       imported by name
 import KERNEL32            SUnMapLS_IP_EBP_8                        imported by name
 import KERNEL32            SetLastError                             imported by name
-lz32.dll: 39 functions -- runtime library 17, export 12, (none) 10
+lz32.dll: 41 functions -- runtime library 17, (none) 12, export 12
 17 imports -- by name 10, by number, no name 7
 built with: Microsoft Visual C++ 2.x (linker 2.50)

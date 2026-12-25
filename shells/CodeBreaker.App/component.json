@@ -26,6 +26,7 @@
     "Java.lib",
     "Language.CSharp.lib",
     "Language.Python.lib",
+    "Language.lib",
     "Recompile.lib",
     "Runtime.lib",
     "Source.lib",
@@ -34,6 +35,7 @@
     "Toolchain.lib",
     "Verify.Coverage.lib",
     "Verify.Exact.lib",
+    "Verify.Translate.lib",
     "Verify.lib",
     "Xna.lib"
   ],

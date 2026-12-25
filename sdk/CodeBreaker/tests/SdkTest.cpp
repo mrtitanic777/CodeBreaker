@@ -1,4 +1,5 @@
-// CodeBreaker.lib's tests: starting and stopping, status names and the namespace walk.
+// CodeBreaker.dll's tests: starting and stopping, status names, the namespace walk, and the kernel's own calls through it (this
+// program links no other library of CodeBreaker's).
 #include "CodeBreaker.h"
 
 #include <cstdio>
@@ -49,18 +50,28 @@ void TestWalk() {
     for (const std::string& path : all.paths) {
         drivers += path.rfind("\\Drivers\\", 0) == 0 ? 1 : 0;
     }
-    EXPECT(all.paths.size() == 12 + drivers);  // the root, 5 directories, 6 object types, the drivers
+    EXPECT(all.paths.size() == 20 + drivers);  // the root, 9 directories, 10 object types, the drivers
     EXPECT(!all.paths.empty() && all.paths[0] == "\\" && all.depths[0] == 0);
     EXPECT(Contains(all, "\\Drivers", 1) && Contains(all, "\\ObjectTypes\\Directory", 2));
     EXPECT(!all.paths.empty() && all.paths.back() == "\\Volumes");
     Visited shallow;
-    EXPECT(CbSdk_WalkNamespace("\\", 1, Record, &shallow) == CB_STATUS_SUCCESS && shallow.paths.size() == 6);
+    EXPECT(CbSdk_WalkNamespace("\\", 1, Record, &shallow) == CB_STATUS_SUCCESS && shallow.paths.size() == 10);
     Visited stopped;
     stopped.stopAfter = 2;
     EXPECT(CbSdk_WalkNamespace("\\", 8, Record, &stopped) == CB_STATUS_SUCCESS && stopped.paths.size() == 2);
     Visited missing;
     EXPECT(CbSdk_WalkNamespace("\\Nothing", 8, Record, &missing) == CB_STATUS_OBJECT_NAME_NOT_FOUND);
     EXPECT(CbSdk_WalkNamespace(nullptr, 8, Record, &missing) == CB_STATUS_INVALID_PARAMETER);
+}
+
+// The kernel's calls, passed on.
+void TestDoor() {
+    CbHandle root = CB_INVALID_HANDLE;
+    EXPECT(ObOpenObject("\\", &root) == CB_STATUS_SUCCESS);
+    CbObjectInfo info{};
+    info.size = sizeof info;
+    EXPECT(ObQueryObject(root, &info) == CB_STATUS_SUCCESS);
+    EXPECT(ObCloseHandle(root) == CB_STATUS_SUCCESS && ObCloseHandle(root) == CB_STATUS_INVALID_HANDLE);
 }
 
 }  // namespace
@@ -71,6 +82,7 @@ int main() {
     EXPECT(CbSdk_LoadDrivers(CB_TEST_SOURCE_DIR, &loaded) == CB_STATUS_SUCCESS && loaded == 0);
     EXPECT(CbSdk_LoadDrivers(nullptr, &loaded) == CB_STATUS_INVALID_PARAMETER);
     TestWalk();
+    TestDoor();
     EXPECT(std::strcmp(CbSdk_GetStatusName(CB_STATUS_NO_MORE_ENTRIES), "CB_STATUS_NO_MORE_ENTRIES") == 0);
     EXPECT(CbSdk_Stop() == CB_STATUS_SUCCESS);
     EXPECT(CbSdk_Stop() == CB_STATUS_NOT_INITIALIZED);

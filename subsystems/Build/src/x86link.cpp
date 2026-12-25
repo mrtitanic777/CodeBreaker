@@ -1,0 +1,21 @@
+// x86link.cpp -- see x86link.hpp. The linker is the kernel's (Core.dll's BdLinkProgram).
+#include "build/x86link/x86link.hpp"
+
+#include "tool_calls.hpp"
+
+namespace cb::build::x86link {
+
+bool available() { return tool_calls::calls().available; }
+
+Run link(const std::vector<std::string>& args, const std::filesystem::path& folder, const std::map<std::string, std::string>& environment) {
+    return tool_calls::run("x86link", args, folder, environment, [](CbToolRun& run) { return tool_calls::calls().link(&run); });
+}
+
+void install() {
+    auto run = [](const std::vector<std::string>& args, const std::filesystem::path& folder, const std::map<std::string, std::string>& env) {
+        return link(args, folder, env);
+    };
+    tool_calls::install("CB_WLINK", {{"wlink.exe", run}, {"wlink", run}});
+}
+
+}  // namespace cb::build::x86link

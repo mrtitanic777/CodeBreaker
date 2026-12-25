@@ -22,7 +22,8 @@ namespace {
 constexpr size_t kMax = 512;                     // largest pooled block
 constexpr size_t kStep = 16;
 constexpr int kClasses = (int)(kMax / kStep);    // 16, 32, ... 512
-constexpr size_t kSlab = size_t(1) << 20;        // committed at a time, all of one class
+constexpr size_t kSlab = size_t(1) << 20;        // all of one class; committed at a time, but for a class's first
+constexpr size_t kFirst = size_t(64) << 10;      // what is committed of a class's first slab until it is used up (32 classes: 2 MB for a small command, not 32)
 constexpr size_t kRange = size_t(64) << 30;      // address space reserved once
 constexpr int kBatch = 64;                       // blocks a thread takes or gives back at a time
 constexpr int kKeep = 2048;                      // a thread's list beyond this goes back to the shared one (the commands are one busy thread; 2048 per class keeps a whole fact tree's churn off the shared list without a list so long its blocks are cold)
@@ -120,12 +121,17 @@ bool refill(Cache& t, int c) {
         return true;
     }
     size_t size = (size_t)(c + 1) * kStep;
+    if (s.bump[c] && s.bump[c] + size > s.bump_end[c]) {
+        const size_t used = (size_t)(s.bump_end[c] - g_base) % kSlab;   // (0: the slab is committed to its end)
+        if (used != 0 && VirtualAlloc(s.bump_end[c], kSlab - used, MEM_COMMIT, PAGE_READWRITE)) s.bump_end[c] += kSlab - used;
+    }
     if (s.bump[c] + size > s.bump_end[c] || !s.bump[c]) {
         if (g_top + kSlab > g_base + kRange) return false;
-        if (!VirtualAlloc(g_top, kSlab, MEM_COMMIT, PAGE_READWRITE)) return false;
+        const size_t now = s.bump[c] ? kSlab : kFirst;
+        if (!VirtualAlloc(g_top, now, MEM_COMMIT, PAGE_READWRITE)) return false;
         g_class[(size_t)(g_top - g_base) / kSlab] = (uint8_t)c;
         s.bump[c] = g_top;
-        s.bump_end[c] = g_top + kSlab;
+        s.bump_end[c] = g_top + now;
         g_top += kSlab;
     }
     for (; got < kBatch && s.bump[c] + size <= s.bump_end[c]; got++) {

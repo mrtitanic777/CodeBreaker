@@ -17,10 +17,16 @@ the ones it prints.
 ```
 CodeBreaker/
   kernel/Platform/        Platform.dll       the HAL: the only code that knows the operating system
-  kernel/Core/            Core.dll           the kernel: object manager, handles, the namespace
+  kernel/Discovery/       Discovery.exe      the probe for unknown computers: what they have, and what CodeBreaker lacks there
+  kernel/Core/            Core.dll           the kernel: object manager, handles, the namespace, the decompiler
+  kernel/Core.Decompiler/ (in Core.dll)      the decompiler engine
+  kernel/Core.Cache/      (in Core.dll)      the cache of results
+  kernel/Core.BuildTools/ (in Core.dll)      the C compilers and the linker
+  kernel/Core.Assembler/  (in Core.dll)      the x86 assembler
+  kernel/Core.KnowledgeBase/ (in Core.dll)   names, types and the names of bodies
   drivers/<Name>/         Formats.Windows.dll ... format drivers (one family of formats each)
   subsystems/<Name>/      Decompiler, Language.L2, Emulator ...
-  sdk/CodeBreaker/        CodeBreaker.lib    the SDK library programs link against
+  sdk/CodeBreaker/        CodeBreaker.dll    the door into the kernel, and CodeBreaker.lib, which programs link
   shells/CodeBreaker/     CodeBreaker.exe    the program: every command, the window, the servers
   tools/<Name>/           RuleCheck, and Scripts: the scripts and baselines (tools/Scripts/src)
   tools/tests/            the end-to-end tests: command cases, recorded results, inputs (each component's own tests are beside it)
@@ -34,8 +40,8 @@ CodeBreaker/
 ```
 
 The folders at the top are lowercase; a component's folder is spelled as the binary it builds (`Formats.Windows`).
-The group folder (`kernel`, `drivers`, ...) names the layer, so a path says where a component sits. The SDK
-library and the program are both named `CodeBreaker`; the group folder keeps their folders apart.
+The group folder (`kernel`, `drivers`, ...) names the layer, so a path says where a component sits. The SDK's
+DLL and the program are both named `CodeBreaker`; the group folder keeps their folders apart.
 
 ## 1. One component = one folder = one binary
 
@@ -63,6 +69,12 @@ group allows the component's layer; no folder anywhere in the repository has a c
 **Why:** the same shape everywhere means you never hunt; anyone (or any tool) knows where a component's API, code
 and tests are.
 
+**A part introduces itself.** A driver or subsystem with commands, or with a kind of file it converts, has a file `src/part.cpp`
+([part.hpp](kernel/Core.Base/include/base/part.hpp)): its commands, what `help` says of each, and the files it understands. The build finds these files,
+so the program holds no list of its parts: a new language or console is a new folder. Introducing does no work, because it runs at every start.
+
+The platform layer may hold a program too, if it depends on nothing: `Discovery.exe` has to run where no DLL of CodeBreaker does.
+
 **Checked by RuleCheck (rule 2):** all five exist; `README.md` is under 60 lines and has `## Purpose`,
 `## Exports` and `## Dependencies`; `component.json` has every required field with a valid value.
 
@@ -73,6 +85,10 @@ and tests are.
 - A component may include only its own headers and the public headers of the components listed in its
   `component.json` `dependencies`.
 - No cycles.
+- The kernel is made of parts: `Core.dll` may link the linked components of its own layer (`Core.Decompiler`, `Core.Cache`, `Core.KnowledgeBase`, `Core.BuildTools`, `Core.Assembler`).
+- The core layer's libraries that the programs link (`Core.Base`, `Core.Knowledge`) may call `Core.dll`, as a client. The kernel's own parts never do: that is a cycle.
+- The SDK and the shells reach the kernel through its door, `CodeBreaker.dll`, which passes on `Core.dll`'s exports under their own
+  names and ordinals (`"forwards"` in its `component.json`). They never depend on `Core.dll` itself.
 
 **Why:** a downward graph can be built, tested and understood one layer at a time; an undeclared include is a
 dependency nobody can see.
@@ -118,14 +134,15 @@ what the file does is a review question.
 
 ## 7. Searchable names
 
-- Every exported symbol carries its component's prefix (`CbCore_OpenObject`, `CbFormatsPe_ReadSections`), so one
-  search finds its definition and every use.
+- Every exported symbol carries its component's prefix (`CbPlatform_OpenFile`), so one search finds its definition and every
+  use. The kernel's exports carry their manager's two letters instead (`ObOpenObject`, `DcOpenProgram`): `managers` in its
+  `component.json`, listed in [the kernel's design](docs/design/kernel.md).
 - Status codes live only in `kernel/Platform/include/CbStatus.h`, object types only in
   `kernel/Core/include/CbObjectTypes.h`, a component's ordinals only in its `component.json`.
 
 **Why:** a unique prefix makes a grep an index; one registry per kind of number means no two places disagree.
 
-**Checked by RuleCheck (rule 7):** every export starts with its component's `prefix` and is declared in one of
+**Checked by RuleCheck (rule 7):** every export starts with its component's `prefix`, or in the kernel with a manager, and is declared in one of
 its public headers; no export name is used twice in the repository; `CB_STATUS_` codes are defined only in
 `CbStatus.h`, `CB_OBJECT_TYPE_` names only in `CbObjectTypes.h`.
 
@@ -138,7 +155,7 @@ its public headers; no export name is used twice in the repository; `CB_STATUS_`
 **Why:** one namespace gives every fact one address: tools, shells and people all find things the same way.
 
 **Checked by RuleCheck (rule 8):** every `CB_OBJECT_TYPE_` name in `CbObjectTypes.h` names an owner component that
-exists; only the owner's sources pass that name to `CbCore_RegisterObjectType`.
+exists; only the owner's sources pass that name to `ObRegisterObjectType`.
 
 ## 9. Generated index
 
@@ -223,7 +240,7 @@ A linked component may hold a folder that is not written, or not built, as part 
 the library that converted games are built with. It says so, with the reason:
 
 ```json
-"linked": { "target": "cb_build", "apart": [ { "folder": "src/build/x86cc", "why": "OpenWatcom's source, kept close to its origin ..." } ] }
+"linked": { "target": "cb_build_tools", "apart": [ { "folder": "src/build/x86cc", "why": "OpenWatcom's source, kept close to its origin ..." } ] }
 ```
 
 Inside it, rule 13 is not asked, folders keep their names, and `../` may be used as long as it stays inside the folder. A component

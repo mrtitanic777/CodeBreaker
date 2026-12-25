@@ -172,7 +172,7 @@ std::string log = text::from_latin1(r.out);
 
 ## 12. Commands and output
 
-- Declare a new command with `core/cli.hpp`, which writes its help, and list it in `app/commands_catalog.inc`, which the command line and MCP
+- Declare a new command with `core/cli.hpp`, which writes its help, and list it in its part's `src/part.cpp` (`base/part.hpp`; the program's own in `app/commands_catalog.inc`), which the command line and MCP
   server both use. Some older commands still read their own arguments.
 - **Results go to stdout (`cb::out`), everything else to stderr (`cb::log`).**
 - Output other programs read is a promise: keep it byte for byte.

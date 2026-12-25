@@ -8,5 +8,10 @@
   "CL.EXE"
  ],
  "developer": true,
- "description": "The period compiler byte matching compares against."
+ "description": "The period compiler byte matching compares against.",
+ "find": [
+  {
+   "toolchains": "microsoft/compilers/msvc-2.0/BIN"
+  }
+ ]
 }

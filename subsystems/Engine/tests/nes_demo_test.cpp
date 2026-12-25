@@ -81,7 +81,7 @@ std::optional<stdfs::path> nd_native_bin(const char* program) {
     return std::nullopt;
 }
 
-stdfs::path nd_languages() { return stdfs::path(CB_SOURCE_DIR).parent_path() / "subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages"; }
+stdfs::path nd_languages() { return stdfs::path(CB_SOURCE_DIR).parent_path() / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages"; }
 
 // ---- the SLEIGH 6502 against the interpreter -----------------------------------------------------------------------------------------
 

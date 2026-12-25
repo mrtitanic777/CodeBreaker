@@ -163,6 +163,7 @@ public:
     // image and built. The units judged are the entry points; their text is the one assembly file (in the header).
     std::unique_ptr<Prepared> prepare(const std::filesystem::path& module_path, const std::filesystem::path& work) const override;
     Built build(const Prepared& prepared, const std::filesystem::path& module_path, const std::filesystem::path& work) const override;
+    Built reopen(const std::string& handed, const std::filesystem::path& module_path) const override;
 
     // ---- the pieces, for the tests and the command -------------------------------------------------------------------------
 

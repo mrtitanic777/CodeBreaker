@@ -34,6 +34,7 @@
 
 #include "core/arena.hpp"
 #include "l2/ir.hpp"
+#include "l2/restate.hpp"
 
 namespace cb::dotnet::decompiler::csharp {
 
@@ -54,11 +55,8 @@ struct L2File {
 };
 
 // Java units restated for the C# back end, and the runtime files they use by name ("JavaRt", "JavaCollections" ...).
-struct JavaRestated {
-    std::vector<ir::Node*> units;   // in the arena given
-    std::set<std::string> runtime;
-};
-using JavaRestater = std::function<JavaRestated(Arena& arena, std::span<ir::Node* const> units)>;
+using JavaRestated = cb::translate::l2::Restated;
+using JavaRestater = cb::translate::l2::Restater;
 
 struct L2CSharpOptions {
     // Java's library and semantics restated as .NET's: the translator's rule set java (translate/rules/java_csharp: csharp_restater over

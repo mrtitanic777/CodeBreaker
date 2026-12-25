@@ -2,7 +2,7 @@
 
 # The Ghidra fork
 
-The provenance and licence record of the decompiler core in `subsystems/Decompiler/src/decompile/engine`: its upstream base, every
+The provenance and licence record of the decompiler core in `kernel/Core.Decompiler/src/decompile/engine`: its upstream base, every
 change made to it, how its SLEIGH descriptions were checked, and how to rebase. How the decompiler works is in
 [Decompiler](decompiler.md).
 
@@ -21,7 +21,7 @@ change made to it, how its SLEIGH descriptions were checked, and how to rebase. 
 
 ## Upstream and licence
 
-The native decompiler is Ghidra's decompiler core, vendored as source and driven by our `subsystems/Decompiler/src/decompile/engine/decompiler.cc`.
+The native decompiler is Ghidra's decompiler core, vendored as source and driven by our `kernel/Core.Decompiler/src/decompile/engine/session.cc`.
 Upstream is https://github.com/NationalSecurityAgency/ghidra, under the Apache License 2.0.
 
 - `core/LICENSE` and `core/NOTICE` are upstream's, unchanged.
@@ -58,7 +58,7 @@ in the source are listed after the C entries.
 
 ## Changes to the core
 
-All files are in `subsystems/Decompiler/src/decompile/engine/core/cpp`. Symbol names were checked against the source on 2026-12-24. Entries marked
+All files are in `kernel/Core.Decompiler/src/decompile/engine/core/cpp`. Symbol names were checked against the source on 2026-12-24. Entries marked
 "upstream bug" fix something wrong in Ghidra itself; those marked "candidate for upstream" could be sent back.
 
 | ID | What changed |
@@ -148,7 +148,7 @@ All files are in `subsystems/Decompiler/src/decompile/engine/core/cpp`. Symbol n
 **C8: Override::clear()**
 
 - **Files:** `override.hh`.
-- **What and why:** `Override::clear()` is public, so `decompiler.cc` frees a function's call overrides once it is written.
+- **What and why:** `Override::clear()` is public, so `session.cc` frees a function's call overrides once it is written.
 
 **C9: Jump table index scale**
 
@@ -171,7 +171,7 @@ All files are in `subsystems/Decompiler/src/decompile/engine/core/cpp`. Symbol n
 - **What:** C1's `cb_action`, `cb_rule`, `cb_steps` and `SleighArchitecture::translators` (the cache of loaded `.sla` translators)
   are `thread_local`.
 - **Why:** parallel analysis in one process. Each thread builds its own Architecture, and a Sleigh translator is not safe to share.
-  Setting up (which runs the p-code snippet compiler, whose parser state is global) is done one thread at a time by `decompiler.cc`.
+  Setting up (which runs the p-code snippet compiler, whose parser state is global) is done one thread at a time by `session.cc`.
 
 **C12: Packed structures from known fields**
 
@@ -238,7 +238,7 @@ corpus's, from [Decompiler](decompiler.md), "Structuring and gotos".
 - **Files:** `printlanguage.hh`, `printlanguage.cc` (`PrintLanguage::placeOp`, `placeAtom`).
 - **What:** two virtual hooks, empty by default, called where `pushOp` and `pushAtom` place an operator or a leaf. PrintC's own output
   is unchanged.
-- **Why:** `decompiler.cc`'s PrintL2 is PrintC with its output discarded and rebuilds each expression as a tree from these calls, so
+- **Why:** `session.cc`'s PrintL2 is PrintC with its output discarded and rebuilds each expression as a tree from these calls, so
   L2 has PrintC's casts, fields, indexing and negated conditions ([L2](l2.md)).
 
 **C20: Near pointers and the stack segment**
@@ -336,9 +336,9 @@ Marked `CodeBreaker` in the source, without a C number.
 
 ## Changes to the language files
 
-Folders are under `subsystems/Decompiler/src/decompile/engine/languages`; `.sla` files are built from `languages/src`. Some languages
+Folders are under `kernel/Core.Decompiler/src/decompile/engine/languages`; `.sla` files are built from `languages/src`. Some languages
 added or fixed were committed without IDs: the `*exact` variants for the 6502, Z80, TLCS-900, V810 and Xenon, the
-6809 fixes, and more. `git log -- subsystems/Decompiler/src/decompile/engine/languages` is their record.
+6809 fixes, and more. `git log -- kernel/Core.Decompiler/src/decompile/engine/languages` is their record.
 
 | ID | What changed |
 |---|---|
@@ -579,7 +579,7 @@ analysis is built on the wrong meaning, so descriptions were checked against a r
 
 ### The tools
 
-- **`pcodecheck.exe`** (`subsystems/Decompiler/src/decompile/engine/pcodecheck.cc`, built beside `codebreaker.exe`) runs one instruction's p-code with the
+- **`pcodecheck.exe`** (`kernel/Core.Decompiler/src/decompile/engine/pcodecheck.cc`, built beside `codebreaker.exe`) runs one instruction's p-code with the
   core's own emulator from a given state (registers, flags, memory) and prints what it left. Cases come on stdin.
   - Modes: `x86-16-real` (`segment() = base * 16 + offset`, as `x86-16-real.pspec` says), `x86-32-flat`, `ppc-be-64`, `6502`, each
     also with `-lift` (the p-code, for the judge's path explorer) and `asm`.
@@ -647,7 +647,7 @@ Six steps. Each change above is small and marked, so re-applying them is mechani
 
 1. Clone upstream: `git clone --filter=blob:none --no-checkout https://github.com/NationalSecurityAgency/ghidra.git`.
 2. Copy its `cpp/` over `core/cpp` and its language files over ours.
-   - Re-apply C1 to C28 and L1 to L17; each is small and marked (`git grep -l CodeBreaker -- subsystems/Decompiler/src/decompile/engine/core`, and the
+   - Re-apply C1 to C28 and L1 to L17; each is small and marked (`git grep -l CodeBreaker -- kernel/Core.Decompiler/src/decompile/engine/core`, and the
      entries above).
    - Drop any change upstream has fixed itself, C2, C6, C7, C9, C10, C21, C23 and C24 first.
    - Keep our `languages/src` additions (the `*exact` and Xenon descriptions).

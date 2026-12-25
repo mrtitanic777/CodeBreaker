@@ -21,7 +21,7 @@ namespace {
 namespace pe = recompile::pcode_emit;
 
 std::filesystem::path pe_xenon_sla() {
-    std::filesystem::path dir = config::current().checkout_root() / "subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages";
+    std::filesystem::path dir = config::current().checkout_root() / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
     if (const auto env = env::path("CB_LANGUAGES_DIR")) dir = *env;
     return dir / "ppc_64_xenonexact_be.sla";
 }

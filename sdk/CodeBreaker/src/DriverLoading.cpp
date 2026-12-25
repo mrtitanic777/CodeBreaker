@@ -25,7 +25,7 @@ extern "C" CbStatus CbSdk_LoadDrivers(const char* folder, uint32_t* loaded) {
             return status;
         }
         std::string path = std::string(folder) + "/" + name.data();
-        if (CB_SUCCEEDED(CbCore_LoadDriver(path.c_str()))) {
+        if (CB_SUCCEEDED(IoLoadDriver(path.c_str()))) {
             ++*loaded;
         }
     }

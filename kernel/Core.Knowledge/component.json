@@ -6,6 +6,7 @@
   "description": "The knowledge base: API and library facts, values, the program database's tables.",
   "dependencies": [
     "Core.Base.lib",
+    "Core.dll",
     "Runtime.lib"
   ],
   "exports": [],

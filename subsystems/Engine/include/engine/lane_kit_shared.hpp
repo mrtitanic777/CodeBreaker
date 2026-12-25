@@ -94,10 +94,14 @@ inline verify::lanes::Written written_from(const source::image_writer::Written& 
     if (w.built) r.built = *w.built;
     return r;
 }
+// The module written back as `console`'s source and built, by this program's writers (engine/lane_kit.hpp: install_lane_makers); a UsageError in a
+// program that only judges.
+source::image_writer::Written console_written(std::string_view console, const std::filesystem::path& module, const std::filesystem::path& out);
+
 // The writer of a lane (ImageLaneSpec::writer) for the platform `console` of console_writer: the module written back as that console's source and built.
 inline std::function<verify::lanes::Written(const std::filesystem::path&, const std::filesystem::path&)> console_writer_for(std::string console) {
     return [console = std::move(console)](const std::filesystem::path& module, const std::filesystem::path& out) {
-        return written_from(source::console_writer::reconstruct(console, module, out));
+        return written_from(console_written(console, module, out));
     };
 }
 

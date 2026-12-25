@@ -2,6 +2,7 @@
 #include "base/host_tools.hpp"
 
 #include "base/config.hpp"
+#include "base/tool_catalog.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 
@@ -40,6 +41,46 @@ CB_TEST("base.host_tools.the_newest_jdk_with_a_compiler_of_at_least_java_11_wins
     CB_CHECK(ht::newest_jdk({old, jdk17}) == jdk17);
     CB_CHECK(!ht::newest_jdk({old, jre21}).has_value());
     CB_CHECK(!ht::newest_jdk({dir.path() / "nothing"}).has_value());
+});
+
+// Asked for one setting, only the tool that fills it is looked for, and what its rules look inside.
+CB_TEST("base.host_tools.a_tool_is_looked_for_when_its_setting_is_asked_for", [] {
+    namespace tools = cb::config::tools;
+    cb::fs::ScopedTempDir dir{"cbhosttools"};
+    const auto tool = [&](const std::string& id, const std::string& kind, const std::string& what, const std::string& sub) {
+        tools::Tool t;
+        t.id = id;
+        t.setting = "set_" + id;
+        t.needs = {id + ".exe"};
+        t.find = {tools::Rule{kind, what, sub}};
+        return t;
+    };
+    const std::string outer = cb::fs::to_text(dir.path() / "outer");
+    tools::Finder finder({tool("outer", "dir", outer, ""), tool("inner", "under_tool", "outer", "bin"), tool("other", "dir", outer, ""),
+                          tool("early", "under_tool", "late", "bin"), tool("late", "dir", outer, "")});
+    CB_CHECK(!finder.value_of("state").has_value());   // (no tool fills it)
+    CB_CHECK(!finder.value_of("").has_value());
+    CB_CHECK(!finder.value_of("set_other").has_value());
+    // made after the others were asked for: found, so asking for those did not look for these
+    cb::fs::make_dirs(dir.path() / "outer" / "bin");
+    for (const char* name : {"outer.exe", "other.exe", "late.exe", "bin/inner.exe", "bin/early.exe"}) cb::fs::write_text(dir.path() / "outer" / name, "");
+    CB_CHECK_EQ(finder.value_of("set_inner").value_or(""), cb::fs::to_text(dir.path() / "outer" / "bin"));
+    CB_CHECK_EQ(finder.value_of("set_outer").value_or(""), outer);
+    CB_CHECK(!finder.value_of("set_other").has_value());   // (remembered)
+    CB_CHECK(!finder.value_of("set_early").has_value());   // (a tool is looked for only inside one the catalog lists before it)
+    CB_CHECK_EQ(tools::scan(finder.catalog()).size(), 4u);
+});
+
+// Config finds a setting's tool by the name of its file, without reading the others.
+CB_TEST("base.host_tools.a_tool_that_fills_a_setting_is_in_the_file_of_that_name", [] {
+    const stdfs::path tools = cb::config::current().config_root() / "tools";
+    int filled = 0;
+    for (const auto& t : cb::config::tools::load_catalog(tools)) {
+        if (t.setting.empty()) continue;
+        ++filled;
+        CB_CHECK(stdfs::exists(tools / (t.setting + ".json")));
+    }
+    CB_CHECK(filled > 0);
 });
 
 CB_TEST("base.host_tools.a_loaded_configuration_does_not_look_on_this_computer", [] {

@@ -139,6 +139,7 @@ struct Options {
     bool branches = false;                   // log the function's conditional jumps
     std::optional<AddressRange> quiet;       // writes into it count but are not recorded
     std::optional<AddressRange> pads;        // calls into it are callbacks
+    std::optional<AddressRange> watch;       // reads in it are noted by place (TraceRecord::watched), with or without `reads`
 
     std::int64_t insn_cap = 0;
     std::int64_t stub_ret = 0;               // what a stand-in returns
@@ -239,6 +240,7 @@ struct TraceRecord {
     std::optional<std::int64_t> stubbed_externals;
     std::vector<std::uint64_t> vxd_services;
     std::vector<BranchEntry> branches;
+    std::vector<AddressRange> watched;                   // the places read in Options::watch, each once, in no order
 };
 
 // ---- one run ----------------------------------------------------------------------------------------------------

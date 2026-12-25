@@ -21,6 +21,7 @@ using Outcome = ::cb::build::replay::Outcome;
 
 Outcome one(const std::filesystem::path& case_dir, const std::filesystem::path& blobs, const std::filesystem::path& scratch,
             const std::filesystem::path& watcom);
-std::vector<Outcome> all(const std::filesystem::path& corpus, const std::filesystem::path& scratch, const std::filesystem::path& watcom);
+std::vector<Outcome> all(const std::filesystem::path& corpus, const std::filesystem::path& scratch, const std::filesystem::path& watcom,
+                         unsigned jobs = 1);   // (`jobs` at once, each on a thread of its own)
 
 }  // namespace cb::build::x86cc::replay

@@ -7,6 +7,12 @@ struct MigratedArea { std::string_view area, component; bool shared; };
 inline const MigratedArea kMigratedAreas[] = {
     {"core", "kernel/Runtime", false},
     {"base", "kernel/Core.Base", false},
+    {"cache", "kernel/Core.Cache", false},
+    {"build_tools", "kernel/Core.BuildTools", false},
+    {"assembler", "kernel/Core.Assembler", false},
+    {"build", "kernel/Core.BuildTools", false},
+    {"knowledge_base", "kernel/Core.KnowledgeBase", false},
+    {"database", "kernel/Core.Database", false},
     {"knowledge", "kernel/Core.Knowledge", false},
     {"store", "kernel/Core.Store", false},
     {"jobs", "kernel/Core.Jobs", false},
@@ -25,6 +31,7 @@ inline const MigratedArea kMigratedAreas[] = {
     {"compare", "subsystems/Compare", false},
     {"coverage", "subsystems/Verify.Coverage", false},
     {"decompile", "subsystems/Decompiler", false},
+    {"decompile", "kernel/Core.Decompiler", false},
     {"decompile", "subsystems/Decompiler.Arm", false},
     {"decompile", "subsystems/Decompiler.Mips", false},
     {"decompile", "subsystems/Decompiler.PowerPC", false},
@@ -39,6 +46,7 @@ inline const MigratedArea kMigratedAreas[] = {
     {"translate", "subsystems/Language.Java", false},
     {"java", "subsystems/Java", false},
     {"dotnet", "subsystems/DotNet", false},
+    {"dotnet_client", "subsystems/DotNet.Client", false},
     {"xna", "subsystems/Xna", false},
     {"xbox360", "subsystems/Xbox360", false},
     {"invert", "subsystems/Invert", false},
@@ -46,6 +54,7 @@ inline const MigratedArea kMigratedAreas[] = {
     {"port", "subsystems/Port", false},
     {"recompile", "subsystems/Recompile", false},
     {"verify", "subsystems/Verify", false},
+    {"conform", "subsystems/Verify.Translate", false},
     {"source", "subsystems/Source", false},
     {"engine", "subsystems/Engine", false},
     {"sdk", "sdk/CodeBreaker.Sdk", false},
@@ -109,7 +118,7 @@ std::string migrated_name(const std::string& rel) {
 std::vector<std::filesystem::path> migrated_source_roots() {
     const std::filesystem::path repository = std::filesystem::path(CB_SOURCE_DIR).parent_path();
     std::vector<std::filesystem::path> out;
-    for (const char* folder : {"drivers/Formats", "drivers/Formats.Windows", "drivers/Formats.Archives", "drivers/Formats.Xbox", "drivers/Formats.Consoles", "drivers/Formats.Media", "drivers/Formats.Platforms", "kernel/Core.Base", "kernel/Core.Jobs", "kernel/Core.Knowledge", "kernel/Core.Store", "kernel/Runtime", "sdk/CodeBreaker.Sdk", "shells/CodeBreaker.App", "subsystems/Analysis", "subsystems/Build", "subsystems/Compare", "subsystems/Decompiler", "subsystems/Decompiler.Arm", "subsystems/Decompiler.Mips", "subsystems/Decompiler.PowerPC", "subsystems/Decompiler.Retro", "subsystems/DotNet", "subsystems/Emulator", "subsystems/Engine", "subsystems/Invert", "subsystems/Java", "subsystems/Language", "subsystems/Language.Go", "subsystems/Language.Rust", "subsystems/Language.CSharp", "subsystems/Language.Python", "subsystems/Language.Java", "subsystems/Language.L2", "subsystems/Port", "subsystems/Recompile", "subsystems/Source", "subsystems/Symbols", "subsystems/Symbols.Naming", "subsystems/Toolchain", "subsystems/Verify", "subsystems/Verify.Coverage", "subsystems/Verify.Exact", "subsystems/Xbox360", "subsystems/Xna"})
+    for (const char* folder : {"drivers/Formats", "drivers/Formats.Windows", "drivers/Formats.Archives", "drivers/Formats.Xbox", "drivers/Formats.Consoles", "drivers/Formats.Media", "drivers/Formats.Platforms", "kernel/Core.Base", "kernel/Core.Assembler", "kernel/Core.BuildTools", "kernel/Core.Cache", "kernel/Core.Decompiler", "kernel/Core.Jobs", "kernel/Core.Knowledge", "kernel/Core.KnowledgeBase", "kernel/Core.Store", "kernel/Runtime", "sdk/CodeBreaker.Sdk", "shells/CodeBreaker.App", "subsystems/Analysis", "subsystems/Build", "subsystems/Compare", "subsystems/Decompiler", "subsystems/Decompiler.Arm", "subsystems/Decompiler.Mips", "subsystems/Decompiler.PowerPC", "subsystems/Decompiler.Retro", "subsystems/DotNet", "subsystems/Emulator", "subsystems/Engine", "subsystems/Invert", "subsystems/Java", "subsystems/Language", "subsystems/Language.Go", "subsystems/Language.Rust", "subsystems/Language.CSharp", "subsystems/Language.Python", "subsystems/Language.Java", "subsystems/Language.L2", "subsystems/Port", "subsystems/Recompile", "subsystems/Source", "subsystems/Symbols", "subsystems/Symbols.Naming", "subsystems/Toolchain", "subsystems/Verify", "subsystems/Verify.Translate", "subsystems/Verify.Coverage", "subsystems/Verify.Exact", "subsystems/Xbox360", "subsystems/Xna"})
         for (const char* side : {"include", "src", "tests"})
             if (std::filesystem::is_directory(repository / folder / side)) out.push_back(repository / folder / side);
     return out;

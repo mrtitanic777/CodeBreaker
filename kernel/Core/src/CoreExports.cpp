@@ -34,7 +34,7 @@ Core::ObjectManager* Core::CurrentManager() {
 
 using Core::WithManager;
 
-extern "C" CbStatus CB_CALL CbCore_Initialize(void) {
+extern "C" CbStatus CB_CALL KeInitialize(void) {
     try {
         std::lock_guard guard(startLock);
         if (startCount == 0) {
@@ -47,7 +47,7 @@ extern "C" CbStatus CB_CALL CbCore_Initialize(void) {
     }
 }
 
-extern "C" CbStatus CB_CALL CbCore_Shutdown(void) {
+extern "C" CbStatus CB_CALL KeShutdown(void) {
     std::lock_guard guard(startLock);
     if (startCount == 0) {
         return CB_STATUS_NOT_INITIALIZED;
@@ -58,7 +58,7 @@ extern "C" CbStatus CB_CALL CbCore_Shutdown(void) {
     return CB_STATUS_SUCCESS;
 }
 
-extern "C" CbStatus CB_CALL CbCore_GetVersion(uint32_t* version) {
+extern "C" CbStatus CB_CALL KeGetVersion(uint32_t* version) {
     if (version == nullptr) {
         return CB_STATUS_INVALID_PARAMETER;
     }
@@ -66,14 +66,14 @@ extern "C" CbStatus CB_CALL CbCore_GetVersion(uint32_t* version) {
     return CB_STATUS_SUCCESS;
 }
 
-extern "C" CbStatus CB_CALL CbCore_RegisterObjectType(const char* typeName, const char* ownerBinary) {
+extern "C" CbStatus CB_CALL ObRegisterObjectType(const char* typeName, const char* ownerBinary) {
     if (typeName == nullptr || ownerBinary == nullptr) {
         return CB_STATUS_INVALID_PARAMETER;
     }
     return WithManager([&](Core::ObjectManager& objects) { return objects.RegisterType(typeName, ownerBinary); });
 }
 
-extern "C" CbStatus CB_CALL CbCore_CreateObject(const char* path, const char* typeName, uint32_t flags,
+extern "C" CbStatus CB_CALL ObCreateObject(const char* path, const char* typeName, uint32_t flags,
                                                 CbHandle* handle) {
     if (path == nullptr || typeName == nullptr || handle == nullptr) {
         return CB_STATUS_INVALID_PARAMETER;
@@ -81,43 +81,43 @@ extern "C" CbStatus CB_CALL CbCore_CreateObject(const char* path, const char* ty
     return WithManager([&](Core::ObjectManager& objects) { return objects.Create(path, typeName, flags, *handle); });
 }
 
-extern "C" CbStatus CB_CALL CbCore_OpenObject(const char* path, CbHandle* handle) {
+extern "C" CbStatus CB_CALL ObOpenObject(const char* path, CbHandle* handle) {
     if (path == nullptr || handle == nullptr) {
         return CB_STATUS_INVALID_PARAMETER;
     }
     return WithManager([&](Core::ObjectManager& objects) { return objects.Open(path, *handle); });
 }
 
-extern "C" CbStatus CB_CALL CbCore_DuplicateHandle(CbHandle handle, CbHandle* duplicate) {
+extern "C" CbStatus CB_CALL ObDuplicateHandle(CbHandle handle, CbHandle* duplicate) {
     if (duplicate == nullptr) {
         return CB_STATUS_INVALID_PARAMETER;
     }
     return WithManager([&](Core::ObjectManager& objects) { return objects.Duplicate(handle, *duplicate); });
 }
 
-extern "C" CbStatus CB_CALL CbCore_CloseHandle(CbHandle handle) {
+extern "C" CbStatus CB_CALL ObCloseHandle(CbHandle handle) {
     return WithManager([&](Core::ObjectManager& objects) { return objects.Close(handle); });
 }
 
-extern "C" CbStatus CB_CALL CbCore_MakeTemporary(CbHandle handle) {
+extern "C" CbStatus CB_CALL ObMakeTemporary(CbHandle handle) {
     return WithManager([&](Core::ObjectManager& objects) { return objects.MakeTemporary(handle); });
 }
 
-extern "C" CbStatus CB_CALL CbCore_QueryObject(CbHandle handle, CbObjectInfo* info) {
+extern "C" CbStatus CB_CALL ObQueryObject(CbHandle handle, CbObjectInfo* info) {
     if (info == nullptr || info->size < sizeof(CbObjectInfo)) {
         return CB_STATUS_INVALID_PARAMETER;
     }
     return WithManager([&](Core::ObjectManager& objects) { return objects.Query(handle, *info); });
 }
 
-extern "C" CbStatus CB_CALL CbCore_QueryObjectByPath(const char* path, CbObjectInfo* info) {
+extern "C" CbStatus CB_CALL ObQueryObjectByPath(const char* path, CbObjectInfo* info) {
     if (path == nullptr || info == nullptr || info->size < sizeof(CbObjectInfo)) {
         return CB_STATUS_INVALID_PARAMETER;
     }
     return WithManager([&](Core::ObjectManager& objects) { return objects.QueryByPath(path, *info); });
 }
 
-extern "C" CbStatus CB_CALL CbCore_QueryObjectPath(CbHandle handle, char* path, size_t capacity, size_t* required) {
+extern "C" CbStatus CB_CALL ObQueryObjectPath(CbHandle handle, char* path, size_t capacity, size_t* required) {
     return WithManager([&](Core::ObjectManager& objects) {
         std::string text;
         CbStatus status = objects.QueryPath(handle, text);
@@ -125,7 +125,7 @@ extern "C" CbStatus CB_CALL CbCore_QueryObjectPath(CbHandle handle, char* path, 
     });
 }
 
-extern "C" CbStatus CB_CALL CbCore_EnumerateDirectory(CbHandle handle, uint32_t index, char* name, size_t capacity,
+extern "C" CbStatus CB_CALL ObEnumerateDirectory(CbHandle handle, uint32_t index, char* name, size_t capacity,
                                                       size_t* required) {
     return WithManager([&](Core::ObjectManager& objects) {
         std::string text;
@@ -134,7 +134,7 @@ extern "C" CbStatus CB_CALL CbCore_EnumerateDirectory(CbHandle handle, uint32_t 
     });
 }
 
-extern "C" CbStatus CB_CALL CbCore_QueryDriverName(CbHandle object, char* name, size_t capacity, size_t* required) {
+extern "C" CbStatus CB_CALL IoQueryDriverName(CbHandle object, char* name, size_t capacity, size_t* required) {
     return WithManager([&](Core::ObjectManager& objects) {
         auto copy = [&](auto& body) { return CopyOut(body.driver->name, name, capacity, required); };
         CbStatus status = objects.WithImage(object, copy);

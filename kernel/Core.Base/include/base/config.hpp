@@ -12,7 +12,8 @@
 // checkout: tool_catalog.hpp); then, for current(), what is installed on this computer (host_tools.hpp: a JDK, Visual Studio, CMake ...;
 // looked for the first time such a setting is asked for and is not set); then the default. A path setting that is relative is taken against the
 // checkout (in the work folder's file, against the work folder). settings.json is optional; one that is not a JSON
-// object is a FormatError naming it.
+// object is a FormatError naming it. Off Windows, a path setting whose value in one of these files is a Windows path ("C:/WATCOM") is
+// passed over: the files are shared by both systems, and the period toolchains are found under toolchains/ (the catalog's rules).
 //
 // The work folder (setting "work_folder") is what CodeBreaker is used on: a folder of its own (e.g. a Windows 95
 // repository) holding its originals, its media and its working files, with a codebreaker.json naming where they are
@@ -89,6 +90,9 @@ public:
     std::map<std::string, std::string> found_on_host() const;
     // Look on this computer for what the settings do not say (current() turns this on).
     void look_on_host();
+    // Take what another process of this program found (its found_on_host()) as what is on this computer, without looking: the two then have
+    // the same settings. A judge or a worker is given it by the program that starts it.
+    void take_found(const std::map<std::string, std::string>& found);
     // Where a setting's value comes from: CB_<KEY>, settings.json, the work folder, config/attached_tools.json (a tool attached on this
     // computer: base/tool_catalog.hpp), what was found on this computer, the default, or nowhere.
     enum class Source { Environment, SettingsFile, WorkFolder, Attached, Host, Default, None };

@@ -2,6 +2,8 @@
 #include "build/replay/replay_case.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <thread>
 
 #include "core/fs.hpp"
 #include "core/text.hpp"
@@ -62,18 +64,27 @@ void finish(Outcome& o, const Case& c, const std::string& tool, const std::vecto
 }
 
 std::vector<Outcome> run_all(const stdfs::path& corpus,
-                             const std::function<Outcome(const stdfs::path& case_dir, const stdfs::path& blobs)>& one) {
-    std::vector<Outcome> out;
+                             const std::function<Outcome(const stdfs::path& case_dir, const stdfs::path& blobs)>& one,
+                             unsigned jobs) {
     std::vector<stdfs::path> cases;
     for (const auto& e : stdfs::directory_iterator(corpus))
         if (e.is_directory() && stdfs::is_regular_file(e.path() / "case.json")) cases.push_back(e.path());
     std::sort(cases.begin(), cases.end());
-    for (const stdfs::path& c : cases) {
-        try {
-            out.push_back(one(c, corpus / "blobs"));
-        } catch (const std::exception& e) {
-            out.push_back({.id = c.filename().string(), .same = false, .why = std::string("could not replay: ") + e.what()});
+    std::vector<Outcome> out(cases.size());
+    std::atomic<std::size_t> next = 0;
+    auto work = [&] {
+        for (std::size_t i = next++; i < cases.size(); i = next++) {
+            try {
+                out[i] = one(cases[i], corpus / "blobs");
+            } catch (const std::exception& e) {
+                out[i] = {.id = cases[i].filename().string(), .same = false, .why = std::string("could not replay: ") + e.what()};
+            }
         }
+    };
+    {
+        std::vector<std::jthread> others;
+        for (unsigned i = 1; i < jobs; ++i) others.emplace_back(work);
+        work();
     }
     return out;
 }

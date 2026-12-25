@@ -2,7 +2,7 @@
 
 # Compiler tools
 
-CodeBreaker assembles, compiles and links x86 programs with engines inside `codebreaker.exe`: x86asm, x86cc and x86link. This page
+CodeBreaker assembles, compiles and links x86 programs with engines inside the kernel, `Core.dll`: x86asm, x86cc and x86link. This page
 says what each is, where its source came from, how it is proved, its rules and limits, and how a function held as
 [L2](l2.md) is compiled through x86cc.
 
@@ -11,8 +11,8 @@ says what each is, where its source came from, how it is proved, its rules and l
 | Engine | Job | Proof | Biggest limit |
 |---|---|---|---|
 | x86asm | Assemble x86 (NASM 3.02 with a MASM mode) | 6,470 captured NASM runs give the same bytes | The captures are local files outside the repository |
-| x86link | Link MZ, NE, PE and LE (OpenWatcom's `wlink`) | 47 captured links and 1,930 directive cases match `wlink.exe` | Windows only |
-| x86cc | Compile C, 16- and 32-bit (OpenWatcom's `wcc`, `wcc386`) | 176 captured compiles match the real compilers | Still OpenWatcom's code, not CodeBreaker modules; Windows only |
+| x86link | Link MZ, NE, PE and LE (OpenWatcom's `wlink`) | 47 captured links and 1,930 directive cases match `wlink.exe` | Its Linux build is compared with Windows by hand ([Linux](../guides/linux.md)) |
+| x86cc | Compile C, 16- and 32-bit (OpenWatcom's `wcc`, `wcc386`) | 176 captured compiles match the real compilers | Still OpenWatcom's code, not CodeBreaker modules |
 | Compile from L2 | Give x86cc a function held as L2 | Same objects as the C text path, 0 different | Not used by default, and not faster |
 
 **Jump to:** [The three engines](#the-three-engines) · [x86asm](#x86asm-the-assembler) · [x86link](#x86link-the-linker) ·
@@ -25,9 +25,9 @@ programs they rebuild, so "a valid program" is not enough: the engine has to mak
 
 | Engine | Where its source came from | Licence of that source |
 |---|---|---|
-| x86asm | A C++ port of NASM 3.02's files, one module per NASM file, plus CodeBreaker's MASM-compatible mode | NASM's, BSD-2-Clause (`subsystems/Toolchain/src/x86asm/LICENSE.txt`) |
-| x86link | OpenWatcom's own `wlink` source and the support libraries it uses, then made typed C++ | Sybase Open Watcom Public License 1.0 (`subsystems/Build/src/build/x86link/LICENSE.txt`) |
-| x86cc | OpenWatcom's own `wcc` and `wcc386` source, built as libraries | Sybase Open Watcom Public License 1.0 (`subsystems/Build/src/build/x86cc/LICENSE.txt`) |
+| x86asm | A C++ port of NASM 3.02's files, one module per NASM file, plus CodeBreaker's MASM-compatible mode | NASM's, BSD-2-Clause (`kernel/Core.Assembler/src/x86asm/LICENSE.txt`) |
+| x86link | OpenWatcom's own `wlink` source and the support libraries it uses, then made typed C++ | Sybase Open Watcom Public License 1.0 (`kernel/Core.BuildTools/src/build/x86link/LICENSE.txt`) |
+| x86cc | OpenWatcom's own `wcc` and `wcc386` source, built as libraries | Sybase Open Watcom Public License 1.0 (`kernel/Core.BuildTools/src/build/x86cc/LICENSE.txt`) |
 
 The complete source of the two OpenWatcom engines, with CodeBreaker's changes, is in their folders above; each has an
 `OPEN_WATCOM.md` notice. They came from CodeBreaker's fork of OpenWatcom v2
@@ -35,8 +35,8 @@ The complete source of the two OpenWatcom engines, with CodeBreaker's changes, i
 <https://github.com/open-watcom/open-watcom-v2>). Every change is in the Git history of those folders and of the fork.
 
 All three run inside the program, with no process of their own, and a run's state is one object. x86asm runs wholly in memory and
-several runs can go at once. x86cc and x86link work in a folder and take one shared lock on the process's working folder, so their
-runs go one at a time.
+several runs can go at once. x86cc and x86link work in a folder given to each run, and several of their runs can go at once too,
+each on its own thread.
 
 ```powershell
 codebreaker nasm <NASM's arguments>
@@ -49,7 +49,7 @@ programs instead.
 
 ## x86asm: the assembler
 
-`subsystems/Toolchain/src/x86asm`. It replaced `nasm.exe`; no code starts a separate NASM. "Done" means: for every input the same
+`kernel/Core.Assembler/src/x86asm`. It replaced `nasm.exe`; no code starts a separate NASM. "Done" means: for every input the same
 bytes out as NASM 3.02 with CodeBreaker's MASM mode, the same errors refused. The writers spell an instruction as a mnemonic only
 where NASM's encoding is the original's bytes, so the engine makes every choice NASM makes (shortest form, operand-size and ModRM
 choices, multi-pass jump sizing, record order in OMF and COFF objects).
@@ -76,9 +76,9 @@ choices, multi-pass jump sizing, record order in OMF and COFF objects).
 
 - **The capture corpus:** every NASM run CodeBreaker made while `nasm.exe` still existed, with its source, options, output, exit code
   and messages: 6,470 cases (the PE, NE, LE, x64 and WonderSwan writers' flat images, the boot floppy, the Win16 idioms, the VxD
-  sources). x86asm reproduces all of them byte for byte, the COFF time stamp set aside. They cannot be captured again, so they are the
-  record it is held to. They live in `test-inputs/x86asm/`, not in the repository: `gate/` (234 cases) is replayed by
-  `build.x86asm.corpus_replays_like_nasm` where it exists, `masm/` (6,236) when `CB_X86ASM_CORPUS` names it.
+  sources). x86asm reproduced all of them byte for byte, the COFF time stamp set aside. They cannot be captured again. What is left is
+  `test-inputs/x86asm/gate/` (234 cases, not in the repository), replayed by `build.x86asm.corpus_replays_like_nasm` where it exists or
+  where `CB_X86ASM_CORPUS` names it; the other 6,236 were deleted by mistake on 2026-12-25.
 - **Instruction cases:** about 15,000 encodings (`encode_cases.inc`, `encode_masm_cases.inc`).
 - **NASM's own MASM-mode tests:** 85 fixtures and golden bytes in `subsystems/Build/tests/testdata/masm`.
 
@@ -87,7 +87,7 @@ in `docs/history/x86asm-generators`.
 
 ## x86link: the linker
 
-`subsystems/Build/src/build/x86link`. It replaced running `wlink.exe` for every caller (build driver, module builds, flat thunks,
+`kernel/Core.BuildTools/src/build/x86link`. It replaced running `wlink.exe` for every caller (build driver, module builds, flat thunks,
 the lane kit, the VxD and DOS writers).
 
 | Output | `system` or `format` | Inputs |
@@ -146,7 +146,7 @@ a link given no command reads an empty one (`wlink` read the host's command line
 
 ## x86cc: the C compilers
 
-`subsystems/Build/src/build/x86cc`: `wcc386` (32-bit flat) and `wcc` (16-bit segmented), built as the libraries `cb_wcc_386` and
+`kernel/Core.BuildTools/src/build/x86cc`: `wcc386` (32-bit flat) and `wcc` (16-bit segmented), built as the libraries `cb_wcc_386` and
 `cb_wcc_i86`. Every global is renamed per target (`cbnames.h`, written at configure time from `generated/common/cbnames.txt`), so both
 compilers and the linker live in one program. A compile behaves as the program does for the same arguments in the same folder: same
 object and messages, exit 0 or 1. `x86cc::compile(target, args, folder)` is the entry; `x86cc::install()` makes `process::run` answer
@@ -248,8 +248,8 @@ expression it stands for.
 
 ## Limits
 
-- x86link and x86cc are Windows only (`available()` is false elsewhere). Whether x86asm has been built on another system is not
-  recorded.
+- x86link and x86cc run on Windows and Linux; off Windows, `build/host/Posix` gives them what they call of Windows' C library. Whether x86asm
+  makes the same files on another system is not recorded.
 - x86asm's captured cases are local files outside the repository and cannot be captured again.
 - `wasm`, OpenWatcom's assembler, is still started by the DOS, VxD and Win16 builds. x86asm's MASM mode largely overlaps its dialect
   and could replace it after proof; not started.

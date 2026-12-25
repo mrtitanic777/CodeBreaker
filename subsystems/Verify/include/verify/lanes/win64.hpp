@@ -173,13 +173,17 @@ public:
     static store::Judgement judge_function(const Context& context, const Item& item);
 
     struct Services {
-        decompile::c_text::Services& decompiler;
-        build::functions::FunctionBuilder& builder;
-        build::functions::X64Tools tools;
-        std::function<std::optional<int>(std::string_view import)> import_argc;   // none: an import's call is compared by its name
-        lane_common::FingerprintStore fingerprints;
-        std::function<std::optional<std::string>(const std::filesystem::path&)> content_sha;
-        std::function<std::optional<std::string>(std::string_view import)> import_returns;   // the type an import returns, as the SDK says
+        // What makes a build; a program that only judges has neither.
+        // The module decompiled and made compilable, in `work`.
+        std::function<decompile::c_text::ModuleX64(const std::filesystem::path& module, const std::filesystem::path& work)> compilable = {};
+        // The functions in `order` compiled and linked into one image at `base`.
+        std::function<build::functions::BuiltPowerPc(const decompile::c_text::ModuleX64& made, const std::vector<std::string>& order,
+                                                     const std::filesystem::path& work, std::uint64_t base)>
+            build_dll = {};
+        std::function<std::optional<int>(std::string_view import)> import_argc = {};   // none: an import's call is compared by its name
+        lane_common::FingerprintStore fingerprints = {};
+        std::function<std::optional<std::string>(const std::filesystem::path&)> content_sha = {};
+        std::function<std::optional<std::string>(std::string_view import)> import_returns = {};   // the type an import returns, as the SDK says
     };
     // A type the Windows SDK returns that is a pointer or a handle (`LPVOID`, `HANDLE`, `HMODULE`, `PVOID`, `char *`).
     static bool is_pointer_type(std::string_view type);
@@ -197,6 +201,7 @@ public:
     Profile profile(const std::filesystem::path& module_path) const override;
     std::unique_ptr<Prepared> prepare(const std::filesystem::path& module_path, const std::filesystem::path& work) const override;
     Built build(const Prepared& prepared, const std::filesystem::path& module_path, const std::filesystem::path& work) const override;
+    Built reopen(const std::string& handed, const std::filesystem::path& module_path) const override;
 
     struct PreparedX64 final : Prepared {
         decompile::c_text::ModuleX64 module;

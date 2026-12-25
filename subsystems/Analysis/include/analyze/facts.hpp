@@ -28,7 +28,7 @@
 
 #include "analyze/native.hpp"
 #include "base/config.hpp"
-#include "base/sqlite.hpp"
+#include "database/sqlite.hpp"
 #include "knowledge/value.hpp"
 
 namespace cb::analyze::facts {

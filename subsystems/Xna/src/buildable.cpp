@@ -14,15 +14,12 @@
 #include "core/process.hpp"
 #include "core/text.hpp"
 #include "core/tools.hpp"
-#include "dotnet/decompiler/metadata/metadata_file.hpp"
-#include "dotnet/decompiler/metadata/resource.hpp"
+#include "dotnet_client/dotnet_client.hpp"
 #include "formats/deflate.hpp"
 
 namespace cb::xna::buildable {
 
 namespace stdfs = std::filesystem;
-namespace dmeta = cb::dotnet::decompiler::metadata;
-namespace srm = cb::dotnet::metadata;
 
 namespace {
 
@@ -61,10 +58,9 @@ Bytes bd_from_base64(std::string_view text) {
 }
 
 // The name an assembly gives itself (its Assembly row), or nothing when the bytes are not one.
-std::optional<std::string> bd_assembly_name(const stdfs::path& file_name, Bytes image) {
+std::optional<std::string> bd_assembly_name(const stdfs::path& file_name, ByteView image) {
     try {
-        const std::shared_ptr<dmeta::PEFile> pe = dmeta::PEFile::from_bytes(file_name, std::move(image));
-        return pe->name();
+        return dotnet_client::assembly_name(file_name, image);
     } catch (const std::exception&) {
         return std::nullopt;
     }
@@ -127,32 +123,30 @@ bool bd_implicit(std::string_view lower) {
 
 std::vector<stdfs::path> unpack_costura(const stdfs::path& assembly, const stdfs::path& dir) {
     std::vector<stdfs::path> written;
-    const std::shared_ptr<dmeta::PEFile> pe = dmeta::PEFile::open(assembly);
-    for (const std::unique_ptr<dmeta::Resource>& r : dmeta::get_resources(*pe)) {
-        const std::string name = bd_lower(r->name());
-        if (!name.starts_with(kCosturaPrefix)) continue;
+    dotnet_client::read_resources(assembly, [&](const std::string& resource, std::optional<ByteView> stream) {
+        const std::string name = bd_lower(resource);
+        if (!name.starts_with(kCosturaPrefix)) return;
         std::string_view inner = std::string_view(name).substr(kCosturaPrefix.size());
         const bool compressed = inner.ends_with(kCompressed);
         if (compressed) inner.remove_suffix(kCompressed.size());
-        if (!inner.ends_with(".dll") || bd_satellite(inner)) continue;
-        const std::optional<ByteView> stream = r->try_open_stream();
-        if (!stream) continue;
+        if (!inner.ends_with(".dll") || bd_satellite(inner)) return;
+        if (!stream) return;
         Bytes image;
         if (compressed) {
             formats::deflate::Inflated inflated = formats::deflate::inflate_all(*stream, formats::deflate::Wrap::raw);
             if (inflated.status != formats::deflate::Status::end)
-                throw FormatError("costura", 0, std::format("{} does not inflate: {}", r->name(), inflated.message));
+                throw FormatError("costura", 0, std::format("{} does not inflate: {}", resource, inflated.message));
             image = std::move(inflated.data);
         } else {
             image.assign(stream->begin(), stream->end());
         }
         const std::optional<std::string> own = bd_assembly_name(fs::from_text(std::string(inner)), image);
-        if (!own || !fs::is_plain_name(*own)) continue;
+        if (!own || !fs::is_plain_name(*own)) return;
         fs::make_dirs(dir);
         const stdfs::path file = dir / fs::from_text(*own + ".dll");
         fs::write_file(file, image);
         written.push_back(file);
-    }
+    });
     return written;
 }
 
@@ -191,11 +185,8 @@ Changes make_buildable(const stdfs::path& project_dir, const stdfs::path& assemb
     // a .NET (Core) project gets its framework whole.
     if (text.find("<TargetFramework>net4") != std::string::npos || text.find("<TargetFramework>net3") != std::string::npos ||
         text.find("<TargetFramework>net2") != std::string::npos) {
-        const std::shared_ptr<dmeta::PEFile> pe = dmeta::PEFile::open(assembly);
-        const srm::MetadataReader& md = pe->metadata();
         std::string added;
-        for (const srm::AssemblyReferenceHandle h : md.assembly_references()) {
-            const std::string name(md.get_string(md.get_assembly_reference(h).name()));
+        for (const std::string& name : dotnet_client::assembly_references(assembly)) {
             const std::string lower = bd_lower(name);
             if (named.contains(lower) || bd_implicit(lower)) continue;
             if (unpacked.contains(name))
@@ -266,15 +257,9 @@ std::optional<stdfs::path> bd_resgen() {
 // The types a module defines that a person wrote: top-level, not <Module>, not compiler-generated (a name with '<').
 std::set<std::string> bd_types(const stdfs::path& assembly) {
     std::set<std::string> types;
-    const std::shared_ptr<dmeta::PEFile> pe = dmeta::PEFile::open(assembly);
-    const srm::MetadataReader& md = pe->metadata();
-    for (const srm::TypeDefinitionHandle h : md.type_definitions()) {
-        const srm::TypeDefinition t = md.get_type_definition(h);
-        if (t.is_nested()) continue;
-        const std::string name(md.get_string(t.name()));
-        if (name == "<Module>" || name.find('<') != std::string::npos) continue;
-        const std::string ns(md.get_string(t.namespace_()));
-        types.insert(ns.empty() ? name : ns + "." + name);
+    for (const dotnet_client::TypeName& t : dotnet_client::assembly_types(assembly)) {
+        if (t.name == "<Module>" || t.name.find('<') != std::string::npos) continue;
+        types.insert(t.name_space.empty() ? t.name : t.name_space + "." + t.name);
     }
     return types;
 }

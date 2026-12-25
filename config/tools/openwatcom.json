@@ -16,6 +16,9 @@
    "env": "WATCOM"
   },
   {
+   "toolchains": "openwatcom/rel"
+  },
+  {
    "dir": "C:/WATCOM"
   },
   {

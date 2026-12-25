@@ -3,6 +3,23 @@
   "rules": "RULES.md",
   "components": [
     {
+      "binary": "Discovery.exe",
+      "folder": "kernel/Discovery",
+      "layer": "platform",
+      "kind": "exe",
+      "description": "Discovery Mode's probe: says what an unknown computer has, what CodeBreaker needs that it lacks, and how CodeBreaker can run there.",
+      "dependencies": [],
+      "usedBy": [],
+      "exports": [],
+      "files": 8,
+      "lines": 1085,
+      "publicHeaderLines": 95,
+      "largestFile": "src/Windows/WindowsDiscovery.c",
+      "largestFileLines": 614,
+      "longestFunction": "CbDiscover",
+      "longestFunctionLines": 58
+    },
+    {
       "binary": "Platform.dll",
       "folder": "kernel/Platform",
       "layer": "platform",
@@ -16,7 +33,9 @@
         "Formats.Media.dll",
         "Formats.Windows.dll",
         "Formats.Xbox.dll",
-        "CodeBreaker.lib",
+        "DotNet.dll",
+        "DotNet.Client.lib",
+        "CodeBreaker.dll",
         "CodeBreaker.Start.exe"
       ],
       "exports": [
@@ -79,13 +98,17 @@
         {
           "name": "CbPlatform_RunProgram",
           "ordinal": 15
+        },
+        {
+          "name": "CbPlatform_KeepModuleLoaded",
+          "ordinal": 16
         }
       ],
       "files": 11,
-      "lines": 966,
-      "publicHeaderLines": 140,
+      "lines": 997,
+      "publicHeaderLines": 146,
       "largestFile": "src/Posix/PosixFile.cpp",
-      "largestFileLines": 175,
+      "largestFileLines": 184,
       "longestFunction": "CbPlatform_RunProgram",
       "longestFunctionLines": 47
     },
@@ -97,9 +120,16 @@
       "description": "The C++ helpers every component uses: files, errors, text, bytes, JSON, logging, the environment, processes, sockets, crypto and the test framework.",
       "dependencies": [],
       "usedBy": [
+        "Core.dll",
+        "Core.Assembler.lib",
         "Core.Base.lib",
+        "Core.BuildTools.lib",
+        "Core.Cache.lib",
+        "Core.Database.lib",
+        "Core.Decompiler.lib",
         "Core.Jobs.lib",
         "Core.Knowledge.lib",
+        "Core.KnowledgeBase.lib",
         "Core.Store.lib",
         "Formats.lib",
         "Formats.Archives.dll",
@@ -116,7 +146,8 @@
         "Decompiler.Mips.lib",
         "Decompiler.PowerPC.lib",
         "Decompiler.Retro.lib",
-        "DotNet.lib",
+        "DotNet.dll",
+        "DotNet.Client.lib",
         "Emulator.lib",
         "Engine.lib",
         "Invert.lib",
@@ -137,17 +168,19 @@
         "Verify.lib",
         "Verify.Coverage.lib",
         "Verify.Exact.lib",
+        "Verify.Translate.lib",
         "Xna.lib",
         "CodeBreaker.Files.lib",
         "CodeBreaker.Sdk.lib",
         "CodeBreaker.exe",
-        "CodeBreaker.App.lib"
+        "CodeBreaker.App.lib",
+        "Judge.exe"
       ],
       "exports": [],
       "linked": true,
-      "files": 125,
-      "lines": 24114,
-      "publicHeaderLines": 8297,
+      "files": 135,
+      "lines": 24797,
+      "publicHeaderLines": 8380,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
     },
@@ -156,159 +189,405 @@
       "folder": "kernel/Core",
       "layer": "core",
       "kind": "dll",
-      "description": "The kernel: the object manager, handles with reference counts, the namespace (\\Drivers, \\Modules, \\ObjectTypes, \\Subsystems, \\Volumes), and the driver model that opens files as modules (programs) and volumes (containers of files).",
+      "description": "The kernel: the object manager, handles with reference counts, the namespace (\\Caches, \\Drivers, \\Knowledge, \\Machines, \\Modules, \\ObjectTypes, \\Subsystems, \\Volumes), and the driver model that opens files as modules (programs) and volumes (containers of files), the decompiler, which keeps opened programs ready, the cache of results, the knowledge base, the build tools, the machines that run a processor's code, and asking the judge.",
       "dependencies": [
-        "Platform.dll"
+        "Platform.dll",
+        "Core.Assembler.lib",
+        "Core.BuildTools.lib",
+        "Core.Cache.lib",
+        "Core.KnowledgeBase.lib",
+        "Core.Decompiler.lib",
+        "Runtime.lib"
       ],
       "usedBy": [
+        "Core.Base.lib",
+        "Core.Knowledge.lib",
         "Formats.Archives.dll",
         "Formats.Consoles.dll",
         "Formats.Media.dll",
         "Formats.Windows.dll",
         "Formats.Xbox.dll",
-        "CodeBreaker.lib",
-        "CodeBreaker.Files.lib"
+        "Build.lib",
+        "Decompiler.lib",
+        "Engine.lib",
+        "Toolchain.lib",
+        "CodeBreaker.dll",
+        "Scripts.exe"
       ],
       "exports": [
         {
-          "name": "CbCore_Initialize",
+          "name": "KeInitialize",
           "ordinal": 1
         },
         {
-          "name": "CbCore_Shutdown",
+          "name": "KeShutdown",
           "ordinal": 2
         },
         {
-          "name": "CbCore_GetVersion",
+          "name": "KeGetVersion",
           "ordinal": 3
         },
         {
-          "name": "CbCore_RegisterObjectType",
+          "name": "ObRegisterObjectType",
           "ordinal": 4
         },
         {
-          "name": "CbCore_CreateObject",
+          "name": "ObCreateObject",
           "ordinal": 5
         },
         {
-          "name": "CbCore_OpenObject",
+          "name": "ObOpenObject",
           "ordinal": 6
         },
         {
-          "name": "CbCore_DuplicateHandle",
+          "name": "ObDuplicateHandle",
           "ordinal": 7
         },
         {
-          "name": "CbCore_CloseHandle",
+          "name": "ObCloseHandle",
           "ordinal": 8
         },
         {
-          "name": "CbCore_MakeTemporary",
+          "name": "ObMakeTemporary",
           "ordinal": 9
         },
         {
-          "name": "CbCore_QueryObject",
+          "name": "ObQueryObject",
           "ordinal": 10
         },
         {
-          "name": "CbCore_QueryObjectByPath",
+          "name": "ObQueryObjectByPath",
           "ordinal": 11
         },
         {
-          "name": "CbCore_QueryObjectPath",
+          "name": "ObQueryObjectPath",
           "ordinal": 12
         },
         {
-          "name": "CbCore_EnumerateDirectory",
+          "name": "ObEnumerateDirectory",
           "ordinal": 13
         },
         {
-          "name": "CbCore_RegisterDriver",
+          "name": "IoRegisterDriver",
           "ordinal": 14
         },
         {
-          "name": "CbCore_LoadDriver",
+          "name": "IoLoadDriver",
           "ordinal": 15
         },
         {
-          "name": "CbCore_OpenImage",
+          "name": "IoOpenImage",
           "ordinal": 16
         },
         {
-          "name": "CbCore_QueryImage",
+          "name": "IoQueryImage",
           "ordinal": 17
         },
         {
-          "name": "CbCore_EnumerateSections",
+          "name": "IoEnumerateSections",
           "ordinal": 18
         },
         {
-          "name": "CbCore_ReadImage",
+          "name": "IoReadImage",
           "ordinal": 19
         },
         {
-          "name": "CbCore_EnumerateFunctions",
+          "name": "IoEnumerateFunctions",
           "ordinal": 20
         },
         {
-          "name": "CbCore_EnumerateImports",
+          "name": "IoEnumerateImports",
           "ordinal": 21
         },
         {
-          "name": "CbCore_EnumerateRelocations",
+          "name": "IoEnumerateRelocations",
           "ordinal": 22
         },
         {
-          "name": "CbCore_EnumerateResources",
+          "name": "IoEnumerateResources",
           "ordinal": 23
         },
         {
-          "name": "CbCore_OpenVolume",
+          "name": "IoOpenVolume",
           "ordinal": 24
         },
         {
-          "name": "CbCore_QueryVolume",
+          "name": "IoQueryVolume",
           "ordinal": 25
         },
         {
-          "name": "CbCore_EnumerateEntries",
+          "name": "IoEnumerateEntries",
           "ordinal": 26
         },
         {
-          "name": "CbCore_ReadEntry",
+          "name": "IoReadEntry",
           "ordinal": 27
         },
         {
-          "name": "CbCore_OpenImageBytes",
+          "name": "IoOpenImageBytes",
           "ordinal": 28
         },
         {
-          "name": "CbCore_QueryDriverName",
+          "name": "IoQueryDriverName",
           "ordinal": 29
+        },
+        {
+          "name": "DcInitialize",
+          "ordinal": 100
+        },
+        {
+          "name": "DcOpenProgram",
+          "ordinal": 101
+        },
+        {
+          "name": "DcQueryProgram",
+          "ordinal": 102
+        },
+        {
+          "name": "DcEnumerateFunctions",
+          "ordinal": 103
+        },
+        {
+          "name": "DcDecompileFunction",
+          "ordinal": 104
+        },
+        {
+          "name": "DcDecompileProgram",
+          "ordinal": 105
+        },
+        {
+          "name": "DcDiscardResults",
+          "ordinal": 106
+        },
+        {
+          "name": "CcOpenCache",
+          "ordinal": 200
+        },
+        {
+          "name": "CcDeclareKind",
+          "ordinal": 201
+        },
+        {
+          "name": "CcReadResult",
+          "ordinal": 202
+        },
+        {
+          "name": "CcWriteResult",
+          "ordinal": 203
+        },
+        {
+          "name": "CcQueryResultPath",
+          "ordinal": 204
+        },
+        {
+          "name": "CcHoldLimit",
+          "ordinal": 205
+        },
+        {
+          "name": "CcEnumerateKinds",
+          "ordinal": 206
+        },
+        {
+          "name": "CcEnumerateLookups",
+          "ordinal": 207
+        },
+        {
+          "name": "CcPruneCache",
+          "ordinal": 208
+        },
+        {
+          "name": "CcClearCache",
+          "ordinal": 209
+        },
+        {
+          "name": "CcCloseFiles",
+          "ordinal": 210
+        },
+        {
+          "name": "CmOpenBase",
+          "ordinal": 300
+        },
+        {
+          "name": "CmReadValue",
+          "ordinal": 301
+        },
+        {
+          "name": "CmEnumerateValues",
+          "ordinal": 302
+        },
+        {
+          "name": "CmWriteValues",
+          "ordinal": 303
+        },
+        {
+          "name": "CmReplaceKind",
+          "ordinal": 304
+        },
+        {
+          "name": "CmQueryStamp",
+          "ordinal": 305
+        },
+        {
+          "name": "CmSetStamp",
+          "ordinal": 306
+        },
+        {
+          "name": "CmQueryDigest",
+          "ordinal": 307
+        },
+        {
+          "name": "CmEnumerateKinds",
+          "ordinal": 308
+        },
+        {
+          "name": "CmQueryMark",
+          "ordinal": 309
+        },
+        {
+          "name": "CmSetMark",
+          "ordinal": 310
+        },
+        {
+          "name": "CmRegisterModule",
+          "ordinal": 311
+        },
+        {
+          "name": "CmSetBodies",
+          "ordinal": 312
+        },
+        {
+          "name": "CmEnumerateBodies",
+          "ordinal": 313
+        },
+        {
+          "name": "CmNameBodies",
+          "ordinal": 314
+        },
+        {
+          "name": "CmQueryBodyName",
+          "ordinal": 315
+        },
+        {
+          "name": "CmEnumerateBodyNames",
+          "ordinal": 316
+        },
+        {
+          "name": "CmQueryBodyCounts",
+          "ordinal": 317
+        },
+        {
+          "name": "BdQueryTools",
+          "ordinal": 400
+        },
+        {
+          "name": "BdCompileSource",
+          "ordinal": 401
+        },
+        {
+          "name": "BdLinkProgram",
+          "ordinal": 402
+        },
+        {
+          "name": "BdAssembleSource",
+          "ordinal": 403
+        },
+        {
+          "name": "EmOpenMachine",
+          "ordinal": 500
+        },
+        {
+          "name": "EmQueryMachine",
+          "ordinal": 501
+        },
+        {
+          "name": "EmEnumerateRegisters",
+          "ordinal": 502
+        },
+        {
+          "name": "EmReadRegister",
+          "ordinal": 503
+        },
+        {
+          "name": "EmWriteRegister",
+          "ordinal": 504
+        },
+        {
+          "name": "EmSetProgramCounter",
+          "ordinal": 505
+        },
+        {
+          "name": "EmReadMemory",
+          "ordinal": 506
+        },
+        {
+          "name": "EmWriteMemory",
+          "ordinal": 507
+        },
+        {
+          "name": "EmRunMachine",
+          "ordinal": 508
+        },
+        {
+          "name": "EmSetTraceRoutine",
+          "ordinal": 509
+        },
+        {
+          "name": "EmSetMemoryRoutines",
+          "ordinal": 510
+        },
+        {
+          "name": "VfAskJudge",
+          "ordinal": 800
         }
       ],
-      "files": 25,
-      "lines": 2190,
-      "publicHeaderLines": 313,
+      "files": 52,
+      "lines": 5787,
+      "publicHeaderLines": 892,
       "largestFile": "tests/DriverTest.cpp",
       "largestFileLines": 356,
       "longestFunction": "TestOpenImage",
       "longestFunctionLines": 71
     },
     {
+      "binary": "Core.Assembler.lib",
+      "folder": "kernel/Core.Assembler",
+      "layer": "core",
+      "kind": "lib",
+      "description": "The assembler inside the kernel: x86asm, NASM's engine with a MASM mode, run in memory.",
+      "dependencies": [
+        "Runtime.lib"
+      ],
+      "usedBy": [
+        "Core.dll",
+        "Toolchain.lib"
+      ],
+      "exports": [],
+      "linked": true,
+      "files": 81,
+      "lines": 88733,
+      "publicHeaderLines": 29816,
+      "largestFile": "src/x86asm/insns_table.cpp",
+      "largestFileLines": 18704
+    },
+    {
       "binary": "Core.Base.lib",
       "folder": "kernel/Core.Base",
       "layer": "core",
       "kind": "lib",
-      "description": "Configuration, settings, the cache, SQLite access and the command registry.",
+      "description": "Configuration, settings, the caches of results (kept by the kernel) and the command registry.",
       "dependencies": [
+        "Core.Database.lib",
+        "Core.dll",
         "Runtime.lib"
       ],
       "usedBy": [
         "Core.Knowledge.lib",
         "Core.Store.lib",
+        "Formats.Archives.dll",
+        "Formats.Media.dll",
         "Formats.Platforms.lib",
         "Formats.Windows.dll",
+        "Formats.Xbox.dll",
         "Analysis.lib",
         "Build.lib",
         "Compare.lib",
@@ -320,6 +599,7 @@
         "Language.lib",
         "Language.CSharp.lib",
         "Language.Go.lib",
+        "Language.Python.lib",
         "Language.Rust.lib",
         "Port.lib",
         "Recompile.lib",
@@ -330,17 +610,111 @@
         "Verify.lib",
         "Verify.Coverage.lib",
         "Verify.Exact.lib",
+        "Verify.Translate.lib",
         "Xna.lib",
         "CodeBreaker.Sdk.lib",
         "CodeBreaker.App.lib"
       ],
       "exports": [],
       "linked": true,
-      "files": 49,
-      "lines": 7139,
-      "publicHeaderLines": 1423,
-      "largestFile": "src/cache.cpp",
-      "largestFileLines": 948
+      "files": 51,
+      "lines": 6659,
+      "publicHeaderLines": 1557,
+      "largestFile": "tests/cache_test.cpp",
+      "largestFileLines": 669
+    },
+    {
+      "binary": "Core.BuildTools.lib",
+      "folder": "kernel/Core.BuildTools",
+      "layer": "core",
+      "kind": "lib",
+      "description": "The build tools inside the kernel: OpenWatcom's C compilers and linker, run in the process.",
+      "dependencies": [
+        "Runtime.lib"
+      ],
+      "usedBy": [
+        "Core.dll",
+        "Build.lib"
+      ],
+      "exports": [],
+      "linked": true,
+      "files": 1267,
+      "lines": 281867,
+      "publicHeaderLines": 311,
+      "largestFile": "src/build/x86cc/front/scan/sjis2unc.h",
+      "largestFileLines": 7264
+    },
+    {
+      "binary": "Core.Cache.lib",
+      "folder": "kernel/Core.Cache",
+      "layer": "core",
+      "kind": "lib",
+      "description": "The cache of results inside the kernel: one file for each kind and generation, held under a limit.",
+      "dependencies": [
+        "Core.Database.lib",
+        "Runtime.lib"
+      ],
+      "usedBy": [
+        "Core.dll"
+      ],
+      "exports": [],
+      "linked": true,
+      "files": 3,
+      "lines": 931,
+      "publicHeaderLines": 152,
+      "largestFile": "src/result_cache.cpp",
+      "largestFileLines": 745
+    },
+    {
+      "binary": "Core.Database.lib",
+      "folder": "kernel/Core.Database",
+      "layer": "core",
+      "kind": "lib",
+      "description": "SQLite as C++: connections, statements, rows and transactions.",
+      "dependencies": [
+        "Runtime.lib"
+      ],
+      "usedBy": [
+        "Core.Base.lib",
+        "Core.Cache.lib",
+        "Core.KnowledgeBase.lib",
+        "Core.Store.lib",
+        "Analysis.lib",
+        "Engine.lib"
+      ],
+      "exports": [],
+      "linked": true,
+      "files": 3,
+      "lines": 396,
+      "publicHeaderLines": 76,
+      "largestFile": "src/sqlite.cpp",
+      "largestFileLines": 208
+    },
+    {
+      "binary": "Core.Decompiler.lib",
+      "folder": "kernel/Core.Decompiler",
+      "layer": "core",
+      "kind": "lib",
+      "description": "The decompiler engine inside the kernel: SLEIGH (reading, writing and running instructions), the analysis, the C printer, and the session that keeps an opened program ready.",
+      "dependencies": [
+        "Runtime.lib"
+      ],
+      "usedBy": [
+        "Core.dll",
+        "Decompiler.lib",
+        "Emulator.lib",
+        "Recompile.lib",
+        "Source.lib",
+        "CodeBreaker.Sdk.lib",
+        "Scripts.exe"
+      ],
+      "exports": [],
+      "linked": true,
+      "files": 10,
+      "lines": 59747,
+      "publicHeaderLines": 0,
+      "largestFile": "src/decompile/engine/capstone_a64_tables.inc",
+      "largestFileLines": 26772
     },
     {
       "binary": "Core.Jobs.lib",
@@ -357,12 +731,13 @@
         "Engine.lib",
         "Source.lib",
         "Verify.lib",
-        "CodeBreaker.App.lib"
+        "CodeBreaker.App.lib",
+        "Judge.exe"
       ],
       "exports": [],
       "linked": true,
       "files": 7,
-      "lines": 1474,
+      "lines": 1502,
       "publicHeaderLines": 463,
       "largestFile": "tests/pool_test.cpp",
       "largestFileLines": 361
@@ -375,6 +750,7 @@
       "description": "The knowledge base: API and library facts, values, the program database's tables.",
       "dependencies": [
         "Core.Base.lib",
+        "Core.dll",
         "Runtime.lib"
       ],
       "usedBy": [
@@ -382,6 +758,7 @@
         "Core.Store.lib",
         "Formats.Consoles.dll",
         "Formats.Platforms.lib",
+        "Formats.Xbox.dll",
         "Analysis.lib",
         "Decompiler.lib",
         "Emulator.lib",
@@ -395,10 +772,31 @@
       "exports": [],
       "linked": true,
       "files": 24,
-      "lines": 4646,
-      "publicHeaderLines": 968,
+      "lines": 4587,
+      "publicHeaderLines": 967,
       "largestFile": "src/store.cpp",
-      "largestFileLines": 697
+      "largestFileLines": 629
+    },
+    {
+      "binary": "Core.KnowledgeBase.lib",
+      "folder": "kernel/Core.KnowledgeBase",
+      "layer": "core",
+      "kind": "lib",
+      "description": "The knowledge base inside the kernel: names, types and the names of bodies, in one SQLite file.",
+      "dependencies": [
+        "Core.Database.lib",
+        "Runtime.lib"
+      ],
+      "usedBy": [
+        "Core.dll"
+      ],
+      "exports": [],
+      "linked": true,
+      "files": 3,
+      "lines": 587,
+      "publicHeaderLines": 108,
+      "largestFile": "src/knowledge_base.cpp",
+      "largestFileLines": 434
     },
     {
       "binary": "Core.Store.lib",
@@ -408,6 +806,7 @@
       "description": "The function store: bodies, verdicts and versions of every function CodeBreaker has read.",
       "dependencies": [
         "Core.Base.lib",
+        "Core.Database.lib",
         "Core.Knowledge.lib",
         "Runtime.lib"
       ],
@@ -420,15 +819,16 @@
         "Verify.lib",
         "Verify.Coverage.lib",
         "CodeBreaker.Sdk.lib",
-        "CodeBreaker.App.lib"
+        "CodeBreaker.App.lib",
+        "Judge.exe"
       ],
       "exports": [],
       "linked": true,
-      "files": 17,
-      "lines": 2783,
-      "publicHeaderLines": 727,
+      "files": 19,
+      "lines": 2844,
+      "publicHeaderLines": 747,
       "largestFile": "src/function_store.cpp",
-      "largestFileLines": 747
+      "largestFileLines": 775
     },
     {
       "binary": "Formats.lib",
@@ -450,7 +850,7 @@
         "Build.lib",
         "Compare.lib",
         "Decompiler.lib",
-        "DotNet.lib",
+        "DotNet.dll",
         "Engine.lib",
         "Java.lib",
         "Source.lib",
@@ -474,9 +874,10 @@
       "kind": "dll",
       "description": "The archives driver: Formats.Archives.dll opens cabinets (every compression, folders continued across a set) and zip files (stored, deflated, zip64, self-extracting) through Core as volumes, and lists and reads their files; its readers (CAB, ZIP, deflate, LZX, ISO 9660, disc images, CD-i) are also the migrated C++ readers the rest of CodeBreaker calls.",
       "dependencies": [
+        "Core.Base.lib",
         "Core.dll",
-        "Platform.dll",
         "Formats.lib",
+        "Platform.dll",
         "Runtime.lib"
       ],
       "usedBy": [
@@ -499,8 +900,8 @@
         }
       ],
       "linked": true,
-      "files": 29,
-      "lines": 5169,
+      "files": 30,
+      "lines": 5192,
       "publicHeaderLines": 757,
       "largestFile": "src/cab.cpp",
       "largestFileLines": 679
@@ -546,12 +947,13 @@
       "kind": "dll",
       "description": "The media driver: Formats.Media.dll opens install media through Core as volumes -- CD/DVD images (ISO 9660, cooked or raw, and a bootable disc's floppy), floppy and hard disk images (FAT12/16/32, partitioned or not), module bundles and the Xbox containers -- and lists and reads their files; its readers (media volumes and writing into FAT, fonts, GFX, PNG, screen capture) are also the migrated C++ readers the rest of CodeBreaker calls.",
       "dependencies": [
+        "Core.Base.lib",
         "Core.dll",
-        "Platform.dll",
         "Formats.Archives.dll",
         "Formats.Windows.dll",
         "Formats.Xbox.dll",
         "Formats.lib",
+        "Platform.dll",
         "Runtime.lib"
       ],
       "usedBy": [
@@ -571,8 +973,8 @@
         }
       ],
       "linked": true,
-      "files": 24,
-      "lines": 5187,
+      "files": 25,
+      "lines": 5220,
       "publicHeaderLines": 724,
       "largestFile": "src/media.cpp",
       "largestFileLines": 965
@@ -641,7 +1043,7 @@
         "Build.lib",
         "Compare.lib",
         "Decompiler.lib",
-        "DotNet.lib",
+        "DotNet.dll",
         "Emulator.lib",
         "Engine.lib",
         "Invert.lib",
@@ -664,9 +1066,9 @@
         }
       ],
       "linked": true,
-      "files": 63,
-      "lines": 16324,
-      "publicHeaderLines": 2347,
+      "files": 64,
+      "lines": 16451,
+      "publicHeaderLines": 2351,
       "largestFile": "src/upx.cpp",
       "largestFileLines": 904
     },
@@ -677,11 +1079,13 @@
       "kind": "dll",
       "description": "The Xbox family driver: Formats.Xbox.dll opens Xbox 360 XEX files through Core, decoded into the image the console loads (its sections, entry point, exports, imports by library and ordinal, resources); its readers (XEX and its imports, the 360 module image, STFS/GDF/FATX volumes and the rest of xbox/, XWB banks, the PowerPC images) are also the migrated C++ readers the rest of CodeBreaker calls.",
       "dependencies": [
+        "Core.Base.lib",
+        "Core.Knowledge.lib",
         "Core.dll",
-        "Platform.dll",
         "Formats.Archives.dll",
         "Formats.Windows.dll",
         "Formats.lib",
+        "Platform.dll",
         "Runtime.lib"
       ],
       "usedBy": [
@@ -706,8 +1110,8 @@
         }
       ],
       "linked": true,
-      "files": 241,
-      "lines": 36530,
+      "files": 242,
+      "lines": 36596,
       "publicHeaderLines": 7132,
       "largestFile": "src/formats/xex/src/compress/lzx_encode.cpp",
       "largestFileLines": 1701
@@ -720,6 +1124,7 @@
       "description": "Facts about a module: call graph, classes, calling conventions, globals, strings, structures.",
       "dependencies": [
         "Core.Base.lib",
+        "Core.Database.lib",
         "Core.Knowledge.lib",
         "Formats.Platforms.lib",
         "Formats.Windows.dll",
@@ -738,8 +1143,8 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 46,
-      "lines": 13891,
+      "files": 47,
+      "lines": 13943,
       "publicHeaderLines": 2316,
       "largestFile": "src/conventions.cpp",
       "largestFileLines": 994
@@ -749,9 +1154,11 @@
       "folder": "subsystems/Build",
       "layer": "subsystem",
       "kind": "lib",
-      "description": "Building programs again from source: the assemblers, the x86 compiler and linker, and disc and boot images.",
+      "description": "Building programs again from source: the assemblers, the build of whole modules, and disc and boot images.",
       "dependencies": [
         "Core.Base.lib",
+        "Core.BuildTools.lib",
+        "Core.dll",
         "Decompiler.lib",
         "Formats.Media.dll",
         "Formats.Platforms.lib",
@@ -759,6 +1166,7 @@
         "Formats.lib",
         "Language.L2.lib",
         "Runtime.lib",
+        "Symbols.lib",
         "Toolchain.lib",
         "Verify.Exact.lib"
       ],
@@ -769,11 +1177,11 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 1350,
-      "lines": 310299,
-      "publicHeaderLines": 2497,
-      "largestFile": "src/build/x86cc/front/scan/sjis2unc.h",
-      "largestFileLines": 7264
+      "files": 92,
+      "lines": 29864,
+      "publicHeaderLines": 2387,
+      "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
+      "largestFileLines": 2449
     },
     {
       "binary": "Compare.lib",
@@ -814,6 +1222,8 @@
       "dependencies": [
         "Analysis.lib",
         "Core.Base.lib",
+        "Core.Decompiler.lib",
+        "Core.dll",
         "Core.Knowledge.lib",
         "Decompiler.PowerPC.lib",
         "Decompiler.Retro.lib",
@@ -839,15 +1249,16 @@
         "Verify.lib",
         "CodeBreaker.Sdk.lib",
         "CodeBreaker.App.lib",
+        "Judge.exe",
         "Scripts.exe"
       ],
       "exports": [],
       "linked": true,
-      "files": 115,
-      "lines": 99097,
-      "publicHeaderLines": 3673,
-      "largestFile": "src/decompile/engine/capstone_a64_tables.inc",
-      "largestFileLines": 26772
+      "files": 112,
+      "lines": 40095,
+      "publicHeaderLines": 3781,
+      "largestFile": "src/cpp_l2.cpp",
+      "largestFileLines": 3636
     },
     {
       "binary": "Decompiler.Arm.lib",
@@ -945,31 +1356,73 @@
       "largestFileLines": 1094
     },
     {
-      "binary": "DotNet.lib",
+      "binary": "DotNet.dll",
       "folder": "subsystems/DotNet",
       "layer": "subsystem",
-      "kind": "lib",
-      "description": "The .NET metadata reader and the decompiler ported from ILSpy.",
+      "kind": "dll",
+      "description": "DotNet.dll: the .NET metadata reader, the decompiler ported from ILSpy and the C# writer. The program loads it when they are first asked for (DotNet.Client).",
       "dependencies": [
         "Formats.Windows.dll",
         "Formats.lib",
-        "Java.lib",
-        "Language.CSharp.lib",
-        "Language.Java.lib",
         "Language.L2.lib",
+        "Platform.dll",
         "Runtime.lib"
       ],
       "usedBy": [
-        "Verify.lib",
+        "DotNet.Client.lib"
+      ],
+      "exports": [
+        {
+          "name": "CbDotNet_QueryVersion",
+          "ordinal": 1
+        },
+        {
+          "name": "CbDotNet_RunDecompiler",
+          "ordinal": 2
+        },
+        {
+          "name": "CbDotNet_WriteCSharp",
+          "ordinal": 3
+        },
+        {
+          "name": "CbDotNet_DescribeAssembly",
+          "ordinal": 4
+        },
+        {
+          "name": "CbDotNet_ReadResources",
+          "ordinal": 5
+        }
+      ],
+      "linked": true,
+      "files": 874,
+      "lines": 186130,
+      "publicHeaderLines": 63333,
+      "largestFile": "include/dotnet/decompiler/bcl/culture_compare_golden.inc",
+      "largestFileLines": 9884
+    },
+    {
+      "binary": "DotNet.Client.lib",
+      "folder": "subsystems/DotNet.Client",
+      "layer": "subsystem",
+      "kind": "lib",
+      "description": "DotNet.dll's functions with C++ types: what the program's own code calls to decompile .NET, write C# or read an assembly. The DLL is loaded by the first call.",
+      "dependencies": [
+        "DotNet.dll",
+        "Language.L2.lib",
+        "Platform.dll",
+        "Runtime.lib"
+      ],
+      "usedBy": [
+        "Verify.Translate.lib",
         "Xna.lib"
       ],
       "exports": [],
       "linked": true,
-      "files": 888,
-      "lines": 190426,
-      "publicHeaderLines": 63889,
-      "largestFile": "include/dotnet/decompiler/bcl/culture_compare_golden.inc",
-      "largestFileLines": 9884
+      "files": 3,
+      "lines": 450,
+      "publicHeaderLines": 82,
+      "largestFile": "src/dotnet_client.cpp",
+      "largestFileLines": 242
     },
     {
       "binary": "Emulator.lib",
@@ -979,6 +1432,7 @@
       "description": "Running programs: the emulators, the tracer and the p-code machine.",
       "dependencies": [
         "Core.Base.lib",
+        "Core.Decompiler.lib",
         "Core.Knowledge.lib",
         "Decompiler.Arm.lib",
         "Decompiler.Mips.lib",
@@ -998,8 +1452,8 @@
       "exports": [],
       "linked": true,
       "files": 243,
-      "lines": 67093,
-      "publicHeaderLines": 8280,
+      "lines": 67143,
+      "publicHeaderLines": 8286,
       "largestFile": "src/windows16.cpp",
       "largestFileLines": 1801
     },
@@ -1013,9 +1467,11 @@
         "Analysis.lib",
         "Build.lib",
         "Core.Base.lib",
+        "Core.Database.lib",
         "Core.Jobs.lib",
         "Core.Knowledge.lib",
         "Core.Store.lib",
+        "Core.dll",
         "Decompiler.PowerPC.lib",
         "Decompiler.Retro.lib",
         "Decompiler.lib",
@@ -1038,13 +1494,14 @@
       ],
       "usedBy": [
         "CodeBreaker.Sdk.lib",
-        "CodeBreaker.App.lib"
+        "CodeBreaker.App.lib",
+        "Judge.exe"
       ],
       "exports": [],
       "linked": true,
-      "files": 194,
-      "lines": 30370,
-      "publicHeaderLines": 3322,
+      "files": 198,
+      "lines": 30872,
+      "publicHeaderLines": 3398,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
     },
@@ -1069,8 +1526,8 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 61,
-      "lines": 18793,
+      "files": 62,
+      "lines": 18822,
       "publicHeaderLines": 3275,
       "largestFile": "src/msc6.cpp",
       "largestFileLines": 1852
@@ -1093,16 +1550,15 @@
         "Runtime.lib"
       ],
       "usedBy": [
-        "DotNet.lib",
         "Engine.lib",
         "Verify.lib",
-        "Xna.lib",
+        "Verify.Translate.lib",
         "CodeBreaker.App.lib"
       ],
       "exports": [],
       "linked": true,
-      "files": 771,
-      "lines": 101013,
+      "files": 772,
+      "lines": 101131,
       "publicHeaderLines": 17194,
       "largestFile": "src/decompiler/lower_l2.cpp",
       "largestFileLines": 1568
@@ -1122,17 +1578,19 @@
         "Java.lib",
         "Language.CSharp.lib",
         "Language.Go.lib",
+        "Language.Java.lib",
         "Language.Python.lib",
         "Language.Rust.lib",
         "Port.lib",
         "Source.lib",
-        "Verify.lib"
+        "Verify.Translate.lib",
+        "CodeBreaker.App.lib"
       ],
       "exports": [],
       "linked": true,
-      "files": 115,
-      "lines": 29010,
-      "publicHeaderLines": 1418,
+      "files": 123,
+      "lines": 30575,
+      "publicHeaderLines": 1592,
       "largestFile": "src/backends/proc_l2.cpp",
       "largestFileLines": 2672
     },
@@ -1144,24 +1602,20 @@
       "description": "C#: the C# front end, C# to C++17, the C# rules and the .NET judge and packaging.",
       "dependencies": [
         "Core.Base.lib",
+        "Language.Java.lib",
         "Language.L2.lib",
         "Language.lib",
         "Runtime.lib"
       ],
       "usedBy": [
-        "DotNet.lib",
-        "Language.Go.lib",
-        "Language.Java.lib",
-        "Language.Python.lib",
-        "Language.Rust.lib",
-        "Verify.lib",
+        "Verify.Translate.lib",
         "CodeBreaker.App.lib"
       ],
       "exports": [],
       "linked": true,
-      "files": 27,
-      "lines": 9075,
-      "publicHeaderLines": 804,
+      "files": 39,
+      "lines": 11453,
+      "publicHeaderLines": 1211,
       "largestFile": "src/frontends/csharp/lower.cpp",
       "largestFileLines": 2237
     },
@@ -1173,13 +1627,12 @@
       "description": "Go: the back end that writes Go from L2, from C and from Java.",
       "dependencies": [
         "Core.Base.lib",
-        "Language.CSharp.lib",
         "Language.L2.lib",
         "Language.lib",
         "Runtime.lib"
       ],
       "usedBy": [
-        "Verify.lib"
+        "Verify.Translate.lib"
       ],
       "exports": [],
       "linked": true,
@@ -1196,20 +1649,21 @@
       "kind": "lib",
       "description": "Java: the Java front end and JAR reader, the Java back end with its object model and libc, the API map, and the judges.",
       "dependencies": [
-        "Language.CSharp.lib",
         "Language.L2.lib",
+        "Language.lib",
         "Runtime.lib"
       ],
       "usedBy": [
-        "DotNet.lib",
         "Java.lib",
-        "Verify.lib"
+        "Language.CSharp.lib",
+        "Verify.lib",
+        "Verify.Translate.lib"
       ],
       "exports": [],
       "linked": true,
-      "files": 30,
-      "lines": 11743,
-      "publicHeaderLines": 1357,
+      "files": 32,
+      "lines": 11835,
+      "publicHeaderLines": 1389,
       "largestFile": "src/backends/java_fn.cpp",
       "largestFileLines": 1460
     },
@@ -1225,7 +1679,8 @@
       "usedBy": [
         "Build.lib",
         "Decompiler.lib",
-        "DotNet.lib",
+        "DotNet.dll",
+        "DotNet.Client.lib",
         "Engine.lib",
         "Java.lib",
         "Language.lib",
@@ -1236,13 +1691,14 @@
         "Language.Rust.lib",
         "Source.lib",
         "Verify.lib",
+        "Verify.Translate.lib",
         "CodeBreaker.Sdk.lib"
       ],
       "exports": [],
       "linked": true,
-      "files": 50,
-      "lines": 27522,
-      "publicHeaderLines": 3798,
+      "files": 51,
+      "lines": 27544,
+      "publicHeaderLines": 3820,
       "largestFile": "src/backends/c/passes2.cpp",
       "largestFileLines": 2639
     },
@@ -1253,20 +1709,20 @@
       "kind": "lib",
       "description": "Python: the Python front end (inference and lowering to L2) and its rules.",
       "dependencies": [
-        "Language.CSharp.lib",
+        "Core.Base.lib",
         "Language.L2.lib",
         "Language.lib",
         "Runtime.lib"
       ],
       "usedBy": [
-        "Verify.lib",
+        "Verify.Translate.lib",
         "CodeBreaker.App.lib"
       ],
       "exports": [],
       "linked": true,
-      "files": 66,
-      "lines": 18970,
-      "publicHeaderLines": 2151,
+      "files": 67,
+      "lines": 18994,
+      "publicHeaderLines": 2152,
       "largestFile": "src/translate/frontends/python/pyfront/src/parser.cpp",
       "largestFileLines": 1979
     },
@@ -1278,13 +1734,12 @@
       "description": "Rust: the back end that writes Rust from L2, from C and from Java.",
       "dependencies": [
         "Core.Base.lib",
-        "Language.CSharp.lib",
         "Language.L2.lib",
         "Language.lib",
         "Runtime.lib"
       ],
       "usedBy": [
-        "Verify.lib"
+        "Verify.Translate.lib"
       ],
       "exports": [],
       "linked": true,
@@ -1324,6 +1779,7 @@
       "description": "Static recompilation: the Xbox 360 recompiler and its title projects.",
       "dependencies": [
         "Core.Base.lib",
+        "Core.Decompiler.lib",
         "Decompiler.PowerPC.lib",
         "Decompiler.lib",
         "Formats.Media.dll",
@@ -1337,8 +1793,8 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 62,
-      "lines": 18092,
+      "files": 63,
+      "lines": 18190,
       "publicHeaderLines": 4697,
       "largestFile": "src/pcode_emit.cpp",
       "largestFileLines": 1783
@@ -1353,6 +1809,7 @@
         "Analysis.lib",
         "Compare.lib",
         "Core.Base.lib",
+        "Core.Decompiler.lib",
         "Core.Jobs.lib",
         "Core.Knowledge.lib",
         "Core.Store.lib",
@@ -1384,8 +1841,8 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 274,
-      "lines": 58141,
+      "files": 275,
+      "lines": 58204,
       "publicHeaderLines": 8136,
       "largestFile": "src/vxd/idiom.cpp",
       "largestFileLines": 1274
@@ -1407,6 +1864,7 @@
       ],
       "usedBy": [
         "Analysis.lib",
+        "Build.lib",
         "Compare.lib",
         "Decompiler.lib",
         "Emulator.lib",
@@ -1420,8 +1878,8 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 70,
-      "lines": 16397,
+      "files": 71,
+      "lines": 16445,
       "publicHeaderLines": 2770,
       "largestFile": "src/flat_thunk.cpp",
       "largestFileLines": 1453
@@ -1452,8 +1910,8 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 21,
-      "lines": 5248,
+      "files": 22,
+      "lines": 5271,
       "publicHeaderLines": 635,
       "largestFile": "tests/names_test.cpp",
       "largestFileLines": 932
@@ -1465,7 +1923,9 @@
       "kind": "lib",
       "description": "Where each period compiler and assembler is and how it runs (OpenWatcom, Microsoft C 6, MASM), and their DOS hosting.",
       "dependencies": [
+        "Core.Assembler.lib",
         "Core.Base.lib",
+        "Core.dll",
         "Formats.Windows.dll",
         "Runtime.lib"
       ],
@@ -1487,11 +1947,11 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 126,
-      "lines": 97818,
-      "publicHeaderLines": 31598,
-      "largestFile": "src/x86asm/insns_table.cpp",
-      "largestFileLines": 18704
+      "files": 48,
+      "lines": 9278,
+      "publicHeaderLines": 1792,
+      "largestFile": "src/msc6_text.cpp",
+      "largestFileLines": 1058
     },
     {
       "binary": "Verify.lib",
@@ -1506,7 +1966,6 @@
         "Core.Knowledge.lib",
         "Core.Store.lib",
         "Decompiler.lib",
-        "DotNet.lib",
         "Emulator.lib",
         "Formats.Archives.dll",
         "Formats.Media.dll",
@@ -1514,13 +1973,8 @@
         "Formats.Windows.dll",
         "Formats.lib",
         "Java.lib",
-        "Language.CSharp.lib",
-        "Language.Go.lib",
         "Language.Java.lib",
         "Language.L2.lib",
-        "Language.Python.lib",
-        "Language.Rust.lib",
-        "Language.lib",
         "Runtime.lib",
         "Symbols.lib",
         "Toolchain.lib"
@@ -1533,11 +1987,11 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 133,
-      "lines": 36689,
-      "publicHeaderLines": 5224,
-      "largestFile": "tests/translate/java_ports_test.cpp",
-      "largestFileLines": 1578
+      "files": 97,
+      "lines": 29822,
+      "publicHeaderLines": 4925,
+      "largestFile": "src/gate16/isolated16.cpp",
+      "largestFileLines": 1522
     },
     {
       "binary": "Verify.Coverage.lib",
@@ -1587,11 +2041,42 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 326,
-      "lines": 52874,
+      "files": 328,
+      "lines": 52925,
       "publicHeaderLines": 6458,
       "largestFile": "src/draft/forms.cpp",
       "largestFileLines": 2295
+    },
+    {
+      "binary": "Verify.Translate.lib",
+      "folder": "subsystems/Verify.Translate",
+      "layer": "subsystem",
+      "kind": "lib",
+      "description": "Translated programs judged: a program and its translation to another language run side by side, and the languages' conformance.",
+      "dependencies": [
+        "Core.Base.lib",
+        "DotNet.Client.lib",
+        "Java.lib",
+        "Language.CSharp.lib",
+        "Language.Go.lib",
+        "Language.Java.lib",
+        "Language.L2.lib",
+        "Language.Python.lib",
+        "Language.Rust.lib",
+        "Language.lib",
+        "Runtime.lib"
+      ],
+      "usedBy": [
+        "CodeBreaker.Sdk.lib",
+        "CodeBreaker.App.lib"
+      ],
+      "exports": [],
+      "linked": true,
+      "files": 42,
+      "lines": 8650,
+      "publicHeaderLines": 495,
+      "largestFile": "tests/java_ports_test.cpp",
+      "largestFileLines": 1578
     },
     {
       "binary": "Xbox360.lib",
@@ -1618,14 +2103,13 @@
       "dependencies": [
         "Core.Base.lib",
         "Decompiler.PowerPC.lib",
-        "DotNet.lib",
+        "DotNet.Client.lib",
         "Formats.Archives.dll",
         "Formats.Media.dll",
         "Formats.Platforms.lib",
         "Formats.Windows.dll",
         "Formats.Xbox.dll",
         "Formats.lib",
-        "Java.lib",
         "Runtime.lib"
       ],
       "usedBy": [
@@ -1633,47 +2117,54 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 26,
-      "lines": 6604,
+      "files": 27,
+      "lines": 6689,
       "publicHeaderLines": 850,
       "largestFile": "src/port.cpp",
       "largestFileLines": 1033
     },
     {
-      "binary": "CodeBreaker.lib",
+      "binary": "CodeBreaker.dll",
       "folder": "sdk/CodeBreaker",
       "layer": "sdk",
-      "kind": "lib",
-      "description": "The SDK library and its header CodeBreaker.h: what every program and shell links. Starts and stops the system (loading the drivers beside the program), names statuses and walks the namespace, over Core's exports.",
+      "kind": "dll",
+      "description": "The door into the kernel, as kernel32.dll is into ntdll: a program links CodeBreaker.lib and includes CodeBreaker.h. It passes on every export of Core.dll under its own name and number, and adds what a program wants done in one call: start and stop the system with its drivers, name a status, walk the namespace.",
       "dependencies": [
         "Core.dll",
         "Platform.dll"
       ],
       "usedBy": [
-        "CodeBreaker.exe"
+        "CodeBreaker.Files.lib",
+        "CodeBreaker.exe",
+        "Worker.exe"
       ],
       "exports": [
         {
-          "name": "CbSdk_Start"
+          "name": "CbSdk_Start",
+          "ordinal": 1000
         },
         {
-          "name": "CbSdk_Stop"
+          "name": "CbSdk_Stop",
+          "ordinal": 1001
         },
         {
-          "name": "CbSdk_GetStatusName"
+          "name": "CbSdk_GetStatusName",
+          "ordinal": 1002
         },
         {
-          "name": "CbSdk_WalkNamespace"
+          "name": "CbSdk_WalkNamespace",
+          "ordinal": 1003
         },
         {
-          "name": "CbSdk_LoadDrivers"
+          "name": "CbSdk_LoadDrivers",
+          "ordinal": 1004
         }
       ],
       "files": 5,
-      "lines": 250,
-      "publicHeaderLines": 30,
+      "lines": 268,
+      "publicHeaderLines": 36,
       "largestFile": "tests/SdkTest.cpp",
-      "largestFileLines": 83,
+      "largestFileLines": 95,
       "longestFunction": "CbSdk_LoadDrivers",
       "longestFunctionLines": 25
     },
@@ -1684,7 +2175,7 @@
       "kind": "lib",
       "description": "The one way the window, the commands, the MCP server and the SDK open a person's file: through the kernel and the format drivers beside the program, a driver someone added included.",
       "dependencies": [
-        "Core.dll",
+        "CodeBreaker.dll",
         "Formats.Media.dll",
         "Formats.Platforms.lib",
         "Runtime.lib"
@@ -1696,8 +2187,8 @@
       "exports": [],
       "linked": true,
       "files": 6,
-      "lines": 765,
-      "publicHeaderLines": 141,
+      "lines": 789,
+      "publicHeaderLines": 153,
       "largestFile": "tests/files_test.cpp",
       "largestFileLines": 234
     },
@@ -1710,6 +2201,7 @@
       "dependencies": [
         "CodeBreaker.Files.lib",
         "Core.Base.lib",
+        "Core.Decompiler.lib",
         "Core.Store.lib",
         "Decompiler.lib",
         "Engine.lib",
@@ -1718,6 +2210,7 @@
         "Language.L2.lib",
         "Runtime.lib",
         "Source.lib",
+        "Verify.Translate.lib",
         "Verify.lib"
       ],
       "usedBy": [
@@ -1726,7 +2219,7 @@
       "exports": [],
       "linked": true,
       "files": 29,
-      "lines": 5848,
+      "lines": 5879,
       "publicHeaderLines": 2300,
       "largestFile": "include/cb/cb.hpp",
       "largestFileLines": 574
@@ -1736,10 +2229,10 @@
       "folder": "shells/CodeBreaker",
       "layer": "shell",
       "kind": "exe",
-      "description": "The one program: every command, the window and the servers (CodeBreaker.App.lib), and the shell's own commands over the kernel (CodeBreaker.lib).",
+      "description": "The one program: every command, the window and the servers (CodeBreaker.App.lib), and the shell's own commands over the kernel (CodeBreaker.dll).",
       "dependencies": [
         "CodeBreaker.App.lib",
-        "CodeBreaker.lib",
+        "CodeBreaker.dll",
         "CodeBreaker.Sdk.lib",
         "Runtime.lib"
       ],
@@ -1781,6 +2274,7 @@
         "Java.lib",
         "Language.CSharp.lib",
         "Language.Python.lib",
+        "Language.lib",
         "Recompile.lib",
         "Runtime.lib",
         "Source.lib",
@@ -1789,6 +2283,7 @@
         "Toolchain.lib",
         "Verify.Coverage.lib",
         "Verify.Exact.lib",
+        "Verify.Translate.lib",
         "Verify.lib",
         "Xna.lib"
       ],
@@ -1797,9 +2292,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 210,
-      "lines": 46009,
-      "publicHeaderLines": 5481,
+      "files": 213,
+      "lines": 45511,
+      "publicHeaderLines": 5344,
       "largestFile": "src/app/Windows/window_render_win.cpp",
       "largestFileLines": 2501
     },
@@ -1823,6 +2318,48 @@
       "longestFunctionLines": 37
     },
     {
+      "binary": "Judge.exe",
+      "folder": "shells/Judge",
+      "layer": "shell",
+      "kind": "exe",
+      "description": "The judge: runs an original program's functions and their rebuilds itself, and is the only program that can record that a function is right.",
+      "dependencies": [
+        "Core.Jobs.lib",
+        "Core.Store.lib",
+        "Decompiler.lib",
+        "Engine.lib",
+        "Runtime.lib"
+      ],
+      "usedBy": [],
+      "exports": [],
+      "files": 4,
+      "lines": 153,
+      "publicHeaderLines": 4,
+      "largestFile": "tests/JudgeTest.cpp",
+      "largestFileLines": 124,
+      "longestFunction": "main",
+      "longestFunctionLines": 34
+    },
+    {
+      "binary": "Worker.exe",
+      "folder": "shells/Worker",
+      "layer": "shell",
+      "kind": "exe",
+      "description": "A worker process with a kernel of its own: it answers one program's requests, so a crash or a full memory costs one function and not the program that asked.",
+      "dependencies": [
+        "CodeBreaker.dll"
+      ],
+      "usedBy": [],
+      "exports": [],
+      "files": 5,
+      "lines": 219,
+      "publicHeaderLines": 4,
+      "largestFile": "src/WorkerProgram.cpp",
+      "largestFileLines": 143,
+      "longestFunction": "main",
+      "longestFunctionLines": 29
+    },
+    {
       "binary": "RuleCheck.exe",
       "folder": "tools/RuleCheck",
       "layer": "tool",
@@ -1832,11 +2369,11 @@
       "usedBy": [],
       "exports": [],
       "files": 19,
-      "lines": 2967,
+      "lines": 3086,
       "publicHeaderLines": 0,
       "largestFile": "tests/RuleCheckTest.cpp",
-      "largestFileLines": 365,
-      "longestFunction": "TestLinkedComponents",
+      "largestFileLines": 399,
+      "longestFunction": "CheckIncludes",
       "longestFunctionLines": 52
     },
     {
@@ -1846,21 +2383,23 @@
       "kind": "tool",
       "description": "The scripts (gate, build, packaging, hooks) and the SDK's baselines, which the moved code reads by name.",
       "dependencies": [
+        "Core.Decompiler.lib",
+        "Core.dll",
         "Decompiler.lib"
       ],
       "usedBy": [],
       "exports": [],
       "linked": true,
-      "files": 5,
-      "lines": 751,
+      "files": 6,
+      "lines": 847,
       "publicHeaderLines": 0,
       "largestFile": "src/speed/x86prof.cpp",
       "largestFileLines": 274
     }
   ],
   "totals": {
-    "components": 53,
-    "lines": 1608856,
-    "exports": 54
+    "components": 64,
+    "lines": 1621634,
+    "exports": 112
   }
 }

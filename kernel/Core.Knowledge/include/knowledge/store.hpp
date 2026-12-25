@@ -27,7 +27,8 @@
 // itself gives it -- and `body_name` -- a name given to a body, which holds in every module with that body.
 //
 // The Store is the knowledge of `KindStore` (what loading an authored kind asks), of `show::Base` (what the `knowledge`
-// command lists), and gives `ReadDigests` its answers (`digest`). It is thread-safe: one mutex serialises the connection.
+// command lists), and gives `ReadDigests` its answers (`digest`). The database itself is the kernel's (Core.dll's Cm functions,
+// CbKnowledge.h): this class reads the files people write, makes values of their encodings, and asks. It is thread-safe.
 // The file is this module's own (`knowledge.v2.sqlite`; an older base's file is left alone and its contents are made again).
 #pragma once
 
@@ -154,19 +155,17 @@ public:
 
 private:
     struct Db;
-    std::string whole_kind_digest_locked(std::string_view platform, std::string_view kind);
-    Rows table_locked(std::string_view platform, std::string_view kind);
-
     // The learned and given knowledge kept as text (DataFolders::kept): each such write is also a line there, and the base
     // takes in what changed there when it opens (carry_kept) -- the base is an index of config/, made again from it.
     void carry_kept();
     void keep_line(std::string_view file_name, const std::string& line);
     bool keeps_text() const;
+    void set_kept_stamp(const std::string& stamp);
 
     std::filesystem::path file_;
     AuthoredSources sources_;
     std::unique_ptr<Db> db_;
-    std::recursive_mutex mutex_;
+    std::recursive_mutex mutex_;   // held while a whole kind is made, or config/ is written
 };
 
 // The `knowledge` command's environment over the knowledge store of a state folder: the store is opened when the command runs.

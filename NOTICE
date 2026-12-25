@@ -12,17 +12,16 @@ tests read are not in the repository either: tools/tests/kept_outside.txt lists 
 are missing.
 
 Third-party code compiled into CodeBreaker's programs, each under its own licence:
-  - subsystems/Decompiler/src/decompile/engine/core
+  - kernel/Core.Decompiler/src/decompile/engine/core
                                the Ghidra decompiler core (Apache-2.0; its LICENSE and NOTICE beside it), with
                                zlib (zlib licence; thirdparty/Bundled/zlib)
-  - subsystems/Toolchain/src/x86asm           NASM's assembler engine, with CodeBreaker's MASM-compatibility changes, ported to
-                               C++ (BSD-2-Clause, the NASM Authors; subsystems/Toolchain/src/x86asm/LICENSE.txt)
-  - subsystems/Build/src/build/x86cc            Open Watcom's C compilers (wcc, wcc386), from the Open Watcom fork
-  - subsystems/Build/src/build/x86link          Open Watcom's linker (wlink) and the parts of its support libraries it uses (orl,
+  - kernel/Core.Assembler/src/x86asm          NASM's assembler engine, with CodeBreaker's MASM-compatibility changes, ported to
+                               C++ (BSD-2-Clause, the NASM Authors; kernel/Core.Assembler/src/x86asm/LICENSE.txt)
+  - kernel/Core.BuildTools/src/build/x86cc            Open Watcom's C compilers (wcc, wcc386), from the Open Watcom fork
+  - kernel/Core.BuildTools/src/build/x86link          Open Watcom's linker (wlink) and the parts of its support libraries it uses (orl,
                                wres, dwarf, rc, lib_misc, watcom), from the Open Watcom fork
                                Both are under the Sybase Open Watcom Public License 1.0 (LICENSE.txt in each
-                               folder). They are present in object form in codebreaker.exe, cb_lane_worker.exe,
-                               cb_observe_worker.exe and cbsdk.dll. Their complete source, with CodeBreaker's
+                               folder). They are present in object form in Core.dll. Their complete source, with CodeBreaker's
                                changes, is in those folders (in the repository and in every download) and at
                                https://github.com/mrtitanic777/open-watcom-v2 (branch codebreaker). What was
                                changed and when: OPEN_WATCOM.md in each folder.

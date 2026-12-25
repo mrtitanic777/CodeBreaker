@@ -54,6 +54,8 @@ CB_API CbStatus CB_CALL CbPlatform_CloseFile(CbPlatformFileHandle file);
 CB_API CbStatus CB_CALL CbPlatform_LoadModule(const char* path, CbPlatformModuleHandle* module);
 CB_API CbStatus CB_CALL CbPlatform_GetModuleSymbol(CbPlatformModuleHandle module, const char* name, void** address);
 CB_API CbStatus CB_CALL CbPlatform_UnloadModule(CbPlatformModuleHandle module);
+/* Keeps the module that holds `address` (a function or a variable of it) loaded until the process ends. */
+CB_API CbStatus CB_CALL CbPlatform_KeepModuleLoaded(const void* address);
 
 /* The folder of the running program, UTF-8, without a trailing separator. `required` gets the size the path needs
    with its terminator; CB_STATUS_BUFFER_TOO_SMALL when `capacity` is less. */

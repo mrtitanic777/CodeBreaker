@@ -44,6 +44,7 @@ New here? The [main README](../README.md) shows what CodeBreaker does, how to ge
 | Page | What it covers |
 |---|---|
 | [Architecture](design/architecture.md) | The layers, the path a binary takes, the engine for each job, and how results are judged |
+| [The kernel](design/kernel.md) | This repository's new shape: the kernel, its managers, what is done and what it gains |
 | [Decompiler](design/decompiler.md) | How machine code becomes readable source |
 | [Disassembler](design/disassembler.md) | How instructions are read, and how that compares with Capstone and Zydis |
 | [L2](design/l2.md) | The one typed tree every language and binary shares |

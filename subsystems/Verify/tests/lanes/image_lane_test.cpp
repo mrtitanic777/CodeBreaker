@@ -162,6 +162,27 @@ CB_TEST("verify.lanes.image_lane.edited_program_is_run_in_both", [] {
     }
 });
 
+CB_TEST("verify.lanes.image_lane.a_build_handed_over_is_judged_the_same", [] {
+    fs::ScopedTempDir tmp("cb-lane");
+    const std::filesystem::path original = tmp.path() / "orig.gb";
+    fs::write_file(original, prog(1, 2));
+    for (const bool same : {true, false}) {
+        const ImageLane maker(spec_with(fake_writer("x", true, same, prog(1, 9))));
+        const Built made = maker.build(*maker.prepare(original, tmp.path()), original, tmp.path());
+        const ImageLane judge(spec_with([](const std::filesystem::path&, const std::filesystem::path&) -> Written { throw UsageError("the judge writes nothing"); }));
+        const Built opened = judge.reopen(made.handed, original);
+        CB_CHECK(opened.items == made.items);
+        CB_CHECK_EQ(opened.handed, made.handed);
+        for (const std::string& n : made.items) {
+            const Judgement a = made.judge(n), b = opened.judge(n);
+            CB_CHECK(a.verdict == (same ? Verdict::Equivalent : Verdict::Divergent));
+            CB_CHECK(b.verdict == a.verdict);
+            CB_CHECK_EQ(b.reason, a.reason);
+            CB_CHECK_EQ(b.detail, a.detail);
+        }
+    }
+});
+
 CB_TEST("verify.lanes.image_lane.first_differing_state_is_named", [] {
     fs::ScopedTempDir tmp("cb-lane");
     const std::filesystem::path original = tmp.path() / "orig.gb";

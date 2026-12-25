@@ -234,6 +234,7 @@ struct Judgement {
     std::string reason;
     std::vector<std::string> limits;
     std::string detail;
+    bool within = false;   // the judge's runs used nothing of the original outside the function's footprint (lanes::Built::footprints)
 
     Classification classify() const;   // the verdict with the weak limits among `limits`
     std::string limits_joined() const; // the stored form: the codes joined by ","

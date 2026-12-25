@@ -51,7 +51,7 @@ StaticId TraceCache::add_code(std::uint64_t lo, ByteView image) {
 struct HookHost::Impl {
     std::unique_ptr<tr::Run> run;
     uc_struct* engine = nullptr;
-    std::array<std::uint64_t, 8> shape{};
+    std::array<std::uint64_t, 10> shape{};
     std::size_t base = 0;   // how many hooks the set has (a run gone one instruction at a time adds one)
     bool hooked = false;
     ~Impl() {
@@ -122,8 +122,9 @@ TraceRun::TraceRun(uc_struct* engine, Options options) : impl_(std::make_unique<
     const Options& o = s.options;
     // With a host the state is the host's one object, made new for each run, and the hooks that are on it stay if they are the set this run needs.
     HookHost::Impl* host = o.host ? o.host->impl_.get() : nullptr;
-    const std::array<std::uint64_t, 8> shape = {o.fast ? 1u : 0u, o.lean ? 1u : 0u, o.reads ? 1u : 0u, o.branches ? 1u : 0u,
-                                                o.branches ? o.func.lo : 0, o.branches ? o.func.hi : 0, o.lean_low_end, o.lean_high_begin};
+    const std::array<std::uint64_t, 10> shape = {o.fast ? 1u : 0u, o.lean ? 1u : 0u, o.reads ? 1u : 0u, o.branches ? 1u : 0u,
+                                                o.branches ? o.func.lo : 0, o.branches ? o.func.hi : 0, o.lean_low_end, o.lean_high_begin,
+                                                 o.watch ? o.watch->lo : 0, o.watch ? o.watch->hi : 0};
     bool keep = false;
     std::vector<uc_hook> kept;
     if (host) {
@@ -179,6 +180,10 @@ TraceRun::TraceRun(uc_struct* engine, Options options) : impl_(std::make_unique<
     if (o.pads) {
         r.pads_lo = o.pads->lo;
         r.pads_hi = o.pads->hi;
+    }
+    if (o.watch) {
+        r.watch_lo = o.watch->lo;
+        r.watch_hi = o.watch->hi;
     }
     if (o.quiet) {
         r.quiet_lo = o.quiet->lo;
@@ -388,6 +393,8 @@ TraceRecord TraceRun::collect() {
     }
     if (r.stubbed >= 0) rec.stubbed_externals = r.stubbed;
     rec.vxd_services = r.vxd;
+    rec.watched.reserve(r.watched.size());
+    for (const std::uint64_t place : r.watched) rec.watched.push_back({place >> 8, (place >> 8) + (place & 0xFF)});
     if (r.branches) {
         for_rows<CBT_BRANCH_WORDS>(r.branch_log, [&](const std::uint64_t* w) {
             BranchEntry entry{w[0], w[1] != 0, std::nullopt};

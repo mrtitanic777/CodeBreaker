@@ -897,7 +897,7 @@ CB_TEST("emulate.windows16.a_run_with_its_shadow_is_the_same_run", [] {
     if (exe.empty()) {
         throw testing::Skipped("needs a built pcodecheck (decompile/engine)");
     }
-    pcode::LifterSet lifters(pcode::PcodeConfig::from_environment(exe.parent_path(), sfs::path(CB_SOURCE_DIR).parent_path() / "subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages"));
+    pcode::LifterSet lifters(pcode::PcodeConfig::from_environment(exe.parent_path(), sfs::path(CB_SOURCE_DIR).parent_path() / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages"));
     if (lifters.get(pcode::Mode::X86Real16) == nullptr) {
         throw testing::Skipped("needs a pcodecheck that lifts x86 real mode");
     }

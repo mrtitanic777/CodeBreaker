@@ -21,7 +21,57 @@
         "base"
       ],
       "target": "cb_base",
-      "description": "Configuration, settings, the cache, SQLite access and the command registry."
+      "description": "Configuration, settings, the cache, the client of the kernel and the command registry."
+    },
+    {
+      "group": "kernel",
+      "name": "Core.Cache",
+      "layer": "core",
+      "areas": [
+        "cache"
+      ],
+      "target": "cb_cache",
+      "description": "The cache of results inside the kernel."
+    },
+    {
+      "group": "kernel",
+      "name": "Core.Assembler",
+      "layer": "core",
+      "areas": [
+        "assembler"
+      ],
+      "target": "cb_assembler",
+      "description": "The x86 assembler inside the kernel."
+    },
+    {
+      "group": "kernel",
+      "name": "Core.BuildTools",
+      "layer": "core",
+      "areas": [
+        "build_tools"
+      ],
+      "target": "cb_build_tools",
+      "description": "The C compilers and the linker inside the kernel."
+    },
+    {
+      "group": "kernel",
+      "name": "Core.Database",
+      "layer": "core",
+      "areas": [
+        "database"
+      ],
+      "target": "cb_database",
+      "description": "SQLite as C++."
+    },
+    {
+      "group": "kernel",
+      "name": "Core.KnowledgeBase",
+      "layer": "core",
+      "areas": [
+        "knowledge_base"
+      ],
+      "target": "cb_knowledge_base",
+      "description": "The knowledge base inside the kernel."
     },
     {
       "group": "kernel",
@@ -359,6 +409,16 @@
     },
     {
       "group": "subsystems",
+      "name": "DotNet.Client",
+      "layer": "subsystem",
+      "areas": [
+        "dotnet_client"
+      ],
+      "target": "cb_dotnet_client",
+      "description": "DotNet.dll's functions with C++ types."
+    },
+    {
+      "group": "subsystems",
       "name": "Xna",
       "layer": "subsystem",
       "areas": [
@@ -426,6 +486,16 @@
       ],
       "target": "cb_verify",
       "description": "Behavioural equivalence: running the original and the rebuild and comparing them, lane by lane."
+    },
+    {
+      "group": "subsystems",
+      "name": "Verify.Translate",
+      "layer": "subsystem",
+      "areas": [
+        "conform"
+      ],
+      "target": "cb_conform",
+      "description": "Translated programs judged: a program and its translation to another language run side by side, and the languages' conformance."
     },
     {
       "group": "subsystems",
@@ -526,7 +596,7 @@
     },
     {
       "pattern": "/ \"src\" / \"decompile\" / \"engine\" / \"languages\"",
-      "replacement": "/ \"subsystems\" / \"Decompiler\" / \"src\" / \"decompile\" / \"engine\" / \"languages\""
+      "replacement": "/ \"kernel\" / \"Core.Decompiler\" / \"src\" / \"decompile\" / \"engine\" / \"languages\""
     },
     {
       "pattern": "/ \"src\" / \"third_party\"",

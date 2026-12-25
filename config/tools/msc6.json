@@ -5,5 +5,10 @@
  "role": "compiler",
  "setting": "msc6",
  "developer": true,
- "description": "The period compiler for 16-bit Windows code."
+ "description": "The period compiler for 16-bit Windows code.",
+ "find": [
+  {
+   "toolchains": "microsoft/compilers/msc-6.0a"
+  }
+ ]
 }

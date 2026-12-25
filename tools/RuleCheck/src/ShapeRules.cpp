@@ -121,15 +121,23 @@ void CheckManifestValues(const ComponentModel& component, Report& report) {
     if (!GroupAllowsLayer(manifest.group, manifest.layer)) {
         report.Add(1, path, 0, "layer '" + manifest.layer + "' does not belong in " + manifest.group + "/");
     }
+    // A program may be in the platform layer: one that has to run where no DLL of CodeBreaker does (Discovery.exe).
+    const bool isPlatformProgram = manifest.layer == "platform" && manifest.kind == "exe" && manifest.dependencies.empty();
     if (manifest.linked ? !InternalKindAllowed(manifest.kind, manifest.layer)
-                          : manifest.kind != KindOfLayer(manifest.layer)) {
+                          : manifest.kind != KindOfLayer(manifest.layer) && !isPlatformProgram) {
         report.Add(2, path, 0, "kind '" + manifest.kind + "' must be '" + KindOfLayer(manifest.layer) +
                                    (manifest.linked ? "' or 'lib" : "") + "' in layer '" + manifest.layer + "'");
     }
-    bool needsPrefix = !manifest.linked && (manifest.kind == "dll" || manifest.kind == "lib");
+    for (const std::string& manager : manifest.managers) {
+        if (manifest.layer != "core" || manager.size() != 2 || manager[0] < 'A' || manager[0] > 'Z' || manager[1] < 'a' ||
+            manager[1] > 'z') {
+            report.Add(2, path, 0, "manager '" + manager + "' must look like Ob, and only the kernel has managers");
+        }
+    }
+    bool needsPrefix = !manifest.linked && manifest.managers.empty() && (manifest.kind == "dll" || manifest.kind == "lib");
     if (needsPrefix && (manifest.prefix.size() < 4 || manifest.prefix.rfind("Cb", 0) != 0 ||
                         manifest.prefix.back() != '_')) {
-        report.Add(2, path, 0, "prefix must look like CbCore_: 'Cb', the component, '_'");
+        report.Add(2, path, 0, "prefix must look like CbPlatform_: 'Cb', the component, '_'");
     }
 }
 

@@ -18,6 +18,7 @@
 #include "core/core16_types.hpp"
 #include "emulate/unicorn_uc.hpp"
 #include "formats/pe.hpp"
+#include "jobs/workers.hpp"
 #include "platforms/decoder.hpp"
 
 namespace stdfs = std::filesystem;
@@ -1035,8 +1036,9 @@ Profile Win64Lane::profile(const stdfs::path&) const {
 }
 
 std::unique_ptr<Prepared> Win64Lane::prepare(const stdfs::path& module_path, const stdfs::path& work) const {
+    if (!services_.compilable) throw UsageError("the 64-bit lane has no way to make a module compilable");
     auto p = std::make_unique<PreparedX64>();
-    p->module = decompile::c_text::compilable_x64(services_.decompiler, module_path, work);
+    p->module = services_.compilable(module_path, work);
     const translate::l2::Made& made = p->module.made;
     p->header = made.header();
     p->order = made.order();
@@ -1053,16 +1055,36 @@ std::unique_ptr<Prepared> Win64Lane::prepare(const stdfs::path& module_path, con
     return p;
 }
 
+namespace {
+
+// A build as its judge needs it: the rebuilt DLL, what the imports take and return, and where each function is in both images.
+std::string handed_over(const std::optional<stdfs::path>& dll, const Win64Lane::Context& context, const std::map<std::string, Win64Lane::Item>& items) {
+    jobs::TokenWriter out;
+    out.text(dll ? fs::to_text(*dll) : std::string());
+    out.integer(static_cast<std::int64_t>(context.argc.size()));
+    for (const auto& [name, count] : context.argc) out.text(name).integer(count);
+    out.integer(static_cast<std::int64_t>(context.pointer_results.size()));
+    for (const std::string& name : context.pointer_results) out.text(name);
+    out.integer(static_cast<std::int64_t>(context.syscall_argc.size()));
+    for (const auto& [number, count] : context.syscall_argc) out.integer(number).integer(count);
+    out.integer(static_cast<std::int64_t>(items.size()));
+    for (const auto& [name, item] : items) {
+        out.text(name).text(item.key).integer(static_cast<std::int64_t>(item.va)).integer(static_cast<std::int64_t>(item.end))
+            .integer(static_cast<std::int64_t>(item.rebuilt_va)).integer(item.novalue ? 1 : 0);
+    }
+    return out.str();
+}
+
+}  // namespace
+
 Built Win64Lane::build(const Prepared& prepared, const stdfs::path& module_path, const stdfs::path& work) const {
+    if (!services_.build_dll) throw UsageError("the 64-bit lane has no way to build the functions");
     const auto& p = static_cast<const PreparedX64&>(prepared);
     const decompile::c_text::ModuleX64& m = p.module;
     auto ctx = std::make_shared<Context>();
     ctx->original = read_image(module_path);
     const std::uint64_t base = (ctx->original.end + kRebuiltGap + 0xFFFF) & ~std::uint64_t{0xFFFF};
-    const OrderedMap<std::string, std::string> written = m.made.texts();
-    build::functions::Texts texts;
-    for (const auto& [name, text] : written) texts[name] = text;
-    const build::functions::BuiltPowerPc b = services_.builder.build_x64(services_.tools, m.made.header(), texts, p.order, work, base, std::nullopt, m.cplusplus);
+    const build::functions::BuiltPowerPc b = services_.build_dll(m, p.order, work, base);
     if (b.dll) ctx->rebuilt = read_image(*b.dll);
     ctx->sha = services_.content_sha ? services_.content_sha(module_path) : std::nullopt;
     ctx->fingerprints = services_.fingerprints;
@@ -1112,6 +1134,44 @@ Built Win64Lane::build(const Prepared& prepared, const stdfs::path& module_path,
         built.items.push_back(name);
         items[name] = item;
     }
+    for (const auto& [name, code] : b.objects) built.objects[name] = std::format("{} {}", code, m.novalue.contains(name));
+    built.handed = handed_over(b.dll, *ctx, items);
+    built.judge = [ctx, items = std::move(items)](const std::string& name) { return judge_function(*ctx, items.at(name)); };
+    return built;
+}
+
+Built Win64Lane::reopen(const std::string& handed, const stdfs::path& module_path) const {
+    jobs::TokenReader in(handed);
+    const auto address = [&in] { return static_cast<std::uint64_t>(in.integer()); };
+    auto ctx = std::make_shared<Context>();
+    ctx->original = read_image(module_path);
+    if (const std::string dll = in.text(); !dll.empty()) ctx->rebuilt = read_image(fs::from_text(dll));
+    ctx->sha = services_.content_sha ? services_.content_sha(module_path) : std::nullopt;
+    ctx->fingerprints = services_.fingerprints;
+    for (std::int64_t n = in.integer(); n > 0; --n) {
+        const std::string name = in.text();
+        ctx->argc[name] = static_cast<int>(in.integer());
+    }
+    for (std::int64_t n = in.integer(); n > 0; --n) ctx->pointer_results.insert(in.text());
+    for (std::int64_t n = in.integer(); n > 0; --n) {
+        const auto number = static_cast<std::uint32_t>(in.integer());
+        ctx->syscall_argc[number] = static_cast<int>(in.integer());
+    }
+    Built built;
+    std::map<std::string, Item> items;
+    for (std::int64_t n = in.integer(); n > 0; --n) {
+        std::string name = in.text();
+        Item item;
+        item.key = in.text();
+        item.va = address();
+        item.end = address();
+        item.rebuilt_va = address();
+        item.novalue = in.integer() != 0;
+        ctx->originals[item.rebuilt_va] = item.va;
+        built.items.push_back(name);
+        items.emplace(std::move(name), std::move(item));
+    }
+    built.handed = handed;
     built.judge = [ctx, items = std::move(items)](const std::string& name) { return judge_function(*ctx, items.at(name)); };
     return built;
 }

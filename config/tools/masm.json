@@ -5,5 +5,10 @@
  "role": "assembler",
  "setting": "masm",
  "developer": true,
- "description": "Microsoft's assembler, for source that needs it."
+ "description": "Microsoft's assembler, for source that needs it.",
+ "find": [
+  {
+   "toolchains": "masm"
+  }
+ ]
 }

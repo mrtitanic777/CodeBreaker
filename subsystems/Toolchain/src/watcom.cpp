@@ -69,10 +69,20 @@ OpenWatcom OpenWatcom::from_settings(std::string_view settings_root) {
     return OpenWatcom(fs::from_text(env && !env->empty() ? std::string_view(*env) : settings_root));
 }
 
+stdfs::path OpenWatcom::bin_dir() const {
+    // (a 32-bit program on 64-bit Windows is told the computer's own processor there)
+    static const bool runs_64_bit = sizeof(void*) == 8 || env::get("PROCESSOR_ARCHITEW6432").has_value();
+    std::error_code ec;
+    if (!runs_64_bit || !stdfs::is_directory(root_ / "binnt64", ec)) {
+        if (stdfs::is_directory(root_ / "binnt", ec)) return root_ / "binnt";
+    }
+    return root_ / "binnt64";
+}
+
 stdfs::path OpenWatcom::tool(std::string_view name) const {
     std::string file(name);
     if (!text::iends_with(file, ".exe")) file += ".exe";
-    const stdfs::path p = root_ / "binnt64" / file;
+    const stdfs::path p = bin_dir() / file;
     std::error_code ec;
     return !root_.empty() && stdfs::exists(p, ec) ? p : stdfs::path();
 }
@@ -92,12 +102,12 @@ std::map<std::string, std::string> OpenWatcom::environment(Target target) const 
         if (!include.empty()) include += ';';
         include += fs::to_text(dir);
     }
-    const std::string bin = fs::to_text(root_ / "binnt64");
+    const std::string bin = fs::to_text(bin_dir());
     std::map<std::string, std::string> env;
     env["NoDefaultCurrentDirectoryInExePath"] = "";   // OpenWatcom runs its own tools from the current directory
     env["WATCOM"] = fs::to_text(root_);
     env["INCLUDE"] = include;
-    env["WLINK_LNK"] = fs::to_text(root_ / "binnt64" / "wlink.lnk");
+    env["WLINK_LNK"] = fs::to_text(bin_dir() / "wlink.lnk");
     env["PATH"] = bin + ";" + env::get("PATH").value_or("");
     return env;
 }

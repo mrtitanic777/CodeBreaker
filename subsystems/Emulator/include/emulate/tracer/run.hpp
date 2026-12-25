@@ -89,6 +89,7 @@ struct Run {
     int64_t gov_n = 0, gov_ceil = 0;
     uint64_t func_lo = 0, func_hi = 0, sec_lo = 0, sec_hi = 0, pads_lo = 0, pads_hi = 0;
     uint64_t quiet_lo = 0, quiet_hi = 0, lean_low_end = 0, lean_high_begin = 0;
+    uint64_t watch_lo = 0, watch_hi = 0;                    // reads in [lo, hi) are noted by place (none: both 0)
     std::vector<Static *> statics;
     std::unordered_set<uint64_t> init_pages, mapped;
     std::unordered_map<uint64_t, int64_t> sentinels;          // landing address -> place
@@ -130,6 +131,7 @@ struct Run {
     bool api_calls_set = false;
     std::vector<uint64_t> vxd;
     std::vector<uint64_t> branch_log;
+    std::unordered_set<uint64_t> watched;                    // address << 8 | size
 
     // the hooks' own state
     std::vector<uc_hook> hooks;
@@ -184,6 +186,7 @@ void hook_block(uc_engine *uc, uint64_t address, uint32_t size, void *user);
 void settle(Run *r);
 void hook_mem(uc_engine *uc, uc_mem_type type, uint64_t address, int size, int64_t value, void *user);
 void hook_write(uc_engine *uc, uc_mem_type type, uint64_t address, int size, int64_t value, void *user);
+void hook_watch(uc_engine *uc, uc_mem_type type, uint64_t address, int size, int64_t value, void *user);
 bool hook_unmapped(uc_engine *uc, uc_mem_type type, uint64_t address, int size, int64_t value, void *user);
 void hook_intr(uc_engine *uc, uint32_t intno, void *user);
 int stand_in(Run *r, uint64_t address, int64_t hit);        // 0 answered, 1 go on, 2 stop

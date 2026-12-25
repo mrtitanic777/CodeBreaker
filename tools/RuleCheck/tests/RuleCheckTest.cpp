@@ -313,6 +313,38 @@ void TestLinkedShapeRules() {
     EXPECT(fixture.Check().empty());
 }
 
+// The SDK and the shells reach the kernel through the component that passes its exports on.
+void TestDoor() {
+    Fixture fixture("door");
+    fixture.Ordinary("kernel/Core", "Core", "dll", "core", "CbCore_", "");
+    fixture.Write("kernel/Core/include/CbCore.h", "int x;\n");
+    fixture.Ordinary("sdk/Door", "Door", "dll", "sdk", "CbDoor_", "");
+    fixture.Component("sdk/Door", "Door", "dll", "sdk", "CbDoor_", "\"Core.dll\"", ", \"forwards\": \"Core.dll\"");
+    fixture.Ordinary("shells/Window", "Window", "exe", "shell", "", "\"Door.dll\"");
+    fixture.Write("shells/Window/src/Use.cpp", "#include \"CbCore.h\"\nint Use() { return 1; }\n");
+    fixture.Linked("sdk/Files", "Files", "sdk", "\"Door.dll\"");
+    EXPECT(fixture.Check().empty());
+    fixture.Component("shells/Window", "Window", "exe", "shell", "", "\"Core.dll\"");
+    EXPECT(Has(fixture.Check(), 3, "shells/Window/component.json"));
+    fixture.Component("shells/Window", "Window", "exe", "shell", "", "\"Door.dll\"");
+    fixture.Component("sdk/Door", "Door", "dll", "sdk", "CbDoor_", "", ", \"forwards\": \"Core.dll\"");
+    EXPECT(Has(fixture.Check(), 4, "sdk/Door/component.json"));  // it passes on a DLL it does not depend on
+}
+
+// A library the programs link calls the kernel; one of the kernel's own parts does not.
+void TestKernelClient() {
+    Fixture fixture("client");
+    fixture.Ordinary("kernel/Core", "Core", "dll", "core", "", "\"Core.Parts.lib\"");
+    const std::string managers = ", \"managers\": [\"Ob\"]";
+    fixture.Component("kernel/Core", "Core", "dll", "core", "", "\"Core.Parts.lib\"", managers);
+    fixture.Linked("kernel/Core.Parts", "Core.Parts", "core", "");
+    fixture.Linked("kernel/Core.Client", "Core.Client", "core", "\"Core.dll\"");
+    EXPECT(!Has(fixture.Check(), 3, "kernel/Core.Client/component.json"));
+    fixture.Linked("kernel/Core.Parts", "Core.Parts", "core", "\"Core.dll\"");
+    const auto violations = fixture.Check();
+    EXPECT(std::any_of(violations.begin(), violations.end(), [](const auto& violation) { return violation.rule == 3; }));
+}
+
 void TestRootFolders() {
     Fixture fixture("roots");
     for (const char* folder : {"config", "tools/tests/common", "samples", "docs", "cmake"}) {
@@ -354,6 +386,8 @@ int main() {
     TestUnmarkedComponentIsHeldToEveryRule();
     TestUnmarkedComponentKeepsRule3();
     TestLinkedShapeRules();
+    TestDoor();
+    TestKernelClient();
     TestRootFolders();
     TestLinkedIndex();
     if (failures != 0) {

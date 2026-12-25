@@ -7,6 +7,7 @@
 
 #include "core/crypto.hpp"
 #include "core/fs.hpp"
+#include "jobs/workers.hpp"
 
 namespace cb::verify::lanes {
 namespace {
@@ -74,14 +75,38 @@ Built ImageLane::build(const Prepared& prepared, const std::filesystem::path& mo
             out.missing[n] = why;
         return out;
     }
-    auto subject = subjects_of(module_path, r);
-    out.items = m.order;
+    auto [original, rebuilt] = subjects_of(module_path, r);
+    return opened(r.same, std::move(original), std::move(rebuilt), m.order, m.by_name);
+}
+
+Built ImageLane::opened(bool same, std::filesystem::path original, std::filesystem::path rebuilt, std::vector<std::string> items,
+                        std::unordered_map<std::string, std::uint32_t> by_name) const {
+    jobs::TokenWriter handed;
+    handed.integer(same ? 1 : 0).text(fs::to_text(original)).text(fs::to_text(rebuilt)).integer(static_cast<std::int64_t>(items.size()));
+    for (const std::string& name : items)
+        handed.text(name).integer(by_name.at(name));
+    Built out;
+    out.items = std::move(items);
+    out.handed = handed.str();
     // The judge owns what it needs: the whole build's context and the entry of each function.
-    out.judge = [this, same = r.same, original = std::move(subject.first), rebuilt = std::move(subject.second),
-                 by_name = m.by_name](const std::string& name) {
+    out.judge = [this, same, original = std::move(original), rebuilt = std::move(rebuilt), by_name = std::move(by_name)](const std::string& name) {
         return judge_function(same, original, rebuilt, by_name.at(name));
     };
     return out;
+}
+
+Built ImageLane::reopen(const std::string& handed, const std::filesystem::path&) const {
+    jobs::TokenReader in(handed);
+    const bool same = in.integer() != 0;
+    std::filesystem::path original = fs::from_text(in.text());
+    std::filesystem::path rebuilt = fs::from_text(in.text());
+    std::vector<std::string> items;
+    std::unordered_map<std::string, std::uint32_t> by_name;
+    for (std::int64_t n = in.integer(); n > 0; --n) {
+        items.push_back(in.text());
+        by_name[items.back()] = static_cast<std::uint32_t>(in.integer());
+    }
+    return opened(same, std::move(original), std::move(rebuilt), std::move(items), std::move(by_name));
 }
 
 std::pair<std::filesystem::path, std::filesystem::path> ImageLane::subjects_of(const std::filesystem::path& module_path,

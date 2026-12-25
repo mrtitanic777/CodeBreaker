@@ -9,9 +9,8 @@
 // object and error file, the same messages (banner and notes on stdout, warnings and errors on stderr, as the drivers split
 // them: watcom/c/idedrv.c) and the same exit code (0, or 1). `environment` overrides variables for the run (INCLUDE,
 // WATCOM, WCC386, ...); the rest are the process's. The compiler's file layer opens every relative name in `folder`
-// (build/tool_folder.hpp): the process's working folder is never moved. Compiles still run one at a time (a lock). Each compile has a state of its own
-// (run/cbrun.hpp), new at its start and gone at its end: a process that compiles many times gives each compile what a
-// process of its own would. Windows only for now.
+// (build/tool_folder.hpp): the process's working folder is never moved. Any number of compiles may run at once, each on its own thread: each has
+// a state of its own (run/cbrun.hpp), new at its start and gone at its end, so it gets what a process of its own would.
 #pragma once
 
 #include <filesystem>

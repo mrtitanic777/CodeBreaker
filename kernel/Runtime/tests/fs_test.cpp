@@ -1,4 +1,10 @@
+#include "core/dos_name.hpp"
 #include "core/fs.hpp"
+
+#include <chrono>
+#include <fstream>
+#include <iterator>
+#include <thread>
 
 #include "core/testing.hpp"
 
@@ -55,6 +61,24 @@ CB_TEST("core.fs.errors_have_the_right_type", [] {
         CB_CHECK_EQ(e.exit_code(), kExitNotFound);
         CB_CHECK_EQ(e.os_code(), 2);
     }
+});
+
+CB_TEST("core.fs.atomic_write_waits_for_who_has_the_file_open", [] {
+    fs::ScopedTempDir dir("cbfs");
+    const stdfs::path file = dir.path() / "state.json";
+    fs::write_file_atomic(file, as_bytes("first"));
+    std::ifstream reader(file);   // (as a virus scanner does; Windows replaces no file that is open like this)
+    CB_CHECK(reader.is_open());
+    std::jthread closes([&reader] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(60));
+        reader.close();
+    });
+    fs::write_file_atomic(file, as_bytes("second"));
+    CB_CHECK_EQ(fs::read_text(file), "second");
+    // what will not go away is said at once, and leaves no temp file
+    fs::make_dirs(dir.path() / "folder" / "inside");
+    CB_CHECK_THROWS_AS(IoError, fs::write_file_atomic(dir.path() / "folder", as_bytes("x")));
+    CB_CHECK_EQ(std::distance(stdfs::directory_iterator(dir.path()), stdfs::directory_iterator()), 2);
 });
 
 CB_TEST("core.fs.atomic_write_replaces", [] {
@@ -199,6 +223,23 @@ CB_TEST("core.fs.safe_join_keeps_names_inside_root", [] {
         CB_CHECK(!fs::safe_join(root, bad).has_value());
     }
     CB_CHECK(!fs::safe_join(root, std::string_view("a\0b", 3)).has_value());
+});
+
+CB_TEST("core.fs.a_dos_name_is_the_file_here", [] {
+    fs::ScopedTempDir dir("cbdos");
+    const stdfs::path file = dir.path() / "lib286" / "win" / "windows.lib";
+    fs::write_text(file, "x");
+    const std::string base = fs::to_text(dir.path());
+    if (kWindows) {
+        CB_CHECK_EQ(fs::dos_name(base + "\\LIB286\\Win"), base + "\\LIB286\\Win");   // (the system finds it)
+        return;
+    }
+    CB_CHECK_EQ(fs::dos_name(base + "\\LIB286\\Win\\WINDOWS.LIB"), fs::to_text(file));
+    CB_CHECK_EQ(fs::dos_name(base + "\\Lib286\\New.obj"), base + "/lib286/New.obj");   // (a file to be made keeps its name)
+    CB_CHECK_EQ(fs::dos_name(base + "/none\\a.C"), base + "/none/a.C");
+    fs::write_text(dir.path() / "lib286" / "New.obj", "x");   // (seen at once, though the folder was listed before)
+    CB_CHECK_EQ(fs::dos_name(base + "\\LIB286\\NEW.OBJ"), base + "/lib286/New.obj");
+    CB_CHECK_EQ(fs::dos_name(""), "");
 });
 
 CB_TEST("core.fs.is_plain_name", [] {

@@ -1,4 +1,4 @@
-// files/kernel.cpp -- loading Core.dll and the drivers beside it.
+// files/kernel.cpp -- loading CodeBreaker.dll, the kernel behind it and the drivers beside it.
 #include "files/kernel.hpp"
 
 #include <algorithm>
@@ -40,27 +40,39 @@ bool read_text(Request request, std::string& out) {
 
 }  // namespace
 
-// (Platform first, by its full path: Core's own import of it then finds it loaded, wherever the program was started from)
-Kernel::Kernel(const std::filesystem::path& folder) : platform_(component(folder, "Platform")), core_(component(folder, "Core")) {
-#define CB_REQUEST(name) name = core_.function<decltype(name)>("CbCore_" #name)
-    CB_REQUEST(Initialize);
-    CB_REQUEST(LoadDriver);
-    CB_REQUEST(RegisterDriver);
-    CB_REQUEST(OpenObject);
-    CB_REQUEST(CloseHandle);
-    CB_REQUEST(EnumerateDirectory);
-    CB_REQUEST(QueryDriverName);
-    CB_REQUEST(OpenImage);
-    CB_REQUEST(OpenImageBytes);
-    CB_REQUEST(QueryImage);
-    CB_REQUEST(EnumerateSections);
-    CB_REQUEST(EnumerateFunctions);
-    CB_REQUEST(EnumerateImports);
-    CB_REQUEST(EnumerateResources);
-    CB_REQUEST(OpenVolume);
-    CB_REQUEST(QueryVolume);
-    CB_REQUEST(EnumerateEntries);
-    CB_REQUEST(ReadEntry);
+// (Platform and Core first, by their full paths: what the next one needs is then loaded, wherever the program was started from)
+Kernel::Kernel(const std::filesystem::path& folder) : platform_(component(folder, "Platform")), core_(component(folder, "Core")),
+      door_(component(folder, "CodeBreaker")) {
+#define CB_REQUEST(manager, name) name = door_.function<decltype(name)>(#manager #name)
+    CB_REQUEST(Ke, Initialize);
+    CB_REQUEST(Io, LoadDriver);
+    CB_REQUEST(Io, RegisterDriver);
+    CB_REQUEST(Ob, OpenObject);
+    CB_REQUEST(Ob, CloseHandle);
+    CB_REQUEST(Ob, EnumerateDirectory);
+    CB_REQUEST(Io, QueryDriverName);
+    CB_REQUEST(Io, OpenImage);
+    CB_REQUEST(Io, OpenImageBytes);
+    CB_REQUEST(Io, QueryImage);
+    CB_REQUEST(Io, EnumerateSections);
+    CB_REQUEST(Io, EnumerateFunctions);
+    CB_REQUEST(Io, EnumerateImports);
+    CB_REQUEST(Io, EnumerateResources);
+    CB_REQUEST(Io, OpenVolume);
+    CB_REQUEST(Io, QueryVolume);
+    CB_REQUEST(Io, EnumerateEntries);
+    CB_REQUEST(Io, ReadEntry);
+    CB_REQUEST(Em, OpenMachine);
+    CB_REQUEST(Em, QueryMachine);
+    CB_REQUEST(Em, EnumerateRegisters);
+    CB_REQUEST(Em, ReadRegister);
+    CB_REQUEST(Em, WriteRegister);
+    CB_REQUEST(Em, SetProgramCounter);
+    CB_REQUEST(Em, ReadMemory);
+    CB_REQUEST(Em, WriteMemory);
+    CB_REQUEST(Em, RunMachine);
+    CB_REQUEST(Em, SetTraceRoutine);
+    CB_REQUEST(Em, SetMemoryRoutines);
 #undef CB_REQUEST
     if (CB_FAILED(Initialize())) throw IoError("Core", 0, "the kernel did not start");
     std::vector<std::filesystem::path> found;

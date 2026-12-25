@@ -20,17 +20,32 @@
 #include "engine/argument_sizes.hpp"
 #include "engine/lane_kit.hpp"
 #include "formats/pe.hpp"
+#include "jobs/workers.hpp"
 #include "emulate/windows16.hpp"
 #include "knowledge/package.hpp"
 #include "toolchain/asm/assembly.hpp"
 #include "symbols/api_arguments.hpp"
 #include "symbols/driver_services.hpp"
 #include "l2/native_l2.hpp"
+#include "java/production.hpp"
+#include "source/image_writer.hpp"
+#include "toolchain/vxd/driver.hpp"
+#include "verify/lanes/dos.hpp"
+#include "verify/lanes/driver.hpp"
+#include "verify/lanes/java.hpp"
+#include "verify/lanes/powerpc.hpp"
+#include "verify/lanes/win16.hpp"
+#include "verify/lanes/win32.hpp"
+#include "verify/lanes/win64.hpp"
 
 namespace cb::engine::kit_detail {
 
 // The corpus over the configuration's products, the lane of a file from formats/detect.
 std::shared_ptr<base::Corpus> corpus_of(const config::Config& config);
+
+// The settings a process this one starts is to work with, for its hand-over: the checkout, and the tools found on this computer.
+void write_settings(jobs::TokenWriter& out, const config::Config& config);
+config::Config read_settings(jobs::TokenReader& in);
 
 // The shared cache as the function builder's build cache.
 class KitBuildCache final : public build::functions::BuildCache {
@@ -50,10 +65,8 @@ emulate::windows16::Environment win16_environment_of(knowledge::Knowledge& kb, A
 // What the decompiler asks of the rest of CodeBreaker, answered from the symbol tables, the analyses and the readers.
 class KitEnvironment final : public decompile::decompiler::Environment {
 public:
-    KitEnvironment(const config::Config& config, base::Corpus& corpus, knowledge::Knowledge& knowledge);
+    KitEnvironment(const config::Config& config, base::Corpus& corpus, knowledge::Knowledge& knowledge, ArgumentSizes& sizes);
     ~KitEnvironment() override;
-
-    ArgumentSizes& sizes();
 
     decompile::describe::Knowledge& knowledge() override;
     const translate::native_l2::Library& library() override;
@@ -90,6 +103,25 @@ private:
 
 namespace cb::engine {
 
+// What makes the builds the lanes judge: the decompiler, the writers, the compilers. Functions, so that a program that never calls
+// `install_lane_makers` (Judge.exe) does not contain them.
+struct LaneMakers {
+    void (*win32)(LaneKit& kit, verify::lanes::Win32Lane::Services& services);
+    void (*win16)(LaneKit& kit, verify::lanes::Win16LaneSpec& spec);
+    void (*win64)(LaneKit& kit, const build::functions::X64Tools& tools, verify::lanes::Win64Lane::Services& services);
+    void (*powerpc)(LaneKit& kit, const build::functions::PowerPcTools& tools, verify::lanes::PowerPcLane::Services& services);
+    void (*driver)(const build::driver::Tools& tools, verify::lanes::DriverLaneSpec& spec);
+    verify::lanes::Writer (*dos)(LaneKit& kit, const toolchain::watcom::OpenWatcom& openwatcom);
+    verify::lanes::JavaLane::Convert (*java)(const config::Config& config, const java::JavaData& data);
+    source::image_writer::Written (*console)(std::string_view console, const std::filesystem::path& module, const std::filesystem::path& out);
+    // The module's functions that belong to a runtime library (reconstruct's `identify`).
+    std::map<std::string, std::pair<std::string, std::string>> (*identify)(LaneKit& kit, const std::filesystem::path& module);
+    void (*workers)(jobs::WorkerKinds& kinds);                       // the worker that builds a module
+};
+// The makers of this program; null: it only judges.
+const LaneMakers* lane_makers();
+void set_lane_makers(const LaneMakers& makers);
+
 struct LaneKit::Impl {
     Impl(config::Config c, std::shared_ptr<base::Corpus> k);
 
@@ -103,16 +135,19 @@ struct LaneKit::Impl {
     build::functions::FunctionBuilder& builder();
     emulate::pcode::LifterSet* lifters();
     kit_detail::KitEnvironment& environment();
+    ArgumentSizes& sizes();
     toolchain::watcom::OpenWatcom openwatcom() const;
 
     std::unique_ptr<base::cache::Cache> cache_;
     std::unique_ptr<knowledge::Store> store_;
     std::unique_ptr<knowledge::Knowledge> knowledge_;
-    std::unique_ptr<kit_detail::KitBuildCache> build_cache_;
-    std::unique_ptr<build::functions::FunctionBuilder> builder_;
-    std::unique_ptr<kit_detail::KitEnvironment> environment_;
-    std::unique_ptr<decompile::decompiler::Decompiler> decompiler_;
-    std::unique_ptr<build::assembly::Prober> prober_;
+    std::unique_ptr<ArgumentSizes> sizes_;
+    // What makes builds. (shared_ptr: it carries how each is destroyed, so a program that never makes them does not hold their code)
+    std::shared_ptr<kit_detail::KitBuildCache> build_cache_;
+    std::shared_ptr<build::functions::FunctionBuilder> builder_;
+    std::shared_ptr<kit_detail::KitEnvironment> environment_;
+    std::shared_ptr<decompile::decompiler::Decompiler> decompiler_;
+    std::shared_ptr<build::assembly::Prober> prober_;
     std::optional<jobs::WorkerLauncher> launcher;
     std::unique_ptr<emulate::pcode::LifterSet> lifters_;
     std::shared_ptr<const verify::lanes::Kind> win32_, win16_, driver_, java_, powerpc_, dos_, win64_;

@@ -9,6 +9,10 @@ endif()
 
 project(CodeBreakerSystem VERSION 0.1.0 LANGUAGES C CXX)
 
+if(MINGW)   # (else windres runs the preprocessor through cmd.exe, whose command line ends at 8191 characters)
+  string(APPEND CMAKE_RC_FLAGS " --use-temp-file")
+endif()
+
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_BINARY_DIR OR NOT CMAKE_BINARY_DIR MATCHES "/build(/|$)")
   message(FATAL_ERROR "Build output goes to build/<name> (rule 13): cmake -S . -B build/<name>")
 endif()
@@ -32,17 +36,21 @@ if(CB_RULECHECK)
   add_test(NAME RuleCheck.Index COMMAND RuleCheck.exe --root "${CMAKE_CURRENT_SOURCE_DIR}" --check-index)
 endif()
 
+# The code that was CodeBreaker's src/ (docs/history.md): its components, and the build that makes them
+# (cmake/Build.cmake). The kernel's decompiler engine is one of them.
+option(CB_MIGRATED "Build the components migrated from CodeBreaker's src/ (all of CodeBreaker's code: on)" ON)
+
 # The layers, lowest first.
 add_subdirectory(kernel/Platform)
+add_subdirectory(kernel/Discovery)
 add_subdirectory(shells/CodeBreaker.Start)
 add_subdirectory(kernel/Core)
 add_subdirectory(sdk/CodeBreaker)
 
-# The old CodeBreaker src/, moved here as it was (docs/history.md): its components, and the build that makes
-# them (cmake/Build.cmake).
-option(CB_MIGRATED "Build the components migrated from CodeBreaker's src/ (all of CodeBreaker's code: on)" ON)
 if(CB_MIGRATED AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Components.cmake")
   include(cmake/Components.cmake)
   add_subdirectory(cmake)
+  add_subdirectory(shells/Judge)
+  add_subdirectory(shells/Worker)
   add_subdirectory(shells/CodeBreaker)   # the program: over all of the above
 endif()

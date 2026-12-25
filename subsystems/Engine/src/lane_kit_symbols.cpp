@@ -161,8 +161,8 @@ private:
 }  // namespace
 
 struct KitEnvironment::Impl {
-    Impl(const config::Config& c, base::Corpus& k, knowledge::Knowledge& kn)
-        : config(c), corpus(k), kb(kn), sizes(k, kn), imports([](const stdfs::path& module) {
+    Impl(const config::Config& c, base::Corpus& k, knowledge::Knowledge& kn, ArgumentSizes& s)
+        : config(c), corpus(k), kb(kn), sizes(s), imports([](const stdfs::path& module) {
               std::vector<toolchain::watcom::ImportedName> out;
               for (const formats::pe::Import& i : formats::pe::Image::open(module).imports()) out.push_back({i.dll, i.name});
               return out;
@@ -171,7 +171,7 @@ struct KitEnvironment::Impl {
     const config::Config& config;
     base::Corpus& corpus;
     knowledge::Knowledge& kb;
-    ArgumentSizes sizes;
+    ArgumentSizes& sizes;
     toolchain::watcom::ImportMaps imports;
     std::unique_ptr<KitKnowledge> describing;
     std::mutex lock;
@@ -224,11 +224,9 @@ struct KitEnvironment::Impl {
     }
 };
 
-KitEnvironment::KitEnvironment(const config::Config& config, base::Corpus& corpus, knowledge::Knowledge& kb)
-    : impl_(std::make_unique<Impl>(config, corpus, kb)) {}
+KitEnvironment::KitEnvironment(const config::Config& config, base::Corpus& corpus, knowledge::Knowledge& kb, ArgumentSizes& sizes)
+    : impl_(std::make_unique<Impl>(config, corpus, kb, sizes)) {}
 KitEnvironment::~KitEnvironment() = default;
-
-ArgumentSizes& KitEnvironment::sizes() { return impl_->sizes; }
 
 decompile::describe::Knowledge& KitEnvironment::knowledge() {
     std::lock_guard hold(impl_->lock);

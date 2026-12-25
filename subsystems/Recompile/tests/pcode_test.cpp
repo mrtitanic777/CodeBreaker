@@ -23,7 +23,7 @@ namespace {
 namespace sl = decompile::sleigh;
 
 std::filesystem::path xenon_sla() {
-    std::filesystem::path dir = config::current().checkout_root() / "subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages";
+    std::filesystem::path dir = config::current().checkout_root() / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
     if (const auto env = env::path("CB_LANGUAGES_DIR")) dir = *env;
     return dir / "ppc_64_xenon_be.sla";
 }

@@ -79,7 +79,7 @@ Json Worker::decompile_function(const std::filesystem::path& path, std::string_v
         if (!located) throw UsageError(std::format("no function '{}' in {} (functions lists them)", addr_in, path.filename().string()));
         const std::int64_t va = located->first;
         const std::vector<decompile::decompiler::Va> starts{va};
-        const decompile::c_text::Compilable32 made = decompiler.compilable32(path, starts);
+        const decompile::c_text::Compilable32 made = decompiler.functions32(path, starts);
         const auto name = made.by_va.find(va);
         if (name == made.by_va.end() || !made.texts.contains(name->second)) return Json{{"error", std::format("no function at {:x}", va)}};
         out["name"] = name->second;

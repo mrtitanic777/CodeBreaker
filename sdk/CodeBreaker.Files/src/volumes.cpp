@@ -49,7 +49,7 @@ std::vector<Volume> volumes(const std::filesystem::path& file) {
     std::error_code ec;
     if (!std::filesystem::exists(file, ec)) throw NotFoundError(text, 2, "no such file");
     const Kernel* kernel = Kernel::get();
-    if (kernel == nullptr) throw NotFoundError("Core.dll", 2, "the kernel is not beside this program, so images and archives cannot be opened");
+    if (kernel == nullptr) throw NotFoundError("CodeBreaker.dll", 2, "the kernel is not beside this program, so images and archives cannot be opened");
     std::vector<Volume> out;
     for (std::uint32_t index = 0;; ++index) {
         CbHandle opened = CB_INVALID_HANDLE;

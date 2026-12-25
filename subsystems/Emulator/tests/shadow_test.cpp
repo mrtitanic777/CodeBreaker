@@ -40,13 +40,13 @@ sfs::path sh_find_exe() {
 
 // The ppc-be-64 lifter, or null when this machine has none.
 pcode::Lifter* sh_lifter() {
-    static pcode::LifterSet set(pcode::PcodeConfig{sh_find_exe(), sfs::path(CB_SOURCE_DIR).parent_path() / "subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages"});
+    static pcode::LifterSet set(pcode::PcodeConfig{sh_find_exe(), sfs::path(CB_SOURCE_DIR).parent_path() / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages"});
     static const bool have = !sh_find_exe().empty();
     return have ? set.get(pcode::Mode::PpcBe64) : nullptr;
 }
 
 pcode::Lifter* sh_x86_lifter() {
-    static pcode::LifterSet set(pcode::PcodeConfig{sh_find_exe(), sfs::path(CB_SOURCE_DIR).parent_path() / "subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages"});
+    static pcode::LifterSet set(pcode::PcodeConfig{sh_find_exe(), sfs::path(CB_SOURCE_DIR).parent_path() / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages"});
     static const bool have = !sh_find_exe().empty();
     return have ? set.get(pcode::Mode::X86Flat32) : nullptr;
 }

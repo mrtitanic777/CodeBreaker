@@ -21,7 +21,7 @@ It also owns the two headers every layer shares:
 | `CbPlatform_QueryMonotonicTime` | a clock that never goes back, in 100 ns units |
 | `CbPlatform_DebugPrint` | a line to the debugger and standard error |
 | `CbPlatform_OpenFile`, `GetFileSize`, `ReadFile`, `CloseFile` | read a file by UTF-8 path, at any offset |
-| `CbPlatform_LoadModule`, `GetModuleSymbol`, `UnloadModule` | load a DLL and find its exports (drivers) |
+| `CbPlatform_LoadModule`, `GetModuleSymbol`, `UnloadModule`, `KeepModuleLoaded` | load a DLL and find its exports (drivers); keep one until the process ends |
 | `CbPlatform_RunProgram` | run another program on this console, or detached |
 | `CbPlatform_GetProgramFolder`, `FindFiles` | where the program is, and the files in a folder (finding drivers) |
 

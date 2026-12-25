@@ -1,15 +1,16 @@
 {
   "name": "CodeBreaker",
-  "kind": "lib",
+  "kind": "dll",
   "layer": "sdk",
   "prefix": "CbSdk_",
-  "description": "The SDK library and its header CodeBreaker.h: what every program and shell links. Starts and stops the system (loading the drivers beside the program), names statuses and walks the namespace, over Core's exports.",
+  "description": "The door into the kernel, as kernel32.dll is into ntdll: a program links CodeBreaker.lib and includes CodeBreaker.h. It passes on every export of Core.dll under its own name and number, and adds what a program wants done in one call: start and stop the system with its drivers, name a status, walk the namespace.",
   "dependencies": ["Core.dll", "Platform.dll"],
+  "forwards": "Core.dll",
   "exports": [
-    { "name": "CbSdk_Start" },
-    { "name": "CbSdk_Stop" },
-    { "name": "CbSdk_GetStatusName" },
-    { "name": "CbSdk_WalkNamespace" },
-    { "name": "CbSdk_LoadDrivers" }
+    { "name": "CbSdk_Start", "ordinal": 1000 },
+    { "name": "CbSdk_Stop", "ordinal": 1001 },
+    { "name": "CbSdk_GetStatusName", "ordinal": 1002 },
+    { "name": "CbSdk_WalkNamespace", "ordinal": 1003 },
+    { "name": "CbSdk_LoadDrivers", "ordinal": 1004 }
   ]
 }

@@ -67,6 +67,102 @@ CbStatus ObjectManager::OpenVolume(std::string_view name, const char* path, cons
     return Publish("\\Volumes\\" + objectName, CB_OBJECT_TYPE_VOLUME, flags, std::move(body), handle);
 }
 
+CbStatus ObjectManager::OpenProgram(std::string_view name, std::shared_ptr<OpenedProgram> program, std::uint32_t flags,
+                                    CbHandle& handle) {
+    if (!IsValidName(name) || (flags & ~OpenFlags) != 0) {
+        return CB_STATUS_INVALID_PARAMETER;
+    }
+    std::lock_guard guard(lock_);
+    return Publish("\\Programs\\" + std::string(name), CB_OBJECT_TYPE_PROGRAM, flags,
+                   std::make_unique<ProgramBody>(std::move(program)), handle);
+}
+
+CbStatus ObjectManager::FindProgram(CbHandle handle, std::shared_ptr<OpenedProgram>& program) {
+    std::lock_guard guard(lock_);
+    Object* object = handles_.Lookup(handle);
+    if (object == nullptr) {
+        return CB_STATUS_INVALID_HANDLE;
+    }
+    auto* body = dynamic_cast<ProgramBody*>(object->body.get());
+    if (body == nullptr) {
+        return CB_STATUS_OBJECT_TYPE_MISMATCH;
+    }
+    program = body->program;
+    return CB_STATUS_SUCCESS;
+}
+
+CbStatus ObjectManager::OpenCache(std::string_view name, std::shared_ptr<cb::cache::ResultCache> cache, std::uint32_t flags,
+                                  CbHandle& handle) {
+    if (!IsValidName(name) || (flags & ~OpenFlags) != 0) {
+        return CB_STATUS_INVALID_PARAMETER;
+    }
+    std::lock_guard guard(lock_);
+    return Publish("\\Caches\\" + std::string(name), CB_OBJECT_TYPE_CACHE, flags, std::make_unique<CacheBody>(std::move(cache)),
+                   handle);
+}
+
+CbStatus ObjectManager::FindCache(CbHandle handle, std::shared_ptr<cb::cache::ResultCache>& cache) {
+    std::lock_guard guard(lock_);
+    Object* object = handles_.Lookup(handle);
+    if (object == nullptr) {
+        return CB_STATUS_INVALID_HANDLE;
+    }
+    auto* body = dynamic_cast<CacheBody*>(object->body.get());
+    if (body == nullptr) {
+        return CB_STATUS_OBJECT_TYPE_MISMATCH;
+    }
+    cache = body->cache;
+    return CB_STATUS_SUCCESS;
+}
+
+CbStatus ObjectManager::OpenKnowledge(std::string_view name, std::shared_ptr<cb::knowledge_base::KnowledgeBase> base,
+                                      std::uint32_t flags, CbHandle& handle) {
+    if (!IsValidName(name) || (flags & ~OpenFlags) != 0) {
+        return CB_STATUS_INVALID_PARAMETER;
+    }
+    std::lock_guard guard(lock_);
+    return Publish("\\Knowledge\\" + std::string(name), CB_OBJECT_TYPE_KNOWLEDGE, flags,
+                   std::make_unique<KnowledgeBody>(std::move(base)), handle);
+}
+
+CbStatus ObjectManager::FindKnowledge(CbHandle handle, std::shared_ptr<cb::knowledge_base::KnowledgeBase>& base) {
+    std::lock_guard guard(lock_);
+    Object* object = handles_.Lookup(handle);
+    if (object == nullptr) {
+        return CB_STATUS_INVALID_HANDLE;
+    }
+    auto* body = dynamic_cast<KnowledgeBody*>(object->body.get());
+    if (body == nullptr) {
+        return CB_STATUS_OBJECT_TYPE_MISMATCH;
+    }
+    base = body->base;
+    return CB_STATUS_SUCCESS;
+}
+
+CbStatus ObjectManager::OpenMachine(std::string_view name, std::shared_ptr<OpenedMachine> machine, std::uint32_t flags,
+                                    CbHandle& handle) {
+    if (!IsValidName(name) || (flags & ~OpenFlags) != 0) {
+        return CB_STATUS_INVALID_PARAMETER;
+    }
+    std::lock_guard guard(lock_);
+    return Publish("\\Machines\\" + std::string(name), CB_OBJECT_TYPE_MACHINE, flags,
+                   std::make_unique<MachineBody>(std::move(machine)), handle);
+}
+
+CbStatus ObjectManager::FindMachine(CbHandle handle, std::shared_ptr<OpenedMachine>& machine) {
+    std::lock_guard guard(lock_);
+    Object* object = handles_.Lookup(handle);
+    if (object == nullptr) {
+        return CB_STATUS_INVALID_HANDLE;
+    }
+    auto* body = dynamic_cast<MachineBody*>(object->body.get());
+    if (body == nullptr) {
+        return CB_STATUS_OBJECT_TYPE_MISMATCH;
+    }
+    machine = body->machine;
+    return CB_STATUS_SUCCESS;
+}
+
 std::string ObjectManager::FreePath(const std::string& path, std::uint32_t flags) {
     std::string candidate = path;
     Object* taken = nullptr;

@@ -27,7 +27,7 @@
 #include "translate/capability.hpp"
 #include "l2/ir.hpp"
 #include "l2/l2.hpp"
-#include "verify/translate/translate_file.hpp"
+#include "conform/translate_file.hpp"
 #include "engine/lane_kit.hpp"
 #include "formats/inspect.hpp"
 #include "formats/pe.hpp"

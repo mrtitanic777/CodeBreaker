@@ -18,6 +18,7 @@ public:
         std::vector<sh::KindRow> rows;
         rows.push_back({"win32", "prototype", 42, 12800, {{"learned", 2}, {"authored", 40}}, "headers/x.h"});
         rows.push_back({"win16", "api_model", 1000, 0, {}, ""});
+        if (empty && loads == 0) rows.clear();
         if (platform) std::erase_if(rows, [&](const sh::KindRow& r) { return r.platform != *platform; });
         return rows;
     }
@@ -48,6 +49,7 @@ public:
     }
 
     int loads = 0;
+    bool empty = false;   // until it is loaded
     std::string asked_platform;
     std::vector<std::string> keys;
 };
@@ -65,6 +67,14 @@ CB_TEST("knowledge.show.listing_of_every_kind", [] {
                 "  win16    api_model                   1000       0.0 KB                               \n"
                 "  (bodies) 120 recorded, 80 distinct, 15 in two or more modules\n");
     CB_CHECK_EQ(base.asked_platform, "(all)");
+});
+
+CB_TEST("knowledge.show.a_base_that_holds_nothing_is_loaded_first", [] {
+    FakeBase full, empty;
+    empty.empty = true;
+    CB_CHECK_EQ(run(empty, {}).text, run(full, {}).text);
+    CB_CHECK_EQ(empty.loads, 1);
+    CB_CHECK_EQ(full.loads, 0);
 });
 
 CB_TEST("knowledge.show.listing_of_one_platform_uses_the_base_name", [] {

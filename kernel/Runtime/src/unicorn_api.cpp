@@ -22,7 +22,7 @@ namespace cb::emu::unicorn {
 namespace {
 
 #ifdef _WIN32
-// A write by Unicorn's own code to a page it reserved as executable and has not committed: commit up to Unicorn's 4 MB, no further than
+// A write by Unicorn's code, or by the C runtime's memcpy it calls, to a page reserved as executable and not committed: commit up to Unicorn's 4 MB, no further than
 // the reservation goes. Anything else is left to the next handler.
 LONG CALLBACK commit_within_reservation(EXCEPTION_POINTERS* info) {
     const EXCEPTION_RECORD& record = *info->ExceptionRecord;
@@ -35,7 +35,7 @@ LONG CALLBACK commit_within_reservation(EXCEPTION_POINTERS* info) {
     HMODULE writer = nullptr;
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                             static_cast<LPCWSTR>(record.ExceptionAddress), &writer) ||
-        GetProcAddress(writer, "uc_open") == nullptr)
+        (GetProcAddress(writer, "uc_open") == nullptr && GetProcAddress(writer, "memcpy") == nullptr))
         return EXCEPTION_CONTINUE_SEARCH;
     constexpr std::size_t kUnicornStep = 0x400000;
     const std::size_t size = region.RegionSize < kUnicornStep ? region.RegionSize : kUnicornStep;

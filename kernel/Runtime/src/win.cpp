@@ -2,6 +2,7 @@
 #ifdef _WIN32
 #include "core/win.hpp"
 
+#include <cstdlib>
 #include <windows.h>
 
 #include "core/text.hpp"
@@ -49,8 +50,16 @@ void* find_function(const wchar_t* module, const char* name) {
 }
 
 void use_utf8_console() {
+    // The console outlives the program: it is given back as it was. (Windows XP's cmd.exe reads no further line of a script in a UTF-8 console.)
+    static const UINT output = GetConsoleOutputCP(), input = GetConsoleCP();
+    if (output == 0) return;   // (no console)
     SetConsoleOutputCP(CP_UTF8);
     SetConsoleCP(CP_UTF8);
+    static const int at_end = std::atexit([] {
+        SetConsoleOutputCP(output);
+        SetConsoleCP(input);
+    });
+    static_cast<void>(at_end);
 }
 
 }  // namespace cb::win

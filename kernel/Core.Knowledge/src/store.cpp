@@ -3,14 +3,15 @@
 #include "knowledge/package.hpp"
 
 #include <algorithm>
-#include <chrono>
+#include <exception>
+#include <format>
 #include <fstream>
 #include <map>
 
 #include <nlohmann/json.hpp>
 
-#include "base/sqlite.hpp"
-#include "core/crypto.hpp"
+#include "CbKnowledge.h"
+#include "base/kernel.hpp"
 #include "core/error.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
@@ -19,69 +20,123 @@
 
 namespace cb::knowledge {
 
-namespace sql = cb::base::sqlite;
-
 namespace {
 
-// The tag of the `tag` column: the value is a `Value::encode()`.
-constexpr const char* kTagValue = "K";
 constexpr std::string_view kBodiesPlatform = "bodies";
 
-// The knowledge base's tables. A whole kind's rows have a `seq` (the order they were made in); learned and given rows have
-// none and come after.
-constexpr const char* kSchema = R"(
-CREATE TABLE IF NOT EXISTS knowledge(
-    platform TEXT NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL, seq INTEGER,
-    hash TEXT NOT NULL, tag TEXT NOT NULL, value BLOB, source TEXT, origin TEXT NOT NULL, made REAL,
-    PRIMARY KEY (platform, kind, key));
-CREATE TABLE IF NOT EXISTS loaded(
-    platform TEXT NOT NULL, kind TEXT NOT NULL, stamp TEXT, source TEXT, made REAL,
-    PRIMARY KEY (platform, kind));
-CREATE TABLE IF NOT EXISTS module(sha TEXT PRIMARY KEY, name TEXT, platform TEXT);
-CREATE TABLE IF NOT EXISTS body(
-    module TEXT NOT NULL, addr TEXT NOT NULL, hash TEXT NOT NULL, name TEXT, source TEXT,
-    PRIMARY KEY (module, addr));
-CREATE INDEX IF NOT EXISTS body_hash ON body(hash);
-CREATE TABLE IF NOT EXISTS body_name(hash TEXT PRIMARY KEY, name TEXT, source TEXT, ts REAL);
-CREATE TABLE IF NOT EXISTS carried(what TEXT PRIMARY KEY, mark TEXT);
-)";
+// The kernel's functions for a knowledge base. Without the kernel there is none: ToolError.
+struct Calls {
+    decltype(&CmOpenBase) open;
+    decltype(&CmReadValue) read;
+    decltype(&CmEnumerateValues) values;
+    decltype(&CmWriteValues) write;
+    decltype(&CmReplaceKind) replace;
+    decltype(&CmQueryStamp) stamp;
+    decltype(&CmSetStamp) set_stamp;
+    decltype(&CmQueryDigest) digest;
+    decltype(&CmEnumerateKinds) kinds;
+    decltype(&CmQueryMark) mark;
+    decltype(&CmSetMark) set_mark;
+    decltype(&CmRegisterModule) add_module;
+    decltype(&CmSetBodies) set_bodies;
+    decltype(&CmEnumerateBodies) bodies;
+    decltype(&CmNameBodies) name_bodies;
+    decltype(&CmQueryBodyName) body_name;
+    decltype(&CmEnumerateBodyNames) body_names;
+    decltype(&CmQueryBodyCounts) body_counts;
+    decltype(&ObCloseHandle) close;
+};
 
-double seconds_now() {
-    return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
+const Calls& calls() {
+    static const Calls found = [] {
+        const DynLib* core = base::kernel::core();
+        if (core == nullptr) throw ToolError("Core", 0, "", "the kernel is not beside this program, so there is no knowledge base");
+        Calls c{};
+        c.open = core->function<decltype(&CmOpenBase)>("CmOpenBase");
+        c.read = core->function<decltype(&CmReadValue)>("CmReadValue");
+        c.values = core->function<decltype(&CmEnumerateValues)>("CmEnumerateValues");
+        c.write = core->function<decltype(&CmWriteValues)>("CmWriteValues");
+        c.replace = core->function<decltype(&CmReplaceKind)>("CmReplaceKind");
+        c.stamp = core->function<decltype(&CmQueryStamp)>("CmQueryStamp");
+        c.set_stamp = core->function<decltype(&CmSetStamp)>("CmSetStamp");
+        c.digest = core->function<decltype(&CmQueryDigest)>("CmQueryDigest");
+        c.kinds = core->function<decltype(&CmEnumerateKinds)>("CmEnumerateKinds");
+        c.mark = core->function<decltype(&CmQueryMark)>("CmQueryMark");
+        c.set_mark = core->function<decltype(&CmSetMark)>("CmSetMark");
+        c.add_module = core->function<decltype(&CmRegisterModule)>("CmRegisterModule");
+        c.set_bodies = core->function<decltype(&CmSetBodies)>("CmSetBodies");
+        c.bodies = core->function<decltype(&CmEnumerateBodies)>("CmEnumerateBodies");
+        c.name_bodies = core->function<decltype(&CmNameBodies)>("CmNameBodies");
+        c.body_name = core->function<decltype(&CmQueryBodyName)>("CmQueryBodyName");
+        c.body_names = core->function<decltype(&CmEnumerateBodyNames)>("CmEnumerateBodyNames");
+        c.body_counts = core->function<decltype(&CmQueryBodyCounts)>("CmQueryBodyCounts");
+        c.close = core->function<decltype(&ObCloseHandle)>("ObCloseHandle");
+        return c;
+    }();
+    return found;
 }
 
-sql::Value text_param(std::string_view s) { return std::string(s); }
+// A piece as the kernel told it, kept after the call.
+struct Told {
+    std::string platform, kind, key, digest, source, origin;
+    std::optional<Bytes> value;
+    double made = 0;
 
-std::string cell_text(const sql::Value& v) {
-    const std::string* s = std::get_if<std::string>(&v);
-    return s != nullptr ? *s : std::string();
+    Value decoded() const {
+        if (!value) throw FormatError("knowledge store", 0, "a piece has no value");
+        return Value::decode(*value);
+    }
+};
+
+void CB_CALL keep_told(void* context, const CbKnowledgeValue* v) {
+    Told& told = static_cast<std::vector<Told>*>(context)->emplace_back(Told{v->platform, v->kind, v->key, v->digest, v->source, v->origin, std::nullopt, v->made});
+    const auto* bytes = static_cast<const std::uint8_t*>(v->value);
+    if (bytes != nullptr) told.value.emplace(bytes, bytes + v->valueSize);
 }
 
-std::optional<std::string> cell_optional_text(const sql::Value& v) {
-    const std::string* s = std::get_if<std::string>(&v);
-    if (s == nullptr) return std::nullopt;
-    return *s;
+void CB_CALL keep_text(void* context, const char* text) { static_cast<std::optional<std::string>*>(context)->emplace(text); }
+
+void CB_CALL keep_body(void* context, const CbBodyInfo* b) {
+    const auto text = [](const char* t) { return t == nullptr ? std::nullopt : std::optional<std::string>(t); };
+    static_cast<std::vector<BodyRow>*>(context)->push_back({b->address, b->digest, text(b->name), text(b->source)});
 }
 
-std::int64_t cell_int(const sql::Value& v) {
-    const std::int64_t* i = std::get_if<std::int64_t>(&v);
-    return i != nullptr ? *i : 0;
+CbBodyInfo info_of(const BodyRow& b) {
+    return {sizeof(CbBodyInfo), b.addr.c_str(), b.digest.c_str(), b.name ? b.name->c_str() : nullptr, b.source ? b.source->c_str() : nullptr};
 }
 
-sql::Value optional_param(const std::optional<std::string>& s) {
-    return s ? sql::Value(*s) : sql::Value(std::monostate{});
-}
+// Pieces to write, holding the text and the bytes the kernel is given.
+class Writing {
+public:
+    void add(std::string_view platform, std::string_view kind, std::string_view key, const Value& value, std::string_view source, Origin origin) {
+        rows_.push_back({std::string(platform), std::string(kind), std::string(key), value.digest(), std::string(source), std::string(origin_name(origin)), value.encode()});
+    }
+    void remove(std::string_view platform, std::string_view kind, std::string_view key) {
+        rows_.push_back({std::string(platform), std::string(kind), std::string(key), {}, {}, {}, std::nullopt});
+    }
+    std::vector<CbKnowledgeValue> values() const {
+        std::vector<CbKnowledgeValue> out;
+        out.reserve(rows_.size());
+        for (const Told& r : rows_) {
+            CbKnowledgeValue& v = out.emplace_back();
+            v = {};
+            v.size = sizeof v;
+            v.flags = r.value ? 0 : CB_KNOWLEDGE_REMOVE;
+            v.platform = r.platform.c_str();
+            v.kind = r.kind.c_str();
+            v.key = r.key.c_str();
+            v.value = r.value ? r.value->data() : nullptr;
+            v.valueSize = r.value ? r.value->size() : 0;
+            v.digest = r.digest.c_str();
+            v.source = r.source.c_str();
+            v.origin = r.origin.c_str();
+        }
+        return out;
+    }
 
-Value decode_cell(const sql::Value& blob) {
-    const Bytes* b = std::get_if<Bytes>(&blob);
-    if (b == nullptr) throw FormatError("knowledge store", 0, "a piece has no value");
-    return Value::decode(*b);
-}
-
-std::string sha1_text(std::string_view text) {
-    const Bytes bytes(text.begin(), text.end());
-    return crypto::to_hex(crypto::sha1(bytes));
-}
+private:
+    std::vector<Told> rows_;
+};
 
 }  // namespace
 
@@ -101,46 +156,43 @@ std::optional<Origin> parse_origin(std::string_view name) {
     return std::nullopt;
 }
 
+// The base's object in the kernel.
 struct Store::Db {
-    sql::Database database;
-    // {(platform, kind): {key: hash}}, read once and kept while nobody else writes the file (digest asks for the hash of a
-    // piece for every read of every step).
-    std::map<std::pair<std::string, std::string>, std::map<std::string, std::string>> hashes;
-    std::int64_t data_version = -1;
+    std::filesystem::path file;
+    CbHandle handle = CB_INVALID_HANDLE;
 
-    explicit Db(sql::Database d) : database(std::move(d)) {}
+    explicit Db(const std::filesystem::path& f) : file(f) {
+        const std::string name = fs::to_text(f);
+        const CbKnowledgeRequest request{sizeof request, CB_OBJECT_UNIQUE_NAME, "base", name.c_str()};
+        done(calls().open(&request, &handle));
+    }
+    ~Db() { calls().close(handle); }
+    Db(const Db&) = delete;
+    Db& operator=(const Db&) = delete;
 
-    // The hashes of a kind, read again when another connection wrote the file since.
-    std::map<std::string, std::string>& hashes_of(std::string_view platform, std::string_view kind) {
-        const auto version = database.query("PRAGMA data_version");
-        const std::int64_t now = version.empty() ? 0 : cell_int(version[0][0]);
-        if (now != data_version) {
-            hashes.clear();
-            data_version = now;
-        }
-        const auto id = std::make_pair(std::string(platform), std::string(kind));
-        const auto found = hashes.find(id);
-        if (found != hashes.end()) return found->second;
-        std::map<std::string, std::string>& h = hashes[id];
-        for (const sql::Row& row : database.query("SELECT key, hash FROM knowledge WHERE platform=? AND kind=?",
-                                                  {text_param(platform), text_param(kind)}))
-            h[cell_text(row[0])] = cell_text(row[1]);
-        return h;
+    void done(CbStatus status) const {
+        if (CB_FAILED(status)) throw IoError(file, 0, std::format("the knowledge base cannot be used (status {:#010x})", static_cast<std::uint32_t>(status)));
+    }
+    // False: there is no such thing.
+    bool found(CbStatus status) const {
+        if (status == CB_STATUS_NOT_FOUND) return false;
+        done(status);
+        return true;
+    }
+    std::vector<Told> values(const char* platform, const char* kind, const char* origin) const {
+        std::vector<Told> out;
+        done(calls().values(handle, platform, kind, origin, keep_told, &out));
+        return out;
+    }
+    std::vector<BodyRow> body_names(const char* module) const {
+        std::vector<BodyRow> out;
+        done(calls().body_names(handle, module, keep_body, &out));
+        return out;
     }
 };
 
 Store::Store(const std::filesystem::path& file, DataFolders folders)
-    : file_(file), sources_(std::move(folders)), db_(std::make_unique<Db>(sql::Database::open(file, std::chrono::seconds(60)))) {
-    db_->database.exec("PRAGMA journal_mode=WAL");
-    db_->database.exec("PRAGMA synchronous=NORMAL");
-    // one statement per exec: SQLite's prepare runs the first only
-    const std::string_view schema = kSchema;
-    for (std::size_t from = 0; from < schema.size();) {
-        const std::size_t end = schema.find(';', from);
-        if (end == std::string_view::npos) break;
-        db_->database.exec(schema.substr(from, end + 1 - from));
-        from = end + 1;
-    }
+    : file_(file), sources_(std::move(folders)), db_(std::make_unique<Db>(file)) {
     carry_kept();
 }
 
@@ -220,9 +272,13 @@ bool Store::keeps_text() const {
 void Store::keep_line(std::string_view file_name, const std::string& line) {
     const std::filesystem::path& kept = sources_.folders().kept;
     if (kept.empty() || !keeps_text()) return;   // (a store of its own -- a test's -- keeps nothing in config/)
+    std::lock_guard lock(mutex_);
     fs::append_file(kept / std::string(file_name), as_bytes(line + '\n'));   // (throws IoError when it cannot be written: a decision is never lost silently)
-    db_->database.exec("INSERT OR REPLACE INTO loaded(platform, kind, stamp, source, made) VALUES('kept','files',?,?,?)",
-                       {kept_stamp(kept), fs::to_text(kept), seconds_now()});   // (what this base wrote it holds already)
+    set_kept_stamp(kept_stamp(kept));   // (what this base wrote it holds already)
+}
+
+void Store::set_kept_stamp(const std::string& stamp) {
+    db_->done(calls().set_stamp(db_->handle, "kept", "files", stamp.c_str(), fs::to_text(sources_.folders().kept).c_str()));
 }
 
 void Store::carry_kept() {
@@ -231,39 +287,33 @@ void Store::carry_kept() {
     std::lock_guard lock(mutex_);
     const std::string stamp = kept_stamp(kept);
     if (stamp.empty()) {   // no files yet: what this base learned and was given is written out, once
-        const auto rows = db_->database.query("SELECT platform, kind, key, value, source, origin FROM knowledge WHERE origin='given' ORDER BY rowid");
-        const auto names = db_->database.query("SELECT hash, name, source FROM body_name ORDER BY rowid");
+        const auto rows = db_->values(nullptr, nullptr, "given");
+        const auto names = db_->body_names(nullptr);
         if (rows.empty() && names.empty()) return;
         fs::make_dirs(kept);
         std::string given, named;
-        for (const sql::Row& r : rows) {
-            nlohmann::ordered_json j = row_line(cell_text(r[0]), cell_text(r[1]), cell_text(r[2]));
-            j["value"] = nlohmann::ordered_json::parse(decode_cell(r[3]).to_json_text());
-            j["source"] = cell_text(r[4]);
+        for (const Told& r : rows) {
+            nlohmann::ordered_json j = row_line(r.platform, r.kind, r.key);
+            j["value"] = nlohmann::ordered_json::parse(r.decoded().to_json_text());
+            j["source"] = r.source;
             given += j.dump() + "\n";
         }
-        for (const sql::Row& r : names) {
+        for (const BodyRow& r : names) {
             nlohmann::ordered_json j;
-            j["hash"] = cell_text(r[0]);
-            j["name"] = cell_text(r[1]);
-            j["source"] = cell_text(r[2]);
+            j["hash"] = r.digest;
+            j["name"] = r.name.value_or("");
+            j["source"] = r.source.value_or("");
             named += j.dump() + "\n";
         }
         if (!given.empty()) fs::write_text(kept / "given.jsonl", given);
         if (!named.empty()) fs::write_text(kept / "names.jsonl", named);
-        db_->database.exec("INSERT OR REPLACE INTO loaded(platform, kind, stamp, source, made) VALUES('kept','files',?,?,?)",
-                           {kept_stamp(kept), fs::to_text(kept), seconds_now()});
+        set_kept_stamp(kept_stamp(kept));
         return;
     }
-    const auto seen = db_->database.query("SELECT stamp FROM loaded WHERE platform='kept' AND kind='files'");
-    if (!seen.empty() && cell_text(seen[0][0]) == stamp) return;   // taken in already
-    const double made = seconds_now();
-    sql::Database::Transaction tx(db_->database);
-    for (const char* name : {"given.jsonl"}) {
-        const std::filesystem::path f = kept / name;
-        std::error_code ec;
-        if (!std::filesystem::is_regular_file(f, ec)) continue;
-        const std::string origin = "given";
+    if (stamp_of("kept", "files") == std::optional<std::string>(stamp)) return;   // taken in already
+    // Each write is all or none and the stamp is last: a base stopped between them takes everything in again when it is next opened.
+    if (const std::filesystem::path f = kept / "given.jsonl"; std::filesystem::is_regular_file(f)) {
+        Writing writing;
         std::size_t line_no = 0;
         const std::string all = fs::read_text(f);
         for (std::string_view line : text::lines(all)) {
@@ -272,31 +322,27 @@ void Store::carry_kept() {
             const nlohmann::json j = json::parse(line);
             const std::string platform = j.at("platform").get<std::string>(), kind = j.at("kind").get<std::string>(),
                               key = j.at("key").get<std::string>();
-            if (j.contains("forget")) {
-                db_->database.exec("DELETE FROM knowledge WHERE platform=? AND kind=? AND key=?", {platform, kind, key});
-                continue;
-            }
-            const Value value = Value::from_json_text(j.at("value").dump(), fs::to_text(f) + ":" + std::to_string(line_no));
-            db_->database.exec(
-                "INSERT OR REPLACE INTO knowledge(platform, kind, key, seq, hash, tag, value, source, origin, made) "
-                "VALUES(?,?,?,NULL,?,?,?,?,?,?)",
-                {platform, kind, key, value.digest(), std::string(kTagValue), value.encode(),
-                 j.value("source", std::string()), origin, made});
+            if (j.contains("forget")) writing.remove(platform, kind, key);
+            else
+                writing.add(platform, kind, key, Value::from_json_text(j.at("value").dump(), fs::to_text(f) + ":" + std::to_string(line_no)),
+                            j.value("source", std::string()), Origin::Given);
         }
+        const auto values = writing.values();
+        db_->done(calls().write(db_->handle, values.data(), values.size()));
     }
     if (const std::filesystem::path f = kept / "names.jsonl"; std::filesystem::is_regular_file(f)) {
+        std::vector<BodyRow> names;
         const std::string all = fs::read_text(f);
         for (std::string_view line : text::lines(all)) {
             if (text::trim(line).empty()) continue;
             const nlohmann::json j = json::parse(line);
-            db_->database.exec("INSERT OR REPLACE INTO body_name(hash, name, source, ts) VALUES(?,?,?,?)",
-                               {j.at("hash").get<std::string>(), j.at("name").get<std::string>(), j.value("source", std::string()), made});
+            names.push_back({"", j.at("hash").get<std::string>(), j.at("name").get<std::string>(), j.value("source", std::string())});
         }
+        std::vector<CbBodyInfo> infos;
+        for (const BodyRow& b : names) infos.push_back(info_of(b));
+        db_->done(calls().name_bodies(db_->handle, infos.data(), infos.size()));
     }
-    db_->database.exec("INSERT OR REPLACE INTO loaded(platform, kind, stamp, source, made) VALUES('kept','files',?,?,?)",
-                       {stamp, fs::to_text(kept), made});
-    tx.commit();
-    db_->hashes.clear();
+    set_kept_stamp(stamp);
 }
 
 std::filesystem::path Store::beside(const std::filesystem::path& function_store_file) {
@@ -305,20 +351,25 @@ std::filesystem::path Store::beside(const std::filesystem::path& function_store_
 
 // ---- pieces ---------------------------------------------------------------------------------------------------------
 
+namespace {
+
+// One piece, or nothing.
+std::optional<Told> read_one(CbHandle base, const std::function<bool(CbStatus)>& found, std::string_view platform, std::string_view kind,
+                             std::string_view key) {
+    std::vector<Told> told;
+    if (!found(calls().read(base, std::string(platform).c_str(), std::string(kind).c_str(), std::string(key).c_str(), keep_told, &told))) return std::nullopt;
+    return std::move(told.front());
+}
+
+}  // namespace
+
 std::optional<Value> Store::get(std::string_view platform, std::string_view kind, std::string_view key) {
-    std::lock_guard lock(mutex_);
-    const auto rows = db_->database.query("SELECT value FROM knowledge WHERE platform=? AND kind=? AND key=?",
-                                          {text_param(platform), text_param(kind), text_param(key)});
-    if (rows.empty()) return std::nullopt;
-    return decode_cell(rows[0][0]);
+    const auto told = read_one(db_->handle, [&](CbStatus s) { return db_->found(s); }, platform, kind, key);
+    return told ? std::optional(told->decoded()) : std::nullopt;
 }
 
 bool Store::has(std::string_view platform, std::string_view kind, std::string_view key) {
-    std::lock_guard lock(mutex_);
-    return !db_->database
-                .query("SELECT 1 FROM knowledge WHERE platform=? AND kind=? AND key=?",
-                       {text_param(platform), text_param(kind), text_param(key)})
-                .empty();
+    return read_one(db_->handle, [&](CbStatus s) { return db_->found(s); }, platform, kind, key).has_value();
 }
 
 void Store::put(std::string_view platform, std::string_view kind, std::string_view key, const Value& value,
@@ -330,24 +381,10 @@ void Store::put(std::string_view platform, std::string_view kind, std::string_vi
 
 void Store::put_many(std::string_view platform, std::string_view kind, const Rows& values, std::string_view source,
                      Origin origin) {
-    std::lock_guard lock(mutex_);
-    const double made = seconds_now();
-    {
-        sql::Database::Transaction tx(db_->database);
-        for (const auto& [key, value] : values) {
-            db_->database.exec(
-                "INSERT OR REPLACE INTO knowledge(platform, kind, key, seq, hash, tag, value, source, origin, made) "
-                "VALUES(?,?,?,NULL,?,?,?,?,?,?)",
-                {text_param(platform), text_param(kind), key, value.digest(), std::string(kTagValue), value.encode(),
-                 text_param(source), std::string(origin_name(origin)), made});
-        }
-        tx.commit();
-    }
-    // the hashes this process holds stay right without reading the kind again
-    const auto held = db_->hashes.find({std::string(platform), std::string(kind)});
-    if (held != db_->hashes.end()) {
-        for (const auto& [key, value] : values) held->second[key] = value.digest();
-    }
+    Writing writing;
+    for (const auto& [key, value] : values) writing.add(platform, kind, key, value, source, origin);
+    const auto written = writing.values();
+    db_->done(calls().write(db_->handle, written.data(), written.size()));
     // given knowledge is kept as text too (config/knowledge/kept): the base can be made again from it
     if (origin == Origin::Given) {
         std::string lines;
@@ -362,45 +399,40 @@ void Store::put_many(std::string_view platform, std::string_view kind, const Row
 }
 
 void Store::forget(std::string_view platform, std::string_view kind, std::string_view key) {
-    std::lock_guard lock(mutex_);
-    {
-        sql::Database::Transaction tx(db_->database);
-        db_->database.exec("DELETE FROM knowledge WHERE platform=? AND kind=? AND key=?",
-                           {text_param(platform), text_param(kind), text_param(key)});
-        tx.commit();
-    }
-    const auto held = db_->hashes.find({std::string(platform), std::string(kind)});
-    if (held != db_->hashes.end()) held->second.erase(std::string(key));
+    Writing writing;
+    writing.remove(platform, kind, key);
+    const auto removed = writing.values();
+    db_->done(calls().write(db_->handle, removed.data(), removed.size()));
     nlohmann::ordered_json j = row_line(platform, kind, key);
     j["forget"] = true;
     keep_line("given.jsonl", j.dump());
 }
 
 std::optional<show::Provenance> Store::provenance(std::string_view platform, std::string_view kind, std::string_view key) {
-    std::lock_guard lock(mutex_);
-    const auto rows = db_->database.query("SELECT source, origin, made, hash FROM knowledge WHERE platform=? AND kind=? AND key=?",
-                                          {text_param(platform), text_param(kind), text_param(key)});
-    if (rows.empty()) return std::nullopt;
-    show::Provenance p;
-    p.source = cell_text(rows[0][0]);
-    p.origin = cell_text(rows[0][1]);
-    if (const double* made = std::get_if<double>(&rows[0][2])) p.made_at = *made;
-    p.hash = cell_text(rows[0][3]);
-    return p;
-}
-
-Rows Store::table_locked(std::string_view platform, std::string_view kind) {
-    Rows out;
-    for (const sql::Row& row : db_->database.query(
-             "SELECT key, value FROM knowledge WHERE platform=? AND kind=? ORDER BY seq IS NULL, seq, rowid",
-             {text_param(platform), text_param(kind)}))
-        out.insert_or_assign(cell_text(row[0]), decode_cell(row[1]));
-    return out;
+    auto told = read_one(db_->handle, [&](CbStatus s) { return db_->found(s); }, platform, kind, key);
+    if (!told) return std::nullopt;
+    return show::Provenance{.source = std::move(told->source), .origin = std::move(told->origin), .made_at = told->made, .hash = std::move(told->digest)};
 }
 
 Rows Store::table(std::string_view platform, std::string_view kind) {
-    std::lock_guard lock(mutex_);
-    return table_locked(platform, kind);
+    // Each value is made as it is told: a whole kind is read often, and keeping the pieces first would copy every one.
+    struct Reading {
+        Rows rows;
+        std::exception_ptr failed;   // (nothing may be thrown through the kernel)
+    } reading;
+    const auto keep = [](void* context, const CbKnowledgeValue* v) {
+        Reading& r = *static_cast<Reading*>(context);
+        if (r.failed) return;
+        try {
+            if (v->value == nullptr) throw FormatError("knowledge store", 0, "a piece has no value");
+            r.rows.insert_or_assign(v->key, Value::decode({static_cast<const std::uint8_t*>(v->value), v->valueSize}));
+        } catch (...) {
+            r.failed = std::current_exception();
+        }
+    };
+    db_->done(calls().values(db_->handle, std::string(platform).c_str(), std::string(kind).c_str(), nullptr, keep, &reading));
+    if (reading.failed) std::rethrow_exception(reading.failed);
+    return std::move(reading.rows);
 }
 
 Rows Store::authored_table(const KindId& kind) {
@@ -415,75 +447,40 @@ std::optional<Value> Store::authored_value(const KindId& kind, std::string_view 
 }
 
 std::optional<std::string> Store::stamp_of(std::string_view platform, std::string_view kind) {
-    std::lock_guard lock(mutex_);
-    const auto rows = db_->database.query("SELECT stamp FROM loaded WHERE platform=? AND kind=?",
-                                          {text_param(platform), text_param(kind)});
-    if (rows.empty()) return std::nullopt;
-    return cell_optional_text(rows[0][0]);
+    std::optional<std::string> stamp;
+    db_->found(calls().stamp(db_->handle, std::string(platform).c_str(), std::string(kind).c_str(), keep_text, &stamp));
+    return stamp;
 }
 
 Rows Store::ensure(const KindId& kind, std::string_view stamp, const std::function<Rows()>& make, std::string_view source,
                    Origin origin) {
-    std::lock_guard lock(mutex_);
-    if (stamp_of(kind.platform, kind.kind) == std::optional<std::string>(std::string(stamp))) {
-        return table_locked(kind.platform, kind.kind);
-    }
+    std::lock_guard lock(mutex_);   // (one thread makes a kind; the others find it made)
+    if (stamp_of(kind.platform, kind.kind) == std::optional<std::string>(std::string(stamp))) return table(kind.platform, kind.kind);
     const Rows made = make();
-    const double now = seconds_now();
-    {
-        sql::Database::Transaction tx(db_->database);
-        db_->database.exec("DELETE FROM knowledge WHERE platform=? AND kind=? AND origin IN (?, ?)",
-                           {text_param(kind.platform), text_param(kind.kind), std::string(origin_name(Origin::Authored)),
-                            std::string(origin_name(Origin::Derived))});
-        std::int64_t seq = 0;
-        for (const auto& [key, value] : made) {
-            db_->database.exec(
-                "INSERT OR REPLACE INTO knowledge(platform, kind, key, seq, hash, tag, value, source, origin, made) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?)",
-                {text_param(kind.platform), text_param(kind.kind), key, seq++, value.digest(), std::string(kTagValue), value.encode(),
-                 text_param(source), std::string(origin_name(origin)), now});
-        }
-        db_->database.exec("INSERT OR REPLACE INTO loaded(platform, kind, stamp, source, made) VALUES(?,?,?,?,?)",
-                           {text_param(kind.platform), text_param(kind.kind), text_param(stamp), text_param(source), now});
-        tx.commit();
-    }
-    db_->hashes.erase({kind.platform, kind.kind});
-    return table_locked(kind.platform, kind.kind);
+    Writing writing;
+    for (const auto& [key, value] : made) writing.add(kind.platform, kind.kind, key, value, source, origin);
+    const auto values = writing.values();
+    db_->done(calls().replace(db_->handle, kind.platform.c_str(), kind.kind.c_str(), std::string(stamp).c_str(), std::string(source).c_str(), values.data(),
+                              values.size()));
+    return table(kind.platform, kind.kind);
 }
 
 // A kind is compared by its stamp at every ensure(), so there is nothing remembered that could go stale.
 void Store::forget_ensured(const KindId&) {}
 
 std::optional<std::string> Store::carried(std::string_view what) {
-    std::lock_guard lock(mutex_);
-    const auto rows = db_->database.query("SELECT mark FROM carried WHERE what=?", {text_param(what)});
-    if (rows.empty()) return std::nullopt;
-    return cell_optional_text(rows[0][0]);
+    std::optional<std::string> mark;
+    db_->found(calls().mark(db_->handle, std::string(what).c_str(), keep_text, &mark));
+    return mark;
 }
 
 void Store::set_carried(std::string_view what, std::string_view mark) {
-    std::lock_guard lock(mutex_);
-    db_->database.exec("INSERT OR REPLACE INTO carried(what, mark) VALUES(?,?)", {text_param(what), text_param(mark)});
+    db_->done(calls().set_mark(db_->handle, std::string(what).c_str(), std::string(mark).c_str()));
 }
 
 // ---- digests ----------------------------------------------------------------------------------------------------------
 
-std::string Store::whole_kind_digest_locked(std::string_view platform, std::string_view kind) {
-    const std::map<std::string, std::string>& h = db_->hashes_of(platform, kind);
-    if (h.empty()) return std::string(kAbsent);
-    // keys in byte order (a std::map is): one SHA-1 over every "key NUL hash NL"
-    std::string text;
-    for (const auto& [key, hash] : h) {
-        text += key;
-        text += '\0';
-        text += hash;
-        text += '\n';
-    }
-    return sha1_text(text);
-}
-
 std::string Store::digest(const Read& read) {
-    std::lock_guard lock(mutex_);
     if (read.platform == kBodiesPlatform) {
         if (read.kind == "name") {
             const std::optional<BodyName> n = name(read.key);
@@ -499,43 +496,34 @@ std::string Store::digest(const Read& read) {
         }
         return std::string(kAbsent);
     }
-    if (read.whole_kind()) return whole_kind_digest_locked(read.platform, read.kind);
-    const std::map<std::string, std::string>& h = db_->hashes_of(read.platform, read.kind);
-    const auto it = h.find(read.key);
-    return it == h.end() ? std::string(kAbsent) : it->second;
+    std::optional<std::string> found;
+    db_->found(calls().digest(db_->handle, read.platform.c_str(), read.kind.c_str(), read.whole_kind() ? nullptr : read.key.c_str(), keep_text, &found));
+    return found.value_or(std::string(kAbsent));
 }
 
 // ---- bodies ---------------------------------------------------------------------------------------------------------
 
 void Store::add_module(std::string_view sha, std::string_view name, std::string_view platform) {
-    std::lock_guard lock(mutex_);
-    db_->database.exec("INSERT OR REPLACE INTO module(sha, name, platform) VALUES(?,?,?)",
-                       {text_param(sha), text_param(name), text_param(platform)});
+    db_->done(calls().add_module(db_->handle, std::string(sha).c_str(), std::string(name).c_str(), std::string(platform).c_str()));
 }
 
 void Store::set_bodies(std::string_view module, std::span<const BodyRow> bodies) {
-    std::lock_guard lock(mutex_);
-    sql::Database::Transaction tx(db_->database);
-    db_->database.exec("DELETE FROM body WHERE module=?", {text_param(module)});
-    for (const BodyRow& b : bodies) {
-        db_->database.exec("INSERT INTO body(module, addr, hash, name, source) VALUES(?,?,?,?,?)",
-                           {text_param(module), b.addr, b.digest, optional_param(b.name), optional_param(b.source)});
-    }
-    tx.commit();
+    std::vector<CbBodyInfo> infos;
+    infos.reserve(bodies.size());
+    for (const BodyRow& b : bodies) infos.push_back(info_of(b));
+    db_->done(calls().set_bodies(db_->handle, std::string(module).c_str(), infos.data(), infos.size()));
 }
 
 std::vector<BodyRow> Store::bodies(std::string_view module) {
-    std::lock_guard lock(mutex_);
     std::vector<BodyRow> out;
-    for (const sql::Row& row : db_->database.query("SELECT addr, hash, name, source FROM body WHERE module=?", {text_param(module)}))
-        out.push_back({cell_text(row[0]), cell_text(row[1]), cell_optional_text(row[2]), cell_optional_text(row[3])});
+    db_->done(calls().bodies(db_->handle, std::string(module).c_str(), keep_body, &out));
     return out;
 }
 
 void Store::name_body(std::string_view digest_text, std::string_view name_text, std::string_view source) {
-    std::lock_guard lock(mutex_);
-    db_->database.exec("INSERT OR REPLACE INTO body_name(hash, name, source, ts) VALUES(?,?,?,?)",
-                       {text_param(digest_text), text_param(name_text), text_param(source), seconds_now()});
+    const BodyRow named{"", std::string(digest_text), std::string(name_text), std::string(source)};
+    const CbBodyInfo info = info_of(named);
+    db_->done(calls().name_bodies(db_->handle, &info, 1));
     nlohmann::ordered_json j;
     j["hash"] = std::string(digest_text);
     j["name"] = std::string(name_text);
@@ -544,51 +532,22 @@ void Store::name_body(std::string_view digest_text, std::string_view name_text, 
 }
 
 std::optional<BodyName> Store::name(std::string_view digest_text) {
-    std::lock_guard lock(mutex_);
-    const auto given = db_->database.query("SELECT name, source FROM body_name WHERE hash=?", {text_param(digest_text)});
-    if (!given.empty()) return BodyName{cell_text(given[0][0]), cell_text(given[0][1])};
-    // no name was given: the one every module that names this body agrees on
-    std::vector<std::pair<std::string, std::string>> names;   // (name, the first module that gave it)
-    for (const sql::Row& row : db_->database.query(
-             "SELECT DISTINCT b.name, m.name FROM body b LEFT JOIN module m ON m.sha=b.module WHERE b.hash=? AND b.name IS NOT NULL",
-             {text_param(digest_text)})) {
-        const std::string n = cell_text(row[0]);
-        if (std::any_of(names.begin(), names.end(), [&](const auto& e) { return e.first == n; })) continue;
-        const std::string module = cell_text(row[1]);
-        names.emplace_back(n, module.empty() ? "another module" : module);
-    }
-    if (names.size() != 1) return std::nullopt;
-    return BodyName{names[0].first, "the same body in " + names[0].second};
+    std::vector<BodyRow> found;
+    if (!db_->found(calls().body_name(db_->handle, std::string(digest_text).c_str(), keep_body, &found))) return std::nullopt;
+    return BodyName{found.front().name.value_or(""), found.front().source.value_or("")};
 }
 
 std::vector<std::pair<std::string, BodyName>> Store::names_from_bodies(std::string_view module) {
-    std::lock_guard lock(mutex_);
-    std::map<std::string, BodyName> out;   // by address: the result is iterated into a digest, so its order is the address's
-    for (const sql::Row& row : db_->database.query(
-             "SELECT b.addr, n.name, n.source FROM body b JOIN body_name n ON n.hash=b.hash WHERE b.module=?", {text_param(module)}))
-        out[cell_text(row[0])] = BodyName{cell_text(row[1]), cell_text(row[2])};
-    // a body this module has not named: the name the other modules give it, when they agree
-    std::map<std::string, std::vector<std::pair<std::string, std::string>>> others;
-    for (const sql::Row& row : db_->database.query(
-             "SELECT b.addr, o.name, m.name FROM body b JOIN body o ON o.hash=b.hash AND o.module<>b.module AND o.name IS NOT NULL "
-             "LEFT JOIN module m ON m.sha=o.module WHERE b.module=? AND b.name IS NULL",
-             {text_param(module)})) {
-        auto& v = others[cell_text(row[0])];
-        const std::string n = cell_text(row[1]);
-        if (std::any_of(v.begin(), v.end(), [&](const auto& e) { return e.first == n; })) continue;
-        const std::string from = cell_text(row[2]);
-        v.emplace_back(n, from.empty() ? "another module" : from);
-    }
-    for (const auto& [addr, v] : others) {
-        if (out.count(addr) == 0 && v.size() == 1) out[addr] = BodyName{v[0].first, "the same body in " + v[0].second};
-    }
-    return {out.begin(), out.end()};
+    std::vector<std::pair<std::string, BodyName>> out;
+    for (BodyRow& b : db_->body_names(std::string(module).c_str())) out.emplace_back(std::move(b.addr), BodyName{b.name.value_or(""), b.source.value_or("")});
+    return out;
 }
 
 std::size_t Store::modules_with_body(std::string_view digest_text) {
-    std::lock_guard lock(mutex_);
-    const auto rows = db_->database.query("SELECT COUNT(DISTINCT module) FROM body WHERE hash=?", {text_param(digest_text)});
-    return rows.empty() ? 0 : static_cast<std::size_t>(cell_int(rows[0][0]));
+    CbBodyCounts counts{};
+    counts.size = sizeof counts;
+    db_->done(calls().body_counts(db_->handle, std::string(digest_text).c_str(), &counts));
+    return static_cast<std::size_t>(counts.modules);
 }
 
 // ---- show::Base --------------------------------------------------------------------------------------------------------
@@ -598,52 +557,25 @@ void Store::load_authored() {
 }
 
 std::vector<show::KindRow> Store::kinds(std::optional<std::string_view> platform_name) {
-    std::lock_guard lock(mutex_);
-    std::string sql_text = "SELECT platform, kind, origin, COUNT(*), SUM(LENGTH(value)) FROM knowledge ";
-    std::vector<sql::Value> params;
-    if (platform_name && !platform_name->empty()) {
-        sql_text += "WHERE platform=? ";
-        params.push_back(text_param(*platform_name));
-    }
-    sql_text += "GROUP BY platform, kind, origin ORDER BY platform, kind";
-    std::map<std::pair<std::string, std::string>, std::string> loaded_from;
-    for (const sql::Row& row : db_->database.query("SELECT platform, kind, source FROM loaded"))
-        loaded_from[{cell_text(row[0]), cell_text(row[1])}] = cell_text(row[2]);
     std::vector<show::KindRow> out;
-    for (const sql::Row& row : db_->database.query(sql_text, params)) {
-        const std::string platform_text = cell_text(row[0]);
-        const std::string kind_text = cell_text(row[1]);
-        if (out.empty() || out.back().platform != platform_text || out.back().kind != kind_text) {
-            show::KindRow k;
-            k.platform = platform_text;
-            k.kind = kind_text;
-            const auto from = loaded_from.find({platform_text, kind_text});
-            if (from != loaded_from.end()) k.source = from->second;
-            out.push_back(std::move(k));
-        }
-        show::KindRow& k = out.back();
-        k.keys += cell_int(row[3]);
-        k.bytes += cell_int(row[4]);
-        k.origins[cell_text(row[2])] += cell_int(row[3]);
-    }
+    const auto keep = [](void* context, const CbKnowledgeKindInfo* info) {
+        auto& rows = *static_cast<std::vector<show::KindRow>*>(context);
+        if (rows.empty() || rows.back().platform != info->platform || rows.back().kind != info->kind)
+            rows.push_back({.platform = info->platform, .kind = info->kind, .source = info->source});
+        show::KindRow& k = rows.back();
+        k.keys += info->keyCount;
+        k.bytes += info->bytes;
+        k.origins[info->origin] += info->keyCount;
+    };
+    db_->done(calls().kinds(db_->handle, platform_name ? std::string(*platform_name).c_str() : nullptr, keep, &out));
     return out;
 }
 
 show::SharedBodies Store::shared_bodies() {
-    std::lock_guard lock(mutex_);
-    show::SharedBodies out;
-    const auto all = db_->database.query("SELECT COUNT(*), COUNT(DISTINCT hash) FROM body");
-    if (!all.empty()) {
-        out.recorded = cell_int(all[0][0]);
-        out.distinct = cell_int(all[0][1]);
-    }
-    const auto several = db_->database.query(
-        "SELECT COUNT(*), COALESCE(SUM(n), 0) FROM (SELECT COUNT(*) n FROM body GROUP BY hash HAVING COUNT(DISTINCT module) > 1)");
-    if (!several.empty()) {
-        out.in_several_modules = cell_int(several[0][0]);
-        out.copies = cell_int(several[0][1]);
-    }
-    return out;
+    CbBodyCounts counts{};
+    counts.size = sizeof counts;
+    db_->done(calls().body_counts(db_->handle, nullptr, &counts));
+    return {.recorded = counts.recorded, .distinct = counts.distinct, .in_several_modules = counts.inSeveralModules, .copies = counts.copies};
 }
 
 std::vector<std::string> Store::first_keys(std::string_view platform_name, std::string_view kind, std::size_t limit,

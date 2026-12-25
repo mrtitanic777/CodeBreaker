@@ -5,9 +5,15 @@ set(CB_ROOT "${CB_REPO}/cmake")
 set(CB_AREA_ROOTS
   ${CB_REPO}/kernel/Runtime/include
   ${CB_REPO}/kernel/Core.Base/include
+  ${CB_REPO}/kernel/Core.Cache/include
+  ${CB_REPO}/kernel/Core.BuildTools/include
+  ${CB_REPO}/kernel/Core.Assembler/include
+  ${CB_REPO}/kernel/Core.KnowledgeBase/include
+  ${CB_REPO}/kernel/Core.Database/include
   ${CB_REPO}/kernel/Core.Knowledge/include
   ${CB_REPO}/kernel/Core.Store/include
   ${CB_REPO}/kernel/Core.Jobs/include
+  ${CB_REPO}/kernel/Core.Decompiler/include
   ${CB_REPO}/drivers/Formats/include
   ${CB_REPO}/drivers/Formats.Windows/include
   ${CB_REPO}/drivers/Formats.Archives/include
@@ -37,6 +43,7 @@ set(CB_AREA_ROOTS
   ${CB_REPO}/subsystems/Language.Java/include
   ${CB_REPO}/subsystems/Java/include
   ${CB_REPO}/subsystems/DotNet/include
+  ${CB_REPO}/subsystems/DotNet.Client/include
   ${CB_REPO}/subsystems/Xna/include
   ${CB_REPO}/subsystems/Xbox360/include
   ${CB_REPO}/subsystems/Invert/include
@@ -44,6 +51,7 @@ set(CB_AREA_ROOTS
   ${CB_REPO}/subsystems/Port/include
   ${CB_REPO}/subsystems/Recompile/include
   ${CB_REPO}/subsystems/Verify/include
+  ${CB_REPO}/subsystems/Verify.Translate/include
   ${CB_REPO}/subsystems/Source/include
   ${CB_REPO}/subsystems/Engine/include
   ${CB_REPO}/sdk/CodeBreaker.Files/include
@@ -53,9 +61,15 @@ set(CB_AREA_ROOTS
   ${CB_REPO}/shells/CodeBreaker.App/include
   ${CB_REPO}/kernel/Runtime/src
   ${CB_REPO}/kernel/Core.Base/src
+  ${CB_REPO}/kernel/Core.Cache/src
+  ${CB_REPO}/kernel/Core.BuildTools/src
+  ${CB_REPO}/kernel/Core.Assembler/src
+  ${CB_REPO}/kernel/Core.KnowledgeBase/src
+  ${CB_REPO}/kernel/Core.Database/src
   ${CB_REPO}/kernel/Core.Knowledge/src
   ${CB_REPO}/kernel/Core.Store/src
   ${CB_REPO}/kernel/Core.Jobs/src
+  ${CB_REPO}/kernel/Core.Decompiler/src
   ${CB_REPO}/drivers/Formats/src
   ${CB_REPO}/drivers/Formats.Windows/src
   ${CB_REPO}/drivers/Formats.Archives/src
@@ -92,6 +106,7 @@ set(CB_AREA_ROOTS
   ${CB_REPO}/subsystems/Port/src
   ${CB_REPO}/subsystems/Recompile/src
   ${CB_REPO}/subsystems/Verify/src
+  ${CB_REPO}/subsystems/Verify.Translate/src
   ${CB_REPO}/subsystems/Source/src
   ${CB_REPO}/subsystems/Engine/src
   ${CB_REPO}/sdk/CodeBreaker.Sdk/src
@@ -104,6 +119,21 @@ set(CB_ONE_AREA_Runtime "core")
 set(CB_SRC_base "${CB_REPO}/kernel/Core.Base/src")
 set(CB_TESTS_base "${CB_REPO}/kernel/Core.Base/tests")
 set(CB_ONE_AREA_Core.Base "base")
+set(CB_SRC_cache "${CB_REPO}/kernel/Core.Cache/src")
+set(CB_SRC_build_tools "${CB_REPO}/kernel/Core.BuildTools/src")
+set(CB_TESTS_build_tools "${CB_REPO}/kernel/Core.BuildTools/tests")
+set(CB_ONE_AREA_Core.BuildTools "build_tools")
+set(CB_SRC_assembler "${CB_REPO}/kernel/Core.Assembler/src")
+set(CB_TESTS_assembler "${CB_REPO}/kernel/Core.Assembler/tests")
+set(CB_ONE_AREA_Core.Assembler "assembler")
+set(CB_SRC_knowledge_base "${CB_REPO}/kernel/Core.KnowledgeBase/src")
+set(CB_TESTS_cache "${CB_REPO}/kernel/Core.Cache/tests")
+set(CB_TESTS_knowledge_base "${CB_REPO}/kernel/Core.KnowledgeBase/tests")
+set(CB_ONE_AREA_Core.Cache "cache")
+set(CB_ONE_AREA_Core.KnowledgeBase "knowledge_base")
+set(CB_SRC_database "${CB_REPO}/kernel/Core.Database/src")
+set(CB_TESTS_database "${CB_REPO}/kernel/Core.Database/tests")
+set(CB_ONE_AREA_Core.Database "database")
 set(CB_SRC_knowledge "${CB_REPO}/kernel/Core.Knowledge/src")
 set(CB_TESTS_knowledge "${CB_REPO}/kernel/Core.Knowledge/tests")
 set(CB_ONE_AREA_Core.Knowledge "knowledge")
@@ -146,7 +176,7 @@ set(CB_SRC_coverage "${CB_REPO}/subsystems/Verify.Coverage/src")
 set(CB_TESTS_coverage "${CB_REPO}/subsystems/Verify.Coverage/tests")
 set(CB_ONE_AREA_Verify.Coverage "coverage")
 set(CB_SRC_decompile "${CB_REPO}/subsystems/Decompiler/src" "${CB_REPO}/subsystems/Decompiler.Arm/src" "${CB_REPO}/subsystems/Decompiler.Mips/src" "${CB_REPO}/subsystems/Decompiler.PowerPC/src" "${CB_REPO}/subsystems/Decompiler.Retro/src")   # (and its driver folders)
-set(CB_TESTS_decompile "${CB_REPO}/subsystems/Decompiler/tests" "${CB_REPO}/subsystems/Decompiler.Arm/tests" "${CB_REPO}/subsystems/Decompiler.Mips/tests" "${CB_REPO}/subsystems/Decompiler.PowerPC/tests" "${CB_REPO}/subsystems/Decompiler.Retro/tests")
+set(CB_TESTS_decompile "${CB_REPO}/kernel/Core.Decompiler/tests" "${CB_REPO}/subsystems/Decompiler/tests" "${CB_REPO}/subsystems/Decompiler.Arm/tests" "${CB_REPO}/subsystems/Decompiler.Mips/tests" "${CB_REPO}/subsystems/Decompiler.PowerPC/tests" "${CB_REPO}/subsystems/Decompiler.Retro/tests")
 set(CB_ONE_AREA_Decompiler "decompile")
 set(CB_ONE_AREA_Decompiler.Arm "decompile")
 set(CB_ONE_AREA_Decompiler.Mips "decompile")
@@ -172,6 +202,9 @@ set(CB_ONE_AREA_Java "java")
 set(CB_SRC_dotnet "${CB_REPO}/subsystems/DotNet/src")
 set(CB_TESTS_dotnet "${CB_REPO}/subsystems/DotNet/tests")
 set(CB_ONE_AREA_DotNet "dotnet")
+set(CB_SRC_dotnet_client "${CB_REPO}/subsystems/DotNet.Client/src")
+set(CB_TESTS_dotnet_client "${CB_REPO}/subsystems/DotNet.Client/tests")
+set(CB_ONE_AREA_DotNet.Client "dotnet_client")
 set(CB_SRC_xna "${CB_REPO}/subsystems/Xna/src")
 set(CB_TESTS_xna "${CB_REPO}/subsystems/Xna/tests")
 set(CB_ONE_AREA_Xna "xna")
@@ -193,6 +226,9 @@ set(CB_ONE_AREA_Recompile "recompile")
 set(CB_SRC_verify "${CB_REPO}/subsystems/Verify/src")
 set(CB_TESTS_verify "${CB_REPO}/subsystems/Verify/tests")
 set(CB_ONE_AREA_Verify "verify")
+set(CB_SRC_conform "${CB_REPO}/subsystems/Verify.Translate/src")
+set(CB_TESTS_conform "${CB_REPO}/subsystems/Verify.Translate/tests")
+set(CB_ONE_AREA_Verify.Translate "conform")
 set(CB_SRC_source "${CB_REPO}/subsystems/Source/src")
 set(CB_TESTS_source "${CB_REPO}/subsystems/Source/tests")
 set(CB_ONE_AREA_Source "source")
@@ -212,12 +248,18 @@ set(CB_TESTS_ui "${CB_REPO}/shells/CodeBreaker.App/tests/ui")
 set(CB_AREA_analyze "${CB_REPO}/subsystems/Analysis/src")
 set(CB_AREA_app "${CB_REPO}/shells/CodeBreaker.App/src")
 set(CB_AREA_base "${CB_REPO}/kernel/Core.Base/src")
+set(CB_AREA_cache "${CB_REPO}/kernel/Core.Cache/src")
+set(CB_AREA_build_tools "${CB_REPO}/kernel/Core.BuildTools/src")
+set(CB_AREA_assembler "${CB_REPO}/kernel/Core.Assembler/src")
+set(CB_AREA_knowledge_base "${CB_REPO}/kernel/Core.KnowledgeBase/src")
+set(CB_AREA_database "${CB_REPO}/kernel/Core.Database/src")
 set(CB_AREA_build "${CB_REPO}/subsystems/Build/src")
 set(CB_AREA_compare "${CB_REPO}/subsystems/Compare/src")
 set(CB_AREA_core "${CB_REPO}/kernel/Runtime/src")
 set(CB_AREA_coverage "${CB_REPO}/subsystems/Verify.Coverage/src")
 set(CB_AREA_decompile "${CB_REPO}/subsystems/Decompiler/src")
 set(CB_AREA_dotnet "${CB_REPO}/subsystems/DotNet/src")
+set(CB_AREA_dotnet_client "${CB_REPO}/subsystems/DotNet.Client/src")
 set(CB_AREA_emulate "${CB_REPO}/subsystems/Emulator/src")
 set(CB_AREA_engine "${CB_REPO}/subsystems/Engine/src")
 set(CB_AREA_exact "${CB_REPO}/subsystems/Verify.Exact/src")
@@ -240,6 +282,7 @@ set(CB_AREA_l2 "${CB_REPO}/subsystems/Language.L2/src")
 set(CB_AREA_translate "${CB_REPO}/subsystems/Language/src")
 set(CB_AREA_ui "${CB_REPO}/shells/CodeBreaker.App/src")
 set(CB_AREA_verify "${CB_REPO}/subsystems/Verify/src")
+set(CB_AREA_conform "${CB_REPO}/subsystems/Verify.Translate/src")
 set(CB_AREA_xbox360 "${CB_REPO}/subsystems/Xbox360/src")
 set(CB_AREA_xna "${CB_REPO}/subsystems/Xna/src")
 # CodeBreaker in C++ (docs/development/cpp-guide.md, section 15): one tree, `src/`, one build. Each area is a static library
@@ -371,18 +414,9 @@ list(APPEND CB_UNITY_ALONE
   l2/backends/c/emit.cpp
   l2/backends/c/tree.cpp
   l2/backends/c/writer.cpp
-  toolchain/x86asm/quote.cpp
   symbols/runtime_library_test.cpp
   exact/draft/candidates_test.cpp
   exact/link_test.cpp
-  toolchain/x86asm/scan.cpp
-  toolchain/x86asm/preproc_tok.cpp
-  toolchain/x86asm/format_coff.cpp
-  toolchain/x86asm/format_obj.cpp
-  toolchain/x86asm/preproc.cpp
-  toolchain/x86asm/preproc_util.cpp
-  toolchain/x86asm/encode_test.cpp
-  toolchain/x86asm/preproc_test.cpp
   decompile/arm_test.cpp
   decompile/frame16_test.cpp
   decompile/m6502_test.cpp
@@ -485,7 +519,7 @@ set_property(GLOBAL PROPERTY CB_AREAS "")
 # area's library never takes their sources; each is added below with add_subdirectory or compiled by its own rules.
 set(CB_ENGINE_DIRS
   decompile/engine exact/emu/dosexec l2/support translate/frontends/python/pyfront formats/xex
-  third_party build/x86link build/x86cc build/owide build/replay)
+  third_party build/x86link build/x86cc build/replay)
 # The L2 hub (app/layers_test.cpp, area_of): the typed tree, its index, rewriting helpers and desugaring, and its documents, the library facade every caller writes C and C++17
 # through (native_l2), the C and C++17 back ends on the tree, the Java object model they share and the literal and tree helpers every L2 back end uses (l2_kit). It lives in translate/ but is
 # its own library, cb_l2, a layer below everything that emits into it (the decompiler included), so translate's library is not
@@ -581,6 +615,9 @@ set_target_properties(cb_sqlite3 PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded$
 # The toolchain drivers (docs/sdk/README.md, rule 3, layer 1): where each compiler and assembler is and how it runs (OpenWatcom,
 # Microsoft C 6), and the DOS hosting that runs the period tools (the native DOS runner).
 cb_area(toolchain)
+cb_area(database)
+cb_area(cache)
+cb_area(knowledge_base)
 cb_area(base)
 cb_area(build)
 cb_area(knowledge)
@@ -614,8 +651,11 @@ if(EXISTS ${CB_REPO}/kernel/Core.Jobs/tests/worker_probe_main.cpp)   # (a source
 endif()
 
 cb_area(verify)
+cb_area(conform)
 
 cb_area(app)
+include("${CB_REPO}/cmake/Parts.cmake")
+cb_find_parts(cb_app)
 if(WIN32)
   target_compile_definitions(cb_app PRIVATE _WIN32_WINNT=0x0A00 WINVER=0x0A00)   # (Windows 10: the per-monitor DPI functions; MinGW's headers default lower)
   cb_delay_import(cb_late_d2d1 d2d1)
@@ -633,7 +673,7 @@ cb_area(java)
 
 # The decompiler engine (decompile/engine): cb_decompiler, and decompiler.exe and pcodecheck.exe, which cb::decompile and
 # cb::emulate::pcode start (they are built beside the program and its tests).
-include("${CB_REPO}/subsystems/Decompiler/src/decompile/engine/CMakeLists.txt")
+include("${CB_REPO}/kernel/Core.Decompiler/src/decompile/engine/CMakeLists.txt")
 cb_area(decompile)
 
 cb_area(analyze)
@@ -660,43 +700,31 @@ add_executable(format_check EXCLUDE_FROM_ALL ${CB_REPO}/drivers/Formats.Platform
 cb_apply_flags(format_check)
 target_link_libraries(format_check PRIVATE cb_platforms cb_formats cb_core)
 
-# The linker (build/x86link: began as OpenWatcom's wlink, from its own source; Windows: its file layer is Win32)
-if(WIN32)
-  add_subdirectory(${CB_REPO}/subsystems/Build/src/build/x86link "${CMAKE_BINARY_DIR}/wlink")
-  # OpenWatcom's C compilers from their own source (build/x86cc: wcc and wcc386, their globals renamed per target)
-  add_subdirectory(${CB_REPO}/subsystems/Build/src/build/x86cc "${CMAKE_BINARY_DIR}/x86cc")
-endif()
-# owide: the host side of the OpenWatcom IDE interface, the one both tools are driven through (build/owide/Windows/ide_host.cpp; Windows only, as the tools are)
-if(WIN32)
-  add_library(cb_owide STATIC ${CB_REPO}/subsystems/Build/src/build/owide/Windows/ide_host.cpp)
-  cb_apply_flags(cb_owide)
-  target_link_libraries(cb_owide PUBLIC cb_core)
-endif()
-# x86link: the linker as CodeBreaker calls it (build/x86link/x86link.cpp)
-add_library(cb_x86link STATIC ${CB_REPO}/subsystems/Build/src/build/x86link/x86link.cpp)
-cb_apply_flags(cb_x86link)
-target_link_libraries(cb_x86link PRIVATE cb_core)
-if(WIN32)
-  target_link_libraries(cb_x86link PRIVATE cb_owide cb_wlink)
-endif()
-# x86cc: the C compilers as CodeBreaker calls them (build/x86cc/x86cc.cpp)
-add_library(cb_x86cc STATIC ${CB_REPO}/subsystems/Build/src/build/x86cc/x86cc.cpp)
-cb_apply_flags(cb_x86cc)
-target_link_libraries(cb_x86cc PRIVATE cb_core)
-if(WIN32)
-  target_link_libraries(cb_x86cc PRIVATE cb_owide cb_wcc_i86 cb_wcc_386)
+# The kernel's build tools (kernel/Core.BuildTools): OpenWatcom's linker, wlink (build/x86link), and its C compilers, wcc and wcc386
+# (build/x86cc, their globals renamed per target), from their own source, and the host that runs them (build/tools). Off Windows
+# they call Windows' C library functions that build/host/Posix gives (it is in cb_build_tools, which links them; they link it back).
+add_subdirectory(${CB_REPO}/kernel/Core.BuildTools/src/build/x86link "${CMAKE_BINARY_DIR}/wlink")
+add_subdirectory(${CB_REPO}/kernel/Core.BuildTools/src/build/x86cc "${CMAKE_BINARY_DIR}/x86cc")
+cb_area(build_tools)
+target_link_libraries(cb_build_tools PUBLIC cb_wlink cb_wcc_i86 cb_wcc_386)
+if(NOT WIN32)
+  foreach(tool cb_wlink_support cb_wlink cb_wcc_i86 cb_wcc_386)
+    target_link_libraries(${tool} PRIVATE cb_build_tools)
+  endforeach()
 endif()
 # (what the compilers are made of, for the keys of cached compiles: build/x86cc/identity.cmake)
-file(GLOB_RECURSE CB_X86CC_FILES CONFIGURE_DEPENDS "${CB_REPO}/subsystems/Build/src/build/x86cc/*")
+file(GLOB_RECURSE CB_X86CC_FILES CONFIGURE_DEPENDS "${CB_REPO}/kernel/Core.BuildTools/src/build/x86cc/*")
 set(CB_X86CC_IDENTITY_DIR "${CMAKE_BINARY_DIR}/generated/x86cc")
 add_custom_command(OUTPUT "${CB_X86CC_IDENTITY_DIR}/identity.stamp" BYPRODUCTS "${CB_X86CC_IDENTITY_DIR}/x86cc_identity.hpp"
-  COMMAND "${CMAKE_COMMAND}" "-DROOT=${CB_REPO}/subsystems/Build/src/build/x86cc" "-DOUT=${CB_X86CC_IDENTITY_DIR}/x86cc_identity.hpp"
-          -P "${CB_REPO}/subsystems/Build/src/build/x86cc/identity.cmake"
+  COMMAND "${CMAKE_COMMAND}" "-DROOT=${CB_REPO}/kernel/Core.BuildTools/src/build/x86cc" "-DOUT=${CB_X86CC_IDENTITY_DIR}/x86cc_identity.hpp"
+          -P "${CB_REPO}/kernel/Core.BuildTools/src/build/x86cc/identity.cmake"
   COMMAND "${CMAKE_COMMAND}" -E touch "${CB_X86CC_IDENTITY_DIR}/identity.stamp"
   DEPENDS ${CB_X86CC_FILES} VERBATIM)
 add_custom_target(cb_x86cc_identity DEPENDS "${CB_X86CC_IDENTITY_DIR}/identity.stamp")
-add_dependencies(cb_x86cc cb_x86cc_identity)
-target_include_directories(cb_x86cc PRIVATE "${CB_X86CC_IDENTITY_DIR}")
+add_dependencies(cb_build_tools cb_x86cc_identity)
+target_include_directories(cb_build_tools PRIVATE "${CB_X86CC_IDENTITY_DIR}")
+# and the assembler (kernel/Core.Assembler)
+cb_area(assembler)
 # The proof of both tools against the captured runs (build/replay): a library of its own that only cb_tests and the replay programs
 # link (x86cc_replay / x86link_replay <corpus> <scratch> <watcom rel folder>), so codebreaker.exe does not carry it.
 add_library(cb_build_replay STATIC ${CB_REPO}/subsystems/Build/src/build/replay/replay_case.cpp ${CB_REPO}/subsystems/Build/src/build/replay/x86cc_replay.cpp ${CB_REPO}/subsystems/Build/src/build/replay/x86link_replay.cpp)
@@ -730,6 +758,7 @@ cb_area(xna)
 # .NET: the ECMA-335 metadata reader (dotnet/metadata) and the decompiler ported from ILSpy (dotnet/decompiler):
 # docs/design/dotnet.md.
 cb_area(dotnet)
+cb_area(dotnet_client)   # (what the program calls it through: the .NET code itself is in DotNet.dll, subsystems/DotNet/src/driver)
 
 # The translator's back ends, front ends and the whole-program judge; the interface's helpers (the window is
 # app/window_*: docs/development/cpp-guide.md, section 16).
@@ -816,23 +845,30 @@ get_property(CB_ALL_AREAS GLOBAL PROPERTY CB_AREAS)
 # ---- the libraries each library links to: A names B when code of A calls code B defines. The graph has no cycles, and GNU ld reads each library once,
 # in order, so a call that makes one fails the Linux link: move the shared piece down, or invert the call. ----
 target_link_libraries(cb_analyze PUBLIC cb_base cb_core cb_formats cb_jobs cb_knowledge cb_platforms cb_symbols)
-target_link_libraries(cb_app PUBLIC cb_analyze cb_base cb_build cb_compare cb_core cb_coverage cb_decompile cb_engine cb_exact cb_files cb_formats cb_invert cb_java cb_jobs cb_knowledge cb_naming cb_platforms cb_recompile cb_source cb_store cb_symbols cb_toolchain cb_translate cb_ui cb_verify cb_x86cc cb_x86link cb_xna)
-target_link_libraries(cb_base PUBLIC cb_core cb_sqlite3)
-target_link_libraries(cb_build PUBLIC cb_base cb_core cb_decompile cb_exact cb_formats cb_l2 cb_platforms cb_store cb_symbols cb_toolchain cb_x86cc cb_x86link)
-target_link_libraries(cb_build_replay PUBLIC cb_core cb_x86cc cb_x86link)
+target_link_libraries(cb_app PUBLIC cb_analyze cb_base cb_build cb_compare cb_conform cb_core cb_coverage cb_decompile cb_engine cb_exact cb_files cb_formats cb_invert cb_java cb_jobs cb_knowledge cb_naming cb_platforms cb_recompile cb_source cb_store cb_symbols cb_toolchain cb_translate cb_ui cb_verify cb_xna)
+target_link_libraries(cb_base PUBLIC cb_core cb_database)
+target_link_libraries(cb_cache PUBLIC cb_core cb_database)
+target_link_libraries(cb_build_tools PUBLIC cb_core)
+target_link_libraries(cb_assembler PUBLIC cb_core)
+target_link_libraries(cb_knowledge_base PUBLIC cb_core cb_database)
+target_link_libraries(cb_database PUBLIC cb_core cb_sqlite3)
+target_link_libraries(cb_build PUBLIC cb_base cb_core cb_decompile cb_exact cb_formats cb_l2 cb_platforms cb_store cb_symbols cb_toolchain)
+target_link_libraries(cb_build_replay PUBLIC cb_build cb_core)
 target_link_libraries(cb_compare PUBLIC cb_analyze cb_base cb_core cb_decompile cb_formats cb_jobs cb_knowledge cb_platforms cb_store)
+target_link_libraries(cb_conform PUBLIC cb_base cb_core cb_dotnet_client cb_java cb_l2 cb_translate)
 target_link_libraries(cb_coverage PUBLIC cb_base cb_core cb_engine cb_formats cb_platforms cb_store cb_verify)
 target_link_libraries(cb_decompile PUBLIC cb_analyze cb_base cb_core cb_formats cb_knowledge cb_l2 cb_platforms cb_store cb_symbols cb_toolchain)
 target_link_libraries(cb_decompile PUBLIC $<LINK_ONLY:cb_decompiler>)   # (decompile/capstone_provider: the SLEIGH reader behind the Capstone API; link only: its compile settings would change the precompiled header cb_core shares)
 target_link_libraries(cb_decompiler PUBLIC cb_zlib)
 target_link_libraries(cb_dotnet PUBLIC cb_core cb_formats cb_l2)
+target_link_libraries(cb_dotnet_client PUBLIC cb_core cb_l2)   # (DotNet.dll itself is loaded when it is first asked, not linked)
 target_link_libraries(cb_emulate PUBLIC cb_base cb_core cb_decompile cb_decompiler cb_formats cb_knowledge cb_platforms cb_symbols)
 target_link_libraries(cb_engine PUBLIC cb_analyze cb_base cb_build cb_core cb_decompile cb_emulate cb_exact cb_formats cb_java cb_jobs cb_knowledge cb_l2 cb_naming cb_platforms cb_source cb_store cb_symbols cb_toolchain cb_translate cb_verify)
 target_link_libraries(cb_exact PUBLIC cb_base cb_core cb_dosexec cb_formats cb_java cb_toolchain)
 target_link_libraries(cb_files PUBLIC cb_core cb_formats cb_platforms)   # (Core.dll itself is loaded when it is first asked, not linked)
-target_link_libraries(cb_formats PUBLIC cb_core cb_knowledge cb_xex cb_zlib ${CB_PROCESS_LIBS})   # (psapi: formats/capture reads a running process's module image)
+target_link_libraries(cb_formats PUBLIC cb_base cb_core cb_knowledge cb_xex cb_zlib ${CB_PROCESS_LIBS})   # (psapi: formats/capture reads a running process's module image)
 target_link_libraries(cb_invert PUBLIC cb_base cb_build cb_core cb_decompile cb_exact cb_formats cb_knowledge cb_platforms cb_symbols cb_toolchain)
-target_link_libraries(cb_java PUBLIC cb_base cb_core cb_decompile cb_formats cb_l2 cb_zlib)
+target_link_libraries(cb_java PUBLIC cb_base cb_core cb_decompile cb_formats cb_l2 cb_translate cb_zlib)
 target_link_libraries(cb_jobs PUBLIC cb_core cb_knowledge)
 target_link_libraries(cb_knowledge PUBLIC cb_base cb_core)
 target_link_libraries(cb_l2 PUBLIC cb_core cb_pysupport)
@@ -840,17 +876,15 @@ target_link_libraries(cb_naming PUBLIC cb_analyze cb_base cb_build cb_compare cb
 target_link_libraries(cb_platforms PUBLIC cb_base cb_core cb_formats)
 target_link_libraries(cb_port PUBLIC cb_base cb_core cb_dosexec cb_store cb_translate cb_verify)
 target_link_libraries(cb_recompile PUBLIC cb_base cb_core cb_decompile cb_decompiler cb_formats cb_platforms cb_store cb_symbols)
-target_link_libraries(cb_sdk PUBLIC cb_base cb_core cb_decompile cb_decompiler cb_engine cb_files cb_formats cb_l2 cb_source cb_store cb_translate cb_verify)
+target_link_libraries(cb_sdk PUBLIC cb_base cb_conform cb_core cb_decompile cb_decompiler cb_engine cb_files cb_formats cb_l2 cb_source cb_store cb_translate cb_verify)
 target_link_libraries(cb_source PUBLIC cb_analyze cb_base cb_build cb_compare cb_core cb_decompile cb_decompiler cb_emulate cb_exact cb_formats cb_jobs cb_knowledge cb_l2 cb_platforms cb_store cb_symbols cb_toolchain cb_translate)
 target_link_libraries(cb_store PUBLIC cb_base cb_core cb_formats cb_knowledge)
 target_link_libraries(cb_symbols PUBLIC cb_base cb_core cb_formats cb_knowledge cb_platforms cb_store)
 target_link_libraries(cb_toolchain PUBLIC cb_base cb_core cb_formats cb_symbols)
-target_link_libraries(cb_translate PUBLIC cb_base cb_core cb_dotnet cb_java cb_l2 cb_pyfront cb_pysupport)
+target_link_libraries(cb_translate PUBLIC cb_base cb_core cb_l2 cb_pyfront cb_pysupport)
 target_link_libraries(cb_ui PUBLIC cb_analyze cb_base cb_compare cb_core cb_coverage cb_decompile cb_engine cb_formats cb_java cb_knowledge cb_naming cb_platforms cb_source cb_store cb_symbols cb_verify)
 target_link_libraries(cb_verify PUBLIC cb_base cb_build cb_core cb_decompile cb_emulate cb_formats cb_java cb_jobs cb_knowledge cb_l2 cb_platforms cb_source cb_store cb_symbols cb_toolchain cb_zlib)
-target_link_libraries(cb_x86cc PUBLIC cb_core)
-target_link_libraries(cb_x86link PUBLIC cb_core)
-target_link_libraries(cb_xna PUBLIC cb_base cb_core cb_decompile cb_dotnet cb_formats cb_java cb_store)
+target_link_libraries(cb_xna PUBLIC cb_base cb_core cb_decompile cb_dotnet_client cb_formats cb_store)
 
 target_link_libraries(cb_tests PRIVATE ${CB_ALL_AREAS})
 

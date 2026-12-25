@@ -12,4 +12,4 @@ Its C++ headers, under `include/`.
 
 ## Dependencies
 
-Core.Base.lib, Core.Store.lib, Decompiler.lib, Engine.lib, Formats.Platforms.lib, Formats.Windows.dll, Language.L2.lib, Runtime.lib, Source.lib, Verify.lib
+Core.Base.lib, Core.Store.lib, Decompiler.lib, Engine.lib, Formats.Platforms.lib, Formats.Windows.dll, Language.L2.lib, Runtime.lib, Source.lib, Verify.Translate.lib, Verify.lib

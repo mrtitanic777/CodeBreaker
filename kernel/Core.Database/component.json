@@ -1,0 +1,14 @@
+{
+  "name": "Core.Database",
+  "kind": "lib",
+  "layer": "core",
+  "prefix": "",
+  "description": "SQLite as C++: connections, statements, rows and transactions.",
+  "dependencies": [
+    "Runtime.lib"
+  ],
+  "exports": [],
+  "linked": {
+    "target": "cb_database"
+  }
+}

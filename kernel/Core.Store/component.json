@@ -6,6 +6,7 @@
   "description": "The function store: bodies, verdicts and versions of every function CodeBreaker has read.",
   "dependencies": [
     "Core.Base.lib",
+    "Core.Database.lib",
     "Core.Knowledge.lib",
     "Runtime.lib"
   ],

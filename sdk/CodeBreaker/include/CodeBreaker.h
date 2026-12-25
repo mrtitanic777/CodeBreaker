@@ -2,7 +2,13 @@
 #ifndef CODEBREAKER_H
 #define CODEBREAKER_H
 
+#include "CbBuild.h"
+#include "CbCache.h"
 #include "CbCore.h"
+#include "CbDecompiler.h"
+#include "CbEmulator.h"
+#include "CbKnowledge.h"
+#include "CbVerify.h"
 
 CB_EXTERN_C_BEGIN
 
@@ -18,7 +24,7 @@ CbStatus CbSdk_LoadDrivers(const char* folder, uint32_t* loaded);
 /* "CB_STATUS_OBJECT_NAME_NOT_FOUND" for that code: a static string, never freed. */
 const char* CbSdk_GetStatusName(CbStatus status);
 
-/* Called for each object a walk visits, with its full path, what CbCore_QueryObject says of it and its depth below
+/* Called for each object a walk visits, with its full path, what ObQueryObject says of it and its depth below
    the walk's start (0 for the start). Return 0 to go on, anything else to stop the walk. */
 typedef int (*CbSdkVisitor)(void* context, const char* path, const CbObjectInfo* info, uint32_t depth);
 

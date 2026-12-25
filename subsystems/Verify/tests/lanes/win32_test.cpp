@@ -219,25 +219,6 @@ CB_TEST("verify.win32.derive", [] {
 namespace {
 
 namespace emu = cb::emulate::emulator;
-namespace c_text = cb::decompile::c_text;
-
-// The decompiler is not asked by a judge: whatever asks it is a mistake of the test.
-class NoDecompiler final : public c_text::Services {
-public:
-    [[noreturn]] static void no() { throw cb::UsageError("the decompiler is not part of this test"); }
-    c_text::Decompiled raw(const stdfs::path&, std::span<const c_text::Va>, const stdfs::path&) override { no(); }
-    c_text::Decompiled16 decompile16(const stdfs::path&, const std::optional<stdfs::path>&) override { no(); }
-    std::optional<std::string> c_from_l2(const std::optional<std::string>&, cb::core16::FunctionNotes&, const std::optional<c_text::SegmentImages>&,
-                                         c_text::ModuleFacts*) override { no(); }
-    bool recovers_structures(const cb::decompile::describe::NeDescription&) override { no(); }
-    bool tree_images() override { no(); }
-    c_text::SegmentImages segment_images(const cb::decompile::describe::NeDescription&) override { no(); }
-    const cb::translate::native_l2::Library& library() override { no(); }
-    std::map<std::string, std::string> import_dlls(const stdfs::path&) override { no(); }
-    std::optional<std::uint32_t> argument_bytes(std::string_view, std::string_view) override { no(); }
-    std::optional<std::vector<cb::decompile::struct_text::Structure>> recover_structures(const stdfs::path&) override { no(); }
-    cb::decompile::describe::PowerPcFacts powerpc_facts(const stdfs::path&) override { no(); }
-};
 
 std::string word_of(cb::store::Verdict v) { return std::string(cb::store::word(v)); }
 
@@ -260,9 +241,7 @@ void check_module(const std::string& folder, const stdfs::path& original) {
         prototypes[name] = std::move(p);
     }
 
-    NoDecompiler decompiler;
-    cb::build::functions::FunctionBuilder builder;
-    Win32Lane::Services services{decompiler, builder, {}, {}, nullptr, nullptr, &lifters, {}, nullptr};
+    Win32Lane::Services services{.lifters = &lifters};
     services.tracer.resolve = [](std::string_view name) { return stdfs::path(std::string(name)); };
     services.tracer.prototype = [&prototypes](std::string_view name) -> std::optional<cb::symbols::prototypes::Prototype> {
         const auto it = prototypes.find(std::string(name));
@@ -324,9 +303,7 @@ CB_TEST("verify.win32.functions_of_a_module", [] {
 // A run asks for the argument count of each import it meets, thousands of times a module: the knowledge behind it is asked once per import (a
 // judge of version.dll took 3 s instead of 10 s for it).
 CB_TEST("verify.win32.an_imports_argument_count_is_asked_once", [] {
-    NoDecompiler decompiler;
-    cb::build::functions::FunctionBuilder builder;
-    Win32Lane::Services services{decompiler, builder, {}, {}, nullptr, nullptr, nullptr, {}, nullptr};
+    Win32Lane::Services services{.lifters = nullptr};
     int asked = 0;
     services.import_argc = [&asked](std::string_view dll, std::string_view name) -> std::optional<std::int64_t> {
         ++asked;
@@ -345,16 +322,14 @@ CB_TEST("verify.win32.an_imports_argument_count_is_asked_once", [] {
 
 // What the registry is told, and the profile every verdict's signature carries.
 CB_TEST("verify.win32.the_kind", [] {
-    NoDecompiler decompiler;
-    cb::build::functions::FunctionBuilder builder;
-    Win32Lane::Services services{decompiler, builder, {}, {}, nullptr, nullptr, nullptr, {}, nullptr};
+    Win32Lane::Services services{.lifters = nullptr};
     Win32Lane lane(services);
     CB_CHECK_EQ(lane.name(), "pe");
     CB_CHECK(Win32Lane::traits().per_function);
     const cb::verify::lanes::Profile a = lane.profile("lz32.dll"), b = lane.profile("version.dll");
     CB_CHECK_EQ(a.digest.size(), std::size_t(12));
     CB_CHECK_EQ(a.digest, b.digest);   // one profile for the kind
-    CB_CHECK(a.settings.starts_with("win32 rev 50 compare "));
+    CB_CHECK(a.settings.starts_with("win32 rev 51 compare "));
     CB_CHECK(a.settings.find(" paths 0 ") != std::string::npos);   // no lifter: the inputs are guessed, and the profile says so
     // the inputs are part of it: a profile is what a verdict depends on besides the source
     CB_CHECK(a.settings.find("[args 0 0 0 0 ret 0]") != std::string::npos);
@@ -377,16 +352,14 @@ stdfs::path w32sh_pcodecheck() {
 // LZ32 as the judge has it: its lifter, the imports' argument counts and the thunk stubs recorded for it.
 struct W32ShRig {
     cb::emulate::pcode::LifterSet lifters;
-    NoDecompiler decompiler;
-    cb::build::functions::FunctionBuilder builder;
     std::map<std::string, std::optional<std::int64_t>> argc;
     Win32Lane::Services services;
     std::unique_ptr<Win32Lane::Context> context;
     stdfs::path module = cb::testing::data_path("formats/testdata/lz32.dll");
 
     explicit W32ShRig(const stdfs::path& exe)
-        : lifters(cb::emulate::pcode::PcodeConfig::from_environment(exe.parent_path(), stdfs::path(CB_SOURCE_DIR).parent_path() / "subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages")),
-          services{decompiler, builder, {}, {}, nullptr, nullptr, &lifters, {}, nullptr} {
+        : lifters(cb::emulate::pcode::PcodeConfig::from_environment(exe.parent_path(), stdfs::path(CB_SOURCE_DIR).parent_path() / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages")),
+          services{.lifters = &lifters} {
         const Json golden = cb::json::load(data("lz32/verdicts.json"));
         for (const auto& [key, value] : golden["environment"]["argc"].items())
             argc[key] = value.is_null() ? std::nullopt : std::optional<std::int64_t>(value.get<std::int64_t>());

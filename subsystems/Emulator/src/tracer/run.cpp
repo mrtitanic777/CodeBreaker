@@ -53,7 +53,7 @@ int add(Run *r, int type, void *callback, uint64_t begin, uint64_t end) {
 }  // namespace
 
 // The hooks in the order of the run: the instruction (or block) hook, the memory hook (or the lean write hook below
-// the stack), unmapped accesses, interrupts, the lean write hook above the stack, the branch log. Unicorn runs the same
+// the stack), unmapped accesses, interrupts, the lean write hook above the stack, the watched reads, the branch log. Unicorn runs the same
 // with the same hooks.
 int attach(Run *r) {
     int e = r->fast ? add(r, UC_HOOK_BLOCK, reinterpret_cast<void *>(hook_block), 1, 0)
@@ -70,6 +70,8 @@ int attach(Run *r) {
     if (!e) e = add(r, UC_HOOK_INTR, reinterpret_cast<void *>(hook_intr), 1, 0);
     if (!e && r->lean)
         e = add(r, UC_HOOK_MEM_WRITE, reinterpret_cast<void *>(hook_write), r->lean_high_begin, 0xFFFFFFFFull);
+    if (!e && r->watch_hi > r->watch_lo)
+        e = add(r, UC_HOOK_MEM_READ, reinterpret_cast<void *>(hook_watch), r->watch_lo, r->watch_hi - 1);
     if (!e && r->branches)
         e = add(r, UC_HOOK_CODE, reinterpret_cast<void *>(hook_branch), r->func_lo, r->func_hi - 1);
     return e;

@@ -54,6 +54,42 @@ struct Win32Stubs {
     std::map<std::string, std::optional<std::int64_t>> argc;          // name -> arguments its `ret N` removes (none: not a whole number)
 };
 
+// What of the original program each function's runs can depend on: the code it leads to, and what every run is given of the program. Two programs in
+// which a function has the same footprint run it alike -- as far as the runs stay inside it, which is asked of each (`holds`).
+class Win32Footprints {
+public:
+    using ImportArgc = std::function<std::optional<std::int64_t>(std::string_view, std::string_view)>;
+    // `surroundings`: what the runs are given of the program besides its code and imports, as text.
+    Win32Footprints(std::shared_ptr<const emulate::emulator::LoadedModule> module, const std::string& surroundings, ImportArgc argc);
+
+    struct Footprint {
+        std::string digest;                                             // empty: none is known
+        std::vector<std::pair<std::uint64_t, std::uint64_t>> places;    // [lo, hi), ascending, none touching the next
+    };
+    const Footprint& of(std::uint64_t func) const;                      // (stays where it is)
+    // Whether a run used nothing of the program's code outside `footprint`: ran, read or wrote it.
+    bool holds(const Footprint& footprint, const emulate::native_trace::TraceRecord& record) const;
+    // The program's code, first to last.
+    emulate::native_trace::AddressRange code() const { return {lo_, hi_}; }
+
+private:
+    struct Piece {
+        std::string digest;                 // empty: not looked at yet
+        std::vector<std::size_t> leads;     // the pieces its bytes hold the address of
+    };
+    std::size_t piece_of(std::uint64_t va) const;
+    const Piece& piece(std::size_t index) const;
+
+    std::shared_ptr<const emulate::emulator::LoadedModule> module_;
+    ImportArgc argc_;
+    std::string shape_;
+    std::uint64_t lo_ = 0, hi_ = 0;
+    std::vector<std::uint32_t> starts_;     // of the pieces, ascending
+    mutable std::mutex lock_;
+    mutable std::vector<Piece> pieces_;
+    mutable std::map<std::uint64_t, Footprint> footprints_;
+};
+
 class Win32Lane::Context {
 public:
     Context(const Win32Lane::Services& services, std::filesystem::path original);
@@ -85,6 +121,13 @@ public:
     // mem_init that gives every word of the original's writable sections a value of its own: the address of a landing pad.
     const std::vector<guided::MemInit>& data_filled() const;
 
+    // The footprints of the original's functions; null when it cannot be loaded.
+    const Win32Footprints* footprints() const;
+    // A run made for `func` (the original's, or its rebuild's beside it): whether each stayed in its footprint is remembered.
+    bool note_run(std::uint64_t func, const emulate::native_trace::TraceRecord& record) const;
+    void note_stray(std::uint64_t func) const;
+    bool strayed(std::uint64_t func) const;
+
     mutable std::mutex lock;   // guards the caches below
 
 private:
@@ -92,6 +135,10 @@ private:
     mutable std::map<std::uint64_t, std::int64_t> insns_;
     mutable std::map<std::uint64_t, Harvest> harvest_;
     mutable std::optional<std::vector<guided::MemInit>> filled_;
+    mutable std::set<std::uint64_t> strayed_;
+    mutable std::mutex footprints_lock_;
+    mutable std::unique_ptr<const Win32Footprints> footprints_;
+    mutable bool footprints_failed_ = false;
     mutable platforms::DecoderSet decoders_;
 };
 
@@ -107,10 +154,11 @@ using Context = Win32Lane::Context;
 // What a run is a function of, as text: its arguments, memory, what imports return, the registers at entry, the step limit.
 std::string vector_text(const Vector& v);
 
-// Fingerprint one run of `func` in `module`. For a REBUILT image `rebuilt_of` is the path of the original: its own statics are then left
-// out of the comparison and the original's code is mapped beside it. Kept across runs under the module's content hash (the original's only).
+// Fingerprint one run of `func` in `module`. For a REBUILT image `rebuild_of` is the function's address in the original: its own statics are then
+// left out of the comparison and the original's code is mapped beside it. An original's is kept across runs under the function's footprint, so that
+// another program with the same one has it too; under the program's content hash where the run left the footprint.
 compare::Fingerprint fingerprint(const Context& context, const std::filesystem::path& module, std::uint64_t func, const Vector& spec,
-                                 const std::optional<std::filesystem::path>& rebuilt_of = std::nullopt);
+                                 std::optional<std::uint64_t> rebuild_of = std::nullopt);
 
 // The original run on `spec` with its branches logged, or nothing when the run is not an observation (as fingerprint(): an error, or a call
 // into nothing).

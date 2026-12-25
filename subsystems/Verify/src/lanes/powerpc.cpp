@@ -9,6 +9,8 @@
 #include "core/text.hpp"
 #include "emulate/shadow.hpp"
 #include "emulate/cpu/pcode_cpu_ppc.hpp"
+#include "jobs/workers.hpp"
+#include "core/fs.hpp"
 
 namespace cb::verify::lanes {
 namespace {
@@ -506,6 +508,24 @@ std::string argc_text(const std::map<std::string, std::int64_t>& argc) {
     return out;
 }
 
+// A build as its judge needs it: the rebuilt DLL, what the calls out of both images are named and take, and where each function is.
+std::string handed_over(const std::optional<stdfs::path>& dll, const PowerPcLane::Context& context, const std::map<std::string, PowerPcLane::Item>& items) {
+    jobs::TokenWriter out;
+    out.text(dll ? fs::to_text(*dll) : std::string());
+    for (const epp::ExternTable* const table : {&context.ext_original, &context.ext_rebuilt}) {
+        out.integer(static_cast<std::int64_t>(table->size()));
+        for (const auto& [address, name] : *table) out.integer(address).text(name);
+    }
+    out.integer(static_cast<std::int64_t>(context.argc.size()));
+    for (const auto& [name, count] : context.argc) out.text(name).integer(count);
+    out.integer(static_cast<std::int64_t>(items.size()));
+    for (const auto& [name, item] : items) {
+        out.text(name).text(item.key).integer(item.va).integer(item.span.lo).integer(item.span.hi).integer(item.insns).integer(item.rebuilt_va)
+            .integer(item.novalue ? 1 : 0);
+    }
+    return out.str();
+}
+
 }  // namespace
 
 store::Judgement PowerPcLane::judge_function(const Context& context, const Item& item) {
@@ -559,8 +579,9 @@ Profile PowerPcLane::profile(const stdfs::path&) const {
 }
 
 std::unique_ptr<Prepared> PowerPcLane::prepare(const stdfs::path& module_path, const stdfs::path& work) const {
+    if (!services_.compilable) throw UsageError("the PowerPC lane has no way to make a module compilable");
     auto p = std::make_unique<PreparedPowerPc>();
-    p->module = decompile::c_text::compilable_powerpc(services_.decompiler, module_path, work);
+    p->module = services_.compilable(module_path, work);
     const translate::l2::Made& made = p->module.made;
     p->header = made.header();
     p->order = made.order();
@@ -582,7 +603,22 @@ std::unique_ptr<Prepared> PowerPcLane::prepare(const stdfs::path& module_path, c
     return p;
 }
 
+std::shared_ptr<PowerPcLane::Context> PowerPcLane::context_of(const Image& original, const std::optional<stdfs::path>& rebuilt,
+                                                              const stdfs::path& module_path) const {
+    auto ctx = std::make_shared<Context>();
+    std::vector<Region> rebuilt_regions;
+    if (rebuilt) rebuilt_regions = services_.read_image(*rebuilt).regions;
+    ctx->memory = memory_of(original.regions, rebuilt_regions);
+    ctx->original_regions = original.regions;
+    ctx->writable = original.writable;
+    ctx->sha = services_.content_sha ? services_.content_sha(module_path) : std::nullopt;
+    ctx->fingerprints = services_.fingerprints;
+    ctx->lifter = services_.lifters ? services_.lifters->get(emulate::pcode::Mode::PpcBe64) : nullptr;
+    return ctx;
+}
+
 Built PowerPcLane::build(const Prepared& prepared, const stdfs::path& module_path, const stdfs::path& work) const {
+    if (!services_.build_dll) throw UsageError("the PowerPC lane has no way to build the functions");
     const auto& p = static_cast<const PreparedPowerPc&>(prepared);
     const decompile::c_text::ModulePPC& m = p.module;
     const Image original = services_.read_image(module_path);
@@ -591,26 +627,14 @@ Built PowerPcLane::build(const Prepared& prepared, const stdfs::path& module_pat
     const std::uint64_t span_of_image = top > original.base ? top - original.base : 0;
     const std::uint64_t base = (original.base + std::max<std::uint64_t>(kRebuiltOffset, (span_of_image + 0xFFFF) & ~std::uint64_t{0xFFFF})) & 0xFFFF0000ULL;
 
-    build::functions::Texts texts;
-    for (const auto& [name, text] : m.made.texts()) texts[name] = text;
-    std::vector<std::string> externs;
-    for (const auto& entry : m.externs) externs.push_back(entry.first);
-    const build::functions::BuiltPowerPc b = services_.builder.build_powerpc(services_.tools, m.made.header(), texts, p.order, externs, work, base);
+    const build::functions::BuiltPowerPc b = services_.build_dll(m, p.order, work, base);
 
     // where each function ends: at the start of the next thing the image has (a function, an import stub, an inlined run), or its code's end
     std::set<std::uint64_t> starts;
     for (const auto& [va, name] : m.made.by_va()) starts.insert(va);
     for (const auto& entry : m.image.imports) starts.insert(entry.first);
     for (const auto& entry : m.image.inlined) starts.insert(entry.first);
-    auto ctx = std::make_shared<Context>();
-    std::vector<Region> rebuilt_regions;
-    if (b.dll) rebuilt_regions = services_.read_image(*b.dll).regions;
-    ctx->memory = memory_of(original.regions, rebuilt_regions);
-    ctx->original_regions = original.regions;
-    ctx->writable = original.writable;
-    ctx->sha = services_.content_sha ? services_.content_sha(module_path) : std::nullopt;
-    ctx->fingerprints = services_.fingerprints;
-    ctx->lifter = services_.lifters ? services_.lifters->get(emulate::pcode::Mode::PpcBe64) : nullptr;
+    const std::shared_ptr<Context> ctx = context_of(original, b.dll, module_path);
     for (const auto& [name, address] : m.externs) ctx->ext_original[static_cast<std::uint32_t>(address)] = name;
     for (const auto& [address, name] : m.image.imports) ctx->ext_original.try_emplace(static_cast<std::uint32_t>(address), name);
     for (const auto& [name, address] : m.externs) {
@@ -648,6 +672,48 @@ Built PowerPcLane::build(const Prepared& prepared, const stdfs::path& module_pat
         built.items.push_back(name);
         items[name] = item;
     }
+    // (the argument counts are taken from every call in the module: another function's text can change them)
+    std::string counts;
+    for (const auto& [callee, count] : ctx->argc) counts += std::format("{}={} ", callee, count);
+    const std::string told = crypto::to_hex(crypto::sha1(as_bytes(counts)));
+    for (const auto& [name, code] : b.objects) built.objects[name] = std::format("{} {} {}", code, m.novalue.contains(name), told);
+    built.handed = handed_over(b.dll, *ctx, items);
+    built.judge = [ctx, items = std::move(items)](const std::string& name) { return judge_function(*ctx, items.at(name)); };
+    return built;
+}
+
+Built PowerPcLane::reopen(const std::string& handed, const stdfs::path& module_path) const {
+    jobs::TokenReader in(handed);
+    const auto number = [&in] { return static_cast<std::uint32_t>(in.integer()); };
+    const std::string dll = in.text();
+    const std::shared_ptr<Context> ctx =
+        context_of(services_.read_image(module_path), dll.empty() ? std::nullopt : std::optional(fs::from_text(dll)), module_path);
+    for (epp::ExternTable* const table : {&ctx->ext_original, &ctx->ext_rebuilt}) {
+        for (std::int64_t n = in.integer(); n > 0; --n) {
+            const std::uint32_t address = number();
+            (*table)[address] = in.text();
+        }
+    }
+    for (std::int64_t n = in.integer(); n > 0; --n) {
+        const std::string name = in.text();
+        ctx->argc[name] = in.integer();
+    }
+    Built built;
+    std::map<std::string, Item> items;
+    for (std::int64_t n = in.integer(); n > 0; --n) {
+        std::string name = in.text();
+        Item item;
+        item.key = in.text();
+        item.va = number();
+        item.span.lo = number();
+        item.span.hi = number();
+        item.insns = in.integer();
+        item.rebuilt_va = number();
+        item.novalue = in.integer() != 0;
+        built.items.push_back(name);
+        items.emplace(std::move(name), std::move(item));
+    }
+    built.handed = handed;
     built.judge = [ctx, items = std::move(items)](const std::string& name) { return judge_function(*ctx, items.at(name)); };
     return built;
 }

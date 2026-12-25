@@ -130,7 +130,12 @@ void LoadManifest(ComponentModel& component, const fs::path& folder, Report& rep
                  ReadStringMember(*json, "prefix", manifest.prefix) &&
                  ReadStringMember(*json, "description", manifest.description) &&
                  ReadStringArray(*json, "dependencies", manifest.dependencies, true) &&
-                 ReadStringArray(*json, "thirdParty", manifest.thirdParty, false) && ReadExports(*json, manifest.exports);
+                 ReadStringArray(*json, "thirdParty", manifest.thirdParty, false) &&
+                 ReadStringArray(*json, "managers", manifest.managers, false) && ReadExports(*json, manifest.exports);
+    if (json->Find("forwards") != nullptr && !ReadStringMember(*json, "forwards", manifest.forwards)) {
+        report.Add(2, manifestPath, 0, "'forwards' must be the name of the DLL whose exports it passes on");
+        return;
+    }
     if (!valid) {
         report.Add(2, manifestPath, 0,
                    "needs name, kind, layer, prefix and description (strings), dependencies (an array of binary "
@@ -238,7 +243,7 @@ bool ComponentModel::IsWhollyApart() const {
 }
 
 std::string KindOfLayer(const std::string& layer) {
-    if (layer == "sdk") return "lib";
+    if (layer == "sdk") return "dll";
     if (layer == "shell") return "exe";
     if (layer == "tool") return "tool";
     return "dll";

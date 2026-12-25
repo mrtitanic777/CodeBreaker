@@ -28,7 +28,7 @@ namespace cr = sleigh::capstone_risc;
 
 std::filesystem::path languages() {
     if (const auto env = cb::env::path("CB_LANGUAGES_DIR")) return *env;
-    return config::current().checkout_root() / "subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages";
+    return config::current().checkout_root() / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
 }
 
 // ---- which reader: x86 by its width, the others by their instruction set ---------------------------------------------------------

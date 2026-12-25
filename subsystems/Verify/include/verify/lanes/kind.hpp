@@ -10,6 +10,7 @@
 //     prepare(path, w)   the module written back as source: header text, the C (or assembly) of each function
 //     build(p, path, w)  build it; the functions that can be judged, and why the others were not built
 //     built.judge(name)  the verdict on one function; safe to call from several threads at once
+//     reopen(handed, path)  the same build in another process, from what `built.handed` says: nothing is decompiled or built again
 //
 // `Prepared` is what every kind says of a prepared module; a kind that has more to carry between its stages derives
 // from it (ImageLane keeps the writer's result). The judge a build hands back is a closure over what that kind needs
@@ -29,6 +30,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "core/error.hpp"
 #include "store/verdicts.hpp"
 
 namespace cb::verify::lanes {
@@ -63,6 +65,11 @@ struct Built {
     std::vector<std::string> items;                         // the names that can be judged, in build order
     std::function<store::Judgement(const std::string& name)> judge; // thread-safe; valid while the Kind and this Built live
     std::map<std::string, std::string> missing;             // name -> why it is not in the build (sorted: reports)
+    std::string handed;                                     // all `reopen` needs besides the files of the build
+    // What a verdict on a function was reached on, so that it is kept, not reached again, where all of it is the same (reconstruct: Made).
+    // Of a function that is in neither, nothing is known and its verdict is reached for its text.
+    std::map<std::string, std::string> objects;             // name -> its compiled code, and what else the judge is told of it; not its name
+    std::map<std::string, std::string> footprints;          // name -> all of the original that running it there can depend on (store::Judgement::within)
 };
 
 class Kind {
@@ -76,6 +83,8 @@ public:
                                               const std::filesystem::path& work) const = 0;
     virtual Built build(const Prepared& prepared, const std::filesystem::path& module_path,
                         const std::filesystem::path& work) const = 0;
+    // The build another process made, while its files are there: the same items and the same judge (`missing` is not carried).
+    virtual Built reopen(const std::string&, const std::filesystem::path&) const { throw UsageError("a build of the kind '" + name() + "' is not handed over"); }
 };
 
 // What a platform's writer says of the module it wrote back as source and rebuilt (the packager of

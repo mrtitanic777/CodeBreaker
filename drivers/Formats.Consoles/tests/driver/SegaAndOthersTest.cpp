@@ -39,18 +39,18 @@ void Write(const char* path, const Bytes& bytes) {
 struct Opened {
     Opened(const char* file, const Bytes& bytes) : path(file) {
         Write(file, bytes);
-        ok = CbCore_OpenImage(file, 0, &handle) == CB_STATUS_SUCCESS;
+        ok = IoOpenImage(file, 0, &handle) == CB_STATUS_SUCCESS;
         if (!ok) {
             std::fprintf(stderr, "SegaAndOthersTest.cpp: %s was not opened\n", file);
             ++failures;
             return;
         }
         info.size = sizeof info;
-        EXPECT(CbCore_QueryImage(handle, &info) == CB_STATUS_SUCCESS);
+        EXPECT(IoQueryImage(handle, &info) == CB_STATUS_SUCCESS);
     }
     ~Opened() {
         if (ok) {
-            CbCore_CloseHandle(handle);
+            ObCloseHandle(handle);
         }
         std::remove(path);
     }
@@ -69,7 +69,7 @@ struct Opened {
     Bytes ReadAt(std::uint64_t address, std::size_t count) const {
         Bytes bytes(count);
         std::size_t read = 0;
-        if (CbCore_ReadImage(handle, address, bytes.data(), count, &read) != CB_STATUS_SUCCESS) {
+        if (IoReadImage(handle, address, bytes.data(), count, &read) != CB_STATUS_SUCCESS) {
             read = 0;
         }
         bytes.resize(read);
@@ -81,7 +81,7 @@ struct Opened {
     CbFunctionInfo Function(std::uint32_t index) const {
         CbFunctionInfo function{};
         function.size = sizeof function;
-        if (CbCore_EnumerateFunctions(handle, index, &function) != CB_STATUS_SUCCESS) {
+        if (IoEnumerateFunctions(handle, index, &function) != CB_STATUS_SUCCESS) {
             function = {};
         }
         return function;
@@ -89,7 +89,7 @@ struct Opened {
     CbSectionInfo Section(std::uint32_t index) const {
         CbSectionInfo section{};
         section.size = sizeof section;
-        if (CbCore_EnumerateSections(handle, index, &section) != CB_STATUS_SUCCESS) {
+        if (IoEnumerateSections(handle, index, &section) != CB_STATUS_SUCCESS) {
             section = {};
         }
         return section;
@@ -504,8 +504,8 @@ void TestThreeDo() {
 }  // namespace
 
 int main() {
-    EXPECT(CbCore_Initialize() == CB_STATUS_SUCCESS);
-    EXPECT(CbCore_RegisterDriver(CbFormatsConsoles_DriverEntry) == CB_STATUS_SUCCESS);
+    EXPECT(KeInitialize() == CB_STATUS_SUCCESS);
+    EXPECT(IoRegisterDriver(CbFormatsConsoles_DriverEntry) == CB_STATUS_SUCCESS);
     TestGenesis();
     Test32x();
     TestSegaCd();
@@ -518,7 +518,7 @@ int main() {
     TestLynx();
     TestJaguar();
     TestThreeDo();
-    EXPECT(CbCore_Shutdown() == CB_STATUS_SUCCESS);
+    EXPECT(KeShutdown() == CB_STATUS_SUCCESS);
     if (failures != 0) {
         return 1;
     }

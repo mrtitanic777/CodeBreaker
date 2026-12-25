@@ -70,7 +70,7 @@ std::optional<RrTools> rr_tools(std::string& why) {
             why = "the runtime's ppc_context.h is not in the tree (src/xbox360/runtime/ppc_shared)";
             return std::nullopt;
         }
-        RrTools tools{*folder / "cl.exe", xenon, xc.checkout_root / "subsystems" / "Decompiler" / "src" / "decompile" / "engine" / "languages" / "ppc_64_xenonexact_be.sla",
+        RrTools tools{*folder / "cl.exe", xenon, xc.checkout_root / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages" / "ppc_64_xenonexact_be.sla",
                       cb::text::replace_all(cb::fs::read_text(header), "\r\n", "\n")};
         return tools;
     } catch (const cb::Error& e) {

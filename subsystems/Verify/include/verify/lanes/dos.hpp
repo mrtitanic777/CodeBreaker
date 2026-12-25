@@ -46,6 +46,9 @@ public:
     Built build(const Prepared& prepared, const std::filesystem::path& module_path,
                 const std::filesystem::path& work) const override;
 
+    // `handed`: whether the program is the original, why it is not, and the functions.
+    Built reopen(const std::string& handed, const std::filesystem::path& module_path) const override;
+
     // What prepare() carries to build().
     struct PreparedProgram final : Prepared {
         Written written;

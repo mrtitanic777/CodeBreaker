@@ -9,6 +9,7 @@
 #include "core/text.hpp"
 #include "emulate/emulator.hpp"
 #include "emulate/windows16.hpp"
+#include "engine/judge_program.hpp"
 #include "engine/lane_kit_internal.hpp"
 #include "formats/ne.hpp"
 #include "formats/pe.hpp"
@@ -21,6 +22,7 @@
 #include "verify/lanes/win32.hpp"
 #include "verify/reconstruct.hpp"
 #include "source/pe_writer.hpp"
+#include "store/judge_seat.hpp"
 #include "symbols/knowledge_tables.hpp"
 
 namespace cb::engine {
@@ -180,7 +182,7 @@ build::module::Services LaneKit::module_services() {
             t.wasm = ow.tool("wasm");
             t.wlink = ow.tool("wlink");
             t.env = ow.environment(toolchain::watcom::Target::Win32);
-            i.prober_ = std::make_unique<build::assembly::Prober>(t, config.state() / "assembly_probes.json");
+            i.prober_ = std::make_shared<build::assembly::Prober>(t, config.state() / "assembly_probes.json");
         }
     }
 
@@ -242,14 +244,19 @@ build::module::Services LaneKit::module_services() {
         for (source::pe_writer::Listing::Line& line : l.lines) out.lines.push_back({line.at, line.section, line.label, std::move(line.text)});
         return out;
     };
-    s.unproven32 = [this, &corpus, &env, state = config.state()](const stdfs::path& file) {
+    s.unproven32 = [this, &corpus, &env, config](const stdfs::path& file) {
         verify::reconstruct::Kinds kinds;
         if (auto lane = win32_lane()) kinds.add(std::move(lane), verify::lanes::Win32Lane::traits());
         // (an index of the module's own: several modules are built at once, each in its process)
-        const stdfs::path kept = state / "build32" / "judged" / (fs::to_text(file.filename()) + "-" + corpus.sha(file).value_or("unknown").substr(0, 12));
+        const stdfs::path kept = config.state() / "build32" / "judged" / (fs::to_text(file.filename()) + "-" + corpus.sha(file).value_or("unknown").substr(0, 12));
         fs::make_dirs(kept);
         store::FunctionStore store(kept / "functions.sqlite", kept / "db");
-        const verify::reconstruct::Outcome done = verify::reconstruct::Reconstructor(reconstruct_services(kinds, store)).run(file);
+        verify::reconstruct::Services services = reconstruct_services(kinds, store);
+        if (!store::in_judge_seat())   // (only the judge records a match, in this store as in any other)
+            services.judge_program = [&](const stdfs::path& module, const verify::reconstruct::Made& made, const verify::reconstruct::Services& asked) {
+                return judge_in_program(config, module, made, asked, hosting_workers(), kept);
+            };
+        const verify::reconstruct::Outcome done = verify::reconstruct::Reconstructor(std::move(services)).run(file);
         std::map<std::uint64_t, std::string> out;
         // (C has no way to hand a method its object in ECX: the call is written as if it took none. And a function C calls through a pointer removes its
         // own arguments, as Windows' do)
@@ -278,7 +285,7 @@ build::module::Services LaneKit::module_services() {
         return env.import_lines(file, std::vector<std::string>(used.begin(), used.end()), ow)(object);
     };
     s.call_export = [&i, &corpus, &kb](const stdfs::path& file, std::string_view kind, const build::definitions::Export& e) -> build::module::CallOutcome {
-        ArgumentSizes& sizes = i.environment().sizes();
+        ArgumentSizes& sizes = i.sizes();
         if (kind == "pe") {
             emulate::emulator::Environment tracer_env;
             tracer_env.resolve = [&corpus](std::string_view name) { return corpus.resolve(name); };
@@ -359,7 +366,7 @@ build::module::Services LaneKit::module_services() {
         return verify::gate16::contract16::mismatches(describer, file, folder, image, names);
     };
     s.gate_stamp = [&i, &kb] {
-        ArgumentSizes& sizes = i.environment().sizes();
+        ArgumentSizes& sizes = i.sizes();
         emulate::pcode::LifterSet* lifters = i.lifters();
         // (and the checker's and the runner's revisions: checker 2 names a callback passed to Windows by its function, 3 a local's address passed with DS, 4 the calls in the order made and a pointer's overlapping pair, 5 a stored far pointer to one of
         // the module's functions as that function, 6 a run again over other bytes below the frame (a local read and never set), 7 the arguments of a call that leaves them to its caller, 8 GetProcAddress answers with a function that can be called, 9-13 runs whose calls answer differently and the arguments of the functions that leave them to their caller; emulators 2 ends a run at a call that never returns, FatalExit, 4 loads any selector value as real mode did,

@@ -23,10 +23,10 @@ CbStatus ChildNames(CbHandle handle, std::vector<std::string>& names) {
     std::vector<char> buffer(64);
     for (uint32_t index = 0;; ++index) {
         size_t required = 0;
-        CbStatus status = CbCore_EnumerateDirectory(handle, index, buffer.data(), buffer.size(), &required);
+        CbStatus status = ObEnumerateDirectory(handle, index, buffer.data(), buffer.size(), &required);
         if (status == CB_STATUS_BUFFER_TOO_SMALL) {
             buffer.resize(required);
-            status = CbCore_EnumerateDirectory(handle, index, buffer.data(), buffer.size(), &required);
+            status = ObEnumerateDirectory(handle, index, buffer.data(), buffer.size(), &required);
         }
         if (status == CB_STATUS_NO_MORE_ENTRIES) {
             return CB_STATUS_SUCCESS;
@@ -40,21 +40,21 @@ CbStatus ChildNames(CbHandle handle, std::vector<std::string>& names) {
 
 CbStatus Visit(Walk& walk, const std::string& path, uint32_t depth) {
     CbHandle handle = CB_INVALID_HANDLE;
-    CbStatus status = CbCore_OpenObject(path.c_str(), &handle);
+    CbStatus status = ObOpenObject(path.c_str(), &handle);
     if (CB_FAILED(status)) {
         return status;
     }
     CbObjectInfo info{};
     info.size = sizeof info;
     std::vector<std::string> names;
-    status = CbCore_QueryObject(handle, &info);
+    status = ObQueryObject(handle, &info);
     if (CB_SUCCEEDED(status)) {
         walk.stopped = walk.visitor(walk.context, path.c_str(), &info, depth) != 0;
     }
     if (CB_SUCCEEDED(status) && !walk.stopped && depth < walk.maximumDepth) {
         status = ChildNames(handle, names);
     }
-    CbCore_CloseHandle(handle);
+    ObCloseHandle(handle);
     for (const std::string& name : names) {
         if (CB_FAILED(status) || walk.stopped) {
             break;

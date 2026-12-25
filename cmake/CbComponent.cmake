@@ -42,6 +42,25 @@ function(cb_write_def_file json name out_file)
   set(${out_file} "${def}" PARENT_SCOPE)
 endfunction()
 
+# The exports of another DLL passed on by this one (component.json's "forwards"), each under its own name and ordinal: the loader sends
+# a call straight to that DLL. Elsewhere a program that links this library finds that one's functions through it.
+function(cb_forward_exports def forwarded)
+  string(REGEX REPLACE "\\.dll$" "" base "${forwarded}")
+  file(GLOB manifest "${CMAKE_SOURCE_DIR}/*/${base}/component.json")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${manifest}")
+  file(READ "${manifest}" json)
+  string(JSON count LENGTH "${json}" exports)
+  math(EXPR last "${count} - 1")
+  set(text "")
+  foreach(i RANGE ${last})
+    string(JSON symbol GET "${json}" exports ${i} name)
+    string(JSON ordinal GET "${json}" exports ${i} ordinal)
+    string(APPEND text "  ${symbol}=${base}.${symbol} @${ordinal}\n")
+  endforeach()
+  file(READ "${def}" own)
+  file(CONFIGURE OUTPUT "${def}" CONTENT "${own}${text}")
+endfunction()
+
 function(cb_collect_sources out_list)
   file(GLOB sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/src/*.c")
   if(WIN32)
@@ -131,7 +150,7 @@ endfunction()
 function(cb_component)
   cb_read_manifest(manifest)
   # A linked component (RULES.md, "Linked components") is a library of the program, which cmake/Build.cmake builds.
-  # One of kind "dll" is a driver as well: its driver is src/driver/, over that library, and carries its own static C
+  # One of kind "dll" is a DLL as well (a driver, or a subsystem of its own like DotNet.dll): its C functions are src/driver/, over that library, and it carries its own static C
   # runtime as that code is built: nothing of the C++ library crosses the C interface (CbDriver.h). Its tests are
   # tests/driver/<Name>Test.cpp, one program each.
   string(JSON linked ERROR_VARIABLE not_linked GET "${manifest_json}" linked)
@@ -147,12 +166,24 @@ function(cb_component)
   if(kind STREQUAL "dll")
     set(target "${name}.dll")
     add_library(${target} SHARED ${sources})
+    string(JSON forwarded ERROR_VARIABLE forwards_none GET "${manifest_json}" forwards)
     if(WIN32)
       cb_write_def_file("${manifest_json}" "${name}" def_file)
+      if(NOT forwards_none)
+        cb_forward_exports("${def_file}" "${forwarded}")
+      endif()
       target_sources(${target} PRIVATE "${def_file}")
     endif()
-    # PUBLIC: a component's public headers may include its dependencies' public headers.
-    cb_link_dependencies(${target} PUBLIC ${manifest_dependencies})
+    if(WIN32 AND NOT forwards_none)
+      # Its users get the headers of what it passes on, and not the libraries: their calls go through this DLL.
+      cb_link_dependencies(${target} PRIVATE ${manifest_dependencies})
+      foreach(dependency IN LISTS manifest_dependencies)
+        target_include_directories(${target} PUBLIC $<TARGET_PROPERTY:${dependency},INTERFACE_INCLUDE_DIRECTORIES>)
+      endforeach()
+    else()
+      # PUBLIC: a component's public headers may include its dependencies' public headers.
+      cb_link_dependencies(${target} PUBLIC ${manifest_dependencies})
+    endif()
   elseif(kind STREQUAL "lib")
     set(target "${name}.lib")
     add_library(${target} STATIC ${sources})

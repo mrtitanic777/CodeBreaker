@@ -498,12 +498,12 @@ See [how CodeBreaker is built](docs/design/architecture.md).
 CodeBreaker is built like a small operating system: a platform layer, a kernel, drivers, subsystems, an SDK and shells. A layer
 only uses the layers below it, and every build checks that.
 
-<img src="docs/images/layers.png" width="680" alt="The layers of CodeBreaker, from the top: CodeBreaker.exe and the USB starter, CodeBreaker.lib, the format drivers and subsystems, Core.dll, Platform.dll, then Windows XP to 11 and Linux.">
+<img src="docs/images/layers.png" width="680" alt="The layers of CodeBreaker, from the top: CodeBreaker.exe and the USB starter, CodeBreaker.dll, the format drivers and subsystems, Core.dll, Platform.dll, then Windows XP to 11 and Linux.">
 
 | Folder | What's there |
 |---|---|
 | [`shells`](shells) | The program, `CodeBreaker.exe`: its commands, window and MCP server |
-| [`sdk`](sdk) | The SDK: `CodeBreaker.lib`, and the C and C++ library with its headers |
+| [`sdk`](sdk) | The SDK: `CodeBreaker.dll` (the door into the kernel), and the C and C++ library with its headers |
 | [`subsystems`](subsystems) | Decompilers, languages, .NET, Java, Xbox 360, building, emulation and checking |
 | [`drivers`](drivers) | File formats: Windows, Xbox, consoles, disc and disk images, archives |
 | [`kernel`](kernel) | `Platform.dll` (the operating system), `Core.dll` (objects and drivers), settings, storage and jobs |

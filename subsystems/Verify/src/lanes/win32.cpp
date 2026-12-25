@@ -14,6 +14,7 @@
 #include "core/text.hpp"
 #include "decompile/decompiler.hpp"
 #include "formats/pe_functions.hpp"
+#include "jobs/workers.hpp"
 #include "verify/lanes/win32_internal.hpp"
 #include "base/stage_timer.hpp"
 
@@ -30,6 +31,23 @@ std::string file_stamp(const stdfs::path& file) {
     if (ec) return "";
     const auto time = cb::fs::last_write_time(file, ec);
     return std::format("{}:{}:{}", file.filename().string(), size, ec ? 0 : time.time_since_epoch().count());
+}
+
+// A build as its judge needs it: the thunk compiler's stubs, and where each function is in the original and in the rebuild.
+std::string handed_over(const Win32Stubs& stubs, const std::map<std::string, Win32Lane::Item>& items) {
+    jobs::TokenWriter out;
+    out.integer(static_cast<std::int64_t>(stubs.at.size()));
+    for (const auto& [va, name] : stubs.at) {
+        const auto argc = stubs.argc.find(name);
+        const bool known = argc != stubs.argc.end();   // (no `ret` was found, or one that removes no whole number of arguments: they differ)
+        out.integer(static_cast<std::int64_t>(va)).text(name).integer(!known ? -2 : argc->second.value_or(-1));
+    }
+    out.integer(static_cast<std::int64_t>(items.size()));
+    for (const auto& [name, item] : items) {
+        out.text(name).text(item.key).integer(item.va).text(fs::to_text(item.dll)).integer(static_cast<std::int64_t>(item.entry)).integer(item.regs)
+            .integer(static_cast<std::int64_t>(item.result));
+    }
+    return out.str();
 }
 
 }  // namespace
@@ -84,10 +102,11 @@ Profile Win32Lane::profile(const stdfs::path&) const {
 // ---- the module as source --------------------------------------------------------------------------------------------------------
 
 std::unique_ptr<Prepared> Win32Lane::prepare(const stdfs::path& module_path, const stdfs::path& work) const {
+    if (!services_.compilable) throw UsageError("the 32-bit lane has no way to make a module compilable");
     auto p = std::make_unique<PreparedModule>();
     const std::vector<std::uint32_t> addresses = functions(module_path);
     const std::vector<decompile::c_text::Va> starts(addresses.begin(), addresses.end());
-    p->module = decompile::c_text::compilable32(services_.decompiler, module_path, starts, work);
+    p->module = services_.compilable(module_path, starts, work);
     const decompile::c_text::Compilable32& m = p->module;
     p->header = m.preamble;
     p->order = m.order;
@@ -113,6 +132,7 @@ std::unique_ptr<Prepared> Win32Lane::prepare(const stdfs::path& module_path, con
 // ---- the build -------------------------------------------------------------------------------------------------------------------
 
 Built Win32Lane::build(const Prepared& prepared, const stdfs::path& module_path, const stdfs::path& work) const {
+    if (!services_.build_dll) throw UsageError("the 32-bit lane has no way to build the functions");
     const auto& p = static_cast<const PreparedModule&>(prepared);
     const decompile::c_text::Compilable32& m = p.module;
     auto ctx = std::make_shared<Context>(services_, module_path);
@@ -147,24 +167,7 @@ Built Win32Lane::build(const Prepared& prepared, const stdfs::path& module_path,
         const auto va = p.va.find(name);
         if (va != p.va.end() && !stub_addresses.contains(static_cast<std::uint64_t>(va->second))) placed.push_back(name);
     }
-    // where the functions the build lacks are jumped to: every function the module has, by the name the decompiler gives it
-    std::map<std::string, std::uint64_t> originals;
-    {
-        const formats::pe_functions::PeCarve carve = formats::pe_functions::PeCarve::open(module_path);
-        std::set<std::string> imported;
-        for (const auto& [slot, import] : carve.imports()) imported.insert(import.name);
-        const std::vector<std::uint32_t> addresses = functions(module_path);
-        const std::vector<decompile::c_text::Va> starts(addresses.begin(), addresses.end());
-        for (const auto& [va, name] : decompile::describe::function_names(carve.image(), starts, imported)) originals[name] = static_cast<std::uint64_t>(va);
-    }
-    build::functions::Texts texts;
-    for (const auto& [name, text] : m.texts) texts[name] = text;
-    std::vector<std::string> cflags;
-    for (const std::string_view flag : decompile::c_text::cflags()) cflags.emplace_back(flag);
-    const build::functions::Build32Input input{.header = m.preamble, .texts = texts, .order = placed, .outdir = work, .cflags = cflags, .originals = originals};
-    build::functions::Tools32 tools = services_.tools;
-    if (services_.import_lines_for) tools.import_lines = services_.import_lines_for(module_path, m.imports);
-    const build::functions::Built32 b = services_.builder.build32(tools, input);
+    const build::functions::Built32 b = services_.build_dll(module_path, m, placed, work);
 
     Built built;
     std::map<std::string, Item> items;
@@ -186,6 +189,43 @@ Built Win32Lane::build(const Prepared& prepared, const stdfs::path& module_path,
         built.items.push_back(name);
         items[name] = std::move(item);
     }
+    for (const auto& [name, code] : b.objects) {   // (what its declaration tells the judge goes with its code)
+        const auto item = items.find(name);
+        built.objects[name] = item == items.end() ? code : std::format("{} {} {}", code, item->second.regs, static_cast<int>(item->second.result));
+    }
+    if (const Win32Footprints* all = ctx->footprints())
+        for (const auto& [name, item] : items)
+            if (const std::string& digest = all->of(item.va).digest; !digest.empty()) built.footprints[name] = digest;
+    built.handed = handed_over(ctx->stubs, items);
+    built.judge = [ctx, items = std::move(items)](const std::string& name) { return judge_function(*ctx, items.at(name)); };
+    return built;
+}
+
+Built Win32Lane::reopen(const std::string& handed, const stdfs::path& module_path) const {
+    auto ctx = std::make_shared<Context>(services_, module_path);
+    jobs::TokenReader in(handed);
+    for (std::int64_t n = in.integer(); n > 0; --n) {
+        const auto va = static_cast<std::uint64_t>(in.integer());
+        const std::string name = in.text();
+        const std::int64_t argc = in.integer();
+        ctx->stubs.at[va] = name;
+        if (argc != -2) ctx->stubs.argc[name] = argc == -1 ? std::nullopt : std::optional<std::int64_t>(argc);
+    }
+    Built built;
+    std::map<std::string, Item> items;
+    for (std::int64_t n = in.integer(); n > 0; --n) {
+        std::string name = in.text();
+        Item item;
+        item.key = in.text();
+        item.va = static_cast<std::uint32_t>(in.integer());
+        item.dll = fs::from_text(in.text());
+        item.entry = static_cast<std::uint64_t>(in.integer());
+        item.regs = static_cast<int>(in.integer());
+        item.result = static_cast<Result>(in.integer());
+        built.items.push_back(name);
+        items.emplace(std::move(name), std::move(item));
+    }
+    built.handed = handed;
     built.judge = [ctx, items = std::move(items)](const std::string& name) { return judge_function(*ctx, items.at(name)); };
     return built;
 }
@@ -208,13 +248,13 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
             // `rep stosd` (dnr.exe's memset over 64 KB: 16,418 steps for the original, 229,414 for the loop, the same 16,387 writes) -- and stop at
             // the step limit where the original returned. Such a run is tried again with room before it counts as different -- also where the
             // original itself stopped at the limit: the rebuild must reach every call the original made by then.
-            compare::Fingerprint b = win32::fingerprint(context, item.dll, item.entry, shaped(v), context.original);
+            compare::Fingerprint b = win32::fingerprint(context, item.dll, item.entry, shaped(v), item.va);
             if (b.truncated && b.exit != compare::kExitWildCall) {
                 const compare::Fingerprint a = win32::fingerprint(context, context.original, item.va, shaped(v));
                 if (a.exit == compare::kExitReturned || a.exit == compare::kExitTruncated) {
                     Vector roomy = shaped(v);
                     roomy.room = kRoom;
-                    b = win32::fingerprint(context, item.dll, item.entry, roomy, context.original);
+                    b = win32::fingerprint(context, item.dll, item.entry, roomy, item.va);
                 }
             }
             return b;
@@ -232,7 +272,7 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
             const std::vector<std::string> paths = lane_common::path_limits(found.get());
             limits.insert(limits.end(), paths.begin(), paths.end());
         }
-        return {outcome.verdict, outcome.reason, limits, outcome.detail};
+        return {outcome.verdict, outcome.reason, limits, outcome.detail, !context.strayed(item.va)};
     });
     return made;
 }

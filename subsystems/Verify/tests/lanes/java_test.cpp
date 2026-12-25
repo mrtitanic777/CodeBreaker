@@ -165,6 +165,11 @@ CB_TEST("verify.lanes.java.the_build_has_a_unit_for_every_class_and_a_judge_for_
     CB_CHECK(!stdfs::exists(dir.path() / "work" / "units" / "Foo.cpp"));
     CB_CHECK_EQ(fs::read_text(dir.path() / "work" / "units" / "Bar.cpp"), "#include \"stdafx.h\"\n#include \"Bar.h\"\n");
     CB_CHECK(static_cast<bool>(built.judge));
+    // another process opens the same build from what is handed over
+    const Built opened = JavaLane(no_tools, fake_convert).reopen(built.handed, dir.path() / "src");
+    CB_CHECK(opened.items == built.items);
+    CB_CHECK_EQ(opened.handed, built.handed);
+    CB_CHECK(static_cast<bool>(opened.judge));
 });
 
 CB_TEST("verify.lanes.java.the_host_compiler_judges_what_compiles", [] {
