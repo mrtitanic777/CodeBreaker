@@ -147,23 +147,25 @@ public:
 
     // How the lane finds what it asks of the world (everything but the build's own files and the decompiler's).
     struct Services {
-        decompile::c_text::Services& decompiler;
-        build::functions::FunctionBuilder& builder;
-        build::functions::Tools32 tools;
+        // What makes a build; a program that only judges has neither.
+        // The module's functions decompiled and made compilable, in `work`.
+        std::function<decompile::c_text::Compilable32(const std::filesystem::path& module, const std::vector<decompile::c_text::Va>& functions,
+                                                      const std::filesystem::path& work)>
+            compilable = {};
+        // The functions in `order` compiled and linked into one DLL.
+        std::function<build::functions::Built32(const std::filesystem::path& module, const decompile::c_text::Compilable32& made,
+                                                const std::vector<std::string>& order, const std::filesystem::path& work)>
+            build_dll = {};
+        build::functions::Tools32 tools = {};                        // (part of the profile)
         // How the emulator finds modules by name and path (the corpus's retail copies), and the headers' declarations.
-        emulate::emulator::Environment tracer;
+        emulate::emulator::Environment tracer = {};
         // How many arguments (dwords) an import takes: the headers' answer, else the knowledge base's table; nullopt when not known.
-        std::function<std::optional<std::int64_t>(std::string_view dll, std::string_view name)> import_argc;
+        std::function<std::optional<std::int64_t>(std::string_view dll, std::string_view name)> import_argc = {};
         // The starts of the functions the thunk compiler generated in a flat-thunk module: not C, not rebuilt, and entered as imports.
-        std::function<std::vector<std::uint64_t>(const std::filesystem::path& module)> flat_thunk_stubs;
+        std::function<std::vector<std::uint64_t>(const std::filesystem::path& module)> flat_thunk_stubs = {};
         emulate::pcode::LifterSet* lifters = nullptr;                // none: inputs are guessed, not found path by path
-        lane_common::FingerprintStore fingerprints;                  // unset: nothing is kept
-        std::function<std::optional<std::string>(const std::filesystem::path&)> content_sha;   // the corpus's SHA-256
-        // The link lines (import statements) an object file of THIS module needs for the imports its code calls: what the module imports
-        // by name and by number is the module's own, so the function is asked per build (`used`: the imports the module's C calls).
-        // Unset: `tools.import_lines` serves every module.
-        std::function<std::function<std::vector<std::string>(ByteView object)>(const std::filesystem::path& module, const std::vector<std::string>& used)>
-            import_lines_for;
+        lane_common::FingerprintStore fingerprints = {};             // unset: nothing is kept
+        std::function<std::optional<std::string>(const std::filesystem::path&)> content_sha = {};   // the corpus's SHA-256
     };
 
     // What judging a function needs of the whole build: shared by every function of it, and safe to use from several threads.

@@ -1,4 +1,4 @@
-// Judge.exe's tests: the store takes a match only from the judge, and anything else from anyone.
+// Judge.exe's tests: the store takes a match only from the judge, and anything else from anyone; and the judge has nothing in it that makes a build.
 #include "JudgeProgram.hpp"
 
 #include "store/function_store.hpp"
@@ -7,6 +7,8 @@
 #include <cstdio>
 #include <exception>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 
 namespace {
@@ -35,9 +37,20 @@ bool Records(cb::store::FunctionStore& store, const char* address, const char* v
     }
 }
 
+// Whether this program, which has all of Judge.exe in it, also has what the decompiler is given its surroundings by. The compiler keeps the name of a
+// class with virtual functions in a program that uses it. (the name is put together here, so that this test does not hold it itself)
+bool HasMakers(const char* program) {
+    std::string name = "Kit";
+    name += "Environment";
+    std::ifstream file(program, std::ios::binary);
+    const std::string bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    return bytes.empty() || bytes.find(name) != std::string::npos;
+}
+
 }  // namespace
 
-int main() {
+int main(int, char** started) {
+    EXPECT(!HasMakers(started[0]));  // (engine/lane_makers.cpp is linked in by a program that calls install_lane_makers)
     const std::filesystem::path folder = std::filesystem::temp_directory_path() / "cb_judge_test";
     std::error_code ignored;
     std::filesystem::remove_all(folder, ignored);

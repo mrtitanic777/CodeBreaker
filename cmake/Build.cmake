@@ -50,6 +50,7 @@ set(CB_AREA_ROOTS
   ${CB_REPO}/subsystems/Port/include
   ${CB_REPO}/subsystems/Recompile/include
   ${CB_REPO}/subsystems/Verify/include
+  ${CB_REPO}/subsystems/Verify.Translate/include
   ${CB_REPO}/subsystems/Source/include
   ${CB_REPO}/subsystems/Engine/include
   ${CB_REPO}/sdk/CodeBreaker.Files/include
@@ -104,6 +105,7 @@ set(CB_AREA_ROOTS
   ${CB_REPO}/subsystems/Port/src
   ${CB_REPO}/subsystems/Recompile/src
   ${CB_REPO}/subsystems/Verify/src
+  ${CB_REPO}/subsystems/Verify.Translate/src
   ${CB_REPO}/subsystems/Source/src
   ${CB_REPO}/subsystems/Engine/src
   ${CB_REPO}/sdk/CodeBreaker.Sdk/src
@@ -220,6 +222,9 @@ set(CB_ONE_AREA_Recompile "recompile")
 set(CB_SRC_verify "${CB_REPO}/subsystems/Verify/src")
 set(CB_TESTS_verify "${CB_REPO}/subsystems/Verify/tests")
 set(CB_ONE_AREA_Verify "verify")
+set(CB_SRC_conform "${CB_REPO}/subsystems/Verify.Translate/src")
+set(CB_TESTS_conform "${CB_REPO}/subsystems/Verify.Translate/tests")
+set(CB_ONE_AREA_Verify.Translate "conform")
 set(CB_SRC_source "${CB_REPO}/subsystems/Source/src")
 set(CB_TESTS_source "${CB_REPO}/subsystems/Source/tests")
 set(CB_ONE_AREA_Source "source")
@@ -272,6 +277,7 @@ set(CB_AREA_l2 "${CB_REPO}/subsystems/Language.L2/src")
 set(CB_AREA_translate "${CB_REPO}/subsystems/Language/src")
 set(CB_AREA_ui "${CB_REPO}/shells/CodeBreaker.App/src")
 set(CB_AREA_verify "${CB_REPO}/subsystems/Verify/src")
+set(CB_AREA_conform "${CB_REPO}/subsystems/Verify.Translate/src")
 set(CB_AREA_xbox360 "${CB_REPO}/subsystems/Xbox360/src")
 set(CB_AREA_xna "${CB_REPO}/subsystems/Xna/src")
 # CodeBreaker in C++ (docs/development/cpp-guide.md, section 15): one tree, `src/`, one build. Each area is a static library
@@ -640,6 +646,7 @@ if(EXISTS ${CB_REPO}/kernel/Core.Jobs/tests/worker_probe_main.cpp)   # (a source
 endif()
 
 cb_area(verify)
+cb_area(conform)
 
 cb_area(app)
 if(WIN32)
@@ -828,7 +835,7 @@ get_property(CB_ALL_AREAS GLOBAL PROPERTY CB_AREAS)
 # ---- the libraries each library links to: A names B when code of A calls code B defines. The graph has no cycles, and GNU ld reads each library once,
 # in order, so a call that makes one fails the Linux link: move the shared piece down, or invert the call. ----
 target_link_libraries(cb_analyze PUBLIC cb_base cb_core cb_formats cb_jobs cb_knowledge cb_platforms cb_symbols)
-target_link_libraries(cb_app PUBLIC cb_analyze cb_base cb_build cb_compare cb_core cb_coverage cb_decompile cb_engine cb_exact cb_files cb_formats cb_invert cb_java cb_jobs cb_knowledge cb_naming cb_platforms cb_recompile cb_source cb_store cb_symbols cb_toolchain cb_translate cb_ui cb_verify cb_xna)
+target_link_libraries(cb_app PUBLIC cb_analyze cb_base cb_build cb_compare cb_conform cb_core cb_coverage cb_decompile cb_engine cb_exact cb_files cb_formats cb_invert cb_java cb_jobs cb_knowledge cb_naming cb_platforms cb_recompile cb_source cb_store cb_symbols cb_toolchain cb_translate cb_ui cb_verify cb_xna)
 target_link_libraries(cb_base PUBLIC cb_core cb_database)
 target_link_libraries(cb_cache PUBLIC cb_core cb_database)
 target_link_libraries(cb_build_tools PUBLIC cb_core)
@@ -838,6 +845,7 @@ target_link_libraries(cb_database PUBLIC cb_core cb_sqlite3)
 target_link_libraries(cb_build PUBLIC cb_base cb_core cb_decompile cb_exact cb_formats cb_l2 cb_platforms cb_store cb_symbols cb_toolchain)
 target_link_libraries(cb_build_replay PUBLIC cb_build cb_core)
 target_link_libraries(cb_compare PUBLIC cb_analyze cb_base cb_core cb_decompile cb_formats cb_jobs cb_knowledge cb_platforms cb_store)
+target_link_libraries(cb_conform PUBLIC cb_base cb_core cb_dotnet cb_java cb_l2 cb_translate)
 target_link_libraries(cb_coverage PUBLIC cb_base cb_core cb_engine cb_formats cb_platforms cb_store cb_verify)
 target_link_libraries(cb_decompile PUBLIC cb_analyze cb_base cb_core cb_formats cb_knowledge cb_l2 cb_platforms cb_store cb_symbols cb_toolchain)
 target_link_libraries(cb_decompile PUBLIC $<LINK_ONLY:cb_decompiler>)   # (decompile/capstone_provider: the SLEIGH reader behind the Capstone API; link only: its compile settings would change the precompiled header cb_core shares)
@@ -857,7 +865,7 @@ target_link_libraries(cb_naming PUBLIC cb_analyze cb_base cb_build cb_compare cb
 target_link_libraries(cb_platforms PUBLIC cb_base cb_core cb_formats)
 target_link_libraries(cb_port PUBLIC cb_base cb_core cb_dosexec cb_store cb_translate cb_verify)
 target_link_libraries(cb_recompile PUBLIC cb_base cb_core cb_decompile cb_decompiler cb_formats cb_platforms cb_store cb_symbols)
-target_link_libraries(cb_sdk PUBLIC cb_base cb_core cb_decompile cb_decompiler cb_engine cb_files cb_formats cb_l2 cb_source cb_store cb_translate cb_verify)
+target_link_libraries(cb_sdk PUBLIC cb_base cb_conform cb_core cb_decompile cb_decompiler cb_engine cb_files cb_formats cb_l2 cb_source cb_store cb_translate cb_verify)
 target_link_libraries(cb_source PUBLIC cb_analyze cb_base cb_build cb_compare cb_core cb_decompile cb_decompiler cb_emulate cb_exact cb_formats cb_jobs cb_knowledge cb_l2 cb_platforms cb_store cb_symbols cb_toolchain cb_translate)
 target_link_libraries(cb_store PUBLIC cb_base cb_core cb_formats cb_knowledge)
 target_link_libraries(cb_symbols PUBLIC cb_base cb_core cb_formats cb_knowledge cb_platforms cb_store)

@@ -15,6 +15,7 @@
 #include "core/text.hpp"
 #include "decompile/decompiler.hpp"
 #include "engine/lane_kit_internal.hpp"
+#include "engine/lane_kit_shared.hpp"
 #include "engine/lane_registry.hpp"
 #include "engine/machine_lanes.hpp"
 #include "formats/detect.hpp"
@@ -115,11 +116,11 @@ build::functions::FunctionBuilder& LaneKit::Impl::builder() {
     base::cache::Cache& shared = cache();
     std::lock_guard hold(lock);
     if (!builder_) {
-        build_cache_ = std::make_unique<KitBuildCache>(shared);
+        build_cache_ = std::make_shared<KitBuildCache>(shared);
         build::functions::BuilderOptions options;
         options.cache = build_cache_.get();
         options.workers = config.worker_policy();
-        builder_ = std::make_unique<build::functions::FunctionBuilder>(options);
+        builder_ = std::make_shared<build::functions::FunctionBuilder>(options);
     }
     return *builder_;
 }
@@ -135,16 +136,38 @@ decompile::decompiler::Decompiler& LaneKit::Impl::decompiler() {
         c.cache = &shared;
         c.environment = &env;
         c.limits = config.budget_limits();
-        decompiler_ = std::make_unique<decompile::decompiler::Decompiler>(std::move(c));
+        decompiler_ = std::make_shared<decompile::decompiler::Decompiler>(std::move(c));
     }
     return *decompiler_;
 }
 
-KitEnvironment& LaneKit::Impl::environment() {
+ArgumentSizes& LaneKit::Impl::sizes() {
     knowledge::Knowledge& kb = knowledge();
     std::lock_guard hold(lock);
-    if (!environment_) environment_ = std::make_unique<KitEnvironment>(config, *corpus, kb);
+    if (!sizes_) sizes_ = std::make_unique<ArgumentSizes>(*corpus, kb);
+    return *sizes_;
+}
+
+KitEnvironment& LaneKit::Impl::environment() {
+    knowledge::Knowledge& kb = knowledge();
+    ArgumentSizes& argument_sizes = sizes();
+    std::lock_guard hold(lock);
+    if (!environment_) environment_ = std::make_shared<KitEnvironment>(config, *corpus, kb, argument_sizes);
     return *environment_;
+}
+
+// ---- what makes builds ---------------------------------------------------------------------------------------------------------
+
+namespace {
+const LaneMakers* g_makers = nullptr;   // (set at the start of main, before any lane is made)
+}
+
+const LaneMakers* lane_makers() { return g_makers; }
+void set_lane_makers(const LaneMakers& makers) { g_makers = &makers; }
+
+source::image_writer::Written lane_kit::console_written(std::string_view console, const stdfs::path& module, const stdfs::path& out) {
+    if (g_makers == nullptr) throw UsageError(std::format("this program writes no source for {}: it only judges", console));
+    return g_makers->console(console, module, out);
 }
 
 // ---- the 32-bit lane ---------------------------------------------------------------------------------------------------------
@@ -155,16 +178,13 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::win32_lane() {
         if (impl_->win32_) return impl_->win32_;
     }
     Impl& i = *impl_;
-    decompile::decompiler::Decompiler& decompiler = i.decompiler();
-    build::functions::FunctionBuilder& builder = i.builder();
-    KitEnvironment& env = i.environment();
-    ArgumentSizes& sizes = env.sizes();
+    ArgumentSizes& sizes = i.sizes();
     emulate::pcode::LifterSet* lifters = i.lifters();
     base::cache::Cache& cache = i.cache();
     knowledge::Knowledge& kb = i.knowledge();
     const toolchain::watcom::OpenWatcom ow = i.openwatcom();
 
-    verify::lanes::Win32Lane::Services services{decompiler, builder, {}, {}, nullptr, nullptr, lifters, {}, nullptr, {}};
+    verify::lanes::Win32Lane::Services services{.lifters = lifters};
     // OpenWatcom's 32-bit tools: the compiler and the linker, the base address and the C runtime the link lines carry
     build::functions::Tools32& tools = services.tools;
     tools.wcc = {ow.tool("wcc386"), ow.environment(toolchain::watcom::Target::Win32)};
@@ -200,10 +220,7 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::win32_lane() {
     services.flat_thunk_stubs = [&sizes](const stdfs::path& module) { return sizes.flat_thunk_stubs(module); };
     services.fingerprints = verify::lane_common::store_of(cache);
     services.content_sha = [&corpus](const stdfs::path& p) { return corpus.sha(p); };
-    services.import_lines_for = [&env, &ow, &i](const stdfs::path& module, const std::vector<std::string>& used) {
-        return env.import_lines(module, used, ow);
-    };
-    (void)i;
+    if (const LaneMakers* makers = lane_makers()) makers->win32(*this, services);
     auto lane = std::make_shared<verify::lanes::Win32Lane>(std::move(services));
     std::lock_guard hold(impl_->lock);
     return impl_->win32_ = std::move(lane);
@@ -255,8 +272,7 @@ verify::reconstruct::Services LaneKit::reconstruct_services(const verify::recons
     s.content_sha = [&corpus](const stdfs::path& p) { return corpus.sha(p); };
     s.scratch = scratch();
     s.decompiler_rev = std::to_string(decompile::decompiler::kRevision);
-    KitEnvironment& env = i.environment();
-    s.identify = [&env](const stdfs::path& module) { return env.identify(module); };
+    if (const LaneMakers* makers = lane_makers()) s.identify = [this, makers](const stdfs::path& module) { return makers->identify(*this, module); };
     s.judge_batch = [this](const verify::reconstruct::Services::JudgeBatch& batch) { return judge_apart(batch); };
     // functions judged at once: the setting `judge_threads`, else the budget of the machine
     const std::int64_t threads = i.config.integer("judge_threads").value_or(i.config.worker_policy().workers ? i.config.worker_policy().workers : 4);

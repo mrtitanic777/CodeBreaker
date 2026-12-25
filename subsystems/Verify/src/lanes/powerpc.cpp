@@ -579,8 +579,9 @@ Profile PowerPcLane::profile(const stdfs::path&) const {
 }
 
 std::unique_ptr<Prepared> PowerPcLane::prepare(const stdfs::path& module_path, const stdfs::path& work) const {
+    if (!services_.compilable) throw UsageError("the PowerPC lane has no way to make a module compilable");
     auto p = std::make_unique<PreparedPowerPc>();
-    p->module = decompile::c_text::compilable_powerpc(services_.decompiler, module_path, work);
+    p->module = services_.compilable(module_path, work);
     const translate::l2::Made& made = p->module.made;
     p->header = made.header();
     p->order = made.order();
@@ -617,6 +618,7 @@ std::shared_ptr<PowerPcLane::Context> PowerPcLane::context_of(const Image& origi
 }
 
 Built PowerPcLane::build(const Prepared& prepared, const stdfs::path& module_path, const stdfs::path& work) const {
+    if (!services_.build_dll) throw UsageError("the PowerPC lane has no way to build the functions");
     const auto& p = static_cast<const PreparedPowerPc&>(prepared);
     const decompile::c_text::ModulePPC& m = p.module;
     const Image original = services_.read_image(module_path);
@@ -625,11 +627,7 @@ Built PowerPcLane::build(const Prepared& prepared, const stdfs::path& module_pat
     const std::uint64_t span_of_image = top > original.base ? top - original.base : 0;
     const std::uint64_t base = (original.base + std::max<std::uint64_t>(kRebuiltOffset, (span_of_image + 0xFFFF) & ~std::uint64_t{0xFFFF})) & 0xFFFF0000ULL;
 
-    build::functions::Texts texts;
-    for (const auto& [name, text] : m.made.texts()) texts[name] = text;
-    std::vector<std::string> externs;
-    for (const auto& entry : m.externs) externs.push_back(entry.first);
-    const build::functions::BuiltPowerPc b = services_.builder.build_powerpc(services_.tools, m.made.header(), texts, p.order, externs, work, base);
+    const build::functions::BuiltPowerPc b = services_.build_dll(m, p.order, work, base);
 
     // where each function ends: at the start of the next thing the image has (a function, an import stub, an inlined run), or its code's end
     std::set<std::uint64_t> starts;

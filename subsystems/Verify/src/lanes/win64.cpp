@@ -1036,8 +1036,9 @@ Profile Win64Lane::profile(const stdfs::path&) const {
 }
 
 std::unique_ptr<Prepared> Win64Lane::prepare(const stdfs::path& module_path, const stdfs::path& work) const {
+    if (!services_.compilable) throw UsageError("the 64-bit lane has no way to make a module compilable");
     auto p = std::make_unique<PreparedX64>();
-    p->module = decompile::c_text::compilable_x64(services_.decompiler, module_path, work);
+    p->module = services_.compilable(module_path, work);
     const translate::l2::Made& made = p->module.made;
     p->header = made.header();
     p->order = made.order();
@@ -1077,15 +1078,13 @@ std::string handed_over(const std::optional<stdfs::path>& dll, const Win64Lane::
 }  // namespace
 
 Built Win64Lane::build(const Prepared& prepared, const stdfs::path& module_path, const stdfs::path& work) const {
+    if (!services_.build_dll) throw UsageError("the 64-bit lane has no way to build the functions");
     const auto& p = static_cast<const PreparedX64&>(prepared);
     const decompile::c_text::ModuleX64& m = p.module;
     auto ctx = std::make_shared<Context>();
     ctx->original = read_image(module_path);
     const std::uint64_t base = (ctx->original.end + kRebuiltGap + 0xFFFF) & ~std::uint64_t{0xFFFF};
-    const OrderedMap<std::string, std::string> written = m.made.texts();
-    build::functions::Texts texts;
-    for (const auto& [name, text] : written) texts[name] = text;
-    const build::functions::BuiltPowerPc b = services_.builder.build_x64(services_.tools, m.made.header(), texts, p.order, work, base, std::nullopt, m.cplusplus);
+    const build::functions::BuiltPowerPc b = services_.build_dll(m, p.order, work, base);
     if (b.dll) ctx->rebuilt = read_image(*b.dll);
     ctx->sha = services_.content_sha ? services_.content_sha(module_path) : std::nullopt;
     ctx->fingerprints = services_.fingerprints;

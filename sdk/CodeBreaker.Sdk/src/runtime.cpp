@@ -81,6 +81,7 @@ std::mutex& decompile_lock() { return runtime().decompile; }
 engine::LaneKit& kit() {
     Runtime& r = runtime();
     std::lock_guard hold(r.lock);
+    engine::install_lane_makers();
     if (!r.kit) r.kit = std::make_unique<engine::LaneKit>(config::Config::load(r.root));
     return *r.kit;
 }

@@ -166,6 +166,7 @@ std::unique_ptr<Prepared> JavaLane::prepare(const stdfs::path& module_path, cons
     }
     std::error_code ec;
     stdfs::remove_all(m->out, ec);
+    if (!convert_) throw UsageError("the Java lane has no way to convert a program");
     m->summary = convert_(m->src, m->out);
     for (const stdfs::path& file : java::corpus::discover(m->src)) m->sources[fs::to_text(file.stem())] = file;
     const std::set<std::string> markers(m->summary.markers.begin(), m->summary.markers.end());   // (the dropped empty markers)

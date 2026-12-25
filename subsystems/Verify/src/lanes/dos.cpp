@@ -53,6 +53,7 @@ Profile DosLane::profile(const std::filesystem::path&) const {
 std::unique_ptr<Prepared> DosLane::prepare(const std::filesystem::path& module_path,
                                            const std::filesystem::path& work) const {
     auto m = std::make_unique<PreparedProgram>();
+    if (!writer_) throw UsageError("the DOS lane has no writer for a program's source");
     m->written = writer_(module_path, work / "source");
     const Written& r = m->written;
     // (a program that did not get as far as source has none)

@@ -34,6 +34,7 @@
     "Toolchain.lib",
     "Verify.Coverage.lib",
     "Verify.Exact.lib",
+    "Verify.Translate.lib",
     "Verify.lib",
     "Xna.lib"
   ],

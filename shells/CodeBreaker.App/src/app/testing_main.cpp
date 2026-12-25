@@ -5,12 +5,14 @@
 #include "core/testing.hpp"
 #include "core/sys.hpp"
 #include "decompile/capstone_provider.hpp"
+#include "engine/lane_kit.hpp"
 #include "store/judge_seat.hpp"
 
 int main(int argc, char** argv) {
     cb::sys::use_utf8_console();
     if (cb::env::flag("CB_TEST_CRASH_TRACE")) cb::crash_trace::on();
     cb::decompile::install_capstone_provider();   // the Capstone API on CodeBreaker's own disassembler
+    cb::engine::install_lane_makers();
     cb::store::take_judge_seat();                // its tests judge in this process
     return cb::testing::run_all(argc, argv);
 }

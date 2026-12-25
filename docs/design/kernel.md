@@ -29,7 +29,7 @@ separate program that decides what counts as proven.
 | The decompiler in Core.dll (`Dc`) | done; its text is `decompiler.exe`'s, byte for byte, on the modules measured below |
 | CodeBreaker's commands using `Dc` | done for up to 64 functions of an x86 program at a time; a larger module, another processor, or a second try at an oversized function still starts `decompiler.exe` |
 | Judge.exe | done: it judges in its own process, and the store takes a match from no other; on `lz32.dll` every verdict, reason and source is as before |
-| A small Judge.exe (only the emulator, the comparison and the formats) | begun: every kind of program comes to it decompiled and built, and it opens, judges and records it. It still links the whole engine (25 MB): each kind's judge and its maker are one class |
+| A small Judge.exe (only the emulator, the comparison and the formats) | done: every kind of program comes to it decompiled and built, and it opens, judges and records it. The decompiler, the source writers and the compilers are not in it, which its test checks: 15 MB, 25 before |
 | CodeBreaker.dll, the only door into the kernel | done for the shells and the SDK, which RuleCheck holds to it. The engine's own decompile calls still open Core.dll directly |
 | `Worker.exe`: a worker process with its own copy of the kernel, for a module's functions | done |
 | The cache (`Cc`), names and types (`Cm`), and the C compilers, linker and assembler (`Bd`) in Core.dll | done |

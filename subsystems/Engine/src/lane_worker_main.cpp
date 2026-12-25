@@ -6,6 +6,7 @@
 
 int main(int argc, char** argv) {
     cb::decompile::install_capstone_provider();   // the Capstone API on CodeBreaker's own disassembler, as codebreaker.exe's main does
+    cb::engine::install_lane_makers();
     cb::jobs::WorkerKinds kinds;
     cb::engine::LaneKit::register_worker_kinds(kinds);
     if (const std::optional<int> rc = cb::jobs::run_as_worker(kinds, argc, argv)) return *rc;

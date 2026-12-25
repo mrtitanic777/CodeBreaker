@@ -62,13 +62,8 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::java_lane() {
         t.shim_sources = data.path({"probe_shims"});
         return t;
     };
-    // One conversion at a time: an assembly shares its profile sets and project hooks between conversions.
-    std::shared_ptr<java::assembly::Assembly> assembly = java::production::make_assembly(config, data);
-    auto turn = std::make_shared<std::mutex>();
-    verify::lanes::JavaLane::Convert convert = [assembly, turn](const stdfs::path& java_dir, const stdfs::path& out_dir) {
-        std::lock_guard hold(*turn);
-        return assembly->converter(std::string(verify::lanes::JavaLane::kCppStandard))(java_dir, out_dir);
-    };
+    const LaneMakers* makers = lane_makers();
+    verify::lanes::JavaLane::Convert convert = makers != nullptr ? makers->java(config, data) : verify::lanes::JavaLane::Convert();
     auto lane = std::make_shared<verify::lanes::JavaLane>(std::move(tools), std::move(convert));
     std::lock_guard hold(impl_->lock);
     return impl_->java_ = std::move(lane);

@@ -79,35 +79,6 @@ int kit_judge_share(const jobs::Args& args) {
     return 0;
 }
 
-// One build's answer, as lines of tokens: the report, the image, the folder, and what the builds found.
-int kit_build_share(const jobs::Args& args) {
-    jobs::TokenReader in(fs::read_text(fs::from_text(args.at(0))));
-    config::Config config = read_settings(in);
-    const std::string module = in.text(), outdir = in.text();
-    const bool call = in.integer() != 0;
-    LaneKit kit(std::move(config));
-    const build::module::ModuleBuilder builder(kit.module_services());
-    build::module::BuildOptions options;
-    if (!outdir.empty()) options.outdir = fs::from_text(outdir);
-    options.call = call;
-    options.log = [](std::string_view) {};
-    const build::module::Built b = builder.build(module, options);
-    jobs::TokenWriter out;
-    out.text(b.report()).text(b.image ? fs::to_text(*b.image) : std::string()).text(b.folder ? fs::to_text(*b.folder) : std::string());
-    const auto pairs = [&](const auto& map) {
-        out.integer(static_cast<std::int64_t>(map.size()));
-        for (const auto& [k, v] : map) out.text(k).text(v);
-    };
-    pairs(b.gated);
-    pairs(b.rejected);
-    out.integer(static_cast<std::int64_t>(b.placed_c.size()));
-    for (const std::string& n : b.placed_c) out.text(n);
-    out.integer(static_cast<std::int64_t>(b.moved_c.size()));
-    for (const std::string& n : b.moved_c) out.text(n);
-    fs::write_text(fs::from_text(args.at(1)), out.str());
-    return 0;
-}
-
 }  // namespace
 
 void kit_detail::write_settings(jobs::TokenWriter& out, const config::Config& config) {
@@ -144,7 +115,7 @@ bool hosting_workers() { return g_hosting.load(); }
 void LaneKit::register_worker_kinds(jobs::WorkerKinds& kinds) {
     register_all_lanes();   // (the platform lanes, in the table of engine/lane_registry.hpp: the host and its workers make the same registrations)
     kinds.add("lane-judge", kit_judge_share);
-    kinds.add("lane-build", kit_build_share);
+    if (const LaneMakers* makers = lane_makers()) makers->workers(kinds);
 }
 
 void LaneKit::set_worker_launcher(jobs::WorkerLauncher launcher) { impl_->launcher = std::move(launcher); }

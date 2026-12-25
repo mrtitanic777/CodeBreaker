@@ -10,7 +10,6 @@
 #include "knowledge/package.hpp"
 #include "symbols/prototypes.hpp"
 #include "engine/lane_kit_internal.hpp"
-#include "source/le_writer.hpp"
 #include "symbols/driver_services.hpp"
 #include "verify/lanes/driver.hpp"
 #include "symbols/knowledge_tables.hpp"
@@ -45,28 +44,7 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::driver_lane() {
     const build::driver::Tools tools = build::driver::find_tools(ow, kit, config.state());
 
     verify::lanes::DriverLaneSpec spec;
-    // The driver written back as assembly source (one NASM file that assembles to the file) and built by the assembler.
-    spec.writer = [](const stdfs::path& module, const stdfs::path& out_dir) {
-        verify::lanes::Written w;
-        fs::make_dirs(out_dir);
-        const source::le_writer::Result r = source::le_writer::reconstruct(module, out_dir, {});
-        w.source = r.source;
-        w.linked = r.image.has_value();
-        w.same = r.same;
-        if (r.image) w.built = *r.image;
-        if (!r.log.empty()) w.notes.push_back(r.log);
-        return w;
-    };
-    // A source folder of the driver kit's macros built by OpenWatcom's wasm and wlink, checked against the original.
-    spec.build_source = [tools](const stdfs::path& source, const stdfs::path& original, const stdfs::path& out) {
-        fs::make_dirs(out);
-        const build::driver::BuildResult r = build::driver::build(tools, {.source = source, .work = out, .original = original});
-        verify::lanes::DriverLaneSpec::Rebuilt rebuilt;
-        rebuilt.linked = r.linked;
-        rebuilt.log = r.log;
-        if (r.path) rebuilt.image = *r.path;
-        return rebuilt;
-    };
+    if (const LaneMakers* makers = lane_makers()) makers->driver(tools, spec);
     spec.tools = [tools] {
         std::map<std::string, stdfs::path> out;
         out["wasm"] = tools.wasm;
@@ -119,12 +97,11 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::powerpc_lane() {
     build::functions::PowerPcTools tools{*folder / "cl.exe", *folder / "link.exe", *lib};
     std::error_code ec;
     if (!stdfs::is_regular_file(tools.cl, ec) || !stdfs::is_regular_file(tools.link, ec) || !stdfs::is_regular_file(tools.lib, ec)) return nullptr;
-    decompile::decompiler::Decompiler& decompiler = i.decompiler();
-    build::functions::FunctionBuilder& builder = i.builder();
     emulate::pcode::LifterSet* lifters = i.lifters();
     base::cache::Cache& cache = i.cache();
     base::Corpus& corpus = *i.corpus;
-    verify::lanes::PowerPcLane::Services services{decompiler, builder, std::move(tools), read_powerpc_image, lifters, verify::lane_common::store_of(cache), nullptr};
+    verify::lanes::PowerPcLane::Services services{.read_image = read_powerpc_image, .lifters = lifters, .fingerprints = verify::lane_common::store_of(cache)};
+    if (const LaneMakers* makers = lane_makers()) makers->powerpc(*this, tools, services);
     services.content_sha = [&corpus](const stdfs::path& p) { return corpus.sha(p); };
     auto lane = std::make_shared<verify::lanes::PowerPcLane>(std::move(services));
     std::lock_guard hold(impl_->lock);
@@ -148,7 +125,8 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::win64_lane() {
     if (!tools) return nullptr;
     knowledge::Knowledge& kb = i.knowledge();
     base::Corpus& corpus = *i.corpus;
-    verify::lanes::Win64Lane::Services services{i.decompiler(), i.builder(), std::move(*tools), nullptr, verify::lane_common::store_of(i.cache()), nullptr};
+    verify::lanes::Win64Lane::Services services{.fingerprints = verify::lane_common::store_of(i.cache())};
+    if (const LaneMakers* makers = lane_makers()) makers->win64(*this, *tools, services);
     // how many arguments an import takes, as the Windows SDK declares it (a varargs function: the ones before the dots)
     services.import_argc = [&kb](std::string_view name) -> std::optional<int> {
         const symbols::prototypes::Prototype* p = symbols::prototype(kb, "win64", name);

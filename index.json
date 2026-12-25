@@ -165,6 +165,7 @@
         "Verify.lib",
         "Verify.Coverage.lib",
         "Verify.Exact.lib",
+        "Verify.Translate.lib",
         "Xna.lib",
         "CodeBreaker.Files.lib",
         "CodeBreaker.Sdk.lib",
@@ -597,6 +598,7 @@
         "Verify.lib",
         "Verify.Coverage.lib",
         "Verify.Exact.lib",
+        "Verify.Translate.lib",
         "Xna.lib",
         "CodeBreaker.Sdk.lib",
         "CodeBreaker.App.lib"
@@ -1351,7 +1353,7 @@
         "Runtime.lib"
       ],
       "usedBy": [
-        "Verify.lib",
+        "Verify.Translate.lib",
         "Xna.lib"
       ],
       "exports": [],
@@ -1436,9 +1438,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 196,
-      "lines": 30623,
-      "publicHeaderLines": 3354,
+      "files": 197,
+      "lines": 30794,
+      "publicHeaderLines": 3394,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
     },
@@ -1490,6 +1492,7 @@
         "DotNet.lib",
         "Engine.lib",
         "Verify.lib",
+        "Verify.Translate.lib",
         "Xna.lib",
         "CodeBreaker.App.lib"
       ],
@@ -1520,7 +1523,7 @@
         "Language.Rust.lib",
         "Port.lib",
         "Source.lib",
-        "Verify.lib"
+        "Verify.Translate.lib"
       ],
       "exports": [],
       "linked": true,
@@ -1548,7 +1551,7 @@
         "Language.Java.lib",
         "Language.Python.lib",
         "Language.Rust.lib",
-        "Verify.lib",
+        "Verify.Translate.lib",
         "CodeBreaker.App.lib"
       ],
       "exports": [],
@@ -1573,7 +1576,7 @@
         "Runtime.lib"
       ],
       "usedBy": [
-        "Verify.lib"
+        "Verify.Translate.lib"
       ],
       "exports": [],
       "linked": true,
@@ -1597,7 +1600,8 @@
       "usedBy": [
         "DotNet.lib",
         "Java.lib",
-        "Verify.lib"
+        "Verify.lib",
+        "Verify.Translate.lib"
       ],
       "exports": [],
       "linked": true,
@@ -1630,6 +1634,7 @@
         "Language.Rust.lib",
         "Source.lib",
         "Verify.lib",
+        "Verify.Translate.lib",
         "CodeBreaker.Sdk.lib"
       ],
       "exports": [],
@@ -1653,7 +1658,7 @@
         "Runtime.lib"
       ],
       "usedBy": [
-        "Verify.lib",
+        "Verify.Translate.lib",
         "CodeBreaker.App.lib"
       ],
       "exports": [],
@@ -1678,7 +1683,7 @@
         "Runtime.lib"
       ],
       "usedBy": [
-        "Verify.lib"
+        "Verify.Translate.lib"
       ],
       "exports": [],
       "linked": true,
@@ -1904,7 +1909,6 @@
         "Core.Knowledge.lib",
         "Core.Store.lib",
         "Decompiler.lib",
-        "DotNet.lib",
         "Emulator.lib",
         "Formats.Archives.dll",
         "Formats.Media.dll",
@@ -1912,13 +1916,8 @@
         "Formats.Windows.dll",
         "Formats.lib",
         "Java.lib",
-        "Language.CSharp.lib",
-        "Language.Go.lib",
         "Language.Java.lib",
         "Language.L2.lib",
-        "Language.Python.lib",
-        "Language.Rust.lib",
-        "Language.lib",
         "Runtime.lib",
         "Symbols.lib",
         "Toolchain.lib"
@@ -1931,11 +1930,11 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 133,
-      "lines": 37301,
-      "publicHeaderLines": 5283,
-      "largestFile": "tests/translate/java_ports_test.cpp",
-      "largestFileLines": 1578
+      "files": 95,
+      "lines": 29262,
+      "publicHeaderLines": 4868,
+      "largestFile": "src/gate16/isolated16.cpp",
+      "largestFileLines": 1522
     },
     {
       "binary": "Verify.Coverage.lib",
@@ -1990,6 +1989,37 @@
       "publicHeaderLines": 6458,
       "largestFile": "src/draft/forms.cpp",
       "largestFileLines": 2295
+    },
+    {
+      "binary": "Verify.Translate.lib",
+      "folder": "subsystems/Verify.Translate",
+      "layer": "subsystem",
+      "kind": "lib",
+      "description": "Translated programs judged: a program and its translation to another language run side by side, and the languages' conformance.",
+      "dependencies": [
+        "Core.Base.lib",
+        "DotNet.lib",
+        "Java.lib",
+        "Language.CSharp.lib",
+        "Language.Go.lib",
+        "Language.Java.lib",
+        "Language.L2.lib",
+        "Language.Python.lib",
+        "Language.Rust.lib",
+        "Language.lib",
+        "Runtime.lib"
+      ],
+      "usedBy": [
+        "CodeBreaker.Sdk.lib",
+        "CodeBreaker.App.lib"
+      ],
+      "exports": [],
+      "linked": true,
+      "files": 38,
+      "lines": 8006,
+      "publicHeaderLines": 425,
+      "largestFile": "tests/java_ports_test.cpp",
+      "largestFileLines": 1578
     },
     {
       "binary": "Xbox360.lib",
@@ -2124,6 +2154,7 @@
         "Language.L2.lib",
         "Runtime.lib",
         "Source.lib",
+        "Verify.Translate.lib",
         "Verify.lib"
       ],
       "usedBy": [
@@ -2132,7 +2163,7 @@
       "exports": [],
       "linked": true,
       "files": 29,
-      "lines": 5878,
+      "lines": 5879,
       "publicHeaderLines": 2300,
       "largestFile": "include/cb/cb.hpp",
       "largestFileLines": 574
@@ -2195,6 +2226,7 @@
         "Toolchain.lib",
         "Verify.Coverage.lib",
         "Verify.Exact.lib",
+        "Verify.Translate.lib",
         "Verify.lib",
         "Xna.lib"
       ],
@@ -2204,7 +2236,7 @@
       "exports": [],
       "linked": true,
       "files": 210,
-      "lines": 46015,
+      "lines": 46018,
       "publicHeaderLines": 5481,
       "largestFile": "src/app/Windows/window_render_win.cpp",
       "largestFileLines": 2501
@@ -2244,12 +2276,12 @@
       "usedBy": [],
       "exports": [],
       "files": 4,
-      "lines": 92,
+      "lines": 105,
       "publicHeaderLines": 4,
       "largestFile": "tests/JudgeTest.cpp",
-      "largestFileLines": 63,
+      "largestFileLines": 76,
       "longestFunction": "main",
-      "longestFunctionLines": 24
+      "longestFunctionLines": 25
     },
     {
       "binary": "Worker.exe",
@@ -2309,8 +2341,8 @@
     }
   ],
   "totals": {
-    "components": 62,
-    "lines": 1615183,
+    "components": 63,
+    "lines": 1615338,
     "exports": 106
   }
 }

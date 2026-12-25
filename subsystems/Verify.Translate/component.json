@@ -1,0 +1,24 @@
+{
+  "name": "Verify.Translate",
+  "kind": "lib",
+  "layer": "subsystem",
+  "prefix": "",
+  "description": "Translated programs judged: a program and its translation to another language run side by side, and the languages' conformance.",
+  "dependencies": [
+    "Core.Base.lib",
+    "DotNet.lib",
+    "Java.lib",
+    "Language.CSharp.lib",
+    "Language.Go.lib",
+    "Language.Java.lib",
+    "Language.L2.lib",
+    "Language.Python.lib",
+    "Language.Rust.lib",
+    "Language.lib",
+    "Runtime.lib"
+  ],
+  "exports": [],
+  "linked": {
+    "target": "cb_conform"
+  }
+}

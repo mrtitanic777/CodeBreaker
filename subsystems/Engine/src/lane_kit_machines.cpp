@@ -36,7 +36,6 @@
 #include "formats/sms.hpp"
 #include "formats/zx.hpp"
 #include "source/console_writer.hpp"
-#include "source/dos_writer.hpp"
 #include "verify/lanes/dos.hpp"
 #include "verify/lanes/image_lane.hpp"
 #include "verify/lanes/msx.hpp"
@@ -447,43 +446,8 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::dos_lane() {
     Impl& i = *impl_;
     const toolchain::watcom::OpenWatcom ow = i.openwatcom();
     if (build::driver::tool(ow, "wasm").empty() || build::driver::tool(ow, "wlink").empty()) return nullptr;
-    LaneKit* kit = this;
-    source::dos_writer::Options options = source::dos_writer::options_for(ow, i.config.state() / "assembly_probes.json");
-    options.build_windows = [kit](const stdfs::path& program, const stdfs::path& outdir) {   // a DOS+Windows file: its Windows module built whole
-        source::dos_writer::WindowsBuild w;
-        try {
-            const build::module::ModuleBuilder builder(kit->module_services());
-            build::module::BuildOptions build_options;
-            build_options.outdir = outdir / "windows";
-            build_options.log = [](std::string_view) {};
-            const build::module::Built b = builder.build(fs::to_text(program), build_options);
-            w.linked = b.linked();
-            w.functions = b.functions;
-            std::set<std::string> stand_ins(b.absent.begin(), b.absent.end());
-            for (const auto& [name, why] : b.rejected) stand_ins.insert(name);
-            w.stand_ins.assign(stand_ins.begin(), stand_ins.end());
-            w.undefined = b.undefined;
-            for (const auto& x : b.imports_extra) w.extra_imports.push_back(x.module + "." + x.text());
-            w.ran = b.ran.size();
-            for (const build::module::RanExport& r : b.ran) w.ran_same += r.same;
-            w.error = b.error;
-        } catch (const Error& e) {
-            w.error = e.what();
-        }
-        return w;
-    };
-    lanes::Writer writer = [options](const stdfs::path& module, const stdfs::path& out) {
-        lanes::Written w;
-        fs::make_dirs(out);
-        const source::dos_writer::Result r = source::dos_writer::reconstruct(module, out, options);
-        if (!r.sources.empty()) w.source = r.sources.front();
-        for (const auto& [address, f] : r.functions) w.functions[address] = f.name;
-        w.linked = r.linked;
-        w.same = r.same;
-        w.notes = r.notes;
-        if (r.image) w.built = *r.image;
-        return w;
-    };
+    const LaneMakers* makers = lane_makers();
+    lanes::Writer writer = makers != nullptr ? makers->dos(*this, ow) : lanes::Writer();
     lanes::DosLane::Tools tools = [ow] {
         std::map<std::string, stdfs::path> out;
         out["wasm"] = build::driver::tool(ow, "wasm");
@@ -561,7 +525,7 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::machine_lane(std::string_vie
     } else if (name == "zx") {
         spec = flat_spec(FlatMachine{
             std::string(lanes::zx::kKind), lanes::zx::kRev, {lanes::zx::kRomLow, lanes::zx::kRomHigh},
-            [](const stdfs::path& m, const stdfs::path& out) { return source::console_writer::reconstruct("zx", m, out); },
+            [](const stdfs::path& m, const stdfs::path& out) { return lane_kit::console_written("zx", m, out); },
             [](const stdfs::path& m) {
                 const formats::zx::Program p = formats::zx::read(m);
                 return std::make_tuple(p.origin, p.image, p.memory);
@@ -569,7 +533,7 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::machine_lane(std::string_vie
     } else if (name == "msx") {
         spec = flat_spec(FlatMachine{
             std::string(lanes::msx::kKind), lanes::msx::kRev, {lanes::msx::kRomLow, lanes::msx::kRomHigh},
-            [](const stdfs::path& m, const stdfs::path& out) { return source::console_writer::reconstruct("msx", m, out); },
+            [](const stdfs::path& m, const stdfs::path& out) { return lane_kit::console_written("msx", m, out); },
             [](const stdfs::path& m) {
                 const formats::msx::Program p = formats::msx::read(m);
                 return std::make_tuple(p.origin, p.image, Bytes());
@@ -577,7 +541,7 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::machine_lane(std::string_vie
     } else if (name == "coleco") {
         spec = flat_spec(FlatMachine{
             "coleco", 1, {0, 0},
-            [](const stdfs::path& m, const stdfs::path& out) { return source::console_writer::reconstruct("coleco", m, out); },
+            [](const stdfs::path& m, const stdfs::path& out) { return lane_kit::console_written("coleco", m, out); },
             [](const stdfs::path& m) {
                 const formats::coleco::Program p = formats::coleco::read(m);
                 return std::make_tuple(formats::coleco::kOrigin, p.image, Bytes());
@@ -586,7 +550,7 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::machine_lane(std::string_vie
     } else if (name == "cpc") {
         spec = flat_spec(FlatMachine{
             "cpc", 1, {0, 0},
-            [](const stdfs::path& m, const stdfs::path& out) { return source::console_writer::reconstruct("cpc", m, out); },
+            [](const stdfs::path& m, const stdfs::path& out) { return lane_kit::console_written("cpc", m, out); },
             [](const stdfs::path& m) {
                 const formats::cpc::Program p = formats::cpc::read(m);
                 return std::make_tuple(p.origin, p.image, p.memory);

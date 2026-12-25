@@ -479,6 +479,16 @@
     },
     {
       "group": "subsystems",
+      "name": "Verify.Translate",
+      "layer": "subsystem",
+      "areas": [
+        "conform"
+      ],
+      "target": "cb_conform",
+      "description": "Translated programs judged: a program and its translation to another language run side by side, and the languages' conformance."
+    },
+    {
+      "group": "subsystems",
       "name": "Source",
       "layer": "subsystem",
       "areas": [

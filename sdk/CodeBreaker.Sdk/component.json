@@ -16,6 +16,7 @@
     "Language.L2.lib",
     "Runtime.lib",
     "Source.lib",
+    "Verify.Translate.lib",
     "Verify.lib"
   ],
   "exports": [],

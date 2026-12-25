@@ -178,7 +178,7 @@ build::module::Services LaneKit::module_services() {
             t.wasm = ow.tool("wasm");
             t.wlink = ow.tool("wlink");
             t.env = ow.environment(toolchain::watcom::Target::Win32);
-            i.prober_ = std::make_unique<build::assembly::Prober>(t, config.state() / "assembly_probes.json");
+            i.prober_ = std::make_shared<build::assembly::Prober>(t, config.state() / "assembly_probes.json");
         }
     }
 
@@ -235,7 +235,7 @@ build::module::Services LaneKit::module_services() {
         return env.import_lines(file, std::vector<std::string>(used.begin(), used.end()), ow)(object);
     };
     s.call_export = [&i, &corpus, &kb](const stdfs::path& file, std::string_view kind, const build::definitions::Export& e) -> build::module::CallOutcome {
-        ArgumentSizes& sizes = i.environment().sizes();
+        ArgumentSizes& sizes = i.sizes();
         if (kind == "pe") {
             emulate::emulator::Environment tracer_env;
             tracer_env.resolve = [&corpus](std::string_view name) { return corpus.resolve(name); };
@@ -316,7 +316,7 @@ build::module::Services LaneKit::module_services() {
         return verify::gate16::contract16::mismatches(describer, file, folder, image, names);
     };
     s.gate_stamp = [&i, &kb] {
-        ArgumentSizes& sizes = i.environment().sizes();
+        ArgumentSizes& sizes = i.sizes();
         emulate::pcode::LifterSet* lifters = i.lifters();
         // (and the checker's and the runner's revisions: checker 2 names a callback passed to Windows by its function, 3 a local's address passed with DS, 4 the calls in the order made and a pointer's overlapping pair, 5 a stored far pointer to one of
         // the module's functions as that function, 6 a run again over other bytes below the frame (a local read and never set), 7 the arguments of a call that leaves them to its caller, 8 GetProcAddress answers with a function that can be called, 9-13 runs whose calls answer differently and the arguments of the functions that leave them to their caller; emulators 2 ends a run at a call that never returns, FatalExit, 4 loads any selector value as real mode did,
