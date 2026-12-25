@@ -409,6 +409,16 @@
     },
     {
       "group": "subsystems",
+      "name": "DotNet.Client",
+      "layer": "subsystem",
+      "areas": [
+        "dotnet_client"
+      ],
+      "target": "cb_dotnet_client",
+      "description": "DotNet.dll's functions with C++ types."
+    },
+    {
+      "group": "subsystems",
       "name": "Xna",
       "layer": "subsystem",
       "areas": [

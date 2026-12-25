@@ -7,7 +7,7 @@
   "dependencies": [
     "Core.Base.lib",
     "Decompiler.PowerPC.lib",
-    "DotNet.lib",
+    "DotNet.Client.lib",
     "Formats.Archives.dll",
     "Formats.Media.dll",
     "Formats.Platforms.lib",

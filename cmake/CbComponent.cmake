@@ -150,7 +150,7 @@ endfunction()
 function(cb_component)
   cb_read_manifest(manifest)
   # A linked component (RULES.md, "Linked components") is a library of the program, which cmake/Build.cmake builds.
-  # One of kind "dll" is a driver as well: its driver is src/driver/, over that library, and carries its own static C
+  # One of kind "dll" is a DLL as well (a driver, or a subsystem of its own like DotNet.dll): its C functions are src/driver/, over that library, and it carries its own static C
   # runtime as that code is built: nothing of the C++ library crosses the C interface (CbDriver.h). Its tests are
   # tests/driver/<Name>Test.cpp, one program each.
   string(JSON linked ERROR_VARIABLE not_linked GET "${manifest_json}" linked)

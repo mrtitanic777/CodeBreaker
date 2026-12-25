@@ -41,10 +41,11 @@ CodeBreaker is laid out like Windows NT. A layer calls only the layers below it.
 Two kinds of component exist ([RULES.md](../../RULES.md)):
 
 - **Binaries** (`Platform.dll`, `Core.dll`, the drivers `Formats.Windows.dll`, `Formats.Xbox.dll`, `Formats.Consoles.dll`,
-  `Formats.Media.dll`, `Formats.Archives.dll`, and the programs) meet through exported C functions with fixed ordinals, opaque
+  `Formats.Media.dll`, `Formats.Archives.dll`, `DotNet.dll`, and the programs) meet through exported C functions with fixed ordinals, opaque
   handles and caller-owned buffers.
 - **Linked components** (the decompiler, the languages, the emulator and the rest of the subsystems) are static libraries linked
-  into the program. Their interface is their C++ headers. There are no subsystem DLLs.
+  into the program. Their interface is their C++ headers. One subsystem is a DLL: `DotNet.dll`, which the rest of the program calls
+  through the library `DotNet.Client` ([kernel.md](kernel.md)).
 
 Each component is a folder with `include/`, `src/` and `tests/`, and a `README.md`. The C++ rules are in
 [the C++ guide](../development/cpp-guide.md).

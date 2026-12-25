@@ -4,7 +4,6 @@
 #include <algorithm>
 #include <array>
 #include <format>
-#include <sstream>
 
 #include <nlohmann/json.hpp>
 
@@ -15,7 +14,7 @@
 #include "core/process.hpp"
 #include "core/text.hpp"
 #include "core/tools.hpp"
-#include "dotnet/decompiler/ilspycmd/ilspycmd_program.hpp"
+#include "dotnet_client/dotnet_client.hpp"
 #include "formats/media.hpp"
 #include "formats/pe.hpp"
 
@@ -141,10 +140,9 @@ void decompile(const std::filesystem::path& assembly, const std::filesystem::pat
     const std::optional<stdfs::path> external = find_ilspycmd(tools);
     if (!external) {
         // the built-in decompiler (ILSpy ported: the same project ilspycmd writes)
-        std::ostringstream out, err;
-        const int code = dotnet::decompiler::ilspycmd::run_ilspycmd(args, out, err);
-        if (code != 0)
-            throw ToolError("decompiler", code, jr_last(std::string(text::trim(err.str().empty() ? out.str() : err.str())), 500),
+        const dotnet_client::Decompiled ran = dotnet_client::run_decompiler(args);
+        if (ran.exit_code != 0)
+            throw ToolError("decompiler", ran.exit_code, jr_last(std::string(text::trim(ran.err.empty() ? ran.out : ran.err)), 500),
                             "failed on " + assembly.filename().string());
         return;
     }

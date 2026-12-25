@@ -2,14 +2,15 @@
 
 ## Purpose
 
-The .NET metadata reader and the decompiler ported from ILSpy.
+CodeBreaker's .NET, in a DLL of its own: the metadata reader, the decompiler ported from ILSpy and the C# writer. A program that never
+meets .NET never loads it.
 
-A library linked into the program (RULES.md, "Linked components"), built by `cmake/Build.cmake` as `cb_dotnet`.
+`cmake/Build.cmake` builds the code as the library `cb_dotnet`; `src/driver/` is the DLL over it (RULES.md, "Linked components").
 
 ## Exports
 
-Its C++ headers, under `include/`.
+Five C functions, in [CbDotNet.h](include/CbDotNet.h). CodeBreaker's own code calls them through [DotNet.Client](../DotNet.Client/README.md).
 
 ## Dependencies
 
-Formats.Windows.dll, Formats.lib, Java.lib, Language.CSharp.lib, Language.Java.lib, Language.L2.lib, Runtime.lib
+Formats.Windows.dll, Formats.lib, Language.L2.lib, Platform.dll, Runtime.lib

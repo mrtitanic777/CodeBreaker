@@ -1,0 +1,17 @@
+{
+  "name": "DotNet.Client",
+  "kind": "lib",
+  "layer": "subsystem",
+  "prefix": "",
+  "description": "DotNet.dll's functions with C++ types: what the program's own code calls to decompile .NET, write C# or read an assembly. The DLL is loaded by the first call.",
+  "dependencies": [
+    "DotNet.dll",
+    "Language.L2.lib",
+    "Platform.dll",
+    "Runtime.lib"
+  ],
+  "exports": [],
+  "linked": {
+    "target": "cb_dotnet_client"
+  }
+}

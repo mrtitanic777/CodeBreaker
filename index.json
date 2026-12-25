@@ -33,6 +33,8 @@
         "Formats.Media.dll",
         "Formats.Windows.dll",
         "Formats.Xbox.dll",
+        "DotNet.dll",
+        "DotNet.Client.lib",
         "CodeBreaker.dll",
         "CodeBreaker.Start.exe"
       ],
@@ -144,7 +146,8 @@
         "Decompiler.Mips.lib",
         "Decompiler.PowerPC.lib",
         "Decompiler.Retro.lib",
-        "DotNet.lib",
+        "DotNet.dll",
+        "DotNet.Client.lib",
         "Emulator.lib",
         "Engine.lib",
         "Invert.lib",
@@ -176,8 +179,8 @@
       "exports": [],
       "linked": true,
       "files": 133,
-      "lines": 24597,
-      "publicHeaderLines": 8360,
+      "lines": 24598,
+      "publicHeaderLines": 8361,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
     },
@@ -842,7 +845,7 @@
         "Build.lib",
         "Compare.lib",
         "Decompiler.lib",
-        "DotNet.lib",
+        "DotNet.dll",
         "Engine.lib",
         "Java.lib",
         "Source.lib",
@@ -1035,7 +1038,7 @@
         "Build.lib",
         "Compare.lib",
         "Decompiler.lib",
-        "DotNet.lib",
+        "DotNet.dll",
         "Emulator.lib",
         "Engine.lib",
         "Invert.lib",
@@ -1348,15 +1351,60 @@
       "largestFileLines": 1094
     },
     {
-      "binary": "DotNet.lib",
+      "binary": "DotNet.dll",
       "folder": "subsystems/DotNet",
       "layer": "subsystem",
-      "kind": "lib",
-      "description": "The .NET metadata reader and the decompiler ported from ILSpy.",
+      "kind": "dll",
+      "description": "DotNet.dll: the .NET metadata reader, the decompiler ported from ILSpy and the C# writer. The program loads it when they are first asked for (DotNet.Client).",
       "dependencies": [
         "Formats.Windows.dll",
         "Formats.lib",
         "Language.L2.lib",
+        "Platform.dll",
+        "Runtime.lib"
+      ],
+      "usedBy": [
+        "DotNet.Client.lib"
+      ],
+      "exports": [
+        {
+          "name": "CbDotNet_QueryVersion",
+          "ordinal": 1
+        },
+        {
+          "name": "CbDotNet_RunDecompiler",
+          "ordinal": 2
+        },
+        {
+          "name": "CbDotNet_WriteCSharp",
+          "ordinal": 3
+        },
+        {
+          "name": "CbDotNet_DescribeAssembly",
+          "ordinal": 4
+        },
+        {
+          "name": "CbDotNet_ReadResources",
+          "ordinal": 5
+        }
+      ],
+      "linked": true,
+      "files": 874,
+      "lines": 186130,
+      "publicHeaderLines": 63333,
+      "largestFile": "include/dotnet/decompiler/bcl/culture_compare_golden.inc",
+      "largestFileLines": 9884
+    },
+    {
+      "binary": "DotNet.Client.lib",
+      "folder": "subsystems/DotNet.Client",
+      "layer": "subsystem",
+      "kind": "lib",
+      "description": "DotNet.dll's functions with C++ types: what the program's own code calls to decompile .NET, write C# or read an assembly. The DLL is loaded by the first call.",
+      "dependencies": [
+        "DotNet.dll",
+        "Language.L2.lib",
+        "Platform.dll",
         "Runtime.lib"
       ],
       "usedBy": [
@@ -1365,11 +1413,11 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 872,
-      "lines": 185917,
-      "publicHeaderLines": 63261,
-      "largestFile": "include/dotnet/decompiler/bcl/culture_compare_golden.inc",
-      "largestFileLines": 9884
+      "files": 3,
+      "lines": 450,
+      "publicHeaderLines": 82,
+      "largestFile": "src/dotnet_client.cpp",
+      "largestFileLines": 242
     },
     {
       "binary": "Emulator.lib",
@@ -1625,7 +1673,8 @@
       "usedBy": [
         "Build.lib",
         "Decompiler.lib",
-        "DotNet.lib",
+        "DotNet.dll",
+        "DotNet.Client.lib",
         "Engine.lib",
         "Java.lib",
         "Language.lib",
@@ -2000,7 +2049,7 @@
       "description": "Translated programs judged: a program and its translation to another language run side by side, and the languages' conformance.",
       "dependencies": [
         "Core.Base.lib",
-        "DotNet.lib",
+        "DotNet.Client.lib",
         "Java.lib",
         "Language.CSharp.lib",
         "Language.Go.lib",
@@ -2018,7 +2067,7 @@
       "exports": [],
       "linked": true,
       "files": 42,
-      "lines": 8660,
+      "lines": 8650,
       "publicHeaderLines": 495,
       "largestFile": "tests/java_ports_test.cpp",
       "largestFileLines": 1578
@@ -2048,7 +2097,7 @@
       "dependencies": [
         "Core.Base.lib",
         "Decompiler.PowerPC.lib",
-        "DotNet.lib",
+        "DotNet.Client.lib",
         "Formats.Archives.dll",
         "Formats.Media.dll",
         "Formats.Platforms.lib",
@@ -2063,7 +2112,7 @@
       "exports": [],
       "linked": true,
       "files": 27,
-      "lines": 6706,
+      "lines": 6689,
       "publicHeaderLines": 850,
       "largestFile": "src/port.cpp",
       "largestFileLines": 1033
@@ -2343,8 +2392,8 @@
     }
   ],
   "totals": {
-    "components": 63,
-    "lines": 1616277,
-    "exports": 106
+    "components": 64,
+    "lines": 1616914,
+    "exports": 111
   }
 }

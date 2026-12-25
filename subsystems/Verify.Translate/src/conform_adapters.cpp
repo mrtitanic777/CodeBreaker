@@ -14,7 +14,7 @@
 #include "core/fs.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
-#include "dotnet/decompiler/csharp/l2_syntax_builder.hpp"
+#include "dotnet_client/dotnet_client.hpp"
 #include "java/assembly.hpp"
 #include "base/java_data.hpp"
 #include "java/backends/c_java.hpp"
@@ -39,7 +39,7 @@ namespace cb::translate::conform {
 namespace stdfs = std::filesystem;
 namespace dj = cb::translate::program_judge;
 namespace dotnet_judge = cb::translate::dotnet::judge;
-namespace cs = cb::dotnet::decompiler::csharp;
+namespace cs = cb::dotnet_client;   // the one C# back end, in DotNet.dll
 
 // ---- the machine's tools ----------------------------------------------------------------------------------------------------------------
 
@@ -102,13 +102,6 @@ namespace {
 
 std::string ca_join(const std::vector<std::string>& parts) { return text::join(parts, "; "); }
 
-// What the C# back end declined, as the reasons it gave.
-std::vector<std::string> ca_ledger(cs::L2CSharpProgram& program) {
-    std::vector<std::string> why;
-    for (const cs::L2Gap& g : program.ledger()) why.push_back(std::format("{} {}: {}", g.where, g.kind, g.why));
-    return why;
-}
-
 // ---- Java as C, Rust, Go, C++17: the back ends of the Java runtime family ---------------------------------------------------------------------
 
 Outcome ca_java_c(Job& job) {
@@ -153,9 +146,9 @@ Outcome ca_java_cpp17(Job& job) {
 // ---- C# as C# and C++17 --------------------------------------------------------------------------------------------------------------
 
 // The files the C# back end wrote, built and run with the installed .NET.
-Outcome ca_csharp_run(Job& job, cs::L2CSharpProgram& program, const std::optional<std::string>& main) {
+Outcome ca_csharp_run(Job& job, const cs::CSharp& program, const std::optional<std::string>& main) {
     const std::vector<stdfs::path> files = program.write(job.work / "cs");
-    if (const std::vector<std::string> why = ca_ledger(program); !why.empty()) return {Verdict::Refused, "declined: " + ca_join(why)};
+    if (const std::vector<std::string> why = program.reasons(); !why.empty()) return {Verdict::Refused, "declined: " + ca_join(why)};
     const auto sdk = dotnet::Sdk::find();
     dotnet_judge::CSharpOptions options;
     options.main = main;
@@ -163,15 +156,15 @@ Outcome ca_csharp_run(Job& job, cs::L2CSharpProgram& program, const std::optiona
 }
 
 Outcome ca_csharp_csharp(Job& job) {
-    cs::L2CSharpProgram program(job.units);
+    const cs::CSharp program = cs::write_csharp(job.units);
     return ca_csharp_run(job, program, std::nullopt);
 }
 
 Outcome ca_java_csharp(Job& job) {
-    cs::L2CSharpOptions options;   // Java's library through the rule set java (translate/rules/java_csharp)
+    cs::CSharpOptions options;   // Java's library through the rule set java (translate/rules/java_csharp)
     options.restate_java = rules::java_csharp::csharp_restater(job.shared.java_registry());
     options.runtime_dir = job.config_root() / "translate" / "dotnet" / "runtime";
-    cs::L2CSharpProgram program(job.units, options);
+    const cs::CSharp program = cs::write_csharp(job.units, options);
     return ca_csharp_run(job, program, job.program.main);
 }
 

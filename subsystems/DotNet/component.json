@@ -1,16 +1,38 @@
 {
   "name": "DotNet",
-  "kind": "lib",
+  "kind": "dll",
   "layer": "subsystem",
-  "prefix": "",
-  "description": "The .NET metadata reader and the decompiler ported from ILSpy.",
+  "prefix": "CbDotNet_",
+  "description": "DotNet.dll: the .NET metadata reader, the decompiler ported from ILSpy and the C# writer. The program loads it when they are first asked for (DotNet.Client).",
   "dependencies": [
     "Formats.Windows.dll",
     "Formats.lib",
     "Language.L2.lib",
+    "Platform.dll",
     "Runtime.lib"
   ],
-  "exports": [],
+  "exports": [
+    {
+      "name": "CbDotNet_QueryVersion",
+      "ordinal": 1
+    },
+    {
+      "name": "CbDotNet_RunDecompiler",
+      "ordinal": 2
+    },
+    {
+      "name": "CbDotNet_WriteCSharp",
+      "ordinal": 3
+    },
+    {
+      "name": "CbDotNet_DescribeAssembly",
+      "ordinal": 4
+    },
+    {
+      "name": "CbDotNet_ReadResources",
+      "ordinal": 5
+    }
+  ],
   "linked": {
     "target": "cb_dotnet"
   }

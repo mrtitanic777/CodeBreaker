@@ -43,6 +43,7 @@ set(CB_AREA_ROOTS
   ${CB_REPO}/subsystems/Language.Java/include
   ${CB_REPO}/subsystems/Java/include
   ${CB_REPO}/subsystems/DotNet/include
+  ${CB_REPO}/subsystems/DotNet.Client/include
   ${CB_REPO}/subsystems/Xna/include
   ${CB_REPO}/subsystems/Xbox360/include
   ${CB_REPO}/subsystems/Invert/include
@@ -201,6 +202,9 @@ set(CB_ONE_AREA_Java "java")
 set(CB_SRC_dotnet "${CB_REPO}/subsystems/DotNet/src")
 set(CB_TESTS_dotnet "${CB_REPO}/subsystems/DotNet/tests")
 set(CB_ONE_AREA_DotNet "dotnet")
+set(CB_SRC_dotnet_client "${CB_REPO}/subsystems/DotNet.Client/src")
+set(CB_TESTS_dotnet_client "${CB_REPO}/subsystems/DotNet.Client/tests")
+set(CB_ONE_AREA_DotNet.Client "dotnet_client")
 set(CB_SRC_xna "${CB_REPO}/subsystems/Xna/src")
 set(CB_TESTS_xna "${CB_REPO}/subsystems/Xna/tests")
 set(CB_ONE_AREA_Xna "xna")
@@ -255,6 +259,7 @@ set(CB_AREA_core "${CB_REPO}/kernel/Runtime/src")
 set(CB_AREA_coverage "${CB_REPO}/subsystems/Verify.Coverage/src")
 set(CB_AREA_decompile "${CB_REPO}/subsystems/Decompiler/src")
 set(CB_AREA_dotnet "${CB_REPO}/subsystems/DotNet/src")
+set(CB_AREA_dotnet_client "${CB_REPO}/subsystems/DotNet.Client/src")
 set(CB_AREA_emulate "${CB_REPO}/subsystems/Emulator/src")
 set(CB_AREA_engine "${CB_REPO}/subsystems/Engine/src")
 set(CB_AREA_exact "${CB_REPO}/subsystems/Verify.Exact/src")
@@ -751,6 +756,7 @@ cb_area(xna)
 # .NET: the ECMA-335 metadata reader (dotnet/metadata) and the decompiler ported from ILSpy (dotnet/decompiler):
 # docs/design/dotnet.md.
 cb_area(dotnet)
+cb_area(dotnet_client)   # (what the program calls it through: the .NET code itself is in DotNet.dll, subsystems/DotNet/src/driver)
 
 # The translator's back ends, front ends and the whole-program judge; the interface's helpers (the window is
 # app/window_*: docs/development/cpp-guide.md, section 16).
@@ -847,12 +853,13 @@ target_link_libraries(cb_database PUBLIC cb_core cb_sqlite3)
 target_link_libraries(cb_build PUBLIC cb_base cb_core cb_decompile cb_exact cb_formats cb_l2 cb_platforms cb_store cb_symbols cb_toolchain)
 target_link_libraries(cb_build_replay PUBLIC cb_build cb_core)
 target_link_libraries(cb_compare PUBLIC cb_analyze cb_base cb_core cb_decompile cb_formats cb_jobs cb_knowledge cb_platforms cb_store)
-target_link_libraries(cb_conform PUBLIC cb_base cb_core cb_dotnet cb_java cb_l2 cb_translate)
+target_link_libraries(cb_conform PUBLIC cb_base cb_core cb_dotnet_client cb_java cb_l2 cb_translate)
 target_link_libraries(cb_coverage PUBLIC cb_base cb_core cb_engine cb_formats cb_platforms cb_store cb_verify)
 target_link_libraries(cb_decompile PUBLIC cb_analyze cb_base cb_core cb_formats cb_knowledge cb_l2 cb_platforms cb_store cb_symbols cb_toolchain)
 target_link_libraries(cb_decompile PUBLIC $<LINK_ONLY:cb_decompiler>)   # (decompile/capstone_provider: the SLEIGH reader behind the Capstone API; link only: its compile settings would change the precompiled header cb_core shares)
 target_link_libraries(cb_decompiler PUBLIC cb_zlib)
 target_link_libraries(cb_dotnet PUBLIC cb_core cb_formats cb_l2)
+target_link_libraries(cb_dotnet_client PUBLIC cb_core cb_l2)   # (DotNet.dll itself is loaded when it is first asked, not linked)
 target_link_libraries(cb_emulate PUBLIC cb_base cb_core cb_decompile cb_decompiler cb_formats cb_knowledge cb_platforms cb_symbols)
 target_link_libraries(cb_engine PUBLIC cb_analyze cb_base cb_build cb_core cb_decompile cb_emulate cb_exact cb_formats cb_java cb_jobs cb_knowledge cb_l2 cb_naming cb_platforms cb_source cb_store cb_symbols cb_toolchain cb_translate cb_verify)
 target_link_libraries(cb_exact PUBLIC cb_base cb_core cb_dosexec cb_formats cb_java cb_toolchain)
@@ -875,7 +882,7 @@ target_link_libraries(cb_toolchain PUBLIC cb_base cb_core cb_formats cb_symbols)
 target_link_libraries(cb_translate PUBLIC cb_base cb_core cb_l2 cb_pyfront cb_pysupport)
 target_link_libraries(cb_ui PUBLIC cb_analyze cb_base cb_compare cb_core cb_coverage cb_decompile cb_engine cb_formats cb_java cb_knowledge cb_naming cb_platforms cb_source cb_store cb_symbols cb_verify)
 target_link_libraries(cb_verify PUBLIC cb_base cb_build cb_core cb_decompile cb_emulate cb_formats cb_java cb_jobs cb_knowledge cb_l2 cb_platforms cb_source cb_store cb_symbols cb_toolchain cb_zlib)
-target_link_libraries(cb_xna PUBLIC cb_base cb_core cb_decompile cb_dotnet cb_formats cb_store)
+target_link_libraries(cb_xna PUBLIC cb_base cb_core cb_decompile cb_dotnet_client cb_formats cb_store)
 
 target_link_libraries(cb_tests PRIVATE ${CB_ALL_AREAS})
 

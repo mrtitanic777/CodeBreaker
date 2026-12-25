@@ -44,11 +44,17 @@ separate program that decides what counts as proven.
 3. If it runs code from the opened file, it is a separate program.
 4. If it decides whether a result is right, it is in `Judge.exe` and nowhere else.
 
-**Languages and consoles stay libraries (`.lib`) for now.** Measured on December 25, 2026, 64-bit: of `CodeBreaker.exe`'s 56 MB, 3.4 MB are in
-memory while it waits for work, because Windows reads a program's pages when they are first used. A DLL for each would save neither memory nor
-time. What did cost time was work done at every start whether or not it was needed (looking for Visual Studio, making every command's
-surroundings); that is now done when a command asks for it, which took the start from about 100 ms to 30. A part becomes a DLL when it is to be
-replaced or added without building the program again, or when a small system cannot hold the program: Windows 3.1, for one.
+**A part introduces itself.** A language, a console or a tool is a component with a `src/part.cpp`
+([part.hpp](../../kernel/Core.Base/include/base/part.hpp)): its commands, its help and the files it understands. The build finds them, so adding
+a part is adding a folder.
+
+**A part becomes a DLL where few places call it, because the border then holds by itself.** It is done for order, not for speed: Windows reads a
+program's pages when they are first used, so a DLL saves neither memory nor time at the start (measured on December 25, 2026: of
+`CodeBreaker.exe`'s 56 MB, 3.4 MB are in memory while it waits for work). `DotNet.dll` is the first: five C functions
+([CbDotNet.h](../../subsystems/DotNet/include/CbDotNet.h)) that hand their answers over piece by piece, and a small library with C++ types for the
+callers (`DotNet.Client`). The program is 5.9 MB smaller and the DLL is 9.2, since each carries its own copy of what both use; the start is as
+fast as before, and every conversion gives the same files. A tree goes through as an L2 document, the form every language already reads and
+writes. A part that many others reach into (the decompiler, the L2 tree) stays a library.
 
 ## The managers
 

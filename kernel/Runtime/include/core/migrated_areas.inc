@@ -46,6 +46,7 @@ inline const MigratedArea kMigratedAreas[] = {
     {"translate", "subsystems/Language.Java", false},
     {"java", "subsystems/Java", false},
     {"dotnet", "subsystems/DotNet", false},
+    {"dotnet_client", "subsystems/DotNet.Client", false},
     {"xna", "subsystems/Xna", false},
     {"xbox360", "subsystems/Xbox360", false},
     {"invert", "subsystems/Invert", false},

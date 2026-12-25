@@ -6,7 +6,7 @@
   "description": "Translated programs judged: a program and its translation to another language run side by side, and the languages' conformance.",
   "dependencies": [
     "Core.Base.lib",
-    "DotNet.lib",
+    "DotNet.Client.lib",
     "Java.lib",
     "Language.CSharp.lib",
     "Language.Go.lib",

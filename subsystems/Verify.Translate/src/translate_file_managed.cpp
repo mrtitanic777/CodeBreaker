@@ -12,7 +12,7 @@
 #include "core/text.hpp"
 #include "core/tools.hpp"
 #include "translate/frontends/java/jar.hpp"
-#include "dotnet/decompiler/csharp/l2_syntax_builder.hpp"
+#include "dotnet_client/dotnet_client.hpp"
 #include "java/backends/c_java.hpp"
 #include "translate/backends/go.hpp"
 #include "translate/backends/rust.hpp"
@@ -237,7 +237,7 @@ Result csharp_to(const std::string& to, const stdfs::path& input, const stdfs::p
 // ---- C as C# ---------------------------------------------------------------------------------------------------------------------------
 
 namespace jnj = cb::translate::judge_native_jvm;
-namespace cs = cb::dotnet::decompiler::csharp;
+namespace cs = cb::dotnet_client;   // the one C# back end, in DotNet.dll
 
 // The text of what a native program printed, as the judge compares it.
 dj::Run as_run(const jnj::Run& run) {
@@ -315,11 +315,10 @@ Result c_to_csharp(const stdfs::path& input, const stdfs::path& out, const stdfs
         result.detail = "declined: " + text::join(lowered.declined, "; ");
         return result;
     }
-    cs::L2CSharpProgram written(lowered.units);
+    const cs::CSharp written = cs::write_csharp(lowered.units);
     const std::vector<stdfs::path> files = written.write(judged / "cs");
-    if (!written.ledger().empty()) {
-        std::vector<std::string> why;
-        for (const cs::L2Gap& g : written.ledger()) why.push_back(std::format("{} {}: {}", g.where, g.kind, g.why));
+    if (!written.declined.empty()) {
+        const std::vector<std::string> why = written.reasons();
         result.verdict = Verdict::Refused;
         result.detail = "declined: " + text::join(why, "; ");
         return result;
