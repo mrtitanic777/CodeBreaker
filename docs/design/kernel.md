@@ -44,6 +44,12 @@ separate program that decides what counts as proven.
 3. If it runs code from the opened file, it is a separate program.
 4. If it decides whether a result is right, it is in `Judge.exe` and nowhere else.
 
+**Languages and consoles stay libraries (`.lib`) for now.** Measured on December 25, 2026, 64-bit: of `CodeBreaker.exe`'s 56 MB, 3.4 MB are in
+memory while it waits for work, because Windows reads a program's pages when they are first used. A DLL for each would save neither memory nor
+time. What did cost time was work done at every start whether or not it was needed (looking for Visual Studio, making every command's
+surroundings); that is now done when a command asks for it, which took the start from about 100 ms to 30. A part becomes a DLL when it is to be
+replaced or added without building the program again, or when a small system cannot hold the program: Windows 3.1, for one.
+
 ## The managers
 
 Every export of Core.dll starts with its manager's two letters, so one search finds everything a manager offers.
