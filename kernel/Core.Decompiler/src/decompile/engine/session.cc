@@ -85,6 +85,7 @@ class Image : public LoadImage {
   std::string arch_;
   bool big_ = false;
   int slot_size_ = 4;
+  uint64_t last_code_ = 0;                         // where the last instruction was read (loadFill)
  public:
   Image(const std::string& arch, std::shared_ptr<const std::vector<Span>> spans)
       : LoadImage("codebreaker"), spans_(std::move(spans)), arch_(arch) {
@@ -98,8 +99,11 @@ class Image : public LoadImage {
       if (va >= s.va && va - s.va < s.data.size()) return true;
     return false;
   }
+  // The last instruction was read where the program has no bytes (they read as zeros).
+  bool ranOut() const { return !holds(last_code_); }
   void loadFill(uint1* ptr, int4 size, const Address& addr) override {
     uint64_t a = addr.getOffset();
+    if (size == 16) last_code_ = a;                // (the instruction reader's own size: sleigh.cc, resolve)
     for (int4 i = 0; i < size; ++i) {
       uint64_t va = a + (uint64_t)i;
       auto it = slot_value_.upper_bound(va);
@@ -167,6 +171,7 @@ class Machine : public SleighArchitecture {
  public:
   Machine(const string& fname, const string& target, ostream* estream, Image* image)
       : SleighArchitecture(fname, target, estream), image_(image) {}
+  const Image& image() const { return *image_; }
 };
 
 // x86, 32-bit: a function that returns with `ret N` (N > 0) removes its own N/4 arguments
@@ -2420,7 +2425,10 @@ void decompileOne(Analysis& a, const Description& d, size_t i, std::ostream& out
     }
     m.print->docFunction(t.first);
   } catch (LowlevelError& e) {
-    out << "/* decompile failed: " << e.explain << " */" << std::endl;
+    // Code that runs past the program's last byte (a call that never returns is its end) reads zeros up to the instruction limit.
+    // It says so, and not that it is too long: the callers try a function that is too long again with a limit ten times as high.
+    const bool ran_out = e.explain.rfind("Flow exceeded", 0) == 0 && m.image().ranOut();
+    out << "/* decompile failed: " << (ran_out ? "The code runs past the end of the program's bytes" : e.explain) << " */" << std::endl;
   }
   out << std::endl;
   governor::end_function();

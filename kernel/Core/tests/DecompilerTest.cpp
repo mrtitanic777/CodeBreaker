@@ -118,6 +118,14 @@ void TestProgram(const std::string& flat, const std::string& real) {
     EXPECT(ObQueryObjectByPath("\\Programs\\flat", &object) == CB_STATUS_OBJECT_NAME_NOT_FOUND);
 }
 
+// Code whose last instruction is a call runs on into nothing: it is told apart from code that is too long.
+void TestRunsPastTheEnd(const std::string& cut) {
+    CbHandle program = CB_INVALID_HANDLE;
+    EXPECT(Open("cut", cut, program, nullptr, 0) == CB_STATUS_SUCCESS);
+    EXPECT(Has(Decompiled(program, 0), "decompile failed: The code runs past the end of the program's bytes"));
+    EXPECT(ObCloseHandle(program) == CB_STATUS_SUCCESS);
+}
+
 // A crash comes back as its code, twice, and an exception as itself.
 void TestCrashGuard() {
     int ran = 0;
@@ -157,6 +165,7 @@ int RunDecompilerTests() {
     EXPECT(DcInitialize(languages.c_str(), 0, 60) == CB_STATUS_INVALID_PARAMETER);
     EXPECT(DcInitialize(languages.c_str(), uint64_t{4} << 30, 60) == CB_STATUS_SUCCESS);
     TestProgram(flat, real);
+    TestRunsPastTheEnd("arch\tx86:LE:32:default:windows\nbytes\t401000\t" + path + "\t0\t8\nF\t401000\tcut\t0\n");   // (without its ret)
     EXPECT(KeShutdown() == CB_STATUS_SUCCESS);
     return failures;
 }
