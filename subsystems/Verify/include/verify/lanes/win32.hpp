@@ -181,6 +181,8 @@ public:
     // those the link did not place, are `missing`; a flat thunk's stubs are left to the original.
     Built build(const Prepared& prepared, const std::filesystem::path& module_path, const std::filesystem::path& work) const override;
 
+    Built reopen(const std::string& handed, const std::filesystem::path& module_path) const override;
+
     struct PreparedModule final : Prepared {
         decompile::c_text::Compilable32 module;
         std::map<std::string, std::int64_t> va;      // name -> address (the inverse of by_va)

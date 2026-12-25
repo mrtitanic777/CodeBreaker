@@ -1437,7 +1437,7 @@
       "exports": [],
       "linked": true,
       "files": 196,
-      "lines": 30548,
+      "lines": 30580,
       "publicHeaderLines": 3350,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
@@ -1932,8 +1932,8 @@
       "exports": [],
       "linked": true,
       "files": 133,
-      "lines": 36695,
-      "publicHeaderLines": 5228,
+      "lines": 36750,
+      "publicHeaderLines": 5235,
       "largestFile": "tests/translate/java_ports_test.cpp",
       "largestFileLines": 1578
     },
@@ -2310,7 +2310,7 @@
   ],
   "totals": {
     "components": 62,
-    "lines": 1614384,
+    "lines": 1614471,
     "exports": 106
   }
 }

@@ -14,6 +14,7 @@
 #include "core/text.hpp"
 #include "decompile/decompiler.hpp"
 #include "formats/pe_functions.hpp"
+#include "jobs/workers.hpp"
 #include "verify/lanes/win32_internal.hpp"
 #include "base/stage_timer.hpp"
 
@@ -30,6 +31,23 @@ std::string file_stamp(const stdfs::path& file) {
     if (ec) return "";
     const auto time = cb::fs::last_write_time(file, ec);
     return std::format("{}:{}:{}", file.filename().string(), size, ec ? 0 : time.time_since_epoch().count());
+}
+
+// A build as its judge needs it: the thunk compiler's stubs, and where each function is in the original and in the rebuild.
+std::string handed_over(const Win32Stubs& stubs, const std::map<std::string, Win32Lane::Item>& items) {
+    jobs::TokenWriter out;
+    out.integer(static_cast<std::int64_t>(stubs.at.size()));
+    for (const auto& [va, name] : stubs.at) {
+        const auto argc = stubs.argc.find(name);
+        const bool known = argc != stubs.argc.end();   // (no `ret` was found, or one that removes no whole number of arguments: they differ)
+        out.integer(static_cast<std::int64_t>(va)).text(name).integer(!known ? -2 : argc->second.value_or(-1));
+    }
+    out.integer(static_cast<std::int64_t>(items.size()));
+    for (const auto& [name, item] : items) {
+        out.text(name).text(item.key).integer(item.va).text(fs::to_text(item.dll)).integer(static_cast<std::int64_t>(item.entry)).integer(item.regs)
+            .integer(static_cast<std::int64_t>(item.result));
+    }
+    return out.str();
 }
 
 }  // namespace
@@ -186,6 +204,36 @@ Built Win32Lane::build(const Prepared& prepared, const stdfs::path& module_path,
         built.items.push_back(name);
         items[name] = std::move(item);
     }
+    built.handed = handed_over(ctx->stubs, items);
+    built.judge = [ctx, items = std::move(items)](const std::string& name) { return judge_function(*ctx, items.at(name)); };
+    return built;
+}
+
+Built Win32Lane::reopen(const std::string& handed, const stdfs::path& module_path) const {
+    auto ctx = std::make_shared<Context>(services_, module_path);
+    jobs::TokenReader in(handed);
+    for (std::int64_t n = in.integer(); n > 0; --n) {
+        const auto va = static_cast<std::uint64_t>(in.integer());
+        const std::string name = in.text();
+        const std::int64_t argc = in.integer();
+        ctx->stubs.at[va] = name;
+        if (argc != -2) ctx->stubs.argc[name] = argc == -1 ? std::nullopt : std::optional<std::int64_t>(argc);
+    }
+    Built built;
+    std::map<std::string, Item> items;
+    for (std::int64_t n = in.integer(); n > 0; --n) {
+        std::string name = in.text();
+        Item item;
+        item.key = in.text();
+        item.va = static_cast<std::uint32_t>(in.integer());
+        item.dll = fs::from_text(in.text());
+        item.entry = static_cast<std::uint64_t>(in.integer());
+        item.regs = static_cast<int>(in.integer());
+        item.result = static_cast<Result>(in.integer());
+        built.items.push_back(name);
+        items.emplace(std::move(name), std::move(item));
+    }
+    built.handed = handed;
     built.judge = [ctx, items = std::move(items)](const std::string& name) { return judge_function(*ctx, items.at(name)); };
     return built;
 }

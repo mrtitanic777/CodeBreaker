@@ -2,8 +2,9 @@
 //
 // Unicorn keeps state per process and cb::emulate serialises every call into it, so judging on threads never uses more than about one core. The
 // reconstruction path therefore offers `Services::judge_batch`: here the names to judge are shared out over worker processes of the host program
-// (jobs/workers.hpp), each of which makes its own kit, prepares and builds the module again in a folder of its own (the decompiler's and the
-// compiler's results are kept by content, so that is quick) and judges its share. What travels in files is a line of tokens each way.
+// (jobs/workers.hpp), each of which makes its own kit, opens the build that is handed over and judges its share. A kind that cannot hand its
+// build over yet (Built::handed) has it prepared and built again by each worker, in a folder of its own. What travels in files is a line of
+// tokens each way.
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -36,14 +37,21 @@ int kit_judge_share(const jobs::Args& args) {
     const stdfs::path work = fs::from_text(in.text()) / ("share" + (args.size() > 3 ? args.at(3) : std::string("0")));   // (a folder of each worker's own)
     std::vector<std::string> names;
     for (std::int64_t n = in.integer(); n > 0; --n) names.push_back(in.text());
+    const std::string handed = in.text();
     const auto t0 = std::chrono::steady_clock::now();
     const bool trace = env::flag("CB_LANE_KIT_TRACE");
     const auto since = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); };
     LaneKit kit(config::Config::load(fs::from_text(checkout)));
     const std::shared_ptr<const verify::lanes::Kind> lane = kit.lane_named(lane_name);
     if (!lane) throw UsageError("worker: no lane '" + lane_name + "' is set up here");
-    const std::unique_ptr<verify::lanes::Prepared> prepared = lane->prepare(module, work);
-    const verify::lanes::Built built = lane->build(*prepared, module, work);
+    std::unique_ptr<verify::lanes::Prepared> prepared;   // (kept while its build is judged)
+    verify::lanes::Built built;
+    if (!handed.empty()) {
+        built = lane->reopen(handed, module);
+    } else {
+        prepared = lane->prepare(module, work);
+        built = lane->build(*prepared, module, work);
+    }
     const std::set<std::string_view> have(built.items.begin(), built.items.end());
     if (trace) std::fprintf(stderr, "judge share: %zu names, prepared and built after %.2f s\n", names.size(), since());
     // The workers of one batch share its names: each takes the next one nobody has (a folder made under `claims` is the claim: only one process
@@ -146,6 +154,7 @@ std::optional<std::map<std::string, store::Judgement>> LaneKit::judge_apart(cons
     in.text(fs::to_text(impl_->config.checkout_root())).text(std::string(batch.kind.name())).text(fs::to_text(batch.module)).text(fs::to_text(batch.work))
         .integer(static_cast<std::int64_t>(batch.names.size()));
     for (const std::string& n : batch.names) in.text(n);
+    in.text(batch.built.handed);
     hand.write("in.txt", in.str());
     const stdfs::path claims = hand.file("claims");
     fs::make_dirs(claims);

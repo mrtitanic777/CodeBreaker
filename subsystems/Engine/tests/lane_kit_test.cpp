@@ -97,6 +97,29 @@ CB_TEST("engine.lane_kit.the_worker_kinds_are_registered_and_no_launcher_means_t
     CB_CHECK(kit.lane_named("powerpc") == kit.powerpc_lane());
 });
 
+CB_TEST("engine.lane_kit.a_build_handed_over_is_judged_as_where_it_was_made", [] {
+    const stdfs::path module = "C:/Windows/SysWOW64/version.dll";
+    if (!stdfs::exists(module)) throw cb::testing::Skipped("needs a 64-bit Windows' 32-bit version.dll");
+    const std::optional<config::Config> config = kit_main_config();
+    if (!config) throw cb::testing::Skipped("needs the checkout's configuration");
+    fs::ScopedTempDir state("cb-lane-kit");
+    const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
+    LaneKit maker(config::Config::load(config->checkout_root())), judge(config::Config::load(config->checkout_root()));
+    if (!maker.win32_lane()) throw cb::testing::Skipped("needs the tools of the win32 lane");
+    const auto prepared = maker.win32_lane()->prepare(module, state.path() / "work");
+    const verify::lanes::Built made = maker.win32_lane()->build(*prepared, module, state.path() / "work");
+    CB_CHECK(!made.handed.empty());
+    const verify::lanes::Built opened = judge.win32_lane()->reopen(made.handed, module);
+    CB_CHECK(std::set<std::string>(opened.items.begin(), opened.items.end()) == std::set<std::string>(made.items.begin(), made.items.end()));
+    CB_CHECK(made.items.size() > 50);
+    for (std::size_t i = 0; i < made.items.size(); i += 6) {
+        const store::Judgement here = made.judge(made.items[i]), there = opened.judge(made.items[i]);
+        CB_CHECK(here.verdict == there.verdict && here.reason == there.reason && here.limits == there.limits && here.detail == there.detail);
+    }
+    // a kind that cannot hand its builds over says so
+    if (const auto win16 = judge.lane_named("ne")) CB_CHECK_THROWS_AS(UsageError, win16->reopen("", module));
+});
+
 CB_TEST("engine.lane_kit.an_import_by_name_has_the_size_its_module_says", [] {
     const std::optional<config::Config> config = kit_main_config();
     if (!config) throw cb::testing::Skipped("needs the checkout's configuration");
