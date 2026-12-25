@@ -22,7 +22,7 @@ namespace cb::engine::pipeline {
 
 namespace stdfs = std::filesystem;
 
-World::World(const Environment& environment) : config_(environment.config), kit_(environment.config, environment.corpus) {
+World::World(const Environment& environment) : config_(environment.config), store_folder_(environment.store), kit_(environment.config, environment.corpus) {
     workers_ = environment.workers || engine::hosting_workers();
     if (workers_) kit_.set_worker_launcher(jobs::WorkerLauncher::for_this_program());
 }
@@ -30,7 +30,10 @@ World::World(const Environment& environment) : config_(environment.config), kit_
 World::~World() = default;
 
 store::FunctionStore& World::store() {
-    if (!store_) store_ = std::make_unique<store::FunctionStore>(config_.state("functions.sqlite"), config_.state("db"));
+    if (!store_) {
+        const stdfs::path folder = store_folder_.empty() ? config_.state() : store_folder_;
+        store_ = std::make_unique<store::FunctionStore>(folder / "functions.sqlite", folder / "db");
+    }
     return *store_;
 }
 

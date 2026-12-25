@@ -42,6 +42,7 @@ struct Environment {
     // `jobs::run_as_worker`): judging and building are shared out over processes of it, as many as the machine's budget -- an emulator is one lock
     // per process, so threads alone use about one core. false: everything runs in this process.
     bool workers = false;
+    std::filesystem::path store = {};   // the folder of the function store; empty: the state folder
 };
 
 cli::Command decompile(const Environment& environment);

@@ -1,16 +1,15 @@
 // engine/judge_program.cpp -- see judge_program.hpp.
 #include "engine/judge_program.hpp"
 
+#include <array>
 #include <chrono>
-#include <condition_variable>
 #include <format>
 #include <fstream>
-#include <mutex>
-#include <sstream>
 #include <string>
-#include <thread>
 #include <utility>
 
+#include "CbVerify.h"
+#include "base/kernel.hpp"
 #include "core/env.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
@@ -26,14 +25,14 @@ using Clock = std::chrono::steady_clock;
 
 namespace {
 
-constexpr std::string_view kKind = "judge-module";
-constexpr auto kTold = std::chrono::milliseconds(100);   // how often a step is told, and looked for
+static_assert(jobs::kWorkerFlag == CB_JUDGE_FLAG);   // (what the kernel starts the judge with)
+constexpr auto kTold = std::chrono::milliseconds(100);   // how often a step is told
 
 std::int64_t milliseconds(double seconds) { return static_cast<std::int64_t>(seconds * 1000); }
 
 std::string answer_of(const rc::Outcome& o) {
     jobs::TokenWriter out;
-    out.text("judged").text(o.sha).text(o.profile).text(o.name);
+    out.text(o.sha).text(o.profile).text(o.name);
     for (const std::size_t n : {o.functions, o.judged, o.kept}) out.integer(static_cast<std::int64_t>(n));
     for (const double s : {o.seconds, o.decompile_seconds, o.build_seconds, o.judge_seconds}) out.integer(milliseconds(s));
     out.integer(static_cast<std::int64_t>(o.scores.size()));
@@ -62,12 +61,13 @@ int judge_module(const jobs::Args& args) {
     config::Config config = kit_detail::read_settings(in);
     const std::string state = in.text(), module = in.text();
     const bool workers = in.integer() != 0;
+    const stdfs::path store = fs::from_text(in.text());
     const fs::ScopedEnv same_state("CB_STATE", state);   // (the store the asking program reads, whatever told it where)
     std::string answer;
     try {
-        pipeline::World world(pipeline::Environment{.config = std::move(config), .corpus = nullptr, .workers = workers});
+        pipeline::World world(pipeline::Environment{.config = std::move(config), .corpus = nullptr, .workers = workers, .store = store});
         rc::Services services = world.reconstructor().services();
-        std::ofstream steps(folder / "steps.txt", std::ios::app);
+        std::ofstream steps(folder / CB_JUDGE_STEPS_FILE, std::ios::app);
         rc::Step last_step{};
         auto last = Clock::time_point{};
         services.progress = [&](rc::Step step, std::size_t done, std::size_t total) {
@@ -78,67 +78,35 @@ int judge_module(const jobs::Args& args) {
         };
         services.stop = [&] {
             std::error_code ec;
-            return stdfs::exists(folder / "stop", ec);
+            return stdfs::exists(folder / CB_JUDGE_STOP_FILE, ec);
         };
         const rc::Reconstructor judge(std::move(services));
-        answer = answer_of(judge.judge(fs::from_text(module), rc::Made::read(fs::read_text(folder / "made.txt"))));
+        answer = std::string(CB_JUDGE_JUDGED "\n") + answer_of(judge.judge(fs::from_text(module), rc::Made::read(fs::read_text(folder / "made.txt"))));
     } catch (const rc::Stopped&) {
-        answer = jobs::TokenWriter().text("stopped").str();
+        answer = CB_JUDGE_STOPPED;
     } catch (const std::exception& e) {   // isolation boundary: the asking program is told
-        answer = jobs::TokenWriter().text("failed").text(e.what()).str();
+        answer = std::string(CB_JUDGE_FAILED "\n") + e.what();
     }
-    fs::write_text(folder / "answer.txt", answer);
+    fs::write_text(folder / CB_JUDGE_ANSWER_FILE, answer);
     return 0;
 }
 
-// Reads the judge's steps as it writes them and passes them on; asks it to stop.
-class Listener {
-public:
-    Listener(const stdfs::path& folder, const rc::Services& services) : folder_(folder), services_(services), thread_([this] { listen(); }) {}
-    ~Listener() {
-        {
-            const std::lock_guard hold(lock_);
-            done_ = true;
-        }
-        wake_.notify_all();
-        thread_.join();
-    }
-    Listener(const Listener&) = delete;
-    Listener& operator=(const Listener&) = delete;
-
-private:
-    void listen() {
-        std::unique_lock hold(lock_);
-        for (bool last = false; !last;) {
-            last = wake_.wait_for(hold, kTold, [&] { return done_; });
-            tell();
-            if (!stopping_ && !last && services_.stop && services_.stop()) {
-                stopping_ = true;
-                fs::write_text(folder_ / "stop", "");
-            }
-        }
-    }
-    // The lines written since; one still being written is left for the next time.
-    void tell() {
-        std::ifstream in(folder_ / "steps.txt", std::ios::binary);
-        in.seekg(static_cast<std::streamoff>(read_));
-        for (std::string line; std::getline(in, line) && !in.eof();) {
-            read_ += line.size() + 1;
-            std::istringstream words(line);
-            int step = 0;
-            std::size_t done = 0, total = 0;
-            if (words >> step >> done >> total && services_.progress) services_.progress(static_cast<rc::Step>(step), done, total);
-        }
-    }
-
-    stdfs::path folder_;
-    const rc::Services& services_;
-    std::mutex lock_;
-    std::condition_variable wake_;
-    bool done_ = false, stopping_ = false;
-    std::size_t read_ = 0;
-    std::thread thread_;   // (last: it uses the others)
+// The asking side's routines, as the kernel calls them (CbVerify.h).
+struct Asking {
+    const rc::Services& services;
+    std::string report;
 };
+void CB_CALL pass_step(void* context, std::uint32_t step, std::uint64_t done, std::uint64_t total) {
+    const rc::Services& services = static_cast<Asking*>(context)->services;
+    if (services.progress) services.progress(static_cast<rc::Step>(step), static_cast<std::size_t>(done), static_cast<std::size_t>(total));
+}
+std::uint32_t CB_CALL wants_stop(void* context) {
+    const rc::Services& services = static_cast<Asking*>(context)->services;
+    return services.stop && services.stop() ? 1 : 0;
+}
+void CB_CALL keep_report(void* context, const void* text, std::size_t size) {
+    static_cast<Asking*>(context)->report.assign(static_cast<const char*>(text), size);
+}
 
 }  // namespace
 
@@ -151,34 +119,42 @@ stdfs::path judge_program() {
     return fs::executable_path().parent_path() / name;
 }
 
-rc::Outcome judge_in_program(const config::Config& config, const stdfs::path& module, const rc::Made& made, const rc::Services& services, bool workers) {
+rc::Outcome judge_in_program(const config::Config& config, const stdfs::path& module, const rc::Made& made, const rc::Services& services, bool workers,
+                             const stdfs::path& store) {
     const stdfs::path program = judge_program();
     std::error_code ec;
     if (!stdfs::is_regular_file(program, ec))
         throw ToolError("Judge", 0, "", std::format("{} is missing: it is the program that judges, and comes with CodeBreaker", fs::to_text(program)));
-    const jobs::Handover hand("judge-module");
+    const DynLib* const core = base::kernel::core();
+    if (core == nullptr) throw ToolError("Judge", 0, "", "the kernel (Core.dll), which asks the judge, is missing or does not start: it comes with CodeBreaker");
+    const jobs::Handover hand(CB_JUDGE_WORK);
     jobs::TokenWriter job;
     kit_detail::write_settings(job, config);
-    job.text(fs::to_text(stdfs::absolute(config.state()))).text(fs::to_text(stdfs::absolute(module))).integer(workers ? 1 : 0);
+    job.text(fs::to_text(stdfs::absolute(config.state()))).text(fs::to_text(stdfs::absolute(module))).integer(workers ? 1 : 0)
+        .text(store.empty() ? std::string() : fs::to_text(stdfs::absolute(store)));
     hand.write("job.txt", job.str());
     hand.write("made.txt", made.written());
-    process::ProcessSpec spec;
-    spec.argv = {fs::to_text(program), std::string(jobs::kWorkerFlag), std::string(kKind), fs::to_text(hand.path())};
-    spec.out = process::Capture::Discard;
-    spec.err = process::Capture::Inherit;
-    process::ProcessResult result;
-    {
-        const Listener listener(hand.path(), services);
-        result = process::run(spec);
+    const std::string judge = fs::to_text(program), folder = fs::to_text(hand.path());
+    Asking asking{services, {}};
+    CbJudgeRequest request{};
+    request.size = sizeof request;
+    request.program = judge.c_str();
+    request.folder = folder.c_str();
+    request.step = pass_step;
+    request.stop = wants_stop;
+    request.report = keep_report;
+    request.context = &asking;
+    std::array<char, 4096> reason{};
+    switch (const CbStatus status = core->function<decltype(&VfAskJudge)>("VfAskJudge")(&request, reason.data(), reason.size())) {
+        case CB_STATUS_SUCCESS: break;
+        case CB_STATUS_CANCELLED: throw rc::Stopped();
+        case CB_STATUS_UNSUCCESSFUL: throw ToolError("Judge", 0, "", reason.data());
+        case CB_STATUS_UNHANDLED_EXCEPTION:
+            throw ToolError("Judge", request.exitCode, "", std::format("{}: the judge stopped before it answered; nothing was recorded", fs::to_text(module.filename())));
+        default:
+            throw ToolError("Judge", request.exitCode, "", std::format("the judge could not be asked (status {:08X}): {}", static_cast<std::uint32_t>(status), reason.data()));
     }
-    std::string text;
-    if (stdfs::exists(hand.file("answer.txt"), ec)) text = hand.read("answer.txt");
-    if (result.exit_code != 0 || text.empty())
-        throw ToolError("Judge", result.exit_code, "", std::format("{}: the judge stopped before it answered; nothing was recorded", fs::to_text(module.filename())));
-    jobs::TokenReader answer(text);
-    const std::string said = answer.text();
-    if (said == "stopped") throw rc::Stopped();
-    if (said == "failed") throw ToolError("Judge", 0, "", answer.text());
+    jobs::TokenReader answer(asking.report);
     rc::Outcome outcome = outcome_of(answer);
     if (services.log) services.log(outcome.line());
     return outcome;
@@ -186,7 +162,7 @@ rc::Outcome judge_in_program(const config::Config& config, const stdfs::path& mo
 
 void register_judge_kinds(jobs::WorkerKinds& kinds) {
     LaneKit::register_worker_kinds(kinds);   // (the copies of itself it starts to judge on every processor)
-    kinds.add(std::string(kKind), judge_module);
+    kinds.add(CB_JUDGE_WORK, judge_module);
 }
 
 }  // namespace cb::engine

@@ -9,6 +9,7 @@
 
 #define CB_STATUS_SUCCESS ((CbStatus)0x00000000)
 #define CB_STATUS_NO_MORE_ENTRIES ((CbStatus)0x8000001A)
+#define CB_STATUS_UNSUCCESSFUL ((CbStatus)0xC0000001) /* what was asked for was tried and could not be done */
 #define CB_STATUS_NOT_IMPLEMENTED ((CbStatus)0xC0000002)
 #define CB_STATUS_INVALID_HANDLE ((CbStatus)0xC0000008)
 #define CB_STATUS_INVALID_PARAMETER ((CbStatus)0xC000000D)
@@ -23,6 +24,7 @@
 #define CB_STATUS_IO_ERROR ((CbStatus)0xC0000185)
 #define CB_STATUS_NOT_INITIALIZED ((CbStatus)0xC0000300)
 #define CB_STATUS_FILE_NOT_FOUND ((CbStatus)0xC000000F)
+#define CB_STATUS_CANCELLED ((CbStatus)0xC0000120) /* stopped because the caller asked for it */
 #define CB_STATUS_SYMBOL_NOT_FOUND ((CbStatus)0xC0000139)
 #define CB_STATUS_UNHANDLED_EXCEPTION ((CbStatus)0xC0000144) /* what was asked for crashed; the kernel goes on */
 #define CB_STATUS_REVISION_MISMATCH ((CbStatus)0xC0000059)

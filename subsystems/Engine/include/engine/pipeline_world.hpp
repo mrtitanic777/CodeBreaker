@@ -29,7 +29,7 @@ public:
     const config::Config& config() const { return config_; }
     engine::LaneKit& kit() { return kit_; }
     base::Corpus& corpus() { return kit_.corpus(); }
-    // The function store of the state folder, opened for writing.
+    // The function store of the state folder, or of the one the command was given, opened for writing.
     store::FunctionStore& store();
     // The lanes the kit can make, and the reconstructor over them and the store.
     const verify::reconstruct::Kinds& kinds();
@@ -45,6 +45,7 @@ public:
 
 private:
     config::Config config_;
+    std::filesystem::path store_folder_;   // (empty: the state folder)
     engine::LaneKit kit_;
     std::unique_ptr<store::FunctionStore> store_;
     std::optional<verify::reconstruct::Kinds> kinds_;

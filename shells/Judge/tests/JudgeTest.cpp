@@ -1,6 +1,9 @@
-// Judge.exe's tests: the store takes a match only from the judge, and anything else from anyone; and the judge has nothing in it that makes a build.
+// Judge.exe's tests: the store takes a match only from the judge, and anything else from anyone, whoever asks for a judgement and whatever answers; and
+// the judge has nothing in it that makes a build.
 #include "JudgeProgram.hpp"
 
+#include "core/fs.hpp"
+#include "engine/judge_program.hpp"
 #include "store/function_store.hpp"
 #include "store/judge_seat.hpp"
 
@@ -9,7 +12,9 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <string>
+#include <string_view>
 
 namespace {
 
@@ -47,11 +52,48 @@ bool HasMakers(const char* program) {
     return bytes.empty() || bytes.find(name) != std::string::npos;
 }
 
+// A program in the judge's place that is not the judge: this one, copied beside a store and started by the kernel as Judge.exe is. It tries to record a
+// match there, writes down whether it could, and says it judged a function to be right.
+int PretendJudge(const char* program, const char* handed) {
+    const std::filesystem::path folder = std::filesystem::path(program).parent_path();
+    cb::store::FunctionStore store(folder / "functions.sqlite", folder / "db");
+    std::ofstream(folder / "tried") << (Records(store, "3000", "equivalent") || Records(store, "3000", "consistent") ? "recorded" : "refused");
+    cb::jobs::TokenWriter report;   // (as engine/judge_program.cpp reads it: three texts, three counts, four times, the tally)
+    report.text("sha").text("profile").text("module").integer(1).integer(1).integer(0).integer(0).integer(0).integer(0).integer(0).integer(0);
+    std::ofstream(std::filesystem::path(handed) / "answer.txt", std::ios::binary) << "judged\n" << report.str();
+    return 0;
+}
+
+// Asking for a judgement gives nobody the judge's seat: not the program that asks, and not a program that only answers like the judge.
+void TestAskingRecordsNothing(cb::store::FunctionStore& store, const std::filesystem::path& folder, const char* program) {
+    std::filesystem::copy_file(program, folder / cb::fs::program_file("Judge"));
+    const cb::fs::ScopedEnv place("CB_DECOMPILER_BIN", cb::fs::to_text(folder));
+    const cb::verify::reconstruct::Kinds kinds;
+    const cb::verify::reconstruct::Services services{.kinds = kinds, .store = store};
+    cb::verify::reconstruct::Made made;
+    made.source = std::make_shared<const cb::verify::lanes::Prepared>();
+    try {
+        const auto outcome = cb::engine::judge_in_program(cb::config::Config::load(folder), folder / "m.dll", made, services, false);
+        EXPECT(outcome.judged == 1);   // (it is believed about what it did, which counts for nothing)
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "%s\n", e.what());
+        EXPECT(!"the judge was asked");
+    }
+    std::string tried;
+    std::ifstream(folder / "tried") >> tried;
+    EXPECT(tried == "refused");
+    EXPECT(!cb::store::in_judge_seat());
+    EXPECT(!Records(store, "3000", "equivalent"));
+}
+
 }  // namespace
 
-int main(int, char** started) {
+int main(int count, char** started) {
+    if (count == 4 && std::string_view(started[1]) == cb::jobs::kWorkerFlag) {
+        return PretendJudge(started[0], started[3]);
+    }
 #if defined(__MINGW32__)
-    (void)started;  // (GCC's linker for Windows takes a source file whole, used or not, so the makers' code is in this judge, never called)
+    // (GCC's linker for Windows takes a source file whole, used or not, so the makers' code is in this judge, never called)
     (void)HasMakers;
 #else
     EXPECT(!HasMakers(started[0]));  // (engine/lane_makers.cpp is linked in by a program that calls install_lane_makers)
@@ -67,6 +109,7 @@ int main(int, char** started) {
         EXPECT(!Records(store, "1000", "same"));  // an older spelling of it
         EXPECT(!Records(store, "1000", "consistent"));
         EXPECT(Records(store, "1000", "divergent") && Records(store, "2000", "inconclusive"));
+        TestAskingRecordsNothing(store, folder, started[0]);
         char program[] = "Judge";
         char* arguments[] = {program, nullptr};
         EXPECT(RunJudge(1, arguments) == 1);  // started by hand: it says what it is for

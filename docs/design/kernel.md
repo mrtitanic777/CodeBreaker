@@ -25,7 +25,7 @@ separate program that decides what counts as proven.
 
 | Part | State |
 |---|---|
-| Exports by manager (`Ob`, `Io`, `Ke`, `Dc`, `Cc`, `Cm`, `Bd`, `Em`), checked by RuleCheck | done |
+| Exports by manager (`Ob`, `Io`, `Ke`, `Dc`, `Cc`, `Cm`, `Bd`, `Em`, `Vf`), checked by RuleCheck | done |
 | The decompiler in Core.dll (`Dc`) | done; its text is `decompiler.exe`'s, byte for byte, on the modules measured below |
 | CodeBreaker's commands using `Dc` | done for up to 64 functions of an x86 program at a time; a larger module, another processor, or a second try at an oversized function still starts `decompiler.exe` |
 | Judge.exe | done: it judges in its own process, and the store takes a match from no other; on `lz32.dll` every verdict, reason and source is as before |
@@ -35,7 +35,8 @@ separate program that decides what counts as proven.
 | The cache (`Cc`), names and types (`Cm`), and the C compilers, linker and assembler (`Bd`) in Core.dll | done |
 | Windows XP | Core.dll, CodeBreaker.dll and Platform pass their own tests on XP (5.1.2600, a virtual machine, December 25, 2026), and the programs around them work there: `Judge.exe` starts the decompiler and OpenWatcom and judged 91 of the 93 functions of XP's `version.dll` (58 verified, 4 known library functions) |
 | The engine that runs code (`Em`) in Core.dll | done; the SDK's `cb_cpu` calls use it. The machines built on it (consoles, DOS, 16-bit Windows, the judge's) stay in the programs that use them |
-| The other managers below | not yet: their code is still in the linked components |
+| Asking the judge (`Vf`) in Core.dll | done: every judgement CodeBreaker and the SDK ask for goes through it. The verdict stays with `Judge.exe` |
+| Formats (`Fm`) and memory (`Mm`) as managers | not made: nothing would call them ([why](#two-managers-that-were-not-made)) |
 
 ## What goes where
 
@@ -70,9 +71,9 @@ Every export of Core.dll starts with its manager's two letters, so one search fi
 | `Cm` | knowledge | names, types and signatures, as the registry holds settings | yes | 300–399 |
 | `Bd` | build | compilers, linker, assembler | yes | 400–499 |
 | `Em` | emulator | machines: one processor, its memory, and running its code | yes | 500–599 |
-| `Fm` | formats | what the drivers share | | 600–699 |
-| `Mm` | memory | the engines' allocator and limits | | 700–799 |
-| `Vf` | verify | asking the judge; never the verdict itself | | 800–899 |
+| `Fm` | formats | what the drivers share | no: that is the library `Formats` | 600–699, kept free |
+| `Mm` | memory | the engines' allocator and limits | no: they are in Core.dll, set by `DcInitialize` | 700–799, kept free |
+| `Vf` | verify | asking the judge; never the verdict itself | yes | 800–899 |
 
 An ordinal is never given to another function, even after its function is gone.
 
@@ -190,6 +191,32 @@ address and stopping there. The engine is the one the programs have always used 
 Measured on 2026-12-24 with `cb_sdk_bench`, on a computer busy with other work: 40,001 Z80 instructions took 6.5 ms through the kernel and
 7.0 ms with the engine called directly (no real difference); opening and closing a Z80 took 2.2 ms against 1.6 ms.
 
+## How asking the judge works in the kernel
+
+`VfAskJudge` ([CbVerify.h](../../kernel/Core/include/CbVerify.h)) is one judgement. The caller writes what is to be judged into a folder; the kernel starts
+`Judge.exe` on it, passes on how far it is, has it stop when the caller wants that, and hands over its report or the reason it could not judge. The code is the
+engine's, moved. What the job and the report say is between the engine and the judge; the kernel does not read them.
+
+- **Never the verdict.** Core.dll contains neither the comparison nor the store of verdicts (its `component.json` does not name them, and RuleCheck holds
+  it to that). A report is only what a program said. The judge's own test puts another program in `Judge.exe`'s place: the kernel starts it and passes on
+  its claim of a match, and the store refuses that match from it and from the program that asked.
+- **Nothing is shared.** All that is known of a judgement is on the stack of the call, so any number can run at once.
+- **A judge that dies has judged nothing.** Whatever it wrote, the caller gets `CB_STATUS_UNHANDLED_EXCEPTION` and its exit code.
+
+With no `Core.dll` beside the program nothing can be judged, and asking says so.
+
+## Two managers that were not made
+
+A kernel function is made when something calls it. On December 25, 2026 nothing would have called these two, so their letters and numbers are only kept free.
+
+- **`Fm`.** What the drivers share is reading bytes safely, inflating and a few kinds of volume: the library `Formats`. The same readers are part of the
+  programs, which use them without a kernel, and they are called for a few bytes at a time, where a DLL's edge would cost more than the work. As kernel functions
+  they would be a second copy. What the driver DLLs do repeat is small (copying a name into a fixed field, turning a PE section's flags into
+  Core's), and is a matter for a header of theirs.
+- **`Mm`.** The engine's allocator and its limits ([governor.hh](../../kernel/Core.Decompiler/src/decompile/engine/governor.hh)) are in Core.dll, for all of it. `DcInitialize`
+  takes the limits, and only the decompiler goes by them. No program asks what the kernel holds or changes a limit later. A limit on a whole worker process belongs
+  to the program that starts it (`ProcessSpec::memory_limit`); `Worker.exe` is not given one yet.
+
 ## How the commands reach it
 
 `Decompiler::run_native` asks the kernel first ([kernel_programs.hpp](../../subsystems/Decompiler/include/decompile/kernel_programs.hpp)). The last four
@@ -204,7 +231,7 @@ same. Other processors wait for the same check.
 
 A command or the SDK asks for a module to be judged. `Reconstructor::make` decompiles it and builds what has no verdict; what was made
 (`Made`: the source, where each function is in the build) is written down for `Judge.exe`
-([judge_program.hpp](../../subsystems/Engine/include/engine/judge_program.hpp)), and `Reconstructor::judge` there opens the build, runs the original and the
+([judge_program.hpp](../../subsystems/Engine/include/engine/judge_program.hpp)), and handed over by the kernel (`VfAskJudge`). `Reconstructor::judge` there opens the build, runs the original and the
 rebuild, and records the verdicts. For a console or DOS program whose source builds back byte for byte, that it does is what the maker found
 and said; the judge does not compare the files again. The asking program is told each step, can stop it, and reads the results from the store.
 

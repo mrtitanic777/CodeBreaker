@@ -8,6 +8,7 @@
 #include "CbDecompiler.h"
 #include "CbEmulator.h"
 #include "CbKnowledge.h"
+#include "CbVerify.h"
 
 CB_EXTERN_C_BEGIN
 

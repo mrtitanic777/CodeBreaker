@@ -11,9 +11,10 @@
     "Em",
     "Io",
     "Ke",
-    "Ob"
+    "Ob",
+    "Vf"
   ],
-  "description": "The kernel: the object manager, handles with reference counts, the namespace (\\Caches, \\Drivers, \\Knowledge, \\Machines, \\Modules, \\ObjectTypes, \\Subsystems, \\Volumes), and the driver model that opens files as modules (programs) and volumes (containers of files), the decompiler, which keeps opened programs ready, the cache of results, the knowledge base, the build tools, and the machines that run a processor's code.",
+  "description": "The kernel: the object manager, handles with reference counts, the namespace (\\Caches, \\Drivers, \\Knowledge, \\Machines, \\Modules, \\ObjectTypes, \\Subsystems, \\Volumes), and the driver model that opens files as modules (programs) and volumes (containers of files), the decompiler, which keeps opened programs ready, the cache of results, the knowledge base, the build tools, the machines that run a processor's code, and asking the judge.",
   "dependencies": [
     "Platform.dll",
     "Core.Assembler.lib",
@@ -343,6 +344,10 @@
     {
       "name": "EmSetMemoryRoutines",
       "ordinal": 510
+    },
+    {
+      "name": "VfAskJudge",
+      "ordinal": 800
     }
   ]
 }

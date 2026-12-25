@@ -12,6 +12,7 @@
     "Core.Jobs.lib",
     "Core.Knowledge.lib",
     "Core.Store.lib",
+    "Core.dll",
     "Decompiler.PowerPC.lib",
     "Decompiler.Retro.lib",
     "Decompiler.lib",

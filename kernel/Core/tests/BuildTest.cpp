@@ -15,6 +15,9 @@ namespace {
 
 int failures = 0;
 
+// Elsewhere than on Windows a crash ends the process: core/crash_guard.hpp.
+const bool kCrashIsCaught = std::filesystem::path::preferred_separator == '\\';
+
 void Expect(bool condition, const char* what, int line) {
     if (!condition) {
         std::fprintf(stderr, "BuildTest.cpp(%d): failed: %s\n", line, what);
@@ -229,7 +232,7 @@ void TestBodies() {
     EXPECT(!linked("text.obj").empty() && linked("text.obj") == linked("calls.obj"));
     const std::string calls = folder.Read("calls.obj");
     // a run that crashes ends alone
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; kCrashIsCaught && i < 2; ++i) {
         adding.crash = true;
         const Said crashed = Compile(folder, {"-zq", "-s", "-nm=m", "-fo=crash.obj", "calls.c"}, &source);
         EXPECT(crashed.status == CB_STATUS_UNHANDLED_EXCEPTION && !crashed.errors.empty());
@@ -281,7 +284,9 @@ int RunBuildTests() {
         TestCompileAndLink();
         TestBodies();
         TestAtTheSameTime();
-        TestAssembleCrash();   // (where the tools run, a crash is caught)
+        if (kCrashIsCaught) {
+            TestAssembleCrash();
+        }
     }
     EXPECT(KeShutdown() == CB_STATUS_SUCCESS);
     return failures;

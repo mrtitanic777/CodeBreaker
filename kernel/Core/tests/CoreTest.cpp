@@ -1,9 +1,11 @@
 // Core.dll's tests: the namespace at start, create / open / close / query by path, handles and reference counts.
 #include "CbCore.h"
+#include "CbVerify.h"
 
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <string_view>
 
 namespace {
 
@@ -136,8 +138,13 @@ int RunCacheTests();       // CacheTest.cpp
 int RunKnowledgeTests();   // KnowledgeTest.cpp
 int RunBuildTests();       // BuildTest.cpp
 int RunEmulatorTests();    // EmulatorTest.cpp
+int RunVerifyTests(const char* judge);                          // VerifyTest.cpp
+int PretendJudge(const char* work, const char* folder);
 
-int main() {
+int main(int count, char** arguments) {
+    if (count == 4 && std::string_view(arguments[1]) == CB_JUDGE_FLAG) {
+        return PretendJudge(arguments[2], arguments[3]);  // (started by VfAskJudge)
+    }
     TestStartAndVersion();
     TestStandardNamespace();
     TestCreateOpenClose();
@@ -149,6 +156,7 @@ int main() {
     failures += RunKnowledgeTests();
     failures += RunBuildTests();
     failures += RunEmulatorTests();
+    failures += RunVerifyTests(arguments[0]);
     if (failures != 0) {
         std::fprintf(stderr, "%d checks failed\n", failures);
         return 1;
