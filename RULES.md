@@ -17,6 +17,7 @@ the ones it prints.
 ```
 CodeBreaker/
   kernel/Platform/        Platform.dll       the HAL: the only code that knows the operating system
+  kernel/Discovery/       Discovery.exe      the probe for unknown computers: what they have, and what CodeBreaker lacks there
   kernel/Core/            Core.dll           the kernel: object manager, handles, the namespace, the decompiler
   kernel/Core.Decompiler/ (in Core.dll)      the decompiler engine
   kernel/Core.Cache/      (in Core.dll)      the cache of results
@@ -67,6 +68,8 @@ group allows the component's layer; no folder anywhere in the repository has a c
 
 **Why:** the same shape everywhere means you never hunt; anyone (or any tool) knows where a component's API, code
 and tests are.
+
+The platform layer may hold a program too, if it depends on nothing: `Discovery.exe` has to run where no DLL of CodeBreaker does.
 
 **Checked by RuleCheck (rule 2):** all five exist; `README.md` is under 60 lines and has `## Purpose`,
 `## Exports` and `## Dependencies`; `component.json` has every required field with a valid value.

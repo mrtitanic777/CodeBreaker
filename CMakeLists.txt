@@ -42,6 +42,7 @@ option(CB_MIGRATED "Build the components migrated from CodeBreaker's src/ (all o
 
 # The layers, lowest first.
 add_subdirectory(kernel/Platform)
+add_subdirectory(kernel/Discovery)
 add_subdirectory(shells/CodeBreaker.Start)
 add_subdirectory(kernel/Core)
 add_subdirectory(sdk/CodeBreaker)

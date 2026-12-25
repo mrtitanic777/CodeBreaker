@@ -3,6 +3,23 @@
   "rules": "RULES.md",
   "components": [
     {
+      "binary": "Discovery.exe",
+      "folder": "kernel/Discovery",
+      "layer": "platform",
+      "kind": "exe",
+      "description": "Discovery Mode's probe: says what an unknown computer has, what CodeBreaker needs that it lacks, and how CodeBreaker can run there.",
+      "dependencies": [],
+      "usedBy": [],
+      "exports": [],
+      "files": 8,
+      "lines": 1085,
+      "publicHeaderLines": 95,
+      "largestFile": "src/Windows/WindowsDiscovery.c",
+      "largestFileLines": 614,
+      "longestFunction": "CbDiscover",
+      "longestFunctionLines": 58
+    },
+    {
       "binary": "Platform.dll",
       "folder": "kernel/Platform",
       "layer": "platform",
@@ -2263,7 +2280,7 @@
       "usedBy": [],
       "exports": [],
       "files": 19,
-      "lines": 3084,
+      "lines": 3086,
       "publicHeaderLines": 0,
       "largestFile": "tests/RuleCheckTest.cpp",
       "largestFileLines": 399,
@@ -2292,8 +2309,8 @@
     }
   ],
   "totals": {
-    "components": 61,
-    "lines": 1613297,
+    "components": 62,
+    "lines": 1614384,
     "exports": 106
   }
 }

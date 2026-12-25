@@ -121,8 +121,10 @@ void CheckManifestValues(const ComponentModel& component, Report& report) {
     if (!GroupAllowsLayer(manifest.group, manifest.layer)) {
         report.Add(1, path, 0, "layer '" + manifest.layer + "' does not belong in " + manifest.group + "/");
     }
+    // A program may be in the platform layer: one that has to run where no DLL of CodeBreaker does (Discovery.exe).
+    const bool isPlatformProgram = manifest.layer == "platform" && manifest.kind == "exe" && manifest.dependencies.empty();
     if (manifest.linked ? !InternalKindAllowed(manifest.kind, manifest.layer)
-                          : manifest.kind != KindOfLayer(manifest.layer)) {
+                          : manifest.kind != KindOfLayer(manifest.layer) && !isPlatformProgram) {
         report.Add(2, path, 0, "kind '" + manifest.kind + "' must be '" + KindOfLayer(manifest.layer) +
                                    (manifest.linked ? "' or 'lib" : "") + "' in layer '" + manifest.layer + "'");
     }

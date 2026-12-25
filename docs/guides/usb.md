@@ -10,7 +10,7 @@ Build both programs and the starter, commit (the source on the stick is HEAD's),
 
 ```powershell
 .\Build.cmd msvc Release codebreaker
-.\Build.cmd gcc32 Release codebreaker CodeBreaker.Start.exe cb_window_starter
+.\Build.cmd gcc32 Release codebreaker CodeBreaker.Start.exe cb_window_starter Discovery.exe
 tools\Scripts\src\make_usb.cmd
 ```
 
@@ -41,6 +41,14 @@ The rule is `shells/CodeBreaker.Start/src/ProgramChoice.cpp`. The processor must
   `CB_UNICORN_DLL=none` makes the 64-bit program use it too.
 - Before Windows 10 downloads use CodeBreaker's own TLS 1.2 (`kernel/Runtime/src/tls.cpp`; XP stops at TLS 1.0 and Windows 7 and 8 lack what
   most servers ask for). It checks certificates against a list it carries, so the clock must be about right. It uses no proxy.
+
+## On a computer nobody has tried: Discovery
+
+`Discovery.exe` at the top of the stick starts on almost any 32 or 64-bit Windows, also where CodeBreaker does not: it needs a 386 and
+`kernel32.dll`. It says what the computer has, looks for every function CodeBreaker needs in that Windows' DLLs, and says how CodeBreaker can
+run there: everything, small jobs only, or not without another computer. `Discovery01.txt` beside it holds the report, with what is missing
+by name. It reads only Windows' system folder and its own, and writes neither the computer's name nor the user's. Tried on Windows 11.
+(Not there yet: Windows 3.1 without Win32s, and a CodeBreaker that lets another computer do the work.)
 
 ## How the 32-bit program was tested
 
