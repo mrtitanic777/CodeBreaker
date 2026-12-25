@@ -11,6 +11,7 @@
 #include "core/io.hpp"
 #include "core/text.hpp"
 #include "formats/omf.hpp"
+#include "formats/pe_functions.hpp"
 
 namespace cb::decompile::data {
 
@@ -236,7 +237,7 @@ std::vector<Piece> cut_pieces(ByteView blob, std::uint32_t size, const Pointers&
 RelocatedWords relocated_words(const pe::Image& pe) {
     RelocatedWords out;
     const ByteView data = pe.data();
-    for (const std::uint64_t rva : pe.base_relocs()) {
+    for (const std::uint64_t rva : formats::pe_functions::address_words(pe)) {
         const auto off = pe.rva_to_offset(rva);
         if (off && *off + 4 <= data.size()) {
             io::ByteReader reader(data, "pe");
@@ -350,7 +351,7 @@ Data data32(const pe::Image& image, std::string_view file_name, const FunctionAt
         if (i < directories.size() && directories[i].rva != 0)
             remade.insert(directories[i].rva);
     }
-    d.movable = !image.base_relocs().empty();
+    d.movable = !formats::pe_functions::address_words(image).empty();
 
     // (a module whose every written section is shared needs no segment apart: the linker shares all its data)
     const bool own = std::ranges::any_of(sections, [](const pe::Section& s) { return (s.characteristics & kSharedAndWritten) == 0x80000000; });

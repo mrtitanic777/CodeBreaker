@@ -155,7 +155,7 @@ Kept addresses_kept(const pe::Image& image, std::span<const CodeSection> section
         return s != nullptr ? s->data[at - s->va] : std::uint8_t{0};
     };
     std::vector<Va> places;
-    for (const std::uint64_t rva : image.base_relocs()) places.push_back(base + static_cast<Va>(rva));
+    for (const std::uint64_t rva : address_words(image)) places.push_back(base + static_cast<Va>(rva));
     std::ranges::sort(places);
     std::set<Va> jumps;   // the tables `jmp [reg*4 + table]` reads
     for (const Va at : places)
@@ -711,6 +711,59 @@ std::vector<Function> function_spans(const pe::Image& image) {
     require_pe32(image);
     const std::vector<CodeSection> sections = code_sections_of(image);
     return carve_sections(sections, exports_of(image), entry_of(image), false, addresses_kept(image, sections)).functions;
+}
+
+std::vector<std::uint64_t> address_words(const pe::Image& image, bool by_table) {
+    std::vector<std::uint64_t> told = by_table ? image.base_relocs() : std::vector<std::uint64_t>();
+    constexpr std::uint64_t kApart = 0x01000000, kSystem = 0xB0000000;
+    const std::uint64_t base = image.header().image_base;
+    if (!told.empty() || image.header().is_plus || base < kApart || image.sections().empty()) return told;
+    std::uint64_t first = image.optional_header().image_size;
+    for (const pe::Section& s : image.sections()) first = std::min<std::uint64_t>(first, s.virtual_address);
+    const auto word = [](ByteView d, std::size_t at) { return static_cast<Va>(d[at] | (d[at + 1] << 8) | (d[at + 2] << 16) | (static_cast<Va>(d[at + 3]) << 24)); };
+    const auto names_a_place = [&](Va v) {
+        if (v < base + first || v >= base + image.optional_header().image_size) return false;
+        for (const pe::Section& s : image.sections())   // (nothing points at a resource: KERNEL32's BFFCEFF8h is a mask of flags)
+            if ((s.name == ".rsrc" || s.name == ".reloc") && v - base >= s.virtual_address && v - base < s.virtual_address + std::max(s.virtual_size, s.raw_size)) return false;
+        return true;
+    };
+    std::set<std::uint64_t> out;
+    const auto apart = [&](std::uint64_t rva) {   // (not over a word taken already)
+        const auto after = out.lower_bound(rva);
+        return (after == out.end() || *after - rva >= 4) && (after == out.begin() || rva - *std::prev(after) >= 4);
+    };
+    Decoder decoder(true);
+    for (const pe::Section& s : image.sections()) {
+        const ByteView d = image.section_data(s);
+        const auto is_word = [&](std::size_t at) { return at + 4 <= d.size() && names_a_place(word(d, at)); };
+        if (s.is_code()) {
+            const std::uint8_t* p = d.data();
+            std::size_t left = d.size();
+            std::uint64_t address = base + s.virtual_address;
+            while (left > 0) {
+                const std::size_t at = static_cast<std::size_t>(p - d.data());
+                const cs_insn* ins = decoder.next(p, left, address);
+                if (ins == nullptr) {
+                    ++p, --left, ++address;
+                    continue;
+                }
+                const cs_x86_encoding& e = ins->detail->x86.encoding;
+                if (e.disp_size == 4 && is_word(at + e.disp_offset)) out.insert(s.virtual_address + at + e.disp_offset);
+                const bool branch = ins->mnemonic[0] == 'j' || std::string_view(ins->mnemonic) == "call";
+                if (e.imm_size == 4 && !branch && is_word(at + e.imm_offset)) out.insert(s.virtual_address + at + e.imm_offset);
+            }
+            for (std::size_t at = 0; at + 4 <= d.size(); at += 4)   // (a table of a `switch`, one of functions)
+                if (is_word(at) && (is_word(at + 4) || (at >= 4 && is_word(at - 4))) && apart(s.virtual_address + at)) out.insert(s.virtual_address + at);
+            // (there no other number is one: what a table led the listing astray at, tables on odd bytes)
+            for (std::size_t at = 0; base >= kSystem && at + 4 <= d.size(); ++at)
+                if (is_word(at) && apart(s.virtual_address + at)) out.insert(s.virtual_address + at);
+        } else if (s.name != ".rsrc" && s.name != ".edata" && s.name != ".idata" && s.name != ".reloc") {
+            for (const std::size_t step : {std::size_t{4}, std::size_t{2}, std::size_t{1}})   // (a far pointer's offset may be on an odd word; LZ32's thunks are code among its data)
+                for (std::size_t at = 0; (step > 1 || base >= kSystem) && at + 4 <= d.size(); at += step)
+                    if (is_word(at) && apart(s.virtual_address + at)) out.insert(s.virtual_address + at);
+        }
+    }
+    return {out.begin(), out.end()};
 }
 
 std::vector<ListingRow> disassemble_listing(ByteView code, Va base) {

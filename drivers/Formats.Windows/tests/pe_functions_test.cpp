@@ -305,3 +305,12 @@ CB_TEST("formats.pe_functions.errors", [] {
     CB_CHECK_THROWS_AS(NotFoundError, (void)pf::PeCarve::open(dir.path() / "missing.dll"));
     CB_CHECK_THROWS_AS(FormatError, (void)pf::function_spans(pe::Image::parse(to_bytes("MZ"))));
 });
+
+// Of a module without a relocation table the places are read off its instructions and its data; one with a table says how well.
+CB_TEST("formats.pe_functions.the_addresses_of_a_module_without_a_table_are_found", [] {
+    const pe::Image lz32 = pe::Image::parse(cb::fs::read_file(cb::testing::data_path("formats/testdata/lz32.dll")));
+    const std::vector<std::uint64_t> told = lz32.base_relocs(), found = pf::address_words(lz32, false);
+    CB_CHECK(!told.empty());
+    CB_CHECK(pf::address_words(lz32) == told);
+    CB_CHECK(found == told);
+});

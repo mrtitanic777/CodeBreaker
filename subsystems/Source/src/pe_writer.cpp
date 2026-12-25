@@ -203,7 +203,7 @@ Image::Image(formats::pe::Image pe, std::string file_name) : pe_(std::move(pe)),
     }
     tail_ = data().size() > stored_end ? data().size() - stored_end : 0;
 
-    for (const std::uint64_t rva : pe_.base_relocs()) {
+    for (const std::uint64_t rva : formats::pe_functions::address_words(pe_)) {
         if (const auto at = pe_.file_offset(rva)) sites_[base_ + rva] = u32_at(data(), static_cast<std::size_t>(*at));
     }
     for (const formats::pe::ImportModule& module : pe_.import_table(false)) {

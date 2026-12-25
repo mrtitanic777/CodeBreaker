@@ -19,6 +19,7 @@
 #include "core/text.hpp"
 #include "formats/omf.hpp"
 #include "formats/pe.hpp"
+#include "formats/pe_functions.hpp"
 #include "l2/l2.hpp"
 #include "l2/native_l2.hpp"
 
@@ -164,10 +165,11 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
     // ---- what is linked as the module's own instructions (module_asm32.cpp): {start: why}. A function C says less of than its code, one the module's
     // thunks to 16-bit code are made of, one with an exception frame, one something points into the middle of; and, below, what the compiler rejects.
     std::map<std::uint64_t, std::string> by_code;
+    const std::vector<std::uint64_t> address_words = formats::pe_functions::address_words(pe);
     std::set<std::uint64_t> middles;   // the places inside them the data points at
     std::set<std::uint64_t> past;      // the ends of tables between the functions, which are places in code and yet no code is meant
     std::optional<Pieces32> pieces;
-    if (s.assembly32 && !env::flag("CB_NO_ASM32") && !pe.base_relocs().empty()) {
+    if (s.assembly32 && !env::flag("CB_NO_ASM32") && !address_words.empty()) {
         try {
             pieces.emplace(s.assembly32(original), starts, [&pe, image_base](std::uint64_t a, std::uint64_t n) { return pe.read_rva(a - image_base, n); });
         } catch (const std::exception& e) {   // isolation boundary: the writer of the whole module
@@ -284,14 +286,14 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         }
         // (a table of pointers between two functions is no place inside one; what is a text the listing has said: it has no instruction there)
         std::set<std::uint64_t> sites;
-        for (const std::uint64_t rva : pe.base_relocs()) sites.insert(image_base + rva);
+        for (const std::uint64_t rva : address_words) sites.insert(image_base + rva);
         const auto in_code = [&](std::uint64_t address) {
             return std::ranges::any_of(pe.sections(), [&](const formats::pe::Section& x) {
                 const std::uint64_t first = image_base + x.virtual_address;
                 return address >= first && address < first + std::max(x.virtual_size, x.raw_size) && x.is_code();
             });
         };
-        for (const std::uint64_t rva : pe.base_relocs()) {
+        for (const std::uint64_t rva : address_words) {
             const std::uint64_t site = image_base + rva;
             const auto word = pe.read_rva(rva, 4);
             if (!word || word->size() < 4) continue;
