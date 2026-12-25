@@ -56,6 +56,10 @@ by name. It reads only Windows' system folder and its own, and writes neither th
 
 - **32-bit on Windows 11:** every test of the emulators, verification, DOS programs and ports passed on CodeBreaker's own processor but one,
   which needs a Java compiler.
+- **Windows XP, judging (December 25, 2026, the same kind of virtual machine):** `measure` decompiled, built with OpenWatcom's 32-bit tools and
+  judged XP's `version.dll`: 33 functions verified, 25 verified weakly, 4 known library functions, 23 unverified, 4 that do not compile. It
+  took 25 minutes in a virtual machine without the processor's help for one (every system call costs over 100 times more there), so the time
+  says nothing about a real computer. Discovery.exe found nothing missing.
 - **Windows XP (5.1.2600, virtual machine, read-only disc):** the starter chose the 32-bit program; `version`, `inspect`, `compile` and
   `decompile` worked (91 of 91 functions of XP's `version.dll`); in the window that file was converted and built again, with results in
   `C:\Documents and Settings`. The processor, 16-bit Windows, DOS and verification tests passed, and TLS 1.2 downloaded from github.com. 130 of

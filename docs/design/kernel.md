@@ -33,7 +33,7 @@ separate program that decides what counts as proven.
 | CodeBreaker.dll, the only door into the kernel | done for the shells and the SDK, which RuleCheck holds to it. The engine's own decompile calls still open Core.dll directly |
 | `Worker.exe`: a worker process with its own copy of the kernel, for a module's functions | done |
 | The cache (`Cc`), names and types (`Cm`), and the C compilers, linker and assembler (`Bd`) in Core.dll | done |
-| Windows XP | the 32-bit Core.dll passes its own tests on XP (5.1.2600, a virtual machine, December 24, 2026), crashes caught there too; the programs around it have not been run there |
+| Windows XP | Core.dll, CodeBreaker.dll and Platform pass their own tests on XP (5.1.2600, a virtual machine, December 25, 2026), and the programs around them work there: `Judge.exe` starts the decompiler and OpenWatcom and judged 91 of the 93 functions of XP's `version.dll` (58 verified, 4 known library functions) |
 | The engine that runs code (`Em`) in Core.dll | done; the SDK's `cb_cpu` calls use it. The machines built on it (consoles, DOS, 16-bit Windows, the judge's) stay in the programs that use them |
 | The other managers below | not yet: their code is still in the linked components |
 
