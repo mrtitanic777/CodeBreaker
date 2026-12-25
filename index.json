@@ -175,7 +175,7 @@
       "exports": [],
       "linked": true,
       "files": 133,
-      "lines": 24561,
+      "lines": 24570,
       "publicHeaderLines": 8358,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
@@ -2310,7 +2310,7 @@
   ],
   "totals": {
     "components": 62,
-    "lines": 1614471,
+    "lines": 1614480,
     "exports": 106
   }
 }
