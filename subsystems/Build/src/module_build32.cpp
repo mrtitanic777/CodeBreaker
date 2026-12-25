@@ -177,6 +177,8 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
             else if (uses.stub && text->find("(void)") != std::string::npos) by_code[start] = "an import's stub, whose arguments nothing says";
             else if (std::ranges::any_of(uses.imports, [&](const std::string& i) { return thunk_helper(pieces->import_name(i)); })) by_code[start] = "a thunk to 16-bit code";
             else if (says_less_than_the_code(*text)) by_code[start] = "its C reads what nothing gave";
+            else if (text->find("((int4 (*)())") != std::string::npos)   // (MFC30 calls memset through a stub of no known arguments: such a call leaves them on the stack)
+                by_code[start] = "it gives arguments to a function said to take none, and nothing says who takes them off the stack";
             for (const std::uint64_t a : uses.data)
                 if (!std::ranges::binary_search(starts, a) && !pieces->code(a)) read_only.wanted.insert(a);
         }
@@ -195,6 +197,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         for (const std::uint64_t start : starts) {
             const Pieces32::Uses uses = pieces->uses(start);
             if (uses.stub) by_code.try_emplace(start, "an import's stub: one jump");   // (as C it is a call, whose own work goes over the registers the import is given)
+            if (uses.object) by_code.try_emplace(start, "it calls a virtual method, which takes its object in a register");
             if (uses.segments) by_code.try_emplace(start, "it loads a segment register");
             if (uses.stub && std::ranges::any_of(uses.imports, [&](const std::string& i) { return thunk_helper(pieces->import_name(i)); })) helpers.insert(start);
         }
@@ -251,19 +254,36 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         // (a table of pointers between two functions is no place inside one; what is a text the listing has said: it has no instruction there)
         std::set<std::uint64_t> sites;
         for (const std::uint64_t rva : pe.base_relocs()) sites.insert(image_base + rva);
+        const auto in_code = [&](std::uint64_t address) {
+            return std::ranges::any_of(pe.sections(), [&](const formats::pe::Section& x) {
+                const std::uint64_t first = image_base + x.virtual_address;
+                return address >= first && address < first + std::max(x.virtual_size, x.raw_size) && x.is_code();
+            });
+        };
         for (const std::uint64_t rva : pe.base_relocs()) {
             const std::uint64_t site = image_base + rva;
             const auto word = pe.read_rva(rva, 4);
             if (!word || word->size() < 4) continue;
             const std::uint64_t target = (*word)[0] | ((*word)[1] << 8) | ((*word)[2] << 16) | (static_cast<std::uint64_t>((*word)[3]) << 24);
-            if (std::ranges::binary_search(starts, target)) continue;
+            if (std::ranges::binary_search(starts, target)) {
+                if (at.contains(target) || m.by_va.contains(static_cast<ct::Va>(target)) || !pieces->instruction(target)) continue;
+                by_code.try_emplace(target, "no C was made for it");   // (nor a name: OLE32's tables name virtual methods nothing else does)
+                middles.insert(target);
+                continue;
+            }
             const auto in = pieces->holder(target);
             if (!in || !pieces->instruction(target)) continue;
-            if (const auto from = pieces->holder(site)) {
+            // (a table in a data section is in no function, though the last of the code is the one before it: URLMON's exception tables)
+            const auto from = in_code(site) ? pieces->holder(site) : std::nullopt;
+            if (from) {
                 // (an instruction's own: the piece it is in brings the other. A table of a function's cases stays beside its instructions, and is
                 // no more needed where the function is C)
-                if (!pieces->in_table(site) || !by_code.contains(*from)) continue;
+                if (!pieces->in_table(site)) continue;
+                // (a table another function reads is carried as data, whatever its own is: DDHELP's and ICCVID's code addresses)
+                const auto carried = read_only.wanted.upper_bound(site);
+                if (!by_code.contains(*from) && (carried == read_only.wanted.begin() || *std::prev(carried) < *from)) continue;
                 if (*from == *in) {
+                    by_code.try_emplace(*in, "the data points into the middle of it");
                     middles.insert(target);
                     continue;
                 }

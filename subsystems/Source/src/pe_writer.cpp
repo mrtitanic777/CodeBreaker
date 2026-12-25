@@ -386,7 +386,7 @@ bool Image::text_at(Va va) const {
 // Whether the place lies in a word the relocation table has: a pointer of a table, or the operand of the instruction before.
 bool Image::in_a_word(Va va) const {
     for (Va k = 0; k < 4 && k <= va; ++k)
-        if (sites_.contains(va - k)) return true;
+        if (sites_.contains(va - k) || imports_.contains(va - k)) return true;   // (an import's slot too: RICHED32 keeps its table in front of its code)
     return false;
 }
 
@@ -394,6 +394,7 @@ bool Image::in_a_word(Va va) const {
 bool Image::fits(const xf::Insn& insn) const {
     if (in_a_word(insn.address)) return false;
     for (std::uint32_t k = 0; k < insn.size; ++k) {
+        if (imports_.contains(insn.address + k)) return false;
         if (!sites_.contains(insn.address + k)) continue;
         const bool displacement = k == insn.disp_offset && insn.disp_size == 4;
         const bool immediate = k == insn.imm_offset && insn.imm_size == 4;

@@ -147,9 +147,27 @@ CB_TEST("build.module_asm32.instructions_an_address_is_taken_of_stay_instruction
     line(0x1024, "    ret");
     const Pieces32 p(a, {0x1000, 0x1020}, [](std::uint64_t, std::uint64_t) { return std::optional<cb::ByteView>(); });
     CB_CHECK(p.code(0x1024));
+    CB_CHECK(!Pieces32(a, {0x1020}, [](std::uint64_t, std::uint64_t) { return std::optional<cb::ByteView>(); }).code(0x1000));   // (no function has it)
     // (a data object laid over the place is not what the push names)
     const auto made = p.write({{0x1000, "_first"}}, {}, [](std::uint64_t) { return std::optional<std::string>(); }, [](std::uint64_t) { return std::optional<std::string>("_data+0x4"); });
     CB_CHECK((made.source.find("push dword L1024") != std::string::npos));
     CB_CHECK((made.source.find("L1024:") != std::string::npos));
     CB_CHECK(!(made.source.find("_data") != std::string::npos));
+});
+
+CB_TEST("build.module_asm32.a_virtual_method_called_with_its_object_in_ecx_is_told_from_a_plain_pointer", [] {
+    const auto object = [](std::vector<std::string> lines) {
+        Assembly32 a;
+        a.lines.push_back({0x1000, 0, true, "L1000:"});
+        for (const std::string& l : lines) a.lines.push_back({0x1000, 0, false, "    " + l});
+        return Pieces32(a, {0x1000}, [](std::uint64_t, std::uint64_t) { return std::optional<cb::ByteView>(); }).uses(0x1000).object;
+    };
+    CB_CHECK(object({"mov ecx, dword [esi + 4]", "test ecx, ecx", "push 1", "mov eax, dword [ecx]", "call dword [eax]"}));   // (MSVCRT40's ios)
+    CB_CHECK(object({"mov_ ecx, esi", "call edi"}));
+    CB_CHECK(object({"mov eax, dword [ecx]", "jmp dword [eax + 8]"}));   // (what it was called with)
+    CB_CHECK(!object({"mov ecx, dword [eax]", "push eax", "call dword [ecx + 8]"}));   // (COM: the table)
+    CB_CHECK(!object({"mov ecx, dword [ebp + 8]", "push ecx", "call dword [D2000]"}));
+    CB_CHECK(!object({"mov ecx, dword [ebp + 8]", "call dword [__imp_Beep]", "call esi"}));
+    CB_CHECK(!object({"mov ecx, 5", "rep movsd", "call esi"}));
+    CB_CHECK(!object({"call dword [D2000]"}));
 });

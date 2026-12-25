@@ -126,9 +126,10 @@ public:
     std::optional<std::uint64_t> holder(std::uint64_t address) const;
     bool instruction(std::uint64_t address) const { return at_.contains(address); }
     // Whether the listing has instructions there, not data: the clean-up code of a C++ function's exception frame, which only a `push` names.
+    // (In front of the first function nothing is: RICHED32's texts begin its code section, and some read as instructions.)
     bool code(std::uint64_t address) const {
         const auto it = at_.find(address);
-        return it != at_.end() && listing_.lines[it->second].text[0] == 'L';
+        return it != at_.end() && listing_.lines[it->second].text[0] == 'L' && holder(address).has_value();
     }
     std::string import_name(const std::string& label) const {
         const auto i = listing_.imports.find(label);
@@ -140,6 +141,7 @@ public:
         std::set<std::string> imports;            // the labels of the slots
         std::set<std::string> given;              // the slots it calls, or goes to, with a value put in ECX since the call before, or the one it was called with
         std::set<std::uint64_t> given_to;         // the functions, the same
+        bool object = false;                      // it calls through a pointer with an object in ECX: a virtual method, which C calls without one
         bool frame_chain = false;                 // it uses FS: an exception frame
         bool segments = false;                    // it loads DS, ES or another segment register: memory a 32-bit pointer does not reach
         bool stub = false;                        // an import's `jmp [slot]`

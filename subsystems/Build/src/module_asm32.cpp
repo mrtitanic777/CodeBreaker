@@ -137,12 +137,41 @@ Pieces32::Uses Pieces32::uses(std::uint64_t start) const {
     const auto [first, end] = lines(start);
     if (first == end) return out;
     const auto next = std::ranges::upper_bound(starts_, start);
+    // What ECX holds at a call through a pointer: the object, unless it is the pointer's own base, was pushed (an argument on its way) or was used as a
+    // number. What it held at the start says something only where the method's table is read through it.
+    bool written = false, used = false;
+    std::string table;   // the register `mov reg, [ecx]` read last
     bool ecx = true;   // (a method that goes on to its class's base hands over what it was given)
     for (std::size_t i = first; i < end; ++i) {
         const Assembly32::Line& line = listing_.lines[i];
         if (line.label) continue;
         const std::string_view m = mnemonic_of(line.text);
         if (const std::size_t at = line.text.find(" ecx"); at != std::string::npos && m != "push" && m != "cmp" && m != "test" && line.text.find_first_not_of(' ', line.text.find(m) + m.size()) == at + 1) ecx = true;
+        const std::string_view operands = std::string_view(line.text).substr(line.text.find(m) + m.size());
+        const std::size_t given = operands.find_first_not_of(' ');
+        const std::string_view first_operand = given == std::string_view::npos ? std::string_view() : operands.substr(given);
+        const std::size_t comma = first_operand.find(',');
+        if (const std::size_t open = operands.find('['); (m == "call" || m == "jmp") && operands.find("__imp_") == std::string_view::npos && operands.find('*') == std::string_view::npos &&
+                                                         (open != std::string_view::npos || (first_operand.size() == 3 && first_operand[0] == 'e'))) {
+            const std::string_view base = open == std::string_view::npos ? first_operand : operands.substr(open + 1, 3);
+            if (base != "ecx" && !used && (written || (!table.empty() && base == table))) out.object = true;
+        } else if (m == "call" || m == "jmp" || m == "test") {
+        } else if (m == "push" || m == "cmp" || m.starts_with("rep") || operands.find(" cl") != std::string_view::npos) {
+            if (m.starts_with("rep") || first_operand.starts_with("ecx") || operands.find(", ecx") != std::string_view::npos || operands.find(" cl") != std::string_view::npos) used = true;
+        } else if (first_operand.starts_with("ecx,")) {
+            if (m.starts_with("mov") || m == "lea") {
+                written = true;
+                used = false;
+                table.clear();
+            }
+        } else if (comma != std::string_view::npos && first_operand.substr(comma) == ", dword [ecx]")
+            table = std::string(first_operand.substr(0, comma));
+        else if (comma != std::string_view::npos && first_operand.substr(comma).starts_with(", ecx") && first_operand[0] == '[')
+            used = true;
+        if (m == "call") {
+            written = used = false;
+            table.clear();
+        }
         if (ecx && (m == "call" || m == "jmp"))
             (void)each_word(line.text, [&](std::string_view w) {
                 if (const auto a = label_address(w)) out.given_to.insert(*a);
