@@ -418,6 +418,7 @@ Read only by tests and test harnesses: opt-in proofs, golden updates, sample fol
 | `CB_SWIFT_CONFORM` | text | Swift lane test: run the whole corpus through the reference (opt-in, any value) *(tests)* |
 | `CB_SWIFT_DUMP` | path | Swift lane test: write the corpus to this folder (opt-in) *(tests)* |
 | `CB_SWITCH_KEEP` | path | Switch tests: keep what was written in this folder *(tests)* |
+| `CB_TEST_CRASH_TRACE` | flag | Tests: on a crash, write where it was (the test that uses the stack up ends the run then) *(tests)* |
 | `CB_TEST_ENV_VAR` | text | Environment tests: a variable they set and read back (never set outside a test) *(tests)* |
 | `CB_TEST_OPT_IN_PROBE` | text | Tests of the opt-in rule: a variable they set and unset *(tests)* |
 | `CB_TEST_STRICT` | flag | Tests: a test skipped for want of something it needs fails (cb_tests --strict) *(tests)* |
