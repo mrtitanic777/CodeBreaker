@@ -3,11 +3,12 @@
   "kind": "dll",
   "layer": "core",
   "prefix": "",
-  "managers": ["Cc", "Dc", "Io", "Ke", "Ob"],
-  "description": "The kernel: the object manager, handles with reference counts, the namespace (\\Caches, \\Drivers, \\Modules, \\ObjectTypes, \\Subsystems, \\Volumes), and the driver model that opens files as modules (programs) and volumes (containers of files), the decompiler, which keeps opened programs ready, and the cache of results.",
+  "managers": ["Cc", "Cm", "Dc", "Io", "Ke", "Ob"],
+  "description": "The kernel: the object manager, handles with reference counts, the namespace (\\Caches, \\Drivers, \\Knowledge, \\Modules, \\ObjectTypes, \\Subsystems, \\Volumes), and the driver model that opens files as modules (programs) and volumes (containers of files), the decompiler, which keeps opened programs ready, the cache of results, and the knowledge base.",
   "dependencies": [
     "Platform.dll",
     "Core.Cache.lib",
+    "Core.KnowledgeBase.lib",
     "Core.Decompiler.lib"
   ],
   "exports": [
@@ -198,6 +199,78 @@
     {
       "name": "CcCloseFiles",
       "ordinal": 210
+    },
+    {
+      "name": "CmOpenBase",
+      "ordinal": 300
+    },
+    {
+      "name": "CmReadValue",
+      "ordinal": 301
+    },
+    {
+      "name": "CmEnumerateValues",
+      "ordinal": 302
+    },
+    {
+      "name": "CmWriteValues",
+      "ordinal": 303
+    },
+    {
+      "name": "CmReplaceKind",
+      "ordinal": 304
+    },
+    {
+      "name": "CmQueryStamp",
+      "ordinal": 305
+    },
+    {
+      "name": "CmSetStamp",
+      "ordinal": 306
+    },
+    {
+      "name": "CmQueryDigest",
+      "ordinal": 307
+    },
+    {
+      "name": "CmEnumerateKinds",
+      "ordinal": 308
+    },
+    {
+      "name": "CmQueryMark",
+      "ordinal": 309
+    },
+    {
+      "name": "CmSetMark",
+      "ordinal": 310
+    },
+    {
+      "name": "CmRegisterModule",
+      "ordinal": 311
+    },
+    {
+      "name": "CmSetBodies",
+      "ordinal": 312
+    },
+    {
+      "name": "CmEnumerateBodies",
+      "ordinal": 313
+    },
+    {
+      "name": "CmNameBodies",
+      "ordinal": 314
+    },
+    {
+      "name": "CmQueryBodyName",
+      "ordinal": 315
+    },
+    {
+      "name": "CmEnumerateBodyNames",
+      "ordinal": 316
+    },
+    {
+      "name": "CmQueryBodyCounts",
+      "ordinal": 317
     }
   ]
 }

@@ -4,6 +4,7 @@
 
 #include "CbCore.h"
 #include "CacheBody.hpp"
+#include "KnowledgeBody.hpp"
 #include "DriverTable.hpp"
 #include "HandleTable.hpp"
 #include "ImageBody.hpp"
@@ -55,6 +56,12 @@ public:
     CbStatus OpenCache(std::string_view name, std::shared_ptr<cb::cache::ResultCache> cache, std::uint32_t flags, CbHandle& handle);
     // The cache a Cache handle refers to, used without the lock as a program is.
     CbStatus FindCache(CbHandle handle, std::shared_ptr<cb::cache::ResultCache>& cache);
+
+    // Creates \Knowledge\<name> holding an open knowledge base.
+    CbStatus OpenKnowledge(std::string_view name, std::shared_ptr<cb::knowledge_base::KnowledgeBase> base, std::uint32_t flags,
+                           CbHandle& handle);
+    // The base a Knowledge handle refers to, used without the lock as a program is.
+    CbStatus FindKnowledge(CbHandle handle, std::shared_ptr<cb::knowledge_base::KnowledgeBase>& base);
 
     // Runs `request(body)` with the lock held, on the image a Module handle refers to.
     template <typename Request>

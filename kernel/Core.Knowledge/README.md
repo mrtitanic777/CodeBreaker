@@ -12,4 +12,4 @@ Its C++ headers, under `include/`.
 
 ## Dependencies
 
-Core.Base.lib, Runtime.lib
+Core.Base.lib, Core.dll (the database, through `CbKnowledge.h`), Runtime.lib

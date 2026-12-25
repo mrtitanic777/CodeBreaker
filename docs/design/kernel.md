@@ -52,7 +52,7 @@ Every export of Core.dll starts with its manager's two letters, so one search fi
 | `Io` | requests | drivers, images, volumes | yes | |
 | `Dc` | decompiler | opened programs, functions as C | yes | 100–199 |
 | `Cc` | cache | results and what each was made from, so only what changed is redone | yes | 200–299 |
-| `Cm` | knowledge | names, types and signatures, as the registry holds settings | | 300–399 |
+| `Cm` | knowledge | names, types and signatures, as the registry holds settings | yes | 300–399 |
 | `Bd` | build | compilers, assembler, linker | | 400–499 |
 | `Em` | emulator | running code, for the kernel's own use | | 500–599 |
 | `Fm` | formats | what the drivers share | | 600–699 |
@@ -125,6 +125,23 @@ Measured on 2026-12-24, two runs of each taking turns, with other work running o
 | Write 8 KB, 8 threads, a kind each | 245-1,252 us | 83-86 us |
 
 Threads that use different kinds gain most. One thread alone, and threads that share a kind, pay a few microseconds more for a small result and 10 to 50 for a large one.
+
+## How the knowledge base works in the kernel
+
+`CmOpenBase` makes `\Knowledge\<name>` over one SQLite file: names, types and other facts by platform, kind and key, and the names of bodies. The kernel
+keeps a value as bytes and never looks inside. The files people write, and what a value means, stay with `knowledge/store.hpp`, whose callers did not
+change. Writes and digests take turns on one connection; a read that finds it taken uses one of its own. With no `Core.dll` beside the program there
+is no knowledge base, and opening one says so.
+
+Measured on 2026-12-24 with a kind of 5,000 pieces, two runs of each taking turns, with other work running on the computer (time for each):
+
+| | Before | In the kernel |
+|---|---|---|
+| Read one piece, 1 thread | 4.5-4.7 us | 5.7-5.8 us |
+| Read one piece, 8 threads | 8.0-8.1 us | 1.0 us |
+| Read the whole kind, 1 thread | 11.2-12.4 ms | 12.2-13.0 ms |
+| Read the whole kind, 8 threads | 8.7-8.9 ms | 2.2-2.4 ms |
+| Digest, 8 threads | 6.5-6.9 us | 7.4-7.6 us |
 
 ## How the commands reach it
 

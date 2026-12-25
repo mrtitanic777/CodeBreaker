@@ -45,6 +45,16 @@
     },
     {
       "group": "kernel",
+      "name": "Core.KnowledgeBase",
+      "layer": "core",
+      "areas": [
+        "knowledge_base"
+      ],
+      "target": "cb_knowledge_base",
+      "description": "The knowledge base inside the kernel."
+    },
+    {
+      "group": "kernel",
       "name": "Core.Knowledge",
       "layer": "core",
       "areas": [

@@ -8,6 +8,7 @@ inline const MigratedArea kMigratedAreas[] = {
     {"core", "kernel/Runtime", false},
     {"base", "kernel/Core.Base", false},
     {"cache", "kernel/Core.Cache", false},
+    {"knowledge_base", "kernel/Core.KnowledgeBase", false},
     {"database", "kernel/Core.Database", false},
     {"knowledge", "kernel/Core.Knowledge", false},
     {"store", "kernel/Core.Store", false},

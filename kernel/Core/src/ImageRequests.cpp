@@ -115,6 +115,30 @@ CbStatus ObjectManager::FindCache(CbHandle handle, std::shared_ptr<cb::cache::Re
     return CB_STATUS_SUCCESS;
 }
 
+CbStatus ObjectManager::OpenKnowledge(std::string_view name, std::shared_ptr<cb::knowledge_base::KnowledgeBase> base,
+                                      std::uint32_t flags, CbHandle& handle) {
+    if (!IsValidName(name) || (flags & ~OpenFlags) != 0) {
+        return CB_STATUS_INVALID_PARAMETER;
+    }
+    std::lock_guard guard(lock_);
+    return Publish("\\Knowledge\\" + std::string(name), CB_OBJECT_TYPE_KNOWLEDGE, flags,
+                   std::make_unique<KnowledgeBody>(std::move(base)), handle);
+}
+
+CbStatus ObjectManager::FindKnowledge(CbHandle handle, std::shared_ptr<cb::knowledge_base::KnowledgeBase>& base) {
+    std::lock_guard guard(lock_);
+    Object* object = handles_.Lookup(handle);
+    if (object == nullptr) {
+        return CB_STATUS_INVALID_HANDLE;
+    }
+    auto* body = dynamic_cast<KnowledgeBody*>(object->body.get());
+    if (body == nullptr) {
+        return CB_STATUS_OBJECT_TYPE_MISMATCH;
+    }
+    base = body->base;
+    return CB_STATUS_SUCCESS;
+}
+
 std::string ObjectManager::FreePath(const std::string& path, std::uint32_t flags) {
     std::string candidate = path;
     Object* taken = nullptr;

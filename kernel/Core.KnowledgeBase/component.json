@@ -1,0 +1,15 @@
+{
+  "name": "Core.KnowledgeBase",
+  "kind": "lib",
+  "layer": "core",
+  "prefix": "",
+  "description": "The knowledge base inside the kernel: names, types and the names of bodies, in one SQLite file.",
+  "dependencies": [
+    "Core.Database.lib",
+    "Runtime.lib"
+  ],
+  "exports": [],
+  "linked": {
+    "target": "cb_knowledge_base"
+  }
+}

@@ -107,6 +107,7 @@
         "Core.Decompiler.lib",
         "Core.Jobs.lib",
         "Core.Knowledge.lib",
+        "Core.KnowledgeBase.lib",
         "Core.Store.lib",
         "Formats.lib",
         "Formats.Archives.dll",
@@ -154,8 +155,8 @@
       "exports": [],
       "linked": true,
       "files": 125,
-      "lines": 24119,
-      "publicHeaderLines": 8300,
+      "lines": 24120,
+      "publicHeaderLines": 8301,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
     },
@@ -164,14 +165,16 @@
       "folder": "kernel/Core",
       "layer": "core",
       "kind": "dll",
-      "description": "The kernel: the object manager, handles with reference counts, the namespace (\\Caches, \\Drivers, \\Modules, \\ObjectTypes, \\Subsystems, \\Volumes), and the driver model that opens files as modules (programs) and volumes (containers of files), the decompiler, which keeps opened programs ready, and the cache of results.",
+      "description": "The kernel: the object manager, handles with reference counts, the namespace (\\Caches, \\Drivers, \\Knowledge, \\Modules, \\ObjectTypes, \\Subsystems, \\Volumes), and the driver model that opens files as modules (programs) and volumes (containers of files), the decompiler, which keeps opened programs ready, the cache of results, and the knowledge base.",
       "dependencies": [
         "Platform.dll",
         "Core.Cache.lib",
+        "Core.KnowledgeBase.lib",
         "Core.Decompiler.lib"
       ],
       "usedBy": [
         "Core.Base.lib",
+        "Core.Knowledge.lib",
         "Formats.Archives.dll",
         "Formats.Consoles.dll",
         "Formats.Media.dll",
@@ -369,11 +372,83 @@
         {
           "name": "CcCloseFiles",
           "ordinal": 210
+        },
+        {
+          "name": "CmOpenBase",
+          "ordinal": 300
+        },
+        {
+          "name": "CmReadValue",
+          "ordinal": 301
+        },
+        {
+          "name": "CmEnumerateValues",
+          "ordinal": 302
+        },
+        {
+          "name": "CmWriteValues",
+          "ordinal": 303
+        },
+        {
+          "name": "CmReplaceKind",
+          "ordinal": 304
+        },
+        {
+          "name": "CmQueryStamp",
+          "ordinal": 305
+        },
+        {
+          "name": "CmSetStamp",
+          "ordinal": 306
+        },
+        {
+          "name": "CmQueryDigest",
+          "ordinal": 307
+        },
+        {
+          "name": "CmEnumerateKinds",
+          "ordinal": 308
+        },
+        {
+          "name": "CmQueryMark",
+          "ordinal": 309
+        },
+        {
+          "name": "CmSetMark",
+          "ordinal": 310
+        },
+        {
+          "name": "CmRegisterModule",
+          "ordinal": 311
+        },
+        {
+          "name": "CmSetBodies",
+          "ordinal": 312
+        },
+        {
+          "name": "CmEnumerateBodies",
+          "ordinal": 313
+        },
+        {
+          "name": "CmNameBodies",
+          "ordinal": 314
+        },
+        {
+          "name": "CmQueryBodyName",
+          "ordinal": 315
+        },
+        {
+          "name": "CmEnumerateBodyNames",
+          "ordinal": 316
+        },
+        {
+          "name": "CmQueryBodyCounts",
+          "ordinal": 317
         }
       ],
-      "files": 37,
-      "lines": 3355,
-      "publicHeaderLines": 456,
+      "files": 41,
+      "lines": 4026,
+      "publicHeaderLines": 571,
       "largestFile": "tests/DriverTest.cpp",
       "largestFileLines": 356,
       "longestFunction": "TestOpenImage",
@@ -461,7 +536,7 @@
       "usedBy": [
         "Core.Base.lib",
         "Core.Cache.lib",
-        "Core.Knowledge.lib",
+        "Core.KnowledgeBase.lib",
         "Core.Store.lib",
         "Analysis.lib",
         "Engine.lib"
@@ -534,7 +609,7 @@
       "description": "The knowledge base: API and library facts, values, the program database's tables.",
       "dependencies": [
         "Core.Base.lib",
-        "Core.Database.lib",
+        "Core.dll",
         "Runtime.lib"
       ],
       "usedBy": [
@@ -555,10 +630,31 @@
       "exports": [],
       "linked": true,
       "files": 24,
-      "lines": 4646,
-      "publicHeaderLines": 968,
+      "lines": 4577,
+      "publicHeaderLines": 967,
       "largestFile": "src/store.cpp",
-      "largestFileLines": 697
+      "largestFileLines": 629
+    },
+    {
+      "binary": "Core.KnowledgeBase.lib",
+      "folder": "kernel/Core.KnowledgeBase",
+      "layer": "core",
+      "kind": "lib",
+      "description": "The knowledge base inside the kernel: names, types and the names of bodies, in one SQLite file.",
+      "dependencies": [
+        "Core.Database.lib",
+        "Runtime.lib"
+      ],
+      "usedBy": [
+        "Core.dll"
+      ],
+      "exports": [],
+      "linked": true,
+      "files": 3,
+      "lines": 587,
+      "publicHeaderLines": 108,
+      "largestFile": "src/knowledge_base.cpp",
+      "largestFileLines": 434
     },
     {
       "binary": "Core.Store.lib",
@@ -1848,8 +1944,8 @@
         }
       ],
       "files": 5,
-      "lines": 264,
-      "publicHeaderLines": 32,
+      "lines": 265,
+      "publicHeaderLines": 33,
       "largestFile": "tests/SdkTest.cpp",
       "largestFileLines": 95,
       "longestFunction": "CbSdk_LoadDrivers",
@@ -2082,8 +2178,8 @@
     }
   ],
   "totals": {
-    "components": 58,
-    "lines": 1609639,
-    "exports": 73
+    "components": 59,
+    "lines": 1610830,
+    "exports": 91
   }
 }

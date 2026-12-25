@@ -11,5 +11,6 @@
 #define CB_OBJECT_TYPE_VOLUME "Volume"         /* owner: Core.dll */
 #define CB_OBJECT_TYPE_PROGRAM "Program"       /* owner: Core.dll */
 #define CB_OBJECT_TYPE_CACHE "Cache"           /* owner: Core.dll */
+#define CB_OBJECT_TYPE_KNOWLEDGE "Knowledge"   /* owner: Core.dll */
 
 #endif /* CB_OBJECT_TYPES_H */
