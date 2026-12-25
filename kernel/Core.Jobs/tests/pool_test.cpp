@@ -245,7 +245,7 @@ namespace {
 // error, slow waits past the timeout, junk ends with a line that is not JSON.
 constexpr const char* kChild =
     "@echo off\r\n"
-    "if \"%1\"==\"crash\" exit /b 3\r\n"
+    "if \"%1\"==\"crash\" exit 3\r\n"
     "if \"%1\"==\"slow\" ping -n 30 127.0.0.1 >nul\r\n"
     "if \"%1\"==\"err\" goto err\r\n"
     "if \"%1\"==\"junk\" goto junk\r\n"

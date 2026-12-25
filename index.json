@@ -175,8 +175,8 @@
       "exports": [],
       "linked": true,
       "files": 133,
-      "lines": 24570,
-      "publicHeaderLines": 8358,
+      "lines": 24596,
+      "publicHeaderLines": 8359,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
     },
@@ -723,7 +723,7 @@
       "exports": [],
       "linked": true,
       "files": 7,
-      "lines": 1474,
+      "lines": 1502,
       "publicHeaderLines": 463,
       "largestFile": "tests/pool_test.cpp",
       "largestFileLines": 361
@@ -1781,7 +1781,7 @@
       "exports": [],
       "linked": true,
       "files": 274,
-      "lines": 58004,
+      "lines": 58005,
       "publicHeaderLines": 8116,
       "largestFile": "src/vxd/idiom.cpp",
       "largestFileLines": 1274
@@ -1886,8 +1886,8 @@
       "exports": [],
       "linked": true,
       "files": 47,
-      "lines": 9237,
-      "publicHeaderLines": 1795,
+      "lines": 9260,
+      "publicHeaderLines": 1798,
       "largestFile": "src/msc6_text.cpp",
       "largestFileLines": 1058
     },
@@ -2310,7 +2310,7 @@
   ],
   "totals": {
     "components": 62,
-    "lines": 1614480,
+    "lines": 1614558,
     "exports": 106
   }
 }

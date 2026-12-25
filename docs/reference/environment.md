@@ -494,6 +494,7 @@ Not CodeBreaker's: it reads them to find things.
 | `LOCALAPPDATA` | path | The user's local application data folder (Windows) |
 | `PATH` | list | Where programs are found (CodeBreaker also puts toolchain folders in front for the programs it runs) |
 | `PATHEXT` | list | The file extensions that make a file a program (Windows) |
+| `PROCESSOR_ARCHITEW6432` | text | The computer's own processor, seen from a 32-bit program on 64-bit Windows |
 | `ProgramFiles` | path | The Program Files folder (Windows) |
 | `ProgramFiles(x86)` | path | The 32-bit Program Files folder (Windows) |
 | `ProgramW6432` | path | The 64-bit Program Files folder seen from a 32-bit program (Windows) |

@@ -34,6 +34,17 @@ int main(int argc, char** argv) {
         std::this_thread::sleep_for(std::chrono::minutes(5));
         return 0;
     });
+    // a worker that starts a worker, as the judge starts the decompiler: exit with the number that one ended with
+    kinds.add("again", [](const jobs::Args& a) {
+        const jobs::WorkerLauncher self = jobs::WorkerLauncher::for_this_program();
+        return static_cast<int>(self.run(a.at(0), jobs::Args(a.begin() + 1, a.end())).exit_code);
+    });
+    // hold a file open, shared with nobody, and never end
+    kinds.add("hold", [](const jobs::Args& a) {
+        std::FILE* const held = sys::create_file(fs::from_text(a.at(0)));
+        std::this_thread::sleep_for(std::chrono::minutes(5));
+        return held == nullptr ? 1 : 0;
+    });
     if (const std::optional<int> rc = jobs::run_as_worker(kinds, argc, argv)) return *rc;
     return 99;   // run directly (not as a worker): nothing to do
 }

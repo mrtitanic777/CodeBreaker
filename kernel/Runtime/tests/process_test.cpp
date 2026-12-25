@@ -95,7 +95,7 @@ CB_TEST("core.process.environment", [] {
     ProcessResult gone = run({.argv = shell(echo_variable("CB_PROC_REMOVED")), .env_remove = {kWindows ? "cb_proc_removed" : "CB_PROC_REMOVED"}});
     CB_CHECK_EQ(out_text(gone), kWindows ? "[%CB_PROC_REMOVED%]" : "[]");   // (cmd leaves an undefined variable as written)
     // an override of PATH finds the tool through the *child's* PATH
-    ProcessResult found = run({.argv = {kWindows ? "where" : "ls"}, .env = {{"PATH", kWindows ? "C:\\Windows\\System32" : "/usr/bin:/bin"}}});
+    ProcessResult found = run({.argv = {kWindows ? "hostname" : "ls"}, .env = {{"PATH", kWindows ? "C:\\Windows\\System32" : "/usr/bin:/bin"}}});
     CB_CHECK(found.exit_code != 0xFFFFFFFFu);
 });
 
@@ -150,7 +150,7 @@ CB_TEST("core.process.cannot_start_is_tool_error", [] {
 CB_TEST("core.process.batch_files_and_paths_with_spaces", [] {
     fs::ScopedTempDir dir("cbproc");
     const auto script = dir.path() / "with space" / (kWindows ? "tool.cmd" : "tool");
-    if (kWindows) fs::write_text(script, "@echo off\r\necho args=%~1;%~2\r\nexit /b 4\r\n");
+    if (kWindows) fs::write_text(script, "@echo off\r\necho args=%~1;%~2\r\nexit 4\r\n");
     else fs::write_text(script, "#!/bin/sh\necho \"args=$1;$2\"\nexit 4\n");
     std::filesystem::permissions(script, std::filesystem::perms::owner_exec, std::filesystem::perm_options::add);   // (no effect on Windows)
     ProcessResult r = run({.argv = {fs::to_text(script), "one", "two words"}});

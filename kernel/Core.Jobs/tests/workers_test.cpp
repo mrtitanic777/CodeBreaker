@@ -154,6 +154,23 @@ CB_TEST("jobs.workers.timeout_ends_the_worker", [] {
     CB_CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(30));
 });
 
+CB_TEST("jobs.workers.a_worker_starts_a_worker_and_takes_it_along", [] {
+    // Before Windows 8 a process is in one job only: the judge, started in a job, could not start the decompiler in one.
+    const WorkerLauncher l = probe();
+    CB_CHECK_EQ(l.run("again", {"exit", "5"}).exit_code, 5u);
+    CB_CHECK_EQ(l.run("again", {"again", "exit", "6"}).exit_code, 6u);
+    CB_WINDOWS_ONLY("a file somebody holds can be deleted elsewhere");
+    fs::ScopedTempDir dir("cb-workers");
+    const std::filesystem::path file = dir.path() / "held";
+    LaunchOptions o;
+    o.timeout = std::chrono::milliseconds(3000);
+    CB_CHECK(l.run("again", {"hold", fs::to_text(file)}, o).timed_out);
+    CB_CHECK(std::filesystem::exists(file));   // (the inner worker had started)
+    std::error_code ec;
+    for (int i = 0; i < 100 && !std::filesystem::remove(file, ec); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    CB_CHECK(!std::filesystem::exists(file));   // (and it is gone)
+});
+
 CB_TEST("jobs.workers.handover_is_removed", [] {
     std::filesystem::path where;
     {
