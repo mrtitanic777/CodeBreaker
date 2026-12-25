@@ -1565,18 +1565,9 @@ RunResult Engine::finish(int exit_code) {
 }  // namespace drvns_driver
 using namespace drvns_driver;
 
-RunResult run(const Request& request, bool text_crlf) {
+RunResult run_engine(const Request& request, bool text_crlf) {
     Engine engine(request, text_crlf);
     return engine.run();
-}
-
-Result assemble(const Request& request) {
-    RunResult r = run(request, true);
-    Result out;
-    out.exit = r.exit;
-    out.files = std::move(r.files);
-    out.messages = std::move(r.err) + r.out;   // stderr, then stdout
-    return out;
 }
 
 }  // namespace cb::build::x86asm

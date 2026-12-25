@@ -1,3 +1,4 @@
+// cb-unity: alone (file-local names of its neighbours)
 // build/x86asm/scan.cpp -- the standard scanner and readnum; see scan.hpp. A port of asm/stdscan.c and nasmlib/readnum.c,
 // with the --masm tokenization of 64-bit register names and dr8+/cr9+ as labels.
 #include "toolchain/x86asm/scan.hpp"

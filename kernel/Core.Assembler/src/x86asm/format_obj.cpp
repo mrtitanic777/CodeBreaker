@@ -1,3 +1,4 @@
+// cb-unity: alone (file-local names of its neighbours)
 #include "toolchain/x86asm/format_obj.hpp"
 
 #include <algorithm>

@@ -1,3 +1,4 @@
+// cb-unity: alone (file-local names of its neighbours)
 // Tests of the x86asm encoder (encode.cpp): instructions in 16-, 32- and 64-bit modes encoded and compared with the bytes
 // the real NASM 3.02 (native/nasm/build/bin/nasm.exe, `-f bin`) produced for the same line.
 //

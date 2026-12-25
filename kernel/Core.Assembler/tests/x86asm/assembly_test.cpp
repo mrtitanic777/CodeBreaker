@@ -202,7 +202,7 @@ CB_TEST("x86asm.assembly.fatal_errors_throw", [] {
     std::vector<std::string> events;
     a.hooks.final_report = [&](bool failure) { events.push_back(failure ? "final_report" : "?"); };
     a.hooks.close_output = [&](bool failure) { events.push_back(failure ? "close_output" : "?"); };
-    CB_CHECK_THROWS_AS(AsmError, a.fatal("boom {}", 1));
+    CB_CHECK_THROWS_AS(ParseError, a.fatal("boom {}", 1));
     CB_CHECK_EQ(a.exit_code(), 1);
     CB_CHECK_EQ(a.diagnostics().back().text, "f.asm:1: fatal: boom 1");
     CB_CHECK_EQ(events.size(), std::size_t{2});
@@ -211,27 +211,27 @@ CB_TEST("x86asm.assembly.fatal_errors_throw", [] {
 
     Assembly b;
     at(b);
-    CB_CHECK_THROWS_AS(AsmError, b.critical("c"));
+    CB_CHECK_THROWS_AS(ParseError, b.critical("c"));
     CB_CHECK_EQ(b.exit_code(), 3);
     CB_CHECK_EQ(b.diagnostics().back().text, "critical: f.asm:1: c");   // critical errors write the severity first
 
     Assembly c;
     at(c);
-    CB_CHECK_THROWS_AS(AsmError, c.panic("p"));
+    CB_CHECK_THROWS_AS(ParseError, c.panic("p"));
     CB_CHECK_EQ(c.exit_code(), 4);
     CB_CHECK_EQ(c.diagnostics().back().text, "panic: f.asm:1: p");
 
     Assembly d;
     at(d);
-    CB_CHECK_THROWS_AS(AsmError, d.panic_here());
+    CB_CHECK_THROWS_AS(ParseError, d.panic_here());
     CB_CHECK(d.error_output().find("internal error in ") != std::string::npos);
     Assembly e;
-    CB_CHECK_THROWS_AS(AsmError, e.assert_failed("x == y"));
+    CB_CHECK_THROWS_AS(ParseError, e.assert_failed("x == y"));
     CB_CHECK(e.error_output().find("assertion x == y failed in ") != std::string::npos);
 
     // A usage message follows an error flagged for it.
     Assembly f;
-    CB_CHECK_THROWS_AS(AsmError, f.fatalf(ERR_USAGE, "bad option"));
+    CB_CHECK_THROWS_AS(ParseError, f.fatalf(ERR_USAGE, "bad option"));
     CB_CHECK(f.error_output().find("Usage: nasm [-@ response_file] [options...] [--] filename\n") != std::string::npos);
 
     // A warning promoted to an error does not end the run; a FATAL one is final even for a warning class.
@@ -316,7 +316,7 @@ CB_TEST("x86asm.assembly.held_errors", [] {
     Assembly c;
     const ErrHold first = c.error_hold_push();
     c.error_hold_push();
-    CB_CHECK_THROWS_AS(AsmError, c.error_hold_pop(first, false));
+    CB_CHECK_THROWS_AS(ParseError, c.error_hold_pop(first, false));
 });
 
 CB_TEST("x86asm.assembly.passes", [] {

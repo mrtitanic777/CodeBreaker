@@ -15,8 +15,8 @@ Third-party code compiled into CodeBreaker's programs, each under its own licenc
   - kernel/Core.Decompiler/src/decompile/engine/core
                                the Ghidra decompiler core (Apache-2.0; its LICENSE and NOTICE beside it), with
                                zlib (zlib licence; thirdparty/Bundled/zlib)
-  - subsystems/Toolchain/src/x86asm           NASM's assembler engine, with CodeBreaker's MASM-compatibility changes, ported to
-                               C++ (BSD-2-Clause, the NASM Authors; subsystems/Toolchain/src/x86asm/LICENSE.txt)
+  - kernel/Core.Assembler/src/x86asm          NASM's assembler engine, with CodeBreaker's MASM-compatibility changes, ported to
+                               C++ (BSD-2-Clause, the NASM Authors; kernel/Core.Assembler/src/x86asm/LICENSE.txt)
   - kernel/Core.BuildTools/src/build/x86cc            Open Watcom's C compilers (wcc, wcc386), from the Open Watcom fork
   - kernel/Core.BuildTools/src/build/x86link          Open Watcom's linker (wlink) and the parts of its support libraries it uses (orl,
                                wres, dwarf, rc, lib_misc, watcom), from the Open Watcom fork

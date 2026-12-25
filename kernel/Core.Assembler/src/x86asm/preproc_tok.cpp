@@ -1,3 +1,4 @@
+// cb-unity: alone (file-local names of its neighbours)
 // build/x86asm/preproc_tok.cpp -- the preprocessor's tokens: the pool they live in, the tokenizer (a line of text into a
 // token list), detoken (back to text), the list helpers and the scan callback the evaluator pulls tokens through.
 // (preproc.c: Token, tokenize, new_Token, detoken, ppscan ...)

@@ -4,6 +4,7 @@
 #include "ExportGate.hpp"
 
 #include "build/tools.hpp"
+#include "toolchain/x86asm/driver.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -12,6 +13,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -35,21 +37,12 @@ void Tell(const CbToolRun& run, std::uint32_t stream, std::string_view text) {
     }
 }
 
-// Runs `operation(arguments, folder, variables)`, one run of a tool, and gives the caller what it said.
+// Runs `operation()`, one run of a tool, and gives the caller what it said.
 template <typename Operation>
-CbStatus RunTool(CbToolRun& run, Operation operation) {
+CbStatus RunGuarded(CbToolRun& run, Operation operation) {
     return Core::WithManager([&](Core::ObjectManager&) -> CbStatus {
-        if (!tools::available()) {
-            return CB_STATUS_NOT_IMPLEMENTED;
-        }
-        const std::vector<std::string> arguments(run.arguments, run.arguments + run.argumentCount);
-        const std::filesystem::path folder(std::u8string(run.folder, run.folder + std::strlen(run.folder)));
-        tools::Environment variables;
-        for (std::uint32_t i = 0; i < run.variableCount; ++i) {
-            variables[run.variables[i].name] = run.variables[i].value;
-        }
         std::optional<tools::Run> done;
-        auto work = [&] { done = operation(arguments, folder, variables); };
+        auto work = [&] { done = operation(); };
         try {
             if (cb::run_guarded([](void* context) { (*static_cast<decltype(work)*>(context))(); }, &work) != 0) {
                 Tell(run, CB_TOOL_ERRORS, "the tool crashed");
@@ -66,6 +59,37 @@ CbStatus RunTool(CbToolRun& run, Operation operation) {
         Tell(run, CB_TOOL_ERRORS, done->err);
         return CB_STATUS_SUCCESS;
     });
+}
+
+std::vector<std::string> ArgumentsOf(const CbToolRun& run) { return {run.arguments, run.arguments + run.argumentCount}; }
+
+// Runs `operation(arguments, folder, variables)`: a compiler or the linker.
+template <typename Operation>
+CbStatus RunTool(CbToolRun& run, Operation operation) {
+    if (!tools::available()) {
+        return CB_STATUS_NOT_IMPLEMENTED;
+    }
+    return RunGuarded(run, [&] {
+        const std::filesystem::path folder(std::u8string(run.folder, run.folder + std::strlen(run.folder)));
+        tools::Environment variables;
+        for (std::uint32_t i = 0; i < run.variableCount; ++i) {
+            variables[run.variables[i].name] = run.variables[i].value;
+        }
+        return operation(ArgumentsOf(run), folder, variables);
+    });
+}
+
+bool IsFile(const CbToolFile& file) { return file.name != nullptr && (file.bytes != nullptr || file.size == 0); }
+
+bool IsAssembly(const CbAssembly* assembly) {
+    return assembly != nullptr && assembly->size == sizeof(CbAssembly) && assembly->write != nullptr &&
+           (assembly->files != nullptr || assembly->fileCount == 0) &&
+           std::all_of(assembly->files, assembly->files + assembly->fileCount, IsFile);
+}
+
+cb::Bytes BytesOf(const CbToolFile& file) {
+    const auto* const first = static_cast<const std::uint8_t*>(file.bytes);
+    return {first, first + file.size};
 }
 
 }  // namespace
@@ -110,4 +134,37 @@ extern "C" CbStatus CB_CALL BdLinkProgram(CbToolRun* run) {
         tools::abandon_link();
     }
     return status;
+}
+
+extern "C" CbStatus CB_CALL BdAssembleSource(CbToolRun* run, const CbAssembly* assembly) {
+    if (!IsRun(run) || !IsAssembly(assembly)) {
+        return CB_STATUS_INVALID_PARAMETER;
+    }
+    return RunGuarded(*run, [&] {
+        cb::build::x86asm::Request request;
+        request.args = ArgumentsOf(*run);
+        request.cwd = run->folder;
+        for (std::size_t i = 0; i < assembly->fileCount; ++i) {
+            request.files[assembly->files[i].name] = BytesOf(assembly->files[i]);
+        }
+        if (assembly->read != nullptr) {
+            request.read = [assembly](const std::string& name) -> std::optional<cb::Bytes> {
+                CbToolFile file{};
+                if (assembly->read(assembly->context, name.c_str(), &file) == 0) {
+                    return std::nullopt;
+                }
+                return BytesOf(file);
+            };
+        }
+        cb::build::x86asm::RunResult made = cb::build::x86asm::run_engine(request, assembly->hasCrLf != 0);
+        for (const auto& [name, bytes] : made.files) {
+            const CbToolFile file{name.c_str(), bytes.data(), bytes.size()};
+            assembly->write(assembly->context, &file);
+        }
+        tools::Run done;
+        done.exit_code = made.exit;
+        done.out = std::move(made.out);
+        done.err = std::move(made.err);
+        return done;
+    });
 }

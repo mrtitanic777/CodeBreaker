@@ -5,7 +5,7 @@
 #include <fstream>
 #include <iterator>
 
-#include "toolchain/x86asm/driver.hpp"
+#include "toolchain/x86asm/x86asm.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"

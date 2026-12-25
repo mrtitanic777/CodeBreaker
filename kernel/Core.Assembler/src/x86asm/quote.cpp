@@ -1,3 +1,4 @@
+// cb-unity: alone (file-local names of its neighbours)
 // build/x86asm/quote.cpp -- NASM's string quoting rules; see quote.hpp. A port of asm/quote.c.
 #include "toolchain/x86asm/quote.hpp"
 

@@ -1,3 +1,4 @@
+// cb-unity: alone (file-local names of its neighbours)
 // build/x86asm/preproc_util.cpp -- the preprocessor's text helpers (see preproc_util.hpp): quote.c and numstr.c.
 #include "toolchain/x86asm/preproc_util.hpp"
 

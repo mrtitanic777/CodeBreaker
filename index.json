@@ -102,6 +102,7 @@
       "dependencies": [],
       "usedBy": [
         "Core.dll",
+        "Core.Assembler.lib",
         "Core.Base.lib",
         "Core.BuildTools.lib",
         "Core.Cache.lib",
@@ -157,8 +158,8 @@
       "exports": [],
       "linked": true,
       "files": 132,
-      "lines": 24521,
-      "publicHeaderLines": 8356,
+      "lines": 24522,
+      "publicHeaderLines": 8357,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
     },
@@ -170,6 +171,7 @@
       "description": "The kernel: the object manager, handles with reference counts, the namespace (\\Caches, \\Drivers, \\Knowledge, \\Modules, \\ObjectTypes, \\Subsystems, \\Volumes), and the driver model that opens files as modules (programs) and volumes (containers of files), the decompiler, which keeps opened programs ready, the cache of results, the knowledge base, and the build tools.",
       "dependencies": [
         "Platform.dll",
+        "Core.Assembler.lib",
         "Core.BuildTools.lib",
         "Core.Cache.lib",
         "Core.KnowledgeBase.lib",
@@ -186,6 +188,7 @@
         "Formats.Xbox.dll",
         "Build.lib",
         "Decompiler.lib",
+        "Toolchain.lib",
         "CodeBreaker.dll",
         "Scripts.exe"
       ],
@@ -461,15 +464,40 @@
         {
           "name": "BdLinkProgram",
           "ordinal": 402
+        },
+        {
+          "name": "BdAssembleSource",
+          "ordinal": 403
         }
       ],
       "files": 45,
-      "lines": 4591,
-      "publicHeaderLines": 719,
+      "lines": 4746,
+      "publicHeaderLines": 745,
       "largestFile": "tests/DriverTest.cpp",
       "largestFileLines": 356,
       "longestFunction": "TestOpenImage",
       "longestFunctionLines": 71
+    },
+    {
+      "binary": "Core.Assembler.lib",
+      "folder": "kernel/Core.Assembler",
+      "layer": "core",
+      "kind": "lib",
+      "description": "The assembler inside the kernel: x86asm, NASM's engine with a MASM mode, run in memory.",
+      "dependencies": [
+        "Runtime.lib"
+      ],
+      "usedBy": [
+        "Core.dll",
+        "Toolchain.lib"
+      ],
+      "exports": [],
+      "linked": true,
+      "files": 81,
+      "lines": 88691,
+      "publicHeaderLines": 29815,
+      "largestFile": "src/x86asm/insns_table.cpp",
+      "largestFileLines": 18704
     },
     {
       "binary": "Core.Base.lib",
@@ -1772,7 +1800,9 @@
       "kind": "lib",
       "description": "Where each period compiler and assembler is and how it runs (OpenWatcom, Microsoft C 6, MASM), and their DOS hosting.",
       "dependencies": [
+        "Core.Assembler.lib",
         "Core.Base.lib",
+        "Core.dll",
         "Formats.Windows.dll",
         "Runtime.lib"
       ],
@@ -1794,11 +1824,11 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 126,
-      "lines": 97818,
-      "publicHeaderLines": 31598,
-      "largestFile": "src/x86asm/insns_table.cpp",
-      "largestFileLines": 18704
+      "files": 47,
+      "lines": 9237,
+      "publicHeaderLines": 1795,
+      "largestFile": "src/msc6_text.cpp",
+      "largestFileLines": 1058
     },
     {
       "binary": "Verify.lib",
@@ -2218,8 +2248,8 @@
     }
   ],
   "totals": {
-    "components": 60,
-    "lines": 1612315,
-    "exports": 94
+    "components": 61,
+    "lines": 1612581,
+    "exports": 95
   }
 }

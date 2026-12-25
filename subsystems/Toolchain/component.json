@@ -5,7 +5,9 @@
   "prefix": "",
   "description": "Where each period compiler and assembler is and how it runs (OpenWatcom, Microsoft C 6, MASM), and their DOS hosting.",
   "dependencies": [
+    "Core.Assembler.lib",
     "Core.Base.lib",
+    "Core.dll",
     "Formats.Windows.dll",
     "Runtime.lib"
   ],

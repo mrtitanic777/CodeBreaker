@@ -1,3 +1,4 @@
+// cb-unity: alone (file-local names of its neighbours)
 // build/x86asm/preproc_test.cpp -- tests of the preprocessor against the real NASM.
 //
 // Each case is a source and what `nasm.exe -E` (preprocess only; `nasm.exe --masm -E` for the MASM cases) wrote for it, on

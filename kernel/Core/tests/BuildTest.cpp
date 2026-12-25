@@ -99,6 +99,76 @@ void TestCompileAndLink() {
     EXPECT(missing.status == CB_STATUS_SUCCESS && missing.exitCode == 1 && missing.errors.find("none.obj") != std::string::npos);
 }
 
+struct Assembled {
+    Said said;
+    std::vector<std::string> asked;
+    std::string made;
+    bool crash = false;
+};
+
+// include `value.inc`: one byte, 0x5A
+uint32_t CB_CALL GiveInclude(void* context, const char* name, CbToolFile* file) {
+    Assembled& assembled = *static_cast<Assembled*>(context);
+    assembled.asked.emplace_back(name);
+    if (assembled.crash) {
+        volatile int* volatile nowhere = nullptr;
+        *nowhere = 1;
+    }
+    static const char text[] = "db 0x5A\n";
+    if (assembled.asked.back().find("value.inc") == std::string::npos) {
+        return 0;
+    }
+    file->bytes = text;
+    file->size = sizeof text - 1;
+    return 1;
+}
+
+void CB_CALL KeepMade(void* context, const CbToolFile* file) {
+    static_cast<Assembled*>(context)->made = std::string(file->name) + "=" + std::string(static_cast<const char*>(file->bytes), file->size);
+}
+
+Assembled Assemble(const std::string& source, bool crash = false) {
+    Assembled assembled;
+    assembled.crash = crash;
+    const CbToolFile file{"t.asm", source.data(), source.size()};
+    CbAssembly assembly{};
+    assembly.size = sizeof assembly;
+    assembly.files = &file;
+    assembly.fileCount = 1;
+    assembly.read = GiveInclude;
+    assembly.write = KeepMade;
+    assembly.context = &assembled;
+    const char* const arguments[] = {"-f", "bin", "-o", "t.bin", "t.asm"};
+    CbToolRun run{};
+    run.size = sizeof run;
+    run.argumentCount = 5;
+    run.arguments = arguments;
+    run.folder = "";
+    run.text = Keep;
+    run.context = &assembled.said;
+    assembled.said.status = BdAssembleSource(&run, &assembly);
+    assembled.said.exitCode = run.exitCode;
+    return assembled;
+}
+
+const char kGood[] = "bits 16\nmov ax, 1234h\n%include \"value.inc\"\n";
+
+void TestAssemble() {
+    const Assembled made = Assemble(kGood);
+    EXPECT(made.said.status == CB_STATUS_SUCCESS && made.said.exitCode == 0 && made.made == "t.bin=\xB8\x34\x12\x5A");
+    const Assembled refused = Assemble("bits 16\nmov ax, nothing\n");
+    EXPECT(refused.said.status == CB_STATUS_SUCCESS && refused.said.exitCode == 1 && refused.said.errors.find("t.asm:2") != std::string::npos);
+    const Assembled missing = Assemble("%include \"none.inc\"\n");
+    EXPECT(missing.said.status == CB_STATUS_SUCCESS && missing.said.exitCode != 0 && missing.asked.size() == 1);
+    CbToolRun run{};
+    EXPECT(BdAssembleSource(&run, nullptr) == CB_STATUS_INVALID_PARAMETER);
+}
+
+void TestAssembleCrash() {
+    EXPECT(Assemble(kGood, true).said.status == CB_STATUS_UNHANDLED_EXCEPTION);
+    EXPECT(!Assemble(kGood).made.empty());
+}
+
 // return a + b, as calls
 struct Adding {
     int built = 0;
@@ -202,6 +272,7 @@ void TestAtTheSameTime() {
 int RunBuildTests() {
     EXPECT(KeInitialize() == CB_STATUS_SUCCESS);
     TestParameters();
+    TestAssemble();
     CbBuildInfo info{};
     info.size = sizeof info;
     EXPECT(BdQueryTools(&info) == CB_STATUS_SUCCESS);
@@ -210,6 +281,7 @@ int RunBuildTests() {
         TestCompileAndLink();
         TestBodies();
         TestAtTheSameTime();
+        TestAssembleCrash();   // (where the tools run, a crash is caught)
     }
     EXPECT(KeShutdown() == CB_STATUS_SUCCESS);
     return failures;

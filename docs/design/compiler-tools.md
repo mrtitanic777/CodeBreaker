@@ -2,7 +2,7 @@
 
 # Compiler tools
 
-CodeBreaker assembles, compiles and links x86 programs with engines inside `codebreaker.exe`: x86asm, x86cc and x86link. This page
+CodeBreaker assembles, compiles and links x86 programs with engines inside the kernel, `Core.dll`: x86asm, x86cc and x86link. This page
 says what each is, where its source came from, how it is proved, its rules and limits, and how a function held as
 [L2](l2.md) is compiled through x86cc.
 
@@ -25,7 +25,7 @@ programs they rebuild, so "a valid program" is not enough: the engine has to mak
 
 | Engine | Where its source came from | Licence of that source |
 |---|---|---|
-| x86asm | A C++ port of NASM 3.02's files, one module per NASM file, plus CodeBreaker's MASM-compatible mode | NASM's, BSD-2-Clause (`subsystems/Toolchain/src/x86asm/LICENSE.txt`) |
+| x86asm | A C++ port of NASM 3.02's files, one module per NASM file, plus CodeBreaker's MASM-compatible mode | NASM's, BSD-2-Clause (`kernel/Core.Assembler/src/x86asm/LICENSE.txt`) |
 | x86link | OpenWatcom's own `wlink` source and the support libraries it uses, then made typed C++ | Sybase Open Watcom Public License 1.0 (`kernel/Core.BuildTools/src/build/x86link/LICENSE.txt`) |
 | x86cc | OpenWatcom's own `wcc` and `wcc386` source, built as libraries | Sybase Open Watcom Public License 1.0 (`kernel/Core.BuildTools/src/build/x86cc/LICENSE.txt`) |
 
@@ -49,7 +49,7 @@ programs instead.
 
 ## x86asm: the assembler
 
-`subsystems/Toolchain/src/x86asm`. It replaced `nasm.exe`; no code starts a separate NASM. "Done" means: for every input the same
+`kernel/Core.Assembler/src/x86asm`. It replaced `nasm.exe`; no code starts a separate NASM. "Done" means: for every input the same
 bytes out as NASM 3.02 with CodeBreaker's MASM mode, the same errors refused. The writers spell an instruction as a mnemonic only
 where NASM's encoding is the original's bytes, so the engine makes every choice NASM makes (shortest form, operand-size and ModRM
 choices, multi-pass jump sizing, record order in OMF and COFF objects).

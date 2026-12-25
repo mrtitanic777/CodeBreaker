@@ -35,6 +35,16 @@
     },
     {
       "group": "kernel",
+      "name": "Core.Assembler",
+      "layer": "core",
+      "areas": [
+        "assembler"
+      ],
+      "target": "cb_assembler",
+      "description": "The x86 assembler inside the kernel."
+    },
+    {
+      "group": "kernel",
       "name": "Core.BuildTools",
       "layer": "core",
       "areas": [

@@ -7,6 +7,7 @@ set(CB_AREA_ROOTS
   ${CB_REPO}/kernel/Core.Base/include
   ${CB_REPO}/kernel/Core.Cache/include
   ${CB_REPO}/kernel/Core.BuildTools/include
+  ${CB_REPO}/kernel/Core.Assembler/include
   ${CB_REPO}/kernel/Core.KnowledgeBase/include
   ${CB_REPO}/kernel/Core.Database/include
   ${CB_REPO}/kernel/Core.Knowledge/include
@@ -60,6 +61,7 @@ set(CB_AREA_ROOTS
   ${CB_REPO}/kernel/Core.Base/src
   ${CB_REPO}/kernel/Core.Cache/src
   ${CB_REPO}/kernel/Core.BuildTools/src
+  ${CB_REPO}/kernel/Core.Assembler/src
   ${CB_REPO}/kernel/Core.KnowledgeBase/src
   ${CB_REPO}/kernel/Core.Database/src
   ${CB_REPO}/kernel/Core.Knowledge/src
@@ -118,6 +120,9 @@ set(CB_SRC_cache "${CB_REPO}/kernel/Core.Cache/src")
 set(CB_SRC_build_tools "${CB_REPO}/kernel/Core.BuildTools/src")
 set(CB_TESTS_build_tools "${CB_REPO}/kernel/Core.BuildTools/tests")
 set(CB_ONE_AREA_Core.BuildTools "build_tools")
+set(CB_SRC_assembler "${CB_REPO}/kernel/Core.Assembler/src")
+set(CB_TESTS_assembler "${CB_REPO}/kernel/Core.Assembler/tests")
+set(CB_ONE_AREA_Core.Assembler "assembler")
 set(CB_SRC_knowledge_base "${CB_REPO}/kernel/Core.KnowledgeBase/src")
 set(CB_TESTS_cache "${CB_REPO}/kernel/Core.Cache/tests")
 set(CB_TESTS_knowledge_base "${CB_REPO}/kernel/Core.KnowledgeBase/tests")
@@ -236,6 +241,7 @@ set(CB_AREA_app "${CB_REPO}/shells/CodeBreaker.App/src")
 set(CB_AREA_base "${CB_REPO}/kernel/Core.Base/src")
 set(CB_AREA_cache "${CB_REPO}/kernel/Core.Cache/src")
 set(CB_AREA_build_tools "${CB_REPO}/kernel/Core.BuildTools/src")
+set(CB_AREA_assembler "${CB_REPO}/kernel/Core.Assembler/src")
 set(CB_AREA_knowledge_base "${CB_REPO}/kernel/Core.KnowledgeBase/src")
 set(CB_AREA_database "${CB_REPO}/kernel/Core.Database/src")
 set(CB_AREA_build "${CB_REPO}/subsystems/Build/src")
@@ -397,18 +403,9 @@ list(APPEND CB_UNITY_ALONE
   l2/backends/c/emit.cpp
   l2/backends/c/tree.cpp
   l2/backends/c/writer.cpp
-  toolchain/x86asm/quote.cpp
   symbols/runtime_library_test.cpp
   exact/draft/candidates_test.cpp
   exact/link_test.cpp
-  toolchain/x86asm/scan.cpp
-  toolchain/x86asm/preproc_tok.cpp
-  toolchain/x86asm/format_coff.cpp
-  toolchain/x86asm/format_obj.cpp
-  toolchain/x86asm/preproc.cpp
-  toolchain/x86asm/preproc_util.cpp
-  toolchain/x86asm/encode_test.cpp
-  toolchain/x86asm/preproc_test.cpp
   decompile/arm_test.cpp
   decompile/frame16_test.cpp
   decompile/m6502_test.cpp
@@ -710,6 +707,8 @@ add_custom_command(OUTPUT "${CB_X86CC_IDENTITY_DIR}/identity.stamp" BYPRODUCTS "
 add_custom_target(cb_x86cc_identity DEPENDS "${CB_X86CC_IDENTITY_DIR}/identity.stamp")
 add_dependencies(cb_build_tools cb_x86cc_identity)
 target_include_directories(cb_build_tools PRIVATE "${CB_X86CC_IDENTITY_DIR}")
+# and the assembler (kernel/Core.Assembler)
+cb_area(assembler)
 # The proof of both tools against the captured runs (build/replay): a library of its own that only cb_tests and the replay programs
 # link (x86cc_replay / x86link_replay <corpus> <scratch> <watcom rel folder>), so codebreaker.exe does not carry it.
 add_library(cb_build_replay STATIC ${CB_REPO}/subsystems/Build/src/build/replay/replay_case.cpp ${CB_REPO}/subsystems/Build/src/build/replay/x86cc_replay.cpp ${CB_REPO}/subsystems/Build/src/build/replay/x86link_replay.cpp)
@@ -833,6 +832,7 @@ target_link_libraries(cb_app PUBLIC cb_analyze cb_base cb_build cb_compare cb_co
 target_link_libraries(cb_base PUBLIC cb_core cb_database)
 target_link_libraries(cb_cache PUBLIC cb_core cb_database)
 target_link_libraries(cb_build_tools PUBLIC cb_core)
+target_link_libraries(cb_assembler PUBLIC cb_core)
 target_link_libraries(cb_knowledge_base PUBLIC cb_core cb_database)
 target_link_libraries(cb_database PUBLIC cb_core cb_sqlite3)
 target_link_libraries(cb_build PUBLIC cb_base cb_core cb_decompile cb_exact cb_formats cb_l2 cb_platforms cb_store cb_symbols cb_toolchain)

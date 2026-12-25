@@ -10,7 +10,7 @@
 // message" in the MSVC format), the same suppression rules, the same promotion of a warning to an error, the same
 // buffering of warnings until an error or the final pass, the same held-error stack. Output that NASM wrote to its
 // error file is collected in `error_output()` and `diagnostics()`. A FATAL, CRITICAL or PANIC error does not exit: the
-// message is recorded, `exit_code()` says the status NASM would have exited with, and an `AsmError` is thrown.
+// message is recorded, `exit_code()` says the status NASM would have exited with, and an `ParseError` is thrown.
 //
 // Messages are formatted with std::format, not printf: "%s" becomes "{}", a literal brace is doubled. The text that
 // comes out is NASM's.
@@ -34,7 +34,7 @@
 #include <utility>
 #include <vector>
 
-#include "toolchain/asm/asm_text.hpp"
+#include "core/error.hpp"
 #include "toolchain/x86asm/types.hpp"
 #include "toolchain/x86asm/warnings.hpp"
 

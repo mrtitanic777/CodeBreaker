@@ -1,11 +1,11 @@
 /* CbBuild.h: Core.dll's Bd functions: the tools that make programs from source: the C compilers (OpenWatcom's wcc for 16-bit
-   x86 code and wcc386 for 32-bit) and the linker (OpenWatcom's wlink).
+   x86 code and wcc386 for 32-bit), the linker (OpenWatcom's wlink) and the assembler (x86asm: NASM's, with a MASM mode).
 
    One call is one run of a tool, as its program would run given the same arguments, folder and variables: the same files
    written, the same messages, the same exit code. Any thread may call, and runs on different threads go on at the same time:
    each has its own state and its own folder (the process's working folder is never moved). A run that crashes ends with
-   CB_STATUS_UNHANDLED_EXCEPTION; the process and later runs go on. Windows only for now: elsewhere they return
-   CB_STATUS_NOT_IMPLEMENTED. */
+   CB_STATUS_UNHANDLED_EXCEPTION; the process and later runs go on. The compilers and the linker are Windows only for now:
+   elsewhere they return CB_STATUS_NOT_IMPLEMENTED. The assembler runs on every system. */
 #ifndef CB_BUILD_H
 #define CB_BUILD_H
 
@@ -15,7 +15,7 @@ CB_EXTERN_C_BEGIN
 
 typedef struct CbBuildInfo {
     uint32_t size;         /* the caller sets sizeof(CbBuildInfo) */
-    uint32_t isAvailable;  /* 0: this system's kernel has no build tools */
+    uint32_t isAvailable;  /* 0: this system's kernel has no compilers and no linker */
     char compilers[72];    /* a hash of what the compilers are made of: an object is made again when it changes */
 } CbBuildInfo;
 
@@ -142,6 +142,32 @@ CB_API CbStatus CB_CALL BdQueryTools(CbBuildInfo* info);
 CB_API CbStatus CB_CALL BdCompileSource(uint32_t compiler, CbToolRun* run, const CbBodySource* bodies);
 /* One link. */
 CB_API CbStatus CB_CALL BdLinkProgram(CbToolRun* run);
+
+/* The assembler reads and writes no file itself: a run is wholly in memory. */
+typedef struct CbToolFile {
+    const char* name; /* UTF-8 */
+    const void* bytes;
+    size_t size;
+} CbToolFile;
+
+/* Gives a file the run asks for that is not among `files` (an include), by its full name: 1 and its bytes, which stay good until
+   the next call or the end of the run, or 0 when there is none. */
+typedef uint32_t(CB_CALL* CbToolReadRoutine)(void* context, const char* name, CbToolFile* file);
+/* Gets a file the run wrote, by the name the run was given for it. */
+typedef void(CB_CALL* CbToolWriteRoutine)(void* context, const CbToolFile* file);
+
+typedef struct CbAssembly {
+    uint32_t size;    /* the caller sets sizeof(CbAssembly) */
+    uint32_t hasCrLf; /* 1: the text it writes (listing, map, messages) has CR LF line ends */
+    const CbToolFile* files; /* by full path; a relative name is in the run's folder */
+    size_t fileCount;
+    CbToolReadRoutine read; /* or NULL */
+    CbToolWriteRoutine write;
+    void* context;
+} CbAssembly;
+
+/* One run of the assembler. Its arguments are NASM's; it looks at no variables. */
+CB_API CbStatus CB_CALL BdAssembleSource(CbToolRun* run, const CbAssembly* assembly);
 
 CB_EXTERN_C_END
 

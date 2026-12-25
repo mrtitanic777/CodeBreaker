@@ -15,6 +15,7 @@
   "description": "The kernel: the object manager, handles with reference counts, the namespace (\\Caches, \\Drivers, \\Knowledge, \\Modules, \\ObjectTypes, \\Subsystems, \\Volumes), and the driver model that opens files as modules (programs) and volumes (containers of files), the decompiler, which keeps opened programs ready, the cache of results, the knowledge base, and the build tools.",
   "dependencies": [
     "Platform.dll",
+    "Core.Assembler.lib",
     "Core.BuildTools.lib",
     "Core.Cache.lib",
     "Core.KnowledgeBase.lib",
@@ -293,6 +294,10 @@
     {
       "name": "BdLinkProgram",
       "ordinal": 402
+    },
+    {
+      "name": "BdAssembleSource",
+      "ordinal": 403
     }
   ]
 }

@@ -39,12 +39,12 @@ module's last handle closes the image in its driver.
 
 By manager ([the kernel's design](../../docs/design/kernel.md)), with their ordinals in `component.json`: `Ke` (start and stop), `Ob`
 (objects and handles) and `Io` (drivers, images, volumes) in `CbCore.h`; `Dc` (opened programs, functions as C) in `CbDecompiler.h`; `Cc`
-(results kept on disk) in `CbCache.h`; `Cm` (names, types and the names of bodies) in `CbKnowledge.h`; `Bd` (the C compilers and
-the linker) in `CbBuild.h`.
+(results kept on disk) in `CbCache.h`; `Cm` (names, types and the names of bodies) in `CbKnowledge.h`; `Bd` (the C compilers, the
+linker and the assembler) in `CbBuild.h`.h`.
 
 ## Dependencies
 
 `Platform.dll`: the time an object is created, the status codes, reading files and loading driver DLLs. `Core.Decompiler.lib`: the decompiler
 engine, linked in whole. `Core.Cache.lib`: the cache of results. `Core.KnowledgeBase.lib`: the knowledge base.
-`Core.BuildTools.lib`: the C compilers and the linker. `Runtime.lib`: running
+`Core.BuildTools.lib`: the C compilers and the linker. `Core.Assembler.lib`: the assembler. `Runtime.lib`: running
 an operation so that a crash in it comes back as a code.

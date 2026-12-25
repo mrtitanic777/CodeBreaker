@@ -819,11 +819,11 @@ void Assembly::write_line(ErrFlags severity, ErrFlags true_type, std::string lin
 
 void Assembly::never_returned() {
     // report() throws for these severities; this only satisfies the compiler's idea of what cannot come back.
-    throw AsmError("internal error: a fatal error returned");
+    throw ParseError("", 0, 0, "internal error: a fatal error returned");
 }
 
 // For fatal/critical/panic errors, end the run. FATAL errors do the cleanups and tidying up the list process (the
-// hooks); CRITICAL ones minimize dependencies; PANIC would abort. Here the end is an AsmError, and the status NASM
+// hooks); CRITICAL ones minimize dependencies; PANIC would abort. Here the end is a ParseError, and the status NASM
 // would have exited with is kept in exit_code().
 void Assembly::die_hard(ErrFlags true_type, ErrFlags severity, const std::string& message) {
     if (true_type < ERR_CRITICAL) {
@@ -842,14 +842,14 @@ void Assembly::die_hard(ErrFlags true_type, ErrFlags severity, const std::string
 
     exit_code_ = static_cast<int>(true_type - ERR_FATAL + 1);
     been_here_ = false;
-    throw AsmError(message);
+    throw ParseError("", 0, 0, message);
 }
 
 // Error reporting for critical and panic errors: minimize the amount of work to get a message out.
 void Assembly::report_critical(ErrFlags severity, const std::string& message) {
     if (been_here_) {
         // Recursive critical error... just die.
-        throw AsmError("recursive critical error");
+        throw ParseError("", 0, 0, "recursive critical error");
     }
     been_here_ = true;
 

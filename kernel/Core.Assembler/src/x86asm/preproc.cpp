@@ -1,3 +1,4 @@
+// cb-unity: alone (file-local names of its neighbours)
 // build/x86asm/preproc.cpp -- the preprocessor's input side and the pass loop: opening files (through the host),
 // reading lines, the stack of open inputs, `%include` search, the predefined lines, and pp_getline. (preproc.c: pp_reset,
 // pp_getline, pp_tokline, read_line, line_from_file, inc_fopen, pp_pre_define ...)

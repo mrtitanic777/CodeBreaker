@@ -1,3 +1,4 @@
+// cb-unity: alone (file-local names of its neighbours)
 // build/x86asm/preproc_directive.cpp -- the preprocessor directives: %if and its family (if_condition), %define and
 // friends, %macro / %rep, %include, %push / %pop, %line, %arg / %local ... (preproc.c: do_directive and the helpers it uses).
 #include <climits>

@@ -32,7 +32,7 @@ separate program that decides what counts as proven.
 | A small Judge.exe (only the emulator, the comparison and the formats) | not yet: it links the whole engine, 29 MB |
 | CodeBreaker.dll, the only door into the kernel | done for the shells and the SDK, which RuleCheck holds to it. The engine's own decompile calls still open Core.dll directly |
 | `Worker.exe`: a worker process with its own copy of the kernel, for a module's functions | done |
-| The cache (`Cc`), names and types (`Cm`), and the C compilers and linker (`Bd`) in Core.dll | done |
+| The cache (`Cc`), names and types (`Cm`), and the C compilers, linker and assembler (`Bd`) in Core.dll | done |
 | The other managers below | not yet: their code is still in the linked components |
 
 ## What goes where
@@ -54,7 +54,7 @@ Every export of Core.dll starts with its manager's two letters, so one search fi
 | `Dc` | decompiler | opened programs, functions as C | yes | 100–199 |
 | `Cc` | cache | results and what each was made from, so only what changed is redone | yes | 200–299 |
 | `Cm` | knowledge | names, types and signatures, as the registry holds settings | yes | 300–399 |
-| `Bd` | build | compilers, linker; the assembler next | yes | 400–499 |
+| `Bd` | build | compilers, linker, assembler | yes | 400–499 |
 | `Em` | emulator | running code, for the kernel's own use | | 500–599 |
 | `Fm` | formats | what the drivers share | | 600–699 |
 | `Mm` | memory | the engines' allocator and limits | | 700–799 |
@@ -148,6 +148,7 @@ Measured on 2026-12-24 with a kind of 5,000 pieces, two runs of each taking turn
 
 `BdCompileSource` is one compile and `BdLinkProgram` one link: the arguments, the folder and the variables go in; the files are written, and the
 messages and the exit code come back. The code is OpenWatcom's, moved as it was (`kernel/Core.BuildTools`).
+The assembler (`kernel/Core.Assembler`) works in memory: `BdAssembleSource` gets its files from the caller and hands back what it wrote.
 
 - **Several at once.** Each compile has a state of its own and each link's belongs to its thread, so nothing waits. Before, one lock held all
   compiles and one all links.
