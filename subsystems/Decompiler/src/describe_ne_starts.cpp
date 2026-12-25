@@ -51,11 +51,15 @@ std::vector<std::int64_t> near_call_targets(ByteView code) {
 }
 
 // The entry sequences of Win16 functions (the compilers' and the hand-written ones' alike)
-constexpr std::uint8_t kPrologueBytes[4][4] = {{0x55, 0x8B, 0xEC, 0},         // push bp; mov bp, sp
+// (`mov bp, sp` has two encodings; the makers of NETDI, SETUPX and SYSDETMG used the other for much of them: a dialog's procedure of NETDI's that only its
+// offset names was the tail of the function before it)
+constexpr std::uint8_t kPrologueBytes[6][4] = {{0x55, 0x8B, 0xEC, 0},         // push bp; mov bp, sp
+                                               {0x55, 0x89, 0xE5, 0},
+                                               {0x45, 0x55, 0x89, 0xE5},
                                                {0x45, 0x55, 0x8B, 0xEC},      // inc bp; push bp; mov bp, sp   (a far frame)
                                                {0x1E, 0x58, 0x90, 0},         // push ds; pop ax; nop          (exported, as in the file)
                                                {0x8C, 0xD8, 0x90, 0}};        // mov ax, ds; nop
-constexpr std::size_t kPrologueLength[4] = {3, 4, 3, 3};
+constexpr std::size_t kPrologueLength[6] = {3, 3, 4, 4, 3, 3};
 
 bool bytes_at(ByteView code, std::int64_t o, const std::uint8_t* p, std::size_t n) {
     if (o < 0 || static_cast<std::size_t>(o) + n > code.size()) return false;
@@ -72,7 +76,7 @@ bool is_prologue(ByteView code, std::int64_t o) {
         const std::int64_t helper = (o + 3 + static_cast<std::int16_t>(code[at + 1] | (code[at + 2] << 8))) & 0xFFFF;
         if (frame_helper_return(code, helper)) return true;
     }
-    for (int k = 0; k < 4; ++k)
+    for (int k = 0; k < 6; ++k)
         if (bytes_at(code, o, kPrologueBytes[k], kPrologueLength[k])) return true;
     const std::int64_t n = static_cast<std::int64_t>(code.size());
     if (o >= 0 && o < n && code[static_cast<std::size_t>(o)] == 0xC8 && o + 4 <= n &&
@@ -518,6 +522,13 @@ std::map<SegOff, Distance> find_functions(const formats::ne::Module& m) {
             const auto* internal = std::get_if<formats::ne::InternalRef>(&r.target);
             if (internal && internal->segment != 0xFF && is_code(internal->segment) && r.source == 3)
                 out.try_emplace(SegOff{internal->segment, internal->entry}, Distance::Far);
+            // (the offset alone, its selector a fix-up of its own: how NETDI gives Windows a dialog's procedure. A place in code may be a table or a text as
+            // well: a function where one begins)
+            if (internal && internal->segment != 0xFF && is_code(internal->segment) && r.source == 5) {
+                const Segment& there = segs.at(internal->segment);
+                if (const ByteView bytes = stored_bytes(m, there); is_prologue(bytes, internal->entry) && !of_texts(bytes))
+                    out.try_emplace(SegOff{internal->segment, internal->entry}, returns(Code16(loaded_bytes(m, there)), internal->entry, 600).kind.value_or(Distance::Far));
+            }
         }
         const ByteView stored = stored_bytes(m, s);
         for (std::int64_t off : near_call_targets(stored)) out.try_emplace(SegOff{s.index, static_cast<std::uint32_t>(off)}, Distance::Near);
