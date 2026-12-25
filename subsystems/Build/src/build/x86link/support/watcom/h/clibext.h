@@ -203,10 +203,10 @@
 
     extern int      getopt( int argc, char * const argv[], const char *optstring );
     /* Globals used and set by getopt() */
-    extern char     *optarg;
-    extern int      optind;
+    extern thread_local char *optarg;
+    extern thread_local int optind;
     extern int      opterr;
-    extern int      optopt;
+    extern thread_local int optopt;
 
     extern int      fnmatch( const char *__pattern, const char *__string, int __flags );
     extern int      mkstemp( char *__template );

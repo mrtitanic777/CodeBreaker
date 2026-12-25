@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstring>
 #include <optional>
+#include <utility>
 
 #include "build/tool_folder_scope.hpp"
 #include "core/error.hpp"
@@ -94,10 +95,9 @@ std::optional<std::string> environment_value(const std::map<std::string, std::st
     return value;
 }
 
-Run run(const Tool& tool, std::mutex& lock, const std::string& command, const stdfs::path& folder,
+Run run(const Tool& tool, const std::string& command, const stdfs::path& folder,
         const std::map<std::string, std::string>& environment, const std::function<void()>& before_run,
         const std::function<void()>& after_run) {
-    std::lock_guard guard(lock);
     Host host;
     host.environment = environment;
     host.tool = &tool;
@@ -114,18 +114,36 @@ Run run(const Tool& tool, std::mutex& lock, const std::string& command, const st
     // (the tool opens its files relative to the folder of this run: its file layer resolves every name against it, the
     // process's working folder stays as it was, for the other threads)
     const tool_folder::Scope in(tool_folder::folder_text(folder, tool.name));
-    IDEDllHdl dll = tool.free_run != nullptr ? tool.spare : nullptr;   // (the run kept from the last compile, if there was one)
+    IDEDllHdl dll = nullptr;   // (a run kept from a compile that ended, if there is one)
+    if (tool.free_run != nullptr) {
+        const std::lock_guard guard(tool.spares_mutex);
+        if (!tool.spares.empty()) {
+            dll = tool.spares.back();
+            tool.spares.pop_back();
+        }
+    }
     // (the tool's state, every variable that was a global or a static of it, is made new by IDEInitDLL: the handle it returns
     // names it, and IDEFiniDLL frees it)
     if (tool.init(&host, &callbacks, &dll)) throw Error(std::string(tool.name) + ": the " + tool.noun + " would not start");
     struct Fini {
-        void(IDEAPI* fini)(IDEDllHdl);
+        const Tool& tool;
         IDEDllHdl hdl;
-        ~Fini() {
-            if (hdl != nullptr) fini(hdl);
+        ~Fini() { end(); }
+        void end() {
+            const IDEDllHdl ended = std::exchange(hdl, nullptr);
+            if (ended == nullptr) return;
+            tool.fini(ended);
+            if (tool.free_run == nullptr) return;
+            {   // (IDEFiniDLL gave the run back new: it is a later compile's)
+                const std::lock_guard guard(tool.spares_mutex);
+                if (tool.spares.size() < Tool::kMaxSpares) {
+                    tool.spares.push_back(ended);
+                    return;
+                }
+            }
+            tool.free_run(ended);
         }
-    } fini{tool.fini, dll};
-    if (tool.free_run != nullptr) tool.spare = dll;   // (IDEFiniDLL gives the run back new: it is the next compile's)
+    } fini{tool, dll};
     IDEInitInfo info{};
     info.ver = IDE_CUR_INFO_VER;   // as the drivers pass it (idedrv.c), its output never a console here
     info.ignore_env = 0;
@@ -142,8 +160,7 @@ Run run(const Tool& tool, std::mutex& lock, const std::string& command, const st
     } given{after_run, static_cast<bool>(before_run)};
     if (before_run) before_run();
     const int runcode = tool.run(dll, command.c_str(), &fatal);
-    tool.fini(dll);
-    fini.hdl = nullptr;
+    fini.end();
     host.run.exit_code = (fatal || runcode != 0) ? 1 : 0;   // maindrv.c: EXIT_SUCCESS only for IDEDRV_SUCCESS
     return std::move(host.run);
 }

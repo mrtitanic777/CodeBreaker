@@ -95,8 +95,8 @@ struct FileState {
 *
 ****************************************************************************/
 
-char **_argv = nullptr;
-int  _argc = 0;
+thread_local char **_argv = nullptr;   // (of the run on this thread)
+thread_local int  _argc = 0;
 
 /****************************************************************************
 *
@@ -876,9 +876,9 @@ int closedir( DIR *dirp )
 *
 ****************************************************************************/
 
-char        *optarg;            /* pointer to option argument */
-int         optind = 1;         /* current argv[] index */
-int         optopt;             /* currently processed chracter */
+thread_local char *optarg;            /* pointer to option argument */
+thread_local int  optind = 1;         /* current argv[] index */
+thread_local int  optopt;             /* currently processed chracter */
 int         opterr = 1;         /* error output control flag */
 
 /* Error messages suggested by Single UNIX Specification */
@@ -1062,7 +1062,7 @@ char *get_dllname( char *buf, int len )
     *buf = '\0';
 #ifdef _WIN32
     HMODULE hnd = nullptr;
-    GetModuleHandleEx( GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, reinterpret_cast<LPCTSTR>( &optind ), &hnd );
+    GetModuleHandleEx( GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, reinterpret_cast<LPCTSTR>( &get_dllname ), &hnd );
     GetModuleFileName( hnd, buf, len );
 #else
     (void)len;

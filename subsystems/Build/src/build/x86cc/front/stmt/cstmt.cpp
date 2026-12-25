@@ -2257,7 +2257,7 @@ private:
     std::string why_;
 };
 
-x86cc::BodySource *HostBodies = NULL;   /* the host's, for the compile running now (compiles run one at a time: x86cc.cpp) */
+thread_local x86cc::BodySource *HostBodies = NULL;   /* the host's, for the compile this thread is running (x86cc.cpp) */
 
 }  // namespace
 

@@ -24,6 +24,7 @@ using Outcome = ::cb::build::replay::Outcome;
 // `watcom`: the OpenWatcom the runs used (its rel folder): its libraries and wlink.lnk are read from there.
 Outcome one(const std::filesystem::path& case_dir, const std::filesystem::path& blobs, const std::filesystem::path& scratch,
             const std::filesystem::path& watcom);
-std::vector<Outcome> all(const std::filesystem::path& corpus, const std::filesystem::path& scratch, const std::filesystem::path& watcom);
+std::vector<Outcome> all(const std::filesystem::path& corpus, const std::filesystem::path& scratch, const std::filesystem::path& watcom,
+                         unsigned jobs = 1);   // (`jobs` at once, each on a thread of its own)
 
 }  // namespace cb::build::x86link::replay

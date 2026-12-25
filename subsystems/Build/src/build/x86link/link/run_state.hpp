@@ -2,7 +2,7 @@
 // global or static: docs/design/compiler-tools.md, "x86link: the linker", phase 4b). A file keeps what it carried in statics in a struct of its own and
 // reaches it as `cb_wlink::RunState::part<FileState>()`: value-initialized at its first use in a run (zero, as a
 // static was in a fresh process, or its members' initializers), destroyed when the next run begins. A function that
-// uses it many times takes the reference once.
+// uses it many times takes the reference once. The state belongs to the thread that links: links on two threads share nothing.
 #pragma once
 
 #include <cstddef>
@@ -24,6 +24,8 @@ public:
     }
     // A run starts (wlink.cpp: InitSubSystems): what an earlier run kept is gone.
     static Link& begin_run();
+    // A run ended (build/x86link/x86link.cpp): what it kept is given back.
+    static void end_run();
 
 private:
     static std::size_t next_slot();

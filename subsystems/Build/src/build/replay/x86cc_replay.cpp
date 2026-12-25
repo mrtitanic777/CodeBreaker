@@ -106,9 +106,9 @@ Outcome one(const stdfs::path& case_dir, const stdfs::path& blobs, const stdfs::
     return o;
 }
 
-std::vector<Outcome> all(const stdfs::path& corpus, const stdfs::path& scratch, const stdfs::path& watcom) {
+std::vector<Outcome> all(const stdfs::path& corpus, const stdfs::path& scratch, const stdfs::path& watcom, unsigned jobs) {
     return ::cb::build::replay::run_all(
-        corpus, [&](const stdfs::path& case_dir, const stdfs::path& blobs) { return one(case_dir, blobs, scratch, watcom); });
+        corpus, [&](const stdfs::path& case_dir, const stdfs::path& blobs) { return one(case_dir, blobs, scratch, watcom); }, jobs);
 }
 
 }  // namespace cb::build::x86cc::replay

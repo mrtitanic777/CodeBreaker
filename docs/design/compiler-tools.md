@@ -35,8 +35,8 @@ The complete source of the two OpenWatcom engines, with CodeBreaker's changes, i
 <https://github.com/open-watcom/open-watcom-v2>). Every change is in the Git history of those folders and of the fork.
 
 All three run inside the program, with no process of their own, and a run's state is one object. x86asm runs wholly in memory and
-several runs can go at once. x86cc and x86link work in a folder and take one shared lock on the process's working folder, so their
-runs go one at a time.
+several runs can go at once. x86cc and x86link work in a folder given to each run, and several of their runs can go at once too,
+each on its own thread.
 
 ```powershell
 codebreaker nasm <NASM's arguments>

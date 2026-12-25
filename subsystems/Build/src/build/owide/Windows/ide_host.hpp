@@ -34,14 +34,17 @@ struct Tool {
     void (*format)(IDECBHdl, const IDEMsgInfo*, char*, size_t, IDEMsgInfoFn);
     void(IDEAPI* free_run)(IDEDllHdl) = nullptr;   // the compilers': frees the run kept at the end of a compile (null: none is kept)
     bool fresh_stack = false;                      // the compilers': a run starts on a zeroed stack, as a new process's does
-    mutable IDEDllHdl spare = nullptr;             // the run of the last compile: new again, for the next (IDEInitDLL takes it)
+    // Runs that ended, new again, for the next ones (IDEInitDLL takes one). As many are kept as ran at once, up to kMaxSpares.
+    static constexpr std::size_t kMaxSpares = 16;
+    mutable std::mutex spares_mutex;
+    mutable std::vector<IDEDllHdl> spares;
 };
 
 // One run of `tool` with `command` (what follows its name on a command line), in `folder`: the tool's file layer resolves every
 // name against the folder, the process's working folder stays as it was. `environment` overrides the process's variables for the
-// run. One run at a time per `lock`. `before_run` is called after the init info is passed and `after_run` after the run
+// run. Any number may run at once, each on its own thread. `before_run` is called after the init info is passed and `after_run` after the run
 // (when before_run was): the compilers hand their caller's bodies over between the two.
-Run run(const Tool& tool, std::mutex& lock, const std::string& command, const std::filesystem::path& folder,
+Run run(const Tool& tool, const std::string& command, const std::filesystem::path& folder,
         const std::map<std::string, std::string>& environment, const std::function<void()>& before_run = {},
         const std::function<void()>& after_run = {});
 

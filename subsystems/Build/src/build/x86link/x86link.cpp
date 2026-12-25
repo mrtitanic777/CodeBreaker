@@ -3,11 +3,15 @@
 // line, fini; messages through the same callbacks, formatted by the same IdeMsgFormat. The host is build/owide/ide_host.cpp (x86cc's too).
 #include "build/x86link/x86link.hpp"
 
-#include <mutex>
 #include <optional>
 
 #ifdef _WIN32
 #include "build/owide/Windows/ide_host.hpp"
+#endif
+#ifdef _WIN32
+namespace cb_wlink { struct Link; }
+namespace cb::x86link::directives { void end_link(); }
+#include "build/x86link/link/run_state.hpp"
 #endif
 #include "core/error.hpp"
 #include "core/fs.hpp"
@@ -20,11 +24,6 @@ namespace stdfs = std::filesystem;
 #ifdef _WIN32
 
 namespace {
-
-std::mutex& the_lock() {
-    static std::mutex m;
-    return m;
-}
 
 const owide::Tool& tool() {
     static const owide::Tool t{"x86link", "linker", &IDEInitDLL, &IDEPassInitInfo, &IDEFiniDLL, &IDERunYourSelf, &IdeMsgFormat};
@@ -55,7 +54,13 @@ Run link(const std::vector<std::string>& args, const stdfs::path& folder, const 
     // wlink read the process's own command line)
     std::string command = process::command_line(args);
     if (command.empty()) command = " ";
-    return owide::run(tool(), the_lock(), command, folder, env);
+    const struct End {   // (what the link kept goes with it, on the thread that made it)
+        ~End() {
+            ::cb::x86link::directives::end_link();   // (before the link it names)
+            cb_wlink::RunState::end_run();
+        }
+    } end;
+    return owide::run(tool(), command, folder, env);
 }
 
 void install() {

@@ -4,8 +4,6 @@
 // entry points carry its prefix (cbnames.h, from generated/common/cbnames.txt, renamed them, so both live in this program).
 #include "build/x86cc/x86cc.hpp"
 
-#include <mutex>
-
 #ifdef _WIN32
 #include "build/owide/Windows/ide_host.hpp"
 #endif
@@ -35,11 +33,6 @@ namespace stdfs = std::filesystem;
 
 namespace {
 
-std::mutex& the_lock() {
-    static std::mutex m;
-    return m;
-}
-
 struct Compiler {
     owide::Tool tool;
     void (*set_bodies)(BodySource*);   // the bodies the caller gives for the next compiles (null: none)
@@ -58,7 +51,7 @@ const Compiler& compiler(Target t) {
         const Compiler& b;
         ~Free() {
             for (const Compiler* c : {&a, &b})
-                if (c->tool.spare != nullptr) c->tool.free_run(c->tool.spare);
+                for (const IDEDllHdl run : c->tool.spares) c->tool.free_run(run);
         }
     } freer{i86, i386};
     (void)freer;
@@ -76,7 +69,7 @@ Run compile(Target target, const std::vector<std::string>& args, const stdfs::pa
     const Compiler& c = compiler(target);
     // the command line the program would have after its own name (maindrv.c: _bgetcmd); the caller's bodies are given for this
     // compile only
-    return owide::run(c.tool, the_lock(), process::command_line(args), folder, environment,
+    return owide::run(c.tool, process::command_line(args), folder, environment,
                       [&] { c.set_bodies(bodies); }, [&] { c.set_bodies(nullptr); });
 }
 

@@ -6,8 +6,8 @@
 namespace cb::x86link::directives {
 
 namespace {
-// The link being run. The in-process host runs one link at a time (build/x86link/x86link.cpp holds a lock).
-std::unique_ptr<State> the_state;
+// The link this thread is running.
+thread_local std::unique_ptr<State> the_state;
 }  // namespace
 
 State& state() {

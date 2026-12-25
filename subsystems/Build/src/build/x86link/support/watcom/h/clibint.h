@@ -43,8 +43,8 @@ extern "C" {
 
 extern char             *_LpDllName;    /* pointer to dll name */
 
-extern int              _argc;          /* arguments count */
-extern char             **_argv;        /* arguments vector */
+extern thread_local int _argc;          /* arguments count */
+extern thread_local char **_argv;        /* arguments vector */
 
 #if defined( __WATCOMC__ )
 
