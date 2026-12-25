@@ -406,7 +406,7 @@ std::map<std::string, asm16::Import> assemble16(AssemblyJob& job) {
                 if (!entries.contains(Place{far_seg, far_off})) wanted.insert(Place{far_seg, far_off});
             }
             if (!f.text() && !f.pointed_missing().empty()) {
-                // a pointer in it goes into the middle of a function or to the tables and texts after one (SYSDETMG's tables of far pointers to the texts
+                // a pointer in it goes into the middle of a function or to the tables and texts after one (our build of SYSDETMG's tables of far pointers to the texts
                 // beside them: each address is the place where another began plus a number): a label there. A run refused for the first such place left
                 // every function of the segment as C, differing or not
                 bool found = false;

@@ -241,7 +241,7 @@ std::optional<std::vector<std::string>> frame_pieces(Built& b, Piece& piece, std
     if (!moves) near.insert(b.bound_names.begin(), b.bound_names.end());
     // (the segment's own data its C reads is read by name: it goes in a hole as a near function does, or after the frame)
     const std::string data_name = std::format("code{:02d}", seg);
-    // (not when every function that reads it is assembly, which reads the original's where it is: SYSDETMG's segment 5, all of it assembly, came to more than
+    // (not when every function that reads it is assembly, which reads the original's where it is: that SYSDETMG's segment 5, all of it assembly, came to more than
     // 64K by its copy)
     const auto readers = b.code_data_readers.find(seg);
     const bool read = readers != b.code_data_readers.end() && std::any_of(readers->second.begin(), readers->second.end(), [&](const std::string& n) { return size.contains(n); });

@@ -51,8 +51,8 @@ std::vector<std::int64_t> near_call_targets(ByteView code) {
 }
 
 // The entry sequences of Win16 functions (the compilers' and the hand-written ones' alike)
-// (`mov bp, sp` has two encodings; the makers of NETDI, SETUPX and SYSDETMG used the other for much of them: a dialog's procedure of NETDI's that only its
-// offset names was the tail of the function before it)
+// (`mov bp, sp` has two encodings; OpenWatcom writes the other: seen in our own builds of NETDI, SETUPX and SYSDETMG, taken for the originals. A dialog's procedure of NETDI's
+// that only its offset names was the tail of the function before it)
 constexpr std::uint8_t kPrologueBytes[6][4] = {{0x55, 0x8B, 0xEC, 0},         // push bp; mov bp, sp
                                                {0x55, 0x89, 0xE5, 0},
                                                {0x45, 0x55, 0x89, 0xE5},
@@ -526,7 +526,7 @@ std::map<SegOff, Distance> find_functions(const formats::ne::Module& m) {
             const auto* internal = std::get_if<formats::ne::InternalRef>(&r.target);
             if (internal && internal->segment != 0xFF && is_code(internal->segment) && r.source == 3)
                 out.try_emplace(SegOff{internal->segment, internal->entry}, Distance::Far);
-            // (the offset alone, its selector a fix-up of its own: how NETDI gives Windows a dialog's procedure. A place in code may be a table or a text as
+            // (the offset alone, its selector a fix-up of its own: how our build of NETDI gives Windows a dialog's procedure. A place in code may be a table or a text as
             // well: a function where one begins)
             if (internal && internal->segment != 0xFF && is_code(internal->segment) && r.source == 5) {
                 const Segment& there = segs.at(internal->segment);

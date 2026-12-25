@@ -1672,7 +1672,7 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
                 continue;
             }
             // Then the largest that stand after the segment's frame as C go back to their instructions, which fill the places left for them: the module is
-            // built again with those (SYSDETMG's segment 5, FDB8h bytes of 64K in the original, came to 2451 too many)
+            // built again with those (segment 5 of a SYSDETMG built by OpenWatcom, FDB8h bytes of 64K, came to 2451 too many)
             cands.clear();
             for (const std::string& n : names) {
                 if (c.stems.contains(n) && !b.rejected.contains(n) && !b.moved_c.contains(n) && !b.assembled.contains(n) && !b.fixed_c.contains(n) && !b.gated.contains(n) &&

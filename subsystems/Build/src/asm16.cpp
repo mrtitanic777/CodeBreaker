@@ -561,7 +561,7 @@ void Function::build(const ne::Module& module, const Request& request, const Sym
                 const std::uint32_t t = static_cast<std::uint32_t>(ins.operands[0].imm) & mask_address;
                 target = t;
                 const Hole* h = hole_at(t);
-                // (`push cs / ds: call`, five bytes: a far call the linker made near, in SETUPX, SYSDETMG and NETDI -- the prefix kept, the call by its name.
+                // (`push cs / ds: call`, five bytes: a far call wlink made near -- seen in our own builds of SETUPX, SYSDETMG and NETDI; the prefix kept, the call by its name.
                 // Taken for a jump, it made every function it calls assembly, one a pass, and SYSDETMG's segment 5 never came to an end)
                 const bool prefixed = b0 == 0x3E && ins.size == 4 && (ins.bytes[1] == 0xE8 || ins.bytes[1] == 0xE9);
                 const int op = prefixed ? ins.bytes[1] : b0;
