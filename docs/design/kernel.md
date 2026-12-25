@@ -33,6 +33,7 @@ separate program that decides what counts as proven.
 | CodeBreaker.dll, the only door into the kernel | done for the shells and the SDK, which RuleCheck holds to it. The engine's own decompile calls still open Core.dll directly |
 | `Worker.exe`: a worker process with its own copy of the kernel, for a module's functions | done |
 | The cache (`Cc`), names and types (`Cm`), and the C compilers, linker and assembler (`Bd`) in Core.dll | done |
+| Windows XP | the 32-bit Core.dll passes its own tests on XP (5.1.2600, a virtual machine, December 24, 2026), crashes caught there too; the programs around it have not been run there |
 | The other managers below | not yet: their code is still in the linked components |
 
 ## What goes where
