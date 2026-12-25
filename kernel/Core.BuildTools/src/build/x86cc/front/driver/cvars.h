@@ -552,7 +552,7 @@ extern TREEPTR      LongLeaf( FrontRun& front, target_long );
 extern TREEPTR      UIntLeaf( FrontRun& front, target_uint );
 extern TREEPTR      VarLeaf( FrontRun& front, SYMPTR, SYM_HANDLE );
 extern TREEPTR      NameLeaf( FrontRun& front, const char *id, bool called );   /* a name as SymLeaf makes it; NULL: undeclared, not called */
-extern TREEPTR      IntConstLeaf( FrontRun& front, DATA_TYPE type, unsigned long long bits );   /* a constant as ConstLeaf makes it */
+extern TREEPTR      IntConstLeaf( FrontRun& front, DATA_TYPE type, uint_64 bits );   /* a constant as ConstLeaf makes it */
 /* an expression built by calls (l2body.hpp; cexpr.cpp) */
 extern void         L2ExprStart( FrontRun& front );
 extern TREEPTR      L2CallStart( FrontRun& front, TREEPTR fn, TYPEPTR **plistptr, bool has_args );

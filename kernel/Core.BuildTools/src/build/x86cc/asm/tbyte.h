@@ -32,8 +32,10 @@
 #ifndef _TBYTE_H
 #define _TBYTE_H
 
+#include "watcom.h"
+
 typedef struct {
-        unsigned long long m;
+        uint_64 m;
         unsigned short e;
 } TB_LD;
 

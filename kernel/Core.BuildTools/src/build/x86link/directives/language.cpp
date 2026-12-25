@@ -72,6 +72,23 @@ bool wildcard(Link& link, Handler handler, Want want) {
     }
     if (!wild) return handler(link);
     const std::string pattern = r.str();
+#if !defined(_WIN32)
+    const std::vector<std::string> names = cb_host_files_matching(cb::build::tool_folder::resolve(pattern.c_str()));
+    if (names.empty()) return handler(link);
+    pgroup2 pg;
+    _splitpath2(pattern.c_str(), pg.buffer, &pg.drive, &pg.dir, nullptr, nullptr);
+    for (const std::string& name : names) {
+        char path[_MAX_PATH];
+        _makepath(path, pg.drive, pg.dir, name.c_str(), nullptr);
+        r.give_text(path);
+        if (!handler(link)) {
+            r.clear_token();
+            r.forget_push_back();
+            return false;
+        }
+    }
+    return true;
+#else
     DIR* dir = opendir(cb::build::tool_folder::resolve(pattern.c_str()).c_str());   // (the names it gives stay as the pattern has them)
     if (dir == nullptr) return handler(link);
     pgroup2 pg;
@@ -91,6 +108,7 @@ bool wildcard(Link& link, Handler handler, Want want) {
     }
     closedir(dir);
     return ret;
+#endif
 }
 
 // A `}` ending a `{...}` list: taken (from a token pushed back, or read).

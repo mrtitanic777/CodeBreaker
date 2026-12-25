@@ -39,7 +39,7 @@
 
 #define MACRO_ALIGN         sizeof( void * )
 
-inline unsigned long long macroSizeAlign( unsigned long long x ) { return RoundUp( (x), MACRO_ALIGN ); }
+inline uint_64 macroSizeAlign( uint_64 x ) { return RoundUp( (x), MACRO_ALIGN ); }
 
          /* contains actual pointer to block of memory */
 

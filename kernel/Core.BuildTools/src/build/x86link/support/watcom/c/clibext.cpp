@@ -215,7 +215,7 @@ char *_cmdname( char *name )
 
 char *_cmdname( char *name )
 {
-    return std::strcpy( name, _argv[0] );
+    return std::strcpy( name, cb_host_program().c_str() );
 }
 
 #endif

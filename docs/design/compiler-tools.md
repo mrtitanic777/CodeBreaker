@@ -11,8 +11,8 @@ says what each is, where its source came from, how it is proved, its rules and l
 | Engine | Job | Proof | Biggest limit |
 |---|---|---|---|
 | x86asm | Assemble x86 (NASM 3.02 with a MASM mode) | 6,470 captured NASM runs give the same bytes | The captures are local files outside the repository |
-| x86link | Link MZ, NE, PE and LE (OpenWatcom's `wlink`) | 47 captured links and 1,930 directive cases match `wlink.exe` | Windows only |
-| x86cc | Compile C, 16- and 32-bit (OpenWatcom's `wcc`, `wcc386`) | 176 captured compiles match the real compilers | Still OpenWatcom's code, not CodeBreaker modules; Windows only |
+| x86link | Link MZ, NE, PE and LE (OpenWatcom's `wlink`) | 47 captured links and 1,930 directive cases match `wlink.exe` | Its Linux build is compared with Windows by hand ([Linux](../guides/linux.md)) |
+| x86cc | Compile C, 16- and 32-bit (OpenWatcom's `wcc`, `wcc386`) | 176 captured compiles match the real compilers | Still OpenWatcom's code, not CodeBreaker modules |
 | Compile from L2 | Give x86cc a function held as L2 | Same objects as the C text path, 0 different | Not used by default, and not faster |
 
 **Jump to:** [The three engines](#the-three-engines) · [x86asm](#x86asm-the-assembler) · [x86link](#x86link-the-linker) ·
@@ -248,8 +248,8 @@ expression it stands for.
 
 ## Limits
 
-- x86link and x86cc are Windows only (`available()` is false elsewhere). Whether x86asm has been built on another system is not
-  recorded.
+- x86link and x86cc run on Windows and Linux; off Windows, `build/host/Posix` gives them what they call of Windows' C library. Whether x86asm
+  makes the same files on another system is not recorded.
 - x86asm's captured cases are local files outside the repository and cannot be captured again.
 - `wasm`, OpenWatcom's assembler, is still started by the DOS, VxD and Win16 builds. x86asm's MASM mode largely overlaps its dialect
   and could replace it after proof; not started.

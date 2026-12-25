@@ -63,7 +63,9 @@ essentially no worst case performance scenario.
 #include "_cgstd.h"
 #include <stdlib.h>
 #include <stdio.h>
+  #if defined( _WIN32 )
     #include <windows.h>
+  #endif
 #include "roundmac.h"
 #include "_cg.h"
 #include "utils.h"
@@ -179,10 +181,14 @@ static  void    CalcMemSize( BackRun& back )
         }
     }
     {
+      #if defined( _WIN32 )
         MEMORYSTATUS    info;
 
         GlobalMemoryStatus( &info );
         memory_available = info.dwAvailVirtual;
+      #else
+        memory_available = 0x7FFFFFFE0000;      /* (the address space of a 64-bit Windows program) */
+      #endif
         if( size_requested != 0 ) {
             back.cgmemmgr->MemorySize = size_requested;
         } else {

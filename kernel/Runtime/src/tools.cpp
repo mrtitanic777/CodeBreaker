@@ -93,16 +93,26 @@ std::string python_command() {
     return "python";
 }
 
+// The toolchains/ folders in_toolchains looks in, in its order.
+static std::vector<stdfs::path> toolchain_roots() {
+    std::vector<stdfs::path> out;
+    if (const auto root = env_path("CB_TOOLCHAINS")) out.push_back(*root);
+    std::error_code ec;
+    for (const stdfs::path& start : {stdfs::current_path(ec), fs::executable_path().parent_path()}) {
+        for (stdfs::path dir = start; !dir.empty(); dir = dir.parent_path()) {
+            const stdfs::path folder = dir / "toolchains";
+            if (std::find(out.begin(), out.end(), folder) == out.end()) out.push_back(folder);
+            if (dir == dir.parent_path()) break;
+        }
+    }
+    return out;
+}
+
 std::optional<stdfs::path> in_toolchains(std::string_view relative) {
     std::error_code ec;
-    if (const auto root = env_path("CB_TOOLCHAINS")) {
-        const stdfs::path p = *root / std::string(relative);
+    for (const stdfs::path& root : toolchain_roots()) {
+        const stdfs::path p = root / std::string(relative);
         if (stdfs::exists(p, ec)) return p;
-    }
-    for (stdfs::path dir = stdfs::current_path(ec); !dir.empty(); dir = dir.parent_path()) {
-        const stdfs::path p = dir / "toolchains" / std::string(relative);
-        if (stdfs::exists(p, ec)) return p;
-        if (dir == dir.parent_path()) break;
     }
     return std::nullopt;
 }
@@ -202,18 +212,6 @@ std::optional<stdfs::path> first_match(const stdfs::path& root, std::string_view
     glob(root, segments, 0, found);
     if (found.empty()) return std::nullopt;
     return found.front();
-}
-
-// The toolchains/ folders in_toolchains looks in, in its order.
-std::vector<stdfs::path> toolchain_roots() {
-    std::vector<stdfs::path> out;
-    if (const auto root = env_path("CB_TOOLCHAINS")) out.push_back(*root);
-    std::error_code ec;
-    for (stdfs::path dir = stdfs::current_path(ec); !ec && !dir.empty(); dir = dir.parent_path()) {
-        out.push_back(dir / "toolchains");
-        if (dir == dir.parent_path()) break;
-    }
-    return out;
 }
 
 std::optional<stdfs::path> in_toolchain_roots(std::string_view pattern) {

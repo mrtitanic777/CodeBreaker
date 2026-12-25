@@ -11,6 +11,7 @@
 //
 // The folder belongs to the thread that runs the tool, so two runs on two threads, each in a folder of its own, never see each
 // other's. Only <string> and the C headers are used, so the vendored sources (compiled with their own macros) may include it.
+// The tools write names as Windows does on every system; resolve() gives the name this one opens (core/dos_name.hpp).
 #pragma once
 
 #include <cctype>
@@ -19,6 +20,8 @@
 #include <cstring>
 #include <string>
 #include <utility>
+
+#include "core/dos_name.hpp"
 
 namespace cb::build::tool_folder {
 
@@ -39,11 +42,11 @@ inline bool is_rooted(const char* name) {
 inline std::string resolve(const char* name) {
     if (name == nullptr) return std::string();
     const std::string& folder = slot();
-    if (folder.empty() || name[0] == '\0' || is_rooted(name)) return std::string(name);
+    if (folder.empty() || name[0] == '\0' || is_rooted(name)) return fs::dos_name(name);
     std::string out = folder;
     if (out.back() != '\\' && out.back() != '/') out += '\\';
     out += name;
-    return out;
+    return fs::dos_name(std::move(out));
 }
 
 // getcwd for the tool: the run's folder (null, and errno set as getcwd sets it, when it does not fit in `size` bytes).

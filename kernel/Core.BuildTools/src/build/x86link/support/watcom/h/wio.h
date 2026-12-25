@@ -40,7 +40,7 @@
 #elif defined( __WATCOMC__ )
     #include <direct.h>
     #include <unistd.h>
-#else
+#elif defined( _WIN32 )
     #include <direct.h>
     #include <io.h>
   #if defined( _MSC_VER )

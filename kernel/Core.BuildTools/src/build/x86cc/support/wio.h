@@ -35,8 +35,10 @@
 
 #include <fcntl.h>
 #include <sys/stat.h>
+  #if defined( _WIN32 )
     #include <direct.h>
     #include <io.h>
+  #endif
   #if defined( _MSC_VER )
     #include <stdio.h>
   

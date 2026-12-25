@@ -40,8 +40,10 @@
  */
 #include "cvars.h"
 
+  #if defined( _WIN32 )
     #include <mbstring.h>
     #include <mbctype.h>
+  #endif
 
 #include "scan.h"
 #include "frontrun.hpp"
@@ -77,6 +79,7 @@ void SetDBChar( FrontRun& front, int character_set )
         setRange( front, 0xa1, 0xfe );
         break;
     case -1:
+      #if defined( _WIN32 )   /* (elsewhere text is UTF-8, which has no lead bytes) */
         {
             unsigned    i;
 
@@ -87,6 +90,7 @@ void SetDBChar( FrontRun& front, int character_set )
                 }
             }
         }
+      #endif
         break;
     }
 }

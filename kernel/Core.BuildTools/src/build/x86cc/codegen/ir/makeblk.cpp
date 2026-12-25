@@ -52,7 +52,7 @@
 #include "backrun.hpp"
 
 
-inline unsigned long long BlockSize( unsigned short n ) { return (sizeof( block ) + (n - 1) * sizeof( block_edge )); }
+inline uint_64 BlockSize( unsigned short n ) { return (sizeof( block ) + (n - 1) * sizeof( block_edge )); }
 
 block   *MakeBlockInit( BackRun& back, block_num targets )
 /*****************************************/

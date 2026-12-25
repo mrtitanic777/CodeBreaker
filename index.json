@@ -105,8 +105,8 @@
         }
       ],
       "files": 11,
-      "lines": 993,
-      "publicHeaderLines": 144,
+      "lines": 997,
+      "publicHeaderLines": 146,
       "largestFile": "src/Posix/PosixFile.cpp",
       "largestFileLines": 184,
       "longestFunction": "CbPlatform_RunProgram",
@@ -178,9 +178,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 133,
-      "lines": 24628,
-      "publicHeaderLines": 8361,
+      "files": 134,
+      "lines": 24749,
+      "publicHeaderLines": 8379,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
     },
@@ -189,7 +189,7 @@
       "folder": "kernel/Core",
       "layer": "core",
       "kind": "dll",
-      "description": "The kernel: the object manager, handles with reference counts, the namespace (\\Caches, \\Drivers, \\Knowledge, \\Machines, \\Modules, \\ObjectTypes, \\Subsystems, \\Volumes), and the driver model that opens files as modules (programs) and volumes (containers of files), the decompiler, which keeps opened programs ready, the cache of results, the knowledge base, the build tools, and the machines that run a processor's code.",
+      "description": "The kernel: the object manager, handles with reference counts, the namespace (\\Caches, \\Drivers, \\Knowledge, \\Machines, \\Modules, \\ObjectTypes, \\Subsystems, \\Volumes), and the driver model that opens files as modules (programs) and volumes (containers of files), the decompiler, which keeps opened programs ready, the cache of results, the knowledge base, the build tools, the machines that run a processor's code, and asking the judge.",
       "dependencies": [
         "Platform.dll",
         "Core.Assembler.lib",
@@ -209,6 +209,7 @@
         "Formats.Xbox.dll",
         "Build.lib",
         "Decompiler.lib",
+        "Engine.lib",
         "Toolchain.lib",
         "CodeBreaker.dll",
         "Scripts.exe"
@@ -533,11 +534,15 @@
         {
           "name": "EmSetMemoryRoutines",
           "ordinal": 510
+        },
+        {
+          "name": "VfAskJudge",
+          "ordinal": 800
         }
       ],
-      "files": 49,
-      "lines": 5365,
-      "publicHeaderLines": 838,
+      "files": 52,
+      "lines": 5787,
+      "publicHeaderLines": 892,
       "largestFile": "tests/DriverTest.cpp",
       "largestFileLines": 356,
       "longestFunction": "TestOpenImage",
@@ -613,8 +618,8 @@
       "exports": [],
       "linked": true,
       "files": 51,
-      "lines": 6616,
-      "publicHeaderLines": 1555,
+      "lines": 6659,
+      "publicHeaderLines": 1557,
       "largestFile": "tests/cache_test.cpp",
       "largestFileLines": 669
     },
@@ -633,9 +638,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 1266,
-      "lines": 281432,
-      "publicHeaderLines": 308,
+      "files": 1267,
+      "lines": 281867,
+      "publicHeaderLines": 311,
       "largestFile": "src/build/x86cc/front/scan/sjis2unc.h",
       "largestFileLines": 7264
     },
@@ -820,10 +825,10 @@
       "exports": [],
       "linked": true,
       "files": 19,
-      "lines": 2785,
-      "publicHeaderLines": 737,
+      "lines": 2815,
+      "publicHeaderLines": 745,
       "largestFile": "src/function_store.cpp",
-      "largestFileLines": 738
+      "largestFileLines": 760
     },
     {
       "binary": "Formats.lib",
@@ -1173,8 +1178,8 @@
       "exports": [],
       "linked": true,
       "files": 90,
-      "lines": 28408,
-      "publicHeaderLines": 2299,
+      "lines": 28517,
+      "publicHeaderLines": 2301,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
     },
@@ -1447,8 +1452,8 @@
       "exports": [],
       "linked": true,
       "files": 243,
-      "lines": 67093,
-      "publicHeaderLines": 8280,
+      "lines": 67143,
+      "publicHeaderLines": 8286,
       "largestFile": "src/windows16.cpp",
       "largestFileLines": 1801
     },
@@ -1466,6 +1471,7 @@
         "Core.Jobs.lib",
         "Core.Knowledge.lib",
         "Core.Store.lib",
+        "Core.dll",
         "Decompiler.PowerPC.lib",
         "Decompiler.Retro.lib",
         "Decompiler.lib",
@@ -1494,8 +1500,8 @@
       "exports": [],
       "linked": true,
       "files": 198,
-      "lines": 30848,
-      "publicHeaderLines": 3394,
+      "lines": 30821,
+      "publicHeaderLines": 3398,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
     },
@@ -1981,9 +1987,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 95,
-      "lines": 29262,
-      "publicHeaderLines": 4868,
+      "files": 97,
+      "lines": 29822,
+      "publicHeaderLines": 4925,
       "largestFile": "src/gate16/isolated16.cpp",
       "largestFileLines": 1522
     },
@@ -2155,8 +2161,8 @@
         }
       ],
       "files": 5,
-      "lines": 267,
-      "publicHeaderLines": 35,
+      "lines": 268,
+      "publicHeaderLines": 36,
       "largestFile": "tests/SdkTest.cpp",
       "largestFileLines": 95,
       "longestFunction": "CbSdk_LoadDrivers",
@@ -2327,12 +2333,12 @@
       "usedBy": [],
       "exports": [],
       "files": 4,
-      "lines": 110,
+      "lines": 153,
       "publicHeaderLines": 4,
       "largestFile": "tests/JudgeTest.cpp",
-      "largestFileLines": 81,
+      "largestFileLines": 124,
       "longestFunction": "main",
-      "longestFunctionLines": 30
+      "longestFunctionLines": 34
     },
     {
       "binary": "Worker.exe",
@@ -2393,7 +2399,7 @@
   ],
   "totals": {
     "components": 64,
-    "lines": 1616949,
-    "exports": 111
+    "lines": 1618740,
+    "exports": 112
   }
 }

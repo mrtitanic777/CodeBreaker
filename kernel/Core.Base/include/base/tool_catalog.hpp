@@ -17,7 +17,8 @@
 //     pick                   "newest" (needs version): of every copy found, the newest; else the first found
 //     needed_for, download   what does not work without it; where to get it
 //     developer              shown only once attached (period compilers and the like)
-//     find                   where to look, in order: {"env": VAR}, {"program_files": "Vendor/Sub", "children": true},
+//     find                   where to look, in order: {"env": VAR}, {"toolchains": "openwatcom/rel"} (under the checkout's toolchains/, or
+//                            CB_TOOLCHAINS: core/tools.hpp), {"program_files": "Vendor/Sub", "children": true},
 //                            {"user": ".jdks", "children": true} (under the user's profile), {"dir": "C:/WATCOM"},
 //                            {"on_path": "javac.exe", "up": 1} (the folder on PATH holding it, `up` folders higher),
 //                            {"vswhere": component} (Visual Studio with it), {"under_tool": id, "sub": "MSBuild/Current/Bin"}
@@ -33,7 +34,7 @@
 namespace cb::config::tools {
 
 struct Rule {
-    std::string kind;    // env, program_files, user, dir, on_path, vswhere, under_tool
+    std::string kind;    // env, toolchains, program_files, user, dir, on_path, vswhere, under_tool
     std::string what;    // the variable, folder, program, component or tool id
     std::string sub;     // under_tool: the folder inside it
     int up = 0;          // on_path: how many folders above the one holding the program

@@ -33,8 +33,10 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#if defined( _WIN32 )
 #include <process.h>
 #include <conio.h>
+#endif
 #include <errno.h>
 #include "wio.h"
 #include "build/x86link/link/linkstd.h"

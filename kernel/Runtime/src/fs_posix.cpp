@@ -15,8 +15,12 @@
 #include <cstdlib>
 #include <cstring>
 #include <format>
+#include <memory>
+#include <mutex>
+#include <unordered_map>
 #include <vector>
 
+#include "core/dos_name.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 
@@ -93,6 +97,84 @@ void write_to(const stdfs::path& p, ByteView data, int flags) {
 std::string to_text(const stdfs::path& p) { return p.generic_string(); }
 
 stdfs::path from_text(std::string_view utf8) { return stdfs::path(std::string(utf8)); }
+
+bool is_foreign_path(std::string_view text) {
+    const auto slash = [](char c) { return c == '/' || c == '\\'; };
+    if (text.starts_with("\\\\")) return true;
+    return text.size() > 2 && text[1] == ':' && slash(text[2]) && ((text[0] | 0x20) >= 'a' && (text[0] | 0x20) <= 'z');
+}
+
+namespace {
+
+std::string lower_name(std::string_view name) {
+    std::string out(name);
+    std::transform(out.begin(), out.end(), out.begin(), [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + ('a' - 'A')) : c; });
+    return out;
+}
+
+// The names of a folder by their lower-case form: a compile looks for each header in every include folder, most of them long lists.
+using Names = std::unordered_map<std::string, std::string>;
+
+std::shared_ptr<const Names> names_in(const std::string& folder) {
+    struct Listing {
+        timespec changed;
+        std::shared_ptr<const Names> names;
+    };
+    static std::mutex guard;
+    static std::unordered_map<std::string, Listing> kept;
+    constexpr std::size_t kMost = 1024;
+    struct stat about{};
+    if (::stat(folder.c_str(), &about) != 0) return nullptr;
+    {
+        const std::lock_guard hold(guard);
+        const auto it = kept.find(folder);
+        if (it != kept.end() && it->second.changed.tv_sec == about.st_mtim.tv_sec && it->second.changed.tv_nsec == about.st_mtim.tv_nsec)
+            return it->second.names;
+    }
+    DIR* dir = ::opendir(folder.c_str());
+    if (dir == nullptr) return nullptr;
+    auto names = std::make_shared<Names>();
+    while (const dirent* e = ::readdir(dir)) {   // (of several, the first in order, so that the answer does not depend on the folder's)
+        const auto [it, added] = names->try_emplace(lower_name(e->d_name), e->d_name);
+        if (!added && it->second > e->d_name) it->second = e->d_name;
+    }
+    ::closedir(dir);
+    // (a folder changed just now may change again within the same tick of its clock: such a list is used once)
+    if (::time(nullptr) - about.st_mtim.tv_sec > 2) {
+        const std::lock_guard hold(guard);
+        if (kept.size() >= kMost) kept.clear();
+        kept[folder] = {about.st_mtim, names};
+    }
+    return names;
+}
+
+}  // namespace
+
+std::string dos_name(std::string name) {
+    std::replace(name.begin(), name.end(), '\\', '/');
+    struct stat about{};
+    if (name.empty() || ::stat(name.c_str(), &about) == 0) return name;   // (most names: written as they are)
+    std::string out;
+    for (std::size_t at = 0; at < name.size();) {
+        if (name[at] == '/') {
+            out += '/';
+            ++at;
+            continue;
+        }
+        const std::size_t end = std::min(name.find('/', at), name.size());
+        std::string part = name.substr(at, end - at);
+        if (::stat((out + part).c_str(), &about) != 0) {
+            const std::shared_ptr<const Names> names = names_in(out.empty() ? "." : out);
+            if (names == nullptr) return name;
+            const auto found = names->find(lower_name(part));
+            if (found == names->end()) return out + name.substr(at);
+            part = found->second;
+        }
+        out += part;
+        at = end;
+    }
+    return out;
+}
 
 stdfs::path full_names(const stdfs::path& p) { return p; }
 

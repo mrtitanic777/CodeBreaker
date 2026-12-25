@@ -132,7 +132,7 @@ void IdeMsgSetSrcColumn         // SET SOURCE COLUMN
 void IdeMsgSetHelp              // SET HELP INFORMATION
     ( IDEMsgInfo* info          // - message information
     , char const * file         // - help file
-    , unsigned long id )        // - help id
+    , ide_ulong id )        // - help id
 {
     info->helpfile = file;
     info->helpid = id;

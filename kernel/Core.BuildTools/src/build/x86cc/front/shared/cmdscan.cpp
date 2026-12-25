@@ -323,5 +323,9 @@ void CmdScanSkipWhiteSpace(     // SKIP OVER WHITE SPACES
 
 bool CmdScanSwitchChar( int c )
 {
+#if defined( _WIN32 )
     return( c == '-' || c == '/' );
+#else   /* (a name begins with '/' here) */
+    return( c == '-' );
+#endif
 }

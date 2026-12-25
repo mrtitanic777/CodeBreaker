@@ -43,4 +43,4 @@
 /*
  * these are for size which is power of 2
  */
-inline unsigned long long RoundUpSize( unsigned long long x, unsigned long long amt ) { return (((x)+((amt)-1))&(~((amt)-1))); }
+inline uint_64 RoundUpSize( uint_64 x, uint_64 amt ) { return (((x)+((amt)-1))&(~((amt)-1))); }

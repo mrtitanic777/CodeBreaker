@@ -47,7 +47,7 @@
 
 #define CONSTU32(x)     x ## U
 
-typedef unsigned __int64 u64;
+typedef uint_64 u64;
 typedef unsigned_32 u32;
 
 typedef union {

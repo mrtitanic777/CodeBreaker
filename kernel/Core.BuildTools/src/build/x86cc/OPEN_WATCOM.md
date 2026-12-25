@@ -13,7 +13,7 @@ https://github.com/open-watcom/open-watcom-v2. `Core.dll` contains this code in 
 
 **What was changed, and when.** Changes made by CodeBreaker from 2026-11-20 on: the compilers are built in-process
 as libraries instead of as separate programs; every global is renamed per target (`cbnames.h`, written at configure time from `generated/common/cbnames.txt`)
-so wcc, wcc386 and the linker can live in one program; the host (`../tools/Windows/compilers.cpp`) drives the compiler the way `wcc.exe`'s
+so wcc, wcc386 and the linker can live in one program; the host (`../tools/compilers.cpp`) drives the compiler the way `wcc.exe`'s
 driver does; and the files CodeBreaker added (`x86cc.*`, `l2body.hpp`, `generated/`, the CMake files, and the replay tools in `subsystems/Build/src/build/replay`)
 are CodeBreaker's own. Every individual change, with its date and author, is in the Git history of this folder
 (`git log -- kernel/Core.BuildTools/src/build/x86cc`) and of the fork.

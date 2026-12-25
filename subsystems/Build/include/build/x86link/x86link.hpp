@@ -9,7 +9,7 @@
 // and the same exit code (0, or 1). `environment` overrides variables for the run (WATCOM, LIB, ...); the rest are the
 // process's. Any number of links may run at once, each on its own thread: a link's state
 // is its thread's (link/run_state.hpp). wlink's file layer opens every relative
-// name in `folder` (build/tool_folder.hpp) and the process's working folder is never moved. Windows only for now (wlink's file layer is Win32); elsewhere available() is false.
+// name in `folder` (build/tool_folder.hpp) and the process's working folder is never moved.
 #pragma once
 
 #include <filesystem>

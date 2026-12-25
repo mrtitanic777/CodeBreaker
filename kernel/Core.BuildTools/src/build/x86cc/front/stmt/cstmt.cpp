@@ -202,7 +202,9 @@ void GenFunctionNode( FrontRun& front, SYM_HANDLE sym_handle )
  * breakpoints in inlined function code
  * of cause it can be some hidden bug in OW code, but happen with VS2022 only
  */
+#if defined( _WIN32 )
 __declspec(noinline)
+#endif
 LABEL_INDEX NextLabel( FrontRun& front )
 {
     return( ++front.cvars.LabelIndex );
@@ -2106,7 +2108,7 @@ public:
 
         front_.cvars.DeadCode = 0;
         if( front_.cstmt.SwitchStack ) {
-            v.u._64[0] = static_cast<unsigned long long>( value );
+            v.u._64[0] = static_cast<uint_64>( value );
             AddCaseLabel( front_, v );
         } else {
             CErr1( front_, ERR_MISPLACED_CASE );
@@ -2257,7 +2259,7 @@ private:
     std::string why_;
 };
 
-thread_local x86cc::BodySource *HostBodies = NULL;   /* the host's, for the compile this thread is running (build/tools/Windows/compilers.cpp) */
+thread_local x86cc::BodySource *HostBodies = NULL;   /* the host's, for the compile this thread is running (build/tools/compilers.cpp) */
 
 }  // namespace
 

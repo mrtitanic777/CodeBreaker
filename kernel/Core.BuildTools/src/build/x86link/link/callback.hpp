@@ -25,7 +25,9 @@ public:
     FunctionRef(std::nullptr_t) noexcept {}
     FunctionRef(R (*f)(A...)) noexcept
         : obj_(f == nullptr ? nullptr : reinterpret_cast<void*>(f)),
-          call_(f == nullptr ? nullptr : [](void* o, A... a) -> R { return reinterpret_cast<R (*)(A...)>(o)(std::forward<A>(a)...); }) {}
+          call_(f == nullptr ? nullptr
+                             : static_cast<R (*)(void*, A...)>(
+                                   [](void* o, A... a) -> R { return reinterpret_cast<R (*)(A...)>(o)(std::forward<A>(a)...); })) {}
     template <class G, std::enable_if_t<!std::is_same_v<std::remove_cvref_t<G>, FunctionRef> &&
                                             !std::is_function_v<std::remove_reference_t<G>> &&
                                             !std::is_pointer_v<std::remove_cvref_t<G>> && std::is_invocable_r_v<R, G&, A...>,

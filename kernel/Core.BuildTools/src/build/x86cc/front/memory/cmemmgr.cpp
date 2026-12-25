@@ -50,11 +50,11 @@
 #define ALLOC_FLAG      1
 
 #define BLK_HDR_SIZE    RoundUpSize( sizeof( mem_blk ), MEM_ALIGN )
-inline unsigned long long BlkSize( unsigned long long s ) { return (BLK_HDR_SIZE + (s)); }
+inline uint_64 BlkSize( uint_64 s ) { return (BLK_HDR_SIZE + (s)); }
 inline char *BlkData( mem_blk *m, size_t x ) { return (reinterpret_cast<char *>(m) + BLK_HDR_SIZE + (x)); }
 
 #define MCB_HDR_SIZE    RoundUpSize( sizeof( MCB ), MEM_ALIGN )
-inline unsigned long long McbSize( size_t s ) { return (MCB_HDR_SIZE + (s)); }
+inline uint_64 McbSize( size_t s ) { return (MCB_HDR_SIZE + (s)); }
 inline char *McbData( mem_block *m, int x ) { return (reinterpret_cast<char *>(m) + MCB_HDR_SIZE + (x)); }
 inline mem_block *McbFromC( void *p ) { return (reinterpret_cast<MCB *>(static_cast<char *>(p) - MCB_HDR_SIZE)); }
 inline mem_block *McbNext( mem_block *x ) { return (reinterpret_cast<MCB *>(reinterpret_cast<char *>(x) + ((x)->size & ~ALLOC_FLAG))); }

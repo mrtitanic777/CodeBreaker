@@ -5,7 +5,7 @@
 // messages (banner and notes on stdout, warnings and errors on stderr, as the drivers split them: watcom/c/idedrv.c) and the same
 // exit code (0, or 1). `environment` overrides variables for the run (INCLUDE, WATCOM, ...); the rest are the process's. The tools'
 // file layer opens every relative name in `folder` (build/tool_folder.hpp). Any number of runs may go at once, each on its own thread: a
-// compile's state is an object of its own (run/cbrun.hpp), a link's belongs to its thread (link/run_state.hpp). Windows only for now.
+// compile's state is an object of its own (run/cbrun.hpp), a link's belongs to its thread (link/run_state.hpp).
 #pragma once
 
 #include <filesystem>

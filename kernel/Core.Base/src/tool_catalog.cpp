@@ -12,6 +12,7 @@
 #include "core/json.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
+#include "core/tools.hpp"
 
 namespace stdfs = std::filesystem;
 
@@ -68,7 +69,7 @@ Tool tc_tool(const Json& j) {
         for (const Json& r : *f) {
             if (!r.is_object()) continue;
             Rule rule;
-            for (const char* kind : {"env", "program_files", "user", "dir", "on_path", "vswhere", "under_tool"})
+            for (const char* kind : {"env", "toolchains", "program_files", "user", "dir", "on_path", "vswhere", "under_tool"})
                 if (r.contains(kind) && r[kind].is_string()) {
                     rule.kind = kind;
                     rule.what = r[kind].get<std::string>();
@@ -100,7 +101,7 @@ std::vector<stdfs::path> tc_program_files() {
 std::vector<stdfs::path> tc_path_dirs() {
     std::vector<stdfs::path> out;
     const std::string path_var = env::get("PATH").value_or("");   // (kept: the pieces are views of it)
-    for (std::string_view dir : text::split(path_var, ';')) {
+    for (std::string_view dir : text::split(path_var, fs::kPathListSeparator)) {
         dir = text::trim(dir, "\" ");
         if (!dir.empty()) out.push_back(fs::from_text(std::string(dir)));
     }
@@ -145,6 +146,8 @@ std::vector<std::pair<stdfs::path, std::string>> tc_candidates(const Rule& r, co
     };
     if (r.kind == "env") {
         if (const auto p = tc_env_path(r.what)) add(*p, r.what);
+    } else if (r.kind == "toolchains") {
+        if (const auto p = cb::tools::in_toolchains(r.what)) add(*p, "toolchains/" + r.what);
     } else if (r.kind == "program_files") {
         for (const stdfs::path& pf : tc_program_files()) add(pf / fs::from_text(r.what), fs::to_text(pf / fs::from_text(r.what)));
     } else if (r.kind == "user") {

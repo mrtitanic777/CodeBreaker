@@ -31,9 +31,12 @@
 
 
 #pragma once
+
+#include "watcom.h"
+
 extern "C" {
 
-extern void     *EncodeSLEB128( void *h, void (*ofn)(void **h, unsigned char), long long value );
-extern void     *EncodeULEB128( void *h, void (*ofn)(void **h, unsigned char), unsigned long long value );
+extern void     *EncodeSLEB128( void *h, void (*ofn)(void **h, unsigned char), int_64 value );
+extern void     *EncodeULEB128( void *h, void (*ofn)(void **h, unsigned char), uint_64 value );
 
 }

@@ -7,6 +7,9 @@
 #ifndef CB_WCC_CXX_H
 #define CB_WCC_CXX_H
 
+#if !defined( _WIN32 )
+    #include "build/host/Posix/host_library.hpp"   /* (what of Windows' C library the compilers call) */
+#endif
 #include <type_traits>
 
 /* (the memory a compile allocates and the files it opens are its run's: cbrun.hpp, Held) */

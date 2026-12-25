@@ -32,9 +32,17 @@
 
 
 #pragma once
+#if defined( _WIN32 )
     #include <share.h>
     #define _sopen3             _sopen
     #define _sopen4             _sopen
+#else   /* (no sharing modes here) */
+    #define SH_DENYRW           0
+    #define SH_DENYWR           0
+    #define SH_DENYNO           0
+    #define _sopen3( name, access, share )          open( name, access )
+    #define _sopen4( name, access, share, mode )    open( name, access, mode )
+#endif
 #ifndef SH_COMPAT
     #define SH_COMPAT           SH_DENYNO
 #endif

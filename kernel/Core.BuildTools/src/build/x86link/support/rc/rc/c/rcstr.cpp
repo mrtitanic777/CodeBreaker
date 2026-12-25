@@ -71,7 +71,7 @@ std::size_t RemoveRedundantStrings( name_ptr *strlist, std::size_t num, CompareF
  */
 std::size_t SortAndRemoveRedundantStrings( name_ptr *strlist, std::size_t num, CompareFn compare )
 {
-    std::qsort( strlist, num, sizeof( void * ), compare );
+    qsort( strlist, num, sizeof( void * ), compare );
     return RemoveRedundantStrings( strlist, num, compare );
 }
 

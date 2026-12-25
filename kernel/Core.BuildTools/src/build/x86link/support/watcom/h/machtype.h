@@ -89,7 +89,11 @@ typedef union {
 
 typedef union {
     xreal_fields        f;
+#if defined( _WIN32 )
     long double         r;      /* for when compiler really supports it */
+#else
+    double              r;      /* (what MSVC's long double is) */
+#endif
 } xreal;
 
 typedef struct {

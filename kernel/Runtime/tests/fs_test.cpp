@@ -1,3 +1,4 @@
+#include "core/dos_name.hpp"
 #include "core/fs.hpp"
 
 #include <chrono>
@@ -222,6 +223,23 @@ CB_TEST("core.fs.safe_join_keeps_names_inside_root", [] {
         CB_CHECK(!fs::safe_join(root, bad).has_value());
     }
     CB_CHECK(!fs::safe_join(root, std::string_view("a\0b", 3)).has_value());
+});
+
+CB_TEST("core.fs.a_dos_name_is_the_file_here", [] {
+    fs::ScopedTempDir dir("cbdos");
+    const stdfs::path file = dir.path() / "lib286" / "win" / "windows.lib";
+    fs::write_text(file, "x");
+    const std::string base = fs::to_text(dir.path());
+    if (kWindows) {
+        CB_CHECK_EQ(fs::dos_name(base + "\\LIB286\\Win"), base + "\\LIB286\\Win");   // (the system finds it)
+        return;
+    }
+    CB_CHECK_EQ(fs::dos_name(base + "\\LIB286\\Win\\WINDOWS.LIB"), fs::to_text(file));
+    CB_CHECK_EQ(fs::dos_name(base + "\\Lib286\\New.obj"), base + "/lib286/New.obj");   // (a file to be made keeps its name)
+    CB_CHECK_EQ(fs::dos_name(base + "/none\\a.C"), base + "/none/a.C");
+    fs::write_text(dir.path() / "lib286" / "New.obj", "x");   // (seen at once, though the folder was listed before)
+    CB_CHECK_EQ(fs::dos_name(base + "\\LIB286\\NEW.OBJ"), base + "/lib286/New.obj");
+    CB_CHECK_EQ(fs::dos_name(""), "");
 });
 
 CB_TEST("core.fs.is_plain_name", [] {

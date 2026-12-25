@@ -34,7 +34,7 @@
 #include "leb128wr.h"
 
 
-void *EncodeSLEB128( void *h, void (*ofn)(void **h, unsigned char), long long value )
+void *EncodeSLEB128( void *h, void (*ofn)(void **h, unsigned char), int_64 value )
 {
     unsigned char   byte;
 
@@ -60,7 +60,7 @@ void *EncodeSLEB128( void *h, void (*ofn)(void **h, unsigned char), long long va
     return( h );
 }
 
-void *EncodeULEB128( void *h, void (*ofn)(void **h, unsigned char), unsigned long long value )
+void *EncodeULEB128( void *h, void (*ofn)(void **h, unsigned char), uint_64 value )
 {
     unsigned char   byte;
 

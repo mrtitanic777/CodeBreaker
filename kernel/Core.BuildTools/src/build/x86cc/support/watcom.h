@@ -155,7 +155,9 @@ typedef unsigned            uint;
 typedef unsigned char       uint_8;
 typedef unsigned short      uint_16;
 typedef unsigned int        uint_32;
-#if defined( _MSC_VER )
+#if !defined( _WIN32 )
+typedef uint64_t            uint_64;
+#elif defined( _MSC_VER )
 typedef unsigned __int64    uint_64;
 #else
 typedef unsigned long long  uint_64;
@@ -164,13 +166,18 @@ typedef unsigned long long  uint_64;
 typedef signed char         int_8;
 typedef signed short        int_16;
 typedef signed int          int_32;
-#if defined( _MSC_VER )
+#if !defined( _WIN32 )
+typedef int64_t             int_64;
+#elif defined( _MSC_VER )
 typedef __int64             int_64;
 #else
 typedef long long           int_64;
 #endif
 
-#if defined( _MSC_VER )
+#if !defined( _WIN32 )
+typedef int64_t             pointer_int;
+typedef uint64_t            pointer_uint;
+#elif defined( _MSC_VER )
 typedef __int64             pointer_int;
 typedef unsigned __int64    pointer_uint;
 #else

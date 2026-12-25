@@ -1,11 +1,11 @@
-// build/tools/Windows/linker.cpp -- see tools.hpp. The host side of wlink's IDE interface (support/watcom/h/idedll.h), as
+// build/tools/linker.cpp -- see tools.hpp. The host side of wlink's IDE interface (support/watcom/h/idedll.h), as
 // wlink.exe's own driver is (support/watcom/c/idedrv.c with maindrv.c): init, pass the init info, run once with the command
 // line, fini; messages through the same callbacks, formatted by the same IdeMsgFormat. The host is ide_host.cpp (the compilers' too).
 #include <optional>
 #include <system_error>
 
 #include "build/tools.hpp"
-#include "build/tools/Windows/ide_host.hpp"
+#include "build/tools/ide_host.hpp"
 namespace cb_wlink { struct Link; }
 namespace cb::x86link::directives {
 void end_link();       // (directives/state.cpp: its header needs wlink's own)

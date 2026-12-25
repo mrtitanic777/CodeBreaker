@@ -91,7 +91,7 @@
     #define _MAX_EXT    (PATH_MAX-3)
     #define _fsopen(x,y,z) fopen(x,y)
     #define _fmemcpy memcpy
-    #define __int64 long long
+    #define __int64 int_64
   #ifndef _I32_MIN
     #define _I32_MIN (-2147483647L-1L)
   #endif

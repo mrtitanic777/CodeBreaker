@@ -1106,7 +1106,11 @@ void MapInit(Link& link)
 
     st.Absolute_Seg = false;
     if( link.MapFlags & MAP_FLAG ) {
+#if defined( _WIN32 )
         link.MapFile = fopen( cb::build::tool_folder::resolve( link.MapFName ).c_str(), "wt" );
+#else
+        link.MapFile = cb_host_fopen_text( cb::build::tool_folder::resolve( link.MapFName ).c_str() );
+#endif
         if( link.MapFile == nullptr ) {
             link.MapFlags = static_cast<mapflag>( 0 );
             LnkMsg(link,  FTL+MSG_CANT_OPEN, "12", link.MapFName, strerror( errno ) );

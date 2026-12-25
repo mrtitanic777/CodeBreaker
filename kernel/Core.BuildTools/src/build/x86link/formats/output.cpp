@@ -36,7 +36,7 @@
 #include <array>
 #include <string>
 #include <string_view>
-#if !defined( __UNIX__ ) || defined(__WATCOMC__)
+#if defined( _WIN32 )
     #include <process.h>
 #endif
 #include "build/x86link/link/linkstd.h"

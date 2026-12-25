@@ -43,7 +43,17 @@ extern "C" {
 
 #define IDEAPI
 
+#if defined( _WIN32 )
 #define IDEDLLENTRY             __declspec(dllexport)
+#else
+#define IDEDLLENTRY
+#endif
+
+#if defined( _WIN32 )
+typedef unsigned long   ide_ulong;      // (32 bits)
+#else
+typedef unsigned int    ide_ulong;
+#endif
 
 #define IDE_CUR_DLL_VER         3
 #define IDE_CUR_INFO_VER        6
@@ -110,17 +120,17 @@ enum {
 typedef struct IDEMsgInfo {             // IDE MESSAGE INFORMATION
     IDEMsgSeverity       severity;      // - severity code
                                         // Message Information Present
-    unsigned long        flags;
+    ide_ulong            flags;
                                         // Help Iinformation
     char const           *helpfile;     // - name of help file
-    unsigned long        helpid;        // - help identifier
+    ide_ulong            helpid;        // - help identifier
                                         // Message Information
     const char           *msg;          // - message
     char const           *src_symbol;   // - symbol
     char const           *src_file;     // - source/link-file name
-    unsigned long        src_line;      // - source-file line
-    unsigned long        src_col;       // - source-file column
-    unsigned long        msg_no;        // - message number
+    ide_ulong            src_line;      // - source-file line
+    ide_ulong            src_col;       // - source-file column
+    ide_ulong            msg_no;        // - message number
     char                 msg_group[8];  // - message group
 } IDEMsgInfo;
 
@@ -174,7 +184,7 @@ typedef struct IDEMsgInfo2 {
     const char          *msg;
 
     const char          *helpfile;
-    unsigned long       helpid;         /* only used if helpfile is non NULL */
+    ide_ulong           helpid;         /* only used if helpfile is non NULL */
 
     IDEMsgClass         type;
     union {
@@ -311,7 +321,7 @@ void IdeMsgInit                 // INITIALIZE MSG STRUCTURE
 void IdeMsgSetHelp              // SET HELP INFORMATION
     ( IDEMsgInfo *info          // - message information
     , char const *file          // - help file
-    , unsigned long id )        // - help id
+    , ide_ulong id )        // - help id
 ;
 void IdeMsgSetLnkFile           // SET LINK FILE
     ( IDEMsgInfo *info          // - message information

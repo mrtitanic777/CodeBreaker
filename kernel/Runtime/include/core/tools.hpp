@@ -6,7 +6,7 @@
 //
 //     if (const auto cl = cb::tools::clang()) ...          // CB_CLANG, Visual Studio's LLVM, then clang on the PATH
 //     const auto bat = cb::tools::vcvars64();              // CB_VCVARS, then the latest Visual Studio's
-//     cb::tools::in_toolchains("ldc/bin/ldc2.exe");        // CB_TOOLCHAINS, then toolchains/ above the current folder
+//     cb::tools::in_toolchains("ldc/bin/ldc2.exe");        // CB_TOOLCHAINS, then toolchains/ above the current folder or the program
 //     cb::tools::find(cb::tools::Program::ldc2);           // a proving compiler, searched in its own order (programs())
 //
 // Visual Studio, vcvars and MSYS2 exist on Windows only: elsewhere they are nullopt (the PATH lookups work everywhere).
@@ -36,7 +36,8 @@ std::optional<std::filesystem::path> on_path(std::string_view name);
 // (else python).
 std::string python_command();
 
-// `<toolchains>/<relative>` when it exists: CB_TOOLCHAINS first, then the toolchains/ folder of every folder above the current one.
+// `<toolchains>/<relative>` when it exists: CB_TOOLCHAINS first, then the toolchains/ folder of every folder above
+// the current one, then of every folder above the running program.
 std::optional<std::filesystem::path> in_toolchains(std::string_view relative);
 
 // A Windows program of the checkout's toolchains (`relative` names its .exe): those copies are Windows builds, so elsewhere there is none.

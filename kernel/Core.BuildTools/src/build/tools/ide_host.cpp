@@ -1,5 +1,5 @@
-// build/tools/Windows/ide_host.cpp -- see ide_host.hpp.
-#include "build/tools/Windows/ide_host.hpp"
+// build/tools/ide_host.cpp -- see ide_host.hpp.
+#include "build/tools/ide_host.hpp"
 
 #include <cstring>
 #include <optional>

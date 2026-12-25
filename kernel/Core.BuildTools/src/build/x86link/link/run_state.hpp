@@ -24,7 +24,7 @@ public:
     }
     // A run starts (wlink.cpp: InitSubSystems): what an earlier run kept is gone.
     static Link& begin_run();
-    // A run ended (build/tools/Windows/linker.cpp): what it kept is given back.
+    // A run ended (build/tools/linker.cpp): what it kept is given back.
     static void end_run();
     // A run crashed: what it kept is left where it is, and the next run starts on nothing of it.
     static void abandon_run();

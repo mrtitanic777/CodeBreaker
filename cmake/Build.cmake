@@ -701,14 +701,16 @@ cb_apply_flags(format_check)
 target_link_libraries(format_check PRIVATE cb_platforms cb_formats cb_core)
 
 # The kernel's build tools (kernel/Core.BuildTools): OpenWatcom's linker, wlink (build/x86link), and its C compilers, wcc and wcc386
-# (build/x86cc, their globals renamed per target), from their own source, and the host that runs them (build/tools). Windows: their file layers are Win32.
-if(WIN32)
-  add_subdirectory(${CB_REPO}/kernel/Core.BuildTools/src/build/x86link "${CMAKE_BINARY_DIR}/wlink")
-  add_subdirectory(${CB_REPO}/kernel/Core.BuildTools/src/build/x86cc "${CMAKE_BINARY_DIR}/x86cc")
-endif()
+# (build/x86cc, their globals renamed per target), from their own source, and the host that runs them (build/tools). Off Windows
+# they call Windows' C library functions that build/host/Posix gives (it is in cb_build_tools, which links them; they link it back).
+add_subdirectory(${CB_REPO}/kernel/Core.BuildTools/src/build/x86link "${CMAKE_BINARY_DIR}/wlink")
+add_subdirectory(${CB_REPO}/kernel/Core.BuildTools/src/build/x86cc "${CMAKE_BINARY_DIR}/x86cc")
 cb_area(build_tools)
-if(WIN32)
-  target_link_libraries(cb_build_tools PUBLIC cb_wlink cb_wcc_i86 cb_wcc_386)
+target_link_libraries(cb_build_tools PUBLIC cb_wlink cb_wcc_i86 cb_wcc_386)
+if(NOT WIN32)
+  foreach(tool cb_wlink_support cb_wlink cb_wcc_i86 cb_wcc_386)
+    target_link_libraries(${tool} PRIVATE cb_build_tools)
+  endforeach()
 endif()
 # (what the compilers are made of, for the keys of cached compiles: build/x86cc/identity.cmake)
 file(GLOB_RECURSE CB_X86CC_FILES CONFIGURE_DEPENDS "${CB_REPO}/kernel/Core.BuildTools/src/build/x86cc/*")

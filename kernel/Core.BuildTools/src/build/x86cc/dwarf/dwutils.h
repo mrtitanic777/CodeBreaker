@@ -39,8 +39,8 @@
 extern void     OutputLEB128( void **h, unsigned char byte );
 
 
-inline unsigned char *WriteSLEB128( unsigned char *h, long long v ) { return static_cast<unsigned char *>(EncodeSLEB128((h), OutputLEB128, (v))); }
-inline unsigned char *WriteULEB128( unsigned char *h, unsigned long long v )
+inline unsigned char *WriteSLEB128( unsigned char *h, int_64 v ) { return static_cast<unsigned char *>(EncodeSLEB128((h), OutputLEB128, (v))); }
+inline unsigned char *WriteULEB128( unsigned char *h, uint_64 v )
 {
     return static_cast<unsigned char *>(EncodeULEB128((h), OutputLEB128, (v)));
 }

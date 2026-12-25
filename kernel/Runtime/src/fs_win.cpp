@@ -1,6 +1,7 @@
 // The Windows implementation of core/fs.hpp (Win32 W calls; paths are UTF-16 inside, UTF-8 at the interface).
 #ifdef _WIN32
 #include <cstdlib>
+#include "core/dos_name.hpp"
 #include "core/fs.hpp"
 
 #include <windows.h>
@@ -92,6 +93,10 @@ void write_all(const stdfs::path& p, ByteView data) {
 std::string to_text(const stdfs::path& p) { return win::from_wide(p.generic_wstring()); }
 
 stdfs::path from_text(std::string_view utf8) { return stdfs::path(win::to_wide(utf8)); }
+
+bool is_foreign_path(std::string_view) { return false; }
+
+std::string dos_name(std::string name) { return name; }
 
 stdfs::path full_names(const stdfs::path& p) {
     const std::wstring w = p.native();

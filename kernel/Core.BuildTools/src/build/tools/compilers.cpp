@@ -1,9 +1,9 @@
-// build/tools/Windows/compilers.cpp -- see tools.hpp. The host side of the compilers' IDE interface (support/idedll.h), as wcc.exe's
+// build/tools/compilers.cpp -- see tools.hpp. The host side of the compilers' IDE interface (support/idedll.h), as wcc.exe's
 // and wcc386.exe's own driver is (watcom/c/idedrv.c with maindrv.c, STATIC_LINKAGE): init, pass the init info, run once
 // with the command line, fini; messages through the same callbacks, formatted by the same IdeMsgFormat (the host is ide_host.cpp, the linker's too).
 // Each compiler's entry points carry its prefix (cbnames.h, from generated/common/cbnames.txt, renamed them, so both live in one program).
 #include "build/tools.hpp"
-#include "build/tools/Windows/ide_host.hpp"
+#include "build/tools/ide_host.hpp"
 #include "core/process.hpp"
 #include "x86cc_identity.hpp"
 

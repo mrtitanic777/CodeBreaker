@@ -1,4 +1,4 @@
-// build/tools/Windows/ide_host.hpp -- the host side of the OpenWatcom IDE interface (idedll.h), for every tool CodeBreaker runs in-process
+// build/tools/ide_host.hpp -- the host side of the OpenWatcom IDE interface (idedll.h), for every tool CodeBreaker runs in-process
 // (x86cc: wcc and wcc386; x86link: wlink). It is what each tool's own driver is (watcom/c/idedrv.c with maindrv.c): init, pass the
 // init info, run once with the command line, fini; the messages come through the same callbacks, formatted by the tool's own
 // IdeMsgFormat, banner/debug/notes on stdout and the rest on stderr; GetInfo answers environment variables from the run's

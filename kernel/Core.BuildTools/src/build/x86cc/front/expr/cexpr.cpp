@@ -301,7 +301,7 @@ static TREEPTR ConstLeaf( FrontRun& front )
 /*
  * An integer constant of this type, as ConstLeaf makes the scanner's (l2body.hpp: a body built by calls has no tokens)
  */
-TREEPTR IntConstLeaf( FrontRun& front, DATA_TYPE type, unsigned long long bits )
+TREEPTR IntConstLeaf( FrontRun& front, DATA_TYPE type, uint_64 bits )
 {
     DATA_TYPE   const_type = front.cvars.ConstType;
     uint64      constant = front.cvars.Constant64;
@@ -1285,7 +1285,7 @@ bool ConstExprAndType( FrontRun& front, const_val *val )
         break;
     case OPR_PUSHFLOAT:
         CErr1( front, ERR_EXPR_MUST_BE_INTEGRAL );
-        val->value.u._64[0] = static_cast<long long>(atof( tree->op.u2.float_value->string ));
+        val->value.u._64[0] = static_cast<int_64>(atof( tree->op.u2.float_value->string ));
         ret = false;
         break;
     default:

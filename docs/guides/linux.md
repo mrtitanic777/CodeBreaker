@@ -5,7 +5,7 @@
 > [!NOTE]
 > Linux support is **experimental**: releases are for Windows only. The results below are from Ubuntu 24.04 in WSL.
 
-The window and the built-in C compilers and linker run on Windows only, and 64-bit Windows programs can't be checked.
+The window runs on Windows only, and 64-bit Windows programs can't be checked.
 
 ## Build it
 
@@ -58,10 +58,34 @@ Use `kernel/Runtime` for whatever differs between systems; its headers (`fs.hpp`
 layer, no `<windows.h>`, wide strings, drive letters, backslashes or `cmd` ([RULES](../../RULES.md), rule 13). Test programs keep `.exe`
 names on Linux but are ordinary Linux programs.
 
-## What's next
+## The period toolchains
 
-1. Windows paths in settings (the period toolchains under `toolchains/`) stop the DOS compilers' tests on Linux; the toolchain locator should
-   find them in the checkout on any system.
-2. The in-process compiler and linker (`x86cc`, `x86link`) are Windows only.
-3. The window is Windows only; use the command line or the MCP server.
-4. Features needing outside programs, such as starting Windows 95 in QEMU, are untested.
+The compilers under `toolchains/` are found on any system: the folder `CB_TOOLCHAINS` names, else `toolchains/` above the current folder or
+the program. A Windows path in `settings.json` is passed over here. OpenWatcom's compilers and linker are part of `Core.so`; only their
+headers, libraries and `wlink.lnk` are read from the folder, whose names are matched whatever their case.
+
+Compared on 2026-12-25 with the same code built on Windows, over OpenWatcom's own sources:
+
+| What | Runs | Result |
+|---|---|---|
+| `wcc386` and `wcc` | 1,800 compiles, 8 sets of options | Every exit code and message the same; 559 of 563 objects the same |
+| `wlink` | 586 links, 28 systems | Every message, program, symbol file and map (488) the same |
+
+"The same" leaves out what must differ: the folder's name, the time of the link and the compiler's build date. Of the four other objects, two
+hold `__TIME__`; two have CodeView information (`-hc`) with bytes that also change from run to run on Windows.
+
+## What doesn't work yet
+
+| What | Why | What it needs |
+|---|---|---|
+| The window | `shells/CodeBreaker.App/src/app/Windows` draws with Direct2D or GDI+ and handles Windows messages | A Linux drawing canvas and input; the pages themselves (`window_*.cpp` outside that folder) are already portable |
+| Judging 16 and 32-bit Windows programs | The compilers it needs are there since 2026-12-25; not yet run | `measure` on both systems, its verdicts compared |
+| Judging 64-bit Windows programs | It needs Visual C++ or MinGW | A MinGW cross-compiler |
+| Porting (`port`) | Its cases run through `cmd.exe` | A shell runner for Linux programs |
+| Capturing a program that unpacks itself (`capture`) | It starts a Windows program and reads its memory | Wine, or nothing: it is about Windows programs |
+| Reading a console's flash over USB (`PicoFlasher`) | The serial port code is Win32 | A small `termios` version |
+| Crash reports | Off Windows the system's own core dump is all there is | A signal handler that writes the same report |
+| Starting Windows 95 in QEMU | Never tried on Linux | A test |
+| A release package | Releases are for Windows only | A `.tar.gz` made on GitHub, once the window or the command line is worth releasing alone |
+
+About 110 tests are not run off Windows. Most of them use `.cmd` files in place of real tools; written as shell scripts too, they would run on both.

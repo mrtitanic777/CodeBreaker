@@ -368,7 +368,7 @@ static bool COperand( FrontRun& front )
         case TYP_LONG_DOUBLE:
             CErr1( front, ERR_EXPR_MUST_BE_INTEGRAL );
             done = true;
-            p.u.sval.u._64[0] = static_cast<long long>(SafeAtof( front, front.cvars.Buffer ));
+            p.u.sval.u._64[0] = static_cast<int_64>(SafeAtof( front, front.cvars.Buffer ));
             // add long double support if available
             break;
         case TYP_WCHAR:

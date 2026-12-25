@@ -240,7 +240,7 @@ char *_cmdname( SupportRun& support, char *name )
 
 char *_cmdname( SupportRun& support, char *name )
 {
-    return( strcpy( name, support.clibint._argv[0] ) );
+    return( strcpy( name, cb_host_program().c_str() ) );
 }
 
 #endif

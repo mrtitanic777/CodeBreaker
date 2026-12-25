@@ -55,7 +55,12 @@ void Held::free(void* block) {
 }
 
 std::FILE* Held::fopen(const char* name, const char* mode) {
+#if defined(_WIN32)
     std::FILE* f = std::fopen(cb::build::tool_folder::resolve(name).c_str(), mode);
+#else   // (a text file's lines end in CR LF here too)
+    const std::string file = cb::build::tool_folder::resolve(name);
+    std::FILE* f = mode[0] == 'w' && std::strchr(mode, 'b') == nullptr ? cb_host_fopen_text(file.c_str()) : std::fopen(file.c_str(), mode);
+#endif
     if (f != nullptr) files.insert(f);
     return f;
 }

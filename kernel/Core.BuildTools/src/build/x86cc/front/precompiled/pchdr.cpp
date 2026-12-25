@@ -51,7 +51,7 @@ inline unsigned int PCHGetUInt( const void *p ) { return (static_cast<unsigned>(
 inline void *PCHSetUInt( unsigned v ) { return (reinterpret_cast<void *>(static_cast<pointer_uint>((v)))); }
 
 
-inline unsigned long long PCHAlign( size_t p ) { return RoundUp(p,sizeof(int)); }
+inline uint_64 PCHAlign( size_t p ) { return RoundUp(p,sizeof(int)); }
 
 
 

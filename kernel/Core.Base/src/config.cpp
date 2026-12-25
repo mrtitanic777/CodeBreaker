@@ -79,6 +79,13 @@ std::optional<stdfs::path> checkout_at_or_above(stdfs::path dir) {
 
 stdfs::path running_executable() { return fs::executable_path(); }
 
+// Whether a file's value for a setting is one this system can use: a Windows path with a drive ("C:/WATCOM", "C:\\WATCOM") names nothing
+// anywhere else, so off Windows such a path setting is passed over and the tool is found as if it said nothing (settings.json is shared by both).
+bool usable_here(std::string_view key, const Value& v) {
+    const auto* s = std::get_if<std::string>(&v);
+    return s == nullptr || !Config::is_path_setting(key) || !fs::is_foreign_path(*s);
+}
+
 }  // namespace
 
 bool Config::is_path_setting(std::string_view key) {
@@ -223,9 +230,9 @@ std::map<std::string, std::string> Config::found_on_host() const {
 
 Config::Source Config::source(std::string_view key) const {
     if (auto env = env::family("CB_", text::upper(key)); env && !env->empty()) return Source::Environment;
-    if (file_.contains(key)) return Source::SettingsFile;
-    if (work_.contains(key)) return Source::WorkFolder;
-    if (attached_.contains(key)) return Source::Attached;
+    if (auto it = file_.find(key); it != file_.end() && usable_here(key, it->second)) return Source::SettingsFile;
+    if (auto it = work_.find(key); it != work_.end() && usable_here(key, it->second)) return Source::WorkFolder;
+    if (auto it = attached_.find(key); it != attached_.end() && usable_here(key, it->second)) return Source::Attached;
     if (host_ && host_->find(key)) return Source::Host;
     for (const Default& d : kDefaults)
         if (d.key == key) return Source::Default;
@@ -234,9 +241,9 @@ Config::Source Config::source(std::string_view key) const {
 
 Value Config::value(std::string_view key) const {
     if (auto env = env::family("CB_", text::upper(key)); env && !env->empty()) return *env;
-    if (auto it = file_.find(key); it != file_.end()) return it->second;
-    if (auto it = work_.find(key); it != work_.end()) return it->second;
-    if (auto it = attached_.find(key); it != attached_.end()) return it->second;
+    if (auto it = file_.find(key); it != file_.end() && usable_here(key, it->second)) return it->second;
+    if (auto it = work_.find(key); it != work_.end() && usable_here(key, it->second)) return it->second;
+    if (auto it = attached_.find(key); it != attached_.end() && usable_here(key, it->second)) return it->second;
     if (host_)
         if (auto found = host_->find(key)) return std::move(*found);
     for (const Default& d : kDefaults)

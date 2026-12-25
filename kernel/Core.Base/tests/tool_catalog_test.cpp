@@ -36,6 +36,24 @@ CB_TEST("base.tool_catalog.the_shipped_catalog_reads_and_names_path_settings", [
     CB_CHECK(java != catalog.end() && java->least == 11 && java->pick == "newest" && java->setting == "java");
 });
 
+// The period toolchains need no setting: each is found under toolchains/ (here the folder CB_TOOLCHAINS names), on any system.
+CB_TEST("base.tool_catalog.the_period_toolchains_are_found_under_toolchains", [] {
+    cb::fs::ScopedTempDir dir{"cbtoolcat"};
+    const stdfs::path root = dir.path();
+    tct_file(root / "openwatcom" / "rel" / "binnt64" / "wcc386.exe");
+    tct_file(root / "microsoft" / "compilers" / "msc-6.0a" / "BIN" / "CL.EXE");
+    tct_file(root / "microsoft" / "compilers" / "msvc-1.52c" / "BIN" / "CL.EXE");
+    tct_file(root / "microsoft" / "compilers" / "msvc-2.0" / "BIN" / "CL.EXE");
+    tct_file(root / "masm" / "BIN" / "MASM.EXE");
+    const cb::fs::ScopedEnv toolchains("CB_TOOLCHAINS", cb::fs::to_text(root)), watcom("WATCOM", std::nullopt);
+    tc::Finder finder(tc::catalog_of(cb::config::find_checkout()));
+    for (const auto& [setting, folder] : {std::pair{"openwatcom", "openwatcom/rel"}, {"msc6", "microsoft/compilers/msc-6.0a"},
+                                          {"msvc152", "microsoft/compilers/msvc-1.52c"}, {"period_compiler", "microsoft/compilers/msvc-2.0/BIN"},
+                                          {"masm", "masm"}}) {
+        CB_CHECK_EQ(finder.value_of(setting).value_or(""), cb::fs::to_text((root / folder).lexically_normal()));
+    }
+});
+
 CB_TEST("base.tool_catalog.a_tool_is_found_by_its_rules_and_the_newest_wins", [] {
     cb::fs::ScopedTempDir dir{"cbtoolcat"};
     const stdfs::path root = dir.path();
@@ -73,16 +91,17 @@ CB_TEST("base.tool_catalog.an_attached_tool_is_the_value_settings_json_does_not_
     const stdfs::path root = dir.path();
     tct_file(root / "config" / "tools" / "java.json", R"({"id": "java", "name": "Java", "role": "compiler", "description": "x", "setting": "java"})");
     tct_file(root / "config" / "tools" / "cmake.json", R"({"id": "cmake", "name": "CMake", "role": "build", "description": "x", "setting": "cmake"})");
-    tct_file(root / "settings.json", R"({"cmake": "C:/mine/cmake.exe"})");
+    const std::string drive = cb::fs::is_foreign_path("C:/jdk") ? "/" : "C:/";   // (a path of this system)
+    tct_file(root / "settings.json", "{\"cmake\": \"" + drive + "mine/cmake.exe\"}");
     const stdfs::path file = root / "attached.json";
-    tc::write_attached(file, {{"java", {"C:/jdk/bin/java.exe", "found", "21"}}, {"cmake", {"C:/found/cmake.exe", "found", ""}}});
+    tc::write_attached(file, {{"java", {drive + "jdk/bin/java.exe", "found", "21"}}, {"cmake", {drive + "found/cmake.exe", "found", ""}}});
     const auto back = tc::read_attached(file);
     CB_CHECK(back.size() == 2 && back.at("java").how == "found" && back.at("java").version == "21");
     const cb::fs::ScopedEnv named("CB_TOOLS_FILE", cb::fs::to_text(file));
     const cb::config::Config c = cb::config::Config::load(root);
-    CB_CHECK_EQ(c.text("java"), std::string("C:/jdk/bin/java.exe"));
+    CB_CHECK_EQ(c.text("java"), drive + "jdk/bin/java.exe");
     CB_CHECK(c.source("java") == cb::config::Config::Source::Attached);
-    CB_CHECK_EQ(c.text("cmake"), std::string("C:/mine/cmake.exe"));   // (settings.json comes first)
+    CB_CHECK_EQ(c.text("cmake"), drive + "mine/cmake.exe");   // (settings.json comes first)
     CB_CHECK(c.source("cmake") == cb::config::Config::Source::SettingsFile);
     CB_CHECK(c.source("ilspycmd") == cb::config::Config::Source::None);
 });

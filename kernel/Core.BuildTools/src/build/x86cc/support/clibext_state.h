@@ -6,16 +6,20 @@
     #include <string.h>
     #include <errno.h>
     #include <time.h>
+  #if defined( _WIN32 )
     #include <windows.h>
     #include "_dtaxxx.h"
     #include "ntext.h"
+  #endif
     #include "wio.h"
     #include <string.h>
     #include <ctype.h>
     #include <errno.h>
+  #if defined( _WIN32 )
     #include <windows.h>
     #include "_dtaxxx.h"
     #include "ntext.h"
+  #endif
     #include "wio.h"
     #include "wreslang.h"
 #include "clibint.h"

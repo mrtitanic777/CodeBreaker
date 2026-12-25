@@ -8,6 +8,9 @@
 #define CB_WLINK_CXX_H
 #ifdef __cplusplus
 
+#if !defined( _WIN32 )
+#include "build/host/Posix/host_library.hpp"   // (what of Windows' C library the linker calls)
+#endif
 #include <type_traits>
 
 namespace cb_wlink { struct Link; }

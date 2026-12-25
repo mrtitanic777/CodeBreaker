@@ -298,7 +298,7 @@ RcStatus SortDirEntry( PEResEntry *entry )
 {
     if( entry->IsDirEntry ) {
         const int num_entries = entry->u.Dir.Head.num_name_entries + entry->u.Dir.Head.num_id_entries;
-        std::qsort( entry->u.Dir.Children, num_entries, sizeof( PEResEntry ), ComparePEResIdName );
+        qsort( entry->u.Dir.Children, num_entries, sizeof( PEResEntry ), ComparePEResIdName );
     }
     return RS_OK;
 }
@@ -309,7 +309,7 @@ void CompleteTree( PEResDir *pedir )
     /*
      * sort the entries at each level
      */
-    std::qsort( pedir->Root.Children, num_entries, sizeof( PEResEntry ), ComparePEResIdName );
+    qsort( pedir->Root.Children, num_entries, sizeof( PEResEntry ), ComparePEResIdName );
     traverseTree( pedir, SortDirEntry );
     /*
      * Set curr_offset to the size of the root entry

@@ -32,7 +32,7 @@
 #ifndef WRESDEFN_INCLUDED
 #define WRESDEFN_INCLUDED
 
-#if defined( __NT__ )
+#if defined( _WIN32 )
 #include <windows.h>
 #elif defined( __WINDOWS__ )
 #include <windows.h>
@@ -52,6 +52,8 @@
 
 #if defined( _WIN64 )
 #define RESOURCE2INT( x )       ((unsigned __int64)(x))
+#elif !defined( _WIN32 )
+#define RESOURCE2INT( x )       ((uintptr_t)(x))
 #else
 #define RESOURCE2INT( x )       ((unsigned long)(x))
 #endif

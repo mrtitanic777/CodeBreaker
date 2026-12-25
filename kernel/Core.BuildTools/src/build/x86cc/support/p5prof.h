@@ -48,9 +48,9 @@ typedef struct new_P5_timing_info {
     struct new_P5_timing_info *stack;
     reg_32      esp;
     struct new_P5_timing_info *dynamic;
-    long long   count;
-    long long   cycles;
-    long long   start_time;
+    int_64   count;
+    int_64   cycles;
+    int_64   start_time;
     reg_32      caller;
     reg_32      call_ins;
     reg_32      callee;

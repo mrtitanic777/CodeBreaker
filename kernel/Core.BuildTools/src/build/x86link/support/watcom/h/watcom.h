@@ -465,7 +465,9 @@ typedef unsigned long       uint_32;
 #else
 typedef unsigned int        uint_32;
 #endif
-#if defined( _MSC_VER )
+#if !defined( _WIN32 )
+typedef uint64_t            uint_64;
+#elif defined( _MSC_VER )
 typedef unsigned __int64    uint_64;
 #else
 typedef unsigned long long  uint_64;
@@ -478,13 +480,18 @@ typedef signed long         int_32;
 #else
 typedef signed int          int_32;
 #endif
-#if defined( _MSC_VER )
+#if !defined( _WIN32 )
+typedef int64_t             int_64;
+#elif defined( _MSC_VER )
 typedef __int64             int_64;
 #else
 typedef long long           int_64;
 #endif
 
-#if defined( _WIN64 )
+#if !defined( _WIN32 )
+typedef int64_t             pointer_int;
+typedef uint64_t            pointer_uint;
+#elif defined( _WIN64 )
 typedef __int64             pointer_int;
 typedef unsigned __int64    pointer_uint;
 #else
