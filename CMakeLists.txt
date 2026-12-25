@@ -9,6 +9,10 @@ endif()
 
 project(CodeBreakerSystem VERSION 0.1.0 LANGUAGES C CXX)
 
+if(MINGW)   # (else windres runs the preprocessor through cmd.exe, whose command line ends at 8191 characters)
+  string(APPEND CMAKE_RC_FLAGS " --use-temp-file")
+endif()
+
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_BINARY_DIR OR NOT CMAKE_BINARY_DIR MATCHES "/build(/|$)")
   message(FATAL_ERROR "Build output goes to build/<name> (rule 13): cmake -S . -B build/<name>")
 endif()
