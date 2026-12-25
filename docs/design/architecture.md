@@ -145,7 +145,7 @@ L2 is the typed tree every writer reads. No pass parses C text back. Names are p
 
 ![One program, one service](../images/architecture/05-program-and-service.svg)
 
-**Commands.** `shells/CodeBreaker.App/include/app/commands_catalog.inc` lists every command by name. `codebreaker --help` shows the
+**Commands.** Each part brings its own commands and what `help` says of them, in its `src/part.cpp` ([part.hpp](../../kernel/Core.Base/include/base/part.hpp)); the program's own are in `shells/CodeBreaker.App/include/app/commands_catalog.inc`. `codebreaker --help` shows the
 nine verbs (`convert`, `inspect`, `extract`, `build`, `check`, `compare`, `corpus`, `lookup`, `xbox`) and the commands that stay
 as they are; older command names still run but are hidden. The window, the command line and the MCP server use the same table.
 

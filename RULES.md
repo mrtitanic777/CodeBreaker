@@ -69,6 +69,10 @@ group allows the component's layer; no folder anywhere in the repository has a c
 **Why:** the same shape everywhere means you never hunt; anyone (or any tool) knows where a component's API, code
 and tests are.
 
+**A part introduces itself.** A driver or subsystem with commands, or with a kind of file it converts, has a file `src/part.cpp`
+([part.hpp](kernel/Core.Base/include/base/part.hpp)): its commands, what `help` says of each, and the files it understands. The build finds these files,
+so the program holds no list of its parts: a new language or console is a new folder. Introducing does no work, because it runs at every start.
+
 The platform layer may hold a program too, if it depends on nothing: `Discovery.exe` has to run where no DLL of CodeBreaker does.
 
 **Checked by RuleCheck (rule 2):** all five exist; `README.md` is under 60 lines and has `## Purpose`,

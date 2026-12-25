@@ -575,8 +575,11 @@
       "usedBy": [
         "Core.Knowledge.lib",
         "Core.Store.lib",
+        "Formats.Archives.dll",
+        "Formats.Media.dll",
         "Formats.Platforms.lib",
         "Formats.Windows.dll",
+        "Formats.Xbox.dll",
         "Analysis.lib",
         "Build.lib",
         "Compare.lib",
@@ -588,6 +591,7 @@
         "Language.lib",
         "Language.CSharp.lib",
         "Language.Go.lib",
+        "Language.Python.lib",
         "Language.Rust.lib",
         "Port.lib",
         "Recompile.lib",
@@ -605,9 +609,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 48,
-      "lines": 6399,
-      "publicHeaderLines": 1359,
+      "files": 51,
+      "lines": 6616,
+      "publicHeaderLines": 1555,
       "largestFile": "tests/cache_test.cpp",
       "largestFileLines": 669
     },
@@ -746,6 +750,7 @@
         "Core.Store.lib",
         "Formats.Consoles.dll",
         "Formats.Platforms.lib",
+        "Formats.Xbox.dll",
         "Analysis.lib",
         "Decompiler.lib",
         "Emulator.lib",
@@ -861,9 +866,10 @@
       "kind": "dll",
       "description": "The archives driver: Formats.Archives.dll opens cabinets (every compression, folders continued across a set) and zip files (stored, deflated, zip64, self-extracting) through Core as volumes, and lists and reads their files; its readers (CAB, ZIP, deflate, LZX, ISO 9660, disc images, CD-i) are also the migrated C++ readers the rest of CodeBreaker calls.",
       "dependencies": [
+        "Core.Base.lib",
         "Core.dll",
-        "Platform.dll",
         "Formats.lib",
+        "Platform.dll",
         "Runtime.lib"
       ],
       "usedBy": [
@@ -886,8 +892,8 @@
         }
       ],
       "linked": true,
-      "files": 29,
-      "lines": 5169,
+      "files": 30,
+      "lines": 5192,
       "publicHeaderLines": 757,
       "largestFile": "src/cab.cpp",
       "largestFileLines": 679
@@ -933,12 +939,13 @@
       "kind": "dll",
       "description": "The media driver: Formats.Media.dll opens install media through Core as volumes -- CD/DVD images (ISO 9660, cooked or raw, and a bootable disc's floppy), floppy and hard disk images (FAT12/16/32, partitioned or not), module bundles and the Xbox containers -- and lists and reads their files; its readers (media volumes and writing into FAT, fonts, GFX, PNG, screen capture) are also the migrated C++ readers the rest of CodeBreaker calls.",
       "dependencies": [
+        "Core.Base.lib",
         "Core.dll",
-        "Platform.dll",
         "Formats.Archives.dll",
         "Formats.Windows.dll",
         "Formats.Xbox.dll",
         "Formats.lib",
+        "Platform.dll",
         "Runtime.lib"
       ],
       "usedBy": [
@@ -958,8 +965,8 @@
         }
       ],
       "linked": true,
-      "files": 24,
-      "lines": 5187,
+      "files": 25,
+      "lines": 5220,
       "publicHeaderLines": 724,
       "largestFile": "src/media.cpp",
       "largestFileLines": 965
@@ -1051,8 +1058,8 @@
         }
       ],
       "linked": true,
-      "files": 63,
-      "lines": 16078,
+      "files": 64,
+      "lines": 16101,
       "publicHeaderLines": 2347,
       "largestFile": "src/upx.cpp",
       "largestFileLines": 904
@@ -1064,11 +1071,13 @@
       "kind": "dll",
       "description": "The Xbox family driver: Formats.Xbox.dll opens Xbox 360 XEX files through Core, decoded into the image the console loads (its sections, entry point, exports, imports by library and ordinal, resources); its readers (XEX and its imports, the 360 module image, STFS/GDF/FATX volumes and the rest of xbox/, XWB banks, the PowerPC images) are also the migrated C++ readers the rest of CodeBreaker calls.",
       "dependencies": [
+        "Core.Base.lib",
+        "Core.Knowledge.lib",
         "Core.dll",
-        "Platform.dll",
         "Formats.Archives.dll",
         "Formats.Windows.dll",
         "Formats.lib",
+        "Platform.dll",
         "Runtime.lib"
       ],
       "usedBy": [
@@ -1093,8 +1102,8 @@
         }
       ],
       "linked": true,
-      "files": 241,
-      "lines": 36530,
+      "files": 242,
+      "lines": 36596,
       "publicHeaderLines": 7132,
       "largestFile": "src/formats/xex/src/compress/lzx_encode.cpp",
       "largestFileLines": 1701
@@ -1126,8 +1135,8 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 43,
-      "lines": 13428,
+      "files": 44,
+      "lines": 13480,
       "publicHeaderLines": 2278,
       "largestFile": "src/conventions.cpp",
       "largestFileLines": 992
@@ -1149,6 +1158,7 @@
         "Formats.lib",
         "Language.L2.lib",
         "Runtime.lib",
+        "Symbols.lib",
         "Toolchain.lib",
         "Verify.Exact.lib"
       ],
@@ -1159,8 +1169,8 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 89,
-      "lines": 28306,
+      "files": 90,
+      "lines": 28408,
       "publicHeaderLines": 2299,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
@@ -1435,8 +1445,8 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 197,
-      "lines": 30794,
+      "files": 198,
+      "lines": 30848,
       "publicHeaderLines": 3394,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
@@ -1462,8 +1472,8 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 61,
-      "lines": 18793,
+      "files": 62,
+      "lines": 18822,
       "publicHeaderLines": 3275,
       "largestFile": "src/msc6.cpp",
       "largestFileLines": 1852
@@ -1493,8 +1503,8 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 771,
-      "lines": 101023,
+      "files": 772,
+      "lines": 101131,
       "publicHeaderLines": 17194,
       "largestFile": "src/decompiler/lower_l2.cpp",
       "largestFileLines": 1568
@@ -1549,8 +1559,8 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 38,
-      "lines": 11430,
+      "files": 39,
+      "lines": 11453,
       "publicHeaderLines": 1211,
       "largestFile": "src/frontends/csharp/lower.cpp",
       "largestFileLines": 2237
@@ -1644,6 +1654,7 @@
       "kind": "lib",
       "description": "Python: the Python front end (inference and lowering to L2) and its rules.",
       "dependencies": [
+        "Core.Base.lib",
         "Language.L2.lib",
         "Language.lib",
         "Runtime.lib"
@@ -1654,8 +1665,8 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 66,
-      "lines": 18971,
+      "files": 67,
+      "lines": 18994,
       "publicHeaderLines": 2152,
       "largestFile": "src/translate/frontends/python/pyfront/src/parser.cpp",
       "largestFileLines": 1979
@@ -1727,8 +1738,8 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 62,
-      "lines": 18092,
+      "files": 63,
+      "lines": 18190,
       "publicHeaderLines": 4697,
       "largestFile": "src/pcode_emit.cpp",
       "largestFileLines": 1783
@@ -1775,8 +1786,8 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 274,
-      "lines": 58005,
+      "files": 275,
+      "lines": 58057,
       "publicHeaderLines": 8116,
       "largestFile": "src/vxd/idiom.cpp",
       "largestFileLines": 1274
@@ -1798,6 +1809,7 @@
       ],
       "usedBy": [
         "Analysis.lib",
+        "Build.lib",
         "Compare.lib",
         "Decompiler.lib",
         "Emulator.lib",
@@ -1811,8 +1823,8 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 70,
-      "lines": 16374,
+      "files": 71,
+      "lines": 16422,
       "publicHeaderLines": 2766,
       "largestFile": "src/flat_thunk.cpp",
       "largestFileLines": 1453
@@ -1843,8 +1855,8 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 21,
-      "lines": 5248,
+      "files": 22,
+      "lines": 5271,
       "publicHeaderLines": 635,
       "largestFile": "tests/names_test.cpp",
       "largestFileLines": 932
@@ -1880,9 +1892,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 47,
-      "lines": 9260,
-      "publicHeaderLines": 1798,
+      "files": 48,
+      "lines": 9278,
+      "publicHeaderLines": 1792,
       "largestFile": "src/msc6_text.cpp",
       "largestFileLines": 1058
     },
@@ -1974,8 +1986,8 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 327,
-      "lines": 52902,
+      "files": 328,
+      "lines": 52925,
       "publicHeaderLines": 6458,
       "largestFile": "src/draft/forms.cpp",
       "largestFileLines": 2295
@@ -2005,8 +2017,8 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 41,
-      "lines": 8637,
+      "files": 42,
+      "lines": 8660,
       "publicHeaderLines": 495,
       "largestFile": "tests/java_ports_test.cpp",
       "largestFileLines": 1578
@@ -2050,8 +2062,8 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 26,
-      "lines": 6604,
+      "files": 27,
+      "lines": 6706,
       "publicHeaderLines": 850,
       "largestFile": "src/port.cpp",
       "largestFileLines": 1033
@@ -2225,9 +2237,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 210,
-      "lines": 46030,
-      "publicHeaderLines": 5481,
+      "files": 213,
+      "lines": 45511,
+      "publicHeaderLines": 5344,
       "largestFile": "src/app/Windows/window_render_win.cpp",
       "largestFileLines": 2501
     },
@@ -2332,7 +2344,7 @@
   ],
   "totals": {
     "components": 63,
-    "lines": 1615656,
+    "lines": 1616277,
     "exports": 106
   }
 }

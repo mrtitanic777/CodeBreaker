@@ -15,6 +15,7 @@
     "Formats.lib",
     "Language.L2.lib",
     "Runtime.lib",
+    "Symbols.lib",
     "Toolchain.lib",
     "Verify.Exact.lib"
   ],

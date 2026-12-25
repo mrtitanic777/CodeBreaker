@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <format>
 
+#include "app/parts.hpp"
 #include "app/verbs.hpp"
 #include "core/env.hpp"
 #include "core/error.hpp"
@@ -17,7 +18,7 @@ namespace cb::app {
 
 namespace {
 
-constexpr CommandDoc kCatalog[] = {
+constexpr CommandDoc kOwn[] = {
 #include "app/commands_catalog.inc"
 };
 
@@ -49,11 +50,16 @@ bool is_help_word(std::string_view s) {
 } // namespace
 
 std::span<const CommandDoc> command_docs() {
-    return kCatalog;
+    static const std::vector<CommandDoc> all = [] {
+        std::vector<CommandDoc> docs(std::begin(kOwn), std::end(kOwn));
+        for (const parts::Part* part : parts()) docs.insert(docs.end(), part->docs.begin(), part->docs.end());
+        return docs;
+    }();
+    return all;
 }
 
 const CommandDoc* find_command_doc(std::string_view name) {
-    for (const CommandDoc& d : kCatalog)
+    for (const CommandDoc& d : command_docs())
         if (d.name == name)
             return &d;
     return nullptr;
