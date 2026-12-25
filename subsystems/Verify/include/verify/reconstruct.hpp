@@ -108,6 +108,8 @@ public:
     const char* what() const noexcept override { return "the run was stopped"; }
 };
 
+struct Outcome;
+
 struct Services {
     const Kinds& kinds;
     store::FunctionStore& store;
@@ -140,6 +142,8 @@ struct Services {
     // How far a run is (unset: told nowhere): each step as it begins (done 0), and while judging each function as it is judged (`total` the
     // functions judged now). Called from the judging threads too, never two at once; it must not throw.
     std::function<void(Step step, std::size_t done, std::size_t total)> progress = {};
+    // Runs the whole of it somewhere else: in Judge.exe, the program that may record a match (engine/judge_program.hpp). Unset: here.
+    std::function<Outcome(const std::filesystem::path& module, const Services& services)> judge_program = {};
     // Asked before each function is judged (unset: never): true stops the run, which then leaves by `Stopped` and records nothing.
     std::function<bool()> stop = {};
 };

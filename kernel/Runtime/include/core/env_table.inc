@@ -49,6 +49,7 @@
 {"CB_STAGE_TAG", T, R, "Exact toolchains: a tag added to the names of staged build files"},
 {"CB_NATIVE_DOSEXEC", F, R, "Run DOS programs on CodeBreaker's own DOS executive (on by default; 0 switches it off and the tools that need it say so; for tests of the fallback)"},
 {"CB_MIN_FREE_GB", N, R, "Smallest free disk space, in GB, a build waits for before it starts (overrides the setting)"},
+{"CB_DECOMPILER_PROCESS", F, S, "Start decompiler.exe for every function instead of asking the kernel for a few at a time (the C is the same)"},
 {"CB_THREADS", N, R, "Decompiler engine: how many functions it works on at once (default 1)", "engine"},
 {"CB_MEMORY_MB", N, R, "Decompiler engine: memory it may use, in MB (default 1536); a function that needs more is left undecompiled", "engine"},
 {"CB_MAX_STEPS", N, R, "Decompiler engine: most analysis steps for one function (default 400000000)", "engine"},

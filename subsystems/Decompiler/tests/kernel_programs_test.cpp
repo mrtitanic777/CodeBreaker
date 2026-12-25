@@ -1,0 +1,69 @@
+// kernel_programs: the kernel writes a few functions as decompiler.exe does, whichever is asked first, and says when it is not for it.
+#include "decompile/kernel_programs.hpp"
+
+#include <vector>
+
+#include "core/fs.hpp"
+#include "core/process.hpp"
+#include "core/testing.hpp"
+
+namespace {
+
+namespace stdfs = std::filesystem;
+namespace kp = cb::decompile::kernel_programs;
+
+stdfs::path decompiler_program() {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    return program;
+}
+
+std::string without_returns(std::string text) {
+    std::erase(text, '\r');
+    return text;
+}
+
+}  // namespace
+
+CB_TEST("decompile.kernel_programs.a_few_functions_are_written_as_the_program_writes_them", [] {
+    const stdfs::path program = decompiler_program();
+    const stdfs::path languages = stdfs::path(CB_SOURCE_DIR).parent_path() / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(languages)) throw cb::testing::Skipped("needs the checkout's language files");
+    const cb::fs::ScopedTempDir dir("kernel_programs");
+    // counter += [esp+4], twice over, the second a byte of it: both touch one global. mov eax,[esp+4] / add [403000h],eax / ret; mov al,[403000h] / ret
+    const cb::Bytes code = {0x8B, 0x44, 0x24, 0x04, 0x01, 0x05, 0x00, 0x30, 0x40, 0x00, 0xC3, 0xA0, 0x00, 0x30, 0x40, 0x00, 0xC3};
+    cb::fs::write_file(dir.path() / "code.bin", code);
+    const std::string description = "arch\tx86:LE:32:default:windows\nbytes\t401000\t" + cb::fs::to_text(dir.path() / "code.bin") +
+                                    "\t0\t11\nF\t401000\tadd\t0\nF\t40100b\tlow\t0\n";
+    cb::fs::write_text(dir.path() / "description.txt", description);
+    const std::optional<stdfs::path> core = kp::kernel_for(program, description);
+    CB_CHECK(core.has_value());
+    const auto by_program = [&](std::vector<std::string> at) {
+        cb::process::ProcessSpec spec;
+        spec.argv = {cb::fs::to_text(program), cb::fs::to_text(dir.path() / "description.txt"), "--at"};
+        spec.argv.insert(spec.argv.end(), at.begin(), at.end());
+        spec.env["CB_LANGUAGES"] = cb::fs::to_text(languages);
+        return without_returns(std::string(cb::as_text(cb::process::run(spec).out)));
+    };
+    std::size_t told = 0;
+    const auto by_kernel = [&](std::vector<kp::Va> at) {
+        return kp::decompile(*core, languages, {.key = "test", .description = description}, at, [&](std::size_t) { ++told; }).value_or("the kernel did not say");
+    };
+    CB_CHECK_EQ(by_kernel({0x40100b}), by_program({"40100b"}));
+    CB_CHECK_EQ(by_kernel({0x401000}), by_program({"401000"}));
+    CB_CHECK_EQ(by_kernel({0x40100b, 0x401000}), by_program({"401000", "40100b"}));
+    CB_CHECK_EQ(told, std::size_t{4});
+});
+
+CB_TEST("decompile.kernel_programs.what_the_kernel_is_not_asked", [] {
+    const stdfs::path program = decompiler_program();
+    const std::string x86 = "arch\tx86:LE:32:default:windows\n";
+    CB_CHECK(kp::kernel_for(program, x86).has_value());
+    CB_CHECK(!kp::kernel_for(program, "arch\tPowerPC:BE:64:Xenon:homed\n"));
+    CB_CHECK(!kp::kernel_for(program.parent_path() / "another.exe", x86));
+    CB_CHECK(!kp::kernel_for(program.parent_path() / "nowhere" / program.filename(), x86));
+    for (const char* setting : {"CB_DECOMPILER_PROCESS", "CB_MEMORY_MB"}) {
+        const cb::fs::ScopedEnv set(setting, "1");
+        CB_CHECK(!kp::kernel_for(program, x86));
+    }
+});

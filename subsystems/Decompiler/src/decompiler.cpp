@@ -30,6 +30,7 @@
 #include "decompile/frame16.hpp"
 #include "decompile/calls16.hpp"
 #include "decompile/globals16.hpp"
+#include "decompile/kernel_programs.hpp"
 #include "decompile/locals16.hpp"
 #include "decompile/shape16.hpp"
 #include "decompile/structs16.hpp"
@@ -509,6 +510,8 @@ std::size_t noted_finished(const std::filesystem::path& folder) {
     return lines;
 }
 
+std::string keyed_text(const std::string& description_text);
+
 }  // namespace
 
 // Run the native program on the description; chunks of functions as processes of their own. -> (stdout, stderr, whether every
@@ -540,6 +543,20 @@ Decompiler::NativeOutput Decompiler::run_native(const std::filesystem::path& des
     }
     if (wanted.empty()) return {};   // (no code: a font or resource-only module)
     if (progress_) progress_(0, wanted.size());
+    // A few functions: the kernel, where the program's analysis is kept ready. Not one tried again with room for a large function: it may take
+    // more memory than anything else here, and over the limit only a process of its own can say so.
+    if (threads.empty() && wanted.size() <= kChunk && !max_instructions) {
+        const std::string text = fs::read_text(description);
+        if (const auto core = kernel_programs::kernel_for(context_.settings.program, text)) {
+            const std::string key = base::cache::key({keyed_text(text)});
+            const kernel_programs::Request request{.key = key, .description = text, .structures = env["CB_STRUCTS"] == "1", .l2 = l2 || env::flag("CB_L2"),
+                                                   .frame16 = env::flag("CB_FRAME16")};
+            const auto told = [&](std::size_t done) {
+                if (progress_) progress_(done, wanted.size());
+            };
+            if (const auto out = kernel_programs::decompile(*core, context_.settings.languages, request, wanted, told)) return {program_text(as_bytes(*out)), {}, true};
+        }
+    }
     // each process notes the functions it finishes in a file of this run's own folder: the count reaches the window while it works
     const std::filesystem::path notes = description.parent_path() / std::format("progress-{:x}-{}", static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count()) ^ reinterpret_cast<std::uintptr_t>(this), progress_runs_.fetch_add(1));
     std::error_code notes_ec;

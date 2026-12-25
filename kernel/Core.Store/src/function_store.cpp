@@ -1,5 +1,7 @@
 #include "store/function_store.hpp"
 
+#include "store/judge_seat.hpp"
+
 #include <algorithm>
 #include <chrono>
 #include <format>
@@ -348,6 +350,10 @@ void FunctionStore::add_functions(std::string_view module, std::span<const std::
 
 void FunctionStore::record_many(std::string_view module, std::string_view engine, std::optional<std::string_view> rev,
                                 std::string_view profile, std::span<const Record> records) {
+    if (!in_judge_seat())   // (before anything is written)
+        for (const Record& r : records)
+            if (r.verdict && is_good(parse_verdict(*r.verdict)))
+                throw UsageError("only Judge.exe records that a function is right (store/judge_seat.hpp)");
     const auto m = writable(*impl_, module);
     const double t = now_seconds();
     {

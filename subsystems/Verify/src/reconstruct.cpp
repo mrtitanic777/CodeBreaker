@@ -415,6 +415,8 @@ std::string with_stub_callee(std::vector<std::string> limits) {
 }  // namespace
 
 Outcome Reconstructor::run(const std::filesystem::path& module_path) const {
+    if (services_.judge_program)
+        return services_.judge_program(module_path, services_);
     const auto started = Clock::now();
     const lanes::Kind& kind = kind_of(module_path);
     const std::string& kind_id = kind.name();

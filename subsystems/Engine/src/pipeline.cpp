@@ -11,8 +11,10 @@
 #include "decompile/decompiler.hpp"
 #include "formats/dos.hpp"
 #include "jobs/workers.hpp"
+#include "engine/judge_program.hpp"
 #include "engine/pipeline_world.hpp"
 #include "source/placement.hpp"
+#include "store/judge_seat.hpp"
 #include "verify/measure.hpp"
 #include "verify/sweep.hpp"
 
@@ -21,7 +23,8 @@ namespace cb::engine::pipeline {
 namespace stdfs = std::filesystem;
 
 World::World(const Environment& environment) : config_(environment.config), kit_(environment.config, environment.corpus) {
-    if (environment.workers || engine::hosting_workers()) kit_.set_worker_launcher(jobs::WorkerLauncher::for_this_program());
+    workers_ = environment.workers || engine::hosting_workers();
+    if (workers_) kit_.set_worker_launcher(jobs::WorkerLauncher::for_this_program());
 }
 
 World::~World() = default;
@@ -42,6 +45,10 @@ const verify::reconstruct::Kinds& World::kinds() {
 const verify::reconstruct::Reconstructor& World::reconstructor() {
     if (!reconstructor_) {
         verify::reconstruct::Services services = kit_.reconstruct_services(kinds(), store());
+        if (!store::in_judge_seat())
+            services.judge_program = [this](const stdfs::path& module, const verify::reconstruct::Services& asked) {
+                return judge_in_program(config_, module, asked, workers_);
+            };
         if (verbose) services.log = [](std::string_view line) { cb::out("{}\n", line); };
         reconstructor_ = std::make_unique<verify::reconstruct::Reconstructor>(std::move(services));
     }

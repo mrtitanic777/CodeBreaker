@@ -8,6 +8,7 @@
     "Analysis.lib",
     "Core.Base.lib",
     "Core.Decompiler.lib",
+    "Core.dll",
     "Core.Knowledge.lib",
     "Decompiler.PowerPC.lib",
     "Decompiler.Retro.lib",

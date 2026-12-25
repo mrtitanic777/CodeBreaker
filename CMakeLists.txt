@@ -45,5 +45,6 @@ add_subdirectory(sdk/CodeBreaker)
 if(CB_MIGRATED AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Components.cmake")
   include(cmake/Components.cmake)
   add_subdirectory(cmake)
+  add_subdirectory(shells/Judge)
   add_subdirectory(shells/CodeBreaker)   # the program: over all of the above
 endif()

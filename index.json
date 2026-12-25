@@ -86,8 +86,8 @@
         }
       ],
       "files": 11,
-      "lines": 989,
-      "publicHeaderLines": 142,
+      "lines": 991,
+      "publicHeaderLines": 143,
       "largestFile": "src/Posix/PosixFile.cpp",
       "largestFileLines": 184,
       "longestFunction": "CbPlatform_RunProgram",
@@ -146,13 +146,14 @@
         "CodeBreaker.Files.lib",
         "CodeBreaker.Sdk.lib",
         "CodeBreaker.exe",
-        "CodeBreaker.App.lib"
+        "CodeBreaker.App.lib",
+        "Judge.exe"
       ],
       "exports": [],
       "linked": true,
       "files": 125,
-      "lines": 24115,
-      "publicHeaderLines": 8296,
+      "lines": 24117,
+      "publicHeaderLines": 8298,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
     },
@@ -172,6 +173,7 @@
         "Formats.Media.dll",
         "Formats.Windows.dll",
         "Formats.Xbox.dll",
+        "Decompiler.lib",
         "CodeBreaker.lib",
         "CodeBreaker.Files.lib",
         "Scripts.exe"
@@ -322,9 +324,9 @@
           "ordinal": 106
         }
       ],
-      "files": 31,
-      "lines": 2786,
-      "publicHeaderLines": 372,
+      "files": 33,
+      "lines": 2885,
+      "publicHeaderLines": 373,
       "largestFile": "tests/DriverTest.cpp",
       "largestFileLines": 356,
       "longestFunction": "TestOpenImage",
@@ -418,7 +420,8 @@
         "Engine.lib",
         "Source.lib",
         "Verify.lib",
-        "CodeBreaker.App.lib"
+        "CodeBreaker.App.lib",
+        "Judge.exe"
       ],
       "exports": [],
       "linked": true,
@@ -481,15 +484,16 @@
         "Verify.lib",
         "Verify.Coverage.lib",
         "CodeBreaker.Sdk.lib",
-        "CodeBreaker.App.lib"
+        "CodeBreaker.App.lib",
+        "Judge.exe"
       ],
       "exports": [],
       "linked": true,
-      "files": 17,
-      "lines": 2754,
-      "publicHeaderLines": 725,
+      "files": 19,
+      "lines": 2785,
+      "publicHeaderLines": 737,
       "largestFile": "src/function_store.cpp",
-      "largestFileLines": 732
+      "largestFileLines": 738
     },
     {
       "binary": "Formats.lib",
@@ -876,6 +880,7 @@
         "Analysis.lib",
         "Core.Base.lib",
         "Core.Decompiler.lib",
+        "Core.dll",
         "Core.Knowledge.lib",
         "Decompiler.PowerPC.lib",
         "Decompiler.Retro.lib",
@@ -901,13 +906,14 @@
         "Verify.lib",
         "CodeBreaker.Sdk.lib",
         "CodeBreaker.App.lib",
+        "Judge.exe",
         "Scripts.exe"
       ],
       "exports": [],
       "linked": true,
-      "files": 106,
-      "lines": 39140,
-      "publicHeaderLines": 3645,
+      "files": 109,
+      "lines": 39439,
+      "publicHeaderLines": 3685,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 3636
     },
@@ -1101,13 +1107,14 @@
       ],
       "usedBy": [
         "CodeBreaker.Sdk.lib",
-        "CodeBreaker.App.lib"
+        "CodeBreaker.App.lib",
+        "Judge.exe"
       ],
       "exports": [],
       "linked": true,
-      "files": 194,
-      "lines": 30326,
-      "publicHeaderLines": 3322,
+      "files": 196,
+      "lines": 30548,
+      "publicHeaderLines": 3350,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
     },
@@ -1599,8 +1606,8 @@
       "exports": [],
       "linked": true,
       "files": 133,
-      "lines": 36689,
-      "publicHeaderLines": 5224,
+      "lines": 36695,
+      "publicHeaderLines": 5228,
       "largestFile": "tests/translate/java_ports_test.cpp",
       "largestFileLines": 1578
     },
@@ -1864,7 +1871,7 @@
       "exports": [],
       "linked": true,
       "files": 210,
-      "lines": 46009,
+      "lines": 46011,
       "publicHeaderLines": 5481,
       "largestFile": "src/app/Windows/window_render_win.cpp",
       "largestFileLines": 2501
@@ -1887,6 +1894,29 @@
       "largestFileLines": 81,
       "longestFunction": "main",
       "longestFunctionLines": 37
+    },
+    {
+      "binary": "Judge.exe",
+      "folder": "shells/Judge",
+      "layer": "shell",
+      "kind": "exe",
+      "description": "The judge: runs an original program's functions and their rebuilds itself, and is the only program that can record that a function is right.",
+      "dependencies": [
+        "Core.Jobs.lib",
+        "Core.Store.lib",
+        "Decompiler.lib",
+        "Engine.lib",
+        "Runtime.lib"
+      ],
+      "usedBy": [],
+      "exports": [],
+      "files": 4,
+      "lines": 92,
+      "publicHeaderLines": 4,
+      "largestFile": "tests/JudgeTest.cpp",
+      "largestFileLines": 63,
+      "longestFunction": "main",
+      "longestFunctionLines": 24
     },
     {
       "binary": "RuleCheck.exe",
@@ -1927,8 +1957,8 @@
     }
   ],
   "totals": {
-    "components": 54,
-    "lines": 1607253,
+    "components": 55,
+    "lines": 1608008,
     "exports": 62
   }
 }

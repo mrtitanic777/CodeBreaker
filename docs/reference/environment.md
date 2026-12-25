@@ -195,6 +195,7 @@ The output is the same.
 | `CB_ASYNC_SHADERS` | flag | Translate shaders on a background thread (on by default; 0 turns it off) *(game runtime)* |
 | `CB_BUILD_JOBS` | number | How many compile jobs a build runs at once: a recompiled title's build (set by CodeBreaker), and tools/Scripts/src/build_linux.sh (default 8) |
 | `CB_BUILD_THREADS` | flag | Module build: build the modules on threads, not one process at a time |
+| `CB_DECOMPILER_PROCESS` | flag | Start decompiler.exe for every function instead of asking the kernel for a few at a time (the C is the same) |
 | `CB_DXC` | flag | Compile shaders with DXC (on by default; 0 uses the older compiler) *(game runtime)* |
 | `CB_GATE_JOBS` | number | How many gate cases run at once (default 8) *(helper program)* |
 | `CB_HOST_1X` | flag | Render at one sample per pixel instead of the title's multisampling *(game runtime)* |

@@ -1,6 +1,8 @@
 // OpenedProgram: handing a program's functions to analyses, and keeping what they make.
 #include "OpenedProgram.hpp"
 
+#include "CrashGuard.hpp"
+
 #include "decompile/engine/governor.hh"
 
 #include <algorithm>
@@ -43,13 +45,26 @@ std::unique_ptr<decompiler_session::Analyst> OpenedProgram::TakeAnalyst() {
     return analyst;
 }
 
-// An analysis that threw is not used again: what it holds of the function it was at is unknown.
+// An analysis that threw is not used again: what it holds of the function it was at is unknown. One that crashed is not even
+// destroyed: its memory may not be whole.
 std::string OpenedProgram::Run(std::size_t index) {
     auto analyst = TakeAnalyst();
     std::ostringstream out;
     try {
         const AnalysisTurn turn;
-        analyst->decompile(index, out);
+        struct Work {
+            decompiler_session::Analyst& analyst;
+            std::size_t index;
+            std::ostringstream& out;
+        } work{*analyst, index, out};
+        const auto run = [](void* context) {
+            const Work& asked = *static_cast<Work*>(context);
+            asked.analyst.decompile(asked.index, asked.out);
+        };
+        if (const std::uint32_t crash = RunGuarded(run, &work); crash != 0) {
+            static_cast<void>(analyst.release());
+            throw AnalysisCrash{crash};
+        }
     } catch (...) {
         std::lock_guard guard(lock_);
         --analysts_;

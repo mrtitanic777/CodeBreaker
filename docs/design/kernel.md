@@ -27,8 +27,9 @@ separate program that decides what counts as proven.
 |---|---|
 | Exports by manager (`Ob`, `Io`, `Ke`, `Dc`), checked by RuleCheck | done |
 | The decompiler in Core.dll (`Dc`) | done; its text is `decompiler.exe`'s, byte for byte, on the modules measured below |
-| CodeBreaker's commands using `Dc` | not yet: they still start `decompiler.exe` |
-| Judge.exe | not yet |
+| CodeBreaker's commands using `Dc` | done for up to 64 functions of an x86 program at a time; a larger module, another processor, or a second try at an oversized function still starts `decompiler.exe` |
+| Judge.exe | done: it judges in its own process, and the store takes a match from no other; on `lz32.dll` every verdict, reason and source is as before |
+| A small Judge.exe (only the emulator, the comparison and the formats) | not yet: it links the whole engine, 29 MB |
 | CodeBreaker.dll, worker processes | not yet |
 | The other managers below | not yet: their code is still in the linked components |
 
@@ -68,7 +69,9 @@ An ordinal is never given to another function, even after its function is gone.
 - **State belongs to an object or a thread.** Two programs can be open at once, so no setting of one may live in a global.
 - **The answer is kept.** A second request for the same thing copies it.
 
-A crash inside the kernel still ends its process. Big jobs will therefore run in a few worker processes, each with its own copy of the
+A crash while one function is decompiled (a bad address, the stack used up) ends that function only: `DcDecompileFunction` answers
+`CB_STATUS_UNHANDLED_EXCEPTION`, the analysis is thrown away, and CodeBreaker asks `decompiler.exe` instead ([CrashGuard.hpp](../../kernel/Core/src/CrashGuard.hpp);
+Visual C++ builds and Clang's). A crash anywhere else in the kernel still ends its process. Big jobs will therefore run in a few worker processes, each with its own copy of the
 kernel, so a crash loses one function.
 
 ## How the decompiler works in the kernel
@@ -90,6 +93,29 @@ Measured on 2026-12-24, 8 threads, Release, with other work running on the compu
 
 So the gain is in asking for one function at a time (the window, an editor, a rebuild after one change). A whole module takes as long
 as before, because the work is the same. To measure again: `tools\Scripts\src\speed\kernel_decompile.cmd`.
+
+## How the commands reach it
+
+`Decompiler::run_native` asks the kernel first ([kernel_programs.hpp](../../subsystems/Decompiler/include/decompile/kernel_programs.hpp)). The last four
+programs asked about stay open. The kernel says nothing, and the program is started, when a function crashed it or was stopped by a
+limit that depends on what else is running. `CB_DECOMPILER_PROCESS=1` always starts the program, to compare the two.
+
+An analysis learns the types of shared variables as it goes, so in principle a function's C could depend on what was asked before it.
+On x86 it did not: about 270 functions of six modules (16, 32 and 64-bit), each decompiled alone and as part of its module, were the
+same. Other processors wait for the same check.
+
+## How judging works
+
+A command or the SDK asks for a module to be judged. `Reconstructor::run` hands it to `Judge.exe`
+([judge_program.hpp](../../subsystems/Engine/include/engine/judge_program.hpp)), which decompiles, builds, runs the original and the
+rebuild, and records the verdicts. The asking program is told each step, can stop it, and reads the results from the store.
+
+The store keeps the rule, not the callers: `FunctionStore::record_many` refuses "equivalent" and "consistent" from a process that is
+not in the judge's seat ([judge_seat.hpp](../../kernel/Core.Store/include/store/judge_seat.hpp)). `Judge.exe` takes the seat, and so
+does `cb_tests`, whose judges are part of what it tests. This stops mistakes, not a person who edits the store's files.
+
+Measured once on `lz32.dll` (39 functions): 10.8 s against 6.0 s the first time, 2.1 s against 1.4 s when nothing changed. Why the
+first run takes that much longer is not known yet; the two were not measured under the same load.
 
 ## Ideas kept for later
 

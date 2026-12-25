@@ -48,6 +48,7 @@ private:
     engine::LaneKit kit_;
     std::unique_ptr<store::FunctionStore> store_;
     std::optional<verify::reconstruct::Kinds> kinds_;
+    bool workers_ = false;   // judging may use worker processes
     std::unique_ptr<verify::reconstruct::Reconstructor> reconstructor_;
 };
 

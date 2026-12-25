@@ -1,0 +1,10 @@
+# Judge.exe goes beside CodeBreaker.exe, which starts it.
+cb_component()
+set_target_properties(Judge.exe PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/Migrated/bin")
+cb_copy_prebuilt_dlls(Judge.exe)
+if(TARGET cb_tests)
+  add_dependencies(cb_tests Judge.exe)
+endif()
+if(TARGET Judge.exe.Tests)
+  target_link_libraries(Judge.exe.Tests PRIVATE cb_engine cb_core)   # (the store it checks the judge's seat with)
+endif()

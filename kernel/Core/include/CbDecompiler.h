@@ -46,7 +46,8 @@ CB_API CbStatus CB_CALL DcEnumerateFunctions(CbHandle program, uint32_t index, C
 
 /* The index-th function as the decompiler writes it: a marker, notes on what it touches, its C, or why it has none.
    `required` gets the size with the terminator; CB_STATUS_BUFFER_TOO_SMALL when `capacity` is less (it is kept: calling
-   again with room does no work twice). */
+   again with room does no work twice). CB_STATUS_UNHANDLED_EXCEPTION when its analysis crashed: only this function is
+   lost. */
 CB_API CbStatus CB_CALL DcDecompileFunction(CbHandle program, uint32_t index, char* text, size_t capacity, size_t* required);
 /* Every function not yet decompiled, on `threads` threads (0: one per processor), at most 64. */
 CB_API CbStatus CB_CALL DcDecompileProgram(CbHandle program, uint32_t threads);

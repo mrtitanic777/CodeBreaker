@@ -24,6 +24,7 @@
 #define CB_STATUS_NOT_INITIALIZED ((CbStatus)0xC0000300)
 #define CB_STATUS_FILE_NOT_FOUND ((CbStatus)0xC000000F)
 #define CB_STATUS_SYMBOL_NOT_FOUND ((CbStatus)0xC0000139)
+#define CB_STATUS_UNHANDLED_EXCEPTION ((CbStatus)0xC0000144) /* what was asked for crashed; the kernel goes on */
 #define CB_STATUS_REVISION_MISMATCH ((CbStatus)0xC0000059)
 #define CB_STATUS_INVALID_IMAGE_FORMAT ((CbStatus)0xC000007B)
 #define CB_STATUS_FILE_TOO_LARGE ((CbStatus)0xC0000904)
