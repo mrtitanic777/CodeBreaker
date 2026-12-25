@@ -70,9 +70,6 @@ struct KindTraits {
     std::optional<std::string> source_rev;
     // What a module's results are filed under when it is not the file's SHA-256 (a Java program is a folder).
     std::function<std::optional<std::string>(const std::filesystem::path&)> sha;
-    // {function name: digest of the function's compiled code} of the build in `work` (a per-function kind): with it a
-    // function whose text changed to no effect on its code keeps its verdict.
-    std::function<std::map<std::string, std::string>(const std::filesystem::path& work)> object_digests;
 };
 
 // The lanes by the name results are filed under, in the order added.
@@ -121,7 +118,7 @@ struct Made {
     std::optional<std::map<std::string, std::pair<std::string, std::string>>> identified;   // the runtime library's functions, when they were asked for
     bool was_built = false;                                       // no: every function had a verdict for its text
     lanes::Built built;                                           // (its judge is not written down: `Kind::reopen` makes it again)
-    std::map<std::string, std::string> built_signatures;          // name -> the digest of its compiled code and what it reaches; empty: not known
+    std::map<std::string, std::string> built_signatures;          // what `built_signatures` says; empty: not known
     double decompile_seconds = 0, build_seconds = 0;
 
     std::string written() const;
@@ -242,9 +239,15 @@ std::function<std::optional<Id>(const std::filesystem::path&)> identity_hook(con
 //
 // With `own` {name: digest of the function's compiled code}, that stands in the signature in place of the function's text
 // and the header: the signature is then of what was BUILT, and does not change when the source changes to no effect on the
-// code (a declaration added to the header, a comment, a rename).
+// code (a declaration added to the header, a comment, a rename: a function counts by its key, not its name).
 std::map<std::string, std::string> signatures(const lanes::Prepared& prepared, std::string_view whole,
                                               const std::map<std::string, std::string>* own = nullptr);
+
+// {name: what a verdict on that function of the build is reached on}: its compiled code and that of all it reaches, and its footprint in the
+// original (lanes::Built). Where a function of any program has the same, the verdict is the same. A kind that says no footprint gets signatures
+// that hold for this one program (`holds_anywhere`); one that says no compiled code gets none.
+std::map<std::string, std::string> built_signatures(const lanes::Prepared& prepared, const lanes::Built& built);
+bool holds_anywhere(std::string_view built_signature);
 
 // The names in `built` that call a function that was dropped (now a stand-in), directly or through others.
 std::set<std::string> reaches(const std::unordered_map<std::string, std::string>& texts, std::span<const std::string> built,

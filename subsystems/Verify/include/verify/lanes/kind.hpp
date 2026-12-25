@@ -66,6 +66,10 @@ struct Built {
     std::function<store::Judgement(const std::string& name)> judge; // thread-safe; valid while the Kind and this Built live
     std::map<std::string, std::string> missing;             // name -> why it is not in the build (sorted: reports)
     std::string handed;                                     // all `reopen` needs besides the files of the build
+    // What a verdict on a function was reached on, so that it is kept, not reached again, where all of it is the same (reconstruct: Made).
+    // Of a function that is in neither, nothing is known and its verdict is reached for its text.
+    std::map<std::string, std::string> objects;             // name -> its compiled code, and what else the judge is told of it; not its name
+    std::map<std::string, std::string> footprints;          // name -> all of the original that running it there can depend on (store::Judgement::within)
 };
 
 class Kind {

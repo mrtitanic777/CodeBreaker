@@ -70,7 +70,7 @@ int kit_judge_share(const jobs::Args& args) {
         if (trace) std::fprintf(stderr, "judge share: %s %s at %.2f s\n", name.c_str(), std::string(store::word(j.verdict)).c_str(), since());
         out.text(name).text(store::word(j.verdict)).text(j.reason).integer(static_cast<std::int64_t>(j.limits.size()));
         for (const std::string& limit : j.limits) out.text(limit);
-        out.text(j.detail);
+        out.text(j.detail).integer(j.within ? 1 : 0);
     }
     jobs::TokenWriter out;
     out.integer(static_cast<std::int64_t>(mine.size()));
@@ -178,6 +178,7 @@ std::optional<std::map<std::string, store::Judgement>> LaneKit::judge_apart(cons
                 j.reason = answer.text();
                 for (std::int64_t k = answer.integer(); k > 0; --k) j.limits.push_back(answer.text());
                 j.detail = answer.text();
+                j.within = answer.integer() != 0;
                 out.emplace(name, std::move(j));
             }
         } catch (const Error& e) {

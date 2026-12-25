@@ -672,6 +672,11 @@ Built PowerPcLane::build(const Prepared& prepared, const stdfs::path& module_pat
         built.items.push_back(name);
         items[name] = item;
     }
+    // (the argument counts are taken from every call in the module: another function's text can change them)
+    std::string counts;
+    for (const auto& [callee, count] : ctx->argc) counts += std::format("{}={} ", callee, count);
+    const std::string told = crypto::to_hex(crypto::sha1(as_bytes(counts)));
+    for (const auto& [name, code] : b.objects) built.objects[name] = std::format("{} {} {}", code, m.novalue.contains(name), told);
     built.handed = handed_over(b.dll, *ctx, items);
     built.judge = [ctx, items = std::move(items)](const std::string& name) { return judge_function(*ctx, items.at(name)); };
     return built;

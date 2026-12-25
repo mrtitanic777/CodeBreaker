@@ -99,7 +99,9 @@ std::string message_here(ByteView kept, const std::filesystem::path& folder);
 // it defines and refers to -- and of nothing else: not the source file's name or date, nor the compiler's notes. Two
 // compilations that give the same machine code give the same digest, whatever was changed in the source to no effect.
 // nullopt when there is no file.
-std::optional<std::string> object_digest(const std::filesystem::path& object);
+// A function's symbol whose plain name is in `labels` counts as its label there: a function given another name is the same code.
+using Labels = std::map<std::string, std::string, std::less<>>;   // {plain name: what stands for it}
+std::optional<std::string> object_digest(const std::filesystem::path& object, const Labels& labels = {});
 
 // ---- the compilers and what they leave behind -----------------------------------------------------------------------
 
@@ -257,6 +259,7 @@ struct Build16Input {
     // code segment at the original's offsets, so that what it reads there is what the original has; the functions come
     // after it. Left out again when the segment would not fit.
     std::map<int, Bytes> code_image;
+    std::map<std::string, std::string> labels;        // {name: its place in the original}: what stands for the name in Built16::objects
 };
 
 struct Build32Input {
@@ -277,11 +280,13 @@ struct Built16 {
     std::optional<std::filesystem::path> dll;
     std::map<std::string, SegmentOffset> where;
     Reasons dropped;
+    std::map<std::string, std::string> objects;   // {name: digest of its compiled code}, a stand-in's marked as such
 };
 struct Built32 {
     std::optional<std::filesystem::path> dll;
     std::map<std::string, std::uint64_t> where;
     Reasons dropped;
+    std::map<std::string, std::string> objects;   // {name: digest of its compiled code}, a stand-in's and one left to the original's marked as such
 };
 using BuiltPowerPc = Built32;
 
@@ -381,9 +386,6 @@ public:
                             std::span<const std::string> externs, const std::filesystem::path& outdir, std::uint64_t base,
                             std::optional<int> jobs = std::nullopt);
 
-    // The digest of each function's object ("stand-in:" in front of a stand-in's, "the original's" for a function left to
-    // the original) in the last build of a folder; nullopt for a folder not built.
-    std::optional<std::map<std::string, std::string>> object_digests(const std::filesystem::path& outdir) const;
 
     // ---- how each object was made (for the recipe of a module's source form) ----
     // The last time an object was made, it was made by `made` (compile() notes its own; the assembler and the build note the

@@ -88,6 +88,10 @@ int stand_in(Run *r, uint64_t address, int64_t hit) {
                 uint64_t v = given >= 0 ? uint64_t(given) : OUT_HANDLE + 4 * uint64_t(i);
                 if (v <= 0xFFFFFFFFull) {
                     uint8_t b[4] = {uint8_t(v), uint8_t(v >> 8), uint8_t(v >> 16), uint8_t(v >> 24)};
+                    if (r->saving) {           // (no hook sees this write: what the page held is put back after the run all the same)
+                        r->save_page(p & ~(PAGE - 1));
+                        r->save_page((uint64_t(p) + 3) & ~(PAGE - 1));
+                    }
                     if (ucl().mem_write(uc, p, b, 4) == UC_ERR_OK && r->shadow)
                         sh_written(r->shadow, p, 4);
                 }

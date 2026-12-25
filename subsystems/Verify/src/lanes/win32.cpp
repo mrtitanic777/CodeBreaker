@@ -189,6 +189,13 @@ Built Win32Lane::build(const Prepared& prepared, const stdfs::path& module_path,
         built.items.push_back(name);
         items[name] = std::move(item);
     }
+    for (const auto& [name, code] : b.objects) {   // (what its declaration tells the judge goes with its code)
+        const auto item = items.find(name);
+        built.objects[name] = item == items.end() ? code : std::format("{} {} {}", code, item->second.regs, static_cast<int>(item->second.result));
+    }
+    if (const Win32Footprints* all = ctx->footprints())
+        for (const auto& [name, item] : items)
+            if (const std::string& digest = all->of(item.va).digest; !digest.empty()) built.footprints[name] = digest;
     built.handed = handed_over(ctx->stubs, items);
     built.judge = [ctx, items = std::move(items)](const std::string& name) { return judge_function(*ctx, items.at(name)); };
     return built;
@@ -241,13 +248,13 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
             // `rep stosd` (dnr.exe's memset over 64 KB: 16,418 steps for the original, 229,414 for the loop, the same 16,387 writes) -- and stop at
             // the step limit where the original returned. Such a run is tried again with room before it counts as different -- also where the
             // original itself stopped at the limit: the rebuild must reach every call the original made by then.
-            compare::Fingerprint b = win32::fingerprint(context, item.dll, item.entry, shaped(v), context.original);
+            compare::Fingerprint b = win32::fingerprint(context, item.dll, item.entry, shaped(v), item.va);
             if (b.truncated && b.exit != compare::kExitWildCall) {
                 const compare::Fingerprint a = win32::fingerprint(context, context.original, item.va, shaped(v));
                 if (a.exit == compare::kExitReturned || a.exit == compare::kExitTruncated) {
                     Vector roomy = shaped(v);
                     roomy.room = kRoom;
-                    b = win32::fingerprint(context, item.dll, item.entry, roomy, context.original);
+                    b = win32::fingerprint(context, item.dll, item.entry, roomy, item.va);
                 }
             }
             return b;
@@ -265,7 +272,7 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
             const std::vector<std::string> paths = lane_common::path_limits(found.get());
             limits.insert(limits.end(), paths.begin(), paths.end());
         }
-        return {outcome.verdict, outcome.reason, limits, outcome.detail};
+        return {outcome.verdict, outcome.reason, limits, outcome.detail, !context.strayed(item.va)};
     });
     return made;
 }

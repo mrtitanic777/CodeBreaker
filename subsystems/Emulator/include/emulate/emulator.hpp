@@ -140,6 +140,7 @@ struct TraceOptions {
     bool lean = false;                                   // writes as (address, size, value, pc) with the pages as first written
     std::optional<std::uint32_t> ecx, edx;               // an argument in ECX / EDX: a member function's object
     std::optional<native_trace::AddressRange> pads;      // padding bytes: a call into it is a callback
+    std::optional<native_trace::AddressRange> watch;     // reads in it are noted by place (TraceRecord::watched)
     bool branches = false;                               // log each conditional jump of the function
     std::vector<native_trace::Sentinel> stub_at;         // functions entered as if they were imports
     native_shadow::Shadow* shadow = nullptr;             // a Flat32 shadow kept up beside the run (one instruction at a time)

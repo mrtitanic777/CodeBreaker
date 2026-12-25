@@ -281,10 +281,7 @@ private:
         std::filesystem::remove(work / "built.mark", ec);
         auto built = std::make_shared<const Built>(setup_.kind->build(module, binary, work));
         const verify::reconstruct::KindTraits& traits = setup_.traits;
-        std::map<std::string, std::string> objects;
-        if (traits.per_function && traits.object_digests) objects = traits.object_digests(work);
-        const std::map<std::string, std::string> built_sigs = objects.empty() ? std::map<std::string, std::string>{}
-                                                                              : verify::reconstruct::signatures(module, "", &objects);
+        const std::map<std::string, std::string> built_sigs = traits.per_function ? verify::reconstruct::built_signatures(module, *built) : std::map<std::string, std::string>{};
         std::set<std::string> dropped;
         for (const auto& [n, why] : built->missing) dropped.insert(n);
         const std::set<std::string> tainted = verify::reconstruct::reaches(module.texts, built->items, dropped);

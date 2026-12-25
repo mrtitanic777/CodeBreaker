@@ -59,8 +59,9 @@ public:
     // the rebuild given `kRoom`. 47: the branch tracer enters a flat thunk's stubs as the fingerprint runs do. 48: branch-guided inputs
     // found path by path (Shadow32, verify/concolic), a verdict's limits saying paths=N / paths-all. 49: a 64-bit result is compared
     // whole (EDX too) and a floating-point one by ST0, where the declaration says the function returns one. 50: the stack stays 32-bit after a
-    // segment register is loaded (core/unicorn_api).
-    static constexpr int kRev = 50;
+    // segment register is loaded (core/unicorn_api). 51: what an import gives back through a pointer is gone for the next run (it stayed in the
+    // kept machine, so a run depended on those before it).
+    static constexpr int kRev = 51;
     static constexpr std::size_t kArity = 4;                        // the arguments every function is given
     static constexpr std::size_t kMaxCalls = 64;                    // calls into imports a fingerprint records
     static constexpr std::size_t kMaxDirected = 16;                 // directed inputs kept per body

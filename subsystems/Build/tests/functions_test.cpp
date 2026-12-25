@@ -274,7 +274,6 @@ CB_TEST("build.functions.options_a_text_asks_for", [] {
 // ---- objects ----------------------------------------------------------------------------------------------------------
 
 CB_TEST("build.functions.an_object_kept_from_another_folder_is_rewritten_for_this_one", [] {
-    CB_WINDOWS_ONLY("it rewrites the DOS-form paths inside an OMF object");
     Kit k;
     const stdfs::path was = k.work("the_old_folder"), now = k.work("now");
     fs::write_text(now / "m.h", "header");
@@ -301,7 +300,6 @@ CB_TEST("build.functions.an_object_kept_from_another_folder_is_rewritten_for_thi
 
 // One folder name in 256 gives a record whose real checksum is zero, which must not be taken for "this record has no checksum".
 CB_TEST("build.functions.a_checksum_of_zero_is_still_a_checksum", [] {
-    CB_WINDOWS_ONLY("it rewrites the DOS-form paths inside an OMF object");
     Kit k;
     const stdfs::path was = k.work("the_old_folder"), now = k.work("now");
     fs::write_text(now / "m.h", "header");
@@ -322,7 +320,6 @@ CB_TEST("build.functions.a_checksum_of_zero_is_still_a_checksum", [] {
 });
 
 CB_TEST("build.functions.an_object_that_cannot_be_rewritten_is_not_guessed_at", [] {
-    CB_WINDOWS_ONLY("it rewrites the DOS-form paths inside an OMF object");
     Kit k;
     const stdfs::path was = k.work("was"), now = k.work("now");
     const Bytes kept = make_object(was, "f0000");
@@ -379,6 +376,38 @@ CB_TEST("build.functions.an_objects_digest_is_what_it_is_not_where_or_when_it_wa
     coff2[20] = 0;
     fs::write_file(a / "c3.obj", coff2);
     CB_CHECK_NE(object_digest(a / "c1.obj").value(), object_digest(a / "c3.obj").value());
+});
+
+CB_TEST("build.functions.an_objects_digest_does_not_know_what_a_labelled_function_is_called", [] {
+    Kit k;
+    const stdfs::path dir = k.work("a");
+    // THEADR, an external and a public of the given names, code
+    const auto object = [&](const char* file, const std::string& callee, const std::string& own, std::uint8_t code) {
+        Bytes out;
+        const auto record = [&](std::uint8_t kind, std::string body) {
+            const std::size_t size = body.size() + 1;
+            out.push_back(kind);
+            out.push_back(static_cast<std::uint8_t>(size & 0xFF));
+            out.push_back(static_cast<std::uint8_t>(size >> 8));
+            out.insert(out.end(), body.begin(), body.end());
+            out.push_back(0);   // (the checksum)
+        };
+        const auto text = [](const std::string& s) { return std::string(1, static_cast<char>(s.size())) + s; };
+        record(0x80, text("f.c"));
+        record(0x8C, text(callee) + std::string(1, '\0'));
+        record(0x91, std::string("\1\1", 2) + text(own) + std::string(5, '\0'));
+        record(0xA1, std::string("\1\0\0\0\0", 5) + static_cast<char>(code));
+        fs::write_file(dir / file, out);
+        return dir / file;
+    };
+    const stdfs::path before = object("1.obj", "_sub_401000@8", "_sub_402000", 1), after = object("2.obj", "_OpenThing@8", "_Main", 1);
+    const Labels old_names = {{"sub_401000", "401000"}, {"sub_402000", "402000"}}, new_names = {{"OpenThing", "401000"}, {"Main", "402000"}};
+    CB_CHECK_NE(object_digest(before).value(), object_digest(after).value());
+    CB_CHECK_EQ(object_digest(before, old_names).value(), object_digest(after, new_names).value());
+    // another function called, another count of argument bytes, other code: not the same
+    CB_CHECK_NE(object_digest(before, old_names).value(), object_digest(after, {{"OpenThing", "403000"}, {"Main", "402000"}}).value());
+    CB_CHECK_NE(object_digest(before, old_names).value(), object_digest(object("3.obj", "_OpenThing@4", "_Main", 1), new_names).value());
+    CB_CHECK_NE(object_digest(before, old_names).value(), object_digest(object("4.obj", "_OpenThing@8", "_Main", 2), new_names).value());
 });
 
 // ---- the compiler -----------------------------------------------------------------------------------------------------
@@ -696,11 +725,8 @@ CB_TEST("build.functions.build16_links_and_says_where_each_function_is", [] {
     CB_CHECK(fs::read_text(dir / "assembled.txt").find("-q interrupts.asm") != std::string::npos);
     CB_CHECK(fs::read_text(dir / "interrupts.asm").find("interrupts 33") != std::string::npos);
     // the digests of the objects, for the engine: a stand-in is marked
-    const auto digests = builder.object_digests(dir);
-    CB_CHECK(digests.has_value());
-    CB_CHECK(digests->at("broken").starts_with("stand-in:"));
-    CB_CHECK(!digests->at("alpha").starts_with("stand-in:"));
-    CB_CHECK(!builder.object_digests(k.dir.path() / "nowhere").has_value());
+    CB_CHECK(b.objects.at("broken").starts_with("stand-in:"));
+    CB_CHECK(!b.objects.at("alpha").starts_with("stand-in:"));
 });
 
 CB_TEST("build.functions.build16_failing_to_link_blames_every_function_that_was_built", [] {
@@ -796,7 +822,7 @@ CB_TEST("build.functions.build32_exports_what_it_built_and_jumps_to_the_original
     CB_CHECK_EQ(b.where.size(), 2u);
     CB_CHECK_EQ(b.where.at("alpha"), 0x10001000u);
     CB_CHECK_EQ(b.where.at("beta"), 0x10002000u);
-    CB_CHECK_EQ(builder.object_digests(dir)->at("fails"), "the original's");
+    CB_CHECK_EQ(b.objects.at("fails"), "the original's");
     // the compiler got the module's options and -e=20
     CB_CHECK(fs::read_text(dir / "calls.txt").find("-zq -bt=nt -e=20 f0000.c") != std::string::npos);
     // linked twice: the second time with the jump object, because the first said `_missing` was undefined

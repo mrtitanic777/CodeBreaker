@@ -104,6 +104,11 @@ void hook_write(uc_engine *uc, uc_mem_type, uint64_t address, int size, int64_t 
     }
 }
 
+// A read where the host watches: noted by place, once.
+void hook_watch(uc_engine *, uc_mem_type, uint64_t address, int size, int64_t, void *user) {
+    static_cast<Run *>(user)->watched.insert(address << 8 | uint64_t(size > 1 ? size & 0xFF : 1));
+}
+
 // An unmapped access: map the page(s) it spans, zeroed, and retry; keep the fault.  Two bails,
 // by count: too many pages mapped, and faults that map nothing new.
 bool hook_unmapped(uc_engine *uc, uc_mem_type type, uint64_t address, int size, int64_t, void *user) {

@@ -1134,6 +1134,7 @@ Built Win64Lane::build(const Prepared& prepared, const stdfs::path& module_path,
         built.items.push_back(name);
         items[name] = item;
     }
+    for (const auto& [name, code] : b.objects) built.objects[name] = std::format("{} {}", code, m.novalue.contains(name));
     built.handed = handed_over(b.dll, *ctx, items);
     built.judge = [ctx, items = std::move(items)](const std::string& name) { return judge_function(*ctx, items.at(name)); };
     return built;

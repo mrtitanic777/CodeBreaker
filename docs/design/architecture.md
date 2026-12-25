@@ -192,8 +192,12 @@ body, so it is known in every module with that body ([naming](../guides/naming.m
 
 ### Caching and incremental work
 
-1. **The function store.** A function is not built or judged again if its *built signature* (compiled code and what it reaches)
-   and its profile are unchanged, so a comment added to its C changes nothing.
+1. **The function store.** A function is not judged again if its *built signature* and its profile are unchanged. The signature is its
+   compiled code and that of everything it reaches, each function by its address and not its name: a comment, a rename or an unused
+   declaration changes nothing. For 32-bit Windows it also holds the function's *footprint*: the part of the original its runs can
+   use (`subsystems/Verify/src/lanes/win32_footprint.cpp`). A function with the same signature in another version of the program, at
+   the same address, takes the verdict from there. A footprint is worked out from the bytes and may miss something, so each run is
+   checked against it; a verdict whose runs left the footprint is kept for that one program only.
 2. **The cache** (the kernel's: `kernel/Core.Cache`; keys: `kernel/Core.Base/src/cache.cpp`). A result is filed under a hash of everything it depends on (the tool's bytes,
    options, input), so it cannot go stale. State caches are capped (`cache_max_gb`, 2 GiB), the build cache shared by every
    checkout too (`build_cache_max_gb`, 6 GiB). Results of an older code generation are dropped. `codebreaker cache` shows, prunes

@@ -208,6 +208,7 @@ struct Win16LaneSpec {
         std::optional<std::filesystem::path> dll;
         std::map<std::string, build::functions::SegmentOffset> where;
         OrderedMap<std::string, std::string> dropped;
+        std::map<std::string, std::string> objects;   // {name: digest of its compiled code}
     };
     // The functions compiled and linked (build/functions build16): `interrupts`, `code_data` and `code_image` as the module wants them.
     std::function<Rebuilt(const decompile::c_text::Module16& module, const std::filesystem::path& work, const std::map<int, Bytes>& code_images)> build_dll;

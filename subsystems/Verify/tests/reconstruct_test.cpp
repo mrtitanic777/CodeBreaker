@@ -34,10 +34,16 @@ struct Counters {
     std::atomic<int> built{0}, judged{0};
 };
 
+// What a build says its functions' verdicts are reached on.
+struct Code {
+    std::map<std::string, std::string> objects, footprints;
+    std::set<std::string> strayed;   // whose runs used more of the original than their footprint
+};
+
 class FakeLane final : public lanes::Kind {
 public:
-    FakeLane(const Module& module, Counters& counters, std::set<std::string> not_built = {}, std::string digest = "d1")
-        : module_(module), counters_(counters), not_built_(std::move(not_built)), digest_(std::move(digest)) {}
+    FakeLane(const Module& module, Counters& counters, std::set<std::string> not_built = {}, std::string digest = "d1", const Code* code = nullptr)
+        : module_(module), counters_(counters), not_built_(std::move(not_built)), digest_(std::move(digest)), code_(code) {}
 
     const std::string& name() const override {
         static const std::string kName = "fake";
@@ -68,6 +74,10 @@ public:
         }
         for (const std::string& n : b.items)
             b.handed += n + " ";
+        if (code_) {
+            b.objects = code_->objects;
+            b.footprints = code_->footprints;
+        }
         b.judge = judge();
         return b;
     }
@@ -94,6 +104,7 @@ private:
                 j.verdict = store::Verdict::Equivalent;
                 j.reason = "every compared result alike";
             }
+            j.within = code_ != nullptr && !code_->strayed.contains(n);
             return j;
         };
     }
@@ -102,6 +113,7 @@ private:
     Counters& counters_;
     std::set<std::string> not_built_;
     std::string digest_;
+    const Code* code_ = nullptr;
 };
 
 struct Fixture {
@@ -396,9 +408,8 @@ CB_TEST("verify.reconstruct.a_per_function_kind_keeps_the_verdict_when_the_code_
     Module module{{"a", "b"}, {{"a", "int a(void) { return 1; }"}, {"b", "int b(void) { return 2; }"}}};
     Counters counters;
     Kinds kinds;
-    std::map<std::string, std::string> objects = {{"a", "code-a"}, {"b", "code-b"}};
-    kinds.add(std::make_shared<FakeLane>(module, counters),
-              KindTraits{.per_function = true, .object_digests = [&](const std::filesystem::path&) { return objects; }});
+    Code code{.objects = {{"a", "code-a"}, {"b", "code-b"}}};
+    kinds.add(std::make_shared<FakeLane>(module, counters, std::set<std::string>{}, "d1", &code), KindTraits{.per_function = true});
     Services s{.kinds = kinds, .store = store};
     s.kind_of_file = [](const std::filesystem::path&) { return std::optional<std::string>("fake"); };
     s.content_sha = [](const std::filesystem::path&) { return std::optional<std::string>("sha-of-the-module"); };
@@ -418,9 +429,97 @@ CB_TEST("verify.reconstruct.a_per_function_kind_keeps_the_verdict_when_the_code_
 
     // now b's code changes: it is judged again
     module.texts["b"] = "int b(void) { return 3; }";
-    objects["b"] = "code-b2";
+    code.objects["b"] = "code-b2";
     CB_CHECK_EQ(rec.run("m.fk").judged, 1u);
     CB_CHECK_EQ(counters.judged.load(), 3);
+});
+
+CB_TEST("verify.reconstruct.a_verdict_holds_in_another_program_where_all_it_was_reached_on_is_the_same", [] {
+    fs::ScopedTempDir tmp("cb-reconstruct");
+    store::FunctionStore store(tmp.path() / "functions.sqlite", tmp.path() / "db");
+    // c calls b; a and d stand alone
+    Module module{{"a", "b", "c", "d"},
+                  {{"a", "int a(void) { return 1; }"}, {"b", "int b(void) { return 2; }"}, {"c", "int c(void) { return b(); }"}, {"d", "int d(void) { return 4; }"}}};
+    Counters counters;
+    Kinds kinds;
+    Code code{.objects = {{"a", "code-a"}, {"b", "code-b"}, {"c", "code-c"}, {"d", "code-d"}},
+              .footprints = {{"a", "at-a"}, {"b", "at-b"}, {"c", "at-c"}, {"d", "at-d"}},
+              .strayed = {"d"}};
+    kinds.add(std::make_shared<FakeLane>(module, counters, std::set<std::string>{}, "d1", &code), KindTraits{.per_function = true});
+    std::string sha = "first";
+    Services s{.kinds = kinds, .store = store};
+    s.kind_of_file = [](const std::filesystem::path&) { return std::optional<std::string>("fake"); };
+    s.content_sha = [&](const std::filesystem::path&) { return std::optional<std::string>(sha); };
+    s.scratch = tmp.path() / "work";
+    Reconstructor rec(std::move(s));
+    CB_CHECK_EQ(rec.run("m.fk").judged, 4u);
+
+    // another version of the program in which nothing these functions use changed: only d, whose runs left its footprint, is judged again
+    sha = "second";
+    const Outcome second = rec.run("m.fk");
+    CB_CHECK_EQ(second.kept, 3u);
+    CB_CHECK_EQ(second.judged, 1u);
+    CB_CHECK(store.best("second", "d1").at("key:c").cls == store.best("first", "d1").at("key:c").cls);
+
+    // one in which the original's b, and so what c leads to, is another
+    sha = "third";
+    code.footprints["b"] = "at-b, changed";
+    code.footprints["c"] = "at-c, with b changed";
+    CB_CHECK_EQ(rec.run("m.fk").judged, 3u);
+
+    // one in which b was compiled to other code: c reaches it, a does not
+    sha = "fourth";
+    code.objects["b"] = "code-b2";
+    CB_CHECK_EQ(rec.run("m.fk").judged, 3u);
+    CB_CHECK_EQ(counters.judged.load(), 4 + 1 + 3 + 3);
+});
+
+CB_TEST("verify.reconstruct.a_function_given_another_name_keeps_the_verdicts_of_those_that_call_it", [] {
+    lanes::Prepared before, after;
+    before.header = after.header = "typedef int T;";
+    before.order = {"sub_1", "b"};
+    before.key = {{"sub_1", "1"}, {"b", "2"}};
+    before.texts = {{"sub_1", "int sub_1(void) { return 1; }"}, {"b", "int b(void) { return sub_1(); }"}};
+    after.order = {"OpenIt", "b"};
+    after.key = {{"OpenIt", "1"}, {"b", "2"}};
+    after.texts = {{"OpenIt", "int OpenIt(void) { return 1; }"}, {"b", "int b(void) { return OpenIt(); }"}};
+    lanes::Built x, y;
+    x.items = {"sub_1", "b"};
+    y.items = {"OpenIt", "b"};
+    x.objects = {{"sub_1", "code-1"}, {"b", "code-b"}};
+    y.objects = {{"OpenIt", "code-1"}, {"b", "code-b"}};
+    const auto was = built_signatures(before, x), is = built_signatures(after, y);
+    CB_CHECK_EQ(was.at("sub_1"), is.at("OpenIt"));
+    CB_CHECK_EQ(was.at("b"), is.at("b"));
+    CB_CHECK(!holds_anywhere(was.at("b")));   // (no footprint: for this program alone)
+    y.footprints = {{"b", "at-b"}};
+    CB_CHECK(holds_anywhere(built_signatures(after, y).at("b")));
+    CB_CHECK(built_signatures(after, lanes::Built{}).empty());
+});
+
+CB_TEST("verify.reconstruct.a_run_that_ends_while_judging_leaves_no_verdict_to_keep", [] {
+    fs::ScopedTempDir tmp("cb-reconstruct");
+    store::FunctionStore store(tmp.path() / "functions.sqlite", tmp.path() / "db");
+    Module module{{"a", "b"}, {{"a", "int a(void) { return 1; }"}, {"b", "int b(void) { return 2; }"}}};
+    Counters counters;
+    Kinds kinds;
+    Code code{.objects = {{"a", "code-a"}, {"b", "code-b"}}};
+    kinds.add(std::make_shared<FakeLane>(module, counters, std::set<std::string>{}, "d1", &code), KindTraits{.per_function = true});
+    bool stop = false;
+    Services s{.kinds = kinds, .store = store};
+    s.kind_of_file = [](const std::filesystem::path&) { return std::optional<std::string>("fake"); };
+    s.content_sha = [](const std::filesystem::path&) { return std::optional<std::string>("sha-of-the-module"); };
+    s.scratch = tmp.path() / "work";
+    s.stop = [&] { return stop && counters.judged.load() > 2; };
+    Reconstructor rec(std::move(s));
+    CB_CHECK_EQ(rec.run("m.fk").judged, 2u);
+    // both change, and the run is stopped after the first is judged; the next run judges both: neither has a verdict on what is built now
+    module.texts = {{"a", "int a(void) { return 5; }"}, {"b", "int b(void) { return 6; }"}};
+    code.objects = {{"a", "code-a2"}, {"b", "code-b2"}};
+    stop = true;
+    CB_CHECK_THROWS_AS(Stopped, (void)rec.run("m.fk"));
+    stop = false;
+    CB_CHECK_EQ(rec.run("m.fk").judged, 2u);
 });
 
 CB_TEST("verify.reconstruct.identity_and_digests", [] {

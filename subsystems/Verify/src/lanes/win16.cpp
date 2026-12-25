@@ -974,6 +974,24 @@ Built Win16Lane::build(const Prepared& prepared, const stdfs::path& module_path,
     }
     if (rebuilt.dll && !built.items.empty())
         context->data_image = rebuilt_data(nef, places, context->order, formats::ne::Module::open_file(*rebuilt.dll).header().autodata_segment);
+    // (what the module's functions share: the data that is not in any one's object)
+    crypto::Hasher shared(crypto::Hasher::Algorithm::Sha1);
+    for (const auto& [segment, text] : module.code_data) shared.update(as_bytes(std::format("{}:{}:{}", segment, text.size(), text)));
+    for (const auto& [segment, bytes] : module.segments) {
+        shared.update(as_bytes(std::format("{}:{}:", segment, bytes.size())));
+        shared.update(bytes);
+    }
+    const std::string shared_data = crypto::to_hex(shared.finish());
+    for (const auto& [name, code] : rebuilt.objects) {
+        const auto item = items->find(name);
+        std::string told;
+        if (item != items->end()) {
+            told = std::format(" {} {}", item->second.near_entry, !item->second.wide ? -1 : *item->second.wide ? 1 : 0);
+            if (item->second.frame)
+                for (const auto& [place, size] : *item->second.frame) told += std::format(" {:x}+{}", place, size);
+        }
+        built.objects[name] = code + " " + shared_data + told;
+    }
     built.handed = handed_over(*context, *items);
     built.judge = [this, items, context](const std::string& name) { return judge_function(*context, items->at(name)); };
     for (const auto& [fn, why] : dropped) built.missing[fn] = why;

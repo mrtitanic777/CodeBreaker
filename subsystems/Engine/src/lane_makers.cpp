@@ -2,6 +2,7 @@
 //
 // The lanes ask for a build through functions they are given. Those functions are here, and only `install_lane_makers` names them, so a program that
 // does not call it links none of what they use.
+#include <format>
 #include <mutex>
 #include <set>
 
@@ -117,7 +118,9 @@ static void win16(LaneKit& kit, verify::lanes::Win16LaneSpec& spec) {
         for (const auto& [seg, bytes] : m.segments) in.segments[static_cast<int>(seg)] = bytes;
         for (const auto& [va, name] : m.made.by_va()) {
             const auto where = m.where.find(static_cast<std::int64_t>(va));
-            if (where != m.where.end()) in.code_segment[name] = static_cast<int>(where->second.seg);
+            if (where == m.where.end()) continue;
+            in.code_segment[name] = static_cast<int>(where->second.seg);
+            in.labels[name] = std::format("{:x}:{:x}", where->second.seg, where->second.off);
         }
         for (const decompile::c_text::Interrupt& interrupt : m.interrupts) in.interrupts.insert(static_cast<int>(interrupt.vector));
         for (const auto& [seg, text] : m.code_data) in.code_data[static_cast<int>(seg)] = text;
@@ -127,6 +130,7 @@ static void win16(LaneKit& kit, verify::lanes::Win16LaneSpec& spec) {
         r.dll = b.dll;
         r.where = b.where;
         r.dropped = b.dropped;
+        r.objects = b.objects;
         return r;
     };
 }

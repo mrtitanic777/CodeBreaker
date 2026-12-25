@@ -32,7 +32,9 @@ const char* const kIndexSchema[] = {
     "CREATE TABLE IF NOT EXISTS profile(digest TEXT PRIMARY KEY, settings TEXT, ts REAL)",
     "CREATE TABLE IF NOT EXISTS summary(module TEXT PRIMARY KEY, functions INTEGER, identified INTEGER, judged INTEGER, last REAL,"
     " last_profile TEXT, profiles TEXT, latest TEXT)",
-    "CREATE TABLE IF NOT EXISTS store_about(name TEXT PRIMARY KEY, value TEXT)"};
+    "CREATE TABLE IF NOT EXISTS store_about(name TEXT PRIMARY KEY, value TEXT)",
+    "CREATE TABLE IF NOT EXISTS shared_built(sig TEXT NOT NULL, profile TEXT NOT NULL, module TEXT NOT NULL, addr TEXT NOT NULL,"
+    " PRIMARY KEY (sig, profile, module)) WITHOUT ROWID"};
 
 // A module's tables, in its program database.
 const char* const kModuleSchema[] = {
@@ -409,6 +411,15 @@ void FunctionStore::set_built(std::string_view module, std::string_view profile,
     tx.commit();
 }
 
+void FunctionStore::share_built(std::string_view module, std::string_view profile, const std::map<std::string, std::string>& addrs) {
+    if (impl_->readonly || !impl_->index) read_only_error(impl_->index_path);
+    std::lock_guard<std::mutex> lock(impl_->index_mu);
+    sql::Database::Transaction tx(*impl_->index);
+    for (const auto& [sig, addr] : addrs)
+        impl_->index->exec("INSERT OR REPLACE INTO shared_built(sig, profile, module, addr) VALUES(?,?,?,?)", {txt(sig), txt(profile), txt(module), txt(addr)});
+    tx.commit();
+}
+
 void FunctionStore::set_identified(std::string_view module, const std::map<std::string, std::pair<std::string, std::string>>& found) {
     const auto m = writable(*impl_, module);
     const double t = now_seconds();
@@ -440,6 +451,17 @@ std::int64_t FunctionStore::record_variant(std::string_view module, std::string_
     const auto id = m->db->query("SELECT id FROM variant WHERE function=? AND compiler=? AND knobs=?", {f, txt(compiler), txt(knobs)});
     tx.commit();
     return *as_int(id[0][0]);
+}
+
+std::map<std::string, FunctionStore::Place> FunctionStore::same_built(std::string_view profile, std::span<const std::string> sigs, std::string_view but) {
+    std::map<std::string, Place> out;
+    if (!impl_->index) return out;
+    std::lock_guard<std::mutex> lock(impl_->index_mu);
+    for (const std::string& sig : sigs) {
+        const auto rows = impl_->index->query("SELECT module, addr FROM shared_built WHERE sig=? AND profile=? AND module<>? LIMIT 1", {txt(sig), txt(profile), txt(but)});
+        if (!rows.empty()) out[sig] = {as_string(rows[0][0]), as_string(rows[0][1])};
+    }
+    return out;
 }
 
 // ---- reading a module

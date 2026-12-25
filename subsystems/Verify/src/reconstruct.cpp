@@ -336,13 +336,19 @@ std::map<std::string, std::string> signatures(const lanes::Prepared& prepared, s
     }
 
     const std::string base = own ? "built" : hex_sha1(prepared.header);
+    // Of what was built, a function is its key: the name it was given is not in its code.
+    const auto called = [&](std::string_view x) -> std::string {
+        if (!own) return std::string(x);
+        const auto key = prepared.key.find(std::string(x));
+        return key == prepared.key.end() ? std::string(x) : key->second;
+    };
     std::vector<std::string> signature_of;   // by group
     std::map<std::string, std::string> out;
     for (std::size_t g = 0; g < groups.size(); ++g) {   // callees come before their callers
         crypto::Hasher h(crypto::Hasher::Algorithm::Sha1);
         h.update(as_bytes(base));
         std::vector<std::string_view> members = groups[g];
-        std::sort(members.begin(), members.end());
+        std::sort(members.begin(), members.end(), [&](std::string_view a, std::string_view b) { return called(a) < called(b); });
         for (std::string_view x : members) {
             std::string body;
             if (own) {
@@ -351,7 +357,8 @@ std::map<std::string, std::string> signatures(const lanes::Prepared& prepared, s
             } else {
                 body = texts.at(std::string(x));
             }
-            h.update(as_bytes(x));
+            const std::string name = called(x);
+            h.update(as_bytes(name));
             h.update(as_bytes(kNul));
             h.update(as_bytes(body));
             h.update(as_bytes(kNul));
@@ -361,14 +368,40 @@ std::map<std::string, std::string> signatures(const lanes::Prepared& prepared, s
             for (std::string_view c : calls[x])
                 others.insert(group[c]);
         others.erase(g);
+        std::vector<std::string> reached;
         for (std::size_t other : others)
-            h.update(as_bytes(signature_of[other]));
+            reached.push_back(signature_of[other]);
+        if (own)
+            std::sort(reached.begin(), reached.end());   // (the groups' order is that of the names)
+        for (const std::string& s : reached)
+            h.update(as_bytes(s));
         signature_of.push_back(crypto::to_hex(h.finish()));
         for (std::string_view x : members)
             out[std::string(x)] = signature_of.back();
     }
     return out;
 }
+
+namespace {
+constexpr std::string_view kAnywhere = "any:", kHere = "here:";
+}
+
+std::map<std::string, std::string> built_signatures(const lanes::Prepared& prepared, const lanes::Built& built) {
+    std::map<std::string, std::string> out;
+    if (built.objects.empty())
+        return out;
+    const std::map<std::string, std::string> code = signatures(prepared, {}, &built.objects);
+    for (const std::string& n : built.items) {
+        const auto c = code.find(n);
+        if (c == code.end() || !built.objects.contains(n))
+            continue;
+        const auto footprint = built.footprints.find(n);
+        out[n] = footprint == built.footprints.end() ? std::string(kHere) + c->second : std::string(kAnywhere) + hex_sha1(c->second + footprint->second);
+    }
+    return out;
+}
+
+bool holds_anywhere(std::string_view built_signature) { return built_signature.starts_with(kAnywhere); }
 
 // ---- a run -------------------------------------------------------------------------------------------------------------
 
@@ -555,11 +588,8 @@ Made Reconstructor::make(const std::filesystem::path& module_path) const {
     const auto build_started = Clock::now();
     made.built = kind.build(m, module_path, work);
     made.was_built = true;
-    if (traits.per_function && traits.object_digests) {
-        const std::map<std::string, std::string> objects = traits.object_digests(work);
-        if (!objects.empty())
-            made.built_signatures = signatures(m, {}, &objects);
-    }
+    if (traits.per_function)
+        made.built_signatures = built_signatures(m, made.built);
     made.build_seconds = seconds_since(build_started);
     return made;
 }
@@ -604,6 +634,7 @@ Outcome Reconstructor::judge(const std::filesystem::path& module_path, Made made
 
     std::vector<std::string> fresh;
     std::size_t carried = 0;
+    std::map<std::string, std::string> reached_on, shared;   // {address: what its verdict was reached on}, {that: address} where it holds for any program
     if (made.was_built) {
         fresh = without_verdict(m, sig, store.judged(sha, profile.digest, kSource));
         lanes::Built& built = made.built;
@@ -611,49 +642,73 @@ Outcome Reconstructor::judge(const std::filesystem::path& module_path, Made made
             built.judge = kind.reopen(built.handed, module_path).judge;
         const std::set<std::string_view> in_build(built.items.begin(), built.items.end());
 
-        // What was built, per function: its own object code and that of everything it reaches. A function whose text changed but
-        // whose compiled code did not -- nor that of anything it calls -- is the same function to a judge that runs code: its
-        // verdict is kept.
+        // What was built, per function: its own object code and that of everything it reaches, and what of the original it is run beside
+        // (built_signatures). A function for which all of that is the same as when a verdict was reached -- its text changed to no effect on
+        // the code, a function it calls was given another name, or it is in another version of the program and untouched there -- is the
+        // same function to a judge that runs code: its verdict is kept.
         const std::map<std::string, std::string>& built_now = made.built_signatures;
         if (!built_now.empty()) {
-            const auto before = store.built(sha, profile.digest);
-            std::map<std::string, store::Candidate> had;
-            for (store::Candidate& c : store.candidates(sha, profile.digest, kSource))
-                if (c.verdict)
-                    had[c.addr] = std::move(c);
+            // a module's verdicts under these settings, by address, and what each was reached on
+            struct Reached {
+                std::map<std::string, std::optional<std::string>> on;
+                std::map<std::string, store::Candidate> had;
+            };
+            std::map<std::string, Reached> of_module;
+            const auto reached = [&](const std::string& module, const std::string& addr, const std::string& on) -> const store::Candidate* {
+                const auto [at, first] = of_module.try_emplace(module);
+                if (first) {
+                    at->second.on = store.built(module, profile.digest);
+                    for (store::Candidate& c : store.candidates(module, profile.digest, kSource))
+                        if (c.verdict)
+                            at->second.had[c.addr] = std::move(c);
+                }
+                const auto b = at->second.on.find(addr);
+                const auto c = at->second.had.find(addr);
+                if (b == at->second.on.end() || !b->second || *b->second != on || c == at->second.had.end())
+                    return nullptr;
+                const std::optional<store::Verdict> v = store::parse_verdict(*c->second.verdict);
+                return !v || v == store::Verdict::NoCompile || v == store::Verdict::NoSource || c->second.reason == store::not_run().reason ? nullptr : &c->second;
+            };
+            std::vector<std::string> elsewhere;
+            for (const std::string& n : fresh)
+                if (const auto now = built_now.find(n); now != built_now.end() && holds_anywhere(now->second))
+                    elsewhere.push_back(now->second);
+            const auto places = store.same_built(profile.digest, elsewhere, sha);
             std::set<std::string> keep;
             for (const std::string& n : fresh) {
                 const std::string& k = m.key.at(n);
-                const auto b = before.find(k);
                 const auto now = built_now.find(n);
-                if (!in_build.contains(n) || b == before.end() || !b->second || b->second->empty() || now == built_now.end() ||
-                    *b->second != now->second)
+                if (!in_build.contains(n) || now == built_now.end())
                     continue;
-                const auto c = had.find(k);
-                if (c == had.end())
+                const store::Candidate* c = reached(sha, k, now->second);
+                if (c == nullptr)
+                    if (const auto place = places.find(now->second); place != places.end()) {
+                        c = reached(place->second.module, place->second.addr, now->second);
+                        if (c != nullptr)
+                            shared[now->second] = k;
+                    }
+                if (c == nullptr)
                     continue;
-                const std::optional<store::Verdict> v = store::parse_verdict(*c->second.verdict);
-                if (v == store::Verdict::NoCompile || v == store::Verdict::NoSource)
-                    continue;
+                reached_on[k] = now->second;
                 store::Record r;
                 r.addr = k;
                 r.sig = sig.at(n);
                 r.name = n;
                 r.source = m.texts.at(n);
-                r.verdict = c->second.verdict;
-                r.reason = c->second.reason;
-                r.limits = c->second.limits;
-                r.detail = c->second.detail;
+                r.verdict = c->verdict;
+                r.reason = c->reason;
+                r.limits = c->limits;
+                r.detail = c->detail;
                 rows.push_back(std::move(r));
                 keep.insert(n);
             }
             carried = keep.size();
             std::erase_if(fresh, [&](const std::string& n) { return keep.contains(n); });
-            std::map<std::string, std::string> by_key;
-            for (const auto& [n, s] : built_now)
-                if (const auto k = m.key.find(n); k != m.key.end())
-                    by_key[k->second] = s;
-            store.set_built(sha, profile.digest, by_key);
+            // (what the others' verdicts were reached on is said once they are recorded: a run that ends before that leaves nothing to keep)
+            std::map<std::string, std::string> not_yet;
+            for (const std::string& n : fresh)
+                not_yet[m.key.at(n)] = "";
+            store.set_built(sha, profile.digest, not_yet);
         }
 
         std::set<std::string> dropped;
@@ -715,10 +770,17 @@ Outcome Reconstructor::judge(const std::filesystem::path& module_path, Made made
             const store::Judgement j = got == judged.end() ? store::not_run() : got->second;
             const std::string limits = tainted.contains(n) && store::is_good(j.verdict) ? with_stub_callee(j.limits) : j.limits_joined();
             rows.push_back(row(m.key.at(n), sig.at(n), n, m.texts.at(n), j.verdict, j.reason, limits, j.detail));
+            if (const auto now = built_now.find(n); now != built_now.end() && j.reason != store::not_run().reason) {
+                reached_on[m.key.at(n)] = now->second;
+                if (j.within && holds_anywhere(now->second))
+                    shared[now->second] = m.key.at(n);
+            }
         }
     }
 
     store.record_many(sha, kSource, traits.source_rev.value_or(services_.decompiler_rev), profile.digest, rows);
+    store.set_built(sha, profile.digest, reached_on);
+    store.share_built(sha, profile.digest, shared);
 
     Outcome out{.sha = sha, .profile = profile.digest, .name = name};
     out.functions = m.all_keys.size();

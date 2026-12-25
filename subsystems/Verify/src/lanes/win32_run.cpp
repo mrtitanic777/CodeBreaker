@@ -359,6 +359,7 @@ emu::TraceOptions trace_options(const Context& context, const Vector& v, bool br
     o.edx = v.edx;
     o.pads = emulate::native_trace::AddressRange{Win32Lane::kSafe, Win32Lane::kSafe + 0x1000};
     o.branches = branches;
+    if (const Win32Footprints* all = context.footprints()) o.watch = all->code();
     o.shadow = shadow;
     // How a run enters the stubs: as imports, each with its argument count. The same for a fingerprint run and a branch-logged one, so that
     // the inputs aimed at branches are chosen on the program the judge runs.
@@ -437,15 +438,17 @@ std::vector<std::string> call_sequence(const emulate::Run& run, const std::vecto
 // One uncached run as a fingerprint (an error is a fingerprint with `err` set; a missing module or tool goes on: a broken setup is not an
 // observation).
 compare::Fingerprint trace_fingerprint(const Context& context, const stdfs::path& module, std::uint64_t func, const Vector& spec,
-                                       const std::optional<stdfs::path>& rebuilt_of) {
-    const base::StageTimer timer(rebuilt_of ? "run.rebuilt (uncached)" : "run.original (uncached)");
+                                       std::optional<std::uint64_t> rebuild_of, bool& inside) {
+    const base::StageTimer timer(rebuild_of ? "run.rebuilt (uncached)" : "run.original (uncached)");
     emulate::Run run;
     try {
         auto lease = context.tracers.acquire();
-        run = lease.get().recorded(fs::to_text(module), emu::FuncSelector{func}, trace_options(context, spec, false, nullptr, rebuilt_of));
+        run = lease.get().recorded(fs::to_text(module), emu::FuncSelector{func}, trace_options(context, spec, false, nullptr, rebuild_of ? std::optional<stdfs::path>(context.original) : std::nullopt));
     } catch (const NotFoundError&) {
         throw;
     } catch (const Error& e) {   // one run of many: a trace that failed is no observation, and is never kept
+        inside = false;
+        context.note_stray(rebuild_of.value_or(func));
         compare::Fingerprint fp;
         fp.err = std::string(e.kind());
         return fp;
@@ -454,21 +457,22 @@ compare::Fingerprint trace_fingerprint(const Context& context, const stdfs::path
     // uninitialised callback). What the ORIGINAL does after that is the harness's doing, not the function's: the run is not an observation. A
     // REBUILT body that does it where the original did not has simply gone somewhere wrong.
     const emu::Trace& trace = *trace_of(run);
+    inside = context.note_run(rebuild_of.value_or(func), trace.record);
     const bool wild = trace.record.bogus_stubs.value_or(0) != 0 || trace.record.ran_into_zeros;
-    if (wild && !rebuilt_of) {
+    if (wild && !rebuild_of) {
         compare::Fingerprint fp;
         fp.err = "call-into-nothing";
         return fp;
     }
     std::optional<std::pair<std::uint64_t, std::uint64_t>> own;
-    if (rebuilt_of) own = context.image_span(module);
+    if (rebuild_of) own = context.image_span(module);
     const std::vector<std::int64_t> inputs = spec.given ? *spec.given : spec.args;
     lane_common::FingerprintParts parts;
     if (const emulate::Register* eax = run.results.find("EAX"); eax != nullptr && std::holds_alternative<std::uint64_t>(*eax))
         parts.ret = static_cast<std::int64_t>(std::get<std::uint64_t>(*eax));
     parts.writes = effects(run, own);
     parts.saved = run.kept();
-    if (!rebuilt_of) {
+    if (!rebuild_of) {
         auto [cov, reach] = coverage(run);
         parts.cov = std::move(cov);
         parts.reach = std::move(reach);
@@ -491,15 +495,35 @@ compare::Fingerprint trace_fingerprint(const Context& context, const stdfs::path
 std::string vector_text(const Vector& v) { return describe_vector(v); }
 
 compare::Fingerprint fingerprint(const Context& context, const stdfs::path& module, std::uint64_t func, const Vector& spec,
-                                 const std::optional<stdfs::path>& rebuilt_of) {
-    // Kept across runs under the module's content hash: a run is a pure function of the module's bytes, the function and the input, and the
-    // original's is the same for every rebuild. A run cut off at the step limit is kept too: a run stops on counts alone, the same on every
-    // machine, so a truncated run is as settled as any other -- and they are the slowest to make again. (A rebuilt DLL has no hash of its own.)
-    std::optional<std::string> key;
-    if (!rebuilt_of && context.sha) {
-        key = compare::cache_key_text(std::format("win32 {} {} {} {:x} | {}", Win32Lane::kRev, compare::kRevision, *context.sha, func, describe_vector(spec)));
-    }
-    return lane_common::remembered(context.fingerprints, key, [&] { return trace_fingerprint(context, module, func, spec, rebuilt_of); });
+                                 std::optional<std::uint64_t> rebuild_of) {
+    // Kept across runs: a run is a pure function of the program's bytes it uses, the function and the input, and the original's is the same for
+    // every rebuild. A run cut off at the step limit is kept too: a run stops on counts alone, the same on every machine, so a truncated run is as
+    // settled as any other -- and they are the slowest to make again. (A rebuilt DLL has no name of its own.)
+    bool inside = true;   // the run stayed in the function's footprint
+    const auto run = [&] { return trace_fingerprint(context, module, func, spec, rebuild_of, inside); };
+    if (rebuild_of) return run();
+    const auto key = [&](std::string_view of) {
+        return compare::cache_key_text(std::format("win32 {} {} {} {:x} | {}", Win32Lane::kRev, compare::kRevision, of, func, describe_vector(spec)));
+    };
+    const auto of_this_program = [&] {
+        bool ran = false;
+        compare::Fingerprint fp = lane_common::remembered(
+            context.fingerprints, context.sha ? std::optional<std::string>(key(*context.sha)) : std::nullopt,
+            [&] {
+                ran = true;
+                return run();
+            },
+            [&](const compare::Fingerprint&) { return !inside; });
+        if (!ran) {   // (only a run that left the footprint is kept so)
+            inside = false;
+            context.note_stray(func);
+        }
+        return fp;
+    };
+    const Win32Footprints* all = context.footprints();
+    const std::string footprint = all != nullptr ? all->of(func).digest : std::string();
+    if (footprint.empty()) return of_this_program();
+    return lane_common::remembered(context.fingerprints, key(footprint), of_this_program, [&](const compare::Fingerprint&) { return inside; });
 }
 
 std::optional<emulate::Run> observed_run(const Context& context, std::uint64_t func, const Vector& spec, emulate::native_shadow::Shadow* shadow) {
@@ -511,9 +535,11 @@ std::optional<emulate::Run> observed_run(const Context& context, std::uint64_t f
     } catch (const NotFoundError&) {
         throw;
     } catch (const Error&) {   // a run that fails is not an observation
+        context.note_stray(func);
         return std::nullopt;
     }
     const emu::Trace& trace = *trace_of(run);
+    context.note_run(func, trace.record);
     if (trace.record.bogus_stubs.value_or(0) != 0 || trace.record.ran_into_zeros) return std::nullopt;
     return run;
 }
