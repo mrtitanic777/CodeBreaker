@@ -30,16 +30,20 @@ module's last handle closes the image in its driver.
 | `OpenedProgram`, `ProgramBody` | a program being decompiled: its analyses that are ready, and each function's C |
 | `CacheBody` | an open cache of results (`Core.Cache`) |
 | `KnowledgeBody` | an open knowledge base (`Core.KnowledgeBase`) |
+| `BodyCalls` | function bodies a compile's caller gives as calls (`Core.BuildTools`) |
+| `CrashGuard` | a crash in the decompiler or a build tool comes back as a code |
 | `ExportGate.hpp` | the gate every export goes through: no exception crosses it |
-| `CoreExports.cpp`, `DriverExports.cpp`, `VolumeExports.cpp`, `DecompilerExports.cpp`, `CacheExports.cpp`, `KnowledgeExports.cpp` | the C exports |
+| `CoreExports.cpp`, `DriverExports.cpp`, `VolumeExports.cpp`, `DecompilerExports.cpp`, `CacheExports.cpp`, `KnowledgeExports.cpp`, `BuildExports.cpp` | the C exports |
 
 ## Exports
 
 By manager ([the kernel's design](../../docs/design/kernel.md)), with their ordinals in `component.json`: `Ke` (start and stop), `Ob`
 (objects and handles) and `Io` (drivers, images, volumes) in `CbCore.h`; `Dc` (opened programs, functions as C) in `CbDecompiler.h`; `Cc`
-(results kept on disk) in `CbCache.h`; `Cm` (names, types and the names of bodies) in `CbKnowledge.h`.
+(results kept on disk) in `CbCache.h`; `Cm` (names, types and the names of bodies) in `CbKnowledge.h`; `Bd` (the C compilers and
+the linker) in `CbBuild.h`.
 
 ## Dependencies
 
 `Platform.dll`: the time an object is created, the status codes, reading files and loading driver DLLs. `Core.Decompiler.lib`: the decompiler
 engine, linked in whole. `Core.Cache.lib`: the cache of results. `Core.KnowledgeBase.lib`: the knowledge base.
+`Core.BuildTools.lib`: the C compilers and the linker.

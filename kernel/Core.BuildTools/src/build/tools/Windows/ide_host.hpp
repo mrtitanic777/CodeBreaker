@@ -1,4 +1,4 @@
-// build/owide/Windows/ide_host.hpp -- the host side of the OpenWatcom IDE interface (idedll.h), for every tool CodeBreaker runs in-process
+// build/tools/Windows/ide_host.hpp -- the host side of the OpenWatcom IDE interface (idedll.h), for every tool CodeBreaker runs in-process
 // (x86cc: wcc and wcc386; x86link: wlink). It is what each tool's own driver is (watcom/c/idedrv.c with maindrv.c): init, pass the
 // init info, run once with the command line, fini; the messages come through the same callbacks, formatted by the tool's own
 // IdeMsgFormat, banner/debug/notes on stdout and the rest on stderr; GetInfo answers environment variables from the run's
@@ -12,7 +12,6 @@
 #include <mutex>
 #include <optional>
 #include <string>
-#include <utility>
 #include <vector>
 
 #include "build/owide/run.hpp"
@@ -50,12 +49,5 @@ Run run(const Tool& tool, const std::string& command, const std::filesystem::pat
 
 // A variable as the tool sees it: the run's environment (names compared without case), else the process's.
 std::optional<std::string> environment_value(const std::map<std::string, std::string>& environment, const std::string& name);
-
-using RunFn = std::function<Run(const std::vector<std::string>& args, const std::filesystem::path& folder,
-                                const std::map<std::string, std::string>& environment)>;
-
-// From now on process::run runs each program named in `programs` (lower case, with and without .exe) with its function instead
-// of starting it, unless the process's variable `choice` is "exe".
-void install(const char* choice, std::vector<std::pair<std::string, RunFn>> programs);
 
 }  // namespace cb::build::owide

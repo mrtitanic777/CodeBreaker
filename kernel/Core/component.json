@@ -3,10 +3,19 @@
   "kind": "dll",
   "layer": "core",
   "prefix": "",
-  "managers": ["Cc", "Cm", "Dc", "Io", "Ke", "Ob"],
-  "description": "The kernel: the object manager, handles with reference counts, the namespace (\\Caches, \\Drivers, \\Knowledge, \\Modules, \\ObjectTypes, \\Subsystems, \\Volumes), and the driver model that opens files as modules (programs) and volumes (containers of files), the decompiler, which keeps opened programs ready, the cache of results, and the knowledge base.",
+  "managers": [
+    "Bd",
+    "Cc",
+    "Cm",
+    "Dc",
+    "Io",
+    "Ke",
+    "Ob"
+  ],
+  "description": "The kernel: the object manager, handles with reference counts, the namespace (\\Caches, \\Drivers, \\Knowledge, \\Modules, \\ObjectTypes, \\Subsystems, \\Volumes), and the driver model that opens files as modules (programs) and volumes (containers of files), the decompiler, which keeps opened programs ready, the cache of results, the knowledge base, and the build tools.",
   "dependencies": [
     "Platform.dll",
+    "Core.BuildTools.lib",
     "Core.Cache.lib",
     "Core.KnowledgeBase.lib",
     "Core.Decompiler.lib"
@@ -271,6 +280,18 @@
     {
       "name": "CmQueryBodyCounts",
       "ordinal": 317
+    },
+    {
+      "name": "BdQueryTools",
+      "ordinal": 400
+    },
+    {
+      "name": "BdCompileSource",
+      "ordinal": 401
+    },
+    {
+      "name": "BdLinkProgram",
+      "ordinal": 402
     }
   ]
 }

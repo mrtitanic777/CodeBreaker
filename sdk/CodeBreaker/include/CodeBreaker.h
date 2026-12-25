@@ -2,6 +2,7 @@
 #ifndef CODEBREAKER_H
 #define CODEBREAKER_H
 
+#include "CbBuild.h"
 #include "CbCache.h"
 #include "CbCore.h"
 #include "CbDecompiler.h"

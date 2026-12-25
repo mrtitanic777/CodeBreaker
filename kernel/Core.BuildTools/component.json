@@ -1,0 +1,24 @@
+{
+  "name": "Core.BuildTools",
+  "kind": "lib",
+  "layer": "core",
+  "prefix": "",
+  "description": "The build tools inside the kernel: OpenWatcom's C compilers and linker, run in the process.",
+  "dependencies": [
+    "Runtime.lib"
+  ],
+  "exports": [],
+  "linked": {
+    "target": "cb_build_tools",
+    "apart": [
+      {
+        "folder": "src/build/x86cc",
+        "why": "OpenWatcom's source, kept close to its origin so its fixes and ours can be compared (OPEN_WATCOM.md); its file layer is its own."
+      },
+      {
+        "folder": "src/build/x86link",
+        "why": "OpenWatcom's source, kept close to its origin so its fixes and ours can be compared (OPEN_WATCOM.md); its file layer is its own."
+      }
+    ]
+  }
+}

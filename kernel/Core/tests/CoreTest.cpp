@@ -134,6 +134,7 @@ int RunDriverTests();  // DriverTest.cpp
 int RunDecompilerTests();  // DecompilerTest.cpp
 int RunCacheTests();       // CacheTest.cpp
 int RunKnowledgeTests();   // KnowledgeTest.cpp
+int RunBuildTests();       // BuildTest.cpp
 
 int main() {
     TestStartAndVersion();
@@ -145,6 +146,7 @@ int main() {
     failures += RunDecompilerTests();
     failures += RunCacheTests();
     failures += RunKnowledgeTests();
+    failures += RunBuildTests();
     if (failures != 0) {
         std::fprintf(stderr, "%d checks failed\n", failures);
         return 1;

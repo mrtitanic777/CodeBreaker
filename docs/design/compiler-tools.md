@@ -26,8 +26,8 @@ programs they rebuild, so "a valid program" is not enough: the engine has to mak
 | Engine | Where its source came from | Licence of that source |
 |---|---|---|
 | x86asm | A C++ port of NASM 3.02's files, one module per NASM file, plus CodeBreaker's MASM-compatible mode | NASM's, BSD-2-Clause (`subsystems/Toolchain/src/x86asm/LICENSE.txt`) |
-| x86link | OpenWatcom's own `wlink` source and the support libraries it uses, then made typed C++ | Sybase Open Watcom Public License 1.0 (`subsystems/Build/src/build/x86link/LICENSE.txt`) |
-| x86cc | OpenWatcom's own `wcc` and `wcc386` source, built as libraries | Sybase Open Watcom Public License 1.0 (`subsystems/Build/src/build/x86cc/LICENSE.txt`) |
+| x86link | OpenWatcom's own `wlink` source and the support libraries it uses, then made typed C++ | Sybase Open Watcom Public License 1.0 (`kernel/Core.BuildTools/src/build/x86link/LICENSE.txt`) |
+| x86cc | OpenWatcom's own `wcc` and `wcc386` source, built as libraries | Sybase Open Watcom Public License 1.0 (`kernel/Core.BuildTools/src/build/x86cc/LICENSE.txt`) |
 
 The complete source of the two OpenWatcom engines, with CodeBreaker's changes, is in their folders above; each has an
 `OPEN_WATCOM.md` notice. They came from CodeBreaker's fork of OpenWatcom v2
@@ -87,7 +87,7 @@ in `docs/history/x86asm-generators`.
 
 ## x86link: the linker
 
-`subsystems/Build/src/build/x86link`. It replaced running `wlink.exe` for every caller (build driver, module builds, flat thunks,
+`kernel/Core.BuildTools/src/build/x86link`. It replaced running `wlink.exe` for every caller (build driver, module builds, flat thunks,
 the lane kit, the VxD and DOS writers).
 
 | Output | `system` or `format` | Inputs |
@@ -146,7 +146,7 @@ a link given no command reads an empty one (`wlink` read the host's command line
 
 ## x86cc: the C compilers
 
-`subsystems/Build/src/build/x86cc`: `wcc386` (32-bit flat) and `wcc` (16-bit segmented), built as the libraries `cb_wcc_386` and
+`kernel/Core.BuildTools/src/build/x86cc`: `wcc386` (32-bit flat) and `wcc` (16-bit segmented), built as the libraries `cb_wcc_386` and
 `cb_wcc_i86`. Every global is renamed per target (`cbnames.h`, written at configure time from `generated/common/cbnames.txt`), so both
 compilers and the linker live in one program. A compile behaves as the program does for the same arguments in the same folder: same
 object and messages, exit 0 or 1. `x86cc::compile(target, args, folder)` is the entry; `x86cc::install()` makes `process::run` answer

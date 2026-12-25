@@ -35,6 +35,16 @@
     },
     {
       "group": "kernel",
+      "name": "Core.BuildTools",
+      "layer": "core",
+      "areas": [
+        "build_tools"
+      ],
+      "target": "cb_build_tools",
+      "description": "The C compilers and the linker inside the kernel."
+    },
+    {
+      "group": "kernel",
       "name": "Core.Database",
       "layer": "core",
       "areas": [

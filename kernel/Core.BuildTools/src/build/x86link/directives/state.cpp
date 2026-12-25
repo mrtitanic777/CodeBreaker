@@ -20,6 +20,7 @@ void begin_link(Link& link) {
     the_state->reader.set_link(link);
 }
 void end_link() { the_state.reset(); }
+void abandon_link() { (void)the_state.release(); }
 
 Reader& reader() { return state().reader; }
 Flag& cmd_flags() { return state().flags; }

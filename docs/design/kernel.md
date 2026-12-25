@@ -25,13 +25,14 @@ separate program that decides what counts as proven.
 
 | Part | State |
 |---|---|
-| Exports by manager (`Ob`, `Io`, `Ke`, `Dc`), checked by RuleCheck | done |
+| Exports by manager (`Ob`, `Io`, `Ke`, `Dc`, `Cc`, `Cm`, `Bd`), checked by RuleCheck | done |
 | The decompiler in Core.dll (`Dc`) | done; its text is `decompiler.exe`'s, byte for byte, on the modules measured below |
 | CodeBreaker's commands using `Dc` | done for up to 64 functions of an x86 program at a time; a larger module, another processor, or a second try at an oversized function still starts `decompiler.exe` |
 | Judge.exe | done: it judges in its own process, and the store takes a match from no other; on `lz32.dll` every verdict, reason and source is as before |
 | A small Judge.exe (only the emulator, the comparison and the formats) | not yet: it links the whole engine, 29 MB |
 | CodeBreaker.dll, the only door into the kernel | done for the shells and the SDK, which RuleCheck holds to it. The engine's own decompile calls still open Core.dll directly |
 | `Worker.exe`: a worker process with its own copy of the kernel, for a module's functions | done |
+| The cache (`Cc`), names and types (`Cm`), and the C compilers and linker (`Bd`) in Core.dll | done |
 | The other managers below | not yet: their code is still in the linked components |
 
 ## What goes where
@@ -53,7 +54,7 @@ Every export of Core.dll starts with its manager's two letters, so one search fi
 | `Dc` | decompiler | opened programs, functions as C | yes | 100–199 |
 | `Cc` | cache | results and what each was made from, so only what changed is redone | yes | 200–299 |
 | `Cm` | knowledge | names, types and signatures, as the registry holds settings | yes | 300–399 |
-| `Bd` | build | compilers, assembler, linker | | 400–499 |
+| `Bd` | build | compilers, linker; the assembler next | yes | 400–499 |
 | `Em` | emulator | running code, for the kernel's own use | | 500–599 |
 | `Fm` | formats | what the drivers share | | 600–699 |
 | `Mm` | memory | the engines' allocator and limits | | 700–799 |
@@ -142,6 +143,23 @@ Measured on 2026-12-24 with a kind of 5,000 pieces, two runs of each taking turn
 | Read the whole kind, 1 thread | 11.2-12.4 ms | 12.2-13.0 ms |
 | Read the whole kind, 8 threads | 8.7-8.9 ms | 2.2-2.4 ms |
 | Digest, 8 threads | 6.5-6.9 us | 7.4-7.6 us |
+
+## How the build tools work in the kernel
+
+`BdCompileSource` is one compile and `BdLinkProgram` one link: the arguments, the folder and the variables go in; the files are written, and the
+messages and the exit code come back. The code is OpenWatcom's, moved as it was (`kernel/Core.BuildTools`).
+
+- **Several at once.** Each compile has a state of its own and each link's belongs to its thread, so nothing waits. Before, one lock held all
+  compiles and one all links.
+- **A crash ends one run.** The caller gets `CB_STATUS_UNHANDLED_EXCEPTION`; what the run held is left alone, and the next starts new.
+- **Bodies as calls.** A function's body can come from the caller as steps (`CbBodyStep`) instead of text, which is how L2 is compiled directly.
+
+| Recorded runs, replayed (the same objects, files and messages every time) | One at a time | Eight threads |
+|---|---|---|
+| 176 compiles | 3.3 s | 0.55 s |
+| 47 links | 1.9 s | 0.47 s |
+
+(December 24, 2026, on a computer busy with other work. The old code held a lock, so it always ran one at a time.)
 
 ## How the commands reach it
 

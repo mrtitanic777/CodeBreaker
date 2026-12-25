@@ -102,6 +102,7 @@
       "dependencies": [],
       "usedBy": [
         "Core.Base.lib",
+        "Core.BuildTools.lib",
         "Core.Cache.lib",
         "Core.Database.lib",
         "Core.Decompiler.lib",
@@ -155,8 +156,8 @@
       "exports": [],
       "linked": true,
       "files": 125,
-      "lines": 24120,
-      "publicHeaderLines": 8301,
+      "lines": 24122,
+      "publicHeaderLines": 8303,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
     },
@@ -165,9 +166,10 @@
       "folder": "kernel/Core",
       "layer": "core",
       "kind": "dll",
-      "description": "The kernel: the object manager, handles with reference counts, the namespace (\\Caches, \\Drivers, \\Knowledge, \\Modules, \\ObjectTypes, \\Subsystems, \\Volumes), and the driver model that opens files as modules (programs) and volumes (containers of files), the decompiler, which keeps opened programs ready, the cache of results, and the knowledge base.",
+      "description": "The kernel: the object manager, handles with reference counts, the namespace (\\Caches, \\Drivers, \\Knowledge, \\Modules, \\ObjectTypes, \\Subsystems, \\Volumes), and the driver model that opens files as modules (programs) and volumes (containers of files), the decompiler, which keeps opened programs ready, the cache of results, the knowledge base, and the build tools.",
       "dependencies": [
         "Platform.dll",
+        "Core.BuildTools.lib",
         "Core.Cache.lib",
         "Core.KnowledgeBase.lib",
         "Core.Decompiler.lib"
@@ -180,6 +182,7 @@
         "Formats.Media.dll",
         "Formats.Windows.dll",
         "Formats.Xbox.dll",
+        "Build.lib",
         "Decompiler.lib",
         "CodeBreaker.dll",
         "Scripts.exe"
@@ -444,11 +447,23 @@
         {
           "name": "CmQueryBodyCounts",
           "ordinal": 317
+        },
+        {
+          "name": "BdQueryTools",
+          "ordinal": 400
+        },
+        {
+          "name": "BdCompileSource",
+          "ordinal": 401
+        },
+        {
+          "name": "BdLinkProgram",
+          "ordinal": 402
         }
       ],
-      "files": 41,
-      "lines": 4026,
-      "publicHeaderLines": 571,
+      "files": 46,
+      "lines": 4652,
+      "publicHeaderLines": 719,
       "largestFile": "tests/DriverTest.cpp",
       "largestFileLines": 356,
       "longestFunction": "TestOpenImage",
@@ -502,6 +517,27 @@
       "publicHeaderLines": 1341,
       "largestFile": "tests/cache_test.cpp",
       "largestFileLines": 669
+    },
+    {
+      "binary": "Core.BuildTools.lib",
+      "folder": "kernel/Core.BuildTools",
+      "layer": "core",
+      "kind": "lib",
+      "description": "The build tools inside the kernel: OpenWatcom's C compilers and linker, run in the process.",
+      "dependencies": [
+        "Runtime.lib"
+      ],
+      "usedBy": [
+        "Core.dll",
+        "Build.lib"
+      ],
+      "exports": [],
+      "linked": true,
+      "files": 1266,
+      "lines": 281432,
+      "publicHeaderLines": 308,
+      "largestFile": "src/build/x86cc/front/scan/sjis2unc.h",
+      "largestFileLines": 7264
     },
     {
       "binary": "Core.Cache.lib",
@@ -1008,9 +1044,11 @@
       "folder": "subsystems/Build",
       "layer": "subsystem",
       "kind": "lib",
-      "description": "Building programs again from source: the assemblers, the x86 compiler and linker, and disc and boot images.",
+      "description": "Building programs again from source: the assemblers, the build of whole modules, and disc and boot images.",
       "dependencies": [
         "Core.Base.lib",
+        "Core.BuildTools.lib",
+        "Core.dll",
         "Decompiler.lib",
         "Formats.Media.dll",
         "Formats.Platforms.lib",
@@ -1028,11 +1066,11 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 1348,
-      "lines": 309311,
-      "publicHeaderLines": 2418,
-      "largestFile": "src/build/x86cc/front/scan/sjis2unc.h",
-      "largestFileLines": 7264
+      "files": 89,
+      "lines": 28272,
+      "publicHeaderLines": 2299,
+      "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
+      "largestFileLines": 2449
     },
     {
       "binary": "Compare.lib",
@@ -1944,8 +1982,8 @@
         }
       ],
       "files": 5,
-      "lines": 265,
-      "publicHeaderLines": 33,
+      "lines": 266,
+      "publicHeaderLines": 34,
       "largestFile": "tests/SdkTest.cpp",
       "largestFileLines": 95,
       "longestFunction": "CbSdk_LoadDrivers",
@@ -2178,8 +2216,8 @@
     }
   ],
   "totals": {
-    "components": 59,
-    "lines": 1610875,
-    "exports": 91
+    "components": 60,
+    "lines": 1611897,
+    "exports": 94
   }
 }

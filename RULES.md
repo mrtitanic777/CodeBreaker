@@ -20,6 +20,7 @@ CodeBreaker/
   kernel/Core/            Core.dll           the kernel: object manager, handles, the namespace, the decompiler
   kernel/Core.Decompiler/ (in Core.dll)      the decompiler engine
   kernel/Core.Cache/      (in Core.dll)      the cache of results
+  kernel/Core.BuildTools/ (in Core.dll)      the C compilers and the linker
   kernel/Core.KnowledgeBase/ (in Core.dll)   names, types and the names of bodies
   drivers/<Name>/         Formats.Windows.dll ... format drivers (one family of formats each)
   subsystems/<Name>/      Decompiler, Language.L2, Emulator ...
@@ -76,7 +77,7 @@ and tests are.
 - A component may include only its own headers and the public headers of the components listed in its
   `component.json` `dependencies`.
 - No cycles.
-- The kernel is made of parts: `Core.dll` may link the linked components of its own layer (`Core.Decompiler`, `Core.Cache`, `Core.KnowledgeBase`).
+- The kernel is made of parts: `Core.dll` may link the linked components of its own layer (`Core.Decompiler`, `Core.Cache`, `Core.KnowledgeBase`, `Core.BuildTools`).
 - The core layer's libraries that the programs link (`Core.Base`, `Core.Knowledge`) may call `Core.dll`, as a client. The kernel's own parts never do: that is a cycle.
 - The SDK and the shells reach the kernel through its door, `CodeBreaker.dll`, which passes on `Core.dll`'s exports under their own
   names and ordinals (`"forwards"` in its `component.json`). They never depend on `Core.dll` itself.
@@ -231,7 +232,7 @@ A linked component may hold a folder that is not written, or not built, as part 
 the library that converted games are built with. It says so, with the reason:
 
 ```json
-"linked": { "target": "cb_build", "apart": [ { "folder": "src/build/x86cc", "why": "OpenWatcom's source, kept close to its origin ..." } ] }
+"linked": { "target": "cb_build_tools", "apart": [ { "folder": "src/build/x86cc", "why": "OpenWatcom's source, kept close to its origin ..." } ] }
 ```
 
 Inside it, rule 13 is not asked, folders keep their names, and `../` may be used as long as it stays inside the folder. A component

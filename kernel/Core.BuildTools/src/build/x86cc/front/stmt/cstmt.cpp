@@ -32,7 +32,7 @@
 
 #include <unordered_map>
 
-#include "../../l2body.hpp"
+#include "build/x86cc/l2body.hpp"
 
 #include "cvars.h"
 #include "cmacadd.h"
@@ -2257,7 +2257,7 @@ private:
     std::string why_;
 };
 
-thread_local x86cc::BodySource *HostBodies = NULL;   /* the host's, for the compile this thread is running (x86cc.cpp) */
+thread_local x86cc::BodySource *HostBodies = NULL;   /* the host's, for the compile this thread is running (build/tools/Windows/compilers.cpp) */
 
 }  // namespace
 

@@ -6,6 +6,7 @@ set(CB_AREA_ROOTS
   ${CB_REPO}/kernel/Runtime/include
   ${CB_REPO}/kernel/Core.Base/include
   ${CB_REPO}/kernel/Core.Cache/include
+  ${CB_REPO}/kernel/Core.BuildTools/include
   ${CB_REPO}/kernel/Core.KnowledgeBase/include
   ${CB_REPO}/kernel/Core.Database/include
   ${CB_REPO}/kernel/Core.Knowledge/include
@@ -58,6 +59,7 @@ set(CB_AREA_ROOTS
   ${CB_REPO}/kernel/Runtime/src
   ${CB_REPO}/kernel/Core.Base/src
   ${CB_REPO}/kernel/Core.Cache/src
+  ${CB_REPO}/kernel/Core.BuildTools/src
   ${CB_REPO}/kernel/Core.KnowledgeBase/src
   ${CB_REPO}/kernel/Core.Database/src
   ${CB_REPO}/kernel/Core.Knowledge/src
@@ -113,6 +115,9 @@ set(CB_SRC_base "${CB_REPO}/kernel/Core.Base/src")
 set(CB_TESTS_base "${CB_REPO}/kernel/Core.Base/tests")
 set(CB_ONE_AREA_Core.Base "base")
 set(CB_SRC_cache "${CB_REPO}/kernel/Core.Cache/src")
+set(CB_SRC_build_tools "${CB_REPO}/kernel/Core.BuildTools/src")
+set(CB_TESTS_build_tools "${CB_REPO}/kernel/Core.BuildTools/tests")
+set(CB_ONE_AREA_Core.BuildTools "build_tools")
 set(CB_SRC_knowledge_base "${CB_REPO}/kernel/Core.KnowledgeBase/src")
 set(CB_TESTS_cache "${CB_REPO}/kernel/Core.Cache/tests")
 set(CB_TESTS_knowledge_base "${CB_REPO}/kernel/Core.KnowledgeBase/tests")
@@ -230,6 +235,7 @@ set(CB_AREA_analyze "${CB_REPO}/subsystems/Analysis/src")
 set(CB_AREA_app "${CB_REPO}/shells/CodeBreaker.App/src")
 set(CB_AREA_base "${CB_REPO}/kernel/Core.Base/src")
 set(CB_AREA_cache "${CB_REPO}/kernel/Core.Cache/src")
+set(CB_AREA_build_tools "${CB_REPO}/kernel/Core.BuildTools/src")
 set(CB_AREA_knowledge_base "${CB_REPO}/kernel/Core.KnowledgeBase/src")
 set(CB_AREA_database "${CB_REPO}/kernel/Core.Database/src")
 set(CB_AREA_build "${CB_REPO}/subsystems/Build/src")
@@ -505,7 +511,7 @@ set_property(GLOBAL PROPERTY CB_AREAS "")
 # area's library never takes their sources; each is added below with add_subdirectory or compiled by its own rules.
 set(CB_ENGINE_DIRS
   decompile/engine exact/emu/dosexec l2/support translate/frontends/python/pyfront formats/xex
-  third_party build/x86link build/x86cc build/owide build/replay)
+  third_party build/x86link build/x86cc build/replay)
 # The L2 hub (app/layers_test.cpp, area_of): the typed tree, its index, rewriting helpers and desugaring, and its documents, the library facade every caller writes C and C++17
 # through (native_l2), the C and C++17 back ends on the tree, the Java object model they share and the literal and tree helpers every L2 back end uses (l2_kit). It lives in translate/ but is
 # its own library, cb_l2, a layer below everything that emits into it (the decompiler included), so translate's library is not
@@ -683,43 +689,27 @@ add_executable(format_check EXCLUDE_FROM_ALL ${CB_REPO}/drivers/Formats.Platform
 cb_apply_flags(format_check)
 target_link_libraries(format_check PRIVATE cb_platforms cb_formats cb_core)
 
-# The linker (build/x86link: began as OpenWatcom's wlink, from its own source; Windows: its file layer is Win32)
+# The kernel's build tools (kernel/Core.BuildTools): OpenWatcom's linker, wlink (build/x86link), and its C compilers, wcc and wcc386
+# (build/x86cc, their globals renamed per target), from their own source, and the host that runs them (build/tools). Windows: their file layers are Win32.
 if(WIN32)
-  add_subdirectory(${CB_REPO}/subsystems/Build/src/build/x86link "${CMAKE_BINARY_DIR}/wlink")
-  # OpenWatcom's C compilers from their own source (build/x86cc: wcc and wcc386, their globals renamed per target)
-  add_subdirectory(${CB_REPO}/subsystems/Build/src/build/x86cc "${CMAKE_BINARY_DIR}/x86cc")
+  add_subdirectory(${CB_REPO}/kernel/Core.BuildTools/src/build/x86link "${CMAKE_BINARY_DIR}/wlink")
+  add_subdirectory(${CB_REPO}/kernel/Core.BuildTools/src/build/x86cc "${CMAKE_BINARY_DIR}/x86cc")
 endif()
-# owide: the host side of the OpenWatcom IDE interface, the one both tools are driven through (build/owide/Windows/ide_host.cpp; Windows only, as the tools are)
+cb_area(build_tools)
 if(WIN32)
-  add_library(cb_owide STATIC ${CB_REPO}/subsystems/Build/src/build/owide/Windows/ide_host.cpp)
-  cb_apply_flags(cb_owide)
-  target_link_libraries(cb_owide PUBLIC cb_core)
-endif()
-# x86link: the linker as CodeBreaker calls it (build/x86link/x86link.cpp)
-add_library(cb_x86link STATIC ${CB_REPO}/subsystems/Build/src/build/x86link/x86link.cpp)
-cb_apply_flags(cb_x86link)
-target_link_libraries(cb_x86link PRIVATE cb_core)
-if(WIN32)
-  target_link_libraries(cb_x86link PRIVATE cb_owide cb_wlink)
-endif()
-# x86cc: the C compilers as CodeBreaker calls them (build/x86cc/x86cc.cpp)
-add_library(cb_x86cc STATIC ${CB_REPO}/subsystems/Build/src/build/x86cc/x86cc.cpp)
-cb_apply_flags(cb_x86cc)
-target_link_libraries(cb_x86cc PRIVATE cb_core)
-if(WIN32)
-  target_link_libraries(cb_x86cc PRIVATE cb_owide cb_wcc_i86 cb_wcc_386)
+  target_link_libraries(cb_build_tools PUBLIC cb_wlink cb_wcc_i86 cb_wcc_386)
 endif()
 # (what the compilers are made of, for the keys of cached compiles: build/x86cc/identity.cmake)
-file(GLOB_RECURSE CB_X86CC_FILES CONFIGURE_DEPENDS "${CB_REPO}/subsystems/Build/src/build/x86cc/*")
+file(GLOB_RECURSE CB_X86CC_FILES CONFIGURE_DEPENDS "${CB_REPO}/kernel/Core.BuildTools/src/build/x86cc/*")
 set(CB_X86CC_IDENTITY_DIR "${CMAKE_BINARY_DIR}/generated/x86cc")
 add_custom_command(OUTPUT "${CB_X86CC_IDENTITY_DIR}/identity.stamp" BYPRODUCTS "${CB_X86CC_IDENTITY_DIR}/x86cc_identity.hpp"
-  COMMAND "${CMAKE_COMMAND}" "-DROOT=${CB_REPO}/subsystems/Build/src/build/x86cc" "-DOUT=${CB_X86CC_IDENTITY_DIR}/x86cc_identity.hpp"
-          -P "${CB_REPO}/subsystems/Build/src/build/x86cc/identity.cmake"
+  COMMAND "${CMAKE_COMMAND}" "-DROOT=${CB_REPO}/kernel/Core.BuildTools/src/build/x86cc" "-DOUT=${CB_X86CC_IDENTITY_DIR}/x86cc_identity.hpp"
+          -P "${CB_REPO}/kernel/Core.BuildTools/src/build/x86cc/identity.cmake"
   COMMAND "${CMAKE_COMMAND}" -E touch "${CB_X86CC_IDENTITY_DIR}/identity.stamp"
   DEPENDS ${CB_X86CC_FILES} VERBATIM)
 add_custom_target(cb_x86cc_identity DEPENDS "${CB_X86CC_IDENTITY_DIR}/identity.stamp")
-add_dependencies(cb_x86cc cb_x86cc_identity)
-target_include_directories(cb_x86cc PRIVATE "${CB_X86CC_IDENTITY_DIR}")
+add_dependencies(cb_build_tools cb_x86cc_identity)
+target_include_directories(cb_build_tools PRIVATE "${CB_X86CC_IDENTITY_DIR}")
 # The proof of both tools against the captured runs (build/replay): a library of its own that only cb_tests and the replay programs
 # link (x86cc_replay / x86link_replay <corpus> <scratch> <watcom rel folder>), so codebreaker.exe does not carry it.
 add_library(cb_build_replay STATIC ${CB_REPO}/subsystems/Build/src/build/replay/replay_case.cpp ${CB_REPO}/subsystems/Build/src/build/replay/x86cc_replay.cpp ${CB_REPO}/subsystems/Build/src/build/replay/x86link_replay.cpp)
@@ -839,13 +829,14 @@ get_property(CB_ALL_AREAS GLOBAL PROPERTY CB_AREAS)
 # ---- the libraries each library links to: A names B when code of A calls code B defines. The graph has no cycles, and GNU ld reads each library once,
 # in order, so a call that makes one fails the Linux link: move the shared piece down, or invert the call. ----
 target_link_libraries(cb_analyze PUBLIC cb_base cb_core cb_formats cb_jobs cb_knowledge cb_platforms cb_symbols)
-target_link_libraries(cb_app PUBLIC cb_analyze cb_base cb_build cb_compare cb_core cb_coverage cb_decompile cb_engine cb_exact cb_files cb_formats cb_invert cb_java cb_jobs cb_knowledge cb_naming cb_platforms cb_recompile cb_source cb_store cb_symbols cb_toolchain cb_translate cb_ui cb_verify cb_x86cc cb_x86link cb_xna)
+target_link_libraries(cb_app PUBLIC cb_analyze cb_base cb_build cb_compare cb_core cb_coverage cb_decompile cb_engine cb_exact cb_files cb_formats cb_invert cb_java cb_jobs cb_knowledge cb_naming cb_platforms cb_recompile cb_source cb_store cb_symbols cb_toolchain cb_translate cb_ui cb_verify cb_xna)
 target_link_libraries(cb_base PUBLIC cb_core cb_database)
 target_link_libraries(cb_cache PUBLIC cb_core cb_database)
+target_link_libraries(cb_build_tools PUBLIC cb_core)
 target_link_libraries(cb_knowledge_base PUBLIC cb_core cb_database)
 target_link_libraries(cb_database PUBLIC cb_core cb_sqlite3)
-target_link_libraries(cb_build PUBLIC cb_base cb_core cb_decompile cb_exact cb_formats cb_l2 cb_platforms cb_store cb_symbols cb_toolchain cb_x86cc cb_x86link)
-target_link_libraries(cb_build_replay PUBLIC cb_core cb_x86cc cb_x86link)
+target_link_libraries(cb_build PUBLIC cb_base cb_core cb_decompile cb_exact cb_formats cb_l2 cb_platforms cb_store cb_symbols cb_toolchain)
+target_link_libraries(cb_build_replay PUBLIC cb_build cb_core)
 target_link_libraries(cb_compare PUBLIC cb_analyze cb_base cb_core cb_decompile cb_formats cb_jobs cb_knowledge cb_platforms cb_store)
 target_link_libraries(cb_coverage PUBLIC cb_base cb_core cb_engine cb_formats cb_platforms cb_store cb_verify)
 target_link_libraries(cb_decompile PUBLIC cb_analyze cb_base cb_core cb_formats cb_knowledge cb_l2 cb_platforms cb_store cb_symbols cb_toolchain)
@@ -874,8 +865,6 @@ target_link_libraries(cb_toolchain PUBLIC cb_base cb_core cb_formats cb_symbols)
 target_link_libraries(cb_translate PUBLIC cb_base cb_core cb_dotnet cb_java cb_l2 cb_pyfront cb_pysupport)
 target_link_libraries(cb_ui PUBLIC cb_analyze cb_base cb_compare cb_core cb_coverage cb_decompile cb_engine cb_formats cb_java cb_knowledge cb_naming cb_platforms cb_source cb_store cb_symbols cb_verify)
 target_link_libraries(cb_verify PUBLIC cb_base cb_build cb_core cb_decompile cb_emulate cb_formats cb_java cb_jobs cb_knowledge cb_l2 cb_platforms cb_source cb_store cb_symbols cb_toolchain cb_zlib)
-target_link_libraries(cb_x86cc PUBLIC cb_core)
-target_link_libraries(cb_x86link PUBLIC cb_core)
 target_link_libraries(cb_xna PUBLIC cb_base cb_core cb_decompile cb_dotnet cb_formats cb_java cb_store)
 
 target_link_libraries(cb_tests PRIVATE ${CB_ALL_AREAS})

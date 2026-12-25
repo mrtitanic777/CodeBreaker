@@ -27,13 +27,13 @@ CB_TEST("knowledge_base.readers_see_whole_writes_only", [] {
     std::vector<std::thread> readers;
     for (int t = 0; t < 4; ++t)
         readers.emplace_back([&] {
-            while (!stop) {
+            do {   // (once at least: on a busy computer the writes may be over before a reader starts)
                 const auto pieces = base.pieces("p", "k", "");
                 bool same = pieces.size() == 20;
                 for (const auto& piece : pieces) same = same && piece.digest == pieces.front().digest;
                 wrong += same ? 0 : 1;
                 ++reads;
-            }
+            } while (!stop);
         });
     for (int i = 1; i <= 50; ++i) make(std::to_string(i));
     stop = true;

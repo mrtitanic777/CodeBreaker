@@ -1,9 +1,6 @@
-// build/owide/Windows/ide_host.cpp -- see ide_host.hpp.
-#include "build/owide/Windows/ide_host.hpp"
+// build/tools/Windows/ide_host.cpp -- see ide_host.hpp.
+#include "build/tools/Windows/ide_host.hpp"
 
-
-#include <cctype>
-#include <chrono>
 #include <cstring>
 #include <optional>
 #include <utility>
@@ -12,7 +9,6 @@
 #include "core/error.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
-#include "core/process.hpp"
 #include "core/text.hpp"
 
 namespace cb::build::owide {
@@ -128,7 +124,10 @@ Run run(const Tool& tool, const std::string& command, const stdfs::path& folder,
     struct Fini {
         const Tool& tool;
         IDEDllHdl hdl;
-        ~Fini() { end(); }
+        bool running = false;   // (set while the tool works: a run a crash cut short is never used or freed again)
+        ~Fini() {
+            if (!running) end();
+        }
         void end() {
             const IDEDllHdl ended = std::exchange(hdl, nullptr);
             if (ended == nullptr) return;
@@ -159,31 +158,12 @@ Run run(const Tool& tool, const std::string& command, const stdfs::path& folder,
         }
     } given{after_run, static_cast<bool>(before_run)};
     if (before_run) before_run();
+    fini.running = true;
     const int runcode = tool.run(dll, command.c_str(), &fatal);
+    fini.running = false;
     fini.end();
     host.run.exit_code = (fatal || runcode != 0) ? 1 : 0;   // maindrv.c: EXIT_SUCCESS only for IDEDRV_SUCCESS
     return std::move(host.run);
-}
-
-void install(const char* choice, std::vector<std::pair<std::string, RunFn>> programs) {
-    process::add_in_process([choice, programs = std::move(programs)](const process::ProcessSpec& spec) -> std::optional<process::ProcessResult> {
-        std::string program = stdfs::path(spec.argv[0]).filename().string();
-        for (char& ch : program) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-        const RunFn* fn = nullptr;
-        for (const auto& [name, f] : programs)
-            if (program == name) fn = &f;
-        if (fn == nullptr) return std::nullopt;
-        if (const auto pick = env::get(choice); pick && *pick == "exe") return std::nullopt;
-        const auto started = std::chrono::steady_clock::now();
-        const Run r = (*fn)(std::vector<std::string>(spec.argv.begin() + 1, spec.argv.end()),
-                            spec.cwd ? *spec.cwd : stdfs::current_path(), spec.env);
-        process::ProcessResult out;
-        out.exit_code = static_cast<std::uint32_t>(r.exit_code);
-        out.out.assign(r.out.begin(), r.out.end());
-        out.err.assign(r.err.begin(), r.err.end());
-        out.elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started);
-        return out;
-    });
 }
 
 }  // namespace cb::build::owide

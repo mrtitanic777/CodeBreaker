@@ -100,7 +100,7 @@ KERNEL, GDI and USER's segment 1 must keep the original's size. This was the lar
 - **OpenWatcom writes a 14-byte Windows prologue** for a far function. A function that finds no room, and whose original had no
   Windows far prologue, is compiled again with `-zW` (`refit_without_prologue`, `windows_far_prologue` in `module_build16.cpp`).
 - **A stub that takes parameters got a BP frame** whatever the flags (measured with every `-o` switch and convention). Fixed in our
-  compiler: `NeedBPProlog` (`subsystems/Build/src/build/x86cc/codegen/x86/shared/x86proc.cpp`) asks for BP only when an instruction
+  compiler: `NeedBPProlog` (`kernel/Core.BuildTools/src/build/x86cc/codegen/x86/shared/x86proc.cpp`) asks for BP only when an instruction
   names a stack parameter, so `mov ax,1 / retf 2` fits its 6 bytes.
 - **An unneeded pad byte:** `-os` code is byte aligned, but the packer padded an object at an odd offset. `pack_holes`
   (`subsystems/Build/src/module_pack.cpp`) takes `word_aligned`; the 16-bit build passes false.

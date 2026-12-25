@@ -24,6 +24,11 @@ void RunState::end_run() {
     while (!all.empty()) all.pop_back();
 }
 
+void RunState::abandon_run() {
+    (void)new std::vector<std::shared_ptr<void>>(std::move(slots()));   // (kept for good: its owners may be half made)
+    slots().clear();
+}
+
 Link& RunState::begin_run() {
     end_run();
     return part<Link>();   // the link's state, new: what were wlink's globals, as a fresh process had them

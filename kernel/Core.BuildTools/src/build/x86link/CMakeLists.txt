@@ -14,7 +14,7 @@
 #   formats/     the output file and each executable format (DOS, DOS/16M, OS/2 NE/LX, LE/VxD, PE, Novell, Phar Lap,
 #                QNX, ELF, raw, RDOS)
 #   map/         `option map`
-#   driver/      the passes and the IDE entry the program calls (build/x86link/x86link.cpp)
+#   driver/      the passes and the IDE entry the program calls (build/tools/Windows/linker.cpp)
 #   support/     OpenWatcom's libraries it uses (orl, wres, three of dwarf/dw, the rc resource merger, watcom/c, the
 #                demangler) and two headers OpenWatcom's build generates
 # The linker's own headers are included by their path under src/ ("build/x86link/<module>/<file>"); the support

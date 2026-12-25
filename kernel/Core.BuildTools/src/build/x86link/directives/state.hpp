@@ -40,6 +40,7 @@ struct State {
 State& state();
 void begin_link(Link& link);   // a new State for the link starting
 void end_link();     // the link's State done
+void abandon_link(); // the link crashed: its State is left where it is, and the next link has a new one
 
 }  // namespace cb::x86link::directives
 
