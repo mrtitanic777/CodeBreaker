@@ -1894,8 +1894,8 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 326,
-      "lines": 52874,
+      "files": 327,
+      "lines": 52902,
       "publicHeaderLines": 6458,
       "largestFile": "src/draft/forms.cpp",
       "largestFileLines": 2295
@@ -2219,7 +2219,7 @@
   ],
   "totals": {
     "components": 60,
-    "lines": 1612287,
+    "lines": 1612315,
     "exports": 94
   }
 }
