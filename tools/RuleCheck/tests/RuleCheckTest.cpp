@@ -331,6 +331,20 @@ void TestDoor() {
     EXPECT(Has(fixture.Check(), 4, "sdk/Door/component.json"));  // it passes on a DLL it does not depend on
 }
 
+// A library the programs link calls the kernel; one of the kernel's own parts does not.
+void TestKernelClient() {
+    Fixture fixture("client");
+    fixture.Ordinary("kernel/Core", "Core", "dll", "core", "", "\"Core.Parts.lib\"");
+    const std::string managers = ", \"managers\": [\"Ob\"]";
+    fixture.Component("kernel/Core", "Core", "dll", "core", "", "\"Core.Parts.lib\"", managers);
+    fixture.Linked("kernel/Core.Parts", "Core.Parts", "core", "");
+    fixture.Linked("kernel/Core.Client", "Core.Client", "core", "\"Core.dll\"");
+    EXPECT(!Has(fixture.Check(), 3, "kernel/Core.Client/component.json"));
+    fixture.Linked("kernel/Core.Parts", "Core.Parts", "core", "\"Core.dll\"");
+    const auto violations = fixture.Check();
+    EXPECT(std::any_of(violations.begin(), violations.end(), [](const auto& violation) { return violation.rule == 3; }));
+}
+
 void TestRootFolders() {
     Fixture fixture("roots");
     for (const char* folder : {"config", "tools/tests/common", "samples", "docs", "cmake"}) {
@@ -373,6 +387,7 @@ int main() {
     TestUnmarkedComponentKeepsRule3();
     TestLinkedShapeRules();
     TestDoor();
+    TestKernelClient();
     TestRootFolders();
     TestLinkedIndex();
     if (failures != 0) {

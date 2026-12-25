@@ -3,7 +3,7 @@
 #include <chrono>
 #include <thread>
 
-#include "base/sqlite.hpp"
+#include "database/sqlite.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
@@ -34,19 +34,6 @@ Bytes pattern(std::size_t n, std::uint32_t seed) {
     }
     return out;
 }
-
-// ---- the envelope's checksum ---------------------------------------------------------------------------------
-
-CB_TEST("base.cache.checksum_is_crc32c_in_hardware_and_in_tables", [] {
-    const std::string check = "123456789";
-    CB_CHECK_EQ(cache::entry_checksum(cb::as_bytes(check)), std::uint32_t{0xE3069283});
-    CB_CHECK_EQ(cache::entry_checksum_portable(cb::as_bytes(check)), std::uint32_t{0xE3069283});
-    CB_CHECK_EQ(cache::entry_checksum({}), std::uint32_t{0});
-    for (std::size_t n : {1u, 7u, 8u, 9u, 15u, 16u, 17u, 100u, 4097u}) {
-        const Bytes data = pattern(n, static_cast<std::uint32_t>(n));
-        CB_CHECK_EQ(cache::entry_checksum(data), cache::entry_checksum_portable(data));
-    }
-});
 
 // ---- keys ----------------------------------------------------------------------------------------------------
 

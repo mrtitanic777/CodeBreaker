@@ -3,8 +3,10 @@
   "kind": "lib",
   "layer": "core",
   "prefix": "",
-  "description": "Configuration, settings, the cache, SQLite access and the command registry.",
+  "description": "Configuration, settings, the caches of results (kept by the kernel) and the command registry.",
   "dependencies": [
+    "Core.Database.lib",
+    "Core.dll",
     "Runtime.lib"
   ],
   "exports": [],

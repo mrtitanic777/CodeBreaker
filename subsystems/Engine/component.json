@@ -8,6 +8,7 @@
     "Analysis.lib",
     "Build.lib",
     "Core.Base.lib",
+    "Core.Database.lib",
     "Core.Jobs.lib",
     "Core.Knowledge.lib",
     "Core.Store.lib",

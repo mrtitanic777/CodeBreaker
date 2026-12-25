@@ -51,7 +51,7 @@ Every export of Core.dll starts with its manager's two letters, so one search fi
 | `Ke` | kernel | start and stop; later the worker threads | yes | |
 | `Io` | requests | drivers, images, volumes | yes | |
 | `Dc` | decompiler | opened programs, functions as C | yes | 100–199 |
-| `Cc` | cache | results and what each was made from, so only what changed is redone | | 200–299 |
+| `Cc` | cache | results and what each was made from, so only what changed is redone | yes | 200–299 |
 | `Cm` | knowledge | names, types and signatures, as the registry holds settings | | 300–399 |
 | `Bd` | build | compilers, assembler, linker | | 400–499 |
 | `Em` | emulator | running code, for the kernel's own use | | 500–599 |
@@ -108,6 +108,24 @@ module anew with only the function asked for, so the kernel never had the progra
 The workers are for safety, not speed. On the same 64 functions of `mpr.dll` a worker took 0.96-1.25 s and `decompiler.exe` 1.15-1.56 s; for whole modules
 the two took about as long. Nearly all of it is the analysis itself.
 
+## How the cache works in the kernel
+
+`CcOpenCache` makes `\Caches\<name>` over two folders: the state's own and the one every checkout shares. Every kind of result has its own file and its own
+lock, and checksums and packing are done outside the locks. Before, one lock held every read and write of a process, so threads waited for each other even
+for different kinds. Keys are still made by the caller (`base/cache.hpp`); a program with no `Core.dll` beside it keeps nothing and works without.
+
+Measured on 2026-12-24, two runs of each taking turns, with other work running on the computer (time for each result):
+
+| | Before | In the kernel |
+|---|---|---|
+| Read 8 KB, 1 thread | 21-25 us | 25-29 us |
+| Read 256 KB, 1 thread | 324-350 us | 361-374 us |
+| Read 8 KB, 8 threads, a kind each | 23-25 us | 3.6-4.9 us |
+| Read 8 KB, 8 threads, one kind | 21-22 us | 27-32 us |
+| Write 8 KB, 8 threads, a kind each | 245-1,252 us | 83-86 us |
+
+Threads that use different kinds gain most. One thread alone, and threads that share a kind, pay a few microseconds more for a small result and 10 to 50 for a large one.
+
 ## How the commands reach it
 
 `Decompiler::run_native` asks the kernel first ([kernel_programs.hpp](../../subsystems/Decompiler/include/decompile/kernel_programs.hpp)). The last four
@@ -128,8 +146,8 @@ The store keeps the rule, not the callers: `FunctionStore::record_many` refuses 
 not in the judge's seat ([judge_seat.hpp](../../kernel/Core.Store/include/store/judge_seat.hpp)). `Judge.exe` takes the seat, and so
 does `cb_tests`, whose judges are part of what it tests. This stops mistakes, not a person who edits the store's files.
 
-Measured once on `lz32.dll` (39 functions): 10.8 s against 6.0 s the first time, 2.1 s against 1.4 s when nothing changed. Why the
-first run takes that much longer is not known yet; the two were not measured under the same load.
+Measured on `lz32.dll` (39 functions), the two ways taking turns: 8.5 s with `Judge.exe` against 7.8 s in one process the first time, 2.2 s against
+2.1 s when nothing changed. About 3 s of a first run is setting up a new state folder's knowledge base.
 
 ## Ideas kept for later
 

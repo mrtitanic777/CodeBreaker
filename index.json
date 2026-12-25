@@ -86,8 +86,8 @@
         }
       ],
       "files": 11,
-      "lines": 991,
-      "publicHeaderLines": 143,
+      "lines": 993,
+      "publicHeaderLines": 144,
       "largestFile": "src/Posix/PosixFile.cpp",
       "largestFileLines": 184,
       "longestFunction": "CbPlatform_RunProgram",
@@ -102,6 +102,8 @@
       "dependencies": [],
       "usedBy": [
         "Core.Base.lib",
+        "Core.Cache.lib",
+        "Core.Database.lib",
         "Core.Decompiler.lib",
         "Core.Jobs.lib",
         "Core.Knowledge.lib",
@@ -152,8 +154,8 @@
       "exports": [],
       "linked": true,
       "files": 125,
-      "lines": 24117,
-      "publicHeaderLines": 8298,
+      "lines": 24119,
+      "publicHeaderLines": 8300,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
     },
@@ -162,12 +164,14 @@
       "folder": "kernel/Core",
       "layer": "core",
       "kind": "dll",
-      "description": "The kernel: the object manager, handles with reference counts, the namespace (\\Drivers, \\Modules, \\ObjectTypes, \\Subsystems, \\Volumes), and the driver model that opens files as modules (programs) and volumes (containers of files), and the decompiler, which keeps opened programs ready.",
+      "description": "The kernel: the object manager, handles with reference counts, the namespace (\\Caches, \\Drivers, \\Modules, \\ObjectTypes, \\Subsystems, \\Volumes), and the driver model that opens files as modules (programs) and volumes (containers of files), the decompiler, which keeps opened programs ready, and the cache of results.",
       "dependencies": [
         "Platform.dll",
+        "Core.Cache.lib",
         "Core.Decompiler.lib"
       ],
       "usedBy": [
+        "Core.Base.lib",
         "Formats.Archives.dll",
         "Formats.Consoles.dll",
         "Formats.Media.dll",
@@ -321,11 +325,55 @@
         {
           "name": "DcDiscardResults",
           "ordinal": 106
+        },
+        {
+          "name": "CcOpenCache",
+          "ordinal": 200
+        },
+        {
+          "name": "CcDeclareKind",
+          "ordinal": 201
+        },
+        {
+          "name": "CcReadResult",
+          "ordinal": 202
+        },
+        {
+          "name": "CcWriteResult",
+          "ordinal": 203
+        },
+        {
+          "name": "CcQueryResultPath",
+          "ordinal": 204
+        },
+        {
+          "name": "CcHoldLimit",
+          "ordinal": 205
+        },
+        {
+          "name": "CcEnumerateKinds",
+          "ordinal": 206
+        },
+        {
+          "name": "CcEnumerateLookups",
+          "ordinal": 207
+        },
+        {
+          "name": "CcPruneCache",
+          "ordinal": 208
+        },
+        {
+          "name": "CcClearCache",
+          "ordinal": 209
+        },
+        {
+          "name": "CcCloseFiles",
+          "ordinal": 210
         }
       ],
-      "files": 33,
-      "lines": 2894,
-      "publicHeaderLines": 373,
+      "files": 37,
+      "lines": 3355,
+      "publicHeaderLines": 456,
       "largestFile": "tests/DriverTest.cpp",
       "largestFileLines": 356,
       "longestFunction": "TestOpenImage",
@@ -336,8 +384,10 @@
       "folder": "kernel/Core.Base",
       "layer": "core",
       "kind": "lib",
-      "description": "Configuration, settings, the cache, SQLite access and the command registry.",
+      "description": "Configuration, settings, the caches of results (kept by the kernel) and the command registry.",
       "dependencies": [
+        "Core.Database.lib",
+        "Core.dll",
         "Runtime.lib"
       ],
       "usedBy": [
@@ -372,11 +422,57 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 49,
-      "lines": 7139,
-      "publicHeaderLines": 1423,
-      "largestFile": "src/cache.cpp",
-      "largestFileLines": 948
+      "files": 48,
+      "lines": 6274,
+      "publicHeaderLines": 1341,
+      "largestFile": "tests/cache_test.cpp",
+      "largestFileLines": 669
+    },
+    {
+      "binary": "Core.Cache.lib",
+      "folder": "kernel/Core.Cache",
+      "layer": "core",
+      "kind": "lib",
+      "description": "The cache of results inside the kernel: one file for each kind and generation, held under a limit.",
+      "dependencies": [
+        "Core.Database.lib",
+        "Runtime.lib"
+      ],
+      "usedBy": [
+        "Core.dll"
+      ],
+      "exports": [],
+      "linked": true,
+      "files": 3,
+      "lines": 931,
+      "publicHeaderLines": 152,
+      "largestFile": "src/result_cache.cpp",
+      "largestFileLines": 745
+    },
+    {
+      "binary": "Core.Database.lib",
+      "folder": "kernel/Core.Database",
+      "layer": "core",
+      "kind": "lib",
+      "description": "SQLite as C++: connections, statements, rows and transactions.",
+      "dependencies": [
+        "Runtime.lib"
+      ],
+      "usedBy": [
+        "Core.Base.lib",
+        "Core.Cache.lib",
+        "Core.Knowledge.lib",
+        "Core.Store.lib",
+        "Analysis.lib",
+        "Engine.lib"
+      ],
+      "exports": [],
+      "linked": true,
+      "files": 3,
+      "lines": 396,
+      "publicHeaderLines": 76,
+      "largestFile": "src/sqlite.cpp",
+      "largestFileLines": 208
     },
     {
       "binary": "Core.Decompiler.lib",
@@ -438,6 +534,7 @@
       "description": "The knowledge base: API and library facts, values, the program database's tables.",
       "dependencies": [
         "Core.Base.lib",
+        "Core.Database.lib",
         "Runtime.lib"
       ],
       "usedBy": [
@@ -471,6 +568,7 @@
       "description": "The function store: bodies, verdicts and versions of every function CodeBreaker has read.",
       "dependencies": [
         "Core.Base.lib",
+        "Core.Database.lib",
         "Core.Knowledge.lib",
         "Runtime.lib"
       ],
@@ -784,6 +882,7 @@
       "description": "Facts about a module: call graph, classes, calling conventions, globals, strings, structures.",
       "dependencies": [
         "Core.Base.lib",
+        "Core.Database.lib",
         "Core.Knowledge.lib",
         "Formats.Platforms.lib",
         "Formats.Windows.dll",
@@ -1081,6 +1180,7 @@
         "Analysis.lib",
         "Build.lib",
         "Core.Base.lib",
+        "Core.Database.lib",
         "Core.Jobs.lib",
         "Core.Knowledge.lib",
         "Core.Store.lib",
@@ -1748,8 +1848,8 @@
         }
       ],
       "files": 5,
-      "lines": 262,
-      "publicHeaderLines": 30,
+      "lines": 264,
+      "publicHeaderLines": 32,
       "largestFile": "tests/SdkTest.cpp",
       "largestFileLines": 95,
       "longestFunction": "CbSdk_LoadDrivers",
@@ -1953,10 +2053,10 @@
       "usedBy": [],
       "exports": [],
       "files": 19,
-      "lines": 3066,
+      "lines": 3084,
       "publicHeaderLines": 0,
       "largestFile": "tests/RuleCheckTest.cpp",
-      "largestFileLines": 384,
+      "largestFileLines": 399,
       "longestFunction": "CheckIncludes",
       "longestFunctionLines": 52
     },
@@ -1982,8 +2082,8 @@
     }
   ],
   "totals": {
-    "components": 56,
-    "lines": 1608692,
-    "exports": 62
+    "components": 58,
+    "lines": 1609639,
+    "exports": 73
   }
 }

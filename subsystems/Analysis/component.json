@@ -6,6 +6,7 @@
   "description": "Facts about a module: call graph, classes, calling conventions, globals, strings, structures.",
   "dependencies": [
     "Core.Base.lib",
+    "Core.Database.lib",
     "Core.Knowledge.lib",
     "Formats.Platforms.lib",
     "Formats.Windows.dll",

@@ -1,6 +1,8 @@
 # The migrated components (Map.json).
 add_subdirectory(kernel/Runtime)
 add_subdirectory(kernel/Core.Base)
+add_subdirectory(kernel/Core.Cache)
+add_subdirectory(kernel/Core.Database)
 add_subdirectory(kernel/Core.Knowledge)
 add_subdirectory(kernel/Core.Store)
 add_subdirectory(kernel/Core.Jobs)

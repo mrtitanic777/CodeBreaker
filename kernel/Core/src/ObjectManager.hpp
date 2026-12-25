@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CbCore.h"
+#include "CacheBody.hpp"
 #include "DriverTable.hpp"
 #include "HandleTable.hpp"
 #include "ImageBody.hpp"
@@ -49,6 +50,11 @@ public:
     // The program a Program handle refers to. The caller works on it without the lock: decompiling takes long, and the
     // program lives until its last user lets go, though its handle is closed.
     CbStatus FindProgram(CbHandle handle, std::shared_ptr<OpenedProgram>& program);
+
+    // Creates \Caches\<name> holding an open cache of results.
+    CbStatus OpenCache(std::string_view name, std::shared_ptr<cb::cache::ResultCache> cache, std::uint32_t flags, CbHandle& handle);
+    // The cache a Cache handle refers to, used without the lock as a program is.
+    CbStatus FindCache(CbHandle handle, std::shared_ptr<cb::cache::ResultCache>& cache);
 
     // Runs `request(body)` with the lock held, on the image a Module handle refers to.
     template <typename Request>

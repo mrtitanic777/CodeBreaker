@@ -7,6 +7,8 @@ struct MigratedArea { std::string_view area, component; bool shared; };
 inline const MigratedArea kMigratedAreas[] = {
     {"core", "kernel/Runtime", false},
     {"base", "kernel/Core.Base", false},
+    {"cache", "kernel/Core.Cache", false},
+    {"database", "kernel/Core.Database", false},
     {"knowledge", "kernel/Core.Knowledge", false},
     {"store", "kernel/Core.Store", false},
     {"jobs", "kernel/Core.Jobs", false},

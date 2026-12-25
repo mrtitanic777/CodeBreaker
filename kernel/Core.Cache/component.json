@@ -1,0 +1,15 @@
+{
+  "name": "Core.Cache",
+  "kind": "lib",
+  "layer": "core",
+  "prefix": "",
+  "description": "The cache of results inside the kernel: one file for each kind and generation, held under a limit.",
+  "dependencies": [
+    "Core.Database.lib",
+    "Runtime.lib"
+  ],
+  "exports": [],
+  "linked": {
+    "target": "cb_cache"
+  }
+}

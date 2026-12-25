@@ -193,7 +193,7 @@ body, so it is known in every module with that body ([naming](../guides/naming.m
 
 1. **The function store.** A function is not built or judged again if its *built signature* (compiled code and what it reaches)
    and its profile are unchanged, so a comment added to its C changes nothing.
-2. **The cache** (`kernel/Core.Base/src/cache.cpp`). A result is filed under a hash of everything it depends on (the tool's bytes,
+2. **The cache** (the kernel's: `kernel/Core.Cache`; keys: `kernel/Core.Base/src/cache.cpp`). A result is filed under a hash of everything it depends on (the tool's bytes,
    options, input), so it cannot go stale. State caches are capped (`cache_max_gb`, 2 GiB), the build cache shared by every
    checkout too (`build_cache_max_gb`, 6 GiB). Results of an older code generation are dropped. `codebreaker cache` shows, prunes
    and clears it. A cached compiler object is keyed by bytes, never by path or date, and rewritten for the folder it is used in.

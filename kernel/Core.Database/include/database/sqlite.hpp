@@ -1,4 +1,4 @@
-// base/sqlite.hpp -- a small typed wrapper over the SQLite amalgamation.
+// database/sqlite.hpp -- a small typed wrapper over the SQLite amalgamation.
 //
 // SQLite is CodeBreaker's one embedded database: the result cache keeps its entries in it (base/cache.hpp) and
 // the function store keeps its facts in it. A Database is one open file; statements are plain text with `?`

@@ -9,7 +9,7 @@ slot plus a generation, so a closed handle fails with `CB_STATUS_INVALID_HANDLE`
 Lifetime: an object's reference count is its handles, its children and its `CB_OBJECT_PERMANENT` flag. At zero it
 leaves its parent, which may then go too. Names are case-sensitive; paths start at `\`.
 
-At start: `\Drivers`, `\Modules`, `\ObjectTypes` (one object per registered type), `\Programs`, `\Subsystems` and `\Volumes`.
+At start: `\Caches`, `\Drivers`, `\Modules`, `\ObjectTypes` (one object per registered type), `\Programs`, `\Subsystems` and `\Volumes`.
 
 Drivers (`CbDriver.h`): a format driver is a DLL whose entry point fills a dispatch table of requests (Probe,
 OpenImage, QueryImage, ListSections, ReadBytes, ListFunctions, CloseImage). A loaded driver is
@@ -28,15 +28,17 @@ module's last handle closes the image in its driver.
 | `ImageFile` | reading a whole file through Platform |
 | `ImageRequests.cpp` | registering a driver and opening an image, in the object manager |
 | `OpenedProgram`, `ProgramBody` | a program being decompiled: its analyses that are ready, and each function's C |
+| `CacheBody` | an open cache of results (`Core.Cache`) |
 | `ExportGate.hpp` | the gate every export goes through: no exception crosses it |
-| `CoreExports.cpp`, `DriverExports.cpp`, `VolumeExports.cpp`, `DecompilerExports.cpp` | the C exports |
+| `CoreExports.cpp`, `DriverExports.cpp`, `VolumeExports.cpp`, `DecompilerExports.cpp`, `CacheExports.cpp` | the C exports |
 
 ## Exports
 
 By manager ([the kernel's design](../../docs/design/kernel.md)), with their ordinals in `component.json`: `Ke` (start and stop), `Ob`
-(objects and handles) and `Io` (drivers, images, volumes) in `CbCore.h`; `Dc` (opened programs, functions as C) in `CbDecompiler.h`.
+(objects and handles) and `Io` (drivers, images, volumes) in `CbCore.h`; `Dc` (opened programs, functions as C) in `CbDecompiler.h`; `Cc`
+(results kept on disk) in `CbCache.h`.
 
 ## Dependencies
 
 `Platform.dll`: the time an object is created, the status codes, reading files and loading driver DLLs. `Core.Decompiler.lib`: the decompiler
-engine, linked in whole.
+engine, linked in whole. `Core.Cache.lib`: the cache of results.

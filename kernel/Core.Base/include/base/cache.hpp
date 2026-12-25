@@ -30,19 +30,9 @@
 //              files_bytes_id), never by a path or a date -- lives in the build cache every checkout shares. Shared
 //              kinds are never dropped by generation (another checkout may run other code), only by the cap.
 //
-// FORMAT       a kind is one SQLite file, <root>/<kind>/<generation>.cbc: a table entry(k, v) whose values are
-//              wrapped in a small envelope (magic, the writer's schema number, length, CRC-32C), a table usage(k, used)
-//              holding when each was last used (apart, so that renewing it never rewrites a result; triggers keep it in step
-//              with entry), and
-//              PRAGMA user_version = kFormatVersion. An entry whose envelope is wrong, whose schema is not the
-//              reader's, or whose checksum fails is simply a miss; a file of another format version is replaced.
-//              The earlier implementation's files (<kind>/<generation>.sqlite, entry(k, v, used)) are understood too -- listed,
-//              counted, held under the cap, pruned (the newest generation stays), cleared -- and never read or rewritten
-//              as results: a switch from one implementation to the other costs only the results.
-//              A kind whose results are files a tool writes itself (path()) has a folder,
-//              <root>/<kind>/<generation>/<first two key characters>/<key>, instead. Nothing older than this format
-//              is read: a cache the earlier implementation wrote is a cache that is rebuilt. Deleting the folder costs time and
-//              nothing else. `Config::disabled` (CB_NO_CACHE=1) turns every lookup into a miss and keeps nothing.
+// WHERE IT IS   The results are kept by the kernel (Core.dll's Cc functions, CbCache.h; the files' format: cache/result_cache.hpp). A program
+//              with no kernel beside it keeps nothing and finds nothing. `Config::disabled` (CB_NO_CACHE=1) turns every lookup into a
+//              miss and keeps nothing.
 //
 // One Cache is thread-safe and meant to be shared by every worker of a process.
 #pragma once
@@ -67,17 +57,9 @@
 
 namespace cb::base::cache {
 
-inline constexpr std::uint32_t kFormatVersion = 1;                        // PRAGMA user_version of a cache file
 inline constexpr std::uint64_t kGiB = std::uint64_t{1} << 30;
 inline constexpr std::uint64_t kDefaultMaxBytes = 2 * kGiB;               // state caches together
 inline constexpr std::uint64_t kDefaultSharedMaxBytes = 6 * kGiB;         // the shared build cache
-
-// ---- the envelope's checksum ---------------------------------------------------------------------------------
-
-// CRC-32C of an entry's payload (the value of "123456789" is 0xE3069283). entry_checksum uses the CPU's crc32
-// instruction where there is one; the portable form is the table-driven one and gives the same value.
-std::uint32_t entry_checksum(ByteView data);
-std::uint32_t entry_checksum_portable(ByteView data);
 
 // ---- keys ----------------------------------------------------------------------------------------------------
 
@@ -237,9 +219,7 @@ public:
     void close();
 
 private:
-    struct Kind;
     struct Impl;
-    Kind& open_kind(std::string_view kind);
     Config config_;
     std::unique_ptr<Impl> impl_;
 };

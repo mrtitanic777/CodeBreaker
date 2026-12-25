@@ -3,10 +3,11 @@
   "kind": "dll",
   "layer": "core",
   "prefix": "",
-  "managers": ["Dc", "Io", "Ke", "Ob"],
-  "description": "The kernel: the object manager, handles with reference counts, the namespace (\\Drivers, \\Modules, \\ObjectTypes, \\Subsystems, \\Volumes), and the driver model that opens files as modules (programs) and volumes (containers of files), and the decompiler, which keeps opened programs ready.",
+  "managers": ["Cc", "Dc", "Io", "Ke", "Ob"],
+  "description": "The kernel: the object manager, handles with reference counts, the namespace (\\Caches, \\Drivers, \\Modules, \\ObjectTypes, \\Subsystems, \\Volumes), and the driver model that opens files as modules (programs) and volumes (containers of files), the decompiler, which keeps opened programs ready, and the cache of results.",
   "dependencies": [
     "Platform.dll",
+    "Core.Cache.lib",
     "Core.Decompiler.lib"
   ],
   "exports": [
@@ -153,6 +154,50 @@
     {
       "name": "DcDiscardResults",
       "ordinal": 106
+    },
+    {
+      "name": "CcOpenCache",
+      "ordinal": 200
+    },
+    {
+      "name": "CcDeclareKind",
+      "ordinal": 201
+    },
+    {
+      "name": "CcReadResult",
+      "ordinal": 202
+    },
+    {
+      "name": "CcWriteResult",
+      "ordinal": 203
+    },
+    {
+      "name": "CcQueryResultPath",
+      "ordinal": 204
+    },
+    {
+      "name": "CcHoldLimit",
+      "ordinal": 205
+    },
+    {
+      "name": "CcEnumerateKinds",
+      "ordinal": 206
+    },
+    {
+      "name": "CcEnumerateLookups",
+      "ordinal": 207
+    },
+    {
+      "name": "CcPruneCache",
+      "ordinal": 208
+    },
+    {
+      "name": "CcClearCache",
+      "ordinal": 209
+    },
+    {
+      "name": "CcCloseFiles",
+      "ordinal": 210
     }
   ]
 }

@@ -5,6 +5,8 @@ set(CB_ROOT "${CB_REPO}/cmake")
 set(CB_AREA_ROOTS
   ${CB_REPO}/kernel/Runtime/include
   ${CB_REPO}/kernel/Core.Base/include
+  ${CB_REPO}/kernel/Core.Cache/include
+  ${CB_REPO}/kernel/Core.Database/include
   ${CB_REPO}/kernel/Core.Knowledge/include
   ${CB_REPO}/kernel/Core.Store/include
   ${CB_REPO}/kernel/Core.Jobs/include
@@ -54,6 +56,8 @@ set(CB_AREA_ROOTS
   ${CB_REPO}/shells/CodeBreaker.App/include
   ${CB_REPO}/kernel/Runtime/src
   ${CB_REPO}/kernel/Core.Base/src
+  ${CB_REPO}/kernel/Core.Cache/src
+  ${CB_REPO}/kernel/Core.Database/src
   ${CB_REPO}/kernel/Core.Knowledge/src
   ${CB_REPO}/kernel/Core.Store/src
   ${CB_REPO}/kernel/Core.Jobs/src
@@ -106,6 +110,12 @@ set(CB_ONE_AREA_Runtime "core")
 set(CB_SRC_base "${CB_REPO}/kernel/Core.Base/src")
 set(CB_TESTS_base "${CB_REPO}/kernel/Core.Base/tests")
 set(CB_ONE_AREA_Core.Base "base")
+set(CB_SRC_cache "${CB_REPO}/kernel/Core.Cache/src")
+set(CB_TESTS_cache "${CB_REPO}/kernel/Core.Cache/tests")
+set(CB_ONE_AREA_Core.Cache "cache")
+set(CB_SRC_database "${CB_REPO}/kernel/Core.Database/src")
+set(CB_TESTS_database "${CB_REPO}/kernel/Core.Database/tests")
+set(CB_ONE_AREA_Core.Database "database")
 set(CB_SRC_knowledge "${CB_REPO}/kernel/Core.Knowledge/src")
 set(CB_TESTS_knowledge "${CB_REPO}/kernel/Core.Knowledge/tests")
 set(CB_ONE_AREA_Core.Knowledge "knowledge")
@@ -214,6 +224,8 @@ set(CB_TESTS_ui "${CB_REPO}/shells/CodeBreaker.App/tests/ui")
 set(CB_AREA_analyze "${CB_REPO}/subsystems/Analysis/src")
 set(CB_AREA_app "${CB_REPO}/shells/CodeBreaker.App/src")
 set(CB_AREA_base "${CB_REPO}/kernel/Core.Base/src")
+set(CB_AREA_cache "${CB_REPO}/kernel/Core.Cache/src")
+set(CB_AREA_database "${CB_REPO}/kernel/Core.Database/src")
 set(CB_AREA_build "${CB_REPO}/subsystems/Build/src")
 set(CB_AREA_compare "${CB_REPO}/subsystems/Compare/src")
 set(CB_AREA_core "${CB_REPO}/kernel/Runtime/src")
@@ -583,6 +595,8 @@ set_target_properties(cb_sqlite3 PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded$
 # The toolchain drivers (docs/sdk/README.md, rule 3, layer 1): where each compiler and assembler is and how it runs (OpenWatcom,
 # Microsoft C 6), and the DOS hosting that runs the period tools (the native DOS runner).
 cb_area(toolchain)
+cb_area(database)
+cb_area(cache)
 cb_area(base)
 cb_area(build)
 cb_area(knowledge)
@@ -819,7 +833,9 @@ get_property(CB_ALL_AREAS GLOBAL PROPERTY CB_AREAS)
 # in order, so a call that makes one fails the Linux link: move the shared piece down, or invert the call. ----
 target_link_libraries(cb_analyze PUBLIC cb_base cb_core cb_formats cb_jobs cb_knowledge cb_platforms cb_symbols)
 target_link_libraries(cb_app PUBLIC cb_analyze cb_base cb_build cb_compare cb_core cb_coverage cb_decompile cb_engine cb_exact cb_files cb_formats cb_invert cb_java cb_jobs cb_knowledge cb_naming cb_platforms cb_recompile cb_source cb_store cb_symbols cb_toolchain cb_translate cb_ui cb_verify cb_x86cc cb_x86link cb_xna)
-target_link_libraries(cb_base PUBLIC cb_core cb_sqlite3)
+target_link_libraries(cb_base PUBLIC cb_core cb_database)
+target_link_libraries(cb_cache PUBLIC cb_core cb_database)
+target_link_libraries(cb_database PUBLIC cb_core cb_sqlite3)
 target_link_libraries(cb_build PUBLIC cb_base cb_core cb_decompile cb_exact cb_formats cb_l2 cb_platforms cb_store cb_symbols cb_toolchain cb_x86cc cb_x86link)
 target_link_libraries(cb_build_replay PUBLIC cb_core cb_x86cc cb_x86link)
 target_link_libraries(cb_compare PUBLIC cb_analyze cb_base cb_core cb_decompile cb_formats cb_jobs cb_knowledge cb_platforms cb_store)

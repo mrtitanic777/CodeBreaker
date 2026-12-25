@@ -9,7 +9,7 @@
 
 #include <nlohmann/json.hpp>
 
-#include "base/sqlite.hpp"
+#include "database/sqlite.hpp"
 #include "core/crypto.hpp"
 #include "core/error.hpp"
 #include "core/env.hpp"

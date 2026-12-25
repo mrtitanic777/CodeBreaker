@@ -91,6 +91,30 @@ CbStatus ObjectManager::FindProgram(CbHandle handle, std::shared_ptr<OpenedProgr
     return CB_STATUS_SUCCESS;
 }
 
+CbStatus ObjectManager::OpenCache(std::string_view name, std::shared_ptr<cb::cache::ResultCache> cache, std::uint32_t flags,
+                                  CbHandle& handle) {
+    if (!IsValidName(name) || (flags & ~OpenFlags) != 0) {
+        return CB_STATUS_INVALID_PARAMETER;
+    }
+    std::lock_guard guard(lock_);
+    return Publish("\\Caches\\" + std::string(name), CB_OBJECT_TYPE_CACHE, flags, std::make_unique<CacheBody>(std::move(cache)),
+                   handle);
+}
+
+CbStatus ObjectManager::FindCache(CbHandle handle, std::shared_ptr<cb::cache::ResultCache>& cache) {
+    std::lock_guard guard(lock_);
+    Object* object = handles_.Lookup(handle);
+    if (object == nullptr) {
+        return CB_STATUS_INVALID_HANDLE;
+    }
+    auto* body = dynamic_cast<CacheBody*>(object->body.get());
+    if (body == nullptr) {
+        return CB_STATUS_OBJECT_TYPE_MISMATCH;
+    }
+    cache = body->cache;
+    return CB_STATUS_SUCCESS;
+}
+
 std::string ObjectManager::FreePath(const std::string& path, std::uint32_t flags) {
     std::string candidate = path;
     Object* taken = nullptr;

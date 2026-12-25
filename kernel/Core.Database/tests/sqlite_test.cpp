@@ -1,4 +1,5 @@
-#include "base/sqlite.hpp"
+// cb-unity: alone (Value and Row are the database's here, and other files' own elsewhere)
+#include "database/sqlite.hpp"
 
 #include "core/error.hpp"
 #include "core/fs.hpp"
@@ -11,7 +12,7 @@ using cb::base::sqlite::Database;
 using cb::base::sqlite::Row;
 using cb::base::sqlite::Value;
 
-CB_TEST("base.sqlite.every_storage_class_round_trips", [] {
+CB_TEST("database.sqlite.every_storage_class_round_trips", [] {
     cb::fs::ScopedTempDir dir("cb-sqlite");
     Database db = Database::open(dir.path() / "t.db");
     db.exec("CREATE TABLE t(i INTEGER, r REAL, s TEXT, b BLOB, n)");
@@ -28,7 +29,7 @@ CB_TEST("base.sqlite.every_storage_class_round_trips", [] {
     CB_CHECK_EQ(db.changes(), 1);
 });
 
-CB_TEST("base.sqlite.text_with_embedded_zero_and_empty_blob", [] {
+CB_TEST("database.sqlite.text_with_embedded_zero_and_empty_blob", [] {
     cb::fs::ScopedTempDir dir("cb-sqlite");
     Database db = Database::open(dir.path() / "t.db");
     db.exec("CREATE TABLE t(s TEXT, b BLOB)");
@@ -38,7 +39,7 @@ CB_TEST("base.sqlite.text_with_embedded_zero_and_empty_blob", [] {
     CB_CHECK(std::get<Bytes>(rows[0][1]).empty());
 });
 
-CB_TEST("base.sqlite.persists_across_open_and_makes_its_folder", [] {
+CB_TEST("database.sqlite.persists_across_open_and_makes_its_folder", [] {
     cb::fs::ScopedTempDir dir("cb-sqlite");
     const auto file = dir.path() / "a" / "b" / "t.db";
     {
@@ -50,7 +51,7 @@ CB_TEST("base.sqlite.persists_across_open_and_makes_its_folder", [] {
     CB_CHECK_EQ(std::get<std::int64_t>(again.query("SELECT sum(x) FROM t")[0][0]), 6);
 });
 
-CB_TEST("base.sqlite.transaction_rolls_back_unless_committed", [] {
+CB_TEST("database.sqlite.transaction_rolls_back_unless_committed", [] {
     cb::fs::ScopedTempDir dir("cb-sqlite");
     Database db = Database::open(dir.path() / "t.db");
     db.exec("CREATE TABLE t(x)");
@@ -67,7 +68,7 @@ CB_TEST("base.sqlite.transaction_rolls_back_unless_committed", [] {
     CB_CHECK_EQ(std::get<std::int64_t>(db.query("SELECT count(*) FROM t")[0][0]), 1);
 });
 
-CB_TEST("base.sqlite.exec_many_is_all_or_nothing", [] {
+CB_TEST("database.sqlite.exec_many_is_all_or_nothing", [] {
     cb::fs::ScopedTempDir dir("cb-sqlite");
     Database db = Database::open(dir.path() / "t.db");
     db.exec("CREATE TABLE t(x INTEGER PRIMARY KEY)");
@@ -76,7 +77,7 @@ CB_TEST("base.sqlite.exec_many_is_all_or_nothing", [] {
     CB_CHECK_EQ(std::get<std::int64_t>(db.query("SELECT count(*) FROM t")[0][0]), 0);
 });
 
-CB_TEST("base.sqlite.errors_are_io_errors_naming_the_file", [] {
+CB_TEST("database.sqlite.errors_are_io_errors_naming_the_file", [] {
     cb::fs::ScopedTempDir dir("cb-sqlite");
     Database db = Database::open(dir.path() / "t.db");
     CB_CHECK_THROWS_AS(cb::IoError, db.exec("NOT SQL AT ALL"));
@@ -92,7 +93,7 @@ CB_TEST("base.sqlite.errors_are_io_errors_naming_the_file", [] {
     CB_CHECK_THROWS_AS(cb::IoError, Database::open(dir.path() / "junk.db").query("SELECT 1 FROM sqlite_master"));
 });
 
-CB_TEST("base.sqlite.open_readonly_reads_and_never_creates_or_writes", [] {
+CB_TEST("database.sqlite.open_readonly_reads_and_never_creates_or_writes", [] {
     cb::fs::ScopedTempDir dir("cb-sqlite");
     // no file: an error, and no file made
     CB_CHECK_THROWS_AS(cb::IoError, Database::open_readonly(dir.path() / "none.db"));

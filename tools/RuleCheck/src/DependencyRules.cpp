@@ -78,6 +78,9 @@ void CheckDeclaredDependencies(const SystemModel& model, const ComponentModel& c
         if (!manifest.managers.empty() && target->manifest.linked && theirs == own) {
             continue;  // the kernel holds its parts
         }
+        if (manifest.linked && !target->manifest.managers.empty() && theirs == own) {
+            continue;  // a library of the programs calls the kernel; one of the kernel's parts would close a cycle
+        }
         if (manifest.linked && manifest.layer == "tool") {
             continue;  // a script's program may use any binary
         }

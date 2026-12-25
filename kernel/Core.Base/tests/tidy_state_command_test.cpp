@@ -2,7 +2,7 @@
 // (and ours) filled.
 #include "base/tidy_state_command.hpp"
 
-#include "base/sqlite.hpp"
+#include "database/sqlite.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 

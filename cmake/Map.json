@@ -21,7 +21,27 @@
         "base"
       ],
       "target": "cb_base",
-      "description": "Configuration, settings, the cache, SQLite access and the command registry."
+      "description": "Configuration, settings, the cache, the client of the kernel and the command registry."
+    },
+    {
+      "group": "kernel",
+      "name": "Core.Cache",
+      "layer": "core",
+      "areas": [
+        "cache"
+      ],
+      "target": "cb_cache",
+      "description": "The cache of results inside the kernel."
+    },
+    {
+      "group": "kernel",
+      "name": "Core.Database",
+      "layer": "core",
+      "areas": [
+        "database"
+      ],
+      "target": "cb_database",
+      "description": "SQLite as C++."
     },
     {
       "group": "kernel",
