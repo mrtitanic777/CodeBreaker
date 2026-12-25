@@ -346,6 +346,21 @@ void FunctionStore::add_functions(std::string_view module, std::span<const std::
     summarize(*impl_, module);
 }
 
+void FunctionStore::set_functions(std::string_view module, std::span<const std::string> addrs) {
+    {
+        const auto m = writable(*impl_, module);
+        const std::set<std::string_view> now(addrs.begin(), addrs.end());
+        std::lock_guard<std::mutex> lock(m->mu);
+        sql::Database::Transaction tx(*m->db);
+        for (const auto& row : m->db->query("SELECT id, addr FROM function WHERE module=? AND id NOT IN (SELECT function FROM candidate) "
+                                            "AND addr NOT IN (SELECT addr FROM identified WHERE module=?)",
+                                            {txt(module), txt(module)}))
+            if (const std::string addr = as_text(row[1]).value_or(""); !now.contains(addr)) m->db->exec("DELETE FROM function WHERE id=?", {*as_int(row[0])});
+        tx.commit();
+    }
+    add_functions(module, addrs);
+}
+
 void FunctionStore::record_many(std::string_view module, std::string_view engine, std::optional<std::string_view> rev,
                                 std::string_view profile, std::span<const Record> records) {
     const auto m = writable(*impl_, module);

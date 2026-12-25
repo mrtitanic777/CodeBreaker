@@ -67,7 +67,61 @@ void measure_through_l2_32(const std::string& module, const ct::Compilable32& m,
     }
 }
 
+// What the decompiler writes for a value nothing in the function gave: a register its caller left, the stack's own address, an exception frame's place.
+// (Not `in_EAX`: a function with nothing to return gives back what was there.)
+bool says_less_than_the_code(std::string_view text) {
+    static const Regex unset(R"(\b(?:in_(?!EAX\b)[A-Z]\w*|unaff_\w+|extraout_\w+|_?register0x\w+|_?unique0x\w+|_?stack0x\w+)\b|\bswi\()");   // (`swi(20h)`: an interrupt)
+    return unset.search(text).has_value();
+}
+
+// The imports a 32-bit module's thunks to 16-bit code use: they read their caller's own frame and registers.
+bool thunk_helper(std::string_view name) {
+    return name.find("MapLS") != std::string_view::npos || name.find("MapSL") != std::string_view::npos || name.find("_IP_EBP_") != std::string_view::npos || name.find("Thunk") != std::string_view::npos ||
+           name.starts_with("FT_") || name.starts_with("MapHInst") || name.find("_alloca") != std::string_view::npos || name.find("_chkstk") != std::string_view::npos ||
+           name.find("_except_handler") != std::string_view::npos || name == "#17" || name == "#33" || name == "#34" || name == "#35" || name == "#36" || name == "#37" || name == "#45";
+}
+
+// {function: the symbol its declaration in the header gives it} of the named ones, asked of the compiler: an object that points at each.
+std::map<std::string, std::string> decorated(const std::set<std::string>& names, const std::function<std::string(const std::string&, const std::string&)>& extra,
+                                             const stdfs::path& folder) {
+    std::map<std::string, std::string> out;
+    if (names.empty()) return out;
+    std::string c = "void *codebreaker_names[] = {\n";
+    for (const std::string& n : names) c += "  (void *)" + n + ",\n";
+    if (!extra("names", c + "};\n").empty()) return out;
+    for (const std::string& symbol : formats::omf::externs(fs::read_file(folder / "names.obj")))
+        for (const std::string& n : {functions::plain_symbol(symbol), symbol.starts_with("_") ? symbol.substr(1, symbol.find('@') - 1) : symbol})
+            if (names.contains(n)) out[n] = symbol;
+    return out;
+}
+
 }  // namespace
+
+static constexpr std::uint32_t kShared = 0x10000000, kWritable = 0x80000000;   // of a section's characteristics
+
+// Windows 95 loads a module into the memory every process sees (0x80000000 and up: USER32, GDI32, ADVAPI32 ...) only when nothing it writes is a
+// process's own; one with a section that is goes elsewhere, in each process again. -> whether the original is such a module.
+static bool shares_all_it_writes(const formats::pe::Image& pe) {
+    bool any = false;
+    for (const formats::pe::Section& s : pe.sections()) {
+        if ((s.characteristics & kWritable) == 0) continue;
+        if ((s.characteristics & kShared) == 0) return false;
+        any = true;
+    }
+    return any;
+}
+
+// The linked image's import section marked shared: the linker makes it itself, writable, and has no directive for it.
+static void share_imports(const stdfs::path& image) {
+    Bytes bytes = fs::read_file(image);
+    const formats::pe::Image pe = formats::pe::Image::parse(bytes);
+    std::size_t row = pe.header().e_lfanew + 24 + pe.header().opt_size;
+    for (const formats::pe::Section& s : pe.sections()) {
+        if (s.name == ".idata") bytes.at(row + 39) |= static_cast<std::uint8_t>(kShared >> 24);
+        row += 40;
+    }
+    fs::write_file(image, bytes);
+}
 
 std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& original, const ct::Compilable32& m, const stdfs::path& folder) const {
     const Services& s = services_;
@@ -93,11 +147,118 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
     b.with_text = placed.size();
     std::map<std::uint64_t, std::string> at;
     for (const std::string& n : placed) at[va.at(n)] = n;
+    const std::vector<std::uint64_t> starts = s.functions32 ? s.functions32(original) : std::vector<std::uint64_t>();   // every function the lane carves
+    // ---- what is linked as the module's own instructions (module_asm32.cpp): {start: why}. A function C says less of than its code, one the module's
+    // thunks to 16-bit code are made of, one with an exception frame, one something points into the middle of; and, below, what the compiler rejects.
+    std::map<std::uint64_t, std::string> by_code;
+    std::set<std::uint64_t> middles;   // the places inside them the data points at
+    std::optional<Pieces32> pieces;
+    if (s.assembly32 && !env::flag("CB_NO_ASM32") && !pe.base_relocs().empty()) {
+        try {
+            pieces.emplace(s.assembly32(original), starts, [&pe, image_base](std::uint64_t a, std::uint64_t n) { return pe.read_rva(a - image_base, n); });
+        } catch (const std::exception& e) {   // isolation boundary: the writer of the whole module
+            b.assembly_refused["(the module)"] = e.what();
+        }
+        if (pieces && pieces->empty()) pieces.reset();
+    }
+    decompile::data::ReadOnly read_only;
+    if (pieces) {
+        std::map<std::string, std::string> slot_names;
+        for (const std::uint64_t start : starts) {
+            const Pieces32::Uses uses = pieces->uses(start);
+            const auto name = at.find(start);
+            const std::string* text = name == at.end() ? nullptr : m.texts.find(name->second);
+            if (text == nullptr) by_code[start] = "no C was made for it";
+            else if (uses.frame_chain) by_code[start] = "it has an exception frame";
+            else if (uses.stub && text->find("(void)") != std::string::npos) by_code[start] = "an import's stub, whose arguments nothing says";
+            else if (std::ranges::any_of(uses.imports, [&](const std::string& i) { return thunk_helper(pieces->import_name(i)); })) by_code[start] = "a thunk to 16-bit code";
+            else if (says_less_than_the_code(*text)) by_code[start] = "its C reads what nothing gave";
+            for (const std::uint64_t a : uses.data)
+                if (!std::ranges::binary_search(starts, a)) read_only.wanted.insert(a);
+        }
+        if (const std::optional<std::string> keep_c = env_value("CB_ASM_KEEP_C")) {
+            std::set<std::string> kept;
+            for (const std::string_view name : text::split(*keep_c, ',')) kept.emplace(name);
+            for (const std::uint64_t start : starts)
+                if (const auto name = at.find(start); name == at.end() || !kept.contains(name->second)) by_code.try_emplace(start, "asked for (CB_ASM_KEEP_C)");
+        } else if (env_value("CB_ASM_ONLY") == "all") {
+            for (const std::uint64_t start : starts) by_code.try_emplace(start, "asked for (CB_ASM_ONLY)");
+        } else if (s.unproven32 && !env::flag("CB_NO_GATE"))
+            for (const auto& [start, why] : s.unproven32(original))
+                if (std::ranges::binary_search(starts, start)) by_code.try_emplace(start, why);
+        // (a call of such a stub: `call sub_0016E0` where that is `jmp [KERNEL32!SMapLS_IP_EBP_8]`)
+        std::set<std::uint64_t> helpers;
+        for (const std::uint64_t start : starts) {
+            const Pieces32::Uses uses = pieces->uses(start);
+            if (uses.stub && std::ranges::any_of(uses.imports, [&](const std::string& i) { return thunk_helper(pieces->import_name(i)); })) helpers.insert(start);
+        }
+        for (const std::uint64_t start : starts) {
+            const Pieces32::Uses uses = pieces->uses(start);
+            if (std::ranges::any_of(uses.branches, [&](std::uint64_t a) { return helpers.contains(a); })) by_code.try_emplace(start, "a thunk to 16-bit code");
+        }
+        // What reaches one of them with values in registers is one too: a jump into its middle (`mov cl, 2 / mov edx, 71000h / jmp` into the thunks'
+        // common end), a call of one that reads registers its C says nothing set.
+        static const Regex given(R"(\b(?:in_(?!EAX\b|FS_OFFSET\b)[A-Z]\w*|unaff_\w+)\b)");
+        std::map<std::uint64_t, bool> reads;
+        const auto reads_registers = [&](std::uint64_t start) {
+            const auto [it, first] = reads.try_emplace(start, false);
+            if (first)
+                if (const auto name = at.find(start); name != at.end())
+                    if (const std::string* text = m.texts.find(name->second)) it->second = given.search(*text).has_value();
+            return it->second;
+        };
+        for (bool more = true; more;) {
+            more = false;
+            for (const std::uint64_t start : starts) {
+                if (by_code.contains(start)) continue;
+                for (const std::uint64_t a : pieces->uses(start).branches) {
+                    const auto in = pieces->holder(a);
+                    if (!in || !by_code.contains(*in) || (*in == a && !reads_registers(a))) continue;
+                    by_code[start] = "it goes on into one of them, or gives it values in registers";
+                    more = true;
+                    break;
+                }
+            }
+        }
+        // (a table of pointers between two functions is no place inside one; what is a text the listing has said: it has no instruction there)
+        std::set<std::uint64_t> sites;
+        for (const std::uint64_t rva : pe.base_relocs()) sites.insert(image_base + rva);
+        for (const std::uint64_t rva : pe.base_relocs()) {
+            const std::uint64_t site = image_base + rva;
+            const auto word = pe.read_rva(rva, 4);
+            if (!word || word->size() < 4) continue;
+            const std::uint64_t target = (*word)[0] | ((*word)[1] << 8) | ((*word)[2] << 16) | (static_cast<std::uint64_t>((*word)[3]) << 24);
+            if (std::ranges::binary_search(starts, target)) continue;
+            const auto in = pieces->holder(target);
+            if (!in || !pieces->instruction(target)) continue;
+            if (const auto from = pieces->holder(site)) {
+                // (an instruction's own: the piece it is in brings the other. A table of a function's cases stays beside its instructions, and is
+                // no more needed where the function is C)
+                if (!pieces->in_table(site) || !by_code.contains(*from)) continue;
+                if (*from == *in) {
+                    middles.insert(target);
+                    continue;
+                }
+            }
+            if (sites.contains(target)) {
+                read_only.wanted.insert(target);
+                continue;
+            }
+            by_code.try_emplace(*in, "the data points into the middle of it");
+            middles.insert(target);
+        }
+        for (const auto& [start, why] : by_code)
+            if (!at.contains(start))
+                if (const auto n = m.by_va.find(static_cast<ct::Va>(start)); n != m.by_va.end()) at[start] = n->second;
+    }
     const auto extra = [&](const std::string& stem, const std::string& text) { return builder.compile(cc, cflags, folder, stem, text); };
     const decompile::data::FunctionAt32 at_get = [&](std::uint64_t address) -> std::optional<std::string> {
+        if (middles.contains(address)) return std::format("codebreaker_at_{:x}", address);
         const auto it = at.find(address);
         return it == at.end() ? std::nullopt : std::optional<std::string>(it->second);
     };
+    std::string middle_declarations;
+    for (const std::uint64_t a : middles) middle_declarations += std::format("extern int __cdecl codebreaker_at_{:x}();\n", a);
     const std::string file_name = original.filename().string();
 
     // Exported data is cut out of its section as an object under its own name. That is tried first; if the compiler does not keep the pieces of a
@@ -105,8 +266,9 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
     std::map<std::uint64_t, std::string> exported;
     for (const definitions::Export& e : iface.exports) {
         const auto* address = std::get_if<std::uint64_t>(&e.address);
-        if (e.kind == definitions::ExportKind::Data && e.has_name() && text::is_identifier(*e.name) && !m.texts.contains(*e.name) && address != nullptr)
-            exported[*address] = *e.name;
+        if (e.kind != definitions::ExportKind::Data || address == nullptr) continue;
+        if (!e.has_name()) exported[*address] = std::format("ordinal_{}", e.ordinal);   // (MPR's thunk table is export 9, by its number alone)
+        else if (text::is_identifier(*e.name) && !m.texts.contains(*e.name)) exported[*address] = *e.name;
     }
     std::string header = m.preamble;
     functions::Texts texts(m.texts.begin(), m.texts.end());
@@ -116,8 +278,25 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
     attempts.emplace_back();
     std::shared_ptr<decompile::data::Data> d;
     std::map<std::string, std::map<std::string, std::string, std::less<>>> relocated_words;   // (by function: l2cc::BuiltFunction::words)
+    // What the functions use that no data section holds: texts and tables the compiler kept beside the code (SHELL32's C used 1100 of them at the
+    // original's addresses, where its image has something else).
+    read_only.starts = starts;
+    if (pieces) {   // (a table inside a function ends where its code goes on)
+        const std::vector<std::uint64_t> more = pieces->code_after_data();
+        read_only.starts.insert(read_only.starts.end(), more.begin(), more.end());
+        std::ranges::sort(read_only.starts);
+    }
+    if (const decompile::data::Data plain = decompile::data::data32(pe, file_name, at_get); plain.movable) {
+        const auto constants = decompile::data::address_constants(pe, starts);
+        const auto want = [&](const decompile::data::Relocated& r) { read_only.wanted.insert(r.lost.begin(), r.lost.end()); };
+        want(decompile::data::relocate_header(m.preamble, plain));
+        for (const std::string& n : placed) {
+            if (const auto addresses = constants.find(va.at(n)); addresses != constants.end())
+                want(decompile::data::relocate_text(m.texts.at(n), addresses->second, plain, at_get));
+        }
+    }
     for (const auto& named : attempts) {
-        d = std::make_shared<decompile::data::Data>(decompile::data::data32(pe, file_name, at_get, named));
+        d = std::make_shared<decompile::data::Data>(decompile::data::data32(pe, file_name, at_get, named, &read_only));
         b.data = d;
         if (!d->movable) {
             b.data_error = "the module has no relocation table, so nothing says which numbers are addresses";
@@ -125,10 +304,12 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
             break;
         }
         const decompile::data::Relocated relocated = decompile::data::relocate_header(m.preamble, *d);
-        header = relocated.text;
+        header = relocated.text + middle_declarations;
         b.lost_addresses = relocated.lost.size();   // globals that are in no carried section
         fs::write_text(folder / "m.h", header);
-        const std::string why = extra("data", d->source);
+        std::vector<std::string> data_flags(cflags.begin(), cflags.end());
+        data_flags.push_back("-d" + std::string(decompile::data::kDefinesShared));
+        const std::string why = builder.compile(cc, data_flags, folder, "data", d->source);
         if (!why.empty()) {
             b.data_error = "the data does not compile: " + why;
         } else if (decompile::data::layout_holds(fs::read_file(folder / "data.obj"), *d)) {
@@ -139,32 +320,90 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
             b.data_error = "the compiler did not keep the pieces of a section together";
         }
     }
+    std::string problems;
     if (data_object) {
         b.data_error.clear();
-        const std::vector<std::uint64_t> starts = s.functions32 ? s.functions32(original) : std::vector<std::uint64_t>();   // every function the lane carves
         const auto constants = decompile::data::address_constants(pe, starts);
         texts.clear();
         for (const std::string& n : placed) {
             const auto addresses = constants.find(va.at(n));
-            const decompile::data::Relocated relocated = decompile::data::relocate_text(m.texts.at(n), addresses != constants.end() ? addresses->second : std::set<std::uint64_t>(), *d, at_get);
+            const decompile::data::Relocated relocated = decompile::data::relocate_text(m.texts.at(n), addresses != constants.end() ? addresses->second : std::set<std::uint64_t>(), *d, at_get,
+                                                                                              image_base + 0x1000, image_base + pe.optional_header().image_size);
+            if (pieces && !relocated.lost.empty()) by_code.try_emplace(va.at(n), std::format("its C has the address {:x} as a number", relocated.lost.front()));
             texts[n] = relocated.text;
             if (!relocated.words.empty()) relocated_words[n] = relocated.words;
             b.lost_addresses += relocated.lost.size();
+            for (const auto& address : relocated.lost) problems += std::format("unplaced\t{}\t{:x}\n", n, address);
         }
     } else {
         header = m.preamble;
         exported.clear();
     }
-    const functions::Compiled compiled = builder.compile_all(cc, cflags, header, texts, placed, folder);
+    functions::Compiled compiled = builder.compile_all(cc, cflags, header, texts, placed, folder);
+    std::vector<std::string> asm_lines;
+    std::map<std::string, std::string> asm_symbols;   // {function: the symbol it is linked under} of those written as instructions
+    if (pieces && data_object) {
+        for (const auto& [name, why] : compiled.dropped) by_code.try_emplace(va.at(name), "the compiler rejects its C: " + why);
+        std::set<std::string> declared;
+        {
+            static const Regex called(R"(\b([A-Za-z_]\w*)\s*\()");
+            std::set<std::string> in_header;
+            called.for_each_match(header, [&](const RegexMatch& c) { in_header.insert(std::string(c.group(1))); return true; });
+            for (const auto& [address, name] : at)
+                if (in_header.contains(name)) declared.insert(name);
+        }
+        const std::map<std::string, std::string> symbols = decorated(declared, extra, folder);
+        const auto function = [&](std::uint64_t address) -> std::optional<std::string> {
+            const auto name = at.find(address);
+            if (name == at.end()) return std::nullopt;
+            const auto symbol = symbols.find(name->second);
+            if (symbol != symbols.end()) return symbol->second;
+            return by_code.contains(address) ? std::optional<std::string>("_" + name->second) : std::nullopt;
+        };
+        const auto data = [&](std::uint64_t address) -> std::optional<std::string> {
+            for (const decompile::data::Part& p : d->parts)
+                if (p.va <= address && address < p.va + p.size) return std::format("_{}+0x{:x}", p.symbol, address - p.va);
+            for (const decompile::data::Part& p : d->parts)
+                if (!p.apart && address == p.va + p.size) return std::format("_{}+0x{:x}", p.symbol, address - p.va);   // (the end of a table)
+            return std::nullopt;
+        };
+        std::map<std::uint64_t, std::string> wanted;
+        for (const auto& [start, why] : by_code) wanted[start] = function(start).value_or(std::string());
+        const Pieces32::Object made = pieces->write(wanted, middles, function, data);
+        const std::string failed = made.symbols.empty() ? std::string() : assemble32(folder, "asm", made.source);
+        if (!failed.empty()) {
+            b.assembly_refused["(the module)"] = failed;
+        } else {
+            asm_lines = made.link;
+            for (const auto& [start, symbol] : made.symbols) {
+                const auto name = at.find(start);
+                if (name == at.end()) continue;
+                asm_symbols[name->second] = symbol;
+                compiled.stems.erase(name->second);
+                compiled.dropped.erase(name->second);
+                const auto why = by_code.find(start);
+                b.assembled[name->second] = why != by_code.end() ? why->second : "another of them goes on into it";
+            }
+        }
+        for (const auto& [start, why] : made.refused) b.assembly_refused[at.contains(start) ? at.at(start) : std::format("{:x}", start)] = why;
+    }
     const std::map<std::string, std::string>& stems = compiled.stems;
     if (env::flag("CB_L2CC_MEASURE")) measure_through_l2_32(b.name, m, builder, stems, header, env, folder, relocated_words);
     b.rejected = compiled.dropped;
+    for (const auto& [name, why] : b.assembled) problems += std::format("assembled\t{}\t{}\n", name, why);
+    for (const auto& [name, why] : b.assembly_refused) problems += std::format("refused\t{}\t{}\n", name, why);
+    for (const auto& [name, why] : b.rejected) problems += std::format("rejected\t{}\t{}\n", name, why);
+    if (d)
+        for (const decompile::data::Unresolved& u : d->unresolved) problems += std::format("number\t{}\t{}\n", u.where, u.why);
+    fs::write_text(folder / "problems.txt", problems);   // (what the counts of the report stand for, a line each)
     std::vector<std::string> objects;
     for (const std::string& n : placed) {
         if (const auto stem = stems.find(n); stem != stems.end()) objects.push_back(stem->second + ".obj");
     }
     if (data_object) objects.push_back(*data_object);
-    const std::map<std::string, PublicSymbol> publics = publics_of(s, folder, stems);
+    std::map<std::string, PublicSymbol> publics = publics_of(s, folder, stems);
+    for (const auto& [name, symbol] : asm_symbols) publics[name] = PublicSymbol{symbol, "asm.obj"};
+    if (!asm_symbols.empty()) objects.push_back("asm.obj");
     std::optional<std::string> entry;
     if (pe.header().entry_rva != 0) entry = at_get(image_base + pe.header().entry_rva);
     std::optional<std::string> start;
@@ -194,6 +433,12 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
                                       "libpath " + fs::to_text(ow.lib_dir(toolchain::watcom::Target::Win32))};
     if (start && !start->empty()) lines.push_back("option start=" + quote_symbol(*start));
     for (const std::string& o : objects) lines.push_back("file " + o);
+    if (data_object && std::ranges::any_of(d->parts, &decompile::data::Part::shared)) lines.push_back("segment " + std::string(decompile::data::kSharedSegment) + " shared");
+    const bool all_shared = data_object && shares_all_it_writes(pe);
+    if (all_shared) {
+        lines.push_back("segment class 'DATA' shared");   // (not `segment type data`: wlink takes that for the code)
+        lines.push_back("segment class 'BSS' shared");
+    }
     if (!resources::read_module(original).resources.empty()) {
         b.resources = resources::rebuild(ow, original, folder);
         if (b.resources->link_res) lines.push_back("option resource=" + b.resources->link_res->filename().string());
@@ -215,6 +460,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
     }
     const std::set<std::string> import_names(m.imports.begin(), m.imports.end());
     std::set<std::string> seen;
+    lines.insert(lines.end(), asm_lines.begin(), asm_lines.end());
     for (const std::string& o : objects) {
         const Bytes obj = fs::read_file(folder / o);
         std::vector<std::string> binds = s.import_lines32 ? s.import_lines32(obj, original, import_names) : std::vector<std::string>();
@@ -255,6 +501,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
     }
     const std::optional<stdfs::path> image = link_resolving(
         b, wlink, env, folder, lines, [&](const std::string& symbol) { return stand_in_from_header(header, symbol); }, extra);
+    if (image && all_shared) share_imports(*image);
     b.stand_in_addresses.clear();
     for (const auto& [name, why] : b.rejected) b.stand_in_addresses.insert(Address(va.at(name)));
     // (each export declared as the back end wrote its function's heading from L2: m.declarations, as the 16-bit build does -- not read back off the

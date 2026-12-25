@@ -36,8 +36,8 @@ std::string pe_golden_text(std::string_view name) {
 
 CB_TEST("source.pe_writer.the_code_of_a_program_is_found_from_its_entry_functions_and_relocations", [] {
     const Image lz32 = Image::open(pe_lz32());
-    CB_CHECK_EQ(lz32.instruction_count(), 378u);
-    CB_CHECK_EQ(Image::open(pe_version()).instruction_count(), 612u);
+    CB_CHECK_EQ(lz32.instruction_count(), 368u);
+    CB_CHECK_EQ(Image::open(pe_version()).instruction_count(), 601u);
     CB_CHECK(!lz32.function_starts().empty());
     for (const Va start : lz32.function_starts()) CB_CHECK(lz32.instructions().contains(start));   // a function starts where an instruction is
     // the entry point is a function; every instruction's bytes are the file's bytes at its place
@@ -95,7 +95,7 @@ CB_TEST("source.pe_writer.the_programs_build_back_the_same_and_the_source_is_the
         std::string golden;
         std::size_t instructions, raw;
     };
-    for (const Case& c : {Case{pe_lz32(), "pe_lz32.golden.asm", 378, 2}, Case{pe_version(), "pe_version.golden.asm", 612, 4}}) {
+    for (const Case& c : {Case{pe_lz32(), "pe_lz32.golden.asm", 368, 0}, Case{pe_version(), "pe_version.golden.asm", 601, 0}}) {
         fs::ScopedTempDir dir("cb_pe_writer");
         std::vector<std::string> said;
         const Result r = reconstruct(c.program, dir.path(), {.say = [&](std::string_view line) { said.emplace_back(line); }});
@@ -103,7 +103,7 @@ CB_TEST("source.pe_writer.the_programs_build_back_the_same_and_the_source_is_the
         CB_CHECK(r.image.has_value());
         CB_CHECK_EQ(r.instructions, c.instructions);
         CB_CHECK_EQ(r.raw, c.raw);
-        CB_CHECK_EQ(r.rounds, 2u);
+        CB_CHECK_EQ(r.rounds, 1u);
         CB_CHECK(r.source == dir.path() / (text::lower(fs::to_text(c.program.filename())) + ".asm"));
         CB_CHECK(!said.empty());
         CB_CHECK(fs::read_file(*r.image) == fs::read_file(c.program));
@@ -180,7 +180,7 @@ CB_TEST("source.pe_writer.the_command_prints_what_was_done_and_exits_by_whether_
     lines.clear();
     const std::vector<std::string> args = {fs::to_text(pe_lz32()), "--keep-stub", "--out", fs::to_text(dir.path() / "o")};
     CB_CHECK_EQ(command(args, env, say), 0);
-    CB_CHECK(lines.back().find("lz32.dll: 378 instructions, 2 (0%) written as bytes; 2 rounds; builds back THE SAME") != std::string::npos);
+    CB_CHECK(lines.back().find("lz32.dll: 368 instructions, 0 (0%) written as bytes; 1 round; builds back THE SAME") != std::string::npos);
     CB_CHECK(std::filesystem::is_regular_file(dir.path() / "o" / "lz32.dll.asm"));
     // with no --out the folder is <state>/pe_source/<name>
     CB_CHECK_EQ(command(std::vector<std::string>{fs::to_text(pe_lz32())}, env, say), 0);

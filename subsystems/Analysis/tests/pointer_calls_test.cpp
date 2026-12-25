@@ -1,0 +1,104 @@
+// Tests of analyze/pointer_calls.hpp: small functions written by hand, each with calls through a pointer whose arguments the stack gives (or does not).
+#include "analyze/pointer_calls.hpp"
+
+#include "analyze/call_graph.hpp"
+#include "analyze/test_image.hpp"
+#include "core/testing.hpp"
+
+namespace pointer_calls_test {
+
+using namespace cb::analyze;
+namespace pc = cb::analyze::pointer_calls;
+
+constexpr Va kCode = 0x401000;
+
+static std::map<Va, pc::Call> calls(const test::Asm& a) {
+    ImageSpec spec;
+    spec.kind = ImageKind::Pe;
+    spec.bits = 32;
+    spec.flat = true;
+    Span code;
+    code.va = kCode;
+    code.data = a.bytes();
+    code.executable = true;
+    code.initialised = static_cast<Va>(a.bytes().size());
+    code.name = ".text";
+    spec.spans.push_back(code);
+    spec.functions.push_back({kCode, a.here()});
+    spec.roots.push_back(kCode);
+    Image image(spec);
+    const call_graph::Graph graph = call_graph::build(image);
+    const conventions::Facts facts = conventions::functions(image, graph);
+    return pc::of_function(image, kCode, facts, [](const std::string&) { return std::nullopt; });
+}
+
+
+CB_TEST("analyze.pointer_calls.a_function_that_leaves_with_its_stack_as_it_came_says_what_its_call_removed", [] {
+    test::Asm a(kCode);
+    a.raw({0x83, 0xEC, 0x04});              // sub esp, 4
+    a.raw({0x8D, 0x04, 0x24});              // lea eax, [esp]
+    a.raw({0x6A, 0x07});                    // push 7            (pending for the call after)
+    a.raw({0x50, 0x6A, 0x01});              // push eax / push 1
+    const Va one = a.here();
+    a.raw({0xFF, 0x52, 0x14});              // call [edx + 14h]
+    a.raw({0x83, 0xC4, 0x04});              // add esp, 4        (so the call took all three)
+    a.ret();
+    const auto found = calls(a);
+    CB_CHECK_EQ(found.size(), 1u);
+    CB_CHECK_EQ(found.at(one).bytes, 12);
+    CB_CHECK(found.at(one).alone);
+    CB_CHECK(!found.at(one).caller_removes);
+});
+
+CB_TEST("analyze.pointer_calls.two_calls_in_a_row_with_all_pushed_before_the_first_share_a_sum", [] {
+    test::Asm a(kCode);
+    a.raw({0x6A, 0x07, 0x6A, 0x01});        // push 7 / push 1
+    const Va one = a.here();
+    a.raw({0xFF, 0x52, 0x14});              // call [edx + 14h]
+    a.raw({0x85, 0xC0, 0x74, 0x04});        // test eax, eax / je out
+    a.raw({0x90, 0x90, 0x90, 0x90});
+    const Va two = a.here();
+    a.raw({0xFF, 0x52, 0x18});              // out: call [edx + 18h]
+    a.ret();
+    const auto found = calls(a);
+    CB_CHECK_EQ(found.size(), 2u);
+    // (nothing but the sum is known, and what is pushed before each, 8 and 0, comes to it: not said to be sure)
+    CB_CHECK_EQ(found.at(one).bytes, 8);
+    CB_CHECK_EQ(found.at(two).bytes, 0);
+    CB_CHECK(!found.at(one).alone);
+});
+
+CB_TEST("analyze.pointer_calls.calls_that_share_a_sum_take_what_is_pushed_before_each_and_saved_registers_are_no_arguments", [] {
+    test::Asm a(kCode);
+    a.raw({0x55, 0x8B, 0xEC, 0x56, 0x57});  // push ebp / mov ebp, esp / push esi / push edi
+    a.raw({0x6A, 0x01, 0x6A, 0x02});        // push 1 / push 2
+    const Va one = a.here();
+    a.raw({0xFF, 0x52, 0x14});              // call [edx + 14h]
+    a.raw({0x6A, 0x03});                    // push 3
+    const Va two = a.here();
+    a.raw({0xFF, 0x52, 0x18});              // call [edx + 18h]
+    a.raw({0x5F, 0x5E, 0x8B, 0xE5, 0x5D});  // pop edi / pop esi / mov esp, ebp / pop ebp
+    a.ret();
+    const auto found = calls(a);
+    CB_CHECK_EQ(found.at(one).bytes, 8);
+    CB_CHECK_EQ(found.at(two).bytes, 4);
+});
+
+CB_TEST("analyze.pointer_calls.a_c_function_and_a_method_that_takes_its_object_in_ecx_are_marked", [] {
+    test::Asm a(kCode);
+    a.raw({0x6A, 0x01, 0x6A, 0x02});        // push 1 / push 2
+    const Va one = a.here();
+    a.raw({0xFF, 0xD0});                    // call eax
+    a.raw({0x83, 0xC4, 0x08});              // add esp, 8
+    a.raw({0x8B, 0xCE, 0x8B, 0x11});        // mov ecx, esi / mov edx, [ecx]
+    const Va two = a.here();
+    a.raw({0xFF, 0x52, 0x18});              // call [edx + 18h]
+    a.ret();
+    const auto found = calls(a);
+    CB_CHECK_EQ(found.at(one).bytes, 8);
+    CB_CHECK(found.at(one).caller_removes);
+    CB_CHECK(!found.at(one).object);
+    CB_CHECK(found.at(two).object);
+});
+
+}  // namespace pointer_calls_test

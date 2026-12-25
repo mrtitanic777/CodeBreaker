@@ -288,17 +288,31 @@ void Image::decode_code() {
     for (const formats::pe_functions::Function& f : formats::pe_functions::function_spans(pe_)) found.insert(f.start);
     seeds.insert(seeds.end(), found.begin(), found.end());
     const std::vector<Va> entries = seeds;   // (the entry and the functions found: each a function)
-    std::set<Va> relocated_targets;
-    for (const auto& [at, value] : sites_) {
-        if (in_code(value)) relocated_targets.insert(value);
-    }
-    seeds.insert(seeds.end(), relocated_targets.begin(), relocated_targets.end());
-
     std::vector<Va> work;   // (taken from the end)
     for (const Va a : seeds) {
         if (in_code(a)) work.push_back(a);
     }
-    while (!work.empty()) {
+    // The functions, and what they reach, before the places something merely points at, which may be a text or a table beside the code: read first, the
+    // text before a function took its first instruction with it. Of those, a place that is only read (`mov eax, [place]`) is no code, and another is
+    // when what stands there reads as code does.
+    std::set<Va> asked;
+    const auto pointed_at = [&] {
+        std::set<Va> more;
+        for (const auto& [at, value] : sites_) {
+            if (!in_code(value) || insns_.contains(value) || covered_.contains(value) || asked.contains(value)) continue;
+            const auto holder = covered_.find(at);
+            if (holder != covered_.end()) {
+                const xf::Insn& insn = insns_.at(holder->second);
+                if (at == insn.address + insn.disp_offset && insn.disp_size == 4) continue;
+            }
+            asked.insert(value);
+            if (!text_at(value) && reads_as_code(decoder, value)) more.insert(value);
+        }
+        return std::vector<Va>(more.begin(), more.end());
+    };
+    for (;;) {
+        if (work.empty()) work = pointed_at();
+        if (work.empty()) break;
         Va a = work.back();
         work.pop_back();
         while (in_code(a) && !insns_.contains(a)) {
@@ -327,6 +341,42 @@ void Image::decode_code() {
         if (insn.mnemonic != "call") continue;
         if (const auto target = xf::branch_target(insn); target && insns_.contains(*target)) starts_.insert(*target);
     }
+}
+
+// Whether the instructions from here to the first that ends the flow (or meets one already read) are ones a compiler writes: a table or an identifier read as
+// instructions soon has a port, a far jump, a decimal adjustment, a prefix that means nothing or `add [eax], al` (two zeros) in it.
+bool Image::reads_as_code(const platforms::Decoder& decoder, Va va) const {
+    static const std::set<std::string, std::less<>> odd{"in",  "out",  "insb", "insd", "insw", "outsb", "outsd", "outsw", "hlt", "ljmp", "lcall", "arpl", "bound", "les",
+                                                        "aaa", "aas",  "aam",  "aad",  "daa",  "das",   "into",  "salc",  "cli", "sti",  "iretd", "retf", "popal", "pushal",
+                                                        "int1", "icebp", "wait", "xlatb", "cmc", "loopne", "loope"};
+    Va a = va;
+    for (int n = 0; n < 48; ++n) {
+        if (insns_.contains(a)) return true;
+        const std::optional<std::size_t> o = offset(a);
+        if (!o || !in_code(a) || covered_.contains(a)) return false;
+        const std::optional<xf::Insn> one = xf::decode(decoder, bytes(*o, *o + kLongestInstruction), static_cast<std::uint32_t>(a));
+        if (!one || !fits(*one) || (n < 6 && odd.contains(one->mnemonic))) return false;   // (USER32's thunks do load ES, further on)
+        const ByteView b = one->raw();
+        if (b[0] == 0 && b.size() >= 2 && b[1] == 0) return false;
+        const bool prefix = b[0] == 0x26 || b[0] == 0x2E || b[0] == 0x36 || b[0] == 0x3E || b[0] == 0x64 || b[0] == 0x65;
+        const std::optional<std::uint32_t> target = xf::branch_target(*one);
+        if (target && (prefix || !in_code(*target))) return false;
+        if (n == 0 && one->mnemonic == "int3") return false;
+        if (ends_flow(one->mnemonic)) return true;
+        a += one->size;
+    }
+    return true;
+}
+
+// A text: four printable characters or more, then a zero -- not all of them pushes and pops (`push eax / push ecx / push edx / push 0` is "PQRj").
+bool Image::text_at(Va va) const {
+    const std::optional<std::size_t> o = offset(va);
+    if (!o) return false;
+    const ByteView b = bytes(*o, *o + 512);
+    std::size_t n = 0;
+    while (n < b.size() && ((b[n] >= 0x20 && b[n] < 0x7F) || b[n] == '\r' || b[n] == '\n' || b[n] == '\t')) ++n;
+    const auto stack = [](std::uint8_t c) { return (c >= 0x50 && c < 0x60) || c == 'j'; };
+    return n >= 4 && n < b.size() && b[n] == 0 && !std::ranges::all_of(b.first(n), stack);
 }
 
 // Every relocated place inside the instruction is its whole 4-byte displacement or immediate.
@@ -721,6 +771,39 @@ Result reconstruct(const std::filesystem::path& program, const std::filesystem::
     r.instructions = image.instruction_count();
     r.raw = fr.raw.size();
     return r;
+}
+
+Listing listing(const std::filesystem::path& program, const std::filesystem::path& work) {
+    fs::make_dirs(work);
+    Image image = Image::open(program);
+    const flat_rounds::FlatResult<Va> fr = flat_rounds::flat<Va>(image.pe().data(), image, std::filesystem::absolute(work), "listing", {});
+    Listing out;
+    for (const formats::pe::Import& i : image.pe().imports())
+        if (const auto label = image.import_labels().find(i.slot_va); label != image.import_labels().end())
+            out.imports[label->second] = {text::upper(i.dll.substr(0, i.dll.rfind('.'))), i.name};
+    out.prelude = prelude();
+    const std::string source = image.source(fr.raw, true).text;
+    std::map<std::string, const Section*> code;
+    for (const Section& s : image.sections())
+        if (s.code && s.stored) code[s.nasm_name] = &s;
+    const Section* in = nullptr;
+    int number = 0;
+    Va at = 0;
+    for (const std::string_view line : text::lines(source)) {
+        if (line.starts_with("section ")) {
+            const std::vector<std::string_view> words = text::split_ws(line);
+            const auto found = words.size() > 1 ? code.find(std::string(words[1])) : code.end();
+            in = found == code.end() ? nullptr : found->second;
+            ++number;
+            if (in != nullptr) at = in->va;
+            continue;
+        }
+        if (in == nullptr || line.empty()) continue;
+        const bool label = line.size() > 2 && line.back() == ':' && (line[0] == 'L' || line[0] == 'D') && line.find(' ') == std::string_view::npos;
+        if (label) at = text::parse_int<Va>(line.substr(1, line.size() - 2), 16).value_or(at);
+        out.lines.push_back({at, number, label, std::string(line)});
+    }
+    return out;
 }
 
 // Is it a PE32+ for x64 (written by source/pe64_writer)? Anything unreadable is not.

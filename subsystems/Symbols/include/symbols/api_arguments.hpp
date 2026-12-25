@@ -61,6 +61,10 @@ public:
     // The RVA of an export by name, or by ordinal.
     std::optional<std::uint32_t> export_by_name(std::string_view name) const;
     std::optional<std::uint32_t> export_by_ordinal(std::uint64_t ordinal) const;
+    // The bytes the export of that number takes when its code is the kernel's one gate for calls of a device driver by a service's number
+    // (Windows 95's KERNEL32 1 to 9: the service, and none to eight values more): one address under several numbers, whose code reads its own return
+    // address off the stack and has no `ret` that says how much it takes. The n-th of the numbers takes n words.
+    std::optional<std::uint32_t> service_gate_bytes(std::uint64_t ordinal) const;
     // The module and name an import slot (its address in memory) refers to: "#<ordinal>" for an import by number.
     struct ImportedName {
         std::string dll;

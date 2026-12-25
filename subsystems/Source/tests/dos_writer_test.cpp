@@ -225,7 +225,7 @@ CB_TEST("source.dos_writer.a_windows_program_with_a_real_dos_stub_has_it_written
     pe.say = [&](std::string_view line) { said.emplace_back(line); };
     const source::pe_writer::Result r = source::pe_writer::reconstruct(*regedit, dir.path(), pe);
     CB_CHECK(r.same);
-    CB_CHECK_EQ(r.instructions, 10499u);
+    CB_CHECK_EQ(r.instructions, 10143u);
     CB_CHECK(!said.empty() && said.front().starts_with("the stub: 38209 bytes, from its own source ("));
     CB_CHECK(fs::read_text(r.source).find("incbin \"") != std::string::npos);
     // the stub's own folder is what the writer of programs made of it: its file is the original's first 38209 bytes

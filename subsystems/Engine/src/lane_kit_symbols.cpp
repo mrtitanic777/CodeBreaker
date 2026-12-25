@@ -120,7 +120,8 @@ public:
         const formats::pe::Image pe = formats::pe::Image::open(module);
         analyze::Image image = analyze::image::load_pe(pe, decompile::environment::table_methods(pe));
         const analyze::call_graph::Graph graph = analyze::call_graph::build(image);
-        return decompile::environment::conventions_of(analyze::conventions::functions(image, graph));
+        const analyze::conventions::Facts facts = analyze::conventions::functions(image, graph);
+        return decompile::environment::conventions_of(image, facts, *this);
     }
     std::optional<std::int64_t> pe_function_pop(const stdfs::path& module, std::uint32_t rva) override {
         return widen(sizes_.pe_function_pop(module, rva));

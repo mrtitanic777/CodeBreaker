@@ -23,6 +23,7 @@ namespace pe = formats::pe;
 // imports, resources, relocations and debug information
 constexpr std::size_t kRemadeDirectories[] = {0, 1, 2, 5, 6};
 constexpr std::uint32_t kCodeCharacteristics = 0x20000020; // code, or executable
+constexpr std::uint32_t kSharedAndWritten = 0x90000000;    // shared between processes, and writable
 
 // The part of a section a function's code is not counted over: a function runs to the next one, the last 1 MiB on.
 constexpr std::uint64_t kLastFunctionSpan = 0x100000;
@@ -263,8 +264,83 @@ std::map<std::uint64_t, std::set<std::uint64_t>> address_constants(const pe::Ima
     return out;
 }
 
+namespace {
+
+// The ranges of the code sections that hold data the module uses: {first address -> the one past the last}.
+std::map<std::uint64_t, std::uint64_t> data_in_code(const pe::Image& image, const FunctionAt32& function_at, const ReadOnly& read_only,
+                                                    const RelocatedWords& words, const Data& d) {
+    const std::uint64_t base = image.header().image_base;
+    const ByteView file = image.data();
+    const auto sections = image.sections();
+    std::vector<std::uint64_t> starts = read_only.starts;
+    std::sort(starts.begin(), starts.end());
+    std::map<std::uint64_t, std::uint64_t> by_end;   // {the end of a range -> where it begins}: one range before each function at most
+    std::vector<std::pair<std::uint64_t, std::uint64_t>> added;   // (what was not looked through yet for pointers)
+    const auto bytes_at = [&](std::uint64_t va, std::size_t n) -> ByteView {
+        const auto off = va < base ? std::nullopt : image.rva_to_offset(static_cast<std::uint32_t>(va - base));
+        return off && *off + n <= file.size() ? file.subspan(*off, n) : ByteView();
+    };
+    // (at least three printable characters and a zero, a byte or a word each)
+    const auto is_text = [&](std::uint64_t va) {
+        for (const std::size_t step : {std::size_t{1}, std::size_t{2}}) {
+            for (std::size_t n = 0;; ++n) {
+                const ByteView c = bytes_at(va + n * step, step);
+                if (c.empty() || (step == 2 && c[1] != 0)) break;
+                if (c[0] == 0) {
+                    if (n >= 3) return true;
+                    break;
+                }
+                if (!((c[0] >= 0x20 && c[0] < 0x7f) || c[0] == '\t' || c[0] == '\r' || c[0] == '\n')) break;
+            }
+        }
+        return false;
+    };
+    // `sure`: a function's C uses it as data; else (a pointer in data) only what cannot be a place in a function's code is taken
+    const auto add = [&](std::uint64_t va, bool sure) {
+        if (d.place(va) || name_at(function_at, va)) return;
+        const auto s = std::find_if(sections.begin(), sections.end(), [&](const pe::Section& x) {
+            return (x.characteristics & kCodeCharacteristics) != 0 && base + x.virtual_address <= va && va < base + x.virtual_address + std::max(x.virtual_size, x.raw_size);
+        });
+        if (s == sections.end()) return;
+        const std::uint64_t first = base + s->virtual_address, last = first + s->raw_size;
+        const auto next = std::upper_bound(starts.begin(), starts.end(), va);
+        if (va >= last || (next != starts.begin() && *std::prev(next) == va)) return;   // (a function that was not reconstructed is no data)
+        const ByteView head = bytes_at(va, 2);
+        if (head.size() == 2 && head[0] == 0xff && head[1] == 0x25) return;   // (nor is an import's jump)
+        const bool before_all = next == starts.begin() || *std::prev(next) < first;
+        if (!sure && !before_all && !is_text(va)) return;
+        const std::uint64_t end = next == starts.end() ? last : std::min(*next, last);
+        // (a table of pointers right before it, which nothing names: the thunks to 32-bit code are found so many bytes before the name of their 16-bit
+        // half -- MPR's fourteen, 56 bytes before "UsrMpr_ThunkData16". One word alone may be the address a `jmp dword [..]` ends with)
+        std::uint64_t table = va;
+        while (table >= first + 4 && words.contains(table - 4) && (next == starts.begin() || *std::prev(next) <= table - 4)) table -= 4;
+        if (table + 8 <= va) va = table;
+        const auto [at, fresh] = by_end.try_emplace(end, va);
+        if (fresh) added.emplace_back(va, end);
+        else if (va < at->second) {
+            added.emplace_back(va, at->second);
+            at->second = va;
+        }
+    };
+    const auto through = [&](std::uint64_t lo, std::uint64_t hi) {
+        for (auto it = words.lower_bound(lo); it != words.end() && it->first < hi; ++it) add(it->second, false);
+    };
+    for (const std::uint64_t va : read_only.wanted) add(va, true);
+    for (const Part& p : d.parts) through(p.va, p.va + p.size);
+    while (!added.empty()) {
+        const auto [lo, hi] = added.back();
+        added.pop_back();
+        through(lo, hi);
+    }
+    std::map<std::uint64_t, std::uint64_t> out;
+    for (const auto& [end, begin] : by_end) out[begin] = end;
+    return out;
+}
+
+} // namespace
+
 Data data32(const pe::Image& image, std::string_view file_name, const FunctionAt32& function_at,
-            const std::map<std::uint64_t, std::string>& named_places) {
+            const std::map<std::uint64_t, std::string>& named_places, const ReadOnly* read_only) {
     Data d;
     const std::uint64_t base = image.header().image_base;
     const auto sections = image.sections();
@@ -276,16 +352,20 @@ Data data32(const pe::Image& image, std::string_view file_name, const FunctionAt
     }
     d.movable = !image.base_relocs().empty();
 
+    // (a module whose every written section is shared needs no segment apart: the linker shares all its data)
+    const bool own = std::ranges::any_of(sections, [](const pe::Section& s) { return (s.characteristics & kSharedAndWritten) == 0x80000000; });
     std::uint32_t number = 0;
     for (const pe::Section& s : sections) {
         ++number;
         const std::uint32_t size = s.virtual_size != 0 ? std::max(s.virtual_size, s.raw_size) : s.raw_size;
-        if ((s.characteristics & kCodeCharacteristics) != 0 || remade.contains(s.virtual_address) || size == 0 ||
+        const bool remade_whole = remade.contains(s.virtual_address) && !(read_only != nullptr && s.name == ".rdata");
+        if ((s.characteristics & kCodeCharacteristics) != 0 || remade_whole || size == 0 ||
             s.name == ".rsrc" || s.name == ".reloc" || s.name == ".idata" || s.name == ".edata") {
             continue;
         }
         const std::uint64_t start = base + s.virtual_address;
-        d.sections.push_back({number, s.name, start, size});
+        const bool shared = own && (s.characteristics & kSharedAndWritten) == kSharedAndWritten;
+        d.sections.push_back({number, s.name, start, size, shared});
         std::vector<std::uint64_t> cuts{start};
         for (const auto& [va, unused] : named_places) {
             if (start < va && va < start + size)
@@ -299,16 +379,31 @@ Data data32(const pe::Image& image, std::string_view file_name, const FunctionAt
                 exported != named_places.end() && !exported->second.empty()
                     ? exported->second
                     : std::format("codebreaker_data_{}{}", number, lo > start ? std::format("_{:x}", lo - start) : "");
-            d.parts.push_back({std::move(symbol), lo, static_cast<std::uint32_t>(hi - lo), number});
+            d.parts.push_back({std::move(symbol), lo, static_cast<std::uint32_t>(hi - lo), number, shared});
         }
     }
 
     const RelocatedWords words = relocated_words(image);
+    if (read_only != nullptr && d.movable) {
+        for (const auto& [lo, hi] : data_in_code(image, function_at, *read_only, words, d)) {
+            for (std::size_t n = 0; n < sections.size(); ++n) {
+                const std::uint64_t start = base + sections[n].virtual_address;
+                if (lo < start || lo >= start + std::max(sections[n].virtual_size, sections[n].raw_size)) continue;
+                const auto section = static_cast<std::uint32_t>(n + 1);
+                d.parts.push_back({std::format("codebreaker_code_data_{}_{:x}", section, lo - start), lo, static_cast<std::uint32_t>(hi - lo), section, false, true});
+                break;
+            }
+        }
+    }
     std::vector<std::string> out{
         std::format("/* The initialised data of {}: each data section laid out as in the original. A member",
                     text::lower(file_name)),
         " * p_NNNNN is a pointer the original's relocation table marks. */", ""};
     std::vector<std::string> declarations;
+    if (std::ranges::any_of(d.parts, &Part::apart))   // (beside the code, as the original has them: nothing writes them)
+        declarations.push_back(std::format("#ifdef {}\n#define CODEBREAKER_IN_CODE __based(__segname(\"_CODE\"))\n#else\n#define CODEBREAKER_IN_CODE\n#endif", kDefinesShared));
+    if (std::ranges::any_of(d.parts, &Part::shared))
+        declarations.push_back(std::format("#ifdef {}\n#define CODEBREAKER_SHARED __based(__segname(\"{}\"))\n#else\n#define CODEBREAKER_SHARED\n#endif", kDefinesShared, kSharedSegment));
     const ByteView file = image.data();
     for (const Part& part : d.parts) {
         const pe::Section& s = sections[part.section - 1];
@@ -337,11 +432,12 @@ Data data32(const pe::Image& image, std::string_view file_name, const FunctionAt
         }
         d.pointers += pointers.size();
         d.size += part.size;
-        declarations.push_back(std::format("struct layout_of_{0}; extern struct layout_of_{0} {0};", part.symbol));
+        declarations.push_back(std::format("struct layout_of_{0}; extern struct layout_of_{0} {1}{0};", part.symbol, part.apart ? "CODEBREAKER_IN_CODE " : part.shared ? "CODEBREAKER_SHARED " : ""));
         out.push_back(std::format("/* section {} + 0x{:x}: 0x{:x} bytes at 0x{:x} in the original */", s.name, skip,
                                   part.size, part.va));
         const std::vector<Piece> pieces = cut_pieces(blob, part.size, pointers);
-        out.push_back(object("layout_of_" + part.symbol, part.symbol, pieces));
+        out.push_back(object("layout_of_" + part.symbol, part.symbol, pieces, false,
+                             part.apart ? std::optional<std::string_view>("_CODE") : part.shared ? std::optional<std::string_view>(kSharedSegment) : std::nullopt));
     }
     d.declarations = join_lines(declarations) + "\n";
     d.source = join_lines(out);
@@ -370,6 +466,8 @@ bool layout_holds(ByteView omf_object, const Data& d) {
         const auto it = where.find("_" + part.symbol);
         if (it == where.end())
             return false;
+        if (part.apart)
+            continue;
         const formats::omf::Public& at = *it->second;
         const auto [found, inserted] = first.try_emplace(part.section, First{at.segment, at.offset, part.va});
         const First& f = found->second;
@@ -408,7 +506,11 @@ Relocated relocate_header(std::string_view header, const Data& d) {
 }
 
 Relocated relocate_text(std::string_view text, const std::set<std::uint64_t>& addresses, const Data& d,
-                        const FunctionAt32& function_at) {
+                        const FunctionAt32& function_at, std::uint64_t module_begin, std::uint64_t module_end) {
+    const auto beside = [&](std::uint64_t value) {
+        const auto after = addresses.lower_bound(value);
+        return (after != addresses.end() && *after - value <= kBeside) || (after != addresses.begin() && value - *std::prev(after) <= kBeside);
+    };
     Relocated out;
     const std::size_t brace = text.find('{');
     if (brace == std::string_view::npos) {
@@ -450,6 +552,14 @@ Relocated relocate_text(std::string_view text, const std::set<std::uint64_t>& ad
                         continue;
                     }
                     if (const auto place = d.place(*value)) {
+                        out.text += "((int4)" + *place + ")";
+                        out.words.insert_or_assign(std::string(body.substr(i, q - i)), "((int4)" + *place + ")");
+                        i = q;
+                        continue;
+                    }
+                    out.lost.push_back(*value);
+                } else if (value && module_begin <= *value && *value < module_end) {
+                    if (const auto place = beside(*value) ? d.place(*value) : std::nullopt) {
                         out.text += "((int4)" + *place + ")";
                         out.words.insert_or_assign(std::string(body.substr(i, q - i)), "((int4)" + *place + ")");
                         i = q;

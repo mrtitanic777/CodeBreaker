@@ -313,6 +313,10 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
     for (Va va : functions) {
         std::optional<std::int64_t> pop;
         if (x86 && !x64) pop = knowledge.pe_function_pop(module, static_cast<std::uint32_t>(va - static_cast<Va>(header.image_base)));
+        // (one that never returns has no `ret` to read: what its own code reads is what it is given. MPREXE's loop for its threads takes its object in
+        // ECX, and with nothing said its caller passed none)
+        if (x86 && !x64 && !pop && (conventions.thiscall.contains(va) || conventions.fastcall.contains(va)))
+            pop = conventions.slot_args.contains(va) ? conventions.slot_args.at(va) * 4 : 0;
         std::string regs_convention;   // (`__regs:eax,edi`, and `/N` stack words when its callers clean up and its code reads N)
         if (const auto r = conventions.registers.find(va); r != conventions.registers.end() && pop) {
             regs_convention = "\t__regs:";
@@ -381,8 +385,10 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
         if (x64)
             if (const auto prototype = x64_prototype(knowledge.declared(name))) lines.push_back(std::format("P\t{}\t{}", slot, *prototype));
     }
-    // (the old CB_POINTER_CALLS=1 experiment -- `O` lines for calls through a pointer -- is not carried over: it was off, and
-    // on the 32-bit sample it fixed no program and made msjava.dll worse; to be made right before it is on)
+    // The calls through a pointer whose arguments the function's own stack gives: guessed by the decompiler, a method that takes the address of a local last
+    // was called without it, and the local read after it was another (SHELL32's 7FDC4872)
+    for (const auto& [site, call] : conventions.pointer_calls)
+        if (!call.object && call.bytes >= 0) lines.push_back(std::format("O\t{}\t{}\t{}\t{}", hx(site), hx(call.function), call.bytes, call.caller_removes ? "__cdecl" : "__stdcall"));
     write_lines(out.path, lines);
     return out;
 }

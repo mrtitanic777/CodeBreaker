@@ -457,7 +457,7 @@ Outcome Reconstructor::run(const std::filesystem::path& module_path) const {
 
     store.add_module(sha, name, module_path.generic_string(), kind_id);
     store.add_profile(profile.digest, profile.settings);
-    store.add_functions(sha, m.all_keys);
+    store.set_functions(sha, m.all_keys);
     store.put_text(sha, kSource, "header", m.header);
     if (traits.identifies_library && services_.identify)
         store.set_identified(sha, services_.identify(module_path));

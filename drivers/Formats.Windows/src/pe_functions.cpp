@@ -1,10 +1,13 @@
 #include "formats/pe_functions.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cctype>
 #include <charconv>
 #include <cstring>
 #include <format>
 #include <set>
+#include <string_view>
 #include <unordered_set>
 
 #include "core/capstone_api.hpp"
@@ -127,11 +130,172 @@ const CodeSection* section_holding(std::span<const CodeSection> sections, Va va)
     return nullptr;
 }
 
+// The code addresses the module keeps, by its relocation table: an instruction's own number (`mov [window.proc], address`), a table of the data or of the
+// code (a virtual table, a list of commands). Left out: what lies inside a function -- a `switch`'s jump table, and the filters and handlers of a
+// `__try` (triples of the data: the enclosing one's number, the filter or 0, the handler).
+struct Kept {
+    std::set<Va> addresses;
+    std::vector<Va> words;   // where the relocation table's words are, sorted: no instruction begins at one, so no function does
+};
+Kept addresses_kept(const pe::Image& image, std::span<const CodeSection> sections) {
+    const Va base = static_cast<Va>(image.header().image_base);
+    const auto word = [&](Va at) -> std::optional<Va> {
+        if (const CodeSection* s = section_holding(sections, at)) {
+            if (at + 4 > s->end()) return std::nullopt;
+            const std::uint8_t* p = s->data.data() + (at - s->va);
+            return p[0] | (p[1] << 8) | (p[2] << 16) | (static_cast<Va>(p[3]) << 24);
+        }
+        const auto p = image.read_rva(at - base, 4);
+        if (!p || p->size() < 4) return std::nullopt;
+        return static_cast<Va>((*p)[0] | ((*p)[1] << 8) | ((*p)[2] << 16) | (static_cast<Va>((*p)[3]) << 24));
+    };
+    const auto byte_at = [&](Va at) {
+        const CodeSection* s = section_holding(sections, at);
+        return s != nullptr ? s->data[at - s->va] : std::uint8_t{0};
+    };
+    std::vector<Va> places;
+    for (const std::uint64_t rva : image.base_relocs()) places.push_back(base + static_cast<Va>(rva));
+    std::ranges::sort(places);
+    std::set<Va> jumps;   // the tables `jmp [reg*4 + table]` reads
+    for (const Va at : places)
+        if (const CodeSection* s = section_holding(sections, at); s != nullptr && at >= s->va + 3 && byte_at(at - 3) == 0xFF && byte_at(at - 2) == 0x24 && (byte_at(at - 1) & 0xC7) == 0x85)
+            if (const auto table = word(at)) jumps.insert(*table);
+    const auto a_jump_table = [&](Va at) {   // (its first cases may not be there: the table's address is then some words before it)
+        const auto j = jumps.upper_bound(at);
+        return j != jumps.begin() && at - *std::prev(j) <= 32;
+    };
+    const auto handler = [&](std::optional<Va> at) { return at && section_holding(sections, *at) != nullptr && byte_at(*at) == 0x8B && byte_at(*at + 1) == 0x65; };
+    const auto outer = [](std::optional<Va> w) { return w && (*w == 0xFFFFFFFF || *w < 64); };
+    std::set<Va> out;
+    bool in_jumps = false;
+    for (std::size_t i = 0; i < places.size(); ++i) {
+        const Va at = places[i];
+        const bool follows = i > 0 && at - places[i - 1] == 4;
+        const bool overlaps = (i > 0 && at - places[i - 1] < 4) || (i + 1 < places.size() && places[i + 1] - at < 4);
+        const bool in_code = section_holding(sections, at) != nullptr;
+        in_jumps = in_code && (jumps.contains(at) || (follows ? in_jumps : a_jump_table(at)));
+        if (in_jumps || overlaps) continue;
+        const auto target = word(at);
+        if (!target || section_holding(sections, *target) == nullptr) continue;
+        if (std::ranges::binary_search(places, *target)) continue;   // (a pointer kept there: the ones a thunk calls through)
+        if (!in_code) {
+            if (handler(target)) continue;
+            if (handler(word(at + 4)) && outer(word(at - 4))) continue;
+            if (word(at - 4) == Va{0} && word(at - 8) == Va{0xFFFFFFFF}) continue;
+        }
+        // (what a C++ function's frame gives, pushed before `mov eax, fs:[0]`: `mov eax, its facts / jmp the runtime` -- newer compilers check the frame's
+        // cookies first)
+        const auto frame_handler = [&](Va start) {
+            if (byte_at(start) == 0xB8 && byte_at(start + 5) == 0xE9) return true;
+            if (!in_code || byte_at(at - 1) != 0x68 || byte_at(at + 4) != 0x64 || byte_at(at + 5) != 0xA1) return false;
+            for (Va k = start; k < start + 48; ++k)
+                if (byte_at(k) == 0xB8 && byte_at(k + 5) == 0xE9) return true;
+            return false;
+        };
+        if (frame_handler(*target)) continue;
+        out.insert(*target);
+    }
+    return {std::move(out), std::move(places)};
+}
+
+// Whether a short text lies at `at`: three printable characters or more and a zero, or an empty one before another. `QSUVWh` and a zero is a function
+// that saves its registers and pushes a number.
+bool short_text(std::span<const std::uint8_t> data, std::size_t at) {
+    const auto b = [&](std::size_t k) { return at + k < data.size() ? data[at + k] : std::uint8_t{0xFF}; };
+    if (b(0) == 0 && b(1) == 0) return true;
+    std::size_t run = 0, pushes = 0;
+    while (b(run) >= 0x20 && b(run) < 0x7F) ++run;
+    while (pushes < run && b(pushes) >= 0x50 && b(pushes) <= 0x57) ++pushes;
+    const bool saves = pushes >= 2 && pushes < run && (b(pushes) == 0x68 || b(pushes) == 0x6A);
+    return run >= 3 && b(run) == 0 && !saves;
+}
+
+// The register a name of it belongs to, among those a function keeps for its caller: 0 ebx, 1 esi, 2 edi, 3 ebp; -1 for the others.
+int kept_register(std::string_view name) {
+    if (name == "ebx" || name == "bx" || name == "bl" || name == "bh") return 0;
+    if (name == "esi" || name == "si") return 1;
+    if (name == "edi" || name == "di") return 2;
+    if (name == "ebp" || name == "bp") return 3;
+    return -1;
+}
+
+// Whether an identifier or a table read as instructions lies at `at` (SHELL32 pushes the addresses of the ones it has beside its code): one of the first six
+// is none a compiler writes, or there is none.
+bool reads_as_data(Decoder& decoder, std::span<const std::uint8_t> data, std::size_t at) {
+    static const std::set<std::string_view> odd{"in",  "out", "insb", "insd", "outsb", "outsd", "hlt",  "arpl", "bound", "into", "aaa",  "aas",  "daa",
+                                                "das", "aam", "aad",  "salc", "ljmp",  "lcall", "popal", "pushal", "int1", "les", "xlatb", "cmc"};
+    const std::uint8_t* p = data.data() + at;
+    std::size_t left = data.size() - at;
+    std::uint64_t address = at;
+    bool pushed = false;
+    for (int n = 0; n < 6; ++n) {
+        const std::uint8_t* const here = p;
+        const cs_insn* ins = decoder.next(p, left, address);
+        if (ins == nullptr) return true;
+        const std::string_view m = ins->mnemonic, ops = ins->op_str;
+        if (odd.contains(m) || (here[0] == 0 && p - here >= 2 && here[1] == 0)) return true;
+        if (m == "pop" && !pushed && (ops == "ds" || ops == "es" || ops == "ss")) return true;
+        if (m == "push") pushed = true;
+        if (m == "ret" || m == "jmp") return false;
+    }
+    return false;
+}
+
+// Whether a function may begin at `at`: no text, a way out of it (a return or a jump) with no byte before it that is no instruction, and nothing done with a
+// register it keeps for its caller before it has one of its own there: a `case` or a handler goes on with the registers of the function it is in.
+bool begins_a_function(Decoder& decoder, std::span<const std::uint8_t> data, std::size_t at) {
+    constexpr std::size_t kInstructions = 400;
+    if (short_text(data, at)) return false;
+    const std::uint8_t* p = data.data() + at;
+    std::size_t left = data.size() - at;
+    std::uint64_t address = at;
+    std::array<bool, 4> own{}, saved{};
+    bool after_push = false;
+    for (std::size_t n = 0; n < kInstructions; ++n) {
+        const cs_insn* ins = decoder.next(p, left, address);
+        if (ins == nullptr) return false;
+        const std::string_view m = ins->mnemonic, ops = ins->op_str;
+        if (m == "ret") return true;
+        if (m == "in" || m == "out" || m == "insb" || m == "insd" || m == "outsb" || m == "outsd" || m == "hlt" || m == "arpl" || m == "bound" || m == "into" ||
+            m == "retf" || m == "aaa" || m == "aas" || m == "daa" || m == "das" || m == "aam" || m == "aad" || m == "iretd" || m == "salc")
+            return false;
+        const std::size_t comma = ops.find(',');
+        const std::string_view first = ops.substr(0, comma);
+        const int target = kept_register(first);
+        const bool popped = m == "pop";
+        if (m == "leave" && !own[3]) return false;
+        if (m == "push" && target >= 0) saved[static_cast<std::size_t>(target)] = true;
+        else if (popped && target >= 0) {
+            if (!saved[static_cast<std::size_t>(target)] && !after_push) return false;   // (`push 1 / pop esi` gives it a number)
+            own[static_cast<std::size_t>(target)] = true;
+        } else {
+            const std::string_view rest = comma == std::string_view::npos ? std::string_view{} : ops.substr(comma + 1);
+            const bool cleared = (m == "xor" || m == "sub") && target >= 0 && rest.find(first) != std::string_view::npos && rest.find('[') == std::string_view::npos;
+            const bool written = cleared || m == "mov" || m == "lea" || m == "movzx" || m == "movsx";
+            const std::string_view read = cleared ? std::string_view{} : written && target >= 0 ? rest : ops;
+            for (std::size_t i = 0; i < read.size();) {
+                if (std::isalpha(static_cast<unsigned char>(read[i])) == 0) {
+                    ++i;
+                    continue;
+                }
+                std::size_t end = i;
+                while (end < read.size() && std::isalnum(static_cast<unsigned char>(read[end])) != 0) ++end;
+                if (const int r = kept_register(read.substr(i, end - i)); r >= 0 && !own[static_cast<std::size_t>(r)]) return false;
+                i = end;
+            }
+            if (written && target >= 0) own[static_cast<std::size_t>(target)] = true;
+        }
+        if (m == "jmp") return true;
+        after_push = m == "push";
+    }
+    return false;
+}
+
 // The linear sweep, the function starts (exports, the entry point, direct-call targets in code, standard prologues) and
 // the extents start-to-next-start. `detail`: read call targets from Capstone's operand detail (and keep the lists of
 // decoded addresses and call targets); without it only the functions are wanted and the target is read off the operand text.
 Carved carve_sections(std::span<const CodeSection> sections, const std::map<Va, std::string>& exports,
-                      std::optional<Va> entry, bool detail, const std::set<Va>& also = {}) {
+                      std::optional<Va> entry, bool detail, const Kept& kept, const std::set<Va>& also = {}) {
     Decoder decoder(detail);
     std::unordered_set<Va> decoded, called, constants;
 
@@ -173,10 +337,28 @@ Carved carve_sections(std::span<const CodeSection> sections, const std::map<Va, 
         const CodeSection* sec = section_holding(sections, k);
         if (sec == nullptr || !decoded.contains(k) || k < sec->va + 3 || reads_as_text(sec->data, k - sec->va)) continue;
         const std::uint8_t* d = sec->data.data() + (k - sec->va);
+        if (short_text(sec->data, k - sec->va) || reads_as_data(decoder, sec->data, k - sec->va)) continue;   // (TASKMAN gives a window an empty name so, EXPLORER a command "open")
         // (the instruction before it ends a function: ret, ret n, int3, or a jump that does not come back -- a jmp to a tail)
         const bool ends = (decoded.contains(k - 1) && (d[-1] == 0xC3 || d[-1] == 0xCC)) || (decoded.contains(k - 3) && d[-3] == 0xC2) ||
                           (k >= sec->va + 5 && decoded.contains(k - 5) && d[-5] == 0xE9) || (decoded.contains(k - 2) && d[-2] == 0xEB);
         if (ends) starts.insert(k);
+    }
+    // ... and one it keeps in some other way (`mov [window.proc], address`, a table of the data): COMCTL32 gives a sort its comparison so. The function before
+    // it ended there, padding or a table or not. Its code need not lie on the sweep's own listing, which a text before it may have led astray: it is
+    // followed below. (The last line but one of `ends`: after `jmp eax`, `jmp [eax+8]`, `jmp [slot]`.)
+    std::set<Va> followed;
+    for (Va k : kept.addresses) {
+        const CodeSection* sec = section_holding(sections, k);
+        if (sec == nullptr || starts.contains(k)) continue;
+        const std::size_t at = k - sec->va;
+        const auto b = [&](std::size_t back) { return back <= at ? sec->data[at - back] : std::uint8_t{0}; };
+        const Va before = b(4) | (b(3) << 8) | (b(2) << 16) | (static_cast<Va>(b(1)) << 24);
+        const bool ends = b(1) == 0xC3 || b(1) == 0xCC || b(1) == 0x90 || b(1) == 0 || (b(5) == 0xE9 && decoded.contains(k - 5)) || (b(2) == 0xEB && decoded.contains(k - 2)) ||
+                          (b(2) == 0x8B && (b(1) == 0xC0 || b(1) == 0xFF || b(1) == 0xC9)) ||
+                          (b(2) == 0xFF && (b(1) & 0xF8) == 0xE0) || (b(3) == 0xFF && (b(2) & 0xF8) == 0x60) || (b(6) == 0xFF && (b(5) == 0x25 || (b(5) & 0xF8) == 0xA0)) || section_holding(sections, before) != nullptr;
+        if (!ends || reads_as_data(decoder, sec->data, at) || !begins_a_function(decoder, sec->data, at)) continue;
+        starts.insert(k);
+        followed.insert(k);
     }
     for (const CodeSection& s : sections) {
         const std::size_t n = s.data.size();
@@ -188,13 +370,15 @@ Carved carve_sections(std::span<const CodeSection> sections, const std::map<Va, 
         }
     }
 
+    for (const Va word : kept.words) starts.erase(word);   // (a table of pointers whose address the code pushes: GDI32 gives its thunks one)
+
     // A start the sweep did not decode (it began inside another instruction): decode from it until the sweep's listing.
     // Only a start something vouches for -- an export, the entry point, a call target -- is followed; a prologue is not.
     std::vector<Va> pending;
     for (Va s : starts)
         if (!decoded.contains(s)) pending.push_back(s);
     for (Va start : pending) {
-        if (!(exports.contains(start) || called.contains(start) || also.contains(start) || (entry && start == *entry))) continue;
+        if (!(exports.contains(start) || called.contains(start) || also.contains(start) || followed.contains(start) || (entry && start == *entry))) continue;
         const CodeSection* sec = section_holding(sections, start);
         if (sec == nullptr) continue;
         const std::size_t off = start - sec->va;
@@ -304,7 +488,7 @@ PeCarve PeCarve::from_image(pe::Image image, const std::set<Va>& also) {
         c.imports_.insert_or_assign(static_cast<Va>(i.slot_va), ImportName{i.dll, i.name});
     }
     c.exports_ = exports_of(img);
-    Carved carved = carve_sections(c.sections_, c.exports_, entry_of(img), true, also);
+    Carved carved = carve_sections(c.sections_, c.exports_, entry_of(img), true, addresses_kept(img, c.sections_), also);
     c.addresses_ = std::move(carved.addresses);
     c.call_targets_ = std::move(carved.targets);
     for (Function& f : carved.functions) {
@@ -475,7 +659,7 @@ std::shared_ptr<const PeCarve> CarveCache::get(const std::filesystem::path& file
 std::vector<Function> function_spans(const pe::Image& image) {
     require_pe32(image);
     const std::vector<CodeSection> sections = code_sections_of(image);
-    return carve_sections(sections, exports_of(image), entry_of(image), false).functions;
+    return carve_sections(sections, exports_of(image), entry_of(image), false, addresses_kept(image, sections)).functions;
 }
 
 std::vector<ListingRow> disassemble_listing(ByteView code, Va base) {

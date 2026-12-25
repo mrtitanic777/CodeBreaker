@@ -647,7 +647,9 @@ Facts functions(Image& image, const call_graph::Graph& graph) {
         const bool has_ecx = registers.contains("ecx"), has_edx = registers.contains("edx");
         if (image.bits() == 32) {
             const bool others = std::any_of(fact.reg_args.begin(), fact.reg_args.end(), [](const std::string& r) { return r != "ecx" && r != "edx"; });
-            if (!pop) {
+            // (one that never leaves -- a thread's loop, MPREXE's 502425 -- takes its object in ECX like any other)
+            const bool loops = !pop && fact.tail_calls.empty() && std::none_of(fn.insns.begin(), fn.insns.end(), [](const Instruction& ins) { return ins.flow == Flow::Jump && !ins.target; });
+            if (!pop && !(loops && has_ecx && !others)) {
                 // no return seen: no convention
             } else if (has_ecx && has_edx && !others) {   // (one that reads EAX too takes it as well: a register one, all three named)
                 fact.convention = "fastcall";

@@ -249,6 +249,7 @@
 {"CB_FILL", F, R, "Win16 probe: fill structures a Windows call writes through a far pointer with a fixed pattern (under test)"},
 {"CB_ASM_KEEP_C", T, R, "Module build experiment: only these functions are C, the rest are rebuilt from their instructions (the regress command sets codebreaker_none)"},
 {"CB_INSTALL_DISK", P, R, "Install regression: keep each run's installed hard disk (650 MB) in this folder, and the machine's memory at a fault during the copy"},
+{"CB_NO_ASM32", F, R, "a 32-bit build leaves the functions C does not say as stand-ins, instead of linking the module's own instructions"},
 {"CB_NO_GATE", F, R, "Gate: skip the Win16 gate (the regress command sets it for its child runs)"},
 
 {"CB_BISECT", T, R, "Module build experiment: <name>:<hex>,<hex>[:<default>] -- a window procedure answers only those messages with its own C (to find which function breaks a module)"},

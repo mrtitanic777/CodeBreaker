@@ -120,5 +120,7 @@ std::set<std::int64_t> table_methods(const formats::pe::Image& pe);
 // What the description says of each function's convention, from the analysis's facts: takes `this` in ECX, takes two arguments
 // in ECX and EDX, returns a float in ST0.
 describe::Knowledge::Conventions conventions_of(const analyze::conventions::Facts& facts);
+// The same, and what the calls through a pointer take (`knowledge` says what the imports remove).
+describe::Knowledge::Conventions conventions_of(analyze::Image& image, const analyze::conventions::Facts& facts, describe::Knowledge& knowledge);
 
 }  // namespace cb::decompile::environment

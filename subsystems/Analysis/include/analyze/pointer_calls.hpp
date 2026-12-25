@@ -1,0 +1,38 @@
+// analyze/pointer_calls.hpp -- how many bytes of arguments the calls through a pointer take, worked out from the stack.
+//
+// A call through a pointer (`call [vtable + 0x14]`) does not say what its callee removes, and everything found on the stack after it hangs on that: the
+// arguments of the calls that follow, and which local `[esp + 10h]` is. The function itself says it: it leaves with the stack as it came, the ways that meet
+// have pushed the same, and the registers it saved are popped from where they were pushed. So every place has a depth, known or a sum with the removed bytes
+// of the calls before it, and the places that agree solve for them. (SHELL32's 7FDC4872 hands the address of a local as the fifth argument of a method and
+// calls through what the method put there: with the removed bytes guessed, the argument was lost and the address itself was called through.)
+//
+// Where several calls in a row share one sum, each is given what was pushed right before it, when that comes to the sum; when it does not, none is given.
+#pragma once
+
+#include <functional>
+#include <map>
+#include <optional>
+#include <string>
+
+#include "analyze/conventions.hpp"
+#include "analyze/native.hpp"
+
+namespace cb::analyze::pointer_calls {
+
+struct Call {
+    std::int64_t bytes = 0;      // its arguments; -1: nothing says how many
+    bool caller_removes = false; // the caller removes them (`add esp, bytes` right after it): a C function; otherwise the callee does
+    bool alone = true;           // its count follows from the stack alone (false: one of several that share a sum, or nothing after it says)
+    bool object = false;         // it seems to be handed something in ECX as well (a C++ method its object)
+};
+
+// The bytes of arguments an import removes ("USER32!MessageBoxA"): nullopt when not known.
+using ImportBytes = std::function<std::optional<std::int64_t>(const std::string& name)>;
+
+// The calls through a pointer of one function (32-bit code) whose arguments are known, by the call's address.
+std::map<Va, Call> of_function(Image& image, Va start, const conventions::Facts& facts, const ImportBytes& imports);
+
+// Those of every function.
+std::map<Va, Call> of_image(Image& image, const conventions::Facts& facts, const ImportBytes& imports);
+
+}  // namespace cb::analyze::pointer_calls

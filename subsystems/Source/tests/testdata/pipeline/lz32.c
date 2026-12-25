@@ -1,11 +1,11 @@
 /* lz32.dll -- reconstructed source.
  *
- * STATUS, generated 2026-11-12 by CodeBreaker (verifier settings 342fa094a98c).
- * 39 functions:
- *   VERIFIED                        17   43.6%
- *   VERIFIED (weak)                  0    0.0%
- *   IDENTIFIED (runtime library)    19   48.7%
- *   UNVERIFIED                       3    7.7%
+ * STATUS, generated 2026-12-25 by CodeBreaker (verifier settings caef7376767d).
+ * 41 functions:
+ *   VERIFIED                        18   43.9%
+ *   VERIFIED (weak)                  1    2.4%
+ *   IDENTIFIED (runtime library)    19   46.3%
+ *   UNVERIFIED                       3    7.3%
  *   NOT JUDGED                       0    0.0%
  *   DOES NOT COMPILE                 0    0.0%
  *   NO SOURCE                        0    0.0%
@@ -493,6 +493,16 @@ int4 __cdecl sub_001400(void)
   return iVar1;
 }
 
+/* [VERIFIED] sub_001406  @ bfea1406 -- 100% of it exercised */
+int4 __cdecl sub_001406(void)
+
+{
+  int4 iVar1;
+  
+  iVar1 = KERNEL32_ord_89();
+  return iVar1;
+}
+
 /* [VERIFIED] sub_00140C  @ bfea140c -- 100% of it exercised */
 int4 __cdecl sub_00140C(void)
 
@@ -511,6 +521,14 @@ int4 __cdecl sub_001412(void)
   
   iVar1 = SUnMapLS_IP_EBP_12();
   return iVar1;
+}
+
+/* [VERIFIED (weak)] sub_00141E  @ bfea141e -- an API call was compared by name only (100% ran) */
+int sub_00141E(void)
+
+{
+  KERNEL32_ord_90();
+  return;
 }
 
 /* [VERIFIED] sub_001424  @ bfea1424 -- 100% of it exercised; no caller here uses what it returns */

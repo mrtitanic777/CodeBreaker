@@ -97,7 +97,7 @@ public:
         return v ? bytes_of(*v) : std::nullopt;
     }
     std::optional<api_arguments::Known> scanned(std::string_view stem, std::string_view name) override {
-        const std::string key = std::string(stem) + "." + std::string(name);
+        const std::string key = code_key(stem, name);
         record("win32", "argument_bytes.code", key);
         const std::optional<Value> v = store_.get("win32", "argument_bytes.code", key);
         const std::optional<std::uint32_t> bytes = v ? bytes_of(*v) : std::nullopt;
@@ -109,7 +109,7 @@ public:
     }
     // A size is kept in the base; that none was found is kept for this run alone.
     void remember(std::string_view stem, std::string_view name, std::optional<std::uint32_t> bytes) override {
-        const std::string key = std::string(stem) + "." + std::string(name);
+        const std::string key = code_key(stem, name);
         if (!bytes) {
             std::lock_guard hold(lock_);
             undecided_.insert(key);
@@ -120,6 +120,8 @@ public:
     }
 
 private:
+    // (by way of reading the code, as the 16-bit table's: "2" knows the kernel's gate for driver calls, KERNEL32.#1 to #9, read before as taking one word)
+    static std::string code_key(std::string_view stem, std::string_view name) { return "2:" + std::string(stem) + "." + std::string(name); }
     static void record(std::string_view platform_name, std::string_view kind, std::string_view key) {
         knowledge::record(platform_name, kind, key);
     }

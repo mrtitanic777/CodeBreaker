@@ -260,7 +260,7 @@ CB_TEST("decompile.environment.over_the_knowledge_base", [] {
     // 32-bit sizes: the headers' where they apply (LZRead is declared: nothing is scanned), else what the exporting module's code says,
     // which goes to the base and is there for the next ask
     CB_CHECK_EQ(environment->argument_bytes("LZ32", "LZRead").value_or(0), 12u);
-    CB_CHECK(!store.get("win32", "argument_bytes.code", "LZ32.LZRead").has_value());
+    CB_CHECK(!store.get("win32", "argument_bytes.code", "2:LZ32.LZRead").has_value());
     CB_CHECK(environment->knowledge().declared_argument_bytes("LZRead").has_value());
     CB_CHECK_EQ(known.win16_argument_bytes("LZEXPAND_5").value_or(0), 8);
     CB_CHECK(store.get("win16", "argument_bytes", win16_scope(*w.corpus) + "LZEXPAND.5").has_value());

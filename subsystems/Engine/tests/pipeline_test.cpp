@@ -63,10 +63,10 @@ CB_TEST("engine.pipeline.decompile_writes_a_modules_functions_as_c", [] {
         throw cb::testing::Skipped("needs the native decompiler, which is not built here");
     }
     CB_CHECK_EQ(code, 0);
-    CB_CHECK(cap.out().starts_with("lz32.dll: 39 of 39 functions -> "));
+    CB_CHECK(cap.out().starts_with("lz32.dll: 41 of 41 functions -> "));
     const std::string text = fs::read_text(out.path() / "lz32.c");
     CB_CHECK(text.starts_with("/* lz32.dll -- decompiled by CodeBreaker; not built, not judged. */\n\n#pragma pack(1)\n"));
-    CB_CHECK_EQ(text.size(), std::size_t{18451});   // the recorded file, byte for byte
+    CB_CHECK_EQ(text.size(), std::size_t{18720});   // the recorded file, byte for byte
 });
 
 

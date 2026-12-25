@@ -1,0 +1,98 @@
+// A 32-bit module's functions linked as their own instructions (module_asm32.cpp): cut out of the module's listing, every place they name given
+// by the symbol that has it in the build.
+#include <map>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "build/module.hpp"
+#include "build/module_internal.hpp"
+#include "core/testing.hpp"
+
+namespace {
+
+using cb::build::module::Assembly32;
+using cb::build::module::internal::Pieces32;
+using Symbol = std::function<std::optional<std::string>(std::uint64_t)>;
+
+// 1000: calls 1020, calls through the table at 2000, jumps on a table of its own at 1010. 1020: goes on into 1030. 1030: ends. 1040: a text, then code.
+Assembly32 listing() {
+    Assembly32 a;
+    const auto label = [&](std::uint64_t at, const char* text) { a.lines.push_back({at, 0, true, text}); };
+    const auto line = [&](std::uint64_t at, const char* text) { a.lines.push_back({at, 0, false, text}); };
+    label(0x1000, "L1000:");
+    line(0x1000, "    call L1020");
+    line(0x1000, "    call dword [D2000]");
+    line(0x1000, "    jmp dword [eax*4 + D1010]");
+    label(0x1010, "D1010:");
+    line(0x1010, "    dd L1018");
+    label(0x1018, "L1018:");
+    line(0x1018, "    call dword [__imp_??3@YAXPAX@Z]");
+    line(0x1018, "    ret");
+    label(0x1020, "L1020:");
+    line(0x1020, "    inc eax");
+    label(0x1030, "L1030:");
+    line(0x1030, "    ret");
+    label(0x1040, "D1040:");
+    line(0x1040, "            db   'text'");
+    line(0x1040, "            db   000h");
+    label(0x1045, "L1045:");
+    line(0x1045, "    ret");
+    a.imports["__imp_??3@YAXPAX@Z"] = {"MSVCRT20", "??3@YAXPAX@Z"};
+    return a;
+}
+
+Pieces32 pieces() {
+    return Pieces32(listing(), {0x1000, 0x1020, 0x1030, 0x1045}, [](std::uint64_t, std::uint64_t) { return std::optional<cb::ByteView>(); });
+}
+
+const Symbol kFunction = [](std::uint64_t at) -> std::optional<std::string> {
+    if (at == 0x1020) return "_other@4";
+    return std::nullopt;
+};
+const Symbol kData = [](std::uint64_t at) -> std::optional<std::string> {
+    if (at >= 0x2000 && at < 0x2100) return std::format("_data+0x{:x}", at - 0x2000);
+    return std::nullopt;
+};
+
+bool has(const std::string& text, std::string_view what) { return text.find(what) != std::string::npos; }
+
+}  // namespace
+
+CB_TEST("build.module_asm32.a_call_goes_by_symbol_and_a_call_through_a_table_reads_the_carried_data", [] {
+    const Pieces32::Object o = pieces().write({{0x1000, "_first@0"}}, {}, kFunction, kData);
+    CB_CHECK(o.refused.empty());
+    CB_CHECK(has(o.source, "global _first@0"));
+    CB_CHECK(has(o.source, "extern _other@4"));
+    CB_CHECK(has(o.source, "call _other@4"));
+    CB_CHECK(has(o.source, "call dword [(_data+0x0)]"));   // (not the instruction's old bytes: `call [table]` goes to no place it names)
+    CB_CHECK(has(o.source, "dd L1018"));                    // (its own cases move with it)
+    CB_CHECK(!o.symbols.contains(0x1020));
+    CB_CHECK_EQ(o.link.size(), 1u);                         // (a C++ name is one word: its slot was named and never made)
+    CB_CHECK(has(o.source, "__imp_??3@YAXPAX@Z: dd _codebreaker_import_0"));
+});
+
+CB_TEST("build.module_asm32.a_function_that_goes_on_into_the_next_brings_it", [] {
+    const Pieces32::Object o = pieces().write({{0x1020, "_other@4"}}, {}, kFunction, kData);
+    CB_CHECK(o.symbols.contains(0x1020));
+    const std::size_t inc = o.source.find("inc eax"), ret = o.source.find("    ret", inc);   // (nothing names it: no symbol, its instructions follow)
+    CB_CHECK(inc != std::string::npos && ret != std::string::npos);
+});
+
+CB_TEST("build.module_asm32.a_place_inside_that_the_data_points_at_is_public", [] {
+    const Pieces32::Object o = pieces().write({{0x1000, "_first@0"}}, {0x1018}, kFunction, kData);
+    CB_CHECK(has(o.source, "global _codebreaker_at_1018"));
+});
+
+CB_TEST("build.module_asm32.tables_and_texts_are_told_from_instructions", [] {
+    const Pieces32 p = pieces();
+    CB_CHECK(p.in_table(0x1010));
+    CB_CHECK(!p.in_table(0x1018));
+    CB_CHECK(p.in_table(0x1040));
+    CB_CHECK(p.code_after_data() == (std::vector<std::uint64_t>{0x1018, 0x1045}));
+    CB_CHECK_EQ(p.holder(0x1018).value_or(0), std::uint64_t{0x1000});
+    const Pieces32::Uses uses = p.uses(0x1000);
+    CB_CHECK(uses.branches.contains(0x1020));
+    CB_CHECK(uses.data.contains(0x2000) && !uses.branches.contains(0x2000));
+});

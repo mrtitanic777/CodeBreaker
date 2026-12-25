@@ -112,6 +112,55 @@ private:
     stdfs::path folder_;
 };
 
+// The functions of a 32-bit module's listing, cut out of it.
+class Pieces32 {
+public:
+    using Read = std::function<std::optional<ByteView>(std::uint64_t address, std::uint64_t size)>;   // the original's bytes
+    Pieces32(Assembly32 listing, std::vector<std::uint64_t> starts, Read bytes);
+    bool empty() const { return at_.empty(); }
+    // Whether a place of the code is in a table or a text, not in an instruction.
+    bool in_table(std::uint64_t a) const;
+    // Where instructions begin again behind a table or a text.
+    std::vector<std::uint64_t> code_after_data() const;
+    // The function a place of the code is in.
+    std::optional<std::uint64_t> holder(std::uint64_t address) const;
+    bool instruction(std::uint64_t address) const { return at_.contains(address); }
+    std::string import_name(const std::string& label) const {
+        const auto i = listing_.imports.find(label);
+        return i == listing_.imports.end() ? std::string() : i->second.first == "KERNEL32" || !i->second.second.starts_with("#") ? i->second.second : std::string();
+    }
+    // What a function names outside itself.
+    struct Uses {
+        std::set<std::uint64_t> branches, data;   // where it jumps and calls; what else it names
+        std::set<std::string> imports;            // the labels of the slots
+        bool frame_chain = false;                 // it uses FS: an exception frame
+        bool stub = false;                        // an import's `jmp [slot]`
+    };
+    Uses uses(std::uint64_t start) const;
+    // The functions at `wanted` ({start: the symbol others call it by}) as one source. `middles`: places inside them that data points at, each public as
+    // _codebreaker_at_<address>. `function` gives another function's symbol, `data` a place of the data as `symbol+distance`.
+    struct Object {
+        std::string source;
+        std::vector<std::string> link;                      // the linker's lines for its imports
+        std::map<std::uint64_t, std::string> symbols;       // the functions in it
+        std::map<std::uint64_t, std::string> refused;       // {start: why it is not in it}
+
+    };
+    Object write(const std::map<std::uint64_t, std::string>& wanted, const std::set<std::uint64_t>& middles,
+                 const std::function<std::optional<std::string>(std::uint64_t)>& function,
+                 const std::function<std::optional<std::string>(std::uint64_t)>& data) const;
+
+private:
+    std::pair<std::size_t, std::size_t> lines(std::uint64_t start) const;
+    int section(std::uint64_t address) const;
+    Assembly32 listing_;
+    std::vector<std::uint64_t> starts_;
+    Read bytes_;
+    std::map<std::uint64_t, std::size_t> at_;   // address -> its label's line
+};
+// `source` as <stem>.asm in the folder, assembled into <stem>.obj by CodeBreaker's own assembler. -> "" or what it said.
+std::string assemble32(const stdfs::path& folder, const std::string& stem, const std::string& source);
+
 // An object of `n` bytes of INT 3 in code segment `seg`: a place kept where it was. -> its stem.
 std::string write_filler(const Assembler& assembler, std::uint32_t seg, std::string_view stem, std::uint32_t n);
 

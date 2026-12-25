@@ -75,6 +75,7 @@ Set them the same way in the runs you compare.
 | `CB_MOUSE_SENSITIVITY` | number | Game runtime: mouse sensitivity for the pad's right stick *(game runtime)* |
 | `CB_NATIVE_DOSEXEC` | flag | Run DOS programs on CodeBreaker's own DOS executive (on by default; 0 switches it off and the tools that need it say so; for tests of the fallback) |
 | `CB_NET_PORT_OFFSET` | number | Move the title's network ports up by this number (to run two copies on one computer) *(game runtime)* |
+| `CB_NO_ASM32` | flag | a 32-bit build leaves the functions C does not say as stand-ins, instead of linking the module's own instructions |
 | `CB_NO_CACHE` | flag | Do not read or write the build cache (results are the same, only slower; set it to rule the cache out) |
 | `CB_NO_CALL_OVERRIDES` | flag | Describe: ignore the recorded per-call overrides (set it to compare with and without them) |
 | `CB_NO_CONCOLIC` | flag | Verify lanes: skip the concolic input search |

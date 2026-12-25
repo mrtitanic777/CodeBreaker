@@ -1,6 +1,6 @@
 // Tests of formats/pe_functions.hpp on a real Windows 95 module (testdata/lz32.dll) and on small blobs of code.
 //
-// The numbers asserted for lz32.dll were each read against the disassembly before they were written down here: 39 functions,
+// The numbers asserted for lz32.dll were each read against the disassembly before they were written down here: 41 functions,
 // 623 decoded instructions, 69 of them calls or jumps that resolve to a name, 11 functions that reference data.
 //
 // Behaviour pinned here: a PE32+ image is an UnsupportedError (its bytes are not 32-bit code);
@@ -47,7 +47,7 @@ CB_TEST("formats.pe_functions.lz32_layout", [] {
 CB_TEST("formats.pe_functions.lz32_functions", [] {
     const pf::PeCarve& c = carved();
     const auto& fns = c.functions();
-    CB_CHECK_EQ(fns.size(), 39u);
+    CB_CHECK_EQ(fns.size(), 41u);
     CB_CHECK_EQ(fns.begin()->first, 3219787776u);
     // each function ends where the next begins; the last at the end of the section
     for (auto it = fns.begin(); it != fns.end(); ++it) {
@@ -193,7 +193,7 @@ CB_TEST("formats.pe_functions.the_cache_keeps_one_carve_per_file", [] {
     const auto a = cache.get(lz32());
     const auto b = cache.get(lz32());
     CB_CHECK(a.get() == b.get());
-    CB_CHECK_EQ(a->functions().size(), 39u);
+    CB_CHECK_EQ(a->functions().size(), 41u);
 });
 
 CB_TEST("formats.pe_functions.pe_seg_of_lz32", [] {
@@ -209,7 +209,7 @@ CB_TEST("formats.pe_functions.pe_seg_of_lz32", [] {
     // the listing is contiguous: each row starts where the previous one's bytes end
     CB_CHECK_EQ(seg.rows.back().at < seg.code.size(), true);
     // functions are offsets in the section
-    CB_CHECK_EQ(seg.funcs.size(), 39u);
+    CB_CHECK_EQ(seg.funcs.size(), 41u);
     CB_CHECK_EQ(seg.funcs.at(0).end, 87u);
     CB_CHECK_EQ(seg.export_names.at(3219788067u - 3219787776u), std::string("LZStart"));
     // base relocations: every covered byte lies in groups of four, and the section has some
