@@ -202,6 +202,13 @@ void make_dirs(const stdfs::path& p) {
         if (CreateDirectoryW(native(p).c_str(), nullptr)) return;
         error = GetLastError();
     }
+    // A folder just deleted keeps its name while a virus scanner or the search index still has it open: Windows refuses the name until
+    // they let go. Tried again for about a second.
+    for (DWORD wait = 1; error == ERROR_ACCESS_DENIED && wait <= 512; wait *= 2) {
+        Sleep(wait);
+        if (CreateDirectoryW(native(p).c_str(), nullptr)) return;
+        error = GetLastError();
+    }
     if (error == ERROR_ALREADY_EXISTS) return;   // made by someone else between the look and the call
     throw IoError(p, static_cast<int>(error), "cannot create directory: " + win::error_message(error));
 }

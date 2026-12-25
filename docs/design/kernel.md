@@ -2,8 +2,8 @@
 
 # The kernel
 
-This repository tries a new shape for CodeBreaker: one real kernel that does the work, instead of a large program with a small
-kernel beside it. It started as a copy of CodeBreaker 4.0.0 (commit `9382f6a4e`), and the code moves over as it is.
+CodeBreaker has one real kernel that does the work, instead of the large program with a small kernel beside it that 4.0.0 was. The
+kernel was made in a copy of 4.0.0 (commit `9382f6a4e`) and joined CodeBreaker on 2026-12-25; the code moved over as it was.
 
 The shape comes from two systems. **In the middle, xboxkrnl:** one binary that holds the function bodies, behind one numbered list of
 exports. **Around the edges, NT:** parts that only some files need are DLLs, loaded when needed. **Underneath, a hypervisor:** a small

@@ -76,9 +76,9 @@ choices, multi-pass jump sizing, record order in OMF and COFF objects).
 
 - **The capture corpus:** every NASM run CodeBreaker made while `nasm.exe` still existed, with its source, options, output, exit code
   and messages: 6,470 cases (the PE, NE, LE, x64 and WonderSwan writers' flat images, the boot floppy, the Win16 idioms, the VxD
-  sources). x86asm reproduces all of them byte for byte, the COFF time stamp set aside. They cannot be captured again, so they are the
-  record it is held to. They live in `test-inputs/x86asm/`, not in the repository: `gate/` (234 cases) is replayed by
-  `build.x86asm.corpus_replays_like_nasm` where it exists, `masm/` (6,236) when `CB_X86ASM_CORPUS` names it.
+  sources). x86asm reproduced all of them byte for byte, the COFF time stamp set aside. They cannot be captured again. What is left is
+  `test-inputs/x86asm/gate/` (234 cases, not in the repository), replayed by `build.x86asm.corpus_replays_like_nasm` where it exists or
+  where `CB_X86ASM_CORPUS` names it; the other 6,236 were deleted by mistake on 2026-12-25.
 - **Instruction cases:** about 15,000 encodings (`encode_cases.inc`, `encode_masm_cases.inc`).
 - **NASM's own MASM-mode tests:** 85 fixtures and golden bytes in `subsystems/Build/tests/testdata/masm`.
 

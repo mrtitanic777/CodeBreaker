@@ -19,7 +19,7 @@ bfea115b  thunk stub                               Microsoft thunk compiler: a 3
 bfea115d  thunk stub                               Microsoft thunk compiler: a 32-to-16-bit flat thunk
 bfea116c  thunk stub                               Microsoft thunk compiler: a 32-to-16-bit flat thunk
 bfea116e  thunk stub                               Microsoft thunk compiler: a 32-to-16-bit flat thunk
-lz32.dll: 19 of 39 functions are a runtime library's
+lz32.dll: 19 of 41 functions are a runtime library's
 built with: Microsoft Visual C++ 2.x (linker 2.50)
     linker version 2.50 in the header
     19 functions from Microsoft thunk compiler: a 32-to-16-bit flat thunk

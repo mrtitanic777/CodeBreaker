@@ -1,6 +1,6 @@
 exit: 0
 --- stdout
-lz32.dll: 39 functions, 39 judged now: VERIFIED 17, IDENTIFIED (runtime library) 19, UNVERIFIED 3  <~>
+lz32.dll: 41 functions, 41 judged now: VERIFIED 18, VERIFIED (weak) 1, IDENTIFIED (runtime library) 19, UNVERIFIED 3  <~>
 unverified by cause: stack-differs 2, exit-differs 1
 does not compile: not in the build (19)
 --- files
