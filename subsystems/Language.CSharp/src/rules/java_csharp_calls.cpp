@@ -1,5 +1,5 @@
 // translate/rules/java_csharp_calls.cpp -- the Java to C# rule set, calls (library, program and method references), lambdas and the expression dispatch.
-#include "dotnet/rules/java_csharp_pass.hpp"
+#include "translate/rules/java_csharp_pass.hpp"
 
 namespace cb::translate::rules::java_csharp {
 

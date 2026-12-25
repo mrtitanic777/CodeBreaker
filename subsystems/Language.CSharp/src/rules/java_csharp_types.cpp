@@ -1,5 +1,5 @@
 // translate/rules/java_csharp_types.cpp -- the Java to C# rule set, types: Java's types restated as .NET's, and the runtime helpers the program needs.
-#include "dotnet/rules/java_csharp_pass.hpp"
+#include "translate/rules/java_csharp_pass.hpp"
 
 namespace cb::translate::rules::java_csharp {
 

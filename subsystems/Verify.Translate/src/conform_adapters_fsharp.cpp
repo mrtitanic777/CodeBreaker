@@ -5,13 +5,13 @@
 #include "core/fs.hpp"
 #include "translate/backends/fsharp_build.hpp"
 #include "translate/backends/fsharp_l2.hpp"
-#include "verify/translate/conform_internal.hpp"
-#include "translate/dotnet/judge.hpp"
+#include "conform/conform_internal.hpp"
+#include "translate/program_judge.hpp"
 
 namespace cb::translate::conform {
 
 namespace stdfs = std::filesystem;
-namespace dj = cb::translate::dotnet::judge;
+namespace dj = cb::translate::program_judge;
 
 namespace {
 

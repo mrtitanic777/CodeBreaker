@@ -1,5 +1,5 @@
 // translate/translate_file.cpp -- see translate_file.hpp.
-#include "verify/translate/translate_file.hpp"
+#include "conform/translate_file.hpp"
 
 #include <algorithm>
 #include <format>
@@ -13,6 +13,7 @@
 #include "core/tools.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
+#include "translate/judge_cs_cpp_command.hpp"
 #include "translate/frontends/java/jar.hpp"
 #include "translate/java/apimap.hpp"
 #include "translate/frontends/java/frontend.hpp"
@@ -24,17 +25,19 @@
 #include "translate/backends/rust_java.hpp"
 #include "translate/backends/cpp17.hpp"
 #include "translate/dotnet/judge.hpp"
-#include "dotnet/translate/pairs.hpp"
+#include "translate/program_judge.hpp"
+#include "conform/pairs.hpp"
 #include "translate/frontends/clang/lower.hpp"
 #include "translate/frontends/csharp/frontend.hpp"
 #include "translate/judge_py_cpp_command.hpp"
-#include "verify/translate/translate_file_managed.hpp"
-#include "dotnet/rules/java_csharp.hpp"
+#include "conform/translate_file_managed.hpp"
+#include "translate/rules/java_csharp.hpp"
 
 namespace cb::translate::translate_file {
 
 namespace stdfs = std::filesystem;
-namespace dj = cb::translate::dotnet::judge;
+namespace dj = cb::translate::program_judge;
+namespace dotnet_judge = cb::translate::dotnet::judge;
 namespace ir = cb::translate::ir;
 namespace cs = cb::dotnet::decompiler::csharp;   // the one C# back end: ILSpy's syntax tree and output visitor over L2
 
@@ -43,7 +46,7 @@ namespace {
 // ---- what a judge's Score says ---------------------------------------------------------------------------------------------------------
 
 // The verdict of a Score of judge-cs-cpp or judge-py-cpp (the steps lowers, writes, compiles, agrees; the detail says what stopped it).
-Verdict tf_verdict_of(const judge_cs_cpp::Score& score) {
+Verdict tf_verdict_of(const translation_score::Score& score) {
     if (score.lowers && !*score.lowers) return score.detail.starts_with("front end:") ? Verdict::BadInput : Verdict::Refused;
     if (score.writes && !*score.writes) return Verdict::Refused;
     if (score.compiles && !*score.compiles) return Verdict::CompileFailed;
@@ -111,14 +114,14 @@ void tf_write_cpp17_program(const std::vector<backends::cpp17::File>& program, c
 
 // ---- C# -> C++17 -----------------------------------------------------------------------------------------------------------------------
 
-Result tf_csharp_cpp17(const stdfs::path& input, const stdfs::path& out, const stdfs::path& work, const judge_cs_cpp::Environment& environment) {
+Result tf_csharp_cpp17(const stdfs::path& input, const stdfs::path& out, const stdfs::path& work, const translation_score::Environment& environment) {
     const auto sdk = dotnet::Sdk::find();
     if (!sdk || !sdk->available()) throw Error("translating C# needs the .NET SDK (dotnet.exe with Roslyn and the targeting pack)");
-    const auto cxx = judge_cs_cpp::find_cxx("");
+    const auto cxx = host_cxx::find_cxx("");
     if (!cxx) throw Error("translating C# to C++17 needs a C++17 compiler (g++, clang++ or Visual Studio's cl): none found");
     const std::string name = fs::to_text(input.stem());
     const stdfs::path judged = work / "judge";
-    const judge_cs_cpp::Score score = judge_cs_cpp::judge_program(*sdk, environment, *cxx, name, {input}, judged);
+    const translation_score::Score score = judge_cs_cpp::judge_program(*sdk, environment, *cxx, name, {input}, judged);
     Result result;
     result.verdict = tf_verdict_of(score);
     result.detail = score.detail;
@@ -130,10 +133,10 @@ Result tf_csharp_cpp17(const stdfs::path& input, const stdfs::path& out, const s
 
 // ---- C# -> C# (the round trip through the hub) ---------------------------------------------------------------------------------
 
-Result tf_csharp_csharp(const stdfs::path& input, const stdfs::path& out, const stdfs::path& work, const judge_cs_cpp::Environment& environment) {
+Result tf_csharp_csharp(const stdfs::path& input, const stdfs::path& out, const stdfs::path& work, const translation_score::Environment& environment) {
     const auto sdk = dotnet::Sdk::find();
     if (!sdk || !sdk->available()) throw Error("translating C# needs the .NET SDK (dotnet.exe with Roslyn and the targeting pack)");
-    const judge_cs_cpp::Observer& watch = environment.observer;
+    const translation_score::Observer& watch = environment.observer;
     const auto translating = [&watch](std::uint64_t done, std::uint64_t total, std::string_view what) {
         if (watch.translating) watch.translating(done, total, what);
     };
@@ -144,7 +147,7 @@ Result tf_csharp_csharp(const stdfs::path& input, const stdfs::path& out, const 
     const stdfs::path judged = work / "judge";
     const frontends::csharp::Frontend frontend(*sdk, checkout / "config" / "translate" / "frontends" / "csharp" / "CsTreeDump.cs", environment.config.state());
     Arena arena;
-    dotnet::pairs::Pairs pairs{.sdk = *sdk, .csharp = frontend, .arena = arena};
+    pairs::Pairs pairs{.sdk = *sdk, .csharp = frontend, .arena = arena};
     Result result;
 
     translating(0, 0, fs::to_text(input.filename()));
@@ -179,11 +182,11 @@ Result tf_csharp_csharp(const stdfs::path& input, const stdfs::path& out, const 
     }
     translating(functions, functions, {});
 
-    const dj::CSharpToolchain tools = dj::CSharpToolchain::of(*sdk);
+    const dotnet_judge::CSharpToolchain tools = dotnet_judge::CSharpToolchain::of(*sdk);
     checking(0, 3, "Running the C# program");
-    const dj::Run original = dj::csharp(tools, {input}, judged / "run-orig");
+    const dj::Run original = dotnet_judge::csharp(tools, {input}, judged / "run-orig");
     checking(1, 3, "Running the translation");
-    const dj::Run translation = dj::csharp(tools, paths, judged / "run-trans");
+    const dj::Run translation = dotnet_judge::csharp(tools, paths, judged / "run-trans");
     checking(2, 3, "Comparing what both print");
     const dj::Judgement j = dj::compare(original, translation);
     checking(3, 3, {});
@@ -203,12 +206,12 @@ Result tf_csharp_csharp(const stdfs::path& input, const stdfs::path& out, const 
 
 // ---- Python -> C++17 ---------------------------------------------------------------------------------------------------------------------
 
-Result tf_python_cpp17(const stdfs::path& input, const stdfs::path& out, const stdfs::path& work, const judge_cs_cpp::Environment& environment) {
-    const auto cxx = judge_cs_cpp::find_cxx("");
+Result tf_python_cpp17(const stdfs::path& input, const stdfs::path& out, const stdfs::path& work, const translation_score::Environment& environment) {
+    const auto cxx = host_cxx::find_cxx("");
     if (!cxx) throw Error("translating Python to C++17 needs a C++17 compiler (g++, clang++ or Visual Studio's cl): none found");
     const std::string name = fs::to_text(input.stem());
     const stdfs::path judged = work / "judge";
-    const judge_cs_cpp::Score score = judge_py_cpp::judge_module(environment, *cxx, input, judged);
+    const translation_score::Score score = judge_py_cpp::judge_module(environment, *cxx, input, judged);
     Result result;
     result.verdict = tf_verdict_of(score);
     result.detail = score.detail;
@@ -341,7 +344,7 @@ dj::Run tf_java_run(process::ProcessSpec spec) {
 
 // The C program is built with clang and run; clang's AST of it is lowered to L2, written as Go by the Go back end's C rule set, built with go and run; only a
 // translation that prints what the C program prints and exits as it does is handed over.
-Result tf_c_native(const std::string& to, const stdfs::path& input, const stdfs::path& out, const stdfs::path& work, const judge_cs_cpp::Environment&) {
+Result tf_c_native(const std::string& to, const stdfs::path& input, const stdfs::path& out, const stdfs::path& work, const translation_score::Environment&) {
     const stdfs::path clang = tools::clang().value_or("clang");
     std::error_code ec;
     const std::string name = fs::to_text(input.stem());
@@ -419,12 +422,12 @@ Result tf_c_native(const std::string& to, const stdfs::path& input, const stdfs:
 }
 
 // Java as C, C++17 or C#: the program and its translation are both run, and only a translation that does what the program does is handed over.
-Result tf_java(const std::string& to, const stdfs::path& input, const stdfs::path& out, const stdfs::path& work, const judge_cs_cpp::Environment& environment) {
+Result tf_java(const std::string& to, const stdfs::path& input, const stdfs::path& out, const stdfs::path& work, const translation_score::Environment& environment) {
     const auto java = java::jar::find_java({});
     if (!java) throw Error("translating Java needs a JDK (java and javac): none found");
     const stdfs::path javac = java->parent_path() / (java->extension() == ".exe" ? "javac.exe" : "javac");
     if (!stdfs::is_regular_file(javac)) throw Error("translating Java needs a JDK: no javac beside " + fs::to_text(*java));
-    const judge_cs_cpp::Observer& watch = environment.observer;
+    const translation_score::Observer& watch = environment.observer;
     const auto translating = [&watch](std::uint64_t done, std::uint64_t total, std::string_view what) {
         if (watch.translating) watch.translating(done, total, what);
     };
@@ -515,7 +518,7 @@ Result tf_java(const std::string& to, const stdfs::path& input, const stdfs::pat
         }
         run_it = [&native_run, exe = *built.exe] { return native_run(exe); };
     } else if (to == "cpp17") {
-        const auto cxx = judge_cs_cpp::find_cxx("");
+        const auto cxx = host_cxx::find_cxx("");
         if (!cxx) throw Error("translating Java to C++17 needs a C++17 compiler (g++, clang++ or Visual Studio's cl): none found");
         try {
             const native_l2::Library library = native_l2::Library::builtin();
@@ -531,7 +534,7 @@ Result tf_java(const std::string& to, const stdfs::path& input, const stdfs::pat
         const stdfs::path exe = folder / (name + ".exe");
         std::string log;
         const unsigned jobs = static_cast<unsigned>(parallel::workers());
-        if (!judge_cs_cpp::build_sources(*cxx, backends::cpp17::runtime_dir(), folder, cpp_sources, exe, log, jobs)) {
+        if (!host_cxx::build_sources(*cxx, backends::cpp17::runtime_dir(), folder, cpp_sources, exe, log, jobs)) {
             result.verdict = Verdict::CompileFailed;
             result.detail = dj::first_errors(log);
             return result;
@@ -556,7 +559,7 @@ Result tf_java(const std::string& to, const stdfs::path& input, const stdfs::pat
             result.detail = "declined: " + text::join(why, "; ");
             return result;
         }
-        const dj::Run csharp_run = dj::csharp(dj::CSharpToolchain::of(*sdk), csharp_files, judged / "run-trans", {.main = main_class.binary});
+        const dj::Run csharp_run = dotnet_judge::csharp(dotnet_judge::CSharpToolchain::of(*sdk), csharp_files, judged / "run-trans", {.main = main_class.binary});
         run_it = [csharp_run] { return csharp_run; };
     }
     translating(1, 1, {});
@@ -619,7 +622,7 @@ bool can_run(const capability::Path& path) {
            (path.from == "java" && (path.to == "c" || path.to == "cpp17" || path.to == "csharp" || path.to == "rust" || path.to == "go"));
 }
 
-Result run(const capability::Path& path, const stdfs::path& input, const stdfs::path& out, const stdfs::path& work, const judge_cs_cpp::Environment& environment) {
+Result run(const capability::Path& path, const stdfs::path& input, const stdfs::path& out, const stdfs::path& work, const translation_score::Environment& environment) {
     const stdfs::path absolute_input = stdfs::absolute(input);
     const stdfs::path absolute_work = stdfs::absolute(work);
     fs::make_dirs(absolute_work);

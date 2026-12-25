@@ -58,7 +58,7 @@
 #include "source/le_writer.hpp"
 #include "source/ne_writer.hpp"
 #include "source/pe_writer.hpp"
-#include "verify/translate/translate_file.hpp"
+#include "conform/translate_file.hpp"
 #include "verify/lanes/image_lane.hpp"
 #include "xna/buildable.hpp"
 #include "xna/run.hpp"
@@ -756,7 +756,7 @@ Route cv_translate_route(const cap::Path& path, std::string from_name, std::stri
         r.count(1, 1, fs::to_text(input.filename()));
 
         r.enter(State::Translating);
-        translate::judge_cs_cpp::Environment environment{config::current(), {}};
+        translate::translation_score::Environment environment{config::current(), {}};
         bool checking = false;
         environment.observer.translating = [&r](std::uint64_t done, std::uint64_t total, std::string_view what) {
             r.count(done, total, total > 0 ? std::format("{} of {} functions", done, total) : std::string(what));

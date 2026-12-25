@@ -857,7 +857,7 @@ target_link_libraries(cb_exact PUBLIC cb_base cb_core cb_dosexec cb_formats cb_j
 target_link_libraries(cb_files PUBLIC cb_core cb_formats cb_platforms)   # (Core.dll itself is loaded when it is first asked, not linked)
 target_link_libraries(cb_formats PUBLIC cb_core cb_knowledge cb_xex cb_zlib ${CB_PROCESS_LIBS})   # (psapi: formats/capture reads a running process's module image)
 target_link_libraries(cb_invert PUBLIC cb_base cb_build cb_core cb_decompile cb_exact cb_formats cb_knowledge cb_platforms cb_symbols cb_toolchain)
-target_link_libraries(cb_java PUBLIC cb_base cb_core cb_decompile cb_formats cb_l2 cb_zlib)
+target_link_libraries(cb_java PUBLIC cb_base cb_core cb_decompile cb_formats cb_l2 cb_translate cb_zlib)
 target_link_libraries(cb_jobs PUBLIC cb_core cb_knowledge)
 target_link_libraries(cb_knowledge PUBLIC cb_base cb_core)
 target_link_libraries(cb_l2 PUBLIC cb_core cb_pysupport)
@@ -870,10 +870,10 @@ target_link_libraries(cb_source PUBLIC cb_analyze cb_base cb_build cb_compare cb
 target_link_libraries(cb_store PUBLIC cb_base cb_core cb_formats cb_knowledge)
 target_link_libraries(cb_symbols PUBLIC cb_base cb_core cb_formats cb_knowledge cb_platforms cb_store)
 target_link_libraries(cb_toolchain PUBLIC cb_base cb_core cb_formats cb_symbols)
-target_link_libraries(cb_translate PUBLIC cb_base cb_core cb_dotnet cb_java cb_l2 cb_pyfront cb_pysupport)
+target_link_libraries(cb_translate PUBLIC cb_base cb_core cb_l2 cb_pyfront cb_pysupport)
 target_link_libraries(cb_ui PUBLIC cb_analyze cb_base cb_compare cb_core cb_coverage cb_decompile cb_engine cb_formats cb_java cb_knowledge cb_naming cb_platforms cb_source cb_store cb_symbols cb_verify)
 target_link_libraries(cb_verify PUBLIC cb_base cb_build cb_core cb_decompile cb_emulate cb_formats cb_java cb_jobs cb_knowledge cb_l2 cb_platforms cb_source cb_store cb_symbols cb_toolchain cb_zlib)
-target_link_libraries(cb_xna PUBLIC cb_base cb_core cb_decompile cb_dotnet cb_formats cb_java cb_store)
+target_link_libraries(cb_xna PUBLIC cb_base cb_core cb_decompile cb_dotnet cb_formats cb_store)
 
 target_link_libraries(cb_tests PRIVATE ${CB_ALL_AREAS})
 

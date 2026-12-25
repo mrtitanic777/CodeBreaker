@@ -126,7 +126,7 @@ CB_TEST("sdk.includes.only_public_faces", [] {
                                          "formats/pe_functions.hpp", "source/processors.hpp", "decompile/decompiler.hpp", "decompile/describe.hpp",
                                          "decompile/capstone_provider.hpp",   // (cb_init installs it, as a program's main does)
                                          "engine/lane_kit.hpp",      "engine/pipeline.hpp", "store/verdicts.hpp",    "verify/reconstruct.hpp",
-                                         "l2/ir.hpp",                "l2/l2.hpp",    "translate/capability.hpp", "verify/translate/translate_file.hpp",
+                                         "l2/ir.hpp",                "l2/l2.hpp",    "translate/capability.hpp", "conform/translate_file.hpp",
                                          "files/kernel.hpp"};
     const stdfs::path sdk_component = stdfs::path(CB_SOURCE_DIR).parent_path() / "sdk" / "CodeBreaker.Sdk";
     for (const stdfs::path& sdk : {sdk_component / "src", sdk_component / "include" / "sdk"})

@@ -20,15 +20,16 @@
 #include <vector>
 
 #include "core/cli.hpp"
-#include "translate/judge_cs_cpp_command.hpp"
+#include "translate/host_cxx.hpp"
+#include "translate/translation_score.hpp"
 
 namespace cb::translate::judge_py_cpp {
 
-using Environment = judge_cs_cpp::Environment;
-using Score = judge_cs_cpp::Score;
+using Environment = translation_score::Environment;
+using Score = translation_score::Score;
 
 // Judge one module file in `work` (made new).
-Score judge_module(const Environment& environment, const judge_cs_cpp::Cxx& cxx, const std::filesystem::path& file, const std::filesystem::path& work);
+Score judge_module(const Environment& environment, const host_cxx::Cxx& cxx, const std::filesystem::path& file, const std::filesystem::path& work);
 
 cli::Command command(const Environment& environment);
 

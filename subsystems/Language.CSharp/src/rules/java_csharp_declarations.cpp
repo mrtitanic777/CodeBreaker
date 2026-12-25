@@ -1,5 +1,5 @@
 // translate/rules/java_csharp_declarations.cpp -- the Java to C# rule set, declarations: modifiers, names, the members Java's construction order moves, and a class's rewrite.
-#include "dotnet/rules/java_csharp_pass.hpp"
+#include "translate/rules/java_csharp_pass.hpp"
 
 namespace cb::translate::rules::java_csharp {
 

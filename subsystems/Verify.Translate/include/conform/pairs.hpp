@@ -1,5 +1,5 @@
-// translate/dotnet/pairs.hpp -- the C# kit's language pairs, each judged: the source run in its own runtime beside the
-// translation in the target's (judge.hpp).
+// conform/pairs.hpp -- the C# kit's language pairs, each judged: the source run in its own runtime beside the
+// translation in the target's (translate/program_judge.hpp).
 //
 //     Pairs pairs{.sdk = *sdk, .csharp = frontend, .arena = arena};
 //     pairs.csharp_to_csharp(files, work);        // Roslyn front end -> L2 -> the C# back end
@@ -20,11 +20,12 @@
 #include "core/arena.hpp"
 #include "translate/java/apimap.hpp"
 #include "translate/frontends/java/frontend.hpp"
-#include "translate/dotnet/judge.hpp"
+#include "translate/java_judge.hpp"
+#include "translate/program_judge.hpp"
 #include "translate/dotnet/package.hpp"
 #include "translate/frontends/csharp/frontend.hpp"
 
-namespace cb::translate::dotnet::pairs {
+namespace cb::translate::pairs {
 
 // What a front or back end declined: where, which kind of construct, why. Written "<where> <kind>: <why>" in the judge's detail.
 struct Refusal {
@@ -33,11 +34,11 @@ struct Refusal {
 };
 
 struct Verdict {
-    judge::Verdict verdict = judge::Verdict::NoOriginal;
+    program_judge::Verdict verdict = program_judge::Verdict::NoOriginal;
     std::string detail;
     std::vector<Refusal> refused;
     std::vector<std::filesystem::path> files;   // the translation written (a folder, for C++)
-    std::optional<judge::Run> original, translation;
+    std::optional<program_judge::Run> original, translation;
 };
 
 // A Java program's side of a pair: javac's front end, the API maps and runtime of the C# back end's Java library, a JDK to run it.
@@ -45,11 +46,11 @@ struct JavaSide {
     cb::java::frontend::DumpTools tools;
     const cb::java::apimap::Registry* registry = nullptr;
     std::filesystem::path runtime_dir;          // JavaRt.cs and the other runtime files
-    std::optional<judge::Jdk> jdk;
+    std::optional<java_judge::Jdk> jdk;
 };
 
 struct Pairs {
-    const Sdk& sdk;
+    const dotnet::Sdk& sdk;
     const frontends::csharp::Frontend& csharp;
     Arena& arena;       // the units are made in it
 
@@ -66,4 +67,4 @@ struct Pairs {
                           const JavaSide& java) const;
 };
 
-}  // namespace cb::translate::dotnet::pairs
+}  // namespace cb::translate::pairs

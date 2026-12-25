@@ -7,7 +7,7 @@
 #include <filesystem>
 
 #include "translate/capability.hpp"
-#include "verify/translate/translate_file.hpp"
+#include "conform/translate_file.hpp"
 
 namespace cb::translate::translate_file {
 
@@ -16,6 +16,6 @@ bool can_run_managed(const capability::Path& path);
 
 // Run it (see translate_file::run).
 Result run_managed(const capability::Path& path, const std::filesystem::path& input, const std::filesystem::path& out, const std::filesystem::path& work,
-                   const judge_cs_cpp::Environment& environment);
+                   const translation_score::Environment& environment);
 
 }  // namespace cb::translate::translate_file

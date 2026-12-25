@@ -1,5 +1,5 @@
 // translate/rules/java_csharp_nulls.cpp -- the Java to C# rule set, boxes that may hold a null (`int?`), where a read of one is unboxed.
-#include "dotnet/rules/java_csharp_pass.hpp"
+#include "translate/rules/java_csharp_pass.hpp"
 
 namespace cb::translate::rules::java_csharp {
 

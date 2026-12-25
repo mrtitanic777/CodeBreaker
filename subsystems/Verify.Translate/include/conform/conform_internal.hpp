@@ -13,9 +13,9 @@
 #include "core/arena.hpp"
 #include "core/process.hpp"
 #include "translate/java/apimap.hpp"
-#include "verify/translate/conform.hpp"
+#include "conform/conform.hpp"
 #include "l2/decline.hpp"
-#include "translate/dotnet/judge.hpp"
+#include "translate/program_judge.hpp"
 #include "l2/ir.hpp"
 #include "java/judge_c_java_command.hpp"
 
@@ -53,14 +53,14 @@ struct Job {
     std::filesystem::path config_root() const;
 
     // The verdict of a translation that ran: `run` against the reference. `built` is false when the target's compiler rejected it.
-    Outcome compare(const translate::dotnet::judge::Run& run) const;
+    Outcome compare(const translate::program_judge::Run& run) const;
 };
 
 // Runs a built program (the Java-source back ends' runtimes take the main class from JRT_MAIN) and returns what it printed.
-translate::dotnet::judge::Run run_executable(const std::filesystem::path& exe, const std::string& main_class, std::chrono::seconds timeout = std::chrono::seconds(60));
+translate::program_judge::Run run_executable(const std::filesystem::path& exe, const std::string& main_class, std::chrono::seconds timeout = std::chrono::seconds(60));
 
 // What a finished program printed and how it ended, as the judge compares it (a timeout has no exit code).
-translate::dotnet::judge::Run run_of(const process::ProcessResult& ran);
+translate::program_judge::Run run_of(const process::ProcessResult& ran);
 
 // A build that failed: NoCompile with the first errors of its merged output.
 Outcome no_compile(const process::ProcessResult& built);

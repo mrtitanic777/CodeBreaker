@@ -1,5 +1,5 @@
 // translate/rules/java_csharp_tables.cpp -- the tables of the Java to C# rule set (the library classes, their generics and delegates) and the small questions about a node or a type.
-#include "dotnet/rules/java_csharp_pass.hpp"
+#include "translate/rules/java_csharp_pass.hpp"
 
 namespace cb::translate::rules::java_csharp {
 

@@ -14,7 +14,7 @@
 #include "core/testing.hpp"
 #include "translate/capability.hpp"
 #include "l2/l2.hpp"
-#include "verify/translate/translate_file.hpp"
+#include "conform/translate_file.hpp"
 
 namespace {
 
@@ -33,7 +33,7 @@ stdfs::path rj_work(const std::string& name) {
 }
 
 tf::Result rj_run(const stdfs::path& input, const stdfs::path& out, const stdfs::path& work) {
-    cb::translate::judge_cs_cpp::Environment environment{cb::config::Config::load(cb::testing::data_path("..")), {}};
+    cb::translate::translation_score::Environment environment{cb::config::Config::load(cb::testing::data_path("..")), {}};
     return tf::run(*cap::find_path("java", "rust"), input, out, work, environment);
 }
 

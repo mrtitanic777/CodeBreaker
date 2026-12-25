@@ -14,7 +14,6 @@
     "Formats.Windows.dll",
     "Formats.Xbox.dll",
     "Formats.lib",
-    "Java.lib",
     "Runtime.lib"
   ],
   "exports": [],

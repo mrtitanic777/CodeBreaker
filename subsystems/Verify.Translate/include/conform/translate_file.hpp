@@ -16,7 +16,7 @@
 #include <vector>
 
 #include "translate/capability.hpp"
-#include "translate/judge_cs_cpp_command.hpp"
+#include "translate/translation_score.hpp"
 
 namespace cb::translate::translate_file {
 
@@ -41,6 +41,6 @@ bool can_run(const capability::Path& path);
 // Translate `input` along `path` into the folder `out` (made), working in `work` (made new; the caller removes it). Throws Error when a tool the
 // path needs is missing (capability::missing_tool says so before), and whatever the observer throws.
 Result run(const capability::Path& path, const std::filesystem::path& input, const std::filesystem::path& out, const std::filesystem::path& work,
-           const judge_cs_cpp::Environment& environment);
+           const translation_score::Environment& environment);
 
 }  // namespace cb::translate::translate_file

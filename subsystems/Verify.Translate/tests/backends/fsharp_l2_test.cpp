@@ -9,16 +9,18 @@
 #include "core/testing.hpp"
 #include "core/text.hpp"
 #include "translate/backends/fsharp_build.hpp"
-#include "verify/translate/conform.hpp"
+#include "conform/conform.hpp"
 #include "translate/dotnet/judge.hpp"
-#include "dotnet/translate/pairs.hpp"
+#include "translate/program_judge.hpp"
+#include "conform/pairs.hpp"
 #include "translate/frontends/csharp/frontend.hpp"
 #include "translate/registry.hpp"
 
 namespace {
 
 namespace fl = cb::translate::backends::fsharp_l2;
-namespace dj = cb::translate::dotnet::judge;
+namespace dj = cb::translate::program_judge;
+namespace dotnet_judge = cb::translate::dotnet::judge;
 namespace stdfs = std::filesystem;
 namespace fir = cb::translate::ir;
 
@@ -34,7 +36,7 @@ std::string fl_compare(const std::string& file) {
     const cb::config::Config config = cb::config::Config::load(cb::testing::data_path(".."));
     const cb::translate::frontends::csharp::Frontend frontend(*sdk, config.checkout_root() / "config" / "translate" / "frontends" / "csharp" / "CsTreeDump.cs", config.state());
     cb::Arena arena;
-    cb::translate::dotnet::pairs::Pairs pairs{.sdk = *sdk, .csharp = frontend, .arena = arena};
+    cb::translate::pairs::Pairs pairs{.sdk = *sdk, .csharp = frontend, .arena = arena};
     cb::translate::frontends::csharp::Program program = pairs.units({input}, work / "front");
     if (!program.refused.empty()) return "declined by the front end";
     std::vector<cb::translate::backends::fsharp_l2::File> files;
@@ -47,7 +49,7 @@ std::string fl_compare(const std::string& file) {
     if (const auto keep = cb::env::get("CB_FSHARP_KEEP")) cb::fs::write_text(cb::fs::from_text(*keep) / (input.stem().string() + ".fs"), files.front().text);
     if (const auto error = fl::build(*sdk, work / "fs" / "Program.fs", work / "fs")) return "does not compile: " + *error;
     const cb::translate::dotnet::RunResult ran = sdk->run(work / "fs" / "Program.dll");
-    const dj::Run original = dj::csharp(dj::CSharpToolchain::of(*sdk), {input}, work / "cs");
+    const dj::Run original = dotnet_judge::csharp(dotnet_judge::CSharpToolchain::of(*sdk), {input}, work / "cs");
     dj::Run translation;
     translation.ok = true;
     translation.exit = ran.exit_code;

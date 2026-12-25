@@ -46,7 +46,7 @@ std::string clip(const std::string& s, std::size_t n) { return s.size() > n ? s.
 
 }  // namespace
 
-Score judge_module(const Environment& environment, const judge_cs_cpp::Cxx& cxx, const stdfs::path& file, const stdfs::path& work) {
+Score judge_module(const Environment& environment, const host_cxx::Cxx& cxx, const stdfs::path& file, const stdfs::path& work) {
     const std::string name = fs::to_text(file.stem());
     Score score{.program = name};
     std::error_code ec;
@@ -54,7 +54,7 @@ Score judge_module(const Environment& environment, const judge_cs_cpp::Cxx& cxx,
     fs::make_dirs(work);
     const stdfs::path checkout = environment.config.checkout_root();
 
-    const judge_cs_cpp::Observer& watch = environment.observer;
+    const translation_score::Observer& watch = environment.observer;
     const auto translating = [&watch](std::uint64_t done, std::uint64_t total, std::string_view what) {
         if (watch.translating) watch.translating(done, total, what);
     };
@@ -123,7 +123,7 @@ Score judge_module(const Environment& environment, const judge_cs_cpp::Cxx& cxx,
     fs::write_text(source, main_text);
     std::string log;
     checking(0, 4, "Building the C++ translation");
-    score.compiles = judge_cs_cpp::build_program(cxx, checkout / "config" / "translate" / "runtime" / "cpp17", source, exe, log);
+    score.compiles = host_cxx::build_program(cxx, checkout / "config" / "translate" / "runtime" / "cpp17", source, exe, log);
     if (!*score.compiles) {
         score.detail = "compile: " + clip(log, 700);
         return score;
@@ -183,7 +183,7 @@ Score judge_module(const Environment& environment, const judge_cs_cpp::Cxx& cxx,
 namespace {
 
 int run_judge(const cli::Args& args, const Environment& environment) {
-    const auto cxx = judge_cs_cpp::find_cxx(args.value_or("cxx", ""));
+    const auto cxx = host_cxx::find_cxx(args.value_or("cxx", ""));
     if (!cxx) throw ToolError("c++", 0, "", "judge-py-cpp needs a C++17 compiler (g++, clang++ or Visual Studio's cl): none found");
     const stdfs::path work = stdfs::absolute(args.value("work") ? fs::from_text(*args.value("work")) : environment.config.state() / "translate" / "judge-py-cpp");
     std::vector<stdfs::path> files;
@@ -198,7 +198,7 @@ int run_judge(const cli::Args& args, const Environment& environment) {
     }
     std::vector<Score> scores;
     for (const stdfs::path& f : files) scores.push_back(judge_module(environment, *cxx, f, work / fs::to_text(f.stem())));
-    cb::out("{}", judge_cs_cpp::table(scores));
+    cb::out("{}", translation_score::table(scores));
     for (const Score& s : scores) {
         if (!s.agrees.value_or(false) && !s.detail.empty()) cb::out("{}: {}\n", s.program, s.detail);   // (the table clips the detail)
     }

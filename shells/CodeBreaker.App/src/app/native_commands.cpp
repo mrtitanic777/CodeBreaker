@@ -25,8 +25,9 @@
 #include "app/state_commands.hpp"
 #include "java/judge_c_java_command.hpp"
 #include "translate/judge_cs_cpp_command.hpp"
+#include "translate/translation_score.hpp"
 #include "translate/judge_py_cpp_command.hpp"
-#include "verify/translate/conform.hpp"
+#include "conform/conform.hpp"
 #include "analyze/ppc_calls.hpp"
 #include "build/boot_image.hpp"
 #include "build/disc_image.hpp"
@@ -398,7 +399,7 @@ void register_native_commands(CommandTable& table, std::shared_ptr<base::Corpus>
             throw UsageError(std::string("no command ") + name);
         });
     table.set(translate::judge_c_java::command(translate::judge_c_java::Environment{config}));
-    table.set(translate::judge_cs_cpp::command(translate::judge_cs_cpp::Environment{config}));
+    table.set(translate::judge_cs_cpp::command(translate::translation_score::Environment{config}));
     table.set(translate::judge_py_cpp::command(translate::judge_py_cpp::Environment{config}));
     table.set(translate::conform::command(translate::conform::Environment{config}));
 

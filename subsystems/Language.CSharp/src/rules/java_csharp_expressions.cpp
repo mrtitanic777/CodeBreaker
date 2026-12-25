@@ -1,6 +1,6 @@
 // translate/rules/java_csharp_expressions.cpp -- the Java to C# rule set, expressions: operators, strings, selections and object creation, and the filling of a library template.
-#include "dotnet/rules/java_csharp_pass.hpp"
-#include "dotnet/rules/java_csharp_template.hpp"
+#include "translate/rules/java_csharp_pass.hpp"
+#include "translate/rules/java_csharp_template.hpp"
 
 namespace cb::translate::rules::java_csharp {
 

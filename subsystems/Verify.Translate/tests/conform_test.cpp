@@ -1,7 +1,7 @@
 // cb-unity: alone (test helpers named for this module)
 // Tests of the conformance suite: the corpus is whole and frozen, the matrix and the totals say what happened, the back ends come from the registry, a program
 // takes a back end from L2 to a verdict (where the machine has the back end's toolchain), and a result is cached.
-#include "verify/translate/conform.hpp"
+#include "conform/conform.hpp"
 
 #include <algorithm>
 #include <set>

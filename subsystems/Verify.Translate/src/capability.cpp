@@ -13,7 +13,7 @@
 #include "core/tools.hpp"
 #include "translate/frontends/java/jar.hpp"
 #include "translate/dotnet/package.hpp"
-#include "translate/judge_cs_cpp_command.hpp"
+#include "translate/host_cxx.hpp"
 #include "l2/native_l2.hpp"
 #include "translate/registry.hpp"
 
@@ -99,7 +99,7 @@ std::string cap_check_tool(const std::string& tool) {
         const auto sdk = dotnet::Sdk::find();
         return sdk && sdk->available() ? std::string() : "the .NET SDK";
     }
-    if (tool == "cxx") return judge_cs_cpp::find_cxx("") ? std::string() : "a C++17 compiler (g++, clang++ or Visual Studio's cl)";
+    if (tool == "cxx") return host_cxx::find_cxx("") ? std::string() : "a C++17 compiler (g++, clang++ or Visual Studio's cl)";
     if (tool == "python") return cap_has_python() ? std::string() : "Python";
     if (tool == "l2") return std::string();   // (the L2 library is linked in)
     return "the tool " + tool;

@@ -1,5 +1,5 @@
 // translate/rules/java_csharp_inner.cpp -- the Java to C# rule set, classes declared in methods, anonymous classes and inner classes.
-#include "dotnet/rules/java_csharp_pass.hpp"
+#include "translate/rules/java_csharp_pass.hpp"
 
 namespace cb::translate::rules::java_csharp {
 

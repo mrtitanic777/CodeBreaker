@@ -11,11 +11,12 @@
 #include "core/process.hpp"
 #include "translate/frontends/java/jar.hpp"
 #include "translate/dotnet/judge.hpp"
+#include "translate/program_judge.hpp"
 #include "core/json.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
 #include "core/tools.hpp"
-#include "verify/translate/conform.hpp"
+#include "conform/conform.hpp"
 #include "l2/l2.hpp"
 #include "translate/registry.hpp"
 
@@ -74,7 +75,8 @@ std::vector<sir::Node*> st_frozen(cb::Arena& arena, const std::string& name, con
     return units;
 }
 
-namespace dj = cb::translate::dotnet::judge;
+namespace dj = cb::translate::program_judge;
+namespace dotnet_judge = cb::translate::dotnet::judge;
 
 // A C# program of the corpus, restated as Java (rules/csharp_java), written as Scala, built with scalac, run on the JVM and compared with the C# run. "" when they agree (or when
 // scalac, a JDK or the .NET SDK is missing), else why not (a refusal begins "declined").
@@ -126,7 +128,7 @@ std::string st_build_compare(const std::string& name, const char* source) {
     translation.exit = ran.timed_out ? std::nullopt : std::optional<std::uint32_t>(ran.exit_code);
     translation.out = std::string(cb::as_text(ran.out));
     translation.err = std::string(cb::as_text(ran.err));
-    const dj::Run original = dj::csharp(dj::CSharpToolchain::of(*sdk), {input}, work / "cs");
+    const dj::Run original = dotnet_judge::csharp(dotnet_judge::CSharpToolchain::of(*sdk), {input}, work / "cs");
     const dj::Judgement j = dj::compare(original, translation);
     stdfs::remove_all(work, ec);
     return j.verdict == dj::Verdict::Equivalent ? std::string() : std::string(dj::word(j.verdict)) + ": " + j.detail;

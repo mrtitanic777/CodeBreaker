@@ -1,5 +1,5 @@
 // translate/rules/java_csharp_statements.cpp -- the Java to C# rule set, statements (loops, labels, switch, try, using).
-#include "dotnet/rules/java_csharp_pass.hpp"
+#include "translate/rules/java_csharp_pass.hpp"
 
 namespace cb::translate::rules::java_csharp {
 

@@ -14,7 +14,7 @@
 #include "core/text.hpp"
 #include "sdk/runtime.hpp"
 #include "translate/capability.hpp"
-#include "verify/translate/translate_file.hpp"
+#include "conform/translate_file.hpp"
 
 struct cb_translation {
     cb::translate::translate_file::Result result;
@@ -117,7 +117,7 @@ cb_status cb_file_translate(const char* input, const char* to, const char* out_d
             return fail(CB_ERROR_NOT_FOUND, call, std::format("translating {} to {} needs {}, which is not on this computer", from, path->to, missing));
         Work work(given);
         if (work.stopped()) return work.cancelled(call, "nothing was started");
-        cb::translate::judge_cs_cpp::Environment environment{.config = cb::config::Config::load(data_root()), .observer = {}};
+        cb::translate::translation_score::Environment environment{.config = cb::config::Config::load(data_root()), .observer = {}};
         if (given != nullptr) {
             environment.observer.translating = [&work](std::uint64_t done, std::uint64_t total, std::string_view) {
                 if (work.tell("translate", done, total)) throw TranslateStopped{};

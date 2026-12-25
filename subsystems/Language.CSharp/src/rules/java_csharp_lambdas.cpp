@@ -1,5 +1,5 @@
 // translate/rules/java_csharp_lambdas.cpp -- the Java to C# rule set, enums of objects and the lambdas of the program's own interfaces.
-#include "dotnet/rules/java_csharp_pass.hpp"
+#include "translate/rules/java_csharp_pass.hpp"
 
 namespace cb::translate::rules::java_csharp {
 

@@ -7,7 +7,7 @@
 #include "core/fs.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
-#include "translate/dotnet/judge.hpp"
+#include "translate/program_judge.hpp"
 
 namespace cb::translate::backends::fsharp_l2 {
 
@@ -36,7 +36,7 @@ std::optional<std::string> build(const dotnet::Sdk& sdk, const stdfs::path& sour
     spec.err = process::Capture::Merge;
     spec.timeout = std::chrono::seconds(300);
     const process::ProcessResult built = process::run(spec);
-    if (built.exit_code != 0 || !stdfs::exists(dll)) return dotnet::judge::first_errors(std::string(as_text(built.out)));
+    if (built.exit_code != 0 || !stdfs::exists(dll)) return translate::program_judge::first_errors(std::string(as_text(built.out)));
     fs::write_file(folder / "FSharp.Core.dll", fs::read_file(fsharp_dir(sdk) / "FSharp.Core.dll"));
     sdk.write_runtimeconfig(dll);
     return std::nullopt;

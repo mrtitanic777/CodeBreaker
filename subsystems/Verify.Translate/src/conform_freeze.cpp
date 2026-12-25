@@ -11,9 +11,12 @@
 #include "core/process.hpp"
 #include "core/text.hpp"
 #include "core/tools.hpp"
+#include "translate/dotnet/judge.hpp"
+#include "translate/java_judge.hpp"
+#include "translate/program_judge.hpp"
 #include "translate/frontends/java/frontend.hpp"
 #include "translate/frontends/java/jar.hpp"
-#include "verify/translate/conform_internal.hpp"
+#include "conform/conform_internal.hpp"
 #include "translate/dotnet/package.hpp"
 #include "translate/frontends/csharp/frontend.hpp"
 #include "translate/frontends/python/methods.hpp"
@@ -25,7 +28,9 @@
 namespace cb::translate::conform {
 
 namespace stdfs = std::filesystem;
-namespace dj = cb::translate::dotnet::judge;
+namespace dj = cb::translate::program_judge;
+namespace dotnet_judge = cb::translate::dotnet::judge;
+namespace java_judge = cb::translate::java_judge;
 namespace pk = cb::translate::frontends::python::package;
 namespace in = cb::translate::frontends::python::infer;
 namespace me = cb::translate::frontends::python::methods;
@@ -53,7 +58,7 @@ Frozen cfz_java(Shared& shared, Arena& arena, const Case& c, const stdfs::path& 
                                           shared.environment.config.state(), {}, checkout / "config" / "translate" / "frontends" / "java" / "library"};
     Frozen f;
     f.units = java::frontend::lower_program(arena, src, tools);
-    f.original = dj::java(dj::Jdk{javac, *java}, src, c.main, work / "run");
+    f.original = java_judge::java(java_judge::Jdk{javac, *java}, src, c.main, work / "run");
     return f;
 }
 
@@ -68,7 +73,7 @@ Frozen cfz_csharp(Shared& shared, Arena& arena, const Case& c, const stdfs::path
     std::vector<std::string> refused;
     for (const auto& r : program.refused) refused.push_back(std::format("{} {}: {}", r.where, r.kind, r.why));
     if (!refused.empty()) f.note = "the front end left unread: " + text::join(refused, "; ");
-    f.original = dj::csharp(dj::CSharpToolchain::of(*sdk), {c.source}, work / "run");
+    f.original = dotnet_judge::csharp(dotnet_judge::CSharpToolchain::of(*sdk), {c.source}, work / "run");
     return f;
 }
 

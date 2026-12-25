@@ -4,7 +4,7 @@
 // literal, an operator) that Pass::fill in java_csharp_expressions.cpp makes into nodes.
 #pragma once
 
-#include "dotnet/rules/java_csharp_pass.hpp"
+#include "translate/rules/java_csharp_pass.hpp"
 
 namespace cb::translate::rules::java_csharp {
 

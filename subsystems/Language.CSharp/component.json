@@ -6,6 +6,7 @@
   "description": "C#: the C# front end, C# to C++17, the C# rules and the .NET judge and packaging.",
   "dependencies": [
     "Core.Base.lib",
+    "Language.Java.lib",
     "Language.L2.lib",
     "Language.lib",
     "Runtime.lib"

@@ -1,5 +1,5 @@
 // translate/conform.cpp -- see conform.hpp: the corpus, the run (parallel, cached), and the report.
-#include "verify/translate/conform.hpp"
+#include "conform/conform.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -18,7 +18,7 @@
 #include "core/parallel.hpp"
 #include "core/text.hpp"
 #include "translate/backends/cpp17.hpp"
-#include "verify/translate/conform_internal.hpp"
+#include "conform/conform_internal.hpp"
 #include "l2/l2.hpp"
 
 namespace cb::translate::conform {
@@ -117,8 +117,8 @@ const judge_c_java::ProductionHost& Shared::c_java_host() {
 
 stdfs::path Job::config_root() const { return shared.environment.config.checkout_root() / "config"; }
 
-Outcome Job::compare(const dotnet::judge::Run& run) const {
-    namespace dj = dotnet::judge;
+Outcome Job::compare(const translate::program_judge::Run& run) const {
+    namespace dj = cb::translate::program_judge;
     dj::Run original;
     original.ok = true;
     original.exit = 0;

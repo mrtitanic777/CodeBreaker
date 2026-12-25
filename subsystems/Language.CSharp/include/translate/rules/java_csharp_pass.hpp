@@ -5,7 +5,7 @@
 // here are the facts the files share: the tables of library classes and the small questions about a node or a type.
 #pragma once
 
-#include "dotnet/rules/java_csharp.hpp"
+#include "translate/rules/java_csharp.hpp"
 
 #include <algorithm>
 #include <cctype>

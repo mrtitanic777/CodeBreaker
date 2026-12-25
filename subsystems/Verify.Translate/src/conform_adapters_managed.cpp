@@ -8,14 +8,16 @@
 #include "translate/frontends/java/jar.hpp"
 #include "java/backends/c_java.hpp"
 #include "translate/backends/java_l2.hpp"
-#include "verify/translate/conform_internal.hpp"
-#include "translate/dotnet/judge.hpp"
+#include "conform/conform_internal.hpp"
+#include "translate/java_judge.hpp"
+#include "translate/program_judge.hpp"
 #include "translate/rules/csharp_java.hpp"
 
 namespace cb::translate::conform {
 
 namespace stdfs = std::filesystem;
-namespace dj = cb::translate::dotnet::judge;
+namespace dj = cb::translate::program_judge;
+namespace java_judge = cb::translate::java_judge;
 
 namespace {
 
@@ -62,7 +64,7 @@ Outcome ca_csharp_as_java(Job& job) {
     fs::make_dirs(src);
     for (const backends::java_l2::File& f : files) fs::write_text(src / fs::from_text(f.path), f.text);
     const stdfs::path javac = java->parent_path() / (java->extension() == ".exe" ? "javac.exe" : "javac");
-    const dj::Run run = dj::java(dj::Jdk{javac, *java}, src, cm_main_class(restated).first, job.work / "java" / "run");
+    const dj::Run run = java_judge::java(java_judge::Jdk{javac, *java}, src, cm_main_class(restated).first, job.work / "java" / "run");
     if (!run.ok) return {Verdict::NoCompile, dj::first_errors(run.log)};
     return job.compare(run);
 }

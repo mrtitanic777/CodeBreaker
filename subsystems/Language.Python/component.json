@@ -5,7 +5,6 @@
   "prefix": "",
   "description": "Python: the Python front end (inference and lowering to L2) and its rules.",
   "dependencies": [
-    "Language.CSharp.lib",
     "Language.L2.lib",
     "Language.lib",
     "Runtime.lib"

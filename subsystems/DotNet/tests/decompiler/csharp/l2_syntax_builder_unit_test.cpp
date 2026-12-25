@@ -25,7 +25,7 @@
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/testing.hpp"
-#include "dotnet/rules/java_csharp.hpp"
+#include "translate/rules/java_csharp.hpp"
 
 namespace {
 

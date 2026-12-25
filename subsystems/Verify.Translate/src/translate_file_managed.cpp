@@ -1,5 +1,5 @@
 // translate/translate_file_managed.cpp -- see translate_file_managed.hpp.
-#include "verify/translate/translate_file_managed.hpp"
+#include "conform/translate_file_managed.hpp"
 
 #include <format>
 #include <functional>
@@ -18,7 +18,9 @@
 #include "translate/backends/rust.hpp"
 #include "translate/backends/java_l2.hpp"
 #include "translate/dotnet/judge.hpp"
-#include "dotnet/translate/pairs.hpp"
+#include "translate/java_judge.hpp"
+#include "translate/program_judge.hpp"
+#include "conform/pairs.hpp"
 #include "translate/frontends/csharp/frontend.hpp"
 #include "java/judge_c_java_command.hpp"
 #include "translate/judge_native_jvm.hpp"
@@ -32,7 +34,9 @@
 namespace cb::translate::translate_file {
 
 namespace stdfs = std::filesystem;
-namespace dj = cb::translate::dotnet::judge;
+namespace dj = cb::translate::program_judge;
+namespace dotnet_judge = cb::translate::dotnet::judge;
+namespace java_judge = cb::translate::java_judge;
 namespace ir = cb::translate::ir;
 
 namespace {
@@ -72,12 +76,12 @@ void copy_out(const stdfs::path& from, const stdfs::path& to, Result& result, co
     result.files.push_back(stdfs::relative(to, out));
 }
 
-Result csharp_to(const std::string& to, const stdfs::path& input, const stdfs::path& out, const stdfs::path& work, const judge_cs_cpp::Environment& environment) {
+Result csharp_to(const std::string& to, const stdfs::path& input, const stdfs::path& out, const stdfs::path& work, const translation_score::Environment& environment) {
     const auto sdk = dotnet::Sdk::find();
     if (!sdk || !sdk->available()) throw Error("translating C# needs the .NET SDK (dotnet.exe with Roslyn and the targeting pack)");
     const auto java = java::jar::find_java({});
     if (to == "java" && !java) throw Error("translating C# to Java needs a JDK (java and javac): none found");
-    const judge_cs_cpp::Observer& watch = environment.observer;
+    const translation_score::Observer& watch = environment.observer;
     const auto translating = [&watch](std::uint64_t done, std::uint64_t total, std::string_view what) {
         if (watch.translating) watch.translating(done, total, what);
     };
@@ -89,7 +93,7 @@ Result csharp_to(const std::string& to, const stdfs::path& input, const stdfs::p
     const stdfs::path judged = work / "judge";
     const frontends::csharp::Frontend frontend(*sdk, checkout / "config" / "translate" / "frontends" / "csharp" / "CsTreeDump.cs", environment.config.state());
     Arena arena;
-    dotnet::pairs::Pairs pairs{.sdk = *sdk, .csharp = frontend, .arena = arena};
+    pairs::Pairs pairs{.sdk = *sdk, .csharp = frontend, .arena = arena};
     Result result;
 
     translating(0, 0, fs::to_text(input.filename()));
@@ -144,9 +148,9 @@ Result csharp_to(const std::string& to, const stdfs::path& input, const stdfs::p
         fs::make_dirs(src);
         for (const backends::java_l2::File& f : java_files) fs::write_text(src / fs::from_text(f.path), f.text);
         const stdfs::path javac = java->parent_path() / (java->extension() == ".exe" ? "javac.exe" : "javac");
-        const dj::Jdk jdk{javac, *java};
+        const java_judge::Jdk jdk{javac, *java};
         const std::string main = main_class.binary;
-        run_it = [jdk, src, main, judged] { return dj::java(jdk, src, main, judged / "java" / "run"); };
+        run_it = [jdk, src, main, judged] { return java_judge::java(jdk, src, main, judged / "java" / "run"); };
     } else if (to == "go" || to == "rust") {
         std::optional<stdfs::path> exe;
         std::string why;
@@ -191,8 +195,8 @@ Result csharp_to(const std::string& to, const stdfs::path& input, const stdfs::p
     translating(functions, functions, {});
 
     checking(0, 3, "Running the C# program");
-    const dj::CSharpToolchain tools = dj::CSharpToolchain::of(*sdk);
-    const dj::Run original = dj::csharp(tools, {input}, judged / "run-orig");
+    const dotnet_judge::CSharpToolchain tools = dotnet_judge::CSharpToolchain::of(*sdk);
+    const dj::Run original = dotnet_judge::csharp(tools, {input}, judged / "run-orig");
     checking(1, 3, "Running the translation");
     const dj::Run translation = run_it();
     checking(2, 3, "Comparing what both print");
@@ -258,10 +262,10 @@ Result verdict_of(const dj::Judgement& j) {
     return result;
 }
 
-Result c_to_csharp(const stdfs::path& input, const stdfs::path& out, const stdfs::path& work, const judge_cs_cpp::Environment& environment) {
+Result c_to_csharp(const stdfs::path& input, const stdfs::path& out, const stdfs::path& work, const translation_score::Environment& environment) {
     const auto sdk = dotnet::Sdk::find();
     if (!sdk || !sdk->available()) throw Error("translating C to C# needs the .NET SDK (dotnet.exe with Roslyn and the targeting pack)");
-    const judge_cs_cpp::Observer& watch = environment.observer;
+    const translation_score::Observer& watch = environment.observer;
     const auto translating = [&watch](std::uint64_t done, std::uint64_t total, std::string_view what) {
         if (watch.translating) watch.translating(done, total, what);
     };
@@ -322,7 +326,7 @@ Result c_to_csharp(const stdfs::path& input, const stdfs::path& out, const stdfs
     }
     translating(1, 1, {});
     checking(0, 2, "Running the C# translation");
-    const dj::Run translation = dj::csharp(dj::CSharpToolchain::of(*sdk), files, judged / "run-trans", {.allow_unsafe = true});
+    const dj::Run translation = dotnet_judge::csharp(dotnet_judge::CSharpToolchain::of(*sdk), files, judged / "run-trans", {.allow_unsafe = true});
     checking(1, 2, "Comparing what both print");
     result = verdict_of(dj::compare(original, translation));
     checking(2, 2, {});
@@ -332,10 +336,10 @@ Result c_to_csharp(const stdfs::path& input, const stdfs::path& out, const stdfs
     return result;
 }
 
-Result c_to_java(const stdfs::path& input, const stdfs::path& out, const stdfs::path& work, const judge_cs_cpp::Environment& environment) {
+Result c_to_java(const stdfs::path& input, const stdfs::path& out, const stdfs::path& work, const translation_score::Environment& environment) {
     const auto java = java::jar::find_java({});
     if (!java) throw Error("translating C to Java needs a JDK (java and javac): none found");
-    const judge_cs_cpp::Observer& watch = environment.observer;
+    const translation_score::Observer& watch = environment.observer;
     if (watch.translating) watch.translating(0, 0, fs::to_text(input.filename()));
     const judge_c_java::ProductionHost made = judge_c_java::make_host({environment.config});
     const jnj::Host& host = made.host;
@@ -388,10 +392,10 @@ namespace pin = cb::translate::frontends::python::infer;
 namespace pme = cb::translate::frontends::python::methods;
 
 // A module's zero-argument run_* functions are what is proved, as judge-py-cpp does: CPython's answers (one line of JSON each) against the translation's.
-Result python_to(const std::string& to, const stdfs::path& input, const stdfs::path& out, const stdfs::path& work, const judge_cs_cpp::Environment& environment) {
+Result python_to(const std::string& to, const stdfs::path& input, const stdfs::path& out, const stdfs::path& work, const translation_score::Environment& environment) {
     const auto java = java::jar::find_java({});
     if (to == "java" && !java) throw Error("translating Python to Java needs a JDK (java and javac): none found");
-    const judge_cs_cpp::Observer& watch = environment.observer;
+    const translation_score::Observer& watch = environment.observer;
     if (watch.translating) watch.translating(0, 0, fs::to_text(input.filename()));
     const std::string name = fs::to_text(input.stem());
     const stdfs::path judged = work / "judge";
@@ -453,7 +457,7 @@ Result python_to(const std::string& to, const stdfs::path& input, const stdfs::p
         fs::make_dirs(src);
         for (const backends::java_l2::File& f : java_files) fs::write_text(src / fs::from_text(f.path), f.text);
         const stdfs::path javac = java->parent_path() / (java->extension() == ".exe" ? "javac.exe" : "javac");
-        translation = dj::java(dj::Jdk{javac, *java}, src, "PyRun", judged / "java" / "run");
+        translation = java_judge::java(java_judge::Jdk{javac, *java}, src, "PyRun", judged / "java" / "run");
     } else {
         c_built = backends::c_java::build(arena, lowered.units, judged / "c");
         if (!c_built.exe) {
@@ -530,7 +534,7 @@ bool can_run_managed(const capability::Path& path) {
 }
 
 Result run_managed(const capability::Path& path, const stdfs::path& input, const stdfs::path& out, const stdfs::path& work,
-                   const judge_cs_cpp::Environment& environment) {
+                   const translation_score::Environment& environment) {
     const stdfs::path absolute_input = stdfs::absolute(input);
     const stdfs::path absolute_work = stdfs::absolute(work);
     fs::make_dirs(absolute_work);

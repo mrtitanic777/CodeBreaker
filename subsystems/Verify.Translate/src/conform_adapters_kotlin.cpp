@@ -8,13 +8,13 @@
 #include "core/tools.hpp"
 #include "translate/frontends/java/jar.hpp"
 #include "translate/backends/kotlin_l2.hpp"
-#include "verify/translate/conform_internal.hpp"
-#include "translate/dotnet/judge.hpp"
+#include "conform/conform_internal.hpp"
+#include "translate/program_judge.hpp"
 
 namespace cb::translate::conform {
 
 namespace stdfs = std::filesystem;
-namespace dj = cb::translate::dotnet::judge;
+namespace dj = cb::translate::program_judge;
 
 namespace {
 

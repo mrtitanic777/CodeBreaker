@@ -2,7 +2,7 @@
 // Tests of the C# paths whose target is written from Java-shaped L2 (translate_file_managed.hpp): C# to Java and C# to C. Each program of the corpus
 // (tools/tests/translate/corpus/csharp_java, and the C# corpus's Shapes and Accounts) runs as C# and as its translation, and the two must print the same; the
 // programs the rule set cannot carry are refused with the reason named.
-#include "verify/translate/translate_file_managed.hpp"
+#include "conform/translate_file_managed.hpp"
 
 #include <algorithm>
 #include <iostream>
@@ -11,7 +11,7 @@
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "translate/capability.hpp"
-#include "verify/translate/conform.hpp"
+#include "conform/conform.hpp"
 #include "translate/registry.hpp"
 
 namespace {
@@ -30,7 +30,7 @@ stdfs::path mt_work(const std::string& name) {
 
 tf::Result mt_run(const std::string& to, const stdfs::path& input, const std::string& tag) {
     const stdfs::path work = mt_work("managed-" + to + "-" + tag);
-    cb::translate::judge_cs_cpp::Environment environment{cb::config::Config::load(cb::testing::data_path("..")), {}};
+    cb::translate::translation_score::Environment environment{cb::config::Config::load(cb::testing::data_path("..")), {}};
     const tf::Result r = tf::run(*cap::find_path("csharp", to), input, work / "out", work / "scratch", environment);
     if (r.verdict != tf::Verdict::Agrees) std::cerr << tag << " -> " << to << ": " << r.detail.substr(0, 1500) << std::endl;
     std::error_code ec;
@@ -107,7 +107,7 @@ void mt_c_agrees(const std::string& file, const char* to = "csharp") {
     if (path == nullptr) return;
     if (const std::string missing = cap::missing_tool(*path); !missing.empty()) throw cb::testing::Skipped("needs " + missing);
     const stdfs::path work = mt_work(std::string("managed-c-") + to + "-" + file);
-    cb::translate::judge_cs_cpp::Environment environment{cb::config::Config::load(cb::testing::data_path("..")), {}};
+    cb::translate::translation_score::Environment environment{cb::config::Config::load(cb::testing::data_path("..")), {}};
     const tf::Result r = tf::run(*path, mt_corpus("c_csharp/" + file), work / "out", work / "scratch", environment);
     if (r.verdict != tf::Verdict::Agrees) std::cerr << file << " -> " << to << ": " << r.detail.substr(0, 1500) << std::endl;
     CB_CHECK(r.verdict == tf::Verdict::Agrees);
@@ -130,7 +130,7 @@ CB_TEST("translate.managed.c_to_csharp.a_function_pointer_a_float_and_a_goto_are
     if (path == nullptr) return;
     if (const std::string missing = cap::missing_tool(*path); !missing.empty()) throw cb::testing::Skipped("needs " + missing);
     const stdfs::path work = mt_work("managed-c-refused");
-    cb::translate::judge_cs_cpp::Environment environment{cb::config::Config::load(cb::testing::data_path("..")), {}};
+    cb::translate::translation_score::Environment environment{cb::config::Config::load(cb::testing::data_path("..")), {}};
     const tf::Result r = tf::run(*path, mt_corpus("c_csharp/unsupported.c"), work / "out", work / "scratch", environment);
     if (r.verdict == tf::Verdict::Refused) std::cerr << r.detail << std::endl;
     CB_CHECK(r.verdict == tf::Verdict::Refused);
@@ -183,7 +183,7 @@ tf::Result mt_python(const std::string& to, const std::string& file, const std::
     if (path == nullptr) throw cb::testing::Skipped("needs a python to " + to + " path");
     if (const std::string missing = cap::missing_tool(*path); !missing.empty()) throw cb::testing::Skipped("needs " + missing);
     const stdfs::path work = mt_work("managed-py-" + to + "-" + tag);
-    cb::translate::judge_cs_cpp::Environment environment{cb::config::Config::load(cb::testing::data_path("..")), {}};
+    cb::translate::translation_score::Environment environment{cb::config::Config::load(cb::testing::data_path("..")), {}};
     const tf::Result r = tf::run(*path, mt_corpus("python_java/" + file), work / "out", work / "scratch", environment);
     if (r.verdict != tf::Verdict::Agrees) std::cerr << file << " -> " << to << ": " << r.detail.substr(0, 1500) << std::endl;
     std::error_code ec;

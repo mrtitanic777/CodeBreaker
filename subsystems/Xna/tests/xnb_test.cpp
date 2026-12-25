@@ -16,7 +16,7 @@
 #include "core/json.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
-#include "java/rgba_png.hpp"
+#include "formats/png.hpp"
 
 using namespace cb;
 namespace xnb = cb::xna::xnb;
@@ -32,7 +32,7 @@ stdfs::path xt_data(std::string_view name) { return testing::data_path("xna/test
 std::string xt_fx(const std::string& text) { return text::replace_all(text, "decompile/xbox_effect.py)", "decompile/xbox_effect)"); }
 
 std::string xt_pixels(const stdfs::path& png) {
-    const java::rgba_png::Image image = java::rgba_png::decode(fs::read_file(png));
+    const formats::png::Image image = formats::png::decode(fs::read_file(png));
     std::string hex;
     for (const std::uint8_t b : image.rgba) hex += std::format("{:02x}", b);
     return std::format("{} {}\n{}\n", image.width, image.height, hex);

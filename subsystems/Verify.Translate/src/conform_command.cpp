@@ -4,7 +4,7 @@
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
-#include "verify/translate/conform.hpp"
+#include "conform/conform.hpp"
 #include "translate/registry.hpp"
 
 namespace cb::translate::conform {

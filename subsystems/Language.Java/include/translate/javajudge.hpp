@@ -32,7 +32,8 @@
 
 #include "core/arena.hpp"
 #include "core/ordered_map.hpp"
-#include "translate/dotnet/judge.hpp"
+#include "translate/java_judge.hpp"
+#include "translate/program_judge.hpp"
 #include "l2/ir.hpp"
 
 namespace cb::translate::javajudge {
@@ -160,7 +161,7 @@ struct Built {
 
 // What judging a whole program needs of the rest of CodeBreaker.
 struct ProgramHost {
-    std::optional<dotnet::judge::Jdk> jdk;
+    std::optional<cb::translate::java_judge::Jdk> jdk;
     ProbeInputs probe;
     // The Java sources under `src` through javac's tree into L2 units made in `arena`; ToolError when javac reports an error
     // (its first message in the error). `work` is where its trees go.

@@ -11,7 +11,7 @@
 #include "core/fs.hpp"
 #include "core/parallel.hpp"
 #include "core/testing.hpp"
-#include "verify/translate/translate_file.hpp"
+#include "conform/translate_file.hpp"
 
 namespace {
 
@@ -34,8 +34,8 @@ stdfs::path capt_work(const std::string& name) {
 }
 
 tf::Result capt_run(const std::string& from, const std::string& to, const stdfs::path& input, const stdfs::path& out, const stdfs::path& work,
-                    cb::translate::judge_cs_cpp::Observer observer = {}) {
-    cb::translate::judge_cs_cpp::Environment environment{cb::config::Config::load(cb::testing::data_path("..")), observer};
+                    cb::translate::translation_score::Observer observer = {}) {
+    cb::translate::translation_score::Environment environment{cb::config::Config::load(cb::testing::data_path("..")), observer};
     return tf::run(*cap::find_path(from, to), input, out, work, environment);
 }
 
@@ -306,7 +306,7 @@ CB_TEST("translate.translate_file.csharp_to_cpp17_is_written_and_proved_by_runni
     if (const std::string missing = cap::missing_tool(*cap::find_path("csharp", "cpp17")); !missing.empty()) throw cb::testing::Skipped("needs " + missing);
     const stdfs::path work = capt_work("cs-cpp17");
     std::vector<std::string> translating, checking;
-    cb::translate::judge_cs_cpp::Observer observer;
+    cb::translate::translation_score::Observer observer;
     observer.translating = [&](std::uint64_t done, std::uint64_t total, std::string_view) { translating.push_back(std::to_string(done) + "/" + std::to_string(total)); };
     observer.checking = [&](std::uint64_t done, std::uint64_t total, std::string_view) { checking.push_back(std::to_string(done) + "/" + std::to_string(total)); };
     const tf::Result r = capt_run("csharp", "cpp17", cb::testing::data_path("../tools/tests/translate/corpus/csharp/Sieve.cs"), work / "out", work / "scratch", observer);

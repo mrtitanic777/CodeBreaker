@@ -1,4 +1,4 @@
-#include "dotnet/translate/pairs.hpp"
+#include "conform/pairs.hpp"
 
 #include <algorithm>
 
@@ -7,9 +7,10 @@
 #include "core/text.hpp"
 #include "dotnet/decompiler/csharp/l2_syntax_builder.hpp"
 #include "java/decompiler/lower_l2.hpp"
-#include "dotnet/rules/java_csharp.hpp"
+#include "translate/dotnet/judge.hpp"
+#include "translate/rules/java_csharp.hpp"
 
-namespace cb::translate::dotnet::pairs {
+namespace cb::translate::pairs {
 
 namespace stdfs = std::filesystem;
 namespace cs = cb::dotnet::decompiler::csharp;   // the one C# back end
@@ -22,9 +23,9 @@ std::vector<std::string> texts(const std::vector<Refusal>& refused) {
     return out;
 }
 
-Verdict judged(const std::vector<Refusal>& refused, judge::Run original, judge::Run translation, std::vector<stdfs::path> files) {
+Verdict judged(const std::vector<Refusal>& refused, program_judge::Run original, program_judge::Run translation, std::vector<stdfs::path> files) {
     const std::vector<std::string> shown = texts(refused);
-    const judge::Judgement j = judge::compare(original, translation, shown);
+    const program_judge::Judgement j = program_judge::compare(original, translation, shown);
     return {j.verdict, j.detail, refused, std::move(files), std::move(original), std::move(translation)};
 }
 
@@ -45,7 +46,7 @@ void add_unsupported(std::vector<Refusal>& refused, const std::vector<ir::Node*>
 }  // namespace
 
 frontends::csharp::Program Pairs::units(const std::vector<stdfs::path>& files, const stdfs::path& work) const {
-    judge::fresh_folder(work);
+    program_judge::fresh_folder(work);
     return csharp.lower(arena, files, work);
 }
 
@@ -56,14 +57,14 @@ Verdict Pairs::csharp_to_csharp(const std::vector<stdfs::path>& files, const std
     cs::L2CSharpProgram out(program.units);
     const std::vector<stdfs::path> paths = out.write(work / "cs");
     add_ledger(refused, out.ledger());
-    const judge::CSharpToolchain tools = judge::CSharpToolchain::of(sdk);
-    judge::Run original = judge::csharp(tools, files, work / "run-orig", {.main = main});
-    judge::Run translation = judge::csharp(tools, paths, work / "run-trans", {.main = main});
+    const dotnet::judge::CSharpToolchain tools = dotnet::judge::CSharpToolchain::of(sdk);
+    program_judge::Run original = dotnet::judge::csharp(tools, files, work / "run-orig", {.main = main});
+    program_judge::Run translation = dotnet::judge::csharp(tools, paths, work / "run-trans", {.main = main});
     return judged(refused, std::move(original), std::move(translation), paths);
 }
 
 Verdict Pairs::java_to_csharp(const stdfs::path& src_dir, const std::string& main, const stdfs::path& work, const JavaSide& java) const {
-    judge::fresh_folder(work);
+    program_judge::fresh_folder(work);
     std::vector<ir::Node*> units = cb::java::frontend::lower_program(arena, src_dir, java.tools);
     for (ir::Node* u : units) ir::get<ir::Unit>(u)->lang = "java";
     cs::L2CSharpOptions options;
@@ -74,15 +75,15 @@ Verdict Pairs::java_to_csharp(const stdfs::path& src_dir, const std::string& mai
     std::vector<Refusal> refused;
     add_ledger(refused, out.ledger());
     add_unsupported(refused, units);
-    const judge::CSharpToolchain tools = judge::CSharpToolchain::of(sdk);
-    judge::Run original = judge::java(java.jdk, src_dir, main, work / "run-orig");
-    judge::Run translation = judge::csharp(tools, paths, work / "run-trans", {.main = main});
+    const dotnet::judge::CSharpToolchain tools = dotnet::judge::CSharpToolchain::of(sdk);
+    program_judge::Run original = java_judge::java(java.jdk, src_dir, main, work / "run-orig");
+    program_judge::Run translation = dotnet::judge::csharp(tools, paths, work / "run-trans", {.main = main});
     return judged(refused, std::move(original), std::move(translation), paths);
 }
 
 Verdict Pairs::jvm_to_csharp(const stdfs::path& src_dir, const std::string& main, const stdfs::path& work, const JavaSide& java) const {
-    judge::fresh_folder(work);
-    judge::Run original = judge::java(java.jdk, src_dir, main, work / "run-orig");
+    program_judge::fresh_folder(work);
+    program_judge::Run original = java_judge::java(java.jdk, src_dir, main, work / "run-orig");
     if (!java.jdk) return judged({}, std::move(original), {}, {});
     // the bytecode the decompiler reads: javac's for Java 8, or 17
     const stdfs::path classes = work / "classes";
@@ -117,9 +118,9 @@ Verdict Pairs::jvm_to_csharp(const stdfs::path& src_dir, const std::string& main
     std::vector<Refusal> refused;
     add_ledger(refused, out.ledger());
     add_unsupported(refused, lowered.units);
-    const judge::CSharpToolchain tools = judge::CSharpToolchain::of(sdk);
-    judge::Run translation = judge::csharp(tools, paths, work / "run-trans", {.main = main});
+    const dotnet::judge::CSharpToolchain tools = dotnet::judge::CSharpToolchain::of(sdk);
+    program_judge::Run translation = dotnet::judge::csharp(tools, paths, work / "run-trans", {.main = main});
     return judged(refused, std::move(original), std::move(translation), paths);
 }
 
-}  // namespace cb::translate::dotnet::pairs
+}  // namespace cb::translate::pairs

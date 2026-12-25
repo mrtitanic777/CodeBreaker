@@ -18,7 +18,7 @@
 #include "formats/lzx.hpp"
 #include "formats/xbox/effect.hpp"
 #include "formats/xbox/texture.hpp"
-#include "java/rgba_png.hpp"
+#include "formats/png.hpp"
 
 namespace cb::xna::xnb {
 
@@ -427,11 +427,11 @@ std::string convert(const std::filesystem::path& file, const std::filesystem::pa
         fs::make_dirs(out_dir);
         const auto save_png = [&](const Texture& tex) {
             const Pixels pixels = texture_pixels(tex, x.platform);
-            java::rgba_png::Image image;
+            formats::png::Image image;
             image.width = pixels.width;
             image.height = pixels.height;
             image.rgba = pixels.rgba;
-            fs::write_file(out_dir / (name + ".png"), java::rgba_png::encode(image));
+            fs::write_file(out_dir / (name + ".png"), formats::png::encode(image));
         };
         if (primary == "Texture2D") {
             const Texture tex = read_texture(x.data, x.offset);

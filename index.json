@@ -1346,9 +1346,6 @@
       "dependencies": [
         "Formats.Windows.dll",
         "Formats.lib",
-        "Java.lib",
-        "Language.CSharp.lib",
-        "Language.Java.lib",
         "Language.L2.lib",
         "Runtime.lib"
       ],
@@ -1358,9 +1355,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 888,
-      "lines": 190426,
-      "publicHeaderLines": 63889,
+      "files": 872,
+      "lines": 185917,
+      "publicHeaderLines": 63261,
       "largestFile": "include/dotnet/decompiler/bcl/culture_compare_golden.inc",
       "largestFileLines": 9884
     },
@@ -1489,11 +1486,9 @@
         "Runtime.lib"
       ],
       "usedBy": [
-        "DotNet.lib",
         "Engine.lib",
         "Verify.lib",
         "Verify.Translate.lib",
-        "Xna.lib",
         "CodeBreaker.App.lib"
       ],
       "exports": [],
@@ -1519,17 +1514,19 @@
         "Java.lib",
         "Language.CSharp.lib",
         "Language.Go.lib",
+        "Language.Java.lib",
         "Language.Python.lib",
         "Language.Rust.lib",
         "Port.lib",
         "Source.lib",
-        "Verify.Translate.lib"
+        "Verify.Translate.lib",
+        "CodeBreaker.App.lib"
       ],
       "exports": [],
       "linked": true,
-      "files": 115,
-      "lines": 28966,
-      "publicHeaderLines": 1418,
+      "files": 123,
+      "lines": 30531,
+      "publicHeaderLines": 1592,
       "largestFile": "src/backends/proc_l2.cpp",
       "largestFileLines": 2672
     },
@@ -1541,24 +1538,20 @@
       "description": "C#: the C# front end, C# to C++17, the C# rules and the .NET judge and packaging.",
       "dependencies": [
         "Core.Base.lib",
+        "Language.Java.lib",
         "Language.L2.lib",
         "Language.lib",
         "Runtime.lib"
       ],
       "usedBy": [
-        "DotNet.lib",
-        "Language.Go.lib",
-        "Language.Java.lib",
-        "Language.Python.lib",
-        "Language.Rust.lib",
         "Verify.Translate.lib",
         "CodeBreaker.App.lib"
       ],
       "exports": [],
       "linked": true,
-      "files": 27,
-      "lines": 9075,
-      "publicHeaderLines": 804,
+      "files": 38,
+      "lines": 11430,
+      "publicHeaderLines": 1211,
       "largestFile": "src/frontends/csharp/lower.cpp",
       "largestFileLines": 2237
     },
@@ -1570,7 +1563,6 @@
       "description": "Go: the back end that writes Go from L2, from C and from Java.",
       "dependencies": [
         "Core.Base.lib",
-        "Language.CSharp.lib",
         "Language.L2.lib",
         "Language.lib",
         "Runtime.lib"
@@ -1593,21 +1585,21 @@
       "kind": "lib",
       "description": "Java: the Java front end and JAR reader, the Java back end with its object model and libc, the API map, and the judges.",
       "dependencies": [
-        "Language.CSharp.lib",
         "Language.L2.lib",
+        "Language.lib",
         "Runtime.lib"
       ],
       "usedBy": [
-        "DotNet.lib",
         "Java.lib",
+        "Language.CSharp.lib",
         "Verify.lib",
         "Verify.Translate.lib"
       ],
       "exports": [],
       "linked": true,
-      "files": 30,
-      "lines": 11743,
-      "publicHeaderLines": 1357,
+      "files": 32,
+      "lines": 11835,
+      "publicHeaderLines": 1389,
       "largestFile": "src/backends/java_fn.cpp",
       "largestFileLines": 1460
     },
@@ -1639,9 +1631,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 50,
-      "lines": 27457,
-      "publicHeaderLines": 3798,
+      "files": 51,
+      "lines": 27479,
+      "publicHeaderLines": 3820,
       "largestFile": "src/backends/cpp17_tree/java.cpp",
       "largestFileLines": 2634
     },
@@ -1652,7 +1644,6 @@
       "kind": "lib",
       "description": "Python: the Python front end (inference and lowering to L2) and its rules.",
       "dependencies": [
-        "Language.CSharp.lib",
         "Language.L2.lib",
         "Language.lib",
         "Runtime.lib"
@@ -1664,8 +1655,8 @@
       "exports": [],
       "linked": true,
       "files": 66,
-      "lines": 18970,
-      "publicHeaderLines": 2151,
+      "lines": 18971,
+      "publicHeaderLines": 2152,
       "largestFile": "src/translate/frontends/python/pyfront/src/parser.cpp",
       "largestFileLines": 1979
     },
@@ -1677,7 +1668,6 @@
       "description": "Rust: the back end that writes Rust from L2, from C and from Java.",
       "dependencies": [
         "Core.Base.lib",
-        "Language.CSharp.lib",
         "Language.L2.lib",
         "Language.lib",
         "Runtime.lib"
@@ -2015,9 +2005,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 38,
-      "lines": 8006,
-      "publicHeaderLines": 425,
+      "files": 41,
+      "lines": 8637,
+      "publicHeaderLines": 495,
       "largestFile": "tests/java_ports_test.cpp",
       "largestFileLines": 1578
     },
@@ -2053,7 +2043,6 @@
         "Formats.Windows.dll",
         "Formats.Xbox.dll",
         "Formats.lib",
-        "Java.lib",
         "Runtime.lib"
       ],
       "usedBy": [
@@ -2218,6 +2207,7 @@
         "Java.lib",
         "Language.CSharp.lib",
         "Language.Python.lib",
+        "Language.lib",
         "Recompile.lib",
         "Runtime.lib",
         "Source.lib",
@@ -2236,7 +2226,7 @@
       "exports": [],
       "linked": true,
       "files": 210,
-      "lines": 46029,
+      "lines": 46030,
       "publicHeaderLines": 5481,
       "largestFile": "src/app/Windows/window_render_win.cpp",
       "largestFileLines": 2501
@@ -2342,7 +2332,7 @@
   ],
   "totals": {
     "components": 63,
-    "lines": 1615498,
+    "lines": 1615656,
     "exports": 106
   }
 }

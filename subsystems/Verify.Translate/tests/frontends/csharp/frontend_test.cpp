@@ -18,13 +18,15 @@
 #include "core/testing.hpp"
 #include "core/text.hpp"
 #include "core/tools.hpp"
-#include "dotnet/translate/pairs.hpp"
+#include "conform/pairs.hpp"
 #include "l2/l2.hpp"
 
 namespace {
 
 namespace cs = cb::translate::frontends::csharp;
 namespace dn = cb::translate::dotnet;
+namespace pairs_of = cb::translate::pairs;
+namespace pj = cb::translate::program_judge;
 namespace ir = cb::translate::ir;
 namespace stdfs = std::filesystem;
 using cb::Json;
@@ -197,10 +199,10 @@ CB_TEST("translate.csharp.pairs.every_corpus_program_round_trips_to_equivalent",
     for (const stdfs::path& file : csf_corpus_files()) {
         CsfWork work("roundtrip-" + file.stem().string());
         cb::Arena arena;
-        const dn::pairs::Pairs pairs{*sdk, frontend, arena};
-        const dn::pairs::Verdict v = pairs.csharp_to_csharp({file}, work.path);
-        CB_CHECK(v.verdict == dn::judge::Verdict::Equivalent);
-        if (v.verdict != dn::judge::Verdict::Equivalent) std::fprintf(stderr, "%s: %s\n", file.stem().string().c_str(), v.detail.c_str());
+        const pairs_of::Pairs pairs{*sdk, frontend, arena};
+        const pairs_of::Verdict v = pairs.csharp_to_csharp({file}, work.path);
+        CB_CHECK(v.verdict == pj::Verdict::Equivalent);
+        if (v.verdict != pj::Verdict::Equivalent) std::fprintf(stderr, "%s: %s\n", file.stem().string().c_str(), v.detail.c_str());
         CB_CHECK(!v.files.empty());
         // the lines each program prints
         static const std::map<std::string, std::string> kLines = {{"Accounts", "12 lines"}, {"Bank", "12 lines"}, {"Generics", "8 lines"}, {"Inventory", "6 lines"}, {"Linq", "6 lines"},
@@ -221,10 +223,10 @@ CB_TEST("translate.csharp.pairs.language_features_round_trip_to_equivalent", [] 
         ++programs;
         CsfWork work("features-" + entry.path().stem().string());
         cb::Arena arena;
-        const dn::pairs::Pairs pairs{*sdk, frontend, arena};
-        const dn::pairs::Verdict v = pairs.csharp_to_csharp({entry.path()}, work.path);
-        CB_CHECK(v.verdict == dn::judge::Verdict::Equivalent);
-        if (v.verdict != dn::judge::Verdict::Equivalent) std::fprintf(stderr, "%s: %s\n", entry.path().stem().string().c_str(), v.detail.c_str());
+        const pairs_of::Pairs pairs{*sdk, frontend, arena};
+        const pairs_of::Verdict v = pairs.csharp_to_csharp({entry.path()}, work.path);
+        CB_CHECK(v.verdict == pj::Verdict::Equivalent);
+        if (v.verdict != pj::Verdict::Equivalent) std::fprintf(stderr, "%s: %s\n", entry.path().stem().string().c_str(), v.detail.c_str());
     }
     CB_CHECK(programs >= 10);
 });
@@ -241,8 +243,8 @@ CB_TEST("translate.csharp.pairs.a_refused_construct_is_a_refused_verdict", [] {
                        "}\n");
     cb::Arena arena;
     const cs::Frontend frontend = csf_frontend_of(*sdk);
-    const dn::pairs::Verdict v = dn::pairs::Pairs{*sdk, frontend, arena}.csharp_to_csharp({src}, work.path / "out");
-    CB_CHECK(v.verdict == dn::judge::Verdict::Refused);
+    const pairs_of::Verdict v = pairs_of::Pairs{*sdk, frontend, arena}.csharp_to_csharp({src}, work.path / "out");
+    CB_CHECK(v.verdict == pj::Verdict::Refused);
     CB_CHECK(!v.refused.empty());
     // the detail, word for word
     CB_CHECK_EQ(v.detail, std::string("Gap:3 tuple: a tuple; P.Pair tuple: a tuple"));
@@ -258,11 +260,11 @@ CB_TEST("translate.csharp.pairs.java_programs_round_trip_to_equivalent", [] {
     std::error_code ec;
     if (!stdfs::is_regular_file(javac, ec) || !stdfs::is_regular_file(java, ec)) throw cb::testing::Skipped("needs a JDK (java and javac)");
     static const cb::java::apimap::Registry registry = cb::java::apimap::Registry::load(cb::testing::data_path("../config/java/api_maps"));
-    dn::pairs::JavaSide side;
+    pairs_of::JavaSide side;
     side.tools = {.java = java, .javac = javac, .treedump_source = cb::testing::data_path("../config/translate/frontends/java/TreeDump.java"), .state = csf_state_folder()};
     side.registry = &registry;
     side.runtime_dir = cb::testing::data_path("../config/translate/dotnet/runtime");
-    side.jdk = dn::judge::Jdk{.javac = javac, .jvm = java};
+    side.jdk = cb::translate::java_judge::Jdk{.javac = javac, .jvm = java};
     const cs::Frontend frontend = csf_frontend_of(*sdk);
     struct Case {
         const char* folder;
@@ -272,10 +274,10 @@ CB_TEST("translate.csharp.pairs.java_programs_round_trip_to_equivalent", [] {
     for (const Case& c : {Case{"calc", "CalcMain", "17 lines"}, Case{"fixtures", "sample.FixtureMain", "15 lines"}, Case{"modern", "Library", "20 lines"}}) {
         CsfWork work(std::string("java-") + c.folder);
         cb::Arena arena;
-        const dn::pairs::Verdict v = dn::pairs::Pairs{*sdk, frontend, arena}.java_to_csharp(cb::testing::data_path(std::string("../tools/tests/translate/corpus/java/") + c.folder), c.main,
+        const pairs_of::Verdict v = pairs_of::Pairs{*sdk, frontend, arena}.java_to_csharp(cb::testing::data_path(std::string("../tools/tests/translate/corpus/java/") + c.folder), c.main,
                                                                                             work.path, side);
-        if (v.verdict != dn::judge::Verdict::Equivalent) std::fprintf(stderr, "%s: %s\n", c.folder, v.detail.c_str());
-        CB_CHECK(v.verdict == dn::judge::Verdict::Equivalent);
+        if (v.verdict != pj::Verdict::Equivalent) std::fprintf(stderr, "%s: %s\n", c.folder, v.detail.c_str());
+        CB_CHECK(v.verdict == pj::Verdict::Equivalent);
         CB_CHECK(v.detail == c.lines);
         CB_CHECK(v.refused.empty());
     }
@@ -292,10 +294,10 @@ CB_TEST("translate.csharp.pairs.decompiled_java_programs_round_trip_to_equivalen
     std::error_code ec;
     if (!stdfs::is_regular_file(javac, ec) || !stdfs::is_regular_file(java, ec)) throw cb::testing::Skipped("needs a JDK (java and javac)");
     static const cb::java::apimap::Registry registry = cb::java::apimap::Registry::load(cb::testing::data_path("../config/java/api_maps"));
-    dn::pairs::JavaSide side;
+    pairs_of::JavaSide side;
     side.registry = &registry;
     side.runtime_dir = cb::testing::data_path("../config/translate/dotnet/runtime");
-    side.jdk = dn::judge::Jdk{.javac = javac, .jvm = java};
+    side.jdk = cb::translate::java_judge::Jdk{.javac = javac, .jvm = java};
     const cs::Frontend frontend = csf_frontend_of(*sdk);
     struct Case {
         const char* folder;
@@ -305,11 +307,11 @@ CB_TEST("translate.csharp.pairs.decompiled_java_programs_round_trip_to_equivalen
     for (const Case& c : {Case{"calc", "CalcMain", "17 lines"}, Case{"fixtures", "sample.FixtureMain", "15 lines"}, Case{"modern", "Library", nullptr}}) {
         CsfWork work(std::string("jvm-") + c.folder);
         cb::Arena arena;
-        const dn::pairs::Verdict v = dn::pairs::Pairs{*sdk, frontend, arena}.jvm_to_csharp(cb::testing::data_path(std::string("../tools/tests/translate/corpus/java/") + c.folder), c.main,
+        const pairs_of::Verdict v = pairs_of::Pairs{*sdk, frontend, arena}.jvm_to_csharp(cb::testing::data_path(std::string("../tools/tests/translate/corpus/java/") + c.folder), c.main,
                                                                                            work.path, side);
-        if (v.verdict != dn::judge::Verdict::Equivalent) std::fprintf(stderr, "%s: %s\n", c.folder, v.detail.substr(0, 400).c_str());
+        if (v.verdict != pj::Verdict::Equivalent) std::fprintf(stderr, "%s: %s\n", c.folder, v.detail.substr(0, 400).c_str());
         if (c.lines == nullptr) continue;
-        CB_CHECK(v.verdict == dn::judge::Verdict::Equivalent);
+        CB_CHECK(v.verdict == pj::Verdict::Equivalent);
         CB_CHECK(v.detail == c.lines);
         CB_CHECK(v.refused.empty());
     }
@@ -326,10 +328,10 @@ CB_TEST("translate.csharp.pairs.decompiled_kits_round_trip", [] {
     std::error_code ec;
     if (!stdfs::is_regular_file(javac, ec) || !stdfs::is_regular_file(java, ec)) throw cb::testing::Skipped("needs a JDK (java and javac)");
     static const cb::java::apimap::Registry registry = cb::java::apimap::Registry::load(cb::testing::data_path("../config/java/api_maps"));
-    dn::pairs::JavaSide side;
+    pairs_of::JavaSide side;
     side.registry = &registry;
     side.runtime_dir = cb::testing::data_path("../config/translate/dotnet/runtime");
-    side.jdk = dn::judge::Jdk{.javac = javac, .jvm = java};
+    side.jdk = cb::translate::java_judge::Jdk{.javac = javac, .jvm = java};
     const cs::Frontend frontend = csf_frontend_of(*sdk);
     const std::set<std::string> agree = {"AnonLibKit", "BoxKit", "ExtKit", "FormatKit", "HeldKit", "MapKeyKit", "SwitchTry", "ToArrayKit"};
     std::size_t agreed = 0, kits = 0;
@@ -342,11 +344,11 @@ CB_TEST("translate.csharp.pairs.decompiled_kits_round_trip", [] {
             cb::fs::make_dirs(src);
             cb::fs::write_file(src / entry.path().filename(), cb::fs::read_file(entry.path()));
             cb::Arena arena;
-            const dn::pairs::Verdict v = dn::pairs::Pairs{*sdk, frontend, arena}.jvm_to_csharp(src, name, work.path / "out", side);
+            const pairs_of::Verdict v = pairs_of::Pairs{*sdk, frontend, arena}.jvm_to_csharp(src, name, work.path / "out", side);
             ++kits;
-            const bool ok = v.verdict == dn::judge::Verdict::Equivalent;
+            const bool ok = v.verdict == pj::Verdict::Equivalent;
             agreed += ok ? 1 : 0;
-            std::fprintf(stderr, "%s: %s %s\n", name.c_str(), std::string(dn::judge::word(v.verdict)).c_str(), v.detail.substr(0, 300).c_str());
+            std::fprintf(stderr, "%s: %s %s\n", name.c_str(), std::string(pj::word(v.verdict)).c_str(), v.detail.substr(0, 300).c_str());
             if (agree.contains(name)) CB_CHECK(ok);
         }
     }

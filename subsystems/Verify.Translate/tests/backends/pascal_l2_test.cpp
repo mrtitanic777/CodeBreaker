@@ -14,7 +14,7 @@
 #include "core/json.hpp"
 #include "base/config.hpp"
 #include "core/testing.hpp"
-#include "verify/translate/conform.hpp"
+#include "conform/conform.hpp"
 #include "translate/registry.hpp"
 #include "core/text.hpp"
 #include "l2/l2.hpp"

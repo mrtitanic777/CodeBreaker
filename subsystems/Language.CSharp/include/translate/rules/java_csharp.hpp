@@ -27,28 +27,22 @@
 // (the back end writes the gap and its ledger line), a class one Unsupported member in place of the class.
 #pragma once
 
-#include <set>
 #include <span>
-#include <string>
-#include <vector>
 
 #include "core/arena.hpp"
-#include "dotnet/decompiler/csharp/l2_syntax_builder.hpp"
-#include "translate/java/apimap.hpp"
 #include "l2/ir.hpp"
+#include "l2/restate.hpp"
+#include "translate/java/apimap.hpp"
 
 namespace cb::translate::rules::java_csharp {
 
-struct Result {
-    std::vector<ir::Node*> units;   // in the arena given
-    std::set<std::string> runtime;  // the runtime files the units use, by name ("JavaRt", "JavaCollections" ...)
-};
+using Result = l2::Restated;
 
 // The Java units (Unit::lang "java") restated for the C# back end; units of any other language are passed through as they are. The
 // registry must outlive the call.
 Result lower(Arena& arena, std::span<ir::Node* const> units, const cb::java::apimap::Registry& registry);
 
 // `lower` over `registry` as the C# back end takes it (L2CSharpOptions::restate_java). The registry must outlive the restater.
-cb::dotnet::decompiler::csharp::JavaRestater csharp_restater(const cb::java::apimap::Registry& registry);
+l2::Restater csharp_restater(const cb::java::apimap::Registry& registry);
 
 }  // namespace cb::translate::rules::java_csharp

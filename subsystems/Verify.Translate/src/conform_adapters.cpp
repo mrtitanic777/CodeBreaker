@@ -18,25 +18,27 @@
 #include "java/assembly.hpp"
 #include "base/java_data.hpp"
 #include "java/backends/c_java.hpp"
+#include "translate/dotnet/judge.hpp"
 #include "translate/backends/cpp17.hpp"
 #include "translate/backends/csharp_cpp17.hpp"
 #include "translate/backends/java.hpp"
 #include "translate/backends/go.hpp"
 #include "translate/backends/rust.hpp"
 #include "translate/capability.hpp"
-#include "verify/translate/conform_internal.hpp"
+#include "conform/conform_internal.hpp"
 #include "translate/dotnet/package.hpp"
-#include "translate/judge_cs_cpp_command.hpp"
+#include "translate/host_cxx.hpp"
 #include "translate/judge_native_jvm.hpp"
 #include "l2/native_l2.hpp"
 #include "translate/rules/c_csharp.hpp"
 #include "translate/rules/csharp_java.hpp"
-#include "dotnet/rules/java_csharp.hpp"
+#include "translate/rules/java_csharp.hpp"
 
 namespace cb::translate::conform {
 
 namespace stdfs = std::filesystem;
-namespace dj = cb::translate::dotnet::judge;
+namespace dj = cb::translate::program_judge;
+namespace dotnet_judge = cb::translate::dotnet::judge;
 namespace cs = cb::dotnet::decompiler::csharp;
 
 // ---- the machine's tools ----------------------------------------------------------------------------------------------------------------
@@ -132,7 +134,7 @@ Outcome ca_java_go(Job& job) {
 }
 
 Outcome ca_java_cpp17(Job& job) {
-    const auto cxx = judge_cs_cpp::find_cxx("");
+    const auto cxx = host_cxx::find_cxx("");
     std::vector<backends::cpp17::File> files;
     try {
         const native_l2::Library library = native_l2::Library::builtin();
@@ -144,7 +146,7 @@ Outcome ca_java_cpp17(Job& job) {
     const std::vector<stdfs::path> sources = backends::cpp17::write_files(files, folder);
     const stdfs::path exe = folder / (job.program.name + ".exe");
     std::string log;
-    if (!judge_cs_cpp::build_sources(*cxx, backends::cpp17::runtime_dir(), folder, sources, exe, log, 2)) return {Verdict::NoCompile, dj::first_errors(log)};
+    if (!host_cxx::build_sources(*cxx, backends::cpp17::runtime_dir(), folder, sources, exe, log, 2)) return {Verdict::NoCompile, dj::first_errors(log)};
     return job.compare(run_executable(exe, job.program.main));
 }
 
@@ -155,9 +157,9 @@ Outcome ca_csharp_run(Job& job, cs::L2CSharpProgram& program, const std::optiona
     const std::vector<stdfs::path> files = program.write(job.work / "cs");
     if (const std::vector<std::string> why = ca_ledger(program); !why.empty()) return {Verdict::Refused, "declined: " + ca_join(why)};
     const auto sdk = dotnet::Sdk::find();
-    dj::CSharpOptions options;
+    dotnet_judge::CSharpOptions options;
     options.main = main;
-    return job.compare(dj::csharp(dj::CSharpToolchain::of(*sdk), files, job.work / "run", options));
+    return job.compare(dotnet_judge::csharp(dotnet_judge::CSharpToolchain::of(*sdk), files, job.work / "run", options));
 }
 
 Outcome ca_csharp_csharp(Job& job) {
@@ -174,7 +176,7 @@ Outcome ca_java_csharp(Job& job) {
 }
 
 Outcome ca_csharp_cpp17(Job& job) {
-    const auto cxx = judge_cs_cpp::find_cxx("");
+    const auto cxx = host_cxx::find_cxx("");
     const backends::csharp_cpp17::Output out = backends::csharp_cpp17::write(job.units);
     if (!out.declined.empty()) {
         std::vector<std::string> why;
@@ -187,14 +189,14 @@ Outcome ca_csharp_cpp17(Job& job) {
     const stdfs::path exe = folder / (job.program.name + ".exe");
     fs::write_text(source, out.source);
     std::string log;
-    if (!judge_cs_cpp::build_program(*cxx, job.config_root() / "translate" / "runtime" / "cpp17", source, exe, log)) return {Verdict::NoCompile, dj::first_errors(log)};
+    if (!host_cxx::build_program(*cxx, job.config_root() / "translate" / "runtime" / "cpp17", source, exe, log)) return {Verdict::NoCompile, dj::first_errors(log)};
     return job.compare(run_executable(exe, {}));
 }
 
 // ---- Python as C++17 ---------------------------------------------------------------------------------------------------------------------
 
 Outcome ca_python_cpp17(Job& job) {
-    const auto cxx = judge_cs_cpp::find_cxx("");
+    const auto cxx = host_cxx::find_cxx("");
     if (job.units.size() != 1 || !ir::is<ir::Unit>(job.units[0])) return {Verdict::Refused, "a Python program is one module"};
     const ir::Unit& unit = *ir::get<ir::Unit>(job.units[0]);
     const std::string name = unit.package.value_or(job.program.name);
@@ -216,7 +218,7 @@ Outcome ca_python_cpp17(Job& job) {
     const stdfs::path exe = folder / (name + ".exe");
     fs::write_text(source, main_text);
     std::string log;
-    if (!judge_cs_cpp::build_program(*cxx, job.config_root() / "translate" / "runtime" / "cpp17", source, exe, log)) return {Verdict::NoCompile, dj::first_errors(log)};
+    if (!host_cxx::build_program(*cxx, job.config_root() / "translate" / "runtime" / "cpp17", source, exe, log)) return {Verdict::NoCompile, dj::first_errors(log)};
     const dj::Run run = run_executable(exe, {});
     if (!run.exit || *run.exit != 0) return {Verdict::Wrong, run.exit ? "exit code " + std::to_string(*run.exit) : std::string("timed out")};
     // the answers are compared as JSON (the same number may be written 1.0 or 1)
@@ -243,8 +245,8 @@ Outcome ca_python_cpp17(Job& job) {
 // L2, the bodies from the L2. The result is built for the host with the runtime's stdout switched on (CBJ_HOST_STDOUT: the console build's
 // System.out is a stub that writes nothing; the switch changes nothing for it).
 Outcome ca_java_cpp03(Job& job) {
-    const auto cxx = judge_cs_cpp::find_cxx("");
-    if (cxx->kind == judge_cs_cpp::Compiler::Msvc) return {Verdict::Skipped, "needs g++ or clang++ (the runtime's headers are found with -iquote)"};
+    const auto cxx = host_cxx::find_cxx("");
+    if (cxx->kind == host_cxx::Compiler::Msvc) return {Verdict::Skipped, "needs g++ or clang++ (the runtime's headers are found with -iquote)"};
     const java::JavaData data(job.config_root() / "java");
     java::assembly::Assembly assembly(data, [&job](Arena&, const stdfs::path&) { return job.units; });
     const stdfs::path in = job.work / "in", out = job.work / "out";
