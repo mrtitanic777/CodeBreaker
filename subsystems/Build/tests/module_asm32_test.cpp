@@ -70,7 +70,7 @@ CB_TEST("build.module_asm32.a_call_goes_by_symbol_and_a_call_through_a_table_rea
     CB_CHECK(has(o.source, "dd L1018"));                    // (its own cases move with it)
     CB_CHECK(!o.symbols.contains(0x1020));
     CB_CHECK_EQ(o.link.size(), 1u);                         // (a C++ name is one word: its slot was named and never made)
-    CB_CHECK(has(o.source, "__imp_??3@YAXPAX@Z: dd _codebreaker_import_0"));
+    CB_CHECK(has(o.source, "call dword [__imp__codebreaker_import_0]"));   // (the slot itself: it may be a variable's)
 });
 
 CB_TEST("build.module_asm32.a_function_that_goes_on_into_the_next_brings_it", [] {
@@ -110,4 +110,46 @@ CB_TEST("build.module_asm32.a_place_before_a_table_is_said_from_the_table", [] {
     CB_CHECK(o.refused.empty());
     CB_CHECK(has(o.source, "[ecx + (_data-0x4)]"));
     CB_CHECK(has(o.source, "extern _data\n"));
+});
+
+CB_TEST("build.module_asm32.what_is_given_in_ecx_since_the_call_before_is_known", [] {
+    Assembly32 a;
+    const auto line = [&](std::uint64_t at, const char* text) { a.lines.push_back({at, 0, std::string_view(text).ends_with(":"), text}); };
+    line(0x1000, "L1000:");
+    line(0x1000, "    call dword [__imp_first]");
+    line(0x1000, "    call dword [__imp_Beep]");
+    line(0x1000, "    mov ecx, D2000");
+    line(0x1000, "    call L1020");
+    line(0x1000, "    push ecx");
+    line(0x1000, "    call dword [__imp_Beep]");
+    line(0x1000, "    lea ecx, [ebp - 4]");
+    line(0x1000, "    jmp dword [__imp_#12]");
+    line(0x1020, "L1020:");
+    line(0x1020, "    ret");
+    const Pieces32 p(a, {0x1000, 0x1020}, [](std::uint64_t, std::uint64_t) { return std::optional<cb::ByteView>(); });
+    const Pieces32::Uses uses = p.uses(0x1000);
+    CB_CHECK(uses.given_to == (std::set<std::uint64_t>{0x1020}));
+    CB_CHECK(uses.given.contains("__imp_first"));
+    CB_CHECK_EQ(uses.given.size(), 2u);
+    CB_CHECK(!uses.given.contains("__imp_Beep"));
+    CB_CHECK(!uses.segments);
+});
+
+CB_TEST("build.module_asm32.instructions_an_address_is_taken_of_stay_instructions", [] {
+    Assembly32 a;
+    const auto line = [&](std::uint64_t at, const char* text) { a.lines.push_back({at, 0, std::string_view(text).ends_with(":"), text}); };
+    line(0x1000, "L1000:");
+    line(0x1000, "    push dword L1024");
+    line(0x1005, "    ret");
+    line(0x1020, "L1020:");
+    line(0x1020, "    ret");
+    line(0x1024, "L1024:");
+    line(0x1024, "    ret");
+    const Pieces32 p(a, {0x1000, 0x1020}, [](std::uint64_t, std::uint64_t) { return std::optional<cb::ByteView>(); });
+    CB_CHECK(p.code(0x1024));
+    // (a data object laid over the place is not what the push names)
+    const auto made = p.write({{0x1000, "_first"}}, {}, [](std::uint64_t) { return std::optional<std::string>(); }, [](std::uint64_t) { return std::optional<std::string>("_data+0x4"); });
+    CB_CHECK((made.source.find("push dword L1024") != std::string::npos));
+    CB_CHECK((made.source.find("L1024:") != std::string::npos));
+    CB_CHECK(!(made.source.find("_data") != std::string::npos));
 });

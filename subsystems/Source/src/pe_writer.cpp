@@ -360,7 +360,7 @@ bool Image::reads_as_code(const platforms::Decoder& decoder, Va va) const {
         if (b[0] == 0 && b.size() >= 2 && b[1] == 0) return false;
         const bool prefix = b[0] == 0x26 || b[0] == 0x2E || b[0] == 0x36 || b[0] == 0x3E || b[0] == 0x64 || b[0] == 0x65;
         const std::optional<std::uint32_t> target = xf::branch_target(*one);
-        if (target && (prefix || !in_code(*target))) return false;
+        if (target && (prefix || !in_code(*target) || in_a_word(*target))) return false;   // (EXPLORER's "%s","%s" reads as jumps, one into a class's table)
         if (n == 0 && one->mnemonic == "int3") return false;
         if (n == 0 && one->mnemonic == "ret" && one->size == 1) {   // (or the first byte of an identifier: code or padding goes on behind a function of nothing else)
             const ByteView behind = bytes(*o + 1, *o + 2);
@@ -383,8 +383,16 @@ bool Image::text_at(Va va) const {
     return n >= 4 && n < b.size() && b[n] == 0 && !std::ranges::all_of(b.first(n), stack);
 }
 
+// Whether the place lies in a word the relocation table has: a pointer of a table, or the operand of the instruction before.
+bool Image::in_a_word(Va va) const {
+    for (Va k = 0; k < 4 && k <= va; ++k)
+        if (sites_.contains(va - k)) return true;
+    return false;
+}
+
 // Every relocated place inside the instruction is its whole 4-byte displacement or immediate.
 bool Image::fits(const xf::Insn& insn) const {
+    if (in_a_word(insn.address)) return false;
     for (std::uint32_t k = 0; k < insn.size; ++k) {
         if (!sites_.contains(insn.address + k)) continue;
         const bool displacement = k == insn.disp_offset && insn.disp_size == 4;

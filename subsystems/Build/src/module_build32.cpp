@@ -80,7 +80,9 @@ bool says_less_than_the_code(std::string_view text) {
 bool thunk_helper(std::string_view name) {
     return name.find("MapLS") != std::string_view::npos || name.find("MapSL") != std::string_view::npos || name.find("_IP_EBP_") != std::string_view::npos || name.find("Thunk") != std::string_view::npos ||
            name.starts_with("FT_") || name.starts_with("MapHInst") || name.find("_alloca") != std::string_view::npos || name.find("_chkstk") != std::string_view::npos ||
-           name.find("_except_handler") != std::string_view::npos || name == "#17" || name == "#33" || name == "#34" || name == "#35" || name == "#36" || name == "#37" || name == "#45";
+           name.find("_except_handler") != std::string_view::npos || // (KERNEL32's by number: 38 AllocMappedBuffer, 39 FreeMappedBuffer, 40 OT_32ThkLSF, 42 LogApiThkLSF, 44 LogApiThkSL, 45 Common32ThkLS, 47 LogCBThkSL,
+           // 51 W32S_BackTo32 -- all given their arguments in registers or in their caller's frame)
+           name == "#38" || name == "#39" || name == "#40" || name == "#42" || name == "#44" || name == "#47" || name == "#51" || name == "#17" || name == "#33" || name == "#34" || name == "#35" || name == "#36" || name == "#37" || name == "#45";
 }
 
 // {function: the symbol its declaration in the header gives it} of the named ones, asked of the compiler: an object that points at each.
@@ -176,7 +178,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
             else if (std::ranges::any_of(uses.imports, [&](const std::string& i) { return thunk_helper(pieces->import_name(i)); })) by_code[start] = "a thunk to 16-bit code";
             else if (says_less_than_the_code(*text)) by_code[start] = "its C reads what nothing gave";
             for (const std::uint64_t a : uses.data)
-                if (!std::ranges::binary_search(starts, a)) read_only.wanted.insert(a);
+                if (!std::ranges::binary_search(starts, a) && !pieces->code(a)) read_only.wanted.insert(a);
         }
         if (const std::optional<std::string> keep_c = env_value("CB_ASM_KEEP_C")) {
             std::set<std::string> kept;
@@ -192,11 +194,35 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         std::set<std::uint64_t> helpers;
         for (const std::uint64_t start : starts) {
             const Pieces32::Uses uses = pieces->uses(start);
+            if (uses.stub) by_code.try_emplace(start, "an import's stub: one jump");   // (as C it is a call, whose own work goes over the registers the import is given)
+            if (uses.segments) by_code.try_emplace(start, "it loads a segment register");
             if (uses.stub && std::ranges::any_of(uses.imports, [&](const std::string& i) { return thunk_helper(pieces->import_name(i)); })) helpers.insert(start);
         }
         for (const std::uint64_t start : starts) {
             const Pieces32::Uses uses = pieces->uses(start);
             if (std::ranges::any_of(uses.branches, [&](std::uint64_t a) { return helpers.contains(a); })) by_code.try_emplace(start, "a thunk to 16-bit code");
+        }
+        // A library's method takes its object in ECX, and C has no word for that: `mov ecx, text / jmp [MFC30's constructor of CString]` was a call without
+        // one in FONTVIEW. The name says which it is; of an import by number, that ECX was given a value for it.
+        static const Regex method(R"(^\?.*@@[A-Z]AE)");
+        std::set<std::uint64_t> unsaid;   // (stubs of an import by number that nothing says the arguments of: their callers' C has none)
+        std::map<std::uint64_t, std::string> stubs;
+        for (const std::uint64_t start : starts)
+            if (const Pieces32::Uses uses = pieces->uses(start); uses.stub && uses.imports.size() == 1) {
+                stubs[start] = pieces->import_name(*uses.imports.begin());
+                const auto name = at.find(start);
+                const std::string* const text = name == at.end() ? nullptr : m.texts.find(name->second);
+                if ((stubs[start].empty() || stubs[start][0] == '#') && text != nullptr && text->find("(void)") != std::string::npos) unsaid.insert(start);
+            }
+        for (const std::uint64_t start : starts) {
+            const Pieces32::Uses uses = pieces->uses(start);
+            const auto is_method = [&](const std::string& name) { return method.search(name).has_value(); };
+            const bool object = std::ranges::any_of(uses.imports, [&](const std::string& i) { return is_method(pieces->import_name(i)); }) ||
+                                std::ranges::any_of(uses.branches, [&](std::uint64_t a) { const auto s = stubs.find(a); return s != stubs.end() && is_method(s->second); }) ||
+                                std::ranges::any_of(uses.given, [&](const std::string& i) { return pieces->import_name(i).empty(); }) ||
+                                std::ranges::any_of(uses.given_to, [&](std::uint64_t a) { const auto s = stubs.find(a); return s != stubs.end() && s->second.empty(); });   // (no name: a number)
+            if (object) by_code.try_emplace(start, "it calls a library's method, which takes its object in a register");
+            if (std::ranges::any_of(uses.branches, [&](std::uint64_t a) { return unsaid.contains(a); })) by_code.try_emplace(start, "it calls an import whose arguments nothing says");
         }
         // What reaches one of them with values in registers is one too: a jump into its middle (`mov cl, 2 / mov edx, 71000h / jmp` into the thunks'
         // common end), a call of one that reads registers its C says nothing set.
@@ -290,7 +316,10 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
     }
     if (const decompile::data::Data plain = decompile::data::data32(pe, file_name, at_get); plain.movable) {
         const auto constants = decompile::data::address_constants(pe, starts);
-        const auto want = [&](const decompile::data::Relocated& r) { read_only.wanted.insert(r.lost.begin(), r.lost.end()); };
+        const auto want = [&](const decompile::data::Relocated& r) {
+            for (const std::uint64_t a : r.lost)   // (instructions copied as bytes would jump beside where they mean: such a C function stays assembly)
+                if (!pieces || !pieces->code(a)) read_only.wanted.insert(a);
+        };
         want(decompile::data::relocate_header(m.preamble, plain));
         for (const std::string& n : placed) {
             if (const auto addresses = constants.find(va.at(n)); addresses != constants.end())
@@ -501,6 +530,18 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         }
         for (const std::string& line : binds) {
             if (!line.empty() && seen.insert(line).second) lines.push_back(line);
+        }
+    }
+    // (a library whose file is no .DLL is asked for by its whole name: WINSPOOL.DRV)
+    for (const formats::pe::Import& i : pe.imports()) {
+        const std::string file = text::upper(i.dll);
+        const std::size_t dot = file.rfind('.');
+        if (dot == std::string::npos || file.substr(dot) == ".DLL") continue;
+        for (std::string& line : lines) {
+            if (!line.starts_with("import ")) continue;
+            const std::string bare = " '" + file.substr(0, dot) + "'.", plain = " " + file.substr(0, dot) + ".";
+            if (const std::size_t q = line.find(bare); q != std::string::npos) line.replace(q, bare.size(), " '" + file + "'.");
+            else if (const std::size_t p = line.find(plain); p != std::string::npos) line.replace(p, plain.size(), " '" + file + "'.");
         }
     }
     const definitions::SymbolAt symbol_at = [&](const definitions::Export& e) -> std::optional<std::string> {

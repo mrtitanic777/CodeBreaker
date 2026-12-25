@@ -146,8 +146,8 @@
       "exports": [],
       "linked": true,
       "files": 125,
-      "lines": 24113,
-      "publicHeaderLines": 8296,
+      "lines": 24114,
+      "publicHeaderLines": 8297,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
     },
@@ -425,10 +425,10 @@
       "exports": [],
       "linked": true,
       "files": 17,
-      "lines": 2754,
-      "publicHeaderLines": 725,
+      "lines": 2783,
+      "publicHeaderLines": 727,
       "largestFile": "src/function_store.cpp",
-      "largestFileLines": 732
+      "largestFileLines": 747
     },
     {
       "binary": "Formats.lib",
@@ -665,7 +665,7 @@
       ],
       "linked": true,
       "files": 63,
-      "lines": 16076,
+      "lines": 16324,
       "publicHeaderLines": 2347,
       "largestFile": "src/upx.cpp",
       "largestFileLines": 904
@@ -738,11 +738,11 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 43,
-      "lines": 13428,
-      "publicHeaderLines": 2278,
+      "files": 46,
+      "lines": 13891,
+      "publicHeaderLines": 2316,
       "largestFile": "src/conventions.cpp",
-      "largestFileLines": 992
+      "largestFileLines": 994
     },
     {
       "binary": "Build.lib",
@@ -769,9 +769,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 1348,
-      "lines": 309277,
-      "publicHeaderLines": 2418,
+      "files": 1350,
+      "lines": 310299,
+      "publicHeaderLines": 2497,
       "largestFile": "src/build/x86cc/front/scan/sjis2unc.h",
       "largestFileLines": 7264
     },
@@ -844,8 +844,8 @@
       "exports": [],
       "linked": true,
       "files": 115,
-      "lines": 98850,
-      "publicHeaderLines": 3645,
+      "lines": 99097,
+      "publicHeaderLines": 3673,
       "largestFile": "src/decompile/engine/capstone_a64_tables.inc",
       "largestFileLines": 26772
     },
@@ -1043,7 +1043,7 @@
       "exports": [],
       "linked": true,
       "files": 194,
-      "lines": 30326,
+      "lines": 30370,
       "publicHeaderLines": 3322,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
@@ -1131,7 +1131,7 @@
       "exports": [],
       "linked": true,
       "files": 115,
-      "lines": 28966,
+      "lines": 29010,
       "publicHeaderLines": 1418,
       "largestFile": "src/backends/proc_l2.cpp",
       "largestFileLines": 2672
@@ -1241,10 +1241,10 @@
       "exports": [],
       "linked": true,
       "files": 50,
-      "lines": 27457,
+      "lines": 27522,
       "publicHeaderLines": 3798,
-      "largestFile": "src/backends/cpp17_tree/java.cpp",
-      "largestFileLines": 2634
+      "largestFile": "src/backends/c/passes2.cpp",
+      "largestFileLines": 2639
     },
     {
       "binary": "Language.Python.lib",
@@ -1385,8 +1385,8 @@
       "exports": [],
       "linked": true,
       "files": 274,
-      "lines": 58004,
-      "publicHeaderLines": 8116,
+      "lines": 58141,
+      "publicHeaderLines": 8136,
       "largestFile": "src/vxd/idiom.cpp",
       "largestFileLines": 1274
     },
@@ -1421,8 +1421,8 @@
       "exports": [],
       "linked": true,
       "files": 70,
-      "lines": 16374,
-      "publicHeaderLines": 2766,
+      "lines": 16397,
+      "publicHeaderLines": 2770,
       "largestFile": "src/flat_thunk.cpp",
       "largestFileLines": 1453
     },
@@ -1860,7 +1860,7 @@
   ],
   "totals": {
     "components": 53,
-    "lines": 1606533,
+    "lines": 1608856,
     "exports": 54
   }
 }

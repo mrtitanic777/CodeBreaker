@@ -137,12 +137,24 @@ Pieces32::Uses Pieces32::uses(std::uint64_t start) const {
     const auto [first, end] = lines(start);
     if (first == end) return out;
     const auto next = std::ranges::upper_bound(starts_, start);
+    bool ecx = true;   // (a method that goes on to its class's base hands over what it was given)
     for (std::size_t i = first; i < end; ++i) {
         const Assembly32::Line& line = listing_.lines[i];
         if (line.label) continue;
         const std::string_view m = mnemonic_of(line.text);
+        if (const std::size_t at = line.text.find(" ecx"); at != std::string::npos && m != "push" && m != "cmp" && m != "test" && line.text.find_first_not_of(' ', line.text.find(m) + m.size()) == at + 1) ecx = true;
+        if (ecx && (m == "call" || m == "jmp"))
+            (void)each_word(line.text, [&](std::string_view w) {
+                if (const auto a = label_address(w)) out.given_to.insert(*a);
+                if (w.starts_with("__imp_")) out.given.insert(std::string(w));
+                return std::string(w);
+            });
+        if (m == "call") ecx = false;
         const bool branch = (m == "call" || m.starts_with("j") || m.starts_with("loop")) && line.text.find('[') == std::string::npos;
         if (line.text.find("fs:") != std::string::npos && line.text.find("db ") == std::string::npos) out.frame_chain = true;
+        if (m == "lds" || m == "les" || m == "lfs" || m == "lgs" || m == "lss" || line.text.find("mov ds,") != std::string::npos ||
+            line.text.find("mov es,") != std::string::npos || line.text.find("mov ss,") != std::string::npos)
+            out.segments = true;
         (void)each_word(line.text, [&](std::string_view w) {
             if (const auto a = label_address(w); a && (*a < start || (next != starts_.end() && *a >= *next))) (branch ? out.branches : out.data).insert(*a);
             if (w.starts_with("__imp_")) out.imports.insert(std::string(w));
@@ -218,7 +230,7 @@ Pieces32::Object Pieces32::write(const std::map<std::uint64_t, std::string>& wan
                             return *symbol;
                         }
                     }
-                    if (!begins && !(branch && at_.contains(*a) && listing_.lines[at_.at(*a)].text[0] == 'L')) {
+                    if (!begins && !code(*a)) {
                         if (const auto place = data(*a)) {
                             if (branch) {   // (a jump to a text: a text itself, read as instructions)
                                 no_code = true;
@@ -309,20 +321,28 @@ Pieces32::Object Pieces32::write(const std::map<std::uint64_t, std::string>& wan
     for (const std::string& p : listing_.prelude) t += p + "\n";
     for (const std::string& e : externs)
         if (!publics.contains(e)) t += "extern " + e + "\n";
-    std::string table;
+    // (`call [slot]` reads the linker's own slot, which it calls __imp_ and the import's symbol: a slot holds a variable's address as well as a function's,
+    // MSVCRT20's _commode in CDPLAYER's start)
+    std::map<std::string, std::string, std::less<>> own;
     std::size_t n = 0;
     for (const std::string& s : slots) {
         const auto import = listing_.imports.find(s);
         if (import == listing_.imports.end()) continue;
         const std::string symbol = std::format("_codebreaker_import_{}", n++);
-        t += "extern " + symbol + "\n";
-        table += std::format("{}: dd {}\n", s, symbol);
+        own[s] = "__imp_" + symbol;
+        t += "extern " + own[s] + "\n";
         const std::string& name = import->second.second;
         out.link.push_back(name.starts_with("#") ? std::format("import '{}' '{}'.{}", symbol, import->second.first, name.substr(1))
                                                  : std::format("import '{}' '{}'.'{}'", symbol, import->second.first, name));
     }
-    t += "\nsegment _TEXT use32 class=CODE align=16\n" + code;
-    if (!table.empty()) t += "\nsegment CONST use32 class=DATA align=4\n" + table;
+    t += "\nsegment _TEXT use32 class=CODE align=16\n";
+    for (const std::string_view line : text::split(code, '\n')) {
+        t += each_word(line, [&](std::string_view w) {
+            const auto slot = own.find(w);
+            return slot == own.end() ? std::string(w) : slot->second;
+        });
+        t += '\n';
+    }
     return out;
 }
 

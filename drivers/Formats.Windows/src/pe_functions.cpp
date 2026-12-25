@@ -382,7 +382,13 @@ Carved carve_sections(std::span<const CodeSection> sections, const std::map<Va, 
         if (sec == nullptr || decoded.contains(t) || exports.contains(t) || also.contains(t) || followed.contains(t) || (entry && t == *entry)) continue;
         if (reads_as_data(decoder, sec->data, t - sec->va) || !begins_a_function(decoder, sec->data, t - sec->va)) starts.erase(t);
     }
-    for (const Va word : kept.words) starts.erase(word);   // (a table of pointers whose address the code pushes: GDI32 gives its thunks one)
+    // (a table of pointers whose address the code pushes: GDI32 gives its thunks one; nor does one begin inside such a word, where a call that a table read as
+    // instructions makes may go: EXPLORER's 421456, in a class's table)
+    const auto in_a_word = [&](Va at) {
+        const auto after = std::ranges::upper_bound(kept.words, at);
+        return after != kept.words.begin() && at - *std::prev(after) < 4;
+    };
+    std::erase_if(starts, in_a_word);
 
     // A start the sweep did not decode (it began inside another instruction): decode from it until the sweep's listing.
     // Only a start something vouches for -- an export, the entry point, a call target -- is followed; a prologue is not.
@@ -408,7 +414,7 @@ Carved carve_sections(std::span<const CodeSection> sections, const std::map<Va, 
                 if (detail) called.insert(*t);
                 // (a function only such code calls: a table before it had led the sweep astray, NAC's 7D5357A0)
                 const CodeSection* const holds = section_holding(sections, *t);
-                if (holds != nullptr && !starts.contains(*t) && !std::ranges::binary_search(kept.words, *t) && !reads_as_data(decoder_ahead, holds->data, *t - holds->va) &&
+                if (holds != nullptr && !starts.contains(*t) && !in_a_word(*t) && !reads_as_data(decoder_ahead, holds->data, *t - holds->va) &&
                     begins_a_function(decoder_ahead, holds->data, *t - holds->va)) {
                     starts.insert(*t);
                     followed.insert(*t);
