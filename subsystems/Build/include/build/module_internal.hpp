@@ -141,9 +141,13 @@ public:
         std::set<std::string> imports;            // the labels of the slots
         std::set<std::string> given;              // the slots it calls, or goes to, with a value put in ECX since the call before, or the one it was called with
         std::set<std::uint64_t> given_to;         // the functions, the same
+        std::set<std::string> pushed;             // the slots it calls with something pushed since the call before (what a register was saved with is none)
+        std::set<std::uint64_t> pushed_to;        // the functions, the same
         bool object = false;                      // it calls through a pointer with an object in ECX: a virtual method, which C calls without one
         bool frame_chain = false;                 // it uses FS: an exception frame
         bool segments = false;                    // it loads DS, ES or another segment register: memory a 32-bit pointer does not reach
+        std::map<std::uint64_t, std::uint64_t> ends;   // {a label a loop compares with: the table between the functions that ends there, whatever code is behind it}
+        std::set<std::uint64_t> past;                  // those places themselves (a label and a distance)
         bool stub = false;                        // an import's `jmp [slot]`
     };
     Uses uses(std::uint64_t start) const;
@@ -162,6 +166,7 @@ public:
 
 private:
     std::pair<std::size_t, std::size_t> lines(std::uint64_t start) const;
+    void table_ends(std::size_t first, std::size_t end, Uses& out) const;
     int section(std::uint64_t address) const;
     Assembly32 listing_;
     std::vector<std::uint64_t> starts_;

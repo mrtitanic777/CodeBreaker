@@ -281,6 +281,21 @@ CB_TEST("formats.pe_functions.an_identifier_and_a_table_the_code_pushes_are_no_f
     std::vector<pf::Va> starts;
     for (const auto& [at, function] : carve.functions()) starts.push_back(at);
     CB_CHECK(starts == (std::vector<pf::Va>{0x401000, 0x401080}));
+
+    // The case numbers of a `switch` (`mov dl, [eax + 401040h]`) are no function, and the window procedure right behind them is one (JOY.CPL)
+    std::fill(file.begin() + 0x200, file.end(), std::uint8_t{0xCC});
+    put(0x200, {0x55, 0x8B, 0xEC, 0x8A, 0x90, 0x40, 0x10, 0x40, 0, 0xC7, 0x00, 0x48, 0x10, 0x40, 0, 0x5D, 0xC3});
+    put(0x240, {0, 1, 5, 5, 4, 5, 2, 5, 0x8B, 0x44, 0x24, 0x08, 0xC2, 0x10, 0x00});
+    word(0xE0, 0x1100);   // the relocation table: the two operands
+    word(0xE4, 12);
+    word(0x300, 0x1000);
+    word(0x304, 12);
+    word(0x308, 0x3005, 2);
+    word(0x30A, 0x300B, 2);
+    starts.clear();
+    const pf::PeCarve behind = pf::PeCarve::from_image(pe::Image::parse(file));
+    for (const auto& [at, function] : behind.functions()) starts.push_back(at);
+    CB_CHECK(starts == (std::vector<pf::Va>{0x401000, 0x401048}));
 });
 
 CB_TEST("formats.pe_functions.errors", [] {

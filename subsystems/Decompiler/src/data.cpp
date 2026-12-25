@@ -427,7 +427,8 @@ Data data32(const pe::Image& image, std::string_view file_name, const FunctionAt
                 d.unresolved.push_back(
                     {std::format("{}+0x{:x}", s.name, it->first - part.va + skip),
                      std::format("points at 0x{:x}, which is neither a reconstructed function nor carried data",
-                                 target)});
+                                 target),
+                     target});
             }
         }
         d.pointers += pointers.size();
@@ -566,6 +567,19 @@ Relocated relocate_text(std::string_view text, const std::set<std::uint64_t>& ad
                         continue;
                     }
                     out.lost.push_back(*value);
+                } else if (const std::uint64_t taken = value ? static_cast<std::uint32_t>(0u - static_cast<std::uint32_t>(*value)) : 0;
+                           module_begin <= taken && taken < module_end) {
+                    // (an address taken away, as its negative: `sub eax, _iob / sar eax, 5` is `param_1 + 0x82944a10 >> 5`, MSVCRT40's number of a stream)
+                    const auto fn = addresses.contains(taken) ? name_at(function_at, taken) : std::nullopt;
+                    const auto place = fn ? std::nullopt : addresses.contains(taken) || beside(taken) ? d.place(taken) : std::nullopt;
+                    if (fn || place) {
+                        const std::string said = "(-(int4)" + (fn ? *fn : *place) + ")";
+                        out.text += said;
+                        out.words.insert_or_assign(std::string(body.substr(i, q - i)), said);
+                        i = q;
+                        continue;
+                    }
+                    if (taken >= 0x01000000) out.lost.push_back(taken);   // (of a program at 400000h: a small negative number like any other)
                 }
                 out.text.append(body.substr(i, q - i));
                 i = q;

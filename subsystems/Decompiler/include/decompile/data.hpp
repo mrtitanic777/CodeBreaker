@@ -127,6 +127,7 @@ struct Part {
 // A pointer left as a number: where it is and why.
 struct Unresolved {
     std::string where, why;
+    std::uint64_t target = 0;   // the place it points at, of a 32-bit module's
 };
 // An import a data segment names that no function does: by ordinal or by name.
 struct Import {

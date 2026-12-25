@@ -136,6 +136,7 @@ const CodeSection* section_holding(std::span<const CodeSection> sections, Va va)
 struct Kept {
     std::set<Va> addresses;
     std::vector<Va> words;   // where the relocation table's words are, sorted: no instruction begins at one, so no function does
+    std::set<Va> read;       // the tables of bytes or words beside the code that `mov dl, [eax + table]` reads: a `switch`'s case numbers
 };
 Kept addresses_kept(const pe::Image& image, std::span<const CodeSection> sections) {
     const Va base = static_cast<Va>(image.header().image_base);
@@ -166,7 +167,13 @@ Kept addresses_kept(const pe::Image& image, std::span<const CodeSection> section
     };
     const auto handler = [&](std::optional<Va> at) { return at && section_holding(sections, *at) != nullptr && byte_at(*at) == 0x8B && byte_at(*at + 1) == 0x65; };
     const auto outer = [](std::optional<Va> w) { return w && (*w == 0xFFFFFFFF || *w < 64); };
-    std::set<Va> out;
+    std::set<Va> out, read;
+    const auto reads_it = [&](Va at) {   // (`mov r8, [reg + table]`, `movzx`, `movsx`; not where the byte before is as well `mov reg, number`)
+        const std::uint8_t modrm = byte_at(at - 1);
+        if ((modrm & 0xC0) != 0x80 || (modrm & 7) == 4 || modrm >= 0xB8) return false;
+        const std::uint8_t op = byte_at(at - 2);
+        return op == 0x8A || (byte_at(at - 3) == 0x0F && (op == 0xB6 || op == 0xB7 || op == 0xBE || op == 0xBF));
+    };
     bool in_jumps = false;
     for (std::size_t i = 0; i < places.size(); ++i) {
         const Va at = places[i];
@@ -177,6 +184,10 @@ Kept addresses_kept(const pe::Image& image, std::span<const CodeSection> section
         if (in_jumps || overlaps) continue;
         const auto target = word(at);
         if (!target || section_holding(sections, *target) == nullptr) continue;
+        if (in_code && reads_it(at)) {
+            read.insert(*target);
+            continue;
+        }
         if (std::ranges::binary_search(places, *target)) continue;   // (a pointer kept there: the ones a thunk calls through)
         if (!in_code) {
             if (handler(target)) continue;
@@ -195,7 +206,8 @@ Kept addresses_kept(const pe::Image& image, std::span<const CodeSection> section
         if (frame_handler(*target)) continue;
         out.insert(*target);
     }
-    return {std::move(out), std::move(places)};
+    for (const Va table : read) out.erase(table);
+    return {std::move(out), std::move(places), std::move(read)};
 }
 
 // Whether a short text lies at `at`: three printable characters or more and a zero, or an empty one before another. `QSUVWh` and a zero is a function
@@ -352,6 +364,16 @@ Carved carve_sections(std::span<const CodeSection> sections, const std::map<Va, 
     // ... and one it keeps in some other way (`mov [window.proc], address`, a table of the data): COMCTL32 gives a sort its comparison so. The function before
     // it ended there, padding or a table or not. Its code need not lie on the sweep's own listing, which a text before it may have led astray: it is
     // followed below. (The last line but one of `ends`: after `jmp eax`, `jmp [eax+8]`, `jmp [slot]`.)
+    // (or right behind the case numbers of its last `switch`, which fill the place up to it: JOY.CPL's window procedure)
+    const auto behind_a_table = [&](const CodeSection& sec, Va k) {
+        constexpr Va kLongest = 0x200;
+        constexpr std::uint8_t kCases = 0x40;
+        const auto after = kept.read.lower_bound(k);
+        if (after == kept.read.begin() || k - *std::prev(after) > kLongest || *std::prev(after) < sec.va) return false;
+        for (Va a = *std::prev(after); a < k; ++a)
+            if (sec.data[a - sec.va] >= kCases) return false;
+        return true;
+    };
     std::set<Va> followed;
     for (Va k : kept.addresses) {
         const CodeSection* sec = section_holding(sections, k);
@@ -361,7 +383,8 @@ Carved carve_sections(std::span<const CodeSection> sections, const std::map<Va, 
         const Va before = b(4) | (b(3) << 8) | (b(2) << 16) | (static_cast<Va>(b(1)) << 24);
         const bool ends = b(1) == 0xC3 || b(1) == 0xCC || b(1) == 0x90 || b(1) == 0 || (b(5) == 0xE9 && decoded.contains(k - 5)) || (b(2) == 0xEB && decoded.contains(k - 2)) ||
                           (b(2) == 0x8B && (b(1) == 0xC0 || b(1) == 0xFF || b(1) == 0xC9)) ||
-                          (b(2) == 0xFF && (b(1) & 0xF8) == 0xE0) || (b(3) == 0xFF && (b(2) & 0xF8) == 0x60) || (b(6) == 0xFF && (b(5) == 0x25 || (b(5) & 0xF8) == 0xA0)) || section_holding(sections, before) != nullptr;
+                          (b(2) == 0xFF && (b(1) & 0xF8) == 0xE0) || (b(3) == 0xFF && (b(2) & 0xF8) == 0x60) || (b(6) == 0xFF && (b(5) == 0x25 || (b(5) & 0xF8) == 0xA0)) || section_holding(sections, before) != nullptr ||
+                          behind_a_table(*sec, k);
         if (!ends || reads_as_data(decoder, sec->data, at) || !begins_a_function(decoder, sec->data, at)) continue;
         starts.insert(k);
         followed.insert(k);

@@ -155,6 +155,55 @@ CB_TEST("build.module_asm32.instructions_an_address_is_taken_of_stay_instruction
     CB_CHECK(!(made.source.find("_data") != std::string::npos));
 });
 
+CB_TEST("build.module_asm32.what_is_pushed_for_a_call_is_told_from_a_register_saved", [] {
+    Assembly32 a;
+    a.lines.push_back({0x1000, 0, true, "L1000:"});
+    for (const char* l : {"    push esi", "    push edi", "    call dword [__imp_GetLastError]", "    push eax", "    push esi", "    call L2000", "    call L3000", "    push edi", "    call dword [__imp_wcscpy]"})
+        a.lines.push_back({0x1000, 0, false, l});
+    const auto uses = Pieces32(a, {0x1000}, [](std::uint64_t, std::uint64_t) { return std::optional<cb::ByteView>(); }).uses(0x1000);
+    CB_CHECK(uses.pushed == (std::set<std::string>{"__imp_wcscpy"}));
+    CB_CHECK(uses.pushed_to == (std::set<std::uint64_t>{0x2000}));
+});
+
+CB_TEST("build.module_asm32.an_imports_stub_is_of_its_own_import_alone", [] {
+    Assembly32 a;
+    a.lines = {{0x1000, 0, true, "L1000:"}, {0x1000, 0, false, "    jmp dword [__imp_first]"}, {0x1006, 0, true, "L1006:"}, {0x1006, 0, false, "    jmp dword [__imp_second]"}};
+    const auto uses = Pieces32(a, {0x1000}, [](std::uint64_t, std::uint64_t) { return std::optional<cb::ByteView>(); }).uses(0x1000);
+    CB_CHECK(uses.stub);
+    CB_CHECK(uses.imports == (std::set<std::string>{"__imp_first"}));
+});
+
+// The end of a table between two functions is written as the next function's place, which is somewhere else in what is built (MSJAVA's classes)
+CB_TEST("build.module_asm32.a_table_that_ends_where_code_begins_ends_there_wherever_that_code_is", [] {
+    Assembly32 a;
+    const auto line = [&](std::uint64_t at, const char* text) { a.lines.push_back({at, 0, std::string_view(text).ends_with(":"), text}); };
+    line(0x1000, "D1000:");
+    line(0x1000, "    dd 1");
+    line(0x1010, "D1010:");
+    line(0x1010, "    dd 2");
+    line(0x1020, "L1020:");
+    line(0x1020, "    ret");
+    line(0x1030, "L1030:");
+    line(0x1030, "    mov edx, D1000");
+    line(0x1035, "    cmp edx, L1020");
+    line(0x103b, "    cmp esi, L1020+4");
+    line(0x1041, "    cmp edi, L1030");
+    line(0x1047, "    ret");
+    line(0x1050, "L1050:");
+    line(0x1050, "    cmp edx, L1020");
+    line(0x1056, "    ret");
+    const Pieces32 p(a, {0x1020, 0x1030, 0x1050}, [](std::uint64_t, std::uint64_t) { return std::optional<cb::ByteView>(); });
+    const auto uses = p.uses(0x1030);
+    CB_CHECK(uses.ends == (std::map<std::uint64_t, std::uint64_t>{{0x1020, 0x1000}}));
+    CB_CHECK(uses.past == (std::set<std::uint64_t>{0x1020, 0x1024}));
+    CB_CHECK(uses.data == (std::set<std::uint64_t>{0x1000}));
+    CB_CHECK(p.uses(0x1050).ends.empty());   // (a function compared with, no table named)
+    const auto made = p.write({{0x1030, "_walk"}}, {}, [](std::uint64_t) { return std::optional<std::string>("_next"); }, [](std::uint64_t at) { return std::optional<std::string>(std::format("_data+0x{:x}", at - 0x1000)); });
+    CB_CHECK((made.source.find("cmp edx, (_data+0x0+0x20)") != std::string::npos));
+    CB_CHECK((made.source.find("cmp esi, (_data+0x0+0x20)+4") != std::string::npos));
+    CB_CHECK(!(made.source.find("_next") != std::string::npos));
+});
+
 CB_TEST("build.module_asm32.a_virtual_method_called_with_its_object_in_ecx_is_told_from_a_plain_pointer", [] {
     const auto object = [](std::vector<std::string> lines) {
         Assembly32 a;

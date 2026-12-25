@@ -76,6 +76,15 @@ bool says_less_than_the_code(std::string_view text) {
     return unset.search(text).has_value();
 }
 
+// Whether a function is given arguments it is known not to take: `push fmt / push buf / call __p__iob / add eax, 40h / push eax / call fprintf` is written as
+// `fprintf(__p__iob(buf, fmt) + 0x40)`, and the pushed ones are gone when the second call reads them (JVIEW's messages).
+bool gives_what_is_not_taken(std::string_view text) {
+    static const Regex given(R"(\b(?:__p_\w+|_errno|__doserrno|GetLastError|GetTickCount|GetVersion|GetCommandLine[AW]|GetProcessHeap|GetCurrent(?:Thread|Process)(?:Id)?|)"
+                             R"(GetDesktopWindow|GetFocus|GetActiveWindow|GetCapture|GetMessagePos|GetMessageTime|GetACP|GetOEMCP|CoUninitialize|OleUninitialize)\((?!\)|void\))|)"
+                             R"(\bv?[fs]w?printf\([^,;]*\);)");
+    return given.search(text).has_value();
+}
+
 // The imports a 32-bit module's thunks to 16-bit code use: they read their caller's own frame and registers.
 bool thunk_helper(std::string_view name) {
     return name.find("MapLS") != std::string_view::npos || name.find("MapSL") != std::string_view::npos || name.find("_IP_EBP_") != std::string_view::npos || name.find("Thunk") != std::string_view::npos ||
@@ -156,6 +165,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
     // thunks to 16-bit code are made of, one with an exception frame, one something points into the middle of; and, below, what the compiler rejects.
     std::map<std::uint64_t, std::string> by_code;
     std::set<std::uint64_t> middles;   // the places inside them the data points at
+    std::set<std::uint64_t> past;      // the ends of tables between the functions, which are places in code and yet no code is meant
     std::optional<Pieces32> pieces;
     if (s.assembly32 && !env::flag("CB_NO_ASM32") && !pe.base_relocs().empty()) {
         try {
@@ -177,8 +187,11 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
             else if (uses.stub && text->find("(void)") != std::string::npos) by_code[start] = "an import's stub, whose arguments nothing says";
             else if (std::ranges::any_of(uses.imports, [&](const std::string& i) { return thunk_helper(pieces->import_name(i)); })) by_code[start] = "a thunk to 16-bit code";
             else if (says_less_than_the_code(*text)) by_code[start] = "its C reads what nothing gave";
+            else if (gives_what_is_not_taken(*text)) by_code[start] = "it gives arguments to a function that takes none: they are the next call's";
             else if (text->find("((int4 (*)())") != std::string::npos)   // (MFC30 calls memset through a stub of no known arguments: such a call leaves them on the stack)
                 by_code[start] = "it gives arguments to a function said to take none, and nothing says who takes them off the stack";
+            if (!uses.ends.empty()) by_code.try_emplace(start, "a table it walks ends where code begins");
+            past.insert(uses.past.begin(), uses.past.end());
             for (const std::uint64_t a : uses.data)
                 if (!std::ranges::binary_search(starts, a) && !pieces->code(a)) read_only.wanted.insert(a);
         }
@@ -217,6 +230,24 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
                 const std::string* const text = name == at.end() ? nullptr : m.texts.find(name->second);
                 if ((stubs[start].empty() || stubs[start][0] == '#') && text != nullptr && text->find("(void)") != std::string::npos) unsaid.insert(start);
             }
+        // (one known by its name, whose C says no arguments either: right for GetLastError, but OLE32 pushes two for wcscpy's stub, and MFC30's for memset's)
+        std::set<std::uint64_t> untold;
+        for (const auto& [start, import] : stubs)
+            if (const auto name = at.find(start); name != at.end())
+                if (const std::string* const text = m.texts.find(name->second); text != nullptr && text->find("(void)") != std::string::npos) untold.insert(start);
+        for (const std::uint64_t start : starts) {
+            const Pieces32::Uses uses = pieces->uses(start);
+            const auto name = at.find(start);
+            const std::string* const text = name == at.end() ? nullptr : m.texts.find(name->second);
+            if (text == nullptr) continue;
+            if (std::ranges::any_of(uses.pushed_to, [&](std::uint64_t a) { return untold.contains(a); }) ||
+                std::ranges::any_of(uses.pushed, [&](const std::string& i) {
+                    const std::string import = pieces->import_name(i);
+                    const std::size_t called = import.empty() ? std::string::npos : text->find(import + "()");
+                    return called != std::string::npos && (called == 0 || (!std::isalnum(static_cast<unsigned char>((*text)[called - 1])) && (*text)[called - 1] != '_'));
+                }))
+                by_code.try_emplace(start, "it pushes arguments for an import its C gives none");
+        }
         for (const std::uint64_t start : starts) {
             const Pieces32::Uses uses = pieces->uses(start);
             const auto is_method = [&](const std::string& name) { return method.search(name).has_value(); };
@@ -338,7 +369,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         const auto constants = decompile::data::address_constants(pe, starts);
         const auto want = [&](const decompile::data::Relocated& r) {
             for (const std::uint64_t a : r.lost)   // (instructions copied as bytes would jump beside where they mean: such a C function stays assembly)
-                if (!pieces || !pieces->code(a)) read_only.wanted.insert(a);
+                if (!pieces || (!pieces->code(a) && !past.contains(a))) read_only.wanted.insert(a);
         };
         want(decompile::data::relocate_header(m.preamble, plain));
         for (const std::string& n : placed) {
@@ -347,7 +378,14 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         }
     }
     for (const auto& named : attempts) {
-        d = std::make_shared<decompile::data::Data>(decompile::data::data32(pe, file_name, at_get, named, &read_only));
+        // (what a carried table points at beside the code and nothing has -- an identifier that reads as instructions, MSSHRUI's -- is carried too)
+        for (bool more = true; more;) {
+            more = false;
+            d = std::make_shared<decompile::data::Data>(decompile::data::data32(pe, file_name, at_get, named, &read_only));
+            for (const decompile::data::Unresolved& u : d->unresolved)
+                for (const formats::pe::Section& x : pe.sections())
+                    if (x.is_code() && u.target >= image_base + x.virtual_address && u.target < image_base + x.virtual_address + x.raw_size && read_only.wanted.insert(u.target).second) more = true;
+        }
         b.data = d;
         if (!d->movable) {
             b.data_error = "the module has no relocation table, so nothing says which numbers are addresses";

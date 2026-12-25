@@ -342,6 +342,12 @@ CB_TEST("decompile.data.relocate_text_rules", [] {
     CB_CHECK_EQ(relocate_text("int x = 0x1010; { y = 0x1010; }", addresses, d, fn).text,
                 "int x = 0x1010; { y = " + place + "; }");
     CB_CHECK(relocate_text("", addresses, d, fn).text.empty());
+    // an address taken away is written as its negative (MSVCRT40's number of a stream: `stream + 0x82944a10 >> 5`)
+    d.parts = {{"_iob", 0x7d6bb5f0, 0x260, 2}};
+    const Relocated away = relocate_text("{ x = a + 0x82944a10; y = a + -0x7d6bb5f0; z = 0x82900000; }", {0x7d6bb5f0}, d, fn, 0x7d671000, 0x7d6d0000);
+    CB_CHECK_EQ(away.text, "{ x = a + (-(int4)((char *)&_iob + 0x0)); y = a + (-(int4)((char *)&_iob + 0x0)); z = 0x82900000; }");
+    CB_CHECK(away.lost.empty());
+    d.parts = {{"codebreaker_data_2", 0x1000, 0x100, 2}};
     // an address not among the function's own is not an address
     CB_CHECK_EQ(relocate_text("{ 0x1010 }", {}, d, fn).text, "{ 0x1010 }");
     // ... unless the module's bounds are given: beside one of the function's own it is (`[esi + table - 1]` with ESI from 1), else it is lost

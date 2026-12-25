@@ -294,10 +294,12 @@ void Image::decode_code() {
     }
     // The functions, and what they reach, before the places something merely points at, which may be a text or a table beside the code: read first, the
     // text before a function took its first instruction with it. Of those, a place that is only read (`mov eax, [place]`) is no code, and another is
-    // when what stands there reads as code does.
+    // when what stands there reads as code does. What an instruction or a data section points with goes before a word among others in a code section, and
+    // that before a lone one there: the operand of an instruction not read yet, which may only read the place (JOY.CPL's table of a switch, taken for
+    // code, had the first bytes of the window procedure behind it).
     std::set<Va> asked;
     const auto pointed_at = [&] {
-        std::set<Va> more;
+        std::array<std::set<Va>, 3> more;
         for (const auto& [at, value] : sites_) {
             if (!in_code(value) || insns_.contains(value) || covered_.contains(value) || asked.contains(value)) continue;
             const auto holder = covered_.find(at);
@@ -305,10 +307,17 @@ void Image::decode_code() {
                 const xf::Insn& insn = insns_.at(holder->second);
                 if (at == insn.address + insn.disp_offset && insn.disp_size == 4) continue;
             }
-            asked.insert(value);
-            if (!text_at(value) && reads_as_code(decoder, value)) more.insert(value);
+            more[holder != covered_.end() || !in_code(at) ? 0 : sites_.contains(at - 4) || sites_.contains(at + 4) ? 1 : 2].insert(value);
         }
-        return std::vector<Va>(more.begin(), more.end());
+        for (const std::set<Va>& places : more) {
+            std::vector<Va> out;
+            for (const Va value : places) {
+                asked.insert(value);
+                if (!text_at(value) && reads_as_code(decoder, value)) out.push_back(value);
+            }
+            if (!out.empty()) return out;
+        }
+        return std::vector<Va>();
     };
     for (;;) {
         if (work.empty()) work = pointed_at();

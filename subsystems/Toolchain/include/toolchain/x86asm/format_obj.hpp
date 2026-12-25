@@ -56,6 +56,7 @@ struct ObjRecord {
     int used = 0;                               // current data size
     int committed = 0;                          // data size at the last boundary
     int x_size = 0;                             // 16 or 32 once a size-dependent field has been written (obj_x)
+    int sized = 0;        // where the last field of that size ends: a record its data moves to has the size too
     unsigned type = 0;                          // the record type
     std::unique_ptr<ObjRecord> child;           // the record written right after this one (its FIXUPP)
     std::unique_ptr<ObjRecord>* up = nullptr;   // the master slot this record is kept in, if it is saved when continued
