@@ -281,7 +281,7 @@ void register_native_commands(CommandTable& table, std::shared_ptr<base::Corpus>
     table.set(app::versions_command::command(app::versions_command::Environment{config, corpus}));
 
     // reach ...: how far CodeBreaker gets with every program of the corpora
-    table.set(app::reach_command::command(app::reach_command::Environment{config, corpus}));
+    lazy_command(table, "reach", [&config, corpus] { return app::reach_command::command(app::reach_command::Environment{config, corpus}); });
 
     // vxd, ne-asm, driver-source, dos-source, dos-build, driver-judge: the source lanes' commands (engine::source_commands::Production
     // finds its tools when a command runs)
@@ -292,9 +292,9 @@ void register_native_commands(CommandTable& table, std::shared_ptr<base::Corpus>
     table.set("dos-source", [production](std::span<const std::string> args) -> int { return production->dos_source()(args); });
     // x86asm, CodeBreaker's own assembler, as nasm.exe was (NASM 3.02 with the MASM mode): `codebreaker nasm -f bin x.asm`
     table.set("nasm", [](std::span<const std::string> args) -> int { return build::x86asm::run_nasm_command(args); });
-    table.set(production->dos_build());
-    table.set(production->boot_floppy());
-    table.set(production->driver_judge());
+    lazy_command(table, "dos-build", [production] { return production->dos_build(); });
+    lazy_command(table, "boot-floppy", [production] { return production->boot_floppy(); });
+    lazy_command(table, "driver-judge", [production] { return production->driver_judge(); });
 
     // exact <PROJECT> <stage> ...: the exact-match stages (toolchains, library, carve, names, ledger, draft, ...)
     table.set("exact", exact::command::runner(exact::command::Environment{config, invert::draft_model::inverse_model_named}));
@@ -313,13 +313,13 @@ void register_native_commands(CommandTable& table, std::shared_ptr<base::Corpus>
         table.set(std::move(c));
 
     // crypto <tool> ...: the Xbox 360 crypto and flash tools (keys from the xbox360_* settings)
-    {
+    lazy_command(table, "crypto", [&config] {
         formats::xbox::crypto::Environment crypto_env;
         if (const auto keys = config.path("xbox360_keys")) crypto_env.keys = formats::xbox::crypto::keystore::KeyStore(*keys);
         if (const auto bin = config.path("xbox360_crypto_bin")) crypto_env.bin_dir = *bin;
         if (const auto sdk = config.path("xbox360_sdk")) crypto_env.sdk_bin_dir = *sdk / "bin" / "win32";
-        table.set(formats::xbox::crypto::command(crypto_env));
-    }
+        return formats::xbox::crypto::command(crypto_env);
+    });
     // xbox-disc, xex-basic, xenon-config, switch-tables, corpus-executables (were the codebreaker_native extension's)
     table.set(formats::xbox::disc_command::command());
     table.set(formats::xbox::nand360::command());   // x360-nand: our own NAND tool (docs/xbox360/formats.md)
@@ -391,7 +391,12 @@ void register_native_commands(CommandTable& table, std::shared_ptr<base::Corpus>
     table.set(build::period16::command(build::period16::Environment{config, corpus}));
 
     // names, knowledge, coverage, progress, facts, origin, driver-services: over the state folder (state_commands.hpp)
-    for (cli::Command& c : state_commands(config, corpus)) table.set(std::move(c));
+    for (const char* name : {"names", "knowledge", "coverage", "progress", "facts", "origin", "driver-services"})
+        lazy_command(table, name, [name, corpus, &config] {
+            for (cli::Command& c : state_commands(config, corpus))
+                if (c.name == name) return std::move(c);
+            throw UsageError(std::string("no command ") + name);
+        });
     table.set(translate::judge_c_java::command(translate::judge_c_java::Environment{config}));
     table.set(translate::judge_cs_cpp::command(translate::judge_cs_cpp::Environment{config}));
     table.set(translate::judge_py_cpp::command(translate::judge_py_cpp::Environment{config}));

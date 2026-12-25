@@ -97,7 +97,7 @@ Outcome run(Base& base, std::span<const std::string> args_in) {
             args.push_back(a);
         }
     }
-    if (load) base.load_authored();
+    if (load || base.kinds(std::nullopt).empty()) base.load_authored();   // (a base nothing was read into yet would show nothing)
 
     Outcome out;
     auto say = [&](const std::string& line) { out.text += line + "\n"; };
@@ -151,7 +151,7 @@ cli::Command command(const Environment& environment) {
         cli::Positional{"platform", "a platform (or a lane's name for it): its kinds", false},
         cli::Positional{"kind", "a kind: its keys (the first 200)", false},
         cli::Positional{"key", "a key: its value, source, origin", false},
-        cli::Option{"--load", "", "load every authored file first", cli::Arg::Flag},
+        cli::Option{"--load", "", "load every authored file first (a base that holds nothing loads them by itself)", cli::Arg::Flag},
     };
     c.handler = [environment](const cli::Args& a) {
         std::vector<std::string> words;

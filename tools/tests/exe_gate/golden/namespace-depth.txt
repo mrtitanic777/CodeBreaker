@@ -1,9 +1,13 @@
 exit: 0
 --- stdout
 /                                        Directory
+  Caches                                 Directory
   Drivers                                Directory
+  Knowledge                              Directory
+  Machines                               Directory
   Modules                                Directory
   ObjectTypes                            Directory
+  Programs                               Directory
   Subsystems                             Directory
   Volumes                                Directory
 --- files

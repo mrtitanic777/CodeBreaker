@@ -76,6 +76,21 @@ struct Detected {
 // Every tool of the catalog that is on this computer (built-in tools are not looked for).
 std::vector<Detected> scan(const std::vector<Tool>& catalog);
 
+// The same, a tool at a time: asked for one, it looks for that one and those its rules look inside (under_tool), and remembers. Asking for a
+// tool no rule of which runs the Visual Studio Installer's finder does not run it. One thread at a time.
+class Finder {
+public:
+    explicit Finder(std::vector<Tool> catalog) : catalog_(std::move(catalog)) {}
+    const std::vector<Tool>& catalog() const { return catalog_; }
+    const std::optional<Detected>& find(const std::string& id);
+    // The value found for a setting: of the tools that fill it, in the catalog's order, the first that is here.
+    std::optional<std::string> value_of(std::string_view setting);
+
+private:
+    std::vector<Tool> catalog_;
+    std::map<std::string, std::optional<Detected>> known_;
+};
+
 // The tools attached to this person's computer: {id: Attached}.
 struct Attached {
     std::string value;   // the setting's value

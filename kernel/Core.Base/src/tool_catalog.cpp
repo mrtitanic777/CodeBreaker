@@ -250,11 +250,21 @@ Check check(const Tool& tool, const stdfs::path& home) {
     return c;
 }
 
-std::vector<Detected> scan(const std::vector<Tool>& catalog) {
-    std::vector<Detected> out;
-    std::map<std::string, stdfs::path> found;   // the homes found so far (under_tool looks inside them)
-    for (const Tool& t : catalog) {
-        if (t.built_in || t.find.empty()) continue;
+const std::optional<Detected>& Finder::find(const std::string& id) {
+    if (const auto had = known_.find(id); had != known_.end()) return had->second;
+    std::optional<Detected>& answer = known_[id];
+    std::map<std::string, stdfs::path> found;   // the homes of the tools this one's rules look inside (those the catalog lists before it)
+    for (const Tool& t : catalog_) {
+        if (t.id != id) continue;
+        if (t.built_in || t.find.empty()) break;
+        for (const Rule& r : t.find) {
+            if (r.kind != "under_tool") continue;
+            for (const Tool& outer : catalog_) {
+                if (&outer == &t) break;
+                if (outer.id != r.what) continue;
+                if (const auto& in = find(outer.id)) found[outer.id] = in->home;
+            }
+        }
         std::optional<Detected> best;
         std::vector<stdfs::path> seen;
         for (const Rule& r : t.find) {
@@ -270,10 +280,25 @@ std::vector<Detected> scan(const std::vector<Tool>& catalog) {
             }
             if (best && t.pick != "newest") break;
         }
-        if (!best) continue;
-        found[t.id] = best->home;
-        out.push_back(std::move(*best));
+        answer = std::move(best);
+        break;
     }
+    return answer;
+}
+
+std::optional<std::string> Finder::value_of(std::string_view setting) {
+    if (setting.empty()) return std::nullopt;
+    for (const Tool& t : catalog_)
+        if (t.setting == setting)
+            if (const auto& d = find(t.id)) return d->value;
+    return std::nullopt;
+}
+
+std::vector<Detected> scan(const std::vector<Tool>& catalog) {
+    Finder finder(catalog);
+    std::vector<Detected> out;
+    for (const Tool& t : catalog)
+        if (const auto& d = finder.find(t.id)) out.push_back(*d);
     return out;
 }
 

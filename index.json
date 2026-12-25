@@ -176,8 +176,8 @@
       "exports": [],
       "linked": true,
       "files": 133,
-      "lines": 24596,
-      "publicHeaderLines": 8359,
+      "lines": 24597,
+      "publicHeaderLines": 8360,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
     },
@@ -606,8 +606,8 @@
       "exports": [],
       "linked": true,
       "files": 48,
-      "lines": 6295,
-      "publicHeaderLines": 1344,
+      "lines": 6399,
+      "publicHeaderLines": 1359,
       "largestFile": "tests/cache_test.cpp",
       "largestFileLines": 669
     },
@@ -759,7 +759,7 @@
       "exports": [],
       "linked": true,
       "files": 24,
-      "lines": 4577,
+      "lines": 4587,
       "publicHeaderLines": 967,
       "largestFile": "src/store.cpp",
       "largestFileLines": 629
@@ -2236,7 +2236,7 @@
       "exports": [],
       "linked": true,
       "files": 210,
-      "lines": 46018,
+      "lines": 46029,
       "publicHeaderLines": 5481,
       "largestFile": "src/app/Windows/window_render_win.cpp",
       "largestFileLines": 2501
@@ -2342,7 +2342,7 @@
   ],
   "totals": {
     "components": 63,
-    "lines": 1615372,
+    "lines": 1615498,
     "exports": 106
   }
 }
