@@ -1455,22 +1455,31 @@ BuiltPowerPc FunctionBuilder::build_msvc(const MsvcBuild& tools, std::string_vie
         if (stems.contains(n)) objects.push_back(stems.at(n) + ".obj");
     if (!extern_names.empty()) objects.push_back("externs.obj");
     write_source(outdir / "m.rsp", text::join(objects, "\n") + "\n");
-    remove_quietly(outdir / "m.dll");
-    remove_quietly(outdir / "m.map");
     std::vector<std::string> link_args = {"/nologo", "/DLL", "/NOENTRY", "/NODEFAULTLIB", "/FIXED", "/OPT:NOREF", "/OPT:NOICF", "/FORCE",
                                           "/IGNORE:4006,4088", "/MAP:m.map", std::format("/BASE:0x{:X}", base), "/OUT:m.dll", "@m.rsp"};
     link_args.insert(link_args.begin() + 5, tools.link_flags.begin(), tools.link_flags.end());
     if (!tools.lib.empty()) link_args.push_back(fs::to_text(tools.lib));
-    const process::ProcessResult r = run_tool(tools.link, link_args, outdir, {}, kLinkTimeout);
+    // The map is what says where each function is, and the linker writes it last. One that stopped before that (the Xbox 360's did, beside another
+    // CodeBreaker linking the same program: an image, and a map of no bytes) is run again; the second time its answer stands.
+    std::error_code ec;
+    const auto linked = [&] {
+        return stdfs::is_regular_file(outdir / "m.dll", ec) && stdfs::is_regular_file(outdir / "m.map", ec) && stdfs::file_size(outdir / "m.map", ec) > 0;
+    };
+    process::ProcessResult r;
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        remove_quietly(outdir / "m.dll");
+        remove_quietly(outdir / "m.map");
+        r = run_tool(tools.link, link_args, outdir, {}, kLinkTimeout);
+        if (r.timed_out || linked()) break;
+    }
     std::vector<std::string> live;
     for (const std::string& n : order)
         if (!dropped.contains(n)) live.push_back(n);
     BuiltPowerPc built;
     built.dropped = std::move(dropped);
-    std::error_code ec;
-    if (r.timed_out || !stdfs::is_regular_file(outdir / "m.dll", ec)) {
+    if (r.timed_out || !linked()) {
         std::string why = r.timed_out ? "the linker ran past its time limit and was stopped" : tail_of(text::trim(log_of(r)), kMaxLinkLogTail);
-        if (why.empty()) why = "the linker produced nothing";
+        if (why.empty()) why = std::format("the linker stopped before it was done (exit {})", r.exit_code);
         for (const std::string& n : live) built.dropped.insert_or_assign(n, "link: " + why);
         return built;
     }

@@ -856,6 +856,31 @@ CB_TEST("build.functions.build_powerpc_compiles_links_at_a_base_and_reads_the_ma
     CB_CHECK(failed.dropped.at("alpha").starts_with("link: "));
 });
 
+// A linker that stops once its image is written and its map is not (the Xbox 360's, when two programs link at once) is run again; one that always
+// does is a failed link, not a build that lacks every function.
+CB_TEST("build.functions.a_link_that_left_no_map_is_done_again", [] {
+    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files or Windows programs");
+    Kit k;
+    const stdfs::path dir = k.work("out"), linker = k.dir.path() / "halflink.cmd";
+    fs::write_text(linker, "@echo off\r\necho link>>tries.txt\r\necho dll>m.dll\r\ntype nul>m.map\r\n"
+                           "if not exist first.txt (\r\necho x>first.txt\r\nexit /b 5\r\n)\r\nif exist never.txt exit /b 5\r\n"
+                           "echo  0001:00000000       alpha                      82010000 f   f0000.obj>m.map\r\n");
+    FunctionBuilder builder({});
+    Texts texts = {{"alpha", fn("alpha")}};
+    const PowerPcTools tools{k.cc, linker, "C:/xdk/lib/xboxkrnl.lib"};
+    const auto build = [&] { return builder.build_powerpc(tools, "ppc header", texts, std::vector<std::string>{"alpha"}, {}, dir, 0x82000000, 1); };
+    const BuiltPowerPc b = build();
+    CB_CHECK(b.dll.has_value());
+    CB_CHECK(b.dropped.empty());
+    CB_CHECK_EQ(b.where.at("alpha"), 0x82010000u);
+    CB_CHECK_EQ(k.lines_of(dir / "tries.txt"), 2);
+    fs::write_text(dir / "never.txt", "");
+    const BuiltPowerPc failed = build();
+    CB_CHECK(!failed.dll.has_value());
+    CB_CHECK_EQ(failed.dropped.at("alpha"), "link: the linker stopped before it was done (exit 5)");
+    CB_CHECK_EQ(k.lines_of(dir / "tries.txt"), 4);
+});
+
 // x64: Visual C++'s x64 options (an undeclared call refused), the linker told the machine, no library and no externs, and the map's
 // 16-digit addresses read.
 CB_TEST("build.functions.build_x64_compiles_links_at_a_base_and_reads_16_digit_addresses", [] {
