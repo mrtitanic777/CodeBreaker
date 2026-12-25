@@ -166,8 +166,15 @@ void write_file_atomic(const stdfs::path& p, ByteView data) {
     tmp += ".tmp-" + unique_suffix();
     try {
         write_all(tmp, data);
-        if (!MoveFileExW(native(tmp).c_str(), native(p).c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-            throw_io(p, GetLastError(), "cannot replace");
+        // A virus scanner or the search index opens a file just written, for a moment, and it cannot be replaced meanwhile: tried again for
+        // about a second. (a folder or a read-only file in the way stays in the way)
+        for (DWORD wait = 1; !MoveFileExW(native(tmp).c_str(), native(p).c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH); wait *= 2) {
+            const DWORD error = GetLastError();
+            const DWORD there = GetFileAttributesW(native(p).c_str());
+            const bool stays = there != INVALID_FILE_ATTRIBUTES && (there & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_READONLY)) != 0;
+            if ((error != ERROR_ACCESS_DENIED && error != ERROR_SHARING_VIOLATION) || stays || wait > 512) throw_io(p, error, "cannot replace");
+            Sleep(wait);
+        }
     } catch (...) {
         DeleteFileW(native(tmp).c_str());   // best effort: the temp file must not stay behind
         throw;

@@ -179,7 +179,7 @@
       "exports": [],
       "linked": true,
       "files": 133,
-      "lines": 24598,
+      "lines": 24628,
       "publicHeaderLines": 8361,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
@@ -2327,12 +2327,12 @@
       "usedBy": [],
       "exports": [],
       "files": 4,
-      "lines": 105,
+      "lines": 110,
       "publicHeaderLines": 4,
       "largestFile": "tests/JudgeTest.cpp",
-      "largestFileLines": 76,
+      "largestFileLines": 81,
       "longestFunction": "main",
-      "longestFunctionLines": 25
+      "longestFunctionLines": 30
     },
     {
       "binary": "Worker.exe",
@@ -2393,7 +2393,7 @@
   ],
   "totals": {
     "components": 64,
-    "lines": 1616914,
+    "lines": 1616949,
     "exports": 111
   }
 }
