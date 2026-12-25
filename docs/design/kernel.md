@@ -25,7 +25,7 @@ separate program that decides what counts as proven.
 
 | Part | State |
 |---|---|
-| Exports by manager (`Ob`, `Io`, `Ke`, `Dc`, `Cc`, `Cm`, `Bd`), checked by RuleCheck | done |
+| Exports by manager (`Ob`, `Io`, `Ke`, `Dc`, `Cc`, `Cm`, `Bd`, `Em`), checked by RuleCheck | done |
 | The decompiler in Core.dll (`Dc`) | done; its text is `decompiler.exe`'s, byte for byte, on the modules measured below |
 | CodeBreaker's commands using `Dc` | done for up to 64 functions of an x86 program at a time; a larger module, another processor, or a second try at an oversized function still starts `decompiler.exe` |
 | Judge.exe | done: it judges in its own process, and the store takes a match from no other; on `lz32.dll` every verdict, reason and source is as before |
@@ -34,6 +34,7 @@ separate program that decides what counts as proven.
 | `Worker.exe`: a worker process with its own copy of the kernel, for a module's functions | done |
 | The cache (`Cc`), names and types (`Cm`), and the C compilers, linker and assembler (`Bd`) in Core.dll | done |
 | Windows XP | the 32-bit Core.dll passes its own tests on XP (5.1.2600, a virtual machine, December 24, 2026), crashes caught there too; the programs around it have not been run there |
+| The engine that runs code (`Em`) in Core.dll | done; the SDK's `cb_cpu` calls use it. The machines built on it (consoles, DOS, 16-bit Windows, the judge's) stay in the programs that use them |
 | The other managers below | not yet: their code is still in the linked components |
 
 ## What goes where
@@ -56,7 +57,7 @@ Every export of Core.dll starts with its manager's two letters, so one search fi
 | `Cc` | cache | results and what each was made from, so only what changed is redone | yes | 200–299 |
 | `Cm` | knowledge | names, types and signatures, as the registry holds settings | yes | 300–399 |
 | `Bd` | build | compilers, linker, assembler | yes | 400–499 |
-| `Em` | emulator | running code, for the kernel's own use | | 500–599 |
+| `Em` | emulator | machines: one processor, its memory, and running its code | yes | 500–599 |
 | `Fm` | formats | what the drivers share | | 600–699 |
 | `Mm` | memory | the engines' allocator and limits | | 700–799 |
 | `Vf` | verify | asking the judge; never the verdict itself | | 800–899 |
@@ -162,6 +163,20 @@ The assembler (`kernel/Core.Assembler`) works in memory: `BdAssembleSource` gets
 | 47 links | 1.9 s | 0.47 s |
 
 (December 24, 2026, on a computer busy with other work. The old code held a lock, so it always ran one at a time.)
+
+## How the emulator works in the kernel
+
+`EmOpenMachine` makes `\Machines\<name>`: one processor from its description, with memory of its own. The caller writes code and data, sets
+registers and the program counter, and `EmRunMachine` runs to a stop address; calling a function is writing its arguments and a return
+address and stopping there. The engine is the one the programs have always used (`pcode_emulator.hh`), already in Core.dll with the decompiler.
+
+- **Only the engine.** A Game Boy or a PlayStation answers nearly every memory access itself. Across a DLL's edge each of those would be a call,
+  so the machines stay linked into the programs that use them, and Core.dll does not carry code that only some files need.
+- **Each machine has its own lock.** Two machines never wait for each other. A routine the machine calls (trace, memory) may call it back.
+- **A crash ends one machine.** It gives `CB_STATUS_UNHANDLED_EXCEPTION` from then on; the kernel and the other machines go on.
+
+Measured on 2026-12-24 with `cb_sdk_bench`, on a computer busy with other work: 40,001 Z80 instructions took 6.5 ms through the kernel and
+7.0 ms with the engine called directly (no real difference); opening and closing a Z80 took 2.2 ms against 1.6 ms.
 
 ## How the commands reach it
 

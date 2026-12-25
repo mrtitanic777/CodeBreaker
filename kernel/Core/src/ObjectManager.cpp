@@ -15,13 +15,13 @@ namespace Core {
 namespace {
 
 // The directories every namespace starts with.
-constexpr const char* StandardDirectories[] = {"\\Caches", "\\Drivers", "\\Knowledge", "\\Modules", "\\ObjectTypes", "\\Programs", "\\Subsystems",
-                                               "\\Volumes"};
+constexpr const char* StandardDirectories[] = {"\\Caches", "\\Drivers", "\\Knowledge", "\\Machines", "\\Modules", "\\ObjectTypes",
+                                               "\\Programs", "\\Subsystems", "\\Volumes"};
 
 // The types Core owns (CbObjectTypes.h), registered at start.
 constexpr const char* CoreTypes[] = {CB_OBJECT_TYPE_DIRECTORY, CB_OBJECT_TYPE_OBJECT_TYPE, CB_OBJECT_TYPE_DRIVER,
                                      CB_OBJECT_TYPE_SUBSYSTEM, CB_OBJECT_TYPE_MODULE, CB_OBJECT_TYPE_VOLUME, CB_OBJECT_TYPE_PROGRAM,
-                                     CB_OBJECT_TYPE_CACHE, CB_OBJECT_TYPE_KNOWLEDGE};
+                                     CB_OBJECT_TYPE_CACHE, CB_OBJECT_TYPE_KNOWLEDGE, CB_OBJECT_TYPE_MACHINE};
 
 constexpr const char* CoreBinary = "Core.dll";
 

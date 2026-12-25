@@ -8,11 +8,12 @@
     "Cc",
     "Cm",
     "Dc",
+    "Em",
     "Io",
     "Ke",
     "Ob"
   ],
-  "description": "The kernel: the object manager, handles with reference counts, the namespace (\\Caches, \\Drivers, \\Knowledge, \\Modules, \\ObjectTypes, \\Subsystems, \\Volumes), and the driver model that opens files as modules (programs) and volumes (containers of files), the decompiler, which keeps opened programs ready, the cache of results, the knowledge base, and the build tools.",
+  "description": "The kernel: the object manager, handles with reference counts, the namespace (\\Caches, \\Drivers, \\Knowledge, \\Machines, \\Modules, \\ObjectTypes, \\Subsystems, \\Volumes), and the driver model that opens files as modules (programs) and volumes (containers of files), the decompiler, which keeps opened programs ready, the cache of results, the knowledge base, the build tools, and the machines that run a processor's code.",
   "dependencies": [
     "Platform.dll",
     "Core.Assembler.lib",
@@ -298,6 +299,50 @@
     {
       "name": "BdAssembleSource",
       "ordinal": 403
+    },
+    {
+      "name": "EmOpenMachine",
+      "ordinal": 500
+    },
+    {
+      "name": "EmQueryMachine",
+      "ordinal": 501
+    },
+    {
+      "name": "EmEnumerateRegisters",
+      "ordinal": 502
+    },
+    {
+      "name": "EmReadRegister",
+      "ordinal": 503
+    },
+    {
+      "name": "EmWriteRegister",
+      "ordinal": 504
+    },
+    {
+      "name": "EmSetProgramCounter",
+      "ordinal": 505
+    },
+    {
+      "name": "EmReadMemory",
+      "ordinal": 506
+    },
+    {
+      "name": "EmWriteMemory",
+      "ordinal": 507
+    },
+    {
+      "name": "EmRunMachine",
+      "ordinal": 508
+    },
+    {
+      "name": "EmSetTraceRoutine",
+      "ordinal": 509
+    },
+    {
+      "name": "EmSetMemoryRoutines",
+      "ordinal": 510
     }
   ]
 }

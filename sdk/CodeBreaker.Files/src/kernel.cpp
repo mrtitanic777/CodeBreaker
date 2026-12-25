@@ -62,6 +62,17 @@ Kernel::Kernel(const std::filesystem::path& folder) : platform_(component(folder
     CB_REQUEST(Io, QueryVolume);
     CB_REQUEST(Io, EnumerateEntries);
     CB_REQUEST(Io, ReadEntry);
+    CB_REQUEST(Em, OpenMachine);
+    CB_REQUEST(Em, QueryMachine);
+    CB_REQUEST(Em, EnumerateRegisters);
+    CB_REQUEST(Em, ReadRegister);
+    CB_REQUEST(Em, WriteRegister);
+    CB_REQUEST(Em, SetProgramCounter);
+    CB_REQUEST(Em, ReadMemory);
+    CB_REQUEST(Em, WriteMemory);
+    CB_REQUEST(Em, RunMachine);
+    CB_REQUEST(Em, SetTraceRoutine);
+    CB_REQUEST(Em, SetMemoryRoutines);
 #undef CB_REQUEST
     if (CB_FAILED(Initialize())) throw IoError("Core", 0, "the kernel did not start");
     std::vector<std::filesystem::path> found;

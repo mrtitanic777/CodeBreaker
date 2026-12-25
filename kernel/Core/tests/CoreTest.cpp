@@ -41,19 +41,19 @@ void TestStartAndVersion() {
 void TestStandardNamespace() {
     CbHandle root = CB_INVALID_HANDLE;
     EXPECT(ObOpenObject("\\", &root) == CB_STATUS_SUCCESS);
-    const char* expected[] = {"Caches", "Drivers", "Knowledge", "Modules", "ObjectTypes", "Programs", "Subsystems", "Volumes"};
+    const char* expected[] = {"Caches", "Drivers", "Knowledge", "Machines", "Modules", "ObjectTypes", "Programs", "Subsystems", "Volumes"};
     char name[64];
     size_t required = 0;
     for (uint32_t i = 0; i < 8; ++i) {
         EXPECT(ObEnumerateDirectory(root, i, name, sizeof name, &required) == CB_STATUS_SUCCESS);
         EXPECT(std::strcmp(name, expected[i]) == 0 && required == std::strlen(expected[i]) + 1);
     }
-    EXPECT(ObEnumerateDirectory(root, 8, name, sizeof name, &required) == CB_STATUS_NO_MORE_ENTRIES);
+    EXPECT(ObEnumerateDirectory(root, 9, name, sizeof name, &required) == CB_STATUS_NO_MORE_ENTRIES);
     EXPECT(ObEnumerateDirectory(root, 0, name, 3, &required) == CB_STATUS_BUFFER_TOO_SMALL && required == 7);
     CbObjectInfo info = Info();
     EXPECT(ObQueryObject(root, &info) == CB_STATUS_SUCCESS);
     EXPECT(std::strcmp(info.name, "\\") == 0 && std::strcmp(info.typeName, CB_OBJECT_TYPE_DIRECTORY) == 0);
-    EXPECT(info.childCount == 8 && info.handleCount == 1 && info.creationTime != 0);
+    EXPECT(info.childCount == 9 && info.handleCount == 1 && info.creationTime != 0);
     EXPECT(Exists("\\ObjectTypes\\Directory") && Exists("\\ObjectTypes\\Module") && Exists("\\ObjectTypes\\Volume"));
     EXPECT(ObQueryObjectByPath("\\ObjectTypes\\Driver", &info) == CB_STATUS_SUCCESS);
     EXPECT(std::strcmp(info.typeName, CB_OBJECT_TYPE_OBJECT_TYPE) == 0);
@@ -135,6 +135,7 @@ int RunDecompilerTests();  // DecompilerTest.cpp
 int RunCacheTests();       // CacheTest.cpp
 int RunKnowledgeTests();   // KnowledgeTest.cpp
 int RunBuildTests();       // BuildTest.cpp
+int RunEmulatorTests();    // EmulatorTest.cpp
 
 int main() {
     TestStartAndVersion();
@@ -147,6 +148,7 @@ int main() {
     failures += RunCacheTests();
     failures += RunKnowledgeTests();
     failures += RunBuildTests();
+    failures += RunEmulatorTests();
     if (failures != 0) {
         std::fprintf(stderr, "%d checks failed\n", failures);
         return 1;

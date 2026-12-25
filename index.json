@@ -157,9 +157,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 132,
-      "lines": 24522,
-      "publicHeaderLines": 8357,
+      "files": 133,
+      "lines": 24561,
+      "publicHeaderLines": 8358,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
     },
@@ -168,7 +168,7 @@
       "folder": "kernel/Core",
       "layer": "core",
       "kind": "dll",
-      "description": "The kernel: the object manager, handles with reference counts, the namespace (\\Caches, \\Drivers, \\Knowledge, \\Modules, \\ObjectTypes, \\Subsystems, \\Volumes), and the driver model that opens files as modules (programs) and volumes (containers of files), the decompiler, which keeps opened programs ready, the cache of results, the knowledge base, and the build tools.",
+      "description": "The kernel: the object manager, handles with reference counts, the namespace (\\Caches, \\Drivers, \\Knowledge, \\Machines, \\Modules, \\ObjectTypes, \\Subsystems, \\Volumes), and the driver model that opens files as modules (programs) and volumes (containers of files), the decompiler, which keeps opened programs ready, the cache of results, the knowledge base, the build tools, and the machines that run a processor's code.",
       "dependencies": [
         "Platform.dll",
         "Core.Assembler.lib",
@@ -468,11 +468,55 @@
         {
           "name": "BdAssembleSource",
           "ordinal": 403
+        },
+        {
+          "name": "EmOpenMachine",
+          "ordinal": 500
+        },
+        {
+          "name": "EmQueryMachine",
+          "ordinal": 501
+        },
+        {
+          "name": "EmEnumerateRegisters",
+          "ordinal": 502
+        },
+        {
+          "name": "EmReadRegister",
+          "ordinal": 503
+        },
+        {
+          "name": "EmWriteRegister",
+          "ordinal": 504
+        },
+        {
+          "name": "EmSetProgramCounter",
+          "ordinal": 505
+        },
+        {
+          "name": "EmReadMemory",
+          "ordinal": 506
+        },
+        {
+          "name": "EmWriteMemory",
+          "ordinal": 507
+        },
+        {
+          "name": "EmRunMachine",
+          "ordinal": 508
+        },
+        {
+          "name": "EmSetTraceRoutine",
+          "ordinal": 509
+        },
+        {
+          "name": "EmSetMemoryRoutines",
+          "ordinal": 510
         }
       ],
-      "files": 45,
-      "lines": 4746,
-      "publicHeaderLines": 745,
+      "files": 49,
+      "lines": 5365,
+      "publicHeaderLines": 838,
       "largestFile": "tests/DriverTest.cpp",
       "largestFileLines": 356,
       "longestFunction": "TestOpenImage",
@@ -2014,8 +2058,8 @@
         }
       ],
       "files": 5,
-      "lines": 266,
-      "publicHeaderLines": 34,
+      "lines": 267,
+      "publicHeaderLines": 35,
       "largestFile": "tests/SdkTest.cpp",
       "largestFileLines": 95,
       "longestFunction": "CbSdk_LoadDrivers",
@@ -2040,8 +2084,8 @@
       "exports": [],
       "linked": true,
       "files": 6,
-      "lines": 766,
-      "publicHeaderLines": 141,
+      "lines": 789,
+      "publicHeaderLines": 153,
       "largestFile": "tests/files_test.cpp",
       "largestFileLines": 234
     },
@@ -2071,7 +2115,7 @@
       "exports": [],
       "linked": true,
       "files": 29,
-      "lines": 5848,
+      "lines": 5878,
       "publicHeaderLines": 2300,
       "largestFile": "include/cb/cb.hpp",
       "largestFileLines": 574
@@ -2143,7 +2187,7 @@
       "exports": [],
       "linked": true,
       "files": 210,
-      "lines": 46011,
+      "lines": 46015,
       "publicHeaderLines": 5481,
       "largestFile": "src/app/Windows/window_render_win.cpp",
       "largestFileLines": 2501
@@ -2249,7 +2293,7 @@
   ],
   "totals": {
     "components": 61,
-    "lines": 1612581,
-    "exports": 95
+    "lines": 1613297,
+    "exports": 106
   }
 }

@@ -139,6 +139,30 @@ CbStatus ObjectManager::FindKnowledge(CbHandle handle, std::shared_ptr<cb::knowl
     return CB_STATUS_SUCCESS;
 }
 
+CbStatus ObjectManager::OpenMachine(std::string_view name, std::shared_ptr<OpenedMachine> machine, std::uint32_t flags,
+                                    CbHandle& handle) {
+    if (!IsValidName(name) || (flags & ~OpenFlags) != 0) {
+        return CB_STATUS_INVALID_PARAMETER;
+    }
+    std::lock_guard guard(lock_);
+    return Publish("\\Machines\\" + std::string(name), CB_OBJECT_TYPE_MACHINE, flags,
+                   std::make_unique<MachineBody>(std::move(machine)), handle);
+}
+
+CbStatus ObjectManager::FindMachine(CbHandle handle, std::shared_ptr<OpenedMachine>& machine) {
+    std::lock_guard guard(lock_);
+    Object* object = handles_.Lookup(handle);
+    if (object == nullptr) {
+        return CB_STATUS_INVALID_HANDLE;
+    }
+    auto* body = dynamic_cast<MachineBody*>(object->body.get());
+    if (body == nullptr) {
+        return CB_STATUS_OBJECT_TYPE_MISMATCH;
+    }
+    machine = body->machine;
+    return CB_STATUS_SUCCESS;
+}
+
 std::string ObjectManager::FreePath(const std::string& path, std::uint32_t flags) {
     std::string candidate = path;
     Object* taken = nullptr;

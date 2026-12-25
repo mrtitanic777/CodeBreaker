@@ -8,6 +8,7 @@
 #include "DriverTable.hpp"
 #include "HandleTable.hpp"
 #include "ImageBody.hpp"
+#include "MachineBody.hpp"
 #include "ProgramBody.hpp"
 #include "VolumeBody.hpp"
 #include "Object.hpp"
@@ -62,6 +63,11 @@ public:
                            CbHandle& handle);
     // The base a Knowledge handle refers to, used without the lock as a program is.
     CbStatus FindKnowledge(CbHandle handle, std::shared_ptr<cb::knowledge_base::KnowledgeBase>& base);
+
+    // Creates \Machines\<name> holding a machine that runs a processor's code.
+    CbStatus OpenMachine(std::string_view name, std::shared_ptr<OpenedMachine> machine, std::uint32_t flags, CbHandle& handle);
+    // The machine a Machine handle refers to, used without the lock as a program is.
+    CbStatus FindMachine(CbHandle handle, std::shared_ptr<OpenedMachine>& machine);
 
     // Runs `request(body)` with the lock held, on the image a Module handle refers to.
     template <typename Request>

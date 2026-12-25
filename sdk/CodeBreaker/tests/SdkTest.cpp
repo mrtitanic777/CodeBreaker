@@ -50,12 +50,12 @@ void TestWalk() {
     for (const std::string& path : all.paths) {
         drivers += path.rfind("\\Drivers\\", 0) == 0 ? 1 : 0;
     }
-    EXPECT(all.paths.size() == 18 + drivers);  // the root, 8 directories, 9 object types, the drivers
+    EXPECT(all.paths.size() == 20 + drivers);  // the root, 9 directories, 10 object types, the drivers
     EXPECT(!all.paths.empty() && all.paths[0] == "\\" && all.depths[0] == 0);
     EXPECT(Contains(all, "\\Drivers", 1) && Contains(all, "\\ObjectTypes\\Directory", 2));
     EXPECT(!all.paths.empty() && all.paths.back() == "\\Volumes");
     Visited shallow;
-    EXPECT(CbSdk_WalkNamespace("\\", 1, Record, &shallow) == CB_STATUS_SUCCESS && shallow.paths.size() == 9);
+    EXPECT(CbSdk_WalkNamespace("\\", 1, Record, &shallow) == CB_STATUS_SUCCESS && shallow.paths.size() == 10);
     Visited stopped;
     stopped.stopAfter = 2;
     EXPECT(CbSdk_WalkNamespace("\\", 8, Record, &stopped) == CB_STATUS_SUCCESS && stopped.paths.size() == 2);

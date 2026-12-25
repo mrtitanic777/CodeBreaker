@@ -6,6 +6,7 @@
 #include "CbCache.h"
 #include "CbCore.h"
 #include "CbDecompiler.h"
+#include "CbEmulator.h"
 #include "CbKnowledge.h"
 
 CB_EXTERN_C_BEGIN

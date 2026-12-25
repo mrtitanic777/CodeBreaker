@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "CbCore.h"
+#include "CbEmulator.h"
 #include "core/dynlib.hpp"
 
 namespace cb::files {
@@ -17,7 +18,7 @@ public:
     // The kernel, loaded and started at the first call; null when it is not beside this code or does not start.
     static const Kernel* get();
 
-    // The requests, as CbCore.h declares them.
+    // The requests, as CbCore.h and CbEmulator.h declare them.
     decltype(&KeInitialize) Initialize;
     decltype(&IoLoadDriver) LoadDriver;
     decltype(&IoRegisterDriver) RegisterDriver;
@@ -36,6 +37,17 @@ public:
     decltype(&IoQueryVolume) QueryVolume;
     decltype(&IoEnumerateEntries) EnumerateEntries;
     decltype(&IoReadEntry) ReadEntry;
+    decltype(&EmOpenMachine) OpenMachine;
+    decltype(&EmQueryMachine) QueryMachine;
+    decltype(&EmEnumerateRegisters) EnumerateRegisters;
+    decltype(&EmReadRegister) ReadRegister;
+    decltype(&EmWriteRegister) WriteRegister;
+    decltype(&EmSetProgramCounter) SetProgramCounter;
+    decltype(&EmReadMemory) ReadMemory;
+    decltype(&EmWriteMemory) WriteMemory;
+    decltype(&EmRunMachine) RunMachine;
+    decltype(&EmSetTraceRoutine) SetTraceRoutine;
+    decltype(&EmSetMemoryRoutines) SetMemoryRoutines;
 
     std::vector<std::string> driver_names() const;
     // The driver that serves an open module or volume.
