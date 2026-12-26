@@ -252,6 +252,8 @@ std::string read_segments_where_used(std::string_view text);
 // A function that reads its caller's stack at BP and names no parameter (`codebreaker_stack(int2, 0xa)`), given a local: OpenWatcom makes no frame for one with neither,
 // and BP was its caller's.
 std::string frame_for_stack_reads(std::string_view text);
+// `name`'s C and the module header without its __export: for a function the original does not export, though it begins as one that is
+void not_exported(std::string& text, std::string& header, const std::string& name);
 // The C of a function that asks a virtual device driver for service `number` (decompile::describe::driver_service): the call through the entry's pointer given the
 // number, which goes in AX. Unchanged where the C is not that function's.
 std::string service_asked(std::string_view text, std::uint16_t number);

@@ -1086,10 +1086,17 @@ std::vector<std::string> call_overrides(const NeDescription& d, const ArgumentBy
                 if (!returns_here || ins[q].mn != "push" || !eq_any(ins[q].op_str, {"ds", "si", "di"}) || (q + 1 < ins.size() && ins[q + 1].mn == "pop")) return false;
                 return std::none_of(ins.begin() + static_cast<std::ptrdiff_t>(q) + 1, ins.end(), [&](const Insn& p) { return p.mn == "pop" && p.op_str == ins[q].op_str; });
             };
+            // (nor is one the prologue has saved already: UMDM16's 1:003E, `push ds / mov ds, ax / push ds / push 0B1h`, passes its thunks' table, and the
+            // function called was given six words of its seven)
+            std::set<std::string> saved;
+            const auto saved_before = [&](std::size_t q) {
+                if (ins[q].mn != "push" || !eq_any(ins[q].op_str, {"ds", "si", "di"}) || (q + 1 < ins.size() && ins[q + 1].mn == "pop")) return false;
+                return !saved.insert(std::string(ins[q].op_str)).second;
+            };
             std::int64_t prologue = off;
             for (std::size_t q = 0; q < std::min<std::size_t>(ins.size(), 12); ++q) {
                 const Insn& i = ins[q];
-                if (argument(q)) break;
+                if (argument(q) || saved_before(q)) break;
                 if (i.mn == "nop" || i.mn == "enter" || i.op_str == "ax, ds" || i.op_str == "bp, sp" || i.op_str == "ds, ax" ||
                     ((i.mn == "push" || i.mn == "inc") && eq_any(i.op_str, {"bp", "ds", "si", "di"})) || (i.mn == "pop" && i.op_str == "ax") ||
                     (i.mn == "mov" && i.op_str.starts_with("ax, 0x")) || (i.mn == "sub" && i.op_str.starts_with("sp,"))) {
@@ -2097,7 +2104,8 @@ std::set<SegOff> callers_read_dx(const NeDescription& d, std::vector<std::pair<S
         starts[w.seg].push_back(w.off);
     }
     for (auto& [seg, offs] : starts) std::sort(offs.begin(), offs.end());
-    // does a function set DX, and never put it away first? What its caller had there is gone then.
+    // does a function set DX, and never put it away first? What its caller had there is gone then. A call of Windows sets it as well: PIFMGR's 2:0350 finds a
+    // name in what GetDOSEnvironment gives and returns with its segment in DX, read after a division, and its C gave the offset alone.
     std::map<std::int64_t, std::vector<Insn>> code;
     const auto code_of = [&](std::int64_t seg) -> const std::vector<Insn>& {
         const auto [body, unread] = code.try_emplace(seg);
@@ -2116,7 +2124,7 @@ std::set<SegOff> callers_read_dx(const NeDescription& d, std::vector<std::pair<S
             if (i.address < f.off || i.address >= end) continue;
             put_away = put_away || (i.mn == "push" && eq_any(i.op_str, {"dx", "edx"}));
             if (eq_any(i.mn, {"popa", "popaw", "popal", "popad"}) || (put_away && i.mn == "pop" && eq_any(i.op_str, {"dx", "edx"}))) return place->second = false;
-            if (i.regs_ok && hits_dx(i.regs_write) && !i.in_group(kGroupCall)) place->second = true;
+            if (import_called(d, i) != nullptr || (i.regs_ok && hits_dx(i.regs_write) && !i.in_group(kGroupCall))) place->second = true;
         }
         return place->second;
     };

@@ -579,6 +579,43 @@ CB_TEST("decompile.data.data16_without_an_automatic_data_segment", [] {
     CB_CHECK_EQ(d.pointers, 0u);
 });
 
+// TAPI's data holds the address of KERNEL.621, whose offset is all its code uses: the header declares it as a byte, and the data takes its address.
+CB_TEST("decompile.data.data16_takes_the_address_of_an_import_that_is_a_value", [] {
+    Bytes file = fs::read_file(testing::data_path("formats/testdata/lzexpand.dll"));
+    const ne::Module whole = ne::Module::open(file);
+    const ne::Segment data = whole.segments().back();
+    CB_CHECK(data.is_data() && data.length > 0x40);
+    // the bytes behind the segment are its relocations: one, a far pointer at 20h to the first module's 621
+    const std::size_t entry = whole.ne_offset() + (file[whole.ne_offset() + 0x22] | file[whole.ne_offset() + 0x23] << 8) + 8 * (whole.segments().size() - 1);
+    file[entry + 5] |= 0x01;
+    file.resize(std::max(file.size(), static_cast<std::size_t>(data.file_offset) + data.length + 10));
+    const std::uint8_t relocation[] = {0x01, 0x00, 0x03, 0x01, 0x20, 0x00, 0x01, 0x00, 0x6D, 0x02};
+    std::copy(std::begin(relocation), std::end(relocation), file.begin() + data.file_offset + data.length);
+    file[data.file_offset + 0x20] = file[data.file_offset + 0x21] = 0xFF;   // (the chain ends)
+    const ne::Module m = ne::Module::open(file);
+    const std::string symbol = m.module_refs().front() + "_621";
+    Names16 names;
+    const Data called = data16(m, names);
+    CB_CHECK(called.source.find("(void __far *)" + symbol) != std::string::npos && called.source.find(symbol + "();") != std::string::npos);
+    names.values.insert(symbol);
+    const Data value = data16(m, names);
+    CB_CHECK(value.source.find("(void __far *)&" + symbol) != std::string::npos && value.source.find(symbol + "();") == std::string::npos);
+});
+
+// ENABLE3's data segment is all zeros the file does not hold: they are the data, and no array of none stands before them.
+CB_TEST("decompile.data.data16_of_a_segment_the_file_holds_nothing_of", [] {
+    Bytes file = fs::read_file(testing::data_path("formats/testdata/lzexpand.dll"));
+    const ne::Module whole = ne::Module::open(file);
+    const std::size_t entry = whole.ne_offset() + (file[whole.ne_offset() + 0x22] | file[whole.ne_offset() + 0x23] << 8) + 8 * (whole.segments().size() - 1);
+    file[entry] = file[entry + 1] = 0;                               // (no place in the file)
+    file[entry + 2] = file[entry + 3] = 0;
+    file[entry + 5] = static_cast<std::uint8_t>(file[entry + 5] & ~0x01);
+    file[entry + 6] = 0x24;
+    file[entry + 7] = 0;
+    const Data d = data16(ne::Module::open(file), Names16{});
+    CB_CHECK(d.source.find("BYTE codebreaker_data[0x24];") != std::string::npos && d.source.find("[0x0]") == std::string::npos);
+});
+
 // ---- a table of near code pointers --------------------------------------------------------------------------------
 
 CB_TEST("decompile.data.data16_names_the_functions_of_a_near_table", [] {

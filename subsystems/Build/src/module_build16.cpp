@@ -283,7 +283,6 @@ void compile_functions(Ctx16& c) {
     std::set<Place> exported;
     for (const formats::ne::Entry& e : c.ne.entries())
         if (e.kind != formats::ne::Entry::Kind::Unused && (e.flags & 1)) exported.insert(Place{e.segment, e.offset});
-    const bool real_mode_loader = c.ne.header().linker_version < 5;
     std::map<std::uint32_t, std::set<std::pair<std::uint16_t, std::uint16_t>>> near_pointers;   // {segment: the near pointers it keeps in the data}
     // A call the decompiler left as an address goes to the function reconstructed at that address -- when it can be reached from this segment.
     for (const auto& [name, seg] : c.segment_of) {
@@ -303,12 +302,11 @@ void compile_functions(Ctx16& c) {
             if (const auto code = c.segs.find(own->first.seg); code != c.segs.end() && !code->second.is_data())
                 if (const auto asks = decompile::describe::driver_service(c.segment_bytes(code->second), own->first.off)) c.texts[name] = service_asked(c.texts[name], asks->number);
         c.texts[name] = frame_for_stack_reads(second_halves_reloaded(read_segments_where_used(c.texts[name])));
-        if (real_mode_loader && c.texts[name].find(" __export ") != std::string::npos) {
+        // (`mov ax, ds / nop / .. / mov ds, ax` does nothing until Windows rewrites it, which it does for an exported function only. Marked __export, one the
+        // original keeps to itself was exported by the linker: DEFRAG's 2:00C4 then had its `mov ax, ds` blanked out, and loaded DS with what AX held)
+        if (c.texts[name].find(" __export ") != std::string::npos) {
             const auto own = std::find_if(c.at.begin(), c.at.end(), [&](const auto& kv) { return kv.second == name; });
-            if (own != c.at.end() && !exported.contains(own->first)) {
-                c.texts[name] = text::replace_first(c.texts[name], " __export ", " ");
-                c.mheader = text::replace_first(c.mheader, " __export " + name + "(", " " + name + "(");   // (and its declaration)
-            }
+            if (own != c.at.end() && !exported.contains(own->first)) not_exported(c.texts[name], c.mheader, name);
         }
         // A function's address stored as two plain words (a window class built on the stack) goes to the function where it lands. On by default (proved by
         // the all-15 and install regressions: USER's BEAR306 and sub_25_0429 came right); CB_FN_PTR_STORES=0 turns it off.
@@ -428,6 +426,7 @@ std::shared_ptr<const decompile::data::Data> make_data(Ctx16& c) {
         return it == in_segment.end() ? std::nullopt : std::optional<std::string>(it->second);
     };
     names.declared = c.m.pascal_imports;   // (m.h declares them with their prototype)
+    names.values = c.m.value_imports;
     for (const auto& [site, place] : near_tables(c).sites)
         names.near_functions[site] = {static_cast<std::uint16_t>(place.seg), static_cast<std::uint16_t>(place.off)};
     std::set<std::uint16_t> carried_keys;
@@ -440,6 +439,7 @@ std::shared_ptr<const decompile::data::Data> make_data(Ctx16& c) {
     const std::string far = decompile::data::far_segments(carried_bytes, &c.ne, names);
     if (const std::string why = c.extra("data", d->source + far); !why.empty()) {   // the code still needs a data segment to exist
         c.b.data_error = "the data does not compile: " + why;
+        if (c.b.error.empty()) c.b.error = c.b.data_error;   // (a program without its data starts, and fails wherever it reads it)
         c.extra("data", "char codebreaker_data = 1;\n" + far);
     }
     return d;

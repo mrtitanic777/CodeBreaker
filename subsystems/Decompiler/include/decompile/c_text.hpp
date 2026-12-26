@@ -297,6 +297,7 @@ struct Module16 {
     std::map<Va, SegOff> where;                              // function address -> (segment, offset)
     std::map<std::string, std::map<std::string, std::string>> local_names;   // {function: {placeholder local: its name}} (locals16)
     std::map<std::string, std::map<std::string, std::string>> local_types;   // {function: {variable: its SDK type}} (locals16::types)
+    std::set<std::string> value_imports;                     // imports declared as a byte: their selector or offset is used, and they are never called
     std::set<std::string> pascal_imports;                    // imports declared __pascal and called in the SDK's order (calls16): the symbol is NAME
     // {import declared __pascal: (the SDK's result type, its parameters' types)}: the source form declares them so (build/source_form)
     std::map<std::string, std::pair<std::string, std::vector<std::string>>> import_sdk;

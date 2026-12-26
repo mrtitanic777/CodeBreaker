@@ -960,7 +960,10 @@ void Compile16::declare_imports() {
         decls.push_back("#define FP_OFF(p) ((uint2)(uint4)(void __far *)(p))");
         // (one that is called too is the function it is, whose address is as good: SETUPX's 33:20F2 stores USER.471's, lstrcmpi, which 91 of its functions call)
         for (const auto& [n, how] : m.selector_imports)
-            if (!called.contains(n)) decls.push_back("extern uint1 __far " + n + ";  /* an import: its " + how + " is the value */");
+            if (!called.contains(n)) {
+                decls.push_back("extern uint1 __far " + n + ";  /* an import: its " + how + " is the value */");
+                m.value_imports.insert(n);
+            }
         for (const auto& [n, how] : m.selector_imports)
             if (const auto split = internal::split_import_symbol(n)) m.imports[n] = *split;
     }

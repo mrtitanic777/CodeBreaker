@@ -700,19 +700,20 @@ SegmentFixups relocated(const ne::Module& module, const ne::Segment& s, Bytes& b
         for (std::size_t i = off; i < off + width && i < blob.size(); ++i)
             blob[i] = 0;
         const std::string where = std::format("{}+0x{:04x}", label, off);
+        const auto address = [&](const std::string& symbol) { return (names.values.contains(symbol) ? "&" : "") + symbol; };
 
         if (const auto* ord = std::get_if<ne::ImportOrdinalRef>(&r.target)) {
             const std::string mod = 0 < ord->module && ord->module <= refs.size() ? refs[ord->module - 1] : "?";
             const std::string symbol = std::format("{}_{}", identifier(mod), ord->ordinal);
             d.imports[symbol] = {mod, ord->ordinal};
             if (src == 3 && add == 0) {
-                pointers[off] = {4, "void __far *", "(void __far *)" + symbol, ""};
+                pointers[off] = {4, "void __far *", "(void __far *)" + address(symbol), ""};
                 result.externs.push_back(symbol);
             } else if (src == 5 && add == 0) { // its offset: KERNEL's __WINFLAGS, a value
-                pointers[off] = {2, "uint2", "(uint2)" + symbol, ""};
+                pointers[off] = {2, "uint2", "(uint2)" + address(symbol), ""};
                 result.externs.push_back(symbol);
             } else if (src == 2) { // its selector (KERNEL's __0040H)
-                pointers[off] = {2, "__segment", "(__segment)" + symbol, ""};
+                pointers[off] = {2, "__segment", "(__segment)" + address(symbol), ""};
                 result.externs.push_back(symbol);
             } else {
                 d.unresolved.push_back({where, "part of the address of " + symbol});
@@ -726,13 +727,13 @@ SegmentFixups relocated(const ne::Module& module, const ne::Segment& s, Bytes& b
             const std::string symbol = identifier(imported);
             d.imports[symbol] = {mod, imported};
             if (src == 3 && add == 0) {
-                pointers[off] = {4, "void __far *", "(void __far *)" + symbol, ""};
+                pointers[off] = {4, "void __far *", "(void __far *)" + address(symbol), ""};
                 result.externs.push_back(symbol);
             } else if (src == 5 && add == 0) {
-                pointers[off] = {2, "uint2", "(uint2)" + symbol, ""};
+                pointers[off] = {2, "uint2", "(uint2)" + address(symbol), ""};
                 result.externs.push_back(symbol);
             } else if (src == 2) {
-                pointers[off] = {2, "__segment", "(__segment)" + symbol, ""};
+                pointers[off] = {2, "__segment", "(__segment)" + address(symbol), ""};
                 result.externs.push_back(symbol);
             } else {
                 d.unresolved.push_back({where, "part of the address of " + symbol});
@@ -828,11 +829,11 @@ SegmentFixups relocated(const ne::Module& module, const ne::Segment& s, Bytes& b
 
 // `extern uint4 __far __stdcall NAME();` for each import symbol a pointer names, once, in name order.
 // (not those the header declares: Names16::declared)
-std::vector<std::string> extern_declarations(const std::vector<std::string>& externs, const std::set<std::string>& declared) {
+std::vector<std::string> extern_declarations(const std::vector<std::string>& externs, const Names16& names) {
     const std::set<std::string> unique(externs.begin(), externs.end());
     std::vector<std::string> out;
     for (const std::string& x : unique)
-        if (!declared.contains(x)) out.push_back("extern uint4 __far __stdcall " + x + "();");
+        if (!names.declared.contains(x) && !names.values.contains(x)) out.push_back("extern uint4 __far __stdcall " + x + "();");
     return out;
 }
 
@@ -892,7 +893,7 @@ Data data16(const ne::Module& module, const Names16& names, const std::set<std::
         std::format("/* The automatic data segment of {}: 0x{:x} bytes (0x{:x} of them in the file).",
                     module.module_name(), size, blob.size()),
         " * It must be the first thing linked into the data segment: the code addresses it by offset. */"};
-    for (std::string& x : extern_declarations(fixups.externs, names.declared))
+    for (std::string& x : extern_declarations(fixups.externs, names))
         head.push_back(std::move(x));
     head.emplace_back(kSelectorOf);
 
@@ -934,8 +935,10 @@ Data data16(const ne::Module& module, const Names16& names, const std::set<std::
     std::uint32_t start = 0;
     cut_offsets.push_back(size);
     for (const std::uint32_t at : cut_offsets) {
+        if (at == start) continue;   // (a segment the file holds nothing of: ENABLE3's)
         if (tail && start == bss) {
-            parts.push_back(std::format("/* the segment's last 0x{:x} bytes: none in the file, zero when it loads */\nBYTE codebreaker_data_zeros[0x{:x}];", at - start, at - start));
+            parts.push_back(std::format("/* the segment's last 0x{:x} bytes: none in the file, zero when it loads */\nBYTE {}[0x{:x}];", at - start,
+                                        start == 0 ? "codebreaker_data" : "codebreaker_data_zeros", at - start));
             start = at;
             continue;
         }
@@ -1004,7 +1007,7 @@ std::string far_segments(const std::map<std::uint16_t, Bytes>& segments, const n
         out.push_back(object(std::format("codebreaker_segment_{}_t", n), std::format("codebreaker_segment_{}", n),
                              cut_pieces(blob, size, pointers), false, std::format("CODEBREAKER_SEGMENT_{}", n)));
     }
-    std::vector<std::string> all = extern_declarations(externs, names.declared);
+    std::vector<std::string> all = extern_declarations(externs, names);
     all.insert(all.end(), out.begin(), out.end());
     return join_lines(all) + (out.empty() ? "" : "\n");
 }

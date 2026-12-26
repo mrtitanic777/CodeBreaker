@@ -545,6 +545,21 @@ CB_TEST("decompile.describe.dx_read_after_a_call_that_sets_it_is_its_result", []
     CB_CHECK(!own.every_way({1, 0x60}, {}, false));
 });
 
+// PIFMGR's 2:0350 leaves the segment Windows gave it in DX, and its caller, which had divided just before, reads it there: four bytes.
+CB_TEST("decompile.describe.dx_read_after_a_call_that_calls_windows_is_its_result", [] {
+    dsc::NeDescription d;
+    Bytes code(0x60, 0x90);
+    const auto put = [&](std::size_t at, std::initializer_list<std::uint8_t> bytes) { std::copy(bytes.begin(), bytes.end(), code.begin() + static_cast<std::ptrdiff_t>(at)); };
+    put(0x00, {0x99, 0xF7, 0xF9, 0x6A, 0x08, 0xE8, 0x38, 0x00, 0x52, 0x50, 0xC3});               // cwd / idiv cx / push 8 / call 40h / push dx / push ax / ret
+    put(0x40, {0x9A, 0x00, 0x00, 0x00, 0xE0, 0x8E, 0xC2, 0x33, 0xC0, 0xC2, 0x02, 0x00});         // lcall E000:0000 / mov es, dx / xor ax, ax / ret 2
+    d.images[1] = d.segment_bytes[1] = code;
+    d.imports = {"KERNEL_131"};
+    for (const std::uint32_t off : {0x00u, 0x40u}) d.names[dsc::address(1, off)] = "f" + std::to_string(off);
+    CB_CHECK(dsc::callers_read_dx(d, nullptr) == (std::set<dsc::SegOff>{{1, 0x40}}));
+    dsc::DxReturns own(d);
+    CB_CHECK(own.every_way({1, 0x40}, {}, false));
+});
+
 // DX read only where a conditional jump lands, after a call of a function that jumps on through a far pointer: POWER's 1:0108 and its way into the APM driver.
 CB_TEST("decompile.describe.dx_read_where_a_jump_lands_after_a_call_through_a_pointer", [] {
     dsc::NeDescription d;
@@ -924,6 +939,17 @@ CB_TEST("decompile.describe.a_segment_pushed_and_never_popped_is_an_argument", [
     };
     CB_CHECK(line(false).find("\t6\t__stdcall16far") != string::npos);
     CB_CHECK(line(true).find("\t4\t__stdcall16far") != string::npos);
+});
+
+// DS saved at the start and pushed again once it is set is the first argument (UMDM16's 1:003E: seven words for ThunkConnect16's stub, and it was given six).
+CB_TEST("decompile.describe.a_segment_pushed_again_after_it_is_saved_is_an_argument", [] {
+    dsc::NeDescription d;
+    d.segment_bytes[1] = Bytes{0xB8, 0x6B, 0x00, 0x55, 0x8B, 0xEC, 0x1E, 0x8E, 0xD8, 0x1E,          // mov ax, 6Bh / push bp / mov bp, sp / push ds / mov ds, ax / push ds
+                               0x68, 0xB1, 0x00, 0xFF, 0x5E, 0x08, 0x1F, 0xC9, 0xCA, 0x10, 0x00};   // push 0B1h / call far [bp+8] / pop ds / leave / retf 10h
+    d.names[dsc::address(1, 0)] = "f";
+    d.where_map[dsc::address(1, 0)] = {1, 0};
+    const std::vector<string> lines = dsc::call_overrides(d);
+    CB_CHECK(!lines.empty() && lines.front().find("\t4\t__stdcall16far") != string::npos);
 });
 
 // A call through a pointer takes what was pushed before a call made to compute its last arguments (GDI's 7:075C); not what a later call takes.

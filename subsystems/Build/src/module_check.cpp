@@ -668,6 +668,11 @@ std::string service_asked(std::string_view text, std::uint16_t number) {
     return getter.empty() ? out : text::replace_first(out, getter, kept);
 }
 
+void not_exported(std::string& text, std::string& header, const std::string& name) {
+    text = text::replace_first(text, " __export ", " ");
+    header = text::replace_first(header, " __export " + name + "(", " " + name + "(");
+}
+
 std::string frame_for_stack_reads(std::string_view text) {
     std::string out(text);
     if (out.find("codebreaker_stack(") == std::string::npos && out.find("codebreaker_entry_sp(") == std::string::npos && out.find("(codebreaker_service __far *)") == std::string::npos)

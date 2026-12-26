@@ -1985,6 +1985,23 @@ bool probeLoad(const PcodeOp* load) {
   return true;
 }
 
+// Does another variable's value begin in the place the symbol is kept in, where a value of the symbol's does? The analysis run again finds a kept symbol by
+// its place and the address its value begins at, and takes both for it: PROGMAN's 3:0638, a loop that begins with `inc si` -- the value SI comes round with
+// and the one a step further on begin at the same address -- tested the character after the one the original does.
+static bool sharesItsPlace(Funcdata* fd, const Symbol* sym) {
+  for (int4 i = 0; i < sym->numEntries(); ++i) {
+    const SymbolEntry* e = sym->getMapEntry(i);
+    const auto* placed = dynamic_cast<const MapEntry*>(e);
+    if (placed == nullptr || e->isAddrTied()) continue;
+    for (VarnodeLocSet::const_iterator it = fd->beginLoc(e->getSize(), placed->getAddr()); it != fd->endLoc(e->getSize(), placed->getAddr()); ++it) {
+      if ((*it)->isAnnotation() || !e->inUse((*it)->getUsePoint(*fd))) continue;
+      const HighVariable* h = highOf(*it);
+      if (h != nullptr && const_cast<HighVariable*>(h)->getSymbol() != sym) return true;
+    }
+  }
+  return false;
+}
+
 // Gather each variable's field constraints, solve them, and give the variables that are
 // structures their structure. -> the notes to write before the function (empty: nothing changed)
 std::string recoverStructs(Machine& m, Funcdata* fd, const Fact& f, bool seg16, bool& proto_changed, bool& changed) {
@@ -2073,6 +2090,7 @@ std::string recoverStructs(Machine& m, Funcdata* fd, const Fact& f, bool seg16, 
     const bool param = sym->getCategory() == Symbol::function_parameter;
     const int index = param ? (int)sym->getCategoryIndex() : -1;
     if (param && index >= fp.numParams()) continue;
+    if (!param && sharesItsPlace(fd, sym)) continue;
     found.push_back({sym, param, index, sym->getName(), &s, end});
   }
   std::sort(found.begin(), found.end(), [](const Candidate& x, const Candidate& y) {

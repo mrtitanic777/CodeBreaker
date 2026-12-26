@@ -70,6 +70,9 @@ struct Names16 {
     // Imports the module's header (m.h, which data.c includes) declares with their prototype (decompile/calls16's __pascal ones): data.c
     // does not declare them again its own way.
     std::set<std::string> declared;
+    // Imports that header declares as a byte, the code using their selector or offset and never calling them: not declared again, and written by their address
+    // (TAPI's KERNEL.621: declared a function beside it, its data did not compile, and the library was built without any).
+    std::set<std::string> values;
     // Words of the automatic data segment that are a function's offset in its segment, which no relocation says (describe::near_code_tables): each written
     // as the function's name, so the linker puts the offset it has now.
     std::map<std::uint32_t, Address16> near_functions;

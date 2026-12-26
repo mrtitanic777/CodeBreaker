@@ -909,6 +909,27 @@ CB_TEST("decompile.decompiler.a_loops_character_is_not_the_buffers_first", [] {
     CB_CHECK_EQ(dt_has(text, "cVar1 = psVar2->f_0;") && !dt_has(text, "f_0 = psVar2") ? string() : text, string());
 });
 
+// PROGMAN's 3:0638 finds the end of a list of texts: a loop that begins with `inc si` and tests the character before it. The value SI comes round with and the
+// next begin at one address; typed as a structure's pointer, both were one variable, and the character tested was the one after.
+CB_TEST("decompile.decompiler.a_loop_that_begins_with_a_step_tests_the_character_before_it", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    cb::Bytes code = {0x55, 0x8B, 0xEC, 0x57, 0x56, 0x8B, 0x56, 0x04, 0x8B, 0xF2, 0x80, 0x3C, 0x00, 0x74, 0x09, 0x46, 0x80, 0x7C, 0xFF, 0x00, 0x74, 0xF4, 0xEB, 0xF7,
+                      0x8B, 0xFA, 0x8A, 0x05, 0x47, 0x88, 0x04, 0x46, 0x0A, 0xC0, 0x75, 0xF6, 0x88, 0x04, 0x52, 0xE8, 0x16, 0x00, 0x5E, 0x5F, 0xC9, 0xC2, 0x02, 0x00};
+    code.resize(0x40, 0x90);
+    for (const int x : {0x55, 0x8B, 0xEC, 0x5D, 0xC2, 0x02, 0x00}) code.push_back(static_cast<std::uint8_t>(x));   // g
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:16:Protected Mode:default\nbytes\t10000000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                          "\t0\t47\nF\t10000000\tasks\t2\t__stdcall16near\t2\nF\t10000040\tg\t2\t__stdcall16near\t2\n");
+    const string text = dc::Decompiler(c).run(f.description).texts.at("asks");
+    CB_CHECK_EQ(dt_has(text, "pcVar1 = pcVar5;") && dt_has(text, "while (*pcVar1 != '\\0');") && !dt_has(text, "f_1") ? string() : text, string());
+});
+
 // LZEXPAND's LZCOPY: `mov si, [bp+4]`, SI given another value on one way and used after both. That is the parameter given another value. The offset of a far
 // pointer moved on beside its segment (SETUPX's 5:9668) is not: it stays a variable of its own.
 CB_TEST("decompile.decompiler.a_word_parameter_moved_to_a_register_is_the_parameter", [] {

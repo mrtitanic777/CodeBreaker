@@ -277,6 +277,7 @@ std::map<std::size_t, Pushed> stack_at_calls(const std::vector<Insn>& ins, unsig
 std::uint64_t prologue_end(const std::vector<Insn>& ins, std::uint64_t lo) {
     std::uint64_t prologue = lo;
     bool loaded = false;   // (DS set from AX: the Windows prolog done)
+    std::set<std::string> kept;   // (the registers put away)
     const std::size_t limit = std::min<std::size_t>(ins.size(), 16);
     for (std::size_t j = 0; j < limit; ++j) {
         const Insn& i = ins[j];
@@ -284,6 +285,12 @@ std::uint64_t prologue_end(const std::vector<Insn>& ins, std::uint64_t lo) {
         // (`mov ax, ds` and `mov ax, <data segment>` are the prolog's only before DS is loaded from AX: after it, GDI's
         // sub_1_59D2 rebuilt -- `mov ds, ax / mov ax, ds / push ax / push 594h`, a far pointer to its data -- "pushed two
         // bytes" for the four it pushes)
+        // (a register it has put away already is pushed again as an argument: UMDM16's 1:003E, `push ds / mov ds, ax / push ds / push 0B1h`, "pushed twelve
+        // bytes" of its fourteen, and C that gave the callee twelve was the same)
+        const bool put_away = i.mnemonic == "push" && (i.op_str == "ds" || i.op_str == "si" || i.op_str == "di") && !(nxt && nxt->mnemonic == "pop");
+        // (but a library's own data segment loaded over the caller's puts DS away twice: `push ds / mov ax, 1170h / mov ds, ax`)
+        const bool set_next = j + 2 < ins.size() && ins[j + 1].mnemonic == "mov" && ins[j + 1].op_str.starts_with("ax, 0x") && ins[j + 2].op_str == "ds, ax";
+        if (put_away && !kept.insert(std::string(i.op_str)).second && !set_next) break;
         const bool in_prologue =
             i.mnemonic == "nop" || i.mnemonic == "enter" || i.op_str == "bp, sp" || i.op_str == "ds, ax" ||
             (!loaded && i.op_str == "ax, ds") ||

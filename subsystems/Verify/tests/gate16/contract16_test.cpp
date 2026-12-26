@@ -103,6 +103,8 @@ CB_TEST("verify.gate16.contract16.arguments_pushed_and_removed_out_of_the_usual_
     CB_CHECK_EQ(calls_of("55" "8bec" "8cd8" "50" "68c874" "9a300000e0" "5d" "cb", true), "[two 0 4 -]");
     // (a register the function restores was saved there: the call lacks a word)
     CB_CHECK_EQ(calls_of("55" "8bec" "1e" "68c874" "9a300000e0" "1f" "5d" "cb", true), "[two 0 2 -]");
+    // UMDM16's 1:003E: DS put away, set, and pushed again as a far pointer's segment
+    CB_CHECK_EQ(calls_of("b86b00" "55" "8bec" "1e" "8ed8" "1e" "68b100" "9a300000e0" "1f" "c9" "cb", true), "[two 0 4 -]");
     // 2:050C: the cleanup at the end of a jump, shared with another call
     CB_CHECK_EQ(calls_of("55" "8bec" "6a01" "9a200000e0" "eb02" "9090" "83c402" "5d" "cb", true), "[none 2 2 -]");
 });

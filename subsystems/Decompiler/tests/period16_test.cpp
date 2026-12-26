@@ -20,6 +20,11 @@ CB_TEST("decompile.period16.text", [] {
 CB_TEST("decompile.period16.word_joins", [] {
     // CONCAT22(hi, lo) is MAKELONG(lo, hi); nested, and with calls and casts in the arguments
     CB_CHECK_EQ(p16::text("x = CONCAT22(a3,a4);"), std::string("x = MAKELONG(a4,a3);"));
+    // a near pointer made of two words is far; one that says what it is stays
+    CB_CHECK_EQ(p16::text("p = (s_X **)CONCAT22(ss(),&v);"), std::string("p = (s_X * __far *)MAKELONG(&v,ss());"));
+    CB_CHECK_EQ(p16::text("p = *(int2 *)CONCAT22(a,b);"), std::string("p = *(int __far *)MAKELONG(b,a);"));
+    CB_CHECK_EQ(p16::text("p = (uint2 __near32 *)CONCAT22(a,b);"), std::string("p = (WORD __near32 *)MAKELONG(b,a);"));
+    CB_CHECK_EQ(p16::text("p = (int4)CONCAT22(a,b);"), std::string("p = (LONG)MAKELONG(b,a);"));
     CB_CHECK_EQ(p16::text("y = CONCAT22(f(a, b), CONCAT11(c, (uint1)d));"), std::string("y = MAKELONG(MAKEWORD((BYTE)d,c),f(a, b));"));
     CB_CHECK_EQ(p16::text("NOCONCAT22(a,b)"), std::string("NOCONCAT22(a,b)"));
 });

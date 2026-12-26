@@ -29,6 +29,19 @@ constexpr std::string_view kPeriodTypes =
 bool p16_start(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
 bool p16_char(char c) { return p16_start(c) || (c >= '0' && c <= '9'); }
 
+// A cast to a near pointer right before two words joined as one address, `(s_X **)CONCAT22(ss, &local)`, drops the segment: the pointer is far. (DDEML's
+// 2:5580 hands its callback a record on its stack; the callback was given the offset alone, and Control Panel stopped)
+void p16_far_cast(std::string& out) {
+    if (!out.ends_with("*)")) return;
+    const std::size_t star = out.size() - 2, open = out.rfind('(');
+    if (open == std::string::npos || open + 1 >= star || !p16_start(out[open + 1])) return;
+    const std::string_view type(out.data() + open + 1, star - open - 1);
+    if (type.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_ *") != std::string_view::npos) return;
+    const std::string_view held = type.substr(0, type.find_last_not_of(' ') + 1);
+    if (held.ends_with("__far") || held.ends_with("__near32") || held.ends_with("__near") || held.ends_with("__based")) return;   // (says which it is)
+    out.insert(star, type.ends_with(' ') ? "__far " : " __far ");
+}
+
 // The decompiler's CONCAT22(hi, lo) / CONCAT11(hi, lo) as the period's MAKELONG(lo, hi) / MAKEWORD(lo, hi): the same expression,
 // its two arguments in the SDK's order. Nested ones too.
 std::string p16_calls(std::string_view c) {
@@ -63,6 +76,7 @@ std::string p16_calls(std::string_view c) {
         }
         const std::string hi = p16_calls(c.substr(i + 9, comma - i - 9)), lo = p16_calls(c.substr(comma + 1, j - comma - 1));
         const std::size_t lead = lo.find_first_not_of(' ');
+        if (c22) p16_far_cast(out);
         out += std::string(c22 ? "MAKELONG(" : "MAKEWORD(") + (lead == std::string::npos ? lo : lo.substr(lead)) + "," + hi + ")";
         i = j + 1;
     }

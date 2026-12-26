@@ -1,5 +1,6 @@
 // Tests of the source form (build/source_form.hpp): the renames, which names are free, and the folder written from a build's
 // link and its noted objects -- a hand-made build of two C pieces, an assembly piece and the data, with an import by number.
+#include "build/module.hpp"
 #include "build/source_form.hpp"
 
 #include "core/fs.hpp"
@@ -11,6 +12,15 @@ using namespace cb;
 namespace sf = cb::build::source_form;
 
 bool sf_has(std::string_view text, std::string_view part) { return text.find(part) != std::string_view::npos; }
+
+// DEFRAG's 2:00C4 begins as an exported function does and is not one: its C and its declaration lose the mark, another function's keep it.
+CB_TEST("build.source_form.a_function_the_original_does_not_export_loses_its_mark", [] {
+    std::string text = "LONG __cdecl16far __export sub_2_00C4(a1)\nint a1;\n{\n  return 0;\n}";
+    std::string header = "LONG __cdecl16far __export sub_2_00C40();\nLONG __cdecl16far __export sub_2_00C4();\n";
+    cb::build::module::not_exported(text, header, "sub_2_00C4");
+    CB_CHECK_EQ(text, std::string("LONG __cdecl16far sub_2_00C4(a1)\nint a1;\n{\n  return 0;\n}"));
+    CB_CHECK_EQ(header, std::string("LONG __cdecl16far __export sub_2_00C40();\nLONG __cdecl16far sub_2_00C4();\n"));
+});
 
 CB_TEST("build.source_form.retype_declarations", [] {
     std::string c = "int sub_1_0000(a1)\r\nint a1;\r\n{\r\n  int iVar1;\r\n  WORD iVar2;\r\n  int *piVar3;\r\n  iVar1 = 0;\r\n}\r\n";
