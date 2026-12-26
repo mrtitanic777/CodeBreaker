@@ -141,6 +141,11 @@ uc_err locked_uc_mem_unmap(uc_engine* uc, std::uint64_t address, std::uint64_t s
     return g_library->uc_mem_unmap(uc, address, size);
 }
 
+uc_err locked_uc_mem_protect(uc_engine* uc, std::uint64_t address, std::uint64_t size, std::uint32_t perms) {
+    const std::lock_guard<std::mutex> hold(g_global_state);
+    return g_library->uc_mem_protect(uc, address, size, perms);
+}
+
 const Api& (*g_own)() = nullptr;   // (offer_own)
 
 // The one Unicorn every caller runs on: CB_UNICORN_DLL when it names one, else the copy beside the program
@@ -178,6 +183,7 @@ struct Loaded {
         api.uc_mem_map = &locked_uc_mem_map;
         api.uc_mem_map_ptr = &locked_uc_mem_map_ptr;
         api.uc_mem_unmap = &locked_uc_mem_unmap;
+        api.uc_mem_protect = &locked_uc_mem_protect;
         commit_code_buffer_to_its_end();
 #ifdef _WIN32
         HMODULE unicorn = nullptr;

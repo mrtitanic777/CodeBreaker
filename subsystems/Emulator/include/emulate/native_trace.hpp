@@ -29,6 +29,8 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "core/bytes.hpp"
@@ -83,6 +85,17 @@ struct Sentinel {
     ImportName import;
 };
 
+// What every run on one laid-out machine has in common, looked up and never copied (a module's imports are hundreds, and most runs meet none).
+struct Common {
+    std::vector<Sentinel> sentinels;
+    std::unordered_map<std::uint64_t, std::int64_t> places;   // a landing address -> its place in `sentinels` (a repeated address keeps the first)
+    std::unordered_set<std::uint64_t> mapped;                 // page bases mapped before the run
+    void add(Sentinel s) {
+        places.emplace(s.address, static_cast<std::int64_t>(sentinels.size()));
+        sentinels.push_back(std::move(s));
+    }
+};
+
 // A parameter through which an import gives something back: its place, and the number it gives (absent: a handle).
 struct OutParam {
     std::int64_t index = 0;
@@ -110,6 +123,10 @@ struct Governor {
 // the old ones.
 void forget_code(uc_struct* engine, std::uint64_t begin, std::uint64_t end);
 
+// Take the right to execute from the pages the imports' landing places are in: the recorder is asked before code is read there, and ends the
+// block after a few of the zeros (Options::landing).
+void close_landing(uc_struct* engine, std::uint64_t begin, std::uint64_t size);
+
 class HookHost {
 public:
     HookHost();
@@ -124,9 +141,11 @@ struct Options {
     TraceCache* cache = nullptr;             // required
     std::vector<StaticId> statics;           // code ranges, in trace_function's order
     std::vector<std::uint64_t> init_pages;   // page numbers (address >> 12) set before the run
-    std::vector<std::uint64_t> mapped;       // page bases already mapped
+    const Common* common = nullptr;          // the machine's own, kept by the caller while the run lasts; none: `mapped` and `sentinels` are all
+    std::vector<std::uint64_t> mapped;       // page bases already mapped (besides common's)
     std::optional<std::vector<std::uint64_t>> saved;   // page bases the caller already saved (reuse); absent: not reusing
-    std::vector<Sentinel> sentinels;         // import landing places (empty when not stubbing)
+    std::vector<Sentinel> sentinels;         // import landing places (empty when not stubbing), in place of common's when there are any
+    std::optional<AddressRange> landing;     // the pages of zeros they are in, mapped without the right to execute (see close_landing)
     std::string module_hash;                 // the traced module's hash: the branch decode cache's key
     Governor* governor = nullptr;            // required
 

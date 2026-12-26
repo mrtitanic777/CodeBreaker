@@ -9,6 +9,7 @@
 #pragma once
 
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -44,6 +45,22 @@ std::optional<FileLock> try_acquire(const std::filesystem::path& file, const std
 std::optional<FileLock> acquire(const std::filesystem::path& file, const std::function<void(const std::string& holder)>& waiting = {},
                                 std::optional<std::chrono::milliseconds> timeout = std::nullopt,
                                 std::chrono::milliseconds poll = std::chrono::milliseconds(500));
+
+// Numbers handed out in order, 0 first, each to one taker only, among all the processes that have opened the file: work shared out piece by piece
+// without a lock. (A number is the place of the byte its taker added to the file's end, which the operating system does in one step.)
+class Tickets {
+public:
+    static void make(const std::filesystem::path& file);   // a new, empty one
+    explicit Tickets(const std::filesystem::path& file);   // one that was made; IoError when it is not there
+    ~Tickets();
+    Tickets(const Tickets&) = delete;
+    Tickets& operator=(const Tickets&) = delete;
+    std::uint64_t next();
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
 
 // Who holds it, as the file says ("" when the file is not there); meaningful only while the lock is taken.
 std::string holder_of(const std::filesystem::path& file);

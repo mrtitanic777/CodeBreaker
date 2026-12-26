@@ -15,6 +15,7 @@
 #include "core/crypto.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
+#include "core/log.hpp"
 #include "formats/pe.hpp"
 #include "verify/lanes/win32_internal.hpp"
 #include "base/stage_timer.hpp"
@@ -143,6 +144,39 @@ const std::vector<guided::MemInit>& Win32Lane::Context::data_filled() const {
     }
     filled_ = std::move(out);
     return *filled_;
+}
+
+std::shared_ptr<Win32Lane::Context::Runs> Win32Lane::Context::runs(std::uint64_t func) const {
+    {
+        const std::lock_guard<std::mutex> guard(lock);
+        if (const auto it = runs_.find(func); it != runs_.end()) return it->second;
+    }
+    const auto key = [&](std::string_view of) {
+        return compare::cache_key_text(std::format("win32 runs {} {} {} {:x}", Win32Lane::kRev, compare::kRevision, of, func));
+    };
+    const Win32Footprints* all = footprints();
+    const std::string footprint = all != nullptr ? all->of(func).digest : std::string();
+    std::shared_ptr<Runs> made(new Runs{{fingerprints, footprint.empty() ? std::nullopt : std::optional<std::string>(key(footprint))},
+                                        {fingerprints, sha ? std::optional<std::string>(key(*sha)) : std::nullopt}});
+    const std::lock_guard<std::mutex> guard(lock);
+    return runs_.try_emplace(func, std::move(made)).first->second;
+}
+
+void Win32Lane::Context::keep_runs(std::uint64_t func) const noexcept {
+    try {
+        std::shared_ptr<Runs> done;
+        {
+            const std::lock_guard<std::mutex> guard(lock);
+            const auto it = runs_.find(func);
+            if (it == runs_.end()) return;
+            done = std::move(it->second);
+            runs_.erase(it);
+        }
+        done->by_footprint.keep();
+        done->by_program.keep();
+    } catch (const std::exception& e) {   // (only the keeping is lost)
+        log::debug(std::format("win32: the runs of {:x} are not kept: {}", func, e.what()));
+    }
 }
 
 // ---- what the original's code says of a function -------------------------------------------------------------------------------------
@@ -502,13 +536,12 @@ compare::Fingerprint fingerprint(const Context& context, const stdfs::path& modu
     bool inside = true;   // the run stayed in the function's footprint
     const auto run = [&] { return trace_fingerprint(context, module, func, spec, rebuild_of, inside); };
     if (rebuild_of) return run();
-    const auto key = [&](std::string_view of) {
-        return compare::cache_key_text(std::format("win32 {} {} {} {:x} | {}", Win32Lane::kRev, compare::kRevision, of, func, describe_vector(spec)));
-    };
+    const std::shared_ptr<Context::Runs> kept = context.runs(func);
+    const std::string input(as_text(crypto::sha1(as_bytes(describe_vector(spec)))));
     const auto of_this_program = [&] {
         bool ran = false;
         compare::Fingerprint fp = lane_common::remembered(
-            context.fingerprints, context.sha ? std::optional<std::string>(key(*context.sha)) : std::nullopt,
+            kept->by_program.store(), context.sha ? std::optional<std::string>(input) : std::nullopt,
             [&] {
                 ran = true;
                 return run();
@@ -523,7 +556,7 @@ compare::Fingerprint fingerprint(const Context& context, const stdfs::path& modu
     const Win32Footprints* all = context.footprints();
     const std::string footprint = all != nullptr ? all->of(func).digest : std::string();
     if (footprint.empty()) return of_this_program();
-    return lane_common::remembered(context.fingerprints, key(footprint), of_this_program, [&](const compare::Fingerprint&) { return inside; });
+    return lane_common::remembered(kept->by_footprint.store(), input, of_this_program, [&](const compare::Fingerprint&) { return inside; });
 }
 
 std::optional<emulate::Run> observed_run(const Context& context, std::uint64_t func, const Vector& spec, emulate::native_shadow::Shadow* shadow) {

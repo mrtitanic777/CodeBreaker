@@ -27,6 +27,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <string>
@@ -63,6 +64,9 @@ bool plain();
 struct FingerprintStore {
     std::function<std::optional<compare::Fingerprint>(std::string_view key)> get;
     std::function<void(std::string_view key, const compare::Fingerprint&)> put;
+    // The same for what KeptRuns files: many runs as one result.
+    std::function<std::optional<Bytes>(std::string_view key)> get_runs = {};
+    std::function<void(std::string_view key, ByteView)> put_runs = {};
 };
 FingerprintStore store_of(base::cache::Cache& cache);
 
@@ -75,6 +79,39 @@ FingerprintStore store_of(base::cache::Cache& cache);
 compare::Fingerprint remembered(const FingerprintStore& store, const std::optional<std::string>& key,
                                 const std::function<compare::Fingerprint()>& run,
                                 const std::function<bool(const compare::Fingerprint&)>& keep = nullptr);
+
+// The runs of one function, by input, kept as ONE result: read when the first is asked for, held in memory while the function is judged, filed
+// again by keep() if there are new ones. A judge asks for hundreds of runs of a function, and a result filed by itself costs more than most runs:
+// a third of a 32-bit judge's time went into its cache when every run was one.
+//
+//     KeptRuns runs(store, compare::cache_key_text("win32 <module> <function>"));
+//     fp = remembered(runs.store(), input_digest, run);   ...   runs.keep();
+//
+// Thread-safe. With no key they are only held in memory.
+class KeptRuns {
+public:
+    KeptRuns(FingerprintStore store, std::optional<std::string> key) : store_(std::move(store)), key_(std::move(key)) {}
+    KeptRuns(const KeptRuns&) = delete;
+    KeptRuns& operator=(const KeptRuns&) = delete;
+
+    std::optional<compare::Fingerprint> get(std::string_view input);
+    void put(std::string_view input, const compare::Fingerprint& fp);
+    void keep();
+    FingerprintStore store();   // get and put above, as remembered() takes them (this object must outlive it)
+
+private:
+    void load();                // (the lock is held)
+
+    std::mutex lock_;
+    const FingerprintStore store_;
+    const std::optional<std::string> key_;
+    bool loaded_ = false, fresh_ = false;
+    std::map<std::string, compare::Fingerprint, std::less<>> runs_;
+};
+
+// Runs by input as bytes, and back (none for bytes that are damaged). What many of them share -- the path, the calls, the memory left -- is there once.
+Bytes encode_runs(const std::map<std::string, compare::Fingerprint, std::less<>>& runs);
+std::optional<std::map<std::string, compare::Fingerprint, std::less<>>> decode_runs(ByteView data);
 
 // ---- calls, as two builds agree on them -----------------------------------------------------------------------------
 

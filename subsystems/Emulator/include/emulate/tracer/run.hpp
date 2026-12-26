@@ -93,6 +93,16 @@ struct Run {
     std::vector<Static *> statics;
     std::unordered_set<uint64_t> init_pages, mapped;
     std::unordered_map<uint64_t, int64_t> sentinels;          // landing address -> place
+    // the machine's own of both, the same for all its runs (none: the two above are all)
+    const std::unordered_map<uint64_t, int64_t> *common_sentinels = nullptr;
+    const std::unordered_set<uint64_t> *common_mapped = nullptr;
+    const int64_t *place_of(uint64_t address) const {
+        const auto &m = common_sentinels ? *common_sentinels : sentinels;
+        const auto it = m.find(address);
+        return it == m.end() ? nullptr : &it->second;
+    }
+    bool is_mapped(uint64_t base) const { return mapped.count(base) != 0 || (common_mapped && common_mapped->count(base) != 0); }
+    size_t mapped_count() const { return mapped.size() + (common_mapped ? common_mapped->size() : 0); }
     std::function<int(int32_t index, int64_t *out, int32_t cap)> resolver;   // an import entered (see cbtrace.h cbt_resolver)
     Shadow *shadow = nullptr;                               // the path explorer's, or none
     std::unordered_map<int64_t, std::vector<int64_t>> answers; // the resolver's answer per import, this run
@@ -107,6 +117,16 @@ struct Run {
     std::vector<uint64_t> saved_base;
     std::vector<std::vector<uint8_t>> saved_data;
     std::vector<bool> saved_none;                            // the page was not there before
+
+    // A jump through a pointer to nothing and a call of an import land in zeros, and Unicorn would translate a hundred and more `add [eax], al` for a
+    // run that stops at the second (it sorts every call the block makes into one list, which made it most of the time the judge took). An
+    // instruction that ends the block is put a little way in while it is translated, and taken out again before the first of them runs. The pages
+    // mapped on demand and the imports' landing places are not executable, so that Unicorn asks (hook_fetch) before it reads code from them.
+    bool fetching = false;                                   // a block is being translated from such a page, or was and has not run yet
+    uint64_t fence_at = 0;                                   // where the instruction is now (0: nowhere)
+    uint64_t fence_page = 0;                                 // the page to make executable when the block runs (0: none): one landing is enough
+    std::vector<uint64_t> fences;                            // where this run's short blocks end
+    uint64_t land_lo = 0, land_hi = 0;                       // the imports' landing places: never executable, so each has a short block
 
     // the record
     int64_t insn_count = 0;
@@ -188,6 +208,9 @@ void hook_mem(uc_engine *uc, uc_mem_type type, uint64_t address, int size, int64
 void hook_write(uc_engine *uc, uc_mem_type type, uint64_t address, int size, int64_t value, void *user);
 void hook_watch(uc_engine *uc, uc_mem_type type, uint64_t address, int size, int64_t value, void *user);
 bool hook_unmapped(uc_engine *uc, uc_mem_type type, uint64_t address, int size, int64_t value, void *user);
+bool hook_fetch(uc_engine *uc, uc_mem_type type, uint64_t address, int size, int64_t value, void *user);
+void lift_fence(Run *r);                                     // the page as it was again (Run::fetching)
+bool at_fence(Run *r, uint64_t address, uint32_t size);      // a crawl came to where a short block ends: it goes on with what the page holds
 void hook_intr(uc_engine *uc, uint32_t intno, void *user);
 int stand_in(Run *r, uint64_t address, int64_t hit);        // 0 answered, 1 go on, 2 stop
 void hook_branch(uc_engine *uc, uint64_t address, uint32_t size, void *user);

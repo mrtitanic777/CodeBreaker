@@ -23,6 +23,7 @@ struct UcLib {
     decltype(&uc_hook_del) hook_del = nullptr;
     decltype(&uc_emu_start) emu_start = nullptr;
     decltype(&uc_ctl) ctl = nullptr;
+    decltype(&uc_mem_protect) mem_protect = nullptr;
 };
 
 struct CsLib {

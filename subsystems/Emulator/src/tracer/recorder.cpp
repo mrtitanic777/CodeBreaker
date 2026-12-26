@@ -99,10 +99,9 @@ void code_step(Run *r, uint64_t address, uint32_t csize) {
     bool hit = false;
     int64_t code = 0;
     if (r->stub) {
-        auto it = r->sentinels.find(address);
-        if (it != r->sentinels.end()) {
+        if (const int64_t *place = r->place_of(address)) {
             hit = true;
-            code = it->second;
+            code = *place;
         }
     }
     if (!hit && r->pads && r->pads_lo <= address && address < r->pads_hi) {
@@ -201,6 +200,10 @@ void code_step(Run *r, uint64_t address, uint32_t csize) {
 
 void hook_code(uc_engine *, uint64_t address, uint32_t size, void *user) {
     Run *r = static_cast<Run *>(user);
+    if (r->fetching)
+        lift_fence(r);
+    if ((size == 1 || !r->fences.empty()) && at_fence(r, address, size))
+        return;
     if (!r->code_armed)
         return;
     code_step(r, address, size);
@@ -210,6 +213,8 @@ void hook_code(uc_engine *, uint64_t address, uint32_t size, void *user) {
 // code_step one instruction at a time from there on (`switched`).
 void hook_block(uc_engine *uc, uint64_t address, uint32_t size, void *user) {
     Run *r = static_cast<Run *>(user);
+    if (r->fetching)
+        lift_fence(r);
     if (r->switched)
         return;
     const uint64_t block_key = address << 32 | size;
@@ -224,7 +229,7 @@ void hook_block(uc_engine *uc, uint64_t address, uint32_t size, void *user) {
             return;
         }
     }
-    bool sentinel = r->sentinels.count(address) != 0;
+    bool sentinel = r->place_of(address) != nullptr;
     if ((r->stub && sentinel) || (r->pads && r->pads_lo <= address && address < r->pads_hi)) {
         r->last = nullptr;
         code_step(r, address, sentinel ? 2 : 1);

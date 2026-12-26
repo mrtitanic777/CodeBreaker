@@ -443,6 +443,36 @@ CB_TEST("base.cache.hold_drops_the_least_recently_used_first", [] {
     CB_CHECK_EQ(std::max(total, config.max_bytes), config.max_bytes);   // at or under the cap (shows the total if not)
 });
 
+CB_TEST("base.cache.the_cap_is_held_as_results_are_written_and_the_room_used_again", [] {
+    Sandbox sb;
+    cache::Config config = sb.config();
+    config.max_bytes = 400 * 1000;
+    {
+        cache::Cache c(config);
+        for (int i = 0; i < 12; ++i) c.put("lru", "k" + std::to_string(i), pattern(100000, i));   // (the first put looked, at nothing)
+    }
+    const auto live = [&] {   // the results' own bytes, and the file's
+        std::pair<std::uint64_t, std::uint64_t> sizes{0, 0};
+        for (const auto& e : stdfs::directory_iterator(config.state_dir / "lru")) {
+            if (e.path().extension() != ".cbc") continue;
+            auto db = cb::base::sqlite::Database::open(e.path());
+            db.query("PRAGMA wal_checkpoint(TRUNCATE)");
+            sizes = {static_cast<std::uint64_t>(std::get<std::int64_t>(db.query("SELECT sum(length(v)) FROM entry")[0][0])), stdfs::file_size(e.path())};
+        }
+        return sizes;
+    };
+    const std::uint64_t full = live().second;
+    CB_CHECK(full > config.max_bytes);
+    cache::Cache(config).put("lru", "new", pattern(1000, 99));   // another process's first result: it looks, and makes room
+    const auto [kept, size] = live();
+    CB_CHECK(kept <= config.max_bytes);
+    CB_CHECK(kept > 200000);
+    CB_CHECK(size >= full && size < full + 50000);               // the file keeps its size
+    CB_CHECK(cache::Cache(config).get("lru", "new").has_value());
+    cache::Cache(config).put("lru", "again", pattern(200000, 7));
+    CB_CHECK(live().second < full + 50000);                      // ... and new results go into the room
+});
+
 CB_TEST("base.cache.hold_also_counts_files_a_tool_wrote", [] {
     Sandbox sb;
     cache::Config config = sb.config();

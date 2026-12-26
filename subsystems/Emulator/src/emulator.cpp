@@ -82,8 +82,8 @@ struct IatSlot {
 struct Machine {
     std::unique_ptr<core16::Uc> uc;
     std::shared_ptr<CodeSet> code;
-    std::vector<native_trace::Sentinel> sentinels;               // import landing places
-    std::unordered_set<std::uint64_t> mapped;                    // page-group bases mapped (membership only)
+    native_trace::Common common;                                 // import landing places, and page-group bases mapped (membership only)
+    std::optional<native_trace::AddressRange> landing;           // ... and the pages they are in
     std::unordered_set<std::uint64_t> init_pages;                // pages given other contents than the file's (membership only)
     std::map<std::uint64_t, std::vector<IatSlot>> slots;         // page -> the import slots on it (written last, as ever)
     std::unique_ptr<core16::Uc::Context> context;
@@ -388,9 +388,9 @@ std::unique_ptr<Machine> Tracer::Impl::make_machine(const std::shared_ptr<const 
     uc.mem_write(module->va0, module->code);
     uc.mem_map(kScratchBase, kScratchSize);
     uc.mem_map(kStackBase, kStackSize);
-    mach->mapped.insert(secbase);
-    mach->mapped.insert(kScratchBase);
-    for (std::uint64_t a = kStackBase; a < std::uint64_t{kStackBase} + kStackSize; a += kPage) mach->mapped.insert(a);
+    mach->common.mapped.insert(secbase);
+    mach->common.mapped.insert(kScratchBase);
+    for (std::uint64_t a = kStackBase; a < std::uint64_t{kStackBase} + kStackSize; a += kPage) mach->common.mapped.insert(a);
     auto in_image = [&](std::uint64_t base) { return secbase <= base && base < secbase + image_size; };
     auto in_scratch = [&](std::uint64_t base) { return kScratchBase <= base && base < std::uint64_t{kScratchBase} + kScratchSize; };
 
@@ -413,11 +413,12 @@ std::unique_ptr<Machine> Tracer::Impl::make_machine(const std::shared_ptr<const 
             mem_init.push_back(MemoryInit{iat_va, Bytes(slot.sentinel.begin(), slot.sentinel.end())});
             mach->slots[iat_va & kPageMask].push_back(slot);
             if (((iat_va + 3) & kPageMask) != (iat_va & kPageMask)) mach->slots[(iat_va + 3) & kPageMask].push_back(slot);
-            mach->sentinels.push_back({sent, {name.dll, name.name}});
+            mach->common.add({sent, {name.dll, name.name}});
             sent += kSentinelStride;
         }
         const std::uint64_t span = (imports.size() * std::uint64_t{kSentinelStride} + (kPage - 1)) & kPageMask;
         mem_init.push_back(MemoryInit{kSentinelBase, Bytes(span, 0)});   // map and zero the sentinel landing region
+        mach->landing = native_trace::AddressRange{kSentinelBase, std::uint64_t{kSentinelBase} + span};
     }
     // pages given other contents before the run are not "as in the file"
     for (std::size_t i = 0; i < mem_init.size(); ++i) {
@@ -430,7 +431,7 @@ std::unique_ptr<Machine> Tracer::Impl::make_machine(const std::shared_ptr<const 
     for (const MemoryInit& item : mem_init) {
         for (std::uint64_t a = item.address; a < std::uint64_t{item.address} + item.data.size();) {
             const std::uint64_t base = a & kPageMask;
-            if (!mach->mapped.contains(base) && !in_image(base) && !in_scratch(base)) need.insert(base);
+            if (!mach->common.mapped.contains(base) && !in_image(base) && !in_scratch(base)) need.insert(base);
             a = base + kPage;
         }
     }
@@ -444,8 +445,9 @@ std::unique_ptr<Machine> Tracer::Impl::make_machine(const std::shared_ptr<const 
         run = std::make_pair(base, std::uint64_t{kPage});
     }
     if (run) uc.mem_map(run->first, run->second);
-    mach->mapped.insert(need.begin(), need.end());
+    mach->common.mapped.insert(need.begin(), need.end());
     for (const MemoryInit& item : mem_init) uc.mem_write(item.address, item.data);
+    if (mach->landing) native_trace::close_landing(static_cast<uc_struct*>(uc.handle()), mach->landing->lo, mach->landing->hi - mach->landing->lo);
     mach->context = uc.context_save();
     return mach;
 }
@@ -495,7 +497,7 @@ Trace Tracer::trace(std::string_view module, const FuncSelector& function, const
     if (!mach) mach = s.make_machine(loaded, overlay, secbase, size, stub, reuse ? std::vector<MemoryInit>() : options.mem_init);
     core16::Uc& uc = *mach->uc;
 
-    std::unordered_set<std::uint64_t> mapped = mach->mapped;
+    std::vector<std::uint64_t> mapped;   // by this run, besides the machine's own
     std::unordered_set<std::uint64_t> init_pages = mach->init_pages;
     for (const MemoryInit& item : options.mem_init) emu_each_page(item.address, item.data.size(), [&](std::uint64_t page) { init_pages.insert(page); });
     std::map<std::uint64_t, std::optional<Bytes>> saved;   // page -> what it held (none: not there before)
@@ -506,9 +508,9 @@ Trace Tracer::trace(std::string_view module, const FuncSelector& function, const
             for (std::uint64_t a = item.address; a < std::uint64_t{item.address} + item.data.size();) {
                 const std::uint64_t base = a & kPageMask;
                 if (!saved.contains(base)) {
-                    if (!mapped.contains(base) && !in_image(base) && !in_scratch(base)) {
+                    if (!mach->common.mapped.contains(base) && !in_image(base) && !in_scratch(base)) {
                         uc.mem_map(base, kPage);
-                        mapped.insert(base);
+                        mapped.push_back(base);
                         saved.emplace(base, std::nullopt);
                     } else {
                         saved.emplace(base, uc.mem_read(base, kPage));
@@ -525,7 +527,7 @@ Trace Tracer::trace(std::string_view module, const FuncSelector& function, const
         }
         const std::uint64_t top = (kStackTop - 4 * (args.size() + 1)) & kPageMask;
         for (std::uint64_t base = top; base < std::uint64_t{kStackTop} + 1; base += kPage) {
-            if (!saved.contains(base) && mapped.contains(base)) saved.emplace(base, uc.mem_read(base, kPage));
+            if (!saved.contains(base) && mach->common.mapped.contains(base)) saved.emplace(base, uc.mem_read(base, kPage));
         }
     }
 
@@ -562,14 +564,16 @@ Trace Tracer::trace(std::string_view module, const FuncSelector& function, const
     o.cache = &mach->code->cache;
     o.statics = mach->code->statics;
     for (const std::uint64_t p : init_pages) o.init_pages.push_back(p);
-    o.mapped.assign(mapped.begin(), mapped.end());
+    o.mapped = std::move(mapped);
     if (reuse) {
         std::vector<std::uint64_t> keys;
         for (const auto& [base, held] : saved) keys.push_back(base);
         o.saved = std::move(keys);
     }
-    o.sentinels = mach->sentinels;
-    if (stub && !options.stub_at.empty()) {   // functions entered as if they were imports: a landing at an address replaces one made for it
+    o.common = &mach->common;
+    o.landing = mach->landing;
+    if (stub && !options.stub_at.empty()) {
+        o.sentinels = mach->common.sentinels;   // functions entered as if they were imports: a landing at an address replaces one made for it
         for (const native_trace::Sentinel& extra : options.stub_at) {
             const auto same = std::find_if(o.sentinels.begin(), o.sentinels.end(), [&](const auto& have) { return have.address == extra.address; });
             if (same != o.sentinels.end()) *same = extra;

@@ -32,6 +32,24 @@ std::string single_quoted(std::string_view s) {
     return out;
 }
 
+constexpr std::string_view kRunsKind = "function_runs";   // what KeptRuns files
+constexpr std::uint32_t kRunsLayout = 0x6672'0001;        // "fr", layout 1
+
+// A number in as few bytes as it takes, seven bits each, the lowest first.
+void number(io::ByteWriter& w, std::uint64_t v) {
+    for (; v >= 0x80; v >>= 7) w.u8(static_cast<std::uint8_t>(v | 0x80));
+    w.u8(static_cast<std::uint8_t>(v));
+}
+std::uint64_t number(io::ByteReader& r) {
+    std::uint64_t v = 0;
+    for (int shift = 0; shift < 64; shift += 7) {
+        const std::uint8_t b = r.u8();
+        v |= std::uint64_t{b & 0x7Fu} << shift;
+        if ((b & 0x80) == 0) return v;
+    }
+    throw FormatError("kept runs", r.pos(), "a number of more than 64 bits");
+}
+
 }  // namespace
 
 // ---- the switches ---------------------------------------------------------------------------------------------------
@@ -47,6 +65,8 @@ FingerprintStore store_of(base::cache::Cache& cache) {
     return FingerprintStore{
         [&cache](std::string_view key) { return compare::cache_get(cache, key); },
         [&cache](std::string_view key, const compare::Fingerprint& fp) { compare::cache_put(cache, key, fp); },
+        [&cache](std::string_view key) { return cache.get(kRunsKind, key, kRunsLayout); },
+        [&cache](std::string_view key, ByteView runs) { cache.put(kRunsKind, key, runs, kRunsLayout); },
     };
 }
 
@@ -58,6 +78,128 @@ compare::Fingerprint remembered(const FingerprintStore& store, const std::option
     compare::Fingerprint fp = run();
     if (!fp.err && (!keep || keep(fp)) && store.put) store.put(*key, fp);
     return fp;
+}
+
+void KeptRuns::load() {
+    if (loaded_) return;
+    loaded_ = true;
+    if (!key_ || !store_.get_runs) return;
+    if (const std::optional<Bytes> kept = store_.get_runs(*key_))
+        if (auto runs = decode_runs(*kept)) runs_ = std::move(*runs);
+}
+
+std::optional<compare::Fingerprint> KeptRuns::get(std::string_view input) {
+    const std::lock_guard<std::mutex> guard(lock_);
+    load();
+    const auto it = runs_.find(input);
+    return it != runs_.end() ? std::optional<compare::Fingerprint>(it->second) : std::nullopt;
+}
+
+void KeptRuns::put(std::string_view input, const compare::Fingerprint& fp) {
+    const std::lock_guard<std::mutex> guard(lock_);
+    load();
+    runs_.insert_or_assign(std::string(input), fp);
+    fresh_ = true;
+}
+
+void KeptRuns::keep() {
+    const std::lock_guard<std::mutex> guard(lock_);
+    if (!fresh_ || !key_ || !store_.put_runs) return;
+    fresh_ = false;
+    store_.put_runs(*key_, encode_runs(runs_));
+}
+
+FingerprintStore KeptRuns::store() {
+    return FingerprintStore{
+        [this](std::string_view input) { return get(input); },
+        [this](std::string_view input, const compare::Fingerprint& fp) { put(input, fp); },
+    };
+}
+
+Bytes encode_runs(const std::map<std::string, compare::Fingerprint, std::less<>>& runs) {
+    io::ByteWriter head, shared;   // the runs; what they share, each piece once and named by its number
+    std::map<Bytes, std::uint64_t> numbers;
+    const auto piece = [&](const auto& write) {
+        io::ByteWriter w;
+        write(w);
+        const auto [it, fresh] = numbers.try_emplace(w.take(), numbers.size());
+        if (fresh) {
+            number(shared, it->first.size());
+            shared.bytes(it->first);
+        }
+        number(head, it->second);
+    };
+    const auto addresses = [&](const std::vector<std::int64_t>& list) {   // (ascending as a rule: the steps between them are small)
+        piece([&](io::ByteWriter& w) {
+            std::int64_t last = 0;
+            for (const std::int64_t a : list) {
+                const std::uint64_t step = static_cast<std::uint64_t>(a) - static_cast<std::uint64_t>(last);
+                number(w, (step << 1) ^ (static_cast<std::int64_t>(step) < 0 ? ~std::uint64_t{0} : 0));
+                last = a;
+            }
+        });
+    };
+    for (const auto& [input, fp] : runs) {
+        number(head, input.size());
+        head.bytes(as_bytes(input));
+        piece([&](io::ByteWriter& w) { base::cache::Codec<std::vector<std::string>>::write(w, fp.deps); });
+        piece([&](io::ByteWriter& w) { base::cache::Codec<std::optional<std::string>>::write(w, fp.writes); });
+        addresses(fp.cov);
+        addresses(fp.reach);
+        compare::Fingerprint rest = fp;   // (what is left of it is short)
+        rest.deps.clear();
+        rest.writes.reset();
+        rest.cov.clear();
+        rest.reach.clear();
+        piece([&](io::ByteWriter& w) { base::cache::Codec<compare::Fingerprint>::write(w, rest); });
+    }
+    io::ByteWriter out;
+    number(out, runs.size());
+    number(out, numbers.size());
+    out.bytes(shared.data());
+    out.bytes(head.data());
+    return out.take();
+}
+
+std::optional<std::map<std::string, compare::Fingerprint, std::less<>>> decode_runs(ByteView data) {
+    std::map<std::string, compare::Fingerprint, std::less<>> runs;
+    try {
+        io::ByteReader r(data, "kept runs");
+        const std::uint64_t count = number(r), pieces = number(r);
+        std::vector<ByteView> shared;
+        for (std::uint64_t i = 0; i < pieces; ++i) shared.push_back(r.bytes(static_cast<std::size_t>(number(r))));
+        const auto piece = [&]() -> io::ByteReader {
+            const std::uint64_t n = number(r);
+            if (n >= shared.size()) throw FormatError("kept runs", r.pos(), "no such piece");
+            return io::ByteReader(shared[static_cast<std::size_t>(n)], "kept runs");
+        };
+        const auto addresses = [&] {
+            io::ByteReader p = piece();
+            std::vector<std::int64_t> list;
+            std::uint64_t last = 0;
+            while (p.remaining() != 0) {
+                const std::uint64_t n = number(p);
+                last += (n >> 1) ^ ((n & 1) != 0 ? ~std::uint64_t{0} : 0);
+                list.push_back(static_cast<std::int64_t>(last));
+            }
+            return list;
+        };
+        for (std::uint64_t i = 0; i < count; ++i) {
+            std::string input(as_text(r.bytes(static_cast<std::size_t>(number(r)))));
+            io::ByteReader deps = piece(), writes = piece();
+            std::vector<std::int64_t> cov = addresses(), reach = addresses();
+            io::ByteReader rest = piece();
+            compare::Fingerprint fp = base::cache::Codec<compare::Fingerprint>::read(rest);
+            fp.deps = base::cache::Codec<std::vector<std::string>>::read(deps);
+            fp.writes = base::cache::Codec<std::optional<std::string>>::read(writes);
+            fp.cov = std::move(cov);
+            fp.reach = std::move(reach);
+            runs.emplace(std::move(input), std::move(fp));
+        }
+    } catch (const FormatError&) {   // damaged or short
+        return std::nullopt;
+    }
+    return runs;
 }
 
 // ---- calls, as two builds agree on them -----------------------------------------------------------------------------

@@ -557,6 +557,13 @@ std::set<Va> Image::held_code_addresses() {
 // Does the code at `va` read like a function: no instruction a compiler never emits, no run of zero bytes, no
 // address the loader writes in the middle of an instruction, and a return or a jump within `most` instructions.
 bool Image::looks_like_code(Va va, int most) {
+    // (the search for functions asks again of every address it has not settled, round after round; the file's bytes and marks do not change)
+    const auto [it, fresh] = code_looks_.try_emplace({va, most}, false);
+    if (fresh) it->second = reads_as_code(va, most);
+    return it->second;
+}
+
+bool Image::reads_as_code(Va va, int most) {
     const Span* s = span(va);
     const Bytes head = read(va, 8);
     if (s == nullptr || head.size() < 8) return false;
@@ -568,11 +575,13 @@ bool Image::looks_like_code(Va va, int most) {
     if (printable) return false;
     const Va off = va - s->va;
     const Va len = std::min<Va>(static_cast<Va>(kLongestInstruction) * most, static_cast<Va>(s->data.size()) - off);
-    Decoder::Batch batch;
-    decoder_->disassemble(batch, s->data.data() + off, static_cast<std::size_t>(len), va, 0);
     int n = 0;
-    for (std::size_t k = 0; k < batch.count; ++k) {
-        const cs_insn& ci = batch.insns[k];
+    for (Va at = 0; at < len;) {   // one at a time: most are told by the first few
+        Decoder::Batch batch;
+        decoder_->disassemble(batch, s->data.data() + off + at, static_cast<std::size_t>(len - at), va + at, 1);
+        if (batch.count == 0) break;
+        const cs_insn& ci = batch.insns[0];
+        at += ci.size;
         const std::string_view mn = ci.mnemonic;
         const std::size_t sp = mn.find_last_of(" \t");
         const std::string_view last = sp == std::string_view::npos ? mn : mn.substr(sp + 1);   // after a rep/lock prefix

@@ -49,7 +49,7 @@ constexpr std::uint32_t kSleepSlot = kBase + 0x2050;       // the import address
 
 // The functions of the module, as offsets in its code section.
 constexpr std::uint32_t kAdd = 0x00, kSleepy = 0x20, kLoop = 0x50, kInvalid = 0x70, kClobber = 0x90, kReadMem = 0xB0, kCaller = 0x100,
-                        kGiven = 0x120, kReadScratch = 0x140;
+                        kGiven = 0x120, kReadScratch = 0x140, kNowhere = 0x160, kWritten = 0x180, kLate = 0x1C0;
 
 // The code section of the main module.
 Bytes emu_main_text() {
@@ -72,6 +72,14 @@ Bytes emu_main_text() {
     // void given(void) { Sleep((HANDLE*)0x200010); }   int read_scratch(void) { return *(int*)0x200010; }
     emu_place(t, kGiven, {0x55, 0x8B, 0xEC, 0x68, 0x10, 0x00, 0x20, 0x00, 0xFF, 0x15, 0x50, 0x20, 0x40, 0x00, 0x5D, 0xC3});
     emu_place(t, kReadScratch, {0x55, 0x8B, 0xEC, 0xA1, 0x10, 0x00, 0x20, 0x00, 0x5D, 0xC3});
+    // int nowhere(void) { int x = *(int*)0; return ((int (*)(void))0)() + x; }
+    emu_place(t, kNowhere, {0x55, 0x8B, 0xEC, 0x8B, 0x0D, 0x00, 0x00, 0x00, 0x00, 0x31, 0xC0, 0xFF, 0xD0, 0x5D, 0xC3});
+    // calls the page at 0 after writing `mov al,5 ; ret` there, then again after writing `mov al,9 ; ret`: returns 5 * 256 + 9
+    emu_place(t, kWritten, {0x55, 0x8B, 0xEC, 0x53, 0xC7, 0x05, 0x00, 0x00, 0x00, 0x00, 0xB0, 0x05, 0xC3, 0x00, 0x31, 0xD2, 0x31, 0xC0, 0xFF, 0xD2,
+                            0x88, 0xC4, 0x89, 0xC3, 0xC7, 0x05, 0x00, 0x00, 0x00, 0x00, 0xB0, 0x09, 0xC3, 0x00, 0xFF, 0xD2, 0x88, 0xDC, 0x88, 0xFC, 0x5B, 0x5D, 0xC3});
+    // writes `mov al,7 ; ret` 52 bytes into the page at 0 and a `jmp` there at its start, past the zeros a block of them would end in
+    emu_place(t, kLate, {0x55, 0x8B, 0xEC, 0xC7, 0x05, 0x34, 0x00, 0x00, 0x00, 0xB0, 0x07, 0xC3, 0x00, 0xC7, 0x05, 0x00, 0x00, 0x00, 0x00, 0xEB, 0x32, 0x00, 0x00,
+                         0x31, 0xC0, 0xFF, 0xD0, 0x5D, 0xC3});
     return t;
 }
 
@@ -449,6 +457,35 @@ CB_TEST("emulate.emulator.memory_the_caller_supplies_is_there_and_a_kept_machine
         CB_CHECK_EQ(fresh.record.lazy_maps.size(), kept.record.lazy_maps.size());
         CB_CHECK_EQ(fresh.record.insn_count, kept.record.insn_count);
         CB_CHECK(fresh.esp_delta == kept.esp_delta);
+    }
+});
+
+CB_TEST("emulate.emulator.a_call_of_nothing_lands_in_zeros_and_code_written_there_runs_as_written", [] {
+    Modules mods;
+    Tracer tracer(mods.environment());
+    auto run = [&](std::uint32_t function, bool reuse, bool wild) {
+        TraceOptions o;
+        o.reuse = o.fast = o.lean = reuse;
+        o.stop_wild = wild;
+        return tracer.trace("main.dll", FuncSelector{std::uint64_t{function}}, o);
+    };
+    for (int i = 0; i < 3; ++i) {
+        for (const bool reuse : {false, true}) {
+            const Trace nowhere = run(kNowhere, reuse, false);   // two instructions of the zeros, then a stand-in for the return
+            CB_CHECK(nowhere.exit == Exit::Returned);
+            CB_CHECK_EQ(nowhere.ret.value_or(1), 0u);
+            CB_CHECK_EQ(nowhere.record.lazy_maps.size(), std::size_t{1});   // (the page was mapped by the read)
+            const std::vector<std::uint64_t> path = emu_path_of(nowhere);
+            CB_CHECK(std::find(path.begin(), path.end(), 0u) != path.end());
+            CB_CHECK(std::find(path.begin(), path.end(), 4u) == path.end());
+            CB_CHECK(run(kNowhere, reuse, true).exit == Exit::Truncated);
+            const Trace written = run(kWritten, reuse, false);
+            CB_CHECK(written.exit == Exit::Returned);
+            CB_CHECK_EQ(written.ret.value_or(0) & 0xFFFF, 0x0509u);
+            const Trace late = run(kLate, reuse, false);
+            CB_CHECK(late.exit == Exit::Returned);
+            CB_CHECK_EQ(late.ret.value_or(0), 7u);
+        }
     }
 });
 

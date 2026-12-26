@@ -6,6 +6,8 @@
 #include <atomic>
 #include <cstring>
 #include <format>
+#include <fstream>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -27,6 +29,7 @@
 #include "core/crypto.hpp"
 #include "core/error.hpp"
 #include "core/env.hpp"
+#include "core/file_lock.hpp"
 #include "core/fs.hpp"
 #include "core/io.hpp"
 #include "core/log.hpp"
@@ -50,7 +53,10 @@ constexpr const char* kDbExtension = ".cbc";
 // The files of the earlier implementation: state/cache/<kind>/<generation>.sqlite, one table entry(k, v, used). Their
 // generation names are that code's (a digest of its own revision values), which only that code can compute.
 constexpr const char* kLegacyExtension = ".sqlite";
-constexpr std::size_t kOldestPerFile = 4000;
+constexpr const char* kHolding = "_holding.lock";                   // held by the process that brings a scope under its cap
+constexpr std::int64_t kLogKept = std::int64_t{32} << 20;          // a write-ahead log is cut back to this when it is started again
+constexpr std::size_t kOldestPerFile = 100000;
+constexpr std::size_t kDeletedAtOnce = 10000;
 constexpr int kHoldRounds = 16;
 
 // The kinds the assemblers and compilers fill: pure functions of inputs their keys name by content, kept in the
@@ -113,6 +119,21 @@ std::uint64_t size_of(const stdfs::path& p) {
         ec.clear();
     }
     return total;
+}
+
+// What a database file holds, without the room inside it that new results will fill, as its header says (what is still in the log is not seen).
+std::uint64_t held_in(const stdfs::path& file) {
+    std::array<char, 100> head{};
+    std::ifstream in(file, std::ios::binary);
+    if (!in.read(head.data(), head.size()) || std::memcmp(head.data(), "SQLite format 3", 16) != 0) return 0;
+    const auto big_endian = [&](std::size_t at, std::size_t bytes) {
+        std::uint64_t v = 0;
+        for (std::size_t i = 0; i < bytes; ++i) v = v << 8 | static_cast<std::uint8_t>(head[at + i]);
+        return v;
+    };
+    const std::uint64_t page = big_endian(16, 2);   // (1: the size that does not fit, 65536)
+    const std::uint64_t pages = big_endian(28, 4), free = big_endian(36, 4);
+    return (page == 1 ? 65536 : page) * (pages - std::min(pages, free));
 }
 
 void remove_quietly(const stdfs::path& p) {
@@ -303,6 +324,7 @@ Database open_cache_file(const stdfs::path& file) {
         const std::int64_t v = version.empty() || version[0].empty() ? 0 : as_int(version[0][0]);
         if (v == kFormatVersion) {
             db.exec("PRAGMA synchronous=NORMAL");
+            db.query(std::format("PRAGMA journal_size_limit={}", kLogKept));
             return db;
         }
         if (v == 0) {
@@ -409,7 +431,7 @@ void ResultCache::put(std::string_view kind_name, std::string_view key, ByteView
     if (written < kCheckEvery && impl_->looked) return;
     impl_->written = 0;
     impl_->looked = true;
-    hold();
+    hold_as_written();
 }
 
 stdfs::path ResultCache::path(std::string_view kind_name, std::string_view key) {
@@ -461,10 +483,12 @@ std::map<std::string, std::vector<Stored>> stored_under(const stdfs::path& base)
     return out;
 }
 
-std::uint64_t total_size(const stdfs::path& base) {
+// `held`: what counts of a database's file (none: all of it, and its log).
+std::uint64_t total_size(const stdfs::path& base, const std::function<std::uint64_t(const stdfs::path&)>& held = nullptr) {
     std::uint64_t total = 0;
-    for (const auto& [kind, entries] : stored_under(base))
-        for (const Stored& s : entries) total += size_of(s.path);
+    for (const auto& [kind, entries] : stored_under(base)) {
+        for (const Stored& s : entries) total += held && s.is_db && !s.legacy ? held(s.path) : size_of(s.path);
+    }
     std::error_code ec;
     if (stdfs::is_directory(base / kDropped, ec)) total += size_of(base / kDropped);
     return total;
@@ -516,14 +540,18 @@ std::set<Group> kept_generations(const std::vector<Stored>& entries, const std::
 struct OldEntry {
     std::int64_t used;
     std::uint64_t size;
-    stdfs::path db;        // empty for a file
+    const stdfs::path* db; // null for a file
     std::int64_t row_id;   // the row of a database entry
     stdfs::path file;      // the file of a path() result
 };
 
 }  // namespace
 
-std::uint64_t ResultCache::hold(std::optional<std::uint64_t> state_cap) {
+std::uint64_t ResultCache::hold(std::optional<std::uint64_t> state_cap) { return hold_scopes(state_cap, false); }
+
+void ResultCache::hold_as_written() { hold_scopes(std::nullopt, true); }
+
+std::uint64_t ResultCache::hold_scopes(std::optional<std::uint64_t> state_cap, bool as_written) {
     std::uint64_t freed = 0;
     const std::pair<stdfs::path, std::uint64_t> scopes[] = {{config_.state_dir, state_cap.value_or(config_.max_bytes)},
                                                            {config_.shared_dir, config_.shared_max_bytes}};
@@ -546,12 +574,30 @@ std::uint64_t ResultCache::hold(std::optional<std::uint64_t> state_cap) {
         } catch (const IoError&) {
         }
     };
+    const auto held_now = [&](const stdfs::path& file) -> std::uint64_t {   // (with what the log says)
+        try {
+            return with_db(file, [](Database& db) {
+                const auto number = [&](const char* pragma) { return as_int(db.query(pragma).at(0).at(0)); };
+                return static_cast<std::uint64_t>((number("PRAGMA page_count") - number("PRAGMA freelist_count")) * number("PRAGMA page_size"));
+            });
+        } catch (const IoError&) {
+            return 0;
+        }
+    };
+    const auto size_now = [&](const stdfs::path& base) { return as_written ? total_size(base, held_now) : total_size(base); };
     for (const auto& [base, cap] : scopes) {
         if (base.empty()) continue;
-        bool shrunk = false;
+        std::optional<file_lock::FileLock> holding;
+        if (as_written) {   // (a look at the files' headers, as a rule all there is to it)
+            if (total_size(base, held_in) <= cap) continue;
+            holding = file_lock::try_acquire(base / kHolding);
+            if (!holding) continue;
+        }
+        bool shrunk = as_written;
         for (int round = 0; round < kHoldRounds; ++round) {
-            const std::uint64_t total = total_size(base);
-            if (total <= cap) break;
+            const std::uint64_t total = size_now(base);
+            // (as results are written the second round goes on to four fifths: the first may not have reached it)
+            if (total <= (as_written && round > 0 ? cap / 5 * 4 + cap / 100 : cap)) break;
             const auto stores = stored_under(base);
             if (!shrunk) {   // (the logs folded in first: they may be most of it)
                 for (const auto& [kind, entries] : stores)
@@ -572,7 +618,7 @@ std::uint64_t ResultCache::hold(std::optional<std::uint64_t> state_cap) {
                                              : "SELECT e.rowid, u.used, length(e.k) + length(e.v) FROM usage u "
                                                "JOIN entry e ON e.k = u.k ORDER BY u.used LIMIT ?";
                                 for (const Row& r : db.query(oldest, {Value(static_cast<std::int64_t>(kOldestPerFile))}))
-                                    olds.push_back({as_int(r[1]), static_cast<std::uint64_t>(as_int(r[2])), s.path, as_int(r[0]), {}});
+                                    olds.push_back({as_int(r[1]), static_cast<std::uint64_t>(as_int(r[2])), &s.path, as_int(r[0]), {}});
                                 return 0;
                             });
                         } catch (const IoError&) {
@@ -584,7 +630,7 @@ std::uint64_t ResultCache::hold(std::optional<std::uint64_t> state_cap) {
                             if (!it->is_regular_file(e2)) continue;
                             const std::uintmax_t n = it->file_size(e2);
                             const std::int64_t t = mtime_seconds(it->path(), e2);
-                            if (!e2) olds.push_back({t, n, {}, 0, it->path()});
+                            if (!e2) olds.push_back({t, n, nullptr, 0, it->path()});
                         }
                     }
                 }
@@ -596,26 +642,29 @@ std::uint64_t ResultCache::hold(std::optional<std::uint64_t> state_cap) {
             std::vector<stdfs::path> files_gone;
             for (const OldEntry& o : olds) {
                 if (got >= need) break;
-                if (o.db.empty()) files_gone.push_back(o.file);
-                else rows_gone[o.db].push_back(o.row_id);
+                if (o.db == nullptr) files_gone.push_back(o.file);
+                else rows_gone[*o.db].push_back(o.row_id);
                 got += o.size;
             }
             if (got == 0) break;
             for (const stdfs::path& f : files_gone) remove_quietly(f);
-            for (const auto& [file, ids] : rows_gone) {
+            for (auto& [file, ids] : rows_gone) {
+                std::sort(ids.begin(), ids.end());   // (in the order they lie in the file)
                 try {
                     with_db(file, [&](Database& db) {
-                        Database::Transaction tx(db);
-                        for (std::int64_t id : ids) {
-                            db.exec("DELETE FROM entry WHERE rowid=?", {Value(id)});   // (its time of use goes by trigger)
+                        for (std::size_t at = 0; at < ids.size(); at += kDeletedAtOnce) {   // (whoever writes meanwhile waits for one part only)
+                            Database::Transaction tx(db);
+                            for (std::size_t i = at; i < std::min(ids.size(), at + kDeletedAtOnce); ++i) {
+                                db.exec("DELETE FROM entry WHERE rowid=?", {Value(ids[i])});   // (its time of use goes by trigger)
+                            }
+                            tx.commit();
                         }
-                        tx.commit();
                         return 0;
                     });
                 } catch (const IoError&) {
                     continue;
                 }
-                shrink(file);
+                if (!as_written) shrink(file);
             }
             freed += got;
         }

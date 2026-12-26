@@ -2,6 +2,8 @@
 // memory digest, a run's fingerprint, the argument patterns, the guided/explored limits and the verdict boundary.
 #include "verify/lane_common.hpp"
 
+#include <limits>
+
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
@@ -128,6 +130,55 @@ CB_TEST("verify.lane_common.store_of_reaches_the_process_cache", [] {
     const compare::Fingerprint again = lc::remembered(store, key, run);
     CB_CHECK_EQ(runs, 1);
     CB_CHECK(first == again);
+});
+
+CB_TEST("verify.lane_common.kept_runs_are_one_result", [] {
+    fs::ScopedEnv on("CB_NO_FP_CACHE", std::nullopt);
+    std::map<std::string, Bytes, std::less<>> filed;
+    int read = 0, written = 0;
+    const lc::FingerprintStore store{nullptr, nullptr,
+                                     [&](std::string_view key) -> std::optional<Bytes> {
+                                         ++read;
+                                         const auto it = filed.find(key);
+                                         return it != filed.end() ? std::optional<Bytes>(it->second) : std::nullopt;
+                                     },
+                                     [&](std::string_view key, ByteView runs) {
+                                         ++written;
+                                         filed[std::string(key)] = Bytes(runs.begin(), runs.end());
+                                     }};
+    const auto made = [](int i) {
+        compare::Fingerprint f = sample(i);
+        f.deps = {"A(1)", std::format("B({})", i % 2)};
+        f.writes = i % 3 == 0 ? std::nullopt : std::optional<std::string>("w");
+        f.cov = {0, 3, 9};
+        f.reach = {-5, 0x401000, 0x401003, 0x401000, std::numeric_limits<std::int64_t>::min(), std::numeric_limits<std::int64_t>::max()};
+        f.ret_float = 7u;
+        return f;
+    };
+    int runs = 0;
+    const auto judge = [&](int upto) {
+        lc::KeptRuns kept(store, "f");
+        for (int round = 0; round < 2; ++round)
+            for (int i = 0; i < upto; ++i)
+                CB_CHECK(lc::remembered(kept.store(), std::string(1, static_cast<char>(i)), [&] { ++runs; return made(i); }) == made(i));
+        kept.keep();
+        kept.keep();
+    };
+    judge(20);
+    CB_CHECK(runs == 20 && read == 1 && written == 1);
+    judge(20);
+    CB_CHECK(runs == 20 && read == 2 && written == 1);   // nothing new: nothing filed
+    judge(21);
+    CB_CHECK(runs == 21 && written == 2);
+    CB_CHECK(filed["f"].size() < 21 * compare::encode(made(1)).size() / 2);
+    const Bytes whole = filed["f"];
+    CB_CHECK_EQ(lc::decode_runs(whole)->size(), std::size_t{21});
+    CB_CHECK(!lc::decode_runs(ByteView(whole).first(whole.size() / 2)));   // damaged: as if there were none
+    CB_CHECK(!lc::decode_runs(Bytes{}));
+    lc::KeptRuns nameless(store, std::nullopt);
+    nameless.put("a", made(1));
+    nameless.keep();
+    CB_CHECK(nameless.get("a").has_value() && written == 2);
 });
 
 CB_TEST("verify.lane_common.call_text", [] {

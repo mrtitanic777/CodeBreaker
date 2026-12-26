@@ -63,6 +63,10 @@ void forget_code(uc_struct* engine, std::uint64_t begin, std::uint64_t end) {
     tracer::ucl().ctl(engine, UC_CTL_WRITE(UC_CTL_TB_REMOVE_CACHE, 2), begin, end);
 }
 
+void close_landing(uc_struct* engine, std::uint64_t begin, std::uint64_t size) {
+    tracer::ucl().mem_protect(engine, begin, size, UC_PROT_READ | UC_PROT_WRITE);
+}
+
 HookHost::HookHost() : impl_(std::make_unique<Impl>()) {}
 HookHost::~HookHost() = default;
 
@@ -72,14 +76,18 @@ struct TraceRun::Impl {
     std::unique_ptr<tr::Run> owned;                      // this run's own state and hooks (no host)
     tr::Run* run = nullptr;
     HookHost::Impl* host = nullptr;
-    std::vector<ImportName> names;                       // by place in options.sentinels
+    // The import at a place, in the list this run goes by.
+    const ImportName& name_at(std::int64_t place) const {
+        const auto& list = options.common && options.sentinels.empty() ? options.common->sentinels : options.sentinels;
+        return list.at(static_cast<std::size_t>(place)).import;
+    }
     std::exception_ptr raised;                           // what the resolver threw, carried out of the run
     bool attached = false;
 
     // An import entered: its argument count and what it gives back, as cbtrace.h's resolver wants them.
     int resolve(std::int32_t index, std::int64_t* out, std::int32_t cap) {
         try {
-            const ImportName& import = names.at(static_cast<std::size_t>(index));
+            const ImportName& import = name_at(index);
             ImportAnswer answer;
             if (import.dll == "CALLBACK") {
                 answer.argc = 0;
@@ -105,7 +113,7 @@ struct TraceRun::Impl {
 
     std::string api_text(std::int64_t code) const {
         if (code < 0) return std::format("CALLBACK!{}", -code - 1);
-        const ImportName& n = names.at(static_cast<std::size_t>(code));
+        const ImportName& n = name_at(code);
         return n.dll + "!" + n.name;
     }
 
@@ -189,6 +197,10 @@ TraceRun::TraceRun(uc_struct* engine, Options options) : impl_(std::make_unique<
         r.quiet_lo = o.quiet->lo;
         r.quiet_hi = o.quiet->hi;
     }
+    if (o.landing) {
+        r.land_lo = o.landing->lo;
+        r.land_hi = o.landing->hi;
+    }
     r.lean_low_end = o.lean_low_end;
     r.lean_high_begin = o.lean_high_begin;
     for (StaticId id : o.statics) {
@@ -201,7 +213,10 @@ TraceRun::TraceRun(uc_struct* engine, Options options) : impl_(std::make_unique<
     if (o.saved) r.saved_keys.insert(o.saved->begin(), o.saved->end());
     for (std::size_t i = 0; i < o.sentinels.size(); ++i) {
         r.sentinels.emplace(o.sentinels[i].address, static_cast<std::int64_t>(i));   // (a repeated address keeps the first place)
-        s.names.push_back(o.sentinels[i].import);
+    }
+    if (o.common) {
+        r.common_mapped = &o.common->mapped;
+        if (o.sentinels.empty()) r.common_sentinels = &o.common->places;
     }
     Impl* self = &s;
     r.resolver = [self](std::int32_t index, std::int64_t* out, std::int32_t cap) { return self->resolve(index, out, cap); };
@@ -243,6 +258,7 @@ void TraceRun::after_host_start() {
 int TraceRun::start(std::uint64_t begin, std::uint64_t until, std::size_t count) {
     before_host_start();
     const uc_err status = tracer::ucl().emu_start(impl_->engine, begin, until, 0, count);
+    tr::lift_fence(impl_->run);
     after_host_start();
     return static_cast<int>(status);
 }

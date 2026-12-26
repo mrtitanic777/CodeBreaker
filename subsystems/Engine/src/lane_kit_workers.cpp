@@ -8,10 +8,12 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <optional>
 #include <thread>
 
 #include "core/error.hpp"
 #include "core/env.hpp"
+#include "core/file_lock.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
 #include "core/parallel.hpp"
@@ -46,17 +48,16 @@ int kit_judge_share(const jobs::Args& args) {
     const verify::lanes::Built built = lane->reopen(handed, module);   // (the asking program's build: one made again here could lack functions it has)
     const std::set<std::string_view> have(built.items.begin(), built.items.end());
     if (trace) std::fprintf(stderr, "judge share: %zu names, the build opened after %.2f s\n", names.size(), since());
-    // The workers of one batch share its names: each takes the next one nobody has (a folder made under `claims` is the claim: only one process
-    // can make it), so a worker that is given quick functions takes more of them and all finish together.
-    const stdfs::path claims = args.size() > 2 ? fs::from_text(args.at(2)) : stdfs::path();
+    // The workers of one batch share its names: each takes the next one nobody has (a ticket of `claims` is the claim), so a worker that is given
+    // quick functions takes more of them and all finish together.
+    std::optional<file_lock::Tickets> claims;
+    if (args.size() > 2) claims.emplace(fs::from_text(args.at(2)));
     std::vector<std::string> mine;
     jobs::TokenWriter body;
-    for (std::size_t i = 0; i < names.size(); ++i) {
+    std::size_t in_turn = 0;
+    const auto next = [&] { return claims ? static_cast<std::size_t>(claims->next()) : in_turn++; };
+    for (std::size_t i = next(); i < names.size(); i = next()) {
         const std::string& name = names[i];
-        if (!claims.empty()) {
-            std::error_code ec;
-            if (!stdfs::create_directory(claims / std::to_string(i), ec)) continue;   // (already taken, or the folder is gone: not this worker's)
-        }
         mine.push_back(name);
         jobs::TokenWriter& out = body;
         store::Judgement j = store::not_run();
@@ -130,7 +131,7 @@ std::optional<std::map<std::string, store::Judgement>> LaneKit::judge_apart(cons
     const std::size_t workers =static_cast<std::size_t>(parallel::workers(impl_->config.worker_policy()));
     const std::size_t shares = std::min(workers, batch.names.size() / kNamesPerShare);
     if (shares < 2) return std::nullopt;   // (too few to share out: the caller's threads judge)
-    // One hand-over for the batch: the names, and the folder the workers claim them in (see kit_judge_share).
+    // One hand-over for the batch: the names, and the tickets the workers claim them by (see kit_judge_share).
     jobs::Handover hand("judge");
     jobs::TokenWriter in;
     write_settings(in, impl_->config);
@@ -140,7 +141,8 @@ std::optional<std::map<std::string, store::Judgement>> LaneKit::judge_apart(cons
     in.text(batch.built.handed);
     hand.write("in.txt", in.str());
     const stdfs::path claims = hand.file("claims");
-    fs::make_dirs(claims);
+    file_lock::Tickets::make(claims);
+    file_lock::Tickets mine(claims);
     std::vector<char> ok(shares, 0);
     std::vector<std::thread> running;
     for (std::size_t s = 0; s < shares; ++s) {
@@ -156,9 +158,15 @@ std::optional<std::map<std::string, store::Judgement>> LaneKit::judge_apart(cons
     }
     // The parent judges too, from the build it has open (the workers are still opening theirs), taking names from the same claims.
     std::map<std::string, store::Judgement> out;
-    for (std::size_t i = 0; i < batch.names.size(); ++i) {
-        std::error_code ec;
-        if (!stdfs::create_directory(claims / std::to_string(i), ec)) continue;
+    const auto next = [&]() -> std::uint64_t {
+        try {
+            return mine.next();
+        } catch (const Error& e) {   // (the workers are waited for all the same)
+            log::warn(std::format("reconstruct: {}", e.what()));
+            return batch.names.size();
+        }
+    };
+    for (std::uint64_t i = next(); i < batch.names.size(); i = next()) {
         try {
             out.emplace(batch.names[i], batch.built.judge(batch.names[i]));
         } catch (const std::exception& e) {   // isolation boundary: one function

@@ -234,6 +234,11 @@ Built Win32Lane::reopen(const std::string& handed, const stdfs::path& module_pat
 
 store::Judgement Win32Lane::judge_function(const Context& context, const Item& item) {
     const base::StageTimer total("judge.function (total)");
+    const struct KeepRuns {
+        const Context& context;
+        std::uint64_t function;
+        ~KeepRuns() { context.keep_runs(function); }
+    } keep_runs{context, item.va};
     const store::Judgement made = lane_common::judged([&]() -> store::Judgement {
         const Shape shape = item.regs == 2 ? Shape(&Win32Lane::in_ecx_edx) : item.regs == 1 ? Shape(&Win32Lane::in_ecx) : Shape();
         const auto shaped = [&](const Vector& v) {

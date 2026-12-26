@@ -184,6 +184,7 @@ private:
     bool jump_table(const Function& fn, const Instruction& ins, const std::map<Va, Instruction>& seen, JumpTable& out);
     std::set<Va> held_code_addresses();
     bool looks_like_code(Va va, int most = 48);
+    bool reads_as_code(Va va, int most);   // (looks_like_code, worked out)
 
     ImageKind kind_;
     int bits_;
@@ -201,6 +202,7 @@ private:
     std::vector<Va> roots_;
     std::vector<Va> discovered_order_;
     std::unordered_set<Va> discovered_set_;
+    std::map<std::pair<Va, int>, bool> code_looks_;   // what looks_like_code has said
     std::map<Va, std::unique_ptr<Function>> decoded_;
     std::unique_ptr<Decoder> decoder_;
 };

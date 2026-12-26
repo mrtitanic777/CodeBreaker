@@ -4,6 +4,8 @@
 // pages back after the run.
 #include "emulate/tracer/run.hpp"
 
+#include <algorithm>
+
 namespace cb::emulate::tracer {
 
 void Run::save_page(uint64_t base) {
@@ -35,6 +37,8 @@ void hook_mem(uc_engine *uc, uc_mem_type type, uint64_t address, int size, int64
         return;
     }
     bool is_write = type == UC_MEM_WRITE;
+    if (is_write && r->land_lo <= address && address < r->land_hi)   // (not executable: Unicorn does not see to it)
+        ucl().ctl(uc, UC_CTL_WRITE(UC_CTL_TB_REMOVE_CACHE, 2), address, address + span);
     if (!is_write && !r->reads)
         return;
     if (is_write) {
@@ -96,6 +100,8 @@ void hook_write(uc_engine *uc, uc_mem_type, uint64_t address, int size, int64_t 
     for (Static *s : r->statics)
         if (s->lo <= address && address < s->hi)
             r->dirty = true;
+    if (r->land_lo <= address && address < r->land_hi)   // (not executable: Unicorn does not see to it)
+        ucl().ctl(uc, UC_CTL_WRITE(UC_CTL_TB_REMOVE_CACHE, 2), address, address + span);
     r->lean_seen++;
     if (r->lean_seen <= MAX_MEM) {
         uint64_t pc = (r->switched || !r->fast) ? reg(uc, UC_X86_REG_EIP) : 0;
@@ -109,6 +115,74 @@ void hook_watch(uc_engine *, uc_mem_type, uint64_t address, int size, int64_t, v
     static_cast<Run *>(user)->watched.insert(address << 8 | uint64_t(size > 1 ? size & 0xFF : 1));
 }
 
+// Code is read at `address`, the first of a block: end it among the zeros that follow, past the 17th instruction, where a crawl through them is
+// stopped. Two bytes, so that it ends whichever of them an instruction begins at.
+static void put_fence(Run *r, uint64_t address) {
+    constexpr size_t LOOK = 256, CRAWL = 36, LEAST = 48;
+    uint8_t held[LOOK];
+    const size_t n = size_t(std::min<uint64_t>(LOOK, PAGE - (address & (PAGE - 1))));
+    if (ucl().mem_read(r->uc, address, held, n) != UC_ERR_OK)
+        return;
+    size_t zeros = 0;
+    for (size_t i = 0; i < n; i++) {
+        zeros = held[i] == 0 ? zeros + 1 : 0;
+        if (zeros < CRAWL + 2 || i < LEAST + 1)
+            continue;
+        const uint8_t hlt[2] = {0xF4, 0xF4};
+        if (ucl().mem_write(r->uc, address + i - 1, hlt, 2) == UC_ERR_OK) {
+            r->fence_at = address + i - 1;
+            r->fences.push_back(r->fence_at);
+        }
+        return;
+    }
+}
+
+void lift_fence(Run *r) {
+    if (!r->fetching)
+        return;
+    r->fetching = false;
+    if (r->fence_at != 0) {
+        const uint8_t zero[2] = {0, 0};
+        ucl().mem_write(r->uc, r->fence_at, zero, 2);   // (a host's write: the block translated stays)
+        r->fence_at = 0;
+    }
+    if (r->fence_page != 0) {   // from now on a page like any other: Unicorn drops what it translated of one that is written to only when it is executable
+        ucl().mem_protect(r->uc, r->fence_page - 1, PAGE, UC_PROT_ALL);
+        r->fence_page = 0;
+    }
+}
+
+bool at_fence(Run *r, uint64_t address, uint32_t size) {
+    bool here = false;
+    if (r->land_lo <= address && address < r->land_hi && size == 1) {   // (a kept machine's block of an earlier run)
+        uint8_t b = 1;
+        here = ucl().mem_read(r->uc, address, &b, 1) == UC_ERR_OK && b == 0;
+    }
+    for (size_t i = 0; i < r->fences.size() && !here; i++)
+        if (r->fences[i] - 1 <= address && address <= r->fences[i] + 1) {
+            r->fences.erase(r->fences.begin() + std::ptrdiff_t(i));
+            here = true;
+        }
+    if (!here)
+        return false;
+    const uint64_t page = address & ~(PAGE - 1);
+    ucl().ctl(r->uc, UC_CTL_WRITE(UC_CTL_TB_REMOVE_CACHE, 2), page, page + PAGE);
+    set_reg(r->uc, UC_X86_REG_EIP, address);
+    return true;
+}
+
+// Code is about to be read from a page that is not executable: told of every read of a block's translation, the first of which is its start.
+bool hook_fetch(uc_engine *, uc_mem_type, uint64_t address, int, int64_t, void *user) {
+    Run *r = static_cast<Run *>(user);
+    if (r->fetching)
+        return true;
+    r->fetching = true;
+    if (!(r->land_lo <= address && address < r->land_hi))
+        r->fence_page = (address & ~(PAGE - 1)) + 1;   // (page 0 is one of them)
+    put_fence(r, address);
+    return true;
+}
+
 // An unmapped access: map the page(s) it spans, zeroed, and retry; keep the fault.  Two bails,
 // by count: too many pages mapped, and faults that map nothing new.
 bool hook_unmapped(uc_engine *uc, uc_mem_type type, uint64_t address, int size, int64_t, void *user) {
@@ -117,15 +191,15 @@ bool hook_unmapped(uc_engine *uc, uc_mem_type type, uint64_t address, int size, 
     uint64_t lo = address & ~(PAGE - 1), hi = (address + span - 1) & ~(PAGE - 1);
     int newly = 0;
     for (uint64_t base = lo; base < hi + PAGE; base += PAGE) {
-        if (r->mapped.count(base))
+        if (r->is_mapped(base))
             continue;
         r->gov_n++;                            // maps count toward the per-function budget
-        if (int64_t(r->mapped.size()) >= MAX_MAPS || (r->gov_ceil && r->gov_n > r->gov_ceil)) {
+        if (int64_t(r->mapped_count()) >= MAX_MAPS || (r->gov_ceil && r->gov_n > r->gov_ceil)) {
             r->truncated = r->governed = true;
             r->stop();
             return false;
         }
-        if (ucl().mem_map(uc, base, PAGE, UC_PROT_ALL) != UC_ERR_OK)
+        if (ucl().mem_map(uc, base, PAGE, UC_PROT_READ | UC_PROT_WRITE) != UC_ERR_OK)
             return false;                      // truly can't map -> let it fault
         r->mapped.insert(base);
         newly++;

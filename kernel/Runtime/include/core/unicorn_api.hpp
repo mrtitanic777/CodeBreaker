@@ -46,7 +46,7 @@ struct Api {
 // emulators, the tests and the tools all call it through this table, never through a library or table of their own.
 //
 // Unicorn keeps global state (the translator's code buffer and its page of exception handling) that opening and closing an engine and mapping
-// memory into one touch, and the gate runs machines on several threads. So uc_open, uc_close, uc_mem_map, uc_mem_map_ptr and uc_mem_unmap in
+// memory into one touch, and the gate runs machines on several threads. So uc_open, uc_close, uc_mem_map, uc_mem_map_ptr, uc_mem_unmap and uc_mem_protect in
 // this table are the library's own, each taken under one program-wide lock: a caller never has to remember it. The lock guards the library,
 // not any engine; an engine itself still belongs to one thread.
 const Api& api();

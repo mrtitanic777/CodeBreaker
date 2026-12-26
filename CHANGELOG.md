@@ -7,6 +7,10 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **Building a 32-bit program takes about half the processor time** (2026-12-26): WordPad 108 seconds before and 56 now, Paint 176 and 94, with the same
+  results. Its thousands of small sources and objects stay in memory, so a virus scanner no longer reads each of them (Windows Defender spent about 20 seconds
+  more on WordPad). `CB_BUILD_FILES=1` writes them to the build folder, to look at.
+
 ## 4.0.1 — 2026-12-26
 
 - **The Windows XP version finds files asked for by their long path** (2026-12-26): XP's C runtime refuses a path that starts with `\\?\`, so there the updater

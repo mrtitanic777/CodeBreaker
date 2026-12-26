@@ -67,6 +67,8 @@ int attach(Run *r) {
     if (!e)
         e = add(r, UC_HOOK_MEM_READ_UNMAPPED | UC_HOOK_MEM_WRITE_UNMAPPED | UC_HOOK_MEM_FETCH_UNMAPPED,
                 reinterpret_cast<void *>(hook_unmapped), 1, 0);
+    if (!e && !emu::unicorn::is_own())   // (CodeBreaker's own engine translates nothing, and runs what is in any page)
+        e = add(r, UC_HOOK_MEM_FETCH_PROT, reinterpret_cast<void *>(hook_fetch), 1, 0);
     if (!e) e = add(r, UC_HOOK_INTR, reinterpret_cast<void *>(hook_intr), 1, 0);
     if (!e && r->lean)
         e = add(r, UC_HOOK_MEM_WRITE, reinterpret_cast<void *>(hook_write), r->lean_high_begin, 0xFFFFFFFFull);

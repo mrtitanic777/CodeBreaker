@@ -5,6 +5,7 @@
 #include <cctype>
 #include <cstring>
 #include <mutex>
+#include <string>
 #include <unordered_map>
 
 namespace cb::emulate::tracer {
@@ -72,6 +73,8 @@ static bool starts(const char *s, const char *prefix) {
     return strncmp(s, prefix, strlen(prefix)) == 0;
 }
 
+static int64_t callee_pops_at(const uint8_t *before, uint64_t ret);
+
 int64_t callee_pops(uc_engine *uc, uint64_t ret) {
     uint8_t after[3], before[64];
     if (ucl().mem_read(uc, ret, after, 3) != UC_ERR_OK)
@@ -80,6 +83,19 @@ int64_t callee_pops(uc_engine *uc, uint64_t ret) {
         return 0;
     if (ret < 64 || ucl().mem_read(uc, ret - 64, before, 64) != UC_ERR_OK)
         return 0;
+    // Every run asks it again of the same calls, and finding where the instructions before one start takes up to 60 decodes.
+    thread_local std::unordered_map<std::string, int64_t> known;
+    const auto [it, fresh] = known.try_emplace(std::string(reinterpret_cast<const char *>(before), 64), 0);
+    if (!fresh)
+        return it->second;
+    const int64_t pops = it->second = callee_pops_at(before, ret);
+    if (known.size() > 20000)
+        known.clear();
+    return pops;
+}
+
+// What a call that ends at `ret` was given on the stack, by the 64 bytes before that.
+static int64_t callee_pops_at(const uint8_t *before, uint64_t ret) {
     csh h = decoder();
     for (int start = 0; start < 60; start++) {
         cs_insn *insn = nullptr;

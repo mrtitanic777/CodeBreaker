@@ -94,6 +94,35 @@ std::optional<FileLock> acquire(const std::filesystem::path& file, const std::fu
     }
 }
 
+struct Tickets::Impl {
+    std::filesystem::path file;
+    HANDLE handle = INVALID_HANDLE_VALUE;
+};
+
+void Tickets::make(const std::filesystem::path& file) { fs::write_text(file, ""); }
+
+Tickets::Tickets(const std::filesystem::path& file) : impl_(std::make_unique<Impl>()) {
+    impl_->file = file;
+    // (the right to append and not to write: every write then goes to the end, whatever other processes add meanwhile)
+    impl_->handle = CreateFileW(file.c_str(), FILE_APPEND_DATA | SYNCHRONIZE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                                FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (impl_->handle == INVALID_HANDLE_VALUE) { const DWORD code = GetLastError(); throw IoError(file, static_cast<int>(code), "cannot open the tickets: " + win::error_message(code)); }
+}
+
+Tickets::~Tickets() {
+    if (impl_->handle != INVALID_HANDLE_VALUE) CloseHandle(impl_->handle);
+}
+
+std::uint64_t Tickets::next() {
+    DWORD written = 0;
+    LARGE_INTEGER end{};
+    if (!WriteFile(impl_->handle, "+", 1, &written, nullptr) || written != 1 || !SetFilePointerEx(impl_->handle, LARGE_INTEGER{}, &end, FILE_CURRENT)) {
+        const DWORD code = GetLastError();
+        throw IoError(impl_->file, static_cast<int>(code), "cannot take a ticket: " + win::error_message(code));
+    }
+    return static_cast<std::uint64_t>(end.QuadPart) - 1;
+}
+
 }  // namespace cb::file_lock
 
 #endif  // _WIN32

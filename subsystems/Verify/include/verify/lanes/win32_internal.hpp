@@ -128,6 +128,14 @@ public:
     void note_stray(std::uint64_t func) const;
     bool strayed(std::uint64_t func) const;
 
+    // The original's runs of a function, kept across judgements: those that stayed in its footprint under that, the others under the program.
+    // Held in memory from the first one asked for until keep_runs(), which files them: the end of the function's judgement.
+    struct Runs {
+        lane_common::KeptRuns by_footprint, by_program;
+    };
+    std::shared_ptr<Runs> runs(std::uint64_t func) const;
+    void keep_runs(std::uint64_t func) const noexcept;
+
     mutable std::mutex lock;   // guards the caches below
 
 private:
@@ -136,6 +144,7 @@ private:
     mutable std::map<std::uint64_t, Harvest> harvest_;
     mutable std::optional<std::vector<guided::MemInit>> filled_;
     mutable std::set<std::uint64_t> strayed_;
+    mutable std::map<std::uint64_t, std::shared_ptr<Runs>> runs_;
     mutable std::mutex footprints_lock_;
     mutable std::unique_ptr<const Win32Footprints> footprints_;
     mutable bool footprints_failed_ = false;

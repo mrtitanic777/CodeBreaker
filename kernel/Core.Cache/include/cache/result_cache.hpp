@@ -16,6 +16,8 @@
 //                used in a process the files of every other generation go: the code of now can never ask for them.
 //   THE CAP      all the caches of one scope together are held under `Config::max_bytes`. As results are written,
 //                past the cap the ones used longest ago go first, from any kind, until four fifths of it is used.
+//                One process does it at a time (<root>/_holding.lock), the others go on. What goes leaves room inside its file,
+//                which new results fill: only hold() asked for by name gives the room back to the disk.
 //
 // SCOPES       a State kind lives in the state folder (<state>/cache). A Shared kind -- what an assembler or a
 //              compiler made of its inputs, named by the bytes of the tools and files that went in (tool_bytes_id,
@@ -130,6 +132,9 @@ public:
     // state folder's cap for this call.
     std::uint64_t hold(std::optional<std::uint64_t> state_cap = std::nullopt);
 
+    // The same as results are written: nothing where another process does it now, and the room made stays in the files for new results.
+    void hold_as_written();
+
     // Found/missed lookups per kind in this process, for a run's summary.
     std::map<std::string, HitCount> counts() const;
     // What is on disk now, kind by kind (State scope, then Shared).
@@ -145,6 +150,7 @@ private:
     struct Kind;
     struct Impl;
     void open_kind(std::string_view name, Kind& kind);
+    std::uint64_t hold_scopes(std::optional<std::uint64_t> state_cap, bool as_written);
     Config config_;
     std::unique_ptr<Impl> impl_;
 };

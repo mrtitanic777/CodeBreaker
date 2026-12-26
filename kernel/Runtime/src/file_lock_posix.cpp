@@ -98,6 +98,30 @@ std::optional<FileLock> acquire(const std::filesystem::path& file, const std::fu
     }
 }
 
+struct Tickets::Impl {
+    std::filesystem::path file;
+    int fd = -1;
+};
+
+void Tickets::make(const std::filesystem::path& file) { fs::write_text(file, ""); }
+
+Tickets::Tickets(const std::filesystem::path& file) : impl_(std::make_unique<Impl>()) {
+    impl_->file = file;
+    impl_->fd = ::open(file.c_str(), O_WRONLY | O_APPEND | O_CLOEXEC);
+    if (impl_->fd < 0) throw IoError(file, errno, std::string("cannot open the tickets: ") + std::strerror(errno));
+}
+
+Tickets::~Tickets() {
+    if (impl_->fd >= 0) ::close(impl_->fd);
+}
+
+std::uint64_t Tickets::next() {
+    if (::write(impl_->fd, "+", 1) != 1) throw IoError(impl_->file, errno, std::string("cannot take a ticket: ") + std::strerror(errno));
+    const off_t end = ::lseek(impl_->fd, 0, SEEK_CUR);
+    if (end < 1) throw IoError(impl_->file, errno, std::string("cannot take a ticket: ") + std::strerror(errno));
+    return static_cast<std::uint64_t>(end) - 1;
+}
+
 }  // namespace cb::file_lock
 
 #endif  // !_WIN32
