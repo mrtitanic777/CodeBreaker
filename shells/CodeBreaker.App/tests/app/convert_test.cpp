@@ -11,7 +11,6 @@
 #include "formats/gb.hpp"
 #include "formats/xboxone_test_image.hpp"
 #include "formats/zip.hpp"
-#include "java/production.hpp"
 
 namespace cb::app::convert {
 namespace {
@@ -562,7 +561,7 @@ CB_TEST("app.convert.source_code_with_the_target_original_is_refused_and_names_t
 
 CB_TEST("app.convert.a_program_cannot_be_translated_yet_and_original_is_unchanged", [] {
     // (Java is a target only where a JDK is: without one the conversion stops at that, before what this checks)
-    if (!java::production::find_java(config::current())) throw testing::Skipped("needs a JDK");
+    if (!cap::missing_tool("jdk").empty()) throw testing::Skipped("needs a JDK");
     CvFixture f;
     f.input = testing::data_path("formats/testdata/lz32.dll");
     const Outcome done = convert(f.request(), standard_planner("java"), f.listener(), f.cancel);

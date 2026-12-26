@@ -245,7 +245,7 @@ CB_TEST("app.tools.advanced_shows_each_tool_by_its_state_and_attaches_what_a_per
                    R"({"id": "cmake", "name": "CMake", "role": "build", "description": "Builds.", "setting": "cmake", "value": "cmake.exe", "requires": ["cmake.exe"]})");
     fs::write_text(root / "config" / "tools" / "sdk.json",
                    R"({"id": "sdk", "name": "SDK", "role": "sdk", "description": "A kit.", "setting": "xbox360_sdk", "requires": ["bin"], "needed_for": "games"})");
-    fs::write_text(root / "settings.json", "{\"cmake\": \"C:/old/cmake.exe\"}");
+    fs::write_text(root / "settings.json", "{\"cmake\": \"" + testing::rooted("old/cmake.exe") + "\"}");
     fs::make_dirs(root / "kits" / "cmake" / "bin");
     fs::write_text(root / "kits" / "cmake" / "bin" / "cmake.exe", "");
     const std::string tools_file = fs::to_text(root / "attached.json");
@@ -299,10 +299,10 @@ CB_TEST("app.tools.settings_are_rows_a_form_can_edit_and_the_theme_is_remembered
         CB_CHECK(!can[1].ready && can[1].key == "xbox360_sdk" && can[1].folder);   // (no row at all: missing too)
     }
     CB_CHECK_EQ(settings::write(config, "low_load", "false", settings::Kind::Toggle), "");
-    CB_CHECK_EQ(settings::write(config, "masm", "C:/tools/masm", settings::Kind::Path), "");
+    CB_CHECK_EQ(settings::write(config, "masm", testing::rooted("tools/masm"), settings::Kind::Path), "");
     const config::Config again = config::Config::load(dir.path());
     CB_CHECK(!again.truthy("low_load"));
-    CB_CHECK_EQ(again.text("masm"), "C:/tools/masm");
+    CB_CHECK_EQ(again.text("masm"), testing::rooted("tools/masm"));
     CB_CHECK_EQ(again.text("workers"), "3");   // (what was there stays)
     // the theme
     const std::string file = fs::to_text(dir.path() / "app.json");

@@ -21,5 +21,16 @@
   {
    "program_files": "CMake/bin"
   }
- ]
+ ],
+ "elsewhere": {
+  "value": "cmake",
+  "requires": [
+   "cmake"
+  ],
+  "find": [
+   {
+    "on_path": "cmake"
+   }
+  ]
+ }
 }

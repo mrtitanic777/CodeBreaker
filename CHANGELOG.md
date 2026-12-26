@@ -22,6 +22,7 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **The version built with GCC, the one for Windows XP too, notices a file changed twice within a second** (2026-12-25): it kept using the first, and so a
   check could miss a broken function. A crash that would have put itself right is no longer reported as one; and the 64-bit version no longer hangs as a
   thread ends.
+- **Java and CMake are found on Linux** (2026-12-25): they were looked for under the names they have on Windows.
 - **A folder deleted a moment before can be made again on Windows** (2026-12-25): "Access is denied" came up while a virus scanner still had it open.
 
 ## 4.0.0 — 2026-12-24

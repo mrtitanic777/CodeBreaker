@@ -66,5 +66,25 @@
    "on_path": "javac.exe",
    "up": 1
   }
- ]
+ ],
+ "elsewhere": {
+  "value": "bin/java",
+  "requires": [
+   "bin/java",
+   "bin/javac"
+  ],
+  "find": [
+   {
+    "env": "JAVA_HOME"
+   },
+   {
+    "dir": "/usr/lib/jvm",
+    "children": true
+   },
+   {
+    "on_path": "javac",
+    "up": 1
+   }
+  ]
+ }
 }

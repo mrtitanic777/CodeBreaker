@@ -618,7 +618,7 @@
       "exports": [],
       "linked": true,
       "files": 51,
-      "lines": 6659,
+      "lines": 6681,
       "publicHeaderLines": 1557,
       "largestFile": "tests/cache_test.cpp",
       "largestFileLines": 669
@@ -2293,7 +2293,7 @@
       "exports": [],
       "linked": true,
       "files": 214,
-      "lines": 45611,
+      "lines": 45610,
       "publicHeaderLines": 5344,
       "largestFile": "src/app/Windows/window_render_win.cpp",
       "largestFileLines": 2501
@@ -2399,7 +2399,7 @@
   ],
   "totals": {
     "components": 64,
-    "lines": 1622259,
+    "lines": 1622280,
     "exports": 112
   }
 }

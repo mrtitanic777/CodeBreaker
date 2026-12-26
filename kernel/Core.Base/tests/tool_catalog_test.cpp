@@ -7,6 +7,7 @@
 
 #include "base/config.hpp"
 #include "core/fs.hpp"
+#include "core/sys.hpp"
 #include "core/testing.hpp"
 
 namespace tc = cb::config::tools;
@@ -84,6 +85,21 @@ CB_TEST("base.tool_catalog.a_tool_is_found_by_its_rules_and_the_newest_wins", []
     CB_CHECK(tc::home_of(catalog[1], found[1].value) == (root / "jdks" / "jdk-21").lexically_normal());
     const tc::Check old = tc::check(catalog[1], root / "jdks" / "jdk1.8");
     CB_CHECK(!old.ok && old.problem.find("older than 11") != std::string::npos);
+});
+
+CB_TEST("base.tool_catalog.another_system_has_its_own_names_and_places_for_a_tool", [] {
+    cb::fs::ScopedTempDir dir{"cbtoolcat"};
+    const stdfs::path root = dir.path();
+    tct_file(root / "windows" / "bin" / "java.exe");
+    tct_file(root / "linux" / "bin" / "java");
+    tct_file(root / "catalog" / "jdk.json",
+             R"({"id": "jdk", "name": "JDK", "role": "compiler", "description": "x", "setting": "java", "value": "bin/java.exe", "requires": ["bin/java.exe"],
+                 "find": [{"dir": ")" + (root / "windows").generic_string() + R"("}], "elsewhere": {"value": "bin/java", "requires": ["bin/java"],
+                 "find": [{"dir": ")" + (root / "linux").generic_string() + R"("}]}})");
+    const std::vector<tc::Detected> found = tc::scan(tc::load_catalog(root / "catalog"));
+    CB_CHECK_EQ(found.size(), 1u);
+    const stdfs::path expected = cb::sys::kWindows ? root / "windows" / "bin" / "java.exe" : root / "linux" / "bin" / "java";
+    CB_CHECK(stdfs::path(found[0].value) == expected.lexically_normal());
 });
 
 CB_TEST("base.tool_catalog.an_attached_tool_is_the_value_settings_json_does_not_give", [] {

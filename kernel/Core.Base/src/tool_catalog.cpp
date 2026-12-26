@@ -44,7 +44,13 @@ std::vector<std::string> tc_strings(const Json& j, const char* key) {
     return out;
 }
 
-Tool tc_tool(const Json& j) {
+// What an entry's "elsewhere" names takes the place of its own on a system that is not Windows (another program name, other folders to look in).
+Tool tc_tool(Json j) {
+    if constexpr (!sys::kWindows)
+        if (const auto other = j.find("elsewhere"); other != j.end() && other->is_object()) {
+            const Json here = *other;
+            for (const auto& [key, value] : here.items()) j[key] = value;
+        }
     Tool t;
     t.id = tc_string(j, "id");
     t.name = tc_string(j, "name");
