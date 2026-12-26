@@ -212,9 +212,8 @@ CB_TEST("emulate.unicorn_uc.float_register_is_the_first_word", [] {
     CB_CHECK_EQ(uc->reg_read_float(reg("EAX")), 12.0);
 });
 
-// Unicorn registers a vectored exception handler per machine (a stub on a page of its own) and frees it when the machine is closed; every
-// exception on any thread calls every such handler, so a machine closed while another thread throws once killed the process (an access
-// violation running the freed page). Machines are opened, run and closed on four threads while four others throw and catch.
+// Unicorn would register a vectored exception handler per machine and free it with the machine; every exception on any thread calls every
+// such handler, so a machine closed while another thread throws killed the process now and then (core/unicorn_api.cpp has it register none). Machines are opened, run and closed on four threads while four others throw and catch.
 CB_TEST("emulate.unicorn_uc.machines_close_while_other_threads_throw", [] {
     std::atomic<bool> done = false;
     std::atomic<int> thrown = 0;

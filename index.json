@@ -179,7 +179,7 @@
       "exports": [],
       "linked": true,
       "files": 135,
-      "lines": 24973,
+      "lines": 24940,
       "publicHeaderLines": 8398,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
@@ -1178,7 +1178,7 @@
       "exports": [],
       "linked": true,
       "files": 93,
-      "lines": 30444,
+      "lines": 30534,
       "publicHeaderLines": 2491,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
@@ -1255,8 +1255,8 @@
       "exports": [],
       "linked": true,
       "files": 112,
-      "lines": 40232,
-      "publicHeaderLines": 3785,
+      "lines": 40301,
+      "publicHeaderLines": 3787,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 3636
     },
@@ -1452,7 +1452,7 @@
       "exports": [],
       "linked": true,
       "files": 246,
-      "lines": 67613,
+      "lines": 67612,
       "publicHeaderLines": 8311,
       "largestFile": "src/cpu/own_x86.cpp",
       "largestFileLines": 1838
@@ -2399,7 +2399,7 @@
   ],
   "totals": {
     "components": 64,
-    "lines": 1623511,
+    "lines": 1623636,
     "exports": 112
   }
 }
