@@ -1996,7 +1996,10 @@ static bool sharesItsPlace(Funcdata* fd, const Symbol* sym) {
     for (VarnodeLocSet::const_iterator it = fd->beginLoc(e->getSize(), placed->getAddr()); it != fd->endLoc(e->getSize(), placed->getAddr()); ++it) {
       if ((*it)->isAnnotation() || !e->inUse((*it)->getUsePoint(*fd))) continue;
       const HighVariable* h = highOf(*it);
-      if (h != nullptr && const_cast<HighVariable*>(h)->getSymbol() != sym) return true;
+      // (one written into the expression that uses it, or with no name of its own, is no variable of the function's: LZEXPAND's LZSEEK keeps its structure)
+      if (h == nullptr || (*it)->isImplied()) continue;
+      const Symbol* other = const_cast<HighVariable*>(h)->getSymbol();
+      if (other != nullptr && other != sym) return true;
     }
   }
   return false;
