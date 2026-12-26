@@ -80,7 +80,7 @@ std::string compiler_identity(bool x86) {
     if (const auto cl = clang(); cl && !x86) {
         std::error_code ec;
         const auto size = stdfs::file_size(*cl, ec);
-        const auto time = stdfs::last_write_time(*cl, ec).time_since_epoch().count();
+        const auto time = cb::fs::last_write_time(*cl, ec).time_since_epoch().count();
         return "clang|" + fs::to_text(*cl) + "|" + std::to_string(ec ? 0 : size) + "|" + std::to_string(ec ? 0 : static_cast<long long>(time));
     }
     return "none";

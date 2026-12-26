@@ -967,7 +967,7 @@ stdfs::path treedump_folder(const DumpTools& tools) {
         const std::string name = fs::to_text(old.path().filename());
         if (!name.starts_with("treedump-") || old.path() == folder) continue;
         std::error_code age;
-        const auto written = stdfs::last_write_time(old.path(), age);
+        const auto written = cb::fs::last_write_time(old.path(), age);
         if (!age && now - written > std::chrono::hours(24 * 30)) stdfs::remove_all(old.path(), age);
     }
     return folder;

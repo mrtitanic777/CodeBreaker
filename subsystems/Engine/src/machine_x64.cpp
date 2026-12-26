@@ -201,7 +201,7 @@ std::shared_ptr<const Loaded> cached(const std::string& kind, const Loader& load
     static lane_kit::LoadCache<Loaded> cache(kCacheSize);
     std::error_code ec;
     const auto size = stdfs::file_size(path, ec);
-    const auto time = stdfs::last_write_time(path, ec).time_since_epoch().count();
+    const auto time = cb::fs::last_write_time(path, ec).time_since_epoch().count();
     const std::string key = std::format("{}|{}|{}|{}", kind, path.generic_string(), static_cast<std::uint64_t>(size), static_cast<std::int64_t>(time));
     if (const auto hit = cache.find(key)) return hit;
     std::shared_ptr<const Loaded> loaded = loader(path);

@@ -1,7 +1,14 @@
 // Tests of the test framework's skips (core/testing.hpp): opt_in and require say why a test did not run, and of which kind.
 #include "core/testing.hpp"
 
+#include <set>
+
 #include "core/fs.hpp"
+
+namespace cb::testing {
+const std::set<std::string>& kept_outside_list();
+std::filesystem::path missing_area_path(std::string_view relative);   // (core/migrated_areas.inc)
+}  // namespace cb::testing
 
 namespace ct = cb::testing;
 
@@ -57,4 +64,20 @@ CB_TEST("core.testing.required_inputs_name_the_skips_that_fail", [] {
     CB_CHECK(!ct::skip_is_required("needs clang", required));
     CB_CHECK(ct::required_inputs("").empty());
     CB_CHECK(!ct::skip_is_required("needs a JDK", ct::required_inputs("")));
+});
+
+// A file kept outside the repository is looked for where the list has it, on a machine without it too: a test that needs it is
+// skipped there. (Its area may span components: "build" is the kernel's build tools and the Build subsystem.)
+CB_TEST("core.testing.a_missing_file_kept_outside_is_looked_for_where_the_list_has_it", [] {
+    const std::filesystem::path repository = std::filesystem::path(CB_SOURCE_DIR).parent_path();
+    std::size_t in_components = 0;
+    for (const std::string& kept : ct::kept_outside_list()) {
+        const std::string name = ct::migrated_name(kept);
+        if (name == kept || kept.find("/tests/") == std::string::npos) continue;   // (tools/tests' own: not read by an area's name)
+        ++in_components;
+        CB_CHECK_EQ(ct::missing_area_path(name).lexically_relative(repository).generic_string(), kept);
+    }
+    CB_CHECK(in_components > 50);
+    CB_CHECK_EQ(ct::missing_area_path("build/testdata/no_such_file.bin").lexically_relative(repository).generic_string(),
+                std::string("kernel/Core.BuildTools/tests/testdata/no_such_file.bin"));
 });

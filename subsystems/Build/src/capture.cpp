@@ -312,7 +312,7 @@ void after(const Pending& capture, const ProcessSpec& spec, const ProcessResult&
         for (const std::string& o : pending->outputs) {
             stdfs::path path = resolve(pending->cwd, o);
             if (!is_file(path)) continue;
-            if (stdfs::last_write_time(path, ec) < pending->started) continue;   // (left there by an earlier run)
+            if (cb::fs::last_write_time(path, ec) < pending->started) continue;   // (left there by an earlier run)
             fs::write_file(pending->folder / "out" / path.filename(), fs::read_file(path));
             made.push_back({{"as", o}, {"file", path.filename().string()}});
         }

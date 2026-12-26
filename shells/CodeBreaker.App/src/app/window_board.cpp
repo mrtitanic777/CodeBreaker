@@ -702,7 +702,7 @@ std::pair<std::uint64_t, std::int64_t> board_scores_stamp_of(const std::filesyst
     const std::filesystem::path table = root / "c_scores.tsv";
     const std::uintmax_t size = std::filesystem::file_size(table, ec);
     if (ec) return {};
-    const auto when = std::filesystem::last_write_time(table, ec);
+    const auto when = cb::fs::last_write_time(table, ec);
     if (ec) return {};
     return {static_cast<std::uint64_t>(size), static_cast<std::int64_t>(when.time_since_epoch().count())};
 }

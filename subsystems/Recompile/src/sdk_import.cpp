@@ -1298,7 +1298,7 @@ Summary run(const stdfs::path& sdk, stdfs::path out, const cb::config::Config& c
     for (const auto* group : {&headers, &libraries})
         for (const stdfs::path& p : *group) {
             const auto size = stdfs::file_size(p, ec);
-            const auto time = stdfs::last_write_time(p, ec).time_since_epoch().count();
+            const auto time = cb::fs::last_write_time(p, ec).time_since_epoch().count();
             listing += std::format("{}\t{}\t{}\n", p.filename().string(), size, time);
         }
     const std::string fingerprint = hex(crypto::sha256(as_bytes(listing)));

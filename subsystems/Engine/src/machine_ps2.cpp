@@ -8,6 +8,7 @@
 #include <mutex>
 
 #include "core/error.hpp"
+#include "core/fs.hpp"
 #include "emulate/ee.hpp"
 #include "engine/lane_kit_shared.hpp"
 #include "engine/lane_registry.hpp"
@@ -52,7 +53,7 @@ std::shared_ptr<const Loaded> load(const stdfs::path& path) {
     static lane_kit::LoadCache<Loaded> cache(kCacheSize);
     std::error_code ec;
     const auto size = stdfs::file_size(path, ec);
-    const auto time = stdfs::last_write_time(path, ec).time_since_epoch().count();
+    const auto time = cb::fs::last_write_time(path, ec).time_since_epoch().count();
     const std::string key = std::format("{}|{}|{}", path.generic_string(), static_cast<std::uint64_t>(size), static_cast<std::int64_t>(time));
     if (const auto hit = cache.find(key)) return hit;
     std::optional<formats::ps2::Program> program = formats::ps2::read(path);

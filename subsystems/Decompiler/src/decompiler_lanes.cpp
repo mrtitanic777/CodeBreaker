@@ -893,7 +893,7 @@ c_text::Compilable32 Decompiler::compilable32(const std::filesystem::path& modul
 c_text::Compilable32 Decompiler::functions32(const std::filesystem::path& module, std::span<const Va> functions) {
     constexpr std::size_t kKept = 4;
     constexpr std::chrono::minutes kAge{1};
-    const std::string key = std::format("{}|{}|{}", fs::to_text(module), std::filesystem::file_size(module), std::filesystem::last_write_time(module).time_since_epoch().count());
+    const std::string key = std::format("{}|{}|{}", fs::to_text(module), std::filesystem::file_size(module), cb::fs::last_write_time(module).time_since_epoch().count());
     std::shared_ptr<const Described> described;
     {
         // (held while a module is described: two threads asking for functions of one module wait for the one description)

@@ -110,7 +110,14 @@ void kit_check_handed_over(std::string_view lane, const stdfs::path& module, std
     const auto makes = maker.lane_named(lane), judges = judge.lane_named(lane);
     if (!makes || !judges) throw cb::testing::Skipped("needs the lane's tools");
     const auto prepared = makes->prepare(module, state.path() / "work");
-    const verify::lanes::Built made = makes->build(*prepared, module, state.path() / "work");
+    const verify::lanes::Built made = [&] {
+        try {
+            return makes->build(*prepared, module, state.path() / "work");
+        } catch (const UsageError& e) {   // (a tool this machine lacks: OpenWatcom)
+            if (std::string_view(e.what()).find("is not set up") == std::string_view::npos) throw;
+            throw cb::testing::Skipped(std::string("needs the lane's tools: ") + e.what());
+        }
+    }();
     CB_CHECK(!made.handed.empty());
     const verify::lanes::Built opened = judges->reopen(made.handed, module);
     CB_CHECK(std::set<std::string>(opened.items.begin(), opened.items.end()) == std::set<std::string>(made.items.begin(), made.items.end()));

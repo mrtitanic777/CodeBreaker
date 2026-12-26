@@ -17,6 +17,14 @@
 #include <cstdlib>
 #include <new>
 
+// MinGW's GCC emulates thread_local: a thread's copy is heap memory that is freed as the thread ends, before the slot's
+// callback reads it. There the cache is this file's own memory, found through the slot itself.
+#if defined(__MINGW32__)
+#define CB_CACHE_IN_SLOT 1
+#else
+#define CB_CACHE_IN_SLOT 0
+#endif
+
 namespace {
 
 constexpr size_t kMax = 512;                     // largest pooled block
@@ -58,7 +66,9 @@ struct Cache {
     int count[kClasses];
     bool registered;                             // its address is in the thread's slot
 };
+#if !CB_CACHE_IN_SLOT
 thread_local Cache t_cache;
+#endif
 
 // An ending thread's lists, onto the shared ones.
 void WINAPI give_all(void* data) {
@@ -73,6 +83,29 @@ void WINAPI give_all(void* data) {
         }
         t->count[c] = 0;
     }
+#if CB_CACHE_IN_SLOT
+    HeapFree(GetProcessHeap(), 0, t);
+#endif
+}
+
+// The calling thread's cache; null: none to be had.
+inline Cache* thread_cache() {
+#if CB_CACHE_IN_SLOT
+    const DWORD error = GetLastError();          // (FlsGetValue clears it, and a delete may stand between a call and its GetLastError)
+    Cache* t = static_cast<Cache*>(FlsGetValue(g_fls));
+    if (t == nullptr) {
+        t = static_cast<Cache*>(HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(Cache)));
+        if (t != nullptr && !FlsSetValue(g_fls, t)) {
+            HeapFree(GetProcessHeap(), 0, t);
+            t = nullptr;
+        }
+        if (t != nullptr) t->registered = true;
+    }
+    SetLastError(error);
+    return t;
+#else
+    return &t_cache;
+#endif
 }
 
 // The thread's cache put in its slot, once: its lists go back when it ends.
@@ -96,6 +129,12 @@ void set_up() {
         return;
     }
     g_fls = FlsAlloc(&give_all);
+#if CB_CACHE_IN_SLOT
+    if (g_fls == FLS_OUT_OF_INDEXES) {           // (no slot, no caches)
+        g_state = -1;
+        return;
+    }
+#endif
     g_class = cls;
     g_base = g_top = base;
     g_state = 1;
@@ -160,7 +199,9 @@ inline void* alloc(size_t n) {
         if (g_state == 0) set_up();
         if (g_state > 0) {
             int c = class_of(n);
-            Cache& t = t_cache;
+            Cache* const own = thread_cache();
+            if (own == nullptr) return malloc(n ? n : 1);
+            Cache& t = *own;
             Block* b = t.list[c];
             if (!b && refill(t, c)) b = t.list[c];
             if (b) {
@@ -179,7 +220,9 @@ inline void release(void* p) {
     char* q = (char*)p;
     if (g_base && q >= g_base && q < g_base + kRange) {   // (the whole range: a slab another thread just made is in it)
         int c = g_class[(size_t)(q - g_base) / kSlab];
-        Cache& t = t_cache;
+        Cache* const own = thread_cache();
+        if (own == nullptr) return;              // (out of memory: the block is lost, not handed to the wrong heap)
+        Cache& t = *own;
         if (t.count[c] == 0) register_thread(t);   // (a thread that only frees: its blocks go back too)
         Block* b = (Block*)p;
         b->next = t.list[c];

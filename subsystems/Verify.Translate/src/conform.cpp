@@ -159,7 +159,7 @@ std::string cf_stamp(const config::Config& config) {
     const stdfs::path self = fs::executable_path();
     std::error_code ec;
     const std::string identity = std::format("{}:{}:{}\n", fs::to_text(self.filename()), stdfs::file_size(self, ec),
-                                             static_cast<long long>(stdfs::last_write_time(self, ec).time_since_epoch().count()));
+                                             static_cast<long long>(cb::fs::last_write_time(self, ec).time_since_epoch().count()));
     key.insert(key.end(), identity.begin(), identity.end());
     cf_stamp_tree(key, config.checkout_root() / "config" / "translate");
     cf_stamp_tree(key, config.checkout_root() / "config" / "java" / "api_maps");

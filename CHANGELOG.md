@@ -18,6 +18,9 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **`Discovery.exe` reports on an unknown computer** (2026-12-25): what it has, and which functions CodeBreaker needs that its Windows lacks. It changes nothing.
 - **The C compilers and the linker run on Linux** (2026-12-25), as does the assembler, and the period toolchains are found under `toolchains/` on any system.
 - **More of Windows 95's 32-bit programs run rebuilt** (2026-12-25): Paint and the Java viewer among them. What C cannot hand on stays assembly.
+- **The version built with GCC, the one for Windows XP too, notices a file changed twice within a second** (2026-12-25): it kept using the first, and so a
+  check could miss a broken function. A crash that would have put itself right is no longer reported as one; and the 64-bit version no longer hangs as a
+  thread ends.
 - **A folder deleted a moment before can be made again on Windows** (2026-12-25): "Access is denied" came up while a virus scanner still had it open.
 
 ## 4.0.0 — 2026-12-24

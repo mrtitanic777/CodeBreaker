@@ -62,6 +62,29 @@ inline const MigratedArea kMigratedAreas[] = {
     {"ui", "shells/CodeBreaker.App", true},
 };
 
+// Where a test's file that is not here belongs: in the component whose copy of it is kept outside the repository
+// (tools/tests/kept_outside.txt names it, or files in it when it is a folder), otherwise in the area's first component.
+std::filesystem::path missing_area_path(std::string_view relative) {
+    const std::filesystem::path repository = std::filesystem::path(CB_SOURCE_DIR).parent_path();
+    const std::size_t cut = relative.find_first_of("/\\");
+    const std::string_view head = relative.substr(0, cut);
+    const std::string_view rest = cut == std::string_view::npos ? std::string_view() : relative.substr(cut + 1);
+    const bool test_side = rest.find("testdata") != std::string_view::npos || rest.find("test_data") != std::string_view::npos;
+    std::filesystem::path home;
+    for (const MigratedArea& a : kMigratedAreas) {
+        if (head != a.area) continue;
+        const std::filesystem::path sub = a.shared ? std::filesystem::path(a.area) : std::filesystem::path();
+        const std::filesystem::path in_repository = (std::filesystem::path(a.component) / (test_side ? "tests" : "src") / sub / fs::from_text(rest)).lexically_normal();
+        const std::string name = in_repository.generic_string();
+        const auto kept = kept_outside_list().lower_bound(name);
+        const auto inside = kept_outside_list().lower_bound(name + "/");
+        if ((kept != kept_outside_list().end() && *kept == name) || (inside != kept_outside_list().end() && inside->starts_with(name + "/")))
+            return repository / in_repository;
+        if (home.empty()) home = repository / in_repository;
+    }
+    return home.empty() ? std::filesystem::path(CB_SOURCE_DIR) / fs::from_text(relative) : home;
+}
+
 inline std::filesystem::path migrated_area_path(std::string_view relative) {
     const std::filesystem::path repository = std::filesystem::path(CB_SOURCE_DIR).parent_path();
     const std::size_t cut = relative.find_first_of("/\\");
@@ -70,10 +93,8 @@ inline std::filesystem::path migrated_area_path(std::string_view relative) {
     if (head == "..") {   // the repository's own folders ("../config/java", "../work/x"): never through the old src/
         return (repository / fs::from_text(rest)).lexically_normal();
     }
-    const MigratedArea* first = nullptr;   // (an area may span components: formats and its driver folders; the first is its home)
     for (const MigratedArea& a : kMigratedAreas) {
         if (head != a.area) continue;
-        if (!first) first = &a;
         const std::filesystem::path comp = repository / std::filesystem::path(a.component);
         const std::filesystem::path sub = a.shared ? std::filesystem::path(a.area) : std::filesystem::path();
         const std::filesystem::path r = fs::from_text(rest);
@@ -83,13 +104,7 @@ inline std::filesystem::path migrated_area_path(std::string_view relative) {
             if (std::filesystem::exists(p, ec)) return p;
         }
     }
-    if (first) {
-        const std::filesystem::path comp = repository / std::filesystem::path(first->component);
-        const std::filesystem::path sub = first->shared ? std::filesystem::path(first->area) : std::filesystem::path();
-        const bool test_side = rest.find("testdata") != std::string_view::npos || rest.find("test_data") != std::string_view::npos;
-        return comp / (test_side ? "tests" : "src") / sub / fs::from_text(rest);
-    }
-    return std::filesystem::path(CB_SOURCE_DIR) / fs::from_text(relative);
+    return missing_area_path(relative);
 }
 
 // The old src/-relative name of a file now in a component ("decompile/x86.cpp" for subsystems/Decompiler/src/x86.cpp).

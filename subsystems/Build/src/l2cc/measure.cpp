@@ -172,7 +172,7 @@ Measured measure(x86cc::Target target, const std::string& header, const std::vec
             stdfs::remove_all(dir, ec);
             continue;
         }
-        const auto time = stdfs::last_write_time(dir / "u.c");
+        const auto time = cb::fs::last_write_time(dir / "u.c");
         std::optional<Bytes> from_l2;
         if (stdfs::exists(dir / "u.obj")) from_l2 = fs::read_file(dir / "u.obj");
         if (keep && from_l2) fs::write_file(dir / "l2.obj", *from_l2);   // (the L2 way's object, to be compared)
@@ -188,7 +188,7 @@ Measured measure(x86cc::Target target, const std::string& header, const std::vec
         args.push_back("u.c");
         const auto text_start = std::chrono::steady_clock::now();
         fs::write_text(dir / "u.c", std::string(kInclude) + f.text + "\n");
-        stdfs::last_write_time(dir / "u.c", time);
+        cb::fs::set_last_write_time(dir / "u.c", time);
         const x86cc::Run text = x86cc::compile(target, args, dir, environment);
         const double text_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - text_start).count();
         if (text.exit_code != 0 || !stdfs::exists(dir / "u.obj")) {

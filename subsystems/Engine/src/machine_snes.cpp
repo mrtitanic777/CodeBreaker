@@ -53,7 +53,7 @@ constexpr std::size_t kCacheSize = 8;     // programs kept loaded: the original 
 std::shared_ptr<const formats::snes::Rom> loaded_rom(const stdfs::path& path) {
     static lane_kit::LoadCache<formats::snes::Rom> cache(kCacheSize);
     std::error_code ec;
-    const std::string stamp = std::format("{}:{}", stdfs::file_size(path, ec), stdfs::last_write_time(path, ec).time_since_epoch().count());
+    const std::string stamp = std::format("{}:{}", stdfs::file_size(path, ec), cb::fs::last_write_time(path, ec).time_since_epoch().count());
     const std::string key = fs::to_text(path);
     if (const auto hit = cache.find(key, stamp)) return hit;
     auto rom = std::make_shared<const formats::snes::Rom>(formats::snes::read(path));

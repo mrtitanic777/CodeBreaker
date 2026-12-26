@@ -245,7 +245,7 @@ std::string kept_stamp(const std::filesystem::path& kept) {
         const std::filesystem::path f = kept / name;
         if (!std::filesystem::is_regular_file(f, ec)) continue;
         const auto size = std::filesystem::file_size(f, ec);
-        const auto time = std::filesystem::last_write_time(f, ec).time_since_epoch().count();
+        const auto time = cb::fs::last_write_time(f, ec).time_since_epoch().count();
         stamp += std::string(name) + ":" + std::to_string(size) + ":" + std::to_string(time) + ";";
     }
     return stamp;

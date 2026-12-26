@@ -10,6 +10,7 @@
 #include <mutex>
 
 #include "core/error.hpp"
+#include "core/fs.hpp"
 #include "emulate/sh2.hpp"
 #include "engine/lane_kit_shared.hpp"
 #include "engine/lane_registry.hpp"
@@ -81,7 +82,7 @@ void put_word(Bytes& out, std::uint32_t v) {
 std::shared_ptr<const fm::Disc> disc_of(const stdfs::path& path) {
     static lane_kit::LoadCache<fm::Disc> cache(kDiscsKept);
     std::error_code ec;
-    const std::string stamp = std::format("{}:{}", stdfs::file_size(path, ec), static_cast<std::int64_t>(stdfs::last_write_time(path, ec).time_since_epoch().count()));
+    const std::string stamp = std::format("{}:{}", stdfs::file_size(path, ec), static_cast<std::int64_t>(cb::fs::last_write_time(path, ec).time_since_epoch().count()));
     const std::string key = path.generic_string();
     if (const auto hit = cache.find(key, stamp)) return hit;
     auto disc = std::make_shared<const fm::Disc>(fm::read(path));

@@ -50,7 +50,8 @@ struct Guard {
     DWORD code = 0;
     // (a 32-bit program's list of handlers, as it was before the operation)
     decltype(NT_TIB::ExceptionList) const handlers = reinterpret_cast<NT_TIB*>(NtCurrentTeb())->ExceptionList;
-    PVOID const registered = AddVectoredExceptionHandler(1, &crashed);
+    // (after the handlers there are, as __except is: a fault one of them puts right, Unicorn's buffer growing, is no crash)
+    PVOID const registered = AddVectoredExceptionHandler(0, &crashed);
 
     Guard() { t_guard = this; }
     Guard(const Guard&) = delete;

@@ -35,7 +35,7 @@ constexpr std::size_t kCacheSize = 8;     // programs kept loaded: the original 
 std::shared_ptr<const formats::lynx::Program> loaded_program(const stdfs::path& path) {
     static lane_kit::LoadCache<formats::lynx::Program> cache(kCacheSize);
     std::error_code ec;
-    const std::string stamp = std::format("{}:{}", stdfs::file_size(path, ec), stdfs::last_write_time(path, ec).time_since_epoch().count());
+    const std::string stamp = std::format("{}:{}", stdfs::file_size(path, ec), cb::fs::last_write_time(path, ec).time_since_epoch().count());
     const std::string key = fs::to_text(path);
     if (const auto hit = cache.find(key, stamp)) return hit;
     auto program = std::make_shared<formats::lynx::Program>(formats::lynx::read(path));
