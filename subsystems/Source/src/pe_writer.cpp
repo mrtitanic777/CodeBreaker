@@ -364,7 +364,9 @@ bool Image::reads_as_code(const platforms::Decoder& decoder, Va va) const {
         const std::optional<std::size_t> o = offset(a);
         if (!o || !in_code(a) || covered_.contains(a)) return false;
         const std::optional<xf::Insn> one = xf::decode(decoder, bytes(*o, *o + kLongestInstruction), static_cast<std::uint32_t>(a));
-        if (!one || !fits(*one) || (n < 6 && odd.contains(one->mnemonic))) return false;   // (USER32's thunks do load ES, further on)
+        // (the registers a thread of KERNEL32 begins with: `popad / popfd`, which nothing but code has)
+        const auto restores = [&] { const ByteView next = bytes(*o + 1, *o + 2); return one && one->mnemonic == "popal" && !next.empty() && next[0] == 0x9D; };
+        if (!one || !fits(*one) || (n < 6 && odd.contains(one->mnemonic) && !restores())) return false;   // (USER32's thunks do load ES, further on)
         const ByteView b = one->raw();
         if (b[0] == 0 && b.size() >= 2 && b[1] == 0) return false;
         const bool prefix = b[0] == 0x26 || b[0] == 0x2E || b[0] == 0x36 || b[0] == 0x3E || b[0] == 0x64 || b[0] == 0x65;

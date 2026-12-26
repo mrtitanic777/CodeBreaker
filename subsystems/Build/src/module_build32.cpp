@@ -220,6 +220,25 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
             const Pieces32::Uses uses = pieces->uses(start);
             if (std::ranges::any_of(uses.branches, [&](std::uint64_t a) { return helpers.contains(a); })) by_code.try_emplace(start, "a thunk to 16-bit code");
         }
+        // What the module takes off the stack behind a call says how many arguments that function has at least: C that gives it fewer lost one (CS3KIT opened
+        // its own file with two of four, MSVCRT40's iswpunct asked iswctype for no kind).
+        std::map<std::uint64_t, std::uint32_t> takes;
+        for (const std::uint64_t start : starts)
+            for (const auto& [called, words] : pieces->uses(start).cleaned) {
+                const auto [known, first] = takes.try_emplace(called, words);
+                if (!first) known->second = std::min(known->second, words);
+            }
+        for (const std::uint64_t start : starts) {
+            const auto name = at.find(start);
+            const std::string* const text = name == at.end() ? nullptr : m.texts.find(name->second);
+            if (text == nullptr) continue;
+            for (const std::uint64_t called : pieces->uses(start).branches) {
+                const auto words = takes.find(called);
+                const auto its = at.find(called);
+                if (words != takes.end() && its != at.end() && gives_fewer_than(*text, its->second, words->second))
+                    by_code.try_emplace(start, std::format("it gives {} fewer arguments than the module does", its->second));
+            }
+        }
         // A library's method takes its object in ECX, and C has no word for that: `mov ecx, text / jmp [MFC30's constructor of CString]` was a call without
         // one in FONTVIEW. The name says which it is; of an import by number, that ECX was given a value for it.
         static const Regex method(R"(^\?.*@@[A-Z]AE)");
@@ -482,7 +501,21 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         };
         std::map<std::uint64_t, std::string> wanted;
         for (const auto& [start, why] : by_code) wanted[start] = function(start).value_or(std::string());
-        Pieces32::Object made = pieces->write(wanted, middles, function, data);
+        // A section the module looks for by its name, which stands among its data, keeps it: KERNEL32 finds `_INIT` in its own header.
+        std::optional<Pieces32::Section> kept;
+        for (const formats::pe::Section& named : pe.sections()) {
+            if (!named.is_code() || named.name.size() < 2 || named.name[0] != '_' || kept) continue;
+            const std::string_view name(named.name);
+            for (const formats::pe::Section& of : pe.sections()) {
+                if (of.is_code() || (of.characteristics & 0x80000000u) == 0) continue;   // (IMAGE_SCN_MEM_WRITE)
+                const ByteView bytes = pe.section_data(of);
+                const std::string_view all(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+                const std::size_t k = all.find(name);
+                if (k != std::string_view::npos && k + name.size() < all.size() && all[k + name.size()] == 0)
+                    kept = {named.name, image_base + named.virtual_address, image_base + named.virtual_address + std::max(named.virtual_size, named.raw_size)};
+            }
+        }
+        Pieces32::Object made = pieces->write(wanted, middles, function, data, kept);
         std::string failed = made.symbols.empty() ? std::string() : assemble32(folder, "asm", made.source);
         // (a jump whose short form does not reach any more: what lies between names something of another length here -- WINHLP32's)
         for (int rounds = 0; rounds < 32 && failed.find("short jump is out of range") != std::string::npos; ++rounds) {
@@ -602,6 +635,12 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
                                       std::format("option offset=0x{:X}", image_base),
                                       "libpath " + fs::to_text(ow.lib_dir(toolchain::watcom::Target::Win32)),
                                       "libpath " + fs::to_text(ow.lib_dir(toolchain::watcom::Target::Win32).parent_path())};   // (the libraries of floating point)
+    // The stack and the heap a program asks for (a library has no stack of its own).
+    const formats::pe::OptionalHeader& asked = pe.optional_header();
+    if (!pe.header().is_dll() && asked.stack_reserve != 0) lines.push_back(std::format("option stack=0x{:x}", asked.stack_reserve));
+    if (!pe.header().is_dll() && asked.stack_commit != 0) lines.push_back(std::format("commit stack=0x{:x}", asked.stack_commit));
+    if (asked.heap_reserve != 0) lines.push_back(std::format("option heapsize=0x{:x}", asked.heap_reserve));
+    if (asked.heap_commit != 0) lines.push_back(std::format("commit heap=0x{:x}", asked.heap_commit));
     if (start && !start->empty()) lines.push_back("option start=" + quote_symbol(*start));
     if (has_front) lines.push_back("file front.obj");
     for (const std::string& o : objects) lines.push_back("file " + o);
@@ -686,6 +725,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
     const std::optional<stdfs::path> image = link_resolving(
         b, wlink, env, folder, lines, [&](const std::string& symbol) { return stand_in_from_header(header, symbol); }, extra);
     if (image && all_shared) share_imports(*image);
+    if (image) carry_attached(*image, pe);
     b.stand_in_addresses.clear();
     for (const auto& [name, why] : b.rejected) b.stand_in_addresses.insert(Address(va.at(name)));
     // (each export declared as the back end wrote its function's heading from L2: m.declarations, as the 16-bit build does -- not read back off the

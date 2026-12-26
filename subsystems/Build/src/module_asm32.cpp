@@ -234,6 +234,21 @@ Pieces32::Uses Pieces32::uses(std::uint64_t start) const {
                 });
             pushed = false;
             ecx = false;
+            if (const auto called = label_address(text::trim(operands)); called) {
+                std::size_t behind = i + 1;
+                while (behind < end && listing_.lines[behind].label) ++behind;
+                const std::string_view next_text = behind < end ? text::trim(listing_.lines[behind].text) : std::string_view();
+                std::uint32_t words = 0;
+                if (next_text == "pop ecx") words = 1;
+                else if (next_text.starts_with("add esp, ")) {
+                    const std::string_view number = next_text.substr(9);
+                    words = (number.starts_with("0x") ? text::parse_int<std::uint32_t>(number.substr(2), 16) : text::parse_int<std::uint32_t>(number)).value_or(0) / 4;
+                }
+                if (words != 0) {
+                    const auto [known, first_time] = out.cleaned.try_emplace(*called, words);
+                    if (!first_time) known->second = std::min(known->second, words);
+                }
+            }
         }
         const bool branch = (m == "call" || m.starts_with("j") || m.starts_with("loop")) && line.text.find('[') == std::string::npos;
         if (line.text.find("fs:") != std::string::npos && line.text.find("db ") == std::string::npos) out.frame_chain = true;
@@ -262,7 +277,7 @@ Pieces32::Uses Pieces32::uses(std::uint64_t start) const {
 
 Pieces32::Object Pieces32::write(const std::map<std::uint64_t, std::string>& wanted, const std::set<std::uint64_t>& middles,
                                  const std::function<std::optional<std::string>(std::uint64_t)>& function,
-                                 const std::function<std::optional<std::string>(std::uint64_t)>& data) const {
+                                 const std::function<std::optional<std::string>(std::uint64_t)>& data, const std::optional<Section>& kept) const {
     Object out;
     std::map<std::uint64_t, std::string> as, pieces;
     std::set<std::string> externs, slots;
@@ -336,7 +351,10 @@ Pieces32::Object Pieces32::write(const std::map<std::uint64_t, std::string>& wan
                     }
                     if (!begins && !code(*a)) {
                         if (const auto place = data(*a)) {
-                            if (branch) {   // (a jump to a text: a text itself, read as instructions)
+                            // (KERNEL32 keeps its calls of drivers among its data, `int 20h` and a number, which the driver's side writes over)
+                            const auto there = m == "call" ? bytes_(*a, 2) : std::nullopt;
+                            const bool service = there && (*there)[0] == 0xCD && (*there)[1] == 0x20;
+                            if (branch && !service) {   // (a jump to a text: a text itself, read as instructions)
                                 no_code = true;
                                 return same;
                             }
@@ -400,9 +418,10 @@ Pieces32::Object Pieces32::write(const std::map<std::uint64_t, std::string>& wan
                 pending.push_back(*next);
         }
     }
-    std::string code;
+    std::string plain, apart;
     std::set<std::string> publics;
     for (const auto& [start, body] : pieces) {
+        std::string& code = kept && start >= kept->from && start < kept->to ? apart : plain;
         const std::string symbol = as.at(start).empty() ? function(start).value_or(std::string()) : as.at(start);
         code += "\n";
         if (!symbol.empty() && publics.insert(symbol).second) {
@@ -440,7 +459,8 @@ Pieces32::Object Pieces32::write(const std::map<std::uint64_t, std::string>& wan
                                                  : std::format("import '{}' '{}'.'{}'", symbol, import->second.first, name));
     }
     t += "\nsegment _TEXT use32 class=CODE align=16\n";
-    for (const std::string_view line : text::split(code, '\n')) {
+    if (!apart.empty()) plain += std::format("group {0} {0}_TEXT\nsegment {0}_TEXT use32 class=CODE align=16\n", kept->name) + apart;
+    for (const std::string_view line : text::split(plain, '\n')) {
         t += each_word(line, [&](std::string_view w) {
             const auto slot = own.find(w);
             return slot == own.end() ? std::string(w) : slot->second;
@@ -448,6 +468,64 @@ Pieces32::Object Pieces32::write(const std::map<std::uint64_t, std::string>& wan
         t += '\n';
     }
     return out;
+}
+
+bool gives_fewer_than(std::string_view text, std::string_view name, std::uint32_t words) {
+    const auto part_of_name = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+    const std::size_t body = text.find("\n{");
+    for (std::size_t at = text.find(name, body == std::string_view::npos ? 0 : body); at != std::string_view::npos; at = text.find(name, at + 1)) {
+        std::size_t k = at + name.size();
+        if ((at != 0 && part_of_name(text[at - 1])) || k >= text.size() || text[k] != '(') continue;
+        std::uint32_t commas = 0;
+        int depth = 1;
+        bool any = false;
+        char quote = 0;
+        for (++k; k < text.size() && depth != 0; ++k) {
+            const char c = text[k];
+            if (quote != 0) {
+                if (c == '\\') ++k;
+                else if (c == quote) quote = 0;
+                continue;
+            }
+            if (c == '"' || c == '\'') quote = c;
+            if (c == ')') --depth;
+            else if (c == '(') ++depth;
+            else if (c == ',' && depth == 1) ++commas;
+            if (depth != 0 && !std::isspace(static_cast<unsigned char>(c))) any = true;
+        }
+        if ((any ? commas + 1 : 0) < words) return true;
+    }
+    return false;
+}
+
+std::size_t carry_attached(const stdfs::path& built, const formats::pe::Image& original) {
+    const auto stored = [](const formats::pe::Image& image) {
+        std::size_t end = 0;
+        for (const formats::pe::Section& s : image.sections())
+            if (s.raw_size != 0) end = std::max<std::size_t>(end, std::size_t{s.raw_ptr} + s.raw_size);
+        return end;
+    };
+    const std::size_t was = stored(original), length = original.data().size();
+    if (was == 0 || was >= length || !original.certificates().empty()) return 0;
+    for (const formats::pe::DebugEntry& e : original.debug_entries())
+        if (e.offset >= was) return 0;
+    const formats::pe::Image image = formats::pe::Image::open(built);
+    const std::size_t now = stored(image);
+    Bytes out(image.data().begin(), image.data().begin() + static_cast<std::ptrdiff_t>(std::min(now, image.data().size())));
+    out.resize(now);
+    const ByteView attached = original.data().subspan(was);
+    out.insert(out.end(), attached.begin(), attached.end());
+    for (const formats::pe::ResourceType& type : image.resource_tree())
+        for (const formats::pe::ResourceItem& item : type.items) {
+            if (!item.file_offset || *item.file_offset + item.size > now) continue;
+            for (std::size_t at = static_cast<std::size_t>(*item.file_offset); at + 4 <= *item.file_offset + item.size; at += 4) {
+                const std::uint32_t value = out[at] | (out[at + 1] << 8) | (out[at + 2] << 16) | (static_cast<std::uint32_t>(out[at + 3]) << 24);
+                const std::size_t moved = value == was ? now : value == length ? out.size() : value;
+                for (int k = 0; k < 4; ++k) out[at + k] = static_cast<std::uint8_t>(moved >> (8 * k));
+            }
+        }
+    fs::write_file(built, out);
+    return attached.size();
 }
 
 std::string assemble32(const stdfs::path& folder, const std::string& stem, const std::string& source) {

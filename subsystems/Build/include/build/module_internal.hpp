@@ -143,6 +143,7 @@ public:
         std::set<std::uint64_t> given_to;         // the functions, the same
         std::set<std::string> pushed;             // the slots it calls with something pushed since the call before (what a register was saved with is none)
         std::set<std::uint64_t> pushed_to;        // the functions, the same
+        std::map<std::uint64_t, std::uint32_t> cleaned;   // {a function it calls: the fewest words taken off the stack right behind a call of it}
         bool object = false;                      // it calls through a pointer with an object in ECX: a virtual method, which C calls without one
         bool frame_chain = false;                 // it uses FS: an exception frame
         bool segments = false;                    // it loads DS, ES or another segment register: memory a 32-bit pointer does not reach
@@ -160,9 +161,14 @@ public:
         std::map<std::uint64_t, std::string> refused;       // {start: why it is not in it}
 
     };
+    // `kept`: a code section that keeps its name, for a module that looks for it (KERNEL32 gives the memory of its `_INIT` back once it has started).
+    struct Section {
+        std::string name;
+        std::uint64_t from = 0, to = 0;
+    };
     Object write(const std::map<std::uint64_t, std::string>& wanted, const std::set<std::uint64_t>& middles,
                  const std::function<std::optional<std::string>(std::uint64_t)>& function,
-                 const std::function<std::optional<std::string>(std::uint64_t)>& data) const;
+                 const std::function<std::optional<std::string>(std::uint64_t)>& data, const std::optional<Section>& kept = std::nullopt) const;
 
 private:
     std::pair<std::size_t, std::size_t> lines(std::uint64_t start) const;
@@ -173,6 +179,11 @@ private:
     Read bytes_;
     std::map<std::uint64_t, std::size_t> at_;   // address -> its label's line
 };
+// Whether a C text calls `name` with fewer arguments than `words`.
+bool gives_fewer_than(std::string_view text, std::string_view name, std::uint32_t words);
+// What a program carries behind its last section, put behind the built one too, and the numbers of its resources that say where that begins and how long the
+// file is moved along: an installer reads its archive from there. (Not the debugging records and signatures of the original.) -> how many bytes.
+std::size_t carry_attached(const stdfs::path& built, const formats::pe::Image& original);
 // `source` as <stem>.asm in the folder, assembled into <stem>.obj by CodeBreaker's own assembler. -> "" or what it said.
 std::string assemble32(const stdfs::path& folder, const std::string& stem, const std::string& source);
 

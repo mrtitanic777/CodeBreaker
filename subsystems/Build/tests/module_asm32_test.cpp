@@ -112,6 +112,60 @@ CB_TEST("build.module_asm32.a_place_before_a_table_is_said_from_the_table", [] {
     CB_CHECK(has(o.source, "extern _data\n"));
 });
 
+// KERNEL32: `call` into the data, where `int 20h` and a number ask a driver; and a text that reads as a call into the data.
+CB_TEST("build.module_asm32.a_call_of_a_service_kept_in_the_data_goes_to_the_symbol", [] {
+    Assembly32 a;
+    a.lines.push_back({0x1000, 0, true, "L1000:"});
+    a.lines.push_back({0x1000, 0, false, "    call D2010"});
+    a.lines.push_back({0x1005, 0, true, "L1005:"});
+    a.lines.push_back({0x1005, 0, false, "    call D2020"});
+    a.lines.push_back({0x100a, 0, true, "L100a:"});
+    a.lines.push_back({0x100a, 0, false, "    ret"});
+    static const cb::Bytes kService{0xCD, 0x20, 0x03, 0x80, 0x2A, 0x00}, kOther{0xE8, 1, 2, 3, 4, 5};
+    const Pieces32 one(a, {0x1000}, [](std::uint64_t at, std::uint64_t n) { return std::optional(cb::ByteView(at == 0x2010 ? kService : kOther).first(n)); });
+    const Pieces32::Object o = one.write({{0x1000, "_f"}}, {}, kFunction, kData);
+    CB_CHECK(o.refused.empty());
+    CB_CHECK(has(o.source, "    call (_data+0x10)\n"));
+    CB_CHECK(has(o.source, "    db 0xe8,0x01,0x02,0x03,0x04\n"));
+});
+
+// CS3KIT opened its own file with two of the four arguments.
+CB_TEST("build.module_asm32.a_call_with_fewer_arguments_than_the_module_gives_is_seen", [] {
+    Assembly32 a;
+    const auto line = [&](std::uint64_t at, const char* text) { a.lines.push_back({at, 0, std::string_view(text).ends_with(":"), text}); };
+    line(0x1000, "L1000:");
+    line(0x1000, "    call L1020");
+    line(0x1005, "L1005:");
+    line(0x1005, "    add esp, 0x10");
+    line(0x1008, "L1008:");
+    line(0x1008, "    call L1020");
+    line(0x100d, "    add esp, 0x18");
+    line(0x1010, "    call L1030");
+    line(0x1015, "    pop ecx");
+    line(0x1016, "    call L1040");
+    line(0x101b, "    ret");
+    const Pieces32 p(a, {0x1000, 0x1020, 0x1030, 0x1040}, [](std::uint64_t, std::uint64_t) { return std::optional<cb::ByteView>(); });
+    CB_CHECK(p.uses(0x1000).cleaned == (std::map<std::uint64_t, std::uint32_t>{{0x1020, 4}, {0x1030, 1}}));
+    using cb::build::module::internal::gives_fewer_than;
+    const std::string_view text = "int f(int a)\n{\n  g(a,h(1,2),\",(\",')');\n  my_g();\n  k( );\n}\n";
+    CB_CHECK(!gives_fewer_than(text, "g", 4));
+    CB_CHECK(gives_fewer_than(text, "g", 5));
+    CB_CHECK(!gives_fewer_than(text, "h", 2));
+    CB_CHECK(gives_fewer_than(text, "h", 3));
+    CB_CHECK(gives_fewer_than(text, "k", 1));
+    CB_CHECK(!gives_fewer_than(text, "f", 9));
+});
+
+// KERNEL32 looks for its section _INIT and gives its memory back.
+CB_TEST("build.module_asm32.a_section_the_module_looks_for_keeps_its_name", [] {
+    const Pieces32::Object o = pieces().write({{0x1000, "_first@0"}, {0x1020, "_other@4"}}, {}, kFunction, kData, Pieces32::Section{"_INIT", 0x1020, 0x1040});
+    const std::size_t at = o.source.find("group _INIT _INIT_TEXT\nsegment _INIT_TEXT use32 class=CODE");
+    CB_CHECK(at != std::string::npos);
+    CB_CHECK(o.source.find("_first@0:") < at);
+    CB_CHECK(o.source.find("_other@4:") > at);
+    CB_CHECK(!has(pieces().write({{0x1000, "_first@0"}}, {}, kFunction, kData).source, "group"));
+});
+
 CB_TEST("build.module_asm32.what_is_given_in_ecx_since_the_call_before_is_known", [] {
     Assembly32 a;
     const auto line = [&](std::uint64_t at, const char* text) { a.lines.push_back({at, 0, std::string_view(text).ends_with(":"), text}); };

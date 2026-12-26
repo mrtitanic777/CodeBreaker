@@ -65,7 +65,7 @@ struct OptionalHeader {
     Version os_version, image_version, subsystem_version;
     std::uint32_t image_size = 0, headers_size = 0, checksum = 0;
     std::uint16_t subsystem = 0, dll_characteristics = 0;
-    std::uint64_t stack_reserve = 0;   // SizeOfStackReserve (4 bytes in PE32, 8 in PE32+)
+    std::uint64_t stack_reserve = 0, stack_commit = 0, heap_reserve = 0, heap_commit = 0;   // SizeOfStackReserve and those after it (4 bytes in PE32, 8 in PE32+)
 };
 
 // An entry of the export directory as the loader sees it (zero rvas dropped).

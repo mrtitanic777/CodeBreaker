@@ -152,6 +152,9 @@ Image Image::parse(Bytes data, std::string_view name) {
     o.subsystem = static_cast<std::uint16_t>(opt.u("subsystem"));
     o.dll_characteristics = static_cast<std::uint16_t>(opt.u("dll_characteristics"));
     o.stack_reserve = opt.u("stack_reserve");
+    o.stack_commit = opt.u("stack_commit");
+    o.heap_reserve = opt.u("heap_reserve");
+    o.heap_commit = opt.u("heap_commit");
     return im;
 }
 
