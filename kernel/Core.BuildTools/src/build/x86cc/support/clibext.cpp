@@ -41,8 +41,10 @@
     #include <string.h>
     #include <ctype.h>
     #include <errno.h>
-  #if defined( _MSC_VER )
+  #if defined( _WIN32 )
     #include <windows.h>
+  #endif
+  #if defined( _MSC_VER )
     #include "_dtaxxx.h"
     #include "ntext.h"
   #endif
@@ -214,7 +216,7 @@ void  _splitpath2( char const *inp, char *outp, char **drive, char **path, char 
 *
 ****************************************************************************/
 
-#if defined( _MSC_VER )
+#if defined( _WIN32 )
 
 char *_cmdname( SupportRun& support, char *name )
 {
