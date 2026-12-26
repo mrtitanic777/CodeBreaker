@@ -426,6 +426,8 @@ std::vector<std::string> call_overrides(const NeDescription& d, const ArgumentBy
 // Whether the `int 21h` at `ins[at]` asks for a DOS service that leaves DS and ES as they were: its number is put in AH just before, with no way in between
 // (`joins`: the places jumped to).
 bool dos_keeps_segments(const std::vector<Insn>& ins, std::size_t at, const std::set<std::int64_t>& joins);
+// Whether the `int 31h` at `ins[at]` asks for a DPMI service that hands back nothing but AX and the carry: every other register is as it was. As above.
+bool dpmi_keeps_registers(const std::vector<Insn>& ins, std::size_t at, const std::set<std::int64_t>& joins);
 // {address: bytes it returns} for every function described.
 std::map<Va, std::int64_t> results(const NeDescription& d);
 // Of the functions described as returning four bytes, those whose DX nothing reads: only the module's own code reaches them, by direct calls, and on every

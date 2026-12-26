@@ -706,7 +706,7 @@ void setUp(Analysis& a, const Description& d) {
   // (its swi fixup); each of those is a function int<n> taking its arguments and giving its
   // result in registers (__int16), so what the code puts in them before the interrupt is seen.
   if (!x86_32 && m.hasModel("__int16")) {
-    for (const char* nm : {"__int16", "__int16keepds", "__int16keepseg"})  // its registers are its arguments, by position
+    for (const char* nm : {"__int16", "__int16keepds", "__int16keepseg", "__int16keepregs"})  // its registers are its arguments, by position
       if (m.hasModel(nm)) m.getModel(nm)->keepArgumentHoles();
     for (int v = 0; v < 256; ++v) {
       char nm[16];

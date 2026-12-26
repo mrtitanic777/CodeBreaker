@@ -397,6 +397,42 @@ CB_TEST("build.asm16.what_a_whole_segment_reads_through_cs_by_number_is_told", [
     CB_CHECK(none.first.empty() && !none.second);
 });
 
+// The table of a switch ends where its compare says. DEFRAG's window procedure sends its last place further on than the code after the table, whose bytes
+// were read as more places: one was in the middle of a push, the call after it was bytes without its fix-up, and Defrag went to the file's own number.
+CB_TEST("build.asm16.a_switchs_table_ends_where_its_compare_says", [] {
+    const Bytes code{0x3D, 0x01, 0x00,               // 00: cmp ax, 1
+                     0x77, 0x08,                     // 03: ja 0D
+                     0x03, 0xC0,                     // 05: add ax, ax
+                     0x93,                           // 07: xchg bx, ax
+                     0x2E, 0xFF, 0xA7, 0x11, 0x00,   // 08: jmp cs:[bx + 11h]
+                     0x33, 0xC0, 0xCB, 0x90,         // 0D: xor ax, ax / retf / nop
+                     0x1C, 0x00, 0x1C, 0x00,         // 11: the table, two places
+                     0x1D, 0x00, 0x90, 0x90,         // 15: what is no place, though it reads as one: the middle of the push at 1C
+                     0x90, 0x90, 0x90,               // 19
+                     0x68, 0x38, 0x01,               // 1C: push 138h
+                     0x58, 0xCB};                    // 1F: pop ax / retf
+    platforms::DecoderSet decoders;
+    const auto written = [&](const Bytes& c) {
+        const ne::Module mod = ne::Module::open(tiny_ne(c, {}));
+        asm16::Request r;
+        r.seg = 1;
+        r.start = 0;
+        r.end = static_cast<std::uint32_t>(c.size());
+        r.publics = {{0, "_f1_0"}};
+        const asm16::Function f(mod, r, answer_symbols, decoders);
+        CB_CHECK_EQ(f.why(), std::string());
+        return f.text().value_or("");
+    };
+    const std::string bounded = written(code);
+    CB_CHECK(has(bounded, "dw   0001Ch\n        dw   0001Ch\n        db   01Dh"));   // (two places, and what is after them bytes)
+    CB_CHECK(!has(bounded, "L_001D"));
+    Bytes unguarded = code;   // (no compare: read on as far as it goes, as before)
+    unguarded[0] = 0xB8;
+    unguarded[3] = 0x90;
+    unguarded[4] = 0x90;
+    CB_CHECK(has(written(unguarded), "L_001D"));
+});
+
 // A whole segment's assembly that reads through CS where a function rebuilt from C was says which: MMSYSTEM keeps a far pointer, zero at first, in the
 // four bytes after a function, and the filler of that function's place was jumped through.
 CB_TEST("build.asm16.a_whole_segment_that_reads_a_hole_through_cs_is_refused", [] {

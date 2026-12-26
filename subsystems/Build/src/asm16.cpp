@@ -48,6 +48,54 @@ struct Decoded {
     std::vector<Operand> operands;
 };
 
+// An instruction as its two texts, kept to look back at.
+struct Step {
+    std::string mnemonic, op_str;
+};
+
+// How many places the table of a switch has, `jmp word ptr cs:[bx + table]` with the steps `before` it: what the unsigned compare that guards it
+// lets through (`cmp ax, 5 / ja .. / add ax, ax / xchg bx, ax`: 6). Nullopt where no compare is seen, or the index is made in some other way.
+std::optional<std::uint32_t> table_places(const std::vector<Step>& before, std::string_view jump) {
+    const std::size_t open = jump.find("cs:[");
+    if (open == std::string_view::npos || jump.size() < open + 6) return std::nullopt;
+    std::string index(jump.substr(open + 4, 2)), copy;
+    bool doubled = false;
+    for (std::size_t k = before.size(); k-- > 0;) {
+        const auto& [mn, ops] = before[k];
+        const std::size_t comma = ops.find(", ");
+        const std::string to = ops.substr(0, comma), from = comma == std::string::npos ? "" : ops.substr(comma + 2);
+        if ((mn == "ja" || mn == "jae") && k > 0 && before[k - 1].mnemonic == "cmp") {
+            const std::string& compared = before[k - 1].op_str;
+            const std::size_t cut = compared.find(", ");
+            if (cut == std::string::npos) return std::nullopt;
+            const std::string what = compared.substr(0, cut);
+            if (what != index && what != copy) return std::nullopt;
+            const std::string number = compared.substr(cut + 2);
+            char* stop = nullptr;
+            const unsigned long bound = std::strtoul(number.c_str(), &stop, 0);
+            if (number.empty() || *stop != 0 || bound > 0x400 || (mn == "jae" && bound == 0)) return std::nullopt;
+            const std::uint32_t largest = static_cast<std::uint32_t>(bound) - (mn == "jae" ? 1 : 0);
+            return doubled ? largest + 1 : largest / 2 + 1;
+        }
+        if (mn == "xchg" && (to == index || from == index)) {
+            index = to == index ? from : to;
+        } else if (to != index) {
+            if (mn.starts_with('j') || mn == "call" || mn == "lcall") return std::nullopt;   // (another branch: not the guard's own way)
+        } else if (((mn == "shl" || mn == "sal") && from == "1") || (mn == "add" && from == index)) {
+            if (doubled) return std::nullopt;
+            doubled = true;
+        } else if (mn == "add" && from.size() == 2 && !doubled) {   // (a copy of itself added: `mov ax, cx / cmp ax, 5 / ja .. / add ax, cx`)
+            copy = from;
+            doubled = true;
+        } else if (mn == "mov" && from.size() == 2) {
+            index = from;
+        } else {
+            return std::nullopt;
+        }
+    }
+    return std::nullopt;
+}
+
 // The instruction at the start of `window` (which is at address `at`), or nullopt where it does not decode.
 std::optional<Decoded> decode_one(const platforms::Decoder& md, ByteView window, std::uint32_t at) {
     std::optional<Decoded> out;
@@ -474,6 +522,7 @@ void Function::build(const ne::Module& module, const Request& request, const Sym
     while (!work.empty()) {
         std::uint32_t at = work.back();
         work.pop_back();
+        std::vector<Step> before;   // the instructions just before, in order
         while (start <= at && at < end && !seen.contains(at) && !hole_at(at)) {
             const std::size_t room = std::min<std::size_t>(end, at + kLongestInsn) - at;
             const std::optional<Decoded> decoded = decode_one(md, blob.subspan(at, room), at);
@@ -540,6 +589,9 @@ void Function::build(const ne::Module& module, const Request& request, const Sym
                             // latest, where the first place it sends to after it begins: past that is the code it
                             // goes on to)
                             std::uint32_t t = disp, first = end;
+                            if (const std::optional<std::uint32_t> places = mn == "jmp" ? table_places(before, ins.op_str) : std::nullopt) {
+                                first = std::min(end, disp + 2 * *places);   // (as many as the compare before it lets through)
+                            }
                             while (start <= t && t < std::min(end - 1, first) && !seen.contains(t)) {
                                 const std::uint32_t target = blob_u16(t);
                                 if (!(start <= target && target < end)) break;
@@ -607,6 +659,8 @@ void Function::build(const ne::Module& module, const Request& request, const Sym
                 }
             }
             if (mn == "ret" || mn == "retf" || mn == "iret" || mn == "jmp" || mn == "ljmp" || mn == "hlt") break;   // the code does not go on past it
+            before.push_back({mn, ins.op_str});
+            if (before.size() > 8) before.erase(before.begin());
             at += ins.size;
         }
     }

@@ -236,7 +236,8 @@ constexpr struct { Convention convention; string_view base; bool has_distance; }
     {Convention::Fastcall, "__fastcall", true}, {Convention::Thiscall, "__thiscall", false},
     {Convention::Regcall, "__regcall", false},  {Convention::Interrupt, "__int16", false},
     {Convention::InterruptKeepDs, "__int16keepds", false},
-    {Convention::InterruptKeepSegments, "__int16keepseg", false}, {Convention::LongShift, "__lshift", true},
+    {Convention::InterruptKeepSegments, "__int16keepseg", false}, {Convention::InterruptKeepRegisters, "__int16keepregs", false},
+    {Convention::LongShift, "__lshift", true},
 };
 }  // namespace
 
@@ -285,7 +286,8 @@ translate::ir::CallingConvention to_l2(Parsed parsed) {
         case Convention::LongShift: return L2::Register;
         case Convention::Interrupt:
         case Convention::InterruptKeepDs:
-        case Convention::InterruptKeepSegments: return L2::Interrupt;
+        case Convention::InterruptKeepSegments:
+        case Convention::InterruptKeepRegisters: return L2::Interrupt;
         case Convention::Cdecl: break;
     }
     return L2::Cdecl;

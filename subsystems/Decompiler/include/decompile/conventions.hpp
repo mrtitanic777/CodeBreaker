@@ -27,7 +27,7 @@ namespace cb::decompile::conventions {
 
 // What a model is called, apart from where it is (near or far, 16 or 32 bits).
 // LongShift: the C runtime's long shifts (_LSHL, _aNulshr ...), the long in DX:AX and the count in CL.
-enum class Convention : std::uint8_t { Cdecl, Stdcall, Fastcall, Thiscall, Regcall, Interrupt, InterruptKeepDs, InterruptKeepSegments, LongShift };
+enum class Convention : std::uint8_t { Cdecl, Stdcall, Fastcall, Thiscall, Regcall, Interrupt, InterruptKeepDs, InterruptKeepSegments, InterruptKeepRegisters, LongShift };
 // Flat: no suffix (32-bit and other machines); Near and Far: the 16-bit models ("__cdecl16near", "__stdcall16far").
 enum class Distance : std::uint8_t { Flat, Near, Far };
 
@@ -37,7 +37,7 @@ struct Parsed {
     friend bool operator==(const Parsed&, const Parsed&) = default;
 };
 
-// "__stdcall16far", "__cdecl", "__fastcall16near", "__regcall", "__int16", "__int16keepds", "__int16keepseg". A convention that has no
+// "__stdcall16far", "__cdecl", "__fastcall16near", "__regcall", "__int16", "__int16keepds", "__int16keepseg", "__int16keepregs". A convention that has no
 // near/far form (regcall, interrupts, thiscall) has no suffix whatever the distance asked for.
 std::string name_of(Convention convention, Distance distance = Distance::Flat);
 // The inverse: nullopt for a name that is not one of these (the PowerPC "__stdcall" is, the z80's "__asmA" is not).

@@ -1032,26 +1032,47 @@ std::set<std::string> caller_cleaned_imports(const NeDescription& d, const std::
     return cleaned;
 }
 
+namespace {
+// What is put in AX for the interrupt at `ins[at]`, with no way in between: the whole word, or AH alone (its low byte then not known).
+struct ServiceNumber {
+    std::int64_t value = 0;
+    bool whole = false;
+};
+std::optional<ServiceNumber> service_number(const std::vector<Insn>& ins, std::size_t at, const std::set<std::int64_t>& joins) {
+    for (std::size_t k = at; k > 0 && at - k < 16; --k) {
+        if (joins.contains(ins[k].address)) return std::nullopt;
+        const Insn& i = ins[k - 1];
+        const std::string_view op = i.op_str;
+        if (i.mn == "mov" && i.operands.size() == 2 && i.operands[1].kind == OperandKind::Immediate && (op.starts_with("ah,") || op.starts_with("ax,"))) {
+            const bool whole = op.starts_with("ax,");
+            return ServiceNumber{whole ? i.operands[1].imm & 0xFFFF : (i.operands[1].imm & 0xFF) << 8, whole};
+        }
+        if (op == "ax" && i.mn == "push") continue;
+        if (op.starts_with("ax") || op.starts_with("ah") || op.starts_with("eax")) return std::nullopt;
+        if (!eq_any(i.mn, {"mov", "lea", "lds", "les", "push", "pop", "xor", "sub", "add", "or", "and", "inc", "dec", "cmp", "test", "nop", "cld", "sti", "cli"}))
+            return std::nullopt;
+    }
+    return std::nullopt;
+}
+}  // namespace
+
+bool dpmi_keeps_registers(const std::vector<Insn>& ins, std::size_t at, const std::set<std::int64_t>& joins) {
+    // (DPMI 0.9's own list. Not here: those that hand back something in another register -- 0006h, 0100h, 0102h, 0200h, 0202h, 0204h, 0303h, 0305h, 0306h,
+    // 0400h, 0501h, 0503h, 0604h, 0800h, 0A00h -- and any not known)
+    static constexpr std::uint16_t kKeep[] = {0x0000, 0x0001, 0x0002, 0x0003, 0x0007, 0x0008, 0x0009, 0x000A, 0x000B, 0x000C, 0x000D, 0x0101, 0x0201, 0x0203,
+                                              0x0205, 0x0300, 0x0301, 0x0302, 0x0304, 0x0500, 0x0502, 0x0600, 0x0601, 0x0602, 0x0603, 0x0702, 0x0703};
+    const std::optional<ServiceNumber> service = service_number(ins, at, joins);
+    return service && service->whole && std::ranges::find(kKeep, service->value) != std::ranges::end(kKeep);
+}
+
 bool dos_keeps_segments(const std::vector<Insn>& ins, std::size_t at, const std::set<std::int64_t>& joins) {
     // (not here: those that return a segment -- 1Bh, 1Ch, 1Fh, 2Fh, 32h, 34h, 35h, 52h, 59h, 5Dh, 63h -- those that end or start a program, and any not known)
     static constexpr std::uint8_t kKeep[] = {0x02, 0x06, 0x07, 0x08, 0x09, 0x0B, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x12, 0x13, 0x16, 0x17, 0x19, 0x1A, 0x25, 0x2A,
                                              0x2B, 0x2C, 0x2D, 0x30, 0x33, 0x36, 0x39, 0x3A, 0x3B, 0x3C, 0x3D, 0x3E, 0x3F, 0x40, 0x41, 0x42, 0x43, 0x44, 0x45,
                                              0x46, 0x47, 0x48, 0x49, 0x4A, 0x4E, 0x4F, 0x50, 0x51, 0x54, 0x55, 0x56, 0x57, 0x5A, 0x5B, 0x5C, 0x62, 0x67, 0x68,
                                              0x6A, 0x6C, 0x71};
-    for (std::size_t k = at; k > 0 && at - k < 16; --k) {
-        if (joins.contains(ins[k].address)) return false;
-        const Insn& i = ins[k - 1];
-        const std::string_view op = i.op_str;
-        if (i.mn == "mov" && i.operands.size() == 2 && i.operands[1].kind == OperandKind::Immediate && (op.starts_with("ah,") || op.starts_with("ax,"))) {
-            const std::int64_t value = i.operands[1].imm;
-            const std::uint8_t service = static_cast<std::uint8_t>(op.starts_with("ah,") ? value : value >> 8);
-            return std::ranges::find(kKeep, service) != std::ranges::end(kKeep);
-        }
-        if (op == "ax" && i.mn == "push") continue;
-        if (op.starts_with("ax") || op.starts_with("ah") || op.starts_with("eax")) return false;
-        if (!eq_any(i.mn, {"mov", "lea", "lds", "les", "push", "pop", "xor", "sub", "add", "or", "and", "inc", "dec", "cmp", "test", "nop", "cld", "sti", "cli"})) return false;
-    }
-    return false;
+    const std::optional<ServiceNumber> service = service_number(ins, at, joins);
+    return service && std::ranges::find(kKeep, static_cast<std::uint8_t>(service->value >> 8)) != std::ranges::end(kKeep);
 }
 
 // `O` lines: for each call through a pointer (a driver's dispatch table, a callback), the words the code pushed for it just
@@ -1132,6 +1153,14 @@ std::vector<std::string> call_overrides(const NeDescription& d, const ArgumentBy
                 if (i.mn == "int" && i.imm_first() && i.first_imm() == 0x21) {
                     if (dos_keeps_segments(ins, j, joins))
                         lines.push_back(std::format("O\t{}\t{}\t0\t{}", hx(address(sg, i.address)), hx(va), conventions::name_of(conventions::Convention::InterruptKeepSegments)));
+                    continue;
+                }
+                // A DPMI service that hands back nothing says so: DIBENG's sub_2_00BA reads a selector's descriptor (000Bh), sets a bit of it and gives it back
+                // (000Ch) with BX and ES:DI as they were; its C gave the second call no place for it, the selector stayed 16-bit, and the 32-bit code run
+                // through it faulted.
+                if (i.mn == "int" && i.imm_first() && i.first_imm() == 0x31) {
+                    if (dpmi_keeps_registers(ins, j, joins))
+                        lines.push_back(std::format("O\t{}\t{}\t0\t{}", hx(address(sg, i.address)), hx(va), conventions::name_of(conventions::Convention::InterruptKeepRegisters)));
                     continue;
                 }
                 if (!i.in_group(kGroupCall) || i.operands.empty()) continue;

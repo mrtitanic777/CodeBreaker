@@ -1045,6 +1045,28 @@ CB_TEST("decompile.decompiler.a_segment_a_dos_service_leaves_alone_is_the_one_be
     CB_CHECK_EQ(read < second && text.rfind("int_ES") < second && dt_has(text, "0x1a") ? string() : text, string());
 });
 
+// A DPMI service that hands nothing back: the next takes the same registers (DIBENG's 2:00BA, a descriptor read and written back).
+CB_TEST("decompile.decompiler.the_registers_a_dpmi_service_leaves_alone_are_the_next_ones_too", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    // enter 8, 0 / push di / mov bx, [bp+4] / lea di, [bp-8] / mov ax, ss / mov es, ax / mov ax, 0Bh / int 31h / or byte [bp-2], 40h / mov ax, 0Ch / int 31h /
+    // pop di / leave / ret 2
+    const cb::Bytes code = {0xC8, 8, 0, 0, 0x57, 0x8B, 0x5E, 0x04, 0x8D, 0x7E, 0xF8, 0x8C, 0xD0, 0x8E, 0xC0, 0xB8, 0x0B, 0, 0xCD, 0x31,
+                            0x80, 0x4E, 0xFE, 0x40, 0xB8, 0x0C, 0, 0xCD, 0x31, 0x5F, 0xC9, 0xC2, 2, 0};
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:16:Protected Mode:default\nbytes\t10000000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                          "\t0\t22\nF\t10000000\tasks\t2\t__stdcall16near\t0\nO\t10000012\t10000000\t0\t__int16keepregs\n" +
+                                          "O\t1000001b\t10000000\t0\t__int16keepregs\n");
+    const string text = dc::Decompiler(c).run(f.description).texts.at("asks");
+    const std::size_t second = text.rfind("int31");
+    CB_CHECK_EQ(second != string::npos && dt_has(text.substr(second), "Stack") && !dt_has(text, "int_BX") && !dt_has(text, "int_DX") ? string() : text, string());
+});
+
 // A far pointer to a structure, its two words tested and set as one: the parameter that is its segment is part of it now. Kept beside it, every one after stood a
 // word further on (SETUPX's 5:4074).
 CB_TEST("decompile.decompiler.a_far_pointer_parameter_takes_its_segments_place", [] {

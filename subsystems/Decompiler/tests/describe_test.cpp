@@ -1006,6 +1006,19 @@ CB_TEST("decompile.describe.a_dos_service_that_keeps_the_segments", [] {
     CB_CHECK(!keeps({0xCD, 0x21}));
 });
 
+// Which DPMI services leave every register but AX alone: DIBENG's sub_2_00BA gets a descriptor (000Bh) and sets it (000Ch) with the same BX and ES:DI.
+CB_TEST("decompile.describe.a_dpmi_service_that_keeps_the_registers", [] {
+    const auto keeps = [](const Bytes& code, const std::set<std::int64_t>& joins = {}) {
+        const std::vector<dsc::Insn> ins = dsc::Code16(code).decode(0, static_cast<std::int64_t>(code.size()), true);
+        return dsc::dpmi_keeps_registers(ins, ins.size() - 1, joins);
+    };
+    CB_CHECK(keeps({0xB8, 0x0B, 0x00, 0xCD, 0x31}));                // mov ax, 0Bh
+    CB_CHECK(keeps({0xB8, 0x0C, 0x00, 0x8B, 0xDE, 0xCD, 0x31}));    // mov ax, 0Ch / mov bx, si
+    CB_CHECK(!keeps({0xB8, 0x06, 0x00, 0xCD, 0x31}));               // (a selector's base, in CX:DX)
+    CB_CHECK(!keeps({0xB4, 0x00, 0xCD, 0x31}));                     // (AL not known)
+    CB_CHECK(!keeps({0xB8, 0x0B, 0x00, 0xCD, 0x31}, {3}));          // (another way in)
+});
+
 // KERNEL's __AHSHIFT taken as one byte (`mov cl, __AHSHIFT`) is the number the loader writes, 3: a made-up one shifted the high word of a size away, and
 // SETUPX's decompressor lost the end of its buffer.
 CB_TEST("decompile.describe.a_kernel_constant_in_one_byte_is_its_number", [] {

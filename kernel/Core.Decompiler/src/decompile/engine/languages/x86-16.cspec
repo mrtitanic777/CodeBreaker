@@ -437,6 +437,40 @@
       <register name="ZF"/>
     </killedbycall>
   </prototype>
+  <!-- the same, for a DPMI service (31h) that hands back AX and the carry only (`O <site> <function> 0 __int16keepregs`) -->
+  <prototype name="__int16keepregs" extrapop="0" stackshift="0">
+    <input>
+      <pentry minsize="2" maxsize="2"><register name="AX"/></pentry>
+      <pentry minsize="2" maxsize="2"><register name="BX"/></pentry>
+      <pentry minsize="2" maxsize="2"><register name="CX"/></pentry>
+      <pentry minsize="2" maxsize="2"><register name="DX"/></pentry>
+      <pentry minsize="2" maxsize="2"><register name="SI"/></pentry>
+      <pentry minsize="2" maxsize="2"><register name="DI"/></pentry>
+      <pentry minsize="2" maxsize="2"><register name="DS"/></pentry>
+      <pentry minsize="2" maxsize="2"><register name="ES"/></pentry>
+    </input>
+    <output>
+      <pentry minsize="1" maxsize="2"><register name="AX"/></pentry>
+    </output>
+    <unaffected>
+      <register name="SP"/>
+      <register name="BP"/>
+      <register name="SS"/>
+      <register name="BX"/>
+      <register name="CX"/>
+      <register name="DX"/>
+      <register name="SI"/>
+      <register name="DI"/>
+      <register name="DS"/>
+      <register name="ES"/>
+      <register name="CS"/>
+      <register name="DF"/>
+    </unaffected>
+    <killedbycall>
+      <register name="CF"/>
+      <register name="ZF"/>
+    </killedbycall>
+  </prototype>
   <callotherfixup targetop="swi">
     <pcode>
       <input name="vector"/>
