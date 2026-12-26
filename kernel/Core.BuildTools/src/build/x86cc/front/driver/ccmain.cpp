@@ -588,7 +588,7 @@ static bool FreeSrcFP( FrontRun& front )
         }
     }
     if( fcb != NULL && fcb->fp != NULL ) {
-        fcb->rseekpos = ftell( fcb->fp );
+        fcb->rseekpos = front.held->ftell( fcb->fp );
         if( fcb->fp != NULL && fcb->fp != stdin )
             front.held->fclose( fcb->fp );
         fcb->fp = NULL;
@@ -715,8 +715,11 @@ FNAMEPTR AddFlist( FrontRun& front, char const *filename )
         flist->once = false;
         flist->fullpath = NULL;
         flist->mtime = 0;
-        if( stat( cb::build::tool_folder::resolve( filename ).c_str(), &statbuf ) == 0 ) {
+        const std::string named = cb::build::tool_folder::resolve( filename );
+        if( stat( named.c_str(), &statbuf ) == 0 ) {
             flist->mtime = statbuf.st_mtime;
+        } else if( cb::build::tool_files::find( named ) != NULL ) {     // (only in memory: made just now)
+            flist->mtime = time( NULL );
         }
     }
     return( flist );

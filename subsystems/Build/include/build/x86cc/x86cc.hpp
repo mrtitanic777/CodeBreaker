@@ -19,6 +19,7 @@
 #include <string_view>
 #include <vector>
 
+#include "build/memory_files.hpp"
 #include "build/owide/run.hpp"
 #include "build/x86cc/l2body.hpp"
 
@@ -38,8 +39,9 @@ std::string_view identity();
 void install();
 
 // One compile: the compiler's arguments (what follows its name on the command line), run in `folder`. `bodies`: the function
-// bodies the caller gives as calls rather than as text (l2body.hpp), for this compile.
+// bodies the caller gives as calls rather than as text (l2body.hpp), for this compile. `files`: sources and headers given in
+// memory, and the object left there.
 Run compile(Target target, const std::vector<std::string>& args, const std::filesystem::path& folder,
-            const std::map<std::string, std::string>& environment = {}, BodySource* bodies = nullptr);
+            const std::map<std::string, std::string>& environment = {}, BodySource* bodies = nullptr, MemoryFiles* files = nullptr);
 
 }  // namespace cb::build::x86cc

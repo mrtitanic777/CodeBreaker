@@ -40,6 +40,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "core/process.hpp"
 #include "core/bytes.hpp"
 #include "core/ordered_map.hpp"
 #include "core/parallel.hpp"
@@ -89,7 +90,8 @@ std::vector<std::string> adjust_flags(std::span<const std::string> cflags, std::
 // in>\<stem>.asm or .c) and, in their dependency records (COMENT class E9h), each file they read with its date: the
 // folder named is the one of now, the date that of the file there now (written before this is asked), and every
 // record's checksum again as the tool makes it.
-std::optional<Bytes> omf_here(ByteView object, const std::filesystem::path& folder);
+// `in_memory`: the folder's files are kept in memory (FunctionBuilder::keep_in_memory), so a source that is not there was made now.
+std::optional<Bytes> omf_here(ByteView object, const std::filesystem::path& folder, bool in_memory = false);
 // A tool's message as the build cache keeps it: the folder it ran in (which a message may name) as a mark, put back
 // by message_here.
 Bytes message_kept(std::string_view message, const std::filesystem::path& folder);
@@ -102,6 +104,7 @@ std::string message_here(ByteView kept, const std::filesystem::path& folder);
 // A function's symbol whose plain name is in `labels` counts as its label there: a function given another name is the same code.
 using Labels = std::map<std::string, std::string, std::less<>>;   // {plain name: what stands for it}
 std::optional<std::string> object_digest(const std::filesystem::path& object, const Labels& labels = {});
+std::string object_digest(ByteView object, const Labels& labels = {});
 
 // ---- the compilers and what they leave behind -----------------------------------------------------------------------
 
@@ -321,6 +324,22 @@ public:
     // Note the key of a header written by the caller.
     void set_header_key(const std::filesystem::path& outdir, std::string key);
     std::optional<std::string> header_key(const std::filesystem::path& outdir) const;
+
+    // ---- a folder whose small files stay in memory ----
+    // From now on what is compiled in `folder` with `cc` leaves no source and no object on the disk: thousands of small files, each
+    // opened and searched by the computer's virus scanner, cost more than compiling them. Read an object with object(), link with
+    // run_linker(). What an earlier build left there of the same names is removed. False, and the files are written as ever: a compiler
+    // or linker that is a program of its own (CB_WCC=exe, CB_WLINK=exe), one whose cases are captured, or CB_BUILD_FILES=1 (to look at them).
+    bool keep_in_memory(const Compiler& cc, const std::filesystem::path& folder);
+    // Forget such a folder's objects (done with it; what is compiled there next is written to the disk again).
+    void release_memory(const std::filesystem::path& folder);
+    // An object's bytes, from memory or the disk. Throws IoError when there is none.
+    Bytes object(const std::filesystem::path& object) const;
+    // Run the linker in `folder`, given the objects kept in memory for it.
+    process::ProcessResult run_linker(const std::filesystem::path& linker, std::span<const std::string> args, const std::filesystem::path& folder,
+                                      const Env& env, std::chrono::milliseconds timeout);
+    // Write the sources of what was compiled in `folder` (made()) there, for a reader of the disk.
+    void write_sources(const std::filesystem::path& folder) const;
 
     // ---- compiling one function ----
     // What a compiler reads besides its command line and the source, by content: the program's bytes, the headers it

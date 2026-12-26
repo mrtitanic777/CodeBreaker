@@ -106,7 +106,7 @@ static bool ReadBuffer( FrontRun& front, FCB *fcb )
     /* copy last byte to begining of next data */
     fcb->src_buf[0] = fcb->src_end[-1];
     fcb->src_end = fcb->src_ptr = fcb->src_buf + 1;
-    read_amount = fread( fcb->src_buf + 1, 1, SRC_BUF_SIZE, fcb->fp );
+    read_amount = front.held->fread( fcb->src_buf + 1, SRC_BUF_SIZE, fcb->fp );
     fcb->src_end += read_amount;            // mark end of buffer
     fcb->src_buf[1 + read_amount] = '\0';
     if( fcb->src_end[-1] == DOS_EOF_CHAR ) {
@@ -126,7 +126,7 @@ static bool ReadBuffer( FrontRun& front, FCB *fcb )
     /*
      * check for file read error
      */
-    if( ferror( fcb->fp ) ) {
+    if( front.held->ferror( fcb->fp ) ) {
         CErr3p( front, ERR_IO_ERR, fcb->src_name, strerror( errno ) );
         CloseSrcFile( front, fcb );
         return( true );
@@ -633,7 +633,7 @@ void CloseFCB( FrontRun& front, FCB *fcb )
              * physical file name must be used, not logical
              */
             front.cvars.SrcFiles->fp = front.held->fopen( front.cvars.SrcFiles->src_flist->name, "rb" );
-            fseek( front.cvars.SrcFiles->fp, front.cvars.SrcFiles->rseekpos, SEEK_SET );
+            front.held->fseek( front.cvars.SrcFiles->fp, front.cvars.SrcFiles->rseekpos );
         }
         front.cvars.SrcFileLoc = front.cvars.SrcFiles->src_loc;
         front.cvars.IncLineCount += fcb->src_line_cnt;

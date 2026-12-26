@@ -847,11 +847,15 @@ static char *ReadIndirectFile( FrontRun& front, const char *fname )
     env = NULL;
     fp = front.held->fopen( fname, "rb" );
     if( fp != NULL ) {
-        fseek( fp, 0, SEEK_END );
-        len = static_cast<size_t>(ftell( fp ));
+        if( MemoryFile *kept = front.held->in_memory( fp ) ) {
+            kept->reading.at = kept->reading.bytes.size();
+        } else {
+            fseek( fp, 0, SEEK_END );
+        }
+        len = static_cast<size_t>(front.held->ftell( fp ));
         env = static_cast<char *>(CMemAlloc( front, len + 1 ));
-        rewind( fp );
-        len = fread( env, 1, len, fp );
+        front.held->fseek( fp, 0 );
+        len = front.held->fread( env, len, fp );
         env[len] = '\0';
         front.held->fclose( fp );
         /*

@@ -55,17 +55,73 @@ void Held::free(void* block) {
 }
 
 std::FILE* Held::fopen(const char* name, const char* mode) {
-#if defined(_WIN32)
-    std::FILE* f = std::fopen(cb::build::tool_folder::resolve(name).c_str(), mode);
-#else   // (a text file's lines end in CR LF here too)
     const std::string file = cb::build::tool_folder::resolve(name);
+    if (cb::build::tool_files::Table* const table = cb::build::tool_files::slot()) {
+        const std::string_view* const bytes = std::strcmp(mode, "rb") == 0 ? table->find(file) : nullptr;
+        if (bytes != nullptr) return keep(new MemoryFile{{*bytes, 0}, nullptr});
+    }
+#if defined(_WIN32)
+    std::FILE* f = std::fopen(file.c_str(), mode);
+#else   // (a text file's lines end in CR LF here too)
     std::FILE* f = mode[0] == 'w' && std::strchr(mode, 'b') == nullptr ? cb_host_fopen_text(file.c_str()) : std::fopen(file.c_str(), mode);
 #endif
     if (f != nullptr) files.insert(f);
     return f;
 }
 
+std::FILE* Held::create_object(const char* name) {
+    cb::build::tool_files::Table* const table = cb::build::tool_files::slot();
+    if (table == nullptr || !table->keeps_made) return fopen(name, "wb");
+    std::string& made = table->made[cb::build::tool_folder::resolve(name)];
+    made.clear();
+    return keep(new MemoryFile{{}, &made});
+}
+
+std::FILE* Held::keep(MemoryFile* file) {
+    std::FILE* const f = reinterpret_cast<std::FILE*>(file);
+    memory.emplace(f, file);
+    return f;
+}
+
+MemoryFile* Held::in_memory(std::FILE* file) {
+    if (memory.empty()) return nullptr;
+    const auto it = memory.find(file);
+    return it == memory.end() ? nullptr : it->second;
+}
+
+std::size_t Held::fread(void* to, std::size_t size, std::FILE* file) {
+    MemoryFile* const m = in_memory(file);
+    return m != nullptr ? m->reading.read(to, size) : std::fread(to, 1, size, file);
+}
+
+std::size_t Held::fwrite(const void* from, std::size_t size, std::FILE* file) {
+    MemoryFile* const m = in_memory(file);
+    if (m == nullptr) return std::fwrite(from, 1, size, file);
+    if (m->writing == nullptr) return 0;
+    m->writing->append(static_cast<const char*>(from), size);
+    return size;
+}
+
+int Held::fseek(std::FILE* file, long offset) {
+    MemoryFile* const m = in_memory(file);
+    if (m == nullptr) return std::fseek(file, offset, SEEK_SET);
+    m->reading.at = static_cast<std::size_t>(offset);
+    return 0;
+}
+
+long Held::ftell(std::FILE* file) {
+    MemoryFile* const m = in_memory(file);
+    return m != nullptr ? static_cast<long>(m->reading.at) : std::ftell(file);
+}
+
+int Held::ferror(std::FILE* file) { return in_memory(file) != nullptr ? 0 : std::ferror(file); }
+
 int Held::fclose(std::FILE* file) {
+    if (MemoryFile* const m = in_memory(file)) {
+        memory.erase(file);
+        delete m;
+        return 0;
+    }
     if (file != nullptr) files.erase(file);
     return std::fclose(file);
 }
@@ -73,6 +129,8 @@ int Held::fclose(std::FILE* file) {
 void Held::release() {
     for (std::FILE* f : files) std::fclose(f);
     files.clear();
+    for (const auto& [name, m] : memory) delete m;
+    memory.clear();
     for (void* p : blocks) std::free(p);
     blocks.clear();
 }

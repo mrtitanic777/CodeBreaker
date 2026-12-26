@@ -96,7 +96,12 @@ static  void    CloseStream( BackRun& back, handle h )
 static  void    EraseStream( const char *name )
 /*********************************************/
 {
-    remove( cb::build::tool_folder::resolve( name ).c_str() );
+    const std::string file = cb::build::tool_folder::resolve( name );
+    if( cb::build::tool_files::Table *table = cb::build::tool_files::slot(); table != NULL && table->keeps_made ) {
+        table->made.erase( file );
+        return;
+    }
+    remove( file.c_str() );
 }
 
 
@@ -123,7 +128,7 @@ static  handle  CreateStream( BackRun& back, const char *name )
 {
     handle      retc;
 
-    retc = back.held->fopen( name, "wb" );
+    retc = back.held->create_object( name );
     if( retc == INVALID_HANDLE ) {
         ObjError( back, errno );
     }
@@ -306,7 +311,7 @@ static void FlushBuffers( BackRun& back, handle h )
 
     for( ; (pbuf = back.objio.BufList) != NULL; ) {
         back.objio.BufList = pbuf->nextbuf;
-        retc = fwrite( pbuf->buf, 1, pbuf->bytes_written, h );
+        retc = back.held->fwrite( pbuf->buf, pbuf->bytes_written, h );
         if( retc != pbuf->bytes_written ) {
             FatalError( back, "Error writing object file" );
         }

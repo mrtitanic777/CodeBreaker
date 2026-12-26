@@ -36,7 +36,7 @@ const Calls& calls() {
 }
 
 owide::Run run(const char* tool, const std::vector<std::string>& args, const stdfs::path& folder, const Environment& environment,
-               const std::function<CbStatus(CbToolRun&)>& call) {
+               const std::function<CbStatus(CbToolRun&)>& call, MemoryFiles* files) {
     if (!calls().available) throw Error(std::string(tool) + ": the build tools are the kernel's (Core.dll), and this program has none with them");
     std::vector<const char*> arguments;
     for (const std::string& arg : args) arguments.push_back(arg.c_str());
@@ -44,7 +44,14 @@ owide::Run run(const char* tool, const std::vector<std::string>& args, const std
     for (const auto& [name, value] : environment) variables.push_back({name.c_str(), value.c_str()});
     std::error_code ec;
     const std::string where = fs::to_text(folder.empty() ? stdfs::current_path(ec) : folder);
-    owide::Run done;
+    struct Told {
+        owide::Run done;
+        MemoryFiles* files;
+    } told{{}, files};
+    owide::Run& done = told.done;
+    std::vector<CbToolFile> given;
+    if (files != nullptr)
+        for (const auto& [name, bytes] : files->given) given.push_back({name.c_str(), bytes.data(), bytes.size()});
     CbToolRun request{};
     request.size = sizeof request;
     request.argumentCount = static_cast<std::uint32_t>(arguments.size());
@@ -52,9 +59,16 @@ owide::Run run(const char* tool, const std::vector<std::string>& args, const std
     request.folder = where.c_str();
     request.variables = variables.data();
     request.variableCount = static_cast<std::uint32_t>(variables.size());
-    request.context = &done;
+    request.files = given.data();
+    request.fileCount = given.size();
+    if (files != nullptr && files->keep_object)
+        request.wrote = [](void* context, const CbToolFile* file) {
+            const auto* bytes = static_cast<const std::uint8_t*>(file->bytes);
+            static_cast<Told*>(context)->files->object = Bytes(bytes, bytes + file->size);
+        };
+    request.context = &told;
     request.text = [](void* context, std::uint32_t stream, const char* text, std::size_t size) {
-        owide::Run& r = *static_cast<owide::Run*>(context);
+        owide::Run& r = static_cast<Told*>(context)->done;
         (stream == CB_TOOL_OUTPUT ? r.out : r.err).assign(text, size);
     };
     const CbStatus status = call(request);
@@ -62,7 +76,7 @@ owide::Run run(const char* tool, const std::vector<std::string>& args, const std
     if (status == CB_STATUS_UNHANDLED_EXCEPTION) throw Error(std::string(tool) + ": " + done.err);
     if (CB_FAILED(status)) throw Error(done.err.empty() ? std::string(tool) + ": the kernel refused the run" : done.err);
     done.exit_code = request.exitCode;
-    return done;
+    return std::move(done);
 }
 
 void install(const char* choice, std::vector<std::pair<std::string, RunFn>> programs) {

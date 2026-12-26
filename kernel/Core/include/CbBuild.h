@@ -30,6 +30,15 @@ typedef struct CbToolVariable {
     const char* value;
 } CbToolVariable;
 
+typedef struct CbToolFile {
+    const char* name; /* UTF-8 */
+    const void* bytes;
+    size_t size;
+} CbToolFile;
+
+/* Gets a file the run wrote, by the name the run was given for it (or its full name). */
+typedef void(CB_CALL* CbToolWriteRoutine)(void* context, const CbToolFile* file);
+
 typedef struct CbToolRun {
     uint32_t size; /* the caller sets sizeof(CbToolRun) */
     uint32_t argumentCount;
@@ -40,6 +49,12 @@ typedef struct CbToolRun {
     int32_t exitCode;       /* set when the call succeeds */
     CbToolTextRoutine text; /* gets each stream that is not empty, whole, once; when the call fails, why (CB_TOOL_ERRORS) */
     void* context;
+    /* The compilers and the linker: files given in memory, read in place of the disk's (a relative name is in `folder`; the bytes
+       stay good until the call returns), and, when `wrote` is not NULL, what gets the object a compile makes, which is then not
+       written to the disk. The assembler has these in CbAssembly and looks at neither. */
+    const CbToolFile* files;
+    size_t fileCount;
+    CbToolWriteRoutine wrote;
 } CbToolRun;
 
 /* A function's body given as calls instead of C text. The compiler asks the caller, function by function; a body is made of
@@ -144,17 +159,9 @@ CB_API CbStatus CB_CALL BdCompileSource(uint32_t compiler, CbToolRun* run, const
 CB_API CbStatus CB_CALL BdLinkProgram(CbToolRun* run);
 
 /* The assembler reads and writes no file itself: a run is wholly in memory. */
-typedef struct CbToolFile {
-    const char* name; /* UTF-8 */
-    const void* bytes;
-    size_t size;
-} CbToolFile;
-
 /* Gives a file the run asks for that is not among `files` (an include), by its full name: 1 and its bytes, which stay good until
    the next call or the end of the run, or 0 when there is none. */
 typedef uint32_t(CB_CALL* CbToolReadRoutine)(void* context, const char* name, CbToolFile* file);
-/* Gets a file the run wrote, by the name the run was given for it. */
-typedef void(CB_CALL* CbToolWriteRoutine)(void* context, const CbToolFile* file);
 
 typedef struct CbAssembly {
     uint32_t size;    /* the caller sets sizeof(CbAssembly) */

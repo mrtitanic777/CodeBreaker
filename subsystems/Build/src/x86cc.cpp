@@ -158,7 +158,7 @@ bool available() { return tool_calls::calls().available; }
 std::string_view identity() { return tool_calls::calls().compilers; }
 
 Run compile(Target target, const std::vector<std::string>& args, const std::filesystem::path& folder,
-            const std::map<std::string, std::string>& environment, BodySource* bodies) {
+            const std::map<std::string, std::string>& environment, BodySource* bodies, MemoryFiles* files) {
     const std::uint32_t compiler = target == Target::i86 ? CB_COMPILER_I86 : CB_COMPILER_I386;
     return tool_calls::run("x86cc", args, folder, environment, [&](CbToolRun& run) {
         if (bodies == nullptr) return tool_calls::calls().compile(compiler, &run, nullptr);
@@ -167,7 +167,7 @@ Run compile(Target target, const std::vector<std::string>& args, const std::file
         const CbStatus status = tool_calls::calls().compile(compiler, &run, &source);
         if (given.thrown) std::rethrow_exception(given.thrown);
         return status;
-    });
+    }, files);
 }
 
 void install() {

@@ -1611,7 +1611,7 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
     lines.push_back("library clibm.lib");
     const auto stand_in = [&](const std::string& symbol) { return stand_in_from_header(c.mheader, symbol); };
     const auto compile_extra = [&](const std::string& stem, const std::string& text) { return c.extra(stem, text); };
-    std::optional<stdfs::path> image = link_resolving(b, wlink, env, folder, lines, stand_in, compile_extra);
+    std::optional<stdfs::path> image = link_resolving(b, *services_.builder, wlink, env, folder, lines, stand_in, compile_extra);
     // As the function-by-function build does (build/functions): a function that reaches near for something in another segment (the original called it
     // far; the text has lost that) cannot be linked, and a segment whose rebuilt functions come to more than 64K cannot be either. Those functions become
     // stand-ins -- the largest first, for a segment too big -- and the module is linked again.
@@ -1668,7 +1668,7 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
             if (moved_now) {
                 b.error.clear();
                 b.absent.clear();
-                image = link_resolving(b, wlink, env, folder, lines, stand_in, compile_extra);
+                image = link_resolving(b, *services_.builder, wlink, env, folder, lines, stand_in, compile_extra);
                 continue;
             }
             // Then the largest that stand after the segment's frame as C go back to their instructions, which fill the places left for them: the module is
@@ -1707,7 +1707,7 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         }
         b.error.clear();
         b.absent.clear();
-        image = link_resolving(b, wlink, env, folder, lines, stand_in, compile_extra);
+        image = link_resolving(b, *services_.builder, wlink, env, folder, lines, stand_in, compile_extra);
     }
     b.stand_in_addresses.clear();
     for (const auto& [va, name] : c.by_va) {

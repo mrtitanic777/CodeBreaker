@@ -98,13 +98,13 @@ bool thunk_helper(std::string_view name) {
 
 // {function: the symbol its declaration in the header gives it} of the named ones, asked of the compiler: an object that points at each.
 std::map<std::string, std::string> decorated(const std::set<std::string>& names, const std::function<std::string(const std::string&, const std::string&)>& extra,
-                                             const stdfs::path& folder) {
+                                             const functions::FunctionBuilder& builder, const stdfs::path& folder) {
     std::map<std::string, std::string> out;
     if (names.empty()) return out;
     std::string c = "void *codebreaker_names[] = {\n";
     for (const std::string& n : names) c += "  (void *)" + n + ",\n";
     if (!extra("names", c + "};\n").empty()) return out;
-    for (const std::string& symbol : formats::omf::externs(fs::read_file(folder / "names.obj")))
+    for (const std::string& symbol : formats::omf::externs(builder.object(folder / "names.obj")))
         for (const std::string& n : {functions::plain_symbol(symbol), symbol.starts_with("_") ? symbol.substr(1, symbol.find('@') - 1) : symbol})
             if (names.contains(n)) out[n] = symbol;
     return out;
@@ -153,6 +153,12 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
     const Env env = ow.environment(toolchain::watcom::Target::Win32);
     const functions::Compiler cc{wcc, env};
     functions::FunctionBuilder& builder = *s.builder;
+    builder.keep_in_memory(cc, folder);
+    const struct Release {
+        functions::FunctionBuilder& builder;
+        const stdfs::path& folder;
+        ~Release() { builder.release_memory(folder); }
+    } released{builder, folder};
     std::vector<std::string> cflags;
     for (std::string_view f : ct::cflags()) cflags.emplace_back(f);
     cflags.push_back("-e=20");
@@ -465,7 +471,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         const std::string why = builder.compile(cc, data_flags, folder, "data", d->source);
         if (!why.empty()) {
             b.data_error = "the data does not compile: " + why;
-        } else if (decompile::data::layout_holds(fs::read_file(folder / "data.obj"), *d)) {
+        } else if (decompile::data::layout_holds(builder.object(folder / "data.obj"), *d)) {
             data_object = "data.obj";
             exported = named;
             break;
@@ -506,7 +512,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
             for (const auto& [address, name] : at)
                 if (in_header.contains(name)) declared.insert(name);
         }
-        const std::map<std::string, std::string> symbols = decorated(declared, extra, folder);
+        const std::map<std::string, std::string> symbols = decorated(declared, extra, builder, folder);
         const auto function = [&](std::uint64_t address) -> std::optional<std::string> {
             const auto name = at.find(address);
             if (name == at.end()) return std::nullopt;
@@ -736,7 +742,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
     std::set<std::string> seen;
     lines.insert(lines.end(), asm_lines.begin(), asm_lines.end());
     for (const std::string& o : objects) {
-        const Bytes obj = fs::read_file(folder / o);
+        const Bytes obj = builder.object(folder / o);
         std::vector<std::string> binds = s.import_lines32 ? s.import_lines32(obj, original, import_names) : std::vector<std::string>();
         for (const std::string& sym : formats::omf::externs(obj)) {
             if (const auto mm = ordinal_import.full_match(sym)) {
@@ -798,7 +804,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         if (!text::trim(x).empty()) lines.emplace_back(text::trim(x));
     }
     const auto link = [&] {
-        return link_resolving(b, wlink, env, folder, lines, [&](const std::string& symbol) { return stand_in_from_header(header, symbol); }, extra);
+        return link_resolving(b, builder, wlink, env, folder, lines, [&](const std::string& symbol) { return stand_in_from_header(header, symbol); }, extra);
     };
     std::optional<stdfs::path> image = link();
     if (const auto moved = image ? another_place(original, pe, formats::pe::Image::open(*image).optional_header().image_size) : std::nullopt) {

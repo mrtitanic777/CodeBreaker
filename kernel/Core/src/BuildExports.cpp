@@ -3,6 +3,8 @@
 #include "CbBuild.h"
 #include "ExportGate.hpp"
 
+#include "build/tool_files.hpp"
+#include "build/tool_folder_scope.hpp"
 #include "build/tools.hpp"
 #include "toolchain/x86asm/driver.hpp"
 
@@ -11,6 +13,7 @@
 #include <exception>
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -20,15 +23,18 @@ namespace {
 
 namespace tools = cb::build::tools;
 
+bool IsFile(const CbToolFile& file) { return file.name != nullptr && (file.bytes != nullptr || file.size == 0); }
+
 bool IsRun(const CbToolRun* run) {
     if (run == nullptr || run->size != sizeof(CbToolRun) || run->folder == nullptr || run->text == nullptr ||
-        (run->arguments == nullptr && run->argumentCount != 0) || (run->variables == nullptr && run->variableCount != 0)) {
+        (run->arguments == nullptr && run->argumentCount != 0) || (run->files == nullptr && run->fileCount != 0) || (run->variables == nullptr && run->variableCount != 0)) {
         return false;
     }
     const auto isNull = [](const char* argument) { return argument == nullptr; };
     const auto isUnnamed = [](const CbToolVariable& variable) { return variable.name == nullptr || variable.value == nullptr; };
     return std::none_of(run->arguments, run->arguments + run->argumentCount, isNull) &&
-           std::none_of(run->variables, run->variables + run->variableCount, isUnnamed);
+           std::none_of(run->variables, run->variables + run->variableCount, isUnnamed) &&
+           std::all_of(run->files, run->files + run->fileCount, IsFile);
 }
 
 void Tell(const CbToolRun& run, std::uint32_t stream, std::string_view text) {
@@ -75,11 +81,26 @@ CbStatus RunTool(CbToolRun& run, Operation operation) {
         for (std::uint32_t i = 0; i < run.variableCount; ++i) {
             variables[run.variables[i].name] = run.variables[i].value;
         }
-        return operation(ArgumentsOf(run), folder, variables);
+        if (run.fileCount == 0 && run.wrote == nullptr) {
+            return operation(ArgumentsOf(run), folder, variables);
+        }
+        cb::build::tool_files::Table table;
+        table.keeps_made = run.wrote != nullptr;
+        {
+            const cb::build::tool_folder::Scope in(cb::build::tool_folder::folder_text(folder, "the build tools"));
+            for (const CbToolFile& file : std::span(run.files, run.fileCount)) {
+                table.give(cb::build::tool_folder::resolve(file.name), {static_cast<const char*>(file.bytes), file.size});
+            }
+        }
+        const cb::build::tool_files::Scope given(table);
+        tools::Run done = operation(ArgumentsOf(run), folder, variables);
+        for (const auto& [name, bytes] : table.made) {
+            const CbToolFile file{name.c_str(), bytes.data(), bytes.size()};
+            run.wrote(run.context, &file);
+        }
+        return done;
     });
 }
-
-bool IsFile(const CbToolFile& file) { return file.name != nullptr && (file.bytes != nullptr || file.size == 0); }
 
 bool IsAssembly(const CbAssembly* assembly) {
     return assembly != nullptr && assembly->size == sizeof(CbAssembly) && assembly->write != nullptr &&

@@ -17,6 +17,7 @@
 #include <string>
 #include <vector>
 
+#include "build/memory_files.hpp"
 #include "build/owide/run.hpp"
 
 namespace cb::build::x86link {
@@ -29,8 +30,8 @@ bool available();
 // driver, the lanes, the writers), unless CB_WLINK=exe. The program calls it at startup (app/program.cpp).
 void install();
 
-// One link: wlink's arguments (what follows `wlink` on its command line), run in `folder`.
+// One link: wlink's arguments (what follows `wlink` on its command line), run in `folder`. `files`: objects given in memory.
 Run link(const std::vector<std::string>& args, const std::filesystem::path& folder,
-         const std::map<std::string, std::string>& environment = {});
+         const std::map<std::string, std::string>& environment = {}, MemoryFiles* files = nullptr);
 
 }  // namespace cb::build::x86link

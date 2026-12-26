@@ -314,6 +314,7 @@ cli::Command ModuleBuilder::command() const {
                     const microsoft::Tools tools = microsoft::tools_for(header.linker_major, header.linker_minor, s.microsoft_compilers);
                     const stdfs::path folder = b.image->parent_path() / "microsoft" / b.name / "work";
                     const int at_once = s.workers ? s.workers() : 1;
+                    s.builder->write_sources(*b.folder);   // (read from there; the build itself kept them in memory)
                     microsoft::Made second = microsoft::build(b, tools, folder, at_once);
                     if (!second.refused_c.empty()) {
                         // (C OpenWatcom takes and this compiler does not: those functions as their instructions, which takes the build before it again)
@@ -323,6 +324,7 @@ cli::Command ModuleBuilder::command() const {
                         again.outdir = folder.parent_path() / "first";
                         const Built split = build(name, again);
                         const std::string refused = text::join(second.refused_c, ", ");
+                        if (split.linked()) s.builder->write_sources(*split.folder);
                         if (split.linked()) second = microsoft::build(split, tools, folder, at_once);
                         second.notes.push_back("kept as instructions because this compiler does not take their C: " + refused);
                     }

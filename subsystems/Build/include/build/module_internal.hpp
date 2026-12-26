@@ -66,11 +66,11 @@ struct Linked {
     std::optional<stdfs::path> image;
     std::string log;
 };
-Linked link_image(const stdfs::path& linker, const Env& env, const stdfs::path& folder, const std::vector<std::string>& lines);
+Linked link_image(functions::FunctionBuilder& builder, const stdfs::path& linker, const Env& env, const stdfs::path& folder, const std::vector<std::string>& lines);
 
 // Link; give whatever is undefined a stand-in and link again; whatever is still undefined after that is left unresolved (and
 // reported). `stand_in(symbol)` gives C text or nothing; `compile_extra(stem, text)` gives "" or why it does not compile.
-std::optional<stdfs::path> link_resolving(Built& b, const stdfs::path& linker, const Env& env, const stdfs::path& folder,
+std::optional<stdfs::path> link_resolving(Built& b, functions::FunctionBuilder& builder, const stdfs::path& linker, const Env& env, const stdfs::path& folder,
                                           std::vector<std::string> lines,
                                           const std::function<std::optional<std::string>(const std::string&)>& stand_in,
                                           const std::function<std::string(const std::string&, const std::string&)>& compile_extra);

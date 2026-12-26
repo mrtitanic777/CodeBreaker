@@ -36,7 +36,9 @@ The complete source of the two OpenWatcom engines, with CodeBreaker's changes, i
 
 All three run inside the program, with no process of their own, and a run's state is one object. x86asm runs wholly in memory and
 several runs can go at once. x86cc and x86link work in a folder given to each run, and several of their runs can go at once too,
-each on its own thread.
+each on its own thread. Both also take files in memory: a 32-bit build, and the build each check makes, gives them its sources and
+objects that way, because a virus scanner spent more time on those thousands of small files than the compiler did. `CB_BUILD_FILES=1` writes them
+to the build's folder, to look at.
 
 ```powershell
 codebreaker nasm <NASM's arguments>

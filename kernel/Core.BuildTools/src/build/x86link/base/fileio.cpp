@@ -43,6 +43,7 @@
 #include "build/x86link/link/link.hpp"   /* CodeBreaker: the link's state */
 #include "build/x86link/objects/objio.h"
 #include "build/x86link/base/fileio.h"
+#include "build/tool_files.hpp"
 #include "build/tool_folder.hpp"
 
 #include <array>
@@ -66,6 +67,17 @@ NtIoState &state()
 }  // namespace
 
 static constexpr int TOOMANY = EMFILE;
+
+// A file the host gives in memory (build/tool_files.hpp) has a handle no file of the disk has: its place among the open ones, from here on.
+static constexpr int kFirstInMemory = 0x40000000;
+
+static cb::build::tool_files::Reading *in_memory( int handle )
+{
+    cb::build::tool_files::Table *table = cb::build::tool_files::slot();
+    if( handle < kFirstInMemory || table == nullptr )
+        return( nullptr );
+    return( &table->open[static_cast<size_t>( handle - kFirstInMemory )] );
+}
 
 void TrapBreak( int sig_num )
 /***************************/
@@ -116,6 +128,13 @@ static int DoOpen(Link& link,  const char *name, unsigned mode, bool isexe )
     int     perm;
 
     CheckBreak(link);
+    if( mode == O_RDONLY ) {
+        if( const std::string_view *bytes = cb::build::tool_files::find( cb::build::tool_folder::resolve( name ) ) ) {
+            auto &open_files = cb::build::tool_files::slot()->open;
+            open_files.push_back( { *bytes, 0 } );
+            return( kFirstInMemory + static_cast<int>( open_files.size() - 1 ) );
+        }
+    }
     mode |= O_BINARY;
     perm = PMODE_RW;
     if( isexe )
@@ -247,6 +266,8 @@ size_t QRead(Link& link,  f_handle file, void *buffer, size_t len, const char *n
     size_t      h;
 
     CheckBreak(link);
+    if( auto *kept = in_memory( file ) )
+        return( kept->read( buffer, len ) );
     h = posix_read( file, buffer, len );
     if( h == IOERROR ) {
         LnkMsg(link,  ERR+MSG_IO_PROBLEM, "12", name, strerror( errno ) );
@@ -293,6 +314,8 @@ void QClose(Link& link,  f_handle file, const char *name )
     int         h;
 
     CheckBreak(link);
+    if( in_memory( file ) != nullptr )      // (its bytes are the host's)
+        return;
     h = close( file );
     state().open_files--;
     if( h != -1 )
@@ -306,6 +329,11 @@ long QLSeek(Link& link,  f_handle file, long position, int start, const char *na
     long    h;
 
     CheckBreak(link);
+    if( auto *kept = in_memory( file ) ) {
+        const long from = start == SEEK_SET ? 0 : static_cast<long>( start == SEEK_CUR ? kept->at : kept->bytes.size() );
+        kept->at = static_cast<size_t>( from + position );
+        return( from + position );
+    }
     h = lseek( file, position, start );
     if( h == -1L
       && name != nullptr ) {
@@ -324,6 +352,8 @@ unsigned long QPos(Link& link,  f_handle file )
 /*********************************/
 {
     CheckBreak(link);
+    if( auto *kept = in_memory( file ) )
+        return( static_cast<unsigned long>( kept->at ) );
     return( lseek( file, 0L, SEEK_CUR ) );
 }
 
@@ -332,6 +362,8 @@ unsigned long QFileSize( f_handle file )
 {
     long        result;
 
+    if( auto *kept = in_memory( file ) )
+        return( static_cast<unsigned long>( kept->bytes.size() ) );
     result = filelength( file );
     if( result == -1L ) {
         result = 0;
@@ -382,7 +414,7 @@ bool QReadStr(Link& link,  f_handle file, char *dest, size_t size, const char *n
 bool QIsDevice( f_handle file )
 /*****************************/
 {
-    return( isatty( file ) != 0 );
+    return( in_memory( file ) == nullptr && isatty( file ) != 0 );
 }
 
 static f_handle NSOpen(Link& link,  const char *name, unsigned mode )
@@ -415,7 +447,12 @@ bool QModTime( const char *name, time_t *time )
     int         result;
     struct stat buf;
 
-    result = stat( cb::build::tool_folder::resolve( name ).c_str(), &buf );
+    const std::string named = cb::build::tool_folder::resolve( name );
+    if( cb::build::tool_files::find( named ) != nullptr ) {
+        *time = ::time( nullptr );
+        return( false );
+    }
+    result = stat( named.c_str(), &buf );
     *time = buf.st_mtime;
     return( result != 0 );
 }
@@ -425,6 +462,8 @@ time_t QFModTime( int handle )
 {
     struct stat buf;
 
+    if( in_memory( handle ) != nullptr )
+        return( ::time( nullptr ) );
     fstat( handle, &buf );
     return( buf.st_mtime );
 }

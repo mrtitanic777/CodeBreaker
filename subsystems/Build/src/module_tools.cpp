@@ -78,13 +78,14 @@ ToolRun run_tool(const stdfs::path& exe, std::vector<std::string> args, const st
     return {r.exit_code, decoded(r.out), decoded(r.err)};
 }
 
-Linked link_image(const stdfs::path& linker, const Env& env, const stdfs::path& folder, const std::vector<std::string>& lines) {
+Linked link_image(functions::FunctionBuilder& builder, const stdfs::path& linker, const Env& env, const stdfs::path& folder, const std::vector<std::string>& lines) {
     fs::write_text(folder / "m.lnk", text::join(lines, "\n") + "\n");
     for (const char* stale : {"m.dll", "m.map"}) {
         std::error_code ec;
         stdfs::remove(folder / stale, ec);
     }
-    const ToolRun r = run_tool(linker, {"@m.lnk"}, folder, env);
+    const process::ProcessResult ran = builder.run_linker(linker, std::vector<std::string>{"@m.lnk"}, folder, env, std::chrono::minutes(30));
+    const ToolRun r{ran.exit_code, decoded(ran.out), decoded(ran.err)};
     const stdfs::path out = folder / "m.dll";
     std::error_code ec;
     return {stdfs::is_regular_file(out, ec) ? std::optional<stdfs::path>(out) : std::nullopt, r.said()};
@@ -105,11 +106,11 @@ std::vector<std::string> undefined_in(std::string_view log) {
 
 }  // namespace
 
-std::optional<stdfs::path> link_resolving(Built& b, const stdfs::path& linker, const Env& env, const stdfs::path& folder,
+std::optional<stdfs::path> link_resolving(Built& b, functions::FunctionBuilder& builder, const stdfs::path& linker, const Env& env, const stdfs::path& folder,
                                           std::vector<std::string> lines,
                                           const std::function<std::optional<std::string>(const std::string&)>& stand_in,
                                           const std::function<std::string(const std::string&, const std::string&)>& compile_extra) {
-    Linked linked = link_image(linker, env, folder, lines);
+    Linked linked = link_image(builder, linker, env, folder, lines);
     std::vector<std::string> names = undefined_in(linked.log);
     if (!names.empty()) {
         // `__imp__Name@N` is asked for by the compiler's own runtime library, pulled in by a library routine the functions use: it
@@ -146,12 +147,12 @@ std::optional<stdfs::path> link_resolving(Built& b, const stdfs::path& linker, c
         lines = plain;
         for (const std::string& o : objects) lines.push_back("file " + o);
         lines.insert(lines.end(), libs.begin(), libs.end());
-        linked = link_image(linker, env, folder, lines);
+        linked = link_image(builder, linker, env, folder, lines);
         b.undefined = undefined_in(linked.log);
         if (!b.undefined.empty()) {
             std::vector<std::string> forgiving = lines;
             forgiving.push_back("option undefsok");
-            linked = link_image(linker, env, folder, forgiving);
+            linked = link_image(builder, linker, env, folder, forgiving);
         }
         // (a name this build makes itself is one it lost: the image would read other bytes for it)
         if (const auto own = std::find_if(b.undefined.begin(), b.undefined.end(), [](const std::string& s) { return s.starts_with("_codebreaker_"); }); own != b.undefined.end()) {
@@ -291,7 +292,8 @@ std::map<std::string, PublicSymbol> publics_of(const Services& services, const s
     for (const auto& [name, stem] : stems) {
         Bytes body;
         try {
-            body = fs::read_file(folder / (stem + ".obj"));
+            const stdfs::path object = folder / (stem + ".obj");
+            body = services.builder != nullptr ? services.builder->object(object) : fs::read_file(object);
         } catch (const IoError&) {
             continue;   // (no object: it defines nothing)
         }

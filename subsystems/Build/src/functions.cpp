@@ -1,5 +1,6 @@
 #include "build/functions.hpp"
 #include "build/x86cc/x86cc.hpp"
+#include "build/x86link/x86link.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -192,13 +193,10 @@ std::optional<std::vector<OmfRecord>> omf_records(ByteView obj) {
     return out;
 }
 
-// (time, date) as DOS keeps them, of a file's modification (OpenWatcom's dependency record).
-std::optional<std::pair<std::uint16_t, std::uint16_t>> dos_stamp(const stdfs::path& p) {
-    std::error_code ec;
-    const auto written = cb::fs::last_write_time(p, ec);
-    if (ec) return std::nullopt;
+// (time, date) as DOS keeps them (OpenWatcom's dependency record).
+std::optional<std::pair<std::uint16_t, std::uint16_t>> dos_time(std::chrono::system_clock::time_point time) {
     // (OpenWatcom's C library: with no TZ, its local time is UTC)
-    const auto when = std::chrono::floor<std::chrono::seconds>(std::chrono::clock_cast<std::chrono::system_clock>(written));
+    const auto when = std::chrono::floor<std::chrono::seconds>(time);
     const auto day = std::chrono::floor<std::chrono::days>(when);
     const std::chrono::year_month_day ymd(day);
     const std::chrono::hh_mm_ss<std::chrono::seconds> hms(when - day);
@@ -207,6 +205,14 @@ std::optional<std::pair<std::uint16_t, std::uint16_t>> dos_stamp(const stdfs::pa
     const auto clock = static_cast<std::uint16_t>((hms.hours().count() << 11) | (hms.minutes().count() << 5) | (hms.seconds().count() / 2));
     const auto date = static_cast<std::uint16_t>(((year - 1980) << 9) | (month << 5) | mday);
     return std::pair{clock, date};
+}
+
+// ... of a file's modification.
+std::optional<std::pair<std::uint16_t, std::uint16_t>> dos_stamp(const stdfs::path& p) {
+    std::error_code ec;
+    const auto written = cb::fs::last_write_time(p, ec);
+    if (ec) return std::nullopt;
+    return dos_time(std::chrono::time_point_cast<std::chrono::system_clock::duration>(std::chrono::clock_cast<std::chrono::system_clock>(written)));
 }
 
 bool starts_with_bytes(const Bytes& b, const Bytes& prefix, std::size_t from = 0) {
@@ -343,7 +349,7 @@ std::vector<std::string> adjust_flags(std::span<const std::string> cflags, std::
 
 // ---- objects --------------------------------------------------------------------------------------------------------
 
-std::optional<Bytes> omf_here(ByteView object, const stdfs::path& folder) {
+std::optional<Bytes> omf_here(ByteView object, const stdfs::path& folder, bool in_memory) {
     if (env::get("TZ")) return std::nullopt;   // (its dates are then of that zone: the tool says)
     const auto parsed = omf_records(object);
     if (!parsed || parsed->empty() || parsed->front().kind != kOmfTheadr || parsed->front().body.empty()) return std::nullopt;
@@ -381,8 +387,9 @@ std::optional<Bytes> omf_here(ByteView object, const stdfs::path& folder) {
                 if (moved.size() > 255) return std::nullopt;
                 const stdfs::path there = fs::from_text(fs::dos_name(text::from_latin1(moved)));
                 std::error_code ec;
-                if (!stdfs::is_regular_file(there, ec)) return std::nullopt;
-                const auto stamp = dos_stamp(there);
+                const bool on_disk = stdfs::is_regular_file(there, ec);
+                if (!on_disk && !in_memory) return std::nullopt;
+                const auto stamp = on_disk ? dos_stamp(there) : dos_time(std::chrono::system_clock::now());
                 if (!stamp) return std::nullopt;
                 Bytes rebuilt(body.begin(), body.begin() + 2);
                 rebuilt.push_back(static_cast<std::uint8_t>(stamp->first & 0xFF));
@@ -470,12 +477,14 @@ void hash_omf_record(crypto::Hasher& h, std::uint8_t kind, ByteView body, const 
 }  // namespace
 
 std::optional<std::string> object_digest(const stdfs::path& object, const Labels& labels) {
-    Bytes data;
     try {
-        data = fs::read_file(object);
+        return object_digest(ByteView(fs::read_file(object)), labels);
     } catch (const IoError&) {
         return std::nullopt;   // no such file: no digest
     }
+}
+
+std::string object_digest(ByteView data, const Labels& labels) {
     crypto::Hasher h(crypto::Hasher::Algorithm::Sha1);
     if (!data.empty() && data[0] == kOmfTheadr) {   // OMF: records; skip the header and comments
         std::size_t p = 0;
@@ -563,19 +572,62 @@ struct FunctionBuilder::Impl {
     std::mutex links_mutex;
     std::map<stdfs::path, std::string> link_logs;   // what the linker said last, by folder
 
+    // The folders kept in memory (keep_in_memory). A compile holds its folder's own lock only to look a file up or put one in.
+    struct MemoryFolder {
+        x86cc::Target target;
+        mutable std::mutex mutex;
+        std::shared_ptr<const std::string> header;                        // m.h, as write_header gave it
+        std::map<std::string, std::shared_ptr<const Bytes>> objects;      // by file name (f0001.obj)
+
+        std::shared_ptr<const Bytes> find(const std::string& name) const {
+            std::lock_guard lock(mutex);
+            const auto it = objects.find(name);
+            return it == objects.end() ? nullptr : it->second;
+        }
+        void put(const std::string& name, Bytes bytes) {
+            auto kept = std::make_shared<const Bytes>(std::move(bytes));
+            std::lock_guard lock(mutex);
+            objects.insert_or_assign(name, std::move(kept));
+        }
+        // One run of the compiler on `source`, its text `text`.
+        x86cc::Run run(const std::string& source, const std::string& text, const std::vector<std::string>& args, const stdfs::path& folder, const Env& env,
+                       std::optional<Bytes>* object) const {
+            std::shared_ptr<const std::string> h;
+            {
+                std::lock_guard lock(mutex);
+                h = header;
+            }
+            MemoryFiles files;
+            files.given.emplace_back(source, as_bytes(text));
+            if (h) files.given.emplace_back("m.h", as_bytes(*h));
+            files.keep_object = object != nullptr;
+            x86cc::Run r = x86cc::compile(target, args, folder, env, nullptr, &files);
+            if (object != nullptr) *object = std::move(files.object);
+            return r;
+        }
+    };
+    mutable std::mutex folders_mutex;
+    std::map<stdfs::path, std::shared_ptr<MemoryFolder>> folders;
+    std::shared_ptr<MemoryFolder> memory(const stdfs::path& folder) const {
+        std::lock_guard lock(folders_mutex);
+        if (folders.empty()) return nullptr;
+        const auto it = folders.find(folder.lexically_normal());
+        return it == folders.end() ? nullptr : it->second;
+    }
+
     mutable std::mutex made_mutex;
     std::map<stdfs::path, MadeObject> made;   // how each object was made last, by its path
 
     int jobs_for(std::optional<int> jobs) const { return jobs && *jobs > 0 ? *jobs : parallel::workers(options.workers); }
 
     // Link: <outdir>/m.dll from the lines of m.lnk. Returns the DLL's path, or nullopt and the reason.
-    std::pair<std::optional<stdfs::path>, std::string> link(const stdfs::path& wlink, const Env& env, const stdfs::path& outdir,
+    std::pair<std::optional<stdfs::path>, std::string> link(FunctionBuilder& builder, const stdfs::path& wlink, const Env& env, const stdfs::path& outdir,
                                                             const std::vector<std::string>& lines) {
         write_source(outdir / "m.lnk", text::join(lines, "\n") + "\n");
         remove_quietly(outdir / "m.dll");
         remove_quietly(outdir / "m.map");
         const std::vector<std::string> args = {"@m.lnk"};
-        const process::ProcessResult r = run_tool(wlink, args, outdir, env, kLinkTimeout);
+        const process::ProcessResult r = builder.run_linker(wlink, args, outdir, env, kLinkTimeout);
         const std::string log = log_of(r);
         {
             std::lock_guard lock(links_mutex);
@@ -596,11 +648,13 @@ struct FunctionBuilder::Impl {
         return it == link_logs.end() ? std::string() : it->second;
     }
 
-    static std::map<std::string, std::string> note_objects(const stdfs::path& outdir, const std::map<std::string, std::string>& stems, const Reasons& dropped,
-                                                    const Labels& labels = {}, const std::vector<std::string>& gone = {}) {
+    std::map<std::string, std::string> note_objects(const stdfs::path& outdir, const std::map<std::string, std::string>& stems, const Reasons& dropped,
+                                                    const Labels& labels = {}, const std::vector<std::string>& gone = {}) const {
+        const std::shared_ptr<MemoryFolder> in_memory = memory(outdir);
         std::map<std::string, std::string> out;
         for (const auto& [name, stem] : stems) {
-            const auto digest = object_digest(outdir / (stem + ".obj"), labels);
+            const auto kept = in_memory ? in_memory->find(stem + ".obj") : nullptr;
+            const auto digest = kept ? std::optional(object_digest(ByteView(*kept), labels)) : object_digest(outdir / (stem + ".obj"), labels);
             out[name] = (dropped.contains(name) ? "stand-in:" : "") + digest.value_or("none");
         }
         for (const std::string& name : gone) out[name] = "the original's";
@@ -618,6 +672,73 @@ void FunctionBuilder::write_header(const stdfs::path& outdir, std::string_view h
     fs::make_dirs(outdir);
     write_source(outdir / "m.h", header_text);
     set_header_key(outdir, header_digest(header_text));
+    if (const auto in_memory = impl_->memory(outdir)) {
+        std::lock_guard lock(in_memory->mutex);
+        in_memory->header = std::make_shared<const std::string>(header_text);
+    }
+}
+
+bool FunctionBuilder::keep_in_memory(const Compiler& cc, const stdfs::path& folder) {
+    const auto asked = [](const char* variable) { return !env::get(variable).value_or("").empty(); };
+    const std::string name = text::lower(fs::to_text(cc.exe.filename()));
+    const bool i86 = name == "wcc" || name == "wcc.exe", i386 = name == "wcc386" || name == "wcc386.exe";
+    release_memory(folder);
+    if ((!i86 && !i386) || !x86cc::available() || !x86link::available() || env::get("CB_WCC").value_or("") == "exe" || env::get("CB_WLINK").value_or("") == "exe" ||
+        asked("CB_WCC_CAPTURE") || asked("CB_WLINK_CAPTURE") || env::flag("CB_BUILD_FILES"))
+        return false;
+    // (a file left by a build that wrote them would be taken for this one's)
+    static const Regex written(R"((f\d+(_w)?|data|names|entry|absent\d*)\.(c|obj|err))");
+    std::vector<stdfs::path> stale;
+    std::error_code ec;
+    for (stdfs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec))
+        if (written.full_match(fs::to_text(it->path().filename()))) stale.push_back(it->path());
+    for (const stdfs::path& p : stale) remove_quietly(p);
+    auto kept = std::make_shared<Impl::MemoryFolder>();
+    kept->target = i86 ? x86cc::Target::i86 : x86cc::Target::i386;
+    std::lock_guard lock(impl_->folders_mutex);
+    impl_->folders.insert_or_assign(folder.lexically_normal(), std::move(kept));
+    return true;
+}
+
+void FunctionBuilder::release_memory(const stdfs::path& folder) {
+    std::lock_guard lock(impl_->folders_mutex);
+    impl_->folders.erase(folder.lexically_normal());
+}
+
+Bytes FunctionBuilder::object(const stdfs::path& object) const {
+    if (const auto in_memory = impl_->memory(object.parent_path()))
+        if (const auto kept = in_memory->find(fs::to_text(object.filename()))) return *kept;
+    return fs::read_file(object);
+}
+
+process::ProcessResult FunctionBuilder::run_linker(const stdfs::path& linker, std::span<const std::string> args, const stdfs::path& folder, const Env& env,
+                                                   milliseconds timeout) {
+    const auto in_memory = impl_->memory(folder);
+    if (!in_memory) return run_tool(linker, args, folder, env, timeout);
+    std::map<std::string, std::shared_ptr<const Bytes>> objects;   // (held for the run)
+    {
+        std::lock_guard lock(in_memory->mutex);
+        objects = in_memory->objects;
+    }
+    MemoryFiles files;
+    for (const auto& [name, bytes] : objects) files.given.emplace_back(name, ByteView(*bytes));
+    const x86link::Run r = x86link::link(std::vector<std::string>(args.begin(), args.end()), folder, env, &files);
+    process::ProcessResult out;
+    out.exit_code = static_cast<std::uint32_t>(r.exit_code);
+    out.out.assign(r.out.begin(), r.out.end());
+    out.err.assign(r.err.begin(), r.err.end());
+    return out;
+}
+
+void FunctionBuilder::write_sources(const stdfs::path& folder) const {
+    const stdfs::path where = folder.lexically_normal();
+    std::vector<std::pair<stdfs::path, std::string>> sources;
+    {
+        std::lock_guard lock(impl_->made_mutex);
+        for (const auto& [object, made] : impl_->made)
+            if (object.parent_path() == where && made.source.ends_with(".c")) sources.emplace_back(where / made.source, made.text);
+    }
+    for (const auto& [path, text] : sources) write_source(path, text);
 }
 
 void FunctionBuilder::set_header_key(const stdfs::path& outdir, std::string key) {
@@ -689,25 +810,50 @@ CompileOutcome FunctionBuilder::compile_kept(const Compiler& cc, std::span<const
     if (cache && header && !header->empty())
         key = KeyBuilder().add("wcc-object").add(tool_inputs(cc, "WCC")).add(cflags).add(*header).add(stem).add(text).finish();
     const stdfs::path object = outdir / (std::string(stem) + ".obj");
+    const std::string object_name = std::string(stem) + ".obj";
+    const std::shared_ptr<Impl::MemoryFolder> in_memory = impl_->memory(outdir);
     if (key) {
         if (const auto had = cache->get("objects", *key)) {
-            write_source(outdir / (std::string(stem) + ".c"), std::string(kHeaderInclude) + std::string(text) + "\n");
+            if (!in_memory) write_source(outdir / (std::string(stem) + ".c"), std::string(kHeaderInclude) + std::string(text) + "\n");
             if (had->size() >= 2 && (*had)[0] == 'E' && (*had)[1] == 'R')
                 return {message_here(ByteView(had->data() + 2, had->size() - 2), outdir), true};
             if (had->size() >= 2) {
                 // (as wcc writes it here, now)
-                if (const auto here = omf_here(ByteView(had->data() + 2, had->size() - 2), outdir)) {
-                    fs::write_file(object, *here);
+                if (auto here = omf_here(ByteView(had->data() + 2, had->size() - 2), outdir, in_memory != nullptr)) {
+                    if (in_memory) in_memory->put(object_name, std::move(*here));
+                    else fs::write_file(object, *here);
                     return {"", true};
                 }
             }
         }
     }
-    const CompileOutcome outcome = run_compile(cc, cflags, outdir, stem, text);
+    CompileOutcome outcome;
+    if (in_memory) {
+        const std::string source = std::string(stem) + ".c";
+        std::vector<std::string> args(cflags.begin(), cflags.end());
+        args.push_back(source);
+        std::optional<Bytes> made;
+        const x86cc::Run r = in_memory->run(source, std::string(kHeaderInclude) + std::string(text) + "\n", args, outdir, cc.env, &made);
+        if (r.exit_code == 0 && made) {
+            in_memory->put(object_name, std::move(*made));
+        } else {
+            std::string log = text::sanitize_utf8(r.out) + text::sanitize_utf8(r.err);
+            const stdfs::path listing = outdir / (std::string(stem) + ".err");   // (the compiler writes it itself)
+            try {
+                log += fs::read_text(listing);
+            } catch (const IoError&) {
+                // no listing file: the log is what was on the console
+            }
+            const Complaint c = complaint_wcc(log, text);
+            outcome = {c.why, c.with_line};
+        }
+    } else {
+        outcome = run_compile(cc, cflags, outdir, stem, text);
+    }
     if (outcome.why.empty()) {
         if (key) {
             Bytes value = {'O', 'K'};
-            const Bytes made = fs::read_file(object);
+            const Bytes made = this->object(object);
             value.insert(value.end(), made.begin(), made.end());
             cache->put("objects", *key, value);
         }
@@ -762,8 +908,12 @@ std::string FunctionBuilder::compile(const Compiler& cc, std::span<const std::st
                 if (it != impl_->served_objects.end() && !cc.period16) {
                     ++impl_->counts.served;
                     if (!it->second.error.empty()) return it->second.error;
-                    write_source(outdir / (std::string(stem) + ".c"), std::string(kHeaderInclude) + std::string(text) + "\n");
-                    fs::write_file(outdir / (std::string(stem) + ".obj"), it->second.object);
+                    if (const auto in_memory = impl_->memory(outdir)) {
+                        in_memory->put(std::string(stem) + ".obj", it->second.object);
+                    } else {
+                        write_source(outdir / (std::string(stem) + ".c"), std::string(kHeaderInclude) + std::string(text) + "\n");
+                        fs::write_file(outdir / (std::string(stem) + ".obj"), it->second.object);
+                    }
                     note_compiled(cc, adjust_flags(cflags, text), outdir, stem, text);
                     return "";
                 }
@@ -910,6 +1060,13 @@ std::string chunked(const Bytes& image) {
     return out;
 }
 
+// Forgets a folder's objects when the build that made them returns.
+struct ReleaseMemory {
+    FunctionBuilder& builder;
+    const stdfs::path& folder;
+    ~ReleaseMemory() { builder.release_memory(folder); }
+};
+
 void require_tool(const stdfs::path& exe, const char* what) {
     std::error_code ec;
     if (exe.empty() || !stdfs::exists(exe, ec)) throw UsageError(std::string(what) + " is not set up (settings.json: openwatcom)");
@@ -922,6 +1079,8 @@ bool contains_name(const std::vector<std::string>& v, const std::string& x) { re
 Built16 FunctionBuilder::build16(const Tools16& tools, const Build16Input& in) {
     require_tool(tools.wcc.exe, "OpenWatcom's 16-bit compiler");
     require_tool(tools.wlink, "OpenWatcom's linker");
+    keep_in_memory(tools.wcc, in.outdir);
+    const ReleaseMemory released{*this, in.outdir};   // (nothing reads the objects once this has linked them)
     const Compiler& wcc = tools.wcc;
     const stdfs::path& outdir = in.outdir;
     ExtraFlags more;
@@ -973,7 +1132,7 @@ Built16 FunctionBuilder::build16(const Tools16& tools, const Build16Input& in) {
         lines.push_back(std::format("import {}{} {}.{}", sdk_order ? "" : "_", sdk_order ? text::upper(name) : name, import.module,
                                     import.name.empty() ? std::to_string(import.ordinal) : import.name));
     }
-    auto [dll, why] = impl_->link(tools.wlink, wcc.env, outdir, lines);
+    auto [dll, why] = impl_->link(*this, tools.wlink, wcc.env, outdir, lines);
     // A segment holds 64K. Where the rebuilt functions of one of the original's segments come to more (other compiler; or
     // the decompiler took a table for code and wrote pages of it), the largest are replaced by stand-ins until the rest
     // fit: those few are not built, the others are judged.
@@ -992,7 +1151,7 @@ Built16 FunctionBuilder::build16(const Tools16& tools, const Build16Input& in) {
                 if (!compile(wcc, flags_for(cflags16(), more, n), outdir, stems.at(n), stand_in(in.texts.at(n))).empty()) break;
                 dropped.insert_or_assign(n, "reaches near for something in another segment");
                 live.erase(std::remove(live.begin(), live.end(), n), live.end());
-                std::tie(dll, why) = impl_->link(tools.wlink, wcc.env, outdir, lines);
+                std::tie(dll, why) = impl_->link(*this, tools.wlink, wcc.env, outdir, lines);
                 continue;
             }
         }
@@ -1007,14 +1166,14 @@ Built16 FunctionBuilder::build16(const Tools16& tools, const Build16Input& in) {
         });
         if (image != images.end()) {   // (the original's image goes first)
             lines.erase(std::find(lines.begin(), lines.end(), image->second));
-            std::tie(dll, why) = impl_->link(tools.wlink, wcc.env, outdir, lines);
+            std::tie(dll, why) = impl_->link(*this, tools.wlink, wcc.env, outdir, lines);
             continue;
         }
         std::vector<std::pair<std::uint64_t, std::string>> sized;
         for (const std::string& n : live) {
             const auto in_segment = in.code_segment.find(n);
             if (in_segment == in.code_segment.end() || in_segment->second != *seg || !stems.contains(n) || dropped.contains(n)) continue;
-            sized.emplace_back(fs::file_size(outdir / (stems.at(n) + ".obj")), n);
+            sized.emplace_back(object(outdir / (stems.at(n) + ".obj")).size(), n);
         }
         std::sort(sized.begin(), sized.end(), std::greater<>());   // the largest first
         std::int64_t freed = 0;
@@ -1030,7 +1189,7 @@ Built16 FunctionBuilder::build16(const Tools16& tools, const Build16Input& in) {
         for (const std::string& n : live)
             if (!dropped.contains(n)) kept.push_back(n);
         live = std::move(kept);
-        std::tie(dll, why) = impl_->link(tools.wlink, wcc.env, outdir, lines);
+        std::tie(dll, why) = impl_->link(*this, tools.wlink, wcc.env, outdir, lines);
     }
     Built16 built;
     Labels labels;
@@ -1121,6 +1280,8 @@ bool is_decorated(std::string_view symbol, std::string_view name) {   // [_@]nam
 Built32 FunctionBuilder::build32(const Tools32& tools, const Build32Input& in) {
     require_tool(tools.wcc.exe, "OpenWatcom's 32-bit compiler");
     require_tool(tools.wlink, "OpenWatcom's linker");
+    keep_in_memory(tools.wcc, in.outdir);
+    const ReleaseMemory released{*this, in.outdir};   // (nothing reads the objects once this has linked them)
     const stdfs::path& outdir = in.outdir;
     Compiled c = compile_all(tools.wcc, plus(in.cflags, "-e=20"), in.header, in.texts, in.order, outdir, in.jobs);
     std::map<std::string, std::string>& stems = c.stems;
@@ -1150,7 +1311,7 @@ Built32 FunctionBuilder::build32(const Tools32& tools, const Build32Input& in) {
     std::vector<std::string> exports;
     for (const std::string& n : in.order) {
         if (!stems.contains(n)) continue;
-        const Bytes obj = fs::read_file(outdir / (stems.at(n) + ".obj"));
+        const Bytes obj = object(outdir / (stems.at(n) + ".obj"));
         if (tools.import_lines)
             for (const std::string& line : tools.import_lines(obj))
                 if (!line.empty() && seen.insert(line).second) lines.push_back(line);
@@ -1168,7 +1329,7 @@ Built32 FunctionBuilder::build32(const Tools32& tools, const Build32Input& in) {
         head.insert(head.end(), exports.begin(), exports.end());
         return head;
     };
-    auto [dll, why] = impl_->link(tools.wlink, tools.wcc.env, outdir, with_exports(lines));
+    auto [dll, why] = impl_->link(*this, tools.wlink, tools.wcc.env, outdir, with_exports(lines));
     if (dll && !in.originals.empty()) {
         static const Regex undefined_rx(R"(W1028: (\S+) is an undefined reference)");
         std::vector<std::string> missing;
@@ -1181,7 +1342,7 @@ Built32 FunctionBuilder::build32(const Tools32& tools, const Build32Input& in) {
             if (const auto there = in_the_original(tools, outdir, missing, in.originals)) {
                 std::vector<std::string> more_lines = lines;
                 more_lines.push_back("file " + *there);
-                std::tie(dll, why) = impl_->link(tools.wlink, tools.wcc.env, outdir, with_exports(more_lines));
+                std::tie(dll, why) = impl_->link(*this, tools.wlink, tools.wcc.env, outdir, with_exports(more_lines));
             }
         }
     }

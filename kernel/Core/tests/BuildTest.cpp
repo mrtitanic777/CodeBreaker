@@ -95,6 +95,40 @@ void TestCompileAndLink() {
     const auto link = [](CbToolRun& run) { return BdLinkProgram(&run); };
     const Said linked = Run(folder, {"option", "quiet", "format", "raw", "bin", "option", "start=add_", "file", "t.obj", "name", "t.bin"}, link);
     EXPECT(linked.status == CB_STATUS_SUCCESS && linked.exitCode == 0 && !folder.Read("t.bin").empty());
+    // the same, its files in memory: the same object, none of it on the disk, and the same program from it
+    const std::string source = "#include \"t.h\"\nint add(int a, int b) { return a + b + MORE; }\n", header = "#define MORE 1\n";
+    struct Kept {
+        Said said;
+        std::string object;
+    } kept;
+    const CbToolFile given[] = {{"mem.c", source.data(), source.size()}, {"T.H", header.data(), header.size()}};
+    const std::string in = folder.path.string();
+    const std::vector<const char*> arguments = {"-zq", "-zl", "-s", "-fo=mem.obj", "mem.c"};
+    CbToolRun run{};
+    run.size = sizeof run;
+    run.argumentCount = static_cast<uint32_t>(arguments.size());
+    run.arguments = arguments.data();
+    run.folder = in.c_str();
+    run.text = [](void* context, uint32_t stream, const char* text, size_t size) { Keep(&static_cast<Kept*>(context)->said, stream, text, size); };
+    run.context = &kept;
+    run.files = given;
+    run.fileCount = 2;
+    run.wrote = [](void* context, const CbToolFile* file) { static_cast<Kept*>(context)->object.assign(static_cast<const char*>(file->bytes), file->size); };
+    EXPECT(BdCompileSource(CB_COMPILER_I386, &run, nullptr) == CB_STATUS_SUCCESS && run.exitCode == 0 && !kept.object.empty());
+    EXPECT(!std::filesystem::exists(folder.path / "mem.obj") && !std::filesystem::exists(folder.path / "mem.c"));
+    const CbToolFile object{"mem.obj", kept.object.data(), kept.object.size()};
+    const std::vector<const char*> toLink = {"option", "quiet", "format", "raw", "bin", "option", "start=add_", "file", "mem.obj", "name", "mem.bin"};
+    run.argumentCount = static_cast<uint32_t>(toLink.size());
+    run.arguments = toLink.data();
+    run.files = &object;
+    run.fileCount = 1;
+    run.wrote = nullptr;
+    EXPECT(BdLinkProgram(&run) == CB_STATUS_SUCCESS && run.exitCode == 0);
+    folder.Write("mem.c", source);
+    folder.Write("t.h", header);
+    EXPECT(Compile(folder, {"-zq", "-zl", "-s", "-fo=mem.obj", "mem.c"}).exitCode == 0);
+    EXPECT(Run(folder, {"option", "quiet", "format", "raw", "bin", "option", "start=add_", "file", "mem.obj", "name", "disk.bin"}, link).exitCode == 0);
+    EXPECT(!folder.Read("mem.bin").empty() && folder.Read("mem.bin") == folder.Read("disk.bin"));
     const Said missing = Run(folder, {"option", "quiet", "format", "raw", "bin", "file", "none.obj", "name", "n.bin"}, link);
     EXPECT(missing.status == CB_STATUS_SUCCESS && missing.exitCode == 1 && missing.errors.find("none.obj") != std::string::npos);
 }

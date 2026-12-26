@@ -7,8 +7,9 @@ namespace cb::build::x86link {
 
 bool available() { return tool_calls::calls().available; }
 
-Run link(const std::vector<std::string>& args, const std::filesystem::path& folder, const std::map<std::string, std::string>& environment) {
-    return tool_calls::run("x86link", args, folder, environment, [](CbToolRun& run) { return tool_calls::calls().link(&run); });
+Run link(const std::vector<std::string>& args, const std::filesystem::path& folder, const std::map<std::string, std::string>& environment,
+         MemoryFiles* files) {
+    return tool_calls::run("x86link", args, folder, environment, [](CbToolRun& run) { return tool_calls::calls().link(&run); }, files);
 }
 
 void install() {

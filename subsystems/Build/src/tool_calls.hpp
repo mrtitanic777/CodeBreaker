@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "CbBuild.h"
+#include "build/memory_files.hpp"
 #include "build/owide/run.hpp"
 
 namespace cb::build::tool_calls {
@@ -24,9 +25,9 @@ const Calls& calls();
 
 using Environment = std::map<std::string, std::string>;
 
-// One run: `call` is the kernel's function, given the run. Throws Error, `tool` first in its text, when the tool did not run.
+// One run: `call` is the kernel's function, given the run. `files`: what it reads from memory, and its object left there. Throws Error, `tool` first in its text, when the tool did not run.
 owide::Run run(const char* tool, const std::vector<std::string>& args, const std::filesystem::path& folder, const Environment& environment,
-               const std::function<CbStatus(CbToolRun&)>& call);
+               const std::function<CbStatus(CbToolRun&)>& call, MemoryFiles* files = nullptr);
 
 using RunFn = std::function<owide::Run(const std::vector<std::string>& args, const std::filesystem::path& folder, const Environment& environment)>;
 

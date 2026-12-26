@@ -18,11 +18,21 @@
 
 #include <cstddef>
 #include <cstdio>
+#include <string>
+#include <unordered_map>
 #include <unordered_set>
+
+#include "build/tool_files.hpp"
 
 /* what a run holds besides its state: the memory it allocates and the files it opens. A compile that ends in a fatal error leaves
  * by longjmp, past the code that frees them (a process that ended freed them for it), so the run keeps the list (the compiler calls
- * these where it called malloc, free, fopen ... ) and releases what is left when it ends. */
+ * these where it called malloc, free, fopen ... ) and releases what is left when it ends.
+ * A file the host gives in memory, and an object it wants there (build/tool_files.hpp), is a MemoryFile: its FILE* is only a name for
+ * it, so what create_object, or fopen for "rb", gave is read, written and sought with the functions here. */
+struct MemoryFile {
+    cb::build::tool_files::Reading reading;
+    std::string* writing = nullptr;     /* what is written goes here (null: a file being read) */
+};
 struct Held {
     std::unordered_set<void*> blocks;   /* the memory handed out and not freed */
     std::unordered_set<std::FILE*> files;   /* the files opened and not closed */
@@ -32,7 +42,16 @@ struct Held {
     void* realloc(void* old, std::size_t size);
     void free(void* block);
     std::FILE* fopen(const char* name, const char* mode);
+    std::FILE* create_object(const char* name);   /* what fopen(name, "wb") gives, or a file in memory where the host wants the object */
     int fclose(std::FILE* file);
+    std::size_t fread(void* to, std::size_t size, std::FILE* file);
+    std::size_t fwrite(const void* from, std::size_t size, std::FILE* file);
+    int fseek(std::FILE* file, long offset);   /* from the start */
+    long ftell(std::FILE* file);
+    int ferror(std::FILE* file);
+    std::FILE* keep(MemoryFile* file);
+    MemoryFile* in_memory(std::FILE* file);    /* null: a file of the disk */
+    std::unordered_map<std::FILE*, MemoryFile*> memory;
     void release();   /* gives back what is left */
     ~Held() { release(); }
 };
