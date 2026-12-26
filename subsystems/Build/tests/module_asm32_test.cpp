@@ -8,6 +8,7 @@
 
 #include "build/module.hpp"
 #include "build/module_internal.hpp"
+#include "core/fs.hpp"
 #include "core/testing.hpp"
 
 namespace {
@@ -156,6 +157,31 @@ CB_TEST("build.module_asm32.a_call_with_fewer_arguments_than_the_module_gives_is
     CB_CHECK(!gives_fewer_than(text, "f", 9));
 });
 
+// OLEAUT32 grew into OLE32's place, and Imaging crashed once another program had loaded the two the other way round.
+CB_TEST("build.module_asm32.a_library_that_outgrows_its_place_gets_another", [] {
+    using cb::build::module::internal::another_place;
+    using cb::build::module::internal::Room;
+    const Room oleaut{0x7fee0000, 0x79000};
+    const std::vector<Room> others = {{0x7ff60000, 0x88000}, {0x7fec0000, 0x20000}, {0xbfe80000, 0x10000}, {0xbfec0000, 0x8000}, {0xbff30000, 0x20000}};
+    CB_CHECK(!another_place(oleaut, 0x80000, others, 3));
+    CB_CHECK(another_place(oleaut, 0x87000, others, 3) == std::uint64_t{0x20600000});
+    CB_CHECK(!another_place(Room{0x7ff50000, 0x20000}, 0x30000, others, 3));   // (they met in the original too)
+    CB_CHECK(another_place(Room{0xbfed0000, 0x5f000}, 0x67000, others, 3) == std::uint64_t{0xbfe10000});   // (shared memory: below)
+});
+
+// MCM exports variables from the middle of its data, which have no symbol there.
+CB_TEST("build.module_asm32.an_export_in_the_middle_of_an_object_is_moved_to_its_place", [] {
+    const cb::fs::ScopedTempDir temp("exports");
+    const std::filesystem::path file = temp.path() / "lz32.dll";
+    std::filesystem::copy_file(cb::testing::data_path("formats/testdata/lz32.dll"), file);
+    const std::vector<cb::formats::pe::Export> before = cb::formats::pe::Image::open(file).exports();
+    CB_CHECK(before.size() > 2);
+    cb::build::module::internal::move_exports(file, {{static_cast<std::uint32_t>(before[1].ordinal), 0x24}, {60000, 4}});
+    const std::vector<cb::formats::pe::Export> after = cb::formats::pe::Image::open(file).exports();
+    CB_CHECK_EQ(after.size(), before.size());
+    for (std::size_t i = 0; i < before.size(); ++i) CB_CHECK_EQ(after[i].rva, before[i].rva + (before[i].ordinal == before[1].ordinal ? 0x24 : 0));
+});
+
 // KERNEL32 looks for its section _INIT and gives its memory back.
 CB_TEST("build.module_asm32.a_section_the_module_looks_for_keeps_its_name", [] {
     const Pieces32::Object o = pieces().write({{0x1000, "_first@0"}, {0x1020, "_other@4"}}, {}, kFunction, kData, Pieces32::Section{"_INIT", 0x1020, 0x1040});
@@ -225,6 +251,30 @@ CB_TEST("build.module_asm32.an_imports_stub_is_of_its_own_import_alone", [] {
     const auto uses = Pieces32(a, {0x1000}, [](std::uint64_t, std::uint64_t) { return std::optional<cb::ByteView>(); }).uses(0x1000);
     CB_CHECK(uses.stub);
     CB_CHECK(uses.imports == (std::set<std::string>{"__imp_first"}));
+});
+
+// OLECLI32's exports load the address of the 16-bit function into EAX and go on into their common part: as C calls they lost it, and Object Packager crashed.
+CB_TEST("build.module_asm32.a_value_handed_on_in_eax_is_seen", [] {
+    Assembly32 a;
+    const auto line = [&](std::uint64_t at, const char* text) { a.lines.push_back({at, 0, std::string_view(text).ends_with(":"), text}); };
+    line(0x1000, "L1000:");
+    line(0x1000, "    mov eax, dword [D2000]");
+    line(0x1005, "L1005:");
+    line(0x1005, "    jmp near L1030");
+    line(0x1010, "L1010:");
+    line(0x1010, "    mov eax, dword [D2004]");
+    line(0x1015, "L1015:");
+    line(0x1015, "    push ebp");
+    line(0x1020, "L1020:");
+    line(0x1020, "    mov eax, 1");
+    line(0x1025, "L1025:");
+    line(0x1025, "    ret");
+    line(0x1030, "L1030:");
+    line(0x1030, "    ret");
+    const Pieces32 p(a, {0x1000, 0x1010, 0x1015, 0x1020, 0x1030}, [](std::uint64_t, std::uint64_t) { return std::optional<cb::ByteView>(); });
+    CB_CHECK(p.uses(0x1000).hands_eax == (std::set<std::uint64_t>{0x1030}));
+    CB_CHECK(p.uses(0x1010).hands_eax == (std::set<std::uint64_t>{0x1015}));
+    CB_CHECK(p.uses(0x1020).hands_eax.empty());
 });
 
 // The end of a table between two functions is written as the next function's place, which is somewhere else in what is built (MSJAVA's classes)

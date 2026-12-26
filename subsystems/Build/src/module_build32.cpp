@@ -126,6 +126,13 @@ static bool shares_all_it_writes(const formats::pe::Image& pe) {
 }
 
 // The linked image's import section marked shared: the linker makes it itself, writable, and has no directive for it.
+static bool in_a_code_section(const formats::pe::Image& pe, std::uint64_t address) {
+    return std::ranges::any_of(pe.sections(), [&](const formats::pe::Section& x) {
+        const std::uint64_t first = pe.header().image_base + x.virtual_address;
+        return x.is_code() && address >= first && address < first + std::max(x.virtual_size, x.raw_size);
+    });
+}
+
 static void share_imports(const stdfs::path& image) {
     Bytes bytes = fs::read_file(image);
     const formats::pe::Image pe = formats::pe::Image::parse(bytes);
@@ -219,6 +226,8 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         for (const std::uint64_t start : starts) {
             const Pieces32::Uses uses = pieces->uses(start);
             if (std::ranges::any_of(uses.branches, [&](std::uint64_t a) { return helpers.contains(a); })) by_code.try_emplace(start, "a thunk to 16-bit code");
+            if (!uses.hands_eax.empty()) by_code.try_emplace(start, "it hands a value on in EAX");
+            for (const std::uint64_t to : uses.hands_eax) by_code.try_emplace(to, "it is handed a value in EAX");
         }
         // What the module takes off the stack behind a call says how many arguments that function has at least: C that gives it fewer lost one (CS3KIT opened
         // its own file with two of four, MSVCRT40's iswpunct asked iswctype for no kind).
@@ -335,13 +344,14 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
                 // (a table another function reads is carried as data, whatever its own is: DDHELP's and ICCVID's code addresses)
                 const auto carried = read_only.wanted.upper_bound(site);
                 if (!by_code.contains(*from) && (carried == read_only.wanted.begin() || *std::prev(carried) < *from)) continue;
-                if (*from == *in) {
+                if (*from == *in && pieces->code(target)) {
                     by_code.try_emplace(*in, "the data points into the middle of it");
                     middles.insert(target);
                     continue;
                 }
             }
-            if (sites.contains(target)) {
+            // (nor is a text or a number behind the last function a place in that: SHDOCVW's table of names)
+            if (sites.contains(target) || !pieces->code(target)) {
                 read_only.wanted.insert(target);
                 continue;
             }
@@ -387,6 +397,11 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         read_only.starts.insert(read_only.starts.end(), more.begin(), more.end());
         std::ranges::sort(read_only.starts);
     }
+    // (an identifier a library exports from beside its code: AVIFIL32's, which nothing of its own names)
+    if (pieces)
+        for (const definitions::Export& e : iface.exports)
+            if (const auto* address = std::get_if<std::uint64_t>(&e.address); address != nullptr && in_a_code_section(pe, *address) && !std::ranges::binary_search(starts, *address) && !pieces->code(*address))
+                read_only.wanted.insert(*address);
     if (const decompile::data::Data plain = decompile::data::data32(pe, file_name, at_get); plain.movable) {
         const auto constants = decompile::data::address_constants(pe, starts);
         const auto want = [&](const decompile::data::Relocated& r) {
@@ -703,15 +718,27 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
             else if (const std::size_t p = line.find(plain); p != std::string::npos) line.replace(p, plain.size(), " '" + file + "'.");
         }
     }
+    // A piece of data with no symbol of its own -- its name is none of C's (MSVCRT40's `??_7exception@@6B@`), or its section is written whole -- is exported
+    // as the object it lies in, and its place in that added when the module is linked: GUIDE.EXE did not start without MCM's g_GuidePID.
+    std::map<std::uint32_t, std::uint32_t> further;
+    const auto inside = [&](const definitions::Export& e, std::uint64_t address) -> std::optional<std::string> {
+        if (!data_object) return std::nullopt;
+        for (const decompile::data::Part& p : d->parts)
+            if (p.va <= address && address < p.va + p.size) {
+                further[static_cast<std::uint32_t>(e.ordinal)] = static_cast<std::uint32_t>(address - p.va);
+                return "_" + p.symbol;
+            }
+        return std::nullopt;
+    };
     const definitions::SymbolAt symbol_at = [&](const definitions::Export& e) -> std::optional<std::string> {
         const auto* address = std::get_if<std::uint64_t>(&e.address);
         const std::uint64_t addr = address != nullptr ? *address : 0;
         if (e.kind == definitions::ExportKind::Data) {
             const auto it = exported.find(addr);
-            return it == exported.end() ? std::nullopt : std::optional<std::string>("_" + it->second);
+            return it == exported.end() ? inside(e, addr) : std::optional<std::string>("_" + it->second);
         }
         const auto fn = at.find(addr);
-        if (fn == at.end() || !publics.contains(fn->second)) return std::nullopt;
+        if (fn == at.end() || !publics.contains(fn->second)) return inside(e, addr);
         return publics.at(fn->second).symbol;
     };
     {
@@ -722,9 +749,17 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
     for (std::string_view x : text::split(toolchain::watcom::kRuntimeLibrary, '\n')) {
         if (!text::trim(x).empty()) lines.emplace_back(text::trim(x));
     }
-    const std::optional<stdfs::path> image = link_resolving(
-        b, wlink, env, folder, lines, [&](const std::string& symbol) { return stand_in_from_header(header, symbol); }, extra);
+    const auto link = [&] {
+        return link_resolving(b, wlink, env, folder, lines, [&](const std::string& symbol) { return stand_in_from_header(header, symbol); }, extra);
+    };
+    std::optional<stdfs::path> image = link();
+    if (const auto moved = image ? another_place(original, pe, formats::pe::Image::open(*image).optional_header().image_size) : std::nullopt) {
+        std::ranges::replace(lines, std::format("option offset=0x{:X}", image_base), std::format("option offset=0x{:X}", *moved));
+        b.absent.clear();
+        image = link();
+    }
     if (image && all_shared) share_imports(*image);
+    if (image) move_exports(*image, further);
     if (image) carry_attached(*image, pe);
     b.stand_in_addresses.clear();
     for (const auto& [name, why] : b.rejected) b.stand_in_addresses.insert(Address(va.at(name)));

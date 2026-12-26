@@ -23,7 +23,6 @@ namespace pe = formats::pe;
 // what a section may hold that the linker or the resource compiler makes anew: the data directories of exports,
 // imports, resources, relocations and debug information
 constexpr std::size_t kRemadeDirectories[] = {0, 1, 2, 5, 6};
-constexpr std::uint32_t kCodeCharacteristics = 0x20000020; // code, or executable
 constexpr std::uint32_t kSharedAndWritten = 0x90000000;    // shared between processes, and writable
 
 // The part of a section a function's code is not counted over: a function runs to the next one, the last 1 MiB on.
@@ -300,10 +299,11 @@ std::map<std::uint64_t, std::uint64_t> data_in_code(const pe::Image& image, cons
     const auto add = [&](std::uint64_t va, bool sure) {
         if (d.place(va) || name_at(function_at, va)) return;
         const auto s = std::find_if(sections.begin(), sections.end(), [&](const pe::Section& x) {
-            return (x.characteristics & kCodeCharacteristics) != 0 && base + x.virtual_address <= va && va < base + x.virtual_address + std::max(x.virtual_size, x.raw_size);
+            return x.is_code() && base + x.virtual_address <= va && va < base + x.virtual_address + std::max(x.virtual_size, x.raw_size);
         });
         if (s == sections.end()) return;
-        const std::uint64_t first = base + s->virtual_address, last = first + s->raw_size;
+        // (what the file fills its last page up with is no part of it: SHDOCVW's `mov [ebx*4 + 7153af54h], eax` means the data section behind)
+        const std::uint64_t first = base + s->virtual_address, last = first + (s->virtual_size != 0 ? std::min(s->virtual_size, s->raw_size) : s->raw_size);
         const auto next = std::upper_bound(starts.begin(), starts.end(), va);
         if (va >= last || (next != starts.begin() && *std::prev(next) == va)) return;   // (a function that was not reconstructed is no data)
         const ByteView head = bytes_at(va, 2);
@@ -360,7 +360,7 @@ Data data32(const pe::Image& image, std::string_view file_name, const FunctionAt
         ++number;
         const std::uint32_t size = s.virtual_size != 0 ? std::max(s.virtual_size, s.raw_size) : s.raw_size;
         const bool remade_whole = remade.contains(s.virtual_address) && !(read_only != nullptr && s.name == ".rdata");
-        if ((s.characteristics & kCodeCharacteristics) != 0 || remade_whole || size == 0 ||
+        if (s.is_code() || remade_whole || size == 0 ||
             s.name == ".rsrc" || s.name == ".reloc" || s.name == ".idata" || s.name == ".edata") {
             continue;
         }

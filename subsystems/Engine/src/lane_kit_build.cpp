@@ -99,7 +99,7 @@ build::definitions::Interface kit_interface_of(const stdfs::path& file, bool six
     const formats::pe::DataDirectory dir = pe.directory(0);
     std::vector<std::pair<std::uint32_t, std::uint32_t>> code;
     for (const formats::pe::Section& s : pe.sections())
-        if ((s.characteristics & 0x20000020u) != 0) code.push_back({s.virtual_address, s.virtual_address + std::max(s.virtual_size, s.raw_size)});
+        if (s.is_code()) code.push_back({s.virtual_address, s.virtual_address + std::max(s.virtual_size, s.raw_size)});
     for (const formats::pe::ExportSymbol& e : table.symbols) {
         bd::Export x;
         x.ordinal = static_cast<std::uint32_t>(e.ordinal);

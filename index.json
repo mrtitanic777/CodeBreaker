@@ -1067,8 +1067,8 @@
       ],
       "linked": true,
       "files": 64,
-      "lines": 16454,
-      "publicHeaderLines": 2351,
+      "lines": 16504,
+      "publicHeaderLines": 2354,
       "largestFile": "src/upx.cpp",
       "largestFileLines": 904
     },
@@ -1178,8 +1178,8 @@
       "exports": [],
       "linked": true,
       "files": 92,
-      "lines": 30047,
-      "publicHeaderLines": 2398,
+      "lines": 30221,
+      "publicHeaderLines": 2411,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
     },
@@ -1255,7 +1255,7 @@
       "exports": [],
       "linked": true,
       "files": 112,
-      "lines": 40095,
+      "lines": 40111,
       "publicHeaderLines": 3781,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 3636
@@ -1842,8 +1842,8 @@
       "exports": [],
       "linked": true,
       "files": 275,
-      "lines": 58206,
-      "publicHeaderLines": 8136,
+      "lines": 58248,
+      "publicHeaderLines": 8137,
       "largestFile": "src/vxd/idiom.cpp",
       "largestFileLines": 1274
     },
@@ -2399,7 +2399,7 @@
   ],
   "totals": {
     "components": 64,
-    "lines": 1621977,
+    "lines": 1622259,
     "exports": 112
   }
 }

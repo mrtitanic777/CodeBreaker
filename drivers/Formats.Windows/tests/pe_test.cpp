@@ -151,6 +151,23 @@ CB_TEST("formats.pe.lz32_headers_and_sections", [] {
     CB_CHECK(!im.rich().has_value());
 });
 
+// MCM's .data is marked executable: its exported variables were taken for functions.
+CB_TEST("formats.pe.data_marked_executable_is_no_code", [] {
+    Bytes file = testdata("lz32.dll");
+    const pe::Image before = pe::Image::parse(file);
+    const std::size_t table = before.header().e_lfanew + 24 + before.header().opt_size;
+    std::size_t changed = before.sections().size();
+    for (std::size_t i = 0; i < before.sections().size() && changed == before.sections().size(); ++i)
+        if (before.sections()[i].name == ".data") changed = i;
+    CB_CHECK(changed < before.sections().size());
+    put(file, table + 40 * changed + 36, 0xE0000040u, 4);
+    const pe::Image after = pe::Image::parse(file);
+    CB_CHECK(!after.sections()[changed].is_code());
+    CB_CHECK_EQ(after.sections()[changed].characteristics, 0xE0000040u);
+    for (std::size_t i = 0; i < after.sections().size(); ++i) put(file, table + 40 * i + 36, 0xE0000040u, 4);   // (nothing says which is code: all may be)
+    CB_CHECK(pe::Image::parse(file).sections()[changed].is_code());
+});
+
 CB_TEST("formats.pe.lz32_addressing", [] {
     auto im = pe::Image::parse(testdata("lz32.dll"));
     CB_CHECK_EQ(im.rva_to_offset(0x1000).value(), std::uint64_t{0x400});

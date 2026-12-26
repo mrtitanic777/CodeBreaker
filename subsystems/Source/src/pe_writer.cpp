@@ -313,7 +313,7 @@ void Image::decode_code() {
             std::vector<Va> out;
             for (const Va value : places) {
                 asked.insert(value);
-                if (!text_at(value) && reads_as_code(decoder, value)) out.push_back(value);
+                if (!text_at(value) && !identifier_at(value) && reads_as_code(decoder, value)) out.push_back(value);
             }
             if (!out.empty()) return out;
         }
@@ -383,7 +383,9 @@ bool Image::reads_as_code(const platforms::Decoder& decoder, Va va) const {
     return true;
 }
 
-// A text: four printable characters or more, then a zero -- not all of them pushes and pops (`push eax / push ecx / push edx / push 0` is "PQRj").
+// A text: three printable characters or more, then a zero -- not all of them pushes and pops (`push eax / push ecx / push edx / push 0` is "PQRj"), nor three
+// that end in a push of a number (`push esi / push edi / push 40100h` is "VWh"; "URL" is a text). Or one of
+// 16-bit characters, three or more: SHDOCVW and MSHTML keep theirs behind their code, and "AlignLeft" reads as `inc ecx / add [eax+eax+69h], ch`.
 bool Image::text_at(Va va) const {
     const std::optional<std::size_t> o = offset(va);
     if (!o) return false;
@@ -391,7 +393,20 @@ bool Image::text_at(Va va) const {
     std::size_t n = 0;
     while (n < b.size() && ((b[n] >= 0x20 && b[n] < 0x7F) || b[n] == '\r' || b[n] == '\n' || b[n] == '\t')) ++n;
     const auto stack = [](std::uint8_t c) { return (c >= 0x50 && c < 0x60) || c == 'j'; };
-    return n >= 4 && n < b.size() && b[n] == 0 && !std::ranges::all_of(b.first(n), stack);
+    if (n >= 3 && n < b.size() && b[n] == 0 && !std::ranges::all_of(b.first(n), stack) && (n > 3 || (b[2] != 'h' && b[2] != 'j'))) return true;
+    std::size_t wide = 0;
+    while (2 * wide + 1 < b.size() && b[2 * wide] >= 0x20 && b[2 * wide] < 0x7F && b[2 * wide + 1] == 0) ++wide;
+    return wide >= 3 && 2 * wide + 1 < b.size() && b[2 * wide] == 0 && b[2 * wide + 1] == 0;
+}
+
+// An identifier of COM's: one of Microsoft's own ({000214E4-0000-0000-C000-000000000046}), or one made from the clock in 1994 to 1998 ({..-..-11CF-A7EB-..}).
+bool Image::identifier_at(Va va) const {
+    const std::optional<std::size_t> o = offset(va);
+    if (!o) return false;
+    const ByteView b = bytes(*o, *o + 16);
+    if (b.size() < 16) return false;
+    static constexpr std::array<std::uint8_t, 12> own{0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46};
+    return std::ranges::equal(b.subspan(4), own) || (b[7] == 0x11 && b[6] >= 0xCD && b[6] <= 0xD2 && (b[8] & 0xC0) == 0x80);
 }
 
 // Whether the place lies in a word the relocation table has: a pointer of a table, or the operand of the instruction before.

@@ -298,6 +298,17 @@ CB_TEST("formats.pe_functions.an_identifier_and_a_table_the_code_pushes_are_no_f
     CB_CHECK(starts == (std::vector<pf::Va>{0x401000, 0x401048}));
 });
 
+// AVIFIL32 exports identifiers that lie among its code.
+CB_TEST("formats.pe_functions.an_exported_identifier_is_no_function", [] {
+    Bytes file = cb::fs::read_file(cb::testing::data_path("formats/testdata/lz32.dll"));
+    const pe::Image image = pe::Image::parse(file);
+    const pf::Va at = static_cast<pf::Va>(image.header().image_base + image.exports().front().rva);
+    CB_CHECK(pf::PeCarve::from_image(image).functions().contains(at));
+    const std::vector<std::uint8_t> id = {0x20, 0, 2, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46};
+    std::ranges::copy(id, file.begin() + static_cast<std::ptrdiff_t>(image.file_offset(image.exports().front().rva).value()));
+    CB_CHECK(!pf::PeCarve::from_image(pe::Image::parse(file)).functions().contains(at));
+});
+
 CB_TEST("formats.pe_functions.errors", [] {
     fs::ScopedTempDir dir("pe-functions-test");
     fs::write_file(dir.path() / "junk.dll", to_bytes("this is not a PE image at all"));

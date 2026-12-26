@@ -149,6 +149,7 @@ public:
         bool segments = false;                    // it loads DS, ES or another segment register: memory a 32-bit pointer does not reach
         std::map<std::uint64_t, std::uint64_t> ends;   // {a label a loop compares with: the table between the functions that ends there, whatever code is behind it}
         std::set<std::uint64_t> past;                  // those places themselves (a label and a distance)
+        std::set<std::uint64_t> hands_eax;        // the functions it goes on into (by a jump, or by running on into the next) right after giving EAX a value
         bool stub = false;                        // an import's `jmp [slot]`
     };
     Uses uses(std::uint64_t start) const;
@@ -184,6 +185,18 @@ bool gives_fewer_than(std::string_view text, std::string_view name, std::uint32_
 // What a program carries behind its last section, put behind the built one too, and the numbers of its resources that say where that begins and how long the
 // file is moved along: an installer reads its archive from there. (Not the debugging records and signatures of the original.) -> how many bytes.
 std::size_t carry_attached(const stdfs::path& built, const formats::pe::Image& original);
+// The export table of a built library changed: each of these ordinals gives an address so many bytes further on. (The linker exports symbols alone, and a
+// piece of data in the middle of a larger one has none.)
+// The address of a library that has grown. Libraries are given addresses side by side, 64 KB apart at the least; one that runs into the next is loaded
+// first and sends that one elsewhere, and OLE32 keeps the addresses of its own functions in memory every program shares. `others` are the places of the
+// libraries it is shipped with (its own left out), `turn` its number among them. -> where it goes, or nullopt when it can stay.
+struct Room {
+    std::uint64_t base = 0, size = 0;
+};
+std::optional<std::uint64_t> another_place(const Room& original, std::uint64_t built_size, const std::vector<Room>& others, std::size_t turn);
+// The same with the libraries beside `original` in its folder.
+std::optional<std::uint64_t> another_place(const stdfs::path& original, const formats::pe::Image& pe, std::uint64_t built_size);
+void move_exports(const stdfs::path& built, const std::map<std::uint32_t, std::uint32_t>& further);
 // `source` as <stem>.asm in the folder, assembled into <stem>.obj by CodeBreaker's own assembler. -> "" or what it said.
 std::string assemble32(const stdfs::path& folder, const std::string& stem, const std::string& source);
 

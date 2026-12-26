@@ -57,6 +57,32 @@ CB_TEST("source.pe_writer.the_code_of_a_program_is_found_from_its_entry_function
     CB_CHECK(!lz32.relocated().empty());
 });
 
+// SHDOCVW and MSHTML keep the texts and the identifiers their functions name behind their code: each was read as instructions.
+CB_TEST("source.pe_writer.a_text_of_16_bit_characters_and_an_identifier_are_no_code", [] {
+    const Image lz32 = Image::open(pe_lz32());
+    const Va base = lz32.image_base();
+    const formats::pe::Section& code = lz32.pe().sections().front();
+    const Va place = base + code.virtual_address + code.raw_size - 0x20;   // (the zeros the section is filled up with)
+    std::optional<Va> site;   // an address an instruction has as its number
+    for (const auto& [at, value] : lz32.relocated())
+        for (const auto& [start, insn] : lz32.instructions())
+            if (at == start + insn.imm_offset && insn.imm_size == 4 && start < at) site = at;
+    CB_CHECK(site.has_value());
+    const auto read_as_code = [&](const Bytes& there) {
+        Bytes file(lz32.pe().data().begin(), lz32.pe().data().end());
+        const std::size_t to = static_cast<std::size_t>(*lz32.pe().file_offset(place - base)), from = static_cast<std::size_t>(*lz32.pe().file_offset(*site - base));
+        CB_CHECK(std::all_of(file.begin() + static_cast<std::ptrdiff_t>(to), file.begin() + static_cast<std::ptrdiff_t>(to) + 0x20, [](std::uint8_t c) { return c == 0; }));
+        std::ranges::copy(there, file.begin() + static_cast<std::ptrdiff_t>(to));
+        for (int k = 0; k < 4; ++k) file[from + static_cast<std::size_t>(k)] = static_cast<std::uint8_t>(place >> (8 * k));
+        return Image(formats::pe::Image::parse(std::move(file), "changed.dll"), "changed.dll").instructions().contains(place);
+    };
+    CB_CHECK(read_as_code({0xB8, 1, 0, 0, 0, 0xC3}));                                                            // mov eax, 1 / ret
+    CB_CHECK(!read_as_code({'A', 0, 'l', 0, 'i', 0, 'g', 0, 'n', 0, 'L', 0, 'e', 0, 'f', 0, 't', 0, 0, 0}));
+    CB_CHECK(!read_as_code({'U', 'R', 'L', 0, 'C', 'L', 'S', 'I', 'D', 0}));
+    CB_CHECK(!read_as_code({0xEB, 0x14, 2, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46}));                      // {000214EB-0000-0000-C000-000000000046}
+    CB_CHECK(!read_as_code({0xE8, 0xB1, 0x3B, 0x16, 0, 0x6E, 0xCF, 0x11, 0x83, 0x7A, 0x48, 0xDC, 4, 0xC1, 0, 0}));   // {163BB1E8-6E00-11CF-837A-48DC04C10000}
+});
+
 CB_TEST("source.pe_writer.a_writing_labels_what_is_pointed_at_and_names_each_import_and_the_entry", [] {
     Image image = Image::open(pe_lz32());
     const flat_rounds::Source<Va> marked = image.source({}, true);

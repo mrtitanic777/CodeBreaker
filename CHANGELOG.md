@@ -17,7 +17,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **It starts in a third of the time and with a fifth of the memory** (2026-12-25): languages and consoles are looked for when needed.
 - **`Discovery.exe` reports on an unknown computer** (2026-12-25): what it has, and which functions CodeBreaker needs that its Windows lacks. It changes nothing.
 - **The C compilers and the linker run on Linux** (2026-12-25), as does the assembler, and the period toolchains are found under `toolchains/` on any system.
-- **More of Windows 95's 32-bit programs run rebuilt** (2026-12-25): Paint and the Java viewer among them. What C cannot hand on stays assembly.
+- **More of Windows 95's 32-bit programs run rebuilt** (2026-12-25): Paint, Imaging, Object Packager, the Java
+  viewer and Internet Explorer among them. What C cannot hand on stays assembly, and a library that outgrows its place in memory gets another.
 - **The version built with GCC, the one for Windows XP too, notices a file changed twice within a second** (2026-12-25): it kept using the first, and so a
   check could miss a broken function. A crash that would have put itself right is no longer reported as one; and the 64-bit version no longer hangs as a
   thread ends.

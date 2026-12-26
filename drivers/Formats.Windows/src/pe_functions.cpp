@@ -219,7 +219,19 @@ bool short_text(std::span<const std::uint8_t> data, std::size_t at) {
     while (b(run) >= 0x20 && b(run) < 0x7F) ++run;
     while (pushes < run && b(pushes) >= 0x50 && b(pushes) <= 0x57) ++pushes;
     const bool saves = pushes >= 2 && pushes < run && (b(pushes) == 0x68 || b(pushes) == 0x6A);
-    return run >= 3 && b(run) == 0 && !saves;
+    if (run >= 3 && b(run) == 0 && !saves) return true;
+    std::size_t wide = 0;   // (three or more 16-bit characters: SHDOCVW's "AlignLeft")
+    while (b(2 * wide) >= 0x20 && b(2 * wide) < 0x7F && b(2 * wide + 1) == 0) ++wide;
+    return wide >= 3 && b(2 * wide) == 0 && b(2 * wide + 1) == 0;
+}
+
+// Whether an identifier of COM's lies at `at`: one of Microsoft's own ({000214E4-0000-0000-C000-000000000046}), or one made from the clock in 1994 to 1998
+// ({..-..-11CF-A7EB-..}).
+bool identifier(std::span<const std::uint8_t> data, std::size_t at) {
+    if (data.size() < 16 || at > data.size() - 16) return false;
+    const std::span<const std::uint8_t> b = data.subspan(at, 16);
+    static constexpr std::array<std::uint8_t, 12> own{0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46};
+    return std::ranges::equal(b.subspan(4), own) || (b[7] == 0x11 && b[6] >= 0xCD && b[6] <= 0xD2 && (b[8] & 0xC0) == 0x80);
 }
 
 // The register a name of it belongs to, among those a function keeps for its caller: 0 ebx, 1 esi, 2 edi, 3 ebp; -1 for the others.
@@ -236,6 +248,7 @@ int kept_register(std::string_view name) {
 bool reads_as_data(Decoder& decoder, std::span<const std::uint8_t> data, std::size_t at) {
     static const std::set<std::string_view> odd{"in",  "out", "insb", "insd", "outsb", "outsd", "hlt",  "arpl", "bound", "into", "aaa",  "aas",  "daa",
                                                 "das", "aam", "aad",  "salc", "ljmp",  "lcall", "popal", "pushal", "int1", "les", "xlatb", "cmc"};
+    if (identifier(data, at)) return true;
     const std::uint8_t* p = data.data() + at;
     std::size_t left = data.size() - at;
     std::uint64_t address = at;
@@ -263,7 +276,7 @@ bool reads_as_data(Decoder& decoder, std::span<const std::uint8_t> data, std::si
 // register it keeps for its caller before it has one of its own there: a `case` or a handler goes on with the registers of the function it is in.
 bool begins_a_function(Decoder& decoder, std::span<const std::uint8_t> data, std::size_t at) {
     constexpr std::size_t kInstructions = 400;
-    if (short_text(data, at)) return false;
+    if (short_text(data, at) || identifier(data, at)) return false;
     const std::uint8_t* p = data.data() + at;
     std::size_t left = data.size() - at;
     std::uint64_t address = at;
@@ -343,7 +356,10 @@ Carved carve_sections(std::span<const CodeSection> sections, const std::map<Va, 
     }
 
     std::set<Va> starts;
-    for (const auto& [va, name] : exports) starts.insert(va);
+    for (const auto& [va, name] : exports) {
+        const CodeSection* const sec = section_holding(sections, va);
+        if (sec == nullptr || !identifier(sec->data, va - sec->va)) starts.insert(va);   // (AVIFIL32 exports IID_IAVIFile from among its code)
+    }
     if (entry) starts.insert(*entry);
     for (Va a : also)
         if (section_holding(sections, a) != nullptr) starts.insert(a);

@@ -29,12 +29,15 @@ namespace cb::formats::pe {
 inline constexpr std::uint16_t kMachineI386 = 0x014C;
 inline constexpr std::uint16_t kMachineX64 = 0x8664;
 inline constexpr std::uint32_t kScnCntCode = 0x00000020;
+inline constexpr std::uint32_t kScnInitializedData = 0x00000040;
 inline constexpr std::uint32_t kScnMemExecute = 0x20000000;
 
 struct Section {
     std::string name;   // the 8-byte name with its trailing zeros cut
     std::uint32_t virtual_size = 0, virtual_address = 0, raw_size = 0, raw_ptr = 0, characteristics = 0;
-    bool is_code() const { return (characteristics & (kScnCntCode | kScnMemExecute)) != 0; }
+    // Data said to be executable too, in a file whose code has a section that says it holds code: MCM's variables. (A packed program's sections say no such thing.)
+    bool executable_data = false;
+    bool is_code() const { return !executable_data && (characteristics & (kScnCntCode | kScnMemExecute)) != 0; }
 };
 
 struct DataDirectory {

@@ -259,6 +259,22 @@ CB_TEST("decompile.data.data32_carries_what_the_code_section_holds", [] {
     CB_CHECK(!d.place(lo + 0x100).has_value());
 });
 
+// SHDOCVW's `mov [ebx*4 + 7153af54h], eax` names a place behind its code, in what fills the file's last page up: carried with the code, it could not be written.
+CB_TEST("decompile.data.data32_carries_nothing_from_behind_a_code_sections_end", [] {
+    const pe::Image img = image("lz32.dll");
+    const auto sections = img.sections();
+    const auto code = std::find_if(sections.begin(), sections.end(), [](const pe::Section& s) { return s.is_code(); });
+    CB_CHECK(code != sections.end());
+    if (code == sections.end()) return;
+    CB_CHECK(code->virtual_size + 4 < code->raw_size);
+    const std::uint64_t lo = img.header().image_base + code->virtual_address;
+    ReadOnly used;
+    used.starts = {lo};
+    used.wanted = {lo + code->virtual_size + 4};
+    const Data d = data32(img, "lz32.dll", nullptr, {}, &used);
+    CB_CHECK(std::ranges::none_of(d.parts, &Part::apart));
+});
+
 CB_TEST("decompile.data.relocated_words_and_address_constants", [] {
     const pe::Image img = image("lz32.dll");
     const RelocatedWords words = relocated_words(img);

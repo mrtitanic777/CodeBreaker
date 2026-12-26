@@ -109,6 +109,7 @@ private:
 
     void decode_code();
     bool text_at(Va va) const;
+    bool identifier_at(Va va) const;
     bool reads_as_code(const platforms::Decoder& decoder, Va va) const;
     bool fits(const x86_flat::Insn& insn) const;
     bool in_a_word(Va va) const;

@@ -131,6 +131,9 @@ Image Image::parse(Bytes data, std::string_view name) {
         x.characteristics = static_cast<std::uint32_t>(s.u("characteristics"));
         im.sections_.push_back(std::move(x));
     }
+    if (std::ranges::any_of(im.sections_, [](const Section& x) { return (x.characteristics & kScnCntCode) != 0; }))
+        for (Section& x : im.sections_)
+            x.executable_data = (x.characteristics & (kScnCntCode | kScnMemExecute | kScnInitializedData)) == (kScnMemExecute | kScnInitializedData);
     OptionalHeader& o = im.optional_;
     o.magic = h.magic;
     o.linker_major = static_cast<std::uint8_t>(opt.u("linker_major"));

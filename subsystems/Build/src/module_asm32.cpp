@@ -261,6 +261,20 @@ Pieces32::Uses Pieces32::uses(std::uint64_t start) const {
             return std::string(w);
         });
     }
+    // (OLECLI32's `mov eax, [the 16-bit function's address] / jmp` into the common part of its thunks: a function takes nothing in EAX otherwise)
+    bool eax = false;
+    for (std::size_t k = first; k < end; ++k) {
+        const Assembly32::Line& line = listing_.lines[k];
+        if (line.label) continue;   // (every instruction has one)
+        const std::string_view m = mnemonic_of(line.text);
+        std::string_view operands = text::trim(std::string_view(line.text).substr(line.text.find(m) + m.size()));
+        for (const std::string_view distance : {std::string_view("near "), std::string_view("short ")})
+            if (operands.starts_with(distance)) operands.remove_prefix(distance.size());
+        if (m == "jmp" && eax)
+            if (const auto to = label_address(operands); to && std::ranges::binary_search(starts_, *to)) out.hands_eax.insert(*to);
+        eax = m == "mov" && operands.starts_with("eax,");
+    }
+    if (eax && next != starts_.end() && end < listing_.lines.size() && listing_.lines[end].at == *next) out.hands_eax.insert(*next);
     // (`jmp [slot]` and nothing else: an import's stub)
     std::size_t i = first;
     while (i < end && listing_.lines[i].label) ++i;
@@ -526,6 +540,68 @@ std::size_t carry_attached(const stdfs::path& built, const formats::pe::Image& o
         }
     fs::write_file(built, out);
     return attached.size();
+}
+
+std::optional<std::uint64_t> another_place(const Room& original, std::uint64_t built_size, const std::vector<Room>& others, std::size_t turn) {
+    constexpr std::uint64_t kStep = 0x10000, kSystem = 0x80000000, kFirst = 0x20000000, kEach = 0x200000, kEnd = 0x70000000;
+    const auto meets = [](const Room& a, const Room& b) { return a.base < b.base + b.size && b.base < a.base + a.size; };
+    const Room grown{original.base, built_size};
+    if (std::ranges::none_of(others, [&](const Room& o) { return meets(grown, o) && !meets(original, o); })) return std::nullopt;
+    const auto free = [&](const Room& r) { return std::ranges::none_of(others, [&](const Room& o) { return meets(r, o); }); };
+    if (original.base >= kSystem) {   // (memory all programs share: the next free place below)
+        for (std::uint64_t base = original.base - kStep; base >= kSystem; base -= kStep)
+            if (free({base, built_size})) return base;
+        return std::nullopt;
+    }
+    const std::uint64_t base = kFirst + kEach * turn;   // (each number its own place, so that two that move never meet)
+    if (built_size > kEach || base + kEach > kEnd || !free({base, built_size})) return std::nullopt;
+    return base;
+}
+
+std::optional<std::uint64_t> another_place(const stdfs::path& original, const formats::pe::Image& pe, std::uint64_t built_size) {
+    const std::uint64_t had = pe.optional_header().image_size, base = pe.optional_header().image_base;
+    constexpr std::uint64_t kStep = 0x10000;
+    if (!pe.header().is_dll() || (built_size + kStep - 1) / kStep <= (had + kStep - 1) / kStep) return std::nullopt;
+    std::vector<stdfs::path> files;
+    for (const stdfs::directory_entry& e : stdfs::directory_iterator(original.parent_path()))
+        if (e.is_regular_file()) files.push_back(e.path());
+    std::ranges::sort(files, {}, [](const stdfs::path& p) { return text::lower(fs::to_text(p.filename())); });
+    std::vector<Room> others;
+    std::size_t turn = 0;
+    for (std::size_t i = 0; i < files.size(); ++i) {
+        if (text::lower(fs::to_text(files[i].filename())) == text::lower(fs::to_text(original.filename()))) {
+            turn = i;
+            continue;
+        }
+        try {
+            const formats::pe::Image other = formats::pe::Image::open(files[i]);
+            if (other.header().is_dll()) others.push_back({other.optional_header().image_base, other.optional_header().image_size});
+        } catch (const Error&) {   // (not a Windows 32-bit file)
+        }
+    }
+    return another_place(Room{base, had}, built_size, others, turn);
+}
+
+void move_exports(const stdfs::path& built, const std::map<std::uint32_t, std::uint32_t>& further) {
+    if (further.empty()) return;
+    const formats::pe::Image image = formats::pe::Image::open(built);
+    Bytes out(image.data().begin(), image.data().end());
+    const auto word = [&](std::size_t at) {
+        return static_cast<std::uint32_t>(out.at(at)) | (static_cast<std::uint32_t>(out.at(at + 1)) << 8) | (static_cast<std::uint32_t>(out.at(at + 2)) << 16) |
+               (static_cast<std::uint32_t>(out.at(at + 3)) << 24);
+    };
+    const auto directory = image.file_offset(image.directory(0).rva);
+    if (image.directory(0).rva == 0 || !directory) return;
+    const std::uint32_t first = word(static_cast<std::size_t>(*directory) + 16), count = word(static_cast<std::size_t>(*directory) + 20);
+    const auto table = image.file_offset(word(static_cast<std::size_t>(*directory) + 28));
+    if (!table) return;
+    for (const auto& [ordinal, bytes] : further) {
+        if (ordinal < first || ordinal - first >= count) continue;
+        const std::size_t at = static_cast<std::size_t>(*table) + 4 * std::size_t{ordinal - first};
+        const std::uint32_t moved = word(at) + bytes;
+        for (int k = 0; k < 4; ++k) out.at(at + static_cast<std::size_t>(k)) = static_cast<std::uint8_t>(moved >> (8 * k));
+    }
+    fs::write_file(built, out);
 }
 
 std::string assemble32(const stdfs::path& folder, const std::string& stem, const std::string& source) {

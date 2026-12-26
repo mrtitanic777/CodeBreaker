@@ -105,7 +105,7 @@ std::vector<std::pair<std::uint64_t, std::uint64_t>> Win32Lane::Context::writabl
         const formats::pe::Image image = formats::pe::Image::open(module);
         const std::uint64_t base = image.optional_header().image_base;
         for (const formats::pe::Section& s : image.sections()) {
-            if ((s.characteristics & 0x80000000u) != 0 && (s.characteristics & 0x20000000u) == 0) {
+            if ((s.characteristics & 0x80000000u) != 0 && !s.is_code()) {
                 out.emplace_back(base + s.virtual_address, base + s.virtual_address + std::max(s.virtual_size, s.raw_size));
             }
         }
@@ -127,7 +127,7 @@ const std::vector<guided::MemInit>& Win32Lane::Context::data_filled() const {
         const formats::pe::Image image = formats::pe::Image::open(original);
         const std::uint64_t base = image.optional_header().image_base;
         for (const formats::pe::Section& s : image.sections()) {
-            if ((s.characteristics & 0x80000000u) == 0 || (s.characteristics & 0x20000000u) != 0 || s.virtual_size == 0) continue;   // writable data only
+            if ((s.characteristics & 0x80000000u) == 0 || s.is_code() || s.virtual_size == 0) continue;   // writable data only
             const std::uint64_t at = base + s.virtual_address;
             Bytes data;
             const std::uint32_t words = std::min(s.virtual_size, Win32Lane::kFillMax) / 4;
