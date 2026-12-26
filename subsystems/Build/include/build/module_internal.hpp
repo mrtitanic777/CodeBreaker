@@ -152,6 +152,7 @@ public:
         std::set<std::uint64_t> pushed_to;        // the functions, the same
         std::map<std::uint64_t, std::uint32_t> cleaned;   // {a function it calls: the fewest words taken off the stack right behind a call of it}
         bool object = false;                      // it calls through a pointer with an object in ECX: a virtual method, which C calls without one
+        bool pointer = false;                     // it calls through a pointer that is no import's
         bool frame_chain = false;                 // it uses FS: an exception frame
         bool segments = false;                    // it loads DS, ES or another segment register: memory a 32-bit pointer does not reach
         std::map<std::uint64_t, std::uint64_t> ends;   // {a label a loop compares with: the table between the functions that ends there, whatever code is behind it}
@@ -161,6 +162,8 @@ public:
         bool stub = false;                        // an import's `jmp [slot]`
     };
     Uses uses(std::uint64_t start) const;
+    // Whether it takes a number off the floating-point stack that it did not put there: what C calls it with is on the other stack.
+    bool takes_floats(std::uint64_t start) const;
     // The functions at `wanted` ({start: the symbol others call it by}) as one source. `middles`: places inside them that data points at, each public as
     // _codebreaker_at_<address>. `function` gives another function's symbol, `data` a place of the data as `symbol+distance`.
     struct Object {

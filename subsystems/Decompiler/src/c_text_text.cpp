@@ -293,6 +293,7 @@ namespace internal {
 
 std::string_view types_text() { return TYPES_TEXT; }
 std::string_view helpers_text() { return HELPERS_TEXT; }
+std::string_view float_bits_text() { return FLOAT_BITS_TEXT; }
 std::string_view powerpc_text() { return POWERPC_TEXT; }
 std::span<const std::string_view> libm_names() { return kCtLibm; }
 

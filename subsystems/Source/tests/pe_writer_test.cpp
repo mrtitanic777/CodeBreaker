@@ -254,6 +254,44 @@ Bytes pe_with_code(ByteView code) {
     return f;
 }
 
+// GDI32's GetClipRgn: the table of a switch on 1, 2 .. is named by the place an entry in front of it, inside the instruction there.
+CB_TEST("source.pe_writer.a_table_read_from_its_second_entry_on_is_named_by_the_table", [] {
+    const Bytes code = {0x8B, 0x4C, 0x24, 0x04,                     // 401000: mov ecx, [esp + 4]
+                        0xFF, 0x24, 0x8D, 0x13, 0x10, 0x40, 0x00,   // 401004: jmp [ecx*4 + 401013h]
+                        0xB8, 0x01, 0x00, 0x00, 0x00, 0xC3,         // 40100B: mov eax, 1 / ret
+                        0xB8, 0x02, 0x00, 0x00, 0x00, 0xC3,         // 401011: mov eax, 2 / ret
+                        0x0B, 0x10, 0x40, 0x00, 0x11, 0x10, 0x40, 0x00};   // 401017: the table, for 1 and 2
+    Bytes file = pe_with_code(code);
+    // its relocations, behind the code: 401007h, 401017h, 40101Bh
+    const Bytes relocations = {0x00, 0x10, 0, 0, 0x10, 0, 0, 0, 0x07, 0x30, 0x17, 0x30, 0x1B, 0x30, 0, 0};
+    std::copy(relocations.begin(), relocations.end(), file.begin() + 0x300);
+    file[0x58 + 0x60 + 5 * 8] = 0x00, file[0x58 + 0x60 + 5 * 8 + 1] = 0x11, file[0x58 + 0x60 + 5 * 8 + 4] = 0x10;
+    file[0x58 + 0xE0 + 8 + 1] = 0x02;   // (the section is as long as its bytes in the file)
+    Image image(formats::pe::Image::parse(file, "tbl.dll"), "tbl.dll");
+    CB_CHECK(image.relocated().contains(0x401007));
+    const std::string text = image.source({}, true).text;
+    CB_CHECK_EQ(text.find("401017-4") != std::string::npos ? std::string() : text, std::string());
+    CB_CHECK(text.find("L401011+2") == std::string::npos);
+});
+
+CB_TEST("source.pe_writer.a_table_whose_first_index_puts_it_in_front_of_the_module_is_named_by_the_table", [] {
+    const Bytes code = {0x8B, 0x54, 0x24, 0x04,                     // 401000: mov edx, [esp + 4]
+                        0x81, 0xFA, 0x00, 0x14, 0x00, 0x00,         // 401004: cmp edx, 1400h
+                        0x72, 0x07,                                 // 40100A: jb 401013h
+                        0x0F, 0xB6, 0x82, 0x14, 0xFC, 0x3F, 0x00,   // 40100C: movzx eax, byte [edx + 3FFC14h]
+                        0xC3,                                       // 401013: ret
+                        0x06, 0x07, 0x06, 0x07};                    // 401014: the table, for 1400h and on
+    Bytes file = pe_with_code(code);
+    const Bytes relocations = {0x00, 0x10, 0, 0, 0x0C, 0, 0, 0, 0x0F, 0x30, 0, 0};
+    std::copy(relocations.begin(), relocations.end(), file.begin() + 0x300);
+    file[0x58 + 0x60 + 5 * 8] = 0x00, file[0x58 + 0x60 + 5 * 8 + 1] = 0x11, file[0x58 + 0x60 + 5 * 8 + 4] = 0x0C;
+    file[0x58 + 0xE0 + 8 + 1] = 0x02;
+    Image image(formats::pe::Image::parse(file, "far.dll"), "far.dll");
+    const std::string text = image.source({}, true).text;
+    CB_CHECK_EQ(text.find("401014-5120") != std::string::npos ? std::string() : text, std::string());
+    CB_CHECK(text.find("0x3ffc14") == std::string::npos);
+});
+
 CB_TEST("source.pe_writer.a_scaled_index_is_written_nosplit_so_the_assembler_keeps_it_one_register", [] {
     // mov eax, [ecx*4 + 0x10]; mov edx, fs:[ebx*8]; ret
     const Bytes code = {0x8B, 0x04, 0x8D, 0x10, 0x00, 0x00, 0x00, 0x64, 0x8B, 0x14, 0xDD, 0x00, 0x00, 0x00, 0x00, 0xC3};

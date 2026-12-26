@@ -296,6 +296,40 @@ CB_TEST("formats.pe_functions.an_identifier_and_a_table_the_code_pushes_are_no_f
     const pf::PeCarve behind = pf::PeCarve::from_image(pe::Image::parse(file));
     for (const auto& [at, function] : behind.functions()) starts.push_back(at);
     CB_CHECK(starts == (std::vector<pf::Va>{0x401000, 0x401048}));
+
+    // Nor is a table read by a scaled register alone (`movzx ecx, byte [eax*4 + 401042h]`), whose bytes happen to read as instructions (XCOPY32)
+    put(0x200, {0x55, 0x8B, 0xEC, 0x0F, 0xB6, 0x0C, 0x85, 0x42, 0x10, 0x40, 0, 0x5D, 0xC3, 0xCC, 0xCC, 0xCC, 0xCC});
+    put(0x240, {0, 0, 2, 0, 0, 0, 2, 1, 0, 6, 2, 2, 0xC2, 0x0C, 0x00});
+    word(0xE4, 10);
+    word(0x304, 10);
+    word(0x308, 0x3007, 2);
+    starts.clear();
+    const pf::PeCarve scaled = pf::PeCarve::from_image(pe::Image::parse(file));
+    for (const auto& [at, function] : scaled.functions()) starts.push_back(at);
+    CB_CHECK(starts == std::vector<pf::Va>{0x401000});
+
+    // `push esi / push 402838h / pop esi / pop esi / ret` begins with "Vh8(@" and a zero: a text, but for the address the loader changes in it (3DTEXT)
+    put(0x200, {0x68, 0x40, 0x10, 0x40, 0, 0xC3, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC});
+    put(0x240, {0x56, 0x68, 0x38, 0x28, 0x40, 0, 0x5E, 0x5E, 0xC3, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC});
+    word(0xE4, 12);
+    word(0x304, 12);
+    word(0x308, 0x3001, 2);
+    word(0x30A, 0x3042, 2);
+    starts.clear();
+    const pf::PeCarve pushed = pf::PeCarve::from_image(pe::Image::parse(file));
+    for (const auto& [at, function] : pushed.functions()) starts.push_back(at);
+    CB_CHECK(starts == (std::vector<pf::Va>{0x401000, 0x401040}));
+
+    // ... one whose frame the runtime builds (`mov eax, its facts / call the runtime`: AMOVIE), and one that saves every register (MSJAVA)
+    const auto begins = [&](std::initializer_list<int> bytes, std::uint32_t second) {
+        put(0x240, {0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC});
+        put(0x240, bytes);
+        word(0x30A, second, 2);
+        const pf::PeCarve made = pf::PeCarve::from_image(pe::Image::parse(file));
+        return made.functions().contains(0x401040);
+    };
+    CB_CHECK(begins({0xB8, 0x80, 0x10, 0x40, 0, 0xE8, 0x36, 0, 0, 0, 0x89, 0x45, 0xF0, 0x8B, 0xE5, 0x5D, 0xC3}, 0x3041));
+    CB_CHECK(begins({0x60, 0x8B, 0x44, 0x24, 0x20, 0x50, 0x0B, 0xC0, 0x61, 0xC3}, 0));
 });
 
 // AVIFIL32 exports identifiers that lie among its code.

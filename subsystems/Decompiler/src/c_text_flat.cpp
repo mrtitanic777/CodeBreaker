@@ -7,6 +7,7 @@
 
 #include "core/error.hpp"
 #include "core/json.hpp"
+#include "core/regex.hpp"
 #include "core/text.hpp"
 #include "decompile/c_text_internal.hpp"
 #include "decompile/conventions.hpp"
@@ -30,6 +31,19 @@ using internal::by_size;
 using internal::document_json;
 using internal::is_by_size_type;
 using internal::ram_type;
+
+// The registers a function's heading says its first parameters are in (`int4 __cdecl f(int4 in_edx,int4 a1)`), as OpenWatcom's `parm` takes them: " [edx]".
+std::string flat_registers_taken(std::string_view heading) {
+    static const Regex first(R"(^\s*[^,()]*\bin_(e[a-d]x|e[sd]i)\s*(?:,|$))");
+    const std::size_t open = heading.find('(');
+    if (open == std::string_view::npos || !heading.ends_with(")")) return "";
+    std::string rest(heading.substr(open + 1, heading.size() - open - 2)), out;
+    while (const auto m = first.search(rest)) {
+        out += " [" + std::string(m->group(1)) + "]";
+        rest = rest.substr(m->end());
+    }
+    return out;
+}
 
 // A name of the decompiler's for a value of a size C has no type for: `unkint5`, `uint6`, `xunknown7` ...
 bool flat_is_odd_type_name(std::string_view name) {
@@ -267,6 +281,13 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
         decls.push_back(head + ";");
         if (in_ecx.contains(n)) decls.push_back("#pragma aux " + n + " \"_*\" parm routine [ecx] value [eax] modify [eax ecx edx];");
         else if (in_edx.contains(n)) decls.push_back("#pragma aux " + n + " \"_*\" parm routine [ecx] [edx] value [eax] modify [eax ecx edx];");
+        else if (const std::string taken = flat_registers_taken(it->second); !taken.empty()) {
+            // (registers no convention names, the function's first parameters: said, or its callers in C put them on the stack, where the function --
+            // assembly, most of the time -- has its first stack argument)
+            const std::string& heading = it->second;
+            const bool in_eax = !heading.starts_with("float") && !heading.starts_with("double") && !heading.starts_with("int8") && !heading.starts_with("uint8") && !heading.starts_with("xunknown8") && !heading.starts_with("undefined8");
+            decls.push_back("#pragma aux " + n + " \"_*\" parm " + (internal::has(heading, "__cdecl") ? "caller" : "routine") + taken + (in_eax ? " value [eax]" : "") + " modify exact [eax ecx edx];");
+        }
     }
     // the core's names for values of sizes C has no type for (5 bytes of a 64-bit product, 10 of a floating-point register): each is
     // given the next type that holds it. One left undeclared in a function's heading broke the header, and with it every function of
@@ -302,7 +323,7 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
     const std::string helpers = clash ? flat_without_declared_libm(internal::x86_helpers(), own_names) : internal::x86_helpers();
     const std::string odd_text = text::join(odd, "\n");
     const std::vector<std::string> structs = internal::struct_decls(struct_notes, std::string(internal::types_text()) + odd_text);
-    std::string preamble = std::string(internal::types_text()) + odd_text + "\n" + internal::lines_of(structs) + std::string(internal::helpers_text()) + helpers +
+    std::string preamble = std::string(internal::types_text()) + odd_text + "\n" + internal::lines_of(structs) + std::string(internal::helpers_text()) + helpers + std::string(internal::float_bits_text()) +
                            text::join(decls, "\n") + "\n" + text::join(macros, "\n") + "\n";
 
     // `p->field` for `*(T *)(p + N)`: which accesses through a parameter are a structure's fields is the module's decision
@@ -444,7 +465,7 @@ ModulePPC compilable_powerpc(Services& services, const std::filesystem::path& mo
     // The structures recovered for each function (its facts), declared before the prototypes: a function returning a pointer to one
     // names it in its prototype, which every body includes.
     const std::string types = text::replace_all(internal::types_text(), "typedef int code();", "typedef uint8 code();") + std::string(internal::helpers_text()) +
-                              std::string(internal::powerpc_text());
+                              std::string(internal::float_bits_text()) + std::string(internal::powerpc_text());
     std::vector<StructNote> all_structs;
     for (const std::string& n : order)
         if (const auto it = got.notes.find(n); it != got.notes.end()) all_structs.insert(all_structs.end(), it->second.structs.begin(), it->second.structs.end());

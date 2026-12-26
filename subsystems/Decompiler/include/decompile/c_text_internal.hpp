@@ -21,6 +21,7 @@ inline bool has(std::string_view s, std::string_view part) { return s.find(part)
 // ---- the C text of the headers (c_text_text.cpp) -------------------------------------------------------------------------
 std::string_view types_text();      // the 32-bit module's types
 std::string_view helpers_text();    // ... and the helpers it defines
+std::string_view float_bits_text(); // the same bits as a float and as a number
 std::string_view powerpc_text();    // ... and what the PowerPC path adds
 // The joins, pieces and widenings the core writes for every pair of sizes up to 8 bytes beyond the ones in helpers_text, and the
 // processor's floating-point operations it writes by name.

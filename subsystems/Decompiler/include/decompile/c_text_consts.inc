@@ -152,6 +152,14 @@ typedef int2 __far codebreaker_service(uint2);
 #define CODEBREAKER_FAR(seg, off) ((void __far *)(((uint4)(uint2)(seg) << 16) | (uint2)(off)))
 )CBR";
 
+// (the same bits as a float and as a number, of a value that has no address: the C back end's `bitcast`)
+static const char* const FLOAT_BITS_TEXT =
+R"CBR(static float8 codebreaker_float8(uint8 bits) { return *(float8 *)&bits; }
+static float4 codebreaker_float4(uint4 bits) { return *(float4 *)&bits; }
+static uint8 codebreaker_bits8(float8 value) { return *(uint8 *)&value; }
+static uint4 codebreaker_bits4(float4 value) { return *(uint4 *)&value; }
+)CBR";
+
 static const char* const POWERPC_TEXT =
 R"CBR(
 #define PIECE(x, off, T) (*(T *)((char *)&(x) + sizeof(x) - (off) - sizeof(T)))

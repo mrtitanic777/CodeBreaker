@@ -141,6 +141,10 @@ double log(double); double floor(double); double fmod(double, double);
 #define f2xm1(x) (pow(2.0, (double)(x)) - 1.0)
 #define fscale(a,b) ldexp((double)(a), (int)(b))
 #define log2(x) (log((double)(x)) / 0.6931471805599453)
+static float8 codebreaker_float8(uint8 bits) { return *(float8 *)&bits; }
+static float4 codebreaker_float4(uint4 bits) { return *(float4 *)&bits; }
+static uint8 codebreaker_bits8(float8 value) { return *(uint8 *)&value; }
+static uint4 codebreaker_bits4(float4 value) { return *(uint4 *)&value; }
 int __stdcall DisableThreadLibraryCalls();
 int __stdcall GetShortPathNameA();
 int __stdcall GlobalAlloc();

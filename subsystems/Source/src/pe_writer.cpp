@@ -341,6 +341,7 @@ void Image::decode_code() {
             a += one->size;
         }
     }
+    find_tables_read_from_later_on();
     // where each function begins, for the fragment each is in the file's L2 tree: those and every place a near call lands, where an
     // instruction was found
     for (const Va a : entries) {
@@ -435,7 +436,10 @@ bool Image::fits(const xf::Insn& insn) const {
 // The addresses that need a label: what relocated places, import fields and branches name.
 std::set<Va> Image::wanted() const {
     std::set<Va> want;
-    for (const auto& [at, value] : sites_) want.insert(value);
+    for (const auto& [at, value] : sites_) {
+        const auto before = before_table_.find(at);
+        want.insert(value + (before != before_table_.end() ? before->second : 0));
+    }
     for (const auto& [at, rva] : rva_fields_) want.insert(base_ + rva);
     for (const auto& [at, insn] : insns_) {
         if (const auto target = xf::branch_target(insn)) want.insert(*target);
@@ -461,6 +465,76 @@ std::string Image::ref(Va va) const {
     return std::format("0x{:x}", va & 0xFFFFFFFF);   // (outside the image: a fixed address)
 }
 
+// ... and what a relocated place holds: of a table that is read from its second entry on, the table less that much.
+std::string Image::site_ref(Va site) const {
+    const Va value = sites_.at(site);
+    const auto before = before_table_.find(site);
+    return before != before_table_.end() ? std::format("{}-{}", ref(value + before->second), before->second) : ref(value);
+}
+
+// A table whose index does not begin at 0 is named by a place in front of it (`jmp [ecx*4 + table - 4]`, ECX from 1 on; `movzx eax, byte [eax + table - 5]`),
+// and what stands there is the code before the table. No code is read so: the table is meant. Written as so far into that code, the distance to the table was
+// lost where a jump between them got longer: GDI32's GetClipRgn went to 39FFFFFFh, and no program drew with OpenGL.
+// `table[x - 1400h]` is `[x + table - 1400h]`, a place that may lie in front of the whole module: written as the number it is, it was wrong as soon as Windows
+// had to put the module elsewhere (OPENGL32, whose own address the 3D savers' programs hold). What is taken off is in a comparison of X right before.
+std::optional<Va> Image::table_far_behind(Va site, const xf::Insn& insn) const {
+    static const Regex scale_of(R"(\*([248])\b)"), number(R"(, (0x[0-9a-f]+|\d+)$)");
+    constexpr int kBack = 40;
+    const Va value = sites_.at(site);
+    const auto holds_data = [&](Va at) { return section_of(at) != nullptr && !covered_.contains(at) && !insns_.contains(at); };
+    const auto last_number = [&](const xf::Insn& in) -> std::optional<std::uint32_t> {
+        const auto m = number.search(in.op_str);
+        if (!m) return std::nullopt;
+        const std::string text(m->group(1));
+        return static_cast<std::uint32_t>(std::stoul(text, nullptr, text.starts_with("0x") ? 16 : 10));
+    };
+    const std::optional<RegexMatch> scaled = scale_of.search(insn.op_str);
+    const std::uint32_t scale = scaled ? static_cast<std::uint32_t>(std::stoul(std::string(scaled->group(1)))) : 1;
+    std::optional<Va> table;
+    auto it = insns_.find(insn.address);
+    for (int n = 0; n < kBack && it != insns_.begin(); ++n) {
+        --it;
+        const xf::Insn& before = it->second;
+        const std::optional<std::uint32_t> by = last_number(before);
+        if (!by) continue;
+        if (before.mnemonic == "imul" && n < 4 && *by != 0 && !table) {   // (`imul edi, edi, 80Ah / add edi, table - 130h * 80Ah`: the first of them in the data)
+            for (const Section& s : sections_)
+                if (!s.code && s.va > value && !table) table = value + (s.va - value + *by - 1) / *by * *by;
+            return table && holds_data(*table) ? table : std::nullopt;
+        }
+        if (before.mnemonic != "cmp" && before.mnemonic != "mov") continue;
+        const std::uint64_t at = static_cast<std::uint64_t>(value) + static_cast<std::uint64_t>(*by) * scale;
+        if (*by != 0 && at <= 0xFFFFFFFFu && holds_data(static_cast<Va>(at)) && (!table || at < *table)) table = static_cast<Va>(at);
+    }
+    return table;
+}
+
+void Image::find_tables_read_from_later_on() {
+    for (const auto& [at, insn] : insns_)
+        for (const std::uint32_t k : {static_cast<std::uint32_t>(insn.disp_size == 4 ? insn.disp_offset : 0), static_cast<std::uint32_t>(insn.imm_size == 4 ? insn.imm_offset : 0)}) {
+            const auto site = k != 0 ? sites_.find(at + k) : sites_.end();
+            if (site == sites_.end() || site->second <= 0xFFFF || site->second == base_ || section_of(site->second) != nullptr) continue;
+            if (const std::optional<Va> table = table_far_behind(at + k, insn)) before_table_[at + k] = static_cast<std::uint32_t>(*table - site->second);
+        }
+    static const Regex scaled(R"(\*4\b)"), byte_read(R"(\bbyte ptr \[)");
+    constexpr Va kFarthest = 0x100;   // (a hundred or so of an index's first values left out)
+    for (const auto& [at, insn] : insns_) {
+        const Va site = at + insn.disp_offset;
+        if (insn.disp_size != 4 || !sites_.contains(site) || insn.op_str.find("[0x") != std::string::npos) continue;   // (no register: a place by itself)
+        const Va value = sites_.at(site);
+        if (!covered_.contains(value)) continue;
+        const bool words = scaled.test(insn.op_str), bytes = !words && insn.mnemonic.starts_with("mov") && byte_read.test(insn.op_str);
+        if (!words && !bytes) continue;
+        Va table = value;
+        while (table - value < kFarthest && covered_.contains(table)) ++table;
+        if (words) {   // (its entries are places the file relocates; what fills up the code before it is not)
+            table = value + (table - value + 3) / 4 * 4;
+            if (!sites_.contains(table)) continue;
+        }
+        if (table - value < kFarthest && !covered_.contains(table) && in_code(table)) before_table_[site] = static_cast<std::uint32_t>(table - value);
+    }
+}
+
 // ---- source ----------------------------------------------------------------------------------------------------------------------
 
 // An instruction's lines: its mnemonic in NASM's spelling, or its bytes with the relocated places and branch distances as expressions (`raw`).
@@ -480,7 +554,7 @@ std::vector<std::string> Image::text(const xf::Insn& insn, bool raw) const {
     const std::uint32_t n = insn.size;
     while (k < n) {
         if (std::ranges::find(inside, k) != inside.end()) {
-            out.push_back("dd " + ref(sites_.at(a + k)));
+            out.push_back("dd " + site_ref(a + k));
             k += 4;
         } else if (target && k == insn.imm_offset) {
             CB_ASSERT(insn.imm_size == 4 || insn.imm_size == 2 || insn.imm_size == 1, "a branch's displacement is 1, 2 or 4 bytes");
@@ -524,7 +598,7 @@ std::optional<std::string> Image::nasm_text(const xf::Insn& insn, const std::opt
     std::string ops = xf::nasm_operands(scaled_index.replace_all(insn.op_str, "[$1nosplit $2"));
     for (const std::uint32_t k : inside) {
         const std::uint32_t v = sites_.at(insn.address + k);
-        const std::string label = ref(v);
+        const std::string label = site_ref(insn.address + k);
         if (k == insn.disp_offset) {
             const std::optional<Brackets> br = find_brackets(ops);
             if (!br) return std::nullopt;

@@ -442,6 +442,41 @@ void operands(const Tok3& tok, std::initializer_list<const X*> kids) {
     }
 }
 
+// ---- the same bits as another type (a Cast's `bitcast`): a float's as a number, a number's as a float, of 4 or 8 bytes
+bool is_bitcast(const X& e) {
+    if (now->sixteen) return false;   // (`&x` of a local is no near pointer DS reaches)
+    const X conv = e.get("conv");
+    if (!conv.is_str() || conv.str() != "bitcast") return false;
+    const std::string base = type_stack(at(e, "type").as_type()).base;
+    return base.ends_with("4") || base.ends_with("8");
+}
+
+bool has_an_address(const X& e) {
+    const X n = e.get("node");
+    if (n == "Name") return at(e, "sym").get("kind") == "local" || at(e, "sym").get("kind") == "param" || at(e, "sym").get("kind") == "global";
+    if (n == "Unary") return e.get("op") == "*" && !py::truthy(e.get("postfix"));
+    return n == "Index" || n == "Select";
+}
+
+std::string bitcast_helper(const std::string& base) {
+    return base == "float4" ? "codebreaker_float4" : base == "float8" ? "codebreaker_float8" : base.ends_with("8") ? "codebreaker_bits8" : "codebreaker_bits4";
+}
+
+// `*(base *)&x`, and `*(base *)p` where x is `*p`
+void push_same_bits(Stack& st, const X& x, const std::string& base, std::optional<bool> paren) {
+    const bool through = at(x, "node") == "Unary";
+    st.op(unary_op("*"), paren);
+    st.op(&CAST, false);
+    st.op(&TYPE_SPACE);
+    st.atom(base);
+    st.op(&PTR);
+    st.atom("", std::nullopt, true);
+    const X inner = through ? at(x, "x") : x;
+    operands({62, "cast", "presurround", true}, {nullptr, &inner});
+    if (!through) st.op(unary_op("&"), false);
+    push(st, inner);
+}
+
 }  // namespace
 
 const Op* op_of(const X& e) {
@@ -540,6 +575,19 @@ void push(Stack& st, const X& e, std::optional<bool> paren) {
         return;
     }
     Tok3 tok = token(e);
+    if (n == "Cast" && is_bitcast(e)) {
+        // the same bits as another type: `*(float8 *)&x` of what has an address, codebreaker_float8(value) of what has none
+        const X x = at(e, "x");
+        const std::string base = type_stack(at(e, "type").as_type()).base;
+        if (has_an_address(x)) {
+            push_same_bits(st, x, base, paren);
+        } else {
+            st.op(&CALL, paren);
+            st.atom(bitcast_helper(base));
+            push(st, x);
+        }
+        return;
+    }
     if (n == "Cast") {
         const X x = at(e, "x");
         operands(tok, {nullptr, &x});
@@ -596,6 +644,17 @@ void push(Stack& st, const X& e, std::optional<bool> paren) {
     }
     if (n == "Assign") {
         const X target = at(e, "target"), value = at(e, "value");
+        if (!py::truthy(e.get("op")) && at(value, "node") == "Cast" && is_bitcast(value) && !has_an_address(at(value, "x")) && has_an_address(target)) {
+            // (a value of the other kind: the place it goes to is taken as what the value is, `*(float8 *)&x = a / b`)
+            const std::string base = type_stack(at(value, "type").as_type()).base;
+            const std::string other = base.starts_with("float") ? "uint" + base.substr(5) : "float" + base.substr(base.find_first_of("48"));
+            const X x = at(value, "x");
+            operands(tok, {nullptr, &x});
+            st.op(assign_op(e.get("op")), paren);
+            push_same_bits(st, target, other, false);
+            push(st, x);
+            return;
+        }
         if (now->has("far") && !py::truthy(e.get("op"))) {
             Opt an = assigned_name(target);
             if (an && now->far.count(*an)) {

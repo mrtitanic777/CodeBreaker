@@ -1067,6 +1067,48 @@ CB_TEST("decompile.decompiler.the_registers_a_dpmi_service_leaves_alone_are_the_
     CB_CHECK_EQ(second != string::npos && dt_has(text.substr(second), "Stack") && !dt_has(text, "int_BX") && !dt_has(text, "int_DX") ? string() : text, string());
 });
 
+// A register a function reads that nobody gives it, where any value does (Visual C++'s memmove): 0, for that function and no other.
+CB_TEST("decompile.decompiler.a_register_known_at_one_function_is_known_there_only", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    // twice: neg edx / and edx, 3 / mov eax, [esp + 4] / add eax, edx / ret
+    const cb::Bytes one = {0xF7, 0xDA, 0x83, 0xE2, 0x03, 0x8B, 0x44, 0x24, 0x04, 0x03, 0xC2, 0xC3, 0xCC, 0xCC, 0xCC, 0xCC};
+    cb::Bytes code = one;
+    code.insert(code.end(), one.begin(), one.end());
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:32:default:windows\nbytes\t401000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                          "\t0\t20\nF\t401000\tcopies\t0\nregat\t401000\tEDX\t0\nP\t401000\t-\t4\nF\t401010\tother\t0\nP\t401010\t-\t4\n");
+    const auto texts = dc::Decompiler(c).run(f.description).texts;
+    CB_CHECK_EQ(dt_has(texts.at("copies"), "EDX") || dt_has(texts.at("copies"), "& 3") ? texts.at("copies") : string(), string());
+    CB_CHECK_EQ(dt_has(texts.at("other"), "EDX") ? string() : texts.at("other"), string());
+});
+
+// A double computed on the stack and passed by its two words is a double (the 3D savers' sprintf of their speed: made a whole number, its bits were read as one).
+CB_TEST("decompile.decompiler.a_double_passed_by_its_two_words_is_declared_a_double", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    // push ebp / mov ebp, esp / sub esp, 8 / cmp [ebp+0Ch], 0 / jne divide / xor eax, eax / mov [ebp-8], eax / mov [ebp-4], eax / jmp pass
+    // divide: fild [ebp+8] / fidiv [ebp+0Ch] / fstp qword [ebp-8] / pass: push [ebp-4] / push [ebp-8] / call other / mov esp, ebp / pop ebp / ret
+    const cb::Bytes code = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08, 0x83, 0x7D, 0x0C, 0x00, 0x75, 0x0A, 0x33, 0xC0, 0x89, 0x45, 0xF8, 0x89, 0x45, 0xFC, 0xEB, 0x09,
+                            0xDB, 0x45, 0x08, 0xDA, 0x75, 0x0C, 0xDD, 0x5D, 0xF8, 0xFF, 0x75, 0xFC, 0xFF, 0x75, 0xF8, 0xE8, 0x06, 0, 0, 0, 0x8B, 0xE5, 0x5D, 0xC3, 0xCC, 0xCC,
+                            0x8B, 0x44, 0x24, 0x04, 0x03, 0x44, 0x24, 0x08, 0xC3};
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:32:default:windows\nbytes\t401000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                          "\t0\t39\nF\t401000\tspeed\t0\nP\t401000\t-\t4,4\nF\t401030\tother\t0\nP\t401030\t-\t4,4\n");
+    const auto text = dc::Decompiler(c).run(f.description).texts.at("speed");
+    CB_CHECK_EQ(dt_has(text, "float8 xStack_c;") && !dt_has(text, "xunknown8") ? string() : text, string());
+});
+
 // A far pointer to a structure, its two words tested and set as one: the parameter that is its segment is part of it now. Kept beside it, every one after stood a
 // word further on (SETUPX's 5:4074).
 CB_TEST("decompile.decompiler.a_far_pointer_parameter_takes_its_segments_place", [] {

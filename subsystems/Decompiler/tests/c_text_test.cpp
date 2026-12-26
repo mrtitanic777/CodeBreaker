@@ -310,8 +310,11 @@ CB_TEST("decompile.c_text.compilable32", [] {
     stand.dlls = {{"MessageBoxA", "USER32"}};
     stand.argument_sizes = {{"MessageBoxA", 16}};
 
+    stand.headings["sub_401100"] = "int4 __cdecl sub_401100(int4 in_edx,int4 in_esi,int4 a1)";   // (registers no convention names)
+
     const ct::Compilable32 m = ct::compilable32(stand, "demo.dll", {}, "out");
 
+    CB_CHECK(has(m.preamble, "int4 __cdecl sub_401100();\n#pragma aux sub_401100 \"_*\" parm caller [edx] [esi] value [eax] modify exact [eax ecx edx];"));
     CB_CHECK_EQ(m.order.size(), std::size_t(2));
     CB_CHECK_EQ(m.texts.at("sub_401000"), "int f(){}");   // the back end's text, with the blank lines taken off
     CB_CHECK(m.preamble.starts_with("#pragma pack(1)"));

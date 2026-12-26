@@ -149,7 +149,22 @@ struct Solver {
         return n;
     }
 
-    std::map<Va, Call> run() {
+    // The bytes of the function's own arguments its instructions reach by ESP, where the depth is known.
+    std::int64_t reached(const Depths& depths, std::size_t entry) const {
+        std::int64_t most = 0;
+        for (std::size_t i = 0; i < fn.insns.size(); ++i) {
+            const std::optional<std::int64_t> depth = depths.between(entry, i);
+            if (!depth || *depth < 0) continue;
+            for (const Operand& o : fn.insns[i].operands) {
+                if (o.kind != Operand::Kind::Memory || o.base != "esp" || !o.index.empty()) continue;
+                const std::int64_t at = static_cast<std::int64_t>(static_cast<std::int32_t>(o.value)) - *depth - 4;   // (past the return address)
+                if (at >= 0 && at < 0x100) most = std::max(most, at / 4 * 4 + std::max<std::int64_t>(4, o.size == 8 ? 8 : 4));
+            }
+        }
+        return most;
+    }
+
+    std::map<Va, Call> run(std::int64_t* arguments) {
         const std::vector<Instruction>& code = fn.insns;
         if (code.empty()) return {};
         for (std::size_t i = 0; i < code.size(); ++i) index[code[i].addr] = i;
@@ -231,7 +246,9 @@ struct Solver {
         std::map<Va, Call> out;
         for (const Unknown& u : unknown)
             if (u.ask) out[code[u.at].addr] = {-1, false, false, takes_ecx(u.at)};
-        if (!sound || unknown.empty()) return out;
+        if (!sound) return out;
+        if (arguments != nullptr) *arguments = reached(depths, entry);
+        if (unknown.empty()) return out;
 
         const auto settle = [&] {   // the ones both of whose sides are known by now
             for (Unknown& u : unknown)
@@ -283,6 +300,7 @@ struct Solver {
                 }
         }
 
+        if (arguments != nullptr) *arguments = reached(depths, entry);
         for (const Unknown& u : unknown) {
             if (!u.ask || !u.removes || u.halves || *u.removes % 4 != 0) continue;
             Call& call = out.at(code[u.at].addr);
@@ -305,9 +323,9 @@ struct Solver {
 
 }  // namespace
 
-std::map<Va, Call> of_function(Image& image, Va start, const conventions::Facts& facts, const ImportBytes& imports) {
+std::map<Va, Call> of_function(Image& image, Va start, const conventions::Facts& facts, const ImportBytes& imports, std::int64_t* arguments) {
     if (image.bits() != 32) return {};
-    return Solver{image, image.function(start), facts, imports, {}, {}}.run();
+    return Solver{image, image.function(start), facts, imports, {}, {}}.run(arguments);
 }
 
 std::map<Va, Call> of_image(Image& image, const conventions::Facts& facts, const ImportBytes& imports) {

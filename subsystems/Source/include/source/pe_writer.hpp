@@ -102,6 +102,7 @@ private:
     ByteView data() const { return pe_.data(); }
     ByteView bytes(std::size_t lo, std::size_t hi) const;      // [lo, hi) of the file, cut to its end
     const Section* section_of(Va va) const;
+    std::optional<Va> table_far_behind(Va site, const x86_flat::Insn& insn) const;   // the table a place outside every section stands for
     std::optional<std::size_t> offset(Va va) const;            // the file offset of an address in a section's file part (or the headers)
     std::optional<Va> va_of_offset(std::size_t offset) const;
     bool in_code(Va va) const;
@@ -116,6 +117,8 @@ private:
     std::set<Va> wanted() const;
     std::string name(Va va) const;                              // the name an address would have
     std::string ref(Va va) const;                               // how the source spells an address
+    std::string site_ref(Va site) const;                        // ... the address a relocated dword holds
+    void find_tables_read_from_later_on();
     std::vector<std::string> text(const x86_flat::Insn& insn, bool raw) const;
     std::optional<std::string> nasm_text(const x86_flat::Insn& insn, const std::optional<std::uint32_t>& target,
                                          const std::vector<std::uint32_t>& inside) const;
@@ -129,6 +132,7 @@ private:
     std::size_t tail_ = 0;                                       // bytes after the last section
     std::vector<Section> sections_;
     std::map<Va, std::uint32_t> sites_;                          // relocated dword -> the address it holds
+    std::map<Va, std::uint32_t> before_table_;                   // of those, the ones of a table read from its second entry on -> how far in front of it they point
     std::unordered_map<Va, std::string> imports_;                // an import address table slot -> its label (looked up only)
     std::map<std::size_t, std::uint32_t> rva_fields_;            // file offset of an RVA field of the import directory -> the RVA
     std::optional<std::filesystem::path> stub_;

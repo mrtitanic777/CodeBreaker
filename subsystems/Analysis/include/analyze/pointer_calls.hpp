@@ -30,7 +30,9 @@ struct Call {
 using ImportBytes = std::function<std::optional<std::int64_t>(const std::string& name)>;
 
 // The calls through a pointer of one function (32-bit code) whose arguments are known, by the call's address.
-std::map<Va, Call> of_function(Image& image, Va start, const conventions::Facts& facts, const ImportBytes& imports);
+// `arguments`, when given, is set to the bytes of its own arguments the function is seen to reach by ESP (`[esp + 18h]` after two pushes and a call): what
+// a function without a frame reads after its first call is only known from the depth there.
+std::map<Va, Call> of_function(Image& image, Va start, const conventions::Facts& facts, const ImportBytes& imports, std::int64_t* arguments = nullptr);
 
 // Those of every function.
 std::map<Va, Call> of_image(Image& image, const conventions::Facts& facts, const ImportBytes& imports);

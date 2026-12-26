@@ -6,6 +6,7 @@
 #include <charconv>
 #include <cstring>
 #include <format>
+#include <initializer_list>
 #include <set>
 #include <string_view>
 #include <unordered_set>
@@ -174,6 +175,14 @@ Kept addresses_kept(const pe::Image& image, std::span<const CodeSection> section
         const std::uint8_t op = byte_at(at - 2);
         return op == 0x8A || (byte_at(at - 3) == 0x0F && (op == 0xB6 || op == 0xB7 || op == 0xBE || op == 0xBF));
     };
+    // ... and `[reg*n + table]` with no other register: `mov cx, [eax*4 + table]`, `test byte [eax*4 + table + 3], 1` (XCOPY32's messages, four bytes each, at the
+    // front of its code). Not a jump or a call through it.
+    const auto reads_scaled = [&](Va at) {
+        if ((byte_at(at - 1) & 7) != 5 || (byte_at(at - 1) & 0x38) == 0x20 || (byte_at(at - 2) & 0xC7) != 0x04) return false;
+        const std::uint8_t op = byte_at(at - 3);
+        if (byte_at(at - 4) == 0x0F && (op == 0xB6 || op == 0xB7 || op == 0xBE || op == 0xBF)) return true;
+        return (op >= 0x88 && op <= 0x8B) || op == 0xF6 || op == 0xF7 || (op >= 0x80 && op <= 0x83) || op == 0xC6 || op == 0xC7 || (op < 0x40 && (op & 7) < 4);
+    };
     bool in_jumps = false;
     for (std::size_t i = 0; i < places.size(); ++i) {
         const Va at = places[i];
@@ -184,7 +193,7 @@ Kept addresses_kept(const pe::Image& image, std::span<const CodeSection> section
         if (in_jumps || overlaps) continue;
         const auto target = word(at);
         if (!target || section_holding(sections, *target) == nullptr) continue;
-        if (in_code && reads_it(at)) {
+        if (in_code && (reads_it(at) || reads_scaled(at))) {
             read.insert(*target);
             continue;
         }
@@ -225,6 +234,13 @@ bool short_text(std::span<const std::uint8_t> data, std::size_t at) {
     return wide >= 3 && b(2 * wide) == 0 && b(2 * wide + 1) == 0;
 }
 
+// Whether the place `word` bytes behind `at` is one of the printable characters there, before the zero that ends them.
+bool inside_a_text(std::span<const std::uint8_t> data, std::size_t at, std::size_t word) {
+    std::size_t run = 0;
+    while (at + run < data.size() && data[at + run] >= 0x20 && data[at + run] < 0x7F) ++run;
+    return word < run;
+}
+
 // Whether an identifier of COM's lies at `at`: one of Microsoft's own ({000214E4-0000-0000-C000-000000000046}), or one made from the clock in 1994 to 1998
 // ({..-..-11CF-A7EB-..}).
 bool identifier(std::span<const std::uint8_t> data, std::size_t at) {
@@ -252,14 +268,18 @@ bool reads_as_data(Decoder& decoder, std::span<const std::uint8_t> data, std::si
     const std::uint8_t* p = data.data() + at;
     std::size_t left = data.size() - at;
     std::uint64_t address = at;
-    bool pushed = false, alone = false;
+    bool pushed = false, alone = false, all_saved = false;
     for (int n = 0; n < 6; ++n) {
         const std::uint8_t* const here = p;
         const cs_insn* ins = decoder.next(p, left, address);
         if (ins == nullptr) return true;
         const std::string_view m = ins->mnemonic, ops = ins->op_str;
         if ((here[0] == 0xE8 || here[0] == 0xE9) && here[4] != 0 && here[4] != 0xFF) return true;   // (to a place 16 MB away: REGEDIT's rows of numbers from 03E9h)
-        if (odd.contains(m) || (here[0] == 0 && p - here >= 2 && here[1] == 0)) return true;
+        if (n == 0 && m == "pushal" && left > 0 && p[0] == 0x8B) {   // (written by hand: `pushad / mov eax, [esp+20h]`, MSJAVA's)
+            all_saved = pushed = true;
+            continue;
+        }
+        if ((odd.contains(m) && !(all_saved && m == "popal")) || (here[0] == 0 && p - here >= 2 && here[1] == 0)) return true;
         if (m == "pop" && !pushed && (ops == "ds" || ops == "es" || ops == "ss")) return true;
         if (m == "push") pushed = true;
         // (an identifier may begin with the byte of a `ret`, HLINK's 79EAC9C3: a function of nothing else has another behind it, or padding)
@@ -274,13 +294,23 @@ bool reads_as_data(Decoder& decoder, std::span<const std::uint8_t> data, std::si
 
 // Whether a function may begin at `at`: no text, a way out of it (a return or a jump) with no byte before it that is no instruction, and nothing done with a
 // register it keeps for its caller before it has one of its own there: a `case` or a handler goes on with the registers of the function it is in.
-bool begins_a_function(Decoder& decoder, std::span<const std::uint8_t> data, std::size_t at) {
+// `word`: how far behind `at` the first address is that the loader changes. (`push esi / push 1002838h` reads as "Vh8(" and a zero, but no text has such an
+// address in it: 3DTEXT's cleaning up at its end.)
+bool begins_a_function(Decoder& decoder, std::span<const std::uint8_t> data, std::size_t at, std::size_t word = std::string_view::npos) {
     constexpr std::size_t kInstructions = 400;
-    if (short_text(data, at) || identifier(data, at)) return false;
+    if ((short_text(data, at) && !inside_a_text(data, at, word)) || identifier(data, at)) return false;
+    const auto starts_with = [&](std::initializer_list<std::uint8_t> bytes, std::size_t skip = 0) {
+        return at + skip + bytes.size() <= data.size() && std::equal(bytes.begin(), bytes.end(), data.begin() + static_cast<std::ptrdiff_t>(at + skip));
+    };
+    if (starts_with({0xE8}) && (starts_with({0x66, 0xCB}, 13) || starts_with({0x66, 0xCB}, 10))) return true;   // (what 16-bit code calls: `call / call [ebp-4] / call / retfw`, OLECLI32's)
     const std::uint8_t* p = data.data() + at;
     std::size_t left = data.size() - at;
     std::uint64_t address = at;
     std::array<bool, 4> own{}, saved{};
+    // (`mov eax, its facts / call the runtime` builds a C++ function's frame; `fld st / fabs / fld [infinity]`, reached through a table, is the runtime's pow going on
+    // in the frame of its caller; one that saves every register may use them all)
+    if (word == 1 && starts_with({0xB8}) && starts_with({0xE8}, 5)) own[3] = saved[3] = true;
+    if (starts_with({0x60}) || (word == 6 && starts_with({0xD9, 0xC0, 0xD9, 0xE1, 0xDB, 0x2D}))) own.fill(true);
     bool after_push = false;
     for (std::size_t n = 0; n < kInstructions; ++n) {
         const cs_insn* ins = decoder.next(p, left, address);
@@ -367,11 +397,15 @@ Carved carve_sections(std::span<const CodeSection> sections, const std::map<Va, 
         if (section_holding(sections, t) != nullptr) starts.insert(t);
     // a code address the code pushes as a constant, at an instruction just after one that ends a function: a function no call reaches,
     // whose address is handed on (a constructor for the runtime's array loops). A return address kept as a number follows a call.
+    const auto first_word = [&](Va k) {
+        const auto word = std::ranges::upper_bound(kept.words, k);
+        return word != kept.words.end() ? static_cast<std::size_t>(*word - k) : std::string_view::npos;
+    };
     for (Va k : constants) {
         const CodeSection* sec = section_holding(sections, k);
         if (sec == nullptr || !decoded.contains(k) || k < sec->va + 3 || reads_as_text(sec->data, k - sec->va)) continue;
         const std::uint8_t* d = sec->data.data() + (k - sec->va);
-        if (short_text(sec->data, k - sec->va) || reads_as_data(decoder, sec->data, k - sec->va)) continue;   // (TASKMAN gives a window an empty name so, EXPLORER a command "open")
+        if ((short_text(sec->data, k - sec->va) && !inside_a_text(sec->data, k - sec->va, first_word(k))) || reads_as_data(decoder, sec->data, k - sec->va)) continue;   // (TASKMAN gives a window an empty name so, EXPLORER a command "open")
         // (the instruction before it ends a function: ret, ret n, int3, or a jump that does not come back -- a jmp to a tail)
         const bool ends = (decoded.contains(k - 1) && (d[-1] == 0xC3 || d[-1] == 0xCC)) || (decoded.contains(k - 3) && d[-3] == 0xC2) ||
                           (k >= sec->va + 5 && decoded.contains(k - 5) && d[-5] == 0xE9) || (decoded.contains(k - 2) && d[-2] == 0xEB);
@@ -397,11 +431,11 @@ Carved carve_sections(std::span<const CodeSection> sections, const std::map<Va, 
         const std::size_t at = k - sec->va;
         const auto b = [&](std::size_t back) { return back <= at ? sec->data[at - back] : std::uint8_t{0}; };
         const Va before = b(4) | (b(3) << 8) | (b(2) << 16) | (static_cast<Va>(b(1)) << 24);
-        const bool ends = b(1) == 0xC3 || b(1) == 0xCC || b(1) == 0x90 || b(1) == 0 || (b(5) == 0xE9 && decoded.contains(k - 5)) || (b(2) == 0xEB && decoded.contains(k - 2)) ||
+        const bool ends = b(1) == 0xC3 || b(1) == 0xCC || b(1) == 0x90 || b(1) == 0 || (b(2) == 0x66 && b(1) == 0xCB) || (b(5) == 0xE9 && decoded.contains(k - 5)) || (b(2) == 0xEB && decoded.contains(k - 2)) ||
                           (b(2) == 0x8B && (b(1) == 0xC0 || b(1) == 0xFF || b(1) == 0xC9)) ||
                           (b(2) == 0xFF && (b(1) & 0xF8) == 0xE0) || (b(3) == 0xFF && (b(2) & 0xF8) == 0x60) || (b(6) == 0xFF && (b(5) == 0x25 || (b(5) & 0xF8) == 0xA0)) || section_holding(sections, before) != nullptr ||
                           behind_a_table(*sec, k);
-        if (!ends || reads_as_data(decoder, sec->data, at) || !begins_a_function(decoder, sec->data, at)) continue;
+        if (!ends || reads_as_data(decoder, sec->data, at) || !begins_a_function(decoder, sec->data, at, first_word(k))) continue;
         starts.insert(k);
         followed.insert(k);
     }

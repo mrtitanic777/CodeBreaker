@@ -521,6 +521,19 @@ void lanes_x86_frame_helpers(describe::PeDescription& d, const std::map<Va, Libr
         renamed.emplace("F\t" + hex(static_cast<std::int64_t>(va)) + "\t", name);
         d.names[va] = name;
     }
+    // (and the C library's own _ftol, reached by `jmp [_ftol]`: its argument is on the floating-point stack, and OPENGL32's and GLU32's C called it with none)
+    std::set<std::uint64_t> ftol_slots;
+    for (const formats::pe::Import& i : image.imports())
+        if (i.name == "_ftol") ftol_slots.insert(i.slot_va);
+    if (!ftol_slots.empty())
+        for (auto& [va, name] : d.names) {
+            const auto code = image.read_rva(static_cast<std::uint64_t>(va) - image.header().image_base, 6);
+            if (!code || code->size() < 6 || (*code)[0] != 0xFF || (*code)[1] != 0x25) continue;
+            const std::uint64_t slot = (*code)[2] | ((*code)[3] << 8) | ((*code)[4] << 16) | (static_cast<std::uint32_t>((*code)[5]) << 24);
+            if (!ftol_slots.contains(slot)) continue;
+            name = "_ftol";
+            renamed.emplace("F\t" + hex(static_cast<std::int64_t>(va)) + "\t", name);
+        }
     std::map<std::string, std::string> argued;   // "F\t<va>\t" -> its arguments, `4,4`
     for (const auto& [va, what] : identified) {
         const bool runtime = what.library.find(" C runtime") != std::string::npos || what.library.find(": C runtime") != std::string::npos ||

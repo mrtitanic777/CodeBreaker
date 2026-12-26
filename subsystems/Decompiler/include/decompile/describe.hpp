@@ -132,6 +132,7 @@ public:
         std::set<Va> thiscall, fastcall;
         std::map<Va, std::int64_t> floats;   // functions that return a float (4) or double (8) on the x87 stack (ST0), not in EAX
         std::map<Va, std::int64_t> cdecl_args;   // a function its callers clean up after: the 4-byte arguments its own code reads
+        std::map<Va, std::vector<std::string>> any_value;   // the registers a function reads as it was entered with them, where any value does
         std::map<Va, std::vector<std::string>> registers;   // a function that takes arguments in registers no convention names (eax, edi, ...)
         struct PointerCall {
             std::int64_t bytes = 0;        // its arguments (-1: nothing says how many)

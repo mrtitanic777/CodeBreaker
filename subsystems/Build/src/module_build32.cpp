@@ -17,6 +17,7 @@
 #include "core/json.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
+#include "formats/detect.hpp"
 #include "formats/omf.hpp"
 #include "formats/pe.hpp"
 #include "formats/pe_functions.hpp"
@@ -220,6 +221,10 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
             const Pieces32::Uses uses = pieces->uses(start);
             if (uses.stub) by_code.try_emplace(start, "an import's stub: one jump");   // (as C it is a call, whose own work goes over the registers the import is given)
             if (uses.object) by_code.try_emplace(start, "it calls a virtual method, which takes its object in a register");
+            if (const auto name = at.find(start); uses.pointer && name != at.end())   // (one that is given EDX itself may hand it on as it came)
+                if (const std::size_t p = m.preamble.find("#pragma aux " + name->second + " "); p != std::string::npos && std::string_view(m.preamble).substr(p, m.preamble.find('\n', p) - p).find(" parm") != std::string_view::npos &&
+                    std::string_view(m.preamble).substr(p, m.preamble.find(" value", p) - p).find("[edx]") != std::string_view::npos)
+                    by_code.try_emplace(start, "it is given registers and calls through a pointer, which may take them as well");
             if (uses.segments) by_code.try_emplace(start, "it loads a segment register");
             if (uses.stub && std::ranges::any_of(uses.imports, [&](const std::string& i) { return thunk_helper(pieces->import_name(i)); })) helpers.insert(start);
         }
@@ -288,6 +293,27 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
                                 std::ranges::any_of(uses.given_to, [&](std::uint64_t a) { const auto s = stubs.find(a); return s != stubs.end() && s->second.empty(); });   // (no name: a number)
             if (object) by_code.try_emplace(start, "it calls a library's method, which takes its object in a register");
             if (std::ranges::any_of(uses.branches, [&](std::uint64_t a) { return unsaid.contains(a); })) by_code.try_emplace(start, "it calls an import whose arguments nothing says");
+        }
+        // The C library's _CIpow, _CIsin and _ftol take their numbers on the floating-point stack, which a call in C has no word for. (Where the decompiler
+        // knows the call of _ftol, the C has a cast in its place.)
+        static const Regex float_helper(R"(^_(?:CI[a-z]\w*|ftol\w*)$)"), called_without(R"(\b_ftol\w*\()");
+        std::set<std::uint64_t> on_the_stack;
+        for (const std::uint64_t start : starts) {
+            const auto name = at.find(start);
+            const auto stub = stubs.find(start);
+            const std::string known = stub != stubs.end() ? stub->second : name != at.end() ? name->second : std::string();
+            const bool floats = pieces->takes_floats(start);
+            if (floats) by_code.try_emplace(start, "it takes its numbers on the floating-point stack");
+            if (floats || (known.starts_with("_CI") && float_helper.test(known))) on_the_stack.insert(start);
+        }
+        for (const std::uint64_t start : starts) {
+            const Pieces32::Uses uses = pieces->uses(start);
+            const auto name = at.find(start);
+            const std::string* const text = name == at.end() ? nullptr : m.texts.find(name->second);
+            if (std::ranges::any_of(uses.branches, [&](std::uint64_t a) { return on_the_stack.contains(a); }) ||
+                std::ranges::any_of(uses.imports, [&](const std::string& i) { return float_helper.test(pieces->import_name(i)); }) ||
+                (text != nullptr && called_without.test(*text)))
+                by_code.try_emplace(start, "it calls a function that takes its numbers on the floating-point stack");
         }
         // What reaches one of them with values in registers is one too: a jump into its middle (`mov cl, 2 / mov edx, 71000h / jmp` into the thunks'
         // common end), a call of one that reads registers its C says nothing set.
@@ -664,6 +690,14 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
                                       std::format("option offset=0x{:X}", image_base),
                                       "libpath " + fs::to_text(ow.lib_dir(toolchain::watcom::Target::Win32)),
                                       "libpath " + fs::to_text(ow.lib_dir(toolchain::watcom::Target::Win32).parent_path())};   // (the libraries of floating point)
+    // The original's DOS part, where it is a program of its own and not the usual message: XCOPY32 and REGEDIT are used from DOS as well.
+    constexpr std::uint32_t kMessageEnds = 0x200;
+    const Bytes program = fs::read_file(original);
+    if (const auto dos = formats::detect::dos_header(ByteView(program).first(std::min<std::size_t>(program.size(), 0x40))); dos && dos->new_header > kMessageEnds)
+        if (const auto stub = write_dos_stub(original, folder)) {
+            lines.push_back("option stub=" + *stub);
+            lines.push_back("option stubverbatim");
+        }
     // The stack and the heap a program asks for (a library has no stack of its own).
     const formats::pe::OptionalHeader& asked = pe.optional_header();
     if (!pe.header().is_dll() && asked.stack_reserve != 0) lines.push_back(std::format("option stack=0x{:x}", asked.stack_reserve));

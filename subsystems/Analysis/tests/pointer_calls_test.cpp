@@ -12,7 +12,7 @@ namespace pc = cb::analyze::pointer_calls;
 
 constexpr Va kCode = 0x401000;
 
-static std::map<Va, pc::Call> calls(const test::Asm& a) {
+static std::map<Va, pc::Call> calls(const test::Asm& a, std::int64_t* arguments = nullptr) {
     ImageSpec spec;
     spec.kind = ImageKind::Pe;
     spec.bits = 32;
@@ -29,7 +29,7 @@ static std::map<Va, pc::Call> calls(const test::Asm& a) {
     Image image(spec);
     const call_graph::Graph graph = call_graph::build(image);
     const conventions::Facts facts = conventions::functions(image, graph);
-    return pc::of_function(image, kCode, facts, [](const std::string&) { return std::nullopt; });
+    return pc::of_function(image, kCode, facts, [](const std::string&) { return std::nullopt; }, arguments);
 }
 
 
@@ -82,6 +82,21 @@ CB_TEST("analyze.pointer_calls.calls_that_share_a_sum_take_what_is_pushed_before
     const auto found = calls(a);
     CB_CHECK_EQ(found.at(one).bytes, 8);
     CB_CHECK_EQ(found.at(two).bytes, 4);
+});
+
+CB_TEST("analyze.pointer_calls.an_argument_read_by_esp_behind_a_call_is_one_of_the_function_s_own", [] {
+    test::Asm a(kCode);
+    a.raw({0x56});                          // push esi
+    a.raw({0x8B, 0x74, 0x24, 0x08});        // mov esi, [esp + 8]     (its first)
+    a.raw({0x56});                          // push esi
+    a.raw({0xFF, 0x52, 0x14});              // call [edx + 14h]
+    a.raw({0x83, 0xC4, 0x04});              // add esp, 4
+    a.raw({0x8B, 0x44, 0x24, 0x0C});        // mov eax, [esp + 0Ch]   (its second)
+    a.raw({0x5E});                          // pop esi
+    a.ret();
+    std::int64_t arguments = 0;
+    (void)calls(a, &arguments);
+    CB_CHECK_EQ(arguments, 8);
 });
 
 CB_TEST("analyze.pointer_calls.a_c_function_and_a_method_that_takes_its_object_in_ecx_are_marked", [] {

@@ -249,6 +249,22 @@ std::set<std::string> register_inputs(const Function& fn, const std::unordered_m
     return found;
 }
 
+// Visual C++'s memmove copies backwards after `neg edx / and edx, 3`, the bytes up to a whole double word -- of EDX, which holds the place only on the way
+// forwards. Whatever its caller left there, it copies the same: no argument (as one, each call in C passed four to the runtime's own three).
+bool any_edx_does(const Function& fn, const std::unordered_map<Va, std::size_t>& index, const Clobbers& clobbers) {
+    Function without = fn;
+    bool any = false;
+    for (std::size_t i = 0; i + 1 < without.insns.size(); ++i) {
+        Instruction& ins = without.insns[i];
+        const Instruction& next = without.insns[i + 1];
+        if (ins.mnemonic != "neg" || ins.operands.size() != 1 || !is_register(ins.operands[0]) || ins.operands[0].reg != "edx") continue;
+        if (next.mnemonic != "and" || next.operands.size() != 2 || !same_operand(ins.operands[0], next.operands[0]) || !is_immediate(next.operands[1]) || next.operands[1].value != 3) continue;
+        ins.reads.clear();
+        any = true;
+    }
+    return any && !register_inputs(without, index, clobbers).contains("edx");
+}
+
 // What a return leaves in eax, as far as the code before it says.
 enum class Sets { Unknown, Call, Value, Constant };
 struct ReturnKind {
@@ -591,6 +607,10 @@ Facts functions(Image& image, const call_graph::Graph& graph) {
                     registers.insert(r);
             }
         }
+        if (image.bits() == 32 && registers.contains("edx") && any_edx_does(fn, index, clobbers)) {
+            registers.erase("edx");
+            fact.any_value.push_back("edx");
+        }
         for (const std::string& s : frame.saved) registers.erase(s);
         registers.erase("ebp");
         registers.erase("esp");
@@ -756,14 +776,27 @@ Facts functions(Image& image, const call_graph::Graph& graph) {
             for (const auto& [bytes, count] : removals)
                 if (bytes > 0) removed.push_back(bytes);
         std::optional<std::int64_t> listed;   // a slot whose address is taken right after the slot before it is read
-        if (frame.framed && pop && *pop == 0) {
+        if ((frame.framed || image.bits() == 32) && pop && *pop == 0) {
             std::set<std::int64_t> direct, taken;
-            for (const Instruction& ins : fn.insns) {
-                if (ins.mnemonic != "lea")
+            if (frame.framed) {
+                for (const Instruction& ins : fn.insns) {
+                    if (ins.mnemonic != "lea")
+                        for (const Operand& op : ins.operands)
+                            if (ebp_slot(op) && op.index.empty()) direct.insert(op.value - first);
+                    if (ins.mnemonic == "lea" && ins.operands.size() == 2 && ebp_slot(ins.operands[1]) && ins.operands[1].index.empty())
+                        taken.insert(ins.operands[1].value - first);
+                }
+            } else {   // (sprintf has no frame where the compiler was asked for small code: its slots by ESP, up to the first call or branch)
+                std::int64_t depth = 0;
+                for (const Instruction& ins : fn.insns) {
+                    if (ins.flow != Flow::None) break;
                     for (const Operand& op : ins.operands)
-                        if (ebp_slot(op) && op.index.empty()) direct.insert(op.value - first);
-                if (ins.mnemonic == "lea" && ins.operands.size() == 2 && ebp_slot(ins.operands[1]) && ins.operands[1].index.empty())
-                    taken.insert(ins.operands[1].value - first);
+                        if (is_memory(op) && !op.base.empty() && fam(op.base) == "esp" && op.index.empty() && op.value >= depth + word)
+                            (ins.mnemonic == "lea" ? taken : direct).insert(op.value - depth - word);
+                    const auto delta = stack_delta(ins);
+                    if (!delta) break;
+                    depth += *delta;
+                }
             }
             for (const std::int64_t at : taken) {
                 const bool beyond = std::any_of(direct.begin(), direct.end(), [&](std::int64_t d) { return d >= at; });

@@ -171,6 +171,49 @@ void Pieces32::table_ends(std::size_t first, std::size_t end, Uses& out) const {
     }
 }
 
+// `jmp L / L: fstp st0 / fstp st0 / fld1 / ret`, one of the ways out of the C library's pow: with nothing of its own on that stack yet. Followed up to the
+// first call (what that leaves there is not known), straight on over the conditional jumps.
+bool Pieces32::takes_floats(std::uint64_t start) const {
+    static constexpr int kFar = 200;
+    static const std::set<std::string_view> puts = {"fld", "fild", "fbld", "fld1", "fldz", "fldpi", "fldl2e", "fldl2t", "fldlg2", "fldln2"};
+    static const std::set<std::string_view> none = {"fwait", "fnop", "fxam", "ffree", "fldcw", "fstcw", "fnstcw", "fstsw", "fnstsw", "fclex", "fnclex"};
+    static const std::set<std::string_view> two = {"fxch", "fscale", "fprem", "fprem1", "fyl2x", "fyl2xp1", "fpatan", "fcompp", "fucompp"};   // (they work on two)
+    static const std::set<std::string_view> takes = {"fcomp", "fucomp", "ficomp", "fstp", "fistp", "fbstp", "fyl2x", "fyl2xp1", "fpatan"};
+    static const std::set<std::string_view> gives = {"fptan", "fsincos", "fxtract"};
+    const auto from = at_.find(start);
+    if (from == at_.end()) return false;
+    int depth = 0;
+    std::set<std::size_t> gone;
+    for (std::size_t i = from->second, n = 0; i < listing_.lines.size() && n < kFar; ++i, ++n) {
+        const Assembly32::Line& line = listing_.lines[i];
+        if (line.label) continue;
+        const std::string_view m = mnemonic_of(line.text);
+        const std::string_view operands = text::trim(std::string_view(line.text).substr(line.text.find(m) + m.size()));
+        if (m == "call" || m.starts_with("ret") || m == "db" || m == "dd" || m == "dw" || m == "int3") return false;
+        if (m == "jmp") {
+            const auto to = operands.find('[') == std::string_view::npos ? label_address(operands.substr(operands.rfind(' ') + 1)) : std::nullopt;
+            const auto there = to ? at_.find(*to) : at_.end();
+            if (there == at_.end() || !gone.insert(there->second).second) return false;
+            i = there->second - 1;
+            continue;
+        }
+        if (!m.starts_with('f') || none.contains(m)) continue;
+        if (puts.contains(m)) {
+            if (operands.starts_with("st") && depth == 0) return true;   // (`fld st0`)
+            ++depth;
+            continue;
+        }
+        if (m.starts_with("fs") && (m == "fsave" || m == "fstenv")) return false;
+        if (m == "fnsave" || m == "fnstenv" || m == "frstor" || m == "fldenv" || m == "finit" || m == "fninit") return false;
+        const bool arithmetic_pop = m.ends_with('p') && (m.starts_with("fadd") || m.starts_with("fsub") || m.starts_with("fmul") || m.starts_with("fdiv"));
+        if (depth < (two.contains(m) || arithmetic_pop ? 2 : 1)) return true;
+        if (m == "fcompp" || m == "fucompp") depth -= 2;
+        else if (takes.contains(m) || arithmetic_pop) --depth;
+        else if (gives.contains(m)) ++depth;
+    }
+    return false;
+}
+
 Pieces32::Uses Pieces32::uses(std::uint64_t start) const {
     Uses out;
     const auto [first, end] = lines(start);
@@ -184,6 +227,8 @@ Pieces32::Uses Pieces32::uses(std::uint64_t start) const {
     bool pushed = false;
     std::set<std::string, std::less<>> saved;   // the registers its first push of saves
     bool ecx = true;   // (a method that goes on to its class's base hands over what it was given)
+    bool edx = false;   // EDX was given a value that nothing has read since: at a call through a pointer it is an argument (OPENGL32's `mov edx, [edx+18h] / call [ecx+0E90h]`)
+    static const Regex sets_edx(R"(^\s*(?:mov\w*|lea|xor|sub)\s+edx,)"), names_edx(R"(\b(?:edx|dx|dl|dh)\b)"), takes_edx(R"(^\s*(?:div|idiv|mul|imul|cdq|cwd|shld|shrd|rep\w*)\b)");
     for (std::size_t i = first; i < end; ++i) {
         const Assembly32::Line& line = listing_.lines[i];
         if (line.label) continue;
@@ -197,6 +242,8 @@ Pieces32::Uses Pieces32::uses(std::uint64_t start) const {
                                                          (open != std::string_view::npos || (first_operand.size() == 3 && first_operand[0] == 'e'))) {
             const std::string_view base = open == std::string_view::npos ? first_operand : operands.substr(open + 1, 3);
             if (base != "ecx" && !used && (written || (!table.empty() && base == table))) out.object = true;
+            if (edx && !names_edx.test(operands)) out.object = true;
+            out.pointer = true;
         } else if (m == "call" || m == "jmp" || m == "test") {
         } else if (m == "push" || m == "cmp" || m.starts_with("rep") || operands.find(" cl") != std::string_view::npos) {
             if (m.starts_with("rep") || first_operand.starts_with("ecx") || operands.find(", ecx") != std::string_view::npos || operands.find(" cl") != std::string_view::npos) used = true;
@@ -210,6 +257,8 @@ Pieces32::Uses Pieces32::uses(std::uint64_t start) const {
             table = std::string(first_operand.substr(0, comma));
         else if (comma != std::string_view::npos && first_operand.substr(comma).starts_with(", ecx") && first_operand[0] == '[')
             used = true;
+        if (sets_edx.test(line.text)) edx = true;
+        else if (m == "call" || takes_edx.test(line.text) || names_edx.test(line.text)) edx = false;
         if (m == "call") {
             written = used = false;
             table.clear();

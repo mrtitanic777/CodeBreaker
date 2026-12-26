@@ -257,6 +257,7 @@ describe::Knowledge::Conventions conventions_of(const analyze::conventions::Fact
         if (fact.convention == "register" && !fact.reg_args.empty() && fact.reg_args.size() <= 3 && !fact.variadic &&
             std::none_of(fact.reg_args.begin(), fact.reg_args.end(), [](const std::string& r) { return r == "ebp" || r == "esp"; }))
             out.registers.emplace(va, fact.reg_args);
+        if (!fact.any_value.empty()) out.any_value.emplace(va, fact.any_value);
         if (fact.convention == "fastcall") out.fastcall.insert(va);
         if (fact.result == analyze::conventions::ResultKind::Float) out.floats.emplace(va, fact.float_bytes);
         // (the arguments a cdecl function reads from its frame -- unless its callers remove more: a `...` function's callers pass
@@ -277,9 +278,21 @@ describe::Knowledge::Conventions conventions_of(analyze::Image& image, const ana
         const std::size_t at = name.find('!');
         return at == std::string::npos ? std::nullopt : knowledge.win32_argument_bytes(name.substr(0, at), name.substr(at + 1));
     };
-    for (const analyze::Va start : std::vector<analyze::Va>(image.functions()))
-        for (const auto& [site, call] : analyze::pointer_calls::of_function(image, start, facts, bytes))
+    for (const analyze::Va start : std::vector<analyze::Va>(image.functions())) {
+        std::int64_t arguments = 0;
+        for (const auto& [site, call] : analyze::pointer_calls::of_function(image, start, facts, bytes, &arguments))
             out.pointer_calls[site] = {call.bytes, call.caller_removes, call.object, start};
+        // (an argument a function without a frame reads after its first call: MMSYS's 7C471400 writes the title of a tab to its second, and was one of a
+        // single argument that read the other from nowhere)
+        const auto fact = facts.find(start);
+        if (fact == facts.end() || fact->second.frame || arguments <= 0 || arguments > 64) continue;
+        const analyze::conventions::Fact& f = fact->second;
+        if ((f.convention != "cdecl" && f.convention != "register") || f.variadic || f.callers_differ) continue;
+        const std::int64_t read = arguments / 4;
+        if (f.args && f.arg_source == std::optional<std::string>("callers") && *f.args > read) continue;
+        std::int64_t& known = out.cdecl_args[start];
+        known = std::max(known, read);
+    }
     return out;
 }
 

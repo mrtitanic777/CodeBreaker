@@ -476,6 +476,8 @@ struct Description {
   std::string path, arch;
   std::vector<Fact> funcs, imports, externs;
   std::vector<std::pair<std::string, uint64_t>> regs;
+  struct RegAt { uint64_t va; std::string reg; uint64_t value; };
+  std::vector<RegAt> regsAt;                       // what a register holds on entry to one function (`regat <va> <register> <value>`)
   // `regtype <register> <type> <name>`: what a register holds on entry to every function, typed and
   // named (PowerPC kernel code: r13 is the processor's KPCR, never written)
   struct RegType { std::string reg, spec, name; };
@@ -547,6 +549,14 @@ void setUp(Analysis& a, const Description& d) {
       PrintC::dataSegmentKnown = true;             // another one is printed whole -- PrintC::nearSegment)
       PrintC::dataSegment = (uintb)r.second;
     }
+  }
+  for (const Description::RegAt& r : d.regsAt) {   // (at a function's entry only: the default's, and this one)
+    const Address at(m.getDefaultCodeSpace(), r.va);
+    TrackedSet set = m.context->getTrackedDefault();
+    set.emplace_back();
+    set.back().loc = m.translate->getRegister(r.reg);
+    set.back().val = (uintb)r.value;
+    m.context->createSet(at, at + 1) = set;
   }
   auto applyModel = [&](Funcdata* fd, const Fact& f) {
     if (f.model == "inline") { fd->getFuncProto().setInline(true); return; }
@@ -1231,13 +1241,13 @@ class PrintL2 : public PrintC {
     }
   }
   // the arguments of a call: the comma operators PrintC joins them with, flattened
-  void args(const Tree& t, std::vector<std::string>& out, const OpToken* parent) {
+  void args(const Tree& t, std::vector<std::string>& out, const OpToken* parent, const PcodeOp* op) {
     if (t.tok != nullptr && t.tok->type == OpToken::binary && t.tok->print1 == ",") {
-      for (auto& k : t.kids) args(*k, out, t.tok);
+      for (auto& k : t.kids) args(*k, out, t.tok, op);
       return;
     }
     if (t.tok == nullptr && t.atype == blanktoken) return;      // f(): no arguments
-    out.push_back(expr(t, parent));
+    out.push_back(operand(t, op, parent));
   }
   // Does PrintC bracket the operand of a hidden function (an extension it does not print) placed
   // under `parent`? Its rule (PrintLanguage::parentheses, hiddenfunction): an operator beside a
@@ -1253,13 +1263,79 @@ class PrintL2 : public PrintC {
     const Varnode* out = (t.op != nullptr) ? t.op->getOut() : nullptr;
     return (out != nullptr && out->getHigh() != nullptr) ? ",\"type\":" + type(out->getHighTypeDefFacing(), out->getHigh()) : "";
   }
+  // ---- the same bits as a float and as a number
+  // PrintC takes a value of a type not known for a float without a word: a stack slot of 8 bytes that is written whole as a double and read by halves is an
+  // `xunknown8`, and `x = a / b` was in C the double made a whole number (the 3D savers printed their speed so, over the end of the text). Said as what it is:
+  // a `bitcast` where a float meets a number.
+  static bool isFloat(const Datatype* d) { return d != nullptr && d->getMetatype() == TYPE_FLOAT && (d->getSize() == 4 || d->getSize() == 8); }
+  static bool isBits(const Datatype* d) {
+    if (d == nullptr || (d->getSize() != 4 && d->getSize() != 8)) return false;
+    const type_metatype m = d->getMetatype();
+    return m == TYPE_INT || m == TYPE_UINT || m == TYPE_UNKNOWN;
+  }
+  // (the type the C of `t` has, where that is certain)
+  static const Datatype* valueType(const Tree& t) {
+    if (t.tok == nullptr) {
+      if (t.atype != vartoken || t.vn == nullptr || t.vn->isAnnotation()) return nullptr;
+      if (t.vn->isConstant()) return readType(t.vn, t.op);
+      try {   // (a variable's is what it is declared as, whatever this use of it is known to be)
+        const HighVariable* h = t.vn->getHigh();
+        const Symbol* s = h->getSymbol();
+        if (s == nullptr) return h->getType();
+        return s->getType() != nullptr && s->getType()->getSize() == t.vn->getSize() ? s->getType() : nullptr;
+      } catch (LowlevelError&) { return nullptr; }
+    }
+    if (t.tok->type == OpToken::hiddenfunction) return t.kids.size() == 1 ? valueType(*t.kids[0]) : nullptr;
+    if (t.tok->type == OpToken::presurround) return t.ct != nullptr ? t.ct : nullptr;
+    const std::string& p = t.tok->print1;
+    if (t.op == nullptr || p == "=" || p == "." || p == "->" || p == "[" || p == "&") return nullptr;
+    if (t.tok->type == OpToken::unary_prefix && p == "*") {
+      if (t.op->code() == CPUI_LOAD) return t.op->getOut()->getHighTypeDefFacing();
+      if (t.op->code() != CPUI_STORE) return nullptr;
+      const Datatype* at = t.op->getIn(1)->getHighTypeReadFacing(t.op);
+      return at->getMetatype() == TYPE_PTR ? static_cast<const TypePointer*>(at)->getPtrTo() : nullptr;
+    }
+    return t.op->getOut() != nullptr ? t.op->getOut()->getHighTypeDefFacing() : nullptr;
+  }
+  std::string bitcast(const Datatype* to, const Tree& t, const OpToken* parent) {
+    // (one already there is taken off: `(float8)CONCAT44(a, b)` kept as a number is the CONCAT44)
+    if (t.tok != nullptr && t.tok->type == OpToken::presurround && t.op != nullptr && t.op->code() == CPUI_CAST && t.kids.size() == 1) {
+      const Datatype* inner = valueType(*t.kids[0]);
+      if (inner != nullptr && inner->getSize() == to->getSize() && (isBits(inner) && isBits(to))) return expr(*t.kids[0], parent);
+    }
+    return "{\"node\":\"Cast\",\"conv\":\"bitcast\",\"type\":" + type(to) + ",\"x\":" + expr(t, t.tok) + "}";
+  }
+  const Datatype* baseType(int4 size, type_metatype m) const { return glb->types->getBase(size, m); }
+  // what an operation takes of a value whose C is of the other kind
+  std::string operand(const Tree& t, const PcodeOp* op, const OpToken* parent) {
+    if (op == nullptr) return expr(t, parent);
+    const Datatype* d = valueType(t);
+    switch (op->code()) {
+    case CPUI_FLOAT_ADD: case CPUI_FLOAT_SUB: case CPUI_FLOAT_MULT: case CPUI_FLOAT_DIV: case CPUI_FLOAT_EQUAL: case CPUI_FLOAT_NOTEQUAL:
+    case CPUI_FLOAT_LESS: case CPUI_FLOAT_LESSEQUAL: case CPUI_FLOAT_NEG: case CPUI_FLOAT_ABS: case CPUI_FLOAT_SQRT: case CPUI_FLOAT_NAN:
+    case CPUI_FLOAT_FLOAT2FLOAT: case CPUI_FLOAT_TRUNC: case CPUI_FLOAT_CEIL: case CPUI_FLOAT_FLOOR: case CPUI_FLOAT_ROUND:
+      if (isBits(d)) return bitcast(baseType(d->getSize(), TYPE_FLOAT), t, parent);
+      break;
+    case CPUI_SUBPIECE: case CPUI_PIECE:
+      if (isFloat(d)) return bitcast(baseType(d->getSize(), TYPE_UINT), t, parent);
+      break;
+    default: break;
+    }
+    return expr(t, parent);
+  }
   std::string expr(const Tree& t, const OpToken* parent = nullptr) {
     if (t.tok == nullptr) return leaf(t);
     const OpToken& k = *t.tok;
     auto kid = [&](size_t i) { return i < t.kids.size() ? expr(*t.kids[i], &k) : unsupported("missing", k.print1); };
+    auto taken = [&](size_t i) { return i < t.kids.size() ? operand(*t.kids[i], t.op, &k) : unsupported("missing", k.print1); };
     switch (k.type) {
     case OpToken::binary: {
       const std::string& p = k.print1;
+      if (p == "=" && t.kids.size() == 2) {
+        const Datatype *to = valueType(*t.kids[0]), *from = valueType(*t.kids[1]);
+        if (to != nullptr && from != nullptr && to->getSize() == from->getSize() && ((isBits(to) && isFloat(from)) || (isFloat(to) && isBits(from))))
+          return "{\"node\":\"Assign\",\"target\":" + kid(0) + ",\"value\":" + bitcast(to, *t.kids[1], &k) + "}";
+      }
       if (p == "=")
         return "{\"node\":\"Assign\",\"target\":" + kid(0) + ",\"value\":" + kid(1) + "}";
       if (p.size() >= 2 && p.back() == '=' && p != "==" && p != "!=" && p != "<=" && p != ">=")
@@ -1271,15 +1347,15 @@ class PrintL2 : public PrintC {
         std::string obj = p == "->" ? "{\"node\":\"Unary\",\"op\":\"*\",\"x\":" + kid(0) + "}" : kid(0);
         return "{\"node\":\"Select\"" + optype(t) + ",\"obj\":" + obj + ",\"sym\":" + sym("field", field) + "}";
       }
-      return "{\"node\":\"Binary\"" + optype(t) + ",\"op\":" + jsonText(p) + ",\"left\":" + kid(0) +
-             ",\"right\":" + kid(1) + "}";
+      return "{\"node\":\"Binary\"" + optype(t) + ",\"op\":" + jsonText(p) + ",\"left\":" + taken(0) +
+             ",\"right\":" + taken(1) + "}";
     }
     case OpToken::unary_prefix:
-      return "{\"node\":\"Unary\"" + optype(t) + ",\"op\":" + jsonText(k.print1) + ",\"x\":" + kid(0) + "}";
+      return "{\"node\":\"Unary\"" + optype(t) + ",\"op\":" + jsonText(k.print1) + ",\"x\":" + taken(0) + "}";
     case OpToken::postsurround:
       if (k.print1 == "(") {                                  // a call: the function, then its arguments
         std::vector<std::string> a;
-        if (t.kids.size() > 1) args(*t.kids[1], a, &k);
+        if (t.kids.size() > 1) args(*t.kids[1], a, &k, t.op);
         std::string list;
         for (auto& s : a) list += (list.empty() ? "" : ",") + s;
         return "{\"node\":\"Call\"" + optype(t) + ",\"target\":" + kid(0) + ",\"args\":[" + list + "]}";
@@ -1304,7 +1380,7 @@ class PrintL2 : public PrintC {
             conv = ",\"conv\":\"bitcast\"";
         }
         return "{\"node\":\"Cast\"" + conv + ",\"type\":" + type(t.ct ? t.ct : t.op->getOut()->getHighTypeDefFacing(), t.op != nullptr && t.op->getOut() != nullptr ? highOf(t.op->getOut()) : nullptr) +
-               ",\"x\":" + expr(*t.kids.back(), &k) + "}";                 // a cast: (type) x
+               ",\"x\":" + operand(*t.kids.back(), t.op, &k) + "}";      // a cast: (type) x
       }
       break;
     case OpToken::hiddenfunction:
@@ -2285,6 +2361,27 @@ static void declareSigned(Funcdata* fd) {
     if (f.first != nullptr && !f.second) loc->retypeSymbol(sym, f.first);
 }
 
+// A local no type was found for as a whole -- its halves are read or set apart -- while every value kept in it whole is a float is declared one: 32-bit code
+// passes a double by its two words, and the place it was computed in was an `xunknown8` (the 3D savers' `sprintf(line, "%4.1f pps", rate)`).
+static void declareFloats(Funcdata* fd) {
+  ScopeLocal* loc = fd->getScopeLocal();
+  std::map<Symbol*, std::pair<Datatype*, bool>> found;   // (its float type; whether some value of it is of another)
+  for (VarnodeLocSet::const_iterator it = fd->beginLoc(); it != fd->endLoc(); ++it) {
+    HighVariable* h = highOf(*it);
+    Symbol* sym = h != nullptr ? h->getSymbol() : nullptr;
+    if (sym == nullptr || sym->getScope() != loc || sym->getCategory() == Symbol::function_parameter || sym->isTypeLocked()) continue;
+    Datatype* declared = sym->getType();
+    if (declared == nullptr || declared->getMetatype() != TYPE_UNKNOWN || (declared->getSize() != 4 && declared->getSize() != 8)) continue;
+    if ((*it)->getSize() != declared->getSize() || h->getSymbolOffset() > 0) continue;
+    Datatype* ct = h->getType();
+    std::pair<Datatype*, bool>& f = found[sym];
+    if (ct->getMetatype() == TYPE_FLOAT) f.first = ct;
+    else if (ct->getMetatype() != TYPE_UNKNOWN) f.second = true;
+  }
+  for (const auto& [sym, f] : found)
+    if (f.first != nullptr && !f.second) loc->retypeSymbol(sym, f.first);
+}
+
 // Decompile the i-th function to write, onto `out`: its marker, what it touches, its C
 void decompileOne(Analysis& a, const Description& d, size_t i, std::ostream& out) {
   Machine& m = *a.m;
@@ -2392,6 +2489,7 @@ void decompileOne(Analysis& a, const Description& d, size_t i, std::ostream& out
       }
     }
     if (!d.x86_32) declareSigned(t.first);
+    else declareFloats(t.first);
     // every global the function touches, with its size and -- for a pointer -- the size of
     // what it points at, from whichever of its varnodes carries the type it is printed with
     std::map<std::pair<uint64_t, int>, int> globals;
@@ -2577,6 +2675,8 @@ std::shared_ptr<const Program> read(std::istream& in, const std::string& name, c
         d.regtypes.push_back({f[1], f[2], f[3]});
       } else if (f.size() >= 3 && f[0] == "reg") {
         d.regs.push_back({f[1], strtoull(f[2].c_str(), nullptr, 16)});
+      } else if (f.size() >= 4 && f[0] == "regat") {
+        d.regsAt.push_back({strtoull(f[1].c_str(), nullptr, 16), f[2], strtoull(f[3].c_str(), nullptr, 16)});
       } else if (f[0] == "P") {
         Proto p;
         std::string why = "too few fields";

@@ -359,6 +359,26 @@ CB_TEST("build.module_asm32.a_table_that_ends_where_code_begins_ends_there_where
     CB_CHECK(!(made.source.find("_next") != std::string::npos));
 });
 
+CB_TEST("build.module_asm32.a_function_that_takes_its_numbers_on_the_floating_point_stack_is_told", [] {
+    const auto takes = [](const std::vector<std::string>& lines) {
+        Assembly32 a;
+        a.lines.push_back({0x1000, 0, true, "L1000:"});
+        std::uint64_t at = 0x1000;
+        for (const std::string& l : lines) {
+            if (l.ends_with(':')) a.lines.push_back({at = 0x2000, 0, true, l});
+            else a.lines.push_back({at++, 0, false, "    " + l});
+        }
+        return Pieces32(a, {0x1000, 0x2000}, [](std::uint64_t, std::uint64_t) { return std::optional<cb::ByteView>(); }).takes_floats(0x1000);
+    };
+    CB_CHECK(takes({"jmp near L2000", "L2000:", "fstp st0", "fstp st0", "fld1", "ret"}));   // (CRTDLL's pow)
+    CB_CHECK(takes({"push ebp", "sub esp, 8", "fistp qword [ebp - 8]", "ret"}));             // (_ftol)
+    CB_CHECK(takes({"fld qword [esp + 4]", "faddp st1", "ret"}));
+    CB_CHECK(!takes({"fld qword [esp + 4]", "fmul qword [esp + 12]", "fstp qword [eax]", "ret"}));
+    CB_CHECK(!takes({"fld1", "fld st0", "fxch st1", "faddp st1", "ret"}));
+    CB_CHECK(!takes({"fnstcw word [esp]", "fldcw word [esp]", "ret"}));
+    CB_CHECK(!takes({"call L2000", "fstp qword [esp]", "ret"}));   // (what the call gave)
+});
+
 CB_TEST("build.module_asm32.a_virtual_method_called_with_its_object_in_ecx_is_told_from_a_plain_pointer", [] {
     const auto object = [](std::vector<std::string> lines) {
         Assembly32 a;
@@ -374,4 +394,8 @@ CB_TEST("build.module_asm32.a_virtual_method_called_with_its_object_in_ecx_is_to
     CB_CHECK(!object({"mov ecx, dword [ebp + 8]", "call dword [__imp_Beep]", "call esi"}));
     CB_CHECK(!object({"mov ecx, 5", "rep movsd", "call esi"}));
     CB_CHECK(!object({"call dword [D2000]"}));
+    CB_CHECK(object({"push dword [edx + 0x50]", "mov edx, dword [edx + 0x18]", "call dword [ecx + 0xe90]"}));   // (OPENGL32: ECX, EDX and one on the stack)
+    CB_CHECK(!object({"mov edx, dword [eax]", "push eax", "call dword [edx + 8]"}));   // (COM: the table)
+    CB_CHECK(!object({"mov edx, 7", "push edx", "call esi"}));
+    CB_CHECK(!object({"xor edx, edx", "div ecx", "push eax", "call esi"}));
 });

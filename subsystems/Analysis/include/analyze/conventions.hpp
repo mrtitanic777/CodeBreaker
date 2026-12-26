@@ -58,6 +58,7 @@ struct Fact {
     std::vector<std::string> tail_calls;             // the names it jumps to, sorted
     std::optional<std::string> convention;
     std::vector<std::string> reg_args;               // registers read before written, sorted
+    std::vector<std::string> any_value;              // registers read before written where any value does (not among reg_args)
     std::optional<std::int64_t> removes;             // bytes its return removes (0: the caller does); nullopt: no return seen
     std::optional<std::int64_t> args;
     std::optional<std::string> arg_source;

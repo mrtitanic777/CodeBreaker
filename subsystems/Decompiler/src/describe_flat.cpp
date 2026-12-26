@@ -331,6 +331,9 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
         const auto flt = conventions.floats.find(va);
         const std::string result = flt != conventions.floats.end() && pop ? std::format("{}\t{}f", *convention ? "" : "\t", flt->second) : "";
         lines.push_back(std::format("F\t{}\t{}\t{}{}{}", hx(va), out.names.at(va), pop ? *pop : -1, convention, result));
+        // (a register it reads that nobody gives it, where any value does: 0, for this function)
+        if (const auto any = conventions.any_value.find(va); any != conventions.any_value.end())
+            for (const std::string& reg : any->second) lines.push_back(std::format("regat\t{}\t{}\t0", hx(va), text::upper(reg)));
         // (a function its callers clean up after: as many arguments as its code reads, said -- counted at each call from what the caller
         // removes after it, a caller that cleans up late (`push eax / call f / test eax, eax / pop ecx`) called it with none)
         if (const auto args = conventions.cdecl_args.find(va); args != conventions.cdecl_args.end() && pop && *pop == 0 && !*convention) {

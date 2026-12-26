@@ -192,6 +192,40 @@ CB_TEST("analyze.conventions.a_register_read_before_it_is_written_is_passed_in",
     CB_CHECK(facts.at(0x401020).convention == "register");
 });
 
+CB_TEST("analyze.conventions.a_function_without_a_frame_that_takes_the_address_after_its_last_argument_is_variadic", [] {
+    // sprintf: sub esp, 20h; lea ecx, [esp+2Ch]; push ecx; mov edx, [esp+2Ch]; push edx; mov eax, [esp+2Ch]; push eax; call; add esp, 2Ch; ret
+    test::Asm a(0x401000);
+    a.raw({0x83, 0xEC, 0x20, 0x8D, 0x4C, 0x24, 0x2C, 0x51, 0x8B, 0x54, 0x24, 0x2C, 0x52, 0x8B, 0x44, 0x24, 0x2C, 0x50});
+    a.raw({0xE8, 0x29, 0x00, 0x00, 0x00, 0x83, 0xC4, 0x2C, 0xC3}).pad_to(0x401020);
+    // ... and one that passes its three on: mov eax, [esp+0Ch]; push eax; mov eax, [esp+0Ch]; push eax; mov eax, [esp+0Ch]; push eax; call; add esp, 0Ch; ret
+    a.raw({0x8B, 0x44, 0x24, 0x0C, 0x50, 0x8B, 0x44, 0x24, 0x0C, 0x50, 0x8B, 0x44, 0x24, 0x0C, 0x50});
+    a.raw({0xE8, 0x0C, 0x00, 0x00, 0x00, 0x83, 0xC4, 0x0C, 0xC3}).pad_to(0x401040);
+    a.raw({0x8B, 0x44, 0x24, 0x04, 0xC3}).pad_to(0x401050);
+    Image image = program(a, {0x401000, 0x401020, 0x401040}, 0x401050);
+    image.discover();
+    const cv::Facts facts = cv::functions(image, call_graph::build(image));
+    CB_CHECK(facts.at(0x401000).variadic);
+    CB_CHECK_EQ(facts.at(0x401000).args.value_or(-1), 2);
+    CB_CHECK(!facts.at(0x401020).variadic);
+});
+
+CB_TEST("analyze.conventions.a_register_where_any_value_does_is_no_argument", [] {
+    // Visual C++'s memmove, on its way backwards: neg edx; and edx, 3; mov eax, edx; ret -- and one that reads all of EDX
+    test::Asm a(0x401000);
+    a.raw({0xF7, 0xDA, 0x83, 0xE2, 0x03, 0x8B, 0xC2, 0xC3}).pad_to(0x401010);
+    a.raw({0xF7, 0xDA, 0x83, 0xE2, 0x07, 0x8B, 0xC2, 0xC3}).pad_to(0x401020);
+    a.raw({0x8B, 0xCA, 0xF7, 0xDA, 0x83, 0xE2, 0x03, 0x8B, 0xC2, 0xC3}).pad_to(0x401030);   // (it reads it elsewhere too)
+    Image image = program(a, {0x401000, 0x401010, 0x401020}, 0x401030);
+    image.discover();
+    const cv::Facts facts = cv::functions(image, call_graph::build(image));
+    CB_CHECK(facts.at(0x401000).reg_args.empty());
+    CB_CHECK(facts.at(0x401000).any_value == std::vector<std::string>{"edx"});
+    CB_CHECK(facts.at(0x401000).convention == "cdecl");
+    CB_CHECK(facts.at(0x401010).reg_args == std::vector<std::string>{"edx"});
+    CB_CHECK(facts.at(0x401010).any_value.empty());
+    CB_CHECK(facts.at(0x401020).reg_args == std::vector<std::string>{"edx"});
+});
+
 CB_TEST("analyze.conventions.names_are_the_functions_or_their_address", [] {
     test::Sample sample;
     ImageSpec spec = sample.spec();
