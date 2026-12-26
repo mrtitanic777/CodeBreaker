@@ -100,11 +100,127 @@ std::uint32_t cb::run_guarded(void (*operation)(void*), void* context) {
 }
 
 #endif
+#else   // (elsewhere a crash is a signal: its handler jumps back to where the thread's operation began)
+
+#include <csetjmp>
+#include <csignal>
+#include <cstddef>
+#include <iterator>
+#include <memory>
+
+#include <signal.h>
+#include <ucontext.h>
+
+namespace {
+
+struct Guard {
+    sigjmp_buf place;
+    Guard* outer = nullptr;
+    volatile std::uint32_t code = 0;
+};
+thread_local Guard* t_guard = nullptr;   // the innermost operation this thread runs guarded
+
+constexpr int kCrashes[] = {SIGSEGV, SIGBUS, SIGFPE, SIGILL};
+struct sigaction g_before[std::size(kCrashes)];   // what each signal did before: it still does that where no operation is guarded
+
+// The stack a handler runs on: the thread's own may be what ran out. A thread that has one already (crash_report's) keeps it.
+class HandlerStack {
+public:
+    HandlerStack() {
+        stack_t had{};
+        if (::sigaltstack(nullptr, &had) == 0 && (had.ss_flags & SS_DISABLE) == 0) return;
+        memory_ = std::make_unique<std::byte[]>(kSize);
+        stack_t mine{};
+        mine.ss_sp = memory_.get();
+        mine.ss_size = kSize;
+        ::sigaltstack(&mine, nullptr);
+    }
+    HandlerStack(const HandlerStack&) = delete;
+    HandlerStack& operator=(const HandlerStack&) = delete;
+    ~HandlerStack() {
+        if (memory_ == nullptr) return;
+        stack_t none{};
+        none.ss_flags = SS_DISABLE;
+        ::sigaltstack(&none, nullptr);
+    }
+
+private:
+    static constexpr std::size_t kSize = 64 * 1024;
+    std::unique_ptr<std::byte[]> memory_;
+};
+
+std::uintptr_t stack_pointer(const void* context) {
+    [[maybe_unused]] const auto& machine = static_cast<const ucontext_t*>(context)->uc_mcontext;
+#if defined(__x86_64__)
+    return static_cast<std::uintptr_t>(machine.gregs[REG_RSP]);
+#elif defined(__i386__)
+    return static_cast<std::uintptr_t>(machine.gregs[REG_ESP]);
+#elif defined(__aarch64__)
+    return static_cast<std::uintptr_t>(machine.sp);
 #else
+    return 0;
+#endif
+}
+
+std::uint32_t number_of(int signal, std::uintptr_t address, std::uintptr_t stack) {
+    constexpr std::uintptr_t kNear = 64 * 1024;
+    if (signal == SIGFPE) return 0xC0000094;
+    if (signal == SIGILL) return 0xC000001D;
+    return stack != 0 && address + kNear > stack && address < stack + kNear ? 0xC00000FD : 0xC0000005;   // (at the stack's end: it ran out)
+}
+
+void crashed(int signal, siginfo_t* what, void* context) {
+    Guard* const guard = t_guard;
+    if (guard != nullptr && what->si_code > 0) {   // (0 and less: another process sent it)
+        guard->code = number_of(signal, reinterpret_cast<std::uintptr_t>(what->si_addr), stack_pointer(context));
+        siglongjmp(guard->place, 1);
+    }
+    for (std::size_t i = 0; i < std::size(kCrashes); ++i) {
+        if (kCrashes[i] != signal) continue;
+        const struct sigaction& before = g_before[i];
+        const bool own = (before.sa_flags & SA_SIGINFO) != 0 || (before.sa_handler != SIG_DFL && before.sa_handler != SIG_IGN);
+        if (own && (before.sa_flags & SA_SIGINFO) != 0)
+            before.sa_sigaction(signal, what, context);
+        else if (own)
+            before.sa_handler(signal);
+        if (own && (before.sa_flags & static_cast<int>(SA_RESETHAND)) == 0) return;
+        ::signal(signal, SIG_DFL);   // (the instruction runs again and the process ends as it would have)
+        if (what->si_code <= 0) ::raise(signal);
+    }
+}
+
+bool handle_crashes() {
+    struct sigaction action{};
+    action.sa_sigaction = &crashed;
+    action.sa_flags = SA_SIGINFO | SA_ONSTACK;
+    sigemptyset(&action.sa_mask);
+    for (std::size_t i = 0; i < std::size(kCrashes); ++i) {
+        ::sigaction(kCrashes[i], nullptr, &g_before[i]);   // (known before the handler that reads it can run)
+        ::sigaction(kCrashes[i], &action, nullptr);
+    }
+    return true;
+}
+
+// Whether the operation returned. (Apart from run_guarded, whose guard is taken off on every way out.)
+__attribute__((noinline)) bool returned(Guard& guard, void (*operation)(void*), void* context) {
+    if (sigsetjmp(guard.place, 1) != 0) return false;
+    operation(context);
+    return true;
+}
+
+}  // namespace
 
 std::uint32_t cb::run_guarded(void (*operation)(void*), void* context) {
-    operation(context);
-    return 0;
+    [[maybe_unused]] static const bool handled = handle_crashes();
+    [[maybe_unused]] thread_local const HandlerStack stack;
+    Guard guard;
+    struct Within {
+        explicit Within(Guard& g) { g.outer = t_guard, t_guard = &g; }
+        Within(const Within&) = delete;
+        Within& operator=(const Within&) = delete;
+        ~Within() { t_guard = t_guard->outer; }
+    } const within(guard);
+    return returned(guard, operation, context) ? 0 : guard.code;
 }
 
 #endif

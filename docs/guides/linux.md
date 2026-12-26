@@ -83,9 +83,11 @@ hold `__TIME__`; two have CodeView information (`-hc`) with bytes that also chan
 | Judging 64-bit Windows programs | It needs Visual C++ or MinGW | A MinGW cross-compiler |
 | Porting (`port`) | Its cases run through `cmd.exe` | A shell runner for Linux programs |
 | Capturing a program that unpacks itself (`capture`) | It starts a Windows program and reads its memory | Wine, or nothing: it is about Windows programs |
-| Reading a console's flash over USB (`PicoFlasher`) | The serial port code is Win32 | A small `termios` version |
-| Crash reports | Off Windows the system's own core dump is all there is | A signal handler that writes the same report |
+| Reading a console's flash over USB (`PicoFlasher`) | The serial port code is written (2026-12-25), never tried on a device | A console and a PicoFlasher |
 | Starting Windows 95 in QEMU | Never tried on Linux | A test |
 | A release package | Releases are for Windows only | A `.tar.gz` made on GitHub, once the window or the command line is worth releasing alone |
+
+A crash is reported as on Windows (what it was, and each caller as a module and an offset, which `addr2line -e <module> <offset>` names), and one in the
+middle of a run costs only the function that was worked on.
 
 About 110 tests are not run off Windows. Most of them use `.cmd` files in place of real tools; written as shell scripts too, they would run on both.

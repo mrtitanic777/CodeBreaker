@@ -3,8 +3,7 @@
 //
 //     const std::uint32_t crash = cb::run_guarded([](void* context) { ... }, &work);
 //
-// What the operation held is lost: whatever it was working on must not be used again. C++ exceptions pass through. On a system other
-// than Windows the operation simply runs, and a crash ends the process.
+// What the operation held is lost: whatever it was working on must not be used again. C++ exceptions pass through.
 #pragma once
 
 #include <cstdint>

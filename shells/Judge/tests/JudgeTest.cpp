@@ -69,7 +69,8 @@ void TestAskingRecordsNothing(cb::store::FunctionStore& store, const std::filesy
     std::filesystem::copy_file(program, folder / cb::fs::program_file("Judge"));
     const cb::fs::ScopedEnv place("CB_DECOMPILER_BIN", cb::fs::to_text(folder));
     const cb::verify::reconstruct::Kinds kinds;
-    const cb::verify::reconstruct::Services services{.kinds = kinds, .store = store};
+    const cb::verify::reconstruct::Services services{
+        .kinds = kinds, .store = store, .kind_of_file = {}, .content_sha = {}, .scratch = {}, .decompiler_rev = {}};
     cb::verify::reconstruct::Made made;
     made.source = std::make_shared<const cb::verify::lanes::Prepared>();
     try {
@@ -92,8 +93,8 @@ int main(int count, char** started) {
     if (count == 4 && std::string_view(started[1]) == cb::jobs::kWorkerFlag) {
         return PretendJudge(started[0], started[3]);
     }
-#if defined(__MINGW32__)
-    // (GCC's linker for Windows takes a source file whole, used or not, so the makers' code is in this judge, never called)
+#if !defined(_MSC_VER) || defined(__clang__)
+    // (the linker used with GCC and Clang takes a source file whole, used or not, so the makers' code is in this judge, never called)
     (void)HasMakers;
 #else
     EXPECT(!HasMakers(started[0]));  // (engine/lane_makers.cpp is linked in by a program that calls install_lane_makers)

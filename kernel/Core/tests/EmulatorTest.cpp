@@ -157,15 +157,12 @@ void TestThreads() {
 }
 
 void CB_CALL Crash(void*, uint64_t) {
-    int* volatile nowhere = nullptr;
+    volatile int* volatile nowhere = nullptr;
     *nowhere = 1;
 }
 
-// Only the machine that crashed is lost. (Elsewhere than on Windows a crash ends the process: core/crash_guard.hpp.)
+// Only the machine that crashed is lost.
 void TestCrash() {
-    if (std::filesystem::path::preferred_separator != '\\') {
-        return;
-    }
     const CbHandle lost = Open("lost", "x86.sla", {{"addrsize", 1}, {"opsize", 1}});
     const CbHandle other = Open("other", "x86.sla", {{"addrsize", 1}, {"opsize", 1}});
     const uint8_t code[] = {0x40, 0x40};  // inc eax, twice

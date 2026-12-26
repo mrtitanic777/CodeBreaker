@@ -150,19 +150,23 @@ typedef struct System {
     int hasSse2;
 } System;
 
+#ifdef __clang__
+#pragma clang diagnostic ignored "-Wdeprecated-declarations" /* GetVersion: all a Windows before RtlGetVersion has */
+#endif
+
 static System Computer;
 
 static void ReadVersion(void) {
     typedef LONG(WINAPI * GetVersionRoutine)(OSVERSIONINFOW*);
     const HMODULE nt = GetModuleHandleA("ntdll.dll");
-    GetVersionRoutine ask = 0;
+    union { FARPROC any; GetVersionRoutine ask; } routine = {0};
     static OSVERSIONINFOW found;
     unsigned i;
     if (nt != 0) { /* the true version: GetVersion answers 6.2 to programs that do not name Windows 10 */
-        *(FARPROC*)&ask = GetProcAddress(nt, "RtlGetVersion");
+        routine.any = GetProcAddress(nt, "RtlGetVersion");
     }
     found.dwOSVersionInfoSize = sizeof found;
-    if (ask != 0 && ask(&found) == 0) {
+    if (routine.any != 0 && routine.ask(&found) == 0) {
         Computer.major = found.dwMajorVersion;
         Computer.minor = found.dwMinorVersion;
         Computer.build = found.dwBuildNumber;
@@ -198,7 +202,9 @@ static const char* SystemName(void) {
 }
 
 static void ReadFolders(void) {
+#ifndef _WIN64
     static char windows[PATH_SIZE];
+#endif
     if (GetSystemDirectoryA(Computer.folder, PATH_SIZE) == 0) {
         Computer.folder[0] = 0;
     }
@@ -216,11 +222,11 @@ static void ReadFolders(void) {
 
 static void ReadMemory(void) {
     typedef BOOL(WINAPI * GetMemoryRoutine)(MEMORYSTATUSEX*);
-    GetMemoryRoutine ask = 0;
+    union { FARPROC any; GetMemoryRoutine ask; } routine;
     static MEMORYSTATUSEX found;
-    *(FARPROC*)&ask = GetProcAddress(GetModuleHandleA("kernel32.dll"), "GlobalMemoryStatusEx");
+    routine.any = GetProcAddress(GetModuleHandleA("kernel32.dll"), "GlobalMemoryStatusEx");
     found.dwLength = sizeof found;
-    if (ask != 0 && ask(&found)) {
+    if (routine.any != 0 && routine.ask(&found)) {
         Computer.memory = (unsigned long)(found.ullTotalPhys >> 20);
     } else {
         MEMORYSTATUS old;

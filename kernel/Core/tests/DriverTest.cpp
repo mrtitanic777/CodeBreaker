@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <string>
 
@@ -260,7 +261,8 @@ void TestRegistration() {
     EXPECT(ObQueryObjectByPath("\\Drivers\\Test.Driver.dll", &info) == CB_STATUS_SUCCESS);
     EXPECT(std::strcmp(info.typeName, CB_OBJECT_TYPE_DRIVER) == 0);
     // Platform.dll is a DLL but not a driver: it has no CbPlatform_DriverEntry.
-    EXPECT(IoLoadDriver("Platform.dll") == CB_STATUS_SYMBOL_NOT_FOUND);
+    const bool windows = std::filesystem::path::preferred_separator == '\\';
+    EXPECT(IoLoadDriver(windows ? "Platform.dll" : "Platform.so") == CB_STATUS_SYMBOL_NOT_FOUND);
     EXPECT(IoLoadDriver("NoSuchDriver.dll") == CB_STATUS_FILE_NOT_FOUND);
 }
 

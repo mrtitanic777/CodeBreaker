@@ -7,6 +7,7 @@
 
 #include <map>
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 #include <format>
 #include <mutex>
@@ -851,8 +852,12 @@ struct Runner::Impl {
         std::error_code ec;
         const std::uint64_t size = std::filesystem::file_size(path, ec);
         if (ec) throw NotFoundError(path, ec.value());
-        const std::int64_t stamp = cb::fs::last_write_time(path, ec).time_since_epoch().count();
+        const auto written = cb::fs::last_write_time(path, ec);
         if (ec) throw NotFoundError(path, ec.value());
+        // (a file system's clock moves in steps, 4 ms on Linux: a file written just now may be written again without its time showing it)
+        const auto age = std::filesystem::file_time_type::clock::now() - written;
+        if (age > std::chrono::milliseconds(-50) && age < std::chrono::milliseconds(50)) return load_module(path, env.module_slot, data_place);
+        const std::int64_t stamp = written.time_since_epoch().count();
         const auto key = std::make_tuple(path.lexically_normal().generic_string(), size, stamp, data_place);
         {
             const std::lock_guard<std::mutex> hold(lock);

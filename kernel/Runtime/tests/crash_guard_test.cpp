@@ -7,7 +7,6 @@
 #include <thread>
 #include <vector>
 
-#include "core/sys.hpp"
 #include "core/testing.hpp"
 
 namespace {
@@ -40,7 +39,6 @@ CB_TEST("core.crash_guard.an_operation_runs_and_its_exception_is_its_own", [] {
 });
 
 CB_TEST("core.crash_guard.a_crash_is_a_code", [] {
-    if (!cb::sys::kWindows) return;
     for (int i = 0; i < 3; ++i) CB_CHECK_EQ(cb::run_guarded(&write_nowhere, nullptr), 0xC0000005u);
     // the inner of two takes it, and the outer goes on
     std::uint32_t inner = 0;
@@ -57,7 +55,6 @@ CB_TEST("core.crash_guard.a_crash_is_a_code", [] {
 });
 
 CB_TEST("core.crash_guard.the_stack_used_up_is_a_code_twice", [] {
-    if (!cb::sys::kWindows) return;
     std::thread([] {
         for (int i = 0; i < 2; ++i) CB_CHECK_EQ(cb::run_guarded([](void*) { deeper(nullptr); }, nullptr), 0xC00000FDu);
     }).join();

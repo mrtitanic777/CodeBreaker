@@ -4,6 +4,8 @@
 #include "CbCore.h"
 #include "CbFormatsWindows.h"
 
+#include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -59,9 +61,13 @@ std::vector<CbResourceInfo> Resources(CbHandle module) {
     }
 }
 
+bool SameName(const std::string& a, const std::string& b) {
+    return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](unsigned char x, unsigned char y) { return std::tolower(x) == std::tolower(y); });
+}
+
 bool Imports(const std::vector<CbImportInfo>& imports, const char* module, const char* name, std::uint32_t ordinal) {
     for (const CbImportInfo& import : imports) {
-        if (_stricmp(import.module, module) == 0 &&
+        if (SameName(import.module, module) &&
             (name != nullptr ? std::strcmp(import.name, name) == 0
                              : (import.flags & CB_IMPORT_BY_ORDINAL) != 0 && import.ordinal == ordinal)) {
             return true;

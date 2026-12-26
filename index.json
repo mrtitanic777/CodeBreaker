@@ -12,10 +12,10 @@
       "usedBy": [],
       "exports": [],
       "files": 8,
-      "lines": 1085,
+      "lines": 1091,
       "publicHeaderLines": 95,
       "largestFile": "src/Windows/WindowsDiscovery.c",
-      "largestFileLines": 614,
+      "largestFileLines": 620,
       "longestFunction": "CbDiscover",
       "longestFunctionLines": 58
     },
@@ -179,8 +179,8 @@
       "exports": [],
       "linked": true,
       "files": 135,
-      "lines": 24836,
-      "publicHeaderLines": 8395,
+      "lines": 24948,
+      "publicHeaderLines": 8394,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
     },
@@ -541,10 +541,10 @@
         }
       ],
       "files": 52,
-      "lines": 5787,
+      "lines": 5781,
       "publicHeaderLines": 892,
       "largestFile": "tests/DriverTest.cpp",
-      "largestFileLines": 356,
+      "largestFileLines": 358,
       "longestFunction": "TestOpenImage",
       "longestFunctionLines": 71
     },
@@ -1067,7 +1067,7 @@
       ],
       "linked": true,
       "files": 64,
-      "lines": 16504,
+      "lines": 16510,
       "publicHeaderLines": 2354,
       "largestFile": "src/upx.cpp",
       "largestFileLines": 904
@@ -1111,7 +1111,7 @@
       ],
       "linked": true,
       "files": 242,
-      "lines": 36596,
+      "lines": 36710,
       "publicHeaderLines": 7132,
       "largestFile": "src/formats/xex/src/compress/lzx_encode.cpp",
       "largestFileLines": 1701
@@ -1452,10 +1452,10 @@
       "exports": [],
       "linked": true,
       "files": 243,
-      "lines": 67143,
+      "lines": 67148,
       "publicHeaderLines": 8286,
       "largestFile": "src/windows16.cpp",
-      "largestFileLines": 1801
+      "largestFileLines": 1806
     },
     {
       "binary": "Engine.lib",
@@ -2293,7 +2293,7 @@
       "exports": [],
       "linked": true,
       "files": 214,
-      "lines": 45610,
+      "lines": 45712,
       "publicHeaderLines": 5344,
       "largestFile": "src/app/Windows/window_render_win.cpp",
       "largestFileLines": 2501
@@ -2333,10 +2333,10 @@
       "usedBy": [],
       "exports": [],
       "files": 4,
-      "lines": 153,
+      "lines": 154,
       "publicHeaderLines": 4,
       "largestFile": "tests/JudgeTest.cpp",
-      "largestFileLines": 124,
+      "largestFileLines": 125,
       "longestFunction": "main",
       "longestFunctionLines": 34
     },
@@ -2399,7 +2399,7 @@
   ],
   "totals": {
     "components": 64,
-    "lines": 1622382,
+    "lines": 1622722,
     "exports": 112
   }
 }
