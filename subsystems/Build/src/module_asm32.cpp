@@ -273,6 +273,17 @@ Pieces32::Uses Pieces32::uses(std::uint64_t start) const {
         if (m == "jmp" && eax)
             if (const auto to = label_address(operands); to && std::ranges::binary_search(starts_, *to)) out.hands_eax.insert(*to);
         eax = m == "mov" && operands.starts_with("eax,");
+        // (KERNEL32's handler of a fault goes back by a row of returns, one for each number of arguments: `ret / ret 4 / ret 8 ..`. As C the row was its
+        // first, and a program that gave lstrlenA a bad pointer crashed, RAPLAYER)
+        const std::size_t comment = m == "db" ? line.text.find("; lea ") : std::string::npos;
+        const std::string_view lea = m == "lea" ? operands : comment != std::string::npos ? std::string_view(line.text).substr(comment + 6) : std::string_view();
+        const std::size_t open = lea.find('[');
+        if (open == std::string_view::npos || lea.find('*') != std::string_view::npos || open + 1 >= lea.size() || lea[open + 1] != 'e') continue;
+        const std::string_view names = m == "lea" ? std::string_view(line.text) : k + 1 < end ? std::string_view(listing_.lines[k + 1].text) : std::string_view();
+        (void)each_word(names, [&](std::string_view w) {
+            if (const auto to = label_address(w); to && code(*to) && std::ranges::binary_search(starts_, *to)) out.entered.insert(*to);
+            return std::string(w);
+        });
     }
     if (eax && next != starts_.end() && end < listing_.lines.size() && listing_.lines[end].at == *next) out.hands_eax.insert(*next);
     // (`jmp [slot]` and nothing else: an import's stub)
@@ -289,9 +300,18 @@ Pieces32::Uses Pieces32::uses(std::uint64_t start) const {
     return out;
 }
 
+// Whether an instruction reads or writes an element of a table by its number, `[edi*4 + table]`: written so, or as bytes with the instruction in the comment.
+static bool reads_by_number(std::string_view line) {
+    if (const std::size_t comment = line.find("; "); mnemonic_of(line) == "db" && comment != std::string_view::npos) line.remove_prefix(comment + 2);
+    const std::string_view m = mnemonic_of(line);
+    const std::size_t open = line.find('['), close = line.find(']');
+    return m != "jmp" && m != "call" && open != std::string_view::npos && close != std::string_view::npos && line.substr(open, close - open).find('*') != std::string_view::npos;
+}
+
 Pieces32::Object Pieces32::write(const std::map<std::uint64_t, std::string>& wanted, const std::set<std::uint64_t>& middles,
                                  const std::function<std::optional<std::string>(std::uint64_t)>& function,
-                                 const std::function<std::optional<std::string>(std::uint64_t)>& data, const std::optional<Section>& kept) const {
+                                 const std::function<std::optional<std::string>(std::uint64_t)>& data, const std::optional<Section>& kept,
+                                 const std::function<std::optional<std::string>(std::uint64_t)>& before_data) const {
     Object out;
     std::map<std::uint64_t, std::string> as, pieces;
     std::set<std::string> externs, slots;
@@ -335,6 +355,7 @@ Pieces32::Object Pieces32::write(const std::map<std::uint64_t, std::string>& wan
                     continue;
                 }
                 bool outside = false, no_code = false;
+                const bool indexed = reads_by_number(line.text) || (m == "dd" && i > first && reads_by_number(listing_.lines[i - 1].text));
                 std::string said = each_word(line.text, [&](std::string_view w) -> std::string {
                     const std::string same(w);
                     if (w.starts_with("__imp_")) slots.insert(same);
@@ -355,6 +376,11 @@ Pieces32::Object Pieces32::write(const std::map<std::uint64_t, std::string>& wan
                             return std::format("({}+0x{:x})", *place, *a - table->second);
                         }
                     }
+                    if (indexed && before_data && code(*a))
+                        if (const auto place = before_data(*a)) {
+                            externs.insert(place->substr(0, place->find_first_of("+-")));
+                            return "(" + *place + ")";
+                        }
                     const bool begins = std::ranges::binary_search(starts_, *a);
                     if (begins && !as.contains(*a) && (near_jump || m == "call" || !(jump || m.starts_with("loop")))) {
                         if (const auto symbol = function(*a)) {

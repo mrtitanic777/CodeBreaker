@@ -228,6 +228,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
             if (std::ranges::any_of(uses.branches, [&](std::uint64_t a) { return helpers.contains(a); })) by_code.try_emplace(start, "a thunk to 16-bit code");
             if (!uses.hands_eax.empty()) by_code.try_emplace(start, "it hands a value on in EAX");
             for (const std::uint64_t to : uses.hands_eax) by_code.try_emplace(to, "it is handed a value in EAX");
+            for (const std::uint64_t to : uses.entered) by_code.try_emplace(to, "it is entered in the middle, a distance from its beginning");
         }
         // What the module takes off the stack behind a call says how many arguments that function has at least: C that gives it fewer lost one (CS3KIT opened
         // its own file with two of four, MSVCRT40's iswpunct asked iswctype for no kind).
@@ -406,7 +407,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         const auto constants = decompile::data::address_constants(pe, starts);
         const auto want = [&](const decompile::data::Relocated& r) {
             for (const std::uint64_t a : r.lost)   // (instructions copied as bytes would jump beside where they mean: such a C function stays assembly)
-                if (!pieces || (!pieces->code(a) && !past.contains(a))) read_only.wanted.insert(a);
+                if (!pieces || (!pieces->code(a) && !pieces->within_instruction(a) && !past.contains(a))) read_only.wanted.insert(a);
         };
         want(decompile::data::relocate_header(m.preamble, plain));
         for (const std::string& n : placed) {
@@ -530,7 +531,20 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
                     kept = {named.name, image_base + named.virtual_address, image_base + named.virtual_address + std::max(named.virtual_size, named.raw_size)};
             }
         }
-        Pieces32::Object made = pieces->write(wanted, middles, function, data, kept);
+        const auto before_data = [&](std::uint64_t address) -> std::optional<std::string> {
+            static constexpr std::uint64_t kBefore = 0x2000;   // (a window's own messages begin at 400h, so four bytes each at 1000h)
+            const formats::pe::Section *in = nullptr, *next = nullptr;
+            for (const formats::pe::Section& s : pe.sections()) {
+                const std::uint64_t from = image_base + s.virtual_address;
+                if (address >= from && address < from + s.virtual_size) in = &s;
+                if (address < from && (next == nullptr || s.virtual_address < next->virtual_address)) next = &s;
+            }
+            if (in == nullptr || next == nullptr || !in->is_code() || next->is_code()) return std::nullopt;
+            for (const decompile::data::Part& p : d->parts)
+                if (p.va == image_base + next->virtual_address && p.va - address <= kBefore) return std::format("_{}-0x{:x}", p.symbol, p.va - address);
+            return std::nullopt;
+        };
+        Pieces32::Object made = pieces->write(wanted, middles, function, data, kept, before_data);
         std::string failed = made.symbols.empty() ? std::string() : assemble32(folder, "asm", made.source);
         // (a jump whose short form does not reach any more: what lies between names something of another length here -- WINHLP32's)
         for (int rounds = 0; rounds < 32 && failed.find("short jump is out of range") != std::string::npos; ++rounds) {

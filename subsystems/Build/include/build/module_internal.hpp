@@ -131,6 +131,13 @@ public:
         const auto it = at_.find(address);
         return it != at_.end() && listing_.lines[it->second].text[0] == 'L' && holder(address).has_value();
     }
+    // Whether a place is in the middle of an instruction: nothing is kept there, an address that says so counts from in front of a table somewhere else.
+    bool within_instruction(std::uint64_t address) const {
+        const auto it = at_.lower_bound(address);
+        if (it == at_.begin() || (it != at_.end() && it->first == address)) return false;
+        const auto before = std::prev(it);
+        return address - before->first < 16 && code(before->first);
+    }
     std::string import_name(const std::string& label) const {
         const auto i = listing_.imports.find(label);
         return i == listing_.imports.end() ? std::string() : i->second.first == "KERNEL32" || !i->second.second.starts_with("#") ? i->second.second : std::string();
@@ -150,6 +157,7 @@ public:
         std::map<std::uint64_t, std::uint64_t> ends;   // {a label a loop compares with: the table between the functions that ends there, whatever code is behind it}
         std::set<std::uint64_t> past;                  // those places themselves (a label and a distance)
         std::set<std::uint64_t> hands_eax;        // the functions it goes on into (by a jump, or by running on into the next) right after giving EAX a value
+        std::set<std::uint64_t> entered;          // the functions it goes to a distance into, `lea ecx, [ecx + function] / jmp ecx`
         bool stub = false;                        // an import's `jmp [slot]`
     };
     Uses uses(std::uint64_t start) const;
@@ -167,9 +175,12 @@ public:
         std::string name;
         std::uint64_t from = 0, to = 0;
     };
+    // `before_data`: a place near the end of the code, counted from the data behind it (COMCTL32's toolbar reads `[message*4 + table - 409h*4]`, an address
+    // in the middle of another function; as that function's it read what is there).
     Object write(const std::map<std::uint64_t, std::string>& wanted, const std::set<std::uint64_t>& middles,
                  const std::function<std::optional<std::string>(std::uint64_t)>& function,
-                 const std::function<std::optional<std::string>(std::uint64_t)>& data, const std::optional<Section>& kept = std::nullopt) const;
+                 const std::function<std::optional<std::string>(std::uint64_t)>& data, const std::optional<Section>& kept = std::nullopt,
+                 const std::function<std::optional<std::string>(std::uint64_t)>& before_data = nullptr) const;
 
 private:
     std::pair<std::size_t, std::size_t> lines(std::uint64_t start) const;

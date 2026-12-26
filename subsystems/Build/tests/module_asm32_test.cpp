@@ -277,6 +277,57 @@ CB_TEST("build.module_asm32.a_value_handed_on_in_eax_is_seen", [] {
     CB_CHECK(p.uses(0x1020).hands_eax.empty());
 });
 
+// KERNEL32's row of returns behind its handler of a fault: only the first was kept, and RealAudio Player crashed.
+CB_TEST("build.module_asm32.a_function_entered_at_a_distance_is_seen_and_kept_whole", [] {
+    Assembly32 a;
+    const auto line = [&](std::uint64_t at, const char* text) { a.lines.push_back({at, 0, std::string_view(text).ends_with(":"), text}); };
+    line(0x1000, "L1000:");
+    line(0x1000, "    db 0x8d,0x89                            ; lea ecx, [ecx + 0x1020]");
+    line(0x1000, "    dd L1020");
+    line(0x1006, "L1006:");
+    line(0x1006, "    jmp ecx");
+    line(0x1020, "L1020:");
+    line(0x1020, "    ret");
+    line(0x1021, "            db   0C2h, 004h, 000h");
+    line(0x1030, "L1030:");
+    line(0x1030, "    lea ecx, [ecx + D2000]");
+    line(0x1036, "L1036:");
+    line(0x1036, "    lea eax, [eax*4 + L1020]");
+    line(0x103d, "L103d:");
+    line(0x103d, "    ret");
+    const Pieces32 p(a, {0x1000, 0x1020, 0x1030}, [](std::uint64_t, std::uint64_t) { return std::optional<cb::ByteView>(); });
+    CB_CHECK(p.uses(0x1000).entered == (std::set<std::uint64_t>{0x1020}));
+    CB_CHECK(p.uses(0x1030).entered.empty());
+    const auto made = p.write({{0x1000, "_handler"}, {0x1020, "_returns"}}, {}, kFunction, kData);
+    CB_CHECK(has(made.source, "0C2h, 004h, 000h"));
+});
+
+// COMCTL32's toolbar: `and eax, [edi*4 + table - 409h*4]` names the middle of another function. Taken as that function's, buttons were missing and greyed.
+CB_TEST("build.module_asm32.a_table_read_by_a_number_that_begins_high_is_counted_from_the_data", [] {
+    Assembly32 a;
+    const auto line = [&](std::uint64_t at, const char* text) { a.lines.push_back({at, 0, std::string_view(text).ends_with(":"), text}); };
+    line(0x1000, "L1000:");
+    line(0x1000, "    db 0x23,0x04,0xbd                       ; and eax, dword ptr [edi*4 + 0x1013]");
+    line(0x1000, "    dd L1010+3");
+    line(0x1007, "L1007:");
+    line(0x1007, "    mov eax, dword [ecx*4 + L1010]");
+    line(0x100e, "L100e:");
+    line(0x100e, "    ret");
+    line(0x1010, "L1010:");
+    line(0x1010, "    mov eax, 0x12345678");
+    line(0x1015, "L1015:");
+    line(0x1015, "    ret");
+    const Pieces32 p(a, {0x1000, 0x1010}, [](std::uint64_t, std::uint64_t) { return std::optional<cb::ByteView>(); });
+    CB_CHECK(p.within_instruction(0x1013));
+    CB_CHECK(!p.within_instruction(0x1010));
+    CB_CHECK(!p.within_instruction(0x1015));
+    const auto made = p.write({{0x1000, "_first"}}, {}, kFunction, kData, std::nullopt,
+                              [](std::uint64_t at) { return std::optional<std::string>(std::format("_table-0x{:x}", 0x2000 - at)); });
+    CB_CHECK(made.refused.empty());
+    CB_CHECK(has(made.source, "dd (_table-0xff0)+3"));
+    CB_CHECK(has(made.source, "[ecx*4 + (_table-0xff0)]"));
+});
+
 // The end of a table between two functions is written as the next function's place, which is somewhere else in what is built (MSJAVA's classes)
 CB_TEST("build.module_asm32.a_table_that_ends_where_code_begins_ends_there_wherever_that_code_is", [] {
     Assembly32 a;
