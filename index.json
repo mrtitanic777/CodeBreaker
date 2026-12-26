@@ -179,7 +179,7 @@
       "exports": [],
       "linked": true,
       "files": 135,
-      "lines": 24940,
+      "lines": 24938,
       "publicHeaderLines": 8398,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
@@ -618,7 +618,7 @@
       "exports": [],
       "linked": true,
       "files": 51,
-      "lines": 6681,
+      "lines": 6682,
       "publicHeaderLines": 1557,
       "largestFile": "tests/cache_test.cpp",
       "largestFileLines": 669
@@ -2399,7 +2399,7 @@
   ],
   "totals": {
     "components": 64,
-    "lines": 1625722,
+    "lines": 1625721,
     "exports": 112
   }
 }

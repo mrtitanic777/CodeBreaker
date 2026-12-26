@@ -1,5 +1,6 @@
 #include "base/budget.hpp"
 
+#include <algorithm>
 #include <format>
 #include "core/fs.hpp"
 #include "core/testing.hpp"
@@ -51,7 +52,7 @@ CB_TEST("base.budget.reserve_is_at_most_a_quarter_of_the_machine", [] {
     CB_CHECK(*total > 0.5);
     CB_CHECK_EQ(budget::reserve_gb(l), *total / 4);
     l.min_free_gb = 0.25;
-    CB_CHECK_EQ(budget::reserve_gb(l), 0.25);
+    CB_CHECK_EQ(budget::reserve_gb(l), std::min(0.25, *total / 4));   // (a machine with 1 GB has a little less than that)
 });
 
 CB_TEST("base.budget.memory_allows_counts_pieces_past_the_reserve", [] {

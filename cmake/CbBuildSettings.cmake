@@ -22,6 +22,10 @@ if(MINGW)
   add_link_options(LINKER:--wrap=__cxa_thread_atexit "LINKER:-u,$<IF:$<EQUAL:${CMAKE_SIZEOF_VOID_P},4>,_,>__wrap___cxa_thread_atexit")
   link_libraries(cb_mingw_thread_exit)
   if(CMAKE_SIZEOF_VOID_P EQUAL 4)
+    # A path that starts with \\?\ asked about in a way Windows XP answers too (the file says what goes wrong without it).
+    add_library(cb_mingw_long_path_stat STATIC "${CMAKE_CURRENT_LIST_DIR}/MinGwLongPathStat.cpp")
+    add_link_options(LINKER:--wrap=_imp___wstat64 LINKER:-u,___wrap__imp___wstat64)
+    link_libraries(cb_mingw_long_path_stat)
     add_compile_definitions(PSAPI_VERSION=1)   # (psapi.dll's functions, not kernel32.dll's, which Windows XP does not have)
     # In the flags, not add_compile_options, which cmake/CMakeLists.txt empties for the code it builds. Floating point as the 64-bit program
     # computes it, not in the x87 unit's 80 bits (a Pentium 4 or later); the stack realigned, since Windows calls back with one
