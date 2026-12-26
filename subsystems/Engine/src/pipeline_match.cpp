@@ -22,6 +22,7 @@
 #include <unordered_map>
 
 #include <nlohmann/json.hpp>
+#include "build/working_folder.hpp"
 #include "symbols/mask.hpp"
 #include "verify/authored/repair.hpp"
 #include "core/env.hpp"
@@ -312,7 +313,9 @@ int match_command(World& world, const cli::Args& args) {
     if (period.empty() || !stdfs::is_regular_file(cl, ec)) throw UsageError("no period compiler (settings.json: period_compiler -- the folder holding CL.EXE)");
 
     const std::string flags = args.value_or("flags", match_flag_sets().front());
-    const stdfs::path work = world.config().state(stdfs::path("match") / text::lower(fs::to_text(path->filename())));
+    const build::WorkingFolder working(world.config().state(stdfs::path("match") / text::lower(fs::to_text(path->filename()))), *path,
+                                       [](std::string_view line) { cb::out("{}\n", line); });
+    const stdfs::path& work = working.path();
     std::vector<std::string> sets;
     if (args.flag("try")) sets = match_flag_sets();
     else sets.push_back(flags);

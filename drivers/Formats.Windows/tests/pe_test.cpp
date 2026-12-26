@@ -168,6 +168,24 @@ CB_TEST("formats.pe.data_marked_executable_is_no_code", [] {
     CB_CHECK(pe::Image::parse(file).sections()[changed].is_code());
 });
 
+CB_TEST("formats.pe.a_section_with_a_size_and_no_place_in_the_file_is_zeros", [] {
+    Bytes data = testdata("lz32.dll");
+    const pe::Image whole = pe::Image::parse(data);
+    const std::size_t table = whole.header().e_lfanew + 24 + whole.header().opt_size;
+    std::size_t n = 0;
+    while (whole.sections()[n].is_code()) ++n;
+    const pe::Section was = whole.sections()[n];
+    CB_CHECK(was.raw_size != 0);
+    put(data, table + 40 * n + 20, 0u, 4);   // PointerToRawData
+    const pe::Image im = pe::Image::parse(data);
+    const pe::Section& s = im.sections()[n];
+    CB_CHECK_EQ(s.raw_size, 0u);
+    CB_CHECK_EQ(s.virtual_size, was.virtual_size);
+    CB_CHECK(im.section_data(s).empty());
+    CB_CHECK(!im.rva_to_offset(s.virtual_address).has_value());
+    CB_CHECK(!im.read_rva(s.virtual_address, 4).has_value());   // (not the file's "MZ")
+});
+
 CB_TEST("formats.pe.lz32_addressing", [] {
     auto im = pe::Image::parse(testdata("lz32.dll"));
     CB_CHECK_EQ(im.rva_to_offset(0x1000).value(), std::uint64_t{0x400});

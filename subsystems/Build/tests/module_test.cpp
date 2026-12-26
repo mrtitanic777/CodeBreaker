@@ -643,6 +643,32 @@ CB_TEST("build.module.build_without_openwatcom_is_a_usage_error_and_a_foreign_ki
     CB_CHECK_EQ(prepared, 1);
 });
 
+CB_TEST("build.module.two_programs_of_one_name_built_at_once_do_not_share_a_folder", [] {
+    fs::ScopedTempDir dir("cb-module");
+    std::filesystem::create_directories(dir.path() / "old");
+    std::filesystem::create_directories(dir.path() / "new");
+    mt_write(dir.path() / "old" / "link.exe", Bytes(64, 1));
+    mt_write(dir.path() / "new" / "link.exe", Bytes(64, 2));
+    Services services;
+    services.retail = [&](std::string_view name) { return std::optional<std::filesystem::path>(dir.path() / std::string(name) / "link.exe"); };
+    services.build_folder = [&](std::string_view name) { return dir.path() / "build" / std::string(name); };
+    services.kind_of = [](const std::filesystem::path&) { return std::optional<std::string>("pe"); };
+    std::vector<std::filesystem::path> folders;
+    services.prepare = [&](const std::filesystem::path& m, const std::filesystem::path& work) {
+        folders.push_back(work.parent_path());
+        // (the other link.exe is built while this one is; nothing was made ready, so each ends in a usage error)
+        if (m.parent_path().filename() == "old") CB_CHECK_THROWS_AS(UsageError, ModuleBuilder(services).build("new"));
+        return Prepared{};
+    };
+    CB_CHECK_THROWS_AS(UsageError, ModuleBuilder(services).build("old"));
+    CB_CHECK_EQ(folders.size(), std::size_t{2});
+    CB_CHECK(folders[0] == dir.path() / "build" / "link.exe");
+    CB_CHECK(folders[1] != folders[0]);
+    CB_CHECK(folders[1].filename().string().starts_with("link.exe-"));
+    CB_CHECK_THROWS_AS(UsageError, ModuleBuilder(services).build("new"));   // (alone, it has the folder of its name)
+    CB_CHECK(folders.back() == folders[0]);
+});
+
 CB_TEST("build.module.build_many_gives_each_module_its_own_error", [] {
     fs::ScopedTempDir dir("cb-module");
     mt_write(dir.path() / "a.dll", Bytes(64, 1));

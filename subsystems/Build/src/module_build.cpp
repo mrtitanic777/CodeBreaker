@@ -9,6 +9,7 @@
 #include "base/cache.hpp"
 #include "build/module_internal.hpp"
 #include "build/source_form.hpp"
+#include "build/working_folder.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
@@ -39,7 +40,8 @@ Built ModuleBuilder::build(std::string_view module, const BuildOptions& options)
         throw UsageError(std::format("{}: a {} module is not linked whole here", b.name, b.kind ? *b.kind : "None"));
     std::optional<OrderedMap<std::string, std::string>> gated = options.gated;
     if (gated) b.gated = *gated;
-    b.folder = s.build_folder(b.name);   // (the working files live here; `outdir` is given the image alone)
+    const WorkingFolder working(s.build_folder(b.name), path, [&](std::string_view line) { say(log, line); });
+    b.folder = working.path();   // (the working files live here; `outdir` is given the image alone)
     const stdfs::path folder = *b.folder;
     std::error_code ec;
     stdfs::create_directories(folder, ec);

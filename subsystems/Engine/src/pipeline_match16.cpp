@@ -15,6 +15,7 @@
 #include <set>
 
 #include "base/cache.hpp"
+#include "build/working_folder.hpp"
 #include "toolchain/msc6.hpp"
 #include "exact/emu/native_dos_executive.hpp"
 #include "symbols/mask.hpp"
@@ -294,7 +295,8 @@ Match16Run run_match16(World& world, const stdfs::path& module, const Match16Opt
     const std::shared_ptr<const verify::lanes::Kind> lane = world.kit().win16_lane();
     if (!lane) throw UsageError("the 16-bit lane is not set up here (the native decompiler)");
     const std::string file_name = text::lower(fs::to_text(module.filename()));
-    const stdfs::path folder = config.state(stdfs::path("match16") / file_name);
+    const build::WorkingFolder working(config.state(stdfs::path("match16") / file_name), module, [](std::string_view line) { cb::out("{}\n", line); });
+    const stdfs::path& folder = working.path();
     fs::make_dirs(folder / "source");
     fs::make_dirs(folder / "work");
     const std::unique_ptr<verify::lanes::Prepared> prepared = lane->prepare(module, folder / "source");

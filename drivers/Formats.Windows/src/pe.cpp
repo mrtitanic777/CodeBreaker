@@ -129,6 +129,12 @@ Image Image::parse(Bytes data, std::string_view name) {
         x.raw_size = static_cast<std::uint32_t>(s.u("raw_size"));
         x.raw_ptr = static_cast<std::uint32_t>(s.u("raw_ptr"));
         x.characteristics = static_cast<std::uint32_t>(s.u("characteristics"));
+        // (linkers up to 2.42 give .bss a size in the file and no place there: the loader makes it zeros. Read from the file's beginning, LINK 5.60's heap
+        // table began as its own header and code)
+        if (x.raw_ptr == 0 && x.raw_size != 0) {
+            if (x.virtual_size == 0) x.virtual_size = x.raw_size;
+            x.raw_size = 0;
+        }
         im.sections_.push_back(std::move(x));
     }
     if (std::ranges::any_of(im.sections_, [](const Section& x) { return (x.characteristics & kScnCntCode) != 0; }))
@@ -196,8 +202,10 @@ OptionalHeader Image::optional_header() const { return optional_; }
 std::optional<std::uint64_t> Image::rva_to_offset(std::uint64_t rva) const {
     for (const Section& s : sections_) {
         const std::uint64_t span = std::max(s.virtual_size, s.raw_size);
-        if (s.virtual_address <= rva && rva < std::uint64_t{s.virtual_address} + span)
+        if (s.virtual_address <= rva && rva < std::uint64_t{s.virtual_address} + span) {
+            if (s.raw_ptr == 0) return std::nullopt;   // (nothing of it is in the file)
             return std::uint64_t{s.raw_ptr} + (rva - s.virtual_address);
+        }
     }
     return std::nullopt;
 }

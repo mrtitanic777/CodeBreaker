@@ -3,6 +3,7 @@
 // Every reconstructed function is compiled on its own by the Xbox 360 compiler, its words are read from the object, and each is compared with the
 // original's at the bits the object says the linker fills in (the original's own calls out of the function are masked too). `repair` gives the same
 // compiler and comparison to the search of verify/authored/repair.
+#include "build/working_folder.hpp"
 #include "engine/pipeline_ppc.hpp"
 
 #include <nlohmann/json.hpp>
@@ -316,7 +317,9 @@ verify::authored::search16::ByteVerdict ppc_compare(const rp::Code& built, const
 int match_powerpc_command(World& world, const stdfs::path& path, const std::string& given, const cli::Args& args) {
     const PpcCl cl(ppc_compiler(world));
     const stdfs::path image = ppc_image_path(world, path);
-    const stdfs::path work = world.config().state(stdfs::path("match") / text::lower(fs::to_text(image.filename())));
+    const build::WorkingFolder working(world.config().state(stdfs::path("match") / text::lower(fs::to_text(image.filename()))), image,
+                                       [](std::string_view line) { cb::out("{}\n", line); });
+    const stdfs::path& work = working.path();
     const PpcModule module = ppc_prepare(world, image, work);
     const std::vector<std::string> sets = args.flag("try") ? ppc_flag_sets() : std::vector<std::string>{args.value_or("flags", ppc_flag_sets().front())};
 
