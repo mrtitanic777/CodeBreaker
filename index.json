@@ -179,8 +179,8 @@
       "exports": [],
       "linked": true,
       "files": 136,
-      "lines": 24997,
-      "publicHeaderLines": 8398,
+      "lines": 25103,
+      "publicHeaderLines": 8416,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
     },
@@ -541,8 +541,8 @@
         }
       ],
       "files": 52,
-      "lines": 5781,
-      "publicHeaderLines": 892,
+      "lines": 5843,
+      "publicHeaderLines": 899,
       "largestFile": "tests/DriverTest.cpp",
       "largestFileLines": 358,
       "longestFunction": "TestOpenImage",
@@ -618,10 +618,10 @@
       "exports": [],
       "linked": true,
       "files": 51,
-      "lines": 6682,
+      "lines": 6712,
       "publicHeaderLines": 1557,
       "largestFile": "tests/cache_test.cpp",
-      "largestFileLines": 669
+      "largestFileLines": 699
     },
     {
       "binary": "Core.BuildTools.lib",
@@ -638,9 +638,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 1267,
-      "lines": 281869,
-      "publicHeaderLines": 311,
+      "files": 1268,
+      "lines": 282079,
+      "publicHeaderLines": 393,
       "largestFile": "src/build/x86cc/front/scan/sjis2unc.h",
       "largestFileLines": 7264
     },
@@ -660,10 +660,10 @@
       "exports": [],
       "linked": true,
       "files": 3,
-      "lines": 931,
-      "publicHeaderLines": 152,
+      "lines": 986,
+      "publicHeaderLines": 158,
       "largestFile": "src/result_cache.cpp",
-      "largestFileLines": 745
+      "largestFileLines": 794
     },
     {
       "binary": "Core.Database.lib",
@@ -1144,8 +1144,8 @@
       "exports": [],
       "linked": true,
       "files": 47,
-      "lines": 14046,
-      "publicHeaderLines": 2319,
+      "lines": 14057,
+      "publicHeaderLines": 2321,
       "largestFile": "src/conventions.cpp",
       "largestFileLines": 1027
     },
@@ -1177,9 +1177,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 96,
-      "lines": 32162,
-      "publicHeaderLines": 2582,
+      "files": 97,
+      "lines": 32391,
+      "publicHeaderLines": 2624,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
     },
@@ -1452,8 +1452,8 @@
       "exports": [],
       "linked": true,
       "files": 246,
-      "lines": 67612,
-      "publicHeaderLines": 8311,
+      "lines": 67809,
+      "publicHeaderLines": 8354,
       "largestFile": "src/cpu/own_x86.cpp",
       "largestFileLines": 1838
     },
@@ -1500,7 +1500,7 @@
       "exports": [],
       "linked": true,
       "files": 198,
-      "lines": 30900,
+      "lines": 30908,
       "publicHeaderLines": 3398,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
@@ -1988,8 +1988,8 @@
       "exports": [],
       "linked": true,
       "files": 97,
-      "lines": 29833,
-      "publicHeaderLines": 4925,
+      "lines": 30110,
+      "publicHeaderLines": 4971,
       "largestFile": "src/gate16/isolated16.cpp",
       "largestFileLines": 1522
     },
@@ -2399,7 +2399,7 @@
   ],
   "totals": {
     "components": 64,
-    "lines": 1625780,
+    "lines": 1626965,
     "exports": 112
   }
 }
