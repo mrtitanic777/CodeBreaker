@@ -7,7 +7,7 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
-## 4.0.0 — 2026-12-24 (refreshed 2026-12-26)
+## 4.0.1 — 2026-12-26
 
 - **The Windows XP version finds files asked for by their long path** (2026-12-26): XP's C runtime refuses a path that starts with `\\?\`, so there the updater
   saw none of its files, and long paths were "not found". Checked on a real Windows XP.
@@ -38,6 +38,9 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **Reading a C++ program back takes a third less memory** (2026-12-26): what the compiler says of it is held once, without what is never
   looked at. The 32-bit version ran out of memory on a small program that uses the C++ library.
 - **A folder deleted a moment before can be made again on Windows** (2026-12-25): "Access is denied" came up while a virus scanner still had it open.
+
+## 4.0.0 — 2026-12-24
+
 - **CodeBreaker tells you about new versions and can update itself** (2026-12-24): once a day the window asks GitHub for the newest release. When there is one, a
   box says what is new in it, with Update now, Later and Skip this version. `codebreaker update` does the same on the command line. The download is checked
   against the SHA-256 GitHub states, your settings, work and converted projects stay, and an update that fails is taken back. A switch in Settings turns
