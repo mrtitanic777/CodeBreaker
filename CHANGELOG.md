@@ -9,6 +9,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 - **The Windows XP version finds files asked for by their long path** (2026-12-26): XP's C runtime refuses a path that starts with `\\?\`, so there the updater
   saw none of its files, and long paths were "not found". Checked on a real Windows XP.
+- A piece of work that uses its whole stack up is reported, and no longer now and then ends the program: 64 KB are kept back on the thread for handling it
+  (Windows leaves 4 to 8 KB by itself).
 - Checking on several threads no longer ends the program now and then: Unicorn registers no exception handler of its own for a machine, so none can be called after the machine is closed.
 - **CodeBreaker has a kernel** (2026-12-25): `Core.dll` opens programs, keeps their analyses, decompiles, compiles, links, assembles and runs a processor's
   code, by one numbered list of functions. `CodeBreaker.dll` is the one door into it for the window, the commands and the SDK, and `Platform.dll` holds what

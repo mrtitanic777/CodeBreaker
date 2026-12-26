@@ -20,11 +20,28 @@ bool is_crash(DWORD code) {
            code == EXCEPTION_STACK_OVERFLOW;
 }
 
+// Stack kept back on this thread for the time it runs out of it: Windows tells the thread's own handlers, on what is left. That is
+// 4 to 8 KB otherwise, a good part of it the processor's registers (more with AVX-512), and where it is not enough the process ends.
+void keep_stack_for_the_overflow() {
+    thread_local bool t_kept = false;
+    if (t_kept) return;
+    t_kept = true;
+    using Guarantee = BOOL(WINAPI*)(PULONG);   // (looked up: 32-bit Windows XP has none)
+    static const auto guarantee =
+        reinterpret_cast<Guarantee>(reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "SetThreadStackGuarantee")));
+    if (guarantee == nullptr) return;
+    ULONG now = 0;   // (0 asks)
+    if (guarantee(&now) == 0) return;
+    ULONG room = 64 * 1024;
+    if (now < room) guarantee(&room);
+}
+
 }  // namespace
 
 #ifdef _MSC_VER
 
 std::uint32_t cb::run_guarded(void (*operation)(void*), void* context) {
+    keep_stack_for_the_overflow();
     DWORD code = 0;
     __try {
         operation(context);
@@ -92,6 +109,7 @@ __attribute__((noinline)) bool returned(Guard& guard, void (*operation)(void*), 
 }  // namespace
 
 std::uint32_t cb::run_guarded(void (*operation)(void*), void* context) {
+    keep_stack_for_the_overflow();
     Guard guard;
     if (returned(guard, operation, context)) return 0;
     reinterpret_cast<NT_TIB*>(NtCurrentTeb())->ExceptionList = guard.handlers;
