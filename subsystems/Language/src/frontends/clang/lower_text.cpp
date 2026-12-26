@@ -1,6 +1,7 @@
 // translate/frontends/clang/lower_text.cpp -- the entry points of the lowering and the small text and width helpers it
 // shares: string and character literals, a type's spelling, a constant reduced to its type's width.
 #include <algorithm>
+#include <array>
 #include <format>
 #include <limits>
 
@@ -223,7 +224,12 @@ Lowered lower(Arena& arena, const Json& tree, const Options& options) {
 }
 
 Lowered lower_text(Arena& arena, std::string_view dump_text, const Options& options) {
-    const Json tree = json::parse(dump_text);
+    // What clang writes and nothing here reads: a program with the C++ library's headers is a text of some 500 MB, and with
+    // these its tree does not fit in a 32-bit program. (A member read from now on is taken off this list.)
+    static constexpr std::array<std::string_view, 13> kUnread = {
+        "offset", "tokLen", "includedFrom", "mangledName", "previousDecl", "valueCategory", "isUsed", "isReferenced",
+        "foundReferencedDecl", "typeAliasDeclId", "isMacroArgExpansion", "path", "nonOdrUseReason"};
+    const Json tree = json::parse_without(dump_text, kUnread);
     return lower(arena, tree, options);
 }
 

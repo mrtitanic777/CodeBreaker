@@ -7,6 +7,7 @@
 #pragma once
 
 #include <filesystem>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -24,6 +25,9 @@ enum class Style {
 
 // Parse text; throws cb::ParseError (file name "<json>", line and column of the fault).
 Json parse(std::string_view text);
+// The same without the members of these names, at any depth: a large document's reader leaves out what it never looks at,
+// which then takes no memory. The text left out must still be JSON.
+Json parse_without(std::string_view text, std::span<const std::string_view> members);
 // Parse a file; throws IoError, or ParseError naming the file.
 Json load(const std::filesystem::path& p);
 // Parse text without throwing: nullopt when it is not JSON.

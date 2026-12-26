@@ -2,6 +2,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <format>
@@ -48,7 +49,8 @@ std::pair<std::uint32_t, std::uint32_t> line_column(std::string_view text, std::
 // says what is wrong with it.
 class QuickReader {
 public:
-    explicit QuickReader(std::string_view text) : at_(text.data()), end_(text.data() + text.size()) {}
+    explicit QuickReader(std::string_view text, std::span<const std::string_view> without = {})
+        : at_(text.data()), end_(text.data() + text.size()), without_(without) {}
 
     bool read(Json& out) {
         if (!value(out, 0)) return false;
@@ -102,6 +104,7 @@ private:
                 if (!take('"') || !string(key) || !take(':')) return false;
                 Json v;
                 if (!value(v, depth + 1)) return false;
+                if (std::ranges::find(without_, key) != without_.end()) continue;
                 // a key given again: its last value, in its first place
                 std::size_t k = members_.size();
                 if (k - base <= kSmall) {
@@ -228,14 +231,18 @@ private:
 
     const char* at_;
     const char* end_;
+    std::span<const std::string_view> without_;           // the members left out
     std::vector<std::pair<std::string, Json>> members_;   // of the objects being read, the innermost's last
     std::vector<Json> items_;                             // of the arrays being read, likewise
 };
 
-Json parse_named(std::string_view name, std::string_view text) {
-    if (Json quick; QuickReader(text).read(quick)) return quick;
+Json parse_named(std::string_view name, std::string_view text, std::span<const std::string_view> without = {}) {
+    if (Json quick; QuickReader(text, without).read(quick)) return quick;
     try {
-        return Json::parse(text.begin(), text.end(), nullptr, true, false);
+        const Json::parser_callback_t keep = [without](int, Json::parse_event_t event, Json& at) {
+            return event != Json::parse_event_t::key || std::ranges::find(without, at.get_ref<const std::string&>()) == without.end();
+        };
+        return Json::parse(text.begin(), text.end(), without.empty() ? nullptr : keep, true, false);
     } catch (const nlohmann::json::parse_error& e) {
         fail(name, text, e);
     }
@@ -335,6 +342,8 @@ void wide_value(std::string& out, const Json& j, int indent, int depth) {
 }  // namespace
 
 Json parse(std::string_view text) { return parse_named("<json>", text); }
+
+Json parse_without(std::string_view text, std::span<const std::string_view> members) { return parse_named("<json>", text, members); }
 
 Json load(const std::filesystem::path& p) {
     const std::string content = fs::read_text(p);

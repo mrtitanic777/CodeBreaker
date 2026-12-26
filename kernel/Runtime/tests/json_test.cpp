@@ -61,6 +61,18 @@ CB_TEST("core.json.parse_gives_what_nlohmanns_parser_gives", [] {
     CB_CHECK_THROWS_AS(nlohmann::json::out_of_range, json::parse("1e999"));
 });
 
+CB_TEST("core.json.parse_without_leaves_members_out_at_every_depth", [] {
+    const std::vector<std::string_view> out = {"range", "id"};
+    const std::string inner = R"({"id":1,"kind":"a","range":{"id":[2],"line":3},"inner":[{"range":4},{"kind":"id"},[{"id":5,"x":"range"}]]})";
+    const std::string kept = R"({"kind":"a","inner":[{},{"kind":"id"},[{"x":"range"}]]})";
+    CB_CHECK_EQ(json::parse_without(inner, out).dump(), kept);
+    CB_CHECK(json::parse_without(inner, {}) == json::parse(inner));
+    // nested past the depth the quick reader takes: nlohmann's parser leaves the same out
+    CB_CHECK_EQ(json::parse_without(std::string(600, '[') + inner + std::string(600, ']'), out).flatten().begin()->dump(), "\"a\"");
+    // what is left out must still be JSON
+    CB_CHECK_THROWS_AS(ParseError, json::parse_without(R"({"id": nope})", out));
+});
+
 CB_TEST("core.json.python_compatible_layout", [] {
     Json j = json::parse(R"({"name": "café 😀", "n": [1, 2], "f": 1.0, "e": [], "o": {}})");
     CB_CHECK_EQ(json::dump(j, json::Style::PythonCompatible),

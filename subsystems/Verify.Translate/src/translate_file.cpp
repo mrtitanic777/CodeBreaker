@@ -369,7 +369,7 @@ Result tf_c_native(const std::string& to, const stdfs::path& input, const stdfs:
     Arena arena;
     frontends::clang::Options options;
     options.main_path = fs::to_text(input);
-    std::vector<ir::Node*> units = {frontends::clang::lower_text(arena, std::string(tree.out.begin(), tree.out.end()), options).unit};
+    std::vector<ir::Node*> units = {frontends::clang::lower_text(arena, std::string_view(reinterpret_cast<const char*>(tree.out.data()), tree.out.size()), options).unit};
     std::optional<stdfs::path> translated_exe;
     std::string why;
     if (to == "go") {

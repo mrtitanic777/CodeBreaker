@@ -179,8 +179,8 @@
       "exports": [],
       "linked": true,
       "files": 135,
-      "lines": 24948,
-      "publicHeaderLines": 8394,
+      "lines": 24973,
+      "publicHeaderLines": 8398,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
     },
@@ -1067,7 +1067,7 @@
       ],
       "linked": true,
       "files": 64,
-      "lines": 16510,
+      "lines": 16536,
       "publicHeaderLines": 2354,
       "largestFile": "src/upx.cpp",
       "largestFileLines": 904
@@ -1177,9 +1177,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 92,
-      "lines": 30332,
-      "publicHeaderLines": 2422,
+      "files": 93,
+      "lines": 30444,
+      "publicHeaderLines": 2491,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
     },
@@ -1255,8 +1255,8 @@
       "exports": [],
       "linked": true,
       "files": 112,
-      "lines": 40111,
-      "publicHeaderLines": 3781,
+      "lines": 40232,
+      "publicHeaderLines": 3785,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 3636
     },
@@ -1500,7 +1500,7 @@
       "exports": [],
       "linked": true,
       "files": 198,
-      "lines": 30890,
+      "lines": 30898,
       "publicHeaderLines": 3398,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
@@ -1589,7 +1589,7 @@
       "exports": [],
       "linked": true,
       "files": 123,
-      "lines": 30575,
+      "lines": 30581,
       "publicHeaderLines": 1592,
       "largestFile": "src/backends/proc_l2.cpp",
       "largestFileLines": 2672
@@ -1614,7 +1614,7 @@
       "exports": [],
       "linked": true,
       "files": 39,
-      "lines": 11453,
+      "lines": 11454,
       "publicHeaderLines": 1211,
       "largestFile": "src/frontends/csharp/lower.cpp",
       "largestFileLines": 2237
@@ -1662,7 +1662,7 @@
       "exports": [],
       "linked": true,
       "files": 32,
-      "lines": 11835,
+      "lines": 11837,
       "publicHeaderLines": 1389,
       "largestFile": "src/backends/java_fn.cpp",
       "largestFileLines": 1460
@@ -1988,7 +1988,7 @@
       "exports": [],
       "linked": true,
       "files": 97,
-      "lines": 29824,
+      "lines": 29833,
       "publicHeaderLines": 4925,
       "largestFile": "src/gate16/isolated16.cpp",
       "largestFileLines": 1522
@@ -2399,7 +2399,7 @@
   ],
   "totals": {
     "components": 64,
-    "lines": 1623201,
+    "lines": 1623511,
     "exports": 112
   }
 }

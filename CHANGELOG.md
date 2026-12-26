@@ -28,6 +28,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **The Windows XP version runs programs that use logarithms, powers, sines and angles** (2026-12-26): CodeBreaker's own x86 processor did not know
   the x87 instructions for them, and gave up there.
 - **Two 64-bit programs run side by side no longer crash CodeBreaker** (2026-12-26): the second one's machine could be put where a stray value was.
+- **Reading a C++ program back takes a third less memory** (2026-12-26): what the compiler says of it is held once, without what is never
+  looked at. The 32-bit version ran out of memory on a small program that uses the C++ library.
 - **A folder deleted a moment before can be made again on Windows** (2026-12-25): "Access is denied" came up while a virus scanner still had it open.
 
 ## 4.0.0 — 2026-12-24

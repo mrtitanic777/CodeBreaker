@@ -113,7 +113,7 @@ ProductionHost make_host(const Environment& environment) {
         options.language = request.language;
         options.standard = request.standard;
         options.triple = std::string(kTriple);
-        const std::string dump(r.out.begin(), r.out.end());
+        const std::string_view dump(reinterpret_cast<const char*>(r.out.data()), r.out.size());   // (hundreds of MB: not copied)
         return translate::frontends::clang::lower_text(arena, dump, options).unit;
     };
     // the Java lane writes the classes as C++03, no platform; what it declined is a note

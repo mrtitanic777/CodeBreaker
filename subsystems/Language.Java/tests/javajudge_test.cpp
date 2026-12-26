@@ -290,6 +290,8 @@ CB_TEST("translate.javajudge.judge_tree", [] {
 namespace {
 
 stdfs::path on_path(const std::string& program) { return cb::tools::on_path(program).value_or(stdfs::path()); }
+// The java beside the javac: a 32-bit program finds an old 32-bit Java in Windows' own folder first.
+stdfs::path java_beside(const stdfs::path& javac) { return javac.parent_path() / ("java" + javac.extension().string()); }
 
 // The program the made-up translation "is": a script that prints what the Java program would, as told by JRT_MAIN: the
 // harness's result lines ("0.0|2") when JRT_MAIN is CBJProbe, else main's line. A batch file on Windows, sh elsewhere.
@@ -320,8 +322,8 @@ const char* kCalc =
 }  // namespace
 
 CB_TEST("translate.javajudge.judge_program", [] {
-    const stdfs::path javac = on_path("javac"), java = on_path("java");
-    if (javac.empty() || java.empty()) throw cb::testing::Skipped("needs a JDK (java and javac)");
+    const stdfs::path javac = on_path("javac"), java = java_beside(javac);
+    if (javac.empty() || !stdfs::exists(java)) throw cb::testing::Skipped("needs a JDK (java and javac)");
     cb::fs::ScopedTempDir tmp("jj-program");
     const stdfs::path src = tmp.path() / "src";
     cb::fs::write_text(src / "Calc.java", kCalc);
@@ -396,8 +398,8 @@ CB_TEST("translate.javajudge.judge_program_needs_what_it_runs", [] {
     CB_CHECK(none.why.find("no JDK") != std::string::npos);
 
     // a program javac rejects
-    const stdfs::path javac = on_path("javac"), java = on_path("java");
-    if (javac.empty() || java.empty()) throw cb::testing::Skipped("needs a JDK (java and javac)");
+    const stdfs::path javac = on_path("javac"), java = java_beside(javac);
+    if (javac.empty() || !stdfs::exists(java)) throw cb::testing::Skipped("needs a JDK (java and javac)");
     cb::fs::ScopedTempDir tmp("jj-bad");
     cb::fs::write_text(tmp.path() / "src" / "Bad.java", "public class Bad { this is not java }\n");
     host.jdk = cb::translate::java_judge::Jdk{javac, java};

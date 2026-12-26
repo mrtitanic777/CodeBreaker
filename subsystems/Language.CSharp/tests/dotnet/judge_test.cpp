@@ -145,8 +145,9 @@ CB_TEST("translate.judge.csharp_real", [] {
 
 CB_TEST("translate.judge.java_real", [] {
     const auto javac = on_path("javac");
-    const auto java = on_path("java");
-    if (javac.empty() || java.empty()) throw cb::testing::Skipped("needs a JDK (java and javac)");
+    // (the java beside the javac: a 32-bit program finds an old 32-bit Java in Windows' own folder first)
+    const auto java = javac.parent_path() / ("java" + javac.extension().string());
+    if (javac.empty() || !stdfs::exists(java)) throw cb::testing::Skipped("needs a JDK (java and javac)");
     cb::fs::ScopedTempDir dir("cb-judge");
     touch(dir.path() / "src" / "demo" / "Main.java",
           "package demo;\npublic class Main { public static void main(String[] a) { System.out.println(\"java \" + a.length + \" \" + Util.twice(21)); System.exit(7); } }\n");
