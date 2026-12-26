@@ -146,6 +146,10 @@ CB_TEST("build.module.name_function_numbers_names_a_place_set_passed_or_compared
     // compared, the segment beside it
     CB_CHECK_EQ(name_function_numbers("((a1->f_20 != 0x100d || (a1->f_22 != " + segment + ")))", lookup),
                 "((a1->f_20 != ((WORD)(DWORD)(void __far *)&ICON) || (a1->f_22 != " + segment + ")))");
+    // joined to one value, the segment first: MNMUT_'s UT_INITTASK
+    CB_CHECK_EQ(name_function_numbers("USER_136(a,-4,CONCAT22(" + segment + ",0xdeb));\n  f(CONCAT22(codebreaker_cs(),0x2293),CONCAT22(" + segment + ",0xdec));", lookup),
+                "USER_136(a,-4,CONCAT22(" + segment + ",((WORD)(DWORD)(void __far *)&CURSOR)));\n  f(CONCAT22(codebreaker_cs(),((uint2)(uint4)(void __far *)&OWN)),CONCAT22(" + segment +
+                    ",0xdec));");
     // no function there, or another variable's segment: unchanged
     for (const std::string same : {"iVar2 = 0xdec; f(iVar2," + segment + ");", std::string("iVar2 = 0xdeb; f(iVar2,codebreaker_ss());"), std::string("a == 0x100d || b == 3")})
         CB_CHECK_EQ(name_function_numbers(same, lookup), same);

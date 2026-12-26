@@ -484,7 +484,7 @@ std::string name_function_numbers(std::string_view text,
         const bool sdk = m.group(first) == "WORD";
         return std::format("(({})({})(void __far *)&{})", sdk ? "WORD" : "uint2", sdk ? "DWORD" : "uint4", function);
     };
-    const auto each = [&](const Regex& pattern, const std::function<std::optional<std::string>(const RegexMatch&)>& instead) {   // (group 2 is replaced)
+    const auto each = [&](const Regex& pattern, const std::function<std::optional<std::string>(const RegexMatch&)>& instead, std::size_t number_at = 2) {   // (that group is replaced)
         std::string made;
         std::size_t done = 0;
         pattern.for_each_match(out, [&](const RegexMatch& m) {
@@ -493,7 +493,7 @@ std::string name_function_numbers(std::string_view text,
             const std::size_t at = m.start() + m.group(1).size();
             made.append(out, done, at - done);
             made += *s;
-            done = at + m.group(2).size();
+            done = at + m.group(number_at).size();
             return true;
         });
         if (done != 0) out = made + out.substr(done);
@@ -506,6 +506,11 @@ std::string name_function_numbers(std::string_view text,
         const auto f = function_at(m.group(5), m.group(2));
         return f ? std::optional<std::string>(named(m, 3, *f)) : std::nullopt;
     });
+    // (joined to one value, the segment first: NetMeeting's MNMUT_ sets its window procedure with `CONCAT22(<segment of UT_INITTASK>,0x5da)`)
+    each(Regex("(\\bCONCAT22\\(\\s*" + segment + "\\s*,\\s*)" + number + "(?=\\s*\\))"), [&](const RegexMatch& m) -> std::optional<std::string> {
+        const auto f = function_at(m.group(4), m.group(5));
+        return f ? std::optional<std::string>(named(m, 2, *f)) : std::nullopt;
+    }, 5);
     std::map<std::string, std::pair<std::string, bool>> passed;   // {variable: the segment beside it, spelled the SDK's way}
     const Regex beside("([(,]\\s*)([A-Za-z_]\\w*)\\s*,\\s*" + segment + "(?=\\s*[,)])");
     beside.for_each_match(out, [&](const RegexMatch& m) {
