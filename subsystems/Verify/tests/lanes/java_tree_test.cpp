@@ -40,15 +40,17 @@ bool jl_tool_runs(const char* tool, const char* flag) {
     }
 }
 
-bool jl_have_tools() { return jl_tool_runs("g++", "--version") && jl_tool_runs("javac", "-version") && jl_tool_runs("java", "-version"); }
-
 JavaLane::Tools jl_tools() {
     JavaLane::Tools t;
     t.cxx = "g++";
     t.javac = "javac";
     t.java = "java";
+    // (the java beside the javac: a 32-bit program started by name finds an old 32-bit Java in Windows' own folder first)
+    if (const auto javac = fs::which("javac")) t.java = javac->parent_path() / ("java" + javac->extension().string());
     return t;
 }
+
+bool jl_have_tools() { return jl_tool_runs("g++", "--version") && jl_tool_runs("javac", "-version") && jl_tool_runs(fs::to_text(jl_tools().java).c_str(), "-version"); }
 
 java::assembly::FrontEnd jl_front_end(const Json& units) {
     return [&units](Arena& arena, const stdfs::path&) {

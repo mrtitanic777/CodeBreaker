@@ -1572,8 +1572,8 @@ private:
         return 1;
     }
 
+    std::unique_ptr<Machine> own_;   // (before m_: acquire fills it while m_ is made)
     Machine* m_;
-    std::unique_ptr<Machine> own_;
     sl::Emulator& emu_;
     int bits_;
     bool alone_;   // no Unicorn to hand anything to

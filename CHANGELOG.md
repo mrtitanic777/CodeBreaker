@@ -25,6 +25,9 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **On Linux a crash costs one function, not the run** (2026-12-25), as on Windows: what crashed is given up and the rest goes on. A crash that does end the
   program says where it was, and a PicoFlasher on a USB port can be used.
 - **Java and CMake are found on Linux** (2026-12-25): they were looked for under the names they have on Windows.
+- **The Windows XP version runs programs that use logarithms, powers, sines and angles** (2026-12-26): CodeBreaker's own x86 processor did not know
+  the x87 instructions for them, and gave up there.
+- **Two 64-bit programs run side by side no longer crash CodeBreaker** (2026-12-26): the second one's machine could be put where a stray value was.
 - **A folder deleted a moment before can be made again on Windows** (2026-12-25): "Access is denied" came up while a virus scanner still had it open.
 
 ## 4.0.0 — 2026-12-24

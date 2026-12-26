@@ -1178,7 +1178,7 @@
       "exports": [],
       "linked": true,
       "files": 92,
-      "lines": 30323,
+      "lines": 30332,
       "publicHeaderLines": 2422,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
@@ -1451,11 +1451,11 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 243,
-      "lines": 67148,
-      "publicHeaderLines": 8286,
-      "largestFile": "src/windows16.cpp",
-      "largestFileLines": 1806
+      "files": 246,
+      "lines": 67613,
+      "publicHeaderLines": 8311,
+      "largestFile": "src/cpu/own_x86.cpp",
+      "largestFileLines": 1838
     },
     {
       "binary": "Engine.lib",
@@ -1500,7 +1500,7 @@
       "exports": [],
       "linked": true,
       "files": 198,
-      "lines": 30886,
+      "lines": 30890,
       "publicHeaderLines": 3398,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
@@ -1558,7 +1558,7 @@
       "exports": [],
       "linked": true,
       "files": 772,
-      "lines": 101131,
+      "lines": 101133,
       "publicHeaderLines": 17194,
       "largestFile": "src/decompiler/lower_l2.cpp",
       "largestFileLines": 1568
@@ -1988,7 +1988,7 @@
       "exports": [],
       "linked": true,
       "files": 97,
-      "lines": 29822,
+      "lines": 29824,
       "publicHeaderLines": 4925,
       "largestFile": "src/gate16/isolated16.cpp",
       "largestFileLines": 1522
@@ -2073,7 +2073,7 @@
       "exports": [],
       "linked": true,
       "files": 42,
-      "lines": 8650,
+      "lines": 8647,
       "publicHeaderLines": 495,
       "largestFile": "tests/java_ports_test.cpp",
       "largestFileLines": 1578
@@ -2399,7 +2399,7 @@
   ],
   "totals": {
     "components": 64,
-    "lines": 1622722,
+    "lines": 1623201,
     "exports": 112
   }
 }

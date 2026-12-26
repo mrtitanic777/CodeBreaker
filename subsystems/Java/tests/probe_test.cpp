@@ -129,10 +129,12 @@ probe::Toolchain installed_tools() {
     t.cxx = "g++";
     t.javac = "javac";
     t.java = "java";
+    // (the java beside the javac: a 32-bit program started by name finds an old 32-bit Java in Windows' own folder first)
+    if (const auto javac = fs::which("javac")) t.java = javac->parent_path() / ("java" + javac->extension().string());
     return t;
 }
 
-bool have_tools() { return tool_runs("g++", "--version") && tool_runs("javac", "-version") && tool_runs("java", "-version"); }
+bool have_tools() { return tool_runs("g++", "--version") && tool_runs("javac", "-version") && tool_runs(fs::to_text(installed_tools().java).c_str(), "-version"); }
 
 CB_TEST("java.probe.inputs", [] {
     using Cases = std::vector<std::vector<std::string>>;

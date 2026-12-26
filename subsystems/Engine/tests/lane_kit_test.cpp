@@ -131,7 +131,11 @@ void kit_check_handed_over(std::string_view lane, const stdfs::path& module, std
 }  // namespace
 
 CB_TEST("engine.lane_kit.a_32_bit_build_handed_over_is_judged_as_where_it_was_made", [] { kit_check_handed_over("pe", "C:/Windows/SysWOW64/version.dll", 50, 6); });
-CB_TEST("engine.lane_kit.a_64_bit_build_handed_over_is_judged_as_where_it_was_made", [] { kit_check_handed_over("win64", "C:/Windows/System32/version.dll", 20, 4); });
+CB_TEST("engine.lane_kit.a_64_bit_build_handed_over_is_judged_as_where_it_was_made", [] {
+    // (a 32-bit program is shown the 32-bit files under System32's name, and the 64-bit ones as Sysnative)
+    const stdfs::path native = "C:/Windows/Sysnative/version.dll";
+    kit_check_handed_over("win64", stdfs::exists(native) ? native : stdfs::path("C:/Windows/System32/version.dll"), 20, 4);
+});
 CB_TEST("engine.lane_kit.a_16_bit_build_handed_over_is_judged_as_where_it_was_made", [] {
     kit_check_handed_over("ne", testing::data_path("formats/testdata/lzexpand.dll"), 10, 1);
 });

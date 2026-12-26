@@ -290,11 +290,7 @@ Result cf_evaluate(Shared& shared, const registry::Registry& registry, const Cas
     }
     const stdfs::path work = work_root / c.id / target.id;
     const Outcome o = cf_load_and_run(shared, c, *adapter, l2_text, expected, work);
-    if (!options.keep) {
-        fs::remove_tree(work);
-        std::error_code ec;
-        stdfs::remove(work.parent_path(), ec);   // the program's folder, once the last back end has taken its own away
-    }
+    if (!options.keep) fs::remove_tree(work);
     cf_store(cache_file, o);
     return finish(o.verdict, o.detail);
 }
@@ -330,9 +326,10 @@ std::vector<Result> run(const Environment& environment, const Corpus& corpus, co
             options.progress(results[k]);
         }
     });
-    if (!options.keep) {
+    if (!options.keep) {   // the programs' folders and the one they are in, when nothing is left in them (here and not after each job: another may be making its own there)
         std::error_code ec;
-        stdfs::remove(work_root, ec);   // (the folder itself, when nothing is left in it)
+        for (const Case* c : cases) stdfs::remove(work_root / c->id, ec);
+        stdfs::remove(work_root, ec);
     }
     return results;
 }

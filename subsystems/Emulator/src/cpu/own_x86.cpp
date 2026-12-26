@@ -23,6 +23,7 @@
 #include "emulate/cpu/own_x86.hpp"
 #include "emulate/cpu/pcode_cpu_x86_cpuid.hpp"
 #include "emulate/cpu/pcode_ops_x86.hpp"
+#include "emulate/cpu/x87_math.hpp"
 
 #ifdef _MSC_VER
 #pragma warning(push, 0)
@@ -1545,6 +1546,7 @@ private:
                 used_ &= ~(1u << ((top_ + o.reg) & 7));
                 return;
             }
+            if (op == 0xD9 && second >= 0xC0 && transcendental(second)) return float_stack(op, second);
             if (op >= 0xD8 && op <= 0xDE && field_ >= 6 && op != 0xD9 && op != 0xDB && op != 0xDD) by_zero_ = divides_by_zero(op, o);
         }
         reads_ = 0;
@@ -1561,6 +1563,46 @@ private:
         if (by_zero_) emu_->setReg(d_->status, emu_->reg(d_->status) | 4);
         by_zero_ = false;
         if (op >= 0xD8 && op <= 0xDF) float_stack(op, second);
+    }
+    // The x87's logarithms, powers and angles, which the description only names; false: `m` is none of them. (the caller moves the top of the stack)
+    bool transcendental(u8 m) {
+        using x87_math::Extended;
+        std::array<Extended, 8> st;
+        const auto place = [&](unsigned i) { return emu_->regRef("ST" + std::to_string(i)).offset; };
+        if (m != 0xF0 && m != 0xF1 && m != 0xF2 && m != 0xF3 && m != 0xF9 && m != 0xFB && m != 0xFD && m != 0xFE && m != 0xFF) return false;
+        for (unsigned i = 0; i < 8; ++i) emu_->read(place(i), st[i].data(), 10, "register");
+        const auto pop = [&](const Extended& result) {
+            std::copy(st.begin() + 1, st.end(), st.begin());
+            st[0] = result;
+        };
+        const auto push = [&](const Extended& result) {
+            std::copy_backward(st.begin(), st.end() - 1, st.end());
+            st[0] = result;
+        };
+        bool in_range = true;
+        switch (m) {
+            case 0xF0: st[0] = x87_math::two_to_the_power_less_one(st[0]); break;
+            case 0xF1: pop(x87_math::y_log2(st[0], st[1])); break;
+            case 0xF3: pop(x87_math::angle(st[1], st[0])); break;
+            case 0xF9: pop(x87_math::y_log2_of_one_more(st[0], st[1])); break;
+            case 0xFD: st[0] = x87_math::scale(st[0], st[1]); break;
+            default: {   // FPTAN, FSINCOS, FSIN, FCOS
+                const x87_math::SineCosine a = x87_math::sine_cosine(st[0]);
+                in_range = a.in_range;
+                if (in_range) {
+                    st[0] = m == 0xF2 ? a.tangent : m == 0xFF ? a.cosine : a.sine;
+                    if (m == 0xF2) push({0, 0, 0, 0, 0, 0, 0, 0x80, 0xFF, 0x3F});   // (1)
+                    if (m == 0xFB) push(a.cosine);
+                }
+                emu_->setReg(d_->status, (emu_->reg(d_->status) & ~u64{0x400}) | (in_range ? 0 : 0x400));
+                emu_->setReg(emu_->regRef("C2"), in_range ? 0 : 1);
+            }
+        }
+        for (unsigned i = 0; i < 8; ++i) emu_->write(place(i), st[i].data(), 10, "register");
+        if (!in_range && (m == 0xF2 || m == 0xFB)) {   // (nothing was pushed: float_stack must not count it)
+            top_ = (top_ + 1) & 7;
+        }
+        return true;
     }
     // An x87 division of something that is not zero by zero: the description gives the infinity, not the flag that tells it.
     bool divides_by_zero(u8 op, const Operand& o) {
